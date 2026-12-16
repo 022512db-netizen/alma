@@ -897,6 +897,11 @@ func (t *transport) handleMessageEvent(e *event) {
 	}
 	if isGroup {
 		addressed := groupAddressed(e.mentions, botOpenID, text) || answersUnaddressed(get(t.b.settings(), t.b.platform), chatID)
+		if !addressed && text != "" && t.b.s.cfg.ResolveGroupBot != nil {
+			if _, _, _, ok := t.b.s.cfg.ResolveGroupBot(t.b.ctx, t.b.platform, chatID, text); ok {
+				addressed = true
+			}
+		}
 		for _, m := range e.mentions {
 			text = jsonx.TrimJS(strings.Replace(text, undef(m.key, m.hasKey), "", 1))
 		}

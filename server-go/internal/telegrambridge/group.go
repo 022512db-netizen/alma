@@ -163,7 +163,13 @@ func (b *Bot) groupMessage(ctx context.Context, u, msg any) {
 	go b.cacheUserAvatar(userID, uname)
 	go b.enrichUserProfile(chatID, userID)
 
-	if !isReplyToBot && !isMentioned && !isNameMentioned && !isCommand {
+	customBotMatched := false
+	if !isReplyToBot && !isMentioned && !isNameMentioned && !isCommand && text != "" && b.s.cfg.ResolveGroupBot != nil {
+		if _, _, _, ok := b.s.cfg.ResolveGroupBot(ctx, "telegram", strconv.FormatInt(chatID, 10), text); ok {
+			customBotMatched = true
+		}
+	}
+	if !isReplyToBot && !isMentioned && !isNameMentioned && !isCommand && !customBotMatched {
 		if !fromOwner && !fromBot && ownerID != "" && text != "" {
 			replyToOwner := jsonx.ToString(get(msg, "reply_to_message", "from", "id")) == ownerID && get(msg, "reply_to_message", "from", "id") != nil
 			ownerUsername := ""

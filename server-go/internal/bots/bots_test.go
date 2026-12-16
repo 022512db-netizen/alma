@@ -1,0 +1,659 @@
+package bots
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/store"
+)
+
+func openTestDB(t *testing.T) (*sql.DB, string) {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS workspaces (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL DEFAULT ''
+		);
+		CREATE TABLE IF NOT EXISTS chat_threads (
+			id TEXT PRIMARY KEY,
+			title TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	return db, dir
+}
+
+func TestRegistryCRUDTemplatesProposalsGroupsAndSpend(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+
+	// Default Alma bot seeded automatically.
+	alma, err := reg.EnsureDefaultBot(ctx, "th_main")
+	if err != nil {
+		t.Fatalf("EnsureDefaultBot: %v", err)
+	}
+	if alma.ID != DefaultBotID || alma.Slug != "alma" || !alma.IsDefault {
+		t.Fatalf("unexpected default bot: %+v", alma)
+	}
+	if alma.DmThreadID == nil || *alma.DmThreadID != "th_main" {
+		t.Fatalf("expected dmThreadId=th_main, got %v", alma.DmThreadID)
+	}
+
+	// Templates exist.
+	tpls := reg.ListTemplates()
+	if len(tpls) < 6 {
+		t.Fatalf("expected >=6 templates, got %d", len(tpls))
+	}
+
+	// Create from template + SOUL isolation.
+	designer, err := reg.CreateBotFromTemplate(ctx, "designer", CreateBotInput{})
+	if err != nil {
+		t.Fatalf("CreateBotFromTemplate: %v", err)
+	}
+	if designer.Slug != "designer" || !strings.Contains(designer.SoulPath, designer.ID) {
+		t.Fatalf("unexpected designer: %+v", designer)
+	}
+	if _, err := os.Stat(designer.SoulPath); err != nil {
+		t.Fatalf("expected SOUL.md at %s: %v", designer.SoulPath, err)
+	}
+	if err := reg.WriteSoul(designer, "# Custom Designer Soul"); err != nil {
+		t.Fatalf("WriteSoul: %v", err)
+	}
+	if got := reg.ReadSoul(designer); got != "# Custom Designer Soul" {
+		t.Fatalf("ReadSoul got %q", got)
+	}
+
+	// Explicit duplicate slug returns 409; auto-derived slug from Name suffixes -2.
+	if _, err := reg.CreateBot(ctx, CreateBotInput{Name: "Designer", Slug: "designer"}); err == nil {
+		t.Fatal("expected 409 on explicit duplicate slug")
+	}
+	designer2, err := reg.CreateBot(ctx, CreateBotInput{Name: "Designer"})
+	if err != nil {
+		t.Fatalf("CreateBot auto-derived slug: %v", err)
+	}
+	if designer2.Slug != "designer-2" {
+		t.Fatalf("expected slug designer-2, got %q", designer2.Slug)
+	}
+
+	// Cannot delete default bot.
+	if err := reg.DeleteBot(ctx, DefaultBotID); err == nil {
+		t.Fatal("expected error deleting default bot")
+	}
+
+	// Proposals: bot proposes, user approves -> creates bot.
+	prop, err := reg.ProposeBot(designer.ID, CreateBotInput{Name: "QA Lead", Slug: "qa"}, "Need verification", "th_room")
+	if err != nil {
+		t.Fatalf("ProposeBot: %v", err)
+	}
+	if prop.Status != "pending" {
+		t.Fatalf("expected pending proposal, got %q", prop.Status)
+	}
+	decided, created, err := reg.DecideProposal(ctx, prop.ID, true)
+	if err != nil {
+		t.Fatalf("DecideProposal approve: %v", err)
+	}
+	if decided.Status != "approved" || created == nil || created.Slug != "qa" {
+		t.Fatalf("unexpected proposal approval: %+v, %+v", decided, created)
+	}
+
+	// Spend & daily budget check.
+	budget := 1.0
+	designer, err = reg.UpdateBot(ctx, designer.ID, UpdateBotInput{DailyBudgetUsd: &budget})
+	if err != nil {
+		t.Fatalf("UpdateBot budget: %v", err)
+	}
+	reg.RecordSpend(designer.ID, 0.4)
+	if reg.IsOverBudget(designer) || reg.SpentToday(designer.ID) < 0.39 {
+		t.Fatalf("unexpected budget state: over=%v used=%v", reg.IsOverBudget(designer), reg.SpentToday(designer.ID))
+	}
+	reg.RecordSpend(designer.ID, 0.7)
+	if !reg.IsOverBudget(designer) {
+		t.Fatal("expected designer to be over daily budget")
+	}
+
+	// Group memberships & external routing.
+	tName := "Product Chat"
+	mem, err := reg.JoinGroup(ctx, designer.ID, JoinGroupInput{
+		TargetKind: "external_group",
+		Platform:   "telegram",
+		TargetID:   "-100123",
+		TargetName: &tName,
+		Mode:       "on_mention",
+	})
+	if err != nil {
+		t.Fatalf("JoinGroup: %v", err)
+	}
+	if mem.Mode != "on_mention" || mem.TargetID != "-100123" {
+		t.Fatalf("unexpected membership: %+v", mem)
+	}
+
+	// Mention matching.
+	triggered := reg.ResolveExternalGroupBots(ctx, "telegram", "-100123", "hey @designer review this mockup", "", 2)
+	if len(triggered) != 1 || triggered[0].ID != designer.ID {
+		t.Fatalf("expected designer triggered, got %+v", triggered)
+	}
+	formatted := FormatExternalBotReply(designer, "Looks clean!")
+	if !strings.HasPrefix(formatted, "[🎨 Designer]") {
+		t.Fatalf("unexpected prefix: %q", formatted)
+	}
+
+	// Active mode triggers without mention.
+	_, err = reg.JoinGroup(ctx, created.ID, JoinGroupInput{
+		TargetKind: "external_group", Platform: "telegram", TargetID: "-100123", Mode: "active",
+	})
+	if err != nil {
+		t.Fatalf("JoinGroup active: %v", err)
+	}
+	triggered2 := reg.ResolveExternalGroupBots(ctx, "telegram", "-100123", "anyone checking tests?", "", 2)
+	if len(triggered2) != 1 || triggered2[0].ID != created.ID {
+		t.Fatalf("expected active qa bot triggered, got %+v", triggered2)
+	}
+
+	// Mentioning @all triggers every member.
+	allBots, err := reg.ListBots(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mentioned := ExtractMentionedBots("@all check in", allBots, "", len(allBots), false)
+	if len(mentioned) != len(allBots) {
+		t.Fatalf("@all got %d, want %d", len(mentioned), len(allBots))
+	}
+
+	// Cleanup group & delete bot.
+	if ok, err := reg.LeaveGroup(ctx, designer.ID, mem.ID); err != nil || !ok {
+		t.Fatalf("LeaveGroup failed: ok=%v err=%v", ok, err)
+	}
+	if err := reg.DeleteBot(ctx, designer2.ID); err != nil {
+		t.Fatalf("DeleteBot designer2: %v", err)
+	}
+}
+
+func TestGoalBoardDAGAndCycleDetection(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	_, _ = reg.EnsureDefaultBot(ctx, "")
+	dev, err := reg.CreateBotFromTemplate(ctx, "developer", CreateBotInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	des, err := reg.CreateBotFromTemplate(ctx, "designer", CreateBotInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gb := NewGoalBoard(reg)
+	roomID := "room_dag_1"
+	_, _ = db.Exec(`INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES (?, 'DAG Room', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, roomID)
+	_, _ = db.Exec(`INSERT INTO bot_rooms (thread_id, title, mode, created_at, updated_at) VALUES (?, 'DAG Room', 'lead', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, roomID)
+
+	goal, err := gb.UpsertGoal(ctx, roomID, UpsertGoalInput{
+		Title:              "Ship Landing Page",
+		Objective:          "Design and build responsive landing page",
+		AcceptanceCriteria: []string{"Mobile responsive", "Lighthouse > 95"},
+		HasCriteria:        true,
+		Status:             "executing",
+	})
+	if err != nil {
+		t.Fatalf("UpsertGoal: %v", err)
+	}
+	if goal.Status != "executing" || len(goal.AcceptanceCriteria) != 2 {
+		t.Fatalf("unexpected goal: %+v", goal)
+	}
+
+	t1, err := gb.AddTask(ctx, roomID, AddGoalTaskInput{Title: "Design mockup", OwnerBotID: des.ID})
+	if err != nil {
+		t.Fatalf("AddTask t1: %v", err)
+	}
+	t2, err := gb.AddTask(ctx, roomID, AddGoalTaskInput{Title: "Build HTML", OwnerBotID: dev.ID, DependsOn: []string{t1.ID}})
+	if err != nil {
+		t.Fatalf("AddTask t2: %v", err)
+	}
+	t3, err := gb.AddTask(ctx, roomID, AddGoalTaskInput{Title: "Write copy", OwnerBotID: DefaultBotID})
+	if err != nil {
+		t.Fatalf("AddTask t3: %v", err)
+	}
+
+	// Cycle check: making t1 depend on t2 must fail.
+	if _, err := gb.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{DependsOn: []string{t2.ID}, HasDependsOn: true}); err == nil {
+		t.Fatal("expected cycle rejection when setting t1 -> t2")
+	}
+
+	// Ready tasks: t1 and t3 (not t2).
+	ready := gb.FindReadyTasks(ctx, goal.ID)
+	if len(ready) != 2 {
+		t.Fatalf("expected 2 ready tasks, got %d (%+v)", len(ready), ready)
+	}
+
+	// Mark t1 done -> t2 becomes ready.
+	done := "done"
+	if _, err := gb.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{
+		Status:      &done,
+		AddArtifact: &BotGoalArtifact{Label: "Figma", URI: "https://figma.example/1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ready2 := gb.FindReadyTasks(ctx, goal.ID)
+	if len(ready2) != 2 { // t2 and t3
+		t.Fatalf("expected 2 ready tasks after t1 done, got %d", len(ready2))
+	}
+
+	// Decision & prompt formatting.
+	_, err = gb.AddDecision(ctx, roomID, "Use Tailwind CSS", dev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allBots, _ := reg.ListBots(ctx, true)
+	byID := map[string]BotProfile{}
+	for _, b := range allBots {
+		byID[b.ID] = b
+	}
+	block := gb.FormatPromptBlock(ctx, roomID, byID)
+	if !strings.Contains(block, "Ship Landing Page") || !strings.Contains(block, "Use Tailwind CSS") || !strings.Contains(block, "Figma") {
+		t.Fatalf("prompt block missing expected sections:\n%s", block)
+	}
+
+	// Deleting t1 strips it from t2.dependsOn.
+	if ok, err := gb.DeleteTask(ctx, t1.ID); err != nil || !ok {
+		t.Fatalf("DeleteTask: ok=%v err=%v", ok, err)
+	}
+	t2Fresh, err := gb.GetTaskByID(ctx, t2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(t2Fresh.DependsOn) != 0 {
+		t.Fatalf("expected t2 dependsOn cleaned up, got %v", t2Fresh.DependsOn)
+	}
+	_ = t3
+}
+
+type fakeHost struct {
+	mu           sync.Mutex
+	db           *sql.DB
+	startedTurns []StartBotTurnOpts
+	posted       []postedMsg
+	dispatched   []DispatchGoalTaskInput
+	msgTexts     map[string]string
+	msgSeq       int
+	nextCost     float64
+	routerReply  string
+}
+
+type postedMsg struct {
+	threadID string
+	text     string
+	botID    string
+	source   string
+}
+
+func (f *fakeHost) CreateRoomThread(ctx context.Context, title, _, _ string) (string, error) {
+	f.mu.Lock()
+	f.msgSeq++
+	id := "room_th_" + strconv.Itoa(f.msgSeq)
+	f.mu.Unlock()
+	_, err := f.db.ExecContext(ctx, `INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES (?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, id, title)
+	return id, err
+}
+
+func (f *fakeHost) RenameThread(_ context.Context, _, _ string)       {}
+func (f *fakeHost) DeleteThread(_ context.Context, _ string)          {}
+func (f *fakeHost) ThreadModel(_ context.Context, _ string) string    { return "p:m" }
+func (f *fakeHost) DefaultModel(_ context.Context) string             { return "p:m" }
+func (f *fakeHost) IsGenerating(_ string) bool                        { return false }
+func (f *fakeHost) StopGeneration(_ string)                           {}
+func (f *fakeHost) StartBotTurn(_ context.Context, opts StartBotTurnOpts) error {
+	f.mu.Lock()
+	f.startedTurns = append(f.startedTurns, opts)
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, author *BotAuthorMeta, _ map[string]any, source string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.msgSeq++
+	bid := ""
+	if author != nil {
+		bid = author.BotID
+	}
+	id := "msg_" + strconv.Itoa(f.msgSeq)
+	f.posted = append(f.posted, postedMsg{threadID: threadID, text: text, botID: bid, source: source})
+	if f.msgTexts == nil {
+		f.msgTexts = map[string]string{}
+	}
+	f.msgTexts[id] = text
+	return id
+}
+
+func (f *fakeHost) MessageText(_ context.Context, messageID string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.msgTexts[messageID]
+}
+
+func (f *fakeHost) RecentTranscript(_ context.Context, _ string, _ int) string { return "" }
+func (f *fakeHost) RepeatOf(_ context.Context, _, _ string) string             { return "" }
+func (f *fakeHost) HideMessage(_ context.Context, _, _ string)                 {}
+func (f *fakeHost) SmallText(_ context.Context, _, _, _ string) string         { return f.routerReply }
+func (f *fakeHost) CostOf(_ context.Context, _ string, _ map[string]any) float64 {
+	return f.nextCost
+}
+func (f *fakeHost) Broadcast(_ context.Context, _ string, _ any) {}
+func (f *fakeHost) DispatchTask(_ context.Context, in DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
+	f.mu.Lock()
+	f.dispatched = append(f.dispatched, in)
+	f.mu.Unlock()
+	return &DispatchedRunInfo{ID: "run_" + in.GoalTaskID, ThreadID: "th_" + in.GoalTaskID, Status: "running"}, nil
+}
+
+func waitForCondition(t *testing.T, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for condition")
+}
+
+func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	_, _ = reg.EnsureDefaultBot(ctx, "")
+	des, err := reg.CreateBotFromTemplate(ctx, "designer", CreateBotInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := reg.CreateBotFromTemplate(ctx, "developer", CreateBotInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	host := &fakeHost{db: db, nextCost: 0.25, msgTexts: map[string]string{}}
+	orch := NewOrchestrator(reg)
+	orch.Attach(host)
+
+	budget := 0.50
+	room, err := orch.CreateRoom(ctx, CreateRoomInput{
+		Title:               "Launch War Room",
+		Mode:                "lead",
+		MemberBotIDs:        []string{DefaultBotID, des.ID, dev.ID},
+		LeadBotID:           DefaultBotID,
+		MaxConsecutiveTurns: 2,
+		BudgetUsd:           &budget,
+	})
+	if err != nil {
+		t.Fatalf("CreateRoom: %v", err)
+	}
+	if len(room.Members) != 3 {
+		t.Fatalf("expected 3 members, got %d", len(room.Members))
+	}
+
+	// 1. User message without @mention -> lead (Alma) speaks first.
+	if err := orch.OnUserMessage(ctx, room.ThreadID, "Let's plan the launch."); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, time.Second, func() bool {
+		host.mu.Lock()
+		defer host.mu.Unlock()
+		return len(host.startedTurns) == 1
+	})
+	host.mu.Lock()
+	if host.startedTurns[0].BotID != DefaultBotID {
+		t.Fatalf("expected lead Alma turn, got %+v", host.startedTurns)
+	}
+	host.mu.Unlock()
+
+	// 2. Alma finishes turn mentioning @designer -> chains to designer.
+	host.mu.Lock()
+	host.msgTexts["m1"] = "@designer please sketch the hero section."
+	host.mu.Unlock()
+	frame1, _ := json.Marshal(map[string]any{
+		"type": "generation_completed",
+		"data": map[string]any{
+			"threadId":           room.ThreadID,
+			"assistantMessageId": "m1",
+			"model":              "p:m",
+			"usage":              map[string]any{"inputTokens": 100, "outputTokens": 50},
+		},
+	})
+	orch.ObserveThreadEvent(frame1)
+	waitForCondition(t, time.Second, func() bool {
+		host.mu.Lock()
+		defer host.mu.Unlock()
+		return len(host.startedTurns) == 2
+	})
+	host.mu.Lock()
+	if host.startedTurns[1].BotID != des.ID {
+		t.Fatalf("expected chained designer turn, got %+v", host.startedTurns)
+	}
+	host.mu.Unlock()
+
+	// 3. Designer finishes -> cost hits 0.50 == budget (and turns hit 2 == maxConsecutiveTurns) -> auto-paused!
+	host.mu.Lock()
+	host.msgTexts["m2"] = "@developer ready for implementation."
+	host.mu.Unlock()
+	frame2, _ := json.Marshal(map[string]any{
+		"type": "generation_completed",
+		"data": map[string]any{
+			"threadId":           room.ThreadID,
+			"assistantMessageId": "m2",
+			"model":              "p:m",
+			"usage":              map[string]any{"inputTokens": 100, "outputTokens": 50},
+		},
+	})
+	orch.ObserveThreadEvent(frame2)
+	waitForCondition(t, time.Second, func() bool {
+		updated, err := orch.GetRoom(ctx, room.ThreadID)
+		return err == nil && updated != nil && updated.Paused
+	})
+
+	// 4. Goal DAG parallel dispatch + completion cascade.
+	_, err = orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{
+		Title:           "Build Hero",
+		Objective:       "Design then code hero",
+		RequireApproval: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Mockup", OwnerBotID: des.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t2, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Implement", OwnerBotID: dev.ID, DependsOn: []string{t1.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	goal, dispatched, err := orch.ApproveAndStartGoal(ctx, room.ThreadID)
+	if err != nil {
+		t.Fatalf("ApproveAndStartGoal: %v", err)
+	}
+	if goal.Status != "executing" || len(dispatched) != 1 {
+		t.Fatalf("expected 1 task dispatched, got status=%s dispatched=%d", goal.Status, len(dispatched))
+	}
+
+	// Complete t1 -> automatically dispatches t2!
+	orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, "run_"+t1.ID, "th_"+t1.ID, "done", "Hero mockup exported", "")
+	host.mu.Lock()
+	if len(host.dispatched) != 2 || host.dispatched[1].GoalTaskID != t2.ID {
+		t.Fatalf("expected t2 dispatched after t1 finished, got %+v", host.dispatched)
+	}
+	host.mu.Unlock()
+
+	// Complete t2 -> goal moves to review!
+	orch.OnBackgroundRunFinished(ctx, room.ThreadID, t2.ID, "run_"+t2.ID, "th_"+t2.ID, "done", "Hero implemented", "")
+	gFinal, err := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gFinal.Status != "review" {
+		t.Fatalf("expected goal status=review once all tasks done, got %q", gFinal.Status)
+	}
+}
+
+func TestRoutesAndTurnTokenAntiSpoofing(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+	orch := NewOrchestrator(reg)
+	host := &fakeHost{db: db}
+	orch.Attach(host)
+
+	r := router.New("")
+	Register(r, RoutesDeps{
+		Orchestrator: orch,
+		EnsureDMThread: func(_ context.Context, bot *BotProfile) (string, error) {
+			tid := "dm_" + bot.ID
+			_, _ = reg.UpdateBot(ctx, bot.ID, UpdateBotInput{DmThreadID: &tid})
+			return tid, nil
+		},
+		ConsultBot: func(_ context.Context, target *BotProfile, question, _ string) (string, error) {
+			return "Answer from " + target.Slug + ": " + question, nil
+		},
+	})
+
+	doReq := func(method, path string, body any, headers map[string]string) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		var raw []byte
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+			raw = buf.Bytes()
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		rt := r.Lookup(req)
+		if rt == nil {
+			t.Fatalf("route not found: %s %s", method, path)
+		}
+		if err := rt.Handler(rec, req, raw, false); err != nil {
+			t.Fatalf("handler error on %s %s: %v", method, path, err)
+		}
+		return rec
+	}
+
+	// User creates a bot from template -> 200.
+	rec := doReq("POST", "/api/bots/from-template", map[string]any{"templateId": "designer"}, nil)
+	if rec.Code != 200 {
+		t.Fatalf("POST /api/bots/from-template: %d %s", rec.Code, rec.Body.String())
+	}
+	var created map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	desID, _ := created["id"].(string)
+	if desID == "" {
+		t.Fatalf("expected created bot id, got %s", rec.Body.String())
+	}
+
+	// Issue a turn token for Alma.
+	almaTok := orch.Tokens.Issue(TurnTokenIdentity{BotID: DefaultBotID, ThreadID: "th_1"})
+
+	// Tool turn trying to create a bot -> 403!
+	rec = doReq("POST", "/api/bots", map[string]any{"name": "Rogue"}, map[string]string{
+		"X-Alma-Turn-Token": almaTok,
+	})
+	if rec.Code != 403 {
+		t.Fatalf("expected 403 when bot tries to create bot, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Tool turn trying to edit another bot's SOUL -> 403!
+	rec = doReq("PUT", "/api/bots/"+desID+"/soul", map[string]any{"content": "hijacked"}, map[string]string{
+		"X-Alma-Turn-Token": almaTok,
+	})
+	if rec.Code != 403 {
+		t.Fatalf("expected 403 when alma edits designer SOUL, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Designer editing its OWN SOUL with valid token -> 200!
+	desTok := orch.Tokens.Issue(TurnTokenIdentity{BotID: desID, ThreadID: "th_2"})
+	rec = doReq("PUT", "/api/bots/"+desID+"/soul", map[string]any{"content": "# Designer Evolved"}, map[string]string{
+		"X-Alma-Turn-Token": desTok,
+	})
+	if rec.Code != 200 {
+		t.Fatalf("expected 200 when designer edits own SOUL, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Forged/invalid token on tool call -> 401 on resolveCallerBotID!
+	rec = doReq("POST", "/api/bots/proposals", map[string]any{"name": "Ghost"}, map[string]string{
+		"X-Alma-Turn-Token": "invalid-token",
+	})
+	if rec.Code != 401 {
+		t.Fatalf("expected 401 on invalid turn token, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Valid token proposing a bot -> 200!
+	rec = doReq("POST", "/api/bots/proposals", map[string]any{"name": "Copywriter", "reason": "Need docs"}, map[string]string{
+		"X-Alma-Turn-Token": desTok,
+	})
+	if rec.Code != 200 {
+		t.Fatalf("expected 200 on bot proposal, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Consult endpoint -> 200.
+	rec = doReq("POST", "/api/bots/"+desID+"/consult", map[string]any{"question": "Red or blue?"}, map[string]string{
+		"X-Alma-Turn-Token": almaTok,
+	})
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Red or blue?") {
+		t.Fatalf("consult failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Room creation accepts both memberBotIds and memberIds.
+	rec = doReq("POST", "/api/rooms", map[string]any{
+		"title":        "Design Sync",
+		"mode":         "roundtable",
+		"memberBotIds": []string{DefaultBotID, desID},
+	}, nil)
+	if rec.Code != 200 {
+		t.Fatalf("POST /api/rooms failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var roomResp map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &roomResp)
+	roomID, _ := roomResp["threadId"].(string)
+	if roomID == "" {
+		t.Fatalf("expected room threadId, got %s", rec.Body.String())
+	}
+
+	// Tool turn trying to raise room budget -> 403!
+	rec = doReq("PUT", "/api/rooms/"+roomID, map[string]any{"budgetUsd": 999}, map[string]string{
+		"X-Alma-Turn-Token": desTok,
+	})
+	if rec.Code != 403 {
+		t.Fatalf("expected 403 when bot changes room budget, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Tool turn posting to room -> 200 with verified bot identity.
+	rec = doReq("POST", "/api/rooms/"+roomID+"/post", map[string]any{"text": "Uploaded wireframes"}, map[string]string{
+		"X-Alma-Turn-Token": desTok,
+	})
+	if rec.Code != 200 {
+		t.Fatalf("expected 200 on room post, got %d %s", rec.Code, rec.Body.String())
+	}
+}

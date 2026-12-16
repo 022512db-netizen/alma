@@ -36,6 +36,7 @@ type gen struct {
 	// the turn runs (Feishu has no typing API for bots).
 	typingReactionID string
 	stopWatchdog     func() // the generationTimer (nil: none)
+	botBadge         string
 }
 
 func (g *gen) stopTimers() {
@@ -285,6 +286,17 @@ func (b *Bot) turn(m inboundMessage) error {
 		return err
 	}
 	data := obj("threadId", threadID, "model", model, "userMessage", obj("role", "user", "parts", get(in, "parts")))
+	if isGroupChat && b.s.cfg.ResolveGroupBot != nil {
+		if botID, botModel, badge, ok := b.s.cfg.ResolveGroupBot(b.ctx, b.platform, m.chatID, text); ok && botID != "" {
+			data.Set("botId", botID)
+			if botModel != "" {
+				data.Set("model", botModel)
+			}
+			b.mu.Lock()
+			g.botBadge = badge
+			b.mu.Unlock()
+		}
+	}
 	if ec := str(get(in, "ephemeralContext")); ec != "" {
 		data.Set("ephemeralContext", ec)
 	}

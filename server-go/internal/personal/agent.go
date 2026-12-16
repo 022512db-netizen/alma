@@ -66,6 +66,10 @@ type Agent struct {
 	// snapSeq numbers the snapshots: pushes go out on their own goroutines,
 	// so Node keeps only the newest.
 	snapSeq int64
+	// OnRunFinished is invoked asynchronously (outside a.mu) whenever a
+	// background run transitions to a terminal status (used by bots.Orchestrator
+	// to cascade Goal Blackboard task DAGs).
+	OnRunFinished func(ctx context.Context, run *jsonx.Object)
 }
 
 // New loads <dir>/state.json.

@@ -109,6 +109,7 @@ struct PersonalHomeView: View {
     @State private var failed: String?
     @State private var runs = PersonalRunsModel()
     @State private var showRuns = false
+    @State private var showBots = false
     @State private var today = PersonalTodayModel()
     @State private var lastPat: Date?
 
@@ -143,6 +144,13 @@ struct PersonalHomeView: View {
                     railButton(.chat, "Chat", symbol: "bubble.left.and.bubble.right")
                     railButton(.today, LocalizedStringKey(PersonalTab.todayTitle), symbol: "sun.max")
                     railButton(.routines, "Routines", symbol: "alarm")
+                    Button {
+                        Haptics.selection()
+                        showBots = true
+                    } label: {
+                        Image(systemName: "person.2")
+                    }
+                    .accessibilityLabel("Bots & Rooms")
                     runsButton
                     Button(action: onMemory) { Image(systemName: "person") }
                         .accessibilityLabel("About you")
@@ -150,6 +158,9 @@ struct PersonalHomeView: View {
             }
         }
         .addMacSheet($addingMac)
+        .sheet(isPresented: $showBots) {
+            BotsDirectorySheet()
+        }
         .sheet(isPresented: $showRuns) {
             PersonalRunsSheet(model: runs)
                 .presentationDetents([.medium, .large])
@@ -262,6 +273,7 @@ struct PersonalHomeView: View {
     private func takePersonalIntent(_ intent: PendingIntent?) {
         guard let intent, !intent.expired, intent.action.targetsPersonal else { return }
         showRuns = false
+        showBots = false
         if tab != .chat { withAnimation(Motion.snappy) { tab = .chat } }
     }
 
@@ -470,6 +482,18 @@ struct PersonalHomeView: View {
                 Spacer(minLength: 0)
                 if !rail {
                     if tab == .chat, threadId != nil { workspaceButton }
+                    GlassCircleButton(symbol: "person.2", label: "Bots & Rooms") {
+                        Haptics.selection()
+                        showBots = true
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if !app.bots.pendingProposals.isEmpty {
+                            Circle()
+                                .fill(Theme.accent)
+                                .frame(width: 8, height: 8)
+                                .offset(x: -4, y: 4)
+                        }
+                    }
                     runsButton
                     GlassCircleButton(symbol: "person", label: "About you", action: onMemory)
                 }

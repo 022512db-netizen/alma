@@ -593,6 +593,16 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 			log.Printf("[Personal] run %s (%s): skipped report to main thread (%s)", rid, run.Val("kind"), reason)
 		}
 	}
+	if cb := a.OnRunFinished; cb != nil {
+		snap := run.Clone()
+		go cb(context.WithoutCancel(ctx), snap)
+	}
+	// Goal task runs bound to a Bot Room post their attributed summary via
+	// bots.Orchestrator.OnBackgroundRunFinished instead of the main chat.
+	if sv(run, "roomThreadId") != "" && sv(run, "goalTaskId") != "" {
+		skipReport("room_goal_task", false)
+		return
+	}
 	if !report {
 		reason := "suppressed"
 		if status != "failed" && IsQuietRunReply(sum) {
@@ -777,6 +787,9 @@ type DispatchInput struct {
 	// webhook): the run's source, no quote of the main conversation, and
 	// Note in place of "Dispatched from the user's main conversation."
 	Origin, Note string
+	// Multi-bot metadata (optional): binds this background run to a specific
+	// bot profile and optionally to a Bot Room Goal Blackboard task.
+	BotID, RoomThreadID, GoalTaskID, ReportThreadID string
 }
 
 // Dispatch is dispatch(): a new work thread for a big job.
@@ -858,6 +871,18 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	if in.Herdr != nil {
 		fields.Set("herdr", in.Herdr)
 	}
+	if in.BotID != "" {
+		fields.Set("botId", in.BotID)
+	}
+	if in.RoomThreadID != "" {
+		fields.Set("roomThreadId", in.RoomThreadID)
+	}
+	if in.GoalTaskID != "" {
+		fields.Set("goalTaskId", in.GoalTaskID)
+	}
+	if in.ReportThreadID != "" {
+		fields.Set("reportThreadId", in.ReportThreadID)
+	}
 	run := a.newRunLocked(fields)
 	runID := sv(run, "id")
 	var parent any
@@ -870,6 +895,15 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	pr.Set("runId", runID)
 	pr.Set("kind", "dispatch")
 	pr.Set("parentThreadId", parent)
+	if in.BotID != "" {
+		pr.Set("botId", in.BotID)
+	}
+	if in.RoomThreadID != "" {
+		pr.Set("roomThreadId", in.RoomThreadID)
+	}
+	if in.GoalTaskID != "" {
+		pr.Set("goalTaskId", in.GoalTaskID)
+	}
 	threadID, err := host.CreateThread(ctx, title, model, obj("personalRun", pr, "projectId?", in.ProjectID, "reasoningEffort?", in.ReasoningEffort))
 	if err != nil {
 		return nil, err
@@ -905,7 +939,14 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	if !in.Busy {
 		a.turns.lastDispatchAt = a.now()
 	}
-	a.startTurnAsync(threadID, model, text, source0, obj("personalRunId", runID), run, true)
+	turnMeta := obj("personalRunId", runID)
+	if in.BotID != "" {
+		turnMeta.Set("botId", in.BotID)
+	}
+	if in.RoomThreadID != "" {
+		turnMeta.Set("roomThreadId", in.RoomThreadID)
+	}
+	a.startTurnAsync(threadID, model, text, source0, turnMeta, run, true)
 	a.changedLocked()
 	return run, nil
 }

@@ -90,6 +90,9 @@ type EnteredSend struct {
 	// FastMode is data.fastMode (nil: absent; an ACP agent's Fast choice,
 	// G279c).
 	FastMode any
+	// Multi-bot fields carried on generate_response (optional).
+	BotID        string
+	RoomThreadID string
 }
 
 // SplitModel is parseModelString for a database provider's model string
@@ -167,6 +170,9 @@ type BodyInputs struct {
 	// Sections: which section routes Node's process has (its
 	// ALMA_GO_TURN_*_URL): a section without one is not in Node's frame.
 	Sections map[string]bool
+	// Multi-bot overrides for the prompt section (empty for default Alma).
+	SoulPath          string
+	BotIdentityPrompt string
 }
 
 // Body is one section's body, or why Go did not build it. Absent: Node's
@@ -219,6 +225,12 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		}
 		b.Set("headless", in.Headless)
 		b.Set("acp", in.ACP)
+		if in.SoulPath != "" {
+			b.Set("soulPath", in.SoulPath)
+		}
+		if in.BotIdentityPrompt != "" {
+			b.Set("botIdentityPrompt", in.BotIdentityPrompt)
+		}
 		return Body{Value: b}
 	})
 	// turnChannelGoBody: a body only for a channel source (G220: an idle

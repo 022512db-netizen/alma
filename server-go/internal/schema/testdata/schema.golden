@@ -28,6 +28,13 @@ index|idx_agent_runs_status|agent_runs|CREATE INDEX idx_agent_runs_status ON age
 index|idx_aux_usage_records_date|aux_usage_records|CREATE INDEX idx_aux_usage_records_date ON aux_usage_records(date)
 index|idx_aux_usage_records_model_date|aux_usage_records|CREATE INDEX idx_aux_usage_records_model_date ON aux_usage_records(model, date)
 index|idx_aux_usage_records_provider_date|aux_usage_records|CREATE INDEX idx_aux_usage_records_provider_date ON aux_usage_records(provider_id, date)
+index|idx_bot_goal_tasks_goal|bot_goal_tasks|CREATE INDEX idx_bot_goal_tasks_goal ON bot_goal_tasks(goal_id)
+index|idx_bot_goals_room|bot_goals|CREATE INDEX idx_bot_goals_room ON bot_goals(room_thread_id)
+index|idx_bot_group_memberships_bot|bot_group_memberships|CREATE INDEX idx_bot_group_memberships_bot ON bot_group_memberships(bot_id)
+index|idx_bot_group_memberships_target|bot_group_memberships|CREATE INDEX idx_bot_group_memberships_target ON bot_group_memberships(target_kind, platform, target_id)
+index|idx_bot_room_members_bot|bot_room_members|CREATE INDEX idx_bot_room_members_bot ON bot_room_members(bot_id)
+index|idx_bots_dm_thread|bots|CREATE INDEX idx_bots_dm_thread ON bots(dm_thread_id)
+index|idx_bots_slug|bots|CREATE INDEX idx_bots_slug ON bots(slug)
 index|idx_chat_messages_id|chat_messages|CREATE UNIQUE INDEX idx_chat_messages_id ON chat_messages(id)
 index|idx_crystal_materials_crystal|crystal_materials|CREATE INDEX idx_crystal_materials_crystal ON crystal_materials (crystal_id, created_at)
 index|idx_crystal_materials_unique|crystal_materials|CREATE UNIQUE INDEX idx_crystal_materials_unique ON crystal_materials (crystal_id, kind, ref)
@@ -121,6 +128,14 @@ index|sqlite_autoindex_agent_runs_1|agent_runs|
 index|sqlite_autoindex_agent_runs_2|agent_runs|
 index|sqlite_autoindex_app_settings_1|app_settings|
 index|sqlite_autoindex_aux_usage_records_1|aux_usage_records|
+index|sqlite_autoindex_bot_goal_tasks_1|bot_goal_tasks|
+index|sqlite_autoindex_bot_goals_1|bot_goals|
+index|sqlite_autoindex_bot_group_memberships_1|bot_group_memberships|
+index|sqlite_autoindex_bot_group_memberships_2|bot_group_memberships|
+index|sqlite_autoindex_bot_room_members_1|bot_room_members|
+index|sqlite_autoindex_bot_rooms_1|bot_rooms|
+index|sqlite_autoindex_bots_1|bots|
+index|sqlite_autoindex_bots_2|bots|
 index|sqlite_autoindex_channel_mappings_1|channel_mappings|
 index|sqlite_autoindex_chat_messages_1|chat_messages|
 index|sqlite_autoindex_chat_threads_1|chat_threads|
@@ -198,6 +213,12 @@ table|agent_op_traces|agent_op_traces|CREATE TABLE agent_op_traces ( id TEXT PRI
 table|agent_runs|agent_runs|CREATE TABLE agent_runs ( id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES agent_missions(id) ON DELETE CASCADE, task_id TEXT NOT NULL UNIQUE, agent_id TEXT NOT NULL, agent_name TEXT NOT NULL, parent_run_id TEXT, spawned_by_handoff_id TEXT, execution_mode TEXT NOT NULL, model TEXT, status TEXT NOT NULL DEFAULT 'queued', input_summary TEXT NOT NULL, output_summary TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , harness_role TEXT, sprint_id TEXT, attempt_number INTEGER)
 table|app_settings|app_settings|CREATE TABLE app_settings ( id TEXT PRIMARY KEY DEFAULT 'default', settings_data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|aux_usage_records|aux_usage_records|CREATE TABLE aux_usage_records ( id TEXT PRIMARY KEY, purpose TEXT NOT NULL, model TEXT, provider_id TEXT, thread_id TEXT, date TEXT NOT NULL, input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0, cached_input_tokens INTEGER DEFAULT 0, cache_write_input_tokens INTEGER DEFAULT 0, reasoning_tokens INTEGER DEFAULT 0, total_tokens INTEGER DEFAULT 0, timestamp TEXT NOT NULL, created_at TEXT NOT NULL )
+table|bot_goal_tasks|bot_goal_tasks|CREATE TABLE bot_goal_tasks ( id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES bot_goals(id) ON DELETE CASCADE, title TEXT NOT NULL, description TEXT NOT NULL, owner_bot_id TEXT NOT NULL, depends_on TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'todo', run_id TEXT, run_thread_id TEXT, herdr_pane_id TEXT, result_summary TEXT, artifacts TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|bot_goals|bot_goals|CREATE TABLE bot_goals ( id TEXT PRIMARY KEY, room_thread_id TEXT NOT NULL REFERENCES bot_rooms(thread_id) ON DELETE CASCADE, title TEXT NOT NULL, objective TEXT NOT NULL, acceptance_criteria TEXT NOT NULL DEFAULT '[]', decisions TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'planning', lead_bot_id TEXT, approval_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|bot_group_memberships|bot_group_memberships|CREATE TABLE bot_group_memberships ( id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, target_kind TEXT NOT NULL, platform TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT, mode TEXT NOT NULL DEFAULT 'on_mention', enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (bot_id, target_kind, platform, target_id) )
+table|bot_room_members|bot_room_members|CREATE TABLE bot_room_members ( room_thread_id TEXT NOT NULL REFERENCES bot_rooms(thread_id) ON DELETE CASCADE, bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'member', joined_at TEXT NOT NULL, PRIMARY KEY (room_thread_id, bot_id) )
+table|bot_rooms|bot_rooms|CREATE TABLE bot_rooms ( thread_id TEXT PRIMARY KEY REFERENCES chat_threads(id) ON DELETE CASCADE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'lead', lead_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL, max_consecutive_turns INTEGER NOT NULL DEFAULT 8, budget_usd REAL, spent_usd REAL NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0, pause_reason TEXT, active_goal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
+table|bots|bots|CREATE TABLE bots ( id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, avatar TEXT, color TEXT NOT NULL DEFAULT '#6366f1', description TEXT NOT NULL DEFAULT '', is_default INTEGER NOT NULL DEFAULT 0, soul_path TEXT NOT NULL, dm_thread_id TEXT, model TEXT, reasoning_effort TEXT, workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL, skill_ids TEXT, permissions TEXT, daily_budget_usd REAL, proactive INTEGER NOT NULL DEFAULT 0, routing TEXT, channel_config TEXT, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|channel_mappings|channel_mappings|CREATE TABLE channel_mappings ( id TEXT PRIMARY KEY, platform TEXT NOT NULL, external_chat_id TEXT NOT NULL, external_user_id TEXT NOT NULL, thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE, is_active INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|chat_messages|chat_messages|CREATE TABLE chat_messages ( id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, parent_id TEXT, slot_id TEXT, depth INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL, timestamp TEXT NOT NULL, metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, parent_tool_call_id TEXT, FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE )
 table|chat_threads|chat_threads|CREATE TABLE chat_threads ( id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, is_generating BOOLEAN DEFAULT FALSE, reasoning_effort TEXT DEFAULT 'medium', metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL , fast_mode INTEGER, prompt_app_id TEXT REFERENCES prompt_apps(id) ON DELETE SET NULL, tools TEXT, is_favorited INTEGER DEFAULT 0, is_incognito INTEGER DEFAULT 0, is_favorite_pinned INTEGER DEFAULT 0, favorite_pinned_order INTEGER, sidebar_pin_slot INTEGER, enable_artifacts INTEGER DEFAULT 0, workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL, artifact_workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL, skill_ids TEXT, tools_compact_view INTEGER, parent_thread_id TEXT)
@@ -471,6 +492,85 @@ table_info aux_usage_records
   11 total_tokens INTEGER notnull=0 dflt=0 pk=0
   12 timestamp TEXT notnull=1 dflt=NULL pk=0
   13 created_at TEXT notnull=1 dflt=NULL pk=0
+table_info bot_goal_tasks
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 goal_id TEXT notnull=1 dflt=NULL pk=0
+  2 title TEXT notnull=1 dflt=NULL pk=0
+  3 description TEXT notnull=1 dflt=NULL pk=0
+  4 owner_bot_id TEXT notnull=1 dflt=NULL pk=0
+  5 depends_on TEXT notnull=1 dflt='[]' pk=0
+  6 status TEXT notnull=1 dflt='todo' pk=0
+  7 run_id TEXT notnull=0 dflt=NULL pk=0
+  8 run_thread_id TEXT notnull=0 dflt=NULL pk=0
+  9 herdr_pane_id TEXT notnull=0 dflt=NULL pk=0
+  10 result_summary TEXT notnull=0 dflt=NULL pk=0
+  11 artifacts TEXT notnull=1 dflt='[]' pk=0
+  12 created_at TEXT notnull=1 dflt=NULL pk=0
+  13 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info bot_goals
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 room_thread_id TEXT notnull=1 dflt=NULL pk=0
+  2 title TEXT notnull=1 dflt=NULL pk=0
+  3 objective TEXT notnull=1 dflt=NULL pk=0
+  4 acceptance_criteria TEXT notnull=1 dflt='[]' pk=0
+  5 decisions TEXT notnull=1 dflt='[]' pk=0
+  6 status TEXT notnull=1 dflt='planning' pk=0
+  7 lead_bot_id TEXT notnull=0 dflt=NULL pk=0
+  8 approval_id TEXT notnull=0 dflt=NULL pk=0
+  9 created_at TEXT notnull=1 dflt=NULL pk=0
+  10 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info bot_group_memberships
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 bot_id TEXT notnull=1 dflt=NULL pk=0
+  2 target_kind TEXT notnull=1 dflt=NULL pk=0
+  3 platform TEXT notnull=1 dflt=NULL pk=0
+  4 target_id TEXT notnull=1 dflt=NULL pk=0
+  5 target_name TEXT notnull=0 dflt=NULL pk=0
+  6 mode TEXT notnull=1 dflt='on_mention' pk=0
+  7 enabled INTEGER notnull=1 dflt=1 pk=0
+  8 created_at TEXT notnull=1 dflt=NULL pk=0
+  9 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info bot_room_members
+  0 room_thread_id TEXT notnull=1 dflt=NULL pk=1
+  1 bot_id TEXT notnull=1 dflt=NULL pk=2
+  2 role TEXT notnull=1 dflt='member' pk=0
+  3 joined_at TEXT notnull=1 dflt=NULL pk=0
+table_info bot_rooms
+  0 thread_id TEXT notnull=0 dflt=NULL pk=1
+  1 title TEXT notnull=1 dflt=NULL pk=0
+  2 description TEXT notnull=1 dflt='' pk=0
+  3 mode TEXT notnull=1 dflt='lead' pk=0
+  4 lead_bot_id TEXT notnull=0 dflt=NULL pk=0
+  5 max_consecutive_turns INTEGER notnull=1 dflt=8 pk=0
+  6 budget_usd REAL notnull=0 dflt=NULL pk=0
+  7 spent_usd REAL notnull=1 dflt=0 pk=0
+  8 paused INTEGER notnull=1 dflt=0 pk=0
+  9 pause_reason TEXT notnull=0 dflt=NULL pk=0
+  10 active_goal_id TEXT notnull=0 dflt=NULL pk=0
+  11 created_at TEXT notnull=1 dflt=NULL pk=0
+  12 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info bots
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 slug TEXT notnull=1 dflt=NULL pk=0
+  2 name TEXT notnull=1 dflt=NULL pk=0
+  3 avatar TEXT notnull=0 dflt=NULL pk=0
+  4 color TEXT notnull=1 dflt='#6366f1' pk=0
+  5 description TEXT notnull=1 dflt='' pk=0
+  6 is_default INTEGER notnull=1 dflt=0 pk=0
+  7 soul_path TEXT notnull=1 dflt=NULL pk=0
+  8 dm_thread_id TEXT notnull=0 dflt=NULL pk=0
+  9 model TEXT notnull=0 dflt=NULL pk=0
+  10 reasoning_effort TEXT notnull=0 dflt=NULL pk=0
+  11 workspace_id TEXT notnull=0 dflt=NULL pk=0
+  12 skill_ids TEXT notnull=0 dflt=NULL pk=0
+  13 permissions TEXT notnull=0 dflt=NULL pk=0
+  14 daily_budget_usd REAL notnull=0 dflt=NULL pk=0
+  15 proactive INTEGER notnull=1 dflt=0 pk=0
+  16 routing TEXT notnull=0 dflt=NULL pk=0
+  17 channel_config TEXT notnull=0 dflt=NULL pk=0
+  18 enabled INTEGER notnull=1 dflt=1 pk=0
+  19 created_at TEXT notnull=1 dflt=NULL pk=0
+  20 updated_at TEXT notnull=1 dflt=NULL pk=0
 table_info channel_mappings
   0 id TEXT notnull=0 dflt=NULL pk=1
   1 platform TEXT notnull=1 dflt=NULL pk=0

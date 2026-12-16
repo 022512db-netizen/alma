@@ -1025,6 +1025,7 @@ private struct AssistantRow: View {
     }
 
     private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
+    private var botAuthor: BotAuthorMeta? { BotAuthorMeta(message.metadata.raw["botAuthor"]) }
     @Environment(\.personalChat) private var personal
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1056,6 +1057,9 @@ private struct AssistantRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let botAuthor {
+                BotAuthorHeader(author: botAuthor)
+            }
             let groups = groupedParts()
             if let notice, notice.isRoutineReply, !streaming {
                 PersonalRoutineReply(notice: notice, text: message.plainText, at: message.createdAt)

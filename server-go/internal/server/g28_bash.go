@@ -80,6 +80,7 @@ func (s *Server) goBashBlock(ctx context.Context, db *sql.DB, threadID string) (
 	b, why := s.goBashBlockFor(ctx, db, threadID, win)
 	if b != nil {
 		b.Secrets = vals
+		s.injectBotBashEnv(ctx, threadID, b)
 	}
 	return b, why
 }

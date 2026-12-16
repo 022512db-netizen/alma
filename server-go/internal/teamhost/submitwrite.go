@@ -366,6 +366,13 @@ func (l *listener) submitWrite(w http.ResponseWriter, r *http.Request, id, membe
 	if _, err := rt.call(context.WithoutCancel(ctx), in); err != nil {
 		log.Printf("[team-host] submit %s: Node's index and broadcast of %s did not answer: %v", id, rowID, err)
 	}
+	if rt.cfg.OnMemberSubmit != nil && text != "" {
+		authorName, _ := author.Val("name").(string)
+		if authorName == "" {
+			authorName = memberID
+		}
+		go rt.cfg.OnMemberSubmit(context.WithoutCancel(ctx), id, authorName, text)
+	}
 	out := jsonx.NewObject()
 	out.Set("asked", false)
 	out.Set("steered", false)

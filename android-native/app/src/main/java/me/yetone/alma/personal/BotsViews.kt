@@ -1,0 +1,1631 @@
+// Native Jetpack Compose views for Multi-Bot Personal Agents, Collaborative Bot Rooms,
+// Goal Blackboards, and Group Chat Bot Memberships.
+// Port of ios-native/Alma/Personal/BotsViews.swift.
+
+package me.yetone.alma.personal
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.design.*
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.JsonValue
+
+// MARK: - Helpers
+
+@Composable
+private fun botColor(hexStr: String?): Color {
+    if (!hexStr.isNullOrBlank()) {
+        val clean = hexStr.trim().removePrefix("#")
+        val parsed = clean.toLongOrNull(16)
+        if (parsed != null && (clean.length == 6 || clean.length == 8)) {
+            val rgb = if (clean.length == 8) parsed and 0xFFFFFF else parsed
+            return hex(rgb)
+        }
+    }
+    return Theme.accent
+}
+
+@Composable
+fun BotAvatarCircle(text: String, colorHex: String?, size: Dp = 24.dp, modifier: Modifier = Modifier) {
+    val tint = botColor(colorHex)
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(tint.copy(alpha = 0.16f))
+            .border(0.75.dp, tint.copy(alpha = 0.28f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        T(
+            text.ifEmpty { "B" },
+            sysFont((size.value * 0.52f).toInt().coerceAtLeast(10), FontWeight.SemiBold),
+            tint,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PillButton(
+    label: String,
+    symbol: String? = null,
+    tint: Color = Theme.accent,
+    filled: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val bg = when {
+        !enabled -> Sys.tertiaryFill
+        filled -> tint
+        else -> tint.copy(alpha = 0.14f)
+    }
+    val fg = when {
+        !enabled -> Sys.tertiaryLabel
+        filled -> Color.White
+        else -> tint
+    }
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(remember { MutableInteractionSource() }, null, enabled) {
+                Haptics.selection()
+                onClick()
+            }
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (symbol != null) Sym(symbol, 11.dp, fg)
+        T(label, IosFont.caption.copy(fontWeight = FontWeight.SemiBold), fg, maxLines = 1)
+    }
+}
+
+@Composable
+private fun FormInputField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String = "",
+    singleLine: Boolean = true,
+    minHeight: Dp = 40.dp,
+    monospace: Boolean = false,
+    separator: Boolean = true,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            T(label, IosFont.caption.copy(fontWeight = FontWeight.Medium), Sys.secondaryLabel, maxLines = 1)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = minHeight)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Sys.tertiaryFill)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+            ) {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    T(
+                        placeholder,
+                        if (monospace) IosFont.footnote.copy(fontFamily = FontFamily.Monospace) else IosFont.body,
+                        Sys.tertiaryLabel,
+                        maxLines = if (singleLine) 1 else 3,
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = singleLine,
+                    textStyle = (if (monospace) IosFont.footnote.copy(fontFamily = FontFamily.Monospace) else IosFont.body)
+                        .copy(color = Theme.Text.primary),
+                    cursorBrush = SolidColor(Theme.accent),
+                )
+            }
+        }
+        if (separator) ListSeparator(Modifier.padding(horizontal = 16.dp))
+    }
+}
+
+// MARK: - Chat Message Author Header & Speaking Pill
+
+@Composable
+fun BotAuthorHeader(author: BotAuthorMeta, modifier: Modifier = Modifier) {
+    val tint = botColor(author.color)
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BotAvatarCircle(author.badgeText, author.color, size = 20.dp)
+        T(author.name, IosFont.footnote.copy(fontWeight = FontWeight.SemiBold), tint, maxLines = 1)
+        T("@${author.slug}", IosFont.caption2, Theme.Text.tertiary, maxLines = 1)
+    }
+}
+
+@Composable
+fun BotSpeakingPill(author: BotAuthorMeta, modifier: Modifier = Modifier) {
+    val tint = botColor(author.color)
+    Row(
+        modifier
+            .clip(CircleShape)
+            .background(Theme.Surface.card)
+            .border(0.75.dp, tint.copy(alpha = 0.35f), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BotAvatarCircle(author.badgeText, author.color, size = 18.dp)
+        T("${author.name} is replying…", IosFont.caption.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+        Spinner(SpinnerSize.mini, tint)
+    }
+}
+
+// MARK: - Collaborative Bot Room Banner & Goal Blackboard (in ChatView)
+
+@Composable
+fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    var expandedGoal by remember { mutableStateOf(false) }
+    var showMembers by remember { mutableStateOf(false) }
+    var showGoalEditor by remember { mutableStateOf(false) }
+    var showTaskEditor by remember { mutableStateOf(false) }
+    var showModeMenu by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    fun runAction(block: suspend () -> Unit) {
+        val api = app.api ?: return
+        busy = true
+        errorText = null
+        scope.launch {
+            try {
+                block()
+                app.bots.refresh(api)
+            } catch (e: Throwable) {
+                errorText = e.message ?: "Request failed"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = Theme.Spacing.gutter, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Theme.Surface.card.copy(alpha = 0.96f))
+            .border(0.5.dp, Theme.Palette.border, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                room.members.forEach { m ->
+                    val tint = botColor(m.color)
+                    Row(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(tint.copy(alpha = 0.12f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BotAvatarCircle(m.badgeText, m.color, size = 16.dp)
+                        T("@${m.slug}", IosFont.caption2.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+                        if (m.role == "lead") {
+                            T("Lead", sysFont(9, FontWeight.SemiBold), tint, maxLines = 1)
+                        } else if (m.role == "reviewer") {
+                            T("Rev", sysFont(9, FontWeight.SemiBold), Sys.secondaryLabel, maxLines = 1)
+                        }
+                    }
+                }
+            }
+
+            Box {
+                PillButton(
+                    label = room.modeLabel,
+                    symbol = "chevron.down",
+                    tint = Theme.Text.secondary,
+                    enabled = !busy,
+                    onClick = { showModeMenu = true },
+                )
+                IosMenu(
+                    expanded = showModeMenu,
+                    onDismiss = { showModeMenu = false },
+                    alignment = Alignment.TopEnd,
+                    items = listOf(
+                        MenuItem("Lead-led", checked = room.mode == "lead") {
+                            runAction { app.api?.updateRoom(room.threadId, JsonValue.of("mode" to "lead")) }
+                        },
+                        MenuItem("Roundtable", checked = room.mode == "roundtable") {
+                            runAction { app.api?.updateRoom(room.threadId, JsonValue.of("mode" to "roundtable")) }
+                        },
+                        MenuItem("Manual (@mention)", checked = room.mode == "manual") {
+                            runAction { app.api?.updateRoom(room.threadId, JsonValue.of("mode" to "manual")) }
+                        },
+                    ),
+                )
+            }
+
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(if (room.paused) Theme.accent.copy(alpha = 0.14f) else Sys.tertiaryFill)
+                    .clickable(enabled = !busy) {
+                        Haptics.selection()
+                        runAction {
+                            if (room.paused) app.api?.resumeRoom(room.threadId)
+                            else app.api?.pauseRoom(room.threadId)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Sym(if (room.paused) "arrow.right" else "pause.fill", 12.dp, if (room.paused) Theme.accent else Theme.Text.primary)
+            }
+
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Sys.tertiaryFill)
+                    .clickable(enabled = !busy) {
+                        Haptics.selection()
+                        showMembers = true
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Sym("person.2", 13.dp, Theme.Text.primary)
+            }
+        }
+
+        // Turn counter / budget / pause reason + Goal toggle row
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clickable {
+                        Haptics.selection()
+                        expandedGoal = !expandedGoal
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                val goal = room.activeGoal
+                Sym("flag", 12.dp, if (goal != null) Theme.accent else Theme.Text.tertiary)
+                if (goal != null) {
+                    val done = goal.tasks.count { it.status == "done" }
+                    T(
+                        "${goal.title} · ${goal.status.replace('_', ' ')}${if (goal.tasks.isNotEmpty()) " ($done/${goal.tasks.size})" else ""}",
+                        IosFont.caption.copy(fontWeight = FontWeight.Medium),
+                        Theme.Text.primary,
+                        maxLines = 1,
+                    )
+                } else {
+                    T("Goal Board · Set a shared objective", IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                }
+                Sym(if (expandedGoal) "chevron.up" else "chevron.down", 11.dp, Theme.Text.tertiary)
+            }
+
+            val metaParts = buildList {
+                if (room.paused) add("Paused")
+                add("${room.consecutiveBotTurns}/${room.maxConsecutiveTurns}t")
+                if (room.budgetUsd != null) {
+                    add("${PersonalMoney.format(room.spentUsd)}/${PersonalMoney.format(room.budgetUsd)}")
+                }
+            }
+            T(
+                metaParts.joinToString(" · "),
+                IosFont.caption2,
+                if (room.paused) Sys.orange else Theme.Text.tertiary,
+                maxLines = 1,
+            )
+        }
+
+        errorText?.let { err ->
+            T(err, IosFont.caption2, Theme.Text.destructive)
+        }
+
+        AnimatedVisibility(expandedGoal) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Theme.Surface.background.copy(alpha = 0.7f))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val goal = room.activeGoal
+                if (goal == null) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        T("No active goal yet.", IosFont.caption, Theme.Text.secondary)
+                        PillButton("Set Goal", filled = true, enabled = !busy) { showGoalEditor = true }
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            T(goal.title, IosFont.subheadline.copy(fontWeight = FontWeight.SemiBold), Theme.Text.primary)
+                            if (goal.objective.isNotEmpty()) {
+                                T(goal.objective, IosFont.caption, Theme.Text.secondary)
+                            }
+                        }
+                        PillButton("Edit", tint = Theme.Text.secondary, enabled = !busy) { showGoalEditor = true }
+                    }
+
+                    if (goal.decisions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            T("Decisions", IosFont.caption2.copy(fontWeight = FontWeight.SemiBold), Theme.Text.tertiary)
+                            goal.decisions.takeLast(3).forEach { d ->
+                                T("• ${d.text}", IosFont.caption2, Theme.Text.secondary, maxLines = 2)
+                            }
+                        }
+                    }
+
+                    if (goal.tasks.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            T("Tasks (${goal.tasks.count { it.status == "done" }}/${goal.tasks.size})", IosFont.caption2.copy(fontWeight = FontWeight.SemiBold), Theme.Text.tertiary)
+                            goal.tasks.forEach { task ->
+                                val owner = app.bots.bot(task.ownerBotId)
+                                val icon = when (task.status) {
+                                    "done" -> "checkmark.circle.fill"
+                                    "failed" -> "xmark.circle.fill"
+                                    "blocked", "waiting_approval" -> "exclamationmark.circle.fill"
+                                    "running" -> "arrow.clockwise"
+                                    else -> "circle"
+                                }
+                                val iconColor = when (task.status) {
+                                    "done" -> Sys.green
+                                    "failed", "blocked" -> Theme.Text.destructive
+                                    "waiting_approval", "review" -> Sys.orange
+                                    "running" -> Theme.accent
+                                    else -> Theme.Text.tertiary
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Sym(icon, 14.dp, iconColor)
+                                    Column(Modifier.weight(1f)) {
+                                        T(task.title, IosFont.caption.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 2)
+                                        T(
+                                            "@${owner?.slug ?: task.ownerBotId} · ${task.status}${task.resultSummary?.let { " · $it" } ?: ""}",
+                                            IosFont.caption2,
+                                            Theme.Text.secondary,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    if (task.status != "done") {
+                                        PillButton("Done", tint = Sys.green, enabled = !busy) {
+                                            runAction {
+                                                app.api?.updateRoomGoalTask(
+                                                    room.threadId,
+                                                    task.id,
+                                                    JsonValue.of("status" to "done"),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PillButton("+ Task", enabled = !busy) { showTaskEditor = true }
+                        if (goal.status == "planning" || goal.status == "awaiting_plan_ok") {
+                            PillButton("Start Goal", filled = true, enabled = !busy) {
+                                runAction { app.api?.startRoomGoal(room.threadId) }
+                            }
+                        } else if (goal.status != "done" && goal.status != "cancelled") {
+                            PillButton("Mark Done", tint = Sys.green, enabled = !busy) {
+                                runAction { app.api?.updateRoomGoalStatus(room.threadId, "done") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showMembers) {
+        RoomMembersSheet(app, room) { showMembers = false }
+    }
+    if (showGoalEditor) {
+        RoomGoalEditorSheet(app, room) { showGoalEditor = false }
+    }
+    if (showTaskEditor) {
+        RoomTaskEditorSheet(app, room) { showTaskEditor = false }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var role by remember { mutableStateOf("member") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val memberIds = remember(room.members) { room.members.map { it.botId }.toSet() }
+    val available = app.bots.bots.filter { it.enabled && it.id !in memberIds }
+
+    IosSheet(onDismiss = onDismiss, background = Theme.Surface.grouped, grabber = false) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(top = 66.dp, bottom = 24.dp).iosBottomSafeArea(),
+            ) {
+                error?.let {
+                    T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+                }
+                IosSection(header = "Current Members") {
+                    room.members.forEachIndexed { idx, m ->
+                        IosRow(separator = idx < room.members.lastIndex) {
+                            BotAvatarCircle(m.badgeText, m.color, size = 28.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                T(m.name, IosFont.body, Theme.Text.primary, maxLines = 1)
+                                T("@${m.slug} · ${m.role}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                            }
+                            if (room.members.size > 1) {
+                                PillButton("Remove", tint = Sys.red, enabled = !busy) {
+                                    val api = app.api ?: return@PillButton
+                                    busy = true
+                                    error = null
+                                    scope.launch {
+                                        try {
+                                            api.removeRoomMember(room.threadId, m.botId)
+                                            app.bots.refresh(api)
+                                        } catch (e: Throwable) {
+                                            error = e.message
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (available.isNotEmpty()) {
+                    IosSection(header = "Add Bot to Room") {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            SegmentedPicker(
+                                listOf("member", "lead", "reviewer"),
+                                role,
+                                { when (it) { "lead" -> "Lead"; "reviewer" -> "Reviewer"; else -> "Member" } },
+                                { role = it },
+                            )
+                        }
+                        ListSeparator(Modifier.padding(horizontal = 16.dp))
+                        available.forEachIndexed { idx, b ->
+                            IosRow(
+                                separator = idx < available.lastIndex,
+                                onClick = {
+                                    if (busy) return@IosRow
+                                    val api = app.api ?: return@IosRow
+                                    busy = true
+                                    error = null
+                                    scope.launch {
+                                        try {
+                                            api.addRoomMember(room.threadId, b.id, role)
+                                            app.bots.refresh(api)
+                                        } catch (e: Throwable) {
+                                            error = e.message
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                            ) {
+                                BotAvatarCircle(b.badgeText, b.color, size = 28.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    T(b.name, IosFont.body, Theme.Text.primary, maxLines = 1)
+                                    T("@${b.slug}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                                }
+                                Sym("plus", 15.dp, Theme.accent)
+                            }
+                        }
+                    }
+                }
+            }
+            NavBar(
+                title = { NavTitle("Room Members") },
+                trailing = { NavTextButton("Done") { onDismiss() } },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RoomGoalEditorSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf(room.activeGoal?.title ?: "") }
+    var objective by remember { mutableStateOf(room.activeGoal?.objective ?: "") }
+    var criteriaText by remember { mutableStateOf(room.activeGoal?.acceptanceCriteria?.joinToString("\n") ?: "") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    IosSheet(onDismiss = onDismiss, background = Theme.Surface.grouped, grabber = false) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(top = 66.dp, bottom = 24.dp).iosBottomSafeArea(),
+            ) {
+                error?.let {
+                    T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+                }
+                IosSection(header = "Shared Goal") {
+                    FormInputField("Title", title, { title = it }, placeholder = "e.g. Ship v2 landing page")
+                    FormInputField("Objective", objective, { objective = it }, placeholder = "What the bots should achieve together", singleLine = false, minHeight = 72.dp)
+                    FormInputField("Acceptance Criteria (one per line)", criteriaText, { criteriaText = it }, placeholder = "Criterion 1\nCriterion 2", singleLine = false, minHeight = 84.dp, separator = false)
+                }
+            }
+            NavBar(
+                title = { NavTitle(if (room.activeGoal == null) "Set Goal" else "Edit Goal") },
+                leading = { NavTextButton("Cancel") { onDismiss() } },
+                trailing = {
+                    NavTextButton("Save", prominent = true, enabled = !busy && title.trim().isNotEmpty()) {
+                        val api = app.api ?: return@NavTextButton
+                        busy = true
+                        error = null
+                        val criteria = criteriaText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                        scope.launch {
+                            try {
+                                api.setRoomGoal(
+                                    room.threadId,
+                                    JsonValue.of(
+                                        "title" to title.trim(),
+                                        "objective" to objective.trim(),
+                                        "acceptanceCriteria" to criteria,
+                                    ),
+                                )
+                                app.bots.refresh(api)
+                                onDismiss()
+                            } catch (e: Throwable) {
+                                error = e.message
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RoomTaskEditorSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var ownerBotId by remember { mutableStateOf(room.members.firstOrNull()?.botId ?: "alma") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    IosSheet(onDismiss = onDismiss, background = Theme.Surface.grouped, grabber = false) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(top = 66.dp, bottom = 24.dp).iosBottomSafeArea(),
+            ) {
+                error?.let {
+                    T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+                }
+                IosSection(header = "Task") {
+                    FormInputField("Title", title, { title = it }, placeholder = "e.g. Draft release notes")
+                    FormInputField("Details", description, { description = it }, placeholder = "Optional task instructions", singleLine = false, minHeight = 64.dp, separator = false)
+                }
+                IosSection(header = "Owner Bot") {
+                    room.members.forEachIndexed { idx, m ->
+                        IosRow(
+                            separator = idx < room.members.lastIndex,
+                            onClick = { ownerBotId = m.botId },
+                        ) {
+                            BotAvatarCircle(m.badgeText, m.color, size = 26.dp)
+                            Spacer(Modifier.width(10.dp))
+                            T("${m.name} (@${m.slug})", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                            if (ownerBotId == m.botId) Sym("checkmark", 15.dp, Theme.accent)
+                        }
+                    }
+                }
+            }
+            NavBar(
+                title = { NavTitle("Add Goal Task") },
+                leading = { NavTextButton("Cancel") { onDismiss() } },
+                trailing = {
+                    NavTextButton("Add", prominent = true, enabled = !busy && title.trim().isNotEmpty()) {
+                        val api = app.api ?: return@NavTextButton
+                        busy = true
+                        error = null
+                        scope.launch {
+                            try {
+                                api.addRoomGoalTask(
+                                    room.threadId,
+                                    JsonValue.of(
+                                        "title" to title.trim(),
+                                        "description" to description.trim(),
+                                        "ownerBotId" to ownerBotId,
+                                    ),
+                                )
+                                app.bots.refresh(api)
+                                onDismiss()
+                            } catch (e: Throwable) {
+                                error = e.message
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+// MARK: - Bots & Rooms Directory Sheet + NavStack
+
+private object BotsNavPage {
+    const val BOT_PREFIX = "bot:"
+    const val NEW_BOT = "new_bot"
+    const val NEW_ROOM = "new_room"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BotsDirectorySheet(app: AppModel, onDismiss: () -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val path = rememberNavPath()
+
+    fun dismiss() {
+        scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() }
+    }
+
+    IosSheet(onDismiss = onDismiss, state = sheet, background = Theme.Surface.grouped, grabber = false) {
+        CompositionLocalProvider(
+            LocalSectionFill provides Sys.tertiarySystemBackground,
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                NavStack(
+                    path,
+                    background = Theme.Surface.grouped,
+                    root = {
+                        BotsDirectoryRoot(
+                            app = app,
+                            onDismiss = ::dismiss,
+                            onPush = { path.push(it) },
+                            onOpenThread = { tid ->
+                                dismiss()
+                                app.requestedPush = true
+                                app.requestedThreadId = tid
+                            },
+                        )
+                    },
+                    page = { id ->
+                        when {
+                            id == BotsNavPage.NEW_BOT -> CreateBotPage(app, onBack = { path.pop() })
+                            id == BotsNavPage.NEW_ROOM -> CreateRoomPage(
+                                app = app,
+                                onBack = { path.pop() },
+                                onCreated = { tid ->
+                                    dismiss()
+                                    app.requestedPush = true
+                                    app.requestedThreadId = tid
+                                },
+                            )
+                            id.startsWith(BotsNavPage.BOT_PREFIX) -> {
+                                val botId = id.removePrefix(BotsNavPage.BOT_PREFIX)
+                                val bot = app.bots.bot(botId)
+                                if (bot != null) {
+                                    BotDetailPage(
+                                        app = app,
+                                        bot = bot,
+                                        onBack = { path.pop() },
+                                        onOpenThread = { tid ->
+                                            dismiss()
+                                            app.requestedPush = true
+                                            app.requestedThreadId = tid
+                                        },
+                                    )
+                                } else {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        T("Bot not found", IosFont.body, Sys.secondaryLabel)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BotsDirectoryPage(app: AppModel, onOpenThread: (String) -> Unit) {
+    val subPath = rememberNavPath()
+    Box(Modifier.fillMaxSize()) {
+        NavStack(
+            subPath,
+            background = Theme.Surface.grouped,
+            root = {
+                BotsDirectoryRoot(
+                    app = app,
+                    onDismiss = null,
+                    onPush = { subPath.push(it) },
+                    onOpenThread = onOpenThread,
+                )
+            },
+            page = { id ->
+                when {
+                    id == BotsNavPage.NEW_BOT -> CreateBotPage(app, onBack = { subPath.pop() })
+                    id == BotsNavPage.NEW_ROOM -> CreateRoomPage(
+                        app = app,
+                        onBack = { subPath.pop() },
+                        onCreated = onOpenThread,
+                    )
+                    id.startsWith(BotsNavPage.BOT_PREFIX) -> {
+                        val bot = app.bots.bot(id.removePrefix(BotsNavPage.BOT_PREFIX))
+                        if (bot != null) {
+                            BotDetailPage(app, bot, onBack = { subPath.pop() }, onOpenThread = onOpenThread)
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun BotsDirectoryRoot(
+    app: AppModel,
+    onDismiss: (() -> Unit)?,
+    onPush: (String) -> Unit,
+    onOpenThread: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val nav = LocalNav.current
+    var busy by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(app.api) {
+        app.bots.refresh(app.api)
+    }
+
+    fun openDM(bot: BotProfile) {
+        bot.dmThreadId?.let { onOpenThread(it); return }
+        val api = app.api ?: return
+        busy = true
+        errorText = null
+        scope.launch {
+            try {
+                val tid = api.openBotDM(bot.id)
+                app.bots.refresh(api)
+                onOpenThread(tid)
+            } catch (e: Throwable) {
+                errorText = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun decideProposal(id: String, approve: Boolean) {
+        val api = app.api ?: return
+        busy = true
+        errorText = null
+        scope.launch {
+            try {
+                api.decideBotProposal(id, approve)
+                app.bots.refresh(api)
+            } catch (e: Throwable) {
+                errorText = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun deleteRoom(threadId: String) {
+        val api = app.api ?: return
+        busy = true
+        errorText = null
+        scope.launch {
+            try {
+                api.deleteRoom(threadId, deleteThread = false)
+                app.bots.refresh(api)
+            } catch (e: Throwable) {
+                errorText = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
+        Column(
+            Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
+                .padding(top = 66.dp, bottom = 24.dp).iosBottomSafeArea(),
+        ) {
+            errorText?.let {
+                T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+            }
+
+            val pending = app.bots.pendingProposals
+            if (pending.isNotEmpty()) {
+                IosSection(header = "Pending Bot Proposals") {
+                    pending.forEachIndexed { idx, prop ->
+                        IosRow(separator = idx < pending.lastIndex) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    BotAvatarCircle(prop.avatar ?: prop.name.take(1).uppercase(), prop.color, size = 28.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        T(prop.name, IosFont.subheadline.copy(fontWeight = FontWeight.SemiBold), Theme.Text.primary)
+                                        if (prop.description.isNotEmpty()) {
+                                            T(prop.description, IosFont.caption, Sys.secondaryLabel)
+                                        }
+                                        if (prop.reason.isNotEmpty()) {
+                                            T(prop.reason, IosFont.caption2, Sys.tertiaryLabel)
+                                        }
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PillButton("Approve", filled = true, enabled = !busy) { decideProposal(prop.id, true) }
+                                    PillButton("Decline", tint = Sys.red, enabled = !busy) { decideProposal(prop.id, false) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            IosSection(
+                header = "Personal Bots",
+                footer = "Each bot has its own SOUL, isolated memory, and 1:1 chat. Bots can also join collaborative rooms and group chats.",
+            ) {
+                app.bots.bots.forEach { bot ->
+                    IosRow(
+                        onClick = { onPush(BotsNavPage.BOT_PREFIX + bot.id) },
+                        separator = true,
+                    ) {
+                        BotAvatarCircle(bot.badgeText, bot.color, size = 32.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                T(bot.name, IosFont.body.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+                                if (bot.isDefault) {
+                                    T(
+                                        "Default",
+                                        IosFont.caption2.copy(fontWeight = FontWeight.SemiBold),
+                                        Theme.accent,
+                                        Modifier.clip(CircleShape).background(Theme.accent.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 1.dp),
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (!bot.enabled) {
+                                    T("Off", IosFont.caption2, Sys.secondaryLabel, maxLines = 1)
+                                }
+                            }
+                            T(
+                                if (bot.description.isEmpty()) "@${bot.slug}" else "@${bot.slug} · ${bot.description}",
+                                IosFont.caption,
+                                Sys.secondaryLabel,
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Theme.accent.copy(alpha = 0.12f))
+                                .clickable(enabled = !busy && bot.enabled) {
+                                    Haptics.selection()
+                                    openDM(bot)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Sym("bubble.left.fill", 13.dp, Theme.accent)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Disclosure()
+                    }
+                }
+                IosRow(onClick = { onPush(BotsNavPage.NEW_BOT) }, separator = false) {
+                    Sym("plus", 16.dp, Theme.accent)
+                    Spacer(Modifier.width(10.dp))
+                    T("New Bot", IosFont.body, Theme.accent)
+                }
+            }
+
+            IosSection(header = "Collaborative Bot Rooms") {
+                if (app.bots.rooms.isEmpty()) {
+                    IosRow(separator = true) {
+                        T("No collaborative rooms yet.", IosFont.footnote, Sys.secondaryLabel)
+                    }
+                } else {
+                    app.bots.rooms.forEach { room ->
+                        SwipeRow(
+                            trailing = listOf(SwipeAction("Delete", "trash", Sys.red) { deleteRoom(room.threadId) }),
+                        ) {
+                            IosRow(
+                                Modifier.background(LocalSectionFill.current ?: Theme.Surface.cell),
+                                onClick = { onOpenThread(room.threadId) },
+                                separator = true,
+                            ) {
+                                Box(
+                                    Modifier.size(30.dp).clip(CircleShape).background(Theme.accent.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Sym("person.2", 14.dp, Theme.accent)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    T(room.title, IosFont.body.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+                                    val slugs = room.members.joinToString(", ") { "@${it.slug}" }
+                                    T(
+                                        "${room.modeLabel} · $slugs${if (room.paused) " · Paused" else ""}",
+                                        IosFont.caption,
+                                        Sys.secondaryLabel,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Disclosure()
+                            }
+                        }
+                    }
+                }
+                IosRow(
+                    onClick = { if (app.bots.bots.isNotEmpty()) onPush(BotsNavPage.NEW_ROOM) },
+                    separator = false,
+                ) {
+                    Sym("plus", 16.dp, if (app.bots.bots.isNotEmpty()) Theme.accent else Sys.tertiaryLabel)
+                    Spacer(Modifier.width(10.dp))
+                    T("New Bot Room", IosFont.body, if (app.bots.bots.isNotEmpty()) Theme.accent else Sys.tertiaryLabel)
+                }
+            }
+        }
+
+        NavBar(
+            title = { NavTitle("Bots & Rooms") },
+            modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            leading = {
+                if (onDismiss == null && nav?.canPop == true) {
+                    NavCircleButton("chevron.left", "Back") { nav.pop() }
+                }
+            },
+            trailing = {
+                if (onDismiss != null) NavTextButton("Done") { onDismiss() }
+            },
+        )
+    }
+}
+
+// MARK: - Bot Detail, SOUL.md & Group Chat Memberships
+
+@Composable
+private fun BotDetailPage(
+    app: AppModel,
+    bot: BotProfile,
+    onBack: () -> Unit,
+    onOpenThread: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var name by remember(bot.id) { mutableStateOf(bot.name) }
+    var avatar by remember(bot.id) { mutableStateOf(bot.avatar ?: "") }
+    var color by remember(bot.id) { mutableStateOf(bot.color ?: "") }
+    var description by remember(bot.id) { mutableStateOf(bot.description) }
+    var model by remember(bot.id) { mutableStateOf(bot.model ?: "") }
+    var budgetText by remember(bot.id) { mutableStateOf(bot.dailyBudgetUsd?.toString() ?: "") }
+    var enabled by remember(bot.id) { mutableStateOf(bot.enabled) }
+    var soul by remember(bot.id) { mutableStateOf("") }
+    var groups by remember(bot.id) { mutableStateOf<List<BotGroupMembership>>(emptyList()) }
+    var loaded by remember(bot.id) { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var showJoinGroup by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    suspend fun loadDetail() {
+        val api = app.api ?: return
+        try {
+            val d = api.botDetail(bot.id)
+            soul = d.soul
+            groups = d.groups
+        } catch (e: Throwable) {
+            errorText = e.message
+        } finally {
+            loaded = true
+        }
+    }
+
+    LaunchedEffect(bot.id) { loadDetail() }
+
+    Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
+        Column(
+            Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
+                .padding(top = 66.dp, bottom = 24.dp).iosBottomSafeArea(),
+        ) {
+            errorText?.let {
+                T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+            }
+            message?.let {
+                T(it, IosFont.footnote, Theme.accent, Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+            }
+
+            IosSection {
+                IosRow(
+                    onClick = {
+                        if (busy || !enabled) return@IosRow
+                        val api = app.api ?: return@IosRow
+                        busy = true
+                        scope.launch {
+                            try {
+                                val tid = api.openBotDM(bot.id)
+                                app.bots.refresh(api)
+                                onOpenThread(tid)
+                            } catch (e: Throwable) {
+                                errorText = e.message
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    separator = false,
+                ) {
+                    Sym("bubble.left.and.bubble.right", 17.dp, Theme.accent)
+                    Spacer(Modifier.width(10.dp))
+                    T("Open 1:1 Chat with $name", IosFont.body.copy(fontWeight = FontWeight.Medium), Theme.accent)
+                }
+            }
+
+            IosSection(header = "Profile") {
+                FormInputField("Name", name, { name = it })
+                FormInputField("Avatar (emoji)", avatar, { avatar = it }, placeholder = "e.g. 🧭")
+                FormInputField("Accent color (#hex)", color, { color = it }, placeholder = "#3b82f6")
+                FormInputField("Description", description, { description = it }, singleLine = false, minHeight = 56.dp)
+                FormInputField("Model override (optional)", model, { model = it }, placeholder = "provider:model")
+                FormInputField("Daily budget USD (empty = inherit)", budgetText, { budgetText = it }, placeholder = "5.0")
+                if (!bot.isDefault) {
+                    IosRow(separator = true, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                        T("Enabled", IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+                        IosToggle(enabled, { enabled = it })
+                    }
+                }
+                IosRow(
+                    onClick = {
+                        if (busy) return@IosRow
+                        val api = app.api ?: return@IosRow
+                        busy = true
+                        errorText = null
+                        message = null
+                        val obj = mutableMapOf<String, JsonValue>(
+                            "name" to JsonValue.Str(name.trim()),
+                            "avatar" to (avatar.trim().takeIf { it.isNotEmpty() }?.let { JsonValue.Str(it) } ?: JsonValue.Null),
+                            "color" to (color.trim().takeIf { it.isNotEmpty() }?.let { JsonValue.Str(it) } ?: JsonValue.Null),
+                            "description" to JsonValue.Str(description.trim()),
+                            "model" to (model.trim().takeIf { it.isNotEmpty() }?.let { JsonValue.Str(it) } ?: JsonValue.Null),
+                            "enabled" to JsonValue.Bool(enabled),
+                        )
+                        val trimmedBudget = budgetText.trim()
+                        if (trimmedBudget.isEmpty()) {
+                            obj["dailyBudgetUsd"] = JsonValue.Null
+                        } else {
+                            trimmedBudget.toDoubleOrNull()?.takeIf { it >= 0 }?.let {
+                                obj["dailyBudgetUsd"] = JsonValue.Num(it)
+                            }
+                        }
+                        scope.launch {
+                            try {
+                                api.updateBot(bot.id, JsonValue.Obj(obj))
+                                app.bots.refresh(api)
+                                message = "Saved"
+                            } catch (e: Throwable) {
+                                errorText = e.message
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    separator = false,
+                ) {
+                    T("Save Profile", IosFont.body.copy(fontWeight = FontWeight.Medium), Theme.accent)
+                }
+            }
+
+            IosSection(header = "SOUL.md") {
+                if (!loaded) {
+                    Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                        Spinner()
+                    }
+                } else {
+                    FormInputField("Bot Identity & Rules", soul, { soul = it }, singleLine = false, minHeight = 140.dp, monospace = true)
+                    IosRow(
+                        onClick = {
+                            if (busy) return@IosRow
+                            val api = app.api ?: return@IosRow
+                            busy = true
+                            errorText = null
+                            message = null
+                            scope.launch {
+                                try {
+                                    api.updateBotSoul(bot.id, soul)
+                                    message = "SOUL saved"
+                                } catch (e: Throwable) {
+                                    errorText = e.message
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        separator = false,
+                    ) {
+                        T("Save SOUL", IosFont.body.copy(fontWeight = FontWeight.Medium), Theme.accent)
+                    }
+                }
+            }
+
+            IosSection(
+                header = "Group Chat Memberships",
+                footer = "Join this bot to Alma Team channels or external Telegram, Discord, Feishu, or WeChat groups.",
+            ) {
+                if (groups.isEmpty()) {
+                    IosRow(separator = true) {
+                        T("Not joined to any group chats.", IosFont.footnote, Sys.secondaryLabel)
+                    }
+                } else {
+                    groups.forEach { g ->
+                        IosRow(separator = true) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                T(g.targetName, IosFont.subheadline.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+                                T("${g.platform} · ${g.modeLabel}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                            }
+                            PillButton("Leave", tint = Sys.red, enabled = !busy) {
+                                val api = app.api ?: return@PillButton
+                                busy = true
+                                errorText = null
+                                scope.launch {
+                                    try {
+                                        api.leaveBotGroup(bot.id, g.id)
+                                        loadDetail()
+                                        app.bots.refresh(api)
+                                    } catch (e: Throwable) {
+                                        errorText = e.message
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                IosRow(onClick = { showJoinGroup = true }, separator = false) {
+                    Sym("plus", 16.dp, Theme.accent)
+                    Spacer(Modifier.width(10.dp))
+                    T("Join Group Chat", IosFont.body, Theme.accent)
+                }
+            }
+
+            if (!bot.isDefault) {
+                IosSection {
+                    IosRow(onClick = { confirmDelete = true }, separator = false) {
+                        T("Delete Bot", IosFont.body, Sys.red)
+                    }
+                }
+            }
+        }
+
+        NavBar(
+            title = { NavTitle(name) },
+            modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            leading = { NavCircleButton("chevron.left", "Back") { onBack() } },
+        )
+    }
+
+    if (showJoinGroup) {
+        JoinGroupSheet(app, bot, onJoined = { scope.launch { loadDetail() } }) { showJoinGroup = false }
+    }
+
+    if (confirmDelete) {
+        IosConfirmationDialog(
+            title = "Delete ${bot.name}?",
+            message = "The bot profile and group memberships will be removed.",
+            buttons = listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Delete Bot", AlertButton.Role.Destructive) {
+                    val api = app.api ?: return@AlertButton
+                    busy = true
+                    scope.launch {
+                        try {
+                            api.deleteBot(bot.id)
+                            app.bots.refresh(api)
+                            onBack()
+                        } catch (e: Throwable) {
+                            errorText = e.message
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ),
+            onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JoinGroupSheet(app: AppModel, bot: BotProfile, onJoined: () -> Unit, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var mode by remember { mutableStateOf("on_mention") }
+    var platform by remember { mutableStateOf("telegram") }
+    var manualTargetId by remember { mutableStateOf("") }
+    var manualName by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun join(targetKind: String, plat: String, targetId: String, targetName: String) {
+        val api = app.api ?: return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                api.joinBotGroup(
+                    bot.id,
+                    JsonValue.of(
+                        "targetKind" to targetKind,
+                        "platform" to plat,
+                        "targetId" to targetId,
+                        "targetName" to targetName.ifEmpty { targetId },
+                        "mode" to mode,
+                    ),
+                )
+                app.bots.refresh(api)
+                onJoined()
+                onDismiss()
+            } catch (e: Throwable) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    IosSheet(onDismiss = onDismiss, background = Theme.Surface.grouped, grabber = false) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(top = 66.dp, bottom = 24.dp).iosBottomSafeArea(),
+            ) {
+                error?.let {
+                    T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+                }
+                IosSection(header = "Participation Mode") {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        SegmentedPicker(
+                            listOf("on_mention", "active", "silent"),
+                            mode,
+                            { when (it) { "active" -> "Active"; "silent" -> "Silent"; else -> "On @mention" } },
+                            { mode = it },
+                        )
+                    }
+                }
+                if (app.bots.groupTargets.isNotEmpty()) {
+                    IosSection(header = "Known Groups & Team Channels") {
+                        app.bots.groupTargets.forEachIndexed { idx, target ->
+                            IosRow(
+                                separator = idx < app.bots.groupTargets.lastIndex,
+                                onClick = {
+                                    if (!busy) join(target.targetKind, target.platform, target.targetId, target.targetName)
+                                },
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    T(target.targetName, IosFont.body, Theme.Text.primary, maxLines = 1)
+                                    T("${target.platform} · ${target.targetKind}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                                }
+                                Sym("plus", 15.dp, Theme.accent)
+                            }
+                        }
+                    }
+                }
+                IosSection(header = "External Group by ID") {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        SegmentedPicker(
+                            listOf("telegram", "discord", "feishu", "weixin"),
+                            platform,
+                            {
+                                when (it) {
+                                    "telegram" -> "Telegram"
+                                    "discord" -> "Discord"
+                                    "feishu" -> "Feishu"
+                                    else -> "WeChat"
+                                }
+                            },
+                            { platform = it },
+                        )
+                    }
+                    ListSeparator(Modifier.padding(horizontal = 16.dp))
+                    FormInputField("Chat / Channel ID", manualTargetId, { manualTargetId = it }, placeholder = "-100123456789")
+                    FormInputField("Display name (optional)", manualName, { manualName = it }, placeholder = "Product Squad")
+                    IosRow(
+                        onClick = {
+                            val tid = manualTargetId.trim()
+                            if (!busy && tid.isNotEmpty()) {
+                                join("external_group", platform, tid, manualName.trim())
+                            }
+                        },
+                        separator = false,
+                    ) {
+                        T(
+                            "Join Group",
+                            IosFont.body.copy(fontWeight = FontWeight.Medium),
+                            if (manualTargetId.trim().isNotEmpty() && !busy) Theme.accent else Sys.tertiaryLabel,
+                        )
+                    }
+                }
+            }
+            NavBar(
+                title = { NavTitle("Join Group Chat") },
+                leading = { NavTextButton("Cancel") { onDismiss() } },
+            )
+        }
+    }
+}
+
+// MARK: - Create Bot & Create Room Pages
+
+@Composable
+private fun CreateBotPage(app: AppModel, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var slug by remember { mutableStateOf("") }
+    var avatar by remember { mutableStateOf("") }
+    var color by remember { mutableStateOf("#3b82f6") }
+    var description by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
+        Column(
+            Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
+                .padding(top = 66.dp, bottom = 24.dp).iosBottomSafeArea(),
+        ) {
+            error?.let {
+                T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+            }
+            IosSection(header = "Custom Bot") {
+                FormInputField("Name", name, { name = it }, placeholder = "e.g. Research Bot")
+                FormInputField("Handle / slug (optional)", slug, { slug = it }, placeholder = "research")
+                FormInputField("Avatar emoji (optional)", avatar, { avatar = it }, placeholder = "🔬")
+                FormInputField("Color (#hex)", color, { color = it }, placeholder = "#3b82f6")
+                FormInputField("Role / description", description, { description = it }, placeholder = "What this bot specializes in", singleLine = false, minHeight = 60.dp)
+                IosRow(
+                    onClick = {
+                        if (busy || name.trim().isEmpty()) return@IosRow
+                        val api = app.api ?: return@IosRow
+                        busy = true
+                        error = null
+                        val body = mutableMapOf<String, JsonValue>(
+                            "name" to JsonValue.Str(name.trim()),
+                            "description" to JsonValue.Str(description.trim()),
+                        )
+                        slug.trim().takeIf { it.isNotEmpty() }?.let { body["slug"] = JsonValue.Str(it) }
+                        avatar.trim().takeIf { it.isNotEmpty() }?.let { body["avatar"] = JsonValue.Str(it) }
+                        color.trim().takeIf { it.isNotEmpty() }?.let { body["color"] = JsonValue.Str(it) }
+                        scope.launch {
+                            try {
+                                api.createBot(JsonValue.Obj(body))
+                                app.bots.refresh(api)
+                                onBack()
+                            } catch (e: Throwable) {
+                                error = e.message
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    separator = false,
+                ) {
+                    T(
+                        "Create Bot",
+                        IosFont.body.copy(fontWeight = FontWeight.Medium),
+                        if (name.trim().isNotEmpty() && !busy) Theme.accent else Sys.tertiaryLabel,
+                    )
+                }
+            }
+
+            if (app.bots.templates.isNotEmpty()) {
+                IosSection(header = "From Template") {
+                    app.bots.templates.forEachIndexed { idx, tpl ->
+                        IosRow(
+                            separator = idx < app.bots.templates.lastIndex,
+                            onClick = {
+                                if (busy) return@IosRow
+                                val api = app.api ?: return@IosRow
+                                busy = true
+                                error = null
+                                scope.launch {
+                                    try {
+                                        api.createBotFromTemplate(tpl.id)
+                                        app.bots.refresh(api)
+                                        onBack()
+                                    } catch (e: Throwable) {
+                                        error = e.message
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                        ) {
+                            BotAvatarCircle(tpl.avatar ?: tpl.name.take(1).uppercase(), tpl.color, size = 28.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                T(tpl.name, IosFont.body, Theme.Text.primary, maxLines = 1)
+                                T(tpl.summary, IosFont.caption, Sys.secondaryLabel, maxLines = 2)
+                            }
+                            Sym("plus", 15.dp, Theme.accent)
+                        }
+                    }
+                }
+            }
+        }
+
+        NavBar(
+            title = { NavTitle("New Bot") },
+            modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            leading = { NavCircleButton("chevron.left", "Back") { onBack() } },
+        )
+    }
+}
+
+@Composable
+private fun CreateRoomPage(app: AppModel, onBack: () -> Unit, onCreated: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf("lead") }
+    var maxTurns by remember { mutableStateOf("8") }
+    var budget by remember { mutableStateOf("") }
+    val enabledBots = remember(app.bots.bots) { app.bots.bots.filter { it.enabled } }
+    var selectedIds by remember(enabledBots) { mutableStateOf(enabledBots.take(2).map { it.id }.toSet()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
+        Column(
+            Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
+                .padding(top = 66.dp, bottom = 24.dp).iosBottomSafeArea(),
+        ) {
+            error?.let {
+                T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+            }
+            IosSection(header = "Room") {
+                FormInputField("Room title", title, { title = it }, placeholder = "e.g. Launch Squad")
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    SegmentedPicker(
+                        listOf("lead", "roundtable", "manual"),
+                        mode,
+                        { when (it) { "roundtable" -> "Roundtable"; "manual" -> "Manual"; else -> "Lead-led" } },
+                        { mode = it },
+                    )
+                }
+                ListSeparator(Modifier.padding(horizontal = 16.dp))
+                FormInputField("Max consecutive bot turns", maxTurns, { maxTurns = it }, placeholder = "8")
+                FormInputField("Budget USD (optional)", budget, { budget = it }, placeholder = "5.0", separator = false)
+            }
+            IosSection(header = "Members") {
+                enabledBots.forEachIndexed { idx, bot ->
+                    val selected = bot.id in selectedIds
+                    IosRow(
+                        separator = idx < enabledBots.lastIndex,
+                        onClick = {
+                            selectedIds = if (selected) selectedIds - bot.id else selectedIds + bot.id
+                        },
+                    ) {
+                        BotAvatarCircle(bot.badgeText, bot.color, size = 28.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            T(bot.name, IosFont.body, Theme.Text.primary, maxLines = 1)
+                            T("@${bot.slug}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                        }
+                        Sym(if (selected) "checkmark.circle.fill" else "circle", 18.dp, if (selected) Theme.accent else Sys.tertiaryLabel)
+                    }
+                }
+            }
+        }
+
+        NavBar(
+            title = { NavTitle("New Bot Room") },
+            modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            leading = { NavCircleButton("chevron.left", "Back") { onBack() } },
+            trailing = {
+                NavTextButton("Create", prominent = true, enabled = !busy && selectedIds.isNotEmpty()) {
+                    val api = app.api ?: return@NavTextButton
+                    busy = true
+                    error = null
+                    val body = mutableMapOf<String, JsonValue>(
+                        "title" to JsonValue.Str(title.trim().ifEmpty { "Bot Room" }),
+                        "mode" to JsonValue.Str(mode),
+                        "memberBotIds" to JsonValue.Arr(selectedIds.map { JsonValue.Str(it) }),
+                    )
+                    maxTurns.trim().toIntOrNull()?.takeIf { it > 0 }?.let {
+                        body["maxConsecutiveTurns"] = JsonValue.Num(it.toDouble())
+                    }
+                    budget.trim().toDoubleOrNull()?.takeIf { it >= 0 }?.let {
+                        body["budgetUsd"] = JsonValue.Num(it)
+                    }
+                    scope.launch {
+                        try {
+                            val room = api.createRoom(JsonValue.Obj(body))
+                            app.bots.refresh(api)
+                            onCreated(room.threadId)
+                        } catch (e: Throwable) {
+                            error = e.message
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
+        )
+    }
+}

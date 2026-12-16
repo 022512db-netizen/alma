@@ -211,6 +211,8 @@ class AppModel {
     /** Bumped on every `legion_changed` (and on reconnecting): the squad
      *  bars read their operation again (docs/legion.md). */
     var legionTick by mutableIntStateOf(0); private set
+    /** Multi-bot personal agents, collaborative rooms, and speaking-bot state. */
+    val bots = me.yetone.alma.personal.BotsModel(scope)
     /** A tapped Legion question: the battle sheet of that operation opens
      *  in the conversation the tap opened (LegionBar takes it). */
     var legionOpen by mutableStateOf<me.yetone.alma.legion.LegionOpenRequest?>(null)
@@ -784,6 +786,7 @@ class AppModel {
         threadModels.clear()
         modelHolds.clear()
         warm.clear()
+        bots.clear()
     }
 
     /** Foreground / network change: the tunnel is usually dead by now. */
@@ -908,6 +911,7 @@ class AppModel {
             // them (ThreadModel.restoreOutbox).
             for (id in SendOutbox.heldThreadIds(pairing?.id)) if (threadModels[id] == null) threadModel(id)
             learnMacName(api)
+            bots.scheduleRefresh(api)
             scope.launch { refreshDesktopUpdate() }
             // This Mac is reachable: tell it where to push.
             registerPushDevice()
@@ -1345,6 +1349,7 @@ class AppModel {
         if (t != null && this.api === api && threadsFetchSeq == tSeq) threadCache?.save(threads, workspaces)
         s.await()?.let { if (this.api === api && settingsFetchSeq == sSeq) adoptSettings(it) }
         l.await()?.let { if (this.api === api && threadsFetchSeq == tSeq) threadLabels = it }
+        bots.scheduleRefresh(api)
     }
 
     /** The computer's models as they are now (a provider added or removed since bootstrap). */
@@ -2132,6 +2137,7 @@ class AppModel {
                 // Runs may have moved on while the link was down.
                 personalRuns.changed(api)
                 if (boards.computer == null) boards.refresh(api)
+                bots.scheduleRefresh(api)
                 legionTick++
             }
             "sync_disconnected" -> {
@@ -2180,6 +2186,7 @@ class AppModel {
                     if (!on) newReplies.generatingOff(id, was, visibleThread?.threadId)
                     generatingIds = if (on) generatingIds + id else generatingIds - id
                     if (!on && id in subagentWorkingIds) scope.launch { settleLiveSubagents(id) }
+                    bots.handleThreadGenerating(id, on, e.data)
                     patchThread(id) { it.copy(isGenerating = on) }
                     if (e.data["reason"]?.string != "reset" && (on || was)) {
                         bumpThreadActivity(id, e.timestamp)
@@ -2260,6 +2267,7 @@ class AppModel {
             }
             // A run started, moved on, finished or is waiting: the chips refetch.
             "personal_state_changed" -> personalRuns.changed(api)
+            "bot_state_changed", "room_state_changed" -> bots.scheduleRefresh(api)
             // A card moved, a chat it follows changed, a board was added: refetch.
             "board_changed" -> boards.changed(e.data["boardId"]?.string, api)
             // Read on another device: not a new reply here any more.

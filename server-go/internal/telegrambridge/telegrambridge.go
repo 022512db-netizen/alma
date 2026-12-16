@@ -106,6 +106,8 @@ type Config struct {
 	Polling  func() bool
 	API      func(ctx context.Context, token, method string, body []byte) (any, error)
 	External func(ExternalMsg)
+	// ResolveGroupBot routes group messages to a joined multi-bot persona.
+	ResolveGroupBot func(ctx context.Context, platform, chatID, text string) (botID, model, badge string, ok bool)
 }
 
 // Service holds the bots Node has handed over, by id.

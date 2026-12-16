@@ -18,6 +18,8 @@ import me.yetone.alma.personal.PersonalHerdrCard
 import me.yetone.alma.personal.PersonalSessionChips
 import me.yetone.alma.personal.PersonalSessionRef
 import me.yetone.alma.personal.isPostedWhole
+import me.yetone.alma.personal.BotAuthorHeader
+import me.yetone.alma.personal.BotAuthorMeta
 import me.yetone.alma.personal.PersonalNoticeText
 import me.yetone.alma.design.sendFlightTarget
 import me.yetone.alma.design.iosBottomSafeArea
@@ -1236,6 +1238,10 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 .longPressMenu { if (menuItems.isNotEmpty()) { menuText = pressed; menu = true } },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            val botAuthor = BotAuthorMeta.from(message.metadata.raw["botAuthor"])
+            if (botAuthor != null) {
+                BotAuthorHeader(botAuthor)
+            }
             val personal = LocalPersonalChat.current
             val cut = if (compaction == null) null else CompactionInline.cut(message)
             val groups = groupedParts(message, cut).let { if (personal) it else foldedActivity(it, cut) }

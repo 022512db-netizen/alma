@@ -104,9 +104,12 @@ function describeConnectError(err, url = BASE_URL) {
 }
 
 async function api(method, path, body) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (process.env.ALMA_TURN_TOKEN) headers['X-Alma-Turn-Token'] = process.env.ALMA_TURN_TOKEN;
+    if (process.env.ALMA_TOOL_CALL_ID) headers['X-Alma-Tool-Call-Id'] = process.env.ALMA_TOOL_CALL_ID;
     const opts = {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers,
     };
     if (body !== undefined) opts.body = JSON.stringify(body);
 
@@ -988,6 +991,35 @@ Usage:
   alma agent create <name> --prompt <f|-> [--summary <t>] [--focus a,b] [--model <provider:model>] [--execution-mode <lane>]
                                        Create a custom managed agent (usable via Task agent_id / @agent)
   alma agent delete <id>               Delete a custom managed agent profile
+
+  alma bot list                        List persistent personal bots
+  alma bot show <id|slug>              Show bot details, SOUL path, and group chats
+  alma bot templates                   List starter templates (from managed agent profiles)
+  alma bot create <name> [--slug s] [--avatar e] [--color hex] [--model m] [--description d] [--soul text]
+  alma bot from-template <tpl> [--name n] [--slug s] [--model m]
+  alma bot update <id|slug> [--name n] [--model m] [--budget usd] [--enabled true|false]
+  alma bot delete <id|slug>            Delete a custom bot (user only)
+  alma bot soul <id|slug> [set <text>] Read or update a bot's SOUL.md
+  alma bot dm <id|slug>                Open or create a bot's 1:1 DM thread
+  alma bot ask <slug> [--title t] "<task>"       Delegate async task to another bot
+  alma bot consult <slug> "<question>"           Quick 1-turn consultation with another bot
+  alma bot propose <name> --reason "<why>" [--description d]  Propose a new bot (user confirms)
+  alma bot join-group <slug> --platform <team|telegram|discord|feishu|lark|weixin> --target <id> [--name n] [--mode on_mention|active|silent]
+  alma bot leave-group <slug> <membershipId|targetId>
+  alma bot groups [slug]               List group chat memberships
+
+  alma room list                       List collaborative multi-bot rooms
+  alma room create <title> [--bots a,b] [--mode lead|roundtable|manual] [--lead slug] [--budget usd] [--max-turns n]
+  alma room status [roomId]            Show room members, mode, floor state, and active goal
+  alma room members <add|remove> [roomId] <slug> [--role lead|member|reviewer]
+  alma room pause [roomId] [reason]    Pause autonomous bot turns
+  alma room resume [roomId] [--next slug]
+  alma room post [roomId] "<text>"     Post an update or @mention question into a room
+  alma room goal set [roomId] --title t --objective o [--criteria a,b] [--require-approval]
+  alma room goal start|done|cancel [roomId]
+  alma room decision add [roomId] "<text>"
+  alma room task add [roomId] --owner <slug> --title t [--depends id1,id2] "<description>"
+  alma room task update [roomId] <taskId> [--status todo|running|review|done|failed|blocked] [--summary s] [--artifact label:uri]
   alma skill create <name> --file <f|->  Install a personal skill from a full SKILL.md (frontmatter required)
 
   alma memory list                     List all memories
@@ -8799,6 +8831,543 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | group | card | answer | close | follow | run | keys | read | put  (--computer <name> runs it on another computer)`);
+        process.exit(1);
+    }
+
+    // ── Multi-Bot Personal Agents ────────────────────────────
+    if (cmd === 'bot' || cmd === 'bots') {
+        const sub = args[1];
+        const rest = args.slice(2);
+        const flag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            rest.splice(i, 2);
+            return v;
+        };
+        const hasFlag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return false;
+            rest.splice(i, 1);
+            return true;
+        };
+
+        if (!sub || sub === 'list') {
+            const all = hasFlag('--all');
+            const { bots, proposals } = await api('GET', `/api/bots${all ? '?all=1' : ''}`);
+            if (hasFlag('--json')) {
+                console.log(JSON.stringify({ bots, proposals }, null, 2));
+                return;
+            }
+            for (const b of bots) {
+                const badge = b.isDefault ? ' [default]' : b.enabled ? '' : ' [disabled]';
+                const groupsCount = Array.isArray(b.groups) && b.groups.length ? `  groups:${b.groups.length}` : '';
+                const modelStr = b.model ? `  model:${b.model}` : '';
+                console.log(`${b.avatar || '🤖'} @${b.slug.padEnd(16)} ${b.name}${badge}${modelStr}${groupsCount}`);
+                if (b.description) console.log(`    ${b.description}`);
+            }
+            if (proposals?.length) {
+                console.log(`\nPending bot proposals (${proposals.length}):`);
+                for (const p of proposals) console.log(`  ${p.id}  ${p.input?.name}  (${p.reason || 'no reason'})`);
+            }
+            return;
+        }
+        if (sub === 'templates') {
+            const { templates } = await api('GET', '/api/bots/templates');
+            if (hasFlag('--json')) {
+                console.log(JSON.stringify(templates, null, 2));
+                return;
+            }
+            for (const t of templates) {
+                console.log(`${t.avatar} ${t.id.padEnd(18)} ${t.name} — ${t.description}`);
+            }
+            return;
+        }
+        if (sub === 'show') {
+            if (!rest[0]) {
+                console.error('Usage: alma bot show <id|slug>');
+                process.exit(1);
+            }
+            const b = await api('GET', `/api/bots/${encodeURIComponent(rest[0])}`);
+            console.log(JSON.stringify(b, null, 2));
+            return;
+        }
+        if (sub === 'create') {
+            const slug = flag('--slug');
+            const avatar = flag('--avatar');
+            const color = flag('--color');
+            const description = flag('--description');
+            const model = flag('--model');
+            const soul = flag('--soul');
+            const budgetRaw = flag('--budget');
+            const name = rest.join(' ').trim();
+            if (!name) {
+                console.error('Usage: alma bot create <name> [--slug s] [--avatar e] [--color #hex] [--model m] [--description d] [--soul text]');
+                process.exit(1);
+            }
+            const b = await api('POST', '/api/bots', {
+                name,
+                slug,
+                avatar,
+                color,
+                description,
+                model,
+                soul,
+                ...(budgetRaw !== undefined ? { dailyBudgetUsd: Number(budgetRaw) } : {}),
+            });
+            console.log(`Created bot ${b.avatar || '🤖'} ${b.name} (@${b.slug}, id=${b.id}, dm=${b.dmThreadId || 'none'})`);
+            return;
+        }
+        if (sub === 'from-template') {
+            const templateId = rest.shift();
+            if (!templateId) {
+                console.error('Usage: alma bot from-template <templateId> [--name n] [--slug s] [--model m]');
+                process.exit(1);
+            }
+            const name = flag('--name');
+            const slug = flag('--slug');
+            const model = flag('--model');
+            const b = await api('POST', '/api/bots/from-template', {
+                templateId,
+                overrides: { ...(name ? { name } : {}), ...(slug ? { slug } : {}), ...(model ? { model } : {}) },
+            });
+            console.log(`Created bot ${b.avatar || '🤖'} ${b.name} (@${b.slug}, id=${b.id}, dm=${b.dmThreadId || 'none'})`);
+            return;
+        }
+        if (sub === 'update') {
+            const id = rest.shift();
+            if (!id) {
+                console.error('Usage: alma bot update <id|slug> [--name n] [--model m] [--description d] [--budget usd] [--enabled true|false]');
+                process.exit(1);
+            }
+            const name = flag('--name');
+            const slug = flag('--slug');
+            const avatar = flag('--avatar');
+            const color = flag('--color');
+            const description = flag('--description');
+            const model = flag('--model');
+            const budgetRaw = flag('--budget');
+            const enabledRaw = flag('--enabled');
+            const patch = {};
+            if (name !== undefined) patch.name = name;
+            if (slug !== undefined) patch.slug = slug;
+            if (avatar !== undefined) patch.avatar = avatar;
+            if (color !== undefined) patch.color = color;
+            if (description !== undefined) patch.description = description;
+            if (model !== undefined) patch.model = model || null;
+            if (budgetRaw !== undefined) patch.dailyBudgetUsd = budgetRaw === 'none' ? null : Number(budgetRaw);
+            if (enabledRaw !== undefined) patch.enabled = enabledRaw === 'true' || enabledRaw === '1';
+            const b = await api('PUT', `/api/bots/${encodeURIComponent(id)}`, patch);
+            console.log(`Updated bot ${b.name} (@${b.slug})`);
+            return;
+        }
+        if (sub === 'delete') {
+            if (!rest[0]) {
+                console.error('Usage: alma bot delete <id|slug>');
+                process.exit(1);
+            }
+            await api('DELETE', `/api/bots/${encodeURIComponent(rest[0])}`);
+            console.log(`Deleted bot ${rest[0]}.`);
+            return;
+        }
+        if (sub === 'soul') {
+            const id = rest.shift();
+            if (!id) {
+                console.error('Usage: alma bot soul <id|slug> [set "<content>"]');
+                process.exit(1);
+            }
+            if (rest[0] === 'set') {
+                const content = rest.slice(1).join(' ');
+                await api('PUT', `/api/bots/${encodeURIComponent(id)}/soul`, { content });
+                console.log(`Updated SOUL.md for ${id}.`);
+            } else {
+                const s = await api('GET', `/api/bots/${encodeURIComponent(id)}/soul`);
+                console.log(s.content || '(empty)');
+            }
+            return;
+        }
+        if (sub === 'dm') {
+            const id = rest[0];
+            if (!id) {
+                console.error('Usage: alma bot dm <id|slug>');
+                process.exit(1);
+            }
+            const r = await api('POST', `/api/bots/${encodeURIComponent(id)}/dm`, {});
+            console.log(`DM thread for ${r.bot.name} (@${r.bot.slug}): ${r.threadId}`);
+            return;
+        }
+        if (sub === 'ask') {
+            const target = rest.shift();
+            const title = flag('--title');
+            const model = flag('--model');
+            const task = rest.join(' ').trim();
+            if (!target || !task) {
+                console.error('Usage: alma bot ask <slug> [--title "<short>"] "<task>"');
+                process.exit(1);
+            }
+            const r = await api('POST', `/api/bots/${encodeURIComponent(target)}/ask`, {
+                title,
+                model,
+                task,
+                sourceThreadId: process.env.ALMA_THREAD_ID || undefined,
+                sourceMessageId: process.env.ALMA_MESSAGE_ID || undefined,
+                roomThreadId: process.env.ALMA_ROOM_ID || undefined,
+            });
+            console.log(`Delegated to ${r.targetBot.name} (@${r.targetBot.slug}): run ${r.run.id} (thread ${r.run.threadId}).`);
+            return;
+        }
+        if (sub === 'consult') {
+            const target = rest.shift();
+            const question = rest.join(' ').trim();
+            if (!target || !question) {
+                console.error('Usage: alma bot consult <slug> "<question>"');
+                process.exit(1);
+            }
+            const r = await api('POST', `/api/bots/${encodeURIComponent(target)}/consult`, { question });
+            console.log(`[${r.bot.name} (@${r.bot.slug})]: ${r.reply}`);
+            return;
+        }
+        if (sub === 'propose') {
+            const reason = flag('--reason') || '';
+            const description = flag('--description');
+            const slug = flag('--slug');
+            const avatar = flag('--avatar');
+            const name = rest.join(' ').trim();
+            if (!name) {
+                console.error('Usage: alma bot propose <name> --reason "<why>" [--description d] [--slug s]');
+                process.exit(1);
+            }
+            const p = await api('POST', '/api/bots/proposals', {
+                name,
+                slug,
+                avatar,
+                description,
+                reason,
+                sourceThreadId: process.env.ALMA_THREAD_ID || undefined,
+            });
+            console.log(`Proposed new bot "${name}" (proposal ${p.id}). Waiting for the user to approve in Alma.`);
+            return;
+        }
+        if (sub === 'approve-proposal' || sub === 'deny-proposal') {
+            if (!rest[0]) {
+                console.error(`Usage: alma bot ${sub} <proposalId>`);
+                process.exit(1);
+            }
+            const decision = sub === 'approve-proposal' ? 'approve' : 'deny';
+            const r = await api('POST', `/api/bots/proposals/${encodeURIComponent(rest[0])}`, { decision });
+            console.log(decision === 'approve' ? `Approved proposal ${r.proposal.id} → created @${r.bot?.slug}` : `Denied proposal ${r.proposal.id}`);
+            return;
+        }
+        if (sub === 'join-group') {
+            const bot = rest.shift();
+            const platform = flag('--platform') || 'team';
+            const targetId = flag('--target');
+            const targetName = flag('--name');
+            const mode = flag('--mode') || 'on_mention';
+            const targetKind = flag('--kind') || (platform === 'team' ? 'team_channel' : 'external_group');
+            if (!bot || !targetId) {
+                console.error('Usage: alma bot join-group <slug> --platform <team|telegram|discord|feishu|lark|weixin> --target <id> [--name n] [--mode on_mention|active|silent]');
+                process.exit(1);
+            }
+            const m = await api('POST', `/api/bots/${encodeURIComponent(bot)}/groups`, {
+                targetKind,
+                platform,
+                targetId,
+                targetName,
+                mode,
+            });
+            console.log(`Bot ${bot} joined ${m.platform} ${m.targetName || m.targetId} (${m.mode}, id=${m.id}).`);
+            return;
+        }
+        if (sub === 'leave-group') {
+            const bot = rest[0];
+            const target = rest[1];
+            if (!bot || !target) {
+                console.error('Usage: alma bot leave-group <slug> <membershipId|targetId>');
+                process.exit(1);
+            }
+            await api('DELETE', `/api/bots/${encodeURIComponent(bot)}/groups/${encodeURIComponent(target)}`);
+            console.log(`Removed ${bot} from group ${target}.`);
+            return;
+        }
+        if (sub === 'groups') {
+            const bot = rest[0];
+            const q = bot ? `?botId=${encodeURIComponent(bot)}` : '';
+            const { memberships } = await api('GET', `/api/groups/bots${q}`);
+            if (!memberships.length) {
+                console.log('No bot group memberships.');
+                return;
+            }
+            for (const m of memberships) {
+                console.log(`${m.id}  @${m.bot?.slug || m.botId}  ${m.platform}/${m.targetKind}  ${m.targetName || m.targetId}  [${m.mode}]`);
+            }
+            return;
+        }
+        console.error(`Unknown subcommand: alma bot ${sub}. Try "alma help".`);
+        process.exit(1);
+    }
+
+    // ── Multi-Bot Collaborative Rooms & Goal Blackboard ──────
+    if (cmd === 'room' || cmd === 'rooms') {
+        const sub = args[1];
+        const rest = args.slice(2);
+        const flag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            rest.splice(i, 2);
+            return v;
+        };
+        const hasFlag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return false;
+            rest.splice(i, 1);
+            return true;
+        };
+        const resolveRoomId = explicit => explicit || process.env.ALMA_ROOM_ID || process.env.ALMA_THREAD_ID;
+
+        if (!sub || sub === 'list') {
+            const { rooms } = await api('GET', '/api/rooms');
+            if (hasFlag('--json')) {
+                console.log(JSON.stringify(rooms, null, 2));
+                return;
+            }
+            if (!rooms.length) {
+                console.log('No bot rooms yet. Create one with: alma room create "<title>" --bots alma,researcher');
+                return;
+            }
+            for (const r of rooms) {
+                const members = r.members.map(m => `@${m.slug}`).join(', ');
+                const goalStr = r.goal ? `  goal:${r.goal.status}(${r.goal.tasks.filter(t => t.status === 'done').length}/${r.goal.tasks.length})` : '';
+                console.log(`${r.threadId}  ${r.title}  [${r.mode}${r.paused ? ', paused' : ''}]  ${members}${goalStr}`);
+            }
+            return;
+        }
+        if (sub === 'create') {
+            const botsRaw = flag('--bots');
+            const mode = flag('--mode') || 'lead';
+            const leadBotId = flag('--lead');
+            const reviewersRaw = flag('--reviewers');
+            const description = flag('--description');
+            const maxTurnsRaw = flag('--max-turns');
+            const budgetRaw = flag('--budget');
+            const title = rest.join(' ').trim();
+            if (!title) {
+                console.error('Usage: alma room create <title> [--bots a,b] [--mode lead|roundtable|manual] [--lead slug]');
+                process.exit(1);
+            }
+            const r = await api('POST', '/api/rooms', {
+                title,
+                description,
+                mode,
+                memberBotIds: botsRaw ? botsRaw.split(',').map(s => s.trim()).filter(Boolean) : undefined,
+                leadBotId,
+                reviewerBotIds: reviewersRaw ? reviewersRaw.split(',').map(s => s.trim()).filter(Boolean) : undefined,
+                ...(maxTurnsRaw !== undefined ? { maxConsecutiveTurns: Number(maxTurnsRaw) } : {}),
+                ...(budgetRaw !== undefined ? { budgetUsd: Number(budgetRaw) } : {}),
+            });
+            console.log(`Created room "${r.title}" (${r.threadId}) [${r.mode}] with ${r.members.map(m => `@${m.slug}`).join(', ')}`);
+            return;
+        }
+        if (sub === 'status') {
+            const id = resolveRoomId(flag('--room') || rest[0]);
+            if (!id) {
+                console.error('Usage: alma room status [roomThreadId]');
+                process.exit(1);
+            }
+            const r = await api('GET', `/api/rooms/${encodeURIComponent(id)}`);
+            if (hasFlag('--json')) {
+                console.log(JSON.stringify(r, null, 2));
+                return;
+            }
+            console.log(`Room: ${r.title} (${r.threadId})  mode=${r.mode}  paused=${r.paused}${r.pauseReason ? ` (${r.pauseReason})` : ''}`);
+            console.log(`Turns: ${r.runtime.consecutiveBotTurns}/${r.maxConsecutiveTurns}  Spent: $${Number(r.spentUsd || 0).toFixed(3)}${r.budgetUsd != null ? ` / $${Number(r.budgetUsd).toFixed(2)}` : ''}`);
+            console.log(`Members: ${r.members.map(m => `@${m.slug}(${m.role})`).join(', ')}`);
+            if (r.goal) {
+                console.log(`\nGoal [${r.goal.status}]: ${r.goal.title}`);
+                console.log(`  Objective: ${r.goal.objective}`);
+                if (r.goal.acceptanceCriteria?.length) {
+                    console.log('  Criteria:');
+                    r.goal.acceptanceCriteria.forEach((c, idx) => console.log(`    ${idx + 1}. ${c}`));
+                }
+                if (r.goal.tasks?.length) {
+                    console.log('  Tasks:');
+                    for (const t of r.goal.tasks) {
+                        const deps = t.dependsOn?.length ? ` deps:[${t.dependsOn.join(',')}]` : '';
+                        console.log(`    ${t.id}  [${t.status}]  owner:${t.ownerBotId}${deps}  ${t.title}`);
+                    }
+                }
+            }
+            return;
+        }
+        if (sub === 'members') {
+            const action = rest.shift();
+            const roomId = resolveRoomId(flag('--room'));
+            const role = flag('--role') || 'member';
+            const target = rest[0];
+            if (!roomId || !target || (action !== 'add' && action !== 'remove')) {
+                console.error('Usage: alma room members <add|remove> [--room <id>] <slug> [--role lead|member|reviewer]');
+                process.exit(1);
+            }
+            if (action === 'add') {
+                const r = await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/members`, { botId: target, role });
+                console.log(`Members of "${r.title}": ${r.members.map(m => `@${m.slug}(${m.role})`).join(', ')}`);
+            } else {
+                const r = await api('DELETE', `/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(target)}`);
+                console.log(`Members of "${r.title}": ${r.members.map(m => `@${m.slug}(${m.role})`).join(', ')}`);
+            }
+            return;
+        }
+        if (sub === 'pause') {
+            const roomId = resolveRoomId(flag('--room'));
+            const reason = rest.join(' ').trim() || undefined;
+            if (!roomId) {
+                console.error('Usage: alma room pause [--room <id>] [reason]');
+                process.exit(1);
+            }
+            await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/pause`, { reason });
+            console.log(`Room ${roomId} paused.`);
+            return;
+        }
+        if (sub === 'resume') {
+            const roomId = resolveRoomId(flag('--room'));
+            const nextBotId = flag('--next');
+            if (!roomId) {
+                console.error('Usage: alma room resume [--room <id>] [--next <slug>]');
+                process.exit(1);
+            }
+            await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/resume`, { nextBotId });
+            console.log(`Room ${roomId} resumed.`);
+            return;
+        }
+        if (sub === 'post') {
+            const roomId = resolveRoomId(flag('--room'));
+            const text = rest.join(' ').trim();
+            if (!roomId || !text) {
+                console.error('Usage: alma room post [--room <id>] "<text>"');
+                process.exit(1);
+            }
+            await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/post`, { text });
+            console.log(`Posted to room ${roomId}.`);
+            return;
+        }
+        if (sub === 'goal') {
+            const action = rest.shift();
+            const roomId = resolveRoomId(flag('--room'));
+            if (!roomId || !action) {
+                console.error('Usage: alma room goal <set|start|review|done|cancel> [--room <id>] ...');
+                process.exit(1);
+            }
+            if (action === 'set') {
+                const title = flag('--title') || '';
+                const objective = flag('--objective') || rest.join(' ').trim();
+                const criteriaRaw = flag('--criteria');
+                const requireApproval = hasFlag('--require-approval');
+                let acceptanceCriteria;
+                if (criteriaRaw) {
+                    try {
+                        acceptanceCriteria = JSON.parse(criteriaRaw);
+                    } catch {
+                        acceptanceCriteria = criteriaRaw.split(',').map(s => s.trim()).filter(Boolean);
+                    }
+                }
+                const g = await api('PUT', `/api/rooms/${encodeURIComponent(roomId)}/goal`, {
+                    title,
+                    objective,
+                    acceptanceCriteria,
+                    requireApproval,
+                });
+                console.log(`Goal "${g.title}" (${g.id}) set [${g.status}].`);
+                return;
+            }
+            if (action === 'start') {
+                const out = await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/goal/start`, {});
+                console.log(`Goal "${out.goal.title}" is now executing.`);
+                return;
+            }
+            if (['planning', 'awaiting_plan_ok', 'executing', 'review', 'done', 'cancelled', 'cancel'].includes(action)) {
+                const status = action === 'cancel' ? 'cancelled' : action;
+                const g = await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/goal/status`, { status });
+                console.log(`Goal "${g.title}" status → ${g.status}.`);
+                return;
+            }
+            console.error(`Unknown goal action: ${action}`);
+            process.exit(1);
+        }
+        if (sub === 'decision') {
+            const action = rest.shift();
+            const roomId = resolveRoomId(flag('--room'));
+            const text = rest.join(' ').trim();
+            if (action !== 'add' || !roomId || !text) {
+                console.error('Usage: alma room decision add [--room <id>] "<decision>"');
+                process.exit(1);
+            }
+            await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/goal/decisions`, { text });
+            console.log('Decision recorded on goal board.');
+            return;
+        }
+        if (sub === 'task') {
+            const action = rest.shift();
+            const roomId = resolveRoomId(flag('--room'));
+            if (!roomId || !action) {
+                console.error('Usage: alma room task <add|update|delete> [--room <id>] ...');
+                process.exit(1);
+            }
+            if (action === 'add') {
+                const ownerBotId = flag('--owner') || 'alma';
+                const title = flag('--title') || '';
+                const dependsRaw = flag('--depends');
+                const description = rest.join(' ').trim() || title;
+                const dependsOn = dependsRaw ? dependsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+                const t = await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/goal/tasks`, {
+                    title,
+                    description,
+                    ownerBotId,
+                    dependsOn,
+                });
+                console.log(`Added task ${t.id} "${t.title}" (owner: ${t.ownerBotId}, status: ${t.status}).`);
+                return;
+            }
+            if (action === 'update') {
+                const taskId = rest.shift();
+                if (!taskId) {
+                    console.error('Usage: alma room task update [--room <id>] <taskId> [--status ...] [--summary ...] [--artifact label:uri]');
+                    process.exit(1);
+                }
+                const status = flag('--status');
+                const resultSummary = flag('--summary');
+                const ownerBotId = flag('--owner');
+                const artifactRaw = flag('--artifact');
+                const herdrPaneId = flag('--herdr-pane');
+                let addArtifact;
+                if (artifactRaw) {
+                    const idx = artifactRaw.indexOf(':');
+                    addArtifact = idx > 0 ? { label: artifactRaw.slice(0, idx), uri: artifactRaw.slice(idx + 1) } : { label: artifactRaw, uri: artifactRaw };
+                }
+                const t = await api('PUT', `/api/rooms/${encodeURIComponent(roomId)}/goal/tasks/${encodeURIComponent(taskId)}`, {
+                    ...(status ? { status } : {}),
+                    ...(resultSummary !== undefined ? { resultSummary } : {}),
+                    ...(ownerBotId ? { ownerBotId } : {}),
+                    ...(addArtifact ? { addArtifact } : {}),
+                    ...(herdrPaneId ? { herdrPaneId } : {}),
+                });
+                console.log(`Updated task ${t.id} → ${t.status}.`);
+                return;
+            }
+            if (action === 'delete') {
+                const taskId = rest[0];
+                if (!taskId) {
+                    console.error('Usage: alma room task delete [--room <id>] <taskId>');
+                    process.exit(1);
+                }
+                await api('DELETE', `/api/rooms/${encodeURIComponent(roomId)}/goal/tasks/${encodeURIComponent(taskId)}`);
+                console.log(`Deleted task ${taskId}.`);
+                return;
+            }
+            console.error(`Unknown task action: ${action}`);
+            process.exit(1);
+        }
+        console.error(`Unknown subcommand: alma room ${sub}. Try "alma help".`);
         process.exit(1);
     }
 

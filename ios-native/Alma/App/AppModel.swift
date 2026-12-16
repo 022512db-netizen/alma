@@ -216,6 +216,8 @@ final class AppModel {
     /// Bumped when the Mac says its personal agent's runs or approvals
     /// changed: what the personal pages reload on instead of polling.
     private(set) var personalTick = 0
+    /// Multi-bot personal agents, collaborative rooms, and speaking-bot state.
+    let bots = BotsModel()
     /// Bumped when a legion operation on the Mac moved (`legion_changed`):
     /// the open chat's squad bar refetches.
     private(set) var legionTick = 0
@@ -695,6 +697,7 @@ final class AppModel {
         road = nil
         api = nil
         threadModels = [:]
+        bots.clear()
     }
 
     /// Foreground / network change: the tunnel is usually dead by now.
@@ -829,6 +832,7 @@ final class AppModel {
             status = .online
             bootstrapRetryDelay = 2
             learnMacName(api)
+            bots.scheduleRefresh(api)
             Task { await self.refreshDesktopUpdate() }
             // This Mac is reachable: tell it where to push, and ask the
             // reader once, now that there is something worth hearing about.
@@ -1225,6 +1229,7 @@ final class AppModel {
             loadUnseenReplies()
         }
         if let s = try? await s, self.api === api, settingsFetchSeq == sSeq { adoptSettings(s) }
+        bots.scheduleRefresh(api)
     }
 
     /// Re-read settings alone (e.g. a star added on the Mac since launch).
@@ -2215,6 +2220,7 @@ final class AppModel {
             personalRuns.changed(api: api)
             // Cards too.
             boards.changed(boardId: nil, api: api)
+            bots.scheduleRefresh(api)
         case "sync_disconnected":
             Log.app.info("sync_disconnected")
             generatingIdsCurrent = false
@@ -2261,6 +2267,7 @@ final class AppModel {
                 }
             }
             if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].isGenerating = on }
+            bots.handleThreadGenerating(threadId: id, isGenerating: on, data: e.data)
             if e.data["reason"]?.string != "reset", on || was {
                 bumpThreadActivity(id, at: e.timestamp)
             }
@@ -2328,6 +2335,8 @@ final class AppModel {
             // the header's running-tasks list both refetch.
             personalRuns.changed(api: api)
             personalTick &+= 1
+        case "bot_state_changed", "room_state_changed":
+            bots.scheduleRefresh(api)
         case "thread_read":
             // Read on another device: not a new reply here any more.
             if let tid = e.threadId { noteReadElsewhere(tid) }

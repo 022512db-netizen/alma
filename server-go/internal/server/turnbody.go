@@ -70,8 +70,10 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 			RetryOf    json.RawMessage `json:"retryOfMessageId"`
 			Replace    json.RawMessage `json:"replaceMessageId"`
 			Regenerate json.RawMessage `json:"regenerate"`
-			Ephemeral  json.RawMessage `json:"ephemeralContext"`
-			FastMode   json.RawMessage `json:"fastMode"`
+			Ephemeral    json.RawMessage `json:"ephemeralContext"`
+			FastMode     json.RawMessage `json:"fastMode"`
+			BotID        json.RawMessage `json:"botId"`
+			RoomThreadID json.RawMessage `json:"roomThreadId"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(frame, &f) != nil {
@@ -119,10 +121,12 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	// G27 slice 5: a thread send's context (a non-string one stays in
 	// Node: idleFrameWhy).
 	eph, _ := raw(f.Data.Ephemeral).(string)
+	botID, _ := raw(f.Data.BotID).(string)
+	roomThreadID, _ := raw(f.Data.RoomThreadID).(string)
 	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
 		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone,
 		RetryOf: retryOf, Replace: replace, Regenerate: raw(f.Data.Regenerate) == true, NoUser: !jsonx.Truthy(raw(f.Data.User)),
-		Ephemeral: eph, FastMode: raw(f.Data.FastMode)}, at: now}
+		Ephemeral: eph, FastMode: raw(f.Data.FastMode), BotID: botID, RoomThreadID: roomThreadID}, at: now}
 }
 
 // take is the thread's entered send, read once: the send's first
@@ -290,9 +294,13 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 	bi.Workspace = turnWorkspace(ctx, db, threadID)
 	bi.CrewCatalog, bi.Headless, bi.PromptWhy = s.turnPromptFacts(ctx, db, threadID)
 	bi.ACP = turnModelIsACP(ctx, db, e.Model)
+	soulPath, botIdentityPrompt, perspBotID, ownerName, tagUser := s.botPromptOverrides(ctx, threadID, e)
+	bi.SoulPath = soulPath
+	bi.BotIdentityPrompt = botIdentityPrompt
 	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{
 		RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: bi.Ephemeral, HostZone: s.hostZone(),
 		TrimUnfinishedTail: e.Retry != nil, RetryKnownIDs: e.KnownMessageIDs,
+		PerspectiveBotID: perspBotID, OwnerName: ownerName, TagUserSpeaker: tagUser,
 	})
 	if err != nil {
 		bi.MessagesWhy = err.Error()

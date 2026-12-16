@@ -225,6 +225,31 @@ struct SettingsView: View {
                 .onChange(of: notifyLevel) { app.notifyPrefsChanged() }
                 .onChange(of: notifySound) { app.notifyPrefsChanged() }
                 .onChange(of: notifyBatch) { app.notifyPrefsChanged() }
+                if app.bots.supported {
+                    Section("Personal Bots & Rooms") {
+                        NavigationLink {
+                            BotsDirectoryView(onOpenThread: { dismiss() })
+                        } label: {
+                            HStack {
+                                Label("Bots & Rooms", systemImage: "person.2.fill")
+                                Spacer()
+                                let pending = app.bots.pendingProposals.count
+                                if pending > 0 {
+                                    Text("\(pending) new")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Theme.accent, in: Capsule())
+                                } else {
+                                    Text("\(app.bots.bots.count) bots · \(app.bots.rooms.count) rooms")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
                 Section {
                     Picker("Open at Launch", selection: $launchPage) {
                         Text("Alma").tag(LaunchPage.home)

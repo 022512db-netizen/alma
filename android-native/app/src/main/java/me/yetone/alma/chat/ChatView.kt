@@ -250,6 +250,7 @@ fun ChatView(
     LaunchedEffect(lead?.links) { lead?.links?.let { model.leading = it.lead?.active == true } }
     var handOff by remember { mutableStateOf(false) }
     var scheduleShown by remember { mutableStateOf(false) }
+    var roomBannerHeight by remember { mutableFloatStateOf(0f) }
     // The chat's own actions: held on the title, and in the composer's More
     // (which has the model beside it, so not Change Model).
     fun chatMenu(showsModel: Boolean): List<MenuItem> = buildList {
@@ -869,10 +870,11 @@ fun ChatView(
             Modifier.fillMaxSize().background(Theme.Personal.page)
                 .onSizeChanged { paneWidth = with(density) { it.width.toDp().value } },
         ) {
+            val activeRoom = app.bots.room(model.threadId)
             val barBottom = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp)
             // Room under the bar for the lead banners, when there are any.
             val leadRoom by animateDpAsState(leadBannersRoom(lead?.links), if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(220, easing = Motion.enter), label = "lead-banners")
-            val topPad = barBottom + leadRoom
+            val topPad = barBottom + leadRoom + if (activeRoom != null) with(density) { roomBannerHeight.toDp() } else 0.dp
             // Over the home-indicator strip (or a 3-button bar, under 50dp)
             // the composer's field rests on the safe area itself rather than
             // 8dp above it; on the keyboard it keeps its 8dp.
@@ -1159,6 +1161,15 @@ fun ChatView(
                             )
                         }
                     }
+                    val speakingBot = if (model.isGenerating) app.bots.speakingBot(model.threadId) else null
+                    if (speakingBot != null) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter, vertical = 4.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            me.yetone.alma.personal.BotSpeakingPill(speakingBot)
+                        }
+                    }
                     ComposerView(model, if (personalChat) emptyList() else chatMenu(showsModel = false))
                 }
             }
@@ -1268,6 +1279,16 @@ fun ChatView(
                 },
                 scrollEdge = Theme.Personal.page,
             )
+            if (activeRoom != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = barBottom + 4.dp)
+                        .onSizeChanged { roomBannerHeight = it.height.toFloat() },
+                ) {
+                    me.yetone.alma.personal.BotRoomBannerView(app, activeRoom)
+                }
+            }
         }
 
         if (showModelPicker) {

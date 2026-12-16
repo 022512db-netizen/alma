@@ -101,7 +101,7 @@ type entryInputs struct {
 // (turn-channel.ts leaves it out), so its prepare is a plain one's.
 var idleSources = map[string]bool{"cron": true, "goal": true, "steering-followup": true, "thread-send": true, "background-resume": true, "heartbeat": true, "scheduled-send": true, "loop": true, "recovery": true,
 	"dispatch": true, "routed": true, "webhook": true, "personal-followup": true, "lead-report": true,
-	"system-commitment-followup": true}
+	"system-commitment-followup": true, "bot-room": true, "team-bot": true}
 
 // idleSource is the send's source when it is one of idleSources, else "".
 func idleSource(raw json.RawMessage) string {
@@ -222,8 +222,9 @@ func entryFallback(msg []byte, in entryInputs) string {
 			branch = b // G217: the one branch Node up takes besides a plain send
 		}
 	}
-	// G27 slice 3: a follow-up only as the steering follow-up Go starts.
-	noUserOK := branch == "retry" || branch == "regenerate" || branch == "followup" && idleSource(d.Source) == "steering-followup"
+	// G27 slice 3: a follow-up as the steering follow-up or multi-bot room/team turn Go starts.
+	src := idleSource(d.Source)
+	noUserOK := branch == "retry" || branch == "regenerate" || branch == "followup" && (src == "steering-followup" || src == "bot-room" || src == "team-bot")
 	switch {
 	case branch == "" && (truthy(d.RetryOfMessageID) || truthy(d.ReplaceMessageID) || string(d.Regenerate) == "true"):
 		return "retry fold"

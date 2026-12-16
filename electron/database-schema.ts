@@ -190,6 +190,15 @@ export interface ChatMessageReplyTo {
     excerpt: string;
 }
 
+/** Author stamp for assistant messages written by a specific Bot persona. */
+export interface BotAuthorMeta {
+    botId: string;
+    slug: string;
+    name: string;
+    avatar?: string | null;
+    color?: string | null;
+}
+
 export interface ChatMessageMetadata {
     /**
      * Files the user sent with this message, saved under
@@ -203,8 +212,9 @@ export interface ChatMessageMetadata {
      * Clients draw it as a card (electron/personal/personalAgent.ts).
      */
     personal?: {
-        type: 'report' | 'approval' | 'inbound' | 'progress' | 'message';
+        type: 'report' | 'approval' | 'inbound' | 'progress' | 'message' | 'routine';
         runId?: string;
+        jobId?: string;
         kind?: 'routine' | 'dispatch' | 'inbound';
         status?: string;
         threadId?: string;
@@ -215,7 +225,14 @@ export interface ChatMessageMetadata {
         action?: string;
         herdrPaneId?: string;
         herdrWorkspaceId?: string;
+        /** Which bot produced this notice/approval (multi-bot personal agent). */
+        botId?: string;
+        botName?: string;
+        botAvatar?: string | null;
+        botColor?: string | null;
     };
+    /** Which bot authored this assistant message (in Bot Rooms, Bot DMs, Team channels, or group chats). */
+    botAuthor?: BotAuthorMeta;
     /** Server repair revision for interrupted streaming tool/reasoning parts. */
     _stuckStateFixed?: number;
     /** Origin of the message; automation must not advance user participation time. */
@@ -1549,3 +1566,156 @@ export const agentOpTraceSteps = sqliteTable('agent_op_trace_steps', {
 
 export type AgentOpTraceStep = InferSelectModel<typeof agentOpTraceSteps>;
 export type NewAgentOpTraceStep = InferInsertModel<typeof agentOpTraceSteps>;
+
+// ============================================================================
+// Multi-Bot Personal Agents, Collaborative Rooms, Goals & Group Memberships
+// ============================================================================
+
+export type BotRoomMode = 'manual' | 'lead' | 'roundtable';
+export type BotRoomMemberRole = 'lead' | 'member' | 'reviewer';
+export type BotGoalStatus = 'planning' | 'awaiting_plan_ok' | 'executing' | 'review' | 'done' | 'cancelled';
+export type BotGoalTaskStatus = 'todo' | 'running' | 'waiting_approval' | 'review' | 'done' | 'failed' | 'blocked';
+export type BotGroupTargetKind = 'team_channel' | 'external_group';
+export type BotGroupPlatform = 'team' | 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin';
+export type BotGroupMode = 'on_mention' | 'active' | 'silent';
+
+export interface BotRoutingConfig {
+    email?: boolean;
+    telegram?: boolean;
+    notifications?: boolean;
+    keywords?: string[];
+}
+
+export interface BotChannelConfig {
+    telegram?: {
+        enabled?: boolean;
+        botToken?: string;
+        allowedUserIds?: string[];
+    };
+    discord?: {
+        enabled?: boolean;
+        botToken?: string;
+        allowedGuildIds?: string[];
+        allowedChannelIds?: string[];
+    };
+}
+
+export interface BotGoalDecision {
+    id: string;
+    text: string;
+    byBotId: string;
+    at: string;
+}
+
+export interface BotGoalTaskArtifact {
+    label: string;
+    uri: string;
+}
+
+export const bots = sqliteTable('bots', {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    name: text('name').notNull(),
+    avatar: text('avatar'),
+    color: text('color').notNull().default('#6366f1'),
+    description: text('description').notNull().default(''),
+    isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+    soulPath: text('soul_path').notNull(),
+    dmThreadId: text('dm_thread_id'),
+    model: text('model'),
+    reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>(),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'set null' }),
+    skillIds: text('skill_ids', { mode: 'json' }).$type<string[] | '__auto_skill__'>(),
+    permissions: text('permissions', { mode: 'json' }).$type<Record<string, string>>(),
+    dailyBudgetUsd: text('daily_budget_usd'),
+    proactive: integer('proactive', { mode: 'boolean' }).notNull().default(false),
+    routing: text('routing', { mode: 'json' }).$type<BotRoutingConfig>(),
+    channelConfig: text('channel_config', { mode: 'json' }).$type<BotChannelConfig>(),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type BotRow = InferSelectModel<typeof bots>;
+export type NewBotRow = InferInsertModel<typeof bots>;
+
+export const botRooms = sqliteTable('bot_rooms', {
+    threadId: text('thread_id')
+        .primaryKey()
+        .references(() => chatThreads.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    mode: text('mode').$type<BotRoomMode>().notNull().default('lead'),
+    leadBotId: text('lead_bot_id').references(() => bots.id, { onDelete: 'set null' }),
+    maxConsecutiveTurns: integer('max_consecutive_turns').notNull().default(8),
+    budgetUsd: text('budget_usd'),
+    spentUsd: text('spent_usd').notNull().default('0'),
+    paused: integer('paused', { mode: 'boolean' }).notNull().default(false),
+    pauseReason: text('pause_reason'),
+    activeGoalId: text('active_goal_id'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type BotRoomRow = InferSelectModel<typeof botRooms>;
+
+export const botRoomMembers = sqliteTable('bot_room_members', {
+    roomThreadId: text('room_thread_id')
+        .notNull()
+        .references(() => botRooms.threadId, { onDelete: 'cascade' }),
+    botId: text('bot_id')
+        .notNull()
+        .references(() => bots.id, { onDelete: 'cascade' }),
+    role: text('role').$type<BotRoomMemberRole>().notNull().default('member'),
+    joinedAt: text('joined_at').notNull(),
+});
+
+export const botGoals = sqliteTable('bot_goals', {
+    id: text('id').primaryKey(),
+    roomThreadId: text('room_thread_id')
+        .notNull()
+        .references(() => botRooms.threadId, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    objective: text('objective').notNull(),
+    acceptanceCriteria: text('acceptance_criteria', { mode: 'json' }).$type<string[]>().notNull(),
+    decisions: text('decisions', { mode: 'json' }).$type<BotGoalDecision[]>().notNull(),
+    status: text('status').$type<BotGoalStatus>().notNull().default('planning'),
+    leadBotId: text('lead_bot_id'),
+    approvalId: text('approval_id'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export const botGoalTasks = sqliteTable('bot_goal_tasks', {
+    id: text('id').primaryKey(),
+    goalId: text('goal_id')
+        .notNull()
+        .references(() => botGoals.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    ownerBotId: text('owner_bot_id').notNull(),
+    dependsOn: text('depends_on', { mode: 'json' }).$type<string[]>().notNull(),
+    status: text('status').$type<BotGoalTaskStatus>().notNull().default('todo'),
+    runId: text('run_id'),
+    runThreadId: text('run_thread_id'),
+    herdrPaneId: text('herdr_pane_id'),
+    resultSummary: text('result_summary'),
+    artifacts: text('artifacts', { mode: 'json' }).$type<BotGoalTaskArtifact[]>().notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export const botGroupMemberships = sqliteTable('bot_group_memberships', {
+    id: text('id').primaryKey(),
+    botId: text('bot_id')
+        .notNull()
+        .references(() => bots.id, { onDelete: 'cascade' }),
+    targetKind: text('target_kind').$type<BotGroupTargetKind>().notNull(),
+    platform: text('platform').$type<BotGroupPlatform>().notNull(),
+    targetId: text('target_id').notNull(),
+    targetName: text('target_name'),
+    mode: text('mode').$type<BotGroupMode>().notNull().default('on_mention'),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});

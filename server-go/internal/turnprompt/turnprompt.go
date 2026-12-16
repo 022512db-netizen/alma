@@ -114,6 +114,9 @@ type Facts struct {
 	// ChannelBindingPrompt is settings[platform].channelPromptMap[externalChatId]
 	// for a channel-bound workspace (Discord: smithereens). Empty by default.
 	ChannelBindingPrompt string `json:"channelBindingPrompt,omitempty"`
+	// BotIdentityPrompt adds multi-bot identity & isolated memory instructions
+	// when a non-default personal agent bot (or Bot Room speaker) runs this turn.
+	BotIdentityPrompt string `json:"botIdentityPrompt,omitempty"`
 }
 
 // withoutEvolution is turn-prompt.ts withoutEvolution: soulContext without
@@ -327,6 +330,9 @@ func Assemble(f *Facts) Prompt {
 	if cp := channelBindingPromptText(f.ChannelBindingPrompt); cp != "" {
 		sp.WriteString(cp)
 	}
+	if bp := strings.TrimSpace(f.BotIdentityPrompt); bp != "" {
+		sp.WriteString("\n\n" + bp)
+	}
 	return Prompt{SystemPrompt: sp.String(), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
 }
 
@@ -349,6 +355,9 @@ func acpHead(f *Facts, osName, scaffold, dateAwareness string) string {
 	}
 	if cp := channelBindingPromptText(f.ChannelBindingPrompt); cp != "" {
 		b.WriteString(cp)
+	}
+	if bp := strings.TrimSpace(f.BotIdentityPrompt); bp != "" {
+		b.WriteString("\n\n" + bp)
 	}
 	return b.String()
 }
@@ -395,14 +404,16 @@ var errNode = errors.New("turnprompt: node")
 
 // Request is what Node sends.
 type Request struct {
-	ThreadID        string  `json:"threadId"`
-	WorkspacePath   string  `json:"workspacePath"`
-	WorkspaceHostID string  `json:"workspaceHostId"`
-	NowMs           float64 `json:"nowMs"`
-	CrewCatalog     *string `json:"crewCatalog"`
-	Shell           *Shell  `json:"shell"`
-	Headless        bool    `json:"headless"`
-	ACP             bool    `json:"acp"`
+	ThreadID          string  `json:"threadId"`
+	WorkspacePath     string  `json:"workspacePath"`
+	WorkspaceHostID   string  `json:"workspaceHostId"`
+	NowMs             float64 `json:"nowMs"`
+	CrewCatalog       *string `json:"crewCatalog"`
+	Shell             *Shell  `json:"shell"`
+	Headless          bool    `json:"headless"`
+	ACP               bool    `json:"acp"`
+	SoulPath          string  `json:"soulPath,omitempty"`
+	BotIdentityPrompt string  `json:"botIdentityPrompt,omitempty"`
 }
 
 // Bridge serves BridgePath.
@@ -442,7 +453,7 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 	if b.Persona != nil {
 		load = b.Persona
 	}
-	pc, err := load(persona.Request{WorkspacePath: req.WorkspacePath, Today: ymd(now), Yesterday: ymd(now.Add(-24 * time.Hour))})
+	pc, err := load(persona.Request{WorkspacePath: req.WorkspacePath, Today: ymd(now), Yesterday: ymd(now.Add(-24 * time.Hour)), SoulPath: req.SoulPath})
 	if err != nil {
 		return nil, err
 	}
@@ -451,15 +462,16 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 		return nil, err
 	}
 	f := &Facts{
-		ThreadID:      req.ThreadID,
-		WorkspacePath: req.WorkspacePath,
-		Clock:         ClockAt(now),
-		Platform:      runtime.GOOS,
-		Shell:         req.Shell,
-		Headless:      req.Headless,
-		ACP:           req.ACP,
-		Persona:       *pc,
-		Mood:          *mc,
+		ThreadID:          req.ThreadID,
+		WorkspacePath:     req.WorkspacePath,
+		Clock:             ClockAt(now),
+		Platform:          runtime.GOOS,
+		Shell:             req.Shell,
+		Headless:          req.Headless,
+		ACP:               req.ACP,
+		Persona:           *pc,
+		Mood:              *mc,
+		BotIdentityPrompt: req.BotIdentityPrompt,
 	}
 	if f.Platform == "windows" {
 		f.Platform = "win32"

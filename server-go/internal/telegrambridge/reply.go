@@ -602,6 +602,12 @@ func splitDelay() time.Duration {
 // sendReply is MessageBridge.sendReply.
 func (b *Bot) sendReply(g *gen, text string) error {
 	text = redactSecrets(text)
+	b.mu.Lock()
+	badge := g.botBadge
+	b.mu.Unlock()
+	if badge != "" && text != "" && !strings.HasPrefix(strings.TrimSpace(text), badge) {
+		text = badge + " " + strings.TrimSpace(text)
+	}
 	var replyTo int64
 	if g.chatID < 0 {
 		replyTo = g.userMessageID

@@ -71,6 +71,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 				a.tdPage(c, p)
 				return
 			}
+			a.botRoomBanner(c, p, ts) // bots_chat.go: multi-bot room header & Goal Board
 			a.chat(c, p, ts)
 			col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
 			if !a.qwQuickChat() {
@@ -79,6 +80,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 			}
 			a.cgRevealFade(c, col, cgRevInput).Children(func() { // cg_reveal.go
 				a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
+				a.botTypingBanner(c, p, ts)  // bots_chat.go: speaking bot indicator
 				a.cvIndAbove(c, p, ts)       // chatview_indicators.go
 				a.msgAboveComposer(c, p, ts)
 				if !a.lgSquadBar(c, p, leadAlmaRef(ts.id), 0) { // lg_battle.go

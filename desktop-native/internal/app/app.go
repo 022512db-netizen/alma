@@ -267,6 +267,8 @@ type App struct {
 	mp mpState // motion parity (mp_*.go)
 
 	td tdState // Alma's conversation: Today (td_today.go)
+
+	bots botsState // multi-bot personal agents & rooms (bots_*.go)
 }
 
 // New creates the app state.
@@ -443,6 +445,7 @@ func nowMs() int64 { return nowMsFn() }
 // they are drawn (refetchLive).
 func (a *App) refreshAll() {
 	a.fetchThreads()
+	a.botsRefresh()
 	a.sb.pers.stale = true // and which is Alma's (sidebar_personal.go)
 	for id := range a.states {
 		a.refetchLive(id)

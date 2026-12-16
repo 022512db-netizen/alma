@@ -40,6 +40,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/attachments"
 	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/board"
+	"github.com/yetone/alma/server-go/internal/bots"
 	"github.com/yetone/alma/server-go/internal/browserrelay"
 	"github.com/yetone/alma/server-go/internal/bun"
 	"github.com/yetone/alma/server-go/internal/capturehost"
@@ -255,6 +256,8 @@ type Server struct {
 	Briefs        *threadbriefs.Service           // the brief pipeline (B85)
 	Activity      *activity.Service               // the activity-recorder routes (B34, B87a)
 	Personal      *personal.Service               // the personal agent: state.json, its routes and turn hooks (B86)
+	Bots          *bots.Orchestrator              // multi-bot personal agents, Bot Rooms, Goal Blackboards, group memberships
+	turnBots      turnBotMap                      // active bot identity bound to an in-flight thread turn
 	Webhooks      *webhooks.Service               // outside events that start the personal agent's work: /api/webhooks, /hooks/<name>
 	Refs          *refs.Service                   // references; the scratch tray's clock runs here (B21)
 	Workspaces    *workspaces.Service             // the turn's project card (go-bridge turnproject)
@@ -665,6 +668,9 @@ func New(cfg Config) *Server {
 		if s.leads != nil {
 			s.leads.ObserveThreadEvent(frame)
 		}
+		if s.Bots != nil {
+			s.Bots.ObserveThreadEvent(frame)
+		}
 		s.personalLocalEvent(frame)   // G38a
 		s.limitResume.observe(frame)  // limitresume.go
 		s.TeamHost.ThreadEvent(frame) // G283: the members, while Node is idle
@@ -975,7 +981,8 @@ func New(cfg Config) *Server {
 	(&agents.Service{DB: s.DB, Tasks: s.agentTasks, Task: s.agentTask}).Register(r) // B35
 	threadlabels.Register(r, s.DB, s.settingsChannel())
 	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, NodeLong: s.Bridge.ThreadsRTLong, Tasks: s.agentTasks,
-		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production"}
+		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production",
+		ThreadBotAuthor: s.botAuthorForThread}
 	s.trash = ths
 	if threadshttp.WorktreeCleanupInGo() {
 		ths.RemoveWorktree = workspaces.RemoveWorktree // G336
@@ -1109,6 +1116,7 @@ func New(cfg Config) *Server {
 		}
 		s.Threads.MarkSteeringState = markSteer
 		s.Threads.BusyFork = s.personalBusyFork(ths, s.personalAgentOf) // G249: g249_personalbusy.go
+		s.Threads.OnRoomSend = s.handleBotRoomSend
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
 			tr.TurnRows = ths // G7 (d) step 2: the assistant row's first/stopped ops
 			// G7 (d) step 4: a Node-less turn's message_updated and estimate.
@@ -1477,8 +1485,9 @@ func New(cfg Config) *Server {
 			Added:    s.teamHostAdded,
 			Parked:   s.teamHostParked,
 			// G288: the organizer's /ws/team while Go hosts (g288_teamws.go).
-			Local:         func(frame []byte) { s.TeamWS.Broadcast(frame) },
-			StatusChanged: s.teamHostStatusChanged,
+			Local:          func(frame []byte) { s.TeamWS.Broadcast(frame) },
+			StatusChanged:  s.teamHostStatusChanged,
+			OnMemberSubmit: s.onTeamChannelMemberSubmit,
 		})
 	}
 	if r.Enabled(mobilerelay.Group) {
@@ -1558,7 +1567,8 @@ func New(cfg Config) *Server {
 			},
 			// G13e: the default workspace's path, and whether the pending
 			// tool callbacks' readers are Go's routes.
-			DataDir: s.cfg.DataDir,
+			DataDir:         s.cfg.DataDir,
+			ResolveGroupBot: s.resolveExternalGroupBot,
 			PendingRoutes: func() bool {
 				return r.Enabled(telegrambridge.PendingGroup) && r.Enabled(voicesend.Group)
 			},
@@ -1644,7 +1654,8 @@ func New(cfg Config) *Server {
 				_, err := s.Settings.Mutate(ctx, fn)
 				return err
 			},
-			Speech: ttsSvc.Generate, // G196: a cloud voice speaks in Go
+			Speech:          ttsSvc.Generate, // G196: a cloud voice speaks in Go
+			ResolveGroupBot: s.resolveExternalGroupBot,
 		})
 	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: s.pushStatus} // G37b
@@ -1842,7 +1853,8 @@ func New(cfg Config) *Server {
 				ok, err := m.IsConfigured()
 				return ok && err == nil, m.ProfileArgs()
 			},
-			Fetch: s.feishuFetch,
+			Fetch:           s.feishuFetch,
+			ResolveGroupBot: s.resolveExternalGroupBot,
 		})
 		if s.FeishuBrain.BotInGo() {
 			feishuSvc.Local = s.FeishuBrain
@@ -1963,7 +1975,8 @@ func New(cfg Config) *Server {
 				return err
 			},
 			// G45: the bot's lifecycle too; Node makes no WeixinBridge.
-			Owned: weixinOwned(r),
+			Owned:           weixinOwned(r),
+			ResolveGroupBot: s.resolveExternalGroupBot,
 		})
 		if s.WeixinBrain.Owned() {
 			// G45: restartSettingsDependents' WeChat line.
@@ -2083,6 +2096,7 @@ func New(cfg Config) *Server {
 		}
 	}
 	s.Personal.Register(r)
+	s.initBots(ths, crReads.Gen)
 	s.Webhooks = &webhooks.Service{Deliver: s.webhookDeliver(personalHost), // Discord: Taichi94
 		LocalURL: func() string { return "http://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) }}
 	if cfg.DataDir != "" {

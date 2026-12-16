@@ -203,6 +203,7 @@ var settingsTabs = []settingsTab{
 	{"secrets", "settings.secrets.title", "Secrets", snKeyRound},
 	{"data", "settings.data.title", "Data", snHardDrive},
 	{"personal", "settings.personal.title", "Personal agent", d6UserRoundCheck}, // d6_settings.go
+	{"bots", "settings.bots.title", "Bots & Rooms", snBot},                      // settings_bots.go
 	{"permissions", "settings.permissions.title", "Permissions", snShield},
 	{"usage", "settings.usage.title", "Usage", snChartColumn},
 	{"about", "settings.about.title", "About", snInfo},
@@ -250,6 +251,7 @@ var settingsSearchKeywords = map[string]string{
 	"keybindings":       "keyboard shortcut hotkey binding 快捷键 键位",
 	"data":              "data export import backup database 数据 导出 导入 备份",
 	"personal":          "personal agent background run routine budget approval dispatch routing 个人 后台 预算 审批 派发 路由",
+	"bots":              "bots rooms multi-bot soul persona group chat goal board 机器人 房间 群聊 协作 目标看板",
 	"permissions":       "permission tool approval allow 权限 批准",
 	"usage":             "usage statistics tokens cost 用量 统计 花费",
 	"about":             "about version update release 关于 版本 更新",

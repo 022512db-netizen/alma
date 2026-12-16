@@ -38,6 +38,7 @@ type gen struct {
 	lastActivity       int64
 	stopTyping         func()
 	stopWatchdog       func() // the generationTimer (nil: none)
+	botBadge           string
 }
 
 func (g *gen) stopTimers() {
@@ -327,6 +328,17 @@ func (b *Bot) handleMessage(m inboundMessage) {
 		return
 	}
 	data := obj("threadId", threadID, "model", model, "userMessage", userMessage(asList(get(in, "parts"))))
+	if chatID < 0 && b.s.cfg.ResolveGroupBot != nil {
+		if botID, botModel, badge, ok := b.s.cfg.ResolveGroupBot(b.ctx, "telegram", strconv.FormatInt(chatID, 10), text); ok && botID != "" {
+			data.Set("botId", botID)
+			if botModel != "" {
+				data.Set("model", botModel)
+			}
+			b.mu.Lock()
+			g.botBadge = badge
+			b.mu.Unlock()
+		}
+	}
 	if ec := get(in, "ephemeralContext"); jsonx.Truthy(ec) {
 		data.Set("ephemeralContext", ec)
 	}

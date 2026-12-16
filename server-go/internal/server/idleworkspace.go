@@ -159,6 +159,9 @@ func (s *Server) idleGenerating(ctx context.Context, db *sql.DB, threadID, model
 	// A map: Broadcast's envelope hands it to encoding/json, keys sorted
 	// (id, isGenerating, model: Node's order).
 	data := map[string]any{"id": threadID, "isGenerating": true, "model": model}
+	if ba := s.botAuthorMapForGenerating(ctx, threadID); ba != nil {
+		data["botAuthor"] = ba
+	}
 	if err := s.Threads.Broadcast(ctx, "thread_generating", data, nil); err != nil {
 		log.Printf("[GoIdle] thread %s: early thread_generating: %v", threadID, err)
 	}

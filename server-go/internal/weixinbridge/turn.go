@@ -30,6 +30,7 @@ type gen struct {
 	// told the answer follows; the reply then goes out on its own.
 	detached     bool
 	stopWatchdog func() // nil: none (an adopted steered turn)
+	botBadge     string
 }
 
 func (g *gen) stopTimers() {
@@ -216,13 +217,25 @@ func (b *Bot) generate(threadID, conv, model string, m inboundMessage, isVoice b
 
 	parts, err := b.turnParts(m.reqID, m.text)
 	if err == nil {
-		err = b.wsSend("generate_response", obj(
+		payload := obj(
 			"threadId", threadID,
 			"model", model,
 			"userMessage", obj("role", "user", "parts", parts),
 			"ephemeralContext", ephemeralContext,
 			"source", "weixin",
-		))
+		)
+		if b.s.cfg.ResolveGroupBot != nil {
+			if botID, botModel, badge, ok := b.s.cfg.ResolveGroupBot(b.ctx, "weixin", conv, m.text); ok && botID != "" {
+				payload.Set("botId", botID)
+				if botModel != "" {
+					payload.Set("model", botModel)
+				}
+				b.mu.Lock()
+				g.botBadge = badge
+				b.mu.Unlock()
+			}
+		}
+		err = b.wsSend("generate_response", payload)
 	}
 	if err != nil {
 		b.mu.Lock()

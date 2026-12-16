@@ -103,6 +103,9 @@ type Config struct {
 	// StatusChanged reports a tunnel status change while Node is idle
 	// (G288): what Node's relay-status op runs, broadcastTeamStatus.
 	StatusChanged func()
+	// OnMemberSubmit is invoked asynchronously after a team member's message
+	// lands in a Team channel without Team Alma answering (multi-bot routing).
+	OnMemberSubmit func(ctx context.Context, threadID, authorName, text string)
 }
 
 // Runtime is the listener (while hosting) and the relay client.

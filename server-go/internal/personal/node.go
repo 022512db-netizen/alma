@@ -695,7 +695,10 @@ func (s *Service) start(ctx context.Context, dir string) *Agent {
 	a := s.Agent
 	if a == nil {
 		a = New(dir, s.Node)
+		a.OnRunFinished = s.OnRunFinished
 		s.Agent = a
+	} else if a.OnRunFinished == nil && s.OnRunFinished != nil {
+		a.OnRunFinished = s.OnRunFinished
 	}
 	s.mu.Unlock()
 	a.Attach(ctx)
@@ -712,6 +715,7 @@ func (s *Service) AttachIdle(ctx context.Context, dir string) *Agent {
 		return nil
 	}
 	a := New(dir, s.Node)
+	a.OnRunFinished = s.OnRunFinished
 	s.Agent = a
 	s.goBoot.Store(true)
 	s.mu.Unlock()

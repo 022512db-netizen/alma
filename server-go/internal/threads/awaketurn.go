@@ -171,7 +171,15 @@ func awakeStarted(frame []byte) bool {
 	if json.Unmarshal(frame, &f) != nil || f.Type != "generate_response" {
 		return false
 	}
-	return sendBranch(f.Data.UserMessage, f.Data.RetryOfMessageID, f.Data.ReplaceMessageID, f.Data.Regenerate) == "plain"
+	b := sendBranch(f.Data.UserMessage, f.Data.RetryOfMessageID, f.Data.ReplaceMessageID, f.Data.Regenerate)
+	if b == "plain" {
+		return true
+	}
+	if b == "followup" {
+		src := idleSource(f.Data.Source)
+		return src == "bot-room" || src == "team-bot"
+	}
+	return false
 }
 
 // prepStopOf is the thread of a stop for a send the driver prepares

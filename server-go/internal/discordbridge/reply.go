@@ -508,6 +508,12 @@ func (b *Bot) deliverFor(g *gen, threadID, assistantMessageID string) error {
 		}
 	}
 	cleanedText := jsonx.TrimJS(filePathRe.ReplaceAllString(finalText, ""))
+	b.mu.Lock()
+	badge := g.botBadge
+	b.mu.Unlock()
+	if badge != "" && cleanedText != "" && !strings.HasPrefix(strings.TrimSpace(cleanedText), badge) {
+		cleanedText = badge + " " + strings.TrimSpace(cleanedText)
+	}
 	if cleanedText != "" {
 		logText, _ := htmlmd.UTF16Prefix(cleanedText, 500)
 		if err := b.chatLog(g.channelID, "Alma", logText, true); err != nil {

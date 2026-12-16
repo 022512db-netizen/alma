@@ -51,6 +51,7 @@ type Request struct {
 	WorkspacePath string `json:"workspacePath"`
 	Today         string `json:"today"`
 	Yesterday     string `json:"yesterday"`
+	SoulPath      string `json:"soulPath,omitempty"`
 }
 
 // Context is persona-context.ts PersonaContext.
@@ -161,7 +162,7 @@ func Load(req Request) (*Context, error) {
 		c.OwnerName = n
 	}
 	c.UserMdMissing = len(owner) == 0
-	if err := c.loadSoul(cfg); err != nil {
+	if err := c.loadSoul(cfg, req.SoulPath); err != nil {
 		return nil, err
 	}
 	c.loadSecurity(cfg)
@@ -217,8 +218,12 @@ func (c *Context) loadUser(cfg, ws string) (map[string]string, error) {
 	return owner, nil
 }
 
-func (c *Context) loadSoul(cfg string) error {
+func (c *Context) loadSoul(cfg, customSoulPath string) error {
 	soulPath := filepath.Join(cfg, "SOUL.md")
+	isCustom := strings.TrimSpace(customSoulPath) != ""
+	if isCustom {
+		soulPath = strings.TrimSpace(customSoulPath)
+	}
 	if !exists(soulPath) {
 		return nil
 	}
@@ -227,7 +232,8 @@ func (c *Context) loadSoul(cfg string) error {
 		return nil
 	}
 	soul := jsonx.TrimJS(raw)
-	if p := filepath.Join(cfg, "travels", "status.json"); exists(p) {
+	if !isCustom {
+		if p := filepath.Join(cfg, "travels", "status.json"); exists(p) {
 		if ts, err := readJSON(p); err == nil {
 			trav, err1 := field(ts, "traveling")
 			dest, err2 := field(ts, "destination")
@@ -243,6 +249,7 @@ func (c *Context) loadSoul(cfg string) error {
 				}
 			}
 		}
+	}
 	}
 	if soul != "" {
 		c.SoulContext = fill(soulHeadText, "${soulPath}", soulPath, "${soulContent}", soul) + evolutionText

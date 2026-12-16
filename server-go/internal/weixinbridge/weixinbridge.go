@@ -82,6 +82,8 @@ type Config struct {
 	// Owned (G45, owned.go): the bot's lifecycle is Go's too; Node makes
 	// no WeixinBridge.
 	Owned bool
+	// ResolveGroupBot routes messages to a joined multi-bot persona.
+	ResolveGroupBot func(ctx context.Context, platform, chatID, text string) (botID, model, badge string, ok bool)
 }
 
 // Service holds the bots Node has handed over, by id.

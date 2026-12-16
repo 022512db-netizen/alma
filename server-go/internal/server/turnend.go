@@ -18,6 +18,9 @@ import (
 // Go does not run is Node's local scheduler, which an idle Node never
 // sees: that is logged as a gap.
 func (s *Server) turnEndFanout(threadID string) {
+	if s.Bots == nil || s.Bots.SpeakingBotID(threadID) == "" {
+		s.turnBots.clear(threadID)
+	}
 	s.openDB()
 	gap := func(part, why string) {
 		log.Printf("[threads] thread %s: turn-end %s not run (%s; Node's while idle)", threadID, part, why)

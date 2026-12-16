@@ -83,6 +83,8 @@ type Config struct {
 	Profile   func(brand string) (configured bool, profileArgs []string)
 	Fetch     func(ctx context.Context, url string, headers [][2]string, body []byte) (status int, resp []byte, err error)
 	SelfieBin string
+	// ResolveGroupBot routes group chat messages to a joined multi-bot persona.
+	ResolveGroupBot func(ctx context.Context, platform, chatID, text string) (botID, model, badge string, ok bool)
 }
 
 // Service holds the bots Node has handed over, by id.

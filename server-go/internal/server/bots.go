@@ -1,0 +1,1048 @@
+package server
+
+// Multi-bot personal agents, collaborative Bot Rooms, Goal Blackboards, and
+// Group Chat Bot Memberships wired natively into server-go.
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/bots"
+	"github.com/yetone/alma/server-go/internal/chanops"
+	"github.com/yetone/alma/server-go/internal/cronops"
+	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/msgtree"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/store"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
+	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/turnprep"
+)
+
+type activeTurnBot struct {
+	BotID        string
+	RoomThreadID string
+}
+
+type turnBotMap struct {
+	mu sync.Mutex
+	m  map[string]activeTurnBot
+}
+
+func (t *turnBotMap) set(threadID, botID, roomThreadID string) {
+	if threadID == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if botID == "" && roomThreadID == "" {
+		delete(t.m, threadID)
+		return
+	}
+	if t.m == nil {
+		t.m = map[string]activeTurnBot{}
+	}
+	t.m[threadID] = activeTurnBot{BotID: botID, RoomThreadID: roomThreadID}
+}
+
+func (t *turnBotMap) get(threadID string) (activeTurnBot, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	v, ok := t.m[threadID]
+	return v, ok
+}
+
+func (t *turnBotMap) clear(threadID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.m, threadID)
+}
+
+func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
+	reg := bots.NewRegistry(s.DB, userConfigDir(""))
+	orch := bots.NewOrchestrator(reg)
+	host := &serverBotHost{s: s, ths: ths, gen: gen}
+	orch.Attach(host)
+	s.Bots = orch
+
+	if s.Personal != nil {
+		onFinished := func(ctx context.Context, run *jsonx.Object) {
+			if run == nil || s.Bots == nil {
+				return
+			}
+			roomThreadID, _ := run.Val("roomThreadId").(string)
+			goalTaskID, _ := run.Val("goalTaskId").(string)
+			if roomThreadID == "" || goalTaskID == "" {
+				return
+			}
+			runID, _ := run.Val("id").(string)
+			runThreadID, _ := run.Val("threadId").(string)
+			status, _ := run.Val("status").(string)
+			summary, _ := run.Val("summary").(string)
+			errText, _ := run.Val("error").(string)
+			s.Bots.OnBackgroundRunFinished(ctx, roomThreadID, goalTaskID, runID, runThreadID, status, summary, errText)
+		}
+		s.Personal.OnRunFinished = onFinished
+		if cur := s.Personal.Current(); cur != nil {
+			cur.OnRunFinished = onFinished
+		}
+	}
+
+	bots.Register(s.Registry, bots.RoutesDeps{
+		Orchestrator: orch,
+		EnsureDMThread: func(ctx context.Context, bot *bots.BotProfile) (string, error) {
+			return s.ensureBotDMThread(ctx, bot)
+		},
+		ConsultBot: func(ctx context.Context, target *bots.BotProfile, question, callerLabel string) (string, error) {
+			return s.consultBot(ctx, gen, target, question, callerLabel)
+		},
+		ListGroupTargets: func(ctx context.Context) []bots.GroupTargetView {
+			return s.listBotGroupTargets(ctx)
+		},
+		AskBot: func(ctx context.Context, req bots.AskBotRequest) (*bots.DispatchedRunInfo, error) {
+			return s.askBotDispatch(ctx, req)
+		},
+	})
+}
+
+// attachPersonalBotsHook wires personal.Agent.OnRunFinished to cascade Bot Room
+// Goal Blackboard task DAGs whenever a dispatched goal task finishes.
+func (s *Server) attachPersonalBotsHook(a *personal.Agent) {
+	if a == nil || s.Bots == nil {
+		return
+	}
+	a.OnRunFinished = func(ctx context.Context, run *jsonx.Object) {
+		if run == nil || s.Bots == nil {
+			return
+		}
+		roomThreadID, _ := run.Val("roomThreadId").(string)
+		goalTaskID, _ := run.Val("goalTaskId").(string)
+		if roomThreadID == "" || goalTaskID == "" {
+			return
+		}
+		runID, _ := run.Val("id").(string)
+		runThreadID, _ := run.Val("threadId").(string)
+		status, _ := run.Val("status").(string)
+		summary, _ := run.Val("summary").(string)
+		errText, _ := run.Val("error").(string)
+		s.Bots.OnBackgroundRunFinished(ctx, roomThreadID, goalTaskID, runID, runThreadID, status, summary, errText)
+	}
+}
+
+func (s *Server) ensurePersonalAgentForBots() *personal.Agent {
+	if s.Personal == nil {
+		return nil
+	}
+	if a := s.Personal.Current(); a != nil {
+		s.attachPersonalBotsHook(a)
+		return a
+	}
+	if s.Personal.Node != nil {
+		a := s.Personal.AttachIdle(context.Background(), userConfigDir("personal"))
+		s.attachPersonalBotsHook(a)
+		return a
+	}
+	return nil
+}
+
+func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (string, error) {
+	if bot == nil {
+		return "", fmt.Errorf("bot is nil")
+	}
+	s.openDB()
+	db := s.DB()
+	if db == nil {
+		return "", fmt.Errorf("database unavailable")
+	}
+	if bot.DmThreadID != nil && *bot.DmThreadID != "" {
+		var one int
+		if err := db.QueryRowContext(ctx, `SELECT 1 FROM "chat_threads" WHERE "id" = ?`, *bot.DmThreadID).Scan(&one); err == nil {
+			return *bot.DmThreadID, nil
+		}
+	}
+	if bot.IsDefault {
+		if a := s.ensurePersonalAgentForBots(); a != nil {
+			if mainID := a.MainThreadID(ctx); mainID != "" {
+				_, _ = s.Bots.Registry.UpdateBot(ctx, bot.ID, bots.UpdateBotInput{DmThreadID: &mainID})
+				return mainID, nil
+			}
+		}
+	}
+	model := ""
+	if bot.Model != nil && *bot.Model != "" {
+		model = *bot.Model
+	} else {
+		model = s.defaultModelForBots(ctx)
+	}
+	meta := jsonx.NewObject()
+	meta.Set("botDm", map[string]any{"botId": bot.ID, "slug": bot.Slug})
+	if bot.WorkspaceID != nil && *bot.WorkspaceID != "" {
+		meta.Set("projectId", *bot.WorkspaceID)
+	}
+	tid, err := s.createThreadForBots(ctx, bot.Name, model, meta)
+	if err != nil {
+		return "", err
+	}
+	_, _ = s.Bots.Registry.UpdateBot(ctx, bot.ID, bots.UpdateBotInput{DmThreadID: &tid})
+	return tid, nil
+}
+
+func (s *Server) createThreadForBots(ctx context.Context, title, model string, meta *jsonx.Object) (string, error) {
+	if id, ok, err := s.createThreadGo(ctx, title, model, meta); err == nil && ok && id != "" {
+		return id, nil
+	}
+	s.openDB()
+	db := s.DB()
+	if db == nil {
+		return "", fmt.Errorf("database unavailable")
+	}
+	dir := s.cfg.DataDir
+	if dir == "" {
+		dir = store.DataDir()
+	}
+	ws := ""
+	if meta != nil {
+		if pid, ok := meta.Val("projectId").(string); ok && pid != "" {
+			var one int
+			if db.QueryRowContext(ctx, `SELECT 1 FROM "workspaces" WHERE "id" = ?`, pid).Scan(&one) == nil {
+				ws = pid
+			}
+		}
+	}
+	if ws == "" {
+		ws, _ = chanops.DefaultWorkspace(ctx, db, dir)
+	}
+	var m any
+	if model != "" {
+		m = model
+	}
+	var id string
+	var row *jsonx.Object
+	err := threadshttp.WriteTx(ctx, db, func(tx *sql.Tx) error {
+		var err error
+		if id, err = chanops.CreateThreadTx(ctx, tx, title, m, ws, nil); err != nil {
+			return err
+		}
+		if meta != nil {
+			md := jsonx.NewObject()
+			for _, k := range meta.Keys() {
+				if k != "projectId" {
+					md.Set(k, meta.Val(k))
+				}
+			}
+			up := jsonx.NewObject()
+			up.Set("metadata", md)
+			if row, err = threadshttp.UpdateThread(tx, id, up, false); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if row != nil && s.Threads != nil {
+		_ = s.Threads.Broadcast(ctx, "thread_created", json.RawMessage(jsonx.Marshal(row)), nil)
+	}
+	return id, nil
+}
+
+func (s *Server) defaultModelForBots(ctx context.Context) string {
+	s.openDB()
+	if s.Settings != nil {
+		if st, err := s.Settings.Stored(ctx); err == nil && st != nil {
+			if chat, ok := jsonx.AsObject(st.Val("chat")); ok {
+				if m, ok := chat.Val("defaultModel").(string); ok && m != "" {
+					return m
+				}
+			}
+			if m, ok := st.Val("defaultModel").(string); ok && m != "" {
+				return m
+			}
+		}
+	}
+	if s.Personal != nil && s.Personal.Node != nil {
+		return s.Personal.Node.DefaultModel(ctx)
+	}
+	return ""
+}
+
+func (s *Server) consultBot(ctx context.Context, gen *toolgen.Service, target *bots.BotProfile, question, callerLabel string) (string, error) {
+	if target == nil {
+		return "", fmt.Errorf("bot not found")
+	}
+	soul := strings.TrimSpace(s.Bots.Registry.ReadSoul(target))
+	sysLines := []string{
+		fmt.Sprintf("You are %s (@%s), a specialist personal agent inside Alma.", target.Name, target.Slug),
+	}
+	if target.Description != "" {
+		sysLines = append(sysLines, "Role: "+target.Description)
+	}
+	if soul != "" {
+		sysLines = append(sysLines, "\n--- SOUL.md ---\n"+soul)
+	}
+	sysLines = append(sysLines, "\nAnswer concisely, directly, and in character. Match the question's language.")
+	model := ""
+	if target.Model != nil {
+		model = *target.Model
+	}
+	prompt := fmt.Sprintf("Question from %s:\n%s", callerLabel, question)
+	text, ok, _ := genSmallText(ctx, gen, s.DB, strings.Join(sysLines, "\n"), prompt, model, "[Bots] consult model failed")
+	if !ok || strings.TrimSpace(text) == "" {
+		return "", fmt.Errorf("bot consultation failed (no configured model or empty response)")
+	}
+	return strings.TrimSpace(text), nil
+}
+
+func (s *Server) askBotDispatch(ctx context.Context, req bots.AskBotRequest) (*bots.DispatchedRunInfo, error) {
+	a := s.ensurePersonalAgentForBots()
+	if a == nil {
+		return nil, fmt.Errorf("personal agent unavailable")
+	}
+	model := req.Model
+	if model == "" && req.Target != nil && req.Target.Model != nil {
+		model = *req.Target.Model
+	}
+	effort := ""
+	if req.Target != nil && req.Target.ReasoningEffort != nil {
+		effort = *req.Target.ReasoningEffort
+	}
+	wsID := ""
+	if req.Target != nil && req.Target.WorkspaceID != nil {
+		wsID = *req.Target.WorkspaceID
+	}
+	run, err := a.Dispatch(ctx, personal.DispatchInput{
+		Title:           req.Title,
+		Task:            req.Task,
+		Model:           model,
+		ReasoningEffort: effort,
+		ProjectID:       wsID,
+		SourceThreadID:  req.SourceThreadID,
+		SourceMessageID: req.SourceMsgID,
+		BotID:           req.Target.ID,
+		RoomThreadID:    req.RoomThreadID,
+		ReportThreadID:  req.ReportThreadID,
+		Note:            fmt.Sprintf("Delegated by %s to %s (@%s).", req.CallerLabel, req.Target.Name, req.Target.Slug),
+	})
+	if err != nil {
+		return nil, err
+	}
+	id, _ := run.Val("id").(string)
+	tid, _ := run.Val("threadId").(string)
+	st, _ := run.Val("status").(string)
+	var raw any
+	_ = json.Unmarshal(jsonx.Marshal(run), &raw)
+	return &bots.DispatchedRunInfo{ID: id, ThreadID: tid, Status: st, Raw: raw}, nil
+}
+
+func (s *Server) listBotGroupTargets(ctx context.Context) []bots.GroupTargetView {
+	s.openDB()
+	db := s.DB()
+	out := []bots.GroupTargetView{}
+	if db == nil {
+		return out
+	}
+	// 1. Alma Team channels.
+	if rows, err := db.QueryContext(ctx, `
+		SELECT c.thread_id, COALESCE(t.title, c.thread_id)
+		FROM team_channels c
+		LEFT JOIN chat_threads t ON t.id = c.thread_id
+		ORDER BY c.created_at DESC LIMIT 100`); err == nil {
+		for rows.Next() {
+			var tid, title string
+			if rows.Scan(&tid, &title) == nil && tid != "" {
+				out = append(out, bots.GroupTargetView{
+					TargetKind: "team_channel",
+					Platform:   "team",
+					TargetID:   tid,
+					TargetName: title,
+				})
+			}
+		}
+		rows.Close()
+	}
+	// 2. External channel group mappings (Telegram / Discord / Feishu / Lark / Weixin).
+	if rows, err := db.QueryContext(ctx, `
+		SELECT platform, external_chat_id, COALESCE(t.title, external_chat_id), COALESCE(thread_id, '')
+		FROM channel_mappings m
+		LEFT JOIN chat_threads t ON t.id = m.thread_id
+		WHERE m.is_active = 1 AND m.platform IN ('telegram', 'discord', 'feishu', 'lark', 'weixin')
+		ORDER BY m.updated_at DESC LIMIT 200`); err == nil {
+		seen := map[string]bool{}
+		for rows.Next() {
+			var plat, chatID, title, tid string
+			if rows.Scan(&plat, &chatID, &title, &tid) == nil && plat != "" && chatID != "" {
+				key := plat + ":" + chatID
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				out = append(out, bots.GroupTargetView{
+					TargetKind: "external_group",
+					Platform:   plat,
+					TargetID:   chatID,
+					TargetName: title,
+					ThreadID:   tid,
+				})
+			}
+		}
+		rows.Close()
+	}
+	return out
+}
+
+// ── Turn-pipeline integration helpers ───────────────────────────────────
+
+// resolveTurnBot determines which bot profile owns the active turn on threadID.
+func (s *Server) resolveTurnBot(ctx context.Context, threadID, explicitBotID, explicitRoomID string) (*bots.BotProfile, string) {
+	if s.Bots == nil {
+		return nil, explicitRoomID
+	}
+	roomID := explicitRoomID
+	if roomID == "" && s.Bots.IsRoom(ctx, threadID) {
+		roomID = threadID
+	}
+	if explicitBotID != "" {
+		if b, _ := s.Bots.Registry.GetBot(ctx, explicitBotID); b != nil {
+			return b, roomID
+		}
+	}
+	if sp := s.Bots.SpeakingBotID(threadID); sp != "" {
+		if b, _ := s.Bots.Registry.GetBot(ctx, sp); b != nil {
+			return b, roomID
+		}
+	}
+	if cur, ok := s.turnBots.get(threadID); ok && cur.BotID != "" {
+		if b, _ := s.Bots.Registry.GetBot(ctx, cur.BotID); b != nil {
+			if roomID == "" {
+				roomID = cur.RoomThreadID
+			}
+			return b, roomID
+		}
+	}
+	if db := s.DB(); db != nil {
+		var mdRaw sql.NullString
+		if db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&mdRaw) == nil && mdRaw.Valid && mdRaw.String != "" {
+			if v, err := jsonx.Parse([]byte(mdRaw.String)); err == nil {
+				if md, ok := jsonx.AsObject(v); ok && md != nil {
+					if pr, ok := jsonx.AsObject(md.Val("personalRun")); ok && pr != nil {
+						if bid, _ := pr.Val("botId").(string); bid != "" {
+							if rid, _ := pr.Val("roomThreadId").(string); rid != "" && roomID == "" {
+								roomID = rid
+							}
+							if b, _ := s.Bots.Registry.GetBot(ctx, bid); b != nil {
+								return b, roomID
+							}
+						}
+					}
+					if dm, ok := jsonx.AsObject(md.Val("botDm")); ok && dm != nil {
+						if bid, _ := dm.Val("botId").(string); bid != "" {
+							if b, _ := s.Bots.Registry.GetBot(ctx, bid); b != nil {
+								return b, roomID
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if dmBot, _ := s.Bots.Registry.GetBotByDMThread(ctx, threadID); dmBot != nil {
+		return dmBot, roomID
+	}
+	return nil, roomID
+}
+
+// botAuthorForThread returns the botAuthor JSON object to stamp on assistant
+// messages and thread_generating broadcasts (nil for plain default-Alma turns).
+func (s *Server) botAuthorForThread(ctx context.Context, threadID string) *jsonx.Object {
+	if s.Bots == nil {
+		return nil
+	}
+	bot, roomID := s.resolveTurnBot(ctx, threadID, "", "")
+	if bot == nil {
+		return nil
+	}
+	if bot.IsDefault && roomID == "" {
+		return nil
+	}
+	a := s.Bots.Registry.AuthorOf(bot)
+	o := jsonx.NewObject()
+	o.Set("botId", a.BotID)
+	o.Set("slug", a.Slug)
+	o.Set("name", a.Name)
+	if a.Avatar != nil && *a.Avatar != "" {
+		o.Set("avatar", *a.Avatar)
+	}
+	o.Set("color", a.Color)
+	return o
+}
+
+// botAuthorMapForGenerating returns a map for thread_generating broadcasts.
+func (s *Server) botAuthorMapForGenerating(ctx context.Context, threadID string) map[string]any {
+	if s.Bots == nil {
+		return nil
+	}
+	bot, roomID := s.resolveTurnBot(ctx, threadID, "", "")
+	if bot == nil || (bot.IsDefault && roomID == "") {
+		return nil
+	}
+	a := s.Bots.Registry.AuthorOf(bot)
+	m := map[string]any{
+		"botId": a.BotID,
+		"slug":  a.Slug,
+		"name":  a.Name,
+		"color": a.Color,
+	}
+	if a.Avatar != nil && *a.Avatar != "" {
+		m["avatar"] = *a.Avatar
+	}
+	return m
+}
+
+// botPromptOverrides supplies SOUL.md path, bot identity/memory guidance, and
+// perspective-projection flags for buildPromptBodies.
+func (s *Server) botPromptOverrides(ctx context.Context, threadID string, e turnprep.EnteredSend) (soulPath, identityPrompt, perspectiveBotID, ownerName string, tagUser bool) {
+	if s.Bots == nil {
+		return "", "", "", "", false
+	}
+	bot, roomID := s.resolveTurnBot(ctx, threadID, e.BotID, e.RoomThreadID)
+	if bot != nil {
+		s.turnBots.set(threadID, bot.ID, roomID)
+	}
+	if bot != nil && !bot.IsDefault {
+		soulPath = bot.SoulPath
+		lines := []string{
+			fmt.Sprintf("ACTIVE BOT IDENTITY — You are %s (@%s, botId=%s), a dedicated personal agent running inside Alma alongside the default Alma agent.", bot.Name, bot.Slug, bot.ID),
+			"- Stay in your own identity and specialty as defined by your SOUL.md (" + bot.SoulPath + "). Do NOT introduce yourself as default Alma.",
+			fmt.Sprintf("- Your isolated memory namespace is `bot:%s`. Keep notes, preferences, and self-evolution scoped to your own SOUL.md (`alma bot soul-set %s ...`).", bot.ID, bot.ID),
+		}
+		if bot.Description != "" {
+			lines = append(lines, "- Specialty: "+bot.Description)
+		}
+		identityPrompt = strings.Join(lines, "\n")
+	}
+	src := e.Source()
+	if roomID != "" || src == "bot-room" || src == "team-bot" {
+		if bot != nil {
+			perspectiveBotID = bot.ID
+		} else {
+			perspectiveBotID = bots.DefaultBotID
+		}
+		tagUser = true
+		ownerName = "Owner"
+	}
+	return soulPath, identityPrompt, perspectiveBotID, ownerName, tagUser
+}
+
+// injectBotBashEnv mints a turn-scoped anti-spoofing token and injects
+// ALMA_BOT_ID, ALMA_TURN_TOKEN, and (when in a room) ALMA_ROOM_ID into Bash env.
+func (s *Server) injectBotBashEnv(ctx context.Context, threadID string, b *nodebridge.TurnNativeBash) {
+	if s.Bots == nil || b == nil {
+		return
+	}
+	if b.Env == nil {
+		b.Env = map[string]string{}
+	}
+	bot, roomID := s.resolveTurnBot(ctx, threadID, "", "")
+	botID := bots.DefaultBotID
+	if bot != nil {
+		botID = bot.ID
+	}
+	tok := s.Bots.Tokens.Issue(bots.TurnTokenIdentity{
+		BotID:        botID,
+		ThreadID:     threadID,
+		RoomThreadID: roomID,
+	})
+	b.Env["ALMA_BOT_ID"] = botID
+	b.Env["ALMA_TURN_TOKEN"] = tok
+	if roomID != "" {
+		b.Env["ALMA_ROOM_ID"] = roomID
+	} else {
+		delete(b.Env, "ALMA_ROOM_ID")
+	}
+}
+
+// handleBotRoomSend intercepts a human user's generate_response on a Bot Room
+// thread: persists the user message via SaveTurnUser (preserving P0 optimistic
+// id identity & message_added broadcast) and hands floor scheduling to
+// s.Bots.OnUserMessage (preempting any active bot).
+func (s *Server) handleBotRoomSend(msg []byte) bool {
+	if s.Bots == nil || s.Threads == nil || s.Threads.UserSave == nil {
+		return false
+	}
+	var f struct {
+		Type string `json:"type"`
+		Data struct {
+			ThreadID            string          `json:"threadId"`
+			UserMessage         json.RawMessage `json:"userMessage"`
+			UserMessageMetadata json.RawMessage `json:"userMessageMetadata"`
+			Source              json.RawMessage `json:"source"`
+			RetryOfMessageID    json.RawMessage `json:"retryOfMessageId"`
+			ReplaceMessageID    json.RawMessage `json:"replaceMessageId"`
+			Regenerate          json.RawMessage `json:"regenerate"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(msg, &f) != nil || f.Type != "generate_response" || f.Data.ThreadID == "" {
+		return false
+	}
+	// Only intercept plain human sends (not bot-room/team-bot/retry/edit/regen).
+	if len(f.Data.Source) > 0 && string(f.Data.Source) != "null" && string(f.Data.Source) != `""` {
+		return false
+	}
+	if len(f.Data.RetryOfMessageID) > 0 && string(f.Data.RetryOfMessageID) != "null" && string(f.Data.RetryOfMessageID) != `""` {
+		return false
+	}
+	if len(f.Data.ReplaceMessageID) > 0 && string(f.Data.ReplaceMessageID) != "null" && string(f.Data.ReplaceMessageID) != `""` {
+		return false
+	}
+	if string(f.Data.Regenerate) == "true" {
+		return false
+	}
+	if len(f.Data.UserMessage) == 0 || string(f.Data.UserMessage) == "null" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if !s.Bots.IsRoom(ctx, f.Data.ThreadID) {
+		return false
+	}
+
+	// Build SaveTurnUser payload preserving the client's exact optimistic message ID
+	// (minting one if the caller omitted it).
+	userMsgStr := string(f.Data.UserMessage)
+	if v, err := jsonx.Parse(f.Data.UserMessage); err == nil {
+		if uo, ok := jsonx.AsObject(v); ok && uo != nil {
+			if id, _ := uo.Val("id").(string); id == "" {
+				uo.Set("id", dbrow.NewID())
+			}
+			if role, _ := uo.Val("role").(string); role == "" {
+				uo.Set("role", "user")
+			}
+			userMsgStr = jsonx.MarshalString(uo)
+		}
+	}
+	in := jsonx.NewObject()
+	in.Set("threadId", f.Data.ThreadID)
+	in.Set("message", userMsgStr)
+	if len(f.Data.UserMessageMetadata) > 0 && string(f.Data.UserMessageMetadata) != "null" {
+		in.Set("metadata", string(f.Data.UserMessageMetadata))
+	} else {
+		in.Set("metadata", "{}")
+	}
+	in.Set("userParticipation", true)
+	push := func(pctx context.Context, typ string, data any) error {
+		return s.Threads.Broadcast(pctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+	}
+	out := s.Threads.UserSave(ctx, in, push, nil)
+	if out == nil || out.Val("ok") != true {
+		log.Printf("[Bots] room %s: UserSave failed, falling back", f.Data.ThreadID)
+		return false
+	}
+	userText := idleMessageText(msg)
+	go func() {
+		bgCtx, bgCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer bgCancel()
+		if err := s.Bots.OnUserMessage(bgCtx, f.Data.ThreadID, userText); err != nil {
+			log.Printf("[Bots] room %s: OnUserMessage: %v", f.Data.ThreadID, err)
+		}
+	}()
+	return true
+}
+
+// ── serverBotHost: bots.RoomHost implementation ─────────────────────────
+
+type serverBotHost struct {
+	s   *Server
+	ths *threadshttp.Service
+	gen *toolgen.Service
+}
+
+func (h *serverBotHost) CreateRoomThread(ctx context.Context, title, model, workspaceID string) (string, error) {
+	meta := jsonx.NewObject()
+	meta.Set("botRoom", true)
+	if workspaceID != "" {
+		meta.Set("projectId", workspaceID)
+	}
+	return h.s.createThreadForBots(ctx, title, model, meta)
+}
+
+func (h *serverBotHost) RenameThread(ctx context.Context, threadID, title string) {
+	h.s.openDB()
+	db := h.s.DB()
+	if db == nil {
+		return
+	}
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	_, _ = db.ExecContext(ctx, `UPDATE "chat_threads" SET "title" = ?, "updated_at" = ? WHERE "id" = ?`, title, now, threadID)
+	if h.s.Threads != nil {
+		_ = h.s.Threads.Broadcast(ctx, "thread_updated", map[string]any{"id": threadID, "title": title}, nil)
+	}
+}
+
+func (h *serverBotHost) DeleteThread(ctx context.Context, threadID string) {
+	h.s.openDB()
+	db := h.s.DB()
+	if db == nil {
+		return
+	}
+	_, _ = db.ExecContext(ctx, `DELETE FROM "chat_messages" WHERE "thread_id" = ?`, threadID)
+	_, _ = db.ExecContext(ctx, `DELETE FROM "chat_threads" WHERE "id" = ?`, threadID)
+	if h.s.Threads != nil {
+		_ = h.s.Threads.Broadcast(ctx, "thread_deleted", map[string]any{"id": threadID}, nil)
+	}
+}
+
+func (h *serverBotHost) ThreadModel(ctx context.Context, threadID string) string {
+	h.s.openDB()
+	db := h.s.DB()
+	if db == nil {
+		return ""
+	}
+	var m sql.NullString
+	if db.QueryRowContext(ctx, `SELECT "model" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&m) == nil && m.Valid {
+		return m.String
+	}
+	return ""
+}
+
+func (h *serverBotHost) DefaultModel(ctx context.Context) string {
+	return h.s.defaultModelForBots(ctx)
+}
+
+func (h *serverBotHost) IsGenerating(threadID string) bool {
+	return h.s.Threads != nil && h.s.Threads.Busy(threadID)
+}
+
+func (h *serverBotHost) StopGeneration(threadID string) {
+	if h.s.Threads != nil {
+		h.s.Threads.StopIdle(threadID)
+	}
+}
+
+func (h *serverBotHost) StartBotTurn(ctx context.Context, opts bots.StartBotTurnOpts) error {
+	if h.s.Threads == nil {
+		return fmt.Errorf("threads service unavailable")
+	}
+	model := opts.Model
+	if model == "" {
+		model = h.ThreadModel(ctx, opts.ThreadID)
+	}
+	if model == "" {
+		model = h.DefaultModel(ctx)
+	}
+	if model == "" {
+		return fmt.Errorf("no model configured")
+	}
+	// Remember active bot for this thread before launching the turn so
+	// idleGenerating, InsertTurnAssistant, and Bash env all resolve it immediately.
+	h.s.turnBots.set(opts.ThreadID, opts.BotID, opts.RoomThreadID)
+
+	data := jsonx.NewObject()
+	data.Set("threadId", opts.ThreadID)
+	data.Set("model", model)
+	data.Set("userMessage", nil)
+	data.Set("source", opts.Source)
+	data.Set("botId", opts.BotID)
+	if opts.RoomThreadID != "" {
+		data.Set("roomThreadId", opts.RoomThreadID)
+	}
+	if opts.EphemeralContext != "" {
+		data.Set("ephemeralContext", opts.EphemeralContext)
+	}
+	frame := jsonx.NewObject()
+	frame.Set("type", "generate_response")
+	frame.Set("data", data)
+	_, sent, busy := h.s.Threads.StartTurn(opts.ThreadID, jsonx.Marshal(frame))
+	if !sent {
+		if busy {
+			return fmt.Errorf("thread %s is busy", opts.ThreadID)
+		}
+		return fmt.Errorf("failed to start bot turn on thread %s", opts.ThreadID)
+	}
+	return nil
+}
+
+func (h *serverBotHost) PostRoomMessage(ctx context.Context, threadID, text string, botAuthor *bots.BotAuthorMeta, personalMeta map[string]any, source string) string {
+	h.s.openDB()
+	db := h.s.DB()
+	if db == nil || strings.TrimSpace(text) == "" {
+		return ""
+	}
+	uiID := dbrow.NewID()
+	rowID := threadID + "--" + uiID
+	part := jsonx.NewObject()
+	part.Set("type", "text")
+	part.Set("text", text)
+	msg := jsonx.NewObject()
+	msg.Set("id", uiID)
+	msg.Set("role", "assistant")
+	msg.Set("parts", []any{part})
+
+	md := jsonx.NewObject()
+	if source != "" {
+		md.Set("source", source)
+	}
+	if botAuthor != nil {
+		ba := jsonx.NewObject()
+		ba.Set("botId", botAuthor.BotID)
+		ba.Set("slug", botAuthor.Slug)
+		ba.Set("name", botAuthor.Name)
+		if botAuthor.Avatar != nil && *botAuthor.Avatar != "" {
+			ba.Set("avatar", *botAuthor.Avatar)
+		}
+		ba.Set("color", botAuthor.Color)
+		md.Set("botAuthor", ba)
+	}
+	if len(personalMeta) > 0 {
+		if raw, err := json.Marshal(personalMeta); err == nil {
+			if v, err := jsonx.Parse(raw); err == nil {
+				md.Set("personal", v)
+			}
+		}
+	}
+	err := msgtree.Insert(ctx, db, msgtree.Request{
+		ThreadID: threadID,
+		Row: msgtree.Row{
+			ID:       rowID,
+			Message:  jsonx.MarshalString(msg),
+			Metadata: jsonx.MarshalString(md),
+			SlotID:   rowID,
+		},
+		AppendToActivePath: true,
+		ParentFromPath:     true,
+		KeepDepth:          true,
+		Role:               "assistant",
+	})
+	if err != nil {
+		log.Printf("[Bots] PostRoomMessage insert on %s: %v", threadID, err)
+		return ""
+	}
+	if h.ths != nil && h.s.Threads != nil {
+		if row := h.ths.TurnAssistantForBroadcast(ctx, rowID); row != nil {
+			_ = h.s.Threads.Broadcast(ctx, "message_added", json.RawMessage(jsonx.Marshal(row)), nil)
+		}
+	}
+	return rowID
+}
+
+func (h *serverBotHost) MessageText(ctx context.Context, messageID string) string {
+	h.s.openDB()
+	db := h.s.DB()
+	if db == nil || messageID == "" {
+		return ""
+	}
+	var raw sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "message" FROM "chat_messages" WHERE "id" = ?`, messageID).Scan(&raw); err != nil || !raw.Valid {
+		return ""
+	}
+	v, err := jsonx.Parse([]byte(raw.String))
+	if err != nil {
+		return ""
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return ""
+	}
+	return extractTextParts(o)
+}
+
+func extractTextParts(msg *jsonx.Object) string {
+	if msg == nil {
+		return ""
+	}
+	parts, _ := msg.Val("parts").([]any)
+	var xs []string
+	for _, p := range parts {
+		po, _ := jsonx.AsObject(p)
+		if po == nil || po.Val("type") != "text" {
+			continue
+		}
+		if s, ok := po.Val("text").(string); ok && strings.TrimSpace(s) != "" {
+			xs = append(xs, s)
+		}
+	}
+	return strings.TrimSpace(strings.Join(xs, "\n"))
+}
+
+func (h *serverBotHost) RecentTranscript(ctx context.Context, threadID string, limit int) string {
+	h.s.openDB()
+	db := h.s.DB()
+	if db == nil || limit <= 0 {
+		return ""
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT "message", "metadata" FROM "chat_messages"
+		WHERE "thread_id" = ?
+		ORDER BY rowid DESC LIMIT ?`, threadID, limit)
+	if err != nil {
+		return ""
+	}
+	defer rows.Close()
+	var lines []string
+	for rows.Next() {
+		var msgRaw, mdRaw sql.NullString
+		if rows.Scan(&msgRaw, &mdRaw) != nil {
+			continue
+		}
+		mv, err := jsonx.Parse([]byte(msgRaw.String))
+		mo, _ := jsonx.AsObject(mv)
+		if err != nil || mo == nil {
+			continue
+		}
+		text := extractTextParts(mo)
+		if text == "" {
+			continue
+		}
+		if len(text) > 300 {
+			text = text[:300] + "…"
+		}
+		role, _ := mo.Val("role").(string)
+		speaker := "User"
+		if role == "assistant" {
+			speaker = "Alma (@alma)"
+			if mdRaw.Valid && mdRaw.String != "" {
+				if v, err := jsonx.Parse([]byte(mdRaw.String)); err == nil {
+					if md, ok := jsonx.AsObject(v); ok && md != nil {
+						if jsonx.Truthy(md.Val("personalDuplicateOf")) {
+							continue
+						}
+						if ba, ok := jsonx.AsObject(md.Val("botAuthor")); ok && ba != nil {
+							n, _ := ba.Val("name").(string)
+							sl, _ := ba.Val("slug").(string)
+							if n != "" {
+								speaker = n
+								if sl != "" {
+									speaker += " (@" + sl + ")"
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		lines = append(lines, fmt.Sprintf("[%s]: %s", speaker, text))
+	}
+	// Reverse to chronological order.
+	for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
+		lines[i], lines[j] = lines[j], lines[i]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (h *serverBotHost) RepeatOf(ctx context.Context, threadID, messageID string) string {
+	path, ok := h.s.personalActivePath(ctx, threadID)
+	if !ok {
+		return ""
+	}
+	dup, _ := cronops.RepeatedReply(path, messageID)
+	return dup
+}
+
+func (h *serverBotHost) HideMessage(ctx context.Context, messageID, reason string) {
+	if h.ths != nil {
+		_ = h.ths.NoticeHideRepeat(ctx, messageID, reason)
+	}
+}
+
+func (h *serverBotHost) SmallText(ctx context.Context, system, prompt, model string) string {
+	text, ok, _ := genSmallText(ctx, h.gen, h.s.DB, system, prompt, model, "[Bots] router model failed")
+	if !ok {
+		return ""
+	}
+	return text
+}
+
+func (h *serverBotHost) CostOf(ctx context.Context, model string, usage map[string]any) float64 {
+	if len(usage) == 0 || model == "" {
+		return 0
+	}
+	u := jsonx.NewObject()
+	for k, v := range usage {
+		u.Set(k, v)
+	}
+	if cost, ok := h.s.costOfGo(ctx, model, u); ok {
+		return cost
+	}
+	return 0
+}
+
+func (h *serverBotHost) Broadcast(ctx context.Context, typ string, data any) {
+	if h.s.Threads != nil {
+		_ = h.s.Threads.Broadcast(ctx, typ, data, nil)
+	}
+}
+
+func (h *serverBotHost) DispatchTask(ctx context.Context, in bots.DispatchGoalTaskInput) (*bots.DispatchedRunInfo, error) {
+	a := h.s.ensurePersonalAgentForBots()
+	if a == nil {
+		return nil, fmt.Errorf("personal agent unavailable")
+	}
+	run, err := a.Dispatch(ctx, personal.DispatchInput{
+		Title:          in.Title,
+		Task:           in.Task,
+		Model:          in.Model,
+		SourceThreadID: in.SourceThreadID,
+		BotID:          in.BotID,
+		RoomThreadID:   in.RoomThreadID,
+		GoalTaskID:     in.GoalTaskID,
+		Note:           "Goal Blackboard task dispatched from a collaborative Bot Room.",
+	})
+	if err != nil {
+		return nil, err
+	}
+	id, _ := run.Val("id").(string)
+	tid, _ := run.Val("threadId").(string)
+	st, _ := run.Val("status").(string)
+	var raw any
+	_ = json.Unmarshal(jsonx.Marshal(run), &raw)
+	return &bots.DispatchedRunInfo{ID: id, ThreadID: tid, Status: st, Raw: raw}, nil
+}
+
+// onTeamChannelMemberSubmit routes a Team channel member's post to any joined
+// persistent bots (e.g. `@designer` or `always` mode memberships).
+func (s *Server) onTeamChannelMemberSubmit(ctx context.Context, threadID, authorName, text string) {
+	if s.Bots == nil || threadID == "" || strings.TrimSpace(text) == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	s.Bots.HandleTeamChannelPost(ctx, bots.TeamChannelPostOpts{
+		ThreadID:   threadID,
+		Text:       text,
+		AuthorName: authorName,
+	})
+}
+
+// resolveExternalGroupBot checks whether any custom bot joined to an external
+// group chat (Telegram / Discord / Feishu / Lark / Weixin) should answer `text`.
+func (s *Server) resolveExternalGroupBot(ctx context.Context, platform, chatID, text string) (botID, model, badge string, ok bool) {
+	if s.Bots == nil || platform == "" || chatID == "" || strings.TrimSpace(text) == "" {
+		return "", "", "", false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	matched := s.Bots.Registry.ResolveExternalGroupBots(ctx, platform, chatID, text, "", 1)
+	if len(matched) == 0 {
+		return "", "", "", false
+	}
+	b := matched[0]
+	if b.Model != nil {
+		model = *b.Model
+	}
+	if !b.IsDefault {
+		if b.Avatar != nil && *b.Avatar != "" {
+			badge = "[" + *b.Avatar + " " + b.Name + "]"
+		} else {
+			badge = "[" + b.Name + "]"
+		}
+	}
+	return b.ID, model, badge, true
+}

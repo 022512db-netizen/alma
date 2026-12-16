@@ -100,6 +100,13 @@ func (s *Service) InsertTurnAssistant(ctx context.Context, threadID, rowID strin
 		log.Printf("[turn-row] thread %s: insert options Go does not reproduce; Node writes %s", threadID, rowID)
 		return nil, false
 	}
+	if s.ThreadBotAuthor != nil {
+		if ba := s.ThreadBotAuthor(ctx, threadID); ba != nil {
+			md := jsonx.NewObject()
+			md.Set("botAuthor", ba)
+			req.Row.Metadata = jsonx.MarshalString(md)
+		}
+	}
 	if err := msgtree.Insert(ctx, db, req); err != nil {
 		return nil, false // ErrDefer (an existing row, …) or a failure: nothing written
 	}

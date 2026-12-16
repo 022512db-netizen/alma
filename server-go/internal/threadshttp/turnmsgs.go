@@ -45,6 +45,12 @@ type TurnHistoryInput struct {
 	// failed attempt's assistant reply not in RetryKnownIDs.
 	TrimUnfinishedTail bool
 	RetryKnownIDs      map[string]bool
+	// PerspectiveBotID projects peer bots' assistant rows into attributed user
+	// turns (`[Name (@slug)]: ...` without tool parts) and drops hidden PASS /
+	// duplicate rows for multi-bot rooms and group chats.
+	PerspectiveBotID string
+	OwnerName        string
+	TagUserSpeaker   bool
 }
 
 // TurnMessagesResult is the built list and the thread row it was read with.
@@ -116,6 +122,9 @@ func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHisto
 		if msgs, err = stripChannelContext(msgs); err != nil {
 			return nil, err
 		}
+	}
+	if in.PerspectiveBotID != "" {
+		msgs = projectBotPerspective(msgs, in.PerspectiveBotID, in.OwnerName, in.TagUserSpeaker)
 	}
 	if in.Ephemeral != "" {
 		if msgs, err = prependEphemeral(msgs, in.Ephemeral); err != nil {
@@ -435,4 +444,92 @@ func noticesForModel(msgs []*jsonx.Object) ([]any, error) {
 		out = append(out, o)
 	}
 	return out, nil
+}
+
+// projectBotPerspective rewrites a shared room/group thread's history from
+// perspectiveBotID's point of view:
+//   - Drops assistant messages marked hidden via metadata.personalDuplicateOf.
+//   - Keeps perspectiveBotID's own assistant turns intact (including tool parts).
+//   - Projects other bots' assistant turns into role:"user" messages prefixed
+//     with `[Name (@slug)]: ` containing text parts only (tool parts stripped).
+//   - Optionally prefixes human user messages with `[OwnerName (User)]: `.
+func projectBotPerspective(msgs []*jsonx.Object, botID, ownerName string, tagUser bool) []*jsonx.Object {
+	out := make([]*jsonx.Object, 0, len(msgs))
+	owner := strings.TrimSpace(ownerName)
+	if owner == "" {
+		owner = "Owner"
+	}
+	for _, m := range msgs {
+		if m == nil {
+			continue
+		}
+		meta, _ := jsonx.AsObject(m.Val("metadata"))
+		if meta != nil && jsonx.Truthy(meta.Val("personalDuplicateOf")) {
+			continue
+		}
+		role, _ := m.Val("role").(string)
+		if role == "assistant" {
+			if meta != nil && meta.Val("threadNotice") == true {
+				out = append(out, m)
+				continue
+			}
+			authorID, authorName, authorSlug := "alma", "Alma", "alma"
+			if meta != nil {
+				if ba, ok := jsonx.AsObject(meta.Val("botAuthor")); ok && ba != nil {
+					if v, ok := ba.Val("botId").(string); ok && v != "" {
+						authorID = v
+					}
+					if v, ok := ba.Val("name").(string); ok && v != "" {
+						authorName = v
+					}
+					if v, ok := ba.Val("slug").(string); ok && v != "" {
+						authorSlug = v
+					}
+				}
+			}
+			if authorID == botID {
+				out = append(out, m)
+				continue
+			}
+			var texts []string
+			if parts, ok := m.Val("parts").([]any); ok {
+				for _, p := range parts {
+					po, _ := jsonx.AsObject(p)
+					if po == nil || po.Val("type") != "text" {
+						continue
+					}
+					if s, ok := po.Val("text").(string); ok && strings.TrimSpace(s) != "" {
+						texts = append(texts, s)
+					}
+				}
+			}
+			if len(texts) == 0 {
+				continue
+			}
+			o := jsonx.NewObject()
+			if id, ok := m.Get("id"); ok {
+				o.Set("id", id)
+			}
+			o.Set("role", "user")
+			o.Set("parts", []any{textPart("[" + authorName + " (@" + authorSlug + ")]: " + strings.Join(texts, "\n"))})
+			out = append(out, o)
+			continue
+		}
+		if role == "user" && tagUser {
+			if meta != nil && meta.Val("isCompactionSummary") == true {
+				out = append(out, m)
+				continue
+			}
+			if parts, ok := m.Val("parts").([]any); ok {
+				ti, err := firstTextPart(parts)
+				if err == nil && ti >= 0 {
+					if text, ok := parts[ti].(*jsonx.Object).Val("text").(string); ok && text != "" && !strings.HasPrefix(text, "[") {
+						m = withPart(m, parts, ti, "["+owner+" (User)]: "+text)
+					}
+				}
+			}
+		}
+		out = append(out, m)
+	}
+	return out
 }

@@ -96,6 +96,8 @@ type Config struct {
 	// G21b: the whole bot (gateway, intake, lifecycle) runs here; Node
 	// makes no DiscordBridge (owned.go).
 	BotInGo bool
+	// ResolveGroupBot routes guild channel messages to a joined multi-bot persona.
+	ResolveGroupBot func(ctx context.Context, platform, chatID, text string) (botID, model, badge string, ok bool)
 }
 
 // Service holds the bots Node has handed over, by id.

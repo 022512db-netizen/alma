@@ -25,6 +25,7 @@ func (a *App) handleEvent(ev api.Event) {
 	a.msgToolOnEvent(ev)
 	a.c2OnEvent(ev)   // c2_refs.go: date page live refresh
 	a.d6OnEvent(ev)   // d6_settings.go: personal_state_changed
+	a.botsOnEvent(ev) // bots_state.go: bot_state_changed, room_state_changed, thread_generating
 	a.w6OnEvent(ev)   // w6_imagegen.go: imageGeneratingThreadId
 	a.w4OnEvent(ev)   // w4_tts.go: auto-read replies, remote_host_status
 	a.y2OnEvent(ev)   // y2_origin.go: generating_snapshot compacting, typing-indicator state

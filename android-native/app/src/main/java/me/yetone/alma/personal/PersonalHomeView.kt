@@ -159,6 +159,7 @@ fun PersonalHomeView(
     // Kept above the tabs, so coming back to Today shows the last answer at once.
     val today = remember { TodayModel() }
     var showRuns by remember { mutableStateOf(false) }
+    var showBots by remember { mutableStateOf(false) }
     // A state change from the computer (a run started, waits or ended) or
     // coming back online reloads the list behind the header's entry.
     PersonalRunsLoader(app, runs)
@@ -327,9 +328,10 @@ fun PersonalHomeView(
             val nav = LocalNav.current
             val onTop = nav == null || nav.ids.isEmpty() || nav.ids.lastOrNull() == PersonalRoute.HOME
             Box(Modifier.fillMaxWidth().statusBarsPadding().topChromeHeader(onTop)) {
-                PersonalHeader(app, tab, threadId, onSearch, onMemory, runs = runs, onRuns = { showRuns = true }, setTab = setTab, columnButton = columnButton)
+                PersonalHeader(app, tab, threadId, onSearch, onMemory, runs = runs, onRuns = { showRuns = true }, onBots = { showBots = true }, setTab = setTab, columnButton = columnButton)
             }
             if (showRuns) PersonalRunsSheet(app, runs) { showRuns = false }
+            if (showBots) BotsDirectorySheet(app) { showBots = false }
         }
     }
 }
@@ -384,6 +386,7 @@ internal fun PersonalHeader(
     onMemory: () -> Unit,
     runs: PersonalRunsModel,
     onRuns: () -> Unit,
+    onBots: () -> Unit = {},
     setTab: (PersonalTab) -> Unit,
     columnButton: Boolean,
 ) {
@@ -436,6 +439,7 @@ internal fun PersonalHeader(
             if (onSearch != null) SearchButton(app, onSearch)
             Spacer(Modifier.weight(1f))
             if (tab == PersonalTab.Chat && threadId != null) PersonalWorkspaceButton { PersonalThread.model(app, threadId).workspace.sheetRequested = true }
+            GlassCircleButton("person.2", "Bots & Rooms", badge = app.bots.pendingProposals.isNotEmpty(), action = onBots)
             PersonalRunsButton(app, runs, onRuns)
             GlassCircleButton("person", "About you", action = onMemory)
         }

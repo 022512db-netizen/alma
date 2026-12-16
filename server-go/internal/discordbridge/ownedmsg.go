@@ -558,8 +558,14 @@ func (b *Bot) intakeRest(m, author *jsonx.Object, channelID string, isGuild bool
 	mentionOnly := b.oc.ignoreNonMentions || b.oc.replyToMentions
 	nameMentioned := !mentionOnly && !isBot && strings.Contains(strings.ToLower(routing), "alma")
 	isCommand := strings.HasPrefix(text, "!") || strings.HasPrefix(text, "/")
+	customBotMatched := false
+	if isGuild && !mentioned && !replyToBot && !nameMentioned && !isCommand && routing != "" && b.s.cfg.ResolveGroupBot != nil {
+		if _, _, _, ok := b.s.cfg.ResolveGroupBot(b.ctx, "discord", channelID, routing); ok {
+			customBotMatched = true
+		}
+	}
 
-	if !isGuild || mentioned || replyToBot || nameMentioned || isCommand {
+	if !isGuild || mentioned || replyToBot || nameMentioned || isCommand || customBotMatched {
 		processed := text
 		if botID != "" {
 			processed = jsonx.TrimJS(regexp.MustCompile(`<@!?`+regexp.QuoteMeta(botID)+`>`).ReplaceAllString(processed, ""))

@@ -32,6 +32,8 @@ type Service struct {
 	// Node's start would make (nil: none). The server lets only the
 	// overview, approvals and runs reads through to it (lazyIdleRoute).
 	Idle func() *Agent
+	// OnRunFinished is attached to any Agent created by start/AttachIdle.
+	OnRunFinished func(ctx context.Context, run *jsonx.Object)
 
 	nodeIn atomic.Bool // Node's start op came (G38)
 	goBoot atomic.Bool // G38: Go attached the agent at a lazy boot

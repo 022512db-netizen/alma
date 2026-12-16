@@ -847,6 +847,10 @@ struct ChatView: View {
                     .padding(.horizontal, Theme.Spacing.gutter)
                     .transition(.floatUp)
                 }
+                if model.isGenerating, let speaking = app.bots.speakingBot(for: model.threadId) {
+                    BotSpeakingPill(author: speaking)
+                        .transition(.opacity)
+                }
                 // Sunk (a negative gap), the composer rests on a shallower safe
                 // area (below) with nothing under it.
                 ComposerView(model: model, bottomGap: max(0, composerBottomGap), placeholder: isLead ? Lead.placeholder : nil,
@@ -976,7 +980,16 @@ struct ChatView: View {
         .toolbar(headerInPage ? .hidden : .automatic, for: .navigationBar)
         // …and a hidden bar takes the edge swipe back with it: keep it.
         .background { if headerInPage { EdgeSwipeBack().frame(width: 0, height: 0) } }
-        .topBand { if headerInPage { pageHeader } }
+        .topBand {
+            if headerInPage || app.bots.room(for: model.threadId) != nil {
+                VStack(spacing: 6) {
+                    if headerInPage { pageHeader }
+                    if let room = app.bots.room(for: model.threadId) {
+                        BotRoomBannerView(room: room)
+                    }
+                }
+            }
+        }
         .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort, threadFast: model.thread?.fastMode) }
         .renameThreadSheet($rename)
         .sheet(isPresented: $showSubagents) { SubagentListSheet(threadId: model.threadId).environment(model) }

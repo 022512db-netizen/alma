@@ -74,6 +74,7 @@ private object SettingsPage {
     const val VOICE = "voice.input"
     const val PHRASES = "quick.phrases"
     const val SKILLS = "skills"
+    const val BOTS = "personal.bots"
 }
 
 
@@ -133,6 +134,11 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         SettingsPage.VOICE -> VoiceInputSettings()
                         SettingsPage.PHRASES -> QuickPhrasesEditor()
                         SettingsPage.SKILLS -> SkillsSettings(app)
+                        SettingsPage.BOTS -> me.yetone.alma.personal.BotsDirectoryPage(app) { tid ->
+                            dismiss()
+                            app.requestedPush = true
+                            app.requestedThreadId = tid
+                        }
                     }
                 },
             )
@@ -297,6 +303,25 @@ private fun SettingsRoot(
                 }
             }
 
+            if (app.bots.supported) {
+                IosSection(header = "Personal Bots & Rooms") {
+                    val pending = app.bots.pendingProposals.size
+                    val subtitle = if (pending > 0) "$pending new" else "${app.bots.bots.size} bots · ${app.bots.rooms.size} rooms"
+                    IosRow(onClick = { push(SettingsPage.BOTS) }, separator = false) {
+                        Sym("person.2", 17.dp, Theme.accent)
+                        Spacer(Modifier.width(10.dp))
+                        T("Bots & Rooms", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                        T(
+                            subtitle,
+                            IosFont.footnote,
+                            if (pending > 0) Theme.accent else Sys.secondaryLabel,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Disclosure()
+                    }
+                }
+            }
             IosSection(footer = "herdr opens on the agent you had open last.") {
                 var launch by remember { mutableStateOf(me.yetone.alma.support.Defaults.string(LaunchPage.KEY) ?: LaunchPage.HOME) }
                 IosRow(contentPadding = SettingsGrid.controlRowPadding) {

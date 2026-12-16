@@ -1809,6 +1809,115 @@ export class DatabaseService {
         try {
             this.sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_id ON chat_messages(id)');
         } catch {}
+        // Multi-Bot Personal Agents, Collaborative Rooms, Goals & Group Memberships
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS bots (
+                id TEXT PRIMARY KEY,
+                slug TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                avatar TEXT,
+                color TEXT NOT NULL DEFAULT '#6366f1',
+                description TEXT NOT NULL DEFAULT '',
+                is_default INTEGER NOT NULL DEFAULT 0,
+                soul_path TEXT NOT NULL,
+                dm_thread_id TEXT,
+                model TEXT,
+                reasoning_effort TEXT,
+                workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
+                skill_ids TEXT,
+                permissions TEXT,
+                daily_budget_usd REAL,
+                proactive INTEGER NOT NULL DEFAULT 0,
+                routing TEXT,
+                channel_config TEXT,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `);
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS bot_rooms (
+                thread_id TEXT PRIMARY KEY REFERENCES chat_threads(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                mode TEXT NOT NULL DEFAULT 'lead',
+                lead_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
+                max_consecutive_turns INTEGER NOT NULL DEFAULT 8,
+                budget_usd REAL,
+                spent_usd REAL NOT NULL DEFAULT 0,
+                paused INTEGER NOT NULL DEFAULT 0,
+                pause_reason TEXT,
+                active_goal_id TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `);
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS bot_room_members (
+                room_thread_id TEXT NOT NULL REFERENCES bot_rooms(thread_id) ON DELETE CASCADE,
+                bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+                role TEXT NOT NULL DEFAULT 'member',
+                joined_at TEXT NOT NULL,
+                PRIMARY KEY (room_thread_id, bot_id)
+            )
+        `);
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS bot_goals (
+                id TEXT PRIMARY KEY,
+                room_thread_id TEXT NOT NULL REFERENCES bot_rooms(thread_id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                objective TEXT NOT NULL,
+                acceptance_criteria TEXT NOT NULL DEFAULT '[]',
+                decisions TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'planning',
+                lead_bot_id TEXT,
+                approval_id TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `);
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS bot_goal_tasks (
+                id TEXT PRIMARY KEY,
+                goal_id TEXT NOT NULL REFERENCES bot_goals(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                owner_bot_id TEXT NOT NULL,
+                depends_on TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'todo',
+                run_id TEXT,
+                run_thread_id TEXT,
+                herdr_pane_id TEXT,
+                result_summary TEXT,
+                artifacts TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `);
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS bot_group_memberships (
+                id TEXT PRIMARY KEY,
+                bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+                target_kind TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                target_id TEXT NOT NULL,
+                target_name TEXT,
+                mode TEXT NOT NULL DEFAULT 'on_mention',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE (bot_id, target_kind, platform, target_id)
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_bots_slug ON bots(slug)');
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_bots_dm_thread ON bots(dm_thread_id)');
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_bot_room_members_bot ON bot_room_members(bot_id)');
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_bot_goals_room ON bot_goals(room_thread_id)');
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_bot_goal_tasks_goal ON bot_goal_tasks(goal_id)');
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_bot_group_memberships_target ON bot_group_memberships(target_kind, platform, target_id)');
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_bot_group_memberships_bot ON bot_group_memberships(bot_id)');
+        } catch {}
         // Fix: prior metadata migration left FK references pointing to "chat_messages_old"
         // in gallery_images and usage_records tables. Recreate those tables with correct FK.
         try {

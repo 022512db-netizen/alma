@@ -379,6 +379,12 @@ func (b *Bot) complete(g *gen, threadID, assistantID string) {
 			files = append(files, fp)
 		}
 	}
+	b.mu.Lock()
+	badge := g.botBadge
+	b.mu.Unlock()
+	if badge != "" && finalText != "" && !strings.HasPrefix(strings.TrimSpace(finalText), badge) {
+		finalText = badge + " " + strings.TrimSpace(finalText)
+	}
 	r := reply{text: finalText, mediaFiles: files}
 	if len(voiceFiles) > 0 {
 		r.voiceFile = voiceFiles[0]
