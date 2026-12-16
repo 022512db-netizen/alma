@@ -15,13 +15,26 @@ import MarkdownUI
 /// `Strong("b")`), using MarkdownUI's public DSL so CommonMark flanking rules
 /// can never re-break CJK punctuation.
 enum MarkdownInlineImages {
+    /// Maximum top-level inline nodes allowed in a single MarkdownUI block.
+    /// MarkdownUI's `TextInlineRenderer` chains `result = result + Text(...)`
+    /// linearly per `InlineNode`, creating a left-leaning binary `Text` tree
+    /// that overflows the 1 MB iOS main-thread stack around ~550 nodes
+    /// (TestFlight 1.69 202612111508 / 202612091234). Keeping every block at
+    /// or below 120 top-level inlines leaves ~5x stack headroom.
+    static let maxInlineNodes = 120
+
     /// Parse `markdown` into `MarkdownContent`, hoisting inline images out of
-    /// enclosing emphasis/strong/strikethrough/link spans when needed.
+    /// enclosing emphasis/strong/strikethrough/link spans and bounding per-block
+    /// inline node depth so SwiftUI `Text` resolution can never stack-overflow.
     static func content(_ markdown: String) -> MarkdownContent {
         let parsed = MarkdownContent(markdown)
-        guard markdown.contains("![") else { return parsed }
+        let hasImages = markdown.contains("![")
+        let maybeDeep = mightExceedInlineLimit(markdown)
+        guard hasImages || maybeDeep else { return parsed }
         let html = parsed.renderHTML()
-        guard needsHoist(html) else { return parsed }
+        let hoistNeeded = hasImages && needsHoist(html)
+        let depthExceeded = maybeDeep && exceedsInlineLimit(html, markdown: markdown, limit: maxInlineNodes)
+        guard hoistNeeded || depthExceeded else { return parsed }
 
         let sourceParsed: MarkdownContent
         let sourceHTML: String
@@ -42,10 +55,107 @@ enum MarkdownInlineImages {
         // alignments and cell separators intact.
         let tables = sourceHTML.contains("<table>") ? extractRenderedTables(from: sourceParsed.renderMarkdown()) : []
         guard let blocks = parseHTML(sourceHTML, tables: tables), !blocks.isEmpty else { return parsed }
-        return buildContent(blocks)
+        let bounded = boundInlineDepth(blocks, limit: maxInlineNodes)
+        return buildContent(bounded)
     }
 
     // MARK: - Fast pre-check
+
+    /// O(N) zero-allocation UTF-8 scan: returns false for normal prose so the
+    /// fast path skips `renderHTML()` entirely. To exceed `maxInlineNodes`
+    /// top-level inlines in a single block, the source must contain many
+    /// inline boundaries (newlines, backticks, emphasis, links, tags, etc.).
+    static func mightExceedInlineLimit(_ markdown: String, limit: Int = maxInlineNodes) -> Bool {
+        let utf8 = markdown.utf8
+        let threshold = max(32, limit / 2)
+        guard utf8.count >= threshold * 2 else { return false }
+        var hits = 0
+        for byte in utf8 {
+            switch byte {
+            case 0x0A, // '\n'
+                 0x60, // '`'
+                 0x2A, // '*'
+                 0x5F, // '_'
+                 0x5B, // '['
+                 0x3C, // '<'
+                 0x7E, // '~'
+                 0x21, // '!'
+                 0x5C, // '\\'
+                 0x3A, // ':' (autolinks http://, https://)
+                 0x40: // '@' (email autolinks)
+                hits += 1
+                if hits >= threshold { return true }
+            default:
+                break
+            }
+        }
+        return false
+    }
+
+    /// True when any single block (`<p>`, `<h1>`..`<h6>`, `<li>`, table cell)
+    /// in `html` would produce more than `limit` top-level `InlineNode`s.
+    static func exceedsInlineLimit(_ html: String, markdown: String = "", limit: Int = maxInlineNodes) -> Bool {
+        let tokens = tokenize(html)
+        var blockStack: [Int] = []
+        var inlineDepth = 0
+        var hasTable = false
+
+        func bump(_ n: Int) -> Bool {
+            guard !blockStack.isEmpty else { return false }
+            let next = blockStack[blockStack.count - 1] + n
+            blockStack[blockStack.count - 1] = next
+            return next > limit
+        }
+
+        for tok in tokens {
+            switch tok {
+            case .openTag(let name, _, let selfClosing):
+                switch name {
+                case "table":
+                    hasTable = true
+                case "p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th":
+                    blockStack.append(0)
+                    inlineDepth = 0
+                case "br", "img":
+                    if inlineDepth == 0, bump(1) { return true }
+                case "code", "em", "strong", "del", "a":
+                    if inlineDepth == 0, bump(1) { return true }
+                    if !selfClosing { inlineDepth += 1 }
+                default:
+                    break
+                }
+            case .closeTag(let name):
+                switch name {
+                case "p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th":
+                    if !blockStack.isEmpty { blockStack.removeLast() }
+                    inlineDepth = 0
+                case "code", "em", "strong", "del", "a":
+                    if inlineDepth > 0 { inlineDepth -= 1 }
+                default:
+                    break
+                }
+            case .text(let raw):
+                guard inlineDepth == 0, !blockStack.isEmpty else { continue }
+                var newlines = 0
+                for b in raw.utf8 where b == 0x0A { newlines += 1 }
+                if newlines == 0 {
+                    if !raw.isEmpty, bump(1) { return true }
+                } else {
+                    // Each '\n' yields a softBreak plus up to 1 text segment.
+                    if bump(1 + newlines * 2) { return true }
+                }
+            }
+        }
+        if hasTable, !markdown.isEmpty {
+            // MarkdownUI's renderHTML omits <td>/<th> tags; check pipe-delimited cells directly.
+            for line in markdown.split(separator: "\n") where line.contains("|") {
+                for cell in line.split(separator: "|") {
+                    if mightExceedInlineLimit(String(cell), limit: limit) { return true }
+                }
+            }
+        }
+        return false
+    }
 
     /// True when `html` (canonical output of `cmark_render_html`) contains an
     /// `<img>` that MarkdownUI's `InlineText` would drop: anything inside
@@ -1056,6 +1166,166 @@ enum MarkdownInlineImages {
             }
         }
         out.append(contentsOf: reversed.reversed())
+    }
+
+    // MARK: - Inline depth bounding (prevents SwiftUI Text stack overflow)
+
+    private static func boundInlineDepth(_ blocks: [Block], limit: Int) -> [Block] {
+        var out: [Block] = []
+        out.reserveCapacity(blocks.count)
+        for block in blocks {
+            switch block {
+            case .paragraph(let inlines):
+                if inlines.count <= limit {
+                    out.append(.paragraph(inlines))
+                } else {
+                    let merged = coalesceTextAndSoftBreaks(inlines)
+                    if merged.count <= limit {
+                        out.append(.paragraph(merged))
+                    } else {
+                        for chunk in splitInlines(merged, limit: limit) {
+                            out.append(.paragraph(chunk))
+                        }
+                    }
+                }
+            case .heading(let level, let inlines):
+                out.append(.heading(level: level, capInlineCount(inlines, limit: limit)))
+            case .blockquote(let children):
+                out.append(.blockquote(boundInlineDepth(children, limit: limit)))
+            case .bulletedList(let isTight, let items):
+                out.append(.bulletedList(isTight: isTight, items.map { boundInlineDepth($0, limit: limit) }))
+            case .numberedList(let isTight, let start, let items):
+                out.append(.numberedList(isTight: isTight, start: start, items.map { boundInlineDepth($0, limit: limit) }))
+            case .taskList(let isTight, let items):
+                out.append(.taskList(isTight: isTight, items.map { ($0.isCompleted, boundInlineDepth($0.1, limit: limit)) }))
+            case .table(let alignments, let header, let rows):
+                let boundedHeader = header.map { capInlineCount($0, limit: limit) }
+                let boundedRows = rows.map { row in row.map { capInlineCount($0, limit: limit) } }
+                out.append(.table(alignments: alignments, header: boundedHeader, rows: boundedRows))
+            case .codeBlock, .thematicBreak:
+                out.append(block)
+            }
+        }
+        return out
+    }
+
+    /// Collapses adjacent `.text` nodes and `.softBreak`s between `.text` nodes
+    /// into single `.text` spans (matching MarkdownUI's default `SoftBreak.Mode.space`),
+    /// turning multi-hundred-line plain paragraphs into a single `InlineNode`.
+    private static func coalesceTextAndSoftBreaks(_ inlines: [Inline]) -> [Inline] {
+        var out: [Inline] = []
+        out.reserveCapacity(inlines.count)
+        var pendingText: String?
+
+        func flushText() {
+            if let t = pendingText {
+                out.append(.text(t))
+                pendingText = nil
+            }
+        }
+
+        for node in inlines {
+            switch node {
+            case .text(let s):
+                if var cur = pendingText {
+                    cur.append(s)
+                    pendingText = cur
+                } else {
+                    pendingText = s
+                }
+            case .softBreak:
+                if var cur = pendingText {
+                    cur.append(" ")
+                    pendingText = cur
+                } else {
+                    pendingText = " "
+                }
+            default:
+                flushText()
+                out.append(node)
+            }
+        }
+        flushText()
+        return out
+    }
+
+    /// Splits an oversized inline list into chunks of at most `limit` nodes,
+    /// preferring natural line/soft breaks and keeping inline glyph images
+    /// attached to the node that follows them.
+    private static func splitInlines(_ inlines: [Inline], limit: Int) -> [[Inline]] {
+        guard inlines.count > limit else { return [inlines] }
+        var chunks: [[Inline]] = []
+        var start = 0
+        let count = inlines.count
+        while start < count {
+            let maxEnd = min(start + limit, count)
+            if maxEnd == count {
+                chunks.append(Array(inlines[start..<count]))
+                break
+            }
+            var cut = maxEnd
+            let minBreak = start + max(1, limit / 2)
+            var foundBreak = false
+            for idx in stride(from: maxEnd - 1, through: minBreak, by: -1) {
+                switch inlines[idx] {
+                case .lineBreak, .softBreak:
+                    cut = idx
+                    foundBreak = true
+                default:
+                    break
+                }
+                if foundBreak { break }
+            }
+            if foundBreak {
+                if cut > start {
+                    chunks.append(Array(inlines[start..<cut]))
+                }
+                start = cut + 1
+            } else {
+                // Avoid stranding an inline favicon/math glyph at the end of a chunk.
+                if cut > start + 1, case .image(let src, _) = inlines[cut - 1], isInlineGlyph(src) {
+                    cut -= 1
+                }
+                chunks.append(Array(inlines[start..<cut]))
+                start = cut
+            }
+        }
+        return chunks
+    }
+
+    /// For single-inline containers (headings, table cells) that cannot split into
+    /// multiple blocks: preserves up to `limit - 1` rich nodes and folds the rest
+    /// into one trailing plain `.text` node so no characters are lost.
+    private static func capInlineCount(_ inlines: [Inline], limit: Int) -> [Inline] {
+        guard inlines.count > limit else { return inlines }
+        let merged = coalesceTextAndSoftBreaks(inlines)
+        guard merged.count > limit else { return merged }
+        let keep = max(1, limit - 1)
+        var head = Array(merged.prefix(keep))
+        let tailText = plainText(of: merged.dropFirst(keep))
+        if !tailText.isEmpty {
+            head.append(.text(tailText))
+        }
+        return head
+    }
+
+    private static func plainText<S: Sequence>(of inlines: S) -> String where S.Element == Inline {
+        var out = ""
+        for node in inlines {
+            switch node {
+            case .text(let s), .code(let s):
+                out.append(s)
+            case .softBreak:
+                out.append(" ")
+            case .lineBreak:
+                out.append("\n")
+            case .emphasis(let children), .strong(let children), .strikethrough(let children), .link(_, let children):
+                out.append(plainText(of: children))
+            case .image(_, let alt):
+                if !alt.isEmpty { out.append(alt) }
+            }
+        }
+        return out
     }
 
     // MARK: - MarkdownUI DSL reconstruction

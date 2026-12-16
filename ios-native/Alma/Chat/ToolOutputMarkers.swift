@@ -26,12 +26,28 @@ enum ToolOutputMarkers {
         return out
     }
 
+    /// Fast read-only check so tool outputs without compaction markers never
+    /// allocate replacement arrays or dictionaries during decode.
+    static func containsMarkers(_ value: JSONValue) -> Bool {
+        switch value {
+        case .string(let s): return hasMarkers(s)
+        case .array(let a): return a.contains(where: containsMarkers)
+        case .object(let o): return o.values.contains(where: containsMarkers)
+        default: return false
+        }
+    }
+
     /// Every string in a tool output, stripped.
     static func strip(_ value: JSONValue) -> JSONValue {
+        guard containsMarkers(value) else { return value }
+        return stripAssumingMarkers(value)
+    }
+
+    private static func stripAssumingMarkers(_ value: JSONValue) -> JSONValue {
         switch value {
         case .string(let s): return hasMarkers(s) ? .string(strip(s)) : value
-        case .array(let a): return .array(a.map { strip($0) })
-        case .object(let o): return .object(o.mapValues { strip($0) })
+        case .array(let a): return .array(a.map { stripAssumingMarkers($0) })
+        case .object(let o): return .object(o.mapValues { stripAssumingMarkers($0) })
         default: return value
         }
     }

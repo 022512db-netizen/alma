@@ -64,4 +64,14 @@ final class RelayResponseTests: XCTestCase {
         let plain = HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: Data("{}".utf8))
         XCTAssertEqual(try RelayBackend.unpacked(plain).body, plain.body)
     }
+
+    /// TestFlight 1.69 (202612101123): retiring a link while only unsent HTTP
+    /// calls (`wrote == false`) are registered used to resume each continuation
+    /// and then fall through to `teardown`, double-resuming `CheckedContinuation`
+    /// and crashing with SIGTRAP.
+    func testRetireCurrentLinkWithOnlyUnsentCallDoesNotDoubleResume() async {
+        let tunnel = RelayTunnel(origin: URL(string: "http://127.0.0.1:1")!, code: "retire-unsent-test")
+        let threwUnsentOnce = await tunnel.debugTestRetireWithOnlyUnsentCall()
+        XCTAssertTrue(threwUnsentOnce, "unsent HTTP call must resume exactly once with RelayError.unsent")
+    }
 }

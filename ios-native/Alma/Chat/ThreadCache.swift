@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// What the phone last saw of a Mac's chats, kept on disk so a cold start
 /// (or a Mac that is out of reach) shows the list and the open
@@ -39,33 +40,98 @@ struct ThreadCache: Sendable {
     }
 
     func save(threads: [ChatThread], workspaces: [Workspace]) {
-        write(.object(["threads": .array(threads.map(\.cacheJSON)), "workspaces": .array(workspaces.map(\.cacheJSON))]), "list.json")
+        let dir = dir
+        Self.io.async {
+            let value: JSONValue = .object([
+                "threads": .array(threads.map(\.cacheJSON)),
+                "workspaces": .array(workspaces.map(\.cacheJSON)),
+            ])
+            let data = value.encoded()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? data.write(to: dir.appendingPathComponent("list.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
     }
 
     // MARK: One conversation
 
-    struct Conversation {
+    struct Conversation: Sendable {
         var thread: ChatThread
         var messages: [ChatMessage]
     }
 
+    private final class CachedConversation: @unchecked Sendable {
+        let value: Conversation
+        init(_ value: Conversation) { self.value = value }
+    }
+
+    /// Bounded RAM hot cache so switching back to a recently opened or fetched
+    /// conversation avoids synchronous disk reads and JSON parsing on the main
+    /// thread. Auto-evicted by NSCache and cleared on memory warnings.
+    nonisolated(unsafe) private static let memCache: NSCache<NSString, CachedConversation> = {
+        let c = NSCache<NSString, CachedConversation>()
+        c.countLimit = 24
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: nil
+        ) { _ in
+            Self.memCache.removeAllObjects()
+        }
+        return c
+    }()
+
+    private static func memKey(dir: URL, file: String) -> String {
+        "\(dir.path)/\(file)"
+    }
+
     func conversation(_ threadId: String) -> Conversation? {
-        guard let j = read(Self.threadFile(threadId)), let t = j["thread"].flatMap(ChatThread.init) else { return nil }
+        let file = Self.threadFile(threadId)
+        let key = Self.memKey(dir: dir, file: file)
+        if let hit = Self.memCache.object(forKey: key as NSString) {
+            return hit.value
+        }
+        guard let j = read(file), let t = j["thread"].flatMap(ChatThread.init) else { return nil }
         let messages = (j["messages"]?.array ?? []).compactMap(ChatMessage.init)
-        return Conversation(thread: t, messages: messages)
+        let conv = Conversation(thread: t, messages: messages)
+        Self.memCache.setObject(CachedConversation(conv), forKey: key as NSString)
+        return conv
     }
 
     /// The tail of the conversation; optimistic bubbles stay out (the
-    /// outbox owns those, and restores them itself).
+    /// outbox owns those, and restores them itself). JSON construction and
+    /// disk I/O run off the main thread on `Self.io`.
     func save(thread: ChatThread, messages: [ChatMessage]) {
-        let kept = messages.filter { !$0.isOptimistic }.suffix(Self.messageLimit)
-        write(.object(["thread": thread.cacheJSON, "messages": .array(kept.map(\.cacheJSON))]), Self.threadFile(thread.id))
+        let kept = Array(messages.filter { !$0.isOptimistic }.suffix(Self.messageLimit))
+        let dir = dir
+        let file = Self.threadFile(thread.id)
+        let key = Self.memKey(dir: dir, file: file)
+        Self.io.async {
+            let threadJSON = thread.cacheJSON
+            let messageJSONs = kept.map(\.cacheJSON)
+            let value: JSONValue = .object(["thread": threadJSON, "messages": .array(messageJSONs)])
+            let data = value.encoded()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? data.write(to: dir.appendingPathComponent(file), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            if let normalizedThread = ChatThread(threadJSON) {
+                let normalizedMessages = messageJSONs.compactMap(ChatMessage.init)
+                Self.memCache.setObject(
+                    CachedConversation(Conversation(thread: normalizedThread, messages: normalizedMessages)),
+                    forKey: key as NSString
+                )
+            }
+        }
         prune()
     }
 
     func remove(_ threadId: String) {
-        let url = dir.appendingPathComponent(Self.threadFile(threadId))
-        Self.io.async { try? FileManager.default.removeItem(at: url) }
+        let file = Self.threadFile(threadId)
+        let key = Self.memKey(dir: dir, file: file)
+        Self.memCache.removeObject(forKey: key as NSString)
+        let url = dir.appendingPathComponent(file)
+        Self.io.async {
+            Self.memCache.removeObject(forKey: key as NSString)
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     static func threadFile(_ id: String) -> String { "thread-" + safe(id) + ".json" }
@@ -83,6 +149,7 @@ struct ThreadCache: Sendable {
             guard threads.count > Self.threadLimit else { return }
             func modified(_ u: URL) -> Date { (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast }
             for u in threads.sorted(by: { modified($0) > modified($1) }).dropFirst(Self.threadLimit) {
+                Self.memCache.removeObject(forKey: Self.memKey(dir: dir, file: u.lastPathComponent) as NSString)
                 try? fm.removeItem(at: u)
             }
         }
@@ -93,15 +160,6 @@ struct ThreadCache: Sendable {
     private func read(_ name: String) -> JSONValue? {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)) else { return nil }
         return JSONValue.parse(data)
-    }
-
-    private func write(_ value: JSONValue, _ name: String) {
-        let dir = dir
-        Self.io.async {
-            let data = value.encoded()
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try? data.write(to: dir.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        }
     }
 }
 
@@ -162,7 +220,9 @@ extension ChatMessage {
     var cacheJSON: JSONValue {
         var meta = metadata.raw.object ?? [:]
         if let slotId = metadata.slotId { meta["slotId"] = .string(slotId) }
-        meta["reactions"] = .array(metadata.reactions.map(\.json))
+        if !metadata.reactions.isEmpty || meta["reactions"] != nil {
+            meta["reactions"] = .array(metadata.reactions.map(\.json))
+        }
         return .object([
             "id": .string(id),
             "threadId": .string(threadId),

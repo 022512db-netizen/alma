@@ -610,7 +610,11 @@ struct MentionWords: View {
                 acc += chip
             }
         }
-        if segments.contains(where: { if case .skill = $0 { true } else { false } }) {
+        let skillCount = segments.reduce(0) { n, seg in
+            if case .skill = seg { return n + 1 }
+            return n
+        }
+        if skillCount > 0 && skillCount <= 60 {
             skillText
                 .citeMarkable { String(attributed.characters) }
         } else {
@@ -621,18 +625,31 @@ struct MentionWords: View {
 
     /// A `/` skill pick (`<name>` in the text) reads as the wand and its
     /// name, as desktop's skill badge. An AttributedString can't carry an
-    /// image, so the runs are interpolated into one flat Text.
+    /// image, so consecutive text/ref runs are coalesced into one attributed
+    /// run between skill chips to keep SwiftUI `Text` tree depth flat.
     private var skillText: Text {
-        var runs = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: segments.count * 2)
+        var runs = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: segments.count)
+        var pending = AttributedString()
+        func flushPending() {
+            guard !pending.characters.isEmpty else { return }
+            runs.appendInterpolation(Text(pending))
+            pending = AttributedString()
+        }
         for seg in segments {
             switch seg {
-            case .text(let s): runs.appendInterpolation(Text(MentionTextLinks.linked(s)))
-            case .ref(let label, _): runs.appendInterpolation(Text(verbatim: "@" + label).bold())
+            case .text(let s):
+                pending += MentionTextLinks.linked(s)
+            case .ref(let label, _):
+                var mention = AttributedString("@" + label)
+                mention.inlinePresentationIntent = .stronglyEmphasized
+                pending += mention
             case .skill(let name):
+                flushPending()
                 runs.appendInterpolation(Text(Image(systemName: "wand.and.rays")).fontWeight(.semibold))
                 runs.appendInterpolation(Text(verbatim: "\u{2009}" + name).fontWeight(.semibold))
             }
         }
+        flushPending()
         return Text(LocalizedStringKey(stringInterpolation: runs))
     }
 }

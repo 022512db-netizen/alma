@@ -979,19 +979,22 @@ actor RelayTunnel {
         // A request whose frame never went out is `unsent` (the caller may
         // send it again); one that did may have reached the Mac, and only
         // a caller holding an idempotency key can safely send it again.
-        for (_, call) in httpCalls {
-            let error = call.wrote ? RelayError.closed(reason) : RelayError.unsent(reason)
-            call.head?.resume(throwing: error)
-            call.body.finish(throwing: error)
-        }
+        let calls = httpCalls
         httpCalls = [:]
-        for (_, c) in pendingOpens { c.resume(throwing: RelayError.closed(reason)) }
+        let opens = pendingOpens
         pendingOpens = [:]
-        for (_, s) in sockets { s._finish() }
+        let openSockets = sockets
         sockets = [:]
         installedAt = nil
         setRoute(nil)
         setState(.closed(reason))
+        for (_, call) in calls {
+            let error = call.wrote ? RelayError.closed(reason) : RelayError.unsent(reason)
+            call.head?.resume(throwing: error)
+            call.body.finish(throwing: error)
+        }
+        for (_, c) in opens { c.resume(throwing: RelayError.closed(reason)) }
+        for (_, s) in openSockets { s._finish() }
     }
 
     /// Make-before-break route switch: detaches the current socket and already-sent
@@ -1002,19 +1005,28 @@ actor RelayTunnel {
             teardown(reason: reason, cause: cause)
             return
         }
+        // Partition before resuming anything: if no call has been written yet,
+        // `teardown` resumes every unsent call once. Resuming unsent calls here
+        // and then falling through to `teardown` double-resumed CheckedContinuation
+        // and crashed with SIGTRAP (TestFlight 1.69 202612101123).
         var draining: [String: HTTPCall] = [:]
+        var unsent: [HTTPCall] = []
         for (id, call) in httpCalls {
             if call.wrote {
                 draining[id] = call
             } else {
-                let err = RelayError.unsent(reason)
-                call.head?.resume(throwing: err)
-                call.body.finish(throwing: err)
+                unsent.append(call)
             }
         }
         guard !draining.isEmpty else {
             teardown(reason: reason, cause: cause)
             return
+        }
+        httpCalls = [:]
+        for call in unsent {
+            let err = RelayError.unsent(reason)
+            call.head?.resume(throwing: err)
+            call.body.finish(throwing: err)
         }
         let lived = installedAt.map { ContinuousClock.now - $0 }
         let dropped = LinkDrop(
@@ -1067,12 +1079,13 @@ actor RelayTunnel {
         let waiters = readyWaiters
         readyWaiters = [:]
         waiters.values.forEach { $0.resume(throwing: RelayError.closed(reason)) }
-        httpCalls = [:]
-        Log.relay.info("tunnel retire [\(cause.rawValue)] \(dropped.route), up \(lived.map { "\($0.ms)" } ?? "-"): draining \(draining.count) request(s), closing \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
-        for (_, c) in pendingOpens { c.resume(throwing: RelayError.closed(reason)) }
+        let opens = pendingOpens
         pendingOpens = [:]
-        for (_, s) in sockets { s._finish() }
+        let openSockets = sockets
         sockets = [:]
+        Log.relay.info("tunnel retire [\(cause.rawValue)] \(dropped.route), up \(lived.map { "\($0.ms)" } ?? "-"): draining \(draining.count) request(s), closing \(opens.count) pending opens, \(openSockets.count) sockets")
+        for (_, c) in opens { c.resume(throwing: RelayError.closed(reason)) }
+        for (_, s) in openSockets { s._finish() }
         installedAt = nil
         setRoute(nil)
         setState(.closed(reason))
@@ -2435,4 +2448,34 @@ actor RelayTunnel {
     }
 
     func forgetSocket(_ id: String) { sockets[id] = nil }
+
+    #if DEBUG
+    /// Regression hook for `retireCurrentLink` when only unsent HTTP calls exist:
+    /// installs a dummy active link, registers an unsent HTTP call (`wrote == false`),
+    /// invokes `retireCurrentLink`, and verifies the continuation resumes exactly once
+    /// with `RelayError.unsent` instead of double-resuming via `teardown`.
+    func debugTestRetireWithOnlyUnsentCall() async -> Bool {
+        let sendKey = SymmetricKey(data: Data(repeating: 7, count: 32))
+        let recvKey = SymmetricKey(data: Data(repeating: 8, count: 32))
+        let dummy = URLSession.shared.webSocketTask(with: URL(string: "wss://127.0.0.1:1/")!)
+        socket = WebSocketTunnel(task: dummy, session: URLSession.shared)
+        sendStream = AeadStream(key: sendKey)
+        recvStream = AeadStream(key: recvKey)
+        state = .ready
+        let (_, bodyCont) = AsyncThrowingStream<Data, Error>.makeStream()
+        let id = "debug-unsent-1"
+        do {
+            _ = try await withCheckedThrowingContinuation { (head: CheckedContinuation<RelayResponseHead, Error>) in
+                httpCalls[id] = HTTPCall(head: head, body: bodyCont, wrote: false)
+                retireCurrentLink(reason: Self.routeSwitchReason, cause: .routeSwitch)
+            }
+            return false
+        } catch let err as RelayError {
+            if case .unsent = err { return true }
+            return false
+        } catch {
+            return false
+        }
+    }
+    #endif
 }

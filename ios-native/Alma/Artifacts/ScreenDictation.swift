@@ -338,27 +338,29 @@ final class Dictation {
     /// a reader who has already allowed dictation: it never prompts, and
     /// never fetches a model nobody asked for.
     static func prewarm() {
-        let engine = DictationEngine.current
-        guard authorized(speech: engine.usesApple) else { return }
-        switch engine {
-        case .apple, .alma:
-            if #available(iOS 26, *), SpeechTranscriber.isAvailable {
-                Task.detached(priority: .utility) { await AnalyzerCache.shared.prewarm() }
-            }
-        case .fireRed:
-            // Loaded for each dictation and let go after it (OfflinePipe.fireRed):
-            // 2.4 GB kept idle would leave the dictation no room.
-            break
-        case .senseVoice, .streaming:
-            guard !engine.models.isEmpty, engine.models.allSatisfy(\.isInstalled) else { return }
-            DispatchQueue.global(qos: .utility).async {
+        // Authorization and model-file checks touch TCC and the filesystem; run
+        // off the main thread so switching chats never stalls on ComposerView.onAppear.
+        Task.detached(priority: .utility) {
+            let engine = DictationEngine.current
+            guard authorized(speech: engine.usesApple) else { return }
+            switch engine {
+            case .apple, .alma:
+                if #available(iOS 26, *), SpeechTranscriber.isAvailable {
+                    await AnalyzerCache.shared.prewarm()
+                }
+            case .fireRed:
+                // Loaded for each dictation and let go after it (OfflinePipe.fireRed):
+                // 2.4 GB kept idle would leave the dictation no room.
+                break
+            case .senseVoice, .streaming:
+                guard !engine.models.isEmpty, engine.models.allSatisfy(\.isInstalled) else { return }
                 switch engine {
                 case .senseVoice: _ = try? OfflineASR.senseVoice()
                 default: _ = try? StreamingASR.shared(); _ = try? Punctuator.shared()
                 }
+            case .doubao:
+                break
             }
-        case .doubao:
-            break
         }
     }
 

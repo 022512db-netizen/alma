@@ -716,6 +716,34 @@ final class AgentCacheTests: XCTestCase {
         XCTAssertNotNil(cache.chat("w1:p1"))
     }
 
+    @MainActor
+    func testAgentsModelBoundsInactiveChatCacheAndEvictsOnMemoryWarning() {
+        final class StubBackend: Backend, @unchecked Sendable {
+            var displayName: String { "stub" }
+            var isEncrypted: Bool { true }
+            func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+                HTTPResponse(status: 404, headers: [:], body: Data())
+            }
+            func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
+                throw RelayError.notConnected
+            }
+            func socket(path: String) async throws -> any BackendSocket { throw RelayError.notConnected }
+            func shutdown() async {}
+        }
+        let agents = AgentsModel(backend: StubBackend())
+        var firstModel: AgentChatModel?
+        for i in 0..<(AgentsModel.maxCachedChats + 4) {
+            let m = agents.chatModel(for: "pane-\(i)")
+            if i == 0 { firstModel = m }
+        }
+        XCTAssertEqual(agents.cachedChatCount, AgentsModel.maxCachedChats)
+        // Oldest inactive pane was evicted, so asking for it again builds a fresh model.
+        XCTAssertFalse(agents.chatModel(for: "pane-0") === firstModel)
+        // Memory warning evicts all inactive chat models.
+        agents.evictInactiveChats(limit: 0)
+        XCTAssertEqual(agents.cachedChatCount, 0)
+    }
+
     /// Writes go out on a background queue.
     private func settle(_ done: () -> Bool) async throws {
         for _ in 0..<50 where !done() { try await Task.sleep(for: .milliseconds(20)) }

@@ -265,7 +265,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     // Width-change place retention (Duo fold / iPad sidebar)
     private var resizeAnchor = ResizeAnchor()
     private var widthRound = 0
-    private var lastReportedUserIds: Set<String> = []
+    private var lastReportedUserPositions: [String: CGFloat] = [:]
 
     // Gestures
     private var tapToHideKeyboard: UITapGestureRecognizer?
@@ -324,8 +324,19 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             var snap = NSDiffableDataSourceSnapshot<ChatListSection, ChatListItem>()
             snap.appendSections([.main])
             snap.appendItems(items, toSection: .main)
-            dataSource.apply(snap, animatingDifferences: false)
+            dataSource.applySnapshotUsingReloadData(snap)
             appliedItems = items
+        }
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        // Jump straight to the newest message once the collection view has its
+        // real frame and before its first `layoutSubviews` pass materializes
+        // the oldest cells at offset 0 (which doubled switch-time layout work).
+        if !hasInitiallyPositioned, !rows.isEmpty, collectionView.bounds.height > 0,
+           follow, !isUserDragging, !userInteracted {
+            positionInitiallyAtBottom()
         }
     }
 
@@ -376,6 +387,33 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         guard current != lastAppliedHorizontalSide else { return }
         lastAppliedHorizontalSide = current
         collectionView?.collectionViewLayout.invalidateLayout()
+    }
+
+    /// Bounds-checked `scrollToItem` so a rapid thread switch or concurrent
+    /// snapshot update can never throw `NSInternalInconsistencyException`.
+    @discardableResult
+    private func safeScrollToItem(_ ip: IndexPath, at position: UICollectionView.ScrollPosition, animated: Bool) -> Bool {
+        guard isViewLoaded,
+              ip.section >= 0, ip.section < collectionView.numberOfSections,
+              ip.item >= 0, ip.item < collectionView.numberOfItems(inSection: ip.section) else {
+            return false
+        }
+        isProgrammaticScroll = true
+        collectionView.scrollToItem(at: ip, at: position, animated: animated)
+        if !animated {
+            lastObservedOffsetY = collectionView.contentOffset.y
+            isProgrammaticScroll = false
+        }
+        return true
+    }
+
+    private func positionInitiallyAtBottom() {
+        guard !hasInitiallyPositioned, !rows.isEmpty, !items.isEmpty, collectionView.bounds.height > 0 else { return }
+        hasInitiallyPositioned = true
+        guard follow && !isUserDragging && !userInteracted else { return }
+        let lastIP = IndexPath(item: items.count - 1, section: 0)
+        _ = safeScrollToItem(lastIP, at: .bottom, animated: false)
+        setOffsetSafely(maxOffsetY, animated: false)
     }
 
     func teardown() {
@@ -559,7 +597,6 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     // MARK: - SwiftUI Update Bridge
 
     func apply(from view: ChatCollectionView) {
-        let prevItems = self.items
         let prevRows = self.rows
         let prevSide = self.sideInsets
         let prevSafeArea = self.swiftUISafeArea
@@ -590,7 +627,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         self.onPaneWidthChanged = view.onPaneWidthChanged
         self.onRailReport = view.onRailReport
 
-        if prevThreadId != self.threadId, !prevThreadId.isEmpty {
+        let switchedThread = prevThreadId != self.threadId && !prevThreadId.isEmpty
+        if switchedThread {
             handleThreadSwitched()
         }
 
@@ -653,10 +691,15 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         }
 
         if itemsChanged {
+            let wasEmpty = appliedItems.isEmpty
             var snap = NSDiffableDataSourceSnapshot<ChatListSection, ChatListItem>()
             snap.appendSections([.main])
             snap.appendItems(nextItems, toSection: .main)
-            dataSource.apply(snap, animatingDifferences: false)
+            if wasEmpty || switchedThread || nextItems.isEmpty {
+                dataSource.applySnapshotUsingReloadData(snap)
+            } else {
+                dataSource.apply(snap, animatingDifferences: false)
+            }
             appliedItems = nextItems
 
             if let anchor = prependAnchor {
@@ -664,20 +707,20 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             }
         }
 
-        // Reconfigure only currently visible cells whose payload actually changed
-        reconfigureChangedVisibleCells()
-
-        // First non-empty load positions at the bottom once the view has non-zero bounds.
+        // First non-empty load positions directly at the bottom BEFORE forcing
+        // layout at offset 0 (which would otherwise instantiate and parse
+        // Markdown for the oldest cells at the top of the window first).
         if !hasInitiallyPositioned, !self.rows.isEmpty, collectionView.bounds.height > 0 {
-            hasInitiallyPositioned = true
-            if follow && !isUserDragging && !userInteracted {
+            positionInitiallyAtBottom()
+            reconfigureChangedVisibleCells()
+        } else {
+            // Reconfigure only currently visible cells whose payload actually changed
+            reconfigureChangedVisibleCells()
+            if itemsChanged, prependAnchor == nil, follow, !isUserDragging, hasInitiallyPositioned {
                 collectionView.layoutIfNeeded()
-                scrollToBottom(animated: false, userInitiated: false)
+                updateHoldInsetIfNeeded()
+                pinToActiveTarget(animated: false)
             }
-        } else if itemsChanged, prependAnchor == nil, follow, !isUserDragging, hasInitiallyPositioned {
-            collectionView.layoutIfNeeded()
-            updateHoldInsetIfNeeded()
-            pinToActiveTarget(animated: false)
         }
 
         reportVisibleRailRows()
@@ -920,15 +963,13 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
         updateAnswerProbeScrollTop()
 
-        if !hasInitiallyPositioned, !rows.isEmpty, boundsH > 0 {
+        if !hasInitiallyPositioned, !rows.isEmpty, !items.isEmpty, boundsH > 0 {
             hasInitiallyPositioned = true
             if follow && !isUserDragging && !userInteracted {
                 let lastIP = IndexPath(item: items.count - 1, section: 0)
                 let far = maxOffsetY - collectionView.contentOffset.y > boundsH * 1.5
                 if far {
-                    isProgrammaticScroll = true
-                    collectionView.scrollToItem(at: lastIP, at: .bottom, animated: false)
-                    isProgrammaticScroll = false
+                    _ = safeScrollToItem(lastIP, at: .bottom, animated: false)
                 }
                 setOffsetSafely(maxOffsetY, animated: false)
             }
@@ -1063,10 +1104,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 case .row(let msgId):
                     if let key = self.messageIdToSendKey[msgId],
                        let ip = self.dataSource.indexPath(for: .message(key)) {
-                        self.isProgrammaticScroll = true
-                        self.collectionView.scrollToItem(at: ip, at: .top, animated: false)
-                        self.lastObservedOffsetY = self.collectionView.contentOffset.y
-                        self.isProgrammaticScroll = false
+                        _ = self.safeScrollToItem(ip, at: .top, animated: false)
                     }
                 case .end:
                     guard self.follow else { return }
@@ -1095,10 +1133,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         let lastIP = IndexPath(item: items.count - 1, section: 0)
         let far = maxOffsetY - collectionView.contentOffset.y > collectionView.bounds.height * 1.5
         if far && !animated {
-            isProgrammaticScroll = true
-            collectionView.scrollToItem(at: lastIP, at: .bottom, animated: false)
-            collectionView.layoutIfNeeded()
-            isProgrammaticScroll = false
+            if safeScrollToItem(lastIP, at: .bottom, animated: false) {
+                collectionView.layoutIfNeeded()
+            }
         }
         setOffsetSafely(maxOffsetY, animated: animated)
         if !animated {
@@ -1162,7 +1199,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         pendingHoldAfterSend = false
         holdExtraInset = 0
         walkSignature = nil
-        lastReportedUserIds.removeAll()
+        lastReportedUserPositions.removeAll()
         cellPayloads.removeAll()
         cellFooterPayloads.removeAll()
         setFollow(true)
@@ -1179,21 +1216,13 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         setFollow(false)
 
         let pos: UICollectionView.ScrollPosition = top ? .top : .centeredVertically
-        isProgrammaticScroll = true
-        collectionView.scrollToItem(at: ip, at: pos, animated: animated)
-        if !animated {
-            lastObservedOffsetY = collectionView.contentOffset.y
-            isProgrammaticScroll = false
-        }
+        _ = safeScrollToItem(ip, at: pos, animated: animated)
 
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(animated ? 320 : 60))
             guard let self, !self.isUserDragging, self.interactionGen == startGen,
                   let freshIP = self.dataSource.indexPath(for: .message(sendKey)) else { return }
-            self.isProgrammaticScroll = true
-            self.collectionView.scrollToItem(at: freshIP, at: pos, animated: false)
-            self.lastObservedOffsetY = self.collectionView.contentOffset.y
-            self.isProgrammaticScroll = false
+            _ = self.safeScrollToItem(freshIP, at: pos, animated: false)
             self.reportVisibleRailRows()
         }
     }
@@ -1206,11 +1235,10 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         pinToBubble = false
         setFollow(false)
 
-        isProgrammaticScroll = true
-        collectionView.scrollToItem(at: ip, at: .top, animated: false)
-        collectionView.layoutIfNeeded()
-        lastObservedOffsetY = collectionView.contentOffset.y
-        isProgrammaticScroll = false
+        if safeScrollToItem(ip, at: .top, animated: false) {
+            collectionView.layoutIfNeeded()
+            lastObservedOffsetY = collectionView.contentOffset.y
+        }
 
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(180))
@@ -1351,7 +1379,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         guard isViewLoaded else { return }
         let readingTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
         var visibleMessageIds: [String] = []
-        var visibleUserIds = Set<String>()
+        var nextUserPositions: [String: CGFloat] = [:]
+        var updates: [(String, CGFloat)] = []
 
         for ip in collectionView.indexPathsForVisibleItems {
             guard case .message(let sendKey) = dataSource.itemIdentifier(for: ip),
@@ -1360,17 +1389,26 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             let msg = rows[idx].message
             visibleMessageIds.append(msg.id)
             if msg.role == .user {
-                visibleUserIds.insert(msg.id)
                 let minY = (attrs.frame.minY - readingTop).rounded()
-                onRailReport?(msg.id, minY)
+                nextUserPositions[msg.id] = minY
+                if lastReportedUserPositions[msg.id] != minY {
+                    updates.append((msg.id, minY))
+                }
             }
         }
 
-        let gone = lastReportedUserIds.subtracting(visibleUserIds)
-        for id in gone {
-            onRailReport?(id, .nan)
+        for id in lastReportedUserPositions.keys where nextUserPositions[id] == nil {
+            updates.append((id, .nan))
         }
-        lastReportedUserIds = visibleUserIds
+        lastReportedUserPositions = nextUserPositions
         resizeAnchor.headRows(visibleMessageIds, now: Date())
+
+        if !updates.isEmpty, let cb = onRailReport {
+            DispatchQueue.main.async {
+                for (id, top) in updates {
+                    cb(id, top)
+                }
+            }
+        }
     }
 }

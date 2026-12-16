@@ -157,12 +157,13 @@ final class AgentsModel {
     private var socket: (any BackendSocket)?
 
     let cache: AgentCache?
-    /// Each pane's chat, kept while these agents are: a page the system
-    /// builds again (an iPhone Duo folding or unfolding moves it between
-    /// containers) picks up the same one, as Alma's own chats do, instead
-    /// of reading the saved page from disk and laying the whole transcript
-    /// out again when the computer answers.
+    /// Each pane's chat, kept in a bounded MRU pool so switching back and
+    /// forth between recent panes (or Duo fold/unfold) is instant without
+    /// leaking memory across dozens of long agent transcripts.
+    static let maxCachedChats = 6
     @ObservationIgnored private var chats: [String: AgentChatModel] = [:]
+    @ObservationIgnored private var chatMRU: [String] = []
+    @ObservationIgnored nonisolated(unsafe) private var memoryObserver: NSObjectProtocol?
     /// Monotonic linearizability sequence counters per ancillary endpoint so
     /// slower stale GETs cannot overwrite newer answers or resurrect optimistic edits.
     @ObservationIgnored private var prsSeq = 0
@@ -175,10 +176,52 @@ final class AgentsModel {
     @ObservationIgnored private var archiveSeq = 0
 
     func chatModel(for paneID: String) -> AgentChatModel {
+        touchChatMRU(paneID)
         if let model = chats[paneID] { return model }
         let model = AgentChatModel(paneID: paneID, cache: cache)
         chats[paneID] = model
+        evictInactiveChats(keeping: paneID, limit: max(0, Self.maxCachedChats - 1))
         return model
+    }
+
+    var cachedChatCount: Int { chats.count }
+
+    private func touchChatMRU(_ paneID: String) {
+        chatMRU.removeAll { $0 == paneID }
+        chatMRU.append(paneID)
+    }
+
+    /// Evicts oldest inactive chat models above `limit` (or all inactive ones
+    /// when `limit == 0`, e.g. on memory warnings). Never evicts `keeping` or
+    /// a pane whose live `run(_:)` task is currently active on screen.
+    func evictInactiveChats(keeping pinned: String? = nil, limit: Int) {
+        var inactiveCount = 0
+        for id in chatMRU {
+            guard id != pinned, let m = chats[id], !m.isActive else { continue }
+            inactiveCount += 1
+        }
+        guard inactiveCount > limit else { return }
+        var toDrop = inactiveCount - limit
+        var remaining: [String] = []
+        remaining.reserveCapacity(chatMRU.count)
+        for id in chatMRU {
+            if toDrop > 0, id != pinned, let m = chats[id], !m.isActive {
+                chats.removeValue(forKey: id)
+                toDrop -= 1
+            } else if chats[id] != nil {
+                remaining.append(id)
+            }
+        }
+        chatMRU = remaining
+    }
+
+    /// Drops cached inactive chat models whose panes no longer exist in the snapshot.
+    private func pruneClosedChatModels(keeping livePanes: Set<String>) {
+        guard !chats.isEmpty else { return }
+        for (id, model) in chats where !model.isActive && !livePanes.contains(id) {
+            chats.removeValue(forKey: id)
+        }
+        chatMRU.removeAll { chats[$0] == nil }
     }
 
     /// The Live Activity this Mac's agents show while they work.
@@ -190,6 +233,21 @@ final class AgentsModel {
         if let j = cache?.snapshot() { snapshot = HerdrSnapshot(j) }
         readDone = cache?.readDone() ?? []
         handled = cache?.handled() ?? []
+        memoryObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.evictInactiveChats(limit: 0)
+            }
+        }
+    }
+
+    deinit {
+        if let memoryObserver {
+            NotificationCenter.default.removeObserver(memoryObserver)
+        }
     }
 
     /// Finished agents the user has opened since they finished. They leave
@@ -504,8 +562,10 @@ final class AgentsModel {
     private func take(_ raw: JSONValue) {
         let snap = HerdrSnapshot(raw)
         if snap != snapshot || !live {
-            if Set(snap.panes.map(\.id)) != Set(snapshot.panes.map(\.id)) || !live {
-                cache?.prune(keeping: Set(snap.panes.map(\.id)))
+            let livePanes = Set(snap.panes.map(\.id))
+            if livePanes != Set(snapshot.panes.map(\.id)) || !live {
+                cache?.prune(keeping: livePanes)
+                pruneClosedChatModels(keeping: livePanes)
             }
             snapshot = snap
             cache?.save(snapshot: raw)
@@ -2132,7 +2192,7 @@ final class AgentChatModel {
 
     /// What the Mac tried when it couldn't tell which session a pane is in
     /// (a Codex pane's `error.detail`), so the empty chat can say why.
-    struct SessionMiss: Equatable {
+    struct SessionMiss: Equatable, Sendable {
         var cwd: String
         var searched: [String]
         /// A session in the folder the pane could have started, and the
@@ -2322,11 +2382,12 @@ final class AgentChatModel {
     private let cache: AgentCache?
 
     /// Starts from the page last seen of this pane, if any, until the Mac
-    /// answers.
+    /// answers. Uses `AgentCache.chatPage` so warm switches hit RAM in O(1)
+    /// without synchronous disk I/O or JSON parsing on the main thread.
     init(paneID: String, cache: AgentCache? = nil) {
         self.paneID = paneID
         self.cache = cache
-        if let page = HerdrChatPage(cache?.chat(paneID)) {
+        if let page = cache?.chatPage(paneID) {
             replace(with: page.items)
             start = page.start
         }
@@ -2337,6 +2398,47 @@ final class AgentChatModel {
     /// second copy for a moment): one loop reads at a time, and the next
     /// takes over when it ends.
     @ObservationIgnored private var running = false
+    var isActive: Bool { running }
+
+    private struct DecodedLatest: Sendable {
+        let errorCode: String?
+        let miss: SessionMiss?
+        let rawPage: JSONValue?
+        let page: HerdrChatPage?
+        let incomingSession: String?
+        let queued: [HerdrQueuedMessage]
+        let settings: HerdrAgentSettings
+    }
+
+    /// Parses `/api/herdr/chat` JSON and constructs `HerdrChatItem` models off
+    /// the main actor so switching into a busy coding-agent pane does not stall UI frames.
+    private nonisolated static func decodeLatest(_ body: Data) async -> DecodedLatest {
+        await Task.detached(priority: .userInitiated) {
+            let json = JSONValue.parse(body)
+            let errorCode = json?["error"]?["code"]?.string
+            let miss = errorCode != nil ? SessionMiss(json?["error"]?["detail"]) : nil
+            let rawPage = json?["page"]
+            let page = HerdrChatPage(rawPage)
+            let incomingSession = json?["session_id"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+            let queued = HerdrQueuedMessage.list(json?["queued"])
+            let settings = HerdrAgentSettings(json?["settings"])
+            return DecodedLatest(
+                errorCode: errorCode,
+                miss: miss,
+                rawPage: rawPage,
+                page: page,
+                incomingSession: incomingSession,
+                queued: queued,
+                settings: settings
+            )
+        }.value
+    }
+
+    private nonisolated static func decodePage(_ body: Data) async -> HerdrChatPage? {
+        await Task.detached(priority: .userInitiated) {
+            HerdrChatPage(JSONValue.parse(body)?["page"])
+        }.value
+    }
 
     func run(_ backend: any Backend) async {
         while running {
@@ -2446,8 +2548,8 @@ final class AgentChatModel {
             // nothing is skipped however long the link was down.
             let resume = allowSince && !mustReplace && !items.isEmpty && end > 0
             let r = try await backend.get(chatPath(since: resume ? end : nil))
-            let json = r.json
-            if let code = json?["error"]?["code"]?.string {
+            let decoded = await Self.decodeLatest(r.body)
+            if let code = decoded.errorCode {
                 // A chat with messages on screen keeps them through a miss
                 // that may be a moment's (keepsThrough): emptied at once,
                 // the whole conversation vanished for a herdr read that
@@ -2472,15 +2574,15 @@ final class AgentChatModel {
                     turns = nil
                     turnsKey = nil
                 }
-                miss = SessionMiss(json?["error"]?["detail"])
+                miss = decoded.miss
                 phase = .unavailable(code)
                 return true
             }
-            guard let raw = json?["page"], let page = HerdrChatPage(raw) else {
+            guard let raw = decoded.rawPage, let page = decoded.page else {
                 if items.isEmpty { phase = .failed(String(localized: "The computer answered with HTTP \(r.status).")) }
                 return true
             }
-            let incomingSession = json?["session_id"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+            let incomingSession = decoded.incomingSession
             let sessionChanged = incomingSession != nil && session != nil && session != incomingSession
             let shrank = end > 0 && page.end < end
             // A `since=` request asks for a delta after `end`, never a full
@@ -2534,14 +2636,14 @@ final class AgentChatModel {
                 if items.count != before { appendCount += 1 }
                 end = max(end, page.end)
             }
-            setQueued(HerdrQueuedMessage.list(json?["queued"]))
-            settings = HerdrAgentSettings(json?["settings"])
+            setQueued(decoded.queued)
+            settings = decoded.settings
             phase = .ready
             missSince = nil
             // A `since=` response is only a delta (often empty when idle);
             // saving it would overwrite the cached full page with an empty one.
             if !resume || gap {
-                cache?.save(chat: raw, pane: paneID)
+                cache?.save(chat: raw, parsed: page, pane: paneID)
             }
             return true
         } catch {
@@ -2657,7 +2759,7 @@ final class AgentChatModel {
         loadingOlder = true
         defer { loadingOlder = false }
         let asked = generation
-        guard let r = try? await backend.get(chatPath(before: start, limit: limit)), let page = HerdrChatPage(r.json?["page"]) else { return }
+        guard let r = try? await backend.get(chatPath(before: start, limit: limit)), let page = await Self.decodePage(r.body) else { return }
         // The pane moved to another session meanwhile: this page is the old one's.
         guard asked == generation else { return }
         // Each id once: a row twice in a ForEach is undefined, and a page
@@ -2688,7 +2790,7 @@ final class AgentChatModel {
         var chunks: [[HerdrChatItem]] = []
         for _ in 0..<maxPages where cursor > 0 && !Task.isCancelled {
             guard let r = try? await backend.get(chatPath(before: cursor, limit: Self.seekPageLimit)),
-                  let page = HerdrChatPage(r.json?["page"]),
+                  let page = await Self.decodePage(r.body),
                   asked == generation
             else { break }
             let fresh = page.items.filter { seen.insert($0.id).inserted }

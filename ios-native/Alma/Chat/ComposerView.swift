@@ -39,12 +39,6 @@ struct ComposerView: View {
     @State private var attachError: String?
     @State private var promptOptimizer = PromptOptimizer()
     @State private var dropTargeted = false
-    /// What the + menu offers to paste. Read when the pasteboard changes or
-    /// the app comes back, not while building the menu: SwiftUI builds the
-    /// menu with the view, so a file copied in WeChat while Alma sat in the
-    /// background never showed Paste File (Discord: deentu).
-    @State private var pasteboardHasImages = false
-    @State private var pasteboardHasFilesNow = false
     /// Raised to ask the composer text view for the keyboard (`ChatComposerField`).
     /// Whether the field is actively being typed in comes directly from UIKit's
     /// `UITextViewDelegate` (`editing`), since `@FocusState` does not track a
@@ -195,11 +189,14 @@ struct ComposerView: View {
             showCamera = true
         })
         items.append(AttachMenuItem(title: String(localized: "Choose File"), image: "folder") { showFiles = true })
-        if pasteboardHasImages {
+        // AttachMenuButton invokes `items` inside `UIDeferredMenuElement.uncached`
+        // only when the user actually opens +, so inspecting UIPasteboard here
+        // is always fresh and never stalls conversation switches with XPC.
+        if ClipboardImagePaste.pasteboardHasImages() {
             items.append(AttachMenuItem(title: String(localized: "Paste Image"), image: "doc.on.clipboard",
                                         disabled: !hasVision, action: pasteImages))
         }
-        if pasteboardHasFilesNow {
+        if Self.pasteboardHasFiles {
             items.append(AttachMenuItem(title: String(localized: "Paste File"), image: "doc.on.clipboard", action: pasteFiles))
         }
         items.append(AttachMenuItem(title: String(localized: "Control Computer"), image: "display",
@@ -747,10 +744,12 @@ struct ComposerView: View {
             Self.keptAttachments[MacScope.key(draftKey, model.mac)] = attachments.isEmpty ? nil : attachments
         }
         .onAppear { if text.isEmpty, attachments.isEmpty, model.editing == nil { restoreDraft() } }
-        // The ring: asked again as the chat opens, the model changes or a reply ends.
+        // The ring: asked again once the chat finishes loading, the model changes, or a reply ends.
+        // Gating on `model.loaded` avoids firing a redundant `/context-usage` call on cached
+        // thread switches while the real `/api/threads/:id` page is still in flight.
         // Alma's own conversation too: its + menu says it beside the model (Discord: ian).
-        .task(id: !model.isGenerating ? "\(model.threadId)|\(modelID)|\(model.messages.count)" : "") {
-            guard !model.isGenerating, !modelID.isEmpty else { return }
+        .task(id: !model.isGenerating && model.loaded ? "\(model.threadId)|\(modelID)|\(model.messages.count)" : "") {
+            guard !model.isGenerating, model.loaded, !modelID.isEmpty else { return }
             await model.fetchContextUsage(model: modelID)
         }
         .background { if #unavailable(iOS 26) { Rectangle().fill(Theme.Personal.page).ignoresSafeArea() } }
@@ -847,7 +846,6 @@ struct ComposerView: View {
         }
         #endif
         .onAppear {
-            readPasteboard()
             // Speech ready before the field is held.
             Dictation.prewarm()
         }
@@ -899,8 +897,6 @@ struct ComposerView: View {
         .onChange(of: app.composerIntent) { _, _ in takeIntent() }
         .onAppear { takeShare() }
         .onChange(of: app.shareDraft) { _, _ in takeShare() }
-        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in readPasteboard() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in readPasteboard() }
         .task {
             #if DEBUG
             await runDebugStartupTask()
@@ -992,10 +988,6 @@ struct ComposerView: View {
         UIPasteboard.general.types.contains(where: isFileType)
     }
 
-    private func readPasteboard() {
-        pasteboardHasImages = ClipboardImagePaste.pasteboardHasImages()
-        pasteboardHasFilesNow = Self.pasteboardHasFiles
-    }
 
     /// A document's own type (PDF, docx, zip…), not the text, picture or link
     /// an app may put next to it.

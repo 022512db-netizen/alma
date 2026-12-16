@@ -334,4 +334,53 @@ final class MarkdownBoldMathTests: XCTestCase {
             XCTAssertGreaterThan(data.count, 5000)
         }
     }
+
+    // MARK: - Stack-overflow safety for deep inline trees (TestFlight 1.69)
+
+    func testDeepInlineParagraphsHeadingsAndCellsAreBoundedAndRenderSafely() throws {
+        // 1. 700-line paragraph with soft breaks: coalesced into 1 inline node.
+        let softBreakParagraph = (0..<700).map { "line\($0)" }.joined(separator: "\n")
+        XCTAssertTrue(MarkdownInlineImages.mightExceedInlineLimit(softBreakParagraph))
+        let softContent = MarkdownCache.content(softBreakParagraph, store: false)
+        let softPlain = softContent.renderPlainText()
+        XCTAssertTrue(softPlain.contains("line0"))
+        XCTAssertTrue(softPlain.contains("line699"))
+        XCTAssertFalse(MarkdownInlineImages.exceedsInlineLimit(softContent.renderHTML()))
+
+        // 2. 650 inline code spans in a single paragraph: split into <= maxInlineNodes chunks.
+        let codeSpans = (0..<650).map { "`tok\($0)`" }.joined(separator: " ")
+        let codeContent = MarkdownCache.content(codeSpans, store: false)
+        let codeHTML = codeContent.renderHTML()
+        XCTAssertFalse(MarkdownInlineImages.exceedsInlineLimit(codeHTML), "bounded HTML must stay below maxInlineNodes")
+        let codePlain = codeContent.renderPlainText()
+        XCTAssertTrue(codePlain.contains("tok0"))
+        XCTAssertTrue(codePlain.contains("tok649"))
+
+        // 3. 350 links with favicons (700+ inline nodes after WebLinks.decorate): bounded cleanly.
+        let links = (0..<350).map { "[l\($0)](https://example.com/\($0))" }.joined(separator: " ")
+        let linkContent = MarkdownCache.content(links, store: false)
+        XCTAssertFalse(MarkdownInlineImages.exceedsInlineLimit(linkContent.renderHTML()))
+
+        // 4. Giant heading preserves all text while staying bounded.
+        let bigHeading = "### " + (0..<400).map { "`h\($0)`" }.joined(separator: " ")
+        let headingContent = MarkdownCache.content(bigHeading, store: false)
+        XCTAssertFalse(MarkdownInlineImages.exceedsInlineLimit(headingContent.renderHTML()))
+        XCTAssertTrue(headingContent.renderPlainText().contains("h399"))
+
+        // 5. Actually lay out and draw in SwiftUI on the main thread (previously overflowed 1 MB stack).
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: VStack {
+            Markdown(softContent)
+            Markdown(codeContent)
+            Markdown(linkContent)
+            Markdown(headingContent)
+        })
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        _ = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+    }
 }
