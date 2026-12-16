@@ -42,10 +42,13 @@ class AgentCache(val dir: File) {
         if (f.exists()) JsonValue.parse(f.readBytes()) else null
     }.getOrNull()
 
+    /** Encoded on the IO executor, never on the caller's thread: every herdr
+     *  snapshot and delta lands here from the main thread, and a computer with
+     *  dozens of panes made each one a synchronous encode of the full snapshot. */
     private fun write(value: JsonValue, name: String) {
-        val data = value.encoded()
         io.execute {
             runCatching {
+                val data = value.encoded()
                 dir.mkdirs()
                 // Atomic: a half-written file must never be read back.
                 val tmp = File(dir, "$name.tmp")

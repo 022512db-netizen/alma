@@ -444,11 +444,14 @@ final class AgentsModel {
                 socket = s
                 rawSnapshot = nil
                 for await m in s.messages {
-                    guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
+                    guard case .text(let text) = m else { continue }
+                    let prevRaw = rawSnapshot
+                    let prevSeq = snapshotSeq
+                    guard let decoded = await Self.decodeSocketMessage(text, prevRaw: prevRaw, prevSeq: prevSeq) else { continue }
                     delay = 1
                     heard = true
                     linkUp()
-                    if !apply(json) {
+                    if !applyDecoded(decoded) {
                         // Out of step: a new socket starts with a whole snapshot.
                         await s.close()
                         break
@@ -559,8 +562,51 @@ final class AgentsModel {
         return true
     }
 
-    private func take(_ raw: JSONValue) {
-        let snap = HerdrSnapshot(raw)
+    private enum DecodedMessage: Sendable {
+        case snapshot(raw: JSONValue, seq: Double, snap: HerdrSnapshot)
+        case deltaMismatch
+        case other(JSONValue)
+    }
+
+    /// Parses JSON, applies `snapshot_delta`, and builds the indexed `HerdrSnapshot`
+    /// off the main actor so incoming `/ws/herdr` traffic never stalls UI switches.
+    nonisolated private static func decodeSocketMessage(_ text: String, prevRaw: JSONValue?, prevSeq: Double) async -> DecodedMessage? {
+        await Task.detached(priority: .userInitiated) {
+            guard let json = JSONValue.parse(text) else { return nil }
+            switch json["type"]?.string {
+            case "snapshot":
+                let raw = json["snapshot"] ?? .null
+                let seq = json["seq"]?.double ?? 0
+                return .snapshot(raw: raw, seq: seq, snap: HerdrSnapshot(raw))
+            case "snapshot_delta":
+                guard let seq = json["seq"]?.double, seq == prevSeq + 1, let prevRaw,
+                      let raw = HerdrSnapshotDelta.apply(json, to: prevRaw) else {
+                    return .deltaMismatch
+                }
+                return .snapshot(raw: raw, seq: seq, snap: HerdrSnapshot(raw))
+            default:
+                return .other(json)
+            }
+        }.value
+    }
+
+    private func applyDecoded(_ decoded: DecodedMessage) -> Bool {
+        switch decoded {
+        case .snapshot(let raw, let seq, let snap):
+            rawSnapshot = raw
+            snapshotSeq = seq
+            take(raw, prebuilt: snap)
+            return true
+        case .deltaMismatch:
+            rawSnapshot = nil
+            return false
+        case .other(let json):
+            return apply(json)
+        }
+    }
+
+    private func take(_ raw: JSONValue, prebuilt: HerdrSnapshot? = nil) {
+        let snap = prebuilt ?? HerdrSnapshot(raw)
         if snap != snapshot || !live {
             let livePanes = Set(snap.panes.map(\.id))
             if livePanes != Set(snapshot.panes.map(\.id)) || !live {

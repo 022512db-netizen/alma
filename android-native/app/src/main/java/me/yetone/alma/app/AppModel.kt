@@ -627,6 +627,14 @@ class AppModel {
     /** The API client of the computer whose boards are shown ([BoardStore.computer]). */
     val boardsApi: AlmaApi? get() = api(boards.computer)
 
+    /** Whether any connected computer has an agent waiting on user input,
+     *  without allocating an [AgentFleet] or merging snapshots. */
+    val anyAgentBlocked: Boolean
+        get() {
+            if (agents?.snapshot?.anyBlocked == true) return true
+            return peerAgents.values.any { it.available != false && it.snapshot.anyBlocked }
+        }
+
     /** The computers the agents page lists, the one on screen first: every
      *  paired one, or only [only]. Null while nothing is connected. */
     fun agentFleet(only: String? = null): me.yetone.alma.agents.AgentFleet? {

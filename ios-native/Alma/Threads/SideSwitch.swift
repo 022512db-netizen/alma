@@ -84,31 +84,101 @@ struct SidebarSettingsButton: View {
 /// Alma | herdr | Remote Desktop, each with its icon as on the desktop's
 /// switch (hds_toggle.go: the app icon, herdr's ram, a monitor; Discord:
 /// Alex). The side shown stays picked; picking another hands it to
-/// `pick`, which goes there.
+/// `pick`, which goes there. Supports both tap and 1:1 finger-tracking drag
+/// across segments, with an optional live Alma↔herdr progress callback.
 struct SideSwitch: View {
     let side: SidebarSide
     /// herdr is set up on the computer.
     var herdr = true
+    /// Live drag progress between Alma (0) and herdr (1) while dragging; nil when idle.
+    var onDragProgress: ((CGFloat?) -> Void)? = nil
     let pick: (SidebarSide) -> Void
+
+    @State private var dragThumbX: CGFloat? = nil
+    @State private var hoveredIndex: Int? = nil
 
     private var sides: [SidebarSide] {
         herdr || side == .herdr ? [.alma, .herdr, .screen] : [.alma, .screen]
     }
 
+    private var activeIndex: Int {
+        sides.firstIndex(of: side) ?? 0
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(sides, id: \.self) { s in segment(s) }
+        let items = sides
+        let count = max(1, items.count)
+        let currentIdx = activeIndex
+        GeometryReader { geo in
+            let inset: CGFloat = 2
+            let innerW = max(1, geo.size.width - inset * 2)
+            let segW = innerW / CGFloat(count)
+            let maxX = innerW - segW
+            let restingX = CGFloat(currentIdx) * segW
+            let thumbX = min(max(dragThumbX ?? restingX, 0), maxX)
+            let highlightedIdx = hoveredIndex ?? currentIdx
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color(.tertiarySystemFill))
+
+                // Sliding raised pill thumb: tracks the finger 1:1 during drag,
+                // springs smoothly on tap or release.
+                Capsule()
+                    .fill(Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray2 : .white }))
+                    .shadow(color: .black.opacity(dragThumbX != nil ? 0.14 : 0.08), radius: dragThumbX != nil ? 4 : 2, y: 1)
+                    .frame(width: segW, height: geo.size.height - inset * 2)
+                    .scaleEffect(dragThumbX != nil ? 1.03 : 1.0)
+                    .offset(x: inset + thumbX)
+                    .animation(dragThumbX == nil ? Motion.snappy : nil, value: currentIdx)
+                    .animation(.easeOut(duration: 0.12), value: dragThumbX != nil)
+
+                HStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element) { idx, s in
+                        segment(s, highlighted: idx == highlightedIdx, selected: s == side)
+                    }
+                }
+                .padding(inset)
+            }
+            .contentShape(Capsule())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8, coordinateSpace: .local)
+                    .onChanged { value in
+                        let rawX = value.location.x - inset - segW / 2
+                        let clampedX = min(max(rawX, 0), maxX)
+                        dragThumbX = clampedX
+                        let idx = min(max(Int((value.location.x - inset) / segW), 0), count - 1)
+                        if hoveredIndex != idx {
+                            hoveredIndex = idx
+                            Haptics.selection()
+                        }
+                        if items.contains(.herdr), segW > 0 {
+                            let p = min(max(clampedX / segW, 0), 1)
+                            onDragProgress?(p)
+                        }
+                    }
+                    .onEnded { value in
+                        let idx = min(max(Int((value.location.x - inset) / segW), 0), count - 1)
+                        let target = items[idx]
+                        withAnimation(Motion.snappy) {
+                            dragThumbX = nil
+                            hoveredIndex = nil
+                        }
+                        onDragProgress?(nil)
+                        if target != side {
+                            pick(target)
+                        }
+                    }
+            )
         }
-        .padding(2)
-        .background(Color(.tertiarySystemFill), in: Capsule())
+        .frame(height: 32)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sidebarSideSwitch")
     }
 
-    private func segment(_ s: SidebarSide) -> some View {
-        let on = s == side
-        return Button {
-            guard !on else { return }
+    private func segment(_ s: SidebarSide, highlighted: Bool, selected: Bool) -> some View {
+        Button {
+            guard !selected else { return }
             Haptics.selection()
             pick(s)
         } label: {
@@ -116,22 +186,15 @@ struct SideSwitch: View {
                 icon(s)
                 Text(title(s)).lineLimit(1)
             }
-            .font(.footnote.weight(on ? .semibold : .medium))
-            .foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .font(.footnote.weight(highlighted ? .semibold : .medium))
+            .foregroundStyle(highlighted ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             .frame(maxWidth: .infinity)
             .frame(height: 28)
-            .background {
-                if on {
-                    Capsule()
-                        .fill(Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray2 : .white }))
-                        .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
-                }
-            }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title(s)))
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("side.\(s)")
     }
 

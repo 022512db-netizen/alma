@@ -144,7 +144,11 @@ struct AgentFleet {
 
     /// Every listed computer's workspaces, tabs and panes, in the members'
     /// order. Merged on each read: a page reads it once per update.
-    var snapshot: HerdrSnapshot { .merged(members.map { ($0.scope, $0.model.snapshot) }).without(mirrored) }
+    /// Single local computer fast path avoids allocating arrays or checking mirrors.
+    var snapshot: HerdrSnapshot {
+        if members.count == 1, members[0].scope == nil { return members[0].model.snapshot }
+        return .merged(members.map { ($0.scope, $0.model.snapshot) }).without(mirrored)
+    }
 
     /// Panes another listed computer serves as its own, by the ids the list
     /// knows (X: @Orz_C). Computers whose Herdr Cores are connected to each

@@ -354,12 +354,15 @@ internal fun AgentListPage(
     /** False where the page stands in for the one below it (herdr over a
      *  phone's chats): its switch goes back, not a chevron. */
     back: Boolean = true,
+    /** True when embedded inside `ThreadsView`'s kept-alive phone dual-pane
+     *  host: the host provides the shared `NavBar` and `SideSwitch` above. */
+    embedded: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
-    val top = navBarHeight()
+    val top = if (embedded) 0.dp else navBarHeight()
     Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
         PullToRefreshBox(
             isRefreshing = refreshing,
@@ -381,7 +384,7 @@ internal fun AgentListPage(
                 Modifier.fillMaxSize().glassSource(),
                 state = state,
                 contentPadding = PaddingValues(
-                    top = top + 8.dp,
+                    top = if (embedded) 0.dp else top + 8.dp,
                     // With the keyboard up the search field rides on it, and
                     // so must the list's end: rows under the keyboard could
                     // not be scrolled up into sight (X: @Orz_C).
@@ -393,18 +396,20 @@ internal fun AgentListPage(
         }
         Box(Modifier.fillMaxSize().padding(top = top), contentAlignment = Alignment.Center, content = overlay)
         bottomBar?.invoke(this)
-        NavBar(
-            title = titleContent ?: { NavTitle(title) },
-            leading = {
-                if (back && nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
-                SidebarBackButton()
-                SidebarHideButton()
-            },
-            trailing = trailing,
-            // iOS 26's soft scroll edge: rows washing out and blurring under
-            // the bar, not running into its title and buttons.
-            scrollEdge = Theme.Surface.background,
-        )
+        if (!embedded) {
+            NavBar(
+                title = titleContent ?: { NavTitle(title) },
+                leading = {
+                    if (back && nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
+                    SidebarBackButton()
+                    SidebarHideButton()
+                },
+                trailing = trailing,
+                // iOS 26's soft scroll edge: rows washing out and blurring under
+                // the bar, not running into its title and buttons.
+                scrollEdge = Theme.Surface.background,
+            )
+        }
     }
 }
 

@@ -606,11 +606,15 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                 try {
                     for (m in s.messages) {
                         val text = (m as? SocketMessage.Text)?.text ?: continue
-                        val json = JsonValue.parse(text) ?: continue
+                        val prevRaw = rawSnapshot
+                        val prevSeq = snapshotSeq
+                        val decoded = withContext(Dispatchers.Default) {
+                            decodeSocketMessage(text, prevRaw, prevSeq)
+                        } ?: continue
                         wait = 1.0
                         heard = true
                         linkUp()
-                        if (!apply(json)) {
+                        if (!applyDecoded(decoded)) {
                             // Out of step: a new socket starts with a whole snapshot.
                             s.close()
                             break
@@ -705,8 +709,48 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         return true
     }
 
-    private fun take(raw: JsonValue) {
-        val snap = HerdrSnapshot.from(raw)
+    private sealed class DecodedMessage {
+        class Snapshot(val raw: JsonValue, val seq: Double, val snap: HerdrSnapshot) : DecodedMessage()
+        object DeltaMismatch : DecodedMessage()
+        class Other(val json: JsonValue) : DecodedMessage()
+    }
+
+    /** Parses JSON, applies `snapshot_delta`, and constructs `HerdrSnapshot`
+     *  off the main thread so incoming `/ws/herdr` traffic never drops UI frames. */
+    private fun decodeSocketMessage(text: String, prevRaw: JsonValue?, prevSeq: Double): DecodedMessage? {
+        val j = JsonValue.parse(text) ?: return null
+        return when (j["type"]?.string) {
+            "snapshot" -> {
+                val raw = j["snapshot"] ?: JsonValue.Null
+                val seq = j["seq"]?.double ?: 0.0
+                DecodedMessage.Snapshot(raw, seq, HerdrSnapshot.from(raw))
+            }
+            "snapshot_delta" -> {
+                val seq = j["seq"]?.double
+                val raw = if (seq != null && seq == prevSeq + 1 && prevRaw != null) HerdrSnapshotDelta.apply(j, prevRaw) else null
+                if (raw == null) DecodedMessage.DeltaMismatch
+                else DecodedMessage.Snapshot(raw, seq!!, HerdrSnapshot.from(raw))
+            }
+            else -> DecodedMessage.Other(j)
+        }
+    }
+
+    private fun applyDecoded(decoded: DecodedMessage): Boolean = when (decoded) {
+        is DecodedMessage.Snapshot -> {
+            rawSnapshot = decoded.raw
+            snapshotSeq = decoded.seq
+            take(decoded.raw, prebuilt = decoded.snap)
+            true
+        }
+        DecodedMessage.DeltaMismatch -> {
+            rawSnapshot = null
+            false
+        }
+        is DecodedMessage.Other -> apply(decoded.json)
+    }
+
+    private fun take(raw: JsonValue, prebuilt: HerdrSnapshot? = null) {
+        val snap = prebuilt ?: HerdrSnapshot.from(raw)
         if (snap != snapshot || !live) {
             if (snap.panes.map { it.id }.toSet() != snapshot.panes.map { it.id }.toSet() || !live) {
                 cache?.prune(snap.panes.map { it.id }.toSet())

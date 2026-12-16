@@ -169,9 +169,9 @@ fun NavStack(
             val top = layers.size - 1
             // The top page's side: +1 in from the trailing edge, -1 from the leading.
             val side = if (top > 0 && layers[top]?.let(leading) == true) -1f else 1f
+            val shadowPx = with(LocalDensity.current) { 16.dp.toPx() }
             layers.forEachIndexed { i, id ->
                 key(id ?: "\u0000root") {
-                    val p = progress.value
                     val visible = i >= top - 1
                     Box(
                         Modifier.fillMaxSize()
@@ -189,22 +189,37 @@ fun NavStack(
                                     path.set(target)
                                 } else Modifier
                             )
+                            // All transition progress reads live in graphicsLayer and
+                            // drawWithContent so NavStack never recomposes pages during
+                            // pushes, pops, or 1:1 swipe-back drags.
                             .graphicsLayer {
+                                val p = progress.value
                                 alpha = if (visible) 1f else 0f
                                 translationX = when (i) {
                                     top -> if (top == 0) 0f else side * (1f - p) * width
                                     top - 1 -> -side * p * width * 0.3f
                                     else -> 0f
                                 }
+                                shadowElevation = if (i == top && top > 0 && dark && p < 1f) shadowPx else 0f
                             }
-                            // The page coming in: a shadow in dark; light casts
-                            // none (Magpie), a --line hairline at its edge.
                             .then(
-                                if (i != top || top == 0) Modifier
-                                else if (dark) Modifier.shadow(if (p < 1f) 16.dp else 0.dp)
-                                else Modifier.drawWithContent {
-                                    drawContent()
-                                    if (progress.value < 1f) drawRect(edge, topLeft = androidx.compose.ui.geometry.Offset(if (side < 0f) size.width - 1f else 0f, 0f), size = androidx.compose.ui.geometry.Size(1f, size.height))
+                                when {
+                                    i == top && top > 0 && !dark -> Modifier.drawWithContent {
+                                        drawContent()
+                                        if (progress.value < 1f) {
+                                            drawRect(
+                                                edge,
+                                                topLeft = androidx.compose.ui.geometry.Offset(if (side < 0f) size.width - 1f else 0f, 0f),
+                                                size = androidx.compose.ui.geometry.Size(1f, size.height),
+                                            )
+                                        }
+                                    }
+                                    i == top - 1 -> Modifier.drawWithContent {
+                                        drawContent()
+                                        val p = progress.value
+                                        if (p > 0f) drawRect(Color.Black.copy(alpha = 0.1f * p))
+                                    }
+                                    else -> Modifier
                                 },
                             )
                             .background(background),
@@ -218,9 +233,6 @@ fun NavStack(
                         } else {
                             val own = remember { dev.chrisbanes.haze.HazeState() }
                             CompositionLocalProvider(LocalHaze provides own) { if (id == null) root() else page(id) }
-                        }
-                        if (i == top - 1 && p > 0f) {
-                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.1f * p)))
                         }
                     }
                 }
@@ -265,7 +277,7 @@ private fun Modifier.contentPopGesture(
             }
             change.consume()
             dx = max(0f, total.x - slop)
-            scope.launch { progress.snapTo(1f - dx / width) }
+            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { progress.snapTo(1f - dx / width) }
         }
         if (!dragging) return@awaitEachGesture
         val v = tracker.calculateVelocity().x * side

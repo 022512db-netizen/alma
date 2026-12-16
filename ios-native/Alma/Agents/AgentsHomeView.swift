@@ -92,10 +92,72 @@ extension EnvironmentValues {
     @Entry var herdrComputer: String?
 }
 
+/// Navigation bar title, back-button suppression, and top side-switch chrome
+/// applied only when `AgentsHomeView` is pushed as its own page rather than
+/// embedded inside `ThreadsView`'s kept-alive phone dual-pane host.
+private struct AgentsStandaloneChrome<TitleMenu: View, PageHeader: View, SwitchBar: View>: ViewModifier {
+    let standalone: Bool
+    let title: String
+    let menuShown: Bool
+    let inHeading: Bool
+    let headingGone: Bool
+    let mark: String?
+    let subtitle: String?
+    let backHidden: Bool
+    let headerInPage: Bool
+    let showTopSideSwitch: Bool
+    @ViewBuilder let titleMenu: () -> TitleMenu
+    @ViewBuilder let pageHeader: () -> PageHeader
+    @ViewBuilder let sideSwitch: () -> SwitchBar
+
+    func body(content: Content) -> some View {
+        if standalone {
+            content
+                .routeTitle(title, menuShown: menuShown, inHeading: inHeading, headingGone: headingGone, mark: mark, subtitle: subtitle) {
+                    titleMenu()
+                }
+                .navigationBarBackButtonHidden(backHidden)
+                .navigationBarTitleDisplayMode(.inline)
+                .headerInPage(headerInPage) { pageHeader() }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if showTopSideSwitch {
+                        sideSwitch()
+                            .padding(.horizontal, Theme.Spacing.gutter)
+                            .padding(.top, 2)
+                            .padding(.bottom, 6)
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// Non-observable snapshot holder so an off-screen kept-alive `AgentsHomeView`
+/// stops tracking `@Observable` herdr updates while hidden (0% background CPU)
+/// and still renders its last laid-out list instantaneously on switch.
+@MainActor
+private final class AgentsFrozenState {
+    var snapshot: HerdrSnapshot = .empty
+    var urgent: [HerdrPane] = []
+    var seeded = false
+}
+
 struct AgentsHomeView: View {
     /// Pins the page to one workspace: the page a space opens.
     var workspaceID: String? = nil
+    /// Embedded beside Alma's chats in the phone's kept-alive dual-pane host
+    /// (shares the host's header and `SideSwitch` so switching never tears down).
+    var embeddedInPhoneHost: Bool = false
+    /// False while kept alive off-screen on the Alma side: pauses live snapshot
+    /// observation and background timers until switched back.
+    var isActive: Bool = true
+    /// Whether this embedded view owns the bottom toolbar (prevents duplicate
+    /// bottom bar items during interactive drag between Alma and herdr).
+    var showToolbar: Bool = true
     @AppEnvironment private var app
+    @State private var frozen = AgentsFrozenState()
+    @State private var seedTick = 0
     @Environment(\.agentSidebarSelection) private var sidebarSelection
     /// Padding inside the header's rows: the sidebar clears its insets and
     /// pads its own; a phone already sits at the list's margin.
@@ -216,7 +278,7 @@ struct AgentsHomeView: View {
     /// computer's name on top, the switch, the search field once the list
     /// is pulled down, Settings and More at the foot on the left, a new tab
     /// on the right.
-    private var asSide: Bool { sidePick != nil && workspaceID == nil && sidebarSelection == nil }
+    private var asSide: Bool { embeddedInPhoneHost || (sidePick != nil && workspaceID == nil && sidebarSelection == nil) }
     @State private var sideSearchShown = false
     @State private var searchCollapse = BandCollapse(room: ThreadsView.searchRoom)
     @FocusState private var sideSearchFocused: Bool
@@ -241,15 +303,28 @@ struct AgentsHomeView: View {
     @State private var query = ""
 
     var body: some View {
-        let agents = fleet
-        let snapshot = agents?.snapshot ?? .empty
-        // Questions first, then agents that quit, then finished agents.
-        let mine = (agents?.needsYou ?? []).filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
+        let _ = seedTick
+        let active = isActive
+        let agents = active ? fleet : nil
+        let snapshot: HerdrSnapshot = {
+            guard active else { return frozen.snapshot }
+            let s = agents?.snapshot ?? .empty
+            frozen.snapshot = s
+            frozen.seeded = true
+            return s
+        }()
         // A pinned chat stays in Pinned, whatever its agent is doing, and
         // is under Needs You as well while it waits on you. One put off
         // until later waits in Later.
         let later = later
-        let urgent = mine.filter { later[$0.tabID] == nil }
+        // Questions first, then agents that quit, then finished agents.
+        let urgent: [HerdrPane] = {
+            guard active else { return frozen.urgent }
+            let mine = (agents?.needsYou ?? []).filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
+            let u = mine.filter { later[$0.tabID] == nil }
+            frozen.urgent = u
+            return u
+        }()
         let hits = AgentSearch.terms(query).isEmpty ? nil : searchHits(snapshot, urgent: urgent)
         scrollingList(agents: agents, snapshot: snapshot, urgent: urgent, later: later, hits: hits)
         // A long press opens a row's menu, so dragging waits for Reorder.
@@ -257,13 +332,11 @@ struct AgentsHomeView: View {
         .scrollContentBackground(.hidden)
         // In an iPad's sidebar the system's glass panel is the background.
         .background { if sidebarSelection == nil { Theme.Surface.background.ignoresSafeArea() } }
-        .animation(Motion.snappy, value: snapshot)
         .animation(Motion.snappy, value: starting)
         .animation(Motion.snappy, value: selected)
         .animation(Motion.snappy, value: chatSort)
         .animation(Motion.snappy, value: spaceSort)
         .animation(Motion.snappy, value: byWorkspace)
-        .animation(Motion.snappy, value: agents?.pinned)
         .onChange(of: sidebarSelection?.wrappedValue, initial: true) { _, route in
             pin = route.flatMap { pinned(route: $0, snapshot: snapshot, urgent: urgent) }
         }
@@ -276,7 +349,7 @@ struct AgentsHomeView: View {
         // The pins the phone kept itself go up to a Mac that keeps them,
         // once, unless it has some already.
         .onChange(of: agents?.here?.model.pinned, initial: true) { _, pins in
-            guard let here = agents?.here?.model, let pins, !pinnedRaw.isEmpty, !pinsMoving else { return }
+            guard active, let here = agents?.here?.model, let pins, !pinnedRaw.isEmpty, !pinsMoving else { return }
             guard pins.isEmpty else { pinnedRaw = ""; return }
             // Tried once while the list is up; kept here until the Mac has them.
             pinsMoving = true
@@ -284,87 +357,101 @@ struct AgentsHomeView: View {
             Task { if (try? await here.setPins(old)) != nil { pinnedRaw = "" } }
         }
         .onChange(of: agents?.here?.model.pinnedWorkspaces, initial: true) { _, pins in
-            guard let here = agents?.here?.model, let pins, !pinnedWorkspacesRaw.isEmpty, !wsPinsMoving else { return }
+            guard active, let here = agents?.here?.model, let pins, !pinnedWorkspacesRaw.isEmpty, !wsPinsMoving else { return }
             guard pins.isEmpty else { pinnedWorkspacesRaw = ""; return }
             wsPinsMoving = true
             let old = pinnedWorkspacesRaw.split(separator: "\n").map(String.init)
             Task { if (try? await here.setWorkspacePins(old)) != nil { pinnedWorkspacesRaw = "" } }
         }
         .onChange(of: snapshot, initial: true) { _, snap in
-            guard let agents, !laterRaw.isEmpty else { return }
+            guard active, let agents, !laterRaw.isEmpty else { return }
             // A chat goes only by its own computer's word: one not
             // answering, or not listed, keeps its chats put off.
             let kept = laterUntil.filter { $0.value > .now && (snap.tab($0.key) != nil || !agents.isLive($0.key)) }
             if kept != laterUntil { laterUntil = kept }
         }
+        // Seed the frozen snapshot once when pre-warmed off-screen so the very
+        // first Alma -> herdr switch already has real rows laid out at 0ms.
         .task {
+            guard !isActive, !frozen.seeded, let a = fleet else { return }
+            let s = a.snapshot
+            let mine = a.needsYou.filter { pane in current(s).map { $0.id == pane.workspaceID } ?? true }
+            let l = later
+            frozen.snapshot = s
+            frozen.urgent = mine.filter { l[$0.tabID] == nil }
+            frozen.seeded = true
+            seedTick &+= 1
+        }
+        .task(id: isActive) {
+            guard isActive else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 clock = .now
             }
         }
-        .sensoryFeedback(trigger: (agents?.needsYou ?? []).map(\.id)) { old, new in
-            Set(new).isSubset(of: Set(old)) ? nil : .warning
+        .sensoryFeedback(trigger: active ? (agents?.needsYou ?? []).map(\.id) : []) { old, new in
+            guard active else { return nil }
+            return Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
-        // The title switches the space, so one far along the bar is a tap away.
-        .routeTitle(asSide ? deviceTitle : title(snapshot), menuShown: asSide || menuShown(snapshot), inHeading: heading, headingGone: headingGone,
-                    mark: asSide ? nil : "HerdrMark", subtitle: linkNote(agents, snapshot)) {
-            titleMenu(snapshot)
-        }
-        // The switch goes back to the chats, as it goes here.
-        .navigationBarBackButtonHidden(asSide && !headerInPage)
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(AgentsStandaloneChrome(
+            standalone: !embeddedInPhoneHost,
+            title: asSide ? deviceTitle : title(snapshot),
+            menuShown: asSide || menuShown(snapshot),
+            inHeading: heading,
+            headingGone: headingGone,
+            mark: asSide ? nil : "HerdrMark",
+            subtitle: linkNote(agents, snapshot),
+            backHidden: asSide && !headerInPage,
+            headerInPage: headerInPage,
+            showTopSideSwitch: !headerInPage && sidePick != nil,
+            titleMenu: { titleMenu(snapshot) },
+            pageHeader: {
+                VStack(spacing: 8) {
+                    pageHeader(snapshot, agents)
+                    sideSwitch(agents)
+                }
+            },
+            sideSwitch: { sideSwitch(agents) }
+        ))
         .toolbar {
-            if editMode.isEditing {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { withAnimation(Motion.snappy) { editMode = .inactive } }
-                }
-            } else if asSide {
-                // Where the chats' list has its Settings and new chat.
-                ToolbarItem(placement: .bottomBar) {
-                    HStack(spacing: 4) {
-                        if let sideSettings { SidebarSettingsButton(settings: sideSettings) }
-                        Menu { moreItems(snapshot, agents) } label: {
-                            Image(systemName: "ellipsis")
-                                .frame(width: 36, height: 36)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("More")
-                        .accessibilityIdentifier("herdrMore")
+            if !embeddedInPhoneHost || showToolbar {
+                if editMode.isEditing {
+                    ToolbarItem(placement: embeddedInPhoneHost && headerInPage ? .bottomBar : .confirmationAction) {
+                        Button("Done") { withAnimation(Motion.snappy) { editMode = .inactive } }
                     }
-                    .font(.system(size: 17, weight: .medium))
-                }
-                if #available(iOS 26.0, *) {
-                    ToolbarSpacer(.flexible, placement: .bottomBar)
+                } else if asSide {
+                    // Where the chats' list has its Settings and new chat.
+                    ToolbarItem(placement: .bottomBar) {
+                        HStack(spacing: 4) {
+                            if let sideSettings { SidebarSettingsButton(settings: sideSettings) }
+                            Menu { moreItems(snapshot, agents) } label: {
+                                Image(systemName: "ellipsis")
+                                    .frame(width: 36, height: 36)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("More")
+                            .accessibilityIdentifier("herdrMore")
+                        }
+                        .font(.system(size: 17, weight: .medium))
+                    }
+                    if #available(iOS 26.0, *) {
+                        ToolbarSpacer(.flexible, placement: .bottomBar)
+                    } else {
+                        ToolbarItem(placement: .bottomBar) { Spacer() }
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        newTabButton(snapshot, glyph: "square.and.pencil")
+                            .accessibilityIdentifier("herdrNewTab")
+                            .task { await fleet?.loadAgents() }
+                    }
                 } else {
-                    ToolbarItem(placement: .bottomBar) { Spacer() }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        // The indexes and the rarer action live here, out of the
+                        // way of the conversations.
+                        Menu("More", systemImage: "ellipsis") { moreItems(snapshot, agents) }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot).task { await fleet?.loadAgents() } }
                 }
-                ToolbarItem(placement: .bottomBar) {
-                    newTabButton(snapshot, glyph: "square.and.pencil")
-                        .accessibilityIdentifier("herdrNewTab")
-                        .task { await fleet?.loadAgents() }
-                }
-            } else {
-                ToolbarItem(placement: .topBarTrailing) {
-                    // The indexes and the rarer action live here, out of the
-                    // way of the conversations.
-                    Menu("More", systemImage: "ellipsis") { moreItems(snapshot, agents) }
-                }
-                ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot).task { await fleet?.loadAgents() } }
-            }
-        }
-        .headerInPage(headerInPage) {
-            VStack(spacing: 8) {
-                pageHeader(snapshot, agents)
-                sideSwitch(agents)
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if !headerInPage, sidePick != nil {
-                sideSwitch(agents)
-                    .padding(.horizontal, Theme.Spacing.gutter)
-                    .padding(.top, 2)
-                    .padding(.bottom, 6)
             }
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
@@ -376,13 +463,17 @@ struct AgentsHomeView: View {
             RailProbe(rail: $rail)
             // Whether the computer shown has boards, for the Boards row and
             // the menu's.
-            if workspaceID == nil {
+            if workspaceID == nil, active {
                 BoardsProbe(computer: boardsComputer, linkUp: fleet?.primary?.model.connected == true)
             }
         }
         // Whether this computer has squads, for the Legion row.
-        .task(id: "\(app.connectionGeneration)|\(app.legionTick)|\(workspaceID ?? "")|\(boardsComputer ?? "")") {
-            guard workspaceID == nil, boardsComputer == nil, let b = app.backend(on: nil) else { legionSquads = nil; return }
+        .task(id: "\(active)|\(app.connectionGeneration)|\(app.legionTick)|\(workspaceID ?? "")|\(boardsComputer ?? "")") {
+            guard active, workspaceID == nil, boardsComputer == nil, let b = app.backend(on: nil) else {
+                if !active { return }
+                legionSquads = nil
+                return
+            }
             if let squads = try? await LegionAPI(backend: b).squads() { legionSquads = squads.count }
         }
         #if DEBUG

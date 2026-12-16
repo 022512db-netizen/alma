@@ -8,9 +8,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.CoroutineStart
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
@@ -133,6 +136,13 @@ fun ThreadsView(app: AppModel) {
     var foldersOf by remember { mutableStateOf<String?>(null) }
     // The computer's screen, in a sheet (3777afab: Control Computer beside Settings).
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
+    // Kept-alive phone dual-pane host (Alma chats | herdr agents): switching
+    // slides smoothly in graphicsLayer without pushing/popping or tearing down
+    // either list.
+    var phoneSide by remember { mutableStateOf(SidebarSide.Alma) }
+    var herdrWarmed by remember { mutableStateOf(false) }
+    var draggingSide by remember { mutableStateOf(false) }
+    val sideSlide = remember { Animatable(0f) }
     // Another computer picked while the chat list was open: its list, not
     // its home (this view is new for each computer). Discord: Been.
     LaunchedEffect(Unit) {
@@ -244,8 +254,15 @@ fun ThreadsView(app: AppModel) {
         // herdr's list itself (All Computers, from the device menu): as
         // the switch over the list opens it.
         if (id == AgentRoute.HOME) {
-            val target = agentsPath(path.ids, overList = personalHome)
-            if (path.ids != target) path.set(target)
+            if (!wide) {
+                herdrWarmed = true
+                phoneSide = SidebarSide.Herdr
+                val base = if (personalHome) listOf(me.yetone.alma.personal.PersonalRoute.THREADS) else emptyList()
+                if (path.ids != base) path.set(base)
+            } else {
+                val target = agentsPath(path.ids, overList = personalHome)
+                if (path.ids != target) path.set(target)
+            }
             return
         }
         val overAgents = id.startsWith(AgentRoute.PANE_PREFIX) || id == AgentRoute.SPACES || id == AgentRoute.ALL_AGENTS ||
@@ -278,8 +295,15 @@ fun ThreadsView(app: AppModel) {
                 app.composerIntent = p
             }
             me.yetone.alma.app.PendingShortcut.Action.Agents -> {
-                val target = agentsPath(path.ids, overList = personalHome)
-                if (path.ids != target) path.set(target)
+                if (!wide) {
+                    herdrWarmed = true
+                    phoneSide = SidebarSide.Herdr
+                    val base = if (personalHome) listOf(me.yetone.alma.personal.PersonalRoute.THREADS) else emptyList()
+                    if (path.ids != base) path.set(base)
+                } else {
+                    val target = agentsPath(path.ids, overList = personalHome)
+                    if (path.ids != target) path.set(target)
+                }
             }
         }
     }
@@ -298,14 +322,41 @@ fun ThreadsView(app: AppModel) {
             return@LaunchedEffect
         }
         val last = Defaults.string(me.yetone.alma.settings.LaunchPage.LAST_AGENT_KEY).orEmpty()
-        path.set(listOf(AgentRoute.HOME) + (if (last.isEmpty()) emptyList() else listOf(last)))
+        if (!wide) {
+            herdrWarmed = true
+            phoneSide = SidebarSide.Herdr
+            sideSlide.snapTo(1f)
+            val base = if (personalHome) listOf(me.yetone.alma.personal.PersonalRoute.THREADS) else emptyList()
+            path.set(base + (if (last.isEmpty()) emptyList() else listOf(last)))
+        } else {
+            path.set(listOf(AgentRoute.HOME) + (if (last.isEmpty()) emptyList() else listOf(last)))
+        }
     }
-    LaunchedEffect(path.ids) {
+    LaunchedEffect(path.ids, phoneSide) {
         val ids = path.ids
         val home = ids.indexOf(AgentRoute.HOME)
-        if (home < 0) return@LaunchedEffect
-        val last = ids.drop(home).lastOrNull { it.startsWith(AgentRoute.PANE_PREFIX) || it.startsWith(AgentRoute.TAB_PREFIX) } ?: ""
+        val last = when {
+            home >= 0 -> ids.drop(home).lastOrNull { it.startsWith(AgentRoute.PANE_PREFIX) || it.startsWith(AgentRoute.TAB_PREFIX) } ?: ""
+            !wide && phoneSide == SidebarSide.Herdr -> ids.lastOrNull { it.startsWith(AgentRoute.PANE_PREFIX) || it.startsWith(AgentRoute.TAB_PREFIX) } ?: ""
+            else -> return@LaunchedEffect
+        }
         Defaults.set(me.yetone.alma.settings.LaunchPage.LAST_AGENT_KEY, last)
+    }
+    // Animate the kept-alive Alma <-> herdr dual-pane slide smoothly on tap or
+    // drag release (runs strictly in graphicsLayer with zero recompositions).
+    LaunchedEffect(phoneSide, draggingSide) {
+        if (draggingSide) return@LaunchedEffect
+        val target = if (phoneSide == SidebarSide.Herdr) 1f else 0f
+        if (kotlin.math.abs(sideSlide.value - target) > 0.001f) {
+            sideSlide.animateTo(target, iosSpring(0.32, 1.0))
+        }
+    }
+    // Pre-warm the off-screen herdr list once after the chats list settles so
+    // even the very first Alma -> herdr switch is instantaneous.
+    LaunchedEffect(wide, app.agents?.available) {
+        if (wide || app.agents?.available != true || herdrWarmed) return@LaunchedEffect
+        delay(350)
+        herdrWarmed = true
     }
 
     // The list went off screen (a chat pushed over it on a phone, the agents
@@ -466,18 +517,31 @@ fun ThreadsView(app: AppModel) {
     var searchShown by remember { mutableStateOf(false) }
 
     /** Goes to a side of the switch over a phone's list (SideSwitch.kt):
-     *  herdr's list over the chats' (so Back returns to them, Discord:
-     *  tangcuyu), the chats, or the computer's screen. */
+     *  on a phone, smoothly slides between the kept-alive Alma and herdr lists
+     *  without pushing/popping or tearing down either list; on standalone
+     *  herdr routes, updates [path] as before. */
     fun pickSide(side: SidebarSide) {
         val list = me.yetone.alma.personal.PersonalRoute.THREADS
         when (side) {
             SidebarSide.Screen -> if (app.status.isOnline) desktop = ScreenLiveModel(app)
-            // In place, as iOS's (no animation): two sides of one page,
-            // not a page pushed over another (Discord: Alex).
-            SidebarSide.Herdr -> path.cut { set(agentsPath(ids, overList = personalHome)) }
-            SidebarSide.Alma -> path.cut {
-                if (ids.lastOrNull() == AgentRoute.HOME && ids.size >= 2 && ids[ids.size - 2] == list) pop()
-                else set(if (personalHome) listOf(list) else emptyList())
+            SidebarSide.Herdr -> {
+                if (!wide && path.ids.lastOrNull() != AgentRoute.HOME) {
+                    herdrWarmed = true
+                    phoneSide = SidebarSide.Herdr
+                    return
+                }
+                path.cut { set(agentsPath(ids, overList = personalHome)) }
+            }
+            SidebarSide.Alma -> {
+                if (!wide && path.ids.lastOrNull() != AgentRoute.HOME) {
+                    phoneSide = SidebarSide.Alma
+                    return
+                }
+                phoneSide = SidebarSide.Alma
+                path.cut {
+                    if (ids.lastOrNull() == AgentRoute.HOME && ids.size >= 2 && ids[ids.size - 2] == list) pop()
+                    else set(if (personalHome) listOf(list) else emptyList())
+                }
             }
         }
     }
@@ -524,6 +588,9 @@ fun ThreadsView(app: AppModel) {
         },
     )
     androidx.activity.compose.BackHandler(enabled = picking != null) { picking = null }
+    androidx.activity.compose.BackHandler(enabled = !wide && path.isEmpty && phoneSide == SidebarSide.Herdr) {
+        phoneSide = SidebarSide.Alma
+    }
 
     /** The Projects layout's menu of projects to show. */
     @Composable
@@ -551,7 +618,8 @@ fun ThreadsView(app: AppModel) {
     val listColumn: @Composable () -> Unit = {
             // In a sidebar the panel behind is the background (iOS's sidebar glass).
             val sidebar = LocalInSidebar.current
-            Box(Modifier.fillMaxSize().then(if (sidebar) Modifier else Modifier.background(if (personalHome) Theme.Personal.page else Theme.Surface.background))) {
+            val onHerdrSide = !sidebar && phoneSide == SidebarSide.Herdr
+            Box(Modifier.fillMaxSize().then(if (sidebar) Modifier else Modifier.background(if (onHerdrSide) Theme.Surface.background else if (personalHome) Theme.Personal.page else Theme.Surface.background))) {
                 val pull = rememberPullToRefreshState()
                 val listState = rememberLazyListState()
                 Column(Modifier.fillMaxSize()) {
@@ -566,8 +634,21 @@ fun ThreadsView(app: AppModel) {
                         // A phone, as the desktop sidebar (Discord: Alex): Alma | herdr |
                         // Remote Desktop; the layout went to the foot.
                         Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SideSwitch(SidebarSide.Alma, Modifier.weight(1f), herdr = app.agents?.available == true) { pickSide(it) }
-                            if (layout == ThreadsLayout.Projects && projects.size > 1 && app.threads.isNotEmpty()) Box {
+                            SideSwitch(
+                                phoneSide,
+                                Modifier.weight(1f),
+                                herdr = app.agents?.available == true,
+                                onDragProgress = { p ->
+                                    if (p != null) {
+                                        if (!herdrWarmed) herdrWarmed = true
+                                        draggingSide = true
+                                        scope.launch(start = CoroutineStart.UNDISPATCHED) { sideSlide.snapTo(p) }
+                                    } else {
+                                        draggingSide = false
+                                    }
+                                },
+                            ) { pickSide(it) }
+                            if (phoneSide == SidebarSide.Alma && layout == ThreadsLayout.Projects && projects.size > 1 && app.threads.isNotEmpty()) Box {
                                 Box(Modifier.padding(start = 8.dp).size(31.dp).clip(CircleShape).pressable { Haptics.selection(); scopeMenu = true }
                                     .semantics { contentDescription = "Show Projects" }, contentAlignment = Alignment.Center) {
                                     Sym(if (projectScope.isEmpty()) "line.3.horizontal.decrease" else "line.3.horizontal.decrease.circle.fill",
@@ -596,7 +677,7 @@ fun ThreadsView(app: AppModel) {
                                 if (away && !hadFocus && query.isEmpty()) searchShown = false
                             }
                         }
-                        AnimatedVisibility(searchShown || searching, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                        AnimatedVisibility(phoneSide == SidebarSide.Alma && (searchShown || searching), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                             SearchField(query, { query = it }, height = 40.dp,
                                 onFocus = { f ->
                                     searchFocused = f
@@ -635,11 +716,12 @@ fun ThreadsView(app: AppModel) {
                             SpaceStrip(spacesNow, currentSpace?.id ?: "", gutter, pickSpace)
                         }
                     }
-                    AnimatedVisibility(refreshing, enter = fadeIn(), exit = fadeOut()) {
+                    AnimatedVisibility(refreshing && phoneSide == SidebarSide.Alma, enter = fadeIn(), exit = fadeOut()) {
                         Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
                             Spinner(SpinnerSize.small, Theme.Text.secondary)
                         }
                     }
+                    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                     PullToRefreshBox(
                         isRefreshing = false,
                         onRefresh = {
@@ -661,7 +743,13 @@ fun ThreadsView(app: AppModel) {
                         },
                         state = pull,
                         indicator = {},
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxSize().then(
+                            if (!sidebar) Modifier.graphicsLayer {
+                                val p = sideSlide.value
+                                translationX = -p * size.width
+                                alpha = 1f - p * 0.12f
+                            } else Modifier
+                        ),
                     ) {
                         LaunchedEffect(layout) {
                             if (placedLayout != layout) {
@@ -857,6 +945,25 @@ fun ThreadsView(app: AppModel) {
                             }
                         }
                     }
+                    val herdrActive = !sidebar && (phoneSide == SidebarSide.Herdr || draggingSide)
+                    if (!sidebar && (herdrWarmed || herdrActive)) {
+                        Box(
+                            Modifier.fillMaxSize().graphicsLayer {
+                                val p = sideSlide.value
+                                translationX = (1f - p) * size.width
+                                alpha = if (p <= 0.001f) 0f else 0.88f + 0.12f * p
+                            },
+                        ) {
+                            androidx.compose.runtime.CompositionLocalProvider(LocalSidePick provides { s -> pickSide(s) }) {
+                                me.yetone.alma.agents.AgentsHomeView(
+                                    embeddedInPhoneHost = true,
+                                    isActive = herdrActive,
+                                    showBottomBar = phoneSide == SidebarSide.Herdr,
+                                )
+                            }
+                        }
+                    }
+                    }
                 }
                 // Tap: a new chat. Hold: a new chat in a project, or a new project.
                 // The menu opens over the button, toward the room: down from the
@@ -896,7 +1003,7 @@ fun ThreadsView(app: AppModel) {
                 } else if (sidebar) {
                     ListSearchBar(query, { query = it }, path.ids.lastOrNull(), { searchFocused = it }, Modifier.align(Alignment.BottomCenter),
                         focusPending = searchFocusPending, onFocusTaken = { searchFocusPending = false })
-                } else {
+                } else if (phoneSide == SidebarSide.Alma) {
                     // A phone's foot, as the desktop sidebar's (Discord: Alex):
                     // Settings and the layout on the left, a new chat on the right.
                     Row(
@@ -928,7 +1035,7 @@ fun ThreadsView(app: AppModel) {
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
                     // A phone names the computer whose chats these are (Discord: Alex).
-                    title = if (sidebar) null else ({ ComputerTitle(app, if (personalHome) "Chats" else "Alma", device = true) }),
+                    title = if (sidebar) null else ({ ComputerTitle(app, if (onHerdrSide) "herdr" else if (personalHome) "Chats" else "Alma", device = true, agents = onHerdrSide) }),
                     // Clear: nothing scrolls under it (search is pinned below), and a
                     // page fill cut the search field's shadow off in a hard line.
                     // A phone: one circle a side of the title, so it sits in the
@@ -963,9 +1070,7 @@ fun ThreadsView(app: AppModel) {
                                     androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.herdr_mark), "Agents",
                                     Modifier.size(24.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(tint),
                                 )
-                                if (app.agentFleet()?.snapshot?.anyBlocked == true) {
-                                    Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-2).dp).size(7.dp).clip(CircleShape).background(Sys.orange))
-                                }
+                                HerdrBlockedDot(app, Modifier.align(Alignment.TopEnd).offset(3.dp, (-2).dp))
                             }
                         }
                         val openAgents = { path.set(agentsPath(path.ids, overList = personalHome)) }
@@ -1090,6 +1195,15 @@ private fun PaletteLayer(app: AppModel, shown: Boolean, close: () -> Unit, newCh
                 )
             }
         }
+    }
+}
+
+/** Isolated leaf composable for the herdr blocked badge so [ThreadsView] does
+ *  not recompose on every `/ws/herdr` snapshot tick. */
+@Composable
+private fun HerdrBlockedDot(app: AppModel, modifier: Modifier = Modifier) {
+    if (app.anyAgentBlocked) {
+        Box(modifier.size(7.dp).clip(CircleShape).background(Sys.orange))
     }
 }
 

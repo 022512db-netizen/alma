@@ -50,6 +50,15 @@ struct ThreadsView: View {
     }
     /// The computer's desktop, a tap away rather than inside an agent pane.
     @State private var desktop: ScreenLiveModel?
+    /// Which side of the phone's unified sidebar host is visible (Alma chats vs
+    /// herdr agents). Kept in one view so switching never pushes/pops or tears
+    /// down either list.
+    @State private var phoneSide: SidebarSide = .alma
+    /// True once the off-screen herdr list has mounted (either pre-warmed after
+    /// first idle frame or immediately on first switch/drag).
+    @State private var herdrWarmed = false
+    /// Live finger-drag progress (0 = Alma, 1 = herdr) while dragging `SideSwitch`.
+    @State private var sideDragProgress: CGFloat? = nil
     /// The bar stands along the right edge (iPhone Duo's outer display).
     @State private var rail = false
     @State private var reordering = false
@@ -94,7 +103,14 @@ struct ThreadsView: View {
         // herdr's list itself (All Computers, from the device menu): as
         // the switch over the list opens it.
         if id == AgentRoute.home {
-            path = Self.agentsPath(path, overList: personalHomeShown)
+            if sidebarLike {
+                herdrWarmed = true
+                phoneSide = .herdr
+                let base = personalHomeShown ? [PersonalRoute.threads] : []
+                if path != base { path = base }
+            } else {
+                path = Self.agentsPath(path, overList: personalHomeShown)
+            }
             return
         }
         // An agent's notification opens it over the agents list.
@@ -133,7 +149,13 @@ struct ThreadsView: View {
             openPersonal()
             app.composerIntent = p
         case .agents:
-            path = Self.agentsPath(path, overList: personalHomeShown)
+            if sidebarLike {
+                herdrWarmed = true
+                phoneSide = .herdr
+                path = personalHomeShown ? [PersonalRoute.threads] : []
+            } else {
+                path = Self.agentsPath(path, overList: personalHomeShown)
+            }
         }
     }
 
@@ -334,22 +356,43 @@ struct ThreadsView: View {
 
     /// Alma | herdr | Remote Desktop, over the list.
     private var sideSwitch: some View {
-        SideSwitch(side: .alma, herdr: app.agents?.available == true) { pickSide($0) }
+        SideSwitch(
+            side: phoneSide,
+            herdr: app.agents?.available == true,
+            onDragProgress: { progress in
+                if let progress {
+                    if !herdrWarmed { herdrWarmed = true }
+                    sideDragProgress = progress
+                } else {
+                    withAnimation(Motion.snappy) { sideDragProgress = nil }
+                }
+            }
+        ) { pickSide($0) }
     }
 
-    /// Goes to a side of the switch: herdr's list over the chats' (so
-    /// Back still returns to the chats, Discord: tangcuyu), or the
-    /// computer's screen. A switch, not a push: no slide.
+    /// Goes to a side of the switch: on a phone, slides smoothly between the
+    /// kept-alive Alma and herdr lists without pushing/popping or tearing down
+    /// either list; on standalone herdr routes, updates `path` as before.
     private func pickSide(_ side: SidebarSide) {
         switch side {
         case .screen:
             guard app.status.isOnline else { return }
             desktop = ScreenLiveModel(app: app)
         case .herdr:
+            if sidebarLike, path.last != AgentRoute.home {
+                herdrWarmed = true
+                withAnimation(Motion.snappy) { phoneSide = .herdr }
+                return
+            }
             var t = Transaction()
             t.disablesAnimations = true
             withTransaction(t) { path = Self.agentsPath(path, overList: personalHomeShown) }
         case .alma:
+            if sidebarLike, path.last != AgentRoute.home {
+                withAnimation(Motion.snappy) { phoneSide = .alma }
+                return
+            }
+            phoneSide = .alma
             var t = Transaction()
             t.disablesAnimations = true
             withTransaction(t) {
@@ -771,7 +814,13 @@ struct ThreadsView: View {
                 if personalHomeShown { path = [PersonalRoute.threads] }
                 return
             }
-            path = [AgentRoute.home] + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
+            if sidebarLike {
+                herdrWarmed = true
+                phoneSide = .herdr
+                path = (personalHomeShown ? [PersonalRoute.threads] : []) + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
+            } else {
+                path = [AgentRoute.home] + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
+            }
         }
         // Another computer picked while the chat list was open: its list,
         // not its home (this view is new for each computer).
@@ -784,8 +833,11 @@ struct ThreadsView: View {
         }
         .onChange(of: path) { _, now in
             app.chatListOpen = now.first == PersonalRoute.threads
-            guard let home = now.firstIndex(of: AgentRoute.home) else { return }
-            lastAgentPage = now[home...].last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
+            if let home = now.firstIndex(of: AgentRoute.home) {
+                lastAgentPage = now[home...].last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
+            } else if sidebarLike, phoneSide == .herdr {
+                lastAgentPage = now.last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
+            }
         }
         #if DEBUG && targetEnvironment(simulator)
         // ALMA_DEV_AGENTS: start on the herdr list (screenshot runs), or on
@@ -1028,7 +1080,7 @@ struct ThreadsView: View {
         .disabled(!app.status.isOnline)
     }
 
-    private var threadList: some View {
+    private var almaListBody: some View {
         ScrollViewReader { proxy in
             Group {
                 if usesSplit {
@@ -1066,9 +1118,53 @@ struct ThreadsView: View {
                 .transition(.opacity.animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)))
             }
         }
+    }
+
+    private var threadList: some View {
+        Group {
+            if sidebarLike {
+                GeometryReader { geo in
+                    let w = max(geo.size.width, 1)
+                    let p = sideDragProgress ?? (phoneSide == .herdr ? 1 : 0)
+                    let herdrActive = phoneSide == .herdr || sideDragProgress != nil
+                    ZStack {
+                        almaListBody
+                            .offset(x: -p * w)
+                            .opacity(1 - p * 0.12)
+                            .allowsHitTesting(phoneSide == .alma && sideDragProgress == nil)
+                            .accessibilityHidden(phoneSide != .alma)
+                        if herdrWarmed || herdrActive {
+                            AgentsHomeView(embeddedInPhoneHost: true, isActive: herdrActive, showToolbar: phoneSide == .herdr)
+                                .environment(\.sidebarSidePick, { pickSide($0) })
+                                .environment(\.sidebarSettings, { showSettings = true })
+                                .environment(\.sidebarAddMac, { addingMac = true })
+                                .environment(\.chatHeaderInPage, headerInPage)
+                                .offset(x: (1 - p) * w)
+                                .opacity(p <= 0.001 ? 0 : 0.88 + 0.12 * p)
+                                .allowsHitTesting(phoneSide == .herdr && sideDragProgress == nil)
+                                .accessibilityHidden(phoneSide != .herdr)
+                        }
+                    }
+                    .clipped()
+                    .animation(sideDragProgress == nil ? Motion.snappy : nil, value: phoneSide)
+                }
+                // Pre-warm the off-screen herdr list once after the chats list
+                // settles so even the very first Alma -> herdr switch is instant.
+                .task(id: app.agents?.available) {
+                    guard app.agents?.available == true, !herdrWarmed else { return }
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled else { return }
+                    herdrWarmed = true
+                }
+            } else {
+                almaListBody
+            }
+        }
         // In an iPad's sidebar the system's glass panel is the background.
         .background {
-            if !split { (personalHomeShown ? Theme.Personal.page : Theme.Surface.background).ignoresSafeArea() }
+            if !split {
+                (sidebarLike && phoneSide == .herdr ? Theme.Surface.background : (personalHomeShown ? Theme.Personal.page : Theme.Surface.background)).ignoresSafeArea()
+            }
             // A Duo's list paints its own sidebar tone, as lody's does: no
             // system material behind it to go black in the book posture.
             else if Self.folds { Theme.Surface.grouped.ignoresSafeArea() }
@@ -1220,9 +1316,7 @@ struct ThreadsView: View {
                         // The herdr ram (herdr.dev logo), cut to a circle.
                         Image("HerdrMark")
                             .overlay(alignment: .topTrailing) {
-                                if app.agentFleet()?.snapshot.anyBlocked == true {
-                                    Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
-                                }
+                                HerdrBlockedDot()
                             }
                     }
                     .accessibilityLabel("Agents")
@@ -1239,7 +1333,7 @@ struct ThreadsView: View {
         // …and a hidden bar takes the edge swipe back with it: keep it.
         .background { if headerInPage { EdgeSwipeBack().frame(width: 0, height: 0) } }
         .modifier(BottomBarSearch(on: bottomBar && !sidebarLike, query: $query, compose: composeMenu))
-        .modifier(SidebarFoot(on: sidebarLike, layout: layoutSelection, compose: composeMenu) { showSettings = true })
+        .modifier(SidebarFoot(on: sidebarLike && phoneSide == .alma, layout: layoutSelection, compose: composeMenu) { showSettings = true })
         .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { t in
             ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
                 Button(choice.title) { setLater(t, choice.date) }
@@ -1292,14 +1386,14 @@ struct ThreadsView: View {
                 if sidebarLike {
                     HStack(spacing: 8) {
                         sideSwitch
-                        if layout == .projects && projects.count > 1 && !app.threads.isEmpty {
+                        if phoneSide == .alma && layout == .projects && projects.count > 1 && !app.threads.isEmpty {
                             projectScopeMenu(segment: nil)
                         }
                     }
                     .padding(.horizontal, Theme.Spacing.gutter)
                     .padding(.top, 2)
                     .padding(.bottom, 6)
-                    if layout == .projects && !app.settings.spaces.isEmpty && !searching && !app.threads.isEmpty {
+                    if phoneSide == .alma && layout == .projects && !app.settings.spaces.isEmpty && !searching && !app.threads.isEmpty {
                         spaceStrip
                             .transition(.opacity)
                     }
@@ -1369,7 +1463,7 @@ struct ThreadsView: View {
             // header: it fills the status bar strip too, or the edge
             // effect showed there, scrolled, as a lighter block above it
             // (Discord: Been, "上滑之后…明显的区块分隔").
-            .background(bandFill, ignoresSafeAreaEdges: split ? [] : rail ? [.top, .trailing] : headerInPage ? [.top] : [])
+            .background(sidebarLike && phoneSide == .herdr ? Theme.Surface.background : bandFill, ignoresSafeAreaEdges: split ? [] : rail ? [.top, .trailing] : headerInPage ? [.top] : [])
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
         .sheet(item: Binding(get: { app.pendingShare }, set: { if $0 == nil { app.pendingShare = nil } })) { p in
@@ -2707,6 +2801,18 @@ private struct BottomBarSearch<Compose: View>: ViewModifier {
                 }
         } else {
             content
+        }
+    }
+}
+
+/// Isolated leaf view for the herdr blocked badge so `ThreadsView.body` does
+/// not observe herdr snapshot ticks every 1-2s.
+private struct HerdrBlockedDot: View {
+    @AppEnvironment private var app
+
+    var body: some View {
+        if app.anyAgentBlocked {
+            Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
         }
     }
 }

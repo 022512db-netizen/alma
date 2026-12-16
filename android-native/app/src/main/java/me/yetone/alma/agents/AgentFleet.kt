@@ -124,8 +124,11 @@ class AgentFleet(val members: List<Member>) {
         }
     }
 
-    /** Every listed computer's workspaces, tabs and panes, in the members' order. */
-    val snapshot: HerdrSnapshot = mergedSnapshot(members.map { it.scope to it.model.snapshot }).without(mirrored)
+    /** Every listed computer's workspaces, tabs and panes, in the members' order.
+     *  Single local computer fast path avoids list allocation and mirror checks. */
+    val snapshot: HerdrSnapshot =
+        if (members.size == 1 && members[0].scope == null) members[0].model.snapshot
+        else mergedSnapshot(members.map { it.scope to it.model.snapshot }).without(mirrored)
 
     /** More than one computer listed: each row says whose it is. */
     val many: Boolean get() = members.size > 1

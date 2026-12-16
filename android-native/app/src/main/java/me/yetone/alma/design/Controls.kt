@@ -207,8 +207,10 @@ fun SwipeRow(
     val flingSpeed = with(density) { 1200.dp.toPx() }
     val offset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    var width by remember { mutableIntStateOf(1) }
-    var rowLeft by remember { mutableFloatStateOf(0f) }
+    // Plain refs instead of Compose state: width and rowLeft are only read in
+    // pointerInput/settle, so layout passes during scroll never trigger recomposition.
+    val rowWidth = remember { IntArray(1) { 1 } }
+    val rowLeft = remember { FloatArray(1) }
     val edges = WindowInsets.systemGestures
     val layoutDirection = LocalLayoutDirection.current
     val view = LocalView.current
@@ -222,9 +224,10 @@ fun SwipeRow(
     }
     fun settle(v: Float) = scope.launch {
         val o = offset.value
+        val w = rowWidth[0]
         val target = when {
-            o < 0 && fullSwipe && trailing.isNotEmpty() && -o > width * 0.6f -> {
-                offset.animateTo(-width.toFloat(), Motion.snappy()); trailing.first().action(); 0f
+            o < 0 && fullSwipe && trailing.isNotEmpty() && -o > w * 0.6f -> {
+                offset.animateTo(-w.toFloat(), Motion.snappy()); trailing.first().action(); 0f
             }
             o < -maxTrail / 2 || (o < -button / 4 && v < -flingSpeed) -> -maxTrail
             o > maxLead / 2 || (o > button / 4 && v > flingSpeed) -> maxLead
@@ -232,9 +235,11 @@ fun SwipeRow(
         }
         offset.animateTo(target, Motion.snappy())
     }
-    Box(modifier.fillMaxWidth().onSizeChanged { width = it.width }.onGloballyPositioned { rowLeft = it.positionInWindow().x }.clip(RoundedCornerShape(0.dp))) {
-        val o = offset.value
-        if (o > 0) Row(Modifier.matchParentSize()) {
+    val showLead by remember { derivedStateOf { offset.value > 0f } }
+    val showTrail by remember { derivedStateOf { offset.value < 0f } }
+    Box(modifier.fillMaxWidth().onSizeChanged { rowWidth[0] = it.width.coerceAtLeast(1) }.onGloballyPositioned { rowLeft[0] = it.positionInWindow().x }.clip(RoundedCornerShape(0.dp))) {
+        if (showLead) Row(Modifier.matchParentSize()) {
+            val o = offset.value
             leading.forEach { a ->
                 Box(Modifier.width(with(density) { (o / leading.size).toDp() }).fillMaxHeight().background(a.color)
                     .clickable { scope.launch { offset.animateTo(0f, Motion.snappy()) }; a.action() }, contentAlignment = Alignment.Center) {
@@ -242,7 +247,8 @@ fun SwipeRow(
                 }
             }
         }
-        if (o < 0) Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
+        if (showTrail) Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
+            val o = offset.value
             trailing.forEach { a ->
                 Box(Modifier.width(with(density) { (-o / trailing.size).toDp() }).fillMaxHeight().background(a.color)
                     .clickable { scope.launch { offset.animateTo(0f, Motion.snappy()) }; a.action() }, contentAlignment = Alignment.Center) {
@@ -253,14 +259,14 @@ fun SwipeRow(
         val hasLead = leading.isNotEmpty()
         val hasTrail = trailing.isNotEmpty()
         Box(
-            Modifier.offset { IntOffset(o.roundToInt(), 0) }
+            Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }
                 .pointerInput(hasLead, hasTrail, fullSwipe) {
                     val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         // A closed row leaves edge drags to the system's back gesture.
                         if (offset.value == 0f && startsInBackEdge(
-                                x = rowLeft + offset.value + down.position.x,
+                                x = rowLeft[0] + offset.value + down.position.x,
                                 windowWidth = view.rootView.width.toFloat(),
                                 leftEdge = maxOf(edges.getLeft(this, layoutDirection).toFloat(), minEdge),
                                 rightEdge = maxOf(edges.getRight(this, layoutDirection).toFloat(), minEdge),
@@ -279,14 +285,15 @@ fun SwipeRow(
                             if (abs(dy) > slop && abs(dx) < 2 * abs(dy)) return@awaitEachGesture
                             if (abs(dx) > lockDistance && abs(dx) > 2 * abs(dy)) { c.consume(); break }
                         }
-                        val low = if (!hasTrail) 0f else if (fullSwipe) -width.toFloat() else -maxTrail * 1.4f
+                        val w = rowWidth[0]
+                        val low = if (!hasTrail) 0f else if (fullSwipe) -w.toFloat() else -maxTrail * 1.4f
                         val high = if (!hasLead) 0f else maxLead * 1.4f
                         var cur = offset.value
                         drag(down.id) { c ->
                             tracker.addPosition(c.uptimeMillis, c.position)
                             cur = (cur + c.positionChange().x).coerceIn(low, high)
                             c.consume()
-                            scope.launch { offset.snapTo(cur) }
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { offset.snapTo(cur) }
                         }
                         settle(tracker.calculateVelocity().x)
                     }
