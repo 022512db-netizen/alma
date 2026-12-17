@@ -591,8 +591,17 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var rtcRetry: Task<Void, Never>?
     @ObservationIgnored private var videoWatchdog: Task<Void, Never>?
     @ObservationIgnored private var rtcConnectWatchdog: Task<Void, Never>?
+    @ObservationIgnored private var rtcDisconnectWatchdog: Task<Void, Never>?
+    @ObservationIgnored private var boundWatchdog: Task<Void, Never>?
+    @ObservationIgnored private var rtcHealthyAt: Date?
     @ObservationIgnored private var socket: (any BackendSocket)?
     @ObservationIgnored private var socketLoop: Task<Void, Never>?
+    @ObservationIgnored private var redialToken: UUID?
+    @ObservationIgnored private var reconnectBackoff: Task<Void, Never>?
+    @ObservationIgnored private var redialedAt: Date = .distantPast
+    @ObservationIgnored private var lastForceReconnectAt: Date = .distantPast
+    @ObservationIgnored private var inputWatch = ScreenInputWatch()
+    @ObservationIgnored private var rtcInputFailures = 0
     @ObservationIgnored private var holders = 0
     @ObservationIgnored private var pendingDisconnect: Task<Void, Never>?
     /// The window list was asked for while the socket was down: ask again
@@ -819,7 +828,7 @@ final class ScreenLiveModel: Identifiable {
                 MainActor.assumeIsolated { self?.sendQuality(["background": .bool(true)]) }
             },
             center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.sendQuality(["background": .bool(false)]) }
+                MainActor.assumeIsolated { self?.handleForeground() }
             },
             // "Fit to phone screen" switched in Settings while the screen is open.
             center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -1352,11 +1361,46 @@ final class ScreenLiveModel: Identifiable {
         d.set("\(Int(canvas.width))x\(Int(canvas.height))@\(Int(window.width.rounded()))x\(Int(window.height.rounded()))", forKey: fitCanvasKey)
     }
 
+    /// The tunnel came back or switched between relay and LAN: wake any
+    /// reconnect backoff immediately instead of waiting up to 8s.
+    private func tunnelMoved() {
+        redialedAt = Date()
+        reconnectBackoff?.cancel()
+        if holders > 0, socketLoop == nil { connect() }
+    }
+
+    /// Returning from background: resume full frame rate, request an immediate
+    /// keyframe, wake any stalled reconnect, and probe liveness so a dead
+    /// DataChannel or half-open socket recovers automatically before a click.
+    private func handleForeground() {
+        guard holders > 0 else { return }
+        if socket == nil || !connected {
+            tunnelMoved()
+            return
+        }
+        sendQuality(["background": .bool(false), "refresh": .bool(true)])
+        if bound {
+            probeInput(viaRTC: rtcState == "connected" && !inputWatch.rtcInputBypassed)
+        }
+    }
+
+    private func watchBound() {
+        boundWatchdog?.cancel()
+        boundWatchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard let self, !Task.isCancelled, connected, !bound, holders > 0 else { return }
+            forceReconnect(reason: "no initial status after 6s")
+        }
+    }
+
     private func connect() {
         guard socketLoop == nil, let backend else { return }
         lastError = nil
         unlockAtComputer = false
         typeToUnlock = false
+        if redialToken == nil {
+            redialToken = app.onRedial { [weak self] in self?.tunnelMoved() }
+        }
         socketLoop = Task { [weak self] in
             var attempt = 0
             while !Task.isCancelled {
@@ -1367,6 +1411,9 @@ final class ScreenLiveModel: Identifiable {
                     socket = s
                     connected = true
                     connectedAt = Date()
+                    buttonHeld = false
+                    inputWatch.resetForSocket()
+                    rtcInputFailures = 0
                     phoneFit.sent = nil
                     macChromeAsked = false
                     privacy.reconnected()
@@ -1374,6 +1421,7 @@ final class ScreenLiveModel: Identifiable {
                     attempt = 0
                     freeze.reset(now: Date())
                     watchFreezes()
+                    watchBound()
                     for await m in s.messages {
                         switch m {
                         case .text(let text):
@@ -1390,22 +1438,34 @@ final class ScreenLiveModel: Identifiable {
                     lastError = error.localizedDescription
                 }
                 guard !Task.isCancelled else { return }
+                boundWatchdog?.cancel()
+                boundWatchdog = nil
                 connected = false
                 bound = false
+                buttonHeld = false
+                inputWatch.resetForSocket()
                 // An unlock in flight was answered on the socket that just
                 // dropped, if at all: the next socket's status says whether
                 // the computer is still locked, and the card starts over.
                 abandonUnlock()
                 stopRTC(state: "closed")
                 rtcAttempts = 0
-                // Redial immediately after a healthy session (>= 5s) drops.
+                // Redial immediately after a tunnel move or healthy session (>= 5s).
+                if Date().timeIntervalSince(redialedAt) < 3.0 {
+                    redialedAt = .distantPast
+                    attempt = 0
+                    continue
+                }
                 if let connectedAt, Date().timeIntervalSince(connectedAt) >= 5.0 {
                     attempt = 0
                     continue
                 }
                 attempt += 1
                 let delay = min(8.0, 1.0 * pow(1.6, Double(attempt - 1)))
-                try? await Task.sleep(for: .seconds(delay))
+                let wait = Task { _ = try? await Task.sleep(for: .seconds(delay)) }
+                reconnectBackoff = wait
+                await wait.value
+                reconnectBackoff = nil
             }
         }
     }
@@ -1414,11 +1474,20 @@ final class ScreenLiveModel: Identifiable {
     /// again at once if the phone unlocked it, rather than waiting 30s for a
     /// socket that may come back (Discord: lucas).
     private func disconnect(leaving: Bool = false) {
+        if let redialToken { app.removeRedial(redialToken) }
+        redialToken = nil
+        reconnectBackoff?.cancel()
+        reconnectBackoff = nil
+        boundWatchdog?.cancel()
+        boundWatchdog = nil
         socketLoop?.cancel()
         socketLoop = nil
         freezeLoop?.cancel()
         freezeLoop = nil
         frozen = nil
+        buttonHeld = false
+        inputWatch.resetForSocket()
+        rtcInputFailures = 0
         stopRTC(state: "closed")
         rtcAttempts = 0
         if let s = socket {
@@ -1863,6 +1932,7 @@ final class ScreenLiveModel: Identifiable {
             // A clean status clears a complaint from before, such as the
             // ask to approve sharing, so it isn't shown as a failure later.
             lastError = json["error"]?.string ?? (bound ? nil : lastError)
+            if bound { boundWatchdog?.cancel(); boundWatchdog = nil }
             if !bound { frame = nil; scrollInfo = nil }
             if bound { requestRTC() }
             if bound { sendMouseMode() }
@@ -1898,10 +1968,16 @@ final class ScreenLiveModel: Identifiable {
                 scheduleRTCRetry()
             }
         case "pulse":
+            if let ack = json["inputSeq"]?.double {
+                inputWatch.noteServerSupported()
+                handleInputAck(seq: Int(ack))
+            }
             freeze.pulse(mode: json["mode"]?.string ?? "jpeg",
                          seq: Int(json["seq"]?.double ?? 0),
                          frames: json["frames"]?.double.map { Int($0) },
                          now: Date())
+        case "input_ack":
+            if let ack = json["seq"]?.double { handleInputAck(seq: Int(ack)) }
         case "rtc_stats":
             guard rtc != nil else { return }
             link = ScreenLinkStats(json)
@@ -2077,6 +2153,7 @@ final class ScreenLiveModel: Identifiable {
         videoReady = false
         videoPixels = .zero
         rtcState = "connecting"
+        weak var peerRef: BrowserRTC?
         let peer = BrowserRTC { [weak self] event in
             guard let self else { return }
             switch event {
@@ -2088,8 +2165,16 @@ final class ScreenLiveModel: Identifiable {
                 NSLog("[ScreenLive] rtc %@", state)
                 Log.view.info("screen video: rtc \(state)")
                 rtcState = state
-                if state == "connected" { watchForVideo() }
-                if state == "failed" || state == "closed" {
+                if state == "connected" {
+                    rtcConnectWatchdog?.cancel()
+                    rtcConnectWatchdog = nil
+                    rtcDisconnectWatchdog?.cancel()
+                    rtcDisconnectWatchdog = nil
+                    watchForVideo()
+                } else if state == "disconnected" {
+                    rtcHealthyAt = nil
+                    if let peerRef { watchDisconnected(peerRef) }
+                } else if state == "failed" || state == "closed" {
                     stopRTC(state: state)
                     scheduleRTCRetry()
                 }
@@ -2099,10 +2184,13 @@ final class ScreenLiveModel: Identifiable {
             case .audio(let track):
                 track.isEnabled = !soundMuted
                 audioTrack = track
-            case .inputChannelOpen:
-                break
+            case .inputChannelOpen(let open):
+                if open, bound, inputWatch.supported, !inputWatch.rtcInputBypassed {
+                    probeInput(viaRTC: true)
+                }
             }
         }
+        peerRef = peer
         rtc = peer
         watchConnecting(peer)
         var start: [String: JSONValue] = ["type": "rtc_start", "relayOnly": .bool(DevFlags.rtcRelayOnly), "audio": .bool(true), "quality": qualityJSON]
@@ -2119,10 +2207,24 @@ final class ScreenLiveModel: Identifiable {
         videoWatchdog = Task { [weak self] in
             try? await Task.sleep(for: .seconds(5))
             guard let self, !Task.isCancelled, rtcState == "connected", !videoReady else { return }
-            NSLog("[ScreenLive] no video frame 5s after connecting; staying on stills")
-            Log.view.info("screen video: no frame 5s after connecting; staying on stills")
-            rtcAttempts = 3
+            NSLog("[ScreenLive] no video frame 5s after connecting; retrying video")
+            Log.view.info("screen video: no frame 5s after connecting; retrying video (attempt \(rtcAttempts))")
             stopRTC(state: "failed")
+            scheduleRTCRetry()
+        }
+    }
+
+    /// ICE entered `disconnected` and did not bounce back quickly: drop the
+    /// wedged peer and start a fresh one rather than freezing on a stale still.
+    private func watchDisconnected(_ peer: BrowserRTC) {
+        rtcDisconnectWatchdog?.cancel()
+        rtcDisconnectWatchdog = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, !Task.isCancelled, rtc === peer, rtcState == "disconnected" else { return }
+            Log.view.info("screen video: still disconnected 4s later; rebuilding video")
+            stopRTC(state: "failed")
+            rtcAttempts = 0
+            scheduleRTCRetry()
         }
     }
 
@@ -2382,6 +2484,9 @@ final class ScreenLiveModel: Identifiable {
         videoWatchdog = nil
         rtcConnectWatchdog?.cancel()
         rtcConnectWatchdog = nil
+        rtcDisconnectWatchdog?.cancel()
+        rtcDisconnectWatchdog = nil
+        rtcHealthyAt = nil
         let had = rtc != nil
         if let counter = videoCounter { videoTrack?.remove(counter) }
         videoCounter = nil
@@ -2392,6 +2497,8 @@ final class ScreenLiveModel: Identifiable {
         videoReady = false
         videoPixels = .zero
         link = nil
+        buttonHeld = false
+        inputWatch.resetForRTC()
         rtcState = had ? state : "idle"
         if had { sendOnSocket(["type": "rtc_stop"]) }
     }
@@ -2437,12 +2544,62 @@ final class ScreenLiveModel: Identifiable {
                 Log.view.info("screen picture: moving again after \(String(format: "%.1f", now.timeIntervalSince(was.since)))s (\(was.cause.rawValue))")
             }
         }
+        if rtcActive {
+            if let healthyAt = rtcHealthyAt {
+                if rtcAttempts > 0, now.timeIntervalSince(healthyAt) >= 5 { rtcAttempts = 0 }
+            } else {
+                rtcHealthyAt = now
+            }
+        } else {
+            rtcHealthyAt = nil
+        }
+        if connected && bound && !DevFlags.screenFakeFrame, let action = inputWatch.check(now: now) {
+            switch action {
+            case .bypassAndRebuildRTC:
+                rtcInputFailures += 1
+                Log.view.info("screen input: data channel unacked (#\(rtcInputFailures)); falling back to socket")
+                if rtcInputFailures == 1, rtc != nil {
+                    stopRTC(state: "failed")
+                    rtcAttempts = 0
+                    scheduleRTCRetry()
+                }
+            case .reconnectSocket:
+                forceReconnect(reason: "input unacked on socket")
+                return
+            }
+        }
         if let state, freeze.frozenFor(now: now) >= ScreenFreezeWatch.rebuildAfter,
            rebuiltAt.map({ now.timeIntervalSince($0) >= 10 }) ?? true {
             rebuiltAt = now
             rebuild(state, now: now)
         }
         if now.timeIntervalSince(reportedAt) >= 5 { reportViewer(now: now) }
+    }
+
+    /// Tears down a wedged socket and dials a fresh one while keeping the last
+    /// picture on screen so recovery is seamless.
+    private func forceReconnect(reason: String) {
+        let now = Date()
+        guard now.timeIntervalSince(lastForceReconnectAt) >= 2 else { return }
+        lastForceReconnectAt = now
+        Log.view.info("screen: \(reason); reconnecting")
+        boundWatchdog?.cancel()
+        boundWatchdog = nil
+        reconnectBackoff?.cancel()
+        reconnectBackoff = nil
+        socketLoop?.cancel()
+        socketLoop = nil
+        freezeLoop?.cancel()
+        freezeLoop = nil
+        if let s = socket { Task { await s.close() } }
+        socket = nil
+        connected = false
+        bound = false
+        buttonHeld = false
+        inputWatch.resetForSocket()
+        stopRTC(state: "closed")
+        rtcAttempts = 0
+        if holders > 0 { connect() }
     }
 
     /// A freeze that lasted: rebuild what carries the picture.
@@ -2457,18 +2614,7 @@ final class ScreenLiveModel: Identifiable {
         }
         // The socket itself is stuck (no pulse, or stills sent and never
         // here): a new one. The last picture stays up meanwhile.
-        Log.view.info("screen picture: frozen \(secs)s (\(state.cause.rawValue)); reconnecting")
-        socketLoop?.cancel()
-        socketLoop = nil
-        freezeLoop?.cancel()
-        freezeLoop = nil
-        if let s = socket { Task { await s.close() } }
-        socket = nil
-        connected = false
-        bound = false
-        stopRTC(state: "closed")
-        rtcAttempts = 0
-        if holders > 0 { connect() }
+        forceReconnect(reason: "picture frozen \(secs)s (\(state.cause.rawValue))")
     }
 
     /// What the phone drew, for the computer's log and diagnostics.
@@ -2558,9 +2704,39 @@ final class ScreenLiveModel: Identifiable {
 
     // MARK: - Input (display points → fractions)
 
+    private func handleInputAck(seq: Int) {
+        let wasRTC = inputWatch.pending?.viaRTC == true && seq >= (inputWatch.pending?.seq ?? Int.max)
+        inputWatch.noteAck(seq: seq)
+        if wasRTC { rtcInputFailures = 0 }
+    }
+
+    private func probeInput(viaRTC: Bool) {
+        let (msg, seq) = numberedWithSeq(["type": "input_ping"])
+        if viaRTC, let rtc, rtcState == "connected", !inputWatch.rtcInputBypassed, rtc.send(msg) {
+            inputWatch.noteSent(seq: seq, viaRTC: true, now: Date())
+            return
+        }
+        inputWatch.noteSent(seq: seq, viaRTC: false, now: Date())
+        sendOnSocket(msg)
+    }
+
+    private func shouldTrackAck(_ msg: JSONValue) -> Bool {
+        guard let t = msg["type"]?.string else { return false }
+        switch t {
+        case "scroll", "scroll_to", "text", "key", "input_ping": return true
+        case "pointer": return msg["action"]?.string != "move"
+        default: return false
+        }
+    }
+
     private func send(_ msg: JSONValue) {
-        let msg = numbered(msg)
-        if let rtc, rtcState == "connected", rtc.send(msg) { return }
+        let track = shouldTrackAck(msg)
+        let (msg, seq) = numberedWithSeq(msg)
+        if let rtc, rtcState == "connected", !inputWatch.rtcInputBypassed, rtc.send(msg) {
+            if track { inputWatch.noteSent(seq: seq, viaRTC: true, now: Date()) }
+            return
+        }
+        if track { inputWatch.noteSent(seq: seq, viaRTC: false, now: Date()) }
         sendOnSocket(msg)
     }
 
@@ -2568,26 +2744,34 @@ final class ScreenLiveModel: Identifiable {
     /// (UU Remote's split: a lost packet never holds the cursor up), else
     /// as any other input.
     private func sendMove(_ msg: JSONValue) {
-        let msg = numbered(msg)
+        let (msg, _) = numberedWithSeq(msg)
         // While a button is held the moves are a drag: they go in order
         // after the press, on the reliable channel, so none goes missing.
-        if let rtc, rtcState == "connected", (!buttonHeld && rtc.sendMotion(msg)) || rtc.send(msg) { return }
+        if let rtc, rtcState == "connected", !inputWatch.rtcInputBypassed, (!buttonHeld && rtc.sendMotion(msg)) || rtc.send(msg) { return }
         sendOnSocket(msg)
     }
 
     /// Every input message carries a rising seq: the Mac drops a move that
     /// arrives after a newer message (the motion channel is unordered).
-    private func numbered(_ msg: JSONValue) -> JSONValue {
-        guard case .object(var o) = msg else { return msg }
+    private func numberedWithSeq(_ msg: JSONValue) -> (JSONValue, Int) {
+        guard case .object(var o) = msg else { return (msg, inputSeq) }
         if o["type"]?.string == "pointer", let a = o["action"]?.string, a != "move" { buttonHeld = a == "down" }
         inputSeq += 1
         o["seq"] = .number(Double(inputSeq))
-        return .object(o)
+        return (.object(o), inputSeq)
     }
 
     private func sendOnSocket(_ msg: JSONValue) {
-        guard let socket else { return }
-        Task { try? await socket.send(text: msg.text) }
+        guard let s = socket else { return }
+        let text = msg.text
+        Task { @MainActor [weak self] in
+            do {
+                try await s.send(text: text)
+            } catch {
+                guard let self, self.socket === s, self.holders > 0 else { return }
+                self.forceReconnect(reason: "socket send failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     private func fraction(_ p: CGPoint) -> (JSONValue, JSONValue)? {

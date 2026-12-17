@@ -415,6 +415,7 @@ internal fun ScreenTrackpad(
                 var anchorPressed = false
                 var moverLast = Offset.Zero
 
+                try {
                 while (true) {
                     val event = if (phase == Phase.Pending) {
                         val elapsed = (currentEvent.changes.firstOrNull()?.uptimeMillis ?: down.uptimeMillis) - down.uptimeMillis
@@ -578,6 +579,12 @@ internal fun ScreenTrackpad(
                             last = p
                         }
                         else -> {}
+                    }
+                }
+                } finally {
+                    if (anchorPressed || phase == Phase.Dragging) {
+                        anchorPressed = false
+                        live.pointer("up")
                     }
                 }
             }

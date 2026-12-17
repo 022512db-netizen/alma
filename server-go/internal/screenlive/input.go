@@ -9,7 +9,10 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-const remoteInputTimeout = 20 * time.Second
+const (
+	remotePointerTimeout = 6 * time.Second
+	remoteInputTimeout   = 20 * time.Second
+)
 
 // inputSlot is the one pointer move waiting: a newer move replaces its args.
 type inputSlot struct{ args *jsonx.Object }
@@ -94,7 +97,17 @@ func (s *Session) remoteLocked(args func() *jsonx.Object, isMove bool) {
 			}
 			return
 		}
-		r, err := s.inputCall("remote_input", a, remoteInputTimeout)
+		timeout := remoteInputTimeout
+		if k := a.Val("kind"); k == "pointer" || k == "scroll" {
+			timeout = remotePointerTimeout
+		}
+		r, err := s.inputCall("remote_input", a, timeout)
+		if err != nil && isInputConnRetryable(err) {
+			// A stale/broken helper Unix socket fails before executing: retry
+			// once on a freshly opened lane (never retry timeouts, which may
+			// already have posted the click).
+			r, err = s.inputCall("remote_input", a, timeout)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if err != nil {
@@ -117,6 +130,42 @@ func (s *Session) remoteLocked(args func() *jsonx.Object, isMove bool) {
 }
 
 // inputCall is a call on the input lane, never cut short by the session's end.
+// isInputConnRetryable reports whether err is a connection drop before execution
+// (safe to replay once on a fresh helper socket), excluding timeouts.
+func isInputConnRetryable(err error) bool {
+	if err == nil {
+		return false
+	}
+	var he *HelperError
+	if ok := asHelperError(err, &he); ok {
+		return he.Code == "connection_reset" || he.Code == "helper_disconnected"
+	}
+	return false
+}
+
+func asHelperError(err error, target **HelperError) bool {
+	if err == nil {
+		return false
+	}
+	if he, ok := err.(*HelperError); ok {
+		*target = he
+		return true
+	}
+	type unwrapper interface{ Unwrap() error }
+	for err != nil {
+		if he, ok := err.(*HelperError); ok {
+			*target = he
+			return true
+		}
+		u, ok := err.(unwrapper)
+		if !ok {
+			break
+		}
+		err = u.Unwrap()
+	}
+	return false
+}
+
 func (s *Session) inputCall(cmd string, args any, timeout time.Duration) (any, error) {
 	if s.d.Helper == nil {
 		return nil, &HelperError{Code: "helper_unreachable", Message: "The Alma Computer Use helper is not available"}
@@ -274,7 +323,11 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 		s.handleViewerLocked(msg)
 		return
 	}
+	var seqVal float64
+	hasSeq := false
 	if seq, ok := msg.Val("seq").(float64); ok && !isNaNInf(seq) {
+		hasSeq = true
+		seqVal = seq
 		stale := seq <= s.lastSeq
 		if stale && typ == "pointer" && msg.Val("action") == "move" {
 			return
@@ -283,8 +336,19 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 			s.lastSeq = seq
 		}
 	}
+	if typ == "input_ping" {
+		if hasSeq {
+			s.sendLocked(obj("type", "input_ack", "seq", seqVal))
+		}
+		return
+	}
+	ackInput := hasSeq && (typ == "scroll" || typ == "scroll_to" || typ == "text" || typ == "key" ||
+		(typ == "pointer" && msg.Val("action") != "move"))
 	switch typ {
 	case "pointer", "scroll", "scroll_to", "text", "key":
+		if ackInput {
+			s.sendLocked(obj("type", "input_ack", "seq", seqVal))
+		}
 		// Used again after another phone took its display: asked back.
 		use := typ != "key" || msg.Val("phase") != "up"
 		if typ == "pointer" {
@@ -327,6 +391,16 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 			button = b.(string)
 		}
 		s.pointerAt = [2]float64{frac(msg.Val("x")), frac(msg.Val("y"))}
+		if action == "down" {
+			s.heldButton = button
+			s.heldButtonPos = s.pointerAt
+			s.heldButtonDisplayID = copyID(displayID)
+			s.heldButtonWindowID = copyID(win)
+		} else if action != "move" {
+			s.heldButton = ""
+			s.heldButtonDisplayID = nil
+			s.heldButtonWindowID = nil
+		}
 		a := obj("kind", "pointer", "action", action, "x", frac(msg.Val("x")), "y", frac(msg.Val("y")), "button", button)
 		if msg.Val("fresh") == true && action == "down" {
 			a.Set("fresh", true)

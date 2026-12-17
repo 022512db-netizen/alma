@@ -34,6 +34,7 @@ type slRTC interface {
 	FrameNative(f herdr.Z4NativeFrame)
 	SendAudio(pkt []byte, dur time.Duration)
 	SetLimits(l herdr.Z4RTCLimits)
+	ForceKeyframe()
 	Close()
 }
 
@@ -130,6 +131,9 @@ type slUpdate struct {
 	// Display moves the capture to that display (the phone's display came
 	// or went: sl_vdisplay.go), on the same connection (retarget).
 	Display uint32 `json:"display"`
+	// Refresh forces an immediate IDR key frame and capture refresh (e.g.
+	// when the phone returns from background or recreates its video view).
+	Refresh bool `json:"refresh"`
 }
 
 // slSourceFPS is the page's maxFrameRate for a display source.
@@ -413,6 +417,12 @@ func (b *slBridge) update(s *slBridgeSess, u slUpdate) {
 			return // the cursor alone: the picture's limits stay
 		}
 	}
+	if u.Refresh && rtc != nil {
+		rtc.ForceKeyframe()
+		if u == (slUpdate{Refresh: true}) {
+			return
+		}
+	}
 	l := herdr.Z4RTCLimits{MaxBitrate: u.MaxBitrate, FPS: u.FPS}
 	if r, ok := cp.(herdr.SlReconfigurer); ok {
 		if err := r.Reconfigure(u.MaxWidth, u.MaxHeight, u.FPS, u.SourceWidth, u.SourceHeight); err != nil {
@@ -498,6 +508,7 @@ func (b *slBridge) retarget(s *slBridgeSess, u slUpdate) {
 	}
 	s.cap = cp
 	w.backoff, w.retryAt = 0, time.Time{}
+	w.capLostAt, w.capLostFailed = time.Time{}, false
 	w.frameAt = b.clock()
 	w.probeAfter = slProbeAfter
 	s.mu.Unlock()
@@ -770,10 +781,20 @@ func (b *slBridge) closeAll() {
 func (a *App) slRtcStart(h *api.BrIabHost) {
 	out := make(chan map[string]any, 1024)
 	b := newSlBridge(func(m map[string]any) {
+		// Only telemetry/log messages may be shed under backpressure; never
+		// drop input clicks, signaling, or state transitions.
+		t, _ := m["t"].(string)
+		if t == "stats" || t == "log" {
+			select {
+			case out <- m:
+			default:
+				log.Printf("[screen-live] bridge: dropped %v (queue full)", m["t"])
+			}
+			return
+		}
 		select {
 		case out <- m:
-		default:
-			log.Printf("[screen-live] bridge: dropped %v (queue full)", m["t"])
+		case <-a.ctx.Done():
 		}
 	})
 	go func() {

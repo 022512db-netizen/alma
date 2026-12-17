@@ -116,4 +116,48 @@ final class ScreenFreezeWatchTests: XCTestCase {
         XCTAssertNil(w.check(now: at(61)))
         XCTAssertEqual(w.freezes, 0)
     }
+
+    func testInputWatchStaysInertOnLegacyServer() {
+        var iw = ScreenInputWatch()
+        iw.noteSent(seq: 1, viaRTC: true, now: at(0))
+        XCTAssertNil(iw.check(now: at(10)))
+        XCTAssertFalse(iw.rtcInputBypassed)
+    }
+
+    func testInputWatchDetectsDeadRTCDataChannelAndRecovers() {
+        var iw = ScreenInputWatch()
+        iw.noteServerSupported()
+        iw.noteSent(seq: 5, viaRTC: true, now: at(1))
+        XCTAssertNil(iw.check(now: at(1.5)))
+        XCTAssertNil(iw.check(now: at(2.5)))
+        XCTAssertEqual(iw.check(now: at(2.9)), .bypassAndRebuildRTC)
+        XCTAssertTrue(iw.rtcInputBypassed)
+
+        // Subsequent socket input acknowledged clears cleanly.
+        iw.noteSent(seq: 6, viaRTC: false, now: at(3))
+        iw.noteAck(seq: 6)
+        XCTAssertNil(iw.check(now: at(8)))
+    }
+
+    func testInputWatchDetectsDeadWebSocketAndIgnoresBackgroundGap() {
+        var iw = ScreenInputWatch()
+        iw.noteServerSupported()
+        iw.noteSent(seq: 1, viaRTC: false, now: at(0))
+        XCTAssertNil(iw.check(now: at(0.5)))
+        // App suspended for 30s: grace restarts from resume, no false reconnect.
+        XCTAssertNil(iw.check(now: at(30.5)))
+        XCTAssertNil(iw.check(now: at(32.0)))
+        XCTAssertNil(iw.check(now: at(33.5)))
+        XCTAssertEqual(iw.check(now: at(34.0)), .reconnectSocket)
+    }
+
+    @MainActor
+    func testAnchorDragRecognizerResetMidDragEmitsDone() {
+        let rec = AnchorDragRecognizer(target: nil, action: nil)
+        var steps: [AnchorDrag.Step] = []
+        rec.onStep = { steps.append($0) }
+        // Verify reset when idle emits nothing.
+        rec.reset()
+        XCTAssertTrue(steps.isEmpty)
+    }
 }

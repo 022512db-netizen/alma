@@ -44,6 +44,10 @@ const (
 	slInputAnswer = 1500 * time.Millisecond
 	// slRestartBackoffMax caps the wait between failed restarts.
 	slRestartBackoffMax = 10 * time.Second
+	// slCaptureLostFailAfter: if a stopped capture cannot be restarted within
+	// this window under a connected peer, fail the video session so the server
+	// falls back to JPEG and rebuilds cleanly.
+	slCaptureLostFailAfter = 10 * time.Second
 )
 
 // slWatch is a display session's watchdog state (slBridgeSess.mu).
@@ -57,11 +61,13 @@ type slWatch struct {
 	inputAt    time.Time // the phone's last input over the data channel
 	askedAt    time.Time // when the stream was asked for a picture; zero: not asked
 	probeAfter time.Duration
-	restarting bool
-	retryAt    time.Time // a failed restart is tried again then
-	backoff    time.Duration
-	restarts   int
-	stop       chan struct{}
+	restarting    bool
+	retryAt       time.Time // a failed restart is tried again then
+	capLostAt     time.Time // when s.cap became nil while connected
+	capLostFailed bool
+	backoff       time.Duration
+	restarts      int
+	stop          chan struct{}
 	// encLong: the encoder refused a bigger picture (Z4RTCHandlers.TooBig),
 	// so every box the capture is given is held to this many px a side;
 	// 0: no limit.
@@ -169,9 +175,21 @@ func (b *slBridge) check(s *slBridgeSess) {
 	cp := s.cap
 	if cp == nil {
 		// The last restart failed: again, once its wait is up.
+		if w.capLostAt.IsZero() {
+			w.capLostAt = now
+		}
+		failNow := !w.capLostFailed && now.Sub(w.capLostAt) >= slCaptureLostFailAfter
+		if failNow {
+			w.capLostFailed = true
+		}
+		lostFor := now.Sub(w.capLostAt)
 		due := !w.retryAt.IsZero() && !now.Before(w.retryAt)
 		gen := w.gen
 		s.mu.Unlock()
+		if failNow {
+			b.log(s.id, "watchdog: capture unavailable for "+slDur(lostFor)+"; dropping video")
+			b.send(map[string]any{"t": "state", "id": s.id, "state": "failed"})
+		}
 		if due {
 			b.restartCapture(s, gen, "the last restart failed")
 		}
@@ -203,7 +221,10 @@ func (b *slBridge) check(s *slBridgeSess) {
 	}
 	why := ""
 	switch {
-	case w.inputAt.After(last) && now.Sub(w.inputAt) >= slInputAnswer:
+	// Compare inputAt against w.frameAt (actual delivered frames), not
+	// LastSample(), so a capture emitting only idle frames after a click is
+	// still refreshed.
+	case w.inputAt.After(w.frameAt) && now.Sub(w.inputAt) >= slInputAnswer:
 		why = "the phone's input brought no picture"
 	case now.Sub(last) >= w.probeAfter:
 		why = "quiet for " + slDur(now.Sub(last))
@@ -285,6 +306,7 @@ func (b *slBridge) restartCapture(s *slBridgeSess, gen int, why string) {
 		}
 		rtc := s.rtc
 		w.backoff, w.retryAt = 0, time.Time{}
+		w.capLostAt, w.capLostFailed = time.Time{}, false
 		// The new stream gets its own grace before it is asked.
 		w.frameAt = now
 		w.probeAfter = slProbeAfter

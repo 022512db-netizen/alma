@@ -196,11 +196,24 @@ final class DirectSocket: BackendSocket, @unchecked Sendable {
     let messages: AsyncStream<SocketMessage>
     private let task: URLSessionWebSocketTask
     private let loop: Task<Void, Never>
+    private let pingLoop: Task<Void, Never>
 
     init(task: URLSessionWebSocketTask) {
         self.task = task
         let (stream, continuation) = AsyncStream<SocketMessage>.makeStream(bufferingPolicy: .unbounded)
         messages = stream
+        let pingTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled else { return }
+                let alive = await Self.ping(task, timeout: .seconds(10))
+                if !alive, !Task.isCancelled {
+                    task.cancel(with: .goingAway, reason: nil)
+                    return
+                }
+            }
+        }
+        pingLoop = pingTask
         loop = Task {
             while !Task.isCancelled {
                 do {
@@ -213,12 +226,34 @@ final class DirectSocket: BackendSocket, @unchecked Sendable {
                     break
                 }
             }
+            pingTask.cancel()
             continuation.finish()
         }
     }
 
+    private static func ping(_ task: URLSessionWebSocketTask, timeout: Duration) async -> Bool {
+        final class Box: @unchecked Sendable {
+            private let lock = NSLock()
+            private var done = false
+            private var ok = false
+            func set(_ v: Bool) { lock.lock(); done = true; ok = v; lock.unlock() }
+            func read() -> (Bool, Bool) { lock.lock(); defer { lock.unlock() }; return (done, ok) }
+        }
+        let box = Box()
+        task.sendPing { error in box.set(error == nil) }
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if Task.isCancelled { return false }
+            let (done, ok) = box.read()
+            if done { return ok }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+
     func send(text: String) async throws { try await task.send(.string(text)) }
     func close() async {
+        pingLoop.cancel()
         loop.cancel()
         task.cancel(with: .normalClosure, reason: nil)
     }

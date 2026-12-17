@@ -989,7 +989,13 @@ private fun ScreenLayers(live: ScreenLiveModel) {
             Image(frame, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
         track?.let { t ->
-            RTCVideoSurface(t, { live.videoReady = true; drewTrack = t }, Modifier.fillMaxSize().alpha(if (drawn) 1f else 0f), onSize = live::noteDrawn)
+            RTCVideoSurface(
+                t,
+                { live.videoReady = true; drewTrack = t },
+                Modifier.fillMaxSize().alpha(if (drawn) 1f else 0f),
+                onSize = live::noteDrawn,
+                onSurfaceRecreated = live::requestVideoRefresh,
+            )
         }
     }
 }

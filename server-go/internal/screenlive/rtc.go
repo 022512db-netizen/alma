@@ -140,6 +140,8 @@ func (s *Session) stopRtcLocked(state string, extra func(o *jsonx.Object)) {
 	}
 	s.lastLive = nil
 	s.lastLiveAt = time.Time{}
+	s.rtcCreatedAt = time.Time{}
+	s.rtcDisconnectedAt = time.Time{}
 	// The screenshots carry the picture again.
 	s.applyCursorPlanLocked()
 	if wasConnected {
@@ -161,6 +163,7 @@ func (s *Session) stopRtcLocked(state string, extra func(o *jsonx.Object)) {
 // the earpiece and open its microphone).
 func (s *Session) startRtcLocked(relayOnly, audio, hevc444 bool) {
 	s.stopRtcLocked("closed", nil)
+	s.rtcCreatedAt = s.now()
 	gen := s.rtcGeneration
 	go s.startRtc(gen, relayOnly, audio, hevc444)
 }
@@ -448,6 +451,7 @@ func (s *Session) rtcStateLocked(session RTCVideo, state string) {
 	case "connected":
 		s.rtcConnected = true
 		s.rtcConnectedAt = s.now()
+		s.rtcDisconnectedAt = time.Time{}
 		s.flow.Pause()
 		s.applyCursorPlanLocked()
 		s.sendLocked(obj("type", "rtc", "state", state))
@@ -461,19 +465,56 @@ func (s *Session) rtcStateLocked(session RTCVideo, state string) {
 		s.stopRtcLocked(state, nil)
 		return
 	}
+	wasConnected := s.rtcConnected
 	s.rtcConnected = false
 	s.applyCursorPlanLocked()
 	s.sendLocked(obj("type", "rtc", "state", state))
-	if state == "disconnected" && s.latestFrame != nil {
-		s.sendFrameLocked(s.latestFrame)
+	if state == "disconnected" {
+		if s.rtcDisconnectedAt.IsZero() {
+			s.rtcDisconnectedAt = s.now()
+		}
+		s.lastSentData = ""
+		if wasConnected {
+			s.sendStatusLocked(nil)
+			s.flow.Pause()
+		}
+		if s.latestFrame != nil {
+			s.sendFrameLocked(s.latestFrame)
+		}
+		// Resume fresh JPEG captures immediately while ICE tries to recover so
+		// the phone never freezes on a stale pre-RTC frame.
+		s.pump.cancel()
+		s.pump = nil
+		s.scheduleLocked(0)
 	}
 }
 
-// rtcWatchdogLocked: the native bridge's video went quiet under a
-// connected peer (its stats stopped), so its session is wedged. Drop it;
-// the viewer starts a new one, and the JPEG carries the picture meanwhile.
+// rtcWatchdogLocked: watches for wedged WebRTC sessions — stuck connecting,
+// stuck disconnected, or connected whose bridge stats stopped. Drops it with
+// retry:true so JPEG carries the picture immediately and the phone rebuilds.
 func (s *Session) rtcWatchdogLocked(now time.Time) {
-	if s.rtc == nil || !s.rtcConnected || !s.rtcNative {
+	if s.rtc == nil {
+		return
+	}
+	if !s.rtcConnected {
+		if !s.rtcDisconnectedAt.IsZero() && now.Sub(s.rtcDisconnectedAt) >= rtcDisconnectStale {
+			ms := now.Sub(s.rtcDisconnectedAt).Milliseconds()
+			s.rtcRebuilds++
+			s.d.Logf("[screen-live] watchdog: video disconnected for %dms: dropping it for a new one (#%d)", ms, s.rtcRebuilds)
+			s.hub.noteDiag(fmt.Sprintf("watchdog: video disconnected %dms, rebuilding (#%d)", ms, s.rtcRebuilds), s.id)
+			s.stopRtcLocked("failed", func(o *jsonx.Object) { o.Set("retry", true) })
+			return
+		}
+		if !s.rtcCreatedAt.IsZero() && now.Sub(s.rtcCreatedAt) >= rtcConnectStale {
+			ms := now.Sub(s.rtcCreatedAt).Milliseconds()
+			s.rtcRebuilds++
+			s.d.Logf("[screen-live] watchdog: video stuck connecting for %dms: dropping it for a new one (#%d)", ms, s.rtcRebuilds)
+			s.hub.noteDiag(fmt.Sprintf("watchdog: video connect stuck %dms, rebuilding (#%d)", ms, s.rtcRebuilds), s.id)
+			s.stopRtcLocked("failed", func(o *jsonx.Object) { o.Set("retry", true) })
+		}
+		return
+	}
+	if !s.rtcNative && s.lastLiveAt.IsZero() {
 		return
 	}
 	since := s.lastLiveAt
@@ -509,6 +550,7 @@ func (s *Session) rtcMessageLocked(msg *jsonx.Object) bool {
 		s.rtcArgs = &a
 		s.startRtcLocked(a.relayOnly, a.audio, a.hevc444)
 	case "rtc_quality":
+		wasBackground := s.videoBackground
 		if msg.Has("view") {
 			if v := ParseVideoView(msg.Val("view")); v != nil {
 				s.videoView = v
@@ -522,6 +564,9 @@ func (s *Session) rtcMessageLocked(msg *jsonx.Object) bool {
 		}
 		s.lastSentData = ""
 		s.refitVideoLocked(false)
+		if s.rtc != nil && (msg.Val("refresh") == true || (wasBackground && !s.videoBackground)) {
+			s.rtc.Update(iabhost.RTCLimits{Refresh: true})
+		}
 		if !s.rtcConnected {
 			s.scheduleLocked(0)
 		}

@@ -174,7 +174,11 @@ class DirectBackend(base: URI) : Backend {
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(600, TimeUnit.SECONDS)
         .build()
-    private val socketClient = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
+    private val socketClient = client.newBuilder()
+        .pingInterval(15, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.SECONDS)
+        .build()
     @Volatile private var closed = false
 
     private fun enter() {

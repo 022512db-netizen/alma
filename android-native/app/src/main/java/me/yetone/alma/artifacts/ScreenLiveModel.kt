@@ -43,6 +43,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -618,8 +619,30 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     private val viewJson: JsonValue? get() = viewPixels?.let { JsonValue.of("w" to it.first, "h" to it.second) }
 
     /** In the background the picture is not seen: the Mac drops to a few
-     *  frames a second instead of streaming at full rate. */
-    fun noteBackground(background: Boolean) = sendQuality("background" to background)
+     *  frames a second instead of streaming at full rate. Returning to the
+     *  foreground wakes any stalled reconnect, requests a fresh keyframe,
+     *  and probes input liveness so dead channels recover automatically. */
+    fun noteBackground(background: Boolean) {
+        if (background) {
+            sendQuality("background" to true)
+            return
+        }
+        if (holders <= 0) return
+        if (socket == null || !connected) {
+            tunnelMoved()
+            return
+        }
+        sendQuality("background" to false, "refresh" to true)
+        if (bound) {
+            probeInput(viaRTC = rtcState == "connected" && !inputWatch.rtcInputBypassed)
+        }
+    }
+
+    /** Surface recreated after backgrounding or rotation: request a fresh
+     *  IDR keyframe so a still desktop does not stay black. */
+    fun requestVideoRefresh() {
+        if (connected && rtc != null) sendQuality("refresh" to true)
+    }
 
     private fun sendQuality(vararg fields: Pair<String, Any?>) {
         if (socket == null) return
@@ -637,8 +660,18 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     private var rtcAttempts = 0
     private var rtcRetry: Job? = null
     private var videoWatchdog: Job? = null
+    private var rtcConnectWatchdog: Job? = null
+    private var rtcDisconnectWatchdog: Job? = null
+    private var boundWatchdog: Job? = null
+    private var rtcHealthyAt: Long? = null
     private var socket: BackendSocket? = null
     private var socketLoop: Job? = null
+    private var routeWatch: Job? = null
+    private var reconnectBackoff: Job? = null
+    private var redialedAt = 0L
+    private var lastForceReconnectAt = 0L
+    private val inputWatch = ScreenInputWatch()
+    private var rtcInputFailures = 0
     private var holders = 0
     private var pendingDisconnect: Job? = null
     /** The window list was asked for while the socket was down: ask again
@@ -912,6 +945,23 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         windowsLoaded = true
     }
 
+    /** The tunnel came back or switched between relay and LAN: wake any
+     *  reconnect backoff immediately instead of waiting up to 8s. */
+    private fun tunnelMoved() {
+        redialedAt = SystemClock.elapsedRealtime()
+        reconnectBackoff?.cancel()
+        if (holders > 0 && socketLoop == null) connect()
+    }
+
+    private fun watchBound() {
+        boundWatchdog?.cancel()
+        boundWatchdog = app.scope.launch {
+            delay(6_000)
+            if (!isActive || !connected || bound || holders <= 0) return@launch
+            forceReconnect("no initial status after 6s")
+        }
+    }
+
     private fun connect() {
         if (socketLoop != null) return
         val backend = backend ?: return
@@ -922,6 +972,10 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         macChromeAsked = false
         privacyScreen = null
         privacy.reconnected()
+        routeWatch?.cancel()
+        routeWatch = app.scope.launch {
+            androidx.compose.runtime.snapshotFlow { app.route }.drop(1).collect { tunnelMoved() }
+        }
         socketLoop = app.scope.launch {
             // "Fit to phone screen" switched in Settings while the screen is open.
             launch { androidx.compose.runtime.snapshotFlow { ScreenFitPhone.on to ScreenFitPhone.size }.collect { syncPhoneDisplay() } }
@@ -933,12 +987,16 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                     socket = s
                     connected = true
                     connectedAt = android.os.SystemClock.elapsedRealtime()
+                    buttonHeld = false
+                    inputWatch.resetForSocket()
+                    rtcInputFailures = 0
                     phoneFit.sent = null
                     privacy.reconnected()
                     lastError = null
                     attempt = 0
                     freeze.reset(connectedAt)
                     watchFreezes()
+                    watchBound()
                     for (m in s.messages) {
                         when (m) {
                             is SocketMessage.Text -> {
@@ -963,8 +1021,12 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                     lastError = me.yetone.alma.support.ErrorText.of(e, e.toString())
                 }
                 if (!isActive) return@launch
+                boundWatchdog?.cancel()
+                boundWatchdog = null
                 connected = false
                 bound = false
+                buttonHeld = false
+                inputWatch.resetForSocket()
                 phoneDrawsPointer = DevFlags.screenMouse
                 // An unlock in flight was answered on the socket that just
                 // dropped, if at all: the next socket's status says whether
@@ -972,13 +1034,21 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 abandonUnlock()
                 stopRTC("closed")
                 rtcAttempts = 0
+                if (SystemClock.elapsedRealtime() - redialedAt < 3_000L) {
+                    redialedAt = 0L
+                    attempt = 0
+                    continue
+                }
                 if (connectedAt > 0L && android.os.SystemClock.elapsedRealtime() - connectedAt >= 5_000L) {
                     attempt = 0
                     continue
                 }
                 attempt += 1
                 val wait = minOf(8.0, 1.0 * 1.6.pow((attempt - 1).toDouble()))
-                delay((wait * 1000).toLong())
+                val sleeper = launch { delay((wait * 1000).toLong()) }
+                reconnectBackoff = sleeper
+                sleeper.join()
+                reconnectBackoff = null
             }
         }
     }
@@ -1016,11 +1086,20 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
 
     /** [leaving]: the page closed for good, so the computer locks itself again at once if the phone unlocked it, rather than waiting 30s for a socket that may come back (Discord: lucas). */
     private fun disconnect(leaving: Boolean = false) {
+        routeWatch?.cancel()
+        routeWatch = null
+        reconnectBackoff?.cancel()
+        reconnectBackoff = null
+        boundWatchdog?.cancel()
+        boundWatchdog = null
         socketLoop?.cancel()
         socketLoop = null
         freezeLoop?.cancel()
         freezeLoop = null
         frozen = null
+        buttonHeld = false
+        inputWatch.resetForSocket()
+        rtcInputFailures = 0
         stopRTC("closed")
         rtcAttempts = 0
         val bye = if (leaving && bound) JsonValue.of("type" to "leave").text else null
@@ -1134,6 +1213,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 // A clean status clears a complaint from before, such as the
                 // ask to approve sharing, so it isn't shown as a failure later.
                 lastError = json["error"]?.string ?: (if (bound) null else lastError)
+                if (bound) { boundWatchdog?.cancel(); boundWatchdog = null }
                 if (!bound) frame = null
                 if (bound) requestRTC()
                 if (bound) sendMouseMode()
@@ -1176,12 +1256,19 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                     scheduleRTCRetry()
                 }
             }
-            "pulse" -> freeze.pulse(
-                json["mode"]?.string ?: "jpeg",
-                json["seq"]?.double?.toInt() ?: 0,
-                json["frames"]?.double?.toInt(),
-                android.os.SystemClock.elapsedRealtime(),
-            )
+            "pulse" -> {
+                json["inputSeq"]?.double?.toInt()?.let { ack ->
+                    inputWatch.noteServerSupported()
+                    handleInputAck(ack)
+                }
+                freeze.pulse(
+                    json["mode"]?.string ?: "jpeg",
+                    json["seq"]?.double?.toInt() ?: 0,
+                    json["frames"]?.double?.toInt(),
+                    android.os.SystemClock.elapsedRealtime(),
+                )
+            }
+            "input_ack" -> json["seq"]?.double?.toInt()?.let { handleInputAck(it) }
             "rtc_stats" -> {
                 if (rtc == null) return
                 link = ScreenLinkStats.from(json)
@@ -1276,6 +1363,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         rtcAttempts += 1
         videoReady = false
         rtcState = "connecting"
+        var peerRef: BrowserRTC? = null
         val peer = BrowserRTC(onAudio = { track ->
             runCatching { track.setEnabled(!soundMuted) }
             audioTrack = track
@@ -1286,20 +1374,38 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 is BrowserRTC.Event.State -> {
                     Log.view.debug("[ScreenLive] rtc ${event.name}")
                     rtcState = event.name
-                    if (event.name == "connected") watchForVideo()
-                    if (event.name == "failed" || event.name == "closed") {
-                        stopRTC(event.name)
-                        scheduleRTCRetry()
+                    when (event.name) {
+                        "connected" -> {
+                            rtcConnectWatchdog?.cancel()
+                            rtcConnectWatchdog = null
+                            rtcDisconnectWatchdog?.cancel()
+                            rtcDisconnectWatchdog = null
+                            watchForVideo()
+                        }
+                        "disconnected" -> {
+                            rtcHealthyAt = null
+                            peerRef?.let { watchDisconnected(it) }
+                        }
+                        "failed", "closed" -> {
+                            stopRTC(event.name)
+                            scheduleRTCRetry()
+                        }
                     }
                 }
                 is BrowserRTC.Event.Track -> {
                     videoTrack = event.track
                     countVideo(event.track)
                 }
-                is BrowserRTC.Event.InputChannelOpen -> {}
+                is BrowserRTC.Event.InputChannelOpen -> {
+                    if (event.open && bound && inputWatch.supported && !inputWatch.rtcInputBypassed) {
+                        probeInput(viaRTC = true)
+                    }
+                }
             }
         }
+        peerRef = peer
         rtc = peer
+        watchConnecting(peer)
         // `audio`: the Mac sends its sound along (a desktop that predates it
         // ignores the field and sends the picture alone).
         // `view`/`quality`: no more pixels, frames or bits than the phone
@@ -1316,9 +1422,36 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         videoWatchdog = app.scope.launch {
             delay(5000)
             if (!isActive || rtcState != "connected" || videoReady) return@launch
-            Log.view.info("[ScreenLive] no video frame 5s after connecting; staying on stills")
-            rtcAttempts = 3
+            Log.view.info("[ScreenLive] no video frame 5s after connecting; retrying video (attempt $rtcAttempts)")
             stopRTC("failed")
+            scheduleRTCRetry()
+        }
+    }
+
+    /** A link that never gets past connecting is dropped and tried again
+     *  rather than left hanging (iOS: watchConnecting). */
+    private fun watchConnecting(peer: BrowserRTC) {
+        rtcConnectWatchdog?.cancel()
+        rtcConnectWatchdog = app.scope.launch {
+            delay(12_000)
+            if (!isActive || rtc !== peer || rtcState == "connected") return@launch
+            Log.view.info("[ScreenLive] still $rtcState 12s after asking; trying again")
+            stopRTC("failed")
+            scheduleRTCRetry()
+        }
+    }
+
+    /** ICE entered `disconnected` and did not bounce back quickly: drop the
+     *  wedged peer and start a fresh one rather than freezing on a stale still. */
+    private fun watchDisconnected(peer: BrowserRTC) {
+        rtcDisconnectWatchdog?.cancel()
+        rtcDisconnectWatchdog = app.scope.launch {
+            delay(4_000)
+            if (!isActive || rtc !== peer || rtcState != "disconnected") return@launch
+            Log.view.info("[ScreenLive] still disconnected 4s later; rebuilding video")
+            stopRTC("failed")
+            rtcAttempts = 0
+            scheduleRTCRetry()
         }
     }
 
@@ -1337,6 +1470,11 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         rtcRetry = null
         videoWatchdog?.cancel()
         videoWatchdog = null
+        rtcConnectWatchdog?.cancel()
+        rtcConnectWatchdog = null
+        rtcDisconnectWatchdog?.cancel()
+        rtcDisconnectWatchdog = null
+        rtcHealthyAt = null
         val had = rtc != null
         videoCounter?.let { c -> runCatching { videoTrack?.removeSink(c) } }
         videoCounter = null
@@ -1346,6 +1484,8 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         audioTrack = null
         videoReady = false
         link = null
+        buttonHeld = false
+        inputWatch.resetForRTC()
         rtcState = if (had) state else "idle"
         if (had) sendOnSocket(JsonValue.of("type" to "rtc_stop"))
     }
@@ -1390,12 +1530,66 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 Log.view.info("[ScreenLive] picture moving again after ${String.format(Locale.US, "%.1f", (now - was.since) / 1000.0)}s (${was.cause.text})")
             }
         }
+        if (rtcActive) {
+            val h = rtcHealthyAt
+            if (h == null) {
+                rtcHealthyAt = now
+            } else if (rtcAttempts > 0 && now - h >= 5_000L) {
+                rtcAttempts = 0
+            }
+        } else {
+            rtcHealthyAt = null
+        }
+        if (connected && bound && !DevFlags.screenFakeFrame) {
+            when (inputWatch.check(now)) {
+                ScreenInputWatch.Action.BypassAndRebuildRTC -> {
+                    rtcInputFailures += 1
+                    Log.view.info("[ScreenLive] input data channel unacked (#$rtcInputFailures); falling back to socket")
+                    if (rtcInputFailures == 1 && rtc != null) {
+                        stopRTC("failed")
+                        rtcAttempts = 0
+                        scheduleRTCRetry()
+                    }
+                }
+                ScreenInputWatch.Action.ReconnectSocket -> {
+                    forceReconnect("input unacked on socket")
+                    return
+                }
+                null -> {}
+            }
+        }
         val since = rebuiltAt
         if (state != null && freeze.frozenFor(now) >= ScreenFreezeWatch.REBUILD_AFTER && (since == null || now - since >= 10_000)) {
             rebuiltAt = now
             rebuild(state, now)
         }
         if (now - reportedAt >= 5_000) reportViewer(now)
+    }
+
+    /** Tears down a wedged socket and dials a fresh one while keeping the last
+     *  picture on screen so recovery is seamless. */
+    private fun forceReconnect(reason: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastForceReconnectAt < 2_000L) return
+        lastForceReconnectAt = now
+        Log.view.info("[ScreenLive] $reason; reconnecting")
+        boundWatchdog?.cancel()
+        boundWatchdog = null
+        reconnectBackoff?.cancel()
+        reconnectBackoff = null
+        socketLoop?.cancel()
+        socketLoop = null
+        freezeLoop?.cancel()
+        freezeLoop = null
+        socket?.let { s -> app.scope.launch { try { s.close() } catch (_: Throwable) {} } }
+        socket = null
+        connected = false
+        bound = false
+        buttonHeld = false
+        inputWatch.resetForSocket()
+        stopRTC("closed")
+        rtcAttempts = 0
+        if (holders > 0) connect()
     }
 
     /** A freeze that lasted: rebuild what carries the picture. */
@@ -1410,18 +1604,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         }
         // The socket itself is stuck (no pulse, or stills sent and never
         // here): a new one. The last picture stays up meanwhile.
-        Log.view.info("[ScreenLive] picture frozen ${secs}s (${state.cause.text}); reconnecting")
-        socketLoop?.cancel()
-        socketLoop = null
-        freezeLoop?.cancel()
-        freezeLoop = null
-        socket?.let { s -> app.scope.launch { try { s.close() } catch (_: Throwable) {} } }
-        socket = null
-        connected = false
-        bound = false
-        stopRTC("closed")
-        rtcAttempts = 0
-        if (holders > 0) connect()
+        forceReconnect("picture frozen ${secs}s (${state.cause.text})")
     }
 
     /** What the phone drew, for the computer's log and diagnostics. */
@@ -1618,21 +1801,52 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     /** Every input as it goes out, for a test to read. */
     var debugSent: ((JsonValue) -> Unit)? = null
 
+    private fun handleInputAck(seq: Int) {
+        val pending = inputWatch.pending
+        val wasRTC = pending != null && pending.viaRTC && seq >= pending.seq
+        inputWatch.noteAck(seq)
+        if (wasRTC) rtcInputFailures = 0
+    }
+
+    private fun probeInput(viaRTC: Boolean) {
+        val (m, seq) = numberedWithSeq(JsonValue.of("type" to "input_ping"))
+        val now = SystemClock.elapsedRealtime()
+        val rtc = rtc
+        if (viaRTC && rtc != null && rtcState == "connected" && !inputWatch.rtcInputBypassed && rtc.send(m)) {
+            inputWatch.noteSent(seq, viaRTC = true, now = now)
+            return
+        }
+        inputWatch.noteSent(seq, viaRTC = false, now = now)
+        sendOnSocket(m)
+    }
+
+    private fun shouldTrackAck(msg: JsonValue): Boolean = when (msg["type"]?.string) {
+        "scroll", "scroll_to", "text", "key", "input_ping" -> true
+        "pointer" -> msg["action"]?.string != "move"
+        else -> false
+    }
+
     private fun send(msg: JsonValue) {
-        val m = numbered(msg)
+        val track = shouldTrackAck(msg)
+        val (m, seq) = numberedWithSeq(msg)
         debugSent?.invoke(m)
         val rtc = rtc
-        if (rtc != null && rtcState == "connected" && rtc.send(m)) return
+        val now = SystemClock.elapsedRealtime()
+        if (rtc != null && rtcState == "connected" && !inputWatch.rtcInputBypassed && rtc.send(m)) {
+            if (track) inputWatch.noteSent(seq, viaRTC = true, now = now)
+            return
+        }
+        if (track) inputWatch.noteSent(seq, viaRTC = false, now = now)
         sendOnSocket(m)
     }
 
     /** A pointer move: on the motion channel when there is one (a late move is
      *  dropped, never waited for), else like any other input. */
     private fun sendMoveMsg(msg: JsonValue) {
-        val m = numbered(msg)
+        val (m, _) = numberedWithSeq(msg)
         debugSent?.invoke(m)
         val rtc = rtc
-        if (rtc != null && rtcState == "connected" && ((!buttonHeld && rtc.sendMotion(m)) || rtc.send(m))) return
+        if (rtc != null && rtcState == "connected" && !inputWatch.rtcInputBypassed && ((!buttonHeld && rtc.sendMotion(m)) || rtc.send(m))) return
         sendOnSocket(m)
     }
 
@@ -1642,17 +1856,28 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     /** While a button is held the moves are a drag: they go in order after
      *  the press, on the reliable channel, so none goes missing. */
     private var buttonHeld = false
-    private fun numbered(msg: JsonValue): JsonValue {
-        val o = msg.obj ?: return msg
+    private fun numberedWithSeq(msg: JsonValue): Pair<JsonValue, Int> {
+        val o = msg.obj ?: return msg to inputSeq
         val a = o["action"]?.string
         if (o["type"]?.string == "pointer" && a != null && a != "move") buttonHeld = a == "down"
         inputSeq += 1
-        return JsonValue.Obj(o + ("seq" to JsonValue.Num(inputSeq.toDouble())))
+        return JsonValue.Obj(o + ("seq" to JsonValue.Num(inputSeq.toDouble()))) to inputSeq
     }
 
     private fun sendOnSocket(msg: JsonValue) {
-        val socket = socket ?: return
-        app.scope.launch { try { socket.send(msg.text) } catch (_: Throwable) {} }
+        val s = socket ?: return
+        val text = msg.text
+        app.scope.launch {
+            try {
+                s.send(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (socket === s && holders > 0) {
+                    forceReconnect("socket send failed: ${e.message ?: e}")
+                }
+            }
+        }
     }
 
     private fun fraction(p: Offset): Pair<Double, Double>? = ScreenPhoneFit.fraction(p, displaySize)

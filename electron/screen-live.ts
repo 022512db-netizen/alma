@@ -95,7 +95,15 @@ import { parsePhoneSize, PHONE_DISPLAY_TAKEN, PhoneDisplayReclaim, PhoneDisplays
 import { MacChromeControl, type MacChrome } from './screen-mac-chrome';
 import { WindowFits } from './screen-window-fit';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
-import { detectLinuxDesktop, linuxSessionLocked, lockLinuxSession, openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
+import {
+    detectLinuxDesktop,
+    linuxSessionLocked,
+    lockLinuxSession,
+    openLinuxScreen,
+    type LinuxScreen,
+    type ScreenDisplay,
+    type ScreenWindowListing,
+} from './screen-linux';
 import { openWindowsScreen } from './screen-windows';
 import { nativeScreenLock, nativeScreenPrivacy, nativeScreenState } from './window-capture-native-host';
 import { PrivacyScreen } from './screen-privacy';
@@ -256,6 +264,8 @@ export const PHONE_SILENT_MS = 20_000;
  * the viewer start a new one (the JPEG carries the picture meanwhile).
  */
 const RTC_STATS_STALE_MS = 8_000;
+const RTC_DISCONNECT_STALE_MS = 4_000;
+const RTC_CONNECT_STALE_MS = 12_000;
 /** How long a video request waits for the native app's bridge before the phone is told there is no video. */
 const RTC_BRIDGE_WAIT_MS = 3_000;
 /** A summary line in the log this often while a viewer watches. */
@@ -533,14 +543,17 @@ function displayInfo(displayId?: number) {
 function macDisplays(): ScreenDisplay[] {
     const primary = screen.getPrimaryDisplay().id;
     // The phone's display is not one to pick.
-    return screen.getAllDisplays().filter(d => !phoneDisplays.wasPhoneDisplay(d)).map((d, i) => ({
-        id: d.id,
-        name: d.label || (d.internal ? 'Built-in Display' : `Display ${i + 1}`),
-        width: d.bounds.width,
-        height: d.bounds.height,
-        scale: d.scaleFactor || 1,
-        primary: d.id === primary,
-    }));
+    return screen
+        .getAllDisplays()
+        .filter(d => !phoneDisplays.wasPhoneDisplay(d))
+        .map((d, i) => ({
+            id: d.id,
+            name: d.label || (d.internal ? 'Built-in Display' : `Display ${i + 1}`),
+            width: d.bounds.width,
+            height: d.bounds.height,
+            scale: d.scaleFactor || 1,
+            primary: d.id === primary,
+        }));
 }
 
 /** The display to show: the one the phone asked for while it still exists, else the primary. */
@@ -563,9 +576,7 @@ async function displaySource(display: ReturnType<typeof displayInfo>, edge: numb
         const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
         const match =
             sources.find(s => s.display_id === String(display.id)) ??
-            (process.platform === 'linux' && display.name
-                ? sources.find(s => s.name === display.name || s.name.startsWith(`${display.name} `))
-                : undefined) ??
+            (process.platform === 'linux' && display.name ? sources.find(s => s.name === display.name || s.name.startsWith(`${display.name} `)) : undefined) ??
             sources[0];
         if (!match) return undefined;
         return { kind: 'display', id: match.id, maxWidth: edge, maxHeight: edge };
@@ -662,8 +673,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     // The bridge's last stats, and when they came (the video's own watchdog).
     let lastLive: (Record<string, unknown> & { frames?: number; captureAgeMs?: number; captureRestarts?: number }) | null = null;
     let lastLiveAt = 0;
+    let rtcCreatedAt = 0;
     let rtcConnectedAt = 0;
+    let rtcDisconnectedAt = 0;
     let rtcRebuilds = 0;
+    let heldButton: { button: 'left' | 'right' | 'middle'; x: number; y: number; display_id?: number; window_id?: number } | null = null;
     // What the viewer last said it drew (viewer_stats).
     let viewer: Record<string, unknown> | null = null;
     let viewerFreezes = 0;
@@ -829,7 +843,12 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             mode: mode(),
             locked,
             platform: process.platform === 'win32' ? 'windows' : process.platform,
-            ...(process.platform === 'linux' ? (() => { const d = detectLinuxDesktop(); return d ? { desktop: d } : {}; })() : {}),
+            ...(process.platform === 'linux'
+                ? (() => {
+                      const d = detectLinuxDesktop();
+                      return d ? { desktop: d } : {};
+                  })()
+                : {}),
             ...(displays && displays.length > 0 ? { displays } : {}),
             ...((!ownGrabs && process.platform === 'darwin' && helper) || ownScreen?.windows ? { windows: true, windowOrb: true } : {}),
             ...(windowCloseKind() ? { windowClose: windowCloseKind() } : {}),
@@ -846,7 +865,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             // the password typed blind unlocks it (Discord: tangcuyu).
             // typeUnlock: the phone may send {type:'unlock'} and the password
             // is typed in for it, so it can remember it as for a Mac.
-            ...(ownGrabs && process.platform === 'linux' && lockedAtComputer !== null ? { typeToUnlock: true, ...(ownScreen ? { typeUnlock: true } : {}) } : {}),
+            ...(ownGrabs && process.platform === 'linux' && lockedAtComputer !== null
+                ? { typeToUnlock: true, ...(ownScreen ? { typeUnlock: true } : {}) }
+                : {}),
             ...(lockedAtComputer ? { error: lockedAtComputer } : openProblem && !ownScreen ? { error: openProblem } : {}),
             ...(PRIVACY_SCREEN && !INPUT_DRY_RUN ? { privacyScreen: (privacySent = privacyScreen.stateFor(ws)) } : {}),
             ...extra,
@@ -1069,8 +1090,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
 
     // ---- one pointer (screen-cursor.ts) ----
-    const cursorPlan = () =>
-        screenCursorPlan({ phonePointer, videoNative: rtcConnected && rtcNative, videoHidesCursor, shotsHideCursor });
+    const cursorPlan = () => screenCursorPlan({ phonePointer, videoNative: rtcConnected && rtcNative, videoHidesCursor, shotsHideCursor });
     const applyCursorPlan = () => {
         const plan = cursorPlan();
         // Exactly one pointer: the phone's only while the picture has none.
@@ -1317,7 +1337,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (ownScreen) {
                     if (args.kind !== 'scroll_to') await ownScreen.input(args);
                 } else if (!ownGrabs) {
-                    const r = await computerUseManager.remoteInput(args);
+                    let r;
+                    try {
+                        r = await computerUseManager.remoteInput(args);
+                    } catch (e) {
+                        if (e instanceof ComputerUseError && (e.code === 'connection_reset' || e.code === 'helper_disconnected')) {
+                            r = await computerUseManager.remoteInput(args);
+                        } else {
+                            throw e;
+                        }
+                    }
                     if (args.kind === 'scroll_to') scrollWatch.note(r?.scroll);
                 }
             })
@@ -1356,20 +1385,17 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
     // Where the phone's pointer is, for reading the scrollbar under it.
     let pointerAt = { x: 0.5, y: 0.5 };
-    const scrollWatch = new ScrollInfoWatch(
-        async () => {
-            if (locked || !helper || ownGrabs || process.platform !== 'darwin') return null;
-            const win = windowId !== undefined && !locked ? windowId : undefined;
-            const raw = await computerUseManager.remoteScrollInfo({
-                x: pointerAt.x,
-                y: pointerAt.y,
-                display_id: win !== undefined ? windowInfo?.displayId : displayId,
-                window_id: win,
-            });
-            return parseScrollInfo(raw);
-        },
-        send
-    );
+    const scrollWatch = new ScrollInfoWatch(async () => {
+        if (locked || !helper || ownGrabs || process.platform !== 'darwin') return null;
+        const win = windowId !== undefined && !locked ? windowId : undefined;
+        const raw = await computerUseManager.remoteScrollInfo({
+            x: pointerAt.x,
+            y: pointerAt.y,
+            display_id: win !== undefined ? windowInfo?.displayId : displayId,
+            window_id: win,
+        });
+        return parseScrollInfo(raw);
+    }, send);
     const scrollMirrorAvailable = () => !ownGrabs && process.platform === 'darwin' && helper && !INPUT_DRY_RUN;
 
     // ---- clipboard ----
@@ -1684,12 +1710,20 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             handleViewer(msg);
             return;
         }
-        if (typeof msg.seq === 'number' && Number.isFinite(msg.seq)) {
-            const stale = msg.seq <= lastSeq;
+        const seq = typeof msg.seq === 'number' && Number.isFinite(msg.seq) ? msg.seq : undefined;
+        if (seq !== undefined) {
+            const stale = seq <= lastSeq;
             if (stale && msg.type === 'pointer' && msg.action === 'move') return;
-            if (!stale) lastSeq = msg.seq;
+            if (!stale) lastSeq = seq;
+        }
+        if (msg.type === 'input_ping') {
+            if (seq !== undefined) send({ type: 'input_ack', seq });
+            return;
         }
         if (msg.type === 'pointer' || msg.type === 'scroll' || msg.type === 'scroll_to' || msg.type === 'text' || msg.type === 'key') {
+            if (seq !== undefined && (msg.type !== 'pointer' || msg.action !== 'move')) {
+                send({ type: 'input_ack', seq });
+            }
             // Used again after another phone took its display: asked back.
             const use = msg.type === 'pointer' ? msg.action !== 'move' && msg.action !== 'up' : msg.type !== 'key' || msg.phase !== 'up';
             const r = phoneReclaim.onInput(use, Date.now());
@@ -1751,6 +1785,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (!['move', 'down', 'up', 'click', 'double', 'right', 'middle'].includes(action)) return;
                 const button = msg.button === 'right' || msg.button === 'middle' ? msg.button : 'left';
                 pointerAt = { x: frac(msg.x), y: frac(msg.y) };
+                if (action === 'down') {
+                    heldButton = { button, x: pointerAt.x, y: pointerAt.y, display_id, window_id };
+                } else if (action !== 'move') {
+                    heldButton = null;
+                }
                 const args: RemoteInputArgs = {
                     kind: 'pointer',
                     action: action as 'click',
@@ -1821,8 +1860,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (INPUT_DRY_RUN) break;
                 if (winLock()?.lock) {
                     unlockedByPhone = relockOwed = false;
-                    void winLock()!
-                        .lock!()
+                    void winLock()!.lock!()
                         .then(() => checkLock())
                         .catch(e => sendError(e instanceof Error ? e.message : String(e)));
                 } else if (!ownGrabs && helper) {
@@ -1856,15 +1894,23 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 videoQuality = parseVideoQuality(msg.quality);
                 videoBackground = false;
                 // codecs ['hevc444']: a Mac viewer decodes H.265 4:4:4.
-                rtcArgs = { relayOnly: msg.relayOnly === true, audio: msg.audio === true, hevc444: Array.isArray(msg.codecs) && msg.codecs.includes('hevc444') };
+                rtcArgs = {
+                    relayOnly: msg.relayOnly === true,
+                    audio: msg.audio === true,
+                    hevc444: Array.isArray(msg.codecs) && msg.codecs.includes('hevc444'),
+                };
                 void startRtc(rtcArgs.relayOnly, rtcArgs.audio, rtcArgs.hevc444);
                 break;
             case 'rtc_quality': {
+                const wasBackground = videoBackground;
                 if ('view' in msg) videoView = parseVideoView(msg.view) ?? videoView;
                 if ('quality' in msg) videoQuality = parseVideoQuality(msg.quality);
                 if (typeof msg.background === 'boolean') videoBackground = msg.background;
                 lastSentData = '';
                 refitVideo(false);
+                if (rtc && (msg.refresh === true || (wasBackground && !videoBackground))) {
+                    rtc.update({ refresh: true });
+                }
                 if (!rtcConnected) schedule(0);
                 break;
             }
@@ -1930,12 +1976,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         // phone). Retargeting onto the opposite orientation with that stale box
         // would crush a 1528×2712 portrait phone display to 402×716 until the
         // viewer lays out the new display and sends `rtc_quality`.
-        if (
-            videoView &&
-            src.w !== src.h &&
-            videoView.w !== videoView.h &&
-            src.w > src.h !== videoView.w > videoView.h
-        ) {
+        if (videoView && src.w !== src.h && videoView.w !== videoView.h && src.w > src.h !== videoView.w > videoView.h) {
             videoView = undefined;
         }
         if (!rtcCaptures) {
@@ -1988,7 +2029,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     return;
                 }
                 if (ownGrabs || process.platform !== 'darwin') {
-                    phoneError = 'unsupported: only a Mac can make a display at the phone\'s shape';
+                    phoneError = "unsupported: only a Mac can make a display at the phone's shape";
                     sendStatus();
                     return;
                 }
@@ -2111,6 +2152,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (session) send({ type: 'rtc', state, ...extra });
         lastLive = null;
         lastLiveAt = 0;
+        rtcCreatedAt = 0;
+        rtcDisconnectedAt = 0;
         // The screenshots carry the picture again.
         applyCursorPlan();
         if (wasConnected) {
@@ -2134,6 +2177,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
      */
     const startRtc = async (relayOnly: boolean, audio = false, hevc444 = false) => {
         stopRtc('closed');
+        rtcCreatedAt = Date.now();
         const generation = rtcGeneration;
         // No video bridge (alma-server on its own): the phone keeps the
         // pictures it gets over this socket, told plainly there is no video.
@@ -2162,11 +2206,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         // even before the first shotWindow populates windowInfo.
         const src = videoSourceSize();
         const limits = videoLimits(src.w, src.h, videoView, videoQuality, videoBackground);
-        const source = locked
-            ? undefined
-            : windowId !== undefined
-              ? await windowSource(windowId, limits.edge)
-              : await displaySource(display, limits.edge);
+        const source = locked ? undefined : windowId !== undefined ? await windowSource(windowId, limits.edge) : await displaySource(display, limits.edge);
         if (closed || generation !== rtcGeneration) return;
         rtcCaptures = !!source;
         // The video leaves the Mac's cursor out while the phone draws its own.
@@ -2192,8 +2232,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     onOffer: sdp => {
                         if (rtc !== session) return;
                         // motion: the phone may send the pointer's moves on the
-                    // negotiated 'motion' channel (id 100), numbered with seq.
-                    send({ type: 'rtc_offer', sdp, iceServers, ...(iabRtcBridge.motion ? { motion: true } : {}) });
+                        // negotiated 'motion' channel (id 100), numbered with seq.
+                        send({ type: 'rtc_offer', sdp, iceServers, ...(iabRtcBridge.motion ? { motion: true } : {}) });
                     },
                     onIce: candidate => {
                         if (rtc !== session) return;
@@ -2246,6 +2286,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         if (state === 'connected') {
                             rtcConnected = true;
                             rtcConnectedAt = Date.now();
+                            rtcDisconnectedAt = 0;
                             flow.pause();
                             applyCursorPlan();
                             send({ type: 'rtc', state });
@@ -2260,10 +2301,24 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                             stopRtc(state);
                             return;
                         }
+                        const wasConnected = rtcConnected;
                         rtcConnected = false;
                         applyCursorPlan();
                         send({ type: 'rtc', state });
-                        if (state === 'disconnected' && latestFrame) sendFrame(latestFrame);
+                        if (state === 'disconnected') {
+                            if (!rtcDisconnectedAt) rtcDisconnectedAt = Date.now();
+                            lastSentData = '';
+                            if (wasConnected) {
+                                sendStatus();
+                                flow.pause();
+                            }
+                            if (latestFrame) sendFrame(latestFrame);
+                            if (pumpTimer) {
+                                clearTimeout(pumpTimer);
+                                pumpTimer = null;
+                            }
+                            schedule(0);
+                        }
                     },
                     onInput: text => {
                         let msg: Record<string, unknown>;
@@ -2416,7 +2471,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         return (
             `[screen-live] ${mode()}: jpeg ${f.sent} sent/${f.acked} drawn/${f.skipped} skipped, ${f.maxWidth}px, ` +
             `delivery ${f.deliveryMs}ms, worst gap ${f.worstGapMs}ms` +
-            (l ? `; video ${l.fps} fps ${l.kbps} kbps rtt ${l.rttMs}ms qp ${l.qp}, capture ${l.captureAgeMs ?? 0}ms old, ${l.captureRestarts ?? 0} restarts` : '') +
+            (l
+                ? `; video ${l.fps} fps ${l.kbps} kbps rtt ${l.rttMs}ms qp ${l.qp}, capture ${l.captureAgeMs ?? 0}ms old, ${l.captureRestarts ?? 0} restarts`
+                : '') +
             (captureFailures ? `; ${captureFailures} capture failures` : '') +
             (viewer ? `; viewer ${num(viewer.fps)} fps, ${viewerFreezes} freezes` : '')
         );
@@ -2425,18 +2482,32 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (closed) return;
         noteDisplayMode();
         const now = Date.now();
-        const live = rtcConnected && rtcNative ? lastLive : null;
+        const live = rtcConnected ? lastLive : null;
         send({
             type: 'pulse',
             mode: mode(),
             seq,
+            inputSeq: lastSeq,
             ...(live && typeof live.frames === 'number' ? { frames: live.frames } : {}),
             ...(live && typeof live.captureAgeMs === 'number' ? { captureAgeMs: live.captureAgeMs } : {}),
         });
-        // The native bridge's video went quiet under a connected peer: its
-        // stats stopped, so its session is wedged. Drop it; the viewer
-        // starts a new one, and the JPEG carries the picture meanwhile.
-        if (rtc && rtcConnected && rtcNative) {
+        // Watch for wedged WebRTC sessions: stuck disconnected, stuck
+        // connecting, or connected whose bridge stats stopped.
+        if (rtc && !rtcConnected) {
+            if (rtcDisconnectedAt && now - rtcDisconnectedAt >= RTC_DISCONNECT_STALE_MS) {
+                const since = now - rtcDisconnectedAt;
+                rtcRebuilds += 1;
+                console.warn(`[screen-live] watchdog: video disconnected for ${since}ms: dropping it for a new one (#${rtcRebuilds})`);
+                noteDiag(`watchdog: video disconnected ${since}ms, rebuilding (#${rtcRebuilds})`, diagId);
+                stopRtc('failed', { retry: true });
+            } else if (rtcCreatedAt && now - rtcCreatedAt >= RTC_CONNECT_STALE_MS) {
+                const since = now - rtcCreatedAt;
+                rtcRebuilds += 1;
+                console.warn(`[screen-live] watchdog: video stuck connecting for ${since}ms: dropping it for a new one (#${rtcRebuilds})`);
+                noteDiag(`watchdog: video connect stuck ${since}ms, rebuilding (#${rtcRebuilds})`, diagId);
+                stopRtc('failed', { retry: true });
+            }
+        } else if (rtc && rtcConnected && (rtcNative || lastLiveAt > 0)) {
             const since = now - Math.max(lastLiveAt, rtcConnectedAt);
             if (since > RTC_STATS_STALE_MS) {
                 rtcRebuilds += 1;
@@ -2553,8 +2624,15 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         // would repeat on the Mac for good.
         if (!ownGrabs && !INPUT_DRY_RUN) {
             for (const key of heldKeys) void computerUseManager.remoteInput({ kind: 'key', key, phase: 'up' }).catch(() => undefined);
+            if (heldButton) {
+                const hb = heldButton;
+                void computerUseManager
+                    .remoteInput({ kind: 'pointer', action: 'up', x: hb.x, y: hb.y, button: hb.button, display_id: hb.display_id, window_id: hb.window_id })
+                    .catch(() => undefined);
+            }
         }
         heldKeys.clear();
+        heldButton = null;
         if (liveSockets === 0 && macChrome.changed) {
             if (macChromeRestore) clearTimeout(macChromeRestore);
             macChromeRestore = setTimeout(

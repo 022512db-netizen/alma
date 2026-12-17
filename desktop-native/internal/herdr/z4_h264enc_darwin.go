@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"image"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -231,6 +232,10 @@ type z4VTEncoder struct {
 	keyOpts uintptr
 	// hevc: H.265 from 4:4:4 pictures (z4ProfHEVC444)
 	hevc bool
+	// broken: non-zero OSStatus delivered by VT's async output callback
+	// (e.g. kVTInvalidSessionErr after display reconfiguration/sleep),
+	// checked before the next encode so Z4RTCSend recreates the session.
+	broken atomic.Int32
 
 	pb    uintptr
 	flags uint32
@@ -350,6 +355,9 @@ func (e *z4VTEncoder) Encode(img *image.RGBA, ts time.Duration, key bool) error 
 	if e.session == 0 {
 		return errors.New("VideoToolbox: closed")
 	}
+	if st := e.broken.Load(); st != 0 {
+		return fmt.Errorf("VideoToolbox: session failed (%d)", st)
+	}
 	if img.Rect.Dx() < e.w || img.Rect.Dy() < e.h {
 		return fmt.Errorf("VideoToolbox: picture %v smaller than %dx%d", img.Rect, e.w, e.h)
 	}
@@ -405,6 +413,9 @@ func (e *z4VTEncoder) EncodeNative(f Z4NativeFrame, ts time.Duration, key bool) 
 	if e.session == 0 {
 		return errors.New("VideoToolbox: closed")
 	}
+	if st := e.broken.Load(); st != 0 {
+		return fmt.Errorf("VideoToolbox: session failed (%d)", st)
+	}
 	cf, ok := f.(z4CVFrame)
 	if !ok || cf.CVPixelBuffer() == 0 {
 		return errors.New("VideoToolbox: not a pixel buffer")
@@ -422,8 +433,13 @@ func (e *z4VTEncoder) EncodeNative(f Z4NativeFrame, ts time.Duration, key bool) 
 
 // output is the session's callback: the sample as Annex B.
 func (e *z4VTEncoder) output(status int32, sbuf uintptr) {
-	if status != 0 || sbuf == 0 {
-		// Dropped by rate control (or failed): nothing went out for it.
+	if status != 0 {
+		e.broken.Store(status)
+		e.out(nil, false)
+		return
+	}
+	if sbuf == 0 {
+		// Dropped by rate control: nothing went out for it.
 		e.out(nil, false)
 		return
 	}

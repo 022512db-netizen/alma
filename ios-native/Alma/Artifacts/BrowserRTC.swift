@@ -129,20 +129,22 @@ final class BrowserRTC: NSObject {
     // MARK: - Input
 
     /// Sends one JSON input message on the data channel; false when it is
-    /// not open (the caller then uses the socket).
+    /// not open or its SCTP send buffer is backed up (the caller then uses
+    /// the WebSocket instead of queueing into a stalled peer).
     @discardableResult
     func send(_ msg: JSONValue) -> Bool {
-        guard let input, input.readyState == .open else { return false }
+        guard let input, input.readyState == .open, input.bufferedAmount < Self.maxBufferedBytes else { return false }
         return input.sendData(RTCDataBuffer(data: msg.encoded(), isBinary: false))
     }
 
     /// Sends a pointer move on the motion channel; false when there is none
-    /// open (the caller then uses the input channel or the socket).
+    /// open or its SCTP send buffer is backed up.
     func sendMotion(_ msg: JSONValue) -> Bool {
-        guard let motion, motion.readyState == .open else { return false }
+        guard let motion, motion.readyState == .open, motion.bufferedAmount < Self.maxBufferedBytes else { return false }
         return motion.sendData(RTCDataBuffer(data: msg.encoded(), isBinary: false))
     }
 
+    static let maxBufferedBytes: UInt64 = 65_536
     static let motionChannelID: Int32 = 100
 
     func close() {

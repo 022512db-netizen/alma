@@ -30,9 +30,10 @@ type slFakeRTC struct {
 	cands   []any
 	frames  []image.Image
 	natives []herdr.Z4NativeFrame
-	audio   [][]byte
-	limits  []herdr.Z4RTCLimits
-	closed  bool
+	audio     [][]byte
+	limits    []herdr.Z4RTCLimits
+	keyframes int
+	closed    bool
 }
 
 func (f *slFakeRTC) SetLimits(l herdr.Z4RTCLimits) {
@@ -62,6 +63,7 @@ func (f *slFakeRTC) SendAudio(p []byte, _ time.Duration) {
 	f.audio = append(f.audio, p)
 	f.mu.Unlock()
 }
+func (f *slFakeRTC) ForceKeyframe() { f.mu.Lock(); f.keyframes++; f.mu.Unlock() }
 func (f *slFakeRTC) Close() { f.mu.Lock(); f.closed = true; f.mu.Unlock() }
 
 type slFakeCap struct {

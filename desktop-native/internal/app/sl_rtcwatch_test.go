@@ -425,3 +425,52 @@ func TestSlWatchGoneDisplayMovesToTheMain(t *testing.T) {
 		t.Fatalf("restarted on display %d", got)
 	}
 }
+
+func TestSlWatchRefreshUpdateAndIdleSampleAfterInput(t *testing.T) {
+	w := newSlWatchHarness(true)
+	r := w.start(t)
+	s, c0 := w.sess(), w.cap(0)
+
+	// update {refresh:true} triggers ForceKeyframe without touching capture limits.
+	w.in(map[string]any{"t": "update", "id": "s1", "refresh": true})
+	r.mu.Lock()
+	kf := r.keyframes
+	r.mu.Unlock()
+	if kf != 1 {
+		t.Fatalf("expected 1 ForceKeyframe, got %d", kf)
+	}
+
+	// Input followed only by idle samples (LastSample advances, frameAt does not)
+	// still triggers a Refresh after slInputAnswer.
+	w.advance(time.Second)
+	r.h.Input(`{"type":"pointer","action":"click","x":0.5,"y":0.5}`)
+	w.advance(slInputAnswer)
+	c0.mu.Lock()
+	c0.sample = w.b.clock()
+	c0.mu.Unlock()
+	w.b.check(s)
+	slWaitFor(t, "refresh despite idle samples", func() bool { n, _ := c0.state(); return n == 1 })
+}
+
+func TestSlWatchProlongedCaptureLossFailsVideo(t *testing.T) {
+	w := newSlWatchHarness(true)
+	w.start(t)
+	s, c0 := w.sess(), w.cap(0)
+	w.cmu.Lock()
+	w.fail = 10
+	w.cmu.Unlock()
+	c0.o.Stopped(errors.New("display asleep"))
+	slWaitFor(t, "restart attempt", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return !s.w.restarting && s.cap == nil })
+	w.b.check(s) // records capLostAt
+	w.advance(slCaptureLostFailAfter)
+	w.b.check(s)
+	var sawFailed bool
+	for _, m := range w.sent() {
+		if m["t"] == "state" && m["state"] == "failed" {
+			sawFailed = true
+		}
+	}
+	if !sawFailed {
+		t.Fatalf("expected state=failed after prolonged capture loss; sent=%v", w.sent())
+	}
+}

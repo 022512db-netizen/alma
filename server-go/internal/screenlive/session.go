@@ -26,9 +26,11 @@ const (
 	windowProbeWidth  = 32
 	errorThrottle     = 2 * time.Second
 	pulseEvery        = time.Second
-	PhoneSilent       = 20 * time.Second
-	rtcStatsStale     = 8 * time.Second
-	summaryLogEvery   = 30 * time.Second
+	PhoneSilent        = 20 * time.Second
+	rtcStatsStale      = 8 * time.Second
+	rtcDisconnectStale = 4 * time.Second
+	rtcConnectStale    = 12 * time.Second
+	summaryLogEvery    = 30 * time.Second
 	focusPoll         = 1500 * time.Millisecond
 	clipboardMaxChars = 64 * 1024
 	clipboardPoll     = time.Second
@@ -407,10 +409,12 @@ type Session struct {
 	rtcCaptures     bool
 	rtcConnected    bool
 	rtcNative       bool
-	rtcGeneration   int
-	rtcCursorSent   *bool
-	rtcConnectedAt  time.Time
-	rtcRebuilds     int
+	rtcGeneration     int
+	rtcCursorSent     *bool
+	rtcCreatedAt      time.Time
+	rtcConnectedAt    time.Time
+	rtcDisconnectedAt time.Time
+	rtcRebuilds       int
 	lastLive        *jsonx.Object
 	lastLiveAt      time.Time
 	videoView       *VideoView
@@ -448,9 +452,13 @@ type Session struct {
 	lastSeq     float64
 	lastInputAt time.Time
 	lastTextAt  time.Time
-	pointerAt   [2]float64
-	heldKeys    map[string]bool
-	heldOrder   []string
+	pointerAt           [2]float64
+	heldButton          string
+	heldButtonPos       [2]float64
+	heldButtonDisplayID *int64
+	heldButtonWindowID  *int64
+	heldKeys            map[string]bool
+	heldOrder           []string
 
 	// The viewer's own reports.
 	viewer        *jsonx.Object

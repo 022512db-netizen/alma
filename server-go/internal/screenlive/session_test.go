@@ -504,11 +504,20 @@ func TestG201bInputQueue(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("inputs\n%s", strings.Join(got, "\n"))
 	}
-	// The held key is let go when the phone leaves.
+	// Both the held key and the held mouse button are let go when the phone leaves.
 	s.Close()
-	settle(t, "key up", func() bool { return len(r.helper.of("remote_input")) == 7 })
-	if c := r.helper.of("remote_input")[6]; c.Args != `{"kind":"key","key":"a","phase":"up"}` {
-		t.Fatal(c.Args)
+	settle(t, "key and button up", func() bool { return len(r.helper.of("remote_input")) == 8 })
+	var sawKeyUp, sawBtnUp bool
+	for _, c := range r.helper.of("remote_input")[6:] {
+		if c.Args == `{"kind":"key","key":"a","phase":"up"}` {
+			sawKeyUp = true
+		}
+		if c.Args == `{"kind":"pointer","action":"up","x":0.1,"y":0.1,"button":"left"}` {
+			sawBtnUp = true
+		}
+	}
+	if !sawKeyUp || !sawBtnUp {
+		t.Fatalf("expected both key up and pointer up on close; got %+v", r.helper.of("remote_input")[6:])
 	}
 }
 

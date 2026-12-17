@@ -63,9 +63,16 @@ import org.webrtc.VideoTrack
  *  through). Reports the first drawn frame so the JPEG underneath can be
  *  dropped without a black flash. */
 @Composable
-fun RTCVideoSurface(track: VideoTrack, onFirstFrame: () -> Unit, modifier: Modifier = Modifier, onSize: ((Int, Int) -> Unit)? = null) {
+fun RTCVideoSurface(
+    track: VideoTrack,
+    onFirstFrame: () -> Unit,
+    modifier: Modifier = Modifier,
+    onSize: ((Int, Int) -> Unit)? = null,
+    onSurfaceRecreated: (() -> Unit)? = null,
+) {
     val first by rememberUpdatedState(onFirstFrame)
     val sized by rememberUpdatedState(onSize)
+    val recreated by rememberUpdatedState(onSurfaceRecreated)
     var frameSize by remember { mutableStateOf<IntSize?>(null) }
     // `.scaleAspectFit`: the view takes the video's aspect inside the box.
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -85,6 +92,7 @@ fun RTCVideoSurface(track: VideoTrack, onFirstFrame: () -> Unit, modifier: Modif
                         first()
                     }
                 }
+                v.onSurfaceRecreated = { recreated?.invoke() }
                 v.attach(track)
             },
             onRelease = { v -> v.detach(); v.release() },
@@ -98,8 +106,10 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
     private var track: VideoTrack? = null
     private var lastW = 0
     private var lastH = 0
+    private var hadSurface = false
     var reported = false
     var onFrameSize: ((Int, Int) -> Unit)? = null
+    var onSurfaceRecreated: (() -> Unit)? = null
 
     init {
         renderer.init(WebRtcEnv.egl.eglBaseContext, EglBase.CONFIG_PLAIN, GlRectDrawer())
@@ -147,7 +157,10 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        val recreated = hadSurface
+        hadSurface = true
         renderer.createEglSurface(surface)
+        if (recreated) post { onSurfaceRecreated?.invoke() }
     }
 
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
@@ -353,6 +366,7 @@ fun PageTouchSurface(
                 var anchorPressed = false
                 var anchorLast = start
 
+                try {
                 while (true) {
                     val waitHold = longPress && !selectArmed && !moved && !pinched && !holding && !outside
                     val event = if (waitHold) {
@@ -535,6 +549,16 @@ fun PageTouchSurface(
                     val d = p - last
                     last = p
                     slide(d, p)
+                }
+                } finally {
+                    if (anchorPressed) {
+                        anchorPressed = false
+                        onEventS.value(PageTouchSurface.Event.MouseUp(pagePoint(anchorLast)))
+                    }
+                    if (selecting) {
+                        selecting = false
+                        onEventS.value(PageTouchSurface.Event.SelectEnd(pagePoint(last)))
+                    }
                 }
             }
         },

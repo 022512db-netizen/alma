@@ -30,8 +30,18 @@ enum RemoteControl {
     }
 
     static func display(_ raw: Int?) -> Display {
-        let id = raw.map { CGDirectDisplayID($0) } ?? CGMainDisplayID()
-        return Display(id: id, bounds: CGDisplayBounds(id))
+        if let raw {
+            let id = CGDirectDisplayID(raw)
+            let bounds = CGDisplayBounds(id)
+            // A removed virtual display (or unplugged monitor) reports zero
+            // bounds; mapping fractions into CGRect.zero would land every
+            // click at (0, 0). Fall back to the main display instead.
+            if bounds.width > 0, bounds.height > 0 {
+                return Display(id: id, bounds: bounds)
+            }
+        }
+        let main = CGMainDisplayID()
+        return Display(id: main, bounds: CGDisplayBounds(main))
     }
 
     /// Map a fraction pair into global (CG, top-left origin) coordinates.
@@ -60,6 +70,7 @@ enum RemoteControl {
         case .move:
             try move(src, to: p)
         case .down:
+            releaseStaleHeldButton(src)
             try move(src, to: p)
             let n: Int
             if fresh {
@@ -78,11 +89,13 @@ enum RemoteControl {
             try release(src, b, at: p, clicks: clickState)
             heldButton = nil
         case .click:
+            releaseStaleHeldButton(src)
             try move(src, to: p)
             let n = nextClickState(at: p)
             try press(src, button, at: p, clicks: n)
             try release(src, button, at: p, clicks: n)
         case .double:
+            releaseStaleHeldButton(src)
             try move(src, to: p)
             try press(src, .left, at: p, clicks: 1)
             try release(src, .left, at: p, clicks: 1)
@@ -93,10 +106,12 @@ enum RemoteControl {
             lastClickAt = ProcessInfo.processInfo.systemUptime
             lastClickPoint = p
         case .right:
+            releaseStaleHeldButton(src)
             try move(src, to: p)
             try press(src, .right, at: p, clicks: 1)
             try release(src, .right, at: p, clicks: 1)
         case .middle:
+            releaseStaleHeldButton(src)
             try move(src, to: p)
             try press(src, .middle, at: p, clicks: 1)
             try release(src, .middle, at: p, clicks: 1)
@@ -120,12 +135,21 @@ enum RemoteControl {
         // The app's other windows came forward with it: the one under the
         // point goes back on top, as the click itself would have put it.
         if !WindowList.isWindowVisibleAtPoint(windowId: w.id, point: p), AXIsProcessTrusted() {
-            try? AXBridge.raise(bundle: nil, pid: w.pid, windowId: w.id)
+            try? AXBridge.raise(bundle: nil, pid: w.pid, windowId: w.id, timeout: 0.5)
             usleep(40_000)
         }
         // The app's own becoming-active (key window, first responder)
         // runs before the press reaches it.
         usleep(30_000)
+    }
+
+    /// If a previous drag ended without an `.up` (dropped socket/channel or
+    /// cancelled gesture), release the orphaned button before posting a new
+    /// press/click so macOS does not swallow subsequent clicks.
+    private static func releaseStaleHeldButton(_ src: CGEventSource) {
+        guard let held = heldButton else { return }
+        heldButton = nil
+        try? release(src, held, at: lastPoint, clicks: clickState)
     }
 
     /// Consecutive clicks within the system double-click window and a few

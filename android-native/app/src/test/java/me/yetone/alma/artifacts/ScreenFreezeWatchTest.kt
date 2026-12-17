@@ -103,4 +103,38 @@ class ScreenFreezeWatchTest {
         assertNull(w.check(at(61.0)))
         assertEquals(0, w.freezes)
     }
+
+    @Test fun inputWatchStaysInertOnLegacyServer() {
+        val iw = ScreenInputWatch()
+        iw.noteSent(1, viaRTC = true, now = at(0.0))
+        assertNull(iw.check(at(10.0)))
+        assertEquals(false, iw.rtcInputBypassed)
+    }
+
+    @Test fun inputWatchDetectsDeadRTCDataChannelAndRecovers() {
+        val iw = ScreenInputWatch()
+        iw.noteServerSupported()
+        iw.noteSent(5, viaRTC = true, now = at(1.0))
+        assertNull(iw.check(at(1.5)))
+        assertNull(iw.check(at(2.5)))
+        assertEquals(ScreenInputWatch.Action.BypassAndRebuildRTC, iw.check(at(2.8)))
+        assertEquals(true, iw.rtcInputBypassed)
+
+        // Subsequent socket input acknowledged clears cleanly.
+        iw.noteSent(6, viaRTC = false, now = at(3.0))
+        iw.noteAck(6)
+        assertNull(iw.check(at(8.0)))
+    }
+
+    @Test fun inputWatchDetectsDeadWebSocketAndIgnoresBackgroundGap() {
+        val iw = ScreenInputWatch()
+        iw.noteServerSupported()
+        iw.noteSent(1, viaRTC = false, now = at(0.0))
+        assertNull(iw.check(at(0.5)))
+        // App suspended for 30s: grace restarts from resume, no false reconnect.
+        assertNull(iw.check(at(30.5)))
+        assertNull(iw.check(at(32.0)))
+        assertNull(iw.check(at(33.5)))
+        assertEquals(ScreenInputWatch.Action.ReconnectSocket, iw.check(at(34.0)))
+    }
 }

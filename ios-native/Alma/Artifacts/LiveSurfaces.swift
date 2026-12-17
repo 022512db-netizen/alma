@@ -77,6 +77,7 @@ final class VideoHost: UIView {
 
     private let renderer: FrameLayerRenderer
     private var track: RTCVideoTrack?
+    private nonisolated(unsafe) var foregroundObserver: NSObjectProtocol?
     /// The size of the first frame (and of each change), on the main thread.
     var onSize: ((CGSize) -> Void)?
 
@@ -93,6 +94,15 @@ final class VideoHost: UIView {
         renderer.onSize = { [weak self] size in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.onSize?(size) } }
         }
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.renderer.revive(force: true) }
+        }
+    }
+
+    deinit {
+        if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -165,16 +175,21 @@ nonisolated final class FrameLayerRenderer: NSObject, RTCVideoRenderer, @uncheck
         if changed { onSize?(size) }
     }
 
-    /// Shows the last frame again on a layer that has to start over.
-    func revive() {
+    /// Shows the last frame again on a layer that has to start over (or
+    /// unconditionally when returning from background, where iOS may discard
+    /// the layer's backing store even before status flips).
+    func revive(force: Bool = false) {
         lock.lock()
         let sample = last
         let display = _display
         lock.unlock()
         let renderer = display.sampleBufferRenderer
-        guard renderer.status == .failed || renderer.requiresFlushToResumeDecoding else { return }
-        Log.view.info("screen video: display layer \(renderer.status == .failed ? "failed" : "stopped"), flushed")
-        renderer.flush()
+        let needsFlush = renderer.status == .failed || renderer.requiresFlushToResumeDecoding
+        guard force || needsFlush else { return }
+        if needsFlush {
+            Log.view.info("screen video: display layer \(renderer.status == .failed ? "failed" : "stopped"), flushed")
+            renderer.flush()
+        }
         if let sample { renderer.enqueue(sample) }
     }
 
@@ -405,6 +420,8 @@ struct PageTouchSurface: UIViewRepresentable {
         c.twoPanRecognizer = twoPan
         c.anchorRecognizer = anchor
         c.fingerRecognizers = [tap, pan, hold, twoTap, twoPan, anchor]
+        c.allRecognizers = [tap, pan, pinch, hold, twoTap, twoPan, anchor]
+        c.watchAppLifecycle()
         // Mouse (enabled in `configure`):
         let button = MouseButtonRecognizer(target: c, action: #selector(Coordinator.mouseButton(_:)))
         let rightButton = MouseButtonRecognizer(target: c, action: #selector(Coordinator.mouseButton(_:)))
@@ -441,6 +458,10 @@ struct PageTouchSurface: UIViewRepresentable {
         c.configure(longPress: longPress)
     }
 
+    static func dismantleUIView(_ v: UIView, coordinator: Coordinator) {
+        coordinator.teardown()
+    }
+
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var size: CGSize = .zero
         var viewport: CGSize = .zero
@@ -456,10 +477,62 @@ struct PageTouchSurface: UIViewRepresentable {
         var perAxis = false
         var anchorDrag = false
         var fingerRecognizers: [UIGestureRecognizer] = []
+        var allRecognizers: [UIGestureRecognizer] = []
         var mouseRecognizers: [UIGestureRecognizer] = []
         /// Where the iPad's own pointer last was over the page.
         private var mouseAt: CGPoint?
         private var trackpad: Bool { pointer != nil }
+        private var lastTrackpad: Bool?
+        private var resignObserver: NSObjectProtocol?
+
+        func watchAppLifecycle() {
+            guard resignObserver == nil else { return }
+            resignObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.resetGestures(clearTapMemory: true) }
+            }
+        }
+
+        func teardown() {
+            if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+            resignObserver = nil
+            resetGestures(clearTapMemory: true)
+        }
+
+        /// Clears transient gesture flags and releases any held remote button.
+        /// Prevents leaked gesture state (e.g. from interrupted touches, system
+        /// edge swipes, app switches, or mode flips) from permanently silencing
+        /// future clicks.
+        func resetGestures(clearTapMemory: Bool) {
+            stopGlide()
+            if anchorPressed {
+                anchorPressed = false
+                onEvent(.release(pointer?() ?? pagePoint(anchorLast)))
+            }
+            if dragging {
+                dragging = false
+                if let pointer { onEvent(.release(pointer())) }
+            }
+            if selecting {
+                selecting = false
+                onEvent(.release(lastTapPage))
+            }
+            anchorActive = false
+            pinching = false
+            twoPanning = false
+            twoFinger = .undecided
+            holding = false
+            holdScrolled = false
+            if clearTapMemory {
+                selectArmed = false
+                lastTapAt = 0
+            }
+        }
+
+        private var allRecognizersIdle: Bool {
+            allRecognizers.allSatisfy { $0.state != .began && $0.state != .changed }
+        }
 
         weak var tapRecognizer: UITapGestureRecognizer?
         weak var holdRecognizer: UILongPressGestureRecognizer?
@@ -593,12 +666,19 @@ struct PageTouchSurface: UIViewRepresentable {
         /// Touch keeps the long press of old (browser: none); the trackpad
         /// holds a little sooner, as the start of a drag.
         func configure(longPress: Bool) {
+            if let prev = lastTrackpad, prev != trackpad {
+                resetGestures(clearTapMemory: true)
+            }
+            lastTrackpad = trackpad
             holdRecognizer?.isEnabled = longPress || trackpad
             holdRecognizer?.minimumPressDuration = trackpad ? 0.35 : 0.45
             holdRecognizer?.allowableMovement = trackpad ? 10 : 8
             twoTapRecognizer?.isEnabled = trackpad
             twoPanRecognizer?.isEnabled = trackpad
             anchorRecognizer?.isEnabled = anchorDrag
+            if !anchorDrag, anchorActive || anchorPressed {
+                resetGestures(clearTapMemory: false)
+            }
             if !trackpad, dragging {
                 dragging = false
                 holding = false
@@ -670,6 +750,12 @@ struct PageTouchSurface: UIViewRepresentable {
         /// Any finger down stops the glide, as on a trackpad.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             if glideLink != nil { stopGlide() }
+            // Self-heal any leaked gesture flag when a fresh touch lands while
+            // no recognizer is active (otherwise tap/click guards stay wedged).
+            if touch.phase == .began, allRecognizersIdle,
+               pinching || twoPanning || twoFinger != .undecided || holding || dragging || selecting || anchorActive {
+                resetGestures(clearTapMemory: false)
+            }
             if !trackpad, tapDrag, touch.phase == .began, !selecting {
                 let at = inBoxSpace(touch.location(in: g.view))
                 selectArmed = CACurrentMediaTime() - lastTapAt < Self.dragAgainTime

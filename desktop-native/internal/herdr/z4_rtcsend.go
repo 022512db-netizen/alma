@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"strconv"
 	"strings"
 	"sync"
@@ -87,6 +88,13 @@ const (
 	z4RefineQuietMin  = 250 * time.Millisecond
 	z4RefineQuietMax  = 10 * time.Second
 	z4RefineIdle      = 2
+	// Encoder self-healing thresholds: a VideoToolbox session invalidated by
+	// sleep or display reconfiguration is recreated immediately; repeated
+	// failures drop the video session so the server falls back to JPEG and
+	// rebuilds a fresh peer connection.
+	z4EncodeFailLimit = 3
+	z4NilOutReset     = 8
+	z4NilOutFailLimit = 20
 )
 
 // Z4RTCHandlers are told what the peer connection does (iab-rtc-bridge.ts
@@ -246,8 +254,12 @@ type Z4RTCSend struct {
 	enc       Z4H264
 	encW      int
 	encH      int
-	encProf   string
-	small     bool // the encoder refused the full size
+	encProf        string
+	small          bool // the encoder refused the full size
+	resetEnc       bool // recreate the encoder before the next encode
+	encodeFails    int
+	nilFails       int
+	failedReported bool
 	// natLong: the encoder refused a native picture's size, and TooBig
 	// asked the capture for at most this many px a side (encMu).
 	natLong   int
@@ -853,6 +865,51 @@ func (s *Z4RTCSend) gap() time.Duration {
 	return time.Second / time.Duration(min(max(s.opts.FPS, 1), z4RTCMaxFPS))
 }
 
+// ForceKeyframe schedules an immediate IDR key frame and asks the capture for
+// a fresh picture (e.g. when a phone returns from background or recreates its
+// video surface).
+func (s *Z4RTCSend) ForceKeyframe() {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.key = true
+	s.dirty = s.has()
+	s.mu.Unlock()
+	s.poke()
+	s.refresh()
+}
+
+// dropEncoder closes the active encoder so the next frame creates a fresh one
+// (encMu held).
+func (s *Z4RTCSend) dropEncoder() {
+	s.mu.Lock()
+	enc := s.enc
+	s.enc = nil
+	s.encW, s.encH, s.encProf = 0, 0, ""
+	s.mu.Unlock()
+	if enc != nil {
+		enc.Close()
+	}
+}
+
+// reportFailed notifies the host once that this video session is unrecoverable
+// so the server falls back to JPEG and rebuilds WebRTC cleanly.
+func (s *Z4RTCSend) reportFailed(why string) {
+	s.mu.Lock()
+	if s.closed || s.failedReported {
+		s.mu.Unlock()
+		return
+	}
+	s.failedReported = true
+	s.mu.Unlock()
+	s.log(why)
+	if s.h.State != nil {
+		go s.h.State("failed")
+	}
+}
+
 // SetLimits changes the session's limits while it runs.
 func (s *Z4RTCSend) SetLimits(l Z4RTCLimits) {
 	s.mu.Lock()
@@ -972,11 +1029,19 @@ func (s *Z4RTCSend) loop() {
 		if !s.refineEnd.IsZero() {
 			s.wakeAfter(&s.refineWait, time.Until(s.refineAt))
 		}
+		resetEnc := s.resetEnc
+		s.resetEnc = false
+		if resetEnc {
+			key = true
+		}
 		s.dirty, s.key, s.fresh = false, false, false
 		s.encAt = time.Now()
 		s.lastKey = key
 		s.mu.Unlock()
 		s.encMu.Lock()
+		if resetEnc {
+			s.dropEncoder()
+		}
 		var err error
 		if nat != nil {
 			err = s.encodeNative(nat, key)
@@ -984,13 +1049,34 @@ func (s *Z4RTCSend) loop() {
 		} else {
 			err = s.encode(img, key)
 		}
+		if err != nil {
+			s.dropEncoder()
+		}
 		s.encMu.Unlock()
 		if err != nil {
 			s.mu.Lock()
 			closed := s.closed // closing closes the encoder under it
+			var fails int
+			if !closed {
+				s.encodeFails++
+				fails = s.encodeFails
+			}
 			s.mu.Unlock()
 			if !closed {
-				s.log("encode: " + err.Error())
+				if fails >= z4EncodeFailLimit {
+					s.reportFailed(fmt.Sprintf("encode failed %d times in a row (%v): dropping video", fails, err))
+				} else {
+					s.log("encode: " + err.Error() + "; recreating encoder")
+					time.AfterFunc(z4RTCRedo, func() {
+						s.mu.Lock()
+						if !s.closed && s.has() {
+							s.dirty = true
+							s.key = true
+						}
+						s.mu.Unlock()
+						s.poke()
+					})
+				}
 			}
 		}
 	}
@@ -1487,8 +1573,20 @@ func (s *Z4RTCSend) out(au []byte, key bool) {
 		// comes anyway (a redo on top of it only resent the picture).
 		s.mu.Lock()
 		refining := s.refining
+		var nilFails int
+		if !refining && !s.closed {
+			s.nilFails++
+			nilFails = s.nilFails
+			if nilFails >= z4NilOutReset && nilFails%z4NilOutReset == 0 {
+				s.resetEnc = true
+			}
+		}
 		s.mu.Unlock()
 		if refining {
+			return
+		}
+		if nilFails >= z4NilOutFailLimit {
+			s.reportFailed(fmt.Sprintf("encoder produced no frames for %d consecutive attempts: dropping video", nilFails))
 			return
 		}
 		time.AfterFunc(z4RTCRedo, func() {
@@ -1508,8 +1606,13 @@ func (s *Z4RTCSend) out(au []byte, key bool) {
 		s.mu.Unlock()
 		b.frame(len(au), key || z4IsIDR(au), refining) // a probe cluster when one is due
 	}
-	_ = s.track.writeAU(au, time.Now())
+	if err := s.track.writeAU(au, time.Now()); errors.Is(err, io.ErrClosedPipe) {
+		s.reportFailed("video track closed: dropping video")
+		return
+	}
 	s.mu.Lock()
+	s.encodeFails = 0
+	s.nilFails = 0
 	if !s.refining || key || len(au) >= z4RefineDoneBytes {
 		s.refineGain = time.Now() // the picture, or a pass that added
 		s.refineBig = max(s.refineBig, len(au))

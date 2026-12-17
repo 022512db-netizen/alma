@@ -125,8 +125,9 @@ enum AXBridge {
         let focused: Bool
     }
 
-    static func windows(of app: NSRunningApplication) throws -> [WindowInfo] {
+    static func windows(of app: NSRunningApplication, timeout: Float? = nil) throws -> [WindowInfo] {
         let appEl = AXUIElementCreateApplication(app.processIdentifier)
+        if let timeout { AXUIElementSetMessagingTimeout(appEl, timeout) }
         let windows = (try copyAttr(appEl, kAXWindowsAttribute) as? [AXUIElement]) ?? []
         var focusedRaw: CFTypeRef?
         let fwErr = AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &focusedRaw)
@@ -848,9 +849,9 @@ enum AXBridge {
         }
     }
 
-    static func raise(bundle: String?, pid: pid_t?, windowId: CGWindowID?) throws {
+    static func raise(bundle: String?, pid: pid_t?, windowId: CGWindowID?, timeout: Float? = nil) throws {
         let app = try resolveApp(bundle: bundle, pid: pid)
-        let wins = try windows(of: app)
+        let wins = try windows(of: app, timeout: timeout)
         let target: WindowInfo? = {
             if let wid = windowId, let m = wins.first(where: { $0.id == wid }) { return m }
             return wins.first(where: { $0.focused }) ?? wins.first
@@ -858,6 +859,7 @@ enum AXBridge {
         guard let target else {
             throw CUError.internalError("window_closed: the window is no longer accessible")
         }
+        if let timeout { AXUIElementSetMessagingTimeout(target.element, timeout) }
         _ = unminimizeIfNeeded(target.element)
         _ = AXUIElementSetAttributeValue(target.element, kAXMainAttribute as CFString, kCFBooleanTrue)
         _ = AXUIElementSetAttributeValue(target.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)

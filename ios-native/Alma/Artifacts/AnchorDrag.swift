@@ -170,6 +170,14 @@ final class AnchorDragRecognizer: UIGestureRecognizer {
     }
 
     override func reset() {
+        // UIKit may reset a recognizer mid-drag (system gesture, backgrounding,
+        // recognizer disabled) without calling touchesEnded/touchesCancelled.
+        // Always close out an active drag so PageTouchSurface never stays stuck
+        // with anchorActive == true or an orphaned held mouse button.
+        if machine.verdict == .dragging, !finished {
+            finished = true
+            onStep(.done)
+        }
         super.reset()
         machine = AnchorDrag()
         ids = [:]

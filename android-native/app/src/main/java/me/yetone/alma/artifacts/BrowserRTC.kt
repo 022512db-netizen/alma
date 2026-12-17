@@ -219,18 +219,24 @@ class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Even
     // MARK: - Input
 
     /** Sends one JSON input message on the data channel; false when it is
-     *  not open (the caller then uses the socket). */
+     *  not open or its SCTP send buffer is backed up (the caller then uses
+     *  the WebSocket instead of queueing into a stalled peer). */
     fun send(msg: JsonValue): Boolean {
         val input = input ?: return false
-        if (input.state() != DataChannel.State.OPEN) return false
+        if (input.state() != DataChannel.State.OPEN || input.bufferedAmount() >= MAX_BUFFERED_BYTES) return false
         return input.send(DataChannel.Buffer(ByteBuffer.wrap(msg.encoded()), false))
     }
 
-    /** A pointer move on the motion channel; false when there is none open. */
+    /** A pointer move on the motion channel; false when there is none open
+     *  or its SCTP send buffer is backed up. */
     fun sendMotion(msg: JsonValue): Boolean {
         val motion = motion ?: return false
-        if (motion.state() != DataChannel.State.OPEN) return false
+        if (motion.state() != DataChannel.State.OPEN || motion.bufferedAmount() >= MAX_BUFFERED_BYTES) return false
         return motion.send(DataChannel.Buffer(ByteBuffer.wrap(msg.encoded()), false))
+    }
+
+    companion object {
+        const val MAX_BUFFERED_BYTES = 65_536L
     }
 
     fun close() {

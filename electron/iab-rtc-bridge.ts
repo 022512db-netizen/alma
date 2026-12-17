@@ -144,6 +144,8 @@ export interface RtcSessionLimits {
     cursor?: boolean;
     /** Moves the capture to this display (the phone's display came or went), on the same connection. */
     display?: number;
+    /** Forces an immediate IDR key frame and capture refresh. */
+    refresh?: boolean;
 }
 
 // Frames still queued on the loopback socket past this are stale: the
@@ -877,7 +879,7 @@ class IabRtcBridgeHost {
 
     virtualDisplay(key: string, width: number, height: number): Promise<VirtualDisplayInfo | null> {
         const ws = this.native;
-        if (!ws || !this.virtualDisplays) return Promise.reject(new Error('unsupported: this Mac can\'t make a virtual display'));
+        if (!ws || !this.virtualDisplays) return Promise.reject(new Error("unsupported: this Mac can't make a virtual display"));
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => done({ error: 'the virtual display did not come up in time' }), 25_000);
             const done = (r: VirtualDisplayReply) => {

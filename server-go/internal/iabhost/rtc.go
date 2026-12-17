@@ -60,6 +60,7 @@ type RTCLimits struct {
 	SourceWidth, SourceHeight            *int
 	Cursor                               *bool
 	Display                              *int64
+	Refresh                              bool
 }
 
 // RTCOptions is createSession's options: zero numbers are left out.
@@ -433,6 +434,9 @@ func (s *RTCSession) Update(l RTCLimits) {
 	}
 	if l.Display != nil {
 		m.Set("display", *l.Display)
+	}
+	if l.Refresh {
+		m.Set("refresh", true)
 	}
 	s.post(m)
 }

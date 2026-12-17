@@ -33,8 +33,8 @@ func (s *Session) pulseTick() {
 	}
 	s.noteDisplayModeLocked()
 	now := s.now()
-	p := obj("type", "pulse", "mode", s.mode(), "seq", s.seq)
-	if s.rtcConnected && s.rtcNative && s.lastLive != nil {
+	p := obj("type", "pulse", "mode", s.mode(), "seq", s.seq, "inputSeq", s.lastSeq)
+	if s.rtcConnected && s.lastLive != nil {
 		if f, ok := s.lastLive.Val("frames").(float64); ok {
 			p.Set("frames", f)
 		}
@@ -238,16 +238,24 @@ func (s *Session) endLocked(gone bool) {
 	h.owedRelock = relock && !lastSocket
 	relock = relock && lastSocket
 	h.mu.Unlock()
-	// A key still held (a finger on the game pad as the link dropped)
-	// would repeat on the Mac for good.
+	// A key or mouse button still held as the link dropped would stay stuck
+	// down on the Mac and swallow subsequent clicks.
 	if !s.d.DryRun && !s.ownGrabs && s.d.Helper != nil {
 		for _, key := range s.heldOrder {
 			a := obj("kind", "key", "key", key, "phase", "up")
 			go func() { _, _ = s.inputCall("remote_input", a, remoteInputTimeout) }()
 		}
+		if s.heldButton != "" {
+			a := obj("kind", "pointer", "action", "up", "x", s.heldButtonPos[0], "y", s.heldButtonPos[1], "button", s.heldButton)
+			setTarget(a, s.heldButtonDisplayID, s.heldButtonWindowID)
+			go func() { _, _ = s.inputCall("remote_input", a, remotePointerTimeout) }()
+		}
 	}
 	s.heldKeys = map[string]bool{}
 	s.heldOrder = nil
+	s.heldButton = ""
+	s.heldButtonDisplayID = nil
+	s.heldButtonWindowID = nil
 	// Unlocked from the phone and the phone has gone: lock it again.
 	if relock {
 		delay := relockGrace

@@ -114,6 +114,22 @@ func (l *Lanes) conn(ctx context.Context, lane string) (*conn, error) {
 	}
 	nc, err := l.dial(l.sock)
 	if err != nil {
+		// If the daemon restarted on a new socket while the idle shared
+		// connection hadn't noticed EOF yet, re-ensure before falling back.
+		if sock, e := l.ensure(ctx, true); e == nil && sock != "" && sock != l.sock {
+			l.closeAllLocked()
+			l.sock = sock
+			if snc, se := l.dial(sock); se == nil {
+				sc := newConn(snc)
+				l.conns[""] = sc
+				if lnc, le := l.dial(sock); le == nil {
+					lc := newConn(lnc)
+					l.conns[lane] = lc
+					return lc, nil
+				}
+				return sc, nil
+			}
+		}
 		return shared, nil
 	}
 	c := newConn(nc)

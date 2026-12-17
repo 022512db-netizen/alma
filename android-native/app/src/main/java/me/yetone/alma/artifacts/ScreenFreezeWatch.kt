@@ -156,6 +156,93 @@ class ScreenFreezeWatch {
     }
 }
 
+/**
+ * Tracks whether inputs sent to the computer are acknowledged (`input_ack`
+ * or `pulse.inputSeq`). Catches silent WebRTC DataChannel black holes
+ * (bypassing the channel and rebuilding WebRTC) and half-open WebSockets
+ * (reconnecting the socket) automatically. Stays inert against older servers
+ * that do not include `inputSeq` in `pulse`. Times in ms.
+ */
+class ScreenInputWatch {
+    companion object {
+        const val RTC_ACK_TIMEOUT = 1_800L
+        const val SOCKET_ACK_TIMEOUT = 3_500L
+    }
+
+    enum class Action {
+        /** An input sent over WebRTC DataChannel was not acknowledged in time. */
+        BypassAndRebuildRTC,
+        /** An input sent over WebSocket was not acknowledged in time. */
+        ReconnectSocket,
+    }
+
+    data class Pending(val seq: Int, val viaRTC: Boolean, var sentAt: Long)
+
+    var supported = false
+        private set
+    var rtcInputBypassed = false
+        private set
+    var lastAckedSeq = 0
+        private set
+    var pending: Pending? = null
+        private set
+    private var checkedAt: Long? = null
+
+    fun resetForSocket() {
+        supported = false
+        rtcInputBypassed = false
+        lastAckedSeq = 0
+        pending = null
+        checkedAt = null
+    }
+
+    fun resetForRTC() {
+        rtcInputBypassed = false
+        if (pending?.viaRTC == true) pending = null
+    }
+
+    fun noteServerSupported() {
+        supported = true
+    }
+
+    fun noteSent(seq: Int, viaRTC: Boolean, now: Long) {
+        if (seq <= lastAckedSeq) return
+        val cur = pending
+        // Keep the earliest unacked input on the same transport so rapid clicks
+        // do not repeatedly postpone recovery.
+        if (cur != null && cur.viaRTC == viaRTC) return
+        pending = Pending(seq, viaRTC, now)
+    }
+
+    fun noteAck(seq: Int) {
+        supported = true
+        if (seq > lastAckedSeq) lastAckedSeq = seq
+        val cur = pending
+        if (cur != null && lastAckedSeq >= cur.seq) pending = null
+    }
+
+    fun check(now: Long): Action? {
+        val c = checkedAt
+        if (c != null && now - c > 2_000L) {
+            pending?.let { it.sentAt = now }
+        }
+        checkedAt = now
+        val p = pending
+        if (!supported || p == null) return null
+        val elapsed = now - p.sentAt
+        return if (p.viaRTC) {
+            if (elapsed < RTC_ACK_TIMEOUT) return null
+            rtcInputBypassed = true
+            pending = null
+            Action.BypassAndRebuildRTC
+        } else {
+            if (elapsed < SOCKET_ACK_TIMEOUT) return null
+            pending = null
+            Action.ReconnectSocket
+        }
+    }
+}
+
 /** Counts the frames of a video track as they arrive, on WebRTC's thread. */
 class ScreenVideoCounter : VideoSink {
     private val n = AtomicInteger()

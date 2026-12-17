@@ -156,6 +156,87 @@ struct ScreenFreezeWatch {
     }
 }
 
+/// Tracks whether inputs sent to the computer are acknowledged (`input_ack`
+/// or `pulse.inputSeq`). Catches silent WebRTC DataChannel black holes
+/// (bypassing the channel and rebuilding WebRTC) and half-open WebSockets
+/// (reconnecting the socket) automatically. Stays inert against older servers
+/// that do not include `inputSeq` in `pulse`.
+struct ScreenInputWatch: Equatable {
+    static let rtcAckTimeout: TimeInterval = 1.8
+    static let socketAckTimeout: TimeInterval = 3.5
+
+    enum Action: Equatable {
+        /// An input sent over WebRTC DataChannel was not acknowledged in time.
+        case bypassAndRebuildRTC
+        /// An input sent over WebSocket was not acknowledged in time.
+        case reconnectSocket
+    }
+
+    struct Pending: Equatable {
+        var seq: Int
+        var viaRTC: Bool
+        var sentAt: Date
+    }
+
+    private(set) var supported = false
+    private(set) var rtcInputBypassed = false
+    private(set) var lastAckedSeq = 0
+    private(set) var pending: Pending?
+    private var checkedAt: Date?
+
+    mutating func resetForSocket() {
+        supported = false
+        rtcInputBypassed = false
+        lastAckedSeq = 0
+        pending = nil
+        checkedAt = nil
+    }
+
+    mutating func resetForRTC() {
+        rtcInputBypassed = false
+        if pending?.viaRTC == true { pending = nil }
+    }
+
+    mutating func noteServerSupported() {
+        supported = true
+    }
+
+    mutating func noteSent(seq: Int, viaRTC: Bool, now: Date) {
+        guard seq > lastAckedSeq else { return }
+        // Keep the earliest unacked input on the same transport so rapid clicks
+        // do not repeatedly postpone recovery.
+        if let p = pending, p.viaRTC == viaRTC { return }
+        pending = Pending(seq: seq, viaRTC: viaRTC, sentAt: now)
+    }
+
+    mutating func noteAck(seq: Int) {
+        supported = true
+        if seq > lastAckedSeq { lastAckedSeq = seq }
+        if let p = pending, lastAckedSeq >= p.seq {
+            pending = nil
+        }
+    }
+
+    mutating func check(now: Date) -> Action? {
+        if let c = checkedAt, now.timeIntervalSince(c) > 2 {
+            if pending != nil { pending?.sentAt = now }
+        }
+        checkedAt = now
+        guard supported, let p = pending else { return nil }
+        let elapsed = now.timeIntervalSince(p.sentAt)
+        if p.viaRTC {
+            guard elapsed >= Self.rtcAckTimeout else { return nil }
+            rtcInputBypassed = true
+            pending = nil
+            return .bypassAndRebuildRTC
+        } else {
+            guard elapsed >= Self.socketAckTimeout else { return nil }
+            pending = nil
+            return .reconnectSocket
+        }
+    }
+}
+
 /// Counts the frames of a video track as they arrive, on WebRTC's thread;
 /// the model reads the count on its own.
 nonisolated final class ScreenVideoCounter: NSObject, RTCVideoRenderer, @unchecked Sendable {
