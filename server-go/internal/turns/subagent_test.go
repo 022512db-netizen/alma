@@ -741,3 +741,123 @@ func TestSubagentCompactVerifySuspendStaysInLockstep(t *testing.T) {
 		t.Fatalf("compactSteps = %v, want [1 3] (step 3 verify must suspend without immediately re-arming for step 4)", compactSteps)
 	}
 }
+
+func TestSubagentReactiveCompactionOnContextOverflow(t *testing.T) {
+	l := &llm{script: []func(http.ResponseWriter, http.Flusher){
+		// Step 0: tool call succeeds.
+		sse(
+			chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_0","type":"function","function":{"name":"echo","arguments":"{\"text\":\"big\"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"),
+			usageChunk,
+		),
+		// Step 1: provider refuses with Chinese context-overflow error.
+		func(w http.ResponseWriter, _ http.Flusher) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"上下文约 131755 tokens，已超过该模型 256K（262144）窗口。请将客户端上下文窗口设为 256000 并开启自动压缩，或新开会话后继续"}}`))
+		},
+		// After reactive forced compaction, resumed stream completes cleanly.
+		sse(chunk(`{"role":"assistant","content":"recovered after overflow"}`, ""), chunk(`{}`, "stop"), usageChunk),
+	}}
+
+	srv := httptest.NewServer(http.HandlerFunc(l.handler))
+	t.Cleanup(srv.Close)
+	dataDir := t.TempDir()
+	r := &Runner{DataDir: dataDir}
+	r.Fetch = srv.Client().Do
+	r.SubagentModel = func(*SubagentRequest) (provider.LanguageModel, error) {
+		return openaicompat.New(openaicompat.Settings{Name: "test", BaseURL: srv.URL, APIKey: "k", Fetch: srv.Client().Do, IncludeUsage: true}).ChatModel("glm-5"), nil
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc(SubagentRunPath, r.ServeSubagent)
+	mux.HandleFunc(SubagentReplyPath, r.ServeSubagentReply)
+	gs := httptest.NewServer(mux)
+	t.Cleanup(gs.Close)
+
+	body, _ := json.Marshal(map[string]any{
+		"runId": "reactive-overflow", "threadId": "t1", "providerId": "zai", "modelId": "glm-5",
+		"prompt": "sync files", "tools": []any{echoTool()}, "maxSteps": 6, "compaction": true,
+		"compactGate": map[string]any{"contextWindow": 262144, "outputLimit": 8192, "threshold": 80, "overhead": 100},
+	})
+	resp, err := http.Post(gs.URL+SubagentRunPath, "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	var (
+		events           []subEvent
+		sawForceCompact  bool
+		compactWin       float64
+		sawStreamError   bool
+	)
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var ev subEvent
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatalf("bad event %q: %v", line, err)
+		}
+		events = append(events, ev)
+		if ev.Type == "stream_error" {
+			sawStreamError = true
+		}
+		if ev.Type == "call" {
+			var ans any = map[string]any{}
+			switch ev.Op {
+			case "validate":
+				var v nodebridge.TurnValidateRequest
+				_ = json.Unmarshal(ev.Req, &v)
+				ans = map[string]any{"success": true, "value": v.Input}
+			case "tool":
+				ans = map[string]any{"output": "file contents"}
+			case "compact":
+				var req struct {
+					Force         bool              `json:"force"`
+					ContextWindow float64           `json:"contextWindow"`
+					Messages      []ai.ModelMessage `json:"messages"`
+				}
+				_ = json.Unmarshal(ev.Req, &req)
+				if req.Force {
+					sawForceCompact = true
+					compactWin = req.ContextWindow
+					ans = map[string]any{"messages": []ai.ModelMessage{ai.UserMessage("<context_summary>compacted</context_summary>"), ai.UserMessage("continue")}}
+				}
+			}
+			res, _ := json.Marshal(ans)
+			rb, _ := json.Marshal(map[string]any{"runId": "reactive-overflow", "callId": ev.CallID, "result": json.RawMessage(res)})
+			go func() {
+				r2, err := http.Post(gs.URL+SubagentReplyPath, "application/json", bytes.NewReader(rb))
+				if err == nil {
+					r2.Body.Close()
+				}
+			}()
+		}
+	}
+
+	if sawStreamError {
+		t.Fatal("expected no stream_error event when reactive compaction recovers cleanly")
+	}
+	if !sawForceCompact {
+		t.Fatal("expected reactive forced compaction call on context overflow")
+	}
+	if compactWin != 111991 {
+		t.Fatalf("forced compact contextWindow = %v, want 111991 (floor(131755 * 0.85))", compactWin)
+	}
+	end := events[len(events)-1]
+	if end.Type != "end" || len(end.Error) > 0 || end.Text != "recovered after overflow" {
+		t.Fatalf("end = %+v, error = %s", end, string(end.Error))
+	}
+	// Context rejection must be persisted in context-limits.json for sibling subagents / future turns.
+	rawLimits, err := os.ReadFile(filepath.Join(dataDir, "context-limits.json"))
+	if err != nil {
+		t.Fatalf("context-limits.json not written: %v", err)
+	}
+	if !strings.Contains(string(rawLimits), `"zai:glm-5"`) || !strings.Contains(string(rawLimits), `131755`) {
+		t.Fatalf("context-limits.json = %s, want zai:glm-5 rejectedAt 131755", string(rawLimits))
+	}
+}

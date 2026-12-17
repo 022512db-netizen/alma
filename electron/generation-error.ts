@@ -294,6 +294,9 @@ export function isTokenLimitError(error: unknown): boolean {
         'request too large',
         'request_too_large',
         'content_too_large',
+        '已超过该模型',
+        '超过上下文',
+        '上下文超限',
     ];
 
     return tokenLimitPatterns.some(pattern => errorString.includes(pattern));

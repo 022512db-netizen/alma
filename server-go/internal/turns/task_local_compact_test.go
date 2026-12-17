@@ -201,6 +201,26 @@ func TestLocalTaskCompactCall(t *testing.T) {
 	if out := callT3(7, 7700); !strings.HasPrefix(out, `{"messages":[`) || calls != 2 {
 		t.Fatalf("t3 step 7 should re-arm on growth: %s (%d)", out, calls)
 	}
+	// Step 8 stays >= trigger and suspends again; reactive forced compaction at step 8
+	// must bypass both cooldown and thrash suspension (Discord: SongRenShuo).
+	if out := callT3(8, 7000); out != `{}` || calls != 2 {
+		t.Fatalf("t3 step 8 should verify & suspend: %s (%d)", out, calls)
+	}
+	forceRaw, _ := json.Marshal(map[string]any{
+		"stepNumber": 8, "messages": subagentTurns(8),
+		"usage": map[string]any{"inputTokens": 7000, "outputTokens": 50}, "toolMessages": []any{},
+		"force": true, "contextWindow": 5000,
+	})
+	if out, err := b.TurnTaskRun(context.Background(), nodebridge.TurnTaskRunRequest{Op: "call", TaskID: "t3", CallOp: "compact", Req: forceRaw}); err != nil || !strings.HasPrefix(string(out), `{"messages":[`) || calls != 3 {
+		t.Fatalf("t3 forced reactive compact: %s %v (%d)", out, err, calls)
+	}
+	// Post-forced-compaction measurement drops under trigger -> subsequent step compacts normally.
+	if out := callT3(9, 2000); out != `{}` || calls != 3 {
+		t.Fatalf("t3 step 9 verify converged: %s (%d)", out, calls)
+	}
+	if out := callT3(10, 7000); !strings.HasPrefix(out, `{"messages":[`) || calls != 4 {
+		t.Fatalf("t3 step 10 should compact after forced reset converged: %s (%d)", out, calls)
+	}
 
 	// No gate in the request: nothing to do.
 	pushLocal(t, b, "t2", `{"type":"setup","toolCallId":"call2","subagentMessageId":"subagent-t2-5","request":{"runId":"t2"}}`)

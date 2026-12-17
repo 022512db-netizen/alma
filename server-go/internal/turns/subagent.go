@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 // The built-in subagent loop (agentExecutor.ts executeAgent's streamText) in
@@ -550,189 +552,276 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 	if maxSteps <= 0 {
 		maxSteps = 1
 	}
+	const maxSubagentReactiveCompactions = 2
 	lastCompaction := -1 << 30
 	var compactThrash subagentCompactThrash
 	live, endLive := beginSubagentLive(in.RunID, in.ThreadID, cancel) // alma subagent send/stop
 	defer endLive()
 
-	var streamErrMu sync.Mutex
-	var streamErr any
-	result := ai.StreamText(ctx, ai.StreamTextOptions{
-		Model: model,
-		PromptOptions: ai.PromptOptions{
-			Instructions: ai.InstructionsText(r.subagentSystemPrompt(ctx, in)),
-			Messages:     []ai.ModelMessage{ai.UserMessage(in.Prompt)},
-		},
-		Tools:           tools,
-		Headers:         subagentRunHeaders(in),
-		ProviderOptions: providerOptions,
-		StopWhen:        []ai.StopCondition{func(steps []*ai.StepResult) bool { return len(steps) >= maxSteps }},
-		RepairToolCall:  repairToolCall,
-		PrepareStep: func(o ai.PrepareStepOptions) (*ai.PrepareStepResult, error) {
-			base, steered := live.apply(o.Messages)
-			o.Messages = base
-			compacted := false
-			if in.Compaction && o.StepNumber > 0 {
-				gate := in.CompactGate.toCompactGate()
-				usage, stepTools := subagentStepUsage(o)
-				verifiedNow := false
-				suspendedNow := false
-				if compactThrash.verifyAfterCompaction {
-					if _, ok := subagentUsageMeasured(usage); ok {
-						suspendedNow = compactThrash.verify(in.RunID, gate, o.StepNumber, usage)
-						compactThrash.verifyAfterCompaction = false
-						verifiedNow = true
+	instructions := ai.InstructionsText(r.subagentSystemPrompt(ctx, in))
+	headers := subagentRunHeaders(in)
+	curMessages := []ai.ModelMessage{ai.UserMessage(in.Prompt)}
+	var (
+		allSteps       []*ai.StepResult
+		totalUsage     ai.Usage
+		hasUsage       bool
+		last           *ai.UIMessage
+		committedParts []ai.UIMessagePart
+		tr             = &subagentTracker{}
+		first          = true
+		settled        = map[string]bool{}
+		finalText      string
+	)
+
+	for reactiveAttempts := 0; ; {
+		completedBefore := len(allSteps)
+		remSteps := maxSteps - completedBefore
+		if remSteps < 1 {
+			remSteps = 1
+		}
+		var (
+			streamErrMu      sync.Mutex
+			streamErr        any
+			lastPreparedMsgs []ai.ModelMessage
+			lastPreparedStep int
+			lastStepUsage    ai.Usage
+			lastStepTools    []ai.ModelMessage
+		)
+		result := ai.StreamText(ctx, ai.StreamTextOptions{
+			Model: model,
+			PromptOptions: ai.PromptOptions{
+				Instructions: instructions,
+				Messages:     curMessages,
+			},
+			Tools:           tools,
+			Headers:         headers,
+			ProviderOptions: providerOptions,
+			StopWhen:        []ai.StopCondition{func(steps []*ai.StepResult) bool { return len(steps) >= remSteps }},
+			RepairToolCall:  repairToolCall,
+			PrepareStep: func(o ai.PrepareStepOptions) (*ai.PrepareStepResult, error) {
+				globalStep := completedBefore + o.StepNumber
+				oGlobal := o
+				oGlobal.StepNumber = globalStep
+				base, steered := live.apply(o.Messages)
+				oGlobal.Messages = base
+				compacted := false
+				if in.Compaction && globalStep > 0 {
+					gate := in.CompactGate.toCompactGate()
+					usage, stepTools := subagentStepUsage(oGlobal)
+					verifiedNow := false
+					suspendedNow := false
+					if compactThrash.verifyAfterCompaction {
+						if _, ok := subagentUsageMeasured(usage); ok {
+							suspendedNow = compactThrash.verify(in.RunID, gate, globalStep, usage)
+							compactThrash.verifyAfterCompaction = false
+							verifiedNow = true
+						}
 					}
-				}
-				calledCompact := false
-				if !suspendedNow && o.StepNumber-lastCompaction >= minStepsBetweenCompactions {
-					allowed := true
-					if gate != nil && compactThrash.suspended {
-						v, ok := gate.decideFull(usage, stepTools, o.Messages, in.CompactGate.Overhead)
-						allowed = compactThrash.allow(in.RunID, gate, o.StepNumber, v.current, ok)
+					calledCompact := false
+					if !suspendedNow && globalStep-lastCompaction >= minStepsBetweenCompactions {
+						allowed := true
+						if gate != nil && compactThrash.suspended {
+							v, ok := gate.decideFull(usage, stepTools, oGlobal.Messages, in.CompactGate.Overhead)
+							allowed = compactThrash.allow(in.RunID, gate, globalStep, v.current, ok)
+						}
+						if allowed && subagentCompactDue(in.RunID, in.CompactGate, oGlobal) && !subagentNothingToCompact(in.RunID, in.CompactGate, oGlobal) {
+							calledCompact = true
+							if msgs, ok := subagentCompact(ctx, run, oGlobal); ok {
+								base, compacted = msgs, true
+								lastCompaction = globalStep
+								compactThrash.noteCompacted()
+							}
+						}
 					}
-					if allowed && subagentCompactDue(in.RunID, in.CompactGate, o) && !subagentNothingToCompact(in.RunID, in.CompactGate, o) {
-						calledCompact = true
-						if msgs, ok := subagentCompact(ctx, run, o); ok {
+					if verifiedNow && !calledCompact {
+						// Forward the first post-compaction measurement once so Node/local
+						// updates its own verify/suspend state in lockstep.
+						if msgs, ok := subagentCompact(ctx, run, oGlobal); ok {
 							base, compacted = msgs, true
-							lastCompaction = o.StepNumber
+							lastCompaction = globalStep
 							compactThrash.noteCompacted()
 						}
 					}
 				}
-				if verifiedNow && !calledCompact {
-					// Forward the first post-compaction measurement once so Node/local
-					// updates its own verify/suspend state in lockstep.
-					if msgs, ok := subagentCompact(ctx, run, o); ok {
-						base, compacted = msgs, true
-						lastCompaction = o.StepNumber
+				messages := stripImagesForNonVisionModel(base, in.VisionInput)
+				stripped := len(messages) > 0 && len(base) > 0 && &messages[0] != &base[0]
+				stepMessages := messages
+				if len(statelessKeys) > 0 {
+					stepMessages = stripUnpersistedResponseItemIDs(messages, statelessKeys)
+				}
+				lastPreparedMsgs = append([]ai.ModelMessage(nil), stepMessages...)
+				lastPreparedStep = globalStep
+				lastStepUsage, lastStepTools = subagentStepUsage(oGlobal)
+				if msgs, ok := finalReportStep(globalStep, maxSteps, stepMessages); ok {
+					lastPreparedMsgs = append([]ai.ModelMessage(nil), msgs...)
+					return &ai.PrepareStepResult{ToolChoice: &ai.ToolChoice{Type: "none"}, Messages: msgs}, nil
+				}
+				if note := budgetNote(globalStep, maxSteps); note != "" {
+					withNote := append(append([]ai.ModelMessage{}, stepMessages...), ai.UserMessage(note))
+					lastPreparedMsgs = append([]ai.ModelMessage(nil), withNote...)
+					return &ai.PrepareStepResult{Messages: withNote}, nil
+				}
+				if len(statelessKeys) > 0 || compacted || stripped || steered {
+					return &ai.PrepareStepResult{Messages: stepMessages}, nil
+				}
+				return nil, nil
+			},
+			OnError: func(err any) {
+				streamErrMu.Lock()
+				if streamErr == nil {
+					streamErr = err
+				}
+				streamErrMu.Unlock()
+			},
+			OnStepFinish: func(s *ai.StepResult) {
+				if step := traceStepWire(s); step != nil {
+					run.emit(jsjson.Obj("type", "step", "step", step))
+				}
+			},
+		})
+
+		var readErr error
+		snapshots := ai.ReadUIMessageStream(ai.ReadUIMessageStreamOptions{
+			Stream: repairUIMessageChunks(ai.ToUIMessageStream(result.Stream(), ai.UIMessageStreamOptions{
+				Tools:   tools,
+				OnError: uiErrorText,
+			})),
+			TerminateOnError: true,
+			OnError: func(err error) {
+				if readErr == nil {
+					readErr = err
+				}
+			},
+		})
+		for msg, err := range snapshots {
+			if err != nil {
+				if readErr == nil {
+					readErr = err
+				}
+				break
+			}
+			onActivity()
+			m := msg
+			if len(committedParts) > 0 {
+				merged := make([]ai.UIMessagePart, 0, len(committedParts)+len(m.Parts))
+				merged = append(merged, committedParts...)
+				merged = append(merged, m.Parts...)
+				m.Parts = merged
+			}
+			last = &m
+			if !in.Progress {
+				continue
+			}
+			for i := range m.Parts {
+				if ev := settledToolEvent(&m.Parts[i], settled); ev != nil {
+					run.emit(ev)
+				}
+			}
+			if first {
+				first = false
+				run.emit(jsjson.Obj("type", "added", "message", m))
+				tr.init(m.Parts)
+				continue
+			}
+			if deltas := tr.deltas(in.DeltaThreadID, in.DeltaMessageID, m.Parts); len(deltas) > 0 {
+				run.emit(jsjson.Obj("type", "delta", "deltas", deltas))
+			}
+		}
+
+		attemptSteps := awaitSteps(result)
+		if len(attemptSteps) > 0 {
+			allSteps = append(allSteps, attemptSteps...)
+		}
+		if u, ok := awaitUsage(result); ok {
+			totalUsage = addSubagentUsage(totalUsage, u)
+			hasUsage = true
+		}
+
+		if ctx.Err() != nil {
+			end := jsjson.Obj("type", "end")
+			if rv := t.takeRearview(); len(rv) > 0 {
+				end.Set("rearview", rv)
+			}
+			end.Set("aborted", true)
+			end.Set("error", &nodebridge.TurnError{Message: "This operation was aborted", Name: "AbortError"})
+			if in.Progress && last != nil {
+				end.Set("finalMessage", *last)
+			}
+			run.emit(end)
+			return
+		}
+		failure := any(nil)
+		if readErr != nil {
+			failure = readErr
+		} else if err := result.Err(); err != nil {
+			failure = err
+		}
+		streamErrMu.Lock()
+		capturedStreamErr := streamErr
+		streamErrMu.Unlock()
+		if failure != nil && capturedStreamErr != nil {
+			failure = capturedStreamErr
+		}
+		if failure != nil {
+			if isSubagentTokenLimitFailure(failure) {
+				rejected := subagentRejectedTokens(failure, lastPreparedMsgs, in.CompactGate)
+				if rejected > 1000 && r.DataDir != "" && in.ModelID != "" {
+					if changed, err := turnprep.RecordRejection(r.DataDir, turnprep.LimitKey(in.ProviderID, in.ModelID), rejected, time.Now().UnixMilli()); err == nil && changed {
+						log.Printf("[Agent:AutoCompact %s] %s rejected %s tokens — clamping its context window below that", in.RunID, in.ModelID, gateNum(rejected))
+					}
+				}
+				overrideWindow := subagentReactiveWindow(in.CompactGate, rejected, reactiveAttempts)
+				if in.CompactGate != nil && overrideWindow > 0 && (in.CompactGate.ContextWindow <= 0 || overrideWindow < in.CompactGate.ContextWindow) {
+					in.CompactGate.ContextWindow = overrideWindow
+				}
+				if in.Compaction && reactiveAttempts < maxSubagentReactiveCompactions && len(lastPreparedMsgs) >= 2 {
+					if compactedMsgs, ok := subagentForceCompact(ctx, run, lastPreparedStep, lastPreparedMsgs, lastStepUsage, lastStepTools, overrideWindow); ok && len(compactedMsgs) > 0 {
+						reactiveAttempts++
+						curMessages = compactedMsgs
+						lastCompaction = lastPreparedStep
+						compactThrash = subagentCompactThrash{}
 						compactThrash.noteCompacted()
+						if last != nil {
+							committedParts = append([]ai.UIMessagePart(nil), last.Parts...)
+						}
+						log.Printf("[Agent:AutoCompact %s] Reactive compaction #%d succeeded (%d -> %d messages); resuming subagent",
+							in.RunID, reactiveAttempts, len(lastPreparedMsgs), len(compactedMsgs))
+						continue
 					}
 				}
 			}
-			messages := stripImagesForNonVisionModel(base, in.VisionInput)
-			stripped := len(messages) > 0 && len(base) > 0 && &messages[0] != &base[0]
-			stepMessages := messages
-			if len(statelessKeys) > 0 {
-				stepMessages = stripUnpersistedResponseItemIDs(messages, statelessKeys)
+			if capturedStreamErr != nil {
+				run.emit(jsjson.Obj("type", "stream_error", "error", toTurnError(capturedStreamErr)))
 			}
-			if msgs, ok := finalReportStep(o.StepNumber, maxSteps, stepMessages); ok {
-				return &ai.PrepareStepResult{ToolChoice: &ai.ToolChoice{Type: "none"}, Messages: msgs}, nil
+			end := jsjson.Obj("type", "end")
+			if rv := t.takeRearview(); len(rv) > 0 {
+				end.Set("rearview", rv)
 			}
-			if note := budgetNote(o.StepNumber, maxSteps); note != "" {
-				return &ai.PrepareStepResult{Messages: append(append([]ai.ModelMessage{}, stepMessages...), ai.UserMessage(note))}, nil
+			end.Set("error", toTurnError(failure))
+			if in.Progress && last != nil {
+				end.Set("finalMessage", *last)
 			}
-			if len(statelessKeys) > 0 || compacted || stripped || steered {
-				return &ai.PrepareStepResult{Messages: stepMessages}, nil
-			}
-			return nil, nil
-		},
-		OnError: func(err any) {
-			streamErrMu.Lock()
-			if streamErr == nil {
-				streamErr = err
-			}
-			streamErrMu.Unlock()
-			run.emit(jsjson.Obj("type", "stream_error", "error", toTurnError(err)))
-		},
-		OnStepFinish: func(s *ai.StepResult) {
-			if step := traceStepWire(s); step != nil {
-				run.emit(jsjson.Obj("type", "step", "step", step))
-			}
-		},
-	})
-
-	var (
-		readErr error
-		last    *ai.UIMessage
-		tr      = &subagentTracker{}
-		first   = true
-		settled = map[string]bool{}
-	)
-	snapshots := ai.ReadUIMessageStream(ai.ReadUIMessageStreamOptions{
-		Stream: repairUIMessageChunks(ai.ToUIMessageStream(result.Stream(), ai.UIMessageStreamOptions{
-			Tools:   tools,
-			OnError: uiErrorText,
-		})),
-		TerminateOnError: true,
-		OnError: func(err error) {
-			if readErr == nil {
-				readErr = err
-			}
-		},
-	})
-	for msg, err := range snapshots {
-		if err != nil {
-			if readErr == nil {
-				readErr = err
-			}
-			break
+			run.emit(end)
+			return
 		}
-		onActivity()
-		m := msg
-		last = &m
-		if !in.Progress {
-			continue
-		}
-		for i := range m.Parts {
-			if ev := settledToolEvent(&m.Parts[i], settled); ev != nil {
-				run.emit(ev)
-			}
-		}
-		if first {
-			first = false
-			run.emit(jsjson.Obj("type", "added", "message", m))
-			tr.init(m.Parts)
-			continue
-		}
-		if deltas := tr.deltas(in.DeltaThreadID, in.DeltaMessageID, m.Parts); len(deltas) > 0 {
-			run.emit(jsjson.Obj("type", "delta", "deltas", deltas))
-		}
+		finalText, _ = result.Text()
+		break
 	}
+
 	end := jsjson.Obj("type", "end")
 	// The native calls' rearview visits not yet sent with a Node call.
 	if rv := t.takeRearview(); len(rv) > 0 {
 		end.Set("rearview", rv)
 	}
-	if ctx.Err() != nil {
-		end.Set("aborted", true)
-		end.Set("error", &nodebridge.TurnError{Message: "This operation was aborted", Name: "AbortError"})
-		if in.Progress && last != nil {
-			end.Set("finalMessage", *last)
-		}
-		run.emit(end)
-		return
-	}
-	failure := any(nil)
-	if readErr != nil {
-		failure = readErr
-	} else if err := result.Err(); err != nil {
-		failure = err
-	}
-	if failure != nil {
-		streamErrMu.Lock()
-		if streamErr != nil {
-			failure = streamErr
-		}
-		streamErrMu.Unlock()
-		end.Set("error", toTurnError(failure))
-		if in.Progress && last != nil {
-			end.Set("finalMessage", *last)
-		}
-		run.emit(end)
-		return
-	}
-	text, _ := result.Text()
-	steps := awaitSteps(result)
 	toolNames := []any{}
-	for _, s := range steps {
+	for _, s := range allSteps {
 		for _, c := range s.ToolCalls() {
 			toolNames = append(toolNames, c.ToolName)
 		}
 	}
-	summary := jsjson.Obj("count", len(steps), "toolNames", toolNames)
-	if n := len(steps); n > 0 {
-		ls := steps[n-1]
+	summary := jsjson.Obj("count", len(allSteps), "toolNames", toolNames)
+	if n := len(allSteps); n > 0 {
+		ls := allSteps[n-1]
 		if ls.FinishReason != "" {
 			summary.Set("finishReason", ls.FinishReason)
 		}
@@ -744,15 +833,98 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		}
 		summary.Set("usage", ls.Usage)
 	}
-	end.Set("text", text)
+	end.Set("text", finalText)
 	end.Set("steps", summary)
-	if total, ok := awaitUsage(result); ok {
-		end.Set("totalUsage", total)
+	if hasUsage {
+		end.Set("totalUsage", totalUsage)
 	}
 	if in.Progress && last != nil {
 		end.Set("finalMessage", *last)
 	}
 	run.emit(end)
+}
+
+func isSubagentTokenLimitFailure(failure any) bool {
+	if failure == nil {
+		return false
+	}
+	if err, ok := failure.(error); ok && isTokenLimitErr(err) {
+		return true
+	}
+	return isTokenLimitNarrow(toTurnError(failure))
+}
+
+func subagentRejectedTokens(failure any, msgs []ai.ModelMessage, gate *subagentCompactGate) float64 {
+	if te := toTurnError(failure); te != nil {
+		if n := parseRejectedTokens(te.Message + "\n" + te.ResponseBody); n > 1000 {
+			return n
+		}
+	}
+	if err, ok := failure.(error); ok {
+		if n := parseRejectedTokens(err.Error()); n > 1000 {
+			return n
+		}
+	}
+	if len(msgs) > 0 {
+		if est, err := estimateToolMessagesTokens(msgs, true); err == nil {
+			overhead := 0.0
+			if gate != nil {
+				overhead = gate.Overhead
+			}
+			if total := float64(est) + overhead + 50; total > 1000 {
+				return total
+			}
+		}
+	}
+	return 0
+}
+
+func subagentReactiveWindow(gate *subagentCompactGate, rejected float64, attempt int) float64 {
+	win := 0.0
+	if gate != nil && gate.ContextWindow > 0 && !math.IsNaN(gate.ContextWindow) {
+		win = gate.ContextWindow
+	}
+	if rejected > 1000 {
+		clamped := math.Max(8000, math.Floor(rejected*0.85))
+		if win <= 0 || clamped < win {
+			win = clamped
+		}
+	}
+	if attempt > 0 && win > 0 {
+		win = math.Max(8000, math.Floor(win*0.6))
+	}
+	return win
+}
+
+func addOptInt(a, b *int) *int {
+	if a == nil && b == nil {
+		return nil
+	}
+	v := 0
+	if a != nil {
+		v += *a
+	}
+	if b != nil {
+		v += *b
+	}
+	return &v
+}
+
+func addSubagentUsage(a, b ai.Usage) ai.Usage {
+	return ai.Usage{
+		InputTokens: addOptInt(a.InputTokens, b.InputTokens),
+		InputTokenDetails: ai.InputTokenDetails{
+			NoCacheTokens:    addOptInt(a.InputTokenDetails.NoCacheTokens, b.InputTokenDetails.NoCacheTokens),
+			CacheReadTokens:  addOptInt(a.InputTokenDetails.CacheReadTokens, b.InputTokenDetails.CacheReadTokens),
+			CacheWriteTokens: addOptInt(a.InputTokenDetails.CacheWriteTokens, b.InputTokenDetails.CacheWriteTokens),
+		},
+		OutputTokens: addOptInt(a.OutputTokens, b.OutputTokens),
+		OutputTokenDetails: ai.OutputTokenDetails{
+			TextTokens:      addOptInt(a.OutputTokenDetails.TextTokens, b.OutputTokenDetails.TextTokens),
+			ReasoningTokens: addOptInt(a.OutputTokenDetails.ReasoningTokens, b.OutputTokenDetails.ReasoningTokens),
+		},
+		TotalTokens: addOptInt(a.TotalTokens, b.TotalTokens),
+	}
 }
 
 // subagentCompact asks Node's compaction step (createSubagentCompactionStep)
@@ -769,6 +941,30 @@ func subagentCompact(ctx context.Context, run subagentTransport, o ai.PrepareSte
 			}
 		}
 		req["toolMessages"] = toolMsgs
+	}
+	raw, err := run.call(ctx, "compact", req)
+	if err != nil {
+		return nil, false
+	}
+	var resp struct {
+		Messages []ai.ModelMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil || resp.Messages == nil {
+		return nil, false
+	}
+	return resp.Messages, true
+}
+
+func subagentForceCompact(ctx context.Context, run subagentTransport, stepNumber int, msgs []ai.ModelMessage, usage ai.Usage, toolMsgs []ai.ModelMessage, contextWindow float64) ([]ai.ModelMessage, bool) {
+	req := map[string]any{
+		"stepNumber":   stepNumber,
+		"messages":     msgs,
+		"usage":        usage,
+		"toolMessages": toolMsgs,
+		"force":        true,
+	}
+	if contextWindow > 0 && !math.IsNaN(contextWindow) {
+		req["contextWindow"] = contextWindow
 	}
 	raw, err := run.call(ctx, "compact", req)
 	if err != nil {

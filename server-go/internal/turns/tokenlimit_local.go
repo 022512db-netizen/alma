@@ -112,6 +112,9 @@ var tokenLimitPatterns = []string{
 	"request_too_large",
 	"content_too_large",
 	"exceeds max length",
+	"已超过该模型",
+	"超过上下文",
+	"上下文超限",
 }
 
 var tokenLimitRegexps = []*regexp.Regexp{

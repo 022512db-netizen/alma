@@ -87,7 +87,9 @@ import { getReasoningProviderOptions, mergeProviderOptions } from '../reasoning-
 import type { JSONObject } from '@ai-sdk/provider';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from '../stateless-responses';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from '../resolve-model-capabilities';
-import { contextLimitKey, effectiveContextWindow } from '../contextLimits';
+import { contextLimitKey, effectiveContextWindow, parseRejectedTokens, recordRejection } from '../contextLimits';
+import { estimateModelMessagesTokens } from '../context-compactor';
+import { isTokenLimitError } from '../generation-error';
 import { estimateTokensFromText } from '../token-counter';
 import { resolveAutoCompactSettings } from '../../shared/lib/autoCompactDefaults';
 import { createSubagentCompactionStep } from './subagentCompaction';
@@ -2137,106 +2139,187 @@ async function executeAgentRun(
         if (goEnd) {
             finalResult = goSubagentFinalResult(goEnd) as unknown as typeof finalResult;
         } else {
-            // Execute the agent using streamText.
-            const result = streamText({
-                model: executionModel,
-                ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
-                headers: subagentHeaders,
-                instructions: systemPrompt,
-                messages: [
-                    {
-                        role: 'user',
-                        content: task.prompt,
-                    },
-                ],
-                tools,
-                // Self-heal malformed tool calls (wrong param names, stringified
-                // numbers) instead of bouncing the validation error back to the model.
-                repairToolCall,
-                stopWhen: stepCountIs(maxSteps),
-                prepareStep: async (rawStepArgs: { steps: StepResult<ToolSet>[]; stepNumber: number; messages: ModelMessage[] }) => {
-                    // What `alma subagent send` sent, in place before this step.
-                    const steeredMessages = applySubagentSteers(task.id, rawStepArgs.messages);
-                    const steered = steeredMessages !== rawStepArgs.messages;
-                    const stepArgs = steered ? { ...rawStepArgs, messages: steeredMessages } : rawStepArgs;
-                    const compacted = compactionStep ? await compactionStep(stepArgs) : undefined;
-                    const baseMessages = compacted ?? stepArgs.messages;
-                    // MCP / ChromeRelay tool images bypass the per-tool vision gates.
-                    const messages = stripImagesForNonVisionModel(baseMessages, subagentVisionInput);
-                    const stepMessages =
-                        statelessResponseProviderKeys.length > 0 ? stripUnpersistedResponseItemIds(messages, statelessResponseProviderKeys) : messages;
-                    const reportStep = budgetStep(stepArgs.stepNumber, maxSteps, stepMessages);
-                    if (reportStep) return reportStep;
-                    return statelessResponseProviderKeys.length > 0 || compacted || steered || messages !== baseMessages ? { messages: stepMessages } : {};
-                },
-                abortSignal,
-                onStepEnd: stepResult => agentTracingService.recordStep(traceMsgId, stepResult),
-                onError: ({ error }) => agentTracingService.recordError(traceMsgId, error),
-                onEnd: () => agentTracingService.finalize(traceMsgId, { status: 'completed' }),
-                onAbort: () => agentTracingService.finalize(traceMsgId, { status: 'aborted', fallbackSource: 'abort' }),
-            });
+            // Execute the agent using streamText with reactive context-overflow recovery
+            // (mirrors server-go runSubagent, Discord: SongRenShuo).
+            const MAX_REACTIVE_COMPACTIONS = 2;
+            const deltaTracker = new SubagentDeltaTracker();
+            let firstMessage = true;
+            let committedParts: UIPart[] = [];
+            let curMessages: ModelMessage[] = [{ role: 'user', content: task.prompt }];
+            let completedSteps = 0;
+            const limitKey = contextLimitKey(executionModelString ? parseModelString(executionModelString)?.providerId : undefined, execModelId ?? '');
+            let lastOverrideWindow: number | undefined;
 
-            if (context && onStreamProgress) {
-                const deltaTracker = new SubagentDeltaTracker();
-                let firstMessage = true;
+            let resolvedResult: Pick<Awaited<ReturnType<typeof streamText>>, 'text' | 'steps' | 'totalUsage'> | null = null;
+            for (let reactiveAttempt = 0; ; ) {
+                const remainingSteps = Math.max(1, maxSteps - completedSteps);
+                let lastPreparedMessages: ModelMessage[] = curMessages;
+                let lastPreparedStep = completedSteps;
+                let lastPreparedSteps: StepResult<ToolSet>[] = [];
+                let attemptStreamError: unknown = null;
+                let attemptProviderError: Error | undefined;
+                let attemptCompletedSteps = 0;
 
-                const messageStream = readUIMessageStream({
-                    stream: toUIMessageStream({
-                        stream: result.stream,
-                        tools,
-                        // Without this the SDK's default masks every stream/tool
-                        // failure as the literal "An error occurred." — and since
-                        // terminateOnError rethrows that text, it is what ends up
-                        // recorded as the task's error, leaving nothing to
-                        // diagnose. Alma runs locally; the user IS the client the
-                        // mask exists to protect.
-                        onError: error => (error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error)),
-                    }),
-                    terminateOnError: true,
-                    onError: error => {
-                        console.error('[Subagent] Stream error:', error);
-                        if (!streamError) streamError = error;
-                        if (!providerError) providerError = streamErrorOf(error);
+                const result = streamText({
+                    model: executionModel,
+                    ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
+                    headers: subagentHeaders,
+                    instructions: systemPrompt,
+                    messages: curMessages,
+                    tools,
+                    // Self-heal malformed tool calls (wrong param names, stringified
+                    // numbers) instead of bouncing the validation error back to the model.
+                    repairToolCall,
+                    stopWhen: stepCountIs(remainingSteps),
+                    prepareStep: async (rawStepArgs: { steps: StepResult<ToolSet>[]; stepNumber: number; messages: ModelMessage[] }) => {
+                        const globalStep = completedSteps + rawStepArgs.stepNumber;
+                        // What `alma subagent send` sent, in place before this step.
+                        const steeredMessages = applySubagentSteers(task.id, rawStepArgs.messages);
+                        const steered = steeredMessages !== rawStepArgs.messages;
+                        const stepArgs = { ...rawStepArgs, stepNumber: globalStep, messages: steered ? steeredMessages : rawStepArgs.messages };
+                        const compacted = compactionStep ? await compactionStep(stepArgs) : undefined;
+                        const baseMessages = compacted ?? stepArgs.messages;
+                        // MCP / ChromeRelay tool images bypass the per-tool vision gates.
+                        const messages = stripImagesForNonVisionModel(baseMessages, subagentVisionInput);
+                        const stepMessages =
+                            statelessResponseProviderKeys.length > 0 ? stripUnpersistedResponseItemIds(messages, statelessResponseProviderKeys) : messages;
+                        lastPreparedMessages = stepMessages;
+                        lastPreparedStep = globalStep;
+                        lastPreparedSteps = stepArgs.steps;
+                        const reportStep = budgetStep(globalStep, maxSteps, stepMessages);
+                        if (reportStep) {
+                            if (reportStep.messages) lastPreparedMessages = reportStep.messages;
+                            return reportStep;
+                        }
+                        return statelessResponseProviderKeys.length > 0 || compacted || steered || messages !== baseMessages ? { messages: stepMessages } : {};
                     },
+                    abortSignal,
+                    onStepEnd: stepResult => {
+                        attemptCompletedSteps++;
+                        agentTracingService.recordStep(traceMsgId, stepResult);
+                    },
+                    onError: ({ error }) => {
+                        if (!attemptStreamError) attemptStreamError = error;
+                        if (!attemptProviderError) attemptProviderError = streamErrorOf(error);
+                    },
+                    onAbort: () => agentTracingService.finalize(traceMsgId, { status: 'aborted', fallbackSource: 'abort' }),
                 });
 
-                // Coalesced for the same reason as the main chat loop: the SDK's
-                // per-chunk whole-message clones accumulate unbounded when the
-                // consumer lags, and subagents run several at a time.
-                for await (const uiMessage of coalesceLatest(messageStream)) {
-                    noteActivity();
-                    lastMessage = uiMessage;
-                    recordToolProgress(uiMessage);
-
-                    if (firstMessage) {
-                        onStreamProgress('subagent_message_added', {
-                            context,
-                            message: uiMessage,
+                try {
+                    if (context && onStreamProgress) {
+                        const messageStream = readUIMessageStream({
+                            stream: toUIMessageStream({
+                                stream: result.stream,
+                                tools,
+                                // Without this the SDK's default masks every stream/tool
+                                // failure as the literal "An error occurred." — and since
+                                // terminateOnError rethrows that text, it is what ends up
+                                // recorded as the task's error, leaving nothing to
+                                // diagnose. Alma runs locally; the user IS the client the
+                                // mask exists to protect.
+                                onError: error => (error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error)),
+                            }),
+                            terminateOnError: true,
+                            onError: error => {
+                                console.error('[Subagent] Stream error:', error);
+                                if (!attemptStreamError) attemptStreamError = error;
+                                if (!attemptProviderError) attemptProviderError = streamErrorOf(error);
+                            },
                         });
-                        deltaTracker.initializeWithParts(uiMessage.parts || []);
-                        firstMessage = false;
-                        continue;
+
+                        // Coalesced for the same reason as the main chat loop: the SDK's
+                        // per-chunk whole-message clones accumulate unbounded when the
+                        // consumer lags, and subagents run several at a time.
+                        for await (const uiMessage of coalesceLatest(messageStream)) {
+                            noteActivity();
+                            const mergedMessage =
+                                committedParts.length > 0
+                                    ? { ...uiMessage, parts: [...committedParts, ...((uiMessage.parts ?? []) as UIPart[])] as UIMessage['parts'] }
+                                    : uiMessage;
+                            lastMessage = mergedMessage;
+                            recordToolProgress(mergedMessage);
+
+                            if (firstMessage) {
+                                onStreamProgress('subagent_message_added', {
+                                    context,
+                                    message: mergedMessage,
+                                });
+                                deltaTracker.initializeWithParts(mergedMessage.parts || []);
+                                firstMessage = false;
+                                continue;
+                            }
+
+                            const deltas = deltaTracker.computeDeltas(context.threadId, context.subagentMessageId, mergedMessage.parts || []);
+
+                            if (deltas.length > 0) {
+                                onStreamProgress('subagent_message_delta', {
+                                    context,
+                                    deltas,
+                                });
+                            }
+                        }
                     }
 
-                    const deltas = deltaTracker.computeDeltas(context.threadId, context.subagentMessageId, uiMessage.parts || []);
-
-                    if (deltas.length > 0) {
-                        onStreamProgress('subagent_message_delta', {
+                    // Wait for the final result
+                    resolvedResult = await result;
+                    agentTracingService.finalize(traceMsgId, { status: 'completed' });
+                    if (context && onStreamProgress) {
+                        onStreamProgress('subagent_message_completed', {
                             context,
-                            deltas,
+                            deltas: [],
+                            finalMessage: lastMessage ?? undefined,
                         });
                     }
+                    break;
+                } catch (attemptErr) {
+                    completedSteps += attemptCompletedSteps;
+                    const cause = providerErrorWins(attemptStreamError ?? attemptErr, attemptProviderError, abortSignal);
+                    if (!abortSignal?.aborted && isTokenLimitError(cause)) {
+                        const errText =
+                            cause instanceof Error
+                                ? `${cause.message}\n${typeof (cause as { responseBody?: unknown }).responseBody === 'string' ? (cause as { responseBody?: string }).responseBody : ''}`
+                                : String(cause);
+                        const parsed = parseRejectedTokens(errText);
+                        const rejected =
+                            parsed ??
+                            (lastPreparedMessages.length > 0
+                                ? estimateModelMessagesTokens(lastPreparedMessages, true) + estimateTokensFromText(systemPrompt) + estimateTokensFromText(JSON.stringify(tools)) + 50
+                                : 0);
+                        if (rejected > 1000 && limitKey) recordRejection(limitKey, rejected);
+                        const baseClamp = rejected > 1000 ? Math.max(8_000, Math.floor(rejected * 0.85)) : lastOverrideWindow;
+                        const nextWindow =
+                            baseClamp !== undefined
+                                ? reactiveAttempt > 0
+                                    ? Math.max(8_000, Math.floor(Math.min(lastOverrideWindow ?? baseClamp, baseClamp) * 0.6))
+                                    : Math.min(lastOverrideWindow ?? baseClamp, baseClamp)
+                                : undefined;
+                        lastOverrideWindow = nextWindow;
+                        if (compactionStep && reactiveAttempt < MAX_REACTIVE_COMPACTIONS && lastPreparedMessages.length >= 2) {
+                            const compactedMsgs = await compactionStep({
+                                steps: lastPreparedSteps,
+                                stepNumber: lastPreparedStep,
+                                messages: lastPreparedMessages,
+                                force: true,
+                                ...(nextWindow !== undefined ? { contextWindowOverride: nextWindow } : {}),
+                            });
+                            if (compactedMsgs && compactedMsgs.length > 0) {
+                                reactiveAttempt++;
+                                curMessages = compactedMsgs;
+                                if (lastMessage?.parts?.length) committedParts = [...(lastMessage.parts as UIPart[])];
+                                console.log(
+                                    `[Agent:AutoCompact ${task.id}] Reactive compaction #${reactiveAttempt} succeeded (${lastPreparedMessages.length} -> ${compactedMsgs.length} messages); resuming subagent`
+                                );
+                                continue;
+                            }
+                        }
+                    }
+                    agentTracingService.recordError(traceMsgId, attemptStreamError ?? attemptErr);
+                    if (!streamError) streamError = attemptStreamError ?? attemptErr;
+                    if (!providerError && attemptProviderError) providerError = attemptProviderError;
+                    throw attemptErr;
                 }
-
-                onStreamProgress('subagent_message_completed', {
-                    context,
-                    deltas: [],
-                    finalMessage: lastMessage ?? undefined,
-                });
             }
-
-            // Wait for the final result
-            finalResult = await result;
+            finalResult = resolvedResult!;
         }
         const producedText = await finalResult.text;
         let finalText = producedText;

@@ -47,6 +47,10 @@ export interface SubagentCompactionStepArgs {
     steps: StepResult<ToolSet>[];
     stepNumber: number;
     messages: ModelMessage[];
+    /** Force reactive compaction after a provider context-length refusal (bypass cooldown/trigger/suspend). */
+    force?: boolean;
+    /** Clamped context window learned from a provider refusal, when smaller than config.contextWindow. */
+    contextWindowOverride?: number;
 }
 
 /**
@@ -102,77 +106,100 @@ export function createSubagentCompactionStep(config: SubagentCompactionConfig) {
     let suspendedAtTokens = 0;
 
     return async (args: SubagentCompactionStepArgs): Promise<ModelMessage[] | undefined> => {
+        const force = args.force === true;
+        const effectiveWindow =
+            typeof args.contextWindowOverride === 'number' && Number.isFinite(args.contextWindowOverride) && args.contextWindowOverride > 0
+                ? Math.min(config.contextWindow, args.contextWindowOverride)
+                : config.contextWindow;
         // Step 0 is the bare task prompt; nothing has accumulated yet.
-        if (args.stepNumber === 0) return undefined;
+        if (!force && args.stepNumber === 0) return undefined;
         const inCooldown = args.stepNumber - lastCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS;
-        if (inCooldown && !verifyAfterCompaction) return undefined;
+        if (!force && inCooldown && !verifyAfterCompaction) return undefined;
 
         const { current, heuristic, previous, lastStepToolTokens, usage } = estimateSubagentContextTokens(args, config);
-        // Post-compaction convergence breaker (mirrors server-go subagentCompactThrash,
-        // Discord: xiaoyumuxi): inspect the first real provider usage after compaction
-        // (even during the 2-step cooldown) and suspend if usage stays >= trigger.
-        if (verifyAfterCompaction && usage) {
-            verifyAfterCompaction = false;
-            if (previous >= trigger) {
-                suspended = true;
-                suspendedAtTokens = previous;
-                log(
-                    `${tag} Step ${args.stepNumber}: post-compaction usage is still ${previous} of ${config.contextWindow} ` +
-                        `(>= trigger ${trigger}) — suspending subagent auto-compaction to prevent thrashing`
-                );
-                return undefined;
+        if (!force) {
+            // Post-compaction convergence breaker (mirrors server-go subagentCompactThrash,
+            // Discord: xiaoyumuxi): inspect the first real provider usage after compaction
+            // (even during the 2-step cooldown) and suspend if usage stays >= trigger.
+            if (verifyAfterCompaction && usage) {
+                verifyAfterCompaction = false;
+                if (previous >= trigger) {
+                    suspended = true;
+                    suspendedAtTokens = previous;
+                    log(
+                        `${tag} Step ${args.stepNumber}: post-compaction usage is still ${previous} of ${config.contextWindow} ` +
+                            `(>= trigger ${trigger}) — suspending subagent auto-compaction to prevent thrashing`
+                    );
+                    return undefined;
+                }
             }
-        }
-        if (inCooldown) return undefined;
-        if (suspended) {
-            const cw = config.contextWindow;
-            const usagePct = cw > 0 ? (current / cw) * 100 : 0;
-            const reArmAt = thrashReArmThresholdTokens(cw, suspendedAtTokens);
-            if (usagePct < thresholdPct - 10) {
-                suspended = false;
-                suspendedAtTokens = 0;
-            } else if (reArmAt > 0 && current >= reArmAt) {
-                log(
-                    `${tag} Step ${args.stepNumber}: context grew to ${Math.round(current)} tokens ` +
-                        `(suspended at ${Math.round(suspendedAtTokens)}, re-arm at ${Math.round(reArmAt)}); re-arming subagent auto-compaction`
-                );
-                suspended = false;
-                suspendedAtTokens = 0;
-            } else if (suspendedAtTokens <= 0 && usagePct >= 90 && usagePct >= thresholdPct + 10) {
-                log(`${tag} Step ${args.stepNumber}: usage reached ${usagePct.toFixed(1)}% (>= 90% safety ceiling); re-arming suspended subagent auto-compaction`);
-                suspended = false;
-                suspendedAtTokens = 0;
-            } else {
-                return undefined;
+            if (inCooldown) return undefined;
+            if (suspended) {
+                const cw = config.contextWindow;
+                const usagePct = cw > 0 ? (current / cw) * 100 : 0;
+                const reArmAt = thrashReArmThresholdTokens(cw, suspendedAtTokens);
+                if (usagePct < thresholdPct - 10) {
+                    suspended = false;
+                    suspendedAtTokens = 0;
+                } else if (reArmAt > 0 && current >= reArmAt) {
+                    log(
+                        `${tag} Step ${args.stepNumber}: context grew to ${Math.round(current)} tokens ` +
+                            `(suspended at ${Math.round(suspendedAtTokens)}, re-arm at ${Math.round(reArmAt)}); re-arming subagent auto-compaction`
+                    );
+                    suspended = false;
+                    suspendedAtTokens = 0;
+                } else if (suspendedAtTokens <= 0 && usagePct >= 90 && usagePct >= thresholdPct + 10) {
+                    log(`${tag} Step ${args.stepNumber}: usage reached ${usagePct.toFixed(1)}% (>= 90% safety ceiling); re-arming suspended subagent auto-compaction`);
+                    suspended = false;
+                    suspendedAtTokens = 0;
+                } else {
+                    return undefined;
+                }
             }
+            if (usage) {
+                log(
+                    `${tag} Step ${args.stepNumber}: previous request measured ${previous} tokens ` +
+                        `(in=${usage.inputTokens}, cacheRead=${usage.cacheReadTokens}, out=${usage.outputTokens}) of ${config.contextWindow}`
+                );
+            }
+            const previousRequestOverflowed = usage ? isOverflow(usage, config.contextWindow, config.outputLimit, true) : false;
+            if (current < trigger && !previousRequestOverflowed) return undefined;
         }
-        if (usage) {
-            log(
-                `${tag} Step ${args.stepNumber}: previous request measured ${previous} tokens ` +
-                    `(in=${usage.inputTokens}, cacheRead=${usage.cacheReadTokens}, out=${usage.outputTokens}) of ${config.contextWindow}`
-            );
-        }
-        const previousRequestOverflowed = usage ? isOverflow(usage, config.contextWindow, config.outputLimit, true) : false;
-        if (current < trigger && !previousRequestOverflowed) return undefined;
 
         const wireRatio = usage ? wireToEstimateRatio(previous, heuristic - lastStepToolTokens) : 1;
+        let targetTokenLimit = compactionTargetTokenLimit(effectiveWindow, fixedOverheadTokens, wireRatio, config.thresholdPercent);
+        if (force && typeof args.contextWindowOverride === 'number' && Number.isFinite(args.contextWindowOverride) && args.contextWindowOverride > 0) {
+            targetTokenLimit = Math.min(targetTokenLimit, Math.max(4_000, Math.floor(effectiveWindow * 0.65) - fixedOverheadTokens));
+        }
         log(
-            `${tag} Step ${args.stepNumber}: current=${current} (heuristic ${heuristic}), previous=${previous}, ` +
-                `trigger=${trigger}, contextWindow=${config.contextWindow}; compacting ${args.messages.length} messages...`
+            `${tag} Step ${args.stepNumber}: ${force ? 'reactive compaction after context-length refusal' : `current=${current} (heuristic ${heuristic}), previous=${previous}, trigger=${trigger}`}, ` +
+                `contextWindow=${effectiveWindow}; compacting ${args.messages.length} messages...`
         );
         try {
-            const result = await compact(args.messages, config.systemPrompt, {
-                targetTokenLimit: compactionTargetTokenLimit(config.contextWindow, fixedOverheadTokens, wireRatio, config.thresholdPercent),
-                keepRecentMessages: Math.max(config.keepRecentMessages || 4, 2),
+            const keepRecent = Math.max(config.keepRecentMessages || 4, 2);
+            let result = await compact(args.messages, config.systemPrompt, {
+                targetTokenLimit,
+                keepRecentMessages: keepRecent,
                 wireSafeBinary: true,
                 model: config.summaryModel,
                 onProgress: (stage, message) => log(`${tag} ${stage}: ${message}`),
             });
+            if (!result && force && keepRecent > 1) {
+                result = await compact(args.messages, config.systemPrompt, {
+                    targetTokenLimit,
+                    keepRecentMessages: 1,
+                    wireSafeBinary: true,
+                    model: config.summaryModel,
+                    onProgress: (stage, message) => log(`${tag} ${stage}: ${message}`),
+                });
+            }
             if (!result) {
                 log(`${tag} Step ${args.stepNumber}: nothing to compact`);
                 return undefined;
             }
             lastCompactionStep = args.stepNumber;
+            suspended = false;
+            suspendedAtTokens = 0;
             verifyAfterCompaction = true;
             log(
                 `${tag} Step ${args.stepNumber}: compacted ${result.compactedCount} of ${args.messages.length} messages ` +

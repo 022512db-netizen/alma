@@ -254,7 +254,7 @@ export interface GoSubagentHandlers {
     bashGate?: (command: string, cwd: string, toolCallId: string) => Promise<void>;
     /** The native Bash command's output, streamed as bash.ts streams it. */
     bashStream?: (toolCallId: string, chunk: { stdout?: string; stderr?: string }) => void;
-    compact?: (args: { steps: any[]; stepNumber: number; messages: ModelMessage[] }) => Promise<ModelMessage[] | undefined>;
+    compact?: (args: { steps: any[]; stepNumber: number; messages: ModelMessage[]; force?: boolean; contextWindowOverride?: number }) => Promise<ModelMessage[] | undefined>;
     onAdded?: (message: any) => void;
     onDelta?: (deltas: any[]) => void;
     onTool?: (ev: { name: string; state: string; input?: string; output?: string }) => void;
@@ -414,7 +414,13 @@ export async function answerGoSubagentCall(op: string, req: any, handlers: GoSub
         if (!handlers.compact) return {};
         try {
             const steps = req?.usage || req?.toolMessages ? [{ usage: req.usage, response: { messages: req.toolMessages ?? [] } }] : [];
-            const messages = await handlers.compact({ steps, stepNumber: Number(req?.stepNumber ?? 0), messages: req?.messages ?? [] });
+            const messages = await handlers.compact({
+                steps,
+                stepNumber: Number(req?.stepNumber ?? 0),
+                messages: req?.messages ?? [],
+                ...(req?.force ? { force: true } : {}),
+                ...(typeof req?.contextWindow === 'number' && req.contextWindow > 0 ? { contextWindowOverride: req.contextWindow } : {}),
+            });
             return messages ? { messages: toWire(messages) } : {};
         } catch (err) {
             console.warn('[GoSubagent] compaction failed:', err);

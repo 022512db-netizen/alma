@@ -188,4 +188,48 @@ describe('createSubagentCompactionStep', () => {
         await expect(step({ steps: [toolStep(60_000, 100, '')], stepNumber: 1, messages: baseMessages })).resolves.toBeUndefined();
         expect(log.mock.calls.some(([line]) => /compaction failed.*boom/.test(line))).toBe(true);
     });
+
+    it('force-compacts across cooldown and thrash suspension with keepRecent fallback (Discord: SongRenShuo)', async () => {
+        const compact = vi
+            .fn()
+            .mockResolvedValueOnce({
+                messages: compactedMessages,
+                compactedCount: 2,
+                summary: 's1',
+                originalTokenCount: 54_000,
+                compactedTokenCount: 10_000,
+            })
+            // First forced call with keepRecent=4 returns null; fallback with keepRecent=1 succeeds.
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce({
+                messages: compactedMessages,
+                compactedCount: 3,
+                summary: 's2',
+                originalTokenCount: 54_000,
+                compactedTokenCount: 8_000,
+            });
+        const step = createSubagentCompactionStep({
+            label: 't-force',
+            contextWindow: 64_000,
+            outputLimit: 4096,
+            thresholdPercent: 80,
+            keepRecentMessages: 4,
+            systemPrompt: '',
+            toolDefinitionTokens: 0,
+            summaryModel: fakeModel,
+            compact: compact as never,
+            log: vi.fn(),
+        });
+        await step({ steps: [toolStep(54_000, 100, '')], stepNumber: 3, messages: baseMessages });
+        // Step 4 verifies and suspends (still >= trigger).
+        await expect(step({ steps: [toolStep(54_000, 100, '')], stepNumber: 4, messages: baseMessages })).resolves.toBeUndefined();
+        // Forced reactive compaction at step 4 bypasses both cooldown and suspension, clamps window, and retries with keepRecent=1.
+        await expect(
+            step({ steps: [toolStep(54_000, 100, '')], stepNumber: 4, messages: baseMessages, force: true, contextWindowOverride: 40_000 })
+        ).resolves.toBe(compactedMessages);
+        expect(compact).toHaveBeenCalledTimes(3);
+        expect(compact.mock.calls[1][2].keepRecentMessages).toBe(4);
+        expect(compact.mock.calls[2][2].keepRecentMessages).toBe(1);
+        expect(compact.mock.calls[2][2].targetTokenLimit).toBeLessThanOrEqual(26_000);
+    });
 });

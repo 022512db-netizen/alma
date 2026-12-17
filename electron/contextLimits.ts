@@ -143,7 +143,11 @@ export function isContextWindowError(message: string): boolean {
         m.includes('context_length_exceeded') ||
         m.includes('maximum context length') ||
         m.includes('too many tokens') ||
-        m.includes('prompt is too long')
+        m.includes('prompt is too long') ||
+        m.includes('exceeds the model') ||
+        m.includes('已超过该模型') ||
+        m.includes('超过上下文') ||
+        m.includes('上下文超限')
     );
 }
 
@@ -160,6 +164,7 @@ export function parseRejectedTokens(message: string): number | null {
         /([\d,]{4,})\s+tokens?\s*(?:>|exceeds|exceed)/i,
         /(?:requested|resulted in)\s+([\d,]{4,})\s+tokens/i,
         /your input[^.]*?([\d,]{5,})/i,
+        /(?:上下文约|约)\s*([\d,]{4,})\s*tokens?/i,
     ];
     for (const re of patterns) {
         const m = text.match(re);
