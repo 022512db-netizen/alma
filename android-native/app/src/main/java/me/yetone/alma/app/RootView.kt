@@ -45,7 +45,10 @@ import java.time.Instant
 
 @Composable
 fun RootView(app: AppModel) {
-    CompositionLocalProvider(LocalContentColor provides Theme.Text.primary) {
+    CompositionLocalProvider(
+        LocalContentColor provides Theme.Text.primary,
+        LocalApp provides app,
+    ) {
         Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
             val pairing = app.pairing
             val dev = remember { devSurface() }

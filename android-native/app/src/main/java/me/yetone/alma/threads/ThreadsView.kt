@@ -954,7 +954,11 @@ fun ThreadsView(app: AppModel) {
                                 alpha = if (p <= 0.001f) 0f else 0.88f + 0.12f * p
                             },
                         ) {
-                            androidx.compose.runtime.CompositionLocalProvider(LocalSidePick provides { s -> pickSide(s) }) {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                me.yetone.alma.app.LocalApp provides app,
+                                me.yetone.alma.agents.LocalHerdrComputer provides null,
+                                LocalSidePick provides { s -> pickSide(s) },
+                            ) {
                                 me.yetone.alma.agents.AgentsHomeView(
                                     embeddedInPhoneHost = true,
                                     isActive = herdrActive,
