@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ebitengine/purego"
@@ -155,6 +156,11 @@ type surface struct {
 	// renderPending tells that a tick callback asks the area to render.
 	// It is not reset on unrealize: GTK keeps tick callbacks across it.
 	renderPending bool
+	// frameInterval and lastRender pace GtkGLArea render requests in
+	// cbRenderTick so skipped refreshes avoid gtk_gl_area_queue_render and
+	// its full-window gdk_cairo_draw_from_gl readback (Discord: tangcuyu).
+	frameInterval time.Duration
+	lastRender    time.Time
 	// drawn tells that the content's first frame reached the surface
 	// (FirstFrame), and hiddenFrame that the first frame of a window
 	// hidden, which GTK never paints, waits for its idle callback
@@ -383,6 +389,19 @@ func (s *surface) RequestFrame() {
 func (s *surface) FirstFrame() { s.drawn = true }
 
 var _ platform.FirstFrameSurface = (*surface)(nil)
+
+// SetFrameRate paces GtkGLArea render requests on the frame clock so skipped
+// refreshes do not trigger a full-window gdk_cairo_draw_from_gl readback
+// (platform.FrameRateSurface; Discord: tangcuyu).
+func (s *surface) SetFrameRate(fps float64) {
+	if fps <= 0 || math.IsNaN(fps) || math.IsInf(fps, 0) {
+		s.frameInterval = 0
+		return
+	}
+	s.frameInterval = time.Duration(float64(time.Second) / fps)
+}
+
+var _ platform.FrameRateSurface = (*surface)(nil)
 
 // drawHidden draws the content's first frame in a window hidden, which GTK
 // neither paints nor ticks the frame clock of: the window is then ready to
@@ -843,10 +862,24 @@ func initSurfaceCallbacks() {
 		return 0 // G_SOURCE_REMOVE
 	})
 	cbRenderTick = purego.NewCallback(func(widget, clock, data ptr) bool {
-		if s := b().surfaceOf(data); s != nil {
-			s.renderPending = false
-			s.queueDraw()
+		s := b().surfaceOf(data)
+		if s == nil || s.w.closed {
+			if s != nil {
+				s.renderPending = false
+			}
+			return false
 		}
+		if s.frameInterval > 0 && !s.lastRender.IsZero() {
+			// Keep slack under half a refresh (<=2ms covers up to 250Hz) so
+			// cbRenderTick does not queue a render early only for rt.paceSkips
+			// to skip it while lastRender advances.
+			slack := min(s.frameInterval/4, 2*time.Millisecond)
+			if time.Since(s.lastRender)+slack < s.frameInterval {
+				return true
+			}
+		}
+		s.renderPending = false
+		s.queueDraw()
 		return false
 	})
 	cbSurfaceRender = purego.NewCallback(func(area, context, data ptr) bool {
@@ -854,6 +887,7 @@ func initSurfaceCallbacks() {
 		if s == nil {
 			return false
 		}
+		s.lastRender = time.Now()
 		s.rendering, s.rendered, s.inMemory = true, true, false
 		s.send(platform.SurfaceEvent{Kind: platform.SurfaceFrame})
 		s.rendering = false

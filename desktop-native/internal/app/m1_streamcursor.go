@@ -20,11 +20,13 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-const m1StreamCursorPeriod = 1200 * time.Millisecond
+const (
+	m1StreamCursorPeriod        = 1200 * time.Millisecond
+	m1StreamCursorFPS           = 30
+	m1StreamCursorFPSBackground = d1ClockInactiveFPS
+)
 
 var m1CSSEaseInOut = ui.CubicBezier(.42, 0, .58, 1)
-
-type m1StreamCursorKey struct{}
 
 // m1StreamCursorAt is streamingCursorPulse at progress t of a period.
 func m1StreamCursorAt(t float32) (op, sy float32) {
@@ -41,12 +43,22 @@ func m1StreamCursorAt(t float32) (op, sy float32) {
 func m1StreamCursor(c *ui.Context, p *theme.Palette) {
 	const lh = textBody * 1.5
 	b := ui.Box(c.Key("m1-stream-cursor")).Height(lh).PassThrough()
-	op, sy := float32(.6), float32(1)
-	if !c.Preferences().ReduceMotion {
-		op, sy = m1StreamCursorAt(b.Loop(m1StreamCursorKey{}, m1StreamCursorPeriod, ui.Linear))
+	still := c.Preferences().ReduceMotion
+	fps := float32(m1StreamCursorFPS)
+	if !d1Active(c) {
+		fps = m1StreamCursorFPSBackground
 	}
 	col := p.Primary
+	// Sample the pulse inside Draw so the cursor repaints via repaintParts
+	// instead of rebuilding the entire window on LoopFrame (Discord: tangcuyu).
 	b.Draw(func(pt *ui.Painter, r ui.Rect) {
+		op, sy := float32(.6), float32(1)
+		if !still {
+			n := p3ClockSince(pt.Now())
+			t := float32(n%int64(m1StreamCursorPeriod)) / float32(m1StreamCursorPeriod)
+			op, sy = m1StreamCursorAt(t)
+			pt.AnimationFrameRate(fps)
+		}
 		w, h := float32(textBody*.602/4), textBody*1.17*sy
 		cy := r.Y + r.H/2
 		pt.Fill(ui.Rect{X: r.X, Y: cy - h/2, W: w, H: h}, col.Alpha(float32(col.A)/255*op), 0)
