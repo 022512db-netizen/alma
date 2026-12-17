@@ -2233,12 +2233,11 @@ private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel, chat: A
             Sym(if (sr != null) "clock" else "exclamationmark.triangle", IosFont.footnote, Theme.Text.secondary, Modifier.padding(top = 1.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (ul != null) {
-                    val title = if (ul.resetText != null) L10n.tr("Usage limit reached · Resets at ${ul.resetText}") else L10n.tr("Usage limit reached")
-                    T(title, IosFont.footnote.semibold, Theme.Text.primary, maxLines = 2)
+                    T(ul.title(now), IosFont.footnote.semibold, Theme.Text.primary, maxLines = 2)
                     T(ul.message, IosFont.caption, Theme.Text.secondary, maxLines = 2)
                 }
                 if (sr != null) {
-                    T(HerdrSnoozeFormat.subtitle(sr.sendAt, !isManual, now), IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                    T(HerdrSnoozeFormat.subtitleWithTarget(sr.sendAt, !isManual, now), IosFont.caption, Theme.Text.secondary, maxLines = 1)
                 }
             }
         }
@@ -2269,8 +2268,14 @@ private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel, chat: A
                     }
                 }
             } else if (ul != null) {
-                val target = ul.resetAt?.takeIf { it.isAfter(now) }?.plusSeconds(30) ?: now.plusSeconds(15 * 60)
-                RestartChip("Snooze & Resume", "clock") {
+                val fallbackSecs = when (ul.windowKind) {
+                    "monthly" -> 6L * 3600L
+                    "weekly" -> 2L * 3600L
+                    "daily" -> 30L * 60L
+                    else -> 15L * 60L
+                }
+                val target = ul.resetAt?.takeIf { it.isAfter(now) }?.plusSeconds(30) ?: now.plusSeconds(fallbackSecs)
+                RestartChip(L10n.tr("Resume at ${HerdrSnoozeFormat.target(target, now)}"), "clock") {
                     if (busy) return@RestartChip
                     busy = true
                     Haptics.selection()

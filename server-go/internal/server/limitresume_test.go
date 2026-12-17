@@ -81,6 +81,55 @@ func TestLimitResume(t *testing.T) {
 	l.enabled = func() bool { return false }
 	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"h","details":{"statusCode":429,"resetAt":"2026-12-12T00:00:00Z"}}}`))
 	quiet()
+	l.enabled = nil
+
+	// Incident-key dedup: duplicate 429 with the same resetAt minute does not re-arm.
+	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"a","details":{"statusCode":429,"resetAt":"2026-12-11T05:00:15.000Z"}}}`))
+	quiet()
+	// Duplicate 429 with same messageId and no resetAt also dedups.
+	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"m1","messageId":"msg-1","details":{"type":"rate_limit_error"}}}`))
+	wait()
+	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"m1","messageId":"msg-1","details":{"type":"rate_limit_error"}}}`))
+	quiet()
+
+	// Expired resetAt (> 60s ago) must NOT arm and must NOT fall back to backoff.
+	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"exp","details":{"statusCode":429,"resetAt":"2026-12-11T01:58:00.000Z"}}}`))
+	quiet()
+
+	// Within 60s clock-skew grace: arms once at now + 30s, then dedups.
+	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"skew","details":{"statusCode":429,"resetAt":"2026-12-11T01:59:30.000Z"}}}`))
+	wait()
+	if !got["skew"][0].Equal(now.Add(30 * time.Second)) {
+		t.Fatalf("skew grace at %v, want +30s", got["skew"][0])
+	}
+	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"skew","details":{"statusCode":429,"resetAt":"2026-12-11T01:59:30.000Z"}}}`))
+	quiet()
+
+	// 30-day wait (within 35d max) is armed at resetAt + 30s.
+	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"m30","details":{"statusCode":429,"resetAt":"2027-01-10T02:00:00.000Z"}}}`))
+	wait()
+	if want := time.Date(2027, 1, 10, 2, 0, 30, 0, time.UTC); !got["m30"][0].Equal(want) {
+		t.Fatalf("30d wait at %v, want %v", got["m30"][0], want)
+	}
+
+	// Window-aware fallback backoff when resetAt is absent.
+	for i, d := range []time.Duration{2 * time.Hour, 6 * time.Hour, 12 * time.Hour} {
+		l.observe([]byte(`{"type":"generation_error","data":{"threadId":"wk","details":{"statusCode":429,"message":"You've hit your weekly limit"}}}`))
+		wait()
+		if !got["wk"][i].Equal(now.Add(d)) {
+			t.Fatalf("weekly backoff[%d] at %v, want +%v", i, got["wk"][i], d)
+		}
+	}
+	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"mo","details":{"statusCode":429,"windowKind":"monthly"}}}`))
+	wait()
+	if !got["mo"][0].Equal(now.Add(6 * time.Hour)) {
+		t.Fatalf("monthly backoff at %v, want +6h", got["mo"][0])
+	}
+	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"dy","details":{"statusCode":429,"message":"Daily quota exceeded"}}}`))
+	wait()
+	if !got["dy"][0].Equal(now.Add(30 * time.Minute)) {
+		t.Fatalf("daily backoff at %v, want +30m", got["dy"][0])
+	}
 }
 
 func TestLimitInfo(t *testing.T) {

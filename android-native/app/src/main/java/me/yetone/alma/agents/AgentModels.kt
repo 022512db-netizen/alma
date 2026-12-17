@@ -127,14 +127,43 @@ data class HerdrUsageLimit(
     val message: String,
     val resetText: String? = null,
     val resetAt: java.time.Instant? = null,
+    val windowKind: String? = null,
 ) {
+    val windowLabel: String?
+        get() = when (windowKind?.trim()?.lowercase()) {
+            "5h" -> L10n.tr("5-hour limit")
+            "session" -> L10n.tr("Session limit")
+            "daily" -> L10n.tr("Daily limit")
+            "weekly" -> L10n.tr("Weekly limit")
+            "monthly" -> L10n.tr("Monthly limit")
+            else -> null
+        }
+
+    fun formattedReset(
+        now: java.time.Instant = java.time.Instant.now(),
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): String? = resetAt?.let { HerdrSnoozeFormat.target(it, now, zone) } ?: resetText
+
+    fun title(
+        now: java.time.Instant = java.time.Instant.now(),
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): String {
+        val reset = formattedReset(now, zone)
+        val kind = windowLabel
+        if (kind != null) {
+            return if (reset != null) L10n.tr("$kind · resets $reset") else kind
+        }
+        return if (reset != null) L10n.tr("Usage limit reached · Resets at $reset") else L10n.tr("Usage limit reached")
+    }
+
     companion object {
         fun from(j: JsonValue?): HerdrUsageLimit? {
             if (j == null) return null
             val message = j["message"]?.string?.takeIf { it.isNotEmpty() } ?: return null
             val resetText = j["reset_text"]?.string?.takeIf { it.isNotEmpty() }
             val resetAt = j["reset_at"]?.double?.takeIf { it > 0.0 }?.let { java.time.Instant.ofEpochMilli(it.toLong()) }
-            return HerdrUsageLimit(message, resetText, resetAt)
+            val windowKind = j["window_kind"]?.string?.takeIf { it.isNotEmpty() }
+            return HerdrUsageLimit(message, resetText, resetAt, windowKind)
         }
     }
 }
@@ -146,6 +175,7 @@ data class HerdrScheduledResume(
     val auto: Boolean = false,
     val reason: String = "usage_limit",
     val snoozedAt: java.time.Instant? = null,
+    val windowKind: String? = null,
 ) {
     val isManualWakeOnly: Boolean get() = reason == "manual" && text.isEmpty()
 
@@ -157,7 +187,8 @@ data class HerdrScheduledResume(
             val auto = j["auto"]?.bool == true
             val reason = j["reason"]?.string?.takeIf { it.isNotEmpty() } ?: "usage_limit"
             val snoozedAt = j["snoozed_at"]?.double?.takeIf { it > 0.0 }?.let { java.time.Instant.ofEpochMilli(it.toLong()) }
-            return HerdrScheduledResume(java.time.Instant.ofEpochMilli(ms.toLong()), text, auto, reason, snoozedAt)
+            val windowKind = j["window_kind"]?.string?.takeIf { it.isNotEmpty() }
+            return HerdrScheduledResume(java.time.Instant.ofEpochMilli(ms.toLong()), text, auto, reason, snoozedAt, windowKind)
         }
     }
 }
@@ -184,6 +215,24 @@ object HerdrScheduledSend {
 }
 
 object HerdrSnoozeFormat {
+    fun target(
+        until: java.time.Instant,
+        now: java.time.Instant = java.time.Instant.now(),
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        locale: java.util.Locale = java.util.Locale.getDefault(),
+    ): String {
+        val targetZ = until.atZone(zone)
+        val nowZ = now.atZone(zone)
+        val timeText = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+            .withLocale(locale)
+            .format(targetZ)
+        if (targetZ.toLocalDate() == nowZ.toLocalDate()) {
+            return timeText
+        }
+        val dateText = java.time.format.DateTimeFormatter.ofPattern("MMM d", locale).format(targetZ)
+        return "$dateText, $timeText"
+    }
+
     fun countdown(until: java.time.Instant, now: java.time.Instant = java.time.Instant.now()): String {
         val secs = java.time.Duration.between(now, until).seconds
         if (secs <= 0L) return L10n.tr("soon")
@@ -204,6 +253,14 @@ object HerdrSnoozeFormat {
         val cd = countdown(until, now)
         return if (autoResume) L10n.tr("Snoozed · resumes in $cd") else L10n.tr("Snoozed · wakes in $cd")
     }
+
+    fun subtitleWithTarget(
+        until: java.time.Instant,
+        autoResume: Boolean,
+        now: java.time.Instant = java.time.Instant.now(),
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        locale: java.util.Locale = java.util.Locale.getDefault(),
+    ): String = "${subtitle(until, autoResume, now)} (${target(until, now, zone, locale)})"
 }
 
 @Immutable

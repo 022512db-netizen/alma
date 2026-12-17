@@ -26,31 +26,61 @@ func hdcHealthKey(pane herdr.ChatPane) string {
 		return "disc:" + pane.Disconnected.Agent + ":" + pane.Disconnected.SessionID + ":" + pane.Disconnected.Command
 	}
 	if pane.UsageLimit != nil {
-		return "limit:" + pane.UsageLimit.Message + ":" + pane.UsageLimit.ResetText
+		return "limit:" + pane.UsageLimit.WindowKind + ":" + pane.UsageLimit.Message + ":" + pane.UsageLimit.ResetText
 	}
 	return ""
 }
 
 func hdcFormatLocalTarget(ms int64, now time.Time) string {
-	t := time.UnixMilli(ms).Local()
-	n := now.Local()
-	if t.Year() == n.Year() && t.YearDay() == n.YearDay() {
-		return t.Format("3:04 PM")
-	}
-	return t.Format("Jan 2 3:04 PM")
+	return hdsFormatTarget(time.UnixMilli(ms), now)
 }
 
-func hdcFormatResetLabel(ul *herdr.PaneUsageLimit) string {
+func hdcWindowKindLabel(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "5h":
+		return i18n.T("herdr.health.window5h", "5-hour limit")
+	case "session":
+		return i18n.T("herdr.health.windowSession", "Session limit")
+	case "daily":
+		return i18n.T("herdr.health.windowDaily", "Daily limit")
+	case "weekly":
+		return i18n.T("herdr.health.windowWeekly", "Weekly limit")
+	case "monthly":
+		return i18n.T("herdr.health.windowMonthly", "Monthly limit")
+	default:
+		return ""
+	}
+}
+
+func hdcFormatResetLabelAt(ul *herdr.PaneUsageLimit, now time.Time) string {
 	if ul == nil {
 		return ""
 	}
-	if ul.ResetText != "" {
-		return ul.ResetText
-	}
 	if ul.ResetAt > 0 {
-		return hdcFormatLocalTarget(ul.ResetAt, time.Now())
+		return hdcFormatLocalTarget(ul.ResetAt, now)
 	}
-	return ""
+	return ul.ResetText
+}
+
+func hdcFormatResetLabel(ul *herdr.PaneUsageLimit) string {
+	return hdcFormatResetLabelAt(ul, time.Now())
+}
+
+func hdcUsageLimitTitle(ul *herdr.PaneUsageLimit, now time.Time) string {
+	if ul == nil {
+		return i18n.T("herdr.health.usageLimitTitle", "Usage limit reached")
+	}
+	resetLabel := hdcFormatResetLabelAt(ul, now)
+	if kindLabel := hdcWindowKindLabel(ul.WindowKind); kindLabel != "" {
+		if resetLabel != "" {
+			return i18n.T("herdr.health.windowLimitResets", "{{kind}} · resets {{time}}", "kind", kindLabel, "time", resetLabel)
+		}
+		return kindLabel
+	}
+	if resetLabel != "" {
+		return i18n.T("herdr.health.usageLimitResets", "Usage limit reached · Resets at {{time}}", "time", resetLabel)
+	}
+	return i18n.T("herdr.health.usageLimitTitle", "Usage limit reached")
 }
 
 func hdcUsageLimitResumeAt(ul *herdr.PaneUsageLimit) int64 {
@@ -58,6 +88,16 @@ func hdcUsageLimitResumeAt(ul *herdr.PaneUsageLimit) int64 {
 	if ul != nil && ul.ResetAt > now.UnixMilli() {
 		// Margin of 30s past reset, matching Alma main chat (ux33Margin).
 		return ul.ResetAt + int64(30*time.Second/time.Millisecond)
+	}
+	if ul != nil {
+		switch strings.ToLower(strings.TrimSpace(ul.WindowKind)) {
+		case "monthly":
+			return now.Add(6 * time.Hour).UnixMilli()
+		case "weekly":
+			return now.Add(2 * time.Hour).UnixMilli()
+		case "daily":
+			return now.Add(30 * time.Minute).UnixMilli()
+		}
 	}
 	return now.Add(15 * time.Minute).UnixMilli()
 }
@@ -75,13 +115,8 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 	agent := herdr.SlashAgent(pane.Agent, pane.SessionAgent)
 	_, canSwitchModel := herdr.AgentModelSwitch(agent)
 	sched := pane.ScheduledResume
-	resetLabel := hdcFormatResetLabel(ul)
-
-	title := i18n.T("herdr.health.usageLimitTitle", "Usage limit reached")
-	if resetLabel != "" {
-		title = i18n.T("herdr.health.usageLimitResets", "Usage limit reached · Resets at {{time}}", "time", resetLabel)
-	}
 	now := c.Now()
+	title := hdcUsageLimitTitle(ul, now)
 	if sched != nil && sched.SendAt > 0 {
 		c.After(snoozeNextTick(time.UnixMilli(sched.SendAt), now))
 	}
@@ -98,7 +133,7 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 				if sched != nil && sched.SendAt > 0 {
 					until := time.UnixMilli(sched.SendAt)
 					cd := snoozeCountdown(until, now)
-					at := until.Local().Format("3:04 PM")
+					at := hdcFormatLocalTarget(sched.SendAt, now)
 					ui.Text(c, i18n.T("herdr.health.snoozedResumesIn", "Snoozed · resumes in {{in}} ({{time}})", "in", cd, "time", at)).
 						FontSize(11.5).LineHeight(1.35).FontFeatures("tnum").TextColor(p.MutedForeground).TextAlign(ui.Start)
 				}

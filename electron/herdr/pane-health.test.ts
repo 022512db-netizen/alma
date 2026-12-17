@@ -8,6 +8,9 @@ import {
     parseResetTime,
     parseScreenDisconnected,
     parseScreenUsageLimit,
+    parseUsageLimitText,
+    parseUsageLimitWindowKind,
+    resumeBackoffSchedule,
     transcriptUsageLimit,
     usageLimitIncidentKey,
 } from './pane-health';
@@ -343,5 +346,98 @@ describe('pane-health (Discord: Taichi94)', () => {
             JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', last_agent_message: null } }),
         ];
         expect(transcriptUsageLimit('codex', realLimitNoAssistant, now)?.reset_at).toBe(resetsAt * 1000);
+    });
+
+    it('parses chumyin 429 formats, multi-day durations, window_kind, and multi-window selection', () => {
+        const now = Date.parse('2026-12-17T03:45:00Z');
+        const wantAt = Date.parse('2026-12-19T23:00:00Z');
+
+        const raw =
+            "API Error: Request rejected (429) · mini-magpie: Claude Code: You've hit your weekly limit · resets Dec 19 at 3pm (America/Los_Angeles) (out of its allowance: not asked again before Dec 19 15:00 UTC-8) (HTTP 429, rate_limit_error)";
+        const ul = parseUsageLimitText(raw, now, true);
+        expect(ul?.reset_at).toBe(wantAt);
+        expect(ul?.window_kind).toBe('weekly');
+
+        // Standalone "out of its allowance" + "not asked again before".
+        const allowance = parseUsageLimitText('(out of its allowance: not asked again before Dec 19 15:00 UTC-8)', now, false);
+        expect(allowance?.reset_at).toBe(wantAt);
+
+        // Month-day with "at" and "available again".
+        expect(parseResetTime('resets Dec 19, at 3:30pm (UTC-8)', now).resetAt).toBe(Date.parse('2026-12-19T23:30:00Z'));
+        expect(parseResetTime('available again on Dec 19 at 15:00 UTC-8', now).resetAt).toBe(wantAt);
+
+        // Relative durations with days and Retry-After with days.
+        const relDays = parseResetTime('resets in 4d 3h 20m', now);
+        expect(relDays.resetAt).toBe(now + ((4 * 24 + 3) * 60 + 20) * 60_000);
+        expect(relDays.resetText).toContain('Dec 21');
+        expect(parseResetTime('resets in 2 days', now).resetAt).toBe(now + 48 * 3_600_000);
+        expect(parseResetTime('Retry-After: 2d', now).resetAt).toBe(now + 48 * 3_600_000);
+        expect(parseResetTime('resets in 10 months', now).resetAt).toBeUndefined();
+
+        // Multi-timestamp picks latest.
+        const multi = parseUsageLimitText("You've hit your 5-hour limit (resets in 2h) and weekly limit · resets Dec 19 at 3pm (America/Los_Angeles)", now, true);
+        expect(multi?.reset_at).toBe(wantAt);
+        expect(multi?.window_kind).toBe('weekly');
+
+        // Recently expired month-day stays expired; year-end Dec->Jan rolls forward.
+        expect(parseResetTime('resets Dec 16 at 3pm UTC', now).resetAt).toBe(Date.parse('2026-12-16T15:00:00Z'));
+        expect(parseResetTime('resets Jan 2 at 3pm UTC', Date.parse('2026-12-28T10:00:00Z')).resetAt).toBe(Date.parse('2027-01-02T15:00:00Z'));
+        expect(parseResetTime('resets Dec 30 at 3pm UTC', Date.parse('2027-01-02T10:00:00Z')).resetAt).toBe(Date.parse('2026-12-30T15:00:00Z'));
+
+        // Expired JSON resets_at is preserved.
+        const expiredSec = Math.floor((now - 2 * 3_600_000) / 1000);
+        expect(parseResetTime(`{"resets_at":${expiredSec}}`, now).resetAt).toBe(expiredSec * 1000);
+
+        // Window kind precedence, backoff schedule, and incident key normalization.
+        expect(parseUsageLimitWindowKind('5-hour, daily, weekly, monthly limit')).toBe('monthly');
+        expect(parseUsageLimitWindowKind('Rate limit exceeded, resets in 4d 5h')).toBeUndefined();
+        expect(resumeBackoffSchedule('monthly')).toEqual([6 * 3_600_000, 12 * 3_600_000, 24 * 3_600_000]);
+        expect(resumeBackoffSchedule('weekly')).toEqual([2 * 3_600_000, 6 * 3_600_000, 12 * 3_600_000]);
+        expect(resumeBackoffSchedule('daily')).toEqual([30 * 60_000, 2 * 3_600_000, 6 * 3_600_000]);
+        expect(usageLimitIncidentKey({ message: 'Rate   limit\n  exceeded ' })).toBe('msg:rate limit exceeded');
+
+        // Codex & Claude multi-window selection picks latest resets_at + window_kind.
+        const fiveH = Math.floor((now + 3 * 3_600_000) / 1000);
+        const weekly = Math.floor((now + 4 * 24 * 3_600_000) / 1000);
+        const codexLines = [
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }),
+            JSON.stringify({
+                type: 'event_msg',
+                payload: {
+                    type: 'token_count',
+                    rate_limits: {
+                        primary: { used_percent: 100, window_minutes: 300, resets_at: fiveH },
+                        secondary: { used_percent: 100, window_minutes: 10080, resets_at: weekly },
+                    },
+                },
+            }),
+            JSON.stringify({ type: 'event_msg', payload: { type: 'turn_aborted', reason: 'error' } }),
+        ];
+        const codexMulti = transcriptUsageLimit('codex', codexLines, now);
+        expect(codexMulti?.reset_at).toBe(weekly * 1000);
+        expect(codexMulti?.window_kind).toBe('weekly');
+        expect(codexMulti?.reset_text).toContain('Dec 21');
+
+        const claudeLines = [
+            JSON.stringify({ type: 'user', message: { role: 'user', content: 'work' } }),
+            JSON.stringify({
+                type: 'assistant',
+                isApiErrorMessage: true,
+                apiError: 'usage_limit_reached',
+                apiErrorStatus: 429,
+                quotaLimits: {
+                    fiveHour: { status: 'rejected', resetsAt: fiveH, rateLimitType: 'five_hour' },
+                    sevenDay: { status: 'rejected', resetsAt: weekly, rateLimitType: 'seven_day' },
+                },
+                message: {
+                    model: '<synthetic>',
+                    role: 'assistant',
+                    content: [{ type: 'text', text: "You've hit your usage limit" }],
+                },
+            }),
+        ];
+        const claudeMulti = transcriptUsageLimit('claude', claudeLines, now);
+        expect(claudeMulti?.reset_at).toBe(weekly * 1000);
+        expect(claudeMulti?.window_kind).toBe('weekly');
     });
 });

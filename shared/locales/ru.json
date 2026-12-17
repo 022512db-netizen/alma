@@ -7018,6 +7018,12 @@
         "health": {
             "usageLimitTitle": "Лимит использования исчерпан",
             "usageLimitResets": "Лимит исчерпан · сброс в {{time}}",
+            "windowLimitResets": "{{kind}} · сброс {{time}}",
+            "window5h": "5-часовой лимит",
+            "windowSession": "Лимит сессии",
+            "windowDaily": "Дневной лимит",
+            "windowWeekly": "Недельный лимит",
+            "windowMonthly": "Месячный лимит",
             "resumesAt": "Автоматическое продолжение запланировано на {{time}}",
             "switchModel": "Сменить модель",
             "resumeAt": "Продолжить в {{time}}",

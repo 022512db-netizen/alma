@@ -130,7 +130,7 @@ func parseProviderError(v any, depth int) providerErr {
 	return out
 }
 
-var durationRE = regexp.MustCompile(`(\d+(?:\.\d+)?)(ms|h|m|s)`)
+var durationRE = regexp.MustCompile(`(\d+(?:\.\d+)?)(ms|d|h|m|s)`)
 var plainSecsRE = regexp.MustCompile(`^\d+(\.\d+)?$`)
 
 // parseDurationMs is generation-error.ts's.
@@ -144,6 +144,8 @@ func parseDurationMs(value string) (float64, bool) {
 	for _, m := range durationRE.FindAllStringSubmatch(v, -1) {
 		n := jsonx.StringToNumber(m[1])
 		switch m[2] {
+		case "d":
+			total += n * 86_400_000
 		case "h":
 			total += n * 3_600_000
 		case "m":
@@ -232,13 +234,29 @@ func limitResetAt(headers map[string]string, body string, hasBody bool, now floa
 }
 
 var (
-	retryDelayRE        = regexp.MustCompile(`"retryDelay"\s*:\s*"([^"]+)"`)
-	usageRetryAfterRE   = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b`)
-	usageResetInRE      = regexp.MustCompile(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?`)
-	usageISORE          = regexp.MustCompile(`(?i)(?:before|after|until|at|resets?(?: at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z)?`)
-	usageClockRE        = regexp.MustCompile(`(?i)(?:before|after|until|at|resets?(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?`)
-	usageClockIANARE    = regexp.MustCompile(`(?i)(?:before|after|until|try again\s+at|resets?(?:\s+at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)\)`)
+	retryDelayRE      = regexp.MustCompile(`"retryDelay"\s*:\s*"([^"]+)"`)
+	usageRetryAfterRE = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)?\b`)
+	usageResetInRE    = regexp.MustCompile(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:days?|d)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:hours?|hrs?|h)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s)\b)?`)
+	usageISORE        = regexp.MustCompile(`(?i)(?:not asked again\s+(?:before|until|after|at)|available again\s+(?:at|on|after|before)|before|after|until|at|resets?(?:\s+(?:at|on))?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z)?`)
+	usageMonthDayRE   = regexp.MustCompile(`(?i)(?:not asked again\s+(?:before|until|after|at)|available again\s+(?:at|on|after|before)|try again\s+(?:at|on|before|after)|before|after|until|at|resets?(?:\s+(?:at|on))?)\s+([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?(?:,\s*(\d{4}))?(?:,?\s+at)?,?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*(?:\(([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)\)|\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z\b))?`)
+	usageClockRE      = regexp.MustCompile(`(?i)(?:before|after|until|at|resets?(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?`)
+	usageClockIANARE  = regexp.MustCompile(`(?i)(?:before|after|until|try again\s+at|resets?(?:\s+at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)\)`)
 )
+
+var usageMonthMap = map[string]time.Month{
+	"jan": time.January, "january": time.January,
+	"feb": time.February, "february": time.February,
+	"mar": time.March, "march": time.March,
+	"apr": time.April, "april": time.April,
+	"may": time.May,
+	"jun": time.June, "june": time.June,
+	"jul": time.July, "july": time.July,
+	"aug": time.August, "august": time.August,
+	"sep": time.September, "sept": time.September, "september": time.September,
+	"oct": time.October, "october": time.October,
+	"nov": time.November, "november": time.November,
+	"dec": time.December, "december": time.December,
+}
 
 func signOr1(n float64) float64 {
 	switch {
@@ -257,9 +275,22 @@ func numOr0(s string) float64 {
 	return jsonx.StringToNumber(s)
 }
 
-// usageLimitResetFromText is retry-classify.ts's.
+// usageLimitResetFromText is retry-classify.ts's, extended with multi-day
+// durations, month-day + time formats, and latest-timestamp selection.
 func usageLimitResetFromText(text string, now float64) (string, bool) {
-	if m := usageRetryAfterRE.FindStringSubmatch(text); m != nil {
+	best := 0.0
+	hasBest := false
+	consider := func(at float64) {
+		if math.IsNaN(at) || math.IsInf(at, 0) || at <= 0 {
+			return
+		}
+		if !hasBest || at > best {
+			best = at
+			hasBest = true
+		}
+	}
+
+	for _, m := range usageRetryAfterRE.FindAllStringSubmatch(text, -1) {
 		n := jsonx.StringToNumber(m[1])
 		if !math.IsNaN(n) && !math.IsInf(n, 0) && n > 0 {
 			u := strings.ToLower(m[2])
@@ -267,79 +298,167 @@ func usageLimitResetFromText(text string, now float64) (string, bool) {
 			switch {
 			case u == "ms":
 				ms = n
+			case strings.HasPrefix(u, "d"):
+				ms = n * 86_400_000
 			case strings.HasPrefix(u, "h"):
 				ms = n * 3_600_000
 			case strings.HasPrefix(u, "m"):
 				ms = n * 60_000
 			}
-			return jsISOms(now + ms), true
+			consider(now + ms)
 		}
 	}
-	if m := usageResetInRE.FindStringSubmatch(text); m != nil && (m[1] != "" || m[2] != "" || m[3] != "") {
-		ms := numOr0(m[1])*3_600_000 + numOr0(m[2])*60_000 + numOr0(m[3])*1000
+	for _, m := range usageResetInRE.FindAllStringSubmatch(text, -1) {
+		if m[1] == "" && m[2] == "" && m[3] == "" && m[4] == "" {
+			continue
+		}
+		ms := numOr0(m[1])*86_400_000 + numOr0(m[2])*3_600_000 + numOr0(m[3])*60_000 + numOr0(m[4])*1000
 		if ms > 0 {
-			return jsISOms(now + ms), true
+			consider(now + ms)
 		}
 	}
-	if m := usageISORE.FindStringSubmatch(text); m != nil {
+	var dateSpans [][2]int
+	insideDateSpan := func(pos int) bool {
+		for _, sp := range dateSpans {
+			if pos >= sp[0] && pos < sp[1] {
+				return true
+			}
+		}
+		return false
+	}
+	sub := func(idx []int, g int) string {
+		if len(idx) <= 2*g+1 || idx[2*g] < 0 {
+			return ""
+		}
+		return text[idx[2*g]:idx[2*g+1]]
+	}
+
+	for _, idx := range usageISORE.FindAllStringSubmatchIndex(text, -1) {
 		off := 0.0
-		if m[2] != "" {
-			n := jsonx.StringToNumber(m[2])
-			off = n*60 + signOr1(n)*numOr0(m[3])
+		if s2 := sub(idx, 2); s2 != "" {
+			n := jsonx.StringToNumber(s2)
+			off = n*60 + signOr1(n)*numOr0(sub(idx, 3))
 		}
-		if base, ok := jsDateParse(strings.Replace(m[1], " ", "T", 1) + "Z"); ok {
-			return jsISOms(base - off*msMin), true
+		if base, ok := jsDateParse(strings.Replace(sub(idx, 1), " ", "T", 1) + "Z"); ok {
+			consider(base - off*msMin)
+			dateSpans = append(dateSpans, [2]int{idx[0], idx[1]})
 		}
 	}
-	if c := usageClockIANARE.FindStringSubmatch(text); c != nil {
-		h := jsonx.StringToNumber(c[1])
-		mi := numOr0(c[2])
-		ap := strings.ToLower(c[3])
+	nowT := time.UnixMilli(int64(math.Trunc(now)))
+	for _, idx := range usageMonthDayRE.FindAllStringSubmatchIndex(text, -1) {
+		mon, ok := usageMonthMap[strings.ToLower(sub(idx, 1))]
+		s5, s6 := sub(idx, 5), sub(idx, 6)
+		if !ok || (s5 == "" && s6 == "") {
+			continue
+		}
+		day := int(jsonx.StringToNumber(sub(idx, 2)))
+		h := int(jsonx.StringToNumber(sub(idx, 4)))
+		mi := int(numOr0(s5))
+		ap := strings.ToLower(s6)
 		if ap == "pm" && h < 12 {
 			h += 12
 		}
 		if ap == "am" && h == 12 {
 			h = 0
 		}
-		if h <= 23 && mi <= 59 && (c[2] != "" || ap != "") {
-			if loc, err := time.LoadLocation(strings.TrimSpace(c[4])); err == nil {
-				nowT := time.UnixMilli(int64(math.Trunc(now)))
+		if day < 1 || day > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 {
+			continue
+		}
+		var loc *time.Location
+		switch {
+		case sub(idx, 7) != "":
+			if loaded, err := time.LoadLocation(strings.TrimSpace(sub(idx, 7))); err == nil {
+				loc = loaded
+			}
+		case sub(idx, 8) != "":
+			offH := numOr0(sub(idx, 8))
+			offMin := int(offH*60 + signOr1(offH)*numOr0(sub(idx, 9)))
+			loc = time.FixedZone("UTC", offMin*60)
+		default:
+			loc = time.UTC
+		}
+		if loc == nil {
+			continue
+		}
+		ref := nowT.In(loc)
+		year := ref.Year()
+		s3 := sub(idx, 3)
+		hasYear := s3 != ""
+		if hasYear {
+			year = int(jsonx.StringToNumber(s3))
+		}
+		cand := time.Date(year, mon, day, h, mi, 0, 0, loc)
+		if !hasYear {
+			if cand.Before(ref.Add(-45 * 24 * time.Hour)) {
+				cand = cand.AddDate(1, 0, 0)
+			} else if cand.After(ref.Add(180 * 24 * time.Hour)) {
+				cand = cand.AddDate(-1, 0, 0)
+			}
+		}
+		consider(float64(cand.UnixMilli()))
+		dateSpans = append(dateSpans, [2]int{idx[0], idx[1]})
+	}
+	for _, idx := range usageClockIANARE.FindAllStringSubmatchIndex(text, -1) {
+		if insideDateSpan(idx[0]) {
+			continue
+		}
+		s2, s3 := sub(idx, 2), sub(idx, 3)
+		h := jsonx.StringToNumber(sub(idx, 1))
+		mi := numOr0(s2)
+		ap := strings.ToLower(s3)
+		if ap == "pm" && h < 12 {
+			h += 12
+		}
+		if ap == "am" && h == 12 {
+			h = 0
+		}
+		if h <= 23 && mi <= 59 && (s2 != "" || ap != "") {
+			if loc, err := time.LoadLocation(strings.TrimSpace(sub(idx, 4))); err == nil {
 				ref := nowT.In(loc)
 				cand := time.Date(ref.Year(), ref.Month(), ref.Day(), int(h), int(mi), 0, 0, loc)
 				if !cand.After(nowT) {
 					cand = cand.AddDate(0, 0, 1)
 				}
-				return jsISOms(float64(cand.UnixMilli())), true
+				consider(float64(cand.UnixMilli()))
 			}
 		}
 	}
-	c := usageClockRE.FindStringSubmatch(text)
-	if c == nil || (c[2] == "" && c[3] == "") {
+	for _, idx := range usageClockRE.FindAllStringSubmatchIndex(text, -1) {
+		if insideDateSpan(idx[0]) {
+			continue
+		}
+		s2, s3 := sub(idx, 2), sub(idx, 3)
+		if s2 == "" && s3 == "" {
+			continue
+		}
+		h := jsonx.StringToNumber(sub(idx, 1))
+		mi := numOr0(s2)
+		ap := strings.ToLower(s3)
+		if ap == "pm" && h < 12 {
+			h += 12
+		}
+		if ap == "am" && h == 12 {
+			h = 0
+		}
+		if h > 23 || mi > 59 {
+			continue
+		}
+		offH := numOr0(sub(idx, 4))
+		offMin := offH*60 + signOr1(offH)*numOr0(sub(idx, 5))
+		d := time.UnixMilli(int64(now)).UTC()
+		at := float64(time.Date(d.Year(), d.Month(), d.Day(), int(h), int(mi), 0, 0, time.UTC).UnixMilli()) - offMin*msMin
+		for at <= now {
+			at += 24 * 60 * msMin
+		}
+		for at-now > 24*60*msMin {
+			at -= 24 * 60 * msMin
+		}
+		consider(at)
+	}
+	if !hasBest {
 		return "", false
 	}
-	h := jsonx.StringToNumber(c[1])
-	mi := numOr0(c[2])
-	ap := strings.ToLower(c[3])
-	if ap == "pm" && h < 12 {
-		h += 12
-	}
-	if ap == "am" && h == 12 {
-		h = 0
-	}
-	if h > 23 || mi > 59 {
-		return "", false
-	}
-	offH := numOr0(c[4])
-	offMin := offH*60 + signOr1(offH)*numOr0(c[5])
-	d := time.UnixMilli(int64(now)).UTC()
-	at := float64(time.Date(d.Year(), d.Month(), d.Day(), int(h), int(mi), 0, 0, time.UTC).UnixMilli()) - offMin*msMin
-	for at <= now {
-		at += 24 * 60 * msMin
-	}
-	for at-now > 24*60*msMin {
-		at -= 24 * 60 * msMin
-	}
-	return jsISOms(at), true
+	return jsISOms(best), true
 }
 
 // publicGenerationError is toPublicGenerationError(error) (the fallback

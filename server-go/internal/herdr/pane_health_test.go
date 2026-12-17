@@ -1,13 +1,13 @@
 package herdr
 
 import (
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/routetest"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-	"github.com/yetone/alma/server-go/internal/jsonx"
-	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
 func TestParseScreenUsageLimitCodex(t *testing.T) {
@@ -701,6 +701,248 @@ func TestTranscriptUsageLimitCodexCreditsAndCompletedTurns(t *testing.T) {
 	}
 	if got := TranscriptUsageLimit("codex", realLimitNoAssistant, now); got == nil || got.ResetAt != resetsAt*1000 {
 		t.Fatalf("expected usage limit when task_complete has no assistant reply, got %+v", got)
+	}
+}
+
+func TestParseUsageLimitChumyinFormatsAndWindowKinds(t *testing.T) {
+	now := time.Date(2026, 12, 17, 3, 45, 0, 0, time.UTC)
+
+	// 1. Concrete chumyin 429 input with month-day "at", IANA TZ, and "not asked again before ... UTC-8".
+	raw := "API Error: Request rejected (429) · mini-magpie: Claude Code: You've hit your weekly limit · resets Dec 19 at 3pm (America/Los_Angeles) (out of its allowance: not asked again before Dec 19 15:00 UTC-8) (HTTP 429, rate_limit_error)"
+	ul := ParseUsageLimitText(raw, now, true)
+	if ul == nil {
+		t.Fatalf("expected chumyin 429 usage limit parsed")
+	}
+	wantAt := time.Date(2026, 12, 19, 23, 0, 0, 0, time.UTC).UnixMilli()
+	if ul.ResetAt != wantAt {
+		t.Errorf("ResetAt = %v, want %v", time.UnixMilli(ul.ResetAt).UTC(), time.UnixMilli(wantAt).UTC())
+	}
+	if ul.WindowKind != UsageLimitWindowWeekly {
+		t.Errorf("WindowKind = %q, want %q", ul.WindowKind, UsageLimitWindowWeekly)
+	}
+
+	// 2. "out of its allowance" + "not asked again before" standalone.
+	allowance := ParseUsageLimitText("(out of its allowance: not asked again before Dec 19 15:00 UTC-8)", now, false)
+	if allowance == nil || allowance.ResetAt != wantAt {
+		t.Fatalf("out of its allowance = %+v, want ResetAt=%d", allowance, wantAt)
+	}
+
+	// 3. Month-day + "at" variants & "available again".
+	if _, at := ParseResetTime("resets Dec 19, at 3:30pm (UTC-8)", now); at != time.Date(2026, 12, 19, 23, 30, 0, 0, time.UTC).UnixMilli() {
+		t.Errorf("Dec 19, at 3:30pm = %v", time.UnixMilli(at).UTC())
+	}
+	if _, at := ParseResetTime("available again on Dec 19 at 15:00 UTC-8", now); at != wantAt {
+		t.Errorf("available again on Dec 19 at 15:00 = %v", time.UnixMilli(at).UTC())
+	}
+
+	// 4. Relative days in "resets in" and "Retry-After", formatted with date + time.
+	if txt, at := ParseResetTime("Rate limit reached, resets in 4d 3h 20m", now); at != now.Add(4*24*time.Hour+3*time.Hour+20*time.Minute).UnixMilli() {
+		t.Errorf("resets in 4d 3h 20m = %v", time.UnixMilli(at).UTC())
+	} else if !strings.Contains(txt, "Dec 21") {
+		t.Errorf("expected multi-day ResetText with date, got %q", txt)
+	}
+	if _, at := ParseResetTime("resets in 2 days", now); at != now.Add(48*time.Hour).UnixMilli() {
+		t.Errorf("resets in 2 days = %v", time.UnixMilli(at).UTC())
+	}
+	if txt, at := ParseResetTime("Retry-After: 2d", now); at != now.Add(48*time.Hour).UnixMilli() || !strings.Contains(txt, "Dec 19") {
+		t.Errorf("Retry-After 2d = (%q, %v)", txt, time.UnixMilli(at).UTC())
+	}
+	if _, at := ParseResetTime("resets in 10 months", now); at != 0 {
+		t.Errorf("resets in 10 months must not parse as 10m, got %v", time.UnixMilli(at).UTC())
+	}
+
+	// 5. Multiple reset timestamps in one message -> picks latest.
+	multi := ParseUsageLimitText("You've hit your 5-hour limit (resets in 2h) and weekly limit · resets Dec 19 at 3pm (America/Los_Angeles)", now, true)
+	if multi == nil || multi.ResetAt != wantAt || multi.WindowKind != UsageLimitWindowWeekly {
+		t.Fatalf("multi-reset = %+v, want ResetAt=%d weekly", multi, wantAt)
+	}
+
+	// 6. Month-day without year keeps recently expired date expired (no +1y jump), rolls across Dec->Jan.
+	if _, at := ParseResetTime("resets Dec 16 at 3pm UTC", now); at != time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC).UnixMilli() {
+		t.Errorf("recently expired Dec 16 = %v, want 2026-12-16", time.UnixMilli(at).UTC())
+	}
+	dec28 := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	if _, at := ParseResetTime("resets Jan 2 at 3pm UTC", dec28); at != time.Date(2027, 1, 2, 15, 0, 0, 0, time.UTC).UnixMilli() {
+		t.Errorf("year-end rollover Jan 2 = %v, want 2027-01-02", time.UnixMilli(at).UTC())
+	}
+	jan2 := time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC)
+	if _, at := ParseResetTime("resets Dec 30 at 3pm UTC", jan2); at != time.Date(2026, 12, 30, 15, 0, 0, 0, time.UTC).UnixMilli() {
+		t.Errorf("new-year stale Dec 30 = %v, want 2026-12-30", time.UnixMilli(at).UTC())
+	}
+
+	// 7. Expired absolute JSON resets_at is preserved rather than discarded as 0.
+	expiredSec := now.Add(-2 * time.Hour).Unix()
+	if _, at := ParseResetTime(`{"resets_at":`+jsonx.FormatNumber(float64(expiredSec))+`}`, now); at != expiredSec*1000 {
+		t.Errorf("expired JSON resets_at = %d, want %d", at, expiredSec*1000)
+	}
+
+	// 8. Window kind precedence and IncidentKey whitespace normalization.
+	if got := ParseUsageLimitWindowKind("5-hour limit, daily limit, weekly limit, monthly limit"); got != UsageLimitWindowMonthly {
+		t.Errorf("precedence = %q, want monthly", got)
+	}
+	if got := ParseUsageLimitWindowKind("Rate limit exceeded, resets in 4d 5h"); got != "" {
+		t.Errorf("reset duration 5h must not match window_kind, got %q", got)
+	}
+	k1 := (&UsageLimitInfo{Message: "Rate   limit\n exceeded  "}).IncidentKey()
+	k2 := (&UsageLimitInfo{Message: "rate limit exceeded"}).IncidentKey()
+	if k1 != k2 || k1 != "msg:rate limit exceeded" {
+		t.Errorf("IncidentKey normalization: %q vs %q", k1, k2)
+	}
+}
+
+func TestTranscriptUsageLimitMultiWindowSelection(t *testing.T) {
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	fiveHourReset := now.Add(3 * time.Hour).Unix()
+	weeklyReset := now.Add(4 * 24 * time.Hour).Unix()
+
+	// Codex: primary (5h) and secondary (weekly) both at 100% -> picks latest resets_at (weekly) + date label.
+	codexLines := []string{
+		`{"type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","rate_limits":{` +
+			`"primary":{"used_percent":100,"window_minutes":300,"resets_at":` + jsonx.FormatNumber(float64(fiveHourReset)) + `},` +
+			`"secondary":{"used_percent":100,"window_minutes":10080,"resets_at":` + jsonx.FormatNumber(float64(weeklyReset)) + `}}}}`,
+		`{"type":"event_msg","payload":{"type":"turn_aborted","reason":"error"}}`,
+	}
+	gotCodex := TranscriptUsageLimit("codex", codexLines, now)
+	if gotCodex == nil {
+		t.Fatalf("expected Codex multi-window limit")
+	}
+	if gotCodex.ResetAt != weeklyReset*1000 || gotCodex.WindowKind != UsageLimitWindowWeekly {
+		t.Errorf("codex multi-window = %+v, want ResetAt=%d weekly", gotCodex, weeklyReset*1000)
+	}
+	if !strings.Contains(gotCodex.ResetText, "Dec 21") {
+		t.Errorf("expected multi-day ResetText with date, got %q", gotCodex.ResetText)
+	}
+
+	// Codex tie-break on equal resets_at -> longer window_minutes wins.
+	codexTie := []string{
+		`{"type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","rate_limits":{` +
+			`"primary":{"used_percent":100,"window_minutes":300,"resets_at":` + jsonx.FormatNumber(float64(fiveHourReset)) + `},` +
+			`"secondary":{"used_percent":100,"window_minutes":43200,"resets_at":` + jsonx.FormatNumber(float64(fiveHourReset)) + `}}}}`,
+		`{"type":"event_msg","payload":{"type":"turn_aborted","reason":"error"}}`,
+	}
+	if tie := TranscriptUsageLimit("codex", codexTie, now); tie == nil || tie.WindowKind != UsageLimitWindowMonthly {
+		t.Errorf("codex tie-break = %+v, want monthly", tie)
+	}
+
+	// Claude: nested quotaLimits with fiveHour and sevenDay both rejected -> picks latest resetsAt (weekly).
+	claudeLines := []string{
+		`{"type":"user","message":{"role":"user","content":"work"}}`,
+		`{"type":"assistant","isApiErrorMessage":true,"apiError":"usage_limit_reached","apiErrorStatus":429,"quotaLimits":{` +
+			`"fiveHour":{"status":"rejected","resetsAt":` + jsonx.FormatNumber(float64(fiveHourReset)) + `,"rateLimitType":"five_hour"},` +
+			`"sevenDay":{"status":"rejected","resetsAt":` + jsonx.FormatNumber(float64(weeklyReset)) + `,"rateLimitType":"seven_day"}},` +
+			`"message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"You've hit your usage limit"}]}}`,
+	}
+	gotClaude := TranscriptUsageLimit("claude", claudeLines, now)
+	if gotClaude == nil || gotClaude.ResetAt != weeklyReset*1000 || gotClaude.WindowKind != UsageLimitWindowWeekly {
+		t.Fatalf("claude multi-window = %+v, want ResetAt=%d weekly", gotClaude, weeklyReset*1000)
+	}
+}
+
+func TestResumeSchedulerExpiredGuardWindowBackoffPersistenceAndBounce(t *testing.T) {
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	file := filepath.Join(t.TempDir(), "scheduled-resumes.json")
+	rs := &ResumeScheduler{
+		File: file,
+		Now:  func() time.Time { return now },
+	}
+	defer rs.StopAll()
+
+	// 1. 30-day wait (within 35d max) is armed at resetAt + 30s.
+	thirtyDays := now.Add(30 * 24 * time.Hour).UnixMilli()
+	if sr := rs.ObserveUsageLimit("hc:30d", &UsageLimitInfo{Message: "Monthly limit", ResetAt: thirtyDays, WindowKind: UsageLimitWindowMonthly}); sr == nil || sr.SendAt != thirtyDays+30_000 || sr.WindowKind != UsageLimitWindowMonthly {
+		t.Fatalf("30d resume = %+v", sr)
+	}
+
+	// 2. Expired resetAt (> 60s in the past) must NOT arm and must NOT fall back to backoff.
+	expired := &UsageLimitInfo{Message: "Weekly limit", ResetAt: now.Add(-2 * time.Minute).UnixMilli(), WindowKind: UsageLimitWindowWeekly}
+	if sr := rs.ObserveUsageLimit("hc:exp", expired); sr != nil {
+		t.Fatalf("expired resetAt must not arm, got %+v", sr)
+	}
+
+	// 3. Clock-skew grace (within 60s past now) arms once at now + 30s; firing suppresses repeat.
+	skew := &UsageLimitInfo{Message: "Limit", ResetAt: now.Add(-30 * time.Second).UnixMilli()}
+	srSkew := rs.ObserveUsageLimit("hc:skew", skew)
+	if srSkew == nil || srSkew.SendAt != now.Add(30*time.Second).UnixMilli() {
+		t.Fatalf("skew grace = %+v, want +30s", srSkew)
+	}
+	rs.mu.Lock()
+	skewEntry := rs.items["hc:skew"]
+	if skewEntry != nil && skewEntry.timer != nil {
+		skewEntry.timer.Stop()
+	}
+	rs.mu.Unlock()
+	rs.fire("hc:skew", skewEntry)
+	if dup := rs.ObserveUsageLimit("hc:skew", skew); dup != nil {
+		t.Fatalf("skew incident must not re-arm after firing, got %+v", dup)
+	}
+
+	// 4. Rapid bounce within 60s of auto-fire retains fired/autoRuns; >= 60s clears them.
+	now = now.Add(15 * time.Second)
+	rs.CancelBecauseWorking("hc:skew")
+	if dup := rs.ObserveUsageLimit("hc:skew", skew); dup != nil {
+		t.Fatalf("rapid bounce within 60s must retain fired dedup, got %+v", dup)
+	}
+	now = now.Add(60 * time.Second) // now 75s after fire
+	rs.CancelBecauseWorking("hc:skew")
+	// Re-check with fresh future resetAt to confirm autoRuns/fired were cleared.
+	if srAfter := rs.ObserveUsageLimit("hc:skew", &UsageLimitInfo{Message: "New limit", ResetAt: now.Add(10 * time.Minute).UnixMilli()}); srAfter == nil {
+		t.Fatalf("expected auto-arm after sustained work cleared fired state")
+	}
+
+	// 5. Window-aware fallback backoff when ResetAt == 0.
+	cases := []struct {
+		pane string
+		kind string
+		want []time.Duration
+	}{
+		{"hc:m", UsageLimitWindowMonthly, []time.Duration{6 * time.Hour, 12 * time.Hour, 24 * time.Hour}},
+		{"hc:w", UsageLimitWindowWeekly, []time.Duration{2 * time.Hour, 6 * time.Hour, 12 * time.Hour}},
+		{"hc:d", UsageLimitWindowDaily, []time.Duration{30 * time.Minute, 2 * time.Hour, 6 * time.Hour}},
+	}
+	for _, tc := range cases {
+		for i, d := range tc.want {
+			ul := &UsageLimitInfo{Message: tc.kind + " limit #" + string(rune('1'+i)), WindowKind: tc.kind}
+			got := rs.ObserveUsageLimit(tc.pane, ul)
+			if got == nil || got.SendAt != now.Add(d).UnixMilli() {
+				t.Fatalf("%s backoff[%d] = %+v, want +%v", tc.kind, i, got, d)
+			}
+			rs.mu.Lock()
+			e := rs.items[tc.pane]
+			if e != nil && e.timer != nil {
+				e.timer.Stop()
+			}
+			rs.mu.Unlock()
+			rs.fire(tc.pane, e)
+		}
+	}
+
+	// 6. Persist dismissed and fired across restart, and prune entries older than 35 days.
+	disUL := &UsageLimitInfo{Message: "Dismissed incident", ResetAt: now.Add(2 * time.Hour).UnixMilli()}
+	if sr := rs.ObserveUsageLimit("hc:dis", disUL); sr == nil {
+		t.Fatalf("expected hc:dis armed")
+	}
+	rs.Cancel("hc:dis")
+	rs.saveWg.Wait()
+
+	rs2 := &ResumeScheduler{File: file, Now: func() time.Time { return now }}
+	defer rs2.StopAll()
+	rs2.Load()
+	if got := rs2.ObserveUsageLimit("hc:dis", disUL); got != nil {
+		t.Fatalf("dismissed incident must persist across restart, got %+v", got)
+	}
+	if got := rs2.ObserveUsageLimit("hc:w", &UsageLimitInfo{Message: "weekly limit #4", WindowKind: UsageLimitWindowWeekly}); got != nil {
+		t.Fatalf("persisted auto_runs cap must survive restart, got %+v", got)
+	}
+
+	// Advancing clock by 36 days prunes persisted dismissed/fired/autoRuns on Load.
+	rs3 := &ResumeScheduler{File: file, Now: func() time.Time { return now.Add(36 * 24 * time.Hour) }}
+	defer rs3.StopAll()
+	rs3.Load()
+	futureUL := &UsageLimitInfo{Message: "weekly limit #5", WindowKind: UsageLimitWindowWeekly}
+	if got := rs3.ObserveUsageLimit("hc:w", futureUL); got == nil {
+		t.Fatalf("expected 36d-old auto_runs pruned on load so weekly backoff re-arms")
 	}
 }
 

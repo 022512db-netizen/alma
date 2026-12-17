@@ -136,12 +136,46 @@ struct HerdrUsageLimit: Hashable, Sendable {
     var message: String
     var resetText: String?
     var resetAt: Date?
+    var windowKind: String?
+
+    var windowLabel: String? {
+        switch windowKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "5h": String(localized: "5-hour limit")
+        case "session": String(localized: "Session limit")
+        case "daily": String(localized: "Daily limit")
+        case "weekly": String(localized: "Weekly limit")
+        case "monthly": String(localized: "Monthly limit")
+        default: nil
+        }
+    }
+
+    func formattedReset(now: Date = .now) -> String? {
+        if let resetAt {
+            return HerdrSnoozeFormat.target(resetAt, now: now)
+        }
+        return resetText
+    }
+
+    func title(now: Date = .now) -> String {
+        let reset = formattedReset(now: now)
+        if let kind = windowLabel {
+            if let reset {
+                return String(localized: "\(kind) · resets \(reset)")
+            }
+            return kind
+        }
+        if let reset {
+            return String(localized: "Usage limit reached · Resets at \(reset)")
+        }
+        return String(localized: "Usage limit reached")
+    }
 
     init?(_ j: JSONValue?) {
         guard let j, let message = j["message"]?.string, !message.isEmpty else { return nil }
         self.message = message
         resetText = j["reset_text"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         resetAt = j["reset_at"]?.double.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
+        windowKind = j["window_kind"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
@@ -151,6 +185,7 @@ struct HerdrScheduledResume: Hashable, Sendable {
     var auto: Bool
     var reason: String
     var snoozedAt: Date?
+    var windowKind: String?
 
     var isManualWakeOnly: Bool { reason == "manual" && text.isEmpty }
 
@@ -162,10 +197,18 @@ struct HerdrScheduledResume: Hashable, Sendable {
         let r = j["reason"]?.string ?? ""
         reason = r.isEmpty ? "usage_limit" : r
         snoozedAt = j["snoozed_at"]?.double.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
+        windowKind = j["window_kind"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
 enum HerdrSnoozeFormat {
+    static func target(_ target: Date, now: Date = .now) -> String {
+        if Calendar.current.isDate(target, inSameDayAs: now) {
+            return target.formatted(date: .omitted, time: .shortened)
+        }
+        return target.formatted(date: .abbreviated, time: .shortened)
+    }
+
     static func countdown(until: Date, now: Date = .now) -> String {
         let secs = until.timeIntervalSince(now)
         if secs <= 0 { return String(localized: "soon") }
@@ -187,6 +230,10 @@ enum HerdrSnoozeFormat {
         return autoResume
             ? String(localized: "Snoozed · resumes in \(cd)")
             : String(localized: "Snoozed · wakes in \(cd)")
+    }
+
+    static func subtitleWithTarget(until: Date, autoResume: Bool, now: Date = .now) -> String {
+        "\(subtitle(until: until, autoResume: autoResume, now: now)) (\(target(until, now: now)))"
     }
 }
 

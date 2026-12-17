@@ -6964,6 +6964,12 @@
         "health": {
             "usageLimitTitle": "额度已用完",
             "usageLimitResets": "额度已用完 · {{time}} 重置",
+            "windowLimitResets": "{{kind}} · {{time}} 恢复",
+            "window5h": "5 小时限额",
+            "windowSession": "会话限额",
+            "windowDaily": "日限额",
+            "windowWeekly": "周限额",
+            "windowMonthly": "月限额",
             "resumesAt": "已排程在 {{time}} 自动继续",
             "switchModel": "换模型继续",
             "resumeAt": "{{time}} 自动继续",

@@ -6978,6 +6978,12 @@
         "health": {
             "usageLimitTitle": "Usage limit reached",
             "usageLimitResets": "Usage limit reached · Resets at {{time}}",
+            "windowLimitResets": "{{kind}} · resets {{time}}",
+            "window5h": "5-hour limit",
+            "windowSession": "Session limit",
+            "windowDaily": "Daily limit",
+            "windowWeekly": "Weekly limit",
+            "windowMonthly": "Monthly limit",
             "resumesAt": "Scheduled to resume automatically at {{time}}",
             "switchModel": "Switch model",
             "resumeAt": "Resume at {{time}}",

@@ -6915,6 +6915,12 @@
         "health": {
             "usageLimitTitle": "利用上限に達しました",
             "usageLimitResets": "利用上限に達しました · {{time}} にリセット",
+            "windowLimitResets": "{{kind}} · {{time}} にリセット",
+            "window5h": "5時間上限",
+            "windowSession": "セッション上限",
+            "windowDaily": "日次上限",
+            "windowWeekly": "週間上限",
+            "windowMonthly": "月間上限",
             "resumesAt": "{{time}} に自動再開を予定しています",
             "switchModel": "モデルを切替えて続行",
             "resumeAt": "{{time}} に自動再開",

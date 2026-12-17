@@ -115,6 +115,25 @@ func hdsSplitSnoozed(list []herdr.Conversation, nowMs int64) (snoozed, rest []he
 	return snoozed, rest
 }
 
+// hdsFormatTarget formats a snooze/reset target timestamp in local time,
+// showing clock-only for today and date + time for multi-day targets.
+func hdsFormatTarget(at, now time.Time) string {
+	t := at.In(now.Location())
+	sameDay := t.Year() == now.Year() && t.YearDay() == now.YearDay()
+	switch i18n.Language() {
+	case "zh", "ja":
+		if sameDay {
+			return t.Format("15:04")
+		}
+		return t.Format("01-02 15:04")
+	default:
+		if sameDay {
+			return t.Format("3:04 PM")
+		}
+		return t.Format("Jan 2, 3:04 PM")
+	}
+}
+
 // hdsSnoozeSubtitle formats the quiet monochrome live countdown copy for a
 // snoozed Herdr pane ("Snoozed · resumes in 2h 15m" or "Snoozed · wakes in 1h").
 func hdsSnoozeSubtitle(sr *herdr.PaneScheduledResume, now time.Time) string {
@@ -245,15 +264,22 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 	cd := snoozeCountdown(time.UnixMilli(sr.SendAt), now)
 	isManual := sr.Reason == "manual" && sr.Text == ""
 
-	b := ui.ButtonBase(c.Key("sz-btn-" + cv.RowID())).FillWidth().Shrink(0).MinHeight(36).Padding(5, 8).Gap(w3Num(9, 8)).
+	b := ui.ButtonBase(c.Key("sz-btn-"+cv.RowID())).FillWidth().Shrink(0).MinHeight(36).Padding(5, 8).Gap(w3Num(9, 8)).
 		Radius(mgRowRadius).AlignItems(ui.Start).Label(cv.Title + " " + sub)
 
 	var tip []string
+	windowKind := sr.WindowKind
+	if windowKind == "" && targetPane.UsageLimit != nil {
+		windowKind = targetPane.UsageLimit.WindowKind
+	}
+	if kl := hdcWindowKindLabel(windowKind); kl != "" {
+		tip = append(tip, kl)
+	}
 	tip = append(tip, sub)
 	if showProject && space != "" {
 		tip = append(tip, space)
 	}
-	atLabel := ux28When(time.UnixMilli(sr.SendAt), now)
+	atLabel := hdsFormatTarget(time.UnixMilli(sr.SendAt), now)
 	tip = append(tip, atLabel)
 	szTitleTip(c, p, b, joinMiddleDot(tip))
 

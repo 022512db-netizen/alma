@@ -1762,3 +1762,21 @@
 "Wide" = "睁大";
 "Sleepy" = "困倦";
 "Curious" = "好奇";
+
+/* Usage limit and snooze recovery */
+"5-hour limit" = "5 小时限额";
+"Session limit" = "会话限额";
+"Daily limit" = "日限额";
+"Weekly limit" = "周限额";
+"Monthly limit" = "月限额";
+"%@ · resets %@" = "%1$@ · %2$@ 恢复";
+"Usage limit reached · Resets at %@" = "额度已用完 · %@ 重置";
+"Usage limit reached" = "额度已用完";
+"Snoozed · resumes in %@" = "已暂缓 · %@ 后自动继续";
+"Snoozed · wakes in %@" = "已暂缓 · %@ 后唤醒";
+"soon" = "很快";
+"Resume at %@" = "%@ 自动继续";
+"Resume Now" = "立即继续";
+"Wake Now" = "现在唤醒";
+"Cancel Snooze" = "取消暂缓";
+"Switch Model" = "换模型继续";

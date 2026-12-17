@@ -19,34 +19,36 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 const (
-	limitResumeText    = "Continue"
-	limitResumeMargin  = 30 * time.Second
-	limitResumeMaxWait = 8 * 24 * time.Hour
-	limitResumeMaxRuns = 4
+	limitResumeText         = "Continue"
+	limitResumeMargin       = 30 * time.Second
+	limitResumeExpiredGrace = 60 * time.Second
+	limitResumeMaxWait      = 35 * 24 * time.Hour
+	limitResumeMaxRuns      = 4
 )
-
-var limitResumeBackoff = []time.Duration{5 * time.Minute, 15 * time.Minute, 45 * time.Minute}
 
 // limitResume counts the limits in a row per thread.
 type limitResume struct {
-	mu      sync.Mutex
-	runs    map[string]int
-	now     func() time.Time
-	delay   time.Duration // before the scheduled send is written
-	enabled func() bool   // general.autoResumeUsageLimit (nil: on)
+	mu           sync.Mutex
+	runs         map[string]int
+	lastIncident map[string]string
+	now          func() time.Time
+	delay        time.Duration // before the scheduled send is written
+	enabled      func() bool   // general.autoResumeUsageLimit (nil: on)
 	// set is the scheduled send's write; false when the thread has one.
 	set func(threadID string, at time.Time) bool
 	// unset drops the send set for at, if it is still that one.
 	unset func(threadID string, at time.Time)
-	// set: the sends this server set, by thread.
+	// pending: the sends this server set, by thread.
 	pending map[string]time.Time
 }
 
@@ -54,8 +56,13 @@ type limitResume struct {
 // limit, when it lifts (zero when the provider did not say), and whether
 // it is an exhausted quota. The same test as the desktop card's ux33Parse.
 func limitInfo(data *jsonx.Object) (limit bool, resetAt time.Time, quota bool) {
+	limit, resetAt, quota, _, _ = limitDetails(data)
+	return limit, resetAt, quota
+}
+
+func limitDetails(data *jsonx.Object) (limit bool, resetAt time.Time, quota bool, windowKind string, incidentKey string) {
 	if data == nil {
-		return false, time.Time{}, false
+		return false, time.Time{}, false, "", ""
 	}
 	d := data
 	if det, ok := jsonx.AsObject(data.Val("details")); ok && det != nil {
@@ -78,13 +85,39 @@ func limitInfo(data *jsonx.Object) (limit bool, resetAt time.Time, quota bool) {
 		limit = limit || strings.Contains(k, s)
 	}
 	if !limit {
-		return false, time.Time{}, false
+		return false, time.Time{}, false, "", ""
 	}
 	if s, ok := d.Val("resetAt").(string); ok {
 		resetAt, _ = time.Parse(time.RFC3339Nano, s)
 	}
 	quota = strings.Contains(k, "insufficient_quota") || strings.Contains(k, "quota_exceeded")
-	return true, resetAt, quota
+
+	if wk, ok := d.Val("windowKind").(string); ok {
+		windowKind = herdr.NormalizeWindowKind(wk)
+	}
+	if windowKind == "" {
+		if wk, ok := d.Val("window_kind").(string); ok {
+			windowKind = herdr.NormalizeWindowKind(wk)
+		}
+	}
+	if windowKind == "" {
+		var parts []string
+		for _, raw := range []any{d.Val("message"), data.Val("error"), d.Val("responseBody")} {
+			if s, ok := raw.(string); ok && s != "" {
+				parts = append(parts, s)
+			}
+		}
+		if len(parts) > 0 {
+			windowKind = herdr.ParseUsageLimitWindowKind(strings.Join(parts, " "))
+		}
+	}
+
+	if !resetAt.IsZero() {
+		incidentKey = "at:" + strconv.FormatInt(resetAt.UnixMilli()/60_000, 10)
+	} else if mid, ok := data.Val("messageId").(string); ok && strings.TrimSpace(mid) != "" {
+		incidentKey = "turn:" + strings.TrimSpace(mid)
+	}
+	return true, resetAt, quota, windowKind, incidentKey
 }
 
 // observe is OnBroadcast's part: a limit's generation_error arms the
@@ -117,6 +150,7 @@ func (l *limitResume) observe(frame []byte) {
 		// a resume still waiting is not wanted any more.
 		l.mu.Lock()
 		delete(l.runs, id)
+		delete(l.lastIncident, id)
 		at, ok := l.pending[id]
 		delete(l.pending, id)
 		l.mu.Unlock()
@@ -134,14 +168,15 @@ func (l *limitResume) observe(frame []byte) {
 	if l.enabled != nil && !l.enabled() {
 		return
 	}
-	limit, resetAt, quota := limitInfo(data)
+	limit, resetAt, quota, windowKind, incidentKey := limitDetails(data)
 	if !limit {
 		l.mu.Lock()
 		delete(l.runs, id)
+		delete(l.lastIncident, id)
 		l.mu.Unlock()
 		return
 	}
-	at, ok := l.when(id, resetAt, quota)
+	at, ok := l.when(id, resetAt, quota, windowKind, incidentKey)
 	if !ok {
 		return
 	}
@@ -163,12 +198,18 @@ func (l *limitResume) observe(frame []byte) {
 
 // when is the time a limit on id lifts enough to try again; false: not
 // armed.
-func (l *limitResume) when(id string, resetAt time.Time, quota bool) (time.Time, bool) {
+func (l *limitResume) when(id string, resetAt time.Time, quota bool, windowKind, incidentKey string) (time.Time, bool) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.runs == nil {
 		l.runs = map[string]int{}
+	}
+	if l.lastIncident == nil {
+		l.lastIncident = map[string]string{}
+	}
+	if incidentKey != "" && l.lastIncident[id] == incidentKey {
+		return time.Time{}, false
 	}
 	n := l.runs[id]
 	if n >= limitResumeMaxRuns {
@@ -179,12 +220,22 @@ func (l *limitResume) when(id string, resetAt time.Time, quota bool) (time.Time,
 	switch {
 	case resetAt.After(now) && resetAt.Sub(now) <= limitResumeMaxWait:
 		at = resetAt.Add(limitResumeMargin)
+	case !resetAt.IsZero() && !resetAt.After(now.Add(-limitResumeExpiredGrace)):
+		// Expired resetAt beyond clock-skew grace: do not arm or fall back to backoff.
+		return time.Time{}, false
+	case !resetAt.IsZero() && !resetAt.After(now):
+		// Within clock-skew grace: arm once at now + margin (incidentKey dedups repeats).
+		at = now.Add(limitResumeMargin)
 	case quota:
 		return time.Time{}, false
 	default:
-		at = now.Add(limitResumeBackoff[min(n, len(limitResumeBackoff)-1)])
+		backoffs := herdr.ResumeBackoffSchedule(windowKind)
+		at = now.Add(backoffs[min(n, len(backoffs)-1)])
 	}
 	l.runs[id] = n + 1
+	if incidentKey != "" {
+		l.lastIncident[id] = incidentKey
+	}
 	return at, true
 }
 

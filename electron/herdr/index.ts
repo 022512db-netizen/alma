@@ -75,12 +75,14 @@ import {
     isBillingQuotaWithoutReset,
     parseScreenDisconnected,
     parseScreenUsageLimit,
+    resumeBackoffSchedule,
     sameDisconnected,
     sameUsageLimit,
     transcriptUsageLimit,
     usageLimitIncidentKey,
     type DisconnectedInfo,
     type UsageLimitInfo,
+    type UsageLimitWindowKind,
 } from './pane-health';
 import { OngoingScan, agyLoop, agyScreenCrons, ongoingKind, piGoalBetweenRounds, PI_GOAL_GAP_MS, type OngoingDetail, type OngoingLoop } from './keep-going';
 import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
@@ -680,12 +682,13 @@ export class HerdrService {
             reason: 'usage_limit' | 'manual';
             incident_key: string;
             snoozed_at: number;
+            window_kind?: UsageLimitWindowKind;
             timer: NodeJS.Timeout;
         }
     >();
-    private readonly dismissedResumeIncidents = new Map<string, string>();
-    private readonly firedResumeIncidents = new Map<string, string>();
-    private readonly autoResumeRuns = new Map<string, number>();
+    private readonly dismissedResumeIncidents = new Map<string, { key: string; at: number }>();
+    private readonly firedResumeIncidents = new Map<string, { key: string; at: number }>();
+    private readonly autoResumeRuns = new Map<string, { count: number; at: number }>();
     private readonly scheduledResumesFile: string | null;
     /** The user's scheduled sends, one per chat (sched-send.ts). */
     readonly schedSends: HerdrSendScheduler;
@@ -2324,7 +2327,9 @@ export class HerdrService {
         const e = this.scheduledResumes.get(paneId);
         return Boolean(e && e.send_at > Date.now());
     }
-    scheduledResumeOf(paneId: string): { send_at: number; text: string; auto?: boolean; reason: 'usage_limit' | 'manual'; snoozed_at?: number } | null {
+    scheduledResumeOf(
+        paneId: string
+    ): { send_at: number; text: string; auto?: boolean; reason: 'usage_limit' | 'manual'; snoozed_at?: number; window_kind?: UsageLimitWindowKind } | null {
         const e = this.scheduledResumes.get(paneId);
         if (!e) return null;
         return {
@@ -2333,6 +2338,7 @@ export class HerdrService {
             ...(e.auto ? { auto: true } : {}),
             reason: e.reason,
             ...(e.snoozed_at ? { snoozed_at: e.snoozed_at } : {}),
+            ...(e.window_kind ? { window_kind: e.window_kind } : {}),
         };
     }
 
@@ -2344,8 +2350,33 @@ export class HerdrService {
         }
     }
 
+    private pruneResumeState(now: number): boolean {
+        const cutoff = now - 35 * 24 * 3_600_000;
+        let pruned = false;
+        for (const [k, v] of this.dismissedResumeIncidents) {
+            if (!v.key || v.at <= 0 || v.at <= cutoff) {
+                this.dismissedResumeIncidents.delete(k);
+                pruned = true;
+            }
+        }
+        for (const [k, v] of this.firedResumeIncidents) {
+            if (!v.key || v.at <= 0 || v.at <= cutoff) {
+                this.firedResumeIncidents.delete(k);
+                pruned = true;
+            }
+        }
+        for (const [k, v] of this.autoResumeRuns) {
+            if (v.count <= 0 || v.at <= 0 || v.at <= cutoff) {
+                this.autoResumeRuns.delete(k);
+                pruned = true;
+            }
+        }
+        return pruned;
+    }
+
     private saveScheduledResumes(): void {
         if (!this.scheduledResumesFile) return;
+        this.pruneResumeState(Date.now());
         const items = [...this.scheduledResumes.entries()].map(([pane_id, e]) => ({
             pane_id,
             send_at: e.send_at,
@@ -2354,11 +2385,16 @@ export class HerdrService {
             reason: e.reason,
             incident_key: e.incident_key,
             snoozed_at: e.snoozed_at,
+            ...(e.window_kind ? { window_kind: e.window_kind } : {}),
         }));
+        const doc: Record<string, unknown> = { items };
+        if (this.dismissedResumeIncidents.size) doc.dismissed = Object.fromEntries(this.dismissedResumeIncidents);
+        if (this.firedResumeIncidents.size) doc.fired = Object.fromEntries(this.firedResumeIncidents);
+        if (this.autoResumeRuns.size) doc.auto_runs = Object.fromEntries(this.autoResumeRuns);
         try {
             fs.mkdirSync(path.dirname(this.scheduledResumesFile), { recursive: true });
             const tmp = `${this.scheduledResumesFile}.tmp`;
-            fs.writeFileSync(tmp, JSON.stringify({ items }), 'utf8');
+            fs.writeFileSync(tmp, JSON.stringify(doc), 'utf8');
             fs.renameSync(tmp, this.scheduledResumesFile);
         } catch {
             /* persistence is best-effort */
@@ -2377,10 +2413,15 @@ export class HerdrService {
                     reason?: string;
                     incident_key?: string;
                     snoozed_at?: number;
+                    window_kind?: UsageLimitWindowKind;
                 }>;
+                dismissed?: Record<string, { key?: string; at?: number }>;
+                fired?: Record<string, { key?: string; at?: number }>;
+                auto_runs?: Record<string, { count?: number; at?: number }>;
             };
             const now = Date.now();
             const staleGraceMs = 12 * 3_600_000;
+            const cutoff = now - 35 * 24 * 3_600_000;
             let dirty = false;
             for (const it of raw.items ?? []) {
                 if (!it.pane_id || typeof it.send_at !== 'number' || it.send_at <= 0) continue;
@@ -2390,15 +2431,41 @@ export class HerdrService {
                 }
                 const reason: 'usage_limit' | 'manual' = it.reason === 'manual' ? 'manual' : 'usage_limit';
                 const text = typeof it.text === 'string' ? it.text : reason === 'manual' ? '' : 'Continue';
-                const delay = Math.min(Math.max(it.send_at - now, 5_000), 2_147_483_647);
-                this.armScheduledResumeEntry(it.pane_id, {
-                    send_at: it.send_at,
-                    text,
-                    auto: !!it.auto,
-                    reason,
-                    incident_key: typeof it.incident_key === 'string' ? it.incident_key : '',
-                    snoozed_at: typeof it.snoozed_at === 'number' ? it.snoozed_at : now,
-                }, delay);
+                const delay = Math.min(Math.max(it.send_at - now, 5_000), 0x7fffffff);
+                this.armScheduledResumeEntry(
+                    it.pane_id,
+                    {
+                        send_at: it.send_at,
+                        text,
+                        auto: !!it.auto,
+                        reason,
+                        incident_key: typeof it.incident_key === 'string' ? it.incident_key : '',
+                        snoozed_at: typeof it.snoozed_at === 'number' ? it.snoozed_at : now,
+                        ...(it.window_kind ? { window_kind: it.window_kind } : {}),
+                    },
+                    delay
+                );
+            }
+            for (const [k, v] of Object.entries(raw.dismissed ?? {})) {
+                if (!k || typeof v?.key !== 'string' || !v.key || typeof v.at !== 'number' || v.at <= cutoff) {
+                    dirty = true;
+                    continue;
+                }
+                this.dismissedResumeIncidents.set(k, { key: v.key, at: v.at });
+            }
+            for (const [k, v] of Object.entries(raw.fired ?? {})) {
+                if (!k || typeof v?.key !== 'string' || !v.key || typeof v.at !== 'number' || v.at <= cutoff) {
+                    dirty = true;
+                    continue;
+                }
+                this.firedResumeIncidents.set(k, { key: v.key, at: v.at });
+            }
+            for (const [k, v] of Object.entries(raw.auto_runs ?? {})) {
+                if (!k || typeof v?.count !== 'number' || v.count <= 0 || typeof v.at !== 'number' || v.at <= cutoff) {
+                    dirty = true;
+                    continue;
+                }
+                this.autoResumeRuns.set(k, { count: v.count, at: v.at });
             }
             if (dirty) this.saveScheduledResumes();
         } catch {
@@ -2408,16 +2475,25 @@ export class HerdrService {
 
     private armScheduledResumeEntry(
         paneId: string,
-        data: { send_at: number; text: string; auto: boolean; reason: 'usage_limit' | 'manual'; incident_key: string; snoozed_at: number },
+        data: {
+            send_at: number;
+            text: string;
+            auto: boolean;
+            reason: 'usage_limit' | 'manual';
+            incident_key: string;
+            snoozed_at: number;
+            window_kind?: UsageLimitWindowKind;
+        },
         delayMs: number
     ): void {
         const prev = this.scheduledResumes.get(paneId);
         if (prev) clearTimeout(prev.timer);
+        const clamped = Math.min(Math.max(delayMs, 1_000), 0x7fffffff);
         const entry = {
             ...data,
             timer: setTimeout(() => {
                 this.fireScheduledResume(paneId, entry);
-            }, delayMs),
+            }, clamped),
         };
         entry.timer.unref?.();
         this.scheduledResumes.set(paneId, entry);
@@ -2425,13 +2501,44 @@ export class HerdrService {
 
     private fireScheduledResume(
         paneId: string,
-        entry: { send_at: number; text: string; auto: boolean; reason: 'usage_limit' | 'manual'; incident_key: string; snoozed_at: number; timer: NodeJS.Timeout }
+        entry: {
+            send_at: number;
+            text: string;
+            auto: boolean;
+            reason: 'usage_limit' | 'manual';
+            incident_key: string;
+            snoozed_at: number;
+            window_kind?: UsageLimitWindowKind;
+            timer: NodeJS.Timeout;
+        }
     ): void {
         const cur = this.scheduledResumes.get(paneId);
         if (!cur || cur !== entry) return;
+        const now = Date.now();
+        const remaining = entry.send_at - now;
+        if (remaining > 1_000) {
+            this.armScheduledResumeEntry(
+                paneId,
+                {
+                    send_at: entry.send_at,
+                    text: entry.text,
+                    auto: entry.auto,
+                    reason: entry.reason,
+                    incident_key: entry.incident_key,
+                    snoozed_at: entry.snoozed_at,
+                    ...(entry.window_kind ? { window_kind: entry.window_kind } : {}),
+                },
+                Math.min(remaining, 0x7fffffff)
+            );
+            return;
+        }
         this.scheduledResumes.delete(paneId);
-        if (entry.incident_key) this.firedResumeIncidents.set(paneId, entry.incident_key);
-        if (entry.auto) this.autoResumeRuns.set(paneId, (this.autoResumeRuns.get(paneId) ?? 0) + 1);
+        if (entry.incident_key) this.firedResumeIncidents.set(paneId, { key: entry.incident_key, at: now });
+        if (entry.auto) {
+            const prev = this.autoResumeRuns.get(paneId);
+            const count = prev && now - prev.at < 35 * 24 * 3_600_000 ? prev.count : 0;
+            this.autoResumeRuns.set(paneId, { count: count + 1, at: now });
+        }
         this.saveScheduledResumes();
         this.clearPaneHealth(paneId);
         this.hub.redecorate();
@@ -2449,14 +2556,18 @@ export class HerdrService {
         paneId: string,
         sendAt: number,
         text = 'Continue',
-        opts?: { auto?: boolean; reason?: 'usage_limit' | 'manual'; incidentKey?: string }
-    ): { send_at: number; text: string; auto?: boolean; reason: 'usage_limit' | 'manual'; snoozed_at?: number } {
+        opts?: { auto?: boolean; reason?: 'usage_limit' | 'manual'; incidentKey?: string; windowKind?: UsageLimitWindowKind }
+    ): { send_at: number; text: string; auto?: boolean; reason: 'usage_limit' | 'manual'; snoozed_at?: number; window_kind?: UsageLimitWindowKind } {
         const reason: 'usage_limit' | 'manual' = opts?.reason === 'manual' ? 'manual' : 'usage_limit';
         const effectiveText = reason === 'manual' ? text : text || 'Continue';
         const now = Date.now();
         const target = Math.max(sendAt, now + 1_000);
-        const delay = Math.min(target - now, 2_147_483_647);
-        if (!opts?.auto) this.dismissedResumeIncidents.delete(paneId);
+        const delay = Math.min(target - now, 0x7fffffff);
+        if (!opts?.auto) {
+            this.dismissedResumeIncidents.delete(paneId);
+            this.firedResumeIncidents.delete(paneId);
+            this.autoResumeRuns.delete(paneId);
+        }
         this.armScheduledResumeEntry(
             paneId,
             {
@@ -2466,6 +2577,7 @@ export class HerdrService {
                 reason,
                 incident_key: opts?.incidentKey ?? '',
                 snoozed_at: now,
+                ...(opts?.windowKind ? { window_kind: opts.windowKind } : {}),
             },
             delay
         );
@@ -2477,30 +2589,38 @@ export class HerdrService {
     observeUsageLimit(
         paneId: string,
         info: UsageLimitInfo | null | undefined
-    ): { send_at: number; text: string; auto?: boolean; reason: 'usage_limit' | 'manual'; snoozed_at?: number } | null {
+    ): { send_at: number; text: string; auto?: boolean; reason: 'usage_limit' | 'manual'; snoozed_at?: number; window_kind?: UsageLimitWindowKind } | null {
         if (!paneId || !info) return null;
         if (!this.autoResumeEnabled() || isBillingQuotaWithoutReset(info)) return this.scheduledResumeOf(paneId);
         const existing = this.scheduledResumeOf(paneId);
         if (existing) return existing;
-        const incKey = usageLimitIncidentKey(info);
-        if (incKey && (this.dismissedResumeIncidents.get(paneId) === incKey || this.firedResumeIncidents.get(paneId) === incKey)) {
-            return null;
-        }
         const now = Date.now();
+        const stateTtlMs = 35 * 24 * 3_600_000;
+        const incKey = usageLimitIncidentKey(info);
+        if (incKey) {
+            const dis = this.dismissedResumeIncidents.get(paneId);
+            if (dis && dis.key === incKey && now - dis.at < stateTtlMs) return null;
+            const fir = this.firedResumeIncidents.get(paneId);
+            if (fir && fir.key === incKey && now - fir.at < stateTtlMs) return null;
+        }
         const marginMs = 30_000;
-        const maxWaitMs = 8 * 24 * 3_600_000;
+        const expiredGraceMs = 60_000;
+        const maxWaitMs = 35 * 24 * 3_600_000;
         let sendAt: number;
         if (info.reset_at && info.reset_at > now && info.reset_at - now <= maxWaitMs) {
             sendAt = info.reset_at + marginMs;
-        } else if (info.reset_at && info.reset_at > 0 && info.reset_at <= now) {
+        } else if (info.reset_at && info.reset_at > 0 && info.reset_at <= now - expiredGraceMs) {
+            return null;
+        } else if (info.reset_at && info.reset_at > now - expiredGraceMs && info.reset_at <= now) {
             sendAt = now + marginMs;
         } else {
-            const runs = this.autoResumeRuns.get(paneId) ?? 0;
+            const ar = this.autoResumeRuns.get(paneId);
+            const runs = ar && now - ar.at < stateTtlMs ? ar.count : 0;
             if (runs >= 3) return null;
-            const backoffs = [5 * 60_000, 15 * 60_000, 45 * 60_000];
+            const backoffs = resumeBackoffSchedule(info.window_kind);
             sendAt = now + backoffs[Math.min(runs, backoffs.length - 1)];
         }
-        const delay = Math.min(Math.max(sendAt - now, 1_000), 2_147_483_647);
+        const delay = Math.min(Math.max(sendAt - now, 1_000), 0x7fffffff);
         this.armScheduledResumeEntry(
             paneId,
             {
@@ -2510,6 +2630,7 @@ export class HerdrService {
                 reason: 'usage_limit',
                 incident_key: incKey,
                 snoozed_at: now,
+                ...(info.window_kind ? { window_kind: info.window_kind } : {}),
             },
             delay
         );
@@ -2522,7 +2643,9 @@ export class HerdrService {
         const prev = this.scheduledResumes.get(paneId);
         if (!prev) return false;
         clearTimeout(prev.timer);
-        if (prev.incident_key) this.dismissedResumeIncidents.set(paneId, prev.incident_key);
+        if (prev.incident_key) this.dismissedResumeIncidents.set(paneId, { key: prev.incident_key, at: Date.now() });
+        this.firedResumeIncidents.delete(paneId);
+        this.autoResumeRuns.delete(paneId);
         this.scheduledResumes.delete(paneId);
         this.saveScheduledResumes();
         this.hub.redecorate();
@@ -2530,27 +2653,37 @@ export class HerdrService {
     }
 
     cancelScheduledResumeBecauseWorking(paneId: string): boolean {
+        const now = Date.now();
         const prev = this.scheduledResumes.get(paneId);
-        this.dismissedResumeIncidents.delete(paneId);
-        this.firedResumeIncidents.delete(paneId);
-        this.autoResumeRuns.delete(paneId);
-        if (!prev) return false;
-        clearTimeout(prev.timer);
-        this.scheduledResumes.delete(paneId);
-        this.saveScheduledResumes();
-        this.hub.redecorate();
-        return true;
+        const lastFireAt = Math.max(this.firedResumeIncidents.get(paneId)?.at ?? 0, this.autoResumeRuns.get(paneId)?.at ?? 0);
+        const rapidBounce = lastFireAt > 0 && now >= lastFireAt && now - lastFireAt < 60_000;
+        let changed = !!prev;
+        if (!rapidBounce) {
+            changed = this.dismissedResumeIncidents.delete(paneId) || changed;
+            changed = this.firedResumeIncidents.delete(paneId) || changed;
+            changed = this.autoResumeRuns.delete(paneId) || changed;
+        }
+        if (prev) {
+            clearTimeout(prev.timer);
+            this.scheduledResumes.delete(paneId);
+        }
+        if (changed) this.saveScheduledResumes();
+        if (prev) this.hub.redecorate();
+        return !!prev;
     }
 
     async resumeNow(paneId: string, text?: string, sendPrompt = true): Promise<{ hadSchedule: boolean }> {
         const prev = this.scheduledResumes.get(paneId);
         const hadSchedule = !!prev;
+        let changed = hadSchedule;
         if (prev) {
             clearTimeout(prev.timer);
-            if (prev.incident_key) this.dismissedResumeIncidents.set(paneId, prev.incident_key);
+            if (prev.incident_key) this.dismissedResumeIncidents.set(paneId, { key: prev.incident_key, at: Date.now() });
             this.scheduledResumes.delete(paneId);
-            this.saveScheduledResumes();
         }
+        changed = this.firedResumeIncidents.delete(paneId) || changed;
+        changed = this.autoResumeRuns.delete(paneId) || changed;
+        if (changed) this.saveScheduledResumes();
         this.clearPaneHealth(paneId);
         this.hub.redecorate();
         if (!sendPrompt) return { hadSchedule };

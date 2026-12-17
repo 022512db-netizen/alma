@@ -3087,13 +3087,6 @@ private struct AgentSnoozeRecoveryBar: View {
         AgentPickerState.supportsMidChatSwitch(pane.agent)
     }
 
-    private func formatTarget(_ target: Date, now: Date) -> String {
-        if Calendar.current.isDate(target, inSameDayAs: now) {
-            return target.formatted(date: .omitted, time: .shortened)
-        }
-        return target.formatted(date: .abbreviated, time: .shortened)
-    }
-
     private var switchPickerState: AgentPickerState {
         let s = chat?.settings ?? HerdrAgentSettings()
         switch pane.agent {
@@ -3138,7 +3131,7 @@ private struct AgentSnoozeRecoveryBar: View {
                         .padding(.top, 2)
                     VStack(alignment: .leading, spacing: 2) {
                         if let ul {
-                            Text(ul.resetText.map { String(localized: "Usage limit reached · Resets at \($0)") } ?? String(localized: "Usage limit reached"))
+                            Text(ul.title(now: now))
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(Theme.Text.primary)
                             Text(ul.message)
@@ -3147,7 +3140,7 @@ private struct AgentSnoozeRecoveryBar: View {
                                 .lineLimit(2)
                         }
                         if let sr {
-                            Text(HerdrSnoozeFormat.subtitle(until: sr.sendAt, autoResume: !isManual, now: now))
+                            Text(HerdrSnoozeFormat.subtitleWithTarget(until: sr.sendAt, autoResume: !isManual, now: now))
                                 .font(.caption)
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.Text.secondary)
@@ -3190,7 +3183,13 @@ private struct AgentSnoozeRecoveryBar: View {
                             .controlSize(.small)
                             .disabled(busy)
                         } else if let ul {
-                            let target = ul.resetAt.flatMap { $0 > now ? $0.addingTimeInterval(30) : nil } ?? now.addingTimeInterval(15 * 60)
+                            let fallbackSecs: TimeInterval = switch ul.windowKind {
+                            case "monthly": 6 * 3600
+                            case "weekly": 2 * 3600
+                            case "daily": 30 * 60
+                            default: 15 * 60
+                            }
+                            let target = ul.resetAt.flatMap { $0 > now ? $0.addingTimeInterval(30) : nil } ?? now.addingTimeInterval(fallbackSecs)
                             Button {
                                 guard !busy else { return }
                                 busy = true
@@ -3200,7 +3199,7 @@ private struct AgentSnoozeRecoveryBar: View {
                                     try? await agents.scheduleResume(pane, sendAt: target, text: String(localized: "Continue"), reason: "usage_limit")
                                 }
                             } label: {
-                                Label(String(localized: "Resume at \(formatTarget(target, now: now))"), systemImage: "clock")
+                                Label(String(localized: "Resume at \(HerdrSnoozeFormat.target(target, now: now))"), systemImage: "clock")
                                     .font(.caption.weight(.medium))
                             }
                             .buttonStyle(.bordered)

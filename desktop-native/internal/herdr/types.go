@@ -159,9 +159,10 @@ type Pane struct {
 
 // PaneUsageLimit mirrors the server's usage_limit pane field.
 type PaneUsageLimit struct {
-	Message   string
-	ResetText string
-	ResetAt   int64 // Unix ms; 0 when unknown
+	Message    string
+	ResetText  string
+	ResetAt    int64  // Unix ms; 0 when unknown
+	WindowKind string // "5h" | "session" | "daily" | "weekly" | "monthly" | ""
 }
 
 // PaneDisconnected mirrors the server's disconnected pane field.
@@ -174,11 +175,12 @@ type PaneDisconnected struct {
 
 // PaneScheduledResume mirrors the server's scheduled_resume pane field.
 type PaneScheduledResume struct {
-	SendAt    int64  // Unix ms
-	Text      string // "" for manual snooze without prompt
-	Auto      bool   // true when auto-armed on usage_limit
-	Reason    string // "usage_limit" | "manual"
-	SnoozedAt int64  // Unix ms
+	SendAt     int64  // Unix ms
+	Text       string // "" for manual snooze without prompt
+	Auto       bool   // true when auto-armed on usage_limit
+	Reason     string // "usage_limit" | "manual"
+	SnoozedAt  int64  // Unix ms
+	WindowKind string // "5h" | "session" | "daily" | "weekly" | "monthly" | ""
 }
 
 // PaneScheduledSend mirrors the server's scheduled_send pane field: text
@@ -329,9 +331,10 @@ func ParseSnapshot(v any) Snapshot {
 		if ul := jobj(p["usage_limit"]); ul != nil {
 			if msg := jstr(ul, "message"); msg != "" {
 				usageLimit = &PaneUsageLimit{
-					Message:   msg,
-					ResetText: jstr(ul, "reset_text"),
-					ResetAt:   jms(ul, "reset_at"),
+					Message:    msg,
+					ResetText:  jstr(ul, "reset_text"),
+					ResetAt:    jms(ul, "reset_at"),
+					WindowKind: jstr(ul, "window_kind"),
 				}
 			}
 		}
@@ -354,11 +357,12 @@ func ParseSnapshot(v any) Snapshot {
 					reason = "usage_limit"
 				}
 				schedResume = &PaneScheduledResume{
-					SendAt:    at,
-					Text:      jstr(sr, "text"),
-					Auto:      sr["auto"] == true,
-					Reason:    reason,
-					SnoozedAt: jms(sr, "snoozed_at"),
+					SendAt:     at,
+					Text:       jstr(sr, "text"),
+					Auto:       sr["auto"] == true,
+					Reason:     reason,
+					SnoozedAt:  jms(sr, "snoozed_at"),
+					WindowKind: jstr(sr, "window_kind"),
 				}
 			}
 		}

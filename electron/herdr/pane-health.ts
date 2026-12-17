@@ -13,10 +13,13 @@ import { claudeComposer, codexComposer, piComposer, pickerOpen, waitsOnPerson } 
 import { inputBoxShows } from '../../shared/lib/herdr/prompt';
 import { looksLikeShellPrompt, permissionPrompt } from './prompt';
 
+export type UsageLimitWindowKind = '5h' | 'session' | 'daily' | 'weekly' | 'monthly';
+
 export interface UsageLimitInfo {
     message: string;
     reset_text?: string;
     reset_at?: number;
+    window_kind?: UsageLimitWindowKind;
 }
 
 export interface DisconnectedInfo {
@@ -30,23 +33,29 @@ export interface DisconnectedInfo {
 const ANSI_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 
 const USAGE_LIMIT_STRONG =
-    /(?:^|[\s■⚠✕✗•·│:])(?:you['’]ve hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|you have hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|(?:claude\s+|codex\s+)?(?:\d+-hour\s+)?usage limit reached\b|\d+-hour limit reached\b|weekly limit reached\b|usage_limit_reached\b)/i;
+    /(?:^|[\s■⚠✕✗•·│:(])(?:you['’]ve hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|you have hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|(?:claude\s+|codex\s+)?(?:\d+-hour\s+)?usage limit reached\b|\d+-hour limit reached\b|(?:monthly|weekly|daily) limit reached\b|usage_limit_reached\b|out of (?:its|your) allowance\b)/i;
 const USAGE_LIMIT_ERROR =
-    /(?:usage_limit_reached|rate_limit_exceeded|rate_limit_error|usage limit reached|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|quota exceeded|insufficient_quota|too many requests|429\b.*(?:rate|limit|quota|rejected|too many))/i;
+    /(?:usage_limit_reached|rate_limit_exceeded|rate_limit_error|usage limit reached|hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|(?:monthly|weekly|daily) limit reached|out of (?:its|your) allowance|quota exceeded|insufficient_quota|too many requests|429\b.*(?:rate|limit|quota|rejected|too many|allowance))/i;
 const SCREEN_LIMIT_MARK =
-    /^(?:[■⚠✕✗!]\s*|(?:api\s+)?error:\s*)(?:.*(?:rate limit|usage limit|quota exceeded|too many requests|429\b|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit).*)/i;
+    /^(?:[■⚠✕✗!]\s*|(?:api\s+)?error:\s*)(?:.*(?:rate limit|usage limit|quota exceeded|too many requests|out of (?:its|your) allowance|429\b|hit your (?:(?:monthly|weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit).*)/i;
 const BILLING_QUOTA =
     /(?:insufficient[_\s]quota|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|check your (?:plan and )?billing)/i;
 
-const RETRY_AFTER_HTTP = /\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)/i;
-const RETRY_AFTER_DUR = /\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b/i;
-const JSON_RESETS_AT = /"resets_?at"\s*:\s*(\d{9,13})\b/i;
-const JSON_RESETS_AT_ISO = /"resets_?at"\s*:\s*"([^"]+)"/i;
-const JSON_RESETS_IN_SEC = /"(?:resets_in_seconds|retry_after_seconds)"\s*:\s*(\d+(?:\.\d+)?)\b/i;
+const WINDOW_MONTHLY = /\b(?:monthly|30[- ]?days?\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|per[- ]?month)\b/i;
+const WINDOW_WEEKLY = /\b(?:weekly|7[- ]?days?\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|per[- ]?week)\b/i;
+const WINDOW_DAILY = /\b(?:daily|24[- ]?(?:hours?|hrs?)\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|per[- ]?day)\b/i;
+const WINDOW_5H = /\b(?:5[- ]?(?:hours?|hrs?)|5h\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window))\b/i;
+const WINDOW_SESSION = /\b(?:session\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window)|\d+[- ]?(?:hours?|hrs?)\s+(?:usage\s+|rate\s+)?(?:limit|quota|allowance|window))\b/i;
+
+const RETRY_AFTER_HTTP = /\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)/gi;
+const RETRY_AFTER_DUR = /\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?)?\b/gi;
+const JSON_RESETS_AT = /"resets_?at"\s*:\s*(\d{9,13})\b/gi;
+const JSON_RESETS_AT_ISO = /"resets_?at"\s*:\s*"([^"]+)"/gi;
+const JSON_RESETS_IN_SEC = /"(?:resets_in_seconds|retry_after_seconds)"\s*:\s*(\d+(?:\.\d+)?)\b/gi;
 const RESET_IN =
-    /\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?/i;
+    /\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:days?|d)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:hours?|hrs?|h)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)\b(?:\s*(?:,\s*and\b|,|\band\b)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s)\b)?/gi;
 const RESET_AT =
-    /\b(?:try again\s+(?:at|before|after)|resets?(?:\s+at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?,?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?/i;
+    /\b(?:try again\s+(?:at|on|before|after)|not asked again\s+(?:before|until|after|at)|available again\s+(?:at|on|after|before)|resets?(?:\s+(?:at|on))?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:[+-]\d{2}:?\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?(?:,?\s+at)?,?\s+(?:\d{1,2}:\d{2}(?:\s*(?:am|pm))?|\d{1,2}\s*(?:am|pm))|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?/gi;
 const FIXED_ZONE = /^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$/i;
 const MODEL_SWITCH_ROW = /^(?:(?:default\s+|session-only\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)/i;
 const WIN_SHELL_PROMPT = /^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$/;
@@ -193,69 +202,83 @@ function zonedWallToEpochMs(year: number, month: number, day: number, hour: numb
     return guess;
 }
 
-export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: string; resetAt?: number } {
-    const jsonAt = JSON_RESETS_AT.exec(text);
-    if (jsonAt) {
-        const raw = Number(jsonAt[1]);
-        if (Number.isFinite(raw) && raw > 0) {
-            const ms = raw >= 1e12 ? Math.round(raw) : Math.round(raw * 1000);
-            if (ms > nowMs - 2 * 60_000) {
-                return { resetText: formatResetTarget(ms, nowMs), resetAt: ms };
-            }
-        }
+const MONTH_DAY_PAST_WINDOW_MS = 45 * 24 * 3_600_000;
+const MONTH_DAY_FUTURE_WINDOW_MS = 180 * 24 * 3_600_000;
+
+export function normalizeWindowKind(raw: string | undefined | null): UsageLimitWindowKind | undefined {
+    const k = (raw ?? '').trim().toLowerCase();
+    if (!k) return undefined;
+    if (k === '5h' || k === 'five_hour' || k === 'fivehour' || k === 'five-hour' || k === '5-hour') return '5h';
+    if (k === 'session') return 'session';
+    if (k === 'daily' || k === 'one_day' || k === 'oneday' || k === '1d' || k === '24h' || k === 'day') return 'daily';
+    if (k === 'weekly' || k === 'seven_day' || k === 'sevenday' || k === '7d' || k === 'week') return 'weekly';
+    if (k === 'monthly' || k === 'thirty_day' || k === 'thirtyday' || k === '30d' || k === 'month') return 'monthly';
+    if (k.includes('monthly') || k.includes('thirty_day') || k.includes('30_day')) return 'monthly';
+    if (k.includes('weekly') || k.includes('seven_day') || k.includes('7_day')) return 'weekly';
+    if (k.includes('daily') || k.includes('one_day') || k.includes('24_hour')) return 'daily';
+    if (k.includes('five_hour') || k.includes('5_hour')) return '5h';
+    if (k.includes('session')) return 'session';
+    return undefined;
+}
+
+function windowKindFromMinutes(mins: number): UsageLimitWindowKind | undefined {
+    if (!Number.isFinite(mins) || mins <= 0) return undefined;
+    if (mins >= 25 * 1440) return 'monthly';
+    if (mins >= 5 * 1440) return 'weekly';
+    if (mins >= 1440) return 'daily';
+    if (mins >= 240 && mins <= 360) return '5h';
+    return 'session';
+}
+
+function windowKindRank(kind: UsageLimitWindowKind | undefined): number {
+    switch (kind) {
+        case 'monthly':
+            return 5;
+        case 'weekly':
+            return 4;
+        case 'daily':
+            return 3;
+        case '5h':
+            return 2;
+        case 'session':
+            return 1;
+        default:
+            return 0;
     }
-    const jsonIso = JSON_RESETS_AT_ISO.exec(text);
-    if (jsonIso) {
-        const ms = Date.parse(jsonIso[1].trim());
-        if (Number.isFinite(ms) && ms > nowMs - 2 * 60_000) {
-            return { resetText: formatResetTarget(ms, nowMs), resetAt: ms };
-        }
+}
+
+export function parseUsageLimitWindowKind(text: string): UsageLimitWindowKind | undefined {
+    if (!text) return undefined;
+    if (WINDOW_MONTHLY.test(text)) return 'monthly';
+    if (WINDOW_WEEKLY.test(text)) return 'weekly';
+    if (WINDOW_DAILY.test(text)) return 'daily';
+    if (WINDOW_5H.test(text)) return '5h';
+    if (WINDOW_SESSION.test(text)) return 'session';
+    return undefined;
+}
+
+export function resumeBackoffSchedule(windowKind?: UsageLimitWindowKind | string): number[] {
+    switch (normalizeWindowKind(windowKind)) {
+        case 'monthly':
+            return [6 * 3_600_000, 12 * 3_600_000, 24 * 3_600_000];
+        case 'weekly':
+            return [2 * 3_600_000, 6 * 3_600_000, 12 * 3_600_000];
+        case 'daily':
+            return [30 * 60_000, 2 * 3_600_000, 6 * 3_600_000];
+        default:
+            return [5 * 60_000, 15 * 60_000, 45 * 60_000];
     }
-    const jsonIn = JSON_RESETS_IN_SEC.exec(text);
-    if (jsonIn) {
-        const sec = Number(jsonIn[1]);
-        if (Number.isFinite(sec) && sec > 0) {
-            const target = nowMs + Math.round(sec * 1000);
-            return { resetText: formatResetTarget(target, nowMs), resetAt: target };
-        }
-    }
-    const httpM = RETRY_AFTER_HTTP.exec(text);
-    if (httpM) {
-        const ms = Date.parse(httpM[1].trim());
-        if (Number.isFinite(ms)) {
-            return { resetText: formatClock(ms), resetAt: ms };
-        }
-    }
-    const durM = RETRY_AFTER_DUR.exec(text);
-    if (durM) {
-        const n = Number(durM[1]);
-        if (Number.isFinite(n) && n > 0) {
-            const unit = (durM[2] ?? '').toLowerCase();
-            let ms = Math.round(n * 1_000);
-            if (unit === 'ms') ms = Math.round(n);
-            else if (unit.startsWith('h')) ms = Math.round(n * 3_600_000);
-            else if (unit.startsWith('m')) ms = Math.round(n * 60_000);
-            if (ms > 0) {
-                const target = nowMs + ms;
-                return { resetText: formatClock(target), resetAt: target };
-            }
-        }
-    }
-    const inM = RESET_IN.exec(text);
-    if (inM && (inM[1] || inM[2] || inM[3])) {
-        const ms = (inM[1] ? Number(inM[1]) * 3_600_000 : 0) + (inM[2] ? Number(inM[2]) * 60_000 : 0) + (inM[3] ? Number(inM[3]) * 1_000 : 0);
-        if (ms > 0) {
-            const target = nowMs + ms;
-            return { resetText: formatClock(target), resetAt: target };
-        }
-    }
-    const atM = RESET_AT.exec(text);
-    if (!atM) return {};
+}
+
+function parseResetAtMatch(atM: RegExpMatchArray, nowMs: number): { resetText?: string; resetAt?: number } {
     const raw = atM[1].trim();
     const tz = (atM[2] ?? atM[3])?.trim();
-    const resetText = tz ? `${raw} (${tz})` : raw;
-    const cleaned = raw.replace(/(\d+)(?:st|nd|rd|th)\b/gi, '$1').replace(/\s+/g, ' ');
     const validTz = tz && tzWallParts(nowMs, tz) ? tz : undefined;
+    const resetText = validTz ? `${raw} (${tz})` : raw;
+    const cleaned = raw
+        .replace(/(\d+)(?:st|nd|rd|th)\b/gi, '$1')
+        .replace(/,?\s+at\s+/gi, ' ')
+        .replace(/\s+/g, ' ');
     const ref = validTz
         ? tzWallParts(nowMs, validTz)!
         : (() => {
@@ -263,16 +286,22 @@ export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: 
               return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds() };
           })();
 
+    // RFC3339 with embedded numeric offset (e.g. "2026-12-19T15:00:00-08:00").
+    if (/^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?[+-]\d{2}:?\d{2}$/.test(cleaned)) {
+        const ms = Date.parse(cleaned.replace(' ', 'T'));
+        if (Number.isFinite(ms)) return { resetText, resetAt: ms };
+    }
+
     // ISO-like date+time: "2026-12-16 11:30", "2026-12-16T11:30:00"
-    const iso = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(cleaned);
+    const iso = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/.exec(cleaned);
     if (iso) {
         const ms = zonedWallToEpochMs(Number(iso[1]), Number(iso[2]), Number(iso[3]), Number(iso[4]), Number(iso[5]), Number(iso[6] ?? 0), validTz);
         if (ms !== null && Number.isFinite(ms)) return { resetText, resetAt: ms };
     }
 
     // Month Day [, Year] [,] H[:MM] [AM|PM]
-    const md = /^([A-Za-z]{3,9})\s+(\d{1,2})(?:,\s*(\d{4}))?,?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(cleaned);
-    if (md) {
+    const md = /^([A-Za-z]{3,9})\s+(\d{1,2})(?:,?\s+(\d{4}))?,?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(cleaned);
+    if (md && (md[5] || md[6])) {
         const month = MONTHS[md[1].toLowerCase()];
         const day = Number(md[2]);
         const hasYear = Boolean(md[3]);
@@ -284,8 +313,12 @@ export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: 
         if (ap === 'am' && h === 12) h = 0;
         if (month && day >= 1 && day <= 31 && h >= 0 && h <= 23 && min >= 0 && min <= 59) {
             let cand = zonedWallToEpochMs(year, month, day, h, min, 0, validTz);
-            if (cand !== null && !hasYear && cand < nowMs - 120_000) {
-                cand = zonedWallToEpochMs(year + 1, month, day, h, min, 0, validTz);
+            if (cand !== null && !hasYear) {
+                if (cand < nowMs - MONTH_DAY_PAST_WINDOW_MS) {
+                    cand = zonedWallToEpochMs(year + 1, month, day, h, min, 0, validTz);
+                } else if (cand > nowMs + MONTH_DAY_FUTURE_WINDOW_MS) {
+                    cand = zonedWallToEpochMs(year - 1, month, day, h, min, 0, validTz);
+                }
             }
             if (cand !== null && Number.isFinite(cand)) return { resetText, resetAt: cand };
         }
@@ -293,7 +326,7 @@ export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: 
 
     // Clock-only: "3:06 PM", "11:30am", "5am", "15:06"
     const clock = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(cleaned);
-    if (clock) {
+    if (clock && (clock[2] || clock[3])) {
         let h = Number(clock[1]);
         const min = clock[2] ? Number(clock[2]) : 0;
         const ap = clock[3]?.toLowerCase();
@@ -308,9 +341,88 @@ export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: 
             if (cand !== null && Number.isFinite(cand)) return { resetText, resetAt: cand };
         }
     }
-    const parsed = Date.parse(cleaned);
-    if (Number.isFinite(parsed)) return { resetText, resetAt: parsed };
     return { resetText };
+}
+
+export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: string; resetAt?: number } {
+    let bestText: string | undefined;
+    let bestAt = 0;
+    let fallbackText: string | undefined;
+    const consider = (resetText: string | undefined, resetAt: number | undefined) => {
+        if (resetAt && Number.isFinite(resetAt) && resetAt > 0) {
+            if (resetAt > bestAt) {
+                bestAt = resetAt;
+                bestText = resetText;
+            }
+            return;
+        }
+        if (!fallbackText && resetText) fallbackText = resetText;
+    };
+
+    let hasExactJSONAt = false;
+    for (const m of text.matchAll(JSON_RESETS_AT)) {
+        const raw = Number(m[1]);
+        if (Number.isFinite(raw) && raw > 0) {
+            const ms = raw >= 1e12 ? Math.round(raw) : Math.round(raw * 1000);
+            consider(formatResetTarget(ms, nowMs), ms);
+            hasExactJSONAt = true;
+        }
+    }
+    for (const m of text.matchAll(JSON_RESETS_AT_ISO)) {
+        const ms = Date.parse(m[1].trim());
+        if (Number.isFinite(ms) && ms > 0) {
+            consider(formatResetTarget(ms, nowMs), ms);
+            hasExactJSONAt = true;
+        }
+    }
+    if (!hasExactJSONAt) {
+        for (const m of text.matchAll(JSON_RESETS_IN_SEC)) {
+            const sec = Number(m[1]);
+            if (Number.isFinite(sec) && sec > 0) {
+                const target = nowMs + Math.round(sec * 1000);
+                consider(formatResetTarget(target, nowMs), target);
+            }
+        }
+    }
+    for (const m of text.matchAll(RETRY_AFTER_HTTP)) {
+        const ms = Date.parse(m[1].trim());
+        if (Number.isFinite(ms) && ms > 0) {
+            consider(formatResetTarget(ms, nowMs), ms);
+        }
+    }
+    for (const m of text.matchAll(RETRY_AFTER_DUR)) {
+        const n = Number(m[1]);
+        if (Number.isFinite(n) && n > 0) {
+            const unit = (m[2] ?? '').toLowerCase();
+            let ms = Math.round(n * 1_000);
+            if (unit === 'ms') ms = Math.round(n);
+            else if (unit.startsWith('d')) ms = Math.round(n * 86_400_000);
+            else if (unit.startsWith('h')) ms = Math.round(n * 3_600_000);
+            else if (unit.startsWith('m')) ms = Math.round(n * 60_000);
+            if (ms > 0) {
+                const target = nowMs + ms;
+                consider(formatResetTarget(target, nowMs), target);
+            }
+        }
+    }
+    for (const m of text.matchAll(RESET_IN)) {
+        if (!m[1] && !m[2] && !m[3] && !m[4]) continue;
+        const ms =
+            (m[1] ? Number(m[1]) * 86_400_000 : 0) +
+            (m[2] ? Number(m[2]) * 3_600_000 : 0) +
+            (m[3] ? Number(m[3]) * 60_000 : 0) +
+            (m[4] ? Number(m[4]) * 1_000 : 0);
+        if (ms > 0) {
+            const target = nowMs + ms;
+            consider(formatResetTarget(target, nowMs), target);
+        }
+    }
+    for (const m of text.matchAll(RESET_AT)) {
+        const parsed = parseResetAtMatch(m, nowMs);
+        consider(parsed.resetText, parsed.resetAt);
+    }
+    if (bestAt > 0) return { ...(bestText ? { resetText: bestText } : {}), resetAt: bestAt };
+    return fallbackText ? { resetText: fallbackText } : {};
 }
 
 export function isBillingQuotaWithoutReset(u: UsageLimitInfo | null | undefined): boolean {
@@ -320,8 +432,10 @@ export function isBillingQuotaWithoutReset(u: UsageLimitInfo | null | undefined)
 export function usageLimitIncidentKey(u: UsageLimitInfo | null | undefined): string {
     if (!u) return '';
     if (u.reset_at && u.reset_at > 0) return `at:${Math.floor(u.reset_at / 60_000)}`;
-    if (u.reset_text) return `txt:${u.reset_text.trim().toLowerCase()}`;
-    return `msg:${u.message.trim().toLowerCase()}`;
+    const t = (u.reset_text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (t) return `txt:${t}`;
+    const m = (u.message ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    return m ? `msg:${m}` : '';
 }
 
 export function parseUsageLimitText(text: string, nowMs = Date.now(), knownError = false): UsageLimitInfo | null {
@@ -334,10 +448,12 @@ export function parseUsageLimitText(text: string, nowMs = Date.now(), knownError
     }
     const message = clean.length > 280 ? `${clean.slice(0, 280).trim()}…` : clean;
     const { resetText, resetAt } = parseResetTime(clean, nowMs);
+    const windowKind = parseUsageLimitWindowKind(clean);
     return {
         message,
         ...(resetText ? { reset_text: resetText } : {}),
         ...(resetAt ? { reset_at: resetAt } : {}),
+        ...(windowKind ? { window_kind: windowKind } : {}),
     };
 }
 
@@ -517,6 +633,118 @@ function parseCreditBalance(raw: unknown): number | null {
     return null;
 }
 
+function epochToMs(raw: unknown): number {
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return 0;
+    return raw > 1e12 ? Math.round(raw) : Math.round(raw * 1000);
+}
+
+function extractClaudeQuotaLimit(j: Record<string, unknown>): { resetAt: number; windowKind?: UsageLimitWindowKind } {
+    let bestReset = 0;
+    let bestWinMin = 0;
+    let bestWK: UsageLimitWindowKind | undefined;
+    let hasBest = false;
+
+    const consider = (b: Record<string, unknown>, slot: string) => {
+        const status = typeof b.status === 'string' ? b.status.trim().toLowerCase() : '';
+        if (status === 'allowed' || status === 'ok' || status === 'active') return;
+        const pct = typeof b.used_percent === 'number' ? b.used_percent : typeof b.usedPercent === 'number' ? b.usedPercent : undefined;
+        if (pct !== undefined && pct < 100 && status !== 'rejected' && status !== 'limited' && status !== 'exhausted') return;
+
+        let resetMs = epochToMs(b.resetsAt) || epochToMs(b.resets_at);
+        if (!resetMs) {
+            const rawIso = typeof b.resetsAt === 'string' ? b.resetsAt : typeof b.resets_at === 'string' ? b.resets_at : '';
+            if (rawIso.trim()) {
+                const parsed = Date.parse(rawIso.trim());
+                if (Number.isFinite(parsed) && parsed > 0) resetMs = parsed;
+            }
+        }
+        const winMin =
+            typeof b.windowMinutes === 'number' && b.windowMinutes > 0
+                ? b.windowMinutes
+                : typeof b.window_minutes === 'number' && b.window_minutes > 0
+                  ? b.window_minutes
+                  : 0;
+        let wk = windowKindFromMinutes(winMin);
+        if (!wk) {
+            for (const f of ['rateLimitType', 'rate_limit_type', 'windowKind', 'window_kind', 'window', 'type'] as const) {
+                if (typeof b[f] === 'string') {
+                    wk = normalizeWindowKind(b[f] as string);
+                    if (wk) break;
+                }
+            }
+        }
+        if (!wk && slot) wk = normalizeWindowKind(slot);
+        if (!resetMs && !wk) return;
+        if (
+            !hasBest ||
+            resetMs > bestReset ||
+            (resetMs === bestReset && winMin > bestWinMin) ||
+            (resetMs === bestReset && winMin === bestWinMin && windowKindRank(wk) > windowKindRank(bestWK))
+        ) {
+            hasBest = true;
+            bestReset = resetMs;
+            bestWinMin = winMin;
+            bestWK = wk;
+        }
+    };
+
+    const walk = (v: unknown, slot: string, depth: number) => {
+        if (!v || depth > 3) return;
+        if (Array.isArray(v)) {
+            for (const el of v) walk(el, slot, depth + 1);
+            return;
+        }
+        if (typeof v !== 'object') return;
+        const o = v as Record<string, unknown>;
+        consider(o, slot);
+        for (const [k, child] of Object.entries(o)) {
+            if (child && typeof child === 'object') walk(child, k, depth + 1);
+        }
+    };
+
+    walk(j.quotaLimits, '', 0);
+    const ep = j.apiErrorParams && typeof j.apiErrorParams === 'object' ? (j.apiErrorParams as Record<string, unknown>) : null;
+    if (ep?.rate_limit_info) walk(ep.rate_limit_info, '', 0);
+    return { resetAt: bestReset, ...(bestWK ? { windowKind: bestWK } : {}) };
+}
+
+function selectCodexExhaustedWindow(rl: Record<string, unknown>, nowMs: number): UsageLimitInfo | null {
+    let bestReset = 0;
+    let bestWinMin = 0;
+    let bestWK: UsageLimitWindowKind | undefined;
+    let hasBest = false;
+
+    for (const [slot, val] of Object.entries(rl)) {
+        if (slot === 'credits' || !val || typeof val !== 'object' || Array.isArray(val)) continue;
+        const b = val as Record<string, unknown>;
+        if (typeof b.used_percent !== 'number' || b.used_percent < 100) continue;
+        const resetMs = epochToMs(b.resets_at);
+        const winMin = typeof b.window_minutes === 'number' && b.window_minutes > 0 ? b.window_minutes : 0;
+        const wk = windowKindFromMinutes(winMin) ?? normalizeWindowKind(slot);
+        if (
+            !hasBest ||
+            resetMs > bestReset ||
+            (resetMs === bestReset && winMin > bestWinMin) ||
+            (resetMs === bestReset && winMin === bestWinMin && windowKindRank(wk) > windowKindRank(bestWK))
+        ) {
+            hasBest = true;
+            bestReset = resetMs;
+            bestWinMin = winMin;
+            bestWK = wk;
+        }
+    }
+    if (!hasBest) return null;
+    const info: UsageLimitInfo = {
+        message: "You've hit your usage limit.",
+        ...(bestWK ? { window_kind: bestWK } : {}),
+    };
+    if (bestReset > 0) {
+        info.reset_at = bestReset;
+        info.reset_text = formatResetTarget(bestReset, nowMs);
+    }
+    return info;
+}
+
 /**
  * Whether a Codex `rate_limits` snapshot shows usable credits (unlimited or
  * positive balance), meaning primary/secondary subscription windows at 100% do
@@ -559,14 +787,13 @@ export function transcriptUsageLimit(agent: string, lines: string[], nowMs = Dat
                 let info = parseUsageLimitText(body, nowMs, limitFlag);
                 if (!info && limitFlag) info = { message: 'Usage limit reached' };
                 if (!info) return null;
-                const ql = j.quotaLimits as { resetsAt?: number } | undefined;
-                const ep = j.apiErrorParams as { rate_limit_info?: { resetsAt?: number } } | undefined;
-                const resets =
-                    typeof ql?.resetsAt === 'number' ? ql.resetsAt : typeof ep?.rate_limit_info?.resetsAt === 'number' ? ep.rate_limit_info.resetsAt : 0;
-                if (resets > 0) {
-                    const ms = resets > 1e12 ? Math.round(resets) : Math.round(resets * 1000);
-                    info.reset_at = ms;
-                    if (!info.reset_text) info.reset_text = formatClock(ms);
+                const struct = extractClaudeQuotaLimit(j);
+                if (struct.resetAt > 0) {
+                    info.reset_at = struct.resetAt;
+                    if (!info.reset_text) info.reset_text = formatResetTarget(struct.resetAt, nowMs);
+                }
+                if (struct.windowKind) {
+                    info.window_kind = struct.windowKind;
                 }
                 return info;
             }
@@ -615,19 +842,10 @@ export function transcriptUsageLimit(agent: string, lines: string[], nowMs = Dat
                     const reachedType = typeof rl.rate_limit_reached_type === 'string' ? rl.rate_limit_reached_type.trim() : '';
                     const explicitReached = reachedType !== '' || rl.spend_control_reached === true;
                     if (!explicitReached && codexHasAvailableCredits(rl)) continue;
-                    for (const slot of ['primary', 'secondary'] as const) {
-                        const b = rl[slot] && typeof rl[slot] === 'object' ? (rl[slot] as { used_percent?: number; resets_at?: number }) : undefined;
-                        if (b && typeof b.used_percent === 'number' && b.used_percent >= 100) {
-                            const info: UsageLimitInfo = { message: "You've hit your usage limit." };
-                            if (typeof b.resets_at === 'number' && b.resets_at > 0) {
-                                const ms = b.resets_at > 1e12 ? Math.round(b.resets_at) : Math.round(b.resets_at * 1000);
-                                info.reset_at = ms;
-                                info.reset_text = formatClock(ms);
-                            }
-                            if (explicitReached || sawAborted) return info;
-                            if (!pendingTokenLimit && !sawAssistant) pendingTokenLimit = info;
-                            break;
-                        }
+                    const info = selectCodexExhaustedWindow(rl, nowMs);
+                    if (info) {
+                        if (explicitReached || sawAborted) return info;
+                        if (!pendingTokenLimit && !sawAssistant) pendingTokenLimit = info;
                     }
                 }
             } else if (j.type === 'response_item' && typ === 'message' && p.role === 'assistant') {
@@ -665,7 +883,12 @@ export function transcriptUsageLimit(agent: string, lines: string[], nowMs = Dat
 export function sameUsageLimit(a: UsageLimitInfo | null | undefined, b: UsageLimitInfo | null | undefined): boolean {
     if (!a && !b) return true;
     if (!a || !b) return false;
-    return a.message === b.message && (a.reset_text ?? '') === (b.reset_text ?? '') && (a.reset_at ?? 0) === (b.reset_at ?? 0);
+    return (
+        a.message === b.message &&
+        (a.reset_text ?? '') === (b.reset_text ?? '') &&
+        (a.reset_at ?? 0) === (b.reset_at ?? 0) &&
+        (a.window_kind ?? '') === (b.window_kind ?? '')
+    );
 }
 
 export function sameDisconnected(a: DisconnectedInfo | null | undefined, b: DisconnectedInfo | null | undefined): boolean {

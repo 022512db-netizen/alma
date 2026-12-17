@@ -77,6 +77,25 @@ func TestPublicGenerationError(t *testing.T) {
 	if rateErr.Val("resetAt") != "2027-01-15T08:30:00.000Z" {
 		t.Errorf("publicGenerationError 429 text resetAt = %v", rateErr.Val("resetAt"))
 	}
+
+	// Multi-day durations, month-day + "at", "not asked again before", and latest-timestamp selection.
+	dec17 := float64(time.Date(2026, 12, 17, 3, 45, 0, 0, time.UTC).UnixMilli())
+	chumyin := "API Error: Request rejected (429) · mini-magpie: Claude Code: You've hit your weekly limit · resets Dec 19 at 3pm (America/Los_Angeles) (out of its allowance: not asked again before Dec 19 15:00 UTC-8) (HTTP 429, rate_limit_error)"
+	if w, ok := usageLimitResetFromText(chumyin, dec17); !ok || w != "2026-12-19T23:00:00.000Z" {
+		t.Errorf("usageLimitResetFromText chumyin: %q %v", w, ok)
+	}
+	if w, ok := usageLimitResetFromText("resets in 4d 3h", dec17); !ok || w != "2026-12-21T06:45:00.000Z" {
+		t.Errorf("usageLimitResetFromText 4d 3h: %q %v", w, ok)
+	}
+	if w, ok := usageLimitResetFromText("Retry-After: 2d", dec17); !ok || w != "2026-12-19T03:45:00.000Z" {
+		t.Errorf("usageLimitResetFromText Retry-After 2d: %q %v", w, ok)
+	}
+	if w, ok := usageLimitResetFromText("resets Dec 16 at 15:00 UTC-8", dec17); !ok || w != "2026-12-16T23:00:00.000Z" {
+		t.Errorf("usageLimitResetFromText expired month-day: %q %v", w, ok)
+	}
+	if w, ok := usageLimitResetFromText("5h resets in 2h; weekly resets Dec 19 at 3pm (America/Los_Angeles)", dec17); !ok || w != "2026-12-19T23:00:00.000Z" {
+		t.Errorf("usageLimitResetFromText multi latest: %q %v", w, ok)
+	}
 }
 
 // TestSurrogateCutMatchesNode pins the .slice cuts against Node's output
