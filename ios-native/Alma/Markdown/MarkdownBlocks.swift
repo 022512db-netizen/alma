@@ -615,7 +615,7 @@ struct MarkdownText: View, Equatable {
                         CodeBlockView(source: block.text, streaming: live)
                     }
                 case .math:
-                    MathBlockView(latex: block.text)
+                    MathBlockView(latex: block.text, streaming: live)
                 case .alert(let kind):
                     AlertBlockView(kind: kind, text: block.text, streaming: live)
                 case .details(let summary):

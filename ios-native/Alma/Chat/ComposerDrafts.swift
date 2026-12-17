@@ -5,13 +5,35 @@
 // computer (MacScope): thread ids are each computer's own.
 
 import Foundation
+import os
 
 enum ComposerDrafts {
     private static let base = "composer.drafts"
 
+    private struct CacheState: Sendable {
+        var dicts: [String: [String: String]] = [:]
+        var dirtyKeys: Set<String> = []
+        var generation: UInt64 = 0
+    }
+
+    private static let store = OSAllocatedUnfairLock(initialState: CacheState())
+
+    private static func cachedDict(forKey key: String) -> [String: String] {
+        store.withLock { state in
+            if let hit = state.dicts[key] { return hit }
+            let loaded = (UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:]
+            state.dicts[key] = loaded
+            return loaded
+        }
+    }
+
     /// The draft in wire form (`@label` references materialized).
     static func load(_ threadId: String, mac: String?, defaults: UserDefaults = .standard) -> String? {
-        (defaults.dictionary(forKey: MacScope.key(base, mac)) as? [String: String])?[threadId]
+        let key = MacScope.key(base, mac)
+        if defaults === UserDefaults.standard {
+            return cachedDict(forKey: key)[threadId]
+        }
+        return (defaults.dictionary(forKey: key) as? [String: String])?[threadId]
     }
 
     /// Whether `threadId` currently holds a non-empty unsent draft (information
@@ -22,7 +44,14 @@ enum ComposerDrafts {
     }
 
     static func draftThreadIds(mac: String?, defaults: UserDefaults = .standard) -> Set<String> {
-        guard let dict = defaults.dictionary(forKey: MacScope.key(base, mac)) as? [String: String] else { return [] }
+        let key = MacScope.key(base, mac)
+        let dict: [String: String]
+        if defaults === UserDefaults.standard {
+            dict = cachedDict(forKey: key)
+        } else {
+            guard let raw = defaults.dictionary(forKey: key) as? [String: String] else { return [] }
+            dict = raw
+        }
         return Set(dict.compactMap { k, v in
             v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : k
         })
@@ -30,8 +59,30 @@ enum ComposerDrafts {
 
     static func save(_ threadId: String, _ text: String, mac: String?, defaults d: UserDefaults = .standard) {
         let key = MacScope.key(base, mac)
-        var all = (d.dictionary(forKey: key) as? [String: String]) ?? [:]
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if d === UserDefaults.standard {
+            let scheduledGen: UInt64? = store.withLock { state in
+                var all = state.dicts[key] ?? ((UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:])
+                if trimmed.isEmpty {
+                    guard all.removeValue(forKey: threadId) != nil else { return nil }
+                } else {
+                    guard all[threadId] != text else { return nil }
+                    all[threadId] = text
+                }
+                state.dicts[key] = all
+                state.dirtyKeys.insert(key)
+                state.generation &+= 1
+                return state.generation
+            }
+            if let gen = scheduledGen {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    flush(ifGeneration: gen)
+                }
+            }
+            return
+        }
+        var all = (d.dictionary(forKey: key) as? [String: String]) ?? [:]
         if trimmed.isEmpty {
             guard all.removeValue(forKey: threadId) != nil else { return }
         } else {
@@ -39,6 +90,28 @@ enum ComposerDrafts {
             all[threadId] = text
         }
         d.set(all, forKey: key)
+    }
+
+    /// Synchronously persists all pending draft changes to `UserDefaults.standard`.
+    static func flush() {
+        flush(ifGeneration: nil)
+    }
+
+    private static func flush(ifGeneration expected: UInt64?) {
+        let pending: [(String, [String: String])] = store.withLock { state in
+            if let expected, state.generation != expected { return [] }
+            if expected == nil { state.generation &+= 1 }
+            guard !state.dirtyKeys.isEmpty else { return [] }
+            let out = state.dirtyKeys.compactMap { k -> (String, [String: String])? in
+                guard let dict = state.dicts[k] else { return nil }
+                return (k, dict)
+            }
+            state.dirtyKeys.removeAll(keepingCapacity: true)
+            return out
+        }
+        for (key, dict) in pending {
+            UserDefaults.standard.set(dict, forKey: key)
+        }
     }
 }
 

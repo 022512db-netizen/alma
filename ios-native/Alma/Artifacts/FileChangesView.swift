@@ -60,13 +60,45 @@ struct FileChangesView: View {
         }
     }
 
-    private func diff(for w: FileWrite) -> DiffView {
-        let (old, new): (String, String)
-        switch w.kind {
-        case .write(let content, let previous): (old, new) = (previous ?? "", content)
-        case .edit(let o, let n, _): (old, new) = (o, n)
+    private func diff(for w: FileWrite) -> AsyncFileWriteDiffView {
+        AsyncFileWriteDiffView(write: w, filePath: filePath)
+    }
+}
+
+private struct AsyncFileWriteDiffView: View {
+    let write: FileWrite
+    let filePath: String
+    @State private var computed: (id: String, rows: [LineDiff.Row])?
+
+    private var sides: (old: String, new: String) {
+        switch write.kind {
+        case .write(let content, let previous): return (previous ?? "", content)
+        case .edit(let o, let n, _): return (o, n)
         }
-        return DiffView(rows: LineDiff.rows(LineDiff.diff(old, new)), path: filePath, old: old, new: new)
+    }
+
+    var body: some View {
+        let s = sides
+        Group {
+            if let computed, computed.id == write.id {
+                DiffView(rows: computed.rows, path: filePath, old: s.old, new: s.new)
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.separator.opacity(0.5)))
+            }
+        }
+        .task(id: write.id) {
+            if computed?.id == write.id { return }
+            let old = s.old, new = s.new, id = write.id
+            let rows = await Task.detached(priority: .userInitiated) {
+                LineDiff.rows(LineDiff.diff(old, new))
+            }.value
+            guard !Task.isCancelled else { return }
+            computed = (id, rows)
+        }
     }
 }
 
@@ -105,12 +137,14 @@ struct DiffView: View {
     }
 
     var body: some View {
+        let gutter = gutterWidth
+        let key = colorKey
         ScrollView(.horizontal, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(rows) { row in
                     switch row {
-                    case .line(let l): line(l)
-                    case .gap(_, let count): gap(count)
+                    case .line(let l): line(l, gutter: gutter, key: key)
+                    case .gap(_, let count): gap(count, gutter: gutter)
                     }
                 }
             }
@@ -120,22 +154,22 @@ struct DiffView: View {
         // At least as wide as the box: the screen's width overflowed a box
         // in an iPad's narrower detail column.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .task(id: colorKey) { await highlight() }
+        .task(id: key) { await highlight(key: key) }
         .background(Theme.Surface.code)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.separator.opacity(0.5)))
     }
 
-    private func line(_ l: LineDiff.Line) -> some View {
+    private func line(_ l: LineDiff.Line, gutter: CGFloat, key: Int) -> some View {
         HStack(spacing: 0) {
             Text(l.oldNumber.map { String($0 + firstLine - 1) } ?? "")
-                .frame(width: gutterWidth, alignment: .trailing)
+                .frame(width: gutter, alignment: .trailing)
             Text(l.newNumber.map { String($0 + firstLine - 1) } ?? "")
-                .frame(width: gutterWidth, alignment: .trailing)
+                .frame(width: gutter, alignment: .trailing)
             Text(l.op == .insert ? "+" : l.op == .delete ? "−" : " ")
                 .frame(width: 18)
                 .foregroundStyle(l.op == .insert ? Diff.addedText : l.op == .delete ? Diff.removedText : Color.clear)
-            code(l)
+            code(l, key: key)
                 .padding(.trailing, 12)
         }
         .font(Self.font)
@@ -147,8 +181,8 @@ struct DiffView: View {
         .background(l.op == .insert ? Diff.addedFill : l.op == .delete ? Diff.removedFill : Color.clear)
     }
 
-    @ViewBuilder private func code(_ l: LineDiff.Line) -> some View {
-        if let c = colored(l) {
+    @ViewBuilder private func code(_ l: LineDiff.Line, key: Int) -> some View {
+        if let c = colored(l, key: key) {
             Text(c)
         } else {
             // A colour, not .primary: under the row's .tertiary a
@@ -160,8 +194,8 @@ struct DiffView: View {
 
     /// The line's highlighted text, from the side it is on; nil (plain)
     /// until the colours land, or if that side's line is not this text.
-    private func colored(_ l: LineDiff.Line) -> AttributedString? {
-        guard let colors, colors.key == colorKey, !l.text.isEmpty else { return nil }
+    private func colored(_ l: LineDiff.Line, key: Int) -> AttributedString? {
+        guard let colors, colors.key == key, !l.text.isEmpty else { return nil }
         let side = l.op == .delete ? colors.old : colors.new
         guard let n = l.op == .delete ? l.oldNumber : l.newNumber, n >= 1, n <= side.count else { return nil }
         let line = side[n - 1]
@@ -176,8 +210,7 @@ struct DiffView: View {
         return h.finalize()
     }
 
-    private func highlight() async {
-        let key = colorKey
+    private func highlight(key: Int) async {
         guard !language.isEmpty, colors?.key != key else { return }
         let lang = language, dark = scheme == .dark
         func side(_ text: String) async -> [AttributedString] {
@@ -213,14 +246,14 @@ struct DiffView: View {
         return out
     }
 
-    private func gap(_ count: Int) -> some View {
+    private func gap(_ count: Int, gutter: CGFloat) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "ellipsis").font(.caption2.weight(.bold))
             Text("\(count) unchanged line\(count == 1 ? "" : "s")").font(.caption)
         }
         .foregroundStyle(.tertiary)
         .padding(.vertical, 5)
-        .padding(.leading, gutterWidth * 2 + 18)
+        .padding(.leading, gutter * 2 + 18)
         .frame(minWidth: width, maxWidth: .infinity, alignment: .leading)
         .background(Theme.Surface.separator.opacity(0.25))
     }

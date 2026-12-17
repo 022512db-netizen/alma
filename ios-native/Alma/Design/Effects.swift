@@ -37,7 +37,7 @@ struct PlainEffects: DynamicProperty {
 /// effects but not the water. Visual effects off stills it too.
 enum ChatWater {
     static let key = "chat.waterEffect"
-    static let defaultOn = true
+    static let defaultOn = false
 }
 
 /// True when the chat's water is still: Visual effects off, Reduce Motion,

@@ -127,13 +127,13 @@ struct AgentPaneView: View {
                 switch current {
                 case .chat:
                     AgentChatView(agents: agents, pane: pane, lead: lead, findRequest: findRequest, fileQuote: $fileQuote) { withAnimation(Motion.snappy) { mode = .screen } }
-                        .id(pane.id).transition(.blurReplace)
+                        .id(pane.id).transition(.opacity)
                         // A tapped link opens in the phone's browser; the
                         // message's long-press menu can open it on the
                         // computer instead, where its sign-ins and its
                         // localhost are, in a sheet to drive it from here.
                         .environment(\.openOnComputer, { openOnComputer($0) })
-                case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize, rail: rail, selectRequest: screenSelect).id(pane.id).transition(.blurReplace)
+                case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize, rail: rail, selectRequest: screenSelect).id(pane.id).transition(.opacity)
                 }
             }
             .background(Theme.Surface.background.ignoresSafeArea())
@@ -1037,6 +1037,7 @@ private struct AgentChatView: View {
             let firstLoadedUserId: String?
             let runs: CommandRuns
             let cites: [String: [Cite]]
+            let settledStepSig: String
         }
 
         private var lastItems: [HerdrChatItem] = []
@@ -1108,6 +1109,29 @@ private struct AgentChatView: View {
             let allForCites = sending.isEmpty ? items : (items + sending)
             var cites = HerdrQuote.cites(in: allForCites, paneID: paneID)
             if let old = cached?.cites, old == cites { cites = old }
+            let settledStepSig: String = {
+                let trailingID = working ? (liveGroups.last ?? olderGroups.last)?.id : nil
+                var count = 0
+                var toolCount = 0
+                var lastId = ""
+                for g in olderGroups where g.isSteps && g.id != trailingID {
+                    let tools = g.items.compactMap(\.tool)
+                    if !tools.isEmpty && tools.allSatisfy(\.done) {
+                        count += 1
+                        toolCount += tools.count
+                        lastId = g.id
+                    }
+                }
+                for g in liveGroups where g.isSteps && g.id != trailingID {
+                    let tools = g.items.compactMap(\.tool)
+                    if !tools.isEmpty && tools.allSatisfy(\.done) {
+                        count += 1
+                        toolCount += tools.count
+                        lastId = g.id
+                    }
+                }
+                return "\(paneID)|\(count)|\(toolCount)|\(lastId)"
+            }()
             let res = Result(
                 olderGroups: olderGroups,
                 liveGroups: liveGroups,
@@ -1118,7 +1142,8 @@ private struct AgentChatView: View {
                 marks: marks,
                 firstLoadedUserId: firstLoadedUserId,
                 runs: runs,
-                cites: cites
+                cites: cites,
+                settledStepSig: settledStepSig
             )
             lastItems = items
             lastSending = sending
@@ -2198,29 +2223,7 @@ private struct AgentChatView: View {
         let firstLoadedUserId = derived.firstLoadedUserId
         let firstOlderID = derived.olderGroups.first?.id
         let marksKey = TurnRailMarksKey(marks)
-        let settledStepSig: String = {
-            let trailingID = working ? (derived.liveGroups.last ?? derived.olderGroups.last)?.id : nil
-            var count = 0
-            var toolCount = 0
-            var lastId = ""
-            for g in derived.olderGroups where g.isSteps && g.id != trailingID {
-                let tools = g.items.compactMap(\.tool)
-                if !tools.isEmpty && tools.allSatisfy(\.done) {
-                    count += 1
-                    toolCount += tools.count
-                    lastId = g.id
-                }
-            }
-            for g in derived.liveGroups where g.isSteps && g.id != trailingID {
-                let tools = g.items.compactMap(\.tool)
-                if !tools.isEmpty && tools.allSatisfy(\.done) {
-                    count += 1
-                    toolCount += tools.count
-                    lastId = g.id
-                }
-            }
-            return "\(model.paneID)|\(count)|\(toolCount)|\(lastId)"
-        }()
+        let settledStepSig = derived.settledStepSig
         // What BlankWatch counts as rows that should show.
         let watchGen = pageGeneration
         blankWatch.rows = derived.olderGroups.count + derived.liveGroups.count + model.sending.count
@@ -2274,7 +2277,7 @@ private struct AgentChatView: View {
                         )
                     }
                     ForEach(devRowsOut ? [] : model.sending) { item in
-                        AgentChatItemView(item: item).sendRippleRow()
+                        AgentChatItemView(item: item).equatable().sendRippleRow()
                             .turnRailProbe(item.id, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
                             .onRowShown { [blankWatch] in blankWatch.row(item.id, shown: $0, generation: watchGen) }
                             .onDisappear { [blankWatch] in blankWatch.row(item.id, shown: false, generation: watchGen) }
@@ -2322,28 +2325,37 @@ private struct AgentChatView: View {
                         blankWatch.attach($0)
                     }
                 }
-                // Where the conversation sits in the reading area,
-                // on every scroll and every growth.
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("agentChat")) } action: { frame in
-                    let prevTop = endGap.topY
-                    let had = endGap.hasFrame
-                    endGap.topY = frame.minY
-                    endGap.endY = frame.maxY
-                    endGap.hasFrame = true
-                    measureEnd()
-                    // Safety net alongside `onScrollDrag`: the top edge moving
-                    // DOWN while the end is out of reach can only be the reader
-                    // scrolling up (touch, trackpad, mouse wheel, or scrollbar),
-                    // never growth at the bottom.
-                    let farAboveEnd = viewport > 0 && endGap.value > Self.bottomSlack * 3
-                    let pulledUp = had && frame.minY > prevTop + 1 && (Date() >= endGap.resizedUntil || farAboveEnd)
-                    if following, !atBottom, pulledUp, !prependHold.isHolding {
+                // iOS 17 fallback; iOS 18+ uses thresholded `onScrollGeometryChange` below.
+                .modifier(LegacyAgentEndGapModifier(
+                    endGap: endGap,
+                    viewport: viewport,
+                    bottomSlack: Self.bottomSlack,
+                    following: $following,
+                    atBottom: atBottom,
+                    prependHolding: prependHold.isHolding,
+                    onMeasureEnd: { measureEnd() },
+                    onCancelRailJump: {
                         railJumpTask?.cancel()
                         railJumpTask = nil
-                        following = false
                     }
-                }
+                ))
             }
+            .modifier(AgentScrollEndGeometryModifier(
+                following: following,
+                bottomSlack: Self.bottomSlack
+            ) { old, now in
+                endGap.value = now.atVeryEnd ? 0 : (now.atBottom ? min(Self.bottomSlack, 16) : Self.bottomSlack + 1)
+                if atBottom != now.atBottom {
+                    atBottom = now.atBottom
+                }
+                if following, !now.atBottom, !prependHold.isHolding,
+                   old.followOffsetBucket != 0, now.followOffsetBucket < old.followOffsetBucket,
+                   (Date() >= endGap.resizedUntil || now.farAbove) {
+                    railJumpTask?.cancel()
+                    railJumpTask = nil
+                    following = false
+                }
+            })
             .coordinateSpace(.named("agentChat"))
             // The scroll view's own size is the reading area; the composer's
             // inset is outside it.
@@ -2704,6 +2716,7 @@ private struct AgentChatView: View {
             held: group.isSteps && held.contains(group.id),
             liveThought: group.isSteps && liveThoughtID != nil && group.items.last?.id == liveThoughtID
         )
+            .equatable()
             .sendRippleRow()
             .environment(\.citeMark, markedRow == group.id ? citeMark : nil)
             .environment(\.agentFindMark, findMark(group.id))
@@ -2934,12 +2947,12 @@ private struct AgentChatView: View {
     }
 
     private func measureEnd() {
+        if #available(iOS 18, *) { return }
         endGap.value = endGap.endY - viewport
         let near = endGap.value <= Self.bottomSlack
         if near != atBottom {
             atBottom = near
-            // Without scroll phases, being at the end is all there is to go on.
-            if #unavailable(iOS 18) { following = near }
+            following = near
         }
     }
 
@@ -4287,20 +4300,101 @@ private struct AgentPromptBanner: View {
 /// so leaving the chat and coming back finds it there. The text is also
 /// kept across launches; attachments (already on the computer, or still
 /// going up) last while the app runs.
+private struct AgentScrollEndBucket: Equatable {
+    let atBottom: Bool
+    let atVeryEnd: Bool
+    let farAbove: Bool
+    let followOffsetBucket: Int
+}
+
+private struct AgentScrollEndGeometryModifier: ViewModifier {
+    let following: Bool
+    let bottomSlack: CGFloat
+    let onChange: (AgentScrollEndBucket, AgentScrollEndBucket) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: AgentScrollEndBucket.self) { g in
+                let maxOffset = max(
+                    g.contentSize.height + g.contentInsets.bottom - g.containerSize.height,
+                    -g.contentInsets.top
+                )
+                let dist = maxOffset - g.contentOffset.y
+                let atBottom = dist <= bottomSlack
+                let atVeryEnd = dist <= 2
+                let farAbove = g.containerSize.height > 0 && dist > bottomSlack * 3
+                let bucket = (following && !atBottom) ? Int((g.contentOffset.y / 8).rounded()) : 0
+                return AgentScrollEndBucket(
+                    atBottom: atBottom,
+                    atVeryEnd: atVeryEnd,
+                    farAbove: farAbove,
+                    followOffsetBucket: bucket
+                )
+            } action: { old, now in
+                onChange(old, now)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+private struct LegacyAgentEndGapModifier: ViewModifier {
+    let endGap: AgentChatView.Gap
+    let viewport: CGFloat
+    let bottomSlack: CGFloat
+    @Binding var following: Bool
+    let atBottom: Bool
+    let prependHolding: Bool
+    let onMeasureEnd: () -> Void
+    let onCancelRailJump: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+        } else {
+            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("agentChat")) } action: { frame in
+                let prevTop = endGap.topY
+                let had = endGap.hasFrame
+                endGap.topY = frame.minY
+                endGap.endY = frame.maxY
+                endGap.hasFrame = true
+                onMeasureEnd()
+                let farAboveEnd = viewport > 0 && endGap.value > bottomSlack * 3
+                let pulledUp = had && frame.minY > prevTop + 1 && (Date() >= endGap.resizedUntil || farAboveEnd)
+                if following, !atBottom, pulledUp, !prependHolding {
+                    onCancelRailJump()
+                    following = false
+                }
+            }
+        }
+    }
+}
+
 @MainActor
 enum AgentComposerDrafts {
     /// Per paired computer (MacScope): herdr's pane ids are each computer's own.
     private static let base = "agent.composer.drafts"
     private static var kept: [String: (text: String, attachments: [AgentComposer.Attachment])] = [:]
+    private static var textCache: [String: [String: String]] = [:]
+    private static var dirtyKeys: Set<String> = []
+    private static var flushTask: Task<Void, Never>?
 
-    /// Fast check for information scent in AgentsHomeView tab rows.
+    private static func cachedDict(forKey key: String) -> [String: String] {
+        if let hit = textCache[key] { return hit }
+        let loaded = (UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:]
+        textCache[key] = loaded
+        return loaded
+    }
+
+    /// Fast O(1) check for information scent in AgentsHomeView tab rows.
     static func hasDraft(forScopedPane scopedID: String) -> Bool {
         let (scope, local) = HerdrScope.split(scopedID)
         let mac = scope ?? MacScope.current
         if let draft = kept[MacScope.key(local, mac)] {
             return !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty
         }
-        guard let text = (UserDefaults.standard.dictionary(forKey: MacScope.key(base, mac)) as? [String: String])?[local] else {
+        guard let text = cachedDict(forKey: MacScope.key(base, mac))[local] else {
             return false
         }
         return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -4308,7 +4402,7 @@ enum AgentComposerDrafts {
 
     fileprivate static func load(_ pane: String, mac: String?) -> (text: String, attachments: [AgentComposer.Attachment]) {
         if let draft = kept[MacScope.key(pane, mac)] { return draft }
-        let text = (UserDefaults.standard.dictionary(forKey: MacScope.key(base, mac)) as? [String: String])?[pane] ?? ""
+        let text = cachedDict(forKey: MacScope.key(base, mac))[pane] ?? ""
         return (text, [])
     }
 
@@ -4318,16 +4412,37 @@ enum AgentComposerDrafts {
     }
 
     static func saveText(_ pane: String, _ text: String, mac: String?) {
-        let d = UserDefaults.standard
         let key = MacScope.key(base, mac)
-        var all = (d.dictionary(forKey: key) as? [String: String]) ?? [:]
+        var all = cachedDict(forKey: key)
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard all.removeValue(forKey: pane) != nil else { return }
         } else {
             guard all[pane] != text else { return }
             all[pane] = text
         }
-        d.set(all, forKey: key)
+        textCache[key] = all
+        dirtyKeys.insert(key)
+        flushTask?.cancel()
+        flushTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            flush()
+        }
+    }
+
+    /// Synchronously persists all pending agent composer drafts to `UserDefaults.standard`.
+    static func flush() {
+        flushTask?.cancel()
+        flushTask = nil
+        guard !dirtyKeys.isEmpty else { return }
+        let keys = dirtyKeys
+        dirtyKeys.removeAll(keepingCapacity: true)
+        let d = UserDefaults.standard
+        for key in keys {
+            if let dict = textCache[key] {
+                d.set(dict, forKey: key)
+            }
+        }
     }
 
     /// An upload that ends after the composer has gone lands in the kept draft.
@@ -4889,6 +5004,7 @@ private struct AgentComposer: View {
             } else {
                 AgentComposerDrafts.save(pane.id, text: text, attachments: attachments, mac: mac)
             }
+            AgentComposerDrafts.flush()
         }
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
@@ -5287,6 +5403,7 @@ private struct AgentComposer: View {
         text = before?.text ?? ""
         attachments = before?.attachments ?? []
         AgentComposerDrafts.save(pane.id, text: text, attachments: attachments, mac: mac)
+        AgentComposerDrafts.flush()
     }
 
     /// The agent's own /model and /compact, when it has them: what the
@@ -5410,6 +5527,8 @@ private struct AgentComposer: View {
         text = ""
         TextComposition.clearLeftover(typed) { [text = $text] in text.wrappedValue.isEmpty }
         attachments = []
+        AgentComposerDrafts.save(pane.id, text: "", attachments: [], mac: mac)
+        AgentComposerDrafts.flush()
         let shown = shows ? chat?.send(message) : nil
         if let shown { chat?.flight.claim(shown, text: message) }
         Haptics.notify(.success)

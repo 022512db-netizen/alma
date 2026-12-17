@@ -108,42 +108,44 @@ class AlmaActivity : ComponentActivity() {
                 else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 onDispose {}
             }
-            val base = if (dark) darkColorScheme() else lightColorScheme()
-            // Magpie's tokens in every Material role, so no stock M3 tint
-            // (lavender containers, tonal elevation) shows through.
-            val pop = Theme.P.popover.resolve(dark)
-            val pill = Theme.P.muted.resolve(dark)
-            val scheme = base.copy(
-                primary = Theme.P.primary.resolve(dark),
-                onPrimary = Theme.P.primaryForeground.resolve(dark),
-                primaryContainer = pill,
-                onPrimaryContainer = Theme.P.foreground.resolve(dark),
-                secondary = Theme.P.primary.resolve(dark),
-                onSecondary = Theme.P.primaryForeground.resolve(dark),
-                secondaryContainer = pill,
-                onSecondaryContainer = Theme.P.foreground.resolve(dark),
-                tertiary = Theme.P.primary.resolve(dark),
-                background = Theme.P.background.resolve(dark),
-                surface = Theme.P.background.resolve(dark),
-                onBackground = Theme.P.foreground.resolve(dark),
-                onSurface = Theme.P.foreground.resolve(dark),
-                surfaceVariant = pill,
-                onSurfaceVariant = Theme.P.mutedForeground.resolve(dark),
-                surfaceTint = Theme.P.background.resolve(dark),
-                surfaceBright = pop,
-                surfaceDim = Theme.P.grouped.resolve(dark),
-                surfaceContainerLowest = pop,
-                surfaceContainerLow = pop,
-                surfaceContainer = pop,
-                surfaceContainerHigh = pop,
-                surfaceContainerHighest = pill,
-                inverseSurface = Theme.P.foreground.resolve(dark),
-                inverseOnSurface = Theme.P.background.resolve(dark),
-                outline = Theme.P.border.resolve(dark),
-                outlineVariant = Theme.P.line2.resolve(dark),
-                error = Theme.P.destructive.resolve(dark),
-                scrim = androidx.compose.ui.graphics.Color.Black,
-            )
+            val scheme = remember(dark) {
+                val base = if (dark) darkColorScheme() else lightColorScheme()
+                // Magpie's tokens in every Material role, so no stock M3 tint
+                // (lavender containers, tonal elevation) shows through.
+                val pop = Theme.P.popover.resolve(dark)
+                val pill = Theme.P.muted.resolve(dark)
+                base.copy(
+                    primary = Theme.P.primary.resolve(dark),
+                    onPrimary = Theme.P.primaryForeground.resolve(dark),
+                    primaryContainer = pill,
+                    onPrimaryContainer = Theme.P.foreground.resolve(dark),
+                    secondary = Theme.P.primary.resolve(dark),
+                    onSecondary = Theme.P.primaryForeground.resolve(dark),
+                    secondaryContainer = pill,
+                    onSecondaryContainer = Theme.P.foreground.resolve(dark),
+                    tertiary = Theme.P.primary.resolve(dark),
+                    background = Theme.P.background.resolve(dark),
+                    surface = Theme.P.background.resolve(dark),
+                    onBackground = Theme.P.foreground.resolve(dark),
+                    onSurface = Theme.P.foreground.resolve(dark),
+                    surfaceVariant = pill,
+                    onSurfaceVariant = Theme.P.mutedForeground.resolve(dark),
+                    surfaceTint = Theme.P.background.resolve(dark),
+                    surfaceBright = pop,
+                    surfaceDim = Theme.P.grouped.resolve(dark),
+                    surfaceContainerLowest = pop,
+                    surfaceContainerLow = pop,
+                    surfaceContainer = pop,
+                    surfaceContainerHigh = pop,
+                    surfaceContainerHighest = pill,
+                    inverseSurface = Theme.P.foreground.resolve(dark),
+                    inverseOnSurface = Theme.P.background.resolve(dark),
+                    outline = Theme.P.border.resolve(dark),
+                    outlineVariant = Theme.P.line2.resolve(dark),
+                    error = Theme.P.destructive.resolve(dark),
+                    scrim = androidx.compose.ui.graphics.Color.Black,
+                )
+            }
             val typography = remember {
                 androidx.compose.material3.Typography().let { t ->
                     t.copy(
@@ -181,10 +183,13 @@ class AlmaActivity : ComponentActivity() {
             // Settings → Appearance → Text Size, on top of the phone's own font size.
             val density = androidx.compose.ui.platform.LocalDensity.current
             val textScale = me.yetone.alma.design.TextSizePref.current.scale
+            val scaledDensity = remember(density, textScale) {
+                androidx.compose.ui.unit.Density(density.density, density.fontScale * textScale)
+            }
             CompositionLocalProvider(
                 LocalDark provides dark, LocalReduceMotion provides reduce, me.yetone.alma.support.LocalFold provides fold,
                 androidx.compose.ui.platform.LocalUriHandler provides uris,
-                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * textScale),
+                androidx.compose.ui.platform.LocalDensity provides scaledDensity,
             ) {
                 MaterialTheme(colorScheme = scheme, typography = typography) {
                     // A tap dims what was tapped, as on iOS, instead of

@@ -29,9 +29,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -289,12 +295,32 @@ object TeXProse {
 /** JLaTeXMath drawables, or null where it can't parse the LaTeX. */
 internal object MathImages {
     @Volatile private var ready = false
+    @Volatile private var warmStarted = false
+    private val warmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cache = me.yetone.alma.support.Lru<String, Any>(300)
     private val none = Any()
 
+    fun warm(context: Context) {
+        if (ready || warmStarted) return
+        warmStarted = true
+        val app = context.applicationContext
+        warmScope.launch { ensureInit(app) }
+    }
+
+    private fun ensureInit(app: Context) {
+        if (!ready) synchronized(this) { if (!ready) { JLatexMathAndroid.init(app); ready = true } }
+    }
+
+    private fun cacheKey(latex: String, px: Float, color: Int) = "$px|$color|$latex"
+
+    fun cachedEntry(latex: String, px: Float, color: Int): Pair<Boolean, JLatexMathDrawable?> {
+        val hit = cache.get(cacheKey(latex, px, color)) ?: return false to null
+        return true to (hit as? JLatexMathDrawable)
+    }
+
     fun drawable(context: Context, latex: String, px: Float, color: Int): JLatexMathDrawable? {
-        if (!ready) synchronized(this) { if (!ready) { JLatexMathAndroid.init(context.applicationContext); ready = true } }
-        val key = "$px|$color|$latex"
+        ensureInit(context.applicationContext)
+        val key = cacheKey(latex, px, color)
         val hit = cache.getOrPut(key) {
             runCatching { JLatexMathDrawable.builder(latex.trim()).textSize(px).color(color).align(JLatexMathDrawable.ALIGN_LEFT).build() }.getOrNull() ?: none
         }
@@ -308,15 +334,43 @@ internal object MathImages {
         if (latexes.isEmpty()) return emptyMap()
         val context = LocalContext.current
         val color = LocalContentColor.current.toArgb()
-        return latexes.toSet().associate { latex ->
-            val d = drawable(context, latex, fontPx, color)
-            val w = d?.intrinsicWidth ?: 1
-            val h = d?.intrinsicHeight ?: 1
-            val ph = with(density) { Placeholder(w.toSp(), h.toSp(), PlaceholderVerticalAlign.TextCenter) }
-            inlineId(latex) to InlineTextContent(ph) {
-                if (d == null) Text(latex, fontFamily = Mono, fontSize = 13.sp)
-                else Canvas(Modifier.size(with(density) { w.toDp() }, with(density) { h.toDp() })) {
-                    drawIntoCanvas { d.setBounds(0, 0, w, h); d.draw(it.nativeCanvas) }
+        val unique = remember(latexes) { if (latexes is Set<String>) latexes else latexes.toSet() }
+        val initial = remember(unique, fontPx, color) {
+            val out = LinkedHashMap<String, JLatexMathDrawable?>(unique.size)
+            var allHit = true
+            for (latex in unique) {
+                val (hit, d) = cachedEntry(latex, fontPx, color)
+                if (hit) out[latex] = d else allHit = false
+            }
+            allHit to out
+        }
+        val resolved by produceState(initialValue = initial.second, unique, fontPx, color) {
+            if (initial.first) {
+                value = initial.second
+                return@produceState
+            }
+            warm(context)
+            value = withContext(Dispatchers.Default) {
+                val out = LinkedHashMap<String, JLatexMathDrawable?>(unique.size)
+                for (latex in unique) out[latex] = drawable(context, latex, fontPx, color)
+                out
+            }
+        }
+        return remember(unique, resolved, density, fontPx, color) {
+            unique.associate { latex ->
+                val hasValue = resolved.containsKey(latex)
+                val d = resolved[latex]
+                val w = d?.intrinsicWidth ?: (if (hasValue) 1 else (fontPx * 0.8f).toInt().coerceAtLeast(1))
+                val h = d?.intrinsicHeight ?: (if (hasValue) 1 else fontPx.toInt().coerceAtLeast(1))
+                val ph = with(density) { Placeholder(w.toSp(), h.toSp(), PlaceholderVerticalAlign.TextCenter) }
+                inlineId(latex) to InlineTextContent(ph) {
+                    if (d == null) {
+                        if (hasValue) Text(latex, fontFamily = Mono, fontSize = 13.sp)
+                    } else {
+                        Canvas(Modifier.size(with(density) { w.toDp() }, with(density) { h.toDp() })) {
+                            drawIntoCanvas { d.setBounds(0, 0, w, h); d.draw(it.nativeCanvas) }
+                        }
+                    }
                 }
             }
         }
@@ -330,7 +384,19 @@ fun MathBlockView(latex: String) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val color = Theme.Text.primary
-    val d = remember(latex, color, density.density) { MathImages.drawable(context, latex, with(density) { 19.sp.toPx() }, color.toArgb()) }
+    val px = with(density) { 19.sp.toPx() }
+    val argb = color.toArgb()
+    val cached = remember(latex, px, argb) { MathImages.cachedEntry(latex, px, argb) }
+    val resolved by produceState(initialValue = cached, latex, px, argb) {
+        if (cached.first) {
+            value = cached
+            return@produceState
+        }
+        MathImages.warm(context)
+        val d = withContext(Dispatchers.Default) { MathImages.drawable(context, latex, px, argb) }
+        value = true to d
+    }
+    val d = if (resolved.first) resolved.second else null
     if (d == null) {
         Text(latex, fontFamily = Mono, fontSize = 14.sp, color = Sys.secondaryLabel)
         return

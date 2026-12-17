@@ -68,7 +68,7 @@ fun RootView(app: AppModel) {
             // Settings switches under it and Settings stays where it was.
             if (pairing != null && app.settingsOpen) me.yetone.alma.settings.SettingsView(app) { app.settingsOpen = false }
             Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
-                ReconnectingNote(app, TopChrome.placement())
+                ReconnectingNote(app)
                 LocalRouteNote(app)
                 HerdrClosedNote(app)
                 UpdateNote()
@@ -195,7 +195,7 @@ private val noteExit = slideOutVertically(iosSpring(0.45, 0.8)) { -it } +
  * phone is already working on it. A tap retries now.
  */
 @Composable
-private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
+private fun ReconnectingNote(app: AppModel) {
     var shown by remember { mutableStateOf(false) }
     var awakeDownMs by remember { mutableStateOf(0L) }
     var elapsedSec by remember { mutableStateOf(0) }
@@ -242,6 +242,7 @@ private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
         }
     }
     AnimatedVisibility(shown, enter = noteEnter, exit = noteExit) {
+        val place = TopChrome.placement()
         val connecting = app.status == ConnectionStatus.Connecting
         Row(
             Modifier

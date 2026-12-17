@@ -8,7 +8,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -16,45 +15,51 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.Dp
-import kotlin.math.ceil
-import kotlin.math.max
-import kotlin.math.min
-import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
-import androidx.compose.ui.node.invalidateDraw
-import kotlinx.coroutines.launch
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
 
 /** SwiftUI's `.spring(response:dampingFraction:)`. */
 fun <T> iosSpring(response: Double, damping: Double, visibility: T? = null): FiniteAnimationSpec<T> {
@@ -64,10 +69,14 @@ fun <T> iosSpring(response: Double, damping: Double, visibility: T? = null): Fin
 }
 
 object Motion {
+    /** Crisp touch-down response. */
+    fun <T> press(): FiniteAnimationSpec<T> = iosSpring(0.18, 0.92)
+    /** Direct-manipulation / gesture hand-off spring. */
+    fun <T> interactive(): FiniteAnimationSpec<T> = iosSpring(0.24, 0.86)
     /** Default for state changes: settles fast, no overshoot. */
-    fun <T> snappy(): FiniteAnimationSpec<T> = iosSpring(0.32, 1.0)
+    fun <T> snappy(): FiniteAnimationSpec<T> = iosSpring(0.28, 1.0)
     /** Layout/size changes that should feel weighty but still not bounce. */
-    fun <T> settle(): FiniteAnimationSpec<T> = iosSpring(0.42, 1.0)
+    fun <T> settle(): FiniteAnimationSpec<T> = iosSpring(0.36, 1.0)
     /** Only after a flick or drag hand-off, where momentum is expected. */
     fun <T> bouncy(): FiniteAnimationSpec<T> = iosSpring(0.4, 0.8)
     /** Small stateful confirmations (copy checkmarks, icon morphs), synced with desktop mcSpringPop. */
@@ -105,9 +114,9 @@ object Motion {
         return fadeIn * fadeOut
     }
 
-    val snappyOffset: FiniteAnimationSpec<IntOffset> = iosSpring(0.32, 1.0, IntOffset(1, 1))
-    val snappySize: FiniteAnimationSpec<IntSize> = iosSpring(0.32, 1.0, IntSize(1, 1))
-    val settleSize: FiniteAnimationSpec<IntSize> = iosSpring(0.42, 1.0, IntSize(1, 1))
+    val snappyOffset: FiniteAnimationSpec<IntOffset> = iosSpring(0.28, 1.0, IntOffset(1, 1))
+    val snappySize: FiniteAnimationSpec<IntSize> = iosSpring(0.28, 1.0, IntSize(1, 1))
+    val settleSize: FiniteAnimationSpec<IntSize> = iosSpring(0.36, 1.0, IntSize(1, 1))
     /** `.easeOut(duration:)`. */
     fun <T> easeOut(ms: Int): AnimationSpec<T> = tween(ms, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     /** Entering, leaving, and what the user started: a strong ease-out,
@@ -133,13 +142,40 @@ fun Modifier.pressable(
     onClick: () -> Unit,
 ): Modifier = composed {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
     val reduce = LocalReduceMotion.current
-    val spec: AnimationSpec<Float> = if (reduce) tween(120) else Motion.snappy()
-    val s by animateFloatAsState(if (pressed && !reduce) scale else 1f, spec, label = "press-scale")
-    val a by animateFloatAsState(if (pressed) dim else 1f, spec, label = "press-dim")
+    val s = remember { Animatable(1f) }
+    val a = remember { Animatable(1f) }
+    val scaleNow by rememberUpdatedState(scale)
+    val dimNow by rememberUpdatedState(dim)
+    val reduceNow by rememberUpdatedState(reduce)
+    LaunchedEffect(source) {
+        val pressed = mutableSetOf<androidx.compose.foundation.interaction.PressInteraction.Press>()
+        var down = false
+        source.interactions.collect { i ->
+            when (i) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> pressed += i
+                is androidx.compose.foundation.interaction.PressInteraction.Release -> pressed -= i.press
+                is androidx.compose.foundation.interaction.PressInteraction.Cancel -> pressed -= i.press
+                else -> return@collect
+            }
+            val nextDown = pressed.isNotEmpty()
+            if (nextDown == down) return@collect
+            down = nextDown
+            val red = reduceNow
+            val spec: AnimationSpec<Float> = if (red) tween(120) else if (down) Motion.press() else Motion.snappy()
+            val targetScale = if (down && !red) scaleNow else 1f
+            val targetAlpha = if (down) dimNow else 1f
+            if (s.targetValue != targetScale) launch { s.animateTo(targetScale, spec) }
+            if (a.targetValue != targetAlpha) launch { a.animateTo(targetAlpha, spec) }
+        }
+    }
     this
-        .graphicsLayer { scaleX = s; scaleY = s; alpha = a }
+        .graphicsLayer {
+            val sv = s.value
+            scaleX = sv
+            scaleY = sv
+            alpha = a.value
+        }
         .then(
             if (onLongClick != null) Modifier.combinedClickable(source, null, enabled, onLongClick = onLongClick, onClick = onClick)
             else Modifier.clickable(source, null, enabled, onClick = onClick)
@@ -156,13 +192,30 @@ fun Modifier.pressableRow(enabled: Boolean = true, onLongClick: (() -> Unit)? = 
  */
 fun Modifier.jelly(enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
-    val isPressed by source.collectIsPressedAsState()
-    val pressed = isPressed && !plainEffects // Visual effects off: no wobble
-    val spec: AnimationSpec<Float> = if (pressed) iosSpring(0.18, 0.7) else iosSpring(0.45, 0.45)
-    val sx by animateFloatAsState(if (pressed) 0.97f else 1f, spec, label = "jelly-x")
-    val sy by animateFloatAsState(if (pressed) 0.93f else 1f, spec, label = "jelly-y")
+    val plain = plainEffects
+    val plainNow by rememberUpdatedState(plain)
+    val sx = remember { Animatable(1f) }
+    val sy = remember { Animatable(1f) }
+    LaunchedEffect(source) {
+        val pressed = mutableSetOf<androidx.compose.foundation.interaction.PressInteraction.Press>()
+        var down = false
+        source.interactions.collect { i ->
+            when (i) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> pressed += i
+                is androidx.compose.foundation.interaction.PressInteraction.Release -> pressed -= i.press
+                is androidx.compose.foundation.interaction.PressInteraction.Cancel -> pressed -= i.press
+                else -> return@collect
+            }
+            val nextDown = pressed.isNotEmpty() && !plainNow // Visual effects off: no wobble
+            if (nextDown == down) return@collect
+            down = nextDown
+            val spec: AnimationSpec<Float> = if (down) iosSpring(0.18, 0.7) else iosSpring(0.45, 0.45)
+            launch { sx.animateTo(if (down) 0.97f else 1f, spec) }
+            launch { sy.animateTo(if (down) 0.93f else 1f, spec) }
+        }
+    }
     this
-        .graphicsLayer { scaleX = sx; scaleY = sy; transformOrigin = TransformOrigin(0.5f, 1f) }
+        .graphicsLayer { scaleX = sx.value; scaleY = sy.value; transformOrigin = TransformOrigin(0.5f, 1f) }
         .then(
             if (onLongClick != null) Modifier.combinedClickable(source, null, enabled, onLongClick = onLongClick, onClick = onClick)
             else Modifier.clickable(source, null, enabled, onClick = onClick)
@@ -276,23 +329,26 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
         // (the agents list in a foldable's left panel, keyboard up) the
         // glass was clear and the rows read straight through the search
         // field (X: @Orz_C). Where it does draw, its opaque backdrop hides it.
-        state != null && !unsourced -> clipped.background(plain).hazeEffect(
-            state,
-            HazeStyle(
-                // Where nothing was drawn behind (a chip inside the scrolling
-                // source itself), blend over the page, not the bare tint:
-                // the agents chips came out (24,26,29) against iOS (30,33,38).
-                backgroundColor = if (dark) Theme.Surface.background else base,
-                // Light toolbar glass sits over the bar's scroll-edge wash on iOS, so
-                // it reads pure white (255) with a bubble or text scrolled under;
-                // Haze samples the content beneath that wash, so it must hide it.
-                tints = listOf(HazeTint(tint ?: base.copy(alpha = if (dark) (if (toolbar) 0.82f else 0.62f) else if (toolbar) 0.95f else 0.55f))),
-                // Light glass on iOS 26 barely blurs: text scrolled under the
-                // working bar still reads, its strokes at ~219 over a ~250 pane.
-                blurRadius = if (dark) 22.dp else 3.dp,
-                noiseFactor = 0f,
-            ),
-        )
+        state != null && !unsourced -> {
+            val bg = if (dark) Theme.Surface.background else base
+            val style = remember(bg, tint, base, dark, toolbar) {
+                HazeStyle(
+                    // Where nothing was drawn behind (a chip inside the scrolling
+                    // source itself), blend over the page, not the bare tint:
+                    // the agents chips came out (24,26,29) against iOS (30,33,38).
+                    backgroundColor = bg,
+                    // Light toolbar glass sits over the bar's scroll-edge wash on iOS, so
+                    // it reads pure white (255) with a bubble or text scrolled under;
+                    // Haze samples the content beneath that wash, so it must hide it.
+                    tints = listOf(HazeTint(tint ?: base.copy(alpha = if (dark) (if (toolbar) 0.82f else 0.62f) else if (toolbar) 0.95f else 0.55f))),
+                    // Light glass on iOS 26 barely blurs: text scrolled under the
+                    // working bar still reads, its strokes at ~219 over a ~250 pane.
+                    blurRadius = if (dark) 22.dp else 3.dp,
+                    noiseFactor = 0f,
+                )
+            }
+            clipped.background(plain).hazeEffect(state, style)
+        }
         else -> clipped.background(plain)
     }.then(
         // The rim: toolbar glass's reads (63,72,93) across its middle; content
@@ -307,9 +363,7 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
         )
         else if (dark) Modifier.border(
             1.dp,
-            Brush.verticalGradient(
-                if (toolbar) listOf(Color(0xFF3A3A41), Color(0xFF333339)) else listOf(Color(0xFF333339), Color(0xFF2C2C32)),
-            ),
+            if (toolbar) DarkToolbarRim else DarkContentRim,
             shape,
         )
         // A near-black tinted glass lifts by ~10% white (measured: the
@@ -321,6 +375,16 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     )
 }
 
+private val DarkToolbarRim = Brush.verticalGradient(listOf(Color(0xFF3A3A41), Color(0xFF333339)))
+private val DarkContentRim = Brush.verticalGradient(listOf(Color(0xFF333339), Color(0xFF2C2C32)))
+private val BackdropGlassStyle = HazeStyle(
+    backgroundColor = Color.Black,
+    // The lightbox's chrome over its black ground: iOS reads (19,19,19).
+    tints = listOf(HazeTint(Color.White.copy(alpha = 0.075f))),
+    blurRadius = 16.dp,
+    noiseFactor = 0f,
+)
+
 /**
  * Glass over arbitrary content (the image viewer's buttons): like iOS 26's
  * glass it takes its colour from what is behind it, so over a bright image it
@@ -328,34 +392,145 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
  * the black backdrop it stays dark.
  */
 fun Modifier.backdropGlass(shape: Shape, state: HazeState): Modifier =
-    this.softShadow(shape, 0.04f).clip(shape).hazeEffect(
-        state,
-        HazeStyle(
-            backgroundColor = Color.Black,
-            // The lightbox's chrome over its black ground: iOS reads (19,19,19).
-            tints = listOf(HazeTint(Color.White.copy(alpha = 0.075f))),
-            blurRadius = 16.dp,
-            noiseFactor = 0f,
-        ),
-    )
+    this.softShadow(shape, 0.04f).clip(shape).hazeEffect(state, BackdropGlassStyle)
+
+/**
+ * Outer shadow around [shape] pre-rendered once per (size, shape, color, radius, dy)
+ * into an offscreen bitmap and clipped strictly outside [shape] (PM-313).
+ */
+internal fun Modifier.cachedOuterShadow(shape: Shape, color: Color, radius: Dp, dy: Dp): Modifier =
+    if (color.alpha <= 0f) this else this then CachedOuterShadowElement(shape, color, radius, dy)
+
+private data class CachedOuterShadowElement(
+    val shape: Shape,
+    val color: Color,
+    val radius: Dp,
+    val dy: Dp,
+) : ModifierNodeElement<CachedOuterShadowNode>() {
+    override fun create(): CachedOuterShadowNode = CachedOuterShadowNode(shape, color, radius, dy)
+    override fun update(node: CachedOuterShadowNode) {
+        node.update(shape, color, radius, dy)
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "cachedOuterShadow"
+        properties["shape"] = shape
+        properties["color"] = color
+        properties["radius"] = radius
+        properties["dy"] = dy
+    }
+}
+
+private class CachedOuterShadowNode(
+    private var shape: Shape,
+    private var color: Color,
+    private var radius: Dp,
+    private var dy: Dp,
+) : Modifier.Node(), DrawModifierNode {
+    private var cachedImage: ImageBitmap? = null
+    private var cachedOffset: IntOffset = IntOffset.Zero
+    private var cachedDstSize: IntSize = IntSize.Zero
+    private var cachedSize: Size = Size.Unspecified
+    private var cachedLayoutDirection: LayoutDirection? = null
+    private var cachedDensity: Float = Float.NaN
+    private var dirty: Boolean = true
+
+    fun update(shape: Shape, color: Color, radius: Dp, dy: Dp) {
+        if (this.shape != shape || this.color != color || this.radius != radius || this.dy != dy) {
+            this.shape = shape
+            this.color = color
+            this.radius = radius
+            this.dy = dy
+            dirty = true
+            invalidateDraw()
+        }
+    }
+
+    override fun onDetach() {
+        cachedImage = null
+        cachedSize = Size.Unspecified
+        dirty = true
+    }
+
+    override fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.draw() {
+        val w = size.width
+        val h = size.height
+        if (w > 0f && h > 0f && color.alpha > 0f) {
+            if (dirty || cachedImage == null || cachedSize != size || cachedLayoutDirection != layoutDirection || cachedDensity != density) {
+                rebuildCache(this)
+            }
+            cachedImage?.let { img ->
+                drawImage(
+                    image = img,
+                    dstOffset = cachedOffset,
+                    dstSize = cachedDstSize,
+                    filterQuality = FilterQuality.Low,
+                )
+            }
+        }
+        drawContent()
+    }
+
+    private fun rebuildCache(scope: androidx.compose.ui.graphics.drawscope.ContentDrawScope) {
+        val size = scope.size
+        val w = size.width
+        val h = size.height
+        val radiusPx = with(scope) { radius.toPx() }.coerceAtLeast(0.5f)
+        val dyPx = with(scope) { dy.toPx() }
+        val padX = ceil(radiusPx * 2f + 2f).toInt().coerceAtLeast(2)
+        val padTop = ceil(radiusPx * 2f + max(0f, -dyPx) + 2f).toInt().coerceAtLeast(2)
+        val padBottom = ceil(radiusPx * 2f + max(0f, dyPx) + 2f).toInt().coerceAtLeast(2)
+        val fullW = ceil(w).toInt() + padX * 2
+        val fullH = ceil(h).toInt() + padTop + padBottom
+        val baseScale = if (radiusPx >= 24f) 0.5f else 1f
+        val maxDim = max(fullW, fullH)
+        val scale = if (maxDim * baseScale > 2048f) 2048f / maxDim else baseScale
+        val bmpW = max(1, ceil(fullW * scale).toInt())
+        val bmpH = max(1, ceil(fullH * scale).toInt())
+        val scaleX = bmpW.toFloat() / fullW.toFloat()
+        val scaleY = bmpH.toFloat() / fullH.toFloat()
+
+        val outline = shape.createOutline(size, scope.layoutDirection, scope)
+        val composePath = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
+        val androidPath = android.graphics.Path(composePath.asAndroidPath())
+        val matrix = android.graphics.Matrix().apply {
+            postTranslate(padX.toFloat(), padTop.toFloat())
+            postScale(scaleX, scaleY)
+        }
+        androidPath.transform(matrix)
+
+        val bitmap = android.graphics.Bitmap.createBitmap(bmpW, bmpH, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val scaledRadius = (radiusPx * ((scaleX + scaleY) * 0.5f)).coerceAtLeast(0.5f)
+        val shadowArgb = color.toArgb()
+        val shadowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = shadowArgb
+            maskFilter = android.graphics.BlurMaskFilter(scaledRadius, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        canvas.save()
+        canvas.translate(0f, dyPx * scaleY)
+        canvas.drawPath(androidPath, shadowPaint)
+        canvas.restore()
+
+        // Strictly outside the shape: under translucent glass the shadow would
+        // grey the fill (PM-313).
+        val clearPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+        }
+        canvas.drawPath(androidPath, clearPaint)
+
+        cachedImage = bitmap.asImageBitmap()
+        cachedOffset = IntOffset(-padX, -padTop)
+        cachedDstSize = IntSize(fullW, fullH)
+        cachedSize = size
+        cachedLayoutDirection = scope.layoutDirection
+        cachedDensity = scope.density
+        dirty = false
+    }
+}
 
 /** A blurred, slightly lowered shadow the shape of `shape` (iOS glass lift). */
 fun Modifier.softShadow(shape: Shape, alpha: Float, radius: androidx.compose.ui.unit.Dp = 12.dp, dy: androidx.compose.ui.unit.Dp = 2.dp): Modifier =
-    if (alpha <= 0f) this else this.drawBehind {
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val path = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.TRANSPARENT
-            setShadowLayer(radius.toPx(), 0f, dy.toPx(), android.graphics.Color.argb((alpha * 255).toInt(), 0, 0, 0))
-        }
-        // Only outside the shape: under translucent glass the shadow would
-        // grey the fill (agents chips read 247 for iOS's 253).
-        val canvas = drawContext.canvas.nativeCanvas
-        canvas.save()
-        canvas.clipOutPath(path.asAndroidPath())
-        canvas.drawPath(path.asAndroidPath(), paint)
-        canvas.restore()
-    }
+    if (alpha <= 0f) this else cachedOuterShadow(shape, Color(0f, 0f, 0f, alpha.coerceIn(0f, 1f)), radius, dy)
 
 /**
  * The press look of every `clickable` that names no indication of its own:

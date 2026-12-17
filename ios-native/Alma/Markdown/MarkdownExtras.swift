@@ -298,6 +298,24 @@ enum Script {
 /// LaTeX drawn by SwiftMath. Inline math travels through MarkdownUI as an
 /// inline image (`alma-math:` + the LaTeX, base64url); a template image, so
 /// it takes the text colour in light and dark alike.
+private actor MathRasterizer {
+    static let shared = MathRasterizer()
+
+    func render(latex: String, size: CGFloat, display: Bool) -> UIImage? {
+        let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let math = MTMathImage(
+            latex: trimmed,
+            fontSize: size,
+            textColor: .black,
+            labelMode: display ? .display : .text,
+            textAlignment: .left
+        )
+        let (error, image) = math.asImage()
+        return error == nil ? image?.withRenderingMode(.alwaysTemplate) : nil
+    }
+}
+
 @MainActor
 enum MathImages {
     private final class Box { let image: UIImage?; init(_ i: UIImage?) { image = i } }
@@ -317,14 +335,70 @@ enum MathImages {
         return Data(base64Encoded: b64).flatMap { String(data: $0, encoding: .utf8) }
     }
 
-    /// The formula as a template image, or nil when SwiftMath can't parse it.
+    nonisolated static func cacheKey(_ latex: String, size: CGFloat, display: Bool) -> String {
+        "\(display ? "d" : "i")\(size)|\(latex)"
+    }
+
+    /// Synchronous cache lookup only (0ms on hit; nil on miss).
+    static func cached(_ latex: String, size: CGFloat, display: Bool) -> UIImage?? {
+        guard let hit = cache.object(forKey: cacheKey(latex, size: size, display: display) as NSString) else {
+            return nil
+        }
+        return .some(hit.image)
+    }
+
+    /// Heuristic for incomplete streaming LaTeX (unbalanced braces, trailing
+    /// backslash, or unclosed `\begin{...}` environment) so we avoid futile
+    /// rasterization on partial tokens.
+    nonisolated static func looksUnclosed(_ latex: String) -> Bool {
+        let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        var depth = 0
+        var escaped = false
+        for ch in trimmed {
+            if escaped {
+                escaped = false
+                continue
+            }
+            if ch == "\\" {
+                escaped = true
+            } else if ch == "{" {
+                depth += 1
+            } else if ch == "}" {
+                depth -= 1
+                if depth < 0 { return true }
+            }
+        }
+        if escaped || depth != 0 { return true }
+        if trimmed.contains("\\begin{") {
+            let begins = trimmed.components(separatedBy: "\\begin{").count - 1
+            let ends = trimmed.components(separatedBy: "\\end{").count - 1
+            if begins > ends { return true }
+        }
+        return false
+    }
+
+    /// Synchronous rasterizer kept for tests and direct callers.
     static func image(_ latex: String, size: CGFloat, display: Bool) -> UIImage? {
-        let key = "\(display ? "d" : "i")\(size)|\(latex)" as NSString
+        let key = cacheKey(latex, size: size, display: display) as NSString
         if let hit = cache.object(forKey: key) { return hit.image }
         let math = MTMathImage(latex: latex.trimmingCharacters(in: .whitespacesAndNewlines), fontSize: size, textColor: .black,
                                labelMode: display ? .display : .text, textAlignment: .left)
         let (error, image) = math.asImage()
         let result = error == nil ? image?.withRenderingMode(.alwaysTemplate) : nil
+        cache.setObject(Box(result), forKey: key)
+        return result
+    }
+
+    /// Asynchronous off-MainActor rasterizer with MainActor cache population.
+    static func renderAsync(_ latex: String, size: CGFloat, display: Bool) async -> UIImage? {
+        let keyStr = cacheKey(latex, size: size, display: display)
+        let key = keyStr as NSString
+        if let hit = cache.object(forKey: key) { return hit.image }
+        let result = await Task.detached(priority: .userInitiated) {
+            await MathRasterizer.shared.render(latex: latex, size: size, display: display)
+        }.value
+        guard !Task.isCancelled else { return result }
         cache.setObject(Box(result), forKey: key)
         return result
     }
@@ -336,13 +410,27 @@ enum MathImages {
 struct MathInlineBlockView: View {
     let latex: String
     var fontSize: CGFloat = 17
+    @State private var renderedKey = ""
+    @State private var renderedImage: UIImage?
 
     var body: some View {
-        if let image = MathImages.image(latex, size: fontSize, display: false) {
-            Image(uiImage: image)
-                .accessibilityLabel(latex)
-        } else {
-            Text(latex).font(.code).foregroundStyle(.secondary)
+        let key = MathImages.cacheKey(latex, size: fontSize, display: false)
+        let hit = MathImages.cached(latex, size: fontSize, display: false)
+        let image: UIImage? = if let hit { hit } else if renderedKey == key { renderedImage } else { nil }
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .accessibilityLabel(latex)
+            } else {
+                Text(latex).font(.code).foregroundStyle(.secondary)
+            }
+        }
+        .task(id: key) {
+            guard hit == nil, !MathImages.looksUnclosed(latex) else { return }
+            let img = await MathImages.renderAsync(latex, size: fontSize, display: false)
+            guard !Task.isCancelled else { return }
+            renderedKey = key
+            renderedImage = img
         }
     }
 }
@@ -351,19 +439,35 @@ struct MathInlineBlockView: View {
 /// the column. LaTeX SwiftMath can't parse shows as its source.
 struct MathBlockView: View {
     let latex: String
+    var streaming = false
+    @State private var renderedKey = ""
+    @State private var renderedImage: UIImage?
 
     var body: some View {
-        if let image = MathImages.image(latex, size: 19, display: true) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                Image(uiImage: image)
-                    .foregroundStyle(Theme.Text.primary)
-                    .padding(.vertical, 4)
+        let key = MathImages.cacheKey(latex, size: 19, display: true)
+        let hit = MathImages.cached(latex, size: 19, display: true)
+        let image: UIImage? = if let hit { hit } else if renderedKey == key { renderedImage } else { nil }
+        Group {
+            if let image {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Image(uiImage: image)
+                        .foregroundStyle(Theme.Text.primary)
+                        .padding(.vertical, 4)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel(latex)
+            } else {
+                Text(latex).font(.code).foregroundStyle(.secondary).textSelection(.enabled)
             }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel(latex)
-        } else {
-            Text(latex).font(.code).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+        .task(id: "\(streaming ? "s" : "f")|\(key)") {
+            guard hit == nil else { return }
+            if streaming && MathImages.looksUnclosed(latex) { return }
+            let img = await MathImages.renderAsync(latex, size: 19, display: true)
+            guard !Task.isCancelled else { return }
+            renderedKey = key
+            renderedImage = img
         }
     }
 }

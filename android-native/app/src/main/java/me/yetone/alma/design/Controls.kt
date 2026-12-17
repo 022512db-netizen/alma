@@ -4,7 +4,7 @@
 package me.yetone.alma.design
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -67,15 +68,16 @@ fun <T> SegmentedPicker(
     val index = options.indexOf(selection)
     var width by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val segment = with(density) { ((width - 4.dp.roundToPx()).coerceAtLeast(0) / options.size.coerceAtLeast(1)).toDp() }
-    val x by animateDpAsState(segment * index.coerceAtLeast(0), Motion.snappy(), label = "seg")
+    val segmentPx = ((width - with(density) { 4.dp.roundToPx() }).coerceAtLeast(0) / options.size.coerceAtLeast(1)).toFloat()
+    val segment = with(density) { segmentPx.toDp() }
+    val xState = animateFloatAsState(segmentPx * index.coerceAtLeast(0), Motion.snappy(), label = "seg")
     val dark = LocalDark.current
     Box(
         modifier.fillMaxWidth().height(31.dp).clip(CircleShape).background(Theme.Palette.secondary)
             .onSizeChanged { width = it.width }.padding(2.dp),
     ) {
         if (index >= 0) Box(
-            Modifier.offset(x = x).width(segment).fillMaxHeight()
+            Modifier.graphicsLayer { translationX = xState.value }.width(segment).fillMaxHeight()
                 .lift(if (dark) 0.dp else 3.dp, CircleShape)
                 .clip(CircleShape).background(if (dark) Theme.P.pillHover.dark else Color.White),
         )

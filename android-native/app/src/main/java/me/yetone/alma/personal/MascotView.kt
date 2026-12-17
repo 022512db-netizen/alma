@@ -15,6 +15,7 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,8 +23,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
@@ -159,6 +164,8 @@ private class MascotClient(
     private val mood: () -> MascotMood?,
     /** Whether she holds still (visual effects off). */
     private val still: () -> Boolean,
+    /** Whether the host layer/activity is paused or covered. */
+    private val paused: () -> Boolean,
     /** The page's renderer died: this WebView is unusable, build a new one. */
     private val onGone: () -> Unit,
 ) : WebViewClient() {
@@ -169,9 +176,10 @@ private class MascotClient(
      * now that the page is here.
      */
     override fun onPageFinished(view: WebView, url: String?) {
-        // Holding still too: a reload keeps the URL it was first built with.
+        // Holding still and pause state too: a reload keeps the URL it was first built with.
         val s = still()
-        view.evaluateJavascript("window.__still=$s;window.alma&&window.alma.still($s)", null)
+        val p = paused()
+        view.evaluateJavascript("window.__still=$s;window.__paused=$p;window.alma&&window.alma.still($s);window.alma&&window.alma.setPaused&&window.alma.setPaused($p)", null)
         val m = mood() ?: return
         view.evaluateJavascript("window.__mood='${m.raw}';window.alma&&window.alma.setMood('${m.raw}')", null)
     }
@@ -223,11 +231,30 @@ fun MascotView(
      *  of drawing a frame every display refresh while she is on screen. */
     still: Boolean = false,
 ) {
+    val layerActive = me.yetone.alma.design.LocalLayerActive.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> resumed = true
+                Lifecycle.Event.ON_PAUSE -> resumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val paused = !layerActive || !resumed
+
     // What the page was last told, so a recomposition sends only changes.
     // Bumped when the renderer dies: a fresh WebView replaces the dead one.
     var generation by remember { mutableIntStateOf(0) }
     key(generation) {
-    val sent = remember { arrayOf<Any?>(null, pulse, still) }
+    // [0]=mood, [1]=pulse, [2]=still, [3]=paused, [4]=lastPulseMs
+    val sent = remember { arrayOf<Any?>(null, pulse, still, paused, 0L) }
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -242,14 +269,16 @@ fun MascotView(
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
-                webViewClient = MascotClient(ctx, { sent[0] as? MascotMood }, { sent[2] == true }, { generation++ })
+                webViewClient = MascotClient(ctx, { sent[0] as? MascotMood }, { sent[2] == true }, { sent[3] == true }, { generation++ })
                 // Each time she is put back on screen (a list row reused, a
                 // page popped back to), make sure her frame loop runs: the
                 // WebView can leave requestAnimationFrame stopped after it
                 // leaves and rejoins a window.
                 addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
                     override fun onViewAttachedToWindow(v: android.view.View) {
-                        (v as WebView).evaluateJavascript("window.alma&&window.alma.kick&&window.alma.kick()", null)
+                        if (sent[3] != true) {
+                            (v as WebView).evaluateJavascript("window.alma&&window.alma.kick&&window.alma.kick()", null)
+                        }
                     }
                     override fun onViewDetachedFromWindow(v: android.view.View) {}
                 })
@@ -260,6 +289,11 @@ fun MascotView(
             }
         },
         update = { web ->
+            if (sent[3] != paused) {
+                sent[3] = paused
+                val kick = if (!paused) ";window.alma&&window.alma.kick&&window.alma.kick()" else ""
+                web.evaluateJavascript("window.__paused=$paused;window.alma&&window.alma.setPaused&&window.alma.setPaused($paused)$kick", null)
+            }
             if (sent[2] != still) {
                 sent[2] = still
                 web.evaluateJavascript("window.__still=$still;window.alma&&window.alma.still($still)", null)
@@ -272,7 +306,12 @@ fun MascotView(
             }
             if (sent[1] != pulse) {
                 sent[1] = pulse
-                web.evaluateJavascript("window.alma&&window.alma.pulse()", null)
+                val nowMs = android.os.SystemClock.uptimeMillis()
+                val lastMs = sent[4] as Long
+                if (!paused && nowMs - lastMs >= 140L) {
+                    sent[4] = nowMs
+                    web.evaluateJavascript("window.alma&&window.alma.pulse()", null)
+                }
             }
         },
         onRelease = { it.destroy() },
@@ -337,13 +376,22 @@ fun MascotBadge(
         (lastReply?.parts?.any { it.kind == PartKind.Tool && it.state == "approval-requested" } ?: false)
 
     val tick = model?.streamTick ?: 0
+    var lastFeelScanMs by remember(model) { mutableLongStateOf(0L) }
     LaunchedEffect(model, tick) {
         val m = model
         val lastIsText = lastReply?.parts?.lastOrNull()?.kind == PartKind.Text
-        if (m == null || !m.isGenerating || !lastIsText) { talking = false; return@LaunchedEffect }
+        if (m == null || !m.isGenerating || !lastIsText) {
+            talking = false
+            lastFeelScanMs = 0L
+            return@LaunchedEffect
+        }
         talking = true
-        // What she is saying shows on her face while she says it.
-        MascotCue.feeling(replyText().takeLast(160))?.let { show(it, 3.0) }
+        // What she is saying shows on her face while she says it (throttled ~1 Hz).
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        if (nowMs - lastFeelScanMs >= 1000L) {
+            lastFeelScanMs = nowMs
+            MascotCue.feeling(replyText().takeLast(160))?.let { show(it, 3.0) }
+        }
         delay(700)
         talking = false
     }
@@ -439,8 +487,9 @@ fun MascotBadge(
             onPat()
         }
     } else null
-    val patMod = if (pat == null) Modifier else Modifier.pointerInput(pat) {
-        detectTapGestures(onDoubleTap = { pat() })
+    val latestPat by rememberUpdatedState(pat)
+    val patMod = if (pat == null) Modifier else Modifier.pointerInput(Unit) {
+        detectTapGestures(onDoubleTap = { latestPat?.invoke() })
     }
     Box(
         Modifier.size(size).then(patMod).clearAndSetSemantics {

@@ -17,7 +17,7 @@ enum LineDiff {
     }
 
     /// One row of a rendered diff: a line, or a folded run of unchanged lines.
-    enum Row: Identifiable, Equatable {
+    enum Row: Identifiable, Sendable, Equatable {
         case line(Line)
         case gap(id: Int, count: Int)
 

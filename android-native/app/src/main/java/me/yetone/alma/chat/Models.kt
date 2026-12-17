@@ -4,12 +4,15 @@
 
 package me.yetone.alma.chat
 
+import androidx.compose.runtime.Immutable
 import me.yetone.alma.support.Iso
 import me.yetone.alma.support.JsonValue
 import java.time.Instant
 
+@Immutable
 data class ThreadGroup(val id: String, val name: String)
 
+@Immutable
 data class ChatThread(
     val id: String,
     val title: String,
@@ -99,6 +102,7 @@ data class ChatThread(
 }
 
 /** A thread label from GET /api/thread-labels (the GTD sidebar's Labels). */
+@Immutable
 data class ThreadLabel(val id: String, val name: String, val color: String, val sortOrder: Int) {
     companion object {
         fun from(json: JsonValue?): ThreadLabel? {
@@ -109,6 +113,7 @@ data class ThreadLabel(val id: String, val name: String, val color: String, val 
 }
 
 /** A workspace row from GET /api/workspaces. */
+@Immutable
 data class Workspace(
     val id: String,
     val name: String,
@@ -168,8 +173,10 @@ enum class MessageRole(val raw: String) {
     }
 }
 
+@Immutable
 data class StreamingOutput(val stdout: String = "", val stderr: String = "")
 
+@Immutable
 sealed class PartKind {
     data object Text : PartKind()
     data object Reasoning : PartKind()
@@ -180,6 +187,7 @@ sealed class PartKind {
 }
 
 /** One UIMessage part. */
+@Immutable
 data class Part(
     val index: Int = 0,
     val kind: PartKind,
@@ -249,6 +257,7 @@ data class Part(
     }
 }
 
+@Immutable
 data class MessageMetadata(val raw: JsonValue = JsonValue.Obj(emptyMap())) {
     val slotId: String? get() = raw["slotId"]?.string
     val depth: Int? get() = raw["depth"]?.int
@@ -284,6 +293,7 @@ data class MessageMetadata(val raw: JsonValue = JsonValue.Obj(emptyMap())) {
  * stores it in `metadata.replyTo` (shared/lib/messageReply.ts). The excerpt is
  * a snapshot: the original may since have been compacted away.
  */
+@Immutable
 data class ReplyTo(val messageId: String, val threadId: String, val role: MessageRole, val excerpt: String) {
     val json: JsonValue
         get() = JsonValue.of("messageId" to messageId, "threadId" to threadId, "role" to if (role == MessageRole.User) "user" else "assistant", "excerpt" to excerpt)
@@ -314,6 +324,7 @@ data class ReplyTo(val messageId: String, val threadId: String, val role: Messag
  * One emoji the user put on a message: `metadata.reactions` on the Mac
  * (shared/lib/messageReactions.ts holds the rules both sides follow).
  */
+@Immutable
 data class MessageReaction(val emoji: String, val reactedAt: String) {
     val json: JsonValue get() = JsonValue.of("emoji" to emoji, "reactedAt" to reactedAt)
 
@@ -333,8 +344,10 @@ data class MessageReaction(val emoji: String, val reactedAt: String) {
     }
 }
 
+@Immutable
 data class FileAttachment(val mediaType: String, val dataURL: String, val filename: String)
 
+@Immutable
 data class ChatMessage(
     val id: String,
     val threadId: String,
@@ -480,6 +493,7 @@ data class ChatMessage(
     }
 }
 
+@Immutable
 data class ModelInfo(
     val providerId: String,
     val providerName: String,

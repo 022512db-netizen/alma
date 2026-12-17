@@ -60,6 +60,7 @@ internal class TouchRipples {
     /** The last point the finger pressed (dp), while it is down. */
     private var finger: Offset? = null
     private var lastNanos = 0L
+    private var lastPublishNanos = 0L
     private var owed = 0.0
     private var peak = 0f
 
@@ -91,7 +92,7 @@ internal class TouchRipples {
     fun slide(to: Offset) {
         finger?.let { press(it, to) }
         finger = to
-        if (!moving && cols > 0) { moving = true; lastNanos = 0L; owed = 0.0; wakes++ }
+        if (!moving && cols > 0) { moving = true; lastNanos = 0L; lastPublishNanos = 0L; owed = 0.0; wakes++ }
     }
 
     fun lift() { finger = null }
@@ -126,8 +127,14 @@ internal class TouchRipples {
         owed += if (lastNanos == 0L) STEP else min(0.05, (nanos - lastNanos) / 1e9)
         lastNanos = nanos
         var steps = 0
-        while (owed >= STEP && steps < 6) { step(); owed -= STEP; steps++ }
-        if (finger == null && peak < 0.004f) calm() else publish()
+        while (owed >= STEP && steps < 2) { step(); owed -= STEP; steps++ }
+        if (owed > STEP * 2) owed = STEP * 2
+        if (finger == null && peak < 0.004f) {
+            calm()
+        } else if (lastPublishNanos == 0L || nanos - lastPublishNanos >= PUBLISH_INTERVAL_NANOS) {
+            lastPublishNanos = nanos
+            publish()
+        }
     }
 
     /** One step of the wave equation, the border held still. */
@@ -171,6 +178,7 @@ internal class TouchRipples {
     private fun calm() {
         height.fill(0f); before.fill(0f); after.fill(0f)
         peak = 0f
+        lastPublishNanos = 0L
         moving = false
         frame++
     }
@@ -178,8 +186,9 @@ internal class TouchRipples {
     companion object {
         // Keep in step with TouchRipple.swift and TouchRipple.metal.
         const val CELL = 6f          // dp per cell of water
-        const val RATE = 120f        // steps a second
-        const val STEP = 1.0 / 120
+        const val RATE = 60f         // steps a second
+        const val STEP = 1.0 / 60
+        private const val PUBLISH_INTERVAL_NANOS = 33_333_333L
         const val SPEED = 130f       // dp/s a swell runs
         const val DAMPING = 1.4f     // how fast the water calms, per second
         const val RADIUS = 12f       // dp, the finger's width in the water

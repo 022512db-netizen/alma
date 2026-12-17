@@ -29,10 +29,21 @@ struct ProgressiveBlur: UIViewRepresentable {
 }
 
 final class ProgressiveBlurView: UIVisualEffectView {
+    private final class MaskBox {
+        let image: CGImage
+        init(_ image: CGImage) { self.image = image }
+    }
+    private static let maskCache: NSCache<NSString, MaskBox> = {
+        let c = NSCache<NSString, MaskBox>()
+        c.countLimit = 32
+        return c
+    }()
+
     var radius: CGFloat
     var ramp: CGFloat
     private var maskedFor: CGSize = .zero
     private var appliedRadius: CGFloat = -1
+    private var appliedRamp: CGFloat = -1
 
     init(radius: CGFloat, ramp: CGFloat) {
         self.radius = radius
@@ -57,9 +68,10 @@ final class ProgressiveBlurView: UIVisualEffectView {
         // The effect view re-adds its tint on trait changes; keep it gone.
         for view in subviews.dropFirst() { view.alpha = 0 }
         guard bounds.width > 0, bounds.height > 0 else { return }
-        guard bounds.size != maskedFor || radius != appliedRadius else { return }
+        guard bounds.size != maskedFor || radius != appliedRadius || ramp != appliedRamp else { return }
         maskedFor = bounds.size
         appliedRadius = radius
+        appliedRamp = ramp
         guard let filter = Self.variableBlur(), let backdrop = subviews.first else {
             // No variable blur on this OS: no blur rather than a grey slab.
             effect = nil
@@ -84,6 +96,8 @@ final class ProgressiveBlurView: UIVisualEffectView {
     /// points, opaque below.
     private static func mask(height: CGFloat, ramp: CGFloat) -> CGImage? {
         let rows = max(2, Int(height.rounded(.up)))
+        let key = "\(rows)|\(Int(ramp.rounded()))" as NSString
+        if let hit = maskCache.object(forKey: key) { return hit.image }
         let size = CGSize(width: 1, height: rows)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -96,6 +110,10 @@ final class ProgressiveBlurView: UIVisualEffectView {
                 ctx.fill(CGRect(x: 0, y: CGFloat(y), width: 1, height: 1))
             }
         }
-        return image.cgImage
+        if let cg = image.cgImage {
+            maskCache.setObject(MaskBox(cg), forKey: key)
+            return cg
+        }
+        return nil
     }
 }

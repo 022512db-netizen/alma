@@ -77,6 +77,8 @@ struct MascotView: UIViewRepresentable {
     /// Visual effects off: she holds still between changes of mood instead
     /// of drawing a frame every display refresh while she is on screen.
     var still: Bool = false
+    /// Pauses the embedded WebGL loop while offscreen or occluded.
+    var paused: Bool = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -98,19 +100,23 @@ struct MascotView: UIViewRepresentable {
         web.navigationDelegate = context.coordinator
         context.coordinator.web = web
         context.coordinator.still = still
+        context.coordinator.paused = paused
         context.coordinator.apply(mood: mood, pulse: pulse)
         return web
     }
 
     func updateUIView(_ web: WKWebView, context: Context) {
-        context.coordinator.apply(mood: mood, pulse: pulse, still: still)
+        context.coordinator.apply(mood: mood, pulse: pulse, still: still, paused: paused)
     }
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         weak var web: WKWebView?
         private var mood: MascotMood?
         private var pulse = 0
+        private var lastPulseAt: TimeInterval = 0
+        private static let pulseThrottle: TimeInterval = 0.14
         var still = false
+        var paused = false
 
         /// A mood sent while the page was still loading went to the blank
         /// page before it (its window is replaced when the page commits), so
@@ -119,7 +125,7 @@ struct MascotView: UIViewRepresentable {
         /// Same for holding still: a reload keeps the URL it was first
         /// built with, not the switch as it is now.
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            var js = "window.__still=\(still);window.alma&&window.alma.still(\(still));"
+            var js = "window.__still=\(still);window.alma&&window.alma.still(\(still));window.__paused=\(paused);window.alma&&window.alma.setPaused&&window.alma.setPaused(\(paused));"
             if let mood { js += "window.__mood='\(mood.rawValue)';window.alma&&window.alma.setMood('\(mood.rawValue)')" }
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
@@ -131,11 +137,15 @@ struct MascotView: UIViewRepresentable {
             webView.reload()
         }
 
-        func apply(mood: MascotMood, pulse: Int, still: Bool? = nil) {
+        func apply(mood: MascotMood, pulse: Int, still: Bool? = nil, paused: Bool? = nil) {
             guard let web else { return }
             if let still, still != self.still {
                 self.still = still
                 web.evaluateJavaScript("window.__still=\(still);window.alma&&window.alma.still(\(still))", completionHandler: nil)
+            }
+            if let paused, paused != self.paused {
+                self.paused = paused
+                web.evaluateJavaScript("window.__paused=\(paused);window.alma&&window.alma.setPaused&&window.alma.setPaused(\(paused))", completionHandler: nil)
             }
             if mood != self.mood {
                 self.mood = mood
@@ -145,7 +155,11 @@ struct MascotView: UIViewRepresentable {
             }
             if pulse != self.pulse {
                 self.pulse = pulse
-                web.evaluateJavaScript("window.alma&&window.alma.pulse()", completionHandler: nil)
+                let now = ProcessInfo.processInfo.systemUptime
+                if !self.paused, now - lastPulseAt >= Self.pulseThrottle {
+                    lastPulseAt = now
+                    web.evaluateJavaScript("window.alma&&window.alma.pulse()", completionHandler: nil)
+                }
             }
         }
     }
@@ -222,6 +236,8 @@ struct MascotBadge: View {
     @State private var longRun = false
     /// Nothing has happened for a while: she settles in.
     @State private var lazing = false
+    /// Throttles streaming `MascotCue.feeling` keyword scans to ~1 Hz.
+    @State private var lastFeelingScanAt: TimeInterval = 0
 
     var body: some View {
         // In a soft gray disc, like a contact's photo: gray so her white
@@ -250,8 +266,12 @@ struct MascotBadge: View {
         .task(id: model?.streamTick) {
             guard let model, model.isGenerating, lastPartIsText else { talking = false; return }
             talking = true
-            // What she is saying shows on her face while she says it.
-            if let f = MascotCue.feeling(in: String(replyText.suffix(160))) { show(f, for: 3) }
+            // What she is saying shows on her face while she says it (throttled to ~1s).
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastFeelingScanAt >= 1.0 {
+                lastFeelingScanAt = now
+                if let f = MascotCue.feeling(in: String(replyText.suffix(160))) { show(f, for: 3) }
+            }
             try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled { talking = false }
         }
@@ -276,7 +296,10 @@ struct MascotBadge: View {
             if !Task.isCancelled { lazing = true }
         }
         .onChange(of: model?.isGenerating ?? false) { was, now in
-            if now { linger = nil }
+            if now {
+                linger = nil
+                lastFeelingScanAt = 0
+            }
             guard was, !now, let model else { return }
             // A turn can tire her or change her mood: look again.
             Task { await vitals.refresh(app.api) }

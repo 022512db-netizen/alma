@@ -671,17 +671,55 @@ struct ComposerView: View {
                 .opacity(dropTargeted ? 1 : 0)
                 .allowsHitTesting(false)
         }
-        .animation(Motion.snappy, value: dropTargeted)
+        .animation(Motion.snappy, value: barAnimKey)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .timingCurve(0.23, 1, 0.32, 1, duration: 0.28), value: card)
-        .animation(Motion.snappy, value: hold)
-        .animation(Motion.snappy, value: holdAim)
-        .animation(Motion.snappy, value: tapDictating)
-        .animation(Motion.snappy, value: canSend)
-        .animation(Motion.snappy, value: model.isGenerating)
-        .animation(Motion.snappy, value: model.queued)
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.bottom, bottomGap)
         .padding(.top, attachments.isEmpty && model.editing == nil && model.replying == nil ? 6 : 0)
+    }
+
+    private struct BarAnimKey: Equatable {
+        let dropTargeted: Bool
+        let hold: HoldPhase?
+        let holdAim: HoldToTalk.Aim
+        let tapDictating: Bool
+        let canSend: Bool
+        let isGenerating: Bool
+        let queued: [ThreadModel.QueuedSend]
+    }
+
+    private var barAnimKey: BarAnimKey {
+        BarAnimKey(
+            dropTargeted: dropTargeted,
+            hold: hold,
+            holdAim: holdAim,
+            tapDictating: tapDictating,
+            canSend: canSend,
+            isGenerating: model.isGenerating,
+            queued: model.queued
+        )
+    }
+
+    private struct ContentAnimKey: Equatable {
+        let editing: ThreadModel.EditTarget?
+        let replying: ReplyTo?
+        let trigger: ComposerTrigger?
+        let compaction: ThreadModel.Compaction?
+        let dedupeNotice: ThreadModel.DedupeNotice?
+        let recording: Bool
+        let hasHoldNote: Bool
+    }
+
+    private var contentAnimKey: ContentAnimKey {
+        ContentAnimKey(
+            editing: model.editing,
+            replying: model.replying,
+            trigger: trigger,
+            compaction: model.compaction,
+            dedupeNotice: model.dedupeNotice,
+            recording: hold == .recording,
+            hasHoldNote: holdNote != nil
+        )
     }
 
     private var composerAnimatedContent: some View {
@@ -689,13 +727,7 @@ struct ComposerView: View {
             composerTopStrips
             composerBar
         }
-        .animation(Motion.snappy, value: model.editing)
-        .animation(Motion.snappy, value: model.replying)
-        .animation(Motion.snappy, value: trigger)
-        .animation(Motion.snappy, value: model.compaction)
-        .animation(Motion.snappy, value: model.dedupeNotice)
-        .animation(Motion.snappy, value: hold == .recording)
-        .animation(Motion.snappy, value: holdNote != nil)
+        .animation(Motion.snappy, value: contentAnimKey)
         .alert("Microphone is off", isPresented: Binding(get: { dictation.accessDenied }, set: { if !$0 { dictation.dismissFailure() } })) {
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -782,7 +814,10 @@ struct ComposerView: View {
         .alert(String(localized: "Couldn't optimize prompt"), isPresented: Binding(get: { promptOptimizer.errorMessage != nil }, set: { if !$0 { promptOptimizer.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(promptOptimizer.errorMessage ?? "") }
-        .onDisappear { promptOptimizer.cancel(clearUndo: false) }
+        .onDisappear {
+            promptOptimizer.cancel(clearUndo: false)
+            ComposerDrafts.flush()
+        }
     }
 
     private var composerStateObservers: some View {
@@ -1212,6 +1247,7 @@ struct ComposerView: View {
             restoreDraft()
         } else if let draftKey {
             ComposerDrafts.save(draftKey, "", mac: model.mac)
+            ComposerDrafts.flush()
             Self.keptAttachments[MacScope.key(draftKey, model.mac)] = nil
         }
         Haptics.impact(.light)

@@ -6,10 +6,14 @@
 import SwiftUI
 
 enum Motion {
+    /// Instant touch-down feedback on buttons and pressable chrome.
+    static let press = Animation.spring(response: 0.18, dampingFraction: 0.92)
+    /// Interactive hand-off spring after a finger drag or flick.
+    static let interactive = Animation.interactiveSpring(response: 0.24, dampingFraction: 0.86, blendDuration: 0.08)
     /// Default for state changes: settles fast, no overshoot.
-    static let snappy = Animation.spring(response: 0.32, dampingFraction: 1.0)
+    static let snappy = Animation.spring(response: 0.28, dampingFraction: 1.0)
     /// Layout/size changes that should feel weighty but still not bounce.
-    static let settle = Animation.spring(response: 0.42, dampingFraction: 1.0)
+    static let settle = Animation.spring(response: 0.36, dampingFraction: 1.0)
     /// Only after a flick or drag hand-off, where momentum is expected.
     static let bouncy = Animation.spring(response: 0.4, dampingFraction: 0.8)
     /// Small stateful confirmations (copy checkmarks, icon morphs), synced with desktop mcSpringPop.
@@ -66,7 +70,7 @@ struct PressableStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
             .opacity(configuration.isPressed ? dim : 1)
-            .animation(reduceMotion ? .easeOut(duration: 0.12) : Motion.snappy, value: configuration.isPressed)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : Motion.press, value: configuration.isPressed)
     }
 }
 
@@ -477,7 +481,7 @@ private struct PressLook: ViewModifier {
         content
             .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
             .opacity(pressed ? 0.85 : 1)
-            .animation(reduceMotion ? .easeOut(duration: 0.12) : Motion.snappy, value: pressed)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : Motion.press, value: pressed)
     }
 }
 

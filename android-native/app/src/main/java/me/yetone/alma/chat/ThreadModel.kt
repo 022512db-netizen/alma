@@ -83,7 +83,23 @@ class ThreadModel private constructor(
             if (v != null && ms != null) me.yetone.alma.personal.PersonalPats.merge(v.id, ms)
         }
     val workspace = WorkspaceModel(threadId, app, pairingId)
-    var messages by mutableStateOf<List<ChatMessage>>(emptyList()); private set
+    private var messagesState by mutableStateOf<List<ChatMessage>>(emptyList())
+    var messages: List<ChatMessage>
+        get() = messagesState
+        private set(value) {
+            messagesState = value
+            recomputeHasSubagents(value)
+        }
+    private var subagentCacheValid = false
+    private var cachedSubagentCalls: List<Part> = emptyList()
+    /** Short-circuit check for UI chrome (cached so pure text streaming never scans all messages). */
+    var hasSubagents by mutableStateOf(false); private set
+
+    private fun recomputeHasSubagents(list: List<ChatMessage>) {
+        subagentCacheValid = false
+        hasSubagents = list.any { m -> m.parts.any { SubagentCall.isSubagent(it) } }
+    }
+
     /** Each reply's activity segments as the reader folded them, by TurnFold.key: the user message's fold-all sets a whole turn's. */
     val segmentFold = TurnFoldState()
     /** Active-path messages before the first one held: a long thread
@@ -157,6 +173,9 @@ class ThreadModel private constructor(
     private val ledger = ThreadLedger()
     private val accumulators = HashMap<String, DeltaAccumulator>()
     private val earlyDeltas = HashMap<String, MutableList<MessageDelta>>()
+    private val dirtyStreamingIds = LinkedHashSet<String>()
+    private var deltaFlushJob: Job? = null
+    private var lastDeltaFlushMs: Long = 0L
     private val gapResync = GapResync()
     private var gapResyncJob: Job? = null
     /** Streamed messages stuck behind a lost delta when the running fetch
@@ -213,6 +232,8 @@ class ThreadModel private constructor(
         const val GAP_TAIL = 4
         /** Deltas for a row never added, past which it is fetched (as [DeltaAccumulator.isStalled]). */
         const val EARLY_DELTAS_FETCH = 20
+        private const val DELTA_COALESCE_MS = 33L
+        private val STRUCTURAL_DELTAS = setOf("part_add", "part_update", "text_done", "tool_output_set", "metadata_update")
 
         /** A new chat opens instantly; the server row is created behind it,
          *  or, `lazy`, only when something needs it there (the first send). */
@@ -570,6 +591,7 @@ class ThreadModel private constructor(
      *  and waiting for Retry) is held in this computer's outbox, which sends
      *  it when the computer is back on screen (`restoreOutbox`). */
     fun detach() {
+        flushPendingDeltas()
         loadJob?.cancel()
         for (j in ackWatches.values) j.cancel()
         ackWatches.clear()
@@ -601,6 +623,7 @@ class ThreadModel private constructor(
             // end of the path, not the whole first page again.
             val held = loaded && messages.isNotEmpty()
             val page = api.threadPage(threadId, tail = if (!held) TAIL_PAGE else tail ?: RESYNC_TAIL)
+            flushPendingDeltas()
             val t = page.thread
             val w = ledger.withHeldPrefix(if (loaded) messages else emptyList(), page.messages, page.offset, t.activePath, requestedAt)
             val snapshot = w.snapshot
@@ -1186,6 +1209,7 @@ class ThreadModel private constructor(
             return e.message ?: "The message couldn't be deleted."
         }
         ledger.addTombstone(m.id)
+        dirtyStreamingIds.remove(m.id)
         messages = messages.filter { it.id != m.id }
         accumulators.remove(m.id)
         replySelection = replySelection.clearIfMatches(m.id)
@@ -1272,12 +1296,15 @@ class ThreadModel private constructor(
         return null
     }
 
-    /** Short-circuit check for UI chrome (avoids allocating `subagentCalls` on every recomposition). */
-    val hasSubagents: Boolean
-        get() = messages.any { m -> m.parts.any { SubagentCall.isSubagent(it) } }
-
     val subagentCalls: List<Part>
-        get() = messages.flatMap { m -> m.parts.filter { SubagentCall.isSubagent(it) }.map { it.withThread(m.threadId) } }
+        get() {
+            val list = messagesState
+            if (!subagentCacheValid) {
+                cachedSubagentCalls = list.flatMap { m -> m.parts.filter { SubagentCall.isSubagent(it) }.map { it.withThread(m.threadId) } }
+                subagentCacheValid = true
+            }
+            return cachedSubagentCalls
+        }
 
     private fun noteStreamActivity() {
         lastStreamActivityMs = System.currentTimeMillis()
@@ -1403,6 +1430,7 @@ class ThreadModel private constructor(
             "thread_generating" -> {
                 val on = e.data["isGenerating"]?.bool ?: false
                 val reason = e.data["reason"]?.string
+                if (!on) flushPendingDeltas()
                 setGeneratingLive(on)
                 if (on) {
                     stoppedUnprocessedSteerCount = 0
@@ -1430,6 +1458,7 @@ class ThreadModel private constructor(
                 }
             }
             "message_added" -> {
+                flushPendingDeltas()
                 noteStreamActivity()
                 val m = ChatMessage.from(e.data)
                 if (m == null) {
@@ -1476,14 +1505,31 @@ class ThreadModel private constructor(
                     accumulators[id] = acc
                 }
                 if (acc.apply(deltas)) {
-                    replace(acc.message)
-                    streamTick += 1
+                    val now = System.currentTimeMillis()
+                    val structural = deltas.any { it.type in STRUCTURAL_DELTAS }
+                    if (structural || now - lastDeltaFlushMs >= DELTA_COALESCE_MS) {
+                        dirtyStreamingIds.remove(id)
+                        if (dirtyStreamingIds.isNotEmpty()) flushPendingDeltas()
+                        replace(acc.message)
+                        lastDeltaFlushMs = now
+                        streamTick += 1
+                    } else {
+                        dirtyStreamingIds.add(id)
+                        if (deltaFlushJob?.isActive != true) {
+                            val waitMs = (DELTA_COALESCE_MS - (now - lastDeltaFlushMs)).coerceAtLeast(1L)
+                            deltaFlushJob = app.scope.launch {
+                                delay(waitMs)
+                                flushPendingDeltas()
+                            }
+                        }
+                    }
                 }
                 // Not while a fetch is in flight: restarting it every 3s
                 // starves a slow (long-thread) fetch so none ever lands.
                 if (acc.hasGap) scheduleGapResync(id) else gapResync.reset(id)
             }
             "message_updated", "message_sync", "message_streaming" -> {
+                flushPendingDeltas()
                 val m = ChatMessage.from(e.data) ?: return
                 ledger.markLiveWrite(m.id)
                 val hadVoice = messages.firstOrNull { it.id == m.id }?.metadata?.voice != null
@@ -1502,6 +1548,8 @@ class ThreadModel private constructor(
             }
             "message_deleted" -> {
                 val id = e.data["id"]?.string ?: return
+                dirtyStreamingIds.remove(id)
+                flushPendingDeltas()
                 ledger.addTombstone(id)
                 messages = messages.filter { it.id != id }
                 accumulators.remove(id)
@@ -1510,6 +1558,8 @@ class ThreadModel private constructor(
             "message_rollback" -> {
                 if (e.data["mode"]?.string == "files-and-messages") {
                     val ids = e.data["deletedMessageIds"]?.array?.mapNotNull { it.string }?.toSet() ?: emptySet()
+                    dirtyStreamingIds.removeAll(ids)
+                    flushPendingDeltas()
                     for (id in ids) { ledger.addTombstone(id); accumulators.remove(id) }
                     messages = messages.filter { it.id !in ids }
                 }
@@ -1527,6 +1577,7 @@ class ThreadModel private constructor(
             }
             "terminal_created", "terminal_closed" -> workspace.handleTerminalEvent(e)
             "generation_error" -> {
+                flushPendingDeltas()
                 lastError = e.data["error"]?.string
                 isGenerating = false
                 retryStatus = null
@@ -1539,11 +1590,13 @@ class ThreadModel private constructor(
                 if (queued.isNotEmpty()) holdQueue = true
             }
             "generation_stopped" -> {
+                flushPendingDeltas()
                 retryStatus = null
                 val dropped = e.data["unprocessedSteerCount"]?.int ?: 0
                 if (dropped > 0) stoppedUnprocessedSteerCount = dropped
             }
             "generation_completed" -> {
+                flushPendingDeltas()
                 retryStatus = null
                 e.data["assistantMessageId"]?.string?.let { finalizeStreaming(it) }
                 turnEndTick += 1
@@ -1594,18 +1647,47 @@ class ThreadModel private constructor(
         }
     }
 
+    private fun flushPendingDeltas() {
+        deltaFlushJob?.cancel()
+        deltaFlushJob = null
+        if (dirtyStreamingIds.isEmpty()) return
+        val ids = dirtyStreamingIds.toList()
+        dirtyStreamingIds.clear()
+        var changed = false
+        for (id in ids) {
+            val acc = accumulators[id] ?: continue
+            replace(acc.message)
+            changed = true
+        }
+        if (changed) {
+            lastDeltaFlushMs = System.currentTimeMillis()
+            streamTick += 1
+        }
+    }
+
     private fun finalizeStreaming(id: String) {
+        dirtyStreamingIds.remove(id)
+        if (dirtyStreamingIds.isEmpty()) {
+            deltaFlushJob?.cancel()
+            deltaFlushJob = null
+        }
         val acc = accumulators.remove(id) ?: return
         val m = acc.message
         replace(m.copy(parts = m.parts.map { if (it.state == "streaming") it.copy(state = "done") else it }))
     }
 
     private fun replace(m: ChatMessage) {
-        val i = messages.indexOfFirst { it.id == m.id }
+        val i = messagesState.indexOfFirst { it.id == m.id }
         if (i >= 0) {
+            val old = messagesState[i]
             var mm = m
-            if (mm.metadata.slotId == null) mm = mm.copy(metadata = mm.metadata.withSlot(messages[i].metadata.slotId))
-            messages = messages.toMutableList().also { it[i] = mm }
+            if (mm.metadata.slotId == null) mm = mm.copy(metadata = mm.metadata.withSlot(old.metadata.slotId))
+            val next = messagesState.toMutableList().also { it[i] = mm }
+            val subagentChanged = old.parts.size != mm.parts.size ||
+                old.parts.any { SubagentCall.isSubagent(it) } ||
+                mm.parts.any { SubagentCall.isSubagent(it) }
+            messagesState = next
+            if (subagentChanged) recomputeHasSubagents(next)
         } else {
             mergeLive(m)
         }

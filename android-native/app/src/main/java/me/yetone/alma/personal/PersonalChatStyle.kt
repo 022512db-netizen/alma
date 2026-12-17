@@ -130,7 +130,7 @@ fun PersonalBubble(fill: Boolean = false, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(end = 40.dp), contentAlignment = Alignment.CenterStart) {
         Box(
             (if (fill) Modifier.fillMaxWidth() else Modifier.wrapContentWidth(Alignment.Start))
-                .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Regular, shadow = false)
+                .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Regular, shadow = false, blur = false)
                 .padding(horizontal = 15.dp, vertical = 10.dp),
         ) {
             CompositionLocalProvider(LocalContentColor provides Theme.Personal.ink) { content() }

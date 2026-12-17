@@ -90,6 +90,10 @@ kotlin {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(project.layout.projectDirectory.file("compose_stability.conf"))
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.07.00")
     implementation(composeBom)
@@ -105,6 +109,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // WebViewCompat.addDocumentStartJavaScript (agents/FirewoodWeb.kt holds the kept page's sound).
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.window:window:1.4.0")

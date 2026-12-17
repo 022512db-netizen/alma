@@ -16,6 +16,8 @@ struct RevealMarkdown: View {
     @PlainEffects private var plain
     @State private var pace: Pace
     @State private var settled: Bool
+    @State private var charCount: Int
+    @State private var utf8Count: Int
     /// Caught up with a reply still being written: until more text comes
     /// every frame is the same one, so the clock stops (it ran at the
     /// display's rate, re-laying the whole reply, for as long as it streamed).
@@ -47,9 +49,21 @@ struct RevealMarkdown: View {
     init(text: String, streaming: Bool = false, fromStart: Bool = true) {
         self.text = text
         self.streaming = streaming
-        let n = Double(text.count)
+        let count = text.count
+        let n = Double(count)
+        _charCount = State(initialValue: count)
+        _utf8Count = State(initialValue: text.utf8.count)
         _pace = State(initialValue: .from(fromStart ? 0 : n, total: n, at: .now))
         _settled = State(initialValue: !fromStart && !streaming)
+    }
+
+    private static func slice(_ text: String, count limit: Int, cachedCount: Int, cachedUTF8: Int) -> String {
+        if limit <= 0 { return "" }
+        if limit >= cachedCount && text.utf8.count == cachedUTF8 { return text }
+        guard let end = text.index(text.startIndex, offsetBy: limit, limitedBy: text.endIndex) else {
+            return text
+        }
+        return end == text.endIndex ? text : String(text[..<end])
     }
 
     /// How many characters are still fading in at `t`: a full tail while
@@ -63,18 +77,30 @@ struct RevealMarkdown: View {
         if plain {
             MarkdownText(text: text, streaming: streaming)
         } else {
-            TimelineView(.animation(paused: settled || idle)) { ctx in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: settled || idle)) { ctx in
                 // Caught up: all of what the pace knew. Not `text.count`: new
                 // text is drawn once before onChange restarts the pace, and
                 // would flash in whole for that frame.
-                let n = settled ? Double(text.count) : idle ? min(pace.total, Double(text.count)) : pace.shown(at: ctx.date)
-                let shown = n >= Double(text.count) ? text : String(text.prefix(Int(n)))
+                let total = Double(charCount)
+                let shown: String = if settled {
+                    text
+                } else {
+                    Self.slice(
+                        text,
+                        count: Int(idle ? min(pace.total, total) : pace.shown(at: ctx.date)),
+                        cachedCount: charCount,
+                        cachedUTF8: utf8Count
+                    )
+                }
                 MarkdownText(text: shown, streaming: streaming || !settled,
                              tail: settled ? 0 : Self.tail(pace, streaming: streaming, at: ctx.date))
             }
             .onChange(of: text) { _, new in
                 let now = Date.now
-                pace = .from(settled ? pace.total : pace.shown(at: now), total: Double(new.count), at: now)
+                let count = new.count
+                charCount = count
+                utf8Count = new.utf8.count
+                pace = .from(settled ? pace.total : pace.shown(at: now), total: Double(count), at: now)
                 settled = false
                 idle = false
             }

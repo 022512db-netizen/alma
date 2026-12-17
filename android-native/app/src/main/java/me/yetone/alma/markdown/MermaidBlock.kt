@@ -209,19 +209,51 @@ private class InertWebView(context: Context) : WebView(context) {
 
 private object MermaidPage {
     @Volatile private var html: String? = null
-    fun html(context: Context): String = html ?: context.assets.open("mermaid/index.html").bufferedReader().use { it.readText() }.also { html = it }
+    @Volatile private var warmStarted = false
+    private val warmScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    fun warm(context: Context) {
+        if (html != null || warmStarted) return
+        warmStarted = true
+        val app = context.applicationContext
+        warmScope.launch { html(app) }
+    }
+
+    fun html(context: Context): String =
+        html ?: synchronized(this) {
+            html ?: context.assets.open("mermaid/index.html").bufferedReader().use { it.readText() }.also { html = it }
+        }
+
+    fun cachedDocument(code: String, dark: Boolean, full: Boolean): String? {
+        val template = html ?: return null
+        return buildDocument(template, code, dark, full)
+    }
 
     /** The page with its fence: the config is set before mermaid.js runs, as iOS's user script does. */
-    fun document(context: Context, code: String, dark: Boolean, full: Boolean): String {
+    fun document(context: Context, code: String, dark: Boolean, full: Boolean): String =
+        buildDocument(html(context), code, dark, full)
+
+    private fun buildDocument(template: String, code: String, dark: Boolean, full: Boolean): String {
         val cfg = JSONObject().put("code", code).put("dark", dark).put("full", full).toString().replace("</", "<\\/")
-        return html(context).replaceFirst("<head>", "<head>\n<script>window.__almaMermaid = $cfg;</script>")
+        return template.replaceFirst("<head>", "<head>\n<script>window.__almaMermaid = $cfg;</script>")
     }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun MermaidWebView(code: String, dark: Boolean, full: Boolean, modifier: Modifier, onMessage: (String, Int) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val sig = "$dark$full$code"
+    val doc by androidx.compose.runtime.produceState(
+        initialValue = remember(sig) { MermaidPage.cachedDocument(code, dark, full) },
+        sig,
+    ) {
+        if (value != null) return@produceState
+        MermaidPage.warm(context)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            MermaidPage.document(context, code, dark, full)
+        }
+    }
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -264,11 +296,12 @@ private fun MermaidWebView(code: String, dark: Boolean, full: Boolean, modifier:
         update = { web ->
             val bridge = (web.tag as? Bridge) ?: Bridge().also { web.tag = it }
             bridge.onMessage = onMessage
-            if (bridge.loaded != sig) {
+            val htmlDoc = doc
+            if (htmlDoc != null && bridge.loaded != sig) {
                 bridge.loaded = sig
                 web.loadDataWithBaseURL(
                     "file:///android_asset/mermaid/",
-                    MermaidPage.document(web.context, code, dark, full),
+                    htmlDoc,
                     "text/html", "utf-8", null,
                 )
             }

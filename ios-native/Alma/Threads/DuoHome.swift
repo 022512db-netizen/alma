@@ -279,11 +279,14 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
             guard target.width > 0, target.height > 0 else { continue }
             let from = CGAffineTransform(translationX: previous.midX - target.midX, y: previous.midY - target.midY)
                 .scaledBy(x: previous.width / target.width, y: previous.height / target.height)
-            let glide = CABasicAnimation(keyPath: "transform")
+            let glide = CASpringAnimation(keyPath: "transform")
             glide.fromValue = CATransform3DMakeAffineTransform(from)
             glide.toValue = CATransform3DIdentity
-            glide.duration = 0.32
-            glide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            glide.mass = 1.0
+            glide.stiffness = 280
+            glide.damping = 33.5
+            glide.initialVelocity = 0
+            glide.duration = glide.settlingDuration
             pane.layer.add(glide, forKey: "duoGlide")
         }
     }

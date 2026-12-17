@@ -30,6 +30,7 @@ struct ChatView: View {
     /// The rail of the reader's own messages at the right edge: where each
     /// sits, and the one being read.
     @State private var railTracker = TurnRailTracker()
+    @State private var railMarksCache = TurnRailMarksCache()
     @State private var railCurrent: Int?
     @State private var railRevealTask: Task<Void, Never>?
     /// The row a reply's quote jumped to, lit up for a moment.
@@ -582,12 +583,18 @@ struct ChatView: View {
     private var chatScrollLayer: some View {
         // A long thread is held a page at a time: the rail marks every
         // message sent on its path (ThreadModel.fetchTurns), not only those.
-        let loadedMarks = personalChat ? [] : model.messages.filter { $0.role == .user && !$0.id.isEmpty }.map { TurnRailMark(id: $0.id, text: $0.plainText) }
-        let firstLoadedUserId = loadedMarks.first?.id
-        let marks = personalChat ? [] : TurnRailMark.merged(
-            loadedMarks,
-            all: model.earlierCount > 0 ? model.allTurns : nil)
-        let marksKey = TurnRailMarksKey(marks)
+        let railData = railMarksCache.compute(
+            personalChat: personalChat,
+            threadId: model.threadId,
+            revision: model.userMarksRevision,
+            messageCount: model.messages.count,
+            earlierCount: model.earlierCount,
+            allTurns: model.earlierCount > 0 ? model.allTurns : nil,
+            messages: model.messages
+        )
+        let firstLoadedUserId = railData.firstLoadedUserId
+        let marks = railData.marks
+        let marksKey = railData.marksKey
         let cellEnv = ChatCellEnvironment(
             app: app,
             model: model,
@@ -1169,6 +1176,62 @@ extension ChatView {
     fileprivate func railReport(_ id: String, _ top: CGFloat, _ marks: [TurnRailMark], firstLoadedUserId: String?) {
         let now = railTracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
         if now != railCurrent { railCurrent = now }
+    }
+}
+
+@MainActor
+private final class TurnRailMarksCache {
+    struct Result {
+        let marks: [TurnRailMark]
+        let firstLoadedUserId: String?
+        let marksKey: TurnRailMarksKey
+    }
+
+    private var lastPersonal = false
+    private var lastThreadId = ""
+    private var lastRevision = -1
+    private var lastCount = -1
+    private var lastEarlierCount = -1
+    private var lastAllTurns: [TurnRailMark]?
+    private var cached = Result(marks: [], firstLoadedUserId: nil, marksKey: TurnRailMarksKey([]))
+
+    func compute(
+        personalChat: Bool,
+        threadId: String,
+        revision: Int,
+        messageCount: Int,
+        earlierCount: Int,
+        allTurns: [TurnRailMark]?,
+        messages: [ChatMessage]
+    ) -> Result {
+        if personalChat {
+            if lastPersonal { return cached }
+            lastPersonal = true
+            cached = Result(marks: [], firstLoadedUserId: nil, marksKey: TurnRailMarksKey([]))
+            return cached
+        }
+        if !lastPersonal,
+           threadId == lastThreadId,
+           revision == lastRevision,
+           messageCount == lastCount,
+           earlierCount == lastEarlierCount,
+           allTurns == lastAllTurns {
+            return cached
+        }
+        let loadedMarks = messages.compactMap { m -> TurnRailMark? in
+            guard m.role == .user, !m.id.isEmpty else { return nil }
+            return TurnRailMark(id: m.id, text: m.plainText)
+        }
+        let merged = TurnRailMark.merged(loadedMarks, all: earlierCount > 0 ? allTurns : nil)
+        let res = Result(marks: merged, firstLoadedUserId: loadedMarks.first?.id, marksKey: TurnRailMarksKey(merged))
+        lastPersonal = false
+        lastThreadId = threadId
+        lastRevision = revision
+        lastCount = messageCount
+        lastEarlierCount = earlierCount
+        lastAllTurns = allTurns
+        cached = res
+        return res
     }
 }
 

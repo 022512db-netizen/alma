@@ -4,6 +4,7 @@
 
 package me.yetone.alma.agents
 
+import androidx.compose.runtime.Immutable
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.L10n
 import java.net.URLEncoder
@@ -40,6 +41,7 @@ enum class AgentStatus(val raw: String) {
     }
 }
 
+@Immutable
 data class HerdrWorkspace(
     val id: String,
     val label: String,
@@ -96,6 +98,7 @@ data class HerdrWorkspace(
 
 /** A workspace's worktree choice: on or off, and the branch new worktrees
  *  start from ("" for the repository's default branch). */
+@Immutable
 data class WorktreeSetting(val on: Boolean = false, val base: String = "") {
     companion object {
         fun from(j: JsonValue?): WorktreeSetting =
@@ -103,6 +106,7 @@ data class WorktreeSetting(val on: Boolean = false, val base: String = "") {
     }
 }
 
+@Immutable
 data class HerdrTab(val id: String, val workspaceID: String, val number: Int, val label: String, val agentStatus: AgentStatus) {
     /** Whether someone named the tab: herdr labels an unnamed one with its
      *  number ("3"), which says nothing about the conversation. */
@@ -118,6 +122,7 @@ data class HerdrTab(val id: String, val workspaceID: String, val number: Int, va
     }
 }
 
+@Immutable
 data class HerdrUsageLimit(
     val message: String,
     val resetText: String? = null,
@@ -134,6 +139,7 @@ data class HerdrUsageLimit(
     }
 }
 
+@Immutable
 data class HerdrScheduledResume(
     val sendAt: java.time.Instant,
     val text: String = "",
@@ -200,6 +206,7 @@ object HerdrSnoozeFormat {
     }
 }
 
+@Immutable
 data class HerdrPane(
     val id: String,
     val workspaceID: String,
@@ -380,6 +387,7 @@ internal fun lastPathComponent(p: String): String {
     return t.substringAfterLast('/')
 }
 
+@Immutable
 data class HerdrSnapshot(
     val version: String? = null,
     val workspaces: List<HerdrWorkspace> = emptyList(),
@@ -642,6 +650,7 @@ data class HerdrSnapshot(
 /** Whether a pane's folder has landed in the remote's default branch, as
  *  the computer's git sees it (GET /api/herdr/landed): uncommitted changes,
  *  commits origin's default branch lacks, or neither. As iOS's HerdrLanded. */
+@Immutable
 data class HerdrLanded(
     val state: State,
     val branch: String = "",
@@ -672,6 +681,7 @@ data class HerdrLanded(
 
 /** A folder's pull request, as the Mac's `gh` reports it for the
  *  branch checked out there. */
+@Immutable
 data class HerdrPR(
     val number: Int,
     val url: String,
@@ -750,12 +760,14 @@ internal fun localizedStandardCompare(a: String, b: String): Int {
 // Chat
 
 /** An image the transcript refers to, as a path the backend serves. */
+@Immutable
 data class HerdrImage(val url: String) {
     companion object {
         fun from(j: JsonValue): HerdrImage? = j["url"]?.string?.let { HerdrImage(it) }
     }
 }
 
+@Immutable
 data class HerdrToolCall(
     val id: String,
     val name: String,
@@ -788,6 +800,7 @@ data class HerdrToolCall(
     }
 }
 
+@Immutable
 data class HerdrChatItem(
     val id: String,
     val kind: Kind,
@@ -854,6 +867,7 @@ data class HerdrChatItem(
 /** A message sent in a herdr chat, as `/api/herdr/chat/turns` lists every
  *  one of the session for the rail: the id its chat item has, its text cut
  *  to 400 characters. */
+@Immutable
 data class HerdrChatTurn(val id: String, val text: String) {
     companion object {
         fun from(j: JsonValue): HerdrChatTurn? {
@@ -864,6 +878,7 @@ data class HerdrChatTurn(val id: String, val text: String) {
 }
 
 /** A message waiting in Claude Code's queue until the agent takes it. */
+@Immutable
 data class HerdrQueuedMessage(val id: String, val text: String) {
     companion object {
         fun from(j: JsonValue): HerdrQueuedMessage? {
@@ -878,6 +893,7 @@ data class HerdrQueuedMessage(val id: String, val text: String) {
 
 /** What a Claude Code session runs on, as the computer reads it from the
  *  transcript (`readAgentSettings` in electron/herdr/transcript.ts). */
+@Immutable
 data class HerdrAgentSettings(
     /** A model ID ("claude-opus-5-5") or the name `/model` printed ("Opus 5.5"). */
     val model: String? = null,
@@ -930,6 +946,7 @@ data class HerdrAgentSettings(
     }
 }
 
+@Immutable
 class HerdrChatPage(val items: List<HerdrChatItem>, val start: Long, val end: Long) {
     companion object {
         fun from(j: JsonValue?): HerdrChatPage? {

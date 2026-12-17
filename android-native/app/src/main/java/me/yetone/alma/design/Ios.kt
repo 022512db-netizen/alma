@@ -92,6 +92,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -132,8 +133,8 @@ fun Spinner(size: Dp = 20.dp, color: Color = Sys.secondaryLabel, modifier: Modif
     // (ten jumps a second) read as a stutter on Android's high-refresh
     // screens (Discord: tangcuyu). Only the layer turns; nothing redraws.
     val t = rememberInfiniteTransition(label = "spinner")
-    val turn by t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "spin")
-    Canvas(modifier.size(size).graphicsLayer { rotationZ = turn }) {
+    val turnState = t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "spin")
+    Canvas(modifier.size(size).graphicsLayer { rotationZ = turnState.value }) {
         val r = this.size.minDimension / 2
         val w = r * 0.25f
         for (i in 0 until 8) {
@@ -487,21 +488,28 @@ fun NavBar(
 private val NAV_EDGE_SPILL = 12.dp
 
 private fun Modifier.navEdgeBlur(solidUntil: Float, height: Float, base: Color): Modifier = composed {
-    val state = LocalHaze.current
-    if (state == null) return@composed this
-    // The blur thins out with the wash, or its bottom edge reads as a seam.
-    this.hazeEffect(state) {
-        // A list without a background of its own records only its glyphs:
-        // blurred on a clear base, the sharp text under the bar showed
-        // through the gaps (the chat header read as unblurred). iOS blurs
-        // the page, so the blur sits on the page colour.
-        backgroundColor = base.copy(alpha = 1f)
-        blurRadius = 12.dp
-        noiseFactor = 0f
-        tints = emptyList()
-        mask = androidx.compose.ui.graphics.Brush.verticalGradient(
+    val state = LocalHaze.current ?: return@composed this
+    val opaqueBase = base.copy(alpha = 1f)
+    val style = remember(opaqueBase) {
+        dev.chrisbanes.haze.HazeStyle(
+            // A list without a background of its own records only its glyphs:
+            // blurred on a clear base, the sharp text under the bar showed
+            // through the gaps (the chat header read as unblurred). iOS blurs
+            // the page, so the blur sits on the page colour.
+            backgroundColor = opaqueBase,
+            blurRadius = 12.dp,
+            noiseFactor = 0f,
+            tints = emptyList(),
+        )
+    }
+    val edgeMask = remember(solidUntil, height) {
+        androidx.compose.ui.graphics.Brush.verticalGradient(
             0f to Color.Black, solidUntil to Color.Black, 1f to Color.Transparent, startY = 0f, endY = height,
         )
+    }
+    // The blur thins out with the wash, or its bottom edge reads as a seam.
+    this.hazeEffect(state, style) {
+        mask = edgeMask
     }
 }
 
@@ -650,20 +658,37 @@ fun IosRow(
     contentPadding: PaddingValues = SettingsGrid.rowPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
-    var pressed by remember { mutableStateOf(false) }
-    val source = remember { MutableInteractionSource() }
-    LaunchedEffect(source) {
-        source.interactions.collect {
-            pressed = it is androidx.compose.foundation.interaction.PressInteraction.Press
+    val boxMod: Modifier
+    val rowClickMod: Modifier
+    if (onClick != null) {
+        val source = remember { MutableInteractionSource() }
+        val highlightAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(source) {
+            source.interactions.collect { interaction ->
+                if (interaction is androidx.compose.foundation.interaction.PressInteraction.Press) {
+                    highlightAlpha.snapTo(1f)
+                } else if (
+                    interaction is androidx.compose.foundation.interaction.PressInteraction.Release ||
+                    interaction is androidx.compose.foundation.interaction.PressInteraction.Cancel
+                ) {
+                    highlightAlpha.animateTo(0f, tween(250))
+                }
+            }
         }
+        val highlight = Sys.gray4
+        boxMod = modifier.fillMaxWidth().drawBehind {
+            val a = highlightAlpha.value
+            if (a > 0f) drawRect(highlight.copy(alpha = highlight.alpha * a))
+        }
+        rowClickMod = Modifier.androidxCombined(source, onClick, onLongClick)
+    } else {
+        boxMod = modifier.fillMaxWidth()
+        rowClickMod = Modifier
     }
-    val bg by animateColorAsState(if (pressed) Sys.gray4 else Color.Transparent, tween(if (pressed) 0 else 250), label = "row")
-    Box(modifier.fillMaxWidth().background(bg)) {
+    Box(boxMod) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = SettingsGrid.rowMinH)
-                .then(
-                    if (onClick != null) Modifier.androidxCombined(source, onClick, onLongClick) else Modifier
-                )
+                .then(rowClickMod)
                 .padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
             content = content,
@@ -687,14 +712,19 @@ fun Disclosure() = DisclosureChevron()
 /** UISwitch: 51×31 track, 27pt knob; on is systemGreen; disabled, half faded. */
 @Composable
 fun IosToggle(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    val track by animateColorAsState(if (checked) Sys.green else Sys.fill, Motion.snappy(), label = "track")
-    val x by animateDpAsState(if (checked) 24.dp else 2.dp, Motion.snappy(), label = "knob")
+    val trackState = animateColorAsState(if (checked) Sys.green else Sys.fill, Motion.snappy(), label = "track")
+    val density = LocalDensity.current
+    val targetX = with(density) { (if (checked) 24.dp else 2.dp).toPx() }
+    val xState = animateFloatAsState(targetX, Motion.snappy(), label = "knob")
     Box(
-        Modifier.size(width = 63.dp, height = 28.dp).alpha(if (enabled) 1f else 0.5f).clip(CircleShape).background(track)
+        Modifier.size(width = 63.dp, height = 28.dp).alpha(if (enabled) 1f else 0.5f).clip(CircleShape)
+            .drawBehind { drawRect(trackState.value) }
             .clickable(remember { MutableInteractionSource() }, null, enabled) { onChange(!checked) },
     ) {
         Box(
-            Modifier.offset(x = x, y = 2.dp).size(width = 37.dp, height = 24.dp)
+            Modifier.padding(top = 2.dp)
+                .graphicsLayer { translationX = xState.value }
+                .size(width = 37.dp, height = 24.dp)
                 .lift(2.dp, CircleShape).clip(CircleShape).background(Color.White),
         )
     }
@@ -949,8 +979,10 @@ fun IosContextMenu(
         DialogBarGlyphs(dark)
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
-        val dim by animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "context-dim")
-        val lift by animateFloatAsState(if (shown) 1f else 0.97f, iosSpring(0.35, 0.8), label = "context-lift")
+        val dimState = animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "context-dim")
+        val liftState = animateFloatAsState(if (shown) 1f else 0.97f, iosSpring(0.35, 0.8), label = "context-lift")
+        val scrimBase = if (dark) Color(0xFF070725) else Color(0xFF0A0A1E)
+        val scrimMaxAlpha = if (dark) 0.12f else 0.19f
         val density = LocalDensity.current
         val b = with(density) { anchor.bounds.let { it.copy(left = it.left - expand.toPx(), right = it.right + expand.toPx()) } }
         val bottomLimit = with(density) { (WindowInsets.navigationBars.getBottom(this) + 12.dp.roundToPx()) }
@@ -959,18 +991,19 @@ fun IosContextMenu(
             content = {
                 Box(
                     Modifier.fillMaxSize()
-                        .background((if (dark) Color(0xFF070725) else Color(0xFF0A0A1E)).copy(alpha = (if (dark) 0.12f else 0.19f) * dim))
+                        .drawBehind { drawRect(scrimBase.copy(alpha = scrimMaxAlpha * dimState.value)) }
                         .clickable(remember { MutableInteractionSource() }, null) { onDismiss() },
                 )
                 Box(Modifier.clip(previewShape).background(previewBackground).padding(horizontal = expand)) { preview() }
                 // Always laid out at its full size, so the layout below
                 // splits the room between preview and menu on the first
                 // frame too; only its look animates in.
-                val menuAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(120), label = "context-menu-alpha")
-                val menuScale by animateFloatAsState(if (shown) 1f else 0.6f, iosSpring(0.35, 0.8), label = "context-menu-scale")
+                val menuAlphaState = animateFloatAsState(if (shown) 1f else 0f, tween(120), label = "context-menu-alpha")
+                val menuScaleState = animateFloatAsState(if (shown) 1f else 0.6f, iosSpring(0.35, 0.8), label = "context-menu-scale")
                 Box(
                     Modifier.graphicsLayer {
-                        alpha = menuAlpha; scaleX = menuScale; scaleY = menuScale
+                        val ms = menuScaleState.value
+                        alpha = menuAlphaState.value; scaleX = ms; scaleY = ms
                         transformOrigin = TransformOrigin(if (menuCentered) 0.5f else 0f, 0f)
                     },
                 ) { MenuPanel(items, width, onDismiss, menuHeader) }
@@ -993,7 +1026,7 @@ fun IosContextMenu(
                 if (over > 0) top = (top - over).coerceAtLeast(topLimit)
                 return@Layout layout(W, H) {
                     scrim.place(0, 0)
-                    pv.placeWithLayer(px, top) { scaleX = lift; scaleY = lift }
+                    pv.placeWithLayer(px, top) { val l = liftState.value; scaleX = l; scaleY = l }
                     val mx = when {
                         menuCentered -> px + pv.width / 2 - menu.width / 2
                         previewEnd -> px + pv.width - menu.width
@@ -1017,7 +1050,7 @@ fun IosContextMenu(
             if (over > 0) top = (top - over).coerceAtLeast(0)
             layout(W, H) {
                 scrim.place(0, 0)
-                pv.placeWithLayer(b.left.roundToInt(), top - (bh - vh) / 2) { scaleX = scale * lift; scaleY = scale * lift }
+                pv.placeWithLayer(b.left.roundToInt(), top - (bh - vh) / 2) { val s = scale * liftState.value; scaleX = s; scaleY = s }
                 val mx = if (menuCentered) b.center.x.roundToInt() - menu.width / 2 else px
                 menu.place(mx.coerceAtMost(W - menu.width - inset0).coerceAtLeast(inset0), top + vh + gap)
             }
@@ -1121,14 +1154,13 @@ fun IosSheet(
     val twoDetent = !medium && twoDetents
     val floating = twoDetent && state.targetValue != SheetValue.Expanded
     val inset by animateDpAsState(if (floating) 8.dp else 0.dp, label = "sheet-inset")
-    val bottomCorner by animateDpAsState(if (floating) 38.dp else 0.dp, label = "sheet-corner")
+    val bottomCornerState = animateDpAsState(if (floating) 38.dp else 0.dp, label = "sheet-corner")
     val density = LocalDensity.current
     val dark = LocalDark.current
     // Floating, the card is glass over the dimmed page: measured on iOS 26
     // (235,235,236) light, (35,36,38) dark; docked it is the sheet's own colour.
-    val cardFill by animateColorAsState(
-        if (floating) (if (clearGlass) (if (dark) Color(0xFF3E4043) else Color(0xFFF5F5F5)) else if (dark) Color(0xFF232426) else Color(0xFFEBEBEC)) else background, label = "sheet-fill",
-    )
+    val floatingFill = if (clearGlass) (if (dark) Color(0xFF3E4043) else Color(0xFFF5F5F5)) else if (dark) Color(0xFF232426) else Color(0xFFEBEBEC)
+    val cardFillState = animateColorAsState(if (floating) floatingFill else background, label = "sheet-fill")
     // M3 rests a partial sheet with half its height showing; iOS's medium
     // card is 51.6% of the screen, 8pt off the bottom. The lift raises it to
     // iOS's spot, and follows the sheet's own offset: none while hidden, all
@@ -1158,7 +1190,7 @@ fun IosSheet(
     DisposableEffect(token) { SheetStack.open.add(token); onDispose { SheetStack.open.remove(token) } }
     val nested = SheetStack.open.indexOf(token) > 0
     val covered = SheetStack.open.indexOf(token).let { it >= 0 && it < SheetStack.open.size - 1 }
-    val stackDim by animateFloatAsState(if (covered) (if (dark) 0.42f else 0.1f) else 0f, label = "sheet-stack-dim")
+    val stackDimState = animateFloatAsState(if (covered) (if (dark) 0.42f else 0.1f) else 0f, label = "sheet-stack-dim")
     val nestTop = if (nested) 10.dp else 0.dp
     val grabberView: @Composable () -> Unit = {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -1172,7 +1204,7 @@ fun IosSheet(
         modifier = (if (medium) Modifier.statusBarsPadding().padding(top = nestTop, start = 8.dp, end = 8.dp, bottom = 8.dp)
         else Modifier.statusBarsPadding().padding(top = nestTop).padding(horizontal = inset)
             .then(if (twoDetent) Modifier.offset { IntOffset(0, -lift().roundToInt()) } else Modifier))
-            .then(if (twoDetent) Modifier else Modifier.drawWithContent { drawContent(); if (stackDim > 0f) drawRect(Color.Black.copy(alpha = stackDim)) }),
+            .then(if (twoDetent) Modifier else Modifier.drawWithContent { drawContent(); val d = stackDimState.value; if (d > 0f) drawRect(Color.Black.copy(alpha = d)) }),
         sheetState = state,
         shape = if (medium) RoundedCornerShape(38.dp) else if (twoDetent) RectangleShape else RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         containerColor = if (twoDetent) Color.Transparent else background,
@@ -1193,7 +1225,7 @@ fun IosSheet(
         CompositionLocalProvider(
             LocalSheetToolbarInset provides if (grabber) 0.dp else 11.dp,
             LocalHaze provides null,
-            LocalSheetGlass provides if (floating) SheetGlass(true, cardFill, lightChrome = Color(0xFFE7E7E7)) else SheetGlass(medium, background),
+            LocalSheetGlass provides if (floating) SheetGlass(true, floatingFill, lightChrome = Color(0xFFE7E7E7)) else SheetGlass(medium, background),
             // On the floating glass card, inset-grouped rows are a grey film
             // rather than white cells: measured (207–217) light, (50,51,53) dark.
             LocalSectionFill provides if (floating) (if (dark) Color(0xFF323335) else Color(0xFFD6D6D6)) else LocalSectionFill.current,
@@ -1204,27 +1236,55 @@ fun IosSheet(
             else if (twoDetent) {
                 val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
                 val windowHeight = window.height.toFloat()
+                val clipShapePath = remember { Path() }
+                LaunchedEffect(state) {
+                    if (!sheetTop.floatValue.isNaN()) return@LaunchedEffect
+                    val baseTop = snapshotFlow {
+                        val c = placed[0]?.takeIf { it.isAttached } ?: return@snapshotFlow null
+                        val off = runCatching { state.requireOffset() }.getOrNull() ?: return@snapshotFlow null
+                        c.positionInWindow().y - off
+                    }.first { it != null }
+                    if (baseTop != null && sheetTop.floatValue.isNaN()) {
+                        sheetTop.floatValue = baseTop
+                    }
+                }
                 Column(
-                    Modifier.onPlaced { placed[0] = it; sheetHeight.floatValue = it.size.height.toFloat() }.drawWithContent {
-                        // Reading the offset subscribes this draw to the drag.
-                        val off = runCatching { state.requireOffset() }.getOrNull()
-                        val top = placed[0]?.takeIf { it.isAttached }?.positionInWindow()?.y ?: 0f
-                        // While unknown the lift is 0, so the card sits at
-                        // the layout's top plus M3's offset.
-                        if (off != null && sheetTop.floatValue.isNaN() && placed[0]?.isAttached == true) {
-                            sheetTop.floatValue = top - off
+                    Modifier.onPlaced { coords ->
+                        placed[0] = coords
+                        sheetHeight.floatValue = coords.size.height.toFloat()
+                        if (sheetTop.floatValue.isNaN() && coords.isAttached) {
+                            val off = runCatching { state.requireOffset() }.getOrNull()
+                            if (off != null) sheetTop.floatValue = coords.positionInWindow().y - off
                         }
+                    }.drawWithContent {
+                        // Reading the offset subscribes this draw to the drag.
+                        runCatching { state.requireOffset() }.getOrNull()
+                        val top = placed[0]?.takeIf { it.isAttached }?.positionInWindow()?.y ?: 0f
                         val shown = (windowHeight - top - inset.toPx()).coerceAtLeast(0f)
-                        val card = Size(size.width, minOf(size.height, shown))
-                        val outline = RoundedCornerShape(38.dp, 38.dp, bottomCorner, bottomCorner).createOutline(card, layoutDirection, this)
-                        val path = Path().apply { addOutline(outline) }
-                        clipPath(path) {
-                            drawRect(cardFill)
+                        val cardH = minOf(size.height, shown)
+                        val topR = 38.dp.toPx()
+                        val botR = bottomCornerState.value.toPx()
+                        clipShapePath.reset()
+                        clipShapePath.addRoundRect(
+                            androidx.compose.ui.geometry.RoundRect(
+                                left = 0f,
+                                top = 0f,
+                                right = size.width,
+                                bottom = cardH,
+                                topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(topR, topR),
+                                topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(topR, topR),
+                                bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(botR, botR),
+                                bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(botR, botR),
+                            ),
+                        )
+                        clipPath(clipShapePath) {
+                            drawRect(cardFillState.value)
                             this@drawWithContent.drawContent()
                             // Dark glass has a 1pt light rim (measured (78,81,89)
                             // at the edge); it fades as the card docks.
-                            if (dark && inset > 0.dp) drawPath(path, Color(0xFF4A4D55).copy(alpha = inset / 8.dp), style = Stroke(2.dp.toPx()))
-                            if (stackDim > 0f) drawRect(Color.Black.copy(alpha = stackDim))
+                            if (dark && inset > 0.dp) drawPath(clipShapePath, Color(0xFF4A4D55).copy(alpha = inset / 8.dp), style = Stroke(2.dp.toPx()))
+                            val d = stackDimState.value
+                            if (d > 0f) drawRect(Color.Black.copy(alpha = d))
                         }
                     }
                         // A short list still rests at iOS's medium height (empty

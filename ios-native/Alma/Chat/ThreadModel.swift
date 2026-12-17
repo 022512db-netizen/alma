@@ -43,7 +43,25 @@ final class ThreadModel {
     /// Files and changes panel state; lives with the thread so it keeps
     /// its place between opens.
     let workspace: WorkspaceModel
-    private(set) var messages: [ChatMessage] = []
+    private(set) var messages: [ChatMessage] = [] {
+        didSet {
+            guard !suppressSubagentRefresh else { return }
+            refreshSubagentCache()
+            nonStreamingMutationTick &+= 1
+            userMarksRevision &+= 1
+            recentStreamingIds.removeAll(keepingCapacity: true)
+        }
+    }
+    /// Cached subagent presence and calls, refreshed on structural/tool changes
+    /// rather than scanning every message on pure text delta flushes.
+    private(set) var hasSubagentCalls = false
+    private(set) var subagentCalls: [Part] = []
+    @ObservationIgnored private var suppressSubagentRefresh = false
+    /// Monotonic revision bumped whenever non-streaming message mutations occur
+    /// so ChatView and ChatCollectionView can skip O(N) scans during text streaming.
+    @ObservationIgnored private(set) var nonStreamingMutationTick = 0
+    @ObservationIgnored private(set) var userMarksRevision = 0
+    @ObservationIgnored private(set) var recentStreamingIds: Set<String> = []
     /// Each reply's activity segments as the reader folded them, by
     /// TurnFold.key: the user message's fold-all sets a whole turn's.
     var segmentFold: [String: Bool] = [:]
@@ -147,6 +165,13 @@ final class ThreadModel {
     private var earlyDeltas: [String: [MessageDelta]] = [:]
     private var gapResync = GapResync()
     private var gapResyncTask: Task<Void, Never>?
+    @ObservationIgnored private var dirtyStreamingIds: Set<String> = []
+    @ObservationIgnored private var lastDeltaFlush: TimeInterval = 0
+    @ObservationIgnored private var deltaFlushTask: Task<Void, Never>?
+    private static let deltaCoalesceInterval: TimeInterval = 0.033
+    private static let structuralDeltaTypes: Set<String> = [
+        "part_add", "part_update", "text_done", "tool_output_set", "metadata_update",
+    ]
     private var activePath: [String] = []
     private var pathKnown = false
     private var loadTask: Task<Void, Never>?
@@ -173,6 +198,7 @@ final class ThreadModel {
         if let cached = app.threadCache?.conversation(threadId), !cached.messages.isEmpty {
             if thread == nil { thread = cached.thread }
             messages = cached.messages
+            refreshSubagentCache()
             takeServerPath(cached.thread.activePath)
             fromCache = true
         }
@@ -468,6 +494,7 @@ final class ThreadModel {
     /// does. A sync, not a turn transition (postmortem 012): no
     /// `turnEndTick`, which is for the live end of a turn.
     private func endTurnFromSync() {
+        flushPendingDeltas(structural: true)
         isGenerating = false
         retryStatus = nil
         for id in accumulators.keys { finalizeStreaming(id) }
@@ -618,6 +645,7 @@ final class ThreadModel {
                 Log.chat.info("fetch \(self.threadId) cancelled after \(Date().timeIntervalSince(requestedAt).secs)")
                 return
             }
+            flushPendingDeltas(structural: true)
             // A window covers the end of the path only: the held rows before
             // it come along in front of it, so it never reads as the Mac
             // removing them (merge-only for what it does not cover). Not a
@@ -1375,15 +1403,41 @@ final class ThreadModel {
         return nil
     }
 
-    /// Whether this chat has started any subagent (cheaper than
-    /// `subagentCalls`, for a check made on every render).
-    var hasSubagentCalls: Bool {
-        messages.contains { m in m.parts.contains(where: SubagentCall.isSubagent) }
+    private func refreshSubagentCache() {
+        var found: [Part] = []
+        for m in messages {
+            for p in m.parts where SubagentCall.isSubagent(p) {
+                found.append(p.withThread(m.threadId))
+            }
+        }
+        let hasAny = !found.isEmpty
+        if hasSubagentCalls != hasAny { hasSubagentCalls = hasAny }
+        if subagentCalls != found { subagentCalls = found }
     }
 
-    /// The Task / Agent calls that started this chat's subagents, oldest first.
-    var subagentCalls: [Part] {
-        messages.flatMap { m in m.parts.filter(SubagentCall.isSubagent).map { $0.withThread(m.threadId) } }
+    private func flushPendingDeltas(structural: Bool = true) {
+        deltaFlushTask?.cancel()
+        deltaFlushTask = nil
+        guard !dirtyStreamingIds.isEmpty else { return }
+        let ids = dirtyStreamingIds
+        dirtyStreamingIds.removeAll(keepingCapacity: true)
+        lastDeltaFlush = ProcessInfo.processInfo.systemUptime
+        if !structural {
+            suppressSubagentRefresh = true
+        }
+        defer {
+            if !structural {
+                suppressSubagentRefresh = false
+            }
+        }
+        for id in ids {
+            guard let acc = accumulators[id] else { continue }
+            replace(acc.message)
+            if !structural {
+                recentStreamingIds.insert(id)
+            }
+        }
+        streamTick &+= 1
     }
 
     func stop() async {
@@ -1511,6 +1565,9 @@ final class ThreadModel {
         case "thread_generating":
             let on = e.data["isGenerating"]?.bool ?? false
             let reason = e.data["reason"]?.string
+            if !on {
+                flushPendingDeltas(structural: true)
+            }
             isGenerating = on
             if on {
                 stoppedUnprocessedSteerCount = 0
@@ -1539,6 +1596,7 @@ final class ThreadModel {
                 break
             }
         case "message_added":
+            flushPendingDeltas(structural: true)
             noteStreamActivity()
             guard let m = ChatMessage(e.data) else {
                 Log.chat.error("message_added without a usable payload: \((e.data.object?.keys.sorted() ?? []).joined(separator: ","))")
@@ -1588,16 +1646,28 @@ final class ThreadModel {
                     break
                 }
             }
-            if accumulators[id]!.apply(deltas) {
-                replace(accumulators[id]!.message)
-                streamTick &+= 1
-            }
+            let changed = accumulators[id]!.apply(deltas)
             if accumulators[id]!.hasGap {
                 scheduleGapResync(id: id)
             } else {
                 gapResync.reset(id)
             }
+            if changed {
+                dirtyStreamingIds.insert(id)
+                let isStructural = deltas.contains { Self.structuralDeltaTypes.contains($0.type) }
+                let now = ProcessInfo.processInfo.systemUptime
+                if isStructural || now - lastDeltaFlush >= Self.deltaCoalesceInterval {
+                    flushPendingDeltas(structural: isStructural)
+                } else if deltaFlushTask == nil {
+                    deltaFlushTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .milliseconds(33))
+                        guard let self, !Task.isCancelled else { return }
+                        self.flushPendingDeltas(structural: false)
+                    }
+                }
+            }
         case "message_updated", "message_sync", "message_streaming":
+            flushPendingDeltas(structural: true)
             guard let m = ChatMessage(e.data) else { break }
             ledger.markLiveWrite(m.id)
             let hadVoice = messages.first(where: { $0.id == m.id })?.metadata.voice != nil
@@ -1619,12 +1689,14 @@ final class ThreadModel {
                 streamTick &+= 1
             }
         case "message_deleted":
+            flushPendingDeltas(structural: true)
             guard let id = e.data["id"]?.string else { break }
             ledger.addTombstone(id)
             messages.removeAll { $0.id == id }
             accumulators[id] = nil
             scheduleCacheSave()
         case "message_rollback":
+            flushPendingDeltas(structural: true)
             if e.data["mode"]?.string == "files-and-messages" {
                 for id in e.data["deletedMessageIds"]?.array?.compactMap(\.string) ?? [] {
                     ledger.addTombstone(id)
@@ -1651,6 +1723,7 @@ final class ThreadModel {
         case "terminal_created", "terminal_closed":
             workspace.handleTerminalEvent(e)
         case "generation_error":
+            flushPendingDeltas(structural: true)
             lastError = e.data["error"]?.string
             isGenerating = false
             retryStatus = nil
@@ -1662,10 +1735,12 @@ final class ThreadModel {
             // After a failed reply, what waits is the reader's to send.
             if !queued.isEmpty { holdQueue = true }
         case "generation_stopped":
+            flushPendingDeltas(structural: true)
             retryStatus = nil
             let dropped = e.data["unprocessedSteerCount"]?.int ?? 0
             if dropped > 0 { stoppedUnprocessedSteerCount = dropped }
         case "generation_completed":
+            flushPendingDeltas(structural: true)
             retryStatus = nil
             if let id = e.data["assistantMessageId"]?.string { finalizeStreaming(id) }
             turnEndTick &+= 1
@@ -1719,6 +1794,8 @@ final class ThreadModel {
     }
 
     private func finalizeStreaming(_ id: String) {
+        flushPendingDeltas(structural: true)
+        dirtyStreamingIds.remove(id)
         guard var acc = accumulators[id] else { return }
         var m = acc.message
         for i in m.parts.indices where m.parts[i].state == "streaming" { m.parts[i].state = "done" }

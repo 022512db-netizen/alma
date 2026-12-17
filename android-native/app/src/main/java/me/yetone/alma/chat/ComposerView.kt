@@ -665,6 +665,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
             restoreDraft()
         } else if (draftKey != null) {
             ComposerDrafts.save(model.pairingId, draftKey, "")
+            ComposerDrafts.flush()
             KeptAttachments.byThread.remove(KeptAttachments.key(model.pairingId, draftKey))
         }
         Haptics.impact(Haptics.Impact.Light)
@@ -701,6 +702,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         attachments = emptyList()
         if (draftKey != null) {
             ComposerDrafts.save(model.pairingId, draftKey, "")
+            ComposerDrafts.flush()
             KeptAttachments.byThread.remove(KeptAttachments.key(model.pairingId, draftKey))
         }
         Haptics.impact(Haptics.Impact.Light)
@@ -1166,6 +1168,9 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         if (model.editing != null) return@LaunchedEffect
         val kept = KeptAttachments.key(model.pairingId, key)
         if (attachments.isEmpty()) KeptAttachments.byThread.remove(kept) else KeptAttachments.byThread[kept] = attachments
+    }
+    androidx.compose.runtime.DisposableEffect(model.pairingId, draftKey) {
+        onDispose { ComposerDrafts.flush() }
     }
     LaunchedEffect(Unit) {
         if (text.isEmpty() && attachments.isEmpty() && model.editing == null) restoreDraft()

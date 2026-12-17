@@ -8,7 +8,6 @@ package me.yetone.alma.design
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -81,6 +80,9 @@ class SidebarPath(private val parent: NavPath, private val prefix: List<String>,
 
 val LocalNav = staticCompositionLocalOf<NavPath?> { null }
 
+/** Whether the current NavStack layer is visible on screen (top layer, or top-1 mid-transition). */
+val LocalLayerActive = compositionLocalOf { true }
+
 /**
  * Renders `root` and every page on `path`. Only the top two layers are
  * composed visible; the others stay composed (and keep their state) but
@@ -147,21 +149,37 @@ fun NavStack(
     }
 
     PredictiveBackHandler(enabled = path.ids.isNotEmpty()) { events ->
+        var lastP = 1f
+        var lastT = 0L
+        var vel = 0f
         try {
-            events.collect { e -> progress.snapTo(1f - e.progress * 0.9f) }
+            events.collect { e ->
+                val nextP = 1f - e.progress * 0.9f
+                val now = System.nanoTime()
+                if (lastT != 0L) {
+                    val dt = (now - lastT) / 1e9f
+                    if (dt > 0.001f) vel = ((nextP - lastP) / dt).coerceIn(-12f, 12f)
+                }
+                lastP = nextP
+                lastT = now
+                progress.snapTo(nextP)
+            }
             popping = true
-            progress.animateTo(0f, tween(220))
+            progress.animateTo(0f, iosSpring(0.28, 1.0), initialVelocity = vel.coerceAtMost(0f))
             val target = path.ids.dropLast(1)
             shown = target
             path.set(target)
             progress.snapTo(1f)
         } catch (e: CancellationException) {
-            scope.launch { progress.animateTo(1f, iosSpring(0.3, 1.0)) }
+            val cancelVel = vel.coerceAtLeast(0f)
+            scope.launch { progress.animateTo(1f, iosSpring(0.28, 1.0), initialVelocity = cancelVel) }
             throw e
         }
     }
 
     val outerHaze = LocalHaze.current
+    val outerLayerActive = LocalLayerActive.current
+    val transitioning by remember { derivedStateOf { progress.value < 0.999f } }
     CompositionLocalProvider(LocalNav provides path) {
         BoxWithConstraints(modifier.fillMaxSize().background(background)) {
             val width = with(LocalDensity.current) { maxWidth.toPx() }
@@ -175,6 +193,7 @@ fun NavStack(
             layers.forEachIndexed { i, id ->
                 key(id ?: "\u0000root") {
                     val visible = i >= top - 1
+                    val layerActive = outerLayerActive && (i == top || (i == top - 1 && transitioning))
                     Box(
                         Modifier.fillMaxSize()
                             // Outside the layer: the finger is measured on the
@@ -231,10 +250,14 @@ fun NavStack(
                         // under it (its rows read through around the + button).
                         // Sheets that turned glass off (null) keep it off.
                         if (outerHaze == null) {
-                            if (id == null) root() else page(id)
+                            CompositionLocalProvider(LocalLayerActive provides layerActive) {
+                                if (id == null) root() else page(id)
+                            }
                         } else {
                             val own = remember { dev.chrisbanes.haze.HazeState() }
-                            CompositionLocalProvider(LocalHaze provides own) { if (id == null) root() else page(id) }
+                            CompositionLocalProvider(LocalHaze provides own, LocalLayerActive provides layerActive) {
+                                if (id == null) root() else page(id)
+                            }
                         }
                     }
                 }
@@ -256,7 +279,7 @@ private fun Modifier.contentPopGesture(
     progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     scope: kotlinx.coroutines.CoroutineScope,
     onPop: suspend () -> Unit,
-): Modifier = this.pointerInput(width) {
+): Modifier = this.pointerInput(width, side) {
     val slop = viewConfiguration.touchSlop
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
@@ -284,12 +307,13 @@ private fun Modifier.contentPopGesture(
         if (!dragging) return@awaitEachGesture
         val v = tracker.calculateVelocity().x * side
         val commit = v > 1000.dp.toPx() || (dx > width / 2 && v > -300.dp.toPx())
+        val initVel = (-v / width.coerceAtLeast(1f)).coerceIn(-12f, 12f)
         scope.launch {
             if (commit) {
-                progress.animateTo(0f, tween(200))
+                progress.animateTo(0f, iosSpring(0.28, 1.0), initialVelocity = initVel)
                 onPop()
             } else {
-                progress.animateTo(1f, iosSpring(0.3, 1.0))
+                progress.animateTo(1f, iosSpring(0.28, 1.0), initialVelocity = initVel)
             }
         }
     }

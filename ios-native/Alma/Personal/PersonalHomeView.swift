@@ -116,23 +116,28 @@ struct PersonalHomeView: View {
     var body: some View {
         ZStack {
             Theme.Personal.page.ignoresSafeArea()
-            switch tab {
-            case .chat:
-                if let threadId {
-                    let model = PersonalThread.model(app, threadId)
-                    ChatView(model: model)
-                        .environment(\.personalChat, true)
-                        .id(threadId)
-                        .transition(.opacity)
-                } else {
-                    starting
-                }
-            case .today:
+            if let threadId {
+                let model = PersonalThread.model(app, threadId)
+                ChatView(model: model)
+                    .environment(\.personalChat, true)
+                    .id(threadId)
+                    .opacity(tab == .chat ? 1 : 0)
+                    .allowsHitTesting(tab == .chat)
+                    .accessibilityHidden(tab != .chat)
+            } else if tab == .chat {
+                starting
+            }
+            if tab == .today {
                 TodayView(model: today, open: openToday)
                     .transition(.opacity)
-            case .routines:
+            } else if tab == .routines {
                 RoutinesView { withAnimation(Motion.snappy) { tab = .chat } }
                     .transition(.opacity)
+            }
+        }
+        .onChange(of: tab) { old, now in
+            if old == .chat && now != .chat {
+                hideKeyboard()
             }
         }
         .personalHeader { header }

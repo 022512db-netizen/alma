@@ -80,8 +80,12 @@ private class KeyboardGrab(val view: View) {
             else -> now > (shown + hidden) / 2
         }
         if (now == shown && open) { c.finish(true); return }
-        settling = ValueAnimator.ofInt(now, if (open) shown else hidden).apply {
-            duration = 250
+        val target = if (open) shown else hidden
+        val dist = kotlin.math.abs(target - now).toFloat()
+        val speed = kotlin.math.abs(velocity)
+        val ms = if (speed > 400f) ((dist / speed) * 1000f * 1.4f).roundToInt() else 240
+        settling = ValueAnimator.ofInt(now, target).apply {
+            duration = ms.coerceIn(110, 240).toLong()
             interpolator = PathInterpolatorCompat.create(0.2f, 0.9f, 0.3f, 1f)
             addUpdateListener { a ->
                 controller?.setInsetsAndAlpha(Insets.of(0, 0, 0, a.animatedValue as Int), 1f, a.animatedFraction)

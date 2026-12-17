@@ -34,7 +34,7 @@ final class TouchRipples {
     static let cell: CGFloat = 6
     static let maxShift: CGFloat = 3
     /// Steps a second, whatever the display runs at.
-    static let rate: Double = 120
+    static let rate: Double = 60
     /// pt/s a swell runs.
     static let speed: Float = 130
     /// How fast the water calms, per second (on its motion and its height).
@@ -58,7 +58,8 @@ final class TouchRipples {
     @ObservationIgnored private var lastPublish: CFTimeInterval = 0
     /// The surface the shaders read changes at most this often; the wave
     /// still steps at `rate`.
-    static let publishRate: Double = 60
+    static let publishRate: Double = 30
+    private static let colorSpace = CGColorSpaceCreateDeviceRGB()
     #if DEBUG
     @ObservationIgnored private var stroke: (from: CGPoint, to: CGPoint, at: CFTimeInterval)?
     #endif
@@ -157,7 +158,7 @@ final class TouchRipples {
         lastTick = CACurrentMediaTime()
         owed = 0
         let l = CADisplayLink(target: Tick(self), selector: #selector(Tick.fire))
-        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         l.add(to: .main, forMode: .common)
         link = l
     }
@@ -177,7 +178,7 @@ final class TouchRipples {
         lastTick = now
         let dt = 1 / Self.rate
         var steps = 0
-        while owed >= dt && steps < 6 {
+        while owed >= dt && steps < 2 {
             step()
             owed -= dt
             steps += 1
@@ -244,7 +245,7 @@ final class TouchRipples {
         // alpha reaches the shader as it is.
         guard let provider = CGDataProvider(data: Data(pixels) as CFData),
               let image = CGImage(width: cols, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: cols * 4,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  space: Self.colorSpace,
                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         else { return }

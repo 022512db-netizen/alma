@@ -60,6 +60,7 @@ object PairingScoped {
             s.set(k, null)
         }
         s.set(MIGRATED, "1")
+        me.yetone.alma.chat.ComposerDrafts.invalidate(activeId)
     }
 
     /**
@@ -76,11 +77,14 @@ object PairingScoped {
             if (!s.contains(target)) s.set(target, v)
             s.set(key(k, fromId), null)
         }
+        me.yetone.alma.chat.ComposerDrafts.invalidate(fromId)
+        me.yetone.alma.chat.ComposerDrafts.invalidate(toId)
     }
 
     /** A forgotten computer's stored state goes with it. */
     fun forget(pairingId: String) {
         if (pairingId.isEmpty()) return
+        me.yetone.alma.chat.ComposerDrafts.invalidate(pairingId)
         for (k in keys) store.set(key(k, pairingId), null)
     }
 }

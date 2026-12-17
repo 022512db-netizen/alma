@@ -19,23 +19,26 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.app.topChromeHeader
-import dev.chrisbanes.haze.HazeProgressive
-import dev.chrisbanes.haze.hazeEffect
 import me.yetone.alma.chat.ChatView
 import me.yetone.alma.chat.ThreadModel
 import me.yetone.alma.design.*
@@ -303,26 +306,59 @@ fun PersonalHomeView(
     }
     val slot: @Composable () -> Unit = { Spacer(Modifier.fillMaxWidth().height(headerHeight)) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(tab) {
+        if (tab != PersonalTab.Chat) focusManager.clearFocus()
+    }
 
     // The Chat tab is a conversation: the white chat canvas under the header too.
     CompositionLocalProvider(LocalApp provides app, me.yetone.alma.design.LocalChatCanvas provides (tab == PersonalTab.Chat)) {
         Box(Modifier.fillMaxSize().background(Theme.Personal.page)) {
-            AnimatedContent(tab to threadId, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "personal-tab") { (t, id) ->
-                when (t) {
-                    PersonalTab.Chat ->
-                        if (id != null) {
-                            key(id) {
-                                CompositionLocalProvider(LocalPersonalChat provides true) {
-                                    ChatView(app, PersonalThread.model(app, id), header = slot, headerHeight = headerHeight)
+            // Keep ChatView mounted across Today/Routines switches so returning
+            // to Chat is instant and preserves scroll/composer state.
+            val chatVisible = tab == PersonalTab.Chat
+            val outerLayerActive = LocalLayerActive.current
+            val currentThreadId = threadId
+            if (currentThreadId != null) {
+                key(currentThreadId) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .graphicsLayer { alpha = if (chatVisible) 1f else 0f }
+                            .pointerInput(chatVisible) {
+                                if (!chatVisible) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                                .changes.forEach { it.consume() }
+                                        }
+                                    }
                                 }
-                            }
-                        } else {
-                            Starting(failed) { scope.launch { resolve() } }
+                            },
+                    ) {
+                        CompositionLocalProvider(
+                            LocalPersonalChat provides true,
+                            LocalLayerActive provides (outerLayerActive && chatVisible),
+                        ) {
+                            ChatView(app, PersonalThread.model(app, currentThreadId), header = slot, headerHeight = headerHeight)
                         }
-                    PersonalTab.Today ->
+                    }
+                }
+            } else if (chatVisible) {
+                Starting(failed) { scope.launch { resolve() } }
+            }
+            AnimatedContent(
+                tab.takeIf { it != PersonalTab.Chat },
+                transitionSpec = { fadeIn(Motion.snappy()) togetherWith fadeOut(Motion.snappy()) },
+                label = "personal-tab",
+            ) { overlay ->
+                when (overlay) {
+                    PersonalTab.Today -> Box(Modifier.fillMaxSize().background(Theme.Personal.page)) {
                         TodayView(app, today, top = statusTop + headerHeight, open = ::openToday)
-                    PersonalTab.Routines ->
+                    }
+                    PersonalTab.Routines -> Box(Modifier.fillMaxSize().background(Theme.Personal.page)) {
                         RoutinesView(top = statusTop + headerHeight) { setTab(PersonalTab.Chat) }
+                    }
+                    else -> Unit
                 }
             }
             SoftTopEdge(statusTop + headerHeight)
@@ -349,14 +385,19 @@ private fun SoftTopEdge(height: androidx.compose.ui.unit.Dp) {
     val state = LocalHaze.current ?: return
     if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
     val page = Theme.Personal.page
-    Box(
-        Modifier.fillMaxWidth().height(height).hazeEffect(state) {
+    val style = remember(page) {
+        HazeStyle(
             // A list records only its glyphs; the blur sits on the page.
-            backgroundColor = page
-            blurRadius = 10.dp
-            noiseFactor = 0f
-            tints = emptyList()
-            progressive = HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f)
+            backgroundColor = page,
+            blurRadius = 10.dp,
+            noiseFactor = 0f,
+            tints = emptyList(),
+        )
+    }
+    val prog = remember { HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f) }
+    Box(
+        Modifier.fillMaxWidth().height(height).hazeEffect(state, style) {
+            progressive = prog
         },
     )
 }
@@ -508,17 +549,22 @@ internal suspend fun revealMessage(model: ThreadModel, messageId: String) {
 /** Chat | Today | Routines: one frosted capsule, the current page a raised chip. */
 @Composable
 private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
-    val density = LocalDensity.current
     // Where each item sits, so the chip can slide from one to the other.
     val bounds = remember { mutableStateMapOf<PersonalTab, Pair<Float, Float>>() }
     val b = bounds[tab]
-    val x by animateFloatAsState(b?.first ?: 0f, Motion.snappy(), label = "tab-chip-x")
-    val w by animateFloatAsState(b?.second ?: 0f, Motion.snappy(), label = "tab-chip-w")
+    val xState = animateFloatAsState(b?.first ?: 0f, Motion.snappy(), label = "tab-chip-x")
+    val wState = animateFloatAsState(b?.second ?: 0f, Motion.snappy(), label = "tab-chip-w")
     Box(Modifier.personalGlass(CircleShape).padding(2.dp)) {
         if (b != null) {
             Box(
-                Modifier.offset { IntOffset(x.roundToInt(), 0) }
-                    .width(with(density) { w.toDp() }).height(30.dp)
+                Modifier
+                    .layout { measurable, constraints ->
+                        val wPx = wState.value.roundToInt().coerceAtLeast(0)
+                        val hPx = 30.dp.roundToPx()
+                        val placeable = measurable.measure(constraints.copy(minWidth = wPx, maxWidth = wPx, minHeight = hPx, maxHeight = hPx))
+                        layout(wPx, hPx) { placeable.place(0, 0) }
+                    }
+                    .graphicsLayer { translationX = xState.value }
                     .personalChip(CircleShape),
             )
         }

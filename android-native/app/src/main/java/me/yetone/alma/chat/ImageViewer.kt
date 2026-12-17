@@ -49,6 +49,7 @@ import dev.chrisbanes.haze.hazeSource
 import me.yetone.alma.design.backdropGlass
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,7 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -83,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -186,31 +188,34 @@ fun ImageLightboxView(
     val glass = remember { dev.chrisbanes.haze.HazeState() }
     var pageWidth by remember { mutableFloatStateOf(0f) }
 
-    /** Backdrop and image fade as the pull-down progresses. */
-    val pullProgress = min(1f, abs(with(density) { dragY.value.toDp().value }) / 260f)
+    /** Pull distance (px) at which pull-down fade saturates; read in draw/layer phase. */
+    val pullMaxPx = with(density) { 260.dp.toPx() }
+    fun currentPullProgress(): Float = min(1f, abs(dragY.value) / pullMaxPx)
+    val pullingChrome by remember(pullMaxPx) { derivedStateOf { min(1f, abs(dragY.value) / pullMaxPx) > 0.05f } }
     val current: Bitmap? = images[urls[index]]
     val gapPx = with(density) { pageGap.dp.toPx() }
     val bouncy: AnimationSpec<Float> = if (reduceMotion) tween(150) else Motion.bouncy()
+    val pageSpec: AnimationSpec<Float> = if (reduceMotion) tween(150) else Motion.interactive()
 
     /** Follows the finger, with resistance past the first and last image. */
     fun pageDrag(dx: Float) {
         val edge = (dx > 0 && index == 0) || (dx < 0 && index == urls.size - 1)
-        scope.launch { pageOffset.snapTo(if (edge) dx * 0.3f else dx) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { pageOffset.snapTo(if (edge) dx * 0.3f else dx) }
     }
 
     /** A quarter of the way across, or a flick, turns the page. */
-    fun pageEnd(dx: Float, projected: Float) {
+    fun pageEnd(dx: Float, projected: Float, velocityX: Float) {
         val width = max(pageWidth, 1f)
         var dir = 0
         if (dx < -width / 4 || projected < -width / 2) dir = 1
         if (dx > width / 4 || projected > width / 2) dir = -1
         if (dir == 0 || index + dir !in urls.indices) {
-            scope.launch { pageOffset.animateTo(0f, bouncy) }
+            scope.launch { pageOffset.animateTo(0f, bouncy, initialVelocity = velocityX) }
             return
         }
         Haptics.selection()
         scope.launch {
-            pageOffset.animateTo(-dir * (width + gapPx), Motion.snappy())
+            pageOffset.animateTo(-dir * (width + gapPx), pageSpec, initialVelocity = velocityX)
             index += dir
             pageOffset.snapTo(0f)
         }
@@ -244,7 +249,7 @@ fun ImageLightboxView(
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 1 - pullProgress * 0.85f))
+                .drawBehind { drawRect(Color.Black.copy(alpha = 1f - currentPullProgress() * 0.85f)) }
                 .clickable(remember { MutableInteractionSource() }, null) { chromeHidden = !chromeHidden },
         )
 
@@ -273,13 +278,20 @@ fun ImageLightboxView(
                                                 image,
                                                 zoomed = zoomed,
                                                 onZoomed = { zoomed = it },
-                                                onDrag = { x, y -> scope.launch { dragX.snapTo(x); dragY.snapTo(y) } },
-                                                onDragReset = { scope.launch { launch { dragX.animateTo(0f, bouncy) }; dragY.animateTo(0f, bouncy) } },
+                                                onDrag = { x, y ->
+                                                    scope.launch(start = CoroutineStart.UNDISPATCHED) { dragX.snapTo(x); dragY.snapTo(y) }
+                                                },
+                                                onDragReset = { vx, vy ->
+                                                    scope.launch {
+                                                        launch { dragX.animateTo(0f, bouncy, initialVelocity = vx * 0.4f) }
+                                                        dragY.animateTo(0f, bouncy, initialVelocity = vy)
+                                                    }
+                                                },
                                                 onPageDrag = if (urls.size > 1) ({ pageDrag(it) }) else null,
-                                                onPageEnd = { dx, p -> pageEnd(dx, p) },
+                                                onPageEnd = { dx, p, vx -> pageEnd(dx, p, vx) },
                                                 dismiss = dismiss,
                                                 modifier = Modifier.graphicsLayer {
-                                                    val s = 1 - pullProgress * 0.18f
+                                                    val s = 1f - currentPullProgress() * 0.18f
                                                     scaleX = s
                                                     scaleY = s
                                                     translationX = dragX.value
@@ -287,7 +299,8 @@ fun ImageLightboxView(
                                                 },
                                             )
                                         } else {
-                                            Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                            val bmp = remember(image) { image.asImageBitmap() }
+                                            Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                                         }
                                     } else {
                                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(color = Color.White) }
@@ -305,14 +318,15 @@ fun ImageLightboxView(
                         }
                     }
 
-                    val chromeAlpha by animateFloatAsState(
-                        if (chromeHidden || zoomed || pullProgress > 0.05f) 0f else 1f,
-                        if (pullProgress > 0.05f) tween(0) else Motion.snappy(),
+                    val chromeAlphaState = animateFloatAsState(
+                        if (chromeHidden || zoomed || pullingChrome) 0f else 1f,
+                        if (pullingChrome) tween(0) else Motion.snappy(),
                         label = "chrome",
                     )
-                    if (chromeAlpha > 0f) {
+                    val showChrome by remember { derivedStateOf { chromeAlphaState.value > 0f } }
+                    if (showChrome) {
                         Chrome(
-                            Modifier.alpha(chromeAlpha),
+                            Modifier.graphicsLayer { alpha = chromeAlphaState.value },
                             glass = glass,
                             index = index,
                             count = urls.size,
@@ -324,7 +338,7 @@ fun ImageLightboxView(
                                 Haptics.selection()
                                 annotating = true
                             },
-                            onShare = { img -> shareImage(context, img) },
+                            onShare = { img -> scope.launch { shareImage(context, img) } },
                             onSave = { img -> save(img) },
                         )
                     }
@@ -442,14 +456,16 @@ private fun saveToGallery(context: Context, image: Bitmap): String? {
 }
 
 /** `ShareLink(item: Image)`: the picture goes to the share sheet through the app's FileProvider. */
-private fun shareImage(context: Context, image: Bitmap) {
-    val uri: Uri? = try {
-        val dir = File(context.cacheDir, "share").apply { mkdirs() }
-        val file = File(dir, "Image.png")
-        file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
-    } catch (_: Exception) {
-        null
+private suspend fun shareImage(context: Context, image: Bitmap) {
+    val uri: Uri? = withContext(Dispatchers.IO) {
+        try {
+            val dir = File(context.cacheDir, "share").apply { mkdirs() }
+            val file = File(dir, "Image.png")
+            file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        } catch (_: Exception) {
+            null
+        }
     }
     if (uri == null) return
     val send = Intent(Intent.ACTION_SEND).setType("image/png")
@@ -467,13 +483,13 @@ private fun ZoomableImage(
     onZoomed: (Boolean) -> Unit,
     /** The pull-down offset, (dx × 0.4, dy) in pixels. */
     onDrag: (Float, Float) -> Unit,
-    onDragReset: () -> Unit,
+    onDragReset: (Float, Float) -> Unit,
     /**
      * A sideways swipe at rest pages instead of pulling: its translation
-     * while it moves, then its translation and projected end.
+     * while it moves, then its translation, projected end, and x velocity.
      */
     onPageDrag: ((Float) -> Unit)? = null,
-    onPageEnd: ((Float, Float) -> Unit)? = null,
+    onPageEnd: ((Float, Float, Float) -> Unit)? = null,
     dismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -588,7 +604,7 @@ private fun ZoomableImage(
                                 }
                                 val magnification = dist / pinchStartDistance
                                 val s = (lastScale * magnification).coerceIn(minScale * 0.7f, maxScale * 1.3f)
-                                scope.launch { scale.snapTo(s) }
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) { scale.snapTo(s) }
                                 onZoomed(s > 1.02f)
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 continue
@@ -604,7 +620,7 @@ private fun ZoomableImage(
                             }
                             c.consume()
                             if (scale.value > 1) {
-                                scope.launch { panX.snapTo(lastPan.x + translation.x); panY.snapTo(lastPan.y + translation.y) }
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) { panX.snapTo(lastPan.x + translation.x); panY.snapTo(lastPan.y + translation.y) }
                             } else {
                                 val pages = paging ?: run {
                                     val sideways = onPageDrag != null && abs(translation.x) > abs(translation.y)
@@ -645,7 +661,7 @@ private fun ZoomableImage(
                             animateAll(settle, scale.value, pan)
                             lastPan = pan
                         } else if (paging == true) {
-                            onPageEnd?.invoke(translation.x, predicted.x)
+                            onPageEnd?.invoke(translation.x, predicted.x, v.x)
                         } else {
                             // Where the finger is heading matters more than where it is.
                             val dy = with(density) { translation.y.toDp().value }
@@ -654,15 +670,16 @@ private fun ZoomableImage(
                                 Haptics.impact(Haptics.Impact.Light)
                                 dismiss()
                             } else {
-                                onDragReset()
+                                onDragReset(v.x, v.y)
                             }
                         }
                     }
                 },
             contentAlignment = Alignment.Center,
         ) {
+            val imageBitmap = remember(image) { image.asImageBitmap() }
             Image(
-                image.asImageBitmap(),
+                imageBitmap,
                 contentDescription = "Image",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

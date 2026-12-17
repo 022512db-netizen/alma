@@ -40,7 +40,7 @@ val plainEffects: Boolean
  */
 object ChatWater {
     const val KEY = "chat.waterEffect"
-    var on by mutableStateOf(!Defaults.contains(KEY) || Defaults.bool(KEY))
+    var on by mutableStateOf(Defaults.contains(KEY) && Defaults.bool(KEY))
         private set
 
     fun set(v: Boolean) { on = v; Defaults.set(KEY, v) }

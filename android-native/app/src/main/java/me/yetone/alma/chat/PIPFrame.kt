@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
@@ -33,16 +34,15 @@ import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.sysFont
 import me.yetone.alma.support.Haptics
-import kotlin.math.roundToInt
 
 object PIPFrame {
     enum class Corner(val alignment: Alignment) {
@@ -83,7 +83,7 @@ fun PIPFrame(
     }
 
     // Let go: the thumbnail slides to the corner nearest where it was heading.
-    fun settle(predicted: Offset) {
+    fun settle(predicted: Offset, velocity: Offset = Offset.Zero) {
         val w = area.width.toFloat()
         val h = area.height.toFloat()
         val x = (if (corner == PIPFrame.Corner.TopTrailing || corner == PIPFrame.Corner.BottomTrailing) w else 0f) + predicted.x
@@ -98,12 +98,12 @@ fun PIPFrame(
         }
         if (next != corner) Haptics.selection()
         // The card moves to its new corner keeping its on-screen spot, then
-        // the leftover offset springs to zero (withAnimation(Motion.settle)).
+        // the leftover offset springs to zero carrying the release velocity.
         val old = corner
         corner = next
         scope.launch {
             drag.snapTo(drag.value + base(old) - base(next))
-            drag.animateTo(Offset.Zero, Motion.settle())
+            drag.animateTo(Offset.Zero, Motion.interactive(), initialVelocity = velocity)
         }
     }
 
@@ -118,7 +118,10 @@ fun PIPFrame(
         CompositionLocalProvider(LocalViewConfiguration provides vc) {
             Box(
                 Modifier.align(corner.alignment)
-                    .offset { IntOffset(drag.value.x.roundToInt(), drag.value.y.roundToInt()) }
+                    .graphicsLayer {
+                        translationX = drag.value.x
+                        translationY = drag.value.y
+                    }
                     .onSizeChanged { cardSize = it }
                     .padding(PIPFrame.inset)
                     .width(PIPFrame.width)
@@ -128,14 +131,15 @@ fun PIPFrame(
                             onDragStart = { tracker.resetTracking() },
                             onDragEnd = {
                                 val v = tracker.calculateVelocity()
+                                val vel = Offset(v.x, v.y)
                                 // SwiftUI's predictedEndTranslation: where a flick would coast to.
-                                settle(drag.value + Offset(v.x, v.y) * 0.25f)
+                                settle(drag.value + vel * 0.25f, vel)
                             },
                             onDragCancel = { settle(drag.value) },
                         ) { change, amount ->
                             change.consume()
                             tracker.addPosition(change.uptimeMillis, change.position)
-                            scope.launch { drag.snapTo(drag.value + amount) }
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) { drag.snapTo(drag.value + amount) }
                         }
                     }
                     .semantics { contentDescription = label },

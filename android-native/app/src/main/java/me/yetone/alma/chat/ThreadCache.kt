@@ -25,10 +25,18 @@ class ThreadCache(val dir: File) {
     }
 
     fun save(threads: List<ChatThread>, workspaces: List<Workspace>) {
-        // The list's rows go without their active paths: a long chat's is
-        // thousands of ids, and the list is read on the main thread at
-        // launch. The open conversation's own copy keeps its path.
-        write(JsonValue.of("threads" to JsonValue.Arr(threads.map { it.cacheJSON(keepPath = false) }), "workspaces" to JsonValue.Arr(workspaces.map { it.cacheJSON })), LIST_FILE)
+        // Snapshot lists on caller thread, then build & encode JSON off main thread.
+        val threadsSnap = threads.toList()
+        val workspacesSnap = workspaces.toList()
+        write(LIST_FILE) {
+            // The list's rows go without their active paths: a long chat's is
+            // thousands of ids, and the list is read on the main thread at
+            // launch. The open conversation's own copy keeps its path.
+            JsonValue.of(
+                "threads" to JsonValue.Arr(threadsSnap.map { it.cacheJSON(keepPath = false) }),
+                "workspaces" to JsonValue.Arr(workspacesSnap.map { it.cacheJSON }),
+            )
+        }
     }
 
     data class Conversation(val thread: ChatThread, val messages: List<ChatMessage>)
@@ -43,8 +51,12 @@ class ThreadCache(val dir: File) {
      *  outbox owns those, and restores them itself). */
     fun save(thread: ChatThread, messages: List<ChatMessage>) {
         val kept = messages.filter { !it.isOptimistic }.takeLast(MESSAGE_LIMIT)
-        val value = JsonValue.of("thread" to thread.cacheJSON(keepPath = true), "messages" to JsonValue.Arr(kept.map { it.cacheJSON }))
-        write(value, threadFile(thread.id))
+        write(threadFile(thread.id)) {
+            JsonValue.of(
+                "thread" to thread.cacheJSON(keepPath = true),
+                "messages" to JsonValue.Arr(kept.map { it.cacheJSON }),
+            )
+        }
         prune()
     }
 
@@ -72,10 +84,10 @@ class ThreadCache(val dir: File) {
         if (f.exists()) JsonValue.parse(f.readBytes()) else null
     }.getOrNull()
 
-    private fun write(value: JsonValue, name: String) {
+    private fun write(name: String, build: () -> JsonValue) {
         io.execute {
             runCatching {
-                val data = value.encoded()
+                val data = build().encoded()
                 dir.mkdirs()
                 // Atomic: a half-written file must never be read back.
                 val tmp = File(dir, "$name.tmp")

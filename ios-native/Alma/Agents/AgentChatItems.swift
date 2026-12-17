@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-struct AgentChatItemView: View {
+struct AgentChatItemView: View, Equatable {
     let item: HerdrChatItem
 
     var body: some View {
@@ -24,7 +24,7 @@ struct AgentChatItemView: View {
 
 /// One row of the transcript: a message, or the run of tool calls and
 /// thinking between two messages.
-struct AgentChatGroup: Identifiable {
+struct AgentChatGroup: Identifiable, Equatable {
     var items: [HerdrChatItem]
     /// Timestamp of the item immediately before this group, so a leading
     /// thinking item inside an expanded steps group can show "Thought for Ns".
@@ -118,7 +118,7 @@ struct AgentChatGroup: Identifiable {
     }
 }
 
-struct AgentChatGroupView: View {
+struct AgentChatGroupView: View, Equatable {
     let group: AgentChatGroup
     var held = false
     var liveThought = false
@@ -127,10 +127,10 @@ struct AgentChatGroupView: View {
         if group.isSteps {
             AgentStepsGroup(items: group.items, prevTime: group.prevTime, span: group.span, held: held, liveThought: liveThought)
         } else if group.items.count == 1 {
-            AgentChatItemView(item: group.items[0])
+            AgentChatItemView(item: group.items[0]).equatable()
         } else {
             VStack(alignment: .leading, spacing: 14) {
-                ForEach(group.items) { AgentChatItemView(item: $0) }
+                ForEach(group.items) { AgentChatItemView(item: $0).equatable() }
             }
         }
     }

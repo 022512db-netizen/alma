@@ -35,7 +35,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import kotlinx.coroutines.Dispatchers
@@ -246,8 +248,19 @@ private fun highlightedLines(text: String, language: String, dark: Boolean): Lis
 fun DiffView(rows: List<LineDiff.Row>, path: String = "", old: String = "", new: String = "", firstLine: Int = 1) {
     val dark = LocalDark.current
     val language = remember(path) { Highlighter.language(path) }
-    val oldLines = remember(old, language, dark) { highlightedLines(old, language, dark) }
-    val newLines = remember(new, language, dark) { highlightedLines(new, language, dark) }
+    val highlighted by produceState(
+        initialValue = emptyList<AnnotatedString>() to emptyList(),
+        old, new, language, dark,
+    ) {
+        if (language.isEmpty() || (old.isEmpty() && new.isEmpty())) {
+            value = emptyList<AnnotatedString>() to emptyList()
+        } else {
+            value = withContext(Dispatchers.Default) {
+                highlightedLines(old, language, dark) to highlightedLines(new, language, dark)
+            }
+        }
+    }
+    val (oldLines, newLines) = highlighted
     val gutterWidth = remember(rows) {
         val maxNo = rows.mapNotNull { r -> (r as? LineDiff.Row.LineRow)?.line?.let { maxOf(it.oldNumber ?: 0, it.newNumber ?: 0) } }.maxOrNull() ?: 1
         (maxOf(2, (maxNo + firstLine - 1).toString().length) * 8 + 10).dp

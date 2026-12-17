@@ -462,55 +462,6 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
     val parsed = remember(message.plainText, skills) { MessageText.cached(message.plainText, skills) }
     val personal = LocalPersonalChat.current
 
-    val menuItems = buildList {
-        // Alma's conversation shows no time beside each message, as in a
-        // messenger: a long press says when it was sent (Discord: ian).
-        if (personal && !message.isOptimistic) add(MenuItem.Header(me.yetone.alma.personal.ReplyTime.label(message.createdAt)))
-        if (thread != null && !message.isOptimistic) {
-            add(MenuItem("Reply", "arrowshape.turn.up.left") {
-                Haptics.selection()
-                thread.beginReply(message, parsed.plain)
-            })
-            if (parsed.plain.isNotEmpty()) add(quoteMenuItem { selecting = true })
-        }
-        if (thread != null && !message.isOptimistic) {
-            if (!generating) {
-                add(MenuItem("Edit", "pencil") {
-                    Haptics.selection()
-                    thread.beginEdit(message)
-                })
-                add(MenuItem("Retry", "arrow.clockwise") {
-                    Haptics.impact(Haptics.Impact.Light)
-                    scope.launch { thread.retryAfterUser(message.id) }
-                })
-            }
-            // Branch copies the conversation up to here: a turn running (in
-            // Alma's own conversation, often a routine) doesn't stop it, as
-            // on desktop (Discord: Taichi94).
-            add(MenuItem(if (thread.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !thread.branching) {
-                Haptics.selection()
-                thread.branch(message.id)
-            })
-            add(MenuItem.Divider)
-        }
-        val unsent = thread != null && thread.unsentId == message.id
-        if (unsent) {
-            // Never reached the computer: send it again, change it, or drop it.
-            add(MenuItem("Retry", "arrow.clockwise") {
-                Haptics.impact(Haptics.Impact.Light)
-                scope.launch { thread!!.retryLast() }
-            })
-            add(MenuItem("Edit", "pencil") {
-                Haptics.selection()
-                thread!!.editUnsent()
-            })
-            add(MenuItem.Divider)
-        }
-        addAll(MessageMenu(parsed.plain) { selecting = true })
-        if (thread != null && !generating && !message.isOptimistic) addAll(deleteMenuItems { deleting = true })
-        else if (unsent) addAll(deleteMenuItems { thread!!.discardUnsent() })
-    }
-
     val canSwipeReply = SwipeReplyMetrics.canReply(
         hasThread = thread != null,
         isOptimistic = message.isOptimistic,
@@ -605,6 +556,55 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
     }
     }
     if (menu) {
+        val isGen = thread?.isGenerating == true || generating
+        val menuItems = buildList {
+            // Alma's conversation shows no time beside each message, as in a
+            // messenger: a long press says when it was sent (Discord: ian).
+            if (personal && !message.isOptimistic) add(MenuItem.Header(me.yetone.alma.personal.ReplyTime.label(message.createdAt)))
+            if (thread != null && !message.isOptimistic) {
+                add(MenuItem("Reply", "arrowshape.turn.up.left") {
+                    Haptics.selection()
+                    thread.beginReply(message, parsed.plain)
+                })
+                if (parsed.plain.isNotEmpty()) add(quoteMenuItem { selecting = true })
+            }
+            if (thread != null && !message.isOptimistic) {
+                if (!isGen) {
+                    add(MenuItem("Edit", "pencil") {
+                        Haptics.selection()
+                        thread.beginEdit(message)
+                    })
+                    add(MenuItem("Retry", "arrow.clockwise") {
+                        Haptics.impact(Haptics.Impact.Light)
+                        scope.launch { thread.retryAfterUser(message.id) }
+                    })
+                }
+                // Branch copies the conversation up to here: a turn running (in
+                // Alma's own conversation, often a routine) doesn't stop it, as
+                // on desktop (Discord: Taichi94).
+                add(MenuItem(if (thread.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !thread.branching) {
+                    Haptics.selection()
+                    thread.branch(message.id)
+                })
+                add(MenuItem.Divider)
+            }
+            val unsent = thread != null && thread.unsentId == message.id
+            if (unsent) {
+                // Never reached the computer: send it again, change it, or drop it.
+                add(MenuItem("Retry", "arrow.clockwise") {
+                    Haptics.impact(Haptics.Impact.Light)
+                    scope.launch { thread!!.retryLast() }
+                })
+                add(MenuItem("Edit", "pencil") {
+                    Haptics.selection()
+                    thread!!.editUnsent()
+                })
+                add(MenuItem.Divider)
+            }
+            addAll(MessageMenu(parsed.plain) { selecting = true })
+            if (thread != null && !isGen && !message.isOptimistic) addAll(deleteMenuItems { deleting = true })
+            else if (unsent) addAll(deleteMenuItems { thread!!.discardUnsent() })
+        }
         MessageContextMenu(
             menuItems, alignEnd = true, anchor = anchor, onDismiss = { menu = false },
             header = if (thread != null && !message.isOptimistic) { d -> ReactionPalette(message, d) } else null,
@@ -1198,36 +1198,6 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     )
 
     val personalMenu = LocalPersonalChat.current
-    val menuItems = buildList {
-        if (personalMenu && quotable) add(MenuItem.Header(me.yetone.alma.personal.ReplyTime.label(message.createdAt)))
-        if (thread != null && quotable && !workOnly) {
-            add(MenuItem("Reply", "arrowshape.turn.up.left") {
-                Haptics.selection()
-                thread.beginReply(message, if (personalMenu) menuText ?: strippedReplyText else strippedReplyText)
-            })
-            if (message.plainText.isNotEmpty()) add(quoteMenuItem { selecting = true })
-        }
-        if (thread != null && (!generating || quotable)) {
-            if (!generating) add(MenuItem("Retry", "arrow.clockwise") {
-                Haptics.impact(Haptics.Impact.Light)
-                scope.launch { thread.retry(message.id) }
-            })
-            // Not the reply being written: Branch, whatever is running.
-            if (quotable) add(MenuItem(if (thread.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !thread.branching) {
-                Haptics.selection()
-                thread.branch(message.id)
-            })
-            if (!workOnly) add(MenuItem.Divider)
-        }
-        if (!workOnly) addAll(MessageMenu(if (personalMenu) menuText ?: message.plainText else message.plainText) { selecting = true })
-        if (quotable && !generating) {
-            add(MenuItem("Remove Duplicate Replies", "sparkles.rectangle.stack") {
-                Haptics.impact(Haptics.Impact.Light)
-                scope.launch { thread!!.dedupeReplies(message.id) }
-            })
-            addAll(deleteMenuItems { deleting = true })
-        }
-    }
 
     CompositionLocalProvider(LocalMarkdownSelectable provides false, LocalOnTextPress provides onTextPress) {
         Column(
@@ -1235,7 +1205,11 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 // Before the parts (Initial goes outside in): a press off
                 // the words leaves no part behind from an earlier one.
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); pressed = null } }
-                .longPressMenu { if (menuItems.isNotEmpty()) { menuText = pressed; menu = true } },
+                .longPressMenu {
+                    val isGen = thread?.isGenerating == true || generating
+                    val hasMenu = !workOnly || quotable || (thread != null && !isGen)
+                    if (hasMenu) { menuText = pressed; menu = true }
+                },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val botAuthor = BotAuthorMeta.from(message.metadata.raw["botAuthor"])
@@ -1319,6 +1293,37 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
         }
     }
     if (menu) {
+        val isGen = thread?.isGenerating == true || generating
+        val menuItems = buildList {
+            if (personalMenu && quotable) add(MenuItem.Header(me.yetone.alma.personal.ReplyTime.label(message.createdAt)))
+            if (thread != null && quotable && !workOnly) {
+                add(MenuItem("Reply", "arrowshape.turn.up.left") {
+                    Haptics.selection()
+                    thread.beginReply(message, if (personalMenu) menuText ?: strippedReplyText else strippedReplyText)
+                })
+                if (message.plainText.isNotEmpty()) add(quoteMenuItem { selecting = true })
+            }
+            if (thread != null && (!isGen || quotable)) {
+                if (!isGen) add(MenuItem("Retry", "arrow.clockwise") {
+                    Haptics.impact(Haptics.Impact.Light)
+                    scope.launch { thread.retry(message.id) }
+                })
+                // Not the reply being written: Branch, whatever is running.
+                if (quotable) add(MenuItem(if (thread.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !thread.branching) {
+                    Haptics.selection()
+                    thread.branch(message.id)
+                })
+                if (!workOnly) add(MenuItem.Divider)
+            }
+            if (!workOnly) addAll(MessageMenu(if (personalMenu) menuText ?: message.plainText else message.plainText) { selecting = true })
+            if (quotable && !isGen) {
+                add(MenuItem("Remove Duplicate Replies", "sparkles.rectangle.stack") {
+                    Haptics.impact(Haptics.Impact.Light)
+                    scope.launch { thread!!.dedupeReplies(message.id) }
+                })
+                addAll(deleteMenuItems { deleting = true })
+            }
+        }
         MessageContextMenu(
             menuItems, alignEnd = false, anchor = anchor, onDismiss = { menu = false },
             header = if (thread != null && !streaming && !workOnly) { d -> ReactionPalette(message, d) } else null,

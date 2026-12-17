@@ -130,7 +130,7 @@ struct ImageLightboxView: View {
         if let image = images[urls[i]] {
             if i == index {
                 ZoomableImage(image: image, zoomed: $zoomed, dragOffset: $dragOffset,
-                              onPageDrag: urls.count > 1 ? { pageDrag($0) } : nil, onPageEnd: { pageEnd($0, $1) }) {
+                              onPageDrag: urls.count > 1 ? { pageDrag($0) } : nil, onPageEnd: { pageEnd($0, $1, $2) }) {
                     dismiss()
                 }
                 .scaleEffect(1 - pullProgress * 0.18)
@@ -163,25 +163,31 @@ struct ImageLightboxView: View {
     }
 
     /// A quarter of the way across, or a flick, turns the page.
-    private func pageEnd(_ dx: CGFloat, _ projected: CGFloat) {
+    private func pageEnd(_ dx: CGFloat, _ projected: CGFloat, _ velocity: CGFloat) {
         let width = max(pageWidth, 1)
         var dir = 0
         if dx < -width / 4 || projected < -width / 2 { dir = 1 }
         if dx > width / 4 || projected > width / 2 { dir = -1 }
         guard dir != 0, urls.indices.contains(index + dir) else {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : Motion.bouncy) { pageOffset = 0 }
+            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : Motion.interactive) { pageOffset = 0 }
             return
         }
         Haptics.selection()
-        withAnimation(Motion.snappy) {
-            pageOffset = -CGFloat(dir) * (width + Self.pageGap)
-        } completion: {
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) {
-                index += dir
-                pageOffset = 0
-            }
+        let step = width + Self.pageGap
+        let startOffset = pageOffset + CGFloat(dir) * step
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) {
+            index += dir
+            pageOffset = startOffset
+        }
+        let remaining = max(abs(startOffset), 1)
+        let initialVel = max(0, min(14, abs(velocity) / remaining))
+        let spring: Animation = reduceMotion
+            ? .easeOut(duration: 0.15)
+            : .interpolatingSpring(mass: 1.0, stiffness: 320, damping: 34, initialVelocity: initialVel)
+        withAnimation(spring) {
+            pageOffset = 0
         }
     }
 
@@ -284,9 +290,9 @@ private struct ZoomableImage: View {
     @Binding var zoomed: Bool
     @Binding var dragOffset: CGSize
     /// A sideways swipe at rest pages instead of pulling: its translation
-    /// while it moves, then its translation and projected end.
+    /// while it moves, then its translation, projected end, and horizontal velocity.
     var onPageDrag: ((CGFloat) -> Void)? = nil
-    var onPageEnd: ((CGFloat, CGFloat) -> Void)? = nil
+    var onPageEnd: ((CGFloat, CGFloat, CGFloat) -> Void)? = nil
     let dismiss: () -> Void
 
     @State private var scale: CGFloat = 1
@@ -369,7 +375,7 @@ private struct ZoomableImage: View {
                     withAnimation(Motion.settle) { pan = clampedPan(pan, in: bounds, fitted: fitted) }
                     lastPan = pan
                 } else if paging == true {
-                    onPageEnd?(value.translation.width, value.predictedEndTranslation.width)
+                    onPageEnd?(value.translation.width, value.predictedEndTranslation.width, value.velocity.width)
                 } else {
                     // Where the finger is heading matters more than where it is.
                     let projected = value.predictedEndTranslation.height

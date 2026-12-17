@@ -20,7 +20,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.draw.drawBehind
@@ -170,6 +169,8 @@ class ScrollMemo {
     var resizedUntil: Instant = Instant.EPOCH
     /** The list is moving on its own account (a finger, a fling, a programmatic scroll). */
     var scrolling = false
+    /** A finger is currently dragging the list (kept off composition state). */
+    var dragging = false
     /** Whether the reader has touched/scrolled this visit (blocks late auto-landing). */
     var userInteracted = false
     var interactionGen = 0
@@ -450,7 +451,6 @@ fun ChatView(
     val slackPx = with(density) { bottomSlack.toPx() }
 
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
-    val dragging by listState.interactionSource.collectIsDraggedAsState()
     // Measure the newest exchange directly from visible LazyColumn items only
     // while `holdTail` is active (short-circuits without reading layoutInfo
     // at rest so normal scrolling never invalidates ChatView).
@@ -543,7 +543,7 @@ fun ChatView(
     // Non-destructive safety nudge if a flat list ever settles off the bottom
     // with no visible message rows (never tears down and recreates the list).
     fun rescueBlankRows() {
-        if (!follow || dragging || memo.scrolling || model.messages.isEmpty() || !rowsOffScreen()) return
+        if (!follow || memo.dragging || memo.scrolling || model.messages.isEmpty() || !rowsOffScreen()) return
         Log.view.error("rows not on screen ${short(model.threadId)} messages=${model.messages.size} content=${memo.minY.toInt()}…${memo.maxY.toInt()} viewport=${viewport.toInt()}; nudging")
         scope.launch {
             listState.scrollToItem(bottomIndex)
@@ -559,7 +559,7 @@ fun ChatView(
         if (model.isGenerating) return
         val lastIdx = model.messages.lastIndex
         val last = model.messages.getOrNull(lastIdx) ?: return
-        if (last.role != MessageRole.Assistant || dragging) return
+        if (last.role != MessageRole.Assistant || memo.dragging) return
         val startInteraction = memo.interactionGen
         Log.view.info("landing on answer ${short(model.threadId)} message=${short(last.id)}")
         pinToBubble = false
@@ -574,7 +574,7 @@ fun ChatView(
             listState.scrollToItem(lastIdx, offset())
             // Again once the rows above have re-measured.
             delay(250)
-            if (dragging || memo.interactionGen != startInteraction) return@launch
+            if (memo.dragging || memo.interactionGen != startInteraction) return@launch
             listState.scrollToItem(lastIdx, offset())
             follow = false
             delay(300)
@@ -628,20 +628,34 @@ fun ChatView(
                 follow = false
             }
             // Resume follow only when at rest at the very end (never mid-fling; Discord: jujuxia).
-            if (atVeryEnd && !dragging && !scrolling && !follow) follow = true
+            if (atVeryEnd && !memo.dragging && !scrolling && !follow) follow = true
         }
     }
 
     // The list's own pan: taking hold stops following, and coming to rest
-    // at the very end resumes it.
-    OnChangeOf({ dragging }) { _, held ->
-        if (held) {
-            memo.userInteracted = true
-            memo.interactionGen += 1
-            pinToBubble = false
-            if (follow) follow = false
-        } else if (!memo.scrolling && memo.maxY - viewport <= with(density) { 4.dp.toPx() } && !follow) {
-            follow = true
+    // at the very end resumes it. Tracked in memo so touching down/up never
+    // recomposes ChatView.
+    LaunchedEffect(listState.interactionSource) {
+        val active = mutableListOf<androidx.compose.foundation.interaction.DragInteraction.Start>()
+        val endSlopPx = with(density) { 4.dp.toPx() }
+        listState.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is androidx.compose.foundation.interaction.DragInteraction.Start -> active.add(interaction)
+                is androidx.compose.foundation.interaction.DragInteraction.Stop -> active.remove(interaction.start)
+                is androidx.compose.foundation.interaction.DragInteraction.Cancel -> active.remove(interaction.start)
+                else -> return@collect
+            }
+            val held = active.isNotEmpty()
+            if (held == memo.dragging) return@collect
+            memo.dragging = held
+            if (held) {
+                memo.userInteracted = true
+                memo.interactionGen += 1
+                pinToBubble = false
+                if (follow) follow = false
+            } else if (!memo.scrolling && memo.maxY - viewport <= endSlopPx && !follow) {
+                follow = true
+            }
         }
     }
 
@@ -671,18 +685,19 @@ fun ChatView(
             if (!imeNow && measured > readingArea) readingArea = measured
             logNow("viewport")
             // A reader at the end stays at the end when the keyboard comes or goes.
-            if (follow && !dragging) {
+            if (follow && !memo.dragging) {
                 pinNow()
                 scope.launch {
                     delay(350)
-                    if (follow && !dragging) pinNow()
+                    if (follow && !memo.dragging) pinNow()
                 }
             }
         }
     }
 
-    // Never under a finger: a pin mid-drag fights the reader.
-    PinOnTick(model.streamTick, listState, { follow && !dragging }, ::pinIndex)
+    // Never under a finger: a pin mid-drag fights the reader. Observed via
+    // snapshotFlow so streaming ticks never recompose ChatView.
+    PinOnTick({ model.streamTick }, listState, { follow && !memo.dragging }, ::pinIndex)
 
     // Re-runs the landing once the page has a loaded conversation.
     val landingKey = "${app.landOnAnswerThreadId == model.threadId}-${model.loaded}-${messages.isEmpty()}"
@@ -696,7 +711,7 @@ fun ChatView(
         // After the rows have laid out from the bottom.
         delay(350)
         if (app.landOnAnswerThreadId == model.threadId) app.landOnAnswerThreadId = null
-        if (!fromNotification && (memo.userInteracted || dragging || !follow)) return@LaunchedEffect
+        if (!fromNotification && (memo.userInteracted || memo.dragging || !follow)) return@LaunchedEffect
         landOnAnswer()
     }
 
@@ -705,11 +720,11 @@ fun ChatView(
         // made while the thread was still empty (its start index was 1),
         // so without this it rests near the top. An unread answer's landing
         // runs after this and wins.
-        if (old == 0 && new > 0 && follow && !dragging) {
+        if (old == 0 && new > 0 && follow && !memo.dragging) {
             scope.launch {
                 listState.scrollToItem(max(0, listState.layoutInfo.totalItemsCount - 1))
                 delay(200)
-                if (follow && !dragging) listState.scrollToItem(max(0, listState.layoutInfo.totalItemsCount - 1))
+                if (follow && !memo.dragging) listState.scrollToItem(max(0, listState.layoutInfo.totalItemsCount - 1))
             }
         }
         // A new row mid-turn must not yank a reader who has scrolled up.
@@ -739,7 +754,7 @@ fun ChatView(
     // end: the list closes up under the last line, which comes to rest on
     // the composer.
     fun releaseHold() {
-        if (!holdSpent || !holdTail || !follow || dragging || model.isGenerating) return
+        if (!holdSpent || !holdTail || !follow || memo.dragging || model.isGenerating) return
         holdSpent = false
         pinToBubble = false
         holdTail = false
@@ -915,7 +930,7 @@ fun ChatView(
                     // A finger sliding over it leaves a wake through the rows.
                     .touchRipple()
                     .onSizeChanged { listHeight = it.height.toFloat() }
-                    .pinsOnInset(listState, { composerHeight }) { if (follow && !dragging) pinIndex() else null }
+                    .pinsOnInset(listState, { composerHeight }) { if (follow && !memo.dragging) pinIndex() else null }
                     .interactiveKeyboardDismiss()
                     // A mouse wheel or trackpad scroll upward lets go of auto-follow
                     // immediately without waiting to leave the bottom slack zone.
@@ -948,7 +963,8 @@ fun ChatView(
                             .replyFlash(flash?.takeIf { it.messageId == m.id }?.token)
                             .impactFrame(impact?.takeIf { it.messageId == m.id }?.token),
                     ) {
-                        MessageRow(m, isLast, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
+                        val rowGenerating = (isLast || (m.metadata.versionCount ?: 1) > 1) && model.isGenerating
+                        MessageRow(m, isLast, rowGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
                     }
                 }
                 if (hasFooter) {
@@ -1096,7 +1112,7 @@ fun ChatView(
                                 // Again once the rows passed on the way have measured.
                                 scope.launch {
                                     delay(400)
-                                    if (follow && !dragging) listState.scrollToItem(bottomIndex)
+                                    if (follow && !memo.dragging) listState.scrollToItem(bottomIndex)
                                 }
                             }
                             .padding(horizontal = if (widened) 12.dp else 0.dp)
@@ -1267,20 +1283,7 @@ fun ChatView(
                 leading = {
                     if (nav?.canPop != false) {
                         NavCircleButton("chevron.left", "Back") { nav?.pop() }
-                        // Other chats' replies that ended since they were read
-                        // (New Replies), as iOS shows them (Discord: Been).
-                        // With only one, it opens that chat at its answer.
-                        // Only chats New Replies can show count: a deleted,
-                        // archived or running one could not be found to read
-                        // (Discord: Been, "这标记 ·3 … 怎么找都找不回去").
-                        val suppressed = if (app.showLeadChildrenInUnread) emptySet()
-                            else app.threads.mapNotNullTo(HashSet()) { if (app.shouldSuppressLeadChildUnread(it.id)) it.id else null }
-                        val needsIds = app.needsYouThreads.map { it.id }
-                        val unreadIds = NewReplies.section(app.threads, app.newReplies.unseen, searching = false, excludeIds = suppressed + needsIds).map { it.id }
-                        val others = (needsIds + unreadIds).distinct().filter { it != model.threadId }
-                        if (others.isNotEmpty()) BackRepliesCount(others.size) {
-                            if (others.size == 1) app.open(others.first()) else { app.revealReplies = true; nav?.pop() }
-                        }
+                        ChatUnreadBackBadge(app, model.threadId, nav)
                     }
                     SidebarBackButton()
                 },
@@ -1681,6 +1684,41 @@ internal fun PinOnTick(tick: Int, state: LazyListState, enabled: () -> Boolean, 
         if (seen[0] == tick) return@SideEffect
         seen[0] = tick
         if (enabled()) state.requestScrollToItem(index())
+    }
+}
+
+@Composable
+internal fun PinOnTick(tick: () -> Int, state: LazyListState, enabled: () -> Boolean, index: () -> Int) {
+    val enabledNow by rememberUpdatedState(enabled)
+    val indexNow by rememberUpdatedState(index)
+    LaunchedEffect(state) {
+        var first = true
+        snapshotFlow { tick() }.collect {
+            if (first) {
+                first = false
+                return@collect
+            }
+            if (enabledNow()) state.requestScrollToItem(indexNow())
+        }
+    }
+}
+
+/**
+ * Isolated unread-count badge for the chat NavBar so ChatView never subscribes
+ * to `app.threads` updates while streaming or scrolling.
+ */
+@Composable
+private fun ChatUnreadBackBadge(app: AppModel, threadId: String, nav: NavPath?) {
+    // Other chats' replies that ended since they were read (New Replies),
+    // as iOS shows them (Discord: Been). With only one, it opens that chat
+    // at its answer.
+    val suppressed = if (app.showLeadChildrenInUnread) emptySet()
+    else app.threads.mapNotNullTo(HashSet()) { if (app.shouldSuppressLeadChildUnread(it.id)) it.id else null }
+    val needsIds = app.needsYouThreads.map { it.id }
+    val unreadIds = NewReplies.section(app.threads, app.newReplies.unseen, searching = false, excludeIds = suppressed + needsIds).map { it.id }
+    val others = (needsIds + unreadIds).distinct().filter { it != threadId }
+    if (others.isNotEmpty()) BackRepliesCount(others.size) {
+        if (others.size == 1) app.open(others.first()) else { app.revealReplies = true; nav?.pop() }
     }
 }
 

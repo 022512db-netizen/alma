@@ -423,8 +423,9 @@ const manual = params.has('manual');
 // each change, so a phone isn't drawing her sixty times a second for as long
 // as she is on screen. A blink under way finishes first: never frozen mid-blink.
 let still = window.__still ?? params.has('still'), stillUntil = 0, looping = false;
+let paused = !!window.__paused;
 function asleep() { return still && performance.now() / 1000 > stillUntil && blinkPhase < 0; }
-function wake(sec) { stillUntil = Math.max(stillUntil, performance.now() / 1000 + sec); if (looping) schedule(); }
+function wake(sec) { stillUntil = Math.max(stillUntil, performance.now() / 1000 + sec); if (looping && !paused) schedule(); }
 let clock = 0;
 const now = () => manual ? clock : performance.now() / 1000;
 canvas.addEventListener('pointermove', e => {
@@ -454,6 +455,22 @@ window.alma = {
   // Visual effects off in the app: she holds still, and only moves for a
   // moment when something changes (a new mood, a touch, a new size).
   still: (on) => { still = !!on; wake(on ? 0.4 : 0); },
+  // Covered by another page or backgrounded: halt rAF/timers completely.
+  setPaused: (p) => {
+    const next = !!p;
+    if (next === paused) return;
+    paused = next;
+    if (paused) {
+      cancelAnimationFrame(rafId); rafId = 0;
+      clearTimeout(tmId); tmId = 0;
+    } else {
+      last = now();
+      lastTick = performance.now();
+      lastDrawTs = 0;
+      wake(0.4);
+      schedule();
+    }
+  },
 };
 
 let nextBlink = now() + 1.5, blinkPhase = -1, doubleBlink = false;
@@ -830,27 +847,37 @@ function frame() {
 // even when a frame throws; a watchdog restarts it when the view sees no
 // frames (WKWebView can stop rAF after a view leaves and rejoins a window),
 // and drives her on a timer while rAF stays dead.
-let rafId = 0, tmId = 0, lastTick = performance.now(), rafDead = false;
+let rafId = 0, tmId = 0, lastTick = performance.now(), lastDrawTs = 0, rafDead = false;
 function tick(ts) {
   if (ts !== undefined) { rafDead = false; rafId = 0; }  // a real rAF: the timer can stop
   clearTimeout(tmId); tmId = 0;
-  lastTick = performance.now();
+  if (paused) return;
+  const nowMs = performance.now();
+  // Cap embedded WebGL draw rate to ~60fps on 90/120Hz displays while keeping
+  // the watchdog clock alive.
+  if (embed && !manual && ts !== undefined && nowMs - lastDrawTs < 15.0) {
+    lastTick = nowMs;
+    schedule();
+    return;
+  }
+  lastDrawTs = nowMs;
+  lastTick = nowMs;
   try { frame(); } catch (e) { console.error('mascot frame', e); }
   schedule();
 }
 function schedule() {
-  if (manual || document.hidden || asleep()) return;
+  if (manual || document.hidden || paused || asleep()) return;
   if (!rafId) rafId = requestAnimationFrame(tick);
   if (rafDead && !tmId) tmId = setTimeout(tick, 16);
 }
 function kick() {
-  if (manual || document.hidden || asleep()) return;
+  if (manual || document.hidden || paused || asleep()) return;
   if (performance.now() - lastTick > 600) { rafDead = performance.now() - lastTick > 1200; cancelAnimationFrame(rafId); rafId = 0; tick(); }
 }
 setInterval(kick, 500);
 // Back on screen: drop any rAF asked for before she was hidden (it may
 // never come back) and start a fresh one.
-function resume() { if (document.hidden) return; cancelAnimationFrame(rafId); rafId = 0; lastTick = performance.now(); wake(0.4); schedule(); }
+function resume() { if (document.hidden || paused) return; cancelAnimationFrame(rafId); rafId = 0; lastTick = performance.now(); lastDrawTs = 0; wake(0.4); schedule(); }
 document.addEventListener('visibilitychange', resume);
 addEventListener('pageshow', resume);
 window.alma.kick = kick;
@@ -863,7 +890,7 @@ canvas.addEventListener('webglcontextrestored', () => location.reload());
 // page loaded, so a context that keeps failing can't spin reloads. (Page
 // age, not sessionStorage: a custom-scheme page may not have storage.)
 setInterval(() => {
-  if (manual || document.hidden || !gl.isContextLost() || performance.now() < 5000) return;
+  if (manual || document.hidden || paused || !gl.isContextLost() || performance.now() < 5000) return;
   location.reload();
 }, 1500);
 if (manual) {

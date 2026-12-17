@@ -251,7 +251,7 @@ struct AlmaInlineImageProvider: InlineImageProvider {
 
     func image(with url: URL, label: String) async throws -> Image {
         if let latex = MathImages.latex(from: url) {
-            if let image = await MathImages.image(latex, size: fontSize, display: false) { return Image(uiImage: image) }
+            if let image = await MathImages.renderAsync(latex, size: fontSize, display: false) { return Image(uiImage: image) }
             return Image(systemName: "function")
         }
         if url.scheme == "favicon", let host = url.host {

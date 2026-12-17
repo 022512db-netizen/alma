@@ -54,9 +54,76 @@ struct ChatRowPayload: Equatable {
     let flashed: Bool
     let impactToken: Int
     let citeMark: CiteMark?
-    let sendRipple: SendRipple
     let personalChat: Bool
     let holdSettledActivity: Bool
+}
+
+@MainActor
+@Observable
+final class SendRippleBox {
+    var value = SendRipple()
+}
+
+@MainActor
+@Observable
+final class CellPayloadBox {
+    var payload: ChatRowPayload
+    var touchRipples: TouchRipples?
+    var env: ChatCellEnvironment
+
+    init(payload: ChatRowPayload, touchRipples: TouchRipples?, env: ChatCellEnvironment) {
+        self.payload = payload
+        self.touchRipples = touchRipples
+        self.env = env
+    }
+}
+
+private struct SendRippleBoxModifier: ViewModifier {
+    let box: SendRippleBox
+
+    func body(content: Content) -> some View {
+        content.environment(\.sendRipple, box.value)
+    }
+}
+
+private struct ChatMessageCellHost: View {
+    let box: CellPayloadBox
+    let rippleBox: SendRippleBox
+
+    var body: some View {
+        let payload = box.payload
+        let env = box.env
+        MessageRow(
+            message: payload.message,
+            isLast: payload.isLast,
+            generating: payload.generating,
+            stamped: payload.stamped,
+            pats: payload.pats,
+            turnFold: payload.turnFold,
+            recoveryRepeat: payload.recoveryRepeat,
+            compaction: payload.compaction,
+            compactionInlined: payload.compactionInlined,
+            steerState: payload.steerState
+        )
+        .equatable()
+        .id(payload.sendKey)
+        .modifier(SendRippleBoxModifier(box: rippleBox))
+        .environment(\.sendRippleLeaves, true)
+        .environment(\.touchRipples, box.touchRipples)
+        .environment(\.citeMark, payload.citeMark)
+        .environment(\.personalChat, env.personalChat)
+        .environment(\.openOnComputer, env.openOnComputer)
+        .environment(\.herdrComputer, env.herdrComputer)
+        .environment(\.citeJumper, env.citeJumper)
+        .environment(\.holdSettledActivity, env.holdSettledActivity)
+        .environment(env.app)
+        .environment(env.model)
+        .environment(env.model.workspace)
+        .environment(env.model.flight)
+        .environment(env.lightbox)
+        .background { ReplyFlash(on: payload.flashed, impactToken: payload.impactToken) }
+        .hoverEffectDisabled()
+    }
 }
 
 struct ChatFooterPayload: Equatable {
@@ -271,9 +338,12 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var tapToHideKeyboard: UITapGestureRecognizer?
     private var panAttachedToTouchRipples = false
 
-    // Cell payload cache to skip redundant UIHostingConfiguration rebuilds
-    private var cellPayloads: [ObjectIdentifier: ChatRowPayload] = [:]
+    // Stable per-cell observable payload hosts so streaming deltas mutate in place
+    // without recreating UIHostingConfiguration on every delta.
+    private let cellBoxes = NSMapTable<UICollectionViewCell, CellPayloadBox>.weakToStrongObjects()
+    private let sendRippleBox = SendRippleBox()
     private var cellFooterPayloads: [ObjectIdentifier: ChatFooterPayload] = [:]
+    private var lastNonStreamingMutationTick: Int = -1
 
     override func loadView() {
         let root = UIView()
@@ -425,6 +495,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             collectionView?.removeGestureRecognizer(tap)
             tapToHideKeyboard = nil
         }
+        cellBoxes.removeAllObjects()
     }
 
     private func makeLayout() -> UICollectionViewCompositionalLayout {
@@ -475,7 +546,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         messages: [ChatMessage],
         generating: Bool,
         personalChat: Bool,
-        patDates: [Date]
+        patDates: [Date],
+        nonStreamingMutationTick: Int,
+        recentStreamingIds: Set<String>
     ) {
         let sig = (
             threadId: threadId,
@@ -515,14 +588,26 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             recoveryRepeats = RecoveryMessage.repeats(messages)
             compactions = CompactionInline.place(messages)
             steerStates = SteeringDeliveryState.states(in: messages, generating: generating)
+            lastNonStreamingMutationTick = nonStreamingMutationTick
         } else if !messages.isEmpty {
             // Streaming delta or in-place update: keep sendKeys, update only changed messages.
             let lastIdx = messages.count - 1
             if rows.count == messages.count {
-                // Keep all rows synchronized cheaply (only visible rows read their message,
-                // and in-place edits/reactions/streaming update messages[i]).
-                for i in rows.indices where rows[i].message != messages[i] {
-                    rows[i] = KeyedMessage(id: rows[i].id, message: messages[i])
+                if nonStreamingMutationTick == lastNonStreamingMutationTick, !recentStreamingIds.isEmpty {
+                    // Pure streaming text delta: update only mutated streaming indices in O(1).
+                    for id in recentStreamingIds {
+                        if let sendKey = messageIdToSendKey[id],
+                           let idx = sendKeyToIndex[sendKey],
+                           idx < messages.count,
+                           rows[idx].message != messages[idx] {
+                            rows[idx] = KeyedMessage(id: rows[idx].id, message: messages[idx])
+                        }
+                    }
+                } else if nonStreamingMutationTick != lastNonStreamingMutationTick {
+                    lastNonStreamingMutationTick = nonStreamingMutationTick
+                    for i in rows.indices where rows[i].message != messages[i] {
+                        rows[i] = KeyedMessage(id: rows[i].id, message: messages[i])
+                    }
                 }
             }
             if !personalChat, generating, messages[lastIdx].role == .assistant {
@@ -572,12 +657,13 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private func payload(for sendKey: String) -> ChatRowPayload? {
         guard let i = sendKeyToIndex[sendKey], i < rows.count else { return nil }
         let m = rows[i].message
-        let lastId = messages.last?.id
+        let isLast = m.id == messages.last?.id
+        let rowGenerating = isGenerating && (isLast || (m.metadata.versionCount ?? 1) > 1)
         return ChatRowPayload(
             sendKey: sendKey,
             message: m,
-            isLast: m.id == lastId,
-            generating: isGenerating,
+            isLast: isLast,
+            generating: rowGenerating,
             stamped: stamps.contains(m.id),
             pats: pats.lines(above: m.id),
             turnFold: folds[m.id] ?? [],
@@ -588,7 +674,6 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             flashed: highlights.flashedRow == m.id,
             impactToken: highlights.impactRow == m.id ? highlights.impactToken : 0,
             citeMark: highlights.markedRow == m.id ? highlights.citeMark : nil,
-            sendRipple: highlights.sendRipple,
             personalChat: env?.personalChat ?? false,
             holdSettledActivity: env?.holdSettledActivity ?? false
         )
@@ -609,6 +694,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         self.messages = view.messages
         self.isGenerating = view.isGenerating
         self.highlights = view.highlights
+        if sendRippleBox.value != view.highlights.sendRipple {
+            sendRippleBox.value = view.highlights.sendRipple
+        }
         self.swiftUISafeArea = view.swiftUISafeArea
         self.sideInsets = view.sideInsets
         if view.swiftUISafeArea != EdgeInsets() || view.sideInsets != ChatView.SideInsets() {
@@ -637,7 +725,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             messages: view.messages,
             generating: view.isGenerating,
             personalChat: view.env.personalChat,
-            patDates: view.patDates
+            patDates: view.patDates,
+            nonStreamingMutationTick: view.env.model.nonStreamingMutationTick,
+            recentStreamingIds: view.env.model.recentStreamingIds
         )
 
         self.footer = ChatFooterPayload(
@@ -735,9 +825,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             collectionView.panGestureRecognizer.removeTarget(self, action: #selector(handlePanForTouchRipples(_:)))
             panAttachedToTouchRipples = false
         }
-        if stillWaterChanged {
-            cellPayloads.removeAll(keepingCapacity: true)
-        }
+        _ = stillWaterChanged
     }
 
     @objc private func handlePanForTouchRipples(_ g: UIPanGestureRecognizer) {
@@ -771,42 +859,21 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
     private func configureMessageCell(_ cell: UICollectionViewCell, sendKey: String) {
         guard let env, let payload = payload(for: sendKey) else { return }
-        let key = ObjectIdentifier(cell)
-        if cellPayloads[key] == payload { return }
-        cellPayloads[key] = payload
-        cell.backgroundConfiguration = .clear()
-
         let ripples = stillWater ? nil : touchRipples
+        if let box = cellBoxes.object(forKey: cell), cell.contentConfiguration != nil {
+            if box.payload != payload { box.payload = payload }
+            if box.touchRipples !== ripples { box.touchRipples = ripples }
+            if box.env.model !== env.model || box.env.personalChat != env.personalChat || box.env.holdSettledActivity != env.holdSettledActivity || box.env.herdrComputer != env.herdrComputer {
+                box.env = env
+            }
+            return
+        }
+        cell.backgroundConfiguration = .clear()
+        let box = CellPayloadBox(payload: payload, touchRipples: ripples, env: env)
+        cellBoxes.setObject(box, forKey: cell)
+        let rippleBox = self.sendRippleBox
         cell.contentConfiguration = UIHostingConfiguration {
-            MessageRow(
-                message: payload.message,
-                isLast: payload.isLast,
-                generating: payload.generating,
-                stamped: payload.stamped,
-                pats: payload.pats,
-                turnFold: payload.turnFold,
-                recoveryRepeat: payload.recoveryRepeat,
-                compaction: payload.compaction,
-                compactionInlined: payload.compactionInlined,
-                steerState: payload.steerState
-            )
-            .equatable()
-            .environment(\.sendRipple, payload.sendRipple)
-            .environment(\.sendRippleLeaves, true)
-            .environment(\.touchRipples, ripples)
-            .environment(\.citeMark, payload.citeMark)
-            .environment(\.personalChat, env.personalChat)
-            .environment(\.openOnComputer, env.openOnComputer)
-            .environment(\.herdrComputer, env.herdrComputer)
-            .environment(\.citeJumper, env.citeJumper)
-            .environment(\.holdSettledActivity, env.holdSettledActivity)
-            .environment(env.app)
-            .environment(env.model)
-            .environment(env.model.workspace)
-            .environment(env.model.flight)
-            .environment(env.lightbox)
-            .background { ReplyFlash(on: payload.flashed, impactToken: payload.impactToken) }
-            .hoverEffectDisabled()
+            ChatMessageCellHost(box: box, rippleBox: rippleBox)
         }
         .margins(.all, 0)
     }
@@ -887,7 +954,6 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         let key = ObjectIdentifier(cell)
-        cellPayloads[key] = nil
         cellFooterPayloads[key] = nil
     }
 
@@ -1199,8 +1265,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         pendingHoldAfterSend = false
         holdExtraInset = 0
         walkSignature = nil
+        lastNonStreamingMutationTick = -1
         lastReportedUserPositions.removeAll()
-        cellPayloads.removeAll()
         cellFooterPayloads.removeAll()
         setFollow(true)
         setAtBottom(true)

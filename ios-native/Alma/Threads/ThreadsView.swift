@@ -2059,7 +2059,7 @@ extension ThreadsView {
         .accessibilityLabel("Alma, your conversation")
         .listRowInsets(showsGroups ? EdgeInsets() : EdgeInsets(top: 6, leading: side, bottom: 12, trailing: side))
         .listRowSeparator(.hidden)
-        .listRowBackground(showsGroups ? AnyView(PersonalEntryRow.groupCard(picked: path.first == PersonalRoute.home)) : AnyView(Color.clear))
+        .listRowBackground(personalEntryRowBackground)
         if showsGroups { Section { row } } else { row }
     }
 
@@ -2111,7 +2111,7 @@ extension ThreadsView {
         .listRowInsets(inCard ? Self.rowInsets : pageChatInsets)
         .listRowSeparator(inCard || duoSidebar(false) ? .hidden : .automatic, edges: .top)
         .listRowSeparator(.hidden, edges: .bottom)
-        .listRowBackground(inCard ? AnyView(path.first == id ? Theme.Palette.pillHover : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(id)) : split ? nil : AnyView(Color.clear))
+        .listRowBackground(rowBackground(id: id, inCard: inCard, highlightCardWhenPicked: true))
         if inCard { Section { row } } else { row }
     }
 
@@ -2204,7 +2204,7 @@ extension ThreadsView {
             .tint(Theme.Swipe.pin)
         }
         // In an iPad's sidebar the system draws the picked row's highlight.
-        .listRowBackground(inCard ? AnyView(Theme.Surface.card) : duoSidebar(inCard) ? AnyView(duoRowBackground(t.id)) : split ? nil : AnyView(Color.clear))
+        .listRowBackground(rowBackground(id: t.id, inCard: inCard, highlightCardWhenPicked: false))
     }
 
     /// Under a group's chats: unfold the rest, or fold back to the recent five.
@@ -2429,11 +2429,44 @@ extension ThreadsView {
     /// A Duo opened out (flat or half open): the list beside the page.
     private func duoSidebar(_ inCard: Bool) -> Bool { Self.folds && split && !inCard }
 
-    /// herdr's sidebar highlight, so both lists pick a row the same way.
     @ViewBuilder
-    private func duoRowBackground(_ id: String) -> some View {
-        if path.first == id {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.composer)
+    private var personalEntryRowBackground: some View {
+        if showsGroups {
+            PersonalEntryRow.groupCard(picked: path.first == PersonalRoute.home)
+        } else {
+            Color.clear
+        }
+    }
+
+    private func rowBackground(id: String, inCard: Bool, highlightCardWhenPicked: Bool) -> ThreadListRowBackground? {
+        if !inCard && !duoSidebar(inCard) && split {
+            return nil
+        }
+        return ThreadListRowBackground(
+            inCard: inCard,
+            cardPicked: highlightCardWhenPicked && path.first == id,
+            duoSidebar: duoSidebar(inCard),
+            duoPicked: path.first == id
+        )
+    }
+
+}
+
+private struct ThreadListRowBackground: View {
+    let inCard: Bool
+    let cardPicked: Bool
+    let duoSidebar: Bool
+    let duoPicked: Bool
+
+    var body: some View {
+        if inCard {
+            cardPicked ? Theme.Palette.pillHover : Theme.Surface.card
+        } else if duoSidebar {
+            if duoPicked {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Surface.composer)
+            } else {
+                Color.clear
+            }
         } else {
             Color.clear
         }

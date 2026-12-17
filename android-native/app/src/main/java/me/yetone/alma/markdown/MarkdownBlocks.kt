@@ -857,8 +857,16 @@ internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Mod
     }
     LoadFavicons(needs.hosts)
     val density = LocalDensity.current
-    val content = WebLinks.inlineContent(needs.hosts, density) +
-        MathImages.inlineContent(needs.math, density, with(density) { style.fontSize.toPx() })
+    val mathSet = remember(s) { if (needs.math.isEmpty()) emptySet() else needs.math.toSet() }
+    val webContent = WebLinks.inlineContent(needs.hosts, density)
+    val mathContent = MathImages.inlineContent(mathSet, density, with(density) { style.fontSize.toPx() })
+    val content = remember(webContent, mathContent) {
+        when {
+            webContent.isEmpty() -> mathContent
+            mathContent.isEmpty() -> webContent
+            else -> webContent + mathContent
+        }
+    }
     // A find match or a quoted passage marked behind the words.
     val marker = LocalTextMarker.current
     val marks = remember(marker, s) { marker?.marks(MarkText(s.text)).orEmpty() }

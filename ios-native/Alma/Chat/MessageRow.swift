@@ -499,8 +499,9 @@ private struct UserRow: View {
                 ReplyMenuItem(thread: thread, message: message, text: parsed.plain)
                 if !parsed.plain.isEmpty { QuoteMenuItem { selecting = true } }
             }
+            let liveGenerating = thread?.isGenerating ?? generating
             if let thread, !message.isOptimistic {
-                if !generating {
+                if !liveGenerating {
                     Button {
                         Haptics.selection()
                         thread.beginEdit(message)
@@ -529,7 +530,7 @@ private struct UserRow: View {
                 Divider()
             }
             MessageMenu(text: parsed.plain) { selecting = true }
-            if thread != nil, !generating, !message.isOptimistic {
+            if thread != nil, !liveGenerating, !message.isOptimistic {
                 DeleteMenuItem { deleting = true }
             } else if let thread, thread.unsentId == message.id {
                 DeleteMenuItem { thread.discardUnsent() }
@@ -1133,8 +1134,9 @@ private struct AssistantRow: View {
             ReplyMenuItem(thread: thread, message: message, text: text ?? strippedReplyText)
             if !message.plainText.isEmpty { QuoteMenuItem { selectText = text; selecting = true } }
         }
-        if let thread, !generating || quotable {
-            if !generating {
+        let liveGenerating = thread?.isGenerating ?? generating
+        if let thread, !liveGenerating || quotable {
+            if !liveGenerating {
                 Button {
                     Haptics.impact(.light)
                     Task { await thread.retry(assistantMessageId: message.id) }
@@ -1147,7 +1149,7 @@ private struct AssistantRow: View {
         if !workOnly {
             MessageMenu(text: text ?? message.plainText) { selectText = text; selecting = true }
         }
-        if quotable, !generating {
+        if quotable, !liveGenerating {
             if let thread {
                 Button {
                     Haptics.impact(.light)
