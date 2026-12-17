@@ -665,6 +665,18 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 	if agent == "" {
 		agent = s.defaultAgent(h.ctx)
 	}
+	pane := trimmedStr(b.Val("pane"))
+	cwd := trimmedStr(b.Val("cwd"))
+	args := taskArgs(b.Val("args"))
+	effort := trimmedStr(b.Val("reasoningEffort"))
+	if effort == "" {
+		effort = trimmedStr(b.Val("reasoning_effort"))
+	}
+	if pane == "" && effort != "" {
+		if extra := s.effortLaunchArgs(agent, cwd, effort, args); len(extra) > 0 {
+			args = append(slices.Clone(args), extra...)
+		}
+	}
 	callerWorkspace := trimmedStr(b.Val("caller_workspace"))
 	if callerWorkspace == "" {
 		callerWorkspace = trimmedStr(b.Val("callerWorkspace"))
@@ -676,12 +688,12 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 	newWorkspace := b.Val("new_workspace") == true || b.Val("newWorkspace") == true
 	result, err = h.sendTask(taskRequest{
 		text:            text,
-		pane:            trimmedStr(b.Val("pane")),
+		pane:            pane,
 		workspace:       trimmedStr(b.Val("workspace")),
-		cwd:             trimmedStr(b.Val("cwd")),
+		cwd:             cwd,
 		agent:           agent,
 		title:           trimmedStr(b.Val("title")),
-		args:            taskArgs(b.Val("args")),
+		args:            args,
 		newWorkspace:    newWorkspace,
 		callerWorkspace: callerWorkspace,
 		callerPane:      callerPane,

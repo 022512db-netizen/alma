@@ -866,6 +866,7 @@ func (s *Service) setPlace(c *Card, in *jsonx.Object) error {
 		{func(in *jsonx.Object) (opt, error) { return optional(in, "cwd") }, &c.Cwd},
 		{agentOf, &c.Agent},
 		{modelOf, &c.Model},
+		{reasoningEffortOf, &c.ReasoningEffort},
 	} {
 		o, err := f.get(in)
 		if err != nil {
@@ -1245,8 +1246,10 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	task := TaskText(c)
 	// A chat that is already open (--pane) keeps the model it runs on.
 	model := ""
+	effort := ""
 	if pane == "" {
 		model = CardModel(c, b)
+		effort = c.ReasoningEffort
 	}
 	prompt := task
 	if b != nil {
@@ -1275,6 +1278,9 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	}
 	if model != "" {
 		body.Set("args", []any{"--model", model})
+	}
+	if effort != "" {
+		body.Set("reasoningEffort", effort)
 	}
 	body.Set("title", clip(c.Title, 60))
 	thread, needMain := s.followThread(c, from)

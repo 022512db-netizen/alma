@@ -7398,6 +7398,8 @@
         "model": "モデル",
         "modelPh": "デフォルト · 例: opus",
         "modelTyped": "カスタム",
+        "reasoningEffort": "思考の深さ",
+        "reasoningEffortDefault": "デフォルト",
         "name": "名前",
         "namePlaceholder": "リリース 0.5",
         "autoRun": "ToDo を自動実行",

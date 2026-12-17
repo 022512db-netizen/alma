@@ -394,7 +394,7 @@ func (a *App) bdOpenCard(id string) {
 		return
 	}
 	st.detail, st.detFor = id, id
-	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.Cwd), agent: cd.Agent, model: cd.Model}
+	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.Cwd), agent: cd.Agent, model: cd.Model, effort: cd.ReasoningEffort}
 	st.note, st.noteOn = "", false
 	st.detEdit, st.detFocus, st.detFocused = false, false, false // bd_text.go: it opens rendered
 }
@@ -418,6 +418,9 @@ func (st *bdState) cardEdits(cd *bdCard) map[string]any {
 	}
 	if model := strings.TrimSpace(f.model); model != cd.Model {
 		m["model"] = model
+	}
+	if effort := strings.TrimSpace(f.effort); effort != cd.ReasoningEffort {
+		m["reasoningEffort"] = effort
 	}
 	return m
 }
@@ -554,8 +557,13 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			}
 			a.bdAdvanced(c, p, "bd-det-adv", &f.adv, func() {
 				a.bdPlaceField(c, p, "bd-det-place", f, true)
+				prevAgent := f.agent
 				bdAgentChips(c, p, "bd-det-agent", &f.agent, a.bdInstalled(f, true))
+				if f.agent != prevAgent {
+					a.bdClampEffort(st, f, true)
+				}
 				a.bdModelField(c, p, "bd-det-model", f, true)
+				a.bdEffortField(c, p, "bd-det-effort", f, true)
 			})
 		})
 		g4DlgFooter(c, func() {

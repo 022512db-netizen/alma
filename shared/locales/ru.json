@@ -7531,6 +7531,8 @@
         "model": "Модель",
         "modelPh": "По умолчанию · например opus",
         "modelTyped": "Своя",
+        "reasoningEffort": "Усилие мышления",
+        "reasoningEffortDefault": "По умолчанию",
         "name": "Название",
         "namePlaceholder": "Релиз 0.5",
         "autoRun": "Автозапуск из «К выполнению»",

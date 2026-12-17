@@ -7447,6 +7447,8 @@
         "model": "模型",
         "modelPh": "默认 · 例如 opus",
         "modelTyped": "自定义",
+        "reasoningEffort": "思考强度",
+        "reasoningEffortDefault": "默认",
         "name": "名称",
         "namePlaceholder": "0.5 版本",
         "autoRun": "自动运行待办",

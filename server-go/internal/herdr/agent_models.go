@@ -347,6 +347,7 @@ func EnrichPiModelEfforts(models []AgentModel, roots AgentConfigRoots) []AgentMo
 	}
 	return out
 }
+
 // OmpListedModels is ompListedModels: `omp models --json`, each chat model
 // by the selector `--model` takes.
 func OmpListedModels(text string) []AgentModel {
@@ -919,6 +920,157 @@ func (s *Service) AgentModels(agent string) []AgentModel {
 	}
 	models, _ := s.agentModels(agent, roots, false)
 	return models
+}
+
+func (s *Service) cachedListedModels(name string, args ...string) []AgentModel {
+	if s == nil {
+		return nil
+	}
+	key := strings.Join(append([]string{name}, args...), " ")
+	m := &s.models
+	m.mu.Lock()
+	s.loadModelsDiskCacheLocked()
+	entry := m.cached[key]
+	m.mu.Unlock()
+	return entry.models
+}
+
+func (s *Service) effortModels(agent string, roots AgentConfigRoots) []AgentModel {
+	switch agent {
+	case "claude":
+		return claudeModels
+	case "codex":
+		if s != nil && s.models.codexCatalog != nil {
+			if b, err := os.ReadFile(s.models.codexCatalog()); err == nil {
+				return CodexCatalogModels(b)
+			}
+			return nil
+		}
+		for _, path := range CodexCatalogPaths(roots) {
+			if b, err := os.ReadFile(path); err == nil {
+				return CodexCatalogModels(b)
+			}
+		}
+		return nil
+	case "pi":
+		return EnrichPiModelEfforts(s.cachedListedModels("pi", "--list-models"), roots)
+	case "omp":
+		return s.cachedListedModels("omp", "models", "--json")
+	case "agy":
+		return s.cachedListedModels("agy", "models")
+	case "grok":
+		catPath := grokCatalogPath()
+		cfgPath := grokConfigPath()
+		if s != nil && s.models.grokCatalog != nil {
+			catPath = s.models.grokCatalog()
+			cfgPath = filepath.Join(filepath.Dir(catPath), "config.toml")
+		}
+		if s != nil && s.models.grokConfig != nil {
+			cfgPath = s.models.grokConfig()
+		}
+		var catalog []AgentModel
+		if b, err := os.ReadFile(catPath); err == nil {
+			catalog = GrokCatalogModels(b)
+		}
+		if b, err := os.ReadFile(cfgPath); err == nil {
+			return GrokConfigModels(catalog, string(b))
+		}
+		return catalog
+	}
+	return nil
+}
+
+func findAgentModel(list []AgentModel, id string) *AgentModel {
+	for i := range list {
+		if list[i].ID == id {
+			return &list[i]
+		}
+	}
+	for i := range list {
+		if strings.EqualFold(list[i].ID, id) {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
+func modelFromArgs(args []string) string {
+	for i, a := range args {
+		if (a == "--model" || a == "-m") && i+1 < len(args) {
+			return strings.TrimSpace(args[i+1])
+		}
+		if v, ok := strings.CutPrefix(a, "--model="); ok {
+			return strings.TrimSpace(v)
+		}
+		if v, ok := strings.CutPrefix(a, "-m="); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func hasEffortArg(args []string) bool {
+	for i, a := range args {
+		if a == "--effort" || strings.HasPrefix(a, "--effort=") ||
+			a == "--thinking" || strings.HasPrefix(a, "--thinking=") ||
+			a == "--reasoning-effort" || strings.HasPrefix(a, "--reasoning-effort=") ||
+			strings.HasPrefix(a, "model_reasoning_effort=") {
+			return true
+		}
+		if a == "-c" && i+1 < len(args) && strings.HasPrefix(args[i+1], "model_reasoning_effort=") {
+			return true
+		}
+	}
+	return false
+}
+
+// effortLaunchArgs resolves CLI flags for reasoningEffort on agent (with
+// optional model from args and cwd), validating against the resolved agent's
+// and known model's supported effort levels so an unsupported level is omitted.
+func (s *Service) effortLaunchArgs(agent, cwd, effort string, args []string) []string {
+	if agent == "" {
+		agent = "claude"
+	}
+	effort = strings.ToLower(strings.TrimSpace(effort))
+	if effort == "" || hasEffortArg(args) {
+		return nil
+	}
+	spec, ok := agentLaunches[agent]
+	if !ok || len(spec.effort) == 0 {
+		return nil
+	}
+	rootsFn := liveConfigRoots
+	if s != nil && s.models.roots != nil {
+		rootsFn = s.models.roots
+	}
+	if !filepath.IsAbs(cwd) {
+		cwd = ""
+	}
+	roots := rootsFn(cwd)
+	list := s.effortModels(agent, roots)
+	targetModel := modelFromArgs(args)
+	if targetModel == "" {
+		targetModel = AgentCurrentWithModels(agent, roots, list).Model
+	}
+	allowed := spec.efforts
+	if targetModel != "" {
+		if m := findAgentModel(list, targetModel); m != nil && m.HasEfforts {
+			allowed = m.Efforts
+		} else if agent == "pi" {
+			enriched := EnrichPiModelEfforts([]AgentModel{{ID: targetModel}}, roots)
+			if len(enriched) == 1 && enriched[0].HasEfforts {
+				allowed = enriched[0].Efforts
+			}
+		}
+	}
+	if !slices.Contains(allowed, effort) {
+		return nil
+	}
+	out := make([]string, len(spec.effort))
+	for i, tpl := range spec.effort {
+		out[i] = strings.ReplaceAll(tpl, "{effort}", effort)
+	}
+	return out
 }
 
 // agentLaunchJS is agentLaunch(): the route's answer, the models with the

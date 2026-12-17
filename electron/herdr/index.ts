@@ -44,7 +44,7 @@ import { GitRepoCache, HerdrWorktreeSettings, makeWorktree, normalizeBase, Workt
 import { macDisplayName } from '../mobile-identity';
 import { sysInfo } from '../legion/sysinfo';
 import { listAgentCommands, listClaudeAgents, listCodexSkills, wslCommandRoots } from './commands';
-import { agentLaunch, warmAgentModels } from './agent-models';
+import { agentLaunch, effortLaunchArgs, warmAgentModels } from './agent-models';
 import { HERDR_AGENT_KINDS, forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLaunches, launchRequest } from './launch';
@@ -4968,6 +4968,19 @@ async function startHerdrTask(
 ): Promise<{ result: TaskResult; line: string; followed: boolean; notFollowed?: { code: string; message: string } }> {
     const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
     const agent = str(b.agent);
+    const resolvedAgent = (agent as TaskAgent | undefined) ?? defaultAgentOf(options);
+    const pane = str(b.pane);
+    const cwd = str(b.cwd);
+    let args = Array.isArray(b.args) && b.args.every(a => typeof a === 'string') ? (b.args as string[]) : undefined;
+    const effort = str(b.reasoningEffort) ?? str(b.reasoning_effort);
+    if (!pane && effort) {
+        const cacheFile = options.dataDir ? path.join(options.dataDir, 'agent-models-cache.json') : undefined;
+        const extra = effortLaunchArgs(resolvedAgent, effort, {
+            args,
+            roots: { cwd: cwd && path.isAbsolute(cwd) ? cwd : undefined, cacheFile },
+        });
+        if (extra.length) args = [...(args ?? []), ...extra];
+    }
     // The images (and other files) the user sent with this request: the
     // agent must get their paths, or it never knows they exist. herdr
     // runs on this Mac, so a local path is one it can Read.
@@ -5003,12 +5016,12 @@ async function startHerdrTask(
         },
         {
             text,
-            pane: str(b.pane),
+            pane,
             workspace: str(b.workspace),
-            cwd: str(b.cwd),
-            agent: (agent as TaskAgent | undefined) ?? defaultAgentOf(options),
+            cwd,
+            agent: resolvedAgent,
             title: str(b.title),
-            ...(Array.isArray(b.args) && b.args.every(a => typeof a === 'string') ? { args: b.args as string[] } : {}),
+            ...(args ? { args } : {}),
             ...(b.new_workspace === true || b.newWorkspace === true ? { newWorkspace: true } : {}),
             ...(str(b.caller_workspace) ?? str(b.callerWorkspace) ? { callerWorkspace: str(b.caller_workspace) ?? str(b.callerWorkspace) } : {}),
             ...(str(b.caller_pane) ?? str(b.callerPane) ? { callerPane: str(b.caller_pane) ?? str(b.callerPane) } : {}),
@@ -5050,6 +5063,7 @@ export interface BoardHerdrHost {
             title?: string;
             thread_id?: string;
             args?: string[];
+            reasoningEffort?: string;
             new_workspace?: boolean;
             newWorkspace?: boolean;
             caller_workspace?: string;

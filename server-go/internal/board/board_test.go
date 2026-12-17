@@ -497,6 +497,87 @@ func TestG162Models(t *testing.T) {
 	}
 }
 
+func TestG162ReasoningEffort(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "boards.json")
+	r := newRig(t, Options{File: file})
+	b := r.board("agent", "codex", "model", "gpt-5.4")
+
+	plain, _ := r.add(b, "title", "Plain", "reasoningEffort", "   ")
+	if plain.Has("reasoningEffort") {
+		t.Fatalf("expected omitted reasoningEffort, got %v", plain.Val("reasoningEffort"))
+	}
+	card, _ := r.add(b, "title", "Deep", "reasoningEffort", "  High ")
+	cid := str(card, "id")
+	eq(t, str(card, "reasoningEffort"), "high")
+
+	// Returned by Get, CardWithBoard, and persisted across boards.json reload.
+	gotCards := r.cards(b)
+	eq(t, str(gotCards[1], "reasoningEffort"), "high")
+	cwb, err := r.svc.CardWithBoard(cid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwbCard, _ := jsonx.AsObject(cwb.Val("card"))
+	eq(t, str(cwbCard, "reasoningEffort"), "high")
+
+	reloaded := New(Options{File: file, Host: func() Host { return r.herdr }})
+	rc, err := reloaded.Card(cid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, str(rc, "reasoningEffort"), "high")
+
+	// Forwarded on RunCard alongside agent & model args, and present in ByPane.
+	if _, err := r.svc.RunCard(cid, in(), From{}); err != nil {
+		t.Fatal(err)
+	}
+	last := r.herdr.last()
+	eq(t, str(last, "agent"), "codex")
+	eq(t, string(jsonx.Marshal(last.Val("args"))), `["--model","gpt-5.4"]`)
+	eq(t, str(last, "reasoningEffort"), "high")
+
+	bp := r.svc.ByPane("w1:p1")
+	bpCard, _ := jsonx.AsObject(bp.Val("card"))
+	eq(t, str(bpCard, "reasoningEffort"), "high")
+
+	// Plain card omits reasoningEffort when started.
+	if _, err := r.svc.RunCard(str(plain, "id"), in(), From{}); err != nil {
+		t.Fatal(err)
+	}
+	if r.herdr.last().Has("reasoningEffort") {
+		t.Fatalf("expected no reasoningEffort on plain start, got %v", r.herdr.last().Val("reasoningEffort"))
+	}
+
+	// Continuing an existing chat (--pane) omits reasoningEffort.
+	r.herdr.mu.Lock()
+	r.herdr.panes = append(r.herdr.panes, &Pane{PaneID: "w1:p9", Agent: "codex", AgentStatus: "idle"})
+	r.herdr.mu.Unlock()
+	if _, err := r.svc.RunCard(cid, in("pane", "w1:p9"), From{}); err != nil {
+		t.Fatal(err)
+	}
+	if r.herdr.last().Has("reasoningEffort") {
+		t.Fatalf("expected no reasoningEffort when continuing --pane, got %v", r.herdr.last().Val("reasoningEffort"))
+	}
+
+	// Update, clear via "" and null, and validate bad inputs.
+	u, _ := r.update(cid, "reasoningEffort", "xhigh")
+	eq(t, str(u, "reasoningEffort"), "xhigh")
+	u, _ = r.update(cid, "reasoningEffort", "")
+	if u.Has("reasoningEffort") {
+		t.Fatalf("expected cleared reasoningEffort on empty string, got %v", u.Val("reasoningEffort"))
+	}
+	u, _ = r.update(cid, "reasoningEffort", "max")
+	eq(t, str(u, "reasoningEffort"), "max")
+	u, _ = r.update(cid, "reasoningEffort", nil)
+	if u.Has("reasoningEffort") {
+		t.Fatalf("expected cleared reasoningEffort on null, got %v", u.Val("reasoningEffort"))
+	}
+	_, err = r.svc.UpdateCard(cid, in("reasoningEffort", "high --yolo"), From{})
+	wantErr(t, err, "reasoningEffort")
+	_, err = r.svc.UpdateCard(cid, in("reasoningEffort", 42), From{})
+	wantErr(t, err, "reasoningEffort")
+}
+
 func TestG162FailedStart(t *testing.T) {
 	r := newRig(t, Options{})
 	b := r.board("parallel", 1)

@@ -116,25 +116,26 @@ type Attachment struct {
 
 // Card is one card as boards.json keeps it.
 type Card struct {
-	ID          string
-	BoardID     string
-	Title       string
-	Body        string
-	Column      string
-	Order       int
-	Workspace   string
-	Cwd         string
-	Agent       string
-	Model       string
-	Chat        *Chat
-	LastReply   *string
-	Error       *string
-	CreatedAt   string
-	UpdatedAt   string
-	StartedAt   string
-	FinishedAt  string
-	History     []Event
-	Attachments []Attachment
+	ID              string
+	BoardID         string
+	Title           string
+	Body            string
+	Column          string
+	Order           int
+	Workspace       string
+	Cwd             string
+	Agent           string
+	Model           string
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	Chat            *Chat
+	LastReply       *string
+	Error           *string
+	CreatedAt       string
+	UpdatedAt       string
+	StartedAt       string
+	FinishedAt      string
+	History         []Event
+	Attachments     []Attachment
 	// Issue is the GitHub or Gitea issue the card stands for.
 	Issue *IssueRef
 	// Item is the item of the board's project the card stands for.
@@ -292,6 +293,17 @@ func modelOf(in *jsonx.Object) (opt, error) {
 		err = bad("model is one name, such as opus or gpt-5.5")
 	}
 	return m, err
+}
+
+func reasoningEffortOf(in *jsonx.Object) (opt, error) {
+	e, err := optional(in, "reasoningEffort")
+	if err == nil && e.set {
+		e.v = strings.ToLower(e.v)
+		if len16(e.v) > modelMax || hasSpace(e.v) {
+			err = bad("reasoningEffort is one level, such as low, medium or high")
+		}
+	}
+	return e, err
 }
 
 func (o opt) apply(p *string) {

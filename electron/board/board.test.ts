@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardHerdrHost } from '../herdr';
+import { effortLaunchArgs } from '../herdr/agent-models';
 import { BOARD_CONTEXT_MARKER, BoardError, BoardService, DEFAULT_PARALLEL, SETTLE_MS, cardPrompt, parsePause, pausedAt, taskText } from './board';
 import { issueCardId, type CliResult, type CliRunner } from './issues';
 import { renderProjectFile } from './project';
@@ -180,6 +181,92 @@ describe('BoardService', () => {
         expect(herdr.started[0].args).toBeUndefined();
         expect(herdr.started[0].new_workspace).toBeUndefined();
         expect(herdr.started[0].text).not.toContain('model opus');
+    });
+
+    it('stores, clears, persists and forwards optional reasoningEffort on cards', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-board-effort-'));
+        const file = path.join(dir, 'boards.json');
+        const proj = path.join(dir, 'proj');
+        fs.mkdirSync(proj);
+        const s1 = new BoardService({ file, herdr: () => herdr.host, changed: () => {} });
+        try {
+            const b = s1.createBoard({ name: 'Effort', cwd: proj, project: true, agent: 'codex', model: 'gpt-5.4', parallel: 0 });
+            const plain = (await s1.addCard(b.id, { title: 'Plain', reasoningEffort: '   ' })).card;
+            expect(plain.reasoningEffort).toBeUndefined();
+
+            const deep = (await s1.addCard(b.id, { title: 'Deep', reasoningEffort: '  High ' })).card;
+            expect(deep.reasoningEffort).toBe('high');
+            expect(s1.get(b.id).cards.find(c => c.id === deep.id)?.reasoningEffort).toBe('high');
+            expect(s1.cardWithBoard(deep.id).card.reasoningEffort).toBe('high');
+
+            // Persisted in boards.json and .alma/boards.json.
+            const s2 = new BoardService({ file, herdr: () => herdr.host, changed: () => {} });
+            expect(s2.card(deep.id).reasoningEffort).toBe('high');
+            const projJson = JSON.parse(fs.readFileSync(path.join(proj, '.alma', 'boards.json'), 'utf8'));
+            expect(projJson.boards[0].cards.find((c: { id: string }) => c.id === deep.id).reasoningEffort).toBe('high');
+
+            // Forwarded on runCard alongside agent and --model args, and exposed via byPane.
+            await s1.runCard(deep.id, {});
+            expect(herdr.started[0]).toMatchObject({ agent: 'codex', args: ['--model', 'gpt-5.4'], reasoningEffort: 'high' });
+            expect(s1.byPane('w1:p1').card?.reasoningEffort).toBe('high');
+
+            // Omitted when unset or when continuing an existing chat (--pane).
+            await s1.runCard(plain.id, {});
+            expect(herdr.started[1].reasoningEffort).toBeUndefined();
+            herdr.panes.push({ pane_id: 'w1:p9', agent: 'codex', agent_status: 'idle' });
+            await s1.runCard(deep.id, { pane: 'w1:p9' });
+            expect(herdr.started[2].reasoningEffort).toBeUndefined();
+
+            // Updated, cleared with "" / null, and validated.
+            expect((await s1.updateCard(deep.id, { reasoningEffort: 'xhigh' })).card.reasoningEffort).toBe('xhigh');
+            expect((await s1.updateCard(deep.id, { reasoningEffort: '' })).card.reasoningEffort).toBeUndefined();
+            expect((await s1.updateCard(deep.id, { reasoningEffort: 'max' })).card.reasoningEffort).toBe('max');
+            expect((await s1.updateCard(deep.id, { reasoningEffort: null })).card.reasoningEffort).toBeUndefined();
+            await expect(s1.updateCard(deep.id, { reasoningEffort: 'high --yolo' })).rejects.toThrow(/reasoningEffort/);
+            await expect(s1.updateCard(deep.id, { reasoningEffort: 123 })).rejects.toThrow(/reasoningEffort/);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('maps reasoningEffort to agent-specific CLI flags and omits unsupported levels', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-effort-args-'));
+        try {
+            const codexHome = path.join(dir, 'codex');
+            fs.mkdirSync(codexHome);
+            fs.writeFileSync(
+                path.join(codexHome, 'models_cache.json'),
+                JSON.stringify({
+                    models: [
+                        {
+                            slug: 'gpt-5.3-codex-spark',
+                            visibility: 'list',
+                            supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }],
+                        },
+                        {
+                            slug: 'gpt-5.4',
+                            visibility: 'list',
+                            supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }],
+                        },
+                    ],
+                })
+            );
+            const roots = { home: dir, env: { CODEX_HOME: codexHome } };
+
+            expect(effortLaunchArgs('claude', 'max', { roots })).toEqual(['--effort', 'max']);
+            expect(effortLaunchArgs('claude', 'off', { roots })).toEqual([]);
+            expect(effortLaunchArgs('agy', 'high', { roots })).toEqual(['--effort', 'high']);
+            expect(effortLaunchArgs('pi', 'minimal', { roots })).toEqual(['--thinking', 'minimal']);
+            expect(effortLaunchArgs('codex', 'xhigh', { args: ['--model', 'gpt-5.4'], roots })).toEqual(['-c', 'model_reasoning_effort=xhigh']);
+            // Unsupported by model or agent -> omitted cleanly.
+            expect(effortLaunchArgs('codex', 'xhigh', { args: ['--model', 'gpt-5.3-codex-spark'], roots })).toEqual([]);
+            expect(effortLaunchArgs('codex', 'max', { args: ['--model', 'gpt-5.4'], roots })).toEqual([]);
+            expect(effortLaunchArgs('opencode', 'high', { roots })).toEqual([]);
+            // Explicit effort flag already in args -> not duplicated.
+            expect(effortLaunchArgs('claude', 'max', { args: ['--effort', 'low'], roots })).toEqual([]);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     it('puts a card that could not start back in To do with the error, and auto-run skips it until edited', async () => {

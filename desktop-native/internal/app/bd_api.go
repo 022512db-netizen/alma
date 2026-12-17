@@ -73,24 +73,25 @@ type bdChat struct {
 }
 
 type bdCard struct {
-	ID         string  `json:"id"`
-	BoardID    string  `json:"boardId"`
-	Title      string  `json:"title"`
-	Body       string  `json:"body"`
-	Column     string  `json:"column"`
-	Order      int     `json:"order"`
-	Workspace  string  `json:"workspace"`
-	Cwd        string  `json:"cwd"`
-	Agent      string  `json:"agent"`
-	Model      string  `json:"model"`
-	Chat       *bdChat `json:"chat"`
-	NeedsYou   bool    `json:"needsYou"`
-	LastReply  string  `json:"lastReply"`
-	Error      string  `json:"error"`
-	CreatedAt  string  `json:"createdAt"`
-	UpdatedAt  string  `json:"updatedAt"`
-	StartedAt  string  `json:"startedAt"`
-	FinishedAt string  `json:"finishedAt"`
+	ID              string  `json:"id"`
+	BoardID         string  `json:"boardId"`
+	Title           string  `json:"title"`
+	Body            string  `json:"body"`
+	Column          string  `json:"column"`
+	Order           int     `json:"order"`
+	Workspace       string  `json:"workspace"`
+	Cwd             string  `json:"cwd"`
+	Agent           string  `json:"agent"`
+	Model           string  `json:"model"`
+	ReasoningEffort string  `json:"reasoningEffort"`
+	Chat            *bdChat `json:"chat"`
+	NeedsYou        bool    `json:"needsYou"`
+	LastReply       string  `json:"lastReply"`
+	Error           string  `json:"error"`
+	CreatedAt       string  `json:"createdAt"`
+	UpdatedAt       string  `json:"updatedAt"`
+	StartedAt       string  `json:"startedAt"`
+	FinishedAt      string  `json:"finishedAt"`
 
 	Attachments []bdAttachment `json:"attachments"`     // bd_files.go
 	Issue       *bdIssue       `json:"issue,omitempty"` // the issue it stands for (bd_issues.go)
@@ -103,6 +104,8 @@ type bdCard struct {
 type bdForm struct {
 	name, body, place, agent string
 	model                    string // the agent's --model; "" = its own default
+	effort                   string // optional reasoning effort; "" = agent/model default
+	effortPending            bool   // reconcile effort once the newly picked agent's launch options load
 	parallel                 int
 	pause                    string // bdBoard.Pause
 	follow                   bool
@@ -138,8 +141,9 @@ type bdState struct {
 	// agentsFor is the place whose installed agents were last asked for
 	// (bdInstalled): the agent chips list only those (Discord: jym).
 	agentsFor string
-	// models: each agent's models on that computer (bdAgentModels); modelPick: the Model lists' popovers
+	// models & launches: each agent's models and launch options on that computer (bdAgentModels/bdAgentLaunch); modelPick: the Model lists' popovers
 	models    map[string][]chModelOpt
+	launches  map[string]herdr.AgentLaunch
 	modelPick map[string]*chModelPick
 	loading   bool
 

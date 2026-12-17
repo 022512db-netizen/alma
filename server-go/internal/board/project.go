@@ -514,6 +514,7 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 		}
 		put(&c.Agent, sharedAgent(ce))
 		put(&c.Model, sharedStr(ce, "model"))
+		put(&c.ReasoningEffort, strings.ToLower(trim(sharedStr(ce, "reasoningEffort"))))
 		if ref := IssueRefFrom(ce.Val("issue")); !sameRef(c.Issue, ref) {
 			c.Issue = ref
 			changed = true
@@ -548,13 +549,13 @@ func (s *Service) projectEntry(b *Board) *jsonx.Object {
 	sort.SliceStable(cards, func(i, j int) bool { return lessJS(cards[i].ID, cards[j].ID) })
 	list := make([]any, len(cards))
 	for i, c := range cards {
-		o := jsonx.NewRecord(11)
+		o := jsonx.NewRecord(12)
 		o.Set("id", c.ID)
 		o.Set("title", c.Title)
 		o.Set("body", c.Body)
 		o.Set("column", c.Column)
 		o.Set("order", float64(c.Order))
-		for _, f := range [][2]string{{"agent", c.Agent}, {"model", c.Model}} {
+		for _, f := range [][2]string{{"agent", c.Agent}, {"model", c.Model}, {"reasoningEffort", c.ReasoningEffort}} {
 			if f[1] != "" {
 				o.Set(f[0], f[1])
 			}

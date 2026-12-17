@@ -577,6 +577,9 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		if model := strings.TrimSpace(f.model); model != "" {
 			body["model"] = model
 		}
+		if effort := strings.TrimSpace(f.effort); effort != "" {
+			body["reasoningEffort"] = effort
+		}
 		f.busy = true
 		a.bdMutate(http.MethodPost, bdPath(st.boardID, "cards"), body, func(_ *bdCard, _ string, err error) {
 			f.busy = false
@@ -584,8 +587,9 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 				f.err = err.Error()
 				return
 			}
-			adv, place, agent, model := f.adv, f.place, f.agent, f.model
-			*f = bdForm{adv: adv, place: place, agent: agent, model: model} // the next card goes to the same place
+			adv, place, agent, model, effort := f.adv, f.place, f.agent, f.model, f.effort
+			*f = bdForm{adv: adv, place: place, agent: agent, model: model, effort: effort} // the next card goes to the same place
+			a.bdClampEffort(st, f, true)
 			f.err = ""
 			st.adding = true
 		})
@@ -622,8 +626,13 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		a.bdComposerFiles(c, p, f)
 		a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
 			a.bdPlaceField(c, p, "bd-add-place", f, true)
+			prevAgent := f.agent
 			bdAgentChips(c, p, "bd-add-agent", &f.agent, a.bdInstalled(f, true))
+			if f.agent != prevAgent {
+				a.bdClampEffort(st, f, true)
+			}
 			a.bdModelField(c, p, "bd-add-model", f, true)
+			a.bdEffortField(c, p, "bd-add-effort", f, true)
 		})
 		if f.err != "" {
 			g4Xs(c, f.err, p.Destructive)
@@ -805,20 +814,60 @@ func (a *App) bdPickFolder(v *string) {
 // providers) it's a searchable list, which also takes a name as typed;
 // elsewhere, and until the list comes, a text field (Discord: Lifesign).
 // card: the agent left empty is the board's.
+func bdEffectiveAgent(st *bdState, f *bdForm, card bool) string {
+	if f.agent != "" {
+		return f.agent
+	}
+	if card {
+		if bd := st.board(); bd != nil {
+			return bd.Agent
+		}
+	}
+	return ""
+}
+
+func bdEffectiveModel(st *bdState, f *bdForm, card bool) string {
+	if m := strings.TrimSpace(f.model); m != "" {
+		return m
+	}
+	if card {
+		if bd := st.board(); bd != nil && (f.agent == "" || f.agent == bd.Agent) {
+			return bd.Model
+		}
+	}
+	return ""
+}
+
+func (a *App) bdClampEffort(st *bdState, f *bdForm, card bool) {
+	if f.effort == "" {
+		f.effortPending = false
+		return
+	}
+	agent := bdEffectiveAgent(st, f, card)
+	launch, ok := a.bdAgentLaunch(st, agent)
+	if !ok {
+		f.effortPending = true
+		return
+	}
+	f.effortPending = false
+	if !slices.Contains(launch.EffortsFor(bdEffectiveModel(st, f, card)), f.effort) {
+		f.effort = ""
+	}
+}
+
 func (a *App) bdModelField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
 	T := i18n.T
 	st := a.bdSt()
-	agent := f.agent
-	if agent == "" && card {
-		if bd := st.board(); bd != nil {
-			agent = bd.Agent
-		}
-	}
+	agent := bdEffectiveAgent(st, f, card)
 	models := a.bdAgentModels(st, agent)
 	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
 		bdFieldLabel(c, p, T("board.model", "Model"))
 		if len(models) == 0 {
+			prev := f.model
 			g3Input(c.Key(key+"-in"), p, &f.model, T("board.modelPh", "Default · e.g. opus"))
+			if card && f.model != prev {
+				a.bdClampEffort(st, f, true)
+			}
 			return
 		}
 		if st.modelPick == nil {
@@ -894,12 +943,96 @@ func (a *App) bdModelField(c *ui.Context, p *theme.Palette, key string, f *bdFor
 			}
 		}
 		a.chModelPopover(c, p, pk, trig, opts, f.model, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"),
-			func(v string) { f.model = v })
+			func(v string) {
+				f.model = v
+				if card {
+					a.bdClampEffort(st, f, true)
+				}
+			})
+	})
+}
+
+// bdEffortField picks an optional reasoning effort for a card's run: empty is
+// the agent/model default. Supported levels come from GET /api/herdr/models'
+// AgentLaunch for the effective agent+model; hidden when none are supported
+// and no effort is currently set.
+func (a *App) bdEffortField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
+	st := a.bdSt()
+	agent := bdEffectiveAgent(st, f, card)
+	model := bdEffectiveModel(st, f, card)
+	launch, ok := a.bdAgentLaunch(st, agent)
+	var levels []string
+	if ok {
+		levels = launch.EffortsFor(model)
+		if f.effortPending {
+			f.effortPending = false
+			if f.effort != "" && !slices.Contains(levels, f.effort) {
+				f.effort = ""
+			}
+		}
+	}
+	if len(levels) == 0 && f.effort == "" {
+		return
+	}
+	opts := make([]string, 0, len(levels)+2)
+	opts = append(opts, "")
+	opts = append(opts, levels...)
+	if f.effort != "" && !slices.Contains(opts, f.effort) {
+		opts = append(opts, f.effort)
+	}
+	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
+		bdFieldLabel(c, p, i18n.T("board.reasoningEffort", "Thinking effort"))
+		ui.Row(c).Gap(4.875).Wrap().Children(func() {
+			for _, lv := range opts {
+				lv := lv
+				title := i18n.T("board.reasoningEffortDefault", "Default")
+				if lv != "" {
+					title = hdsEffortName(lv)
+				}
+				on := f.effort == lv
+				b := ui.ButtonBase(c.Key("effort:"+lv)).Height(22.75).Padding(0, 8.125).Radius(radiusMd).AlignItems(ui.Center).Label(title)
+				fg := p.MutedForeground
+				if on {
+					b.Border(1, p.Primary.Alpha(0.6)).Background(p.Primary.Alpha(0.1))
+					fg = p.Foreground
+				} else {
+					b.Border(1, p.Border)
+					if b.Hovered() {
+						fg = p.Foreground
+					}
+				}
+				b.Transition(colorFade(hoverDuration))
+				fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+				b.Children(func() {
+					ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
+				})
+				if b.Clicked() {
+					f.effort = lv
+					f.effortPending = false
+				}
+			}
+		})
 	})
 }
 
 // bdModelsShown is how many of an agent's models the list shows before a search.
 const bdModelsShown = 150
+
+func bdModelOpts(models []herdr.AgentModelOption) []chModelOpt {
+	opts := make([]chModelOpt, 0, len(models))
+	for _, m := range models {
+		label := m.Label
+		if label == "" {
+			label = m.ID
+		}
+		o := chModelOpt{value: m.ID, label: label, providerName: m.Group}
+		if label != m.ID {
+			o.modelID = m.ID
+		}
+		opts = append(opts, o)
+	}
+	return opts
+}
 
 // bdAgentModels is the models agent ("" = the computer's default agent)
 // starts on, from the board's computer; nil while unknown or when it has
@@ -908,37 +1041,42 @@ func (a *App) bdAgentModels(st *bdState, agent string) []chModelOpt {
 	if m, ok := st.models[agent]; ok {
 		return m
 	}
+	if l, ok := st.launches[agent]; ok {
+		return bdModelOpts(l.Models)
+	}
 	if st.models == nil {
 		st.models = map[string][]chModelOpt{}
 	}
 	st.models[agent] = nil
 	go func() {
-		var out struct {
-			Models []struct {
-				ID    string `json:"id"`
-				Label string `json:"label"`
-				Group string `json:"group"`
-			} `json:"models"`
-		}
-		if err := a.bdCall(st, "GET", "/api/herdr/models?agent="+url.QueryEscape(agent), nil, &out); err != nil {
+		var raw any
+		if err := a.bdCall(st, "GET", "/api/herdr/models?agent="+url.QueryEscape(agent), nil, &raw); err != nil {
 			a.update(func() { delete(st.models, agent) })
 			return
 		}
-		opts := make([]chModelOpt, 0, len(out.Models))
-		for _, m := range out.Models {
-			label := m.Label
-			if label == "" {
-				label = m.ID
+		launch := herdr.ParseAgentLaunch(raw)
+		opts := bdModelOpts(launch.Models)
+		a.update(func() {
+			if st.launches == nil {
+				st.launches = map[string]herdr.AgentLaunch{}
 			}
-			o := chModelOpt{value: m.ID, label: label, providerName: m.Group}
-			if label != m.ID {
-				o.modelID = m.ID
-			}
-			opts = append(opts, o)
-		}
-		a.update(func() { st.models[agent] = opts })
+			st.launches[agent] = launch
+			st.models[agent] = opts
+		})
 	}()
 	return nil
+}
+
+// bdAgentLaunch returns the full AgentLaunch options for agent on st's
+// computer, triggering a fetch if not yet requested.
+func (a *App) bdAgentLaunch(st *bdState, agent string) (herdr.AgentLaunch, bool) {
+	if l, ok := st.launches[agent]; ok {
+		return l, true
+	}
+	if _, ok := st.models[agent]; !ok {
+		a.bdAgentModels(st, agent)
+	}
+	return herdr.AgentLaunch{}, false
 }
 
 // bdInstalled is the agents installed where form f's agent would start:

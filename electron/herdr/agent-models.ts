@@ -1366,6 +1366,110 @@ export function agentCurrent(agent: string, roots: AgentConfigRoots = {}, models
     return {};
 }
 
+function modelFromArgs(args?: readonly string[]): string | undefined {
+    if (!args?.length) return undefined;
+    for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        if ((a === '--model' || a === '-m') && i + 1 < args.length) return args[i + 1].trim() || undefined;
+        if (a.startsWith('--model=')) return a.slice('--model='.length).trim() || undefined;
+        if (a.startsWith('-m=')) return a.slice('-m='.length).trim() || undefined;
+    }
+    return undefined;
+}
+
+function hasEffortArg(args?: readonly string[]): boolean {
+    if (!args?.length) return false;
+    for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        if (
+            a === '--effort' ||
+            a.startsWith('--effort=') ||
+            a === '--thinking' ||
+            a.startsWith('--thinking=') ||
+            a === '--reasoning-effort' ||
+            a.startsWith('--reasoning-effort=') ||
+            a.startsWith('model_reasoning_effort=')
+        ) {
+            return true;
+        }
+        if (a === '-c' && i + 1 < args.length && args[i + 1].startsWith('model_reasoning_effort=')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function cachedModelsForEffort(agent: string, roots: AgentConfigRoots): AgentModel[] {
+    const hasRoots = roots.env !== undefined || roots.home !== undefined;
+    const env = roots.env ?? process.env;
+    const home = roots.home ?? os.homedir();
+    switch (agent) {
+        case 'claude':
+            return CLAUDE_MODELS;
+        case 'codex': {
+            for (const p of codexCatalogCandidates(env, home, roots.cwd)) {
+                const raw = readText(p);
+                if (raw !== null) return codexCatalogModels(raw);
+            }
+            return [];
+        }
+        case 'pi': {
+            loadDiskCache(roots.cacheFile);
+            const cached = listCached.get('pi --list-models')?.models ?? [];
+            return enrichPiModelEfforts(cached, roots);
+        }
+        case 'omp':
+            loadDiskCache(roots.cacheFile);
+            return listCached.get('omp models --json')?.models ?? [];
+        case 'agy':
+            loadDiskCache(roots.cacheFile);
+            return listCached.get('agy models')?.models ?? [];
+        case 'grok': {
+            const gHome = hasRoots ? grokHomeDir(env, home) : grokHomeDir();
+            const catRaw = readText(path.join(gHome, 'models_cache.json'));
+            const catalog = catRaw !== null ? grokCatalogModels(catRaw) : [];
+            const cfgRaw = readText(path.join(gHome, 'config.toml'));
+            return cfgRaw !== null ? grokConfigModels(catalog, cfgRaw) : catalog;
+        }
+        default:
+            return [];
+    }
+}
+
+/**
+ * Resolves CLI flags for a task's optional `reasoningEffort` against the
+ * resolved agent's launch template and known model capabilities, omitting the
+ * flag when unsupported or when `args` already sets an effort flag.
+ */
+export function effortLaunchArgs(
+    agent: string,
+    effort: string | undefined,
+    opts: { args?: readonly string[]; model?: string; roots?: AgentConfigRoots } = {}
+): string[] {
+    const resolvedAgent = agent || 'claude';
+    const level = effort?.trim().toLowerCase();
+    if (!level || hasEffortArg(opts.args)) return [];
+    const spec = LAUNCH[resolvedAgent];
+    if (!spec?.effort?.length) return [];
+    const roots = opts.roots ?? {};
+    const list = cachedModelsForEffort(resolvedAgent, roots);
+    let targetModel = opts.model?.trim() || modelFromArgs(opts.args);
+    if (!targetModel) targetModel = agentCurrent(resolvedAgent, roots, list).model;
+    let allowed = spec.efforts;
+    if (targetModel) {
+        const lower = targetModel.toLowerCase();
+        const hit = list.find(m => m.id === targetModel) ?? list.find(m => m.id.toLowerCase() === lower);
+        if (hit && hit.efforts !== undefined) {
+            allowed = hit.efforts;
+        } else if (resolvedAgent === 'pi') {
+            const enriched = enrichPiModelEfforts([{ id: targetModel }], roots);
+            if (enriched[0]?.efforts !== undefined) allowed = enriched[0].efforts;
+        }
+    }
+    if (!allowed.includes(level)) return [];
+    return spec.effort.map(tpl => tpl.replaceAll('{effort}', level));
+}
+
 /** GET /api/herdr/models' answer for agent; cwd is the chat's folder, for its project settings. */
 export async function agentLaunch(agent: string, roots: AgentConfigRoots = {}): Promise<AgentLaunch> {
     const { models, loading } = await agentModelsWithLoading(agent, roots);

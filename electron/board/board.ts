@@ -142,6 +142,8 @@ export interface Card {
     agent?: BoardAgent;
     /** The model its chat's agent starts on (`--model`), over the board's. */
     model?: string;
+    /** Optional reasoning effort level for its chat's agent, e.g. low, medium, high, xhigh, max. */
+    reasoningEffort?: string;
     chat?: CardChat;
     lastReply?: string;
     error?: string;
@@ -348,6 +350,15 @@ function modelOf(v: unknown): string | null | undefined {
     const m = optional(v, 'model');
     if (m && (m.length > MODEL_MAX || /\s/.test(m))) throw new BoardError(400, 'bad_request', 'model is one name, such as opus or gpt-5.5');
     return m;
+}
+
+/** An optional reasoning effort level ("low", "high", "xhigh", …); "" or null clears it. */
+function reasoningEffortOf(v: unknown): string | null | undefined {
+    const e = optional(v, 'reasoningEffort');
+    if (!e) return e;
+    const low = e.toLowerCase();
+    if (low.length > MODEL_MAX || /\s/.test(low)) throw new BoardError(400, 'bad_request', 'reasoningEffort is one level, such as low, medium or high');
+    return low;
 }
 
 /** The model a card's new chat starts on: the card's, else the board's while the card runs the board's agent. */
@@ -947,6 +958,7 @@ export class BoardService {
         setOptional(card, 'cwd', optional(input.cwd, 'cwd'));
         setOptional(card, 'agent', agentOf(input.agent));
         setOptional(card, 'model', modelOf(input.model));
+        setOptional(card, 'reasoningEffort', reasoningEffortOf(input.reasoningEffort));
         this.log(card, { event: 'created', to: card.column });
         this.claim(card, this.staged(card, idList(input.attach, 'attach')));
         this.cards.push(card);
@@ -998,6 +1010,7 @@ export class BoardService {
         setOptional(card, 'cwd', optional(input.cwd, 'cwd'));
         setOptional(card, 'agent', agentOf(input.agent));
         setOptional(card, 'model', modelOf(input.model));
+        setOptional(card, 'reasoningEffort', reasoningEffortOf(input.reasoningEffort));
         // Edited or moved by the person: an old start error is theirs to retry.
         delete card.error;
         card.updatedAt = nowIso();
@@ -1223,6 +1236,7 @@ export class BoardService {
             const agent = card.agent ?? board?.agent;
             // A chat that is already open (--pane) keeps the model it runs on.
             const model = opts.pane ? undefined : cardModel(card, board);
+            const reasoningEffort = opts.pane ? undefined : card.reasoningEffort;
             const prompt = board
                 ? cardPrompt(card, board, this.cardsOf(board.id), 'doing', opts.pane ? { model: '' } : { workspace, cwd, agent, model })
                 : task;
@@ -1235,6 +1249,7 @@ export class BoardService {
                     ...(opts.pane ? {} : { new_workspace: true }),
                     agent,
                     ...(model ? { args: ['--model', model] } : {}),
+                    ...(reasoningEffort ? { reasoningEffort } : {}),
                     title: clip(card.title, 60),
                     thread_id: this.followThread(card, from),
                 },
@@ -2314,6 +2329,7 @@ export class BoardService {
             if (typeof ce.order === 'number' && Number.isInteger(ce.order) && ce.order >= 0) put(card, 'order', ce.order);
             put(card, 'agent', agentFrom(ce.agent));
             put(card, 'model', str(ce.model));
+            put(card, 'reasoningEffort', str(ce.reasoningEffort)?.trim().toLowerCase());
             putJson(card, 'issue', issueRefFrom(ce.issue));
             putJson(card, 'item', itemRefFrom(ce.item));
             keep(card, 'createdAt', ce.createdAt);
@@ -2347,6 +2363,7 @@ export class BoardService {
                     order: c.order,
                     agent: c.agent,
                     model: c.model,
+                    reasoningEffort: c.reasoningEffort,
                     issue: c.issue,
                     item: c.item,
                     createdAt: c.createdAt,
