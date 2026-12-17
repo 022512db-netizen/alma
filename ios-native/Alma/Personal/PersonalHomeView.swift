@@ -427,20 +427,6 @@ struct PersonalHomeView: View {
         PersonalRunsButton(runs: runs, show: $showRuns)
     }
 
-    /// The main conversation's workspace (its files, Browser and Screen)
-    /// from the home page, as the chat's own folder button opens it
-    /// (Discord: xsw). A bare glyph like the runs one, so the right side
-    /// stays clear of her face.
-    private var workspaceButton: some View {
-        Button {
-            Haptics.selection()
-            if let threadId { PersonalThread.model(app, threadId).workspace.sheetRequested = true }
-        } label: {
-            Image(systemName: "folder")
-        }
-        .accessibilityLabel("Workspace")
-    }
-
     private func railButton(_ t: PersonalTab, _ label: LocalizedStringKey, symbol: String) -> some View {
         Button {
             Haptics.selection()
@@ -486,21 +472,20 @@ struct PersonalHomeView: View {
                 }
                 Spacer(minLength: 0)
                 if !rail {
-                    if tab == .chat, threadId != nil { workspaceButton }
-                    GlassCircleButton(symbol: "person.2", label: "Bots & Rooms") {
-                        Haptics.selection()
-                        showBots = true
+                    if app.settings.companion {
+                        PersonalRunsButton(runs: runs, show: $showRuns, glass: true)
                     }
-                    .overlay(alignment: .topTrailing) {
-                        if !app.bots.pendingProposals.isEmpty {
-                            Circle()
-                                .fill(Theme.accent)
-                                .frame(width: 8, height: 8)
-                                .offset(x: -4, y: 4)
-                        }
-                    }
-                    runsButton
-                    GlassCircleButton(symbol: "person", label: "About you", action: onMemory)
+                    PersonalMoreButton(
+                        runs: runs,
+                        includeRuns: !app.settings.companion,
+                        showWorkspace: tab == .chat && threadId != nil,
+                        onRuns: { showRuns = true },
+                        onWorkspace: {
+                            if let threadId { PersonalThread.model(app, threadId).workspace.sheetRequested = true }
+                        },
+                        onBots: { showBots = true },
+                        onMemory: onMemory
+                    )
                 }
             }
             // Level with her face.
@@ -634,21 +619,128 @@ extension View {
 private struct PersonalRunsButton: View {
     let runs: PersonalRunsModel
     @Binding var show: Bool
+    var glass = false
     @AppEnvironment private var app
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         // Runs and the herdr chats Alma follows, their status live.
         let tasks = runs.tasks(live: app.agents)
-        let activeCount = tasks.filter(\.isActive).count
-        Button {
-            Haptics.selection()
-            show = true
-        } label: {
-            PersonalRunsGlyph.image(tasks, scheme: colorScheme)
+        let active = tasks.filter(\.isActive)
+        let waiting = active.contains { $0.status == .waiting }
+        if glass {
+            Button {
+                Haptics.selection()
+                show = true
+            } label: {
+                Image(systemName: PersonalRunsGlyph.symbol)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Theme.Personal.ink)
+                    .frame(width: 44, height: 44)
+                    .personalGlass(Circle())
+                    .overlay(alignment: .topTrailing) {
+                        if !active.isEmpty {
+                            Circle()
+                                .fill(waiting ? Theme.Personal.amber : Theme.Personal.teal)
+                                .frame(width: 8, height: 8)
+                                .offset(x: -6, y: 6)
+                        }
+                    }
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("Running tasks")
+            .accessibilityValue(active.isEmpty ? Text("None") : Text("\(active.count) in progress"))
+        } else {
+            Button {
+                Haptics.selection()
+                show = true
+            } label: {
+                PersonalRunsGlyph.image(tasks, scheme: colorScheme)
+            }
+            .accessibilityLabel("Running tasks")
+            .accessibilityValue(active.isEmpty ? Text("None") : Text("\(active.count) in progress"))
         }
-        .accessibilityLabel("Running tasks")
-        .accessibilityValue(activeCount == 0 ? Text("None") : Text("\(activeCount) in progress"))
+    }
+}
+
+/// Groups secondary home-header actions into one glass circle matching the
+/// leading Search / Devices buttons so the trailing row stays visually uniform
+/// and never crowds Alma's avatar or the plain-mode tab switch (Discord: QC).
+private struct PersonalMoreButton: View {
+    let runs: PersonalRunsModel
+    let includeRuns: Bool
+    let showWorkspace: Bool
+    let onRuns: () -> Void
+    let onWorkspace: () -> Void
+    let onBots: () -> Void
+    let onMemory: () -> Void
+    @AppEnvironment private var app
+
+    var body: some View {
+        let pending = app.bots.pendingProposals.count
+        let activeRuns = includeRuns ? runs.tasks(live: app.agents).filter(\.isActive) : []
+        let dotColor: Color? = if pending > 0 {
+            Theme.accent
+        } else if !activeRuns.isEmpty {
+            activeRuns.contains { $0.status == .waiting } ? Theme.Personal.amber : Theme.Personal.teal
+        } else {
+            nil
+        }
+        Menu {
+            if includeRuns {
+                Button {
+                    Haptics.selection()
+                    onRuns()
+                } label: {
+                    if !activeRuns.isEmpty {
+                        Label("\(String(localized: "Running tasks")) (\(activeRuns.count))", systemImage: PersonalRunsGlyph.symbol)
+                    } else {
+                        Label("Running tasks", systemImage: PersonalRunsGlyph.symbol)
+                    }
+                }
+            }
+            if showWorkspace {
+                Button {
+                    Haptics.selection()
+                    onWorkspace()
+                } label: {
+                    Label("Workspace", systemImage: "folder")
+                }
+            }
+            Button {
+                Haptics.selection()
+                onBots()
+            } label: {
+                if pending > 0 {
+                    Label("\(String(localized: "Bots & Rooms")) (\(pending))", systemImage: "person.2")
+                } else {
+                    Label("Bots & Rooms", systemImage: "person.2")
+                }
+            }
+            Button {
+                Haptics.selection()
+                onMemory()
+            } label: {
+                Label("About you", systemImage: "person")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Theme.Personal.ink)
+                .frame(width: 44, height: 44)
+                .personalGlass(Circle())
+                .overlay(alignment: .topTrailing) {
+                    if let dotColor {
+                        Circle()
+                            .fill(dotColor)
+                            .frame(width: 8, height: 8)
+                            .offset(x: -6, y: 6)
+                    }
+                }
+                .contentShape(Circle())
+        }
+        .accessibilityLabel("More")
     }
 }
 

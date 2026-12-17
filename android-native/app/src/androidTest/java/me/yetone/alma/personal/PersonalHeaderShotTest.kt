@@ -56,13 +56,17 @@ class PersonalHeaderShotTest {
             dark = scheme == "dark"
             rule.waitForIdle()
             val header = rule.onNodeWithTag("header").fetchSemanticsNode().boundsInRoot
-            val about = rule.onNodeWithContentDescription("About you").fetchSemanticsNode().boundsInRoot
+            val more = rule.onNodeWithContentDescription("More").fetchSemanticsNode().boundsInRoot
+            val runs = rule.onNodeWithContentDescription("Running tasks").fetchSemanticsNode().boundsInRoot
             val routines = rule.onNodeWithText("Routines").fetchSemanticsNode().boundsInRoot
             val px = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
-            android.util.Log.i("PersonalHeaderShot", "$scheme header=${header.height / px}dp about=${about.top / px}..${about.bottom / px} routines bottom=${routines.bottom / px}")
+            android.util.Log.i("PersonalHeaderShot", "$scheme header=${header.height / px}dp more=${more.top / px}..${more.bottom / px} routines bottom=${routines.bottom / px}")
             assertEquals(PersonalHeaderHeight.value, header.height / px, 0.5f)
             // Her disc starts 2dp down: its centre is 2 + 36.
-            assertEquals(2f + PersonalBadgeSize.value / 2, about.center.y / px, 0.5f)
+            assertEquals(2f + PersonalBadgeSize.value / 2, more.center.y / px, 0.5f)
+            assertEquals(2f + PersonalBadgeSize.value / 2, runs.center.y / px, 0.5f)
+            // Trailing controls stay clear of her centred 72dp disc (Discord: QC).
+            assertTrue(runs.left / px >= header.center.x / px + PersonalBadgeSize.value / 2 + 8f)
             assertTrue(routines.bottom <= header.bottom)
             // The switch starts where her disc ends: her circle is whole.
             assertTrue(routines.top / px >= header.top / px + 2f + PersonalBadgeSize.value - 0.5f)

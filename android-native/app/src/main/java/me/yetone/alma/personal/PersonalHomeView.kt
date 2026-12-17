@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeStyle
@@ -481,10 +482,17 @@ internal fun PersonalHeader(
             }
             if (onSearch != null) SearchButton(app, onSearch)
             Spacer(Modifier.weight(1f))
-            if (tab == PersonalTab.Chat && threadId != null) PersonalWorkspaceButton { PersonalThread.model(app, threadId).workspace.sheetRequested = true }
-            GlassCircleButton("person.2", "Bots & Rooms", badge = app.bots.pendingProposals.isNotEmpty(), action = onBots)
-            PersonalRunsButton(app, runs, onRuns)
-            GlassCircleButton("person", "About you", action = onMemory)
+            if (companion) PersonalRunsButton(app, runs, onRuns)
+            PersonalMoreButton(
+                app = app,
+                runs = runs,
+                includeRuns = !companion,
+                showWorkspace = tab == PersonalTab.Chat && threadId != null,
+                onRuns = onRuns,
+                onWorkspace = { threadId?.let { PersonalThread.model(app, it).workspace.sheetRequested = true } },
+                onBots = onBots,
+                onMemory = onMemory,
+            )
         }
         // She is the top of the page and the switch sits right under her
         // disc, touching it but never over it, so the header is her face
@@ -593,21 +601,64 @@ private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
 }
 
 /**
- * The main conversation's workspace (its files, Browser and Screen) from the
- * home page, as the chat's own folder button opens it (Discord: xsw). A bare
- * glyph like the runs one, so the right side stays clear of her face.
+ * Groups secondary home-header actions into one glass circle matching iOS so
+ * the trailing controls stay uniform and never crowd Alma's avatar or the
+ * plain-mode tab switch (Discord: QC). Reads live proposal/run counts here so
+ * updates do not recompose the full header.
  */
 @Composable
-private fun PersonalWorkspaceButton(onClick: () -> Unit) {
-    Box(
-        Modifier.size(width = 32.dp, height = 44.dp)
-            .pressable {
-                Haptics.selection()
-                onClick()
+private fun PersonalMoreButton(
+    app: AppModel,
+    runs: PersonalRunsModel,
+    includeRuns: Boolean,
+    showWorkspace: Boolean,
+    onRuns: () -> Unit,
+    onWorkspace: () -> Unit,
+    onBots: () -> Unit,
+    onMemory: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val pending = app.bots.pendingProposals.size
+    val activeRuns = if (includeRuns) runs.tasks(app.agents).filter { it.isActive } else emptyList()
+    val badgeColor = when {
+        pending > 0 -> Theme.accent
+        activeRuns.isNotEmpty() -> if (activeRuns.any { it.status == BackgroundRun.Status.Waiting }) Theme.Personal.amber else Theme.Personal.teal
+        else -> null
+    }
+    Box {
+        Box(
+            Modifier.size(44.dp)
+                .pressable {
+                    Haptics.selection()
+                    expanded = true
+                }
+                .semantics { contentDescription = "More" },
+        ) {
+            Box(Modifier.size(44.dp).personalGlass(CircleShape), contentAlignment = Alignment.Center) {
+                Sym("ellipsis", 17.dp, Theme.Personal.ink)
             }
-            .semantics { contentDescription = "Workspace" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Sym("folder", 20.dp, Theme.Personal.ink)
+            if (badgeColor != null) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp).size(8.dp).clip(CircleShape)
+                        .background(badgeColor),
+                )
+            }
+        }
+        IosMenu(
+            expanded = expanded,
+            onDismiss = { expanded = false },
+            alignment = Alignment.TopEnd,
+            offset = DpOffset(0.dp, 50.dp),
+            items = buildList {
+                if (includeRuns) {
+                    add(MenuItem("Running tasks", symbol = "timer", subtitle = if (activeRuns.isNotEmpty()) "${activeRuns.size}" else null) { onRuns() })
+                }
+                if (showWorkspace) {
+                    add(MenuItem("Workspace", symbol = "folder") { onWorkspace() })
+                }
+                add(MenuItem("Bots & Rooms", symbol = "person.2", subtitle = if (pending > 0) "$pending" else null) { onBots() })
+                add(MenuItem("About you", symbol = "person") { onMemory() })
+            },
+        )
     }
 }
