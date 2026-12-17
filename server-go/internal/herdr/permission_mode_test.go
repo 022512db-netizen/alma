@@ -44,6 +44,10 @@ func TestPermissionModeDetectionAndApply(t *testing.T) {
 		{"codex", []string{"codex", "--dangerously-bypass-approvals-and-sandbox"}, PermissionModeBypass},
 		{"codex", []string{"codex", "--yolo"}, PermissionModeBypass},
 		{"codex", []string{"codex", "-a", "never"}, PermissionModeBypass},
+		{"codex", []string{"codex", "-c", `approval_policy="never"`}, PermissionModeBypass},
+		{"codex", []string{"codex", "--config=approval_policy=never"}, PermissionModeBypass},
+		{"codex", []string{"codex", "-c", "approval_policy=auto"}, PermissionModeAsk},
+		{"codex", []string{"codex", "--approve-for-me"}, PermissionModeAsk},
 		{"agy", []string{"agy", "--model", "gemini-4-neon"}, PermissionModeAsk},
 		{"agy", []string{"agy", "--dangerously-skip-permissions", "--resume", "c1"}, PermissionModeBypass},
 		{"agy", []string{"agy", "--mode", "auto"}, PermissionModeBypass},
@@ -93,8 +97,10 @@ func TestPermissionModeDetectionAndApply(t *testing.T) {
 		{"claude", []string{"--permission-mode", "auto", "--model", "opus"}, PermissionModeAsk, []string{"--model", "opus"}},
 		{"claude", []string{"--permission-mode=auto", "--model", "opus"}, PermissionModeBypass, []string{"--dangerously-skip-permissions", "--model", "opus"}},
 		{"claude", []string{"--permission-mode", "plan", "--model", "opus"}, PermissionModeAsk, []string{"--permission-mode", "plan", "--model", "opus"}},
-		{"codex", []string{"-m", "gpt-5", "--full-auto", "-a", "on-request", "-s", "workspace-write"}, PermissionModeBypass, []string{"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5"}},
-		{"codex", []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "-a", "never", "-m", "gpt-5"}, PermissionModeAsk, []string{"-m", "gpt-5"}},
+		{"codex", []string{"-m", "gpt-5", "--full-auto", "--approve-for-me", "-a", "on-request", "-s", "workspace-write"}, PermissionModeBypass, []string{"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5"}},
+		{"codex", []string{"-m", "gpt-5", "-c", "approval_policy=auto", "--config=sandbox_mode=workspace-write", "-c", "features.guardian_approval=true", "-c", "model=o3"}, PermissionModeBypass, []string{"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5", "-c", "model=o3"}},
+		{"codex", []string{"-c=approval_policy=auto", "--config", "sandbox_mode=read-only", "-c=features.guardian_approval=true", "--config=model=gpt-5"}, PermissionModeBypass, []string{"--dangerously-bypass-approvals-and-sandbox", "--config=model=gpt-5"}},
+		{"codex", []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "-a", "never", "-c", "approval_policy=never", "-c", "model=o3", "-m", "gpt-5"}, PermissionModeAsk, []string{"-c", "model=o3", "-m", "gpt-5"}},
 		{"agy", []string{"--model", "m1", "--mode", "plan"}, PermissionModeBypass, []string{"--dangerously-skip-permissions", "--model", "m1"}},
 		{"agy", []string{"--dangerously-skip-permissions", "--mode", "auto", "--model", "m1"}, PermissionModeAsk, []string{"--model", "m1"}},
 		{"agy", []string{"--dangerously-skip-permissions", "--mode", "plan", "--model", "m1"}, PermissionModeAsk, []string{"--mode", "plan", "--model", "m1"}},
@@ -138,6 +144,43 @@ func TestPermissionModeDetectionAndApply(t *testing.T) {
 	WritePiPermissionMode(home, "hc:box/t1", PermissionModeAsk)
 	if got := ReadPiPermissionMode(home, "hc:box/t1"); got != "" {
 		t.Fatalf("remote pi perm should be empty, got %q", got)
+	}
+}
+
+func TestCodexExplicitPermissionConfigFlags(t *testing.T) {
+	explicit := [][]string{
+		{"-c", "approval_policy=auto"},
+		{"-c=approval_policy=on-request"},
+		{"--config", "sandbox_mode=workspace-write"},
+		{"--config=sandbox_mode=workspace-write"},
+		{"-c", "features.guardian_approval=true"},
+		{"--config=features.guardian_approval=true"},
+		{"-c", "  APPROVAL_POLICY = auto "},
+		{"--approve-for-me"},
+	}
+	for _, args := range explicit {
+		if !HasExplicitPermissionFlag("codex", args) {
+			t.Errorf("HasExplicitPermissionFlag(codex, %v) = false, want true", args)
+		}
+		if got := withSkipPermissions("codex", args); !slices.Equal(got, args) {
+			t.Errorf("withSkipPermissions(codex, %v) = %v, want unchanged", args, got)
+		}
+	}
+
+	nonExplicit := [][]string{
+		{"-c", "model=o3"},
+		{"--config=model_reasoning_effort=high"},
+		{"--", "-c", "approval_policy=auto"},
+		{"--", "--approve-for-me"},
+	}
+	for _, args := range nonExplicit {
+		if HasExplicitPermissionFlag("codex", args) {
+			t.Errorf("HasExplicitPermissionFlag(codex, %v) = true, want false", args)
+		}
+		want := append([]string{"--dangerously-bypass-approvals-and-sandbox"}, args...)
+		if got := withSkipPermissions("codex", args); !slices.Equal(got, want) {
+			t.Errorf("withSkipPermissions(codex, %v) = %v, want %v", args, got, want)
+		}
 	}
 }
 

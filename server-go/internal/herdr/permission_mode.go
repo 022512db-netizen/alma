@@ -120,6 +120,43 @@ func ClaudeSettingsPermissionMode(configDir, projectDir, managed string) string 
 	return ClaudePermissionModeFromRaw(raw)
 }
 
+func parseCodexConfigOverride(kv string) (key, val string, ok bool) {
+	k, v, found := strings.Cut(kv, "=")
+	if !found {
+		return "", "", false
+	}
+	k = strings.ToLower(strings.TrimSpace(k))
+	if k == "" {
+		return "", "", false
+	}
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+		v = v[1 : len(v)-1]
+	}
+	return k, v, true
+}
+
+func isCodexPermissionConfigKey(key string) bool {
+	return key == "approval_policy" || key == "sandbox_mode" || key == "features.guardian_approval"
+}
+
+func codexConfigOverride(args []string, i int) (key, val string, consume int, ok bool) {
+	a := args[i]
+	switch {
+	case (a == "-c" || a == "--config") && i+1 < len(args):
+		k, v, _ := parseCodexConfigOverride(args[i+1])
+		return k, v, 2, true
+	case strings.HasPrefix(a, "-c="):
+		k, v, _ := parseCodexConfigOverride(strings.TrimPrefix(a, "-c="))
+		return k, v, 1, true
+	case strings.HasPrefix(a, "--config="):
+		k, v, _ := parseCodexConfigOverride(strings.TrimPrefix(a, "--config="))
+		return k, v, 1, true
+	default:
+		return "", "", 0, false
+	}
+}
+
 // HasExplicitPermissionFlag reports whether args already contain an explicit
 // permission/approval/sandbox CLI flag for agent.
 func HasExplicitPermissionFlag(agent string, args []string) bool {
@@ -128,7 +165,7 @@ func HasExplicitPermissionFlag(agent string, args []string) bool {
 	case "claude":
 		flags = []string{"--dangerously-skip-permissions", "--permission-mode"}
 	case "codex":
-		flags = []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "-a", "--ask-for-approval", "-s", "--sandbox"}
+		flags = []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "--approve-for-me", "-a", "--ask-for-approval", "-s", "--sandbox"}
 	case "agy":
 		flags = []string{"--dangerously-skip-permissions", "--mode"}
 	case "omp":
@@ -148,9 +185,19 @@ func HasExplicitPermissionFlag(agent string, args []string) bool {
 	default:
 		return false
 	}
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if a == "--" {
 			break
+		}
+		if agent == "codex" {
+			if k, _, consume, ok := codexConfigOverride(args, i); ok {
+				if isCodexPermissionConfigKey(k) {
+					return true
+				}
+				i += consume - 1
+				continue
+			}
 		}
 		for _, k := range flags {
 			if a == k || strings.HasPrefix(a, k+"=") {
@@ -212,6 +259,13 @@ func PermissionModeFromArgs(agent string, args []string) string {
 			}
 			if a == "--dangerously-bypass-approvals-and-sandbox" || a == "--yolo" {
 				return PermissionModeBypass
+			}
+			if k, v, consume, ok := codexConfigOverride(args, i); ok {
+				if k == "approval_policy" && strings.EqualFold(v, "never") {
+					return PermissionModeBypass
+				}
+				i += consume - 1
+				continue
 			}
 			if (a == "-a" || a == "--ask-for-approval") && i+1 < len(args) {
 				if strings.EqualFold(args[i+1], "never") {
@@ -468,8 +522,18 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 			if a == "--dangerously-bypass-approvals-and-sandbox" || a == "--yolo" {
 				continue
 			}
+			if k, v, consume, ok := codexConfigOverride(flags, i); ok {
+				if (mode == PermissionModeBypass && isCodexPermissionConfigKey(k)) ||
+					(mode != PermissionModeBypass && k == "approval_policy" && strings.EqualFold(v, "never")) {
+					i += consume - 1
+					continue
+				}
+				out = append(out, flags[i:i+consume]...)
+				i += consume - 1
+				continue
+			}
 			if mode == PermissionModeBypass {
-				if a == "--full-auto" {
+				if a == "--full-auto" || a == "--approve-for-me" {
 					continue
 				}
 				if (a == "-a" || a == "--ask-for-approval" || a == "-s" || a == "--sandbox") && i+1 < len(flags) {

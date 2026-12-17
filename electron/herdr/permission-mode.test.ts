@@ -6,6 +6,7 @@ import {
     applyPermissionMode,
     claudePermissionModeFromRaw,
     claudeSettingsPermissionMode,
+    hasExplicitPermissionFlag,
     parseObservedPermissionMode,
     parsePermissionMode,
     permissionModeFromArgs,
@@ -14,6 +15,7 @@ import {
     supportsPermissionMode,
     writePiPermissionMode,
 } from './permission-mode';
+import { withSkipPermissions } from './task';
 import { HerdrSleep } from './sleep';
 import { restartAgent, type RestartDeps } from './restart';
 import { HerdrLaunches, launchRequest } from './launch';
@@ -46,6 +48,10 @@ describe('permission-mode', () => {
         expect(permissionModeFromArgv('codex', ['codex', '--dangerously-bypass-approvals-and-sandbox'])).toBe('bypass');
         expect(permissionModeFromArgv('codex', ['codex', '--yolo'])).toBe('bypass');
         expect(permissionModeFromArgv('codex', ['codex', '-a', 'never'])).toBe('bypass');
+        expect(permissionModeFromArgv('codex', ['codex', '-c', 'approval_policy="never"'])).toBe('bypass');
+        expect(permissionModeFromArgv('codex', ['codex', '--config=approval_policy=never'])).toBe('bypass');
+        expect(permissionModeFromArgv('codex', ['codex', '-c', 'approval_policy=auto'])).toBe('ask');
+        expect(permissionModeFromArgv('codex', ['codex', '--approve-for-me'])).toBe('ask');
 
         expect(permissionModeFromArgv('agy', ['agy', '--model', 'gemini-4-neon'])).toBe('ask');
         expect(permissionModeFromArgv('agy', ['agy', '--dangerously-skip-permissions'])).toBe('bypass');
@@ -93,15 +99,28 @@ describe('permission-mode', () => {
             '--model',
             'opus',
         ]);
-        expect(applyPermissionMode('codex', ['-m', 'gpt-5', '--full-auto', '-a', 'on-request', '-s', 'workspace-write'], 'bypass')).toEqual([
+        expect(applyPermissionMode('codex', ['-m', 'gpt-5', '--full-auto', '--approve-for-me', '-a', 'on-request', '-s', 'workspace-write'], 'bypass')).toEqual([
             '--dangerously-bypass-approvals-and-sandbox',
             '-m',
             'gpt-5',
         ]);
-        expect(applyPermissionMode('codex', ['--dangerously-bypass-approvals-and-sandbox', '--yolo', '-a', 'never', '-m', 'gpt-5'], 'ask')).toEqual([
-            '-m',
-            'gpt-5',
-        ]);
+        expect(
+            applyPermissionMode(
+                'codex',
+                ['-m', 'gpt-5', '-c', 'approval_policy=auto', '--config=sandbox_mode=workspace-write', '-c', 'features.guardian_approval=true', '-c', 'model=o3'],
+                'bypass'
+            )
+        ).toEqual(['--dangerously-bypass-approvals-and-sandbox', '-m', 'gpt-5', '-c', 'model=o3']);
+        expect(
+            applyPermissionMode(
+                'codex',
+                ['-c=approval_policy=auto', '--config', 'sandbox_mode=read-only', '-c=features.guardian_approval=true', '--config=model=gpt-5'],
+                'bypass'
+            )
+        ).toEqual(['--dangerously-bypass-approvals-and-sandbox', '--config=model=gpt-5']);
+        expect(
+            applyPermissionMode('codex', ['--dangerously-bypass-approvals-and-sandbox', '--yolo', '-a', 'never', '-c', 'approval_policy=never', '-c', 'model=o3', '-m', 'gpt-5'], 'ask')
+        ).toEqual(['-c', 'model=o3', '-m', 'gpt-5']);
         expect(applyPermissionMode('agy', ['--model', 'm1', '--mode', 'plan'], 'bypass')).toEqual(['--dangerously-skip-permissions', '--model', 'm1']);
         expect(applyPermissionMode('agy', ['--dangerously-skip-permissions', '--mode', 'auto', '--model', 'm1'], 'ask')).toEqual(['--model', 'm1']);
         expect(applyPermissionMode('omp', ['--model', 'opus', '--approval-mode', 'always-ask'], 'bypass')).toEqual(['--auto-approve', '--model', 'opus']);
@@ -118,6 +137,31 @@ describe('permission-mode', () => {
         expect(applyPermissionMode('amp', ['--dangerously-allow-all', '-m', 'high'], 'ask')).toEqual(['-m', 'high']);
         expect(applyPermissionMode('gemini', ['-m', 'g3', '--approval-mode', 'default'], 'bypass')).toEqual(['--yolo', '-m', 'g3']);
         expect(applyPermissionMode('gemini', ['-y', '--yolo', '--approval-mode=yolo', '-m', 'g3'], 'ask')).toEqual(['-m', 'g3']);
+    });
+
+    it('recognizes codex -c/--config permission overrides and --approve-for-me as explicit flags', () => {
+        for (const args of [
+            ['-c', 'approval_policy=auto'],
+            ['-c=approval_policy=on-request'],
+            ['--config', 'sandbox_mode=workspace-write'],
+            ['--config=sandbox_mode=workspace-write'],
+            ['-c', 'features.guardian_approval=true'],
+            ['--config=features.guardian_approval=true'],
+            ['-c', '  APPROVAL_POLICY = auto '],
+            ['--approve-for-me'],
+        ]) {
+            expect(hasExplicitPermissionFlag('codex', args)).toBe(true);
+            expect(withSkipPermissions('codex', args)).toEqual(args);
+        }
+        for (const args of [
+            ['-c', 'model=o3'],
+            ['--config=model_reasoning_effort=high'],
+            ['--', '-c', 'approval_policy=auto'],
+            ['--', '--approve-for-me'],
+        ]) {
+            expect(hasExplicitPermissionFlag('codex', args)).toBe(false);
+            expect(withSkipPermissions('codex', args)).toEqual(['--dangerously-bypass-approvals-and-sandbox', ...args]);
+        }
     });
 
     it('persists local pi permission state without touching remote addresses', () => {
