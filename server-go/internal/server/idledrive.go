@@ -205,6 +205,11 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	if db == nil {
 		return "", nil, nil, "no database"
 	}
+	if waited, err := turns.WaitThreadCompaction(ctx, in.ThreadID); err != nil {
+		return "", nil, nil, "waiting for compaction: " + err.Error()
+	} else if waited {
+		log.Printf("[GoIdle] thread %s: waited for in-flight compaction before preparing turn", in.ThreadID)
+	}
 	provision, worktree := false, false
 	switch why := s.idleWorkspaceWhy(ctx, db, in.ThreadID); why {
 	case "":

@@ -141,11 +141,17 @@ func (a *App) y2OnEvent(ev api.Event) {
 		if json.Unmarshal(ev.Data, &d) != nil || d.Compacting == nil {
 			return
 		}
+		prev := a.cv.compactingIDs
 		a.cv.compactingIDs = map[string]bool{}
 		for _, t := range *d.Compacting {
 			a.cvSetCompacting(t, true)
 		}
 		a.cv.compacting = id != "" && a.cv.compactingIDs[id]
+		for t := range prev {
+			if !a.cv.compactingIDs[t] {
+				a.cmpTurnFinished(t)
+			}
+		}
 	case "context_compaction_started":
 		if ev.ThreadID() == id && id != "" {
 			a.y2SetInfo(nil)

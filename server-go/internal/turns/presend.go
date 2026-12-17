@@ -115,6 +115,13 @@ func (t *turn) presend() error {
 	if !errors.Is(err, errPresendNode) {
 		return err
 	}
+	if t.nodeLess() {
+		// Node never prepared a Node-less turn and may be idle/disconnected, so
+		// presendInNode would fail with "wshub: upstream is not connected" or
+		// "unknown turn" (Discord: 南京最清纯).
+		log.Printf("[turns] go turn %s: skipping Node pre-send compaction for Node-less turn (%v)", p.TurnID, err)
+		return nil
+	}
 	log.Printf("[turns] go turn %s: pre-send compaction in Node (%v)", p.TurnID, err)
 	return t.presendInNode()
 }

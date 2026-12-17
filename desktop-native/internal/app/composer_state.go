@@ -942,7 +942,7 @@ func (a *App) cmpSubmit(key, text string) bool {
 		a.cmpSend(key, "steer_generation", text, atts, nil)
 		return true
 	}
-	if key != "" && a.generating[key] {
+	if key != "" && (a.generating[key] || a.cmpCompacting(key)) {
 		a.cmpEnqueue(key, text, atts)
 		return true
 	}
@@ -992,7 +992,16 @@ func (a *App) cmpTakeReadyAtts(key string, take bool) []*cmpAtt {
 	return ready
 }
 
+// cmpCompacting reports whether key has an in-flight context compaction
+// (either triggered locally via HTTP or reported by the server via WS).
+func (a *App) cmpCompacting(key string) bool {
+	return key != "" && (a.cv.compactingIDs[key] || a.cmp.compacting[key])
+}
+
 func (a *App) cmpCompact(key string) {
+	if a.cmp.compacting == nil {
+		a.cmp.compacting = map[string]bool{}
+	}
 	a.cmp.compacting[key] = true
 	cl := a.client
 	model := a.pickModel()
@@ -1012,6 +1021,7 @@ func (a *App) cmpCompact(key string) {
 			default:
 				a.fetchThread(key)
 			}
+			a.cmpTurnFinished(key)
 		})
 	}()
 }
@@ -1374,6 +1384,9 @@ func (a *App) cmpSendNow(key string) {
 		a.stop(key)
 		return // the generating→false transition flushes
 	}
+	if a.cmpCompacting(key) {
+		return // compaction completion flushes the queue
+	}
 	a.cmpFlush(key)
 }
 
@@ -1392,7 +1405,7 @@ func (a *App) cmpTurnFinished(threadID string) {
 	time.AfterFunc(100*time.Millisecond, func() {
 		a.update(func() {
 			ts := a.states[threadID]
-			if a.generating[threadID] || ts == nil || ts.data == nil {
+			if a.generating[threadID] || a.cmpCompacting(threadID) || ts == nil || ts.data == nil {
 				return
 			}
 			a.cmpFlush(threadID)
@@ -1413,14 +1426,14 @@ func (a *App) cmpEnter(key string) {
 	if key == "" || len(a.cmp.queue[key]) == 0 {
 		return
 	}
-	if a.generating[key] {
+	if a.generating[key] || a.cmpCompacting(key) {
 		delete(a.cmp.flushEntry, key)
 		return
 	}
 	delete(a.cmp.flushEntry, key)
 	k := key
 	a.post0(func() {
-		if k == a.current && !a.generating[k] {
+		if k == a.current && !a.generating[k] && !a.cmpCompacting(k) {
 			a.cmpFlush(k)
 		}
 	})

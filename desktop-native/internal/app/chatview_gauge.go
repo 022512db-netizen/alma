@@ -254,6 +254,7 @@ func (a *App) cvOnEvent(ev api.Event) {
 		a.cvSetCompacting(ev.ThreadID(), true)
 	case "context_compacted":
 		a.cvSetCompacting(ev.ThreadID(), false)
+		a.cmpTurnFinished(ev.ThreadID())
 	}
 	a.cvGaugeSync()
 	if ev.ThreadID() != a.current || a.current == "" {
@@ -294,10 +295,15 @@ func (a *App) cvCompactNow() {
 		return
 	}
 	model := a.pickModel()
+	if a.cmp.compacting == nil {
+		a.cmp.compacting = map[string]bool{}
+	}
+	a.cmp.compacting[id] = true
 	a.cv.gaugeBusy, a.cv.gaugeErr = true, ""
 	go func() {
 		res, err := cl.CVCompact(a.ctx, id, model)
 		a.update(func() {
+			delete(a.cmp.compacting, id)
 			a.cv.gaugeBusy = false
 			switch {
 			case err != nil:
@@ -314,6 +320,7 @@ func (a *App) cvCompactNow() {
 				a.cv.gaugeOpen = false
 				a.fetchContextUsage(id, model)
 			}
+			a.cmpTurnFinished(id)
 		})
 	}()
 }

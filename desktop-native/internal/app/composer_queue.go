@@ -38,10 +38,12 @@ func (a *App) cmpQueuePanel(c *ui.Context, p *theme.Palette, key string) {
 				}
 				ui.Text(c, s).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
-			b := ghostIcon{w: iconBtn, radius: iconBtn / 2, icon: 13, fg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}.
-				build(c, p, cmpArrowUp, i18n.T("chat.queuedMessages.sendNow", "Send queued messages now"))
-			if b.Clicked() {
-				a.cmpSendNow(key)
+			if generating || !a.cmpCompacting(key) {
+				b := ghostIcon{w: iconBtn, radius: iconBtn / 2, icon: 13, fg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}.
+					build(c, p, cmpArrowUp, i18n.T("chat.queuedMessages.sendNow", "Send queued messages now"))
+				if b.Clicked() {
+					a.cmpSendNow(key)
+				}
 			}
 		})
 		ui.Scroll(c).MaxHeight(130).Children(func() {
