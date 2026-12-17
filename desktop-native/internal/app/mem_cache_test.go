@@ -321,12 +321,20 @@ func TestPruneThreadCachesAndIdleSubRuns(t *testing.T) {
 	msgCullW[a] = map[string]*msgCullRow{"m1/tool": {}, "m2/tool": {}}
 	w6Fields["t-evict"] = &w6DotField{}
 	w6Fields["t-active"] = &w6DotField{}
+	ms := a.mzS()
+	ms.think["m1:0"] = &mzText{in: "a", out: "a"}
+	ms.think["m2:0"] = &mzText{in: "b", out: "b"}
+	ms.user.texts = map[string]*mzText{"m1:0:0": {in: "u1", out: "u1"}, "m2:0:0": {in: "u2", out: "u2"}}
+	ms.tasks = map[string]*mzTaskScroll{"task:tc1": {}, "task:tc2": {}}
 	t.Cleanup(func() {
 		delete(x1ArtCaches, a)
 		delete(msgCullW, a)
 		delete(w6Fields, "t-evict")
 		delete(w6Fields, "t-active")
 		delete(msgToolStores, a)
+		mzStatesMu.Lock()
+		delete(mzStates, a)
+		mzStatesMu.Unlock()
 	})
 
 	mt := a.msgTools()
@@ -384,6 +392,24 @@ func TestPruneThreadCachesAndIdleSubRuns(t *testing.T) {
 	}
 	if _, ok := w6Fields["t-evict"]; ok {
 		t.Fatal("w6Fields for evicted thread not pruned")
+	}
+	if _, ok := ms.think["m1:0"]; ok {
+		t.Fatal("m1 mzState.think not pruned")
+	}
+	if _, ok := ms.think["m2:0"]; !ok {
+		t.Fatal("m2 mzState.think should remain")
+	}
+	if _, ok := ms.user.texts["m1:0:0"]; ok {
+		t.Fatal("m1 mzState.user.texts not pruned")
+	}
+	if _, ok := ms.user.texts["m2:0:0"]; !ok {
+		t.Fatal("m2 mzState.user.texts should remain")
+	}
+	if _, ok := ms.tasks["task:tc1"]; ok {
+		t.Fatal("tc1 mzState.tasks not pruned")
+	}
+	if _, ok := ms.tasks["task:tc2"]; !ok {
+		t.Fatal("tc2 mzState.tasks should remain")
 	}
 	if _, ok := mt.subs["sub-done-evict"]; ok {
 		t.Fatal("finished subagent run for evicted thread not pruned")

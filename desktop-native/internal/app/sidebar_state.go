@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"sort"
@@ -45,6 +46,10 @@ type sbState struct {
 	// Simple: the visible threads, as indices into a.threads.
 	visKey sbVisKey
 	vis    []int
+	bgKey  sbListKey
+	bgVis  []*api.Thread
+	arKey  sbListKey
+	arVis  []*api.Thread
 
 	// External chats: the list is refetched when the toggle changes.
 	extSeen bool
@@ -147,6 +152,13 @@ type sbVisKey struct {
 	po  bool   // no card for Alma (persCardOff): her thread is a row
 }
 
+type sbListKey struct {
+	ptr unsafe.Pointer
+	n   int
+	ver int
+	g   int
+}
+
 type sbProjKey struct {
 	vis      sbVisKey
 	ws       int
@@ -210,6 +222,17 @@ func (a *App) sbVisKeyNow() sbVisKey {
 	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver, arc: a.ux38Hides(), sc: a.ux39ScopeKey(), po: a.persCardOff()}
 	if k.sc != "" {
 		k.cur = a.current
+	}
+	if len(a.threads) > 0 {
+		k.ptr = unsafe.Pointer(&a.threads[0])
+	}
+	return k
+}
+
+func (a *App) sbListKeyNow(withGhosts bool) sbListKey {
+	k := sbListKey{n: len(a.threads), ver: a.sb.ver}
+	if withGhosts {
+		k.g = a.sb.mo.gver
 	}
 	if len(a.threads) > 0 {
 		k.ptr = unsafe.Pointer(&a.threads[0])
@@ -513,7 +536,22 @@ type sbMeta struct {
 	ThreadGroup     *sbThreadGroup `json:"threadGroup"`     // sb_groups.go
 	IsCron          bool           `json:"isCron"`          // sidebar_menu.go
 	ShowHiddenFiles bool           `json:"showHiddenFiles"` // artifacts_state.go
+
+	hasTeamChannel      bool
+	isCronTruthy        bool
+	hasPersonalRun      bool
+	personalRunFollowUp bool
+	personalRunDispatch bool
+	snoozedUntil        time.Time
+	snoozeReason        string
 }
+
+var (
+	jsonNullBytes  = []byte("null")
+	jsonFalseBytes = []byte("false")
+	jsonZeroBytes  = []byte("0")
+	jsonEmptyStr   = []byte(`""`)
+)
 
 var sbThreadMetaCache = struct {
 	sync.RWMutex
@@ -530,7 +568,76 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 	if ok {
 		return m
 	}
-	_ = json.Unmarshal(t.Metadata, &m)
+	var raw struct {
+		GtdStatus  string   `json:"gtdStatus"`
+		LabelIDs   []string `json:"labelIds"`
+		TeamShared any      `json:"teamShared"`
+		AutoTodo   *struct {
+			What string `json:"what"`
+		} `json:"autoTodo"`
+		ConversationEnd any             `json:"lastConversationTime"`
+		AutoSettleOff   bool            `json:"autoSettleOff"`
+		ThreadGroup     *sbThreadGroup  `json:"threadGroup"`
+		IsCron          any             `json:"isCron"`
+		ShowHiddenFiles bool            `json:"showHiddenFiles"`
+		TeamChannel     json.RawMessage `json:"teamChannel"`
+		PersonalRun     json.RawMessage `json:"personalRun"`
+		SnoozedUntil    string          `json:"snoozedUntil"`
+		SnoozeReason    string          `json:"snoozeReason"`
+	}
+	err := json.Unmarshal(t.Metadata, &raw)
+	m = sbMeta{
+		GtdStatus:       raw.GtdStatus,
+		LabelIDs:        raw.LabelIDs,
+		TeamShared:      raw.TeamShared,
+		AutoTodo:        raw.AutoTodo,
+		ConversationEnd: raw.ConversationEnd,
+		AutoSettleOff:   raw.AutoSettleOff,
+		ThreadGroup:     raw.ThreadGroup,
+		ShowHiddenFiles: raw.ShowHiddenFiles,
+	}
+	if b, ok := raw.IsCron.(bool); ok {
+		m.IsCron = b
+	}
+	if err == nil {
+		switch v := raw.IsCron.(type) {
+		case nil:
+		case bool:
+			m.isCronTruthy = v
+		case string:
+			m.isCronTruthy = v != ""
+		case float64:
+			m.isCronTruthy = v != 0
+		default:
+			m.isCronTruthy = true
+		}
+		if tc := bytes.TrimSpace(raw.TeamChannel); len(tc) > 0 && !bytes.Equal(tc, jsonNullBytes) && !bytes.Equal(tc, jsonFalseBytes) {
+			m.hasTeamChannel = true
+		}
+		if prRaw := bytes.TrimSpace(raw.PersonalRun); len(prRaw) > 0 &&
+			!bytes.Equal(prRaw, jsonNullBytes) &&
+			!bytes.Equal(prRaw, jsonFalseBytes) &&
+			!bytes.Equal(prRaw, jsonZeroBytes) &&
+			!bytes.Equal(prRaw, jsonEmptyStr) {
+			m.hasPersonalRun = true
+			if prRaw[0] == '{' {
+				var pr struct {
+					Kind          string `json:"kind"`
+					HerdrFollowUp bool   `json:"herdrFollowUp"`
+				}
+				if json.Unmarshal(prRaw, &pr) == nil {
+					m.personalRunFollowUp = pr.HerdrFollowUp
+					m.personalRunDispatch = pr.Kind == "dispatch"
+				}
+			}
+		}
+		if raw.SnoozedUntil != "" {
+			if u, parseErr := time.Parse(time.RFC3339, raw.SnoozedUntil); parseErr == nil {
+				m.snoozedUntil = u
+			}
+		}
+		m.snoozeReason = raw.SnoozeReason
+	}
 	if m.GtdStatus == "" {
 		m.GtdStatus = "inbox"
 	}

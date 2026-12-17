@@ -229,12 +229,22 @@ func (a *App) ux38Revive(id string) {
 
 // ux38List is the archived threads, newest first (a.threads' order).
 func (a *App) ux38List() []*api.Thread {
-	var out []*api.Thread
+	k := a.sbListKeyNow(false)
+	if k == a.sb.arKey && a.sb.arVis != nil {
+		return a.sb.arVis
+	}
+	a.sb.arKey = k
+	out := a.sb.arVis[:0]
 	for i := range a.threads {
 		if t := &a.threads[i]; !hiddenFromThreadList(*t) && ux38Archived(t) {
 			out = append(out, t)
 		}
 	}
+	clear(out[len(out):cap(out)])
+	if out == nil {
+		out = []*api.Thread{}
+	}
+	a.sb.arVis = out
 	return out
 }
 

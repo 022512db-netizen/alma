@@ -377,6 +377,27 @@ func (a *App) pruneThreadCaches(id string, ts *threadState) {
 				}
 			}
 		}
+		if ms := a.mzSPeek(); ms != nil {
+			if len(msgIDs) > 0 {
+				for k := range ms.think {
+					if mid, _, ok := strings.Cut(k, ":"); ok {
+						if _, gone := msgIDs[mid]; gone {
+							delete(ms.think, k)
+						}
+					}
+				}
+				for k := range ms.user.texts {
+					if mid, _, ok := strings.Cut(k, ":"); ok {
+						if _, gone := msgIDs[mid]; gone {
+							delete(ms.user.texts, k)
+						}
+					}
+				}
+			}
+			for tc := range toolIDs {
+				delete(ms.tasks, "task:"+tc)
+			}
+		}
 	}
 
 	if len(a.tk.acp) > 0 {

@@ -7,8 +7,6 @@ package app
 // sidebar footer (Discord: 南京最清纯).
 
 import (
-	"encoding/json"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -35,14 +33,7 @@ func bgRunThread(t *api.Thread) bool {
 	if t == nil || len(t.Metadata) == 0 {
 		return false
 	}
-	var m struct {
-		PersonalRun json.RawMessage `json:"personalRun"`
-	}
-	if json.Unmarshal(t.Metadata, &m) != nil || len(m.PersonalRun) == 0 {
-		return false
-	}
-	s := strings.TrimSpace(string(m.PersonalRun))
-	return s != "" && s != "null" && s != "false" && s != "0" && s != `""`
+	return sbThreadMeta(t).hasPersonalRun
 }
 
 // bgRunTucked reports whether t is tucked into the Background sessions shelf
@@ -55,7 +46,12 @@ func bgRunTucked(t *api.Thread) bool {
 // bgRunList returns tucked background sessions in a.threads order (newest first),
 // excluding completely hidden herdr follow-ups and archived threads.
 func (a *App) bgRunList() []*api.Thread {
-	var out []*api.Thread
+	k := a.sbListKeyNow(true)
+	if k == a.sb.bgKey && a.sb.bgVis != nil {
+		return a.sb.bgVis
+	}
+	a.sb.bgKey = k
+	out := a.sb.bgVis[:0]
 	for i := range a.threads {
 		t := &a.threads[i]
 		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux38Archived(t) || !bgRunTucked(t) {
@@ -63,6 +59,11 @@ func (a *App) bgRunList() []*api.Thread {
 		}
 		out = append(out, t)
 	}
+	clear(out[len(out):cap(out)])
+	if out == nil {
+		out = []*api.Thread{}
+	}
+	a.sb.bgVis = out
 	return out
 }
 

@@ -703,8 +703,18 @@ class ACPSessionManager {
                     // (Subagent parentage is captured on client.sessionUpdate above, which
                     // fires for every notification independent of this handler.)
                     const wrappedHandler = (notification: ACPSessionUpdateNotification) => {
-                        // Log all session updates for debugging
-                        console.log(`[ACP] Session update for ${sessionKey}:`, notification.update?.sessionUpdate);
+                        // Skip high-frequency per-chunk/usage updates unless explicitly requested
+                        // so concurrent ACP streams do not flood native.log (Discord: ajia).
+                        const updateKind = notification.update?.sessionUpdate;
+                        if (
+                            process.env.ALMA_DEBUG_ACP === '1' ||
+                            (updateKind !== 'agent_message_chunk' &&
+                                updateKind !== 'agent_thought_chunk' &&
+                                updateKind !== 'user_message_chunk' &&
+                                updateKind !== 'usage_update')
+                        ) {
+                            console.log(`[ACP] Session update for ${sessionKey}:`, updateKind);
+                        }
 
                         // Handle available_commands_update before passing to original handler
                         if (notification.update?.sessionUpdate === 'available_commands_update') {

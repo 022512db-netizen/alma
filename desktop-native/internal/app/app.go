@@ -1003,16 +1003,31 @@ func (a *App) bumpThreadActivity(threadID, ts string) {
 		if a.threads[i].ID != threadID {
 			continue
 		}
-		if !at.After(sbParseTime(a.threads[i].UpdatedAt)) {
+		prevAt := sbParseTime(a.threads[i].UpdatedAt)
+		if !at.After(prevAt) {
 			return
 		}
 		t := a.threads[i]
 		t.UpdatedAt = at.UTC().Format("2006-01-02T15:04:05.000Z")
-		a.threads = slices.Delete(a.threads, i, i+1)
 		j := 0
-		for j < len(a.threads) && !threadListedBefore(&t, &a.threads[j]) {
-			j++
+		for k := range a.threads {
+			if k == i {
+				continue
+			}
+			if !threadListedBefore(&t, &a.threads[k]) {
+				j++
+				continue
+			}
+			break
 		}
+		if j == i {
+			a.threads[i].UpdatedAt = t.UpdatedAt
+			if at.UTC().Truncate(time.Minute) != prevAt.UTC().Truncate(time.Minute) {
+				a.sbTouch()
+			}
+			return
+		}
+		a.threads = slices.Delete(a.threads, i, i+1)
 		a.threads = slices.Insert(a.threads, j, t)
 		a.sbTouch()
 		return
@@ -1041,50 +1056,26 @@ func threadListedBefore(x, y *api.Thread) bool {
 // follow-ups). A
 // thread_updated broadcast for one must not bring it into the list.
 func hiddenFromThreadList(t api.Thread) bool {
-	if t.PromptAppID != nil || isTeamChannel(t) || strings.HasPrefix(t.Title, "⏰ Cron:") {
+	if t.PromptAppID != nil || strings.HasPrefix(t.Title, "⏰ Cron:") {
 		return true
 	}
 	if len(t.Metadata) == 0 {
 		return false
 	}
-	var m struct {
-		IsCron      any `json:"isCron"`
-		PersonalRun *struct {
-			Kind          string `json:"kind"`
-			HerdrFollowUp bool   `json:"herdrFollowUp"`
-		} `json:"personalRun"`
-	}
-	if json.Unmarshal(t.Metadata, &m) != nil {
-		return false
+	m := sbThreadMeta(&t)
+	if m.hasTeamChannel || m.isCronTruthy {
+		return true
 	}
 	// A herdr follow-up posts its result back to the main conversation, so
 	// it stays out of the list (X: @khoilv); older ones are told by title.
-	if r := m.PersonalRun; r != nil && (r.HerdrFollowUp || r.Kind == "dispatch" && (t.Title == "herdr" || strings.HasPrefix(t.Title, "herdr · "))) {
-		return true
-	}
-	switch v := m.IsCron.(type) {
-	case nil:
-		return false
-	case bool:
-		return v
-	case string:
-		return v != ""
-	case float64:
-		return v != 0
-	}
-	return true
+	return m.personalRunFollowUp || m.personalRunDispatch && (t.Title == "herdr" || strings.HasPrefix(t.Title, "herdr · "))
 }
 
 func isTeamChannel(t api.Thread) bool {
 	if len(t.Metadata) == 0 {
 		return false
 	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(t.Metadata, &m) != nil {
-		return false
-	}
-	v, ok := m["teamChannel"]
-	return ok && string(v) != "null" && string(v) != "false"
+	return sbThreadMeta(&t).hasTeamChannel
 }
 
 func (a *App) removeThread(id string) {

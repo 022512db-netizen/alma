@@ -163,6 +163,12 @@ func (a *App) mzS() *mzState {
 	return s
 }
 
+func (a *App) mzSPeek() *mzState {
+	mzStatesMu.Lock()
+	defer mzStatesMu.Unlock()
+	return mzStates[a]
+}
+
 // mzT is a label of the src area through i18n (Electron hardcodes them
 // in English: ThreadResourcesButton, Sources' "Used {count} sources").
 func mzT(key, fallback string) string { return i18n.T("mz."+key, fallback) }

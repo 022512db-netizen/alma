@@ -297,6 +297,7 @@ func (a *App) handleEvent(ev api.Event) {
 		if t := a.threadByID(d.ID); t != nil {
 			m1TitleGenerated(d.ID, sbTitle(t), d.Title) // m1_title.go: thinking → delete → type
 			t.Title = d.Title
+			a.sbTouch()
 		}
 		if ts := a.states[d.ID]; ts != nil && ts.data != nil {
 			next := *ts.data

@@ -49,20 +49,10 @@ type ux28Snooze struct {
 
 // ux28Until is when t wakes; zero when it isn't snoozed.
 func ux28Until(t *api.Thread) time.Time {
-	if len(t.Metadata) == 0 {
+	if t == nil || len(t.Metadata) == 0 {
 		return time.Time{}
 	}
-	var m struct {
-		Until string `json:"snoozedUntil"`
-	}
-	if json.Unmarshal(t.Metadata, &m) != nil || m.Until == "" {
-		return time.Time{}
-	}
-	u, err := time.Parse(time.RFC3339, m.Until)
-	if err != nil {
-		return time.Time{}
-	}
-	return u
+	return sbThreadMeta(t).snoozedUntil
 }
 
 // ux28Reason returns the thread's snoozeReason metadata (e.g. "usage_limit"), or "".
@@ -70,13 +60,7 @@ func ux28Reason(t *api.Thread) string {
 	if t == nil || len(t.Metadata) == 0 {
 		return ""
 	}
-	var m struct {
-		Reason string `json:"snoozeReason"`
-	}
-	if json.Unmarshal(t.Metadata, &m) != nil {
-		return ""
-	}
-	return m.Reason
+	return sbThreadMeta(t).snoozeReason
 }
 
 // ux28IsLimitSnooze reports whether t is snoozed waiting for a rate/usage limit auto-resume.

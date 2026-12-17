@@ -180,7 +180,6 @@ func (w *Window) Update(fn func()) {
 // Content: for a change that may not show, after which fn calls
 // Invalidate if it does. It returns without waiting for fn.
 func (w *Window) Post(fn func()) { postMain(fn) }
-
 // contentChanged asks the Content for a frame built anew, on the main
 // thread, after the app changed its state.
 func (w *Window) contentChanged() {
