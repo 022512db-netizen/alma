@@ -803,7 +803,7 @@ func (r *Renderer) drawBuilt(s *scene.Scene, b *gpu.Builder, part *gpu.Part) err
 	glBindBuffer(glArrayBuffer, r.buf)
 	glBufferData(glArrayBuffer, len(b.Instances)*gpu.InstanceSize, unsafe.Pointer(&b.Instances[0]), glStreamDraw)
 	r.bindState(s)
-	bound, program, hole := uintptr(r.empty), r.program, false
+	bound, clipMask, program, hole := uintptr(r.empty), uintptr(0), r.program, false
 	for _, bt := range b.Batches {
 		sc := bt.Scissor
 		sc.Left, sc.Top = max(sc.Left, 0), max(sc.Top, 0)
@@ -828,7 +828,7 @@ func (r *Renderer) drawBuilt(s *scene.Scene, b *gpu.Builder, part *gpu.Part) err
 			glActiveTexture(glTexture0 + 3)
 			glBindTexture(glTexture2D, r.backdrop[0].tex)
 			glActiveTexture(glTexture0 + 2)
-			bound, program, hole = uintptr(r.empty), r.program, false
+			bound, clipMask, program, hole = uintptr(r.empty), 0, r.program, false
 		}
 		if bt.Hole != hole {
 			hole = bt.Hole
@@ -845,9 +845,12 @@ func (r *Renderer) drawBuilt(s *scene.Scene, b *gpu.Builder, part *gpu.Part) err
 			bound = bt.Image
 			glBindTexture(glTexture2D, uint32(bound)) // unit 2 is active
 		}
-		glActiveTexture(glTexture0 + 4)
-		glBindTexture(glTexture2D, or(uint32(bt.ClipMask), r.empty))
-		glActiveTexture(glTexture0 + 2)
+		if bt.ClipMask != clipMask {
+			clipMask = bt.ClipMask
+			glActiveTexture(glTexture0 + 4)
+			glBindTexture(glTexture2D, or(uint32(clipMask), r.empty))
+			glActiveTexture(glTexture0 + 2)
+		}
 		if bt.Shader != nil {
 			r.bindShader(bt)
 		}

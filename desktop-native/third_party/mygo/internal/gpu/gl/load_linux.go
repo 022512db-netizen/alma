@@ -108,20 +108,26 @@ func load() error {
 		}
 		// libepoxy exports a pointer for each GL function, to a stub that
 		// finds the function of the current context when first called.
-		gl := func(f any, name string) {
+		glSym := func(name string) uintptr {
 			sym, err := purego.Dlsym(lib, "epoxy_"+name)
 			if err != nil || sym == 0 {
 				missing = append(missing, name)
+				return 0
+			}
+			return **(**uintptr)(unsafe.Pointer(&sym))
+		}
+		gl := func(f any, name string) {
+			sym := glSym(name)
+			if sym == 0 {
 				return
 			}
-			purego.RegisterFunc(f, **(**uintptr)(unsafe.Pointer(&sym)))
+			purego.RegisterFunc(f, sym)
 		}
 		fn(&epoxyGLVersion, "epoxy_gl_version")
 		fn(&epoxyIsDesktopGL, "epoxy_is_desktop_gl")
 		fn(&epoxyHasExtension, "epoxy_has_gl_extension")
 		gl(&glGetString, "glGetString")
 		gl(&glGetError, "glGetError")
-		gl(&glGetIntegerv, "glGetIntegerv")
 		gl(&glCreateShader, "glCreateShader")
 		gl(&glShaderSource, "glShaderSource")
 		gl(&glCompileShader, "glCompileShader")
@@ -133,56 +139,116 @@ func load() error {
 		gl(&glLinkProgram, "glLinkProgram")
 		gl(&glGetProgramiv, "glGetProgramiv")
 		gl(&glGetProgramInfoLog, "glGetProgramInfoLog")
-		gl(&glUseProgram, "glUseProgram")
 		gl(&glDeleteProgram, "glDeleteProgram")
 		gl(&glGetUniformLocation, "glGetUniformLocation")
 		gl(&glGetUniformBlockIndex, "glGetUniformBlockIndex")
-		gl(&glUniformBlockBinding, "glUniformBlockBinding")
-		gl(&glBindBufferBase, "glBindBufferBase")
-		gl(&glUniform1i, "glUniform1i")
 		gl(&glUniform2f, "glUniform2f")
 		gl(&glUniform1f, "glUniform1f")
-		gl(&glUniform2i, "glUniform2i")
-		gl(&glUniform4i, "glUniform4i")
-		gl(&glCopyTexSubImage2D, "glCopyTexSubImage2D")
 		gl(&glGenVertexArrays, "glGenVertexArrays")
-		gl(&glBindVertexArray, "glBindVertexArray")
 		gl(&glDeleteVertexArrays, "glDeleteVertexArrays")
 		gl(&glGenBuffers, "glGenBuffers")
-		gl(&glBindBuffer, "glBindBuffer")
-		gl(&glBufferData, "glBufferData")
 		gl(&glDeleteBuffers, "glDeleteBuffers")
 		gl(&glEnableVertexAttrib, "glEnableVertexAttribArray")
-		gl(&glVertexAttribPointer, "glVertexAttribPointer")
 		gl(&glVertexAttribDivisor, "glVertexAttribDivisor")
 		gl(&glGenTextures, "glGenTextures")
-		gl(&glBindTexture, "glBindTexture")
-		gl(&glActiveTexture, "glActiveTexture")
 		gl(&glTexImage2D, "glTexImage2D")
 		gl(&glTexSubImage2D, "glTexSubImage2D")
-		gl(&glTexParameteri, "glTexParameteri")
 		gl(&glDeleteTextures, "glDeleteTextures")
-		gl(&glPixelStorei, "glPixelStorei")
-		gl(&glViewport, "glViewport")
-		gl(&glScissor, "glScissor")
-		gl(&glEnable, "glEnable")
-		gl(&glDisable, "glDisable")
-		gl(&glBlendFunc, "glBlendFunc")
-		gl(&glBlendFuncSeparate, "glBlendFuncSeparate")
 		gl(&glClearColor, "glClearColor")
-		gl(&glClear, "glClear")
-		gl(&glDrawArraysInstanced, "glDrawArraysInstanced")
 		gl(&glReadPixels, "glReadPixels")
 		gl(&glGenFramebuffers, "glGenFramebuffers")
-		gl(&glBindFramebuffer, "glBindFramebuffer")
 		gl(&glFramebufferTexture2D, "glFramebufferTexture2D")
 		gl(&glCheckFramebufferState, "glCheckFramebufferStatus")
 		gl(&glDeleteFramebuffers, "glDeleteFramebuffers")
 		gl(&glBlitFramebuffer, "glBlitFramebuffer")
+		// Hot-path integer/pointer GL functions use purego.SyscallN so draw
+		// calls avoid RegisterFunc's reflect.MakeFunc allocations (same
+		// convention as internal/darwin/objc.go and internal/text/coretext_darwin.go).
+		// Float-taking functions stay on RegisterFunc so arguments ride FP registers.
+		pGetIntegerv := glSym("glGetIntegerv")
+		pUseProgram := glSym("glUseProgram")
+		pUniformBlockBinding := glSym("glUniformBlockBinding")
+		pBindBufferBase := glSym("glBindBufferBase")
+		pUniform1i := glSym("glUniform1i")
+		pUniform2i := glSym("glUniform2i")
+		pUniform4i := glSym("glUniform4i")
+		pCopyTexSubImage2D := glSym("glCopyTexSubImage2D")
+		pBindVertexArray := glSym("glBindVertexArray")
+		pBindBuffer := glSym("glBindBuffer")
+		pBufferData := glSym("glBufferData")
+		pVertexAttribPointer := glSym("glVertexAttribPointer")
+		pBindTexture := glSym("glBindTexture")
+		pActiveTexture := glSym("glActiveTexture")
+		pTexParameteri := glSym("glTexParameteri")
+		pPixelStorei := glSym("glPixelStorei")
+		pViewport := glSym("glViewport")
+		pScissor := glSym("glScissor")
+		pEnable := glSym("glEnable")
+		pDisable := glSym("glDisable")
+		pBlendFunc := glSym("glBlendFunc")
+		pBlendFuncSeparate := glSym("glBlendFuncSeparate")
+		pClear := glSym("glClear")
+		pDrawArraysInstanced := glSym("glDrawArraysInstanced")
+		pBindFramebuffer := glSym("glBindFramebuffer")
 		if len(missing) > 0 {
 			errLoad = fmt.Errorf("gl: libepoxy lacks %s", strings.Join(missing, ", "))
 			return
 		}
+		glGetIntegerv = func(name uint32, data *int32) {
+			purego.SyscallN(pGetIntegerv, uintptr(name), uintptr(unsafe.Pointer(data)))
+		}
+		glUseProgram = func(program uint32) { purego.SyscallN(pUseProgram, uintptr(program)) }
+		glUniformBlockBinding = func(program, index, binding uint32) {
+			purego.SyscallN(pUniformBlockBinding, uintptr(program), uintptr(index), uintptr(binding))
+		}
+		glBindBufferBase = func(target, index, buffer uint32) {
+			purego.SyscallN(pBindBufferBase, uintptr(target), uintptr(index), uintptr(buffer))
+		}
+		glUniform1i = func(location, v int32) { purego.SyscallN(pUniform1i, uintptr(location), uintptr(v)) }
+		glUniform2i = func(location, x, y int32) {
+			purego.SyscallN(pUniform2i, uintptr(location), uintptr(x), uintptr(y))
+		}
+		glUniform4i = func(location, x, y, z, w int32) {
+			purego.SyscallN(pUniform4i, uintptr(location), uintptr(x), uintptr(y), uintptr(z), uintptr(w))
+		}
+		glCopyTexSubImage2D = func(target uint32, level, xoff, yoff, x, y, w, h int32) {
+			purego.SyscallN(pCopyTexSubImage2D, uintptr(target), uintptr(level), uintptr(xoff), uintptr(yoff), uintptr(x), uintptr(y), uintptr(w), uintptr(h))
+		}
+		glBindVertexArray = func(array uint32) { purego.SyscallN(pBindVertexArray, uintptr(array)) }
+		glBindBuffer = func(target, buffer uint32) { purego.SyscallN(pBindBuffer, uintptr(target), uintptr(buffer)) }
+		glBufferData = func(target uint32, size int, data unsafe.Pointer, usage uint32) {
+			purego.SyscallN(pBufferData, uintptr(target), uintptr(size), uintptr(data), uintptr(usage))
+		}
+		glVertexAttribPointer = func(index uint32, size int32, typ uint32, normalized bool, stride int32, offset uintptr) {
+			var norm uintptr
+			if normalized {
+				norm = 1
+			}
+			purego.SyscallN(pVertexAttribPointer, uintptr(index), uintptr(size), uintptr(typ), norm, uintptr(stride), offset)
+		}
+		glBindTexture = func(target, texture uint32) { purego.SyscallN(pBindTexture, uintptr(target), uintptr(texture)) }
+		glActiveTexture = func(unit uint32) { purego.SyscallN(pActiveTexture, uintptr(unit)) }
+		glTexParameteri = func(target, name uint32, v int32) {
+			purego.SyscallN(pTexParameteri, uintptr(target), uintptr(name), uintptr(v))
+		}
+		glPixelStorei = func(name uint32, v int32) { purego.SyscallN(pPixelStorei, uintptr(name), uintptr(v)) }
+		glViewport = func(x, y, w, h int32) {
+			purego.SyscallN(pViewport, uintptr(x), uintptr(y), uintptr(w), uintptr(h))
+		}
+		glScissor = func(x, y, w, h int32) {
+			purego.SyscallN(pScissor, uintptr(x), uintptr(y), uintptr(w), uintptr(h))
+		}
+		glEnable = func(cap uint32) { purego.SyscallN(pEnable, uintptr(cap)) }
+		glDisable = func(cap uint32) { purego.SyscallN(pDisable, uintptr(cap)) }
+		glBlendFunc = func(src, dst uint32) { purego.SyscallN(pBlendFunc, uintptr(src), uintptr(dst)) }
+		glBlendFuncSeparate = func(srcRGB, dstRGB, srcAlpha, dstAlpha uint32) {
+			purego.SyscallN(pBlendFuncSeparate, uintptr(srcRGB), uintptr(dstRGB), uintptr(srcAlpha), uintptr(dstAlpha))
+		}
+		glClear = func(mask uint32) { purego.SyscallN(pClear, uintptr(mask)) }
+		glDrawArraysInstanced = func(mode uint32, first, count, instances int32) {
+			purego.SyscallN(pDrawArraysInstanced, uintptr(mode), uintptr(first), uintptr(count), uintptr(instances))
+		}
+		glBindFramebuffer = func(target, fb uint32) { purego.SyscallN(pBindFramebuffer, uintptr(target), uintptr(fb)) }
 		// GDK is loaded in apps, where its context tells when GTK
 		// realized the area again; tests make contexts of their own.
 		if sym, err := purego.Dlsym(purego.RTLD_DEFAULT, "gdk_gl_context_get_current"); err == nil && sym != 0 {
