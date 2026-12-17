@@ -123,7 +123,7 @@ func jsNumber(n float64) string {
 // tool_call_update; ok is false when it is not one.
 func ToolErrorText(update any) (string, bool) {
 	u, ok := rec(update)
-	if !ok || u["sessionUpdate"] != "tool_call_update" || u["status"] != "failed" {
+	if !ok || (u["sessionUpdate"] != "tool_call_update" && u["sessionUpdate"] != "tool_call") || u["status"] != "failed" {
 		return "", false
 	}
 	raw := u["rawOutput"]

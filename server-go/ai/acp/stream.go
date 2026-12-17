@@ -457,17 +457,27 @@ func (s *streamState) handle(e emitter, notification *jsjson.Object) error {
 		toolName := toolNameOf(update, toolCallID)
 		toolInput := orEmpty(update.Get("rawInput"))
 		hasInput := HasToolInput(toolInput)
+		status, _ := mustGet(update, "status").(string)
+		terminal := status == "completed" || status == "failed"
 		existing := s.toolCalls[toolCallID]
 		if existing == nil {
-			s.addTool(toolCallID, &toolCallInfo{name: toolName, inputAvailable: hasInput})
+			// When the first tool_call packet already carries a terminal status
+			// (e.g. completed/failed from a fast tool or polling adapter like
+			// agy-acp), leave dynamicToolCall + StreamToolResult to
+			// handleToolCallUpdate below so the result is not dropped and the
+			// tool call is not emitted twice (Discord: wankeycheng).
+			s.addTool(toolCallID, &toolCallInfo{name: toolName, inputAvailable: hasInput && !terminal})
 			e.enqueue(provider.StreamPart{Type: provider.StreamToolInputStart, ID: toolCallID, ToolName: toolName})
-			if hasInput {
+			if hasInput && !terminal {
 				e.enqueue(dynamicToolCall(toolCallID, toolName, toolInput))
 			}
-		} else if !existing.inputAvailable && hasInput {
+		} else if !existing.inputAvailable && hasInput && !terminal {
 			existing.inputAvailable = true
 			s.rename(existing, update, toolCallID)
 			e.enqueue(dynamicToolCall(toolCallID, existing.name, toolInput))
+		}
+		if terminal {
+			return s.handleToolCallUpdate(e, update)
 		}
 	case "tool_call_update":
 		return s.handleToolCallUpdate(e, update)

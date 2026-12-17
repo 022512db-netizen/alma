@@ -247,7 +247,18 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 			cmds = []AvailableCommand{}
 		}
 		m.SetAvailableCommands(s, cmds)
-	case "tool_call_update":
+	case "tool_call", "tool_call_update":
+		// ACP tool_call_update is an incremental patch: an omitted status means
+		// still in_progress (matching ai/acp/stream.go), never completed.
+		// A tool_call only reports a result here when its first packet is
+		// already terminal (completed/failed, Discord: wankeycheng).
+		status := str(update["status"])
+		if status == "" {
+			status = "in_progress"
+		}
+		if str(update["sessionUpdate"]) == "tool_call" && status != "completed" && status != "failed" {
+			break
+		}
 		name := str(update["title"])
 		if name == "" {
 			name = toolCallID
@@ -257,12 +268,6 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 			output = update["content"]
 		}
 		output = m.redactOutput(output) // G340
-		// ACP tool_call_update is an incremental patch: an omitted status means
-		// still in_progress (matching ai/acp/stream.go), never completed.
-		status := str(update["status"])
-		if status == "" {
-			status = "in_progress"
-		}
 		if h.OnToolResult != nil {
 			h.OnToolResult(ToolExecutionResult{ToolCallID: toolCallID, ToolName: name, Output: output, IsError: status == "failed",
 				Status: status, ThreadID: s.requestThread(), ProviderID: s.ProviderID, ParentToolCallID: parentOf, AsyncAgentLaunched: asyncOf})

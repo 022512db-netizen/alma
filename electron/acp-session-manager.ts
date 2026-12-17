@@ -726,9 +726,23 @@ class ACPSessionManager {
                             }
                         }
 
-                        // Handle tool_call_update - notify callback to update tool state in database
-                        if (notification.update?.sessionUpdate === 'tool_call_update') {
-                            const update = notification.update as {
+                        const rawUpdate = notification.update as {
+                            sessionUpdate?: string;
+                            toolCallId?: string;
+                            title?: string;
+                            rawOutput?: unknown;
+                            content?: unknown;
+                            status?: string;
+                        } | undefined;
+                        // A polling adapter (e.g. agy-acp) may deliver a tool_call whose first
+                        // packet is already completed/failed with no follow-up tool_call_update
+                        // (Discord: wankeycheng).
+                        const isTerminalToolCall =
+                            rawUpdate?.sessionUpdate === 'tool_call' && (rawUpdate.status === 'completed' || rawUpdate.status === 'failed');
+
+                        // Handle tool_call_update (and already-terminal tool_call) - notify callback to update tool state in database
+                        if (rawUpdate?.sessionUpdate === 'tool_call_update' || isTerminalToolCall) {
+                            const update = rawUpdate as {
                                 sessionUpdate: string;
                                 toolCallId: string;
                                 title?: string;
@@ -769,7 +783,20 @@ class ACPSessionManager {
                         if (handler) {
                             try {
                                 // A failed tool call's real error, not "Unknown tool error" (acp-tool-error.ts).
-                                handler(withReadableToolError(notification));
+                                if (isTerminalToolCall && rawUpdate) {
+                                    // Upstream acp-ai-provider only consumes tool results on tool_call_update:
+                                    // emit the creation first, then a matching terminal update.
+                                    const { rawOutput: _ro, content: _c, ...initUpdate } = rawUpdate;
+                                    handler({ ...notification, update: { ...initUpdate, status: 'in_progress' } } as typeof notification);
+                                    handler(
+                                        withReadableToolError({
+                                            ...notification,
+                                            update: { ...rawUpdate, sessionUpdate: 'tool_call_update' },
+                                        }) as typeof notification
+                                    );
+                                } else {
+                                    handler(withReadableToolError(notification));
+                                }
                             } catch (handlerError: unknown) {
                                 // Ignore "Controller is already closed" errors - these are expected
                                 // when session updates arrive after streaming has completed

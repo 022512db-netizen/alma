@@ -61,7 +61,7 @@ function exitCodeOf(o: unknown): number | null {
 
 /** The failure text for a failed `tool_call_update`, or null when it is not one. */
 export function acpToolErrorText(update: unknown): string | null {
-    if (!isRec(update) || update.sessionUpdate !== 'tool_call_update' || update.status !== 'failed') return null;
+    if (!isRec(update) || (update.sessionUpdate !== 'tool_call_update' && update.sessionUpdate !== 'tool_call') || update.status !== 'failed') return null;
     const raw = update.rawOutput;
     let text = '';
     if (typeof raw === 'string') text = raw.trim();

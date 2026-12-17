@@ -71,4 +71,14 @@ describe('withReadableToolError', () => {
         const n = { sessionId: 's', update: { sessionUpdate: 'tool_call_update', status: 'completed', rawOutput: { formatted_output: 'ok' } } };
         expect(withReadableToolError(n)).toBe(n);
     });
+
+    it('extracts failure text from an initial failed tool_call packet (Discord: wankeycheng)', () => {
+        const n = { sessionId: 's', update: { sessionUpdate: 'tool_call', toolCallId: 'c1', status: 'failed', rawOutput: { formatted_output: 'boom', exit_code: 2 } } };
+        expect(acpToolErrorText(n.update)).toBe('boom\n(exit code 2)');
+        expect(withReadableToolError(n).update).toMatchObject({
+            sessionUpdate: 'tool_call',
+            status: 'failed',
+            rawOutput: [{ type: 'content', content: { type: 'text', text: 'boom\n(exit code 2)' } }],
+        });
+    });
 });
