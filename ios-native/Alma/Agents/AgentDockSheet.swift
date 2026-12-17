@@ -12,6 +12,11 @@ enum AgentDockRoute: Hashable {
     case changes(path: String, subagent: String?)
 }
 
+enum AgentDockPath: Hashable {
+    case workspace(WorkspaceRoute)
+    case dock(AgentDockRoute)
+}
+
 extension GitFile: Hashable {
     func hash(into h: inout Hasher) { h.combine(id) }
 }
@@ -22,7 +27,7 @@ struct AgentDockSheet: View {
     let title: String
     @State var tab: Tab = .files
     @Environment(\.dismiss) private var dismiss
-    @State private var path = NavigationPath()
+    @State private var path: [AgentDockPath] = []
     @State private var lightbox = Lightbox()
 
     enum Tab: String, CaseIterable {
@@ -40,7 +45,7 @@ struct AgentDockSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group {
+            ZStack {
                 switch tab {
                 case .files: AgentDockFiles(model: model)
                 case .changes: AgentDockChanges(model: model)
@@ -76,16 +81,16 @@ struct AgentDockSheet: View {
                     Button("Done") { dismiss() }.fontWeight(.semibold)
                 }
             }
-            .navigationDestination(for: WorkspaceRoute.self) { route in
-                switch route {
-                case .folder(let p): FolderView(ws: model.files, folder: p)
-                case .file(let p), .changes(let p): FilePreviewView(ws: model.files, path: p)
-                }
-            }
-            .navigationDestination(for: AgentDockRoute.self) { route in
-                switch route {
-                case .git(let f): AgentDockGitDiff(model: model, file: f)
-                case .changes(let p, let sub): AgentDockFileChanges(model: model, path: p, subagent: sub)
+            .navigationDestination(for: AgentDockPath.self) { dest in
+                switch dest {
+                case .workspace(.folder(let p)):
+                    FolderView(ws: model.files, folder: p, route: AgentDockPath.workspace).id(p)
+                case .workspace(.file(let p)), .workspace(.changes(let p)):
+                    FilePreviewView(ws: model.files, path: p).id(p)
+                case .dock(.git(let f)):
+                    AgentDockGitDiff(model: model, file: f).id(f.id)
+                case .dock(.changes(let p, let sub)):
+                    AgentDockFileChanges(model: model, path: p, subagent: sub).id("\(p)|\(sub ?? "")")
                 }
             }
         }
@@ -99,7 +104,11 @@ struct AgentDockSheet: View {
         .presentationDragIndicator(.hidden)
         .onChange(of: tab) { _, _ in
             Haptics.selection()
-            path = NavigationPath()
+            if !path.isEmpty { path = [] }
+        }
+        .onChange(of: path) { _, next in
+            let clean = WorkspaceNavigation.dedupedConsecutive(next)
+            if clean != next { path = clean }
         }
         .task { await model.resolve() }
         .task { await model.loadHistory() }
@@ -131,7 +140,7 @@ private struct AgentDockFiles: View {
     let model: AgentDockModel
 
     var body: some View {
-        FolderView(ws: model.files, folder: nil)
+        FolderView(ws: model.files, folder: nil, route: AgentDockPath.workspace)
     }
 }
 
@@ -164,7 +173,7 @@ private struct AgentDockChanges: View {
                     .listRowInsets(EdgeInsets(top: 4, leading: Theme.Spacing.gutter, bottom: 6, trailing: Theme.Spacing.gutter))
                     // Newest first, as the desktop lists them.
                     ForEach(files.reversed()) { file in
-                        NavigationLink(value: AgentDockRoute.changes(path: AgentDockPaths.resolve(file.path, cwd: model.cwd), subagent: nil)) {
+                        NavigationLink(value: AgentDockPath.dock(.changes(path: AgentDockPaths.resolve(file.path, cwd: model.cwd), subagent: nil))) {
                             AgentDockFileRow(name: file.name,
                                              folder: AgentDockPaths.relative(AgentDockPaths.resolve(file.folder, cwd: model.cwd), to: model.cwd),
                                              detail: file.changes.count > 1 ? String(localized: "\(file.changes.count) changes") : nil) {
@@ -263,7 +272,7 @@ private struct AgentDockFileChanges: View {
             }
             if AgentDockPaths.isInside(path, model.cwd) {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: WorkspaceRoute.file(AgentDockPaths.relative(path, to: model.cwd))) {
+                    NavigationLink(value: AgentDockPath.workspace(.file(AgentDockPaths.relative(path, to: model.cwd)))) {
                         Image(systemName: "doc.text")
                     }
                     .accessibilityLabel("Open File")
@@ -407,7 +416,7 @@ private struct AgentDockGit: View {
                 GitFileLine(file: f, busy: model.busy.contains(f.id))
                     // The row opens the diff; a hidden link keeps the
                     // chevron out of every line.
-                    .background(NavigationLink(value: AgentDockRoute.git(f)) { EmptyView() }.opacity(0))
+                    .background(NavigationLink(value: AgentDockPath.dock(.git(f))) { EmptyView() }.opacity(0))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 0, trailing: Theme.Spacing.gutter))
@@ -828,14 +837,14 @@ private struct AgentDockOutputs: View {
         let folder = AgentDockPaths.relative((f.path as NSString).deletingLastPathComponent, to: model.cwd)
         Group {
             if AgentDockPaths.isInside(f.path, model.cwd) {
-                NavigationLink(value: WorkspaceRoute.file(AgentDockPaths.relative(f.path, to: model.cwd))) {
+                NavigationLink(value: AgentDockPath.workspace(.file(AgentDockPaths.relative(f.path, to: model.cwd)))) {
                     AgentDockFileRow(name: f.name, folder: folder) { trailing(f) }
                 }
             } else if f.sent {
                 SentFileCard(name: f.name, route: HerdrSent.url(pane: model.paneID, path: f.path), detail: folder.isEmpty ? nil : folder, row: true)
                     .padding(.vertical, 6)
             } else if f.changed {
-                NavigationLink(value: AgentDockRoute.changes(path: f.path, subagent: subagent)) {
+                NavigationLink(value: AgentDockPath.dock(.changes(path: f.path, subagent: subagent))) {
                     AgentDockFileRow(name: f.name, folder: folder) { trailing(f) }
                 }
             } else {

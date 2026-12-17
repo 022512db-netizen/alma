@@ -167,6 +167,19 @@ enum WorkspaceRoute: Hashable {
     case changes(String)
 }
 
+enum WorkspaceNavigation {
+    /// Collapses consecutive duplicate routes so a double-pushed folder
+    /// never leaves Back stuck in the same directory.
+    static func dedupedConsecutive<Route: Equatable>(_ path: [Route]) -> [Route] {
+        var out: [Route] = []
+        out.reserveCapacity(path.count)
+        for route in path where out.last != route {
+            out.append(route)
+        }
+        return out
+    }
+}
+
 /// Icons and grouping by file name, shared by the tree and the change list.
 enum FileKind {
     case folder, code, markdown, image, data, style, text, other

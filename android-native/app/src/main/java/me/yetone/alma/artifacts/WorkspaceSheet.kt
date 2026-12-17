@@ -184,7 +184,10 @@ internal fun workspaceRoute(id: String): WorkspaceRoute? = when {
     else -> null
 }
 
-internal fun NavPath.push(route: WorkspaceRoute) = push(route.navId)
+internal fun NavPath.push(route: WorkspaceRoute) {
+    val id = route.navId
+    if (ids.lastOrNull() != id) push(id)
+}
 
 @Composable
 private fun WorkspaceRoot(

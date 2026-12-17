@@ -14,4 +14,14 @@ final class FileNodeTests: XCTestCase {
         XCTAssertEqual(FileNode.find("src/app", in: files)?.children.map(\.name), ["ui"])
         XCTAssertEqual(FileNode.find("src/app/ui", in: files)?.children.map(\.path), ["src/app/ui/main.ts"])
     }
+
+    func testDedupedConsecutiveCollapsesDoublePushedFolders() {
+        let doubled: [WorkspaceRoute] = [.folder("src"), .folder("src"), .folder("src/app"), .folder("src/app")]
+        XCTAssertEqual(
+            WorkspaceNavigation.dedupedConsecutive(doubled),
+            [.folder("src"), .folder("src/app")]
+        )
+        let distinct: [WorkspaceRoute] = [.folder("src"), .folder("src/app"), .file("src/app/main.ts")]
+        XCTAssertEqual(WorkspaceNavigation.dedupedConsecutive(distinct), distinct)
+    }
 }

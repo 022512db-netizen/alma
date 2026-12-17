@@ -19,7 +19,7 @@ struct WorkspaceSheet: View {
     /// chat of its own, so the owner supplies this (or no pencil shows).
     var onImageEdit: (@MainActor (ImageAnnotation.Result) async throws -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
-    @State private var path = NavigationPath()
+    @State private var path: [WorkspaceRoute] = []
     @State private var lightbox = Lightbox()
     /// Where the screen's close goes back to.
     @State private var tabBeforeScreen: Tab = .files
@@ -39,7 +39,7 @@ struct WorkspaceSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group {
+            ZStack {
                 switch tab {
                 case .files: FolderView(ws: ws, folder: nil)
                 case .changes: ChangesListView(ws: ws)
@@ -48,10 +48,6 @@ struct WorkspaceSheet: View {
                 // The screen is only ever full: over the sheet (computerCover).
                 case .screen: Theme.Surface.grouped.ignoresSafeArea()
                 }
-            }
-            .computerCover(isPresented: Binding(get: { tab == .screen },
-                                                set: { if !$0, tab == .screen { tab = tabBeforeScreen } })) {
-                ScreenLiveView(live: ws.screen) { tab = tabBeforeScreen }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 Picker("Section", selection: $tab) {
@@ -82,9 +78,9 @@ struct WorkspaceSheet: View {
             }
             .navigationDestination(for: WorkspaceRoute.self) { route in
                 switch route {
-                case .folder(let p): FolderView(ws: ws, folder: p)
-                case .file(let p): FilePreviewView(ws: ws, path: p)
-                case .changes(let p): FileChangesView(ws: ws, filePath: p)
+                case .folder(let p): FolderView(ws: ws, folder: p).id(p)
+                case .file(let p): FilePreviewView(ws: ws, path: p).id(p)
+                case .changes(let p): FileChangesView(ws: ws, filePath: p).id(p)
                 }
             }
         }
@@ -94,9 +90,13 @@ struct WorkspaceSheet: View {
             // The desktop's "Open in built-in browser": the computer's Alma
             // browser loads the page, and the sheet shows it on Browser.
             try await ws.openPageInBrowser(p)
-            path = NavigationPath()
+            path = []
             tab = .browser
         })
+        .computerCover(isPresented: Binding(get: { tab == .screen },
+                                            set: { if !$0, tab == .screen { tab = tabBeforeScreen } })) {
+            ScreenLiveView(live: ws.screen) { tab = tabBeforeScreen }
+        }
         .fullScreenCover(item: $lightbox.item) { item in
             ImageLightboxView(item: item, dismiss: { lightbox.item = nil }, onEdit: onImageEdit)
                 .presentationBackground(.clear)
@@ -106,6 +106,11 @@ struct WorkspaceSheet: View {
         .onChange(of: tab) { old, new in
             Haptics.selection()
             if new == .screen, old != .screen { tabBeforeScreen = old }
+            if !path.isEmpty { path = [] }
+        }
+        .onChange(of: path) { _, next in
+            let clean = WorkspaceNavigation.dedupedConsecutive(next)
+            if clean != next { path = clean }
         }
         .onAppear { consumeOpenRequest() }
         .onChange(of: ws.openRequest) { _, _ in consumeOpenRequest() }
@@ -122,8 +127,7 @@ struct WorkspaceSheet: View {
         guard let route = ws.openRequest else { return }
         ws.openRequest = nil
         if case .changes = route { tab = .changes } else { tab = .files }
-        path = NavigationPath()
-        path.append(route)
+        path = [route]
     }
 }
 
@@ -135,10 +139,17 @@ extension EnvironmentValues {
 
 // MARK: - Files
 
-struct FolderView: View {
+struct FolderView<Route: Hashable>: View {
     let ws: any FileSource
     /// nil = workspace root.
     let folder: String?
+    let route: (WorkspaceRoute) -> Route
+
+    init(ws: any FileSource, folder: String?, route: @escaping (WorkspaceRoute) -> Route) {
+        self.ws = ws
+        self.folder = folder
+        self.route = route
+    }
 
     private var nodes: [FileNode] { ws.children(of: folder) }
 
@@ -176,23 +187,28 @@ struct FolderView: View {
                 }
             } else if nodes.isEmpty {
                 ContentUnavailableView("Empty folder", systemImage: "folder", description: Text("Nothing here yet."))
-            } else {
+            } else if selecting {
                 List(nodes, selection: $selected) { n in
-                    Group {
-                        if selecting {
-                            FileRow(node: n).opacity(n.isDirectory ? 0.4 : 1)
-                        } else {
-                            NavigationLink(value: n.isDirectory ? WorkspaceRoute.folder(n.path) : WorkspaceRoute.file(n.path)) {
-                                FileRow(node: n)
-                            }
-                        }
+                    FileRow(node: n)
+                        .opacity(n.isDirectory ? 0.4 : 1)
+                        .selectionDisabled(n.isDirectory)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.gutter, bottom: 0, trailing: Theme.Spacing.gutter))
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .environment(\.editMode, .constant(.active))
+                .refreshable { await ws.loadFiles() }
+            } else {
+                List(nodes) { n in
+                    NavigationLink(value: route(n.isDirectory ? .folder(n.path) : .file(n.path))) {
+                        FileRow(node: n)
                     }
-                    .selectionDisabled(n.isDirectory)
                     .contextMenu {
-                        if let toChat, !selecting {
+                        if let toChat {
                             Button("Add to Chat", systemImage: "at") { toChat(AgentFileQuote.mention(path: n.path, isDirectory: n.isDirectory)) }
                         }
-                        if !n.isDirectory && !selecting {
+                        if !n.isDirectory {
                             Button("Copy", systemImage: "doc.on.doc") { Task { await export([n.path], share: false) } }
                             Button("Share", systemImage: "square.and.arrow.up") { Task { await export([n.path], share: true) } }
                             Button("Select", systemImage: "checkmark.circle") {
@@ -206,7 +222,6 @@ struct FolderView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .environment(\.editMode, .constant(selecting ? .active : .inactive))
                 .refreshable { await ws.loadFiles() }
             }
         }
@@ -291,6 +306,12 @@ struct FolderView: View {
         } catch {
             exportError = error.localizedDescription
         }
+    }
+}
+
+extension FolderView where Route == WorkspaceRoute {
+    init(ws: any FileSource, folder: String?) {
+        self.init(ws: ws, folder: folder, route: { $0 })
     }
 }
 
