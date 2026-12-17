@@ -2299,6 +2299,21 @@ final class AgentChatModel {
     /// again; the chat emptied out each time. An agent that quit for real
     /// still clears it, a little later.
     @ObservationIgnored var missGrace: TimeInterval = 10
+    @ObservationIgnored var retryBase: Duration = .seconds(1)
+    @ObservationIgnored var retryMax: Duration = .seconds(5)
+    @ObservationIgnored var fastRetryBase: Duration = .milliseconds(250)
+    @ObservationIgnored var settleWindow: Duration = .seconds(2)
+
+    private enum LoadOutcome {
+        case loaded
+        case missed
+        case linkDrop
+    }
+
+    private static func backoff(_ base: Duration, max maxDuration: Duration, attempt: Int) -> Duration {
+        guard attempt > 0, base < maxDuration else { return min(base, maxDuration) }
+        return min(base * (1 << min(attempt, 10)), maxDuration)
+    }
 
     /// Whether a chat with messages keeps them through the error its latest
     /// read got. A reading error and a pane the Mac can't find say nothing
@@ -2502,36 +2517,81 @@ final class AgentChatModel {
         running = true
         missSince = nil
         defer { running = false }
+        var failStreak = 0
+        var fastStreak = 0
         while !Task.isCancelled {
             if AppPresence.inBackground {
                 await AppPresence.waitUntilActive()
                 // Time spent in the background must not eat the transient-miss grace.
                 missSince = nil
+                failStreak = 0
+                fastStreak = 0
                 continue
             }
-            let reached = await loadLatest(backend)
-            await refreshTurns(backend)
+            let outcome = await loadLatest(backend)
+            if outcome == .loaded {
+                await refreshTurns(backend)
+            }
             // A new chat has no transcript until its first message: keep
             // asking, so what is sent next shows without leaving the chat.
             // An ask the link dropped is asked again soon, not after the
             // wait for a nudge: back from a lost link the chat sat on "No
             // conversation yet" for most of a minute with the agent at work.
             if case .unavailable = phase {
-                if reached { await waitForNudge() } else { try? await Task.sleep(for: .seconds(2)) }
+                failStreak = 0
+                fastStreak = 0
+                if outcome != .linkDrop { await waitForNudge() } else { try? await Task.sleep(for: retryBase * 2) }
                 continue
             }
             // A first load that failed (the tunnel still coming up) left the
             // page from the cache on screen: ending here froze the chat on
             // that old page while the agent went on (Discord: jplay0647).
             guard phase == .ready else {
-                try? await Task.sleep(for: .seconds(2))
+                fastStreak = 0
+                try? await Task.sleep(for: retryBase * 2)
                 continue
             }
+            if outcome != .loaded && mustReplace {
+                let wait = Self.backoff(retryBase, max: retryMax, attempt: failStreak)
+                failStreak += 1
+                fastStreak = 0
+                try? await Task.sleep(for: wait)
+                continue
+            }
+            if outcome == .loaded {
+                failStreak = 0
+            }
+            let followStart = ContinuousClock.now
             let changed = await follow(backend)
+            if ContinuousClock.now - followStart >= settleWindow {
+                fastStreak = 0
+                failStreak = 0
+            }
             if changed {
                 mustReplace = true
-            } else if !mustReplace {
-                try? await Task.sleep(for: .seconds(1))
+            }
+            if changed || mustReplace {
+                if outcome != .loaded {
+                    let wait = Self.backoff(retryBase, max: retryMax, attempt: failStreak)
+                    failStreak += 1
+                    fastStreak = 0
+                    try? await Task.sleep(for: wait)
+                    continue
+                }
+                if fastStreak > 0 {
+                    let wait = Self.backoff(fastRetryBase, max: retryMax, attempt: fastStreak - 1)
+                    try? await Task.sleep(for: wait)
+                }
+                fastStreak += 1
+                continue
+            }
+            fastStreak = 0
+            if outcome != .loaded {
+                let wait = Self.backoff(retryBase, max: retryMax, attempt: failStreak)
+                failStreak += 1
+                try? await Task.sleep(for: wait)
+            } else {
+                try? await Task.sleep(for: retryBase)
             }
         }
     }
@@ -2593,9 +2653,9 @@ final class AgentChatModel {
         return c.string ?? c.path
     }
 
-    /// Returns false when the link dropped before the Mac answered.
-    @discardableResult
-    private func loadLatest(_ backend: any Backend, allowSince: Bool = true) async -> Bool {
+    /// Returns `.loaded` when a page was applied, `.linkDrop` when the link
+    /// dropped before the Mac answered, and `.missed` otherwise.
+    private func loadLatest(_ backend: any Backend, allowSince: Bool = true) async -> LoadOutcome {
         do {
             // Holding the chat up to `end`, ask for everything after it: a
             // Mac that knows `since` answers with all that came meanwhile, so
@@ -2608,7 +2668,7 @@ final class AgentChatModel {
                 // that may be a moment's (keepsThrough): emptied at once,
                 // the whole conversation vanished for a herdr read that
                 // timed out on the Mac.
-                if !items.isEmpty && Self.keepsThrough(code, since: &missSince, now: Date(), grace: missGrace) { return true }
+                if !items.isEmpty && Self.keepsThrough(code, since: &missSince, now: Date(), grace: missGrace) { return .missed }
                 // No conversation now (the agent quit, or a new one hasn't
                 // written yet): what comes next is another session's, not
                 // more of this one (X: duoyuli_x).
@@ -2632,11 +2692,11 @@ final class AgentChatModel {
                 }
                 miss = decoded.miss
                 phase = .unavailable(code)
-                return true
+                return .missed
             }
             guard let raw = decoded.rawPage, let page = decoded.page else {
                 if items.isEmpty { phase = .failed(String(localized: "The computer answered with HTTP \(r.status).")) }
-                return true
+                return .missed
             }
             let incomingSession = decoded.incomingSession
             let sessionChanged = incomingSession != nil && session != nil && session != incomingSession
@@ -2713,7 +2773,7 @@ final class AgentChatModel {
             if !resume || gap {
                 cache?.save(chat: raw, parsed: page, pane: paneID)
             }
-            return true
+            return .loaded
         } catch {
             // Cancelled (the link was rebuilt and `run` starts over on the
             // new one) or the link dropped: the connection banner says so,
@@ -2721,10 +2781,10 @@ final class AgentChatModel {
             // load" with Swift's own English for a cancelled task.
             if error.isLinkDrop {
                 missSince = nil
-                return false
+                return .linkDrop
             }
             if items.isEmpty { phase = .failed(error.localizedDescription) }
-            return true
+            return .missed
         }
     }
 

@@ -88,6 +88,7 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	if screen {
+		a.hdcLeave()
 		// This computer's screen too, from its own server.
 		if sel.Host != nil && sel.Store != nil && sel.Store.Backend != nil {
 			a.hdsRemoteScreen(c, p, sel)
@@ -117,10 +118,12 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 			connecting()
 			return
 		}
+		a.hdcLeave()
 		hdsEmpty(c, p, hdsESquareSlash, false, i18n.T("herdr.page.paneClosed", "Pane closed"), i18n.T("herdr.page.paneClosedDetail", "This pane is no longer open on your computer."))
 		return
 	}
 	if sel.Host == nil || sel.Store == nil || !sel.State.Live || !sel.State.HerdrOnline {
+		a.hdcLeave()
 		hdsEmpty(c, p, hdsEPanelLeft, false, i18n.T("herdr.page.pick", "Agents on {{name}}", "name", hdsHostName(sel.Host)),
 			i18n.T("herdr.page.pickDetail", "Pick an agent in the sidebar to chat with it or see its screen."))
 		return
@@ -129,6 +132,7 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		connecting()
 		return
 	}
+	a.hdcLeave()
 	hdsEmpty(c, p, hdsEPanelLeft, false, i18n.T("herdr.page.noAgents", "No agents yet"), i18n.T("herdr.page.noAgentsDetail", "Start one with the new-tab button at the top of the sidebar."))
 }
 

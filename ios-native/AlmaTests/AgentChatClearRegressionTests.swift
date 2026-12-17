@@ -244,4 +244,63 @@ final class AgentChatClearRegressionTests: XCTestCase {
         await wait { model.items.map(\.id) == ["s2-1"] }
         XCTAssertEqual(model.items.map(\.id), ["s2-1"])
     }
+
+    func testBacksOffOnKeptMissWithMustReplaceAndRepeatedSessionChanged() async throws {
+        let backend = ScriptedBackend()
+        final class Box: @unchecked Sendable { var mode = "s1" }
+        let state = Box()
+        backend.handler = { _ in
+            switch state.mode {
+            case "s1":
+                return Self.pageResponse(session: "s1", start: 0, end: 50, items: [Self.item("m1", "one")])
+            case "err":
+                return Self.errorResponse("pane_not_found")
+            default:
+                return Self.pageResponse(session: "s2", start: 0, end: 30, items: [Self.item("s2-1", "recovered")])
+            }
+        }
+
+        let model = AgentChatModel(paneID: "p1")
+        model.retryBase = .milliseconds(60)
+        model.retryMax = .milliseconds(240)
+        model.fastRetryBase = .milliseconds(30)
+        model.settleWindow = .milliseconds(200)
+        runs.append(Task { await model.run(backend) })
+        await wait { model.items.count == 1 && !backend.sockets.isEmpty }
+
+        state.mode = "err"
+        let baseReqs = backend.requestedPaths.count
+        let baseSockets = backend.sockets.count
+        backend.sockets.last?.emit(.object(["type": "session_changed"]))
+        try await Task.sleep(for: .milliseconds(360))
+
+        let deltaReqs = backend.requestedPaths.count - baseReqs
+        XCTAssertGreaterThanOrEqual(deltaReqs, 1)
+        XCTAssertLessThanOrEqual(deltaReqs, 5, "expected backoff instead of spinning GET /api/herdr/chat")
+        XCTAssertEqual(backend.sockets.count, baseSockets, "must not dial WS while mustReplace and load failed")
+        XCTAssertEqual(model.items.map(\.id), ["m1"])
+        XCTAssertEqual(model.phase, .ready)
+
+        // Recover to s2.
+        state.mode = "s2"
+        await wait { model.items.map(\.id) == ["s2-1"] && backend.sockets.count > baseSockets }
+        XCTAssertEqual(model.items.map(\.id), ["s2-1"])
+
+        // Repeated session_changed on every new socket must back off instead of spinning.
+        let spamReqsBase = backend.requestedPaths.count
+        let spamTask = Task { @MainActor in
+            var emitted = 0
+            for _ in 0..<40 {
+                while emitted < backend.sockets.count {
+                    backend.sockets[emitted].emit(.object(["type": "session_changed"]))
+                    emitted += 1
+                }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+        }
+        await spamTask.value
+        let spamDelta = backend.requestedPaths.count - spamReqsBase
+        XCTAssertLessThanOrEqual(spamDelta, 6, "expected repeated session_changed to back off")
+    }
 }
+

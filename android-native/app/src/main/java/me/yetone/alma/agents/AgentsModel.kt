@@ -2216,6 +2216,18 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  that it has none (CHAT_MISS_GRACE_MS); 0 while it hasn't. */
     private var missSince = 0L
     internal var missGraceMs: Long = CHAT_MISS_GRACE_MS
+    internal var retryBaseMs: Long = 1_000L
+    internal var retryMaxMs: Long = 5_000L
+    internal var fastRetryBaseMs: Long = 250L
+    internal var settleWindowMs: Long = 2_000L
+
+    private enum class LoadOutcome { LOADED, MISSED, LINK_DROP }
+
+    private fun backoffMs(base: Long, max: Long, attempt: Int): Long {
+        if (attempt <= 0 || base >= max) return minOf(base, max)
+        val factor = 1L shl minOf(attempt, 10)
+        return if (base > max / factor) max else minOf(base * factor, max)
+    }
     /** The session the items are from, as the computer said. */
     var session by mutableStateOf<String?>(null); private set
     /** Every message sent in the session, oldest first, as the computer
@@ -2289,29 +2301,69 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         running = true
         missSince = 0L
         try {
+            var failStreak = 0
+            var fastStreak = 0
             while (coroutineContext.isActive) {
-                val reached = loadLatest(backend)
+                val outcome = loadLatest(backend)
                 // A new chat has no transcript until its first message: keep
                 // asking, so what is sent next shows without leaving the chat.
                 // An ask the link dropped is asked again soon, not after the
                 // wait for a nudge: back from a lost link the chat sat on "No
                 // conversation yet" for most of a minute with the agent at work.
                 if (phase is Phase.Unavailable) {
-                    if (reached) waitForNudge() else delay(2_000)
+                    failStreak = 0
+                    fastStreak = 0
+                    if (outcome != LoadOutcome.LINK_DROP) waitForNudge() else delay(retryBaseMs * 2)
                     continue
                 }
                 // A first load that failed (the tunnel still coming up) left
                 // the page from the cache on screen: ending here froze the
                 // chat on that old page while the agent went on.
                 if (phase != Phase.Ready) {
-                    delay(2_000)
+                    fastStreak = 0
+                    delay(retryBaseMs * 2)
                     continue
                 }
+                if (outcome != LoadOutcome.LOADED && mustReplace) {
+                    val wait = backoffMs(retryBaseMs, retryMaxMs, failStreak)
+                    failStreak += 1
+                    fastStreak = 0
+                    delay(wait)
+                    continue
+                }
+                if (outcome == LoadOutcome.LOADED) {
+                    failStreak = 0
+                }
+                val followStartNs = System.nanoTime()
                 val changed = follow(backend)
+                if ((System.nanoTime() - followStartNs) / 1_000_000L >= settleWindowMs) {
+                    fastStreak = 0
+                    failStreak = 0
+                }
                 if (changed) {
                     mustReplace = true
-                } else if (!mustReplace) {
-                    delay(1_000)
+                }
+                if (changed || mustReplace) {
+                    if (outcome != LoadOutcome.LOADED) {
+                        val wait = backoffMs(retryBaseMs, retryMaxMs, failStreak)
+                        failStreak += 1
+                        fastStreak = 0
+                        delay(wait)
+                        continue
+                    }
+                    if (fastStreak > 0) {
+                        delay(backoffMs(fastRetryBaseMs, retryMaxMs, fastStreak - 1))
+                    }
+                    fastStreak += 1
+                    continue
+                }
+                fastStreak = 0
+                if (outcome != LoadOutcome.LOADED) {
+                    val wait = backoffMs(retryBaseMs, retryMaxMs, failStreak)
+                    failStreak += 1
+                    delay(wait)
+                } else {
+                    delay(retryBaseMs)
                 }
             }
         } finally {
@@ -2376,8 +2428,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         return p
     }
 
-    /** Returns false when the link dropped before the computer answered. */
-    private suspend fun loadLatest(backend: Backend, allowSince: Boolean = true): Boolean {
+    /** Returns LOADED when a page was applied, LINK_DROP when the link dropped
+     *  before the computer answered, and MISSED otherwise. */
+    private suspend fun loadLatest(backend: Backend, allowSince: Boolean = true): LoadOutcome {
         try {
             // Holding the chat up to `end`, ask for everything after it: a
             // Mac that knows `since` answers with all that came meanwhile, so
@@ -2392,10 +2445,10 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 // once, the whole conversation vanished for a herdr read
                 // that timed out on the computer.
                 if (items.isNotEmpty()) {
-                    if (code == "read_failed" || code == "pane_not_found") return true
+                    if (code == "read_failed" || code == "pane_not_found") return LoadOutcome.MISSED
                     val now = System.currentTimeMillis()
                     if (missSince == 0L) missSince = now
-                    if (chatKeepsThrough(code, missSince, now, missGraceMs)) return true
+                    if (chatKeepsThrough(code, missSince, now, missGraceMs)) return LoadOutcome.MISSED
                 }
                 // No conversation now (the agent quit, or a new one hasn't
                 // written yet): what comes next is another session's, not
@@ -2418,12 +2471,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 }
                 miss = SessionMiss.from(json?.get("error")?.get("detail"))
                 phase = Phase.Unavailable(code)
-                return true
+                return LoadOutcome.MISSED
             }
             val page = HerdrChatPage.from(json?.get("page"))
             if (page == null) {
                 if (items.isEmpty()) phase = Phase.Failed("The computer answered with HTTP ${r.status}.")
-                return true
+                return LoadOutcome.MISSED
             }
             val incomingSession = json?.get("session_id")?.string?.takeIf { it.isNotEmpty() }
             val sessionChanged = incomingSession != null && session != null && session != incomingSession
@@ -2497,7 +2550,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             if (!resume || gap) {
                 json?.get("page")?.let { cache?.save(it, paneID) }
             }
-            return true
+            return LoadOutcome.LOADED
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -2505,10 +2558,10 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             // loads again on the next link; the chat keeps loading.
             if (e.isLinkDrop) {
                 missSince = 0L
-                return false
+                return LoadOutcome.LINK_DROP
             }
             if (items.isEmpty()) phase = Phase.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't load the chat."))
-            return true
+            return LoadOutcome.MISSED
         }
     }
 

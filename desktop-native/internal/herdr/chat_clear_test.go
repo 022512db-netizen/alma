@@ -198,3 +198,249 @@ func TestChatStoreWatchdogTickDriftAndSyncSession(t *testing.T) {
 		return len(st.Items) == 1 && st.Items[0].ID == "s2-1"
 	}, "SyncSession immediate reload")
 }
+
+func stopChatAndWait(s *ChatStore) {
+	s.mu.Lock()
+	done := s.runDone
+	s.mu.Unlock()
+	s.Stop()
+	if done != nil {
+		<-done
+	}
+}
+
+func withFastChatBackoff(t *testing.T) {
+	t.Helper()
+	origRetry, origMax, origFast, origSettle := chatRetryBase, chatRetryMax, chatFastBase, chatSettleWindow
+	chatRetryBase = 60 * time.Millisecond
+	chatRetryMax = 240 * time.Millisecond
+	chatFastBase = 30 * time.Millisecond
+	chatSettleWindow = 200 * time.Millisecond
+	t.Cleanup(func() {
+		chatRetryBase = origRetry
+		chatRetryMax = origMax
+		chatFastBase = origFast
+		chatSettleWindow = origSettle
+	})
+}
+
+// TestChatStoreBacksOffOnKeptMissWithMustReplace ensures that when a loaded
+// pane gets a replacement request (session_changed or SyncSession) and
+// GET /api/herdr/chat returns an error/miss that keeps existing items on screen
+// (pane_not_found, read_failed, HTTP 500 without page), run() backs off instead
+// of spinning follow() -> followReplace -> loadLatest() at full CPU.
+func TestChatStoreBacksOffOnKeptMissWithMustReplace(t *testing.T) {
+	withFastChatBackoff(t)
+
+	for _, tc := range []struct {
+		name    string
+		trigger string
+		status  int
+		body    string
+	}{
+		{"session_changed_pane_not_found", "ws", http.StatusOK, `{"error":{"code":"pane_not_found","message":"no chat transcript for this pane"}}`},
+		{"sync_session_read_failed", "sync", http.StatusOK, `{"error":{"code":"read_failed","message":"boom"}}`},
+		{"sync_session_no_agent_session_grace", "sync", http.StatusOK, `{"error":{"code":"no_agent_session","message":"none yet"}}`},
+		{"sync_session_http_500", "sync", http.StatusInternalServerError, `{}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			mode := "s1"
+			gets := 0
+			wsCount := 0
+			sendCh := make(chan string, 1)
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/ws/herdr/chat" {
+					c, err := websocket.Accept(w, r, nil)
+					if err != nil {
+						return
+					}
+					defer c.CloseNow()
+					mu.Lock()
+					wsCount++
+					n := wsCount
+					mu.Unlock()
+					_ = c.Write(r.Context(), websocket.MessageText, []byte(`{"type":"tick","end":50}`))
+					if n == 1 {
+						select {
+						case msg := <-sendCh:
+							_ = c.Write(r.Context(), websocket.MessageText, []byte(msg))
+						case <-r.Context().Done():
+						}
+						return
+					}
+					<-r.Context().Done()
+					return
+				}
+				mu.Lock()
+				gets++
+				cur := mode
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				switch cur {
+				case "s1":
+					fmt.Fprint(w, `{"session_id":"s1","page":{"start":0,"end":50,"items":[{"id":"m1","kind":"user","text":"one"}]}}`)
+				case "err":
+					w.WriteHeader(tc.status)
+					fmt.Fprint(w, tc.body)
+				case "s2":
+					fmt.Fprint(w, `{"session_id":"s2","page":{"start":0,"end":30,"items":[{"id":"s2-1","kind":"user","text":"recovered"}]}}`)
+				}
+			}))
+			defer srv.Close()
+
+			s := NewChatStore(NewChatBackend("local", srv.URL), "p1")
+			s.Start()
+			defer stopChatAndWait(s)
+
+			deadline := time.Now().Add(3 * time.Second)
+			for time.Now().Before(deadline) {
+				mu.Lock()
+				ready := wsCount >= 1
+				mu.Unlock()
+				if ready && len(s.State().Items) == 1 {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			// Queue a stale nudge before the miss to verify it does not defeat backoff.
+			s.Nudge()
+
+			mu.Lock()
+			mode = "err"
+			baseGets, baseWS := gets, wsCount
+			mu.Unlock()
+
+			if tc.trigger == "ws" {
+				sendCh <- `{"type":"session_changed"}`
+			} else {
+				s.SyncSession("s2")
+			}
+
+			time.Sleep(360 * time.Millisecond)
+			mu.Lock()
+			deltaGets, deltaWS := gets-baseGets, wsCount-baseWS
+			mu.Unlock()
+			if deltaGets < 1 || deltaGets > 5 {
+				t.Fatalf("expected 1..5 GETs during 360ms outage (backoff), got %d", deltaGets)
+			}
+			if deltaWS != 0 {
+				t.Fatalf("expected 0 WS dials while mustReplace and load failed, got %d", deltaWS)
+			}
+			if st := s.State(); st.Phase.Kind != "ready" || len(st.Items) != 1 || st.Items[0].ID != "m1" {
+				t.Fatalf("expected kept items during outage, got %+v", st)
+			}
+
+			mu.Lock()
+			mode = "s2"
+			mu.Unlock()
+			s.Nudge()
+			deadline = time.Now().Add(3 * time.Second)
+			for time.Now().Before(deadline) {
+				st := s.State()
+				if len(st.Items) == 1 && st.Items[0].ID == "s2-1" {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			t.Fatalf("store did not recover after outage; state=%+v", s.State())
+		})
+	}
+}
+
+// TestChatStoreBacksOffOnRepeatedImmediateFollowReloads ensures that a stream
+// repeatedly forcing followCatchUp (tick ahead of GET end) or followReplace
+// (session_changed) backs off after the first immediate reload, and that Nudge
+// spam while failing cannot defeat backoff.
+func TestChatStoreBacksOffOnRepeatedImmediateFollowReloads(t *testing.T) {
+	withFastChatBackoff(t)
+
+	for _, msg := range []string{`{"type":"tick","end":150}`, `{"type":"session_changed"}`} {
+		t.Run(msg, func(t *testing.T) {
+			var mu sync.Mutex
+			gets := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/ws/herdr/chat" {
+					c, err := websocket.Accept(w, r, nil)
+					if err != nil {
+						return
+					}
+					defer c.CloseNow()
+					_ = c.Write(r.Context(), websocket.MessageText, []byte(msg))
+					<-r.Context().Done()
+					return
+				}
+				mu.Lock()
+				gets++
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"session_id":"s1","page":{"start":0,"end":50,"items":[{"id":"m1","kind":"user","text":"one"}]}}`)
+			}))
+			defer srv.Close()
+
+			s := NewChatStore(NewChatBackend("local", srv.URL), "p1")
+			s.Start()
+			time.Sleep(320 * time.Millisecond)
+			stopChatAndWait(s)
+
+			mu.Lock()
+			total := gets
+			mu.Unlock()
+			if total < 2 || total > 6 {
+				t.Fatalf("expected 2..6 GETs in 320ms with backoff for %s, got %d", msg, total)
+			}
+		})
+	}
+
+	// Nudge spam while failing with mustReplace stays bounded by chatFastBase.
+	var mu sync.Mutex
+	mode := "s1"
+	gets := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws/herdr/chat" {
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			<-r.Context().Done()
+			return
+		}
+		mu.Lock()
+		gets++
+		cur := mode
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if cur == "s1" {
+			fmt.Fprint(w, `{"session_id":"s1","page":{"start":0,"end":50,"items":[{"id":"m1","kind":"user","text":"one"}]}}`)
+			return
+		}
+		fmt.Fprint(w, `{"error":{"code":"pane_not_found"}}`)
+	}))
+	defer srv.Close()
+
+	s := NewChatStore(NewChatBackend("local", srv.URL), "p1")
+	s.Start()
+	defer stopChatAndWait(s)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && len(s.State().Items) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	mu.Lock()
+	mode = "err"
+	baseGets := gets
+	mu.Unlock()
+	s.SyncSession("s2")
+	for i := 0; i < 30; i++ {
+		s.Nudge()
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	delta := gets - baseGets
+	mu.Unlock()
+	if delta > 12 {
+		t.Fatalf("expected nudge spam to be bounded by chatFastBase (<=12 GETs in 300ms), got %d", delta)
+	}
+}

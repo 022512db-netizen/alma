@@ -273,4 +273,56 @@ class AgentChatClearRegressionTest {
             job.cancelAndJoin()
         }
     }
+
+    @Test fun backsOffOnKeptMissWithMustReplaceAndRepeatedSessionChanged() = runBlocking {
+        val mode = AtomicReference("s1")
+        val backend = ScriptedBackend {
+            when (mode.get()) {
+                "s1" -> pageResp("s1", 0, 50, listOf("m1" to "one"))
+                "err" -> errorResp("pane_not_found")
+                else -> pageResp("s2", 0, 30, listOf("s2-1" to "recovered"))
+            }
+        }
+
+        val model = AgentChatModel("p1").apply {
+            retryBaseMs = 60L
+            retryMaxMs = 240L
+            fastRetryBaseMs = 30L
+            settleWindowMs = 200L
+        }
+        val job = launch { model.run(backend) }
+        try {
+            waitUntil { model.items.size == 1 && backend.sockets.isNotEmpty() }
+
+            mode.set("err")
+            val baseReqs = backend.paths.size
+            val baseSockets = backend.sockets.size
+            backend.sockets.last().emit("""{"type":"session_changed"}""")
+            delay(360)
+
+            val deltaReqs = backend.paths.size - baseReqs
+            assertTrue("expected 1..5 GETs during 360ms outage, got $deltaReqs", deltaReqs in 1..5)
+            assertEquals("must not dial WS while mustReplace and load failed", baseSockets, backend.sockets.size)
+            assertEquals(listOf("m1"), model.items.map { it.id })
+            assertEquals(AgentChatModel.Phase.Ready, model.phase)
+
+            mode.set("s2")
+            waitUntil { model.items.map { it.id } == listOf("s2-1") && backend.sockets.size > baseSockets }
+            assertEquals(listOf("s2-1"), model.items.map { it.id })
+
+            val spamReqsBase = backend.paths.size
+            var emitted = 0
+            repeat(40) {
+                while (emitted < backend.sockets.size) {
+                    backend.sockets[emitted].emit("""{"type":"session_changed"}""")
+                    emitted += 1
+                }
+                delay(8)
+            }
+            val spamDelta = backend.paths.size - spamReqsBase
+            assertTrue("expected repeated session_changed to back off (<=6 GETs), got $spamDelta", spamDelta <= 6)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }

@@ -91,7 +91,25 @@ var (
 	// is actively working and its session/transcript can appear any moment.
 	chatUnavailableIdleWait    = 15 * time.Second
 	chatUnavailableWorkingWait = 2 * time.Second
+	// chatRetryBase and chatRetryMax bound backoff when a reload keeps prior
+	// items through an error/miss or follow repeatedly demands immediate
+	// reloads without settling past chatSettleWindow.
+	chatRetryBase    = time.Second
+	chatRetryMax     = 5 * time.Second
+	chatFastBase     = 250 * time.Millisecond
+	chatSettleWindow = 2 * time.Second
 )
+
+func chatBackoff(base, maxD time.Duration, attempt int) time.Duration {
+	if attempt <= 0 || base >= maxD {
+		return min(base, maxD)
+	}
+	d := base
+	for i := 0; i < attempt && d < maxD; i++ {
+		d *= 2
+	}
+	return min(d, maxD)
+}
 
 // ChatStore follows one pane's conversation.
 type ChatStore struct {
@@ -103,11 +121,11 @@ type ChatStore struct {
 	// summary, from the stream goroutine.
 	OnStepSummary func(segmentKey string, summaries map[string]any)
 
-	mu          sync.Mutex
-	state       ChatState
-	index       map[string]int
-	startIndex  int
-	end         int
+	mu             sync.Mutex
+	state          ChatState
+	index          map[string]int
+	startIndex     int
+	end            int
 	mustReplace    bool
 	hasServerTodos bool
 	// n4 (4aafa602): the session the items on screen are from, as the
@@ -266,16 +284,34 @@ func chatSleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-func (s *ChatStore) sleepOrNudge(ctx context.Context, d time.Duration) {
+func (s *ChatStore) nudgeCount() int {
+	s.mu.Lock()
+	n := s.nudges
+	s.mu.Unlock()
+	return n
+}
+
+func (s *ChatStore) sleepOrNudgeSince(ctx context.Context, seen int, d time.Duration) bool {
 	s.mu.Lock()
 	ch := s.nudgeCh
+	if s.nudges != seen {
+		s.mu.Unlock()
+		return true
+	}
 	s.mu.Unlock()
 	t := time.NewTimer(d)
 	defer t.Stop()
-	select {
-	case <-ctx.Done():
-	case <-ch:
-	case <-t.C:
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+			return false
+		case <-ch:
+			if s.nudgeCount() != seen {
+				return true
+			}
+		}
 	}
 }
 
@@ -288,38 +324,100 @@ func (s *ChatStore) run(ctx context.Context, prevDone <-chan struct{}, done chan
 			return
 		}
 	}
+	failStreak := 0
+	fastStreak := 0
 	for ctx.Err() == nil {
-		s.loadLatest(ctx)
+		seenNudges := s.nudgeCount()
+		loaded := s.loadLatest(ctx)
 		if ctx.Err() != nil {
 			return
 		}
 		phase := s.State().Phase.Kind
 		if phase == "unavailable" {
+			failStreak, fastStreak = 0, 0
 			s.waitForNudge(ctx)
 			continue
 		}
 		if phase != "ready" {
-			s.sleepOrNudge(ctx, 2*time.Second)
+			failStreak++
+			fastStreak = 0
+			if s.sleepOrNudgeSince(ctx, seenNudges, 2*chatRetryBase) && failStreak > 1 {
+				chatSleep(ctx, chatFastBase)
+			}
 			continue
 		}
+		s.mu.Lock()
+		replace := s.mustReplace
+		s.mu.Unlock()
+		if !loaded && replace {
+			// Kept prior items through an error/miss (e.g. pane_not_found,
+			// read_failed, HTTP error, or within chatMissGrace) while a full
+			// replacement is still pending. Back off instead of entering
+			// follow(), which returns followReplace without dialing and would
+			// otherwise spin GET /api/herdr/chat without sleeping.
+			wait := chatBackoff(chatRetryBase, chatRetryMax, failStreak)
+			failStreak++
+			fastStreak = 0
+			if s.sleepOrNudgeSince(ctx, seenNudges, wait) && failStreak > 1 {
+				chatSleep(ctx, chatFastBase)
+			}
+			continue
+		}
+		if loaded {
+			failStreak = 0
+		}
+		followStart := time.Now()
 		res := s.follow(ctx)
 		if ctx.Err() != nil {
 			return
 		}
+		settled := time.Since(followStart) >= chatSettleWindow
+		if settled {
+			fastStreak, failStreak = 0, 0
+		}
+		immediate := false
 		switch res {
 		case followReplace:
 			s.mu.Lock()
 			s.mustReplace = true
 			s.mu.Unlock()
+			immediate = true
 		case followCatchUp:
-			// Immediate reload to catch up on missed items.
+			immediate = true
 		default:
 			s.mu.Lock()
-			replace := s.mustReplace
+			immediate = s.mustReplace
 			s.mu.Unlock()
-			if !replace {
-				s.sleepOrNudge(ctx, time.Second)
+		}
+		if immediate {
+			if !loaded {
+				wait := chatBackoff(chatRetryBase, chatRetryMax, failStreak)
+				failStreak++
+				fastStreak = 0
+				if s.sleepOrNudgeSince(ctx, s.nudgeCount(), wait) && failStreak > 1 {
+					chatSleep(ctx, chatFastBase)
+				}
+				continue
 			}
+			// Allow one immediate reload after a settled stream; back off if
+			// follow keeps requesting immediate reloads without settling.
+			if fastStreak > 0 {
+				wait := chatBackoff(chatFastBase, chatRetryMax, fastStreak-1)
+				if s.sleepOrNudgeSince(ctx, s.nudgeCount(), wait) && fastStreak > 1 {
+					chatSleep(ctx, chatFastBase)
+				}
+			}
+			fastStreak++
+			continue
+		}
+		fastStreak = 0
+		wait := chatRetryBase
+		if !loaded {
+			wait = chatBackoff(chatRetryBase, chatRetryMax, failStreak)
+			failStreak++
+		}
+		if s.sleepOrNudgeSince(ctx, seenNudges, wait) && !settled {
+			chatSleep(ctx, chatFastBase)
 		}
 	}
 }
@@ -384,16 +482,16 @@ func (s *ChatStore) chatPath(before int) string {
 	return "/api/herdr/chat?" + q.Encode()
 }
 
-func (s *ChatStore) loadLatest(ctx context.Context) {
-	s.loadLatestPage(ctx, true)
+func (s *ChatStore) loadLatest(ctx context.Context) bool {
+	return s.loadLatestPage(ctx, true)
 }
 
-func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
+func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 	path, resume := s.n2LatestPathFor(allowSince)
 	r, err := s.Backend.Get(ctx, path)
 	if err != nil {
 		if ctx.Err() != nil {
-			return
+			return false
 		}
 		s.mu.Lock()
 		s.missSince = time.Time{}
@@ -403,10 +501,10 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 				st.Phase = ChatPhase{Kind: "failed", Message: err.Error()}
 			}
 		})
-		return
+		return false
 	}
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	j := chatJmap(r.JSON)
 	if code, ok := chatJmap(j["error"])["code"].(string); ok {
@@ -417,7 +515,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 		keep := len(s.state.Items) > 0 && chatKeepsThrough(code, &s.missSince, time.Now())
 		s.mu.Unlock()
 		if keep {
-			return
+			return false
 		}
 		// n4 (4aafa602): the pane has no conversation to show now (its
 		// agent quit, or a new one hasn't written its first line), so the
@@ -433,7 +531,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 			s.startIndex, s.end = 0, 0
 			st.Items, st.Queued, st.Todos = s.indexed(nil), nil, nil
 		})
-		return
+		return false
 	}
 	page := ParseChatPage(j["page"])
 	if page == nil {
@@ -442,7 +540,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 				st.Phase = ChatPhase{Kind: "failed", Message: fmt.Sprintf("The computer answered with HTTP %d.", r.Status)}
 			}
 		})
-		return
+		return false
 	}
 	home, _ := j["home"].(string)
 	queued := ParseQueued(j["queued"])
@@ -454,7 +552,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 	settings := ParseAgentSettings(j["settings"])
 	session, _ := j["session_id"].(string)
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	refetch := false
 	s.mu.Lock()
@@ -469,8 +567,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 	}
 	s.mu.Unlock()
 	if refetch {
-		s.loadLatestPage(ctx, false)
-		return
+		return s.loadLatestPage(ctx, false)
 	}
 	s.set(func(st *ChatState) {
 		s.missSince = time.Time{}
@@ -520,6 +617,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 		st.Home = home
 		st.Phase = ChatPhase{Kind: "ready"}
 	})
+	return true
 }
 
 type followResult int
