@@ -204,6 +204,60 @@ func (t *turn) traceAbortReason(finish string) string {
 	return t.localAbortReason
 }
 
+type turnShellSteerer interface {
+	TurnShellSteer(ctx context.Context, turnID, toolCallID string) (active bool, promoted int, err error)
+}
+
+// watchNodeShellSteer polls the turn's steer queue while a Node-less turn's
+// tool call executes on Node's tool shell (mirroring task_run.go's
+// taskSteerPoll). Once a steer is queued, it asks Node to promote any
+// foreground wait (Task, Bash, etc.) to the background so the steer is
+// delivered without waiting for the tool call to finish (Discord: SongRenShuo).
+func (t *turn) watchNodeShellSteer(ctx context.Context, toolCallID string) func() {
+	steered := t.steerPending()
+	steerer, ok := t.r.Bridge.(turnShellSteerer)
+	if steered == nil || !ok {
+		return func() {}
+	}
+	watchCtx, watchCancel := context.WithCancel(ctx)
+	turnID := t.p.TurnID
+	go func() {
+		tick := time.NewTicker(taskSteerPoll)
+		defer tick.Stop()
+		errs := 0
+		for {
+			select {
+			case <-watchCtx.Done():
+				return
+			case <-tick.C:
+				if t.isAborted() || !steered() {
+					continue
+				}
+				sctx, scancel := context.WithTimeout(watchCtx, bridgeCallTimeout)
+				active, _, err := steerer.TurnShellSteer(sctx, turnID, toolCallID)
+				scancel()
+				if err != nil {
+					if watchCtx.Err() != nil {
+						return
+					}
+					if errs == 0 {
+						log.Printf("[local-bridge] turn %s: steer promote on Node's tool shell: %v", turnID, err)
+					}
+					errs++
+					if errs >= 3 {
+						return
+					}
+					continue
+				}
+				if active {
+					return
+				}
+			}
+		}
+	}()
+	return watchCancel
+}
+
 // TurnTool is GoTurnBridge.tool on the turn's tool shell.
 func (b localBridge) TurnTool(ctx context.Context, req nodebridge.TurnToolRequest) (*nodebridge.TurnToolResponse, error) {
 	shell, err := b.t.nodeShell(ctx, "tool "+req.ToolName+b.t.takeNodeWhy(req.ToolCallID))
@@ -211,6 +265,8 @@ func (b localBridge) TurnTool(ctx context.Context, req nodebridge.TurnToolReques
 		return nil, err
 	}
 	req.Shell = shell
+	stop := b.t.watchNodeShellSteer(ctx, req.ToolCallID)
+	defer stop()
 	return b.t.r.Bridge.TurnTool(ctx, req)
 }
 

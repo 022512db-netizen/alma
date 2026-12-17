@@ -1361,6 +1361,25 @@ func (c *Client) TurnShellClose(ctx context.Context, turnID string, aborted bool
 	return out.Closed, nil
 }
 
+// TurnShellSteer notifies Node's tool shell for a Node-less Go turn that a
+// steer is queued while toolCallID is running, promoting any foreground wait
+// (Task, Bash, etc.) to the background (Discord: SongRenShuo).
+// active reports whether toolCallID was currently executing on the shell.
+func (c *Client) TurnShellSteer(ctx context.Context, turnID, toolCallID string) (active bool, promoted int, err error) {
+	var out struct {
+		Active   bool `json:"active"`
+		Promoted int  `json:"promoted"`
+	}
+	req := struct {
+		TurnID     string `json:"turnId"`
+		ToolCallID string `json:"toolCallId,omitempty"`
+	}{turnID, toolCallID}
+	if err := c.callJSON(ctx, "/__alma_go/turn/shell/steer", req, &out); err != nil {
+		return false, 0, err
+	}
+	return out.Active, out.Promoted, nil
+}
+
 func nonNilStrings(v []string) []string {
 	if v == nil {
 		return []string{}

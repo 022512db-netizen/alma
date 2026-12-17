@@ -21,6 +21,10 @@ func TestTurnToolShellBytes(t *testing.T) {
 			_, _ = w.Write([]byte(`{"closed":true}`))
 			return
 		}
+		if r.URL.Path == "/__alma_go/turn/shell/steer" {
+			_, _ = w.Write([]byte(`{"active":true,"promoted":1}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"output":{"ok":1}}`))
 	}))
 	defer srv.Close()
@@ -39,6 +43,10 @@ func TestTurnToolShellBytes(t *testing.T) {
 	if _, err := c.TurnTool(ctx, TurnToolRequest{TurnID: "g1", ToolCallID: "c", ToolName: "Echo", Input: json.RawMessage(`{"a":1}`), Shell: full}); err != nil {
 		t.Fatal(err)
 	}
+	active, promoted, err := c.TurnShellSteer(ctx, "g1", "c")
+	if err != nil || !active || promoted != 1 {
+		t.Fatalf("steer: active=%v promoted=%d err=%v", active, promoted, err)
+	}
 	closed, err := c.TurnShellClose(ctx, "g1", true)
 	if err != nil || !closed {
 		t.Fatalf("close: %v %v", closed, err)
@@ -46,6 +54,7 @@ func TestTurnToolShellBytes(t *testing.T) {
 	want := []string{
 		`/__alma_go/turn/tool {"turnId":"g1","toolCallId":"c","toolName":"Echo","input":{},"shell":{"threadId":"t1","model":"p:m","effectiveSkillIds":[],"skillRequiredTools":[],"effectiveToolKeys":[],"activeTools":null,"workspacePath":null,"workspaceHostId":null,"messageStorageId":"t1--g","tools":["Echo"]}}`,
 		`/__alma_go/turn/tool {"turnId":"g1","toolCallId":"c","toolName":"Echo","input":{"a":1},"shell":{"threadId":"t1","model":"p:m","toolKeys":["Read"],"effectiveSkillIds":["s"],"skillRequiredTools":["Bash"],"effectiveToolKeys":["Read"],"activeTools":[],"workspacePath":"/w","workspaceHostId":null,"source":"telegram","messageStorageId":"t1--g","userMessageId":"u","visionInput":false}}`,
+		`/__alma_go/turn/shell/steer {"turnId":"g1","toolCallId":"c"}`,
 		`/__alma_go/turn/shell/close {"turnId":"g1","aborted":true}`,
 	}
 	for i := range want {

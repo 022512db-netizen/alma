@@ -5082,7 +5082,9 @@ export class APIServer {
             promoteForegroundTasks(threadId);
             acpSessionManager.cancelForSteer(threadId);
         });
-        setPendingSteerProbe(threadId => (this.pendingSteeringMessages.get(threadId)?.length ?? 0) > 0);
+        setPendingSteerProbe(
+            threadId => (this.pendingSteeringMessages.get(threadId)?.length ?? 0) > 0 || Boolean(this.goTurnBridge?.hasSteeredShell(threadId))
+        );
         // Bridge sleep cycle progress to memory WS clients so the Settings UI
         // can render live status. Reuses the existing memorySyncClients pool.
         memorySleepService.setProgressCallback(({ type, data }) => {
@@ -19686,6 +19688,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     if (model) releaseModelContext(model);
                 };
             },
+            onShellSteer: threadId => acpSessionManager.cancelForSteer(threadId),
             closeToolContext: threadId => this.closeGenerationContext(threadId),
             genFrames: true,
             // Lifecycle endgame F3: Go deletes a Go turn's generation at its end.

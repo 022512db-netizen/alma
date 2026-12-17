@@ -871,6 +871,7 @@ describe('GoTurnBridge', () => {
             '/__alma_go/turn/prepare',
             '/__alma_go/turn/tool',
             '/__alma_go/turn/shell/close',
+            '/__alma_go/turn/shell/steer',
             '/__alma_go/turn/bash',
             '/__alma_go/turn/task',
             '/__alma_go/turn/task-run',
@@ -2872,6 +2873,71 @@ describe('GoTurnBridge tool shell (G7 step 4)', () => {
         await expect(outcome).resolves.toEqual({ promoted: true, timedOut: true });
         finishTool();
         await pendingTool;
+    });
+
+    it('shellSteer promotes active foreground task and exposes hasSteeredShell only while call runs (Discord: SongRenShuo)', async () => {
+        const { runPromotable, setPendingSteerProbe } = await import('./tools/foregroundTaskPromotion');
+        const steerCallbacks: string[] = [];
+        let markStarted!: () => void;
+        const toolStarted = new Promise<void>(resolve => {
+            markStarted = resolve;
+        });
+        let finishTool!: () => void;
+        const h = makeHarness({
+            onShellSteer: threadId => steerCallbacks.push(threadId),
+            toolShell: async req => ({
+                turn: makeTurn(req.threadId),
+                attempt: { sentImages: false, messageStorageId: req.messageStorageId, retryReplacementStorageId: null, activeProviderId: 'p1', goDriven: true },
+                prepared: makePrepared(
+                    echoTools(
+                        () =>
+                            new Promise(resolve => {
+                                markStarted();
+                                finishTool = () => resolve('ok');
+                            })
+                    )
+                ),
+            }),
+        });
+        setPendingSteerProbe(threadId => h.bridge.hasSteeredShell(threadId));
+        try {
+            const pendingTool = h.bridge.tool({ turnId: 'g-steer', toolCallId: 'c-steer', toolName: 'Echo', input: { text: 'a' }, shell: { ...shellReq, threadId: 'th-shell-steer' } });
+            await toolStarted;
+
+            // Unknown toolCallId returns active: false without setting hasSteeredShell.
+            expect(await h.bridge.shellSteer({ turnId: 'g-steer', toolCallId: 'other' })).toEqual({ status: 200, body: { active: false, promoted: 0 } });
+            expect(h.bridge.hasSteeredShell('th-shell-steer')).toBe(false);
+
+            let promoted1 = false;
+            const out1 = runPromotable('th-shell-steer', 'task-s1', new Promise<string>(() => {}), () => {
+                promoted1 = true;
+                return true;
+            });
+            await Promise.resolve();
+
+            expect(await h.bridge.shellSteer({ turnId: 'g-steer', toolCallId: 'c-steer' })).toEqual({ status: 200, body: { active: true, promoted: 1 } });
+            expect(promoted1).toBe(true);
+            expect(steerCallbacks).toEqual(['th-shell-steer']);
+            expect(h.bridge.hasSteeredShell('th-shell-steer')).toBe(true);
+            await expect(out1).resolves.toEqual({ promoted: true });
+
+            // A foreground task registered right after shellSteer while the call is still active is also promoted via the probe.
+            let promoted2 = false;
+            const out2 = runPromotable('th-shell-steer', 'task-s2', new Promise<string>(() => {}), () => {
+                promoted2 = true;
+                return true;
+            });
+            await expect(out2).resolves.toEqual({ promoted: true });
+            expect(promoted2).toBe(true);
+
+            // Once the steered tool call completes, hasSteeredShell resets so a later step's Task is not falsely promoted.
+            finishTool();
+            await pendingTool;
+            expect(h.bridge.hasSteeredShell('th-shell-steer')).toBe(false);
+        } finally {
+            setPendingSteerProbe(null);
+            await h.bridge.shellClose({ turnId: 'g-steer', aborted: false });
+        }
     });
 
     it('finish with tool_execution_timeout promotes foreground tasks and aborts controller with timeout reason', async () => {

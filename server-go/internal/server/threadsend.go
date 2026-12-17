@@ -149,21 +149,29 @@ func readThreadSendRow(ctx context.Context, db *sql.DB, id string) (*threadSendR
 	return t, true
 }
 
-// threadSendIdle is the route while Node is idle.
+// threadSendIdle is the route while Node is idle, and also steers a live
+// Node-less Go turn after Node wakes up (e.g. for a tool shell; Node has no
+// activeGenerations entry for a Node-less turn and would return 409, Discord: SongRenShuo).
 func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
 	db := s.DB()
-	if !s.idleFor("THREADSEND") || db == nil || s.Threads == nil || s.Threads.Gen() == nil {
+	if db == nil || s.Threads == nil || s.Threads.Gen() == nil {
+		return httpx.ErrDefer
+	}
+	threadID := router.Param(r, "threadId")
+	steerOnly := !s.idleFor("THREADSEND")
+	if steerOnly && !s.Threads.HasNodeLessTurn(threadID) {
 		return httpx.ErrDefer
 	}
 	ctx := r.Context()
-	if dir, ok := pluginspath.Dir(); !ok || !plugins.ReadSet(ctx, db, dir).NoProviders() {
-		return httpx.ErrDefer
+	if !steerOnly {
+		if dir, ok := pluginspath.Dir(); !ok || !plugins.ReadSet(ctx, db, dir).NoProviders() {
+			return httpx.ErrDefer
+		}
 	}
 	body, ok := pipBody(r, b, over)
 	if !ok {
 		return httpx.ErrDefer
 	}
-	threadID := router.Param(r, "threadId")
 	in, status, msg := parseThreadSend(body, threadID)
 	if status != 0 {
 		httpx.Error(w, r, status, msg)
@@ -233,6 +241,9 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 			httpx.Error(w, r, http.StatusConflict, "Thread is busy")
 			return nil
 		}
+		return httpx.ErrDefer
+	}
+	if steerOnly {
 		return httpx.ErrDefer
 	}
 

@@ -38,6 +38,12 @@ func (s *Service) nodeLessTurn(turnID string) bool {
 	return ok && nl.NodeLess(turnID)
 }
 
+// HasNodeLessTurn reports whether threadID currently runs a Node-less Go turn.
+func (s *Service) HasNodeLessTurn(threadID string) bool {
+	turnID := s.goTurnOf(threadID)
+	return turnID != "" && s.nodeLessTurn(turnID)
+}
+
 // serveStopLocal is serveStop for a Node-less turn; release opens the
 // turn's stop gate. false: the turn was aborted already (the watchdog, an
 // earlier stop): nothing was done but the release.

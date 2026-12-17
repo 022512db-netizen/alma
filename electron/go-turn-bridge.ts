@@ -380,6 +380,8 @@ export interface GoTurnHost {
         prepared: PreparedTurnRequest,
         hooks: { onApprovalDecision: (toolCallId: string, decision: Record<string, unknown>) => void; onActivity?: () => void }
     ): () => void;
+    /** Called when a steer arrives on a Node-less Go turn while its tool shell has an active tool call. */
+    onShellSteer?(threadId: string): void;
     /**
      * Lifecycle endgame F2: the bridge socket handles Go's gen abort / settle
      * frames (genFrame), so a Go turn's stop or supersede needs no
@@ -553,6 +555,10 @@ interface ToolShell {
     lastActivityAt: number;
     /** G31: lets go of the tool contexts the first tool opened (host.openShellContext). */
     release: (() => void) | null;
+    /** Tool calls currently executing on this shell (keyed by toolCallId). */
+    activeCalls: Set<string>;
+    /** Active tool calls that have received a steer promotion notice from Go. */
+    steeredCalls: Set<string>;
 }
 
 /** What /turn/tool runs a tool against: a bridged turn or a shell. */
@@ -1615,7 +1621,7 @@ export class GoTurnBridge {
     sessionOf(body: unknown): string | undefined {
         if (!isRecord(body)) return undefined;
         if (typeof body.threadId === 'string' && body.threadId) return body.threadId;
-        return typeof body.turnId === 'string' ? this.turns.get(body.turnId)?.turn.threadId : undefined;
+        return typeof body.turnId === 'string' ? (this.turns.get(body.turnId)?.turn.threadId ?? this.liveShells.get(body.turnId)?.turn.threadId) : undefined;
     }
 
     async tool(body: unknown): Promise<BridgeResponse> {
@@ -1652,7 +1658,13 @@ export class GoTurnBridge {
         if (shell.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
         const touch = () => this.touchShell(shell);
         touch();
-        return this.execTool(shell, call, touch, () => this.openShellContext(shell));
+        shell.activeCalls.add(call.toolCallId);
+        try {
+            return await this.execTool(shell, call, touch, () => this.openShellContext(shell));
+        } finally {
+            shell.activeCalls.delete(call.toolCallId);
+            shell.steeredCalls.delete(call.toolCallId);
+        }
     }
 
     /**
@@ -1704,6 +1716,8 @@ export class GoTurnBridge {
             timer: null,
             lastActivityAt: 0,
             release: null,
+            activeCalls: new Set(),
+            steeredCalls: new Set(),
         };
         this.liveShells.set(id, shell);
         const names = Object.keys(built.prepared.selectedTools ?? {});
@@ -1749,6 +1763,35 @@ export class GoTurnBridge {
         }
     }
 
+    /** True when a live Node-less Go turn's tool shell has an active steered tool call. */
+    hasSteeredShell(threadId: string): boolean {
+        if (!threadId) return false;
+        for (const shell of this.liveShells.values()) {
+            if (shell.turn.threadId === threadId && !shell.aborted && shell.steeredCalls.size > 0) return true;
+        }
+        return false;
+    }
+
+    /**
+     * /turn/shell/steer {turnId, toolCallId?} — a steer landed on a Node-less Go
+     * turn while a tool call executes on Node's tool shell (Discord: SongRenShuo).
+     * Promotes foreground waits (Task, Bash, etc.) to the background and marks
+     * toolCallId steered until it finishes so promoters registered just after
+     * this call (or hasPendingSteer) also see it.
+     */
+    async shellSteer(body: unknown): Promise<BridgeResponse> {
+        if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
+        const toolCallId = typeof body.toolCallId === 'string' ? body.toolCallId : '';
+        const shellP = this.shells.get(body.turnId);
+        const shell = shellP ? await shellP : null;
+        if (!shell || shell.aborted) return { status: 200, body: { active: false, promoted: 0 } };
+        const active = toolCallId ? shell.activeCalls.has(toolCallId) : shell.activeCalls.size > 0;
+        if (toolCallId && active) shell.steeredCalls.add(toolCallId);
+        if (active) this.host.onShellSteer?.(shell.turn.threadId);
+        const promoted = promoteForegroundTasks(shell.turn.threadId, 'steer').length;
+        return { status: 200, body: { active, promoted } };
+    }
+
     /** G7 step 4: /turn/shell/close {turnId, aborted?} — the Go-entered turn ended (an abort stops its running tools). */
     async shellClose(body: unknown): Promise<BridgeResponse> {
         if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
@@ -1773,6 +1816,8 @@ export class GoTurnBridge {
             // background so TaskOutput can await it and completion notifies the thread.
             promoteForegroundTasks(shell.turn.threadId, 'timeout');
         }
+        shell.activeCalls.clear();
+        shell.steeredCalls.clear();
         shell.release?.();
         shell.release = null;
         console.log(`[GoTurn] turn ${id}: tool shell dropped (${why})`);
@@ -3559,6 +3604,7 @@ export function registerGoTurnBridgeRoutes(app: RouteApp, bridge: GoTurnBridge, 
     route('/__alma_go/turn/prepare', body => bridge.prepare(body));
     route('/__alma_go/turn/tool', body => bridge.tool(body));
     route('/__alma_go/turn/shell/close', body => bridge.shellClose(body));
+    route('/__alma_go/turn/shell/steer', body => bridge.shellSteer(body));
     route('/__alma_go/turn/bash', body => bridge.bash(body));
     route('/__alma_go/turn/task', body => bridge.task(body));
     route('/__alma_go/turn/task-run', body => bridge.taskRun(body));

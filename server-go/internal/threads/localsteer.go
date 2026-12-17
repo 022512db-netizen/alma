@@ -80,7 +80,11 @@ func (s *Service) localSteer(msg []byte) bool {
 	if keyed {
 		s.sends.claimEnded(cid, "steer")
 	}
-	log.Printf("[genctl] thread %s: steer of Node-less turn %s served in Go (row and queue), Node not woken", f.Data.ThreadID, turnID)
+	if s.upEver.Load() {
+		log.Printf("[genctl] thread %s: steer of Node-less turn %s served in Go (row and queue)", f.Data.ThreadID, turnID)
+	} else {
+		log.Printf("[genctl] thread %s: steer of Node-less turn %s served in Go (row and queue), Node not woken", f.Data.ThreadID, turnID)
+	}
 	return true
 }
 
@@ -151,16 +155,21 @@ func (s *Service) localFollowUp(threadID string) {
 // turn between its end and its follow-up), Node's 409. served = false and
 // live = true: Go does not serve it (the caller goes to Node).
 func (s *Service) SteerSend(frame []byte) (served, live bool) {
-	if s.ctl == nil || !s.local() {
+	if s.ctl == nil {
 		return false, true
 	}
 	kind, f := controlOf(frame, "")
 	if kind != "steer" {
 		return false, true
 	}
-	turnID := s.goTurnOf(f.Data.ThreadID)
-	if turnID == "" || !s.nodeLessTurn(turnID) {
-		return false, false
+	// A Node-less turn remains owned by Go even after Node wakes up (e.g. for
+	// a tool shell); Node has no activeGenerations entry for it and would 409
+	// (Discord: SongRenShuo).
+	if turnID := s.goTurnOf(f.Data.ThreadID); turnID != "" && s.nodeLessTurn(turnID) {
+		return s.localSteer(frame), true
 	}
-	return s.localSteer(frame), true
+	if !s.local() {
+		return false, true
+	}
+	return false, false
 }
