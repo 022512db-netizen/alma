@@ -1266,18 +1266,21 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		a.sbPinnedNavRow(c, p, t)
 		return
 	}
+	sideActive := !active && a.ux34IsOpenSide(id)
 	row := ui.ButtonBase(c.Key("pin"+id)).MinHeight(44.8).Radius(8.125).Border(1, ui.Color{}).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center).Gap(6.5).Label(sbTitle(t))
 	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
 	hovered := row.Hovered()
 	switch {
 	case active:
 		row.Background(p.Muted.Alpha(0.6))
+	case sideActive:
+		sbSideOnLook(row, p)
 	case hovered:
 		row.Background(p.Muted.Alpha(0.5))
 	}
 	row.Transition(colorFade(rowDuration))
 	fg := p.SidebarForeground.Alpha(0.8)
-	if active {
+	if active || sideActive {
 		fg = p.Foreground
 	}
 	row.Children(func() {
@@ -1307,15 +1310,19 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	active := a.current == id
+	sideActive := !active && a.ux34IsOpenSide(id)
 	row := ui.ButtonBase(c.Key("pin" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(sbTitle(t))
 	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
 	hovered := row.Hovered()
-	if active {
+	switch {
+	case active:
 		row.Background(mgNavHl(p))
+	case sideActive:
+		sbSideOnLook(row, p)
 	}
 	row.Transition(colorFade(rowDuration))
 	fg := mgCtlFg(p)
-	if active || hovered && !a.sbLampOn(c) {
+	if active || sideActive || hovered && !a.sbLampOn(c) {
 		fg = p.Foreground
 	}
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
@@ -1324,8 +1331,8 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		var pin sbInk // sb_marks.go: a click unpins
 		pin, unpinned = sbMarkButton(c, "sb-unpin", sbIPin, 12, p.MutedForeground.Alpha(0.8), p.Foreground, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"))
 		tt := ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
-			FontWeight(sbRowWeight(active)).TextColor(fg)
-		lit := a.sbLamp(c, p, row, tt, id, fg, active) // sidebar_lamp.go: the pin and the pen take the light too
+			FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
+		lit := a.sbLamp(c, p, row, tt, id, fg, active || sideActive) // sidebar_lamp.go: the pin and the pen take the light too
 		lit.lightAll(pin)
 		a.gwcRedact(tt, fg, gwcBar)
 		lit.lightAll(a.sbDraftPen(c, p, id, 12))
@@ -1586,7 +1593,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 				}
 			}
 			if it.inTG {
-				wrap := ui.Column(c.Key("ptg-row:" + t.ID)).Shrink(0).Padding(0, 0, 0, hdsKidIndent)
+				wrap := ui.Column(c.Key("ptg-row:"+t.ID)).Shrink(0).Padding(0, 0, 0, hdsKidIndent)
 				if it.tg != nil {
 					a.sbGroupDropTarget(p, wrap, *it.tg)
 				}
@@ -1957,6 +1964,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	title := sbTitle(t)
 	renaming := a.renaming == id
 	active := a.current == id
+	sideActive := !active && a.ux34IsOpenSide(id)
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
 	row := ui.ButtonBase(c.Key("row")).Label(title)
 	if w3On() {
@@ -1982,6 +1990,8 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	case active && !glide:
 		row.Background(mgNavHl(p))
 	case active:
+	case sideActive:
+		sbSideOnLook(row, p)
 	case w3On() && (hovered || menuOpen):
 		row.Background(sbHoverFill(p))
 	case menuOpen:
@@ -1995,7 +2005,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			fg = p.Foreground
 		}
 	}
-	if active {
+	if active || sideActive {
 		fg = p.Foreground
 	}
 	fg = w3SideRow(c, row, active, fg) // w3_retro.go
@@ -2034,8 +2044,8 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 					a.sbRenameInput(c, p, id, title, fg)
 				} else {
 					tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
-						FontWeight(sbRowWeight(active)).TextColor(fg)
-					lit = a.sbLamp(c, p, row, tt, id, fg, active || menuOpen) // sidebar_lamp.go
+						FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
+					lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
 					lit.lightAll(star)
 					a.gwcRedact(tt, fg, gwcBar)
 					lit.lightAll(a.sbDraftPen(c, p, id, 12))
@@ -2058,7 +2068,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			})
 			if it.sub != "" && w3On() {
 				ui.Text(c, it.sub).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(sbProjSubFs).LineHeight(sbProjSubLh/sbProjSubFs).FontWeight(z6rActiveWeight(active)).TextColor(p.MutedForeground.Alpha(0.8)).
+					FontSize(sbProjSubFs).LineHeight(sbProjSubLh/sbProjSubFs).FontWeight(z6rActiveWeight(active || sideActive)).TextColor(p.MutedForeground.Alpha(0.8)).
 					Tooltip(it.tip).Margin(1, 0, 0, 0)
 			}
 			a.sbPartnerLine(c, p, id, x, 13)

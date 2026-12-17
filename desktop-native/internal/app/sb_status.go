@@ -212,15 +212,18 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 	row := ui.ButtonBase(c.Key("st" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(sbTitle(t))
 	hovered := row.Hovered()
 	active := a.current == id
+	sideActive := !active && a.ux34IsOpenSide(id)
 	switch {
 	case active:
 		row.Background(mgNavHl(p))
+	case sideActive:
+		sbSideOnLook(row, p)
 	case hovered:
 		row.Background(sbHoverFill(p).Alpha(0.6))
 	}
 	row.Transition(colorFade(rowDuration))
 	fg := mgCtlFg(p)
-	if hovered || active {
+	if hovered || active || sideActive {
 		fg = p.Foreground
 	}
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)

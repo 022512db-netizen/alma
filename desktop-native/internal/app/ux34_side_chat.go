@@ -76,9 +76,9 @@ const ux34Key = "alma:side-chats"
 
 var (
 	ux34Sides  map[string]*ux34Side
-	ux34Prompt = map[string]string{} // a /side question waiting for its thread to load
-	ux34Quote  = map[string]string{} // legacy pending quote text (kept for tests/cleanup)
-	ux34Busy   = map[string]bool{}   // a main thread creating a side chat, or a side chat being brought back
+	ux34Prompt = map[string]string{}                                  // a /side question waiting for its thread to load
+	ux34Quote  = map[string]string{}                                  // legacy pending quote text (kept for tests/cleanup)
+	ux34Busy   = map[string]bool{}                                    // a main thread creating a side chat, or a side chat being brought back
 	ux34SideRE = regexp.MustCompile(`(?i)^\s*/(?:side|btw)(?:\s+|$)`) // /btw as in Claude Code (Discord: xiaoyumuxi)
 )
 
@@ -242,6 +242,22 @@ func (a *App) ux34ActiveKey(parentID string) string {
 		return id
 	}
 	return ux34DraftKey(parentID)
+}
+
+// ux34IsOpenSide reports whether id is the side chat currently open in the
+// right-dock Side chat tab beside the active thread, without allocating
+// artState if the dock has never been opened.
+func (a *App) ux34IsOpenSide(id string) bool {
+	if id == "" || a.current == "" || a.artHdMode() || a.cv.page != "" {
+		return false
+	}
+	artStatesMu.Lock()
+	s := artStates[a]
+	artStatesMu.Unlock()
+	if s == nil || !s.open || s.sideChatHidden || s.tab != artTabSideChat {
+		return false
+	}
+	return s.side.active[a.current] == id && ux34Of(id) != nil
 }
 
 func (a *App) ux34SetActiveSide(parentID, sideID string) {

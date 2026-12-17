@@ -50,6 +50,18 @@ func sbOnLook(row ui.Element, p *theme.Palette) {
 	row.Shadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, 0.07))
 }
 
+// sbSideOnLook marks the side chat row currently open in the right-dock Side
+// chat tab while its parent stays active in the main pane (Discord: 南京最清纯).
+// A monochrome tint plus hairline ring keeps it visibly selected and distinct
+// from the parent row without competing for the list's single sliding pill.
+func sbSideOnLook(row ui.Element, p *theme.Palette) {
+	if p.Dark {
+		row.Background(p.Foreground.Alpha(0.06)).Shadow(0, 0, 0, 1, p.Foreground.Alpha(0.14))
+		return
+	}
+	row.Background(p.Foreground.Alpha(0.05)).Shadow(0, 0, 0, 1, p.Foreground.Alpha(0.11))
+}
+
 // sbHoverFill is a sidebar row under the pointer: --pill on --bg.
 func sbHoverFill(p *theme.Palette) ui.Color { return p.Muted }
 

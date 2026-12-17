@@ -18,7 +18,7 @@ import (
 func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.sbMotionTick(c)
 	a.f6.inSide = false
-	a.ux3Begin()   // ⌘1–9 (ux3_jump.go)
+	a.ux3Begin()          // ⌘1–9 (ux3_jump.go)
 	if a.hdsSidebarOn() { // herdr: the agents' sidebar (hds_sidebar.go)
 		a.rcRoot().hdsSidebar(c, p, op)
 		return
@@ -266,7 +266,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 					})
 				}
 				if it.inGroup {
-					wrap := ui.Column(c.Key("tg-row:" + t.ID)).Shrink(0).Padding(0, 0, 0, hdsKidIndent)
+					wrap := ui.Column(c.Key("tg-row:"+t.ID)).Shrink(0).Padding(0, 0, 0, hdsKidIndent)
 					if grp := sbGroupOf(t); grp != nil {
 						a.sbGroupDropTarget(p, wrap, *grp)
 					}
@@ -341,6 +341,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	title := sbTitle(t)
 	renaming := a.renaming == id && !collapsed
 	active := a.current == id
+	sideActive := !collapsed && !active && a.ux34IsOpenSide(id)
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
 	var x sbExtra
 	jump := 0
@@ -387,11 +388,13 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	case active && !glide:
 		sbOnLook(row, p) // Magpie's open page: a card lifted by --seg-edge
 	case active:
+	case sideActive:
+		sbSideOnLook(row, p)
 	case menuOpen || hovered:
 		row.Background(sbHoverFill(p))
 	}
 	fg := p.SidebarForeground
-	if active {
+	if active || sideActive {
 		fg = p.SidebarAccFg
 	}
 	fg = w3SideRow(c, row, active, fg) // w3_retro.go
@@ -427,12 +430,12 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				// Grow's 0, so a narrow row shortens the project tag before
 				// the title.
 				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(fg)
-				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: sbRowWeight(active)}); w > 0 {
+					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
+				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: sbRowWeight(active || sideActive)}); w > 0 {
 					tt.Basis(w)
 				}
-				m1TitleDecorate(c, p, tt, id, title, false, false)        // m1_title.go: thinking shimmer, typewriter caret
-				lit = a.sbLamp(c, p, row, tt, id, fg, active || menuOpen) // sidebar_lamp.go
+				m1TitleDecorate(c, p, tt, id, title, false, false)                      // m1_title.go: thinking shimmer, typewriter caret
+				lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
 				lit.lightAll(marks...)
 				a.gwcRedact(tt, fg, gwcBar)
 				if !menuOpen && !(a.sb.sz.rowOpen && a.sb.sz.rowMenu == id) { // a menu over the row: no card beside it

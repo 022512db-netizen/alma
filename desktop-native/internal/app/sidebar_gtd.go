@@ -774,6 +774,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 	on := sel && a.selected[id]
 	renaming := a.renaming == id && !sel
 	active := a.current == id && !sel
+	sideActive := !active && !sel && a.ux34IsOpenSide(id)
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id && (a.sb.menu.inst == nil || a.sb.menu.inst == it.key)
 	denH, denPS, denPY, denGap := p1DenRow() // p1: ui.density (p1_density.go)
 	sbGtdRule(c, p, it)
@@ -807,12 +808,14 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		case active && !glide: // Magpie: the open one lifted white on its ring
 			sbOnLook(row, p)
 		case active:
+		case sideActive:
+			sbSideOnLook(row, p)
 		case hovered || menuOpen:
 			row.Background(sbHoverFill(p))
 		}
 		row.Transition(colorFade(hoverDuration))
 		tfg := p.SidebarForeground
-		if active {
+		if active || sideActive {
 			tfg = p.SidebarAccFg
 		}
 		row.Children(func() {
@@ -850,8 +853,8 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				a.sbRenameInput(c, p, id, title, p.Foreground)
 			} else {
 				tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(tfg)
-				lit := a.sbLamp(c, p, row, tt, id, tfg, active || on || menuOpen) // sidebar_lamp.go
+					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active || sideActive)).TextColor(tfg)
+				lit := a.sbLamp(c, p, row, tt, id, tfg, active || sideActive || on || menuOpen) // sidebar_lamp.go
 				lit.lightAll(marks...)
 				a.gwcRedact(tt, tfg, gwcBar)
 				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.sbBusy(id) || a.threadUnread(id)) {
