@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -369,13 +370,17 @@ func TestHdcUsageLimitSwitchModelContinuesAndNormalSwitchDoesNot(t *testing.T) {
 }
 
 func TestHdcFormatLocalTargetMultiDay(t *testing.T) {
+	prevLang := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prevLang)
+
 	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.Local)
 	sameDay := time.Date(2026, 12, 15, 15, 6, 0, 0, time.Local)
 	if got := hdcFormatLocalTarget(sameDay.UnixMilli(), now); got != "3:06 PM" {
 		t.Fatalf("same-day format = %q, want 3:06 PM", got)
 	}
 	later := time.Date(2026, 12, 19, 12, 1, 0, 0, time.Local)
-	if got := hdcFormatLocalTarget(later.UnixMilli(), now); got != "Dec 19 12:01 PM" {
-		t.Fatalf("multi-day format = %q, want Dec 19 12:01 PM", got)
+	if got := hdcFormatLocalTarget(later.UnixMilli(), now); got != "Dec 19, 12:01 PM" {
+		t.Fatalf("multi-day format = %q, want Dec 19, 12:01 PM", got)
 	}
 }
