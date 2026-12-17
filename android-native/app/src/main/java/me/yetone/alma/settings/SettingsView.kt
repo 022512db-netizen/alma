@@ -306,7 +306,11 @@ private fun SettingsRoot(
             if (app.bots.supported) {
                 IosSection(header = "Personal Bots & Rooms") {
                     val pending = app.bots.pendingProposals.size
-                    val subtitle = if (pending > 0) "$pending new" else "${app.bots.bots.size} bots · ${app.bots.rooms.size} rooms"
+                    val subtitle = if (pending > 0) {
+                        if (L10n.chinese) "$pending 个新提案" else "$pending new"
+                    } else {
+                        "${app.bots.bots.size} bots · ${app.bots.rooms.size} rooms"
+                    }
                     IosRow(onClick = { push(SettingsPage.BOTS) }, separator = false) {
                         Sym("person.2", 17.dp, Theme.accent)
                         Spacer(Modifier.width(10.dp))

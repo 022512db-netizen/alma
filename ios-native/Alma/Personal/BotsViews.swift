@@ -10,6 +10,64 @@ private func botColor(_ hex: String?) -> Color {
     return Theme.accent
 }
 
+private func botTr(_ key: String) -> String {
+    String(localized: String.LocalizationValue(key))
+}
+
+private func botPlatformLabel(_ platform: String) -> String {
+    switch platform {
+    case "telegram": "Telegram"
+    case "discord": "Discord"
+    case "feishu": botTr("Feishu")
+    case "lark": "Lark"
+    case "weixin": botTr("WeChat")
+    case "team": botTr("Team")
+    default: platform
+    }
+}
+
+private func botTargetKindLabel(_ kind: String) -> String {
+    switch kind {
+    case "team_channel": botTr("Team Channel")
+    case "external_group": botTr("External Group")
+    default: kind
+    }
+}
+
+private func botRoleLabel(_ role: String) -> String {
+    switch role {
+    case "lead": botTr("Lead")
+    case "reviewer": botTr("Reviewer")
+    case "member": botTr("Member")
+    default: role
+    }
+}
+
+private func botGoalStatusLabel(_ status: String) -> String {
+    switch status {
+    case "planning": botTr("Planning")
+    case "awaiting_plan_ok": botTr("Awaiting approval")
+    case "executing": botTr("Executing")
+    case "review": botTr("In review")
+    case "done": botTr("Done")
+    case "cancelled": botTr("Cancelled")
+    default: status.replacingOccurrences(of: "_", with: " ")
+    }
+}
+
+private func botTaskStatusLabel(_ status: String) -> String {
+    switch status {
+    case "todo": botTr("To do")
+    case "running": botTr("Running")
+    case "waiting_approval": botTr("Waiting approval")
+    case "review": botTr("In review")
+    case "done": botTr("Done")
+    case "failed": botTr("Failed")
+    case "blocked": botTr("Blocked")
+    default: status.replacingOccurrences(of: "_", with: " ")
+    }
+}
+
 struct BotAvatarCircle: View {
     let text: String
     let colorHex: String?
@@ -98,14 +156,14 @@ struct BotRoomBannerView: View {
                         Button {
                             updateRoom(["mode": .string(m)])
                         } label: {
-                            Label(modeLabel(m), systemImage: room.mode == m ? "checkmark" : "circle")
+                            Label(LocalizedStringKey(modeLabel(m)), systemImage: room.mode == m ? "checkmark" : "circle")
                         }
                     }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "person.3.fill")
                             .font(.caption2)
-                        Text(room.modeLabel)
+                        Text(LocalizedStringKey(room.modeLabel))
                             .font(.caption.weight(.semibold))
                         Image(systemName: "chevron.down")
                             .font(.system(size: 9, weight: .semibold))
@@ -138,7 +196,7 @@ struct BotRoomBannerView: View {
                             .font(.caption2)
                         if let goal = room.activeGoal {
                             let done = goal.tasks.filter { $0.status == "done" }.count
-                            Text(goal.tasks.isEmpty ? goal.status : "\(done)/\(goal.tasks.count)")
+                            Text(goal.tasks.isEmpty ? botGoalStatusLabel(goal.status) : "\(done)/\(goal.tasks.count)")
                                 .font(.caption2.weight(.semibold).monospacedDigit())
                         } else {
                             Text("Goal")
@@ -193,7 +251,7 @@ struct BotRoomBannerView: View {
                                 .font(.caption.weight(isSpeaking ? .semibold : .medium))
                                 .foregroundStyle(isSpeaking ? tint : Theme.Text.primary)
                             if member.role == "lead" || member.role == "reviewer" {
-                                Text(member.role == "lead" ? "Lead" : "Rev")
+                                Text(member.role == "lead" ? LocalizedStringKey("Lead") : LocalizedStringKey("Rev"))
                                     .font(.system(size: 9, weight: .semibold))
                                     .foregroundStyle(Theme.Text.tertiary)
                                     .padding(.horizontal, 4)
@@ -216,7 +274,7 @@ struct BotRoomBannerView: View {
                     Image(systemName: "pause.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
-                    Text(room.pauseReason ?? "Room is paused")
+                    Text(room.pauseReason.map { $0 == "Paused by user" ? botTr("Paused by user") : $0 } ?? botTr("Room is paused"))
                         .font(.caption)
                         .foregroundStyle(Theme.Text.secondary)
                         .lineLimit(2)
@@ -267,10 +325,10 @@ struct BotRoomBannerView: View {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(goal.title.isEmpty ? "Active Goal" : goal.title)
+                            Text(goal.title.isEmpty ? botTr("Active Goal") : goal.title)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Theme.Text.primary)
-                            Text(goal.status.replacingOccurrences(of: "_", with: " "))
+                            Text(botGoalStatusLabel(goal.status))
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(statusColor(goal.status))
                                 .padding(.horizontal, 6)
@@ -338,7 +396,7 @@ struct BotRoomBannerView: View {
                                                 .font(.caption2)
                                                 .foregroundStyle(botColor(owner.color))
                                         }
-                                        Text(task.status)
+                                        Text(botTaskStatusLabel(task.status))
                                             .font(.caption2)
                                             .foregroundStyle(Theme.Text.tertiary)
                                         if let summary = task.resultSummary {
@@ -511,7 +569,7 @@ private struct RoomMembersSheet: View {
                             BotAvatarCircle(text: m.avatar ?? String(m.name.prefix(1)).uppercased(), colorHex: m.color, size: 28)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(m.name).font(.body)
-                                Text("@\(m.slug) · \(m.role)").font(.caption).foregroundStyle(.secondary)
+                                Text("@\(m.slug) · \(botRoleLabel(m.role))").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             if room.members.count > 1 {
@@ -872,7 +930,7 @@ struct BotsDirectoryView: View {
                                         .font(.body.weight(.medium))
                                         .foregroundStyle(Theme.Text.primary)
                                     let slugs = room.members.map { "@\($0.slug)" }.joined(separator: ", ")
-                                    Text("\(room.modeLabel) · \(slugs)\(room.paused ? " · Paused" : "")")
+                                    Text("\(botTr(room.modeLabel)) · \(slugs)\(room.paused ? " · \(botTr("Paused"))" : "")")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -1070,7 +1128,7 @@ struct BotDetailView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(g.targetName).font(.subheadline.weight(.medium))
-                                Text("\(g.platform) · \(g.modeLabel)").font(.caption).foregroundStyle(.secondary)
+                                Text("\(botPlatformLabel(g.platform)) · \(botTr(g.modeLabel))").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Button("Leave", role: .destructive) { leaveGroup(g.id) }
@@ -1258,7 +1316,7 @@ private struct JoinGroupSheet: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(target.targetName).foregroundStyle(Theme.Text.primary)
-                                        Text("\(target.platform) · \(target.targetKind)").font(.caption).foregroundStyle(.secondary)
+                                        Text("\(botPlatformLabel(target.platform)) · \(botTargetKindLabel(target.targetKind))").font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
                                     Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)

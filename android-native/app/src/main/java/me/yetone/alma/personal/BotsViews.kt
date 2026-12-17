@@ -34,8 +34,53 @@ import me.yetone.alma.app.AppModel
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
 
 // MARK: - Helpers
+
+private fun botPlatformLabel(platform: String): String = when (platform) {
+    "telegram" -> "Telegram"
+    "discord" -> "Discord"
+    "feishu" -> L10n.tr("Feishu")
+    "lark" -> "Lark"
+    "weixin" -> L10n.tr("WeChat")
+    "team" -> L10n.tr("Team")
+    else -> platform
+}
+
+private fun botTargetKindLabel(kind: String): String = when (kind) {
+    "team_channel" -> L10n.tr("Team Channel")
+    "external_group" -> L10n.tr("External Group")
+    else -> kind
+}
+
+private fun botRoleLabel(role: String): String = when (role) {
+    "lead" -> L10n.tr("Lead")
+    "reviewer" -> L10n.tr("Reviewer")
+    "member" -> L10n.tr("Member")
+    else -> role
+}
+
+private fun botGoalStatusLabel(status: String): String = when (status) {
+    "planning" -> L10n.tr("Planning")
+    "awaiting_plan_ok" -> L10n.tr("Awaiting approval")
+    "executing" -> L10n.tr("Executing")
+    "review" -> L10n.tr("In review")
+    "done" -> L10n.tr("Done")
+    "cancelled" -> L10n.tr("Cancelled")
+    else -> status.replace('_', ' ')
+}
+
+private fun botTaskStatusLabel(status: String): String = when (status) {
+    "todo" -> L10n.tr("To do")
+    "running" -> L10n.tr("Running")
+    "waiting_approval" -> L10n.tr("Waiting approval")
+    "review" -> L10n.tr("In review")
+    "done" -> L10n.tr("Done")
+    "failed" -> L10n.tr("Failed")
+    "blocked" -> L10n.tr("Blocked")
+    else -> status.replace('_', ' ')
+}
 
 @Composable
 private fun botColor(hexStr: String?): Color {
@@ -338,7 +383,7 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                 if (goal != null) {
                     val done = goal.tasks.count { it.status == "done" }
                     T(
-                        "${goal.title} · ${goal.status.replace('_', ' ')}${if (goal.tasks.isNotEmpty()) " ($done/${goal.tasks.size})" else ""}",
+                        "${goal.title} · ${botGoalStatusLabel(goal.status)}${if (goal.tasks.isNotEmpty()) " ($done/${goal.tasks.size})" else ""}",
                         IosFont.caption.copy(fontWeight = FontWeight.Medium),
                         Theme.Text.primary,
                         maxLines = 1,
@@ -350,7 +395,7 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
             }
 
             val metaParts = buildList {
-                if (room.paused) add("Paused")
+                if (room.paused) add(L10n.tr("Paused"))
                 add("${room.consecutiveBotTurns}/${room.maxConsecutiveTurns}t")
                 if (room.budgetUsd != null) {
                     add("${PersonalMoney.format(room.spentUsd)}/${PersonalMoney.format(room.budgetUsd)}")
@@ -439,7 +484,7 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                                     Column(Modifier.weight(1f)) {
                                         T(task.title, IosFont.caption.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 2)
                                         T(
-                                            "@${owner?.slug ?: task.ownerBotId} · ${task.status}${task.resultSummary?.let { " · $it" } ?: ""}",
+                                            "@${owner?.slug ?: task.ownerBotId} · ${botTaskStatusLabel(task.status)}${task.resultSummary?.let { " · $it" } ?: ""}",
                                             IosFont.caption2,
                                             Theme.Text.secondary,
                                             maxLines = 1,
@@ -519,7 +564,7 @@ private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 T(m.name, IosFont.body, Theme.Text.primary, maxLines = 1)
-                                T("@${m.slug} · ${m.role}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                                T("@${m.slug} · ${botRoleLabel(m.role)}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
                             }
                             if (room.members.size > 1) {
                                 PillButton("Remove", tint = Sys.red, enabled = !busy) {
@@ -1023,7 +1068,7 @@ private fun BotsDirectoryRoot(
                                     T(room.title, IosFont.body.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
                                     val slugs = room.members.joinToString(", ") { "@${it.slug}" }
                                     T(
-                                        "${room.modeLabel} · $slugs${if (room.paused) " · Paused" else ""}",
+                                        "${L10n.tr(room.modeLabel)} · $slugs${if (room.paused) " · ${L10n.tr("Paused")}" else ""}",
                                         IosFont.caption,
                                         Sys.secondaryLabel,
                                         maxLines = 1,
@@ -1238,7 +1283,7 @@ private fun BotDetailPage(
                         IosRow(separator = true) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 T(g.targetName, IosFont.subheadline.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
-                                T("${g.platform} · ${g.modeLabel}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                                T("${botPlatformLabel(g.platform)} · ${L10n.tr(g.modeLabel)}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
                             }
                             PillButton("Leave", tint = Sys.red, enabled = !busy) {
                                 val api = app.api ?: return@PillButton
@@ -1381,7 +1426,7 @@ private fun JoinGroupSheet(app: AppModel, bot: BotProfile, onJoined: () -> Unit,
                             ) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     T(target.targetName, IosFont.body, Theme.Text.primary, maxLines = 1)
-                                    T("${target.platform} · ${target.targetKind}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                                    T("${botPlatformLabel(target.platform)} · ${botTargetKindLabel(target.targetKind)}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
                                 }
                                 Sym("plus", 15.dp, Theme.accent)
                             }

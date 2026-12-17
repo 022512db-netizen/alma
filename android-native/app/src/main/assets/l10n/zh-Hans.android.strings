@@ -397,3 +397,24 @@
 
 /* Herdr scheduled send (agents/AgentsModel.kt) */
 "This computer's Alma can't schedule sends yet. Update it first." = "这台电脑上的 Alma 还不支持定时发送，请先更新。";
+
+/* Multi-bot personal agents & collaborative rooms (Android-only phrasing, personal/BotsViews.kt) */
+"+ Task" = "+ 任务";
+"Bot Identity & Rules" = "机器人身份与规则";
+"Bot not found" = "未找到机器人";
+"Decisions" = "决策记录";
+"Goal Board · Set a shared objective" = "目标看板 · 设置共同目标";
+"Mark Done" = "标记完成";
+"Optional task instructions" = "可选任务说明";
+"Product Squad" = "产品小组";
+"Room title" = "房间标题";
+"Shared Goal" = "共同目标";
+"Start Goal" = "启动目标";
+"What the bots should achieve together" = "希望机器人们共同达成的目标";
+"What this bot specializes in" = "这个机器人擅长的方向";
+"e.g. Draft release notes" = "例如：起草发布说明";
+"e.g. Launch Squad" = "例如：发布小组";
+"e.g. Research Bot" = "例如：研究助手";
+"e.g. Ship v2 landing page" = "例如：上线 v2 落地页";
+"%@ is replying…" = "%@ 正在回复…";
+"Tasks (%lld/%lld)" = "任务（%1$lld/%2$lld）";
