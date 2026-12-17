@@ -537,4 +537,26 @@ describe('LegionService: the battle', () => {
         expect(b.bases[0]).toMatchObject({ label: 'HQ', local: true, cores: 16, tools: ['go'] });
         expect(b.bases[0].slots).toBeGreaterThan(1);
     });
+
+    it('supports omp agent, rejects unknown agent/role, and pins orders.base=local over stale unit computers (Discord: jym)', async () => {
+        const u = svc.recruit({ role: 'eng', agent: 'omp', callsign: 'omega' });
+        expect(u.agent).toBe('omp');
+        expect(() => svc.recruit({ role: 'eng', agent: 'bogus' })).toThrow(/unknown agent bogus/);
+        expect(() => svc.updateUnit({ unit: 'omega', agent: 'bogus' })).toThrow(/unknown agent bogus/);
+        expect(() => svc.recruit({ role: 'wizard', agent: 'omp' })).toThrow(/unknown role wizard/);
+
+        const s = await svc.scaffold({ projectId: 'p1', template: 'light' });
+        const eng = s.slots.find(sl => sl.unit?.role !== 'cmd')!.unit!;
+        svc.updateUnit({ unit: eng.callsign, computer: { id: 'c1', label: 'RemoteBox' } });
+        const upd = svc.updateSquad({ squad: s.id, orders: { base: 'local', confirmBrief: false } });
+        expect(upd.orders.base).toBe('here');
+
+        const d = await svc.deploy({ squad: s.id, task: 'Local probe', lead: 'herdr:hc:t1', self: true });
+        expect(d.op.members!.every(m => !m.base)).toBe(true);
+
+        const p1 = svc.plan({ op: d.op.id, plan: { rounds: [{ title: 'R1', tasks: [{ callsign: eng.callsign, what: 'probe', base: 'RemoteBox' }] }] } });
+        expect(p1.op.members![0].base).toBe('RemoteBox');
+        const p2 = svc.plan({ op: d.op.id, plan: { rounds: [{ title: 'R1', tasks: [{ callsign: eng.callsign, what: 'probe', base: 'local' }] }] } });
+        expect(p2.op.members![0].base).toBeUndefined();
+    });
 });

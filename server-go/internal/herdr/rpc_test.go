@@ -94,3 +94,15 @@ func TestRPCCall(t *testing.T) {
 		t.Fatalf("bridge broke: %s", s)
 	}
 }
+
+func TestRPCNormalizesHerdrPaneRefPrefix(t *testing.T) {
+	f := &fakeRPC{found: true}
+	reg := rpcReg(f)
+	_, err := routetest.Do(t, reg, "POST", "/api/herdr/rpc", `{"method":"pane.read","params":{"pane_id":"herdr:hc:t42","source":"visible"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.hasParams || jsonx.MarshalString(f.params) != `{"pane_id":"hc:t42","source":"visible"}` {
+		t.Fatalf("params = %s, want stripped pane_id hc:t42", jsonx.MarshalString(f.params))
+	}
+}

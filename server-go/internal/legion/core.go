@@ -20,13 +20,18 @@ import (
 
 var (
 	roles        = []string{"cmd", "eng", "rev", "sco"}
-	agents       = []string{"alma", "claude", "codex", "pi", "agy"}
-	codingAgents = []string{"claude", "codex", "pi", "agy"}
+	agents       = []string{"alma", "claude", "codex", "pi", "omp", "agy"}
+	codingAgents = []string{"claude", "codex", "pi", "omp", "agy"}
 	formations   = []string{"relay", "pincer", "race", "cover"}
 	templates    = []string{"standard", "light", "assault"}
 )
 
-var agentLabels = map[string]string{"alma": "Alma", "claude": "Claude Code", "codex": "Codex", "pi": "pi", "agy": "agy"}
+var agentLabels = map[string]string{"alma": "Alma", "claude": "Claude Code", "codex": "Codex", "pi": "pi", "omp": "omp", "agy": "agy"}
+
+func isLocalBase(s string) bool {
+	t := jsonx.TrimJS(s)
+	return strings.EqualFold(t, "local") || strings.EqualFold(t, "this") || strings.EqualFold(t, "here")
+}
 var roleLabels = map[string]string{"cmd": "commander", "eng": "engineer", "rev": "reviewer", "sco": "scout"}
 var formationOf = map[string]string{"standard": "pincer", "light": "cover", "assault": "race"}
 

@@ -102,15 +102,16 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 			continue
 		}
 		base := ""
-		if m.unit.Computer == nil && m.unit.Agent != "alma" {
-			if orders.Base != "" && orders.Base != "auto" && orders.Base != "here" {
+		forceLocal := orders.Base == "here"
+		if !forceLocal && m.unit.Computer == nil && m.unit.Agent != "alma" {
+			if orders.Base != "" && orders.Base != "auto" {
 				for _, c := range computers {
-					if c.ID == orders.Base {
+					if c.ID == orders.Base || strings.EqualFold(c.Label, orders.Base) {
 						base = c.Label
 						break
 					}
 				}
-			} else if len(bases) > 1 {
+			} else if orders.Base == "auto" && len(bases) > 1 {
 				kind := ""
 				if m.slot.Area != nil {
 					for _, r := range board.Regions {
@@ -128,7 +129,11 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 				}
 			}
 		}
-		fighting = append(fighting, s.newMember(m.unit, m.slot, base))
+		mem := s.newMember(m.unit, m.slot, base)
+		if forceLocal {
+			mem.Base = ""
+		}
+		fighting = append(fighting, mem)
 	}
 	for _, m := range fighting {
 		if m.Area == "" {
@@ -1146,7 +1151,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (any, error) {
 	if m.Model != "" {
 		sb.Set("model", m.Model)
 	}
-	if m.Base != "" && m.Agent != "alma" {
+	if m.Base != "" && !isLocalBase(m.Base) && m.Agent != "alma" {
 		sb.Set("computer", m.Base)
 	}
 	if m.Agent != "alma" && x != nil {
@@ -1313,7 +1318,11 @@ func (s *Service) Plan(b *jsonx.Object) (any, error) {
 				}
 			}
 			if t.Base != "" && m.Agent != "alma" {
-				m.Base = t.Base
+				if isLocalBase(t.Base) {
+					m.Base = ""
+				} else {
+					m.Base = t.Base
+				}
 			}
 		}
 	}

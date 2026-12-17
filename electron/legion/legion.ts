@@ -11,6 +11,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {
+    AGENTS,
     applyOutcome,
     CALLSIGN_RE,
     churnByDir,
@@ -21,8 +22,10 @@ import {
     FORMATION_OF,
     isAgent,
     isFormation,
+    isLocalBase,
     isRole,
     isTemplate,
+    ROLES,
     mvpOf,
     nextCallsign,
     objectivesOf,
@@ -538,8 +541,12 @@ export class LegionService {
 
     /** A new unit; with `squad`, it joins that squad too. */
     recruit(b: Record<string, unknown>): UnitView {
-        const role = isRole(b.role) ? b.role : 'eng';
-        const agent = isAgent(b.agent) ? b.agent : role === 'cmd' ? 'alma' : 'claude';
+        const rawRole = str(b.role);
+        if (rawRole && !isRole(rawRole)) throw new LegionError(400, `unknown role ${rawRole}; supported: ${ROLES.join(', ')}`);
+        const role = rawRole && isRole(rawRole) ? rawRole : 'eng';
+        const rawAgent = str(b.agent);
+        if (rawAgent && !isAgent(rawAgent)) throw new LegionError(400, `unknown agent ${rawAgent}; supported: ${AGENTS.join(', ')}`);
+        const agent = rawAgent && isAgent(rawAgent) ? rawAgent : role === 'cmd' ? 'alma' : 'claude';
         const taken = this.store.units.map(u => u.callsign);
         let callsign = str(b.callsign)?.toLowerCase() ?? nextCallsign(taken);
         if (!CALLSIGN_RE.test(callsign)) throw new LegionError(400, 'a callsign is lowercase letters, digits and dashes');
@@ -565,8 +572,16 @@ export class LegionService {
 
     updateUnit(b: Record<string, unknown>): UnitView {
         const u = this.findUnit(b.unit);
-        if (isRole(b.role)) u.role = b.role;
-        if (isAgent(b.agent)) u.agent = b.agent;
+        const rawRole = str(b.role);
+        if (rawRole) {
+            if (!isRole(rawRole)) throw new LegionError(400, `unknown role ${rawRole}; supported: ${ROLES.join(', ')}`);
+            u.role = rawRole;
+        }
+        const rawAgent = str(b.agent);
+        if (rawAgent) {
+            if (!isAgent(rawAgent)) throw new LegionError(400, `unknown agent ${rawAgent}; supported: ${AGENTS.join(', ')}`);
+            u.agent = rawAgent;
+        }
         if (b.model !== undefined) {
             if (str(b.model)) u.model = str(b.model);
             else delete u.model;
@@ -640,9 +655,12 @@ export class LegionService {
             .filter(m => m.unit.role !== 'cmd')
             .map(m => {
                 let base: string | undefined;
-                if (!m.unit.computer && m.unit.agent !== 'alma') {
-                    if (orders.base && orders.base !== 'auto' && orders.base !== 'here') base = (scan?.computers ?? []).find(c => c.id === orders.base)?.label;
-                    else if (bases.length > 1) {
+                const forceLocal = orders.base === 'here';
+                if (!forceLocal && !m.unit.computer && m.unit.agent !== 'alma') {
+                    if (orders.base && orders.base !== 'auto') {
+                        const low = orders.base.toLowerCase();
+                        base = (scan?.computers ?? []).find(c => c.id === orders.base || c.label.toLowerCase() === low)?.label;
+                    } else if (orders.base === 'auto' && bases.length > 1) {
                         const kind = board.regions.find(r => r.dir === m.slot.area)?.kind;
                         const pick = pickBase(kind, bases, taken);
                         if (pick) {
@@ -651,7 +669,9 @@ export class LegionService {
                         }
                     }
                 }
-                return this.newMember(m.unit, m.slot, base);
+                const mem = this.newMember(m.unit, m.slot, base);
+                if (forceLocal) delete mem.base;
+                return mem;
             });
         for (const m of fighting) {
             const r = m.area !== undefined ? board.regions.find(x => x.dir === m.area) : undefined;
@@ -1179,7 +1199,7 @@ export class LegionService {
             brief,
             agent: m.agent,
             ...(m.model ? { model: m.model } : {}),
-            ...(m.base && m.agent !== 'alma' ? { computer: m.base } : {}),
+            ...(m.base && !isLocalBase(m.base) && m.agent !== 'alma' ? { computer: m.base } : {}),
             ...(m.agent !== 'alma' && s ? { cwd: s.cwd, newWorkspace: true } : {}),
             ...(s?.projectId && m.agent === 'alma' ? { projectId: s.projectId } : {}),
         });
@@ -1242,7 +1262,10 @@ export class LegionService {
                     const reg = op.board && regionFor(op.board, t.area);
                     if (reg && !reg.owner) reg.owner = t.callsign;
                 }
-                if (t.base && m.agent !== 'alma') m.base = t.base;
+                if (t.base && m.agent !== 'alma') {
+                    if (isLocalBase(t.base)) delete m.base;
+                    else m.base = t.base;
+                }
             }
         for (const m of op.members!) if (first.has(m.callsign)) m.round = first.get(m.callsign);
         const wait = !!op.scoutOnly || (s?.orders.confirmBrief ?? DEFAULT_ORDERS.confirmBrief) !== false;
@@ -1746,8 +1769,15 @@ function ordersOf(o: Record<string, unknown>): Orders {
         askOnlyForPermissions: bool(o.askOnlyForPermissions, D.askOnlyForPermissions),
         worktrees: bool(o.worktrees, D.worktrees),
         noPushMain: bool(o.noPushMain, D.noPushMain),
-        // '' is this computer's id in the bases list: kept as 'here', not auto (yetone/alma-releases#951).
-        base: typeof o.base === 'string' ? o.base.trim().slice(0, 80) || 'here' : D.base,
+        // '' / 'local' / 'this' / 'here' all mean this computer (kept as 'here', not auto: yetone/alma-releases#951, Discord: jym).
+        base:
+            typeof o.base === 'string'
+                ? (() => {
+                      const v = o.base.trim().slice(0, 80);
+                      if (!v || isLocalBase(v)) return 'here';
+                      return v.toLowerCase() === 'auto' ? 'auto' : v;
+                  })()
+                : D.base,
         maxRework: typeof o.maxRework === 'number' && o.maxRework >= 0 ? Math.min(9, Math.round(o.maxRework)) : D.maxRework,
         overBudget: one(o.overBudget, ['pause', 'ask', 'continue'] as const, D.overBudget!),
         reports: one(o.reports, ['rounds', 'all'] as const, D.reports!),

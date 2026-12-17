@@ -13,7 +13,11 @@ func TestOrdersBaseHere(t *testing.T) {
 		{`{"base":""}`, "here"},
 		{`{"base":"  "}`, "here"},
 		{`{"base":"here"}`, "here"},
+		{`{"base":"local"}`, "here"},
+		{`{"base":"LOCAL"}`, "here"},
+		{`{"base":"this"}`, "here"},
 		{`{"base":"auto"}`, "auto"},
+		{`{"base":"AUTO"}`, "auto"},
 		{`{"base":"c1"}`, "c1"},
 		{`{}`, "auto"},
 	} {

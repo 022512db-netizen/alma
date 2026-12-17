@@ -1217,3 +1217,68 @@ func TestOldOperationGetsAMap(t *testing.T) {
 		}
 	}
 }
+
+func TestRecruitAndUpdateValidateAgentAndSupportOmp(t *testing.T) {
+	r := newRig(t)
+	v, err := r.svc.Recruit(obj("role", "eng", "agent", "omp", "callsign", "omega"))
+	if err != nil {
+		t.Fatalf("recruit omp: %v", err)
+	}
+	u := js(t, v)
+	if at(u, "agent") != "omp" {
+		t.Fatalf("agent = %v, want omp", at(u, "agent"))
+	}
+	if _, err := r.svc.Recruit(obj("role", "eng", "agent", "bogus")); err == nil {
+		t.Fatal("expected error for unknown agent on recruit")
+	}
+	if _, err := r.svc.UpdateUnit(obj("unit", "omega", "agent", "bogus")); err == nil {
+		t.Fatal("expected error for unknown agent on update")
+	}
+	if _, err := r.svc.Recruit(obj("role", "wizard", "agent", "omp")); err == nil {
+		t.Fatal("expected error for unknown role on recruit")
+	}
+}
+
+func TestOrdersBaseLocalOverridesStaleUnitComputerAndPlanLocalClearsBase(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	s := r.scaffold(obj("projectId", "p1", "template", "light"))
+	// Attach a stale remote computer to a non-commander unit.
+	var engCallsign string
+	for _, sl := range list(at(s, "slots")) {
+		if at(sl, "unit.role") != "cmd" {
+			engCallsign = at(sl, "unit.callsign").(string)
+			break
+		}
+	}
+	if _, err := r.svc.UpdateUnit(obj("unit", engCallsign, "computer", obj("id", "c1", "label", "RemoteBox"))); err != nil {
+		t.Fatal(err)
+	}
+	// Pinning squad orders.base to "local" normalizes to "here" and keeps members local on deploy.
+	uv, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "orders", obj("base", "local", "confirmBrief", false)))
+	updated := must(t, uv, err)
+	if at(updated, "orders.base") != "here" {
+		t.Fatalf("orders.base = %v, want here", at(updated, "orders.base"))
+	}
+	dv, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Local probe", "lead", "herdr:hc:t1", "self", true))
+	d := must(t, dv, err)
+	opID := at(d, "op.id")
+	for _, m := range list(at(d, "op.members")) {
+		if b, _ := at(m, "base").(string); b != "" {
+			t.Fatalf("member %v got base %q despite orders.base=local", at(m, "callsign"), b)
+		}
+	}
+	// Plan setting a remote base then overriding with "local" clears m.Base cleanly.
+	plan1 := obj("rounds", arr(obj("title", "R1", "tasks", arr(obj("callsign", engCallsign, "what", "check", "base", "RemoteBox")))))
+	pv1, err := r.svc.Plan(obj("op", opID, "plan", plan1))
+	p1 := must(t, pv1, err)
+	if got, _ := at(p1, "op.members.0.base").(string); got != "RemoteBox" {
+		t.Fatalf("plan1 base = %q, want RemoteBox", got)
+	}
+	plan2 := obj("rounds", arr(obj("title", "R1", "tasks", arr(obj("callsign", engCallsign, "what", "check", "base", "local")))))
+	pv2, err := r.svc.Plan(obj("op", opID, "plan", plan2))
+	p2 := must(t, pv2, err)
+	if got, _ := at(p2, "op.members.0.base").(string); got != "" {
+		t.Fatalf("plan2 base = %q, want empty (local)", got)
+	}
+}

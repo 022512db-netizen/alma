@@ -33,6 +33,12 @@ type PaneCwd func(ctx context.Context, pane string) (cwd string, found bool, err
 
 // paneQuery is query() for routes that read req.query values with
 // String(): a bracketed key (qs makes it an object) is left to Node.
+// normalizePaneRef strips a leading "herdr:" ref prefix (as `alma legion status`
+// and `alma lead` print, e.g. "herdr:hc:t1") so callers can pass either form.
+func normalizePaneRef(p string) string {
+	return strings.TrimPrefix(p, "herdr:")
+}
+
 func paneQuery(r *http.Request) (map[string]string, bool) {
 	q, ok := query(r)
 	if !ok {
@@ -42,6 +48,9 @@ func paneQuery(r *http.Request) (map[string]string, bool) {
 		if strings.ContainsAny(k, "[]") {
 			return nil, false
 		}
+	}
+	if p, ok := q["pane"]; ok && strings.HasPrefix(p, "herdr:") {
+		q["pane"] = normalizePaneRef(p)
 	}
 	return q, true
 }

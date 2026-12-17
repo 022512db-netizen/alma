@@ -665,7 +665,7 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 	if agent == "" {
 		agent = s.defaultAgent(h.ctx)
 	}
-	pane := trimmedStr(b.Val("pane"))
+	pane := normalizePaneRef(trimmedStr(b.Val("pane")))
 	cwd := trimmedStr(b.Val("cwd"))
 	args := taskArgs(b.Val("args"))
 	effort := trimmedStr(b.Val("reasoningEffort"))
@@ -759,7 +759,7 @@ func (s *Service) follow(w http.ResponseWriter, r *http.Request, body []byte, ov
 	}
 	pane := ""
 	if p, ok := b.Val("pane").(string); ok {
-		pane = jsTrim(p)
+		pane = normalizePaneRef(jsTrim(p))
 	}
 	if pane == "" {
 		rpcError(w, r, 400, "bad_request", "expected {pane, task?, stop?, thread_id}")
@@ -932,7 +932,7 @@ func (s *Service) answer(w http.ResponseWriter, r *http.Request, body []byte, ov
 	}
 	pane := ""
 	if p, ok := b.Val("pane").(string); ok {
-		pane = jsTrim(p)
+		pane = normalizePaneRef(jsTrim(p))
 	}
 	if pane == "" {
 		rpcError(w, r, 400, "bad_request", "expected {pane, option?, text?, submit?}")

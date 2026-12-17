@@ -857,7 +857,7 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 			}
 			row("rc-agent", i18n.T("legion.unit.agent", "Agent"), func() {
 				opts := []selOpt{}
-				for _, ag := range []string{"claude", "codex", "pi", "agy", "alma"} {
+				for _, ag := range []string{"claude", "codex", "pi", "omp", "agy", "alma"} {
 					opts = append(opts, selOpt{ag, lgAgent(ag)})
 				}
 				if v, ok := netSNativeSelect(c, p, "rc-agent-sel", f.agent, opts); ok {

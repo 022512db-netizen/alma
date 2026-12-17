@@ -40,7 +40,7 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, body []byte, over 
 		}
 		pane := ""
 		if p, ok := b.Val("pane").(string); ok {
-			pane = jsTrim(p)
+			pane = normalizePaneRef(jsTrim(p))
 		}
 		raw, isStr := b.Val("name").(string)
 		name := uploadName(raw, isStr)
@@ -60,7 +60,7 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request, body []byte, over 
 	}
 	pane := ""
 	if p, ok := b.Val("pane").(string); ok {
-		pane = jsTrim(p)
+		pane = normalizePaneRef(jsTrim(p))
 	}
 	rawName, isStr := b.Val("name").(string)
 	name := uploadName(rawName, isStr)

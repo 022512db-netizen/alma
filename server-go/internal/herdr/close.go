@@ -79,7 +79,7 @@ func (s *Service) closeChat(w http.ResponseWriter, r *http.Request, body []byte,
 	}
 	pane := ""
 	if p, ok := b.Val("pane").(string); ok {
-		pane = jsTrim(p)
+		pane = normalizePaneRef(jsTrim(p))
 	}
 	if pane == "" {
 		rpcError(w, r, 400, "bad_request", "expected {pane}")

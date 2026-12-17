@@ -310,7 +310,10 @@ export class LeadService {
     }
 
     private async findComputer(q: unknown): Promise<LeadComputer | null> {
-        if (typeof q !== 'string' || !q.trim() || q === 'local' || q === 'this') return null;
+        if (typeof q !== 'string') return null;
+        const trimmed = q.trim();
+        const low = trimmed.toLowerCase();
+        if (!trimmed || low === 'local' || low === 'this' || low === 'here') return null;
         const all = await this.computers();
         const s = q.trim();
         const lower = s.toLowerCase();

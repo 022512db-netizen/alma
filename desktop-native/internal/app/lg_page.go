@@ -510,6 +510,8 @@ func lgAgent(ag string) string {
 		return "Codex"
 	case "pi":
 		return "pi"
+	case "omp":
+		return "omp"
 	case "agy":
 		return "agy"
 	}

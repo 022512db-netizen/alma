@@ -1071,12 +1071,18 @@ func (s *Service) Recruit(b *jsonx.Object) (any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	role := "eng"
-	if isRole(b.Val("role")) {
-		role = b.Val("role").(string)
+	if rv := str(b.Val("role")); rv != "" {
+		if !isRole(rv) {
+			return nil, lerr(400, "unknown role "+rv+"; supported: "+strings.Join(roles, ", "))
+		}
+		role = rv
 	}
 	agent := "claude"
-	if isAgent(b.Val("agent")) {
-		agent = b.Val("agent").(string)
+	if av := str(b.Val("agent")); av != "" {
+		if !isAgent(av) {
+			return nil, lerr(400, "unknown agent "+av+"; supported: "+strings.Join(agents, ", "))
+		}
+		agent = av
 	} else if role == "cmd" {
 		agent = "alma"
 	}
@@ -1136,11 +1142,17 @@ func (s *Service) UpdateUnit(b *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if isRole(b.Val("role")) {
-		u.Role = b.Val("role").(string)
+	if rv := str(b.Val("role")); rv != "" {
+		if !isRole(rv) {
+			return nil, lerr(400, "unknown role "+rv+"; supported: "+strings.Join(roles, ", "))
+		}
+		u.Role = rv
 	}
-	if isAgent(b.Val("agent")) {
-		u.Agent = b.Val("agent").(string)
+	if av := str(b.Val("agent")); av != "" {
+		if !isAgent(av) {
+			return nil, lerr(400, "unknown agent "+av+"; supported: "+strings.Join(agents, ", "))
+		}
+		u.Agent = av
 	}
 	if b.Has("model") {
 		u.Model = str(b.Val("model"))
@@ -1241,12 +1253,13 @@ func ordersOf(o *jsonx.Object) Orders {
 		ConfirmBrief:          boolOf("confirmBrief", D.ConfirmBrief),
 	}
 	if v, ok := o.Val("base").(string); ok {
-		// "" is how a client names this computer (its id in the bases
-		// list): kept as "here", it read back as auto and members went
-		// wherever load sent them (yetone/alma-releases#951).
+		// "" / "local" / "this" / "here" all mean this computer (kept as "here",
+		// never falling back to auto: yetone/alma-releases#951, Discord: jym).
 		out.Base = cut(jsonx.TrimJS(v), 80)
-		if out.Base == "" {
+		if out.Base == "" || isLocalBase(out.Base) {
 			out.Base = "here"
+		} else if strings.EqualFold(out.Base, "auto") {
+			out.Base = "auto"
 		}
 	}
 	if f, ok := o.Val("maxRework").(float64); ok && f >= 0 {

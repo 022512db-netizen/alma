@@ -7025,23 +7025,27 @@ The commander, during an operation (this conversation's; --op ID for another):
   spawn <callsign> "<its piece>" [--title T] [--file F|-]
                                      start a member with its agent, model and computer, linked to the operation
   scout --files N [--dir DIR]…       what the scout read
-  plan --file F|-                    the rounds and conflicts as JSON (waits for the user's go when the squad confirms briefings)
+  plan (--file F|- | --plan-json JSON | --plan-b64 B64)
+                                     the rounds and conflicts as JSON (waits for the user's go when the squad confirms briefings)
   round                              start the next round
   take <callsign> [DIR] [--tests 38/38]   an area changed and its tests pass
   report [callsign] "<one line>" [--dir DIR] [--progress 0..1] [--cost USD]   (members may omit callsign in their own session)
   ask <callsign|me> "<question>" [--option "<a>"]…   a question only the user can answer
   lesson <callsign> "<what to do differently>"     a rework; the lesson goes with the unit
-  watch                              the operation as it stands
+  watch                              the operation as it stands (shows each member's resolved @base)
   pause | resume                     hold the squad, or let it go on
   ops [--squad S]                    operations, newest first
-  recruit [--role cmd|eng|rev|sco] [--agent A] [--model M] [--callsign C] [--squad S] [--area DIR]
-  unit <callsign> [--agent A] [--model M] [--role R] [--note "<text>"]…
+  recruit [--role cmd|eng|rev|sco] [--agent alma|claude|codex|pi|omp|agy] [--model M] [--base local|ID|LABEL] [--callsign C] [--squad S] [--area DIR]
+  unit <callsign> [--agent alma|claude|codex|pi|omp|agy] [--model M] [--role R] [--base local|none|ID|LABEL] [--note "<text>"]…
   dismiss <callsign>
   objectives [--squad S] "<cmd>" [--dir DIR] …   replace the objectives (each "<cmd>" or "DIR:<cmd>")
-  orders [--squad S] [--budget USD] [--time MIN] [--worktrees on|off] [--push-main on|off] [--ask-only on|off]
+  orders [--squad S] [--base auto|local|ID|LABEL] [--budget USD] [--time MIN] [--worktrees on|off] [--push-main on|off] [--ask-only on|off]
          [--confirm-brief on|off] [--max-rework N] [--over-budget pause|ask|continue] [--on-fail continue|halt] [--reports rounds|all]
   export <callsign> > unit.json | import unit.json   take a unit to another computer
   bases [--json]                     this computer and the paired ones: load, toolchains, free slots
+Agents: alma, claude, codex, pi, omp, agy (both pi and omp launch coding sessions in Herdr).
+Bases: pass "local" (or "here"/"this") for this computer — do not pass your local hostname;
+       "auto" picks by load/toolchain; or pass a paired remote computer's id/label from \`alma legion bases\`.
 Without --squad: the squad for this folder, or the only one.`;
         if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
             console.log(usage);
@@ -7075,14 +7079,15 @@ Without --squad: the squad for this folder, or the only one.`;
         };
         const q = o => new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))).toString();
         const cap = c => c.replace(/(^|-)([a-z])/g, (_, a, b) => a + b.toUpperCase());
-        const AG = { alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', agy: 'agy' };
+        const AG = { alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', omp: 'omp', agy: 'agy' };
         const ROLE = { cmd: 'commander', eng: 'engineer', rev: 'reviewer', sco: 'scout' };
         const unitLine = u => `${cap(u.callsign).padEnd(10)} ${(ROLE[u.role] || u.role).padEnd(10)} ${(AG[u.agent] || u.agent)}${u.model ? ` · ${u.model}` : ''}${u.computer ? ` on ${u.computer.label}` : ''} — ${u.rankName}, ${u.stats.wins}/${u.stats.ops} won`;
         const squadOut = s => {
             const lines = [`${s.name}  (${s.id})  ${s.cwd}`, `formation: ${s.formation}${s.scaffold ? ` · fresh scaffold (${s.scaffold.template}; \`alma legion undo\` takes it back)` : ''}`];
             for (const x of s.slots) if (x.unit) lines.push(`  ${unitLine(x.unit)}${x.area ? `  [${x.area}]` : ''}${x.recruit ? '  new' : ''}`);
             const o = s.orders;
-            lines.push(`orders: $${o.budget} · ${o.timeLimit} min${o.askOnlyForPermissions ? ' · ask only for permissions' : ''}${o.worktrees ? ' · a worktree each' : ''}${o.noPushMain ? ' · no push to main' : ''}`);
+            const baseDisp = o.base === 'here' ? 'local' : o.base || 'auto';
+            lines.push(`orders: base ${baseDisp} · $${o.budget} · ${o.timeLimit} min${o.askOnlyForPermissions ? ' · ask only for permissions' : ''}${o.worktrees ? ' · a worktree each' : ''}${o.noPushMain ? ' · no push to main' : ''}`);
             lines.push(`objectives: ${s.objectives.length ? s.objectives.map(x => (x.dir ? `(${x.dir}) ${x.cmd}` : x.cmd)).join(' · ') : 'none'}`);
             if (s.activeOp) lines.push(`in operation ${s.activeOp.id}: ${s.activeOp.task.split('\n')[0]}  (${s.activeOp.lead})`);
             else if (s.lastOp) lines.push(`last operation: ${s.lastOp.state}${s.lastOp.mvp ? ` · MVP ${cap(s.lastOp.mvp)}` : ''}`);
@@ -7158,19 +7163,69 @@ Without --squad: the squad for this folder, or the only one.`;
                     console.log(`${op.id}  ${op.state.padEnd(6)} ${new Date(op.startedAt).toISOString().slice(0, 16).replace('T', ' ')}  ${op.task.split('\n')[0].slice(0, 80)}${op.mvp ? `  MVP ${cap(op.mvp)}` : ''}`);
             return;
         }
+        const isLocalWord = s => {
+            const t = String(s || '').trim().toLowerCase();
+            return t === 'local' || t === 'here' || t === 'this';
+        };
+        const lookupBase = async query => {
+            const { bases } = await call('GET', '/api/legion/bases');
+            const qStr = String(query || '').trim();
+            const low = qStr.toLowerCase();
+            const exact = bases.find(b => (b.id && b.id === qStr) || (b.label && b.label.toLowerCase() === low));
+            if (exact) return exact;
+            const partial = bases.filter(b => b.label && b.label.toLowerCase().includes(low));
+            if (partial.length === 1) return partial[0];
+            console.error(`Error: no base matches "${qStr}"; pass "local" for this computer, or an id/label from \`alma legion bases\`.`);
+            process.exit(1);
+        };
+        const resolveUnitComputer = async raw => {
+            if (raw === undefined) return undefined;
+            const t = raw.trim();
+            if (!t || isLocalWord(t) || t.toLowerCase() === 'none') return null;
+            const b = await lookupBase(t);
+            if (b.local || !b.id) return null;
+            return { id: b.id, label: b.label };
+        };
+        const resolveOrdersBase = async raw => {
+            if (raw === undefined) return undefined;
+            const t = raw.trim();
+            if (!t || isLocalWord(t)) return 'here';
+            if (t.toLowerCase() === 'auto') return 'auto';
+            const b = await lookupBase(t);
+            return b.local || !b.id ? 'here' : b.id;
+        };
         if (sub === 'recruit') {
-            const u = await call('POST', '/api/legion/unit/recruit', { role: flag('--role'), agent: flag('--agent'), model: flag('--model'), callsign: flag('--callsign'), squad: squadFlag(), area: flag('--area') });
+            const baseRaw = flag('--base') ?? flag('--computer');
+            const computer = await resolveUnitComputer(baseRaw);
+            const u = await call('POST', '/api/legion/unit/recruit', {
+                role: flag('--role'),
+                agent: flag('--agent'),
+                model: flag('--model'),
+                callsign: flag('--callsign'),
+                squad: squadFlag(),
+                area: flag('--area'),
+                ...(computer !== undefined ? { computer } : {}),
+            });
             console.log(json ? JSON.stringify(u, null, 2) : `Recruited ${unitLine(u)}`);
             return;
         }
         if (sub === 'unit') {
             const unit = rest.shift();
             if (!unit) {
-                console.error('Usage: alma legion unit <callsign> [--agent A] [--model M] [--role R] [--note "<text>"]…');
+                console.error('Usage: alma legion unit <callsign> [--agent A] [--model M] [--role R] [--base local|none|ID|LABEL] [--note "<text>"]…');
                 process.exit(1);
             }
             const notes = flags('--note');
-            const u = await call('POST', '/api/legion/unit/update', { unit, agent: flag('--agent'), model: flag('--model'), role: flag('--role'), ...(notes.length ? { notes } : {}) });
+            const baseRaw = flag('--base') ?? flag('--computer');
+            const computer = await resolveUnitComputer(baseRaw);
+            const u = await call('POST', '/api/legion/unit/update', {
+                unit,
+                agent: flag('--agent'),
+                model: flag('--model'),
+                role: flag('--role'),
+                ...(computer !== undefined ? { computer } : {}),
+                ...(notes.length ? { notes } : {}),
+            });
             console.log(json ? JSON.stringify(u, null, 2) : unitLine(u));
             return;
         }
@@ -7194,7 +7249,9 @@ Without --squad: the squad for this folder, or the only one.`;
             const onoff = v => (v === undefined ? undefined : v === 'on' || v === 'true' || v === 'yes');
             const num = v => (v === undefined ? undefined : Number(v));
             const pm = onoff(flag('--push-main'));
+            const base = await resolveOrdersBase(flag('--base'));
             const orders = {
+                base,
                 budget: num(flag('--budget')),
                 timeLimit: num(flag('--time')),
                 worktrees: onoff(flag('--worktrees')),
@@ -7214,7 +7271,19 @@ Without --squad: the squad for this folder, or the only one.`;
         const opFlag = () => flag('--op');
         const textArg = () => {
             const file = flag('--file');
-            if (file !== undefined) return file === '-' ? _fs.readFileSync(0, 'utf8') : _fs.readFileSync(file, 'utf8');
+            if (file !== undefined) {
+                if (file === '-') return _fs.readFileSync(0, 'utf8');
+                const resolved = _path.isAbsolute(file) ? file : _path.resolve(process.cwd(), file);
+                try {
+                    return _fs.readFileSync(resolved, 'utf8');
+                } catch (err) {
+                    const uncHint = /^\\\\/.test(process.cwd())
+                        ? ' (relative --file paths under a UNC cwd can fail; pass an absolute path, --plan-b64, or --file -)'
+                        : '';
+                    console.error(`Error: cannot read ${resolved}: ${err instanceof Error ? err.message : err}${uncHint}`);
+                    process.exit(1);
+                }
+            }
             return rest.join(' ');
         };
         const opRef = () => {
@@ -7228,7 +7297,10 @@ Without --squad: the squad for this folder, or the only one.`;
         const watchOut = v => {
             const op = v.op;
             const lines = [`${v.squad.name} · ${op.id} · ${op.phase ?? 'battle'}${op.paused ? ' · PAUSED' : ''}${op.rounds?.length ? ` · round ${op.round}/${op.rounds.length}` : ''} · $${(op.cost ?? 0).toFixed(2)}`];
-            for (const m of op.members ?? []) lines.push(`  ${cap(m.callsign).padEnd(10)} ${m.state.replace('_', ' ').padEnd(9)} ${m.n ? `#${m.n} ` : ''}${m.area ?? ''}${m.base ? ` @${m.base}` : ''} · ${Math.round((v.progress[m.callsign] ?? 0) * 100)}% · $${m.cost.toFixed(2)}`);
+            for (const m of op.members ?? []) {
+                const baseTag = m.agent === 'alma' ? '' : ` @${m.base || 'local'}`;
+                lines.push(`  ${cap(m.callsign).padEnd(10)} ${m.state.replace('_', ' ').padEnd(9)} ${m.n ? `#${m.n} ` : ''}${m.area ?? ''}${baseTag} · ${Math.round((v.progress[m.callsign] ?? 0) * 100)}% · $${m.cost.toFixed(2)}`);
+            }
             for (const a of (op.asks ?? []).filter(x => !x.answeredAt)) lines.push(`  ? ${cap(a.from)}: ${a.text.split('\n')[0]}`);
             return lines.join('\n');
         };
@@ -7253,9 +7325,14 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (sub === 'plan') {
             const r = opRef();
-            const raw = textArg().trim();
+            const planJson = flag('--plan-json');
+            const planB64 = flag('--plan-b64');
+            let raw = '';
+            if (planB64 !== undefined) raw = Buffer.from(planB64.trim(), 'base64').toString('utf8').trim();
+            else if (planJson !== undefined) raw = planJson.trim();
+            else raw = textArg().trim();
             if (!raw) {
-                console.error("Usage: alma legion plan --file - <<'EOF' {\"rounds\":[…],\"conflicts\":[…]} EOF");
+                console.error('Usage: alma legion plan (--file <path|-> | --plan-json \'<json>\' | --plan-b64 <base64>)');
                 process.exit(1);
             }
             const v = await call('POST', '/api/legion/plan', { ...r, plan: raw });
@@ -7263,6 +7340,11 @@ Without --squad: the squad for this folder, or the only one.`;
             else {
                 const e = v.op.estimate;
                 console.log(`Plan filed: ${v.op.rounds.length} rounds, ${v.op.conflicts.length} conflicts${e ? `; about ${e.minutes} min, $${e.cost.toFixed(2)}` : ''}.`);
+                for (const m of v.op.members ?? []) {
+                    if (!m.round) continue;
+                    const baseTag = m.agent === 'alma' ? '' : ` @${m.base || 'local'}`;
+                    console.log(`  ${cap(m.callsign).padEnd(10)} round ${m.round}${baseTag}${m.area ? `  [${m.area}]` : ''}`);
+                }
                 console.log(v.wait ? 'The user is reviewing the briefing. Wait for their go (it comes as a message); start nobody meanwhile.' : 'Start round 1: `alma legion round`.');
             }
             return;
@@ -7348,10 +7430,12 @@ Without --squad: the squad for this folder, or the only one.`;
             const o = await call('GET', '/api/legion/bases');
             if (json) console.log(JSON.stringify(o, null, 2));
             else
-                for (const b of o.bases)
+                for (const b of o.bases) {
+                    const key = b.local ? '[base: local]' : b.id ? `[id: ${b.id}]` : '';
                     console.log(
-                        `${(b.label + (b.local ? ' (here)' : '')).padEnd(24)} ${b.state.padEnd(8)} ${b.cores ? `${b.cores} cores · load ${Math.round((b.load ?? 0) * 100)}%` : ''}${b.memTotal ? ` · ${(b.memUsed / 2 ** 30).toFixed(0)}/${(b.memTotal / 2 ** 30).toFixed(0)} GB` : ''} · ${b.busy}/${b.slots} slots${b.tools?.length ? ` · ${b.tools.join(' ')}` : ''}`
+                        `${(b.label + (b.local ? ' (here)' : '')).padEnd(24)} ${b.state.padEnd(8)} ${key ? `${key.padEnd(16)} ` : ''}${b.cores ? `${b.cores} cores · load ${Math.round((b.load ?? 0) * 100)}%` : ''}${b.memTotal ? ` · ${(b.memUsed / 2 ** 30).toFixed(0)}/${(b.memTotal / 2 ** 30).toFixed(0)} GB` : ''} · ${b.busy}/${b.slots} slots${b.tools?.length ? ` · ${b.tools.join(' ')}` : ''}`
                     );
+                }
             return;
         }
         console.error(usage);
@@ -8224,6 +8308,8 @@ Without --squad: the squad for this folder, or the only one.`;
             rest.splice(i, 2);
             return v;
         };
+        // Strip a leading "herdr:" ref prefix (as `alma legion status`/`spawn` print) so pane ids work directly (Discord: jym).
+        const normPane = p => (typeof p === 'string' && p.startsWith('herdr:') ? p.slice(6) : p);
         const home = process.env.HOME || '';
         const short = p => (p && home && p.startsWith(home) ? '~' + p.slice(home.length) : p || '');
         // Another of the user's computers (--computer): the same calls, run by that computer's Alma.
@@ -8366,7 +8452,7 @@ Without --squad: the squad for this folder, or the only one.`;
             }
             if (action === 'set') {
                 const explicitId = flag('--id');
-                const panes = [...takeAll('--pane'), ...takeAll('-p')];
+                const panes = [...takeAll('--pane'), ...takeAll('-p')].map(normPane);
                 const tabs = [...takeAll('--tab'), ...takeAll('-t')];
                 const name = rest.shift();
                 if (!panes.length && !tabs.length && !computer) {
@@ -8401,7 +8487,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 return;
             }
             if (action === 'ungroup' || action === 'remove') {
-                const panes = [...takeAll('--pane'), ...takeAll('-p')];
+                const panes = [...takeAll('--pane'), ...takeAll('-p')].map(normPane);
                 const tabs = [...takeAll('--tab'), ...takeAll('-t')];
                 if (!panes.length && !tabs.length && !computer) {
                     const cur = herdrChatPane();
@@ -8475,7 +8561,7 @@ Without --squad: the squad for this folder, or the only one.`;
             const body = {
                 workspace: flag('--workspace') ?? flag('-w'),
                 cwd: (c => (c && computer ? short(c) : c))(flag('--cwd')), // the shell's ~ is this computer's
-                pane: flag('--pane') ?? flag('-p'),
+                pane: normPane(flag('--pane') ?? flag('-p')),
                 agent: flag('--agent'),
                 title: flag('--title'),
                 // The model the new chat's agent starts on: its own --model flag (claude, codex and pi all take it).
@@ -8545,7 +8631,7 @@ Without --squad: the squad for this folder, or the only one.`;
         // or waiting, it can't take work (send refuses), but the user can still
         // be shown where it is. Nothing is sent to it.
         if (sub === 'card' || sub === 'show') {
-            const pane = flag('--pane') ?? flag('-p') ?? rest.find(a => !a.startsWith('-'));
+            const pane = normPane(flag('--pane') ?? flag('-p') ?? rest.find(a => !a.startsWith('-')));
             if (!pane) {
                 console.error('Usage: alma herdr card --pane <pane id>   (print the chat\'s card line, for the user to tap; nothing is sent to it)');
                 process.exit(1);
@@ -8587,7 +8673,7 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         if (sub === 'answer') {
-            const pane = flag('--pane') ?? flag('-p');
+            const pane = normPane(flag('--pane') ?? flag('-p'));
             const option = flag('--option') ?? flag('-o');
             const text = flag('--text');
             const submit = rest.includes('--submit');
@@ -8627,7 +8713,7 @@ Without --squad: the squad for this folder, or the only one.`;
                     break;
                 }
             }
-            const ids = [...new Set(panes)];
+            const ids = [...new Set(panes.map(normPane))];
             if (!ids.length) {
                 console.error(
                     sub === 'archive'
@@ -8665,7 +8751,7 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         if (sub === 'close') {
-            const pane = flag('--pane') ?? flag('-p');
+            const pane = normPane(flag('--pane') ?? flag('-p'));
             if (!pane) {
                 console.error('Usage: alma herdr close --pane <pane id>   (close the chat; and its workspace, when alma herdr new opened it and nothing else is left there)');
                 process.exit(1);
@@ -8687,7 +8773,7 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         if (sub === 'follow') {
-            const pane = flag('--pane') ?? flag('-p');
+            const pane = normPane(flag('--pane') ?? flag('-p'));
             const project = flag('--project');
             const nudgeAfter = flag('--nudge-after');
             const maxNudges = flag('--max-nudges');
@@ -8720,7 +8806,7 @@ Without --squad: the squad for this folder, or the only one.`;
         // A file into a pane's folder, on the pane's computer (`--computer`, or
         // herdr's own other machines): the counterpart of `alma send file`.
         if (sub === 'put') {
-            const pane = flag('--pane') ?? flag('-p');
+            const pane = normPane(flag('--pane') ?? flag('-p'));
             const to = flag('--to');
             const file = rest.join(' ').trim();
             if (!pane || !file) {
@@ -8787,7 +8873,7 @@ Without --squad: the squad for this folder, or the only one.`;
         // A pane's terminal itself — a shell with no agent in it as well as a chat:
         // type a command (`run`), press keys (`keys`), read its screen (`read`).
         if (sub === 'run' || sub === 'keys' || sub === 'read') {
-            const pane = flag('--pane') ?? flag('-p');
+            const pane = normPane(flag('--pane') ?? flag('-p'));
             const lines = flag('--lines');
             const wait = flag('--wait');
             const noEnter = rest.includes('--no-enter');

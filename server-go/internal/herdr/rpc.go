@@ -84,6 +84,11 @@ func (s *Service) rpc(w http.ResponseWriter, r *http.Request, body []byte, over 
 		}
 		method, _ = o.Val("method").(string)
 		params, hasParams = o.Get("params")
+		if po, ok := jsonx.AsObject(params); ok {
+			if pid, ok := po.Val("pane_id").(string); ok && strings.HasPrefix(pid, "herdr:") {
+				po.Set("pane_id", normalizePaneRef(pid))
+			}
+		}
 	}
 	if method == "" {
 		rpcError(w, r, 400, "bad_request", "expected {method, params}")

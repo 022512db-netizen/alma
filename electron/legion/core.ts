@@ -7,16 +7,21 @@
 import type { Ability, Board, Conflict, Estimate, Member, Mvp, PerkOption, Round, Service } from './battle';
 
 export type Role = 'cmd' | 'eng' | 'rev' | 'sco';
-export type Agent = 'alma' | 'claude' | 'codex' | 'pi' | 'agy';
+export type Agent = 'alma' | 'claude' | 'codex' | 'pi' | 'omp' | 'agy';
 export type Formation = 'relay' | 'pincer' | 'race' | 'cover';
 export type Template = 'standard' | 'light' | 'assault';
 
 export const ROLES: Role[] = ['cmd', 'eng', 'rev', 'sco'];
-export const AGENTS: Agent[] = ['alma', 'claude', 'codex', 'pi', 'agy'];
-export const CODING_AGENTS: Agent[] = ['claude', 'codex', 'pi', 'agy'];
+export const AGENTS: Agent[] = ['alma', 'claude', 'codex', 'pi', 'omp', 'agy'];
+export const CODING_AGENTS: Agent[] = ['claude', 'codex', 'pi', 'omp', 'agy'];
 export const FORMATIONS: Formation[] = ['relay', 'pincer', 'race', 'cover'];
 export const TEMPLATES: Template[] = ['standard', 'light', 'assault'];
-export const AGENT_LABELS: Record<Agent, string> = { alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', agy: 'agy' };
+export const AGENT_LABELS: Record<Agent, string> = { alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', omp: 'omp', agy: 'agy' };
+
+export function isLocalBase(s: string): boolean {
+    const t = s.trim().toLowerCase();
+    return t === 'local' || t === 'this' || t === 'here';
+}
 export const ROLE_LABELS: Record<Role, string> = { cmd: 'commander', eng: 'engineer', rev: 'reviewer', sco: 'scout' };
 export const FORMATION_OF: Record<Template, Formation> = { standard: 'pincer', light: 'cover', assault: 'race' };
 

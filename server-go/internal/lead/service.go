@@ -599,7 +599,11 @@ func (s *Service) computers(ctx context.Context) []ComputerState {
 
 func (s *Service) findComputer(ctx context.Context, q any) (*Computer, error) {
 	qs, ok := q.(string)
-	if !ok || jsonx.TrimJS(qs) == "" || qs == "local" || qs == "this" {
+	if !ok {
+		return nil, nil
+	}
+	trimmed := jsonx.TrimJS(qs)
+	if trimmed == "" || strings.EqualFold(trimmed, "local") || strings.EqualFold(trimmed, "this") || strings.EqualFold(trimmed, "here") {
 		return nil, nil
 	}
 	all := s.computers(ctx)
