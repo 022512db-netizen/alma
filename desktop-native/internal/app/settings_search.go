@@ -216,6 +216,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-herdr-recaps", "settings.general.herdrRecaps", "Recap an agent chat when you come back to it", "recap summary agent herdr tool model 回顾 摘要 振り返り", ""},
 	{"general", "settings-general-herdr-show-perm-button", "settings.general.herdrShowPermissionButton", "Show Herdr permission mode button", "permission mode shield button hide herdr sidebar toolbar 权限 盾牌 按钮 隐藏 権限 シールド ボタン", ""},
 	{"general", "settings-general-auto-switch-sidebar", "settings.general.autoSwitchSidebar", "Auto-switch sidebar between Alma and Herdr", "auto switch sidebar jump herdr alma legion cross 自动 跳转 切换 侧边栏 军团 工兵 自動切替 サイドバー", ""},
+	{"general", "settings-general-sync-sidebar-host", "settings.general.syncSidebarHost", "Sync computer switch between Alma and Herdr", "sync computer host switch remote herdr alma independent 同步 联动 切换 电脑 主机 远程 独立 コンピュータ 同期", ""},
 	{"general", hdsAgentsAnchor, "settings.general.codingAgents", "Coding agents", "coding agents install installed detect cli claude code codex antigravity agy opencode amp 安装 检测 编程 智能体 インストール", ""},
 	{"general", hdsDefaultAgentAnchor, "settings.general.herdrDefaultAgent", "Default agent for new Herdr chats", "default agent new tab chat herdr claude code codex pi omp terminal 默认 智能体 新建 会话 聊天 デフォルト エージェント", ""},
 	{"general", "settings-general-herdr-notifications", "herdr.notify.setting", "Notify when an agent asks or finishes", "herdr notification agent notifications", ""},

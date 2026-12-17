@@ -1154,6 +1154,7 @@
             "titleInstructions": "工具模型为对话命名的方式",
             "autoResumeUsageLimit": "触发用量上限或限流后自动将对话移入延后列表，并在额度重置时自动发送继续",
             "autoSwitchSidebar": "关闭后，在 Herdr 中点击 Alma 会话（或在 Alma 中点击 Herdr 会话）仅打开对应对话，不自动跳转侧边栏",
+            "syncSidebarHost": "关闭后，Alma 与 Herdr 各自独立切换和记住选中的电脑，不再联动",
             "herdrShowPermissionButton": "在 Herdr 侧边栏列表和对话工具栏显示权限小盾牌按钮（关闭后仍可通过右键菜单切换）",
             "herdrDefaultAgent": "点击新建按钮或按 ⌘N 时直接用所选智能体新建会话（右键新建按钮仍可选择其他智能体）"
         },
@@ -1487,6 +1488,7 @@
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
             "herdrRecaps": "回到智能体对话时生成回顾",
             "autoSwitchSidebar": "点击跨侧会话时自动切换 Alma / Herdr 侧边栏",
+            "syncSidebarHost": "在 Alma 与 Herdr 之间同步切换电脑",
             "codingAgents": "编程智能体",
             "installAgent": "安装",
             "herdrEnabled": "使用 Herdr",

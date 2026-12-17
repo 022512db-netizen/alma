@@ -1261,6 +1261,7 @@
             "titleInstructions": "ツールモデルがスレッド名を付ける方法",
             "autoResumeUsageLimit": "レート制限時にチャットを自動スヌーズし、リセット後に「続ける」を自動送信します",
             "autoSwitchSidebar": "オフの場合、Herdr 側から Alma セッション（または Alma 側から Herdr セッション）を開いてもサイドバーを自動で切り替えません",
+            "syncSidebarHost": "オフの場合、Alma と Herdr で選択中のコンピュータをそれぞれ独立して保持します",
             "herdrShowPermissionButton": "Herdr サイドバーとチャットツールバーに権限シールドボタンを表示します（オフでも右クリックメニューから切替可能）",
             "herdrDefaultAgent": "新規タブのクリックや ⌘N でこのエージェントを直接起動します（右クリックで他のエージェントを選択可能）"
         },
@@ -1589,6 +1590,7 @@
             "installAgentSkills": "コーディングエージェントに Alma のスキルを入れる",
             "herdrRecaps": "エージェントのチャットに戻ったときに振り返りを表示",
             "autoSwitchSidebar": "Alma と Herdr のサイドバーを自動切替",
+            "syncSidebarHost": "Alma と Herdr でコンピュータ切替を同期",
             "codingAgents": "コーディングエージェント",
             "installAgent": "インストール",
             "herdrEnabled": "Herdr を使う",

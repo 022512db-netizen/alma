@@ -492,6 +492,7 @@ var settingsDefaults = map[string]any{
 	"general.herdrDefaultAgent":         "",   // hds_default_agent.go: ask every time by default (X: @DesperateGuts)
 	"general.almaEnabled":               true, // hds_off.go: default on
 	"general.autoSwitchSidebar":         true, // hds_merge.go: default on (Discord: 毛丁)
+	"general.syncSidebarHost":           true, // rc_host.go: default on (#603; Discord: tangcuyu)
 	"advanced.rtkEnabled":               true, // settings_rtk.go: electron/tools/rtkBridge.ts, default on
 	"screen.relockWhenPhoneLeaves":      true, // screen_relock_setting.go: electron/screen-relock.ts, default on
 }

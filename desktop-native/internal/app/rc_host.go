@@ -31,7 +31,16 @@ import (
 
 // rcSelectedKey is the computer the Alma side shows ("" or "local": this
 // one), kept across launches.
-const rcSelectedKey = "alma.chat.host"
+const (
+	rcSelectedKey  = "alma.chat.host"
+	rcSyncHostPath = "general.syncSidebarHost"
+)
+
+// rcSyncHostOn reports whether switching computers on Alma or Herdr switches
+// the other side to match (default on, #603; opt-out Discord: tangcuyu).
+func (a *App) rcSyncHostOn() bool {
+	return a.rcRoot().settingAt(rcSyncHostPath) != false
+}
 
 type rcState struct {
 	// On a remote chat: its parent (this computer's App) and the
@@ -178,7 +187,7 @@ func (a *App) rcSelect(id string) { a.rcPick(id, false) }
 // showed 这台 Mac and Herdr the mac-mini, each side with its own pick).
 func (a *App) rcFollow(id string) {
 	r := a.rcRoot()
-	if r.rc.parent != nil || !r.rc.loaded {
+	if r.rc.parent != nil || !r.rc.loaded || !r.rcSyncHostOn() {
 		return
 	}
 	if id == herdr.LocalHostID {
@@ -250,16 +259,18 @@ func (a *App) rcCommit(id string) {
 	} else {
 		artPrefSet(rcSelectedKey, id)
 	}
-	// One computer for the window: Herdr shows the one Alma does.
-	hid := id
-	if hid == "" {
-		hid = herdr.LocalHostID
-	}
-	if reg := r.hds.reg; reg != nil && reg.State().Selected != hid {
-		if h := hdsRouteHost(r.hds.lastAgents); h != "" && h != hid {
-			r.hds.lastAgents = "" // the other computer's pane
+	// One computer for the window: Herdr shows the one Alma does (unless opted out).
+	if r.rcSyncHostOn() {
+		hid := id
+		if hid == "" {
+			hid = herdr.LocalHostID
 		}
-		reg.Select(hid)
+		if reg := r.hds.reg; reg != nil && reg.State().Selected != hid {
+			if h := hdsRouteHost(r.hds.lastAgents); h != "" && h != hid {
+				r.hds.lastAgents = "" // the other computer's pane
+			}
+			reg.Select(hid)
+		}
 	}
 	if r.hdsOn() && !r.rc.stay {
 		r.navigate(r.hdsSidePath(false))
@@ -360,7 +371,7 @@ func (a *App) rcSync() {
 			a.rcCommit(id)
 		}
 	}
-	if !a.rc.aligned && a.rc.loaded && a.rc.pending == "" {
+	if !a.rc.aligned && a.rc.loaded && a.rc.pending == "" && (a.settingsTree != nil || a.client == nil || a.gd1IsClientOnly() || a.settingsLoadErr != "") {
 		if st := a.rcHosts(); st.Ready {
 			a.rc.aligned = true
 			a.rcAlign(st)
@@ -386,6 +397,9 @@ func (a *App) rcSync() {
 // rcAlign makes the remembered picks of the two sides one computer: the
 // side on screen keeps its own, the other turns to it.
 func (a *App) rcAlign(st herdr.HostsState) {
+	if !a.rcSyncHostOn() {
+		return
+	}
 	alma := a.rc.sel
 	if alma == "" {
 		alma = herdr.LocalHostID

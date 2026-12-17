@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
 func TestRcPathHelpers(t *testing.T) {
@@ -329,5 +330,59 @@ func TestRcIncognitoDefaultFollowsTheHost(t *testing.T) {
 	}
 	if !r.cmpIncognito("") {
 		t.Fatal("this computer's home changed")
+	}
+}
+
+func TestRcSyncHostToggle(t *testing.T) {
+	dir, _ := os.MkdirTemp("", "rcsync")
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(dir, "prefs.json"))
+
+	if v, ok := settingsDefaults[rcSyncHostPath]; !ok || v != true {
+		t.Fatalf("settingsDefaults[%q] = %v (ok=%v), want true", rcSyncHostPath, v, ok)
+	}
+
+	r := New()
+	r.post = func(func()) {}
+	r.rc.loaded = true
+	if !r.rcSyncHostOn() {
+		t.Fatal("rcSyncHostOn should default to true")
+	}
+
+	// Deferred startup align when settingsTree has not loaded yet.
+	r.client = api.NewClient("http://127.0.0.1:1")
+	r.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", rcFakeRemote{[]herdr.RemoteHost{{ID: "pc", Label: "mac-mini"}}}, hdsPrefs{})
+	r.hds.reg.Refresh()
+	t.Cleanup(func() { r.hds.reg.Close() })
+	const remoteID = "pc"
+	r.rcSync()
+	if r.rc.aligned {
+		t.Fatal("rcSync aligned hosts before settingsTree loaded")
+	}
+
+	// Disabled: Herdr -> Alma, Alma -> Herdr, and startup align all stay independent.
+	r.settingsTree = map[string]any{"general": map[string]any{"syncSidebarHost": false}}
+	if r.rcSyncHostOn() {
+		t.Fatal("rcSyncHostOn should be false when disabled")
+	}
+	r.hds.reg.Select(remoteID)
+	r.rcFollow(remoteID)
+	if r.rc.sel != "" || r.rc.pending != "" {
+		t.Fatalf("rcFollow moved Alma side while disabled: sel=%q pending=%q", r.rc.sel, r.rc.pending)
+	}
+	r.rcAlign(r.hds.reg.State())
+	if r.rc.sel != "" || r.hds.reg.State().Selected != remoteID {
+		t.Fatalf("rcAlign changed hosts while disabled: alma=%q herdr=%q", r.rc.sel, r.hds.reg.State().Selected)
+	}
+	r.rcCommit("")
+	if r.hds.reg.State().Selected != remoteID {
+		t.Fatalf("rcCommit moved Herdr side while disabled: herdr=%q", r.hds.reg.State().Selected)
+	}
+
+	// Enabled: Alma commit syncs Herdr back to local.
+	r.settingsTree = map[string]any{"general": map[string]any{"syncSidebarHost": true}}
+	r.rcCommit("")
+	if r.hds.reg.State().Selected != herdr.LocalHostID {
+		t.Fatalf("rcCommit did not sync Herdr when enabled: herdr=%q", r.hds.reg.State().Selected)
 	}
 }
