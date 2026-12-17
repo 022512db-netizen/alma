@@ -1088,6 +1088,9 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
         almaNotificationOverview: typeof raw.almaNotificationOverview === 'string' ? raw.almaNotificationOverview : undefined,
         totalUsage: (raw.totalUsage as StreamTurnOutcome['totalUsage']) ?? undefined,
         allSteps: Array.isArray(raw.allSteps) ? raw.allSteps : [],
+        ...(typeof raw.peakTokensPerSecond === 'number' && Number.isFinite(raw.peakTokensPerSecond) && raw.peakTokensPerSecond > 0
+            ? { peakTokensPerSecond: raw.peakTokensPerSecond }
+            : {}),
         cacheWriteInputTokens: typeof raw.cacheWriteInputTokens === 'number' ? raw.cacheWriteInputTokens : undefined,
         ...(Array.isArray(raw.loadedTools) ? { loadedTools: raw.loadedTools.filter((s): s is string => typeof s === 'string') } : {}),
         ...(raw.usageRecordByGo === true ? { usageRecordByGo: true } : {}),

@@ -430,6 +430,8 @@ export interface StreamTurnOutcome {
     almaNotificationOverview: string | undefined;
     totalUsage: LanguageModelUsage | undefined;
     allSteps: any[];
+    /** Highest per-step 1s sliding-window output tok/s calibrated by outputTokens. */
+    peakTokensPerSecond?: number;
     /** Anthropic cache-creation tokens from provider metadata. */
     cacheWriteInputTokens: number | undefined;
     /**

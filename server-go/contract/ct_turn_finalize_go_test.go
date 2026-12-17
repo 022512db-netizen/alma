@@ -29,7 +29,7 @@ func turnFinalizeInGo() bool {
 }
 
 // turnFinalizeTiming is the usage's timing: it varies by run.
-var turnFinalizeTiming = regexp.MustCompile(`"(timeToFirstTokenMs|streamingDurationMs|tokensPerSecond|reasoningStartedAt|reasoningDurationMs|reasoningDuration)":(-?[0-9][0-9.e+-]*)`)
+var turnFinalizeTiming = regexp.MustCompile(`"(timeToFirstTokenMs|streamingDurationMs|tokensPerSecond|peakTokensPerSecond|reasoningStartedAt|reasoningDurationMs|reasoningDuration)":(-?[0-9][0-9.e+-]*)`)
 
 // The auto-selected skills' ids are masked as C8 masks them (c8Skills): a
 // hash of where the bundled skills are installed.

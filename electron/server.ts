@@ -929,7 +929,7 @@ import { listImportableProfiles as listBrowserProfiles, listHistory as listBrows
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
 import { getAssistantResponseText, getFinalResponseText, hasExecutedToolWork, hasUserVisibleAssistantOutput, isToolSelectionPayloadText } from './assistantOutput';
-import { turnTokensPerSecond } from './turnSpeed';
+import { StepPeakSpeedTracker, turnPeakTokensPerSecond, turnTokensPerSecond } from './turnSpeed';
 import { buildAnalysisInputText } from './analysis-input';
 import { repairUIMessageChunks } from './uiMessageChunkRepair';
 import { bunUnsupportedReason, resolveBunPath } from './bunPath';
@@ -30940,6 +30940,7 @@ ${memoryList}`;
             almaNotificationOverview,
             totalUsage,
             allSteps,
+            peakTokensPerSecond: outcomePeakTokensPerSecond,
             cacheWriteInputTokens,
             usageRecordByGo,
             archiveByGo,
@@ -30950,6 +30951,7 @@ ${memoryList}`;
         const overallDurationMs = lastStreamTimestamp != null ? lastStreamTimestamp - generationRequestedAt : undefined;
         const streamingDurationMs = firstTokenTimestamp != null && lastStreamTimestamp != null ? lastStreamTimestamp - firstTokenTimestamp : overallDurationMs;
         const tokensPerSecond = turnTokensPerSecond(allSteps, { outputTokens: totalUsage?.outputTokens, streamingDurationMs });
+        const peakTokensPerSecond = turnPeakTokensPerSecond(allSteps, outcomePeakTokensPerSecond, tokensPerSecond);
 
         // Read message ONCE, then fix reasoning state + stuck tool state in a single pass.
         // The actual write happens below as a single combined content+metadata update,
@@ -31006,7 +31008,13 @@ ${memoryList}`;
             typeof totalUsage?.inputTokenDetails.cacheReadTokens === 'number' ||
             typeof cacheWriteInputTokens === 'number';
 
-        if (hasUsageNumbers || typeof timeToFirstTokenMs === 'number' || typeof streamingDurationMs === 'number' || typeof tokensPerSecond === 'number') {
+        if (
+            hasUsageNumbers ||
+            typeof timeToFirstTokenMs === 'number' ||
+            typeof streamingDurationMs === 'number' ||
+            typeof tokensPerSecond === 'number' ||
+            typeof peakTokensPerSecond === 'number'
+        ) {
             postGenMetadata.usage = {
                 inputTokens: totalUsage?.inputTokens,
                 outputTokens: totalUsage?.outputTokens,
@@ -31017,6 +31025,7 @@ ${memoryList}`;
                 timeToFirstTokenMs: typeof timeToFirstTokenMs === 'number' ? Math.max(0, Math.round(timeToFirstTokenMs)) : undefined,
                 streamingDurationMs: typeof streamingDurationMs === 'number' ? Math.max(0, Math.round(streamingDurationMs)) : undefined,
                 tokensPerSecond,
+                peakTokensPerSecond,
             };
         }
 
@@ -32555,6 +32564,7 @@ ${memoryList}`;
                       id => acpSessionManager.getAcpToolParent(id)
                   )
                 : undefined;
+            const peakSpeedTracker = new StepPeakSpeedTracker();
             const clearRetryStatus = () => {
                 if (!turn.retryStatusShown) return;
                 turn.retryStatusShown = false;
@@ -32607,11 +32617,15 @@ ${memoryList}`;
                 ...(initialActiveTools ? { activeTools: initialActiveTools } : {}),
                 // Set maxOutputTokens to ensure full output for Claude models
                 ...(maxOutputTokens ? { maxOutputTokens } : {}),
+                onChunk: ({ chunk }: { chunk: unknown }) => {
+                    peakSpeedTracker.observeChunk(chunk);
+                    acpTrace?.observe(chunk);
+                },
                 // ACP: maxSteps=1 to disable auto-continue (ACP handles tools internally)
                 // Others: use stepCountIs to limit autonomous tool steps
                 // For Gemini: also stop when AttemptCompletion is called
                 ...(isAcpProvider
-                    ? { maxSteps: 1, onChunk: ({ chunk }: { chunk: unknown }) => acpTrace?.observe(chunk) }
+                    ? { maxSteps: 1 }
                     : isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools
                       ? { stopWhen: [stopOnAutonomousStepLimit, hasToolCall('AttemptCompletion'), stopOnPendingSteering] }
                       : { stopWhen: [stopOnAutonomousStepLimit, stopOnPendingSteering] }),
@@ -32641,6 +32655,7 @@ ${memoryList}`;
                 },
                 // Track if AttemptCompletion was called (for Gemini retry logic)
                 onStepEnd: (stepResult: any) => {
+                    peakSpeedTracker.finishStep(stepResult);
                     // First-class trace: authoritative per-step capture (raw finish
                     // reason + usage), written from inside the stream machinery so it
                     // can never be lost by the post-gen result.steps timeout.
@@ -33958,6 +33973,7 @@ ${memoryList}`;
                 almaNotificationOverview,
                 totalUsage,
                 allSteps,
+                ...(peakSpeedTracker.peak !== undefined ? { peakTokensPerSecond: peakSpeedTracker.peak } : {}),
                 cacheWriteInputTokens,
                 ...(loadedTools ? { loadedTools } : {}),
             };

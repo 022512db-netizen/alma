@@ -2405,6 +2405,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					o.Set("rawFinishReason", s.RawFinishReason)
 				}
 				o.Set("usage", s.Usage)
+				if s.Performance != nil {
+					o.Set("performance", s.Performance)
+				}
 				all = append(all, o)
 			}
 			if b, err := jsjson.Marshal(all); err == nil {

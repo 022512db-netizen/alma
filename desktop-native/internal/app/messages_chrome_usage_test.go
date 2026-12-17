@@ -296,6 +296,54 @@ func TestMsgUsageRowsIncludesTotalDuration(t *testing.T) {
 	}
 }
 
+func TestMsgUsagePeakLocalesAndRows(t *testing.T) {
+	prev := i18n.Language()
+	defer i18n.SetLanguage(prev)
+
+	withPeak := msgUsageStats{
+		TimeToFirstTokenMs:  usagePtr(1200),
+		StreamingDurationMs: usagePtr(14800),
+		TokensPerSecond:     usagePtr(129.9),
+		PeakTokensPerSecond: usagePtr(185.2),
+	}
+	peakOnly := msgUsageStats{
+		PeakTokensPerSecond: usagePtr(94.6),
+	}
+
+	wants := map[string][2]string{
+		"en": {"16 s · 129.9 tok/s · peak 185.2", "peak 94.6 tok/s"},
+		"zh": {"16 秒 · 129.9 tok/s · 峰值 185.2", "峰值 94.6 tok/s"},
+		"ja": {"16 秒 · 129.9 tok/s · ピーク 185.2", "ピーク 94.6 tok/s"},
+		"ru": {"16 с · 129.9 tok/s · пик 185.2", "пик 94.6 tok/s"},
+	}
+	for lang, w := range wants {
+		i18n.SetLanguage(lang)
+		if got := msgUsageSummaryFromStats(withPeak); got != w[0] {
+			t.Errorf("%s withPeak: got %q, want %q", lang, got, w[0])
+		}
+		if got := msgUsageSummaryFromStats(peakOnly); got != w[1] {
+			t.Errorf("%s peakOnly: got %q, want %q", lang, got, w[1])
+		}
+	}
+
+	m := usageTestMsg(t, "a-peak", "assistant", map[string]any{
+		"outputTokens":        678,
+		"streamingDurationMs": 5000,
+		"tokensPerSecond":     129.9,
+		"peakTokensPerSecond": 185.2,
+	})
+	i18n.SetLanguage("en")
+	enRows := msgUsageRows(&m)
+	if len(enRows) < 2 || enRows[len(enRows)-1] != (msgDetailRow{"Peak tokens / second", "185.2"}) {
+		t.Fatalf("en rows missing peak row: %+v", enRows)
+	}
+	i18n.SetLanguage("zh")
+	zhRows := msgUsageRows(&m)
+	if len(zhRows) < 2 || zhRows[len(zhRows)-1] != (msgDetailRow{"峰值 Token/秒", "185.2"}) {
+		t.Fatalf("zh rows missing peak row: %+v", zhRows)
+	}
+}
+
 func TestMsgInlineUsagePos(t *testing.T) {
 	const (
 		w    = float32(msgDetailW)

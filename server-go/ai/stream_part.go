@@ -71,12 +71,13 @@ func (r ResponseMetadata) MarshalJSON() ([]byte, error) {
 
 // Performance is StepResultPerformance (timings only; never golden-compared).
 type Performance struct {
-	StepTimeMs                    float64            `json:"stepTimeMs"`
-	ToolExecutionMs               map[string]float64 `json:"toolExecutionMs"`
-	ResponseTimeMs                float64            `json:"responseTimeMs"`
-	EffectiveOutputTokensPerSecond float64           `json:"effectiveOutputTokensPerSecond"`
-	EffectiveTotalTokensPerSecond float64            `json:"effectiveTotalTokensPerSecond"`
-	TimeToFirstOutputMs           *float64           `json:"timeToFirstOutputMs,omitempty"`
+	StepTimeMs                     float64            `json:"stepTimeMs"`
+	ToolExecutionMs                map[string]float64 `json:"toolExecutionMs"`
+	ResponseTimeMs                 float64            `json:"responseTimeMs"`
+	EffectiveOutputTokensPerSecond float64            `json:"effectiveOutputTokensPerSecond"`
+	EffectiveTotalTokensPerSecond  float64            `json:"effectiveTotalTokensPerSecond"`
+	TimeToFirstOutputMs            *float64           `json:"timeToFirstOutputMs,omitempty"`
+	PeakOutputTokensPerSecond      *float64           `json:"peakOutputTokensPerSecond,omitempty"`
 }
 
 // StreamPart is the flat TextStreamPart union of streamText's fullStream

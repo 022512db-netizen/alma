@@ -33,6 +33,7 @@ type msgUsageStats struct {
 	TimeToFirstTokenMs    *float64 `json:"timeToFirstTokenMs"`
 	StreamingDurationMs   *float64 `json:"streamingDurationMs"`
 	TokensPerSecond       *float64 `json:"tokensPerSecond"`
+	PeakTokensPerSecond   *float64 `json:"peakTokensPerSecond"`
 }
 
 type msgDetailRow struct{ label, value string }
@@ -81,8 +82,17 @@ func msgUsageSummaryFromStats(u msgUsageStats) string {
 	if totalMs, ok := msgUsageTotalMs(u); ok {
 		parts = append(parts, msgFormatDuration(totalMs))
 	}
+	hasAvg := false
 	if v := u.TokensPerSecond; v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v > 0 {
+		hasAvg = true
 		parts = append(parts, i18n.T("chat.messageMenu.tokensPerSecondShort", "{{value}} tok/s", "value", msgFormatTPSNumber(*v)))
+	}
+	if v := u.PeakTokensPerSecond; v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v > 0 {
+		if hasAvg {
+			parts = append(parts, i18n.T("chat.messageMenu.peakTokensPerSecondInline", "peak {{value}}", "value", msgFormatTPSNumber(*v)))
+		} else {
+			parts = append(parts, i18n.T("chat.messageMenu.peakTokensPerSecondShort", "peak {{value}} tok/s", "value", msgFormatTPSNumber(*v)))
+		}
 	}
 	if len(parts) > 0 {
 		return strings.Join(parts, " · ")
@@ -154,6 +164,9 @@ func msgUsageRows(m *api.Message) []msgDetailRow {
 	}
 	if v := u.TokensPerSecond; v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v > 0 {
 		add("tokensPerSecond", "Tokens / second", msgFormatTPSNumber(*v))
+	}
+	if v := u.PeakTokensPerSecond; v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v > 0 {
+		add("peakTokensPerSecond", "Peak tokens / second", msgFormatTPSNumber(*v))
 	}
 	return rows
 }

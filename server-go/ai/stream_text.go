@@ -987,12 +987,17 @@ func languageModelStreamParts(ctx context.Context, in iter.Seq[provider.StreamPa
 	return func(yield func(StreamPart) bool) {
 		toolCalls := map[string]StreamPart{}
 		var ttfo *float64
+		var peak peakSpeedTracker
 		for c := range in {
-			if c.Type == "tool-call" || c.Type == "file" || c.Type == "reasoning-file" ||
-				((c.Type == "text-delta" || c.Type == "reasoning-delta" || c.Type == "tool-input-delta") && c.Delta != "") {
+			isDelta := (c.Type == "text-delta" || c.Type == "reasoning-delta" || c.Type == "tool-input-delta") && c.Delta != ""
+			if c.Type == "tool-call" || c.Type == "file" || c.Type == "reasoning-file" || isDelta {
+				ms := float64(now().Sub(callStart).Microseconds()) / 1000
 				if ttfo == nil {
-					v := float64(now().Sub(callStart).Microseconds()) / 1000
+					v := ms
 					ttfo = &v
+				}
+				if isDelta {
+					peak.Add(ms, c.Delta)
 				}
 			}
 			var outs []StreamPart
@@ -1018,7 +1023,8 @@ func languageModelStreamParts(ctx context.Context, in iter.Seq[provider.StreamPa
 				}
 				ms := float64(now().Sub(callStart).Microseconds()) / 1000
 				perf := &Performance{ResponseTimeMs: ms, TimeToFirstOutputMs: ttfo,
-					EffectiveOutputTokensPerSecond: tokensPerSecond(u.OutputTokens, ms)}
+					EffectiveOutputTokensPerSecond: tokensPerSecond(u.OutputTokens, ms),
+					PeakOutputTokensPerSecond:      peak.Peak(u.OutputTokens, ms)}
 				p := StreamPart{Type: "model-call-end", Usage: &u, ProviderMetadata: c.ProviderMetadata, Performance: perf}
 				if c.FinishReason != nil {
 					p.FinishReason = c.FinishReason.Unified

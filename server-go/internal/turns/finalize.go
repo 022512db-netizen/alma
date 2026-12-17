@@ -658,23 +658,35 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 		streaming = overall
 	}
 	var tps any
+	var tpsVal float64
 	if tokens, ms := stepsOutputTiming(o.AllSteps); tokens > 0 && ms > 0 {
 		f, err := strconv.ParseFloat(jsToFixed(tokens/(ms/1000), 2), 64)
 		if err != nil {
 			return nil, errFinalizeDecline
 		}
-		tps = f
+		tps, tpsVal = f, f
 	} else if out != nil && streaming != nil && *streaming != 0 && *streaming > 0 {
 		f, err := strconv.ParseFloat(jsToFixed(out.(float64)/(*streaming/1000), 2), 64)
 		if err != nil {
 			return nil, errFinalizeDecline
 		}
-		tps = f
+		tps, tpsVal = f, f
+	}
+	var peakTps any
+	if p := stepsPeakTokensPerSecond(o.AllSteps); p > 0 {
+		if tpsVal > p {
+			p = tpsVal
+		}
+		f, err := strconv.ParseFloat(jsToFixed(p, 2), 64)
+		if err != nil {
+			return nil, errFinalizeDecline
+		}
+		peakTps = f
 	}
 
 	post := jsonx.NewObject()
 	hasNumbers := in != nil || out != nil || total != nil || reasoning != nil || cached != nil || cacheWrite != nil
-	if hasNumbers || ttft != nil || streaming != nil || tps != nil {
+	if hasNumbers || ttft != nil || streaming != nil || tps != nil || peakTps != nil {
 		roundMs := func(p *float64) any {
 			if p == nil {
 				return nil
@@ -695,6 +707,7 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 			{"timeToFirstTokenMs", roundMs(ttft)},
 			{"streamingDurationMs", roundMs(streaming)},
 			{"tokensPerSecond", tps},
+			{"peakTokensPerSecond", peakTps},
 		})
 	}
 	for _, k := range []string{"autoSelectedTools", "autoSelectedSkills", "autoSelectedSkillNames", "usedMemories"} {
@@ -805,6 +818,33 @@ func stepsOutputTiming(raw json.RawMessage) (tokens, ms float64) {
 		ms += rt
 	}
 	return tokens, ms
+}
+
+// stepsPeakTokensPerSecond returns the highest per-step 1s sliding-window peak
+// tok/s recorded in allSteps (0 when no step streamed long enough to measure one).
+func stepsPeakTokensPerSecond(raw json.RawMessage) float64 {
+	var steps []struct {
+		Performance *struct {
+			PeakOutputTokensPerSecond *float64 `json:"peakOutputTokensPerSecond"`
+		} `json:"performance"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &steps) != nil {
+		return 0
+	}
+	var best float64
+	for _, s := range steps {
+		if s.Performance == nil || s.Performance.PeakOutputTokensPerSecond == nil {
+			continue
+		}
+		p := *s.Performance.PeakOutputTokensPerSecond
+		if math.IsNaN(p) || math.IsInf(p, 0) || p <= 0 {
+			continue
+		}
+		if p > best {
+			best = p
+		}
+	}
+	return best
 }
 
 // jsToFixed is Number.prototype.toFixed(digits): the n nearest x·10^f,

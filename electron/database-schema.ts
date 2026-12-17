@@ -151,6 +151,7 @@ export interface ChatMessageUsageMetadata {
     timeToFirstTokenMs?: number;
     streamingDurationMs?: number;
     tokensPerSecond?: number;
+    peakTokensPerSecond?: number;
 }
 
 export interface ChatMessageMemoryInfo {
