@@ -365,7 +365,7 @@ func (a *App) hdsAlert(al herdr.Alert) {
 	if a.win != nil && a.win.IsFocused() {
 		focused = a.cvRoute()
 	}
-	if !a.d1HerdrNotificationsEnabled() { // d1_herdr_notify.go: Settings > General switch
+	if !a.hdsHerdrOn() || !a.d1HerdrNotificationsEnabled() { // hds_off.go + d1_herdr_notify.go: Alma-only or Herdr notifications off (Discord: royce)
 		return
 	}
 	if a.leadMutesHerdr(al.HostID, al.PaneID, al.NeedsYou) { // lead_mute.go: a Lead child's

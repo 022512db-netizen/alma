@@ -28,6 +28,9 @@ func (s *Server) herdrAgentPush(a herdr.AgentAlert) {
 	if db == nil {
 		return
 	}
+	if !herdrEnabledStored(ctx, db) {
+		return
+	}
 	if has, err := mobilepush.HasDevices(ctx, db); err != nil || !has {
 		return
 	}
@@ -58,7 +61,16 @@ func (s *Server) herdrAgentPush(a herdr.AgentAlert) {
 
 // herdrActivityPush is mobilePush?.updateActivity(push).
 func (s *Server) herdrActivityPush(push *jsonx.Object) {
-	if s.Push != nil {
-		s.Push.UpdateActivity(push)
+	if s.Push == nil {
+		return
 	}
+	if db := s.DB(); db != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		enabled := herdrEnabledStored(ctx, db)
+		cancel()
+		if !enabled {
+			return
+		}
+	}
+	s.Push.UpdateActivity(push)
 }

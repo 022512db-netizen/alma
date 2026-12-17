@@ -336,3 +336,34 @@ func TestHdsAlmaOnlyDrawsNoEmptyCapsule(t *testing.T) {
 		t.Errorf("no Herdr tab; texts %v", tt.Texts())
 	}
 }
+
+// In "Alma only" mode (general.herdrEnabled = false), Herdr desktop alerts
+// must stay silent even if general.herdrNotifications is still on (Discord: royce).
+func TestHdsAlertSuppressedInAlmaOnlyMode(t *testing.T) {
+	al := herdr.Alert{Key: "h:p1:done", Title: "codex · app", Body: "Finished", Path: "/agents/local/p1"}
+	a := &App{
+		settingsTree: map[string]any{
+			"general": map[string]any{
+				"herdrEnabled":       false,
+				"herdrNotifications": true,
+			},
+		},
+	}
+	a.hdsAlert(al)
+	// Dropped before the dedupe gate, so the key is not recorded.
+	if !a.hds.gate.Allow(al, "") {
+		t.Fatal("Herdr alert reached the gate in Alma-only mode")
+	}
+	// Turning Herdr back on lets alerts through to the gate.
+	al2 := herdr.Alert{Key: "h:p2:done", Title: "codex · app", Body: "Finished", Path: "/agents/local/p2"}
+	a.settingsTree = map[string]any{
+		"general": map[string]any{
+			"herdrEnabled":       true,
+			"herdrNotifications": true,
+		},
+	}
+	a.hdsAlert(al2)
+	if a.hds.gate.Allow(al2, "") {
+		t.Fatal("Herdr alert did not pass through the gate with Herdr enabled")
+	}
+}

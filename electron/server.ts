@@ -1348,6 +1348,12 @@ function firePhoneQuestionNotification(threadId: string, requestId: string, head
 function firePhoneAgentNotification({ paneId, title, body, actions, screen, mesh }: HerdrAgentAlert): void {
     if (!mobilePush || !mobilePush.hasDevices) return;
     if (userIsAtDesk()) return;
+    try {
+        const row = databaseService.getSettings();
+        if (row?.settingsData && JSON.parse(row.settingsData)?.general?.herdrEnabled === false) return;
+    } catch {
+        // Malformed settings default to Herdr enabled.
+    }
     const frame = mobilePush.notify({
         threadId: `herdr:${paneId}`,
         title,

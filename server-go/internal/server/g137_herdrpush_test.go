@@ -58,6 +58,20 @@ func TestG137HerdrPush(t *testing.T) {
 		t.Fatal("the push itself was changed")
 	}
 
+	// Alma-only mode (general.herdrEnabled = false) suppresses Herdr phone pushes and Live Activity (Discord: royce).
+	if _, err := s.DB().Exec(`CREATE TABLE IF NOT EXISTS app_settings (id TEXT PRIMARY KEY, settings_data TEXT, created_at TEXT, updated_at TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`INSERT OR REPLACE INTO app_settings (id, settings_data, created_at, updated_at) VALUES ('default', '{"general":{"herdrEnabled":false}}', '2026-12-17T00:00:00Z', '2026-12-17T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	before := len(frames)
+	s.herdrAgentPush(alert)
+	s.herdrActivityPush(push.(*jsonx.Object))
+	if len(frames) != before {
+		t.Fatalf("expected 0 pushes in Alma-only mode, got %d new", len(frames)-before)
+	}
+
 	// No sender (Node's push): nothing, and no panic.
 	s.Push = nil
 	s.herdrAgentPush(alert)
