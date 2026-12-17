@@ -225,6 +225,32 @@ func (a *App) tsFileRefElement(p *theme.Palette, raw string, l ui.Element) {
 // folders of the threads the chat leads (lead_filelinks.go), then read
 // the tree again (it lags a file written moments ago) before saying where
 // it was looked for.
+// tsEffectiveWS returns the workspace to resolve file references against.
+// When the dock is still bound to another thread (e.g. a closed dock after
+// switching to a new thread whose session workspace was provisioned lazily),
+// it falls back to the current thread's workspace instead of the stale dock
+// binding and kicks off artBind when requested (Discord: dalek).
+func (a *App) tsEffectiveWS(s *artState, triggerBind bool) (wsID, wsPath string, tree []*api.ArtFileNode) {
+	if s == nil {
+		return "", "", nil
+	}
+	if !s.hd && a.current != "" {
+		if w := a.cvThreadWorkspace(); w != nil && w.Path != "" && (s.threadID != a.current || s.wsID != w.ID || s.wsPath == "") {
+			if triggerBind && !s.binding && a.client != nil {
+				a.artBind(a.current)
+			}
+			return w.ID, w.Path, nil
+		}
+		if s.threadID != "" && s.threadID != a.current {
+			if triggerBind && !s.binding && a.client != nil {
+				a.artBind(a.current)
+			}
+			return "", "", nil
+		}
+	}
+	return s.wsID, s.wsPath, s.files.tree
+}
+
 func (a *App) tsOpenFileRef(raw string) {
 	s := a.artS()
 	name := raw
@@ -236,15 +262,16 @@ func (a *App) tsOpenFileRef(raw string) {
 	if p := strings.TrimSpace(raw); artIsHTML(p) && c1ArtIsAbs(p) && a.c1ArtFilePath(p) == p && a.artOpenAbsHTML(p) {
 		return // a page outside the workspace renders, as its file card does
 	}
-	if s.wsID != "" {
-		if p := tsResolveFileRef(raw, s.files.tree, s.wsPath); p != "" {
+	wsID, wsPath, tree := a.tsEffectiveWS(s, true)
+	if wsID != "" && wsID == s.wsID {
+		if p := tsResolveFileRef(raw, tree, wsPath); p != "" {
 			a.tsOpenFile(s, p)
 			return
 		}
 	}
 	abs, dirs := a.tsLeadFileRef(s, raw)
 	if abs != "" {
-		if s.wsID == "" { // no workspace: still preview files in the right dock for Alma chats (Discord: Lifesign)
+		if wsID == "" || wsID != s.wsID { // no workspace or dock bind still catching up: preview absolute path in dock (Discord: Lifesign, dalek)
 			if !s.hd && !hdcRunsWhenOpened(abs) {
 				a.artOpenChatFile(abs)
 				a.artSetExplorerCollapsed(s, true)
@@ -253,13 +280,13 @@ func (a *App) tsOpenFileRef(raw string) {
 			a.hdcOpenLocalFile(abs, 0, 0, 0)
 			return
 		}
-		a.tsOpenFile(s, tsDockPath(s.wsPath, abs))
+		a.tsOpenFile(s, tsDockPath(wsPath, abs))
 		return
 	}
 	notFound := func() {
 		a.showError(a.tsFileRefNotFound(name, dirs))
 	}
-	if s.wsID == "" {
+	if wsID == "" {
 		if len(dirs) > 1 || fileLinkRooted(fileLinkClean(raw)) {
 			notFound()
 		}
@@ -270,22 +297,33 @@ func (a *App) tsOpenFileRef(raw string) {
 		notFound()
 		return
 	}
-	id := s.wsID
+	id := wsID
 	go func() {
 		ctx, cancel := context.WithTimeout(artCtx(a), 10*time.Second)
 		defer cancel()
 		files, _, err := c.ArtFiles(ctx, id, true) // ga1: hidden folders too (an agent's .scratch/…)
 		a.update(func() {
-			if err == nil && s.wsID == id {
-				if s.wsHidden { // ga1: the tree the explorer shows only
+			curID, curPath, _ := a.tsEffectiveWS(s, false)
+			if err == nil && curID == id {
+				if s.wsID == id && s.wsHidden { // ga1: the tree the explorer shows only
 					a.artSetTree(s, files)
 				}
-				if p := tsResolveFileRef(raw, files, s.wsPath); p != "" {
+				if p := tsResolveFileRef(raw, files, curPath); p != "" {
+					if s.wsID != id && !c1ArtIsAbs(p) && curPath != "" {
+						a.artOpenChatFile(rcJoin(curPath, p))
+						a.artSetExplorerCollapsed(s, true)
+						return
+					}
 					a.tsOpenFile(s, p)
 					return
 				}
 				if abs, _ := a.tsLeadFileRef(s, raw); abs != "" { // written since
-					a.tsOpenFile(s, tsDockPath(s.wsPath, abs))
+					if s.wsID != id {
+						a.artOpenChatFile(abs)
+						a.artSetExplorerCollapsed(s, true)
+						return
+					}
+					a.tsOpenFile(s, tsDockPath(curPath, abs))
 					return
 				}
 			}
@@ -310,15 +348,16 @@ func (a *App) tsLeadFileRef(s *artState, raw string) (abs string, dirs []string)
 	if p == "" || strings.Contains(p, "\n") {
 		return "", nil
 	}
+	_, wsPath, _ := a.tsEffectiveWS(s, false)
 	var kids []string
 	if !s.hd {
-		id := s.threadID
+		id := a.current
 		if id == "" {
-			id = a.current
+			id = s.threadID
 		}
 		kids = a.leadChildFolders(leadAlmaRef(id))
 	}
-	dirs = fileLinkPlaces(s.wsPath, kids)
+	dirs = fileLinkPlaces(wsPath, kids)
 	abs, _ = fileLinkFind(p, dirs, hdcHome())
 	return abs, dirs
 }

@@ -90,20 +90,20 @@ type artState struct {
 	switchClose bool   // the close is a thread switch's, not the person's
 	// fillTipHold keeps the fill button's tip down from a toggle until the
 	// pointer leaves it; widthSettled: the dock's width is at its target.
-	fillTipHold  bool
-	widthSettled bool
-	animating    bool
-	curW         float32 // animated outer box width last frame (0 when closed & settled)
-	targetW      float32 // target outer box width last frame
-	threadID     string // the thread the workspace is bound for
+	fillTipHold    bool
+	widthSettled   bool
+	animating      bool
+	curW           float32 // animated outer box width last frame (0 when closed & settled)
+	targetW        float32 // target outer box width last frame
+	threadID       string  // the thread the workspace is bound for
 	wsID           string
 	wsPath         string
 	wsRemoteHostID string
 	wsArtifacts    bool
-	wsHidden     bool // showHiddenFiles
-	bindSeq      int
-	binding      bool
-	bindTried    time.Time
+	wsHidden       bool // showHiddenFiles
+	bindSeq        int
+	binding        bool
+	bindTried      time.Time
 
 	// badges
 	git        *api.ArtGitStatus
@@ -145,8 +145,8 @@ type artState struct {
 	// sideChatHidden: hide Side chat tab in Herdr, Quick Chat, or inside a side chat.
 	sideChatHidden bool
 	side           ux34DockState // ux34_side_chat.go
-	boardKey     string
-	tabList      []artTab // tabs()' slice, kept
+	boardKey       string
+	tabList        []artTab // tabs()' slice, kept
 
 	// files tab (artifacts_files.go / artifacts_preview.go)
 	explorerW         float32
@@ -177,11 +177,11 @@ type artState struct {
 	// The folder the chat's agent works in now (hd_workdir.go), for
 	// hdWantOwner; hdBad the ones that could not be opened, hdTrees the
 	// project's worktrees.
-	hdWant      string
-	hdWantOwner string
-	hdWantSig   uint64
-	hdBad       map[string]bool
-	hdTrees     []string
+	hdWant       string
+	hdWantOwner  string
+	hdWantSig    uint64
+	hdBad        map[string]bool
+	hdTrees      []string
 	hdTerms      map[string]artHdTerm // chats with terminals, by owner (artHdReap)
 	hdReapAt     time.Time
 	hdNoAutoTerm string // fresh lazy chat owner: never auto-open a saved Terminal tab on bind
@@ -499,6 +499,18 @@ func (a *App) artBind(id string) {
 			}
 			s.binding = false
 			if ws == nil || err != nil {
+				if ws == nil && err == nil {
+					// Switching to a thread without a workspace (e.g. a brand-new chat
+					// before lazy session-workspace provisioning) must not keep the
+					// previous thread's workspace bound (Discord: dalek).
+					if s.wsID != "" && a.artS() == s {
+						a.artWorkspaceLeft()
+					}
+					s.wsID, s.wsPath, s.wsRemoteHostID, s.threadID = "", "", "", id
+					s.wsArtifacts, s.wsHidden = false, false
+					s.git, s.fileWrites, s.preview = nil, nil, nil
+					s.files.tree = nil
+				}
 				a.artA3BindRetry(id, seq) // artifacts_a3.go: every 1500ms while open and unbound
 				return
 			}

@@ -65,8 +65,9 @@ func (a *App) tsFileRefMenu(url string) ([]ui.LinkMenuItem, bool) {
 // workspace when it is relative.
 func (a *App) tsFileRefAbs(raw string) string {
 	s := a.artS()
+	_, wsPath, tree := a.tsEffectiveWS(s, false)
 	raw = a.tsHomePath(s, raw) // ~/… in full
-	p := tsResolveFileRef(raw, s.files.tree, s.wsPath)
+	p := tsResolveFileRef(raw, tree, wsPath)
 	if p == "" {
 		if abs, _ := a.tsLeadFileRef(s, raw); abs != "" { // lead_filelinks.go: a thread's folder
 			return abs
@@ -77,10 +78,10 @@ func (a *App) tsFileRefAbs(raw string) string {
 		}
 		p = strings.TrimPrefix(p, "./")
 	}
-	if tsAbsolute.MatchString(strings.ReplaceAll(p, `\`, "/")) || s.wsPath == "" {
+	if tsAbsolute.MatchString(strings.ReplaceAll(p, `\`, "/")) || wsPath == "" {
 		return p
 	}
-	return rcJoin(s.wsPath, p)
+	return rcJoin(wsPath, p)
 }
 
 // tsOpenFileRefApp opens the file raw names with its own app: a remote

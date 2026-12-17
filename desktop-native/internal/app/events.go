@@ -226,10 +226,48 @@ func (a *App) handleEvent(ev api.Event) {
 			return
 		}
 		a.mergeThreadMeta(t)
+		if a.client != nil && t.ID == a.artOwner() && !artIsHd(t.ID) {
+			if wsID := artTargetWorkspace(&t); wsID != "" {
+				s := a.artS()
+				if s.wsID != wsID || s.threadID != t.ID {
+					a.artBind(t.ID)
+				}
+			}
+		}
 		// Structural changes (version switch, edit): authoritative refetch,
 		// requestedAt stamped inside fetchThread before the request; a
 		// thread not on screen is read when it is drawn (refetchLive).
 		a.refetchLive(t.ID)
+
+	case "thread_workspace_set":
+		var d struct {
+			ID            string `json:"id"`
+			WorkspaceID   string `json:"workspaceId"`
+			WorkspacePath string `json:"workspacePath"`
+		}
+		if json.Unmarshal(ev.Data, &d) == nil && d.ID != "" && d.WorkspaceID != "" {
+			wsID := d.WorkspaceID
+			for i := range a.threads {
+				if a.threads[i].ID == d.ID {
+					a.threads[i].WorkspaceID = &wsID
+					break
+				}
+			}
+			if ts := a.states[d.ID]; ts != nil && ts.data != nil {
+				ts.data.Thread.WorkspaceID = &wsID
+			}
+			if d.WorkspacePath != "" {
+				if a.cv.ws == nil {
+					a.cv.ws = map[string]*cvWorkspace{}
+				}
+				if a.cv.ws[wsID] == nil || a.cv.ws[wsID].w == nil {
+					a.cv.ws[wsID] = &cvWorkspace{loaded: true, w: &api.CVWorkspace{ID: wsID, Path: d.WorkspacePath}}
+				}
+			}
+			if a.client != nil && d.ID == a.artOwner() && !artIsHd(d.ID) {
+				a.artBind(d.ID)
+			}
+		}
 
 	case "thread_read": // rs_readsync.go: read on another device
 		a.rsOnRead(ev.ThreadID())
