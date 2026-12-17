@@ -68,11 +68,14 @@ func (m *bzMenu) draw(c *ui.Context, p *theme.Palette, key string) {
 		var panel ui.Element
 		switch m.style {
 		case bzMenuBlur:
-			panel = ui.Column(c.Key(key)).MinWidth(200).Padding(3.25).Radius(radiusXl).Clip().
+			panel = ui.Scroll(c.Key(key)).MinWidth(200).Padding(3.25).Radius(radiusXl).Clip().
 				Background(p.Popover.Alpha(0.95)).BackdropBlur(bzBlurSigma).Border(1, p.Border)
 		default:
-			panel = ui.Column(c.Key(key)).MinWidth(143).Padding(3.25).Radius(radiusMd).
+			panel = ui.Scroll(c.Key(key)).MinWidth(143).Padding(3.25).Radius(radiusMd).Clip().
 				Background(p.Popover).Border(1, p.Border)
+		}
+		if maxH := mrCtxMaxH(c); maxH > 0 {
+			panel.MaxHeight(maxH).ScrollbarInsets(4, 1, 4, 0)
 		}
 		popShadow(panel, p).Role(ui.RoleMenu)
 		x, y := m.place(panel.LayoutBounds(), area, ww, wh)
@@ -114,6 +117,9 @@ func (m *bzMenu) place(pb, area ui.Rect, ww, wh float32) (float32, float32) {
 	if m.style == bzMenuGuest {
 		x = area.X + min(x-area.X, max(0, area.W-200))
 		y = area.Y + min(y-area.Y, max(0, area.H-140))
+		if pb.H > 0 && y+pb.H > wh {
+			y = max(0, wh-pb.H)
+		}
 		return x, y
 	}
 	y += 8

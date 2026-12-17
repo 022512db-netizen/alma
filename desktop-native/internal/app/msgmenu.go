@@ -224,7 +224,7 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 	}
 
 	ui.Overlay(c, func() {
-		panel := ui.Column(c.Key("message-menu"))
+		panel := ui.Scroll(c.Key("message-menu"))
 		// Bounds is the frame before's layout: another message's menu on
 		// the frame this one opens, so it is read only after that.
 		if b := panel.Bounds(); measured && b.H > 0 {
@@ -235,9 +235,16 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 		} else {
 			measured = false
 		}
-		top, left, offset, up := place(a.msgMenuH)
+		mh := a.msgMenuH
+		if wh > 0 && mh > 0 {
+			mh = min(mh, max(1, wh-2*msgMenuGap))
+		}
+		top, left, offset, up := place(mh)
 		popShadow(panel.Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
 			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip(), p)
+		if wh > 0 {
+			panel.MaxHeight(max(1, wh-2*msgMenuGap)).ScrollbarInsets(mrCtxPad, 1, mrCtxPad, 0)
+		}
 		// messageMenuReveal, 320ms, its curve per keyframe interval.
 		if !measured {
 			panel.Jump(msgMenuKey{}, 0)

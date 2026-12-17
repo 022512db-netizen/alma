@@ -1369,7 +1369,7 @@ func (a *App) sbPinMenu(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("sb-pin-menu")), p, 156)
+		panel := ctxMenuPanel(c, "sb-pin-menu", p, 156)
 		x, y, dx := mrCtxPosC(c, ps.pinMenuLast.x, ps.pinMenuLast.y, 156, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
 		panel.Absolute().Left(x).Top(y)
 		ps.pinMenuPres.radix(panel, open, dx, 0, .5, .5)

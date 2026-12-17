@@ -723,7 +723,7 @@ func (a *App) hdsGroupSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hds
 	groups := a.hdsAllGroups(hostID)
 
 	const sw = 196
-	sp := menuPanel(ui.Column(c.Key("hds-ctx-sub-group")), p, sw).Absolute().Left(x).Top(y)
+	sp := ctxMenuPanel(c, "hds-ctx-sub-group", p, sw).Absolute().Left(x).Top(y)
 	sp.Children(func() {
 		for _, g := range groups {
 			g := g

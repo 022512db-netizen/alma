@@ -169,9 +169,13 @@ func (a *App) threadMenu(c *ui.Context, p *theme.Palette) {
 	const w, h = 156, 5*26 + 4*1.625 + 3.25 + 1 + 3.25 + 2*menuPanelPad + 2*menuPanelBorder
 	// Radix positions at the integer pointer position, sideOffset 2 in x,
 	// flipped to its left near the right edge (mr_ctxmenu.go).
-	x, y, dx := mrCtxPosC(c, m.x, m.y, w, h)
+	effH := float32(h)
+	if maxH := mrCtxMaxH(c); maxH > 0 {
+		effH = min(effH, maxH)
+	}
+	x, y, dx := mrCtxPosC(c, m.x, m.y, w, effH)
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("thread-menu")), p, w).Absolute().Left(x).Top(y)
+		panel := ctxMenuPanel(c, "thread-menu", p, w).Absolute().Left(x).Top(y)
 		// ContextMenu content is side=right of the pointer: it slides in
 		// from the left. context-menu.tsx sets no origin class, so it scales
 		// about its centre.

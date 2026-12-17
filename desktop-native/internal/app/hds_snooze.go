@@ -357,25 +357,21 @@ func joinMiddleDot(parts []string) string {
 func (a *App) hdsSnoozeSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, paneID string, x, y float32, open bool) ui.Element {
 	s := &a.hds
 	now := time.Now()
-	var sub ui.Element
-	ui.Column(c.Key("hds-ctx-snooze")).Absolute().Left(x).Top(y).Children(func() {
-		sub = ui.Column(c.Key("panel"))
-		menuPanel(sub, p, 200)
-		sub.Children(func() {
-			for _, ps := range ux28Presets(now) {
-				when := ux28When(ps.at, now)
-				if ps.id == "tomorrow" {
-					when = ps.at.Format("15:04")
-				}
-				tr := func() {
-					ui.Text(c, when).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().MarginStart(13)
-				}
-				if sbMenuItem(c, p, "hds-sz-"+ps.id, nil, p.Foreground, i18n.T(ps.key, ps.en), p.Foreground, tr).Clicked() && open {
-					s.ctxMenu, s.ctxSubOpen = nil, ""
-					a.hdsSnoozePane(sel, paneID, ps.at)
-				}
+	sub := ctxMenuPanel(c, "hds-ctx-snooze", p, 200).Absolute().Left(x).Top(y)
+	sub.Children(func() {
+		for _, ps := range ux28Presets(now) {
+			when := ux28When(ps.at, now)
+			if ps.id == "tomorrow" {
+				when = ps.at.Format("15:04")
 			}
-		})
+			tr := func() {
+				ui.Text(c, when).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().MarginStart(13)
+			}
+			if sbMenuItem(c, p, "hds-sz-"+ps.id, nil, p.Foreground, i18n.T(ps.key, ps.en), p.Foreground, tr).Clicked() && open {
+				s.ctxMenu, s.ctxSubOpen = nil, ""
+				a.hdsSnoozePane(sel, paneID, ps.at)
+			}
+		}
 	})
 	return sub
 }

@@ -2290,7 +2290,7 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	m := s.ctxShown
 	const w = 169
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("hds-ctx")), p, w)
+		panel := ctxMenuPanel(c, "hds-ctx", p, w)
 		x, y, dx := mrCtxPosC(c, m.x, m.y, w, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
 		panel.Absolute().Left(x).Top(y)
 		s.ctxPres.radix(panel, open, dx, 0, .5, .5)

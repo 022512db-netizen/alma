@@ -679,7 +679,7 @@ func (a *App) sbGroupMenuView(c *ui.Context, p *theme.Palette) {
 	m := s.groupMenuShown
 	const w = 186
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("sb-group-menu")), p, w)
+		panel := ctxMenuPanel(c, "sb-group-menu", p, w)
 		x, y, dx := mrCtxPosC(c, m.x, m.y, w, panel.LayoutBounds().H)
 		panel.Absolute().Left(x).Top(y)
 		s.groupMenuPres.radix(panel, open, dx, 0, .5, .5)

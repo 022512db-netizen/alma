@@ -317,7 +317,11 @@ func mvUncatLabel() string { return i18n.T("sidebar.project.uncategorized", "Unc
 // wrap lets the caller hook each item (keyboard focus).
 func (a *App) mvItems(c *ui.Context, p *theme.Palette, cur string, uncat bool, wrap func(key string, b ui.Element) ui.Element, pick func(id string)) {
 	list := a.mvProjects()
-	ui.Scroll(c.Key("mv-list")).MaxHeight(300).Children(func() {
+	maxH := float32(300)
+	if ctxH := mrCtxMaxH(c); ctxH > 0 {
+		maxH = min(maxH, max(60, ctxH-96))
+	}
+	ui.Scroll(c.Key("mv-list")).MaxHeight(maxH).Children(func() {
 		for _, ws := range list {
 			on := ws.ID == cur
 			fg, iconFg := p.Foreground, p.MutedForeground

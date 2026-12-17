@@ -150,7 +150,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 		}
 	}
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("sb-thread-menu")), p, w)
+		panel := ctxMenuPanel(c, "sb-thread-menu", p, w)
 		h := panel.LayoutBounds().H
 		x, y, dx := mrCtxPosC(c, m.x, m.y, w, h) // mr_ctxmenu.go: Radix flip
 		panel.Absolute().Left(x).Top(y)
@@ -409,7 +409,7 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 			w = ux40MenuWidth(c, w, lbl)
 		}
 	}
-	sp := menuPanel(ui.Column(c.Key("sb-sub-"+s.subOpen)), p, 0).MinWidth(w).Absolute().Left(x).Top(y)
+	sp := ctxMenuPanel(c, "sb-sub-"+s.subOpen, p, 0).MinWidth(w).Absolute().Left(x).Top(y)
 	if fixed {
 		sp.Width(w)
 	} else {
@@ -738,7 +738,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 		w = sbMenuWidthFor(c, w, sp.Name, sbMenuItemIcon, trW, ux40MenuMax)
 	}
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("sb-ws-menu")), p, w)
+		panel := ctxMenuPanel(c, "sb-ws-menu", p, w)
 		x, y, dx := mrCtxPosC(c, s.wsMenuLast.x, s.wsMenuLast.y, w, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
 		panel.Absolute().Left(x).Top(y)
 		s.wsMenuPres.radix(panel, open, dx, 0, .5, .5)

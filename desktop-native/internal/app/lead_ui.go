@@ -421,7 +421,7 @@ func (a *App) leadSortMenu(c *ui.Context, p *theme.Palette, h *leadHub) {
 	cur := h.threadSort()
 	const w = 172
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("lead-sort-menu")), p, w)
+		panel := ctxMenuPanel(c, "lead-sort-menu", p, w)
 		x, y, dx := mrCtxPosC(c, m.x-w, m.y, w, panel.LayoutBounds().H)
 		panel.Absolute().Left(x).Top(y)
 		m.pres.radix(panel, open, dx, 0, .5, .5)
@@ -593,7 +593,7 @@ func (a *App) leadCardMenu(c *ui.Context, p *theme.Palette, r *leadRef) {
 	}
 	const w = 156
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("lead-card-menu")), p, w)
+		panel := ctxMenuPanel(c, "lead-card-menu", p, w)
 		x, y, dx := mrCtxPosC(c, r.menuX, r.menuY, w, panel.LayoutBounds().H)
 		panel.Absolute().Left(x).Top(y)
 		r.menuPres.radix(panel, open, dx, 0, .5, .5)
@@ -663,7 +663,7 @@ func (a *App) leadNewMenu(c *ui.Context, p *theme.Palette, pen ui.Element) {
 	open := m.open
 	const w = 156
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("lead-new-menu")), p, w)
+		panel := ctxMenuPanel(c, "lead-new-menu", p, w)
 		x, y, dx := mrCtxPosC(c, m.x, m.y, w, panel.LayoutBounds().H)
 		panel.Absolute().Left(x).Top(y)
 		m.pres.radix(panel, open, dx, 0, 0, 0)

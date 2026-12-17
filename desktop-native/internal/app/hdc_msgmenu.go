@@ -216,7 +216,7 @@ func (a *App) hdcMessageMenu(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, anc
 	}
 
 	ui.Overlay(c, func() {
-		panel := ui.Column(c.Key("hdc-message-menu"))
+		panel := ui.Scroll(c.Key("hdc-message-menu"))
 		if b := panel.Bounds(); measured && b.H > 0 {
 			if mm.h == 0 {
 				panel.Jump(hdcMsgMenuKey{}, 0)
@@ -225,9 +225,16 @@ func (a *App) hdcMessageMenu(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, anc
 		} else {
 			measured = false
 		}
-		top, left, offset, up := place(mm.h)
+		mh := mm.h
+		if wh > 0 && mh > 0 {
+			mh = min(mh, max(1, wh-2*msgMenuGap))
+		}
+		top, left, offset, up := place(mh)
 		popShadow(panel.Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
 			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip(), p)
+		if wh > 0 {
+			panel.MaxHeight(max(1, wh-2*msgMenuGap)).ScrollbarInsets(mrCtxPad, 1, mrCtxPad, 0)
+		}
 		if !measured {
 			panel.Jump(hdcMsgMenuKey{}, 0)
 		}

@@ -95,9 +95,7 @@ func m1SubPlace(c *ui.Context, id, key string, sp ui.Element, trig ui.Rect, x, y
 		return
 	}
 	nx, dx, left := m1SubFlip(ww, b.W, x, trig)
-	if y+b.H > wh {
-		y = max(0, wh-b.H)
-	}
+	y = mrCtxClampY(wh, y, b.H)
 	sp.Left(nx).Top(y)
 	st.x, st.y = nx, y
 	st.pres.shown(true)

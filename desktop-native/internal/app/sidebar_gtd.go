@@ -1083,7 +1083,7 @@ func (a *App) sbGtdMenu(c *ui.Context, p *theme.Palette) {
 	m := s.gtdMenuLast
 	const w = 156
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("sb-gtd-menu")), p, w)
+		panel := ctxMenuPanel(c, "sb-gtd-menu", p, w)
 		x, y, dx := mrCtxPosC(c, m.x, m.y, w, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
 		panel.Absolute().Left(x).Top(y)
 		s.gtdMenuPres.radix(panel, open, dx, 0, .5, .5)

@@ -409,7 +409,7 @@ func (a *App) hdsPermSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hdsC
 	busy := sel.State.Restarts[pane.ID].Running()
 
 	const sw = 216
-	sp := menuPanel(ui.Column(c.Key("hds-ctx-sub-perm")), p, sw).Absolute().Left(x).Top(y)
+	sp := ctxMenuPanel(c, "hds-ctx-sub-perm", p, sw).Absolute().Left(x).Top(y)
 	sp.Children(func() {
 		if cur == herdr.PermissionModeAuto {
 			ui.Row(c.Key("perm-cur-auto")).FillWidth().AlignItems(ui.Center).Gap(6.5).Padding(5, 8).Children(func() {

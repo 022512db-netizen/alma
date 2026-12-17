@@ -322,7 +322,7 @@ func (a *App) bpTabMenu(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) {
 	}
 	mw := a.bzTabMenuW(c, t) // bz_tabs.go: min-w-48, content-sized
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("bp-tab-menu")), p, mw)
+		panel := ctxMenuPanel(c, "bp-tab-menu", p, mw)
 		x, y, dx := mrCtxPosC(c, m.x, m.y, mw, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
 		panel.Absolute().Left(x).Top(y)
 		b.menuPres.radix(panel, open, dx, 0, .5, .5)
@@ -388,15 +388,20 @@ func (a *App) bpTabMenu(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) {
 		var subPanel ui.Element
 		if subOpen := t != nil && m.sub && open; a.bzSubShown(subOpen) && t != nil {
 			sw := a.bzSubMenuW(c, t, envs) // bz_tabs.go: min-w-44 max-w-64
-			subPanel = menuPanel(ui.Column(c.Key("bp-tab-sub")), p, sw)
+			subPanel = ctxMenuPanel(c, "bp-tab-sub", p, sw)
 			sx := subAnchor.X + subAnchor.W + 3.25
-			ww, _ := c.Size()
+			ww, wh := c.Size()
 			left := sx+sw > ww-4
 			if left {
 				sx = subAnchor.X - sw - 3.25
 			}
+			sh := subPanel.LayoutBounds().H
+			sy := mrCtxClampY(wh, subAnchor.Y-3.25, sh)
+			if sh <= 0 && wh > 0 {
+				c.AnimationFrame()
+			}
 			a.bzSubMotion(subPanel, subOpen, left)
-			subPanel.Absolute().Left(sx).Top(subAnchor.Y - 3.25).Children(envItems)
+			subPanel.Absolute().Left(sx).Top(sy).Children(envItems)
 			if sb := subPanel.Bounds(); sb.W > 0 {
 				m.coyote.subRect = sb
 			}
