@@ -310,4 +310,72 @@ func TestCodexSessionFinderNoteLeftAndLeftSession(t *testing.T) {
 	if f.LeftSession("t1", "old-1") {
 		t.Fatalf("expected LeftSession cleared after binding new-2")
 	}
+
+	// On subsequent polls, even if proc.Rollout still reports oldPath (cached or
+	// unclosed fd), switched() must NOT snap t1 back to old-1 (Discord: 阿肥).
+	for i := 0; i < 4; i++ {
+		now += 100
+		if got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w", Session: &CodexPaneSession{Agent: "codex", Value: "new-2"}}}, nil, nil, nil); len(got) != 0 {
+			t.Fatalf("poll %d snapped back from new-2 while oldPath open: %+v", i, got)
+		}
+	}
+
+	// A second /new while oldPath is still open must also never re-attach old-1.
+	now += 1_000
+	f.NoteLeft("t1", "new-2", now)
+	if got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}, nil, nil, nil); len(got) != 0 {
+		t.Fatalf("expected no re-attach to old-1 after second NoteLeft, got %+v", got)
+	}
+	now += 5_000
+	writeRollout("new-3", now)
+	if got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}, nil, nil, nil); len(got) != 1 || got[0].SessionID != "new-3" {
+		t.Fatalf("expected new-3 bound after second NoteLeft, got %+v", got)
+	}
+}
+
+func TestCodexSessionFinderNoOscillationWithOpenRolloutAndNewerFolderRollout(t *testing.T) {
+	home := t.TempDir()
+	now := float64(time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC).UnixMilli())
+	writeRollout := func(id string, atMs float64) string {
+		ts := time.UnixMilli(int64(atMs)).UTC()
+		dir := filepath.Join(home, ".codex", "sessions", ts.Format("2006"), ts.Format("01"), ts.Format("02"))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(dir, "rollout-"+ts.Format("2006-01-02T15-04-05")+"-"+id+".jsonl")
+		meta := `{"timestamp":"` + ts.Format(time.RFC3339Nano) + `","type":"session_meta","payload":{"id":"` + id + `","cwd":"/w","timestamp":"` + ts.Format(time.RFC3339Nano) + `","originator":"codex-tui"}}` + "\n"
+		if err := os.WriteFile(p, []byte(meta), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := time.UnixMilli(int64(atMs))
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	oldPath := writeRollout("old-1", now-60_000)
+	// Another closed/external Codex rollout began later in the same worktree.
+	writeRollout("other-2", now-10_000)
+
+	f := NewCodexSessionFinder(CodexSessionFinderDeps{
+		Home: home,
+		Now:  func() float64 { return now },
+		Processes: func() ([]CodexProcess, error) {
+			return []CodexProcess{{PaneID: "t1", Started: now - 120_000, Rollout: oldPath}}, nil
+		},
+		Threads: func() ([]CodexThread, error) { return nil, nil },
+		Zone:    time.UTC,
+	})
+
+	// Pane is on old-1 and its Codex process genuinely has oldPath open.
+	// switched() must stay on old-1 instead of ping-ponging old-1 <-> other-2.
+	cur := "old-1"
+	for i := 0; i < 6; i++ {
+		now += 100
+		got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w", Status: "idle", Session: &CodexPaneSession{Agent: "codex", Value: cur}}}, nil, nil, nil)
+		if len(got) != 0 {
+			t.Fatalf("poll %d unexpectedly switched from %s: %+v", i, cur, got)
+		}
+	}
 }

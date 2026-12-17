@@ -219,6 +219,8 @@ export class CodexSessionFinder {
     private asks = new Map<string, string | number>();
     /** Panes that explicitly left a session (e.g. via /new or /clear). */
     private left = new Map<string, { sessionId: string; at: number }>();
+    /** Open rollout IDs left behind after /new or /clear (kept until the process opens another rollout or exits). */
+    private staleRollouts = new Map<string, Set<string>>();
 
     constructor(
         home = os.homedir(),
@@ -259,7 +261,12 @@ export class CodexSessionFinder {
             const cur = liveCodex.get(id);
             if (cur === undefined || (cur && cur !== l.sessionId)) this.left.delete(id);
         }
-        const switched = this.switched(panes, mayRename, t, held);
+        for (const id of this.staleRollouts.keys()) {
+            if (!liveCodex.has(id)) this.staleRollouts.delete(id);
+        }
+        const leftClaimed: string[] = [];
+        for (const l of this.left.values()) if (l.sessionId) leftClaimed.push(l.sessionId);
+        const switched = this.switched(panes, mayRename, t, held, leftClaimed);
         const waiting = panes.filter(p => p.agent === 'codex' && !p.agent_session?.value && p.cwd);
         const ids = new Set(waiting.map(p => p.pane_id));
         for (const id of this.firstSeen.keys()) if (!ids.has(id)) this.firstSeen.delete(id);
@@ -307,7 +314,7 @@ export class CodexSessionFinder {
             if (!l && (proc.resume || proc.resumed)) return false;
             if (proc.rollout && !stale.has(q.pane_id)) {
                 const m = this.meta(proc.rollout);
-                if (m && !m.side && (!l || m.id !== l.sessionId)) return false;
+                if (m && !m.side && (!l || m.id !== l.sessionId) && !this.staleRollouts.get(q.pane_id)?.has(m.id)) return false;
             }
             return r.started >= proc.started - PROCESS_SLACK_MS;
         };
@@ -430,6 +437,14 @@ export class CodexSessionFinder {
     noteLeft(paneId: string, sessionId: string, at = this.now()): void {
         if (!paneId) return;
         this.left.set(paneId, { sessionId, at: at > 0 ? at : this.now() });
+        if (sessionId) {
+            let s = this.staleRollouts.get(paneId);
+            if (!s) {
+                s = new Set();
+                this.staleRollouts.set(paneId, s);
+            }
+            s.add(sessionId);
+        }
         this.renamed.delete(paneId);
         this.writtenCache = null;
     }
@@ -460,8 +475,9 @@ export class CodexSessionFinder {
         for (const p of pending) {
             const l = this.left.get(p.paneId);
             let open = p.rollout && !stale.has(p.paneId) ? this.meta(p.rollout) : null;
-            if (open && l && open.id === l.sessionId) open = null;
+            if (open && ((l && open.id === l.sessionId) || this.staleRollouts.get(p.paneId)?.has(open.id))) open = null;
             if (open && !open.side) {
+                this.staleRollouts.delete(p.paneId);
                 if (!claimed.has(open.id)) give(p.paneId, open.id);
                 else given.add(p.paneId);
                 continue;
@@ -590,7 +606,13 @@ export class CodexSessionFinder {
      * so the phone went on showing the old chat (Discord: kano458). The
      * rollout the process has open says which thread it is on now.
      */
-    private switched(panes: Pane[], mayRename: (paneId: string) => boolean, t: number, held: ReadonlySet<string>): { paneId: string; sessionId: string }[] {
+    private switched(
+        panes: Pane[],
+        mayRename: (paneId: string) => boolean,
+        t: number,
+        held: ReadonlySet<string>,
+        leftClaimed: string[] = []
+    ): { paneId: string; sessionId: string }[] {
         const named = panes.filter(p => p.agent === 'codex' && !!p.agent_session?.value && mayRename(p.pane_id));
         const ids = new Set(named.map(p => p.pane_id));
         for (const id of this.watching.keys()) if (!ids.has(id)) this.watching.delete(id);
@@ -603,14 +625,26 @@ export class CodexSessionFinder {
         // list, and a working pane whose folder-mate dropped out of it for a
         // look was moved onto the folder-mate's thread, so two tabs showed
         // one conversation (Discord: lwaay).
-        const claimed = new Set([...panes.map(p => p.agent_session?.value).filter((v): v is string => !!v), ...held]);
+        const claimed = new Set([...panes.map(p => p.agent_session?.value).filter((v): v is string => !!v), ...leftClaimed, ...held]);
         const registry = this.threadsAt(t);
         const registered = registry && new Set(registry.map(r => r.id));
         const out: { paneId: string; sessionId: string }[] = [];
         for (const p of named) {
             const proc = own.get(p.pane_id);
             let open = proc?.rollout ? this.meta(proc.rollout) : null;
-            if (!open || open.side || open.id === p.agent_session?.value) {
+            if (open && !open.side) {
+                if (this.staleRollouts.get(p.pane_id)?.has(open.id)) {
+                    open = null;
+                } else {
+                    this.staleRollouts.delete(p.pane_id);
+                }
+            }
+            // Only fall back to newestAfter/lastWritten when the process has no
+            // live non-stale rollout fd open. Falling back when open.id equals
+            // p.agent_session.value caused an 80ms ping-pong loop between the
+            // open rollout and a newer unclaimed rollout in the same folder
+            // (Discord: 阿肥).
+            if (!open || open.side) {
                 open = this.newestAfter(p, proc, panes, claimed, registry, t) ?? this.lastWritten(p, proc, panes, claimed, registry, t);
             }
             if (!open || open.side || open.id === p.agent_session?.value || claimed.has(open.id)) continue;

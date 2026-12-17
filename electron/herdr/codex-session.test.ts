@@ -1147,5 +1147,37 @@ describe('CodexSessionFinder noteLeft / leftSession (Discord: xy)', () => {
         rollout(dir, 'new-2', '/p', now);
         expect(finder.find([codex('t1', '/p')])).toEqual([{ paneId: 't1', sessionId: 'new-2' }]);
         expect(finder.leftSession('t1', 'old-1')).toBe(false);
+
+        // Subsequent polls with proc.rollout still pointing to oldPath must NOT
+        // snap t1 back to old-1 (Discord: 阿肥).
+        for (let i = 0; i < 4; i++) {
+            now += 100;
+            expect(finder.find([codex('t1', '/p', 'new-2')])).toEqual([]);
+        }
+
+        // A second /new while oldPath stays open must not re-attach old-1 either.
+        now += 1_000;
+        finder.noteLeft('t1', 'new-2', now);
+        expect(finder.find([codex('t1', '/p')])).toEqual([]);
+        now += 5_000;
+        rollout(dir, 'new-3', '/p', now);
+        expect(finder.find([codex('t1', '/p')])).toEqual([{ paneId: 't1', sessionId: 'new-3' }]);
+    });
+
+    it('never oscillates between an open rollout and a newer unclaimed rollout in the same folder (Discord: 阿肥)', () => {
+        const dir = home();
+        let now = NOW;
+        const oldPath = rollout(dir, 'old-1', '/p', now - 60_000);
+        rollout(dir, 'other-2', '/p', now - 10_000);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => now,
+            () => [{ paneId: 't1', started: now - 120_000, rollout: oldPath }],
+            () => null
+        );
+        for (let i = 0; i < 6; i++) {
+            now += 100;
+            expect(finder.find([{ ...codex('t1', '/p', 'old-1'), agent_status: 'idle' }])).toEqual([]);
+        }
     });
 });

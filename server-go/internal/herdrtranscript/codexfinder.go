@@ -264,6 +264,7 @@ type CodexSessionFinder struct {
 	asks          map[string]askEntry
 	leftMu        sync.Mutex
 	left          map[string]codexLeft
+	staleRollouts map[string]map[string]bool
 	leftClearedID []string
 }
 
@@ -308,8 +309,9 @@ func NewCodexSessionFinder(d CodexSessionFinderDeps) *CodexSessionFinder {
 		watching:  newOmap[float64](),
 		named:     newOmap[string](),
 		why:       newOmap[*CodexSessionMiss](),
-		asks:      map[string]askEntry{},
-		left:      map[string]codexLeft{},
+		asks:          map[string]askEntry{},
+		left:          map[string]codexLeft{},
+		staleRollouts: map[string]map[string]bool{},
 	}
 }
 
@@ -352,7 +354,32 @@ func (f *CodexSessionFinder) NoteLeft(paneID, sessionID string, at float64) {
 	}
 	f.leftMu.Lock()
 	f.left[paneID] = codexLeft{sessionID: sessionID, at: at}
+	if sessionID != "" {
+		if f.staleRollouts[paneID] == nil {
+			f.staleRollouts[paneID] = map[string]bool{}
+		}
+		f.staleRollouts[paneID][sessionID] = true
+	}
 	f.leftClearedID = append(f.leftClearedID, paneID)
+	f.leftMu.Unlock()
+}
+
+func (f *CodexSessionFinder) isStaleRollout(paneID, sessionID string) bool {
+	if f == nil || paneID == "" || sessionID == "" {
+		return false
+	}
+	f.leftMu.Lock()
+	ok := f.staleRollouts[paneID][sessionID]
+	f.leftMu.Unlock()
+	return ok
+}
+
+func (f *CodexSessionFinder) clearStaleRollouts(paneID string) {
+	if f == nil || paneID == "" {
+		return
+	}
+	f.leftMu.Lock()
+	delete(f.staleRollouts, paneID)
 	f.leftMu.Unlock()
 }
 
@@ -422,6 +449,11 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 			delete(f.left, id)
 		}
 	}
+	for id := range f.staleRollouts {
+		if _, ok := liveCodex[id]; !ok {
+			delete(f.staleRollouts, id)
+		}
+	}
 	var leftClaimed []string
 	for _, l := range f.left {
 		if l.sessionID != "" {
@@ -429,7 +461,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		}
 	}
 	f.leftMu.Unlock()
-	switched := f.switched(panes, mayRename, t, held)
+	switched := f.switched(panes, mayRename, t, held, leftClaimed)
 	var waiting []CodexPane
 	ids := map[string]bool{}
 	for _, p := range panes {
@@ -521,7 +553,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 			return false
 		}
 		if proc.Rollout != "" && !stale[q.PaneID] {
-			if m := f.meta(proc.Rollout); m != nil && !m.Side && (!hasLeft || m.ID != l.sessionID) {
+			if m := f.meta(proc.Rollout); m != nil && !m.Side && (!hasLeft || m.ID != l.sessionID) && !f.isStaleRollout(q.PaneID, m.ID) {
 				return false
 			}
 		}
@@ -718,10 +750,11 @@ func (f *CodexSessionFinder) matchProcesses(
 		if p.Rollout != "" && !stale[p.PaneID] {
 			open = f.meta(p.Rollout)
 		}
-		if open != nil && hasLeft && open.ID == l.sessionID {
+		if open != nil && ((hasLeft && open.ID == l.sessionID) || f.isStaleRollout(p.PaneID, open.ID)) {
 			open = nil
 		}
 		if open != nil && !open.Side {
+			f.clearStaleRollouts(p.PaneID)
 			if !claimed[open.ID] {
 				give(p.PaneID, open.ID)
 			} else {
@@ -944,7 +977,7 @@ func (f *CodexSessionFinder) thread(id string, t float64) *Rollout {
 	return nil
 }
 
-func (f *CodexSessionFinder) switched(panes []CodexPane, mayRename func(string) bool, t float64, held map[string]bool) []Named {
+func (f *CodexSessionFinder) switched(panes []CodexPane, mayRename func(string) bool, t float64, held map[string]bool, leftClaimed []string) []Named {
 	var named []CodexPane
 	ids := map[string]bool{}
 	for _, p := range panes {
@@ -970,6 +1003,9 @@ func (f *CodexSessionFinder) switched(panes []CodexPane, mayRename func(string) 
 			claimed[v] = true
 		}
 	}
+	for _, id := range leftClaimed {
+		claimed[id] = true
+	}
 	for id := range held {
 		claimed[id] = true
 	}
@@ -981,8 +1017,20 @@ func (f *CodexSessionFinder) switched(panes []CodexPane, mayRename func(string) 
 		var open *Rollout
 		if hasProc && proc.Rollout != "" {
 			open = f.meta(proc.Rollout)
+			if open != nil && !open.Side {
+				if f.isStaleRollout(p.PaneID, open.ID) {
+					open = nil
+				} else {
+					f.clearStaleRollouts(p.PaneID)
+				}
+			}
 		}
-		if open == nil || open.Side || open.ID == p.session() {
+		// Only fall back to newestAfter/lastWritten when the process has no
+		// live non-stale rollout fd open. Falling back when open.ID == p.session()
+		// caused an 80ms ping-pong loop: poll 1 switched A -> newer folder
+		// rollout B via newestAfter, then poll 2 saw proc.Rollout == A != B
+		// and switched B -> A (Discord: 阿肥).
+		if open == nil || open.Side {
 			var pp *CodexProcess
 			if hasProc {
 				pp = &proc
