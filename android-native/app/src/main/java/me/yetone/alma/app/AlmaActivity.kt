@@ -1,7 +1,10 @@
 package me.yetone.alma.app
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Intent
 import android.graphics.Color as AColor
+import android.os.Build
 import android.os.Bundle
 import kotlinx.coroutines.launch
 import android.provider.Settings
@@ -60,7 +63,22 @@ class AlmaActivity : ComponentActivity() {
         ReplyKeepAlive.watch(app, this)
         AgentsOngoing.watch(app, this)
         OrientationLock.attach(this)
-        handle(intent)
+        val firstCreate = !processCreated
+        processCreated = true
+        val fromHistory = ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (me.yetone.alma.threads.NavRestore.shouldHandleLaunchIntent(savedInstanceState != null, fromHistory)) {
+            handle(intent)
+        } else if (!fromHistory) {
+            // PushCenter removes its extra once consumed, so only a fresh
+            // notification tap arriving on a recreated activity opens here.
+            PushCenter.handleTap(app, intent)
+        }
+        if (savedInstanceState == null && firstCreate &&
+            !me.yetone.alma.support.LaunchGuard.safeMode && !DevFlags.isDevLaunch &&
+            me.yetone.alma.threads.NavRestore.shouldRestoreExit(lastProcessExitKind(), fromHistory)
+        ) {
+            app.armNavRestore()
+        }
         (DevFlags.env("ALMA_DEV_THREAD") ?: DevFlags.env("ALMA_DEV_OPEN_THREAD") ?: DevFlags.env("ALMA_DEV_NOTIFY_THREAD"))?.let { id ->
             // Headless runs: open a chat 2s in, like a notification tap (iOS parity).
             app.scope.launch { kotlinx.coroutines.delay(2000); app.requestedThreadId = id }
@@ -229,5 +247,41 @@ class AlmaActivity : ComponentActivity() {
         // An `alma://thread/<id>` link from outside the app; one tapped in
         // a message opens through the LocalUriHandler, over its page.
         me.yetone.alma.support.threadLinkId(data)?.let { app.requestedThreadId = it }
+    }
+
+    private fun lastProcessExitKind(): me.yetone.alma.threads.ProcessExitKind {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return me.yetone.alma.threads.ProcessExitKind.Unknown
+        val reason = runCatching {
+            getSystemService(ActivityManager::class.java)
+                ?.getHistoricalProcessExitReasons(packageName, 0, 1)
+                ?.firstOrNull()
+                ?.reason
+        }.getOrNull() ?: return me.yetone.alma.threads.ProcessExitKind.Unknown
+        return when (reason) {
+            ApplicationExitInfo.REASON_LOW_MEMORY,
+            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE,
+            ApplicationExitInfo.REASON_SIGNALED,
+            ApplicationExitInfo.REASON_DEPENDENCY_DIED,
+            ApplicationExitInfo.REASON_OTHER,
+            ApplicationExitInfo.REASON_FREEZER,
+            -> me.yetone.alma.threads.ProcessExitKind.BackgroundKill
+            ApplicationExitInfo.REASON_CRASH,
+            ApplicationExitInfo.REASON_CRASH_NATIVE,
+            ApplicationExitInfo.REASON_ANR,
+            ApplicationExitInfo.REASON_INITIALIZATION_FAILURE,
+            -> me.yetone.alma.threads.ProcessExitKind.Crash
+            ApplicationExitInfo.REASON_USER_REQUESTED,
+            ApplicationExitInfo.REASON_USER_STOPPED,
+            ApplicationExitInfo.REASON_EXIT_SELF,
+            ApplicationExitInfo.REASON_PERMISSION_CHANGE,
+            ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE,
+            ApplicationExitInfo.REASON_PACKAGE_UPDATED,
+            -> me.yetone.alma.threads.ProcessExitKind.UserOrClean
+            else -> me.yetone.alma.threads.ProcessExitKind.Unknown
+        }
+    }
+
+    companion object {
+        private var processCreated = false
     }
 }

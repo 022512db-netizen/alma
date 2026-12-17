@@ -150,16 +150,18 @@ fun PersonalHomeView(
      *  navigation bar of its own: the header carries it). */
     columnButton: Boolean = false,
 ) {
-    var tab by remember { mutableStateOf(PersonalTab.Chat) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(PersonalTab.Chat) }
     val setTab: (PersonalTab) -> Unit = { t -> tab = t }
-    var threadId by remember { mutableStateOf<String?>(null) }
+    var threadId by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(PersonalThread.devThread ?: PersonalThread.stored(app.pairing?.id))
+    }
     var failed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val runs = remember { PersonalRunsModel() }
     // Kept above the tabs, so coming back to Today shows the last answer at once.
     val today = remember { TodayModel() }
-    var showRuns by remember { mutableStateOf(false) }
-    var showBots by remember { mutableStateOf(false) }
+    var showRuns by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showBots by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // A state change from the computer (a run started, waits or ended) or
     // coming back online reloads the list behind the header's entry.
     PersonalRunsLoader(app, runs)

@@ -208,6 +208,29 @@ class AppModel {
     /** A hardware-keyboard command for the chat list (KeyCommands.kt). */
     var keyRequest by mutableStateOf<KeyRequest?>(null)
     var requestedThreadId by mutableStateOf<String?>(null)
+    /** Armed once per fresh process when Android killed the app in the
+     *  background and dropped savedInstanceState; consumed by ThreadsView. */
+    private var navRestoreArmed = false
+    private var pendingSubagentRestore: me.yetone.alma.threads.SubagentRestoreSnapshot? = null
+
+    fun armNavRestore() { navRestoreArmed = true }
+
+    fun consumeNavRestore(): Boolean {
+        val armed = navRestoreArmed
+        navRestoreArmed = false
+        return armed
+    }
+
+    fun stageSubagentRestore(snapshot: me.yetone.alma.threads.SubagentRestoreSnapshot?) {
+        pendingSubagentRestore = snapshot
+    }
+
+    fun consumeSubagentRestore(route: String): me.yetone.alma.threads.SubagentRestoreSnapshot? {
+        val snap = pendingSubagentRestore ?: return null
+        if (snap.route != route) return null
+        pendingSubagentRestore = null
+        return snap
+    }
     /** Bumped on every `legion_changed` (and on reconnecting): the squad
      *  bars read their operation again (docs/legion.md). */
     var legionTick by mutableIntStateOf(0); private set

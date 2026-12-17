@@ -192,6 +192,7 @@ fun ActivitySegment(
     var selected by remember { mutableStateOf<Part?>(null) }
     val thread = LocalThread.current
     val workspace = thread?.workspace
+    val openSubagentPart = LocalOpenSubagentPart.current
     val waitsOnApproval = parts.any { it.state == "approval-requested" }
     val allThinking = phases.isNotEmpty() && phases.all { it.kind == ActivityPhase.Kind.Thinking }
     // Settings → Chat "Auto-collapse reasoning" keeps the running turn's
@@ -214,6 +215,8 @@ fun ActivitySegment(
         } else null
         if (route != null && workspace != null) {
             workspace.openRequest = route
+        } else if (SubagentCall.isSubagent(p) && openSubagentPart != null) {
+            openSubagentPart(p.id)
         } else {
             selected = p
         }

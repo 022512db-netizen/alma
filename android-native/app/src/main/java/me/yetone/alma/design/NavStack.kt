@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -294,5 +296,15 @@ private fun Modifier.contentPopGesture(
 }
 
 @Composable
-fun rememberNavPath(): NavPath = remember { NavPath() }
+fun rememberNavPath(
+    vararg inputs: Any?,
+    initial: () -> List<String> = { emptyList() },
+    restore: (List<String>) -> List<String> = { it },
+): NavPath = rememberSaveable(
+    inputs = inputs,
+    saver = listSaver(
+        save = { it.ids },
+        restore = { NavPath(restore(it)) },
+    ),
+) { NavPath(initial()) }
 

@@ -31,6 +31,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -92,7 +94,25 @@ private val cardGap = 12.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThreadsView(app: AppModel) {
-    val path = rememberNavPath()
+    val pairingId = app.pairing?.id
+    val safeMode = me.yetone.alma.support.LaunchGuard.safeMode
+    val hasLiveThread: (String) -> Boolean = { id -> app.openThreadModel(id) != null }
+    val fallback = remember(pairingId) {
+        if (app.consumeNavRestore() && !safeMode && !DevFlags.isDevLaunch &&
+            app.requestedThreadId == null && app.pendingIntent == null && app.composerIntent == null
+        ) {
+            app.stageSubagentRestore(NavRestore.loadSubagent(pairingId))
+            NavRestore.load(pairingId)?.also {
+                me.yetone.alma.settings.LaunchPage.launched = true
+            }
+        } else {
+            null
+        }
+    }
+    val path = rememberNavPath(
+        initial = { NavRestore.sanitizeIds(fallback?.ids.orEmpty(), safeMode, hasLiveThread) },
+        restore = { NavRestore.sanitizeIds(it, safeMode, hasLiveThread) },
+    )
     // Two columns in a window of regular width (a tablet, an open foldable):
     // the list beside the open page, as on an iPad.
     val wide = me.yetone.alma.design.isRegularWidth()
@@ -101,7 +121,7 @@ fun ThreadsView(app: AppModel) {
     val personalOn = Defaults.string("home.personal") != "false"
     // Safe mode (LaunchGuard) opens on the list: Alma's conversation may be
     // what crashed.
-    val personalHome = !wide && personalOn && !me.yetone.alma.support.LaunchGuard.safeMode
+    val personalHome = !wide && personalOn && !safeMode
     // Two columns (a tablet, a foldable open like a book): the list stays
     // home and the personal conversation is its first row, so it is never
     // out of reach.
@@ -139,10 +159,27 @@ fun ThreadsView(app: AppModel) {
     // Kept-alive phone dual-pane host (Alma chats | herdr agents): switching
     // slides smoothly in graphicsLayer without pushing/popping or tearing down
     // either list.
-    var phoneSide by remember { mutableStateOf(SidebarSide.Alma) }
-    var herdrWarmed by remember { mutableStateOf(false) }
+    var phoneSide by rememberSaveable(
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { name ->
+                if (!safeMode && name == SidebarSide.Herdr.name) SidebarSide.Herdr else SidebarSide.Alma
+            },
+        ),
+    ) { mutableStateOf(if (safeMode) SidebarSide.Alma else (fallback?.side ?: SidebarSide.Alma)) }
+    var herdrWarmed by remember { mutableStateOf(phoneSide == SidebarSide.Herdr) }
     var draggingSide by remember { mutableStateOf(false) }
-    val sideSlide = remember { Animatable(0f) }
+    val sideSlide = remember { Animatable(if (phoneSide == SidebarSide.Herdr) 1f else 0f) }
+    LaunchedEffect(pairingId, path.ids, phoneSide) {
+        if (DevFlags.isDevLaunch) return@LaunchedEffect
+        val ids = NavRestore.persistableIds(path.ids) { id -> app.openThreadModel(id)?.threadId }
+        NavRestore.save(pairingId, ids, phoneSide)
+        val savedSub = NavRestore.loadSubagent(pairingId)
+        val personalId = me.yetone.alma.personal.PersonalThread.stored(pairingId)
+        if (savedSub != null && !NavRestore.subagentMatchesRoute(savedSub.route, ids, personalId)) {
+            NavRestore.clearSubagent(pairingId)
+        }
+    }
     // Another computer picked while the chat list was open: its list, not
     // its home (this view is new for each computer). Discord: Been.
     LaunchedEffect(Unit) {

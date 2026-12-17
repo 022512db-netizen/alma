@@ -59,6 +59,10 @@ import kotlin.coroutines.coroutineContext
 /** The herdr pane whose chat is on screen, so a subagent's card can ask for its transcript. */
 val LocalHerdrPaneID = staticCompositionLocalOf<String?> { null }
 
+/** Opens a subagent tool call's transcript sheet at the enclosing AgentPaneView
+ *  level so it survives LazyColumn recycling and activity recreation. */
+val LocalOpenHerdrSubagent = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /** Sends text to the pane's agent as the user's message: a widget's
  *  `sendPrompt` (AgentSentWidget). */
 val LocalHerdrSendPrompt = staticCompositionLocalOf<((String) -> Unit)?> { null }
@@ -189,7 +193,7 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
                         if (!opened || atEnd) list.scrollToItem(last)
                         opened = true
                     }
-                    CompositionLocalProvider(LocalHerdrPaneID provides paneID) {
+                    CompositionLocalProvider(LocalHerdrPaneID provides paneID, LocalOpenHerdrSubagent provides null) {
                         LazyColumn(
                             state = list,
                             modifier = Modifier.fillMaxWidth().interactiveKeyboardDismiss(),

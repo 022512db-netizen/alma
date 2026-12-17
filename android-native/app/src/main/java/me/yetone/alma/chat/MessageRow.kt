@@ -2233,6 +2233,7 @@ fun ToolGroupRow(parts: List<Part>) {
     var autoOpened by remember { mutableStateOf(false) }
     val thread = LocalThread.current
     val workspace = thread?.workspace
+    val openSubagentPart = LocalOpenSubagentPart.current
 
     /**
      * A finished Write/Edit whose file the panel knows about opens its
@@ -2247,7 +2248,9 @@ fun ToolGroupRow(parts: List<Part>) {
     fun open(p: Part) {
         Haptics.selection()
         val route = changesRoute(p)
-        if (route != null && workspace != null) workspace.openRequest = route else selected = p
+        if (route != null && workspace != null) workspace.openRequest = route
+        else if (SubagentCall.isSubagent(p) && openSubagentPart != null) openSubagentPart(p.id)
+        else selected = p
     }
 
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Theme.Surface.code)) {

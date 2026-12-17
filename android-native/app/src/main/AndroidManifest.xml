@@ -45,8 +45,9 @@
             android:name=".app.AlmaActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|touchscreen|density|uiMode|fontScale|layoutDirection|colorMode|mcc|mnc"
             android:theme="@style/Theme.Alma.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

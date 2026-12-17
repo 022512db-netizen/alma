@@ -47,7 +47,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -442,7 +444,11 @@ private fun SubagentTranscript(call: SubagentCall, running: Boolean, model: Suba
     if (t != null && t.parts.isNotEmpty()) {
         // The agent's own turn, drawn like any reply. Not the thread's
         // message: no retry, and its tool rows open their own sheets.
-        CompositionLocalProvider(LocalThread provides null, LocalHoldSettledActivity provides false) {
+        CompositionLocalProvider(
+            LocalThread provides null,
+            LocalHoldSettledActivity provides false,
+            LocalOpenSubagentPart provides null,
+        ) {
             Box(Modifier.outsetHorizontal(Theme.Spacing.gutter)) {
                 MessageRow(t, isLast = true, generating = running && model.live)
             }
@@ -483,11 +489,21 @@ fun SubagentSheet(part: Part, threadId: String, onDismiss: () -> Unit) {
     }
 }
 
+/** Opens a subagent call's sheet at the enclosing ChatView level so it survives
+ *  LazyColumn recycling and activity recreation. */
+val LocalOpenSubagentPart = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /** Every subagent the chat has started, newest first. */
 @Composable
-fun SubagentListSheet(threadId: String, onDismiss: () -> Unit) {
+fun SubagentListSheet(
+    threadId: String,
+    initialPath: String? = null,
+    onPathChange: (String?) -> Unit = {},
+    onDismiss: () -> Unit,
+) {
     val thread = LocalThread.current
-    var path by remember { mutableStateOf<String?>(null) }
+    var path by rememberSaveable { mutableStateOf(initialPath) }
+    LaunchedEffect(path) { onPathChange(path) }
     val calls = (thread?.subagentCalls ?: emptyList()).reversed()
     val app = LocalApp.current
     val tasks = remember { androidx.compose.runtime.mutableStateMapOf<String, SubagentTaskStatus>() }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -314,7 +315,29 @@ fun ChatView(
             }
         }
     }
-    var showSubagents by remember { mutableStateOf(false) }
+    val subagentKey = me.yetone.alma.threads.NavRestore.threadRoute(model.threadId)
+    val restoredSubagent = remember(subagentKey) { app.consumeSubagentRestore(subagentKey) }
+    var showSubagents by rememberSaveable { mutableStateOf(restoredSubagent?.list == true) }
+    var subagentListPath by rememberSaveable { mutableStateOf(if (restoredSubagent?.list == true) restoredSubagent.id else null) }
+    var openSubagentPartId by rememberSaveable { mutableStateOf(if (restoredSubagent?.list == false) restoredSubagent.id else null) }
+    var subagentStateTouched by remember { mutableStateOf(false) }
+    LaunchedEffect(showSubagents, subagentListPath, openSubagentPartId, model.threadId) {
+        if (DevFlags.isDevLaunch) return@LaunchedEffect
+        val active = showSubagents || openSubagentPartId != null
+        if (!active && !subagentStateTouched) return@LaunchedEffect
+        subagentStateTouched = true
+        val route = me.yetone.alma.threads.NavRestore.threadRoute(model.threadId)
+        if (active) {
+            me.yetone.alma.threads.NavRestore.saveSubagent(
+                app.pairing?.id,
+                route,
+                list = showSubagents,
+                id = if (showSubagents) subagentListPath else openSubagentPartId,
+            )
+        } else {
+            me.yetone.alma.threads.NavRestore.clearSubagentIfRoute(app.pairing?.id, route)
+        }
+    }
     val devTab = WorkspaceSheet.Tab.entries.firstOrNull { it.rawValue == DevFlags.workspaceTab } ?: WorkspaceSheet.Tab.Files
     var workspaceTab by remember { mutableStateOf(devTab) }
     // The floating Mac-screen thumbnail was closed for this turn.
@@ -865,6 +888,7 @@ fun ChatView(
         LocalUriHandler provides remember(ws, systemUris) { WorkspaceUriHandler(ws, systemUris) },
         LocalListScrolling provides remember(listState) { { listState.isScrollInProgress } },
         LocalHasTurnRail provides remember(hasTurnRailRef) { { hasTurnRailRef[0] } },
+        LocalOpenSubagentPart provides remember { { id: String -> openSubagentPartId = id } },
     ) {
         Box(
             Modifier.fillMaxSize().background(Theme.Personal.page)
@@ -1310,7 +1334,21 @@ fun ChatView(
                 cancel = { scope.launch { app.setScheduledSend(model.threadId, null) } },
             )
         }
-        if (showSubagents) SubagentListSheet(model.threadId) { showSubagents = false }
+        if (showSubagents) {
+            SubagentListSheet(
+                model.threadId,
+                initialPath = subagentListPath,
+                onPathChange = { subagentListPath = it },
+            ) {
+                showSubagents = false
+                subagentListPath = null
+            }
+        }
+        openSubagentPartId?.let { partId ->
+            model.subagentCalls.firstOrNull { it.id == partId }?.let { part ->
+                SubagentSheet(part, part.threadIdHint ?: model.threadId) { openSubagentPartId = null }
+            }
+        }
         if (showWorkspace) {
             val close = {
                 showWorkspace = false

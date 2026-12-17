@@ -1324,6 +1324,7 @@ private fun TeammateView(item: HerdrChatItem) {
 @Composable
 fun AgentToolCard(tool: HerdrToolCall) {
     val paneID = LocalHerdrPaneID.current
+    val openSubagent = LocalOpenHerdrSubagent.current
     var open by remember { mutableStateOf(false) }
     var showSubagent by remember { mutableStateOf(false) }
     /** A subagent opens its own transcript rather than unfolding its prompt. */
@@ -1337,7 +1338,11 @@ fun AgentToolCard(tool: HerdrToolCall) {
         Row(
             Modifier.fillMaxWidth()
                 .clickable(remember { MutableInteractionSource() }, null) {
-                    if (subagentPane != null) showSubagent = true else open = !open
+                    if (subagentPane != null) {
+                        if (openSubagent != null) openSubagent(tool.id) else showSubagent = true
+                    } else {
+                        open = !open
+                    }
                 }
                 .padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -138,7 +138,7 @@ import kotlin.math.abs
 fun AgentPaneView(paneID: String) {
     val app = LocalApp.current ?: return
     val nav = LocalNav.current
-    var mode by remember { mutableStateOf<AgentPaneMode?>(null) }
+    var mode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<AgentPaneMode?>(null) }
     /** Images in the chat open here, full screen, to zoom and pan. */
     val lightbox = remember { Lightbox() }
     /** The Mac's whole desktop, driven from the phone, as in Alma's own
@@ -146,6 +146,22 @@ fun AgentPaneView(paneID: String) {
      *  while shown. */
     /** The computer the pane is on: null for the one on screen. */
     val computer = LocalHerdrComputer.current
+    val subagentRoute = me.yetone.alma.threads.NavRestore.paneRoute(computer, paneID)
+    val restoredSubagent = remember(subagentRoute) { app.consumeSubagentRestore(subagentRoute) }
+    var subagentsShown by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_SUBAGENTS_OPEN") == "1")
+    }
+    var openSubagentId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(restoredSubagent?.id) }
+    var subagentStateTouched by remember { mutableStateOf(false) }
+    LaunchedEffect(openSubagentId, subagentRoute) {
+        if (me.yetone.alma.support.DevFlags.isDevLaunch) return@LaunchedEffect
+        val id = openSubagentId
+        if (id == null && !subagentStateTouched) return@LaunchedEffect
+        subagentStateTouched = true
+        if (id != null) me.yetone.alma.threads.NavRestore.saveSubagent(app.pairing?.id, subagentRoute, list = false, id = id)
+        else me.yetone.alma.threads.NavRestore.clearSubagentIfRoute(app.pairing?.id, subagentRoute)
+    }
+    val setOpenSubagentId = remember { { id: String? -> openSubagentId = id } }
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
     /** The link the desktop sheet came up to show, opened in the computer's browser. */
     var desktopLink by remember { mutableStateOf<String?>(null) }
@@ -291,6 +307,10 @@ fun AgentPaneView(paneID: String) {
                                 ) {
                                     AgentChatView(
                                         app, agents, pane, lead, lightbox, findRequest, fileQuote, onFileQuote = { fileQuote = it },
+                                        subagentsShown = subagentsShown,
+                                        onSubagentsShown = { subagentsShown = it },
+                                        openSubagentId = openSubagentId,
+                                        onOpenSubagent = setOpenSubagentId,
                                         onGoalLoop = { goalSheet = true },
                                         onGoalLoopEdit = {
                                             val g = agents.goalLoops[pane.id]
@@ -631,6 +651,10 @@ private fun AgentChatView(
      *  over the composer, a reference beside its files. */
     fileQuote: AgentFileQuote? = null,
     onFileQuote: (AgentFileQuote?) -> Unit = {},
+    subagentsShown: Boolean = false,
+    onSubagentsShown: (Boolean) -> Unit = {},
+    openSubagentId: String? = null,
+    onOpenSubagent: (String?) -> Unit = {},
     /** Opens the goal and loop sheet (AgentGoal.kt), from the chip. */
     onGoalLoop: () -> Unit = {},
     /** Opens the goal and loop editor, from the composer's "+". */
@@ -856,10 +880,7 @@ private fun AgentChatView(
     var answered by remember { mutableStateOf<PendingPrompt?>(null) }
     /** Why the last answer didn't reach the computer, for the banner coming back. */
     var notSent by remember { mutableStateOf<String?>(null) }
-    /** The list of subagents at work, unfolded from their pill. */
-    var subagentsShown by remember { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_SUBAGENTS_OPEN") == "1") }
-    /** The subagent whose transcript is open. */
-    var openSubagent by remember { mutableStateOf<HerdrToolCall?>(null) }
+    val openSubagentById = remember(onOpenSubagent) { { id: String -> onOpenSubagent(id) } }
     /** The line the agent shows above its input box while it works. */
     var statusLine by remember { mutableStateOf<AgentStatusLine?>(null) }
     /** When the agent's own counter says this step started. */
@@ -1024,7 +1045,7 @@ private fun AgentChatView(
 
     /** Subagents still at work in this turn, oldest first. */
     val subagents = devSubs ?: model.items.filter { it.isRunningSubagent }
-    LaunchedEffect(subagents.isEmpty()) { if (subagents.isEmpty()) subagentsShown = false }
+    LaunchedEffect(subagents.isEmpty(), model.items.isNotEmpty()) { if (subagents.isEmpty() && model.items.isNotEmpty()) onSubagentsShown(false) }
     val watchedSubagents = subagents.takeLast(8).mapNotNull { it.tool?.id }
     LaunchedEffect(pane.agentStatus == AgentStatus.Blocked, watchedSubagents, app.connectionGeneration) {
         val backend = app.backend(computer)
@@ -1186,7 +1207,7 @@ private fun AgentChatView(
                 Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }
-            else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalHerdrSendPrompt provides sendPrompt, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null, LocalHerdrResend provides resendActions, LocalHerdrBranch provides branchActions) {
+            else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalHerdrSendPrompt provides sendPrompt, LocalOpenHerdrSubagent provides openSubagentById, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null, LocalHerdrResend provides resendActions, LocalHerdrBranch provides branchActions) {
                 AgentTranscript(
                     app, model, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
                     onQuote = { q ->
@@ -1290,7 +1311,7 @@ private fun AgentChatView(
                         exit = scaleOut(Motion.snappy(), targetScale = 0.2f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeOut(Motion.snappy()),
                     ) {
                         Box(Modifier.padding(horizontal = Theme.Spacing.gutter)) {
-                            SubagentList(subagents) { openSubagent = it }
+                            SubagentList(subagents) { onOpenSubagent(it.id) }
                         }
                     }
                     // The games' hint stands over the bar, its tail at Alma.
@@ -1319,7 +1340,7 @@ private fun AgentChatView(
                             enter = scaleIn(Motion.snappy(), initialScale = 0.4f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)) + fadeIn(Motion.snappy()),
                             exit = scaleOut(Motion.snappy(), targetScale = 0.4f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)) + fadeOut(Motion.snappy()),
                         ) {
-                            SubagentPill(subagents.size, subagentsShown) { subagentsShown = !subagentsShown }
+                            SubagentPill(subagents.size, subagentsShown) { onSubagentsShown(!subagentsShown) }
                         }
                         if (showsWorking) {
                             val density = androidx.compose.ui.platform.LocalDensity.current
@@ -1393,8 +1414,12 @@ private fun AgentChatView(
     bubbles?.let { start ->
         BubbleWrapSheet(pane.agentName, pane.agentStatus, showsWorking, statusLine?.text ?: activity, start, needsYou = showsBanner) { bubbles = null }
     }
+    val openSubagent = openSubagentId?.let { id ->
+        (devSubs ?: emptyList()).firstNotNullOfOrNull { it.tool?.takeIf { t -> t.id == id } }
+            ?: model.items.firstNotNullOfOrNull { it.tool?.takeIf { t -> t.id == id } }
+    }
     openSubagent?.let { tool ->
-        AgentSubagentSheet(pane.id, tool) { openSubagent = null }
+        AgentSubagentSheet(pane.id, tool) { onOpenSubagent(null) }
     }
     AgentRewindSheet(rewind) { mode, done ->
         val notice = HerdrRewind.doneText(mode, done.files)
