@@ -41,6 +41,127 @@ type subagentCompactGate struct {
 // gateNum is a JS number's String() for the integers these logs print.
 func gateNum(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
+func (g *subagentCompactGate) toCompactGate() *compactGate {
+	if g == nil || g.ContextWindow <= 0 || math.IsNaN(g.ContextWindow) {
+		return nil
+	}
+	th := g.Threshold
+	if th == 0 || math.IsNaN(th) {
+		th = 80 // thresholdPercent || 80
+	}
+	return &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
+}
+
+func subagentStepUsage(o ai.PrepareStepOptions) (ai.Usage, []ai.ModelMessage) {
+	var usage ai.Usage
+	tools := []ai.ModelMessage{}
+	if n := len(o.Steps); n > 0 {
+		ls := o.Steps[n-1]
+		usage = ls.Usage
+		for _, m := range ls.Response.Messages {
+			if m.Role == "tool" {
+				tools = append(tools, m)
+			}
+		}
+	}
+	return usage, tools
+}
+
+func subagentUsageMeasured(usage ai.Usage) (float64, bool) {
+	if usage.InputTokens == nil || *usage.InputTokens == 0 {
+		return 0, false
+	}
+	inTok := float64(*usage.InputTokens)
+	outTok, cacheTok := 0.0, 0.0
+	if usage.OutputTokens != nil {
+		outTok = float64(*usage.OutputTokens)
+	}
+	if usage.InputTokenDetails.CacheReadTokens != nil {
+		cacheTok = float64(*usage.InputTokenDetails.CacheReadTokens)
+	}
+	return computeTotalContextTokens(inTok, outTok, cacheTok), true
+}
+
+func subagentCompactTarget(g *subagentCompactGate, measured float64, msgTokens, toolTokens int) float64 {
+	th := g.Threshold
+	if th == 0 || math.IsNaN(th) {
+		th = 80
+	}
+	rawEstimate := float64(msgTokens) + g.Overhead + 50
+	ratio := wireToEstimateRatio(measured, rawEstimate-float64(toolTokens))
+	return compactionTargetTokenLimitWithThreshold(g.ContextWindow, g.Overhead, ratio, th)
+}
+
+// subagentCompactThrash mirrors midTurnCompaction's post-compaction convergence
+// circuit breaker (compaction.go) so a subagent whose measured context stays
+// >= trigger after compaction does not re-compact every 2 steps and repeatedly
+// paraphrase the same progress summary (Discord: xiaoyumuxi).
+type subagentCompactThrash struct {
+	verifyAfterCompaction bool
+	suspended             bool
+	suspendedAtTokens     float64
+}
+
+func (s *subagentCompactThrash) noteCompacted() {
+	s.verifyAfterCompaction = true
+}
+
+// verify checks the first real provider measurement after a compaction
+// (including during the 2-step cooldown). Returns true when it suspends.
+func (s *subagentCompactThrash) verify(label string, gate *compactGate, stepNumber int, usage ai.Usage) bool {
+	if !s.verifyAfterCompaction || gate == nil {
+		return false
+	}
+	measured, ok := subagentUsageMeasured(usage)
+	if !ok {
+		return false
+	}
+	s.verifyAfterCompaction = false
+	trigger := gate.trigger()
+	if measured >= trigger {
+		s.suspended = true
+		s.suspendedAtTokens = measured
+		log.Printf("[Agent:AutoCompact %s] Step %d: post-compaction usage is still %s of %s (>= trigger %s) — suspending subagent auto-compaction to prevent thrashing",
+			label, stepNumber, jsonx.FormatNumber(measured), jsonx.FormatNumber(gate.contextWindow), jsonx.FormatNumber(trigger))
+		return true
+	}
+	return false
+}
+
+// allow reports whether auto-compaction may run when suspended, re-arming on
+// structural drop, meaningful growth above the baseline, or the 90% ceiling.
+func (s *subagentCompactThrash) allow(label string, gate *compactGate, stepNumber int, currentTokens float64, known bool) bool {
+	if !s.suspended {
+		return true
+	}
+	if gate == nil || gate.contextWindow <= 0 || !known {
+		return false
+	}
+	cw := gate.contextWindow
+	thresholdPct := math.Max(1, math.Min(gate.threshold, 95))
+	usagePct := (currentTokens / cw) * 100
+	reArmAt := thrashReArmThresholdTokens(cw, s.suspendedAtTokens)
+	reArmed := false
+	switch {
+	case usagePct < thresholdPct-10:
+		reArmed = true
+	case reArmAt > 0 && currentTokens >= reArmAt:
+		reArmed = true
+		log.Printf("[Agent:AutoCompact %s] Step %d: context grew to %s tokens (suspended at %s, re-arm at %s); re-arming subagent auto-compaction",
+			label, stepNumber, jsonx.FormatNumber(jsRound(currentTokens)), jsonx.FormatNumber(jsRound(s.suspendedAtTokens)), jsonx.FormatNumber(jsRound(reArmAt)))
+	case s.suspendedAtTokens <= 0 && usagePct >= 90 && usagePct >= thresholdPct+10:
+		reArmed = true
+		log.Printf("[Agent:AutoCompact %s] Step %d: usage reached %s%% (>= 90%% safety ceiling); re-arming suspended subagent auto-compaction",
+			label, stepNumber, jsToFixed(usagePct, 1))
+	}
+	if !reArmed {
+		return false
+	}
+	s.suspended = false
+	s.suspendedAtTokens = 0
+	return true
+}
+
 // subagentCompactDue is the compaction step's decision up to its first
 // `return undefined`: false when Go knows Node's step would not compact
 // (and has logged the line Node's would have); true asks Node.
@@ -133,7 +254,11 @@ func subagentNothingToCompact(label string, g *subagentCompactGate, o ai.Prepare
 		keep = 4
 	}
 	keep = math.Max(keep, 2)
-	keepStart, _, err := compactSplit(all, tokens, keep, compactionTargetTokenLimit(g.ContextWindow, g.Overhead, 1), nil, nil)
+	toolTokens, err := estimateToolMessagesTokens(tools, true)
+	if err != nil {
+		return false
+	}
+	keepStart, _, err := compactSplit(all, tokens, keep, subagentCompactTarget(g, v.measured, sum, toolTokens), nil, nil)
 	if err != nil || keepStart > 0 {
 		return false
 	}

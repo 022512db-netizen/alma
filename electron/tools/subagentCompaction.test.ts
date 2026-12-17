@@ -120,13 +120,54 @@ describe('createSubagentCompactionStep', () => {
         expect(compact).toHaveBeenCalledTimes(1);
     });
 
-    it('waits two steps before compacting again', async () => {
+    it('waits two steps before compacting again once post-compaction usage converged', async () => {
         const { step, compact } = makeStep();
-        const steps = [toolStep(60_000, 100, '')];
-        await step({ steps, stepNumber: 3, messages: baseMessages });
-        await expect(step({ steps, stepNumber: 4, messages: baseMessages })).resolves.toBeUndefined();
-        await expect(step({ steps, stepNumber: 5, messages: baseMessages })).resolves.toBe(compactedMessages);
+        await step({ steps: [toolStep(60_000, 100, '')], stepNumber: 3, messages: baseMessages });
+        // Step 4's provider usage dropped below trigger, even with a huge new tool result pushing current over trigger:
+        // cooldown still blocks compaction on step 4, then step 5 compacts.
+        await expect(step({ steps: [toolStep(20_000, 100, 'z'.repeat(180_000))], stepNumber: 4, messages: baseMessages })).resolves.toBeUndefined();
+        await expect(step({ steps: [toolStep(60_000, 100, '')], stepNumber: 5, messages: baseMessages })).resolves.toBe(compactedMessages);
         expect(compact).toHaveBeenCalledTimes(2);
+    });
+
+    it('suspends when post-compaction usage stays above trigger and re-arms on growth (Discord: xiaoyumuxi)', async () => {
+        const { step, compact, log } = makeStep();
+        await step({ steps: [toolStep(54_000, 100, '')], stepNumber: 3, messages: baseMessages });
+        // Step 4 still measures >= trigger (51,200): suspends instead of thrashing every 2 steps.
+        await expect(step({ steps: [toolStep(54_000, 100, '')], stepNumber: 4, messages: baseMessages })).resolves.toBeUndefined();
+        await expect(step({ steps: [toolStep(54_000, 100, '')], stepNumber: 5, messages: baseMessages })).resolves.toBeUndefined();
+        expect(compact).toHaveBeenCalledTimes(1);
+        expect(log.mock.calls.some(([line]) => /suspending subagent auto-compaction/.test(line))).toBe(true);
+        // Growth above re-arm threshold re-arms compaction.
+        await expect(step({ steps: [toolStep(61_500, 100, '')], stepNumber: 7, messages: baseMessages })).resolves.toBe(compactedMessages);
+        expect(compact).toHaveBeenCalledTimes(2);
+    });
+
+    it('scales targetTokenLimit using thresholdPercent and wireRatio', async () => {
+        const compact = vi.fn().mockResolvedValue({
+            messages: compactedMessages,
+            compactedCount: 1,
+            summary: 'summary',
+            originalTokenCount: 50_000,
+            compactedTokenCount: 10_000,
+        });
+        const step = createSubagentCompactionStep({
+            label: 't-scale',
+            contextWindow: 100_000,
+            outputLimit: 4096,
+            thresholdPercent: 60,
+            keepRecentMessages: 4,
+            systemPrompt: '',
+            toolDefinitionTokens: 0,
+            summaryModel: fakeModel,
+            compact: compact as never,
+            log: vi.fn(),
+        });
+        const bigMessages: ModelMessage[] = [{ role: 'user', content: 'a'.repeat(40_000) }];
+        await step({ steps: [toolStep(70_000, 0, '')], stepNumber: 1, messages: bigMessages });
+        expect(compact).toHaveBeenCalledTimes(1);
+        // 60% threshold -> targetRatio 0.45 -> 45,000, further scaled down by wireRatio (> 1).
+        expect(compact.mock.calls[0][2].targetTokenLimit).toBeLessThan(20_000);
     });
 
     it('sends the uncompacted request when the compactor throws', async () => {

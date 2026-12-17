@@ -69,6 +69,7 @@ type localTaskRun struct {
 	// lastCompactionStep the step compaction last rewrote (nil: none yet).
 	request            *SubagentRequest
 	lastCompactionStep *int
+	compactThrash      subagentCompactThrash
 }
 
 func (r *localTaskRun) isBackground() bool {

@@ -156,11 +156,15 @@ func TestLocalTaskCompactCall(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &resp); err != nil || len(resp.Messages) < 3 || calls != 1 {
 		t.Fatalf("compact: %s (%v, %d calls)", out, err, calls)
 	}
-	if out := call(4, 7000); out != `{}` {
+	// Step 4 drops under trigger (compaction converged), so step 5 can compact again after cooldown.
+	if out := call(4, 2000); out != `{}` {
 		t.Errorf("one step after a compaction: %s", out)
 	}
 	if out := call(5, 7000); !strings.HasPrefix(out, `{"messages":[`) || calls != 2 {
 		t.Errorf("two steps after: %s", out)
+	}
+	if out := call(6, 2000); out != `{}` {
+		t.Errorf("verify step 6: %s", out)
 	}
 	// A summary model other than the subagent's: uncompacted (G32e keeps
 	// such a run on Node).
@@ -171,6 +175,31 @@ func TestLocalTaskCompactCall(t *testing.T) {
 	tr.p.AutoCompactSettings = json.RawMessage(`{"summaryModel":"p:m"}`)
 	if out := call(11, 7000); !strings.HasPrefix(out, `{"messages":[`) || calls != 3 {
 		t.Errorf("the subagent's own summary model: %s", out)
+	}
+
+	// Non-converging compaction suspends instead of looping every 2 steps, then re-arms on growth (Discord: xiaoyumuxi).
+	pushLocal(t, b, "t3", `{"type":"setup","toolCallId":"call3","subagentMessageId":"subagent-t3-5","request":{"runId":"t3","providerId":"p","modelId":"m",`+
+		`"compactGate":{"contextWindow":8000,"outputLimit":1000,"threshold":80,"overhead":100,"keepRecent":2}}}`)
+	callT3 := func(step, in int) string {
+		raw, _ := json.Marshal(map[string]any{"stepNumber": step, "messages": subagentTurns(8), "usage": map[string]any{"inputTokens": in, "outputTokens": 50}, "toolMessages": []any{}})
+		out, err := b.TurnTaskRun(context.Background(), nodebridge.TurnTaskRunRequest{Op: "call", TaskID: "t3", CallOp: "compact", Req: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	calls = 0
+	if out := callT3(3, 7000); !strings.HasPrefix(out, `{"messages":[`) || calls != 1 {
+		t.Fatalf("t3 step 3 compact: %s (%d)", out, calls)
+	}
+	if out := callT3(4, 7000); out != `{}` || calls != 1 {
+		t.Fatalf("t3 step 4 should verify & suspend: %s (%d)", out, calls)
+	}
+	if out := callT3(5, 7000); out != `{}` || calls != 1 {
+		t.Fatalf("t3 step 5 should stay suspended: %s (%d)", out, calls)
+	}
+	if out := callT3(7, 7700); !strings.HasPrefix(out, `{"messages":[`) || calls != 2 {
+		t.Fatalf("t3 step 7 should re-arm on growth: %s (%d)", out, calls)
 	}
 
 	// No gate in the request: nothing to do.

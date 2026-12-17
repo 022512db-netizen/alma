@@ -14,8 +14,9 @@
  * returned plus that step's own response.
  */
 import type { LanguageModel, ModelMessage, StepResult, ToolSet } from 'ai';
-import { compactModelMessages, compactionTargetTokenLimit, estimateModelMessagesTokens } from '../context-compactor';
+import { compactModelMessages, compactionTargetTokenLimit, estimateModelMessagesTokens, wireToEstimateRatio } from '../context-compactor';
 import { OUTPUT_TOKEN_MAX, computeTotalContextTokens, estimateTokensFromText, isOverflow, type TokenUsage } from '../token-counter';
+import { thrashReArmThresholdTokens } from '../turn-compact-decide';
 
 /** Same anti-thrash spacing as the parent loop. */
 const MIN_STEPS_BETWEEN_COMPACTIONS = 2;
@@ -58,7 +59,7 @@ export interface SubagentCompactionStepArgs {
 export function estimateSubagentContextTokens(
     args: SubagentCompactionStepArgs,
     config: Pick<SubagentCompactionConfig, 'systemPrompt' | 'toolDefinitionTokens'>
-): { current: number; heuristic: number; previous: number; usage: TokenUsage | undefined } {
+): { current: number; heuristic: number; previous: number; lastStepToolTokens: number; usage: TokenUsage | undefined } {
     const heuristic = estimateModelMessagesTokens(args.messages, true) + estimateTokensFromText(config.systemPrompt) + config.toolDefinitionTokens + 50;
     const lastStep = args.steps[args.steps.length - 1];
     const stepUsage = lastStep?.usage;
@@ -71,8 +72,9 @@ export function estimateSubagentContextTokens(
         : undefined;
     const previous = usage ? computeTotalContextTokens(usage.inputTokens, usage.outputTokens, usage.cacheReadTokens) : 0;
     const lastStepToolMessages = (lastStep?.response?.messages ?? []).filter(message => message.role === 'tool');
-    const current = usage ? previous + estimateModelMessagesTokens(lastStepToolMessages, true) + 50 : heuristic;
-    return { current, heuristic, previous, usage };
+    const lastStepToolTokens = estimateModelMessagesTokens(lastStepToolMessages, true);
+    const current = usage ? previous + lastStepToolTokens + 50 : heuristic;
+    return { current, heuristic, previous, lastStepToolTokens, usage };
 }
 
 /** Token count at which a step compacts before it is sent. */
@@ -93,14 +95,57 @@ export function createSubagentCompactionStep(config: SubagentCompactionConfig) {
     const tag = `[Agent:AutoCompact ${config.label}]`;
     const fixedOverheadTokens = estimateTokensFromText(config.systemPrompt) + config.toolDefinitionTokens;
     const trigger = subagentCompactionTrigger(config.contextWindow, config.thresholdPercent, config.outputLimit);
+    const thresholdPct = Math.max(1, Math.min(config.thresholdPercent || 80, 95));
     let lastCompactionStep = Number.NEGATIVE_INFINITY;
+    let verifyAfterCompaction = false;
+    let suspended = false;
+    let suspendedAtTokens = 0;
 
     return async (args: SubagentCompactionStepArgs): Promise<ModelMessage[] | undefined> => {
         // Step 0 is the bare task prompt; nothing has accumulated yet.
         if (args.stepNumber === 0) return undefined;
-        if (args.stepNumber - lastCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS) return undefined;
+        const inCooldown = args.stepNumber - lastCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS;
+        if (inCooldown && !verifyAfterCompaction) return undefined;
 
-        const { current, heuristic, previous, usage } = estimateSubagentContextTokens(args, config);
+        const { current, heuristic, previous, lastStepToolTokens, usage } = estimateSubagentContextTokens(args, config);
+        // Post-compaction convergence breaker (mirrors server-go subagentCompactThrash,
+        // Discord: xiaoyumuxi): inspect the first real provider usage after compaction
+        // (even during the 2-step cooldown) and suspend if usage stays >= trigger.
+        if (verifyAfterCompaction && usage) {
+            verifyAfterCompaction = false;
+            if (previous >= trigger) {
+                suspended = true;
+                suspendedAtTokens = previous;
+                log(
+                    `${tag} Step ${args.stepNumber}: post-compaction usage is still ${previous} of ${config.contextWindow} ` +
+                        `(>= trigger ${trigger}) — suspending subagent auto-compaction to prevent thrashing`
+                );
+                return undefined;
+            }
+        }
+        if (inCooldown) return undefined;
+        if (suspended) {
+            const cw = config.contextWindow;
+            const usagePct = cw > 0 ? (current / cw) * 100 : 0;
+            const reArmAt = thrashReArmThresholdTokens(cw, suspendedAtTokens);
+            if (usagePct < thresholdPct - 10) {
+                suspended = false;
+                suspendedAtTokens = 0;
+            } else if (reArmAt > 0 && current >= reArmAt) {
+                log(
+                    `${tag} Step ${args.stepNumber}: context grew to ${Math.round(current)} tokens ` +
+                        `(suspended at ${Math.round(suspendedAtTokens)}, re-arm at ${Math.round(reArmAt)}); re-arming subagent auto-compaction`
+                );
+                suspended = false;
+                suspendedAtTokens = 0;
+            } else if (suspendedAtTokens <= 0 && usagePct >= 90 && usagePct >= thresholdPct + 10) {
+                log(`${tag} Step ${args.stepNumber}: usage reached ${usagePct.toFixed(1)}% (>= 90% safety ceiling); re-arming suspended subagent auto-compaction`);
+                suspended = false;
+                suspendedAtTokens = 0;
+            } else {
+                return undefined;
+            }
+        }
         if (usage) {
             log(
                 `${tag} Step ${args.stepNumber}: previous request measured ${previous} tokens ` +
@@ -110,13 +155,14 @@ export function createSubagentCompactionStep(config: SubagentCompactionConfig) {
         const previousRequestOverflowed = usage ? isOverflow(usage, config.contextWindow, config.outputLimit, true) : false;
         if (current < trigger && !previousRequestOverflowed) return undefined;
 
+        const wireRatio = usage ? wireToEstimateRatio(previous, heuristic - lastStepToolTokens) : 1;
         log(
             `${tag} Step ${args.stepNumber}: current=${current} (heuristic ${heuristic}), previous=${previous}, ` +
                 `trigger=${trigger}, contextWindow=${config.contextWindow}; compacting ${args.messages.length} messages...`
         );
         try {
             const result = await compact(args.messages, config.systemPrompt, {
-                targetTokenLimit: compactionTargetTokenLimit(config.contextWindow, fixedOverheadTokens),
+                targetTokenLimit: compactionTargetTokenLimit(config.contextWindow, fixedOverheadTokens, wireRatio, config.thresholdPercent),
                 keepRecentMessages: Math.max(config.keepRecentMessages || 4, 2),
                 wireSafeBinary: true,
                 model: config.summaryModel,
@@ -127,6 +173,7 @@ export function createSubagentCompactionStep(config: SubagentCompactionConfig) {
                 return undefined;
             }
             lastCompactionStep = args.stepNumber;
+            verifyAfterCompaction = true;
             log(
                 `${tag} Step ${args.stepNumber}: compacted ${result.compactedCount} of ${args.messages.length} messages ` +
                     `(${result.originalTokenCount} -> ${result.compactedTokenCount} estimated tokens, ${result.messages.length} messages sent)`

@@ -219,21 +219,37 @@ func (b localTaskSide) compact(ctx context.Context, taskID string, raw json.RawM
 	in := run.request
 	g := in.CompactGate
 	tag := "[Agent:AutoCompact " + taskID + "]"
-	run.mu.Lock()
-	last := run.lastCompactionStep
-	run.mu.Unlock()
-	if req.StepNumber == 0 || (last != nil && req.StepNumber-*last < minStepsBetweenCompactions) {
+	if req.StepNumber == 0 {
 		return none, nil
 	}
-	th := g.Threshold
-	if th == 0 || math.IsNaN(th) {
-		th = 80
+	gate := g.toCompactGate()
+	if gate == nil {
+		th := g.Threshold
+		if th == 0 || math.IsNaN(th) {
+			th = 80
+		}
+		gate = &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
 	}
-	gate := &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
+	run.mu.Lock()
+	last := run.lastCompactionStep
+	suspendedNow := run.compactThrash.verify(taskID, gate, req.StepNumber, req.Usage)
+	suspended := run.compactThrash.suspended
+	run.mu.Unlock()
+	if suspendedNow || (last != nil && req.StepNumber-*last < minStepsBetweenCompactions) {
+		return none, nil
+	}
 	v, ok := gate.decideFull(req.Usage, req.ToolMessages, req.Messages, g.Overhead)
 	if !ok {
 		log.Printf("%s Step %d: compaction failed, sending uncompacted messages: the step's tokens could not be estimated", tag, req.StepNumber)
 		return none, nil
+	}
+	if suspended {
+		run.mu.Lock()
+		allowed := run.compactThrash.allow(taskID, gate, req.StepNumber, v.current, true)
+		run.mu.Unlock()
+		if !allowed {
+			return none, nil
+		}
 	}
 	heuristic, err := estimateToolMessagesTokens(req.Messages, true)
 	if err != nil {
@@ -261,7 +277,11 @@ func (b localTaskSide) compact(ctx context.Context, taskID string, raw json.RawM
 		keep = *g.KeepRecent
 	}
 	keep = math.Max(keep, 2)
-	res, err := compactSubagentMessages(ctx, req.Messages, compactionTargetTokenLimit(g.ContextWindow, g.Overhead, 1), keep, summarize,
+	toolTokens, err := estimateToolMessagesTokens(req.ToolMessages, true)
+	if err != nil {
+		return none, nil
+	}
+	res, err := compactSubagentMessages(ctx, req.Messages, subagentCompactTarget(g, v.measured, heuristic, toolTokens), keep, summarize,
 		func(stage, msg string) { log.Printf("%s %s: %s", tag, stage, msg) })
 	if err != nil {
 		log.Printf("%s Step %d: compaction failed, sending uncompacted messages: %v", tag, req.StepNumber, err)
@@ -274,6 +294,7 @@ func (b localTaskSide) compact(ctx context.Context, taskID string, raw json.RawM
 	step := req.StepNumber
 	run.mu.Lock()
 	run.lastCompactionStep = &step
+	run.compactThrash.noteCompacted()
 	run.mu.Unlock()
 	log.Printf("%s Step %d: compacted %d of %d messages (%d -> %d estimated tokens, %d messages sent)",
 		tag, req.StepNumber, res.compactedCount, len(req.Messages), res.originalTokens, res.compact, len(res.messages))
