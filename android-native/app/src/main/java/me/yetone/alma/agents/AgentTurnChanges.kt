@@ -49,7 +49,7 @@ data class AgentTurnEnd(
     companion object {
         private fun turnUserOf(item: HerdrChatItem): HerdrEdit? =
             if (item.kind == HerdrChatItem.Kind.User && HerdrResend.offered(item.id, item.queued)) {
-                HerdrEdit(item.id, item.text ?: "")
+                HerdrEdit(item.id, AgentQueued.display(item.text ?: ""))
             } else {
                 null
             }

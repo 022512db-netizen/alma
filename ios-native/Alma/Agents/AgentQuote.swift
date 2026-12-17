@@ -119,7 +119,7 @@ enum HerdrQuote {
         case .assistant: return raw
         case .user:
             guard !item.queued else { return nil }
-            let (said, _) = BoardContext.split(raw)
+            let (said, _) = BoardContext.split(AgentQueuedStack.display(raw))
             let body = splitAll(said)?.rest ?? said
             return body.isEmpty ? nil : body
         default: return nil

@@ -781,7 +781,7 @@ private fun AgentChatView(
                 // The agent goes on in a session cut before the message:
                 // the chat is read again from it.
                 model.startOver()
-                val message = edited ?: done.text.ifEmpty { original }
+                val message = edited ?: AgentQueued.display(done.text.ifEmpty { original })
                 val shown = model.send(message)
                 sentCount += 1
                 ripple.fire()

@@ -36,7 +36,7 @@ enum HerdrRewind {
         /// What was typed, as its bubble shows it: no card's context, and
         /// after a quote on top (shown as its cite card) only the rest.
         var said: String {
-            let said = BoardContext.split(text).0.trimmingCharacters(in: .whitespacesAndNewlines)
+            let said = BoardContext.split(AgentQueuedStack.display(text)).0.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let rest = HerdrQuote.splitAll(said)?.rest, !rest.isEmpty else { return said }
             return rest
         }

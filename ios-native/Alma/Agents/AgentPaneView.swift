@@ -1823,7 +1823,8 @@ private struct AgentChatView: View {
     /// Edit: the message back in the composer, its quote over it, as a
     /// rewind brings it back; sent, it goes in its own place (resend).
     private func beginEdit(_ messageID: String) {
-        guard let at = model.items.firstIndex(where: { $0.id == messageID }), let said = model.items[at].text else { return }
+        guard let at = model.items.firstIndex(where: { $0.id == messageID }), let raw = model.items[at].text else { return }
+        let said = AgentQueuedStack.display(raw)
         var text = said
         var quoted: [AgentQuote] = []
         if let split = HerdrQuote.splitAll(said) {
@@ -1864,7 +1865,7 @@ private struct AgentChatView: View {
             }
             // The chat goes on in a cut session; the stream says so.
             model.nudge()
-            let text = edited ?? (done.text.isEmpty ? original : done.text)
+            let text = edited ?? AgentQueuedStack.display(done.text.isEmpty ? original : done.text)
             guard !text.isEmpty else { return }
             // As the composer sends: shown at once, taken back only when it surely never went.
             let shown = model.send(text)
@@ -6220,7 +6221,7 @@ enum AgentRail {
         let listed = Set(items.lazy.map(\.id))
         let own = (Array(items) + sending.filter { !listed.contains($0.id) })
             .filter { $0.kind == .user }
-            .map { TurnRailMark(id: $0.id, text: $0.text ?? "") }
+            .map { TurnRailMark(id: $0.id, text: AgentQueuedStack.display($0.text ?? "")) }
         guard let all, !all.isEmpty else { return own }
         var out = all
         var at: [String: Int] = [:]

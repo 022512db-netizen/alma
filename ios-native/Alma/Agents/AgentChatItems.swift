@@ -605,10 +605,11 @@ private struct UserBubble: View {
         HStack {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
+                let unwrapped = AgentQueuedStack.display(item.text ?? "")
                 ForEach(item.images, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 220) }
-                ForEach(HerdrMedia.imagePaths(in: item.text ?? ""), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0), maxHeight: 220) }
+                ForEach(HerdrMedia.imagePaths(in: unwrapped), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0), maxHeight: 220) }
                 // What Alma added under a card's task folds under the bubble.
-                let (said, boardContext) = BoardContext.split(item.text ?? "")
+                let (said, boardContext) = BoardContext.split(unwrapped)
                 if !said.isEmpty {
                     let text = said
                     // A quote on top reads as its card, the rest below it.
@@ -775,9 +776,12 @@ struct AgentQueuedStack: View {
         .animation(Motion.snappy, value: queued)
     }
 
-    /// A paste goes into the queue wrapped in tags; show what was pasted.
-    static func display(_ text: String) -> String {
-        text.replacing(/<\/?pasted_content[^>]*>/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Bracketed-paste prompts come back from Claude Code wrapped in
+    /// `<pasted_content ...>` tags (including attributes on the closing tag);
+    /// strip them for display, matching desktop's `hdcDisplayQueued` (Discord: Ian).
+    nonisolated static func display(_ text: String) -> String {
+        guard text.contains("pasted_content") else { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return text.replacing(/<\/?pasted_content[^>]*>/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

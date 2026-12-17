@@ -612,10 +612,11 @@ private fun UserBubble(item: HerdrChatItem) {
         // last and would get nothing).
         Spacer(Modifier.width(48.dp))
         Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val unwrapped = remember(item.text) { AgentQueued.display(item.text ?: "") }
             item.images.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 220.dp) } }
-            HerdrMedia.imagePaths(item.text ?: "").forEach { key(it) { RemoteImage(HerdrMedia.url(it), 220.dp) } }
+            HerdrMedia.imagePaths(unwrapped).forEach { key(it) { RemoteImage(HerdrMedia.url(it), 220.dp) } }
             // What Alma added under a card's task folds under the bubble.
-            val (text, boardContext) = remember(item.text) { BoardContext.split(item.text ?: "") }
+            val (text, boardContext) = remember(unwrapped) { BoardContext.split(unwrapped) }
             if (text.isNotEmpty()) {
                 var menu by remember { mutableStateOf(false) }
                 val anchor = rememberContextMenuAnchor()
@@ -655,7 +656,7 @@ private fun UserBubble(item: HerdrChatItem) {
                     }
                 }
                 if (menu) {
-                    val sent = item.text ?: text
+                    val sent = unwrapped.ifEmpty { text }
                     val plain = HerdrQuote.plainText(text)
                     val items = buildList {
                         if (quote != null) {
@@ -823,8 +824,10 @@ fun AgentQueuedStack(queued: List<HerdrQueuedMessage>) {
 object AgentQueued {
     private val pasted = Regex("</?pasted_content[^>]*>")
 
-    /** A paste goes into the queue wrapped in tags; show what was pasted. */
-    fun display(text: String): String = text.replace(pasted, "").trim()
+    /** Bracketed-paste prompts come back from Claude Code wrapped in
+     *  `<pasted_content ...>` tags (including attributes on the closing tag);
+     *  strip them for display, matching desktop's `hdcDisplayQueued` (Discord: Ian). */
+    fun display(text: String): String = (if ("pasted_content" in text) text.replace(pasted, "") else text).trim()
 }
 
 @Composable

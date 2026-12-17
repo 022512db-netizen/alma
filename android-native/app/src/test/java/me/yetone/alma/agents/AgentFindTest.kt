@@ -84,4 +84,16 @@ class AgentFindTest {
         assertEquals("more letters on the same match keep its key", AgentFind.popKey(hit), AgentFind.popKey(hit.copy()))
         assertFalse(AgentFind.popKey(hit) == AgentFind.popKey(hit.copy(occ = 0)))
     }
+
+    @Test fun stripsPastedContentTagsFromUserDisplayAndSearch() {
+        val wrapped = "<pasted_content id=\"b215\">\nLine one\nLine two\n</pasted_content id=\"b215\">"
+        assertEquals("Line one\nLine two", AgentQueued.display(wrapped))
+        assertEquals("plain text", AgentQueued.display("  plain text  "))
+
+        val u = item("u1", HerdrChatItem.Kind.User, wrapped)
+        assertEquals("Line one\nLine two", HerdrQuote.citableText(u))
+        assertTrue(AgentFind.hits("pasted_content", listOf(u), emptyMap(), AgentFind.ShownCache()).isEmpty())
+        assertEquals(listOf("u1"), AgentFind.hits("Line two", listOf(u), emptyMap(), AgentFind.ShownCache()).map { it.item })
+        assertEquals("Line one Line two", AgentRail.marks(null, listOf(u), emptyList()).first().text)
+    }
 }

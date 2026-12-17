@@ -370,7 +370,7 @@ object HerdrQuote {
             HerdrChatItem.Kind.Assistant -> raw
             HerdrChatItem.Kind.User -> {
                 if (item.queued) return null
-                val said = BoardContext.split(raw).first
+                val said = BoardContext.split(AgentQueued.display(raw)).first
                 val body = splitAll(said)?.second ?: said
                 body.ifEmpty { null }
             }

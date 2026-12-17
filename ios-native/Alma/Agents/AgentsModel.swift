@@ -2389,7 +2389,7 @@ final class AgentChatModel {
             }
             let fresh = list.compactMap { t -> TurnRailMark? in
                 guard let id = t["id"]?.string else { return nil }
-                return TurnRailMark(id: id, text: t["text"]?.string ?? "")
+                return TurnRailMark(id: id, text: AgentQueuedStack.display(t["text"]?.string ?? ""))
             }
             if fresh != turns { turns = fresh }
         }

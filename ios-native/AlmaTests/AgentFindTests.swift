@@ -56,4 +56,16 @@ final class AgentFindTests: XCTestCase {
         XCTAssertLessThanOrEqual(samples.max()!, 1.08 + 1e-9, "never past 8%")
         XCTAssertGreaterThanOrEqual(samples.min()!, 1, "never smaller")
     }
+
+    func testStripsPastedContentTagsFromUserDisplayAndSearch() {
+        let wrapped = "<pasted_content id=\"b215\">\nLine one\nLine two\n</pasted_content id=\"b215\">"
+        XCTAssertEqual(AgentQueuedStack.display(wrapped), "Line one\nLine two")
+        XCTAssertEqual(AgentQueuedStack.display("  plain text  "), "plain text")
+
+        let u = item("u1", .user, wrapped)
+        XCTAssertEqual(HerdrQuote.citableText(u), "Line one\nLine two")
+        XCTAssertTrue(AgentFind.hits("pasted_content", in: [u], cites: [:], cache: AgentFind.ShownCache()).isEmpty)
+        XCTAssertEqual(AgentFind.hits("Line two", in: [u], cites: [:], cache: AgentFind.ShownCache()).map(\.item), ["u1"])
+        XCTAssertEqual(AgentRail.marks([u], sending: []).first?.text, "Line one Line two")
+    }
 }

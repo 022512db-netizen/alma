@@ -79,7 +79,7 @@ enum AgentFind {
         switch item.kind {
         case .user:
             // Board context folds away under the bubble: not searched.
-            let text = BoardContext.split(text).text
+            let text = BoardContext.split(AgentQueuedStack.display(text)).text
             // A quote on top shows as its card; the bubble is the rest.
             return cites[item.id] == nil ? text : HerdrQuote.splitAll(text)?.rest ?? text
         case .assistant:

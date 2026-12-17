@@ -17,14 +17,14 @@ object AgentRail {
         val listed = items.mapTo(HashSet()) { it.id }
         val read = items.filter { it.kind == HerdrChatItem.Kind.User }
         val loaded = read + sending.filter { it.kind == HerdrChatItem.Kind.User && it.id !in listed }
-        val loadedMarks = loaded.map { TurnRailMark.of(it.id, it.text.orEmpty()) }
+        val loadedMarks = loaded.map { TurnRailMark.of(it.id, AgentQueued.display(it.text.orEmpty())) }
         if (turns == null) return loadedMarks
         val known = turns.mapTo(HashSet()) { it.id }
         if (read.isNotEmpty() && read.none { it.id in known }) return loadedMarks
 
         val out = ArrayList<TurnRailMark>(turns.size + 4)
         val seen = HashSet<String>()
-        for (t in turns) if (seen.add(t.id)) out += TurnRailMark.of(t.id, t.text)
+        for (t in turns) if (seen.add(t.id)) out += TurnRailMark.of(t.id, AgentQueued.display(t.text))
         val at = HashMap<String, Int>(out.size)
         out.forEachIndexed { i, m -> at[m.id] = i }
         // Where the next unlisted message goes; null: before the next listed one.
