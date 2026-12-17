@@ -1090,6 +1090,34 @@ export class LegionService {
         return op;
     }
 
+    /** The active operation for report, plus the calling member when sent from its own conversation. */
+    private reporting(b: Record<string, unknown>): { op: Op; self?: Member } {
+        const caller = str(b.ref) ?? str(b.lead);
+        if (str(b.op)) {
+            const op = this.commanding(b);
+            const self = caller && op.lead !== caller ? op.members!.find(m => m.ref === caller) : undefined;
+            return { op, self };
+        }
+        if (caller) {
+            const newest = [...this.store.ops].sort(
+                (a, b) => Number(b.state === 'active') - Number(a.state === 'active') || b.startedAt - a.startedAt,
+            );
+            for (const o of newest) {
+                if (o.lead === caller) {
+                    if (o.state !== 'active') throw new LegionError(409, `operation ${o.id} has ended (${o.state})`);
+                    if (!o.members) this.upgrade(o);
+                    return { op: o };
+                }
+                const m = o.members?.find(x => x.ref === caller);
+                if (m) {
+                    if (o.state !== 'active') throw new LegionError(409, `operation ${o.id} has ended (${o.state})`);
+                    return { op: o, self: m };
+                }
+            }
+        }
+        return { op: this.commanding(b) };
+    }
+
     /** Gives an operation from before the battle its members and board. */
     private upgrade(op: Op): void {
         const s = this.store.squads.find(x => x.id === op.squadId);
@@ -1143,10 +1171,12 @@ export class LegionService {
         const what = (str(b.title) ?? text.split('\n')[0]).slice(0, 120);
         const title = `${titleCase(m.callsign)}: ${what}`;
         const extra = u ? carried(u) : '';
+        const reportHint = 'Report notable progress directly to the battle panel from this session: `alma legion report "<one line>"` (optional: `--dir <folder> --progress 0..1`).';
+        const brief = `${extra ? `${text}\n\n${extra}` : text}\n\n${reportHint}`;
         const child = await this.host.leadSpawn({
             lead: op.lead,
             title,
-            brief: extra ? `${text}\n\n${extra}` : text,
+            brief,
             agent: m.agent,
             ...(m.model ? { model: m.model } : {}),
             ...(m.base && m.agent !== 'alma' ? { computer: m.base } : {}),
@@ -1268,8 +1298,15 @@ export class LegionService {
 
     /** Progress worth telling. */
     report(b: Record<string, unknown>): OpView {
-        const op = this.commanding(b);
-        const m = this.member(op, b.callsign);
+        const { op, self } = this.reporting(b);
+        let m: Member;
+        if (self) {
+            const want = str(b.callsign)?.toLowerCase();
+            if (want && want !== self.callsign) throw new LegionError(403, `as ${titleCase(self.callsign)}, report only for your own callsign`);
+            m = self;
+        } else {
+            m = this.member(op, b.callsign);
+        }
         const text = this.bodyText(b);
         const dir = str(b.dir);
         if (dir) {

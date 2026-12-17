@@ -856,6 +856,37 @@ func TestBattle(t *testing.T) {
 	if _, err := r.svc.Spawn(ctx, obj("op", opID, "callsign", "charlie", "text", "API types")); err != nil {
 		t.Fatal(err)
 	}
+	if got := jsonx.ToString(r.spawned[len(r.spawned)-1].Val("brief")); !strings.Contains(got, `alma legion report "<one line>"`) {
+		t.Fatalf("spawn brief lacks direct report hint: %q", got)
+	}
+	// Member can report directly from its own ref without --op or callsign,
+	// and cannot impersonate another member or run commander-only commands.
+	if _, err := r.svc.Report(obj("ref", "herdr:p2", "text", "Halfway through API types", "dir", "server", "progress", 0.5)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.Report(obj("lead", "herdr:p2", "callsign", "Charlie", "text", "Schema done")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.Report(obj("op", opID, "ref", "herdr:p2", "text", "Tests written")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.svc.Report(obj("ref", "herdr:p2", "callsign", "delta", "text", "spoof"))
+	wantErr(t, err, "report only for your own callsign")
+	_, err = r.svc.Report(obj("op", opID, "ref", "herdr:p2", "callsign", "delta", "text", "spoof"))
+	wantErr(t, err, "report only for your own callsign")
+	_, err = r.svc.Take(obj("lead", "herdr:p2", "callsign", "charlie", "dir", "server"))
+	wantErr(t, err, "which operation")
+	if pr := at(r.op(opID), "progress.charlie"); pr != 0.5 {
+		t.Fatalf("progress.charlie = %v, want 0.5", pr)
+	}
+	// Commander can still report on behalf of any member with ref + --op.
+	if _, err := r.svc.Report(obj("op", opID, "ref", "alma:T1", "callsign", "charlie", "text", "Commander relay")); err != nil {
+		t.Fatal(err)
+	}
+	feed := list(at(r.op(opID), "op.feed"))
+	if last := feed[len(feed)-1]; at(last, "kind") != "report" || at(last, "who") != "charlie" || at(last, "text") != "Commander relay" {
+		t.Fatalf("unexpected last feed item: %v", last)
+	}
 	_, err = r.svc.Spawn(ctx, obj("op", opID, "callsign", "charlie", "text", "again"))
 	wantErr(t, err, "already at work")
 

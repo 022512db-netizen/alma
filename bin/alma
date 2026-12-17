@@ -7028,7 +7028,7 @@ The commander, during an operation (this conversation's; --op ID for another):
   plan --file F|-                    the rounds and conflicts as JSON (waits for the user's go when the squad confirms briefings)
   round                              start the next round
   take <callsign> [DIR] [--tests 38/38]   an area changed and its tests pass
-  report <callsign> "<one line>" [--dir DIR] [--progress 0..1] [--cost USD]
+  report [callsign] "<one line>" [--dir DIR] [--progress 0..1] [--cost USD]   (members may omit callsign in their own session)
   ask <callsign|me> "<question>" [--option "<a>"]…   a question only the user can answer
   lesson <callsign> "<what to do differently>"     a rework; the lesson goes with the unit
   watch                              the operation as it stands
@@ -7286,12 +7286,19 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         if (sub === 'report') {
-            const callsign = rest.shift();
             const dir = flag('--dir');
             const progress = flag('--progress');
             const cost = flag('--cost');
-            const r = opRef();
-            const v = await call('POST', '/api/legion/report', { ...r, callsign, text: textArg(), dir, ...(progress !== undefined ? { progress: Number(progress) } : {}), ...(cost !== undefined ? { cost: Number(cost) } : {}) });
+            const op = opFlag();
+            const file = flag('--file');
+            if (!op && !self) {
+                console.error('Error: run this in an operation’s conversation, or pass --op <id>.');
+                process.exit(1);
+            }
+            const callsign = file !== undefined ? rest.shift() : rest.length >= 2 ? rest.shift() : undefined;
+            const text = file !== undefined ? (file === '-' ? _fs.readFileSync(0, 'utf8') : _fs.readFileSync(file, 'utf8')) : rest.join(' ');
+            const r = { op, lead: op ? undefined : self, ...(self ? { ref: self } : {}) };
+            const v = await call('POST', '/api/legion/report', { ...r, ...(callsign ? { callsign } : {}), text, dir, ...(progress !== undefined ? { progress: Number(progress) } : {}), ...(cost !== undefined ? { cost: Number(cost) } : {}) });
             console.log(json ? JSON.stringify(v, null, 2) : 'Reported.');
             return;
         }

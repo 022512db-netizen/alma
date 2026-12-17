@@ -972,6 +972,61 @@ func (s *Service) commanding(b *jsonx.Object) (*Op, error) {
 	return op, nil
 }
 
+// reporting resolves the active operation for Report and, when called from a
+// member's own conversation (ref or lead), returns that member so direct
+// reports cannot impersonate another callsign.
+func (s *Service) reporting(b *jsonx.Object) (*Op, *Member, error) {
+	caller := str(b.Val("ref"))
+	if caller == "" {
+		caller = str(b.Val("lead"))
+	}
+	if str(b.Val("op")) != "" {
+		op, err := s.commanding(b)
+		if err != nil {
+			return nil, nil, err
+		}
+		if caller != "" && op.Lead != caller {
+			for _, m := range op.Members {
+				if m.Ref == caller {
+					return op, m, nil
+				}
+			}
+		}
+		return op, nil, nil
+	}
+	if caller != "" {
+		newest := slices.Clone(s.st.Ops)
+		sort.SliceStable(newest, func(i, j int) bool {
+			ai, aj := newest[i].State == "active", newest[j].State == "active"
+			if ai != aj {
+				return ai
+			}
+			return newest[i].StartedAt > newest[j].StartedAt
+		})
+		for _, o := range newest {
+			if o.Lead == caller {
+				if o.State != "active" {
+					return nil, nil, lerr(409, "operation "+o.ID+" has ended ("+o.State+")")
+				}
+				if o.Members == nil {
+					s.upgrade(o)
+				}
+				return o, nil, nil
+			}
+			for _, m := range o.Members {
+				if m.Ref == caller {
+					if o.State != "active" {
+						return nil, nil, lerr(409, "operation "+o.ID+" has ended ("+o.State+")")
+					}
+					return o, m, nil
+				}
+			}
+		}
+	}
+	op, err := s.commanding(b)
+	return op, nil, err
+}
+
 // upgrade gives an operation from before the battle its members and board.
 func (s *Service) upgrade(op *Op) {
 	op.Members = []*Member{}
@@ -1082,6 +1137,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (any, error) {
 			brief = text + "\n\n" + extra
 		}
 	}
+	brief += "\n\nReport notable progress directly to the battle panel from this session: `alma legion report \"<one line>\"` (optional: `--dir <folder> --progress 0..1`)."
 	sb := jsonx.NewObject()
 	sb.Set("lead", op.Lead)
 	sb.Set("title", title)
@@ -1379,11 +1435,19 @@ func (s *Service) Take(b *jsonx.Object) (any, error) {
 func (s *Service) Report(b *jsonx.Object) (any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	op, err := s.commanding(b)
+	op, self, err := s.reporting(b)
 	if err != nil {
 		return nil, err
 	}
-	m, err := s.member(op, b.Val("callsign"))
+	var m *Member
+	if self != nil {
+		if want := strings.ToLower(str(b.Val("callsign"))); want != "" && want != self.Callsign {
+			return nil, lerr(403, "as "+titleCase(self.Callsign)+", report only for your own callsign")
+		}
+		m = self
+	} else {
+		m, err = s.member(op, b.Val("callsign"))
+	}
 	if err != nil {
 		return nil, err
 	}

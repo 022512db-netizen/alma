@@ -395,6 +395,16 @@ describe('LegionService: the battle', () => {
 
         expect(svc.round({ op: d.op.id })).toMatchObject({ round: 1, title: 'Interfaces' });
         await svc.spawn({ op: d.op.id, callsign: 'charlie', text: 'API types' });
+        expect(String(spawned.at(-1)!.brief)).toContain('alma legion report "<one line>"');
+        svc.report({ ref: 'herdr:p2', text: 'Halfway through API types', dir: 'server', progress: 0.5 });
+        svc.report({ lead: 'herdr:p2', callsign: 'Charlie', text: 'Schema done' });
+        svc.report({ op: d.op.id, ref: 'herdr:p2', text: 'Tests written' });
+        expect(() => svc.report({ ref: 'herdr:p2', callsign: 'delta', text: 'spoof' })).toThrow(/report only for your own callsign/);
+        expect(() => svc.report({ op: d.op.id, ref: 'herdr:p2', callsign: 'delta', text: 'spoof' })).toThrow(/report only for your own callsign/);
+        expect(() => svc.take({ lead: 'herdr:p2', callsign: 'charlie', dir: 'server' })).toThrow(/which operation/);
+        expect(svc.op({ op: d.op.id }).progress.charlie).toBe(0.5);
+        svc.report({ op: d.op.id, ref: 'alma:T1', callsign: 'charlie', text: 'Commander relay' });
+        expect(svc.op({ op: d.op.id }).op.feed?.at(-1)).toMatchObject({ kind: 'report', who: 'charlie', text: 'Commander relay' });
         await expect(svc.spawn({ op: d.op.id, callsign: 'charlie', text: 'again' })).rejects.toThrow(/already at work/);
 
         // Lead reports the children's states: working, then waiting on the user.
