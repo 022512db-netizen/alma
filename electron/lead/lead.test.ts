@@ -1420,4 +1420,67 @@ describe('lead mode hook', () => {
             fs.rmSync(dir, { recursive: true, force: true });
         }
     });
+
+    it('spawns isolated blind-review Alma children without leaking lead title, project, or fromThreadId (Discord: Been)', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-isolated-'));
+        try {
+            const f = fakeHost();
+            const createdOpts: Array<{ projectId?: string | null; leadParentId?: string; preserveNoProject?: boolean; isolated?: boolean }> = [];
+            const sentOpts: Array<{ threadId: string; text: string; fromThreadId?: string }> = [];
+            const origCreate = f.host.createThread;
+            f.host.createThread = (title, opts) => {
+                createdOpts.push({
+                    projectId: opts.projectId,
+                    leadParentId: opts.leadParentId,
+                    preserveNoProject: opts.preserveNoProject,
+                    isolated: opts.isolated,
+                });
+                return origCreate(title, opts);
+            };
+            const origSend = f.host.sendAlma;
+            f.host.sendAlma = (threadId, text, opts) => {
+                sentOpts.push({ threadId, text, fromThreadId: opts.fromThreadId });
+                return origSend(threadId, text, opts);
+            };
+            f.threads.set('leadInvest', { title: 'NVDA 持仓与估值研究', projectId: 'proj-invest', cwd: '/invest', state: 'idle', reply: null, messages: [] });
+
+            const svc = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, hookHome: null });
+            svc.startLead({ ref: 'alma:leadInvest' });
+
+            // Coding agent rejects --isolated
+            await expect(svc.spawn({ lead: 'alma:leadInvest', agent: 'claude', isolated: true, title: 'Bad', brief: 'No' })).rejects.toThrow(
+                '--isolated is only supported for Alma chats'
+            );
+
+            // Isolated Alma spawn omits parent title/ref, project inheritance, and fromThreadId
+            const child = await svc.spawn({
+                lead: 'alma:leadInvest',
+                isolated: true,
+                title: 'Independent Valuation',
+                brief: 'Value Company X from the attached anonymous financials.',
+            });
+            expect(child.isolated).toBe(true);
+            expect(createdOpts[0]).toEqual({
+                projectId: null,
+                leadParentId: 'leadInvest',
+                preserveNoProject: true,
+                isolated: true,
+            });
+            expect(sentOpts[0].fromThreadId).toBeUndefined();
+            expect(sentOpts[0].text).toContain('isolated blind-review thread');
+            expect(sentOpts[0].text).not.toContain('NVDA');
+            expect(sentOpts[0].text).not.toContain('leadInvest');
+
+            // Follow-up send also omits fromThreadId
+            await svc.send({ lead: 'alma:leadInvest', child: `#${child.n}`, text: 'Check sensitivity at 12% WACC.' });
+            expect(sentOpts[1].fromThreadId).toBeUndefined();
+
+            // Lead context marks child as isolated and documents --isolated
+            const ctx = svc.contextFor('leadInvest')!;
+            expect(ctx).toContain('Alma, isolated');
+            expect(ctx).toContain('--isolated');
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });

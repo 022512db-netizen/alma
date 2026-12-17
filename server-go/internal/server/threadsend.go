@@ -127,8 +127,9 @@ var (
 
 // threadSendRow is what threadSendCore reads of a thread.
 type threadSendRow struct {
-	model any // NULL: nil
-	title string
+	model    any // NULL: nil
+	title    string
+	isolated bool
 }
 
 // readThreadSendRow: nil = no such thread; ok = false: a row Go leaves to
@@ -145,6 +146,14 @@ func readThreadSendRow(ctx context.Context, db *sql.DB, id string) (*threadSendR
 	t := &threadSendRow{title: title.String}
 	if model.Valid {
 		t.model = model.String
+	}
+	var meta sql.NullString
+	if merr := db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ?`, id).Scan(&meta); merr == nil && meta.Valid && meta.String != "" {
+		if v, err := jsonx.Parse([]byte(meta.String)); err == nil {
+			if o, ok := jsonx.AsObject(v); ok {
+				t.isolated = o.Val("isolated") == true
+			}
+		}
 	}
 	return t, true
 }
@@ -192,8 +201,10 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 			return httpx.ErrDefer
 		}
 		if from != nil {
-			if ephemeral, ok = threadSendContext(in.fromThreadID, from.title); !ok {
-				return httpx.ErrDefer
+			if !thread.isolated {
+				if ephemeral, ok = threadSendContext(in.fromThreadID, from.title); !ok {
+					return httpx.ErrDefer
+				}
 			}
 			// If an active Lead dispatches to a brand-new empty thread via `alma thread send`
 			// (instead of `alma lead spawn`), link & attach it so it nests under the Lead.

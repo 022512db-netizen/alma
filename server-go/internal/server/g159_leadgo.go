@@ -277,10 +277,10 @@ func (h *leadHost) Thread(ctx context.Context, id string) *lead.Thread {
 }
 
 func (h *leadHost) CreateThread(ctx context.Context, title, projectID, model, effort string) (string, error) {
-	return h.CreateLeadThread(ctx, title, projectID, model, effort, "", false)
+	return h.CreateLeadThread(ctx, title, projectID, model, effort, "", false, false)
 }
 
-func (h *leadHost) CreateLeadThread(ctx context.Context, title, projectID, model, effort, leadParentID string, preserveNoProject bool) (string, error) {
+func (h *leadHost) CreateLeadThread(ctx context.Context, title, projectID, model, effort, leadParentID string, preserveNoProject, isolated bool) (string, error) {
 	db := h.db()
 	if db == nil {
 		return "", errors.New("the database is not open")
@@ -317,6 +317,19 @@ func (h *leadHost) CreateLeadThread(ctx context.Context, title, projectID, model
 	if effort != "" && effort != "medium" {
 		if err := chanops.UpdateThread(ctx, db, id, "reasoningEffort", effort); err != nil {
 			log.Printf("[lead] thread %s: reasoning effort %s: %v", id, effort, err)
+		}
+	}
+	if isolated {
+		if _, err := db.ExecContext(ctx, `UPDATE "chat_threads" SET "is_incognito" = 1 WHERE "id" = ?`, id); err != nil {
+			log.Printf("[lead] thread %s: is_incognito: %v", id, err)
+		}
+		if tx, err := db.BeginTx(ctx, nil); err == nil {
+			patch := jsonx.NewObject()
+			patch.Set("isolated", true)
+			upd := jsonx.NewObject()
+			upd.Set("metadata", patch)
+			_, _ = threadshttp.UpdateThread(tx, id, upd, true)
+			_ = tx.Commit()
 		}
 	}
 	if leadParentID != "" && leadParentID != id {

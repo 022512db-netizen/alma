@@ -441,7 +441,7 @@ const LeadSkill = "---\n" +
 	"| Command | What it is for |\n" +
 	"|---|---|\n" +
 	"| `alma lead start [--goal \"…\"]` | This conversation leads. |\n" +
-	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|agy\\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
+	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|omp\\|amp\\|opencode\\|devin\\|agy\\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
 	"| `alma lead wait [#n …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |\n" +
 	"| `alma lead send #n \"<text>\"` | A follow-up or a correction. |\n" +
 	"| `alma lead read #n [--limit 40]` | The thread's conversation, when its last reply is not enough. |\n" +
@@ -474,7 +474,13 @@ const LeadSkill = "---\n" +
 	"   default; pass `--new-workspace` only when intentionally opening a\n" +
 	"   brand-new project workspace. Work on another machine (its GPU, its OS,\n" +
 	"   its checkout) goes there with `--computer`. Research, writing and Alma's\n" +
-	"   own tools go to an Alma chat (`--agent alma`).\n" +
+	"   own tools go to an Alma chat (`--agent alma`). For blind review,\n" +
+	"   adversarial/red-team critique, independent valuation, or competing\n" +
+	"   proposals where prior conclusions or user holdings would bias the child,\n" +
+	"   pass `--isolated` (Alma chats): the child receives only your brief and\n" +
+	"   system safety rules, with no personal memory, user profile, project\n" +
+	"   background, activity context, cross-session time clues, or parent thread\n" +
+	"   title injected before its first turn.\n" +
 	"3. **Run independent pieces at once**, then wait for them. In an Alma chat\n" +
 	"   give Bash `timeout: 600000` for `alma lead wait`; or end your turn —\n" +
 	"   threads that stop are reported to you in a `<lead-report>` message.\n" +

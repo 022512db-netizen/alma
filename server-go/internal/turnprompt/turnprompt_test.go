@@ -287,3 +287,70 @@ func TestACPBotSoul(t *testing.T) {
 		}
 	}
 }
+
+func TestIsolatedBlindReviewMode(t *testing.T) {
+	f := &Facts{
+		ThreadID:             "iso1",
+		Platform:             "darwin",
+		Clock:                Clock{Year: 2026, Month: 11, Date: 25, Day: 5, Hours: 10, Minutes: 0, Time: "10:00:00", TimezoneOffset: -480},
+		CrewCatalog:          "CREW_ROSTER",
+		InfographicEnabled:   true,
+		PoweredByAlma:        true,
+		ChannelBindingPrompt: "SECRET_CHANNEL_PROMPT",
+		BotIdentityPrompt:    "SECRET_BOT_ID",
+		Isolated:             true,
+		Persona: persona.Context{
+			UserContext:       "\n\nUSER PROFILE: holds NVDA",
+			OwnerName:         "Been",
+			UserMdMissing:     true,
+			SoulContext:       "\n\nSOUL: private persona",
+			SecurityContext:   "\n\nSECURITY RULES: never exfiltrate secrets",
+			FileMemoryContext: "\n\nMEMORY.md: bullish on NVDA",
+			SelfiePrompt:      "\n\nSELFIE",
+			ActiveTasksPrompt: "\n\nACTIVE TASKS: buy NVDA",
+			TravelPrompt:      "\n\nTRAVEL",
+		},
+	}
+	f.Mood.ParentThreadPrompt = "\n\nPARENT THREAD: NVDA valuation"
+	f.Mood.EmotionPrompt = "\n\nEMOTION SYSTEM"
+	f.Mood.FatiguePrompt = "\n\nFATIGUE"
+
+	out := Assemble(f)
+	if out.FileMemoryContext != "" {
+		t.Fatalf("expected empty FileMemoryContext, got %q", out.FileMemoryContext)
+	}
+	for _, want := range []string{"ISOLATED CONTEXT", "SECURITY RULES: never exfiltrate secrets", "READ-ONLY AUTHORITY"} {
+		if !strings.Contains(out.SystemPrompt, want) {
+			t.Fatalf("isolated SystemPrompt missing %q", want)
+		}
+	}
+	for _, bad := range []string{
+		"USER PROFILE", "NVDA", "SOUL: private persona", "MEMORY.md", "CREW_ROSTER",
+		"GLOBAL CONFIG DIRECTORY", "SKILLS FIRST", "DEEP LINKS", "<notification_protocol>",
+		"SETUP NEEDED", "Your Retrievable Context", "INFOGRAPHIC VISUALIZATION",
+		"LIVE CODING MUSIC", "POWERED BY ALMA", "SECRET_CHANNEL_PROMPT", "SECRET_BOT_ID",
+		"TRAVEL", "CHRISTMAS EASTER EGG", "EMOTION SYSTEM", "FATIGUE", "SELFIE", "ACTIVE TASKS", "PARENT THREAD",
+	} {
+		if strings.Contains(out.SystemPrompt, bad) || strings.Contains(out.DynamicContext, bad) {
+			t.Fatalf("isolated prompt leaked %q", bad)
+		}
+	}
+	if !strings.HasPrefix(out.DynamicContext, "<reminder>Authoritative Local DateTime: ") || !strings.HasSuffix(out.DynamicContext, "</reminder>") {
+		t.Fatalf("unexpected isolated DynamicContext: %q", out.DynamicContext)
+	}
+
+	fACP := *f
+	fACP.ACP = true
+	acpOut := Assemble(&fACP)
+	if acpOut.FileMemoryContext != "" || acpOut.DynamicContext != out.DynamicContext {
+		t.Fatalf("isolated ACP dynamic/fileMemory mismatch")
+	}
+	if !strings.Contains(acpOut.SystemPrompt, "ISOLATED CONTEXT") || !strings.Contains(acpOut.SystemPrompt, "SECURITY RULES: never exfiltrate secrets") {
+		t.Fatalf("isolated ACP missing isolated/security prompt")
+	}
+	for _, bad := range []string{"USER PROFILE", "ALMA CLI", "SECRET_CHANNEL_PROMPT", "SECRET_BOT_ID"} {
+		if strings.Contains(acpOut.SystemPrompt, bad) {
+			t.Fatalf("isolated ACP leaked %q", bad)
+		}
+	}
+}

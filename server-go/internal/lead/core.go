@@ -594,8 +594,22 @@ func reportText(items []reportItem, remaining int) string {
 	return strings.Join(lines, "\n")
 }
 
-// childBrief is the first message of a thread a lead starts.
-func childBrief(leadTitle, leadRef, title, brief string, n int) string {
+// childBrief is the first message of a thread a lead starts. When isolated is
+// true, the parent lead's title and ref are intentionally withheld so the child
+// runs as a clean blind-review / independent context (Discord: Been).
+func childBrief(leadTitle, leadRef, title, brief string, n int, isolated bool) string {
+	if isolated {
+		return strings.Join([]string{
+			jsonx.TrimJS(brief),
+			"",
+			"---",
+			"You are an isolated blind-review thread (#" + itoa(n) + ": \"" + title + "\"). " +
+				"Work strictly from the prompt and materials provided in this conversation. " +
+				"Do NOT look up past conversations, memories, user background, or external project context. " +
+				"When finished, end with a concise report of your findings, reasoning, and any caveats — the coordinator reads your last reply. " +
+				"If you need a decision only the user can make, ask it plainly and stop.",
+		}, "\n")
+	}
 	return strings.Join([]string{
 		jsonx.TrimJS(brief),
 		"",
@@ -712,6 +726,7 @@ type contextChild struct {
 	computer string
 	state    string
 	archived bool
+	isolated bool
 }
 
 // leadContext is the lead's standing instructions, given with each of its
@@ -729,7 +744,11 @@ func leadContext(ref, goal string, children []contextChild) string {
 		if c.computer != "" {
 			who += " on " + c.computer
 		}
-		roster = append(roster, "  #"+itoa(c.n)+" "+c.title+" — "+who+", "+strings.Replace(c.state, "_", " ", 1))
+		iso := ""
+		if c.isolated {
+			iso = ", isolated"
+		}
+		roster = append(roster, "  #"+itoa(c.n)+" "+c.title+" — "+who+iso+", "+strings.Replace(c.state, "_", " ", 1))
 	}
 	list := "  (none yet)"
 	if len(roster) > 0 {
@@ -746,7 +765,7 @@ func leadContext(ref, goal string, children []contextChild) string {
 		list + "\n" +
 		"\n" +
 		"How:\n" +
-		"- `alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] \"<title>\" --file - <<'EOF'` … `EOF`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, agy, grok) works in an existing project workspace (`--workspace <name|id>`, plus optional `--cwd` for a subfolder or git worktree; default `--cwd` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass `--new-workspace` only when intentionally opening a brand-new workspace); `--computer` runs it on another of the user's computers (`alma herdr computers`). `alma` is an Alma chat (research, writing, tools).\n" +
+		"- `alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] \"<title>\" --file - <<'EOF'` … `EOF`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, agy, grok) works in an existing project workspace (`--workspace <name|id>`, plus optional `--cwd` for a subfolder or git worktree; default `--cwd` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass `--new-workspace` only when intentionally opening a brand-new workspace); `--computer` runs it on another of the user's computers (`alma herdr computers`). `alma` is an Alma chat (research, writing, tools). Pass `--isolated` (Alma chats) for blind review, adversarial/red-team critique, independent valuation, or competing proposals: it starts in a clean context with no personal memory, user profile, project background, activity context, cross-session time clues, or parent thread title — only your brief and system safety rules.\n" +
 		"- `alma lead wait [#n …] [--any] [--timeout 9m]`: block until threads stop; prints each one's last reply. Run it with Bash's `timeout` set to 600000. You do not have to wait: end your turn once the threads are running, and the ones that stop are reported to you in a <lead-report> message.\n" +
 		"- `alma lead send #n \"<text>\"`: a follow-up or correction to a thread.\n" +
 		"- `alma lead read #n [--limit 40]`: a thread's conversation, when its last reply is not enough.\n" +

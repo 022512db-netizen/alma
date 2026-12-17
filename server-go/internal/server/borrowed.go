@@ -43,6 +43,22 @@ const borrowedClockSlack = 5 * time.Second
 // The drain's queue and isHarnessRunning are Node's: with no Node they are
 // empty and false, and while Node runs Go reads them so too (the check
 // against Node's text tells).
+func threadIsolated(ctx context.Context, db *sql.DB, threadID string) bool {
+	if db == nil || threadID == "" {
+		return false
+	}
+	var meta sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&meta); err != nil || !meta.Valid || meta.String == "" {
+		return false
+	}
+	v, err := jsonx.Parse([]byte(meta.String))
+	if err != nil {
+		return false
+	}
+	o, ok := jsonx.AsObject(v)
+	return ok && o.Val("isolated") == true
+}
+
 func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, hasText bool, source, base string) (string, string) {
 	e := base
 	// generateChatResponse folds the notice into a turn of a user message
@@ -57,7 +73,7 @@ func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, h
 			}
 		}
 	}
-	if s.Personal != nil {
+	if !threadIsolated(ctx, db, threadID) && s.Personal != nil {
 		if a := s.Personal.Current(); a != nil {
 			if p, _ := a.ContextFor(ctx, threadID, source); p != "" {
 				if companionPersonaOff(ctx, db) {
@@ -180,7 +196,7 @@ func (s *Server) turnBorrowed(ctx context.Context, db *sql.DB, threadID string, 
 	// activityRecorder is !!this.activityStore: no store while Node is idle,
 	// else Node's misc bridge tells (with no ensure, it opens nothing).
 	goAct, actWhy := false, ""
-	if !s.nodeIdle() && s.Bridge != nil {
+	if !bi.Isolated && !s.nodeIdle() && s.Bridge != nil {
 		if st, err := s.activityState(ctx, false); err != nil {
 			actWhy = err.Error()
 		} else {

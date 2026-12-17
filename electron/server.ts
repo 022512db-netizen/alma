@@ -9743,8 +9743,16 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const thread = databaseService.createThread(title, opts.model, wsId);
                     const initUpdates: Record<string, unknown> = {};
                     if (opts.effort) initUpdates.reasoningEffort = opts.effort as ThreadSendEffort;
+                    if (opts.isolated) initUpdates.isIncognito = true;
+                    const initMeta: Record<string, unknown> = {};
                     if (opts.leadParentId && opts.leadParentId !== thread.id) {
-                        initUpdates.metadata = { leadParentId: opts.leadParentId };
+                        initMeta.leadParentId = opts.leadParentId;
+                    }
+                    if (opts.isolated) {
+                        initMeta.isolated = true;
+                    }
+                    if (Object.keys(initMeta).length > 0) {
+                        initUpdates.metadata = initMeta;
                     }
                     if (Object.keys(initUpdates).length > 0) {
                         databaseService.updateThread(thread.id, initUpdates as never, { skipUpdatedAt: true });
@@ -21596,7 +21604,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                 };
             this.threadSendsInFlight.set(threadId, (this.threadSendsInFlight.get(threadId) ?? 0) + 1);
             this.turnOutcomes.forget(threadId);
-            const ephemeralContext = threadSendContext(from ? { id: from.id, title: from.title } : null);
+            const targetIsolated = (thread.metadata as Record<string, unknown> | null | undefined)?.isolated === true;
+            const ephemeralContext = targetIsolated ? null : threadSendContext(from ? { id: from.id, title: from.title } : null);
             void this.generateChatResponse(threadId, model, userTurn, {
                 source: 'thread-send',
                 userMessageMetadata: metadata,
@@ -27908,7 +27917,9 @@ ${memoryList}`;
 
         // The main conversation is told its role; a background run its rules.
         try {
-            let personalContext = this.personalAgent?.contextFor(threadId, opts?.source);
+            const isIsolatedThread =
+                (databaseService.getThreadById(threadId)?.metadata as Record<string, unknown> | null | undefined)?.isolated === true;
+            let personalContext = isIsolatedThread ? null : this.personalAgent?.contextFor(threadId, opts?.source);
             // Settings → Chat → Companion persona off (turn-prompt.ts companionOff).
             const companionOff = () => {
                 try {
@@ -28790,6 +28801,10 @@ ${memoryList}`;
         const threadForAnalysis = databaseService.getThreadById(threadId);
         // `alma run`'s thread (createThread `headless: true`): no persona, mood or chat-UI tools.
         const headlessRun = threadForAnalysis?.metadata?.headless === true;
+        // `alma lead spawn --isolated`: blind-review thread with no personal memory, user profile,
+        // project background, activity context, or cross-session time clues (Discord: Been).
+        const isolatedRun = threadForAnalysis?.metadata?.isolated === true;
+        const activityAllowed = !!this.activityStore && !isolatedRun;
         const threadSkillIds = threadForAnalysis?.skillIds;
         const skillSettingsResult = databaseService.getSettings();
         let defaultSkillSelection = 'auto';
@@ -29202,10 +29217,11 @@ ${memoryList}`;
             workspacePath: turn.workspacePath,
             workspaceHostId: turn.workspaceHostId,
             now,
-            crewCatalog: subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false }) : null,
+            crewCatalog: !isolatedRun && subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false }) : null,
             headless: headlessRun,
             // An ACP agent brings its own tools and persona: a short head (turn-prompt.ts).
             acp: provider?.type === 'acp',
+            ...(isolatedRun ? { isolated: true } : {}),
         };
         const sentAtTimeZone = opts?.userMessageMetadata?.sentAtTimeZone;
         const guideRequest = () => ({
@@ -29215,6 +29231,7 @@ ${memoryList}`;
             acp: provider?.type === 'acp',
             artifacts: !!threadForAnalysis?.enableArtifacts,
             workspacePath: turn.workspacePath,
+            ...(isolatedRun ? { isolated: true } : {}),
         });
         // The thread's earlier picks, this turn's analysis, the group-chat and
         // presentation skills, the project boundary and always-inject skills,
@@ -29266,7 +29283,7 @@ ${memoryList}`;
                     source: opts?.source ?? null,
                     ephemeralContext: opts?.ephemeralContext ?? null,
                     quickChat: opts?.fromQuickChat === true,
-                    activityRecorder: !!this.activityStore,
+                    activityRecorder: activityAllowed,
                     providerId,
                     // G7 step 4.2: Go builds the stream settings (goTurnStreamSettings) from the model.
                     modelId,
@@ -29403,7 +29420,9 @@ ${memoryList}`;
             const pinnedRefs = (): Array<{ uri: string; label: string }> => {
                 try {
                     const refThread = databaseService.getThreadById(threadId);
-                    if (refThread?.workspaceId) return databaseService.getWorkspacePinnedReferences(refThread.workspaceId);
+                    if (refThread?.workspaceId && (refThread.metadata as Record<string, unknown> | null | undefined)?.isolated !== true) {
+                        return databaseService.getWorkspacePinnedReferences(refThread.workspaceId);
+                    }
                 } catch {
                     /* pins are best-effort */
                 }
@@ -30336,7 +30355,7 @@ ${memoryList}`;
         // G243: a turn whose history is Go's has no converted messages here;
         // the part reads its last user message converted alone, as Go's does.
         let activityMessages: ModelMessage[] = modelMessages;
-        if (this.activityStore && historyInGo && activityMessages.length === 0) {
+        if (activityAllowed && historyInGo && activityMessages.length === 0) {
             const lastUser = [...turnHistoryRequest.messages].reverse().find(m => m.role === 'user' && m.parts);
             if (lastUser) {
                 try {
@@ -30348,7 +30367,7 @@ ${memoryList}`;
                 }
             }
         }
-        if (this.activityStore && activityMessages.length > 0) {
+        if (activityAllowed && activityMessages.length > 0) {
             try {
                 const settingsRow = databaseService.getSettings();
                 const parsedSettings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
@@ -30441,7 +30460,7 @@ ${memoryList}`;
             promptCacheInGo && GO_TURN_SYSTEM_PROMPT_IN_RUNNER && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(systemPrompt);
         const systemTail: TurnSystemTail = { activity: false, quickChat: opts?.fromQuickChat === true };
 
-        if (this.activityStore) {
+        if (activityAllowed) {
             try {
                 const settingsRow = databaseService.getSettings();
                 const parsedSettings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};

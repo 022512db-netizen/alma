@@ -64,6 +64,18 @@ func TestGuideBridge(t *testing.T) {
 			t.Fatal(body, got)
 		}
 	}
+	// Isolated blind-review turns skip time-clue lookup even when clues exist (or Clues is nil).
+	calledClues := false
+	g.Clues = func(_ *http.Request, _ string, _ time.Time) (string, bool) {
+		calledClues = true
+		return "\n\nSECRET CLUES", true
+	}
+	if got := post(`{"nowMs":1795000000000,"timeZone":"Asia/Tokyo","toolSearch":true,"isolated":true}`); got != `{"result":{"clues":"","prompt":"`+strings.ReplaceAll(toolSearchText, "\n", `\n`)+`"}}` {
+		t.Fatalf("isolated guide: %s", got)
+	}
+	if calledClues {
+		t.Fatal("isolated guide should not call Clues")
+	}
 	g.Clues = nil
 	if got := post(`{"nowMs":1}`); got != `{"fallback":"turnguide: node"}` {
 		t.Fatal(got)

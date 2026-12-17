@@ -64,4 +64,13 @@ describe('buildTurnGuide', () => {
         vi.mocked(readTimeClues).mockReturnValue({ clues: [] } as never);
         expect(await buildTurnGuide(req)).toEqual({ prompt: turnGuidance(req), clues: '' });
     });
+
+    it('skips cross-session time clues in isolated blind-review mode (Discord: Been)', async () => {
+        vi.mocked(readTimeClues).mockClear();
+        vi.mocked(readTimeClues).mockReturnValue({ clues: [{ text: 'NVDA 财报明天发布' }] } as never);
+        const guide = await buildTurnGuide({ ...req, isolated: true });
+        expect(guide.prompt).toBe(turnGuidance(req));
+        expect(guide.clues).toBe('');
+        expect(readTimeClues).not.toHaveBeenCalled();
+    });
 });

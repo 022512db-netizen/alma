@@ -146,6 +146,8 @@ type BodyInputs struct {
 	CrewCatalog any
 	// Headless: the thread's metadata.headless === true.
 	Headless bool
+	// Isolated: the thread's metadata.isolated === true (blind-review mode).
+	Isolated bool
 	// ACP: the send's model is an ACP agent's (turn-prompt.ts acp).
 	ACP bool
 	// PromptWhy: why the prompt body's inputs were not read ("" = read).
@@ -225,6 +227,9 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		}
 		b.Set("headless", in.Headless)
 		b.Set("acp", in.ACP)
+		if in.Isolated {
+			b.Set("isolated", true)
+		}
 		if in.SoulPath != "" {
 			b.Set("soulPath", in.SoulPath)
 		}

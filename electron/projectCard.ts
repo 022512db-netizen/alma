@@ -425,7 +425,7 @@ export function renderProjectContext(threadId: string): string {
     let ws: ReturnType<typeof databaseService.getWorkspaceById>;
     try {
         const thread = databaseService.getThreadById(threadId);
-        if (!thread?.workspaceId) return '';
+        if (!thread?.workspaceId || (thread.metadata as Record<string, unknown> | null | undefined)?.isolated === true) return '';
         ws = databaseService.getWorkspaceById(thread.workspaceId);
     } catch {
         return '';

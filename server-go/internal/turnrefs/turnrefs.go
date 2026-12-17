@@ -697,6 +697,9 @@ func (r *resolver) pins(threadID string) ([]mention, error) {
 	if t == nil || !jsonx.Truthy(t.Val("workspaceId")) {
 		return nil, nil
 	}
+	if m, ok := jsonx.AsObject(t.Val("metadata")); ok && m.Val("isolated") == true {
+		return nil, nil
+	}
 	wsID, err := str(t.Val("workspaceId"))
 	if err != nil {
 		return nil, err

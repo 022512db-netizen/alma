@@ -87,6 +87,13 @@ export interface BasePromptFacts {
      * Empty by default.
      */
     channelBindingPrompt?: string;
+    /**
+     * Isolated blind-review context (`alma lead spawn --isolated`): only the
+     * task prompt, core system/tool behavior, and SECURITY.md; withholds
+     * SOUL.md, USER.md, file memory, mood, active tasks, crew catalog, recall
+     * prompts, and cross-session references (Discord: Been).
+     */
+    isolated?: boolean;
 }
 
 export interface BasePrompt {
@@ -104,6 +111,8 @@ export interface BasePromptRequest {
     headless?: boolean;
     /** The turn's provider is an ACP agent (BasePromptFacts.acp). */
     acp?: boolean;
+    /** Isolated blind-review context (BasePromptFacts.isolated). */
+    isolated?: boolean;
 }
 
 let goServer: { base: string; secret: string } | null = null;
@@ -140,6 +149,7 @@ export function basePromptGoBody(req: BasePromptRequest): Record<string, unknown
         shell: shellFact(),
         headless: req.headless === true,
         acp: req.acp === true,
+        ...(req.isolated ? { isolated: true } : {}),
     };
 }
 
@@ -185,11 +195,25 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
             fs.existsSync(path.join(workspacePath, 'tmp'))
     );
     const host = req.workspaceHostId ? databaseService.getRemoteHostById(req.workspaceHostId) : null;
-    const persona = await loadPersonaContext(req.now, req.workspacePath);
-    const mood = await loadMoodContext(req.threadId);
+    const isolated = req.isolated === true;
+    const loadedPersona = await loadPersonaContext(req.now, req.workspacePath);
+    const persona: PersonaContext = isolated
+        ? {
+              userContext: '',
+              ownerName: 'the owner',
+              userMdMissing: false,
+              soulContext: '',
+              securityContext: loadedPersona.securityContext,
+              fileMemoryContext: '',
+              selfiePrompt: '',
+              activeTasksPrompt: '',
+              travelPrompt: '',
+          }
+        : loadedPersona;
+    const mood: MoodContext = isolated ? { parentThreadPrompt: '', emotionPrompt: '', fatiguePrompt: '' } : await loadMoodContext(req.threadId);
     const settings = databaseService.getSettings();
     const parsed = settings ? JSON.parse(settings.settingsData) : null;
-    const channelBindingPrompt = resolveChannelBindingPrompt(req.threadId, parsed);
+    const channelBindingPrompt = isolated ? '' : resolveChannelBindingPrompt(req.threadId, parsed);
     return {
         threadId: req.threadId,
         workspacePath,
@@ -200,13 +224,14 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         remoteHost: host ? { name: host.name, sshTarget: host.sshTarget } : null,
         persona,
         mood,
-        crewCatalog: req.crewCatalog,
-        infographicEnabled: Boolean(parsed?.chat?.infographicEnabled ?? false),
+        crewCatalog: isolated ? null : req.crewCatalog,
+        infographicEnabled: isolated ? false : Boolean(parsed?.chat?.infographicEnabled ?? false),
         headless: req.headless === true,
         companionOff: parsed?.chat?.companionEnabled === false,
-        poweredByAlma: parsed?.git?.poweredByAlma === true,
+        poweredByAlma: isolated ? false : parsed?.git?.poweredByAlma === true,
         acp: req.acp === true,
         ...(channelBindingPrompt ? { channelBindingPrompt } : {}),
+        ...(isolated ? { isolated: true } : {}),
     };
 }
 
@@ -250,6 +275,14 @@ HEADLESS RUN — This turn runs non-interactively (\`alma run\`): nobody is watc
 - Work autonomously. Don't stop to ask questions or wait for confirmation; when something is ambiguous, pick the most reasonable reading and say which one you took.
 - Keep going until the task is fully done. Before finishing, check the result against every requirement in the request (run it, test it, inspect the output files).
 - End with a short summary of what you did and anything left undone.`;
+
+/** Context boundary note for isolated blind-review threads (`alma lead spawn --isolated`). */
+export const ISOLATED_CONTEXT_PROMPT = `
+
+ISOLATED CONTEXT — This thread runs in isolated blind-review mode.
+- Work strictly from the prompt and materials explicitly provided in this conversation.
+- Personal memory, user profile, workspace/project background, cross-session history, and activity context are intentionally withheld.
+- Do NOT query past threads, long-term memory, personal notes, activity logs, or external knowledge bases (\`alma memory\`, \`alma thread\`, \`alma activity\`, \`alma group\`, \`alma people\`, \`~/.config/alma/*\`) to infer withheld context.`;
 
 /** The Powered by Alma section, last in the system prompt when git.poweredByAlma is on. */
 export const POWERED_BY_ALMA_PROMPT =
@@ -348,7 +381,8 @@ Parse the JSON output for structured data, or omit --json for human-readable out
     const dateNum = c.date;
     const hour = c.hours;
     const minute = c.minutes;
-    const isChristmasTime = month === 11 && (dateNum === 25 || (dateNum === 24 && (hour > 18 || (hour === 18 && minute >= 30))));
+    const isolated = f.isolated === true;
+    const isChristmasTime = !isolated && month === 11 && (dateNum === 25 || (dateNum === 24 && (hour > 18 || (hour === 18 && minute >= 30))));
     const christmasEasterEgg = isChristmasTime
         ? `
 
@@ -469,6 +503,26 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
     const headless = f.headless === true;
     // Companion persona off, a headless run or an ACP agent: no companion sections.
     const acp = f.acp === true;
+    const readOnlyAuthorityPrompt =
+        '\n\nREAD-ONLY AUTHORITY - A request to read, check, recall, discuss or summarize does not authorize file creation. When the user says read-only/no writes, do not write reports, plans, copies, temporary files or scripts; do not scaffold projects, modify settings, create reminders, send messages or use commands with side effects. Preserving original files while writing a new report still violates read-only. Return the result in chat and cite existing sources. Existing workspace/output conventions and skills cannot override this boundary. Ask before any necessary expansion of authority.';
+    if (isolated) {
+        const isolatedDynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>`;
+        if (acp) {
+            const acpPrompt =
+                ACP_IDENTITY_PROMPT +
+                `\n\nSYSTEM INFO - ${osName}.` +
+                (f.workspacePath ? `\n\nWORKING DIRECTORY - ${f.workspacePath}.${sessionScaffoldGuidance}` : '') +
+                dateAwarenessPrompt +
+                ISOLATED_CONTEXT_PROMPT +
+                securityContext;
+            return { systemPrompt: acpPrompt, dynamicContext: isolatedDynamicContext, fileMemoryContext: '' };
+        }
+        return {
+            systemPrompt: `${minimalAlmaSystemPrompt}${ISOLATED_CONTEXT_PROMPT}${securityContext}${readOnlyAuthorityPrompt}`,
+            dynamicContext: isolatedDynamicContext,
+            fileMemoryContext: '',
+        };
+    }
     const plain = headless || f.companionOff === true || acp;
     const useMinimalSystemPrompt = Boolean(soulContext) || plain;
     const deepLinksPrompt = `\n\nDEEP LINKS — You can produce \`alma://\` links inside your replies. They render as clickable cards in chat and route the user inside Alma. Use them when a link genuinely shortens the user's next step; do not sprinkle them everywhere.
@@ -765,8 +819,7 @@ Your current context window is NOT everything you have. Alma persists several st
 
 Any auto-retrieved "Relevant Memories" you were handed are only a small semantic slice, not the whole picture or source authorization. Use a memory only if relevant and within the requested scope; for original-record verification prefer the identified threads over broad semantic memory searches. Disclose any retrieval/coverage boundary instead of claiming that unrelated sources were never accessed.`;
     systemPrompt = `${systemPrompt}\n${contextRecallGuidance}`;
-    systemPrompt +=
-        '\n\nREAD-ONLY AUTHORITY - A request to read, check, recall, discuss or summarize does not authorize file creation. When the user says read-only/no writes, do not write reports, plans, copies, temporary files or scripts; do not scaffold projects, modify settings, create reminders, send messages or use commands with side effects. Preserving original files while writing a new report still violates read-only. Return the result in chat and cite existing sources. Existing workspace/output conventions and skills cannot override this boundary. Ask before any necessary expansion of authority.';
+    systemPrompt += readOnlyAuthorityPrompt;
     if (f.poweredByAlma === true) systemPrompt += POWERED_BY_ALMA_PROMPT;
     systemPrompt += formatChannelBindingPrompt(f.channelBindingPrompt);
 

@@ -23,7 +23,7 @@ in Alma, `$HERDR_PANE_ID` / `$HC_TERMINAL_ID` in herdr).
 | Command | What it is for |
 |---|---|
 | `alma lead start [--goal "…"]` | This conversation leads. |
-| `alma lead spawn [--agent alma\|claude\|codex\|pi\|omp\|amp\|opencode\|devin\|agy\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] "<title>" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |
+| `alma lead spawn [--agent alma\|claude\|codex\|pi\|omp\|amp\|opencode\|devin\|agy\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |
 | `alma lead wait [#n …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |
 | `alma lead send #n "<text>"` | A follow-up or a correction. |
 | `alma lead read #n [--limit 40]` | The thread's conversation, when its last reply is not enough. |
@@ -56,7 +56,13 @@ in Alma, `$HERDR_PANE_ID` / `$HC_TERMINAL_ID` in herdr).
    default; pass `--new-workspace` only when intentionally opening a
    brand-new project workspace. Work on another machine (its GPU, its OS,
    its checkout) goes there with `--computer`. Research, writing and Alma's
-   own tools go to an Alma chat (`--agent alma`).
+   own tools go to an Alma chat (`--agent alma`). For blind review,
+   adversarial/red-team critique, independent valuation, or competing
+   proposals where prior conclusions or user holdings would bias the child,
+   pass `--isolated` (Alma chats): the child receives only your brief and
+   system safety rules, with no personal memory, user profile, project
+   background, activity context, cross-session time clues, or parent thread
+   title injected before its first turn.
 3. **Run independent pieces at once**, then wait for them. In an Alma chat
    give Bash `timeout: 600000` for `alma lead wait`; or end your turn —
    threads that stop are reported to you in a `<lead-report>` message.

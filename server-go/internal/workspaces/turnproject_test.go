@@ -64,7 +64,6 @@ func TestTurnProjectRender(t *testing.T) {
 	if got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
-
 	// A config alone ({}), named by its path.
 	got, _ = RenderProjectContext(ctx, db, "t2")
 	if got != `<project_card project="/p/two" uri="alma://project/w2">`+"\n"+strings.ReplaceAll(tpUpdates, "%ID%", "w2")+"\n</project_card>" {
@@ -81,6 +80,17 @@ func TestTurnProjectRender(t *testing.T) {
 	db.Exec(`INSERT INTO chat_threads VALUES ('t8','w8')`)
 	if _, err := RenderProjectContext(ctx, db, "t8"); err == nil {
 		t.Fatal("lone surrogate rendered in Go")
+	}
+
+	// Isolated blind-review threads suppress project card injection even when attached to a workspace.
+	if _, err := db.Exec(`ALTER TABLE chat_threads ADD COLUMN metadata TEXT`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, workspace_id, metadata) VALUES ('t_iso', 'w1', '{"isolated":true}')`); err != nil {
+		t.Fatal(err)
+	}
+	if isoGot, err := RenderProjectContext(ctx, db, "t_iso"); err != nil || isoGot != "" {
+		t.Fatalf("isolated thread should suppress project context, got %q (err=%v)", isoGot, err)
 	}
 }
 

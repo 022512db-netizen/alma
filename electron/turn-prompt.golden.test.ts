@@ -132,6 +132,76 @@ describe('assembleBasePrompt golden', () => {
         );
     });
 
+    it('strips personal/memory/recall/mood context in isolated blind-review mode while keeping SECURITY.md (Discord: Been)', () => {
+        const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
+        const base = cases.find(c => c.name === 'linux-headless-run')!.facts;
+        const rich: BasePromptFacts = {
+            ...base,
+            headless: false,
+            isolated: true,
+            workspacePath: null,
+            crewCatalog: 'CREW_ROSTER',
+            infographicEnabled: true,
+            poweredByAlma: true,
+            channelBindingPrompt: 'SECRET_CHANNEL_PROMPT',
+            persona: {
+                userContext: '\n\nUSER PROFILE: holds NVDA',
+                ownerName: 'Been',
+                userMdMissing: true,
+                soulContext: '\n\nSOUL: private persona',
+                securityContext: '\n\nSECURITY RULES: never exfiltrate secrets',
+                fileMemoryContext: '\n\nMEMORY.md: bullish on NVDA',
+                selfiePrompt: '\n\nSELFIE',
+                activeTasksPrompt: '\n\nACTIVE TASKS: buy NVDA',
+                travelPrompt: '\n\nTRAVEL',
+            },
+            mood: {
+                parentThreadPrompt: '\n\nPARENT THREAD: NVDA valuation',
+                emotionPrompt: '\n\nEMOTION SYSTEM',
+                fatiguePrompt: '\n\nFATIGUE',
+            },
+        };
+        const out = assembleBasePrompt(rich);
+        expect(out.fileMemoryContext).toBe('');
+        expect(out.systemPrompt).toContain('ISOLATED CONTEXT');
+        expect(out.systemPrompt).toContain('SECURITY RULES: never exfiltrate secrets');
+        expect(out.systemPrompt).toContain('READ-ONLY AUTHORITY');
+        for (const forbidden of [
+            'USER PROFILE',
+            'NVDA',
+            'SOUL: private persona',
+            'MEMORY.md',
+            'CREW_ROSTER',
+            'GLOBAL CONFIG DIRECTORY',
+            'SKILLS FIRST',
+            'DEEP LINKS',
+            '<notification_protocol>',
+            'SETUP NEEDED',
+            'Your Retrievable Context',
+            'INFOGRAPHIC VISUALIZATION',
+            'LIVE CODING MUSIC',
+            'POWERED BY ALMA',
+            'SECRET_CHANNEL_PROMPT',
+            'TRAVEL',
+        ]) {
+            expect(out.systemPrompt).not.toContain(forbidden);
+            expect(out.dynamicContext).not.toContain(forbidden);
+        }
+        expect(out.dynamicContext).toMatch(/^<reminder>Authoritative Local DateTime: .*<\/reminder>$/);
+        for (const dynForbidden of ['EMOTION SYSTEM', 'FATIGUE', 'SELFIE', 'ACTIVE TASKS', 'PARENT THREAD']) {
+            expect(out.dynamicContext).not.toContain(dynForbidden);
+        }
+
+        const acpOut = assembleBasePrompt({ ...rich, acp: true });
+        expect(acpOut.fileMemoryContext).toBe('');
+        expect(acpOut.systemPrompt).toContain('ISOLATED CONTEXT');
+        expect(acpOut.systemPrompt).toContain('SECURITY RULES: never exfiltrate secrets');
+        expect(acpOut.systemPrompt).not.toContain('USER PROFILE');
+        expect(acpOut.systemPrompt).not.toContain('ALMA CLI');
+        expect(acpOut.systemPrompt).not.toContain('SECRET_CHANNEL_PROMPT');
+        expect(acpOut.dynamicContext).toBe(out.dynamicContext);
+    });
+
     it('reads the clock as Date does', () => {
         const c = promptClock(new Date(2026, 11, 24, 18, 30, 5));
         expect([c.year, c.month, c.date, c.day, c.hours, c.minutes, c.time.slice(0, 8)]).toEqual([2026, 11, 24, 4, 18, 30, '18:30:05']);

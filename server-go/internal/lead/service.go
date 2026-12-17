@@ -150,7 +150,7 @@ type ChildArchiver interface {
 // on the newly created Alma thread before thread_created is broadcast, and preserves
 // uncategorized (no-project) placement when the lead itself has no workspace.
 type LeadThreadCreator interface {
-	CreateLeadThread(ctx context.Context, title, projectID, model, effort, leadParentID string, preserveNoProject bool) (string, error)
+	CreateLeadThread(ctx context.Context, title, projectID, model, effort, leadParentID string, preserveNoProject, isolated bool) (string, error)
 }
 
 // AlmaStatusOpt is an optional Host extension that lets Lead omit reply
@@ -219,6 +219,7 @@ type childRec struct {
 	N        int
 	Created  int64
 	Archived bool
+	Isolated bool
 	// LastState is the state last seen; ReportedState the state last
 	// handed to the lead ("" = armed: the next stop is told).
 	LastState, ReportedState string
@@ -431,7 +432,7 @@ func (s *Service) load() {
 			}
 			l.Children = append(l.Children, &childRec{Ref: str(co.Val("ref")), Agent: str(co.Val("agent")), Computer: computerFrom(co.Val("computer")),
 				Title: str(co.Val("title")), Origin: str(co.Val("origin")), Brief: str(co.Val("brief")), N: int(num(co.Val("n"))),
-				Created: int64(num(co.Val("createdAt"))), Archived: co.Val("archived") == true,
+				Created: int64(num(co.Val("createdAt"))), Archived: co.Val("archived") == true, Isolated: co.Val("isolated") == true,
 				LastState: str(co.Val("lastState")), ReportedState: str(co.Val("reportedState"))})
 		}
 		// Version 1 marked every lead active, herdr chats included, before a herdr chat had lead mode.
@@ -464,6 +465,9 @@ func (c *childRec) json() *jsonx.Object {
 	o.Set("n", c.N)
 	o.Set("createdAt", c.Created)
 	o.Set("archived", c.Archived)
+	if c.Isolated {
+		o.Set("isolated", true)
+	}
 	o.Set("lastState", c.LastState)
 	o.Set("reportedState", c.ReportedState)
 	return o
@@ -912,7 +916,7 @@ func (s *Service) ContextFor(threadID string) (string, bool) {
 		if c.Computer != nil {
 			comp = c.Computer.Label
 		}
-		kids[i] = contextChild{n: c.N, title: c.Title, agent: c.Agent, computer: comp, state: s.stateOr(c, "idle"), archived: c.Archived}
+		kids[i] = contextChild{n: c.N, title: c.Title, agent: c.Agent, computer: comp, state: s.stateOr(c, "idle"), archived: c.Archived, isolated: c.Isolated}
 	}
 	return leadContext(l.Ref, l.Goal, kids), true
 }
@@ -1240,6 +1244,9 @@ func (s *Service) view(ctx context.Context, c *childRec) *jsonx.Object {
 	o.Set("lastReply", reply)
 	o.Set("updatedAt", updated)
 	o.Set("archived", c.Archived)
+	if c.Isolated {
+		o.Set("isolated", true)
+	}
 	o.Set("open", openOf(c.Ref, c.Computer))
 	return o
 }
@@ -1416,12 +1423,15 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	}
 	leadDesc := s.describeRef(ctx, leadP)
 	cwd, workspace := trimmed(b.Val("cwd")), trimmed(b.Val("workspace"))
+	isolated := b.Val("isolated") == true
 	var agent string
 	if b.Has("agent") {
 		if !IsAgent(b.Val("agent")) {
 			return nil, errf(400, "agent is alma, claude, codex, pi, omp, amp, opencode, devin, agy or grok")
 		}
 		agent = b.Val("agent").(string)
+	} else if isolated && cwd == "" && workspace == "" && computer == nil {
+		agent = "alma"
 	} else if cwd != "" || workspace != "" || computer != nil || leadP.Kind == "herdr" {
 		agent = s.host().DefaultAgent(ctx)
 	} else {
@@ -1430,8 +1440,11 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if agent == "alma" && computer != nil {
 		return nil, errf(400, "an Alma chat runs on this computer; --computer is for coding agents")
 	}
+	if isolated && agent != "alma" {
+		return nil, errf(400, "--isolated is only supported for Alma chats (--agent alma)")
+	}
 	s.mu.Lock()
-	text := childBrief(str(s.info(ctx, l).Val("title")), leadRef, title, brief, nextN(l))
+	text := childBrief(str(s.info(ctx, l).Val("title")), leadRef, title, brief, nextN(l), isolated)
 	s.mu.Unlock()
 	model := trimmed(b.Val("model"))
 	effort := trimmed(b.Val("effort"))
@@ -1441,7 +1454,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if agent == "alma" {
 		explicitProject := trimmed(b.Val("projectId"))
 		projectID := explicitProject
-		if projectID == "" {
+		if projectID == "" && !isolated {
 			projectID = leadDesc.projectID
 		}
 		// The lead chat's reasoning effort, unless --effort says otherwise
@@ -1453,15 +1466,17 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 			}
 		}
 		leadParentID := ""
-		preserveNoProject := false
+		preserveNoProject := isolated && projectID == ""
 		if leadP.Kind == "alma" {
 			leadParentID = leadP.ThreadID
-			preserveNoProject = explicitProject == "" && leadDesc.projectID == ""
+			if !isolated {
+				preserveNoProject = explicitProject == "" && leadDesc.projectID == ""
+			}
 		}
 		var threadID string
 		var err error
 		if creator, ok := s.host().(LeadThreadCreator); ok {
-			threadID, err = creator.CreateLeadThread(ctx, title, projectID, model, effort, leadParentID, preserveNoProject)
+			threadID, err = creator.CreateLeadThread(ctx, title, projectID, model, effort, leadParentID, preserveNoProject, isolated)
 		} else {
 			threadID, err = s.host().CreateThread(ctx, title, projectID, model, effort)
 			if err == nil && leadParentID != "" {
@@ -1475,7 +1490,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		}
 		ref := AlmaRef(threadID)
 		s.mu.Lock()
-		child, err := s.addChild(l, &childRec{Ref: ref, Agent: agent, Title: title, Origin: "spawn", Brief: brief}, "")
+		child, err := s.addChild(l, &childRec{Ref: ref, Agent: agent, Title: title, Origin: "spawn", Brief: brief, Isolated: isolated}, "")
 		if err != nil {
 			s.mu.Unlock()
 			return nil, err
@@ -1483,7 +1498,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		s.save()
 		s.mu.Unlock()
 		from := ""
-		if leadP.Kind == "alma" {
+		if leadP.Kind == "alma" && !isolated {
 			from = leadP.ThreadID
 		}
 		status, body := s.host().SendAlma(ctx, threadID, text, from, model, effort)
@@ -1662,7 +1677,7 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 	}
 	if p.Kind == "alma" {
 		from := ""
-		if leadP != nil && leadP.Kind == "alma" {
+		if leadP != nil && leadP.Kind == "alma" && !c.Isolated {
 			from = leadP.ThreadID
 		}
 		// The child's own effort: not the lead's, which the inherited tool

@@ -46,6 +46,7 @@ type GuideRequest struct {
 	ACP           bool    `json:"acp"`
 	Artifacts     bool    `json:"artifacts"`
 	WorkspacePath string  `json:"workspacePath"`
+	Isolated      bool    `json:"isolated,omitempty"`
 }
 
 const toolSearchText = "\n\nTOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task."
@@ -81,7 +82,13 @@ type Guide struct {
 // in the dynamic context (in front of the user message, saved with it), never
 // in the system prompt, where they broke every thread's prompt cache.
 func (g *Guide) prompt(r *http.Request, req GuideRequest) (string, string, error) {
-	if g.Clues == nil || req.NowMs != math.Trunc(req.NowMs) || math.Abs(req.NowMs) > 8.64e15 {
+	if req.NowMs != math.Trunc(req.NowMs) || math.Abs(req.NowMs) > 8.64e15 {
+		return "", "", errGuideNode
+	}
+	if req.Isolated {
+		return Guidance(req.ToolSearch, req.ACP, req.Artifacts, req.WorkspacePath), "", nil
+	}
+	if g.Clues == nil {
 		return "", "", errGuideNode
 	}
 	clues, ok := g.Clues(r, req.TimeZone, time.UnixMilli(int64(req.NowMs)))

@@ -112,7 +112,7 @@ one message):
 ```
 alma lead start [--goal <text>]                 # this conversation leads (ALMA_THREAD_ID or HERDR_PANE_ID)
 alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer <name>] [--cwd <dir>|--workspace <ws>|--project <id>]
-                [--model <m>] <title> (<brief> | --file <path|->)      # prints the thread's ref
+                [--model <m>] [--effort <e>] [--isolated] <title> (<brief> | --file <path|->)  # prints the thread's ref
 alma lead send <thread> (<text> | --file <path|->)
 alma lead wait [<thread>...] [--any] [--timeout 30m]                  # all unfinished threads by default
 alma lead status [--json]

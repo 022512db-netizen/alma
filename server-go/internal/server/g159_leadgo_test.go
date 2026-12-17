@@ -232,7 +232,7 @@ func TestG159LeadParentMetadataAndBackfill(t *testing.T) {
 	mustExec(t, db, `UPDATE chat_threads SET updated_at = '2026-01-01T00:00:00.000Z' WHERE id = 'legacy1'`)
 
 	// CreateLeadThread stamps metadata.leadParentId and keeps no-project when preserveNoProject=true.
-	childID, err := h.CreateLeadThread(ctx, "Sub", "", "", "", "lead1", true)
+	childID, err := h.CreateLeadThread(ctx, "Sub", "", "", "", "lead1", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +245,21 @@ func TestG159LeadParentMetadataAndBackfill(t *testing.T) {
 	}
 	if wsID.Valid && wsID.String != "" {
 		t.Fatalf("expected preserveNoProject to keep workspace_id NULL, got %q", wsID.String)
+	}
+
+	// Isolated lead child stamps is_incognito=1, metadata.isolated=true, metadata.leadParentId, and keeps workspace_id NULL.
+	isoID, err := h.CreateLeadThread(ctx, "Blind Review", "", "", "", "lead1", true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var isoInc int
+	var isoFlag sql.NullInt64
+	var isoParent, isoWS sql.NullString
+	if err := db.QueryRow(`SELECT is_incognito, json_extract(metadata, '$.isolated'), json_extract(metadata, '$.leadParentId'), workspace_id FROM chat_threads WHERE id = ?`, isoID).Scan(&isoInc, &isoFlag, &isoParent, &isoWS); err != nil {
+		t.Fatal(err)
+	}
+	if isoInc != 1 || isoFlag.Int64 != 1 || isoParent.String != "lead1" || (isoWS.Valid && isoWS.String != "") {
+		t.Fatalf("isolated thread row mismatch: inc=%d iso=%v parent=%q ws=%v", isoInc, isoFlag, isoParent.String, isoWS)
 	}
 
 	// Backfill from leads.json stamps missing leadParentId without changing updated_at.

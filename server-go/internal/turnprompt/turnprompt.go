@@ -117,6 +117,11 @@ type Facts struct {
 	// BotIdentityPrompt adds multi-bot identity & isolated memory instructions
 	// when a non-default personal agent bot (or Bot Room speaker) runs this turn.
 	BotIdentityPrompt string `json:"botIdentityPrompt,omitempty"`
+	// Isolated is isolated blind-review mode (`alma lead spawn --isolated`):
+	// only the task prompt, core system/tool behavior, and SECURITY.md;
+	// withholds SOUL.md, USER.md, file memory, mood, active tasks, crew
+	// catalog, recall prompts, and cross-session references (Discord: Been).
+	Isolated bool `json:"isolated,omitempty"`
 }
 
 // withoutEvolution is turn-prompt.ts withoutEvolution: soulContext without
@@ -225,7 +230,7 @@ func Assemble(f *Facts) Prompt {
 			scaffold
 	}
 	christmas := ""
-	if c.Month == 11 && (c.Date == 25 || (c.Date == 24 && (c.Hours > 18 || (c.Hours == 18 && c.Minutes >= 30)))) {
+	if !f.Isolated && c.Month == 11 && (c.Date == 25 || (c.Date == 24 && (c.Hours > 18 || (c.Hours == 18 && c.Minutes >= 30)))) {
 		christmas = christmasText
 	}
 	dateAwareness := "\n\nDATE AWARENESS (CRITICAL):\n- Authoritative local date: " +
@@ -243,7 +248,7 @@ func Assemble(f *Facts) Prompt {
 		osName = "Windows"
 	}
 	var head string
-	plain := f.Headless || f.CompanionOff
+	plain := f.Headless || f.CompanionOff || f.Isolated
 	soul := p.SoulContext
 	if f.CompanionOff {
 		soul = withoutEvolution(soul)
@@ -268,6 +273,21 @@ func Assemble(f *Facts) Prompt {
 			workspaceInfo +
 			christmas +
 			dateAwareness
+	}
+	if f.Isolated {
+		isolatedDynamic := "<reminder>Authoritative Local DateTime: " +
+			currentDate +
+			" " +
+			f.Clock.Time +
+			" (" +
+			weekday +
+			", " +
+			tz +
+			"). If the user says \"today/今天/今年/latest\", use this date context and do not invent an old year.</reminder>"
+		if f.ACP {
+			return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness, ""), DynamicContext: isolatedDynamic, FileMemoryContext: ""}
+		}
+		return Prompt{SystemPrompt: head + isolatedContextText + p.SecurityContext + readOnlyText, DynamicContext: isolatedDynamic, FileMemoryContext: ""}
 	}
 	var sp strings.Builder
 	if f.Headless {
@@ -349,6 +369,10 @@ func acpHead(f *Facts, osName, scaffold, dateAwareness, soul string) string {
 		b.WriteString("\n\nWORKING DIRECTORY - " + f.WorkspacePath + "." + scaffold)
 	}
 	b.WriteString(dateAwareness)
+	if f.Isolated {
+		b.WriteString(isolatedContextText + f.Persona.SecurityContext)
+		return b.String()
+	}
 	if f.Headless {
 		b.WriteString(headlessRunText)
 	}
@@ -422,6 +446,7 @@ type Request struct {
 	ACP               bool    `json:"acp"`
 	SoulPath          string  `json:"soulPath,omitempty"`
 	BotIdentityPrompt string  `json:"botIdentityPrompt,omitempty"`
+	Isolated          bool    `json:"isolated,omitempty"`
 }
 
 // Bridge serves BridgePath.
@@ -465,9 +490,17 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 	if err != nil {
 		return nil, err
 	}
-	mc, err := (&mood.Bridge{DB: b.DB, Home: b.Home, Now: func() time.Time { return now }}).Load(req.ThreadID)
-	if err != nil {
-		return nil, err
+	var personaCtx persona.Context
+	var moodCtx mood.Context
+	if req.Isolated {
+		personaCtx = persona.Context{OwnerName: "the owner", SecurityContext: pc.SecurityContext}
+	} else {
+		personaCtx = *pc
+		mc, err := (&mood.Bridge{DB: b.DB, Home: b.Home, Now: func() time.Time { return now }}).Load(req.ThreadID)
+		if err != nil {
+			return nil, err
+		}
+		moodCtx = *mc
 	}
 	f := &Facts{
 		ThreadID:          req.ThreadID,
@@ -477,14 +510,18 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 		Shell:             req.Shell,
 		Headless:          req.Headless,
 		ACP:               req.ACP,
-		Persona:           *pc,
-		Mood:              *mc,
+		Persona:           personaCtx,
+		Mood:              moodCtx,
 		BotIdentityPrompt: req.BotIdentityPrompt,
+		Isolated:          req.Isolated,
+	}
+	if req.Isolated {
+		f.BotIdentityPrompt = ""
 	}
 	if f.Platform == "windows" {
 		f.Platform = "win32"
 	}
-	if req.CrewCatalog != nil {
+	if !req.Isolated && req.CrewCatalog != nil {
 		f.CrewCatalog = *req.CrewCatalog
 	}
 	if ws := req.WorkspacePath; ws != "" {
@@ -510,15 +547,19 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 		}
 		if o, ok := jsonx.AsObject(v); ok {
 			if chat, ok := jsonx.AsObject(o.Val("chat")); ok {
-				f.InfographicEnabled = jsonx.Truthy(chat.Val("infographicEnabled"))
+				if !req.Isolated {
+					f.InfographicEnabled = jsonx.Truthy(chat.Val("infographicEnabled"))
+				}
 				on, isBool := chat.Val("companionEnabled").(bool)
 				f.CompanionOff = isBool && !on
 			}
-			if git, ok := jsonx.AsObject(o.Val("git")); ok {
-				on, isBool := git.Val("poweredByAlma").(bool)
-				f.PoweredByAlma = isBool && on
+			if !req.Isolated {
+				if git, ok := jsonx.AsObject(o.Val("git")); ok {
+					on, isBool := git.Val("poweredByAlma").(bool)
+					f.PoweredByAlma = isBool && on
+				}
+				f.ChannelBindingPrompt = resolveChannelBindingPrompt(db, o, req.ThreadID)
 			}
-			f.ChannelBindingPrompt = resolveChannelBindingPrompt(db, o, req.ThreadID)
 		}
 	case !errors.Is(err, sql.ErrNoRows):
 		return nil, errNode

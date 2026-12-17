@@ -1762,3 +1762,102 @@ func TestSweepDeduplicatesSharedChildRef(t *testing.T) {
 		t.Fatalf("expected 1 deduplicated poll for shared ref, got %+v", calls)
 	}
 }
+
+type isolatedFake struct {
+	*fake
+	created []struct {
+		projectID         string
+		leadParentID      string
+		preserveNoProject bool
+		isolated          bool
+	}
+	sent []struct {
+		threadID     string
+		text         string
+		fromThreadID string
+	}
+}
+
+func (f *isolatedFake) CreateLeadThread(ctx context.Context, title, projectID, model, effort, leadParentID string, preserveNoProject, isolated bool) (string, error) {
+	f.created = append(f.created, struct {
+		projectID         string
+		leadParentID      string
+		preserveNoProject bool
+		isolated          bool
+	}{projectID, leadParentID, preserveNoProject, isolated})
+	return f.fake.CreateThread(ctx, title, projectID, model, effort)
+}
+
+func (f *isolatedFake) SendAlma(ctx context.Context, id, text, fromThreadID, model, effort string) (int, any) {
+	f.sent = append(f.sent, struct {
+		threadID     string
+		text         string
+		fromThreadID string
+	}{id, text, fromThreadID})
+	return f.fake.SendAlma(ctx, id, text, fromThreadID, model, effort)
+}
+
+func TestSpawnIsolatedBlindReview(t *testing.T) {
+	dir := t.TempDir()
+	f := &isolatedFake{fake: newFake()}
+	f.threads["leadInvest"] = &fakeThread{title: "NVDA 持仓与估值研究", projectID: "proj-invest", cwd: "/invest", state: "idle"}
+	svc := New(Options{File: filepath.Join(dir, "leads.json"), Host: f, Tick: time.Hour, NoHooks: true, Sleep: noSleep})
+	defer svc.Stop()
+	ctx := context.Background()
+
+	start := jsonx.NewObject()
+	start.Set("ref", "alma:leadInvest")
+	if _, err := svc.StartLead(ctx, start); err != nil {
+		t.Fatal(err)
+	}
+
+	// Coding agents reject --isolated.
+	bad := jsonx.NewObject()
+	bad.Set("lead", "alma:leadInvest")
+	bad.Set("agent", "claude")
+	bad.Set("isolated", true)
+	bad.Set("title", "Bad")
+	bad.Set("brief", "No")
+	if _, err := svc.Spawn(ctx, bad); err == nil || !strings.Contains(err.Error(), "--isolated is only supported for Alma chats") {
+		t.Fatalf("expected error for --agent claude --isolated, got %v", err)
+	}
+
+	sp := jsonx.NewObject()
+	sp.Set("lead", "alma:leadInvest")
+	sp.Set("isolated", true)
+	sp.Set("title", "Independent Valuation")
+	sp.Set("brief", "Value Company X from anonymous financials.")
+	view, err := svc.Spawn(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Val("isolated") != true {
+		t.Fatalf("expected view.isolated=true, got %v", view)
+	}
+	if len(f.created) != 1 || f.created[0].projectID != "" || f.created[0].leadParentID != "leadInvest" || !f.created[0].preserveNoProject || !f.created[0].isolated {
+		t.Fatalf("unexpected CreateLeadThread args: %+v", f.created)
+	}
+	if len(f.sent) != 1 || f.sent[0].fromThreadID != "" {
+		t.Fatalf("expected empty fromThreadID on isolated spawn, got %+v", f.sent)
+	}
+	if strings.Contains(f.sent[0].text, "NVDA") || strings.Contains(f.sent[0].text, "leadInvest") || !strings.Contains(f.sent[0].text, "isolated blind-review thread") {
+		t.Fatalf("unexpected isolated child brief: %q", f.sent[0].text)
+	}
+
+	// Follow-up send also omits fromThreadID.
+	snd := jsonx.NewObject()
+	snd.Set("lead", "alma:leadInvest")
+	snd.Set("child", "#1")
+	snd.Set("text", "Check WACC sensitivity.")
+	if _, err := svc.Send(ctx, snd); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 2 || f.sent[1].fromThreadID != "" {
+		t.Fatalf("expected empty fromThreadID on isolated follow-up send, got %+v", f.sent)
+	}
+
+	lctx, ok := svc.ContextFor("leadInvest")
+	if !ok || !strings.Contains(lctx, "Alma, isolated") || !strings.Contains(lctx, "--isolated") {
+		t.Fatalf("lead context missing isolated indicator/docs: %q", lctx)
+	}
+}

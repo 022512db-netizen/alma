@@ -27,6 +27,8 @@ type GuideInputs struct {
 	Workspace *WorkspaceInputs
 	// ACP is provider?.type === 'acp'.
 	ACP bool
+	// Isolated is thread.metadata.isolated === true (skip cross-session time clues).
+	Isolated bool
 }
 
 // GuideBody builds the tools frame's guide body.
@@ -63,5 +65,8 @@ func GuideBody(in *GuideInputs, why string) Body {
 	o.Set("acp", in.ACP)
 	o.Set("artifacts", in.Artifacts)
 	o.Set("workspacePath", ws)
+	if in.Isolated {
+		o.Set("isolated", true)
+	}
 	return Body{Value: o}
 }

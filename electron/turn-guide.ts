@@ -25,6 +25,8 @@ export interface TurnGuideRequest {
     acp: boolean;
     artifacts: boolean;
     workspacePath?: string | null;
+    /** Isolated blind-review context: skip cross-session TODAY'S TIME-CLUE REFERENCES. */
+    isolated?: boolean;
 }
 
 let goServer: { base: string; secret: string } | null = null;
@@ -44,6 +46,7 @@ export function turnGuideGoBody(req: TurnGuideRequest): Record<string, unknown> 
         acp: req.acp,
         artifacts: req.artifacts,
         workspacePath: req.workspacePath || '',
+        ...(req.isolated ? { isolated: true } : {}),
     };
 }
 
@@ -64,7 +67,7 @@ function guideOf(result: { prompt: string; clues?: string }): TurnGuide {
 export async function buildTurnGuide(req: TurnGuideRequest, framed?: GuideAnswer): Promise<TurnGuide> {
     if (req.acp) console.log('Injected ACP workspace/preview guidance into system prompt');
     else if (req.artifacts) console.log('Injected artifacts mode guidance into system prompt');
-    const own = (): TurnGuide => ({ prompt: turnGuidance(req), clues: timeCluePrompt(req.now, req.sourceZone) });
+    const own = (): TurnGuide => ({ prompt: turnGuidance(req), clues: req.isolated ? '' : timeCluePrompt(req.now, req.sourceZone) });
     if (framed) {
         if (framed.result) return guideOf(framed.result);
         console.warn('[GoTurnGuide] fallback:', framed.fallback);

@@ -383,7 +383,19 @@ export function reportText(items: ReportItem[], remaining: number): string {
 }
 
 /** The first message of a thread a lead starts. */
-export function childBrief(input: { leadTitle: string; leadRef: string; title: string; brief: string; n: number }): string {
+export function childBrief(input: { leadTitle: string; leadRef: string; title: string; brief: string; n: number; isolated?: boolean }): string {
+    if (input.isolated) {
+        return [
+            input.brief.trim(),
+            '',
+            `---`,
+            `You are an isolated blind-review thread (#${input.n}: "${input.title}"). ` +
+                'Work strictly from the prompt and materials provided in this conversation. ' +
+                'Do NOT look up past conversations, memories, user background, or external project context. ' +
+                'When finished, end with a concise report of your findings, reasoning, and any caveats — the coordinator reads your last reply. ' +
+                'If you need a decision only the user can make, ask it plainly and stop.',
+        ].join('\n');
+    }
     return [
         input.brief.trim(),
         '',
@@ -458,11 +470,16 @@ export function leadContext(input: {
     ref: string;
     title: string;
     goal: string;
-    children: { n: number; title: string; agent: LeadAgent; computer: string | null; state: ChildState; archived: boolean }[];
+    children: { n: number; title: string; agent: LeadAgent; computer: string | null; state: ChildState; archived: boolean; isolated?: boolean }[];
 }): string {
     const live = input.children.filter(c => !c.archived);
     const roster = live.length
-        ? live.map(c => `  #${c.n} ${c.title} — ${c.agent === 'alma' ? 'Alma' : AGENT_LABELS[c.agent]}${c.computer ? ` on ${c.computer}` : ''}, ${c.state.replace('_', ' ')}`).join('\n')
+        ? live
+              .map(
+                  c =>
+                      `  #${c.n} ${c.title} — ${c.agent === 'alma' ? 'Alma' : AGENT_LABELS[c.agent]}${c.computer ? ` on ${c.computer}` : ''}${c.isolated ? ', isolated' : ''}, ${c.state.replace('_', ' ')}`
+              )
+              .join('\n')
         : '  (none yet)';
     return `<lead-mode>
 You are the lead of this conversation (${input.ref}). You direct the work; threads do it. You plan, split the goal into pieces that can run on their own, start a thread for each, follow them, check their results, and keep the user informed. You never edit files, run builds or tests, or browse yourself — your Bash runs only \`alma …\` and read-only text filters.
@@ -471,7 +488,7 @@ Threads:
 ${roster}
 
 How:
-- \`alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] "<title>" --file - <<'EOF'\` … \`EOF\`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, agy, grok) works in an existing project workspace (\`--workspace <name|id>\`, plus optional \`--cwd\` for a subfolder or git worktree; default \`--cwd\` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass \`--new-workspace\` only when intentionally opening a brand-new workspace); \`--computer\` runs it on another of the user's computers (\`alma herdr computers\`). \`alma\` is an Alma chat (research, writing, tools).
+- \`alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" --file - <<'EOF'\` … \`EOF\`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, agy, grok) works in an existing project workspace (\`--workspace <name|id>\`, plus optional \`--cwd\` for a subfolder or git worktree; default \`--cwd\` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass \`--new-workspace\` only when intentionally opening a brand-new workspace); \`--computer\` runs it on another of the user's computers (\`alma herdr computers\`). \`alma\` is an Alma chat (research, writing, tools). Pass \`--isolated\` (Alma chats) for blind review, adversarial/red-team critique, independent valuation, or competing proposals: it starts in a clean context with no personal memory, user profile, project background, activity context, cross-session time clues, or parent thread title — only your brief and system safety rules.
 - \`alma lead wait [#n …] [--any] [--timeout 9m]\`: block until threads stop; prints each one's last reply. Run it with Bash's \`timeout\` set to 600000. You do not have to wait: end your turn once the threads are running, and the ones that stop are reported to you in a <lead-report> message.
 - \`alma lead send #n "<text>"\`: a follow-up or correction to a thread.
 - \`alma lead read #n [--limit 40]\`: a thread's conversation, when its last reply is not enough.

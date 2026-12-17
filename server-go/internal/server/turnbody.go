@@ -283,6 +283,8 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 	if bi.Windows { // G292: getShellInfo in Go
 		bi.WinShell, bi.WinShellWhy = s.winShellFact(ctx, db, winshell.FileExists)
 	}
+	bi.Workspace = turnWorkspace(ctx, db, threadID)
+	bi.CrewCatalog, bi.Headless, bi.Isolated, bi.PromptWhy = s.turnPromptFacts(ctx, db, threadID)
 	borrowedWhy := ""
 	if node != nil {
 		// The clock, the activity store and the ephemeral context are Node's
@@ -291,12 +293,14 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 	} else {
 		borrowedWhy = s.driveBorrowed(ctx, db, threadID, e, &bi)
 	}
-	bi.Workspace = turnWorkspace(ctx, db, threadID)
-	bi.CrewCatalog, bi.Headless, bi.PromptWhy = s.turnPromptFacts(ctx, db, threadID)
 	bi.ACP = turnModelIsACP(ctx, db, e.Model)
-	soulPath, botIdentityPrompt, perspBotID, ownerName, tagUser := s.botPromptOverrides(ctx, threadID, e)
-	bi.SoulPath = soulPath
-	bi.BotIdentityPrompt = botIdentityPrompt
+	perspBotID, ownerName, tagUser := "", "", false
+	if !bi.Isolated {
+		var soulPath, botIdentityPrompt string
+		soulPath, botIdentityPrompt, perspBotID, ownerName, tagUser = s.botPromptOverrides(ctx, threadID, e)
+		bi.SoulPath = soulPath
+		bi.BotIdentityPrompt = botIdentityPrompt
+	}
 	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{
 		RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: bi.Ephemeral, HostZone: s.hostZone(),
 		TrimUnfinishedTail: e.Retry != nil, RetryKnownIDs: e.KnownMessageIDs,
@@ -339,7 +343,7 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 		if tf != nil { // group 4: the guide the frame carries
 			tf.ACP = turnModelIsACP(ctx, db, e.Model) // G279c
 			tf.Guide = &turnprep.GuideInputs{On: s.nodeGetenv("ALMA_GO_TURN_GUIDE_URL") != "", NowMs: bi.NowMs,
-				SentAtZone: e.SentAtZone, HostZone: s.hostZone(), Workspace: bi.Workspace, ACP: tf.ACP}
+				SentAtZone: e.SentAtZone, HostZone: s.hostZone(), Workspace: bi.Workspace, ACP: tf.ACP, Isolated: bi.Isolated}
 			if res.Thread != nil {
 				tf.Guide.Artifacts = jsonx.Truthy(res.Thread.Val("enableArtifacts"))
 			}
@@ -554,37 +558,41 @@ func uiMessageText(m *jsonx.Object) string {
 	return strings.Join(l, "\n")
 }
 
-// turnPromptFacts is the prompt body's crewCatalog and headless: the
-// settings' agents section and the thread's metadata.headless.
-func (s *Server) turnPromptFacts(ctx context.Context, db *sql.DB, threadID string) (crew any, headless bool, why string) {
+// turnPromptFacts is the prompt body's crewCatalog, headless, and isolated: the
+// settings' agents section and the thread's metadata.headless / metadata.isolated.
+func (s *Server) turnPromptFacts(ctx context.Context, db *sql.DB, threadID string) (crew any, headless, isolated bool, why string) {
 	if s.Settings == nil {
-		return nil, false, "no settings service"
+		return nil, false, false, "no settings service"
 	}
 	n, err := s.Settings.ManagedAgents(ctx)
 	if err != nil {
-		return nil, false, "agents settings: " + err.Error()
+		return nil, false, false, "agents settings: " + err.Error()
 	}
 	if crew, err = settings.CrewCatalog(n); err != nil {
-		return nil, false, "crew catalog: " + err.Error()
+		return nil, false, false, "crew catalog: " + err.Error()
 	}
 	var meta sql.NullString
 	err = db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&meta)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, "no thread row"
+		return nil, false, false, "no thread row"
 	}
 	if err != nil {
-		return nil, false, "thread row: " + err.Error()
+		return nil, false, false, "thread row: " + err.Error()
 	}
 	if meta.Valid && meta.String != "" {
 		v, err := jsonx.Parse([]byte(meta.String))
 		if err != nil {
-			return nil, false, "thread metadata: bad JSON"
+			return nil, false, false, "thread metadata: bad JSON"
 		}
 		if o, ok := jsonx.AsObject(v); ok {
 			headless = o.Val("headless") == true
+			isolated = o.Val("isolated") == true
 		}
 	}
-	return crew, headless, ""
+	if isolated {
+		crew = nil
+	}
+	return crew, headless, isolated, ""
 }
 
 // turnToolsBodies (group 3) compares the turn_tools sections Go builds

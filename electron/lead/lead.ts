@@ -60,7 +60,7 @@ export interface LeadHost {
     thread(threadId: string): { id: string; title: string; projectId: string | null; cwd: string | null; effort?: string | null } | null;
     createThread(
         title: string,
-        opts: { projectId?: string | null; model?: string; effort?: string; leadParentId?: string; preserveNoProject?: boolean }
+        opts: { projectId?: string | null; model?: string; effort?: string; leadParentId?: string; preserveNoProject?: boolean; isolated?: boolean }
     ): string;
     /** Persists metadata.leadParentId on an existing Alma child thread (attach, handoff). */
     linkLeadChild?(childThreadId: string, leadThreadId: string): void;
@@ -106,6 +106,7 @@ interface ChildRec {
     brief: string;
     createdAt: number;
     archived: boolean;
+    isolated?: boolean;
     lastState: ChildState | '';
     /** The state last handed to the lead ('' = armed: the next stop is told). */
     reportedState: string;
@@ -151,6 +152,7 @@ export interface ChildView {
     lastReply: string | null;
     updatedAt: number;
     archived: boolean;
+    isolated?: boolean;
     open: LeadOpen;
 }
 
@@ -468,6 +470,7 @@ export class LeadService {
                 computer: c.computer?.label ?? null,
                 state: this.live.get(c.ref)?.state ?? (c.lastState || 'idle'),
                 archived: c.archived,
+                ...(c.isolated ? { isolated: true } : {}),
             })),
         });
     }
@@ -659,6 +662,7 @@ export class LeadService {
             lastReply: live?.lastReply ?? null,
             updatedAt: live?.updatedAt ?? c.createdAt,
             archived: c.archived,
+            ...(c.isolated ? { isolated: true } : {}),
             open: openOf(c.ref, c.computer),
         };
     }
@@ -725,36 +729,42 @@ export class LeadService {
         const leadDesc = await this.describeRef(leadP);
         const cwd = str(b.cwd);
         const workspace = str(b.workspace);
+        const isolated = b.isolated === true;
         let agent: LeadAgent;
         if (b.agent !== undefined) {
             if (!isAgent(b.agent)) throw new LeadError(400, 'agent is alma, claude, codex, pi, omp, amp, opencode, devin, agy or grok');
             agent = b.agent;
+        } else if (isolated && !cwd && !workspace && !computer) {
+            agent = 'alma';
         } else agent = cwd || workspace || computer || leadP.kind === 'herdr' ? (this.host.defaultAgent() as LeadAgent) : 'alma';
         if (agent === 'alma' && computer) throw new LeadError(400, 'an Alma chat runs on this computer; --computer is for coding agents');
+        if (isolated && agent !== 'alma') throw new LeadError(400, '--isolated is only supported for Alma chats (--agent alma)');
         const n = l.children.reduce((m, x) => Math.max(m, x.n), 0) + 1;
-        const text = childBrief({ leadTitle: this.info(l).title, leadRef, title, brief, n });
+        const text = childBrief({ leadTitle: this.info(l).title, leadRef, title, brief, n, isolated });
         const model = str(b.model);
         const effort = str(b.effort);
         if (effort && !LEAD_EFFORTS.includes(effort)) throw new LeadError(400, `effort is ${LEAD_EFFORTS.join(', ')}`);
         let ref: string;
         if (agent === 'alma') {
             const explicitProject = str(b.projectId);
-            const projectId = explicitProject ?? leadDesc.projectId;
+            const projectId = isolated ? (explicitProject ?? null) : (explicitProject ?? leadDesc.projectId);
             // The lead chat's reasoning effort, unless --effort says otherwise
             // (children ran at the default medium under a high lead; Discord: theearlywinter).
             const childEffort = effort ?? (leadP.kind === 'alma' ? (this.host.thread(leadP.threadId)?.effort ?? undefined) : undefined);
+            const preserveNoProject = isolated ? !projectId : leadP.kind === 'alma' && !explicitProject && leadDesc.projectId === null;
             const threadId = this.host.createThread(title, {
                 projectId,
                 ...(model ? { model } : {}),
                 ...(childEffort ? { effort: childEffort } : {}),
                 ...(leadP.kind === 'alma' ? { leadParentId: leadP.threadId } : {}),
-                ...(leadP.kind === 'alma' && !explicitProject && leadDesc.projectId === null ? { preserveNoProject: true } : {}),
+                ...(preserveNoProject ? { preserveNoProject: true } : {}),
+                ...(isolated ? { isolated: true } : {}),
             });
             ref = almaRef(threadId);
-            const child = this.addChild(l, { ref, agent, computer: null, title, origin: 'spawn', brief });
+            const child = this.addChild(l, { ref, agent, computer: null, title, origin: 'spawn', brief, ...(isolated ? { isolated: true } : {}) });
             this.save();
             const r = await this.host.sendAlma(threadId, text, {
-                ...(leadP.kind === 'alma' ? { fromThreadId: leadP.threadId } : {}),
+                ...(leadP.kind === 'alma' && !isolated ? { fromThreadId: leadP.threadId } : {}),
                 ...(model ? { model } : {}),
                 ...(childEffort ? { reasoningEffort: childEffort } : {}),
             });
@@ -852,7 +862,7 @@ export class LeadService {
             // The child's own effort: not the lead's, which the inherited tool settings carry.
             const effort = this.host.thread(p.threadId)?.effort ?? undefined;
             const r = await this.host.sendAlma(p.threadId, text, {
-                ...(leadP?.kind === 'alma' ? { fromThreadId: leadP.threadId } : {}),
+                ...(leadP?.kind === 'alma' && !c.isolated ? { fromThreadId: leadP.threadId } : {}),
                 ...(effort ? { reasoningEffort: effort } : {}),
             });
             if (r.status >= 400) throw new LeadError(r.status, (r.body as { error?: string })?.error ?? `HTTP ${r.status}`);
