@@ -22,9 +22,11 @@ alma thread info [thread-id] [--json]
 
 # Create a new thread. It goes in this thread's project unless --project
 # (`alma project current` shows it); stdout names the project it landed in.
+# --effort sets persisted reasoning effort (off|low|medium|high|xhigh|max|ultra|persistent),
+# taking precedence over project defaults.
 # --group puts it directly into a collapsible sidebar group (reuses an existing
 # group matching that name/id, or starts a new one).
-alma thread create <title> [--project <id>] [--model providerId:modelName] [--group <name|id>]
+alma thread create <title> [--project <id>] [--model providerId:modelName] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--group <name|id>]
 
 # Organize threads into collapsible sidebar groups
 alma thread group list [--json]
@@ -61,12 +63,13 @@ alma thread messages <thread-id> [--limit 20]
 alma thread notify <thread-id> [--no-context] <text>
 
 # Run a prompt in another thread as if the user typed it there (returns at once;
-# a thread mid-turn takes it as a steer). --file <path|-> for a long brief.
-alma thread send <thread-id> [--model providerId:modelName] <prompt>
+# a thread mid-turn takes it as a steer — if steered, --model/--effort are ignored
+# for the active turn with a warning). --file <path|-> for a long brief.
+alma thread send <thread-id> [--model providerId:modelName] [--effort off|low|medium|high|xhigh|max|ultra|persistent] <prompt>
 
-# Create a thread (same project and group as this one unless --project / --group / --no-group)
-# and send it the prompt. stdout is only the new id.
-alma thread spawn [--project <id>] [--model providerId:modelName] [--group <name|id>|--no-group] <title> <prompt>
+# Create a thread (inherits caller's project, reasoning effort, and group unless
+# --project / --effort / --group / --no-group) and send it the prompt. stdout is only the new id.
+alma thread spawn [--project <id>] [--model providerId:modelName] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--group <name|id>|--no-group] <title> <prompt>
 
 # Block until every thread is idle (no turn, queued message, background
 # shell/subagent or running goal), then print each one's status

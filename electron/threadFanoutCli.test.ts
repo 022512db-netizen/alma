@@ -15,6 +15,7 @@ describe('alma thread send / spawn / wait', () => {
     // run-status answers per thread, consumed one per poll (the last one repeats).
     let statuses: Record<string, Array<{ code: number; body: unknown }>> = {};
     let sendBusy = 0;
+    let sendSteerWarning: { ignored: string[]; warning: string } | null = null;
     beforeAll(async () => {
         server = createServer(async (req, res) => {
             const chunks: Buffer[] = [];
@@ -37,6 +38,9 @@ describe('alma thread send / spawn / wait', () => {
                     sendBusy--;
                     return reply(409, { error: 'Thread is busy' });
                 }
+                if (sendSteerWarning) {
+                    return reply(200, { ok: true, threadId: 't1', steered: true, ...sendSteerWarning });
+                }
                 return reply(202, { ok: true, started: true, model: 'p:m' });
             }
             if (req.method === 'POST' && url.pathname === '/api/threads') return reply(201, { id: 'new-1', title: 'x' });
@@ -53,6 +57,7 @@ describe('alma thread send / spawn / wait', () => {
         requests.length = 0;
         statuses = {};
         sendBusy = 0;
+        sendSteerWarning = null;
     });
     const cli = (env: Record<string, string>, ...args: string[]) =>
         run(process.execPath, [path.resolve('bin/alma'), 'thread', ...args], { env: { ...process.env, ALMA_THREAD_ID: '', ALMA_API_URL: base, ...env } });
@@ -137,4 +142,24 @@ describe('alma thread send / spawn / wait', () => {
         expect(down.code).toBe(124);
         expect(down.stderr).toContain('not answering');
     }, 20_000);
+
+    it('help and usage lines document --model and full --effort allowlist, and send prints steer warning', async () => {
+        const help = await cli({}, 'spawn', '--help');
+        expect(help.stdout).toContain('--model');
+        expect(help.stdout).toContain('--effort off|low|medium|high|xhigh|max|ultra|persistent');
+
+        const sendUsage = await fails(cli({}, 'send'));
+        expect(sendUsage.stderr).toContain('off|low|medium|high|xhigh|max|ultra|persistent');
+
+        const spawnUsage = await fails(cli({}, 'spawn'));
+        expect(spawnUsage.stderr).toContain('off|low|medium|high|xhigh|max|ultra|persistent');
+
+        sendSteerWarning = {
+            ignored: ['model', 'reasoningEffort'],
+            warning: 'Thread is mid-turn (steered); model and reasoningEffort ignored for the active turn',
+        };
+        const steered = await cli({}, 'send', 't1', '--model', 'p:m', '--effort', 'high', 'nudge');
+        expect(steered.stdout).toContain('mid-turn');
+        expect(steered.stderr).toContain('⚠️ Thread is mid-turn (steered); model and reasoningEffort ignored for the active turn');
+    });
 });

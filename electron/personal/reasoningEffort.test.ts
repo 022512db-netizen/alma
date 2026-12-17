@@ -43,14 +43,15 @@ describe('reasoningEffort inheritance (POST /api/threads, Personal Agent, CLI)',
         expect(parseNewChatReasoningEffort(null)).toBeUndefined();
     });
 
-    it('resolves POST /api/threads effort: project -> request -> chat.newChatReasoningEffort -> undefined (medium)', () => {
+    it('resolves POST /api/threads effort: request -> project -> chat.newChatReasoningEffort -> undefined (medium)', () => {
         // Omitted request effort inherits global chat.newChatReasoningEffort.
         expect(resolveNewThreadReasoningEffort({ globalNewChatEffort: 'low' })).toBe('low');
-        // Explicit request effort overrides global chat.newChatReasoningEffort when project has none.
-        expect(resolveNewThreadReasoningEffort({ requestEffort: 'high', globalNewChatEffort: 'low' })).toBe('high');
-        // Project defaultReasoningEffort overrides request effort and global setting.
-        expect(resolveNewThreadReasoningEffort({ projectEffort: 'xhigh', requestEffort: 'high', globalNewChatEffort: 'low' })).toBe('xhigh');
-        // Invalid request effort falls back to global setting.
+        // Omitted request effort inherits project defaultReasoningEffort over global setting.
+        expect(resolveNewThreadReasoningEffort({ projectEffort: 'xhigh', globalNewChatEffort: 'low' })).toBe('xhigh');
+        // Explicit request effort overrides project defaultReasoningEffort and global setting (Discord: youngw).
+        expect(resolveNewThreadReasoningEffort({ projectEffort: 'xhigh', requestEffort: 'high', globalNewChatEffort: 'low' })).toBe('high');
+        // Invalid request effort falls back to project default, then global setting.
+        expect(resolveNewThreadReasoningEffort({ projectEffort: 'xhigh', requestEffort: 'bogus', globalNewChatEffort: 'low' })).toBe('xhigh');
         expect(resolveNewThreadReasoningEffort({ requestEffort: 'bogus', globalNewChatEffort: 'low' })).toBe('low');
         // Nothing valid returns undefined (DB column default 'medium').
         expect(resolveNewThreadReasoningEffort({ requestEffort: 'bogus', globalNewChatEffort: 'invalid' })).toBeUndefined();

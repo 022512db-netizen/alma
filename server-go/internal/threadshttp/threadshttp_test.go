@@ -143,9 +143,15 @@ func TestCreate(t *testing.T) {
 	// Default workspace from settings, project defaults from its config.
 	exec(t, db, `INSERT INTO workspaces (id, name, project_config) VALUES ('w', 'W', '{"defaultModel":" p:m ","defaultReasoningEffort":"low"}')`)
 	exec(t, db, `INSERT INTO app_settings VALUES ('default', '{"general":{"defaultWorkspaceId":"w"}}')`)
+	// Explicit request reasoningEffort wins over project defaultReasoningEffort (Discord: youngw).
 	row = routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"P","reasoningEffort":"high"}`, 201)
+	if row.Val("workspaceId") != "w" || row.Val("model") != "p:m" || row.Val("reasoningEffort") != "high" {
+		t.Fatalf("project explicit effort row = %s", jsonx.Marshal(row))
+	}
+	// Omitted reasoningEffort inherits project defaultReasoningEffort.
+	row = routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"P2"}`, 201)
 	if row.Val("workspaceId") != "w" || row.Val("model") != "p:m" || row.Val("reasoningEffort") != "low" {
-		t.Fatalf("project row = %s", jsonx.Marshal(row))
+		t.Fatalf("project default effort row = %s", jsonx.Marshal(row))
 	}
 	if row.Val("fastMode") != nil {
 		t.Fatalf("fastMode without a project default = %v", row.Val("fastMode"))

@@ -28,7 +28,7 @@ export function parseNewChatReasoningEffort(settingsData: string | null | undefi
 
 /**
  * Resolves initial reasoningEffort for `POST /api/threads`:
- *   project default -> explicit request effort -> global `chat.newChatReasoningEffort` -> undefined (DB default `'medium'`).
+ *   explicit request effort -> project default -> global `chat.newChatReasoningEffort` -> undefined (DB default `'medium'`).
  */
 export function resolveNewThreadReasoningEffort(opts: {
     projectEffort?: unknown;
@@ -37,10 +37,10 @@ export function resolveNewThreadReasoningEffort(opts: {
 }): ReasoningEffort | undefined {
     // Keep existing exact-match semantics for requestEffort (no trim on requestEffort, matching Go `efforts[effortIn]`)
     // and projectEffort (already cleaned by parseProjectConfig).
-    const project = typeof opts.projectEffort === 'string' && opts.projectEffort ? (opts.projectEffort as ReasoningEffort) : undefined;
     const req = typeof opts.requestEffort === 'string' && EFFORT_SET.has(opts.requestEffort) ? (opts.requestEffort as ReasoningEffort) : undefined;
+    const project = typeof opts.projectEffort === 'string' && opts.projectEffort ? (opts.projectEffort as ReasoningEffort) : undefined;
     const global = normalizeReasoningEffort(opts.globalNewChatEffort);
-    return project ?? req ?? global;
+    return req ?? project ?? global;
 }
 
 /**

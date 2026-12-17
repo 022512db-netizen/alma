@@ -347,6 +347,34 @@ describe('LeadService', () => {
         expect(f.sentEfforts.at(-1)).toBe('low');
     });
 
+    it('forwards --effort to coding agents via native flags and rejects unsupported agents or levels', async () => {
+        const { f, svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+
+        await svc.spawn({ lead: 'alma:lead1', agent: 'claude', model: 'opus', effort: 'high', title: 'C', brief: 'c' });
+        expect(f.herdrStarts.at(-1)?.args).toEqual(['--model', 'opus', '--effort', 'high']);
+
+        await svc.spawn({ lead: 'alma:lead1', agent: 'codex', effort: 'xhigh', title: 'X', brief: 'x' });
+        expect(f.herdrStarts.at(-1)?.args).toEqual(['-c', 'model_reasoning_effort=xhigh']);
+
+        await svc.spawn({ lead: 'alma:lead1', agent: 'pi', effort: 'minimal', title: 'P', brief: 'p' });
+        expect(f.herdrStarts.at(-1)?.args).toEqual(['--thinking', 'minimal']);
+
+        await svc.spawn({ lead: 'alma:lead1', agent: 'omp', effort: 'off', title: 'O', brief: 'o' });
+        expect(f.herdrStarts.at(-1)?.args).toEqual(['--thinking', 'off']);
+
+        await svc.spawn({ lead: 'alma:lead1', agent: 'agy', effort: 'max', title: 'A', brief: 'a' });
+        expect(f.herdrStarts.at(-1)?.args).toEqual(['--effort', 'max']);
+
+        await svc.spawn({ lead: 'alma:lead1', agent: 'grok', effort: 'high', title: 'G', brief: 'g' });
+        expect(f.herdrStarts.at(-1)?.args).toEqual(['--reasoning-effort', 'high']);
+
+        // Unsupported agent rejects explicitly instead of silently dropping --effort.
+        await expect(svc.spawn({ lead: 'alma:lead1', agent: 'opencode', effort: 'high', title: 'Bad1', brief: 'b' })).rejects.toThrow(/--effort is not supported for --agent opencode/);
+        // Unsupported effort level for an agent rejects explicitly.
+        await expect(svc.spawn({ lead: 'alma:lead1', agent: 'codex', effort: 'max', title: 'Bad2', brief: 'b' })).rejects.toThrow(/effort for codex is/);
+    });
+
     it('spawns coding agents here and on another computer', async () => {
         const { f, svc } = make();
         svc.startLead({ ref: 'alma:lead1' });

@@ -923,8 +923,8 @@ Usage:
                                        thinking and tool calls) or JSON; stdout unless -o
   alma thread notify <id> [--no-context] <text>  Add a visible notice to a thread without running the model
                                        (the model reads it next turn as a separate notice; --no-context: never)
-  alma thread send <id> [--model m] [--effort e] <prompt>  Run a prompt in another thread as if the user typed it (returns at once)
-  alma thread spawn [--project id] [--group <name|id>|--no-group] <title> <prompt>  Create a thread (inherits caller's group) and send it the prompt; prints the new id
+  alma thread send <id> [--model m] [--effort off|low|medium|high|xhigh|max|ultra|persistent] <prompt>  Run a prompt in another thread as if the user typed it (returns at once)
+  alma thread spawn [--project id] [--model m] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--group <name|id>|--no-group] <title> <prompt>  Create a thread (inherits caller's project, effort & group) and send it the prompt; prints the new id
   alma thread wait <id>... [--timeout 2h]  Block until the threads are idle; print status + last reply of each
   alma thread switch <id>              Switch current chat to a different thread
 
@@ -2733,7 +2733,7 @@ Environment:
                 if (i === -1) return undefined;
                 const v = createArgs[i + 1];
                 if (!v || v.startsWith('--')) {
-                    console.error('Usage: alma thread create <title> [--project <id>] [--model providerId:modelName] [--effort <level>] [--group <name|id>] [--group-id <id>]');
+                    console.error('Usage: alma thread create <title> [--project <id>] [--model providerId:modelName] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--group <name|id>] [--group-id <id>]');
                     process.exit(1);
                 }
                 createArgs.splice(i, 2);
@@ -3154,24 +3154,28 @@ Environment:
 
             if (subcmd === 'send') {
                 const model = takeFlag('--model');
-                const effort = takeFlag('--effort');
+                const effort = takeFlag('--effort') ?? takeFlag('--reasoning-effort');
                 const file = takeFlag('--file');
                 const threadId = rest.shift();
                 const text = threadId ? readPrompt(rest, file) : '';
                 if (!threadId || !text) {
-                    console.error('Usage: alma thread send <thread-id> [--model provider:model] [--effort low|medium|high|xhigh|max] (<prompt> | --file <path|->)');
+                    console.error('Usage: alma thread send <thread-id> [--model provider:model] [--effort off|low|medium|high|xhigh|max|ultra|persistent] (<prompt> | --file <path|->)');
                     process.exit(1);
                 }
                 refuseSelf([threadId]);
                 const result = await sendTo(threadId, text, model, effort);
-                if (result.steered) console.log(`✅ Sent to ${threadId} (it was mid-turn; the message joins that turn)`);
-                else console.log(`✅ Started a turn in ${threadId}${result.model ? ` with ${result.model}` : ''}. Join it with: alma thread wait ${threadId}`);
+                if (result.steered) {
+                    console.log(`✅ Sent to ${threadId} (it was mid-turn; the message joins that turn)`);
+                    if (result.warning) console.error(`⚠️ ${result.warning}`);
+                } else {
+                    console.log(`✅ Started a turn in ${threadId}${result.model ? ` with ${result.model}` : ''}. Join it with: alma thread wait ${threadId}`);
+                }
                 return;
             }
 
             if (subcmd === 'spawn') {
                 const model = takeFlag('--model');
-                let effort = takeFlag('--effort');
+                let effort = takeFlag('--effort') ?? takeFlag('--reasoning-effort');
                 const file = takeFlag('--file');
                 let workspaceId = takeFlag('--project');
                 const groupArg = takeFlag('--group');
@@ -3180,7 +3184,7 @@ Environment:
                 const title = rest.shift();
                 const text = title ? readPrompt(rest, file) : '';
                 if (!title || !text) {
-                    console.error('Usage: alma thread spawn [--project <id>] [--model provider:model] [--effort low|medium|high|xhigh|max] [--group <name|id>|--no-group] <title> (<prompt> | --file <path|->)');
+                    console.error('Usage: alma thread spawn [--project <id>] [--model provider:model] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--group <name|id>|--no-group] <title> (<prompt> | --file <path|->)');
                     process.exit(1);
                 }
                 let threadGroup = groupArg ? await resolveAlmaThreadGroup(groupArg, groupIdArg) : null;
@@ -7464,12 +7468,13 @@ Without --squad: the squad for this folder, or the only one.`;
   stop                                            lead mode off (its threads stay listed)
   goal "<text>"                                   set the goal
   spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
-        [--model M] [--effort low|medium|high|xhigh|max] [--isolated] "<title>" ("<brief>" | --file <path|->)
+        [--model M] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--isolated] "<title>" ("<brief>" | --file <path|->)
                                                   start a thread; prints its ref. Pass --new-workspace only to
                                                   create a new herdr workspace when no open one matches --cwd.
                                                   Pass --isolated (Alma chats) for blind-review context isolation
                                                   (no personal memory, user profile, project context, activity, or time clues).
-                                                  An Alma chat thinks at the lead chat's reasoning effort unless --effort says otherwise
+                                                  An Alma chat thinks at the lead chat's reasoning effort unless --effort says otherwise;
+                                                  coding agents forward --effort via their native flag when supported (claude, codex, pi, omp, agy, grok)
   send <thread> ("<text>" | --file <path|->)      a follow-up to a thread
   wait [<thread>…] [--any] [--timeout 9m]         until threads stop (default: all that are running)
   status [--json]                                 every thread and its state

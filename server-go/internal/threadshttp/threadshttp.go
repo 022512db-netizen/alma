@@ -1333,9 +1333,12 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 			id, title, modelArg, wsArg, artArg, enable, now, now); err != nil {
 			return err
 		}
-		initial := pEffort
-		if initial == "" && efforts[effortIn] {
+		initial := ""
+		if efforts[effortIn] {
 			initial = effortIn
+		}
+		if initial == "" {
+			initial = pEffort
 		}
 		if initial == "" {
 			if initial, err = newChatReasoningEffort(tx); err != nil {

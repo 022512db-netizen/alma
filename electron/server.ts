@@ -16602,13 +16602,12 @@ Write it in the same language as the user's message (or the agent's reply if the
             }
 
             // A chat born inside a project starts from the project's run defaults
-            // (card → 运行配置 → 优先使用). Model only when the caller named none;
-            // effort always, since the column's own default is `medium` and the
-            // composer reads the persisted value on entry.
+            // (card → 运行配置 → 优先使用) whenever the caller did not specify its own
+            // model or reasoningEffort (Discord: youngw).
             const projectDefaults = getProjectRunDefaults(finalWorkspaceId);
             let thread = databaseService.createThread(title, model || projectDefaults?.model, finalWorkspaceId, enableArtifacts);
-            // Otherwise the caller's explicit/remembered effort, else Settings → Chat → New chats
-            // (`chat.newChatReasoningEffort`), else the column default `medium`.
+            // Precedence: explicit request effort -> project default -> Settings → Chat → New chats
+            // (`chat.newChatReasoningEffort`) -> column default `medium`.
             const initialEffort = resolveNewThreadReasoningEffort({
                 projectEffort: projectDefaults?.reasoningEffort,
                 requestEffort: reasoningEffort,
@@ -21590,19 +21589,41 @@ Write it in the same language as the user's message (or the agent's reply if the
             // automated: the row is not the user's own participation (conversationTime).
             const metadata: Record<string, unknown> = { automated: true, ...(input.fromThreadId ? { fromThreadId: input.fromThreadId } : {}) };
             if (this.threadBusy(threadId, 'thread send') || this.threadSendsInFlight.has(threadId)) {
-                if (this.steerActiveGeneration(threadId, userTurn, metadata)) return { status: 200, body: { ok: true, threadId, steered: true } };
+                if (this.steerActiveGeneration(threadId, userTurn, metadata)) {
+                    const ignored: string[] = [];
+                    if (input.model) ignored.push('model');
+                    if (input.reasoningEffort) ignored.push('reasoningEffort');
+                    const warning = ignored.length
+                        ? `Thread is mid-turn (steered); ${ignored.join(' and ')} ignored for the active turn`
+                        : undefined;
+                    return {
+                        status: 200,
+                        body: {
+                            ok: true,
+                            threadId,
+                            steered: true,
+                            ...(ignored.length ? { ignored, warning } : {}),
+                        },
+                    };
+                }
                 // Between turns (a prepare not registered yet, a follow-up about to start): the CLI retries.
                 throw new ThreadSendError(409, 'Thread is busy');
             }
             const model = await this.resolveAutomatedTurnModel(threadId, 'ThreadSend', input.model);
             if (!model) throw new ThreadSendError(400, 'No usable model for this thread; pass --model provider:model');
             // A started turn has no composer to send tool settings: the thread's
-            // last interactive ones, else the coordinating thread's, else the
-            // file tools `alma run` gives a headless turn.
-            const settings = this.interactiveTurnSettingsFor(threadId) ??
+            // last interactive tool surface, else the coordinating thread's, else
+            // the file tools `alma run` gives a headless turn. Never borrow cached
+            // reasoningEffort or fastMode across threads (or stale turn caches)
+            // over the target thread's persisted settings (Discord: youngw).
+            const rawSettings = this.interactiveTurnSettingsFor(threadId) ??
                 (input.fromThreadId ? this.interactiveTurnSettingsFor(input.fromThreadId) : null) ?? {
                     toolKeys: ['Bash', 'BashOutput', 'KillShell', 'Read', 'Write', 'Edit', 'Glob', 'Grep'],
                 };
+            const settings: InheritableTurnSettings = {
+                ...(rawSettings.toolKeys ? { toolKeys: rawSettings.toolKeys } : {}),
+                ...(rawSettings.enabledMCPServerIds ? { enabledMCPServerIds: rawSettings.enabledMCPServerIds } : {}),
+            };
             this.threadSendsInFlight.set(threadId, (this.threadSendsInFlight.get(threadId) ?? 0) + 1);
             this.turnOutcomes.forget(threadId);
             const targetIsolated = (thread.metadata as Record<string, unknown> | null | undefined)?.isolated === true;

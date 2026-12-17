@@ -175,3 +175,55 @@ func TestSendsInFlight(t *testing.T) {
 		t.Fatal("not removed")
 	}
 }
+
+func TestThreadSendSteeredBodyAndEffortIsolation(t *testing.T) {
+	// Plain steer without model/effort omits ignored & warning.
+	plain := threadSendSteeredBody("t1", "", "")
+	if plain.Val("steered") != true || plain.Has("ignored") || plain.Has("warning") {
+		t.Fatalf("plain steered body = %s", jsonx.Marshal(plain))
+	}
+
+	// Steer with reasoningEffort reports ignored + warning.
+	withEffort := threadSendSteeredBody("t1", "", "high")
+	if got := string(jsonx.Marshal(withEffort.Val("ignored"))); got != `["reasoningEffort"]` {
+		t.Fatalf("ignored = %s", got)
+	}
+	if w, _ := withEffort.Val("warning").(string); !strings.Contains(w, "reasoningEffort ignored") {
+		t.Fatalf("warning = %q", w)
+	}
+
+	// Steer with both model and reasoningEffort names both.
+	withBoth := threadSendSteeredBody("t1", "p:m", "max")
+	if got := string(jsonx.Marshal(withBoth.Val("ignored"))); got != `["model","reasoningEffort"]` {
+		t.Fatalf("ignored = %s", got)
+	}
+	if w, _ := withBoth.Val("warning").(string); !strings.Contains(w, "model and reasoningEffort ignored") {
+		t.Fatalf("warning = %q", w)
+	}
+
+	// Borrowed interactive settings carry tools/MCP only — never cached effort/fastMode.
+	borrowed := turnSettings{
+		toolKeys: []any{"Read", "Glob"},
+		mcp:      []any{"m1"},
+		effort:   "xhigh",
+		fast:     true,
+	}
+	userTurn := jsonx.NewObject()
+	meta := jsonx.NewObject()
+	noExplicit := threadSendFrameData("target", "p:m", userTurn, meta, borrowed, "", "")
+	if noExplicit.Has("reasoningEffort") || noExplicit.Has("fastMode") {
+		t.Fatalf("borrowed effort/fastMode leaked into frame: %s", jsonx.Marshal(noExplicit))
+	}
+	if got := string(jsonx.Marshal(noExplicit.Val("tools"))); got != `["Read","Glob"]` {
+		t.Fatalf("tools = %s", got)
+	}
+	if got := string(jsonx.Marshal(noExplicit.Val("enabledMCPServerIds"))); got != `["m1"]` {
+		t.Fatalf("mcp = %s", got)
+	}
+
+	// Explicit --effort IS forwarded.
+	withExplicit := threadSendFrameData("target", "p:m", userTurn, meta, borrowed, "low", "")
+	if withExplicit.Val("reasoningEffort") != "low" {
+		t.Fatalf("explicit effort missing: %s", jsonx.Marshal(withExplicit))
+	}
+}

@@ -1861,3 +1861,74 @@ func TestSpawnIsolatedBlindReview(t *testing.T) {
 		t.Fatalf("lead context missing isolated indicator/docs: %q", lctx)
 	}
 }
+
+func TestSpawnCodingAgentEffortForwardingAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake()
+	f.threads["lead1"] = &fakeThread{title: "Lead", projectID: "p1", cwd: "/code/app", state: "idle"}
+	svc := New(Options{File: filepath.Join(dir, "leads.json"), Host: f, Tick: time.Hour, NoHooks: true, Sleep: noSleep})
+	defer svc.Stop()
+	ctx := context.Background()
+
+	st := jsonx.NewObject()
+	st.Set("ref", "alma:lead1")
+	if _, err := svc.StartLead(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		agent, model, effort string
+		want                 []string
+	}{
+		{"claude", "opus", "high", []string{"--model", "opus", "--effort", "high"}},
+		{"codex", "", "xhigh", []string{"-c", "model_reasoning_effort=xhigh"}},
+		{"pi", "", "minimal", []string{"--thinking", "minimal"}},
+		{"omp", "", "off", []string{"--thinking", "off"}},
+		{"agy", "", "max", []string{"--effort", "max"}},
+		{"grok", "", "high", []string{"--reasoning-effort", "high"}},
+	}
+	for _, tc := range cases {
+		sp := jsonx.NewObject()
+		sp.Set("lead", "alma:lead1")
+		sp.Set("agent", tc.agent)
+		if tc.model != "" {
+			sp.Set("model", tc.model)
+		}
+		sp.Set("effort", tc.effort)
+		sp.Set("title", "T-"+tc.agent)
+		sp.Set("brief", "do it")
+		if _, err := svc.Spawn(ctx, sp); err != nil {
+			t.Fatalf("%s/%s: %v", tc.agent, tc.effort, err)
+		}
+		last := f.herdrStarts[len(f.herdrStarts)-1]
+		rawArgs, _ := last.Val("args").([]any)
+		var got []string
+		for _, a := range rawArgs {
+			s, _ := a.(string)
+			got = append(got, s)
+		}
+		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
+			t.Fatalf("%s/%s: args=%v want=%v", tc.agent, tc.effort, got, tc.want)
+		}
+	}
+
+	badAgent := jsonx.NewObject()
+	badAgent.Set("lead", "alma:lead1")
+	badAgent.Set("agent", "opencode")
+	badAgent.Set("effort", "high")
+	badAgent.Set("title", "Bad1")
+	badAgent.Set("brief", "x")
+	if _, err := svc.Spawn(ctx, badAgent); err == nil || !strings.Contains(err.Error(), "--effort is not supported for --agent opencode") {
+		t.Fatalf("expected unsupported agent error, got %v", err)
+	}
+
+	badLevel := jsonx.NewObject()
+	badLevel.Set("lead", "alma:lead1")
+	badLevel.Set("agent", "codex")
+	badLevel.Set("effort", "max")
+	badLevel.Set("title", "Bad2")
+	badLevel.Set("brief", "x")
+	if _, err := svc.Spawn(ctx, badLevel); err == nil || !strings.Contains(err.Error(), "effort for codex is") {
+		t.Fatalf("expected unsupported level error, got %v", err)
+	}
+}

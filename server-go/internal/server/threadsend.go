@@ -242,11 +242,7 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 		served, live := s.Threads.SteerSend(jsonx.Marshal(frame))
 		switch {
 		case served:
-			out := jsonx.NewRecord(3)
-			out.Set("ok", true)
-			out.Set("threadId", threadID)
-			out.Set("steered", true)
-			httpx.JSON(w, r, http.StatusOK, out)
+			httpx.JSON(w, r, http.StatusOK, threadSendSteeredBody(threadID, in.model, in.effort))
 			return nil
 		case !live:
 			httpx.Error(w, r, http.StatusConflict, "Thread is busy")
@@ -283,25 +279,7 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 		settings = turnSettings{toolKeys: tools}
 	}
 
-	data := jsonx.NewObject()
-	data.Set("threadId", threadID)
-	data.Set("model", model)
-	data.Set("userMessage", userTurn)
-	data.Set("source", "thread-send")
-	data.Set("userMessageMetadata", meta)
-	data.Set("tools", jsonx.DeepClone(settings.toolKeys))
-	if settings.mcp != nil {
-		data.Set("enabledMCPServerIds", jsonx.DeepClone(settings.mcp))
-	}
-	if settings.effort != nil {
-		data.Set("reasoningEffort", settings.effort)
-	}
-	if in.effort != "" {
-		data.Set("reasoningEffort", in.effort)
-	}
-	if ephemeral != "" {
-		data.Set("ephemeralContext", ephemeral)
-	}
+	data := threadSendFrameData(threadID, model, userTurn, meta, settings, in.effort, ephemeral)
 	frame := jsonx.NewObject()
 	frame.Set("type", "generate_response")
 	frame.Set("data", data)
@@ -335,4 +313,50 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 	out.Set("model", model)
 	httpx.JSON(w, r, http.StatusAccepted, out)
 	return nil
+}
+
+func threadSendSteeredBody(threadID, model, effort string) *jsonx.Object {
+	var ignored []any
+	var ignoredNames []string
+	if model != "" {
+		ignored = append(ignored, "model")
+		ignoredNames = append(ignoredNames, "model")
+	}
+	if effort != "" {
+		ignored = append(ignored, "reasoningEffort")
+		ignoredNames = append(ignoredNames, "reasoningEffort")
+	}
+	out := jsonx.NewRecord(5)
+	out.Set("ok", true)
+	out.Set("threadId", threadID)
+	out.Set("steered", true)
+	if len(ignored) > 0 {
+		out.Set("ignored", ignored)
+		out.Set("warning", "Thread is mid-turn (steered); "+strings.Join(ignoredNames, " and ")+" ignored for the active turn")
+	}
+	return out
+}
+
+// threadSendFrameData builds the generate_response data payload for a
+// thread-send turn. Only the tool surface (tools + MCP servers) is borrowed
+// from cached interactive settings; cached reasoningEffort and fastMode are
+// never forwarded over the target thread's persisted settings (Discord: youngw).
+func threadSendFrameData(threadID, model string, userTurn, meta *jsonx.Object, settings turnSettings, explicitEffort, ephemeral string) *jsonx.Object {
+	data := jsonx.NewObject()
+	data.Set("threadId", threadID)
+	data.Set("model", model)
+	data.Set("userMessage", userTurn)
+	data.Set("source", "thread-send")
+	data.Set("userMessageMetadata", meta)
+	data.Set("tools", jsonx.DeepClone(settings.toolKeys))
+	if settings.mcp != nil {
+		data.Set("enabledMCPServerIds", jsonx.DeepClone(settings.mcp))
+	}
+	if explicitEffort != "" {
+		data.Set("reasoningEffort", explicitEffort)
+	}
+	if ephemeral != "" {
+		data.Set("ephemeralContext", ephemeral)
+	}
+	return data
 }

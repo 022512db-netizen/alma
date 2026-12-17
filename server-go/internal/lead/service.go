@@ -55,12 +55,39 @@ type Thread struct {
 	Effort string
 }
 
-// Efforts are the reasoning efforts alma lead spawn --effort takes.
+// Efforts are the reasoning efforts alma lead spawn --effort takes for Alma chats.
 var Efforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 func isEffort(e string) bool {
 	for _, x := range Efforts {
 		if x == e {
+			return true
+		}
+	}
+	return false
+}
+
+type herdrEffortSpec struct {
+	efforts []string
+	args    func(string) []string
+}
+
+// herdrAgentEfforts mirrors herdr/agent_models.go agentLaunches so `alma lead spawn --agent <coding> --effort <e>`
+// forwards each agent's native effort flag instead of silently dropping it (Discord: youngw).
+var herdrAgentEfforts = map[string]herdrEffortSpec{
+	"claude": {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
+	"codex":  {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"-c", "model_reasoning_effort=" + e} }},
+	"pi":     {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
+	"omp":    {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
+	"agy":    {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
+	"grok":   {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"--reasoning-effort", e} }},
+}
+
+const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok"
+
+func containsStr(list []string, target string) bool {
+	for _, x := range list {
+		if x == target {
 			return true
 		}
 	}
@@ -1448,8 +1475,22 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	s.mu.Unlock()
 	model := trimmed(b.Val("model"))
 	effort := trimmed(b.Val("effort"))
-	if effort != "" && !isEffort(effort) {
-		return nil, errf(400, "effort is %s", strings.Join(Efforts, ", "))
+	var herdrEffortArgs []string
+	if effort != "" {
+		if agent == "alma" {
+			if !isEffort(effort) {
+				return nil, errf(400, "effort is %s", strings.Join(Efforts, ", "))
+			}
+		} else {
+			spec, ok := herdrAgentEfforts[agent]
+			if !ok {
+				return nil, errf(400, "--effort is not supported for --agent %s (supported: %s)", agent, herdrEffortSupportedList)
+			}
+			if !containsStr(spec.efforts, effort) {
+				return nil, errf(400, "effort for %s is %s", agent, strings.Join(spec.efforts, ", "))
+			}
+			herdrEffortArgs = spec.args(effort)
+		}
 	}
 	if agent == "alma" {
 		explicitProject := trimmed(b.Val("projectId"))
@@ -1543,8 +1584,15 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if newWorkspace {
 		body.Set("new_workspace", true)
 	}
+	var spawnArgs []any
 	if model != "" {
-		body.Set("args", []any{"--model", model})
+		spawnArgs = append(spawnArgs, "--model", model)
+	}
+	for _, a := range herdrEffortArgs {
+		spawnArgs = append(spawnArgs, a)
+	}
+	if len(spawnArgs) > 0 {
+		body.Set("args", spawnArgs)
 	}
 	pane, err := s.startHerdr(ctx, computer, body, !sameComputer)
 	if err != nil {

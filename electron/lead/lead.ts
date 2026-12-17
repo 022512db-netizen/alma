@@ -47,8 +47,18 @@ export class LeadError extends Error {
     }
 }
 
-/** The reasoning efforts `alma lead spawn --effort` takes. */
+/** The reasoning efforts `alma lead spawn --effort` takes for Alma chats. */
 export const LEAD_EFFORTS: readonly string[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+
+/** Per-agent effort support and CLI launch flags for coding agents spawned via herdr (mirrors herdr/agent-models.ts LAUNCH). */
+const HERDR_AGENT_EFFORTS: Readonly<Record<string, { efforts: readonly string[]; args: (effort: string) => string[] }>> = {
+    claude: { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--effort', e] },
+    codex: { efforts: ['low', 'medium', 'high', 'xhigh'], args: e => ['-c', `model_reasoning_effort=${e}`] },
+    pi: { efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--thinking', e] },
+    omp: { efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--thinking', e] },
+    agy: { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--effort', e] },
+    grok: { efforts: ['low', 'medium', 'high', 'xhigh'], args: e => ['--reasoning-effort', e] },
+};
 
 export interface LeadMessage {
     role: string;
@@ -743,7 +753,21 @@ export class LeadService {
         const text = childBrief({ leadTitle: this.info(l).title, leadRef, title, brief, n, isolated });
         const model = str(b.model);
         const effort = str(b.effort);
-        if (effort && !LEAD_EFFORTS.includes(effort)) throw new LeadError(400, `effort is ${LEAD_EFFORTS.join(', ')}`);
+        let herdrEffortArgs: string[] = [];
+        if (effort) {
+            if (agent === 'alma') {
+                if (!LEAD_EFFORTS.includes(effort)) throw new LeadError(400, `effort is ${LEAD_EFFORTS.join(', ')}`);
+            } else {
+                const spec = HERDR_AGENT_EFFORTS[agent];
+                if (!spec) {
+                    throw new LeadError(400, `--effort is not supported for --agent ${agent} (supported: alma, ${Object.keys(HERDR_AGENT_EFFORTS).join(', ')})`);
+                }
+                if (!spec.efforts.includes(effort)) {
+                    throw new LeadError(400, `effort for ${agent} is ${spec.efforts.join(', ')}`);
+                }
+                herdrEffortArgs = spec.args(effort);
+            }
+        }
         let ref: string;
         if (agent === 'alma') {
             const explicitProject = str(b.projectId);
@@ -782,7 +806,8 @@ export class LeadService {
         const sameComputer = fromCompId === (computer?.id ?? null);
         const where = cwd ?? (workspace ? undefined : sameComputer || !fromCompId ? (leadDesc.cwd ?? undefined) : undefined);
         const newWorkspace = b.newWorkspace === true || b.new_workspace === true;
-        const args = model ? ['--model', model] : undefined;
+        const mergedArgs = [...(model ? ['--model', model] : []), ...herdrEffortArgs];
+        const args = mergedArgs.length > 0 ? mergedArgs : undefined;
         const pane = await this.startHerdr(
             computer,
             {
