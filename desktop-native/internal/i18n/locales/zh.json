@@ -2157,6 +2157,7 @@
             "accountHint": "登录一次即可授权这台电脑。共享中继对 Alma 用户免费，连接需要账号令牌。",
             "signInGoogle": "使用 Google 登录",
             "reSignIn": "重新登录",
+            "signOut": "退出登录",
             "signedInAs": "已登录：{{email}}",
             "manualToken": "手动粘贴令牌",
             "betaNotice": "手机端 App 和配对流程尚未完成，可能出现不兼容的变更。",

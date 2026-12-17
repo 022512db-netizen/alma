@@ -2158,6 +2158,7 @@
             "accountHint": "Sign in once to authorize this desktop. The relay is free for Alma users and requires an account token before your phone can connect.",
             "signInGoogle": "Sign in with Google",
             "reSignIn": "Sign in again",
+            "signOut": "Sign out",
             "signedInAs": "Signed in as {{email}}",
             "manualToken": "Paste a token manually",
             "betaNotice": "The mobile app and pairing flow are still being built; expect breaking changes.",

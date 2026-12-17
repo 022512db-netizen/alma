@@ -210,6 +210,16 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 	}
 	// accountBox: the Alma account the relay requires.
 	accountBox := func() {
+		signOut := func() {
+			if st.busy || client == nil {
+				return
+			}
+			a.mobileRelayPost(st, "token", map[string]any{"relayToken": ""}, func(ok bool) {
+				if ok {
+					st.tokenInput, st.showManualToken = "", false
+				}
+			})
+		}
 		if status.HasToken && !st.showManualToken && !looksUnauthorized {
 			// Signed in: one quiet line.
 			ui.Row(c.Key("mr-account")).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
@@ -237,6 +247,9 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 					}
 					if g5TextLink(c.Key("mr-manual-toggle"), p, T("settings.mobileRelay.manualToken", "Paste a token manually")).Clicked() {
 						st.showManualToken = true
+					}
+					if g5TextLink(c.Key("mr-signout"), p, T("settings.mobileRelay.signOut", "Sign out")).Clicked() {
+						signOut()
 					}
 				})
 			})
@@ -287,6 +300,9 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				}
 				if g5TextLink(c.Key("mr-manual-toggle"), p, T("settings.mobileRelay.manualToken", "Paste a token manually")).AlignSelf(ui.Center).Clicked() {
 					st.showManualToken = !st.showManualToken
+				}
+				if status.HasToken && g5TextLink(c.Key("mr-signout"), p, T("settings.mobileRelay.signOut", "Sign out")).AlignSelf(ui.Center).Clicked() {
+					signOut()
 				}
 			})
 			if st.showManualToken {
@@ -504,9 +520,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				sgIconHead(c, p, siMobileRelaySmartphone, T("settings.mobileRelay.title", "Remote Access"),
 					T("settings.mobileRelay.description",
 						"Control this Alma from your phone. The desktop keeps an outbound connection to a relay server, so no port forwarding is needed."))
-				if !status.HasToken {
-					accountBox()
-				}
+				accountBox()
 				if status.Enabled {
 					statusRow()
 				} else if status.HasToken || strings.TrimSpace(st.tokenInput) != "" {
@@ -539,7 +553,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			sCard(c.Key("mr-relay"), p, func() {
 				statusRow()
 				errLine(false)
-				if status.HasToken {
+				if status.HasToken || looksUnauthorized || !usingCustom {
 					accountBox()
 				}
 				e2eRow()
