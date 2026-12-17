@@ -780,6 +780,10 @@ export class PersonalAgent implements PersonalAgentApi {
             return;
         }
         const nothing = isQuietRunReply(result) || !!error?.startsWith('[Delivery Skipped]');
+        // Cron already delivered this run to its own destination (external channel,
+        // another target thread, or the main thread via executeMainSession fallback),
+        // so don't copy/double-post it into Alma's main conversation.
+        const delivered = !!error?.startsWith('[Delivery Success]');
         // A routine that already speaks in the main conversation needs no report of itself.
         const main = this.settings().threadId;
         const inMain = !!main && ((!!run.threadId && run.threadId === main) || job.payload?.threadId === main);
@@ -790,7 +794,7 @@ export class PersonalAgent implements PersonalAgentApi {
             return;
         }
         const failed = !!error && !/^\[Delivery (Success|Skipped)\]/.test(error);
-        if (!failed && !nothing && !inMain && job.payload?.viaAgent && this.host) {
+        if (!failed && !nothing && !inMain && !delivered && job.payload?.viaAgent && this.host) {
             void this.digestRoutine(run, job, result ?? '');
             return;
         }
@@ -800,7 +804,7 @@ export class PersonalAgent implements PersonalAgentApi {
             failed ? undefined : nothing ? 'Nothing to report' : reportOf(result),
             failed ? error! : undefined,
             // A failure always speaks (no words is not "nothing to report" when it broke).
-            !inMain && (failed || !nothing),
+            !inMain && (failed || (!nothing && !delivered)),
             failed || nothing ? undefined : reportOf(result, REPORT_IN_CHAT_MAX)
         );
     }

@@ -2008,6 +2008,10 @@ func (a *Agent) OnRoutineEnd(ctx context.Context, job *jsonx.Object, cronRunID s
 		res = *result
 	}
 	nothing := IsQuietRunReply(res) || strings.HasPrefix(e, "[Delivery Skipped]")
+	// Cron already delivered this run to its own destination (external channel,
+	// another target thread, or the main thread via executeMainSession fallback),
+	// so don't copy/double-post it into Alma's main conversation.
+	delivered := strings.HasPrefix(e, "[Delivery Success]")
 	main := s.ThreadID
 	inMain := main != "" && ((sv(run, "threadId") != "" && sv(run, "threadId") == main) || sv(payload, "threadId") == main)
 	if a.hasPendingLocked(run.Val("id")) {
@@ -2022,10 +2026,10 @@ func (a *Agent) OnRoutineEnd(ctx context.Context, job *jsonx.Object, cronRunID s
 		a.finishRunLocked(ctx, run, "failed", nil, sp(e), !inMain)
 	case nothing:
 		a.finishRunLocked(ctx, run, "done", sp("Nothing to report"), nil, false)
-	case payload != nil && jsonx.Truthy(payload.Val("viaAgent")) && !inMain && a.host != nil:
+	case payload != nil && jsonx.Truthy(payload.Val("viaAgent")) && !inMain && !delivered && a.host != nil:
 		a.digestRoutineLocked(ctx, run, payload, jsonx.ToString(job.Val("name")), res)
 	default:
-		a.finishRunLocked(ctx, run, "done", sp(ReportOf(res, 1500)), nil, !inMain, ReportOf(res, reportInChatMax))
+		a.finishRunLocked(ctx, run, "done", sp(ReportOf(res, 1500)), nil, !inMain && !delivered, ReportOf(res, reportInChatMax))
 	}
 }
 

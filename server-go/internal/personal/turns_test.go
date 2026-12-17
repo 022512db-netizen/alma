@@ -261,6 +261,49 @@ func TestRoutineReportWhole(t *testing.T) {
 	}
 }
 
+func TestOnRoutineEndSkipsAlreadyDelivered(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true}}`)
+	ctx := context.Background()
+
+	// 1. Delivered to external channel (deliverTo).
+	a.OnRoutineStart("j-ext", "Ext", "cr-ext", "side-1")
+	a.OnRoutineEnd(ctx, obj("id", "j-ext", "name", "Ext", "payload", obj("deliverTo", "chat-1")), "cr-ext", sp("Sent to Telegram"), sp("[Delivery Success]"), "side-1")
+	if len(h.notices) != 0 {
+		t.Fatalf("external-delivered routine posted to main: %v", h.notices)
+	}
+	if r := a.runForCronLocked("cr-ext"); sv(r, "status") != "done" || sv(r, "summary") != "Sent to Telegram" {
+		t.Fatalf("unexpected run state: %s", jsonx.MarshalString(r))
+	}
+
+	// 2. Main-session job with empty payload.threadId already delivered via fallback to main from a side thread.
+	a.OnRoutineStart("j-main", "Check", "cr-main", "side-2")
+	a.OnRoutineEnd(ctx, obj("id", "j-main", "name", "Check", "payload", obj()), "cr-main", sp("Already posted once"), sp("[Delivery Success]"), "side-2")
+	if len(h.notices) != 0 {
+		t.Fatalf("fallback-delivered main routine double-posted: %v", h.notices)
+	}
+
+	// 3. Other-thread main-session job already delivered to its own thread.
+	a.OnRoutineStart("j-other", "Other", "cr-other", "side-3")
+	a.OnRoutineEnd(ctx, obj("id", "j-other", "name", "Other", "payload", obj("threadId", "other-thread")), "cr-other", sp("Posted elsewhere"), sp("[Delivery Success]"), "side-3")
+	if len(h.notices) != 0 {
+		t.Fatalf("other-thread delivered routine posted to main: %v", h.notices)
+	}
+
+	// 4. Isolated job with no delivery target still reports to main when reportResults=true.
+	a.OnRoutineStart("j-iso", "Iso", "cr-iso", "side-4")
+	a.OnRoutineEnd(ctx, obj("id", "j-iso", "name", "Iso"), "cr-iso", sp("Isolated summary"), nil, "side-4")
+	if len(h.notices) != 1 || !strings.HasPrefix(h.notices[0], "main|Isolated summary|") {
+		t.Fatalf("isolated routine did not report: %v", h.notices)
+	}
+
+	// 5. Delivery failure still alerts main.
+	a.OnRoutineStart("j-fail", "Fail", "cr-fail", "side-5")
+	a.OnRoutineEnd(ctx, obj("id", "j-fail", "name", "Fail", "payload", obj("deliverTo", "chat-1")), "cr-fail", sp("body"), sp("[Delivery Failed] 500"), "side-5")
+	if len(h.notices) != 2 {
+		t.Fatalf("failed delivery did not alert main: %v", h.notices)
+	}
+}
+
 // TestRoutineViaAgent: a routine run via the agent is told in the agent's
 // own words, or not at all when the agent finds nothing for the user, even
 // with Report results off; with no answer from the model it goes as it came
