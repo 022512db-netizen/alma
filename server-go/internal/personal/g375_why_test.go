@@ -19,15 +19,15 @@ func TestG375NodeWhys(t *testing.T) {
 		return nil, nil
 	}}
 	ctx := context.Background()
-	_ = h.StartTurn(ctx, "t", "m", "x", "dispatch", nil)
-	h.GoStartTurn = func(context.Context, string, string, string, string, *jsonx.Object) (bool, error) {
+	_ = h.StartTurn(ctx, "t", "m", "x", "dispatch", nil, "")
+	h.GoStartTurn = func(context.Context, string, string, string, string, *jsonx.Object, string) (bool, error) {
 		return false, httpx.DeferBecause("model pick")
 	}
-	_ = h.StartTurn(ctx, "t", "m", "x", "dispatch", nil)
-	h.GoStartTurn = func(context.Context, string, string, string, string, *jsonx.Object) (bool, error) {
+	_ = h.StartTurn(ctx, "t", "m", "x", "dispatch", nil, "")
+	h.GoStartTurn = func(context.Context, string, string, string, string, *jsonx.Object, string) (bool, error) {
 		return false, errors.New("dial tcp 10.0.0.1")
 	}
-	_ = h.StartTurn(ctx, "t", "m", "x", "dispatch", nil)
+	_ = h.StartTurn(ctx, "t", "m", "x", "dispatch", nil, "")
 	h.AckMessage(ctx, "m1", "x")
 	h.GoAckMessage = func(context.Context, string, string) (bool, string) { return false, "message not JSON" }
 	h.AckMessage(ctx, "m1", "x")

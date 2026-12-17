@@ -106,7 +106,7 @@ type NodeHost struct {
 	// G179: startTurn started in Go (Threads.StartTurn), returning when
 	// the turn is over; ok false, nothing started, asks Node, and err may
 	// then say why (httpx.DeferWhy, G375).
-	GoStartTurn func(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) (ok bool, err error)
+	GoStartTurn func(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object, reasoningEffort string) (ok bool, err error)
 	// G181: stopGeneration served in Go while Node is idle (Threads.StopIdle);
 	// false asks Node.
 	GoStopGeneration func(threadID string) bool
@@ -244,10 +244,10 @@ func (h *NodeHost) DefaultModel(ctx context.Context) string {
 	return h.str(ctx, "defaultModel")
 }
 
-func (h *NodeHost) StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) error {
+func (h *NodeHost) StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object, reasoningEffort string) error {
 	why := "Go start off"
 	if h.GoStartTurn != nil {
-		ok, err := h.GoStartTurn(ctx, threadID, model, text, source, meta)
+		ok, err := h.GoStartTurn(ctx, threadID, model, text, source, meta, reasoningEffort)
 		if ok {
 			return err
 		}
@@ -255,6 +255,10 @@ func (h *NodeHost) StartTurn(ctx context.Context, threadID, model, text, source 
 		if d := httpx.DeferWhy(err); d != "" {
 			why = d
 		}
+	}
+	if reasoningEffort != "" {
+		_, err := h.op(httpx.WithDeferWhy(ctx, why), "startTurn", true, "threadId", threadID, "model", model, "text", text, "source", source, "metadata", meta, "reasoningEffort", reasoningEffort)
+		return err
 	}
 	_, err := h.op(httpx.WithDeferWhy(ctx, why), "startTurn", true, "threadId", threadID, "model", model, "text", text, "source", source, "metadata", meta)
 	return err

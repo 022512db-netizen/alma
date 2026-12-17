@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -136,6 +137,77 @@ func TestDispatchRoutePassesReasoningEffort(t *testing.T) {
 	if len(fh.created) != 2 || !containsStr(fh.created[1], `"reasoningEffort":"low"`) {
 		t.Fatalf("created alias meta = %v", fh.created)
 	}
+
+	// Invalid reasoningEffort on dispatch returns 400.
+	routetest.Obj(t, reg, "POST", "/api/personal/dispatch", `{"title":"Bad","task":"Oops","effort":"bogus"}`, 400)
+}
+
+func TestSendRouteForwardsReasoningEffortAndWarnsOnSteer(t *testing.T) {
+	fh := &fakeHost{threads: map[string]bool{}}
+	a := New(t.TempDir(), fh)
+	svc := &Service{Agent: a}
+	reg := router.New("")
+	svc.Register(reg)
+
+	waitTurns := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			fh.mu.Lock()
+			n := len(fh.turnEfforts)
+			fh.mu.Unlock()
+			if n >= want {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %d turns", want)
+	}
+
+	disp := routetest.Obj(t, reg, "POST", "/api/personal/dispatch", `{"title":"Deep","task":"Investigate","effort":"high"}`, 200)
+	runID, _ := disp.Val("id").(string)
+	waitTurns(1)
+	fh.mu.Lock()
+	if fh.turnEfforts[0] != "high" {
+		fh.mu.Unlock()
+		t.Fatalf("dispatch turn effort = %q, want high", fh.turnEfforts[0])
+	}
+	fh.mu.Unlock()
+
+	// Idle send forwards reasoningEffort to StartTurn.
+	resIdle := routetest.Obj(t, reg, "POST", "/api/personal/send", `{"runId":"`+runID+`","text":"Dig deeper","effort":"xhigh"}`, 200)
+	if resIdle.Val("steered") != false {
+		t.Fatalf("steered = %v, want false", resIdle.Val("steered"))
+	}
+	waitTurns(2)
+	fh.mu.Lock()
+	if fh.turnEfforts[1] != "xhigh" {
+		fh.mu.Unlock()
+		t.Fatalf("send turn effort = %q, want xhigh", fh.turnEfforts[1])
+	}
+	fh.mu.Unlock()
+
+	// Steered send with explicit effort warns and clears turn effort.
+	fh.mu.Lock()
+	fh.generating = 1
+	fh.mu.Unlock()
+	resSteer := routetest.Obj(t, reg, "POST", "/api/personal/send", `{"runId":"`+runID+`","text":"Tweak mid-turn","reasoningEffort":"max"}`, 200)
+	if resSteer.Val("steered") != true {
+		t.Fatalf("steered = %v, want true", resSteer.Val("steered"))
+	}
+	if w, _ := resSteer.Val("warning").(string); !containsStr(w, "steered") {
+		t.Fatalf("expected steer warning, got %q", w)
+	}
+	waitTurns(3)
+	fh.mu.Lock()
+	if fh.turnEfforts[2] != "" {
+		fh.mu.Unlock()
+		t.Fatalf("steered turn effort = %q, want empty", fh.turnEfforts[2])
+	}
+	fh.mu.Unlock()
+
+	// Invalid effort on send returns 400.
+	routetest.Obj(t, reg, "POST", "/api/personal/send", `{"runId":"`+runID+`","text":"Bad","effort":"bogus"}`, 400)
 }
 
 func containsStr(s, sub string) bool {

@@ -39,7 +39,7 @@ func (s *Server) webhookDeliver(host *personal.NodeHost) webhooks.Deliverer {
 			// StartTurn returns when the turn ends; the delivery is done once
 			// it has started, so it runs on past this call's deadline.
 			go func() {
-				if err := host.StartTurn(context.Background(), t.ThreadID, model, w.Text, "webhook", meta); err != nil {
+				if err := host.StartTurn(context.Background(), t.ThreadID, model, w.Text, "webhook", meta, ""); err != nil {
 					log.Printf("[Webhooks] %s: turn in %s: %v", t.Name, t.ThreadID, err)
 				}
 			}()

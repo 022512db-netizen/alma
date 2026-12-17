@@ -23,7 +23,7 @@ func TestG393PersonalSteer(t *testing.T) {
 	}
 	meta := jsonx.NewObject()
 	meta.Set("personalRunId", "r1")
-	ok, err := g.p.start(ctx, "t1", "openai:gpt", "more", "dispatch", meta)
+	ok, err := g.p.start(ctx, "t1", "openai:gpt", "more", "dispatch", meta, "")
 	if !ok || err != nil {
 		t.Fatalf("start: %v %v", ok, err)
 	}
@@ -37,7 +37,7 @@ func TestG393PersonalSteer(t *testing.T) {
 
 	// No source: still one, so the main conversation does not fork.
 	steers = nil
-	if ok, _ := g.p.start(ctx, "t1", "m", "x", "", nil); !ok {
+	if ok, _ := g.p.start(ctx, "t1", "m", "x", "", nil, ""); !ok {
 		t.Fatal("not steered")
 	}
 	if want := `{"type":"steer_generation","data":{"threadId":"t1","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]},"source":"personal"}}`; steers[0] != want {
@@ -49,7 +49,7 @@ func TestG393PersonalSteer(t *testing.T) {
 		g := newG179Start(t)
 		g.busyNow = true
 		g.p.steer = func([]byte) (bool, bool) { return false, live }
-		ok, err := g.p.start(ctx, "t1", "m", "x", "dispatch", nil)
+		ok, err := g.p.start(ctx, "t1", "m", "x", "dispatch", nil, "")
 		if ok || !errors.Is(err, httpx.ErrDefer) || httpx.DeferWhy(err) != "thread busy, Node steers" || len(g.frames) != 0 {
 			t.Errorf("live %v: %v %v", live, ok, err)
 		}

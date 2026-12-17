@@ -88,22 +88,26 @@ describe('reasoningEffort inheritance (POST /api/threads, Personal Agent, CLI)',
         expect(resolvePersonalThreadReasoningEffort({})).toBeUndefined();
     });
 
-    it('forwards dispatch reasoningEffort through PersonalAgent and POST /api/personal/dispatch', async () => {
+    it('forwards dispatch & send reasoningEffort through PersonalAgent and HTTP routes', async () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-personal-effort-'));
         const createdMeta: Array<Record<string, unknown>> = [];
+        const startedTurns: Array<{ threadId: string; reasoningEffort?: string }> = [];
+        let generating = false;
         const host: PersonalHost = {
-            threadExists: id => id === 'main',
+            threadExists: id => id === 'main' || id.startsWith('bg'),
             threadMetadata: () => ({}),
             threadModel: () => 'p:m',
             defaultModel: () => 'p:m',
-            isGenerating: () => false,
+            isGenerating: () => generating,
             postNotice: () => 'n1',
             updateNoticeMeta: () => {},
             createThread: (_title, _model, meta) => {
                 createdMeta.push(meta);
                 return `bg${createdMeta.length}`;
             },
-            startTurn: async () => {},
+            startTurn: async (threadId, _model, _text, _source, _metadata, reasoningEffort) => {
+                startedTurns.push({ threadId, reasoningEffort });
+            },
             messageText: () => '',
             pushPhone: () => {},
             costOf: () => 0,
@@ -125,9 +129,11 @@ describe('reasoningEffort inheritance (POST /api/threads, Personal Agent, CLI)',
         } as unknown as Application;
         registerPersonalRoutes(fakeApp, () => agent);
         const dispatchHandler = postHandlers.get('/api/personal/dispatch');
+        const sendHandler = postHandlers.get('/api/personal/send');
         expect(dispatchHandler).toBeTypeOf('function');
+        expect(sendHandler).toBeTypeOf('function');
 
-        const invoke = async (body: Record<string, unknown>) => {
+        const invoke = async (handler: Handler, body: Record<string, unknown>) => {
             let statusCode = 200;
             let payload: unknown;
             const res = {
@@ -139,22 +145,48 @@ describe('reasoningEffort inheritance (POST /api/threads, Personal Agent, CLI)',
                     payload = v;
                 },
             };
-            await dispatchHandler!({ body }, res);
+            await handler({ body }, res);
             return { statusCode, payload };
         };
 
         try {
-            const r1 = await invoke({ title: 'T1', task: 'Do research', reasoningEffort: 'high' });
+            const r1 = await invoke(dispatchHandler!, { title: 'T1', task: 'Do research', reasoningEffort: 'high' });
             expect(r1.statusCode).toBe(200);
             expect(createdMeta[0]?.reasoningEffort).toBe('high');
+            expect(startedTurns[0]).toEqual({ threadId: 'bg1', reasoningEffort: 'high' });
 
-            const r2 = await invoke({ title: 'T2', task: 'Do more', effort: 'low' });
+            const r2 = await invoke(dispatchHandler!, { title: 'T2', task: 'Do more', effort: 'low' });
             expect(r2.statusCode).toBe(200);
             expect(createdMeta[1]?.reasoningEffort).toBe('low');
+            expect(startedTurns[1]).toEqual({ threadId: 'bg2', reasoningEffort: 'low' });
 
-            const r3 = await invoke({ title: 'T3', task: 'Default effort' });
+            const r3 = await invoke(dispatchHandler!, { title: 'T3', task: 'Default effort' });
             expect(r3.statusCode).toBe(200);
             expect('reasoningEffort' in (createdMeta[2] ?? {})).toBe(false);
+            expect(startedTurns[2]).toEqual({ threadId: 'bg3', reasoningEffort: undefined });
+
+            const rBadDispatch = await invoke(dispatchHandler!, { title: 'Bad', task: 'Oops', effort: 'bogus' });
+            expect(rBadDispatch.statusCode).toBe(400);
+
+            const runId = (r1.payload as { id: string }).id;
+            // Idle follow-up forwards reasoningEffort to startTurn.
+            generating = false;
+            const s1 = await invoke(sendHandler!, { runId, text: 'Go deeper', effort: 'xhigh' });
+            expect(s1.statusCode).toBe(200);
+            expect(s1.payload).toMatchObject({ steered: false });
+            expect(startedTurns.at(-1)).toEqual({ threadId: 'bg1', reasoningEffort: 'xhigh' });
+
+            // Steered send with explicit effort warns and ignores effort for active turn.
+            generating = true;
+            const s2 = await invoke(sendHandler!, { runId, text: 'Mid-turn tweak', reasoningEffort: 'max' });
+            expect(s2.statusCode).toBe(200);
+            expect(s2.payload).toMatchObject({ steered: true, ignored: ['reasoningEffort'] });
+            expect((s2.payload as { warning?: string }).warning).toContain('steered');
+            expect(startedTurns.at(-1)).toEqual({ threadId: 'bg1', reasoningEffort: undefined });
+
+            // Invalid effort on send returns 400.
+            const sBad = await invoke(sendHandler!, { runId, text: 'Bad', effort: 'bogus' });
+            expect(sBad.statusCode).toBe(400);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }
@@ -182,6 +214,43 @@ describe('reasoningEffort inheritance (POST /api/threads, Personal Agent, CLI)',
                     res.end(JSON.stringify({ id: 'run_1', title: body?.title ?? 'Work', threadId: 'th_2' }));
                     return;
                 }
+                if (req.method === 'POST' && url === '/api/personal/send') {
+                    const steered = body?.text === 'steer-me';
+                    res.end(
+                        JSON.stringify({
+                            run: { id: body?.runId ?? 'run_1', title: 'Work', threadId: 'th_2' },
+                            steered,
+                            ...(steered && body?.reasoningEffort
+                                ? {
+                                      ignored: ['reasoningEffort'],
+                                      warning: 'Run is mid-turn (steered); reasoningEffort ignored for the active turn',
+                                  }
+                                : {}),
+                        })
+                    );
+                    return;
+                }
+                if (req.method === 'POST' && url === '/api/lead/send') {
+                    const steered = body?.text === 'steer-me';
+                    res.end(
+                        JSON.stringify({
+                            ok: true,
+                            ...(steered ? { steered: true } : {}),
+                            ...(steered && body?.effort
+                                ? {
+                                      ignored: ['reasoningEffort'],
+                                      warning: 'Thread is mid-turn (steered); reasoningEffort ignored for the active turn',
+                                  }
+                                : {}),
+                        })
+                    );
+                    return;
+                }
+                if (req.method === 'POST' && url === '/api/lead/handoff') {
+                    const to = (body?.to ?? {}) as Record<string, unknown>;
+                    res.end(JSON.stringify({ target: { agent: to.agent ?? 'alma', title: 'Plan', ref: 'alma:th_9' }, child: null }));
+                    return;
+                }
                 res.end(JSON.stringify({}));
             });
             base = await listenLocal(server);
@@ -206,8 +275,8 @@ describe('reasoningEffort inheritance (POST /api/threads, Personal Agent, CLI)',
             expect(calls.at(-1)).toMatchObject({ method: 'POST', url: '/api/threads', body: { title: 'test low', reasoningEffort: 'low' } });
         });
 
-        it('forwards --effort on `alma personal dispatch`', async () => {
-            const env = { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '' };
+        it('forwards --effort on `alma personal dispatch`, `alma personal send`, `alma lead send`, and `alma lead handoff`', async () => {
+            const env = { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: 'th_lead' };
             calls.length = 0;
 
             await run(process.execPath, [almaBin, 'personal', 'dispatch', '--title', 'Job', '--effort', 'xhigh', 'Do work'], { env });
@@ -215,6 +284,37 @@ describe('reasoningEffort inheritance (POST /api/threads, Personal Agent, CLI)',
                 method: 'POST',
                 url: '/api/personal/dispatch',
                 body: { title: 'Job', task: 'Do work', reasoningEffort: 'xhigh' },
+            });
+
+            await run(process.execPath, [almaBin, 'personal', 'send', 'run_1', '--effort', 'high', 'Follow up'], { env });
+            expect(calls.at(-1)).toMatchObject({
+                method: 'POST',
+                url: '/api/personal/send',
+                body: { runId: 'run_1', text: 'Follow up', reasoningEffort: 'high' },
+            });
+
+            const pSteer = await run(process.execPath, [almaBin, 'personal', 'send', 'run_1', '--reasoning-effort', 'max', 'steer-me'], { env });
+            expect(pSteer.stderr).toContain('Run is mid-turn (steered); reasoningEffort ignored for the active turn');
+
+            await run(process.execPath, [almaBin, 'lead', 'send', '#1', '--effort', 'xhigh', 'Check again'], { env });
+            expect(calls.at(-1)).toMatchObject({
+                method: 'POST',
+                url: '/api/lead/send',
+                body: { lead: 'alma:th_lead', child: '#1', text: 'Check again', effort: 'xhigh' },
+            });
+
+            const lSteer = await run(process.execPath, [almaBin, 'lead', 'send', '#1', '--effort', 'high', 'steer-me'], { env });
+            expect(lSteer.stderr).toContain('Thread is mid-turn (steered); reasoningEffort ignored for the active turn');
+
+            await run(process.execPath, [almaBin, 'lead', 'handoff', '--to', 'claude', '--model', 'opus', '--effort', 'high', 'Continue'], { env });
+            expect(calls.at(-1)).toMatchObject({
+                method: 'POST',
+                url: '/api/lead/handoff',
+                body: {
+                    from: 'alma:th_lead',
+                    to: { agent: 'claude', model: 'opus', effort: 'high' },
+                    note: 'Continue',
+                },
             });
         });
     });

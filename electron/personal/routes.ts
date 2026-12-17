@@ -204,10 +204,12 @@ export function registerPersonalRoutes(
     app.post('/api/personal/send', async (req, res) => {
         try {
             const b = req.body ?? {};
+            const reasoningEffort = typeof b.reasoningEffort === 'string' ? b.reasoningEffort : typeof b.effort === 'string' ? b.effort : undefined;
             res.json(
                 await need().send({
                     runId: typeof b.runId === 'string' ? b.runId : '',
                     text: typeof b.text === 'string' ? b.text : '',
+                    reasoningEffort,
                     sourceThreadId: typeof b.sourceThreadId === 'string' ? b.sourceThreadId : undefined,
                     sourceMessageId: typeof b.sourceMessageId === 'string' ? b.sourceMessageId : undefined,
                 })

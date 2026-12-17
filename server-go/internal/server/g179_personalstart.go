@@ -81,7 +81,7 @@ func (s *Server) personalStartTurnGo(h *personal.NodeHost) {
 
 // start is NodeHost.GoStartTurn: ok false, nothing started, asks Node;
 // its error then says why (G375: httpx.DeferBecause, for the wake reason).
-func (p personalStart) start(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) (bool, error) {
+func (p personalStart) start(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object, reasoningEffort string) (bool, error) {
 	if threadID == "" {
 		return false, httpx.DeferBecause("no thread id")
 	}
@@ -112,7 +112,7 @@ func (p personalStart) start(ctx context.Context, threadID, model, text, source 
 	if usable == "" {
 		return false, httpx.DeferBecause("no model")
 	}
-	claim, sent, _ := p.startTurn(threadID, personalTurnFrame(threadID, usable, text, source, meta))
+	claim, sent, _ := p.startTurn(threadID, personalTurnFrame(threadID, usable, text, source, meta, reasoningEffort))
 	if !sent {
 		return false, httpx.DeferBecause("send not taken")
 	}
@@ -129,7 +129,7 @@ func (p personalStart) start(ctx context.Context, threadID, model, text, source 
 
 // personalTurnFrame is the generate_response of generateChatResponse(
 // threadId, model, userTurn(text), {source, userMessageMetadata: metadata}).
-func personalTurnFrame(threadID, model, text, source string, meta *jsonx.Object) []byte {
+func personalTurnFrame(threadID, model, text, source string, meta *jsonx.Object, reasoningEffort string) []byte {
 	part := jsonx.NewObject()
 	part.Set("type", "text")
 	part.Set("text", text)
@@ -145,6 +145,9 @@ func personalTurnFrame(threadID, model, text, source string, meta *jsonx.Object)
 	}
 	if meta != nil {
 		data.Set("userMessageMetadata", meta.Clone())
+	}
+	if reasoningEffort != "" {
+		data.Set("reasoningEffort", reasoningEffort)
 	}
 	frame := jsonx.NewObject()
 	frame.Set("type", "generate_response")

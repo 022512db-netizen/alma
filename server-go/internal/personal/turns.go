@@ -827,6 +827,10 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	if task == "" {
 		return nil, perr(400, "task is required")
 	}
+	effort, err := parsePersonalEffort(in.ReasoningEffort)
+	if err != nil {
+		return nil, err
+	}
 	s := a.settingsLocked()
 	if OverBudget(a.spentTodayLocked(), s.DailyBudgetUsd) {
 		return nil, perr(402, "Daily background budget ($"+budgetText(s.DailyBudgetUsd)+") reached; raise it or wait until tomorrow")
@@ -904,7 +908,7 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	if in.GoalTaskID != "" {
 		pr.Set("goalTaskId", in.GoalTaskID)
 	}
-	threadID, err := host.CreateThread(ctx, title, model, obj("personalRun", pr, "projectId?", in.ProjectID, "reasoningEffort?", in.ReasoningEffort))
+	threadID, err := host.CreateThread(ctx, title, model, obj("personalRun", pr, "projectId?", in.ProjectID, "reasoningEffort?", effort))
 	if err != nil {
 		return nil, err
 	}
@@ -946,15 +950,29 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	if in.RoomThreadID != "" {
 		turnMeta.Set("roomThreadId", in.RoomThreadID)
 	}
-	a.startTurnAsync(threadID, model, text, source0, turnMeta, run, true)
+	a.startTurnAsync(threadID, model, text, source0, turnMeta, run, true, effort)
 	a.changedLocked()
 	return run, nil
 }
 
+// parsePersonalEffort validates an optional reasoningEffort for dispatch / send.
+func parsePersonalEffort(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	switch trimmed {
+	case "off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent":
+		return trimmed, nil
+	default:
+		return "", perr(400, "reasoningEffort must be one of: off, low, medium, high, xhigh, max, ultra, persistent")
+	}
+}
+
 // startTurnAsync is `host.startTurn(...).catch(err => finishRun(run, 'failed', …))`.
-func (a *Agent) startTurnAsync(threadID, model, text, source string, meta, run *jsonx.Object, report bool) {
+func (a *Agent) startTurnAsync(threadID, model, text, source string, meta, run *jsonx.Object, report bool, reasoningEffort string) {
 	go func() {
-		err := a.host.StartTurn(context.Background(), threadID, model, text, source, meta)
+		err := a.host.StartTurn(context.Background(), threadID, model, text, source, meta, reasoningEffort)
 		if err == nil {
 			return
 		}
@@ -1009,7 +1027,7 @@ func (a *Agent) DispatchWhileBusy(ctx context.Context, threadID, text, contextFi
 // SendInput is send()'s input: a message from the main conversation for a
 // run that already has a work thread.
 type SendInput struct {
-	RunID, Text, SourceThreadID, SourceMessageID string
+	RunID, Text, ReasoningEffort, SourceThreadID, SourceMessageID string
 }
 
 func liveRun(r *jsonx.Object) bool {
@@ -1031,6 +1049,10 @@ func (a *Agent) Send(ctx context.Context, in SendInput) (run *jsonx.Object, stee
 	text := jsonx.TrimJS(in.Text)
 	if text == "" {
 		return nil, false, perr(400, "text is required")
+	}
+	effort, err := parsePersonalEffort(in.ReasoningEffort)
+	if err != nil {
+		return nil, false, err
 	}
 	r, threadID, err := a.runToTouchLocked(ctx, in.RunID)
 	if err != nil {
@@ -1085,7 +1107,11 @@ func (a *Agent) Send(ctx context.Context, in SendInput) (run *jsonx.Object, stee
 	}
 	// Handing work to a run keeps the main conversation's word, as a dispatch does.
 	a.turns.lastDispatchAt = a.now()
-	a.startTurnAsync(threadID, model, turn, source, obj("personalRunId", r.Val("id")), r, true)
+	turnEffort := effort
+	if steered {
+		turnEffort = ""
+	}
+	a.startTurnAsync(threadID, model, turn, source, obj("personalRunId", r.Val("id")), r, true, turnEffort)
 	a.changedLocked()
 	return r.Clone(), steered, nil
 }
@@ -1275,7 +1301,7 @@ func (a *Agent) followUpAgainLocked(ctx context.Context, r *jsonx.Object, task s
 	if source == "" {
 		source = "dispatch"
 	}
-	a.startTurnAsync(threadID, model, task, source, obj("personalRunId", r.Val("id")), r, true)
+	a.startTurnAsync(threadID, model, task, source, obj("personalRunId", r.Val("id")), r, true, "")
 	a.changedLocked()
 	return r, nil
 }
@@ -1573,7 +1599,7 @@ func (a *Agent) Inbound(ctx context.Context, m InboundMessage) (*jsonx.Object, *
 			a.mu.Unlock()
 			a.whenIdle(ctx, workThread, 2*time.Second)
 			a.mu.Lock()
-			a.startTurnAsync(workThread, model, strings.Join(lines, "\n"), "routed", obj("personalRunId", run.Val("id")), run, d.Interrupt)
+			a.startTurnAsync(workThread, model, strings.Join(lines, "\n"), "routed", obj("personalRunId", run.Val("id")), run, d.Interrupt, "")
 		} else {
 			d.Action = "notify"
 		}
@@ -1838,7 +1864,7 @@ func (a *Agent) maybeFollowUp(ctx context.Context, data *jsonx.Object) (bool, er
 		return false, nil
 	}
 	log.Printf("[Personal] reply promised work it did not do; following up")
-	return true, a.host.StartTurn(ctx, main, model, FollowupText, FollowupSource, obj("personalNudge", true))
+	return true, a.host.StartTurn(ctx, main, model, FollowupText, FollowupSource, obj("personalNudge", true), "")
 }
 
 func (a *Agent) autoResumeUsageLimitEnabled(ctx context.Context) bool {

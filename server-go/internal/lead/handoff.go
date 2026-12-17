@@ -271,6 +271,20 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if agent == "alma" && computer != nil {
 		return nil, errf(400, "an Alma chat runs on this computer")
 	}
+	effort := trimmed(to.Val("effort"))
+	if effort == "" {
+		effort = trimmed(to.Val("reasoningEffort"))
+	}
+	if effort == "" {
+		effort = trimmed(b.Val("effort"))
+	}
+	if effort == "" {
+		effort = trimmed(b.Val("reasoningEffort"))
+	}
+	herdrEffortArgs, err := resolveLeadEffort(agent, effort)
+	if err != nil {
+		return nil, err
+	}
 	note := ""
 	if n, ok := b.Val("note").(string); ok {
 		note = slice16(jsonx.TrimJS(n), 8000)
@@ -339,12 +353,12 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		if projectID == "" {
 			projectID = d.projectID
 		}
-		threadID, err := s.host().CreateThread(ctx, title, projectID, model, "")
+		threadID, err := s.host().CreateThread(ctx, title, projectID, model, effort)
 		if err != nil {
 			return nil, err
 		}
 		toRef = AlmaRef(threadID)
-		status, body := s.host().SendAlma(ctx, threadID, brief, "", model, "")
+		status, body := s.host().SendAlma(ctx, threadID, brief, "", model, effort)
 		if status >= 400 {
 			return nil, errf(status, "%s", orHTTP(errorOf(body), status))
 		}
@@ -377,8 +391,15 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		if newWorkspace {
 			hb.Set("new_workspace", true)
 		}
+		var args []any
 		if model != "" {
-			hb.Set("args", []any{"--model", model})
+			args = append(args, "--model", model)
+		}
+		for _, ea := range herdrEffortArgs {
+			args = append(args, ea)
+		}
+		if len(args) > 0 {
+			hb.Set("args", args)
 		}
 		pane, err := s.startHerdr(ctx, computer, hb, !sameComputer)
 		if err != nil {

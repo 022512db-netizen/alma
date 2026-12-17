@@ -25,12 +25,12 @@ in Alma, `$HERDR_PANE_ID` / `$HC_TERMINAL_ID` in herdr).
 | `alma lead start [--goal "…"]` | This conversation leads. |
 | `alma lead spawn [--agent alma\|claude\|codex\|pi\|omp\|amp\|opencode\|devin\|agy\|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |
 | `alma lead wait [#n …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |
-| `alma lead send #n "<text>"` | A follow-up or a correction. |
+| `alma lead send #n [--effort E] "<text>"` | A follow-up or a correction (`--effort` applies to idle Alma threads). |
 | `alma lead read #n [--limit 40]` | The thread's conversation, when its last reply is not enough. |
 | `alma lead status` | Every thread and its state. |
 | `alma lead archive #n` | Hide a thread that is finished with. |
 | `alma lead attach <ref>` | An existing conversation (`alma:<id>`, `herdr:<pane>`) joins this lead. |
-| `alma lead handoff --to claude [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] "<what to do next>"` | Continue this conversation in another agent: it starts with a summary of this one. |
+| `alma lead handoff --to claude [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] "<what to do next>"` | Continue this conversation in another agent: it starts with a summary of this one. |
 | `alma herdr computers` | The user's other computers, for `--computer`. |
 
 ## How to lead

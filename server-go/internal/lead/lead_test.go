@@ -177,9 +177,10 @@ type fake struct {
 	mu           sync.Mutex
 	threads      map[string]*fakeThread
 	panes        []Pane
-	sent         []sentAlma
-	sentEfforts  []string
-	leadTurns    []sentAlma
+	sent            []sentAlma
+	sentEfforts     []string
+	nextSendSteered bool
+	leadTurns       []sentAlma
 	notices      []sentAlma
 	herdrStarts  []*jsonx.Object
 	sentRemote   []*jsonx.Object
@@ -224,6 +225,10 @@ func (f *fake) SendAlma(_ context.Context, id, text, from, _, effort string) (in
 	t.messages = append(t.messages, Message{Role: "user", Text: text})
 	o := jsonx.NewObject()
 	o.Set("ok", true)
+	if f.nextSendSteered {
+		f.nextSendSteered = false
+		o.Set("steered", true)
+	}
 	return 202, o
 }
 
@@ -1930,5 +1935,167 @@ func TestSpawnCodingAgentEffortForwardingAndValidation(t *testing.T) {
 	badLevel.Set("brief", "x")
 	if _, err := svc.Spawn(ctx, badLevel); err == nil || !strings.Contains(err.Error(), "effort for codex is") {
 		t.Fatalf("expected unsupported level error, got %v", err)
+	}
+}
+
+func TestLeadSendAndHandoffEffort(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake()
+	f.threads["lead1"] = &fakeThread{
+		title:     "Lead",
+		projectID: "p1",
+		cwd:       "/code/app",
+		state:     "idle",
+		messages:  []Message{{Role: "user", Text: "Plan it"}},
+	}
+	svc := New(Options{File: filepath.Join(dir, "leads.json"), Host: f, Tick: time.Hour, NoHooks: true, Sleep: noSleep})
+	defer svc.Stop()
+	ctx := context.Background()
+
+	st := jsonx.NewObject()
+	st.Set("ref", "alma:lead1")
+	if _, err := svc.StartLead(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+
+	sp := jsonx.NewObject()
+	sp.Set("lead", "alma:lead1")
+	sp.Set("title", "Alma Child")
+	sp.Set("brief", "do it")
+	sp.Set("effort", "low")
+	child, err := svc.Spawn(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	childRef, _ := child.Val("ref").(string)
+
+	// Explicit effort on Send overrides child default.
+	sd1 := jsonx.NewObject()
+	sd1.Set("lead", "alma:lead1")
+	sd1.Set("child", childRef)
+	sd1.Set("text", "dig deeper")
+	sd1.Set("effort", "xhigh")
+	if _, err := svc.Send(ctx, sd1); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sentEfforts[len(f.sentEfforts)-1]; got != "xhigh" {
+		t.Fatalf("send effort = %q, want xhigh", got)
+	}
+
+	// reasoningEffort alias works too.
+	sd2 := jsonx.NewObject()
+	sd2.Set("lead", "alma:lead1")
+	sd2.Set("child", childRef)
+	sd2.Set("text", "max it")
+	sd2.Set("reasoningEffort", "max")
+	if _, err := svc.Send(ctx, sd2); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sentEfforts[len(f.sentEfforts)-1]; got != "max" {
+		t.Fatalf("send reasoningEffort alias = %q, want max", got)
+	}
+
+	// Steered send with explicit effort returns ignored + warning; without explicit effort stays clean.
+	f.nextSendSteered = true
+	sdWarn := jsonx.NewObject()
+	sdWarn.Set("lead", "alma:lead1")
+	sdWarn.Set("child", childRef)
+	sdWarn.Set("text", "mid")
+	sdWarn.Set("effort", "high")
+	outWarn, err := svc.Send(ctx, sdWarn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outWarn.Val("steered") != true || !strings.Contains(jsonx.ToString(outWarn.Val("warning")), "steered") {
+		t.Fatalf("expected steered warning, got %s", jsonx.MarshalString(outWarn))
+	}
+	f.nextSendSteered = true
+	sdPlain := jsonx.NewObject()
+	sdPlain.Set("lead", "alma:lead1")
+	sdPlain.Set("child", childRef)
+	sdPlain.Set("text", "mid2")
+	outPlain, err := svc.Send(ctx, sdPlain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outPlain.Val("steered") != true || outPlain.Has("warning") {
+		t.Fatalf("plain steered send should not warn: %s", jsonx.MarshalString(outPlain))
+	}
+
+	// Invalid effort on Alma child returns 400.
+	sdBad := jsonx.NewObject()
+	sdBad.Set("lead", "alma:lead1")
+	sdBad.Set("child", childRef)
+	sdBad.Set("text", "oops")
+	sdBad.Set("effort", "bogus")
+	if _, err := svc.Send(ctx, sdBad); err == nil || !strings.Contains(err.Error(), "effort is") {
+		t.Fatalf("expected invalid effort error, got %v", err)
+	}
+
+	// Explicit effort on existing coding-agent child returns 400.
+	spCodex := jsonx.NewObject()
+	spCodex.Set("lead", "alma:lead1")
+	spCodex.Set("agent", "codex")
+	spCodex.Set("title", "Codex Child")
+	spCodex.Set("brief", "code")
+	codexChild, err := svc.Spawn(ctx, spCodex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdCodex := jsonx.NewObject()
+	sdCodex.Set("lead", "alma:lead1")
+	sdCodex.Set("child", codexChild.Val("ref"))
+	sdCodex.Set("text", "more")
+	sdCodex.Set("effort", "high")
+	if _, err := svc.Send(ctx, sdCodex); err == nil || !strings.Contains(err.Error(), "--effort cannot be changed on an existing codex chat") {
+		t.Fatalf("expected coding-agent send effort error, got %v", err)
+	}
+
+	// Handoff to Alma persists & sends effort.
+	hoAlma := jsonx.NewObject()
+	hoAlma.Set("from", "alma:lead1")
+	toAlma := jsonx.NewObject()
+	toAlma.Set("agent", "alma")
+	toAlma.Set("effort", "xhigh")
+	hoAlma.Set("to", toAlma)
+	hoAlma.Set("note", "continue")
+	hoOut, err := svc.Handoff(ctx, hoAlma)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetObj, _ := hoOut.Val("target").(*jsonx.Object)
+	openObj, _ := targetObj.Val("open").(*jsonx.Object)
+	hoTid, _ := openObj.Val("threadId").(string)
+	if f.threads[hoTid].effort != "xhigh" || f.sentEfforts[len(f.sentEfforts)-1] != "xhigh" {
+		t.Fatalf("handoff alma effort: thread=%q sent=%q", f.threads[hoTid].effort, f.sentEfforts[len(f.sentEfforts)-1])
+	}
+
+	// Handoff to coding agent forwards native effort args alongside --model.
+	hoClaude := jsonx.NewObject()
+	hoClaude.Set("from", "alma:lead1")
+	toClaude := jsonx.NewObject()
+	toClaude.Set("agent", "claude")
+	toClaude.Set("model", "opus")
+	toClaude.Set("effort", "high")
+	hoClaude.Set("to", toClaude)
+	hoClaude.Set("note", "go")
+	if _, err := svc.Handoff(ctx, hoClaude); err != nil {
+		t.Fatal(err)
+	}
+	last := f.herdrStarts[len(f.herdrStarts)-1]
+	if got := jsonx.MarshalString(last.Val("args")); got != `["--model","opus","--effort","high"]` {
+		t.Fatalf("handoff claude args = %s", got)
+	}
+
+	// Handoff rejects unsupported coding-agent effort / invalid level.
+	hoBad := jsonx.NewObject()
+	hoBad.Set("from", "alma:lead1")
+	toBad := jsonx.NewObject()
+	toBad.Set("agent", "codex")
+	toBad.Set("effort", "max")
+	hoBad.Set("to", toBad)
+	hoBad.Set("note", "go")
+	if _, err := svc.Handoff(ctx, hoBad); err == nil || !strings.Contains(err.Error(), "effort for codex is") {
+		t.Fatalf("expected handoff invalid effort error, got %v", err)
 	}
 }

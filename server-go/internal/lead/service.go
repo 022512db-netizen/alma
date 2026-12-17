@@ -85,6 +85,26 @@ var herdrAgentEfforts = map[string]herdrEffortSpec{
 
 const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok"
 
+func resolveLeadEffort(agent, effort string) ([]string, error) {
+	if effort == "" {
+		return nil, nil
+	}
+	if agent == "alma" {
+		if !isEffort(effort) {
+			return nil, errf(400, "effort is %s", strings.Join(Efforts, ", "))
+		}
+		return nil, nil
+	}
+	spec, ok := herdrAgentEfforts[agent]
+	if !ok {
+		return nil, errf(400, "--effort is not supported for --agent %s (supported: %s)", agent, herdrEffortSupportedList)
+	}
+	if !containsStr(spec.efforts, effort) {
+		return nil, errf(400, "effort for %s is %s", agent, strings.Join(spec.efforts, ", "))
+	}
+	return spec.args(effort), nil
+}
+
 func containsStr(list []string, target string) bool {
 	for _, x := range list {
 		if x == target {
@@ -1475,22 +1495,12 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	s.mu.Unlock()
 	model := trimmed(b.Val("model"))
 	effort := trimmed(b.Val("effort"))
-	var herdrEffortArgs []string
-	if effort != "" {
-		if agent == "alma" {
-			if !isEffort(effort) {
-				return nil, errf(400, "effort is %s", strings.Join(Efforts, ", "))
-			}
-		} else {
-			spec, ok := herdrAgentEfforts[agent]
-			if !ok {
-				return nil, errf(400, "--effort is not supported for --agent %s (supported: %s)", agent, herdrEffortSupportedList)
-			}
-			if !containsStr(spec.efforts, effort) {
-				return nil, errf(400, "effort for %s is %s", agent, strings.Join(spec.efforts, ", "))
-			}
-			herdrEffortArgs = spec.args(effort)
-		}
+	if effort == "" {
+		effort = trimmed(b.Val("reasoningEffort"))
+	}
+	herdrEffortArgs, err := resolveLeadEffort(agent, effort)
+	if err != nil {
+		return nil, err
 	}
 	if agent == "alma" {
 		explicitProject := trimmed(b.Val("projectId"))
@@ -1698,6 +1708,10 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 	if text == "" {
 		return nil, errf(400, "text required")
 	}
+	explicitEffort := trimmed(b.Val("effort"))
+	if explicitEffort == "" {
+		explicitEffort = trimmed(b.Val("reasoningEffort"))
+	}
 	s.mu.Lock()
 	l, err := s.leadFor(b, "child")
 	if err != nil {
@@ -1710,11 +1724,22 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		return nil, err
 	}
 	p, leadP := ParseRef(c.Ref), ParseRef(l.Ref)
-	c.ReportedState = ""
-	s.mu.Unlock()
 	if p == nil {
+		s.mu.Unlock()
 		return nil, errf(400, "child must be alma:<threadId>, herdr:<pane> or herdr:<computerId>/<pane>")
 	}
+	if p.Kind == "alma" {
+		if explicitEffort != "" && !isEffort(explicitEffort) {
+			s.mu.Unlock()
+			return nil, errf(400, "effort is %s", strings.Join(Efforts, ", "))
+		}
+	} else if explicitEffort != "" {
+		agentName := c.Agent
+		s.mu.Unlock()
+		return nil, errf(400, "--effort cannot be changed on an existing %s chat; pass --effort on alma lead spawn / alma lead handoff or use the agent's own command", agentName)
+	}
+	c.ReportedState = ""
+	s.mu.Unlock()
 	working := func() {
 		lv := s.live[c.Ref]
 		next := &liveRec{State: "working", Updated: s.now()}
@@ -1728,11 +1753,12 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		if leadP != nil && leadP.Kind == "alma" && !c.Isolated {
 			from = leadP.ThreadID
 		}
-		// The child's own effort: not the lead's, which the inherited tool
-		// settings carry.
-		effort := ""
-		if t := s.host().Thread(ctx, p.ThreadID); t != nil {
-			effort = t.Effort
+		// Explicit --effort overrides for this turn; otherwise preserve the child's own effort.
+		effort := explicitEffort
+		if effort == "" {
+			if t := s.host().Thread(ctx, p.ThreadID); t != nil {
+				effort = t.Effort
+			}
 		}
 		status, body := s.host().SendAlma(ctx, p.ThreadID, text, from, "", effort)
 		if status >= 400 {
@@ -1748,6 +1774,18 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		out.Set("ok", true)
 		if o, ok := body.(*jsonx.Object); ok && jsonx.Truthy(o.Val("steered")) {
 			out.Set("steered", true)
+			if explicitEffort != "" {
+				if ig, ok := o.Val("ignored").([]any); ok && len(ig) > 0 {
+					out.Set("ignored", ig)
+				} else {
+					out.Set("ignored", []any{"reasoningEffort"})
+				}
+				if w, ok := o.Val("warning").(string); ok && w != "" {
+					out.Set("warning", w)
+				} else {
+					out.Set("warning", "Thread is mid-turn (steered); reasoningEffort ignored for the active turn")
+				}
+			}
 		}
 		return out, nil
 	}

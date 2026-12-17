@@ -108,6 +108,7 @@ function fakeHost() {
     const sentRemote: unknown[] = [];
     let nextId = 1;
     let leadBusy = false;
+    let nextSendSteered = false;
     const host: LeadHost = {
         thread: id => {
             const t = threads.get(id);
@@ -132,7 +133,9 @@ function fakeHost() {
             const t = threads.get(threadId)!;
             t.state = 'running';
             t.messages.push({ role: 'user', text });
-            return { status: 202, body: { ok: true } };
+            const steered = nextSendSteered;
+            nextSendSteered = false;
+            return { status: 202, body: { ok: true, ...(steered ? { steered: true } : {}) } };
         },
         almaStatus: id => {
             const t = threads.get(id);
@@ -207,6 +210,7 @@ function fakeHost() {
         herdrStarts,
         sentRemote,
         setLeadBusy: (b: boolean) => (leadBusy = b),
+        setNextSendSteered: (v: boolean) => (nextSendSteered = v),
     };
 }
 
@@ -373,6 +377,51 @@ describe('LeadService', () => {
         await expect(svc.spawn({ lead: 'alma:lead1', agent: 'opencode', effort: 'high', title: 'Bad1', brief: 'b' })).rejects.toThrow(/--effort is not supported for --agent opencode/);
         // Unsupported effort level for an agent rejects explicitly.
         await expect(svc.spawn({ lead: 'alma:lead1', agent: 'codex', effort: 'max', title: 'Bad2', brief: 'b' })).rejects.toThrow(/effort for codex is/);
+    });
+
+    it('supports --effort / reasoningEffort on lead send and lead handoff (Discord: youngw)', async () => {
+        const { f, svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        const almaChild = await svc.spawn({ lead: 'alma:lead1', title: 'A', brief: 'a', effort: 'low' });
+        // Explicit effort overrides child default for this follow-up turn.
+        const r1 = await svc.send({ lead: 'alma:lead1', child: `#${almaChild.n}`, text: 'deeper', effort: 'xhigh' });
+        expect(r1).toEqual({ ok: true });
+        expect(f.sentEfforts.at(-1)).toBe('xhigh');
+        // reasoningEffort alias works too.
+        await svc.send({ lead: 'alma:lead1', child: `#${almaChild.n}`, text: 'even deeper', reasoningEffort: 'max' });
+        expect(f.sentEfforts.at(-1)).toBe('max');
+        // Steered send with explicit effort returns ignored + warning; without explicit effort stays clean.
+        f.setNextSendSteered(true);
+        const rSteerWarn = await svc.send({ lead: 'alma:lead1', child: `#${almaChild.n}`, text: 'mid', effort: 'high' });
+        expect(rSteerWarn).toMatchObject({ ok: true, steered: true, ignored: ['reasoningEffort'] });
+        expect(rSteerWarn.warning).toContain('steered');
+        f.setNextSendSteered(true);
+        const rSteerPlain = await svc.send({ lead: 'alma:lead1', child: `#${almaChild.n}`, text: 'mid2' });
+        expect(rSteerPlain).toEqual({ ok: true, steered: true });
+        // Invalid effort on Alma child rejects with 400.
+        await expect(svc.send({ lead: 'alma:lead1', child: `#${almaChild.n}`, text: 'bad', effort: 'bogus' })).rejects.toThrow(/effort is/);
+        // Passing --effort to an existing coding-agent child rejects explicitly instead of silently ignoring.
+        const codexChild = await svc.spawn({ lead: 'alma:lead1', agent: 'codex', title: 'X', brief: 'x' });
+        await expect(svc.send({ lead: 'alma:lead1', child: `#${codexChild.n}`, text: 'more', effort: 'high' })).rejects.toThrow(
+            /--effort cannot be changed on an existing codex chat/
+        );
+
+        // Handoff to Alma sets thread effort & first turn effort.
+        f.threads.get('lead1')!.messages.push({ role: 'user', text: 'Plan it' });
+        const hoAlma = await svc.handoff({ from: 'alma:lead1', to: { agent: 'alma', effort: 'xhigh' }, note: 'continue' });
+        const hoThreadId = hoAlma.target.open.threadId!;
+        expect(f.threads.get(hoThreadId)!.effort).toBe('xhigh');
+        expect(f.sentEfforts.at(-1)).toBe('xhigh');
+
+        // Handoff to coding agents forwards native effort args alongside --model.
+        await svc.handoff({ from: 'alma:lead1', to: { agent: 'claude', model: 'opus', effort: 'high' }, note: 'go' });
+        expect(f.herdrStarts.at(-1)?.args).toEqual(['--model', 'opus', '--effort', 'high']);
+        await svc.handoff({ from: 'alma:lead1', to: { agent: 'codex', reasoningEffort: 'xhigh' }, note: 'go' });
+        expect(f.herdrStarts.at(-1)?.args).toEqual(['-c', 'model_reasoning_effort=xhigh']);
+        await expect(svc.handoff({ from: 'alma:lead1', to: { agent: 'opencode', effort: 'high' }, note: 'go' })).rejects.toThrow(
+            /--effort is not supported for --agent opencode/
+        );
+        await expect(svc.handoff({ from: 'alma:lead1', to: { agent: 'codex', effort: 'max' }, note: 'go' })).rejects.toThrow(/effort for codex is/);
     });
 
     it('spawns coding agents here and on another computer', async () => {

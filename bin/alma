@@ -1088,7 +1088,7 @@ Usage:
       [--nudge-after MIN] [--max-nudges N]   Check on it after MIN minutes still (default 30, at least 5), at most N times (0: never)
 
   alma lead start|spawn|wait|send    Lead: this conversation directs threads (Alma chats, coding agents, other computers). See: alma lead help
-  alma lead handoff --to AGENT       Continue this conversation in another agent or on another computer
+  alma lead handoff --to AGENT [--model M] [--effort E]   Continue this conversation in another agent or on another computer
   alma legion init|status|deploy|debrief   Legion: a standing roster of agents with ranks, squads per project; deploy one on a task. See: alma legion help
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
@@ -1111,7 +1111,7 @@ Usage:
   alma board item <card>               Add a card to the board's project: as its issue, or as a draft (Gitea: issues only)
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] [--model provider:model] [--effort e] <task>   Hand a big job to its own work thread (on that model; the default model is left as it is); its conclusion comes back here
-  alma personal send <id> <message>    Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
+  alma personal send <id> [--effort E] <message>   Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
   alma personal stop <id> | --all      Stop a background run, or every running one; nothing from it is posted
   alma personal progress <line>        Inside a dispatched run: report a milestone to the main conversation
   alma personal runs [--kind K] [-n N] Background runs (routines, dispatched work, routed messages)
@@ -7475,13 +7475,14 @@ Without --squad: the squad for this folder, or the only one.`;
                                                   (no personal memory, user profile, project context, activity, or time clues).
                                                   An Alma chat thinks at the lead chat's reasoning effort unless --effort says otherwise;
                                                   coding agents forward --effort via their native flag when supported (claude, codex, pi, omp, agy, grok)
-  send <thread> ("<text>" | --file <path|->)      a follow-up to a thread
+  send <thread> [--effort off|low|medium|high|xhigh|max|ultra|persistent] ("<text>" | --file <path|->)
+                                                  a follow-up to a thread (--effort applies to idle Alma threads)
   wait [<thread>…] [--any] [--timeout 9m]         until threads stop (default: all that are running)
   status [--json]                                 every thread and its state
   read <thread> [--limit 20]                      a thread's latest messages
   attach <ref>                                    an existing conversation joins this lead
   archive <thread> | unarchive <thread>
-  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] ["<note>"]
+  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] ["<note>"]
                                                   continue this conversation in another agent
   all                                             every lead
 <thread> is #n, or a ref: alma:<threadId>, herdr:<pane>, herdr:<computerId>/<pane>.
@@ -7581,7 +7582,7 @@ Without --squad: the squad for this folder, or the only one.`;
             const newWorkspace = has('--new-workspace');
             const projectId = flag('--project');
             const model = flag('--model');
-            const effort = flag('--effort');
+            const effort = flag('--effort') ?? flag('--reasoning-effort');
             const isolated = has('--isolated');
             const file = bodyText();
             const title = rest.shift();
@@ -7595,13 +7596,15 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         if (sub === 'send') {
+            const effort = flag('--effort') ?? flag('--reasoning-effort');
             const child = rest.shift();
             const text = bodyText() ?? rest.join(' ');
             if (!child || !text.trim()) {
-                console.error('Usage: alma lead send <thread> ("<text>" | --file <path|->)');
+                console.error('Usage: alma lead send <thread> [--effort off|low|medium|high|xhigh|max|ultra|persistent] ("<text>" | --file <path|->)');
                 process.exit(1);
             }
-            const o = await call('POST', '/api/lead/send', { lead, child, text });
+            const o = await call('POST', '/api/lead/send', { lead, child, text, ...(effort ? { effort } : {}) });
+            if (o.warning) console.error(`⚠️ ${o.warning}`);
             console.log(o.steered ? `Sent to ${child} (it was mid-turn: it reads this now).` : `Sent to ${child}.`);
             return;
         }
@@ -7674,8 +7677,21 @@ Without --squad: the squad for this folder, or the only one.`;
             const workspace = flag('--workspace');
             const newWorkspace = has('--new-workspace');
             const model = flag('--model');
+            const effort = flag('--effort') ?? flag('--reasoning-effort');
             const note = bodyText() ?? rest.join(' ');
-            const o = await call('POST', '/api/lead/handoff', { from, to: { agent, computer, cwd: cwd ? _path.resolve(cwd) : cwd, workspace, ...(newWorkspace ? { newWorkspace: true } : {}), model }, note });
+            const o = await call('POST', '/api/lead/handoff', {
+                from,
+                to: {
+                    agent,
+                    computer,
+                    cwd: cwd ? _path.resolve(cwd) : cwd,
+                    workspace,
+                    ...(newWorkspace ? { newWorkspace: true } : {}),
+                    model,
+                    ...(effort ? { effort } : {}),
+                },
+                note,
+            });
             console.log(`Handed off to ${label(o.target)}: ${o.target.title} (${o.target.ref})`);
             return;
         }
@@ -9530,18 +9546,21 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         if (sub === 'send') {
+            const reasoningEffort = flag('--reasoning-effort') ?? flag('--effort');
             const runId = rest.shift();
             const text = rest.join(' ').trim();
             if (!runId || !text) {
-                console.error('Usage: alma personal send <run id> "<message>"   (alma personal runs lists the ids)');
+                console.error('Usage: alma personal send <run id> [--effort off|low|medium|high|xhigh|max|ultra|persistent] "<message>"   (alma personal runs lists the ids)');
                 process.exit(1);
             }
-            const { run, steered } = await api('POST', '/api/personal/send', {
+            const { run, steered, warning } = await api('POST', '/api/personal/send', {
                 runId,
                 text,
+                ...(reasoningEffort ? { reasoningEffort } : {}),
                 sourceThreadId: process.env.ALMA_THREAD_ID || undefined,
                 sourceMessageId: process.env.ALMA_MESSAGE_ID || undefined,
             });
+            if (warning) console.error(`⚠️ ${warning}`);
             console.log(
                 steered
                     ? `Sent to "${run.title}" (run ${run.id}); it is still working and takes this in now. Its conclusion comes to the main conversation as before.`

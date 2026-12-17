@@ -69,7 +69,7 @@ func TestG179PersonalStartTurn(t *testing.T) {
 	g.busyFor = 3
 	meta := jsonx.NewObject()
 	meta.Set("personalRunId", "r1")
-	ok, err := g.p.start(ctx, "t1", "openai:gpt", "do it", "dispatch", meta)
+	ok, err := g.p.start(ctx, "t1", "openai:gpt", "do it", "dispatch", meta, "")
 	if !ok || err != nil {
 		t.Fatalf("start: %v %v", ok, err)
 	}
@@ -81,10 +81,19 @@ func TestG179PersonalStartTurn(t *testing.T) {
 		t.Errorf("waited %d polls, want 4 (until the turn ended)", g.sleeps)
 	}
 
+	// Explicit reasoningEffort is forwarded in generate_response data.
+	g = newG179Start(t)
+	if ok, err := g.p.start(ctx, "t1", "openai:gpt", "deep", "dispatch", nil, "xhigh"); !ok || err != nil {
+		t.Fatalf("start with effort: %v %v", ok, err)
+	}
+	if wantEffort := `{"type":"generate_response","data":{"threadId":"t1","model":"openai:gpt","userMessage":{"role":"user","parts":[{"type":"text","text":"deep"}]},"source":"dispatch","reasoningEffort":"xhigh"}}`; len(g.frames) != 1 || g.frames[0] != wantEffort {
+		t.Errorf("effort frame = %s, want %s", g.frames, wantEffort)
+	}
+
 	// The picked model goes out; no metadata, no source: neither is sent.
 	g = newG179Start(t)
 	g.picked = "anthropic:claude"
-	if ok, _ := g.p.start(ctx, "t1", "gone:model", "x", "", nil); !ok {
+	if ok, _ := g.p.start(ctx, "t1", "gone:model", "x", "", nil, ""); !ok {
 		t.Fatal("not started")
 	}
 	if want := `{"type":"generate_response","data":{"threadId":"t1","model":"anthropic:claude","userMessage":{"role":"user","parts":[{"type":"text","text":"x"}]}}}`; g.frames[0] != want {
@@ -94,7 +103,7 @@ func TestG179PersonalStartTurn(t *testing.T) {
 	// No pick (null): the given model, as `|| model`.
 	g = newG179Start(t)
 	g.picked, g.pickOK = "", true
-	if ok, _ := g.p.start(ctx, "t1", "openai:gpt", "x", "routed", nil); !ok || len(g.frames) != 1 {
+	if ok, _ := g.p.start(ctx, "t1", "openai:gpt", "x", "routed", nil, ""); !ok || len(g.frames) != 1 {
 		t.Fatal("not started with the given model")
 	}
 
@@ -103,7 +112,7 @@ func TestG179PersonalStartTurn(t *testing.T) {
 	g.busyFor = 1 << 30
 	cctx, cancel := context.WithCancel(ctx)
 	g.p.sleep = func(time.Duration) { g.sleeps++; cancel() }
-	if ok, err := g.p.start(cctx, "t1", "m", "x", "dispatch", nil); !ok || err != nil || g.sleeps != 1 {
+	if ok, err := g.p.start(cctx, "t1", "m", "x", "dispatch", nil, ""); !ok || err != nil || g.sleeps != 1 {
 		t.Errorf("cancelled wait: %v %v %d", ok, err, g.sleeps)
 	}
 }
@@ -125,7 +134,7 @@ func TestG179PersonalStartTurnNode(t *testing.T) {
 		if name == "no model at all" {
 			model = ""
 		}
-		ok, err := g.p.start(ctx, "t1", model, "x", "dispatch", nil)
+		ok, err := g.p.start(ctx, "t1", model, "x", "dispatch", nil, "")
 		if ok || httpx.DeferWhy(err) == "" { // G375: it says why
 			t.Errorf("%s: %v %v", name, ok, err)
 		}
@@ -133,7 +142,7 @@ func TestG179PersonalStartTurnNode(t *testing.T) {
 			t.Errorf("%s: sent %v", name, g.frames)
 		}
 	}
-	if ok, _ := newG179Start(t).p.start(ctx, "", "m", "x", "dispatch", nil); ok {
+	if ok, _ := newG179Start(t).p.start(ctx, "", "m", "x", "dispatch", nil, ""); ok {
 		t.Error("no thread: started")
 	}
 }
@@ -147,17 +156,17 @@ func TestG179NodeHostStartTurn(t *testing.T) {
 		return nil, nil
 	}}
 	goOK, goErr := true, error(nil)
-	h.GoStartTurn = func(context.Context, string, string, string, string, *jsonx.Object) (bool, error) { return goOK, goErr }
+	h.GoStartTurn = func(context.Context, string, string, string, string, *jsonx.Object, string) (bool, error) { return goOK, goErr }
 	ctx := context.Background()
-	if err := h.StartTurn(ctx, "t", "m", "x", "dispatch", nil); err != nil || asked != 0 {
+	if err := h.StartTurn(ctx, "t", "m", "x", "dispatch", nil, ""); err != nil || asked != 0 {
 		t.Fatalf("Go start: %v, Node asked %d", err, asked)
 	}
 	goErr = errors.New("boom")
-	if err := h.StartTurn(ctx, "t", "m", "x", "dispatch", nil); err == nil || asked != 0 {
+	if err := h.StartTurn(ctx, "t", "m", "x", "dispatch", nil, ""); err == nil || asked != 0 {
 		t.Fatalf("Go start error: %v, Node asked %d", err, asked)
 	}
 	goOK, goErr = false, nil
-	if err := h.StartTurn(ctx, "t", "m", "x", "dispatch", nil); err != nil || asked != 1 {
+	if err := h.StartTurn(ctx, "t", "m", "x", "dispatch", nil, ""); err != nil || asked != 1 {
 		t.Fatalf("Node start: %v, Node asked %d", err, asked)
 	}
 

@@ -417,16 +417,26 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, b []byte, over bo
 	if err != nil {
 		return fail(w, r, err)
 	}
+	effort := strField(in, "reasoningEffort")
+	if effort == "" {
+		effort = strField(in, "effort")
+	}
 	run, steered, err := a.Send(r.Context(), SendInput{
 		RunID:           strField(in, "runId"),
 		Text:            strField(in, "text"),
+		ReasoningEffort: effort,
 		SourceThreadID:  strField(in, "sourceThreadId"),
 		SourceMessageID: strField(in, "sourceMessageId"),
 	})
 	if err != nil {
 		return fail(w, r, err)
 	}
-	httpx.JSON(w, r, 200, obj("run", run, "steered", steered))
+	out := obj("run", run, "steered", steered)
+	if steered && strings.TrimSpace(effort) != "" {
+		out.Set("ignored", []any{"reasoningEffort"})
+		out.Set("warning", "Run is mid-turn (steered); reasoningEffort ignored for the active turn")
+	}
+	httpx.JSON(w, r, 200, out)
 	return nil
 }
 

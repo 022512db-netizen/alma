@@ -25,6 +25,7 @@ import type { PersonalAgentApi } from './goBridge';
 import { DONE_MEANS, stopBrief, type HerdrTaskStop } from '../herdr/watch';
 import type { ChatMessageReplyTo } from '../database-schema';
 import { routineReplyTo, type ReplyTargetOptions } from './replyTarget';
+import { VALID_REASONING_EFFORTS, normalizeReasoningEffort } from './reasoningEffort';
 import { isQuietRunReply } from '../services/heartbeatReply';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -254,7 +255,14 @@ export interface PersonalHost {
     updateNoticeMeta(messageId: string, meta: PersonalNoticeMeta): void;
     createThread(title: string, model: string, metadata: Record<string, unknown>): string;
     /** Start a turn (or fold into the running one). */
-    startTurn(threadId: string, model: string, text: string, source: string, metadata?: Record<string, unknown>): Promise<void>;
+    startTurn(
+        threadId: string,
+        model: string,
+        text: string,
+        source: string,
+        metadata?: Record<string, unknown>,
+        reasoningEffort?: string
+    ): Promise<void>;
     messageText(messageId: string): string | null;
     /** Whether the stored reply ended through AttemptCompletion with a result. */
     endedOnCompletion?(messageId: string): boolean;
@@ -1075,6 +1083,7 @@ export class PersonalAgent implements PersonalAgentApi {
         if (overBudget(this.spentToday(), s.dailyBudgetUsd)) {
             throw new PersonalError(402, `Daily background budget ($${s.dailyBudgetUsd?.toFixed(2)}) reached; raise it or wait until tomorrow`);
         }
+        const reasoningEffort = parsePersonalEffort(input.reasoningEffort);
         const title = clip((input.title ?? '').trim() || conclusionOf(task, 60) || 'Work', 80);
         const model = input.model || (s.threadId ? host.threadModel(s.threadId) : null) || host.defaultModel();
         if (!model) throw new PersonalError(400, 'No model configured');
@@ -1105,7 +1114,7 @@ export class PersonalAgent implements PersonalAgentApi {
                 ...(input.followUp && input.herdr ? { herdrFollowUp: true } : {}),
             },
             ...(input.projectId ? { projectId: input.projectId } : {}),
-            ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+            ...(reasoningEffort ? { reasoningEffort } : {}),
         });
         run.threadId = threadId;
         // An explicit dispatch carries only its task. The conversation it came
@@ -1137,7 +1146,7 @@ export class PersonalAgent implements PersonalAgentApi {
               ].join('\n');
         // The main conversation keeping its word by handing the work off.
         if (!input.busy) this.lastDispatchAt = Date.now();
-        host.startTurn(threadId, model, text, 'dispatch', { personalRunId: run.id }).catch(err => {
+        host.startTurn(threadId, model, text, 'dispatch', { personalRunId: run.id }, reasoningEffort).catch(err => {
             if (run.stopped) return;
             this.finishRun(run, 'failed', undefined, err instanceof Error ? err.message : String(err), true);
         });
@@ -1164,10 +1173,17 @@ export class PersonalAgent implements PersonalAgentApi {
      * follow-up turn there and is tracked again, so its conclusion comes back as
      * a dispatch's does. It never makes a new run: one job keeps one thread.
      */
-    async send(input: { runId: string; text: string; sourceThreadId?: string; sourceMessageId?: string }): Promise<{ run: BackgroundRun; steered: boolean }> {
+    async send(input: {
+        runId: string;
+        text: string;
+        reasoningEffort?: string;
+        sourceThreadId?: string;
+        sourceMessageId?: string;
+    }): Promise<{ run: BackgroundRun; steered: boolean; ignored?: string[]; warning?: string }> {
         const host = this.need();
         const text = (input.text ?? '').trim();
         if (!text) throw new PersonalError(400, 'text is required');
+        const reasoningEffort = parsePersonalEffort(input.reasoningEffort);
         const run = this.runToTouch(input.runId);
         const threadId = run.threadId;
         if (!threadId || !host.threadExists(threadId)) throw new PersonalError(409, `Run ${run.id} has no work thread left to send to`);
@@ -1206,11 +1222,19 @@ export class PersonalAgent implements PersonalAgentApi {
             : `${text}\n\n${systemReminder("Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.")}`;
         // Handing work to a run keeps the main conversation's word, as a dispatch does.
         this.lastDispatchAt = Date.now();
-        host.startTurn(threadId, model, turn, run.source ?? 'dispatch', { personalRunId: run.id }).catch(err => {
+        host.startTurn(threadId, model, turn, run.source ?? 'dispatch', { personalRunId: run.id }, steered ? undefined : reasoningEffort).catch(err => {
             if (run.stopped) return;
             this.finishRun(run, 'failed', undefined, err instanceof Error ? err.message : String(err), true);
         });
         this.changed();
+        if (steered && reasoningEffort) {
+            return {
+                run,
+                steered,
+                ignored: ['reasoningEffort'],
+                warning: 'Run is mid-turn (steered); reasoningEffort ignored for the active turn',
+            };
+        }
         return { run, steered };
     }
 
@@ -2012,6 +2036,17 @@ export function getPersonalAgent(): PersonalAgentApi | null {
 
 export function setPersonalAgent(agent: PersonalAgentApi | null): void {
     current = agent;
+}
+
+function parsePersonalEffort(raw: string | undefined): string | undefined {
+    if (raw === undefined) return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const normalized = normalizeReasoningEffort(trimmed);
+    if (!normalized) {
+        throw new PersonalError(400, `reasoningEffort must be one of: ${VALID_REASONING_EFFORTS.join(', ')}`);
+    }
+    return normalized;
 }
 
 function runCheckInStep(cron: CheckInCron, step: CheckInStep): unknown;

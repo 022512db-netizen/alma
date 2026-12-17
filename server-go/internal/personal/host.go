@@ -22,7 +22,7 @@ type Host interface {
 	DefaultModel(ctx context.Context) string
 	// StartTurn starts a turn (or steers the running one) and returns when
 	// it is over.
-	StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object) error
+	StartTurn(ctx context.Context, threadID, model, text, source string, meta *jsonx.Object, reasoningEffort string) error
 	// StopGeneration aborts the thread's running turn, as the Stop button
 	// does (server.ts stopGeneration); it returns at once.
 	StopGeneration(ctx context.Context, threadID string)
@@ -112,7 +112,7 @@ func (nopHost) StopGeneration(context.Context, string)                   {}
 func (nopHost) PostNotice(context.Context, string, string, string, *jsonx.Object, any) (string, error) {
 	return "", nil
 }
-func (nopHost) StartTurn(context.Context, string, string, string, string, *jsonx.Object) error {
+func (nopHost) StartTurn(context.Context, string, string, string, string, *jsonx.Object, string) error {
 	return nil
 }
 func (nopHost) CreateThread(context.Context, string, string, *jsonx.Object) (string, error) {

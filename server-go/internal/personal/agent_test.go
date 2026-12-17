@@ -21,8 +21,9 @@ type fakeHost struct {
 	mu         sync.Mutex
 	threads    map[string]bool
 	generating int // polls left while "generating"
-	turns      []string
-	metas      []string
+	turns       []string
+	turnEfforts []string
+	metas       []string
 	notices    []string
 	acks       []string
 	cron       []string
@@ -78,10 +79,11 @@ func (h *fakeHost) IsGenerating(context.Context, string) bool {
 	return false
 }
 func (h *fakeHost) DefaultModel(context.Context) string { return "p:m" }
-func (h *fakeHost) StartTurn(_ context.Context, th, model, text, source string, meta *jsonx.Object) error {
+func (h *fakeHost) StartTurn(_ context.Context, th, model, text, source string, meta *jsonx.Object, reasoningEffort string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.turns = append(h.turns, th+"|"+model+"|"+source+"|"+text+"|"+jsonx.MarshalString(meta))
+	h.turnEfforts = append(h.turnEfforts, reasoningEffort)
 	return nil
 }
 func (h *fakeHost) CreateThread(_ context.Context, title, model string, meta *jsonx.Object) (string, error) {

@@ -60,6 +60,22 @@ const HERDR_AGENT_EFFORTS: Readonly<Record<string, { efforts: readonly string[];
     grok: { efforts: ['low', 'medium', 'high', 'xhigh'], args: e => ['--reasoning-effort', e] },
 };
 
+function resolveLeadEffort(agent: LeadAgent, effort: string | undefined): { effort?: string; herdrArgs: string[] } {
+    if (!effort) return { herdrArgs: [] };
+    if (agent === 'alma') {
+        if (!LEAD_EFFORTS.includes(effort)) throw new LeadError(400, `effort is ${LEAD_EFFORTS.join(', ')}`);
+        return { effort, herdrArgs: [] };
+    }
+    const spec = HERDR_AGENT_EFFORTS[agent];
+    if (!spec) {
+        throw new LeadError(400, `--effort is not supported for --agent ${agent} (supported: alma, ${Object.keys(HERDR_AGENT_EFFORTS).join(', ')})`);
+    }
+    if (!spec.efforts.includes(effort)) {
+        throw new LeadError(400, `effort for ${agent} is ${spec.efforts.join(', ')}`);
+    }
+    return { effort, herdrArgs: spec.args(effort) };
+}
+
 export interface LeadMessage {
     role: string;
     text: string;
@@ -752,22 +768,7 @@ export class LeadService {
         const n = l.children.reduce((m, x) => Math.max(m, x.n), 0) + 1;
         const text = childBrief({ leadTitle: this.info(l).title, leadRef, title, brief, n, isolated });
         const model = str(b.model);
-        const effort = str(b.effort);
-        let herdrEffortArgs: string[] = [];
-        if (effort) {
-            if (agent === 'alma') {
-                if (!LEAD_EFFORTS.includes(effort)) throw new LeadError(400, `effort is ${LEAD_EFFORTS.join(', ')}`);
-            } else {
-                const spec = HERDR_AGENT_EFFORTS[agent];
-                if (!spec) {
-                    throw new LeadError(400, `--effort is not supported for --agent ${agent} (supported: alma, ${Object.keys(HERDR_AGENT_EFFORTS).join(', ')})`);
-                }
-                if (!spec.efforts.includes(effort)) {
-                    throw new LeadError(400, `effort for ${agent} is ${spec.efforts.join(', ')}`);
-                }
-                herdrEffortArgs = spec.args(effort);
-            }
-        }
+        const { effort, herdrArgs: herdrEffortArgs } = resolveLeadEffort(agent, str(b.effort) ?? str(b.reasoningEffort));
         let ref: string;
         if (agent === 'alma') {
             const explicitProject = str(b.projectId);
@@ -875,17 +876,22 @@ export class LeadService {
         }
     }
 
-    async send(b: Record<string, unknown>): Promise<{ ok: true; steered?: boolean }> {
+    async send(b: Record<string, unknown>): Promise<{ ok: true; steered?: boolean; ignored?: string[]; warning?: string }> {
         const text = typeof b.text === 'string' ? b.text.trim() : '';
         if (!text) throw new LeadError(400, 'text required');
+        const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+        const explicitEffort = str(b.effort) ?? str(b.reasoningEffort);
         const l = this.leadFor(b);
         const c = this.childOf(l, b.child);
         const p = parseRef(c.ref)!;
         const leadP = parseRef(l.ref);
-        c.reportedState = '';
         if (p.kind === 'alma') {
-            // The child's own effort: not the lead's, which the inherited tool settings carry.
-            const effort = this.host.thread(p.threadId)?.effort ?? undefined;
+            if (explicitEffort && !LEAD_EFFORTS.includes(explicitEffort)) {
+                throw new LeadError(400, `effort is ${LEAD_EFFORTS.join(', ')}`);
+            }
+            c.reportedState = '';
+            // Explicit --effort overrides for this turn; otherwise preserve the child's own effort.
+            const effort = explicitEffort ?? this.host.thread(p.threadId)?.effort ?? undefined;
             const r = await this.host.sendAlma(p.threadId, text, {
                 ...(leadP?.kind === 'alma' && !c.isolated ? { fromThreadId: leadP.threadId } : {}),
                 ...(effort ? { reasoningEffort: effort } : {}),
@@ -895,8 +901,27 @@ export class LeadService {
             l.updatedAt = this.now();
             this.save();
             this.changed(l.ref, c.ref);
-            return { ok: true, ...((r.body as { steered?: boolean })?.steered ? { steered: true } : {}) };
+            const rb = (r.body ?? null) as { steered?: boolean; ignored?: unknown; warning?: unknown } | null;
+            if (rb?.steered) {
+                if (explicitEffort) {
+                    const ignored = Array.isArray(rb.ignored) && rb.ignored.length ? (rb.ignored as string[]) : ['reasoningEffort'];
+                    const warning =
+                        typeof rb.warning === 'string' && rb.warning
+                            ? rb.warning
+                            : 'Thread is mid-turn (steered); reasoningEffort ignored for the active turn';
+                    return { ok: true, steered: true, ignored, warning };
+                }
+                return { ok: true, steered: true };
+            }
+            return { ok: true };
         }
+        if (explicitEffort) {
+            throw new LeadError(
+                400,
+                `--effort cannot be changed on an existing ${c.agent} chat; pass --effort on alma lead spawn / alma lead handoff or use the agent's own command`
+            );
+        }
+        c.reportedState = '';
         if (p.computerId) {
             const r = await this.host.remote(p.computerId, 'POST', 'task', { text, pane: p.pane });
             const o = r.body as { error?: { message?: string } } | null;
@@ -1550,6 +1575,10 @@ export class LeadService {
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const computer = await this.findComputer(to.computer);
         if (agent === 'alma' && computer) throw new LeadError(400, 'an Alma chat runs on this computer');
+        const { effort, herdrArgs: herdrEffortArgs } = resolveLeadEffort(
+            agent,
+            str(to.effort) ?? str(to.reasoningEffort) ?? str(b.effort) ?? str(b.reasoningEffort)
+        );
         const note = typeof b.note === 'string' ? b.note.trim().slice(0, 8000) : '';
         const d = await this.describeRef(fromP);
         const fromComputer = fromP.kind === 'herdr' && fromP.computerId ? this.computerLabel(fromP.computerId) : null;
@@ -1580,9 +1609,16 @@ export class LeadService {
         let toRef: string;
         if (agent === 'alma') {
             const projectId = str(to.projectId) ?? d.projectId;
-            const threadId = this.host.createThread(title, { projectId, ...(model ? { model } : {}) });
+            const threadId = this.host.createThread(title, {
+                projectId,
+                ...(model ? { model } : {}),
+                ...(effort ? { effort } : {}),
+            });
             toRef = almaRef(threadId);
-            const r = await this.host.sendAlma(threadId, brief, model ? { model } : {});
+            const r = await this.host.sendAlma(threadId, brief, {
+                ...(model ? { model } : {}),
+                ...(effort ? { reasoningEffort: effort } : {}),
+            });
             if (r.status >= 400) throw new LeadError(r.status, (r.body as { error?: string })?.error ?? `HTTP ${r.status}`);
             this.live.set(toRef, { state: 'starting', lastReply: null, updatedAt: this.now() });
         } else {
@@ -1590,6 +1626,7 @@ export class LeadService {
             const workspace = str(to.workspace);
             const newWorkspace = to.newWorkspace === true || to.new_workspace === true || b.newWorkspace === true || b.new_workspace === true;
             if (computer && !cwd && !workspace) throw new LeadError(400, `a folder on ${computer.label} is needed (cwd)`);
+            const mergedArgs = [...(model ? ['--model', model] : []), ...herdrEffortArgs];
             const pane = await this.startHerdr(
                 computer,
                 {
@@ -1600,7 +1637,7 @@ export class LeadService {
                     ...(workspace ? { workspace } : {}),
                     ...(sameComputer && d.workspaceId ? { caller_workspace: d.workspaceId } : {}),
                     ...(newWorkspace ? { new_workspace: true } : {}),
-                    ...(model ? { args: ['--model', model] } : {}),
+                    ...(mergedArgs.length ? { args: mergedArgs } : {}),
                 },
                 !sameComputer
             );

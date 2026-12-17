@@ -351,7 +351,14 @@ export async function personalHostOp(agent: GoPersonalAgent, extras: PersonalHos
         case 'defaultModel':
             return h.defaultModel();
         case 'startTurn':
-            await h.startTurn(str(b.threadId), str(b.model), str(b.text), str(b.source), b.metadata ?? undefined);
+            await h.startTurn(
+                str(b.threadId),
+                str(b.model),
+                str(b.text),
+                str(b.source),
+                b.metadata ?? undefined,
+                typeof b.reasoningEffort === 'string' && b.reasoningEffort ? b.reasoningEffort : undefined
+            );
             return null;
         case 'postNotice':
             return agent.postNoticeOnce(

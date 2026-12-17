@@ -676,7 +676,7 @@ func (a *Agent) DecideApproval(ctx context.Context, id string, approve bool) (*j
 		a.whenIdle(ctx, threadID, idleMax)
 		meta := jsonx.NewObject()
 		meta.Set("personalApprovalId", apID)
-		if err := host.StartTurn(ctx, threadID, model, text, source, meta); err != nil {
+		if err := host.StartTurn(ctx, threadID, model, text, source, meta, ""); err != nil {
 			return nil, err
 		}
 	}
