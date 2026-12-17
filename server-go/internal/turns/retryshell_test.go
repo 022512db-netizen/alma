@@ -29,12 +29,72 @@ func TestClassifyRetry(t *testing.T) {
 		{"terminated", &nodebridge.TurnError{Message: "oops", Cause: &nodebridge.TurnError{Message: "other side closed"}}, nodebridge.RetryRetryable, "retryable error (oops)", "null"},
 		{"plain 400", &nodebridge.TurnError{Message: "bad request", StatusCode: 400}, "", "", "null"},
 		{"original's header", &nodebridge.TurnError{Message: "503 Service Unavailable", OriginalError: &nodebridge.TurnError{Message: "y", ResponseHeaders: map[string]string{"Retry-After": "1.5"}}}, nodebridge.RetryRetryable, "retryable error (503 Service Unavailable)", "1500"},
+		{"AI_RetryError lastError 12s", &nodebridge.TurnError{Name: "AI_RetryError", Message: "Failed after 3 attempts. Last error: Overloaded", LastError: &nodebridge.TurnError{Name: "AI_APICallError", Message: "Overloaded", StatusCode: 529, ResponseHeaders: map[string]string{"retry-after": "12"}}}, nodebridge.RetryRetryable, "retryable error (Failed after 3 attempts. Last error: Overloaded)", "12000"},
+		{"AI_RetryError lastError 529 344s", &nodebridge.TurnError{Name: "AI_RetryError", Message: "Failed after 3 attempts. Last error: Overloaded", LastError: &nodebridge.TurnError{Name: "AI_APICallError", Message: "Overloaded", StatusCode: 529, ResponseHeaders: map[string]string{"retry-after": "344"}}}, "", "", "null"},
+		{"exact 60s cap retryable", &nodebridge.TurnError{Message: "529 Overloaded", StatusCode: 529, ResponseHeaders: map[string]string{"Retry-After": "60"}}, nodebridge.RetryRetryable, "retryable error (529 Overloaded)", "60000"},
+		{"over 60s cap not retried", &nodebridge.TurnError{Message: "529 Overloaded", StatusCode: 529, ResponseHeaders: map[string]string{"Retry-After": "61"}}, "", "", "null"},
+		{"retry-after-ms retryable", &nodebridge.TurnError{Message: "429 Too Many Requests", StatusCode: 429, ResponseHeaders: map[string]string{"Retry-After-Ms": "2500"}}, nodebridge.RetryRetryable, "retryable error (429 Too Many Requests)", "2500"},
+		{"retry-after-ms over cap", &nodebridge.TurnError{Message: "429 Too Many Requests", StatusCode: 429, ResponseHeaders: map[string]string{"retry-after-ms": "60001"}}, "", "", "null"},
+		{"HTTP-date retryable", &nodebridge.TurnError{Message: "529 Overloaded", StatusCode: 529, ResponseHeaders: map[string]string{"RETRY-AFTER": "Fri, 15 Jan 2027 08:00:30 GMT"}}, nodebridge.RetryRetryable, "retryable error (529 Overloaded)", "30000"},
+		{"HTTP-date over cap", &nodebridge.TurnError{Message: "529 Overloaded", StatusCode: 529, ResponseHeaders: map[string]string{"Retry-After": "Fri, 15 Jan 2027 08:05:44 GMT"}}, "", "", "null"},
+		{"blank retry-after ignored", &nodebridge.TurnError{Message: "529 Overloaded", StatusCode: 529, ResponseHeaders: map[string]string{"retry-after": "   "}}, nodebridge.RetryRetryable, "retryable error (529 Overloaded)", "null"},
 	}
 	for _, c := range cases {
 		b := classifyRetry(c.e, now)
 		if b.Kind != c.kind || b.ErrorType != c.typ || msPtr(b.RetryAfterMs) != c.ra {
 			t.Errorf("%s: got %q %q %s", c.name, b.Kind, b.ErrorType, msPtr(b.RetryAfterMs))
 		}
+	}
+}
+
+func TestRetryAfterMsOf(t *testing.T) {
+	now := time.UnixMilli(1_800_000_000_000) // 2027-01-15T08:00:00Z
+
+	// AI_RetryError wrapping lastError with 344s cooldown -> parsed, not retried.
+	long529 := &nodebridge.TurnError{
+		Name:    "AI_RetryError",
+		Message: "Failed after 3 attempts. Last error: Overloaded",
+		LastError: &nodebridge.TurnError{
+			Name:            "AI_APICallError",
+			Message:         "Overloaded",
+			StatusCode:      529,
+			ResponseHeaders: map[string]string{"retry-after": "344"},
+		},
+	}
+	if got := msPtr(retryAfterMsOf(long529, now)); got != "344000" {
+		t.Fatalf("long529 retryAfterMsOf = %s, want 344000", got)
+	}
+	if isRetryableTurnError(long529) {
+		t.Fatal("long529 should not be retryable when Retry-After > 60s")
+	}
+
+	// Blank / whitespace retry-after is ignored (nil, not 0); explicit "0" is 0.
+	if got := retryAfterMsOf(&nodebridge.TurnError{ResponseHeaders: map[string]string{"retry-after": ""}}, now); got != nil {
+		t.Fatalf("empty retry-after = %v, want nil", *got)
+	}
+	if got := retryAfterMsOf(&nodebridge.TurnError{ResponseHeaders: map[string]string{"retry-after": " \t "}}, now); got != nil {
+		t.Fatalf("whitespace retry-after = %v, want nil", *got)
+	}
+	if got := msPtr(retryAfterMsOf(&nodebridge.TurnError{ResponseHeaders: map[string]string{"retry-after": "0"}}, now)); got != "0" {
+		t.Fatalf("zero retry-after = %s, want 0", got)
+	}
+
+	// Past HTTP-date clamps to 0.
+	if got := msPtr(retryAfterMsOf(&nodebridge.TurnError{ResponseHeaders: map[string]string{"Retry-After": "Fri, 15 Jan 2027 07:59:00 GMT"}}, now)); got != "0" {
+		t.Fatalf("past HTTP-date = %s, want 0", got)
+	}
+
+	// Circular cause / lastError chain terminates cleanly.
+	a := &nodebridge.TurnError{Message: "529 Overloaded", StatusCode: 529}
+	b := &nodebridge.TurnError{Message: "inner", Cause: a}
+	a.LastError = b
+	a.Cause = b
+	if got := retryAfterMsOf(a, now); got != nil {
+		t.Fatalf("circular without header = %v, want nil", *got)
+	}
+	b.ResponseHeaders = map[string]string{"Retry-After": "15"}
+	if got := msPtr(retryAfterMsOf(a, now)); got != "15000" {
+		t.Fatalf("circular with header = %s, want 15000", got)
 	}
 }
 

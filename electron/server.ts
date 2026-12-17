@@ -13,7 +13,7 @@ import { parseThreadWindow } from './threadWindow';
 import { parseWslList, ResolvePathError, resolveWorkspaceForPath, terminalCwdWithin, wslGitEnv, wslUncDirs } from './workspaceResolvePath';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
-import { fatalProviderError } from './retry-classify';
+import { fatalProviderError, getRetryAfterMs, RETRY_AFTER_CAP_MS, retryAfterExceedsCap } from './retry-classify';
 import {
     buildRetryClearPayload,
     buildRetryStatusPayload,
@@ -1506,6 +1506,10 @@ function isRetryableError(error: unknown): boolean {
     if (msg === THINKING_BINDING_REJECTED) return true;
     // Unreachable endpoint, a refused caller, a spent usage limit: fail now (retry-classify.ts).
     if (fatalProviderError(error)) return false;
+    // Provider explicitly asked for a cooldown longer than our outer retry cap (60s):
+    // do not retry prematurely inside the cooldown window; fail now so generation_error
+    // carries details.resetAt.
+    if (retryAfterExceedsCap(error)) return false;
     const lower = msg.toLowerCase();
     // Rate limit
     if (msg.includes('429') || lower.includes('rate limit')) return true;
@@ -1543,29 +1547,6 @@ function isRetryableError(error: unknown): boolean {
     const statusCode = (error as any).statusCode ?? (error as any).status ?? providerStatusCode(error);
     if (statusCode === 429 || statusCode === 499 || statusCode === 529 || statusCode === 500 || statusCode === 502 || statusCode === 503 || statusCode === 504) return true;
     return false;
-}
-
-/**
- * Extract a Retry-After delay (ms) from an API error's response headers, if the
- * provider asked us to wait a specific amount. Honors both the numeric-seconds and
- * HTTP-date forms. Returns null when absent/unparseable. Mirrors Claude Code, which
- * waits exactly the provider-specified interval before retrying a 429/529.
- */
-function getRetryAfterMs(error: unknown): number | null {
-    if (!error || typeof error !== 'object') return null;
-    const e = error as Record<string, any>;
-    // AI SDK APICallError exposes responseHeaders; other shapes use headers/response.headers.
-    const headers: any = e.responseHeaders ?? e.headers ?? e.response?.headers ?? e.cause?.responseHeaders ?? e.cause?.headers;
-    if (!headers) return null;
-    let raw: string | undefined;
-    if (typeof headers.get === 'function') raw = headers.get('retry-after') ?? headers.get('Retry-After');
-    else raw = headers['retry-after'] ?? headers['Retry-After'];
-    if (!raw) return null;
-    const secs = Number(raw);
-    if (Number.isFinite(secs)) return Math.max(0, secs * 1000);
-    const dateMs = Date.parse(raw);
-    if (Number.isFinite(dateMs)) return Math.max(0, dateMs - Date.now());
-    return null;
 }
 
 // Model info with capabilities for API response
@@ -33977,7 +33958,7 @@ ${memoryList}`;
                 const isTimeout = error.message === 'STREAM_INACTIVITY_TIMEOUT';
                 return {
                     kind: 'retryable',
-                    retryAfterMs: getRetryAfterMs((error as any).originalError ?? error),
+                    retryAfterMs: getRetryAfterMs(error),
                     errorType: isTimeout ? 'stream inactivity timeout' : `retryable error (${error.message.slice(0, 80)})`,
                     isTimeout,
                 };
@@ -34310,8 +34291,8 @@ ${memoryList}`;
                         // Exponential backoff: 1s, 2s, 4s, … — but honor a provider Retry-After
                         // header when present (429/529), capped so a hostile value can't stall.
                         const backoff = retryBudget.backoffMs();
-                        const retryAfter = getRetryAfterMs((error as any).originalError ?? error);
-                        const delay = retryAfter !== null ? Math.min(Math.max(retryAfter, backoff), 60_000) : backoff;
+                        const retryAfter = getRetryAfterMs(error);
+                        const delay = retryAfter !== null ? Math.min(Math.max(retryAfter, backoff), RETRY_AFTER_CAP_MS) : backoff;
                         console.log(`[RETRY] Waiting ${delay}ms before retry...${retryAfter !== null ? ` (Retry-After: ${retryAfter}ms)` : ''}`);
                         const retryInfo = extractRetryErrorInfo(error, { describeTimeout: describeStreamTimeout });
                         turn.retryStatusShown = true;

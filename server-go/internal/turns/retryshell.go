@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -58,16 +59,12 @@ func classifyRetry(e *nodebridge.TurnError, now time.Time) retryBranch {
 	if e.Message == "LLM_EMPTY_STREAM" {
 		return retryBranch{Kind: nodebridge.RetryEmpty}
 	}
-	if !isRetryableTurnError(e) {
+	ok, ra := isRetryableTurnErrorAt(e, now)
+	if !ok {
 		return retryBranch{}
 	}
 	isTimeout := e.Message == "STREAM_INACTIVITY_TIMEOUT"
-	b := retryBranch{Kind: nodebridge.RetryRetryable, IsTimeout: isTimeout}
-	src := e
-	if e.OriginalError != nil {
-		src = e.OriginalError
-	}
-	b.RetryAfterMs = retryAfterMsOf(src, now)
+	b := retryBranch{Kind: nodebridge.RetryRetryable, IsTimeout: isTimeout, RetryAfterMs: ra}
 	if isTimeout {
 		b.ErrorType = "stream inactivity timeout"
 	} else {
@@ -88,16 +85,38 @@ var http499RE = regexp.MustCompile(`(?i)\b(?:http|status(?:\s+code)?)\s*:?\s*499
 // error (IMAGE_INPUT_REJECTED / THINKING_BINDING_REJECTED are Node's own
 // rethrows, never Go's message).
 func isRetryableTurnError(e *nodebridge.TurnError) bool {
+	ok, _ := isRetryableTurnErrorAt(e, time.Now())
+	return ok
+}
+
+func isRetryableTurnErrorAt(e *nodebridge.TurnError, now time.Time) (bool, *float64) {
+	if e == nil {
+		return false, nil
+	}
 	if e.Name == turnLimitErrorName {
-		return false // the person's own cap (runlimits.go)
+		return false, nil // the person's own cap (runlimits.go)
 	}
 	msg := e.Message
 	if msg == "IMAGE_INPUT_REJECTED" || msg == "THINKING_BINDING_REJECTED" {
-		return true
+		return true, nil
 	}
 	if fatalProviderError(e) != "" {
-		return false
+		return false, nil
 	}
+	if !isRetryableTurnErrorMatch(e, msg) {
+		return false, nil
+	}
+	// Provider explicitly asked for a cooldown longer than our outer retry cap
+	// (60s): do not retry prematurely inside the cooldown window; fail now so
+	// generation_error carries details.resetAt.
+	ra := retryAfterMsOf(e, now)
+	if ra != nil && *ra > retryAfterCapMs {
+		return false, ra
+	}
+	return true, ra
+}
+
+func isRetryableTurnErrorMatch(e *nodebridge.TurnError, msg string) bool {
 	lower := strings.ToLower(msg)
 	switch {
 	case strings.Contains(msg, "429") || strings.Contains(lower, "rate limit"):
@@ -222,30 +241,59 @@ func jsDateParse(s string) (float64, bool) {
 	return 0, false
 }
 
-// retryAfterMsOf is server.ts getRetryAfterMs on the deserialized error
-// (its headers are a plain object: responseHeaders, else the cause's).
+func retryAfterHeader(headers map[string]string, lowerName string) (string, bool) {
+	if len(headers) == 0 {
+		return "", false
+	}
+	var matchKey, matchVal string
+	var multi []string
+	for k, v := range headers {
+		if !strings.EqualFold(k, lowerName) {
+			continue
+		}
+		t := jsonx.TrimJS(v)
+		if t == "" {
+			continue
+		}
+		if matchKey == "" {
+			matchKey, matchVal = k, t
+		} else {
+			if multi == nil {
+				multi = []string{matchKey}
+			}
+			multi = append(multi, k)
+		}
+	}
+	if multi != nil {
+		sort.Strings(multi)
+		return jsonx.TrimJS(headers[multi[0]]), true
+	}
+	return matchVal, matchKey != ""
+}
+
+// retryAfterMsOf is retry-classify.ts getRetryAfterMs on the deserialized
+// error, walking errChain (LastError, Cause, OriginalError).
 func retryAfterMsOf(e *nodebridge.TurnError, now time.Time) *float64 {
-	headers := e.ResponseHeaders
-	if headers == nil && e.Cause != nil {
-		headers = e.Cause.ResponseHeaders
-	}
-	if headers == nil {
-		return nil
-	}
-	raw := headers["retry-after"]
-	if raw == "" {
-		raw = headers["Retry-After"]
-	}
-	if raw == "" {
-		return nil
-	}
-	if secs := jsonx.StringToNumber(raw); !math.IsNaN(secs) && !math.IsInf(secs, 0) {
-		v := math.Max(0, secs*1000)
-		return &v
-	}
-	if ms, ok := jsDateParse(raw); ok {
-		v := math.Max(0, ms-float64(now.UnixMilli()))
-		return &v
+	for _, r := range errChain(e) {
+		if len(r.ResponseHeaders) == 0 {
+			continue
+		}
+		if rawMs, ok := retryAfterHeader(r.ResponseHeaders, "retry-after-ms"); ok {
+			if ms, ok := finiteNum(rawMs); ok {
+				v := math.Max(0, ms)
+				return &v
+			}
+		}
+		if raw, ok := retryAfterHeader(r.ResponseHeaders, "retry-after"); ok {
+			if secs, ok := finiteNum(raw); ok {
+				v := math.Max(0, secs*1000)
+				return &v
+			}
+			if ms, ok := jsDateParse(raw); ok {
+				v := math.Max(0, ms-float64(now.UnixMilli()))
+				return &v
+			}
+		}
 	}
 	return nil
 }

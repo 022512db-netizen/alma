@@ -64,6 +64,64 @@ export function fatalProviderError(error: unknown): FatalReason | null {
     return null;
 }
 
+export const RETRY_AFTER_CAP_MS = 60_000;
+
+function headerValue(headers: unknown, lowerName: string): string | null {
+    if (!headers || typeof headers !== 'object') return null;
+    const h = headers as { get?: (k: string) => unknown } & Record<string, unknown>;
+    const normalize = (v: unknown): string | null => {
+        if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+        if (typeof v === 'string') {
+            const t = v.trim();
+            return t !== '' ? t : null;
+        }
+        return null;
+    };
+    if (typeof h.get === 'function') return normalize(h.get(lowerName));
+    for (const [k, v] of Object.entries(h)) {
+        if (k.toLowerCase() !== lowerName) continue;
+        const val = normalize(v);
+        if (val !== null) return val;
+    }
+    return null;
+}
+
+/**
+ * Extract a Retry-After delay (ms) from an API error's response headers, walking
+ * wrapped errors (lastError, cause, originalError, errors[]). Honors both
+ * `retry-after-ms` and `retry-after` (numeric seconds and HTTP-date). Returns
+ * null when absent, blank, or unparseable.
+ */
+export function getRetryAfterMs(error: unknown, now = Date.now()): number | null {
+    for (const r of chain(error)) {
+        const headers = r.responseHeaders ?? r.headers ?? rec(r.response)?.headers;
+        if (!headers) continue;
+        const rawMs = headerValue(headers, 'retry-after-ms');
+        if (rawMs !== null) {
+            const ms = Number(rawMs);
+            if (Number.isFinite(ms)) return Math.max(0, ms);
+        }
+        const raw = headerValue(headers, 'retry-after');
+        if (raw !== null) {
+            const secs = Number(raw);
+            if (Number.isFinite(secs)) return Math.max(0, secs * 1000);
+            const dateMs = Date.parse(raw);
+            if (Number.isFinite(dateMs)) return Math.max(0, dateMs - now);
+        }
+    }
+    return null;
+}
+
+/**
+ * True when the provider explicitly asked for a cooldown longer than our outer
+ * retry cap (60s). Retrying inside that window only hammers the endpoint during
+ * cooldown; failing immediately lets generation_error carry details.resetAt.
+ */
+export function retryAfterExceedsCap(error: unknown, now = Date.now()): boolean {
+    const ms = getRetryAfterMs(error, now);
+    return ms !== null && ms > RETRY_AFTER_CAP_MS;
+}
+
 const MS_MIN = 60_000;
 
 function wallPartsInTz(epochMs: number, tz: string): { year: number; month: number; day: number; hour: number; minute: number; second: number } | null {

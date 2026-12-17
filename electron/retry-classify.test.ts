@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fatalProviderError, usageLimitResetFromText } from './retry-classify';
+import { fatalProviderError, getRetryAfterMs, RETRY_AFTER_CAP_MS, retryAfterExceedsCap, usageLimitResetFromText } from './retry-classify';
 
 describe('fatalProviderError', () => {
     it('a refused connection under fetch failed', () => {
@@ -58,5 +58,77 @@ describe('usageLimitResetFromText', () => {
     });
     it('nothing written', () => {
         expect(usageLimitResetFromText('rate limited', now)).toBeUndefined();
+    });
+});
+
+describe('getRetryAfterMs & retryAfterExceedsCap', () => {
+    const now = Date.parse('2026-11-22T06:00:00Z');
+
+    it('extracts retry-after from AI_RetryError lastError (12s, retryable)', () => {
+        const lastError = Object.assign(new Error('Overloaded'), {
+            name: 'AI_APICallError',
+            statusCode: 529,
+            responseHeaders: { 'retry-after': '12' },
+        });
+        const err = Object.assign(new Error('Failed after 3 attempts. Last error: Overloaded'), {
+            name: 'AI_RetryError',
+            lastError,
+            errors: [lastError],
+        });
+        expect(getRetryAfterMs(err, now)).toBe(12_000);
+        expect(retryAfterExceedsCap(err, now)).toBe(false);
+    });
+
+    it('flags AI_RetryError with 529 retry-after: 344 (> 60s) as exceeding cap', () => {
+        const lastError = Object.assign(new Error('Overloaded'), {
+            name: 'AI_APICallError',
+            statusCode: 529,
+            responseHeaders: { 'retry-after': '344' },
+        });
+        const err = Object.assign(new Error('Failed after 3 attempts. Last error: Overloaded'), {
+            name: 'AI_RetryError',
+            lastError,
+            errors: [lastError],
+        });
+        expect(getRetryAfterMs(err, now)).toBe(344_000);
+        expect(retryAfterExceedsCap(err, now)).toBe(true);
+    });
+
+    it('treats exact 60s cap as retryable and >60s as exceeding cap', () => {
+        const atCap = { responseHeaders: { 'retry-after': String(RETRY_AFTER_CAP_MS / 1000) } };
+        const overCap = { responseHeaders: { 'retry-after': String(RETRY_AFTER_CAP_MS / 1000 + 1) } };
+        expect(retryAfterExceedsCap(atCap, now)).toBe(false);
+        expect(retryAfterExceedsCap(overCap, now)).toBe(true);
+    });
+
+    it('supports retry-after-ms, case-insensitive headers, Headers.get, and HTTP-date', () => {
+        expect(getRetryAfterMs({ responseHeaders: { 'Retry-After-Ms': '2500' } }, now)).toBe(2500);
+        expect(getRetryAfterMs({ responseHeaders: { 'RETRY-AFTER': '1.5' } }, now)).toBe(1500);
+        expect(getRetryAfterMs({ headers: new Headers({ 'Retry-After': '9' }) }, now)).toBe(9000);
+        expect(getRetryAfterMs({ response: { headers: { 'Retry-After': 'Sun, 22 Nov 2026 06:00:30 GMT' } } }, now)).toBe(30_000);
+        expect(getRetryAfterMs({ responseHeaders: { 'Retry-After': 'Sun, 22 Nov 2026 06:05:44 GMT' } }, now)).toBe(344_000);
+        expect(retryAfterExceedsCap({ responseHeaders: { 'Retry-After': 'Sun, 22 Nov 2026 06:05:44 GMT' } }, now)).toBe(true);
+        // Past HTTP-date clamps to 0.
+        expect(getRetryAfterMs({ responseHeaders: { 'Retry-After': 'Sun, 22 Nov 2026 05:59:00 GMT' } }, now)).toBe(0);
+    });
+
+    it('ignores blank or whitespace retry-after instead of returning 0', () => {
+        expect(getRetryAfterMs({ responseHeaders: { 'retry-after': '' } }, now)).toBeNull();
+        expect(getRetryAfterMs({ responseHeaders: { 'retry-after': '   \t ' } }, now)).toBeNull();
+        expect(getRetryAfterMs({ responseHeaders: { 'retry-after-ms': '  ' } }, now)).toBeNull();
+        expect(getRetryAfterMs({ headers: new Headers({ 'retry-after': '   ' }) }, now)).toBeNull();
+        // Valid explicit "0" still returns 0.
+        expect(getRetryAfterMs({ responseHeaders: { 'retry-after': '0' } }, now)).toBe(0);
+    });
+
+    it('terminates cleanly on circular cause/lastError chains', () => {
+        const a: Record<string, unknown> = { message: 'outer' };
+        const b: Record<string, unknown> = { message: 'inner', cause: a };
+        a.lastError = b;
+        a.cause = b;
+        expect(getRetryAfterMs(a, now)).toBeNull();
+
+        b.responseHeaders = { 'retry-after': '15' };
+        expect(getRetryAfterMs(a, now)).toBe(15_000);
     });
 });
