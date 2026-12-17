@@ -20,6 +20,18 @@ package app
 //
 // Each restart is logged ("watchdog: …") and counted in the session's
 // stats (captureRestarts), with the picture's age (captureAgeMs).
+//
+// Restarts back off: each one waits twice as long after the last as the
+// one before it did (1 s, 2 s, 4 s … slRestartBackoffMax), until the
+// capture has gone slRestartCalm without needing one. A restart that
+// started fine proved nothing: under a loaded Mac ScreenCaptureKit's
+// updateConfiguration timed out (10 s), the watchdog restarted the stream,
+// the new one timed out alike, and a restart (a stop and a start, each up
+// to 10 s on its queue) every 15 s for as long as the phone stayed
+// connected kept the Mac as loaded as it found it. A restart asked for
+// before its wait is up waits (one log line), and the stream is not asked
+// for pictures meanwhile. A viewer that doesn't look (slHidden) has its
+// still stream left unasked too.
 
 import (
 	"errors"
@@ -42,8 +54,14 @@ const (
 	// slInputAnswer: the phone clicked or typed and nothing came back
 	// within this (the sender asked once already, at z4InputWatch).
 	slInputAnswer = 1500 * time.Millisecond
-	// slRestartBackoffMax caps the wait between failed restarts.
-	slRestartBackoffMax = 10 * time.Second
+	// slRestartBackoffMax caps the wait between restarts; slRetryMax the
+	// wait before a failed start is tried again (a start that fails is
+	// cheap, and the phone has no picture until one doesn't).
+	// slRestartCalm: a capture that needed no restart for this long starts
+	// the backoff over.
+	slRestartBackoffMax = 2 * time.Minute
+	slRetryMax          = 10 * time.Second
+	slRestartCalm       = 5 * time.Minute
 	// slCaptureLostFailAfter: if a stopped capture cannot be restarted within
 	// this window under a connected peer, fail the video session so the server
 	// falls back to JPEG and rebuilds cleanly.
@@ -55,19 +73,29 @@ type slWatch struct {
 	opts herdr.SlCaptureOptions
 	// gen numbers the capture: a stop said by a capture already replaced
 	// is not news.
-	gen        int
-	connected  bool
-	frameAt    time.Time // the last picture handed to the sender
-	inputAt    time.Time // the phone's last input over the data channel
-	askedAt    time.Time // when the stream was asked for a picture; zero: not asked
-	probeAfter time.Duration
+	gen           int
+	connected     bool
+	frameAt       time.Time // the last picture handed to the sender
+	inputAt       time.Time // the phone's last input over the data channel
+	askedAt       time.Time // when the stream was asked for a picture; zero: not asked
+	probeAfter    time.Duration
 	restarting    bool
 	retryAt       time.Time // a failed restart is tried again then
 	capLostAt     time.Time // when s.cap became nil while connected
 	capLostFailed bool
 	backoff       time.Duration
 	restarts      int
-	stop          chan struct{}
+	// lastRestart: when the last restart began; nextRestart: the next may
+	// not begin before (backoff). pending: why a restart asked for too
+	// soon waits for nextRestart (pendingGen: of that capture).
+	lastRestart time.Time
+	nextRestart time.Time
+	pending     string
+	pendingGen  int
+	// hidden: the viewer doesn't look (slHidden): a still stream is left
+	// unasked.
+	hidden bool
+	stop   chan struct{}
 	// encLong: the encoder refused a bigger picture (Z4RTCHandlers.TooBig),
 	// so every box the capture is given is held to this many px a side;
 	// 0: no limit.
@@ -195,6 +223,20 @@ func (b *slBridge) check(s *slBridgeSess) {
 		}
 		return
 	}
+	if w.pending != "" {
+		// A restart waits for its backoff; nothing is asked meanwhile.
+		why, gen := w.pending, w.pendingGen
+		due := !now.Before(w.nextRestart)
+		s.mu.Unlock()
+		if due {
+			b.restartCapture(s, gen, why)
+		}
+		return
+	}
+	if w.hidden && w.askedAt.IsZero() {
+		s.mu.Unlock()
+		return
+	}
 	last := w.frameAt
 	if sc, ok := cp.(herdr.SlSampleClock); ok {
 		if at := sc.LastSample(); at.After(last) {
@@ -252,12 +294,30 @@ func (b *slBridge) check(s *slBridgeSess) {
 // and starts a new one with the same options; the sender carries on with
 // the new pictures, so the phone's connection stays as it is.
 func (b *slBridge) restartCapture(s *slBridgeSess, gen int, why string) {
+	now := b.clock()
 	s.mu.Lock()
 	w := &s.w
 	if s.closed || w.restarting || gen != w.gen {
 		s.mu.Unlock()
 		return
 	}
+	if s.cap != nil && now.Before(w.nextRestart) {
+		// Too soon after the last: it waits (check runs it when due).
+		first := w.pending == ""
+		w.pending, w.pendingGen = why, gen
+		wait, since := w.nextRestart.Sub(now), now.Sub(w.lastRestart)
+		s.mu.Unlock()
+		if first {
+			b.log(s.id, "watchdog: "+why+": restarting the capture in "+slDur(wait)+" (the last restart was "+slDur(since)+" ago)")
+		}
+		return
+	}
+	w.pending = ""
+	if !w.lastRestart.IsZero() && now.Sub(w.lastRestart) >= slRestartCalm {
+		w.backoff = 0
+	}
+	w.backoff = min(max(w.backoff*2, time.Second), slRestartBackoffMax)
+	w.lastRestart, w.nextRestart = now, now.Add(w.backoff)
 	w.restarting = true
 	w.restarts++
 	n := w.restarts
@@ -293,9 +353,8 @@ func (b *slBridge) restartCapture(s *slBridgeSess, gen int, why string) {
 			return
 		}
 		if err != nil {
-			w.backoff = min(max(w.backoff*2, time.Second), slRestartBackoffMax)
-			w.retryAt = now.Add(w.backoff)
-			wait := w.backoff
+			wait := min(w.backoff, slRetryMax)
+			w.retryAt = now.Add(wait)
 			s.mu.Unlock()
 			b.log(s.id, "watchdog: restarting the capture failed: "+err.Error()+"; again in "+slDur(wait))
 			return
@@ -305,7 +364,7 @@ func (b *slBridge) restartCapture(s *slBridgeSess, gen int, why string) {
 			w.opts = o // restarts from here on capture the display it moved to
 		}
 		rtc := s.rtc
-		w.backoff, w.retryAt = 0, time.Time{}
+		w.retryAt = time.Time{} // the backoff stays until it is calm
 		w.capLostAt, w.capLostFailed = time.Time{}, false
 		// The new stream gets its own grace before it is asked.
 		w.frameAt = now

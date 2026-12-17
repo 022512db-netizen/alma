@@ -21,19 +21,26 @@ import (
 )
 
 type slFakeRTC struct {
-	mu      sync.Mutex
-	opts    herdr.Z4RTCOptions
-	ice     any
-	relay   bool
-	h       herdr.Z4RTCHandlers
-	answers []string
-	cands   []any
-	frames  []image.Image
-	natives []herdr.Z4NativeFrame
+	mu        sync.Mutex
+	opts      herdr.Z4RTCOptions
+	ice       any
+	relay     bool
+	h         herdr.Z4RTCHandlers
+	answers   []string
+	cands     []any
+	frames    []image.Image
+	natives   []herdr.Z4NativeFrame
 	audio     [][]byte
 	limits    []herdr.Z4RTCLimits
 	keyframes int
+	hidden    []bool
 	closed    bool
+}
+
+func (f *slFakeRTC) SetViewerHidden(h bool) {
+	f.mu.Lock()
+	f.hidden = append(f.hidden, h)
+	f.mu.Unlock()
 }
 
 func (f *slFakeRTC) SetLimits(l herdr.Z4RTCLimits) {
@@ -64,7 +71,7 @@ func (f *slFakeRTC) SendAudio(p []byte, _ time.Duration) {
 	f.mu.Unlock()
 }
 func (f *slFakeRTC) ForceKeyframe() { f.mu.Lock(); f.keyframes++; f.mu.Unlock() }
-func (f *slFakeRTC) Close() { f.mu.Lock(); f.closed = true; f.mu.Unlock() }
+func (f *slFakeRTC) Close()         { f.mu.Lock(); f.closed = true; f.mu.Unlock() }
 
 type slFakeCap struct {
 	o       herdr.SlCaptureOptions
@@ -417,11 +424,11 @@ func TestSlBridgeUpdate(t *testing.T) {
 	if c.o.FPS != 60 || r.opts.FPS != 60 {
 		t.Fatalf("fps capture %d rtc %d", c.o.FPS, r.opts.FPS)
 	}
-	h.in(map[string]any{"t": "update", "id": "s1", "maxWidth": 1280, "maxHeight": 1280, "fps": 5, "maxBitrate": 1_200_000})
-	if len(c.reconf) != 1 || c.reconf[0] != [3]int{1280, 1280, 5} {
+	h.in(map[string]any{"t": "update", "id": "s1", "maxWidth": 1280, "maxHeight": 1280, "fps": 24, "maxBitrate": 1_200_000})
+	if len(c.reconf) != 1 || c.reconf[0] != [3]int{1280, 1280, 24} {
 		t.Fatalf("reconfigure %v", c.reconf)
 	}
-	if len(r.limits) != 1 || r.limits[0] != (herdr.Z4RTCLimits{MaxBitrate: 1_200_000, MaxW: 1280, MaxH: 830, FPS: 5}) {
+	if len(r.limits) != 1 || r.limits[0] != (herdr.Z4RTCLimits{MaxBitrate: 1_200_000, MaxW: 1280, MaxH: 830, FPS: 24}) {
 		t.Fatalf("limits %+v", r.limits)
 	}
 	out := h.sent()
@@ -602,5 +609,51 @@ func TestSlBridgeEncoderRefusesTheSize(t *testing.T) {
 	h.in(map[string]any{"t": "update", "id": "s1", "maxWidth": 3840, "maxHeight": 3840, "fps": 30})
 	if got := c.reconf[len(c.reconf)-1]; got != [3]int{1920, 1920, 30} {
 		t.Fatalf("update reconfigured %v, want 1920×1920", got)
+	}
+}
+
+// TestSlBridgeViewerHidden: a viewer gone to the background is sent the
+// server's background rate (5 fps); nobody sees the picture, so the
+// capture drops to slHiddenFPS and the sender stops refining, and a
+// restart by the watchdog keeps that rate. Its own preset's rate when it
+// looks again brings both back; an explicit background flag wins.
+func TestSlBridgeViewerHidden(t *testing.T) {
+	h := newSlHarness()
+	h.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:1:0", "maxWidth": 1920, "maxHeight": 1920}, false))
+	c, r := h.caps[0], h.rtcs[0]
+	h.in(map[string]any{"t": "update", "id": "s1", "maxWidth": 1920, "maxHeight": 1920, "fps": 5, "maxBitrate": 4_000_000})
+	if len(c.reconf) != 1 || c.reconf[0][2] != slHiddenFPS {
+		t.Fatalf("hidden: reconfigure %v", c.reconf)
+	}
+	if len(r.limits) != 1 || r.limits[0].FPS != slHiddenFPS {
+		t.Fatalf("hidden: limits %+v", r.limits)
+	}
+	if len(r.hidden) != 1 || !r.hidden[0] {
+		t.Fatalf("hidden: sender told %v", r.hidden)
+	}
+	s := h.b.sess["s1"]
+	s.mu.Lock()
+	fps, hid := s.w.opts.FPS, s.w.hidden
+	s.mu.Unlock()
+	if fps != slHiddenFPS || !hid {
+		t.Fatalf("hidden: restart options fps %d hidden %v", fps, hid)
+	}
+	h.in(map[string]any{"t": "update", "id": "s1", "maxWidth": 1920, "maxHeight": 1920, "fps": 30, "maxBitrate": 12_000_000, "refresh": true})
+	if len(c.reconf) != 2 || c.reconf[1][2] != 30 || r.limits[1].FPS != 30 {
+		t.Fatalf("shown: reconfigure %v limits %+v", c.reconf, r.limits)
+	}
+	if len(r.hidden) != 2 || r.hidden[1] || r.keyframes != 1 {
+		t.Fatalf("shown: sender told %v, key frames %d", r.hidden, r.keyframes)
+	}
+	// Said outright, at whatever rate.
+	h.in(map[string]any{"t": "update", "id": "s1", "fps": 30, "background": true})
+	if len(r.hidden) != 3 || !r.hidden[2] || c.reconf[2][2] != slHiddenFPS {
+		t.Fatalf("background flag: sender told %v, reconfigure %v", r.hidden, c.reconf)
+	}
+	// A cursor change alone says nothing of it.
+	no := false
+	h.in(map[string]any{"t": "update", "id": "s1", "cursor": no})
+	if len(r.hidden) != 3 {
+		t.Fatalf("cursor update: sender told %v", r.hidden)
 	}
 }

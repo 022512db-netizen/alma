@@ -45,6 +45,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/snapshots"
 	"github.com/yetone/alma/server-go/internal/tasks"
 	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/turnprep"
@@ -1282,6 +1283,10 @@ func (t *turn) run() {
 	defer stopMax()
 
 	outcome, terr := t.streamSafe()
+	// The pre-generation snapshot (taken beside the stream) is stamped on
+	// the user row before the turn ends, as when it was taken first. A
+	// stopped turn does not wait.
+	_ = t.awaitSnapshot("turn end")
 	t.mu.Lock()
 	t.streamDone = true
 	t.mu.Unlock()
@@ -2988,6 +2993,9 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 		if block, blocked := t.personalPreGate(def, input, opts); blocked {
 			return block, nil
 		}
+		if err := t.awaitSnapshot(name); err != nil {
+			return nil, err
+		}
 		defer t.personalGated.Delete(opts.ToolCallID)
 		if def.MCP != nil {
 			if out, handled, err := t.execMCP(def, input, opts); handled {
@@ -3843,4 +3851,22 @@ func (t *turn) awaitFirstRow(ctx context.Context) {
 	case <-timer.C:
 		log.Printf("[turns] turn %s: the assistant row was not written in %s; continuing without waiting", t.p.TurnID, firstRowWait)
 	}
+}
+
+// awaitSnapshot holds a tool call until the workspace's pre-generation
+// snapshot (started beside the stream, server/idledrive.go) is taken: the
+// model changes files only through tools, so the snapshot is still the
+// workspace before the reply. No snapshot in flight: no wait.
+func (t *turn) awaitSnapshot(tool string) error {
+	if t.p.WorkspacePath == nil || *t.p.WorkspacePath == "" {
+		return nil
+	}
+	start := time.Now()
+	if err := snapshots.Await(t.ctx, *t.p.WorkspacePath); err != nil {
+		return err
+	}
+	if d := time.Since(start); d >= 100*time.Millisecond {
+		log.Printf("[Snapshot] %s waited %dms for the pre-generation snapshot", tool, d.Milliseconds())
+	}
+	return nil
 }

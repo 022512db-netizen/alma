@@ -418,8 +418,12 @@ func TestSlWatchGoneDisplayMovesToTheMain(t *testing.T) {
 	if len(l) == 0 || l[len(l)-1].MaxW != 2560 {
 		t.Fatalf("limits %+v", l)
 	}
-	// A later restart keeps to the display it moved to.
+	// A later restart keeps to the display it moved to (after its
+	// backoff: the last restart was just now).
 	w.cap(1).o.Stopped(nil)
+	slWaitFor(t, "the next restart to wait", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.w.pending != "" })
+	w.advance(time.Second)
+	w.b.check(s)
 	slWaitFor(t, "the next restart", func() bool { return w.ncaps() == 3 })
 	if got := w.cap(2).o.DisplayID; got != 7 {
 		t.Fatalf("restarted on display %d", got)
@@ -473,4 +477,114 @@ func TestSlWatchProlongedCaptureLossFailsVideo(t *testing.T) {
 	if !sawFailed {
 		t.Fatalf("expected state=failed after prolonged capture loss; sent=%v", w.sent())
 	}
+}
+
+// TestSlWatchRestartsBackOff: a capture whose refresh keeps failing (a
+// loaded Mac's ScreenCaptureKit timing out updateConfiguration) was
+// restarted every few seconds for as long as the phone stayed: each
+// restart started fine, which reset the backoff. Restarts now come 1 s,
+// 2 s, 4 s … apart up to slRestartBackoffMax, the stream isn't asked
+// meanwhile, and a capture that went slRestartCalm without one starts
+// over at once.
+func TestSlWatchRestartsBackOff(t *testing.T) {
+	w := newSlWatchHarness(true)
+	inner := w.capFn
+	failing := true
+	w.capFn = func(o herdr.SlCaptureOptions) (herdr.SlCapture, error) {
+		cp, err := inner(o)
+		if c, ok := cp.(*slWatchCap); ok {
+			if failing {
+				c.refreshErr = errors.New("ScreenCaptureKit: updateConfiguration timed out")
+			} else {
+				c.answer = true
+			}
+		}
+		return cp, err
+	}
+	w.start(t)
+	s := w.sess()
+	settled := func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !s.w.restarting && (s.w.askedAt.IsZero() || s.w.pending != "" || !s.w.frameAt.Before(s.w.askedAt))
+	}
+	refreshes := func() int {
+		n := 0
+		for i := range w.ncaps() {
+			r, _ := w.cap(i).state()
+			n += r
+		}
+		return n
+	}
+	var at []time.Duration // when each restart happened
+	var t0 time.Time
+	run := func(d time.Duration) {
+		for range int(d / slWatchTick) {
+			w.advance(slWatchTick)
+			n := w.ncaps()
+			w.b.check(s)
+			slWaitFor(t, "the watchdog to settle", settled)
+			if w.ncaps() > n {
+				at = append(at, w.b.clock().Sub(t0))
+			}
+		}
+	}
+	t0 = w.b.clock()
+	run(10 * time.Minute)
+	t.Logf("%d restarts in 10 min (before: one every %v, %d): at %v", len(at), slProbeAfter, int(10*time.Minute/slProbeAfter), at)
+	if len(at) < 4 || len(at) > 14 {
+		t.Fatalf("%d restarts in 10 min: %v", len(at), at)
+	}
+	for i := 1; i < len(at); i++ {
+		gap := at[i] - at[i-1]
+		want := min(time.Second<<(i-1), slRestartBackoffMax)
+		if gap < want {
+			t.Fatalf("restart %d came %v after the last, under its backoff %v: %v", i+1, gap, want, at)
+		}
+	}
+	if !strings.Contains(w.logs(), "restarting the capture in ") {
+		t.Fatalf("no deferred restart logged:\n%s", w.logs())
+	}
+	// Not asked while a restart waits: refreshes ≈ restarts, not ticks.
+	if n := refreshes(); n > 2*len(at)+2 {
+		t.Fatalf("%d refreshes for %d restarts", n, len(at))
+	}
+	// The capture comes good and stays so: after slRestartCalm the next
+	// trouble restarts it at once.
+	failing = false
+	last := w.cap(w.ncaps() - 1)
+	last.mu.Lock()
+	last.refreshErr, last.answer = nil, true
+	last.mu.Unlock()
+	run(slRestartCalm + slRestartBackoffMax) // a pending restart may come first
+	before := len(at)
+	last = w.cap(w.ncaps() - 1)
+	last.mu.Lock()
+	last.refreshErr, last.answer = errors.New("ScreenCaptureKit: updateConfiguration timed out"), false
+	last.mu.Unlock()
+	deferred := strings.Count(w.logs(), "restarting the capture in ")
+	run(slProbeMax + slWatchTick)
+	if len(at) != before+1 || strings.Count(w.logs(), "restarting the capture in ") != deferred {
+		t.Fatalf("after a calm spell: %d restarts, logs:\n%s", len(at)-before, w.logs())
+	}
+}
+
+// TestSlWatchHiddenViewer: a still stream is not asked for pictures while
+// nobody looks; it is again once the viewer is back.
+func TestSlWatchHiddenViewer(t *testing.T) {
+	w := newSlWatchHarness(true)
+	w.start(t)
+	s, c0 := w.sess(), w.cap(0)
+	w.in(map[string]any{"t": "update", "id": "s1", "fps": 5})
+	for range 4 * int(slProbeMax/slWatchTick) {
+		w.advance(slWatchTick)
+		w.b.check(s)
+	}
+	if n, _ := c0.state(); n != 0 {
+		t.Fatalf("asked %d times while hidden", n)
+	}
+	w.in(map[string]any{"t": "update", "id": "s1", "fps": 30, "refresh": true})
+	w.advance(slWatchTick)
+	w.b.check(s)
+	slWaitFor(t, "an ask", func() bool { n, _ := c0.state(); return n == 1 })
 }

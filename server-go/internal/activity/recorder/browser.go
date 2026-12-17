@@ -81,9 +81,28 @@ func browserAppleScript(bundleID string) string {
 // browserPollTimeout is BROWSER_POLL_TIMEOUT_MS.
 const browserPollTimeout = 60 * time.Second
 
-// frontWindowTimeout is FRONT_WINDOW_TIMEOUT_MS: how long one
-// Accessibility read of the front window may run.
-const frontWindowTimeout = 5 * time.Second
+// frontWindowTimeout: how long Alma waits for one Accessibility read of
+// the front window. The helper gives a read 1.5s in all (0.5s a call), so
+// a read still unanswered at 3s means the helper itself is stuck.
+const frontWindowTimeout = 3 * time.Second
+
+// After a failed front-window read the next waits frontWindowBackoffBase,
+// doubling with each failure in a row up to frontWindowBackoffMax; a read
+// that works resets it. A Mac too busy to answer is not asked again every
+// poll (each failure restarts the helper).
+const (
+	frontWindowBackoffBase = 30 * time.Second
+	frontWindowBackoffMax  = 10 * time.Minute
+)
+
+// frontWindowBackoff is the wait after the n-th failure in a row (n >= 1).
+func frontWindowBackoff(n int) time.Duration {
+	d := frontWindowBackoffBase
+	for i := 1; i < n && d < frontWindowBackoffMax; i++ {
+		d *= 2
+	}
+	return min(d, frontWindowBackoffMax)
+}
 
 // frontWindow is FrontWindow.
 type frontWindow struct {

@@ -89,3 +89,4 @@ func (s *Z4RTCSend) SendAudio([]byte, time.Duration) {}
 func (s *Z4RTCSend) Close()                          {}
 func (s *Z4RTCSend) SetLimits(Z4RTCLimits)           {}
 func (s *Z4RTCSend) ForceKeyframe()                  {}
+func (s *Z4RTCSend) SetViewerHidden(bool)            {}

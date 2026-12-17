@@ -351,7 +351,11 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	}
 
 	// prepareTurn's snapshot: the workspace before the reply, on the user
-	// row (Node's snapshotPromise, awaited before the stream starts).
+	// row. Node awaited it before the stream started; walking and hashing a
+	// big workspace on a busy Mac took over a minute there, the reply held
+	// for all of it. Here it runs beside the stream, and the turn's tools
+	// wait for it before they can touch the workspace (turns: Await), so
+	// it is still the workspace before the reply.
 	// Snapshots are local-git based: remote and UNC/WSL2 9p workspaces skip
 	// them so starting an agent never blocks walking/hashing across 9p/SMB.
 	if p.WorkspacePath != nil && *p.WorkspacePath != "" && in.RowID != "" && p.WorkspaceHostID == nil {
@@ -522,20 +526,23 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	return p, nil, ""
 }
 
-// idleSnapshot is prepareTurn's pre-generation snapshot, its id stamped
-// on the user row (message_updated). A failure is logged, as Node's.
+// idleSnapshot is prepareTurn's pre-generation snapshot, started in the
+// background (in flight when it returns), its id stamped on the user row
+// (message_updated) when it is done. A failure is logged, as Node's.
 func (s *Server) idleSnapshot(ctx context.Context, path, rowID string) {
-	snap, err := snapshots.Get(path).Create("before response to user message: " + rowID)
-	if err != nil {
-		log.Printf("[Snapshot] Failed to create pre-generation snapshot: %v", err)
-		return
-	}
-	log.Printf("[Snapshot] Created pre-generation snapshot %s for user message %s", snap.ID, rowID)
-	patch := jsonx.NewObject()
-	patch.Set("snapshotId", snap.ID)
-	if _, err := s.titles.UpdateMessageMetadata(ctx, rowID, patch); err != nil {
-		log.Printf("[Snapshot] user message %s: snapshotId: %v", rowID, err)
-	}
+	ctx = context.WithoutCancel(ctx)
+	snapshots.Get(path).Start("before response to user message: "+rowID, func(snap *snapshots.Snapshot, err error) {
+		if err != nil {
+			log.Printf("[Snapshot] Failed to create pre-generation snapshot: %v", err)
+			return
+		}
+		log.Printf("[Snapshot] Created pre-generation snapshot %s for user message %s", snap.ID, rowID)
+		patch := jsonx.NewObject()
+		patch.Set("snapshotId", snap.ID)
+		if _, err := s.titles.UpdateMessageMetadata(ctx, rowID, patch); err != nil {
+			log.Printf("[Snapshot] user message %s: snapshotId: %v", rowID, err)
+		}
+	})
 }
 
 // idleWorkspaceWhy is why prepareTurn's workspace step needs Node for the

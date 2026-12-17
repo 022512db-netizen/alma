@@ -8,6 +8,7 @@ package recorder
 
 import (
 	"context"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,8 +25,8 @@ type PowerState struct {
 	Hot bool
 }
 
-// deepIdleMs is DEEP_IDLE_MS: after this long with no input anywhere, the
-// timed captures stop until input comes back.
+// deepIdleMs is DEEP_IDLE_MS: the longest the timed captures run with no
+// input anywhere, whatever idleThresholdMs says (userAway).
 const deepIdleMs = 5 * 60_000
 
 var (
@@ -60,11 +61,11 @@ type capturePace struct {
 	ocrStride int
 }
 
-func paceFor(p PowerState, deepIdle bool) capturePace {
+func paceFor(p PowerState, away bool) capturePace {
 	switch {
 	case p.LowPower || p.Hot:
 		return capturePace{timed: false, visualStride: 1, ocrStride: 3}
-	case deepIdle:
+	case away:
 		return capturePace{timed: false, visualStride: 1, ocrStride: 1}
 	case p.OnBattery:
 		return capturePace{timed: true, visualStride: 3, ocrStride: 2}
@@ -74,21 +75,35 @@ func paceFor(p PowerState, deepIdle bool) capturePace {
 
 // pace is how hard the timed captures may work now.
 func (r *Recorder) pace(now float64) capturePace {
-	return paceFor(r.power, r.deepIdle(now))
+	return paceFor(r.power, r.userAway(now))
 }
 
-// deepIdle: nobody has touched the computer for deepIdleMs (the display
-// has usually slept by then). Needs the system's idle time: with none
-// reported (0) it never counts as away.
-func (r *Recorder) deepIdle(now float64) bool {
-	sysMs := 0.0
+// userAway: nobody has touched the computer for the idle threshold (the
+// time an input-less session is closed after; at most deepIdleMs). The
+// timed captures stop then: a heartbeat or a visual change with nobody at
+// the computer opened a session of its own, took a picture and read it
+// (OCR) for a screen that only an agent, a clock or a video was changing,
+// and the session closed again 30s later, round the clock.
+//
+// The idle time is the most recent of the system's (any input, the mouse
+// moving too; 0 before the first report, counted as present) and the
+// recorder's own input events. With neither known it is never away.
+func (r *Recorder) userAway(now float64) bool {
+	idle, known := math.Inf(1), false
 	if r.opt.SystemIdle != nil {
-		sysMs = r.opt.SystemIdle() * 1000
+		idle, known = r.opt.SystemIdle()*1000, true
 	}
-	if sysMs < deepIdleMs {
+	if r.lastInputAt > 0 {
+		idle, known = math.Min(idle, now-r.lastInputAt), true
+	}
+	if !known {
 		return false
 	}
-	return !(r.lastInputAt > 0 && now-r.lastInputAt < deepIdleMs)
+	limit := float64(deepIdleMs)
+	if t := r.cfg.idleThreshold; t > 0 && t < limit {
+		limit = t
+	}
+	return idle > limit
 }
 
 // probePower reads the power state (once a minute while recording).

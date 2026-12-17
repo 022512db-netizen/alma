@@ -153,24 +153,49 @@ func axArea(_ el: AXUIElement) -> Double {
 }
 
 // A browser is an app that opens https links: Kaze, Firefox and Zen are,
-// Slack and VS Code (web views with https pages) are not.
-var opensWeb: [String: Bool] = [:]
-func isBrowser(_ bundleId: String) -> Bool {
-    if let known = opensWeb[bundleId] { return known }
-    var yes = false
-    if #available(macOS 12.0, *), let probe = URL(string: "https://example.com") {
-        yes = NSWorkspace.shared.urlsForApplications(toOpen: probe).contains { Bundle(url: $0)?.bundleIdentifier == bundleId }
+// Slack and VS Code (web views with https pages) are not. Asking
+// LaunchServices for those apps can take a minute on a cold or busy Mac,
+// far past a request's budget: asked on the request path, every request
+// timed out, Alma restarted the helper and the next one asked again, for
+// ever. So it is asked here, off the main thread, once at launch and every
+// half hour after; until the first answer no app counts as a browser (its
+// window title is still read).
+let webAppsLock = NSLock()
+var webApps: Set<String>? = nil
+func refreshWebApps() {
+    DispatchQueue.global(qos: .utility).async {
+        var found = Set<String>()
+        if #available(macOS 12.0, *), let probe = URL(string: "https://example.com") {
+            for url in NSWorkspace.shared.urlsForApplications(toOpen: probe) {
+                if let id = Bundle(url: url)?.bundleIdentifier { found.insert(id) }
+            }
+        }
+        webAppsLock.lock()
+        webApps = found
+        webAppsLock.unlock()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1800) { refreshWebApps() }
     }
-    opensWeb[bundleId] = yes
-    return yes
 }
+refreshWebApps()
+func isBrowser(_ bundleId: String) -> Bool {
+    webAppsLock.lock()
+    defer { webAppsLock.unlock() }
+    return webApps?.contains(bundleId) ?? false
+}
+
+// One front-window read gets frontWindowBudget in all; each Accessibility
+// call axCallTimeout (an app that does not answer is not waited on).
+let axCallTimeout: Float = 0.5
+let frontWindowBudget: TimeInterval = 1.5
+var readDeadline = Date.distantFuture
+func pastDeadline() -> Bool { Date() >= readDeadline }
 
 // The page areas of a window, without walking into any page.
 func webAreas(_ window: AXUIElement) -> [AXUIElement] {
     var found: [AXUIElement] = []
     var queue: [(AXUIElement, Int)] = [(window, 0)]
     var i = 0
-    while i < queue.count && i < 800 {
+    while i < queue.count && i < 800 && !pastDeadline() {
         let (el, depth) = queue[i]
         i += 1
         if axString(el, kAXRoleAttribute as String) == "AXWebArea" {
@@ -199,7 +224,7 @@ func isPage(_ web: AXUIElement) -> Bool {
 func focusedPage(_ app: AXUIElement) -> AXUIElement? {
     var el = axElement(app, kAXFocusedUIElementAttribute as String)
     var depth = 0
-    while let cur = el, depth < 60 {
+    while let cur = el, depth < 60, !pastDeadline() {
         if axString(cur, kAXRoleAttribute as String) == "AXWebArea" {
             return isPage(cur) && axArea(cur) > 0 ? cur : nil
         }
@@ -213,12 +238,15 @@ func focusedPage(_ app: AXUIElement) -> AXUIElement? {
 var askedForTree = Set<pid_t>()
 
 func frontWindow(_ expected: String) -> [String: Any] {
+    readDeadline = Date().addingTimeInterval(frontWindowBudget)
+    defer { readDeadline = Date.distantFuture }
     let system = AXUIElementCreateSystemWide()
-    AXUIElementSetMessagingTimeout(system, 1.0)
+    // On the system-wide element this is every element's timeout.
+    AXUIElementSetMessagingTimeout(system, axCallTimeout)
     guard let app = axElement(system, kAXFocusedApplicationAttribute as String) else {
         return ["trusted": AXIsProcessTrusted()]
     }
-    AXUIElementSetMessagingTimeout(app, 1.0)
+    AXUIElementSetMessagingTimeout(app, axCallTimeout)
     var pid: pid_t = 0
     AXUIElementGetPid(app, &pid)
     let bundleId = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
@@ -228,7 +256,7 @@ func frontWindow(_ expected: String) -> [String: Any] {
         return out
     }
     out["windowTitle"] = axString(window, kAXTitleAttribute as String)
-    guard isBrowser(bundleId) else { return out }
+    guard isBrowser(bundleId), !pastDeadline() else { return out }
     out["browser"] = true
     if !askedForTree.contains(pid) {
         askedForTree.insert(pid)
@@ -307,8 +335,12 @@ Thread.detachNewThread {
 NSApplication.shared.run()
 `;
 
-/** How long one Accessibility read of the front window may run. */
-export const FRONT_WINDOW_TIMEOUT_MS = 5_000;
+/**
+ * How long Alma waits for one Accessibility read of the front window. The
+ * helper gives a read 1.5s in all (0.5s a call), so a read still unanswered
+ * at 3s means the helper itself is stuck.
+ */
+export const FRONT_WINDOW_TIMEOUT_MS = 3_000;
 
 export interface FrontWindow {
     windowTitle: string;

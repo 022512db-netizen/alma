@@ -3,12 +3,14 @@ package snapshots
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -203,5 +205,101 @@ func TestCreateAfterWorkspaceTrashed(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, ".alma-snapshots/snapshots", snap.ID+".json")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A restart (a new Service for the root) reuses the hashes of files that
+// did not change instead of reading the whole workspace again; a changed
+// file is still hashed, and an index.json someone else wrote since drops
+// the cache.
+func TestMtimeCacheAcrossRestarts(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a.txt", "a")
+	write(t, root, "b.txt", "b")
+	write(t, root, "gone.txt", "x")
+	if _, err := Get(root).Create("first"); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(root, "gone.txt"))
+	if _, err := Get(root).Create("second"); err != nil {
+		t.Fatal(err)
+	}
+	restart := func() *Service {
+		regMu.Lock()
+		delete(registry, root)
+		regMu.Unlock()
+		return Get(root)
+	}
+	s := restart()
+	if err := s.initialize(); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.mtime) != 2 || s.mtime["gone.txt"] != 0 {
+		t.Fatalf("cache after a restart: %v", s.mtime)
+	}
+	// A file whose content changes keeps its mtime only if the clock did
+	// not move; set it apart so the cache cannot vouch for it.
+	write(t, root, "b.txt", "B")
+	future := time.Now().Add(time.Hour)
+	os.Chtimes(filepath.Join(root, "b.txt"), future, future)
+	snap, err := s.Create("third")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Modified != 1 || snap.Added != 0 {
+		t.Fatalf("third: %+v", snap)
+	}
+	// Someone else rewrites index.json (Node's rollback): the cache no
+	// longer matches it.
+	b, _ := os.ReadFile(filepath.Join(root, ".alma-snapshots/index.json"))
+	os.WriteFile(filepath.Join(root, ".alma-snapshots/index.json"), append(b, ' '), 0o644)
+	s = restart()
+	if err := s.initialize(); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.mtime) != 0 {
+		t.Fatalf("cache for an index written elsewhere: %v", s.mtime)
+	}
+}
+
+// Start registers the scan before it returns: Await waits for it, and a
+// root never snapshotted does not wait at all.
+func TestStartAndAwait(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a.txt", "a")
+	if err := Await(context.Background(), filepath.Join(root, "never")); err != nil {
+		t.Fatal(err)
+	}
+	s := Get(root)
+	s.op.Lock() // hold the scan
+	got := make(chan *Snapshot, 1)
+	stamped := false
+	s.Start("bg", func(snap *Snapshot, err error) {
+		if err != nil {
+			t.Error(err)
+		}
+		time.Sleep(50 * time.Millisecond) // the turn's id stamp
+		stamped = true
+		got <- snap
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := Await(ctx, root); err == nil {
+		t.Fatal("Await returned while the snapshot was held")
+	}
+	s.op.Unlock()
+	if err := Await(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	if !stamped {
+		t.Fatal("Await returned before Start's done")
+	}
+	select {
+	case snap := <-got:
+		if snap == nil || snap.Added != 1 {
+			t.Fatalf("background snapshot: %+v", snap)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("done never called")
 	}
 }

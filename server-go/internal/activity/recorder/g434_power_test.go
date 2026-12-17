@@ -156,9 +156,10 @@ func TestG434LowPowerPausesTimed(t *testing.T) {
 	}
 }
 
-// TestG434DeepIdle: with nobody at the computer for 5 minutes the timed
-// captures stop; recent input (the recorder's own) keeps them going.
-func TestG434DeepIdle(t *testing.T) {
+// TestG434Away: with nobody at the computer for the idle threshold (60s
+// here) the timed captures stop: the heartbeat neither opens a session nor
+// takes a picture. Recent input (the recorder's own) keeps them going.
+func TestG434Away(t *testing.T) {
 	var mu sync.Mutex
 	idle := 0.0
 	h := newHarness(t, nil, func(o *Options) {
@@ -166,34 +167,50 @@ func TestG434DeepIdle(t *testing.T) {
 	})
 	h.r.Start()
 	h.settle()
-	mu.Lock()
-	idle = 600
-	mu.Unlock()
-	h.clock.advance(120 * time.Second)
-	h.settle()
-	if h.scr.shots() != 0 {
-		t.Fatalf("heartbeat while away: %d shots", h.scr.shots())
+	for _, away := range []float64{90, 600} {
+		mu.Lock()
+		idle = away
+		mu.Unlock()
+		h.clock.advance(120 * time.Second)
+		h.settle()
+		if h.scr.shots() != 0 || h.count(`SELECT COUNT(*) FROM activity_sessions`) != 0 {
+			t.Fatalf("heartbeat while away %vs: %d shots, %d sessions", away, h.scr.shots(), h.count(`SELECT COUNT(*) FROM activity_sessions`))
+		}
 	}
-	// Away for 4 minutes is not deep idle.
+	// Touched half a minute ago: present.
 	mu.Lock()
-	idle = 240
+	idle = 30
 	mu.Unlock()
 	h.clock.advance(120 * time.Second)
 	h.settle()
 	if n := h.count(`SELECT COUNT(*) FROM activity_snapshots WHERE trigger='heartbeat'`); n != 1 {
-		t.Fatalf("heartbeat at 4 min idle: %d", n)
+		t.Fatalf("heartbeat at 30s idle: %d", n)
 	}
-	// The system says away, but the recorder saw input a minute ago.
+	// The system says away, but the recorder saw input 10s ago.
 	mu.Lock()
 	idle = 600
 	mu.Unlock()
+	h.clock.advance(110 * time.Second)
 	h.r.mu.Lock()
 	h.r.lastInputAt = float64(h.clock.Now().UnixMilli())
 	h.r.mu.Unlock()
-	h.clock.advance(120 * time.Second)
+	h.clock.advance(10 * time.Second)
 	h.settle()
 	if n := h.count(`SELECT COUNT(*) FROM activity_snapshots WHERE trigger='heartbeat'`); n != 2 {
 		t.Fatalf("heartbeat with recent input: %d", n)
+	}
+	// An idle threshold past deepIdleMs is capped there.
+	h.r.mu.Lock()
+	h.r.cfg.idleThreshold = 3_600_000
+	now := float64(h.clock.Now().UnixMilli())
+	h.r.lastInputAt = 0
+	mu.Lock()
+	idle = 301
+	mu.Unlock()
+	away := h.r.userAway(now)
+	h.r.mu.Unlock()
+	if !away {
+		t.Fatal("5 minutes idle is away whatever the threshold")
 	}
 }
 

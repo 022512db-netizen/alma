@@ -41,7 +41,6 @@ const (
 	keyEventFlushMs              = 1_000
 	maxKeyBatchSize              = 40
 	sensitiveEventMinIntervalMs  = 5_000
-	visualIdleMaxStride          = 5
 	focusPollInterval            = 3 * time.Second
 	focusPollFirst               = 500 * time.Millisecond
 	dailySummaryInterval         = 15 * time.Minute
@@ -205,6 +204,10 @@ type Recorder struct {
 	browserPollInFlight bool
 	browserPollDisabled map[string]bool
 	browserPollFailures map[string]int
+	// Front-window reads that failed in a row, and when the next may run
+	// (frontWindowBackoff).
+	frontWindowFailures int
+	frontWindowRetryAt  float64
 	browserRunner       scriptRunner
 	browserPreparing    bool
 	inputMonitor        *exec.Cmd
@@ -214,7 +217,6 @@ type Recorder struct {
 	prevHash            string
 	lastCaptureAttempt  float64
 	lastInputAt         float64
-	visualIdleTicks     int
 	captureInFlight     bool
 	useNative           int8 // 0 unknown, 1 in use, -1 unavailable
 	hostShotLogged      bool
@@ -549,11 +551,9 @@ func (r *Recorder) startLocked() {
 
 	if r.cfg.visualCheckInterval > 0 {
 		base := r.cfg.visualCheckInterval
-		inputTracked := p == "darwin" && r.cfg.enableInputMonitor
 		r.every(&r.visual, jsDelay(base), func() {
 			now := r.nowMs()
 			if now-r.lastCaptureAttempt < base {
-				r.visualIdleTicks = 0
 				return
 			}
 			pace := r.pace(now)
@@ -564,18 +564,6 @@ func (r *Recorder) startLocked() {
 				r.visualPowerTicks++
 				if r.visualPowerTicks%pace.visualStride != 0 {
 					return
-				}
-			}
-			if inputTracked {
-				idleMs := now - r.lastInputAt
-				if idleMs > r.cfg.idleThreshold {
-					r.visualIdleTicks++
-					stride := math.Min(visualIdleMaxStride, 1+math.Floor(idleMs/(base*4)))
-					if math.Mod(float64(r.visualIdleTicks), stride) != 0 {
-						return
-					}
-				} else {
-					r.visualIdleTicks = 0
 				}
 			}
 			r.maybeCapture("visual_change", true, "[ActivityRecorder] visual change error:")
@@ -1335,6 +1323,11 @@ func (r *Recorder) runOcr(bin, imagePath, langs string) (string, error) {
 	ctx, cancel := context.WithTimeout(r.ctx, ocrTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, imagePath, langs)
+	if tp, err := exec.LookPath("/usr/sbin/taskpolicy"); err == nil {
+		// Utility QoS (efficiency cores first): reading a snapshot never
+		// competes with what the user is doing.
+		cmd = exec.CommandContext(ctx, tp, "-c", "utility", bin, imagePath, langs)
+	}
 	cmd.Env = helperEnv(r.opt.Env)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -1667,6 +1660,9 @@ func (r *Recorder) pollBrowserVisit() {
 	if script == "" && !isHelper {
 		return
 	}
+	if script == "" && r.nowMs() < r.frontWindowRetryAt {
+		return
+	}
 	r.browserPollInFlight = true
 	r.async(func() {
 		var err error
@@ -1710,13 +1706,21 @@ func (r *Recorder) pollBrowserScript(runner scriptRunner, script, bundleID strin
 // pollFrontWindow runs off the lock; its error is the poll's rejection.
 func (r *Recorder) pollFrontWindow(helper *helperRunner, bundle any) error {
 	win, err := helper.frontWindow(bundle, frontWindowTimeout)
-	if err != nil {
-		// A busy app: the helper is restarted after a timeout; try next poll.
-		r.logf("[ActivityRecorder] front window read failed for %s: %s", jsonx.ToString(bundle), err.Error())
-		return nil
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err != nil {
+		// A busy Mac or app: back off rather than ask again next poll.
+		r.frontWindowFailures++
+		wait := frontWindowBackoff(r.frontWindowFailures)
+		r.frontWindowRetryAt = r.nowMs() + float64(wait.Milliseconds())
+		r.logf("[ActivityRecorder] front window read failed for %s: %s (failure %d, next try in %s)",
+			jsonx.ToString(bundle), err.Error(), r.frontWindowFailures, wait)
+		return nil
+	}
+	if r.frontWindowFailures > 0 {
+		r.logf("[ActivityRecorder] front window reads back after %d failures", r.frontWindowFailures)
+		r.frontWindowFailures, r.frontWindowRetryAt = 0, 0
+	}
 	// Focus moved on, or no Accessibility permission.
 	if win == nil || r.sessionID == "" {
 		return nil

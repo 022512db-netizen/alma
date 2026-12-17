@@ -88,6 +88,26 @@ const (
 	z4RefineQuietMin  = 250 * time.Millisecond
 	z4RefineQuietMax  = 10 * time.Second
 	z4RefineIdle      = 2
+	// A pass that adds nothing (skipped, or under z4RefineDoneBytes) puts
+	// the next one off twice as long, up to z4RefineEvery<<z4RefineDryMax
+	// (1.6 s): the encoder still paying a big picture off pays it on time
+	// stamps, not on passes, so passes ten a second for up to ten seconds
+	// of quiet only cost the Mac (a still screen's stats said 8 fps). A
+	// pass that adds brings them back to z4RefineEvery. A picture whose
+	// passes kept adding past z4RefineMaxAdds is as sharp as it gets: the
+	// rest is the source's own noise, and refinement ends.
+	z4RefineDryMax  = 4
+	z4RefineMaxAdds = 120
+	// z4SmallChange: a captured picture that changed in less than this
+	// share of it (Z4NativeFrame ChangedShare: a caret's blink, a spinner,
+	// a clock's tick, a progress bar) goes at most every z4SmallGap, not
+	// at the preset's rate, and starts no refinement of its own (one that
+	// small comes out whole in a frame's budget). Within z4SmallInputGrace
+	// of the phone's input it goes at full rate: the pointer, caret and
+	// echo the phone's user is waiting for.
+	z4SmallChange     = 0.01
+	z4SmallGap        = 250 * time.Millisecond
+	z4SmallInputGrace = 1500 * time.Millisecond
 	// Encoder self-healing thresholds: a VideoToolbox session invalidated by
 	// sleep or display reconfiguration is recreated immediately; repeated
 	// failures drop the video session so the server falls back to JPEG and
@@ -189,6 +209,20 @@ type Z4NativeFrame interface {
 // z4Blanker is a native frame that can tell it is all black.
 type z4Blanker interface{ Blank() bool }
 
+// z4Changed is a native frame that can tell what share of it changed
+// since the capture's last picture (0..1; below 0: not known).
+type z4Changed interface{ ChangedShare() float64 }
+
+// z4SmallFrame says f changed in less than z4SmallChange of it.
+func z4SmallFrame(f Z4NativeFrame) bool {
+	c, ok := f.(z4Changed)
+	if !ok {
+		return false
+	}
+	v := c.ChangedShare()
+	return v >= 0 && v < z4SmallChange
+}
+
 // z4BlankHold is how long a black picture is held back, after a lit one
 // (the phone keeps that) or as a session's first (the phone has none
 // yet), while the capture makes a new one; black that lasts longer is the
@@ -241,19 +275,19 @@ type Z4RTCSend struct {
 	sender   *webrtc.RTPSender
 	profile  string // what the encoder would make before negotiation
 
-	encMu     sync.Mutex // held while the encoder is used outside mu
-	mu        sync.Mutex
-	closed    bool
-	connected bool
-	bwe       cc.BandwidthEstimator
-	img       *image.RGBA // the latest picture (kept for key frames)
-	nat       Z4NativeFrame
-	dirty     bool
-	key       bool
-	wake      chan struct{}
-	enc       Z4H264
-	encW      int
-	encH      int
+	encMu          sync.Mutex // held while the encoder is used outside mu
+	mu             sync.Mutex
+	closed         bool
+	connected      bool
+	bwe            cc.BandwidthEstimator
+	img            *image.RGBA // the latest picture (kept for key frames)
+	nat            Z4NativeFrame
+	dirty          bool
+	key            bool
+	wake           chan struct{}
+	enc            Z4H264
+	encW           int
+	encH           int
 	encProf        string
 	small          bool // the encoder refused the full size
 	resetEnc       bool // recreate the encoder before the next encode
@@ -295,16 +329,30 @@ type Z4RTCSend struct {
 	refineIdle int
 	refineFor  time.Duration // z4RefineFor, unless a test sets it
 	refineWait bool
+	// refineDry: passes in a row that added nothing (skipped ones too),
+	// which put the next one off (z4RefineDryMax); refineAdds: passes of
+	// the picture that added (z4RefineMaxAdds).
+	refineDry  int
+	refineAdds int
 	// refining: the picture in the encoder is a refinement (mu).
 	refining bool
-	started  time.Time
-	encAt    time.Time // when the last picture went to the encoder
-	gapWait  bool      // a wake-up after the frame gap is pending
-	frames   int
-	bytes    int
-	statAt   time.Time // the last stats message: when, and the counts then
-	statFr   int
-	statBy   int
+	// tiny: the pending picture (and any it replaced before it was
+	// encoded) is a small change (z4SmallChange); encSmall: the picture
+	// in the encoder is one. inputAt: the phone's last input (mu).
+	tiny     bool
+	encSmall bool
+	inputAt  time.Time
+	// hidden: nobody sees the picture (the viewer's app or window went to
+	// the background, SetViewerHidden): no refinement (mu).
+	hidden  bool
+	started time.Time
+	encAt   time.Time // when the last picture went to the encoder
+	gapWait bool      // a wake-up after the frame gap is pending
+	frames  int
+	bytes   int
+	statAt  time.Time // the last stats message: when, and the counts then
+	statFr  int
+	statBy  int
 }
 
 var (
@@ -589,6 +637,7 @@ func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHan
 		if h.Input != nil {
 			h.Input(string(m.Data))
 		}
+		s.noteInput()
 		s.watchInput()
 	})
 	// The pointer's moves have a channel of their own (UU Remote's split):
@@ -606,6 +655,7 @@ func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHan
 		if h.Input != nil {
 			h.Input(string(m.Data))
 		}
+		s.noteInput()
 	})
 	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
 		if c != nil && h.ICE != nil {
@@ -735,7 +785,7 @@ func (s *Z4RTCSend) Frame(img image.Image) {
 	}
 	s.mu.Lock()
 	old := s.nat
-	s.img, s.nat, s.dirty, s.fresh = rgba, nil, true, true
+	s.img, s.nat, s.dirty, s.fresh, s.tiny = rgba, nil, true, true, false
 	s.mu.Unlock()
 	if old != nil {
 		old.Release()
@@ -747,6 +797,7 @@ func (s *Z4RTCSend) Frame(img image.Image) {
 // the latest); it is encoded at its own size, which the capture fits
 // into the session's box.
 func (s *Z4RTCSend) FrameNative(f Z4NativeFrame) {
+	small := z4SmallFrame(f)
 	f.Retain()
 	s.mu.Lock()
 	if s.closed {
@@ -755,7 +806,12 @@ func (s *Z4RTCSend) FrameNative(f Z4NativeFrame) {
 		return
 	}
 	old := s.nat
-	s.img, s.nat, s.dirty, s.fresh = nil, f, true, true
+	// A picture replacing one not yet encoded carries that one's change
+	// too: small only if both were.
+	if s.fresh {
+		small = small && s.tiny
+	}
+	s.img, s.nat, s.dirty, s.fresh, s.tiny = nil, f, true, true, small
 	s.natSeq++
 	s.mu.Unlock()
 	if old != nil {
@@ -851,7 +907,7 @@ func (s *Z4RTCSend) setRate(bps int) {
 // being twice what the picture's biggest frame takes at the current rate,
 // or too few passes have come out since to tell.
 func (s *Z4RTCSend) refineOn(now time.Time) bool {
-	if s.refineEnd.IsZero() || !now.Before(s.refineEnd) {
+	if s.hidden || s.refineEnd.IsZero() || !now.Before(s.refineEnd) || s.refineAdds >= z4RefineMaxAdds {
 		return false
 	}
 	quiet := z4RefineQuietMax
@@ -908,6 +964,86 @@ func (s *Z4RTCSend) reportFailed(why string) {
 	if s.h.State != nil {
 		go s.h.State("failed")
 	}
+}
+
+// frameGap is how long after the last frame the next may go (s.mu held),
+// and whether it is a small change (z4SmallChange): the preset's gap, or
+// z4SmallGap for a small change while the phone's user isn't at work.
+func (s *Z4RTCSend) frameGap(refine bool, now time.Time) (small bool, gap time.Duration) {
+	small = !refine && s.fresh && s.tiny && !s.key
+	gap = s.gap()
+	if small && now.Sub(s.inputAt) >= z4SmallInputGrace {
+		gap = max(gap, z4SmallGap)
+	}
+	return small, gap
+}
+
+// planRefine books the frame about to be encoded (s.mu held): a pass
+// puts the next off (longer after passes that added nothing); a new
+// picture or a key frame starts refinement over, a small change leaves it
+// as it is (running or done); nothing is refined for a hidden viewer.
+func (s *Z4RTCSend) planRefine(now time.Time, refine, small, key bool) {
+	if refine {
+		every := z4RefineEvery << min(s.refineDry, z4RefineDryMax)
+		s.refineAt = now.Add(max(s.gap(), every))
+	} else if (s.fresh && !small) || key {
+		window := s.refineFor
+		if window <= 0 {
+			window = z4RefineFor
+		}
+		s.refineAt, s.refineEnd = now.Add(z4RefineAfter), now.Add(window)
+		s.refineGain, s.refineBig, s.refineIdle = now, 0, 0
+		s.refineDry, s.refineAdds = 0, 0
+	}
+	if s.hidden {
+		s.refineEnd = time.Time{}
+	}
+	s.refining = refine
+	s.encSmall = small && !key
+}
+
+// noteOut books an encoded frame of n bytes for refinement (s.mu held).
+func (s *Z4RTCSend) noteOut(n int, key bool, now time.Time) {
+	switch {
+	case !s.refining && s.encSmall && !key:
+		// A small change: the refinement of the picture under it goes on
+		// (or stays done) as it was.
+	case !s.refining || key || n >= z4RefineDoneBytes:
+		s.refineGain = now // the picture, or a pass that added
+		s.refineBig = max(s.refineBig, n)
+		s.refineIdle, s.refineDry = 0, 0
+		if s.refining {
+			s.refineAdds++
+		}
+	default:
+		s.refineIdle++
+		s.refineDry++
+	}
+}
+
+// SetViewerHidden says whether anybody sees the picture: a viewer whose
+// app or window went to the background gets its pictures (at the rate
+// SetLimits gave) but no refinement of them; it asks for a key frame
+// when it looks again (ForceKeyframe), which is refined as usual.
+func (s *Z4RTCSend) SetViewerHidden(hidden bool) {
+	s.mu.Lock()
+	if s.closed || s.hidden == hidden {
+		s.mu.Unlock()
+		return
+	}
+	s.hidden = hidden
+	if hidden {
+		s.refineEnd = time.Time{}
+	}
+	s.mu.Unlock()
+	s.poke()
+}
+
+// noteInput: the phone clicked, typed, scrolled or moved its pointer.
+func (s *Z4RTCSend) noteInput() {
+	s.mu.Lock()
+	s.inputAt = time.Now()
+	s.mu.Unlock()
 }
 
 // SetLimits changes the session's limits while it runs.
@@ -994,8 +1130,10 @@ func (s *Z4RTCSend) loop() {
 			refine = true
 		}
 		// At most maxFramerate: a picture that comes sooner waits (the
-		// latest one wins) until the gap is up.
-		if wait := s.gap() - time.Since(s.encAt); !s.encAt.IsZero() && wait > 0 {
+		// latest one wins) until the gap is up. A small change waits
+		// z4SmallGap, unless the phone's user is at work.
+		small, gap := s.frameGap(refine, time.Now())
+		if wait := gap - time.Since(s.encAt); !s.encAt.IsZero() && wait > 0 {
 			s.wakeAfter(&s.gapWait, wait)
 			s.mu.Unlock()
 			continue
@@ -1013,26 +1151,14 @@ func (s *Z4RTCSend) loop() {
 		if nat != nil {
 			nat.Retain() // a newer frame may replace it while it is encoded
 		}
-		now := time.Now()
-		if refine {
-			s.refineAt = now.Add(max(s.gap(), z4RefineEvery))
-		} else if s.fresh || key {
-			// A new picture (or a key frame) starts the refinement over.
-			window := s.refineFor
-			if window <= 0 {
-				window = z4RefineFor
-			}
-			s.refineAt, s.refineEnd = now.Add(z4RefineAfter), now.Add(window)
-			s.refineGain, s.refineBig, s.refineIdle = now, 0, 0
-		}
-		s.refining = refine
-		if !s.refineEnd.IsZero() {
-			s.wakeAfter(&s.refineWait, time.Until(s.refineAt))
-		}
 		resetEnc := s.resetEnc
 		s.resetEnc = false
 		if resetEnc {
 			key = true
+		}
+		s.planRefine(time.Now(), refine, small, key)
+		if !s.refineEnd.IsZero() {
+			s.wakeAfter(&s.refineWait, time.Until(s.refineAt))
 		}
 		s.dirty, s.key, s.fresh = false, false, false
 		s.encAt = time.Now()
@@ -1573,6 +1699,9 @@ func (s *Z4RTCSend) out(au []byte, key bool) {
 		// comes anyway (a redo on top of it only resent the picture).
 		s.mu.Lock()
 		refining := s.refining
+		if refining {
+			s.refineDry++
+		}
 		var nilFails int
 		if !refining && !s.closed {
 			s.nilFails++
@@ -1613,13 +1742,7 @@ func (s *Z4RTCSend) out(au []byte, key bool) {
 	s.mu.Lock()
 	s.encodeFails = 0
 	s.nilFails = 0
-	if !s.refining || key || len(au) >= z4RefineDoneBytes {
-		s.refineGain = time.Now() // the picture, or a pass that added
-		s.refineBig = max(s.refineBig, len(au))
-		s.refineIdle = 0
-	} else {
-		s.refineIdle++
-	}
+	s.noteOut(len(au), key, time.Now())
 	s.frames++
 	s.bytes += len(au)
 	s.mu.Unlock()

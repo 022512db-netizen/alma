@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"image"
+	"image/color"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -346,5 +348,53 @@ func TestRotatorFullVacuumCooldownAcrossRestarts(t *testing.T) {
 	}
 	if rot.fullVacuumRuns != 1 {
 		t.Fatalf("expected 1 full VACUUM run after cooldown elapsed, got %d", rot.fullVacuumRuns)
+	}
+}
+
+// A re-encode that times out (a Mac too busy to finish one in 30s) ends
+// the pass's re-encoding: the snapshot keeps its tier for the next pass,
+// and the rest are not each given 30s to time out too. Other failures
+// demote the snapshot as before.
+func TestRotatorStopsReencodingOnTimeout(t *testing.T) {
+	h := newHarness(t, nil, nil)
+	h.r.Start()
+	h.settle()
+	for i := 0; i < 3; i++ {
+		h.scr.set(color.RGBA{uint8(40 * i), 90, 90, 255}, image.Rect(0, 0, 50+50*i, 50))
+		h.clock.advance(120 * time.Second)
+		h.settle()
+	}
+	if n := h.count(`SELECT COUNT(*) FROM activity_snapshots WHERE storage_tier='hot' AND file_path IS NOT NULL`); n != 3 {
+		t.Fatalf("hot snapshots: %d", n)
+	}
+	if _, err := h.db.Exec(`UPDATE activity_snapshots SET timestamp = timestamp - ?`, 2*day); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	h.r.rot.recompress = func(string, recompressTarget) (*recompressed, error) {
+		calls++
+		return nil, &errToolTimeout{"/usr/bin/sips"}
+	}
+	if err := h.r.rot.runOnce(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("re-encodes after a timeout: %d", calls)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM activity_snapshots WHERE storage_tier='hot'`); n != 3 {
+		t.Fatalf("hot after a timed-out pass: %d, want 3", n)
+	}
+	h.r.rot.recompress = func(string, recompressTarget) (*recompressed, error) {
+		calls++
+		return nil, fmt.Errorf("unreadable")
+	}
+	if err := h.r.rot.runOnce(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 4 {
+		t.Fatalf("re-encodes in the next pass: %d, want 3 more", calls-1)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM activity_snapshots WHERE storage_tier='warm'`); n != 3 {
+		t.Fatalf("warm after a failing pass: %d, want 3", n)
 	}
 }

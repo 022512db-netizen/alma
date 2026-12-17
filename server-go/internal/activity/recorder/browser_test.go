@@ -209,8 +209,8 @@ func TestFrontWindowNeedsHelper(t *testing.T) {
 	}
 }
 
-// A front-window read that times out is logged and retried at the next
-// poll; the helper is restarted.
+// A front-window read that times out is an error (pollFrontWindow backs
+// off); the stuck helper is restarted.
 func TestFrontWindowTimeout(t *testing.T) {
 	dir := t.TempDir()
 	h := newHarness(t, func(c *jsonx.Object) { c.Set("browserPollIntervalMs", 3600000.0) }, func(o *Options) {
@@ -231,6 +231,65 @@ func TestFrontWindowTimeout(t *testing.T) {
 	helper.mu.Unlock()
 	if !gone {
 		t.Fatal("a stuck helper was kept")
+	}
+}
+
+// A failing front-window read is not asked again at the next poll: the
+// wait doubles from 30s with each failure in a row (capped at 10 minutes),
+// and a read that works ends it.
+func TestFrontWindowBackoff(t *testing.T) {
+	ax := newAXHelper(t)
+	h := newHarness(t, func(c *jsonx.Object) { c.Set("browserPollIntervalMs", 3600000.0) }, func(o *Options) {
+		o.BrowserTabBinary = ax.binary()
+	})
+	h.r.Start()
+	h.settle()
+	fail := func() {
+		if err := os.WriteFile(filepath.Join(ax.dir, "ax.json"), []byte(`{"ok":false,"code":0,"error":"busy"}`+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := func() int { return len(ax.requests()) }
+	h.input("app_focus", "bundleId", "com.apple.Notes", "appName", "Notes")
+	fail()
+	h.poll()
+	if asked() != 1 || !h.logged("(failure 1, next try in 30s)") {
+		t.Fatalf("first failure: %d requests, logs %v", asked(), h.logs)
+	}
+	keepSession := func(d time.Duration) {
+		h.clock.advance(d)
+		h.settle()
+		h.input("click") // the session stays open
+	}
+	keepSession(29 * time.Second)
+	h.poll()
+	if asked() != 1 {
+		t.Fatalf("asked again inside the backoff: %d", asked())
+	}
+	keepSession(2 * time.Second)
+	h.poll()
+	if asked() != 2 || !h.logged("(failure 2, next try in 1m0s)") {
+		t.Fatalf("second try: %d requests, logs %v", asked(), h.logs)
+	}
+	keepSession(45 * time.Second)
+	h.poll()
+	if asked() != 2 {
+		t.Fatalf("asked again inside the doubled backoff: %d", asked())
+	}
+	keepSession(20 * time.Second)
+	ax.reply(map[string]any{"bundleId": "com.apple.Notes", "windowTitle": "Shopping list"})
+	h.poll()
+	if asked() != 3 || !h.logged("front window reads back after 2 failures") {
+		t.Fatalf("recovery: %d requests, logs %v", asked(), h.logs)
+	}
+	h.poll()
+	if asked() != 4 {
+		t.Fatalf("a working read still backs off: %d", asked())
+	}
+	for n, want := range map[int]time.Duration{1: 30 * time.Second, 2: time.Minute, 5: 8 * time.Minute, 6: 10 * time.Minute, 40: 10 * time.Minute} {
+		if got := frontWindowBackoff(n); got != want {
+			t.Fatalf("frontWindowBackoff(%d) = %v, want %v", n, got, want)
+		}
 	}
 }
 

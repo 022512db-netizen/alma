@@ -88,7 +88,7 @@ func (s *Service) Rollback(snapshotID string) (*jsonx.Object, error) {
 		}
 	}
 
-	now := s.scan()
+	now, _ := s.scan()
 	if now == nil {
 		return failed((&TooLargeError{s.root}).Error()), nil
 	}

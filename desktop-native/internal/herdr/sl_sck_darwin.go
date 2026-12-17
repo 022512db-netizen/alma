@@ -326,6 +326,10 @@ type slFrame struct {
 	surf uintptr
 	w, h int
 	refs atomic.Int32
+	// changed: the share of the picture that changed since the capture's
+	// last one (sl_change.go), when changedOK.
+	changed   float64
+	changedOK bool
 }
 
 // slNewFrame takes a retained pb.
@@ -355,6 +359,48 @@ func (f *slFrame) Release() {
 
 // slPix420f is kCVPixelFormatType_420YpCbCr8BiPlanarFullRange.
 const slPix420f = 0x34323066
+
+// ChangedShare is the share of the picture that changed since the
+// capture's last one, 0..1 (-1: not known); the sender takes small
+// changes at a few a second (z4SmallChange).
+func (f *slFrame) ChangedShare() float64 {
+	if !f.changedOK {
+		return -1
+	}
+	return f.changed
+}
+
+// changedSince samples the picture into g and says what share of it
+// changed since g's last picture (-1 when its pixels can't be read).
+func (f *slFrame) changedSince(g *slGrid) float64 {
+	s := &slSCK
+	if s.pbLock == nil || f.w < 2 || f.h < 2 {
+		return -1
+	}
+	const readOnly = 1
+	if s.pbLock(f.pb, readOnly) != 0 {
+		return -1
+	}
+	defer s.pbUnlock(f.pb, readOnly)
+	var base, row uintptr
+	px := uintptr(1) // bytes a pixel: the luma plane's, or BGRA's green
+	off := uintptr(0)
+	switch s.pbFormat(f.pb) {
+	case slPix420v, slPix420f:
+		base, row = s.pbPlaneBase(f.pb, 0), s.pbPlaneRow(f.pb, 0)
+	case slPixBGRA:
+		base, row, px, off = s.pbBase(f.pb), s.pbRow(f.pb), 4, 1
+	default:
+		return -1
+	}
+	if base == 0 {
+		g.reset()
+		return -1
+	}
+	return g.share(f.w, f.h, func(x, y int) byte {
+		return *(*byte)(rtcCPtr(base + uintptr(y)*row + uintptr(x)*px + off))
+	})
+}
 
 // Blank says the picture is all black, sampled on a 160×90 grid (a dark
 // terminal's sparse text still counts as lit): a still
@@ -416,6 +462,9 @@ type slSCKCapture struct {
 	// sampleAt is when the stream last handed a picture, idle repeats
 	// included (unix nanoseconds; LastSample).
 	sampleAt atomic.Int64
+	// grid: the last picture's samples, to tell how much a new one
+	// changed (sl_change.go; the sample queue only).
+	grid slGrid
 }
 
 // LastSample is when the stream last handed a picture, a repeat of an
@@ -759,6 +808,8 @@ func (c *slSCKCapture) video(sbuf uintptr) {
 	}
 	s.pbRetain(pb)
 	f := slNewFrame(pb)
+	f.changed = f.changedSince(&c.grid)
+	f.changedOK = f.changed >= 0
 	c.o.Video(f)
 	f.Release()
 }

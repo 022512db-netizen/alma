@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -142,8 +143,20 @@ func sipsRecompressor(file string, t recompressTarget) (*recompressed, error) {
 	return &recompressed{b, nw, nh}, nil
 }
 
+// errToolTimeout: a child the rotator ran did not finish in time (the Mac
+// is too busy); the pass stops re-encoding until the next one.
+type errToolTimeout struct{ name string }
+
+func (e *errToolTimeout) Error() string { return e.name + " timed out" }
+
+// runTimeout runs a re-encode in the background (taskpolicy -b: lowest CPU
+// and I/O priority, so a pass never competes with what the user is doing),
+// killed after 30s.
 func runTimeout(name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
+	if p, err := exec.LookPath("/usr/sbin/taskpolicy"); err == nil {
+		cmd = exec.Command(p, append([]string{"-b", name}, args...)...)
+	}
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Start(); err != nil {
@@ -157,7 +170,7 @@ func runTimeout(name string, args ...string) (string, error) {
 	case <-time.After(30 * time.Second):
 		_ = cmd.Process.Kill()
 		<-done
-		return "", fmt.Errorf("%s timed out", name)
+		return "", &errToolTimeout{name}
 	}
 }
 
@@ -339,7 +352,15 @@ func (r *rotator) runOnce() error {
 					continue
 				}
 				encodes++
-				if freed := r.recompressSnapshot(db, s, stage.target, stage.next); freed > 0 {
+				freed, timedOut := r.recompressSnapshot(db, s, stage.target, stage.next)
+				if timedOut {
+					// Too busy now: the rest waits for the next pass (this one
+					// keeps its tier, to be re-encoded then).
+					encodes = maxRecompressPerPass
+					log.Printf("[ActivityRotator] re-encoding paused until the next pass")
+					continue
+				}
+				if freed > 0 {
 					recompressedN++
 					bytesFreed += freed
 					continue
@@ -888,33 +909,42 @@ func (r *rotator) pruneOcrFtsOrphans(db *sql.DB) (int, error) {
 }
 
 // recompressSnapshot is recompressSnapshot: the bytes freed, 0 for none.
-func (r *rotator) recompressSnapshot(db *sql.DB, s snapRef, t recompressTarget, next string) float64 {
+// recompressSnapshot re-encodes one snapshot, returning the bytes freed and
+// whether the encoder timed out.
+func (r *rotator) recompressSnapshot(db *sql.DB, s snapRef, t recompressTarget, next string) (float64, bool) {
+	freed, err := r.recompressSnapshotErr(db, s, t, next)
+	var te *errToolTimeout
+	if err != nil {
+		log.Printf("[ActivityRotator] recompress failed for %s %v", s.id, err)
+	}
+	return freed, errors.As(err, &te)
+}
+
+func (r *rotator) recompressSnapshotErr(db *sql.DB, s snapRef, t recompressTarget, next string) (float64, error) {
 	abs, err := filepath.Abs(s.filePath)
 	if err != nil {
-		return 0
+		return 0, nil
 	}
 	if _, err := os.Stat(abs); err != nil {
-		return 0
+		return 0, nil
 	}
 	out, err := r.recompress(abs, t)
 	if err != nil {
-		log.Printf("[ActivityRotator] recompress failed for %s %v", s.id, err)
-		return 0
+		return 0, err
 	}
 	if out == nil {
-		return 0
+		return 0, nil
 	}
 	if float64(len(out.jpeg)) >= s.sizeBytes {
 		_, _ = db.Exec(`UPDATE activity_snapshots SET storage_tier = ? WHERE id = ?`, next, s.id)
-		return 0
+		return 0, nil
 	}
 	newPath := abs
 	if strings.HasSuffix(strings.ToLower(abs), ".png") {
 		newPath = abs[:len(abs)-4] + ".jpg"
 	}
 	if err := os.WriteFile(newPath, out.jpeg, 0o644); err != nil {
-		log.Printf("[ActivityRotator] recompress failed for %s %v", s.id, err)
-		return 0
+		return 0, err
 	}
 	if newPath != abs {
 		_ = os.Remove(abs)
@@ -939,7 +969,7 @@ func (r *rotator) recompressSnapshot(db *sql.DB, s snapRef, t recompressTarget, 
 			}
 		}
 	}
-	return math.Max(0, s.sizeBytes-float64(len(out.jpeg)))
+	return math.Max(0, s.sizeBytes-float64(len(out.jpeg))), nil
 }
 
 // deleteSnapshotFile is deleteSnapshotFile: the file's size, and its day

@@ -481,7 +481,10 @@ func TestG403NativeGiveUpKillSwitch(t *testing.T) {
 	}
 }
 
-func TestVisualChangeIdleStride(t *testing.T) {
+// The visual poll runs while the user is at the computer and stops once
+// nobody has touched it for the idle threshold (60s): no session, picture
+// or OCR for a screen nobody is using.
+func TestVisualChangeStopsWhenAway(t *testing.T) {
 	h := newHarness(t, func(c *jsonx.Object) {
 		c.Set("visualCheckIntervalMs", 10000.0)
 		c.Set("enableInputMonitor", true)
@@ -501,10 +504,19 @@ func TestVisualChangeIdleStride(t *testing.T) {
 			at = append(at, tick)
 		}
 	}
-	// Ticks 1-6 (idle <= 60s) every tick; then the stride grows to 5.
-	want := "[1 2 3 4 5 6 9 14 16 21 26 31 36]"
-	if fmt.Sprint(at) != want {
+	if want := "[1 2 3 4 5 6]"; fmt.Sprint(at) != want {
 		t.Fatalf("visual ticks %v, want %s", at, want)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM activity_sessions`); n != 1 {
+		t.Fatalf("sessions: %d, want the one before going away", n)
+	}
+	// Input brings it back.
+	h.input("click")
+	before := h.scr.shots()
+	h.clock.advance(10 * time.Second)
+	h.settle()
+	if h.scr.shots() == before {
+		t.Fatal("visual poll did not resume after input")
 	}
 }
 

@@ -21,8 +21,10 @@ package snapshots
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -87,6 +89,7 @@ type Service struct {
 	mtime       map[string]int64
 	tooLargeAt  time.Time
 	inFlight    *call
+	starts      map[chan struct{}]bool // Start's runs, until their done returns
 	configGlobs []*regexp.Regexp
 	indexStamp  stamp // index.json as Go last read or wrote it
 	prune       pruneState
@@ -141,15 +144,88 @@ func Get(root string) *Service {
 // Create is createSnapshot: a call while another runs shares its result
 // (the first caller's message included), as Node's inFlight does.
 func (s *Service) Create(message string) (*Snapshot, error) {
-	s.mu.Lock()
-	if c := s.inFlight; c != nil {
-		s.mu.Unlock()
+	c, owner := s.begin()
+	if owner {
+		s.run(c, message)
+	} else {
 		<-c.done
-		return c.snap, c.err
 	}
-	c := &call{done: make(chan struct{})}
-	s.inFlight = c
+	return c.snap, c.err
+}
+
+// Start is Create in the background: the scan is in flight when Start
+// returns, and done gets its result. Await waits for both, the scan and
+// done (a turn ends after its snapshot's id is on the user row). A turn
+// starts streaming while its "before" snapshot is taken; its tools wait
+// for the snapshot (Await) before they can touch the workspace.
+func (s *Service) Start(message string, done func(*Snapshot, error)) {
+	c, owner := s.begin()
+	fin := make(chan struct{})
+	s.mu.Lock()
+	if s.starts == nil {
+		s.starts = map[chan struct{}]bool{}
+	}
+	s.starts[fin] = true
 	s.mu.Unlock()
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.starts, fin)
+			s.mu.Unlock()
+			close(fin)
+		}()
+		if owner {
+			s.run(c, message)
+		} else {
+			<-c.done
+		}
+		done(c.snap, c.err)
+	}()
+}
+
+// Await waits until no snapshot of root is in flight (Start's done
+// included), or ctx ends. It never starts one: a root nothing snapshotted
+// returns at once.
+func Await(ctx context.Context, root string) error {
+	regMu.Lock()
+	s := registry[root]
+	regMu.Unlock()
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	var wait []chan struct{}
+	if c := s.inFlight; c != nil {
+		wait = append(wait, c.done)
+	}
+	for fin := range s.starts {
+		wait = append(wait, fin)
+	}
+	s.mu.Unlock()
+	for _, ch := range wait {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// begin joins the scan in flight, or registers a new one (owner: the
+// caller runs it).
+func (s *Service) begin() (c *call, owner bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.inFlight; c != nil {
+		return c, false
+	}
+	c = &call{done: make(chan struct{})}
+	s.inFlight = c
+	return c, true
+}
+
+func (s *Service) run(c *call, message string) {
 	defer func() {
 		s.mu.Lock()
 		s.inFlight = nil
@@ -162,7 +238,6 @@ func (s *Service) Create(message string) (*Snapshot, error) {
 	if c.err == nil {
 		s.maybePrune()
 	}
-	return c.snap, c.err
 }
 
 // The rest runs one at a time per Service (Create's in-flight gate).
@@ -202,6 +277,7 @@ func (s *Service) initialize() error {
 		}
 	} else {
 		s.indexStamp = stampOf(s.indexPath)
+		s.loadMtimes()
 	}
 	if _, err := os.Stat(s.config); err != nil {
 		cfg := jsonx.NewObject()
@@ -227,7 +303,7 @@ func (s *Service) createOnce(message string) (*Snapshot, error) {
 	sum := sha256.Sum256([]byte(timestamp + "-" + message + "-" + jsonx.FormatNumber(rand.Float64())))
 	id := hex.EncodeToString(sum[:])[:16]
 
-	next := s.scan()
+	next, mtimes := s.scan()
 	if next == nil {
 		s.tooLargeAt = time.Now()
 		return nil, &TooLargeError{s.root}
@@ -266,6 +342,9 @@ func (s *Service) createOnce(message string) (*Snapshot, error) {
 	if err := s.saveIndex(); err != nil {
 		return nil, err
 	}
+	// The hashes in the index are now the ones these mtimes vouch for.
+	s.mtime = mtimes
+	s.saveMtimes()
 	snap.Delete("index")
 	if err := s.appendHistory(snap); err != nil {
 		return nil, err
@@ -284,6 +363,47 @@ func (s *Service) saveIndex() error {
 	err := os.WriteFile(s.indexPath, jsonx.Marshal(idx), 0o644)
 	s.indexStamp = stampOf(s.indexPath)
 	return err
+}
+
+// mtimesFile keeps the mtime cache across launches, for the index.json it
+// was written with (its modification time and size): a restart reuses the
+// hashes of files that did not change instead of reading and hashing the
+// whole workspace again. An index anyone else wrote since (Node, a
+// rollback) does not match, and the cache starts empty as before.
+const mtimesFile = "scan-cache.json"
+
+type mtimesDisk struct {
+	IndexMod  int64            `json:"indexMod"`
+	IndexSize int64            `json:"indexSize"`
+	Mtime     map[string]int64 `json:"mtime"`
+}
+
+func (s *Service) loadMtimes() {
+	b, err := os.ReadFile(filepath.Join(s.dir, mtimesFile))
+	if err != nil {
+		return
+	}
+	var d mtimesDisk
+	if json.Unmarshal(b, &d) != nil || d.Mtime == nil || s.indexStamp.mod.IsZero() ||
+		d.IndexMod != s.indexStamp.mod.UnixNano() || d.IndexSize != s.indexStamp.size {
+		return
+	}
+	s.mtime = d.Mtime
+}
+
+func (s *Service) saveMtimes() {
+	if s.indexStamp.mod.IsZero() {
+		return
+	}
+	b, err := json.Marshal(mtimesDisk{s.indexStamp.mod.UnixNano(), s.indexStamp.size, s.mtime})
+	if err != nil {
+		return
+	}
+	p := filepath.Join(s.dir, mtimesFile)
+	tmp := p + ".tmp"
+	if os.WriteFile(tmp, b, 0o644) != nil || os.Rename(tmp, p) != nil {
+		_ = os.Remove(tmp)
+	}
 }
 
 // reloadIndex reads index.json again when another process wrote it since
@@ -425,8 +545,9 @@ type scanned struct {
 }
 
 // scan is scanWorkspace: nil when the workspace has more than
-// MaxSnapshotFiles files.
-func (s *Service) scan() *jsonx.Object {
+// MaxSnapshotFiles files. mtimes is the cache for the index it returns
+// (the files in it only), for the caller to keep once that index is saved.
+func (s *Service) scan() (index *jsonx.Object, mtimes map[string]int64) {
 	s.loadConfigGlobs()
 	start := time.Now()
 	var files []scanned
@@ -477,14 +598,15 @@ func (s *Service) scan() *jsonx.Object {
 	collectDur := time.Since(start)
 	if tooLarge {
 		log.Printf("[Snapshot] %s: over %d files, snapshot skipped (%dms)", s.root, MaxSnapshotFiles, collectDur.Milliseconds())
-		return nil
+		return nil, nil
 	}
 	hashStart := time.Now()
 	prev := s.current
 	if prev == nil {
 		prev = jsonx.NewObject()
 	}
-	index := jsonx.NewObject()
+	index = jsonx.NewObject()
+	mtimes = make(map[string]int64, len(files))
 	hashed, reused, skippedLarge := 0, 0, 0
 	for _, f := range files {
 		if f.size > maxFileSize {
@@ -494,6 +616,7 @@ func (s *Service) scan() *jsonx.Object {
 		cached, ok := s.mtime[f.rel]
 		if old, _ := prev.Val(f.rel).(string); ok && cached == f.mtime && old != "" {
 			index.Set(f.rel, old)
+			mtimes[f.rel] = cached
 			reused++
 			continue
 		}
@@ -503,12 +626,12 @@ func (s *Service) scan() *jsonx.Object {
 		}
 		sum := sha256.Sum256(content)
 		index.Set(f.rel, hex.EncodeToString(sum[:]))
-		s.mtime[f.rel] = f.mtime
+		mtimes[f.rel] = f.mtime
 		hashed++
 	}
 	log.Printf("[Snapshot] Scanned workspace in %dms (collect: %dms, hash: %dms) [hashed: %d, reused: %d, skipped-large: %d]",
 		time.Since(start).Milliseconds(), collectDur.Milliseconds(), time.Since(hashStart).Milliseconds(), hashed, reused, skippedLarge)
-	return index
+	return index, mtimes
 }
 
 // diff is calculateDiff.

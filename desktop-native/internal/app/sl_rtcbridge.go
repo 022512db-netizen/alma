@@ -35,6 +35,7 @@ type slRTC interface {
 	SendAudio(pkt []byte, dur time.Duration)
 	SetLimits(l herdr.Z4RTCLimits)
 	ForceKeyframe()
+	SetViewerHidden(hidden bool)
 	Close()
 }
 
@@ -134,10 +135,38 @@ type slUpdate struct {
 	// Refresh forces an immediate IDR key frame and capture refresh (e.g.
 	// when the phone returns from background or recreates its video view).
 	Refresh bool `json:"refresh"`
+	// Background: the viewer is not looking (its app or window went to
+	// the background) or is again; absent: told by FPS (slHidden).
+	Background *bool `json:"background"`
 }
 
 // slSourceFPS is the page's maxFrameRate for a display source.
 const slSourceFPS = 30
+
+// A viewer that went to the background is sent its limits at the
+// server's background rate (videoBackgroundFPS, 5: screen-video-limits.ts,
+// server-go screenlive/limits.go) and its own preset's (24 and up) when it
+// looks again, with a refresh: an update at slHiddenMaxFPS or under is a
+// hidden viewer, unless it says so itself (Background). Nobody sees the
+// picture then, so the capture runs at slHiddenFPS and nothing is refined
+// (SetViewerHidden): before, a phone in the pocket kept the Mac capturing,
+// encoding and sharpening at 5 fps.
+const (
+	slHiddenMaxFPS = 5
+	slHiddenFPS    = 1
+)
+
+// slHidden tells from u whether the viewer looks at the picture: hidden,
+// and whether u says at all.
+func slHidden(u slUpdate) (hidden, told bool) {
+	if u.Background != nil {
+		return *u.Background, true
+	}
+	if u.FPS > 0 {
+		return u.FPS <= slHiddenMaxFPS, true
+	}
+	return false, false
+}
 
 // slSourceBox is the page's default maxWidth/maxHeight.
 const slSourceBox = 1920
@@ -389,6 +418,19 @@ func (b *slBridge) in(raw json.RawMessage) {
 // update applies a viewer's new limits: the capture's box and frame rate
 // first (a smaller picture costs the Mac less), then the encoder's.
 func (b *slBridge) update(s *slBridgeSess, u slUpdate) {
+	if hidden, told := slHidden(u); told {
+		if hidden && u.FPS != 0 {
+			u.FPS = slHiddenFPS
+		}
+		s.mu.Lock()
+		s.w.hidden = hidden
+		rtc := s.rtc
+		s.mu.Unlock()
+		if rtc != nil {
+			rtc.SetViewerHidden(hidden)
+		}
+	}
+	u.Background = nil // told; the rest compares as before
 	if u.Display != 0 {
 		b.retarget(s, u)
 		return
