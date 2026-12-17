@@ -2209,3 +2209,33 @@
 "In review" = "审核中";
 "Cancelled" = "已取消";
 "Waiting approval" = "等待确认";
+
+/* Bot avatars */
+"Avatar" = "头像";
+"Geometric" = "几何";
+"Emoji" = "表情符号";
+"Shape" = "形状";
+"Expression" = "表情";
+"Color" = "颜色";
+"Randomize" = "随机";
+"Custom emoji (optional)" = "自定义表情符号（可选）";
+"Orb" = "圆球";
+"Squircle" = "方圆";
+"Pebble" = "鹅卵石";
+"Pill" = "胶囊";
+"Bean" = "横豆";
+"Dome" = "穹顶";
+"Egg" = "卵形";
+"Drop" = "水滴";
+"Cloud" = "云朵";
+"Hex" = "六边形";
+"Diamond" = "菱形";
+"Shield" = "盾形";
+"Calm" = "平静";
+"Happy" = "开心";
+"Wink" = "眨眼";
+"Keen" = "机敏";
+"Focus" = "专注";
+"Wide" = "睁大";
+"Sleepy" = "困倦";
+"Curious" = "好奇";

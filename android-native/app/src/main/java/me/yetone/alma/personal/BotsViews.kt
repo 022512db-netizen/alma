@@ -83,39 +83,6 @@ private fun botTaskStatusLabel(status: String): String = when (status) {
 }
 
 @Composable
-private fun botColor(hexStr: String?): Color {
-    if (!hexStr.isNullOrBlank()) {
-        val clean = hexStr.trim().removePrefix("#")
-        val parsed = clean.toLongOrNull(16)
-        if (parsed != null && (clean.length == 6 || clean.length == 8)) {
-            val rgb = if (clean.length == 8) parsed and 0xFFFFFF else parsed
-            return hex(rgb)
-        }
-    }
-    return Theme.accent
-}
-
-@Composable
-fun BotAvatarCircle(text: String, colorHex: String?, size: Dp = 24.dp, modifier: Modifier = Modifier) {
-    val tint = botColor(colorHex)
-    Box(
-        modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(tint.copy(alpha = 0.16f))
-            .border(0.75.dp, tint.copy(alpha = 0.28f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        T(
-            text.ifEmpty { "B" },
-            sysFont((size.value * 0.52f).toInt().coerceAtLeast(10), FontWeight.SemiBold),
-            tint,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
 private fun PillButton(
     label: String,
     symbol: String? = null,
@@ -204,13 +171,14 @@ private fun FormInputField(
 
 @Composable
 fun BotAuthorHeader(author: BotAuthorMeta, modifier: Modifier = Modifier) {
-    val tint = botColor(author.color)
+    val seed = author.slug.ifEmpty { author.name }
+    val tint = botReadableTint(author.color)
     Row(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BotAvatarCircle(author.badgeText, author.color, size = 20.dp)
+        BotAvatarCircle(avatar = author.avatar, colorHex = author.color, size = 20.dp, seed = seed)
         T(author.name, IosFont.footnote.copy(fontWeight = FontWeight.SemiBold), tint, maxLines = 1)
         T("@${author.slug}", IosFont.caption2, Theme.Text.tertiary, maxLines = 1)
     }
@@ -218,7 +186,8 @@ fun BotAuthorHeader(author: BotAuthorMeta, modifier: Modifier = Modifier) {
 
 @Composable
 fun BotSpeakingPill(author: BotAuthorMeta, modifier: Modifier = Modifier) {
-    val tint = botColor(author.color)
+    val seed = author.slug.ifEmpty { author.name }
+    val tint = botReadableTint(author.color)
     Row(
         modifier
             .clip(CircleShape)
@@ -228,7 +197,7 @@ fun BotSpeakingPill(author: BotAuthorMeta, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BotAvatarCircle(author.badgeText, author.color, size = 18.dp)
+        BotAvatarCircle(avatar = author.avatar, colorHex = author.color, size = 18.dp, seed = seed, speaking = true)
         T("${author.name} is replying…", IosFont.caption.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
         Spinner(SpinnerSize.mini, tint)
     }
@@ -283,18 +252,25 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val speakingBotId = app.bots.speakingBot(room.threadId)?.botId
                 room.members.forEach { m ->
-                    val tint = botColor(m.color)
+                    val isSpeaking = m.botId == speakingBotId
+                    val tint = botReadableTint(m.color)
                     Row(
                         Modifier
                             .clip(CircleShape)
-                            .background(tint.copy(alpha = 0.12f))
+                            .background(Theme.Text.primary.copy(alpha = if (isSpeaking) 0.08f else 0.05f))
+                            .border(
+                                if (isSpeaking) 1.dp else 0.5.dp,
+                                if (isSpeaking) tint.copy(alpha = 0.55f) else Theme.Palette.border,
+                                CircleShape,
+                            )
                             .padding(horizontal = 7.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BotAvatarCircle(m.badgeText, m.color, size = 16.dp)
-                        T("@${m.slug}", IosFont.caption2.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+                        BotAvatarCircle(avatar = m.avatar, colorHex = m.color, size = 16.dp, seed = m.slug, speaking = isSpeaking)
+                        T("@${m.slug}", IosFont.caption2.copy(fontWeight = if (isSpeaking) FontWeight.SemiBold else FontWeight.Medium), if (isSpeaking) tint else Theme.Text.primary, maxLines = 1)
                         if (m.role == "lead") {
                             T("Lead", sysFont(9, FontWeight.SemiBold), tint, maxLines = 1)
                         } else if (m.role == "reviewer") {
@@ -560,7 +536,7 @@ private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit
                 IosSection(header = "Current Members") {
                     room.members.forEachIndexed { idx, m ->
                         IosRow(separator = idx < room.members.lastIndex) {
-                            BotAvatarCircle(m.badgeText, m.color, size = 28.dp)
+                            BotAvatarCircle(avatar = m.avatar, colorHex = m.color, size = 28.dp, seed = m.slug)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 T(m.name, IosFont.body, Theme.Text.primary, maxLines = 1)
@@ -617,7 +593,7 @@ private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit
                                     }
                                 },
                             ) {
-                                BotAvatarCircle(b.badgeText, b.color, size = 28.dp)
+                                BotAvatarCircle(avatar = b.avatar, colorHex = b.color, size = 28.dp, seed = b.slug)
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     T(b.name, IosFont.body, Theme.Text.primary, maxLines = 1)
@@ -725,7 +701,7 @@ private fun RoomTaskEditorSheet(app: AppModel, room: BotRoom, onDismiss: () -> U
                             separator = idx < room.members.lastIndex,
                             onClick = { ownerBotId = m.botId },
                         ) {
-                            BotAvatarCircle(m.badgeText, m.color, size = 26.dp)
+                            BotAvatarCircle(avatar = m.avatar, colorHex = m.color, size = 26.dp, seed = m.slug)
                             Spacer(Modifier.width(10.dp))
                             T("${m.name} (@${m.slug})", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                             if (ownerBotId == m.botId) Sym("checkmark", 15.dp, Theme.accent)
@@ -962,7 +938,7 @@ private fun BotsDirectoryRoot(
                         IosRow(separator = idx < pending.lastIndex) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    BotAvatarCircle(prop.avatar ?: prop.name.take(1).uppercase(), prop.color, size = 28.dp)
+                                    BotAvatarCircle(avatar = prop.avatar, colorHex = prop.color, size = 28.dp, seed = prop.name)
                                     Column(Modifier.weight(1f)) {
                                         T(prop.name, IosFont.subheadline.copy(fontWeight = FontWeight.SemiBold), Theme.Text.primary)
                                         if (prop.description.isNotEmpty()) {
@@ -992,7 +968,7 @@ private fun BotsDirectoryRoot(
                         onClick = { onPush(BotsNavPage.BOT_PREFIX + bot.id) },
                         separator = true,
                     ) {
-                        BotAvatarCircle(bot.badgeText, bot.color, size = 32.dp)
+                        BotAvatarCircle(avatar = bot.avatar, colorHex = bot.color, size = 32.dp, seed = bot.slug)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1184,10 +1160,12 @@ private fun BotDetailPage(
                 }
             }
 
+            IosSection(header = "Avatar") {
+                BotAvatarPicker(avatar, { avatar = it }, color, { color = it }, bot.slug)
+            }
+
             IosSection(header = "Profile") {
                 FormInputField("Name", name, { name = it })
-                FormInputField("Avatar (emoji)", avatar, { avatar = it }, placeholder = "e.g. 🧭")
-                FormInputField("Accent color (#hex)", color, { color = it }, placeholder = "#3b82f6")
                 FormInputField("Description", description, { description = it }, singleLine = false, minHeight = 56.dp)
                 FormInputField("Model override (optional)", model, { model = it }, placeholder = "provider:model")
                 FormInputField("Daily budget USD (empty = inherit)", budgetText, { budgetText = it }, placeholder = "5.0")
@@ -1484,8 +1462,8 @@ private fun CreateBotPage(app: AppModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var slug by remember { mutableStateOf("") }
-    var avatar by remember { mutableStateOf("") }
-    var color by remember { mutableStateOf("#3b82f6") }
+    var avatar by remember { mutableStateOf("f:orb:calm") }
+    var color by remember { mutableStateOf(BOT_AVATAR_DEFAULT_HEX) }
     var description by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1498,11 +1476,12 @@ private fun CreateBotPage(app: AppModel, onBack: () -> Unit) {
             error?.let {
                 T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
             }
+            IosSection(header = "Avatar") {
+                BotAvatarPicker(avatar, { avatar = it }, color, { color = it }, "new")
+            }
             IosSection(header = "Custom Bot") {
                 FormInputField("Name", name, { name = it }, placeholder = "e.g. Research Bot")
                 FormInputField("Handle / slug (optional)", slug, { slug = it }, placeholder = "research")
-                FormInputField("Avatar emoji (optional)", avatar, { avatar = it }, placeholder = "🔬")
-                FormInputField("Color (#hex)", color, { color = it }, placeholder = "#3b82f6")
                 FormInputField("Role / description", description, { description = it }, placeholder = "What this bot specializes in", singleLine = false, minHeight = 60.dp)
                 IosRow(
                     onClick = {
@@ -1562,7 +1541,7 @@ private fun CreateBotPage(app: AppModel, onBack: () -> Unit) {
                                 }
                             },
                         ) {
-                            BotAvatarCircle(tpl.avatar ?: tpl.name.take(1).uppercase(), tpl.color, size = 28.dp)
+                            BotAvatarCircle(avatar = tpl.avatar, colorHex = tpl.color, size = 28.dp, seed = tpl.id)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 T(tpl.name, IosFont.body, Theme.Text.primary, maxLines = 1)
@@ -1626,7 +1605,7 @@ private fun CreateRoomPage(app: AppModel, onBack: () -> Unit, onCreated: (String
                             selectedIds = if (selected) selectedIds - bot.id else selectedIds + bot.id
                         },
                     ) {
-                        BotAvatarCircle(bot.badgeText, bot.color, size = 28.dp)
+                        BotAvatarCircle(avatar = bot.avatar, colorHex = bot.color, size = 28.dp, seed = bot.slug)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             T(bot.name, IosFont.body, Theme.Text.primary, maxLines = 1)

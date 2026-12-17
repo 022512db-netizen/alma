@@ -5,11 +5,6 @@ import SwiftUI
 
 // MARK: - Helpers
 
-private func botColor(_ hex: String?) -> Color {
-    if let hex, !hex.isEmpty, let c = Color(hex: hex) { return c }
-    return Theme.accent
-}
-
 private func botTr(_ key: String) -> String {
     String(localized: String.LocalizationValue(key))
 }
@@ -68,34 +63,19 @@ private func botTaskStatusLabel(_ status: String) -> String {
     }
 }
 
-struct BotAvatarCircle: View {
-    let text: String
-    let colorHex: String?
-    var size: CGFloat = 24
-
-    var body: some View {
-        let tint = botColor(colorHex)
-        Text(text.isEmpty ? "B" : text)
-            .font(.system(size: size * 0.54, weight: .semibold))
-            .foregroundStyle(tint)
-            .frame(width: size, height: size)
-            .background(tint.opacity(0.16), in: Circle())
-            .overlay(Circle().strokeBorder(tint.opacity(0.28), lineWidth: 0.75))
-    }
-}
-
 // MARK: - Chat Message Author Header & Speaking Pill
 
 /// Author chip rendered above assistant messages authored by a named bot
 /// (Bot Rooms, Bot DMs, Team channels, or group threads).
 struct BotAuthorHeader: View {
+    @Environment(\.colorScheme) private var scheme
     let author: BotAuthorMeta
 
     var body: some View {
-        let badge = (author.avatar?.isEmpty == false ? author.avatar! : String(author.name.prefix(1)).uppercased())
-        let tint = botColor(author.color)
+        let seed = author.slug.isEmpty ? author.name : author.slug
+        let tint = botReadableTint(author.color, dark: scheme == .dark)
         HStack(spacing: 6) {
-            BotAvatarCircle(text: badge, colorHex: author.color, size: 20)
+            BotAvatarCircle(avatar: author.avatar, fallback: seed, colorHex: author.color, size: 20)
             Text(author.name)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(tint)
@@ -109,16 +89,17 @@ struct BotAuthorHeader: View {
 
 /// Compact pill above the composer while a specific bot is actively streaming.
 struct BotSpeakingPill: View {
+    @Environment(\.colorScheme) private var scheme
     let author: BotAuthorMeta
 
     var body: some View {
-        let badge = (author.avatar?.isEmpty == false ? author.avatar! : String(author.name.prefix(1)).uppercased())
-        let tint = botColor(author.color)
+        let seed = author.slug.isEmpty ? author.name : author.slug
+        let tint = botReadableTint(author.color, dark: scheme == .dark)
         HStack(spacing: 6) {
-            BotAvatarCircle(text: badge, colorHex: author.color, size: 18)
+            BotAvatarCircle(avatar: author.avatar, fallback: seed, colorHex: author.color, size: 18, speaking: true)
             Text("\(author.name) is thinking…")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(tint)
+                .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
             ProgressView()
                 .controlSize(.mini)
@@ -126,8 +107,8 @@ struct BotSpeakingPill: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(tint.opacity(0.1), in: Capsule())
-        .overlay(Capsule().strokeBorder(tint.opacity(0.25), lineWidth: 0.75))
+        .background(Theme.Surface.cell, in: Capsule())
+        .overlay(Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 0.75))
     }
 }
 
@@ -135,6 +116,7 @@ struct BotSpeakingPill: View {
 
 struct BotRoomBannerView: View {
     @AppEnvironment private var app
+    @Environment(\.colorScheme) private var scheme
     let room: BotRoom
     @State private var showGoalBoard = false
     @State private var showMembers = false
@@ -243,10 +225,9 @@ struct BotRoomBannerView: View {
                 HStack(spacing: 6) {
                     ForEach(room.members) { member in
                         let isSpeaking = speakingBotId == member.botId
-                        let tint = botColor(member.color)
-                        let badge = (member.avatar?.isEmpty == false ? member.avatar! : String(member.name.prefix(1)).uppercased())
+                        let tint = botReadableTint(member.color, dark: scheme == .dark)
                         HStack(spacing: 5) {
-                            BotAvatarCircle(text: badge, colorHex: member.color, size: 18)
+                            BotAvatarCircle(avatar: member.avatar, fallback: member.slug, colorHex: member.color, size: 18, speaking: isSpeaking)
                             Text(member.name)
                                 .font(.caption.weight(isSpeaking ? .semibold : .medium))
                                 .foregroundStyle(isSpeaking ? tint : Theme.Text.primary)
@@ -261,9 +242,9 @@ struct BotRoomBannerView: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(isSpeaking ? tint.opacity(0.14) : Theme.Surface.cell.opacity(0.8), in: Capsule())
+                        .background(isSpeaking ? Color.primary.opacity(0.08) : Theme.Surface.cell.opacity(0.8), in: Capsule())
                         .overlay(
-                            Capsule().strokeBorder(isSpeaking ? tint.opacity(0.5) : Theme.Surface.separator, lineWidth: isSpeaking ? 1 : 0.5)
+                            Capsule().strokeBorder(isSpeaking ? tint.opacity(0.55) : Theme.Surface.separator, lineWidth: isSpeaking ? 1 : 0.5)
                         )
                     }
                 }
@@ -394,7 +375,7 @@ struct BotRoomBannerView: View {
                                         if let owner = app.bots.bot(for: task.ownerBotId) {
                                             Text("@\(owner.slug)")
                                                 .font(.caption2)
-                                                .foregroundStyle(botColor(owner.color))
+                                                .foregroundStyle(botReadableTint(owner.color, dark: scheme == .dark))
                                         }
                                         Text(botTaskStatusLabel(task.status))
                                             .font(.caption2)
@@ -566,7 +547,7 @@ private struct RoomMembersSheet: View {
                 Section("Current Members") {
                     ForEach(room.members) { m in
                         HStack(spacing: 10) {
-                            BotAvatarCircle(text: m.avatar ?? String(m.name.prefix(1)).uppercased(), colorHex: m.color, size: 28)
+                            BotAvatarCircle(avatar: m.avatar, fallback: m.slug, colorHex: m.color, size: 28)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(m.name).font(.body)
                                 Text("@\(m.slug) · \(botRoleLabel(m.role))").font(.caption).foregroundStyle(.secondary)
@@ -593,7 +574,7 @@ private struct RoomMembersSheet: View {
                                 add(b.id)
                             } label: {
                                 HStack(spacing: 10) {
-                                    BotAvatarCircle(text: b.badgeText, colorHex: b.color, size: 28)
+                                    BotAvatarCircle(avatar: b.avatar, fallback: b.slug, colorHex: b.color, size: 28)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(b.name).foregroundStyle(Theme.Text.primary)
                                         Text("@\(b.slug)").font(.caption).foregroundStyle(.secondary)
@@ -823,7 +804,7 @@ struct BotsDirectoryView: View {
                     ForEach(app.bots.pendingProposals) { prop in
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 8) {
-                                BotAvatarCircle(text: prop.avatar ?? String(prop.name.prefix(1)).uppercased(), colorHex: prop.color, size: 28)
+                                BotAvatarCircle(avatar: prop.avatar, fallback: prop.name, colorHex: prop.color, size: 28)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(prop.name).font(.subheadline.weight(.semibold))
                                     if !prop.description.isEmpty {
@@ -857,7 +838,7 @@ struct BotsDirectoryView: View {
                             BotDetailView(bot: bot, onOpenThread: onOpenThread)
                         } label: {
                             HStack(spacing: 10) {
-                                BotAvatarCircle(text: bot.badgeText, colorHex: bot.color, size: 32)
+                                BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 32)
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(bot.name)
@@ -1088,11 +1069,12 @@ struct BotDetailView: View {
                 .disabled(busy || !enabled)
             }
 
+            Section("Avatar") {
+                BotAvatarPickerView(avatar: $avatar, color: $color, seed: bot.slug)
+            }
+
             Section("Profile") {
                 TextField("Name", text: $name)
-                TextField("Avatar (emoji)", text: $avatar)
-                TextField("Accent color (#hex)", text: $color)
-                    .textInputAutocapitalization(.never)
                 TextField("Description", text: $description, axis: .vertical).lineLimit(2...4)
                 TextField("Model override (optional)", text: $model)
                     .textInputAutocapitalization(.never)
@@ -1389,8 +1371,8 @@ private struct CreateBotSheet: View {
 
     @State private var name = ""
     @State private var slug = ""
-    @State private var avatar = ""
-    @State private var color = "#3b82f6"
+    @State private var avatar = "f:orb:calm"
+    @State private var color = BotAvatarColor.defaultHex
     @State private var description = ""
     @State private var busy = false
     @State private var error: String?
@@ -1401,12 +1383,12 @@ private struct CreateBotSheet: View {
                 if let error {
                     Text(error).font(.footnote).foregroundStyle(Theme.Text.destructive)
                 }
+                Section("Avatar") {
+                    BotAvatarPickerView(avatar: $avatar, color: $color, seed: "new")
+                }
                 Section("Custom Bot") {
                     TextField("Name (e.g. Research Bot)", text: $name)
                     TextField("Handle / slug (optional)", text: $slug)
-                        .textInputAutocapitalization(.never)
-                    TextField("Avatar emoji (optional)", text: $avatar)
-                    TextField("Color (#hex)", text: $color)
                         .textInputAutocapitalization(.never)
                     TextField("Role / description", text: $description, axis: .vertical).lineLimit(2...4)
                     Button("Create Bot") { createCustom() }
@@ -1419,7 +1401,7 @@ private struct CreateBotSheet: View {
                                 createFromTemplate(tpl.id)
                             } label: {
                                 HStack(spacing: 10) {
-                                    BotAvatarCircle(text: tpl.avatar ?? String(tpl.name.prefix(1)).uppercased(), colorHex: tpl.color, size: 28)
+                                    BotAvatarCircle(avatar: tpl.avatar, fallback: tpl.id, colorHex: tpl.color, size: 28)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(tpl.name).foregroundStyle(Theme.Text.primary)
                                         Text(tpl.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -1523,7 +1505,7 @@ private struct CreateRoomSheet: View {
                             if selected { selectedIds.remove(bot.id) } else { selectedIds.insert(bot.id) }
                         } label: {
                             HStack(spacing: 10) {
-                                BotAvatarCircle(text: bot.badgeText, colorHex: bot.color, size: 28)
+                                BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 28)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(bot.name).foregroundStyle(Theme.Text.primary)
                                     Text("@\(bot.slug)").font(.caption).foregroundStyle(.secondary)

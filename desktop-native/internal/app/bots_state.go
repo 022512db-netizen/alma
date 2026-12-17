@@ -175,13 +175,6 @@ func botAccentColor(hex string, fallback ui.Color) ui.Color {
 	return fallback
 }
 
-func botLabel(name string, avatar *string) string {
-	if avatar != nil && strings.TrimSpace(*avatar) != "" {
-		return strings.TrimSpace(*avatar) + " " + name
-	}
-	return name
-}
-
 func botNextRoomMode(mode string) string {
 	switch mode {
 	case "lead":

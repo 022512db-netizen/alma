@@ -4060,7 +4060,39 @@
             "msgJoinedGroup": "Bot joined group chat",
             "msgLeftGroup": "Bot left group chat",
             "errPickMember": "Pick at least one bot member",
-            "msgDeletedRoom": "Deleted room"
+            "msgDeletedRoom": "Deleted room",
+            "avatar": "Avatar",
+            "avatarFace": "Geometric",
+            "avatarEmoji": "Emoji",
+            "shape": "Shape",
+            "expression": "Expression",
+            "colorLabel": "Color",
+            "randomize": "Randomize",
+            "customEmojiPlaceholder": "Custom emoji (optional)",
+            "shapes": {
+                "orb": "Orb",
+                "squircle": "Squircle",
+                "pebble": "Pebble",
+                "pill": "Pill",
+                "bean": "Bean",
+                "dome": "Dome",
+                "egg": "Egg",
+                "drop": "Drop",
+                "cloud": "Cloud",
+                "hex": "Hex",
+                "diamond": "Diamond",
+                "shield": "Shield"
+            },
+            "expressions": {
+                "calm": "Calm",
+                "happy": "Happy",
+                "wink": "Wink",
+                "keen": "Keen",
+                "focus": "Focus",
+                "wow": "Wide",
+                "doze": "Sleepy",
+                "curio": "Curious"
+            }
         }
     },
     "main": {

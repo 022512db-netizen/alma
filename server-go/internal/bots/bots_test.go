@@ -154,8 +154,12 @@ func TestRegistryCRUDTemplatesProposalsGroupsAndSpend(t *testing.T) {
 		t.Fatalf("expected designer triggered, got %+v", triggered)
 	}
 	formatted := FormatExternalBotReply(designer, "Looks clean!")
-	if !strings.HasPrefix(formatted, "[🎨 Designer]") {
-		t.Fatalf("unexpected prefix: %q", formatted)
+	if !strings.HasPrefix(formatted, "[Designer] ") {
+		t.Fatalf("unexpected prefix for face avatar: %q", formatted)
+	}
+	guardEmoji := "🛡️"
+	if got := FormatExternalBotReply(&BotProfile{Name: "Guard", Avatar: &guardEmoji}, "All clear."); got != "[🛡️ Guard] All clear." {
+		t.Fatalf("unexpected prefix for emoji avatar: %q", got)
 	}
 
 	// Active mode triggers without mention.

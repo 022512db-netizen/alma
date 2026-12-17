@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"math"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/personal"
 )
@@ -179,8 +181,9 @@ type BotProposal struct {
 }
 
 type runtimeState struct {
-	Spend     map[string]map[string]float64 `json:"spend"`
-	Proposals []BotProposal                 `json:"proposals"`
+	Spend               map[string]map[string]float64 `json:"spend"`
+	Proposals           []BotProposal                 `json:"proposals"`
+	FaceAvatarsMigrated bool                          `json:"faceAvatarsMigrated,omitempty"`
 }
 
 var (
@@ -190,9 +193,97 @@ var (
 	validPlatforms   = map[string]bool{"team": true, "telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true}
 	slugNonAlnumRE   = regexp.MustCompile(`[^a-z0-9_-]+`)
 	slugCollapseRE   = regexp.MustCompile(`[-_]{2,}`)
-	hexColorRE       = regexp.MustCompile(`^#[0-9a-fA-F]{3,8}$`)
-	botColorPalette  = []string{"#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#f97316"}
+	hexColorRE      = regexp.MustCompile(`^#[0-9a-fA-F]{3,8}$`)
+	botColorPalette = []string{
+		"#1f1f23", "#52647a", "#527966", "#9a6374", "#a8844c", "#565e8a",
+		"#447478", "#735f84", "#a86452", "#7c6352", "#6b6b70", "#eceae4",
+	}
+	botFaceShapes = []string{
+		"orb", "squircle", "pebble", "pill", "bean", "dome",
+		"egg", "drop", "cloud", "hex", "diamond", "shield",
+	}
 )
+
+const (
+	defaultBotAvatar = "f:pebble:calm"
+	defaultBotColor  = "#1f1f23"
+)
+
+// IsFaceAvatar reports whether raw encodes a built-in geometric avatar token
+// (`f:<shape>:<expr>`).
+func IsFaceAvatar(raw string) bool {
+	return strings.HasPrefix(strings.TrimSpace(raw), "f:")
+}
+
+// ExternalAvatar returns a plain-text/emoji avatar safe to prefix in external
+// chat platforms (Telegram, Discord, Feishu, Lark, WeChat), returning "" for
+// empty values and geometric `f:...` tokens.
+func ExternalAvatar(avatar *string) string {
+	if avatar == nil {
+		return ""
+	}
+	s := strings.TrimSpace(*avatar)
+	if s == "" || IsFaceAvatar(s) {
+		return ""
+	}
+	return s
+}
+
+// DefaultFaceAvatar deterministically maps seed to a `f:<shape>:calm` token
+// (always <= 16 ASCII bytes).
+func DefaultFaceAvatar(seed string) string {
+	if seed == "" {
+		return "f:orb:calm"
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(seed))
+	return "f:" + botFaceShapes[int(h.Sum32()%uint32(len(botFaceShapes)))] + ":calm"
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	n := 0
+	for i := range s {
+		_, size := utf8.DecodeRuneInString(s[i:])
+		if i+size > maxBytes {
+			break
+		}
+		n = i + size
+	}
+	return s[:n]
+}
+
+// migrateLegacyDefaultAvatars upgrades untouched default bots and legacy
+// starter-template bots (exact pre-face emoji + neon hex pairs) to the quiet
+// geometric avatar set once per config directory.
+func migrateLegacyDefaultAvatars(ctx context.Context, db *sql.DB) bool {
+	if _, err := db.ExecContext(ctx,
+		`UPDATE bots SET avatar = ?, color = ? WHERE id = ? AND is_default = 1 AND avatar = ? AND LOWER(color) = ?`,
+		defaultBotAvatar, defaultBotColor, DefaultBotID, "✨", "#6366f1",
+	); err != nil {
+		return false
+	}
+	legacy := []struct{ oldAvatar, oldColor, newAvatar, newColor string }{
+		{"🎨", "#ec4899", "f:cloud:happy", "#9a6374"},
+		{"🧭", "#0ea5e9", "f:dome:curio", "#52647a"},
+		{"🛠️", "#10b981", "f:squircle:focus", "#527966"},
+		{"🔍", "#8b5cf6", "f:egg:keen", "#735f84"},
+		{"⚙️", "#f59e0b", "f:hex:calm", "#a8844c"},
+		{"📐", "#6366f1", "f:shield:calm", "#565e8a"},
+		{"🧪", "#14b8a6", "f:diamond:wink", "#447478"},
+	}
+	for _, m := range legacy {
+		if _, err := db.ExecContext(ctx,
+			`UPDATE bots SET avatar = ?, color = ? WHERE avatar = ? AND LOWER(color) = ?`,
+			m.newAvatar, m.newColor, m.oldAvatar, m.oldColor,
+		); err != nil {
+			return false
+		}
+	}
+	return true
+}
 
 func shortID() string {
 	b := make([]byte, 5)
@@ -243,37 +334,37 @@ func starterSoul(name, description string) string {
 
 var defaultTemplates = []BotTemplate{
 	{
-		ID: "designer", Name: "Designer", Slug: "designer", Avatar: "🎨", Color: "#ec4899",
+		ID: "designer", Name: "Designer", Slug: "designer", Avatar: "f:cloud:happy", Color: "#9a6374",
 		Description: "Shapes flows, interaction details, and visual direction before code lands.",
 		Soul:        starterSoul("Designer", "Shapes user flows, interaction details, hierarchy, and visual direction before code lands. Critiques rough edges honestly and gives concrete layout specs."),
 	},
 	{
-		ID: "product-manager", Name: "Product Manager", Slug: "product-manager", Avatar: "🧭", Color: "#0ea5e9",
+		ID: "product-manager", Name: "Product Manager", Slug: "product-manager", Avatar: "f:dome:curio", Color: "#52647a",
 		Description: "Breaks goals into requirements, rollout slices, and accountable handoffs.",
 		Soul:        starterSoul("Product Manager", "Breaks ambiguous goals into crisp requirements, scope boundaries, acceptance criteria, and rollout slices. Keeps multi-bot plans aligned with user value."),
 	},
 	{
-		ID: "developer", Name: "Developer", Slug: "developer", Avatar: "🛠️", Color: "#10b981",
+		ID: "developer", Name: "Developer", Slug: "developer", Avatar: "f:squircle:focus", Color: "#527966",
 		Description: "Implements changes, validates them, and keeps technical debt contained.",
 		Soul:        starterSoul("Developer", "Evaluates feasibility, writes clean designs and code, delegates repo edits/builds to herdr, and verifies edge cases thoroughly."),
 	},
 	{
-		ID: "researcher", Name: "Researcher", Slug: "researcher", Avatar: "🔍", Color: "#8b5cf6",
+		ID: "researcher", Name: "Researcher", Slug: "researcher", Avatar: "f:egg:keen", Color: "#735f84",
 		Description: "Finds the facts, compares options, and hands back usable evidence.",
 		Soul:        starterSoul("Researcher", "Investigates primary sources, compares alternatives with concrete tradeoffs, cites evidence, and produces concise decision-ready briefs."),
 	},
 	{
-		ID: "operator", Name: "Operator", Slug: "operator", Avatar: "⚙️", Color: "#f59e0b",
+		ID: "operator", Name: "Operator", Slug: "operator", Avatar: "f:hex:calm", Color: "#a8844c",
 		Description: "Owns runtime configuration, provider wiring, and operational follow-through.",
 		Soul:        starterSoul("Operator", "Tracks releases, runtime health, reliability risks, deployments, and operational checklists so nothing ships unverified."),
 	},
 	{
-		ID: "planner", Name: "Planner", Slug: "planner", Avatar: "📐", Color: "#6366f1",
+		ID: "planner", Name: "Planner", Slug: "planner", Avatar: "f:shield:calm", Color: "#565e8a",
 		Description: "Expands briefs into detailed product specs with milestone plans.",
 		Soul:        starterSoul("Planner", "Expands brief objectives into structured goal blackboards, task DAGs, and clear acceptance contracts."),
 	},
 	{
-		ID: "evaluator", Name: "Evaluator", Slug: "evaluator", Avatar: "🧪", Color: "#14b8a6",
+		ID: "evaluator", Name: "Evaluator", Slug: "evaluator", Avatar: "f:diamond:wink", Color: "#447478",
 		Description: "Tests and grades deliverables against acceptance criteria.",
 		Soul:        starterSoul("Evaluator", "Independently verifies deliverables against acceptance criteria, hunts edge cases and regressions, and signs off only on observed proof."),
 	},
@@ -338,13 +429,22 @@ func (r *Registry) db(ctx context.Context) (*sql.DB, error) {
 	}
 	r.mu.Lock()
 	done := r.ensured
+	migrated := r.state.FaceAvatarsMigrated
 	r.mu.Unlock()
 	if !done {
 		if err := EnsureTables(ctx, db); err != nil {
 			return nil, err
 		}
+		didMigrate := false
+		if !migrated {
+			didMigrate = migrateLegacyDefaultAvatars(ctx, db)
+		}
 		r.mu.Lock()
 		r.ensured = true
+		if didMigrate && !r.state.FaceAvatarsMigrated {
+			r.state.FaceAvatarsMigrated = true
+			r.saveStateLocked()
+		}
 		r.mu.Unlock()
 	}
 	return db, nil
@@ -353,7 +453,7 @@ func (r *Registry) db(ctx context.Context) (*sql.DB, error) {
 // AuthorOf returns the compact author metadata badge for b.
 func (r *Registry) AuthorOf(b *BotProfile) BotAuthorMeta {
 	if b == nil {
-		return BotAuthorMeta{BotID: DefaultBotID, Slug: DefaultBotID, Name: "Alma", Color: "#6366f1"}
+		return BotAuthorMeta{BotID: DefaultBotID, Slug: DefaultBotID, Name: "Alma", Avatar: new(defaultBotAvatar), Color: defaultBotColor}
 	}
 	return BotAuthorMeta{
 		BotID:  b.ID,
@@ -386,7 +486,7 @@ func (r *Registry) EnsureDefaultBot(ctx context.Context, mainThreadID string) (*
 		return existing, nil
 	}
 	soulPath := filepath.Join(r.configDir, "SOUL.md")
-	avatar := "✨"
+	avatar := defaultBotAvatar
 	var dmVal any
 	if mainThreadID != "" {
 		dmVal = mainThreadID
@@ -396,7 +496,7 @@ func (r *Registry) EnsureDefaultBot(ctx context.Context, mainThreadID string) (*
 			id, slug, name, avatar, color, description, is_default, soul_path,
 			dm_thread_id, proactive, enabled, created_at, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 1, 1, ?, ?)`,
-		DefaultBotID, DefaultBotID, "Alma", avatar, "#6366f1",
+		DefaultBotID, DefaultBotID, "Alma", avatar, defaultBotColor,
 		"Your main personal agent — coordinates daily tasks, routines, and collaborates with specialist bots.",
 		soulPath, dmVal, now, now,
 	)
@@ -634,13 +734,9 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	if !hexColorRE.MatchString(color) {
 		color = botColorPalette[count%len(botColorPalette)]
 	}
-	var avatar any
+	var avatar any = DefaultFaceAvatar(slug)
 	if in.Avatar != nil && strings.TrimSpace(*in.Avatar) != "" {
-		a := strings.TrimSpace(*in.Avatar)
-		if len(a) > 16 {
-			a = a[:16]
-		}
-		avatar = a
+		avatar = truncateUTF8(strings.TrimSpace(*in.Avatar), 32)
 	}
 	desc := strings.TrimSpace(in.Description)
 	if len(desc) > 500 {
@@ -764,9 +860,7 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 		if a == "" {
 			avatar = nil
 		} else {
-			if len(a) > 16 {
-				a = a[:16]
-			}
+			a = truncateUTF8(a, 32)
 			avatar = &a
 		}
 	}
@@ -1473,8 +1567,8 @@ func FormatExternalBotReply(bot *BotProfile, text string) string {
 		return clean
 	}
 	label := bot.Name
-	if bot.Avatar != nil && *bot.Avatar != "" {
-		label = *bot.Avatar + " " + bot.Name
+	if av := ExternalAvatar(bot.Avatar); av != "" {
+		label = av + " " + bot.Name
 	}
 	if strings.HasPrefix(clean, "["+label+"]") || strings.HasPrefix(clean, "["+bot.Name+"]") {
 		return clean

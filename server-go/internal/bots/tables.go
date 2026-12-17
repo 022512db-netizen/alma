@@ -17,7 +17,7 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 			slug TEXT NOT NULL UNIQUE,
 			name TEXT NOT NULL,
 			avatar TEXT,
-			color TEXT NOT NULL DEFAULT '#6366f1',
+			color TEXT NOT NULL DEFAULT '#1f1f23',
 			description TEXT NOT NULL DEFAULT '',
 			is_default INTEGER NOT NULL DEFAULT 0,
 			soul_path TEXT NOT NULL,

@@ -1038,8 +1038,8 @@ func (s *Server) resolveExternalGroupBot(ctx context.Context, platform, chatID, 
 		model = *b.Model
 	}
 	if !b.IsDefault {
-		if b.Avatar != nil && *b.Avatar != "" {
-			badge = "[" + *b.Avatar + " " + b.Name + "]"
+		if av := bots.ExternalAvatar(b.Avatar); av != "" {
+			badge = "[" + av + " " + b.Name + "]"
 		} else {
 			badge = "[" + b.Name + "]"
 		}

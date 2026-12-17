@@ -4062,7 +4062,39 @@
             "msgJoinedGroup": "Бот присоединился к групповому чату",
             "msgLeftGroup": "Бот покинул групповой чат",
             "errPickMember": "Выберите хотя бы одного бота",
-            "msgDeletedRoom": "Комната удалена"
+            "msgDeletedRoom": "Комната удалена",
+            "avatar": "Аватар",
+            "avatarFace": "Геометрия",
+            "avatarEmoji": "Эмодзи",
+            "shape": "Форма",
+            "expression": "Выражение",
+            "colorLabel": "Цвет",
+            "randomize": "Случайно",
+            "customEmojiPlaceholder": "Свой эмодзи (необязательно)",
+            "shapes": {
+                "orb": "Шар",
+                "squircle": "Сквиркл",
+                "pebble": "Галька",
+                "pill": "Капсула",
+                "bean": "Боб",
+                "dome": "Купол",
+                "egg": "Яйцо",
+                "drop": "Капля",
+                "cloud": "Облако",
+                "hex": "Шестиугольник",
+                "diamond": "Ромб",
+                "shield": "Щит"
+            },
+            "expressions": {
+                "calm": "Спокойный",
+                "happy": "Радостный",
+                "wink": "Подмигивает",
+                "keen": "Внимательный",
+                "focus": "Собранный",
+                "wow": "Удивлённый",
+                "doze": "Сонный",
+                "curio": "Любопытный"
+            }
         }
     },
     "main": {

@@ -13,8 +13,6 @@ import (
 
 func init() { settingsPages["bots"] = (*App).settingsBots }
 
-var botColorSwatches = []string{"#6366f1", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#06b6d4", "#8b5cf6", "#14b8a6"}
-
 type botsSettingsState struct {
 	stale bool
 	busy  bool
@@ -34,12 +32,16 @@ type botsSettingsState struct {
 	editProactive bool
 	soulDraft     string
 	soulLoading   bool
+	editPicker    botAvatarPickerState
 
 	// Create new bot form
-	newName   string
-	newAvatar string
-	newDesc   string
-	newModel  string
+	newName       string
+	newAvatar     string
+	newColor      string
+	newDesc       string
+	newModel      string
+	newPickerOpen bool
+	newPicker     botAvatarPickerState
 
 	// Group chat join form (manual external group + mode)
 	groupMode       string
@@ -71,6 +73,12 @@ func (st *botsSettingsState) ensureDefaults() {
 	if st.roomMembers == nil {
 		st.roomMembers = map[string]bool{"alma": true}
 	}
+	if st.newAvatar == "" && !st.newPicker.emojiMode {
+		st.newAvatar = "f:orb:calm"
+	}
+	if st.newColor == "" {
+		st.newColor = botAvatarDefaultColor
+	}
 }
 
 func (a *App) botsSettingsSyncSelected(st *botsSettingsState) {
@@ -97,6 +105,7 @@ func (a *App) botsSettingsSyncSelected(st *botsSettingsState) {
 		st.editAvatar = ""
 	}
 	st.editColor = b.Color
+	st.editPicker.syncedFor = ""
 	st.editDesc = b.Description
 	if b.Model != nil {
 		st.editModel = *b.Model
@@ -171,9 +180,16 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 						row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 					}
 					row.Children(func() {
-						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-							d6Sm(c, p, fmt.Sprintf("%s %s", prop.Input.Avatar, prop.Input.Name))
-							d6Xs(c, p, prop.Reason)
+						ui.Row(c).AlignItems(ui.Center).Gap(8).Grow(1).MinWidth(0).Children(func() {
+							var propAv *string
+							if strings.TrimSpace(prop.Input.Avatar) != "" {
+								propAv = &prop.Input.Avatar
+							}
+							botAvatar(c.Key("av"), p, propAv, "", prop.Input.Name, 26, false)
+							ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+								d6Sm(c, p, prop.Input.Name)
+								d6Xs(c, p, prop.Reason)
+							})
 						})
 						ui.Row(c).Gap(6).Shrink(0).Children(func() {
 							pid := prop.ID
@@ -208,10 +224,10 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					row.Background(p.Accent.Alpha(.45))
 				}
 				row.Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Grow(1).MinWidth(0).Children(func() {
-						ui.Box(c).Size(9, 9).Radius(999).Background(botAccentColor(b.Color, p.Primary)).Shrink(0)
+					ui.Row(c).AlignItems(ui.Center).Gap(10).Grow(1).MinWidth(0).Children(func() {
+						botAvatar(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 30, false)
 						ui.Column(c).Grow(1).MinWidth(0).Gap(1.5).Children(func() {
-							lbl := botLabel(b.Name, b.Avatar) + "  @" + b.Slug
+							lbl := b.Name + "  @" + b.Slug
 							if b.IsDefault {
 								lbl += "  " + T("settings.bots.badgeDefault", "(Default)")
 							}
@@ -259,7 +275,8 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					ui.Row(c).Gap(6).Wrap().Children(func() {
 						for _, tpl := range a.bots.templates {
 							t := tpl
-							if d6SmButton(c.Key("tpl-"+t.ID), p, btnOutline, "+ "+t.Avatar+" "+botTemplateLabel(t), st.busy).Clicked() {
+							av := t.Avatar
+							if botChipButton(c.Key("tpl-"+t.ID), p, btnOutline, &av, t.Color, t.ID, "+ "+botTemplateLabel(t), st.busy).Clicked() {
 								a.botsCreateFromTemplate(st, t.ID)
 							}
 						}
@@ -268,16 +285,35 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 			}
 
 			// Custom bot creation row
-			ui.Column(c).Margin(13, 0, 0, 0).Gap(6.5).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+			ui.Column(c).Margin(13, 0, 0, 0).Gap(8).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 				d6H3(c, p, T("settings.bots.createCustom", "Create custom bot"))
 				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Wrap().Children(func() {
-					g3ShellInput(c.Key("nb-avatar"), p, &st.newAvatar, "🤖").Width(44)
+					pickBtn := ui.ButtonBase(c.Key("nb-avatar-pick")).Size(34, 34).Radius(radiusSm).
+						AlignItems(ui.Center).Justify(ui.Center).
+						Background(p.Background).
+						Label(T("settings.bots.avatar", "Avatar")).
+						Tooltip(T("settings.bots.avatar", "Avatar"))
+					if st.newPickerOpen {
+						pickBtn.Border(1.5, p.Foreground.Alpha(0.65))
+					} else {
+						pickBtn.Border(1, p.Border)
+					}
+					if pickBtn.Clicked() {
+						st.newPickerOpen = !st.newPickerOpen
+					}
+					pickBtn.Children(func() {
+						av := st.newAvatar
+						botAvatar(c.Key("av"), p, &av, st.newColor, "new", 24, false)
+					})
 					g3ShellInput(c.Key("nb-name"), p, &st.newName, T("settings.bots.namePlaceholder", "Bot name (e.g. Designer)")).Width(200)
 					g3ShellInput(c.Key("nb-desc"), p, &st.newDesc, T("settings.bots.rolePlaceholder", "Role / specialty")).Grow(1).MinWidth(160)
 					if d6SmButton(c.Key("nb-create"), p, btnPrimary, T("settings.bots.createBot", "Create Bot"), st.busy || strings.TrimSpace(st.newName) == "").Clicked() {
 						a.botsCreateCustom(st)
 					}
 				})
+				if st.newPickerOpen {
+					botAvatarPicker(c, p, "nb-picker", &st.newPicker, &st.newAvatar, &st.newColor, "new")
+				}
 			})
 		})
 
@@ -285,7 +321,11 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 		if selBot := a.botByID(st.selectedBotID); selBot != nil {
 			sCard(c.Key("bots-editor"), p, func() {
 				ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Children(func() {
-					d6H3(c, p, T("settings.bots.editHeading", "Edit {{bot}} (@{{slug}})", "bot", botLabel(selBot.Name, selBot.Avatar), "slug", selBot.Slug))
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						edAv := st.editAvatar
+						botAvatar(c.Key("ed-hdr-av"), p, &edAv, st.editColor, selBot.Slug, 24, false)
+						d6H3(c, p, T("settings.bots.editHeading", "Edit {{bot}} (@{{slug}})", "bot", selBot.Name, "slug", selBot.Slug))
+					})
 					ui.Row(c).Gap(6).Children(func() {
 						if d6SmButton(c.Key("ed-dm"), p, btnOutline, T("settings.bots.openDM", "Open 1:1 DM"), false).Clicked() {
 							a.openBotDM(selBot.ID)
@@ -298,31 +338,20 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					})
 				})
 
-				ui.Column(c).Margin(10, 0, 0, 0).Gap(9).Children(func() {
+				ui.Column(c).Margin(10, 0, 0, 0).Gap(10).Children(func() {
+					botAvatarPicker(c, p, "ed-picker-"+selBot.ID, &st.editPicker, &st.editAvatar, &st.editColor, selBot.Slug)
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-						g3ShellInput(c.Key("ed-avatar"), p, &st.editAvatar, "🤖").Width(48)
-						g3ShellInput(c.Key("ed-name"), p, &st.editName, T("settings.bots.name", "Name")).Width(170)
+						g3ShellInput(c.Key("ed-name"), p, &st.editName, T("settings.bots.name", "Name")).Width(180)
 						g3ShellInput(c.Key("ed-desc"), p, &st.editDesc, T("settings.bots.description", "Description")).Grow(1).MinWidth(180)
 					})
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-						ui.Text(c, T("settings.bots.color", "Color:")).FontSize(textXs).TextColor(p.MutedForeground)
-						for _, sw := range botColorSwatches {
-							col := sw
-							btn := ui.ButtonBase(c.Key("sw-"+col)).Size(18, 18).Radius(999).Background(ui.Hex(col)).Label(col)
-							if strings.EqualFold(st.editColor, col) {
-								btn.Border(2, p.Foreground)
-							}
-							if btn.Clicked() {
-								st.editColor = col
-							}
-						}
-						ui.Text(c, T("settings.bots.model", "Model:")).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 6)
+						ui.Text(c, T("settings.bots.model", "Model:")).FontSize(textXs).TextColor(p.MutedForeground)
 						ui.Column(c).Width(180).Children(func() {
 							if v, ok := a.sw.sSelect(c, p, "bot-model-"+selBot.ID, st.editModel, modelOpts); ok {
 								st.editModel = v
 							}
 						})
-						ui.Text(c, T("settings.bots.dailyBudget", "Daily $:")).FontSize(textXs).TextColor(p.MutedForeground)
+						ui.Text(c, T("settings.bots.dailyBudget", "Daily $:")).FontSize(textXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 6)
 						g3ShellInput(c.Key("ed-budget"), p, &st.editBudget, T("settings.bots.noLimit", "No limit")).Width(92)
 					})
 
@@ -540,7 +569,7 @@ func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsSta
 					}
 					bid := b.ID
 					checked := st.roomMembers[bid]
-					lbl := botLabel(b.Name, b.Avatar)
+					lbl := b.Name
 					if checked {
 						lbl = "✓ " + lbl
 					}
@@ -548,7 +577,7 @@ func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsSta
 					if checked {
 						v = btnPrimary
 					}
-					if d6SmButton(c.Key("nr-mem-"+bid), p, v, lbl, false).Clicked() {
+					if botChipButton(c.Key("nr-mem-"+bid), p, v, b.Avatar, b.Color, b.Slug, lbl, false).Clicked() {
 						st.roomMembers[bid] = !checked
 					}
 				}
@@ -592,6 +621,9 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 		"avatar":      strings.TrimSpace(st.newAvatar),
 		"description": strings.TrimSpace(st.newDesc),
 	}
+	if strings.TrimSpace(st.newColor) != "" {
+		body["color"] = strings.TrimSpace(st.newColor)
+	}
 	if strings.TrimSpace(st.newModel) != "" {
 		body["model"] = strings.TrimSpace(st.newModel)
 	}
@@ -604,7 +636,9 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 				st.err = err.Error()
 				return
 			}
-			st.newName, st.newAvatar, st.newDesc = "", "", ""
+			st.newName, st.newAvatar, st.newColor, st.newDesc = "", "", "", ""
+			st.newPickerOpen = false
+			st.newPicker = botAvatarPickerState{}
 			st.selectedBotID = b.ID
 			st.loadedBotID = ""
 			st.msg = i18n.T("settings.bots.msgCreated", "Created bot {{name}}", "name", b.Name)

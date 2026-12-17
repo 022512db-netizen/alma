@@ -20,13 +20,17 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message) {
 	if !m.Metadata.Get("botAuthor", &ba) || ba.Name == "" {
 		return
 	}
-	accent := p.Primary
+	colorHex := ""
 	if ba.Color != nil {
-		accent = botAccentColor(*ba.Color, p.Primary)
+		colorHex = *ba.Color
 	}
-	ui.Row(c.Key("bot-author-"+m.ID)).Padding(0, 13, 0, 13).Margin(0, 0, 3.25, 0).Gap(5.5).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(7, 7).Radius(999).Background(accent).Shrink(0)
-		ui.Text(c, botLabel(ba.Name, ba.Avatar)).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
+	seed := ba.Slug
+	if seed == "" {
+		seed = ba.Name
+	}
+	ui.Row(c.Key("bot-author-"+m.ID)).Padding(0, 13, 0, 13).Margin(0, 0, 3.25, 0).Gap(6).AlignItems(ui.Center).Children(func() {
+		botAvatar(c.Key("av"), p, ba.Avatar, colorHex, seed, 18, false)
+		ui.Text(c, ba.Name).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
 		if ba.Slug != "" {
 			ui.Text(c, "@"+ba.Slug).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 		}
@@ -42,14 +46,18 @@ func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) 
 	if ba == nil || ba.Name == "" {
 		return
 	}
-	accent := p.Primary
+	colorHex := ""
 	if ba.Color != nil {
-		accent = botAccentColor(*ba.Color, p.Primary)
+		colorHex = *ba.Color
+	}
+	seed := ba.Slug
+	if seed == "" {
+		seed = ba.Name
 	}
 	ui.Row(c.Key("bot-typing-"+ts.id)).Margin(0, 0, 6.5, 0).Padding(4, 9.75).Gap(6.5).AlignItems(ui.Center).
 		Radius(radiusMd).Background(p.Muted.Alpha(.45)).Border(1, p.Border.Alpha(.5)).Children(func() {
-		ui.Box(c).Size(6.5, 6.5).Radius(999).Background(accent).Shrink(0)
-		ui.Text(c, i18n.T("bots.responding", "{{name}} is responding…", "name", botLabel(ba.Name, ba.Avatar))).
+		botAvatar(c.Key("av"), p, ba.Avatar, colorHex, seed, 18, true)
+		ui.Text(c, i18n.T("bots.responding", "{{name}} is responding…", "name", ba.Name)).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 	})
 }
@@ -81,19 +89,19 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 			// Member chips
 			ui.Row(c).AlignItems(ui.Center).Gap(5.5).Wrap().Grow(1).MinWidth(0).Children(func() {
 				for _, m := range room.Members {
-					col := botAccentColor(m.Color, p.Primary)
+					col := botReadableAccent(botAccentColor(m.Color, ui.Hex(botAvatarDefaultColor)), p)
 					isSpeaking := speakingID == m.BotID
 					bg := p.Muted.Alpha(.45)
 					border := p.Border.Alpha(.6)
 					if isSpeaking {
-						bg = col.Alpha(.18)
-						border = col
+						bg = p.Foreground.Alpha(.08)
+						border = col.Alpha(.75)
 					}
-					chip := ui.Row(c.Key("rm-mem-"+m.BotID)).Padding(2.5, 7.5).Gap(4.5).AlignItems(ui.Center).
+					chip := ui.Row(c.Key("rm-mem-"+m.BotID)).Padding(2.5, 8).Gap(5).AlignItems(ui.Center).
 						Radius(999).Background(bg).Border(1, border)
 					chip.Children(func() {
-						ui.Box(c).Size(6.5, 6.5).Radius(999).Background(col).Shrink(0)
-						label := botLabel(m.Name, m.Avatar)
+						botAvatar(c.Key("av"), p, m.Avatar, m.Color, m.Slug, 16, isSpeaking)
+						label := m.Name
 						if m.Role == "lead" {
 							label += " · " + T("bots.room.roleLead", "Lead")
 						} else if m.Role == "reviewer" {
@@ -197,7 +205,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 					tid := room.ThreadID
 					if inRoom[botID] {
 						if len(room.Members) > 1 {
-							if d6SmButton(c.Key("rm-rem-"+botID), p, btnOutline, "× "+botLabel(b.Name, b.Avatar), false).Clicked() {
+							if botChipButton(c.Key("rm-rem-"+botID), p, btnOutline, b.Avatar, b.Color, b.Slug, "× "+b.Name, false).Clicked() {
 								go func() {
 									if a.client != nil {
 										_, _ = a.client.RemoveRoomMember(a.ctx, tid, botID)
@@ -207,7 +215,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 							}
 						}
 					} else {
-						if d6SmButton(c.Key("rm-add-"+botID), p, btnOutline, "+ "+botLabel(b.Name, b.Avatar), false).Clicked() {
+						if botChipButton(c.Key("rm-add-"+botID), p, btnOutline, b.Avatar, b.Color, b.Slug, "+ "+b.Name, false).Clicked() {
 							go func() {
 								if a.client != nil {
 									_, _ = a.client.AddRoomMember(a.ctx, tid, botID, "member")
@@ -379,8 +387,9 @@ func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
 				a.openBotDM(bot.ID)
 			}
 			row.Children(func() {
-				ui.Box(c).Size(7, 7).Radius(999).Background(botAccentColor(bot.Color, p.Primary)).Shrink(0)
-				ui.Text(c, botLabel(bot.Name, bot.Avatar)).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
+				speaking := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.generating[*bot.DmThreadID]
+				botAvatar(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 18, speaking)
+				ui.Text(c, bot.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
 				if bot.IsDefault {
 					ui.Text(c, T("bots.sidebar.main", "main")).FontSize(10).TextColor(p.MutedForeground).Shrink(0)
 				}

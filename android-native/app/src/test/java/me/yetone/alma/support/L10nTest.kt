@@ -49,5 +49,11 @@ class L10nTest {
         assertEquals("Alma 正在回复…", t.lookup("Alma is replying…"))
         assertEquals("任务（2/5）", t.lookup("Tasks (2/5)"))
         assertEquals("目标看板 · 设置共同目标", t.lookup("Goal Board · Set a shared objective"))
+        assertEquals("头像", t.lookup("Avatar"))
+        assertEquals("几何", t.lookup("Geometric"))
+        assertEquals("表情符号", t.lookup("Emoji"))
+        assertEquals("随机", t.lookup("Randomize"))
+        assertEquals("鹅卵石", t.lookup("Pebble"))
+        assertEquals("好奇", t.lookup("Curious"))
     }
 }

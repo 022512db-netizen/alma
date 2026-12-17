@@ -4059,7 +4059,39 @@
             "msgJoinedGroup": "机器人已加入群聊",
             "msgLeftGroup": "机器人已退出群聊",
             "errPickMember": "请至少选择一个机器人成员",
-            "msgDeletedRoom": "已删除房间"
+            "msgDeletedRoom": "已删除房间",
+            "avatar": "头像",
+            "avatarFace": "几何",
+            "avatarEmoji": "表情符号",
+            "shape": "形状",
+            "expression": "表情",
+            "colorLabel": "颜色",
+            "randomize": "随机",
+            "customEmojiPlaceholder": "自定义表情符号（可选）",
+            "shapes": {
+                "orb": "圆球",
+                "squircle": "方圆",
+                "pebble": "鹅卵石",
+                "pill": "胶囊",
+                "bean": "横豆",
+                "dome": "穹顶",
+                "egg": "卵形",
+                "drop": "水滴",
+                "cloud": "云朵",
+                "hex": "六边形",
+                "diamond": "菱形",
+                "shield": "盾形"
+            },
+            "expressions": {
+                "calm": "平静",
+                "happy": "开心",
+                "wink": "眨眼",
+                "keen": "机敏",
+                "focus": "专注",
+                "wow": "睁大",
+                "doze": "困倦",
+                "curio": "好奇"
+            }
         }
     },
     "main": {

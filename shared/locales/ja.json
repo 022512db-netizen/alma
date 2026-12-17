@@ -4017,7 +4017,39 @@
             "msgJoinedGroup": "ボットがグループチャットに参加しました",
             "msgLeftGroup": "ボットがグループチャットから退出しました",
             "errPickMember": "ボットメンバーを 1 人以上選択してください",
-            "msgDeletedRoom": "ルームを削除しました"
+            "msgDeletedRoom": "ルームを削除しました",
+            "avatar": "アバター",
+            "avatarFace": "ジオメトリ",
+            "avatarEmoji": "絵文字",
+            "shape": "形",
+            "expression": "表情",
+            "colorLabel": "カラー",
+            "randomize": "ランダム",
+            "customEmojiPlaceholder": "カスタム絵文字（任意）",
+            "shapes": {
+                "orb": "球体",
+                "squircle": "角丸",
+                "pebble": "小石",
+                "pill": "カプセル",
+                "bean": "ビーン",
+                "dome": "ドーム",
+                "egg": "たまご",
+                "drop": "しずく",
+                "cloud": "くも",
+                "hex": "六角形",
+                "diamond": "ひし形",
+                "shield": "シールド"
+            },
+            "expressions": {
+                "calm": "おだやか",
+                "happy": "うれしい",
+                "wink": "ウィンク",
+                "keen": "きりっと",
+                "focus": "集中",
+                "wow": "びっくり",
+                "doze": "ねむい",
+                "curio": "興味津々"
+            }
         }
     },
     "main": {

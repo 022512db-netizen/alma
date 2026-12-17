@@ -8863,7 +8863,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 const badge = b.isDefault ? ' [default]' : b.enabled ? '' : ' [disabled]';
                 const groupsCount = Array.isArray(b.groups) && b.groups.length ? `  groups:${b.groups.length}` : '';
                 const modelStr = b.model ? `  model:${b.model}` : '';
-                console.log(`${b.avatar || '🤖'} @${b.slug.padEnd(16)} ${b.name}${badge}${modelStr}${groupsCount}`);
+                const glyph = !b.avatar || String(b.avatar).startsWith('f:') ? '◉' : b.avatar;
+                console.log(`${glyph} @${b.slug.padEnd(16)} ${b.name}${badge}${modelStr}${groupsCount}`);
                 if (b.description) console.log(`    ${b.description}`);
             }
             if (proposals?.length) {
@@ -8879,7 +8880,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 return;
             }
             for (const t of templates) {
-                console.log(`${t.avatar} ${t.id.padEnd(18)} ${t.name} — ${t.description}`);
+                const glyph = !t.avatar || String(t.avatar).startsWith('f:') ? '◉' : t.avatar;
+                console.log(`${glyph} ${t.id.padEnd(18)} ${t.name} — ${t.description}`);
             }
             return;
         }
@@ -8915,7 +8917,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 soul,
                 ...(budgetRaw !== undefined ? { dailyBudgetUsd: Number(budgetRaw) } : {}),
             });
-            console.log(`Created bot ${b.avatar || '🤖'} ${b.name} (@${b.slug}, id=${b.id}, dm=${b.dmThreadId || 'none'})`);
+            const glyph = !b.avatar || String(b.avatar).startsWith('f:') ? '◉' : b.avatar;
+            console.log(`Created bot ${glyph} ${b.name} (@${b.slug}, id=${b.id}, dm=${b.dmThreadId || 'none'})`);
             return;
         }
         if (sub === 'from-template') {
@@ -8931,7 +8934,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 templateId,
                 overrides: { ...(name ? { name } : {}), ...(slug ? { slug } : {}), ...(model ? { model } : {}) },
             });
-            console.log(`Created bot ${b.avatar || '🤖'} ${b.name} (@${b.slug}, id=${b.id}, dm=${b.dmThreadId || 'none'})`);
+            const glyph = !b.avatar || String(b.avatar).startsWith('f:') ? '◉' : b.avatar;
+            console.log(`Created bot ${glyph} ${b.name} (@${b.slug}, id=${b.id}, dm=${b.dmThreadId || 'none'})`);
             return;
         }
         if (sub === 'update') {
