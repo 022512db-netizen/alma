@@ -270,7 +270,14 @@ func (s *Server) defaultModelForBots(ctx context.Context) string {
 		}
 	}
 	if s.Personal != nil && s.Personal.Node != nil {
-		return s.Personal.Node.DefaultModel(ctx)
+		if m := s.Personal.Node.DefaultModel(ctx); m != "" {
+			return m
+		}
+	}
+	if db := s.DB(); db != nil {
+		if m, why := s.automatedTurnModel(ctx, db, "", "Bots", "", nil); why == "" && m != "" {
+			return m
+		}
 	}
 	return ""
 }
@@ -582,6 +589,7 @@ func (s *Server) handleBotRoomSend(msg []byte) bool {
 		Type string `json:"type"`
 		Data struct {
 			ThreadID            string          `json:"threadId"`
+			Model               string          `json:"model"`
 			UserMessage         json.RawMessage `json:"userMessage"`
 			UserMessageMetadata json.RawMessage `json:"userMessageMetadata"`
 			Source              json.RawMessage `json:"source"`
@@ -613,6 +621,19 @@ func (s *Server) handleBotRoomSend(msg []byte) bool {
 	defer cancel()
 	if !s.Bots.IsRoom(ctx, f.Data.ThreadID) {
 		return false
+	}
+	// Persist the composer's selected model onto the room thread so bots without
+	// a per-bot override don't get silently skipped when chat.defaultModel is
+	// unset (Discord: Lifesign).
+	if model := strings.TrimSpace(f.Data.Model); model != "" {
+		if !strings.Contains(model, ":") {
+			if filled, ok := s.sendModelFill(ctx, f.Data.ThreadID, model); ok && filled != "" {
+				model = filled
+			}
+		}
+		if db := s.DB(); db != nil {
+			_, _ = db.ExecContext(ctx, `UPDATE "chat_threads" SET "model" = ? WHERE "id" = ? AND COALESCE("model", '') != ?`, model, f.Data.ThreadID, model)
+		}
 	}
 
 	// Build SaveTurnUser payload preserving the client's exact optimistic message ID
@@ -648,7 +669,7 @@ func (s *Server) handleBotRoomSend(msg []byte) bool {
 	}
 	userText := idleMessageText(msg)
 	go func() {
-		bgCtx, bgCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		bgCtx, bgCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer bgCancel()
 		if err := s.Bots.OnUserMessage(bgCtx, f.Data.ThreadID, userText); err != nil {
 			log.Printf("[Bots] room %s: OnUserMessage: %v", f.Data.ThreadID, err)
@@ -737,6 +758,13 @@ func (h *serverBotHost) StartBotTurn(ctx context.Context, opts bots.StartBotTurn
 	}
 	if model == "" {
 		model = h.DefaultModel(ctx)
+	}
+	if model == "" {
+		if db := h.s.DB(); db != nil {
+			if m, why := h.s.automatedTurnModel(ctx, db, opts.ThreadID, "Bots", "", nil); why == "" && m != "" {
+				model = m
+			}
+		}
 	}
 	if model == "" {
 		return fmt.Errorf("no model configured")

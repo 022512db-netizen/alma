@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
@@ -147,8 +148,12 @@ type floorState struct {
 
 var (
 	validRoomModes = map[string]bool{"manual": true, "lead": true, "roundtable": true}
-	validRoles     = map[string]bool{"lead": true, "member": true, "reviewer": true}
-	jsonObjRE      = regexp.MustCompile(`\{[\s\S]*\}`)
+	// roomRouterTimeout bounds the roundtable speaker-picker model call so a
+	// slow router falls back to the lead bot instead of cancelling pump().
+	roomRouterTimeout = 8 * time.Second
+	roomPumpTimeout   = 15 * time.Second
+	validRoles        = map[string]bool{"lead": true, "member": true, "reviewer": true}
+	jsonObjRE         = regexp.MustCompile(`\{[\s\S]*\}`)
 )
 
 func clampTurnCap(n, fallback int) int {
@@ -841,6 +846,9 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 		o.mu.Unlock()
 	} else if room.Mode == "manual" {
 		o.emitRoomChanged(ctx, threadID)
+		if h := o.getHost(); h != nil && !h.IsGenerating(threadID) {
+			o.clearRoomGenerating(ctx, h, threadID, "")
+		}
 		return nil
 	} else if room.Mode == "lead" {
 		leadID := members[0].ID
@@ -872,8 +880,12 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 		enqueueLocked(fl, pick)
 		o.mu.Unlock()
 	}
-	o.emitRoomChanged(ctx, threadID)
-	o.pump(ctx, threadID)
+	// Decouple pump from ctx so a slow roundtable pickNextSpeaker call cannot
+	// hand an already-expired deadline into GetRoom / StartBotTurn (Discord: Lifesign).
+	pumpCtx, pumpCancel := context.WithTimeout(context.WithoutCancel(ctx), roomPumpTimeout)
+	defer pumpCancel()
+	o.emitRoomChanged(pumpCtx, threadID)
+	o.pump(pumpCtx, threadID)
 	return nil
 }
 
@@ -1232,19 +1244,35 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 
 	var room *BotRoomSummary
 	if kind == "room" {
-		room, _ = o.GetRoom(ctx, threadID)
+		var err error
+		room, err = o.GetRoom(ctx, threadID)
+		if err != nil {
+			log.Printf("[Room] pump GetRoom %s: %v", threadID, err)
+		}
 		if room == nil || room.Paused {
 			o.mu.Lock()
 			fl.queue = nil
 			o.mu.Unlock()
+			if !host.IsGenerating(threadID) {
+				errMsg := ""
+				if err != nil {
+					errMsg = err.Error()
+				}
+				o.clearRoomGenerating(context.WithoutCancel(ctx), host, threadID, errMsg)
+			}
 			return
 		}
 	}
 
+	lastErr := ""
 	for {
 		o.mu.Lock()
 		if len(fl.queue) == 0 {
 			o.mu.Unlock()
+			if room != nil && !host.IsGenerating(threadID) {
+				o.emitRoomChanged(ctx, threadID)
+				o.clearRoomGenerating(ctx, host, threadID, lastErr)
+			}
 			return
 		}
 		nextBotID := fl.queue[0]
@@ -1275,6 +1303,8 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 			model = host.DefaultModel(ctx)
 		}
 		if model == "" {
+			log.Printf("[Room] skipping %s in %s: no model configured", bot.Slug, threadID)
+			lastErr = "No model configured for this room or bot. Select a model or set a default model in Settings."
 			continue
 		}
 
@@ -1313,9 +1343,22 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 			o.mu.Unlock()
 			if room != nil {
 				o.emitRoomChanged(ctx, threadID)
+				if !host.IsGenerating(threadID) {
+					o.clearRoomGenerating(ctx, host, threadID, err.Error())
+				}
 			}
 		}
 		return
+	}
+}
+
+func (o *Orchestrator) clearRoomGenerating(ctx context.Context, host RoomHost, threadID, errMsg string) {
+	if host == nil || threadID == "" {
+		return
+	}
+	host.Broadcast(ctx, "thread_generating", map[string]any{"id": threadID, "isGenerating": false, "reason": "reset"})
+	if errMsg != "" {
+		host.Broadcast(ctx, "generation_error", map[string]any{"threadId": threadID, "error": errMsg})
 	}
 }
 
@@ -1586,7 +1629,9 @@ func (o *Orchestrator) pickNextSpeaker(ctx context.Context, room *BotRoomSummary
 	system := `You are the floor moderator for a multi-bot collaboration room. Pick the SINGLE best next bot to speak, or WAIT_USER if the user needs to decide/answer, or DONE if the bots reached a clear conclusion. Output ONLY JSON: {"next":"@slug|WAIT_USER|DONE","reason":"short reason"}. Never pick the bot that just spoke unless nobody else fits.`
 	prompt := fmt.Sprintf("Room: %s (mode=%s)\nMembers:\n%s\nLast speaker: %s\n\nRecent transcript:\n%s",
 		room.Title, room.Mode, strings.Join(rosterLines, "\n"), lastSpeakerID, transcript)
-	raw := host.SmallText(ctx, system, prompt, "")
+	routerCtx, cancel := context.WithTimeout(ctx, roomRouterTimeout)
+	defer cancel()
+	raw := host.SmallText(routerCtx, system, prompt, "")
 	if dec := ParseRouterDecision(raw, members); dec != nil {
 		return *dec
 	}
