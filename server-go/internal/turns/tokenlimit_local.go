@@ -35,6 +35,7 @@ package turns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"math"
 	"os"
@@ -42,7 +43,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/turnprep"
@@ -108,6 +111,55 @@ var tokenLimitPatterns = []string{
 	"request too large",
 	"request_too_large",
 	"content_too_large",
+	"exceeds max length",
+}
+
+var tokenLimitRegexps = []*regexp.Regexp{
+	regexp.MustCompile(`exceeds\s+(?:the\s+)?max(?:imum)?\s+(?:context\s+)?length`),
+}
+
+func isTokenLimitText(s string) bool {
+	lower := strings.ToLower(s)
+	for _, p := range tokenLimitPatterns {
+		if strings.Contains(lower, p) {
+			return true
+		}
+	}
+	for _, re := range tokenLimitRegexps {
+		if re.MatchString(lower) {
+			return true
+		}
+	}
+	return false
+}
+
+// isTokenLimitErr reports whether a Go error from a model/summary call
+// (including APICallError.ResponseBody, RetryError.LastError, and wrapped
+// causes) indicates a prompt/context length limit refusal.
+func isTokenLimitErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	var parts []string
+	var collect func(e error, depth int)
+	collect = func(e error, depth int) {
+		if e == nil || depth > 4 {
+			return
+		}
+		if js, ok := e.(interface{ JSString() string }); ok {
+			parts = append(parts, js.JSString())
+		}
+		parts = append(parts, e.Error())
+		if api, ok := e.(*provider.APICallError); ok && api.ResponseBody != "" {
+			parts = append(parts, api.ResponseBody)
+		}
+		if re, ok := e.(*ai.RetryError); ok && re.LastError != nil {
+			collect(re.LastError, depth+1)
+		}
+		collect(errors.Unwrap(e), depth+1)
+	}
+	collect(err, 0)
+	return isTokenLimitText(strings.Join(parts, "\n"))
 }
 
 // isTokenLimitNarrow is generation-error.ts isTokenLimitError: the error's
@@ -133,13 +185,7 @@ func isTokenLimitNarrow(e *nodebridge.TurnError) bool {
 		collect(v.LastError, depth+1)
 	}
 	collect(e, 0)
-	s := strings.ToLower(strings.Join(parts, "\n"))
-	for _, p := range tokenLimitPatterns {
-		if strings.Contains(s, p) {
-			return true
-		}
-	}
-	return false
+	return isTokenLimitText(strings.Join(parts, "\n"))
 }
 
 // plainValueJSON is JSON.stringify of a captured plain value.
@@ -380,9 +426,13 @@ func (t *turn) tokenLimitCompact(ctx context.Context) (*bool, string) {
 	}
 	threshold, _ := settings.Val("threshold").(float64)
 	target := compactionTargetTokenLimitWithThreshold(cw, overhead, turnprep.WireRatioFor(threadID, storedRatio), threshold)
+	sumModel := *t.summaryModel
+	if sumModel.MaxOutputTokens == nil && sumModel.ProviderID == p.ProviderID && sumModel.ModelID == p.ModelID {
+		sumModel.MaxOutputTokens = p.MaxOutputTokens
+	}
 	in := &TurnStartInput{
 		SystemPrompt: t.tokenRecovery.system, TargetTokenLimit: target, KeepRecentMessages: keep,
-		Summary: *t.summaryModel, Archive: t.tokenRecovery.archive,
+		Summary: sumModel, Archive: t.tokenRecovery.archive,
 	}
 	ui, sum, ok := t.r.planCompactFrom(threadID, in, msgs, "[TokenLimit:Compact]")
 	if !ok {

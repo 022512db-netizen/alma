@@ -39,6 +39,7 @@ import { finalizeSummary, isCheckpoint, trimCheckpointForBudget } from './compac
 import { identifierChecklist } from './compaction-identifiers';
 import { clearOldModelToolOutputs, clearOldUIToolOutputs, toolOutputProtectTokens } from './tool-output-clearing';
 import { GAP_SYSTEM, gapBackstop, gapCandidates, gapRequest, gapVerdict, markIdentifiers } from './compaction-gaps';
+import { isTokenLimitError } from './generation-error';
 
 // <compaction-prompts> (server-go/scripts/gen-compaction-prompts.sh evaluates this block)
 //
@@ -1015,6 +1016,7 @@ async function streamSummary(model: LanguageModel, instructions: string, prompt:
         model,
         instructions,
         prompt,
+        maxRetries: 0,
         headers: {
             [ALMA_TIMEOUT_HEADER]: String(SUMMARY_REQUEST_TIMEOUT_MS),
             [ALMA_RETRY_ATTEMPTS_HEADER]: '0',
@@ -1121,26 +1123,133 @@ async function generateSummaryBody(model: LanguageModel, request: SummaryRequest
     return extracted.summary || retry.text.trim();
 }
 
+const MIN_SUMMARY_TRANSCRIPT_BUDGET = 2_000;
+const MIN_SUMMARY_PREV_CHARS = 2_000;
+const MAX_TOKEN_LIMIT_SUMMARY_ATTEMPTS = 8;
+const EXCEEDS_MAX_LENGTH_REGEX = /exceeds\s+(?:the\s+)?max(?:imum)?\s+(?:context\s+)?length/i;
+
+function isSummaryPromptTooLongError(error: unknown): boolean {
+    if (isTokenLimitError(error)) return true;
+    const parts: string[] = [];
+    const collect = (value: unknown, depth: number): void => {
+        if (value === null || value === undefined || depth > 4) return;
+        if (typeof value === 'string') {
+            parts.push(value);
+            return;
+        }
+        if (value instanceof Error) {
+            parts.push(value.message);
+            const enriched = value as Error & { responseBody?: unknown; data?: unknown; cause?: unknown; lastError?: unknown; errors?: unknown[] };
+            if (typeof enriched.responseBody === 'string') parts.push(enriched.responseBody);
+            if (enriched.data !== undefined) {
+                try {
+                    parts.push(JSON.stringify(enriched.data));
+                } catch {
+                    /* ignore */
+                }
+            }
+            collect(enriched.cause, depth + 1);
+            collect(enriched.lastError, depth + 1);
+            if (Array.isArray(enriched.errors)) {
+                for (const inner of enriched.errors) collect(inner, depth + 1);
+            }
+            return;
+        }
+        try {
+            parts.push(JSON.stringify(value));
+        } catch {
+            parts.push(String(value));
+        }
+    };
+    collect(error, 0);
+    return EXCEEDS_MAX_LENGTH_REGEX.test(parts.join('\n'));
+}
+
+interface SummaryShrinkConfig {
+    initialBudget: number;
+    previousSummary: string | null;
+    buildRequest: (transcriptBudget: number, previousSummary: string | null) => SummaryRequest;
+}
+
 /**
  * A summarizer call that fails (an upstream 4xx/5xx on the transcript, a
  * gateway that chokes on its size or shape, an empty reply) used to fail the
  * whole compaction, and a manual "Compact now" showed the raw upstream error.
- * Retry once on a transcript cut to half the budget (oldest entries dropped
- * first) before giving up; only the second failure is reported.
+ * For non-token-limit errors (timeouts, 5xx, empty replies), keep a single
+ * retry on half the budget so we never multiply slow timeouts. For
+ * prompt-too-long / token-limit refusals, progressively halve the transcript
+ * budget down to 2,000 tokens and then halve previousSummary down to 2,000
+ * chars until the prompt fits or cannot shrink further.
  */
-async function summarizeWithOneRetry(model: LanguageModel, request: () => SummaryRequest, smallerRequest: () => SummaryRequest): Promise<string> {
-    let firstError: unknown;
-    try {
-        const summary = await generateSummaryText(model, request());
-        if (summary && summary.trim()) return summary;
-        firstError = new Error('Generated summary is empty');
-    } catch (error) {
-        firstError = error;
+async function summarizeWithOneRetry(model: LanguageModel, cfg: SummaryShrinkConfig): Promise<string> {
+    let budget = cfg.initialBudget;
+    let prevChars = cfg.previousSummary ? Math.min(cfg.previousSummary.length, MAX_SUMMARY_INPUT_TEXT_LENGTH) : 0;
+    let currentPrev = cfg.previousSummary;
+    let req = cfg.buildRequest(budget, currentPrev);
+    let lastError: unknown;
+
+    for (let attempt = 1; attempt <= MAX_TOKEN_LIMIT_SUMMARY_ATTEMPTS; attempt++) {
+        try {
+            const summary = await generateSummaryText(model, req);
+            if (summary && summary.trim()) return summary;
+            lastError = new Error('Generated summary is empty');
+        } catch (error) {
+            lastError = error;
+        }
+
+        const isPromptTooLong = isSummaryPromptTooLongError(lastError);
+        const errMsg = lastError instanceof Error ? lastError.message : String(lastError);
+
+        if (!isPromptTooLong) {
+            if (attempt >= 2) {
+                throw lastError;
+            }
+            budget = Math.max(MIN_SUMMARY_TRANSCRIPT_BUDGET, Math.floor(budget / 2));
+            console.warn(`[ContextCompactor] Summarizer failed (${errMsg}); retrying once on a smaller transcript`);
+            req = cfg.buildRequest(budget, currentPrev);
+            continue;
+        }
+
+        if (attempt >= MAX_TOKEN_LIMIT_SUMMARY_ATTEMPTS) {
+            throw lastError;
+        }
+
+        const prevPromptLen = req.prompt.length;
+        let nextReq: SummaryRequest | null = null;
+
+        while (budget > MIN_SUMMARY_TRANSCRIPT_BUDGET) {
+            budget = Math.max(MIN_SUMMARY_TRANSCRIPT_BUDGET, Math.floor(budget / 2));
+            const candidate = cfg.buildRequest(budget, currentPrev);
+            if (candidate.prompt.length < prevPromptLen) {
+                nextReq = candidate;
+                break;
+            }
+        }
+
+        if (!nextReq && cfg.previousSummary && prevChars > MIN_SUMMARY_PREV_CHARS) {
+            while (prevChars > MIN_SUMMARY_PREV_CHARS) {
+                prevChars = Math.max(MIN_SUMMARY_PREV_CHARS, Math.floor(prevChars / 2));
+                const trimmedPrev = clipForSummary(cfg.previousSummary, prevChars);
+                const candidate = cfg.buildRequest(budget, trimmedPrev);
+                if (candidate.prompt.length < prevPromptLen) {
+                    currentPrev = trimmedPrev;
+                    nextReq = candidate;
+                    break;
+                }
+            }
+        }
+
+        if (!nextReq) {
+            throw lastError;
+        }
+
+        console.warn(
+            `[ContextCompactor] Summarizer rejected oversized prompt (${errMsg}); shrinking input (attempt ${attempt + 1}/${MAX_TOKEN_LIMIT_SUMMARY_ATTEMPTS}, budget=${budget}, prevChars=${prevChars}) and retrying`
+        );
+        req = nextReq;
     }
-    console.warn(
-        `[ContextCompactor] Summarizer failed (${firstError instanceof Error ? firstError.message : String(firstError)}); retrying once on a smaller transcript`
-    );
-    return generateSummaryText(model, smallerRequest());
+
+    throw lastError;
 }
 
 /**
@@ -1611,17 +1720,15 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
             // Nothing new beyond the previous summary — reuse it, no LLM call needed.
             summary = previousSummary;
         } else {
-            summary = await summarizeWithOneRetry(
-                model,
-                () => ({ ...buildSummarizationRequest(withPersistedActiveWork(formattedMessages, activeState), previousSummary), source }),
-                () => ({
-                    ...buildSummarizationRequest(
-                        withPersistedActiveWork(formatMessagesForSummary(rest, Math.max(2_000, Math.floor(inputBudget / 2))), activeState),
-                        previousSummary
-                    ),
-                    source,
-                })
-            );
+            summary = await summarizeWithOneRetry(model, {
+                initialBudget: inputBudget,
+                previousSummary,
+                buildRequest: (budget, prevForPrompt) => {
+                    const transcript = budget === inputBudget ? formattedMessages : formatMessagesForSummary(rest, budget);
+                    const req = buildSummarizationRequest(withPersistedActiveWork(transcript, activeState), prevForPrompt);
+                    return { ...req, previousSummary, source };
+                },
+            });
         }
 
         if (!summary || summary.trim().length === 0) {

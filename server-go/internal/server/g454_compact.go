@@ -196,6 +196,21 @@ func (s *Server) planCompactManual(ctx context.Context, threadID, model string) 
 	if err := json.Unmarshal(jsonx.Marshal(block), &sum); err != nil {
 		return node("compact: summary model not built")
 	}
+	if sum.MaxOutputTokens == nil {
+		sumCaps := caps
+		if pid != cpid || mid != cmid {
+			if sc, scWhy := s.turnCaps(ctx, db, pid, mid); scWhy == "" {
+				sumCaps = sc
+			} else {
+				sumCaps = nil
+			}
+		}
+		if sumCaps != nil {
+			if v, ok := sumCaps.Val("maxOutputTokens").(float64); ok && v > 0 {
+				sum.MaxOutputTokens = &v
+			}
+		}
+	}
 	keep := 4.0 // keepRecentMessages || 4
 	switch k := settings.Val("keepRecentMessages").(type) {
 	case float64:

@@ -715,12 +715,13 @@ describe('compactContext — giant single turn', () => {
 
         // The summarizer saw per-step entries, dropped the oldest ones to fit the window,
         // and its prompt is bounded by the target instead of the 1.2M-char ceiling.
-        const call = streamTextMock.mock.calls[0][0] as { prompt: string; headers: Record<string, string> };
+        const call = streamTextMock.mock.calls[0][0] as { prompt: string; headers: Record<string, string>; maxRetries?: number };
         expect(call.prompt).toContain('ASSISTANT (continued):');
         expect(call.prompt).toContain('omitted to fit the summarizer');
         expect(call.prompt.length).toBeLessThan(targetTokenLimit * 4 + 2_000);
         expect(call.headers['x-alma-timeout-ms']).toBe('300000');
         expect(call.headers['x-alma-retry-attempts']).toBe('0');
+        expect(call.maxRetries).toBe(0);
     });
 
     it('folds a leading summary carrier into the new summary instead of keeping it twice', async () => {
@@ -1291,6 +1292,73 @@ describe('compactContext — summarizer failure', () => {
         expect(result.error).toBe('upstream down');
         expect(result.compactedMessages).toBe(messages);
         expect(streamTextMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('progressively shrinks transcript on Prompt exceeds max length across 3+ failures until it fits', async () => {
+        let attempts = 0;
+        streamTextMock.mockImplementation(() => {
+            attempts++;
+            if (attempts <= 3) {
+                const err = Object.assign(new Error('Bad Request'), {
+                    responseBody: '{"error":{"code":"1261","message":"Prompt exceeds max length"}}',
+                });
+                return mockSummaryFailure(err);
+            }
+            return mockSummary('## Summary\nShrunk transcript summary.');
+        });
+        const messages: UIMessage[] = [];
+        for (let i = 0; i < 20; i++) {
+            messages.push(
+                userMsg(`u${i}`, `turn ${i} ${'alpha beta gamma delta '.repeat(160)}`),
+                asUIMessage({ id: `a${i}`, role: 'assistant', parts: [{ type: 'text', text: `reply ${i} ${'epsilon zeta eta theta '.repeat(160)}` }] })
+            );
+        }
+        messages.push(userMsg('u-last', 'continue'), asUIMessage({ id: 'a-last', role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }));
+
+        const result = await compactContext(messages, 'system', { targetTokenLimit: 40_000, keepRecentMessages: 1, model: {} as never });
+        expect(result.success).toBe(true);
+        expect(result.summary).toContain('Shrunk transcript summary.');
+        expect(streamTextMock).toHaveBeenCalledTimes(4);
+        const calls = streamTextMock.mock.calls.map(c => c[0] as { prompt: string; maxRetries?: number });
+        const promptLens = calls.map(c => c.prompt.length);
+        for (let i = 1; i < promptLens.length; i++) {
+            expect(promptLens[i]).toBeLessThan(promptLens[i - 1]);
+        }
+        for (const call of calls) {
+            expect(call.maxRetries).toBe(0);
+        }
+    });
+
+    it('trims huge previousSummary once transcript budget hits 2000 on prompt-too-long', async () => {
+        streamTextMock.mockImplementation(opts => {
+            const prompt = typeof opts.prompt === 'string' ? opts.prompt : '';
+            if (prompt.length > 18_000) {
+                return mockSummaryFailure(new Error('Prompt exceeds max length · HTTP 400 · 1261'));
+            }
+            return mockSummary('## Summary\nMerged with trimmed previous summary.');
+        });
+        const hugePrev = `## Active work\n- **Original request:** "keep going"\n\n## Context\n${'old background fact line\n'.repeat(1500)}`;
+        const messages: UIMessage[] = [
+            asUIMessage({
+                id: 'ind1',
+                role: 'user',
+                metadata: { isCompactionSummary: true },
+                parts: [{ type: 'text', text: `<context_summary>\n${hugePrev}\n</context_summary>` }],
+            }),
+            userMsg('u1', `new work ${'transcript detail '.repeat(600)}`),
+            asUIMessage({ id: 'a1', role: 'assistant', parts: [{ type: 'text', text: `new reply ${'assistant output '.repeat(600)}` }] }),
+            userMsg('u2', 'latest'),
+        ];
+
+        const result = await compactContext(messages, 'system', { targetTokenLimit: 10_000, keepRecentMessages: 1, model: {} as never });
+        expect(result.success).toBe(true);
+        expect(result.summary).toContain('Merged with trimmed previous summary.');
+        const prompts = streamTextMock.mock.calls.map(c => (typeof c[0].prompt === 'string' ? c[0].prompt : ''));
+        expect(prompts.length).toBeGreaterThanOrEqual(3);
+        for (let i = 1; i < prompts.length; i++) {
+            expect(prompts[i].length).toBeLessThan(prompts[i - 1].length);
+        }
+        expect(prompts[prompts.length - 1]).toContain('...[clipped ');
     });
 });
 

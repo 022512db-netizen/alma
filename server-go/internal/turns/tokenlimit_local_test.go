@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -21,12 +22,34 @@ func TestG281TokenLimitNarrow(t *testing.T) {
 		{&nodebridge.TurnError{Message: "retry failed", LastError: &nodebridge.TurnError{Message: "Request too large for model"}}, true},
 		{&nodebridge.TurnError{Message: "outer", Cause: &nodebridge.TurnError{Message: "x", Cause: &nodebridge.TurnError{Message: "input_too_long"}}}, true},
 		{&nodebridge.TurnError{Value: json.RawMessage(`{"type":"error","error":{"message":"maximum context length is 8192"}}`)}, true},
+		{&nodebridge.TurnError{Message: "Prompt exceeds max length · HTTP 400 · 1261", StatusCode: 400}, true},
+		{&nodebridge.TurnError{Message: "Bad Request", StatusCode: 400, ResponseBody: `{"error":{"code":"1261","message":"Prompt exceeds max length"}}`}, true},
+		{&nodebridge.TurnError{Message: "request exceeds the maximum context length"}, true},
 		{&nodebridge.TurnError{Message: "invalid api key", StatusCode: 401}, false},
 		// Only the error's own text: the original error is not read.
 		{&nodebridge.TurnError{Message: "boom", OriginalError: &nodebridge.TurnError{Message: "token limit"}}, false},
 	} {
 		if got := isTokenLimitNarrow(tc.e); got != tc.want {
 			t.Errorf("%+v: %v", tc.e, got)
+		}
+	}
+}
+
+func TestTokenLimitErrDetection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"plain message", fmt.Errorf("Prompt exceeds max length · HTTP 400 · 1261"), true},
+		{"api response body", &provider.APICallError{StatusCode: 400, Message: "Bad Request", ResponseBody: `{"error":{"code":"1261","message":"Prompt exceeds max length"}}`}, true},
+		{"wrapped api error", fmt.Errorf("summary failed: %w", &provider.APICallError{StatusCode: 400, Message: "Bad Request", ResponseBody: `{"error":{"code":"context_length_exceeded"}}`}), true},
+		{"summary error from node", &nodebridge.SummaryError{IsError: true, Message: "prompt exceeds the max length"}, true},
+		{"timeout error", fmt.Errorf("context deadline exceeded"), false},
+		{"http 500", &provider.APICallError{StatusCode: 500, IsRetryable: true, Message: "Internal Server Error"}, false},
+	} {
+		if got := isTokenLimitErr(tc.err); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

@@ -111,6 +111,7 @@ describe('isTokenLimitError (narrow classification — the compact-loop regressi
     it('classifies real context-overflow errors by message', () => {
         expect(isTokenLimitError(new Error("This model's maximum context length is 128000 tokens"))).toBe(true);
         expect(isTokenLimitError(new Error('Input is too long for requested model'))).toBe(true);
+        expect(isTokenLimitError(new Error('Prompt exceeds max length'))).toBe(true);
     });
 
     it('classifies overflow reported only in the provider responseBody', () => {

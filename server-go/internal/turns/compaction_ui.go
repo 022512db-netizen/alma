@@ -659,6 +659,8 @@ type uiPlan struct {
 	clearedSaved int
 
 	previousSummary string
+	rest            []any
+	budget          float64
 	request         *compaction.Request // nil: reuse previousSummary
 	smaller         *compaction.Request
 	active          compaction.ActiveWorkState
@@ -832,6 +834,8 @@ func planUICompaction(in *UICompactInput) (*uiPlan, error) {
 	}
 	req.Source = pl.active.WithPersisted(pl.fullFormatted)
 	smaller.Source = req.Source
+	pl.rest = rest
+	pl.budget = budget
 	pl.request, pl.smaller = &req, &smaller
 	return pl, nil
 }
@@ -894,20 +898,116 @@ func partialBaseOffset(m *jsonx.Object) int {
 
 type uiSummarizer func(ctx context.Context, req compaction.Request) (string, error)
 
-// summarizeWithOneRetry is context-compactor's.
-func summarizeWithOneRetry(ctx context.Context, sum uiSummarizer, req, smaller compaction.Request) (string, error) {
-	s, err := sum(ctx, req)
-	if err == nil && jsonx.TrimJS(s) != "" {
-		return s, nil
+const (
+	minSummaryTranscriptBudget   = 2_000.0
+	minSummaryPrevChars          = 2_000
+	maxTokenLimitSummaryAttempts = 8
+)
+
+type summaryRequestBuilder func(budget float64, prevSummary string) (compaction.Request, bool)
+
+func trimPreviousSummary(prev string, maxChars int) string {
+	if prev == "" || maxChars <= 0 {
+		return prev
 	}
-	first := "Generated summary is empty"
+	if s, ok := compaction.ClipForSummary(prev, maxChars); ok {
+		return s
+	}
+	if maxChars > 1 {
+		if s, ok := compaction.ClipForSummary(prev, maxChars-1); ok {
+			return s
+		}
+	}
+	return prev
+}
+
+func summarizeErrorString(err error) string {
 	if js, ok := err.(interface{ JSString() string }); ok {
-		first = js.JSString() // a value Node's call threw (C9)
-	} else if err != nil {
-		first = err.Error()
+		return js.JSString() // a value Node's call threw (C9)
 	}
-	log.Printf("[ContextCompactor] Summarizer failed (%s); retrying once on a smaller transcript", first)
-	return sum(ctx, smaller)
+	if err != nil {
+		return err.Error()
+	}
+	return "Generated summary is empty"
+}
+
+// summarizeWithOneRetry is context-compactor's: non-token-limit errors keep a
+// single retry on half the transcript budget (so timeouts are never multiplied),
+// while prompt-too-long / token-limit refusals progressively halve the
+// transcript budget down to 2,000 tokens and then halve previousSummary down to
+// 2,000 chars until the prompt fits or cannot shrink further.
+func summarizeWithOneRetry(ctx context.Context, sum uiSummarizer, initial, smaller compaction.Request, initialBudget float64, prevSummary string, build summaryRequestBuilder) (string, error) {
+	req := initial
+	budget := initialBudget
+	prevChars := 0
+	if prevSummary != "" {
+		prevChars = min(jsLength(prevSummary), compaction.MaxSummaryInputTextLength)
+	}
+	currentPrev := prevSummary
+	var lastErr error
+
+	for attempt := 1; attempt <= maxTokenLimitSummaryAttempts; attempt++ {
+		s, err := sum(ctx, req)
+		if err == nil && jsonx.TrimJS(s) != "" {
+			return s, nil
+		}
+		lastErr = err
+		errMsg := summarizeErrorString(err)
+
+		if !isTokenLimitErr(err) {
+			if attempt >= 2 {
+				return "", lastErr
+			}
+			log.Printf("[ContextCompactor] Summarizer failed (%s); retrying once on a smaller transcript", errMsg)
+			budget = math.Max(minSummaryTranscriptBudget, floorF(budget/2))
+			req = smaller
+			continue
+		}
+
+		if attempt >= maxTokenLimitSummaryAttempts || build == nil {
+			return "", lastErr
+		}
+
+		prevPromptLen := len(req.Prompt)
+		var nextReq *compaction.Request
+
+		for budget > minSummaryTranscriptBudget {
+			budget = math.Max(minSummaryTranscriptBudget, floorF(budget/2))
+			cand, ok := build(budget, currentPrev)
+			if !ok {
+				continue
+			}
+			if len(cand.Prompt) < prevPromptLen {
+				nextReq = &cand
+				break
+			}
+		}
+
+		if nextReq == nil && prevSummary != "" && prevChars > minSummaryPrevChars {
+			for prevChars > minSummaryPrevChars {
+				prevChars = max(minSummaryPrevChars, prevChars/2)
+				trimmedPrev := trimPreviousSummary(prevSummary, prevChars)
+				cand, ok := build(budget, trimmedPrev)
+				if !ok {
+					continue
+				}
+				if len(cand.Prompt) < prevPromptLen {
+					currentPrev = trimmedPrev
+					nextReq = &cand
+					break
+				}
+			}
+		}
+
+		if nextReq == nil {
+			return "", lastErr
+		}
+
+		log.Printf("[ContextCompactor] Summarizer rejected oversized prompt (%s); shrinking input (attempt %d/%d, budget=%.0f, prevChars=%d) and retrying",
+			errMsg, attempt+1, maxTokenLimitSummaryAttempts, budget, prevChars)
+		req = *nextReq
+	}
+	return "", lastErr
 }
 
 func rawJSON(o *jsonx.Object) json.RawMessage { return json.RawMessage(jsonx.Marshal(o)) }
@@ -938,7 +1038,24 @@ func (pl *uiPlan) run(ctx context.Context, sum uiSummarizer) *UICompactResult {
 	refs := pl.archive.write(pl.in)
 	summary := pl.previousSummary
 	if pl.request != nil {
-		s, err := summarizeWithOneRetry(ctx, sum, *pl.request, *pl.smaller)
+		source := pl.active.WithPersisted(pl.fullFormatted)
+		build := func(budget float64, prevForPrompt string) (compaction.Request, bool) {
+			formatted, err := formatUIMessagesForSummary(pl.rest, budget)
+			for delta := 1; err != nil && delta <= 4 && budget-float64(delta*4) > 0; delta++ {
+				formatted, err = formatUIMessagesForSummary(pl.rest, budget-float64(delta*4))
+			}
+			if err != nil {
+				return compaction.Request{}, false
+			}
+			req, ok := compaction.SummarizationRequest(pl.active.WithPersisted(formatted), prevForPrompt)
+			if !ok {
+				return compaction.Request{}, false
+			}
+			req.PreviousSummary = pl.previousSummary
+			req.Source = source
+			return req, true
+		}
+		s, err := summarizeWithOneRetry(ctx, sum, *pl.request, *pl.smaller, pl.budget, pl.previousSummary, build)
 		if se, ok := err.(*nodebridge.SummaryError); ok && se.IsError {
 			return pl.failedWith(se.Message) // an Error's message, "" included (C9)
 		}

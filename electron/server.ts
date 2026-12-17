@@ -23704,6 +23704,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             summary: lent.spec,
             archive: { root: compactionArchiveRoot(), enabled: compactionArchiveEnabled() },
         };
+        let accepted = false;
         let text: string;
         try {
             const res = await fetch(`${GO_COMPACT_URL}/__alma_go/compact/manual`, {
@@ -23712,15 +23713,41 @@ Write it in the same language as the user's message (or the agent's reply if the
                 body: JSON.stringify(recovery ? { threadId, input, purpose: 'token-limit' } : { threadId, input }),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            accepted = true;
             text = await res.text();
         } catch (err) {
+            if (accepted) {
+                console.warn(`${tag} thread ${threadId}: Go compaction stream failed after accept; not re-running in Node:`, err);
+                return {
+                    summary: '',
+                    compactedMessages: messages,
+                    originalTokenCount: 0,
+                    compactedTokenCount: 0,
+                    compactedMessageCount: 0,
+                    compactedMessageIds: [],
+                    success: false,
+                    error: err instanceof Error ? err.message : String(err),
+                };
+            }
             console.warn(`${tag} thread ${threadId}: Go compaction unreachable; Node compacts:`, err);
             return undefined;
         } finally {
             lent.release();
         }
-        const body = JSON.parse(text) as { node?: boolean; result?: unknown };
-        if (body.node || !body.result) return undefined;
+        const body = JSON.parse(text) as { node?: boolean; result?: unknown; error?: string };
+        if (body.node) return undefined;
+        if (!body.result) {
+            return {
+                summary: '',
+                compactedMessages: messages,
+                originalTokenCount: 0,
+                compactedTokenCount: 0,
+                compactedMessageCount: 0,
+                compactedMessageIds: [],
+                success: false,
+                error: typeof body.error === 'string' && body.error ? body.error : 'Go compaction returned no result',
+            };
+        }
         return this.rebuildGoCompactResult(messages, body.result);
     }
 

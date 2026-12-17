@@ -287,6 +287,7 @@ export function isTokenLimitError(error: unknown): boolean {
         'input is too long',
         'input_too_long',
         'prompt is too long',
+        'exceeds max length',
         'exceeds the model',
         'reduce the length',
         'reduce your prompt',

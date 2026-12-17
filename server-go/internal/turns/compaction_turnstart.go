@@ -57,6 +57,9 @@ type TurnStartSummaryModel struct {
 	// ACP (G279c-2c): an ACP provider's agent session config; each summary
 	// call runs in a session of its own on the Go ACP host.
 	ACP *nodebridge.TurnACP `json:"acp,omitempty"`
+	// MaxOutputTokens is the summary model's own output cap when known;
+	// planCompactFrom passes it to withSummaryOutputCap (capped at summaryOutputCap).
+	MaxOutputTokens *float64 `json:"maxOutputTokens,omitempty"`
 }
 
 // ACPSummaryHost is the Go ACP host's summary model (acphost.Host).
@@ -178,7 +181,12 @@ func (r *Runner) planCompactFrom(threadID string, in *TurnStartInput, msgs []any
 	}
 	tid := threadID
 	model := r.UsageTracking(m, "tool", sm.ProviderID+":"+sm.ModelID, &tid)
+	maxOut := sm.MaxOutputTokens
+	isACP := sm.ACP != nil
 	return ui, func(ctx context.Context, req compaction.Request) (string, error) {
+		if !isACP {
+			ctx = withSummaryOutputCap(ctx, maxOut)
+		}
 		return generateSummaryText(ctx, model, req)
 	}, true
 }

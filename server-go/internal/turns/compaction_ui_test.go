@@ -413,3 +413,110 @@ func TestUICompactionRepeatedRoundsStayBounded(t *testing.T) {
 		t.Fatalf("expected truncated archive scope after 14 rounds:\n%s", lastSummary)
 	}
 }
+
+func TestCompactProgressiveShrinkOnPromptTooLong(t *testing.T) {
+	// Build a large thread (~35k estimated tokens to compact) so halving from
+	// target=40,000 produces strictly shorter transcripts across 4+ attempts.
+	var parts []string
+	for i := range 20 {
+		parts = append(parts,
+			fmt.Sprintf(`{"id":"u%d","role":"user","parts":[{"type":"text","text":"turn %d %s"}]}`, i, i, strings.Repeat("alpha beta gamma delta ", 160)),
+			fmt.Sprintf(`{"id":"a%d","role":"assistant","parts":[{"type":"text","text":"reply %d %s"}]}`, i, i, strings.Repeat("epsilon zeta eta theta ", 160)),
+		)
+	}
+	parts = append(parts,
+		`{"id":"u-last","role":"user","parts":[{"type":"text","text":"continue"}]}`,
+		`{"id":"a-last","role":"assistant","parts":[{"type":"text","text":"ok"}]}`,
+	)
+	msgs := c4Msgs(t, "["+strings.Join(parts, ",")+"]")
+	in := &UICompactInput{
+		Messages:     msgs,
+		SystemPrompt: "system",
+		Target:       40_000,
+		KeepTurns:    1,
+		LogPrefix:    "[ManualCompact]",
+	}
+	pl, err := planUICompaction(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var promptLens []int
+	res := pl.run(context.Background(), func(_ context.Context, req compaction.Request) (string, error) {
+		promptLens = append(promptLens, len(req.Prompt))
+		if len(promptLens) <= 3 {
+			return "", errors.New("Prompt exceeds max length · HTTP 400 · 1261")
+		}
+		return "## Active work\n- **Original request:** \"test\"\n- **Done:** None\n- **In progress:** None\n- **Not done (priority order):** None\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None\n- **Hard facts (verbatim):** None\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone", nil
+	})
+	if !res.Success {
+		t.Fatalf("expected progressive shrink to succeed, got error: %s", res.Error)
+	}
+	if len(promptLens) != 4 {
+		t.Fatalf("expected 4 attempts, got %d (lens=%v)", len(promptLens), promptLens)
+	}
+	for i := 1; i < len(promptLens); i++ {
+		if promptLens[i] >= promptLens[i-1] {
+			t.Fatalf("attempt %d did not shrink prompt: %v", i+1, promptLens)
+		}
+	}
+
+	// Non-token-limit error (e.g. timeout / HTTP 500) stops after 1 retry (2 calls).
+	nonTokenCalls := 0
+	res = pl.run(context.Background(), func(context.Context, compaction.Request) (string, error) {
+		nonTokenCalls++
+		return "", errors.New("context deadline exceeded")
+	})
+	if res.Success || nonTokenCalls != 2 {
+		t.Fatalf("non-token-limit error: success=%v calls=%d, want false and 2", res.Success, nonTokenCalls)
+	}
+}
+
+func TestCompactProgressiveShrinkTrimsHugePreviousSummary(t *testing.T) {
+	hugePrev := "## Active work\n- **Original request:** \"keep going\"\n\n## Context\n" + strings.Repeat("old background fact line\n", 1500)
+	msgs := c4Msgs(t, fmt.Sprintf(`[
+		{"id":"ind1","role":"user","metadata":{"isCompactionSummary":true},"parts":[{"type":"text","text":%q}]},
+		{"id":"u1","role":"user","parts":[{"type":"text","text":%q}]},
+		{"id":"a1","role":"assistant","parts":[{"type":"text","text":%q}]},
+		{"id":"u2","role":"user","parts":[{"type":"text","text":"latest"}]}
+	]`,
+		"<context_summary>\n"+hugePrev+"\n</context_summary>",
+		"new work "+strings.Repeat("transcript detail ", 600),
+		"new reply "+strings.Repeat("assistant output ", 600),
+	))
+	in := &UICompactInput{
+		Messages:     msgs,
+		SystemPrompt: "system",
+		Target:       10_000,
+		KeepTurns:    1,
+		LogPrefix:    "[ManualCompact]",
+	}
+	pl, err := planUICompaction(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var promptLens []int
+	var prompts []string
+	res := pl.run(context.Background(), func(_ context.Context, req compaction.Request) (string, error) {
+		promptLens = append(promptLens, len(req.Prompt))
+		prompts = append(prompts, req.Prompt)
+		// Reject until prompt fits under 18,000 chars (requires shrinking both transcript and previousSummary).
+		if len(req.Prompt) > 18_000 {
+			return "", errors.New("Prompt exceeds max length · HTTP 400 · 1261")
+		}
+		return "## Active work\n- **Original request:** \"keep going\"\n- **Done:** None\n- **In progress:** None\n- **Not done (priority order):** None\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None\n- **Hard facts (verbatim):** None\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone", nil
+	})
+	if !res.Success {
+		t.Fatalf("expected previousSummary trim to succeed, got error: %s (lens=%v)", res.Error, promptLens)
+	}
+	if len(promptLens) < 3 {
+		t.Fatalf("expected at least 3 attempts to shrink transcript and previousSummary, got %v", promptLens)
+	}
+	for i := 1; i < len(promptLens); i++ {
+		if promptLens[i] >= promptLens[i-1] {
+			t.Fatalf("attempt %d did not shrink prompt: %v", i+1, promptLens)
+		}
+	}
+	if !strings.Contains(prompts[len(prompts)-1], "...[clipped ") {
+		t.Fatalf("expected final attempt to carry clipped previous summary")
+	}
+}

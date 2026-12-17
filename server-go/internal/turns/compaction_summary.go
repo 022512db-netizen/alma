@@ -68,6 +68,11 @@ func (t *turn) nodeLessSummarizer() compactSummarizer {
 		return nil
 	}
 	threadID := t.p.ThreadID
+	maxOut := sm.MaxOutputTokens
+	if maxOut == nil && sm.ProviderID == t.p.ProviderID && sm.ModelID == t.p.ModelID {
+		maxOut = t.p.MaxOutputTokens
+	}
+	isACP := sm.ACP != nil
 	return func(ctx context.Context, req compaction.Request) (string, error) {
 		m, err := r.summaryModelFor(threadID, sm)
 		if err != nil {
@@ -77,6 +82,9 @@ func (t *turn) nodeLessSummarizer() compactSummarizer {
 			return "", errors.New("compaction summary model is nil")
 		}
 		tid := threadID
+		if !isACP {
+			ctx = withSummaryOutputCap(ctx, maxOut)
+		}
 		return generateSummaryText(ctx, r.UsageTracking(m, "tool", sm.ProviderID+":"+sm.ModelID, &tid), req)
 	}
 }
@@ -106,6 +114,7 @@ func streamSummary(ctx context.Context, m provider.LanguageModel, instructions, 
 		Model:         m,
 		PromptOptions: ai.PromptOptions{Instructions: ai.InstructionsText(instructions), Prompt: &prompt},
 		Headers:       map[string]string{"x-alma-timeout-ms": summaryRequestTimeoutMs, "x-alma-retry-attempts": "0"},
+		MaxRetries:    intp(0),
 	}
 	if n, ok := ctx.Value(summaryOutputCapKey{}).(int); ok && n > 0 {
 		opts.CallSettings.MaxOutputTokens = &n
