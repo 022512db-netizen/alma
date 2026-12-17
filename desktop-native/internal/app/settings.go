@@ -475,6 +475,7 @@ var settingsDefaults = map[string]any{
 	"general.appIcon":      "default",
 	"general.windowsShell": "auto",
 
+	"general.chatNotifications":   true,   // d1_herdr_notify.go: default on (Discord: watsonldac)
 	"general.herdrNotifications":  true,   // d1_herdr_notify.go: default on
 	"general.autoDownloadUpdates": true,   // ux_autoupd.go: default on
 	"general.updateSchedule":      "auto", // upd_schedule.go: every 30 minutes, as before

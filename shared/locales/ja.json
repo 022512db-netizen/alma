@@ -6559,6 +6559,7 @@
             "muteLeadChildren": "Lead の子スレッドをミュート",
             "leadChildNeedsYou": "子スレッドが対応を待つときは通知する",
             "leadChildNeedsYouDesc": "承認、質問、エラー",
+            "chat": "チャットの返信完了時に通知",
             "setting": "エージェントが質問・完了したら通知",
             "settingDesc": "herdr のエージェントが入力を求めたり作業を終えたりしたときに、デスクトップ通知を表示します。エージェント自身（Claude Code など）が通知する場合はオフにしてください。"
         },

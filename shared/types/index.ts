@@ -50,6 +50,8 @@ export interface AppSettings {
         // Restart into a downloaded update at the scheduled check, once no
         // reply, scheduled task or herdr agent is running. Default: false.
         autoRestartUpdates?: boolean;
+        // Desktop notifications when a regular Alma chat reply finishes. Default: true.
+        chatNotifications?: boolean;
         // Desktop notifications when a herdr agent asks or finishes a turn.
         // Default: true. Read by the main process (electron/herdr/desktop-alerts.ts).
         herdrNotifications?: boolean;

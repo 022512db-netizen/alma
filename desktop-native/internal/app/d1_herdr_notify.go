@@ -13,6 +13,8 @@ import (
 // mute (lead_mute.go).
 func (s *settingsWindow) d1HerdrNotifyRows(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
+	s.toggleRow(c, p, "settings-general-chat-notifications", "general.chatNotifications",
+		T("herdr.notify.chat", "Notify when a chat finishes"), "", false)
 	s.toggleRow(c, p, "settings-general-herdr-notifications", "general.herdrNotifications",
 		T("herdr.notify.setting", "Notify when an agent asks or finishes"), "", false)
 	s.toggleRow(c, p, "settings-general-notification-sound", "general.notificationSound",
@@ -27,6 +29,18 @@ func (s *settingsWindow) d1HerdrNotifyRows(c *ui.Context, p *theme.Palette) {
 			T("herdr.notify.leadChildNeedsYou", "Still notify when a child needs me"),
 			T("herdr.notify.leadChildNeedsYouDesc", "Approvals, questions and errors"), false)
 	}
+}
+
+// d1ChatNotificationsEnabled is the saved general.chatNotifications, default
+// on: desktop notifications when a regular Alma chat reply finishes in the
+// background (Discord: watsonldac).
+func (a *App) d1ChatNotificationsEnabled() bool {
+	g, _ := a.settingsTree["general"].(map[string]any)
+	if g == nil {
+		return true
+	}
+	v, ok := g["chatNotifications"].(bool)
+	return !ok || v
 }
 
 // d1HerdrNotificationsEnabled is herdrNotificationsEnabled: the saved

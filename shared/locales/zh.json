@@ -6608,6 +6608,7 @@
             "muteLeadChildren": "静音 Lead 子线程",
             "leadChildNeedsYou": "子线程需要我处理时仍然通知",
             "leadChildNeedsYouDesc": "授权、提问和出错",
+            "chat": "对话回复完成时通知",
             "setting": "智能体提问或完成时通知",
             "settingDesc": "herdr 中的智能体需要你回复或完成一轮任务时，显示桌面通知。如果智能体本身（例如 Claude Code）已经会通知你，可以关闭。"
         },

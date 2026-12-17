@@ -41,6 +41,9 @@ func (a *App) qwNtOnEvent(ev api.Event) {
 		if json.Unmarshal(ev.Data, &d) != nil || d.ThreadID == "" || d.AssistantMessageID == "" || d.Quiet || d.ChannelMapped {
 			return
 		}
+		if !a.d1ChatNotificationsEnabled() {
+			return
+		}
 		// A snoozed thread is "not now": its reply waits, unread, for the
 		// time it comes back, without a notification (after T3Code
 		// #27458). A failure or a question still wakes it (ux28OnEvent).
@@ -192,7 +195,7 @@ func (a *App) qwNtReplyNotification(threadID, messageID, overview string) {
 		}
 		a.update(func() {
 			// focusedWindowShowsThread: the main window, focused, on it.
-			if c2FocusedShowsThread(a, threadID) { // c2_pa.go
+			if !a.d1ChatNotificationsEnabled() || c2FocusedShowsThread(a, threadID) { // c2_pa.go
 				return
 			}
 			a.qwNtNotify(qwNtNotification{

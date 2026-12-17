@@ -219,6 +219,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-sync-sidebar-host", "settings.general.syncSidebarHost", "Sync computer switch between Alma and Herdr", "sync computer host switch remote herdr alma independent 同步 联动 切换 电脑 主机 远程 独立 コンピュータ 同期", ""},
 	{"general", hdsAgentsAnchor, "settings.general.codingAgents", "Coding agents", "coding agents install installed detect cli claude code codex antigravity agy opencode amp 安装 检测 编程 智能体 インストール", ""},
 	{"general", hdsDefaultAgentAnchor, "settings.general.herdrDefaultAgent", "Default agent for new Herdr chats", "default agent new tab chat herdr claude code codex pi omp terminal 默认 智能体 新建 会话 聊天 デフォルト エージェント", ""},
+	{"general", "settings-general-chat-notifications", "herdr.notify.chat", "Notify when a chat finishes", "chat reply notification notifications desktop alma 对话 回复 完成 通知 提醒 チャット 返信 通知", ""},
 	{"general", "settings-general-herdr-notifications", "herdr.notify.setting", "Notify when an agent asks or finishes", "herdr notification agent notifications", ""},
 	{"general", "settings-general-agent-sleep", "settings.general.agentSleep.title", "Put idle agents to sleep", "idle agent sleep quit exit herdr 空闲 休眠 退出 自动 スリープ 終了", ""},
 	{"general", "settings-general-keep-awake", "settings.general.keepAwake", "Keep the computer awake while agents work", "keep awake sleep prevent caffeinate power laptop idle", ""},
