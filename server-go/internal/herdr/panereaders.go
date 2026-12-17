@@ -95,6 +95,10 @@ type paneHealthSeen struct {
 	disc          *DisconnectedInfo
 	bareShell     bool
 	codexLeftSess string
+	hasScreen     bool
+	screenText    string
+	screenAgent   string
+	screenSess    string
 	sig           string
 	trFile        string
 	trMtime       float64
@@ -902,8 +906,9 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 	sleeping := p.Val("sleeping") == true
 	if status == "working" || sleeping {
 		r.mu.Lock()
-		if h := r.health[id]; h != nil && (h.limit != nil || h.disc != nil || h.bareShell) {
+		if h := r.health[id]; h != nil && (h.limit != nil || h.disc != nil || h.bareShell || h.hasScreen) {
 			h.limit, h.disc, h.trLimit, h.bareShell = nil, nil, nil, false
+			h.hasScreen, h.screenText, h.screenAgent, h.screenSess = false, "", "", ""
 		}
 		r.mu.Unlock()
 		return nil, nil
@@ -977,6 +982,13 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 			if !ok {
 				return
 			}
+			r.mu.Lock()
+			prev := r.health[id]
+			unchanged := prev != nil && prev.hasScreen && prev.screenText == text && prev.screenAgent == agent && prev.screenSess == sessVal
+			r.mu.Unlock()
+			if unchanged {
+				return
+			}
 			nowT := time.UnixMilli(int64(r.now()))
 			disc := ParseScreenDisconnected(text)
 			var lim *UsageLimitInfo
@@ -993,6 +1005,7 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 			}
 			changed := !cur.limit.Equal(lim) || !cur.disc.Equal(disc) || cur.bareShell != bareShell
 			cur.limit, cur.disc, cur.bareShell = lim, disc, bareShell
+			cur.hasScreen, cur.screenText, cur.screenAgent, cur.screenSess = true, text, agent, sessVal
 			notifyCodexNew := false
 			if codexNew {
 				if cur.codexLeftSess != sessVal {

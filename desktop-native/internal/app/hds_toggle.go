@@ -268,8 +268,8 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 					}
 					lb := b.LayoutBounds()
 					lb.X -= ox
-					if lb.W > 0 && rects[i] != lb { // not laid out yet: keep the last toggle's
-						rects[i] = lb
+					if lb.W > 0 && (rects[i].X != lb.X || rects[i].W != lb.W) { // not laid out yet: keep the last toggle's
+						rects[i] = ui.Rect{X: lb.X, W: lb.W}
 						c.Invalidate()
 					}
 				}
