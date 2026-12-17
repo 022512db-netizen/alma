@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/base64"
 	"io"
 	"net/http"
@@ -47,20 +48,33 @@ func a2AvatarImage(url string) (ui.ImageSource, bool) {
 			var oldestUsed uint64
 			first := true
 			for k, v := range a2Avatars {
+				if v != nil && !v.done {
+					continue
+				}
 				if first || v.used < oldestUsed {
 					oldestKey, oldestUsed, first = k, v.used, false
 				}
+			}
+			if first {
+				break
 			}
 			delete(a2Avatars, oldestKey)
 		}
 		e = &a2AvatarEntry{used: a2AvatarSeq}
 		a2Avatars[url] = e
 		go func() {
-			var img ui.ImageSource
-			if b, err := a2AvatarFetch(url); err == nil {
-				img, _ = ui.DecodeImage(b)
-				releaseBitmapPixels(img)
-			}
+			_, img, _, _ := picFetchAndDecode(
+				context.Background(),
+				strings.HasPrefix(url, "data:"),
+				func() ([]byte, error) { return a2AvatarFetch(url) },
+				func(b []byte) (ui.ImageSource, error) {
+					s, derr := ui.DecodeImage(b)
+					if derr == nil {
+						releaseBitmapPixels(s)
+					}
+					return s, derr
+				},
+			)
 			a2AvatarMu.Lock()
 			e.img, e.done = img, true
 			a2AvatarMu.Unlock()

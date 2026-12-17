@@ -52,10 +52,14 @@ type cvTeamAtt struct {
 
 // cvTeamPic is a posted image, fetched once per URL.
 type cvTeamPic struct {
-	src    ui.ImageSource
-	data   []byte
-	failed bool
-	used   uint64
+	src            ui.ImageSource
+	data           []byte
+	failed         bool
+	loading        bool
+	pixelsReleased bool
+	used           uint64
+	frame          uint64
+	doneFrame      uint64
 }
 
 type cvTeamLbImg struct {
@@ -423,39 +427,57 @@ func cvTeamKeepPic(im *cvTeamImgs, cur string) func(string) bool {
 // cvTeamPic returns the cache entry for a posted image, starting its fetch.
 func (a *App) cvTeamPic(st *cvTeamState, u string) *cvTeamPic {
 	im := &st.img
+	frame := a.picFrame.Load()
 	if pic := im.pics[u]; pic != nil {
-		picCacheTouch(pic)
+		picCacheTouchAt(pic, frame)
 		return pic
 	}
 	if im.pics == nil {
 		im.pics = map[string]*cvTeamPic{}
 	}
-	pic := &cvTeamPic{}
-	picCacheTouch(pic)
+	pic := &cvTeamPic{loading: true}
+	picCacheTouchAt(pic, frame)
 	im.pics[u] = pic
-	picCacheTrim(im.pics, cvTeamKeepPic(im, u), picCacheMaxEntries, picCacheMaxBytes)
+	picCacheTrimAt(im.pics, cvTeamKeepPic(im, u), frame, picCacheMaxEntries, picCacheMaxBytes)
 	client := a.client
 	if client == nil {
+		pic.loading = false
 		pic.failed = true
 		return pic
 	}
+	ctx := a.ctx
+	holdForFetch := picNeedsDecodeSlotForFetch(u, client.Remote)
 	go func() {
-		b, err := cvTeamFetch(a, client, u)
-		var src ui.ImageSource
-		if err == nil {
-			src, err = ui.DecodeImage(b)
-			if err == nil {
-				releaseBitmapPixels(src)
-			}
-		}
+		b, src, err, canceled := picFetchAndDecode(
+			ctx,
+			holdForFetch,
+			func() ([]byte, error) { return cvTeamFetch(a, client, u) },
+			func(raw []byte) (ui.ImageSource, error) {
+				s, derr := ui.DecodeImage(raw)
+				if derr == nil {
+					releaseBitmapPixels(s)
+				}
+				return s, derr
+			},
+		)
 		a.update(func() {
+			pic.loading = false
+			if im.pics[u] != pic {
+				return
+			}
+			if canceled {
+				delete(im.pics, u)
+				return
+			}
 			if err != nil {
 				pic.failed = true
 				return
 			}
 			pic.src, pic.data = src, b
+			now := a.picFrame.Load()
+			pic.doneFrame = max(now, 1)
 			picCacheTouch(pic)
-			picCacheTrim(im.pics, cvTeamKeepPic(im, u), picCacheMaxEntries, picCacheMaxBytes)
+			picCacheTrimAt(im.pics, cvTeamKeepPic(im, u), now, picCacheMaxEntries, picCacheMaxBytes)
 		})
 	}()
 	return pic

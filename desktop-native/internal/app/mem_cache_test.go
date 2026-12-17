@@ -1,11 +1,20 @@
 package app
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
@@ -75,6 +84,221 @@ func TestPicCacheTrim(t *testing.T) {
 	}
 	if _, ok := pics["k0"]; !ok {
 		t.Fatal("protected key k0 was evicted")
+	}
+}
+
+func TestPicCacheTrimAtPinsActiveFramesAndLoading(t *testing.T) {
+	pics := map[string]*cvTeamPic{}
+	// Create inflight first so it has the oldest LRU seq and frame.
+	loading := &cvTeamPic{loading: true}
+	picCacheTouchAt(loading, 1)
+	pics["inflight"] = loading
+	for i := range 6 {
+		p := &cvTeamPic{data: make([]byte, 100)}
+		picCacheTouchAt(p, 10)
+		pics[fmt.Sprintf("f10-%d", i)] = p
+	}
+	for i := range 4 {
+		p := &cvTeamPic{data: make([]byte, 100)}
+		picCacheTouchAt(p, 11)
+		pics[fmt.Sprintf("f11-%d", i)] = p
+	}
+
+	// At frame 11, entries from frames 10 and 11 plus in-flight are all pinned
+	// even though both entry count and byte count exceed the configured limits.
+	if over := picCacheTrimAt(pics, nil, 11, 3, 200); !over {
+		t.Fatal("expected over=true while all entries exceed budget and are pinned")
+	}
+	if len(pics) != 11 {
+		t.Fatalf("len at frame 11 = %d, want 11", len(pics))
+	}
+
+	// At frame 12, frame-10 entries unpin and are evicted, while frame-11 and
+	// in-flight entries remain.
+	if over := picCacheTrimAt(pics, nil, 12, 3, 1000); !over {
+		t.Fatal("expected over=true with 4 frame-11 entries + 1 in-flight")
+	}
+	if len(pics) != 5 {
+		t.Fatalf("len at frame 12 = %d, want 5", len(pics))
+	}
+	for i := range 6 {
+		if _, ok := pics[fmt.Sprintf("f10-%d", i)]; ok {
+			t.Fatalf("stale f10-%d was not evicted at frame 12", i)
+		}
+	}
+
+	// At frame 13, frame-11 entries also unpin, leaving 2 newest frame-11 + inflight.
+	if over := picCacheTrimAt(pics, nil, 13, 3, 1000); over {
+		t.Fatal("expected over=false once frame-11 entries trimmed to cap")
+	}
+	if len(pics) != 3 {
+		t.Fatalf("len at frame 13 = %d, want 3", len(pics))
+	}
+	if _, ok := pics["inflight"]; !ok {
+		t.Fatal("in-flight entry was evicted")
+	}
+
+	// Clearing loading lets the stale in-flight entry be evicted.
+	loading.loading = false
+	if over := picCacheTrimAt(pics, nil, 13, 2, 1000); over {
+		t.Fatal("expected over=false after clearing loading")
+	}
+	if _, ok := pics["inflight"]; ok {
+		t.Fatal("completed stale entry was not evicted")
+	}
+}
+
+func TestPicFetchAndDecodeBoundsConcurrency(t *testing.T) {
+	limit := cap(picDecodeSem)
+	var active, peak atomic.Int32
+	var wg sync.WaitGroup
+	n := limit * 4
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, err, canceled := picFetchAndDecode(
+				context.Background(),
+				true,
+				func() ([]byte, error) {
+					cur := active.Add(1)
+					for {
+						prev := peak.Load()
+						if cur <= prev || peak.CompareAndSwap(prev, cur) {
+							break
+						}
+					}
+					time.Sleep(15 * time.Millisecond)
+					return []byte("x"), nil
+				},
+				func(b []byte) (ui.ImageSource, error) {
+					active.Add(-1)
+					return nil, nil
+				},
+			)
+			if err != nil || canceled {
+				t.Errorf("unexpected err=%v canceled=%v", err, canceled)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := int(peak.Load()); got > limit {
+		t.Fatalf("peak concurrent fetch+decode = %d, want <= %d", got, limit)
+	}
+}
+
+func TestMsgPicNoThrashAndIdleReclaim(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	raw := buf.Bytes()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(raw)
+	}))
+	defer srv.Close()
+
+	a := New()
+	defer a.Close()
+	if a.ctx == nil {
+		a.ctx = context.Background()
+	}
+	a.client = api.NewClient(srv.URL)
+	postCh := make(chan func(), 256)
+	a.post = func(fn func()) { postCh <- fn }
+
+	total := picCacheMaxEntries + 12
+	a.picFrame.Store(1)
+	for i := range total {
+		a.msgPic(fmt.Sprintf("%s/%d.png", srv.URL, i))
+	}
+
+	// Simulate UI frames re-rendering every image while completions drain: no
+	// image may be evicted or fetched a second time (Discord: tangcuyu).
+	deadline := time.After(10 * time.Second)
+	for done := 0; done < total; {
+		select {
+		case fn := <-postCh:
+			fn()
+			done++
+			a.picFrame.Add(1)
+			for i := range total {
+				a.msgPic(fmt.Sprintf("%s/%d.png", srv.URL, i))
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for %d/%d image loads", done, total)
+		}
+	}
+	if got := int(hits.Load()); got != total {
+		t.Fatalf("HTTP fetches = %d, want %d (eviction thrash)", got, total)
+	}
+	if got := len(a.msgUI.media.pics); got != total {
+		t.Fatalf("cached pics while visible = %d, want %d", got, total)
+	}
+	if !a.msgUI.media.picsOver {
+		t.Fatal("expected picsOver=true while above picCacheMaxEntries")
+	}
+
+	// Scrolling away / switching threads advances two frames without touching
+	// those URLs; msgTrimIdlePics must reclaim back down to picCacheMaxEntries.
+	a.picFrame.Add(1)
+	a.msgTrimIdlePics()
+	if got := len(a.msgUI.media.pics); got != total {
+		t.Fatalf("reclaimed too early on next frame: %d, want %d", got, total)
+	}
+	a.picFrame.Add(1)
+	a.msgTrimIdlePics()
+	if got := len(a.msgUI.media.pics); got != picCacheMaxEntries {
+		t.Fatalf("cached pics after leaving frame = %d, want %d", got, picCacheMaxEntries)
+	}
+	if a.msgUI.media.picsOver {
+		t.Fatal("expected picsOver=false after reclaiming idle pics")
+	}
+}
+
+func TestMsgPicStaleCompletionIgnored(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	raw := buf.Bytes()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(raw)
+	}))
+	defer srv.Close()
+
+	a := New()
+	defer a.Close()
+	if a.ctx == nil {
+		a.ctx = context.Background()
+	}
+	a.client = api.NewClient(srv.URL)
+	postCh := make(chan func(), 4)
+	a.post = func(fn func()) { postCh <- fn }
+
+	u := srv.URL + "/stale.png"
+	oldPic := a.msgPic(u)
+	replacement := &cvTeamPic{}
+	a.msgUI.media.pics[u] = replacement
+
+	select {
+	case fn := <-postCh:
+		fn()
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for stale completion")
+	}
+	if oldPic.loading {
+		t.Fatal("expected oldPic.loading=false after completion")
+	}
+	if a.msgUI.media.pics[u] != replacement {
+		t.Fatal("stale completion replaced newer cache entry")
+	}
+	if replacement.src != nil {
+		t.Fatal("stale completion mutated replacement entry")
 	}
 }
 

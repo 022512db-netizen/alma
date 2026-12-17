@@ -77,19 +77,20 @@ type threadState struct {
 
 // App is the whole UI state.
 type App struct {
-	win    *mygo.Window
-	post   func(func()) // tests: where update sends work when there is no window
-	qh     quitHold     // ux14_quithold.go
-	client *api.Client
-	socket *api.Socket
-	ctx    context.Context
-	cancel context.CancelFunc
-	hds    hdsState      // herdr side (hds_state.go)
-	bd     bdHosts       // boards, per computer (bd_api.go)
-	rc     rcState       // the Alma side on another computer (rc_host.go)
-	nw     nwState       // another window, on a chat of its own (nw_window.go)
-	rcb    rcBrowseState // its folder browser (rc_browse.go)
-	n3a    n3aState      // replies, reactions, herdr chat cards (n3a_state.go)
+	win        *mygo.Window
+	post       func(func()) // tests: where update sends work when there is no window
+	qh         quitHold     // ux14_quithold.go
+	client     *api.Client
+	socket     *api.Socket
+	ctx        context.Context
+	cancel     context.CancelFunc
+	picFrame   atomic.Uint64               // monotonic UI frame counter for image-cache pinning (mem_cache.go)
+	hds        hdsState                    // herdr side (hds_state.go)
+	bd         bdHosts                     // boards, per computer (bd_api.go)
+	rc         rcState                     // the Alma side on another computer (rc_host.go)
+	nw         nwState                     // another window, on a chat of its own (nw_window.go)
+	rcb        rcBrowseState               // its folder browser (rc_browse.go)
+	n3a        n3aState                    // replies, reactions, herdr chat cards (n3a_state.go)
 	y2         y2State                     // typing indicator: compaction result, analysis stages (y2_origin.go)
 	y2Retries  map[string]*y2UpstreamRetry // per-thread live upstream retry status (y2_upstream_retry.go)
 	y2RetrySeq int                         // bumps on retry status change to cancel stale countdown ticks
@@ -156,7 +157,7 @@ type App struct {
 
 	cvs cvSplitState // split panes (chatview_split.go)
 
-	sp spState      // speech input (speech.go)
+	sp spState        // speech input (speech.go)
 	po promptOptState // prompt optimization (prompt_optimize.go)
 
 	models        []api.Model

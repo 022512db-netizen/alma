@@ -33,7 +33,9 @@ type msgMedia struct {
 	pics map[string]*cvTeamPic
 	lb   cvTeamState // its img (lb, pics, svc) drives cvTeamLightbox
 
-	lbLaid bool // the open lightbox has drawn a frame
+	lbLaid             bool // the open lightbox has drawn a frame
+	picsOver           bool // last trim left pinned entries above the cache budget
+	picsPendingRelease bool // at least one large bitmap awaits dormant pixel release
 }
 
 var msgSchemeRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
@@ -123,40 +125,84 @@ func msgKeepPic(m *msgMedia, cur string) func(string) bool {
 	}
 }
 
+// msgTrimIdlePics reclaims deferred message-image cache entries once they leave
+// the active frame and drops un-uploaded CPU RGBA pixels on large off-screen
+// bitmaps so a single huge message row does not hold unbounded RGBA buffers.
+func (a *App) msgTrimIdlePics() {
+	m := &a.msgUI.media
+	if len(m.pics) == 0 {
+		m.picsOver = false
+		m.picsPendingRelease = false
+		return
+	}
+	if !m.picsOver && !m.picsPendingRelease {
+		return
+	}
+	frame := a.picFrame.Load()
+	if m.picsOver {
+		m.picsOver = picCacheTrimAt(m.pics, msgKeepPic(m, ""), frame, picCacheMaxEntries, picCacheMaxBytes)
+	}
+	if m.picsPendingRelease {
+		if m.picsOver || len(m.pics) > 4 {
+			m.picsPendingRelease = picCacheReleaseDormantPixels(m.pics, frame)
+		} else {
+			m.picsPendingRelease = false
+		}
+	}
+}
+
 // msgPic returns the cache entry for an image, starting its fetch.
 func (a *App) msgPic(u string) *cvTeamPic {
 	m := &a.msgState().media
+	frame := a.picFrame.Load()
 	if pic := m.pics[u]; pic != nil {
-		picCacheTouch(pic)
+		picCacheTouchAt(pic, frame)
 		return pic
 	}
 	if m.pics == nil {
 		m.pics = map[string]*cvTeamPic{}
 	}
-	pic := &cvTeamPic{}
-	picCacheTouch(pic)
+	pic := &cvTeamPic{loading: true}
+	picCacheTouchAt(pic, frame)
 	m.pics[u] = pic
-	picCacheTrim(m.pics, msgKeepPic(m, u), picCacheMaxEntries, picCacheMaxBytes)
+	if picCacheTrimAt(m.pics, msgKeepPic(m, u), frame, picCacheMaxEntries, picCacheMaxBytes) {
+		m.picsOver = true
+	}
 	ws := ""
 	if w := a.cvThreadWorkspace(); w != nil {
 		ws = w.Path
 	}
 	client, ctx := a.client, a.ctx
+	holdForFetch := picNeedsDecodeSlotForFetch(u, client != nil && client.Remote)
 	go func() {
-		b, err := msgFetchImage(ctx, client, u, ws)
-		var src ui.ImageSource
-		if err == nil {
-			src, err = msgDecodeSafe(b) // a panic here, off the UI thread, would quit the app
-		}
+		b, src, err, canceled := picFetchAndDecode(
+			ctx,
+			holdForFetch,
+			func() ([]byte, error) { return msgFetchImage(ctx, client, u, ws) },
+			msgDecodeSafe, // a panic here, off the UI thread, would quit the app
+		)
 		a.update(func() {
+			pic.loading = false
 			defer a.z5PicDone(u, pic) // z5_picwait.go
+			if m.pics[u] != pic {
+				return
+			}
+			if canceled {
+				delete(m.pics, u)
+				return
+			}
 			if err != nil {
 				pic.failed = true
 				return
 			}
 			pic.src, pic.data = src, b
+			now := a.picFrame.Load()
+			pic.doneFrame = max(now, 1)
 			picCacheTouch(pic)
-			picCacheTrim(m.pics, msgKeepPic(m, u), picCacheMaxEntries, picCacheMaxBytes)
+			m.picsOver = picCacheTrimAt(m.pics, msgKeepPic(m, u), now, picCacheMaxEntries, picCacheMaxBytes)
+			if picIsLargeBitmap(src) && m.pics[u] == pic {
+				m.picsPendingRelease = true
+			}
 		})
 	}()
 	return pic
@@ -197,21 +243,21 @@ const (
 )
 
 // msgImageFit is msgImage within maxW as well (0 for no bound).
-func (a *App) msgImageFit(c *ui.Context, p *theme.Palette, ts *threadState, u, filename string, maxW, maxH, radius float32, border bool, in ...msgImgSet) {
+func (a *App) msgImageFit(c *ui.Context, p *theme.Palette, ts *threadState, u, filename string, maxW, maxH, radius float32, border bool, in ...msgImgSet) *cvTeamPic {
 	pic := a.msgPic(u)
 	switch {
 	case pic.failed:
 		ui.Row(c).Padding(3.25, 6.5).Radius(radiusMd).Background(p.Destructive.Alpha(.1)).Children(func() {
 			ui.Text(c, "Failed to load: "+u).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).MaxLines(1)
 		})
-		return
+		return pic
 	case pic.src == nil:
 		ui.Box(c).Size(200, 150).Radius(radiusMd).Background(p.Muted).Label("Loading image...")
-		return
+		return pic
 	}
 	w, h := ui.ImageSize(pic.src)
 	if w <= 0 || h <= 0 {
-		return
+		return pic
 	}
 	if maxW > 0 && w > maxW {
 		w, h = maxW, h*maxW/w
@@ -257,6 +303,7 @@ func (a *App) msgImageFit(c *ui.Context, p *theme.Palette, ts *threadState, u, f
 			a.msgScratchImage(u, name, threadID)
 		}
 	})
+	return pic
 }
 
 // msgScratchImage is the menu's 「加入参考」: the server keeps its own
@@ -452,8 +499,7 @@ func (a *App) msgFilePart(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			if m.Role() == "user" {
 				maxW, maxH = msgUserImgMaxW, min(maxH, msgUserImgMaxH)
 			}
-			a.msgImageFit(c, p, ts, pt.URL, pt.Filename, maxW, maxH, radiusXl, true, msgFileImgSet(ts, m, idx))
-			if a.msgPic(pt.URL).src != nil {
+			if a.msgImageFit(c, p, ts, pt.URL, pt.Filename, maxW, maxH, radiusXl, true, msgFileImgSet(ts, m, idx)).src != nil {
 				a.msgAnnotateButton(c, ts, pt.URL, msgImageName(pt.URL, pt.Filename), hov)
 			}
 		})

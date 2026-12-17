@@ -87,39 +87,56 @@ func bdKeepPic(st *bdState, cur string) func(string) bool {
 
 // bdPic is the picture at path on st's server, fetched once.
 func (a *App) bdPic(st *bdState, path string) *cvTeamPic {
+	frame := a.picFrame.Load()
 	if pic := st.pics[path]; pic != nil {
-		picCacheTouch(pic)
+		picCacheTouchAt(pic, frame)
 		return pic
 	}
 	if st.pics == nil {
 		st.pics = map[string]*cvTeamPic{}
 	}
-	pic := &cvTeamPic{}
-	picCacheTouch(pic)
+	pic := &cvTeamPic{loading: true}
+	picCacheTouchAt(pic, frame)
 	st.pics[path] = pic
-	picCacheTrim(st.pics, bdKeepPic(st, path), picCacheMaxEntries, picCacheMaxBytes)
+	picCacheTrimAt(st.pics, bdKeepPic(st, path), frame, picCacheMaxEntries, picCacheMaxBytes)
 	b := st.be
 	if b == nil {
+		pic.loading = false
 		pic.failed = true
 		return pic
 	}
+	ctx := a.ctx
 	go func() {
-		r, err := b.Request(a.ctx, http.MethodGet, path, nil, nil)
-		if err == nil && !r.OK {
-			err = os.ErrNotExist
-		}
-		var src ui.ImageSource
-		if err == nil {
-			src, err = msgDecodeSafe(r.Raw)
-		}
+		raw, src, err, canceled := picFetchAndDecode(
+			ctx,
+			false,
+			func() ([]byte, error) {
+				r, rerr := b.Request(ctx, http.MethodGet, path, nil, nil)
+				if rerr == nil && !r.OK {
+					return nil, os.ErrNotExist
+				}
+				return r.Raw, rerr
+			},
+			msgDecodeSafe,
+		)
 		a.update(func() {
+			pic.loading = false
+			if st.pics[path] != pic {
+				return
+			}
+			if canceled {
+				delete(st.pics, path)
+				return
+			}
 			if err != nil {
 				pic.failed = true
 				return
 			}
-			pic.src, pic.data = src, r.Raw
+			pic.src, pic.data = src, raw
+			now := a.picFrame.Load()
+			pic.doneFrame = max(now, 1)
 			picCacheTouch(pic)
-			picCacheTrim(st.pics, bdKeepPic(st, path), picCacheMaxEntries, picCacheMaxBytes)
+			picCacheTrimAt(st.pics, bdKeepPic(st, path), now, picCacheMaxEntries, picCacheMaxBytes)
 		})
 	}()
 	return pic

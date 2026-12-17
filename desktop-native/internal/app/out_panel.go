@@ -706,9 +706,11 @@ func outBadge(c *ui.Context, p *theme.Palette, name string, size float32) {
 // ---- the preview card ----
 
 type outImg struct {
-	img  ui.ImageSource
-	done bool
-	used uint64
+	img   ui.ImageSource
+	done  bool
+	used  uint64
+	app   *App
+	frame uint64
 }
 
 const outImgsMax = 64
@@ -726,6 +728,7 @@ func (a *App) outImage(abs string) ui.ImageSource {
 		return nil
 	}
 	key := abs + "\x00" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
+	frame := a.picFrame.Load()
 	outImgsMu.Lock()
 	outImgsSeq++
 	e := outImgs[key]
@@ -735,28 +738,55 @@ func (a *App) outImage(abs string) ui.ImageSource {
 			var oldestUsed uint64
 			first := true
 			for k, v := range outImgs {
+				if v != nil && (!v.done || (v.app != nil && picCachePinned(v.frame, v.app.picFrame.Load(), false))) {
+					continue
+				}
 				if first || v.used < oldestUsed {
 					oldestKey, oldestUsed, first = k, v.used, false
 				}
 			}
+			if first {
+				break
+			}
 			delete(outImgs, oldestKey)
 		}
-		e = &outImg{used: outImgsSeq}
+		e = &outImg{used: outImgsSeq, app: a, frame: frame}
 		outImgs[key] = e
+		ctx := a.ctx
 		go func() {
-			b, err := os.ReadFile(abs)
-			var img ui.ImageSource
-			if err == nil {
-				img, _ = ui.DecodeImage(b)
-				releaseBitmapPixels(img)
-			}
+			_, img, _, canceled := picFetchAndDecode(
+				ctx,
+				true,
+				func() ([]byte, error) { return os.ReadFile(abs) },
+				func(b []byte) (ui.ImageSource, error) {
+					s, derr := ui.DecodeImage(b)
+					if derr == nil {
+						releaseBitmapPixels(s)
+					}
+					return s, derr
+				},
+			)
+			notify := false
 			outImgsMu.Lock()
-			e.img, e.done = img, true
+			if outImgs[key] == e {
+				if canceled {
+					delete(outImgs, key)
+				} else {
+					e.img, e.done = img, true
+					notify = true
+				}
+			}
 			outImgsMu.Unlock()
-			a.update(func() {})
+			if notify {
+				a.update(func() {})
+			}
 		}()
 	} else {
 		e.used = outImgsSeq
+		e.app = a
+		if frame > 0 {
+			e.frame = frame
+		}
 	}
 	img := e.img
 	outImgsMu.Unlock()

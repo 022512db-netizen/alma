@@ -4,7 +4,9 @@ package app
 // (Discord: xiaoyumuxi).
 
 import (
+	"context"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
 	"strconv"
@@ -26,15 +28,78 @@ const (
 	picCacheMaxEntries = 64
 	picCacheMaxBytes   = 48 << 20
 
+	// Drop un-uploaded CPU RGBA pixels on large bitmaps (e.g. off-screen images
+	// inside one huge virtualized message row) after this many UI frames.
+	picDormantReleaseFrames    = 4
+	picDormantReleaseMinPixels = 512 * 512
+
 	// Cap on finished subagent accumulators retained outside the active thread.
 	maxIdleSubRuns = 32
 )
 
 var (
 	picCacheSeq          atomic.Uint64
+	picDecodeSem         = make(chan struct{}, max(2, min(4, runtime.NumCPU()/2)))
 	desktopHeapWatchOnce sync.Once
 	desktopLastHeapFree  atomic.Int64
 )
+
+func picDecodeAcquire(ctx context.Context) (func(), bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-ctx.Done():
+		return nil, false
+	case picDecodeSem <- struct{}{}:
+		return func() { <-picDecodeSem }, true
+	}
+}
+
+// picNeedsDecodeSlotForFetch reports URLs whose fetch step performs local
+// CPU/memory work (base64 decoding or reading a local file) rather than waiting
+// on a network request.
+func picNeedsDecodeSlotForFetch(u string, remote bool) bool {
+	if strings.HasPrefix(u, "data:") {
+		return true
+	}
+	return !remote && msgLocalImage(u)
+}
+
+// picFetchAndDecode fetches and decodes an image under picDecodeSem so opening
+// an image-heavy thread cannot saturate all CPU cores or decode dozens of RGBA
+// buffers simultaneously. Network fetches run outside the semaphore so slow
+// remote responses cannot starve local decodes.
+func picFetchAndDecode(
+	ctx context.Context,
+	holdForFetch bool,
+	fetch func() ([]byte, error),
+	decode func([]byte) (ui.ImageSource, error),
+) (b []byte, src ui.ImageSource, err error, canceled bool) {
+	if holdForFetch {
+		release, ok := picDecodeAcquire(ctx)
+		if !ok {
+			return nil, nil, nil, true
+		}
+		defer release()
+		b, err = fetch()
+		if err == nil {
+			src, err = decode(b)
+		}
+		return b, src, err, false
+	}
+	b, err = fetch()
+	if err != nil {
+		return nil, nil, err, false
+	}
+	release, ok := picDecodeAcquire(ctx)
+	if !ok {
+		return nil, nil, nil, true
+	}
+	defer release()
+	src, err = decode(b)
+	return b, src, err, false
+}
 
 // releaseBitmapPixels tells a decoded static bitmap to drop its CPU RGBA
 // pixels and mipmap buffers after the GPU renderer uploads the texture.
@@ -44,19 +109,87 @@ func releaseBitmapPixels(src ui.ImageSource) {
 	}
 }
 
-// picCacheTouch marks pic as recently used.
+func picIsLargeBitmap(src ui.ImageSource) bool {
+	bm, ok := src.(*ui.Bitmap)
+	if !ok {
+		return false
+	}
+	w, h := bm.Size()
+	return int64(w)*int64(h) >= picDormantReleaseMinPixels
+}
+
+// picCacheReleaseDormantPixels drops un-uploaded CPU RGBA pixels on large
+// bitmaps once enough UI frames have elapsed for on-screen images to upload.
+// Already-uploaded GPU textures keep their identity and do not re-decode;
+// culled off-screen images retain their dimensions and encoded bytes and
+// re-decode on demand if scrolled into view. Reports whether any entry still
+// awaits release on a later frame.
+func picCacheReleaseDormantPixels(pics map[string]*cvTeamPic, curFrame uint64) bool {
+	if curFrame < picDormantReleaseFrames {
+		return true
+	}
+	pending := false
+	for _, p := range pics {
+		if p == nil || p.pixelsReleased || p.doneFrame == 0 {
+			continue
+		}
+		if curFrame < p.doneFrame+picDormantReleaseFrames {
+			pending = true
+			continue
+		}
+		if bm, ok := p.src.(*ui.Bitmap); ok {
+			w, h := bm.Size()
+			if int64(w)*int64(h) >= picDormantReleaseMinPixels {
+				bm.ReleasePixels()
+			}
+		}
+		p.pixelsReleased = true
+	}
+	return pending
+}
+
+// picCacheTouch marks pic as recently used without altering its drawn frame.
 func picCacheTouch(pic *cvTeamPic) {
 	if pic != nil {
 		pic.used = picCacheSeq.Add(1)
 	}
 }
 
+// picCacheTouchAt marks pic as recently used and stamps frame so
+// picCacheTrimAt keeps images referenced during the active render pass.
+func picCacheTouchAt(pic *cvTeamPic, frame uint64) {
+	if pic == nil {
+		return
+	}
+	pic.used = picCacheSeq.Add(1)
+	if frame > 0 {
+		pic.frame = frame
+	}
+}
+
+// picCachePinned reports whether an entry last referenced at entryFrame (or
+// still loading) must survive a trim at curFrame. Retaining curFrame-1 and
+// curFrame protects images rendered later in the same build pass as well as
+// those already visited.
+func picCachePinned(entryFrame, curFrame uint64, loading bool) bool {
+	return loading || (curFrame > 0 && entryFrame > 0 && entryFrame+1 >= curFrame)
+}
+
 // picCacheTrim evicts least-recently-used entries from pics until both entry
 // count and total retained raw byte count fit within maxEntries / maxBytes.
 // Keys for which keep returns true (e.g. open lightbox images) are retained.
 func picCacheTrim(pics map[string]*cvTeamPic, keep func(string) bool, maxEntries, maxBytes int) {
+	picCacheTrimAt(pics, keep, 0, maxEntries, maxBytes)
+}
+
+// picCacheTrimAt behaves like picCacheTrim, additionally pinning in-flight
+// entries and entries referenced in the current or previous UI frame so visible
+// images never enter an evict-refetch-decode loop (Discord: tangcuyu).
+// Reports true when pics still exceeds maxEntries or maxBytes because all
+// remaining entries are pinned.
+func picCacheTrimAt(pics map[string]*cvTeamPic, keep func(string) bool, curFrame uint64, maxEntries, maxBytes int) bool {
 	if len(pics) == 0 {
-		return
+		return false
 	}
 	if maxEntries <= 0 {
 		maxEntries = picCacheMaxEntries
@@ -80,6 +213,9 @@ func picCacheTrim(pics map[string]*cvTeamPic, keep func(string) bool, maxEntries
 			}
 			var u uint64
 			if p != nil {
+				if picCachePinned(p.frame, curFrame, p.loading) {
+					continue
+				}
 				u = p.used
 			}
 			if !found || u < oldestUsed {
@@ -87,13 +223,14 @@ func picCacheTrim(pics map[string]*cvTeamPic, keep func(string) bool, maxEntries
 			}
 		}
 		if !found {
-			break
+			return true
 		}
 		if p := pics[oldestKey]; p != nil {
 			totalBytes -= len(p.data)
 		}
 		delete(pics, oldestKey)
 	}
+	return false
 }
 
 // parseDesktopMemLimit resolves the soft Go memory limit in bytes (0 = unset).
@@ -607,4 +744,12 @@ func (a *App) cleanupAppCaches() {
 	delete(z5PicWaiters, a)
 	delete(z5TaskFloors, a)
 	delete(z9States, a)
+
+	outImgsMu.Lock()
+	for k, v := range outImgs {
+		if v != nil && v.app == a {
+			delete(outImgs, k)
+		}
+	}
+	outImgsMu.Unlock()
 }

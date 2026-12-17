@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -38,10 +39,12 @@ type qwPaUpFile struct {
 }
 
 type qwPaPic struct {
-	src    ui.ImageSource
-	failed bool
-	data   []byte // the fetched bytes, for the image menu (sz_pa_runner.go)
-	used   uint64
+	src     ui.ImageSource
+	failed  bool
+	loading bool
+	data    []byte // the fetched bytes, for the image menu (sz_pa_runner.go)
+	used    uint64
+	frame   uint64
 }
 
 type qwPaRunner struct {
@@ -71,8 +74,10 @@ type qwPaRunner struct {
 	histOpen bool
 	histPres presence
 
-	sw   settingsWindow
-	pics map[string]*qwPaPic
+	sw       settingsWindow
+	pics     map[string]*qwPaPic
+	picFrame atomic.Uint64
+	picsOver bool
 
 	sizeTimer *time.Timer
 }
@@ -541,10 +546,11 @@ func (r *qwPaRunner) openInMain(threadID string) {
 	})
 }
 
-func (r *qwPaRunner) trimPics(keep string) {
+func (r *qwPaRunner) trimPics(keep string) bool {
 	if len(r.pics) == 0 {
-		return
+		return false
 	}
+	curFrame := r.picFrame.Load()
 	totalBytes := 0
 	for _, p := range r.pics {
 		if p != nil {
@@ -561,6 +567,9 @@ func (r *qwPaRunner) trimPics(keep string) {
 			}
 			var u uint64
 			if p != nil {
+				if picCachePinned(p.frame, curFrame, p.loading) {
+					continue
+				}
 				u = p.used
 			}
 			if first || u < oldestUsed {
@@ -568,49 +577,70 @@ func (r *qwPaRunner) trimPics(keep string) {
 			}
 		}
 		if first {
-			break
+			return true
 		}
 		if p := r.pics[oldest]; p != nil {
 			totalBytes -= len(p.data)
 		}
 		delete(r.pics, oldest)
 	}
+	return false
 }
 
 func (r *qwPaRunner) pic(u string) *qwPaPic {
 	if r.pics == nil {
 		r.pics = map[string]*qwPaPic{}
 	}
+	frame := r.picFrame.Load()
 	if p := r.pics[u]; p != nil {
 		p.used = picCacheSeq.Add(1)
+		if frame > 0 {
+			p.frame = frame
+		}
 		return p
 	}
-	pic := &qwPaPic{used: picCacheSeq.Add(1)}
+	pic := &qwPaPic{loading: true, used: picCacheSeq.Add(1), frame: frame}
 	r.pics[u] = pic
-	r.trimPics(u)
+	if r.trimPics(u) {
+		r.picsOver = true
+	}
 	ch := r.child
-	cl := ch.client
-	if cl == nil {
+	if ch == nil || ch.client == nil {
+		pic.loading = false
 		pic.failed = true
 		return pic
 	}
+	cl, ctx := ch.client, ch.ctx
+	holdForFetch := picNeedsDecodeSlotForFetch(u, cl.Remote)
 	go func() {
-		b, err := cvTeamFetch(ch, cl, u)
-		var src ui.ImageSource
-		if err == nil {
-			src, err = ui.DecodeImage(b)
-			if err == nil {
-				releaseBitmapPixels(src)
-			}
-		}
+		b, src, err, canceled := picFetchAndDecode(
+			ctx,
+			holdForFetch,
+			func() ([]byte, error) { return cvTeamFetch(ch, cl, u) },
+			func(raw []byte) (ui.ImageSource, error) {
+				s, derr := ui.DecodeImage(raw)
+				if derr == nil {
+					releaseBitmapPixels(s)
+				}
+				return s, derr
+			},
+		)
 		ch.update(func() {
+			pic.loading = false
+			if r.pics[u] != pic {
+				return
+			}
+			if canceled {
+				delete(r.pics, u)
+				return
+			}
 			if err != nil {
 				pic.failed = true
 				return
 			}
 			pic.src, pic.data = src, b
 			pic.used = picCacheSeq.Add(1)
-			r.trimPics(u)
+			r.picsOver = r.trimPics(u)
 		})
 	}()
 	return pic
@@ -619,6 +649,10 @@ func (r *qwPaRunner) pic(u string) *qwPaPic {
 // ---- view ----
 
 func (r *qwPaRunner) view(c *ui.Context) {
+	r.picFrame.Add(1)
+	if r.picsOver {
+		r.picsOver = r.trimPics("")
+	}
 	ch := r.child
 	ch.themeSetting = r.main.themeSetting
 	p := ch.palette(c)

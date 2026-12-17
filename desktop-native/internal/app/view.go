@@ -119,6 +119,8 @@ func (a *App) View(c *ui.Context) {
 	if a.rcView(c) { // another computer's chat shows (rc_host.go)
 		return
 	}
+	a.picFrame.Add(1)
+	a.msgTrimIdlePics()
 	n4Ctx.main = true
 	defer func() { n4Ctx.main = false }()
 	p := a.palette(c)
@@ -199,15 +201,15 @@ func (a *App) View(c *ui.Context) {
 			a.rc.parent.toaster(c, p)
 		}
 	}
-	a.hdSeenFrame()      // a herdr pane left is marked read (hdc_seen.go)
-	a.hdcFindFrame()     // ⌘F finds in the agent chat built (hdc_find.go)
-	a.ux22SyncTitle()    // the window title: the open thread's state and name (ux22_title.go)
-	a.w8DragLayer(c)     // a dragged reference chip's copy (w8_dnd.go)
-	a.hdsSplitGhost(c)   // a herdr row dragged out to split (hdc_split_drag.go)
+	a.hdSeenFrame()    // a herdr pane left is marked read (hdc_seen.go)
+	a.hdcFindFrame()   // ⌘F finds in the agent chat built (hdc_find.go)
+	a.ux22SyncTitle()  // the window title: the open thread's state and name (ux22_title.go)
+	a.w8DragLayer(c)   // a dragged reference chip's copy (w8_dnd.go)
+	a.hdsSplitGhost(c) // a herdr row dragged out to split (hdc_split_drag.go)
 }
 
 func (a *App) shortcuts(c *ui.Context) {
-	a.palShortcuts(c)  // every settings.keybindings action (palette_keys.go)
+	a.palShortcuts(c)      // every settings.keybindings action (palette_keys.go)
 	if !a.lgShortcuts(c) { // in an operation ⌘0–9 open its chats (lg_battle.go)
 		a.ux3Shortcuts(c) // ⌘1–9 open the sidebar's threads (ux3_jump.go)
 	}
