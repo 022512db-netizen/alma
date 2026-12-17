@@ -3,9 +3,13 @@ package app
 import (
 	"fmt"
 	"image"
+	"image/png"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 
 	"github.com/egoist/mygo/ui"
 
@@ -206,5 +210,117 @@ func TestLeadDotReduceMotionStopsBreathing(t *testing.T) {
 	tt.Frame()
 	if tt.FramePending() {
 		t.Fatal("breathing dots kept requesting frames under ReduceMotion")
+	}
+}
+
+// Regression test for Lead sidebar visual distinguishability between running
+// ("working") and finished ("done") threads (Discord: zkydoit): running cards
+// carry a subtle left hairline rail and a framed status badge with distinct
+// desaturated slate-blue ink, while finished cards recede with no rail and a
+// desaturated sage checkmark, without changing card height across transitions.
+func TestLeadPanelRunningVsDoneVisualDistinction(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	prevLang := i18n.Language()
+	i18n.SetLanguage("zh")
+	defer i18n.SetLanguage(prevLang)
+
+	now := time.Now().UnixMilli()
+	r1 := "正在独立审查 index.html 与动效性能"
+	r2 := "已定位根因并彻底修复树顶星星的方形光晕问题"
+	r3 := "已完成 index.html 的节日氛围全面升级"
+	r4 := "设计方案已写入 /tmp/xmas-design/design-agy.md"
+	kids := []api.LeadChild{
+		{Ref: "alma:t1", N: 1, Agent: "alma", Kind: "alma", Title: "代码审查官", State: "working", LastReply: &r1, UpdatedAt: now},
+		{Ref: "herdr:p2", N: 2, Agent: "agy", Kind: "herdr", Title: "3d.html 点云场景节日增强", State: "working", LastReply: &r2, UpdatedAt: now - 60_000},
+		{Ref: "alma:t3", N: 3, Agent: "alma", Kind: "alma", Title: "代码专家", State: "needs_you", LastReply: &r3, UpdatedAt: now},
+		{Ref: "herdr:p4", N: 4, Agent: "agy", Kind: "herdr", Title: "圣诞树节日氛围设计方案", State: "done", LastReply: &r4, UpdatedAt: now - 24*60_000},
+	}
+
+	for _, tc := range []struct {
+		name string
+		pal  *theme.Palette
+		dark bool
+	}{
+		{"light", canvasPalette(theme.Light()), false},
+		{"dark", canvasPalette(theme.Dark()), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := New()
+			defer a.Close()
+			a.leadHub().setThreadSort(leadSortOldest)
+			ref := &leadRef{
+				ref: "alma:lead-1",
+				links: &api.LeadLinks{
+					Ref:      "alma:lead-1",
+					Lead:     &api.LeadInfo{Ref: "alma:lead-1", Title: "圣诞树页面升级", Goal: "圣诞树页面节日氛围升级：#1 agy 出设计方案；#2 @coder 落地实现；最后独立审查", Active: true},
+					Children: kids,
+				},
+			}
+			const W, H = 360, 560
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Box(c).Fill().Background(tc.pal.Background).Children(func() {
+					ui.Column(c).Width(leadPanelW).FillHeight().Shrink(0).Children(func() {
+						a.leadPanelBody(c, tc.pal, ref)
+					})
+				})
+			}, W, H)
+			tt.SetScale(2)
+			tt.SetDark(tc.dark)
+			tt.SetFocused(true)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			tt.Frame()
+			img := tt.Image()
+
+			if dir := os.Getenv("ALMA_LEAD_SHOT_DIR"); dir != "" {
+				if f, err := os.Create(filepath.Join(dir, "lead-panel-"+tc.name+".png")); err == nil {
+					_ = png.Encode(f, img)
+					_ = f.Close()
+				}
+			}
+
+			// Verify working card has left rail ink while done card has none.
+			findCard := func(title string) ui.Rect {
+				ms := tt.FindAll(title)
+				if len(ms) == 0 {
+					t.Fatalf("missing card %q", title)
+				}
+				best := ms[0]
+				for _, m := range ms[1:] {
+					if m.W > best.W {
+						best = m
+					}
+				}
+				return best
+			}
+			workCard := findCard("代码审查官")
+			doneCard := findCard("圣诞树节日氛围设计方案")
+			bg := img.RGBAAt((W-4)*2, 100*2)
+			railInk := func(card ui.Rect) int {
+				n := 0
+				x0, x1 := int((card.X+1)*2), int((card.X+5)*2)
+				y0, y1 := int((card.Y+12)*2), int((card.Y+card.H-12)*2)
+				for y := y0; y < y1; y++ {
+					for x := x0; x < x1; x++ {
+						px := img.RGBAAt(x, y)
+						dr, dg, db := int(px.R)-int(bg.R), int(px.G)-int(bg.G), int(px.B)-int(bg.B)
+						if dr*dr+dg*dg+db*db > 36 {
+							n++
+						}
+					}
+				}
+				return n
+			}
+			if wInk := railInk(workCard); wInk < 40 {
+				t.Fatalf("%s working card missing left rail ink (got %d)", tc.name, wInk)
+			}
+			if dInk := railInk(doneCard); dInk != 0 {
+				t.Fatalf("%s done card should have no left rail ink (got %d)", tc.name, dInk)
+			}
+
+			// Verify ReduceMotion stops animation even with working state badges present.
+			if tt.FramePending() {
+				t.Fatalf("%s: working cards kept requesting frames under ReduceMotion", tc.name)
+			}
+		})
 	}
 }

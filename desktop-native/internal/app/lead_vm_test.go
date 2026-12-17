@@ -113,11 +113,11 @@ func TestLeadStripModel(t *testing.T) {
 
 func TestLeadDots(t *testing.T) {
 	want := map[string]leadDot{
-		"working":   {role: "fg", breathe: true},
-		"starting":  {role: "muted", breathe: true},
+		"working":   {role: "working", breathe: true},
+		"starting":  {role: "starting", breathe: true},
 		"needs_you": {role: "primary"},
-		"done":      {role: "muted", check: true},
-		"error":     {role: "fg", ring: true},
+		"done":      {role: "done", check: true},
+		"error":     {role: "error", ring: true},
 		"stopped":   {role: "faint"},
 		"missing":   {role: "faint"},
 		"idle":      {role: "muted"},

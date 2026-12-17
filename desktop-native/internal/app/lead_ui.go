@@ -64,15 +64,15 @@ func leadDotView(c *ui.Context, p *theme.Palette, state string, size float32, ph
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		switch {
 		case d.check:
-			s := size * .62
-			path := new(ui.Path).MoveTo(cx-s, cy+.05*s).LineTo(cx-.3*s, cy+.72*s).LineTo(cx+s, cy-.62*s)
-			pt.StrokePath(path, 1.5, col)
+			s := size * .72
+			path := new(ui.Path).MoveTo(cx-s, cy+.05*s).LineTo(cx-.28*s, cy+.72*s).LineTo(cx+s, cy-.62*s)
+			pt.StrokePath(path, 1.65, col)
 		case d.ring:
-			pt.Stroke(ui.Rect{X: cx - size/2, Y: cy - size/2, W: size, H: size}, col, size/2, 1.25)
+			pt.Stroke(ui.Rect{X: cx - size/2, Y: cy - size/2, W: size, H: size}, col, size/2, 1.45)
 		default:
 			if breathe {
 				v := hdcSwarmPulse(pt.Now(), phase)
-				hdcSwarmCircle(pt, cx, cy, size/2+3*v, col.Alpha(.18*(1-v)))
+				hdcSwarmCircle(pt, cx, cy, size/2+3.2*v, col.Alpha(.28*(1-v)))
 				pt.AnimationFrameRate(fps)
 			}
 			hdcSwarmCircle(pt, cx, cy, size/2, col)
@@ -143,7 +143,7 @@ func (a *App) leadStripBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 		ui.Text(c.Key("s"), summary).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		if needs != "" {
 			ui.Text(c.Key("n"), "·").FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
-			ui.Text(c.Key("y"), needs).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(p.Primary).SingleLine().Shrink(0)
+			ui.Text(c.Key("y"), needs).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(leadNeedsColor(p)).SingleLine().Shrink(0)
 		}
 		ui.Box(c.Key("sp")).Grow(1)
 		ui.Icon(c, leadIcChevronR).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
@@ -483,12 +483,88 @@ func (a *App) leadGoalView(c *ui.Context, p *theme.Palette, r *leadRef, li *api.
 	}
 }
 
+// leadCardRailColor returns the quiet 2px left hairline rail color for active
+// Lead threads so live threads stand out from settled ones at a glance (Discord: zkydoit).
+func leadCardRailColor(p *theme.Palette, state string) (ui.Color, bool) {
+	switch state {
+	case "working":
+		return leadWorkingColor(p).Alpha(.72), true
+	case "starting":
+		return leadWorkingColor(p).Alpha(.42), true
+	case "needs_you":
+		return leadNeedsColor(p).Alpha(.82), true
+	case "error":
+		return leadErrorColor(p).Alpha(.75), true
+	}
+	return ui.Color{}, false
+}
+
+// leadCardStateBadge draws the inline state cue inside a Lead card's meta row:
+// active states wear a quiet monochrome hairline pill with a desaturated status
+// signal, while completed/idle states recede into plain quiet text so running
+// threads are immediately distinguishable from finished ones (Discord: zkydoit).
+func leadCardStateBadge(c *ui.Context, p *theme.Palette, state, label string, phase float64) {
+	switch state {
+	case "working", "starting":
+		col := leadWorkingColor(p)
+		if state == "starting" {
+			col = col.Alpha(.78)
+		}
+		breathe := !c.Preferences().ReduceMotion
+		fps := float32(30)
+		if !d1Active(c) {
+			fps = d1ClockInactiveFPS
+		}
+		ui.Row(c.Key("st")).Height(17).Padding(0, 5.5).Radius(4.5).AlignItems(ui.Center).Gap(4).Shrink(0).
+			Background(p.Foreground.Alpha(.045)).Border(1, col.Alpha(.34)).Children(func() {
+			ui.Box(c.Key("d")).Size(6, 6).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
+				cx, cy := r.X+r.W/2, r.Y+r.H/2
+				alpha := float32(1)
+				if breathe {
+					v := hdcSwarmPulse(pt.Now(), phase)
+					alpha = 0.52 + 0.48*(1-v)
+					pt.AnimationFrameRate(fps)
+				}
+				hdcSwarmCircle(pt, cx, cy, 2.25, col.Alpha(alpha))
+			})
+			ui.Text(c, label).FontSize(10.5).FontWeight(500).LineHeight(1.2).TextColor(col).SingleLine()
+		})
+	case "needs_you":
+		col := leadNeedsColor(p)
+		ui.Row(c.Key("st")).Height(17).Padding(0, 5.5).Radius(4.5).AlignItems(ui.Center).Gap(4).Shrink(0).
+			Background(p.Foreground.Alpha(.045)).Border(1, col.Alpha(.45)).Children(func() {
+			ui.Box(c.Key("d")).Size(5, 5).Radius(2.5).Background(col).Shrink(0)
+			ui.Text(c, label).FontSize(10.5).FontWeight(500).LineHeight(1.2).TextColor(col).SingleLine()
+		})
+	case "error":
+		col := leadErrorColor(p)
+		ui.Row(c.Key("st")).Height(17).Padding(0, 5.5).Radius(4.5).AlignItems(ui.Center).Gap(4).Shrink(0).
+			Background(p.Foreground.Alpha(.045)).Border(1, col.Alpha(.45)).Children(func() {
+			ui.Text(c, label).FontSize(10.5).FontWeight(500).LineHeight(1.2).TextColor(col).SingleLine()
+		})
+	case "done":
+		col := leadDoneColor(p)
+		ui.Row(c.Key("st")).Height(17).AlignItems(ui.Center).Gap(3).Shrink(0).Children(func() {
+			ui.Box(c.Key("ck")).Size(9, 9).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
+				cx, cy := r.X+r.W/2, r.Y+r.H/2
+				s := float32(3.1)
+				path := new(ui.Path).MoveTo(cx-s, cy+.05*s).LineTo(cx-.28*s, cy+.72*s).LineTo(cx+s, cy-.62*s)
+				pt.StrokePath(path, 1.35, col)
+			})
+			ui.Text(c, label).FontSize(textXs).FontWeight(400).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.78)).SingleLine()
+		})
+	default:
+		ui.Text(c.Key("st"), label).FontSize(textXs).FontWeight(400).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.7)).SingleLine().Shrink(0)
+	}
+}
+
 // leadCard is one thread: agent mark and title; agent · computer · state
 // · 3m; the last reply in two muted lines. A click opens it; ⋯ or a right
 // click, its menu.
 func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadChild, now time.Time, phase float64, dim bool) {
 	wrap := ui.Box(c).FillWidth() // the caller keys it
 	hover := wrap.Hovered() || r.menu == ch.Ref
+	active := !dim && leadStateActive(ch.State)
 	wrap.Children(func() {
 		b := ui.ButtonBase(c.Key("card")).FillWidth().Column().AlignItems(ui.Start).Padding(8.125, 9.75, 8.125, 9.75).Radius(10).Gap(3.25).Label(leadTitle(ch.Title))
 		if hover {
@@ -498,34 +574,48 @@ func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadC
 		if dim {
 			b.Opacity(.72)
 		}
+		titleCol := p.Foreground
+		titleWeight := 500
+		replyCol := p.MutedForeground.Alpha(.88)
+		if !active {
+			titleCol = p.Foreground.Alpha(.66)
+			titleWeight = 400
+			replyCol = p.MutedForeground.Alpha(.64)
+		}
 		b.Children(func() {
 			ui.Row(c.Key("t")).FillWidth().AlignItems(ui.Center).Gap(6.5).Children(func() {
 				leadAgentMark(c, p, ch.Agent, 14)
-				ui.Text(c, leadTitle(ch.Title)).FontSize(mgText).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).
+				ui.Text(c, leadTitle(ch.Title)).FontSize(mgText).FontWeight(titleWeight).LineHeight(lhSm).TextColor(titleCol).
 					SingleLine().Ellipsis("…").MinWidth(0).Grow(1).TextAlign(ui.Start)
 				if hover {
 					ui.Box(c.Key("slot")).Size(22, 18).Shrink(0) // where ⋯ sits
 				} else {
-					leadDotView(c.Key("dot"), p, ch.State, 6, phase)
+					leadDotView(c.Key("dot"), p, ch.State, 6.5, phase)
 				}
 			})
 			before, state, after := leadMeta(ch, now)
-			stCol := p.MutedForeground
-			if ch.State == "needs_you" {
-				stCol = p.Primary
-			}
-			ui.RichText(c.Key("m"),
-				ui.Span{Text: before, Color: p.MutedForeground},
-				ui.Span{Text: state, Color: stCol},
-				ui.Span{Text: after, Color: p.MutedForeground},
-			).FontSize(textXs).LineHeight(lhXs).SingleLine().Ellipsis("…").FillWidth().Padding(0, 0, 0, 20.5).TextAlign(ui.Start)
+			agentPart := strings.TrimSuffix(before, " · ")
+			agoPart := strings.TrimPrefix(after, " · ")
+			// Fixed 18px meta row height prevents vertical shift when a thread transitions working -> done.
+			ui.Row(c.Key("m")).FillWidth().Height(18).AlignItems(ui.Center).Gap(4.5).Padding(0, 0, 0, 20.5).Children(func() {
+				ui.Text(c.Key("ag"), agentPart).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				ui.Text(c.Key("s1"), "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.55)).Shrink(0)
+				leadCardStateBadge(c, p, ch.State, state, phase)
+				if agoPart != "" {
+					ui.Text(c.Key("s2"), "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.55)).Shrink(0)
+					ui.Text(c.Key("tm"), agoPart).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.72)).SingleLine().Shrink(0)
+				}
+			})
 			if ch.LastReply != nil {
 				if s := strings.Join(strings.Fields(*ch.LastReply), " "); s != "" {
-					ui.Text(c.Key("r"), s).FontSize(12).LineHeight(1.45).TextColor(p.MutedForeground.Alpha(.85)).MaxLines(2).Ellipsis("…").FillWidth().
+					ui.Text(c.Key("r"), s).FontSize(12).LineHeight(1.45).TextColor(replyCol).MaxLines(2).Ellipsis("…").FillWidth().
 						Padding(1.625, 0, 0, 20.5).TextAlign(ui.Start)
 				}
 			}
 		})
+		if railCol, ok := leadCardRailColor(p, ch.State); ok && !dim {
+			ui.Box(c.Key("rail")).Absolute().Left(2).Top(9).Bottom(9).Width(2).Radius(1).Background(railCol).IgnoreInput(true)
+		}
 		if b.Clicked() {
 			a.leadOpen(ch.Open)
 		}

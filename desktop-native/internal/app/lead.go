@@ -916,7 +916,7 @@ func leadStripText(n leadCounts) (summary, needs string) {
 // leadDot is how a thread's state draws: its color's role, whether it
 // breathes, a check for done, a ring for a thread that went wrong.
 type leadDot struct {
-	role    string // fg | primary | muted | faint
+	role    string // working | starting | primary | done | error | muted | faint
 	breathe bool
 	check   bool
 	ring    bool
@@ -925,27 +925,68 @@ type leadDot struct {
 func leadDotFor(state string) leadDot {
 	switch state {
 	case "working":
-		return leadDot{role: "fg", breathe: true}
+		return leadDot{role: "working", breathe: true}
 	case "starting":
-		return leadDot{role: "muted", breathe: true}
+		return leadDot{role: "starting", breathe: true}
 	case "needs_you":
 		return leadDot{role: "primary"}
 	case "done":
-		return leadDot{role: "muted", check: true}
+		return leadDot{role: "done", check: true}
 	case "error":
-		return leadDot{role: "fg", ring: true}
+		return leadDot{role: "error", ring: true}
 	case "stopped", "missing":
 		return leadDot{role: "faint"}
 	}
 	return leadDot{role: "muted"} // idle
 }
 
+// Quiet, desaturated status signals for Lead threads (matching Alma's restrained
+// monochrome surface language: color only as a small desaturated status cue;
+// Discord: zkydoit).
+func leadWorkingColor(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.Hex("#82a3c4")
+	}
+	return ui.Hex("#476a8c")
+}
+
+func leadNeedsColor(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return hdsOrange500
+	}
+	return ui.Hex("#a36b4f")
+}
+
+func leadDoneColor(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return hdsEmerald500
+	}
+	return ui.Hex("#4d7c66")
+}
+
+func leadErrorColor(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return hdsRed500
+	}
+	return ui.Hex("#a35c56")
+}
+
+func leadStateActive(state string) bool {
+	return state == "working" || state == "starting" || state == "needs_you" || state == "error"
+}
+
 func leadDotColor(p *theme.Palette, role string) ui.Color {
 	switch role {
-	case "fg":
-		return p.Foreground
+	case "working":
+		return leadWorkingColor(p)
+	case "starting":
+		return leadWorkingColor(p).Alpha(.68)
 	case "primary":
-		return p.Primary
+		return leadNeedsColor(p)
+	case "done":
+		return leadDoneColor(p)
+	case "error":
+		return leadErrorColor(p)
 	case "faint":
 		return p.MutedForeground.Alpha(.35)
 	}
