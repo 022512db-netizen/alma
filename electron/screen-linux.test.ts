@@ -6,15 +6,52 @@ vi.mock('./headless/electron-shim', async () => ({ app: {}, desktopCapturer: {},
 /** A w×h JPEG of one grey level. */
 const jpeg = (width: number, height: number, level: number) => Buffer.from(jpegJs.encode({ data: Buffer.alloc(width * height * 4, level), width, height }, 90).data);
 
-const { LINUX_LOCKED_MESSAGE, LOCK_WAKE_MS, cachedCheck, detectLinuxDesktop, isBlackFrame, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseNiriFocusedWindow, parseNiriOutputs, parseSwayFocused, parseSwayOutputs, waylandGrimArgs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
+const { LINUX_LOCKED_MESSAGE, LOCK_WAKE_MS, cachedCheck, compositorSessionLocked, detectLinuxDesktop, hyprMonitorsLocked, isBlackFrame, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseNiriFocusedWindow, parseNiriOutputs, parseSwayFocused, parseSwayOutputs, waylandGrimArgs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
     await import('./screen-linux');
 
 describe('the lock screen (KDE, GNOME)', () => {
     it("takes logind's LockedHint, and the lock events where logind can't say", async () => {
-        expect(await linuxSessionLocked(async () => 'yes\n', () => false)).toBe(true);
-        expect(await linuxSessionLocked(async () => 'no\n', () => true)).toBe(false);
-        expect(await linuxSessionLocked(() => Promise.reject(new Error('no logind')), () => true)).toBe(true);
-        expect(await linuxSessionLocked(async () => '', () => false)).toBe(false);
+        const noComp = async () => false;
+        expect(await linuxSessionLocked(async () => 'yes\n', () => false, noComp)).toBe(true);
+        expect(await linuxSessionLocked(async () => 'no\n', () => true, noComp)).toBe(false);
+        expect(await linuxSessionLocked(() => Promise.reject(new Error('no logind')), () => true, noComp)).toBe(true);
+        expect(await linuxSessionLocked(async () => '', () => false, noComp)).toBe(false);
+        expect(await linuxSessionLocked(async () => 'no\n', () => false, async () => true)).toBe(true);
+    });
+
+    it('detects Hyprland solitaryBlockedBy LOCK and Omarchy quickshell lock when LockedHint is no (Discord: Alex)', async () => {
+        expect(hyprMonitorsLocked('[{"name":"eDP-1","solitaryBlockedBy":"LOCK"}]')).toBe(true);
+        expect(hyprMonitorsLocked('[{"name":"eDP-1","solitaryBlockedBy":["CANDIDATE","LOCK"]}]')).toBe(true);
+        expect(hyprMonitorsLocked('[{"name":"eDP-1","disabled":true,"solitaryBlockedBy":"LOCK"}]')).toBe(false);
+        expect(hyprMonitorsLocked('[{"name":"eDP-1","solitaryBlockedBy":"OVERLAY"}]')).toBe(false);
+        expect(
+            await compositorSessionLocked(
+                { HYPRLAND_INSTANCE_SIGNATURE: 'sig' },
+                async (t, a) => (t === 'hyprctl' && a.join(' ') === '-j monitors' ? '[{"name":"eDP-1","solitaryBlockedBy":"LOCK"}]' : null),
+                () => false
+            )
+        ).toBe(true);
+        expect(
+            await compositorSessionLocked(
+                { OMARCHY_PATH: '/usr/share/omarchy' },
+                async t => (t === 'omarchy-shell' ? 'true\n' : null),
+                () => false
+            )
+        ).toBe(true);
+        expect(
+            await compositorSessionLocked(
+                { OMARCHY_PATH: '/usr/share/omarchy' },
+                async t => (t === 'omarchy-shell' ? 'false\n' : ''),
+                () => false
+            )
+        ).toBe(false);
+        expect(
+            await compositorSessionLocked(
+                { OMARCHY_PATH: '/usr/share/omarchy' },
+                async t => (t === 'omarchy-hyprland-session-locked' ? '' : null),
+                () => false
+            )
+        ).toBe(true);
     });
 
     it('asks at most once a second', async () => {

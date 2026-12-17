@@ -80,7 +80,7 @@ func hostLinuxReach() linuxReach {
 			info, err := os.Stat(p)
 			return err == nil && info.IsDir()
 		},
-		Logf:     log.Printf,
+		Logf: log.Printf,
 	}
 }
 
@@ -223,13 +223,14 @@ func (l *linuxScreen) open(ctx context.Context) (*screenlive.OwnScreen, string) 
 		Pointer: func() (linuxscreen.PointerDevice, error) { return r.Pointer(r.Getenv) },
 		Wayland: func(p linuxscreen.PointerDevice) *screenlive.OwnScreen {
 			return linuxscreen.WaylandScreen(linuxscreen.WaylandScreenOptions{
-				Pointer: p,
-				Connect: func() (linuxscreen.PointerDevice, error) { return r.Pointer(r.Getenv) },
-				System:  l.system,
-				Tools:   l.tools,
-				Now:     r.Now,
-				Sleep:   r.Sleep,
-				Logf:    r.Logf,
+				Pointer:  p,
+				Connect:  func() (linuxscreen.PointerDevice, error) { return r.Pointer(r.Getenv) },
+				System:   l.system,
+				Tools:    l.tools,
+				IsLocked: l.isLocked,
+				Now:      r.Now,
+				Sleep:    r.Sleep,
+				Logf:     r.Logf,
 			})
 		},
 		Portal: func() (*screenlive.OwnScreen, error) {

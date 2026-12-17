@@ -56,9 +56,10 @@ func ExecRunner(tool string, args []string, timeout time.Duration) ([]byte, erro
 // environment (os.Getenv when nil); Run the tools (ExecRunner when nil);
 // Wayland the compositor's socket, for the screencopy probe.
 type Tools struct {
-	Getenv  func(string) string
-	Run     Runner
-	Wayland *Wayland
+	Getenv    func(string) string
+	Run       Runner
+	Wayland   *Wayland
+	DirExists func(string) bool
 
 	once   sync.Once
 	hypr   *Hyprctl
@@ -304,12 +305,50 @@ func (t *Tools) SwitchWorkspace(id string) error {
 
 // SessionLocked is linuxSessionLocked: logind's LockedHint, which both
 // lockers set; where logind can't say, events (the lock events the native
-// app passes on).
+// app passes on). Falls back to Hyprland / Omarchy ext-session-lock probes
+// because quickshell lockers (e.g. omarchy.lock) leave LockedHint at "no"
+// (Discord: Alex).
 func (t *Tools) SessionLocked(events func() bool) bool {
-	return SessionLocked(func() (string, error) {
+	if SessionLocked(func() (string, error) {
 		out, err := t.run("loginctl", []string{"show-session", "auto", "-p", "LockedHint", "--value"}, 2*time.Second)
 		return string(out), err
-	}, events)
+	}, events) {
+		return true
+	}
+	return t.compositorLocked()
+}
+
+func (t *Tools) isOmarchy() bool {
+	de := t.DirExists
+	if de == nil {
+		de = func(p string) bool {
+			fi, err := os.Stat(p)
+			return err == nil && fi.IsDir()
+		}
+	}
+	return DetectDesktop(t.env, de) == "omarchy"
+}
+
+func (t *Tools) compositorLocked() bool {
+	if t.hyprland() {
+		if out, ok := t.read("hyprctl", "-j", "monitors"); ok && HyprMonitorsLocked(out) {
+			return true
+		}
+	}
+	if t.isOmarchy() {
+		if out, ok := t.read("omarchy-shell", "lock", "isLocked"); ok {
+			switch strings.ToLower(strings.TrimSpace(out)) {
+			case "true":
+				return true
+			case "false":
+				return false
+			}
+		}
+		if _, err := t.run("omarchy-hyprland-session-locked", nil, 2*time.Second); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // LockSession locks this session again (GNOME, KDE, and

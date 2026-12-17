@@ -39,9 +39,14 @@ type WaylandScreenOptions struct {
 	System func() ([]SystemDisplay, int64)
 	// Tools reaches the compositor and runs grim and wtype.
 	Tools *Tools
-	Now   func() time.Time
-	Sleep func(time.Duration)
-	Logf  func(format string, args ...any)
+	// IsLocked reports whether the session is behind a lock screen (optional;
+	// cached by the caller). While locked, Shot fails with code "locked" so
+	// mobile opens the password/auto-unlock card instead of streaming the lock
+	// screen (Discord: Alex).
+	IsLocked func() bool
+	Now      func() time.Time
+	Sleep    func(time.Duration)
+	Logf     func(format string, args ...any)
 }
 
 // outputsFresh is how long the compositor's outputs are taken as known.
@@ -189,6 +194,9 @@ func WaylandScreen(o WaylandScreenOptions) *screenlive.OwnScreen {
 
 	return &screenlive.OwnScreen{
 		Shot: func(_ context.Context, a screenlive.OwnShot) (*screenlive.Frame, error) {
+			if o.IsLocked != nil && o.IsLocked() {
+				return nil, &screenlive.CodedError{Code: "locked", Message: LockedMessage}
+			}
 			all, d, err := display(a.DisplayID)
 			if err != nil {
 				return nil, err

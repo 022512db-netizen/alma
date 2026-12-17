@@ -40,7 +40,8 @@ func (f *fakeTools) tools() *Tools {
 			}
 			return nil, errors.New("Install " + tool + " on this computer")
 		},
-		Wayland: &Wayland{Dial: func(string) (net.Conn, error) { return nil, errors.New("no compositor in tests") }},
+		Wayland:   &Wayland{Dial: func(string) (net.Conn, error) { return nil, errors.New("no compositor in tests") }},
+		DirExists: func(string) bool { return false },
 	}
 }
 
@@ -214,6 +215,68 @@ func TestG202cLockAndDisplays(t *testing.T) {
 	}
 	if !(&fakeTools{}).tools().SessionLocked(func() bool { return true }) {
 		t.Fatal("events not asked")
+	}
+	// Omarchy / Hyprland ext-session-lock lockers leave LockedHint at "no" (Discord: Alex).
+	hyprLocked := &fakeTools{
+		env: map[string]string{"HYPRLAND_INSTANCE_SIGNATURE": "sig"},
+		out: map[string]string{
+			"loginctl show-session auto -p LockedHint --value": "no\n",
+			"hyprctl -j monitors":                              `[{"name":"eDP-1","disabled":false,"solitaryBlockedBy":"LOCK"}]`,
+		},
+	}
+	if !hyprLocked.tools().SessionLocked(func() bool { return false }) {
+		t.Fatal("expected Hyprland solitaryBlockedBy=LOCK to report locked")
+	}
+	hyprArr := &fakeTools{
+		env: map[string]string{"HYPRLAND_INSTANCE_SIGNATURE": "sig"},
+		out: map[string]string{
+			"loginctl show-session auto -p LockedHint --value": "no\n",
+			"hyprctl -j monitors":                              `[{"name":"eDP-1","solitaryBlockedBy":["CANDIDATE","LOCK"]}]`,
+		},
+	}
+	if !hyprArr.tools().SessionLocked(func() bool { return false }) {
+		t.Fatal("expected Hyprland array solitaryBlockedBy LOCK to report locked")
+	}
+	hyprUnlocked := &fakeTools{
+		env: map[string]string{"HYPRLAND_INSTANCE_SIGNATURE": "sig"},
+		out: map[string]string{
+			"loginctl show-session auto -p LockedHint --value": "no\n",
+			"hyprctl -j monitors":                              `[{"name":"eDP-1","solitaryBlockedBy":"OVERLAY"}]`,
+		},
+	}
+	if hyprUnlocked.tools().SessionLocked(func() bool { return false }) {
+		t.Fatal("expected unlocked Hyprland monitor to report unlocked")
+	}
+	omShell := &fakeTools{
+		env: map[string]string{"OMARCHY_PATH": "/usr/share/omarchy"},
+		out: map[string]string{
+			"loginctl show-session auto -p LockedHint --value": "no\n",
+			"omarchy-shell lock isLocked":                      "true\n",
+		},
+	}
+	if !omShell.tools().SessionLocked(func() bool { return false }) {
+		t.Fatal("expected omarchy-shell lock isLocked=true to report locked")
+	}
+	omShellFalse := &fakeTools{
+		env: map[string]string{"OMARCHY_PATH": "/usr/share/omarchy"},
+		out: map[string]string{
+			"loginctl show-session auto -p LockedHint --value": "no\n",
+			"omarchy-shell lock isLocked":                      "false\n",
+			"omarchy-hyprland-session-locked":                  "",
+		},
+	}
+	if omShellFalse.tools().SessionLocked(func() bool { return false }) {
+		t.Fatal("expected explicit omarchy-shell lock isLocked=false to stop fallback")
+	}
+	omFallback := &fakeTools{
+		env: map[string]string{"OMARCHY_PATH": "/usr/share/omarchy"},
+		out: map[string]string{
+			"loginctl show-session auto -p LockedHint --value": "no\n",
+			"omarchy-hyprland-session-locked":                  "",
+		},
+	}
+	if !omFallback.tools().SessionLocked(func() bool { return false }) {
+		t.Fatal("expected omarchy-hyprland-session-locked exit 0 to report locked")
 	}
 
 	all := []SystemDisplay{

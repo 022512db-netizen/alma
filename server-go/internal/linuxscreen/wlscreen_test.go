@@ -309,3 +309,32 @@ func TestG202lWaylandWorkspaces(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestG202lWaylandLocked(t *testing.T) {
+	r := &wlRig{env: map[string]string{"HYPRLAND_INSTANCE_SIGNATURE": "sig"}, pic: []byte{0xff, 0xd8}, now: time.Unix(100, 0)}
+	locked := true
+	s := WaylandScreen(WaylandScreenOptions{
+		Pointer: &fakePtr{},
+		System: func() ([]SystemDisplay, int64) {
+			return []SystemDisplay{{ID: 1, Bounds: Rect{Width: 100, Height: 100}, Scale: 1}}, 1
+		},
+		Tools:    &Tools{Getenv: func(k string) string { return r.env[k] }, Run: r.run},
+		IsLocked: func() bool { return locked },
+		Now:      func() time.Time { return r.now },
+	})
+	_, err := s.Shot(context.Background(), screenlive.OwnShot{MaxWidth: 100, Quality: 0.8})
+	if err == nil {
+		t.Fatal("expected locked error, got nil")
+	}
+	if ce := screenlive.CaptureErrorFor(err); ce.Code != "locked" {
+		t.Fatalf("expected locked error, got %+v (%v)", ce, err)
+	}
+	if len(r.last("grim")) != 0 {
+		t.Fatalf("grim should not run while locked: %v", r.ran)
+	}
+	locked = false
+	f, err := s.Shot(context.Background(), screenlive.OwnShot{MaxWidth: 100, Quality: 0.8})
+	if err != nil || f == nil {
+		t.Fatalf("expected frame after unlock, got f=%v err=%v", f, err)
+	}
+}

@@ -170,6 +170,46 @@ func ParseHyprMonitors(js string) ([]CompositorOutput, error) {
 	return out, nil
 }
 
+func hasLockToken(v any) bool {
+	switch x := v.(type) {
+	case string:
+		for _, tok := range strings.FieldsFunc(x, func(r rune) bool {
+			return !((r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_')
+		}) {
+			if strings.EqualFold(tok, "LOCK") {
+				return true
+			}
+		}
+	case []any:
+		for _, elem := range x {
+			if hasLockToken(elem) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HyprMonitorsLocked reports whether any enabled monitor in `hyprctl -j monitors`
+// has direct scanout blocked by a session lock (`solitaryBlockedBy` containing
+// `LOCK`), which Hyprland sets for ext-session-lock lockers (such as Omarchy's
+// quickshell omarchy.lock) even when logind's LockedHint stays "no" (Discord: Alex).
+func HyprMonitorsLocked(js string) bool {
+	v, err := parse(js)
+	if err != nil {
+		return false
+	}
+	for _, m := range objects(v) {
+		if jsonx.Truthy(m.Val("disabled")) {
+			continue
+		}
+		if hasLockToken(m.Val("solitaryBlockedBy")) {
+			return true
+		}
+	}
+	return false
+}
+
 // ParseSwayOutputs is `swaymsg -r -t get_outputs`: rect is already logical.
 func ParseSwayOutputs(js string) ([]CompositorOutput, error) {
 	v, err := parse(js)

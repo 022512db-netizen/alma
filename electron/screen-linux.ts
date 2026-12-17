@@ -760,7 +760,7 @@ export async function openLinuxScreen(opts: PortalOptions & { sessionProbe?: Ses
         } catch {
             // Not wlroots: GNOME, KDE and the like hand out the screen through the portal.
         }
-        if (pointer) return waylandScreen(pointer);
+        if (pointer) return waylandScreen(pointer, cachedCheck(linuxSessionLocked));
         try {
             return withLockCheck(await openPortalScreen(opts), cachedCheck(linuxSessionLocked));
         } catch (e) {
@@ -929,22 +929,84 @@ export function x11BlackMessage(display: string): string {
 /** What the phone is told while the session sits behind its lock screen. */
 export const LINUX_LOCKED_MESSAGE = "This computer is showing its lock screen, which can't be shown here. Type the password and press Return to unlock it";
 
+function hasLockToken(v: unknown): boolean {
+    if (typeof v === 'string') {
+        return v
+            .split(/[^A-Za-z0-9_]+/)
+            .some(tok => tok.toUpperCase() === 'LOCK');
+    }
+    if (Array.isArray(v)) {
+        return v.some(hasLockToken);
+    }
+    return false;
+}
+
+/**
+ * Whether any enabled monitor in `hyprctl -j monitors` has `solitaryBlockedBy`
+ * containing `LOCK` (set by Hyprland for ext-session-lock lockers such as
+ * Omarchy's quickshell omarchy.lock; Discord: Alex).
+ */
+export function hyprMonitorsLocked(json: string): boolean {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(json);
+    } catch {
+        return false;
+    }
+    if (!Array.isArray(parsed)) return false;
+    return parsed.some(m => {
+        if (!m || typeof m !== 'object') return false;
+        const rec = m as Record<string, unknown>;
+        if (rec.disabled) return false;
+        return hasLockToken(rec.solitaryBlockedBy);
+    });
+}
+
+/**
+ * Probes Hyprland / Omarchy ext-session-lock lockers that do not update
+ * logind's LockedHint (mirrors linuxscreen.Tools.compositorLocked).
+ */
+export async function compositorSessionLocked(
+    env: Record<string, string | undefined> = process.env,
+    read: (tool: string, args: string[]) => Promise<string | null> = readTool,
+    dirExists?: (p: string) => boolean
+): Promise<boolean> {
+    if (env.HYPRLAND_INSTANCE_SIGNATURE) {
+        const out = await read('hyprctl', ['-j', 'monitors']);
+        if (out !== null && hyprMonitorsLocked(out)) return true;
+    }
+    if (detectLinuxDesktop(env, dirExists) === 'omarchy') {
+        const out = await read('omarchy-shell', ['lock', 'isLocked']);
+        if (out !== null) {
+            const v = out.trim().toLowerCase();
+            if (v === 'true') return true;
+            if (v === 'false') return false;
+        }
+        const ok = await read('omarchy-hyprland-session-locked', []);
+        if (ok !== null) return true;
+    }
+    return false;
+}
+
 /**
  * Whether this session is behind its lock screen. A screencast shows black
- * or nothing new behind it while the display sleeps (Discord: tangcuyu). logind's LockedHint, which both lockers set; where
- * logind can't say, the lock events the native app passes on.
+ * or nothing new behind it while the display sleeps (Discord: tangcuyu).
+ * Checks logind's LockedHint, then Hyprland / Omarchy ext-session-lock probes
+ * (Discord: Alex); where logind can't say, falls back to native lock events.
  */
 export async function linuxSessionLocked(
     hint: () => Promise<string> = () => run('loginctl', ['show-session', 'auto', '-p', 'LockedHint', '--value'], { buffer: true, timeoutMs: 2_000 }).then(b => b.toString()),
-    events: () => boolean = () => powerMonitor.getSystemIdleState(0) === 'locked'
+    events: () => boolean = () => powerMonitor.getSystemIdleState(0) === 'locked',
+    compositor: () => Promise<boolean> = compositorSessionLocked
 ): Promise<boolean> {
     const said = await hint().then(
         s => s.trim(),
         () => ''
     );
     if (said === 'yes') return true;
-    if (said === 'no') return false;
-    return events();
+    if (said === 'no') return compositor();
+    if (events()) return true;
+    return compositor();
 }
 
 /** `check` at most once per `ms`: a shot is taken several times a second. */
@@ -1257,7 +1319,7 @@ export function waylandGrimArgs(opts: {
     return { args, scale };
 }
 
-function waylandScreen(first: VirtualPointer): LinuxScreen {
+function waylandScreen(first: VirtualPointer, isLocked?: () => Promise<boolean>): LinuxScreen {
     let pointer: VirtualPointer | null = first;
     let cachedOutputs: CompositorOutput[] | null = null;
     let cachedOutputsAt = -Infinity;
@@ -1318,6 +1380,9 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
 
     return {
         async shot({ maxWidth, quality, displayId }) {
+            if (isLocked && (await isLocked())) {
+                throw Object.assign(new Error(LINUX_LOCKED_MESSAGE), { code: 'locked' });
+            }
             const { d } = display(displayId);
             const outputs = await readOutputs();
             const matched = outputs ? matchOutputs(screen.getAllDisplays(), outputs).get(d.id) : undefined;
