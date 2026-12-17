@@ -1005,9 +1005,12 @@ private fun AgentChatView(
     /** What the terminal says the agent is doing, read while it works. Read
      *  for a moment after it stops too: herdr calls a pane done while
      *  PreCompact hooks run, a second or so before compaction streams. */
-    LaunchedEffect(pane.agentStatus) {
+    LaunchedEffect(pane.id, pane.sessionID, pane.agentStatus, app.connectionGeneration) {
         val working = pane.agentStatus == AgentStatus.Working
-        if (!working) statusLine = null
+        if (!working) {
+            statusLine = null
+            elapsedFrom = null
+        }
         if (!(working || (pane.agent == "claude" && pane.agentStatus != AgentStatus.Blocked))) return@LaunchedEffect
         val since = System.currentTimeMillis()
         while (true) {
@@ -1015,6 +1018,13 @@ private fun AgentChatView(
             val screen = try { agents.screen(pane, ansi = false) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             if (screen != null) next = AgentStatusLine.parse(screen)
             if (!working && next?.live != true) next = null
+            // Not working: a few looks, then only while a spinner keeps running (capped).
+            val waited = (System.currentTimeMillis() - since) / 1000.0
+            if (!working && ((next == null && waited > 2.5) || waited > 60)) {
+                if (statusLine != null) statusLine = null
+                if (elapsedFrom != null) elapsedFrom = null
+                return@LaunchedEffect
+            }
             if (next != statusLine) statusLine = next
             next?.elapsed?.let { elapsed ->
                 val from = java.time.Instant.now().minusMillis((elapsed * 1000).toLong())
@@ -1022,9 +1032,6 @@ private fun AgentChatView(
                 val prev = elapsedFrom
                 if (prev == null || abs(java.time.Duration.between(prev, from).seconds) >= 3) elapsedFrom = from
             }
-            // Not working: a few looks, then only while a spinner keeps running (capped).
-            val waited = (System.currentTimeMillis() - since) / 1000.0
-            if (!working && ((next == null && waited > 2.5) || waited > 60)) return@LaunchedEffect
             delay(if (working) 2000 else if (next != null) 1000 else 600)
         }
     }

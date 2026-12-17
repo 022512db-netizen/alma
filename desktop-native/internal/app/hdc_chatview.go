@@ -720,15 +720,24 @@ func (a *App) hdcSuggestionEffect(sel *hdcSel, ps *hdcPaneSt) {
 	})
 }
 
+var (
+	hdcStatusIdleGrace = 2500 * time.Millisecond
+	hdcStatusIdleCap   = time.Minute
+	hdcStatusIdlePoll  = 600 * time.Millisecond
+	hdcStatusLivePoll  = time.Second
+	hdcStatusWorkPoll  = 2 * time.Second
+)
+
 // hdcStatusEffect reads what the terminal says the agent is doing while it
 // works (compacting, running hooks…), and for a moment after it stops.
 func (a *App) hdcStatusEffect(sel *hdcSel, ps *hdcPaneSt) {
 	pane := sel.Pane
 	working := pane.AgentStatus == "working"
-	dep := pane.ID + "|" + pane.Agent + "|" + pane.AgentStatus
+	dep := pane.ID + "|" + pane.SessionID + "|" + pane.Agent + "|" + pane.AgentStatus
 	if !working {
 		if e := ps.effects["status"]; e == nil || e.dep != dep {
 			ps.statusLine = nil
+			ps.elapsedFrom = time.Time{}
 		}
 	}
 	if !working && (pane.Agent != "claude" || pane.AgentStatus == "blocked") {
@@ -749,6 +758,17 @@ func (a *App) hdcStatusEffect(sel *hdcSel, ps *hdcPaneSt) {
 			if !working && (next == nil || !next.Live) {
 				next = nil
 			}
+			el := time.Since(since)
+			if !working && ((next == nil && el > hdcStatusIdleGrace) || el > hdcStatusIdleCap) {
+				a.update(func() {
+					if ctx.Err() != nil {
+						return
+					}
+					ps.statusLine = nil
+					ps.elapsedFrom = time.Time{}
+				})
+				return
+			}
 			got := next
 			a.update(func() {
 				if ctx.Err() != nil {
@@ -763,16 +783,12 @@ func (a *App) hdcStatusEffect(sel *hdcSel, ps *hdcPaneSt) {
 					}
 				}
 			})
-			el := time.Since(since)
-			if !working && ((next == nil && el > 2500*time.Millisecond) || el > time.Minute) {
-				return
-			}
-			d := 600 * time.Millisecond
+			d := hdcStatusIdlePoll
 			switch {
 			case working:
-				d = 2 * time.Second
+				d = hdcStatusWorkPoll
 			case next != nil:
-				d = time.Second
+				d = hdcStatusLivePoll
 			}
 			if !hdcSleep(ctx, d) {
 				return

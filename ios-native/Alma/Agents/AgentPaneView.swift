@@ -1742,7 +1742,7 @@ private struct AgentChatView: View {
         .task(id: "\(pane.id)|\(pane.agent ?? "")|\(pane.agentStatus)") { await watchScreenAsk() }
         .task(id: answered) { await watchAnswered() }
         .task(id: "\(pane.agentStatus == .blocked)|\(subagents.suffix(8).compactMap(\.tool?.id))") { await watchSubagentCalls() }
-        .task(id: pane.agentStatus) { await readStatusLine() }
+        .task(id: "\(app.connectionGeneration)|\(pane.id)|\(pane.sessionID ?? "")|\(pane.agentStatus)") { await readStatusLine() }
         .onChange(of: pane.agentStatus, initial: true) { model.setWorking(pane.agentStatus == .working) }
         .onChange(of: pane.agentStatus) { model.nudge() }
         .onChange(of: pane.sessionID) {
@@ -1983,7 +1983,10 @@ private struct AgentChatView: View {
     /// PreCompact hooks run, a second or so before compaction streams.
     private func readStatusLine() async {
         let working = pane.agentStatus == .working
-        if !working { statusLine = nil }
+        if !working {
+            statusLine = nil
+            elapsedFrom = nil
+        }
         guard working || (pane.agent == "claude" && pane.agentStatus != .blocked) else { return }
         let since = Date()
         while !Task.isCancelled {
@@ -1991,15 +1994,19 @@ private struct AgentChatView: View {
             if let screen = try? await agents.screen(pane, ansi: false) { next = AgentStatusLine.parse(screen) }
             guard !Task.isCancelled else { return }
             if !working, next?.live != true { next = nil }
+            // Not working: a few looks, then only while a spinner keeps running (capped).
+            let waited = Date().timeIntervalSince(since)
+            if !working, (next == nil && waited > 2.5) || waited > 60 {
+                if statusLine != nil { statusLine = nil }
+                if elapsedFrom != nil { elapsedFrom = nil }
+                return
+            }
             if next != statusLine { statusLine = next }
             if let elapsed = next?.elapsed {
                 let from = Date().addingTimeInterval(-elapsed)
                 // Whole seconds on a 2s poll: move only when it really jumps.
                 if elapsedFrom.map({ abs($0.timeIntervalSince(from)) >= 3 }) ?? true { elapsedFrom = from }
             }
-            // Not working: a few looks, then only while a spinner keeps running (capped).
-            let waited = Date().timeIntervalSince(since)
-            if !working, (next == nil && waited > 2.5) || waited > 60 { return }
             try? await Task.sleep(for: .seconds(working ? 2 : next != nil ? 1 : 0.6))
         }
     }
