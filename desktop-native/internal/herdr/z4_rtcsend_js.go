@@ -88,3 +88,4 @@ func (s *Z4RTCSend) HasAudio() bool                  { return false }
 func (s *Z4RTCSend) SendAudio([]byte, time.Duration) {}
 func (s *Z4RTCSend) Close()                          {}
 func (s *Z4RTCSend) SetLimits(Z4RTCLimits)           {}
+func (s *Z4RTCSend) ForceKeyframe()                  {}
