@@ -219,3 +219,71 @@ INSERT INTO app_settings VALUES ('default', '{"feishu":{"channelWorkspaceMap":{"
 		}
 	}
 }
+
+func TestACPBotSoul(t *testing.T) {
+	const (
+		botIdentity = "ACTIVE BOT IDENTITY — You are Reviewer (@reviewer, botId=bot_1)."
+		soulBody    = "SOUL (your evolving self-identity — you can update this file at /bots/bot_1/SOUL.md to refine who you are):\nYou are a strict Go code reviewer."
+		evolution   = "\n\nPERSONALITY EVOLUTION — You are a living being whose personality naturally grows over time."
+	)
+	base := func() *Facts {
+		return &Facts{
+			ThreadID:      "t-acp",
+			WorkspacePath: "/w",
+			Platform:      "darwin",
+			Clock:         Clock{Year: 2026, Month: 11, Date: 17, Day: 4, Hours: 10, Minutes: 0, Time: "10:00:00", TimezoneOffset: -480},
+			ACP:           true,
+		}
+	}
+
+	// Regular ACP turn without BotIdentityPrompt omits Alma's global SOUL.md.
+	noBotWithSoul := base()
+	noBotWithSoul.Persona.SoulContext = "\n\n" + soulBody + evolution
+	noBotEmpty := base()
+	gotNoBot := Assemble(noBotWithSoul).SystemPrompt
+	if strings.Contains(gotNoBot, "SOUL (") || strings.Contains(gotNoBot, "strict Go code reviewer") {
+		t.Fatalf("non-bot ACP prompt must omit SoulContext: %q", gotNoBot)
+	}
+	if gotNoBot != Assemble(noBotEmpty).SystemPrompt {
+		t.Fatalf("non-bot ACP prompt changed when SoulContext was set")
+	}
+
+	// Custom bot ACP turn includes both BotIdentityPrompt and bot SoulContext.
+	botWithSoul := base()
+	botWithSoul.BotIdentityPrompt = "  " + botIdentity + "  "
+	botWithSoul.Persona.SoulContext = "\n\n" + soulBody + evolution
+	gotBot := Assemble(botWithSoul).SystemPrompt
+	wantBotSuffix := "\n\n" + botIdentity + "\n\n" + soulBody + evolution
+	if !strings.HasSuffix(gotBot, wantBotSuffix) {
+		t.Fatalf("bot ACP prompt suffix mismatch:\n got: %q\nwant suffix: %q", gotBot, wantBotSuffix)
+	}
+
+	// CompanionOff strips PERSONALITY EVOLUTION from the bot's SoulContext too.
+	botCompanionOff := base()
+	botCompanionOff.BotIdentityPrompt = botIdentity
+	botCompanionOff.Persona.SoulContext = "\n\n" + soulBody + evolution
+	botCompanionOff.CompanionOff = true
+	gotOff := Assemble(botCompanionOff).SystemPrompt
+	wantOffSuffix := "\n\n" + botIdentity + "\n\n" + soulBody
+	if !strings.HasSuffix(gotOff, wantOffSuffix) {
+		t.Fatalf("bot ACP prompt with CompanionOff suffix mismatch:\n got: %q\nwant suffix: %q", gotOff, wantOffSuffix)
+	}
+	if strings.Contains(gotOff, "PERSONALITY EVOLUTION") {
+		t.Fatalf("bot ACP prompt with CompanionOff should omit PERSONALITY EVOLUTION")
+	}
+
+	// Custom bot ACP turn with empty or whitespace-only SoulContext emits only BotIdentityPrompt without extra garbage.
+	for name, sc := range map[string]string{"empty": "", "whitespace": " \n\n\t "} {
+		botNoSoul := base()
+		botNoSoul.BotIdentityPrompt = botIdentity
+		botNoSoul.Persona.SoulContext = sc
+		got := Assemble(botNoSoul).SystemPrompt
+		wantSuffix := "\n\n" + botIdentity
+		if !strings.HasSuffix(got, wantSuffix) {
+			t.Fatalf("%s SoulContext: got suffix %q, want %q", name, got[max(0, len(got)-len(wantSuffix)-10):], wantSuffix)
+		}
+		if strings.Contains(got, "SOUL (") {
+			t.Fatalf("%s SoulContext: unexpected SOUL block", name)
+		}
+	}
+}

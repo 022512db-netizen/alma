@@ -314,7 +314,7 @@ func Assemble(f *Facts) Prompt {
 		p.FileMemoryContext +
 		threadNote
 	if f.ACP {
-		return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
+		return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness, soul), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
 	}
 	if f.InfographicEnabled && !f.Headless {
 		sp.WriteString("\n" + infographicText)
@@ -339,7 +339,10 @@ func Assemble(f *Facts) Prompt {
 // acpHead is turn-prompt.ts's head for an ACP agent: identity, system info,
 // the persona files the user wrote about themselves and their rules, and the
 // alma CLI; none of Alma's own agent sections (X: @soidasoidakenvx).
-func acpHead(f *Facts, osName, scaffold, dateAwareness string) string {
+// For custom Personal Bot / Bot Room turns (BotIdentityPrompt != ""), the
+// bot's own SOUL.md (soul) follows BotIdentityPrompt while regular ACP turns
+// continue to omit Alma's global SOUL.md.
+func acpHead(f *Facts, osName, scaffold, dateAwareness, soul string) string {
 	var b strings.Builder
 	b.WriteString(acpIdentityText + "\n\nSYSTEM INFO - " + osName + ".")
 	if f.WorkspacePath != "" {
@@ -357,7 +360,12 @@ func acpHead(f *Facts, osName, scaffold, dateAwareness string) string {
 		b.WriteString(cp)
 	}
 	if bp := strings.TrimSpace(f.BotIdentityPrompt); bp != "" {
-		b.WriteString("\n\n" + bp)
+		b.WriteString("\n\n")
+		b.WriteString(bp)
+		if strings.TrimSpace(soul) != "" {
+			b.WriteString("\n\n")
+			b.WriteString(strings.TrimLeft(soul, "\n"))
+		}
 	}
 	return b.String()
 }
