@@ -547,7 +547,9 @@ struct ScreenKeyboardBar: View {
                     .padding(.trailing, 6)
                     .padding(.top, 8)
                     .padding(.bottom, 2)
+                    .background { HorizontalScrollLock() }
                 }
+                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
                 Button {
                     Haptics.selection()
                     moreShown.toggle()

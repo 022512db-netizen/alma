@@ -117,6 +117,102 @@ struct RootView: View {
 }
 
 #if DEBUG
+private struct DevRefreshableWrap: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on {
+            content.refreshable { try? await Task.sleep(for: .milliseconds(200)) }
+        } else {
+            content
+        }
+    }
+}
+
+/// Observes the horizontal `UIScrollView` inside `ScreenQuickRow` during
+/// UI tests (ALMA_DEV_SCREEN_REFRESHABLE=1) and reports its vertical/horizontal
+/// offset ranges and refreshControl state via an invisible label.
+private struct DevQuickScrollProbe: View {
+    @State private var report = ""
+    var body: some View {
+        Text(verbatim: report)
+            .opacity(0.01)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("screen.debugQuickScroll")
+            .background { ProbeView { report = $0 }.allowsHitTesting(false) }
+    }
+
+    private struct ProbeView: UIViewRepresentable {
+        let onReport: (String) -> Void
+        func makeUIView(context: Context) -> Host { Host(onReport: onReport) }
+        func updateUIView(_ uiView: Host, context: Context) {}
+
+        final class Host: UIView {
+            let onReport: (String) -> Void
+            var timer: Timer?
+            weak var observed: UIScrollView?
+            var offsetObs: NSKeyValueObservation?
+            var minY: CGFloat = 0
+            var maxY: CGFloat = 0
+            var maxX: CGFloat = 0
+
+            init(onReport: @escaping (String) -> Void) {
+                self.onReport = onReport
+                super.init(frame: .zero)
+                isUserInteractionEnabled = false
+            }
+            required init?(coder: NSCoder) { fatalError() }
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                if window == nil {
+                    timer?.invalidate()
+                    timer = nil
+                    offsetObs = nil
+                    observed = nil
+                    return
+                }
+                guard timer == nil else { return }
+                timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.poll() }
+                }
+            }
+
+            private func poll() {
+                guard let win = window else { return }
+                var found: UIScrollView?
+                func walk(_ v: UIView) {
+                    if found != nil { return }
+                    if let sv = v as? UIScrollView, sv.frame.height > 20, sv.frame.height <= 50, sv.frame.width > 80 {
+                        found = sv
+                        return
+                    }
+                    for c in v.subviews { walk(c) }
+                }
+                walk(win)
+                guard let sv = found else { return }
+                if observed !== sv {
+                    observed = sv
+                    minY = sv.contentOffset.y
+                    maxY = sv.contentOffset.y
+                    maxX = sv.contentOffset.x
+                    offsetObs = sv.observe(\.contentOffset, options: [.new]) { [weak self] sv, _ in
+                        MainActor.assumeIsolated {
+                            guard let self else { return }
+                            self.minY = min(self.minY, sv.contentOffset.y)
+                            self.maxY = max(self.maxY, sv.contentOffset.y)
+                            self.maxX = max(self.maxX, sv.contentOffset.x)
+                        }
+                    }
+                }
+                let rc = sv.refreshControl != nil
+                let text = String(format: "rc=%@ abV=%@ y=%.1f..%.1f x=%.1f",
+                                  rc ? "1" : "0", sv.alwaysBounceVertical ? "1" : "0", minY, maxY, maxX)
+                onReport(text)
+            }
+        }
+    }
+}
+
 /// A link from an agent's chat opened on the paired computer
 /// (ALMA_DEV_OPEN_LINK=<url>): the sheet the tap brings up.
 private struct DevOpenLinkSurface: View {
@@ -182,7 +278,13 @@ private struct DevComputerSurface: View {
         // ALMA_DEV_SCREEN_PAGED=1: presented as the chats list presents it.
         .computerCover(item: $paged) { (m: ScreenLiveModel) in
             ComputerSheet(live: m) { paged = nil }
+                .overlay {
+                    if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_REFRESHABLE"] == "1" {
+                        DevQuickScrollProbe()
+                    }
+                }
         }
+        .modifier(DevRefreshableWrap(on: ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_REFRESHABLE"] == "1"))
         // ALMA_DEV_SCREEN_PAGED=narrow: the list under the page goes compact
         // for a moment while the picker is up, as an iPhone Duo's column does
         // once the full-screen page has taken it off the screen.

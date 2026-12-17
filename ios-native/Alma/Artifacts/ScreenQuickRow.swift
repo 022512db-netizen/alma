@@ -230,7 +230,10 @@ struct ScreenQuickRow<Field: View>: View {
                     }
                 }
                 .padding(.horizontal, 1)
+                .frame(height: ScreenQuick.height)
+                .background { HorizontalScrollLock() }
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             .scrollClipDisabled()
             .mask {
                 // The row fades into the keys beside it, not cut off square.
@@ -457,7 +460,7 @@ struct ScreenQuickStyle: ButtonStyle {
         configuration.label
             .font(.footnote.weight(.semibold))
             .foregroundStyle(enabled ? Theme.Text.primary : Theme.Text.tertiary)
-            .frame(minWidth: width, minHeight: ScreenQuick.height)
+            .frame(minWidth: width, minHeight: ScreenQuick.height, maxHeight: ScreenQuick.height)
             .contentShape(Rectangle())
             .background {
                 Capsule()

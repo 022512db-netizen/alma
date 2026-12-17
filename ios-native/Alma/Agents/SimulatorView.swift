@@ -384,7 +384,9 @@ struct SimulatorFullView: View {
                         chip("Siri", "mic") { live.button("siri") }
                     }
                 }
+                .background { HorizontalScrollLock() }
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
         }
         .padding(16)
         .floatingChrome(RoundedRectangle(cornerRadius: 26, style: .continuous))

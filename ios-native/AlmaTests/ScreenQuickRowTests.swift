@@ -51,4 +51,22 @@ final class ScreenQuickRowTests: XCTestCase {
         XCTAssertFalse(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: false, anyKeyboardShown: true))
         XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: false, anyKeyboardShown: true, railColumn: 0, housingRight: 59), 8)
     }
+
+    @MainActor
+    func testHorizontalScrollLockStripsRefreshControlAndVerticalBounce() {
+        let sv = UIScrollView(frame: CGRect(x: 0, y: 0, width: 240, height: 40))
+        sv.refreshControl = UIRefreshControl()
+        sv.alwaysBounceVertical = true
+        if #available(iOS 17.4, *) { sv.bouncesVertically = true }
+        sv.isDirectionalLockEnabled = false
+        sv.contentInsetAdjustmentBehavior = .scrollableAxes
+
+        HorizontalScrollLock.apply(to: sv)
+
+        XCTAssertNil(sv.refreshControl)
+        XCTAssertFalse(sv.alwaysBounceVertical)
+        if #available(iOS 17.4, *) { XCTAssertFalse(sv.bouncesVertically) }
+        XCTAssertTrue(sv.isDirectionalLockEnabled)
+        XCTAssertEqual(sv.contentInsetAdjustmentBehavior, .never)
+    }
 }

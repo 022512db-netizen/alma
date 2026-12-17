@@ -135,4 +135,60 @@ final class ScreenQuickRowUITests: XCTestCase {
         XCTAssertTrue(apps.waitForNonExistence(timeout: 3), "the row stayed without the keyboard it came with")
         shot("row-5-away")
     }
+
+    /// The middle quick-keys strip scrolls horizontally only — never downward —
+    /// even when its full-screen cover is presented inside a `.refreshable` host
+    /// (as `AgentsHomeView` previously wrapped `.computerCover`).
+    func testQuickRowScrollsHorizontallyOnlyEvenUnderRefreshableCover() {
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "ALMA_DEV_SCREEN_MOUSE": "touch", "ALMA_DEV_NO_SAFE_MODE": "1",
+            "ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_WINDOWS": "desktop",
+            "ALMA_DEV_SCREEN_PAGED": "1", "ALMA_DEV_SCREEN_REFRESHABLE": "1",
+        ]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-screen.keysShown", "NO",
+                                "-screen.fitPhone", "NO", "-screen.touchHintSeen", "YES", "-screen.mouseHintSeen", "YES"]
+        app.launch()
+
+        XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
+        let railKb = app.buttons["screen.rail.keyboard"].firstMatch
+        let cornerKb = app.buttons["screen.keyboardButton"].firstMatch
+        if railKb.waitForExistence(timeout: 3) {
+            railKb.tap()
+        } else {
+            XCTAssertTrue(cornerKb.waitForExistence(timeout: 6), "no keyboard button")
+            cornerKb.tap()
+        }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "keyboard button brought no keyboard")
+
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 6), "no Back button inside quick row")
+        let probe = app.staticTexts["screen.debugQuickScroll"].firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 6), "no quick-scroll probe")
+        sleep(1)
+
+        let start = back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // Vertical down, vertical up, and diagonal drags must never move y.
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 120)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -120)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -80, dy: 120)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        // Sideways drag must still scroll the strip horizontally.
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -120, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        usleep(300_000)
+
+        let report = probe.label
+        XCTAssertTrue(report.contains("rc=0"), "refreshControl leaked onto quick row: \(report)")
+        XCTAssertTrue(report.contains("abV=0"), "alwaysBounceVertical enabled on quick row: \(report)")
+        let parts = report.split(separator: " ")
+        let yBounds = parts.first(where: { $0.hasPrefix("y=") })
+            .map { $0.dropFirst(2).components(separatedBy: "..").compactMap(Double.init) } ?? []
+        XCTAssertEqual(yBounds.count, 2, "missing y range in \(report)")
+        if yBounds.count == 2 {
+            XCTAssertEqual(yBounds[0], 0, accuracy: 0.5, "quick row scrolled downward: \(report)")
+            XCTAssertEqual(yBounds[1], 0, accuracy: 0.5, "quick row scrolled upward: \(report)")
+        }
+        let xValue = parts.first(where: { $0.hasPrefix("x=") }).flatMap { Double($0.dropFirst(2)) } ?? 0
+        XCTAssertGreaterThan(xValue, 20, "quick row failed to scroll horizontally: \(report)")
+        shot("row-horizontal-only")
+    }
 }

@@ -620,7 +620,9 @@ struct ScreenMoreKeys: View {
                 }
             }
             .padding(.horizontal, Theme.Spacing.gutter)
+            .background { HorizontalScrollLock() }
         }
+        .scrollBounceBehavior(.basedOnSize, axes: .vertical)
     }
 
     private func grid(_ keys: [Key]) -> some View {

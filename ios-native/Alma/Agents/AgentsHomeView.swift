@@ -532,7 +532,6 @@ struct AgentsHomeView: View {
                 return try await fleet.setWorktree(ws, on: on, base: base)
             }
         }
-        .refreshable { agents?.kick() }
         .modifier(AgentListSearch(query: $query, sidebar: sidebarSelection != nil, openPage: sidebarSelection?.wrappedValue, focusRequest: searchFocus, on: !asSide))
         .onChange(of: searchFocus) { _, _ in
             guard asSide else { return }
@@ -813,6 +812,11 @@ struct AgentsHomeView: View {
                     }
             }
         }
+        // The list only: applied outside `.computerCover` / `.simulatorLauncher` /
+        // `.sheet`, SwiftUI propagates `\.refresh` into every presented cover and
+        // attaches a `UIRefreshControl` (forcing `alwaysBounceVertical = true`)
+        // to horizontal scroll bars like `ScreenQuickRow`.
+        .refreshable { agents?.kick() }
         .coordinateSpace(.named("herdrList"))
         .onScrolledPast(trayEnd(urgent: urgent)) { gone in
             if gone != trayGone { withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)) { trayGone = gone } }
@@ -2954,7 +2958,9 @@ private struct WorkspaceBar<Menu: View>: View {
                 }
                 .padding(.horizontal, inset)
                 .padding(.vertical, 2)
+                .background { HorizontalScrollLock() }
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             .noScrollEdges()
             .scrollClipDisabled()
             .onAppear { proxy.scrollTo(selected, anchor: .center) }
