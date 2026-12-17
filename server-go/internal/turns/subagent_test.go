@@ -683,3 +683,61 @@ func TestSubagentSteerDoesNotSplitToolCallPairs(t *testing.T) {
 		}
 	})
 }
+
+func TestSubagentCompactVerifySuspendStaysInLockstep(t *testing.T) {
+	const highUsage = `data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","usage":{"prompt_tokens":8500,"completion_tokens":50,"total_tokens":8550}}` + "\n\n"
+	toolStep := func(id string, extra ...string) func(http.ResponseWriter, http.Flusher) {
+		parts := []string{
+			chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"`+id+`","type":"function","function":{"name":"echo","arguments":"{\"text\":\"`+id+`\"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"),
+		}
+		parts = append(parts, extra...)
+		return sse(parts...)
+	}
+	l := &llm{script: []func(http.ResponseWriter, http.Flusher){
+		toolStep("call_0", highUsage), // step 0 -> triggers compaction on step 1
+		toolStep("call_1"),            // step 1 -> omits usage so verify is deferred past cooldown
+		toolStep("call_2", highUsage), // step 2 -> returns >= trigger alongside a huge tool output
+		toolStep("call_3", highUsage), // step 3 -> must stay suspended on step 4
+		sse(chunk(`{"role":"assistant","content":"done"}`, ""), chunk(`{}`, "stop"), highUsage),
+	}}
+	var compactSteps []int
+	events := runSub(t, l, map[string]any{
+		"runId": "verify-suspend-lockstep", "threadId": "t1", "prompt": "investigate",
+		"tools": []any{echoTool()}, "maxSteps": 8, "compaction": true,
+		"compactGate": map[string]any{"contextWindow": 10000, "outputLimit": 1000, "threshold": 80, "overhead": 100},
+	}, func(op string, raw json.RawMessage) any {
+		switch op {
+		case "validate":
+			var v nodebridge.TurnValidateRequest
+			_ = json.Unmarshal(raw, &v)
+			return map[string]any{"success": true, "value": v.Input}
+		case "tool":
+			var tr nodebridge.TurnToolRequest
+			_ = json.Unmarshal(raw, &tr)
+			if tr.ToolCallID == "call_2" {
+				return map[string]any{"output": strings.Repeat("token ", 2500)}
+			}
+			return map[string]any{"output": "ok"}
+		case "compact":
+			var req struct {
+				StepNumber int               `json:"stepNumber"`
+				Messages   []ai.ModelMessage `json:"messages"`
+			}
+			_ = json.Unmarshal(raw, &req)
+			compactSteps = append(compactSteps, req.StepNumber)
+			if req.StepNumber == 1 {
+				return map[string]any{"messages": append([]ai.ModelMessage{ai.UserMessage("<context_summary>s</context_summary>")}, req.Messages...)}
+			}
+			return map[string]any{}
+		}
+		return map[string]any{}
+	})
+	end := events[len(events)-1]
+	if end.Type != "end" || len(end.Error) > 0 || end.Text != "done" {
+		t.Fatalf("end = %+v, error = %s", end, string(end.Error))
+	}
+	if len(compactSteps) != 2 || compactSteps[0] != 1 || compactSteps[1] != 3 {
+		t.Fatalf("compactSteps = %v, want [1 3] (step 3 verify must suspend without immediately re-arming for step 4)", compactSteps)
+	}
+}

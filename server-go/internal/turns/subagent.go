@@ -576,15 +576,16 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 				gate := in.CompactGate.toCompactGate()
 				usage, stepTools := subagentStepUsage(o)
 				verifiedNow := false
+				suspendedNow := false
 				if compactThrash.verifyAfterCompaction {
 					if _, ok := subagentUsageMeasured(usage); ok {
-						compactThrash.verify(in.RunID, gate, o.StepNumber, usage)
+						suspendedNow = compactThrash.verify(in.RunID, gate, o.StepNumber, usage)
 						compactThrash.verifyAfterCompaction = false
 						verifiedNow = true
 					}
 				}
 				calledCompact := false
-				if o.StepNumber-lastCompaction >= minStepsBetweenCompactions {
+				if !suspendedNow && o.StepNumber-lastCompaction >= minStepsBetweenCompactions {
 					allowed := true
 					if gate != nil && compactThrash.suspended {
 						v, ok := gate.decideFull(usage, stepTools, o.Messages, in.CompactGate.Overhead)
@@ -602,7 +603,11 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 				if verifiedNow && !calledCompact {
 					// Forward the first post-compaction measurement once so Node/local
 					// updates its own verify/suspend state in lockstep.
-					_, _ = subagentCompact(ctx, run, o)
+					if msgs, ok := subagentCompact(ctx, run, o); ok {
+						base, compacted = msgs, true
+						lastCompaction = o.StepNumber
+						compactThrash.noteCompacted()
+					}
 				}
 			}
 			messages := stripImagesForNonVisionModel(base, in.VisionInput)
