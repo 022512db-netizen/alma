@@ -126,3 +126,27 @@ func TestSaveTurnUser(t *testing.T) {
 		t.Fatalf("off: %s", got)
 	}
 }
+
+func TestSaveTurnUserNilCommitted(t *testing.T) {
+	db, _, svc := setupB26(t)
+	thread(t, db, "t", "T", `{"activePath":[]}`)
+	svc.PersistImages = func(b []byte) ([]byte, bool) { return b, true }
+	svc.Reindex = func(context.Context, *sql.DB, string) (bool, error) { return true, nil }
+	var pushed int
+	push := func(context.Context, string, any) error {
+		pushed++
+		return nil
+	}
+	in := jsonx.NewObject()
+	in.Set("threadId", "t")
+	in.Set("message", `{"id":"u1","role":"user","parts":[{"type":"text","text":"hi room"}]}`)
+	in.Set("metadata", `{}`)
+	in.Set("userParticipation", true)
+	out := svc.SaveTurnUser(context.Background(), in, push, nil)
+	if out.Val("ok") != true || out.Val("broadcast") != true || out.Val("id") != "t--u1" {
+		t.Fatalf("unexpected output: %s", jsonx.Marshal(out))
+	}
+	if pushed != 1 {
+		t.Fatalf("pushed = %d, want 1", pushed)
+	}
+}

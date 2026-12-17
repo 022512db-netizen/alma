@@ -149,7 +149,9 @@ func (s *Service) SaveTurnUser(ctx context.Context, in *jsonx.Object, push func(
 	if err := msgtree.Insert(ctx, db, req); err != nil {
 		return fail("insert: " + err.Error())
 	}
-	committed(threadID, rowID, string(stored))
+	if committed != nil {
+		committed(threadID, rowID, string(stored))
+	}
 	out.Set("ok", true)
 	out.Set("id", rowID)
 	out.Set("broadcast", false)
