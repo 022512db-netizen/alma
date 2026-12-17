@@ -12,10 +12,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+    ACP_BACKGROUND_NOTICE_PREFIX,
     agentTakesSystemPromptAppend,
     appliedSystemPrompt,
+    extractTrailingAcpNotices,
     installAcpSystemPrompt,
     RESEND_INTERVAL_MS,
+    setAcpPendingNotices,
     splitLeadingSystem,
     systemPromptChannel,
     withSystemPromptAppend,
@@ -299,5 +302,54 @@ describe('installAcpSystemPrompt with the real provider', () => {
         await turn(model, 'You are Alma.', 'hi');
         expect(sent('session/resume')).toHaveLength(0);
         expect(promptTexts(0)).toEqual(['System: You are Alma. ', 'hi']);
+    });
+
+    it('extracts trailing pn-* personal and thread notices before the current user turn (Discord: lantian_x)', () => {
+        const msgs = [
+            { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'start herdr' }] },
+            { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'started' }] },
+            { id: 'pn-dup', role: 'assistant', parts: [{ type: 'text', text: 'dup' }], metadata: { personal: { kind: 'herdr-done' }, personalDuplicateOf: 'pn-1' } },
+            { id: 'pn-1', role: 'assistant', parts: [{ type: 'text', text: 'Herdr build succeeded' }], metadata: { personal: { kind: 'herdr-done' } } },
+            { id: 'tn-skip', role: 'assistant', parts: [{ type: 'text', text: 'silent' }], metadata: { threadNotice: true, noContext: true } },
+            { id: 'tn-1', role: 'assistant', parts: [{ type: 'text', text: 'Deploy finished' }], metadata: { threadNotice: true } },
+            { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'continue' }] },
+        ];
+        const notices = extractTrailingAcpNotices(msgs);
+        expect(notices).toEqual([
+            { id: 'pn-1', text: `${ACP_BACKGROUND_NOTICE_PREFIX}\n\nHerdr build succeeded` },
+            {
+                id: 'tn-1',
+                text: '[Thread notice — posted by an outside process with `alma thread notify`, not typed by the user]\n\nDeploy finished',
+            },
+        ]);
+        // Normal assistant reply after pn-1 stops extraction on the next turn.
+        expect(
+            extractTrailingAcpNotices([
+                ...msgs,
+                { id: 'a2', role: 'assistant', parts: [{ type: 'text', text: 'acknowledged' }] },
+                { id: 'u3', role: 'user', parts: [{ type: 'text', text: 'next' }] },
+            ])
+        ).toEqual([]);
+    });
+
+    it('injects unseen pn-* notices on reused ACP sessions without duplicating on fresh sessions (Discord: lantian_x)', async () => {
+        const model = await makeModel({ FAKE_APPEND: '1' });
+        // Turn 1 (fresh): full replay already carries history, so pending notice is not duplicated.
+        setAcpPendingNotices(model, [{ id: 'pn-init', text: `${ACP_BACKGROUND_NOTICE_PREFIX}\n\ninit report` }]);
+        await turn(model, 'You are Alma.', 'dispatch herdr');
+        expect(promptTexts(0)).toEqual(['dispatch herdr']);
+
+        // Turn 2 (reused): pn-done arrived while idle; prepended before user prompt (pn-init deduplicated).
+        setAcpPendingNotices(model, [
+            { id: 'pn-init', text: `${ACP_BACKGROUND_NOTICE_PREFIX}\n\ninit report` },
+            { id: 'pn-done', text: `${ACP_BACKGROUND_NOTICE_PREFIX}\n\nHerdr task finished` },
+        ]);
+        await turn(model, 'You are Alma.', 'what did it output?');
+        expect(promptTexts(1)).toEqual([`${ACP_BACKGROUND_NOTICE_PREFIX}\n\nHerdr task finished`, 'what did it output?']);
+
+        // Turn 3 (reused): already-delivered pn-done is not re-sent.
+        setAcpPendingNotices(model, [{ id: 'pn-done', text: `${ACP_BACKGROUND_NOTICE_PREFIX}\n\nHerdr task finished` }]);
+        await turn(model, 'You are Alma.', 'thanks');
+        expect(promptTexts(2)).toEqual(['thanks']);
     });
 });

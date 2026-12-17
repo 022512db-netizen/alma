@@ -376,6 +376,7 @@ import {
 import { isCodexAcpCommand, readCodexCatalog, withCodexCatalog } from './codex-model-catalog';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
+import { extractTrailingAcpNotices, setAcpPendingNotices } from './acp-system-prompt';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { acpSummaryLanguageModelV3 } from './acp-summary-model';
 import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, isDshCommand, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
@@ -32574,6 +32575,10 @@ ${memoryList}`;
                 if (replay.messages !== currentModelMessages) {
                     console.log(`[ACP] Bounded the history replay: ${replay.omittedMessages} oldest messages left out, ${replay.clippedParts} parts clipped`);
                     turnMessages = replay.messages;
+                }
+                const acpSession = provider?.id ? acpSessionManager.getSession(threadId, provider.id) : undefined;
+                if (acpSession) {
+                    setAcpPendingNotices(acpSession.provider.languageModel(), extractTrailingAcpNotices(turn.messages));
                 }
             }
             const activeFastMode = resolveCurrentFastMode();

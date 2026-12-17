@@ -108,6 +108,16 @@ const (
 	MethodElicitationComplete = "elicitation/complete"
 )
 
+// PendingNotice is an out-of-band notice inserted into a thread while its
+// ACP session was idle (such as a pn-* Herdr/background completion report or
+// an intervening thread notice). A fresh session already receives it in the
+// full history replay; a reused or resumed session prepends any unseen
+// notices in chronological order before the trailing user turn.
+type PendingNotice struct {
+	ID   string
+	Text string
+}
+
 // Model is ACPLanguageModel, a provider.LanguageModel backed by an ACP
 // agent process. Safe for concurrent use; setup (connect + session) is
 // serialized.
@@ -149,6 +159,8 @@ type Model struct {
 	inflightSessionID string
 	inflightDone      chan struct{}
 	inflight          bool
+	pendingNotices    []PendingNotice
+	deliveredNotices  map[string]map[string]bool
 
 	stream streamState
 	debug  debugLog
@@ -239,6 +251,63 @@ func (m *Model) SetCurrentModelID(id string) { m.mu.Lock(); m.currentModelID = i
 
 // IsFreshSession reports whether the next prompt sends the whole history.
 func (m *Model) IsFreshSession() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.isFresh }
+
+// SetPendingNotices queues out-of-band thread notices (e.g. pn-* background
+// completion reports) for the next prompt call on this model. They are
+// injected only when the session is reused or resumed (!isFresh) and have not
+// already been delivered to that sessionID.
+func (m *Model) SetPendingNotices(notices []PendingNotice) {
+	m.mu.Lock()
+	if len(notices) == 0 {
+		m.pendingNotices = nil
+	} else {
+		m.pendingNotices = append([]PendingNotice(nil), notices...)
+	}
+	m.mu.Unlock()
+}
+
+// takePendingNoticesLocked consumes m.pendingNotices for sessionID (m.mu held).
+// On a fresh session, full history replay already carries every notice, so IDs
+// are recorded as delivered without prepending duplicate blocks. On a reused
+// or resumed session, unseen notices are returned as ACP text blocks to
+// prepend before the trailing user turn.
+func (m *Model) takePendingNoticesLocked(sessionID string, isFresh bool) []any {
+	notices := m.pendingNotices
+	m.pendingNotices = nil
+	if len(notices) == 0 {
+		return nil
+	}
+	if m.deliveredNotices == nil {
+		m.deliveredNotices = map[string]map[string]bool{}
+	}
+	seen := m.deliveredNotices[sessionID]
+	if isFresh || seen == nil {
+		seen = map[string]bool{}
+		m.deliveredNotices[sessionID] = seen
+	}
+	if isFresh {
+		for _, n := range notices {
+			if n.ID != "" {
+				seen[n.ID] = true
+			}
+		}
+		return nil
+	}
+	var blocks []any
+	for _, n := range notices {
+		if n.Text == "" {
+			continue
+		}
+		if n.ID != "" {
+			if seen[n.ID] {
+				continue
+			}
+			seen[n.ID] = true
+		}
+		blocks = append(blocks, jsjson.Obj("type", "text", "text", n.Text))
+	}
+	return blocks
+}
 
 // Connection is the live connection (nil when not connected).
 func (m *Model) Connection() *ClientSideConnection { m.mu.Lock(); defer m.mu.Unlock(); return m.conn }
@@ -905,6 +974,7 @@ func (m *Model) ForceCleanup() {
 	m.conn, m.client = nil, nil
 	m.sessionID, m.sessionResponse = "", nil
 	m.sysChannel, m.appliedSystem, m.sessionMCP = "", appliedSystem{}, nil
+	m.pendingNotices, m.deliveredNotices = nil, nil
 	m.mu.Unlock()
 	if proxy != nil {
 		proxy.Stop()
@@ -1025,8 +1095,12 @@ func (m *Model) DoStream(ctx context.Context, opts provider.CallOptions) (*provi
 		prompt = rest
 	}
 	m.mu.Lock()
-	content := ConvertMessagesToACP(prompt, m.isFresh)
+	isFresh := m.isFresh
+	content := ConvertMessagesToACP(prompt, isFresh)
 	m.isFresh = false
+	if extra := m.takePendingNoticesLocked(m.sessionID, isFresh); len(extra) > 0 {
+		content = append(extra, content...)
+	}
 	conn, sessionID := m.conn, m.sessionID
 	m.mu.Unlock()
 
@@ -1134,8 +1208,12 @@ func (m *Model) DoGenerate(ctx context.Context, opts provider.CallOptions) (*pro
 		return nil, err
 	}
 	m.mu.Lock()
-	content := ConvertMessagesToACP(opts.Prompt, m.isFresh)
+	isFresh := m.isFresh
+	content := ConvertMessagesToACP(opts.Prompt, isFresh)
 	m.isFresh = false
+	if extra := m.takePendingNoticesLocked(m.sessionID, isFresh); len(extra) > 0 {
+		content = append(extra, content...)
+	}
 	conn, sessionID := m.conn, m.sessionID
 	m.mu.Unlock()
 	col := &collector{toolResults: map[string]any{}}

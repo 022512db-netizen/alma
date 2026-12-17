@@ -77,12 +77,25 @@ interface SessionState {
     applied?: { text: string; at: number };
 }
 
+export interface AcpPendingNotice {
+    id: string;
+    text: string;
+}
+
+export const ACP_BACKGROUND_NOTICE_PREFIX = '[Background update posted in this thread while idle — not typed by the user]';
+
+const ACP_THREAD_NOTICE_PREFIX = '[Thread notice — posted by an outside process with `alma thread notify`, not typed by the user]';
+
 interface State {
     /** How initialize said the agent takes it (null: none, or not seen). */
     channel: SystemPromptChannel | null;
     canResume: boolean;
     /** The system prompt of the doStream about to call prompt(). */
     pending: string | null;
+    /** Out-of-band notices (e.g. pn-* completion reports) to inject on reused sessions only. */
+    pendingNotices: AcpPendingNotice[];
+    /** Per-session set of notice IDs already delivered (via fresh replay or reused injection). */
+    deliveredNotices: Map<string, Set<string>>;
     sessions: Map<string, SessionState>;
     /** Sessions that have had a prompt (the provider's inline "System:" goes with the first only). */
     prompted: Set<string>;
@@ -222,14 +235,36 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
             // Taken now: the provider calls prompt() inside its doStream.
             const text = state.pending;
             state.pending = null;
+            const notices = state.pendingNotices;
+            state.pendingNotices = [];
             const sessionId = params?.sessionId;
             if (typeof sessionId !== 'string') return prompt(params);
             const first = !state.prompted.has(sessionId);
             state.prompted.add(sessionId);
-            if (!text) return prompt(params);
+            const extraBlocks: Array<{ type: 'text'; text: string }> = [];
+            if (notices.length > 0) {
+                let seen = state.deliveredNotices.get(sessionId);
+                if (first || !seen) {
+                    seen = new Set();
+                    state.deliveredNotices.set(sessionId, seen);
+                }
+                if (first) {
+                    // Fresh session replays full history (which already includes these notices).
+                    for (const n of notices) if (n.id) seen.add(n.id);
+                } else {
+                    for (const n of notices) {
+                        if (!n.text) continue;
+                        if (n.id && seen.has(n.id)) continue;
+                        if (n.id) seen.add(n.id);
+                        extraBlocks.push({ type: 'text', text: n.text });
+                    }
+                }
+            }
+            const withNotices = extraBlocks.length > 0 ? { ...params, prompt: [...extraBlocks, ...(params.prompt ?? [])] } : params;
+            if (!text) return prompt(withNotices);
             // Not handed over: the first prompt carries it inline, as the provider's does.
             return ensureApplied(c, state, sessionId, text).then(held =>
-                prompt(held || !first ? params : { ...params, prompt: [{ type: 'text', text: `System: ${text} ` }, ...(params.prompt ?? [])] })
+                prompt(held || !first ? withNotices : { ...withNotices, prompt: [{ type: 'text', text: `System: ${text} ` }, ...(withNotices.prompt ?? [])] })
             );
         };
     }
@@ -271,6 +306,8 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
         channel: null,
         canResume: false,
         pending: null,
+        pendingNotices: [],
+        deliveredNotices: new Map(),
         sessions: new Map(),
         prompted: new Set(),
         now: options.now ?? Date.now,
@@ -293,6 +330,7 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
                 state.canResume = false;
                 state.sessions.clear();
                 state.prompted.clear();
+                state.deliveredNotices.clear();
             }
             connection = value;
             if (value) patchConnection(value, state);
@@ -316,6 +354,51 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
         }
     };
     return true;
+}
+
+/**
+ * Queue out-of-band notices (e.g. pn-* completion reports) for the next prompt
+ * call on an ACP model. Only unseen notices on a reused session are prepended.
+ */
+export function setAcpPendingNotices(model: unknown, notices: AcpPendingNotice[]): void {
+    const state = stateOf(model);
+    if (!state) return;
+    state.pendingNotices = notices.length > 0 ? [...notices] : [];
+}
+
+/**
+ * Extract contiguous out-of-band notices (pn-* personal/herdr reports and
+ * thread notices) sitting immediately before the trailing user turn so a
+ * reused Node ACP session (which only sends the single latest user message)
+ * receives them in chronological order (Discord: lantian_x).
+ */
+export function extractTrailingAcpNotices(
+    messages: ReadonlyArray<{ id?: string; role?: string; parts?: ReadonlyArray<{ type?: string; text?: unknown }>; metadata?: unknown }>
+): AcpPendingNotice[] {
+    let i = messages.length - 1;
+    while (i >= 0 && messages[i]?.role === 'user') i--;
+    if (i < 0) return [];
+    const rev: AcpPendingNotice[] = [];
+    for (; i >= 0; i--) {
+        const m = messages[i];
+        if (!m || m.role !== 'assistant') break;
+        const meta = isRec(m.metadata) ? m.metadata : undefined;
+        const id = typeof m.id === 'string' ? m.id : '';
+        const isPersonal = meta?.personal != null || id.startsWith('pn-');
+        const isThreadNotice = meta?.threadNotice === true;
+        if (!isPersonal && !isThreadNotice) break;
+        if (meta?.personalDuplicateOf) continue;
+        if (isThreadNotice && !isPersonal && meta?.noContext === true) continue;
+        const text = (m.parts ?? [])
+            .map(p => (p?.type === 'text' && typeof p.text === 'string' && p.text.trim() ? p.text : ''))
+            .filter(Boolean)
+            .join('\n\n');
+        if (!text) continue;
+        const prefix = isThreadNotice && !isPersonal ? ACP_THREAD_NOTICE_PREFIX : ACP_BACKGROUND_NOTICE_PREFIX;
+        rev.push({ id, text: `${prefix}\n\n${text}` });
+    }
+    rev.reverse();
+    return rev;
 }
 
 /** For tests: what the model knows of a session's system prompt. */
