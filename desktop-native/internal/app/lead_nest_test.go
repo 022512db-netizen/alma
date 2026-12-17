@@ -146,11 +146,25 @@ func TestLeadNestParentsNoLoop(t *testing.T) {
 	if _, self := p["b"]; self && p["b"] == "b" {
 		t.Fatal("a lead under itself")
 	}
-	// An open lead's archived thread leaves it.
-	h.refs["alma:a"] = &leadRef{ref: "alma:a", links: &api.LeadLinks{Lead: &api.LeadInfo{Ref: "alma:a"}, Children: []api.LeadChild{{Ref: "alma:b", Archived: true}}}}
+	// Archiving a child in the Lead panel keeps it nested under its lead
+	// rather than detaching it to the top of the sidebar (Discord: bastijr).
+	h.all = map[string]api.LeadSummary{
+		"alma:l1": {Ref: "alma:l1", Children: []string{"alma:c1"}},
+	}
+	h.refs["alma:l1"] = &leadRef{
+		ref: "alma:l1",
+		links: &api.LeadLinks{
+			Lead: &api.LeadInfo{Ref: "alma:l1"},
+			Children: []api.LeadChild{
+				{Ref: "alma:c1", Archived: true},
+				{Ref: "alma:c2", Archived: true},
+			},
+		},
+	}
 	h.allVer++
-	if p := a.leadNestParents(h); p["b"] == "a" {
-		t.Fatalf("archived thread still under its lead: %v", p)
+	p = a.leadNestParents(h)
+	if p["c1"] != "l1" || p["c2"] != "l1" {
+		t.Fatalf("archived children detached from lead: %v", p)
 	}
 }
 

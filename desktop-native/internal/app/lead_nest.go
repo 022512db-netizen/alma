@@ -70,14 +70,7 @@ func (a *App) leadNestParents(h *leadHub) map[string]string {
 			continue
 		}
 		for _, ch := range r.links.Children {
-			cid, ok := strings.CutPrefix(ch.Ref, "alma:")
-			switch {
-			case !ok:
-			case ch.Archived:
-				if n.parent[cid] == lid {
-					delete(n.parent, cid)
-				}
-			default:
+			if cid, ok := strings.CutPrefix(ch.Ref, "alma:"); ok {
 				set(lid, cid)
 			}
 		}
