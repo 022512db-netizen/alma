@@ -140,6 +140,12 @@ func (s *surface) setMarkedText(text string, selected, replacement nsRange) {
 }
 
 func (s *surface) insertText(text string, replacement nsRange) {
+	if s.keyDownCtrl && text != "" {
+		text = typedChars(text)
+		if text == "" && replacement.Location == nsNotFound && !s.hasMarkedText() {
+			return
+		}
+	}
 	if c := s.input.Client; c != nil {
 		c.ReplaceText(clientRange(replacement), text)
 		return

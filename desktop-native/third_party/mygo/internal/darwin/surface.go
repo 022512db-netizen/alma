@@ -165,10 +165,11 @@ type surface struct {
 
 	// input is the state of the text input with the keyboard; marked is
 	// the input method's composition and markedSel its selection in it.
-	input     platform.TextInputState
-	marked    string
-	markedSel nsRange
-	keyDown   bool // in interpretKeyEvents: text typed with the key
+	input       platform.TextInputState
+	marked      string
+	markedSel   nsRange
+	keyDown     bool // in interpretKeyEvents: text typed with the key
+	keyDownCtrl bool // in interpretKeyEvents with ModCtrl held
 
 	// Accessibility: whether the content describes its frames, the last
 	// tree, the elements of its nodes and those at the top (an NSArray).
@@ -1067,7 +1068,9 @@ func registerSurfaceClass() {
 			}
 			mods := eventMods(ev)
 			text := s.input.Active && mods&(platform.ModSuper|platform.ModCtrl) == 0
-			ime := text && !s.input.NoInputMethod
+			// Forward Ctrl chords (without Cmd) to interpretKeyEvents: so IMEs
+			// like Squirrel/Rime (Ctrl+` / Ctrl+Shift+`) receive their hotkeys.
+			ime := s.input.Active && !s.input.NoInputMethod && mods&platform.ModSuper == 0
 			// A key typed while the input method composes is the input
 			// method's alone, as Enter choosing a candidate or Escape
 			// giving the composition up, as GTK's and IMM32's filtering
@@ -1079,7 +1082,9 @@ func registerSurfaceClass() {
 			// they answer with insertText: or setMarkedText:.
 			if ime {
 				s.keyDown = true
+				s.keyDownCtrl = mods&platform.ModCtrl != 0
 				send(self, "interpretKeyEvents:", uintptr(nsArray(ev)))
+				s.keyDownCtrl = false
 				s.keyDown = false
 			} else if text {
 				// Input methods off: the key types the characters of the
