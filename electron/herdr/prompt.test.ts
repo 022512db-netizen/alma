@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { commandNotFound, looksLikeShellPrompt, permissionPrompt, shellQuestion, trustPrompt } from './prompt';
+import { argConflict, commandNotFound, looksLikeShellPrompt, permissionPrompt, shellQuestion, trustPrompt } from './prompt';
 
 const screen = [
     '╭──────────────────────────────────────────────╮',
@@ -93,6 +93,18 @@ describe('a new shell', () => {
         // Another command missing, or the agent itself saying "not found" about something else.
         expect(commandNotFound('zsh: command not found: pip\n% ', 'pi')).toEqual([]);
         expect(commandNotFound('% pi\n pi v1.8.0\n Warning: No models available', 'pi')).toEqual([]);
+    });
+
+    it('detects mutually exclusive CLI flag errors, including wrapped lines', () => {
+        expect(
+            argConflict(
+                "me@box:~$ codex --dangerously-bypass-approvals-and-sandbox\nerror: the argument '--ask-for-approval <APPROVAL_POLICY>' cannot be used with '--dangerously-bypass-approvals-and-sandbox'\nme@box:~$ ",
+            ),
+        ).toEqual(["error: the argument '--ask-for-approval <APPROVAL_POLICY>' cannot be used with '--dangerously-bypass-approvals-and-sandbox'"]);
+        expect(
+            argConflict("error: the argument '--ask-for-approval <APPROVAL_POLICY>' cannot be used with\n  '--dangerously-bypass-approvals-and-sandbox'\n\nUsage: codex"),
+        ).toEqual(["error: the argument '--ask-for-approval <APPROVAL_POLICY>' cannot be used with '--dangerously-bypass-approvals-and-sandbox'"]);
+        expect(argConflict('% codex\nWelcome to Codex')).toEqual([]);
     });
 
     it('asks a yes/no question its startup waits on', () => {

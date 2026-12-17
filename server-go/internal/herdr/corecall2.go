@@ -675,6 +675,7 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	// What the screen said before: a "command not found" already there is an older one.
 	before, _ := s.screenText(pane)
 	missingBefore := len(CommandNotFound(before, kind))
+	conflictsBefore := len(ArgConflict(before))
 	words := make([]string, 0, len(args)+1)
 	for _, w := range append([]string{kind}, args...) {
 		words = append(words, shellQuote(w))
@@ -726,6 +727,9 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 				screen, _ := s.screenText(pane)
 				if missing := CommandNotFound(screen, kind); len(missing) > missingBefore {
 					return nil, &RPCError{Code: "agent_not_found", Message: kind + " isn't installed there: " + missing[len(missing)-1]}
+				}
+				if conflicts := ArgConflict(screen); len(conflicts) > conflictsBefore {
+					return nil, &RPCError{Code: "invalid_args", Message: kind + " rejected launch arguments (check your shell alias or wrapper): " + conflicts[len(conflicts)-1]}
 				}
 			}
 			continue

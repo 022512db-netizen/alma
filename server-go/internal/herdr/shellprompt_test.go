@@ -34,6 +34,27 @@ func TestCommandNotFound(t *testing.T) {
 	}
 }
 
+func TestArgConflict(t *testing.T) {
+	for _, c := range []struct {
+		screen string
+		want   []string
+	}{
+		{
+			"me@box:~$ codex --dangerously-bypass-approvals-and-sandbox\nerror: the argument '--ask-for-approval <APPROVAL_POLICY>' cannot be used with '--dangerously-bypass-approvals-and-sandbox'\nme@box:~$ ",
+			[]string{"error: the argument '--ask-for-approval <APPROVAL_POLICY>' cannot be used with '--dangerously-bypass-approvals-and-sandbox'"},
+		},
+		{
+			"error: the argument '--ask-for-approval <APPROVAL_POLICY>' cannot be used with\n  '--dangerously-bypass-approvals-and-sandbox'\n\nUsage: codex",
+			[]string{"error: the argument '--ask-for-approval <APPROVAL_POLICY>' cannot be used with '--dangerously-bypass-approvals-and-sandbox'"},
+		},
+		{"% codex\nWelcome to Codex", []string{}},
+	} {
+		if got := ArgConflict(c.screen); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("ArgConflict(%q) = %q, want %q", c.screen, got, c.want)
+		}
+	}
+}
+
 func TestShellQuestion(t *testing.T) {
 	for screen, want := range map[string]string{
 		"Last login: Mon Nov  9\n[oh-my-zsh] Would you like to update? [Y/n] \n\n": "[oh-my-zsh] Would you like to update? [Y/n]",

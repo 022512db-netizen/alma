@@ -78,6 +78,36 @@ func CommandNotFound(screen, command string) []string {
 	return out
 }
 
+var argConflictRE = regexp.MustCompile(`^error:` + jsS + `+the argument` + jsS + `+.+\bcannot be used with\b`)
+
+// ArgConflict returns lines where a CLI (such as codex via clap) rejected
+// mutually exclusive launch flags, joining the immediately following non-empty
+// line when an 80-column PTY wraps after "with".
+func ArgConflict(screen string) []string {
+	lines := lineBreak.Split(screen, -1)
+	out := []string{}
+	for i := 0; i < len(lines); i++ {
+		r := jsTrim(lines[i])
+		if r == "" {
+			continue
+		}
+		low := asciiLower(r)
+		if !argConflictRE.MatchString(low) {
+			continue
+		}
+		if strings.HasSuffix(low, "with") {
+			for j := i + 1; j < len(lines); j++ {
+				if next := jsTrim(lines[j]); next != "" {
+					r += " " + next
+					break
+				}
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // LooksLikeShellPrompt is looksLikeShellPrompt: whether the bottom line
 // ends like a shell's prompt (`%`, `$`, `❯`, `➜ dir`…).
 func LooksLikeShellPrompt(screen string) bool {

@@ -25,7 +25,7 @@ import {
     type HerdrAppLayout,
 } from './core-snapshot';
 import { renderRepaintScreen } from './core-screen';
-import { commandNotFound, looksLikeShellPrompt, shellQuestion } from './prompt';
+import { argConflict, commandNotFound, looksLikeShellPrompt, shellQuestion } from './prompt';
 import {
     isPiAgent,
     ompActivatedIn,
@@ -2724,7 +2724,9 @@ export class HerdrCoreSource {
             }
         }
         // What the screen said before: a "command not found" already there is an older one.
-        const missingBefore = commandNotFound((await this.screenText(pane)) ?? '', kind).length;
+        const before = (await this.screenText(pane)) ?? '';
+        const missingBefore = commandNotFound(before, kind).length;
+        const conflictsBefore = argConflict(before).length;
         await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
         if (supportsPermissionMode(kind)) {
             let startedMode: HerdrObservedPermissionMode | undefined =
@@ -2746,8 +2748,11 @@ export class HerdrCoreSource {
                 // The shell has no such command (an agent this computer has, asked
                 // for on another machine): say so now, in its words, not in 30 s.
                 if (round % 4 === 0) {
-                    const missing = commandNotFound((await this.screenText(pane)) ?? '', kind);
+                    const screen = (await this.screenText(pane)) ?? '';
+                    const missing = commandNotFound(screen, kind);
                     if (missing.length > missingBefore) throw new HerdrRpcError('agent_not_found', `${kind} isn't installed there: ${missing[missing.length - 1]}`);
+                    const conflicts = argConflict(screen);
+                    if (conflicts.length > conflictsBefore) throw new HerdrRpcError('invalid_args', `${kind} rejected launch arguments (check your shell alias or wrapper): ${conflicts[conflicts.length - 1]}`);
                 }
                 continue;
             }

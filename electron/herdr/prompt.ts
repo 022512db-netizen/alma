@@ -117,6 +117,33 @@ export function commandNotFound(screen: string, command: string): string[] {
         .filter(r => r && said.some(re => re.test(r)));
 }
 
+const ARG_CONFLICT_RE = /^error:\s+the argument\s+.+\bcannot be used with\b/i;
+
+/**
+ * Lines where a CLI (such as codex via clap) rejected mutually exclusive launch
+ * flags, joining the immediately following non-empty line when an 80-column PTY
+ * wraps right after "with".
+ */
+export function argConflict(screen: string): string[] {
+    const lines = screen.split(/\r?\n/);
+    const out: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+        let r = lines[i].trim();
+        if (!r || !ARG_CONFLICT_RE.test(r)) continue;
+        if (r.toLowerCase().endsWith('with')) {
+            for (let j = i + 1; j < lines.length; j++) {
+                const next = lines[j].trim();
+                if (next) {
+                    r += ' ' + next;
+                    break;
+                }
+            }
+        }
+        out.push(r);
+    }
+    return out;
+}
+
 /** Whether the bottom line ends like a shell's prompt (`%`, `$`, `❯`, `➜ dir`…). */
 export function looksLikeShellPrompt(screen: string): boolean {
     const line = lastLine(screen).trim();
