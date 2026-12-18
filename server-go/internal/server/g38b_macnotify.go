@@ -128,6 +128,10 @@ func (s *Server) onDesktopNotifyBatch(b macnotify.Batch) {
 	if a == nil {
 		return
 	}
+	r := a.Settings().Routing
+	if b = macnotify.FilterBatch(b, r.IgnoreFrom, r.OnlyFrom); len(b.Items) == 0 {
+		return
+	}
 	subject, text, key := macnotify.BatchText(b)
 	go func() {
 		bctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)

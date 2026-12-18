@@ -42,7 +42,10 @@ type Settings struct {
 type Routing struct {
 	Email, Telegram, Notifications bool
 	MutedApps                      []string
-	AutoHandle                     bool
+	// IgnoreFrom and OnlyFrom are groups or people (part of a name) kept out
+	// of triage, and, when OnlyFrom has entries, the only ones let in.
+	IgnoreFrom, OnlyFrom []string
+	AutoHandle           bool
 }
 
 func defaultPermissions() map[string]string {
@@ -55,7 +58,7 @@ func DefaultSettings() Settings {
 	ack := "👀"
 	return Settings{
 		ReportResults: true, Proactive: true, Permissions: defaultPermissions(), DailyBudgetUsd: &b,
-		Routing:     Routing{Email: true, Telegram: true, MutedApps: []string{}, AutoHandle: true},
+		Routing:     Routing{Email: true, Telegram: true, MutedApps: []string{}, IgnoreFrom: []string{}, OnlyFrom: []string{}, AutoHandle: true},
 		AckReaction: &ack,
 	}
 }
@@ -89,6 +92,8 @@ func (s Settings) JS() *jsonx.Object {
 		apps[i] = a
 	}
 	r.Set("mutedApps", apps)
+	r.Set("ignoreFrom", strList(s.Routing.IgnoreFrom))
+	r.Set("onlyFrom", strList(s.Routing.OnlyFrom))
 	r.Set("autoHandle", s.Routing.AutoHandle)
 	o.Set("routing", r)
 	if s.AckReaction == nil {
@@ -97,6 +102,41 @@ func (s Settings) JS() *jsonx.Object {
 		o.Set("ackReaction", *s.AckReaction)
 	}
 	return o
+}
+
+func strList(ss []string) []any {
+	out := make([]any, len(ss))
+	for i, x := range ss {
+		out[i] = x
+	}
+	return out
+}
+
+// nameList is nameList: names, trimmed, each once (any case), at most 100.
+func nameList(v any, _ bool) []string {
+	out := []string{}
+	arr, ok := v.([]any)
+	if !ok {
+		return out
+	}
+	seen := map[string]bool{}
+	for _, x := range arr {
+		s, ok := x.(string)
+		if !ok {
+			continue
+		}
+		s = jsonx.TrimJS(s)
+		k := strings.ToLower(s)
+		if s == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, s)
+	}
+	if len(out) > 100 {
+		out = out[:100]
+	}
+	return out
 }
 
 func field(v any, k string) (any, bool) {
@@ -147,6 +187,8 @@ func NormalizeSettings(raw any) Settings {
 		Notifications: boolField(routing, "notifications", d.Routing.Notifications),
 		AutoHandle:    boolField(routing, "autoHandle", d.Routing.AutoHandle),
 		MutedApps:     []string{},
+		IgnoreFrom:    nameList(field(routing, "ignoreFrom")),
+		OnlyFrom:      nameList(field(routing, "onlyFrom")),
 	}
 	if apps, _ := field(routing, "mutedApps"); apps != nil {
 		if arr, ok := apps.([]any); ok {

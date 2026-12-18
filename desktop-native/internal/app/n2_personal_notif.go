@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -42,8 +43,14 @@ func n2Routing(r api.D6Routing, patch func(m map[string]any)) map[string]any {
 	if muted == nil {
 		muted = []string{}
 	}
+	list := func(x []string) []string {
+		if x == nil {
+			return []string{}
+		}
+		return x
+	}
 	m := map[string]any{"email": r.Email, "autoHandle": r.AutoHandle, "telegram": r.Telegram,
-		"notifications": r.Notifications, "mutedApps": muted}
+		"notifications": r.Notifications, "mutedApps": muted, "ignoreFrom": list(r.IgnoreFrom), "onlyFrom": list(r.OnlyFrom)}
 	patch(m)
 	return map[string]any{"routing": m}
 }
@@ -177,6 +184,8 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 			ui.Text(c, T("settings.personal.notificationsError", "Alma couldn’t read notifications. It will keep trying.")).
 				FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
 		}
+		a.n2NameField(c, p, st, r, "ignoreFrom", r.IgnoreFrom, T("settings.personal.notificationIgnoreFrom", "Ignore groups or people"))
+		a.n2NameField(c, p, st, r, "onlyFrom", r.OnlyFrom, T("settings.personal.notificationOnlyFrom", "Only these groups or people"))
 		apps := n2NotifApps(notif, r.MutedApps)
 		if len(apps) == 0 {
 			return
@@ -208,5 +217,60 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 				})
 			}
 		})
+	})
+}
+
+// n2NameDraft is one name filter's text while it is edited: it follows the
+// saved list until focused, and saves when focus leaves (or on Enter).
+type n2NameDraft struct {
+	text, synced string
+	seen, focus  bool
+	bind         int
+}
+
+// n2SplitNames is the typed text as names: split on commas (either width),
+// semicolons and new lines, trimmed, blanks dropped.
+func n2SplitNames(s string) []string {
+	out := []string{}
+	for _, x := range strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(",，;；、\n", r) }) {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// n2NameField is a label and a field of names (part of a group's or a
+// person's name, comma separated) that notification routing filters by
+// (Discord: tangcuyu: Feishu groups that should not start work).
+func (a *App) n2NameField(c *ui.Context, p *theme.Palette, st *d6State, r api.D6Routing, key string, saved []string, label string) {
+	if st.nameFields == nil {
+		st.nameFields = map[string]*n2NameDraft{}
+	}
+	d := st.nameFields[key]
+	if d == nil {
+		d = &n2NameDraft{}
+		st.nameFields[key] = d
+	}
+	joined := strings.Join(saved, ", ")
+	if !d.focus && (!d.seen || joined != d.synced) {
+		d.text, d.synced, d.seen = joined, joined, true
+	}
+	ui.Row(c.Key("n2-names-"+key)).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
+		d6Sm(c, p, label).Grow(1).Basis(0).MinWidth(0)
+		in := g3ShellInput(c.Key("in"), p, &d.text, i18n.T("settings.personal.notificationNamesPlaceholder", "Names, comma separated")).
+			Width(240).Shrink(1).MinWidth(140).FocusBind(&d.bind, 1)
+		focused := in.Focused()
+		if in.Submitted() {
+			d.bind = 0
+		}
+		if d.focus && !focused {
+			names := n2SplitNames(d.text)
+			if strings.Join(names, ", ") != joined {
+				a.d6Save(st, n2Routing(r, func(m map[string]any) { m[key] = names }))
+			}
+			d.text = strings.Join(names, ", ")
+		}
+		d.focus = focused
 	})
 }

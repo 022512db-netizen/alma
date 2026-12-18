@@ -8,6 +8,7 @@ import {
     batchByApp,
     batchText,
     decodeRecord,
+    filterBatch,
     isSkippedApp,
     MacNotificationWatcher,
     parseBinaryPlist,
@@ -353,5 +354,34 @@ describe('MacNotificationWatcher', () => {
         });
         w.poll();
         expect(w.status).toBe('unsupported');
+    });
+});
+
+describe('filterBatch', () => {
+    const n = (recId: number, title: string, body?: string, subtitle?: string): MacNotification => ({ recId, bundleId: 'feishu', app: 'Feishu', title, body, subtitle });
+    const b: NotificationBatch = {
+        bundleId: 'feishu',
+        app: 'Feishu',
+        items: [n(1, '项目周会群', '张三: 下午三点开会'), n(2, '李四', '在吗'), n(3, '闲聊群', 'Boss：今晚上线'), n(4, 'Other', 'hi', 'Release Team')],
+    };
+    const ids = (x: NotificationBatch) => x.items.map(i => i.recId);
+
+    it('keeps everything when no rule is set', () => {
+        expect(filterBatch(b, [], [])).toBe(b);
+        expect(filterBatch(b, ['  '], [''])).toBe(b);
+    });
+
+    it('drops a group or person by part of its name, any case', () => {
+        expect(ids(filterBatch(b, ['闲聊'], []))).toEqual([1, 2, 4]);
+        expect(ids(filterBatch(b, ['张三', 'release'], []))).toEqual([2, 3]);
+    });
+
+    it('keeps only the listed ones, and an ignored one stays out', () => {
+        expect(ids(filterBatch(b, [], ['boss', '李四']))).toEqual([2, 3]);
+        expect(ids(filterBatch(b, ['闲聊群'], ['boss', '李四']))).toEqual([2]);
+    });
+
+    it('reads a sender only at the start of the body', () => {
+        expect(ids(filterBatch({ ...b, items: [n(5, 'Chat', '会议: 张三 也来')] }, ['张三'], []))).toEqual([5]);
     });
 });

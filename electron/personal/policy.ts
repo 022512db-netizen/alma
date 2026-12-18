@@ -52,6 +52,10 @@ export interface PersonalSettings {
         notifications: boolean;
         /** Bundle ids whose notifications never reach triage. */
         mutedApps: string[];
+        /** Groups or people (part of a name) whose notifications never reach triage. */
+        ignoreFrom: string[];
+        /** When set, only notifications from these groups or people reach triage. */
+        onlyFrom: string[];
         /** Triage may start work on an inbound message (else it only files/notifies). */
         autoHandle: boolean;
     };
@@ -69,7 +73,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
     proactive: true,
     permissions: { web: 'allow', browser: 'allow', files: 'allow', send: 'ask', spend: 'ask' },
     dailyBudgetUsd: 5,
-    routing: { email: true, telegram: true, notifications: false, mutedApps: [], autoHandle: true },
+    routing: { email: true, telegram: true, notifications: false, mutedApps: [], ignoreFrom: [], onlyFrom: [], autoHandle: true },
     ackReaction: '👀',
 };
 
@@ -83,7 +87,7 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
         threadId?: unknown;
         reportResults?: unknown;
         proactive?: unknown;
-        routing?: { email?: unknown; telegram?: unknown; notifications?: unknown; mutedApps?: unknown; autoHandle?: unknown };
+        routing?: { email?: unknown; telegram?: unknown; notifications?: unknown; mutedApps?: unknown; ignoreFrom?: unknown; onlyFrom?: unknown; autoHandle?: unknown };
         ackReaction?: unknown;
     };
     const d = DEFAULT_PERSONAL_SETTINGS;
@@ -108,10 +112,27 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
             mutedApps: Array.isArray(r.routing?.mutedApps)
                 ? [...new Set(r.routing.mutedApps.filter((x): x is string => typeof x === 'string' && !!x.trim()).map(x => x.trim()))].slice(0, 200)
                 : [...d.routing.mutedApps],
+            ignoreFrom: nameList(r.routing?.ignoreFrom),
+            onlyFrom: nameList(r.routing?.onlyFrom),
             autoHandle: typeof r.routing?.autoHandle === 'boolean' ? r.routing.autoHandle : d.routing.autoHandle,
         },
         ackReaction: normalizeAckReaction(r.ackReaction, d.ackReaction),
     };
+}
+
+/** Names, trimmed, each once (any case), at most 100. */
+function nameList(v: unknown): string[] {
+    if (!Array.isArray(v)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const x of v) {
+        if (typeof x !== 'string') continue;
+        const s = x.trim();
+        if (!s || seen.has(s.toLowerCase())) continue;
+        seen.add(s.toLowerCase());
+        out.push(s);
+    }
+    return out.slice(0, 100);
 }
 
 /** Null or an empty string: off. A missing or malformed value keeps the default. */

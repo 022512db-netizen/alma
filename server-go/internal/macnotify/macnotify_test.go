@@ -610,3 +610,38 @@ func TestSQLiteReader(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestFilterBatch(t *testing.T) {
+	n := func(id int64, title, body, sub string) Notification {
+		return Notification{RecID: id, BundleID: "feishu", App: "Feishu", Title: title, Body: body, Subtitle: sub}
+	}
+	b := Batch{BundleID: "feishu", App: "Feishu", Items: []Notification{
+		n(1, "项目周会群", "张三: 下午三点开会", ""), n(2, "李四", "在吗", ""), n(3, "闲聊群", "Boss：今晚上线", ""), n(4, "Other", "hi", "Release Team"),
+	}}
+	ids := func(x Batch) []int64 {
+		var out []int64
+		for _, i := range x.Items {
+			out = append(out, i.RecID)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		ignore, only []string
+		want         []int64
+	}{
+		{nil, nil, []int64{1, 2, 3, 4}},
+		{[]string{"  "}, []string{""}, []int64{1, 2, 3, 4}},
+		{[]string{"闲聊"}, nil, []int64{1, 2, 4}},
+		{[]string{"张三", "release"}, nil, []int64{2, 3}},
+		{nil, []string{"boss", "李四"}, []int64{2, 3}},
+		{[]string{"闲聊群"}, []string{"boss", "李四"}, []int64{2}},
+	} {
+		if got := ids(FilterBatch(b, c.ignore, c.only)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("ignore %q only %q: %v, want %v", c.ignore, c.only, got, c.want)
+		}
+	}
+	mid := Batch{Items: []Notification{n(5, "Chat", "会议: 张三 也来", "")}}
+	if got := ids(FilterBatch(mid, []string{"张三"}, nil)); !reflect.DeepEqual(got, []int64{5}) {
+		t.Errorf("sender read past the start of the body: %v", got)
+	}
+}

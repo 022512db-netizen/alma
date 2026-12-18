@@ -283,6 +283,35 @@ export function batchText(b: NotificationBatch): { subject?: string; text: strin
     return { subject: `${b.items.length} notifications`, text: b.items.map(n => `- ${line(n)}`).join('\n'), threadKey };
 }
 
+/** The sender at the start of a group message's body ("Name: text"), when it looks like a name. */
+function bodySender(body: string | undefined): string {
+    const m = /^\s*([^:：\n]{1,40})[:：]/.exec(body ?? '');
+    return m ? m[1].trim() : '';
+}
+
+/** A pattern is part of a chat or sender name, any case; blanks never match. */
+export function notificationMatches(n: MacNotification, patterns: readonly string[]): boolean {
+    const names = [n.title, n.subtitle, bodySender(n.body)].map(x => (x ?? '').trim().toLowerCase()).filter(Boolean);
+    return patterns.some(p => {
+        const q = p.trim().toLowerCase();
+        return !!q && names.some(x => x.includes(q));
+    });
+}
+
+/**
+ * The notifications that may reach triage by chat or sender (Settings →
+ * Personal agent → notifications): any matching `ignore` are left out, and
+ * when `only` has entries, so is any matching none of them. A group or a
+ * person is matched by part of its name in the title, subtitle, or the
+ * "Name:" a group message starts with (Discord: tangcuyu, Feishu groups on
+ * Linux).
+ */
+export function filterBatch(b: NotificationBatch, ignore: readonly string[], only: readonly string[]): NotificationBatch {
+    const wanted = only.some(x => x.trim());
+    const items = b.items.filter(n => !notificationMatches(n, ignore) && (!wanted || notificationMatches(n, only)));
+    return items.length === b.items.length ? b : { ...b, items };
+}
+
 // ── the watcher ─────────────────────────────────────────────────────────
 
 /** Rows newer than `afterRecId`, read from a database file. Injected in tests. */

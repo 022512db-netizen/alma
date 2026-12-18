@@ -19,7 +19,7 @@ var personalSettingsShape = obj{
 	"threadId": "string|null", "reportResults": "bool", "proactive": "bool",
 	"permissions":    obj{"web": "string", "browser": "string", "files": "string", "send": "string", "spend": "string"},
 	"dailyBudgetUsd": "number|null",
-	"routing":        obj{"email": "bool", "telegram": "bool", "notifications": "bool", "mutedApps": arr{"string"}, "autoHandle": "bool"},
+	"routing":        obj{"email": "bool", "telegram": "bool", "notifications": "bool", "mutedApps": arr{"string"}, "ignoreFrom": arr{"string"}, "onlyFrom": arr{"string"}, "autoHandle": "bool"},
 	"ackReaction":    "string|null",
 }
 

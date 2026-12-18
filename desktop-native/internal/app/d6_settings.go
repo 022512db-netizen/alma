@@ -42,6 +42,9 @@ type d6State struct {
 	budgetFocus  bool
 	budgetBind   int // FocusBind: 1 while the field has focus; 0 blurs it (Enter)
 
+	// The notification name filters' drafts (n2_personal_notif.go).
+	nameFields map[string]*n2NameDraft
+
 	deciding string // the approval id being decided
 
 	// The runs list's filter (Discord DM: Been): quiet hides the runs that

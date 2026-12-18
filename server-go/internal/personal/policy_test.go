@@ -19,13 +19,13 @@ func parse(t *testing.T, s string) any {
 }
 
 func TestNormalizeSettings(t *testing.T) {
-	if got := jsonx.MarshalString(NormalizeSettings(nil).JS()); got != `{"threadId":null,"reportResults":true,"proactive":true,"permissions":{"web":"allow","browser":"allow","files":"allow","send":"ask","spend":"ask"},"dailyBudgetUsd":5,"routing":{"email":true,"telegram":true,"notifications":false,"mutedApps":[],"autoHandle":true},"ackReaction":"👀"}` {
+	if got := jsonx.MarshalString(NormalizeSettings(nil).JS()); got != `{"threadId":null,"reportResults":true,"proactive":true,"permissions":{"web":"allow","browser":"allow","files":"allow","send":"ask","spend":"ask"},"dailyBudgetUsd":5,"routing":{"email":true,"telegram":true,"notifications":false,"mutedApps":[],"ignoreFrom":[],"onlyFrom":[],"autoHandle":true},"ackReaction":"👀"}` {
 		t.Fatalf("defaults: %s", got)
 	}
 	s := NormalizeSettings(parse(t, `{"threadId":"t1","proactive":false,"permissions":{"send":"never","web":"bogus"},"dailyBudgetUsd":null,
-		"routing":{"mutedApps":[" a ","a","",3,"b"],"email":"yes"},"ackReaction":"  "}`))
+		"routing":{"mutedApps":[" a ","a","",3,"b"],"ignoreFrom":[" 群A ","群a","",7],"onlyFrom":"Bob","email":"yes"},"ackReaction":"  "}`))
 	got := jsonx.MarshalString(s.JS())
-	want := `{"threadId":"t1","reportResults":true,"proactive":false,"permissions":{"web":"allow","browser":"allow","files":"allow","send":"never","spend":"ask"},"dailyBudgetUsd":null,"routing":{"email":true,"telegram":true,"notifications":false,"mutedApps":["a","b"],"autoHandle":true},"ackReaction":null}`
+	want := `{"threadId":"t1","reportResults":true,"proactive":false,"permissions":{"web":"allow","browser":"allow","files":"allow","send":"never","spend":"ask"},"dailyBudgetUsd":null,"routing":{"email":true,"telegram":true,"notifications":false,"mutedApps":["a","b"],"ignoreFrom":["群A"],"onlyFrom":[],"autoHandle":true},"ackReaction":null}`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

@@ -811,7 +811,7 @@ import { createIdempotencyMiddleware } from './idempotent-requests';
 import { GoMobileRelayLink } from './go-mobile-relay';
 import { GoTeamLink } from './go-team';
 import { normalizeReplyTo } from '../shared/lib/messageReply';
-import { MacNotificationWatcher, batchText, sqliteRecordReader } from './personal/macNotifications';
+import { MacNotificationWatcher, batchText, filterBatch, sqliteRecordReader } from './personal/macNotifications';
 import type { TelegramExternalMessage } from './channels/telegram-bot';
 import Database from 'better-sqlite3';
 import { deliverTelegramCronResult } from './services/cronDelivery';
@@ -44551,7 +44551,10 @@ ${result.logs}
             reader: sqliteRecordReader(file => new Database(file, { fileMustExist: true })),
             onStatus: publish,
             onSeen: publish,
-            onBatch: batch => {
+            onBatch: all => {
+                const { ignoreFrom, onlyFrom } = agent.settings().routing;
+                const batch = filterBatch(all, ignoreFrom, onlyFrom);
+                if (batch.items.length === 0) return;
                 const { subject, text, threadKey } = batchText(batch);
                 agent
                     .onNotifications({ bundleId: batch.bundleId, app: batch.app, subject, text, threadKey })

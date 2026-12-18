@@ -25,6 +25,10 @@ type D6Routing struct {
 	Telegram      bool     `json:"telegram"`
 	Notifications bool     `json:"notifications"`
 	MutedApps     []string `json:"mutedApps"`
+	// Groups or people (part of a name) kept out of triage, and, when
+	// OnlyFrom has entries, the only ones let in (Discord: tangcuyu).
+	IgnoreFrom []string `json:"ignoreFrom"`
+	OnlyFrom   []string `json:"onlyFrom"`
 }
 
 // D6PersonalSettings is PersonalSettings.

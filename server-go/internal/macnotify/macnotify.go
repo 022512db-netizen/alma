@@ -197,6 +197,69 @@ func BatchByApp(items []Notification, perApp int) []Batch {
 	return out
 }
 
+// bodySender is the sender at the start of a group message's body
+// ("Name: text"), when it looks like a name.
+func bodySender(body string) string {
+	b := strings.TrimLeftFunc(body, jsonx.IsJSSpace)
+	i := strings.IndexAny(b, ":：\n")
+	if i <= 0 || b[i] == '\n' {
+		return ""
+	}
+	name := b[:i]
+	if utf8.RuneCountInString(name) > 40 {
+		return ""
+	}
+	return jsonx.TrimJS(name)
+}
+
+// Matches is notificationMatches: a pattern is part of a chat or sender
+// name, any case; blanks never match.
+func Matches(n Notification, patterns []string) bool {
+	var names []string
+	for _, x := range []string{n.Title, n.Subtitle, bodySender(n.Body)} {
+		if x = strings.ToLower(jsonx.TrimJS(x)); x != "" {
+			names = append(names, x)
+		}
+	}
+	for _, p := range patterns {
+		q := strings.ToLower(jsonx.TrimJS(p))
+		if q == "" {
+			continue
+		}
+		for _, x := range names {
+			if strings.Contains(x, q) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// FilterBatch is filterBatch: the notifications that may reach triage by
+// chat or sender. Any matching ignore are left out, and when only has
+// entries, so is any matching none of them (Discord: tangcuyu, Feishu
+// groups on Linux).
+func FilterBatch(b Batch, ignore, only []string) Batch {
+	wanted := false
+	for _, x := range only {
+		if jsonx.TrimJS(x) != "" {
+			wanted = true
+		}
+	}
+	var items []Notification
+	for _, n := range b.Items {
+		if Matches(n, ignore) || (wanted && !Matches(n, only)) {
+			continue
+		}
+		items = append(items, n)
+	}
+	if len(items) == len(b.Items) {
+		return b
+	}
+	b.Items = items
+	return b
+}
+
 // BatchText is batchText: the text triage reads for one app's batch, and the
 // conversation it belongs to (the chat when every notification shares a
 // title, else the app).
