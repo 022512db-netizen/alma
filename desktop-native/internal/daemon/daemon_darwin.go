@@ -97,35 +97,84 @@ func platformInstall(spec Spec) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	target := launchdServiceTarget()
 	domain := launchdDomain()
 
-	// Tear down any previous registration so launchd loads the updated plist cleanly.
+	// Tear down any previous registration so launchd loads the updated plist
+	// cleanly. The old server can take several seconds to stop (it closes its
+	// bots and the database first), and launchd keeps the job until it has.
 	_, _ = runLaunchctl(ctx, "bootout", target)
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	waitUnloaded(ctx, target, unloadWait)
+
+	_, _ = runLaunchctl(ctx, "enable", target)
+	return bootstrapWithRetry(ctx, domain, target, cfgPath)
+}
+
+// How long an install waits for the old job to leave launchd, and how long
+// it waits between tries of a bootstrap that failed. Tests shorten them.
+var (
+	unloadWait     = 10 * time.Second
+	bootstrapDelay = 300 * time.Millisecond
+	sleepCtx       = func(ctx context.Context, d time.Duration) {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+	}
+)
+
+// waitUnloaded polls launchctl print until launchd no longer knows target,
+// for at most limit.
+func waitUnloaded(ctx context.Context, target string, limit time.Duration) {
+	deadline := time.Now().Add(limit)
+	for time.Now().Before(deadline) && ctx.Err() == nil {
 		pctx, pcancel := context.WithTimeout(ctx, time.Second)
 		_, perr := runLaunchctl(pctx, "print", target)
 		pcancel()
 		if perr != nil {
-			break
+			return
 		}
-		time.Sleep(150 * time.Millisecond)
+		sleepCtx(ctx, 150*time.Millisecond)
 	}
+}
 
-	_, _ = runLaunchctl(ctx, "enable", target)
-	out, err := runLaunchctl(ctx, "bootstrap", domain, cfgPath)
-	if err != nil {
-		// If launchd reports already bootstrapped, force a kickstart.
-		if kout, kerr := runLaunchctl(ctx, "kickstart", "-k", target); kerr != nil {
-			return fmt.Errorf("daemon: launchctl bootstrap failed: %v (%s); kickstart: %v (%s)",
-				err, strings.TrimSpace(out), kerr, strings.TrimSpace(kout))
+// bootstrapWithRetry loads the plist, and keeps trying until ctx ends.
+//
+// A bootstrap that lands while launchd is still removing the old job fails
+// with "5: Input/output error", and a kickstart straight after fails with 37
+// because by then the job is gone. One try left the background service
+// stopped after an update until the user turned it off and on again
+// (Discord: Daniel). When a try fails and the job is loaded (already
+// bootstrapped, or an old one that never left), it is restarted instead.
+func bootstrapWithRetry(ctx context.Context, domain, target, cfgPath string) error {
+	delay := bootstrapDelay
+	var lastErr error
+	for {
+		out, err := runLaunchctl(ctx, "bootstrap", domain, cfgPath)
+		if err == nil {
+			return nil
+		}
+		lastErr = fmt.Errorf("daemon: launchctl bootstrap failed: %v (%s)", err, strings.TrimSpace(out))
+		if _, perr := runLaunchctl(ctx, "print", target); perr == nil {
+			kout, kerr := runLaunchctl(ctx, "kickstart", "-k", target)
+			if kerr == nil {
+				return nil
+			}
+			lastErr = fmt.Errorf("%w; kickstart: %v (%s)", lastErr, kerr, strings.TrimSpace(kout))
+		}
+		sleepCtx(ctx, delay)
+		if ctx.Err() != nil {
+			return lastErr
+		}
+		if delay *= 2; delay > 2*time.Second {
+			delay = 2 * time.Second
 		}
 	}
-	return nil
 }
 
 func platformUninstall() error {
