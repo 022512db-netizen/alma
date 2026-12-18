@@ -460,6 +460,8 @@ type engine struct {
 	tips       tooltips
 	scrollDrag scrollDrag
 	barHold    barHold // alma patch: a classic bar's arrow or track held
+	// auto is the container the middle button scrolls (alma patch).
+	auto autoscroll
 	// latch is the element that took the last scroll, which the events of
 	// the same gesture keep going to (alma patch: scroll latching).
 	latch scrollLatch
@@ -599,7 +601,8 @@ func (rt *engine) runFrame() {
 		rt.drag.elem = nil
 	}
 	rt.dragScroll()
-	rt.repeatBarHold(now) // alma patch
+	rt.repeatBarHold(now)  // alma patch
+	rt.stepAutoscroll(now) // alma patch
 	rt.scrollTextSelection()
 	if rt.listDrag != nil {
 		rt.listDrag(rt)
@@ -1404,6 +1407,15 @@ func (rt *engine) updateCursor() {
 		// The page sets the cursor over it: it is set again as the
 		// pointer comes back.
 		rt.cursor = cursorUnknown
+		return
+	}
+	if rt.auto.id != 0 {
+		// alma patch: middle-button autoscroll shows its arrows wherever
+		// the pointer is.
+		if c := rt.autoscrollCursor(); c != rt.cursor {
+			rt.cursor = c
+			rt.host.setCursor(c)
+		}
 		return
 	}
 	c := CursorDefault

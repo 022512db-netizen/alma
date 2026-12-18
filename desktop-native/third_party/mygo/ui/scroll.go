@@ -69,6 +69,9 @@ func (s *ScrollState) Wheeling(c *Context) bool {
 		return false
 	}
 	st := rt.states[b.id]
+	if moving, _ := rt.autoscrolling(st); moving {
+		return true // alma patch: the middle button scrolls it
+	}
 	return st != nil && st.wheel != nil
 }
 
@@ -83,6 +86,9 @@ func (s *ScrollState) WheelingUp(c *Context) bool {
 		return false
 	}
 	st := rt.states[b.id]
+	if _, up := rt.autoscrolling(st); up {
+		return true // alma patch: the middle button scrolls it up
+	}
 	return st != nil && st.wheel != nil && st.wheel.y.target < -0.5
 }
 

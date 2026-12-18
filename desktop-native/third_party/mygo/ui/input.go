@@ -124,6 +124,7 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 	case platform.SurfaceBlur:
 		rt.windowFocused = false
 		rt.selection.dragging = false
+		rt.endAutoscroll() // alma patch
 		// Keys let go of elsewhere never come back up here.
 		rt.modsChanged(0)
 		clear(rt.byPosition)
@@ -369,12 +370,19 @@ func (rt *engine) pointerMove(x, y float32) {
 				break
 			}
 		}
+		rt.autoscrollMove(x, y) // alma patch
 	}
 }
 
 const interactive = flagClickable | flagFocusable | flagEditable | flagSelectable | flagDragWindow | flagDraggable | flagTrackPointer
 
 func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks int) {
+	if rt.auto.id != 0 {
+		// alma patch: a press stops middle-button autoscroll, and does
+		// nothing else, as in browsers.
+		rt.endAutoscroll()
+		return
+	}
 	rt.downing++
 	defer rt.endDown()
 	chain := rt.hitChain(x, y)
@@ -431,6 +439,10 @@ func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks i
 		h.pressPending = true
 		h.pressX, h.pressY = h.local(x, y)
 		h.drag.reset(rt.now(), x, y)
+		return
+	}
+	if button == 2 && rt.autoscrollPress(chain, x, y) {
+		// alma patch: the middle button scrolls what it went down on.
 		return
 	}
 	if button == 1 && rt.menuPress(chain, x, y) {
@@ -508,6 +520,10 @@ func (rt *engine) countPress(chain []uint64, target, h *state, n int) int {
 func (rt *engine) pointerUp(button, clicks int) {
 	if rt.downing > 0 {
 		rt.ups = append(rt.ups, [2]int{button, clicks})
+		return
+	}
+	if button == 2 && rt.auto.id != 0 {
+		rt.autoscrollRelease() // alma patch
 		return
 	}
 	if button == rt.pressButton {
@@ -647,6 +663,8 @@ func (l *scrollLatch) holds(phase platform.ScrollPhase, now time.Time) bool {
 }
 
 func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool, phase platform.ScrollPhase) {
+	// alma patch: the wheel takes over from middle-button autoscroll.
+	rt.endAutoscroll()
 	chain := rt.appendHitChain(rt.chain[:0], rt.pointerX, rt.pointerY)
 	rt.chain = chain[:0]
 	now := rt.now()
@@ -972,6 +990,14 @@ func (rt *engine) keyDownPhysical(mods Modifiers, key, physical Key, repeat bool
 	}
 	if rt.inspectKey(mods, key) {
 		return true
+	}
+	if rt.auto.id != 0 {
+		// alma patch: a key stops middle-button autoscroll; Escape does
+		// nothing else.
+		rt.endAutoscroll()
+		if key == KeyEscape {
+			return true
+		}
 	}
 	k := keyEvent{mods, key}
 	if key == KeyEscape && mods == 0 && rt.dragCancel() {
@@ -1474,6 +1500,7 @@ func (e *node) MiddleClicked() bool {
 		return false
 	}
 	e.flags |= flagClickable
+	e.st.middleAt = e.c.rt.frame // alma patch: it takes the middle button over autoscroll
 	if e.disabled() || e.st.middleClicks == 0 {
 		return false
 	}

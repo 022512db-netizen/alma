@@ -613,6 +613,17 @@ func (t *Tester) MiddleClickAt(x, y float32) {
 	t.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: float64(x), Y: float64(y), Button: 2})
 }
 
+// MiddlePress presses (x, y) with the middle button without releasing
+// it; MiddleRelease releases it.
+func (t *Tester) MiddlePress(x, y float32) {
+	t.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: float64(x), Y: float64(y), Button: 2})
+}
+
+// MiddleRelease releases the middle button at (x, y).
+func (t *Tester) MiddleRelease(x, y float32) {
+	t.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: float64(x), Y: float64(y), Button: 2})
+}
+
 // Menu returns the labels of the items of the context menu shown, "-" for
 // separators, or nil when none is.
 func (t *Tester) Menu() []string {

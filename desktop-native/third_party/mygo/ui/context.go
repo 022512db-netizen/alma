@@ -663,6 +663,10 @@ type state struct {
 	clicks, rightClicks, doubleClicks int
 	// middleClicks are the clicks of the middle button (MiddleClicked).
 	middleClicks int
+	// middleAt is the frame that last asked for them: an element asking
+	// as it was last built takes the middle button over autoscroll (alma
+	// patch).
+	middleAt uint64
 	// pressMods are the modifiers held as the pointer went down on the
 	// element, and clickMods those of its last click.
 	pressMods, clickMods Modifiers
