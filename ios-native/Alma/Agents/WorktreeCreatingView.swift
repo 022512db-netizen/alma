@@ -725,6 +725,14 @@ struct WorktreeCreatingView: View {
                 }
                 .animation(Motion.snappy, value: c.attachments.count)
             }
+            // The page opens with the keyboard up, and its middle raises
+            // the keyboard when tapped: nothing on it puts the keyboard
+            // away but this, over the send button's corner.
+            if HideKeyboardButton.shows {
+                HideKeyboardButton(identifier: "agentHideKeyboard")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, Theme.Spacing.gutter)
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 if c.canUpload {
                     let full = c.attachments.count >= WorktreeCreation.maxAttachments
@@ -799,6 +807,7 @@ struct WorktreeCreatingView: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 8)
+        .animation(Motion.snappy, value: HideKeyboardButton.shows)
         .onChange(of: c.draft) { _, now in
             if slashClosed, AgentCommand.slashQuery(now) == nil,
                AgentCommand.mentionSigil(c.agent?.rawValue).flatMap({ AgentCommand.mentionQuery(now, sigil: $0) }) == nil {

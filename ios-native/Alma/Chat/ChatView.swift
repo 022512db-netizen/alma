@@ -484,21 +484,7 @@ struct ChatView: View {
         if inBand != Self.composerInBar {
             HStack(spacing: 8) {
                 if showsHideKeyboard {
-                    Button {
-                        Haptics.selection()
-                        hideKeyboard()
-                    } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.Text.primary)
-                            .frame(width: 36, height: 36)
-                            .floatingChrome(Circle(), interactive: false)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.pressable)
-                    .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
-                    .accessibilityLabel("Hide Keyboard")
-                    .accessibilityIdentifier("chatHideKeyboard")
+                    HideKeyboardButton(identifier: "chatHideKeyboard")
                 }
                 if !follow {
                     let showCount = !model.isGenerating && unseenBelow > 0
@@ -530,8 +516,9 @@ struct ChatView: View {
     /// being typed in. Not with a hardware keyboard (nothing on screen to
     /// put away), nor over an iPad's docked keyboard, which has its own key.
     private var showsHideKeyboard: Bool {
-        guard model.composerFocused, GCKeyboard.coalesced == nil else { return false }
-        return UIDevice.current.userInterfaceIdiom != .pad || !keyboardDocked
+        guard model.composerFocused else { return false }
+        if UIDevice.current.userInterfaceIdiom != .pad { return HideKeyboardButton.shows }
+        return GCKeyboard.coalesced == nil && !keyboardDocked
     }
 
     @ViewBuilder
@@ -1136,21 +1123,54 @@ struct ChatView: View {
 }
 
 /// Whether the system keyboard is on screen, fed by its show/hide notifications.
-@MainActor
+@MainActor @Observable
 final class KeyboardPresence {
     static let shared = KeyboardPresence()
-    private(set) var visible = false
-    private var tokens: [NSObjectProtocol] = []
+    @ObservationIgnored private(set) var visible = false
+    /// Keys on the screen: a shown keyboard taller than the bar a hardware
+    /// keyboard leaves. Read from the keyboard's own frame, never from
+    /// GCKeyboard: a keyboard the system counts as connected (the
+    /// simulator's Mac keyboard a second after launch, a paired one) says
+    /// nothing about whether keys are on the screen, and asking it kept the
+    /// hide-keyboard button away while they were.
+    private(set) var softwareKeys = false
+    @ObservationIgnored private var tokens: [NSObjectProtocol] = []
 
     func start() {
         guard tokens.isEmpty else { return }
         let center = NotificationCenter.default
-        tokens.append(center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { KeyboardPresence.shared.visible = true }
+        tokens.append(center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { note in
+            let height = Self.height(note)
+            MainActor.assumeIsolated {
+                KeyboardPresence.shared.visible = true
+                KeyboardPresence.shared.set(height: height)
+            }
+        })
+        tokens.append(center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { note in
+            let height = Self.height(note)
+            MainActor.assumeIsolated {
+                guard KeyboardPresence.shared.visible else { return }
+                KeyboardPresence.shared.set(height: height)
+            }
         })
         tokens.append(center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { KeyboardPresence.shared.visible = false }
+            MainActor.assumeIsolated {
+                KeyboardPresence.shared.visible = false
+                KeyboardPresence.shared.set(height: 0)
+            }
         })
+    }
+
+    private func set(height: CGFloat) {
+        let keys = height > 120
+        if keys != softwareKeys { softwareKeys = keys }
+    }
+
+    /// How much of the screen the keyboard's end frame covers.
+    nonisolated private static func height(_ note: Notification) -> CGFloat {
+        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return 0 }
+        let screen = (note.object as? UIScreen)?.bounds ?? frame
+        return frame.intersection(screen).height
     }
 }
 
@@ -1163,6 +1183,40 @@ func hideKeyboard() {
     KeyboardPresence.shared.start()
     guard KeyboardPresence.shared.visible else { return }
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
+/// The round button over a composer's trailing corner that puts the
+/// keyboard away: an iPhone's keyboard has no key for it, and a new chat
+/// (which opens with it up) has no conversation to tap or drag to let it go.
+/// Alma's chats, an agent's chat and a new agent chat all wear the same one.
+struct HideKeyboardButton: View {
+    var size: CGFloat = 36
+    var identifier = "hideKeyboard"
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            hideKeyboard()
+        } label: {
+            Image(systemName: "keyboard.chevron.compact.down")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
+                .frame(width: size, height: size)
+                .floatingChrome(Circle(), interactive: false)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
+        .accessibilityLabel("Hide Keyboard")
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// While a phone's keys are on the screen (KeyboardPresence). Not with a
+    /// hardware keyboard (nothing on screen to put away), nor on an iPad,
+    /// whose keyboard has its own key.
+    static var shows: Bool {
+        UIDevice.current.userInterfaceIdiom != .pad && KeyboardPresence.shared.softwareKeys
+    }
 }
 
 /// The spinner says why it is spinning once the link is the reason: a

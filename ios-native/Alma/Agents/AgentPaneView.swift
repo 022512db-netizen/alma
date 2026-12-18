@@ -2577,12 +2577,20 @@ private struct AgentChatView: View {
             .overlay(alignment: .bottomTrailing) {
                 // Only the arrow animates: on the whole scroll view this animated
                 // every row's layout each time the end came in or out of view.
-                ZStack {
+                // Beside it while a phone's keyboard is up, the button that
+                // puts the keyboard away, as Alma's own chats have: an empty
+                // chat has nothing to tap or drag to let it go.
+                HStack(spacing: 8) {
+                    if showsHideKeyboard {
+                        HideKeyboardButton(size: Self.endArrowSize, identifier: "agentHideKeyboard")
+                    }
                     if showsEndArrow && arrowLane == nil {
-                        endArrow.padding(16)
+                        endArrow
                     }
                 }
+                .padding(16)
                 .animation(Motion.snappy, value: showsEndArrow)
+                .animation(Motion.snappy, value: showsHideKeyboard)
             }
             .onChange(of: endTaps) {
                 railJumpTask?.cancel()
@@ -2594,6 +2602,8 @@ private struct AgentChatView: View {
     }
 
     private var showsEndArrow: Bool { !atBottom && !model.items.isEmpty }
+
+    private var showsHideKeyboard: Bool { !finding && HideKeyboardButton.shows }
 
     /// The chips' line, when the ↓ fits at its end beside them.
     private var arrowLane: CGRect? {
