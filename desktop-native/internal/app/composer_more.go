@@ -23,21 +23,33 @@ const cmpMoreW = 240
 func (a *App) cmpMore(c *ui.Context, p *theme.Palette, key string, home, tools, disabled bool) ui.Element {
 	h := &a.cmp.moreP
 	h.top = true
+	// The menu is one composer's (owner): with a side chat open, the main
+	// thread's composer and the side chat's both build a More, and the
+	// shared state opened both menus at once (Discord: Blues).
+	mine := h.owner == key
 	g := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground}
-	if h.open {
+	if h.open && mine {
 		g.fg, g.hoverBg = p.Foreground, p.Muted
 	}
 	b := g.build(c, p, luEllipsis, i18n.T("chat.moreOptions", "More options"))
-	if h.open {
+	if h.open && mine {
 		b.Background(p.Muted)
 	}
 	if b.Clicked() {
-		if a.cmp.moreSkipClick {
+		switch {
+		case a.cmp.moreSkipClick && mine:
 			a.cmp.moreSkipClick = false
-		} else {
+		case !mine:
+			a.cmp.moreSkipClick = false
+			h.owner, h.open = key, true
+			h.gen++
+		default:
 			h.open = !h.open
 			h.gen++
 		}
+	}
+	if h.owner != key {
+		return b
 	}
 	wasOpen := h.open
 	a.cmpCard(c, p, b, h, cmpMoreW, 6, func(panel ui.Element) {
@@ -66,7 +78,7 @@ func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, home, too
 	// scheduledSend.ts), which is when they are wanted (Discord: xiaoyumuxi).
 	if cmpMoreItem(c, p, luTarget, i18n.T("goalLoop.keepWorking", "Keep this thread working"), "", false, false).Clicked() {
 		a.cmpMoreClose()
-		a.cmp.goalP.open = true
+		a.cmp.goalP.open, a.cmp.goalP.owner = true, key
 		a.cmp.goalP.gen++
 	}
 	if !home && key != "" {

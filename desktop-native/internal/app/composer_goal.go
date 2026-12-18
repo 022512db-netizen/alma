@@ -55,9 +55,13 @@ func (a *App) cmpGoalAction(c *ui.Context, p *theme.Palette, key, model string, 
 		if a.cmp.goalSkipClick {
 			a.cmp.goalSkipClick = false
 		} else {
-			h.open = !h.open
+			h.open = !h.open || h.owner != key
+			h.owner = key
 			h.gen++
 		}
+	}
+	if h.owner != key {
+		return // another composer's card (a side chat's, or the main thread's)
 	}
 	if disabled {
 		h.open = false
