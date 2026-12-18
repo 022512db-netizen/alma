@@ -193,10 +193,13 @@ type hdsCreating struct {
 	pane   string
 }
 
-// hdsWtLine is a step in the creating log; shown once it has played its entry.
+// hdsWtLine is a step in the creating log; shown once it has played its
+// entry, at when it was reported (the step before it took until then).
 type hdsWtLine struct {
 	herdr.WorktreeStep
-	shown bool
+	shown   bool
+	at      time.Time
+	durShow bool
 }
 
 func hdsCreatingID() string {
@@ -267,7 +270,7 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 	onStep := func(st herdr.WorktreeStep) {
 		a.update(func() {
 			if cr.busy && cr.attempt == attempt && len(cr.log) < 16 {
-				cr.log = append(cr.log, hdsWtLine{WorktreeStep: st})
+				cr.log = append(cr.log, hdsWtLine{WorktreeStep: st, at: time.Now()})
 				cr.pinBottom = true
 			}
 		})
@@ -573,52 +576,36 @@ func (a *App) hdsLazyHeader(c *ui.Context, p *theme.Palette, cr *hdsCreating, pa
 }
 
 // hdsLazyCard sits directly beneath the queued first message while the
-// worktree is made and the agent boots, streaming each step into place; on
-// worktree failure it retains the steps so the failing phase stays visible.
+// worktree is made and the agent boots: no box and no progress bar, a title
+// with the time so far, and the steps strung on a hairline, each done one
+// keeping how long it took. On failure the steps stay, the failing one
+// marked, with the error and the ways on under them.
 func (a *App) hdsLazyCard(c *ui.Context, p *theme.Palette, cr *hdsCreating, pane herdr.ChatPane) {
 	failed := cr.err != ""
-	bg := p.Foreground.Alpha(0.025)
-	if p.Dark {
-		bg = p.Foreground.Alpha(0.04)
-	}
-	border := p.Border.Alpha(0.65)
-	if failed {
-		border = p.Destructive.Alpha(0.35)
-	}
-	card := ui.Column(c.Key("hds-creating")).FillWidth().MaxWidth(400).Radius(12).Background(bg).Border(1, border).Padding(13, 14.5).AlignItems(ui.Start)
-	card.Children(func() {
-		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Gap(7).Children(func() {
+	ui.Column(c.Key("hds-creating")).FillWidth().MaxWidth(420).AlignItems(ui.Start).Children(func() {
+		ui.Row(c.Key("head")).FillWidth().Height(20).AlignItems(ui.Center).Gap(8).Children(func() {
+			title := hdsWtCardTitle(cr, pane)
 			if failed {
-				title := i18n.T("herdr.worktree.createFailed", "Couldn't create the worktree")
+				title = i18n.T("herdr.worktree.createFailed", "Couldn't create the worktree")
 				if !cr.worktree {
 					title = i18n.T("herdr.launch.openFailed", "Couldn't open the chat")
 				}
-				ui.Icon(c, apIAlertCircle).Size(14, 14).Shrink(0).TextColor(p.Destructive)
-				ui.Text(c, title).Grow(1).Shrink(1).MinWidth(0).FontSize(13).FontWeight(500).LineHeight(1.35).TextColor(p.Foreground).TextAlign(ui.Start)
-				return
 			}
-			icon := hdciGitBranch
-			if !cr.worktree {
-				icon = luTerminal
+			ui.Text(c.Key("title"), title).Shrink(1).MinWidth(0).FontSize(13).FontWeight(500).LineHeight(1.35).TextColor(p.Foreground).SingleLine().Ellipsis("…")
+			if cr.worktree {
+				ui.Text(c.Key("from"), hdsWtFromText(cr)).Shrink(2).MinWidth(0).FontSize(12).LineHeight(1.35).TextColor(p.MutedForeground.Alpha(0.6)).SingleLine().Ellipsis("…")
 			}
-			ui.Icon(c, icon).Size(14, 14).Shrink(0).TextColor(p.MutedForeground.Alpha(0.8))
-			ui.Text(c, hdsWtCardTitle(cr, pane)).Grow(1).Shrink(1).MinWidth(0).FontSize(13).FontWeight(500).LineHeight(1.35).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-			if el := hdsWtElapsed(cr.started); el != "" {
-				ui.Text(c, el).Shrink(0).FontSize(11.5).LineHeight(1.3).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(0.65)).SingleLine()
+			ui.Spacer(c.Key("sp")).Grow(1)
+			if el := hdsWtElapsed(cr.started); el != "" && !failed {
+				ui.Text(c.Key("el"), el).Shrink(0).FontSize(12).LineHeight(1.35).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(0.6)).SingleLine()
 			}
 		})
-		if cr.worktree {
-			ui.Text(c, hdsWtFromText(cr)).Padding(2.5, 0, 0, 21).FillWidth().FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground.Alpha(0.75)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-		}
-		if !failed {
-			hdsCreatingBar(c, p, 0)
-		}
 		if len(cr.log) > 0 {
-			hdsCreatingLogRows(c, p, cr, 8, 0, false, failed)
+			hdsWtTimeline(c, p, cr, failed)
 		}
 		if failed {
-			ui.Text(c, cr.err).Margin(8, 0, 0, 0).FillWidth().FontSize(12).LineHeight(1.45).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(6).Ellipsis("…").Selectable()
-			ui.Row(c).Margin(11, 0, 0, 0).Gap(8).Children(func() {
+			ui.Text(c, cr.err).Margin(8, 0, 0, hdsWtTextInset).FillWidth().FontSize(12).LineHeight(1.45).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(6).Ellipsis("…").Selectable()
+			ui.Row(c).Margin(10, 0, 0, hdsWtTextInset).Gap(8).Children(func() {
 				wt := cr.worktree
 				if wt && g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("herdr.worktree.without", "Open without worktree"), disabled: cr.busy}).Clicked() && !cr.busy {
 					a.hdsCreate(cr, false)
@@ -629,6 +616,83 @@ func (a *App) hdsLazyCard(c *ui.Context, p *theme.Palette, cr *hdsCreating, pane
 			})
 		}
 	})
+}
+
+// hdsWtTextInset is where a timeline step's words start: past its mark.
+const hdsWtTextInset = float32(11 + 10)
+
+// hdsWtTimeline is the steps so far on a hairline: a check for each done
+// one, with how long it took on the right; a breathing dot on the one in
+// hand, or a cross when it failed.
+func hdsWtTimeline(c *ui.Context, p *theme.Palette, cr *hdsCreating, failed bool) {
+	const lh = float32(22)
+	ui.Column(c.Key("hds-wt-timeline")).FillWidth().Margin(6, 0, 0, 0).Children(func() {
+		for i := range cr.log {
+			ln := &cr.log[i]
+			text := hdsWtStepText(ln.WorktreeStep)
+			if text == "" {
+				continue
+			}
+			last := i == len(cr.log)-1
+			row := ui.Row(c.Key(hdsWtLineKey(i))).FillWidth().Height(lh).Gap(10).AlignItems(ui.Center)
+			if !ln.shown {
+				row.Jump("in", 0)
+				ln.shown = true
+			}
+			v := row.AnimateWith("in", 1, 220*time.Millisecond, hdsWtEase)
+			row.Opacity(v).Translate(0, (1-v)*4)
+			row.Children(func() {
+				if i > 0 {
+					// The hairline from the mark above, stopping short of both marks.
+					ui.Box(c.Key("rail")).Absolute().Left(5).Top(-4).Size(1, 8).Background(p.Foreground.Alpha(0.12)).PassThrough()
+				}
+				ui.Box(c.Key("mark")).Size(11, 11).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					switch {
+					case last && failed:
+						ui.Icon(c, hdciXBold).Size(8.5, 8.5).TextColor(p.Destructive.Alpha(0.85))
+					case last:
+						dot := ui.Box(c.Key("dot")).Size(4, 4).Radius(2)
+						t := dot.Loop("breathe", 1400*time.Millisecond, ui.Linear)
+						a := float32(0.35 + 0.55*(1-math.Abs(float64(2*t-1))))
+						dot.Background(p.Foreground.Alpha(a))
+					default:
+						ui.Icon(c, hdciCheck).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.6))
+					}
+				})
+				col := p.MutedForeground
+				switch {
+				case last && failed:
+					col = p.Destructive.Alpha(0.85)
+				case last:
+					col = p.Foreground.Alpha(0.9)
+				}
+				ui.Text(c.Key("tx"), text).Grow(1).Shrink(1).MinWidth(0).FontSize(12).LineHeight(lh / 12).TextColor(col).MaxLines(1).Ellipsis("…")
+				if last {
+					return
+				}
+				d := cr.log[i+1].at.Sub(ln.at)
+				if ln.at.IsZero() || d < 0 {
+					return
+				}
+				du := ui.Text(c.Key("dur"), hdsWtStepDur(d)).Shrink(0).FontSize(11).LineHeight(lh / 11).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(0.55)).SingleLine()
+				if !ln.durShow {
+					du.Jump("o", 0)
+					ln.durShow = true
+				}
+				du.Opacity(du.AnimateWith("o", 1, 200*time.Millisecond, hdsWtEase))
+			})
+		}
+	})
+}
+
+// hdsWtStepDur is how long a step took, in tenths of a second under a
+// minute ("0.4s", "12.3s") and minutes and seconds after.
+func hdsWtStepDur(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%.1fs", d.Seconds())
+	}
+	sec := int(d.Seconds())
+	return fmt.Sprintf("%dm %02ds", sec/60, sec%60)
 }
 
 func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCreating, ps *hdcPaneSt, pane herdr.ChatPane) {
