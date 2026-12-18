@@ -18,6 +18,7 @@ export const fromCoreId = (id: string): string => (isCoreId(id) ? id.slice(CORE_
 
 export interface CoreTerminal {
     address: string;
+    keep?: boolean;
     argv?: string[];
     cwd?: string | null;
     cols?: number;

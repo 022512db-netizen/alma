@@ -9,6 +9,7 @@ import { CodexSessionFinder, type CodexProcess, type CodexSessionMiss } from './
 import { RemoteMachine, machineOf, type MachineExec } from './core-machine';
 import { wslGuestFolder } from './files';
 import type { HerdrCoreClient } from './core-client';
+import { handoffShell } from './core-handoff';
 import {
     SPACE_LABEL,
     TAB_LABEL,
@@ -2692,11 +2693,20 @@ export class HerdrCoreSource {
     private async startAgent(pane: string, params: Record<string, unknown>): Promise<unknown> {
         const kind = String(params.kind ?? '');
         if (!/^[\w-]+$/.test(kind)) throw new HerdrRpcError('invalid_params', 'kind is required');
-        const t = await this.terminal(pane);
+        let t = await this.terminal(pane);
+        const localMac = (this.options.platform ?? process.platform) === 'darwin' && !machineOf(pane) && t.keep;
+        if (localMac) await this.options.beforeLocalShell?.();
         // The words herdr uses, which the phone and the restart wait out.
         if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell${runningWhy(t, this.agentOf(t))}`);
         const args = Array.isArray(params.args) ? params.args.map(String) : [];
         await this.waitForShellPrompt(pane);
+        if (localMac) {
+            t = await handoffShell(pane, t, {
+                client: this.client,
+                shell: current => isShell(current) && !this.agentOf(current) && !current.foreground?.argv?.some(a => a.endsWith('/alma-rest.sh')),
+                waitForPrompt: () => this.waitForShellPrompt(pane, 8_000),
+            });
+        }
         const session = isPiAgent(kind) ? launchedPiSession(kind, args) : null;
         if (session) {
             this.piLaunched.set(pane, { id: session, at: Date.now(), shell: t.foreground?.pid ?? t.pid ?? null, pid: null, held: false });
@@ -2764,8 +2774,8 @@ export class HerdrCoreSource {
      * with the words the caller asks again on; a question is the person's to
      * answer, in the terminal.
      */
-    private async waitForShellPrompt(pane: string): Promise<void> {
-        const until = Date.now() + 2_000;
+    private async waitForShellPrompt(pane: string, timeout = 2_000): Promise<void> {
+        const until = Date.now() + timeout;
         for (;;) {
             const r = (await this.client.call('terminal.read', { terminal: pane, lines: 0 }, 3_000).catch(() => null)) as { text?: string } | null;
             if (!r) return; // A core that can't read the screen gets the command typed, as before.

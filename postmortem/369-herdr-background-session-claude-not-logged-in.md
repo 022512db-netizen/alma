@@ -46,3 +46,11 @@
 
 - macOS 上「能查到用户名（`id -un` 正常）」不等于「处于 GUI 会话（`Aqua`）且能访问登录钥匙串」。
 - 多机 SSH 互联的场景下，重启后外部 SSH 往往比本地桌面 App 更早唤醒本地守护进程；凡是会派生用户交互终端的后台服务，桌面端接管时都必须校验并对齐 launchd 会话类型，不能只在启动时做一次性粗粒度探测。
+
+## 复发与补充修复（同日，0.4.2804 之后）
+
+Core 迁入 Aqua 后，`server.restart` 会保留旧进程。HQ 的 `server.status` 同时显示了两个 holder。旧 holder 标记为 `current: false`，仍然托管 434 个终端，其中 412 个运行着休眠脚本。此时 `hello`、`machine.exec` 和新标签页的登录检测都成功，旧标签页唤醒 Claude 时仍然读不到钥匙串。
+
+Go 和 Node 在 `agent.start` 复用本机终端时也检查桌面会话。仅当 Core 已进入图形会话、前台是启用 keep 的根 Shell、其父进程是 SSH 启动且已退役的 holder 时，才在该标签页的命令提示符处请求重建。Shell 自行检查 PID、Background 状态和后台任务，再让 Herdr 的 keep 机制在当前 holder 上恢复同一地址。确认新进程的父进程、前台类型和提示符之后，才发送原来的启动命令。重建会清除临时 Shell 状态，不能批量重启有任务的用户终端。
+
+复现时要让 SSH 先启动隔离的 HC_SESSION 并创建 kept 终端，再从桌面执行 server restart。对原地址唤醒并启动代理，检查新 Shell 的父进程属于当前 holder，在该终端内核对 launchctl managername 和 claude auth status。仅验证新标签页会漏掉这个回归。

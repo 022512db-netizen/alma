@@ -7,6 +7,7 @@ package herdr
 import (
 	"math"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -612,6 +613,10 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	localMac := runtime.GOOS == "darwin" && MachineOf(pane) == "" && t.Val("keep") == true
+	if localMac {
+		s.runBeforeLocalShell()
+	}
 	// A sleeping chat's resting terminal gets its shell back first.
 	if IsRestingTerminal(t) {
 		if _, err := s.WakeShell(pane); err != nil {
@@ -633,6 +638,11 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	}
 	if err := s.waitForShellPrompt(pane); err != nil {
 		return nil, err
+	}
+	if localMac {
+		if t, err = s.handoffShell(pane, t, shellParent); err != nil {
+			return nil, err
+		}
 	}
 	session := ""
 	if herdrtranscript.IsPiAgent(kind) {
@@ -773,7 +783,11 @@ func runningWhy(t *jsonx.Object, agent string) string {
 // the shell runs `laude`). Otherwise refused with the words the caller asks
 // again on; a question is the person's to answer, in the terminal.
 func (s *CoreSource) waitForShellPrompt(pane string) error {
-	until := s.now() + 2_000
+	return s.waitForPrompt(pane, 2_000)
+}
+
+func (s *CoreSource) waitForPrompt(pane string, timeout float64) error {
+	until := s.now() + timeout
 	for {
 		text, ok := s.screenText(pane)
 		if !ok {
