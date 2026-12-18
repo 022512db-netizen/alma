@@ -743,6 +743,18 @@ final class AppModel {
             // was away (a tunnel that survived the resume redials nothing,
             // so no sync_connected would resync it).
             for m in self.openThreadModels() where m.needsLoad || m.isGenerating { m.load() }
+            self.refreshContextUsage()
+        }
+    }
+
+    /// The composer's ring asks again for every chat that shows one: its
+    /// window may have been changed on the computer while the phone was away
+    /// (Settings → Providers → a model's context window), and a chat left
+    /// open has nothing else that refetches it (Discord: Blues).
+    private func refreshContextUsage() {
+        for m in openThreadModels() where m.contextUsage != nil && !m.isGenerating {
+            guard let model = m.thread?.model ?? selectedModel, !model.isEmpty else { continue }
+            Task { await m.fetchContextUsage(model: model) }
         }
     }
 
@@ -2248,6 +2260,7 @@ final class AppModel {
             // Cards too.
             boards.changed(boardId: nil, api: api)
             bots.scheduleRefresh(api)
+            refreshContextUsage()
         case "sync_disconnected":
             Log.app.info("sync_disconnected")
             generatingIdsCurrent = false

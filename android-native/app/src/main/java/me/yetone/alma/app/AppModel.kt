@@ -849,6 +849,20 @@ class AppModel {
             if (backend !== b) return@launch
             bootstrap()
             for (m in openThreadModels()) if (m.needsLoad) m.ensureLoaded()
+            refreshContextUsage()
+        }
+    }
+
+    /** The composer's ring asks again for every chat that shows one: its
+     *  window may have been changed on the computer while the phone was away
+     *  (Settings → Providers → a model's context window), and a chat left
+     *  open has nothing else that refetches it (Discord: Blues). */
+    private fun refreshContextUsage() {
+        for (m in openThreadModels()) {
+            if (m.contextUsage == null || m.isGenerating) continue
+            val model = m.thread?.model ?: selectedModel
+            if (model.isNullOrEmpty()) continue
+            scope.launch { m.fetchContextUsage(model) }
         }
     }
 
@@ -886,6 +900,7 @@ class AppModel {
             if (backend !== b) return@launch
             bootstrap()
             for (m in openThreadModels()) if (m.needsLoad) m.ensureLoaded()
+            refreshContextUsage()
         }
     }
 
@@ -2338,7 +2353,10 @@ class AppModel {
         e.threadId?.let { threadModels[it]?.handle(e) }
         releaseSettled()
         // A warm model nobody is looking at fetches when it is opened again.
-        if (e.type == "sync_connected") for (m in openThreadModels()) if (m in warm) m.stale = true else m.resync()
+        if (e.type == "sync_connected") {
+            for (m in openThreadModels()) if (m in warm) m.stale = true else m.resync()
+            refreshContextUsage()
+        }
     }
 }
 

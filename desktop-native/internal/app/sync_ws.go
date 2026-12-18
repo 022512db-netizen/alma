@@ -138,6 +138,10 @@ func (a *App) syncProvidersChanged(client *api.Client) {
 		a.fxTeamModelsRefetch() // fx_team.go: Team's Default model list
 		// fx_agentsmodels.go: Agents' model list
 		a.fxAgentsModelsRefetch()
+		// The composer's gauge asks again: a model's context window set
+		// in Settings → Providers is the gauge's denominator, and until a
+		// thread or model switch it kept the old one (Discord: Blues).
+		a.ctxKey = ""
 	})
 }
 
