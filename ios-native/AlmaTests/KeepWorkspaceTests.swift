@@ -13,6 +13,19 @@ final class KeepWorkspaceTests: XCTestCase {
         HerdrPane(JSONValue.parse(#"{"pane_id":"\#(id)","tab_id":"\#(tab)","workspace_id":"\#(ws)","cwd":"\#(cwd)"}"#)!)!
     }
 
+    /// Closing the terminal that kept a workspace doesn't open another
+    /// (Discord: xiaoyumuxi).
+    func testOnlyAChatTabRunsAnAgent() {
+        var snap = HerdrSnapshot.empty
+        snap.tabs = [tab("t1", "w1"), tab("t2", "w2")]
+        snap.panes = [
+            HerdrPane(JSONValue.parse(#"{"pane_id":"p1","tab_id":"t1","workspace_id":"w1","agent":"claude"}"#)!)!,
+            pane("p2", "t2", "w2", "/src/b"),
+        ]
+        XCTAssertTrue(AgentsModel.tabRunsAgent(snap, "t1"))
+        XCTAssertFalse(AgentsModel.tabRunsAgent(snap, "t2"))
+    }
+
     func testLastTabKeepsItsWorkspace() {
         var snap = HerdrSnapshot.empty
         snap.tabs = [tab("t1", "w1"), tab("t2", "w2"), tab("t3", "w2")]

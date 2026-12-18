@@ -24,6 +24,15 @@ class KeepWorkspaceTest {
         assertEquals(mapOf("workspace_id" to "w1", "focus" to false, "cwd" to "/src/app"), keepWorkspaceParams(snap, snap.tabs[0]))
     }
 
+    /** Closing the terminal that kept a workspace doesn't open another
+     *  (Discord: xiaoyumuxi). */
+    @Test fun onlyAChatTabRunsAnAgent() {
+        val chat = snap.copy(panes = snap.panes.map { if (it.id == "p1") it.copy(agent = "claude") else it })
+        assertEquals(true, tabRunsAgent(chat, "t1"))
+        assertEquals(false, tabRunsAgent(chat, "t2"))
+        assertEquals(false, tabRunsAgent(snap, "t1"))
+    }
+
     @Test fun anotherTabLeavesItAlone() {
         assertNull(keepWorkspaceParams(snap, snap.tabs[1]))
     }

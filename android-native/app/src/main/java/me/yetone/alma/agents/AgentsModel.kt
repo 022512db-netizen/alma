@@ -1953,9 +1953,11 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** herdr drops a workspace whose last tab closes, so the next chat
      *  there meant making the workspace again (Discord: INNOKSADK). A plain
      *  terminal opens in its folder first and the workspace stays, as
-     *  archiving its last chat already does. */
+     *  archiving its last chat already does. Closing that terminal, or any
+     *  tab with no agent in it, closes the workspace: the terminal had come
+     *  back as a new Tab 1 each time it was closed (Discord: xiaoyumuxi). */
     suspend fun close(tab: HerdrTab) {
-        keepWorkspaceParams(snapshot, tab)?.let { keep ->
+        keepWorkspaceParams(snapshot, tab)?.takeIf { tabRunsAgent(snapshot, tab.id) }?.let { keep ->
             try { rpc("tab.create", keep) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
         }
         rpc("tab.close", mapOf("tab_id" to tab.id))
@@ -2937,6 +2939,10 @@ internal fun dataImage(url: String): androidx.compose.ui.graphics.ImageBitmap? {
     val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
     return bmp.asImageBitmap()
 }
+
+/** Whether an agent runs in a pane of tab [id]. */
+internal fun tabRunsAgent(snap: HerdrSnapshot, id: String): Boolean =
+    snap.panes.any { it.tabID == id && !it.agent.isNullOrEmpty() }
 
 /** The tab.create that keeps [tab]'s workspace once it closes; null when
  *  the workspace has another tab. */

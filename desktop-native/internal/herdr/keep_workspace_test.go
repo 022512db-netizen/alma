@@ -91,3 +91,22 @@ func TestWorkspaceFolderAnchoredOverPaneCwd(t *testing.T) {
 		t.Fatalf("KeepWorkspaceParams(edited) = %v, want cwd=/Users/me/project-v2", keep)
 	}
 }
+
+// Only closing a chat keeps its workspace: closing the terminal that kept
+// it (or any tab with no agent) doesn't open another one (Discord:
+// xiaoyumuxi).
+func TestTabRunsAgent(t *testing.T) {
+	snap := Snapshot{
+		Tabs: []Tab{{ID: "t1", WorkspaceID: "w1"}, {ID: "t2", WorkspaceID: "w2"}},
+		Panes: []Pane{
+			{ID: "p1", TabID: "t1", WorkspaceID: "w1", Agent: "claude"},
+			{ID: "p2", TabID: "t2", WorkspaceID: "w2"},
+		},
+	}
+	if !TabRunsAgent(snap, "t1") {
+		t.Fatal("a chat's tab")
+	}
+	if TabRunsAgent(snap, "t2") || TabRunsAgent(snap, "nope") {
+		t.Fatal("a terminal's tab")
+	}
+}
