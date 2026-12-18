@@ -137,16 +137,16 @@ func (s *Server) herdrGoStart(ctx context.Context) {
 	if rt.Setup == nil || !herdrAutostart(s.nodeGetenv) || db == nil || !herdrEnabledStored(ctx, db) {
 		return
 	}
+	rt.EnableSessionRepair()
 	go func() {
 		online := rt.Hub.Check()
 		if !online && rt.Setup.Binary() != "" {
 			rt.EnsureOnline()
 		} else if _, core := rt.Hub.Backends(); online && core {
-			// A core left from before a macOS logout/login keeps a dead launchd
-			// bootstrap port (`uid 501`); mirror electron/herdr/index.ts repairLostSession.
-			if r, ok := rt.Setup.(interface{ RepairLostSession() bool }); ok {
-				r.RepairLostSession()
-			}
+			// A core left from before a macOS logout/login (bare uid) or started
+			// over SSH in Background (no Keychain / Claude Code auth) is restarted
+			// from Alma's Aqua session; mirror electron/herdr/index.ts.
+			rt.RepairCoreSession()
 		}
 	}()
 }

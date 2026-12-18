@@ -2798,6 +2798,29 @@ describe('HerdrCoreSource', () => {
         await source.call('workspace.close', { workspace_id: ws.workspace.workspace_id }, 1_000);
         expect(core.doc.value?.spaces).toEqual([]);
     });
+
+    it('runs beforeLocalShell right before local terminal.run, and skips it for remote machines', async () => {
+        const order: string[] = [];
+        const origCall = source.client.call.bind(source.client);
+        const spyClient = Object.create(source.client) as typeof source.client;
+        spyClient.call = async (method, params, timeoutMs) => {
+            if (method === 'terminal.run') {
+                const target = params && typeof params === 'object' && 'on' in params && typeof params.on === 'string' ? params.on : 'local';
+                order.push(`run:${target}`);
+            }
+            return origCall(method, params, timeoutMs);
+        };
+        const guarded = new HerdrCoreSource(spyClient, {
+            beforeLocalShell: async () => {
+                order.push('beforeLocalShell');
+            },
+        });
+        await guarded.call('workspace.create', { label: 'Local', cwd: '/work/local' }, 5_000);
+        core.machines.push({ name: 'labpc', target: 'gavin@labpc' });
+        core.terminals.set('labpc/t4', term('labpc/t4', { cwd: '/home/grace/app', labels: { 'herdr.space': 'r2' } }));
+        await guarded.call('tab.create', { workspace_id: 'hc:r2', cwd: '/home/grace/app' }, 5_000);
+        expect(order).toEqual(['beforeLocalShell', 'run:local', 'run:labpc']);
+    });
 });
 
 describe('rawKeys', () => {

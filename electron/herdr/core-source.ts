@@ -298,6 +298,8 @@ export interface CoreSourceOptions {
     mirrorDir?: string;
     /** Runs a shell line on another machine; by default hc's `machine.exec`. */
     machineExec?: MachineExec;
+    /** Runs before openShell spawns a new local terminal (macOS GUI session check). */
+    beforeLocalShell?: () => Promise<void>;
 }
 
 export interface ProcessInfo {
@@ -2240,7 +2242,10 @@ export class HerdrCoreSource {
                 throw err;
             }
         }
-        run ??= (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels }, 15_000)) as CoreTerminal;
+        if (!run) {
+            await this.options.beforeLocalShell?.();
+            run = (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels }, 15_000)) as CoreTerminal;
+        }
         if (!(await this.appRunning())) {
             await this.editLayout(spaces => {
                 const space = spaces.find(s => s.id === spaceId);

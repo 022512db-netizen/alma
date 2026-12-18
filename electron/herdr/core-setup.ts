@@ -216,6 +216,7 @@ export class HerdrCoreSetup {
     private step: InstallStep | undefined;
     private progress: number | undefined;
     private pending: Promise<boolean> | null = null;
+    private repairing: Promise<boolean> | null = null;
     private binaryCache: { at: number; file: string | null } | null = null;
     /** When the core last started: until herdr answers, it is still starting. */
     private startedAt = 0;
@@ -307,30 +308,64 @@ export class HerdrCoreSetup {
         return this.track('starting', () => this.startWith(bin));
     }
 
+    /** Waits for any in-flight install, start or session repair to finish. */
+    async waitPending(): Promise<void> {
+        while (this.repairing || this.pending) {
+            await (this.repairing ?? this.pending);
+        }
+    }
+
     /**
-     * macOS: restarts a running core that outlived its login session; true
-     * when it did. The core detaches from launchd, so after the user logs
-     * out and back in it keeps the old session's bootstrap port, which
-     * nothing answers any more. Every program it starts then fails to look
-     * the user up: `id -un` prints the bare uid, and ssh stops with "No user
-     * exists for uid 501", so git fetch and push in a Herdr terminal fail
-     * until the core restarts. Alma's own lookup has to work first: a
-     * restart from a dead session would only land in it again.
+     * macOS: restarts a running core whose launchd session is broken or
+     * non-GUI; true when it did. Two cases:
+     *  1. The core outlived its login session after logout/login, keeping a
+     *     dead bootstrap port: `id -un` prints the bare uid, and ssh stops
+     *     with "No user exists for uid 501".
+     *  2. The core was started in a non-GUI session such as Background (e.g.
+     *     by an incoming SSH `herdr-core connect` after boot before Alma
+     *     opened): `id -un` still works, but macOS Keychain rejects secret
+     *     reads with errSecInteractionNotAllowed, so Claude Code reports
+     *     "Not logged in" while Terminal (Aqua) works.
+     *
+     * Alma's own session has to be healthy (and Aqua for the GUI check)
+     * first: a restart from a dead or headless session would only land back
+     * in it.
      */
-    async repairLostSession(): Promise<boolean> {
-        if (this.platform !== 'darwin' || this.pending) return false;
+    repairLostSession(): Promise<boolean> {
+        if (this.platform !== 'darwin') return Promise.resolve(false);
+        if (this.repairing) return this.repairing;
+        if (this.pending) return Promise.resolve(false);
         const bin = this.binary();
-        if (!bin) return false;
+        if (!bin) return Promise.resolve(false);
+        const run = this.runRepairLostSession(bin).finally(() => {
+            if (this.repairing === run) this.repairing = null;
+        });
+        this.repairing = run;
+        return run;
+    }
+
+    private async runRepairLostSession(bin: string): Promise<boolean> {
         const bareUid = (out: string) => /^\d+$/.test(out.trim());
+        let reason = '';
         try {
             const own = await this.run('/usr/bin/id', ['-un'], { timeout: 5_000, env: this.env });
             if (!own.stdout.trim() || bareUid(own.stdout)) return false;
             const core = await this.run(bin, ['exec', '/usr/bin/id -un'], { timeout: 10_000, env: this.env });
-            if (!bareUid(core.stdout)) return false;
+            if (bareUid(core.stdout)) {
+                reason = 'Herdr Core outlived its login session (its programs cannot look the user up)';
+            } else {
+                const ownMgr = await this.run('/bin/launchctl', ['managername'], { timeout: 5_000, env: this.env });
+                if (ownMgr.stdout.trim() !== 'Aqua') return false;
+                const coreMgr = await this.run(bin, ['exec', '/bin/launchctl managername'], { timeout: 10_000, env: this.env });
+                const mgr = coreMgr.stdout.trim();
+                if (!mgr || mgr === 'Aqua') return false;
+                reason = `Herdr Core is in a non-GUI launchd session (${mgr}, not Aqua — macOS Keychain and Claude Code auth fail there)`;
+            }
         } catch {
             return false;
         }
-        console.warn('[herdr] Herdr Core outlived its login session (its programs cannot look the user up); restarting it');
+        console.warn(`[herdr] ${reason}; restarting it`);
+        if (this.pending) return this.pending;
         return this.track('starting', () => this.startWith(bin, 'restart'));
     }
 

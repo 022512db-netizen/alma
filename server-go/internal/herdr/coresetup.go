@@ -278,6 +278,7 @@ type CoreSetup struct {
 	step      string
 	progress  *float64
 	pending   *setupCall
+	repairing *setupCall
 	binAt     time.Time
 	binFile   string
 	binCached bool
@@ -461,37 +462,106 @@ var bareUIDRe = regexp.MustCompile(`^\d+$`)
 
 func bareUID(out string) bool { return bareUIDRe.MatchString(strings.TrimSpace(out)) }
 
+// WaitPending blocks until any in-flight install, start or session repair
+// finishes. Returns immediately when nothing is running.
+func (s *CoreSetup) WaitPending() {
+	for {
+		s.mu.Lock()
+		wait := s.repairing
+		if wait == nil {
+			wait = s.pending
+		}
+		s.mu.Unlock()
+		if wait == nil {
+			return
+		}
+		<-wait.done
+	}
+}
+
 // RepairLostSession is HerdrCoreSetup.repairLostSession. macOS: restarts
-// a running core that outlived its login session; true when it did. The
-// core detaches from launchd, so after the user logs out and back in it
-// keeps the old session's bootstrap port, which nothing answers any more.
-// Every program it starts then fails to look the user up: `id -un` prints
-// the bare uid, and ssh stops with "No user exists for uid 501", so git
-// fetch and push in a Herdr terminal fail until the core restarts. Alma's
-// own lookup has to work first: a restart from a dead session would only
-// land in it again.
+// a running core whose launchd session is broken or non-GUI; true when it
+// did. Two cases:
+//  1. The core outlived its login session after logout/login, keeping a
+//     dead bootstrap port: `id -un` prints the bare uid, and ssh stops
+//     with "No user exists for uid 501".
+//  2. The core was started in a non-GUI session such as Background (e.g.
+//     by an incoming SSH `herdr-core connect` after boot before Alma
+//     opened): `id -un` still works, but macOS Keychain rejects secret
+//     reads with errSecInteractionNotAllowed, so Claude Code reports
+//     "Not logged in" while Terminal (Aqua) works.
+//
+// Alma's own session has to be healthy (and Aqua for the GUI check)
+// first: a restart from a dead or headless session would only land back
+// in it.
 func (s *CoreSetup) RepairLostSession() bool {
 	s.mu.Lock()
-	if s.goos != "darwin" || s.pending != nil {
+	if s.goos != "darwin" {
+		s.mu.Unlock()
+		return false
+	}
+	if r := s.repairing; r != nil {
+		s.mu.Unlock()
+		<-r.done
+		return r.ok
+	}
+	if s.pending != nil {
 		s.mu.Unlock()
 		return false
 	}
 	bin := s.binaryLocked()
-	s.mu.Unlock()
 	if bin == "" {
+		s.mu.Unlock()
 		return false
 	}
+	call := &setupCall{done: make(chan struct{})}
+	s.repairing = call
+	s.mu.Unlock()
+
+	ok := s.repairLostSession(bin)
+
+	s.mu.Lock()
+	call.ok = ok
+	if s.repairing == call {
+		s.repairing = nil
+	}
+	s.mu.Unlock()
+	close(call.done)
+	return ok
+}
+
+func (s *CoreSetup) repairLostSession(bin string) bool {
 	ctx := context.Background()
 	own, err := s.run(ctx, "/usr/bin/id", []string{"-un"}, 5*time.Second, s.env, false)
 	if err != nil || strings.TrimSpace(own) == "" || bareUID(own) {
 		return false
 	}
 	core, err := s.run(ctx, bin, []string{"exec", "/usr/bin/id -un"}, 10*time.Second, s.env, false)
-	if err != nil || !bareUID(core) {
+	if err != nil {
 		return false
 	}
-	log.Printf("[herdr] Herdr Core outlived its login session (its programs cannot look the user up); restarting it")
+	reason := ""
+	if bareUID(core) {
+		reason = "Herdr Core outlived its login session (its programs cannot look the user up)"
+	} else {
+		ownMgr, err := s.run(ctx, "/bin/launchctl", []string{"managername"}, 5*time.Second, s.env, false)
+		if err != nil || strings.TrimSpace(ownMgr) != "Aqua" {
+			return false
+		}
+		coreMgr, err := s.run(ctx, bin, []string{"exec", "/bin/launchctl managername"}, 10*time.Second, s.env, false)
+		mgr := strings.TrimSpace(coreMgr)
+		if err != nil || mgr == "" || mgr == "Aqua" {
+			return false
+		}
+		reason = fmt.Sprintf("Herdr Core is in a non-GUI launchd session (%s, not Aqua — macOS Keychain and Claude Code auth fail there)", mgr)
+	}
+	log.Printf("[herdr] %s; restarting it", reason)
 	s.mu.Lock()
+	if p := s.pending; p != nil {
+		s.mu.Unlock()
+		<-p.done
+		return p.ok
+	}
 	return s.trackLocked("starting", func(ctx context.Context) error { return s.startWith(ctx, bin, "restart") })
 }
 

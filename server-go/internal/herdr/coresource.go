@@ -67,6 +67,10 @@ type CoreSourceOptions struct {
 	// Sleep is sleep(ms), agent.start's and agent.prompt's waits; nil:
 	// time.Sleep.
 	Sleep func(ms int)
+	// BeforeLocalShell runs before openShell spawns a new local terminal
+	// (macOS: waits for an in-flight core repair or moves a non-GUI core
+	// into Aqua so new terminals inherit Keychain access).
+	BeforeLocalShell func()
 }
 
 // CoreSource is HerdrCoreSource.
@@ -97,9 +101,10 @@ type CoreSource struct {
 	// wslMachines: hc's machine for each WSL distro, by distro.
 	wslMachines map[string]*wslMachineEntry
 	// panePerms: live claude/codex permission_mode inferred from terminal argv.
-	panePerms      map[string]string
-	startedPerms   map[string]startedPerm
-	claudeSetPerms map[string]startedPerm
+	panePerms        map[string]string
+	startedPerms     map[string]startedPerm
+	claudeSetPerms   map[string]startedPerm
+	beforeLocalShell func()
 
 	typing coreTyping
 	procs  procLoad
@@ -119,12 +124,13 @@ type coreFeatures struct {
 // NewCoreSource is new HerdrCoreSource(client, options).
 func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 	s := &CoreSource{
-		client:        client,
-		opts:          opts,
-		machines:      map[string]*RemoteMachine{},
-		lastTerminals: map[string]float64{},
-		panePerms:     map[string]string{},
-		startedPerms:  map[string]startedPerm{},
+		client:           client,
+		opts:             opts,
+		machines:         map[string]*RemoteMachine{},
+		lastTerminals:    map[string]float64{},
+		panePerms:        map[string]string{},
+		startedPerms:     map[string]startedPerm{},
+		beforeLocalShell: opts.BeforeLocalShell,
 	}
 	s.typing.typedAt, s.typing.started, s.typing.shellScreens = map[string]float64{}, map[string]string{}, map[string]shellScreen{}
 	s.home = opts.Home

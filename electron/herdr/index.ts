@@ -766,6 +766,9 @@ export class HerdrService {
     private readonly opencodeStarts = new OpencodeTabStarts();
     private readonly opencodeClaims = new Map<string, { cwdKey: string; sessionId: string }>();
     private readonly grokStarts = new OpencodeTabStarts(Date.now(), 15_000, 2_000, 'grok');
+    private sessionRepairTriedAt = 0;
+    private seenOnlineState = false;
+    private wasOnline = false;
     constructor(private readonly options: HerdrOptions) {
         // ALMA_HERDR_SESSION points at a named herdr session (tests use one
         // so they never touch the user's real agents).
@@ -777,6 +780,7 @@ export class HerdrService {
             ? null
             : new HerdrCoreSource(new HerdrCoreClient(() => herdrCoreSocketCandidates(loginShellEnv ? [process.env, loginShellEnv] : [process.env])), {
                   mirrorDir: path.join(options.dataDir, 'machines'),
+                  beforeLocalShell: process.platform === 'darwin' ? () => this.ensureLocalGuiSession() : undefined,
               });
         if (!session) readLoginShellEnv();
         this.hub = new HerdrHub(this.client, this.core);
@@ -1023,6 +1027,7 @@ export class HerdrService {
             };
         });
         this.hub.join(message => {
+            if (message.type === 'herdr') this.onHerdrState(message.online === true);
             if (message.type === 'status') {
                 this.used(message.change.pane_id);
                 this.statusChanged(message.change);
@@ -1054,10 +1059,41 @@ export class HerdrService {
         if (this.setup && process.env.ALMA_HERDR_AUTOSTART !== '0' && this.herdrWanted()) {
             void this.hub.check().then(online => {
                 if (!online && this.setup!.binary()) void this.ensureOnline();
-                // A core left from before a logout can't run git over ssh (repairLostSession).
-                else if (online && this.hub.backends().core) void this.setup!.repairLostSession();
+                // A core left from before a logout (bare uid) or started over SSH in Background
+                // (no macOS Keychain / Claude Code auth) is restarted from Alma's Aqua session.
+                else if (online && this.hub.backends().core) void this.repairCoreSession();
             });
         }
+    }
+
+    private onHerdrState(nowOnline: boolean): void {
+        const becameOnline = this.seenOnlineState && !this.wasOnline && nowOnline;
+        this.seenOnlineState = true;
+        this.wasOnline = nowOnline;
+        if (becameOnline && this.setup && process.env.ALMA_HERDR_AUTOSTART !== '0' && this.herdrWanted() && this.hub.backends().core) {
+            void this.repairCoreSession();
+        }
+    }
+
+    private async repairCoreSession(): Promise<boolean> {
+        if (!this.setup) return false;
+        const repaired = await this.setup.repairLostSession();
+        if (repaired) {
+            this.sessionRepairTriedAt = 0;
+            this.hub.kick();
+        }
+        return repaired;
+    }
+
+    private async ensureLocalGuiSession(): Promise<void> {
+        if (!this.setup || !this.core) return;
+        await this.setup.waitPending();
+        const res = (await this.core.client.call('hello', {}, 2_000).catch(() => null)) as { login_session?: { gui?: boolean } } | null;
+        if (res?.login_session?.gui !== false) return;
+        const now = Date.now();
+        if (this.sessionRepairTriedAt > 0 && now - this.sessionRepairTriedAt < 60_000) return;
+        this.sessionRepairTriedAt = now;
+        await this.repairCoreSession();
     }
 
     /** Whether another local pane of the same agent shares `cwd` in the current snapshot. */

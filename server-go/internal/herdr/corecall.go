@@ -437,6 +437,23 @@ func runAddress(r any) string {
 	return a
 }
 
+// SetBeforeLocalShell registers a hook run right before a new local
+// terminal is started in openShell.
+func (s *CoreSource) SetBeforeLocalShell(f func()) {
+	s.mu.Lock()
+	s.beforeLocalShell = f
+	s.mu.Unlock()
+}
+
+func (s *CoreSource) runBeforeLocalShell() {
+	s.mu.Lock()
+	f := s.beforeLocalShell
+	s.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
 // openShell is openShell: a shell in a new tab of a space, put in the
 // window the way Herdr.app would; on `machine` when given.
 func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
@@ -469,6 +486,7 @@ func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
 		}
 	}
 	if run == nil {
+		s.runBeforeLocalShell()
 		r, err := s.client.Call("terminal.run", obj("argv", []any{}, "cwd", cwd, "keep", true, "labels", labels), 15*time.Second)
 		if err != nil {
 			return "", err

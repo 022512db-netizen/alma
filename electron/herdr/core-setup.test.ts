@@ -199,13 +199,18 @@ describe('Herdr Core setup', () => {
         expect(coreTarget('win32', 'arm64')).toBeNull();
     });
 
-    describe('a core that outlived its login session', () => {
-        // `id -un` from Alma, then from inside the core (hc exec), then the restart.
-        const lookups = (own: string, core: string): Run => async (file, args) => {
-            if (file === '/usr/bin/id') return { stdout: own, stderr: '' };
-            if (args[0] === 'exec') return { stdout: core, stderr: '' };
-            return { stdout: '', stderr: '' };
-        };
+    describe('a core that outlived its login session or runs in a non-GUI launchd session', () => {
+        // `id -un` and `launchctl managername` from Alma and inside the core (hc exec), then the restart.
+        const lookups =
+            (ownUser: string, coreUser: string, ownMgr = 'Aqua\n', coreMgr = 'Aqua\n'): Run =>
+            async (file, args) => {
+                if (file === '/usr/bin/id') return { stdout: ownUser, stderr: '' };
+                if (file === '/bin/launchctl') return { stdout: ownMgr, stderr: '' };
+                if (args[0] === 'exec') {
+                    return { stdout: args[1]?.includes('launchctl') ? coreMgr : coreUser, stderr: '' };
+                }
+                return { stdout: '', stderr: '' };
+            };
 
         it('restarts it from the login shell when its programs see a bare uid (ssh: No user exists for uid 501)', async () => {
             const { s, run } = setup({ files: [BIN], run: lookups('u\n', '501\n') });
@@ -215,10 +220,25 @@ describe('Herdr Core setup', () => {
             expect(run.mock.calls[2][1]).toEqual(['-ilc', `exec '${BIN}' server restart`]);
         });
 
-        it('leaves a healthy core alone', async () => {
-            const { s, run } = setup({ files: [BIN], run: lookups('u\n', 'u\n') });
+        it('restarts a Background (SSH-started) core when Alma runs in Aqua so Keychain / Claude Code auth works', async () => {
+            const { s, run } = setup({ files: [BIN], run: lookups('u\n', 'u\n', 'Aqua\n', 'Background\n') });
+            expect(await s.repairLostSession()).toBe(true);
+            expect(run.mock.calls[2]).toEqual(['/bin/launchctl', ['managername'], expect.anything()]);
+            expect(run.mock.calls[3]).toEqual([BIN, ['exec', '/bin/launchctl managername'], expect.anything()]);
+            expect(run.mock.calls[4][0]).toBe('/bin/zsh');
+            expect(run.mock.calls[4][1]).toEqual(['-ilc', `exec '${BIN}' server restart`]);
+        });
+
+        it('leaves a healthy Aqua core alone', async () => {
+            const { s, run } = setup({ files: [BIN], run: lookups('u\n', 'u\n', 'Aqua\n', 'Aqua\n') });
             expect(await s.repairLostSession()).toBe(false);
-            expect(run).toHaveBeenCalledTimes(2);
+            expect(run).toHaveBeenCalledTimes(4);
+        });
+
+        it('leaves a Background core alone when Alma itself is not in Aqua (headless / SSH)', async () => {
+            const { s, run } = setup({ files: [BIN], run: lookups('u\n', 'u\n', 'Background\n', 'Background\n') });
+            expect(await s.repairLostSession()).toBe(false);
+            expect(run).toHaveBeenCalledTimes(3);
         });
 
         it("doesn't restart from an Alma that lost its session too: the new core would land in the same one", async () => {
@@ -227,17 +247,62 @@ describe('Herdr Core setup', () => {
             expect(run).toHaveBeenCalledTimes(1);
         });
 
-        it('only checks on macOS, and not when the probe fails', async () => {
+        it('only checks on macOS, and not when probes fail', async () => {
             expect(await setup({ files: [BIN], platform: 'linux', run: lookups('u', '501') }).s.repairLostSession()).toBe(false);
-            const failing = setup({
+            const failingId = setup({
                 files: [BIN],
                 run: async file => {
                     if (file === '/usr/bin/id') return { stdout: 'u', stderr: '' };
                     throw new Error('no core');
                 },
             });
-            expect(await failing.s.repairLostSession()).toBe(false);
-            expect(failing.run).toHaveBeenCalledTimes(2);
+            expect(await failingId.s.repairLostSession()).toBe(false);
+            expect(failingId.run).toHaveBeenCalledTimes(2);
+
+            const failingMgr = setup({
+                files: [BIN],
+                run: async (file, args) => {
+                    if (file === '/usr/bin/id') return { stdout: 'u', stderr: '' };
+                    if (file === '/bin/launchctl') return { stdout: 'Aqua', stderr: '' };
+                    if (args[0] === 'exec' && args[1]?.includes('id -un')) return { stdout: 'u', stderr: '' };
+                    throw new Error('exec failed');
+                },
+            });
+            expect(await failingMgr.s.repairLostSession()).toBe(false);
+            expect(failingMgr.run).toHaveBeenCalledTimes(4);
+        });
+
+        it('deduplicates concurrent repairs and waitPending blocks until the restart finishes', async () => {
+            const started = Promise.withResolvers<void>();
+            const release = Promise.withResolvers<void>();
+            let restarts = 0;
+            const { s } = setup({
+                files: [BIN],
+                run: async (file, args) => {
+                    if (file === '/usr/bin/id') return { stdout: 'u\n', stderr: '' };
+                    if (file === '/bin/launchctl') return { stdout: 'Aqua\n', stderr: '' };
+                    if (args[0] === 'exec') return { stdout: args[1]?.includes('launchctl') ? 'Background\n' : 'u\n', stderr: '' };
+                    restarts++;
+                    started.resolve();
+                    await release.promise;
+                    return { stdout: '', stderr: '' };
+                },
+            });
+            const p1 = s.repairLostSession();
+            await started.promise;
+            const p2 = s.repairLostSession();
+            let waited = false;
+            const wp = s.waitPending().then(() => {
+                waited = true;
+            });
+            await Promise.resolve();
+            expect(waited).toBe(false);
+            release.resolve();
+            expect(await p1).toBe(true);
+            expect(await p2).toBe(true);
+            await wp;
+            expect(waited).toBe(true);
+            expect(restarts).toBe(1);
         });
     });
 });

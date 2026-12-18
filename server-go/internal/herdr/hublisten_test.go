@@ -111,6 +111,7 @@ func TestHubListenerMirrorsNode(t *testing.T) {
 	block := src[i : i+j]
 	// The calls in the order Handle makes them.
 	order := []string{
+		"if (message.type === 'herdr') this.onHerdrState(message.online === true);",
 		"if (message.type === 'status') {",
 		"this.used(message.change.pane_id);",
 		"this.statusChanged(message.change);",
@@ -135,7 +136,7 @@ func TestHubListenerMirrorsNode(t *testing.T) {
 		}
 		at += k + len(line)
 	}
-	if n := strings.Count(block, "this."); n != 15 {
-		t.Fatalf("the join block makes %d calls on the service, 15 when Handle was ported: port what changed", n)
+	if n := strings.Count(block, "this."); n != 16 {
+		t.Fatalf("the join block makes %d calls on the service, 16 when Handle was ported: port what changed", n)
 	}
 }

@@ -416,22 +416,28 @@ func TestCoreSetupFailedInstall(t *testing.T) {
 	}
 }
 
-// id -un from Alma, then from inside the core (hc exec), then the restart.
-func lookups(own, core string) func(string, []string) (string, error) {
+// id -un and launchctl managername from Alma and inside the core (hc exec), then the restart.
+func lookups(ownUser, coreUser, ownMgr, coreMgr string) func(string, []string) (string, error) {
 	return func(file string, args []string) (string, error) {
 		if file == "/usr/bin/id" {
-			return own, nil
+			return ownUser, nil
 		}
-		if args[0] == "exec" {
-			return core, nil
+		if file == "/bin/launchctl" {
+			return ownMgr, nil
+		}
+		if len(args) >= 2 && args[0] == "exec" {
+			if strings.Contains(args[1], "launchctl") {
+				return coreMgr, nil
+			}
+			return coreUser, nil
 		}
 		return "", nil
 	}
 }
 
 func TestCoreSetupRepairLostSession(t *testing.T) {
-	// ssh: No user exists for uid 501.
-	s, f := newSetup(setupOpts{files: []string{setupBin}, run: lookups("u\n", "501\n")})
+	// ssh: No user exists for uid 501 (dead bootstrap port after logout/login).
+	s, f := newSetup(setupOpts{files: []string{setupBin}, run: lookups("u\n", "501\n", "Aqua\n", "Aqua\n")})
 	if !s.RepairLostSession() {
 		t.Fatal("not repaired")
 	}
@@ -443,20 +449,46 @@ func TestCoreSetupRepairLostSession(t *testing.T) {
 		t.Errorf("restart = %+v", calls[2])
 	}
 
-	// A healthy core is left alone.
-	s, f = newSetup(setupOpts{files: []string{setupBin}, run: lookups("u\n", "u\n")})
-	if s.RepairLostSession() || len(f.runCalls()) != 2 {
-		t.Errorf("healthy: calls %+v", f.runCalls())
+	// Non-GUI session (Background, e.g. core started over SSH before Alma opened):
+	// id -un still succeeds, but Keychain denies Claude Code credentials.
+	s, f = newSetup(setupOpts{files: []string{setupBin}, run: lookups("u\n", "u\n", "Aqua\n", "Background\n")})
+	if !s.RepairLostSession() {
+		t.Fatal("Background core not repaired from Aqua Alma")
+	}
+	calls = f.runCalls()
+	if len(calls) != 5 {
+		t.Fatalf("Background repair calls = %+v", calls)
+	}
+	if calls[2].File != "/bin/launchctl" || !reflect.DeepEqual(calls[2].Args, []string{"managername"}) {
+		t.Errorf("own launchctl = %+v", calls[2])
+	}
+	if calls[3].File != setupBin || !reflect.DeepEqual(calls[3].Args, []string{"exec", "/bin/launchctl managername"}) {
+		t.Errorf("core launchctl = %+v", calls[3])
+	}
+	if calls[4].File != "/bin/zsh" || !reflect.DeepEqual(calls[4].Args, []string{"-ilc", "exec '" + setupBin + "' server restart"}) {
+		t.Errorf("Background restart = %+v", calls[4])
+	}
+
+	// A healthy Aqua core is left alone.
+	s, f = newSetup(setupOpts{files: []string{setupBin}, run: lookups("u\n", "u\n", "Aqua\n", "Aqua\n")})
+	if s.RepairLostSession() || len(f.runCalls()) != 4 {
+		t.Errorf("healthy Aqua: calls %+v", f.runCalls())
+	}
+
+	// Headless/SSH Alma (itself in Background) leaves a Background core alone without probing core's launchctl.
+	s, f = newSetup(setupOpts{files: []string{setupBin}, run: lookups("u\n", "u\n", "Background\n", "Background\n")})
+	if s.RepairLostSession() || len(f.runCalls()) != 3 {
+		t.Errorf("headless Alma: calls %+v", f.runCalls())
 	}
 
 	// An Alma that lost its session too: the new core would land in the same one.
-	s, f = newSetup(setupOpts{files: []string{setupBin}, run: lookups("501\n", "501\n")})
+	s, f = newSetup(setupOpts{files: []string{setupBin}, run: lookups("501\n", "501\n", "Aqua\n", "Background\n")})
 	if s.RepairLostSession() || len(f.runCalls()) != 1 {
 		t.Errorf("lost Alma: calls %+v", f.runCalls())
 	}
 
-	// Only on macOS, and not when the probe fails.
-	s, _ = newSetup(setupOpts{files: []string{setupBin}, goos: "linux", run: lookups("u", "501")})
+	// Only on macOS, and not when either core probe fails.
+	s, _ = newSetup(setupOpts{files: []string{setupBin}, goos: "linux", run: lookups("u", "501", "Aqua", "Background")})
 	if s.RepairLostSession() {
 		t.Error("repaired on Linux")
 	}
@@ -467,7 +499,209 @@ func TestCoreSetupRepairLostSession(t *testing.T) {
 		return "", errors.New("no core")
 	}})
 	if s.RepairLostSession() || len(f.runCalls()) != 2 {
-		t.Errorf("failing probe: calls %+v", f.runCalls())
+		t.Errorf("failing id probe: calls %+v", f.runCalls())
+	}
+	s, f = newSetup(setupOpts{files: []string{setupBin}, run: func(file string, args []string) (string, error) {
+		if file == "/usr/bin/id" {
+			return "u", nil
+		}
+		if file == "/bin/launchctl" {
+			return "Aqua", nil
+		}
+		if len(args) >= 2 && args[0] == "exec" && strings.Contains(args[1], "id -un") {
+			return "u", nil
+		}
+		return "", errors.New("exec failed")
+	}})
+	if s.RepairLostSession() || len(f.runCalls()) != 4 {
+		t.Errorf("failing launchctl probe: calls %+v", f.runCalls())
+	}
+}
+
+func TestCoreSetupRepairSingleFlightAndWaitPending(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	restarts := 0
+	s, _ := newSetup(setupOpts{
+		files: []string{setupBin},
+		run: func(file string, args []string) (string, error) {
+			if file == "/usr/bin/id" {
+				return "u\n", nil
+			}
+			if file == "/bin/launchctl" {
+				return "Aqua\n", nil
+			}
+			if len(args) >= 2 && args[0] == "exec" {
+				if strings.Contains(args[1], "launchctl") {
+					return "Background\n", nil
+				}
+				return "u\n", nil
+			}
+			restarts++
+			close(started)
+			<-release
+			return "", nil
+		},
+	})
+	res1 := make(chan bool, 1)
+	res2 := make(chan bool, 1)
+	waited := make(chan struct{})
+	go func() { res1 <- s.RepairLostSession() }()
+	<-started
+	go func() { res2 <- s.RepairLostSession() }()
+	go func() {
+		s.WaitPending()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+		t.Fatal("WaitPending returned while repair was in flight")
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(release)
+	if !<-res1 || !<-res2 {
+		t.Fatal("concurrent repairs should both observe true")
+	}
+	<-waited
+	if restarts != 1 {
+		t.Fatalf("restarts = %d, want 1", restarts)
+	}
+}
+
+type fakeRepairCaller struct {
+	mu      sync.Mutex
+	gui     bool
+	hasSess bool
+	calls   []string
+}
+
+func (c *fakeRepairCaller) Call(method string, _ any, _ time.Duration) (any, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls = append(c.calls, method)
+	switch method {
+	case "hello":
+		if !c.hasSess {
+			return obj("version", "0.1.22"), nil
+		}
+		return obj("version", "0.1.23", "login_session", obj("gui", c.gui, "id", 100048.0, "user", 501.0)), nil
+	case "terminal.run":
+		return obj("address", "t99"), nil
+	case "doc.get":
+		return obj("version", 1.0, "value", obj("spaces", []any{obj("id", "sp1", "folder", "/tmp", "name", "w", "tabs", []any{})})), nil
+	case "doc.set":
+		return obj("ok", true), nil
+	case "terminal.list":
+		return obj("terminals", []any{}), nil
+	}
+	return obj(), nil
+}
+
+type fakeSessionSetup struct {
+	mu          sync.Mutex
+	repairOK    bool
+	repairCalls int
+	onRepair    func()
+	waitCalls   int
+}
+
+func (f *fakeSessionSetup) State() SetupState { return SetupState{Phase: "ready"} }
+func (f *fakeSessionSetup) Binary() string    { return setupBin }
+func (f *fakeSessionSetup) Install() bool     { return true }
+func (f *fakeSessionSetup) Start() bool       { return true }
+func (f *fakeSessionSetup) WaitPending() {
+	f.mu.Lock()
+	f.waitCalls++
+	f.mu.Unlock()
+}
+func (f *fakeSessionSetup) RepairLostSession() bool {
+	f.mu.Lock()
+	f.repairCalls++
+	ok, cb := f.repairOK, f.onRepair
+	f.mu.Unlock()
+	if cb != nil {
+		cb()
+	}
+	return ok
+}
+
+func TestRuntimeEnsureLocalGUISessionBeforeOpenShell(t *testing.T) {
+	now := 1000.0
+	caller := &fakeRepairCaller{hasSess: true, gui: false}
+	setup := &fakeSessionSetup{
+		repairOK: true,
+		onRepair: func() {
+			caller.mu.Lock()
+			caller.gui = true
+			caller.mu.Unlock()
+		},
+	}
+	src := NewCoreSource(caller, CoreSourceOptions{Home: t.TempDir(), AppRunning: func() bool { return true }})
+	rt := &Runtime{
+		o:          RuntimeOptions{Now: func() float64 { return now }},
+		Hub:        NewHerdrHub(nil, nil, HerdrHubOptions{}),
+		CoreSource: src,
+		Setup:      setup,
+	}
+	src.SetBeforeLocalShell(rt.ensureLocalGUISession)
+
+	// Opening a local shell while core reports login_session.gui=false repairs first.
+	if _, err := src.openShell("sp1", "/tmp", ""); err != nil {
+		t.Fatalf("openShell: %v", err)
+	}
+	if setup.repairCalls != 1 || setup.waitCalls != 1 {
+		t.Fatalf("repairCalls=%d waitCalls=%d, want 1/1", setup.repairCalls, setup.waitCalls)
+	}
+	// Remote machine shells never trigger local GUI repair.
+	if _, err := src.openShell("sp1", "/tmp", "macbook-pro"); err != nil {
+		t.Fatalf("remote openShell: %v", err)
+	}
+	if setup.repairCalls != 1 || setup.waitCalls != 1 {
+		t.Fatalf("remote shell touched local repair: repairCalls=%d waitCalls=%d", setup.repairCalls, setup.waitCalls)
+	}
+	// Core is now gui=true: subsequent local shell does not trigger repair again.
+	if _, err := src.openShell("sp1", "/tmp", ""); err != nil {
+		t.Fatalf("second openShell: %v", err)
+	}
+	if setup.repairCalls != 1 {
+		t.Fatalf("healthy core triggered repair: %d", setup.repairCalls)
+	}
+
+	// Failed/skipped repair (e.g. headless Mac) respects cooldown so repeated tabs don't stall.
+	caller.gui = false
+	setup.repairOK = false
+	setup.onRepair = nil
+	rt.ensureLocalGUISession()
+	rt.ensureLocalGUISession()
+	if setup.repairCalls != 2 {
+		t.Fatalf("expected cooldown to skip repeat failed repair, got %d", setup.repairCalls)
+	}
+	now += sessionRepairCooldownMS + 1
+	rt.ensureLocalGUISession()
+	if setup.repairCalls != 3 {
+		t.Fatalf("expected retry after cooldown, got %d", setup.repairCalls)
+	}
+}
+
+func TestHubListenerOnHerdrStateEdge(t *testing.T) {
+	edges := 0
+	seen, was := false, false
+	p := HubListenerParts{
+		OnHerdrState: func(online bool) {
+			became := seen && !was && online
+			seen, was = true, online
+			if became {
+				edges++
+			}
+		},
+	}
+	p.Handle(obj("type", "herdr", "online", false)) // initial offline
+	p.Handle(obj("type", "herdr", "online", true))  // offline -> online (edge 1)
+	p.Handle(obj("type", "herdr", "online", true))  // Announce while online (no edge)
+	p.Handle(obj("type", "herdr", "online", false)) // dropped offline
+	p.Handle(obj("type", "herdr", "online", true))  // offline -> online (edge 2)
+	if edges != 2 {
+		t.Fatalf("edges = %d, want 2", edges)
 	}
 }
 
@@ -604,6 +838,8 @@ func TestCoreSetupMirrorsNode(t *testing.T) {
 		"this.errorCode = err instanceof InstallError ? err.code : phase === 'starting' ? 'failed' : undefined;",
 		"const own = await this.run('/usr/bin/id', ['-un'], { timeout: 5_000, env: this.env });",
 		"const core = await this.run(bin, ['exec', '/usr/bin/id -un'], { timeout: 10_000, env: this.env });",
+		"const ownMgr = await this.run('/bin/launchctl', ['managername'], { timeout: 5_000, env: this.env });",
+		"const coreMgr = await this.run(bin, ['exec', '/bin/launchctl managername'], { timeout: 10_000, env: this.env });",
 		"if (env.ALMA_NATIVE_BUNDLE === '1' && p.isAbsolute(execPath)) own.push(p.dirname(execPath));",
 		"if (key.toUpperCase() !== 'PATH' || typeof out[key] !== 'string') continue;",
 	} {

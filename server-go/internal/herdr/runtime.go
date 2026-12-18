@@ -219,6 +219,14 @@ type Runtime struct {
 	past         *pastCache
 	reopenedPast map[string]float64
 
+	// sessionRepairMu guards cooldown for non-GUI launchd session repair
+	// checks triggered before openShell (macOS).
+	sessionRepairMu      sync.Mutex
+	sessionRepairTriedAt float64
+	// sessionRepairEnabled gates background reconnect repair (enabled once
+	// the server opts in at herdrGoStart, respecting autostart/herdrEnabled).
+	sessionRepairEnabled atomic.Bool
+
 	mu      sync.Mutex
 	leave   func()
 	stopTck []func()
@@ -570,10 +578,100 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		// Core showed "herdr isn't running" and Retry instead of Set up.
 		r.Hub.SetSetup(r.SetupState)
 	}
+	if r.Setup != nil && r.CoreSource != nil && runtime.GOOS == "darwin" && (o.Setup != nil || (o.Old == nil && o.Core == nil)) {
+		r.CoreSource.SetBeforeLocalShell(r.ensureLocalGUISession)
+	}
 	r.Migration = r.newMigration()
-	parts := HubListenerParts{Migration: r.Migration, Use: r.Use, Status: r.Status, Turns: r.Turns, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Namers: r.Namers, Sources: r.Sources, Resume: r.Resume, Now: r.o.Now}
+	seenOnlineState, wasOnline := false, false
+	parts := HubListenerParts{
+		Migration:   r.Migration,
+		Use:         r.Use,
+		Status:      r.Status,
+		Turns:       r.Turns,
+		PhoneAlerts: r.PhoneAlerts,
+		Activity:    r.Activity,
+		Namers:      r.Namers,
+		Sources:     r.Sources,
+		Resume:      r.Resume,
+		Now:         r.o.Now,
+		OnHerdrState: func(nowOnline bool) {
+			becameOnline := seenOnlineState && !wasOnline && nowOnline
+			seenOnlineState = true
+			wasOnline = nowOnline
+			if !becameOnline || !r.sessionRepairEnabled.Load() {
+				return
+			}
+			if _, core := r.Hub.Backends(); core {
+				go r.RepairCoreSession()
+			}
+		},
+	}
 	r.Listener = NewHubListener(parts.Handle)
 	return r
+}
+
+// EnableSessionRepair allows the runtime to repair a broken or non-GUI
+// macOS Herdr Core session whenever Core reconnects after being offline.
+func (r *Runtime) EnableSessionRepair() { r.sessionRepairEnabled.Store(true) }
+
+// RepairCoreSession checks whether Herdr Core is in a dead or non-GUI
+// macOS session, restarts it into Alma's Aqua session when needed, and
+// kicks the hub so clients reconnect immediately.
+func (r *Runtime) RepairCoreSession() bool {
+	rep, ok := r.Setup.(interface{ RepairLostSession() bool })
+	if !ok {
+		return false
+	}
+	if !rep.RepairLostSession() {
+		return false
+	}
+	r.sessionRepairMu.Lock()
+	r.sessionRepairTriedAt = 0
+	r.sessionRepairMu.Unlock()
+	r.Hub.Kick()
+	return true
+}
+
+const sessionRepairCooldownMS = 60_000
+
+// ensureLocalGUISession runs right before openShell starts a new local
+// terminal on macOS: it waits for any in-flight core start/repair and, if
+// herdr-core's `hello` reports a non-GUI login_session (`gui: false`, e.g.
+// started over SSH in Background), repairs it into Aqua before creating
+// the terminal on the wrong holder.
+func (r *Runtime) ensureLocalGUISession() {
+	if r.Setup == nil || r.CoreSource == nil {
+		return
+	}
+	if w, ok := r.Setup.(interface{ WaitPending() }); ok {
+		w.WaitPending()
+	}
+	rep, ok := r.Setup.(interface{ RepairLostSession() bool })
+	if !ok {
+		return
+	}
+	res, err := r.CoreSource.client.Call("hello", obj(), 2*time.Second)
+	if err != nil {
+		return
+	}
+	ls := objOf(val(objOf(res), "login_session"))
+	if ls == nil || ls.Val("gui") != false {
+		return
+	}
+	now := r.o.Now()
+	r.sessionRepairMu.Lock()
+	if r.sessionRepairTriedAt > 0 && now-r.sessionRepairTriedAt < sessionRepairCooldownMS {
+		r.sessionRepairMu.Unlock()
+		return
+	}
+	r.sessionRepairTriedAt = now
+	r.sessionRepairMu.Unlock()
+	if rep.RepairLostSession() {
+		r.sessionRepairMu.Lock()
+		r.sessionRepairTriedAt = 0
+		r.sessionRepairMu.Unlock()
+		r.Hub.Kick()
+	}
 }
 
 // sessionFinders is the service's codexSessions, claudeSessions and

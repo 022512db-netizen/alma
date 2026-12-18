@@ -52,7 +52,7 @@ func TestStartCoreMirrorsNode(t *testing.T) {
 		// A core online at boot: Go only wakes Node ("herdr online") and
 		// leaves ALMA_HERDR_AUTOSTART alone, so Node's repair still runs; a
 		// core Go started is in this session and needs none.
-		"else if (online && this.hub.backends().core) void this.setup!.repairLostSession();",
+		"else if (online && this.hub.backends().core) void this.repairCoreSession();",
 	} {
 		if !strings.Contains(string(idx), want) {
 			t.Errorf("index.ts changed: %q gone", want)

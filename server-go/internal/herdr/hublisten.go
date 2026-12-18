@@ -41,6 +41,8 @@ type HubListenerParts struct {
 	Sources *PaneSources
 	// Resume is the auto-resume scheduler; working panes cancel any armed send.
 	Resume *ResumeScheduler
+	// OnHerdrState runs when the hub reports its online state.
+	OnHerdrState func(online bool)
 	// Now is Date.now (nil: the clock).
 	Now func() float64
 }
@@ -48,6 +50,10 @@ type HubListenerParts struct {
 // Handle is the listener's body for one message, run in place.
 func (p HubListenerParts) Handle(msg *jsonx.Object) {
 	switch msg.Val("type") {
+	case "herdr":
+		if p.OnHerdrState != nil {
+			p.OnHerdrState(msg.Val("online") == true)
+		}
 	case "status":
 		change, _ := msg.Val("change").(*jsonx.Object)
 		if change == nil {
