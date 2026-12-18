@@ -59,6 +59,7 @@ const (
 	bashOutputLimit         = 200_000 // shellManager.ts OUTPUT_LIMIT
 	bashDefaultTimeoutMs    = 120_000 // bash.ts DEFAULT_FOREGROUND_TIMEOUT_MS
 	bashAutoPromoteMs       = 60_000  // bash.ts AUTO_PROMOTE_MS
+	bashAutoPromotedMaxMs   = 600_000 // bash.ts AUTO_PROMOTED_MAX_MS
 	bashStallMs             = 90_000
 	bashStallCheckMs        = 10_000
 	bashForceKillMs         = 5_000
@@ -71,10 +72,14 @@ const (
 // Timings tests shorten.
 var (
 	bashAutoPromote = time.Duration(bashAutoPromoteMs) * time.Millisecond
-	bashStall       = time.Duration(bashStallMs) * time.Millisecond
-	bashStallCheck  = time.Duration(bashStallCheckMs) * time.Millisecond
-	bashForceKill   = time.Duration(bashForceKillMs) * time.Millisecond
-	bashExitGrace   = time.Duration(bashExitGraceMs) * time.Millisecond
+	// An auto-promoted command runs this long in all, not unbounded: nobody
+	// asked for it in the background (Discord: 烟尘锁清秋, a promoted grep over
+	// OneDrive ran on for 10+ minutes after its scheduled turn ended).
+	bashAutoPromotedMax = time.Duration(bashAutoPromotedMaxMs) * time.Millisecond
+	bashStall           = time.Duration(bashStallMs) * time.Millisecond
+	bashStallCheck      = time.Duration(bashStallCheckMs) * time.Millisecond
+	bashForceKill       = time.Duration(bashForceKillMs) * time.Millisecond
+	bashExitGrace       = time.Duration(bashExitGraceMs) * time.Millisecond
 )
 
 // ---------------------------------------------------------------------------
@@ -1072,6 +1077,7 @@ type bashFgResult struct {
 	promoted        *bashShell
 	promotedBySteer bool
 }
+
 // runBashForeground is runForegroundCommand.
 func runBashForeground(ctx context.Context, sp bashSpawn, o bashFgOpts) (*bashFgResult, error) {
 	var out, errs strings.Builder
@@ -1133,6 +1139,8 @@ func runBashForeground(ctx context.Context, sp bashSpawn, o bashFgOpts) (*bashFg
 			if rem := time.Until(deadline); rem > 0 {
 				bgTimeout = rem
 			}
+		} else if !o.explicit {
+			bgTimeout = max(time.Millisecond, bashAutoPromotedMax-time.Since(p.start))
 		}
 		s := newBashShell(p, o.command, desc, o.threadID, o.notify, out.String(), errs.String(), bgTimeout)
 		p.onData = s.append
@@ -1478,6 +1486,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		}
 		return bashBackgroundResult(s, "This command was not given a `timeout`, exceeded "+strconv.Itoa(bashAutoPromoteMs/1000)+"s, and was automatically moved to the background. "+
 			"It is STILL RUNNING and has NOT finished — do NOT tell the user it completed. "+
+			"It is stopped once it has run "+strconv.Itoa(bashAutoPromotedMaxMs/60_000)+" minutes in all; work that needs longer belongs in run_in_background. "+
 			`Wait using BashOutput with bash_id="`+s.id+`" (default bounded blocking read, not rapid polling or TaskOutput) to read its output and confirm it has exited; `+
 			"only report completion once BashOutput shows the process has actually exited. "+
 			"To block until it is done instead of polling, run a waiting command WITH an explicit `timeout` — an explicit timeout is honoured in the foreground and is not promoted."), nil
@@ -1629,6 +1638,7 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 	}
 	return o, nil
 }
+
 // nativeKillShell is killShell.ts execute (shellManager.ts killShell).
 func nativeKillShell(in *jsjson.Object) (any, error) {
 	id := in.GetString("shell_id")

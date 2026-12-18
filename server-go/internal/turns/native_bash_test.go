@@ -342,3 +342,42 @@ func TestNativeBashOutputEndsInsideACharacter(t *testing.T) {
 		t.Fatalf("result %s", jsjson.MarshalString(o))
 	}
 }
+
+// An auto-promoted command is not unbounded: nobody asked for it in the
+// background, so it is stopped once it has run bashAutoPromotedMax in all
+// (Discord: 烟尘锁清秋 — a promoted grep over OneDrive ran on for 10+ minutes).
+// A run_in_background shell stays unbounded.
+func TestNativeBashPromotedCommandHasCeiling(t *testing.T) {
+	tr, _, _ := newBashTestTurn(t)
+	defer func(a, m time.Duration) { bashAutoPromote, bashAutoPromotedMax = a, m }(bashAutoPromote, bashAutoPromotedMax)
+	bashAutoPromote, bashAutoPromotedMax = 150*time.Millisecond, 600*time.Millisecond
+	v, err := runNative(t, tr, "Bash", bashIn("command", "sleep 30", "description", "d"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := v.(*jsjson.Object)
+	if bg, _ := o.Get("background"); bg != true || !strings.Contains(o.GetString("notice"), "minutes in all") {
+		t.Fatalf("%s", jsjson.MarshalString(o))
+	}
+	s := getBashShell(o.GetString("bash_id"))
+	select {
+	case <-s.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("promoted command still running past its ceiling")
+	}
+	if snap := s.snapshot(); !snap.timedOut || snap.running {
+		t.Fatalf("%+v", snap)
+	}
+
+	bg, err := runNative(t, tr, "Bash", bashIn("command", "sleep 30", "description", "bg", "run_in_background", true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := getBashShell(bg.(*jsjson.Object).GetString("bash_id"))
+	defer b.proc.kill(9)
+	select {
+	case <-b.done:
+		t.Fatal("run_in_background shell was stopped")
+	case <-time.After(1500 * time.Millisecond):
+	}
+}

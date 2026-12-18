@@ -590,6 +590,8 @@ export interface RunCommandOptions {
      * (or on Windows: mislabelled) legitimate long tasks at ~120s.
      */
     dropTimeoutOnPromote?: boolean;
+    /** Total run time (from the start, not the promotion) a promoted command gets when its own deadline is dropped. */
+    promotedMaxMs?: number;
     /**
      * Disable the 90s no-output stall guard.
      *
@@ -875,7 +877,9 @@ export async function runForegroundCommand(
             const accStderr = stderrChunks.join('');
             const elapsed = performance.now() - start;
             const remainingTimeout = options?.dropTimeoutOnPromote
-                ? undefined
+                ? options.promotedMaxMs
+                    ? Math.max(1, options.promotedMaxMs - elapsed)
+                    : undefined
                 : timeoutMs
                   ? Math.max(0, timeoutMs - elapsed)
                   : undefined;

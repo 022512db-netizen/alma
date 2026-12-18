@@ -238,6 +238,16 @@ export async function bashApprovalGate(command: string, cwd: string, toolCallId:
  */
 const AUTO_PROMOTE_MS = 60_000;
 
+/**
+ * How long an auto-promoted command may run in all. Nobody asked for it to
+ * run in the background, so it keeps the longest foreground budget (600s)
+ * instead of running unbounded: a `grep -r` over a OneDrive folder, promoted
+ * by a scheduled task that then finished its turn, went on for 10+ minutes
+ * pulling online-only files down (Discord: 烟尘锁清秋). Long work asks for
+ * run_in_background, which stays unbounded.
+ */
+const AUTO_PROMOTED_MAX_MS = 600_000;
+
 /** Default deadline for FOREGROUND commands only (background shells are unbounded unless told otherwise). */
 const DEFAULT_FOREGROUND_TIMEOUT_MS = 120_000;
 
@@ -377,6 +387,7 @@ export const bashTool = tagNativeTool(
                     // Drop the implicit 120s foreground deadline when promoting an
                     // unbounded command; an explicit timeout keeps its remaining budget.
                     dropTimeoutOnPromote: explicitTimeout === undefined,
+                    promotedMaxMs: explicitTimeout === undefined ? AUTO_PROMOTED_MAX_MS : undefined,
                     // (a solver, a sleep, a quiet build) as an interactive hang.
                     disableStallGuard: explicitTimeout !== undefined,
                 });
@@ -402,6 +413,7 @@ export const bashTool = tagNativeTool(
                           `Read the user's new message first; if you need to stop this command call KillShell(shell_id="${result.snapshot.id}"), or call BashOutput(bash_id="${result.snapshot.id}") later to check its output.`
                         : `This command was not given a \`timeout\`, exceeded ${Math.round(AUTO_PROMOTE_MS / 1000)}s, and was automatically moved to the background. ` +
                           `It is STILL RUNNING and has NOT finished — do NOT tell the user it completed. ` +
+                          `It is stopped once it has run ${Math.round(AUTO_PROMOTED_MAX_MS / 60_000)} minutes in all; work that needs longer belongs in run_in_background. ` +
                           `Wait using BashOutput with bash_id="${result.snapshot.id}" (default bounded blocking read, not rapid polling or TaskOutput) to read its output and confirm it has exited; ` +
                           `only report completion once BashOutput shows the process has actually exited. ` +
                           `To block until it is done instead of polling, run a waiting command WITH an explicit \`timeout\` — an explicit timeout is honoured in the foreground and is not promoted.`;
