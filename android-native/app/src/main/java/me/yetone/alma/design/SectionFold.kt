@@ -67,7 +67,8 @@ class SectionFolds(private val scope: CoroutineScope) {
                 // run across; the next frame they leave.
                 a.snapTo(0f)
                 closing[key] = Unit
-                delay(16)
+                // A frame, not 16ms: at 120Hz that was two.
+                androidx.compose.runtime.withFrameNanos { }
                 setFolded(true)
                 closing.remove(key)
                 a.snapTo(1f)

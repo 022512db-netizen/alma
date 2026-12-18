@@ -308,7 +308,7 @@ private fun CompactionSeam(modifier: Modifier) {
 @Composable
 internal fun RecoveryRow() {
     var open by remember { mutableStateOf(false) }
-    val turn by animateFloatAsState(if (open) 180f else 0f, tween(200), label = "recovery-chevron")
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(200, easing = me.yetone.alma.design.Motion.move), label = "recovery-chevron")
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -336,7 +336,7 @@ internal fun RecoveryRow() {
             }
             CompactionSeam(Modifier.weight(1f))
         }
-        AnimatedVisibility(open, enter = fadeIn(tween(200)), exit = fadeOut(tween(150))) {
+        AnimatedVisibility(open, enter = fadeIn(tween(200, easing = me.yetone.alma.design.Motion.enter)), exit = fadeOut(tween(150, easing = me.yetone.alma.design.Motion.enter))) {
             T(
                 "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do.",
                 IosFont.caption,
@@ -2710,19 +2710,17 @@ fun Modifier.shimmer(active: Boolean, rest: Float = 1f): Modifier = composed {
     if (!active || plain) return@composed if (rest < 1f) graphicsLayer { alpha = rest } else this
     /** Seconds per sweep, the desktop's `shimmerTextSweep` period. */
     val period = 2000
-    // 30 fps, and read only where it is drawn: a sweep that runs as long as
-    // a tool does shouldn't recompose the row every frame.
+    // At the display's rate (the band stepped at 30 fps while the chat
+    // scrolled under it at 120), and read only where it is drawn: a sweep
+    // that runs as long as a tool does redraws the row, never recomposes it.
     val phaseState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var start = -1L
-        var last = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { t ->
                 if (start < 0) start = t
-                if (t - last >= me.yetone.alma.design.FRAME_30_NS) { last = t; phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period }
+                phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period
             }
-            // Asleep until the next 30 fps frame, not woken every vsync.
-            kotlinx.coroutines.delay(me.yetone.alma.design.FRAME_30_NS / 1_000_000L)
         }
     }
     val highlight = Sys.label.copy(alpha = 0.75f)

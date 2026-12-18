@@ -153,8 +153,8 @@ fun ModelSheet(
             onEffortPage,
             transitionSpec = {
                 val dir = if (targetState) 1 else -1
-                (slideInHorizontally(tween(280, easing = easing)) { it * dir / 3 } + fadeIn(tween(200)))
-                    .togetherWith(slideOutHorizontally(tween(240, easing = easing)) { -it * dir / 3 } + fadeOut(tween(160)))
+                (slideInHorizontally(tween(280, easing = easing)) { it * dir / 3 } + fadeIn(tween(200, easing = me.yetone.alma.design.Motion.enter)))
+                    .togetherWith(slideOutHorizontally(tween(240, easing = easing)) { -it * dir / 3 } + fadeOut(tween(160, easing = me.yetone.alma.design.Motion.enter)))
             },
             label = "model-page",
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),

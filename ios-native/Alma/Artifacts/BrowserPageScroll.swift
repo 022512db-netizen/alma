@@ -174,6 +174,7 @@ final class BrowserPageScroll {
     private func startLink() {
         guard link == nil else { return }
         let l = CADisplayLink(target: LinkTarget(self), selector: #selector(LinkTarget.tick(_:)))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
         lastTick = CACurrentMediaTime()

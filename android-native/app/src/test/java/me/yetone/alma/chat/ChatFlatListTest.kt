@@ -97,6 +97,6 @@ class ChatFlatListTest {
         val src = File("src/main/java/me/yetone/alma/chat/ChatView.kt").readText()
         assertFalse("ChatView must not split messages into an eager TAIL_KEY container", src.contains("TAIL_KEY"))
         assertFalse("ChatView must not recreate LazyColumn via rescueGeneration", src.contains("rescueGeneration"))
-        assertTrue(src.contains("items(messages.size, key = { rowKeys[it] })"))
+        assertTrue(src.contains("items(messages.size, key = { rowKeys[it] }, contentType = { messages[it].role })"))
     }
 }

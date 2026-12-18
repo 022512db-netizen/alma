@@ -34,7 +34,7 @@ final class TouchRipples {
     static let cell: CGFloat = 6
     static let maxShift: CGFloat = 3
     /// Steps a second, whatever the display runs at.
-    static let rate: Double = 60
+    static let rate: Double = 120
     /// pt/s a swell runs.
     static let speed: Float = 130
     /// How fast the water calms, per second (on its motion and its height).
@@ -56,9 +56,12 @@ final class TouchRipples {
     @ObservationIgnored private var owed: Double = 0
     @ObservationIgnored private var peak: Float = 0
     @ObservationIgnored private var lastPublish: CFTimeInterval = 0
-    /// The surface the shaders read changes at most this often; the wave
-    /// still steps at `rate`.
-    static let publishRate: Double = 30
+    /// While a finger is in the water the surface the shaders read changes
+    /// every frame, so the swell keeps up with the finger and with a 120 Hz
+    /// scroll (at 30 a second it trailed visibly behind both); once the
+    /// finger lifts, the calming water changes at most this often. The wave
+    /// always steps at `rate`.
+    static let calmPublishRate: Double = 60
     private static let colorSpace = CGColorSpaceCreateDeviceRGB()
     #if DEBUG
     @ObservationIgnored private var stroke: (from: CGPoint, to: CGPoint, at: CFTimeInterval)?
@@ -158,7 +161,7 @@ final class TouchRipples {
         lastTick = CACurrentMediaTime()
         owed = 0
         let l = CADisplayLink(target: Tick(self), selector: #selector(Tick.fire))
-        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
     }
@@ -178,14 +181,14 @@ final class TouchRipples {
         lastTick = now
         let dt = 1 / Self.rate
         var steps = 0
-        while owed >= dt && steps < 2 {
+        while owed >= dt && steps < 4 {
             step()
             owed -= dt
             steps += 1
         }
         if finger == nil && peak < 0.004 {
             calm()
-        } else if now - lastPublish >= 1 / Self.publishRate - 0.002 {
+        } else if finger != nil || now - lastPublish >= 1 / Self.calmPublishRate - 0.002 {
             lastPublish = now
             publish()
         }

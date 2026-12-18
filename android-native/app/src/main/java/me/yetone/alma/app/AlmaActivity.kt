@@ -53,6 +53,7 @@ class AlmaActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         OrientationLock.configurationChanged(this)
+        me.yetone.alma.support.HighRefresh.apply(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +64,7 @@ class AlmaActivity : ComponentActivity() {
         ReplyKeepAlive.watch(app, this)
         AgentsOngoing.watch(app, this)
         OrientationLock.attach(this)
+        me.yetone.alma.support.HighRefresh.attach(this)
         val firstCreate = !processCreated
         processCreated = true
         val fromHistory = ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0

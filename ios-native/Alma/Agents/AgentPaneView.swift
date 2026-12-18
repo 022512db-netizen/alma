@@ -3893,7 +3893,7 @@ private struct AgentPromptBanner: View {
                             }
                             .buttonStyle(.pressable)
                             .optionShortcut(option.number)
-                            .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
+                            .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(min(index, 12)) * 0.025)))
                         }
                     }
                 }

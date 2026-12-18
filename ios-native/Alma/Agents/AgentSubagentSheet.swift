@@ -247,7 +247,7 @@ extension HerdrChatItem {
 /// Soft, with a touch of give: the glass should feel poured, not snapped.
 enum SubagentMotion {
     static func morph(_ reduceMotion: Bool) -> Animation {
-        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.46, dampingFraction: 0.84)
+        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.32, dampingFraction: 0.86)
     }
 }
 

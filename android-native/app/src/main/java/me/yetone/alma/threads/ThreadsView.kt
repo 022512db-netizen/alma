@@ -953,7 +953,7 @@ fun ThreadsView(app: AppModel) {
                                 else -> {
                                     val nested = ThreadGrouping.nested(filtered)
                                     val firstId = nested.firstOrNull()?.thread?.id
-                                    items(nested, key = { it.thread.id }) { item ->
+                                    items(nested, key = { it.thread.id }, contentType = { "row" }) { item ->
                                         Box(Modifier.animateItem()) {
                                             ThreadListRow(item.thread, app.workspace(item.thread)?.displayName, inCard = false, first = item.thread.id == firstId, actions, depth = item.depth)
                                         }
@@ -1445,7 +1445,7 @@ private fun LazyListScope.cardRows(
     unread: Boolean = false,
     depthById: Map<String, Int> = emptyMap(),
 ) {
-    items(threads, key = { "card-$id-${it.id}" }) { t ->
+    items(threads, key = { "card-$id-${it.id}" }, contentType = { "card-row" }) { t ->
         Box(Modifier.then(if (unread) Modifier.animateItem() else Modifier).padding(horizontal = gutter).background(Theme.Surface.card)) {
             ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions, unread, depth = depthById[t.id] ?: 0)
         }
@@ -1457,7 +1457,7 @@ private fun LazyListScope.cardRows(
 private fun LazyListScope.needsYouSection(needs: List<ChatThread>, inCards: Boolean, actions: RowActions, hasEarlier: Boolean) {
     if (inCards) {
         card("needs-you") { GroupHeader("Needs You", "hand.raised.fill", Sys.orange, needs.size, null) }
-        items(needs, key = { "card-needs-${it.id}" }) { t ->
+        items(needs, key = { "card-needs-${it.id}" }, contentType = { "card-row" }) { t ->
             Box(Modifier.animateItem().padding(horizontal = gutter).background(Theme.Surface.card)) {
                 ThreadListRow(t, actions.app.workspace(t)?.displayName, inCard = true, first = false, actions, unread = false, waiting = actions.app.waitingKind(t.id))
             }
@@ -1467,7 +1467,7 @@ private fun LazyListScope.needsYouSection(needs: List<ChatThread>, inCards: Bool
     }
     item(key = "needs-you-title") { ListSectionTitle("Needs You", top = 4.dp, color = Sys.orange) }
     val firstId = needs.first().id
-    items(needs, key = { "needs-${it.id}" }) { t ->
+    items(needs, key = { "needs-${it.id}" }, contentType = { "row" }) { t ->
         Box(Modifier.animateItem()) {
             ThreadListRow(t, actions.app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions, unread = false, waiting = actions.app.waitingKind(t.id))
         }
@@ -1487,7 +1487,7 @@ private fun LazyListScope.newRepliesSection(replies: List<ChatThread>, inCards: 
     }
     item(key = "new-replies-title") { ListSectionTitle("New Replies", top = 4.dp) }
     val firstId = replies.first().id
-    items(replies, key = { "new-${it.id}" }) { t ->
+    items(replies, key = { "new-${it.id}" }, contentType = { "row" }) { t ->
         Box(Modifier.animateItem()) {
             ThreadListRow(t, actions.app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions, unread = true)
         }
@@ -1768,7 +1768,7 @@ fun relative(ms: Long): String {
         java.time.temporal.ChronoUnit.HOURS to android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit.HOUR,
         java.time.temporal.ChronoUnit.MINUTES to android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit.MINUTE,
     )
-    val fmt = android.icu.text.RelativeDateTimeFormatter.getInstance(java.util.Locale.getDefault())
+    val fmt = relativeFormatter(java.util.Locale.getDefault())
     // The value of `date` in one unit. Day-or-larger units count calendar
     // days, as Foundation does: 4 days 11 hours back across 5 midnights
     // reads "5 days ago". The value is rounded to the nearest whole unit
@@ -1804,6 +1804,13 @@ fun relative(ms: Long): String {
     }
     return fmt.format(java.time.temporal.ChronoUnit.SECONDS.between(now, date).toDouble(), android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit.SECOND)
 }
+
+/** One formatter per locale: every visible row asks for one on each recomposition. */
+@Volatile private var relativeFmt: Pair<java.util.Locale, android.icu.text.RelativeDateTimeFormatter>? = null
+
+private fun relativeFormatter(locale: java.util.Locale): android.icu.text.RelativeDateTimeFormatter =
+    relativeFmt?.takeIf { it.first == locale }?.second
+        ?: android.icu.text.RelativeDateTimeFormatter.getInstance(locale).also { relativeFmt = locale to it }
 
 @Composable
 fun ThreadRowSkeleton() {

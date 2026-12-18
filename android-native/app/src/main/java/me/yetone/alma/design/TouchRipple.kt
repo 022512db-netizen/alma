@@ -127,11 +127,13 @@ internal class TouchRipples {
         owed += if (lastNanos == 0L) STEP else min(0.05, (nanos - lastNanos) / 1e9)
         lastNanos = nanos
         var steps = 0
-        while (owed >= STEP && steps < 2) { step(); owed -= STEP; steps++ }
-        if (owed > STEP * 2) owed = STEP * 2
+        while (owed >= STEP && steps < MAX_STEPS) { step(); owed -= STEP; steps++ }
+        if (owed > STEP * MAX_STEPS) owed = STEP * MAX_STEPS
         if (finger == null && peak < 0.004f) {
             calm()
-        } else if (lastPublishNanos == 0L || nanos - lastPublishNanos >= PUBLISH_INTERVAL_NANOS) {
+        } else if (steps > 0 || lastPublishNanos == 0L) {
+            // Every frame the water moved: published at 30 Hz, the wake in
+            // the text stepped under a page scrolling at the panel's 120.
             lastPublishNanos = nanos
             publish()
         }
@@ -186,9 +188,10 @@ internal class TouchRipples {
     companion object {
         // Keep in step with TouchRipple.swift and TouchRipple.metal.
         const val CELL = 6f          // dp per cell of water
-        const val RATE = 60f         // steps a second
-        const val STEP = 1.0 / 60
-        private const val PUBLISH_INTERVAL_NANOS = 33_333_333L
+        const val RATE = 120f        // steps a second
+        const val STEP = 1.0 / 120
+        /** Steps a frame may catch up (a 30 Hz frame owes four). */
+        private const val MAX_STEPS = 4
         const val SPEED = 130f       // dp/s a swell runs
         const val DAMPING = 1.4f     // how fast the water calms, per second
         const val RADIUS = 12f       // dp, the finger's width in the water

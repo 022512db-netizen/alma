@@ -368,7 +368,7 @@ fun ComputerSheet(live: ScreenLiveModel, link: String? = null, done: () -> Unit)
                 if (tab != null) BrowserLiveView(live.remoteBrowser, "/ws/chrome?ack=1&tab=$tab", chrome = true)
                 else Box(Modifier.fillMaxSize().background(Theme.Surface.background))
                 val opening = live.openingLink
-                androidx.compose.animation.AnimatedVisibility(opening != null, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))) {
+                androidx.compose.animation.AnimatedVisibility(opening != null, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, easing = me.yetone.alma.design.Motion.enter)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150, easing = me.yetone.alma.design.Motion.enter))) {
                     val shown = remember { mutableStateOf(opening) }
                     if (opening != null) shown.value = opening
                     val site = shown.value?.let { runCatching { android.net.Uri.parse(it).host }.getOrNull() ?: it }.orEmpty()

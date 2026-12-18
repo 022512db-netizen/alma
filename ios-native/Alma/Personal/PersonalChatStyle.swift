@@ -102,7 +102,7 @@ struct PersonalMurmurBubble: View {
                     .transition(.asymmetric(insertion: .scale(scale: 0.85, anchor: .bottomLeading).combined(with: .opacity), removal: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: murmur)
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.25), value: murmur)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
         .task(id: active && !reduceMotion) { await mutter() }

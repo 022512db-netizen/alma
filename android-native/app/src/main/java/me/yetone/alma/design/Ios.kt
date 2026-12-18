@@ -186,8 +186,8 @@ fun IosAlert(
         LaunchedEffect(Unit) { appeared = true }
         AnimatedVisibility(
             appeared,
-            enter = fadeIn(tween(160)) + scaleIn(iosSpring(0.3, 0.75), initialScale = 1.12f),
-            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.95f),
+            enter = fadeIn(tween(160, easing = Motion.enter)) + scaleIn(iosSpring(0.3, 0.75), initialScale = 1.12f),
+            exit = fadeOut(tween(120, easing = Motion.enter)) + scaleOut(tween(120, easing = Motion.enter), targetScale = 0.95f),
         ) {
             val dark = LocalDark.current
             Column(
@@ -252,8 +252,8 @@ fun IosConfirmationDialog(
         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.TopCenter) {
             AnimatedVisibility(
                 appeared,
-                enter = fadeIn(tween(160)) + scaleIn(iosSpring(0.32, 0.8), initialScale = 0.6f, transformOrigin = TransformOrigin(0.5f, 0f)),
-                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)),
+                enter = fadeIn(tween(160, easing = Motion.enter)) + scaleIn(iosSpring(0.32, 0.8), initialScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)),
+                exit = fadeOut(tween(120, easing = Motion.enter)) + scaleOut(tween(120, easing = Motion.enter), targetScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)),
             ) {
                 val dark = LocalDark.current
                 val actions = buttons.filter { it.role != AlertButton.Role.Cancel }
@@ -671,7 +671,7 @@ fun IosRow(
                     interaction is androidx.compose.foundation.interaction.PressInteraction.Release ||
                     interaction is androidx.compose.foundation.interaction.PressInteraction.Cancel
                 ) {
-                    highlightAlpha.animateTo(0f, tween(250))
+                    highlightAlpha.animateTo(0f, tween(150, easing = Motion.enter))
                 }
             }
         }
@@ -808,9 +808,9 @@ fun IosMenu(
         Box(Modifier.padding(bleed)) {
         AnimatedVisibility(
             shown,
-            enter = fadeIn(tween(120)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.6f,
+            enter = fadeIn(tween(120, easing = Motion.enter)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.9f,
                 transformOrigin = if (alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd) TransformOrigin(1f, if (upward) 1f else 0f) else TransformOrigin(0f, if (upward) 1f else 0f)),
-            exit = fadeOut(tween(100)),
+            exit = fadeOut(tween(100, easing = Motion.enter)),
         ) {
             CompositionLocalProvider(LocalMenuTint provides tint) { MenuPanel(ordered, width, onDismiss) }
         }
@@ -888,7 +888,7 @@ private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit, h
     ) {
         androidx.compose.animation.AnimatedContent(
             open,
-            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
+            transitionSpec = { fadeIn(tween(160, easing = Motion.enter)) togetherWith fadeOut(tween(100, easing = Motion.enter)) },
             label = "submenu",
         ) { sub ->
             Column {
@@ -979,7 +979,7 @@ fun IosContextMenu(
         DialogBarGlyphs(dark)
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
-        val dimState = animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "context-dim")
+        val dimState = animateFloatAsState(if (shown) 1f else 0f, tween(200, easing = Motion.enter), label = "context-dim")
         val liftState = animateFloatAsState(if (shown) 1f else 0.97f, iosSpring(0.35, 0.8), label = "context-lift")
         val scrimBase = if (dark) Color(0xFF070725) else Color(0xFF0A0A1E)
         val scrimMaxAlpha = if (dark) 0.12f else 0.19f
@@ -998,8 +998,8 @@ fun IosContextMenu(
                 // Always laid out at its full size, so the layout below
                 // splits the room between preview and menu on the first
                 // frame too; only its look animates in.
-                val menuAlphaState = animateFloatAsState(if (shown) 1f else 0f, tween(120), label = "context-menu-alpha")
-                val menuScaleState = animateFloatAsState(if (shown) 1f else 0.6f, iosSpring(0.35, 0.8), label = "context-menu-scale")
+                val menuAlphaState = animateFloatAsState(if (shown) 1f else 0f, tween(120, easing = Motion.enter), label = "context-menu-alpha")
+                val menuScaleState = animateFloatAsState(if (shown) 1f else 0.9f, iosSpring(0.35, 0.8), label = "context-menu-scale")
                 Box(
                     Modifier.graphicsLayer {
                         val ms = menuScaleState.value

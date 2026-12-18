@@ -77,7 +77,7 @@ fun Modifier.personalGlass(
         val style = remember(page, tint) {
             HazeStyle(backgroundColor = page, tints = listOf(HazeTint(tint)), blurRadius = 24.dp, noiseFactor = 0f)
         }
-        clipped.hazeEffect(haze, style)
+        clipped.hazeEffect(haze, style) { inputScale = me.yetone.alma.design.WideBlurInput }
     } else if (blur && haze != null) {
         // Rows scroll under it but stay out of the blur (a chat holding a
         // widget): Haze would draw nothing, so the composer was clear and

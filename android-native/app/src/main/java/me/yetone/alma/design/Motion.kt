@@ -117,8 +117,9 @@ object Motion {
     val snappyOffset: FiniteAnimationSpec<IntOffset> = iosSpring(0.28, 1.0, IntOffset(1, 1))
     val snappySize: FiniteAnimationSpec<IntSize> = iosSpring(0.28, 1.0, IntSize(1, 1))
     val settleSize: FiniteAnimationSpec<IntSize> = iosSpring(0.36, 1.0, IntSize(1, 1))
-    /** `.easeOut(duration:)`. */
-    fun <T> easeOut(ms: Int): AnimationSpec<T> = tween(ms, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    /** `.easeOut(duration:)`, as the strong ease-out [enter]: Material's
+     *  FastOutSlowIn starts slow (0.4, 0), and that read as lag. */
+    fun <T> easeOut(ms: Int): AnimationSpec<T> = tween(ms, easing = enter)
     /** Entering, leaving, and what the user started: a strong ease-out,
      *  `.timingCurve(0.23, 1, 0.32, 1)`. */
     val enter = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
@@ -162,7 +163,7 @@ fun Modifier.pressable(
             if (nextDown == down) return@collect
             down = nextDown
             val red = reduceNow
-            val spec: AnimationSpec<Float> = if (red) tween(120) else if (down) Motion.press() else Motion.snappy()
+            val spec: AnimationSpec<Float> = if (red) tween(120, easing = Motion.enter) else if (down) Motion.press() else Motion.snappy()
             val targetScale = if (down && !red) scaleNow else 1f
             val targetAlpha = if (down) dimNow else 1f
             if (s.targetValue != targetScale) launch { s.animateTo(targetScale, spec) }
@@ -347,7 +348,8 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
                     noiseFactor = 0f,
                 )
             }
-            clipped.background(plain).hazeEffect(state, style)
+            // A wide blur is sampled at half size (a 3pt one would come out blocky).
+            clipped.background(plain).hazeEffect(state, style) { if (dark) inputScale = WideBlurInput }
         }
         else -> clipped.background(plain)
     }.then(
@@ -377,6 +379,12 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
 
 private val DarkToolbarRim = Brush.verticalGradient(listOf(Color(0xFF3A3A41), Color(0xFF333339)))
 private val DarkContentRim = Brush.verticalGradient(listOf(Color(0xFF333339), Color(0xFF2C2C32)))
+/**
+ * A blur 16dp or wider reads the same from content sampled at half size, and
+ * costs a quarter of the pixels on every frame the page scrolls under it.
+ */
+internal val WideBlurInput = dev.chrisbanes.haze.HazeInputScale.Fixed(0.5f)
+
 private val BackdropGlassStyle = HazeStyle(
     backgroundColor = Color.Black,
     // The lightbox's chrome over its black ground: iOS reads (19,19,19).
@@ -392,7 +400,7 @@ private val BackdropGlassStyle = HazeStyle(
  * the black backdrop it stays dark.
  */
 fun Modifier.backdropGlass(shape: Shape, state: HazeState): Modifier =
-    this.softShadow(shape, 0.04f).clip(shape).hazeEffect(state, BackdropGlassStyle)
+    this.softShadow(shape, 0.04f).clip(shape).hazeEffect(state, BackdropGlassStyle) { inputScale = WideBlurInput }
 
 /**
  * Outer shadow around [shape] pre-rendered once per (size, shape, color, radius, dy)
@@ -434,18 +442,36 @@ private class CachedOuterShadowNode(
     private var cachedDensity: Float = Float.NaN
     private var dirty: Boolean = true
 
+    /** The shape changed (not the shadow's own look): the geometry may be animating. */
+    private var shapeMoved = false
+    /** When the size or shape last changed, and the size it changed to. */
+    private var movedAt = 0L
+    private var seenSize: Size = Size.Unspecified
+    private var settleJob: kotlinx.coroutines.Job? = null
+    private var cachedPadX = 0
+    private var cachedPadTop = 0
+    private var cachedPadBottom = 0
+    private var cachedScale = 1f
+
     fun update(shape: Shape, color: Color, radius: Dp, dy: Dp) {
-        if (this.shape != shape || this.color != color || this.radius != radius || this.dy != dy) {
-            this.shape = shape
-            this.color = color
-            this.radius = radius
-            this.dy = dy
+        if (this.color != color || this.radius != radius || this.dy != dy) {
             dirty = true
-            invalidateDraw()
+        } else if (this.shape != shape) {
+            shapeMoved = true
+            movedAt = System.nanoTime()
+        } else {
+            return
         }
+        this.shape = shape
+        this.color = color
+        this.radius = radius
+        this.dy = dy
+        invalidateDraw()
     }
 
     override fun onDetach() {
+        settleJob?.cancel()
+        settleJob = null
         cachedImage = null
         cachedSize = Size.Unspecified
         dirty = true
@@ -455,19 +481,66 @@ private class CachedOuterShadowNode(
         val w = size.width
         val h = size.height
         if (w > 0f && h > 0f && color.alpha > 0f) {
-            if (dirty || cachedImage == null || cachedSize != size || cachedLayoutDirection != layoutDirection || cachedDensity != density) {
-                rebuildCache(this)
+            val now = System.nanoTime()
+            if (size != seenSize) {
+                seenSize = size
+                movedAt = now
             }
-            cachedImage?.let { img ->
-                drawImage(
-                    image = img,
-                    dstOffset = cachedOffset,
-                    dstSize = cachedDstSize,
-                    filterQuality = FilterQuality.Low,
-                )
+            val img = cachedImage
+            val same = img != null && !dirty && cachedLayoutDirection == layoutDirection && cachedDensity == density
+            val moved = cachedSize != size || shapeMoved
+            if (same && moved && now - movedAt < SETTLE_NANOS) {
+                // The size or shape is animating (a composer growing, a card
+                // opening): blurring a new bitmap on the CPU every frame of it
+                // dropped frames. The last shadow is stretched over the new
+                // bounds, its corners kept, and drawn again once it settles.
+                drawNine(img!!)
+                if (settleJob?.isActive != true) {
+                    settleJob = coroutineScope.launch {
+                        while (System.nanoTime() - movedAt < SETTLE_NANOS) kotlinx.coroutines.delay(SETTLE_NANOS / 1_000_000 + 8)
+                        invalidateDraw()
+                    }
+                }
+            } else {
+                if (!same || moved) rebuildCache(this)
+                cachedImage?.let { drawImage(image = it, dstOffset = cachedOffset, dstSize = cachedDstSize, filterQuality = FilterQuality.Low) }
             }
         }
         drawContent()
+    }
+
+    /** The cached shadow over the current bounds: corners as drawn, edges and middle stretched. */
+    private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawNine(img: ImageBitmap) {
+        val cw = cachedSize.width
+        val ch = cachedSize.height
+        val nw = ceil(size.width).toInt()
+        val nh = ceil(size.height).toInt()
+        val corner = (minOf(cw, ch, size.width, size.height) / 2f).toInt()
+        val dstW = nw + cachedPadX * 2
+        val dstH = nh + cachedPadTop + cachedPadBottom
+        val srcW = img.width
+        val srcH = img.height
+        val sc = cachedScale
+        // Column and row edges, in the bitmap and on screen.
+        val sx = intArrayOf(0, ((cachedPadX + corner) * sc).toInt(), srcW - ((cachedPadX + corner) * sc).toInt(), srcW)
+        val sy = intArrayOf(0, ((cachedPadTop + corner) * sc).toInt(), srcH - ((cachedPadBottom + corner) * sc).toInt(), srcH)
+        val dx = intArrayOf(0, cachedPadX + corner, dstW - cachedPadX - corner, dstW)
+        val dy = intArrayOf(0, cachedPadTop + corner, dstH - cachedPadBottom - corner, dstH)
+        for (r in 0..2) for (c in 0..2) {
+            val sw = sx[c + 1] - sx[c]
+            val sh = sy[r + 1] - sy[r]
+            val dw = dx[c + 1] - dx[c]
+            val dh = dy[r + 1] - dy[r]
+            if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) continue
+            drawImage(
+                image = img,
+                srcOffset = IntOffset(sx[c], sy[r]),
+                srcSize = IntSize(sw, sh),
+                dstOffset = IntOffset(dx[c] - cachedPadX, dy[r] - cachedPadTop),
+                dstSize = IntSize(dw, dh),
+                filterQuality = FilterQuality.Low,
+            )
+        }
     }
 
     private fun rebuildCache(scope: androidx.compose.ui.graphics.drawscope.ContentDrawScope) {
@@ -524,7 +597,17 @@ private class CachedOuterShadowNode(
         cachedSize = size
         cachedLayoutDirection = scope.layoutDirection
         cachedDensity = scope.density
+        cachedPadX = padX
+        cachedPadTop = padTop
+        cachedPadBottom = padBottom
+        cachedScale = scale
         dirty = false
+        shapeMoved = false
+    }
+
+    private companion object {
+        /** A size or shape that holds this long has settled. */
+        const val SETTLE_NANOS = 90_000_000L
     }
 }
 

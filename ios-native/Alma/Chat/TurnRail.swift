@@ -563,7 +563,11 @@ struct TurnRail: View {
 
     private static let enter = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)
     private static let leave = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)
-    private static let glide = Animation.timingCurve(0.77, 0, 0.175, 1, duration: 0.18)
+    /// Tick to tick under a scrubbing finger: a critically damped spring,
+    /// which picks up from where and how fast the card is going when the
+    /// next tick comes (an ease-in-out started again from rest every tick,
+    /// so a fast scrub stuttered behind the finger).
+    private static let glide = Animation.spring(response: 0.2, dampingFraction: 1)
 
     var body: some View {
         GeometryReader { box in
@@ -751,7 +755,10 @@ struct TurnRail: View {
                 .frame(width: width, height: thin ? 1.5 : 2)
                 .position(x: size.width - Self.edge - width / 2, y: ty)
         }
-        .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: fingerY)
+        // The swell is under the finger: it follows it with no animation
+        // (a 120 ms ease on every touch kept it that far behind the finger),
+        // and only settles away as the finger lifts.
+        .animation(reduceMotion || fingerY != nil ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.16), value: fingerY)
         .animation(reduceMotion ? nil : Self.glide, value: lit)
         .allowsHitTesting(false)
     }

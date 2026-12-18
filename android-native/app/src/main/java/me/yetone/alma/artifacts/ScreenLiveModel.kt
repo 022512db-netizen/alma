@@ -1957,7 +1957,9 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             var v = velocity
             var last = System.nanoTime()
             while (isActive) {
-                delay(16)
+                // Each display frame (a 16ms sleep stepped it at 60Hz on a
+                // 120Hz panel); app.scope is on Main, where Choreographer is.
+                kotlinx.coroutines.android.awaitFrame()
                 val now = System.nanoTime()
                 val dt = ((now - last) / 1e9f).coerceIn(1f / 240, 0.1f)
                 last = now

@@ -174,8 +174,8 @@ private fun HeaderButton(symbol: String, tint: Color? = null, action: () -> Unit
         AnimatedContent(
             targetState = symbol,
             transitionSpec = {
-                (scaleIn(initialScale = 0.65f, animationSpec = Motion.pop()) + fadeIn(tween(150, easing = Motion.enter)))
-                    .togetherWith(scaleOut(targetScale = 0.65f, animationSpec = tween(110)) + fadeOut(tween(110)))
+                (scaleIn(initialScale = 0.9f, animationSpec = Motion.pop()) + fadeIn(tween(150, easing = Motion.enter)))
+                    .togetherWith(scaleOut(targetScale = 0.9f, animationSpec = tween(110, easing = Motion.enter)) + fadeOut(tween(110, easing = Motion.enter)))
             },
             label = "mermaid-hdr-ic",
         ) { sym ->

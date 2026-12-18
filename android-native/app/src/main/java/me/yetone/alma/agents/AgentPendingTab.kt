@@ -439,7 +439,7 @@ fun AgentPendingTabView(route: String) {
 
 @Composable
 private fun CenteredPendingTabBody(t: PendingTab, failed: String?, scope: CoroutineScope, modifier: Modifier) {
-    Crossfade(failed, modifier, animationSpec = tween(200), label = "pending") { error ->
+    Crossfade(failed, modifier, animationSpec = tween(200, easing = me.yetone.alma.design.Motion.enter), label = "pending") { error ->
         Column(
             Modifier.widthIn(max = 340.dp).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -955,8 +955,8 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
             t.launch?.let { launch ->
                 AnimatedVisibility(
                     t.pendingPrompt == null && launch.available,
-                    enter = fadeIn(tween(150)),
-                    exit = fadeOut(tween(100)),
+                    enter = fadeIn(tween(150, easing = me.yetone.alma.design.Motion.enter)),
+                    exit = fadeOut(tween(100, easing = me.yetone.alma.design.Motion.enter)),
                 ) {
                     val permExtra = if (launch.supportsPermissionMode) {
                         val cur = launch.effectivePermissionMode

@@ -177,7 +177,7 @@ struct ComposerView: View {
             // Says what it does, the current model beneath it: a row titled only
             // with the model's name went unnoticed (Discord: ferock).
             // And how full its context is, which the ring says elsewhere (Discord: ian).
-            let usage = model.messages.isEmpty ? nil : model.contextUsage.map { String(localized: "Context") + " \($0.shown)%" }
+            let usage = model.tail.count == 0 ? nil : model.contextUsage.map { String(localized: "Context") + " \($0.shown)%" }
             let subtitle = [currentModel?.name, usage].compactMap { $0 }.joined(separator: " · ")
             items.append(AttachMenuItem(title: String(localized: "Change Model"), image: "cpu", subtitle: subtitle.isEmpty ? nil : subtitle) {
                 showModelPicker = true
@@ -232,7 +232,7 @@ struct ComposerView: View {
             showModelPicker = true
         }
         .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
-        if let usage = model.contextUsage, !model.messages.isEmpty {
+        if let usage = model.contextUsage, model.tail.count > 0 {
             ComposerContextRing(usage: usage)
         }
     }
@@ -417,7 +417,7 @@ struct ComposerView: View {
         }
         switch trigger {
         case .slash(let query, _):
-            SlashMenu(query: query, skills: skills, prompts: prompts, selectedSkillIds: Set(model.skillIds), canCompact: model.messages.count > 1,
+            SlashMenu(query: query, skills: skills, prompts: prompts, selectedSkillIds: Set(model.skillIds), canCompact: model.tail.count > 1,
                       onSkill: pickSkill, onPrompt: pickPrompt, onCompact: runCompact)
                 .padding(.top, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -780,7 +780,7 @@ struct ComposerView: View {
         // Gating on `model.loaded` avoids firing a redundant `/context-usage` call on cached
         // thread switches while the real `/api/threads/:id` page is still in flight.
         // Alma's own conversation too: its + menu says it beside the model (Discord: ian).
-        .task(id: !model.isGenerating && model.loaded ? "\(model.threadId)|\(modelID)|\(model.messages.count)" : "") {
+        .task(id: !model.isGenerating && model.loaded ? "\(model.threadId)|\(modelID)|\(model.tail.count)" : "") {
             guard !model.isGenerating, model.loaded, !modelID.isEmpty else { return }
             await model.fetchContextUsage(model: modelID)
         }

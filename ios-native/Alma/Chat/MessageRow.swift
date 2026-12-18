@@ -2504,7 +2504,10 @@ private struct Shimmer: ViewModifier {
 
     func body(content: Content) -> some View {
         if active && !plain {
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+            // At the display's rate: at 30 a second the band stepped ~7pt a
+            // frame and read as a stutter beside a 120 Hz scroll. One small
+            // label's shader, only while its step runs.
+            TimelineView(.animation) { timeline in
                 let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
                 content.visualEffect { view, proxy in
                     let width = proxy.size.width

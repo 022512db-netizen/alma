@@ -265,8 +265,8 @@ fun TerminalSessionView(session: TerminalSessionInfo, api: AlmaApi) {
         state.note?.let { shown = it }
         AnimatedVisibility(
             visible = state.note != null,
-            enter = fadeIn(androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
-            exit = fadeOut(androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
+            enter = fadeIn(androidx.compose.animation.core.tween(200, easing = me.yetone.alma.design.Motion.enter)),
+            exit = fadeOut(androidx.compose.animation.core.tween(150, easing = me.yetone.alma.design.Motion.enter)),
             modifier = Modifier.windowInsetsPadding(bottom),
         ) {
             T(

@@ -309,12 +309,13 @@ fun SubagentList(subagents: List<HerdrChatItem>, open: (HerdrToolCall) -> Unit) 
                 val tool = item.tool ?: return@forEachIndexed
                 key(item.id) {
                     val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
-                    val delay = 50 + 35 * minOf(index, 6)
+                    val delay = 50 + 25 * minOf(index, 12)
+                    val curve = me.yetone.alma.design.Motion.enter
                     AnimatedVisibility(
                         appear,
-                        enter = fadeIn(tween(300, delay)) + slideInVertically(tween(300, delay)) { 8 * it / 52 } +
-                            scaleIn(tween(300, delay), initialScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 1f)),
-                        exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.97f),
+                        enter = fadeIn(tween(260, delay, curve)) + slideInVertically(tween(260, delay, curve)) { 8 * it / 52 } +
+                            scaleIn(tween(260, delay, curve), initialScale = 0.97f, transformOrigin = TransformOrigin(0.5f, 1f)),
+                        exit = fadeOut(tween(160, easing = curve)) + scaleOut(tween(160, easing = curve), targetScale = 0.97f),
                     ) {
                         SubagentRow(tool, item.time, index) { open(tool) }
                     }

@@ -3125,7 +3125,7 @@ struct StatusAccessory: View {
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
             case .done:
                 AgentStatusDot(status: status)
-                    .transition(.scale(scale: 0, anchor: .center).animation(Motion.bouncy))
+                    .transition(.scale(scale: 0.9, anchor: .center).combined(with: .opacity).animation(Motion.bouncy))
             case .idle, .unknown:
                 EmptyView()
             }

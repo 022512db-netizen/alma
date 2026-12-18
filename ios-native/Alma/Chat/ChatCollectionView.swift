@@ -982,7 +982,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             self.collectionView.verticalScrollIndicatorInsets.bottom = self.statusExtraBottomInset
         }
         if animated {
-            UIView.animate(withDuration: 0.36, delay: 0, usingSpringWithDamping: 1.0, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: apply)
+            UIView.animate(withDuration: 0.28, delay: 0, usingSpringWithDamping: 1.0, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: apply)
         } else {
             apply()
         }

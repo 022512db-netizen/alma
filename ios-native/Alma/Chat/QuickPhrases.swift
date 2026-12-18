@@ -134,8 +134,8 @@ struct PhraseSendButton<Label: View>: View {
                             ? .opacity
                             : .asymmetric(
                                 insertion: .scale(scale: 0.92, anchor: .bottomTrailing).combined(with: .opacity)
-                                    .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22).delay(Double(i) * 0.025)),
-                                removal: .opacity.animation(.easeOut(duration: 0.12))))
+                                    .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22).delay(Double(min(i, 12)) * 0.025)),
+                                removal: .opacity.animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.12))))
                 }
             }
         }

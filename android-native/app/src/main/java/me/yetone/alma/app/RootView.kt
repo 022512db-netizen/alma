@@ -185,9 +185,10 @@ fun Modifier.topChromeHeader(shown: Boolean): Modifier = composed {
 }
 
 private val noteEnter = slideInVertically(iosSpring(0.45, 0.8)) { -it } +
-    fadeIn(tween(200)) + scaleIn(iosSpring(0.45, 0.8), 0.9f, TransformOrigin(0.5f, 0f))
-private val noteExit = slideOutVertically(iosSpring(0.45, 0.8)) { -it } +
-    fadeOut(tween(200)) + scaleOut(iosSpring(0.45, 0.8), 0.9f, TransformOrigin(0.5f, 0f))
+    fadeIn(tween(200, easing = me.yetone.alma.design.Motion.enter)) + scaleIn(iosSpring(0.45, 0.8), 0.9f, TransformOrigin(0.5f, 0f))
+// Leaves quicker than it came, without the bounce.
+private val noteExit = slideOutVertically(iosSpring(0.3, 1.0)) { -it } +
+    fadeOut(tween(150, easing = me.yetone.alma.design.Motion.enter)) + scaleOut(iosSpring(0.3, 1.0), 0.9f, TransformOrigin(0.5f, 0f))
 
 /**
  * A small note while the link to the Mac is down. Every page keeps what it

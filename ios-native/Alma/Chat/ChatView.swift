@@ -197,7 +197,7 @@ struct ChatView: View {
         .disabled(!app.status.isOnline || model.thread == nil || model.isGenerating || model.dedupeNotice == .running)
         if !personalChat {
             // Before the first message, as the Mac composer's project chip.
-            if model.messages.isEmpty {
+            if model.tail.count == 0 {
                 Picker(selection: projectChoice) {
                     ForEach(projectChoices) { ws in
                         Label(ws.displayName, systemImage: "folder").tag(Optional(ws.id))
@@ -376,13 +376,7 @@ struct ChatView: View {
     /// The agent is on the Mac's desktop right now: its newest tool call in
     /// this turn drives the computer (the computer-use tools, or the CLI).
     private var agentOnScreen: Bool {
-        guard model.isGenerating, let last = model.messages.last, last.role == .assistant else { return false }
-        guard let tool = last.parts.last(where: { $0.isTool }) else { return false }
-        if tool.toolName?.hasPrefix("computer-use__") == true { return true }
-        if tool.toolName == "Bash", let cmd = tool.input["command"]?.string {
-            return cmd.contains("alma cu ") || cmd.contains("alma computer-use ")
-        }
-        return false
+        model.isGenerating && model.tail.onScreen
     }
 
     /// Float the Mac's screen over the chat while the agent works the desktop.
@@ -396,13 +390,7 @@ struct ChatView: View {
     /// or `alma iab` from the CLI). Chrome Relay (`alma browser`) is the
     /// user's own Chrome and never shows here.
     private var agentInBrowser: Bool {
-        guard model.isGenerating, let last = model.messages.last, last.role == .assistant else { return false }
-        guard let tool = last.parts.last(where: { $0.isTool }) else { return false }
-        if let name = tool.toolName, name.hasPrefix("Browser") { return name != "BrowserClose" }
-        if tool.toolName == "Bash", let cmd = tool.input["command"]?.string {
-            return cmd.contains("alma iab ") && !cmd.contains("alma iab pip ")
-        }
-        return false
+        model.isGenerating && model.tail.inBrowser
     }
 
     /// Float the sidebar browser over the chat once the agent has opened a
@@ -431,7 +419,7 @@ struct ChatView: View {
     /// And once each fetch lands: a notification's landing waits for one
     /// requested after the tap.
     private var landingKey: String {
-        "\(app.landOnAnswerThreadId == model.threadId)-\(model.loaded)-\(model.messages.isEmpty)-\(model.freshAt?.timeIntervalSince1970 ?? 0)"
+        "\(app.landOnAnswerThreadId == model.threadId)-\(model.loaded)-\(model.tail.count == 0)-\(model.freshAt?.timeIntervalSince1970 ?? 0)"
     }
 
     /// Whether an answer marker last laid out inside the reading area.
@@ -559,9 +547,9 @@ struct ChatView: View {
         chatBody
             .modifier(UnseenBelowModifier(
                 follow: follow,
-                count: model.messages.count,
+                count: model.tail.count,
                 loaded: model.loaded,
-                lastIsUser: model.messages.last?.role == .user,
+                lastIsUser: model.tail.lastRole == .user,
                 unseenBelow: $unseenBelow
             ))
     }
@@ -574,10 +562,10 @@ struct ChatView: View {
             personalChat: personalChat,
             threadId: model.threadId,
             revision: model.userMarksRevision,
-            messageCount: model.messages.count,
+            messageCount: model.tail.count,
             earlierCount: model.earlierCount,
             allTurns: model.earlierCount > 0 ? model.allTurns : nil,
-            messages: model.messages
+            messages: { [model] in model.messages }
         )
         let firstLoadedUserId = railData.firstLoadedUserId
         let marks = railData.marks
@@ -601,12 +589,13 @@ struct ChatView: View {
             sendRipple: ripple
         )
         ZStack(alignment: .bottom) {
+            ChatListFeed(model: model) { messages, streamTick in
             ChatCollectionView(
                 controller: listController,
                 env: cellEnv,
-                messages: model.messages,
+                messages: messages,
                 isGenerating: model.isGenerating,
-                streamTick: model.streamTick,
+                streamTick: streamTick,
                 earlierCount: model.earlierCount,
                 loadingEarlier: model.loadingEarlier,
                 patDates: personalChat ? PersonalPats.shared.dates(model.threadId) : [],
@@ -644,6 +633,7 @@ struct ChatView: View {
                     railReport(id, top, marks, firstLoadedUserId: firstLoadedUserId)
                 }
             )
+            }
             .ignoresSafeArea(.all)
             // Measure SwiftUI's combined safe area (topBand, bottomBand, navBar, keyboard, Duo rail)
             // without blocking touches. Must NOT apply `.ignoresSafeArea(.all)`: doing so consumes
@@ -663,7 +653,7 @@ struct ChatView: View {
             // Empty states sit in the middle of the reading area, not
             // at the top of an empty scroll view.
             Group {
-                if model.messages.isEmpty {
+                if model.tail.count == 0 {
                     if !model.loaded {
                         if let err = model.loadError {
                             ContentUnavailableView {
@@ -693,7 +683,7 @@ struct ChatView: View {
                 railRevealTask = Task { await model.reveal(id, pages: 100, top: true) }
             }
         }
-        .task(id: personalChat || model.earlierCount == 0 ? "" : (model.messages.last(where: { $0.role == .user })?.id ?? "-")) {
+        .task(id: personalChat || model.earlierCount == 0 ? "" : (model.tail.lastUserId ?? "-")) {
             if !personalChat { await model.fetchTurns() }
         }
         .modifier(TurnRailSync(marksKey: marksKey, atBottom: atBottom, viewport: viewport) {
@@ -1038,7 +1028,7 @@ struct ChatView: View {
             }
         }
         // A reply the Mac posts whole after the turn (or with none running).
-        .onChange(of: model.messages.last?.id) { _, _ in
+        .onChange(of: model.tail.lastId) { _, _ in
             if !model.isGenerating { readSpokenReply() }
         }
         .onDisappear {
@@ -1256,7 +1246,9 @@ private final class TurnRailMarksCache {
         messageCount: Int,
         earlierCount: Int,
         allTurns: [TurnRailMark]?,
-        messages: [ChatMessage]
+        // Read only when the marks change: reading it in the page's body
+        // would re-run the body on every streamed delta.
+        messages: () -> [ChatMessage]
     ) -> Result {
         if personalChat {
             if lastPersonal { return cached }
@@ -1272,7 +1264,7 @@ private final class TurnRailMarksCache {
            allTurns == lastAllTurns {
             return cached
         }
-        let loadedMarks = messages.compactMap { m -> TurnRailMark? in
+        let loadedMarks = messages().compactMap { m -> TurnRailMark? in
             guard m.role == .user, !m.id.isEmpty else { return nil }
             return TurnRailMark(id: m.id, text: m.plainText)
         }
@@ -1709,4 +1701,16 @@ extension EnvironmentValues {
     /// Set on a chat pushed over Alma's home on a phone, where the pages
     /// draw their own headers (ChatView.headerInPage).
     @Entry var chatHeaderInPage = false
+}
+
+/// The one view that reads a thread's messages on every streamed delta: it
+/// hands them to the list, so a delta re-runs this and the list's update, not
+/// the whole chat page around them.
+private struct ChatListFeed<List: View>: View {
+    let model: ThreadModel
+    @ViewBuilder let list: (_ messages: [ChatMessage], _ streamTick: Int) -> List
+
+    var body: some View {
+        list(model.messages, model.streamTick)
+    }
 }

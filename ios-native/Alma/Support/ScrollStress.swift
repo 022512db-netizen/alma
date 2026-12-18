@@ -61,6 +61,7 @@ final class ScrollStress: NSObject {
         sv.contentOffset.y = max(-sv.adjustedContentInset.top, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
         Log.view.info("scroll stress: content=\(Int(sv.contentSize.height)) speed=\(Self.speed)")
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
         started = CACurrentMediaTime()

@@ -599,11 +599,6 @@ fun ChatView(
         }
     }
 
-    fun hideKeyboard() {
-        // Only while the keyboard is up.
-        if (imeVisible) focusManager.clearFocus()
-    }
-
     // Upload the marked-up image and send the edit instruction as a
     // message, closing whatever presented the annotator once the upload is in.
     suspend fun sendImageEdit(result: ImageAnnotation.Result, close: () -> Unit) {
@@ -965,13 +960,15 @@ fun ChatView(
                         }
                     }
                     // A tap anywhere in the conversation puts the keyboard away.
-                    .pointerInput(imeVisible) { detectTapGestures { hideKeyboard() } },
+                    // Keyed on nothing: keyed on the keyboard, the detector was
+                    // torn down and rebuilt as it came up, under a finger already down.
+                    .pointerInput(Unit) { detectTapGestures { if (imeNow) focusManager.clearFocus() } },
                 state = listState,
                 contentPadding = remember(topPad, bottomPad) { me.yetone.alma.agents.InsetPadding(0.dp, topPad + 8.dp) { bottomPad() + 8.dp } },
                 verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
             ) {
                 val lastIdx = messages.lastIndex
-                items(messages.size, key = { rowKeys[it] }) { i ->
+                items(messages.size, key = { rowKeys[it] }, contentType = { messages[it].role }) { i ->
                     val m = messages[i]
                     val isLast = i == lastIdx
                     Box(
@@ -1073,12 +1070,12 @@ fun ChatView(
             // A long thread is held a page at a time: the rail marks every
             // message sent on its path (ThreadModel.fetchTurns), not only those.
             val allTurns = if (model.earlierCount > 0) model.allTurns else null
-            val railMarks = remember(messages, personalChat, allTurns) {
+            // Keyed on the sent messages alone: a streamed flush only changes
+            // the reply, so the marks (and the rail) stay as they were.
+            val sentMessages = if (personalChat) emptyList() else messages.filter { it.role == MessageRole.User && it.id.isNotEmpty() }
+            val railMarks = remember(sentMessages, personalChat, allTurns) {
                 if (personalChat) emptyList()
-                else TurnRailMark.merged(
-                    messages.filter { it.role == MessageRole.User && it.id.isNotEmpty() }.map { TurnRailMark.of(it.id, it.plainText) },
-                    allTurns,
-                )
+                else TurnRailMark.merged(sentMessages.map { TurnRailMark.of(it.id, it.plainText) }, allTurns)
             }
             hasTurnRailRef[0] = railMarks.size > 1
             val lastSent = if (personalChat || model.earlierCount <= 0) "" else messages.lastOrNull { it.role == MessageRole.User }?.id ?: "-"
@@ -1657,7 +1654,8 @@ private fun Modifier.replyFlash(token: Int?): Modifier {
         if (token == null) { a.snapTo(0f); return@LaunchedEffect }
         a.snapTo(1f)
         kotlinx.coroutines.delay(1100)
-        a.animateTo(0f, androidx.compose.animation.core.tween(600))
+        // A colour fading: `ease`, and under 300ms.
+        a.animateTo(0f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.Ease))
     }
     val color = Theme.accent
     return this.drawBehind {

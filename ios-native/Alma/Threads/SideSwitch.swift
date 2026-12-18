@@ -126,12 +126,13 @@ struct SideSwitch: View {
                 // springs smoothly on tap or release.
                 Capsule()
                     .fill(Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray2 : .white }))
-                    .shadow(color: .black.opacity(dragThumbX != nil ? 0.14 : 0.08), radius: dragThumbX != nil ? 4 : 2, y: 1)
+                    // One shadow radius: an animated radius blurred anew every frame of the lift.
+                    .shadow(color: .black.opacity(dragThumbX != nil ? 0.14 : 0.08), radius: 3, y: 1)
                     .frame(width: segW, height: geo.size.height - inset * 2)
                     .scaleEffect(dragThumbX != nil ? 1.03 : 1.0)
                     .offset(x: inset + thumbX)
                     .animation(dragThumbX == nil ? Motion.snappy : nil, value: currentIdx)
-                    .animation(.easeOut(duration: 0.12), value: dragThumbX != nil)
+                    .animation(Motion.press, value: dragThumbX != nil)
 
                 HStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element) { idx, s in

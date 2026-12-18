@@ -58,7 +58,12 @@ struct ThreadsView: View {
     /// first idle frame or immediately on first switch/drag).
     @State private var herdrWarmed = false
     /// Live finger-drag progress (0 = Alma, 1 = herdr) while dragging `SideSwitch`.
-    @State private var sideDragProgress: CGFloat? = nil
+    /// Where a drag on the side switch has the pages, read only by
+    /// `SidePager`: written on every frame of the drag, it re-ran this whole
+    /// view (the list, its grouping, the agents page) each frame.
+    @State private var sideDrag = SideDrag()
+    /// A drag on the side switch is under way (flips at its start and end).
+    @State private var sideDragging = false
     /// The bar stands along the right edge (iPhone Duo's outer display).
     @State private var rail = false
     @State private var reordering = false
@@ -362,9 +367,13 @@ struct ThreadsView: View {
             onDragProgress: { progress in
                 if let progress {
                     if !herdrWarmed { herdrWarmed = true }
-                    sideDragProgress = progress
+                    if !sideDragging { sideDragging = true }
+                    sideDrag.progress = progress
                 } else {
-                    withAnimation(Motion.snappy) { sideDragProgress = nil }
+                    withAnimation(Motion.snappy) {
+                        sideDrag.progress = nil
+                        sideDragging = false
+                    }
                 }
             }
         ) { pickSide($0) }
@@ -951,7 +960,7 @@ struct ThreadsView: View {
         }
         let hidden = columns == .detailOnly
         return PersonalColumnButton(symbol: "sidebar.left", label: hidden ? "Show Sidebar" : "Hide Sidebar") {
-            withAnimation { columns = hidden ? .all : .detailOnly }
+            withAnimation(Motion.snappy) { columns = hidden ? .all : .detailOnly }
         }
     }
 
@@ -1123,30 +1132,14 @@ struct ThreadsView: View {
     private var threadList: some View {
         Group {
             if sidebarLike {
-                GeometryReader { geo in
-                    let w = max(geo.size.width, 1)
-                    let p = sideDragProgress ?? (phoneSide == .herdr ? 1 : 0)
-                    let herdrActive = phoneSide == .herdr || sideDragProgress != nil
-                    ZStack {
-                        almaListBody
-                            .offset(x: -p * w)
-                            .opacity(1 - p * 0.12)
-                            .allowsHitTesting(phoneSide == .alma && sideDragProgress == nil)
-                            .accessibilityHidden(phoneSide != .alma)
-                        if herdrWarmed || herdrActive {
-                            AgentsHomeView(embeddedInPhoneHost: true, isActive: herdrActive, showToolbar: phoneSide == .herdr)
-                                .environment(\.sidebarSidePick, { pickSide($0) })
-                                .environment(\.sidebarSettings, { showSettings = true })
-                                .environment(\.sidebarAddMac, { addingMac = true })
-                                .environment(\.chatHeaderInPage, headerInPage)
-                                .offset(x: (1 - p) * w)
-                                .opacity(p <= 0.001 ? 0 : 0.88 + 0.12 * p)
-                                .allowsHitTesting(phoneSide == .herdr && sideDragProgress == nil)
-                                .accessibilityHidden(phoneSide != .herdr)
-                        }
-                    }
-                    .clipped()
-                    .animation(sideDragProgress == nil ? Motion.snappy : nil, value: phoneSide)
+                SidePager(drag: sideDrag, side: phoneSide, herdrShown: herdrWarmed || phoneSide == .herdr || sideDragging) {
+                    almaListBody
+                } herdr: {
+                    AgentsHomeView(embeddedInPhoneHost: true, isActive: phoneSide == .herdr || sideDragging, showToolbar: phoneSide == .herdr)
+                        .environment(\.sidebarSidePick, { pickSide($0) })
+                        .environment(\.sidebarSettings, { showSettings = true })
+                        .environment(\.sidebarAddMac, { addingMac = true })
+                        .environment(\.chatHeaderInPage, headerInPage)
                 }
                 // Pre-warm the off-screen herdr list once after the chats list
                 // settles so even the very first Alma -> herdr switch is instant.
@@ -1251,7 +1244,7 @@ struct ThreadsView: View {
                         }
                         .disabled(!app.status.isOnline)
                         Button {
-                            if Self.folds { DuoHomeController.current?.toggleSidebar() } else { withAnimation { columns = .detailOnly } }
+                            if Self.folds { DuoHomeController.current?.toggleSidebar() } else { withAnimation(Motion.snappy) { columns = .detailOnly } }
                         } label: {
                             Label("Hide Sidebar", systemImage: "sidebar.left")
                         }
@@ -3334,5 +3327,47 @@ private struct InsetHitShape: Shape {
     func path(in rect: CGRect) -> Path {
         Path(CGRect(x: rect.minX, y: rect.minY + vertical,
                     width: max(0, rect.width - trailing), height: max(0, rect.height - 2 * vertical)))
+    }
+}
+
+/// The side switch's drag, as `SidePager` reads it.
+@Observable
+@MainActor
+final class SideDrag {
+    var progress: CGFloat?
+}
+
+/// The Alma list and the agents page side by side, slid by the side switch:
+/// the only view that reads the drag's every frame, so a drag moves the two
+/// pages and re-runs neither.
+private struct SidePager<Alma: View, Herdr: View>: View {
+    let drag: SideDrag
+    let side: SidebarSide
+    let herdrShown: Bool
+    @ViewBuilder let alma: Alma
+    @ViewBuilder let herdr: Herdr
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(geo.size.width, 1)
+            let dragging = drag.progress != nil
+            let p = drag.progress ?? (side == .herdr ? 1 : 0)
+            ZStack {
+                alma
+                    .offset(x: -p * w)
+                    .opacity(1 - p * 0.12)
+                    .allowsHitTesting(side == .alma && !dragging)
+                    .accessibilityHidden(side != .alma)
+                if herdrShown {
+                    herdr
+                        .offset(x: (1 - p) * w)
+                        .opacity(p <= 0.001 ? 0 : 0.88 + 0.12 * p)
+                        .allowsHitTesting(side == .herdr && !dragging)
+                        .accessibilityHidden(side != .herdr)
+                }
+            }
+            .clipped()
+            .animation(dragging ? nil : Motion.snappy, value: side)
+        }
     }
 }

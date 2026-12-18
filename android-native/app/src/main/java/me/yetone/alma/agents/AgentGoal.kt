@@ -806,7 +806,7 @@ fun GoalLoopChipSlot(detail: HerdrGoalLoop?, skew: Long, modifier: Modifier = Mo
     AnimatedVisibility(
         detail != null, modifier,
         enter = fadeIn(tween(160, easing = me.yetone.alma.design.Motion.enter)) + scaleIn(tween(160, easing = me.yetone.alma.design.Motion.enter), initialScale = 0.95f),
-        exit = fadeOut(tween(120)),
+        exit = fadeOut(tween(120, easing = me.yetone.alma.design.Motion.enter)),
     ) {
         last?.let { GoalLoopChip(it, skew, onClick = onClick) }
     }

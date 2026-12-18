@@ -358,9 +358,12 @@ data class ChatMessage(
 ) {
     val isOptimistic: Boolean get() = id.startsWith("optimistic-")
 
-    /** Concatenated visible text (for copy / share / previews). */
-    val plainText: String
-        get() = parts.mapNotNull { if (it.kind == PartKind.Text) it.text else it.completionResult }.joinToString("\n\n")
+    /** Concatenated visible text (for copy / share / previews). Built once per
+     *  message value: the chat reads it for every sent message on each
+     *  streamed flush (the turn rail's marks). */
+    val plainText: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        parts.mapNotNull { if (it.kind == PartKind.Text) it.text else it.completionResult }.joinToString("\n\n")
+    }
 
     val slotId: String get() = metadata.slotId ?: id
 

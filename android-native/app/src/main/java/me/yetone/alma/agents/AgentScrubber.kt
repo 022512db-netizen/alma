@@ -103,7 +103,7 @@ private fun Modifier.scrubGlass(shape: Shape): Modifier = composed {
             blurRadius = 20.dp,
             noiseFactor = 0f,
         ),
-    ) else lifted.background(base.copy(alpha = 0.94f))
+    ) { inputScale = me.yetone.alma.design.WideBlurInput } else lifted.background(base.copy(alpha = 0.94f))
     pane.border(
         1.dp,
         Brush.verticalGradient(

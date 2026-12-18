@@ -33,9 +33,6 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** A frame at 30 fps, with slack so a 60 Hz display lands every other frame. */
-internal const val FRAME_30_NS = 1_000_000_000L / 30 - 4_000_000L
-
 @Composable
 fun ThinkingOrb(size: Dp = 16.dp) {
     val dark = LocalDark.current
@@ -44,14 +41,11 @@ fun ThinkingOrb(size: Dp = 16.dp) {
     var now by remember { mutableDoubleStateOf((System.nanoTime() - OrbSolving.start) / 1e9) }
     if (!reduceMotion) {
         LaunchedEffect(Unit) {
-            // 30 fps: it can spin for minutes at a time, and every frame is a
-            // canvas redraw.
-            var last = 0L
+            // At the display's rate: at 30 fps its turns stepped beside text
+            // scrolling at 120. `now` is read only in the canvas's draw, so a
+            // frame is a redraw of a 16dp canvas, never a recomposition.
             while (true) {
-                withFrameNanos {
-                    if (it - last >= FRAME_30_NS) { last = it; now = (System.nanoTime() - OrbSolving.start) / 1e9 }
-                }
-                kotlinx.coroutines.delay(FRAME_30_NS / 1_000_000L)
+                withFrameNanos { now = (System.nanoTime() - OrbSolving.start) / 1e9 }
             }
         }
     }

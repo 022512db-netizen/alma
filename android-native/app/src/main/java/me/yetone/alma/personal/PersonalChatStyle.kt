@@ -179,8 +179,8 @@ fun PersonalMurmurBubble(active: Boolean, modifier: Modifier = Modifier) {
         AnimatedContent(
             murmur,
             transitionSpec = {
-                (fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.85f, transformOrigin = TransformOrigin(0f, 1f)))
-                    .togetherWith(fadeOut(tween(300)))
+                (fadeIn(tween(240, easing = me.yetone.alma.design.Motion.enter)) + scaleIn(tween(240, easing = me.yetone.alma.design.Motion.enter), initialScale = 0.92f, transformOrigin = TransformOrigin(0f, 1f)))
+                    .togetherWith(fadeOut(tween(160, easing = me.yetone.alma.design.Motion.enter)))
                     .using(SizeTransform(clip = false))
             },
             contentAlignment = Alignment.BottomStart,

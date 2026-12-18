@@ -81,7 +81,7 @@ private struct GlassMenuRowStyle: ButtonStyle {
                     .fill(Theme.Text.primary.opacity(configuration.isPressed ? 0.1 : 0))
                     .padding(.horizontal, 6)
             }
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 

@@ -1153,6 +1153,7 @@ final class BubbleFilmView: UIView {
     private func animate() {
         guard link == nil else { return }
         let l = CADisplayLink(target: self, selector: #selector(tick))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
     }
@@ -1173,7 +1174,7 @@ final class BubbleFilmView: UIView {
                 if t >= 1 { pop(i); continue }
             } else if bubbles[i].squeeze > bubbles[i].rest {
                 // Springs back.
-                bubbles[i].squeeze = max(bubbles[i].rest, bubbles[i].squeeze - 0.2)
+                bubbles[i].squeeze = max(bubbles[i].rest, bubbles[i].squeeze - 12 * dt)
                 busy = true
             }
             if bubbles[i].squeeze != before, let art { paint(bubbles[i], art) }

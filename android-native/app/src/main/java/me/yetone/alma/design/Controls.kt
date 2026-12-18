@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -240,19 +241,19 @@ fun SwipeRow(
     val showLead by remember { derivedStateOf { offset.value > 0f } }
     val showTrail by remember { derivedStateOf { offset.value < 0f } }
     Box(modifier.fillMaxWidth().onSizeChanged { rowWidth[0] = it.width.coerceAtLeast(1) }.onGloballyPositioned { rowLeft[0] = it.positionInWindow().x }.clip(RoundedCornerShape(0.dp))) {
+        // The buttons' widths follow the finger in the layout pass: read
+        // here, the offset recomposed the row on every frame of a drag.
         if (showLead) Row(Modifier.matchParentSize()) {
-            val o = offset.value
             leading.forEach { a ->
-                Box(Modifier.width(with(density) { (o / leading.size).toDp() }).fillMaxHeight().background(a.color)
+                Box(Modifier.swipeShare(offset, leading.size, 1f).background(a.color)
                     .clickable { scope.launch { offset.animateTo(0f, Motion.snappy()) }; a.action() }, contentAlignment = Alignment.Center) {
                     SwipeLabel(a)
                 }
             }
         }
         if (showTrail) Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
-            val o = offset.value
             trailing.forEach { a ->
-                Box(Modifier.width(with(density) { (-o / trailing.size).toDp() }).fillMaxHeight().background(a.color)
+                Box(Modifier.swipeShare(offset, trailing.size, -1f).background(a.color)
                     .clickable { scope.launch { offset.animateTo(0f, Motion.snappy()) }; a.action() }, contentAlignment = Alignment.Center) {
                     SwipeLabel(a)
                 }
@@ -303,6 +304,16 @@ fun SwipeRow(
         ) { content() }
     }
 }
+
+/** One action's share of the swiped-open width, the row's full height. */
+private fun Modifier.swipeShare(offset: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>, count: Int, sign: Float): Modifier =
+    layout { m, c ->
+        val wanted = (sign * offset.value / count).roundToInt().coerceAtLeast(0)
+        val w = if (c.hasBoundedWidth) wanted.coerceAtMost(c.maxWidth) else wanted
+        val h = if (c.hasBoundedHeight) c.maxHeight else c.minHeight
+        val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
+        layout(p.width, p.height) { p.place(0, 0) }
+    }
 
 /** Whether a touch at window x lands in the left or right back-gesture strip. */
 internal fun startsInBackEdge(x: Float, windowWidth: Float, leftEdge: Float, rightEdge: Float): Boolean =

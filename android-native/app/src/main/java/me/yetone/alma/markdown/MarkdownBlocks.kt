@@ -1086,7 +1086,7 @@ fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean =
                 AnimatedVisibility(
                     visible = copied,
                     enter = fadeIn(tween(150, easing = Motion.enter)) + expandHorizontally(Motion.snappySize),
-                    exit = fadeOut(tween(110)) + shrinkHorizontally(Motion.snappySize),
+                    exit = fadeOut(tween(110, easing = Motion.enter)) + shrinkHorizontally(Motion.snappySize),
                 ) {
                     T("Copied", IosFont.caption.medium, copyTint)
                 }
@@ -1094,8 +1094,8 @@ fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean =
                     AnimatedContent(
                         targetState = copied,
                         transitionSpec = {
-                            (scaleIn(initialScale = 0.65f, animationSpec = Motion.pop()) + fadeIn(tween(150, easing = Motion.enter)))
-                                .togetherWith(scaleOut(targetScale = 0.65f, animationSpec = tween(110)) + fadeOut(tween(110)))
+                            (scaleIn(initialScale = 0.9f, animationSpec = Motion.pop()) + fadeIn(tween(150, easing = Motion.enter)))
+                                .togetherWith(scaleOut(targetScale = 0.9f, animationSpec = tween(110, easing = Motion.enter)) + fadeOut(tween(110, easing = Motion.enter)))
                         },
                         label = "code-copy-ic",
                     ) { isCopied ->

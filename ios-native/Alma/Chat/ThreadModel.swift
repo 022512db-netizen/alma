@@ -45,6 +45,8 @@ final class ThreadModel {
     let workspace: WorkspaceModel
     private(set) var messages: [ChatMessage] = [] {
         didSet {
+            let nextTail = MessagesTail(messages)
+            if nextTail != tail { tail = nextTail }
             guard !suppressSubagentRefresh else { return }
             refreshSubagentCache()
             nonStreamingMutationTick &+= 1
@@ -52,6 +54,10 @@ final class ThreadModel {
             recentStreamingIds.removeAll(keepingCapacity: true)
         }
     }
+    /// What the chat page's own body needs of `messages`, set only when it
+    /// changes: a view reading `messages` itself re-runs on every streamed
+    /// delta (up to 30 a second), and the chat page is a big one.
+    private(set) var tail = MessagesTail([])
     /// Cached subagent presence and calls, refreshed on structural/tool changes
     /// rather than scanning every message on pure text delta flushes.
     private(set) var hasSubagentCalls = false
@@ -1849,3 +1855,36 @@ extension ThreadModel {
     }
 }
 #endif
+
+/// The few facts about a thread's messages the chat page's body reads, kept
+/// apart so a delta that only grows a reply's text leaves them equal.
+struct MessagesTail: Equatable {
+    var count = 0
+    var lastId: String?
+    var lastRole: MessageRole?
+    var lastUserId: String?
+    /// The newest reply's latest tool call drives the Mac's desktop.
+    var onScreen = false
+    /// The newest reply's latest tool call opens or drives a page in the Mac's sidebar browser.
+    var inBrowser = false
+
+    init(_ messages: [ChatMessage]) {
+        count = messages.count
+        guard let last = messages.last else { return }
+        lastId = last.id
+        lastRole = last.role
+        lastUserId = messages.last(where: { $0.role == .user })?.id
+        guard last.role == .assistant, let tool = last.parts.last(where: { $0.isTool }) else { return }
+        let cmd = tool.toolName == "Bash" ? tool.input["command"]?.string : nil
+        if tool.toolName?.hasPrefix("computer-use__") == true {
+            onScreen = true
+        } else if let cmd {
+            onScreen = cmd.contains("alma cu ") || cmd.contains("alma computer-use ")
+        }
+        if let name = tool.toolName, name.hasPrefix("Browser") {
+            inBrowser = name != "BrowserClose"
+        } else if let cmd {
+            inBrowser = cmd.contains("alma iab ") && !cmd.contains("alma iab pip ")
+        }
+    }
+}

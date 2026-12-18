@@ -1659,7 +1659,9 @@ private fun AgentTranscript(
             // On a frame later (so it fades in), held to be read, faded out, gone.
             markedRow = id
             citeMark = jump.cite
-            delay(16)
+            // Drawn once unlit first (two frames: the first may compose both).
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
             markOn = true
             delay(160L + 900L)
             markOn = false
@@ -2911,8 +2913,8 @@ internal fun AgentPromptBanner(
             val shown = prompt
             AnimatedVisibility(
                 shown?.cancel == true,
-                enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.9f),
-                exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.9f),
+                enter = fadeIn(tween(200, easing = Motion.enter)) + scaleIn(tween(200, easing = Motion.enter), initialScale = 0.9f),
+                exit = fadeOut(tween(150, easing = Motion.enter)) + scaleOut(tween(150, easing = Motion.enter), targetScale = 0.9f),
             ) {
                 Box(
                     Modifier.size(30.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
@@ -3001,9 +3003,12 @@ internal fun AgentPromptBanner(
                 key(option.id) {
                     val appear = remember { MutableTransitionState(false) }.apply { targetState = true }
                     val px = with(LocalDensity.current) { 8.dp.roundToPx() }
+                    // 25ms a row, capped after a dozen: a long list doesn't keep
+                    // its last rows waiting.
+                    val wait = 25 * minOf(index, 12)
                     AnimatedVisibility(
                         appear,
-                        enter = slideInVertically(tween(260, delayMillis = index * 40)) { px } + fadeIn(tween(260, delayMillis = index * 40)),
+                        enter = slideInVertically(tween(260, wait, Motion.enter)) { px } + fadeIn(tween(260, wait, Motion.enter)),
                     ) {
                         val selected = option.selected || chosen == option.number
                         Row(
