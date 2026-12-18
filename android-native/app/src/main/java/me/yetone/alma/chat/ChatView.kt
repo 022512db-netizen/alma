@@ -178,6 +178,19 @@ class ScrollMemo {
     var quietSince: Instant = Instant.MAX
     /** Root-space top of the last message row, for the answer marker's offset inside it. */
     var lastRowTop: Float? = null
+    /**
+     * The list as the latest composition laid it out, for where a follow
+     * lands. Read here and not from values the pin's closure caught: a
+     * remembered lambda or function reference keeps the first composition's
+     * values, so once a send added rows, the stream pinned the old end, the
+     * question just sent, and threw a reader who had followed the end back
+     * up to it (Discord: tangcuyu).
+     */
+    var rowCount = 0
+    var hasFooter = false
+    var lastUserIdx = -1
+    var holdHeight = 0f
+    val bottomIndex: Int get() = ChatListMath.bottomIndex(rowCount, hasFooter)
 }
 
 /** `onChange(of:)`: runs [action] when [value] changes after the first composition. */
@@ -496,13 +509,17 @@ fun ChatView(
     // still fits under the hold, the pin is the last user message's own top
     // edge; otherwise the end. A reader who has moved the page since the
     // send has picked a place; from then on a follow keeps the end.
+    memo.rowCount = messages.size
+    memo.hasFooter = hasFooter
+    memo.lastUserIdx = lastUserIdx
+    memo.holdHeight = holdHeight
     fun pinIndex(): Int = ChatListMath.pinIndex(
-        messageCount = messages.size,
-        hasFooter = hasFooter,
-        lastUserIdx = lastUserIdx,
+        messageCount = memo.rowCount,
+        hasFooter = memo.hasFooter,
+        lastUserIdx = memo.lastUserIdx,
         holdTail = holdTail,
         pinToBubble = pinToBubble,
-        holdHeight = holdHeight,
+        holdHeight = memo.holdHeight,
     )
     fun pin(animated: Boolean = false) {
         scope.launch {
@@ -546,7 +563,7 @@ fun ChatView(
         if (!follow || memo.dragging || memo.scrolling || model.messages.isEmpty() || !rowsOffScreen()) return
         Log.view.error("rows not on screen ${short(model.threadId)} messages=${model.messages.size} content=${memo.minY.toInt()}…${memo.maxY.toInt()} viewport=${viewport.toInt()}; nudging")
         scope.launch {
-            listState.scrollToItem(bottomIndex)
+            listState.scrollToItem(memo.bottomIndex)
             delay(300)
             logLayout("after nudge")
         }
@@ -760,7 +777,7 @@ fun ChatView(
         holdTail = false
         scope.launch {
             withFrameNanos { }
-            listState.animateScrollToItem(bottomIndex)
+            listState.animateScrollToItem(memo.bottomIndex)
         }
     }
 
@@ -1107,12 +1124,12 @@ fun ChatView(
                                 memo.userInteracted = false
                                 follow = true
                                 scope.launch {
-                                    listState.animateScrollToItem(bottomIndex)
+                                    listState.animateScrollToItem(memo.bottomIndex)
                                 }
                                 // Again once the rows passed on the way have measured.
                                 scope.launch {
                                     delay(400)
-                                    if (follow && !memo.dragging) listState.scrollToItem(bottomIndex)
+                                    if (follow && !memo.dragging) listState.scrollToItem(memo.bottomIndex)
                                 }
                             }
                             .padding(horizontal = if (widened) 12.dp else 0.dp)
