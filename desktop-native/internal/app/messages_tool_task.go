@@ -28,6 +28,7 @@ var (
 // msgSubRun is one subagent run: its transcript and where it belongs.
 type msgSubRun struct {
 	key, taskID, parentToolCallID, parentMessageID, threadID string
+	model, effort                                            string // what the run got
 
 	acc       *api.Accumulator
 	streaming bool
@@ -66,6 +67,12 @@ func (s *msgToolStore) subRun(ctx api.MsgSubagentContext) *msgSubRun {
 	}
 	if ctx.ThreadID != "" {
 		r.threadID = ctx.ThreadID
+	}
+	if ctx.Model != "" {
+		r.model = ctx.Model
+	}
+	if ctx.ReasoningEffort != "" {
+		r.effort = ctx.ReasoningEffort
 	}
 	return r
 }
@@ -229,7 +236,8 @@ func (a *App) msgSubEnsure(threadID string) {
 					continue
 				}
 				ctx := api.MsgSubagentContext{ThreadID: threadID, SubagentMessageID: key,
-					TaskID: metaString(row, "subagentTaskId"), ParentMessageID: metaString(row, "subagentParentMessageId")}
+					TaskID: metaString(row, "subagentTaskId"), ParentMessageID: metaString(row, "subagentParentMessageId"),
+					Model: metaString(row, "subagentModel"), ReasoningEffort: metaString(row, "subagentEffort")}
 				if row.ParentToolCallID != nil {
 					ctx.ParentToolCallID = *row.ParentToolCallID
 				}

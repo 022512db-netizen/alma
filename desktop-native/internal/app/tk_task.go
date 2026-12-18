@@ -268,6 +268,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 	var runs []run
 	isStreaming, hasContent := false, false
 	latestTask := ""
+	runModel, runEffort := "", ""
 	var startMs int64
 	callID, taskID := pt.ToolCallID, out.taskID
 	if isOutput {
@@ -280,6 +281,9 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 			}
 			if r.taskID != "" {
 				latestTask = r.taskID
+			}
+			if r.model != "" {
+				runModel, runEffort = r.model, r.effort
 			}
 			parts := msgSubParts(r.acc.Msg.Message.Parts, r.streaming)
 			isStreaming = isStreaming || r.streaming
@@ -462,6 +466,9 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 						tkTaskBadge(c, p, pt.State, isStreaming, asyncRunning || liveRunning)
 						if el := ux32TaskElapsed(c, key, startMs, isStreaming || asyncRunning || liveRunning, out.durationMs); el != "" {
 							ui.Text(c, el).FontSize(textXs).LineHeight(lhXs).TextColor(meta).NoWrap().FontFeatures("tnum")
+						}
+						if ml := a.tkTaskModelLabel(runModel, runEffort); ml != "" {
+							ui.Text(c, ml).FontSize(textXs).LineHeight(lhXs).TextColor(meta).NoWrap()
 						}
 					})
 				})

@@ -42,7 +42,7 @@ import { adoptTaskFields, appendTaskMessage, getTask, notifyTaskCompletion, type
 import { clearSubagentActivity, touchSubagentActivity } from './tools/subagentControl';
 import { syncTaskResultToCrew } from './tools/agentCrewService';
 import { getCurrentModelContext, resolveCurrentModel } from './tools/modelRegistry';
-import { createSubagentContext, type SubagentStreamContext } from './tools/subagentStreaming';
+import { createSubagentContext, labelSubagentContext, type SubagentStreamContext } from './tools/subagentStreaming';
 import { getSubagentExecutionInfo } from './tools/subagentContext';
 import { toolHooksContext, visitRearviewForTools, type ToolExecutionContext } from './tools/toolHooks';
 import { cleanToolResult } from './tools/toolResultCleaner';
@@ -218,6 +218,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
     const reasoningOptions =
         preferredModel || task.reasoningEffortFromCaller ? await getReasoningProviderOptions(executionModelString, task.reasoningEffort) : undefined;
     if (reasoningOptions) notes.push(`Reasoning effort: ${task.reasoningEffort}`);
+    labelSubagentContext(context, executionModelString, reasoningOptions ? task.reasoningEffort : undefined);
     const subagentProviderOptions = mergeProviderOptions(statelessResponsesOptions as Record<string, JSONObject> | undefined, reasoningOptions);
     const subagentServiceTierHeader = await resolveSubagentServiceTierHeader(executionModelString, task.parentThreadId ?? threadId, task.agentProfileId);
 

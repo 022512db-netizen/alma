@@ -45,6 +45,10 @@ type subagentStreamCtx struct {
 	ParentMessageID   string
 	ParentToolCallID  string
 	SubagentMessageID string
+	// Model and Effort: what the run got ("providerId:modelId"; "" = the
+	// provider's default effort), for the Task card (Discord: xiaoyumuxi).
+	Model  string
+	Effort string
 }
 
 func (c subagentStreamCtx) js() *jsjson.Object {
@@ -52,7 +56,14 @@ func (c subagentStreamCtx) js() *jsjson.Object {
 	if c.ParentToolCallID != "" {
 		tc = c.ParentToolCallID
 	}
-	return jsjson.Obj("taskId", c.TaskID, "threadId", c.ThreadID, "parentMessageId", c.ParentMessageID, "parentToolCallId", tc, "subagentMessageId", c.SubagentMessageID)
+	o := jsjson.Obj("taskId", c.TaskID, "threadId", c.ThreadID, "parentMessageId", c.ParentMessageID, "parentToolCallId", tc, "subagentMessageId", c.SubagentMessageID)
+	if c.Model != "" {
+		o.Set("model", c.Model)
+	}
+	if c.Effort != "" {
+		o.Set("reasoningEffort", c.Effort)
+	}
+	return o
 }
 
 // subagentStream is one subagent message's stream: Node's accumulator and
@@ -592,7 +603,14 @@ func (s *subagentStream) writeRow(msg *jsjson.Object, insert, fts bool) {
 			if !insert {
 				return false, nil
 			}
-			meta, _ := jsjson.Marshal(jsjson.Obj("subagentTaskId", s.ctx.TaskID, "subagentParentMessageId", s.ctx.ParentMessageID))
+			mo := jsjson.Obj("subagentTaskId", s.ctx.TaskID, "subagentParentMessageId", s.ctx.ParentMessageID)
+			if s.ctx.Model != "" {
+				mo.Set("subagentModel", s.ctx.Model)
+			}
+			if s.ctx.Effort != "" {
+				mo.Set("subagentEffort", s.ctx.Effort)
+			}
+			meta, _ := jsjson.Marshal(mo)
 			if _, err := tx.ExecContext(ctx, `INSERT INTO chat_messages (id, thread_id, parent_id, slot_id, depth, parent_tool_call_id, message, timestamp, metadata, created_at, updated_at)
 				VALUES (?, ?, NULL, ?, 0, ?, ?, ?, ?, ?, ?)`, id, s.ctx.ThreadID, id, s.ctx.ParentToolCallID, string(stored), now, string(meta), now, now); err != nil {
 				return false, err

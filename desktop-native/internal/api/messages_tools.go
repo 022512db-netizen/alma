@@ -14,6 +14,9 @@ type MsgSubagentContext struct {
 	ParentMessageID   string `json:"parentMessageId"`
 	ParentToolCallID  string `json:"parentToolCallId"`
 	SubagentMessageID string `json:"subagentMessageId"`
+	// Model ("providerId:modelId") and ReasoningEffort: what the run got.
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
 }
 
 // MsgLiveSubagent is one GET /api/threads/:id/subagents/live entry.

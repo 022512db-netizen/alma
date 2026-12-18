@@ -35,7 +35,7 @@ import {
 import { builtInTools } from './builtInTools';
 import { getCurrentModelContext, resolveCurrentModel } from './modelRegistry';
 import type { SubagentExecutionOptions, SubagentStreamContext } from './subagentStreaming';
-import { createSubagentContext } from './subagentStreaming';
+import { createSubagentContext, labelSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
 import { toolHooksContext, visitRearviewForTools } from './toolHooks';
 import { cleanToolResult } from './toolResultCleaner';
@@ -1915,6 +1915,11 @@ async function executeAgentRun(
         if (reasoningOptions) {
             appendTaskMessage(task.id, 'system', `Reasoning effort: ${task.reasoningEffort}`);
         }
+        labelSubagentContext(
+            context,
+            executionModelString ?? (typeof executionModel === 'string' ? executionModel : executionModel.modelId),
+            reasoningOptions ? task.reasoningEffort : undefined
+        );
         const subagentProviderOptions = mergeProviderOptions(statelessResponsesOptions as Record<string, JSONObject> | undefined, reasoningOptions);
         // Fast mode: the agent's own pin, else the Settings → Agents pin, else the parent chat's choice.
         const subagentServiceTierHeader = await resolveSubagentServiceTierHeader(executionModelString, task.parentThreadId ?? threadId, task.agentProfileId);

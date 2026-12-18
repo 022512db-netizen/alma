@@ -350,6 +350,9 @@ export interface ChatMessageMetadata {
     // Subagent message metadata
     subagentTaskId?: string;
     subagentParentMessageId?: string;
+    /** The model a subagent run got, and its reasoning effort (Discord: xiaoyumuxi). */
+    subagentModel?: string;
+    subagentEffort?: string;
     // Files/websites the assistant turn produced — rendered as cards under the message.
     // Populated explicitly by skills/tools; not auto-derived from markdown.
     endResources?: AssistantEndResource[];

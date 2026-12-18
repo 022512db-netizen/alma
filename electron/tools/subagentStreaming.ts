@@ -31,6 +31,19 @@ export function generateSubagentMessageId(taskId: string): string {
 /**
  * Create a SubagentStreamContext from execution options
  */
+/**
+ * Names the model and reasoning effort a run got on its stream context, so
+ * the Task card can show them beside the run time: a subagent handed another
+ * model than the one asked for went unnoticed (Discord: xiaoyumuxi).
+ */
+export function labelSubagentContext(context: SubagentStreamContext | null | undefined, model: string | null | undefined, effort: string | null | undefined): void {
+    if (!context) return;
+    const m = model?.trim();
+    if (m) context.model = m;
+    const e = effort?.trim();
+    if (e) context.reasoningEffort = e;
+}
+
 export function createSubagentContext(taskId: string, threadId: string, parentMessageId: string, parentToolCallId?: string): SubagentStreamContext {
     return {
         taskId,

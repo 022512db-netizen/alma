@@ -167,6 +167,10 @@ export interface SubagentStreamContext {
     parentMessageId: string; // Parent assistant message ID (database ID)
     parentToolCallId?: string; // The tool-Task part's toolCallId (set when available)
     subagentMessageId: string; // Generated ID for subagent's response message
+    /** The model the run got ("providerId:modelId", else the model id), once it is resolved. */
+    model?: string;
+    /** The reasoning effort sent with it; unset = the provider's default. */
+    reasoningEffort?: string;
 }
 
 /**

@@ -18405,6 +18405,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                         metadata: {
                             subagentTaskId: addedPayload.context.taskId,
                             subagentParentMessageId: addedPayload.context.parentMessageId,
+                            ...(addedPayload.context.model ? { subagentModel: addedPayload.context.model } : {}),
+                            ...(addedPayload.context.reasoningEffort ? { subagentEffort: addedPayload.context.reasoningEffort } : {}),
                         },
                     }
                 );

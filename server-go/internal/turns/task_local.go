@@ -201,6 +201,11 @@ func (b localTaskSide) setup(taskID string, ev *jsjson.Object) {
 	if run.threadID != "" && parentMessageID != "" {
 		c := subagentStreamCtx{TaskID: taskID, ThreadID: run.threadID, ParentMessageID: parentMessageID,
 			ParentToolCallID: ev.GetString("toolCallId"), SubagentMessageID: ev.GetString("subagentMessageId")}
+		if v, ok := ev.Get("goFinish"); ok {
+			if gf, ok := v.(*jsjson.Object); ok {
+				c.Model = gf.GetString("usageModel") // Go's setup never sends an effort
+			}
+		}
 		overflow := t.p.NativeTools != nil && t.p.NativeTools.Overflow
 		run.stream = t.r.newSubagentStream(c, t.p.OverflowDir, overflow)
 	}

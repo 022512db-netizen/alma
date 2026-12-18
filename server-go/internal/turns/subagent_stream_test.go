@@ -171,6 +171,25 @@ CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, parent_id TEXT,
 CREATE TABLE gallery_images (id TEXT PRIMARY KEY, message_id TEXT);
 INSERT INTO chat_threads VALUES ('th', 'old');`
 
+// The run's model and effort go on its row and its events, for the Task
+// card (Discord: xiaoyumuxi).
+func TestSubagentStreamModelLabel(t *testing.T) {
+	db := routetest.DB(t, subagentSchema)
+	r := &Runner{DB: func() *sql.DB { return db }, Threads: &recThreads{},
+		RowReindex: func(context.Context, *sql.DB, string) (bool, error) { return true, nil }}
+	c := subagentStreamCtx{TaskID: "t1", ThreadID: "th", ParentMessageID: "th--p", ParentToolCallID: "call1", SubagentMessageID: "subagent-t1-6",
+		Model: "p1:helium-2", Effort: "high"}
+	if got, _ := jsjson.Marshal(c.js()); !strings.Contains(string(got), `"model":"p1:helium-2","reasoningEffort":"high"`) {
+		t.Fatalf("context %s", got)
+	}
+	r.newSubagentStream(c, t.TempDir(), true).Added(jsObj(t, `{"id":"subagent-t1-6","role":"assistant","parts":[]}`))
+	var meta string
+	db.QueryRow(`SELECT metadata FROM chat_messages WHERE id = 'th--subagent-t1-6'`).Scan(&meta)
+	if meta != `{"subagentTaskId":"t1","subagentParentMessageId":"th--p","subagentModel":"p1:helium-2","subagentEffort":"high"}` {
+		t.Fatalf("metadata %s", meta)
+	}
+}
+
 func TestSubagentStreamFlow(t *testing.T) {
 	db := routetest.DB(t, subagentSchema)
 	th := &recThreads{}
