@@ -44,6 +44,7 @@ func rawCustomModel(db *sql.DB, providerID, modelID, name, apiKey, base, provide
 			}
 		}
 	}
+	headers = withSessionHeaders(headers, base, "")
 	ua := ""
 	for _, e := range headers {
 		if s, ok := e.value.(string); ok && asciiLower(e.name) == "user-agent" && jsonx.TrimJS(s) != "" {

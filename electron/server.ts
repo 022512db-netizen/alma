@@ -460,6 +460,7 @@ const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 const isOpenAIImageModelId = (modelId: string): boolean => /^(?:chatgpt-image|gpt-image)/i.test(modelId.slice(modelId.lastIndexOf('/') + 1));
 import { parseStoredSettings } from './services/storedSettings';
 import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
+import { withSessionHeaders } from './custom-session-headers';
 import { applyLeadStatusCascade, leadArchivePatch, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
 import { WorktreeAutoCleaner, WORKTREE_CANDIDATES_SQL, WORKTREE_THREADS_SQL, autoCleanupWorktrees, type WorktreeCandidate, type WorktreeThread } from './worktree-auto-cleanup';
 import {
@@ -14292,6 +14293,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                         console.error('Failed to parse custom headers:', e);
                     }
                 }
+                // The chat's id where Command Code (or a {{sessionId}} header) asks for one (Discord: cgyy).
+                customHeadersObj = withSessionHeaders(customHeadersObj, provider.baseURL, options?.threadId);
                 // Determine API format: use apiFormat if set, fallback to isResponseAPI for backwards compatibility;
                 // a model its gateway passes Responses through for goes on Responses (Magpie's Codex/Grok/Copilot GPT).
                 const format = resolveCustomApiFormat(provider, modelId);

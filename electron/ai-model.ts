@@ -30,6 +30,7 @@ import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-o
 import { applyAuxReasoning, toolModelThinking } from './aux-reasoning';
 import { withThinkingDisabled } from './aux-thinking-off';
 import { providerForModel } from './provider-key-routes';
+import { withSessionHeaders } from './custom-session-headers';
 
 // Every provider below talks to a model: LLM timeout and retries unless the
 // call names its own (withLLMRequestDefaults).
@@ -279,6 +280,8 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             // appends "ai-sdk/openai-compatible/x.y.z" even to a user-provided
             // value, and some upstreams 403 on that identifier
             // (alma-releases#62) — force the configured value onto the wire.
+            // The chat's id where Command Code (or a {{sessionId}} header) asks for one (Discord: cgyy).
+            customHeadersObj = withSessionHeaders(customHeadersObj, provider.baseURL, options?.sessionId);
             const customUserAgent = pickCustomUserAgent(customHeadersObj);
             // Per-model extra body fields (e.g. {"chat_template_kwargs": {"enable_thinking": false}})
             // merged into every JSON request body; the model-configured value wins.

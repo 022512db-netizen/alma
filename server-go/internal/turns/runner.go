@@ -465,7 +465,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 			}
 			break
 		}
-		headers := parseCustomHeaders(customHeaders.String)
+		headers := withSessionHeaders(parseCustomHeaders(customHeaders.String), base, p.ThreadID)
 		sdkH, hErr := sdkHeaders(headers)
 		fetch := fetch
 		if hErr != nil {
