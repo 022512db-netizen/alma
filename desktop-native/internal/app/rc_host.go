@@ -445,6 +445,38 @@ func (a *App) rcConnect(base string) {
 	a.client = client
 	a.socket = sock
 	go sock.Run(a.ctx)
+	rcSyncSocketsStart(a, client)
+}
+
+// rcSyncSocketsStart opens the host's /ws/providers and /ws/settings for a
+// remote chat: a provider or model changed on that computer reaches this
+// window's model list, and its default and favorite models follow its
+// settings. The picker had kept what it read on connect until Alma
+// restarted (Discord: jym).
+func rcSyncSocketsStart(a *App, client *api.Client) {
+	prov := &api.Socket{URL: client.WSURL("/ws/providers")}
+	prov.OnEvent = func(ev api.Event) {
+		if rcProviderEvent(ev.Type) {
+			go a.loadModels(client)
+		}
+	}
+	go prov.Run(a.ctx)
+	set := &api.Socket{URL: client.WSURL("/ws/settings")}
+	set.OnEvent = func(ev api.Event) {
+		if ev.Type == "settings_updated" {
+			go a.rcLoadChatSettings(client)
+		}
+	}
+	go set.Run(a.ctx)
+}
+
+// rcProviderEvent is whether a /ws/providers event changes the model list.
+func rcProviderEvent(t string) bool {
+	switch t {
+	case "provider_created", "provider_updated", "provider_deleted":
+		return true
+	}
+	return false
 }
 
 // rcLoadChatSettings reads what of the host's settings is about its
