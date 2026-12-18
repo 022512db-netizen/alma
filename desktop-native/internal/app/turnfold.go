@@ -39,6 +39,7 @@ type turnFold struct {
 	msg     string // the message's id
 	segs    []turnFoldSeg
 	reasons []string // w5 reasoning block keys
+	tasks   []string // subagent (Task) card keys, as tkTaskBlock keys them
 	units   int      // tool calls and thinking blocks
 }
 
@@ -74,6 +75,8 @@ func turnFoldOf(m *api.Message, d *msgDerived) turnFold {
 			f.reasons = append(f.reasons, m.ID+":"+itoa(g.start))
 		}
 	}
+	f.tasks = tkFoldKeys(m) // tkfold.go
+	f.units += len(f.tasks)
 	return f
 }
 
@@ -112,6 +115,9 @@ func (a *App) turnFoldAnyOpen(fs []turnFold, live bool) bool {
 			if b := a.w5().reason.blocks[k]; b != nil && b.open {
 				return true
 			}
+		}
+		if a.tkFoldAnyOpen(f.tasks) {
+			return true
 		}
 	}
 	return false
@@ -154,6 +160,7 @@ func (a *App) turnFoldSet(fs []turnFold, open bool, now time.Time) {
 			}
 			b.open, b.closeAt = open, time.Time{}
 		}
+		a.tkFoldSet(f.msg, f.tasks, open) // tkfold.go
 		s.foldSnap = append(s.foldSnap, f.msg+"-activity-")
 	}
 }

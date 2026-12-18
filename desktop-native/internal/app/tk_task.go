@@ -393,10 +393,11 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 	if isOutput {
 		key = "taskout:" + pt.ToolCallID
 	}
-	open := isStreaming || asyncRunning || hasContent
+	open := a.tkTaskDefaultOpen(m, isStreaming || asyncRunning || hasContent) // tkfold.go
 	if s.taskSet[key] {
 		open = s.open[key]
 	}
+	s.taskShown[key] = open
 	// User toggles glide; programmatic open/close while streaming is instant.
 	dur := 260 * time.Millisecond
 	if isStreaming || asyncRunning {

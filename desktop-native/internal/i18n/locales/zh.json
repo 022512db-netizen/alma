@@ -1940,7 +1940,7 @@
             "showEditDiffPreview": "显示编辑 Diff 预览",
             "showEditDiffPreviewDesc": "将 Edit/Write 工具调用渲染为完整语法高亮 diff。低配设备可关闭以减少卡顿，将改为显示轻量摘要。",
             "toolCardDefaultExpand": "工具卡片默认展开",
-            "toolCardDefaultExpandDesc": "控制生成过程中工具卡片的默认展开行为。SubAgent 卡片始终自动展开，不受此设置影响。",
+            "toolCardDefaultExpandDesc": "控制生成过程中工具卡片的默认展开行为。选“从不”时 SubAgent 卡片也保持折叠。",
             "toolCardExpandAuto": "自动",
             "toolCardExpandAutoDesc": "Edit/Write/Bash 展开",
             "toolCardExpandAlways": "总是",

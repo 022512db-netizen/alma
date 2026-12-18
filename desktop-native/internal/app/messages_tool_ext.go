@@ -32,7 +32,11 @@ type msgToolStore struct {
 
 	open    map[string]bool // generic disclosure state (reminders, PTC rows, artifacts)
 	taskSet map[string]bool // a Task card the user toggled: its open state
-	typedAt map[string]time.Time
+	// tkfold.go: Task cards as drawn last frame, and the messages whose
+	// turn was folded with Collapse all (cards that arrive later stay folded)
+	taskShown map[string]bool
+	foldedMsg map[string]bool
+	typedAt   map[string]time.Time
 }
 
 var msgToolStores = map[*App]*msgToolStore{}
@@ -43,7 +47,7 @@ func (a *App) msgTools() *msgToolStore {
 		s = &msgToolStore{
 			subs: map[string]*msgSubRun{}, subSnap: map[string]bool{}, subLoaded: map[string]bool{}, liveAt: map[string]time.Time{},
 			ptc: map[string][]msgPtcCall{}, skill: map[string]*msgSkillProgress{},
-			open: map[string]bool{}, taskSet: map[string]bool{}, typedAt: map[string]time.Time{},
+			open: map[string]bool{}, taskSet: map[string]bool{}, taskShown: map[string]bool{}, foldedMsg: map[string]bool{}, typedAt: map[string]time.Time{},
 		}
 		msgToolStores[a] = s
 	}

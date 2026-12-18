@@ -1941,7 +1941,7 @@
             "showEditDiffPreview": "Show Edit Diff Preview",
             "showEditDiffPreviewDesc": "Render Edit/Write tool calls as full syntax-highlighted diffs. Disable on low-end hardware to reduce lag — a lightweight summary is shown instead.",
             "toolCardDefaultExpand": "Tool Card Default Expand",
-            "toolCardDefaultExpandDesc": "Controls how tool cards are expanded by default during generation. SubAgent cards always auto-expand regardless of this setting.",
+            "toolCardDefaultExpandDesc": "Controls how tool cards are expanded by default during generation. Never keeps SubAgent cards folded too.",
             "toolCardExpandAuto": "Auto",
             "toolCardExpandAutoDesc": "Edit/Write/Bash expanded",
             "toolCardExpandAlways": "Always",
