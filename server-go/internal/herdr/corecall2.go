@@ -612,6 +612,15 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A sleeping chat's resting terminal gets its shell back first.
+	if IsRestingTerminal(t) {
+		if _, err := s.WakeShell(pane); err != nil {
+			return nil, err
+		}
+		if t, err = s.terminal(pane); err != nil {
+			return nil, err
+		}
+	}
 	// The words herdr uses, which the phone and the restart wait out.
 	if agent := s.Claude.AgentOf(t); !IsShellTerminal(t) || agent != "" {
 		return nil, &RPCError{Code: "invalid_state", Message: "pane " + coreID(pane) + " is not an available shell" + runningWhy(t, agent)}

@@ -38,6 +38,9 @@ type SleepCalls struct {
 	Kill      func(pid float64, sig string)
 	Ps        func() string
 	SessionOf func(paneID string) string
+	// WakeShell runs a resting terminal's shell again (corerest.go) before
+	// the agent is started in it; nil: none rests.
+	WakeShell func(paneID string) error
 
 	mu           sync.Mutex
 	waking       map[string]*sleepRun
@@ -212,6 +215,12 @@ func (c *SleepCalls) wake(paneID string) error {
 		cwd, _ := e.Val("cwd").(string)
 		pm, _ := e.Val("permission_mode").(string)
 		launch := PaneLaunch{Agent: agent, Session: session, Flags: stringsIn(e.Val("args")), Cwd: cwd, PermissionMode: ParsePermissionMode(pm)}
+		// Its shell first: the cd StartSession may type must reach a shell.
+		if c.WakeShell != nil {
+			if err := c.WakeShell(paneID); err != nil {
+				return err
+			}
+		}
 		if _, err := StartSession(c.callDirect, c.pause, c.randHex, paneID, launch); err != nil {
 			return err
 		}

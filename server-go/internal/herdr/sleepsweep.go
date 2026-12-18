@@ -44,9 +44,17 @@ type SleepSweep struct {
 	// WaitsOnAnswer: the agent asked the person something; GoesOn: it has
 	// a loop scheduled or a goal not reached (keep-going.ts).
 	WaitsOnAnswer, GoesOn func(paneID string) bool
-	Warnf                 func(format string, args ...any)
+	// Rest puts a sleeping chat's shell to rest (corerest.go) and answers
+	// whether it did; nil: shells stay.
+	Rest  func(paneID string) (bool, error)
+	Warnf func(format string, args ...any)
 
-	mu             sync.Mutex
+	mu sync.Mutex
+	// restChecked: when each sleeping chat's terminal was last rested or
+	// found resting (or failed to), so each is asked once in a while.
+	restChecked map[string]float64
+	// restFound: when the sweep first found each sleeping chat asleep.
+	restFound      map[string]float64
 	sweeping       bool
 	checking       bool
 	awaitingAnswer []string
@@ -238,7 +246,111 @@ func (w *SleepSweep) Sweep() int {
 		}
 		c.logf("[herdr] put %d idle chat%s to sleep", n, s)
 	}
+	w.rest(snapshot, now, idle)
 	return n
+}
+
+// RestPerSweep is how many sleeping chats' shells one sweep rests at most;
+// RestRecheckMS, how long before a chat's terminal is looked at again (a
+// core that can't restart the rest gives a shell after a restart);
+// RestIdleMS, the least a sleeping chat sits unused before its shell rests:
+// one whose agent quit by itself may still be in use at its shell.
+const (
+	RestPerSweep  = 8
+	RestRecheckMS = 30 * 60_000
+	RestIdleMS    = 30 * 60_000
+)
+
+// rest rests the shells of sleeping chats nobody has used for idle (at
+// least RestIdleMS): their agent is gone already, and their shell and what
+// the shell keeps running go too. One someone has open, is typing into, or
+// is waking stays as it is.
+func (w *SleepSweep) rest(snapshot any, now, idle float64) {
+	if w.Rest == nil {
+		return
+	}
+	c := w.Calls
+	if math.IsInf(idle, 1) || idle < RestIdleMS {
+		idle = RestIdleMS
+	}
+	panes := map[string]*jsonx.Object{}
+	for _, v := range asAnyList(routeField(snapshot, "panes")) {
+		if p := objOf(v); p != nil {
+			if id, ok := p.Val("pane_id").(string); ok {
+				panes[id] = p
+			}
+		}
+	}
+	asleep := map[string]bool{}
+	rested := 0
+	for _, e := range c.Asleep.List() {
+		id, _ := e.Val("pane_id").(string)
+		asleep[id] = jsonx.Truthy(e.Val("asleep"))
+		p := panes[id]
+		if p == nil || !asleep[id] || rested >= RestPerSweep {
+			continue
+		}
+		if c.Router.remoteAddress(id) != "" || has(w.Viewed, id) || has(w.Closing, id) || has(w.Restarting, id) ||
+			has(w.AtTerminal, id) || c.Waking(id) || c.SleepOp(id) {
+			continue
+		}
+		// Last in use: when it went to sleep or was last active, else when
+		// this sweep first found it asleep.
+		last, known := e.Val("slept_at").(float64)
+		if w.LastActive != nil {
+			if at, ok := w.LastActive(p); ok {
+				last, known = math.Max(last, at), true
+			}
+		}
+		w.mu.Lock()
+		if w.restFound == nil {
+			w.restFound = map[string]float64{}
+		}
+		if _, ok := w.restFound[id]; !ok {
+			w.restFound[id] = now
+		}
+		if !known {
+			last = w.restFound[id]
+		}
+		at, seen := w.restChecked[id]
+		w.mu.Unlock()
+		if now-last < idle {
+			continue
+		}
+		if seen && now-at < RestRecheckMS {
+			continue
+		}
+		did, err := w.Rest(id)
+		w.mu.Lock()
+		if w.restChecked == nil {
+			w.restChecked = map[string]float64{}
+		}
+		w.restChecked[id] = now
+		w.mu.Unlock()
+		if err != nil {
+			w.warnf("[herdr] rest %s: %s", id, err.Error())
+			rested++ // a failure took as long as a rest
+			continue
+		}
+		if did {
+			rested++
+		}
+	}
+	w.mu.Lock()
+	for id := range w.restChecked {
+		if !asleep[id] {
+			delete(w.restChecked, id)
+		}
+	}
+	for id := range w.restFound {
+		if !asleep[id] {
+			delete(w.restFound, id)
+		}
+	}
+	w.mu.Unlock()
+	if rested > 0 {
+		c.logf("[herdr] rested %d sleeping chats' shells", rested)
+	}
 }
 
 func (w *SleepSweep) follow(id string) *FollowState {

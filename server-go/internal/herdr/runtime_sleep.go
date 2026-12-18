@@ -38,6 +38,7 @@ func (r *Runtime) newSleepSweep() *SleepSweep {
 		// loop or stall its goal.
 		WaitsOnAnswer: r.PaneWaitsOnAnswer,
 		GoesOn:        r.GoesOn,
+		Rest:          r.restPane,
 	}
 }
 
@@ -85,4 +86,26 @@ func (r *Runtime) PaneWaitsOnAnswer(paneID string) bool {
 		items[i] = it.JS()
 	}
 	return WaitsOnAnswer(items)
+}
+
+// restPane rests a sleeping chat's idle shell (corerest.go): herdr-core
+// panes on this computer only, the script kept in the shared folder.
+func (r *Runtime) restPane(paneID string) (bool, error) {
+	if r.CoreSource == nil || !isCoreID(paneID) || r.sharedDir == "" {
+		return false, nil
+	}
+	script, err := EnsureRestScript(r.sharedDir)
+	if err != nil {
+		return false, err
+	}
+	return r.CoreSource.Rest(fromCoreID(paneID), script)
+}
+
+// wakeShell runs a resting pane's shell again before a wake starts its agent.
+func (r *Runtime) wakeShell(paneID string) error {
+	if r.CoreSource == nil || !isCoreID(paneID) {
+		return nil
+	}
+	_, err := r.CoreSource.WakeShell(fromCoreID(paneID))
+	return err
 }
