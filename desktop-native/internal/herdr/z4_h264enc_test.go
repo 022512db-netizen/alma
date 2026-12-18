@@ -3,6 +3,7 @@ package herdr
 import (
 	"image"
 	"image/color"
+	"math/rand"
 	"sync"
 	"testing"
 	"time"
@@ -117,5 +118,30 @@ func TestZ4H264RoundTrip(t *testing.T) {
 				t.Fatalf("colours: first %v last %v (%d frames)", seen[0], seen[len(seen)-1], len(seen))
 			}
 		})
+	}
+}
+
+func TestZ4ToYUVBandsMatchOneCore(t *testing.T) {
+	// The picture split over cores converts to the same bytes as one pass.
+	for _, sz := range [][2]int{{1920, 1080}, {3840, 2160}, {640, 360}, {1282, 722}, {64, 64}} {
+		w, h := sz[0], sz[1]
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		rand.New(rand.NewSource(int64(w))).Read(img.Pix)
+		cw := w / 2
+		y1, uv1 := make([]byte, w*h), make([]byte, cw*2*(h/2))
+		z4ToYUV(img, w, h, y1, w, uv1, uv1[1:], cw*2, 2)
+		y2, uv2 := make([]byte, w*h), make([]byte, cw*2*(h/2))
+		z4ToYUVRows(img, w, 0, h, y2, w, uv2, uv2[1:], cw*2, 2)
+		if string(y1) != string(y2) || string(uv1) != string(uv2) {
+			t.Fatalf("%dx%d: bands differ from one pass", w, h)
+		}
+	}
+}
+
+func BenchmarkZ4ToYUV1080p(b *testing.B) {
+	img := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
+	y, uv := make([]byte, 1920*1080), make([]byte, 1920*540)
+	for i := 0; i < b.N; i++ {
+		z4ToYUV(img, 1920, 1080, y, 1920, uv, uv[1:], 1920, 2)
 	}
 }

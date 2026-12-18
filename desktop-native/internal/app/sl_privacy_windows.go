@@ -604,7 +604,7 @@ func slpProbeSeen(rects []slwRect) (bool, error) {
 	for _, r := range rects {
 		px, py := r.Right-slpProbeInset, r.Bottom-slpProbeInset
 		px2 := slwRect{px, py, px + slpProbeSide, py + slpProbeSide}
-		bgra, ok := g.grab(px2, false)
+		bgra, ok := g.grab(px2, slpProbeSide, slpProbeSide, false)
 		if !ok {
 			return false, errors.New("the screen can't be read to check the privacy screen")
 		}

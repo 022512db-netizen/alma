@@ -76,7 +76,7 @@ func TestSlwGrabberCost(t *testing.T) {
 	}
 	for _, sz := range [][2]int{{1920, 1080}, {1280, 720}} {
 		var g slwGrabber
-		if err := g.ensure(sz[0], sz[1]); err != nil {
+		if err := g.ensure(int(mon.Right-mon.Left), int(mon.Bottom-mon.Top)); err != nil {
 			t.Fatal(err)
 		}
 		var prev []byte
@@ -84,7 +84,7 @@ func TestSlwGrabberCost(t *testing.T) {
 		const n = 60
 		start := time.Now()
 		for i := 0; i < n; i++ {
-			px, ok := g.grab(mon, true)
+			px, ok := g.grab(mon, sz[0], sz[1], true)
 			if !ok {
 				t.Fatalf("%v: grab failed", sz)
 			}

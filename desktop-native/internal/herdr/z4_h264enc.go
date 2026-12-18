@@ -14,6 +14,7 @@ package herdr
 import (
 	"image"
 	"runtime"
+	"sync"
 	"time"
 )
 
@@ -151,10 +152,42 @@ func z4AnnexB(dst, avcc []byte) []byte {
 
 // z4ToYUV writes img's top-left w×h (even) as 4:2:0, BT.601 video range,
 // the decoders' default: chroma u and v at step uvStep (2 for NV12, with
-// v = u[1:]).
+// v = u[1:]). A big picture is split into bands of rows converted on
+// several cores: on one core a 4K frame's conversion alone took a large
+// share of each frame's time on Windows, where the encoder is in software
+// (Discord: rgg).
 func z4ToYUV(img *image.RGBA, w, h int, y []byte, yStride int, u, v []byte, uvStride, uvStep int) {
+	Z4Bands(w, h, func(r0, r1 int) {
+		z4ToYUVRows(img, w, r0, r1, y, yStride, u, v, uvStride, uvStep)
+	})
+}
+
+// Z4Bands calls rows over [0,h) in bands of even rows, on several
+// goroutines when a w×h picture is big enough to pay for them, and returns
+// when all are done.
+func Z4Bands(w, h int, rows func(r0, r1 int)) {
+	n := min(runtime.GOMAXPROCS(0), 8)
+	if w*h < 640*360 || n < 2 || h < 64 {
+		rows(0, h)
+		return
+	}
+	band := ((h+n-1)/n + 1) &^ 1
+	var wg sync.WaitGroup
+	for r0 := 0; r0 < h; r0 += band {
+		r1 := min(r0+band, h)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rows(r0, r1)
+		}()
+	}
+	wg.Wait()
+}
+
+// z4ToYUVRows is z4ToYUV for rows [r0,r1), r0 even.
+func z4ToYUVRows(img *image.RGBA, w, r0, r1 int, y []byte, yStride int, u, v []byte, uvStride, uvStep int) {
 	pix, stride := img.Pix, img.Stride
-	for row := 0; row < h; row += 2 {
+	for row := r0; row < r1; row += 2 {
 		p0 := pix[row*stride:]
 		p1 := pix[(row+1)*stride:]
 		y0 := y[row*yStride:]
@@ -162,16 +195,14 @@ func z4ToYUV(img *image.RGBA, w, h int, y []byte, yStride int, u, v []byte, uvSt
 		uo := u[(row/2)*uvStride:]
 		vo := v[(row/2)*uvStride:]
 		for x := 0; x < w; x += 2 {
-			var sr, sg, sb int32
-			for _, q := range [4][]byte{p0[4*x:], p0[4*x+4:], p1[4*x:], p1[4*x+4:]} {
-				sr += int32(q[0])
-				sg += int32(q[1])
-				sb += int32(q[2])
-			}
-			y0[x] = z4Luma(p0[4*x:])
-			y0[x+1] = z4Luma(p0[4*x+4:])
-			y1[x] = z4Luma(p1[4*x:])
-			y1[x+1] = z4Luma(p1[4*x+4:])
+			q00, q01, q10, q11 := p0[4*x:4*x+4], p0[4*x+4:4*x+8], p1[4*x:4*x+4], p1[4*x+4:4*x+8]
+			sr := int32(q00[0]) + int32(q01[0]) + int32(q10[0]) + int32(q11[0])
+			sg := int32(q00[1]) + int32(q01[1]) + int32(q10[1]) + int32(q11[1])
+			sb := int32(q00[2]) + int32(q01[2]) + int32(q10[2]) + int32(q11[2])
+			y0[x] = z4Luma(q00)
+			y0[x+1] = z4Luma(q01)
+			y1[x] = z4Luma(q10)
+			y1[x+1] = z4Luma(q11)
 			r, g, b := (sr+2)>>2, (sg+2)>>2, (sb+2)>>2
 			c := (x / 2) * uvStep
 			uo[c] = byte(((-38*r - 74*g + 112*b + 128) >> 8) + 128)

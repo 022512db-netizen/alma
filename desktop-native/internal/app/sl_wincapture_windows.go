@@ -181,7 +181,8 @@ func (c *slwCapture) frame(w, h int) *herdr.Z4RGBAFrame {
 type slwGrabber struct {
 	screen, mem, dib, old uintptr
 	bits                  unsafe.Pointer
-	w, h                  int
+	w, h                  int // the screen's own size
+	scaled                []byte
 }
 
 func (g *slwGrabber) free() {
@@ -197,7 +198,7 @@ func (g *slwGrabber) free() {
 	if g.screen != 0 {
 		slwReleaseDC.Call(0, g.screen)
 	}
-	*g = slwGrabber{}
+	*g = slwGrabber{scaled: g.scaled}
 }
 
 func (g *slwGrabber) ensure(w, h int) error {
@@ -225,26 +226,34 @@ func (g *slwGrabber) ensure(w, h int) error {
 	return nil
 }
 
-// grab blits mon into the DIB (scaled to w×h) and returns its BGRA bytes.
-func (g *slwGrabber) grab(mon slwRect, cursor bool) ([]byte, bool) {
+// grab copies mon into the DIB at its own size and returns its BGRA bytes,
+// scaled down to w×h when they differ. GDI's own scaling (StretchBlt with
+// HALFTONE) cost tens of milliseconds a frame on a 4K screen, and with it
+// a Windows screen streamed at 5–11 frames a second (Discord: rgg); a plain
+// copy and an area average on several cores keep the same smoothness.
+func (g *slwGrabber) grab(mon slwRect, w, h int, cursor bool) ([]byte, bool) {
 	srcW, srcH := int(mon.Right-mon.Left), int(mon.Bottom-mon.Top)
-	const halftone, colorOnColor, srcCopy = 4, 3, 0x00CC0020
-	mode := uintptr(halftone)
-	if srcW == g.w && srcH == g.h {
-		mode = colorOnColor // no scaling: the plain copy is the fast one
-	}
-	slwSetStretchBltMode.Call(g.mem, mode)
-	slwSetBrushOrgEx.Call(g.mem, 0, 0, 0)
+	const colorOnColor, srcCopy = 3, 0x00CC0020
+	slwSetStretchBltMode.Call(g.mem, colorOnColor)
 	// No CAPTUREBLT (see slwShot): it makes the cursor flicker at video rate.
-	if r, _, _ := slwStretchBlt.Call(g.mem, 0, 0, uintptr(g.w), uintptr(g.h),
+	if r, _, _ := slwStretchBlt.Call(g.mem, 0, 0, uintptr(srcW), uintptr(srcH),
 		g.screen, uintptr(mon.Left), uintptr(mon.Top), uintptr(srcW), uintptr(srcH), srcCopy); r == 0 {
 		return nil, false
 	}
 	if cursor {
-		slwDrawCursor(g.mem, mon, float64(g.w)/float64(srcW))
+		slwDrawCursor(g.mem, mon, 1)
 	}
 	slwGdiFlush.Call()
-	return unsafe.Slice((*byte)(g.bits), g.w*g.h*4), true
+	px := unsafe.Slice((*byte)(g.bits), g.w*g.h*4)
+	if w == g.w && h == g.h {
+		return px, true
+	}
+	if cap(g.scaled) < w*h*4 {
+		g.scaled = make([]byte, w*h*4)
+	}
+	g.scaled = g.scaled[:w*h*4]
+	slScaleBGRA(g.scaled, w, h, px, g.w, g.h)
+	return g.scaled, true
 }
 
 func (c *slwCapture) run(stopped func(error)) {
@@ -297,8 +306,8 @@ func (c *slwCapture) run(stopped func(error)) {
 					desk, ok = nil, true
 				}
 			}
-		} else if err = g.ensure(w, h); err == nil {
-			px, ok = g.grab(mon, !hide)
+		} else if err = g.ensure(int(mon.Right-mon.Left), int(mon.Bottom-mon.Top)); err == nil {
+			px, ok = g.grab(mon, w, h, !hide)
 		}
 		if ok {
 			alive = true
@@ -366,12 +375,15 @@ func slwSame(a, b []byte) bool {
 	return string(a[n*8:]) == string(b[n*8:])
 }
 
-// slwToRGBA turns a DIB's BGRA into opaque RGBA.
+// slwToRGBA turns a DIB's BGRA into opaque RGBA, a band of it per core.
 func slwToRGBA(dst, src []byte) {
-	n := min(len(dst), len(src)) &^ 3
-	for i := 0; i < n; i += 4 {
-		dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], 255
-	}
+	n := min(len(dst), len(src)) / 4
+	const row = 1024
+	herdr.Z4Bands(row, n/row+1, func(r0, r1 int) {
+		for i := r0 * row * 4; i < min(r1*row, n)*4; i += 4 {
+			dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], 255
+		}
+	})
 }
 
 // slwListSources lists the monitors as desktopCapturer ids
