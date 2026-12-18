@@ -368,6 +368,9 @@ func (a *App) hdsAlert(al herdr.Alert) {
 	if !a.d1HerdrNotificationsEnabled() { // d1_herdr_notify.go: Settings > General switch
 		return
 	}
+	if a.leadMutesHerdr(al.HostID, al.PaneID, al.NeedsYou) { // lead_mute.go: a Lead child's
+		return
+	}
 	if !a.hds.gate.Allow(al, focused) {
 		return
 	}

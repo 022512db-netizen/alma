@@ -283,24 +283,26 @@ private fun SettingsRoot(
             }
 
             IosSection(header = "Notifications", footer = notificationsFooter(app)) {
+                val leadRows = current != null
                 when {
                     status.isOn -> {
-                        NotifyRows(last = app.pushCapable != false)
-                        if (app.pushCapable == false) Labeled("Delivery", "Needs Remote Access", valueColor = Sys.orange, separator = false)
+                        NotifyRows(last = app.pushCapable != false && !leadRows)
+                        if (app.pushCapable == false) Labeled("Delivery", "Needs Remote Access", valueColor = Sys.orange, separator = leadRows)
                     }
                     status == NotificationStatus.Denied -> {
                         Labeled("Notifications", "Off")
-                        IosRow(onClick = { PushCenter.openSystemSettings() }, separator = false) {
+                        IosRow(onClick = { PushCenter.openSystemSettings() }, separator = leadRows) {
                             T("Turn on in Android Settings", IosFont.body, Theme.accent)
                         }
                     }
                     else -> {
                         val scope = rememberCoroutineScope()
-                        IosRow(onClick = { scope.launch { app.requestNotifications() } }, separator = false) {
+                        IosRow(onClick = { scope.launch { app.requestNotifications() } }, separator = leadRows) {
                             T("Enable notifications", IosFont.body, Theme.accent)
                         }
                     }
                 }
+                if (leadRows) LeadMuteRows(app)
             }
 
             if (app.bots.supported) {
@@ -699,6 +701,27 @@ private fun NotifyRows(last: Boolean) {
         },
         separator = !last,
     )
+}
+
+/**
+ * Settings → Notifications: a Lead's child threads, read by the computer for
+ * its pushes (server lead_mute.go). iOS: SettingsView's Notifications section.
+ */
+@Composable
+private fun LeadMuteRows(app: AppModel) {
+    val mute = app.muteLeadChildNotifications
+    IosRow(separator = mute, contentPadding = SettingsGrid.controlRowPadding) {
+        T("Mute Lead child threads", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+        IosToggle(mute, { Haptics.selection(); app.setMuteLeadChildNotifications(it) })
+    }
+    if (!mute) return
+    IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
+            T("Still notify when a child needs me", IosFont.body, Theme.Text.primary, maxLines = 2)
+            T("Approvals, questions and errors", IosFont.footnote, Sys.secondaryLabel, maxLines = 2)
+        }
+        IosToggle(app.notifyLeadChildNeedsYou, { Haptics.selection(); app.setNotifyLeadChildNeedsYou(it) })
+    }
 }
 
 /** A row whose value is picked from a menu. */

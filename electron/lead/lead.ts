@@ -36,6 +36,7 @@ import {
     type ParsedRef,
 } from './core';
 import { installLeadHooks, leadHookRefusal, leadModeNote, repairLeadHooks, syncPaneMarkers, type HookEnv } from './hook';
+import { isChildRefIn } from './notifyMute';
 
 export class LeadError extends Error {
     constructor(
@@ -442,6 +443,11 @@ export class LeadService {
             }
         }
         return out;
+    }
+
+    /** Whether ref (alma:… or herdr:…) is any lead's child, archived or not (notifyMute.ts). */
+    isChildRef(ref: string): boolean {
+        return isChildRefIn(this.store.leads, ref);
     }
 
     /** The lead's standing instructions for its next turn, or null for a chat that does not lead. */

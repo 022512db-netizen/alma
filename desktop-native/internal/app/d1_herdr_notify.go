@@ -9,7 +9,8 @@ import (
 
 // d1HerdrNotifyRows are GeneralSettings' herdr agent notification rows
 // (ce7e9fa3): switches bound to general.herdrNotifications and
-// general.notificationSound, both on by default.
+// general.notificationSound, both on by default, then the Lead child
+// mute (lead_mute.go).
 func (s *settingsWindow) d1HerdrNotifyRows(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	s.toggleRow(c, p, "settings-general-herdr-notifications", "general.herdrNotifications",
@@ -18,6 +19,14 @@ func (s *settingsWindow) d1HerdrNotifyRows(c *ui.Context, p *theme.Palette) {
 		T("herdr.notify.sound", "Notification sound"), "", false)
 	s.toggleRow(c, p, "settings-general-notifications-stay", "general.notificationsStay",
 		T("herdr.notify.stay", "Keep notifications on screen"), "", false)
+	// lead_mute.go: desktop notifications and phone pushes alike.
+	s.toggleRow(c, p, "settings-general-mute-lead-children", leadMutePath,
+		T("herdr.notify.muteLeadChildren", "Mute Lead child threads"), "", false)
+	if s.on(leadMutePath) {
+		s.toggleRow(c, p, "settings-general-lead-child-needs-you", leadNeedsYouPath,
+			T("herdr.notify.leadChildNeedsYou", "Still notify when a child needs me"),
+			T("herdr.notify.leadChildNeedsYouDesc", "Approvals, questions and errors"), false)
+	}
 }
 
 // d1HerdrNotificationsEnabled is herdrNotificationsEnabled: the saved

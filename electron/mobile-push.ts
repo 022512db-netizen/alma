@@ -134,6 +134,11 @@ export interface MobilePushTransport {
      * notification from a Mac the phone is not showing switches to it.
      */
     pairingKey?(): string | null;
+    /**
+     * Drops a push before any phone is told (absent: none muted): a Lead
+     * child's, when Settings → Notifications mutes them (lead/notifyMute.ts).
+     */
+    mute?(content: MobilePushContent): boolean;
 }
 
 export interface MobilePushContent {
@@ -454,6 +459,7 @@ export class MobilePushService {
         const devices = this.store.listMobilePushDevices();
         if (devices.length === 0) return null;
         if (!clamp(content.body, BODY_MAX)) return null;
+        if (this.transport.mute?.(content)) return null;
         const urgent = isUrgentPush(content);
         const now = this.now().getTime();
         const out: MobilePushNotification[] = [];

@@ -197,7 +197,7 @@ object PushCenter {
      */
     fun noteGenerating(app: AppModel, threadId: String, wasGenerating: Boolean, on: Boolean, reason: String?) {
         if (on || !wasGenerating || reason == "reset") return
-        if (!app.showLeadChildrenInUnread && app.isLeadChildThread(threadId)) return
+        if (app.leadMutesNotification(threadId, needsYou = false)) return
         val model = app.openThreadModel(threadId) ?: return
         val thread = app.threads.firstOrNull { it.id == threadId }
         val title = thread?.displayTitle ?: model.title.takeIf { it.isNotBlank() }?.let { ChatThread.displayTitle(it) } ?: "Alma"
@@ -208,6 +208,7 @@ object PushCenter {
     /** A new handoff question: the agent waits until someone answers. */
     fun noteQuestion(app: AppModel, q: PendingQuestion) {
         val threadId = q.threadId?.takeIf { it.isNotEmpty() } ?: return
+        if (app.leadMutesNotification(threadId, needsYou = true)) return
         val title = app.threads.firstOrNull { it.id == threadId }?.title?.trim()?.takeIf { it.isNotEmpty() } ?: "Alma"
         val first = q.questions.firstOrNull()
         val body = listOfNotNull(first?.header?.trim(), first?.question?.trim()).filter { it.isNotEmpty() }.joinToString(" — ")
@@ -218,6 +219,7 @@ object PushCenter {
     /** A new tool approval request: the agent waits until someone approves or denies. */
     fun noteApproval(app: AppModel, a: me.yetone.alma.networking.PendingApproval) {
         val threadId = a.threadId?.takeIf { it.isNotEmpty() } ?: return
+        if (app.leadMutesNotification(threadId, needsYou = true)) return
         val title = app.threads.firstOrNull { it.id == threadId }?.title?.trim()?.takeIf { it.isNotEmpty() } ?: "Alma"
         val body = listOfNotNull(a.title.trim().takeIf { it.isNotEmpty() }, a.command?.trim()?.takeIf { it.isNotEmpty() })
             .joinToString(" — ")

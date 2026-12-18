@@ -33,7 +33,7 @@ func (a *App) ux31ApprovalShown(s *msgPendState, r api.ApprovalRequest) {
 			return
 		}
 	}
-	if !a.qwNtClaim() || c2FocusedShowsThread(a, r.ThreadID) {
+	if !a.qwNtClaim() || c2FocusedShowsThread(a, r.ThreadID) || a.leadMutesThread(r.ThreadID, true) {
 		return
 	}
 	threadID := r.ThreadID
@@ -76,7 +76,7 @@ func (a *App) ux31QuestionShown(s *msgPendState, q api.QuestionRequest) {
 			return
 		}
 	}
-	if !a.qwNtClaim() || c2FocusedShowsThread(a, q.ThreadID) {
+	if !a.qwNtClaim() || c2FocusedShowsThread(a, q.ThreadID) || a.leadMutesThread(q.ThreadID, true) {
 		return
 	}
 	threadID, rid := q.ThreadID, q.RequestID

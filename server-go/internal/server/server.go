@@ -2450,7 +2450,7 @@ func projectSortUIChanged(previous, current *jsonx.Object) bool {
 		}
 		return string(jsonx.Marshal(u.Val(key)))
 	}
-	for _, k := range []string{"projectThreadSort", "projectThreadOrder", "projectSidebarOrder", "showLeadChildrenInUnread"} {
+	for _, k := range []string{"projectThreadSort", "projectThreadOrder", "projectSidebarOrder", "showLeadChildrenInUnread", leadMuteKey, leadNeedsYouKey} {
 		if readUI(previous, k) != readUI(current, k) {
 			return true
 		}

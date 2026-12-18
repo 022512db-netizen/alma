@@ -165,10 +165,17 @@ func TestLeadChildDesktopNotificationSuppressedByDefault(t *testing.T) {
 		t.Fatal("Lead main reply toast should still be scheduled")
 	}
 
-	// Opt-in on: Lead child schedules its reply notification.
+	// Showing children in Unread is not about notifications (lead_mute.go).
 	a.settingsTree = map[string]any{"ui": map[string]any{"showLeadChildrenInUnread": true}}
 	fire("lead-kid")
+	if qwNtHeld["lead-kid"] != nil {
+		t.Fatal("Lead child reply toast should follow ui.muteLeadChildNotifications, not showLeadChildrenInUnread")
+	}
+
+	// Mute off: Lead child schedules its reply notification.
+	a.settingsTree = map[string]any{"ui": map[string]any{"muteLeadChildNotifications": false}}
+	fire("lead-kid")
 	if qwNtHeld["lead-kid"] == nil {
-		t.Fatal("Lead child reply toast should schedule when showLeadChildrenInUnread=true")
+		t.Fatal("Lead child reply toast should schedule when muteLeadChildNotifications=false")
 	}
 }

@@ -847,6 +847,52 @@ func (s *Service) IsAlmaChild(threadID string) bool {
 	return false
 }
 
+// IsChild reports whether ref (alma:<thread>, herdr:<pane> or
+// herdr:<computer>/<pane>) is a child of any lead recorded in leads.json,
+// archived or not, but not of itself. Nested leads count: a lead that is
+// another lead's child is a child too; only the top lead is not.
+func (s *Service) IsChild(ref string) bool {
+	target := canonicalRef(ref)
+	if target == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, k := range s.order {
+		l := s.leads[k]
+		if l == nil || canonicalRef(l.Ref) == target {
+			continue
+		}
+		for _, c := range l.Children {
+			if canonicalRef(c.Ref) == target {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// IsChildInFile is IsChild over the leads.json at path, read now: for a
+// server whose leads are Node's (ALMA_NODE_LEADS=1).
+func IsChildInFile(path, ref string) bool {
+	s := &Service{o: Options{File: path}, leads: map[string]*leadRec{}}
+	s.load()
+	return s.IsChild(ref)
+}
+
+// canonicalRef is ref in the one spelling ParseRef reads it as ("" when
+// it is not a ref): alma://thread/<id> and alma:<id> are the same chat.
+func canonicalRef(ref string) string {
+	r := ParseRef(ref)
+	if r == nil {
+		return ""
+	}
+	if r.Kind == "alma" {
+		return AlmaRef(r.ThreadID)
+	}
+	return HerdrRef(r.Pane, r.ComputerID)
+}
+
 // ContextFor is the lead's standing instructions for its next turn; false
 // for a chat that does not lead.
 func (s *Service) ContextFor(threadID string) (string, bool) {

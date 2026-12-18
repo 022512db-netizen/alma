@@ -249,6 +249,10 @@ type Alert struct {
 	CTA         string
 	// Path is the route that shows the agent.
 	Path string
+	// HostID and PaneID are the agent's; NeedsYou is a stop on the user
+	// (blocked), not a finished turn.
+	HostID, PaneID string
+	NeedsYou       bool
 }
 
 // doneSettle is how long a pane must stay done before it is told as
@@ -400,6 +404,7 @@ func (n *Notifier) watch(hostID string, store *Store) func() {
 				a := Alert{
 					Key: hostID + ":" + p.ID + ":" + string(p.AgentStatus), Title: words.Title, Subtitle: words.Subtitle,
 					Body: words.Status, CTA: i18n.T("herdr.notify.open", "Open"), Path: PaneRoute(hostID, p.ID),
+					HostID: hostID, PaneID: p.ID, NeedsYou: p.AgentStatus != StatusDone,
 				}
 				if said != "" {
 					a.Body, a.StatusLabel, a.Tone = said, words.Status, tone

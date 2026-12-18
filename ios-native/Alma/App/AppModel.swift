@@ -1353,6 +1353,33 @@ final class AppModel {
         }
     }
 
+    /// Settings → Notifications: a Lead child's notifications, decided by the computer
+    /// for its pushes and its own toasts alike (server lead_mute.go).
+    var muteLeadChildNotifications: Bool { settings.muteLeadChildNotifications }
+    var notifyLeadChildNeedsYou: Bool { settings.notifyLeadChildNeedsYou }
+
+    func setMuteLeadChildNotifications(_ on: Bool) {
+        settings.muteLeadChildNotifications = on
+        saveUISwitch("muteLeadChildNotifications", on)
+    }
+
+    func setNotifyLeadChildNeedsYou(_ on: Bool) {
+        settings.notifyLeadChildNeedsYou = on
+        saveUISwitch("notifyLeadChildNeedsYou", on)
+    }
+
+    private func saveUISwitch(_ key: String, _ on: Bool) {
+        settingsFresh = true
+        guard let api else { return }
+        Task {
+            if let updated = try? await api.setUISwitch(key, on), self.api === api {
+                adoptSettings(updated)
+            } else {
+                await refreshSettings()
+            }
+        }
+    }
+
     func isLeadChildThread(_ id: String) -> Bool {
         if leadChildIds.contains(id) { return true }
         return threads.first(where: { $0.id == id })?.leadParentId != nil

@@ -6613,6 +6613,9 @@
             "sound": "Notification sound",
             "soundDesc": "Play a chime when a notification appears.",
             "stay": "Keep notifications on screen",
+            "muteLeadChildren": "Mute Lead child threads",
+            "leadChildNeedsYou": "Still notify when a child needs me",
+            "leadChildNeedsYouDesc": "Approvals, questions and errors",
             "setting": "Notify when an agent asks or finishes",
             "settingDesc": "Show a desktop notification when a herdr agent needs your input or finishes a turn. Turn off if your agent (for example Claude Code) already notifies you."
         },

@@ -16,7 +16,6 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
-	"github.com/yetone/alma/server-go/internal/settings"
 )
 
 const g37bSchema = `
@@ -218,60 +217,5 @@ func TestG37cIdleRelayLive(t *testing.T) {
 	}
 	if !s.relayGo() {
 		t.Fatal("relayGo")
-	}
-}
-
-func TestG37bLeadChildReplySuppressedByDefault(t *testing.T) {
-	schema := g37bSchema + `
-CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL, updated_at TEXT);
-ALTER TABLE chat_threads ADD COLUMN metadata TEXT;
-`
-	s, db, sent := pushServerWith(t, schema)
-	s.Settings = &settings.Service{DB: s.DB}
-	ctx := context.Background()
-	t.Setenv("ALMA_MOBILE_PUSH_IGNORE_IDLE", "1")
-	exec := func(q string, args ...any) {
-		t.Helper()
-		if _, err := db.Exec(q, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec(`INSERT INTO chat_threads (id, title, metadata) VALUES
-		('lead1', 'Main Lead', '{}'),
-		('kid1', 'Subtask 1', '{"leadParentId":"lead1"}')`)
-	exec(`INSERT INTO chat_messages (id, message) VALUES
-		('ml', '{"parts":[{"type":"text","text":"All subtasks summarized"}]}'),
-		('mk', '{"parts":[{"type":"text","text":"Subtask finished"}]}')`)
-
-	// Default (showLeadChildrenInUnread unset/false): Lead child reply push is suppressed,
-	// Lead parent summary push still goes out.
-	if err := s.replyNotifyGo(ctx, db, "kid1", "mk", ""); err != nil {
-		t.Fatalf("kid1 replyNotifyGo: %v", err)
-	}
-	if len(*sent) != 0 {
-		t.Fatalf("Lead child reply should be suppressed by default, got %v", *sent)
-	}
-	if err := s.replyNotifyGo(ctx, db, "lead1", "ml", ""); err != nil {
-		t.Fatalf("lead1 replyNotifyGo: %v", err)
-	}
-	if len(*sent) != 1 || (*sent)[0] != "reply|Main Lead|All subtasks summarized" {
-		t.Fatalf("Lead parent push = %v", *sent)
-	}
-
-	// Approval / question alerts for Lead child STILL push even when showLeadChildrenInUnread is false.
-	if err := s.phoneQuestion(ctx, "kid1", "req-approve-1", "Allow Bash Command?", "rm -rf build"); err != nil {
-		t.Fatalf("kid1 phoneQuestion: %v", err)
-	}
-	if len(*sent) != 2 || (*sent)[1] != "question|Subtask 1|Allow Bash Command? — rm -rf build|req-approve-1" {
-		t.Fatalf("Lead child approval/question push should bypass suppression, got %v", *sent)
-	}
-
-	// Turning ui.showLeadChildrenInUnread on allows Lead child reply pushes.
-	exec(`INSERT INTO app_settings (id, settings_data, updated_at) VALUES ('default', '{"ui":{"showLeadChildrenInUnread":true}}', '2026-01-01T00:00:00.000Z')`)
-	if err := s.replyNotifyGo(ctx, db, "kid1", "mk", ""); err != nil {
-		t.Fatalf("kid1 replyNotifyGo enabled: %v", err)
-	}
-	if len(*sent) != 3 || (*sent)[2] != "reply|Subtask 1|Subtask finished" {
-		t.Fatalf("Lead child push with toggle enabled = %v", *sent)
 	}
 }

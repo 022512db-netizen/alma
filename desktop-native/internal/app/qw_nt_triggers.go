@@ -47,7 +47,7 @@ func (a *App) qwNtOnEvent(ev api.Event) {
 		if t := a.threadByID(d.ThreadID); t != nil && ux28Snoozed(t, time.Now()) {
 			return
 		}
-		if !a.showLeadChildrenInUnread() && a.isLeadChildThread(d.ThreadID) {
+		if a.leadMutesThread(d.ThreadID, false) { // lead_mute.go: a Lead child's finished round
 			return
 		}
 		if !a.qwNtClaim() {

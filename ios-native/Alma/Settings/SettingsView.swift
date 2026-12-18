@@ -217,6 +217,27 @@ struct SettingsView: View {
                     default:
                         Button("Enable notifications") { Task { await app.requestNotifications() } }
                     }
+                    if app.pairing != nil {
+                        // Read by the computer for its pushes and its own
+                        // notifications (server lead_mute.go).
+                        Toggle("Mute Lead child threads", isOn: Binding(
+                            get: { app.muteLeadChildNotifications },
+                            set: { Haptics.selection(); app.setMuteLeadChildNotifications($0) }
+                        ))
+                        .toggleStyle(.almaSwitch)
+                        .accessibilityIdentifier("settings.muteLeadChildren")
+                        if app.muteLeadChildNotifications {
+                            Toggle(isOn: Binding(
+                                get: { app.notifyLeadChildNeedsYou },
+                                set: { Haptics.selection(); app.setNotifyLeadChildNeedsYou($0) }
+                            )) {
+                                Text("Still notify when a child needs me")
+                                Text("Approvals, questions and errors")
+                            }
+                            .toggleStyle(.almaSwitch)
+                            .accessibilityIdentifier("settings.leadChildNeedsYou")
+                        }
+                    }
                 } header: {
                     Text("Notifications")
                 } footer: {

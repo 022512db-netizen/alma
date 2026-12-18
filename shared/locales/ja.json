@@ -6551,6 +6551,9 @@
             "sound": "通知音",
             "soundDesc": "通知が表示されたときにチャイムを鳴らします。",
             "stay": "通知を画面に残す",
+            "muteLeadChildren": "Lead の子スレッドをミュート",
+            "leadChildNeedsYou": "子スレッドが対応を待つときは通知する",
+            "leadChildNeedsYouDesc": "承認、質問、エラー",
             "setting": "エージェントが質問・完了したら通知",
             "settingDesc": "herdr のエージェントが入力を求めたり作業を終えたりしたときに、デスクトップ通知を表示します。エージェント自身（Claude Code など）が通知する場合はオフにしてください。"
         },

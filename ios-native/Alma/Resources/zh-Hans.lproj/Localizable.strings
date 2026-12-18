@@ -2106,6 +2106,9 @@
 
 /* Lead child unread toggle & Needs You status (Threads/ThreadsView.swift, Settings/SettingsView.swift) */
 "Show Lead child chats in Unread" = "在未读清单中显示 Lead 子会话";
+"Mute Lead child threads" = "静音 Lead 子线程";
+"Still notify when a child needs me" = "子线程需要我处理时仍然通知";
+"Approvals, questions and errors" = "授权、提问和出错";
 "By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop." = "默认仅将 Lead 主会话计入未读清单，子会话仍可展开查看；需要授权或补充信息时始终单独提醒。与桌面端同步。";
 "Needs approval" = "等待授权";
 "Waiting for answer" = "等待补充信息";

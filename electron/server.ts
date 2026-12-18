@@ -189,6 +189,7 @@ import { registerSwarmRoutes } from './swarm/routes';
 import { LeadService } from './lead/lead';
 import { registerLeadRoutes } from './lead/routes';
 import { GoLeadProxy, type LeadApi } from './lead/goProxy';
+import { LEAD_MUTE_KEY, LEAD_NEEDS_YOU_KEY, leadChildPushMute } from './lead/notifyMute';
 import { LegionService } from './legion/legion';
 import { registerLegionRoutes } from './legion/routes';
 import { isLeadThread, setLeadThreadCheck, LEAD_TOOL_KEYS, leadToolGate } from './lead/gate';
@@ -1373,19 +1374,25 @@ function isLeadChildThreadId(threadId: string, thread?: { metadata?: unknown } |
     return false;
 }
 
-function shouldSuppressLeadChildReplyNotification(threadId: string, thread?: { metadata?: unknown } | null): boolean {
-    if (!isLeadChildThreadId(threadId, thread)) return false;
-    try {
-        const raw = databaseService.getSettings();
-        if (raw?.settingsData) {
-            const parsed = JSON.parse(raw.settingsData) as { ui?: { showLeadChildrenInUnread?: unknown } };
-            if (parsed?.ui?.showLeadChildrenInUnread === true) return false;
-        }
-    } catch {
-        // Fall back to default (false -> suppress completed Lead child reply notifications).
-    }
-    return true;
+/** Whether a push's thread id (an Alma chat's, or herdr:<pane>) is a Lead child's. */
+function isLeadChildPushThread(threadId: string): boolean {
+    if (threadId.startsWith('herdr:')) return !!(goLeadProxy?.isChildRef(threadId) || leadService?.isChildRef(threadId));
+    if (goLeadProxy?.isChildRef(`alma:${threadId}`) || leadService?.isChildRef(`alma:${threadId}`)) return true;
+    return isLeadChildThreadId(threadId, databaseService.getThreadById(threadId));
 }
+
+/** MobilePushTransport.mute: a Lead child's push, by Settings → Notifications (notifyMute.ts). */
+const leadChildPushMuted = leadChildPushMute({
+    settings: () => {
+        try {
+            const raw = databaseService.getSettings();
+            return raw?.settingsData ? JSON.parse(raw.settingsData) : null;
+        } catch {
+            return null;
+        }
+    },
+    isChild: isLeadChildPushThread,
+});
 
 function fireBackgroundReplyNotification(threadId: string, messageStorageId: string, overview?: string): void {
     try {
@@ -1441,7 +1448,8 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         // while the user walked away is the case the phone exists for.
         // A background run's result reaches the phone as its report in the
         // main conversation; a second push from the run's own thread is noise.
-        if (shouldSuppressLeadChildReplyNotification(threadId, thread)) return;
+        // A Lead child's finished reply is muted by Settings → Notifications
+        // (leadChildPushMuted, MobilePushTransport.mute).
         if (!getPersonalAgent()?.ownsNotification(threadId)) firePhoneReplyNotification(threadId, title, preview);
 
         if (focusedOnThread) return;
@@ -10147,6 +10155,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         mobilePush = new MobilePushService(databaseService, {
             send: frame => this.mobileRelay?.push(frame) ?? false,
             pairingKey: () => mobilePairingKey(this.readMobileRelaySettings().connectCode),
+            mute: leadChildPushMuted,
         });
         subscribeUserQuestions(event => {
             if (event.type !== 'show' || !event.request.threadId) return;
@@ -21802,7 +21811,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                 JSON.stringify(prevUi.projectThreadSort) !== JSON.stringify(nextUi.projectThreadSort) ||
                 JSON.stringify(prevUi.projectThreadOrder) !== JSON.stringify(nextUi.projectThreadOrder) ||
                 JSON.stringify(prevUi.projectSidebarOrder) !== JSON.stringify(nextUi.projectSidebarOrder) ||
-                JSON.stringify(prevUi.showLeadChildrenInUnread) !== JSON.stringify(nextUi.showLeadChildrenInUnread)
+                JSON.stringify(prevUi.showLeadChildrenInUnread) !== JSON.stringify(nextUi.showLeadChildrenInUnread) ||
+                JSON.stringify(prevUi[LEAD_MUTE_KEY]) !== JSON.stringify(nextUi[LEAD_MUTE_KEY]) ||
+                JSON.stringify(prevUi[LEAD_NEEDS_YOU_KEY]) !== JSON.stringify(nextUi[LEAD_NEEDS_YOU_KEY])
             ) {
                 this.broadcastThreadSync('settings_changed', {});
             }

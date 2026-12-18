@@ -1488,6 +1488,36 @@ class AppModel {
         }
     }
 
+    /**
+     * Settings → Notifications: a Lead child's notifications. The computer
+     * applies it to its pushes (server lead_mute.go); this phone to its own.
+     */
+    val muteLeadChildNotifications: Boolean get() = settings.muteLeadChildNotifications
+    val notifyLeadChildNeedsYou: Boolean get() = settings.notifyLeadChildNeedsYou
+
+    fun setMuteLeadChildNotifications(on: Boolean) {
+        settings = settings.copy(muteLeadChildNotifications = on)
+        saveUISwitch("muteLeadChildNotifications", on)
+    }
+
+    fun setNotifyLeadChildNeedsYou(on: Boolean) {
+        settings = settings.copy(notifyLeadChildNeedsYou = on)
+        saveUISwitch("notifyLeadChildNeedsYou", on)
+    }
+
+    private fun saveUISwitch(key: String, on: Boolean) {
+        settingsFresh = true
+        val api = api ?: return
+        scope.launch {
+            val updated = runCatching { api.setUISwitch(key, on) }.getOrNull()
+            if (updated != null && this@AppModel.api === api) adoptSettings(updated) else refreshSettings()
+        }
+    }
+
+    /** Whether a notification for [threadId] stays quiet; [needsYou]: an approval or a question. */
+    fun leadMutesNotification(threadId: String, needsYou: Boolean): Boolean =
+        leadChildNotifyMuted(muteLeadChildNotifications, notifyLeadChildNeedsYou, isLeadChildThread(threadId), needsYou)
+
     fun isLeadChildThread(id: String): Boolean =
         id in leadChildIds || threads.any { it.id == id && it.leadParentId != null }
 
@@ -2329,3 +2359,7 @@ internal fun isHerdrFollowUp(thread: JsonValue): Boolean {
     val title = thread["title"]?.string ?: return false
     return run["kind"]?.string == "dispatch" && (title == "herdr" || title.startsWith("herdr · "))
 }
+
+/** The Lead child notification rule, as on the computer (server lead_mute.go). */
+fun leadChildNotifyMuted(mute: Boolean, keepNeedsYou: Boolean, child: Boolean, needsYou: Boolean): Boolean =
+    mute && child && !(needsYou && keepNeedsYou)

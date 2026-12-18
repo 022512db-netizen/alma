@@ -34,6 +34,10 @@ func TestProjectSortUIChanged(t *testing.T) {
 	if projectSortUIChanged(parse(`{"ui":{"showLeadChildrenInUnread":false}}`), parse(`{"ui":{"showLeadChildrenInUnread":false}}`)) {
 		t.Fatal("unchanged showLeadChildrenInUnread should not trigger settings_changed")
 	}
+	if !projectSortUIChanged(parse(`{"ui":{}}`), parse(`{"ui":{"muteLeadChildNotifications":false}}`)) ||
+		!projectSortUIChanged(parse(`{"ui":{}}`), parse(`{"ui":{"notifyLeadChildNeedsYou":false}}`)) {
+		t.Fatal("a Lead child notification setting change should trigger settings_changed")
+	}
 	if projectSortUIChanged(parse(`{"ui":{"projectThreadSort":"recent"}}`), parse(`{"ui":{"projectThreadSort":"recent"}}`)) {
 		t.Fatal("unchanged projectThreadSort should not trigger settings_changed")
 	}

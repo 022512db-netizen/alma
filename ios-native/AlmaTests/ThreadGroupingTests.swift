@@ -53,6 +53,18 @@ final class ThreadGroupingTests: XCTestCase {
         XCTAssertEqual(parsedManual.projectThreadSort, .manual)
     }
 
+    func testLeadChildNotificationSettingsDefaultOn() {
+        let unset = AppSettings(.object(["ui": .object([:])]))
+        XCTAssertTrue(unset.muteLeadChildNotifications)
+        XCTAssertTrue(unset.notifyLeadChildNeedsYou)
+        let off = AppSettings(.object(["ui": .object([
+            "muteLeadChildNotifications": .bool(false),
+            "notifyLeadChildNeedsYou": .bool(false),
+        ])]))
+        XCTAssertFalse(off.muteLeadChildNotifications)
+        XCTAssertFalse(off.notifyLeadChildNeedsYou)
+    }
+
     @MainActor
     func testLiveEventsPromoteUpdatedThread() {
         let app = AppModel()

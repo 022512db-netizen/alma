@@ -66,6 +66,9 @@ type Sender struct {
 	Now func() time.Time
 	// After is time.AfterFunc (tests).
 	After func(d time.Duration, f func())
+	// Mute drops a push before any phone is told (nil: none muted): a
+	// Lead child's, when Settings → Notifications mutes them.
+	Mute func(ctx context.Context, c Content) bool
 
 	mu              sync.Mutex
 	counter         int
@@ -137,6 +140,9 @@ func (s *Sender) Notify(ctx context.Context, c Content) (*jsonx.Object, error) {
 		return nil, nil
 	}
 	if cut(c.Body, bodyMax) == "" {
+		return nil, nil
+	}
+	if s.Mute != nil && s.Mute(ctx, c) {
 		return nil, nil
 	}
 	urgent := Urgent(c)

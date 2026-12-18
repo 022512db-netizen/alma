@@ -13,6 +13,7 @@
  */
 import fs from 'node:fs';
 import { almaRef } from './core';
+import { isChildRefIn } from './notifyMute';
 
 export type LeadNodeOp = (body: Record<string, unknown>) => Promise<{ value?: unknown; error?: { status?: number; message?: string } }>;
 
@@ -45,6 +46,7 @@ export class GoLeadProxy implements LeadApi {
     private started = new Set<string>();
     private statuses = new Map<string, LegionStatus>();
     private almaChildIds = new Set<string>();
+    private leadsRaw: unknown = null;
 
     constructor(
         private readonly file: string,
@@ -81,6 +83,7 @@ export class GoLeadProxy implements LeadApi {
                         leads?: Record<string, { active?: unknown; children?: { ref?: unknown }[] }>;
                     }
                 )?.leads;
+                this.leadsRaw = leads ?? null;
                 if (leads && typeof leads === 'object') {
                     for (const [ref, l] of Object.entries(leads)) {
                         if (l?.active === true) next.add(ref);
@@ -102,6 +105,7 @@ export class GoLeadProxy implements LeadApi {
                 }
             } catch {
                 /* no store yet */
+                this.leadsRaw = null;
             }
             this.active = next;
             this.childrenByLead = nextChildren;
@@ -123,6 +127,12 @@ export class GoLeadProxy implements LeadApi {
         if (!threadId) return false;
         this.syncStore();
         return this.almaChildIds.has(threadId);
+    }
+
+    /** Whether ref (alma:… or herdr:…) is any lead's child (notifyMute.ts). */
+    isChildRef(ref: string): boolean {
+        this.syncStore();
+        return isChildRefIn(this.leadsRaw, ref);
     }
 
     attachChild(leadRef: string, childRef: string): Promise<unknown> {

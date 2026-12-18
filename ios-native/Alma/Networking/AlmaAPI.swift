@@ -30,6 +30,11 @@ struct AppSettings: Sendable, Equatable {
     var projectThreadSort: ProjectThreadSort
     /// Include completed Lead child sessions in Unread lists and badges (default false).
     var showLeadChildrenInUnread: Bool
+    /// Settings → Notifications "Mute Lead child threads" (settings.ui.muteLeadChildNotifications,
+    /// on unless set false): a Lead child's notifications are muted on the phone and the computer.
+    var muteLeadChildNotifications: Bool
+    /// "Still notify when a child needs me" (settings.ui.notifyLeadChildNeedsYou, on unless set false).
+    var notifyLeadChildNeedsYou: Bool
     var favoriteModels: [String]
     /// Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened.
     var autoCollapseReasoning: Bool
@@ -55,6 +60,8 @@ struct AppSettings: Sendable, Equatable {
         projectThreadOrder = threadOrder
         projectThreadSort = ProjectThreadSort(raw: json?["ui"]?["projectThreadSort"]?.string)
         showLeadChildrenInUnread = json?["ui"]?["showLeadChildrenInUnread"]?.bool ?? false
+        muteLeadChildNotifications = json?["ui"]?["muteLeadChildNotifications"]?.bool ?? true
+        notifyLeadChildNeedsYou = json?["ui"]?["notifyLeadChildNeedsYou"]?.bool ?? true
         favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []
         autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
         spaces = SidebarSpace.decode(json?["ui"]?["sidebarSpaces"])
@@ -172,6 +179,12 @@ final class AlmaAPI: Sendable {
 
     func setProjectThreadSort(_ mode: ProjectThreadSort) async throws -> AppSettings {
         let r = try check(await backend.put("/api/settings", json: .object(["ui": .object(["projectThreadSort": .string(mode.rawValue)])])))
+        return AppSettings(r.json)
+    }
+
+    /// Writes one settings.ui boolean (muteLeadChildNotifications, notifyLeadChildNeedsYou).
+    func setUISwitch(_ key: String, _ on: Bool) async throws -> AppSettings {
+        let r = try check(await backend.put("/api/settings", json: .object(["ui": .object([key: .bool(on)])])))
         return AppSettings(r.json)
     }
 

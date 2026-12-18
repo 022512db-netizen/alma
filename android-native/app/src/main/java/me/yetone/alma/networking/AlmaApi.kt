@@ -51,6 +51,10 @@ data class AppSettings(
     val projectThreadSort: ProjectThreadSort = ProjectThreadSort.Recent,
     /** Include completed Lead child sessions in Unread lists and badges (default false). */
     val showLeadChildrenInUnread: Boolean = false,
+    /** Settings → Notifications "Mute Lead child threads" (ui.muteLeadChildNotifications, on unless set false). */
+    val muteLeadChildNotifications: Boolean = true,
+    /** "Still notify when a child needs me" (ui.notifyLeadChildNeedsYou, on unless set false). */
+    val notifyLeadChildNeedsYou: Boolean = true,
     /** Settings → Chat → Companion persona (chat.companionEnabled, on unless
      *  set false). Off, the main conversation has no face to pat at its top
      *  (Discord: flydreamu2). */
@@ -72,6 +76,8 @@ data class AppSettings(
                 .filterValues { it.isNotEmpty() },
             projectThreadSort = ProjectThreadSort.from(json?.get("ui")?.get("projectThreadSort")?.string),
             showLeadChildrenInUnread = json?.get("ui")?.get("showLeadChildrenInUnread")?.bool ?: false,
+            muteLeadChildNotifications = json?.get("ui")?.get("muteLeadChildNotifications")?.bool ?: true,
+            notifyLeadChildNeedsYou = json?.get("ui")?.get("notifyLeadChildNeedsYou")?.bool ?: true,
             companion = json?.get("chat")?.get("companionEnabled")?.bool ?: true,
         )
     }
@@ -197,6 +203,10 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun setProjectThreadSort(mode: ProjectThreadSort): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("projectThreadSort" to mode.wire)))).json)
+
+    /** Writes one settings.ui boolean (muteLeadChildNotifications, notifyLeadChildNeedsYou). */
+    suspend fun setUISwitch(key: String, on: Boolean): AppSettings =
+        AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of(key to on)))).json)
 
     suspend fun setShowLeadChildrenInUnread(on: Boolean): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("showLeadChildrenInUnread" to on)))).json)
