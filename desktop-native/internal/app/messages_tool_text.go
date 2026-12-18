@@ -163,43 +163,12 @@ func (a *App) msgUserReminders(c *ui.Context, p *theme.Palette, m *api.Message, 
 	return ""
 }
 
-// msgReminderNote is SystemReminderNote: a muted disclosure chip.
+// msgReminderNote is SystemReminderNote, drawn as the recovery pill
+// (msgRecovery): a rounded chip saying System note, the note itself in a
+// card under it when opened (sn_note.go).
 func (a *App) msgReminderNote(c *ui.Context, p *theme.Palette, key, content string) {
-	s := a.msgTools()
-	open := s.open["rem:"+key]
-	body := strings.TrimSpace(msgAnsiRe.ReplaceAllString(content, ""))
-	first := ""
-	for _, l := range strings.Split(body, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			first = l
-			break
-		}
-	}
-	ui.Column(c).Margin(4.875, 0).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
-		b := ui.ButtonBase(c).Padding(4.875, 8.125).Gap(4.875).AlignItems(ui.Center).Label(i18n.T("chat.systemNote", "System note"))
-		fg := p.MutedForeground
-		if b.Hovered() {
-			fg = p.Foreground
-		}
-		if b.Clicked() {
-			s.open["rem:"+key] = !open
-		}
-		b.Children(func() {
-			ui.Icon(c, msgIcInfo).Size(11.375, 11.375).TextColor(fg).Opacity(.7).Shrink(0)
-			ui.Text(c, i18n.T("chat.systemNote", "System note")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
-			if !open && first != "" {
-				ui.Text(c, first).FontSize(textXs).LineHeight(lhXs).TextColor(fg).Opacity(.6).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Grow(1)
-			} else {
-				ui.Box(c).Grow(1)
-			}
-			ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).TextColor(fg).Shrink(0)
-			ic.TransformOrigin(.5, .5).Rotate(-90 * (1 - ic.AnimateWith("rot", boolf(open), hoverDuration, twDefault)))
-		})
-		if open {
-			ui.Scroll(c).MaxHeight(234).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.6)).Children(func() {
-				ui.Text(c, body).Font(theme.FontMono).FontSize(11).LineHeight(1.625).TextColor(p.MutedForeground).Padding(6.5, 8.125).Selectable()
-			})
-		}
+	ui.Column(c).Margin(4.875, 0).AlignItems(ui.Start).Children(func() {
+		a.snNotePill(c, p, key, content, false)
 	})
 }
 

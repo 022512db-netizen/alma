@@ -57,6 +57,10 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 	if !draws {
 		return txt
 	}
+	if notes := snNoteBodies(m); len(notes) > 0 { // sn_note.go: notes alone are pills, no bubble
+		a.snNotes(c, p, m, notes)
+		return txt
+	}
 	// ux24_filecards.go: attachments alone stand without a bubble.
 	cites := ctUserCites(m) // ct_cite.go
 	bare := !hasVoice && q == nil && len(cites) == 0 && ux24AttachOnly(m)
