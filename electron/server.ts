@@ -30397,7 +30397,7 @@ ${memoryList}`;
                 if (!(ar && ar.enabled === false)) {
                     // go-bridge(turnactivity): the typed input, the greeting
                     // test and a greeting's digest + hint (electron/turn-activity.ts).
-                    const activity = await buildTurnActivity(activityMessages, this.activityStore);
+                    const activity = await buildTurnActivity(activityMessages, this.activityStore!);
                     activityCapabilityHint = activity.capabilityHint;
                     const userInput = activity.userInput;
                     let goRelevant: Promise<string | null> | undefined;
@@ -30419,7 +30419,7 @@ ${memoryList}`;
                         // Keep this off the critical path when the local model is
                         // cold or search is slow; on-demand `alma activity …`
                         // remains available for explicit activity questions.
-                        const relevant = await withTimeout(getRelevantActivityContext(this.activityStore, this.activityEmbedder, userInput), 350);
+                        const relevant = await withTimeout(getRelevantActivityContext(this.activityStore!, this.activityEmbedder, userInput), 350);
                         if (relevant) {
                             dynamicContext += `\n\n${relevant}`;
                             console.log(`[ActivityContext] Injected relevant past activity (${relevant.length} chars)`);
@@ -44386,7 +44386,7 @@ ${result.logs}
                 await this.generateChatResponse(threadId, usable, userTurn(text), {
                     source,
                     userMessageMetadata: metadata,
-                    ...(reasoningEffort ? { reasoningEffort } : {}),
+                    ...(reasoningEffort ? { reasoningEffort: reasoningEffort as GenerateChatResponseOptions["reasoningEffort"] } : {}),
                 });
             },
             messageText: messageId => {
