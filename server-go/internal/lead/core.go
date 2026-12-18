@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -207,18 +208,27 @@ func init() {
 	for _, p := range strings.Fields("alma head tail grep egrep jq wc sort uniq cut tr cat echo printf sed date sleep true column nl fold") {
 		leadPrograms[p] = true
 	}
+	for _, p := range strings.Fields(`get-content gc select-string sls select-object select measure-object measure
+		convertfrom-json out-string out-null write-output start-sleep get-date format-list format-table`) {
+		leadPSPrograms[p] = true
+	}
 }
+
+// leadPSPrograms is LEAD_PS_PROGRAMS: PowerShell's read-only cmdlets a lead
+// on Windows may pipe through, lower-cased (PowerShell does not mind the
+// case). None may take a script block ({ … }), which runs code.
+var leadPSPrograms = map[string]bool{}
 
 // jsWS is JavaScript's \s as a character class body.
 const jsWS = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 var (
-	harmlessRedirect = regexp.MustCompile(`^(\d?>&\d|\d?>[` + jsWS + `]*/dev/null|&>[` + jsWS + `]*/dev/null)`)
+	harmlessRedirect = regexp.MustCompile(`(?i)^(\d?>&\d|\d?>[` + jsWS + `]*/dev/null|&>[` + jsWS + `]*/dev/null|\d?>[` + jsWS + `]*\$null\b)`)
 	shellBlock       = regexp.MustCompile(`^(\(|\{|if |for |while |until |case |function )`)
 	sedInPlace       = regexp.MustCompile(`(^|[` + jsWS + `])-[a-zA-Z]*i`)
 	sedQuiet         = regexp.MustCompile(`(^|[` + jsWS + `])-[a-zA-Z]*n`)
-	almaAssign       = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*=[^` + jsWS + `]*[` + jsWS + `]+)*`)
-	almaRefused      = regexp.MustCompile(`^[^` + jsWS + `]*alma[` + jsWS + `]+(run|exec|shell|computer|browser[` + jsWS + `]+(click|type|eval))\b`)
+	almaRefused      = regexp.MustCompile(`^(run|exec|shell|computer|browser (click|type|eval))\b`)
+	winLauncher      = regexp.MustCompile(`(?i)\.(exe|cmd)$`)
 	assignWord       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 )
 
@@ -259,15 +269,29 @@ func heredocEnd(line string) (string, bool) {
 }
 
 // stripHeredocs is heredoc bodies out of a command: what is fed in, not
-// what runs.
-func stripHeredocs(command string) string {
+// what runs. In PowerShell (ps) a literal here-string (@' … '@) is one
+// too: its markers go with it, so `'@ | alma lead spawn "t" --file -` is
+// checked as the pipe it is.
+func stripHeredocs(command string, ps bool) string {
 	var out []string
-	end, in := "", false
+	end, in, here := "", false, false
 	for _, line := range strings.Split(command, "\n") {
+		if here {
+			if strings.HasPrefix(line, "'@") {
+				here = false
+				out = append(out, line[2:])
+			}
+			continue
+		}
 		if in {
 			if jsonx.TrimJS(line) == end {
 				in = false
 			}
+			continue
+		}
+		if t := strings.TrimRightFunc(line, jsonx.IsJSSpace); ps && hereStringOpens(t) {
+			out = append(out, t[:len(t)-2])
+			here = true
 			continue
 		}
 		out = append(out, line)
@@ -278,14 +302,29 @@ func stripHeredocs(command string) string {
 	return strings.Join(out, "\n")
 }
 
+// hereStringOpens is /(^|[\s=(])@'\s*$/ on a line already trimmed at
+// its end.
+func hereStringOpens(t string) bool {
+	if !strings.HasSuffix(t, "@'") {
+		return false
+	}
+	head := t[:len(t)-2]
+	if head == "" {
+		return true
+	}
+	r, _ := utf8.DecodeLastRuneInString(head)
+	return r == '=' || r == '(' || jsonx.IsJSSpace(r)
+}
+
 type scanned struct {
 	segments, substitutions []string
 	writes, backtick        bool
 }
 
 // scan splits a command into simple commands at top-level | ; && || & and
-// newlines, keeping quotes.
-func scan(cmd string) scanned {
+// newlines, keeping quotes. In PowerShell (ps) a backslash escapes
+// nothing: "C:\dir\" ends at its last quote.
+func scan(cmd string, ps bool) scanned {
 	var out scanned
 	var cur strings.Builder
 	var q byte
@@ -304,7 +343,7 @@ func scan(cmd string) scanned {
 			}
 			continue
 		}
-		if c == '\\' && i+1 < len(cmd) {
+		if c == '\\' && !ps && i+1 < len(cmd) {
 			cur.WriteByte(c)
 			cur.WriteByte(cmd[i+1])
 			i++
@@ -315,10 +354,17 @@ func scan(cmd string) scanned {
 			cur.WriteByte(c)
 			continue
 		}
+		// $( … ), and in PowerShell a bare ( … ) or @( … ) outside quotes,
+		// which runs too: balanced, its inside checked as a command of its own.
+		paren := -1
 		if c == '$' && i+1 < len(cmd) && cmd[i+1] == '(' {
-			// $( … ): balanced, its inside checked as a command of its own.
+			paren = i + 1
+		} else if ps && q == 0 && c == '(' {
+			paren = i
+		}
+		if paren >= 0 {
 			depth := 0
-			j := i + 1
+			j := paren
 			var iq byte
 			for ; j < len(cmd); j++ {
 				d := cmd[j]
@@ -339,7 +385,7 @@ func scan(cmd string) scanned {
 					}
 				}
 			}
-			out.substitutions = append(out.substitutions, cmd[i+2:min(j, len(cmd))])
+			out.substitutions = append(out.substitutions, cmd[paren+1:min(j, len(cmd))])
 			cur.WriteString("SUBST")
 			i = j
 			continue
@@ -384,9 +430,10 @@ func scan(cmd string) scanned {
 	return out
 }
 
-// programOf is the program a simple command runs, past VAR=x
-// assignments; "" for none.
-func programOf(segment string) string {
+// commandOf is commandOf: the program a simple command runs, past VAR=x
+// assignments, and what it is given; "" for none. A Windows path or
+// launcher counts as its name (C:\Users\me\.local\bin\alma.cmd, .\alma.exe).
+func commandOf(segment string) (prog, args string) {
 	words := strings.FieldsFunc(segment, jsonx.IsJSSpace)
 	k := 0
 	for k < len(words) && assignWord.MatchString(words[k]) {
@@ -395,6 +442,7 @@ func programOf(segment string) string {
 	w := ""
 	if k < len(words) {
 		w = words[k]
+		args = strings.Join(words[k+1:], " ")
 	}
 	if w != "" && (w[0] == '\'' || w[0] == '"') {
 		w = w[1:]
@@ -402,21 +450,25 @@ func programOf(segment string) string {
 	if w != "" && (w[len(w)-1] == '\'' || w[len(w)-1] == '"') {
 		w = w[:len(w)-1]
 	}
-	if i := strings.LastIndexByte(w, '/'); i >= 0 {
+	if i := strings.LastIndexAny(w, `/\`); i >= 0 {
 		w = w[i+1:]
 	}
-	return w
+	return winLauncher.ReplaceAllString(w, ""), args
 }
 
 // BashRefusal is leadBashRefusal: "" when a lead may run this Bash
 // command, else why not. A lead directs; its threads do the work.
-func BashRefusal(command string) string { return bashRefusal(command, 0) }
+func BashRefusal(command string) string { return bashRefusal(command, 0, false) }
 
-func bashRefusal(command string, depth int) string {
+// ShellRefusal is leadBashRefusal(command, 0, ps): BashRefusal for a
+// PowerShell command when ps.
+func ShellRefusal(command string, ps bool) string { return bashRefusal(command, 0, ps) }
+
+func bashRefusal(command string, depth int, ps bool) string {
 	if depth > 4 {
 		return "too deeply nested"
 	}
-	s := scan(stripHeredocs(command))
+	s := scan(stripHeredocs(command, ps), ps)
 	if s.backtick {
 		return "backticks are not allowed in a lead; use $( … )"
 	}
@@ -427,8 +479,14 @@ func bashRefusal(command string, depth int) string {
 		if shellBlock.MatchString(seg) {
 			return "shell blocks are not allowed in a lead"
 		}
-		prog := programOf(seg)
+		prog, args := commandOf(seg)
 		if prog == "" {
+			continue
+		}
+		if leadPSPrograms[strings.ToLower(prog)] {
+			if strings.Contains(seg, "{") {
+				return "a lead does not run script blocks"
+			}
 			continue
 		}
 		if !leadPrograms[prog] {
@@ -437,12 +495,12 @@ func bashRefusal(command string, depth int) string {
 		if prog == "sed" && (sedInPlace.MatchString(seg) || !sedQuiet.MatchString(seg)) {
 			return "a lead runs sed only as `sed -n` (no -i)"
 		}
-		if prog == "alma" && almaRefused.MatchString(almaAssign.ReplaceAllString(seg, "")) {
+		if prog == "alma" && almaRefused.MatchString(args) {
 			return "a lead does not run that alma command; hand the work to a thread"
 		}
 	}
 	for _, sub := range s.substitutions {
-		if why := bashRefusal(sub, depth+1); why != "" {
+		if why := bashRefusal(sub, depth+1, ps); why != "" {
 			return why
 		}
 	}

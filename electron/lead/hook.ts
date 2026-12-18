@@ -35,14 +35,37 @@ const HOOK_ALLOWED = new Set<string>([
     'ToolSearch',
     'EnterPlanMode',
     'ExitPlanMode',
+    // Reading files is not doing the work: the shell's `cat` and `grep` read too, and a lead reads its skill.
+    'Read',
+    'Grep',
+    'Glob',
+    'LS',
     // Codex
     'shell',
     'exec_command',
     'local_shell',
     'web_search',
     'update_plan',
+    // Grok Build, which runs Claude Code's hooks under its own tool names (read_file is how it reads a skill)
+    'read_file',
+    'hashline_read',
+    'grep',
+    'hashline_grep',
+    'list_dir',
+    'skill',
+    'web_fetch',
+    'todo_write',
+    'ask_user_question',
+    'get_command_or_subagent_output',
+    'get_terminal_command_output',
+    'kill_command_or_subagent',
+    'kill_terminal_command',
+    'search_tool',
+    'enter_plan_mode',
+    'exit_plan_mode',
 ]);
-const SHELL_TOOLS = new Set(['Bash', 'shell', 'exec_command', 'local_shell']);
+/** Shells, checked: Claude Code's Bash (PowerShell on Windows), Codex's, Grok Build's run_terminal_command. */
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'shell', 'shell_command', 'exec_command', 'local_shell', 'run_terminal_command']);
 
 export const GATE_SCRIPT_NAME = 'lead-gate.sh';
 export const WINDOWS_GATE_SCRIPT_NAME = 'lead-gate.ps1';
@@ -58,29 +81,42 @@ export function paneMarkerName(pane: string): string {
         .replace(/[^A-Za-z0-9._-]/g, '_');
 }
 
-function shellCommandOf(input: unknown): string {
+/** A shell call's script, and whether PowerShell runs it. */
+function shellCommandOf(input: unknown, ps: boolean): { command: string; ps: boolean } {
     const cmd = (input as { command?: unknown; cmd?: unknown } | null)?.command ?? (input as { cmd?: unknown } | null)?.cmd;
-    if (typeof cmd === 'string') return cmd;
+    if (typeof cmd === 'string') return { command: cmd, ps };
     if (Array.isArray(cmd) && cmd.every(x => typeof x === 'string')) {
         const a = cmd as string[];
         // Codex runs ["bash", "-lc", "<script>"].
-        if (a.length === 3 && /(^|\/)(ba|z)?sh$/.test(a[0]) && /^-l?c$/.test(a[1])) return a[2];
-        return a.join(' ');
+        if (a.length === 3 && /(^|\/)(ba|z)?sh$/.test(a[0]) && /^-l?c$/.test(a[1])) return { command: a[2], ps: false };
+        // On Windows: ["powershell.exe", "-NoProfile", "-Command", "<script>"].
+        if (/(^|[\\/])(powershell|pwsh)(\.exe)?$/i.test(a[0])) {
+            const c = a.findIndex((x, i) => i > 0 && /^-(c|command)$/i.test(x));
+            if (c > 0 && c === a.length - 2) return { command: a[c + 1], ps: true };
+        }
+        return { command: a.join(' '), ps: false };
     }
-    return '';
+    return { command: '', ps };
+}
+
+/** Shell tools that run PowerShell: Claude Code's own; on Windows, Grok Build's and Codex's string-command shells. */
+function runsPowerShell(tool: string, platform: NodeJS.Platform): boolean {
+    return tool === 'PowerShell' || (platform === 'win32' && (tool === 'run_terminal_command' || tool === 'shell_command'));
 }
 
 /**
  * Why a lead's agent may not make this call, or null when it may. `payload`
- * is the PreToolUse hook's input (`tool_name`, `tool_input`), Claude Code's
- * or Codex's.
+ * is the PreToolUse hook's input (`tool_name`, `tool_input`), Claude Code's,
+ * Codex's or Grok Build's (`toolName`, `toolInput`, with the snake_case keys
+ * as aliases).
  */
-export function leadHookRefusal(payload: unknown): string | null {
-    const p = (payload && typeof payload === 'object' ? payload : {}) as { tool_name?: unknown; tool_input?: unknown };
-    const tool = typeof p.tool_name === 'string' ? p.tool_name : '';
+export function leadHookRefusal(payload: unknown, platform: NodeJS.Platform = process.platform): string | null {
+    const p = (payload && typeof payload === 'object' ? payload : {}) as { tool_name?: unknown; tool_input?: unknown; toolName?: unknown; toolInput?: unknown };
+    const tool = typeof p.tool_name === 'string' && p.tool_name ? p.tool_name : typeof p.toolName === 'string' ? p.toolName : '';
     if (!tool) return null;
     if (SHELL_TOOLS.has(tool)) {
-        const why = leadBashRefusal(shellCommandOf(p.tool_input));
+        const sh = shellCommandOf(p.tool_input ?? p.toolInput, runsPowerShell(tool, platform));
+        const why = leadBashRefusal(sh.command, 0, sh.ps);
         return why ? leadBashDenial(why) : null;
     }
     if (HOOK_ALLOWED.has(tool)) return null;

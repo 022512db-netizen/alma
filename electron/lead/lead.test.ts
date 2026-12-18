@@ -663,6 +663,76 @@ describe('lead mode hook', () => {
         expect(leadHookRefusal({ tool_name: 'apply_patch', tool_input: {} })).toContain('not available');
     });
 
+    // X: @lingran7031 — a Grok Build lead on Windows could neither read the alma-lead skill nor run `alma lead spawn`:
+    // Grok runs Claude Code's hooks with its own tool names (read_file, run_terminal_command) and camelCase keys.
+    const SPAWN =
+        'alma lead spawn --agent codex --cwd "C:\\Cadence\\Cadence\\SPB_Data\\alma\\worktrees\\Sunfull_EMS\\integral-pelican" "Fix Sunfull EMS test feedback" ' +
+        '"Read C:\\Users\\lenovo\\AppData\\Roaming\\alma\\herdr\\uploads\\20261218-063454-13a1d9b4\\Sunfull EMS.docx and fix every issue it reports in this repository. ' +
+        'Read Agents.md first and follow it. Change only what that feedback requires. Do not connect to field devices, write points, change the network, restart devices, or delete data. ' +
+        'If the current branch is develop or main, create a short branch from develop first. Commit the finished work once so the history is traceable. Do not push and do not merge. ' +
+        'Report each feedback item, the files changed, the commit hash, how you verified, and anything left unfinished."';
+    const grok = (toolName: string, toolInput: Record<string, unknown>) => ({
+        hookEventName: 'pre_tool_use',
+        hook_event_name: 'PreToolUse',
+        sessionId: 's',
+        cwd: 'D:\\work\\EMS',
+        toolName,
+        toolInput,
+        tool_name: toolName,
+        tool_input: toolInput,
+        toolUseId: 'call-1',
+        toolInputTruncated: false,
+    });
+
+    it('lets a Grok Build lead read its skill and run alma lead, on Windows and elsewhere', () => {
+        for (const platform of ['win32', 'darwin', 'linux'] as const) {
+            expect(leadHookRefusal(grok('read_file', { target_file: 'C:\\Users\\lenovo\\.agents\\skills\\alma-lead\\SKILL.md' }), platform)).toBeNull();
+            expect(leadHookRefusal(grok('run_terminal_command', { command: SPAWN, description: 'Start Codex' }), platform)).toBeNull();
+            expect(leadHookRefusal(grok('run_terminal_command', { command: 'alma lead wait --timeout 9m' }), platform)).toBeNull();
+            for (const t of ['grep', 'list_dir', 'web_fetch', 'web_search', 'todo_write', 'ask_user_question', 'get_terminal_command_output', 'skill'])
+                expect(leadHookRefusal(grok(t, {}), platform)).toBeNull();
+            // Still a lead: no edits, no subagents, no other programs.
+            for (const t of ['write', 'search_replace', 'hashline_edit', 'spawn_subagent', 'scheduler_create'])
+                expect(leadHookRefusal(grok(t, { file_path: 'a.txt' }), platform)).toContain(`\`${t}\` is not available`);
+            expect(leadHookRefusal(grok('run_terminal_command', { command: 'cargo build' }), platform)).toContain('`cargo`');
+            expect(leadHookRefusal(grok('run_terminal_command', { command: 'alma lead status > out.txt' }), platform)).toContain('no > redirection');
+        }
+        // Only the camelCase keys.
+        expect(leadHookRefusal({ toolName: 'run_terminal_command', toolInput: { command: 'npm test' } }, 'win32')).toContain('`npm`');
+        expect(leadHookRefusal({ toolName: 'run_terminal_command', toolInput: { command: SPAWN } }, 'win32')).toBeNull();
+        // Claude Code reads too: the shell's cat could.
+        expect(leadHookRefusal({ tool_name: 'Read', tool_input: { file_path: '/x/SKILL.md' } })).toBeNull();
+        expect(leadHookRefusal({ tool_name: 'Grep', tool_input: { pattern: 'x' } })).toBeNull();
+        expect(leadHookRefusal({ tool_name: 'Edit', tool_input: {} })).toContain('`Edit` is not available');
+    });
+
+    it('checks a PowerShell lead as PowerShell', () => {
+        const ps = (command: string) => leadHookRefusal(grok('run_terminal_command', { command }), 'win32');
+        expect(ps('& "C:\\Users\\lenovo\\.local\\bin\\alma.cmd" lead status')).toBeNull();
+        expect(ps('alma.exe lead read "#1" --limit 40 | Select-String -Pattern done')).toBeNull();
+        expect(ps("alma lead status 2>$null | Select-Object -First 20; Start-Sleep -Seconds 5")).toBeNull();
+        expect(ps('Get-Content C:\\Users\\lenovo\\.agents\\skills\\alma-lead\\SKILL.md | Select-Object -First 80')).toBeNull();
+        // A path that ends in a backslash: PowerShell does not escape the quote.
+        expect(ps('alma lead spawn --agent codex --cwd "C:\\work\\EMS\\" "Fix it" "Read the docx and fix it"')).toBeNull();
+        // A here-string brief, apostrophes, > and all.
+        expect(ps("@'\nDon't touch field devices; write > nothing | anywhere.\n'@ | alma lead spawn --agent codex \"Fix it\" --file -")).toBeNull();
+        expect(ps('alma.cmd run "make it"')).toContain('that alma command');
+        expect(ps('Remove-Item -Recurse build')).toContain('`Remove-Item`');
+        expect(ps('alma lead status | Where-Object { $_ -match "x" }')).toContain('`Where-Object`');
+        expect(ps("alma lead status | Select-Object @{n='x';e={Remove-Item a}}")).toContain('script blocks');
+        expect(ps('alma lead status > C:\\out.txt')).toContain('no > redirection');
+        // PowerShell runs a bare ( … ) in an argument; a quoted one is text.
+        expect(ps('alma lead read (Remove-Item a)')).toContain('`Remove-Item`');
+        expect(ps('alma lead read @(Get-Content ids.txt)')).toBeNull();
+        expect(ps('alma lead spawn "Fix it (all of it)" "Read the docx (Sunfull EMS) and fix it"')).toBeNull();
+        // Not PowerShell: a here-string is no heredoc to bash.
+        expect(leadHookRefusal(grok('run_terminal_command', { command: "@'\nDon't > touch\n'@ | alma lead spawn \"t\" --file -" }), 'darwin')).toContain('Refused');
+        // Codex on Windows, as an argv.
+        expect(leadHookRefusal({ tool_name: 'shell', tool_input: { command: ['powershell.exe', '-NoProfile', '-Command', 'alma lead wait'] } })).toBeNull();
+        expect(leadHookRefusal({ tool_name: 'shell', tool_input: { command: ['pwsh', '-Command', 'cargo build'] } })).toContain('`cargo`');
+        expect(leadHookRefusal({ tool_name: 'PowerShell', tool_input: { command: 'alma lead status | Select-Object -First 5' } }, 'win32')).toBeNull();
+    });
+
     it('runs: inert without a marker, refuses with the reason when Alma says deny', async () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lead hook '));
         try {

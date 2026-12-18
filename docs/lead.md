@@ -142,7 +142,9 @@ a note plus a gate (`electron/lead/hook.ts`):
 - **Gate.** `<userData>/leads/lead-gate.sh` (`<userData>/leads/lead-gate.ps1`
   via PowerShell on Windows) is registered once as a PreToolUse hook
   (`matcher: "*"`) in `~/.claude/settings.json` and `~/.codex/hooks.json`,
-  when those agents are set up. It is inert in every
+  when those agents are set up. Grok Build runs the hooks in
+  `~/.claude/settings.json` too, with its own tool names and camelCase keys
+  (`toolName`, `toolInput`, alongside `tool_name`, `tool_input`). It is inert in every
   chat but those in lead mode: it finds the chat's pane (`HERDR_PANE_ID`,
   or `hc:$HC_TERMINAL_ID`), looks for `<userData>/leads/panes/<pane>` (the
   pane id with bytes outside `[A-Za-z0-9._-]` as `_`, holding this Alma's
@@ -150,10 +152,22 @@ a note plus a gate (`electron/lead/hook.ts`):
   `/api/lead/gate`; on `deny` it prints the reason and exits 2, which
   refuses the call. Alma unreachable → allowed (a chat is never stuck).
 - **Allowed** in lead mode: the shell, for `alma …` and text filters (as
-  for an Alma lead), `Skill`, `WebSearch`, `WebFetch`, `AskUserQuestion`,
-  `TodoWrite`, `Task*`, `ToolSearch`, plan mode; Codex's `shell` /
-  `exec_command` (checked the same way), `web_search`, `update_plan`.
+  for an Alma lead), reading (`Read`, `Grep`, `Glob`, `LS`: the shell's
+  `cat` could anyway, and the lead reads its skill), `Skill`, `WebSearch`,
+  `WebFetch`, `AskUserQuestion`, `TodoWrite`, `Task*`, `ToolSearch`, plan
+  mode; Codex's `shell` / `exec_command` (checked the same way),
+  `web_search`, `update_plan`; Grok Build's `run_terminal_command`
+  (checked), `read_file`, `grep`, `list_dir`, `web_*`, `todo_write`,
+  `ask_user_question`, its command-output tools and plan mode.
   Everything else (edits, writes, MCP tools, subagents) is refused.
+- **PowerShell.** Claude Code's `PowerShell`, a Codex argv
+  `["powershell.exe", …, "-Command", "<script>"]`, and on Windows Grok's
+  `run_terminal_command` and Codex's `shell_command` are checked as
+  PowerShell: a backslash escapes nothing (`--cwd "C:\dir\"`), an
+  `@'…'@` here-string is a brief fed in, `2>$null` is harmless, `alma.cmd`
+  / `alma.exe` / `& "…\alma.cmd"` are alma, and `Select-Object`,
+  `Select-String`, `Get-Content` and the like are text filters (no script
+  blocks).
 - Agents read their hooks when a session starts: a chat already running
   when the hook is first installed has only the note until it restarts.
   Codex runs a new hook once the user trusts it (its `/hooks` review);

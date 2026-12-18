@@ -28,16 +28,27 @@ import (
 )
 
 // hookAllowed is what a lead's agent may still call: its shell (checked),
-// reading the web, asking, planning, skills.
+// reading files and the web, asking, planning, skills. Reading is not doing
+// the work (the shell's cat and grep read too), and a lead reads its skill.
 var hookAllowed = map[string]bool{}
 
-var shellTools = map[string]bool{"Bash": true, "shell": true, "exec_command": true, "local_shell": true}
+// shellTools are the shells, checked: Claude Code's Bash (PowerShell on
+// Windows), Codex's, Grok Build's run_terminal_command.
+var shellTools = map[string]bool{}
 
 func init() {
 	for _, t := range strings.Fields(`Bash BashOutput KillShell KillBash Skill WebSearch WebFetch AskUserQuestion TodoWrite
-		TaskCreate TaskUpdate TaskList TaskGet ToolSearch EnterPlanMode ExitPlanMode
-		shell exec_command local_shell web_search update_plan`) {
+		TaskCreate TaskUpdate TaskList TaskGet ToolSearch EnterPlanMode ExitPlanMode Read Grep Glob LS
+		shell exec_command local_shell web_search update_plan` +
+		// Grok Build, which runs Claude Code's hooks under its own tool
+		// names (read_file is how it reads a skill).
+		` read_file hashline_read grep hashline_grep list_dir skill web_fetch todo_write ask_user_question
+		get_command_or_subagent_output get_terminal_command_output kill_command_or_subagent kill_terminal_command
+		search_tool enter_plan_mode exit_plan_mode`) {
 		hookAllowed[t] = true
+	}
+	for _, t := range strings.Fields(`Bash PowerShell shell shell_command exec_command local_shell run_terminal_command`) {
+		shellTools[t] = true
 	}
 }
 
@@ -66,9 +77,12 @@ func PaneMarkerName(pane string) string {
 var (
 	shellProg = regexp.MustCompile(`(^|/)(ba|z)?sh$`)
 	shellFlag = regexp.MustCompile(`^-l?c$`)
+	psProg    = regexp.MustCompile(`(?i)(^|[\\/])(powershell|pwsh)(\.exe)?$`)
+	psFlag    = regexp.MustCompile(`(?i)^-(c|command)$`)
 )
 
-func shellCommandOf(input any) string {
+// shellCommandOf is a shell call's script, and whether PowerShell runs it.
+func shellCommandOf(input any, ps bool) (string, bool) {
 	var cmd any
 	if o, ok := input.(*jsonx.Object); ok {
 		cmd = o.Val("command")
@@ -78,39 +92,66 @@ func shellCommandOf(input any) string {
 	}
 	switch c := cmd.(type) {
 	case string:
-		return c
+		return c, ps
 	case []any:
 		a := make([]string, len(c))
 		for i, x := range c {
 			s, ok := x.(string)
 			if !ok {
-				return ""
+				return "", ps
 			}
 			a[i] = s
 		}
 		// Codex runs ["bash", "-lc", "<script>"].
 		if len(a) == 3 && shellProg.MatchString(a[0]) && shellFlag.MatchString(a[1]) {
-			return a[2]
+			return a[2], false
 		}
-		return strings.Join(a, " ")
+		// On Windows: ["powershell.exe", "-NoProfile", "-Command", "<script>"].
+		if len(a) > 0 && psProg.MatchString(a[0]) {
+			for i := 1; i < len(a); i++ {
+				if psFlag.MatchString(a[i]) {
+					if i == len(a)-2 {
+						return a[i+1], true
+					}
+					break
+				}
+			}
+		}
+		return strings.Join(a, " "), false
 	}
-	return ""
+	return "", ps
+}
+
+// runsPowerShell is runsPowerShell: shell tools that run PowerShell, Claude
+// Code's own; on Windows, Grok Build's and Codex's string-command shells.
+func runsPowerShell(tool, goos string) bool {
+	return tool == "PowerShell" || goos == "windows" && (tool == "run_terminal_command" || tool == "shell_command")
 }
 
 // HookRefusal is leadHookRefusal: why a lead's agent may not make this
 // call, "" when it may. payload is the PreToolUse hook's input (tool_name,
-// tool_input), Claude Code's or Codex's.
-func HookRefusal(payload any) string {
+// tool_input), Claude Code's, Codex's or Grok Build's (toolName,
+// toolInput, with the snake_case keys as aliases).
+func HookRefusal(payload any) string { return hookRefusal(payload, runtime.GOOS) }
+
+func hookRefusal(payload any, goos string) string {
 	p, _ := payload.(*jsonx.Object)
 	tool := ""
 	if p != nil {
 		tool, _ = p.Val("tool_name").(string)
+		if tool == "" {
+			tool, _ = p.Val("toolName").(string)
+		}
 	}
 	if tool == "" {
 		return ""
 	}
 	if shellTools[tool] {
-		if why := BashRefusal(shellCommandOf(p.Val("tool_input"))); why != "" {
+		input := p.Val("tool_input")
+		if input == nil {
+			input = p.Val("toolInput")
+		}
+		if why := ShellRefusal(shellCommandOf(input, runsPowerShell(tool, goos))); why != "" {
 			return BashDenial(why)
 		}
 		return ""

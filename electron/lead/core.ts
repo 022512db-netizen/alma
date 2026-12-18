@@ -137,17 +137,59 @@ const LEAD_PROGRAMS = new Set([
     'fold',
 ]);
 
-/** Redirections that write nothing. */
-const HARMLESS_REDIRECT = /^(\d?>&\d|\d?>\s*\/dev\/null|&>\s*\/dev\/null)/;
+/**
+ * PowerShell's read-only cmdlets a lead on Windows may pipe through (as the
+ * filters above), lower-cased: PowerShell does not mind the case. None may
+ * take a script block (`{ … }`), which runs code.
+ */
+const LEAD_PS_PROGRAMS = new Set([
+    'get-content',
+    'gc',
+    'select-string',
+    'sls',
+    'select-object',
+    'select',
+    'measure-object',
+    'measure',
+    'convertfrom-json',
+    'out-string',
+    'out-null',
+    'write-output',
+    'start-sleep',
+    'get-date',
+    'format-list',
+    'format-table',
+]);
 
-/** Heredoc bodies out of a command: what is fed in, not what runs. */
-export function stripHeredocs(command: string): string {
+/** Redirections that write nothing. */
+const HARMLESS_REDIRECT = /^(\d?>&\d|\d?>\s*\/dev\/null|&>\s*\/dev\/null|\d?>\s*\$null\b)/i;
+
+/**
+ * Heredoc bodies out of a command: what is fed in, not what runs. In
+ * PowerShell (`ps`) a literal here-string (`@'` … `'@`) is one too: its
+ * markers go with it, so `'@ | alma lead spawn "t" --file -` is checked as
+ * the pipe it is.
+ */
+export function stripHeredocs(command: string, ps = false): string {
     const lines = command.split('\n');
     const out: string[] = [];
     let end: string | null = null;
+    let here = false;
     for (const line of lines) {
+        if (here) {
+            if (line.startsWith("'@")) {
+                here = false;
+                out.push(line.slice(2));
+            }
+            continue;
+        }
         if (end !== null) {
             if (line.trim() === end) end = null;
+            continue;
+        }
+        if (ps && /(^|[\s=(])@'\s*$/.test(line)) {
+            out.push(line.replace(/@'\s*$/, ''));
+            here = true;
             continue;
         }
         out.push(line);
@@ -164,8 +206,12 @@ interface Scan {
     backtick: boolean;
 }
 
-/** Splits a command into simple commands at top-level `| ; && || & \n`, keeping quotes. */
-function scan(cmd: string): Scan {
+/**
+ * Splits a command into simple commands at top-level `| ; && || & \n`,
+ * keeping quotes. In PowerShell (`ps`) a backslash escapes nothing:
+ * `"C:\dir\"` ends at its last quote.
+ */
+function scan(cmd: string, ps = false): Scan {
     const out: Scan = { segments: [], substitutions: [], writes: false, backtick: false };
     let cur = '';
     let q: '"' | "'" | null = null;
@@ -176,7 +222,7 @@ function scan(cmd: string): Scan {
             if (c === "'") q = null;
             continue;
         }
-        if (c === '\\' && i + 1 < cmd.length) {
+        if (c === '\\' && !ps && i + 1 < cmd.length) {
             cur += c + cmd[i + 1];
             i++;
             continue;
@@ -186,10 +232,12 @@ function scan(cmd: string): Scan {
             cur += c;
             continue;
         }
-        if (c === '$' && cmd[i + 1] === '(') {
-            // $( … ) — balanced, its inside checked as a command of its own.
+        // $( … ), and in PowerShell a bare ( … ) or @( … ) outside quotes,
+        // which runs too: balanced, its inside checked as a command of its own.
+        const paren = c === '$' && cmd[i + 1] === '(' ? i + 1 : ps && q === null && c === '(' ? i : -1;
+        if (paren >= 0) {
             let depth = 0;
-            let j = i + 1;
+            let j = paren;
             let iq: '"' | "'" | null = null;
             for (; j < cmd.length; j++) {
                 const d = cmd[j];
@@ -201,7 +249,7 @@ function scan(cmd: string): Scan {
                 else if (d === '(') depth++;
                 else if (d === ')' && --depth === 0) break;
             }
-            out.substitutions.push(cmd.slice(i + 2, j));
+            out.substitutions.push(cmd.slice(paren + 1, j));
             cur += 'SUBST';
             i = j;
             continue;
@@ -238,35 +286,44 @@ function scan(cmd: string): Scan {
     return out;
 }
 
-/** The program a simple command runs, past `VAR=x` assignments; '' for none. */
-function programOf(segment: string): string {
+/**
+ * The program a simple command runs, past `VAR=x` assignments, and what it
+ * is given; '' for none. A Windows path or launcher counts as its name
+ * (`C:\Users\me\.local\bin\alma.cmd`, `.\alma.exe`).
+ */
+function commandOf(segment: string): { prog: string; args: string } {
     const words = segment.split(/\s+/);
     let k = 0;
     while (k < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k])) k++;
     const w = (words[k] ?? '').replace(/^['"]|['"]$/g, '');
-    return w.split('/').pop() ?? '';
+    return { prog: (w.split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd)$/i, ''), args: words.slice(k + 1).join(' ') };
 }
 
 /**
- * Whether a lead may run this Bash command: null when it may, else why not.
- * A lead directs; its threads do the work (docs/lead.md, "Lead mode").
+ * Whether a lead may run this Bash command (a PowerShell one with `ps`):
+ * null when it may, else why not. A lead directs; its threads do the work
+ * (docs/lead.md, "Lead mode").
  */
-export function leadBashRefusal(command: string, depth = 0): string | null {
+export function leadBashRefusal(command: string, depth = 0, ps = false): string | null {
     if (depth > 4) return 'too deeply nested';
-    const s = scan(stripHeredocs(command));
+    const s = scan(stripHeredocs(command, ps), ps);
     if (s.backtick) return 'backticks are not allowed in a lead; use $( … )';
     if (s.writes) return 'a lead does not write files (no > redirection)';
     for (const seg of s.segments) {
         if (/^(\(|\{|if |for |while |until |case |function )/.test(seg)) return 'shell blocks are not allowed in a lead';
-        const prog = programOf(seg);
+        const { prog, args } = commandOf(seg);
         if (!prog) continue;
+        if (LEAD_PS_PROGRAMS.has(prog.toLowerCase())) {
+            if (seg.includes('{')) return 'a lead does not run script blocks';
+            continue;
+        }
         if (!LEAD_PROGRAMS.has(prog)) return `\`${prog}\` is not available to a lead`;
         if (prog === 'sed' && (/(^|\s)-[a-zA-Z]*i/.test(seg) || !/(^|\s)-[a-zA-Z]*n/.test(seg))) return 'a lead runs sed only as `sed -n` (no -i)';
-        if (prog === 'alma' && /^\S*alma\s+(run|exec|shell|computer|browser\s+(click|type|eval))\b/.test(seg.replace(/^([A-Za-z_][A-Za-z0-9_]*=\S*\s+)*/, '')))
+        if (prog === 'alma' && /^(run|exec|shell|computer|browser (click|type|eval))\b/.test(args))
             return 'a lead does not run that alma command; hand the work to a thread';
     }
     for (const sub of s.substitutions) {
-        const why = leadBashRefusal(sub, depth + 1);
+        const why = leadBashRefusal(sub, depth + 1, ps);
         if (why) return why;
     }
     return null;
