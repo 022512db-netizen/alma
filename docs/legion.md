@@ -85,13 +85,14 @@ scaffold call answers 409.
   start each one, the formation's play, the orders and the objectives. It
   answers `{op, lead, threadId}`. Only one operation per squad can be active,
   so a second deploy answers 409.
-- `POST /api/legion/debrief {op, signoff?, end?}` runs the objectives in
+- `POST /api/legion/debrief {op, signoff?, end?, lost?}` runs the objectives in
   their directories.
   - If all pass, or a squad with no objectives is signed off, the operation
     is **won**. Every member's record is updated and an MVP is named.
     Promotions are reported.
   - If any fail, the operation stays active and the failures are reported.
-  - `end` closes it as **lost**.
+  - `end` closes it as **ended**: stopped by hand, neither won nor lost, so
+    it leaves the win rate alone. `end` with `lost: true` closes it as **lost**.
   - Reworks (`--rework CALLSIGN`) count against that unit's record.
 - Every change broadcasts `legion_changed` on `/ws/threads`, and clients
   refetch.

@@ -288,6 +288,8 @@ export interface Service {
     opId: string;
     at: number;
     won: boolean;
+    /** Stopped by hand: neither won nor lost. */
+    ended?: boolean;
     minutes: number;
     cost: number;
     reworks: number;
@@ -332,6 +334,7 @@ export function supportOf(u: Unit): { callsign: string; ops: number; wins: numbe
     const m = new Map<string, { ops: number; wins: number }>();
     for (const h of u.history ?? [])
         for (const c of h.with) {
+            if (h.ended) continue;
             const e = m.get(c) ?? { ops: 0, wins: 0 };
             e.ops++;
             if (h.won) e.wins++;

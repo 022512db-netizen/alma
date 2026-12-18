@@ -7719,6 +7719,8 @@
             "failing": "目标仍未达成",
             "wonShort": "胜",
             "lostShort": "败",
+            "endedShort": "已结束",
+            "ended": "行动已人工结束",
             "last": "上一场战役",
             "mvp": "MVP {{name}}",
             "retreat": "撤退",
@@ -7919,6 +7921,7 @@
         "deb": {
             "won": "任务完成",
             "lost": "任务失败",
+            "ended": "行动已人工结束",
             "estimate": "预计 {{t}} · {{cost}}",
             "signed": "已签字",
             "changes": "{{n}} 个文件 · {{b}} 个分支待合并",

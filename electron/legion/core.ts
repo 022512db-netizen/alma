@@ -133,7 +133,8 @@ export interface Squad {
     updatedAt: number;
 }
 
-export type OpState = 'active' | 'won' | 'lost';
+/** ended: stopped by hand (debrief --end), neither won nor lost. */
+export type OpState = 'active' | 'won' | 'lost' | 'ended';
 
 export interface ObjectiveRun {
     cmd: string;
@@ -456,7 +457,8 @@ export function applyOutcome(units: Unit[], op: Op, won: boolean, minutes: numbe
     const promoted: Record<string, number> = {};
     for (const u of units) {
         const before = rankOf(u.stats);
-        u.stats.ops++;
+        // An operation stopped by hand is neither won nor lost: it leaves the win rate alone.
+        if (op.state !== 'ended') u.stats.ops++;
         if (won) u.stats.wins++;
         u.stats.reworks += op.reworks[u.callsign] ?? 0;
         u.stats.minutes += minutes;
@@ -550,7 +552,7 @@ export function commanderBrief(i: { op: Op; squad: Squad; members: CommandUnit[]
         `Plan. File the rounds as JSON: \`alma legion plan --file - <<'EOF'\` {"rounds":[{"title":"Define the interfaces","tasks":[{"callsign":"<callsign>","what":"<its piece>","area":"<folder>","est":<minutes>}]}, …], "conflicts":[{"path":"<file or glob>","callsigns":["<a>","<b>"]}]} \`EOF\`. Name every file that several members will touch as a conflict.${o.confirmBrief ? ' The user sees the briefing and confirms it: wait for the message that says go (it carries their choice for each conflict).' : ''}${op.scoutOnly ? ' This operation is scouting only: once the plan is filed, stop; nobody else starts.' : ''}`,
         op.scoutOnly
             ? null
-            : `Rounds. \`alma legion round\` starts the next round. Start each of its members with \`alma legion spawn <callsign> "<its piece>" --file - <<'EOF'\` … \`EOF\` (it uses that unit's agent, model and computer, and links the thread to the operation; titles are "<Callsign>: <its piece>").`,
+            : `Rounds. \`alma legion round\` starts the next round. Start each of its members with \`alma legion spawn <callsign> "<its piece>" --file - <<'EOF'\` … \`EOF\` (it uses that unit's agent, model and computer, and links the thread to the operation; titles are "<Callsign>: <its piece>"). Or in one call: \`alma legion go\` starts the next round and spawns all its members, each with its task's "brief" from the plan when it has one, else its "what" (\`alma legion go --plan - <<'EOF'\` … \`EOF\` files the plan first).`,
         op.scoutOnly
             ? null
             : 'As work lands: `alma legion take <callsign> <folder> --tests 38/38` when an area is changed and its tests pass; `alma legion report <callsign> "<one line>" [--dir <folder> --progress 0.5]` for progress worth telling.',
@@ -558,7 +560,7 @@ export function commanderBrief(i: { op: Op; squad: Squad; members: CommandUnit[]
         'A rework: send it back (`alma lead send #n`) and record it with `alma legion lesson <callsign> "<what to do differently>"`; the lesson goes with that unit into every later operation.',
         op.scoutOnly
             ? null
-            : `Debrief. When the work is in, \`alma legion debrief\`. It runs the objectives and prints what failed. Send failures back to their owners, then debrief again. If the task cannot be done, \`alma legion debrief --end "<why>"\` ends it as lost. Then tell the user the result in two or three lines.`,
+            : `Debrief. When the work is in, \`alma legion debrief\`. It runs the objectives and prints what failed. Send failures back to their owners, then debrief again. If the task cannot be done, \`alma legion debrief --end "<why>" --lost\` ends it as lost; if the user calls it off, \`--end "<why>"\` alone stops it, neither won nor lost. Then tell the user the result in two or three lines.`,
     ].filter(Boolean);
     return `<legion-op id="${op.id}">
 You command the squad "${squad.name}" (formation: ${squad.formation}) in ${squad.cwd}.
@@ -590,7 +592,9 @@ export function debriefText(op: Op, runs: ObjectiveRun[], promoted: Record<strin
             ? `Operation ${op.id} won.`
             : op.state === 'lost'
               ? `Operation ${op.id} ended as lost.`
-              : runs.length
+              : op.state === 'ended'
+                ? `Operation ${op.id} ended by hand (not counted as lost).`
+                : runs.length
                 ? `Operation ${op.id}: ${failed.length} of ${runs.length} objectives failed.`
                 : `Operation ${op.id}: no objectives to run.`;
     const tails = failed.map(r => `--- ${objectiveLine(r)} ---\n${r.tail}`).join('\n\n');

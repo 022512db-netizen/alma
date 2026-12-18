@@ -7023,8 +7023,9 @@ Environment:
   roster [--json]                    every unit, its rank and record
   deploy [--squad S] "<task>"        this conversation commands the squad on the task (prints the orders)
          [--new]                     or: a new Alma chat in the project commands it
-  debrief [--op ID] [--rework CALLSIGN]… [--why "<lesson>"] [--signoff] [--end "<why>"]
+  debrief [--op ID] [--rework CALLSIGN]… [--why "<lesson>"] [--signoff] [--end "<why>" [--lost]]
                                      run the objectives; all green: won, ranks updated
+                                     --end: stopped by hand (neither won nor lost); add --lost to record a defeat
 The commander, during an operation (this conversation's; --op ID for another):
   spawn <callsign> "<its piece>" [--title T] [--file F|-]
                                      start a member with its agent, model and computer, linked to the operation
@@ -7032,6 +7033,9 @@ The commander, during an operation (this conversation's; --op ID for another):
   plan (--file F|- | --plan-json JSON | --plan-b64 B64)
                                      the rounds and conflicts as JSON (waits for the user's go when the squad confirms briefings)
   round                              start the next round
+  go [--task "<task>"] [--plan F|- | --plan-json J | --plan-b64 B]
+                                     one call: (deploy,) file the plan, start the next round, spawn all its members, then watch
+                                     a plan task may carry "brief": the member's full piece (else its "what")
   take <callsign> [DIR] [--tests 38/38]   an area changed and its tests pass
   report [callsign] "<one line>" [--dir DIR] [--progress 0..1] [--cost USD]   (members may omit callsign in their own session)
   ask <callsign|me> "<question>" [--option "<a>"]…   a question only the user can answer
@@ -7058,7 +7062,7 @@ Without --squad: the squad for this folder, or the only one.`;
         const pane = herdrChatPane();
         const self = process.env.ALMA_THREAD_ID ? `alma:${process.env.ALMA_THREAD_ID}` : pane ? `herdr:${pane}` : undefined;
         const json = has('--json');
-        const call = async (method, p, body) => {
+        const call = async (method, p, body, soft = false) => {
             let resp;
             try {
                 resp = await fetch(`${BASE_URL}${p}`, {
@@ -7076,7 +7080,9 @@ Without --squad: the squad for this folder, or the only one.`;
                 process.exit(1);
             }
             if (o.error) {
-                console.error(`Error: ${typeof o.error === 'string' ? o.error : o.error.message}`);
+                const msg = typeof o.error === 'string' ? o.error : o.error.message;
+                if (soft) throw new Error(msg);
+                console.error(`Error: ${msg}`);
                 process.exit(resp.status === 409 ? 3 : 1);
             }
             return o;
@@ -7154,7 +7160,7 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (sub === 'debrief') {
             const end = flag('--end');
-            const o = await call('POST', '/api/legion/debrief', { op: flag('--op'), lead: self, rework: flags('--rework'), why: flag('--why'), signoff: has('--signoff'), ...(end !== undefined ? { end } : {}) });
+            const o = await call('POST', '/api/legion/debrief', { op: flag('--op'), lead: self, rework: flags('--rework'), why: flag('--why'), signoff: has('--signoff'), ...(end !== undefined ? { end, ...(has('--lost') ? { lost: true } : {}) } : {}) });
             console.log(json ? JSON.stringify(o, null, 2) : o.text);
             if (o.op.state === 'active' && o.runs.some(r => !r.ok)) process.exit(2);
             return;
@@ -7298,6 +7304,10 @@ Without --squad: the squad for this folder, or the only one.`;
             }
             return { op, lead: op ? undefined : self };
         };
+        const opRef0 = () => {
+            const op = opFlag();
+            return op || self ? { op, lead: op ? undefined : self } : null;
+        };
         const watchOut = v => {
             const op = v.op;
             const lines = [`${v.squad.name} · ${op.id} · ${op.phase ?? 'battle'}${op.paused ? ' · PAUSED' : ''}${op.rounds?.length ? ` · round ${op.round}/${op.rounds.length}` : ''} · $${(op.cost ?? 0).toFixed(2)}`];
@@ -7361,6 +7371,80 @@ Without --squad: the squad for this folder, or the only one.`;
                 for (const t of o.tasks) console.log(`  ${cap(t.callsign)} — ${t.what}${t.area ? ` (${t.area})` : ''}`);
                 console.log('Start each with `alma legion spawn <callsign> "<its piece>"`.');
             }
+            return;
+        }
+        if (sub === 'go') {
+            // One call for the commander's busiest stretch: (deploy,) file the plan, start
+            // the next round and spawn every member in it (Discord: jym). A task's piece is
+            // its "brief" in the plan JSON when it has one, else its "what".
+            const task = flag('--task');
+            const squad = squadFlag();
+            const planJson = flag('--plan-json');
+            const planB64 = flag('--plan-b64');
+            const planFile = flag('--plan');
+            let raw = '';
+            if (planB64 !== undefined) raw = Buffer.from(planB64.trim(), 'base64').toString('utf8').trim();
+            else if (planJson !== undefined) raw = planJson.trim();
+            else if (planFile !== undefined) {
+                rest.push('--file', planFile);
+                raw = textArg().trim();
+            }
+            let plan = null;
+            if (raw) {
+                try {
+                    plan = JSON.parse(raw);
+                } catch (err) {
+                    console.error(`Error: the plan is not JSON: ${err instanceof Error ? err.message : err}`);
+                    process.exit(1);
+                }
+            }
+            let r = opRef0();
+            if (task !== undefined) {
+                if (!self) {
+                    console.error('Error: run `alma legion go --task` in an Alma chat or a herdr chat (that conversation commands).');
+                    process.exit(1);
+                }
+                const o = await call('POST', '/api/legion/deploy', { squad, cwd: here(), task, lead: self, self: true });
+                console.log(o.brief);
+                console.log('');
+                r = { op: o.op.id };
+            } else if (!r) {
+                console.error('Error: run this in the commander’s conversation, or pass --op <id> (or --task "<task>" to deploy first).');
+                process.exit(1);
+            }
+            if (plan) {
+                const v = await call('POST', '/api/legion/plan', { ...r, plan: raw });
+                const e = v.op.estimate;
+                console.log(`Plan filed: ${v.op.rounds.length} rounds, ${v.op.conflicts.length} conflicts${e ? `; about ${e.minutes} min, $${e.cost.toFixed(2)}` : ''}.`);
+                if (v.wait) {
+                    console.log('The user is reviewing the briefing. Wait for their go (it comes as a message), then run `alma legion go` again; start nobody meanwhile.');
+                    return;
+                }
+            }
+            const o = await call('POST', '/api/legion/round', r);
+            console.log(`Round ${o.round}: ${o.title}`);
+            const briefs = new Map();
+            for (const t of plan?.rounds?.[o.round - 1]?.tasks ?? []) if (t && typeof t.brief === 'string' && t.brief.trim()) briefs.set(String(t.callsign).toLowerCase(), t.brief.trim());
+            let failed = 0;
+            for (const t of o.tasks) {
+                const text = briefs.get(String(t.callsign).toLowerCase()) ?? t.what;
+                try {
+                    const m = await call('POST', '/api/legion/spawn', { ...r, callsign: t.callsign, text }, true);
+                    console.log(`  ${cap(t.callsign).padEnd(10)} started as #${m.n} — ${t.what}${t.area ? ` (${t.area})` : ''}`);
+                } catch (err) {
+                    failed++;
+                    console.log(`  ${cap(t.callsign).padEnd(10)} NOT started: ${err instanceof Error ? err.message : err}`);
+                }
+            }
+            const v = await call('GET', `/api/legion/op?${q(r.op ? { op: r.op } : { ref: r.lead })}`);
+            console.log('');
+            console.log(watchOut(v));
+            if (failed) {
+                console.log(`\n${failed} not started: fix what it says and start them with \`alma legion spawn <callsign> "<its piece>"\`.`);
+                process.exit(2);
+            }
+            if (o.round < (v.op.rounds?.length ?? 0)) console.log('\nWhen this round is in, `alma legion go` starts the next one.');
+            else console.log('\nThis is the last round. When the work is in, `alma legion debrief`.');
             return;
         }
         if (sub === 'take') {

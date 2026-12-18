@@ -733,7 +733,11 @@ func applyOutcome(units []*Unit, op *Op, won bool, minutes float64) *Obj {
 	promoted := newObj()
 	for _, u := range units {
 		before := rankOf(u.Stats)
-		u.Stats.Ops++
+		// An operation stopped by hand is neither won nor lost: it leaves
+		// the win rate alone.
+		if op.State != "ended" {
+			u.Stats.Ops++
+		}
 		if won {
 			u.Stats.Wins++
 		}
@@ -888,14 +892,14 @@ func commanderBrief(op *Op, squad *Squad, members []commandUnit) string {
 	steps = append(steps, plan)
 	if !op.ScoutOnly {
 		steps = append(steps,
-			"Rounds. `alma legion round` starts the next round. Start each of its members with `alma legion spawn <callsign> \"<its piece>\" --file - <<'EOF'` … `EOF` (it uses that unit's agent, model and computer, and links the thread to the operation; titles are \"<Callsign>: <its piece>\").",
+			"Rounds. `alma legion round` starts the next round. Start each of its members with `alma legion spawn <callsign> \"<its piece>\" --file - <<'EOF'` … `EOF` (it uses that unit's agent, model and computer, and links the thread to the operation; titles are \"<Callsign>: <its piece>\"). Or in one call: `alma legion go` starts the next round and spawns all its members, each with its task's \"brief\" from the plan when it has one, else its \"what\" (`alma legion go --plan - <<'EOF'` … `EOF` files the plan first).",
 			"As work lands: `alma legion take <callsign> <folder> --tests 38/38` when an area is changed and its tests pass; `alma legion report <callsign> \"<one line>\" [--dir <folder> --progress 0.5]` for progress worth telling.")
 	}
 	steps = append(steps,
 		"When only the user can decide: `alma legion ask <callsign> \"<question>\" --option \"<a>\" --option \"<b>\"`. The answer comes back to you as a message; keep the rest moving meanwhile.",
 		"A rework: send it back (`alma lead send #n`) and record it with `alma legion lesson <callsign> \"<what to do differently>\"`; the lesson goes with that unit into every later operation.")
 	if !op.ScoutOnly {
-		steps = append(steps, "Debrief. When the work is in, `alma legion debrief`. It runs the objectives and prints what failed. Send failures back to their owners, then debrief again. If the task cannot be done, `alma legion debrief --end \"<why>\"` ends it as lost. Then tell the user the result in two or three lines.")
+		steps = append(steps, "Debrief. When the work is in, `alma legion debrief`. It runs the objectives and prints what failed. Send failures back to their owners, then debrief again. If the task cannot be done, `alma legion debrief --end \"<why>\" --lost` ends it as lost; if the user calls it off, `--end \"<why>\"` alone stops it, neither won nor lost. Then tell the user the result in two or three lines.")
 	}
 	var b strings.Builder
 	b.WriteString("<legion-op id=\"" + op.ID + "\">\n")
@@ -969,6 +973,8 @@ func debriefText(op *Op, runs []ObjectiveRun, promoted *Obj, mvp string) string 
 		head = "Operation " + op.ID + " won."
 	case op.State == "lost":
 		head = "Operation " + op.ID + " ended as lost."
+	case op.State == "ended":
+		head = "Operation " + op.ID + " ended by hand (not counted as lost)."
 	case len(runs) > 0:
 		head = "Operation " + op.ID + ": " + strconv.Itoa(failed) + " of " + strconv.Itoa(len(runs)) + " objectives failed."
 	default:

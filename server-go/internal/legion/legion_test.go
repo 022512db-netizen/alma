@@ -746,8 +746,20 @@ func TestFailingObjectiveThenEnd(t *testing.T) {
 	if !strings.Contains(at(res, "runs.0.tail").(string), "boom") || !strings.Contains(at(res, "text").(string), "1 of 1 objectives failed") {
 		t.Fatal(res)
 	}
-	v, err = r.svc.Debrief(context.Background(), obj("op", at(d, "op.id"), "end", "blocked on API keys"))
-	if end := must(t, v, err); at(end, "op.state") != "lost" {
+	v, err = r.svc.Debrief(context.Background(), obj("op", at(d, "op.id"), "end", "blocked on API keys", "lost", true))
+	if end := must(t, v, err); at(end, "op.state") != "lost" || !strings.Contains(at(end, "text").(string), "ended as lost") {
+		t.Fatal(end)
+	}
+	for _, u := range r.units() {
+		if at(u, "stats.ops") != 1.0 || at(u, "stats.wins") != 0.0 {
+			t.Fatal(u)
+		}
+	}
+	// --end alone: stopped by hand, neither won nor lost; the record is untouched.
+	v, err = r.svc.Deploy(context.Background(), obj("squad", at(s, "id"), "task", "Try again", "lead", "herdr:hc:t1", "self", true))
+	d = must(t, v, err)
+	v, err = r.svc.Debrief(context.Background(), obj("op", at(d, "op.id"), "end", "plan changed"))
+	if end := must(t, v, err); at(end, "op.state") != "ended" || !strings.Contains(at(end, "text").(string), "not counted as lost") {
 		t.Fatal(end)
 	}
 	for _, u := range r.units() {

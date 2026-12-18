@@ -753,6 +753,8 @@ export class LegionService {
         }
         if (b.signoff === true) op.signedOff = true;
         const endWhy = typeof b.end === 'string' ? b.end.trim() || 'ended' : b.end === true ? 'ended' : null;
+        // --lost with --end: given up on, a loss; --end alone: stopped by hand.
+        const gaveUp = !!endWhy && b.lost === true;
         let runs: ObjectiveRun[] = [];
         if (!endWhy && s) {
             runs = [];
@@ -772,7 +774,8 @@ export class LegionService {
         let promoted: Record<string, number> = {};
         if (won || endWhy) {
             const now = this.now();
-            op.state = won ? 'won' : 'lost';
+            // --end is the commander or the user stopping it, told apart from a loss, given up on with --lost (Discord: jym).
+            op.state = won ? 'won' : gaveUp ? 'lost' : 'ended';
             op.endedAt = now;
             if (endWhy) op.summary = endWhy.slice(0, 2000);
             for (const m of op.members ?? []) {
@@ -803,6 +806,7 @@ export class LegionService {
                     opId: op.id,
                     at: now,
                     won,
+                    ...(op.state === 'ended' ? { ended: true } : {}),
                     minutes: mins,
                     cost: round2(cost),
                     reworks: op.reworks[u.callsign] ?? 0,
@@ -825,7 +829,7 @@ export class LegionService {
                 this.host.notify?.({
                     ref: op.lead,
                     title: s?.name ?? 'Legion',
-                    body: `${won ? 'Won' : 'Lost'} · ${op.task.split('\n')[0].slice(0, 100)}`,
+                    body: `${won ? 'Won' : op.state === 'ended' ? 'Ended' : 'Lost'} · ${op.task.split('\n')[0].slice(0, 100)}`,
                     data: { legionOp: op.id },
                 });
             } catch {

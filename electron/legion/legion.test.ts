@@ -249,7 +249,7 @@ describe('LegionService', () => {
         expect(svc.roster().units.every(u => u.rankName === 'Corporal')).toBe(true);
     });
 
-    it('a failing objective keeps the operation going; --end loses it', async () => {
+    it('a failing objective keeps the operation going; --end --lost loses it, --end alone stops it', async () => {
         const s = await svc.scaffold({ projectId: 'p1', template: 'light' });
         svc.updateSquad({ squad: s.id, objectives: ['echo boom; exit 3'] });
         const d = await svc.deploy({ squad: s.id, task: 'Fix it', lead: 'herdr:hc:t1', self: true });
@@ -260,8 +260,14 @@ describe('LegionService', () => {
         expect(r.runs[0]).toMatchObject({ ok: false, code: 3 });
         expect(r.runs[0].tail).toContain('boom');
         expect(r.text).toContain('1 of 1 objectives failed');
-        const end = await svc.debrief({ op: d.op.id, end: 'blocked on API keys' });
+        const end = await svc.debrief({ op: d.op.id, end: 'blocked on API keys', lost: true });
         expect(end.op.state).toBe('lost');
+        expect(end.text).toContain('ended as lost');
+        expect(svc.roster().units.every(u => u.stats.ops === 1 && u.stats.wins === 0)).toBe(true);
+        const d2 = await svc.deploy({ squad: s.id, task: 'Try again', lead: 'herdr:hc:t1', self: true });
+        const stop = await svc.debrief({ op: d2.op.id, end: 'plan changed' });
+        expect(stop.op.state).toBe('ended');
+        expect(stop.text).toContain('not counted as lost');
         expect(svc.roster().units.every(u => u.stats.ops === 1 && u.stats.wins === 0)).toBe(true);
     });
 

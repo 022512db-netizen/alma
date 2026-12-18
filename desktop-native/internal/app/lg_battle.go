@@ -1165,7 +1165,10 @@ func (a *App) lgDebriefCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView
 	won := op.State == "won"
 	ui.Column(c.Key("lg-deb-"+op.ID)).FillWidth().Gap(14).Padding(12, 14).Radius(10).Border(1, p.Border).Children(func() {
 		head := i18n.T("legion.deb.won", "Operation won")
-		if !won {
+		switch {
+		case op.State == "ended":
+			head = i18n.T("legion.deb.ended", "Operation stopped")
+		case !won:
 			head = i18n.T("legion.deb.lost", "Operation ended")
 		}
 		lgCardHead(c, p, head, v.Squad.Name, "")

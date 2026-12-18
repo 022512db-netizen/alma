@@ -322,6 +322,8 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			endWhy, ended = "ended", true
 		}
 	}
+	// --lost with --end: given up on, a loss; --end alone: stopped by hand.
+	gaveUp := ended && b.Val("lost") == true
 	runs := []ObjectiveRun{}
 	if !ended && x != nil {
 		objectives, cwd := slices.Clone(x.Objectives), x.Cwd
@@ -358,9 +360,15 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 	promoted := newObj()
 	if won || ended {
 		now := s.now()
-		op.State = "lost"
-		if won {
+		// --end is the commander or the user stopping it: "ended", told
+		// apart from a loss, given up on with --lost (Discord: jym).
+		switch {
+		case won:
 			op.State = "won"
+		case gaveUp:
+			op.State = "lost"
+		default:
+			op.State = "ended"
 		}
 		op.EndedAt = &now
 		if ended {
@@ -424,7 +432,7 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 					with = append(with, y.Callsign)
 				}
 			}
-			u.History = append(u.History, Served{OpID: op.ID, At: now, Won: won, Minutes: mins, Cost: round2(cost), Reworks: op.Reworks.num(u.Callsign), With: with})
+			u.History = append(u.History, Served{OpID: op.ID, At: now, Won: won, Ended: op.State == "ended", Minutes: mins, Cost: round2(cost), Reworks: op.Reworks.num(u.Callsign), With: with})
 			if len(u.History) > historyMax {
 				u.History = u.History[len(u.History)-historyMax:]
 			}
@@ -466,6 +474,8 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			body := "Lost · "
 			if won {
 				body = "Won · "
+			} else if op.State == "ended" {
+				body = "Ended · "
 			}
 			data := jsonx.NewObject()
 			data.Set("legionOp", op.ID)

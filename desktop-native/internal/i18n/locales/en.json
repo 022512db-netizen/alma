@@ -7742,6 +7742,8 @@
             "failing": "Objectives still failing",
             "wonShort": "Won",
             "lostShort": "Lost",
+            "endedShort": "Ended",
+            "ended": "Operation stopped",
             "last": "Last operation",
             "mvp": "MVP {{name}}",
             "retreat": "Retreat",
@@ -7942,6 +7944,7 @@
         "deb": {
             "won": "Operation won",
             "lost": "Operation ended",
+            "ended": "Operation stopped",
             "estimate": "estimated {{t}} · {{cost}}",
             "signed": "Signed off",
             "changes": "{{n}} files · {{b}} branches to merge",

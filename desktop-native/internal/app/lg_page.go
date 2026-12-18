@@ -1091,6 +1091,8 @@ func (a *App) lgRunDebrief(opID string, signoff, end bool) {
 			a.showToast(i18n.T("legion.op.won", "Operation won"))
 		case "lost":
 			a.showToast(i18n.T("legion.op.lost", "Operation ended"))
+		case "ended":
+			a.showToast(i18n.T("legion.op.ended", "Operation stopped"))
 		default:
 			a.showError(i18n.T("legion.op.failing", "Objectives still failing"))
 		}
@@ -1105,8 +1107,11 @@ func (a *App) lgOpenLead(ref string) {
 
 func lgLastOp(c *ui.Context, p *theme.Palette, op *api.LegionOp) {
 	state := i18n.T("legion.op.wonShort", "Won")
-	if op.State == "lost" {
+	switch op.State {
+	case "lost":
 		state = i18n.T("legion.op.lostShort", "Lost")
+	case "ended":
+		state = i18n.T("legion.op.endedShort", "Ended")
 	}
 	line := i18n.T("legion.op.last", "Last operation") + " · " + state
 	if op.MVP != "" {

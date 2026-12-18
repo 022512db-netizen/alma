@@ -7670,6 +7670,8 @@
             "failing": "目標はまだ未達です",
             "wonShort": "勝利",
             "lostShort": "敗北",
+            "endedShort": "終了",
+            "ended": "作戦を手動で終了",
             "last": "前回の作戦",
             "mvp": "MVP {{name}}",
             "retreat": "撤退",
@@ -7870,6 +7872,7 @@
         "deb": {
             "won": "任務完了",
             "lost": "任務失敗",
+            "ended": "作戦を手動で終了",
             "estimate": "見積 {{t}} · {{cost}}",
             "signed": "承認済み",
             "changes": "{{n}} ファイル · マージ待ちブランチ {{b}}",

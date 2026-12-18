@@ -1117,6 +1117,8 @@ func (a *App) lgBaseOpRow(c *ui.Context, p *theme.Palette, b *api.LegionBases, o
 			state = "✓ " + i18n.T("legion.op.wonShort", "Won")
 		case "lost":
 			state, fg = i18n.T("legion.op.lostShort", "Lost"), p.Destructive
+		case "ended":
+			state = i18n.T("legion.op.endedShort", "Ended")
 		}
 		if o.At > 0 && o.State != "active" {
 			state += " · " + time.UnixMilli(o.At).Format("01-02")

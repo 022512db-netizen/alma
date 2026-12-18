@@ -493,6 +493,7 @@ type Served struct {
 	OpID    string   `json:"opId"`
 	At      int64    `json:"at"`
 	Won     bool     `json:"won"`
+	Ended   bool     `json:"ended,omitempty"` // stopped by hand: neither won nor lost
 	Minutes float64  `json:"minutes"`
 	Cost    float64  `json:"cost"`
 	Reworks float64  `json:"reworks"`
@@ -602,6 +603,9 @@ func supportOf(u *Unit) []Support {
 	var out []Support
 	idx := map[string]int{}
 	for _, h := range u.History {
+		if h.Ended {
+			continue
+		}
 		for _, c := range h.With {
 			i, ok := idx[c]
 			if !ok {

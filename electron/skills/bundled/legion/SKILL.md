@@ -36,12 +36,13 @@ is not found).
 | `alma legion scout --files N --dir DIR …` | Record what the scout read. |
 | `alma legion plan --file -` | File the rounds and conflicts (JSON). |
 | `alma legion round` | Start the next round. |
+| `alma legion go [--plan -]` | One call: file the plan (if given), start the next round and spawn all its members; a plan task's `"brief"` is its member's full piece. |
 | `alma legion take <callsign> DIR --tests 38/38` | An area changed and its tests pass. |
 | `alma legion report <callsign> "<line>" [--dir DIR --progress 0.5]` | Progress worth telling. |
 | `alma legion ask <callsign\|me> "<question>" --option "<a>" …` | A question only the user can answer; the answer comes back as a message. |
 | `alma legion lesson <callsign> "<text>"` | A rework, and what the unit should do differently from now on. |
 | `alma legion watch` | The operation as it stands. |
-| `alma legion debrief [--rework CALLSIGN --why "<lesson>"] [--signoff] [--end "<why>"]` | Run the objectives. All green ends it as won and updates ranks. |
+| `alma legion debrief [--rework CALLSIGN --why "<lesson>"] [--signoff] [--end "<why>" [--lost]]` | Run the objectives. All green ends it as won and updates ranks. `--end` stops it by hand (neither won nor lost); `--end … --lost` records a defeat. |
 
 ## Commanding an operation
 
@@ -56,9 +57,10 @@ is not found).
    confirmed, wait for the message that lifts it; start nobody meanwhile.
 4. When the work is in, `alma legion debrief`. Send each failure back to its
    owner with `alma lead send #n` and record it (`alma legion lesson`), then
-   debrief again. If the task cannot be done, `--end "<why>"`.
+   debrief again. If the task cannot be done, `--end "<why>" --lost`; if the user
+   calls it off or the plan changed, `--end "<why>"` alone.
 5. Tell the user the result in two or three lines: won or lost, who did what,
-   the MVP and any promotions.
+   the MVP and any promotions (ended by hand: say it was stopped, not lost).
 
 When the user asks for a legion or a squad and has none for this project,
 `alma legion init` makes one; show them the squad (`alma legion status`)
