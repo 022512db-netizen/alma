@@ -694,13 +694,8 @@ func (s *Store) rpc(ctx context.Context, method string, params map[string]any) (
 		return nil, "", err
 	}
 	j := jobj(r.JSON)
-	if e, ok := j["error"]; ok && e != nil {
-		eo := jobj(e)
-		code, _ := eo["code"].(string)
-		msg, _ := eo["message"].(string)
-		if msg == "" {
-			msg = "herdr error"
-		}
+	if e, ok := j["error"]; ok && e != nil && e != false {
+		msg, code := rpcErrText(e, method)
 		return nil, code, &AgentError{msg}
 	}
 	if !r.OK {

@@ -29,6 +29,9 @@ type fa6Proc struct {
 	done chan struct{} // closed when the process exits
 	err  error         // its exit, once done is closed
 	job  uintptr       // Windows: the job object
+	// fa6_tail.go: the log file the process writes and its size at spawn
+	logPath string
+	logFrom int64
 }
 
 // fa6Spawn starts the server process for l and returns its exit channel.
@@ -39,6 +42,7 @@ func (s *Server) fa6Spawn(l *Launch, opts Options) (<-chan struct{}, error) {
 		return nil, errors.New("alma-server: stopped")
 	}
 	cmd := command(l, s.Port, opts)
+	logPath, logFrom := fa6OutputFile(cmd)
 	done := make(chan struct{})
 	if err := fa6StartTied(cmd, done); err != nil {
 		close(done)
@@ -46,6 +50,7 @@ func (s *Server) fa6Spawn(l *Launch, opts Options) (<-chan struct{}, error) {
 	}
 	s.cmd = cmd
 	s.fa6 = fa6Proc{done: done}
+	s.fa6.logPath, s.fa6.logFrom = logPath, logFrom
 	s.fa6.job = fa6Contain(cmd.Process.Pid)
 	fa6WritePid(s.Port, cmd.Process.Pid, l.Name, os.Getpid())
 	p := &s.fa6
@@ -63,6 +68,14 @@ func (s *Server) fa6ExitErr() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.fa6.err
+}
+
+// fa6ExitOutput is what the process wrote before it exited (fa6_tail.go).
+func (s *Server) fa6ExitOutput() string {
+	s.mu.Lock()
+	path, from := s.fa6.logPath, s.fa6.logFrom
+	s.mu.Unlock()
+	return fa6OutputSince(path, from)
 }
 
 // fa6Stop ends the process; s.mu is held.

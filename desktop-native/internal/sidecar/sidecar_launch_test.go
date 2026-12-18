@@ -29,6 +29,11 @@ func TestMain(m *testing.M) {
 // SIDECAR_FAKE_OFFSET=n listens n ports up, as a server finding its port
 // taken does, and says so as server-go does.
 func fakeServer() {
+	if msg := os.Getenv("SIDECAR_FAKE_FAIL"); msg != "" {
+		fmt.Println("[alma-server] starting")
+		fmt.Fprintln(os.Stderr, msg)
+		os.Exit(1)
+	}
 	port, _ := strconv.Atoi(os.Getenv("ALMA_PORT"))
 	off, _ := strconv.Atoi(os.Getenv("SIDECAR_FAKE_OFFSET"))
 	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port+off))

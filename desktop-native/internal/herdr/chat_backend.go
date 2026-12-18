@@ -135,12 +135,8 @@ func (b *ChatBackend) RPC(ctx context.Context, method string, params map[string]
 	if err != nil {
 		return nil, err
 	}
-	if e := chatJmap(chatJmap(r.JSON)["error"]); e != nil {
-		msg, _ := e["message"].(string)
-		if msg == "" {
-			msg = "herdr error"
-		}
-		code, _ := e["code"].(string)
+	if e, ok := chatJmap(r.JSON)["error"]; ok && e != nil && e != false {
+		msg, code := rpcErrText(e, method)
 		return nil, &ChatAgentError{Msg: msg, Code: code}
 	}
 	if !r.OK {

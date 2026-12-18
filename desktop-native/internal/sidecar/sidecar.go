@@ -212,6 +212,9 @@ func (s *Server) fa6WaitHealthy(ctx context.Context, exited <-chan struct{}) err
 	for {
 		select {
 		case <-exited:
+			if out := s.fa6ExitOutput(); out != "" {
+				return fmt.Errorf("alma-server exited during startup: %v\n\n%s", s.fa6ExitErr(), out)
+			}
 			return fmt.Errorf("alma-server exited during startup: %v", s.fa6ExitErr())
 		case <-ctx.Done():
 			s.Stop()
