@@ -94,6 +94,12 @@ type RuntimeOptions struct {
 	// RecapsOn is options.recapsOn, Settings → General's recap switch
 	// (nil: on); off, a chat's recaps are none and none is written.
 	RecapsOn func() bool
+	// WriteReplies is options.writeReplies, the tool model writing the
+	// replies a finished turn suggests (replies.go; nil: none, and clients
+	// fall back to their own).
+	WriteReplies RepliesWriter
+	// RepliesOn is Settings → Chat → Auto suggestions (nil: on).
+	RepliesOn func() bool
 	// AutoResumeOn is Settings → General's "Resume after usage limits"
 	// (general.autoResumeUsageLimit, nil: on).
 	AutoResumeOn func() bool
@@ -147,6 +153,8 @@ type Runtime struct {
 	TurnTitles *TurnTitles
 	// Recaps are the chats' recaps (recap.go).
 	Recaps *Recaps
+	// Replies are the replies finished turns suggest (replies.go).
+	Replies *Replies
 	// Ongoing reads the chats' goals and loops (keep-going.ts); agyCrons
 	// is what agy's task panels last said (ongoing.go).
 	Ongoing  *herdrtranscript.OngoingScan
@@ -508,6 +516,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Now:   r.o.Now,
 		After: r.o.After,
 	})
+	r.Replies = NewReplies(RepliesOptions{Write: o.WriteReplies, On: o.RepliesOn})
 	if o.SummarizeTurn != nil {
 		r.TurnTitles = NewTurnTitles(TurnTitlesOptions{
 			Summarize: o.SummarizeTurn,

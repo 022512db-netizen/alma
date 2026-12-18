@@ -110,6 +110,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	items = hdRecapMerge(items, a.hdRecapsFor(sel))
 
 	a.hdcSuggestionEffect(sel, ps)
+	a.hdcRepliesEffect(sel, ps, items) // hdc_replies.go
 	a.hdcStatusEffect(sel, ps)
 	a.hdcScreenAskEffect(sel, ps)
 	a.hdcFailureEffect(sel, ps, items) // hdc_failure.go
@@ -698,7 +699,9 @@ func (a *App) hdcSuggestionEffect(sel *hdcSel, ps *hdcPaneSt) {
 	}
 	b, id := sel.Backend, pane.ID
 	ps.effect("suggestion", dep, func(ctx context.Context) {
-		for _, d := range []time.Duration{300, 1200, 2000, 4500} {
+		// The waits between reads, as iOS's readSuggestion: the last read is
+		// some 13s after the turn, since a long turn's suggestion comes late.
+		for _, d := range []time.Duration{300, 1500, 3500, 8000} {
 			if !hdcSleep(ctx, d*time.Millisecond) {
 				return
 			}

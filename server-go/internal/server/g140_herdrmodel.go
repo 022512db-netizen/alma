@@ -6,10 +6,12 @@ package server
 // timeout (a turn's title) or 40 s (a recap), trimmed; no tool model, or
 // an empty answer, is null, and a failed call is the error herdr logs. A
 // model Go does not build (a plugin provider) is asked through Node's
-// small-text op, whose own timeout is 30 s.
+// small-text op, whose own timeout is 30 s. A turn's reply chips
+// (server.ts writeReplies) ask it the same way, with a 20 s timeout.
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/herdr"
@@ -27,6 +29,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 const (
 	herdrTurnTitleTimeout = 20 * time.Second
 	herdrRecapTimeout     = 40 * time.Second
+	herdrRepliesTimeout   = 20 * time.Second
 )
 
 // herdrToolModel is the runtime's SummarizeTurn and WriteRecap, unless the
@@ -35,7 +38,10 @@ func (s *Server) herdrToolModel(o *herdr.RuntimeOptions) {
 	if o.RecapsOn == nil {
 		o.RecapsOn = func() bool { return storedSettingOn(context.Background(), s.DB(), herdr.RecapsOn) }
 	}
-	if o.SummarizeTurn != nil && o.WriteRecap != nil {
+	if o.RepliesOn == nil {
+		o.RepliesOn = func() bool { return storedSettingOn(context.Background(), s.DB(), herdr.RepliesOn) }
+	}
+	if o.SummarizeTurn != nil && o.WriteRecap != nil && o.WriteReplies != nil {
 		return
 	}
 	st := &providers.Streamer{DB: s.DB}
@@ -51,6 +57,16 @@ func (s *Server) herdrToolModel(o *herdr.RuntimeOptions) {
 	}
 	if o.WriteRecap == nil {
 		o.WriteRecap = s.herdrAsk(gen, herdr.RecapSystem, herdrRecapTimeout)
+	}
+	if o.WriteReplies == nil {
+		o.WriteReplies = func(ctx context.Context, prompt string) (string, bool, error) {
+			text, err := s.herdrAskCtx(ctx, gen, herdr.RepliesSystem, herdrRepliesTimeout, prompt)
+			// No tool model answers nothing, without an error.
+			if err == nil && strings.TrimSpace(text) == "" {
+				return "", false, nil
+			}
+			return text, true, err
+		}
 	}
 }
 

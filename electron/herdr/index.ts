@@ -85,6 +85,7 @@ import {
     type UsageLimitWindowKind,
 } from './pane-health';
 import { OngoingScan, agyLoop, agyScreenCrons, ongoingKind, piGoalBetweenRounds, PI_GOAL_GAP_MS, type OngoingDetail, type OngoingLoop } from './keep-going';
+import { HerdrReplies, type RepliesWriter } from './replies';
 import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
 import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, forkPiTail, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
@@ -447,6 +448,10 @@ export interface HerdrOptions {
     writeRecap?: RecapWriter;
     /** Settings → General → "Recap a chat when you come back to it" (general.herdrRecaps, recapsOn); off, none are written or shown. */
     recapsOn?: () => boolean;
+    /** Writes the replies a finished turn suggests (the tool model; replies.ts); without it clients fall back to their own. */
+    writeReplies?: RepliesWriter;
+    /** Settings → Chat → Auto suggestions (chat.autoSuggestions.enabled, repliesOn); off, no replies are suggested. */
+    repliesOn?: () => boolean;
     /**
      * The conversation that follows the tasks this one hands to herdr until
      * they are really over (the personal agent's main conversation, for its
@@ -641,6 +646,7 @@ export class HerdrService {
     private readonly ongoing = new OngoingScan();
     /** Each chat's recaps, for when the user comes back to it (recap.ts). */
     private readonly recaps: HerdrRecaps;
+    readonly replies: HerdrReplies;
     /** Chats whose agent was quit to free the computer; the tab stays (sleep.ts). */
     readonly sleep: HerdrSleep;
     /** What the servers on this herdr share (sleeping chats, the sweep claim); null under a test's session. */
@@ -810,6 +816,7 @@ export class HerdrService {
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
         this.checkpoints = new HerdrCheckpoints(path.join(options.dataDir, 'checkpoints'));
         this.recaps = new HerdrRecaps(options.writeRecap ?? null, path.join(options.dataDir, 'recaps.json'));
+        this.replies = new HerdrReplies(options.writeReplies ?? null, options.repliesOn);
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.workspaceDirs = new HerdrWorkspaceDirs(path.join(options.dataDir, 'workspace-dirs.json'));
@@ -6525,6 +6532,14 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     };
     app.get('/api/herdr/recap', recapRoute(false));
     app.post('/api/herdr/recap', recapRoute(true));
+
+    // The replies a finished turn suggests over the composer (replies.ts).
+    app.post('/api/herdr/replies', async (req: Request, res: Response) => {
+        const reply = typeof req.body?.reply === 'string' ? req.body.reply : '';
+        const ask = typeof req.body?.ask === 'string' ? req.body.ask : '';
+        if (!reply.trim()) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {reply}' } });
+        res.json(await svc.replies.repliesFor(ask, reply));
+    });
 
     app.post('/api/herdr/step-summaries', async (req: Request, res: Response) => {
         const body = (req.body ?? {}) as Record<string, unknown>;

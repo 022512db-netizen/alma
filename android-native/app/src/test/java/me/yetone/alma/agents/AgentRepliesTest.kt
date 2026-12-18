@@ -47,4 +47,22 @@ class AgentRepliesTest {
         assertEquals(listOf("Rename snake_case_name"), AgentReplies.offers("I can rename snake_case_name for you."))
         assertEquals(listOf("Run the tests"), AgentReplies.chips("Run the **tests**", null))
     }
+
+    @Test fun wordsAloneAreNoOffer() {
+        for (t in listOf(
+            "这一步不需要我们手动处理，重启后会自动生效。", "需要我们自己配置证书。", "要不要改由你决定。", "从日志里我可以看出问题在缓存。",
+            "I could not reproduce it on mac1.", "This means I can drop the old cache.", "I could only find one caller.",
+        )) assertEquals(t, emptyList<String>(), AgentReplies.offers(t))
+        assertEquals(listOf("把旧接口也删掉"), AgentReplies.offers("你愿意的话我可以把旧接口也删掉。"))
+        assertEquals(listOf("Merge it"), AgentReplies.offers("If that looks right, I can merge it."))
+    }
+
+    @Test fun writtenReplies() {
+        assertEquals(listOf("Run the tests", "Push it", "Open a PR"), AgentReplies.chips("Run the tests", listOf("Push it", "push it", "Open a PR", "Tag it")))
+        fun j(s: String) = me.yetone.alma.support.JsonValue.parse(s)
+        assertEquals(listOf("Push it"), AgentReplies.answer(j("""{"replies":["Push it"," "],"made":true}""")))
+        assertEquals(emptyList<String>(), AgentReplies.answer(j("""{"replies":[],"made":true}""")))
+        assertEquals(emptyList<String>(), AgentReplies.answer(j("""{"replies":[],"made":false,"reason":"off"}""")))
+        assertEquals(null, AgentReplies.answer(j("""{"replies":[],"made":false,"reason":"no_model"}""")))
+    }
 }

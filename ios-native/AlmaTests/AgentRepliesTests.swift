@@ -46,4 +46,25 @@ final class AgentRepliesTests: XCTestCase {
         XCTAssertEqual(AgentReplies.offers(in: "I can rename snake_case_name for you."), ["Rename snake_case_name"])
         XCTAssertEqual(AgentReplies.chips(suggestion: "Run the **tests**", lastReply: nil), ["Run the tests"])
     }
+
+    func testWordsAloneAreNoOffer() {
+        XCTAssertEqual(AgentReplies.offers(in: "这一步不需要我们手动处理，重启后会自动生效。"), [])
+        XCTAssertEqual(AgentReplies.offers(in: "需要我们自己配置证书。"), [])
+        XCTAssertEqual(AgentReplies.offers(in: "要不要改由你决定。"), [])
+        XCTAssertEqual(AgentReplies.offers(in: "从日志里我可以看出问题在缓存。"), [])
+        XCTAssertEqual(AgentReplies.offers(in: "I could not reproduce it on mac1."), [])
+        XCTAssertEqual(AgentReplies.offers(in: "This means I can drop the old cache."), [])
+        XCTAssertEqual(AgentReplies.offers(in: "I could only find one caller."), [])
+        XCTAssertEqual(AgentReplies.offers(in: "你愿意的话我可以把旧接口也删掉。"), ["把旧接口也删掉"])
+        XCTAssertEqual(AgentReplies.offers(in: "If that looks right, I can merge it."), ["Merge it"])
+    }
+
+    func testWrittenReplies() {
+        XCTAssertEqual(AgentReplies.chips(suggestion: "Run the tests", replies: ["Push it", "push it", "Open a PR", "Tag it"]), ["Run the tests", "Push it", "Open a PR"])
+        XCTAssertEqual(AgentReplies.answer(["replies": [.string("Push it"), .string(" ")], "made": true]), ["Push it"])
+        XCTAssertEqual(AgentReplies.answer(["replies": [], "made": true]), [])
+        XCTAssertEqual(AgentReplies.answer(["replies": [], "made": false, "reason": "off"]), [])
+        XCTAssertNil(AgentReplies.answer(["replies": [], "made": false, "reason": "no_model"]))
+        XCTAssertNil(AgentReplies.answer(["error": ["code": "x"]]))
+    }
 }

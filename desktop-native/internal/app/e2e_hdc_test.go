@@ -58,6 +58,9 @@ var hdcFakePRs = `{"prs":{` +
 // hdcFakeLanded is what /api/herdr/landed answers ("" for {}).
 var hdcFakeLanded string
 
+// hdcFakeReplies is what POST /api/herdr/replies answers ("" for {}).
+var hdcFakeReplies string
+
 // hdcFakeWsIcons is what /api/herdr/workspace-icons answers ("" for {}).
 var hdcFakeWsIcons string
 
@@ -280,6 +283,8 @@ func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
 				w.Write([]byte(hdcFakeMutes))
 			case strings.HasSuffix(r.URL.Path, "/prs"):
 				w.Write([]byte(hdcFakePRs))
+			case strings.HasSuffix(r.URL.Path, "/replies") && hdcFakeReplies != "":
+				w.Write([]byte(hdcFakeReplies))
 			case strings.HasSuffix(r.URL.Path, "/landed") && hdcFakeLanded != "":
 				w.Write([]byte(hdcFakeLanded))
 			case strings.HasSuffix(r.URL.Path, "/workspace-icons") && r.Method == http.MethodPut:

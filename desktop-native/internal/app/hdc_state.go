@@ -174,6 +174,7 @@ type hdcPaneSt struct {
 
 	echoes          []herdr.LocalCommandEcho
 	suggestion      string
+	replies         []string // hdc_replies.go: what the finished turn suggests sending next
 	statusLine      *herdr.StatusLine
 	failure         *herdr.ScreenFailure // hdc_failure.go: what agy printed only on its screen
 	dismissedHealth string               // hdc_health.go: dismissed usage-limit key

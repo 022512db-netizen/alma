@@ -23,6 +23,7 @@ func (s *Service) registerWorkspaceRoutes(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/herdr/search", Group, false, s.searchChats)
 	r.Handle(http.MethodGet, "/api/herdr/recap", Group, false, s.recap(false))
 	r.Handle(http.MethodPost, "/api/herdr/recap", Group, true, s.recap(true))
+	r.Handle(http.MethodPost, "/api/herdr/replies", Group, true, s.replies) // replies.go
 	r.Handle(http.MethodGet, "/api/herdr/models", Group, false, s.agentModelsRoute)
 	r.Handle(http.MethodGet, "/api/herdr/agents", Group, false, s.installedAgentsRoute)
 	r.Handle(http.MethodGet, "/api/herdr/rewind/points", Group, false, s.rewindPointsRoute)

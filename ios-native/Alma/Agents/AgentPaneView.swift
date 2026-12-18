@@ -1169,6 +1169,8 @@ private struct AgentChatView: View {
     }
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
+    /// The replies the finished turn suggests, by the turn they answer (readReplies).
+    @State private var turnReplies: TurnReplies?
     /// An error agy printed only in its terminal, after the last message sent.
     @State private var failure: ScreenFailure?
     /// The prompt a Stop gave back, on its way to the message field.
@@ -1732,6 +1734,7 @@ private struct AgentChatView: View {
             }
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
+        .task(id: "\(app.connectionGeneration)|\(pane.id)|replies|\(lastTurnKey ?? "")|\(turnWorking)") { await readReplies() }
         let withTodoSync = wired
             .onChange(of: model.generation) { _, _ in resetTodoState() }
             .onChange(of: plan?.signature) { _, sig in syncTodoState(sig: sig) }
@@ -1953,6 +1956,11 @@ private struct AgentChatView: View {
         }
     }
 
+    private struct TurnReplies: Equatable {
+        var key: String
+        var replies: [String]
+    }
+
     private struct FailureKey: Hashable {
         var status: AgentStatus
         var last: String?
@@ -2149,7 +2157,31 @@ private struct AgentChatView: View {
     /// person sent since): what the reply chips offer to answer.
     /// The reply chips over the composer, once the turn is over.
     private var replies: [String] {
-        pane.agentStatus == .working || pane.agentStatus == .blocked ? [] : AgentReplies.chips(suggestion: suggestion, lastReply: lastReply)
+        guard pane.agentStatus != .working, pane.agentStatus != .blocked else { return [] }
+        let written = turnReplies.flatMap { $0.key == lastTurnKey ? $0.replies : nil } ?? []
+        return AgentReplies.chips(suggestion: suggestion, replies: written)
+    }
+
+    /// The turn the reply chips answer: its last message and how long it is.
+    private var lastTurnKey: String? {
+        AgentReplies.lastTurn(model.items).map { "\($0.id)|\($0.reply.count)" }
+    }
+
+    /// What the finished turn suggests sending next (AgentReplies.swift):
+    /// the Mac's tool model writes it; without one, or from an older Mac,
+    /// the offers in the agent's last message. Asked once per turn.
+    private func readReplies() async {
+        guard !turnWorking, let turn = AgentReplies.lastTurn(model.items) else { return }
+        let key = "\(turn.id)|\(turn.reply.count)"
+        if turnReplies?.key == key { return }
+        // A moment for the turn to settle: the reply may still be growing.
+        try? await Task.sleep(for: .seconds(0.6))
+        guard !Task.isCancelled else { return }
+        let body: JSONValue = ["pane_id": .string(pane.id), "reply": .string(turn.reply), "ask": .string(turn.ask), "agent": .string(pane.agent ?? "")]
+        let r = try? await agents.backend.post("/api/herdr/replies", json: body)
+        guard !Task.isCancelled else { return }
+        let written = r.flatMap { $0.isOK ? AgentReplies.answer($0.json) : nil } ?? AgentReplies.offers(in: turn.reply)
+        withAnimation(Motion.snappy) { turnReplies = TurnReplies(key: key, replies: written) }
     }
 
     /// Ship over the composer: the agent's turn ended on its own message.

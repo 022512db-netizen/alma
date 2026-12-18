@@ -123,6 +123,7 @@ import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.*
 import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.JsonValue
 import me.yetone.alma.chat.ComposerHistory
 import me.yetone.alma.chat.historySwipe
 import me.yetone.alma.chat.ReplyStrip
@@ -720,6 +721,8 @@ private fun AgentChatView(
     }
     /** What Claude Code offers to send next, read off its prompt line. */
     var suggestion by remember { mutableStateOf<String?>(null) }
+    /** The replies the finished turn suggests, by the turn they answer: key to replies. */
+    var turnReplies by remember(pane.id) { mutableStateOf<Pair<String, List<String>>?>(null) }
     /** The prompt a Stop gave back, on its way to the message field. */
     var restoredPrompt by remember { mutableStateOf<RestoredPrompt?>(null) }
     /** Rewind (AgentRewind.kt): from a message's menu or /rewind. */
@@ -928,6 +931,23 @@ private fun AgentChatView(
                 if (next != null) return@LaunchedEffect
             }
         }
+    }
+    // What the finished turn suggests sending next (AgentReplies.kt): the
+    // Mac's tool model writes it; without one, or from an older Mac, the
+    // offers in the agent's last message. Asked once per turn.
+    val lastTurn = AgentReplies.lastTurn(model.items)
+    val lastTurnKey = lastTurn?.let { "${it.id}|${it.reply.length}" }
+    val turnBusy = pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked
+    LaunchedEffect(app.connectionGeneration, pane.id, lastTurnKey, turnBusy) {
+        val turn = lastTurn ?: return@LaunchedEffect
+        val key = lastTurnKey ?: return@LaunchedEffect
+        if (turnBusy || turnReplies?.first == key) return@LaunchedEffect
+        // A moment for the turn to settle: the reply may still be growing.
+        delay(600)
+        val r = try {
+            agents.backend.post("/api/herdr/replies", JsonValue.of("pane_id" to pane.id, "reply" to turn.reply, "ask" to turn.ask, "agent" to (pane.agent ?: "")))
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        turnReplies = key to ((if (r?.isOK == true) AgentReplies.answer(r.json) else null) ?: AgentReplies.offers(turn.reply))
     }
     /** The latest turn's tool calls with no result yet: a question waiting
      *  for its answer, a command for its permission. */
@@ -1387,7 +1407,7 @@ private fun AgentChatView(
                     agents, pane, model, lightbox,
                     offline = !agents.connected,
                     placeholder = if (lead.links?.lead?.active == true) me.yetone.alma.lead.LeadL.placeholder else "Message ${pane.agent?.let { capitalized(it) } ?: "agent"}",
-                    replies = if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) emptyList() else AgentReplies.chips(suggestion, lastReply),
+                    replies = if (turnBusy) emptyList() else AgentReplies.chips(suggestion, turnReplies?.takeIf { it.first == lastTurnKey }?.second.orEmpty()),
                     ships = pane.agent != null && pane.agentStatus != AgentStatus.Working && pane.agentStatus != AgentStatus.Blocked && lastReply != null,
                     focusRequest = composerFocus,
                     restoredPrompt = restoredPrompt,

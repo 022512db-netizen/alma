@@ -180,6 +180,7 @@ import {
 import { agentSkillsOn, autoResumeUsageLimitOn, herdrEnabledOn, recapsOn as herdrRecapsOn } from './herdr/send-skill';
 import { skipPermissionsOn } from './herdr/task';
 import { RECAP_SYSTEM as HERDR_RECAP_SYSTEM } from './herdr/recap';
+import { REPLIES_SYSTEM as HERDR_REPLIES_SYSTEM, repliesOn as herdrRepliesOn } from './herdr/replies';
 import { isGenericTurnTitle } from './herdr/turn-title';
 import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
 import { BoardService } from './board/board';
@@ -9669,6 +9670,21 @@ Write it in the same language as the user's message (or the agent's reply if the
                     prompt: conversation,
                 });
                 return result.text?.trim() || null;
+            },
+            // The replies a finished turn suggests over the composer (herdr/replies.ts); null: no tool model.
+            repliesOn: () => herdrRepliesOn(parseStoredSettings(databaseService.getSettings())),
+            writeReplies: async prompt => {
+                const toolModelResult = await getEffectiveToolModel();
+                const parsed = toolModelResult.model ? parseModelString(toolModelResult.model) : null;
+                const aiModel = parsed ? await getAIModelByProviderId(parsed.providerId, parsed.modelId) : null;
+                if (!aiModel) return null;
+                const result = await generateText({
+                    model: aiModel,
+                    abortSignal: AbortSignal.timeout(20_000),
+                    system: HERDR_REPLIES_SYSTEM,
+                    prompt,
+                });
+                return result.text ?? '';
             },
         });
         // Boards: cards started in herdr chats and moved by them (docs/board.md).

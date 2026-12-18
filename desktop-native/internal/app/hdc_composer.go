@@ -476,12 +476,13 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	dark := p.Dark
 	onSent := func(msg string) {
 		a.hdcEchoIfUnrecorded(s, ps, msg)
-		ps.suggestion = ""
+		ps.suggestion, ps.replies = "", nil
 		ps.sent++
 		ps.following, ps.wheelLeft = true, false
 	}
 	suggestion := ps.suggestion
-	if pane.AgentStatus == "working" || pane.AgentStatus == "blocked" {
+	busy := pane.AgentStatus == "working" || pane.AgentStatus == "blocked"
+	if busy {
 		suggestion = ""
 	}
 
@@ -570,17 +571,29 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	col.Children(func() {
 		// AnimatePresence: a chip going away fades out over LEAVE.
+		// Claude Code's own suggestion, then the replies the turn suggests
+		// (hdc_replies.go), as one row that wraps.
 		var sugs []string
-		if suggestion != "" && d.text == "" && len(d.atts) == 0 && len(d.cites) == 0 && d.quote == nil {
-			sugs = []string{suggestion}
+		if d.text == "" && len(d.atts) == 0 && len(d.cites) == 0 && d.quote == nil && !busy {
+			sugs = herdr.ReplyChips(suggestion, ps.replies)
 		}
-		for _, k := range hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD) {
-			r := hdcRise(c, "sug-"+k.Key, 6, hdcEnterD, true, func() {
-				a.hdcSuggestion(c, p, ps, d, k.V, onSent)
+		if kept := hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD); len(kept) > 0 {
+			fill := len(kept) == 1
+			ui.Row(c.Key("sugs")).FillWidth().Wrap().Gap(6.5).Children(func() {
+				for _, k := range kept {
+					r := hdcRise(c, "sug-"+k.Key, 6, hdcEnterD, true, func() {
+						a.hdcSuggestion(c, p, ps, d, k.V, fill, onSent)
+					})
+					if fill {
+						r.FillWidth()
+					} else {
+						r.Shrink(1).MinWidth(0)
+					}
+					if o := r.AnimateWith(hdcExitKey{}, 1-boolf(k.Leaving), hdcLeaveD, hdcEaseOut); o < 1 {
+						r.Opacity(o).IgnoreInput(true)
+					}
+				}
 			})
-			if o := r.AnimateWith(hdcExitKey{}, 1-boolf(k.Leaving), hdcLeaveD, hdcEaseOut); o < 1 {
-				r.Opacity(o).IgnoreInput(true)
-			}
 		}
 		if d.err != "" {
 			ui.Text(c.Key("err"), d.err).FontSize(12).TextColor(p.Destructive).Padding(0, 3.25).TextAlign(ui.Start).FillWidth()
@@ -827,16 +840,22 @@ func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, workin
 	}
 }
 
-// hdcSuggestion is the suggestion chip: a click sends it, the context menu
-// sends it or puts it in the box to edit first.
-func (a *App) hdcSuggestion(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcDraft, suggestion string, onSent func(string)) {
-	b := ui.ButtonBase(c.Key("chip")).FillWidth().AlignItems(ui.Center).Gap(6.5).Radius(12).Padding(6.5, 11.375).
+// hdcSuggestion is a suggestion chip: a click sends it, the context menu
+// sends it or puts it in the box to edit first. fill: the only one, as
+// wide as the box; several sit side by side, each as wide as its words.
+func (a *App) hdcSuggestion(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcDraft, suggestion string, fill bool, onSent func(string)) {
+	b := ui.ButtonBase(c.Key("chip")).AlignItems(ui.Center).Gap(6.5).Radius(12).Padding(6.5, 11.375).
 		Tooltip(i18n.T("herdr.composer.suggestionHint", "Click to send. Right-click to edit first.")).Label(suggestion) // a plain <button disabled>: no dimming; clicks check sending
 	bg := p.Background
 	if p.Dark {
 		bg = p.Foreground.Alpha(.04)
 	}
 	b.Background(bg).Shadow(0, 0, 0, .5, p.Border)
+	if fill {
+		b.FillWidth()
+	} else {
+		b.Shrink(1).MinWidth(0)
+	}
 	fg := p.Foreground.Alpha(.8)
 	if b.Hovered() {
 		fg = p.Foreground
@@ -857,7 +876,12 @@ func (a *App) hdcSuggestion(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *h
 	})
 	b.Children(func() {
 		ui.Icon(c, hdciSparkles).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
-		ui.Text(c, suggestion).FontSize(13).LineHeight(1.4).TextColor(fg).MaxLines(2).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start)
+		t := ui.Text(c, suggestion).FontSize(13).LineHeight(1.4).TextColor(fg).Ellipsis("…").Shrink(1).MinWidth(0).TextAlign(ui.Start)
+		if fill {
+			t.MaxLines(2).Grow(1)
+		} else {
+			t.MaxLines(1)
+		}
 		ui.Box(c.Key("go")).Size(13, 13).Radius(9999).Background(p.Foreground.Alpha(.07)).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
 			Children(func() {
 				ui.Icon(c, hdciArrowUpBold).Size(9.75, 9.75).TextColor(p.MutedForeground)

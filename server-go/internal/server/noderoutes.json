@@ -282,6 +282,7 @@
 {"method":"POST","path":"/api/herdr/put"},
 {"method":"GET","path":"/api/herdr/recap"},
 {"method":"POST","path":"/api/herdr/recap"},
+{"method":"POST","path":"/api/herdr/replies"},
 {"method":"POST","path":"/api/herdr/restart-agent"},
 {"method":"POST","path":"/api/herdr/rewind"},
 {"method":"GET","path":"/api/herdr/rewind/points"},
