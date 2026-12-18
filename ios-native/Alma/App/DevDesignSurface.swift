@@ -44,6 +44,31 @@ struct DevDesignSurface: View {
             m.devTurn = env["ALMA_DEV_DESIGN_TURN"] != nil
             if land { app.landOnAnswerThreadId = "design" }
             model = m
+            // ALMA_DEV_DESIGN_STREAM=1: the running reply keeps streaming
+            // words for a minute, as real message_delta events, 50 a second.
+            if generating, env["ALMA_DEV_DESIGN_STREAM"] != nil {
+                DevMainThreadMeter.start()
+                // ALMA_DEV_DESIGN_TYPE=1: someone types from 20 s to 40 s in.
+                if env["ALMA_DEV_DESIGN_TYPE"] != nil {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(20))
+                        print("MAINBUSY typing starts")
+                        for _ in 0..<200 {
+                            StreamPacer.noteTyping()
+                            try? await Task.sleep(for: .milliseconds(100))
+                        }
+                        print("MAINBUSY typing stops")
+                    }
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    for n in 1...3000 {
+                        let delta: JSONValue = ["type": "text_append", "seq": .number(Double(n)), "partIndex": 3, "text": .string(n % 12 == 0 ? "\n\n" : " word")]
+                        m.handle(.local("message_delta", ["messageId": "a1", "threadId": "design", "deltas": [delta]]))
+                        try? await Task.sleep(for: .milliseconds(20))
+                    }
+                }
+            }
         }
     }
 
@@ -171,6 +196,35 @@ struct DevDesignSurface: View {
                  "input": ["description": "Run AlmaUITests", "subagent_type": "general-purpose", "prompt": "Run the UI tests and report failures."]],
             ]]],
         ]
+    }
+}
+#endif
+
+#if DEBUG
+/// Prints, once a second, how long the main run loop was busy and its
+/// longest busy stretch: the time a keystroke would wait.
+enum DevMainThreadMeter {
+    nonisolated(unsafe) static var busySince: CFAbsoluteTime = 0
+    nonisolated(unsafe) static var busy: Double = 0
+    nonisolated(unsafe) static var longest: Double = 0
+    nonisolated(unsafe) static var windowStart: CFAbsoluteTime = 0
+    nonisolated(unsafe) static var started = false
+    static func start() {
+        guard !started else { return }
+        started = true
+        windowStart = CFAbsoluteTimeGetCurrent()
+        busySince = windowStart
+        let obs = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, act in
+            let now = CFAbsoluteTimeGetCurrent()
+            if act == .afterWaiting { busySince = now; return }
+            let d = now - busySince
+            busy += d; longest = max(longest, d)
+            if now - windowStart >= 1 {
+                print(String(format: "MAINBUSY %.0fms/s longest %.0fms", busy * 1000 / (now - windowStart), longest * 1000))
+                busy = 0; longest = 0; windowStart = now
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), obs, .commonModes)
     }
 }
 #endif

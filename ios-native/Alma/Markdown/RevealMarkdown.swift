@@ -77,7 +77,10 @@ struct RevealMarkdown: View {
         if plain {
             MarkdownText(text: text, streaming: streaming)
         } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: settled || idle)) { ctx in
+            // StreamPacer.holding (the user types, or the main thread is
+            // loaded): the reply shows as it stands, no clock, no fade.
+            let hold = streaming && StreamPacer.holding
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: settled || idle || hold)) { ctx in
                 // Caught up: all of what the pace knew. Not `text.count`: new
                 // text is drawn once before onChange restarts the pace, and
                 // would flash in whole for that frame.
@@ -87,13 +90,13 @@ struct RevealMarkdown: View {
                 } else {
                     Self.slice(
                         text,
-                        count: Int(idle ? min(pace.total, total) : pace.shown(at: ctx.date)),
+                        count: Int(idle || hold ? min(pace.total, total) : pace.shown(at: ctx.date)),
                         cachedCount: charCount,
                         cachedUTF8: utf8Count
                     )
                 }
                 MarkdownText(text: shown, streaming: streaming || !settled,
-                             tail: settled ? 0 : Self.tail(pace, streaming: streaming, at: ctx.date))
+                             tail: settled || hold ? 0 : Self.tail(pace, streaming: streaming, at: ctx.date))
             }
             .onChange(of: text) { _, new in
                 let now = Date.now

@@ -174,7 +174,6 @@ final class ThreadModel {
     @ObservationIgnored private var dirtyStreamingIds: Set<String> = []
     @ObservationIgnored private var lastDeltaFlush: TimeInterval = 0
     @ObservationIgnored private var deltaFlushTask: Task<Void, Never>?
-    private static let deltaCoalesceInterval: TimeInterval = 0.033
     private static let structuralDeltaTypes: Set<String> = [
         "part_add", "part_update", "text_done", "tool_output_set", "metadata_update",
     ]
@@ -1628,7 +1627,7 @@ final class ThreadModel {
             }
         case "message_delta":
             noteStreamActivity()
-            retryStatus = nil
+            if retryStatus != nil { retryStatus = nil }
             guard let id = e.data["messageId"]?.string else { break }
             let deltas = (e.data["deltas"]?.array ?? []).compactMap(MessageDelta.init)
             guard !deltas.isEmpty else { break }
@@ -1662,11 +1661,15 @@ final class ThreadModel {
                 dirtyStreamingIds.insert(id)
                 let isStructural = deltas.contains { Self.structuralDeltaTypes.contains($0.type) }
                 let now = ProcessInfo.processInfo.systemUptime
-                if isStructural || now - lastDeltaFlush >= Self.deltaCoalesceInterval {
+                // StreamPacer: a few redraws a second while the user types
+                // or the main thread is loaded, so keys are not kept waiting.
+                let interval = StreamPacer.interval
+                if isStructural || now - lastDeltaFlush >= interval {
                     flushPendingDeltas(structural: isStructural)
                 } else if deltaFlushTask == nil {
+                    let wait = max(0.005, interval - (now - lastDeltaFlush))
                     deltaFlushTask = Task { @MainActor [weak self] in
-                        try? await Task.sleep(for: .milliseconds(33))
+                        try? await Task.sleep(for: .seconds(wait))
                         guard let self, !Task.isCancelled else { return }
                         self.flushPendingDeltas(structural: false)
                     }

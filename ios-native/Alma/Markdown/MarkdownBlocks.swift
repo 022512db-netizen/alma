@@ -607,40 +607,58 @@ struct MarkdownText: View, Equatable {
         return VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks) { block in
                 let live = streaming && block.id == blocks.count - 1
-                switch block.kind {
-                case .code:
-                    if !live, CodeBlockView.language(of: block.text) == "mermaid" {
-                        MermaidBlockView(source: block.text)
-                    } else {
-                        CodeBlockView(source: block.text, streaming: live)
-                    }
-                case .math:
-                    MathBlockView(latex: block.text, streaming: live)
-                case .alert(let kind):
-                    AlertBlockView(kind: kind, text: block.text, streaming: live)
-                case .details(let summary):
-                    DetailsBlockView(summary: summary, text: block.text, streaming: live)
-                case .footnotes:
-                    FootnotesView(text: block.text)
-                case .prose:
-                    // Chat/LiveTranslate.swift: its translation under it or
-                    // in its place, in the chats that ask for it.
-                    LiveProse(text: block.text, live: live) {
-                        Markdown(MarkdownCache.content(block.text, store: !live))
-                            .markdownTheme(.alma(typeSize))
-                            .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
-                            .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
-                            // Per block, not on the stack: selection turns its
-                            // host into one backing layer, and a long reply is
-                            // taller than a layer can be (16384 px, ~5400 pt at
-                            // 3x), so everything past that drew as blank.
-                            .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(block.text)))
-                            .modifier(StreamTail(tail: live ? tail : 0))
-                    }
-                }
+                MarkdownBlockRow(block: block, live: live, tail: live ? tail : 0).equatable()
             }
         }
         .modifier(LoopbackOpensOnComputer())
+    }
+}
+
+/// One block of a reply. Equatable, so while a reply streams only the block
+/// being written redraws: every block before it used to run its body and be
+/// measured again on each tick (its LiveProse holds a closure, which SwiftUI
+/// cannot compare), so a long reply took the whole main thread and typing in
+/// the composer lagged behind (Discord: yaoqianxuL).
+private struct MarkdownBlockRow: View, Equatable {
+    let block: MarkdownBlock
+    let live: Bool
+    let tail: Double
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.block == b.block && a.live == b.live && a.tail == b.tail }
+
+    var body: some View {
+        switch block.kind {
+        case .code:
+            if !live, CodeBlockView.language(of: block.text) == "mermaid" {
+                MermaidBlockView(source: block.text)
+            } else {
+                CodeBlockView(source: block.text, streaming: live)
+            }
+        case .math:
+            MathBlockView(latex: block.text, streaming: live)
+        case .alert(let kind):
+            AlertBlockView(kind: kind, text: block.text, streaming: live)
+        case .details(let summary):
+            DetailsBlockView(summary: summary, text: block.text, streaming: live)
+        case .footnotes:
+            FootnotesView(text: block.text)
+        case .prose:
+            // Chat/LiveTranslate.swift: its translation under it or
+            // in its place, in the chats that ask for it.
+            LiveProse(text: block.text, live: live) {
+                Markdown(MarkdownCache.content(block.text, store: !live))
+                    .markdownTheme(.alma(typeSize))
+                    .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
+                    .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
+                    // Per block, not on the stack: selection turns its
+                    // host into one backing layer, and a long reply is
+                    // taller than a layer can be (16384 px, ~5400 pt at
+                    // 3x), so everything past that drew as blank.
+                    .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(block.text)))
+                    .modifier(StreamTail(tail: tail))
+            }
+        }
     }
 }
 

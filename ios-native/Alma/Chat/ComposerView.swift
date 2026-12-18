@@ -766,6 +766,7 @@ struct ComposerView: View {
                 case .disarm: justSent = nil
                 }
             }
+            StreamPacer.noteTyping()
             textChanged(new)
             promptOptimizer.syncDraft(new)
             // Text being edited is the old message, not the draft.
