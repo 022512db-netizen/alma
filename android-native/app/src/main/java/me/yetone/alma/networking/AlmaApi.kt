@@ -59,6 +59,11 @@ data class AppSettings(
      *  set false). Off, the main conversation has no face to pat at its top
      *  (Discord: flydreamu2). */
     val companion: Boolean = true,
+    /** Settings → General → Use on the computer (general.almaEnabled and
+     *  general.herdrEnabled, each on unless set false; desktop hds_off.go).
+     *  Alma can't be off while herdr is off too. */
+    val almaEnabled: Boolean = true,
+    val herdrEnabled: Boolean = true,
 ) {
     companion object {
         fun from(json: JsonValue?) = AppSettings(
@@ -79,6 +84,9 @@ data class AppSettings(
             muteLeadChildNotifications = json?.get("ui")?.get("muteLeadChildNotifications")?.bool ?: true,
             notifyLeadChildNeedsYou = json?.get("ui")?.get("notifyLeadChildNeedsYou")?.bool ?: true,
             companion = json?.get("chat")?.get("companionEnabled")?.bool ?: true,
+            herdrEnabled = json?.get("general")?.get("herdrEnabled")?.bool ?: true,
+            almaEnabled = (json?.get("general")?.get("almaEnabled")?.bool ?: true) ||
+                json?.get("general")?.get("herdrEnabled")?.bool == false,
         )
     }
 }

@@ -363,7 +363,8 @@ struct ThreadsView: View {
     private var sideSwitch: some View {
         SideSwitch(
             side: phoneSide,
-            herdr: app.agents?.available == true,
+            herdr: herdrShown,
+            alma: !herdrOnly,
             onDragProgress: { progress in
                 if let progress {
                     if !herdrWarmed { herdrWarmed = true }
@@ -397,6 +398,7 @@ struct ThreadsView: View {
             t.disablesAnimations = true
             withTransaction(t) { path = Self.agentsPath(path, overList: personalHomeShown) }
         case .alma:
+            if herdrOnly { return }
             if sidebarLike, path.last != AgentRoute.home {
                 withAnimation(Motion.snappy) { phoneSide = .alma }
                 return
@@ -831,6 +833,18 @@ struct ThreadsView: View {
                 path = [AgentRoute.home] + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
             }
         }
+        // Use herdr only, set on the computer (or once its settings arrive):
+        // herdr's list is home; Alma's conversation and list are not shown.
+        .task(id: herdrOnly) {
+            guard herdrOnly else { return }
+            if sidebarLike {
+                herdrWarmed = true
+                phoneSide = .herdr
+                if path.first == PersonalRoute.threads { path.removeFirst() }
+            } else if path.isEmpty {
+                path = [AgentRoute.home]
+            }
+        }
         // Another computer picked while the chat list was open: its list,
         // not its home (this view is new for each computer).
         .task {
@@ -871,7 +885,13 @@ struct ThreadsView: View {
     private static var launched = false
     /// Safe mode (see LaunchGuard) opens on the list: Alma's conversation
     /// is the heaviest first page, and the one that hung iOS 27.0 at launch.
-    private var personalHomeShown: Bool { personalHome && !usesSplit && !LaunchGuard.shared.safeMode }
+    private var personalHomeShown: Bool { personalHome && !usesSplit && !LaunchGuard.shared.safeMode && !herdrOnly }
+    /// herdr is set up on the computer and not turned off in its Use setting.
+    private var herdrShown: Bool { app.agents?.available == true && app.settings.herdrEnabled }
+    /// The computer is set to Use herdr only (desktop hds_off.go; Discord:
+    /// royce): the phone opens on herdr and has no Alma side. Only while
+    /// herdr is there to show, so the app never opens on nothing.
+    private var herdrOnly: Bool { !app.settings.almaEnabled && herdrShown }
     /// Two columns (an iPad, a Duo): the list stays home and the personal
     /// conversation is its first row, so it is never out of reach.
     private var personalEntryShown: Bool { personalHome && usesSplit }
@@ -1143,8 +1163,8 @@ struct ThreadsView: View {
                 }
                 // Pre-warm the off-screen herdr list once after the chats list
                 // settles so even the very first Alma -> herdr switch is instant.
-                .task(id: app.agents?.available) {
-                    guard app.agents?.available == true, !herdrWarmed else { return }
+                .task(id: herdrShown) {
+                    guard herdrShown, !herdrWarmed else { return }
                     try? await Task.sleep(for: .milliseconds(350))
                     guard !Task.isCancelled else { return }
                     herdrWarmed = true
@@ -1299,11 +1319,11 @@ struct ThreadsView: View {
                     .accessibilityLabel("Control Computer")
                     .disabled(!app.status.isOnline)
                 }
-                if app.agents?.available == true, #available(iOS 26.0, *) {
+                if herdrShown, #available(iOS 26.0, *) {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
             }
-            if app.agents?.available == true, !sidebarLike {
+            if herdrShown, !sidebarLike {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { path = Self.agentsPath(path, overList: personalHomeShown) } label: {
                         // The herdr ram (herdr.dev logo), cut to a circle.

@@ -63,11 +63,13 @@ fun SideSwitch(
     side: SidebarSide,
     modifier: Modifier = Modifier,
     herdr: Boolean = true,
+    /** Alma's side: off when the computer is set to Use herdr only. */
+    alma: Boolean = true,
     onDragProgress: ((Float?) -> Unit)? = null,
     pick: (SidebarSide) -> Unit,
 ) {
-    val sides = remember(herdr, side) {
-        listOfNotNull(SidebarSide.Alma, if (herdr || side == SidebarSide.Herdr) SidebarSide.Herdr else null, SidebarSide.Screen)
+    val sides = remember(herdr, alma, side) {
+        listOfNotNull(if (alma || side == SidebarSide.Alma) SidebarSide.Alma else null, if (herdr || side == SidebarSide.Herdr) SidebarSide.Herdr else null, SidebarSide.Screen)
     }
     val index = sides.indexOf(side).coerceAtLeast(0)
     val density = LocalDensity.current
@@ -139,7 +141,7 @@ fun SideSwitch(
                             hoveredIndex = idx
                             Haptics.selection()
                         }
-                        if (SidebarSide.Herdr in list && seg > 0f) {
+                        if (list.firstOrNull() == SidebarSide.Alma && SidebarSide.Herdr in list && seg > 0f) {
                             currentOnDrag?.invoke((x / seg).coerceIn(0f, 1f))
                         }
                     }

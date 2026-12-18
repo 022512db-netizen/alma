@@ -121,7 +121,13 @@ fun ThreadsView(app: AppModel) {
     val personalOn = Defaults.string("home.personal") != "false"
     // Safe mode (LaunchGuard) opens on the list: Alma's conversation may be
     // what crashed.
-    val personalHome = !wide && personalOn && !safeMode
+    // herdr is set up on the computer and not turned off in its Use setting.
+    val herdrShown = app.agents?.available == true && app.settings.herdrEnabled
+    // The computer is set to Use herdr only (desktop hds_off.go; Discord:
+    // royce): the phone opens on herdr and has no Alma side. Only while
+    // herdr is there to show, so the app never opens on nothing.
+    val herdrOnly = !app.settings.almaEnabled && herdrShown
+    val personalHome = !wide && personalOn && !safeMode && !herdrOnly
     // Two columns (a tablet, a foldable open like a book): the list stays
     // home and the personal conversation is its first row, so it is never
     // out of reach.
@@ -390,10 +396,22 @@ fun ThreadsView(app: AppModel) {
     }
     // Pre-warm the off-screen herdr list once after the chats list settles so
     // even the very first Alma -> herdr switch is instantaneous.
-    LaunchedEffect(wide, app.agents?.available) {
-        if (wide || app.agents?.available != true || herdrWarmed) return@LaunchedEffect
+    LaunchedEffect(wide, herdrShown) {
+        if (wide || !herdrShown || herdrWarmed) return@LaunchedEffect
         delay(350)
         herdrWarmed = true
+    }
+    // Use herdr only, set on the computer (or once its settings arrive):
+    // herdr's list is home; Alma's conversation and list are not shown.
+    LaunchedEffect(herdrOnly, wide) {
+        if (!herdrOnly) return@LaunchedEffect
+        if (!wide) {
+            herdrWarmed = true
+            phoneSide = SidebarSide.Herdr
+            if (path.ids.firstOrNull() == me.yetone.alma.personal.PersonalRoute.THREADS) path.cut { set(ids.drop(1)) }
+        } else if (path.isEmpty) {
+            path.set(listOf(AgentRoute.HOME))
+        }
     }
 
     // The list went off screen (a chat pushed over it on a phone, the agents
@@ -570,6 +588,7 @@ fun ThreadsView(app: AppModel) {
                 path.cut { set(agentsPath(ids, overList = personalHome)) }
             }
             SidebarSide.Alma -> {
+                if (herdrOnly) return
                 if (!wide && path.ids.lastOrNull() != AgentRoute.HOME) {
                     phoneSide = SidebarSide.Alma
                     return
@@ -625,7 +644,7 @@ fun ThreadsView(app: AppModel) {
         },
     )
     androidx.activity.compose.BackHandler(enabled = picking != null) { picking = null }
-    androidx.activity.compose.BackHandler(enabled = !wide && path.isEmpty && phoneSide == SidebarSide.Herdr) {
+    androidx.activity.compose.BackHandler(enabled = !wide && path.isEmpty && phoneSide == SidebarSide.Herdr && !herdrOnly) {
         phoneSide = SidebarSide.Alma
     }
 
@@ -674,7 +693,8 @@ fun ThreadsView(app: AppModel) {
                             SideSwitch(
                                 phoneSide,
                                 Modifier.weight(1f),
-                                herdr = app.agents?.available == true,
+                                herdr = herdrShown,
+                                alma = !herdrOnly,
                                 onDragProgress = { p ->
                                     if (p != null) {
                                         if (!herdrWarmed) herdrWarmed = true
@@ -1119,7 +1139,7 @@ fun ThreadsView(app: AppModel) {
                         if (sidebar) {
                             // iOS: 104pt with both buttons, glyphs 56pt apart (equal-size shots).
                             NavButtonGroup(spacing = if (tight) 0.dp else 8.dp) {
-                                if (app.agents?.available == true) {
+                                if (herdrShown) {
                                     ToolbarButton(width = if (tight) 40.dp else 48.dp, contentDescription = "Agents", onClick = openAgents) { tint -> agentsMark(tint) }
                                 }
                                 Box {

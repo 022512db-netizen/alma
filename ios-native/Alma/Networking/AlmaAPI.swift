@@ -44,6 +44,11 @@ struct AppSettings: Sendable, Equatable {
     /// set false). Off, the main conversation has no face to pat at its top
     /// (Discord: flydreamu2).
     var companion: Bool
+    /// Settings → General → Use on the computer (general.almaEnabled and
+    /// general.herdrEnabled, each on unless set false; desktop hds_off.go).
+    /// Alma can't be off while herdr is off too.
+    var almaEnabled: Bool
+    var herdrEnabled: Bool
 
     init(_ json: JSONValue?) {
         defaultModel = json?["chat"]?["defaultModel"]?.string
@@ -66,6 +71,8 @@ struct AppSettings: Sendable, Equatable {
         autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
         spaces = SidebarSpace.decode(json?["ui"]?["sidebarSpaces"])
         companion = json?["chat"]?["companionEnabled"]?.bool ?? true
+        herdrEnabled = json?["general"]?["herdrEnabled"]?.bool ?? true
+        almaEnabled = (json?["general"]?["almaEnabled"]?.bool ?? true) || !herdrEnabled
     }
 }
 

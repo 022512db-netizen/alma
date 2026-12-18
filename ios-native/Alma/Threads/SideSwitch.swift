@@ -90,6 +90,8 @@ struct SideSwitch: View {
     let side: SidebarSide
     /// herdr is set up on the computer.
     var herdr = true
+    /// Alma's side: off when the computer is set to Use herdr only.
+    var alma = true
     /// Live drag progress between Alma (0) and herdr (1) while dragging; nil when idle.
     var onDragProgress: ((CGFloat?) -> Void)? = nil
     let pick: (SidebarSide) -> Void
@@ -98,7 +100,7 @@ struct SideSwitch: View {
     @State private var hoveredIndex: Int? = nil
 
     private var sides: [SidebarSide] {
-        herdr || side == .herdr ? [.alma, .herdr, .screen] : [.alma, .screen]
+        (alma || side == .alma ? [.alma] : []) + (herdr || side == .herdr ? [.herdr] : []) + [.screen]
     }
 
     private var activeIndex: Int {
@@ -153,7 +155,7 @@ struct SideSwitch: View {
                             hoveredIndex = idx
                             Haptics.selection()
                         }
-                        if items.contains(.herdr), segW > 0 {
+                        if items.first == .alma, items.contains(.herdr), segW > 0 {
                             let p = min(max(clampedX / segW, 0), 1)
                             onDragProgress?(p)
                         }
