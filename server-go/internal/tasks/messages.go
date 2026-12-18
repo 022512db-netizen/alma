@@ -27,12 +27,12 @@ func (m *Mirror) AppendMessage(id, role, content, at string) bool {
 		m.mu.Unlock()
 		return false
 	}
-	full, ok := decodeRecord(cur.text)
+	full, ok := decodeRecord(cur.text, m.own[id])
 	if !ok {
 		m.mu.Unlock()
 		return false
 	}
-	list, ok := decodeRecord(cur.listText)
+	list, ok := decodeRecord(cur.listText, m.own[id])
 	if !ok {
 		m.mu.Unlock()
 		return false

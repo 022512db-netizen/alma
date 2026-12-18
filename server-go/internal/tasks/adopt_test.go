@@ -92,3 +92,47 @@ func TestAdoptStores(t *testing.T) {
 		t.Fatalf("tasks.json %q", raw)
 	}
 }
+
+// A record whose text quotes a backslash before "ud…" (a Windows path, code
+// quoting an escape) or holds an escaped pair is Go's to write; only a lone
+// surrogate is Node's, and not even that when the run is Go's alone
+// (Discord: SongRenShuo: "Go's copy of the records cannot take it").
+func TestAdoptSurrogateText(t *testing.T) {
+	f := func(k, v string) Field { return Field{K: k, V: json.RawMessage(v)} }
+	for _, c := range []struct {
+		name, prompt string
+		lone         bool
+	}{
+		{"windows path", `"C:\\courses\\udemy\\udf"`, false},
+		{"quoted escape", `"emoji = \"\\ud83d\\ude00\""`, false},
+		{"pair", `"\ud83d\ude00"`, false},
+		{"lone high", `"x\ud83dy"`, true},
+		{"lone low", `"\ude00"`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := &Mirror{}
+			post(t, m, `{"snapshot":true,"records":[]}`)
+			if _, ok := m.Adopt("a", []Field{f("id", `"a"`), f("prompt", c.prompt)}, []Field{f("status", `"running"`)}); !ok {
+				t.Fatal("start")
+			}
+			// The start wrote the text through Go: a lone surrogate became
+			// U+FFFD there. Node's push holds it as JSON.stringify does.
+			if c.lone {
+				m.mu.Lock()
+				m.recs["a"].text = `{"id":"a","prompt":` + c.prompt + `}`
+				m.mu.Unlock()
+			}
+			_, ok := m.Adopt("a", nil, []Field{f("status", `"completed"`)})
+			if ok == c.lone {
+				t.Fatalf("adopt ok=%v, lone=%v", ok, c.lone)
+			}
+			m.Own("a", true)
+			if _, ok := m.Adopt("a", nil, []Field{f("status", `"completed"`)}); !ok {
+				t.Fatal("Go's own run refused")
+			}
+		})
+	}
+	if loneSurrogate(`\\ud800`) || !loneSurrogate(`\\\ud800`) || loneSurrogate(`\ud83d\ude00`) || !loneSurrogate(`\ud83d\u0041`) {
+		t.Fatal("scanner")
+	}
+}

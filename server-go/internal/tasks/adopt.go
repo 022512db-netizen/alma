@@ -3,7 +3,6 @@ package tasks
 import (
 	"encoding/json"
 	"log"
-	"regexp"
 	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -17,10 +16,6 @@ type Field struct {
 
 // adoptWait is how long Adopt waits for a record's first push.
 var adoptWait = 2 * time.Second
-
-// loneSurrogate: JSON.stringify escapes only lone surrogates, which Go's
-// decoder would turn into U+FFFD, so such a record is left to Node.
-var loneSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
 
 // Adopt is adoptTaskFields on Go's copy (G3c): base, then fields, set on the
 // record in order (a new key goes last, a key already there keeps its
@@ -73,12 +68,12 @@ func (m *Mirror) Adopt(id string, base, fields []Field) (*jsjson.Object, bool) {
 		}
 		m.mu.Lock()
 	}
-	full, ok := decodeRecord(cur.text)
+	full, ok := decodeRecord(cur.text, m.own[id])
 	if !ok {
 		m.mu.Unlock()
 		return nil, false
 	}
-	list, ok := decodeRecord(cur.listText)
+	list, ok := decodeRecord(cur.listText, m.own[id])
 	if !ok {
 		m.mu.Unlock()
 		return nil, false
@@ -133,8 +128,12 @@ func (m *Mirror) Adopt(id string, base, fields []Field) (*jsjson.Object, bool) {
 	return full, true
 }
 
-func decodeRecord(text string) (*jsjson.Object, bool) {
-	if loneSurrogate.MatchString(text) {
+// decodeRecord reads a record's text. One holding a lone surrogate is
+// Node's (JSON.parse keeps it, Go's decoder writes U+FFFD), unless the run
+// is Go's alone (owned): no Node is there to take it, and a refusal failed
+// the Task while its subagent ran on (Discord: SongRenShuo).
+func decodeRecord(text string, owned bool) (*jsjson.Object, bool) {
+	if !owned && loneSurrogate(text) {
 		return nil, false
 	}
 	v, err := jsjson.DecodeString(text)
@@ -153,8 +152,8 @@ func (r *rec) keepPinned(text, listText string) (string, string) {
 	if len(r.pinned) == 0 {
 		return text, listText
 	}
-	full, ok1 := decodeRecord(text)
-	list, ok2 := decodeRecord(listText)
+	full, ok1 := decodeRecord(text, false)
+	list, ok2 := decodeRecord(listText, false)
 	if !ok1 || !ok2 {
 		r.pinned = nil
 		return text, listText
@@ -200,4 +199,61 @@ func (r *rec) keepPinned(text, listText string) (string, string) {
 		return text, listText
 	}
 	return string(t), string(l)
+}
+
+// loneSurrogate reports a JSON text holding a \u escape of a lone
+// surrogate: a low one, or a high one not followed by a low one. An escaped
+// backslash is skipped whole, so \\udemy (a Windows path) or \\ud83d (code
+// quoting an escape) is plain text; a well-formed pair is a character both
+// decoders read the same. The old pattern took any of these for a lone
+// surrogate and refused the record.
+func loneSurrogate(s string) bool {
+	for i := 0; i+1 < len(s); i++ {
+		if s[i] != '\\' {
+			continue
+		}
+		if s[i+1] != 'u' {
+			i++
+			continue
+		}
+		r, ok := hex4At(s, i+2)
+		switch {
+		case !ok:
+			i++
+		case r >= 0xDC00 && r <= 0xDFFF:
+			return true
+		case r >= 0xD800 && r <= 0xDBFF:
+			if i+7 >= len(s) || s[i+6] != '\\' || s[i+7] != 'u' {
+				return true
+			}
+			if r2, ok := hex4At(s, i+8); !ok || r2 < 0xDC00 || r2 > 0xDFFF {
+				return true
+			}
+			i += 11
+		default:
+			i += 5
+		}
+	}
+	return false
+}
+
+// hex4At is the four hex digits at s[i:], as a code unit.
+func hex4At(s string, i int) (rune, bool) {
+	if i+4 > len(s) {
+		return 0, false
+	}
+	var r rune
+	for _, c := range []byte(s[i : i+4]) {
+		switch {
+		case c >= '0' && c <= '9':
+			r = r<<4 | rune(c-'0')
+		case c >= 'a' && c <= 'f':
+			r = r<<4 | rune(c-'a'+10)
+		case c >= 'A' && c <= 'F':
+			r = r<<4 | rune(c-'A'+10)
+		default:
+			return 0, false
+		}
+	}
+	return r, true
 }
