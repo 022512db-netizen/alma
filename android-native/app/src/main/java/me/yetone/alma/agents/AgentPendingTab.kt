@@ -103,7 +103,8 @@ data class WorktreeStep(val step: String, val detail: String) {
         }
 }
 
-internal data class WorktreeLogLine(val index: Int, val step: WorktreeStep)
+/** A step as reported, at [atMs]: the step before it took until then. */
+internal data class WorktreeLogLine(val index: Int, val step: WorktreeStep, val atMs: Long = System.currentTimeMillis())
 
 /** One new worktree tab awaiting the first message or on its way. [create]
  *  opens it (with a worktree or not); when `prompt` is non-null it also waits
@@ -587,88 +588,134 @@ private fun LazyPendingTabBody(t: PendingTab, scope: CoroutineScope) {
     }
 }
 
+/** The steps under the queued first message: no box and no progress bar,
+ *  a title with the time so far and the steps strung on a hairline, each
+ *  done one keeping how long it took (desktop: hdsLazyCard, iOS: inlineCard). */
 @Composable
 private fun InlineWorktreeCard(t: PendingTab, scope: CoroutineScope, modifier: Modifier = Modifier) {
     val error = t.failed
     val failed = error != null
-    val shape = RoundedCornerShape(14.dp)
-    val ink = Theme.Text.primary
-    val border = if (failed) Theme.Text.destructive.copy(alpha = 0.35f) else ink.copy(alpha = 0.12f)
-    Column(
-        modifier
-            .widthIn(max = 400.dp)
-            .fillMaxWidth()
-            .clip(shape)
-            .background(ink.copy(alpha = 0.035f))
-            .border(0.5.dp, border, shape)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-    ) {
+    Column(modifier.widthIn(max = 420.dp).fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.width(16.dp), contentAlignment = Alignment.Center) {
-                if (failed || t.wantsWorktree) {
-                    Sym(
-                        if (failed) "exclamationmark.triangle" else "arrow.triangle.branch",
-                        IosFont.subheadline.medium,
-                        if (failed) Theme.Text.destructive else Theme.Text.secondary,
-                    )
-                } else {
-                    AgentGlyph(t.agent?.raw, Theme.Text.secondary, 13.dp)
-                }
-            }
             T(
                 if (failed) (if (t.worktree) "Couldn't create the worktree" else "Couldn't open the chat") else cardTitle(t),
                 IosFont.subheadline.medium,
                 Theme.Text.primary,
-                Modifier.weight(1f),
                 maxLines = 1,
             )
+            // The rest of the row: the time so far sits at its end.
+            Box(Modifier.weight(1f)) {
+                if (t.worktree) T(fromText(t), IosFont.caption, Theme.Text.secondary.copy(alpha = 0.7f), maxLines = 1)
+            }
             if (!failed && t.startedAtMs > 0L) {
                 ElapsedText(t.startedAtMs)
             }
         }
-        if (t.worktree) {
-            T(
-                fromText(t),
-                IosFont.caption,
-                Theme.Text.secondary,
-                Modifier.fillMaxWidth().padding(top = 2.dp, start = 24.dp),
-                maxLines = 1,
-            )
-        }
-        if (!failed) {
-            Spacer(Modifier.height(11.dp))
-            WorktreeProgress(Modifier.fillMaxWidth().height(2.dp))
-        }
         if (t.steps.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            WorktreeStepLog(t.steps, maxRows = 8, reserveHeight = false, failed = failed, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            WorktreeTimeline(t.steps, failed = failed, modifier = Modifier.fillMaxWidth())
         }
         if (error != null) {
-            if (error.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                SelectionContainer {
-                    T(error, IosFont.footnote, Theme.Text.secondary, maxLines = 6)
+            Column(Modifier.padding(start = WtTextInset)) {
+                if (error.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    SelectionContainer {
+                        T(error, IosFont.footnote, Theme.Text.secondary, maxLines = 6)
+                    }
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                ProminentButton(height = 36.dp, radius = 18.dp, padding = 16.dp, enabled = !t.busy, onClick = { t.run(scope, worktree = t.wantsWorktree) }) {
-                    T("Try again", IosFont.footnote.medium, LocalContentColor.current)
+                Spacer(Modifier.height(12.dp))
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ProminentButton(height = 36.dp, radius = 18.dp, padding = 16.dp, enabled = !t.busy, onClick = { t.run(scope, worktree = t.wantsWorktree) }) {
+                        T("Try again", IosFont.footnote.medium, LocalContentColor.current)
+                    }
+                    if (t.wantsWorktree) UnavailableActionButton("Open without worktree") { if (!t.busy) t.run(scope, worktree = false) }
                 }
-                if (t.wantsWorktree) UnavailableActionButton("Open without worktree") { if (!t.busy) t.run(scope, worktree = false) }
             }
         }
     }
 }
+
+private val WtMark = 12.dp
+private val WtRow = 24.dp
+
+/** Where a timeline step's words start: past its mark. */
+private val WtTextInset = WtMark + 10.dp
+
+/** The steps on a hairline: a check on each done one with how long it took
+ *  on the right, a breathing dot on the one in hand, or a cross when it
+ *  failed (desktop: hdsWtTimeline, iOS: StepTimeline). */
+@Composable
+private fun WorktreeTimeline(lines: List<WorktreeLogLine>, failed: Boolean, modifier: Modifier = Modifier) {
+    val rail = Theme.Text.primary.copy(alpha = 0.13f)
+    Column(modifier, horizontalAlignment = Alignment.Start) {
+        lines.forEachIndexed { idx, line ->
+            key(line.index) {
+                val last = idx == lines.lastIndex
+                var visible by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { visible = true }
+                AnimatedVisibility(
+                    visible = visible,
+                    enter = fadeIn(tween(220, easing = WtStepEase)) + slideInVertically(tween(220, easing = WtStepEase)) { it / 6 },
+                    exit = fadeOut(tween(120)),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().height(WtRow).drawBehind {
+                            if (idx > 0) {
+                                // The hairline from the mark above, stopping short of both.
+                                val gap = (WtRow - WtMark).toPx() / 2
+                                val x = WtMark.toPx() / 2
+                                drawLine(rail, Offset(x, -gap + 3.dp.toPx()), Offset(x, gap - 3.dp.toPx()), strokeWidth = 1.dp.toPx())
+                            }
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(Modifier.size(WtMark), contentAlignment = Alignment.Center) {
+                            when {
+                                last && failed -> Sym("xmark", 9.dp, Theme.Text.destructive.copy(alpha = 0.85f))
+                                last -> BreathingDot()
+                                else -> Sym("checkmark", 10.dp, Theme.Text.secondary.copy(alpha = 0.65f))
+                            }
+                        }
+                        val color = when {
+                            last && failed -> Theme.Text.destructive.copy(alpha = 0.85f)
+                            last -> Theme.Text.primary.copy(alpha = 0.9f)
+                            else -> Theme.Text.secondary
+                        }
+                        T(PendingTabs.stepText(line.step), IosFont.caption, color, Modifier.weight(1f), maxLines = 1)
+                        if (!last) {
+                            T(
+                                wtStepDuration(lines[idx + 1].atMs - line.atMs),
+                                IosFont.caption2.copy(fontFeatureSettings = "tnum"),
+                                Theme.Text.secondary.copy(alpha = 0.6f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** How long a step took: tenths of a second under a minute, then minutes
+ *  and seconds. */
+internal fun wtStepDuration(ms: Long): String {
+    val t = ms.coerceAtLeast(0L)
+    if (t < 60_000L) return "%.1fs".format(java.util.Locale.ROOT, t / 1000.0)
+    val sec = t / 1000L
+    return "%dm %02ds".format(java.util.Locale.ROOT, sec / 60, sec % 60)
+}
+
 
 private fun pendingThumbnail(bitmap: Bitmap): ImageBitmap {
     val scale = minOf(1f, 192f / maxOf(bitmap.width, bitmap.height))

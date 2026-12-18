@@ -134,6 +134,35 @@ struct DevHerdrSurface: View {
                     AgentsHomeView.devStart(.claude, in: w, agents: agents, app: app)
                 }
             }
+            // ALMA_DEV_HERDR_STARTING=<n>[:fail]: a new worktree chat whose
+            // first message went, its first n steps reported (and the last
+            // failing), for shots of the card under it.
+            if let raw = env["ALMA_DEV_HERDR_STARTING"], let n = Int(raw.split(separator: ":").first ?? "") {
+                let fail = raw.hasSuffix(":fail")
+                let creations = WorktreeCreations.shared
+                let route = creations.begin(
+                    title: "alma", agentName: "Claude", base: "main", lazy: true, agent: .claude,
+                    make: { _, _, onStep in
+                        let steps: [(String, String, Double)] = [
+                            ("repo", "alma", 0.3), ("fetch", "origin", 1.2), ("base", "main", 0.3),
+                            ("dir", "~/dev/wt/alma-claude-3f2a", 0.35), ("branch", "claude/3f2a", 0.4),
+                            ("open", "", 0.4), ("agent", "Claude", 0.5), ("send", "", 0.5),
+                        ]
+                        for (step, detail, wait) in steps.prefix(n) {
+                            await onStep(WorktreeStep(step: step, detail: detail))
+                            try await Task.sleep(for: .seconds(wait))
+                        }
+                        if fail { throw AgentError(message: "fatal: a branch named 'claude/3f2a' already exists") }
+                        try await Task.sleep(for: .seconds(3600))
+                        return nil
+                    },
+                    open: { _, _ in }, failedAway: { _ in }
+                )
+                if let id = route.split(separator: ":", maxSplits: 1).last, let c = creations.items[String(id)] {
+                    creations.submit(c, text: "Fix the flaky login test")
+                }
+                path = [route]
+            }
             if let pane = env["ALMA_DEV_HERDR_OPEN"] {
                 // ALMA_DEV_HERDR_OPEN_AFTER: push it a few seconds in, as a
                 // tap would, to record the push.

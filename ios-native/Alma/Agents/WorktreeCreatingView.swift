@@ -36,6 +36,8 @@ final class WorktreeCreation: Identifiable {
     struct LogLine: Identifiable, Equatable {
         let index: Int
         let step: WorktreeStep
+        /// When it was reported: the step before it took until then.
+        var at = Date()
         var id: Int { index }
     }
 
@@ -532,76 +534,61 @@ struct WorktreeCreatingView: View {
         }
     }
 
+    /// The steps under the queued first message: no box and no progress
+    /// bar, a title with the time so far and the steps strung on a hairline,
+    /// each done one keeping how long it took (desktop: hdsLazyCard).
     @ViewBuilder
     private func inlineCard(_ c: WorktreeCreation) -> some View {
         let failed = c.error != nil
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: failed ? "exclamationmark.triangle" : c.worktree ? "arrow.triangle.branch" : "text.bubble")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(failed ? Theme.Text.destructive : Theme.Text.secondary)
-                    .frame(width: 16)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(failed ? (c.worktree ? String(localized: "Couldn't create the worktree") : String(localized: "Couldn't start the chat")) : cardTitle(c))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
+                    .layoutPriority(1)
+                if c.worktree {
+                    Text(fromText(c))
+                        .font(.caption)
+                        .foregroundStyle(Theme.Text.secondary.opacity(0.7))
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 6)
                 if !failed, let started = c.startedAt {
                     ElapsedLabel(since: started)
                 }
             }
-            if c.worktree {
-                Text(fromText(c))
-                    .font(.caption)
-                    .foregroundStyle(Theme.Text.secondary)
-                    .lineLimit(1)
-                    .padding(.top, 2)
-                    .padding(.leading, 24)
-            }
-            if !failed {
-                SweepBar()
-                    .frame(height: 2)
-                    .padding(.top, 11)
-                    .accessibilityHidden(true)
-            }
             if !c.steps.isEmpty {
-                StepLog(lines: c.steps, maxRows: 8, reserveHeight: false, failed: failed)
-                    .padding(.top, 10)
+                StepTimeline(lines: c.steps, failed: failed)
+                    .padding(.top, 6)
             }
             if let error = c.error {
-                if !error.isEmpty {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(6)
-                        .textSelection(.enabled)
-                        .padding(.top, 8)
-                }
-                HStack(spacing: 10) {
-                    if c.inWorktree {
-                        Button("Open without worktree") { creations.run(c, worktree: false) }
-                            .buttonStyle(.bordered)
+                VStack(alignment: .leading, spacing: 0) {
+                    if !error.isEmpty {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.Text.secondary)
+                            .lineLimit(6)
+                            .textSelection(.enabled)
+                            .padding(.top, 8)
                     }
-                    Button("Try Again") { creations.run(c, worktree: c.inWorktree) }
-                        .buttonStyle(.borderedProminent)
-                        .foregroundStyle(Theme.Palette.primaryForeground)
+                    HStack(spacing: 10) {
+                        if c.inWorktree {
+                            Button("Open without worktree") { creations.run(c, worktree: false) }
+                                .buttonStyle(.bordered)
+                        }
+                        Button("Try Again") { creations.run(c, worktree: c.inWorktree) }
+                            .buttonStyle(.borderedProminent)
+                            .foregroundStyle(Theme.Palette.primaryForeground)
+                    }
+                    .controlSize(.small)
+                    .disabled(c.busy)
+                    .padding(.top, 12)
                 }
-                .controlSize(.small)
-                .disabled(c.busy)
-                .padding(.top, 12)
+                .padding(.leading, StepTimeline.textInset)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .frame(maxWidth: 400, alignment: .leading)
-        .background(
-            Theme.Text.primary.opacity(0.035),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder((failed ? Theme.Text.destructive : Theme.Text.primary).opacity(failed ? 0.35 : 0.1), lineWidth: 0.5)
-        )
+        .frame(maxWidth: 420, alignment: .leading)
         .animation(Motion.snappy, value: c.error)
     }
 
@@ -956,6 +943,84 @@ private struct StepLog: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: reserveHeight ? Self.rowHeight * CGFloat(maxRows) : nil, alignment: .topLeading)
+    }
+}
+
+/// The steps on a hairline: a check on each done one with how long it
+/// took on the right, a breathing dot on the one in hand, or a cross when
+/// it failed (desktop: hdsWtTimeline, Android: StepTimeline).
+private struct StepTimeline: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let lines: [WorktreeCreation.LogLine]
+    let failed: Bool
+    private static let rowHeight: CGFloat = 24
+    private static let mark: CGFloat = 12
+    static let textInset: CGFloat = mark + 10
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(lines.enumerated()), id: \.element.id) { idx, line in
+                let last = idx == lines.count - 1
+                HStack(spacing: 10) {
+                    ZStack {
+                        if last && failed {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(Theme.Text.destructive.opacity(0.85))
+                        } else if last {
+                            BreathingDot(color: Theme.Text.primary, size: 4.5, breathing: !reduceMotion, low: 0.35, high: 0.9, period: 0.7)
+                                .frame(width: 4.5, height: 4.5)
+                        } else {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(Theme.Text.secondary.opacity(0.65))
+                        }
+                    }
+                    .frame(width: Self.mark, height: Self.mark)
+                    Text(WorktreeCreations.stepText(line.step))
+                        .font(.caption)
+                        .foregroundStyle(
+                            last && failed ? Theme.Text.destructive.opacity(0.85)
+                            : last ? Theme.Text.primary.opacity(0.9)
+                            : Theme.Text.secondary
+                        )
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 8)
+                    if !last {
+                        Text(Self.duration(lines[idx + 1].at.timeIntervalSince(line.at)))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(Theme.Text.secondary.opacity(0.6))
+                            .transition(.opacity)
+                    }
+                }
+                .frame(height: Self.rowHeight, alignment: .center)
+                .overlay(alignment: .topLeading) {
+                    if idx > 0 {
+                        // The hairline from the mark above, stopping short of both.
+                        Rectangle()
+                            .fill(Theme.Text.primary.opacity(0.13))
+                            .frame(width: 1, height: Self.rowHeight - Self.mark - 6)
+                            .offset(x: Self.mark / 2 - 0.5, y: -(Self.rowHeight - Self.mark - 6) / 2)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .offset(y: 4)),
+                    removal: .opacity
+                ))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    /// How long a step took: tenths of a second under a minute, then
+    /// minutes and seconds.
+    static func duration(_ t: TimeInterval) -> String {
+        let t = max(0, t)
+        if t < 60 { return String(format: "%.1fs", t) }
+        let sec = Int(t)
+        return String(format: "%dm %02ds", sec / 60, sec % 60)
     }
 }
 

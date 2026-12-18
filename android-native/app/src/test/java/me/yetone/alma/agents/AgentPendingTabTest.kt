@@ -367,4 +367,13 @@ class AgentPendingTabTest {
         assertNull(t.uploadError)
         assertEquals(listOf(AgentRoute.HOME, AgentRoute.pane("p20")), nav.ids)
     }
+
+    /** Each done step of the card's timeline says how long it took. */
+    @Test
+    fun stepDurations() {
+        assertEquals("0.3s", wtStepDuration(340))
+        assertEquals("12.3s", wtStepDuration(12_345))
+        assertEquals("1m 15s", wtStepDuration(75_000))
+        assertEquals("0.0s", wtStepDuration(-20))
+    }
 }

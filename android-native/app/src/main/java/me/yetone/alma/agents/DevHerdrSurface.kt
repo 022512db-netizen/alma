@@ -101,6 +101,29 @@ fun DevHerdrSurface(app: AppModel) {
                 t
             }
         }
+        // ALMA_DEV_HERDR_STARTING=<n>[:fail]: a new worktree chat whose first
+        // message went, its first n steps reported (and the last failing),
+        // for shots of the card under it.
+        val starting = DevFlags.env("ALMA_DEV_HERDR_STARTING")?.let { raw ->
+            val n = raw.substringBefore(':').toIntOrNull() ?: return@let null
+            val fail = raw.endsWith(":fail")
+            remember {
+                val t = PendingTabs.begin("alma", "main", null, agentName = "Claude", lazy = true, agent = AgentKind.Claude) { _, _, onStep ->
+                    listOf(
+                        Triple("repo", "alma", 300L), Triple("fetch", "origin", 1200L), Triple("base", "main", 300L),
+                        Triple("dir", "~/dev/wt/alma-claude-3f2a", 350L), Triple("branch", "claude/3f2a", 400L),
+                        Triple("open", "", 400L), Triple("agent", "Claude", 500L), Triple("send", "", 500L),
+                    ).take(n).forEach { (step, detail, wait) ->
+                        onStep(WorktreeStep(step, detail))
+                        kotlinx.coroutines.delay(wait)
+                    }
+                    if (fail) error("fatal: a branch named 'claude/3f2a' already exists")
+                    kotlinx.coroutines.awaitCancellation()
+                }
+                t.submit(app.scope, "Fix the flaky login test")
+                t
+            }
+        }
         val launchPage = DevFlags.env("ALMA_DEV_HERDR_LAUNCH")?.let { raw ->
             remember {
                 val kind = AgentKind.entries.firstOrNull { it.raw == raw.substringBefore(':') } ?: AgentKind.Claude
@@ -117,6 +140,7 @@ fun DevHerdrSurface(app: AppModel) {
             val side: ((me.yetone.alma.threads.SidebarSide) -> Unit)? = if (DevFlags.env("ALMA_DEV_HERDR_SIDE") == "1") ({}) else null
             androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.threads.LocalSidePick provides side) {
                 if (DevFlags.env("ALMA_DEV_HERDR_SPLIT") == "1") me.yetone.alma.threads.ThreadsView(app)
+                else if (starting != null) AgentPendingTabView(starting.route)
                 else if (launchPage != null) AgentPendingTabView(launchPage.route)
                 else if (pending != null) AgentPendingTabView(pending.route)
                 else if (open != null) AgentRoute.Page(app, AgentRoute.PANE_PREFIX + open) else AgentsHomeView()
