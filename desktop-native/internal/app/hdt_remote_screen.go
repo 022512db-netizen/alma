@@ -68,6 +68,23 @@ type hdtRemoteState struct {
 	wheelY   float32
 }
 
+// hdtRouteText is how this window reaches pane's computer ("Via relay",
+// "Direct over Tailscale"…), "" for this computer or until known.
+func (a *App) hdtRouteText(pane *hdtPane) string {
+	if !pane.Remote {
+		return ""
+	}
+	hs := a.rcHosts()
+	for i := range hs.Hosts {
+		if h := &hs.Hosts[i]; h.ID == pane.HostID {
+			if look := hdsLookOf(h); look != nil {
+				return look.text
+			}
+		}
+	}
+	return ""
+}
+
 func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 	s := a.hdt()
 	st := s.remotes[pane.HostID]
@@ -340,7 +357,7 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 				}
 			}
 			if ready && st.stats.on && hasPicture {
-				ui.Text(c, hdtRemoteStatsText(st, ls)).FontSize(11.5).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				ui.Text(c, hdtRemoteStatsText(st, ls, a.hdtRouteText(pane))).FontSize(11.5).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
 			} else if ready && !st.self {
 				// This computer's own screen is only watched (hdtRemoteInput).
 				t := i18n.T("herdr.remoteScreen.clickToControl", "Click to control")
@@ -442,6 +459,8 @@ func (a *App) hdtRemoteTick(c *ui.Context, pane *hdtPane) (*hdtRemoteState, herd
 		frame, seq := st.live.VideoFrame()
 		hdtVideoFrame(&st.vid, &st.img, &st.imgW, &st.imgH, frame, seq)
 		st.stats.frame(st.vid.seq, c.Now())
+	} else if ls.Still != nil {
+		st.stats.frame(ls.StillSeq, c.Now())
 	}
 	if st.clipNew {
 		st.clipNew = false

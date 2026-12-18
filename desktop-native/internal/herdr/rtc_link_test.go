@@ -85,6 +85,9 @@ func (h *rtcFakeHost) serve(ctx context.Context, ws *websocket.Conn) {
 		h.mu.Lock()
 		h.got = append(h.got, msg)
 		h.mu.Unlock()
+		if msg["type"] == "input_ping" {
+			h.send(ctx, map[string]any{"type": "input_ack", "seq": msg["seq"]})
+		}
 		if !h.video.Handle(msg) && msg["type"] == "frame" {
 			h.send(ctx, map[string]any{"type": "frame", "data": base64.StdEncoding.EncodeToString([]byte("still"))})
 		}
@@ -224,6 +227,40 @@ func TestRTCScreenRetriesAfterFailure(t *testing.T) {
 	rtcWaitFor(t, "rtc_stop", 10*time.Second, func() bool { return h.count("rtc_stop") == 1 })
 	rtcWaitFor(t, "second start", 5*time.Second, func() bool { return h.count("rtc_start") == 2 })
 	rtcWaitFor(t, "video", 20*time.Second, func() bool { return l.State().Video }, h)
+}
+
+// A host that refuses video before any offer (no encoder or bridge yet,
+// the session failed to start) is asked again, slowly once the attempts
+// are spent, and video plays once it can (Discord: xiaoyumuxi, a Windows
+// host stuck on stills). The stills say why meanwhile, and a pulse times
+// the socket.
+func TestRTCScreenRetriesWhenHostRefuses(t *testing.T) {
+	rtcUseDecoder(t, false)
+	prevSlow := rtcSlowRetry
+	rtcSlowRetry = 300 * time.Millisecond
+	t.Cleanup(func() { rtcSlowRetry = prevSlow })
+	for _, state := range []string{"unavailable", "failed"} {
+		t.Run(state, func(t *testing.T) {
+			h := newRTCFakeHost(t, "/ws/screen", map[string]any{"type": "status", "bound": true, "width": 64, "height": 48})
+			h.video.FailStart = rtcAttempts + 1 // past the fast attempts
+			h.video.StartState = state
+			l := NewScreenLive(h.backend(), nil, nil)
+			defer l.Close()
+			rtcWaitFor(t, "a refused start", 5*time.Second, func() bool { return l.Link().VideoWhy != "" })
+			if why := l.Link().VideoWhy; why != state {
+				t.Fatalf("why = %q, want %q", why, state)
+			}
+			h.send(context.Background(), map[string]any{"type": "pulse", "frames": 0})
+			rtcWaitFor(t, "socket rtt", 3*time.Second, func() bool { return l.Link().SocketRTTMs > 0 })
+			rtcWaitFor(t, "video after the refusals", 30*time.Second, func() bool { return l.State().Video }, h)
+			if n := h.count("rtc_start"); n != rtcAttempts+2 {
+				t.Fatalf("%d starts, want %d", n, rtcAttempts+2)
+			}
+			if why := l.Link().VideoWhy; why != "" {
+				t.Fatalf("why = %q with video", why)
+			}
+		})
+	}
 }
 
 // Video that never plays: the watchdog stops it and the stills stay,

@@ -27,8 +27,12 @@ type RTCFakeVideo struct {
 	W, H   int
 	Colors [][3]byte
 	// NoVideo connects but never sends a frame; Fail reports the first
-	// connection failed ({type:'rtc', state:'failed'}).
+	// connection failed ({type:'rtc', state:'failed'}). FailStart answers
+	// that many rtc_starts with StartState (default "failed") before any
+	// offer: a host whose encoder or video bridge isn't there yet.
 	NoVideo, Fail bool
+	FailStart     int
+	StartState    string
 	// OnError is told what went wrong on this side.
 	OnError func(error)
 
@@ -58,6 +62,20 @@ func (v *RTCFakeVideo) Handle(msg map[string]any) bool {
 	v.mu.Unlock()
 	switch msg["type"] {
 	case "rtc_start":
+		v.mu.Lock()
+		refuse := v.FailStart > 0
+		if refuse {
+			v.FailStart--
+		}
+		state := v.StartState
+		v.mu.Unlock()
+		if refuse {
+			if state == "" {
+				state = "failed"
+			}
+			v.Send(map[string]any{"type": "rtc", "state": state})
+			return true
+		}
 		v.offer()
 	case "rtc_answer":
 		if sdp, _ := msg["sdp"].(string); pc != nil {

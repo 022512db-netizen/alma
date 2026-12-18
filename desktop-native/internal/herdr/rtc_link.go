@@ -21,7 +21,11 @@ var (
 	rtcScreenWatchdog = 10 * time.Second
 	rtcHealthyReset   = 10 * time.Second
 	rtcRetryUnit      = 4 * time.Second
-	rtcSupportedF     = RTCVideoSupported
+	// rtcSlowRetry: a screen whose video failed every attempt asks again
+	// this often, so a host whose encoder or bridge came up later (or a
+	// network that came back) gets video without reopening the screen.
+	rtcSlowRetry  = 30 * time.Second
+	rtcSupportedF = RTCVideoSupported
 )
 
 type rtcLink struct {
@@ -35,16 +39,16 @@ type rtcLink struct {
 	// frame is told of each new frame while video shows.
 	frame func()
 
-	mu         sync.Mutex
-	peer       *rtcPeer
-	frames     *rtcFrames
-	video      bool
-	attempts   int
-	inputSeq   uint64
-	watchdog   *time.Timer
-	healthyTm  *time.Timer
-	timers     map[*time.Timer]struct{}
-	closed     bool
+	mu        sync.Mutex
+	peer      *rtcPeer
+	frames    *rtcFrames
+	video     bool
+	attempts  int
+	inputSeq  uint64
+	watchdog  *time.Timer
+	healthyTm *time.Timer
+	timers    map[*time.Timer]struct{}
+	closed    bool
 	// quality is the viewer's preset, sent with each rtc_start (nil: the
 	// host's default).
 	quality map[string]any
@@ -55,7 +59,24 @@ type rtcLink struct {
 	// hevc asks a host for HEVC 4:4:4 where this Mac plays it (a remote
 	// screen; a simulator's host has no such encoder).
 	hevc bool
+	// retrying: a retry timer is armed.
+	retrying bool
+	// why is the reason the last attempt gave no video (RTCWhy*), "" while
+	// video plays or before any attempt.
+	why string
+	// path and rttMs are the host's last rtc_stats: the ICE pair's road
+	// ("host", "srflx", "relay"…) and its round trip.
+	path  string
+	rttMs int
 }
+
+// Why video isn't showing (rtcLink.why).
+const (
+	RTCWhyNoDecoder   = "noDecoder"   // this computer can't decode it
+	RTCWhyUnavailable = "unavailable" // the host has no video encoder or bridge
+	RTCWhyFailed      = "failed"      // the host's video failed to start or connect
+	RTCWhyNoFrames    = "noFrames"    // it connected but no picture came
+)
 
 func newRTCLink(sock *liveSocket, sim bool, live func() bool, changed, frame func()) *rtcLink {
 	return &rtcLink{sock: sock, sim: sim, live: live, changed: changed, frame: frame, timers: map[*time.Timer]struct{}{}}
@@ -127,12 +148,37 @@ func (k *rtcLink) sendStart() {
 	}
 }
 
+// Why is the reason video isn't showing (RTCWhy*), "" when it is or
+// nothing has been tried; Link is the video's road and round trip as the
+// host last said.
+func (k *rtcLink) Why() string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.video {
+		return ""
+	}
+	return k.why
+}
+
+func (k *rtcLink) Link() (path string, rttMs int) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if !k.video {
+		return "", 0
+	}
+	return k.path, k.rttMs
+}
+
 // started: the screen went live; ask for video when there is none.
 func (k *rtcLink) started() {
+	sup := rtcSupportedF()
 	k.mu.Lock()
-	ok := !k.closed && k.peer == nil && k.attempts < rtcAttempts && rtcSupportedF()
+	ok := !k.closed && k.peer == nil && !k.retrying && k.attempts < rtcAttempts && sup
 	if ok {
 		k.attempts++
+	}
+	if !sup {
+		k.why = RTCWhyNoDecoder
 	}
 	k.mu.Unlock()
 	if ok {
@@ -156,13 +202,36 @@ func (k *rtcLink) receive(msg map[string]any) bool {
 		}
 	case "rtc":
 		if s, _ := msg["state"].(string); s == "failed" || s == "closed" || s == "unavailable" {
+			k.mu.Lock()
 			if msg["retry"] == true {
-				k.mu.Lock()
 				k.attempts = 0
-				k.mu.Unlock()
 			}
-			k.lostAny(s != "unavailable")
+			if s != "closed" {
+				k.why = RTCWhyFailed
+				if s == "unavailable" {
+					k.why = RTCWhyUnavailable
+				}
+			}
+			p := k.peer
+			k.mu.Unlock()
+			if p != nil {
+				// "unavailable" is retried too, slowly once the attempts
+				// are spent: a Windows host's encoder or video bridge may
+				// come up after the screen did.
+				k.lost(p, s != "closed")
+			} else if s != "closed" {
+				// Refused before any offer (no encoder yet, the bridge
+				// failed to make the session): before, nothing asked
+				// again and the screen kept to stills for good.
+				k.changed()
+				k.retry()
+			}
 		}
+	case "rtc_stats":
+		k.mu.Lock()
+		k.path, _ = msg["path"].(string)
+		k.rttMs = int(num(msg["rttMs"]))
+		k.mu.Unlock()
 	default:
 		return false
 	}
@@ -225,6 +294,9 @@ func (k *rtcLink) answer(sdp string, servers any, motion bool) {
 		wait = rtcScreenWatchdog
 	}
 	k.watchdog = time.AfterFunc(wait, func() {
+		k.mu.Lock()
+		k.why = RTCWhyNoFrames
+		k.mu.Unlock()
 		if p.isHEVC() {
 			// H.265 that never played: H.264 from now on, at once.
 			rtcHEVCBroken.Store(true)
@@ -249,6 +321,7 @@ func (k *rtcLink) playing(p *rtcPeer) {
 		k.watchdog = nil
 	}
 	k.video = true
+	k.why = ""
 	if k.healthyTm != nil {
 		k.healthyTm.Stop()
 	}
@@ -294,16 +367,31 @@ func (k *rtcLink) lost(p *rtcPeer, retry bool) {
 func (k *rtcLink) retry() {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.closed || k.attempts >= rtcAttempts {
+	if k.closed || k.retrying {
 		return
 	}
+	wait := rtcRetryUnit * time.Duration(max(k.attempts, 1))
+	if k.attempts >= rtcAttempts {
+		if k.sim {
+			return
+		}
+		wait = rtcSlowRetry
+	}
+	k.retrying = true
 	var t *time.Timer
-	t = time.AfterFunc(rtcRetryUnit*time.Duration(k.attempts), func() {
+	t = time.AfterFunc(wait, func() {
 		k.mu.Lock()
 		delete(k.timers, t)
-		ok := !k.closed && k.peer == nil && k.attempts < rtcAttempts
+		k.retrying = false
+		ok := !k.closed && k.peer == nil && (k.attempts < rtcAttempts || !k.sim)
 		k.mu.Unlock()
-		if !ok || !k.live() {
+		if !ok {
+			return
+		}
+		if !k.live() {
+			if !k.sim {
+				k.retry()
+			}
 			return
 		}
 		k.mu.Lock()
@@ -347,7 +435,24 @@ func (k *rtcLink) dropped() {
 	k.stop(false)
 	k.mu.Lock()
 	k.attempts = 0
+	// A pending (maybe slow) retry would hold off the fresh socket's start.
+	for t := range k.timers {
+		t.Stop()
+	}
+	k.timers = map[*time.Timer]struct{}{}
+	k.retrying = false
 	k.mu.Unlock()
+}
+
+// ping sends an input_ping over the socket (not the data channel: it times
+// the socket's road, the one the stills take) and returns its seq.
+func (k *rtcLink) ping() uint64 {
+	k.mu.Lock()
+	k.inputSeq++
+	seq := k.inputSeq
+	k.mu.Unlock()
+	k.sock.send(map[string]any{"type": "input_ping", "seq": seq})
+	return seq
 }
 
 // input sends msg over the data channel when it is open, else the socket.

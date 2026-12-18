@@ -405,6 +405,11 @@ type ScreenLive struct {
 	moused bool
 	// modesKey: the display and size the resolutions were last asked for.
 	modesKey string
+	// pingSeq/pingAt: the input_ping waiting for its input_ack; rttMs the
+	// socket's last round trip (0: not measured yet).
+	pingSeq uint64
+	pingAt  time.Time
+	rttMs   int
 	// Video freeze tracking via server {type:"pulse"} messages.
 	lastHostFrames  int
 	lastDecodedAt   time.Time
@@ -489,6 +494,7 @@ func (l *ScreenLive) dropped() bool {
 	l.mu.Lock()
 	l.moused = false
 	l.modesKey = ""
+	l.pingSeq = 0
 	l.lastHostFrames = 0
 	l.videoStallSince = time.Time{}
 	l.mu.Unlock()
@@ -578,7 +584,15 @@ func (l *ScreenLive) receive(msg map[string]any) {
 			l.sock.send(map[string]any{"type": "frame_ack", "frame": seq})
 		}
 	case "pulse":
+		l.pingNow()
 		l.onPulse(msg)
+	case "input_ack":
+		l.mu.Lock()
+		if seq := uint64(num(msg["seq"])); seq != 0 && seq == l.pingSeq {
+			l.rttMs = max(1, int(time.Since(l.pingAt).Round(time.Millisecond)/time.Millisecond))
+			l.pingSeq = 0
+		}
+		l.mu.Unlock()
 	case "error":
 		if s, ok := msg["message"].(string); ok {
 			l.set(func(st *ScreenLiveState) { st.Error = s })
@@ -681,6 +695,46 @@ func (l *ScreenLive) receiveBinary(data []byte) {
 	if seq > 0 && l.sock != nil {
 		l.sock.send(map[string]any{"type": "frame_ack", "frame": seq})
 	}
+}
+
+// pingNow times the socket once a pulse (a second) when no ping is out,
+// or the one out is lost (5 s).
+func (l *ScreenLive) pingNow() {
+	l.mu.Lock()
+	due := l.pingSeq == 0 || time.Since(l.pingAt) > 5*time.Second
+	if due {
+		l.pingSeq, l.pingAt = 0, time.Now()
+	}
+	l.mu.Unlock()
+	if !due {
+		return
+	}
+	seq := l.rtc.ping()
+	l.mu.Lock()
+	l.pingSeq = seq
+	l.mu.Unlock()
+}
+
+// ScreenLink is how the picture travels, for the stats line.
+type ScreenLink struct {
+	// SocketRTTMs: the screen socket's round trip (the stills' road), 0
+	// until measured.
+	SocketRTTMs int
+	// VideoWhy: why video isn't showing (RTCWhy*), "" when it is.
+	VideoWhy string
+	// VideoPath and VideoRTTMs: the video's ICE road ("host", "srflx",
+	// "relay"…) and round trip, as the host last said.
+	VideoPath  string
+	VideoRTTMs int
+}
+
+// Link is how the picture travels now.
+func (l *ScreenLive) Link() ScreenLink {
+	l.mu.Lock()
+	rtt := l.rttMs
+	l.mu.Unlock()
+	path, vrtt := l.rtc.Link()
+	return ScreenLink{SocketRTTMs: rtt, VideoWhy: l.rtc.Why(), VideoPath: path, VideoRTTMs: vrtt}
 }
 
 func (l *ScreenLive) onPulse(msg map[string]any) {

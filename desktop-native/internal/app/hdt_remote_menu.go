@@ -115,12 +115,75 @@ func (s *hdtRemoteStats) frame(seq uint64, now time.Time) {
 	}
 }
 
-// hdtRemoteStatsText is the numbers: what shows, its size and rate.
-func hdtRemoteStatsText(st *hdtRemoteState, ls herdr.ScreenLiveState) string {
+// hdtRemoteStatsText is the numbers: what shows, its size and rate, and
+// how it travels: the road (the computer's route for stills, the video's
+// ICE pair for video) and its round trip, and why video isn't on while
+// stills show (Discord: xiaoyumuxi — "截图 · 800×450" alone said nothing
+// about a relay, a slow link or a video that never started).
+func hdtRemoteStatsText(st *hdtRemoteState, ls herdr.ScreenLiveState, route string) string {
+	link := st.live.Link()
+	var parts []string
 	if !ls.Video {
-		return fmt.Sprintf("%s · %.0f×%.0f", i18n.T("herdr.remoteScreen.stills", "Snapshots"), st.imgW, st.imgH)
+		parts = append(parts, i18n.T("herdr.remoteScreen.stills", "Snapshots"), fmt.Sprintf("%.0f×%.0f", st.imgW, st.imgH))
+		if st.stats.fps > 0 {
+			parts = append(parts, fmt.Sprintf("%d fps", st.stats.fps))
+		}
+		if route != "" {
+			parts = append(parts, route)
+		}
+		if link.SocketRTTMs > 0 {
+			parts = append(parts, fmt.Sprintf("%d ms", link.SocketRTTMs))
+		}
+		if why := hdtNoVideoText(link.VideoWhy); why != "" {
+			parts = append(parts, why)
+		}
+		return strings.Join(parts, " · ")
 	}
-	return fmt.Sprintf("%.0f×%.0f · %d fps · %s", st.imgW, st.imgH, st.stats.fps, hdtQualityDetail(*hdtRemoteQuality(st.quality)))
+	parts = append(parts, fmt.Sprintf("%.0f×%.0f", st.imgW, st.imgH), fmt.Sprintf("%d fps", st.stats.fps), hdtQualityDetail(*hdtRemoteQuality(st.quality)))
+	if path := hdtVideoPathText(link.VideoPath); path != "" {
+		parts = append(parts, path)
+	} else if route != "" {
+		parts = append(parts, route)
+	}
+	rtt := link.VideoRTTMs
+	if rtt <= 0 {
+		rtt = link.SocketRTTMs
+	}
+	if rtt > 0 {
+		parts = append(parts, fmt.Sprintf("%d ms", rtt))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// hdtNoVideoText says why stills show instead of video ("" when nothing
+// failed).
+func hdtNoVideoText(why string) string {
+	switch why {
+	case herdr.RTCWhyNoDecoder:
+		return i18n.T("herdr.remoteScreen.noVideo_noDecoder", "no video decoder here")
+	case herdr.RTCWhyUnavailable:
+		return i18n.T("herdr.remoteScreen.noVideo_unavailable", "no video there yet, retrying")
+	case herdr.RTCWhyFailed:
+		return i18n.T("herdr.remoteScreen.noVideo_failed", "video failed, retrying")
+	case herdr.RTCWhyNoFrames:
+		return i18n.T("herdr.remoteScreen.noVideo_noFrames", "video sent no picture, retrying")
+	}
+	return ""
+}
+
+// hdtVideoPathText names the video's ICE road (rtc_stats path, e.g.
+// "host->host", "srflx->prflx", "relay->host"): relay wins, then the
+// internet, else the local network.
+func hdtVideoPathText(path string) string {
+	switch {
+	case path == "" || strings.Contains(path, "?"):
+		return ""
+	case strings.Contains(path, "relay"):
+		return i18n.T("herdr.remoteScreen.pathRelay", "relay")
+	case strings.Contains(path, "srflx") || strings.Contains(path, "prflx"):
+		return i18n.T("herdr.remoteScreen.pathDirect", "direct")
+	}
+	return i18n.T("herdr.remoteScreen.pathLocal", "LAN")
 }
 
 // hdtRemoteMenuButton is the header's "…": the options above.
