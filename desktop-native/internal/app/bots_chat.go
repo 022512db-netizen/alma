@@ -386,6 +386,20 @@ func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
 			if row.Clicked() {
 				a.openBotDM(bot.ID)
 			}
+			row.ContextMenu(func(m *ui.Menu) {
+				if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Chosen() {
+					a.openBotDM(bot.ID)
+				}
+				if m.Item(T("settings.bots.editBotMenu", "Edit Bot…")).Chosen() {
+					a.botsOpenEditor(bot.ID)
+				}
+				if !bot.IsDefault {
+					m.Separator()
+					if m.Item(T("settings.bots.deleteBotMenu", "Delete Bot…")).Chosen() {
+						a.bots.del.ask(bot)
+					}
+				}
+			})
 			row.Children(func() {
 				speaking := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.generating[*bot.DmThreadID]
 				botAvatar(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 18, speaking)
@@ -415,5 +429,35 @@ func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
 				ui.Text(c, fmt.Sprintf("%d", len(room.Members))).FontSize(10).TextColor(p.MutedForeground).Shrink(0)
 			})
 		}
+	})
+}
+
+// botsOpenEditor opens Settings → Bots with botID's editor showing.
+func (a *App) botsOpenEditor(botID string) {
+	st := pageState[botsSettingsState](&a.sw, "bots")
+	st.selectedBotID, st.loadedBotID = botID, ""
+	a.showSettings("bots", "")
+}
+
+// botsSidebarDeleteDialog is the sidebar's "Delete {{bot}}?" alert.
+func (a *App) botsSidebarDeleteDialog(c *ui.Context, p *theme.Palette) {
+	a.botDeleteDialog(c, p, "sb-bot-del", &a.bots.del, func(id string) {
+		client := a.client
+		if client == nil {
+			return
+		}
+		go func() {
+			err := client.DeleteBot(a.ctx, id)
+			a.update(func() {
+				if err != nil {
+					a.showError(err.Error())
+					return
+				}
+				a.botsRefresh()
+				if st, ok := a.sw.pages["bots"].(*botsSettingsState); ok {
+					st.stale = true
+				}
+			})
+		}()
 	})
 }

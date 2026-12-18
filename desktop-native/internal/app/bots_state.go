@@ -30,6 +30,9 @@ type botsState struct {
 	sidebarTouched    bool
 	goalCollapsed     map[string]bool
 	roomMemberAddOpen string
+
+	// del is the sidebar rows' "Delete Bot…" confirmation (sbConfirms).
+	del botDeleteConfirm
 }
 
 func (a *App) botsEnsureMaps() {

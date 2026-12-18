@@ -7,6 +7,16 @@ import XCTest
 final class BotsTests: XCTestCase {
     private func json(_ s: String) -> JSONValue { JSONValue.parse(s)! }
 
+    /// The list's swipe and context menu and the bot's page ask the same
+    /// question before deleting (X: @AXmake110).
+    func testDeleteBotConfirmationNamesTheBot() {
+        // In whatever language the simulator runs: the name filled in.
+        let title = botDeleteTitle("Writer")
+        XCTAssertTrue(title.contains("“Writer”"), title)
+        XCTAssertFalse(title.contains("%@"), title)
+        XCTAssertFalse(botDeleteMessage.isEmpty)
+    }
+
     func testDecodesBotProposalWithNestedInputAndTemplateDescription() {
         let proposal = BotProposal(json(#"""
         {

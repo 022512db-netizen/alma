@@ -867,9 +867,27 @@ private fun BotsDirectoryRoot(
     val nav = LocalNav.current
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<BotProfile?>(null) }
 
     LaunchedEffect(app.api) {
         app.bots.refresh(app.api)
+    }
+
+    fun deleteBot(bot: BotProfile) {
+        val api = app.api ?: return
+        if (bot.isDefault) return
+        busy = true
+        errorText = null
+        scope.launch {
+            try {
+                api.deleteBot(bot.id)
+                app.bots.refresh(api)
+            } catch (e: Throwable) {
+                errorText = e.message
+            } finally {
+                busy = false
+            }
+        }
     }
 
     fun openDM(bot: BotProfile) {
@@ -964,52 +982,13 @@ private fun BotsDirectoryRoot(
                 footer = "Each bot has its own SOUL, isolated memory, and 1:1 chat. Bots can also join collaborative rooms and group chats.",
             ) {
                 app.bots.bots.forEach { bot ->
-                    IosRow(
-                        onClick = { onPush(BotsNavPage.BOT_PREFIX + bot.id) },
-                        separator = true,
-                    ) {
-                        BotAvatarCircle(avatar = bot.avatar, colorHex = bot.color, size = 32.dp, seed = bot.slug)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                T(bot.name, IosFont.body.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
-                                if (bot.isDefault) {
-                                    T(
-                                        "Default",
-                                        IosFont.caption2.copy(fontWeight = FontWeight.SemiBold),
-                                        Theme.accent,
-                                        Modifier.clip(CircleShape).background(Theme.accent.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 1.dp),
-                                        maxLines = 1,
-                                    )
-                                }
-                                if (!bot.enabled) {
-                                    T("Off", IosFont.caption2, Sys.secondaryLabel, maxLines = 1)
-                                }
-                            }
-                            T(
-                                if (bot.description.isEmpty()) "@${bot.slug}" else "@${bot.slug} · ${bot.description}",
-                                IosFont.caption,
-                                Sys.secondaryLabel,
-                                maxLines = 1,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(Theme.accent.copy(alpha = 0.12f))
-                                .clickable(enabled = !busy && bot.enabled) {
-                                    Haptics.selection()
-                                    openDM(bot)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Sym("bubble.left.fill", 13.dp, Theme.accent)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Disclosure()
-                    }
+                    BotDirectoryRow(
+                        bot = bot,
+                        busy = busy,
+                        onOpen = { onPush(BotsNavPage.BOT_PREFIX + bot.id) },
+                        onOpenDM = { openDM(bot) },
+                        onDelete = { pendingDelete = bot },
+                    )
                 }
                 IosRow(onClick = { onPush(BotsNavPage.NEW_BOT) }, separator = false) {
                     Sym("plus", 16.dp, Theme.accent)
@@ -1078,6 +1057,126 @@ private fun BotsDirectoryRoot(
                 if (onDismiss != null) NavTextButton("Done") { onDismiss() }
             },
         )
+    }
+
+    pendingDelete?.let { bot ->
+        BotDeleteConfirmation(bot, onDelete = { deleteBot(bot) }, onDismiss = { pendingDelete = null })
+    }
+}
+
+/** Every "Delete Bot" asks first: the list's swipe and menu, and the bot's own page. */
+@Composable
+private fun BotDeleteConfirmation(bot: BotProfile, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    IosConfirmationDialog(
+        title = "Delete “${bot.name}”?",
+        message = BOT_DELETE_MESSAGE,
+        buttons = listOf(
+            AlertButton("Cancel", AlertButton.Role.Cancel),
+            AlertButton("Delete Bot", AlertButton.Role.Destructive) { onDelete() },
+        ),
+        onDismiss = onDismiss,
+    )
+}
+
+internal const val BOT_DELETE_MESSAGE = "It leaves its rooms and group chats. Its 1:1 chat stays in your threads."
+
+/**
+ * A bot in the directory: tap opens it; a non-default bot also swipes to
+ * Delete, and a long press opens its menu (Open 1:1 Chat, Delete Bot). Both
+ * deletes ask first.
+ */
+@Composable
+private fun BotDirectoryRow(
+    bot: BotProfile,
+    busy: Boolean,
+    onOpen: () -> Unit,
+    onOpenDM: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
+    Box(Modifier.contextMenuAnchor(anchor)) {
+        SwipeRow(
+            trailing = if (bot.isDefault) emptyList() else listOf(
+                SwipeAction("Delete", "trash", Sys.red) { Haptics.impact(Haptics.Impact.Medium); onDelete() },
+            ),
+            // A bot is deleted by tapping Delete, never by the swipe alone.
+            fullSwipe = false,
+        ) {
+            BotDirectoryRowContent(
+                bot, busy,
+                Modifier.background(LocalSectionFill.current ?: Theme.Surface.cell),
+                onOpen, onOpenDM,
+                onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true },
+                separator = true,
+            )
+        }
+        IosContextMenu(menu, { menu = false }, listOfNotNull(
+            MenuItem("Open 1:1 Chat", "bubble.left", enabled = !busy && bot.enabled) { onOpenDM() },
+            if (!bot.isDefault) MenuItem("Delete Bot", "trash", destructive = true) { onDelete() } else null,
+        ), anchor, previewBackground = LocalSectionFill.current ?: Theme.Surface.cell) {
+            BotDirectoryRowContent(bot, busy, Modifier, onOpen = {}, onOpenDM = {}, onLongClick = null, separator = false)
+        }
+    }
+}
+
+@Composable
+private fun BotDirectoryRowContent(
+    bot: BotProfile,
+    busy: Boolean,
+    modifier: Modifier,
+    onOpen: () -> Unit,
+    onOpenDM: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    separator: Boolean,
+) {
+    IosRow(
+        modifier,
+        onClick = onOpen,
+        onLongClick = onLongClick,
+        separator = separator,
+    ) {
+        BotAvatarCircle(avatar = bot.avatar, colorHex = bot.color, size = 32.dp, seed = bot.slug)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                T(bot.name, IosFont.body.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+                if (bot.isDefault) {
+                    T(
+                        "Default",
+                        IosFont.caption2.copy(fontWeight = FontWeight.SemiBold),
+                        Theme.accent,
+                        Modifier.clip(CircleShape).background(Theme.accent.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 1.dp),
+                        maxLines = 1,
+                    )
+                }
+                if (!bot.enabled) {
+                    T("Off", IosFont.caption2, Sys.secondaryLabel, maxLines = 1)
+                }
+            }
+            T(
+                if (bot.description.isEmpty()) "@${bot.slug}" else "@${bot.slug} · ${bot.description}",
+                IosFont.caption,
+                Sys.secondaryLabel,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(Theme.accent.copy(alpha = 0.12f))
+                .clickable(enabled = !busy && bot.enabled) {
+                    Haptics.selection()
+                    onOpenDM()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Sym("bubble.left.fill", 13.dp, Theme.accent)
+        }
+        Spacer(Modifier.width(6.dp))
+        Disclosure()
     }
 }
 
@@ -1310,29 +1409,24 @@ private fun BotDetailPage(
     }
 
     if (confirmDelete) {
-        IosConfirmationDialog(
-            title = "Delete ${bot.name}?",
-            message = "The bot profile and group memberships will be removed.",
-            buttons = listOf(
-                AlertButton("Cancel", AlertButton.Role.Cancel),
-                AlertButton("Delete Bot", AlertButton.Role.Destructive) {
-                    val api = app.api ?: return@AlertButton
-                    busy = true
-                    scope.launch {
-                        try {
-                            api.deleteBot(bot.id)
-                            app.bots.refresh(api)
-                            onBack()
-                        } catch (e: Throwable) {
-                            errorText = e.message
-                        } finally {
-                            busy = false
-                        }
-                    }
-                },
-            ),
-            onDismiss = { confirmDelete = false },
-        )
+        BotDeleteConfirmation(bot, onDelete = {
+            val api = app.api ?: return@BotDeleteConfirmation
+            busy = true
+            scope.launch {
+                try {
+                    api.deleteBot(bot.id)
+                } catch (e: Throwable) {
+                    errorText = e.message
+                    busy = false
+                    return@launch
+                }
+                // Leave the page first: the refresh drops the bot, and the
+                // router shows nothing in its place, which would cancel this
+                // scope before onBack ran and strand an empty page.
+                onBack()
+                app.scope.launch { app.bots.refresh(api) }
+            }
+        }, onDismiss = { confirmDelete = false })
     }
 }
 

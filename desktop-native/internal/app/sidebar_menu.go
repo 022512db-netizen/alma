@@ -607,6 +607,7 @@ func (a *App) sbSummarize(ids []string) {
 func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
 	a.sbGroupMenuView(c, p)
 	a.sbGroupDialog(c, p)
+	a.botsSidebarDeleteDialog(c, p)
 	s := &a.sb
 	if s.delID != "" {
 		s.delShown = s.delID

@@ -35,6 +35,8 @@ struct RootView: View {
                 DevModelsSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "historyswipe" {
                 DevHistorySwipeSurface()
+            } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "bots" {
+                DevBotsSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" {
                 SettingsView()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "appearance" {

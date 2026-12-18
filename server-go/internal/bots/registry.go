@@ -1001,7 +1001,33 @@ func (r *Registry) DeleteBot(ctx context.Context, idOrSlug string) error {
 	if bot.IsDefault || bot.ID == DefaultBotID {
 		return berr(400, "The default Alma bot cannot be deleted")
 	}
-	if _, err := db.ExecContext(ctx, `DELETE FROM bots WHERE id = ?`, bot.ID); err != nil {
+	// The connection runs without PRAGMA foreign_keys, so the schema's
+	// ON DELETE CASCADE / SET NULL never fire: clear the bot's room seats
+	// and group memberships here, and hand a room it led to its next member
+	// (as RemoveRoomMember does), or rooms keep a ghost member and lead.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`UPDATE bot_rooms SET lead_bot_id = (
+			SELECT m.bot_id FROM bot_room_members m
+			WHERE m.room_thread_id = bot_rooms.thread_id AND m.bot_id != ?
+			ORDER BY m.joined_at ASC LIMIT 1
+		), updated_at = ? WHERE lead_bot_id = ?`, []any{bot.ID, nowISO(), bot.ID}},
+		{`DELETE FROM bot_room_members WHERE bot_id = ?`, []any{bot.ID}},
+		{`DELETE FROM bot_group_memberships WHERE bot_id = ?`, []any{bot.ID}},
+		{`DELETE FROM bots WHERE id = ?`, []any{bot.ID}},
+	} {
+		if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	r.emitChange()

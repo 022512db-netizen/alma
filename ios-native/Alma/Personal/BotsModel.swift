@@ -25,6 +25,18 @@ final class BotsModel {
         proposals.filter { $0.status == "pending" }
     }
 
+    #if DEBUG
+    /// Bots with no Mac behind them (ALMA_DEV_SCREEN=bots); a delete
+    /// drops the row here instead of asking the server.
+    private(set) var devSeeded = false
+    func devSeed(_ bots: [BotProfile]) {
+        self.bots = bots
+        devSeeded = true
+        loaded = true
+    }
+    func devDelete(_ id: String) { bots.removeAll { $0.id == id } }
+    #endif
+
     func room(for threadId: String) -> BotRoom? {
         rooms.first { $0.threadId == threadId }
     }

@@ -55,6 +55,9 @@ type botsSettingsState struct {
 	roomMaxTurns string
 	roomBudget   string
 	roomMembers  map[string]bool
+
+	// "Delete Bot…" confirmation
+	del botDeleteConfirm
 }
 
 func (st *botsSettingsState) ensureDefaults() {
@@ -264,7 +267,31 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 							st.selectedBotID = bid
 							st.loadedBotID = ""
 						}
+						// Delete sits on the row itself: the editor below opens on
+						// the default bot, which can't be deleted, so a Delete
+						// only there went unseen (X: @AXmake110).
+						if !b.IsDefault {
+							if d6SmButton(c.Key("bot-del-"+bid), p, btnOutline, T("settings.bots.delete", "Delete"), st.busy).Clicked() {
+								st.del.ask(b)
+							}
+						}
 					})
+				})
+				row.ContextMenu(func(m *ui.Menu) {
+					bid := b.ID
+					if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Disabled(!b.Enabled).Chosen() {
+						a.openBotDM(bid)
+					}
+					if m.Item(T("settings.bots.edit", "Edit")).Chosen() {
+						st.selectedBotID = bid
+						st.loadedBotID = ""
+					}
+					if !b.IsDefault {
+						m.Separator()
+						if m.Item(T("settings.bots.deleteBotMenu", "Delete Bot…")).Disabled(st.busy).Chosen() {
+							st.del.ask(b)
+						}
+					}
 				})
 			})
 
@@ -332,7 +359,7 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 						}
 						if !selBot.IsDefault {
 							if d6SmButton(c.Key("ed-del"), p, btnOutline, T("settings.bots.deleteBot", "Delete Bot"), st.busy).Clicked() {
-								a.botsDelete(st, selBot.ID)
+								st.del.ask(*selBot)
 							}
 						}
 					})
@@ -393,7 +420,42 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 
 		// Card 4: Collaborative Bot Rooms
 		a.botsRoomsCard(c, p, st)
+
+		a.botDeleteDialog(c, p, "bots-del", &st.del, func(id string) { a.botsDelete(st, id) })
 	})
+}
+
+// botDeleteConfirm is one window's "Delete {{bot}}?" alert: the editor's
+// Delete Bot button and the bot rows' Delete and context menus ask it.
+type botDeleteConfirm struct {
+	id   string // the bot asked about; "" once answered
+	name string // kept for the title while the alert fades out
+	pres presence
+}
+
+func (d *botDeleteConfirm) ask(b api.BotProfile) {
+	if b.IsDefault || b.ID == "" {
+		return
+	}
+	d.id, d.name = b.ID, b.Name
+}
+
+// botDeleteDialog draws d's alert; Delete runs del with the bot's id.
+func (a *App) botDeleteDialog(c *ui.Context, p *theme.Palette, key string, d *botDeleteConfirm, del func(id string)) {
+	T := i18n.T
+	g3AlertDialog(c, p, key, &d.pres, d.id != "", func() { d.id = "" },
+		T("settings.bots.deleteConfirmTitle", "Delete {{bot}}?", "bot", d.name),
+		T("settings.bots.deleteConfirmDesc", "It leaves its rooms and group chats. Its 1:1 chat stays in your threads."),
+		func() {
+			if g3AlertButton(c, p, false, T("common.cancel", "Cancel")).Clicked() {
+				d.id = ""
+			}
+			if g3AlertButton(c, p, true, T("common.delete", "Delete")).Clicked() && d.id != "" {
+				id := d.id
+				d.id = ""
+				del(id)
+			}
+		})
 }
 
 func (a *App) botsGroupSection(c *ui.Context, p *theme.Palette, st *botsSettingsState, bot *api.BotProfile) {

@@ -9,6 +9,14 @@ private func botTr(_ key: String) -> String {
     String(localized: String.LocalizationValue(key))
 }
 
+/// The title and message of every "Delete Bot" confirmation: the bot list's
+/// swipe and context menu, and the bot's own page.
+func botDeleteTitle(_ name: String) -> String {
+    String(format: botTr("Delete “%@”?"), name)
+}
+
+var botDeleteMessage: String { botTr("It leaves its rooms and group chats. Its 1:1 chat stays in your threads.") }
+
 private func botPlatformLabel(_ platform: String) -> String {
     switch platform {
     case "telegram": "Telegram"
@@ -790,6 +798,7 @@ struct BotsDirectoryView: View {
     @State private var showNewRoom = false
     @State private var busy = false
     @State private var errorText: String?
+    @State private var pendingDelete: BotProfile?
 
     var body: some View {
         List {
@@ -878,6 +887,26 @@ struct BotsDirectoryView: View {
                         .disabled(busy || !bot.enabled)
                         .accessibilityLabel("Chat with \(bot.name)")
                     }
+                    .swipeActions {
+                        if !bot.isDefault {
+                            Button("Delete", role: .destructive) { pendingDelete = bot }
+                        }
+                    }
+                    .contextMenu {
+                        Button {
+                            openDM(bot)
+                        } label: {
+                            Label("Open 1:1 Chat", systemImage: "bubble.left")
+                        }
+                        .disabled(busy || !bot.enabled)
+                        if !bot.isDefault {
+                            Button(role: .destructive) {
+                                pendingDelete = bot
+                            } label: {
+                                Label("Delete Bot", systemImage: "trash")
+                            }
+                        }
+                    }
                 }
                 Button {
                     showNewBot = true
@@ -951,6 +980,16 @@ struct BotsDirectoryView: View {
         .sheet(isPresented: $showNewBot) {
             CreateBotSheet()
         }
+        .confirmationDialog(
+            pendingDelete.map { botDeleteTitle($0.name) } ?? "",
+            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingDelete
+        ) { bot in
+            Button("Delete Bot", role: .destructive) { deleteBot(bot) }
+        } message: { _ in
+            Text(botDeleteMessage)
+        }
         .sheet(isPresented: $showNewRoom) {
             CreateRoomSheet(onCreated: { tid in
                 openThread(tid)
@@ -992,6 +1031,24 @@ struct BotsDirectoryView: View {
             defer { busy = false }
             do {
                 try await api.decideBotProposal(id, approve: approve)
+                await app.bots.refresh(api)
+            } catch {
+                errorText = error.localizedDescription
+            }
+        }
+    }
+
+    private func deleteBot(_ bot: BotProfile) {
+        #if DEBUG
+        if app.api == nil, app.bots.devSeeded { return app.bots.devDelete(bot.id) }
+        #endif
+        guard let api = app.api, !bot.isDefault else { return }
+        busy = true
+        errorText = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await api.deleteBot(bot.id)
                 await app.bots.refresh(api)
             } catch {
                 errorText = error.localizedDescription
@@ -1143,10 +1200,10 @@ struct BotDetailView: View {
         .sheet(isPresented: $showJoinGroup) {
             JoinGroupSheet(bot: bot, onJoined: { Task { await loadDetail() } })
         }
-        .confirmationDialog("Delete \(bot.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog(botDeleteTitle(bot.name), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete Bot", role: .destructive) { deleteBot() }
         } message: {
-            Text("The bot profile and memberships will be removed.")
+            Text(botDeleteMessage)
         }
     }
 
