@@ -127,11 +127,18 @@ func (r *Runner) runRetry(p *nodebridge.TurnPrepareResponse, st nodebridge.TurnR
 		}
 		resp, err := r.turnRetry(ctx, push, rt, req)
 		if err != nil {
-			// Node stops the turn when no call comes (its retry hold).
 			log.Printf("[turns] thread %s: retry %s %s failed: %v", threadID, fr.RetryID, op, err)
 			return nil, false
 		}
 		return resp, true
+	}
+	// A reset Node refused or never answered left the turn held: Node
+	// would stop it only after its retry hold (two minutes), the thread
+	// showing as generating all that time (Discord: jujuxia). Give up at
+	// once instead, so the turn ends with its error.
+	giveUpAfter := func(op string) {
+		log.Printf("[turns] thread %s: retry %s giving up after its %s failed", threadID, fr.RetryID, op)
+		call(nodebridge.RetryOpGiveUp)
 	}
 	var wait time.Duration
 	var attempt, maxAttempts int
@@ -158,7 +165,11 @@ func (r *Runner) runRetry(p *nodebridge.TurnPrepareResponse, st nodebridge.TurnR
 		delay := retryDelayMs(st, fr.RetryAfterMs)
 		// The reset first: a stop from here on finds the retry's controller.
 		resp, ok := call(nodebridge.RetryOpReset)
-		if !ok || resp.Stopped {
+		if !ok {
+			giveUpAfter(nodebridge.RetryOpReset)
+			return
+		}
+		if resp.Stopped {
 			return
 		}
 		suffix := ""

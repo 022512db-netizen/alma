@@ -2,6 +2,7 @@ package turns
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -14,10 +15,16 @@ type retryBridge struct {
 	Bridge
 	calls []nodebridge.TurnRetryRequest
 	reply func(op string) *nodebridge.TurnRetryResponse
+	fail  func(op string) error
 }
 
 func (b *retryBridge) TurnRetry(_ context.Context, req nodebridge.TurnRetryRequest) (*nodebridge.TurnRetryResponse, error) {
 	b.calls = append(b.calls, req)
+	if b.fail != nil {
+		if err := b.fail(req.Op); err != nil {
+			return nil, err
+		}
+	}
 	if b.reply != nil {
 		if r := b.reply(req.Op); r != nil {
 			return r, nil
@@ -146,6 +153,21 @@ func TestRunRetrySteps(t *testing.T) {
 		r := &Runner{Bridge: b}
 		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryRetryable, RetryID: "r1"}, false, nil, false)
 		if got := b.ops(); len(got) != 1 {
+			t.Fatalf("ops %v", got)
+		}
+	})
+	t.Run("retryable reset failed", func(t *testing.T) {
+		// A reset Node refused: the turn gives up now, not after Node's
+		// two-minute retry hold with the thread still generating.
+		b := &retryBridge{fail: func(op string) error {
+			if op == nodebridge.RetryOpReset {
+				return errors.New("nodebridge: turn_call retry: HTTP 400")
+			}
+			return nil
+		}}
+		r := &Runner{Bridge: b}
+		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryRetryable, RetryID: "r1"}, false, nil, false)
+		if got := b.ops(); len(got) != 2 || got[0] != nodebridge.RetryOpReset || got[1] != nodebridge.RetryOpGiveUp {
 			t.Fatalf("ops %v", got)
 		}
 	})
