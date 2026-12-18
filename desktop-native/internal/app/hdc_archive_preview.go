@@ -280,7 +280,7 @@ func (a *App) hdsArchivePreview(c *ui.Context, p *theme.Palette, sel hdsSel, arc
 	pv := a.hdsArchivePreviewSync(sel, archiveID)
 	ps := pv.ps
 
-	ui.Column(c.Key("hdc-arch-root-"+archiveID)).Grow(1).FillWidth().FillHeight().MinHeight(0).MinWidth(0).Children(func() {
+	ui.Column(c.Key("hdc-arch-root-" + archiveID)).Grow(1).FillWidth().FillHeight().MinHeight(0).MinWidth(0).Children(func() {
 		a.hdsArchivePreviewHeader(c, p, sel, pv)
 		if pv.reopenErr != "" {
 			ui.Row(c.Key("arch-reopen-err")).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(8).
@@ -442,7 +442,6 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 
 	ps.imgNow = ps.imgNow[:0]
 	ends := ux58Ends(items, false)
-	turnUsers := ux58TurnUsers(items)
 	a.hdcTurnKeys(c, ps)
 
 	chatCol := ui.Column(c.Key("hdc-arch-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
@@ -513,26 +512,29 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 								ui.Text(c, i18n.T("herdr.archive.previewEmpty", "No messages in this conversation")).FontSize(13).TextColor(p.MutedForeground).TextAlign(ui.Center)
 							})
 						}
+						turnHov := false // ux58TurnHover: the turn being built is under the pointer
 						for _, g := range groups {
 							id := g[0].ID
-							row := ui.Column(c.Key("g:" + id)).FillWidth().Gap(12)
+							row := ui.Column(c.Key("g:" + id)).FillWidth()
 							if g[0].Kind == herdr.KindUser && !g[0].Queued {
 								ps.turnIDs = append(ps.turnIDs, id)
 								ps.turnY[id] = row.Bounds().Y
 							}
-							hov := row.Hovered()
 							row.Children(func() {
-								if hdcIsStepsGroup(g) {
-									a.hdcStepsGroup(c.Key("steps"), p, ps, g, false, spans[g[0].ID])
-								} else {
-									a.hdcItemView(c.Key("item"), p, ps, &g[0], nil)
-								}
-								if e, ok := ends[id]; ok {
-									a.ux58Footer(c, p, ps, id, e, hov, nil, func() { a.hdcChangedStat(c, p, ps, id, e.files) })
-									a.hdcChangedCard(c, p, ps, id, e.files)
-								} else if it := &g[0]; !hdcIsStepsGroup(g) && it.Kind == herdr.KindAssistant && strings.TrimSpace(it.Text) != "" {
-									a.ux58AssistantActs(c, p, ps, it, turnUsers[id], hov, nil)
-								}
+								// ux58_hdc_turn_footer.go: a turn is one message, its footer showing over any part of it.
+								zone := ux58HoverZone(c).Gap(12)
+								hov := ux58TurnHover(g, zone.Hovered(), &turnHov)
+								zone.Children(func() {
+									if hdcIsStepsGroup(g) {
+										a.hdcStepsGroup(c.Key("steps"), p, ps, g, false, spans[g[0].ID])
+									} else {
+										a.hdcItemView(c.Key("item"), p, ps, &g[0], nil)
+									}
+									if e, ok := ends[id]; ok {
+										a.ux58Footer(c, p, ps, id, e, hov, nil, func() { a.hdcChangedStat(c, p, ps, id, e.files) })
+										a.hdcChangedCard(c, p, ps, id, e.files)
+									}
+								})
 							})
 						}
 					}

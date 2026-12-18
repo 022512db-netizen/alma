@@ -7,8 +7,8 @@ package app
 //   - Assistant reply footer offers Reply, Copy, Read Aloud, Live Translate,
 //     Retry (retries the turn's user message), and More menu (Copy as Markdown,
 //     Copy as Plain Text, Reply, Read Aloud, Retry, Rewind to here, Create Branch).
-//   - Intermediate assistant replies (before tool calls) have their own hover
-//     action bar.
+//   - A turn is one message: its replies before tool calls have no action
+//     bar of their own, the turn's one shows under its last reply.
 //   - User bubbles offer Time, Reply, Copy, Retry, Edit, Rewind to here, and
 //     More menu.
 
@@ -19,6 +19,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 const hdcCardAlignFixture = `{"page":{"start":0,"end":4,"items":[
@@ -75,31 +77,46 @@ func TestE2EHdcCardAlign(t *testing.T) {
 	tt.Frame()
 	e.until(t, "multi-step transcript", func() bool { return tt.HasText("Updated") && tt.HasText("Worked for 1m 00s") })
 
-	// Hover intermediate assistant message (a1) — it has its own Copy/Reply/Retry/More bar.
+	// Hover the reply before the tool call (a1): the turn is one message, so
+	// it has no Copy/Reply/Retry/More bar of its own, only the turn's (a2).
 	mid := e.find(t, "Checking the \uFFFCreset\uFFFC handler first.")
 	tt.Move(mid.X+mid.W/2, mid.Y+mid.H/2)
 	e.idle(400 * time.Millisecond)
-	copies := tt.FindAll("Copy")
-	if len(copies) < 3 {
-		t.Fatalf("want at least 3 Copy buttons (u1, intermediate a1, final a2), got %d", len(copies))
+	shot(t, tt, "hdc-card-align-mid-hover")
+	// What's the chat's, not the sidebar's (its ··· is a More too).
+	inChat := func(label string) []ui.Rect {
+		var out []ui.Rect
+		for _, r := range tt.FindAll(label) {
+			if r.X >= mid.X-40 {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	copies := inChat("Copy")
+	if len(copies) != 2 {
+		t.Fatalf("want 2 Copy buttons (u1, the turn's under a2), got %d", len(copies))
+	}
+	if copies[1].Y < mid.Y+mid.H {
+		t.Fatalf("the turn's Copy at y=%v sits above a1's end %v", copies[1].Y, mid.Y+mid.H)
 	}
 
 	// Hover final assistant reply (a2) and click its More menu → Copy as Plain Text.
 	r := e.find(t, "Worked for 1m 00s")
 	tt.Move(r.X+r.W/2, r.Y-30)
 	e.idle(400 * time.Millisecond)
-	mores := tt.FindAll("More")
-	if len(mores) < 3 {
-		t.Fatalf("want at least 3 More buttons (u1, a1, a2), got %d", len(mores))
+	mores := inChat("More")
+	if len(mores) != 2 {
+		t.Fatalf("want 2 More buttons (u1, a2), got %d", len(mores))
 	}
-	a2More := mores[2]
+	a2More := mores[1]
 	tt.ClickAt(a2More.X+a2More.W/2, a2More.Y+a2More.H/2)
 	e.idle(400 * time.Millisecond)
 	if err := tt.Click("Copy as Plain Text"); err != nil {
 		t.Fatalf("Copy as Plain Text: %v; texts: %v", err, tt.Texts())
 	}
 	e.idle(200 * time.Millisecond)
-	if got := tt.Clipboard(); !strings.Contains(got, "Done! Updated isTurnTransition in Chat.tsx.") || strings.Contains(got, "**") || strings.Contains(got, "`") {
+	if got := tt.Clipboard(); !strings.Contains(got, "Checking the reset handler first.") || !strings.Contains(got, "Done! Updated isTurnTransition in Chat.tsx.") || strings.Contains(got, "**") || strings.Contains(got, "`") {
 		t.Fatalf("plain clipboard = %q", got)
 	}
 	// Let the 800ms flash close the menu.
@@ -108,11 +125,11 @@ func TestE2EHdcCardAlign(t *testing.T) {
 	// Click Retry on final assistant reply (a2): rewinds u1 (conversation only) and re-sends u1.
 	tt.Move(r.X+r.W/2, r.Y-30)
 	e.idle(400 * time.Millisecond)
-	retries := tt.FindAll("Retry")
-	if len(retries) < 3 {
-		t.Fatalf("want at least 3 Retry buttons (u1, a1, a2), got %d", len(retries))
+	retries := inChat("Retry")
+	if len(retries) != 2 {
+		t.Fatalf("want 2 Retry buttons (u1, a2), got %d", len(retries))
 	}
-	a2Retry := retries[2]
+	a2Retry := retries[1]
 	tt.ClickAt(a2Retry.X+a2Retry.W/2, a2Retry.Y+a2Retry.H/2)
 	e.until(t, "assistant retry sent", func() bool {
 		mu.Lock()
@@ -129,9 +146,10 @@ func TestE2EHdcCardAlign(t *testing.T) {
 	u := e.find(t, "Check **the** reset handler.")
 	tt.Move(u.X+u.W/2, u.Y+u.H/2)
 	e.idle(400 * time.Millisecond)
-	replies := tt.FindAll("Reply")
-	if len(replies) < 3 {
-		t.Fatalf("want at least 3 Reply buttons (u1, a1, a2), got %d", len(replies))
+	replies := inChat("Reply")
+	// u1, a2, and the Retry's re-sent u1 while it is sending.
+	if len(replies) < 2 {
+		t.Fatalf("want Reply buttons on u1 and a2, got %d", len(replies))
 	}
 	u1Reply := replies[0]
 	tt.ClickAt(u1Reply.X+u1Reply.W/2, u1Reply.Y+u1Reply.H/2)
@@ -145,8 +163,8 @@ func TestE2EHdcCardAlign(t *testing.T) {
 	// Open More menu on final assistant reply and click Create Branch.
 	tt.Move(r.X+r.W/2, r.Y-30)
 	e.idle(400 * time.Millisecond)
-	mores = tt.FindAll("More")
-	a2More = mores[2]
+	mores = inChat("More")
+	a2More = mores[1]
 	tt.ClickAt(a2More.X+a2More.W/2, a2More.Y+a2More.H/2)
 	e.idle(400 * time.Millisecond)
 	if err := tt.Click("Create Branch"); err != nil {

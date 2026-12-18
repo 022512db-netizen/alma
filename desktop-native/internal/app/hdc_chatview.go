@@ -386,13 +386,13 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		from--
 	}
 	ends := ux58Ends(all[from:wEnd], showsWorking && wEnd == len(all))
-	turnUsers := ux58TurnUsers(all[from:wEnd])
 	a.hdcTurnKeys(c, ps) // hdc_turnjump.go
 	inScroll := false    // the held older page is measured out of sight
 	trailingGroupID := ""
 	if showsWorking && wEnd == len(all) && len(groups) > 0 {
 		trailingGroupID = groups[len(groups)-1][0].ID
 	}
+	turnHov := false // ux58TurnHover: the turn being built is under the pointer
 	renderGroupEl := func(g []herdr.ChatItem) (el ui.Element) {
 		id := g[0].ID
 		_, arrived := ps.arrivedAt[id]
@@ -408,40 +408,42 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			defer hdcCullBuilt(ps, id, from)
 		}
 		return hdcRiseIn(e, 10, 320*time.Millisecond, arrived, func() {
-			col := ui.Column(c).FillWidth().Gap(13)
-			hov := col.Hovered()
-			hdcCiteRow(c, p, ps, id, col) // hdc_cite.go: a cite's jump lands here
-			col.Children(func() {
-				if hdcIsStepsGroup(g) {
-					var span time.Duration
-					if id != trailingGroupID {
-						span = spans[id]
+			// ux58_hdc_turn_footer.go: a turn is one message, its footer
+			// showing over any part of it.
+			zone := ux58HoverZone(c)
+			hov := ux58TurnHover(g, zone.Hovered(), &turnHov)
+			zone.Children(func() {
+				col := ui.Column(c).FillWidth().Gap(13)
+				hdcCiteRow(c, p, ps, id, col) // hdc_cite.go: a cite's jump lands here
+				col.Children(func() {
+					if hdcIsStepsGroup(g) {
+						var span time.Duration
+						if id != trailingGroupID {
+							span = spans[id]
+						}
+						a.hdcStepsGroup(c.Key("steps"), p, ps, g, id != trailingGroupID, span)
+						a.hdcSentCards(c, p, ps, g) // hdc_filecards.go
+					} else {
+						a.hdcItemView(c.Key("item"), p, ps, &g[0], showScreen)
 					}
-					a.hdcStepsGroup(c.Key("steps"), p, ps, g, id != trailingGroupID, span)
-					a.hdcSentCards(c, p, ps, g) // hdc_filecards.go
-				} else {
-					a.hdcItemView(c.Key("item"), p, ps, &g[0], showScreen)
-				}
-				if e, ok := ends[id]; ok {
-					var reply func()
-					if it := &g[0]; it.Kind == herdr.KindAssistant {
-						reply = func() { a.hdcCiteReply(s, ps, it) } // hdc_cite.go
+					if e, ok := ends[id]; ok {
+						var reply func()
+						if it := &g[0]; it.Kind == herdr.KindAssistant {
+							reply = func() { a.hdcCiteReply(s, ps, it) } // hdc_cite.go
+						}
+						// ux58_hdc_turn_footer.go, its "+N −M" and the files it shows from hdc_changed.go
+						a.ux58Footer(c, p, ps, id, e, hov, reply, func() { a.hdcChangedStat(c, p, ps, id, e.files) })
+						a.hdcChangedCard(c, p, ps, id, e.files)
 					}
-					// ux58_hdc_turn_footer.go, its "+N −M" and the files it shows from hdc_changed.go
-					a.ux58Footer(c, p, ps, id, e, hov, reply, func() { a.hdcChangedStat(c, p, ps, id, e.files) })
-					a.hdcChangedCard(c, p, ps, id, e.files)
-				} else if it := &g[0]; !hdcIsStepsGroup(g) && it.Kind == herdr.KindAssistant && strings.TrimSpace(it.Text) != "" && !hdcStreaming(ps, it) {
-					reply := func() { a.hdcCiteReply(s, ps, it) }
-					a.ux58AssistantActs(c, p, ps, it, turnUsers[id], hov, reply)
-				}
-				if anchored != nil {
-					for _, it := range g {
-						if it.ID == anchored.AfterItemID {
-							hdcRestartLine(c, p, anchored)
-							break
+					if anchored != nil {
+						for _, it := range g {
+							if it.ID == anchored.AfterItemID {
+								hdcRestartLine(c, p, anchored)
+								break
+							}
 						}
 					}
-				}
+				})
 			})
 		})
 	}

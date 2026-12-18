@@ -7,9 +7,11 @@ package app
 //   - Finished turn footer: "+N −M" changes (persistent), hover actions
 //     (Reply, Copy, Read Aloud, Live Translate, Retry, More menu, Time),
 //     and the centred "Worked for" divider below.
-//   - Intermediate assistant replies (before tool calls in a multi-step
-//     turn): their own compact hover action row (Reply, Copy, Read Aloud,
-//     Live Translate, Retry, More menu, Time).
+//   - A turn is one message, however many replies its tool calls split it
+//     into: the actions show once, under its last reply, whichever part of
+//     the turn the pointer is over (ux58TurnHover), and Copy takes all of it.
+//     Its replies between tool calls have no actions of their own: with them
+//     each one read as a message apart.
 //   - User bubbles: hover actions (Time, Reply, Copy, Retry, Edit,
 //     Rewind to here, More menu).
 
@@ -84,24 +86,6 @@ func ux58Ends(items []herdr.ChatItem, working bool) map[string]ux58End {
 		flush()
 	}
 	return ends
-}
-
-// ux58TurnUsers maps every assistant item ID in items to the non-queued,
-// non-sending user message that opened its turn.
-func ux58TurnUsers(items []herdr.ChatItem) map[string]*herdr.ChatItem {
-	out := map[string]*herdr.ChatItem{}
-	var cur *herdr.ChatItem
-	for i := range items {
-		it := &items[i]
-		if it.Kind == herdr.KindUser && !it.Queued {
-			cur = ux58TurnUserItem(it)
-			continue
-		}
-		if it.Kind == herdr.KindAssistant && cur != nil {
-			out[it.ID] = cur
-		}
-	}
-	return out
 }
 
 // ux58Copy is the copy button: a check and green for a moment once it has.
@@ -226,15 +210,28 @@ func (a *App) ux58Footer(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id stri
 	})
 }
 
-// ux58AssistantActs is the hover toolbar under an intermediate assistant
-// reply (one followed by tool calls or another reply in the same turn).
-func (a *App) ux58AssistantActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, turnUser *herdr.ChatItem, hovered bool, reply func()) {
-	if it == nil || strings.TrimSpace(it.Text) == "" {
-		return
+// ux58GroupGap is the gap between a chat's groups (hdc-rows, hdc-arch-rows).
+const ux58GroupGap = 18
+
+// ux58HoverZone holds a group of a turn's replies and steps, its hover
+// reaching down over the gap to the next group so the turn's actions don't
+// blink out as the pointer crosses it. Its layout stays the group's own.
+func ux58HoverZone(c *ui.Context) ui.Element {
+	return ui.Column(c.Key("ux58-hz")).FillWidth().Padding(0, 0, ux58GroupGap, 0).Margin(0, 0, -ux58GroupGap, 0)
+}
+
+// ux58TurnHover tells whether the turn of group g, built in order, is
+// hovered: a user message starts a turn, any group of it under the pointer
+// lights its footer. turnHov carries the turn's state from group to group.
+func ux58TurnHover(g []herdr.ChatItem, hovered bool, turnHov *bool) bool {
+	if len(g) > 0 && g[0].Kind == herdr.KindUser && !g[0].Queued {
+		*turnHov = false
+		return hovered
 	}
-	ui.Row(c.Key("ux58-mid")).Height(iconBtn).Gap(3.25).AlignItems(ui.Center).Margin(-6.5, 0, 0, 0).Children(func() {
-		a.ux58ReplyActions(c, p, ps, it.ID, it.Text, it.Time, turnUser, hovered, reply)
-	})
+	if hovered {
+		*turnHov = true
+	}
+	return *turnHov
 }
 
 // ux58WorkedDivider is "—— Worked for 1m 00s ——": the words centred, a
