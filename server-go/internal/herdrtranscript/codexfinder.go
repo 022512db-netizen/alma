@@ -78,6 +78,10 @@ const (
 	codexFreshMs        = 30_000
 	codexLeadMs         = 60_000
 	codexProcessSlackMs = 1_000
+	// codexResumeSettleMs: how soon after `codex resume <id>` starts its
+	// first screen may look like a fresh chat (the banner over an empty
+	// composer, before the thread's turns come back).
+	codexResumeSettleMs = 30_000
 	codexProcessTTLMs   = 5_000
 	codexWrittenTTLMs   = 30_000
 	codexFollowMs       = 2_000
@@ -396,6 +400,36 @@ func (f *CodexSessionFinder) LeftSession(paneID, sessionID string) bool {
 	return ok && (sessionID == "" || l.sessionID == sessionID)
 }
 
+// forgetResumeBanner drops a pane's left record for the very thread its
+// Codex was started on (`codex resume <id>`) when the leaving was noted
+// within moments of that start: the banner a resumed Codex draws before its
+// turns come back, taken for /new. A woken tab was held off its own thread
+// for good, its chat saying no_agent_session (Discord: wawaa).
+func (f *CodexSessionFinder) forgetResumeBanner(own *omap[CodexProcess], shown, held, claimed map[string]bool) {
+	f.leftMu.Lock()
+	defer f.leftMu.Unlock()
+	for _, p := range own.vals() {
+		l, ok := f.left[p.PaneID]
+		if p.Resume == "" || !ok || l.sessionID != p.Resume {
+			continue
+		}
+		if l.at < p.Started-codexProcessSlackMs || l.at > p.Started+codexResumeSettleMs {
+			continue
+		}
+		delete(f.left, p.PaneID)
+		if s := f.staleRollouts[p.PaneID]; s != nil {
+			delete(s, p.Resume)
+		}
+		other := false
+		for _, o := range f.left {
+			other = other || o.sessionID == p.Resume
+		}
+		if !shown[p.Resume] && !held[p.Resume] && !other {
+			delete(claimed, p.Resume)
+		}
+	}
+}
+
 func (f *CodexSessionFinder) leftOf(paneID string) (codexLeft, bool) {
 	f.leftMu.Lock()
 	l, ok := f.left[paneID]
@@ -503,6 +537,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		claimed[id] = true
 	}
 	own := f.processesOf(ids, t)
+	f.forgetResumeBanner(own, shown, held, claimed)
 	registry := f.threadsAt(t)
 	registered := registrySet(registry)
 	stale := map[string]bool{}

@@ -1164,6 +1164,43 @@ describe('CodexSessionFinder noteLeft / leftSession (Discord: xy)', () => {
         expect(finder.find([codex('t1', '/p')])).toEqual([{ paneId: 't1', sessionId: 'new-3' }]);
     });
 
+    it('gives a woken `codex resume <id>` its thread when its banner was taken for /new (Discord: wawaa)', () => {
+        const dir = home();
+        let now = NOW;
+        // The thread began hours before; the woken Codex has no rollout open (0.165+ daemon).
+        rollout(dir, 'th-1', '/p', now - 8 * 3_600_000);
+        const started = now;
+        const finder = new CodexSessionFinder(
+            dir,
+            () => now,
+            () => [{ paneId: 't1', started, resume: 'th-1' }],
+            () => null
+        );
+        // Its first screen, banner over an empty composer, read as a new chat.
+        now += 4_000;
+        finder.noteLeft('t1', 'th-1', now);
+        now += 1_000;
+        expect(finder.find([codex('t1', '/p')])).toEqual([{ paneId: 't1', sessionId: 'th-1' }]);
+        expect(finder.leftSession('t1', 'th-1')).toBe(false);
+    });
+
+    it('keeps a resumed Codex off its thread after a real /new later on', () => {
+        const dir = home();
+        let now = NOW;
+        rollout(dir, 'th-1', '/p', now - 3_600_000);
+        const started = now - 10 * 60_000;
+        const finder = new CodexSessionFinder(
+            dir,
+            () => now,
+            () => [{ paneId: 't1', started, resume: 'th-1' }],
+            () => null
+        );
+        finder.noteLeft('t1', 'th-1', now);
+        now += 1_000;
+        expect(finder.find([codex('t1', '/p')])).toEqual([]);
+        expect(finder.leftSession('t1', 'th-1')).toBe(true);
+    });
+
     it('never oscillates between an open rollout and a newer unclaimed rollout in the same folder (Discord: 阿肥)', () => {
         const dir = home();
         let now = NOW;

@@ -108,6 +108,12 @@ const FRESH_MS = 30_000;
 const LEAD_MS = 60_000;
 /** How long before its process started a thread may say it started (ps drops the fraction of a second). */
 const PROCESS_SLACK_MS = 1_000;
+/**
+ * How soon after `codex resume <id>` starts its first screen may look like a
+ * fresh chat: Codex draws its banner over an empty composer before the
+ * thread's turns come back.
+ */
+const RESUME_SETTLE_MS = 30_000;
 /** How long one look at the running processes is reused. */
 const PROCESS_TTL_MS = 5_000;
 /** How long one walk of every day folder is reused. */
@@ -284,6 +290,20 @@ export class CodexSessionFinder {
         const claimed = new Set([...shown, ...held]);
         for (const l of this.left.values()) if (l.sessionId) claimed.add(l.sessionId);
         const own = this.processesOf(ids, t);
+        // A Codex started on the very thread the pane was just said to have
+        // left, the leaving noted within moments of its start: the banner a
+        // resumed Codex draws before its turns come back, taken for /new. A
+        // woken tab (Alma's sleep runs `codex resume <id>`) was held off its
+        // own thread for good, and its chat said no_agent_session while the
+        // terminal showed the conversation (Discord: wawaa).
+        for (const p of own.values()) {
+            const l = this.left.get(p.paneId);
+            if (!p.resume || !l || l.sessionId !== p.resume) continue;
+            if (l.at < p.started - PROCESS_SLACK_MS || l.at > p.started + RESUME_SETTLE_MS) continue;
+            this.left.delete(p.paneId);
+            this.staleRollouts.get(p.paneId)?.delete(p.resume);
+            if (!shown.has(p.resume) && !held.has(p.resume) && ![...this.left.values()].some(o => o.sessionId === p.resume)) claimed.delete(p.resume);
+        }
         const registry = this.threadsAt(t);
         const registered = registry && new Set(registry.map(r => r.id));
         // A rollout Codex never registered that began before the process is a

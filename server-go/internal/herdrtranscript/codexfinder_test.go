@@ -379,3 +379,47 @@ func TestCodexSessionFinderNoOscillationWithOpenRolloutAndNewerFolderRollout(t *
 		}
 	}
 }
+
+// A woken `codex resume <id>` whose banner was taken for /new gets its thread
+// back; a /new long after the resume still keeps it off (Discord: wawaa).
+func TestCodexSessionFinderResumeBannerIsNotNew(t *testing.T) {
+	home := t.TempDir()
+	base := float64(time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC).UnixMilli())
+	ts := time.UnixMilli(int64(base - 8*3_600_000)).UTC()
+	dir := filepath.Join(home, ".codex", "sessions", ts.Format("2006"), ts.Format("01"), ts.Format("02"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "rollout-"+ts.Format("2006-01-02T15-04-05")+"-th-1.jsonl")
+	meta := `{"timestamp":"` + ts.Format(time.RFC3339Nano) + `","type":"session_meta","payload":{"id":"th-1","cwd":"/w","timestamp":"` + ts.Format(time.RFC3339Nano) + `","originator":"codex-tui"}}` + "\n"
+	if err := os.WriteFile(p, []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		started float64
+		want    int
+	}{{"woken", base - 4_000, 1}, {"later /new", base - 10*60_000, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := base
+			f := NewCodexSessionFinder(CodexSessionFinderDeps{
+				Home: home,
+				Now:  func() float64 { return now },
+				Processes: func() ([]CodexProcess, error) {
+					return []CodexProcess{{PaneID: "t1", Started: tc.started, Resume: "th-1"}}, nil
+				},
+				Threads: func() ([]CodexThread, error) { return nil, nil },
+				Zone:    time.UTC,
+			})
+			f.NoteLeft("t1", "th-1", now)
+			now += 1_000
+			got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}, nil, nil, nil)
+			if len(got) != tc.want || (tc.want == 1 && got[0].SessionID != "th-1") {
+				t.Fatalf("Find = %+v, want %d match of th-1", got, tc.want)
+			}
+			if f.LeftSession("t1", "th-1") == (tc.want == 1) {
+				t.Fatalf("LeftSession = %v", f.LeftSession("t1", "th-1"))
+			}
+		})
+	}
+}
