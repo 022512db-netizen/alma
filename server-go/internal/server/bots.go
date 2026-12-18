@@ -107,6 +107,7 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 		ListGroupTargets: func(ctx context.Context) []bots.GroupTargetView {
 			return s.listBotGroupTargets(ctx)
 		},
+		ThreadBot: s.threadBot,
 		AskBot: func(ctx context.Context, req bots.AskBotRequest) (*bots.DispatchedRunInfo, error) {
 			return s.askBotDispatch(ctx, req)
 		},
@@ -547,6 +548,25 @@ func (s *Server) botPromptOverrides(ctx context.Context, threadID string, e turn
 		ownerName = "Owner"
 	}
 	return soulPath, identityPrompt, perspectiveBotID, ownerName, tagUser
+}
+
+// threadBot is the bot thread id's turns speak for ("" = Alma), whether it
+// is a room, and whether the thread exists (bots.RoutesDeps.ThreadBot).
+func (s *Server) threadBot(ctx context.Context, threadID string) (string, bool, bool) {
+	db := s.DB()
+	if db == nil {
+		return "", false, false
+	}
+	var one int
+	if db.QueryRowContext(ctx, `SELECT 1 FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&one) != nil {
+		return "", false, false
+	}
+	b, room := s.resolveTurnBot(ctx, threadID, "", "")
+	id := ""
+	if b != nil {
+		id = b.ID
+	}
+	return id, room != "", true
 }
 
 // injectBotBashEnv mints a turn-scoped anti-spoofing token and injects

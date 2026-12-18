@@ -661,3 +661,59 @@ func TestRoutesAndTurnTokenAntiSpoofing(t *testing.T) {
 		t.Fatalf("expected 200 on room post, got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// A shell Node runs for a plain chat's turn has no turn token; `alma bot
+// propose` from it speaks as Alma (Discord: jujuxia). A room, another bot's
+// thread, an unknown thread or a wrong token is still refused.
+func TestPlainChatToolCallSpeaksAsAlma(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+	orch := NewOrchestrator(reg)
+	orch.Attach(&fakeHost{db: db})
+	threads := map[string][2]string{ // id → bot, room
+		"th_plain": {"", ""},
+		"th_alma":  {DefaultBotID, ""},
+		"th_room":  {"", "room"},
+		"th_other": {"b_designer", ""},
+	}
+	r := router.New("")
+	Register(r, RoutesDeps{
+		Orchestrator: orch,
+		ThreadBot: func(_ context.Context, id string) (string, bool, bool) {
+			v, ok := threads[id]
+			return v[0], v[1] != "", ok
+		},
+	})
+	propose := func(headers map[string]string) int {
+		raw, _ := json.Marshal(map[string]any{"name": "Helper", "reason": "try"})
+		req := httptest.NewRequest("POST", "/api/bots/proposals", bytes.NewReader(raw))
+		req.Header.Set("X-Alma-Tool-Call-Id", "call_1")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		if err := r.Lookup(req).Handler(rec, req, raw, false); err != nil {
+			t.Fatal(err)
+		}
+		return rec.Code
+	}
+	for _, c := range []struct {
+		name    string
+		headers map[string]string
+		want    int
+	}{
+		{"plain chat", map[string]string{"X-Alma-Thread-Id": "th_plain"}, 200},
+		{"Alma's chat", map[string]string{"X-Alma-Thread-Id": "th_alma"}, 200},
+		{"no thread", nil, 401},
+		{"unknown thread", map[string]string{"X-Alma-Thread-Id": "th_gone"}, 401},
+		{"room", map[string]string{"X-Alma-Thread-Id": "th_room"}, 401},
+		{"another bot's thread", map[string]string{"X-Alma-Thread-Id": "th_other"}, 401},
+		{"wrong token", map[string]string{"X-Alma-Thread-Id": "th_plain", "X-Alma-Turn-Token": "forged"}, 401},
+	} {
+		if got := propose(c.headers); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+}

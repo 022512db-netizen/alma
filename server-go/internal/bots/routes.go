@@ -22,6 +22,9 @@ type RoutesDeps struct {
 	ConsultBot       func(ctx context.Context, target *BotProfile, question, callerLabel string) (string, error)
 	ListGroupTargets func(ctx context.Context) []GroupTargetView
 	AskBot           func(ctx context.Context, req AskBotRequest) (*DispatchedRunInfo, error)
+	// ThreadBot is the bot a thread's turn speaks for ("" = Alma) and
+	// whether the thread is a room; ok false when there is no such thread.
+	ThreadBot func(ctx context.Context, threadID string) (botID string, room, ok bool)
 }
 
 // AskBotRequest delegates an async background task to a target bot.
@@ -67,12 +70,36 @@ func (d *RoutesDeps) resolveCallerBotID(r *http.Request, body map[string]any) (s
 		return id.BotID, nil
 	}
 	if isTool {
+		if d.plainChatCall(r, body) {
+			return DefaultBotID, nil
+		}
 		return "", berr(401, "Missing or invalid turn token for bot tool call")
 	}
 	if s, ok := body["fromBotId"].(string); ok && strings.TrimSpace(s) != "" {
 		return strings.TrimSpace(s), nil
 	}
 	return DefaultBotID, nil
+}
+
+// plainChatCall is a tool call with no turn token at all from Alma's own
+// plain chat (X-Alma-Thread-Id, from ALMA_THREAD_ID): a shell Node runs
+// for the turn carries no token, so `alma bot propose` in a project chat
+// was refused with 401 (Discord: jujuxia). It speaks only as Alma, and only
+// from a thread that exists and is neither a room nor another bot's; a
+// wrong token is still refused.
+func (d *RoutesDeps) plainChatCall(r *http.Request, body map[string]any) bool {
+	if d.ThreadBot == nil || r.Header.Get("X-Alma-Turn-Token") != "" {
+		return false
+	}
+	if s, _ := body["turnToken"].(string); s != "" {
+		return false
+	}
+	thread := strings.TrimSpace(r.Header.Get("X-Alma-Thread-Id"))
+	if thread == "" {
+		return false
+	}
+	bot, room, ok := d.ThreadBot(r.Context(), thread)
+	return ok && !room && (bot == "" || bot == DefaultBotID)
 }
 
 func writeErr(w http.ResponseWriter, r *http.Request, err error) error {
