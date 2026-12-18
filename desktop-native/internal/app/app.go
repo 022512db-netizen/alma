@@ -85,6 +85,7 @@ type App struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	picFrame   atomic.Uint64               // monotonic UI frame counter for image-cache pinning (mem_cache.go)
+	sf         sfState                     // which chats a frame drew, for streamed deltas (sf_frames.go)
 	hds        hdsState                    // herdr side (hds_state.go)
 	bd         bdHosts                     // boards, per computer (bd_api.go)
 	rc         rcState                     // the Alma side on another computer (rc_host.go)
@@ -292,7 +293,7 @@ func New() *App {
 		themeSetting: "system",
 	}
 	theme.RegisterFonts()
-	a.md.Reveal = &markdown.Reveal{Unit: markdown.ByWord}
+	a.md.Reveal = &markdown.Reveal{Unit: markdown.ByWord, FrameRate: sfStreamFPS}
 	a.threadList.Key = func(i int) any { return a.visibleThreads()[i].ID }
 	a.herdrHearStartFailures()
 	return a
@@ -379,18 +380,25 @@ func (a *App) updateMainOnly(fn func()) {
 	}
 }
 
+// onSocketEvent takes an event of /ws/threads, from the socket's goroutine.
+func (a *App) onSocketEvent(ev api.Event) {
+	if ev.Type == "message_delta" && a.win != nil {
+		a.sfDelta(ev) // sf_frames.go: a frame only for a chat on screen
+		return
+	}
+	if ev.Type == "message_delta" || ev.Type == "subagent_message_delta" {
+		a.updateMainOnly(func() { a.handleEvent(ev) })
+		return
+	}
+	a.update(func() { a.handleEvent(ev) })
+}
+
 // Connect starts syncing with the backend at base. Safe from any goroutine.
 func (a *App) Connect(base string) {
 	client := api.NewClient(base)
 	a.tzFollow()
 	sock := &api.Socket{URL: client.WSURL("/ws/threads")}
-	sock.OnEvent = func(ev api.Event) {
-		if ev.Type == "message_delta" || ev.Type == "subagent_message_delta" {
-			a.updateMainOnly(func() { a.handleEvent(ev) })
-			return
-		}
-		a.update(func() { a.handleEvent(ev) })
-	}
+	sock.OnEvent = a.onSocketEvent
 	sock.OnConnect = func() {
 		a.update(func() {
 			a.connected = true
@@ -665,6 +673,7 @@ func (a *App) state(id string) *threadState {
 		}
 		ts.list.FollowEnd = true
 		ts.list.FollowAnimation = &ui.Smooth
+		ts.list.FollowFrameRate = sfStreamFPS
 		a.states[id] = ts
 		a.evictStates()
 	}

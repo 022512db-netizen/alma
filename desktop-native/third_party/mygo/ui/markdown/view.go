@@ -396,7 +396,11 @@ func buildIn(c *ui.Context, src string, o *Options, streaming bool, nest *nestIn
 		st.footnotes(c)
 	})
 	if revealing || st.reveal.fading() {
-		c.AnimationFrame()
+		if r := o.Reveal; r != nil && r.FrameRate > 0 {
+			c.AnimationFrameRate(r.FrameRate)
+		} else {
+			c.AnimationFrame()
+		}
 	}
 	return root
 }

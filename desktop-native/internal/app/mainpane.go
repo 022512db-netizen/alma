@@ -155,6 +155,8 @@ func (a *App) chatShowsLoadState(ts *threadState) bool {
 }
 
 func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
+	// sf_frames.go: this chat's deltas redraw
+	a.sfDrawn(c, ts.id)
 	if ts.stale && ts.fetching == 0 { // app.go refetchLive
 		a.fetchThread(ts.id)
 	}

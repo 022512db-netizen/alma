@@ -24,6 +24,10 @@ type Reveal struct {
 	Fade time.Duration
 	// Ease is the curve of the fade: a cubic ease-out when nil.
 	Ease ui.Easing
+	// FrameRate, when set, is how many frames a second the text revealing
+	// and fading in asks for (Context.AnimationFrameRate), rather than one
+	// at each of the display's refreshes.
+	FrameRate float32
 	// Observe, when set, hears each frame of a view streaming or revealing
 	// text, and the frame after: how many bytes of src show, and whether
 	// the stream is still coming. A debug overlay reads the pace from it.

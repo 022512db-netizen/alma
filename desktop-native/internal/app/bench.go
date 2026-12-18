@@ -113,3 +113,63 @@ func (a *App) BenchScrollBy(dy float64) (offset, content, viewport float64) {
 	}
 	return 0, 0, 0
 }
+
+// BenchAddThread adds a thread of turns question/answer pairs beside the
+// bench thread, not on screen, as another chat a user has running. Call on
+// the UI thread.
+func (a *App) BenchAddThread(id string, turns int) {
+	t := api.Thread{ID: id, Title: "Background " + id, UpdatedAt: time.Now().UTC().Format(time.RFC3339)}
+	a.threads = append(a.threads, t)
+	ts := a.state(id)
+	ts.data = &api.ThreadWithMessages{Thread: t}
+	for i := 0; i < turns; i++ {
+		benchEvent(a, "message_added", benchMsgIn(id, fmt.Sprintf("%s-u%d", id, i), "user", fmt.Sprintf("Question number %d about something?", i), 2*i))
+		benchEvent(a, "message_added", benchMsgIn(id, fmt.Sprintf("%s-a%d", id, i), "assistant", BenchReply, 2*i+1))
+	}
+}
+
+func benchMsgIn(threadID, id, role, text string, depth int) api.Message {
+	m := benchMsg(id, role, text, depth)
+	m.ThreadID = threadID
+	return m
+}
+
+// benchSocket hands an event to the app as the /ws/threads socket does,
+// from the calling goroutine.
+func (a *App) benchSocket(typ string, data any) {
+	b, _ := json.Marshal(data)
+	a.onSocketEvent(api.Event{Type: typ, Data: b})
+}
+
+// BenchSocketStart starts a reply msgID streaming in threadID, as the
+// socket announces one: generating, the user's message, the empty reply.
+// depth is where the turn goes. Safe from any goroutine.
+func (a *App) BenchSocketStart(threadID, msgID string, depth int) {
+	a.benchSocket("thread_generating", map[string]any{"id": threadID, "isGenerating": true})
+	a.benchSocket("message_added", benchMsgIn(threadID, msgID+"-q", "user", "Stream please", depth))
+	a.benchSocket("message_added", benchMsgIn(threadID, msgID, "assistant", "", depth+1))
+}
+
+// BenchSocketDelta appends text to the reply msgID, as the socket's
+// message_delta does (seq counts from 1). Safe from any goroutine.
+func (a *App) BenchSocketDelta(threadID, msgID string, seq int, text string) {
+	a.benchSocket("message_delta", map[string]any{"messageId": msgID, "threadId": threadID, "deltas": []map[string]any{
+		{"type": "text_append", "seq": seq, "partIndex": 0, "text": text},
+	}})
+}
+
+// BenchSocketEnd finishes threadID's reply. Safe from any goroutine.
+func (a *App) BenchSocketEnd(threadID string) {
+	a.benchSocket("generation_completed", map[string]any{"threadId": threadID})
+	a.benchSocket("thread_generating", map[string]any{"id": threadID, "isGenerating": false})
+}
+
+// BenchStreamFPS sets the frames a second a reply streaming on screen
+// draws at most (sfStreamFPS), before the chats load: cmd/streambench on a
+// 60 Hz display at 30 draws what 60 does on a 120 Hz one.
+func (a *App) BenchStreamFPS(fps float32) {
+	sfStreamFPS = fps
+	if a.md.Reveal != nil {
+		a.md.Reveal.FrameRate = fps
+	}
+}

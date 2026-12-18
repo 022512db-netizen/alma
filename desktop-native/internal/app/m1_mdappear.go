@@ -60,7 +60,7 @@ func m1MdAppear(c *ui.Context, a markdown.Appear) {
 	if !ok {
 		return
 	}
-	c.AnimationFrame()
+	c.AnimationFrameRate(sfStreamFPS) // sf_frames.go
 	a.El.Opacity(k)
 	if b.Kind != parser.List {
 		a.El.Translate(0, 4*(1-k))

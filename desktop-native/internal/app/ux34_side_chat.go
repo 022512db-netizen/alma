@@ -177,6 +177,7 @@ func (a *App) ux34DockList(ts *threadState) *ui.ListState {
 		ls = &ui.ListState{
 			FollowEnd:       true,
 			FollowAnimation: &ui.Smooth,
+			FollowFrameRate: sfStreamFPS,
 		}
 		s.side.lists[ts.id] = ls
 	}

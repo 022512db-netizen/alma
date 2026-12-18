@@ -352,6 +352,12 @@ type engine struct {
 	// when the repaint timer asked for the next (framesAtOnce).
 	repaintRate float32
 	repaintFull bool
+	// animRate is the most frames a second the view asks for with
+	// Context.AnimationFrameRate, for a frame built anew; pacedBuild tells
+	// that the next frame is one of those, which comes at that pace
+	// (paceSkips) unless something else asks for one first.
+	animRate   float32
+	pacedBuild bool
 	// drawn are the Draw and DrawOver callbacks of the last frame painted
 	// that asked to be painted again (paintPart), and untracked tells that
 	// something else asked, or that painting the parts alone would not do:
@@ -585,6 +591,7 @@ func (rt *engine) runFrame() {
 	rt.painted = [3]float32{w, h, scale}
 	rt.animating, rt.repainting, rt.repaintAt = false, false, time.Time{}
 	rt.repaintRate, rt.repaintFull, rt.untracked = 0, false, false
+	rt.animRate = 0
 	rt.routeKeys()
 	rt.glideWheels(now)
 	if rt.drag != nil {
@@ -771,13 +778,27 @@ func (rt *engine) frameTime() time.Time {
 // (SurfaceShown) rather than draw frames nobody sees, as browsers pause
 // the animation frames of windows out of sight.
 func (rt *engine) next() {
-	rt.redraw, rt.repaintDue, rt.held = false, time.Time{}, false
-	moving := rt.animating || rt.repainting || !rt.repaintAt.IsZero()
+	rt.redraw, rt.repaintDue, rt.held, rt.pacedBuild = false, time.Time{}, false, false
+	moving := rt.animating || rt.animRate > 0 || rt.repainting || !rt.repaintAt.IsZero()
 	switch {
 	case moving && rt.host.occluded():
 		rt.held = true
 	case rt.animating:
 		rt.pace(0)
+		rt.host.requestFrame()
+	case rt.animRate > 0:
+		// Built anew at the pace the view asked for, or at the faster one
+		// a drawing that moves asks for meanwhile.
+		fps := rt.animRate
+		if rt.repainting {
+			if rt.repaintFull {
+				fps = 0
+			} else {
+				fps = max(fps, rt.repaintRate)
+			}
+		}
+		rt.pace(fps)
+		rt.pacedBuild = rt.paceEvery > 1
 		rt.host.requestFrame()
 	case rt.repainting:
 		rt.redraw = true
@@ -825,7 +846,7 @@ func (rt *engine) pace(fps float32) {
 // early at most, as refreshes come a little late or early.
 func (rt *engine) paceSkips() bool {
 	hz := rt.host.refreshRate()
-	if !rt.redraw || rt.paceEvery <= 1 || hz <= 0 || rt.pacedAt.IsZero() {
+	if !rt.redraw && !rt.pacedBuild || rt.paceEvery <= 1 || hz <= 0 || rt.pacedAt.IsZero() {
 		return false
 	}
 	due := time.Duration((float32(rt.paceEvery) - 0.5) * float32(time.Second) / hz)
@@ -1065,14 +1086,14 @@ func (rt *engine) requestFrame() {
 	if rt.inFrame {
 		return
 	}
-	rt.redraw, rt.repaintDue = false, time.Time{}
+	rt.redraw, rt.repaintDue, rt.pacedBuild = false, time.Time{}, false
 	rt.host.requestFrame()
 }
 
 // changed asks the host for a frame built anew after the app changed what
 // the view shows, from outside the view (surface.Conn.Changed).
 func (rt *engine) changed() {
-	rt.redraw, rt.repaintDue = false, time.Time{}
+	rt.redraw, rt.repaintDue, rt.pacedBuild = false, time.Time{}, false
 	rt.host.requestFrame()
 }
 

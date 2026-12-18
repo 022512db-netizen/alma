@@ -271,6 +271,22 @@ func (_handle *Context) AnimationFrame() {
 	_ctx.AnimationFrame()
 }
 
+// AnimationFrameRate is AnimationFrame for something moving that looks as
+// smooth at fps frames a second as at the display's rate, as text fading
+// in while it streams: the view is built anew as often, rather than at
+// each of the display's refreshes, 120 a second on ProMotion. The rate
+// rounds up to one the display shows evenly, as Painter.AnimationFrameRate
+// does, so a 60 Hz display draws at each refresh all the same. The window
+// draws at the fastest anything in it asks for: at the display's while
+// another view asks for AnimationFrame or something else animates.
+func (_handle *Context) AnimationFrameRate(fps float32) {
+	_ctx := _handle.build()
+	if _ctx == nil {
+		return
+	}
+	_ctx.AnimationFrameRate(fps)
+}
+
 // Announce asks screen readers to read text out once, after what they
 // are reading, for news the keyboard focus does not bring, as a search
 // done or a file saved: a Router announces the title of a page it shows,

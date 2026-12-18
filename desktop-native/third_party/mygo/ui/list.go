@@ -63,6 +63,11 @@ type ListState struct {
 	// goes on from where it is as more comes, and the user scrolling stops
 	// it. It shows the end at once where the desktop asks for less motion.
 	FollowAnimation *Animation
+	// FollowFrameRate, when set, is how many frames a second the glide to
+	// the end asks for (Context.AnimationFrameRate), rather than one at
+	// each of the display's refreshes: a chat's end gliding as a reply
+	// streams in for as long as it streams.
+	FollowFrameRate float32
 	// Selected, when set, lets a click choose a row, as Up, Down, Home and
 	// End do while the list has the keyboard focus, and Page Up and Page
 	// Down on Linux and Windows: *Selected is the chosen row, -1 for none,
@@ -1646,7 +1651,11 @@ func (s *ListState) glideToEnd(e *node, n, lo, hi int, H, C float64, shift func(
 		s.follow.key = s.Key(n - 1)
 	}
 	if ch.moving || ch.pending {
-		rt.animating = true
+		if s.FollowFrameRate > 0 {
+			rt.animRate = max(rt.animRate, s.FollowFrameRate)
+		} else {
+			rt.animating = true
+		}
 	}
 	lag := ch.value
 	if lag > 0.01 || lag < -0.01 {
