@@ -136,8 +136,7 @@ func y2OrbFill(pt *ui.Painter, box ui.Rect, dots []y2OrbDot, dark bool, rMin flo
 		g := uint8(math.Round(w * 255))
 		rad := math.Max(rMin, d.r) * scale
 		cx, cy := float64(box.X)+d.x*scale, float64(box.Y)+d.y*scale
-		pt.Fill(ui.Rect{X: float32(cx - rad), Y: float32(cy - rad), W: float32(2 * rad), H: float32(2 * rad)},
-			ui.RGBA(g, g, g, float32(math.Min(1, d.a))), float32(rad))
+		pt.FillCircle(float32(cx), float32(cy), float32(rad), ui.RGBA(g, g, g, float32(math.Min(1, d.a))))
 	}
 }
 

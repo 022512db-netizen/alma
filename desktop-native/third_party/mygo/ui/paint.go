@@ -1199,8 +1199,13 @@ func (p *Painter) drawBitmap(img *Bitmap, box Rect, fit Fit, radius [4]float32, 
 	if dst.W <= 0 || dst.H <= 0 {
 		return
 	}
-	// Far smaller than its pixels, a level of it, as smooth.
-	shrink := min(frac.W*iw/(dst.W*p.scale), frac.H*ih/(dst.H*p.scale))
+	// Far smaller than its pixels, a level of it, as smooth: by the size
+	// it shows at, under the painter's transform too (alma patch).
+	kx, ky := p.transformScale()
+	if kx == 0 || ky == 0 {
+		return
+	}
+	shrink := min(frac.W*iw/(dst.W*p.scale*kx), frac.H*ih/(dst.H*p.scale*ky))
 	var shown *scene.Image
 	if frac == (Rect{W: 1, H: 1}) && shrink > 1 && p.unscaled() {
 		// Whole and small, exactly its pixels on the screen (alma patch).
@@ -1216,6 +1221,17 @@ func (p *Painter) drawBitmap(img *Bitmap, box Rect, fit Fit, radius [4]float32, 
 	src := scene.Rect{X: frac.X * sw, Y: frac.Y * sh, W: frac.W * sw, H: frac.H * sh}
 	p.add(scene.Op{Kind: scene.OpImage, Rect: p.snap(dst), Radii: p.radii(radius), Continuous: continuousCorners, Image: shown, Src: src, Opacity: p.opacity, Grayscale: gray,
 		Pixelated: img.pixelated && shrink <= 1})
+}
+
+// transformScale returns how much the painter's transform scales what it
+// draws along its x axis and along its y axis: 1 and 1 with none. A
+// perspective's foreshortening is left out.
+func (p *Painter) transformScale() (kx, ky float32) {
+	m := p.transform
+	if !m.Set {
+		return 1, 1
+	}
+	return float32(math.Hypot(float64(m.A), float64(m.B))), float32(math.Hypot(float64(m.C), float64(m.D)))
 }
 
 // unscaled tells that what the painter draws lands on the screen at its
@@ -1495,6 +1511,37 @@ func (p *Painter) Fill(r Rect, c Color, radius float32) {
 	p.fill(r, [4]float32{radius, radius, radius, radius}, c, 0, Color{})
 }
 
+// FillCircle paints a disc of radius r around (cx, cy) where it is: not
+// snapped to whole pixels as Fill's rectangle is, so that a dot a pixel
+// or two across keeps its size and glides as it moves, its edge
+// antialiased, as a canvas draws it. Fill snaps a dot that small to 0, 1
+// or 2 pixels, which shows a field of them as a smudge of specks (alma
+// patch: the loading orbs at 100% and 125%, X: @enocxzlw).
+func (p *Painter) FillCircle(cx, cy, r float32, c Color) {
+	if !(r > 0) || c.A == 0 {
+		return
+	}
+	s := p.scale
+	rr, k := inkRadius(r * s)
+	x, y := cx*s, cy*s
+	p.add(scene.Op{Kind: scene.OpFill, Rect: scene.Rect{X: x - rr, Y: y - rr, W: 2 * rr, H: 2 * rr}, Radii: scene.Uniform(rr),
+		Color: c.scene(), Wide: p.wide(c, Color{}, Color{}), Opacity: p.opacity * k})
+}
+
+// inkRadius returns the radius, in device pixels, and the opacity to draw
+// a disc of radius r with, so that it lays down the ink a disc of radius
+// r covers: π r². A fill's edge is shaded by its distance at each pixel's
+// centre, a pixel wide, which adds π/12 to any disc of radius ½ or more
+// (π(r² + 1/12)) and more to a smaller one (π(r + ½)³/3): nothing to
+// a large disc, a dot of a pixel or less drawn twice as dark as it is.
+func inkRadius(r float32) (float32, float32) {
+	const third = 1.0 / 3
+	if r*r >= third {
+		return float32(math.Sqrt(float64(r*r - 1.0/12))), 1
+	}
+	return 0.5, r * r / third
+}
+
 // FillGradient paints a rounded rectangle with a gradient.
 func (p *Painter) FillGradient(r Rect, g LinearGradient, radius float32) {
 	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(r), Radii: p.radii([4]float32{radius, radius, radius, radius}), Continuous: continuousCorners, Opacity: p.opacity}
@@ -1656,8 +1703,17 @@ func (p *Painter) ImageRegion(b *Bitmap, src, dst Rect, o ImageOptions) {
 	if src.W <= 0 || src.H <= 0 {
 		src = Rect{W: float32(b.w), H: float32(b.h)}
 	}
-	// Far smaller than its pixels, a level of the bitmap, as smooth.
-	shrink := min(src.W/(dst.W*p.scale), src.H/(dst.H*p.scale))
+	// Far smaller than its pixels, a level of the bitmap, as smooth: by
+	// the size it shows at, under the painter's transform too. A picture
+	// drawn at its own size and scaled down by a transform, as the
+	// sidebar's 1254px mascot is to 55, would else be sampled from all its
+	// pixels, every twentieth of them, and show jagged (alma patch, X:
+	// @enocxzlw).
+	tx, ty := p.transformScale()
+	if tx == 0 || ty == 0 {
+		return
+	}
+	shrink := min(src.W/(dst.W*p.scale*tx), src.H/(dst.H*p.scale*ty))
 	shown := b.smaller(shrink)
 	// Pixels of the bitmap to those of the level shown, whose size is its
 	// image's, larger than the bitmap for the part of a canvas an effect

@@ -189,6 +189,7 @@ func cvOrbDraw(pt *ui.Painter, r ui.Rect, dark bool, tick time.Duration) { // ti
 		g := uint8(math.Round(w * 255))
 		rad := math.Max(cvOrbRMin, d.r) * scale
 		cx, cy := float64(r.X)+d.x*scale, float64(r.Y)+d.y*scale
-		pt.Fill(ui.Rect{X: float32(cx - rad), Y: float32(cy - rad), W: float32(2 * rad), H: float32(2 * rad)}, ui.RGB(g, g, g), float32(rad))
+		// Where it is, not snapped: a dot a pixel or two across (X: @enocxzlw).
+		pt.FillCircle(float32(cx), float32(cy), float32(rad), ui.RGB(g, g, g))
 	}
 }

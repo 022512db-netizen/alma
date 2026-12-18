@@ -310,6 +310,7 @@ func w5OrbitsDraw(pt *ui.Painter, r ui.Rect, dark bool, tick time.Duration) {
 		g := uint8(math.Round(wv * 255))
 		rr := math.Max(w5OrbRMin, dt.r) * scale
 		cx, cy := float64(r.X)+dt.x*scale, float64(r.Y)+dt.y*scale
-		pt.Fill(ui.Rect{X: float32(cx - rr), Y: float32(cy - rr), W: float32(2 * rr), H: float32(2 * rr)}, ui.RGB(g, g, g).Alpha(float32(dt.a)), float32(rr))
+		// Where it is, not snapped: a dot a pixel or two across (X: @enocxzlw).
+		pt.FillCircle(float32(cx), float32(cy), float32(rr), ui.RGB(g, g, g).Alpha(float32(dt.a)))
 	}
 }

@@ -730,7 +730,15 @@ func (a *App) contextGauge(c *ui.Context, p *theme.Palette) {
 }
 
 // ring strokes an arc of radius r from the top, clockwise, deg degrees.
+// Its centre is put on a corner of the screen's pixels: a ring this small
+// about a point between them, as layout leaves it (768.9, 868.7 in the
+// composer at 100%), smears each side of its 2px stroke over 3 pixels and
+// shows soft (X: @enocxzlw).
 func ring(pt *ui.Painter, cx, cy, r, from, deg float32, col ui.Color) {
+	if s := pt.Scale(); s > 0 {
+		cx = float32(math.Round(float64(cx*s))) / s
+		cy = float32(math.Round(float64(cy*s))) / s
+	}
 	n := int(deg/6) + 2
 	pts := make([][2]float32, 0, n+1)
 	for i := 0; i <= n; i++ {
