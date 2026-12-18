@@ -6,6 +6,7 @@ package app
 // section on top, out of Settled; Unpin puts it back.
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -119,8 +120,61 @@ func hdsPinnedE2E(t *testing.T, dark bool, scheme string) {
 		t.Fatalf("pinned and asking: in Pinned %v, under Needs you %v; %q", above, below, tt.Texts())
 	}
 	shot(t, tt, "hds-pinned-asking-"+scheme)
-	p.post(func() { a.hdsSetPinned(host, "t1", false) })
-	hdtSettle(p, tt, 800*time.Millisecond)
+	a.post(func() { a.hdsSetPinned(host, "t1", false) })
+	// The pin store saves off the UI thread: wait for the exact set.
+	pinsAre := func(want ...string) {
+		t.Helper()
+		same := func() bool {
+			got := a.hdsPinnedTabs(host)
+			if len(got) != len(want) {
+				return false
+			}
+			for _, w := range want {
+				if !slices.Contains(got, w) {
+					return false
+				}
+			}
+			return true
+		}
+		for end := time.Now().Add(5 * time.Second); !same(); {
+			if time.Now().After(end) {
+				t.Fatalf("pins %q, want %q", a.hdsPinnedTabs(host), want)
+			}
+			hdtSettle(p, tt, 100*time.Millisecond)
+		}
+		hdtSettle(p, tt, 800*time.Millisecond)
+	}
+	pinsAre("t5")
+
+	// A pinned agent at work, alone in Pinned: its spinner keeps Pinned's
+	// own trailing column, not the list's, which Settled's times ("Wed")
+	// widen — that left a blank gap before the spinner.
+	a.post(func() { a.hdsSetPinned(host, "t5", false); a.hdsSetPinned(host, "t2", true) })
+	pinsAre("t2")
+	pn, ny = y("Pinned"), y("Needs you")
+	if r := y("Port the store to Go"); !(pn < r && r < ny) {
+		t.Fatalf("working pinned row at %v, not in Pinned; %q", r, tt.Texts())
+	}
+	var spin, mode ui.Rect
+	for _, r := range tt.FindAll("Working…") {
+		if pn < r.Y && r.Y < ny {
+			spin = r
+		}
+	}
+	for _, r := range tt.FindAll("Ask every time · Click to switch") {
+		if pn < r.Y && r.Y < ny {
+			mode = r
+		}
+	}
+	if spin.W == 0 || mode.W == 0 {
+		t.Fatalf("pinned working row: spinner %+v, mode button %+v; %q", spin, mode, tt.Texts())
+	}
+	if gap := spin.X - (mode.X + mode.W); gap > 12 { // a row's own spacing is 9
+		t.Fatalf("a %vpx gap before the pinned row's spinner (mode %+v, spinner %+v)", gap, mode, spin)
+	}
+	shot(t, tt, "hds-pinned-working-"+scheme)
+	a.post(func() { a.hdsSetPinned(host, "t2", false); a.hdsSetPinned(host, "t5", true) })
+	pinsAre("t5")
 
 	menu("Unpin")
 	if exact("Pinned") || len(a.hdsPinnedTabs(host)) != 0 {

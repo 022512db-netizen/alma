@@ -308,9 +308,16 @@ func (a *App) hdsPinnedSection(c *ui.Context, p *theme.Palette, sel hdsSel, rows
 	}
 	units := hdsUnits(rows)
 	a.hdsFoldSection(c, p, "pn", i18n.T("herdr.sidebar.pinned", "Pinned"), len(units), blocked, &s.pinnedFolded, "alma.herdr.pinnedFolded", func() {
+		// A section's own trailing column, as Working's and the time
+		// sections' are: with the whole list's, a pinned agent at work had
+		// its 12px spinner pushed out by Yesterday's width, a blank gap
+		// before it.
+		w := s.accW
+		s.accW = hdsAccWidth(c, rows, now)
 		ui.Column(c.Key("pn-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 			a.hdsRenderBlocks(c, p, sel, "pn", units, showProject, activeTab, now, false, false)
 		})
+		s.accW = w // Needs you and the spaces below keep the list's
 	})
 }
 
