@@ -114,6 +114,10 @@ export interface GenerateChatResponseOptions {
      */
     goEntered?: GoEnteredRow;
     source?: string;
+    /** The bot a Bot Room / Team channel turn speaks as (Go's StartBotTurn). */
+    botId?: string;
+    /** The Bot Room the turn belongs to. */
+    roomThreadId?: string;
     noTools?: boolean;
     ephemeralModel?: boolean;
     userMessageMetadata?: Record<string, unknown>;

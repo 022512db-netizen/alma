@@ -462,6 +462,7 @@ import { parseStoredSettings } from './services/storedSettings';
 import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
 import { withSessionHeaders } from './custom-session-headers';
 import { applyLeadStatusCascade, leadArchivePatch, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
+import { botTurnCue, endsOnUser, isBotPerspectiveTurn, projectBotPerspective } from './bot-perspective';
 import { WorktreeAutoCleaner, WORKTREE_CANDIDATES_SQL, WORKTREE_THREADS_SQL, autoCleanupWorktrees, type WorktreeCandidate, type WorktreeThread } from './worktree-auto-cleanup';
 import {
     getModelCapabilitiesForApi,
@@ -22432,6 +22433,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                     ephemeralContext,
                     fromQuickChat,
                     hummingbirdContext,
+                    botId,
+                    roomThreadId,
                 } = payload.data;
                 let { retryOfMessageId, regenerate } = payload.data;
                 // A Retry naming the user message the thread ends on (its turn
@@ -22589,6 +22592,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                     ephemeralContext,
                     fromQuickChat,
                     hummingbirdContext,
+                    // A bot's turn (Go's StartBotTurn): whose side the history is seen from.
+                    ...(typeof botId === 'string' && botId ? { botId } : {}),
+                    ...(typeof roomThreadId === 'string' && roomThreadId ? { roomThreadId } : {}),
                     ...(goClaim?.superseded && !source ? { goSuperseded: goClaim.superseded } : {}),
                     ...(goClaim?.gid ? { goGid: goClaim.gid } : {}),
                     ...(goClaim?.entered ? { goEntered: goClaim.entered } : {}),
@@ -28130,11 +28136,22 @@ ${memoryList}`;
             }
         }
 
+        // A Bot Room / Team channel turn sees the thread as its bot does: peers'
+        // replies as attributed user messages (Go: projectBotPerspective).
+        const botPerspective = isBotPerspectiveTurn(opts?.source, opts?.roomThreadId);
+        if (botPerspective) {
+            messages.splice(0, messages.length, ...projectBotPerspective(messages, opts?.botId));
+        }
+
         // Inject ephemeral context (platformHint, groupChatContext, etc.) into the last user message.
         // This context is NOT stored in DB — it's only included in the current AI request.
         // This prevents the "snowball" effect where each stored message carries its own copy
         // of RECENT CHAT HISTORY / PEOPLE PROFILES, causing Request Entity Too Large errors.
-        if (opts?.ephemeralContext) {
+        if (opts?.ephemeralContext && botPerspective && !endsOnUser(messages)) {
+            // The bot spoke last: its turn ends on its own trailing user message,
+            // never on an assistant reply (Discord: wembyfmvp, DeepSeek thinking mode).
+            messages.push(botTurnCue(opts.ephemeralContext) as UIMessage);
+        } else if (opts?.ephemeralContext) {
             // Find the last user message and prepend ephemeral context to its first text part
             for (let i = messages.length - 1; i >= 0; i--) {
                 if (messages[i].role === 'user' && messages[i].parts) {

@@ -127,7 +127,16 @@ func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHisto
 		msgs = projectBotPerspective(msgs, in.PerspectiveBotID, in.OwnerName, in.TagUserSpeaker)
 	}
 	if in.Ephemeral != "" {
-		if msgs, err = prependEphemeral(msgs, in.Ephemeral); err != nil {
+		if in.PerspectiveBotID != "" && !endsOnUser(msgs) {
+			// A bot's turn in a room where it spoke last (or nobody has since
+			// the user): its own reply ends the history, and a model in
+			// thinking mode takes a request ending on an assistant message as
+			// one to continue — DeepSeek refuses it with "The reasoning_text in
+			// the thinking mode must be passed back" (Discord: wembyfmvp). The
+			// room's context becomes the turn's own trailing user message
+			// instead of riding on the first message of the thread.
+			msgs = append(msgs, BotTurnCue(in.Ephemeral))
+		} else if msgs, err = prependEphemeral(msgs, in.Ephemeral); err != nil {
 			return nil, err
 		}
 	}
@@ -399,6 +408,24 @@ func prependEphemeral(msgs []*jsonx.Object, ctx string) ([]*jsonx.Object, error)
 		break
 	}
 	return msgs, nil
+}
+
+// BotTurnCueID is the id of the request-only user message a bot's room turn
+// ends on (bot-perspective.ts BOT_TURN_CUE_ID).
+const BotTurnCueID = "bot-turn-cue"
+
+// BotTurnCue is bot-perspective.ts botTurnCue: the room context as the
+// turn's trailing user message, never stored.
+func BotTurnCue(text string) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("id", BotTurnCueID)
+	o.Set("role", "user")
+	o.Set("parts", []any{textPart(text)})
+	return o
+}
+
+func endsOnUser(msgs []*jsonx.Object) bool {
+	return len(msgs) > 0 && msgs[len(msgs)-1].Val("role") == "user"
 }
 
 // ThreadNoticePrefix is THREAD_NOTICE_MODEL_PREFIX.
