@@ -1132,6 +1132,24 @@ final class AgyScreenTests: XCTestCase {
         }
     }
 
+    /// yetone, 2026-12-18: agy's quota dialog, a dim line under each choice,
+    /// read as six choices, and the Chat view showed nothing.
+    func testAgyQuotaDialogFoldsDetails() throws {
+        let s = try fixture("quota-limit.txt")
+        XCTAssertTrue(PendingPrompt.screenAsks(s))
+        XCTAssertFalse(PendingPrompt.inputBoxShows(s))
+        let p = try XCTUnwrap(PendingPrompt.parse(s))
+        XCTAssertEqual(p.question, "Quota limit reached  (Google AI Ultra)")
+        XCTAssertEqual(p.options.map(\.label), ["Add AI credits", "Switch model", "Not now"])
+        XCTAssertEqual(p.options.map(\.detail), [
+            "Purchase top-up credits in your browser",
+            "Continue with another available model (/model)",
+            "Wait until quota resets Dec 21 at 9:39 PM",
+        ])
+        XCTAssertEqual(p.cursor, 0)
+        XCTAssertTrue(p.cancel)
+    }
+
     func testAgyApprovalAndQuestionStillRead() throws {
         let approval = try fixture("approval.txt")
         let a = try XCTUnwrap(PendingPrompt.parse(approval))

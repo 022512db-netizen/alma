@@ -2109,6 +2109,12 @@ private struct AgentChatView: View {
                     guard !Task.isCancelled else { return }
                     let next = PendingPrompt.inputBoxShows(screen)
                     if next != boxShows { boxShows = next }
+                    // A dialog of agy's own its transcript never mentions (the
+                    // quota limit's "Add AI credits / Switch model / Not now"):
+                    // the question is up, though the chat ends in the person's
+                    // message and reads as at work.
+                    let asks = !next && PendingPrompt.screenAsks(screen)
+                    if asks != screenAsks { screenAsks = asks }
                 }
                 try? await Task.sleep(for: .milliseconds(1500))
             }

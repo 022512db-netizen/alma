@@ -286,6 +286,18 @@ export function waitsOnPerson(screen: string): boolean {
     return numberedApproval(own) || showsChoice(own);
 }
 
+/**
+ * Whether agy's screen is a dialog of its own after its turn: the quota
+ * limit's "Add AI credits / Switch model / Not now" over "Keyboard: ↑/↓
+ * Navigate  enter Select  esc Close". hc calls the pane done, and the
+ * transcript ends in the person's message, so nothing else tells (yetone,
+ * 2026-12-18). agy's /model list, which the person opened ("esc Go Back"),
+ * asks nothing of them.
+ */
+export function agyDialogAsks(screen: string): boolean {
+    return waitsOnPerson(screen) && !/^Keyboard:.*\besc\s+Go Back\b/im.test(screen);
+}
+
 function numberedApproval(screen: string): boolean {
     const rows = screen
         .split(/\r?\n/)

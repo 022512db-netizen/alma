@@ -45,7 +45,7 @@ import {
     type PiAgent,
 } from './pi-session';
 import { piExtLabel, pruneDeadPiSessions, readPiPidSession, type PiPidSession } from './pi-live';
-import { TURN_READERS, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { TURN_READERS, agyDialogAsks, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
 import {
     SUBMIT_SETTLE_MS,
     TYPED_SLASH_GAP_MS,
@@ -1919,6 +1919,20 @@ export class HerdrCoreSource {
                 }
                 continue;
             }
+            // agy's own dialog after its turn (the quota limit's "Add AI
+            // credits / Switch model / Not now") waits on the person, though
+            // hc calls the pane done and the transcript ends in their message.
+            if ((reported === 'done' || reported === 'error' || reported === 'idle') && this.agentOf(t) === 'agy') {
+                kept.add(t.address);
+                this.readScreen(t.address, agyDialogAsks);
+                if (!this.asking.get(t.address)) this.screenAskedAt.delete(t.address);
+                else {
+                    if (!this.screenAskedAt.has(t.address)) this.screenAskedAt.set(t.address, now);
+                    t.status = { ...t.status, state: 'blocked', kind: 'ask', screen: true };
+                    t.status_ms = this.screenAskedAt.get(t.address)!;
+                }
+                continue;
+            }
             if (reported && (reported === 'blocked' || this.agentOf(t) !== 'claude')) continue;
             const agent = this.agentOf(t);
             const read = agent ? TURN_READERS[agent] : undefined;
@@ -2007,12 +2021,12 @@ export class HerdrCoreSource {
     }
 
     /** Reads a terminal's screen in the background, at most every 2 s, for `asking`. */
-    private readScreen(address: string): void {
+    private readScreen(address: string, asks: (screen: string) => boolean = waitsOnPerson): void {
         const now = Date.now();
         if ((this.screenReadAt.get(address) ?? 0) > now - 2_000) return;
         this.screenReadAt.set(address, now);
         (this.client.call('terminal.read', { terminal: address, lines: 0 }, 3_000) as Promise<{ text?: string }>).then(
-            r => this.asking.set(address, waitsOnPerson(r?.text ?? '')),
+            r => this.asking.set(address, asks(r?.text ?? '')),
             () => {}
         );
     }

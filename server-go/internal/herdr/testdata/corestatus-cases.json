@@ -1324,6 +1324,158 @@
      ]
     }
    ]
+  },
+  {
+   "name": "agy's own dialog after its turn, hc calling it done",
+   "steps": [
+    {
+     "now": 1000000000000,
+     "screens": {
+      "t1": "────────────────────────────────────────────────────────────────────────────────\n> 你好\n\n⚠ You've reached your Google AI Ultra quota limit. Resets Dec 21 at 9:39 PM.\nAdd AI credits:\nhttps://antigravity.google/g1-credits?utm_source=antigravity\nError ID: 10a86052-039b-46bb-b598-e12211d8d3ff-1\n\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\nAntigravity CLI  quota limit reached\nQuota limit reached  (Google AI Ultra)\n\n> Add AI credits\n  Purchase top-up credits in your browser\n  Switch model\n  Continue with another available model (/model)\n  Not now\n  Wait until quota resets Dec 21 at 9:39 PM\n\nKeyboard: ↑/↓ Navigate  enter Select  esc Close\n\n                                              accept-edits · Gemini Neon · xhigh\n",
+      "t2": "────────────────────────────────────────────────────────────\n> Use your shell tool to run exactly this command: echo hello-alma . After it runs, reply with a short\n  heading line and then a numbered list of exactly 2 items describing what you did. Do not ask me anything.\n\n● Ran (echo hello-alma) (ctrl+o to expand)\n\n  Command Execution Summary\n\n  1. Ran echo hello-alma using the shell tool.\n  2. Confirmed the command exited with status 0 and printed hello-alma.\n\n────────────────────────────────────────────────────────────────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n────────────────────────────────────────────────────────────────────────────────\n? for shortcuts                                                                    auto · Gemini 4 Neon · high\n"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 20,
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "agy"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "agy",
+        "state": "done"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 20,
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "agy"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "agy",
+        "state": "idle"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000002500,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 20,
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "agy"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "agy",
+        "state": "done"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 20,
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "agy"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "agy",
+        "state": "idle"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000005000,
+     "screens": {
+      "t1": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\nSwitch Model\n  Search:\n          ────────────────────\n> Gemini 4 Neon     (current)\n  Gemini 4 Carbon\n  Gemini 4 Hydrogen\n  Orchestrator\n  Claude Opus 5.5\n  Claude Sonnet 5.5\n  Effort  ◂      ●━━━━━━━━━━●━━━━━━━━━━◉──────────○      ▸\n                low      medium      high       xhigh\n            Deeper reasoning for complex problems — slower but stronger\nKeyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back\n                                                                                             auto · Gemini 4 Neon · high\n"
+     },
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 20,
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "agy"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "agy",
+        "state": "idle"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 20,
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "agy"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "agy",
+        "state": "idle"
+       }
+      }
+     ]
+    },
+    {
+     "now": 1000000007500,
+     "terminals": [
+      {
+       "address": "t1",
+       "pid": 20,
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "agy"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "agy",
+        "state": "idle"
+       }
+      },
+      {
+       "address": "t2",
+       "pid": 20,
+       "foreground": {
+        "pid": 200,
+        "argv": [
+         "agy"
+        ],
+        "cwd": "/w/a"
+       },
+       "status": {
+        "app": "agy",
+        "state": "working"
+       }
+      }
+     ]
+    }
+   ]
   }
  ]
 }

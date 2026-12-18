@@ -33,3 +33,9 @@ left out, and rules wider than 80 columns are cut to 80.
   with `agy` typed, then agy's box and "? for shortcuts" about a second in,
   then the same box redrawn with the plan, the model and the Auto mode
   placeholder. A message pasted before the box was there was dropped.
+- `quota-limit`: agy 1.6's "Quota limit reached" dialog after a message
+  (2026-12-18): three choices without numbers, each with a dim line under it
+  that says what it does, level with the choices, and "Keyboard: … esc
+  Close" under them. The transcript ends in the person's message, and hc
+  calls the pane done; the lines under the choices read as choices too. The
+  link's parameters past `utm_source` are left out.

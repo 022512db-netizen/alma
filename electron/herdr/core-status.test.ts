@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { agyAsks, agyTurn, claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, piTurn, piTurnRuns, pickerOpen, showsChoice, tailLines, transcriptBusy, waitsOnPerson } from './core-status';
+import { agyAsks, agyDialogAsks, agyTurn, claudeComposer, claudeTurn, composerHoldsPaste, codexTurn, piTurn, piTurnRuns, pickerOpen, showsChoice, tailLines, transcriptBusy, waitsOnPerson } from './core-status';
 
 const j = (...lines: object[]) => lines.map(l => JSON.stringify(l));
 const assistant = (stop_reason: string | null, ...content: object[]) => ({ type: 'assistant', message: { role: 'assistant', stop_reason, content } });
@@ -230,6 +230,23 @@ describe('tailLines', () => {
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }
+    });
+});
+
+describe('agyDialogAsks', () => {
+    const screens = path.join(__dirname, '..', '..', 'desktop-native', 'internal', 'herdr', 'testdata', 'agy-screens');
+    const screen = (name: string) => fs.readFileSync(path.join(screens, name), 'utf8');
+
+    it("sees agy's quota dialog after its turn (yetone, 2026-12-18)", () => {
+        expect(agyDialogAsks(screen('quota-limit.txt'))).toBe(true);
+    });
+
+    it('asks nothing with its input box up or its /model list open', () => {
+        expect(agyDialogAsks(screen('idle-list.txt'))).toBe(false);
+        expect(agyDialogAsks(screen('startup-ready.txt'))).toBe(false);
+        const model = ['Switch Model', '> Gemini 4 Neon     (current)', '  Gemini 4 Carbon', '  Claude Opus 5.5', 'Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back'].join('\n');
+        expect(waitsOnPerson(model)).toBe(true);
+        expect(agyDialogAsks(model)).toBe(false);
     });
 });
 

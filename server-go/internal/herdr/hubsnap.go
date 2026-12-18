@@ -797,6 +797,9 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 					} else {
 						p.Set("blocked_kind", "approve")
 					}
+					if objOf(t.Val("status")).Val("screen") == true {
+						p.Set("screen_ask", true)
+					}
 				}
 				var sess any
 				if sessionOf != nil {

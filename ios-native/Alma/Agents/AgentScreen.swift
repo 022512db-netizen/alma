@@ -1168,6 +1168,23 @@ struct PendingPrompt: Equatable, Sendable {
         parseBareAt(raw)?.prompt
     }
 
+    /// The rows of a list without numbers are agy's choices each with a line
+    /// under it that says what it does, dim and level with them (its "Quota
+    /// limit reached" dialog). Under agy's keys row: an even count, the
+    /// cursor on a first one, and every second row a sentence (four words or
+    /// more) longer than the choice above it. Mirrors desktop-native's
+    /// agyDetailPairs (internal/herdr/prompt_bare.go).
+    static func agyDetailPairs(_ labels: [String], cur: Int, hint: String) -> Bool {
+        let n = labels.count
+        guard hint.hasPrefix("Keyboard:"), n >= 4, n % 2 == 0, cur >= 0, cur % 2 == 0 else { return false }
+        func words(_ s: String) -> Int { s.split(whereSeparator: \.isWhitespace).count }
+        for k in stride(from: 0, to: n, by: 2) {
+            let a = words(labels[k]), b = words(labels[k + 1])
+            if b < 4 || b <= a { return false }
+        }
+        return true
+    }
+
     /// parseBare and the row its list starts on.
     ///
     /// pi's /model list marks the model in use with a ✓ between the cursor
@@ -1267,11 +1284,20 @@ struct PendingPrompt: Equatable, Sendable {
                 rows[rows.count - 1].label += " " + raw[i].trimmingCharacters(in: frame)
             }
         }
+        // agy's choices each with what it does under it: the second row of a
+        // pair is the first's detail, never a choice of its own.
+        var details: [Int: String] = [:]
+        if agyDetailPairs(rows.map(\.label), cur: rows.firstIndex { $0.i == cur } ?? -1, hint: raw[h].trimmingCharacters(in: frame)) {
+            for k in stride(from: 0, to: rows.count, by: 2) { details[rows[k].i] = rows[k + 1].label }
+            rows = rows.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
+        }
         var options: [Option] = []
         var cursor: Int?
         for r in rows where !r.label.isEmpty {
             if r.i == cur { cursor = options.count }
-            options.append(Option(number: String(options.count + 1), label: r.marked ? r.label + " ✓" : r.label, selected: r.i == cur))
+            var o = Option(number: String(options.count + 1), label: r.marked ? r.label + " ✓" : r.label, selected: r.i == cur)
+            o.detail = details[r.i]
+            options.append(o)
         }
         guard options.count >= 2 else { return nil }
         // The question: the dialog's first sentence under its rule, else the
@@ -1289,6 +1315,10 @@ struct PendingPrompt: Equatable, Sendable {
             above.insert(t, at: 0)
             i -= 1
         }
+        while above.first == "" { above.removeFirst() }
+        // agy's title row over a dialog of its own ("Antigravity CLI  quota
+        // limit reached") names the program; the question is the row under it.
+        if above.count > 1, above[0].prefixMatch(of: /Antigravity CLI\s{2,}\S/) != nil { above.removeFirst() }
         while above.first == "" { above.removeFirst() }
         while above.last == "" { above.removeLast() }
         // A search box over the list (pi's /model: "> " and what was typed)

@@ -175,7 +175,9 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		agyNow = x.AgyTurnOf(id, p, session)
 	}
 	agyAsking := agyNow.Asks
-	agyBusy := !agyAsking && agyNow.Busy && status == "blocked"
+	// A dialog Alma read off agy's screen after its turn (the quota
+	// limit's) is up whatever the transcript says (corestatus.go).
+	agyBusy := !agyAsking && agyNow.Busy && status == "blocked" && p.Val("screen_ask") != true
 	agyIdle := !agyAsking && !agyBusy && !agyNow.Pending && call1(x.AgyBoxOnScreen, id, p)
 	asks := (claudeAsks || piAsks || agyAsking) && status != "blocked"
 	mainRuns := !asks && (agyBusy || call1(x.PiRunsByTranscript, id, p) || call1(x.PiGoalGoesOn, id, p))

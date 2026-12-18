@@ -30,6 +30,29 @@ class AgyScreensTest {
         }
     }
 
+    /** yetone, 2026-12-18: agy's quota dialog, a dim line under each
+     *  choice, read as six choices, and the Chat view showed nothing. */
+    @Test
+    fun agyQuotaDialogFoldsDetails() {
+        val s = fixture("quota-limit.txt")
+        assertTrue(PendingPrompt.screenAsks(s))
+        assertFalse(PendingPrompt.inputBoxShows(s))
+        val p = PendingPrompt.parse(s)
+        assertNotNull(p)
+        assertEquals("Quota limit reached  (Google AI Ultra)", p!!.question)
+        assertEquals(listOf("Add AI credits", "Switch model", "Not now"), p.options.map { it.label })
+        assertEquals(
+            listOf(
+                "Purchase top-up credits in your browser",
+                "Continue with another available model (/model)",
+                "Wait until quota resets Dec 21 at 9:39 PM",
+            ),
+            p.options.map { it.detail },
+        )
+        assertEquals(0, p.cursor)
+        assertTrue(p.cancel)
+    }
+
     @Test
     fun agyApprovalAndQuestionStillRead() {
         val approval = fixture("approval.txt")

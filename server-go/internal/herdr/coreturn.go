@@ -400,6 +400,18 @@ func WaitsOnPerson(screen string) bool {
 	return numberedApproval(own) || ShowsChoice(own)
 }
 
+// agyGoBack: agy's keys row under its /model list, which the person opened.
+var agyGoBack = regexp.MustCompile(`(?im)^Keyboard:.*\besc\s+Go Back\b`)
+
+// AgyDialogAsks is core-status.ts agyDialogAsks: whether agy's screen is a
+// dialog of its own after its turn (the quota limit's "Add AI credits /
+// Switch model / Not now"). hc calls the pane done, and the transcript ends
+// in the person's message, so nothing else tells. agy's /model list asks
+// nothing of them.
+func AgyDialogAsks(screen string) bool {
+	return WaitsOnPerson(screen) && !agyGoBack.MatchString(screen)
+}
+
 func numberedApproval(screen string) bool {
 	var rows []string
 	for _, l := range crlf.Split(screen, -1) {

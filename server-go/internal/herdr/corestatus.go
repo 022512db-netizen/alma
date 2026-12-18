@@ -68,7 +68,10 @@ type CoreStatus struct {
 	// transcripts: the transcript file found for each agent:kind:value.
 	transcripts map[string]transcriptAt
 	// asking: whether a terminal's screen, as last read, waits on the person.
-	asking        map[string]bool
+	asking map[string]bool
+	// agyScreens: the terminal's screen was last read as agy's, for a dialog
+	// of its own (AgyDialogAsks).
+	agyScreens    map[string]bool
 	screenReadAt  map[string]float64
 	screenAskedAt map[string]float64
 	// titles: each terminal's title as last seen.
@@ -84,6 +87,7 @@ func NewCoreStatus(deps CoreStatusDeps) *CoreStatus {
 		turns:         map[string]*statusTurn{},
 		transcripts:   map[string]transcriptAt{},
 		asking:        map[string]bool{},
+		agyScreens:    map[string]bool{},
 		screenReadAt:  map[string]float64{},
 		screenAskedAt: map[string]float64{},
 		titles:        map[string]any{},
@@ -203,17 +207,26 @@ func (c *CoreClaude) shellKeepsAgent(t *jsonx.Object) bool {
 func (s *CoreStatus) ScreenRead(address, text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.asking[address] = WaitsOnPerson(text)
+	if s.agyScreens[address] {
+		s.asking[address] = AgyDialogAsks(text)
+	} else {
+		s.asking[address] = WaitsOnPerson(text)
+	}
 }
 
 // readScreen is readScreen: a terminal's screen read in the background, at
-// most every 2 s, for asking.
-func (s *CoreStatus) readScreen(address string) {
+// most every 2 s, for asking; agy's for a dialog of its own (AgyDialogAsks).
+func (s *CoreStatus) readScreen(address string, agy bool) {
 	now := s.now()
 	if s.screenReadAt[address] > now-2_000 {
 		return
 	}
 	s.screenReadAt[address] = now
+	if agy {
+		s.agyScreens[address] = true
+	} else {
+		delete(s.agyScreens, address)
+	}
 	if s.Deps.ReadScreen != nil {
 		s.Deps.ReadScreen(address)
 	}
@@ -303,7 +316,7 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 	// waits: the screen read decides; blocked since it first asked.
 	waits := func(t *jsonx.Object, address string, status *jsonx.Object, app string) {
 		kept[address] = true
-		s.readScreen(address)
+		s.readScreen(address, false)
 		if !s.asking[address] {
 			delete(s.screenAskedAt, address)
 			return
@@ -337,6 +350,25 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 		// that waits on the person.
 		if reported == "working" && herdrtranscript.IsPiAgent(c.AgentOf(t)) {
 			waits(t, address, status, "")
+			continue
+		}
+		// agy's own dialog after its turn (the quota limit's "Add AI
+		// credits / Switch model / Not now") waits on the person, though
+		// hc calls the pane done and the transcript ends in their message.
+		if (reported == "done" || reported == "error" || reported == "idle") && c.AgentOf(t) == "agy" {
+			kept[address] = true
+			s.readScreen(address, true)
+			if !s.asking[address] {
+				delete(s.screenAskedAt, address)
+				continue
+			}
+			if _, ok := s.screenAskedAt[address]; !ok {
+				s.screenAskedAt[address] = now
+			}
+			st := statusWith(status, "", "blocked", "ask")
+			st.Set("screen", true)
+			t.Set("status", st)
+			t.Set("status_ms", s.screenAskedAt[address])
 			continue
 		}
 		if jsonx.Truthy(reported) && (reported == "blocked" || c.AgentOf(t) != "claude") {
@@ -425,7 +457,7 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 		if turn.Asks {
 			state = "blocked"
 		} else if state == "working" && turn.ToolPending && now-entry.written > 1_500 {
-			s.readScreen(address)
+			s.readScreen(address, false)
 			if s.asking[address] {
 				state = "blocked"
 			}
@@ -456,6 +488,11 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 	for a := range s.screenReadAt {
 		if !kept[a] {
 			delete(s.screenReadAt, a)
+		}
+	}
+	for a := range s.agyScreens {
+		if !kept[a] {
+			delete(s.agyScreens, a)
 		}
 	}
 	for a := range s.screenAskedAt {

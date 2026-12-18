@@ -32,7 +32,38 @@ var (
 	reAgyTask = regexp.MustCompile(`^[●○◉◌•]\s*\[\d{1,2}:\d{2}(:\d{2})?\]\s`)
 	// agy's footer when it gives no keys.
 	reAgyFooter = regexp.MustCompile(`^(\? for shortcuts|Press up to edit queued messages)\b`)
+	// agy's keys row under a dialog of its own: "Keyboard: ↑/↓ Navigate  enter Select  esc Close".
+	reAgyKeys = regexp.MustCompile(`^Keyboard:\s`)
+	// agy's title over a dialog of its own: "Antigravity CLI  quota limit reached".
+	reAgyDialogTitle = regexp.MustCompile(`^Antigravity CLI\s{2,}\S`)
 )
+
+// agyDetailPairs: the rows of a list without numbers are agy's choices
+// each with a line under it that says what it does, drawn dim and level
+// with the choices (its "Quota limit reached" dialog):
+//
+//	> Add AI credits
+//	  Purchase top-up credits in your browser
+//	  Switch model
+//	  Continue with another available model (/model)
+//
+// The plain text tells them apart by shape only: under agy's keys row, an
+// even count of rows with the cursor on a first one, and every second one a
+// sentence (four words or more) longer than the choice above it. agy's model
+// list, the same keys under it, has short names and its Effort row.
+func agyDetailPairs(labels []string, cur int, hint string) bool {
+	n := len(labels)
+	if !reAgyKeys.MatchString(hint) || n < 4 || n%2 != 0 || cur < 0 || cur%2 != 0 {
+		return false
+	}
+	for k := 0; k < n; k += 2 {
+		a, b := len(strings.Fields(labels[k])), len(strings.Fields(labels[k+1]))
+		if b < 4 || b <= a {
+			return false
+		}
+	}
+	return true
+}
 
 // ScreenDialog: the screen ends in a choice waiting for a key, by the hints
 // under it, and not in the agent's input box: Antigravity (agy) says
@@ -298,6 +329,24 @@ func parseBareAt(raw []string) (*PendingPrompt, int) {
 			rows[len(rows)-1].label += " " + strings.TrimSpace(trimFrame(raw[i]))
 		}
 	}
+	// agy's choices each with what it does under it: the second row of a
+	// pair is the first's detail, never a choice the cursor lands on.
+	details := map[int]string{}
+	labels, at := make([]string, len(rows)), -1
+	for k, r := range rows {
+		labels[k] = r.label
+		if r.i == cur {
+			at = k
+		}
+	}
+	if agyDetailPairs(labels, at, trimFrame(raw[h])) {
+		kept := rows[:0:0]
+		for k := 0; k < len(rows); k += 2 {
+			kept = append(kept, rows[k])
+			details[rows[k].i] = rows[k+1].label
+		}
+		rows = kept
+	}
 	p := &PendingPrompt{Cursor: -1, Bare: true}
 	for _, r := range rows {
 		i, label := r.i, r.label
@@ -307,7 +356,7 @@ func parseBareAt(raw []string) (*PendingPrompt, int) {
 		if r.marked {
 			label += " ✓"
 		}
-		o := PromptOption{Number: chatItoa(len(p.Options) + 1), Label: label, Selected: i == cur}
+		o := PromptOption{Number: chatItoa(len(p.Options) + 1), Label: label, Selected: i == cur, Detail: details[i]}
 		if m := reBareValue.FindStringSubmatch(label); m != nil {
 			v := strings.TrimSpace(m[2])
 			switch {
@@ -349,6 +398,14 @@ func parseBareAt(raw []string) (*PendingPrompt, int) {
 			break
 		}
 		above = append([]string{t}, above...)
+	}
+	for len(above) > 0 && above[0] == "" {
+		above = above[1:]
+	}
+	// agy's title row over a dialog of its own ("Antigravity CLI  quota
+	// limit reached") names the program; the question is the row under it.
+	if len(above) > 1 && reAgyDialogTitle.MatchString(above[0]) {
+		above = above[1:]
 	}
 	for len(above) > 0 && above[0] == "" {
 		above = above[1:]

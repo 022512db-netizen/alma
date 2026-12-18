@@ -288,3 +288,46 @@ func TestInputBoxShowsAgyTasksAndQueue(t *testing.T) {
 		t.Fatal("agy's trust dialog read as the input box")
 	}
 }
+
+// agy's quota dialog (testdata/agy-screens/quota-limit.txt): no numbers, a
+// dim line under each choice that says what it does, level with the
+// choices. Each line read as a choice of its own, six for three (yetone,
+// 2026-12-18: the Chat view showed nothing).
+func TestParsePromptBareAgyQuota(t *testing.T) {
+	screen := agyScreen(t, "quota-limit.txt")
+	if !ScreenDialog(screen) || InputBoxShows(screen) {
+		t.Fatal("agy's quota dialog was not seen")
+	}
+	p := ParsePrompt(screen)
+	if p == nil {
+		t.Fatal("no prompt")
+	}
+	if p.Question == nil || *p.Question != "Quota limit reached  (Google AI Ultra)" {
+		t.Fatalf("question %v", p.Question)
+	}
+	want := [][2]string{
+		{"Add AI credits", "Purchase top-up credits in your browser"},
+		{"Switch model", "Continue with another available model (/model)"},
+		{"Not now", "Wait until quota resets Dec 21 at 9:39 PM"},
+	}
+	if len(p.Options) != len(want) {
+		t.Fatalf("options %+v", p.Options)
+	}
+	for k, w := range want {
+		if o := p.Options[k]; o.Label != w[0] || o.Detail != w[1] {
+			t.Fatalf("option %d = %+v", k, o)
+		}
+	}
+	if p.Cursor != 0 || !p.Options[0].Selected || !p.Cancel {
+		t.Fatalf("cursor %d cancel %v", p.Cursor, p.Cancel)
+	}
+	// The cursor on the second choice: the same three.
+	moved := strings.Replace(strings.Replace(screen, "> Add AI credits", "  Add AI credits", 1), "  Switch model", "> Switch model", 1)
+	if p := ParsePrompt(moved); p == nil || len(p.Options) != 3 || p.Cursor != 1 {
+		t.Fatalf("moved %+v", p)
+	}
+	// agy's model list under the same keys row keeps every row a choice.
+	if p := ParsePrompt(agyModelScreen); p == nil || len(p.Options) != 7 || p.Options[1].Detail != "" {
+		t.Fatalf("model list %+v", p)
+	}
+}

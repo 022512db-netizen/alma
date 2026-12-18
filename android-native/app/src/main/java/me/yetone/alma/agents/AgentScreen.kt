@@ -1011,6 +1011,26 @@ data class PendingPrompt(
          *  cancel`). */
         fun parseBare(raw: List<String>): PendingPrompt? = parseBareAt(raw)?.first
 
+        private val agyKeys = Regex("^Keyboard:\\s")
+        private val agyDialogTitle = Regex("^Antigravity CLI\\s{2,}\\S")
+
+        /** The rows of a list without numbers are agy's choices each with a
+         *  line under it that says what it does, dim and level with them (its
+         *  "Quota limit reached" dialog). Under agy's keys row: an even count,
+         *  the cursor on a first one, and every second row a sentence (four
+         *  words or more) longer than the choice above it. As desktop-native's
+         *  agyDetailPairs (internal/herdr/prompt_bare.go). */
+        fun agyDetailPairs(labels: List<String>, cur: Int, hint: String): Boolean {
+            val n = labels.size
+            if (!agyKeys.containsMatchIn(hint) || n < 4 || n % 2 != 0 || cur < 0 || cur % 2 != 0) return false
+            fun words(s: String) = s.split(whitespaceRe).count { it.isNotEmpty() }
+            for (k in 0 until n step 2) {
+                val a = words(labels[k]); val b = words(labels[k + 1])
+                if (b < 4 || b <= a) return false
+            }
+            return true
+        }
+
         /** [parseBare] and the row its list starts on.
          *
          *  pi's /model list marks the model in use with a ✓ between the
@@ -1111,12 +1131,22 @@ data class PendingPrompt(
                 if (got != null) rows.add(BareRow(r, got.first, got.second))
                 else if (wrapped(r) && rows.isNotEmpty()) rows.last().label += " " + trimFrame(raw[r])
             }
+            // agy's choices each with what it does under it: the second row
+            // of a pair is the first's detail, never a choice of its own.
+            val details = HashMap<Int, String>()
+            val at = rows.indexOfFirst { it.i == cur }
+            if (agyDetailPairs(rows.map { it.label }, at, trimFrame(raw[h]))) {
+                val kept = rows.filterIndexed { k, _ -> k % 2 == 0 }
+                for (k in 0 until rows.size step 2) details[rows[k].i] = rows[k + 1].label
+                rows.clear()
+                rows.addAll(kept)
+            }
             val options = ArrayList<Option>()
             var cursor: Int? = null
             for (r in rows) {
                 if (r.label.isEmpty()) continue
                 if (r.i == cur) cursor = options.size
-                options.add(Option((options.size + 1).toString(), if (r.marked) r.label + " ✓" else r.label, r.i == cur))
+                options.add(Option((options.size + 1).toString(), if (r.marked) r.label + " ✓" else r.label, r.i == cur, detail = details[r.i]))
             }
             if (options.size < 2) return null
             // The question: the dialog's first sentence under its rule, else
@@ -1135,6 +1165,10 @@ data class PendingPrompt(
                 above.add(0, t)
                 i -= 1
             }
+            while (above.firstOrNull() == "") above.removeAt(0)
+            // agy's title row over a dialog of its own ("Antigravity CLI
+            // quota limit reached") names the program; the question is under it.
+            if (above.size > 1 && agyDialogTitle.containsMatchIn(above[0])) above.removeAt(0)
             while (above.firstOrNull() == "") above.removeAt(0)
             while (above.lastOrNull() == "") above.removeAt(above.size - 1)
             // A search box over the list (pi's /model: "> " and what was

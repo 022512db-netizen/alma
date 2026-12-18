@@ -979,7 +979,14 @@ private fun AgentChatView(
             screenAsks = false
             while (true) {
                 val screen = try { agents.screen(pane, ansi = false) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-                if (screen != null) boxShows = PendingPrompt.inputBoxShows(screen)
+                if (screen != null) {
+                    boxShows = PendingPrompt.inputBoxShows(screen)
+                    // A dialog of agy's own its transcript never mentions (the
+                    // quota limit's "Add AI credits / Switch model / Not now"):
+                    // the question is up, though the chat ends in the person's
+                    // message and reads as at work.
+                    screenAsks = !boxShows && PendingPrompt.screenAsks(screen)
+                }
                 delay(1500)
             }
         }

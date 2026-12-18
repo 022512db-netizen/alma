@@ -30,7 +30,8 @@ export interface CoreTerminal {
     state?: string;
     title?: string | null;
     foreground?: { pid?: number; name?: string; argv?: string[]; cwd?: string } | null;
-    status?: { app?: string; state?: string; kind?: string; msg?: string } | null;
+    /** `screen`: Alma read it off the screen, hc reports otherwise (an agy dialog after its turn). */
+    status?: { app?: string; state?: string; kind?: string; msg?: string; screen?: boolean } | null;
     /** When the status last changed. */
     status_ms?: number | null;
     /** The terminal that started it (`t3`): a helper `hc run --bg` made from an agent. */
@@ -464,6 +465,7 @@ export function coreSnapshot(
                     agent_status: status,
                     // What it waits for: an answer to its question, or leave to go on.
                     ...(status === 'blocked' ? { blocked_kind: t.status?.kind === 'ask' ? 'ask' : 'approve' } : {}),
+                    ...(status === 'blocked' && t.status?.screen ? { screen_ask: true } : {}),
                     agent_session: sessionOf(t, agent),
                     ...(parent && placed.has(parent) ? { parent_pane_id: coreId(parent) } : {}),
                 };

@@ -23,19 +23,31 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 	}
 	if pane.Agent == "agy" && pane.AgentStatus == "blocked" {
 		// Blocked while its input box is up: an Alma on another computer
-		// from before the agy fix judged it (herdr.InputBoxShows).
-		ps.screenAsk = false
+		// from before the agy fix judged it (herdr.InputBoxShows). What the
+		// screen showed before it was blocked is no answer; the watch below
+		// says anew (only on the change: this runs every frame).
+		if e := ps.effects["screen-ask"]; e == nil || e.dep != dep {
+			ps.screenAsk = false
+		}
 		ps.effect("screen-ask", dep, func(ctx context.Context) {
 			for ctx.Err() == nil {
-				box := false
+				box, ask := false, false
 				if screen, err := b.Screen(ctx, id, false); err == nil {
 					box = herdr.InputBoxShows(screen)
+					// A dialog of agy's own that its transcript never
+					// mentions (the quota limit's "Add AI credits / Switch
+					// model / Not now"): the question is up, though the
+					// chat ends in the person's message and reads as at work.
+					ask = !box && hdcScreenAsks(screen)
 				} else if ctx.Err() != nil {
 					return
 				}
 				a.update(func() {
 					if ctx.Err() == nil && ps.boxShows != box {
 						ps.boxShows = box
+					}
+					if ctx.Err() == nil && ps.screenAsk != ask {
+						ps.screenAsk = ask
 					}
 				})
 				if !hdcSleep(ctx, 1500*time.Millisecond) {

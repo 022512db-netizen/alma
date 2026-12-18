@@ -938,7 +938,9 @@ export class HerdrService {
             // A blocked agy whose transcript has it at work on its next step,
             // no call of its waiting, asks nothing: herdr read its screen
             // wrong (the message sent last above its input box, X: @Orz_C).
-            const agyBusy = !agyAsking && agyNow.busy && p.agent_status === 'blocked';
+            // A dialog Alma read off agy's screen after its turn (the quota
+            // limit's) is up whatever the transcript says (core-source.ts).
+            const agyBusy = !agyAsking && agyNow.busy && p.agent_status === 'blocked' && !(p as { screen_ask?: boolean }).screen_ask;
             // A blocked agy with no call of its waiting whose screen ends in
             // its input box asks nothing either: a dialog takes the input
             // box's place. herdr calls agy blocked when its last answer ends
