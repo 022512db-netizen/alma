@@ -459,7 +459,7 @@ const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 const isOpenAIImageModelId = (modelId: string): boolean => /^(?:chatgpt-image|gpt-image)/i.test(modelId.slice(modelId.lastIndexOf('/') + 1));
 import { parseStoredSettings } from './services/storedSettings';
 import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
-import { applyLeadStatusCascade, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
+import { applyLeadStatusCascade, leadArchivePatch, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
 import { WorktreeAutoCleaner, WORKTREE_CANDIDATES_SQL, WORKTREE_THREADS_SQL, autoCleanupWorktrees, type WorktreeCandidate, type WorktreeThread } from './worktree-auto-cleanup';
 import {
     getModelCapabilitiesForApi,
@@ -9757,6 +9757,14 @@ Write it in the same language as the user's message (or the agent's reply if the
                 },
                 linkLeadChild: (childThreadId, leadThreadId) => {
                     this.linkLeadParentMetadata(childThreadId, leadThreadId, true);
+                },
+                archiveLeadChild: (childThreadId, by, archived) => {
+                    const t = databaseService.getThreadById(childThreadId);
+                    if (!t) return;
+                    const patch = leadArchivePatch((t.metadata ?? {}) as Record<string, unknown>, by, archived);
+                    if (!patch) return;
+                    const updated = databaseService.updateThread(childThreadId, { metadata: patch as never }, { skipUpdatedAt: true });
+                    if (updated) this.broadcastThreadSync('thread_updated', updated);
                 },
                 sendAlma: (threadId, text, opts) => this.threadSendCore(threadId, { text, ...opts }),
                 almaStatus: threadId => {

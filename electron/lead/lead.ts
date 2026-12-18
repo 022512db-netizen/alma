@@ -63,6 +63,8 @@ export interface LeadHost {
     ): string;
     /** Persists metadata.leadParentId on an existing Alma child thread (attach, handoff). */
     linkLeadChild?(childThreadId: string, leadThreadId: string): void;
+    /** An Alma child's own archive state follows `alma lead archive`; `by` is the lead's ref. */
+    archiveLeadChild?(childThreadId: string, by: string, archived: boolean): void;
     /** `alma thread send`'s path: a turn in the chat with `text` as its user message. */
     sendAlma(
         threadId: string,
@@ -901,6 +903,14 @@ export class LeadService {
         if (!c.archived) this.woken.add(c.ref);
         l.updatedAt = this.now();
         this.save();
+        const p = parseRef(c.ref);
+        if (p?.kind === 'alma') {
+            try {
+                this.host.archiveLeadChild?.(p.threadId, l.ref, c.archived);
+            } catch (err) {
+                console.warn('[Lead] archive chat:', err);
+            }
+        }
         this.changed(l.ref, c.ref);
         return this.view(c);
     }

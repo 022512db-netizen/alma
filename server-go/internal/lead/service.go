@@ -139,6 +139,13 @@ type ChildLinker interface {
 	LinkLeadChild(ctx context.Context, childThreadID, leadThreadID string)
 }
 
+// ChildArchiver is an optional Host extension: an Alma child's own archive
+// state follows `alma lead archive` (by is the lead's ref). It is called
+// without the service's lock held.
+type ChildArchiver interface {
+	ArchiveLeadChild(ctx context.Context, childThreadID, by string, archived bool)
+}
+
 // LeadThreadCreator is an optional Host extension that stamps metadata.leadParentId
 // on the newly created Alma thread before thread_created is broadcast, and preserves
 // uncategorized (no-project) placement when the lead itself has no workspace.
@@ -1740,13 +1747,14 @@ func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, e
 // Archive hides (or brings back) a thread.
 func (s *Service) Archive(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	l, err := s.leadFor(b, "child")
 	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 	c, err := s.childOf(l, b.Val("child"))
 	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 	c.Archived = !b.Has("archived") || b.Val("archived") == true
@@ -1755,7 +1763,18 @@ func (s *Service) Archive(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	}
 	l.Updated = s.now()
 	s.save()
-	s.changed(l.Ref, c.Ref)
+	leadRef, childRef, archived := l.Ref, c.Ref, c.Archived
+	s.mu.Unlock()
+	// The chat itself follows (Discord: bastijr), outside the lock: the
+	// host writes the database and broadcasts.
+	if p := ParseRef(childRef); p != nil && p.Kind == "alma" {
+		if ar, ok := s.host().(ChildArchiver); ok {
+			ar.ArchiveLeadChild(ctx, p.ThreadID, leadRef, archived)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.changed(leadRef, childRef)
 	return s.view(ctx, c), nil
 }
 

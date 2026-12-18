@@ -53,6 +53,32 @@ export function parseCascadeRecord(meta: Record<string, unknown> | null | undefi
 }
 
 /**
+ * The metadata patch that makes an Alma thread follow `alma lead archive`
+ * (Discord: bastijr): archiving a child in the lead panel archives the chat
+ * itself at once, generating or not, so the panel never shows
+ * "working · [archived]" over a chat that stays in the active list.
+ * Bringing it back restores only what this lead archived. `by` is the lead's
+ * ref. null: nothing to change.
+ */
+export function leadArchivePatch(
+    meta: Record<string, unknown> | null | undefined,
+    by: string,
+    archived: boolean
+): Record<string, unknown> | null {
+    if (!by) return null;
+    const status = normalizedGtdStatus(meta);
+    if (archived) {
+        if (status === 'archived') return null;
+        return { gtdStatus: 'archived', archivedFrom: status, leadStatusCascade: { by, to: 'archived', from: status } };
+    }
+    if (status !== 'archived') return null;
+    const rec = parseCascadeRecord(meta);
+    if (!rec || rec.by !== by || rec.to !== 'archived') return null;
+    const restoreTo = rec.from && rec.from !== 'archived' ? rec.from : 'inbox';
+    return { gtdStatus: restoreTo, archivedFrom: null, leadStatusCascade: null };
+}
+
+/**
  * BFS all Alma Lead descendants of `parentId` from both persisted
  * `metadata.leadParentId` and `leads.json`, guarding against cycles.
  */

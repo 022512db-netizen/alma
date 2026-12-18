@@ -278,3 +278,62 @@ func LinkLeadParentTx(tx dbtx, childThreadID, leadThreadID string) (*jsonx.Objec
 	}
 	return row, nil
 }
+
+// LeadArchivePatch is lead-status-cascade.ts leadArchivePatch: the metadata
+// patch that makes an Alma chat follow `alma lead archive` (Discord:
+// bastijr). Archiving a child in the lead panel archives the chat itself at
+// once, generating or not, so the panel never shows "working · [archived]"
+// over a chat left in the active list; bringing it back restores only what
+// this lead archived. by is the lead's ref; nil: nothing to change.
+func LeadArchivePatch(meta any, by string, archived bool) *jsonx.Object {
+	if by == "" {
+		return nil
+	}
+	status := metaGtdStatus(meta)
+	p := jsonx.NewObject()
+	if archived {
+		if status == "archived" {
+			return nil
+		}
+		cas := jsonx.NewObject()
+		cas.Set("by", by)
+		cas.Set("to", "archived")
+		cas.Set("from", status)
+		p.Set("gtdStatus", "archived")
+		p.Set("archivedFrom", status)
+		p.Set("leadStatusCascade", cas)
+		return p
+	}
+	if status != "archived" {
+		return nil
+	}
+	rec, ok := parseLeadCascadeRec(meta)
+	if !ok || rec.by != by || rec.to != "archived" {
+		return nil
+	}
+	restoreTo := rec.from
+	if restoreTo == "" || restoreTo == "archived" {
+		restoreTo = "inbox"
+	}
+	p.Set("gtdStatus", restoreTo)
+	p.Set("archivedFrom", nil)
+	p.Set("leadStatusCascade", nil)
+	return p
+}
+
+// LeadArchiveTx applies LeadArchivePatch to thread id inside tx (metadata
+// only, updated_at kept). Returns the updated row to broadcast; nil when
+// the thread is gone or nothing changed.
+func LeadArchiveTx(tx dbtx, id, by string, archived bool) (*jsonx.Object, error) {
+	t, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
+	if err != nil || t == nil {
+		return nil, err
+	}
+	patch := LeadArchivePatch(t.Val("metadata"), by, archived)
+	if patch == nil {
+		return nil, nil
+	}
+	upd := jsonx.NewObject()
+	upd.Set("metadata", patch)
+	return updateRow(tx, id, upd, true)
+}

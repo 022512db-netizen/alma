@@ -363,6 +363,36 @@ func (h *leadHost) LinkLeadChild(ctx context.Context, childThreadID, leadThreadI
 	}
 }
 
+// ArchiveLeadChild is lead.ChildArchiver: the chat itself is archived (or
+// brought back) with the lead panel (Discord: bastijr).
+func (h *leadHost) ArchiveLeadChild(ctx context.Context, childThreadID, by string, archived bool) {
+	db := h.db()
+	if db == nil || childThreadID == "" {
+		return
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	row, err := threadshttp.LeadArchiveTx(tx, childThreadID, by, archived)
+	if err != nil || row == nil {
+		_ = tx.Rollback()
+		if err != nil {
+			log.Printf("[lead] archive chat %s: %v", childThreadID, err)
+		}
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		log.Printf("[lead] archive chat %s: %v", childThreadID, err)
+		return
+	}
+	if h.s.Threads != nil {
+		if err := h.s.Threads.Broadcast(ctx, "thread_updated", row, nil); err != nil {
+			log.Printf("[lead] thread_updated: %v", err)
+		}
+	}
+}
+
 func threadPath(id, rest string) string {
 	return "/api/threads/" + url.PathEscape(id) + rest
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     applyLeadStatusCascade,
+    leadArchivePatch,
     collectLeadDescendants,
     wouldCreateLeadCycle,
     type LeadCascadeStore,
@@ -163,5 +164,24 @@ describe('lead-status-cascade', () => {
         expect(broadcasts.map(r => (r as LeadCascadeThreadRow).id)).toEqual(['lead', 'child']);
         expect(rows.get('child')?.metadata?.gtdStatus).toBe('archived');
         expect(rows.get('child')?.metadata?.archivedFrom).toBe('inbox');
+    });
+});
+
+describe('leadArchivePatch (Discord: bastijr)', () => {
+    it('archives at once and records who did it', () => {
+        expect(leadArchivePatch({ gtdStatus: 'todo' }, 'alma:L', true)).toEqual({
+            gtdStatus: 'archived',
+            archivedFrom: 'todo',
+            leadStatusCascade: { by: 'alma:L', to: 'archived', from: 'todo' },
+        });
+        expect(leadArchivePatch({}, 'alma:L', true)).toMatchObject({ archivedFrom: 'inbox' });
+        expect(leadArchivePatch({ gtdStatus: 'archived' }, 'alma:L', true)).toBeNull();
+    });
+    it('restores only what this lead archived', () => {
+        const meta = { gtdStatus: 'archived', leadStatusCascade: { by: 'alma:L', to: 'archived', from: 'todo' } };
+        expect(leadArchivePatch(meta, 'alma:L', false)).toEqual({ gtdStatus: 'todo', archivedFrom: null, leadStatusCascade: null });
+        expect(leadArchivePatch(meta, 'alma:Other', false)).toBeNull();
+        expect(leadArchivePatch({ gtdStatus: 'archived' }, 'alma:L', false)).toBeNull();
+        expect(leadArchivePatch({ gtdStatus: 'todo' }, 'alma:L', false)).toBeNull();
     });
 });

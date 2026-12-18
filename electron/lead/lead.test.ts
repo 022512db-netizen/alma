@@ -505,6 +505,20 @@ describe('LeadService', () => {
         expect((again.links({ ref: 'alma:lead1' }) as { children: { archived: boolean }[] }).children[0].archived).toBe(true);
     });
 
+    it('archives the chat itself with the lead panel, working or not, and brings it back (Discord: bastijr)', async () => {
+        const { f, svc } = make();
+        f.threads.set('busy', { title: 'Busy chat', projectId: null, cwd: null, state: 'working', reply: null, messages: [] });
+        const calls: [string, string, boolean][] = [];
+        f.host.archiveLeadChild = (id, by, archived) => calls.push([id, by, archived]);
+        await svc.attach({ lead: 'alma:lead1', child: 'alma:busy' });
+        svc.archive({ lead: 'alma:lead1', child: '#1' });
+        svc.archive({ lead: 'alma:lead1', child: '#1', archived: false });
+        expect(calls).toEqual([
+            ['busy', 'alma:lead1', true],
+            ['busy', 'alma:lead1', false],
+        ]);
+    });
+
     it('reads a thread and offers handoff targets', async () => {
         const { f, svc } = make();
         f.threads.get('lead1')!.messages.push({ role: 'user', text: 'hi' }, { role: 'assistant', text: 'hello' });
