@@ -328,17 +328,23 @@ private fun SettingsRoot(
                     }
                 }
             }
-            IosSection(footer = "herdr opens on the agent you had open last.") {
+            // What the phone shows of the computer on screen (ThreadsView):
+            // herdr only opens on herdr, and Alma only can't open on it
+            // (Discord: royce).
+            val shownNow = (if (PhoneUse.choice != PhoneUse.COMPUTER || app.settingsKnown) PhoneUse.shown(app.settings, app.agents?.available) else null)
+                ?: me.yetone.alma.support.Defaults.string(PhoneUse.shownKey(app.pairing?.id)) ?: PhoneUse.BOTH
+            IosSection(footer = if (shownNow == PhoneUse.BOTH) "herdr opens on the agent you had open last." else null) {
                 MenuRow(
                     "Use", PhoneUse.label(PhoneUse.choice),
                     PhoneUse.ALL.map { v -> MenuItem(PhoneUse.label(v), checked = v == PhoneUse.choice) { PhoneUse.set(v) } },
                 )
                 var launch by remember { mutableStateOf(me.yetone.alma.support.Defaults.string(LaunchPage.KEY) ?: LaunchPage.HOME) }
-                IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+                if (shownNow != PhoneUse.HERDR) IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     T("Open at Launch", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     Box(Modifier.width(SettingsGrid.inlinePickerW)) {
                         SegmentedPicker(
-                            listOf(LaunchPage.HOME, LaunchPage.CHATS, LaunchPage.HERDR), launch,
+                            if (shownNow == PhoneUse.BOTH) listOf(LaunchPage.HOME, LaunchPage.CHATS, LaunchPage.HERDR) else listOf(LaunchPage.HOME, LaunchPage.CHATS),
+                            if (shownNow == PhoneUse.ALMA && launch == LaunchPage.HERDR) LaunchPage.HOME else launch,
                             { when (it) { LaunchPage.HERDR -> "herdr"; LaunchPage.CHATS -> "Chats"; else -> "Alma" } },
                             { launch = it; me.yetone.alma.support.Defaults.set(LaunchPage.KEY, it) },
                         )
@@ -1020,6 +1026,20 @@ object PhoneUse {
         ALMA -> false
         else -> s.herdrEnabled
     }
+
+    /** What the phone shows: BOTH, ALMA or HERDR (never COMPUTER). herdr
+     *  only while herdr is there, so the app never opens on nothing; null
+     *  while herdr has yet to answer. */
+    fun shown(s: me.yetone.alma.networking.AppSettings, herdrAvailable: Boolean?): String? = when {
+        !herdr(s) -> ALMA
+        herdrAvailable == null -> null
+        !herdrAvailable -> ALMA
+        alma(s) -> BOTH
+        else -> HERDR
+    }
+
+    /** Where `shown` was last read, per computer. */
+    fun shownKey(pairingId: String?) = if (pairingId.isNullOrEmpty()) "launch.shown" else "launch.shown.$pairingId"
 }
 
 /** Settings → Skills: the computer's skills and whether Alma draws new ones

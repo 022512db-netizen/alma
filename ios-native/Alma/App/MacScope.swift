@@ -21,6 +21,7 @@ enum MacScope {
         "agents.workspace",
         "agents.pinned",
         "launch.lastAgentPage",
+        "launch.shown",
         "threads.collapsedProjects",
     ]
 

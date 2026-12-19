@@ -53,10 +53,10 @@ struct ThreadsView: View {
     /// Which side of the phone's unified sidebar host is visible (Alma chats vs
     /// herdr agents). Kept in one view so switching never pushes/pops or tears
     /// down either list.
-    @State private var phoneSide: SidebarSide = .alma
+    @State private var phoneSide: SidebarSide = ThreadsView.keptShown == .herdr ? .herdr : .alma
     /// True once the off-screen herdr list has mounted (either pre-warmed after
     /// first idle frame or immediately on first switch/drag).
-    @State private var herdrWarmed = false
+    @State private var herdrWarmed = ThreadsView.keptShown == .herdr
     /// Live finger-drag progress (0 = Alma, 1 = herdr) while dragging `SideSwitch`.
     /// Where a drag on the side switch has the pages, read only by
     /// `SidePager`: written on every frame of the drag, it re-ran this whole
@@ -853,8 +853,10 @@ struct ThreadsView: View {
             Self.launched = true
             // Safe mode restores nothing: the page open last may be what
             // kept the app from opening.
-            guard !LaunchGuard.shared.safeMode, launchPage != .home, app.requestedThreadId == nil, app.pendingIntent == nil, app.composerIntent == nil, path.isEmpty else { return }
-            if launchPage == .chats {
+            // herdr is no launch page while the phone uses Alma only.
+            let page: LaunchPage = shown == .alma && launchPage == .herdr ? .home : launchPage
+            guard !LaunchGuard.shared.safeMode, page != .home, app.requestedThreadId == nil, app.pendingIntent == nil, app.composerIntent == nil, path.isEmpty else { return }
+            if page == .chats {
                 if personalHomeShown { path = [PersonalRoute.threads] }
                 return
             }
@@ -868,7 +870,9 @@ struct ThreadsView: View {
         }
         // Use herdr only, set on the computer (or once its settings arrive):
         // herdr's list is home; Alma's conversation and list are not shown.
-        .task(id: herdrOnly) {
+        // Alma only: back to her side.
+        .task(id: shown) {
+            if shown == .alma, sidebarLike, phoneSide == .herdr { phoneSide = .alma }
             guard herdrOnly else { return }
             if sidebarLike {
                 herdrWarmed = true
@@ -886,6 +890,9 @@ struct ThreadsView: View {
                 if personalHomeShown, path.isEmpty { path = [PersonalRoute.threads] }
             }
             app.chatListOpen = path.first == PersonalRoute.threads
+        }
+        .onChange(of: shownLive, initial: true) { _, now in
+            if let now, now != shownKept { shownKept = now }
         }
         .onChange(of: path) { _, now in
             app.chatListOpen = now.first == PersonalRoute.threads
@@ -920,12 +927,27 @@ struct ThreadsView: View {
     /// is the heaviest first page, and the one that hung iOS 27.0 at launch.
     private var personalHomeShown: Bool { personalHome && !usesSplit && !LaunchGuard.shared.safeMode && !herdrOnly }
     /// herdr is set up on the computer and not turned off in its Use setting.
-    private var herdrShown: Bool { app.agents?.available == true && phoneUse.herdr(app.settings) }
+    private var herdrShown: Bool { shown != .alma }
     /// The computer is set to Use herdr only (desktop hds_off.go; Discord:
     /// royce): the phone opens on herdr and has no Alma side. Only while
     /// herdr is there to show, so the app never opens on nothing.
-    private var herdrOnly: Bool { !phoneUse.alma(app.settings) && herdrShown }
+    private var herdrOnly: Bool { shown == .herdr }
     @AppStorage(PhoneUse.key) private var phoneUse: PhoneUse = .computer
+    /// Alma, herdr or both, as last seen on this computer until this
+    /// launch's settings and herdr's answer are in: the app opens on the
+    /// page it will stay on, not Alma's with every tab and then a jump
+    /// (Discord: royce). Never seen: Alma's, as before herdr answers.
+    private var shown: PhoneUse { shownLive ?? shownKept ?? .alma }
+    private var shownLive: PhoneUse? {
+        if phoneUse == .computer, !app.settingsKnown { return nil }
+        return phoneUse.shown(app.settings, herdrAvailable: app.agents?.available)
+    }
+    @AppStorage(MacScope.active(PhoneUse.shownKey)) private var shownKept: PhoneUse?
+    /// `shownKept`, read before the first frame for the side it opens on.
+    private static var keptShown: PhoneUse? {
+        if UserDefaults.standard.string(forKey: PhoneUse.key) == PhoneUse.alma.rawValue { return .alma }
+        return UserDefaults.standard.string(forKey: MacScope.active(PhoneUse.shownKey)).flatMap(PhoneUse.init(rawValue:))
+    }
     /// Two columns (an iPad, a Duo): the list stays home and the personal
     /// conversation is its first row, so it is never out of reach.
     private var personalEntryShown: Bool { personalHome && usesSplit }
@@ -3129,6 +3151,19 @@ enum PhoneUse: String, CaseIterable {
         case .alma: false
         }
     }
+
+    /// What the phone shows: both, Alma only or herdr only (never
+    /// .computer). herdr only while herdr is there, so the app never
+    /// opens on nothing; nil while herdr has yet to answer.
+    func shown(_ s: AppSettings, herdrAvailable: Bool?) -> PhoneUse? {
+        guard herdr(s) else { return .alma }
+        guard let herdrAvailable else { return nil }
+        guard herdrAvailable else { return .alma }
+        return alma(s) ? .both : .herdr
+    }
+
+    /// Where `shown` was last read, per computer.
+    static let shownKey = "launch.shown"
 }
 
 /// The list's Alma row: Alma herself, the same live figure as over her

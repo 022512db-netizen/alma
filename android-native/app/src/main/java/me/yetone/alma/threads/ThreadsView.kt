@@ -123,11 +123,23 @@ fun ThreadsView(app: AppModel) {
     // what crashed.
     // herdr is set up on the computer and not turned off in Use: the
     // phone's own (Settings → Use), else the computer's.
-    val herdrShown = app.agents?.available == true && me.yetone.alma.settings.PhoneUse.herdr(app.settings)
+    // Alma, herdr or both, as last seen on this computer until this
+    // launch's settings and herdr's answer are in: the app opens on the page
+    // it will stay on, not Alma's with every tab and then a jump (Discord:
+    // royce). Never seen: Alma's, as before herdr answers.
+    val use = me.yetone.alma.settings.PhoneUse
+    val shownKey = use.shownKey(pairingId)
+    var shownKept by remember(shownKey) { mutableStateOf(Defaults.string(shownKey)) }
+    val shownLive = if (use.choice == use.COMPUTER && !app.settingsKnown) null else use.shown(app.settings, app.agents?.available)
+    LaunchedEffect(shownKey, shownLive) {
+        if (shownLive != null && shownLive != shownKept) { shownKept = shownLive; Defaults.set(shownKey, shownLive) }
+    }
+    val shown = shownLive ?: shownKept ?: use.ALMA
+    val herdrShown = shown != use.ALMA
     // Use herdr only (the phone's, or the computer's, desktop hds_off.go;
     // Discord: royce): the phone opens on herdr and has no Alma side. Only
     // while herdr is there to show, so the app never opens on nothing.
-    val herdrOnly = !me.yetone.alma.settings.PhoneUse.alma(app.settings) && herdrShown
+    val herdrOnly = shown == use.HERDR
     val personalHome = !wide && personalOn && !safeMode && !herdrOnly
     // Two columns (a tablet, a foldable open like a book): the list stays
     // home and the personal conversation is its first row, so it is never
@@ -173,7 +185,7 @@ fun ThreadsView(app: AppModel) {
                 if (!safeMode && name == SidebarSide.Herdr.name) SidebarSide.Herdr else SidebarSide.Alma
             },
         ),
-    ) { mutableStateOf(if (safeMode) SidebarSide.Alma else (fallback?.side ?: SidebarSide.Alma)) }
+    ) { mutableStateOf(if (safeMode) SidebarSide.Alma else (fallback?.side ?: if (herdrOnly) SidebarSide.Herdr else SidebarSide.Alma)) }
     var herdrWarmed by remember { mutableStateOf(phoneSide == SidebarSide.Herdr) }
     var draggingSide by remember { mutableStateOf(false) }
     val sideSlide = remember { Animatable(if (phoneSide == SidebarSide.Herdr) 1f else 0f) }
@@ -382,6 +394,8 @@ fun ThreadsView(app: AppModel) {
         me.yetone.alma.settings.LaunchPage.launched = true
         val page = Defaults.string(me.yetone.alma.settings.LaunchPage.KEY)
         if (page != me.yetone.alma.settings.LaunchPage.HERDR && page != me.yetone.alma.settings.LaunchPage.CHATS) return@LaunchedEffect
+        // herdr is no launch page while the phone uses Alma only.
+        if (page == me.yetone.alma.settings.LaunchPage.HERDR && shown == use.ALMA) return@LaunchedEffect
         if (me.yetone.alma.support.LaunchGuard.safeMode) return@LaunchedEffect
         if (app.requestedThreadId != null || app.pendingIntent != null || app.composerIntent != null || !path.isEmpty) return@LaunchedEffect
         // Set to Chats: the chat list over Alma's conversation (Discord: flydreamu2).
@@ -428,7 +442,9 @@ fun ThreadsView(app: AppModel) {
     }
     // Use herdr only, set on the computer (or once its settings arrive):
     // herdr's list is home; Alma's conversation and list are not shown.
-    LaunchedEffect(herdrOnly, wide) {
+    // Alma only: back to her side.
+    LaunchedEffect(shown, wide) {
+        if (shown == use.ALMA && !wide && phoneSide == SidebarSide.Herdr) phoneSide = SidebarSide.Alma
         if (!herdrOnly) return@LaunchedEffect
         if (!wide) {
             herdrWarmed = true

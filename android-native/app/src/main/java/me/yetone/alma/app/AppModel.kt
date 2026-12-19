@@ -443,6 +443,8 @@ class AppModel {
     var phoneProjectOrder by mutableStateOf<List<String>?>(null); private set
     /** Settings were read from the computer on screen (not left from another). */
     private var settingsFresh by mutableStateOf(false)
+    /** This launch has read the computer's settings. */
+    val settingsKnown: Boolean get() = settingsFresh
 
     init {
         Log.app.info("launch ${Log.deviceLine}")

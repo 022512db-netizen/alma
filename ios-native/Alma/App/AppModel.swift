@@ -1307,6 +1307,8 @@ final class AppModel {
     }
     /// Settings were read from the Mac on screen (not left from another).
     private var settingsFresh = false
+    /// This launch has read the computer's settings.
+    var settingsKnown: Bool { settingsFresh }
 
     /// The order the list shows projects in: the phone's own once the
     /// reader has arranged them, the Mac's otherwise.

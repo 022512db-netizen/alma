@@ -10,6 +10,11 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage(LaunchPage.key) private var launchPage: LaunchPage = .home
     @AppStorage(PhoneUse.key) private var phoneUse: PhoneUse = .computer
+    /// What the phone shows of the computer on screen (ThreadsView.shown).
+    private var shownNow: PhoneUse {
+        if phoneUse != .computer || app.settingsKnown, let s = phoneUse.shown(app.settings, herdrAvailable: app.agents?.available) { return s }
+        return UserDefaults.standard.string(forKey: MacScope.active(PhoneUse.shownKey)).flatMap(PhoneUse.init(rawValue:)) ?? .both
+    }
     @AppStorage(GamesHint.offKey) private var gamesHintOff = false
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
@@ -277,16 +282,23 @@ struct SettingsView: View {
                         ForEach(PhoneUse.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     .accessibilityIdentifier("settings.phoneUse")
-                    Picker("Open at Launch", selection: $launchPage) {
-                        Text("Alma").tag(LaunchPage.home)
-                        Text("Chats").tag(LaunchPage.chats)
-                        Text("herdr").tag(LaunchPage.herdr)
+                    // herdr only opens on herdr; Alma only can't open on it
+                    // (Discord: royce).
+                    if shownNow != .herdr {
+                        Picker("Open at Launch", selection: Binding(
+                            get: { shownNow == .alma && launchPage == .herdr ? .home : launchPage },
+                            set: { launchPage = $0 }
+                        )) {
+                            Text("Alma").tag(LaunchPage.home)
+                            Text("Chats").tag(LaunchPage.chats)
+                            if shownNow == .both { Text("herdr").tag(LaunchPage.herdr) }
+                        }
                     }
                     Toggle("Games hint", isOn: Binding(get: { !gamesHintOff }, set: { gamesHintOff = !$0 }))
                         .toggleStyle(.almaSwitch)
                         .accessibilityIdentifier("settings.gamesHint")
                 } footer: {
-                    Text("herdr opens on the agent you had open last.")
+                    if shownNow == .both { Text("herdr opens on the agent you had open last.") }
                 }
                 if app.pairing != nil {
                     Section {
