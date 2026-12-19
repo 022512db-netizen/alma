@@ -915,7 +915,9 @@ private struct AgentChatView: View {
     let agents: AgentsModel
     let pane: HerdrPane
     @State private var model: AgentChatModel
-    @State private var atBottom = true
+    // ALMA_DEV_HERDR_STALE_END=1 (DEBUG): starts out believing the page is
+    // above its end, as a rebuilt scroll view used to leave it.
+    @State private var atBottom = !AgentChatView.devStaleEnd
     @State private var composerFocus = 0
     /// The question just answered from the banner, which goes at once: the
     /// agent moves on. It comes back if the agent still asks, with the next
@@ -1166,7 +1168,14 @@ private struct AgentChatView: View {
         var endY: CGFloat = 0
         var hasFrame = false
         var resizedUntil = Date.distantPast
+        /// The transcript's scroll view, to read the end off it directly.
+        weak var scrollView: UIScrollView?
     }
+    #if DEBUG
+    static let devStaleEnd = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_STALE_END"] == "1"
+    #else
+    static let devStaleEnd = false
+    #endif
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
     /// The replies the finished turn suggests, by the turn they answer (readReplies).
@@ -2369,6 +2378,15 @@ private struct AgentChatView: View {
                         prependHold.attach($0)
                         railGrip.attach($0)
                         blankWatch.attach($0)
+                        if endGap.scrollView !== $0 {
+                            endGap.scrollView = $0
+                            // A fresh scroll view reports no first value:
+                            // read it once it has laid out.
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(300))
+                                syncEnd()
+                            }
+                        }
                     }
                 }
                 // iOS 17 fallback; iOS 18+ uses thresholded `onScrollGeometryChange` below.
@@ -2421,6 +2439,7 @@ private struct AgentChatView: View {
             .onScrollMovement { [blankWatch] moving in
                 blankWatch.scrolling = moving
                 if !moving, !blankWatch.anyShown { blankWatch.check("scroll at rest") }
+                if !moving { syncEnd() }
             }
             .onVisibleRows { [blankWatch] ids in
                 blankWatch.setVisibleTargets(ids, generation: watchGen)
@@ -3009,6 +3028,26 @@ private struct AgentChatView: View {
         if near != atBottom {
             atBottom = near
             following = near
+        }
+    }
+
+    /// Where the end is, read off the scroll view itself, at rest. The
+    /// geometry hook reports changes only, so a fresh scroll view (BlankWatch's
+    /// rebuild, the transcript back after a reload) kept the old one's "above
+    /// the end", and the ↓ stayed at the end however far it was scrolled down.
+    /// And a fling's finger lifts short of the end, so `onScrollDrag` left it
+    /// not following: the rows the agent kept writing pushed the end away and
+    /// the ↓ came straight back. Resting at the very end follows again.
+    private func syncEnd() {
+        guard #available(iOS 18, *), let sv = endGap.scrollView, sv.window != nil, sv.bounds.height > 0 else { return }
+        let inset = sv.adjustedContentInset
+        let maxOffset = max(sv.contentSize.height + inset.bottom - sv.bounds.height, -inset.top)
+        let dist = maxOffset - sv.contentOffset.y
+        let near = dist <= Self.bottomSlack
+        endGap.value = dist <= 2 ? 0 : (near ? min(Self.bottomSlack, 16) : Self.bottomSlack + 1)
+        if atBottom != near { atBottom = near }
+        if dist <= 2, !following, !railHeld, railJumpTask == nil, !prependHold.isHolding, !sv.isTracking {
+            following = true
         }
     }
 
@@ -4370,11 +4409,7 @@ private struct AgentScrollEndGeometryModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
             content.onScrollGeometryChange(for: AgentScrollEndBucket.self) { g in
-                let maxOffset = max(
-                    g.contentSize.height + g.contentInsets.bottom - g.containerSize.height,
-                    -g.contentInsets.top
-                )
-                let dist = maxOffset - g.contentOffset.y
+                let dist = g.endOffsetY - g.contentOffset.y
                 let atBottom = dist <= bottomSlack
                 let atVeryEnd = dist <= 2
                 let farAbove = g.containerSize.height > 0 && dist > bottomSlack * 3

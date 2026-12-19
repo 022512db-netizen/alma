@@ -364,6 +364,21 @@ enum ScrollDragPhase {
 }
 
 @available(iOS 18, *)
+extension ScrollGeometry {
+    /// The offset at which the content's end sits on the bottom inset.
+    /// `containerSize` is the frame less the content insets (a safe-area
+    /// bar, the header), so it can't stand in for the viewport here: the
+    /// end it gave was both insets lower than the real one, and a page
+    /// resting at its end still read as above it (the agent chat's ↓
+    /// that never went). `visibleRect` runs from the offset to the
+    /// frame's bottom edge, so its far edge gives the whole frame.
+    var endOffsetY: CGFloat {
+        let viewport = visibleRect.maxY - contentOffset.y
+        return max(contentSize.height + contentInsets.bottom - viewport, -contentInsets.top)
+    }
+}
+
+@available(iOS 18, *)
 private struct PastEndWatch: ViewModifier {
     let action: () -> Void
     @State private var past = false
@@ -372,8 +387,7 @@ private struct PastEndWatch: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: Bool.self) { g in
-                let end = max(g.contentSize.height + g.contentInsets.bottom - g.containerSize.height, -g.contentInsets.top)
-                return g.contentOffset.y > end + 1
+                g.contentOffset.y > g.endOffsetY + 1
             } action: { _, now in
                 past = now
                 // Never scroll from inside this callback: it runs in the

@@ -522,7 +522,7 @@ private extension View {
     func onScrollNearEnd(_ action: @escaping (Bool) -> Void) -> some View {
         if #available(iOS 18, *) {
             onScrollGeometryChange(for: Bool.self) { g in
-                g.contentOffset.y + g.containerSize.height >= g.contentSize.height + g.contentInsets.bottom - 24
+                g.contentOffset.y >= g.endOffsetY - 24
             } action: { _, near in action(near) }
         } else {
             self
