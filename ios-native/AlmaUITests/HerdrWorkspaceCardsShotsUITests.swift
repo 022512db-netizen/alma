@@ -64,6 +64,31 @@ final class HerdrWorkspaceCardsShotsUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Every card's long press opens that card's own menu: as list rows two
+    /// cards share a row, and the row gave a press on the right card the
+    /// left one's menu (cumora's brought up "Mute airpods").
+    func testEachCardOpensItsOwnMenu() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-agents.workspaceStyle", "cards"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_APPEARANCE": "light", "ALMA_DEV_HERDR_SPACES": "1"]
+        app.launch()
+        let more = app.buttons["agentsWorkspaceCardsMore"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 30))
+        more.tap()
+        sleep(1)
+        for name in ["alma", "magpie", "website", "nextai-translator", "x-rewind", "x-hands", "naive-ai", "glean", "airpods", "cumora"] {
+            let card = app.staticTexts[name].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5), name)
+            card.press(forDuration: 1.0)
+            let mine = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Mute \(name)", "Unmute \(name)")).firstMatch
+            XCTAssertTrue(mine.waitForExistence(timeout: 5), "\(name)'s press opened another card's menu")
+            if name == "cumora" { shot("menu-cumora") }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+            XCTAssertTrue(mine.waitForNonExistence(timeout: 5), name)
+        }
+        app.terminate()
+    }
+
     /// The same as a deck: the chosen space on top, then a tap deals the next.
     func testDeckShots() throws {
         try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")

@@ -345,8 +345,14 @@ struct WorkspaceCards<Menu: View>: View {
     }
 
     private func tile(_ f: WorkspaceFace, fresh: Bool) -> some View {
-        let on = selected == f.id
         let hidden = fresh && !revealed
+        return OwnHost(content: card(f))
+            .opacity(hidden ? 0 : 1)
+            .scaleEffect(hidden && !reduceMotion ? 0.96 : 1)
+    }
+
+    private func card(_ f: WorkspaceFace) -> some View {
+        let on = selected == f.id
         return Button {
             Haptics.selection()
             withAnimation(Motion.snappy) { selected = f.id }
@@ -361,8 +367,30 @@ struct WorkspaceCards<Menu: View>: View {
             face(f, on: on).frame(width: tileWidth > 0 ? tileWidth : nil)
         })
         .accessibilityAddTraits(on ? .isSelected : [])
-        .opacity(hidden ? 0 : 1)
-        .scaleEffect(hidden && !reduceMotion ? 0.96 : 1)
+    }
+}
+
+/// A card on a hosting view of its own. A List row answers a long press
+/// anywhere in it with the first `.contextMenu` it holds, so in a row of
+/// two cards the right one opened the left one's menu (cumora's press
+/// brought up airpods's); hosted apart, the row holds no menu and each
+/// card's press reaches its own.
+private struct OwnHost<Content: View>: UIViewControllerRepresentable {
+    let content: Content
+
+    func makeUIViewController(context: Context) -> UIHostingController<Content> {
+        let host = UIHostingController(rootView: content)
+        host.view.backgroundColor = .clear
+        host.safeAreaRegions = []
+        return host
+    }
+
+    func updateUIViewController(_ host: UIHostingController<Content>, context: Context) {
+        host.rootView = content
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiViewController host: UIHostingController<Content>, context: Context) -> CGSize? {
+        host.sizeThatFits(in: CGSize(width: proposal.width ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
     }
 }
 
