@@ -301,6 +301,16 @@ struct SettingsView: View {
                     if shownNow == .both { Text("herdr opens on the agent you had open last.") }
                 }
                 if app.pairing != nil {
+                    // The computer's providers and models, as its Settings →
+                    // Providers; it used to be a count under About (X: @iamforu_).
+                    Section {
+                        NavigationLink {
+                            ProvidersSettings()
+                        } label: {
+                            LabeledContent("Providers", value: String(localized: "\(app.models.count) models"))
+                        }
+                        .accessibilityIdentifier("settings.providers")
+                    }
                     Section {
                         ChatSortPicker(layout: .projects, title: String(localized: "Projects"))
                             .accessibilityIdentifier("settings.projectThreadSort")
@@ -475,7 +485,6 @@ struct SettingsView: View {
                                 Label("Copy", systemImage: "doc.on.doc")
                             }
                         }
-                    LabeledContent("Models available", value: "\(app.models.count)")
                     NavigationLink("Connection log") { ConnectionLogView() }
                 }
             }
