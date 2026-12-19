@@ -134,6 +134,7 @@ type artState struct {
 	// agents: whether the chat (or any split pane beside it) started a
 	// subagent, and split-screen pane focus / selection (dock_agents.go).
 	agentsVisible bool
+	agentPanes    map[string]int // split pane id → its subagents, for the pane's own entry (dock_agents.go)
 	agents        artAgentsState
 	// boardVisible: an Alma chat shows Boards only when its project has a
 	// board (bd_dock.go artBoardFrame); boardKey is what it was worked

@@ -1155,7 +1155,8 @@ func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail,
 		ui.Row(c).Height(29.25).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, pr, 0, 9.75).Children(func() {
 			ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-			a.ux34Header(c, p, id) // ux34_side_chat.go: Bring back
+			a.ux34Header(c, p, id)         // ux34_side_chat.go: Bring back
+			a.artAgentsPaneEntry(c, p, id) // dock_agents.go
 			label := i18n.T("chat.splitPane.close", "Close split")
 			x := ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
 			if x.build(c, p, luX, label).Clicked() {

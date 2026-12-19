@@ -356,7 +356,44 @@ func (a *App) artChatThread(s *artState) string {
 // beside it) has a subagent.
 func (a *App) artAgentsFrame() {
 	s := a.artS()
-	s.agentsVisible = artAgentTotalTasks(a.artAgentPanes(s)) > 0
+	panes := a.artAgentPanes(s)
+	s.agentsVisible = artAgentTotalTasks(panes) > 0
+	clear(s.agentPanes)
+	if len(panes) > 1 {
+		if s.agentPanes == nil {
+			s.agentPanes = map[string]int{}
+		}
+		for _, pn := range panes {
+			s.agentPanes[pn.id] = len(pn.tasks)
+		}
+	}
+}
+
+// artAgentsPaneEntry is a split pane's own way into the Subagents tab, in
+// the pane's header beside Close: the top bar's dock toggle is the routed
+// pane's, so a pane beside it needed the switcher to reach its own
+// (Discord: tangcuyu). Shown once the pane has started one; a click opens
+// the tab on this pane, again closes it.
+func (a *App) artAgentsPaneEntry(c *ui.Context, p *theme.Palette, id string) {
+	s := a.artS()
+	if s.hd || s.agentPanes[id] == 0 {
+		return
+	}
+	on := s.open && s.tab == artTabAgents && s.agents.manual && s.agents.picked == id
+	fg := p.MutedForeground
+	if on {
+		fg = p.Foreground
+	}
+	label := i18n.T("outputs.subagents", "Subagents")
+	b := ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: fg, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
+	if b.build(c, p, hdciUsers, label).Clicked() {
+		if on {
+			a.artSetOpen(false)
+			return
+		}
+		s.agents.picked, s.agents.manual = id, true
+		a.artOpen(artTabAgents)
+	}
 }
 
 func artAgentDupTitles(panes []artAgentPane) bool {
@@ -475,7 +512,7 @@ func (a *App) artAgentsTab(c *ui.Context, p *theme.Palette, s *artState) {
 			return
 		}
 		ui.Scroll(c.Key("list")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-			ui.Column(c.Key("pane:" + cur.id)).FillWidth().Gap(1.625).Padding(0, 0, 9.75, 0).Children(func() {
+			ui.Column(c.Key("pane:"+cur.id)).FillWidth().Gap(1.625).Padding(0, 0, 9.75, 0).Children(func() {
 				a.artAgentTaskRows(c, p, s, cur.id, cur.tasks)
 			})
 		})
