@@ -321,7 +321,7 @@ func TestLegionBattle(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("Bolt's card", func() bool { return tt.HasText("Abilities") })
-	want("unit", "91%", "6%", "12m", "$0.82", "Kit", "go-test", "Support", "21 together", "Lessons", "Pick", "Export", "Dismiss")
+	want("unit", "91%", "6%", "12m", "$0.82", "Agent", "Kit", "go-test", "Support", "21 together", "Lessons", "Pick", "Export", "Dismiss")
 	shot("legion-unit.png")
 	// Pick on the card's promotion opens the choice in its place, on top
 	// and here in the Barracks (Discord: 莫扬Moyang: it opened behind the

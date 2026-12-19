@@ -616,6 +616,19 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 						}
 					})
 				}
+				// The agent can change on a unit that has served: its record,
+				// kit and lessons stay, the next operation starts it on the
+				// new one (Discord: Asty — alma to pi took a new recruit).
+				lgSection(c, p, "agent", i18n.T("legion.unit.agent", "Agent"), func() {
+					if v, ok := netSNativeSelect(c, p, "agent-sel", u.Agent, lgAgentOpts()); ok && v != u.Agent && st.busy == "" {
+						body := map[string]any{"agent": v}
+						if (v == "alma") != (u.Agent == "alma") {
+							body["model"] = "" // an Alma provider:model means nothing to a CLI agent, and back
+							x.modelBuf = ""
+						}
+						set(body)
+					}
+				})
 				lgSection(c, p, "model", i18n.T("legion.unit.model", "Model"), func() {
 					if u.Agent == "alma" {
 						if v, ok := netSNativeSelect(c, p, "model-sel", u.Model, a.lgAlmaModels(u.Model)); ok && v != u.Model && st.busy == "" {
@@ -856,11 +869,7 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 				})
 			}
 			row("rc-agent", i18n.T("legion.unit.agent", "Agent"), func() {
-				opts := []selOpt{}
-				for _, ag := range []string{"claude", "codex", "pi", "omp", "agy", "alma"} {
-					opts = append(opts, selOpt{ag, lgAgent(ag)})
-				}
-				if v, ok := netSNativeSelect(c, p, "rc-agent-sel", f.agent, opts); ok {
+				if v, ok := netSNativeSelect(c, p, "rc-agent-sel", f.agent, lgAgentOpts()); ok {
 					if (v == "alma") != (f.agent == "alma") {
 						f.model = "" // an Alma provider:model means nothing to a CLI agent, and back
 					}
@@ -1140,4 +1149,13 @@ func (a *App) lgBaseOpRow(c *ui.Context, p *theme.Palette, b *api.LegionBases, o
 			a.lgOpenRef(v.Op.Lead)
 		}
 	}
+}
+
+// lgAgentOpts are the agents a unit can run on.
+func lgAgentOpts() []selOpt {
+	opts := []selOpt{}
+	for _, ag := range []string{"claude", "codex", "pi", "omp", "agy", "alma"} {
+		opts = append(opts, selOpt{ag, lgAgent(ag)})
+	}
+	return opts
 }
