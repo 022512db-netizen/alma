@@ -483,6 +483,7 @@ var settingsDefaults = map[string]any{
 	"general.autoRestartUpdates":  false,
 	"general.notificationSound":   true,  // d1_herdr_notify.go: default on
 	"general.notificationsStay":   false, // d1_herdr_notify.go: cards leave after 5s
+	"general.systemNotifications": false, // hdn_notify.go: macOS shows the card
 
 	"general.keepAwakeWhileAgentsWork":  true, // ux22_awake.go: default on
 	"general.installAgentSkills":        true, // electron/herdr/send-skill.ts: default on

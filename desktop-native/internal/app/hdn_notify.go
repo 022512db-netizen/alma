@@ -25,9 +25,25 @@ import (
 // have the click alone — and a herdr agent's alerts share a group per
 // computer (threadIdentifier on macOS), one per pane replacing the last.
 
-// hdnUseSystem tells whether notifications go to the system.
+// hdnUseSystem tells whether notifications go to the system whatever the
+// settings say: on Linux.
 var hdnUseSystem = func() bool {
 	return runtime.GOOS == "linux" && os.Getenv("ALMA_NATIVE_NOTIFICATIONS") != "0"
+}
+
+// hdnGOOS is runtime.GOOS; a test replaces it.
+var hdnGOOS = runtime.GOOS
+
+// hdnSystemChosen tells whether Settings > General > Use macOS
+// notifications sends them to Notification Center instead of the card
+// (Discord: royce). Off by default; macOS only.
+func (a *App) hdnSystemChosen() bool {
+	if hdnGOOS != "darwin" {
+		return false
+	}
+	g, _ := a.settingsTree["general"].(map[string]any)
+	v, _ := g["systemNotifications"].(bool)
+	return v
 }
 
 var hdnErrUnsupported = errors.New("notifications are not supported")
@@ -76,7 +92,11 @@ func hdnOptions(n qwNtNotification, spec hdnSpec, goos string) mygo.Notification
 // hdnSystem hands n to the system when notifications go there, reporting
 // whether it did. Its handlers run on the UI thread, as the card's do.
 func (a *App) hdnSystem(n qwNtNotification, spec hdnSpec) bool {
-	if !hdnUseSystem() {
+	if n.cardOnly {
+		return false
+	}
+	chosen := !hdnUseSystem() && a.hdnSystemChosen()
+	if !hdnUseSystem() && !chosen {
 		return false
 	}
 	if spec.ID == "" && n.Route != "" {
@@ -117,6 +137,14 @@ func (a *App) hdnSystem(n qwNtNotification, spec hdnSpec) bool {
 		err := hdnShow(opts, onClick, onAction)
 		if err == nil && chime {
 			qwNtChime()
+		}
+		if err != nil && chosen {
+			// macOS said no (notifications not allowed for Alma in System
+			// Settings, or not running from the app bundle): the card
+			// shows it instead of it being lost.
+			n.cardOnly = true
+			a.update(func() { a.qwNtNotify(n) })
+			return
 		}
 		if err != nil && n.OnDismiss != nil {
 			a.update(n.OnDismiss)

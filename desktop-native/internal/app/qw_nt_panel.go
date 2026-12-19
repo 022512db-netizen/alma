@@ -85,6 +85,8 @@ type qwNtNotification struct {
 	OnClick   func()
 	OnAction  func(actionID string)
 	OnDismiss func()
+	// cardOnly: the system refused it (hdn_notify.go), so the card shows it.
+	cardOnly bool
 }
 
 type qwNtItem struct {
@@ -191,7 +193,7 @@ func (a *App) qwNtNotify(n qwNtNotification) string {
 	if !a.qwNtClaim() {
 		return ""
 	}
-	if a.hdnSystem(n, hdnSpec{}) { // Linux: the system daemon (hdn_notify.go)
+	if a.hdnSystem(n, hdnSpec{}) { // Linux, or macOS by choice: the system (hdn_notify.go)
 		return ""
 	}
 	if qwNtInWindow() { // the web: a toast (qw_nt_web.go)

@@ -106,3 +106,62 @@ func TestHdnSystemRoutesClicksAndActions(t *testing.T) {
 		t.Fatal("routed while the card is in use")
 	}
 }
+
+// TestHdnMacOSByChoice: on macOS the card stays the default; Settings >
+// General > Use macOS notifications hands them to Notification Center, and
+// one macOS refuses (not allowed in System Settings) shows as the card
+// instead of being lost (Discord: royce).
+func TestHdnMacOSByChoice(t *testing.T) {
+	use, show, goos, chime, speak, newWin, wins := hdnUseSystem, hdnShow, hdnGOOS, qwNtChime, qwNtSpeak, qwNtNewWindow, qwNtWindows
+	t.Cleanup(func() {
+		hdnUseSystem, hdnShow, hdnGOOS, qwNtChime, qwNtSpeak, qwNtNewWindow, qwNtWindows = use, show, goos, chime, speak, newWin, wins
+		qwNt = qwNtManager{}
+	})
+	hdnUseSystem = func() bool { return false }
+	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
+	qwNtNewWindow = func(mygo.WindowOptions) *mygo.Window { return nil }
+	qwNtWindows = func(*App) bool { return true }
+	qwNt = qwNtManager{}
+	var fail error
+	shown := make(chan struct{}, 4)
+	hdnShow = func(mygo.NotificationOptions, func(), func(string)) error {
+		shown <- struct{}{}
+		return fail
+	}
+	a := New()
+	n := qwNtNotification{Title: "Agent finished", Message: "Done"}
+
+	hdnGOOS = "darwin"
+	if a.hdnSystem(n, hdnSpec{}) {
+		t.Fatal("macOS sent to Notification Center without the switch")
+	}
+	a.settingsTree = map[string]any{"general": map[string]any{"systemNotifications": true}}
+	hdnGOOS = "windows"
+	if a.hdnSystem(n, hdnSpec{}) {
+		t.Fatal("the macOS switch moved Windows' notifications")
+	}
+	hdnGOOS = "darwin"
+	if !a.hdnSystem(n, hdnSpec{}) {
+		t.Fatal("the switch is on but the card was used")
+	}
+	<-shown
+	if c := len(qwNt.visible) + len(qwNt.queue); c != 0 {
+		t.Fatalf("shown twice: %d cards", c)
+	}
+
+	fail = mygo.ErrNotificationsDenied
+	a.qwNtNotify(n)
+	<-shown
+	deadline := time.Now().Add(2 * time.Second)
+	for len(qwNt.visible)+len(qwNt.queue) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if c := len(qwNt.visible) + len(qwNt.queue); c != 1 {
+		t.Fatalf("denied by macOS: %d cards, want 1", c)
+	}
+	select {
+	case <-shown:
+		t.Fatal("the fallback card went to the system again")
+	case <-time.After(50 * time.Millisecond):
+	}
+}

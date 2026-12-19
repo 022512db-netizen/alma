@@ -6563,6 +6563,7 @@
             "sound": "通知音",
             "soundDesc": "通知が表示されたときにチャイムを鳴らします。",
             "stay": "通知を画面に残す",
+            "system": "macOS の通知を使う",
             "muteLeadChildren": "Lead の子スレッドをミュート",
             "leadChildNeedsYou": "子スレッドが対応を待つときは通知する",
             "leadChildNeedsYouDesc": "承認、質問、エラー",

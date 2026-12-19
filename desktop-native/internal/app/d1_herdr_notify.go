@@ -19,8 +19,16 @@ func (s *settingsWindow) d1HerdrNotifyRows(c *ui.Context, p *theme.Palette) {
 		T("herdr.notify.setting", "Notify when an agent asks or finishes"), "", false)
 	s.toggleRow(c, p, "settings-general-notification-sound", "general.notificationSound",
 		T("herdr.notify.sound", "Notification sound"), "", false)
-	s.toggleRow(c, p, "settings-general-notifications-stay", "general.notificationsStay",
-		T("herdr.notify.stay", "Keep notifications on screen"), "", false)
+	// Notification Center instead of the card (hdn_notify.go); how long
+	// a banner stays is then macOS's, so the card's own switch goes.
+	if hdnGOOS == "darwin" {
+		s.toggleRow(c, p, "settings-general-system-notifications", "general.systemNotifications",
+			T("herdr.notify.system", "Use macOS notifications"), "", false)
+	}
+	if !(hdnGOOS == "darwin" && s.on("general.systemNotifications")) {
+		s.toggleRow(c, p, "settings-general-notifications-stay", "general.notificationsStay",
+			T("herdr.notify.stay", "Keep notifications on screen"), "", false)
+	}
 	// lead_mute.go: desktop notifications and phone pushes alike.
 	s.toggleRow(c, p, "settings-general-mute-lead-children", leadMutePath,
 		T("herdr.notify.muteLeadChildren", "Mute Lead child threads"), "", false)

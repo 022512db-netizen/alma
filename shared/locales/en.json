@@ -6625,6 +6625,7 @@
             "sound": "Notification sound",
             "soundDesc": "Play a chime when a notification appears.",
             "stay": "Keep notifications on screen",
+            "system": "Use macOS notifications",
             "muteLeadChildren": "Mute Lead child threads",
             "leadChildNeedsYou": "Still notify when a child needs me",
             "leadChildNeedsYouDesc": "Approvals, questions and errors",

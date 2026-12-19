@@ -6612,6 +6612,7 @@
             "sound": "通知提示音",
             "soundDesc": "通知出现时播放提示音。",
             "stay": "通知常驻，不自动消失",
+            "system": "使用 macOS 系统通知",
             "muteLeadChildren": "静音 Lead 子线程",
             "leadChildNeedsYou": "子线程需要我处理时仍然通知",
             "leadChildNeedsYouDesc": "授权、提问和出错",
