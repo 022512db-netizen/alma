@@ -423,6 +423,24 @@ struct ThreadsView: View {
         ) { pickSide($0) }
     }
 
+    /// Beside a page (an iPad, an open Duo) the same switch tops the list
+    /// and herdr's list both: herdr's one way in had been the Agents button
+    /// in the list's bar, and a Duo whose list slides in over the page drew
+    /// that bar empty (Discord: yetone, "为什么没有 herdr 入口？").
+    private var splitSideSwitchShown: Bool { !sidebarLike && herdrShown }
+
+    private func splitSideSwitch(_ side: SidebarSide) -> some View {
+        SideSwitch(side: side, herdr: herdrShown, alma: !herdrOnly) { pickSide($0) }
+            // The band beside a page is see-through: glass of its own,
+            // as the layout switch under it.
+            .padding(3)
+            .floatingChrome(Capsule())
+            .padding(.leading, Theme.Spacing.gutter)
+            .padding(.trailing, rail ? 0 : Theme.Spacing.gutter)
+            .padding(.top, 2)
+            .padding(.bottom, 6)
+    }
+
     /// Goes to a side of the switch: on a phone, slides smoothly between the
     /// kept-alive Alma and herdr lists without pushing/popping or tearing down
     /// either list; on standalone herdr routes, updates `path` as before.
@@ -1155,6 +1173,9 @@ struct ThreadsView: View {
         NavigationStack(path: agentsListPath) {
             AgentsHomeView(isActive: active)
                 .environment(\.agentSidebarSelection, agentSelection)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if splitSideSwitchShown { splitSideSwitch(.herdr) }
+                }
                 // On a Duo the list sits in a plain navigation column with no
                 // sidebar glass behind it: paint the same sidebar tone as the
                 // chats list, or the column's black shows through.
@@ -1491,52 +1512,55 @@ struct ThreadsView: View {
                         spaceStrip
                             .transition(.opacity)
                     }
-                } else if !app.threads.isEmpty {
-                    let scoping = layout == .projects && projects.count > 1
-                    let inSegment = scoping && scopeFitsInSegment
-                    HStack(spacing: 8) {
-                        Picker("Layout", selection: layoutSelection) {
-                            ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        // The projects menu sits in the Projects segment,
-                        // shown only while it is picked: the glyph at its
-                        // end opens it (Discord: Been). Only the glyph's
-                        // end takes touches; a press on the title is the
-                        // switch's, so holding Projects slides the lens to
-                        // Recents or GTD as it does from them (Discord:
-                        // Been, "Projects 按住无法滑动到两侧").
-                        .overlay(alignment: .leading) {
-                            // Over the switch, not in it, so the lens
-                            // would slide under it: gone at the tap away,
-                            // back once Projects has landed.
-                            if inSegment && (layoutPick ?? layout) == .projects {
-                                let seg = layoutBarWidth / 3
-                                let hit = min(scopeGlyphRoom, Self.segmentGlyphHit)
-                                projectScopeMenu(segment: hit)
-                                    .offset(x: 2 * seg - hit)
-                                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15)), removal: .identity))
+                } else {
+                    if splitSideSwitchShown { splitSideSwitch(.alma) }
+                    if !app.threads.isEmpty {
+                        let scoping = layout == .projects && projects.count > 1
+                        let inSegment = scoping && scopeFitsInSegment
+                        HStack(spacing: 8) {
+                            Picker("Layout", selection: layoutSelection) {
+                                ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            // The projects menu sits in the Projects segment,
+                            // shown only while it is picked: the glyph at its
+                            // end opens it (Discord: Been). Only the glyph's
+                            // end takes touches; a press on the title is the
+                            // switch's, so holding Projects slides the lens to
+                            // Recents or GTD as it does from them (Discord:
+                            // Been, "Projects 按住无法滑动到两侧").
+                            .overlay(alignment: .leading) {
+                                // Over the switch, not in it, so the lens
+                                // would slide under it: gone at the tap away,
+                                // back once Projects has landed.
+                                if inSegment && (layoutPick ?? layout) == .projects {
+                                    let seg = layoutBarWidth / 3
+                                    let hit = min(scopeGlyphRoom, Self.segmentGlyphHit)
+                                    projectScopeMenu(segment: hit)
+                                        .offset(x: 2 * seg - hit)
+                                        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15)), removal: .identity))
+                                }
+                            }
+                            if scoping && !inSegment {
+                                projectScopeMenu(segment: nil)
                             }
                         }
-                        if scoping && !inSegment {
-                            projectScopeMenu(segment: nil)
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { layoutBarWidth = $0.width; layoutBarHeight = $0.height }
+                        // Beside a page the band is see-through: the switch is
+                        // glass of its own, like the search field over it.
+                        .padding(split ? 3 : 0)
+                        .floatingChrome(Capsule(), when: split)
+                        .padding(.leading, Theme.Spacing.gutter)
+                        // Beside the Duo's rail the search field and the rows
+                        // run right up to the rail's safe area: the switch
+                        // does too, or it ends short of them.
+                        .padding(.trailing, rail ? 0 : Theme.Spacing.gutter)
+                        .padding(.top, 2)
+                        .padding(.bottom, 6)
+                        if (layoutPick ?? layout) == .projects && !app.settings.spaces.isEmpty && !searching {
+                            spaceStrip
+                                .transition(.opacity)
                         }
-                    }
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { layoutBarWidth = $0.width; layoutBarHeight = $0.height }
-                    // Beside a page the band is see-through: the switch is
-                    // glass of its own, like the search field over it.
-                    .padding(split ? 3 : 0)
-                    .floatingChrome(Capsule(), when: split)
-                    .padding(.leading, Theme.Spacing.gutter)
-                    // Beside the Duo's rail the search field and the rows
-                    // run right up to the rail's safe area: the switch
-                    // does too, or it ends short of them.
-                    .padding(.trailing, rail ? 0 : Theme.Spacing.gutter)
-                    .padding(.top, 2)
-                    .padding(.bottom, 6)
-                    if (layoutPick ?? layout) == .projects && !app.settings.spaces.isEmpty && !searching {
-                        spaceStrip
-                            .transition(.opacity)
                     }
                 }
                 if refreshing {
@@ -2786,6 +2810,10 @@ private extension View {
                 // The grouped style's own top inset would leave a header's
                 // worth of empty band under the layout switch.
                 .contentMargins(.top, 6, for: .scrollContent)
+                // …and its own side margins (20 on most phones) put the
+                // cards inside Recents' (the gutter): switching the layout
+                // moved every card sideways (Discord: yetone, "太可怕了").
+                .contentMargins(.horizontal, Theme.Spacing.gutter, for: .scrollContent)
         } else {
             listStyle(.plain).listSectionSpacing(0)
         }
