@@ -448,7 +448,9 @@ func (a *App) settingsSearchKeys(c *ui.Context) {
 }
 
 // settingsJump opens a hit: its section, its card (scrolled to and
-// pulsed), and for a provider that provider; the search is done.
+// pulsed), and for a provider that provider. The results stay, as macOS
+// Settings keeps them (Discord: Ian): the hit opened is the row marked,
+// another is one click away, and Esc or the box's × ends the search.
 func (a *App) settingsJump(h settingsHit) {
 	s := &a.sw
 	s.tab, a.settingsTab = h.tab, h.tab
@@ -457,8 +459,11 @@ func (a *App) settingsJump(h settingsHit) {
 		st := pageState[provState](s, "providers")
 		st.active, st.activeInit = h.provider, true
 	}
-	s.search = ""
-	s.srch = settingsSearchState{}
+	for i, x := range s.srch.hits {
+		if x.id == h.id {
+			s.srch.sel = i
+		}
+	}
 	if s.win != nil {
 		s.win.Invalidate()
 	}

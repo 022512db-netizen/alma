@@ -192,8 +192,24 @@ func TestSettingsSearchJumps(t *testing.T) {
 	if a2Anc.id != "settings-network-proxy" || sh.a.settingsAnchor != "" {
 		t.Fatalf("anchor = %q (pending %q)", a2Anc.id, sh.a.settingsAnchor)
 	}
+	// The results stay (Discord: Ian): another hit is one click away, and
+	// the one opened is the row marked.
+	if sh.a.sw.search != "proxy" || !sh.tt.HasText("Proxy Settings") {
+		t.Fatalf("the results went after opening a hit: search %q, %q", sh.a.sw.search, sh.tt.Texts())
+	}
+	if len(sh.a.sw.srch.hits) > 1 {
+		second := sh.a.sw.srch.hits[1]
+		sh.a.settingsJump(second)
+		sh.frames(3)
+		if sh.a.sw.tab != second.tab || sh.a.sw.srch.sel != 1 || sh.a.sw.search != "proxy" {
+			t.Fatalf("second hit: tab %q (want %q), sel %d, search %q", sh.a.sw.tab, second.tab, sh.a.sw.srch.sel, sh.a.sw.search)
+		}
+	}
+	// Esc ends the search.
+	sh.tt.Key(0, ui.KeyEscape)
+	sh.frames(3)
 	if sh.a.sw.search != "" {
-		t.Fatalf("search still %q", sh.a.sw.search)
+		t.Fatalf("search still %q after Esc", sh.a.sw.search)
 	}
 
 	// Down moves the selection; a query with no match says so.
