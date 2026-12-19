@@ -7976,7 +7976,9 @@
             "main": "主",
             "bots": "机器人",
             "botsWithNew": "机器人（{{count}} 个新提案）",
-            "rooms": "房间"
+            "rooms": "房间",
+            "newRoom": "新建房间",
+            "newRoomWith": "和 @{{slug}} 新建房间"
         },
         "room": {
             "roleLead": "主导",
@@ -8015,6 +8017,18 @@
                 "failed": "失败",
                 "blocked": "已阻塞"
             }
+        },
+        "newRoom": {
+            "title": "新建房间",
+            "namePlaceholder": "房间名称（如：发布小组）",
+            "mode": "模式",
+            "more": "更多",
+            "maxTurns": "最大轮次",
+            "budget": "预算 $",
+            "optional": "选填",
+            "create": "创建房间",
+            "createCount": "创建房间（{{count}}）",
+            "remove": "移除 {{name}}"
         }
     }
 }

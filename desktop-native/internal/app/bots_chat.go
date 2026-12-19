@@ -388,6 +388,9 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					if m.Item(T("settings.bots.editBotMenu", "Edit Bot…")).Chosen() {
 						a.botsOpenEditor(bot.ID)
 					}
+					if m.Item(T("bots.sidebar.newRoomWith", "New room with @{{slug}}", "slug", bot.Slug)).Chosen() {
+						a.botsNewRoomOpen("bots", bot.ID)
+					}
 					if !bot.IsDefault {
 						m.Separator()
 						if m.Item(T("settings.bots.deleteBotMenu", "Delete Bot…")).Chosen() {
@@ -433,10 +436,14 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 }
 
 // sbBotsHeader draws a group's header, Manage after Bots', and reports
-// whether the group is open; a click folds or opens it.
+// whether the group is open; a click folds or opens it. Under the pointer
+// a + shows before Manage (or at Rooms' end): New room, whose popover
+// drops from the header (bots_newroom.go).
 func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, manage bool) bool {
 	open := a.sbBotsOpen(key)
-	ui.Row(c.Key("sb-bots-h-"+key)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(3, 6).Children(func() {
+	row := ui.Row(c.Key("sb-bots-h-"+key)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(2).Padding(3, 6)
+	hov := row.Hovered()
+	row.Children(func() {
 		hdr := ui.ButtonBase(c.Key("sb-bots-toggle-" + key)).AlignItems(ui.Center).Justify(ui.Start).Gap(4.5).Grow(1).MinWidth(0).Label(title)
 		if hdr.Clicked() {
 			open = !open
@@ -450,6 +457,7 @@ func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, m
 			ui.Text(c, arrow).FontSize(10).TextColor(p.MutedForeground).Unselectable()
 			ui.Text(c, title).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Unselectable()
 		})
+		a.sbBotsAddButton(c, p, key, hov)
 		if !manage {
 			return
 		}
@@ -465,6 +473,7 @@ func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, m
 			ui.Text(c, manageLabel).FontSize(10).LineHeight(1.3).TextColor(p.MutedForeground).Unselectable()
 		})
 	})
+	a.botsNewRoomPopover(c, p, row, key)
 	return open
 }
 

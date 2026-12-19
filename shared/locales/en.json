@@ -7999,7 +7999,9 @@
             "main": "main",
             "bots": "Bots",
             "botsWithNew": "Bots ({{count}} new)",
-            "rooms": "Rooms"
+            "rooms": "Rooms",
+            "newRoom": "New room",
+            "newRoomWith": "New room with @{{slug}}"
         },
         "room": {
             "roleLead": "Lead",
@@ -8038,6 +8040,18 @@
                 "failed": "Failed",
                 "blocked": "Blocked"
             }
+        },
+        "newRoom": {
+            "title": "New room",
+            "namePlaceholder": "Room name (e.g. Launch Squad)",
+            "mode": "Mode",
+            "more": "More",
+            "maxTurns": "Max turns",
+            "budget": "Budget $",
+            "optional": "Optional",
+            "create": "Create room",
+            "createCount": "Create room ({{count}})",
+            "remove": "Remove {{name}}"
         }
     }
 }

@@ -7927,7 +7927,9 @@
             "main": "メイン",
             "bots": "ボット",
             "botsWithNew": "ボット（新着 {{count}}）",
-            "rooms": "ルーム"
+            "rooms": "ルーム",
+            "newRoom": "新しいルーム",
+            "newRoomWith": "@{{slug}} と新しいルーム"
         },
         "room": {
             "roleLead": "リード",
@@ -7966,6 +7968,18 @@
                 "failed": "失敗",
                 "blocked": "ブロック中"
             }
+        },
+        "newRoom": {
+            "title": "新しいルーム",
+            "namePlaceholder": "ルーム名（例：ローンチチーム）",
+            "mode": "モード",
+            "more": "詳細",
+            "maxTurns": "最大ターン数",
+            "budget": "予算 $",
+            "optional": "任意",
+            "create": "ルームを作成",
+            "createCount": "ルームを作成（{{count}}）",
+            "remove": "{{name}} を外す"
         }
     }
 }

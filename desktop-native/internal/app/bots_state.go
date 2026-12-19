@@ -31,6 +31,8 @@ type botsState struct {
 
 	// del is the sidebar rows' "Delete Bot…" confirmation (sbConfirms).
 	del botDeleteConfirm
+	// newRoom is the sidebar's "New room" popover (bots_newroom.go).
+	newRoom botsNewRoom
 }
 
 func (a *App) botsEnsureMaps() {
