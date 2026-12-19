@@ -95,7 +95,7 @@ type k3LiveSess struct {
 	vpW      float64
 	vpH      float64
 	vpAt     time.Time
-	lastPNG  []byte
+	lastPNG  []byte // the last capture's PNG or pixels (z4Capture)
 	idle     int // captures in a row that showed nothing new
 	skip     int // frame ticks left before the next capture
 }
@@ -328,8 +328,8 @@ func (ss *k3LiveSess) frame() {
 	if p == nil {
 		return
 	}
-	raw, err := ss.z4Capture(p) // z4_hd.go: 2x for the video
-	if err != nil || len(raw) == 0 {
+	img, raw, err := ss.z4Capture(p) // z4_hd.go: 2x for the video, pixels on macOS
+	if err != nil || (img == nil && len(raw) == 0) {
 		return
 	}
 	var vw, vh float64
@@ -353,7 +353,7 @@ func (ss *k3LiveSess) frame() {
 			msgs = append(msgs, map[string]any{"type": "viewport", "width": vw, "height": vh})
 		}
 	}
-	same := bytes.Equal(raw, ss.lastPNG)
+	same := len(raw) > 0 && bytes.Equal(raw, ss.lastPNG)
 	if same {
 		// A still page backs off; input or a new picture resumes full rate.
 		ss.idle++
@@ -368,9 +368,10 @@ func (ss *k3LiveSess) frame() {
 	if same {
 		return
 	}
-	img, err := png.Decode(bytes.NewReader(raw))
-	if err != nil {
-		return
+	if img == nil {
+		if img, err = png.Decode(bytes.NewReader(raw)); err != nil {
+			return
+		}
 	}
 	if ss.z4RtcFrame(img) { // z4_rtc.go: the video track carries it
 		ss.mu.Lock()

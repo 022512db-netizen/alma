@@ -78,7 +78,13 @@ final class BrowserLiveModel {
         let size: CGSize
         let scrolled: Int?
         let sy: CGFloat?
+        /// `frameEpoch` when it came in.
+        var epoch = 0
     }
+    /// Bumped whenever the Mac says which page is watched (status): a frame
+    /// of the page before, still being decoded, is dropped instead of
+    /// landing under the new tab's address (Discord: EC).
+    @ObservationIgnored private var frameEpoch = 0
     @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
 
     init(app: AppModel) {
@@ -211,6 +217,8 @@ final class BrowserLiveModel {
     private func handle(_ json: JSONValue) {
         switch json["type"]?.string {
         case "status":
+            frameEpoch += 1
+            pendingFrame = nil
             bound = json["bound"]?.bool ?? false
             if let u = json["url"]?.string { url = u }
             if let t = json["title"]?.string { title = t }
@@ -334,6 +342,8 @@ final class BrowserLiveModel {
 
     private func enqueue(_ f: PendingFrame) {
         // The newest replaces one waiting: it shows at least the scrolls that one did.
+        var f = f
+        f.epoch = frameEpoch
         pendingFrame = f
         guard !decoding else { return }
         decoding = true
@@ -349,7 +359,7 @@ final class BrowserLiveModel {
                 let ready = img.preparingForDisplay() ?? img
                 return (ready, FrameEdges.of(ready))
             }.value
-            if let (image, edges) = decoded {
+            if let (image, edges) = decoded, f.epoch == frameEpoch {
                 frameEdges = edges
                 setFrame(image, size: f.size.width > 0 && f.size.height > 0 ? f.size : image.size)
                 pageScroll.frameShown(scrolled: f.scrolled, sy: f.sy)

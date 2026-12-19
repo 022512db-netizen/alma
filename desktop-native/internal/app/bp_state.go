@@ -648,6 +648,13 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 			t.view, t.viewEnv, t.painted, t.seenAt = v, env, false, time.Now()
 			x3ProxyAuth(v.Page()) // x3_webproxy.go: setupProxyAuth
 			a.bpWire(w, t)
+			// An address typed while the view was being made (the phone's
+			// new tab, a second Enter) is the one to load, not the first:
+			// that left the page on the old address under the new one
+			// (Discord: EC).
+			if t.url != "" {
+				u = t.url
+			}
 			a.bpLoad(t, u)
 		})
 	}()

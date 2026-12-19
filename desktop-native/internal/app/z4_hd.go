@@ -15,8 +15,10 @@ package app
 
 import (
 	"encoding/base64"
+	"image"
 	"log"
 	"os"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -59,8 +61,10 @@ func (ss *k3LiveSess) z4FrameEvery() time.Duration {
 }
 
 // z4Capture is p.Capture, at 2x while ss has a video session
-// (k3LiveSess.frame).
-func (ss *k3LiveSess) z4Capture(p brIabPage) ([]byte, error) {
+// (k3LiveSess.frame): the picture as pixels where the page hands them over
+// (z4Shot), else as a PNG, and the bytes that tell one capture from the
+// next.
+func (ss *k3LiveSess) z4Capture(p brIabPage) (image.Image, []byte, error) {
 	z4RtcMu.Lock()
 	r := z4RtcAll[ss]
 	z4RtcMu.Unlock()
@@ -93,7 +97,7 @@ func (ss *k3LiveSess) z4Capture(p brIabPage) ([]byte, error) {
 		tabID = tab.id
 	}
 	if !z4HdSync(p, tabID) {
-		return p.Capture()
+		return z4Shot(p, 0)
 	}
 	if brIabHasCDP(p) {
 		if vw > 0 && vh > 0 {
@@ -106,17 +110,48 @@ func (ss *k3LiveSess) z4Capture(p brIabPage) ([]byte, error) {
 			if err == nil {
 				if s, _ := res["data"].(string); s != "" {
 					if b, err := base64.StdEncoding.DecodeString(s); err == nil {
-						return b, nil
+						return nil, b, nil
 					}
 				}
 			}
 		}
-		return p.Capture()
+		return z4Shot(p, 0)
 	}
-	if v, ok := p.(brIabView); ok {
-		return v.v.CapturePageScaled(z4HdDSF)
+	return z4Shot(p, z4HdDSF)
+}
+
+// z4Shot captures p at scale (as the screen shows it for 0). A page on
+// macOS comes as pixels: WebKit's snapshot copied out, where the PNG cost
+// a TIFF and a PNG encode on the main thread and a decode here, frame
+// after frame, which left the phone's browser stuttering and the Mac's
+// window with it (Discord: EC).
+func z4Shot(p brIabPage, scale float64) (image.Image, []byte, error) {
+	v, ok := p.(brIabView)
+	if ok && runtime.GOOS == "darwin" {
+		img, err := v.v.CapturePageImage(scale)
+		if err != nil {
+			return nil, nil, err
+		}
+		return img, z4PixKey(img), nil
 	}
-	return p.Capture()
+	if ok && scale > 0 {
+		b, err := v.v.CapturePageScaled(scale)
+		return nil, b, err
+	}
+	b, err := p.Capture()
+	return nil, b, err
+}
+
+// z4PixKey is the pixels of img, to tell a still page's captures apart;
+// nil (always new) for a kind it doesn't know.
+func z4PixKey(img image.Image) []byte {
+	switch m := img.(type) {
+	case *image.RGBA:
+		return m.Pix
+	case *image.NRGBA:
+		return m.Pix
+	}
+	return nil
 }
 
 // z4HdWatch drops ss's claim when the session ends.

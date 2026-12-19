@@ -10,6 +10,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"image"
 	"io"
 	"time"
 
@@ -750,6 +751,15 @@ type ScaledCapturer interface {
 	// CapturePageScaled is CapturePage with scale image pixels per CSS
 	// pixel, rendered at that resolution rather than scaled up.
 	CapturePageScaled(scale float64, cb func(png []byte, err error))
+}
+
+// RawCapturer is a Page that can hand its snapshot over as pixels, with
+// no PNG to encode on the main thread and decode again (a live stream of
+// the page captures many times a second).
+type RawCapturer interface {
+	// CapturePageRaw is CapturePageScaled (CapturePage for scale <= 0) as
+	// RGBA pixels. An error leaves the caller to the PNG capture.
+	CapturePageRaw(scale float64, cb func(img *image.RGBA, err error))
 }
 
 type WebView interface {

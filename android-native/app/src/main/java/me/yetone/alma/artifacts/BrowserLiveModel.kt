@@ -115,8 +115,15 @@ class BrowserLiveModel(private val app: AppModel) {
     private var holders = 0
     private var releaseTimer: Job? = null
     private var decoding = false
-    private class PendingFrame(val data: ByteArray, val size: Size, val scrolled: Int?, val sy: Float?)
+    private class PendingFrame(val data: ByteArray, val size: Size, val scrolled: Int?, val sy: Float?) {
+        /** frameEpoch when it came in. */
+        var epoch = 0
+    }
     private var pendingFrame: PendingFrame? = null
+    /** Bumped whenever the computer says which page is watched (status): a
+     *  frame of the page before, still being decoded, is dropped instead of
+     *  landing under the new tab's address (Discord: EC). */
+    private var frameEpoch = 0
     private var scrollRemainder = Offset.Zero
 
     val host: String
@@ -234,6 +241,8 @@ class BrowserLiveModel(private val app: AppModel) {
     private fun handle(json: JsonValue) {
         when (json["type"]?.string) {
             "status" -> {
+                frameEpoch++
+                pendingFrame = null
                 bound = json["bound"]?.bool ?: false
                 json["url"]?.string?.let { url = it }
                 json["title"]?.string?.let { title = it }
@@ -357,6 +366,7 @@ class BrowserLiveModel(private val app: AppModel) {
     }
 
     private fun enqueue(f: PendingFrame) {
+        f.epoch = frameEpoch
         pendingFrame = f
         if (decoding) return
         decoding = true
@@ -372,7 +382,7 @@ class BrowserLiveModel(private val app: AppModel) {
                     BitmapFactory.decodeByteArray(f.data, 0, f.data.size)?.let { it.prepareToDraw(); it to edgesOf(it) }
                 } catch (_: Throwable) { null }
             }
-            if (decoded != null) {
+            if (decoded != null && f.epoch == frameEpoch) {
                 val (image, edges) = decoded
                 if (edges != null) frameEdges = edges
                 frame = image.asImageBitmap()
