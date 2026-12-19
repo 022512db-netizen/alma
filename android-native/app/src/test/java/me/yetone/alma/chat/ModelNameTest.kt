@@ -39,4 +39,35 @@ class ModelNameTest {
         assertEquals("group/fast", model("group/fast", " · ").name)
         assertEquals("opencode-go/x · OpenCode Go", model("opencode-go/x", " · OpenCode Go").name)
     }
+
+    // X (@iamforu_): the picker cut a Magpie model's "· <source>" off its
+    // one line, and models of one name from different vendors read alike.
+    private fun model(id: String, name: String, provider: String) = ModelInfo.from(
+        JsonValue.of("providerId" to provider, "id" to id, "name" to name),
+    )!!
+
+    @Test fun pickerPutsTheSourceOnItsOwnLine() {
+        val m = model("opencode-go/deepseek-v4-pro", "DeepSeek V4 Pro · OpenCode Go", "magpie")
+        val text = ModelRowText.of(m, ModelRowText.sharedNames(listOf(m)))
+        assertEquals("DeepSeek V4 Pro", text.title)
+        assertEquals("OpenCode Go", text.detail)
+    }
+
+    @Test fun pickerTellsSameNamedModelsApartByID() {
+        val a = model("openai/gpt-5", "GPT-5", "magpie")
+        val b = model("azure/gpt-5", "GPT-5", "magpie")
+        val other = model("gpt-5", "GPT-5", "openai")
+        val lone = model("anthropic/claude-sonnet-4.5", "Claude Sonnet 4.5", "magpie")
+        val shared = ModelRowText.sharedNames(listOf(a, b, other, lone))
+        assertEquals("openai/gpt-5", ModelRowText.of(a, shared).detail)
+        assertEquals("azure/gpt-5", ModelRowText.of(b, shared).detail)
+        // Another provider's model of that name is not a twin: its section says which.
+        assertNull(ModelRowText.of(other, shared).detail)
+        assertNull(ModelRowText.of(lone, shared).detail)
+        // A shared "<name> · <source>" keeps the source and adds the id.
+        val c = model("x/ds", "DeepSeek · Router", "magpie")
+        val d = model("y/ds", "DeepSeek · Router", "magpie")
+        val both = ModelRowText.sharedNames(listOf(c, d))
+        assertEquals(ModelRowText("DeepSeek", "Router · x/ds"), ModelRowText.of(c, both))
+    }
 }

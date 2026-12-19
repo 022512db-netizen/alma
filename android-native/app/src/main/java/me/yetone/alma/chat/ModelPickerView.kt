@@ -125,9 +125,9 @@ fun ModelSheet(
     val grouped = (if (q.isEmpty() && selected != null) listOf(Group("current", "Current", listOf(selected))) else emptyList()) +
         (if (favs.isEmpty()) providers else listOf(Group("favorites", "Favorites", favs)) + providers)
 
-    // Names that more than one model wears (one model from several vendors
-    // in a router): those rows say which one they are.
-    val sharedTitles = filtered.groupingBy { modelTitle(it.name) }.eachCount().filterValues { it > 1 }.keys
+    // Names a provider lists for more than one model (one model from several
+    // vendors in a router): those rows say which one they are.
+    val shared = remember(models) { ModelRowText.sharedNames(models) }
 
     // A favorite is listed twice; only its first row is highlighted.
     val highlightKey = grouped.firstOrNull { g -> g.models.any { it.id == currentId } }?.key
@@ -177,7 +177,7 @@ fun ModelSheet(
                         group.models.forEach { m ->
                             item(group.key + "/" + m.id) {
                                 val isCurrent = m.id == currentId && group.key == highlightKey
-                                ModelRow(m, isCurrent, effort, modelTitle(m.name) in sharedTitles,
+                                ModelRow(m, isCurrent, effort, ModelRowText.of(m, shared),
                                     onPick = {
                                         if (m.id == currentId) {
                                             if (m.reasoning) onEffortPage = true
@@ -222,7 +222,7 @@ fun ModelSheet(
 }
 
 @Composable
-private fun ModelRow(m: ModelInfo, isCurrent: Boolean, effort: String, shared: Boolean, onPick: () -> Unit, onEffort: () -> Unit) {
+private fun ModelRow(m: ModelInfo, isCurrent: Boolean, effort: String, text: ModelRowText, onPick: () -> Unit, onEffort: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(14.dp))
@@ -232,17 +232,14 @@ private fun ModelRow(m: ModelInfo, isCurrent: Boolean, effort: String, shared: B
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // The whole name, wrapped rather than cut: a Magpie model's
-        // "<name> · <source>" lost its source to the ellipsis, so one model
-        // from several vendors read as identical rows (X: @iamforu_). The
-        // source goes on its own line; a name others share shows its id.
-        val detail = modelSource(m.name) ?: if (shared) m.modelId else null
+        // The whole name, wrapped rather than cut, and under it what tells
+        // it from another of the same name (ModelRowText; X: @iamforu_).
         Column(
             Modifier.weight(1f).heightIn(min = 48.dp).pressableRow(onClick = onPick).padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         ) {
-            T(modelTitle(m.name), if (isCurrent) IosFont.body.semibold else IosFont.body, Theme.Text.primary, maxLines = 2)
-            if (detail != null) T(detail, IosFont.footnote, Theme.Text.secondary, maxLines = 2)
+            T(text.title, if (isCurrent) IosFont.body.semibold else IosFont.body, Theme.Text.primary, maxLines = 2)
+            text.detail?.let { T(it, IosFont.footnote, Theme.Text.secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis) }
         }
         if (isCurrent && m.reasoning) {
             val label = effortLabel(effort)
@@ -272,11 +269,40 @@ private fun FastRow(on: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** A model's name without its " · <source>" (Magpie's label for where it comes from). */
-internal fun modelTitle(name: String): String = name.substringBefore(" · ").ifBlank { name }
+/**
+ * What a picker row says: the model's name and, under it, what tells it from
+ * another of the same name (iOS ModelPickerView.rowText). A router like
+ * Magpie lists one model from several vendors: its "<name> · <source>" label
+ * lost the source to the row's one line, and two models of one name read as
+ * the same row (X: @iamforu_). The source goes on its own line, and a name
+ * its provider lists twice shows the model's id there too.
+ */
+internal data class ModelRowText(val title: String, val detail: String?) {
+    companion object {
+        fun of(m: ModelInfo, shared: Set<String>): ModelRowText {
+            var title = m.name
+            var detail: String? = null
+            val i = m.name.indexOf(" · ")
+            if (i > 0) {
+                title = m.name.substring(0, i)
+                detail = m.name.substring(i + 3).trim()
+            }
+            if (key(m) in shared && m.modelId != title) detail = detail?.let { "$it · ${m.modelId}" } ?: m.modelId
+            if (detail.isNullOrEmpty() || detail == title) detail = null
+            return ModelRowText(title, detail)
+        }
 
-/** Where a Magpie model comes from, the part of its name after " · ". */
-internal fun modelSource(name: String): String? = name.substringAfter(" · ", "").trim().ifEmpty { null }
+        /** The names a provider lists for more than one model. */
+        fun sharedNames(models: List<ModelInfo>): Set<String> {
+            val seen = HashSet<String>()
+            val shared = HashSet<String>()
+            for (m in models) if (!seen.add(key(m))) shared.add(key(m))
+            return shared
+        }
+
+        private fun key(m: ModelInfo) = m.providerId + "\u0001" + m.name
+    }
+}
 
 internal fun modelLevels(m: ModelInfo): List<String> = m.reasoningLevels.ifEmpty { listOf("low", "medium", "high") }
 
