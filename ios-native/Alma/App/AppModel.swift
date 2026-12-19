@@ -207,6 +207,8 @@ final class AppModel {
     var pendingShare: ShareInbox.Payload?
     /// A shared thing on its way into a chat's composer.
     var shareDraft: ShareDraft?
+    /// A tapped compose link (ComposeLink) the chat list opens.
+    var composeLink: ComposeLink?
 
     /// Picks up a share the extension left, if none is being placed.
     func takeShares() {

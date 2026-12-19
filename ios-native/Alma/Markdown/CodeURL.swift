@@ -164,7 +164,7 @@ struct LoopbackOpensOnComputer: ViewModifier {
     func body(content: Content) -> some View {
         if let openOnComputer {
             content.environment(\.openURL, OpenURLAction { url in
-                if ThreadLink.id(url) != nil { return ThreadLink.open(url) } // the root's action, which this one hides
+                if ThreadLink.id(url) != nil || ComposeLink.parse(url) != nil { return ThreadLink.open(url) } // the root's action, which this one hides
                 guard let host = url.host?.lowercased(),
                       host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || host.hasPrefix("127.") else { return ThreadLink.web(url) }
                 openOnComputer(url)
@@ -189,6 +189,13 @@ enum ThreadLink {
     }
 
     static func open(_ url: URL) -> OpenURLAction.Result {
+        if let compose = ComposeLink.parse(url) {
+            MainActor.assumeIsolated {
+                Haptics.impact(.light)
+                AppDelegate.app?.composeLink = compose
+            }
+            return .handled
+        }
         guard let id = id(url) else { return web(url) }
         // A light tap as the chat comes in, so the jump is felt (Discord: Been).
         MainActor.assumeIsolated {
@@ -206,5 +213,44 @@ enum ThreadLink {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil else { return .systemAction }
         MainActor.assumeIsolated { InAppBrowser.open(url) }
         return .handled
+    }
+}
+
+/// A reply's `alma://compose?…` or `alma://thread/new` link (turn-prompt.ts,
+/// DEEP LINKS): a chat with words waiting in its composer, never sent, for
+/// the person to read and send. The phone left both to the system, which
+/// handed them back to an app with no route for them, so a reply that
+/// drafted the next task into a new chat did nothing on the phone; only the
+/// desktop's card worked (Discord: Been). As there: `thread=new` is a new
+/// chat, `thread=<id>` that chat, none the chat it was tapped in.
+struct ComposeLink: Equatable {
+    enum Target: Equatable {
+        case new
+        case here
+        case thread(String)
+    }
+
+    let target: Target
+    let text: String
+    /// Each tap is its own request, the same link tapped twice too.
+    let id = UUID()
+
+    static func parse(_ url: URL) -> ComposeLink? {
+        guard url.scheme?.lowercased() == "alma" else { return nil }
+        let host = url.host?.lowercased()
+        let parts = url.pathComponents.filter { $0 != "/" }
+        if host == "thread", parts == ["new"] { return ComposeLink(target: .new, text: "") }
+        guard host == "compose", parts.isEmpty else { return nil }
+        // As Go's url.Query on the desktop: `+` is a space.
+        func value(_ name: String) -> String {
+            let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .percentEncodedQueryItems?.first { $0.name == name }?.value ?? ""
+            let spaced = raw.replacingOccurrences(of: "+", with: " ")
+            return spaced.removingPercentEncoding ?? spaced
+        }
+        let text = value("text"), thread = value("thread")
+        guard text.count <= 4096, thread.count <= 128 else { return nil }
+        let target: Target = thread.isEmpty ? .here : thread == "new" ? .new : .thread(thread)
+        return ComposeLink(target: target, text: text)
     }
 }

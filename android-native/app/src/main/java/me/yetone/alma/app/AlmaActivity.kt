@@ -165,6 +165,12 @@ class AlmaActivity : ComponentActivity() {
             // Back went to the list (Discord: Been).
             val uris = remember {
                 me.yetone.alma.support.SafeUriHandler(this) { link ->
+                    // A reply's compose link: its chat, the words in its composer.
+                    me.yetone.alma.support.ComposeLink.parse(link)?.let {
+                        me.yetone.alma.support.Haptics.impact(me.yetone.alma.support.Haptics.Impact.Light)
+                        app.composeLink = it
+                        return@SafeUriHandler true
+                    }
                     // A light tap as the chat comes in, so the jump is felt (Discord: Been).
                     me.yetone.alma.support.threadLinkId(link)?.let {
                         me.yetone.alma.support.Haptics.impact(me.yetone.alma.support.Haptics.Impact.Light)
@@ -251,6 +257,7 @@ class AlmaActivity : ComponentActivity() {
             app.pendingIntent = PendingShortcut(action)
             return
         }
+        me.yetone.alma.support.ComposeLink.parse(data)?.let { app.composeLink = it; return }
         // An `alma://thread/<id>` link from outside the app; one tapped in
         // a message opens through the LocalUriHandler, over its page.
         me.yetone.alma.support.threadLinkId(data)?.let { app.requestedThreadId = it }

@@ -262,6 +262,8 @@ class AppModel {
     var pendingShare by mutableStateOf<me.yetone.alma.chat.SharedText?>(null)
     /** A shared text on its way into a chat's composer. */
     var shareDraft by mutableStateOf<me.yetone.alma.chat.ShareDraft?>(null)
+    /** A tapped compose link (support/ComposeLink.kt) the chat list opens. */
+    var composeLink by mutableStateOf<me.yetone.alma.support.ComposeLink?>(null)
     var landOnAnswerThreadId by mutableStateOf<String?>(null)
 
     /** The model and effort picked for the computer on screen: each

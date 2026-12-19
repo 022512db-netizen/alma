@@ -164,6 +164,38 @@ struct ThreadsView: View {
         }
     }
 
+    /// A reply's compose link (ComposeLink): its chat opens over the page
+    /// the link was tapped on, so Back returns there, with the words in its
+    /// composer after any draft of its own (takeShare), to read and send.
+    private func openComposeLink() {
+        guard let c = app.composeLink else { return }
+        app.composeLink = nil
+        showSettings = false
+        let here = chatOnScreen
+        let id: String
+        switch c.target {
+        case .new: id = app.newDraftThread()
+        case .thread(let t): id = t
+        case .here: id = here ?? app.newDraftThread()
+        }
+        if !c.text.isEmpty {
+            let words = ShareInbox.Payload(id: "compose-\(c.id.uuidString)", text: c.text, files: [], at: Date())
+            app.shareDraft = ShareDraft(threadId: id, payload: words)
+        }
+        // The chat on screen takes the words where it is.
+        if id == here { return }
+        app.requestedPush = true
+        app.requestedThreadId = id
+    }
+
+    /// The chat whose page is on top, Alma's conversation as home too.
+    private var chatOnScreen: String? {
+        if let last = path.last, app.openThreadModel(last) != nil { return last }
+        let personal = PersonalThread.stored(for: app.pairing?.id)
+        if path.isEmpty && personalHomeShown || path.last == PersonalRoute.home { return personal }
+        return nil
+    }
+
     /// A share picked for a chat: that chat opens, and its composer takes
     /// the text and files (ComposerView.takeShare).
     private func placeShare(_ p: ShareInbox.Payload, in id: String?) {
@@ -811,6 +843,7 @@ struct ThreadsView: View {
         // A shortcut's page; on a cold launch the intent ran before this.
         .task { openPendingIntent() }
         .onChange(of: app.pendingIntent) { _, _ in openPendingIntent() }
+        .onChange(of: app.composeLink) { _, _ in openComposeLink() }
         .task { if Self.folds { openRequestedThread() } }
         // Set to open on herdr, a cold launch goes straight to the agent
         // that was open last, over herdr's list (back leads there); set to

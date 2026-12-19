@@ -315,6 +315,30 @@ fun ThreadsView(app: AppModel) {
         if (path.ids != target) path.set(target)
     }
     LaunchedEffect(app.requestedThreadId) { openRequestedThread() }
+    // A reply's compose link (support/ComposeLink.kt): its chat opens over
+    // the page it was tapped on, so Back returns there, with the words in
+    // its composer after any draft of its own, to read and send. As iOS.
+    LaunchedEffect(app.composeLink) {
+        val c = app.composeLink ?: return@LaunchedEffect
+        app.composeLink = null
+        app.settingsOpen = false
+        val last = path.ids.lastOrNull()
+        val here = when {
+            last != null && app.openThreadModel(last) != null -> last
+            path.isEmpty && personalHome || last == me.yetone.alma.personal.PersonalRoute.HOME -> personalId
+            else -> null
+        }
+        val id = when (val t = c.target) {
+            me.yetone.alma.support.ComposeLink.Target.New -> app.newDraftThread()
+            is me.yetone.alma.support.ComposeLink.Target.Thread -> t.id
+            me.yetone.alma.support.ComposeLink.Target.Here -> here ?: app.newDraftThread()
+        }
+        if (c.text.isNotEmpty()) app.shareDraft = me.yetone.alma.chat.ShareDraft(id, c.text)
+        // The chat on screen takes the words where it is.
+        if (id == here) return@LaunchedEffect
+        app.requestedPush = true
+        app.requestedThreadId = id
+    }
     // A launcher shortcut or Home Screen widget lands on its page, whatever
     // was open, the way a tapped notification does. New Chat focuses the
     // draft composer; Alma / Voice open Alma's conversation (and focus or listen).
