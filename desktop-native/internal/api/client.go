@@ -381,6 +381,10 @@ type ContextUsage struct {
 	// CompactWindow: where a Claude Code agent compacts on its own (its
 	// autoCompactWindow), when under ContextWindow; 0 otherwise.
 	CompactWindow int `json:"compactWindow"`
+	// PendingTokens: as a mid-turn compaction starts, Alma's estimate of
+	// the tool results the last step returned, on top of the measured
+	// TotalTokens (0 otherwise). Only explained, never added to the gauge.
+	PendingTokens int `json:"pendingTokens"`
 }
 
 // ContextUsage fetches a thread's context usage against model.

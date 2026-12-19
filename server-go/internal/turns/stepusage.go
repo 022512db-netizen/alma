@@ -31,16 +31,26 @@ func stepContextUsage(threadID string, u ai.Usage, window *float64) (any, bool) 
 	return jsjson.Obj("threadId", threadID, "usagePercent", percent, "totalTokens", total, "contextWindow", *window), true
 }
 
-// pendingContextUsage is the context_usage_update for the request a mid-turn
-// compaction is about to shrink: the previous request's measured size plus
-// the tool results it returned (what the trigger compared). ok is false
-// without a window or a size.
-func pendingContextUsage(threadID string, current, window float64) (any, bool) {
-	if threadID == "" || window <= 0 || current <= 0 {
+// pendingContextUsage is the context_usage_update sent as a mid-turn
+// compaction starts. The gauge keeps the provider's measured size of the
+// previous request (measured); what that step's tool results add is only
+// Alma's character estimate, so it goes out on its own as pendingTokens and
+// the popover says that adding it crosses the line. Folding the estimate
+// into the number made the gauge leap from 80% to 136% as compaction began
+// (Discord: tangcuyu) — Codex and pi show the measured size only, too.
+// Without a measured size (the provider reported no usage) the estimate is
+// all there is, as in GET context-usage. ok is false without a window or a
+// size.
+func pendingContextUsage(threadID string, measured, current, window float64) (any, bool) {
+	if measured <= 0 {
+		measured = current
+	}
+	if threadID == "" || window <= 0 || measured <= 0 {
 		return nil, false
 	}
-	percent := math.Round(current / window * 100 * 10) / 10
-	return jsjson.Obj("threadId", threadID, "usagePercent", percent, "totalTokens", current, "contextWindow", window), true
+	percent := math.Round(measured/window*100*10) / 10
+	pending := math.Max(0, math.Round(current-measured))
+	return jsjson.Obj("threadId", threadID, "usagePercent", percent, "totalTokens", measured, "contextWindow", window, "pendingTokens", pending), true
 }
 
 // emptyStep: a step that answered nothing (no text, reasoning, tool call or

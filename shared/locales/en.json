@@ -473,6 +473,7 @@
             "autoCompactAt": "Auto-compacts at {{percent}}%",
             "autoCompactOff": "Auto-compact is off",
             "overflowNotice": "Context is over the limit — it will be compacted before the next message.",
+            "pendingNotice": "This step's tool results add about {{tokens}} tokens, which crosses {{percent}}% — compacting before the next request.",
             "compactFailed": "Compaction failed",
             "nothingToCompact": "Nothing left to compact",
             "images": "Images in context",

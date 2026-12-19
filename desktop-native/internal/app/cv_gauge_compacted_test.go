@@ -51,3 +51,21 @@ func TestCVGaugeCompactedMidTurnKeepsBroadcast(t *testing.T) {
 		t.Fatal("a compaction between turns did not refetch context-usage")
 	}
 }
+
+// As a mid-turn compaction starts, the gauge keeps the measured size and the
+// estimate of the step's tool results comes apart as pendingTokens; the next
+// step's update (after compaction) has none, so the explanation goes away
+// (Discord: tangcuyu — the gauge leapt from 80% to 136%).
+func TestCVGaugePendingTokensKeptApart(t *testing.T) {
+	a := New()
+	a.current = "t1"
+	ev := func(typ, data string) { a.handleEvent(api.Event{Type: typ, Data: json.RawMessage(data)}) }
+	ev("context_usage_update", `{"threadId":"t1","usagePercent":80,"totalTokens":217600,"contextWindow":272000,"pendingTokens":151323}`)
+	if u := a.ctxUsage["t1"]; u == nil || u.UsagePercent != 80 || u.TotalTokens != 217600 || u.PendingTokens != 151323 {
+		t.Fatalf("gauge %+v, want 80%% of 217600 with 151323 pending", u)
+	}
+	ev("context_usage_update", `{"threadId":"t1","usagePercent":30,"totalTokens":81600,"contextWindow":272000}`)
+	if u := a.ctxUsage["t1"]; u == nil || u.PendingTokens != 0 {
+		t.Fatalf("gauge %+v, want nothing pending after the compacted step", u)
+	}
+}

@@ -64,22 +64,28 @@ func TestEmptyStep(t *testing.T) {
 	}
 }
 
-// TestPendingContextUsage: when a mid-turn compaction starts, the gauge is
-// shown the size that fired it (the previous request plus the tool results
-// it returned), not the previous request alone — it read 65% (323,411 of
-// 500,000) under "compacts at 80%" while compacting (Discord: tangcuyu).
+// TestPendingContextUsage: as a mid-turn compaction starts, the gauge keeps
+// the measured size of the previous request (217,600 of 272,000 = 80%) and
+// the estimate of the tool results it returned goes along on its own — the
+// gauge read 136% (368,923) there, an estimate shown as the size (Discord:
+// tangcuyu).
 func TestPendingContextUsage(t *testing.T) {
-	cu, ok := pendingContextUsage("th", 323411+77000+50, 500000)
+	cu, ok := pendingContextUsage("th", 217600, 368923, 272000)
 	b, _ := json.Marshal(cu)
-	if want := `{"threadId":"th","usagePercent":80.1,"totalTokens":400461,"contextWindow":500000}`; !ok || string(b) != want {
+	if want := `{"threadId":"th","usagePercent":80,"totalTokens":217600,"contextWindow":272000,"pendingTokens":151323}`; !ok || string(b) != want {
 		t.Fatalf("got %s (ok=%v), want %s", b, ok, want)
 	}
 	for _, c := range []struct {
-		id              string
-		current, window float64
-	}{{"", 1, 1}, {"th", 0, 500000}, {"th", 1000, 0}} {
-		if _, ok := pendingContextUsage(c.id, c.current, c.window); ok {
+		id                        string
+		measured, current, window float64
+	}{{"", 1, 2, 1}, {"th", 0, 0, 500000}, {"th", 1000, 2000, 0}} {
+		if _, ok := pendingContextUsage(c.id, c.measured, c.current, c.window); ok {
 			t.Errorf("%+v: got an update, want none", c)
 		}
+	}
+	// No usage from the provider: the estimate is the size, nothing pending.
+	cu, _ = pendingContextUsage("th", 0, 136000, 272000)
+	if b, _ := json.Marshal(cu); string(b) != `{"threadId":"th","usagePercent":50,"totalTokens":136000,"contextWindow":272000,"pendingTokens":0}` {
+		t.Errorf("no usage: got %s", b)
 	}
 }

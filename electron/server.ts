@@ -32057,15 +32057,19 @@ ${memoryList}`;
                 `trigger=${thresholdTokens}, contextWindow=${contextWindow}, outputReserve=${outputReserve}; initiating compaction...`
         );
 
-        // The gauge showed the previous request; the trigger also priced the
-        // tool results that step returned. Show it the number that fired, or
-        // it reads 65% while "compacting at 80%" (Discord: tangcuyu).
-        if (contextWindow > 0 && estimatedCurrentTokens > 0) {
+        // The gauge keeps the previous request as measured; the trigger also
+        // priced the tool results that step returned. Those go along as
+        // pendingTokens so the popover can say why it compacts below the line,
+        // without passing an estimate off as the size: folded in, the gauge
+        // leapt from 80% to 136% as compaction began (Discord: tangcuyu).
+        const gaugeTokens = tokenUsage && actualPreviousTokens > 0 ? actualPreviousTokens : estimatedCurrentTokens;
+        if (contextWindow > 0 && gaugeTokens > 0) {
             broadcastThreadSync('context_usage_update', {
                 threadId,
-                usagePercent: Math.round((estimatedCurrentTokens / contextWindow) * 100 * 10) / 10,
-                totalTokens: estimatedCurrentTokens,
+                usagePercent: Math.round((gaugeTokens / contextWindow) * 100 * 10) / 10,
+                totalTokens: gaugeTokens,
                 contextWindow,
+                pendingTokens: Math.max(0, Math.round(estimatedCurrentTokens - gaugeTokens)),
             });
         }
 
