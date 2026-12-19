@@ -13,6 +13,7 @@ import { runMissionHarness, isHarnessRunning } from './missionHarness';
 import { databaseService } from '../database-sqlite';
 import { summarizeAgentCrewText } from '../../shared/lib/agentCrew';
 import { tagNativeTool } from './nativeTool';
+import { taskPromptWithHandoff } from './taskHandoffPrompt';
 
 const builtInManagedAgentsDescription = DEFAULT_MANAGED_AGENT_PROFILES.map(
     profile => `- ${profile.id}: ${profile.name}. ${profile.summary} (execution mode: ${profile.executionMode})`
@@ -165,6 +166,9 @@ export const taskTool = tool({
             threadId: toolHooksContext.getContext()?.threadId || subagentInfo?.threadId,
         });
         const effectiveSubagentType = subagentType as SubagentType;
+        // The agent reads the handoff too, not only the crew timeline
+        // (Discord: jujuxia, #786). A harness run plans from it itself.
+        const runPrompt = handoff?.harness?.enabled ? prompt : taskPromptWithHandoff(prompt, handoff);
 
         let task;
 
@@ -184,7 +188,7 @@ export const taskTool = tool({
                     message: runningResumeMessage(running.id),
                 };
             }
-            const resumed = resumeTask(resume, prompt, run_in_background);
+            const resumed = resumeTask(resume, runPrompt, run_in_background);
             if (resumed) {
                 task = resumed;
                 if (max_steps !== undefined) task.maxSteps = normalizeSubagentMaxSteps(max_steps);
@@ -196,7 +200,7 @@ export const taskTool = tool({
         }
 
         if (!task) {
-            task = createTask(description, prompt, effectiveSubagentType, effectiveModel, undefined, run_in_background, {
+            task = createTask(description, runPrompt, effectiveSubagentType, effectiveModel, undefined, run_in_background, {
                 agentProfileId: managedAgent?.id,
                 agentProfileName: managedAgent?.name,
                 agentExecutionMode: managedAgent?.executionMode as SubagentType | undefined,

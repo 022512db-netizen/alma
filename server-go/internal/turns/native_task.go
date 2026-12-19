@@ -224,6 +224,9 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	if !ok {
 		return nil, fallbackBecause("summary cut")
 	}
+	// The agent reads the handoff too, not only the crew timeline
+	// (Discord: jujuxia, #786); a harness call is Node's (taskNodeWhy).
+	runPrompt := taskPromptWithHandoff(prompt, handoff)
 	var resumed *jsjson.Object
 	resume := in.GetString("resume")
 	if resume != "" {
@@ -308,7 +311,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	var rec *jsjson.Object
 	if resumed != nil {
 		rec = resumed
-		rec.Set("prompt", resumedTaskPrompt(rec.GetString("prompt"), rec, prompt))
+		rec.Set("prompt", resumedTaskPrompt(rec.GetString("prompt"), rec, runPrompt))
 		rec.Set("status", "resumed")
 		// The last run's result is that run's: kept, TaskOutput would tell
 		// the new run as running with the old run's error (Discord:
@@ -340,7 +343,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 		}{
 			{"id", taskUUID()},
 			{"description", description},
-			{"prompt", prompt},
+			{"prompt", runPrompt},
 			{"subagentType", res.SubagentType},
 			{"agentProfileId", agentField(func(a *TaskResolveAgent) string { return a.ID })},
 			{"agentProfileName", agentField(func(a *TaskResolveAgent) string { return a.Name })},
