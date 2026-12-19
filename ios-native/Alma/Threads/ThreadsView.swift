@@ -721,6 +721,9 @@ struct ThreadsView: View {
     /// across launches; and the width while a drag is under way.
     @AppStorage("threadListWidth") private var draggedListWidth: Double = 0
     @State private var dragListWidth: CGFloat?
+    /// The split view under the list, given its width by hand (see
+    /// SplitColumnWidth).
+    @State private var listColumn = SplitColumnWidth()
     private var listWidth: CGFloat {
         let chosen: CGFloat = dragListWidth ?? (draggedListWidth > 0 ? CGFloat(draggedListWidth) : defaultListWidth)
         return min(max(chosen, 260), maxListWidth)
@@ -842,9 +845,14 @@ struct ThreadsView: View {
                     }
                     .overlay(alignment: .trailing) {
                         // The system's divider doesn't drag by touch: this does.
-                        ColumnResizeHandle(width: listWidth, dragging: $dragListWidth) { draggedListWidth = $0 }
+                        ColumnResizeHandle(width: listWidth, dragging: $dragListWidth) { w in
+                            if w == 0 { listColumn.animateNext = true }
+                            draggedListWidth = w
+                        }
                     }
+                    .background { SplitViewFinder(column: listColumn) }
                     .navigationSplitViewColumnWidth(listWidth)
+                    .onChange(of: listWidth / max(width, 1), initial: true) { _, f in listColumn.apply(f) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownListWidth = $0 }
                 } detail: {
                     detailColumn
@@ -3019,10 +3027,75 @@ private struct ColumnResizeHandle: View {
             )
             .onTapGesture(count: 2) {
                 Haptics.selection()
-                withAnimation(Motion.snappy) { commit(0) }
+                commit(0)
             }
             .accessibilityLabel("Resize list")
             .accessibilityHint("Drag sideways to resize; double-tap for the standard width.")
+    }
+}
+
+/// Gives the list column its width on the split view itself, as a share
+/// of the window. On iPadOS 26 and later `navigationSplitViewColumnWidth`
+/// never reaches the column (it stays at the system's 320), and widths
+/// set on the split view are put back to automatic by SwiftUI on its next
+/// update, so a drag moved nothing under the finger. The fraction is left
+/// alone; set in the gesture's own update and laid out at once, the column
+/// moves in the same frame as the finger.
+@MainActor
+final class SplitColumnWidth {
+    weak var split: UISplitViewController? {
+        didSet { apply(fraction) }
+    }
+    private(set) var fraction: CGFloat = 0
+    /// The next change moves, rather than jumps (double-tap back to the
+    /// standard width).
+    var animateNext = false
+
+    func apply(_ fraction: CGFloat) {
+        self.fraction = fraction
+        guard let split, fraction > 0, abs(split.preferredPrimaryColumnWidthFraction - fraction) > 0.0001 else { return }
+        let set = {
+            split.preferredPrimaryColumnWidthFraction = fraction
+            split.view.layoutIfNeeded()
+        }
+        if animateNext {
+            animateNext = false
+            UIViewPropertyAnimator(duration: 0.25, controlPoint1: CGPoint(x: 0.77, y: 0), controlPoint2: CGPoint(x: 0.175, y: 1), animations: set)
+                .startAnimation()
+        } else {
+            UIView.performWithoutAnimation(set)
+        }
+    }
+}
+
+/// Hands the split view the list sits in to `column`, once in a window.
+private struct SplitViewFinder: UIViewRepresentable {
+    let column: SplitColumnWidth
+
+    func makeUIView(context: Context) -> Probe {
+        let v = Probe()
+        v.isUserInteractionEnabled = false
+        v.column = column
+        return v
+    }
+
+    func updateUIView(_ uiView: Probe, context: Context) { uiView.column = column }
+
+    final class Probe: UIView {
+        var column: SplitColumnWidth?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            var r: UIResponder? = self
+            while let n = r?.next {
+                if let split = n as? UISplitViewController {
+                    // Not inside the layout pass that put this view here.
+                    DispatchQueue.main.async { [weak self] in self?.column?.split = split }
+                    return
+                }
+                r = n
+            }
+        }
     }
 }
 
