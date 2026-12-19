@@ -489,6 +489,15 @@ func (a *App) msgFilePart(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 	key := c.Key(m.ID + ":file:" + itoa(idx))
 	_, wh := c.Size()
 	switch {
+	case cvIsVideo(pt.MediaType, "") || cvIsVideo("", pt.Filename) || cvIsVideo("", pt.URL):
+		// cv_video.go: it plays here (Discord: NIZIX).
+		maxW, maxH := float32(cvVidMaxW), wh*.6
+		if m.Role() == "user" {
+			maxW, maxH = msgUserImgMaxW, min(maxH, msgUserImgMaxH)
+		}
+		ui.Box(key).Margin(6.5, 0).AlignSelf(ui.Start).MaxWidthPercent(100).Children(func() {
+			a.cvInlineVideo(c, p, m.ID+":file:"+itoa(idx), pt.URL, maxW, maxH)
+		})
 	case strings.Contains(pt.MediaType, "image"):
 		// relative inline-block my-2 group/img, with the Annotate & Edit
 		// button that shows on hover at top-2 right-2.

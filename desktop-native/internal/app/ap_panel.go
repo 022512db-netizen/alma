@@ -63,6 +63,7 @@ type apState struct {
 	script  map[string]*apScriptRun
 	pv      *apPrev // the Files tab's open preview (ap_preview.go)
 	pvDrawn bool    // a frame built it (apPrevSweep)
+	vids    map[string]*cvVid // the chat's inline videos (cv_video.go)
 }
 
 // apViewState is a renderer's zoom and pan.

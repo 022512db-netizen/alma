@@ -74,6 +74,14 @@ func w5ImgError(c *ui.Context, p *theme.Palette, msg string) {
 // local files at most maxH tall, remote ones as large as they are.
 func (a *App) w5MdImage(c *ui.Context, p *theme.Palette, ts *threadState, u string, maxH float32) {
 	_, a.w5().winH = c.Size()
+	if cvIsVideo("", u) { // ![](clip.mp4) plays in place (cv_video.go)
+		_, wh := c.Size()
+		if maxH <= 0 {
+			maxH = wh * .6
+		}
+		a.cvInlineVideo(c, p, "md:"+u, u, cvVidMaxW, maxH)
+		return
+	}
 	resolved, local, errMsg := a.w5ImgRef(u)
 	if errMsg != "" {
 		w5ImgError(c, p, errMsg)

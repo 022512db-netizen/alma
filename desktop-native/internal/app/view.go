@@ -113,6 +113,7 @@ func (a *App) View(c *ui.Context) {
 		theme.SetAppIcon(k)
 	}
 	a.apPrevSweep() // ap_preview.go: a file preview the last frame left out
+	a.cvVidSweep()  // cv_video.go: an inline video the last frame left out
 	if a.rc.parent == nil {
 		a.updRestoreFrame() // upd_restore.go: post-update view/route restore
 	}
