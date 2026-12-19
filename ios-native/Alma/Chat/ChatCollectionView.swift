@@ -860,7 +860,14 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private func configureMessageCell(_ cell: UICollectionViewCell, sendKey: String) {
         guard let env, let payload = payload(for: sendKey) else { return }
         let ripples = stillWater ? nil : touchRipples
-        if let box = cellBoxes.object(forKey: cell), cell.contentConfiguration != nil {
+        // The box updates a cell in place only while it shows the same row
+        // (a streaming reply, a fold, a reaction). A cell reused for another
+        // row gets a new configuration: the layout measures it right away,
+        // and through the box it still measured the previous row's content
+        // (the observed change lands on SwiftUI's next update), so in a long
+        // thread a row took another's height and drew over its neighbours —
+        // the body over the 已运行/已思考 steps (Discord: Taichi94).
+        if let box = cellBoxes.object(forKey: cell), cell.contentConfiguration != nil, box.payload.sendKey == payload.sendKey {
             if box.payload != payload { box.payload = payload }
             if box.touchRipples !== ripples { box.touchRipples = ripples }
             if box.env.model !== env.model || box.env.personalChat != env.personalChat || box.env.holdSettledActivity != env.holdSettledActivity || box.env.herdrComputer != env.herdrComputer {

@@ -161,6 +161,46 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
         )
     }
 
+    /// Discord: Taichi94, a thread of 2000+ messages: rows drew over each
+    /// other (the body over the 已运行/已思考 steps). Scrolling reuses cells
+    /// for other rows; each must take the height of the row it now shows,
+    /// never the one it showed before.
+    func testReusedCellsTakeTheirOwnRowsHeight() async throws {
+        let app = AppModel()
+        let model = try await loadedModel(app, tallEvery: 6, run: 3)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: NavigationStack {
+            ChatView(model: model).toolbar(.hidden, for: .navigationBar)
+        }.environment(app))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .seconds(2))
+        let cv = try XCTUnwrap(Self.findCollectionView(in: window))
+        var checked = 0
+        for _ in 0..<24 {
+            cv.setContentOffset(CGPoint(x: 0, y: max(-cv.adjustedContentInset.top, cv.contentOffset.y - cv.bounds.height * 1.5)), animated: false)
+            cv.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(250))
+            cv.layoutIfNeeded()
+            let cells = cv.visibleCells.sorted { $0.frame.minY < $1.frame.minY }
+            for (a, b) in zip(cells, cells.dropFirst()) {
+                XCTAssertLessThanOrEqual(a.frame.maxY, b.frame.minY + 1, "rows overlap at y=\(b.frame.minY)")
+            }
+            for cell in cells where cell.bounds.width > 0 {
+                let fit = cell.contentView.systemLayoutSizeFitting(
+                    CGSize(width: cell.bounds.width, height: UIView.layoutFittingCompressedSize.height),
+                    withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
+                ).height
+                XCTAssertEqual(cell.frame.height, fit, accuracy: 2, "a cell at y=\(cell.frame.minY) is \(cell.frame.height) tall, its row \(fit)")
+                checked += 1
+            }
+            if cv.contentOffset.y <= -cv.adjustedContentInset.top + 1 { break }
+        }
+        print("REUSE checked=\(checked)")
+        XCTAssertGreaterThan(checked, 20)
+    }
+
     private func showsRowsAfterSend(tallEvery: Int?, run: Int) async throws {
         let app = AppModel()
         let model = try await loadedModel(app, tallEvery: tallEvery, run: run)
