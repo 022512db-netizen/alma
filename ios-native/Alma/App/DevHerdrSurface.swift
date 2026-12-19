@@ -564,6 +564,12 @@ enum DevHerdrFixture {
                 ["id": "c4", "kind": "assistant", "time": iso(240), "text": "The vendored SQLite framework only has an iOS 15 slice, so the linker skips it once the target is 17. I'll delete the old build and rebuild it for every slice."],
                 ["id": "c5", "kind": "tool", "time": iso(230), "tool": ["id": "k3", "name": "Bash", "done": false, "input": ["command": "rm -rf Vendor/SQLite.xcframework && ./scripts/build-sqlite.sh", "description": "Rebuild the vendored SQLite"]]],
         ]
+        // ALMA_DEV_HERDR_LONGDIFF=1: the first turn also writes an 80-line
+        // file, a diff long enough to scroll under its pinned file name.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONGDIFF"] == "1" {
+            let content = (1...80).map { "// line \($0) of the deployment notes" }.joined(separator: "\n")
+            items.insert(["id": "c0e3", "kind": "tool", "time": iso(810), "tool": ["id": "e3", "name": "Write", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/DEPLOY.md", "content": .string(content)]]], at: 3)
+        }
         // ALMA_DEV_HERDR_READIMG=1: the agent reads a wide screenshot, its
         // picture under the Read row (a tool's result_images).
         if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_READIMG"] == "1" {

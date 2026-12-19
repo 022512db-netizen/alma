@@ -8,8 +8,9 @@ package me.yetone.alma.agents
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -329,6 +330,7 @@ fun AgentTurnFooter(end: AgentTurnEnd, modifier: Modifier = Modifier) {
 /** Lines drawn per change; past it a line says how many more. */
 private const val ROW_CAP = 400
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AgentTurnChangesSheet(changes: AgentTurnChanges, onDismiss: () -> Unit) {
     // Every file starts folded: the list first, a diff a tap away.
@@ -344,16 +346,29 @@ private fun AgentTurnChangesSheet(changes: AgentTurnChanges, onDismiss: () -> Un
             trailing = { NavTextButton("Done") { onDismiss() } },
             principal = true,
         )
+        // Opaque, in the sheet's own fill (the floating medium card is a
+        // different colour from the docked one), so a diff passes under it.
+        val headerFill = LocalSheetGlass.current?.background ?: Theme.Surface.background
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f, fill = false),
-            contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 4.dp, bottom = 16.dp),
         ) {
-            items(changes.files, key = { it.path }) { file ->
+            // An open file's name stays pinned at the top while its diff
+            // scrolls under it, until the next file's name pushes it off:
+            // deep in a long diff, which file it is stays in sight.
+            changes.files.forEach { file ->
                 val isOpen = file.path in open
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FileHeader(file, isOpen) { open = if (isOpen) open - file.path else open + file.path }
-                    if (isOpen) file.changes.forEach { ChangeDiff(it, file.path) }
+                stickyHeader(key = "h:" + file.path) {
+                    Box(Modifier.fillMaxWidth().background(headerFill).padding(vertical = 8.dp)) {
+                        FileHeader(file, isOpen) { open = if (isOpen) open - file.path else open + file.path }
+                    }
+                }
+                if (isOpen) {
+                    item(key = "d:" + file.path) {
+                        Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            file.changes.forEach { ChangeDiff(it, file.path) }
+                        }
+                    }
                 }
             }
             item("bottom") { Spacer(Modifier.iosBottomSafeArea()) }

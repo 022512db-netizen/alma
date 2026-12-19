@@ -155,20 +155,30 @@ struct AgentTurnChangesSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                // An open file's name stays pinned at the top while its diff
+                // scrolls under it, until the next file's name pushes it off:
+                // deep in a long diff, which file it is stays in sight.
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     ForEach(changes.files) { file in
-                        VStack(alignment: .leading, spacing: 8) {
-                            header(file)
+                        Section {
                             if open.contains(file.id) {
-                                ForEach(Array(file.changes.enumerated()), id: \.offset) { _, change in
-                                    diff(change, path: file.path)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ForEach(Array(file.changes.enumerated()), id: \.offset) { _, change in
+                                        diff(change, path: file.path)
+                                    }
                                 }
+                                .padding(.bottom, 8)
                             }
+                        } header: {
+                            header(file)
+                                .padding(.vertical, 8)
+                                // Opaque, so the diff passing under it is hidden.
+                                .background(Theme.Surface.background)
                         }
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
-                .padding(.vertical, 12)
+                .padding(.vertical, 4)
                 .readableColumn()
             }
             .background(Theme.Surface.background.ignoresSafeArea())
