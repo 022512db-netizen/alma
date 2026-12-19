@@ -109,22 +109,23 @@ struct ScreenFullView: View {
         if housing.right >= ScreenRailMetrics.minColumn { return housing.right }
         return OrientationLock.isDuo ? ScreenRailMetrics.ownColumn : 0
     }
-    /// Whether the bottom keys bar expands across the right column (a folded
-    /// iPhone Duo's trailing safe area): only while the rail has stepped aside
-    /// for the full-width keyboard or local input bar. Landscape camera
-    /// cutouts keep `railed == false` so they stay respected.
+    /// Whether the bottom keys bar is laid out from the screen's own right
+    /// edge rather than inside the trailing safe area: always while the rail
+    /// is there, the way the rail itself is (`.ignoresSafeArea()`), so the
+    /// two are measured from the same edge. Left to the safe area, the bar
+    /// ran under the rail wherever the system did not inset it by the
+    /// column (an opened-out Duo, Discord: EC). Landscape camera cutouts
+    /// keep `railed == false` so they stay respected.
     nonisolated static func keysBarIgnoresTrailingSafeArea(railed: Bool, anyKeyboardShown: Bool) -> Bool {
-        railed && anyKeyboardShown
+        railed
     }
 
-    /// Trailing padding for `screen.keysBar` inside `.overlay(alignment: .bottom)`:
+    /// Trailing padding for `screen.keysBar`, from the screen's edge while
+    /// railed (see above):
     /// - With the keyboard or local input up, the rail is hidden and the bar
     ///   uses the full width above the keyboard (`8 pt` margin).
-    /// - With the rail visible beside the picture, only the portion of
-    ///   `railColumn` not already covered by SwiftUI's trailing safe area
-    ///   (`housingRight`) needs extra padding — avoiding a double inset on a
-    ///   folded Duo (`housingRight == railColumn`) while still clearing the
-    ///   rail's own column on an open Duo (`housingRight == 0`).
+    /// - With the rail visible beside the picture, the whole rail column
+    ///   plus the margin, whatever the system's own trailing inset is.
     nonisolated static func keysBarTrailingPadding(
         railed: Bool,
         anyKeyboardShown: Bool,
@@ -132,7 +133,7 @@ struct ScreenFullView: View {
         housingRight: CGFloat
     ) -> CGFloat {
         guard railed, !anyKeyboardShown else { return 8 }
-        return max(0, railColumn - housingRight) + 8
+        return railColumn + 8
     }
 
     private var keysBarSpansRightColumn: Bool {
@@ -398,16 +399,21 @@ struct ScreenFullView: View {
         // the picture's bottom under the keys.
         .overlay(alignment: .bottom) {
             VStack(spacing: 0) {
-                if live.locked, live.connected {
-                    ScreenUnlockCard(live: live)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                } else if live.unlockAtComputer, live.connected, live.hasPicture {
-                    ScreenUnlockAtComputerCard(hint: live.unlockHint)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                } else if live.mouseHintShown, live.hasPicture, !shownLaptop {
-                    ScreenMouseHint(live: live)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                Group {
+                    if live.locked, live.connected {
+                        ScreenUnlockCard(live: live)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    } else if live.unlockAtComputer, live.connected, live.hasPicture {
+                        ScreenUnlockAtComputerCard(hint: live.unlockHint)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    } else if live.mouseHintShown, live.hasPicture, !shownLaptop {
+                        ScreenMouseHint(live: live)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
                 }
+                // Measured from the screen's edge while railed: the cards
+                // keep clear of the rail's column, as the keys bar does.
+                .padding(.trailing, railed && !live.anyKeyboardShown ? railColumn : 0)
                 bottomBar
             }
             .ignoresSafeArea(.container, edges: keysBarSpansRightColumn ? .trailing : [])

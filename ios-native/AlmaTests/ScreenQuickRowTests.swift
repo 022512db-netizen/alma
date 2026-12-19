@@ -34,16 +34,17 @@ final class ScreenQuickRowTests: XCTestCase {
         XCTAssertTrue(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: true, anyKeyboardShown: true))
         XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: true, anyKeyboardShown: true, railColumn: 84, housingRight: 84), 8)
 
-        // Folded iPhone Duo: keyboard down brings the rail back; SwiftUI's container
-        // trailing safe area already accounts for the 84 pt column, so padding stays 8 pt.
-        XCTAssertFalse(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: true, anyKeyboardShown: false))
-        XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: true, anyKeyboardShown: false, railColumn: 84, housingRight: 84), 8)
+        // Folded iPhone Duo: keyboard down brings the rail back; the bar is laid
+        // out from the screen's edge, as the rail is, and clears its whole column
+        // (relying on the safe area put it under the rail, Discord: EC).
+        XCTAssertTrue(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: true, anyKeyboardShown: false))
+        XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: true, anyKeyboardShown: false, railColumn: 84, housingRight: 84), 92)
 
         // Open iPhone Duo (no system trailing safe area, 66 pt own rail column):
         // keyboard up spans full width; keyboard down pads past the rail's 66 pt column.
         XCTAssertTrue(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: true, anyKeyboardShown: true))
         XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: true, anyKeyboardShown: true, railColumn: 66, housingRight: 0), 8)
-        XCTAssertFalse(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: true, anyKeyboardShown: false))
+        XCTAssertTrue(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: true, anyKeyboardShown: false))
         XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: true, anyKeyboardShown: false, railColumn: 66, housingRight: 0), 74)
 
         // Non-railed device (regular iPhone landscape with camera cutout on right):
