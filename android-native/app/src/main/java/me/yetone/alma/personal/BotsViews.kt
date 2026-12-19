@@ -270,9 +270,10 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                     ) {
                         BotAvatarCircle(avatar = m.avatar, colorHex = m.color, size = 16.dp, seed = m.slug, speaking = isSpeaking)
                         T("@${m.slug}", IosFont.caption2.copy(fontWeight = if (isSpeaking) FontWeight.SemiBold else FontWeight.Medium), if (isSpeaking) tint else Theme.Text.primary, maxLines = 1)
-                        if (m.role == "lead") {
+                        // A group chat has no roles; old lead rooms keep theirs.
+                        if (room.mode != "group" && m.role == "lead") {
                             T("Lead", sysFont(9, FontWeight.SemiBold), tint, maxLines = 1)
-                        } else if (m.role == "reviewer") {
+                        } else if (room.mode != "group" && m.role == "reviewer") {
                             T("Rev", sysFont(9, FontWeight.SemiBold), Sys.secondaryLabel, maxLines = 1)
                         }
                     }
@@ -513,7 +514,7 @@ private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 T(m.name, IosFont.body, Theme.Text.primary, maxLines = 1)
-                                T("@${m.slug} · ${botRoleLabel(m.role)}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                                T(if (room.mode == "group") "@${m.slug}" else "@${m.slug} · ${botRoleLabel(m.role)}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
                             }
                             if (room.members.size > 1) {
                                 PillButton("Remove", tint = Sys.red, enabled = !busy) {
@@ -537,15 +538,17 @@ private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit
                 }
                 if (available.isNotEmpty()) {
                     IosSection(header = "Add Bot to Room") {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            SegmentedPicker(
-                                listOf("member", "lead", "reviewer"),
-                                role,
-                                { when (it) { "lead" -> "Lead"; "reviewer" -> "Reviewer"; else -> "Member" } },
-                                { role = it },
-                            )
+                        if (room.mode != "group") {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                SegmentedPicker(
+                                    listOf("member", "lead", "reviewer"),
+                                    role,
+                                    { when (it) { "lead" -> "Lead"; "reviewer" -> "Reviewer"; else -> "Member" } },
+                                    { role = it },
+                                )
+                            }
+                            ListSeparator(Modifier.padding(horizontal = 16.dp))
                         }
-                        ListSeparator(Modifier.padding(horizontal = 16.dp))
                         available.forEachIndexed { idx, b ->
                             IosRow(
                                 separator = idx < available.lastIndex,

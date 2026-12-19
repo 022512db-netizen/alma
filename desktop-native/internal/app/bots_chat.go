@@ -102,11 +102,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 					chip.Children(func() {
 						botAvatar(c.Key("av"), p, m.Avatar, m.Color, m.Slug, 16, isSpeaking)
 						label := m.Name
-						if m.Role == "lead" {
-							label += " · " + T("bots.room.roleLead", "Lead")
-						} else if m.Role == "reviewer" {
-							label += " · " + T("bots.room.roleReviewer", "Rev")
-						}
+						label += botRoomRoleSuffix(room.Mode, m.Role)
 						if isSpeaking {
 							label += " ●"
 						}
@@ -528,4 +524,19 @@ func (a *App) botsSidebarDeleteDialog(c *ui.Context, p *theme.Palette) {
 			})
 		}()
 	})
+}
+
+// botRoomRoleSuffix labels a member's role in an old lead/roundtable room. A
+// group chat has no roles, so its members show their names only.
+func botRoomRoleSuffix(mode, role string) string {
+	if mode == "group" {
+		return ""
+	}
+	switch role {
+	case "lead":
+		return " · " + i18n.T("bots.room.roleLead", "Lead")
+	case "reviewer":
+		return " · " + i18n.T("bots.room.roleReviewer", "Rev")
+	}
+	return ""
 }

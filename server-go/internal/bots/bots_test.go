@@ -303,6 +303,7 @@ type fakeHost struct {
 	nextCost     float64
 	smallReply   string
 	smallCalls   int
+	smallPrompt  string
 	generating   bool
 	stops        int
 	hidden       map[string]string
@@ -422,10 +423,11 @@ func (f *fakeHost) HideMessage(_ context.Context, id, reason string) {
 	f.hidden[id] = reason
 	f.mu.Unlock()
 }
-func (f *fakeHost) SmallText(_ context.Context, _, _, _ string) string {
+func (f *fakeHost) SmallText(_ context.Context, _, prompt, _ string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.smallCalls++
+	f.smallPrompt = prompt
 	return f.smallReply
 }
 func (f *fakeHost) CostOf(_ context.Context, _ string, _ map[string]any) float64 {

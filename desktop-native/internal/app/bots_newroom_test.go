@@ -31,6 +31,14 @@ func nrTestBots() []api.BotProfile {
 // nrApp is an app whose sidebar shows three bots, talking to a fake
 // alma-server that records the rooms created; its updates run when the
 // test pumps them.
+// nrRoomMembers is the room as 0.4.2855 stored it: the first member a lead.
+func nrRoomMembers() []map[string]any {
+	return []map[string]any{
+		{"botId": "b-designer", "slug": "designer", "name": "Designer", "role": "lead", "enabled": true},
+		{"botId": "b-pm", "slug": "pm", "name": "Product Manager", "role": "member", "enabled": true},
+	}
+}
+
 func nrApp(t *testing.T) (*App, *ui.Tester, func(cond func() bool), func() []map[string]any) {
 	t.Helper()
 	var mu sync.Mutex
@@ -47,7 +55,7 @@ func nrApp(t *testing.T) (*App, *ui.Tester, func(cond func() bool), func() []map
 			title, _ := body["title"].(string)
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"threadId": "room-1", "title": title, "mode": "group", "maxConsecutiveTurns": 8,
-				"members": []map[string]any{{"botId": "b-designer", "slug": "designer"}, {"botId": "b-pm", "slug": "pm"}},
+				"members": nrRoomMembers(),
 			})
 		case r.URL.Path == "/api/bots":
 			_ = json.NewEncoder(w).Encode(map[string]any{"bots": nrTestBots(), "proposals": []any{}})
@@ -57,7 +65,7 @@ func nrApp(t *testing.T) (*App, *ui.Tester, func(cond func() bool), func() []map
 			mu.Unlock()
 			rooms := []map[string]any{}
 			if n > 0 {
-				rooms = append(rooms, map[string]any{"threadId": "room-1", "title": "Designer & Product Manager", "mode": "group", "members": []any{}})
+				rooms = append(rooms, map[string]any{"threadId": "room-1", "title": "Designer & Product Manager", "mode": "group", "members": nrRoomMembers()})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"rooms": rooms})
 		case r.URL.Path == "/api/threads":
@@ -266,6 +274,14 @@ func TestSidebarNewRoomCreate(t *testing.T) {
 	if len(tt.FindAll("Designer & Product Manager")) == 0 {
 		t.Fatalf("no room row: %v", tt.Texts())
 	}
+	// The header lists the members by name; a group chat shows no roles,
+	// even for a member 0.4.2855 stored as lead.
+	pump(func() bool { return tt.HasText("+ Member") })
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, "· Lead") || strings.Contains(s, "· Member") || strings.Contains(s, "· Rev") {
+			t.Fatalf("role chip %q in a group room", s)
+		}
+	}
 	if dir := os.Getenv("ALMA_SIDEBAR_SHOTS"); dir != "" {
 		tt.SetScale(2)
 		tt.Frame()
@@ -386,6 +402,23 @@ func TestSidebarNewRoomShots(t *testing.T) {
 		}
 		if err := os.WriteFile(filepath.Join(dir, "newroom-"+th+".png"), buf.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// yetone, 2026-12-20: a group room's header showed "Alma · Lead" — a group
+// chat has no roles. Old lead rooms keep their labels.
+func TestBotRoomRoleSuffix(t *testing.T) {
+	for _, c := range []struct{ mode, role, want string }{
+		{"group", "lead", ""},
+		{"group", "reviewer", ""},
+		{"group", "member", ""},
+		{"lead", "lead", " · Lead"},
+		{"roundtable", "reviewer", " · Rev"},
+		{"lead", "member", ""},
+	} {
+		if got := botRoomRoleSuffix(c.mode, c.role); got != c.want {
+			t.Errorf("botRoomRoleSuffix(%q, %q) = %q, want %q", c.mode, c.role, got, c.want)
 		}
 	}
 }

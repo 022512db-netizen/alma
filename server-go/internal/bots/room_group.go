@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/cronops"
 )
@@ -185,6 +186,8 @@ One principle: wake only when this teammate has something real to do now — it 
 
 Do not wake for acknowledgements, thanks, agreement, sign-offs, status chatter, teammates talking to each other with no open work left, or anything another teammate is already doing or has already answered. When the owner (the human) addressed a different teammate by name, do not wake. When unsure and there is open work, wake.
 
+When the owner gave the group a task to do in turns (one by one, in order, each takes a step, a relay, a count), the next step that nobody has posted yet is open work: wake, and say in promptNote which step is next. When every step is posted, do not wake.
+
 Output ONLY JSON: {"actionable": true|false, "reason": "<short>", "promptNote": "<one line telling the teammate what to focus on, or empty>"}`
 
 // roomGate decides whether a woken bot should take a turn, and returns a note
@@ -211,12 +214,15 @@ func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoo
 	if sinceHuman >= roomHardLoopCap {
 		return false, ""
 	}
-	if !o.roomClaimed(ctx, room.ThreadID) && sinceHuman > distinct {
-		return false, ""
-	}
-	for _, l := range unread {
-		if l.Kind == "bot" && len(ExtractMentionedBots(l.Text, []BotProfile{*bot}, l.BotID, 1, false)) > 0 {
-			return true, fmt.Sprintf("%s addressed you by name.", roomLineLabel(l))
+	// Past one lap the room goes quiet, unless a goal is in flight or the
+	// owner set a task in turns that still has steps left (the small model
+	// decides that below, and fails closed).
+	lapped := !o.roomClaimed(ctx, room.ThreadID) && sinceHuman > distinct
+	if !lapped {
+		for _, l := range unread {
+			if l.Kind == "bot" && len(ExtractMentionedBots(l.Text, []BotProfile{*bot}, l.BotID, 1, false)) > 0 {
+				return true, fmt.Sprintf("%s addressed you by name.", roomLineLabel(l))
+			}
 		}
 	}
 
@@ -228,12 +234,18 @@ func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoo
 	}
 	seenUpTo := len(log) - len(unread)
 	earlier := log[:seenUpTo]
-	if len(earlier) > 12 {
+	if h := lastHumanIndex(earlier); h >= 0 && len(earlier)-h > 12 {
+		// Keep the owner's request in view however long the relay runs.
+		earlier = append([]RoomLine{earlier[h]}, earlier[len(earlier)-11:]...)
+	} else if len(earlier) > 12 {
 		earlier = earlier[len(earlier)-12:]
 	}
 	prompt := fmt.Sprintf("Teammate to triage: %s (@%s) — %s\n\nGroup %q members:\n%s\n\nEarlier conversation:\n%s\n\nNew since this teammate last spoke:\n%s",
 		bot.Name, bot.Slug, bot.Description, room.Title, strings.Join(roster, "\n"),
 		orNone(roomLinesText(earlier, 400)), roomLinesText(unread, 800))
+	if lapped {
+		prompt += "\n\nThe teammates have already gone round once since the owner last spoke. Wake only if the owner set a task in turns and a step of it is still not posted; otherwise do not wake."
+	}
 	tctx, cancel := context.WithTimeout(ctx, roomTriageTimeout)
 	defer cancel()
 	t := parseRoomTriage(host.SmallText(tctx, roomTriageSystem, prompt, ""))
@@ -308,8 +320,59 @@ func roomRepeats(log []RoomLine, botID, replyID, text string) string {
 		if dup, _ := cronops.IsNearDuplicateReply(l.Text, text); dup {
 			return l.ID
 		}
+		if roomRestates(l.Text, text) {
+			return l.ID
+		}
 	}
 	return ""
+}
+
+// roomRestates reports whether reply carries a peer's message over: a run of
+// at least roomRestateRun letters shared with it covers most of the shorter
+// of the two, once spaces, punctuation and emoji are gone. "别、逗、你…——这样
+// 对吗？" restates "别 逗 你… 还真按顺序来了".
+func roomRestates(peer, reply string) bool {
+	a, b := roomLetters(peer), roomLetters(reply)
+	short := min(len(a), len(b))
+	if short < roomRestateRun {
+		return false
+	}
+	run := longestCommonRun(a, b)
+	return run >= roomRestateRun && float64(run) >= roomRestateShare*float64(short)
+}
+
+const (
+	roomRestateRun   = 6
+	roomRestateShare = 0.6
+)
+
+func roomLetters(s string) []rune {
+	var out []rune
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func longestCommonRun(a, b []rune) int {
+	a, b = a[:min(len(a), 4000)], b[:min(len(b), 4000)]
+	best := 0
+	prev := make([]int, len(b)+1)
+	cur := make([]int, len(b)+1)
+	for i := 1; i <= len(a); i++ {
+		for j := 1; j <= len(b); j++ {
+			if a[i-1] == b[j-1] {
+				cur[j] = prev[j-1] + 1
+				best = max(best, cur[j])
+			} else {
+				cur[j] = 0
+			}
+		}
+		prev, cur = cur, prev
+	}
+	return best
 }
 
 func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoomSummary, bot *BotProfile, note string) string {
@@ -340,7 +403,8 @@ func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoom
 		"How to behave:",
 		`- Silence is the default. Speak only when you are named or @mentioned, when you are asked something in your specialty, or when your reply moves the work forward. Otherwise reply exactly "(no output)" and nothing else.`,
 		"- When the owner addresses a teammate by name, that teammate answers; the rest stay quiet unless they hold something that teammate does not.",
-		"- Reply from what is actually posted in the chat right now, not from what you expect others to say.",
+		"- Reply from what is actually posted in the chat right now, not from what you expect others to say. Read the newest messages first and carry on from the last one.",
+		`- When the owner gives the group a task to do in turns — one by one, in order, each of you, take turns, a relay, a count, a chain — you are one player, not the whole team. Find the next step that has not been posted yet, post only that one step, and stop. Never do the whole sequence yourself, never redo a step a teammate already posted, and never post the finished result. If every step is posted, reply "(no output)".`,
 		"- Never repeat or restate what a teammate already said. If someone is already doing it, leave it to them; add only what is new.",
 		"- If a teammate who was asked to do something is absent or silent and you can do it, cover for them briefly and say so.",
 		"- Judge whether the work is done by the items that were asked for, not by how many people have replied. When every item is covered, stop.",

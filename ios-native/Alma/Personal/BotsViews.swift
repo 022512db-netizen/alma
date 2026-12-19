@@ -213,7 +213,7 @@ struct BotRoomBannerView: View {
                             Text(member.name)
                                 .font(.caption.weight(isSpeaking ? .semibold : .medium))
                                 .foregroundStyle(isSpeaking ? tint : Theme.Text.primary)
-                            if member.role == "lead" || member.role == "reviewer" {
+                            if room.mode != "group", member.role == "lead" || member.role == "reviewer" {
                                 Text(member.role == "lead" ? LocalizedStringKey("Lead") : LocalizedStringKey("Rev"))
                                     .font(.system(size: 9, weight: .semibold))
                                     .foregroundStyle(Theme.Text.tertiary)
@@ -524,7 +524,7 @@ private struct RoomMembersSheet: View {
                             BotAvatarCircle(avatar: m.avatar, fallback: m.slug, colorHex: m.color, size: 28)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(m.name).font(.body)
-                                Text("@\(m.slug) · \(botRoleLabel(m.role))").font(.caption).foregroundStyle(.secondary)
+                                Text(room.mode == "group" ? "@\(m.slug)" : "@\(m.slug) · \(botRoleLabel(m.role))").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             if room.members.count > 1 {
@@ -537,12 +537,15 @@ private struct RoomMembersSheet: View {
                 }
                 if !available.isEmpty {
                     Section("Add Bot to Room") {
-                        Picker("Role", selection: $role) {
-                            Text("Member").tag("member")
-                            Text("Lead").tag("lead")
-                            Text("Reviewer").tag("reviewer")
+                        // A group chat has no roles; only old lead rooms pick one.
+                        if room.mode != "group" {
+                            Picker("Role", selection: $role) {
+                                Text("Member").tag("member")
+                                Text("Lead").tag("lead")
+                                Text("Reviewer").tag("reviewer")
+                            }
+                            .pickerStyle(.segmented)
                         }
-                        .pickerStyle(.segmented)
                         ForEach(available) { b in
                             Button {
                                 add(b.id)

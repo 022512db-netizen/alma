@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -200,14 +201,17 @@ func TestRoomPassWakesNobodyAndLapStops(t *testing.T) {
 	if n := len(g.started()); n != 4 {
 		t.Fatalf("triage 'no' still woke a bot: %v", g.started())
 	}
-	// …and a 4th bot message is a second lap: nobody wakes, whatever triage says.
-	g.host.mu.Lock()
-	g.host.smallReply = `{"actionable": true}`
-	g.host.mu.Unlock()
+	// …and a 4th bot message is past the lap: the @alma in it no longer
+	// wakes Alma by itself, and triage is told the room has gone round.
 	_, _ = g.orch.OnBotPost(g.ctx, g.room.ThreadID, g.des.ID, "Great, thanks all! @alma", nil)
 	time.Sleep(80 * time.Millisecond)
 	if n := len(g.started()); n != 4 {
 		t.Fatalf("started %d turns past the lap: %v", n, g.started())
+	}
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	if !strings.Contains(g.host.smallPrompt, "gone round once") {
+		t.Fatalf("triage past the lap was not told so:\n%s", g.host.smallPrompt)
 	}
 }
 
@@ -247,13 +251,17 @@ func TestRoomGateRules(t *testing.T) {
 	if g.host.smallCalls != before {
 		t.Fatal("mention should not need triage")
 	}
-	g.host.smallReply = `{"actionable": true}`
+	g.host.smallReply = `{"actionable": false}`
 	g.host.mu.Unlock()
-	// A lap (more bot messages than bots since the human) silences even a mention.
+	// Past a lap (more bot messages than bots since the human) a mention no
+	// longer wakes by itself: only triage can, for a task in turns.
 	lap := []RoomLine{human, mine, desLine("d1", "one"), desLine("d2", "two"), desLine("d3", "@alma three")}
 	if ok, _ := gate(lap); ok {
 		t.Fatal("woke past a lap")
 	}
+	g.host.mu.Lock()
+	g.host.smallReply = `{"actionable": true}`
+	g.host.mu.Unlock()
 	// Hard cap holds even with goal work in flight.
 	var long []RoomLine
 	long = append(long, human, mine)
@@ -362,5 +370,123 @@ func TestRoomWithoutModelReportsError(t *testing.T) {
 	defer h.mu.Unlock()
 	if !containsStr(h.broadcasts, "thread_generating") || !containsStr(h.broadcasts, "generation_error") {
 		t.Fatalf("broadcasts = %v, want thread_generating and generation_error", h.broadcasts)
+	}
+}
+
+// yetone's relay (room "all", 2026-12-20): "挨个说出：别逗你爻光姐笑了 这句话的每
+// 一个字，要求必须按照顺序一个个说出来". Each bot posts the next character
+// and the turns go round the room past the first lap until it is done.
+func TestRoomRelayGoesRoundPastTheLap(t *testing.T) {
+	g := newGroupFixture(t)
+	task := "大家好啊，给你们一个任务，挨个说出：别逗你爻光姐笑了 这句话的每一个字，要求必须按照顺序一个个说出来。"
+	g.host.human(task)
+	_ = g.orch.OnUserMessage(g.ctx, g.room.ThreadID, task)
+	g.host.mu.Lock()
+	g.host.smallReply = `{"actionable": true, "reason": "relay", "promptNote": "next character"}`
+	g.host.mu.Unlock()
+
+	chars := []string{"别", "逗", "你", "爻", "光"}
+	var order []string
+	for i, ch := range chars {
+		turns := g.waitTurns(t, i+1)
+		bot := turns[i]
+		order = append(order, bot)
+		g.host.mu.Lock()
+		eph := g.host.startedTurns[i].EphemeralContext
+		g.host.mu.Unlock()
+		if !strings.Contains(eph, "you are one player") {
+			t.Fatalf("turn %d prompt has no relay rule:\n%s", i, eph)
+		}
+		id := fmt.Sprintf("c%d", i)
+		g.host.say(id, bot, "x", ch)
+		g.complete(id)
+	}
+	g.waitTurns(t, len(chars)+1)
+	// Round robin: nobody twice in a row, every member takes part, and the
+	// 4th and 5th steps (past one lap of three bots) still happen.
+	for i := 1; i < len(order); i++ {
+		if order[i] == order[i-1] {
+			t.Fatalf("same bot twice in a row: %v", order)
+		}
+	}
+	if order[3] != order[0] || order[4] != order[1] {
+		t.Fatalf("relay order = %v, want it to go round", order)
+	}
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	if !strings.Contains(g.host.smallPrompt, task) {
+		t.Fatalf("triage lost the owner's task:\n%s", g.host.smallPrompt)
+	}
+	for _, id := range []string{"c0", "c1", "c2", "c3", "c4"} {
+		if r := g.host.hidden[id]; r != "" {
+			t.Fatalf("relay step %s hidden as %q", id, r)
+		}
+	}
+}
+
+func TestRoomRestates(t *testing.T) {
+	alma := "别 逗 你 爻 光 姐 笑 了\n\n还真按顺序来了 😄"
+	for _, c := range []struct {
+		peer, reply string
+		want        bool
+	}{
+		{alma, "别、逗、你、爻、光、姐、笑、了——这样对吗？😄", true},
+		{alma, "逗", false},
+		{"别", "逗", false},
+		{"We should ship the waitlist page first, then the teaser.", "Agreed on the waitlist. I'd add a referral bonus so people share it.", false},
+		{"Tagline: Ship calm software.", "How about: Ship calm software, sleep well.", true},
+	} {
+		if got := roomRestates(c.peer, c.reply); got != c.want {
+			t.Errorf("roomRestates(%q, %q) = %v, want %v", c.peer, c.reply, got, c.want)
+		}
+	}
+}
+
+// The live case: Designer's whole-sentence reply after Alma's is dropped.
+func TestRoomRepeatsDropsRestatedRelay(t *testing.T) {
+	log := []RoomLine{
+		{ID: "h", Kind: "human", Text: "挨个说出：别逗你爻光姐笑了"},
+		{ID: "a", Kind: "bot", BotID: "alma", Text: "别 逗 你 爻 光 姐 笑 了\n\n还真按顺序来了 😄"},
+		{ID: "d", Kind: "bot", BotID: "designer", Text: "别、逗、你、爻、光、姐、笑、了——这样对吗？😄"},
+	}
+	if got := roomRepeats(log, "designer", "d", log[2].Text); got != "a" {
+		t.Fatalf("roomRepeats = %q, want a", got)
+	}
+}
+
+// A group chat has no lead, in new rooms and in ones 0.4.2855 made.
+func TestGroupRoomHasNoLead(t *testing.T) {
+	g := newGroupFixture(t)
+	if g.room.LeadBotID != nil {
+		t.Fatalf("lead = %v, want none", *g.room.LeadBotID)
+	}
+	for _, m := range g.room.Members {
+		if m.Role != "member" {
+			t.Fatalf("%s role = %q, want member", m.Slug, m.Role)
+		}
+	}
+	// Asking for a lead in a group room still makes a member.
+	room, err := g.orch.AddMember(g.ctx, g.room.ThreadID, g.des.ID, "lead")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if room.LeadBotID != nil {
+		t.Fatalf("AddMember lead set lead_bot_id %v", *room.LeadBotID)
+	}
+	// A room saved with a lead by 0.4.2855 loses it on the next start.
+	db, _ := g.orch.Registry.db(g.ctx)
+	_, _ = db.Exec(`UPDATE bot_rooms SET lead_bot_id = ? WHERE thread_id = ?`, DefaultBotID, g.room.ThreadID)
+	_, _ = db.Exec(`UPDATE bot_room_members SET role = 'lead' WHERE room_thread_id = ? AND bot_id = ?`, g.room.ThreadID, DefaultBotID)
+	if err := EnsureTables(g.ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	room, _ = g.orch.GetRoom(g.ctx, g.room.ThreadID)
+	if room.LeadBotID != nil {
+		t.Fatal("migration kept the lead")
+	}
+	for _, m := range room.Members {
+		if m.Role == "lead" {
+			t.Fatalf("migration kept %s as lead", m.Slug)
+		}
 	}
 }

@@ -76,6 +76,14 @@ func TestDeleteBotRoute(t *testing.T) {
 	if room.ThreadID == "" {
 		t.Fatalf("no room threadId in %s", rec.Body.String())
 	}
+	// New rooms are leaderless group chats; this one stands in for a room an
+	// older version made in lead mode.
+	if _, err := db.Exec(`UPDATE bot_rooms SET mode = 'lead', lead_bot_id = ? WHERE thread_id = ?`, created.ID, room.ThreadID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE bot_room_members SET role = 'lead' WHERE room_thread_id = ? AND bot_id = ?`, room.ThreadID, created.ID); err != nil {
+		t.Fatal(err)
+	}
 	if before, _ := orch.GetRoom(ctx, room.ThreadID); before == nil || before.LeadBotID == nil || *before.LeadBotID != created.ID {
 		t.Fatalf("room lead before delete = %+v, want %s", before, created.ID)
 	}

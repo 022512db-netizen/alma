@@ -112,5 +112,14 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
+	// A group chat has no lead. Group rooms made by 0.4.2855 got one anyway.
+	for _, q := range []string{
+		`UPDATE bot_room_members SET role = 'member' WHERE role = 'lead' AND room_thread_id IN (SELECT thread_id FROM bot_rooms WHERE mode = 'group')`,
+		`UPDATE bot_rooms SET lead_bot_id = NULL WHERE mode = 'group' AND lead_bot_id IS NOT NULL`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
 	return nil
 }

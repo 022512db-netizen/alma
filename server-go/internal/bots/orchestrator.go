@@ -418,27 +418,8 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 		resolved = append(resolved, *defBot)
 	}
 
-	var leadBot *BotProfile
-	if in.LeadBotID != "" {
-		if lb, _ := o.Registry.GetBot(ctx, in.LeadBotID); lb != nil {
-			leadBot = lb
-		}
-	}
-	if leadBot == nil {
-		for i := range resolved {
-			if resolved[i].IsDefault {
-				leadBot = &resolved[i]
-				break
-			}
-		}
-	}
-	if leadBot == nil && len(resolved) > 0 {
-		leadBot = &resolved[0]
-	}
-	if leadBot != nil && !seen[leadBot.ID] {
-		seen[leadBot.ID] = true
-		resolved = append([]BotProfile{*leadBot}, resolved...)
-	}
+	// A group chat has no lead: every member is equal, the creator (the
+	// human) is implicit, and a lead sent by an old client is ignored.
 	reviewers := map[string]bool{}
 	for _, ref := range in.ReviewerBotIDs {
 		if rb, _ := o.Registry.GetBot(ctx, ref); rb != nil {
@@ -461,12 +442,20 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 	}
 
 	model := host.DefaultModel(ctx)
-	if leadBot != nil && leadBot.Model != nil && *leadBot.Model != "" {
-		model = *leadBot.Model
+	for _, b := range resolved {
+		if b.Model != nil && *b.Model != "" {
+			model = *b.Model
+			break
+		}
 	}
 	wsID := in.WorkspaceID
-	if wsID == "" && leadBot != nil && leadBot.WorkspaceID != nil {
-		wsID = *leadBot.WorkspaceID
+	for _, b := range resolved {
+		if wsID != "" {
+			break
+		}
+		if b.WorkspaceID != nil {
+			wsID = *b.WorkspaceID
+		}
 	}
 	threadID, err := host.CreateRoomThread(ctx, title, model, wsID)
 	if err != nil {
@@ -474,25 +463,19 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 	}
 
 	now := nowISO()
-	var leadVal any
-	if leadBot != nil {
-		leadVal = leadBot.ID
-	}
 	_, err = db.ExecContext(ctx, `
 		INSERT INTO bot_rooms (
 			thread_id, title, description, mode, lead_bot_id, max_consecutive_turns,
 			budget_usd, spent_usd, paused, pause_reason, active_goal_id, created_at, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, ?, ?)`,
-		threadID, title, desc, mode, leadVal, maxTurns, budgetVal, now, now,
+		threadID, title, desc, mode, nil, maxTurns, budgetVal, now, now,
 	)
 	if err != nil {
 		return nil, err
 	}
 	for _, b := range resolved {
 		role := "member"
-		if leadBot != nil && b.ID == leadBot.ID {
-			role = "lead"
-		} else if reviewers[b.ID] {
+		if reviewers[b.ID] {
 			role = "reviewer"
 		}
 		_, _ = db.ExecContext(ctx, `INSERT INTO bot_room_members (room_thread_id, bot_id, role, joined_at) VALUES (?, ?, ?, ?)`, threadID, b.ID, role, now)
@@ -539,7 +522,7 @@ func (o *Orchestrator) UpdateRoom(ctx context.Context, threadID string, in Updat
 		mode = *in.Mode
 	}
 	leadID := existing.LeadBotID
-	if in.ClearLead {
+	if in.ClearLead || mode == "group" {
 		leadID = nil
 	} else if in.LeadBotID != nil {
 		if *in.LeadBotID == "" {
@@ -641,6 +624,17 @@ func (o *Orchestrator) DeleteRoom(ctx context.Context, threadID string, deleteTh
 	return nil
 }
 
+// roomMode is a room's stored mode, "" when it is not a room.
+func (o *Orchestrator) roomMode(ctx context.Context, threadID string) string {
+	db, err := o.Registry.db(ctx)
+	if err != nil {
+		return ""
+	}
+	var mode string
+	_ = db.QueryRowContext(ctx, `SELECT mode FROM bot_rooms WHERE thread_id = ?`, threadID).Scan(&mode)
+	return mode
+}
+
 // AddMember adds a bot to a room or updates its role.
 func (o *Orchestrator) AddMember(ctx context.Context, threadID, botIDOrSlug, role string) (*BotRoomSummary, error) {
 	db, err := o.Registry.db(ctx)
@@ -658,6 +652,9 @@ func (o *Orchestrator) AddMember(ctx context.Context, threadID, botIDOrSlug, rol
 		return nil, berr(404, fmt.Sprintf("Unknown bot: %s", botIDOrSlug))
 	}
 	if !validRoles[role] {
+		role = "member"
+	}
+	if role == "lead" && o.roomMode(ctx, threadID) == "group" {
 		role = "member"
 	}
 	now := nowISO()
