@@ -1275,18 +1275,9 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             if (notice != null && notice.hasBar && !notice.isRoutineReply && !streaming) {
                 PersonalNoticeBar(notice)
             }
-            if (!streaming) EndResourceCards(message.endResources, if (personal) Modifier.padding(start = 4.dp) else Modifier)
-            if (!streaming) SkillExtractionCard(message, if (personal) Modifier.padding(start = 4.dp) else Modifier)
-            if (!streaming) ReactionChips(message)
-            // When she replied, under the reply, as the desktop shows it at
-            // the end of the message's toolbar. A routine's reply carries its
-            // own. Not in the personal conversation: there, as in a
-            // messenger, one centered stamp opens each run of messages
-            // (PersonalStamp), and a time under every reply stacked up when
-            // she sent several in a row.
-            if (!personal && !streaming && !message.isOptimistic && !(notice?.isRoutineReply ?: false)) {
-                me.yetone.alma.personal.ReplyTimeLabel(message.createdAt, Modifier.offset(y = (-4).dp))
-            }
+            // A long reply the list goes on with in items of its own ends
+            // in the last of them (LongReplyRow).
+            if (!streaming && me.yetone.alma.markdown.LocalLongReplyRows.current == null) LongReplyEnd(message, personal)
             if ((message.metadata.versionCount ?: 1) > 1) {
                 VersionPager(message, locked = generating, modifier = Modifier.offset(x = (-8).dp))
             }
@@ -1338,6 +1329,70 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
         ) { selecting = false }
     }
     DeleteMessageConfirm(message, thread, deleting) { deleting = false }
+}
+
+/**
+ * The cards, reactions and time under a finished reply. A routine's reply
+ * carries its own time. Not in the personal conversation: there, as in a
+ * messenger, one centered stamp opens each run of messages (PersonalStamp),
+ * and a time under every reply stacked up when she sent several in a row.
+ */
+@Composable
+private fun LongReplyEnd(message: ChatMessage, personal: Boolean) {
+    EndResourceCards(message.endResources, if (personal) Modifier.padding(start = 4.dp) else Modifier)
+    SkillExtractionCard(message, if (personal) Modifier.padding(start = 4.dp) else Modifier)
+    ReactionChips(message)
+    val notice = PersonalNotice.from(message.metadata.raw["personal"])
+    if (!personal && !message.isOptimistic && !(notice?.isRoutineReply ?: false)) {
+        me.yetone.alma.personal.ReplyTimeLabel(message.createdAt, Modifier.offset(y = (-4).dp))
+    }
+}
+
+/**
+ * The words a finished reply ends with when they are too long for one row
+ * ([me.yetone.alma.markdown.LongText.rows]): the chat list goes on with
+ * them in items of their own after the reply (Discord: Been). Null when
+ * something comes after them, or for a routine's reply.
+ */
+internal fun longReplyTail(message: ChatMessage, personal: Boolean): String? {
+    if (message.role != MessageRole.Assistant || message.plainText.length * 3 <= me.yetone.alma.markdown.LongText.CAP) return null
+    val notice = PersonalNotice.from(message.metadata.raw["personal"])
+    if (notice?.isRoutineReply == true) return null
+    if (RoutineMade.find(message.parts) != null || HerdrChatMade.find(message.parts).isNotEmpty()) return null
+    var groups = groupedParts(message)
+    if (personal) groups = withoutRepeats(sent(groups, streaming = false))
+    val text = when (val g = groups.lastOrNull()) {
+        is Group.Text -> MessageText.stripToolPlaceholderLines(if (notice == null) g.p.text else PersonalNoticeText.stripRunLink(g.p.text))
+        is Group.Completion -> g.p.completionResult ?: ""
+        else -> return null
+    }
+    return if (me.yetone.alma.markdown.LongText.rows(text) == null) null else text
+}
+
+/** One of a long reply's rows after the reply's own; the last carries the
+ *  reply's end (cards, reactions, time). */
+@Composable
+internal fun LongReplyRow(text: String, message: ChatMessage, last: Boolean, personal: Boolean) {
+    var selecting by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
+    CompositionLocalProvider(LocalMarkdownSelectable provides false) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).contextMenuAnchor(anchor).longPressMenu { menu = true },
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
+                if (personal) me.yetone.alma.personal.PersonalBubble { MarkdownText(text) } else MarkdownText(text)
+            }
+            if (last) LongReplyEnd(message, personal)
+        }
+    }
+    if (menu) {
+        MessageContextMenu(MessageMenu(text) { selecting = true }, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) {
+            MessagePreview(text, user = false)
+        }
+    }
+    if (selecting) SelectTextSheet(text, onQuote = null) { selecting = false }
 }
 
 /**

@@ -528,6 +528,12 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
     // the rest in a sheet (LongText.kt).
     if (!streaming) {
         val head = remember(text) { LongText.head(text) }
+        val first = if (head != null && LocalLongReplyRows.current == text) remember(text) { LongText.rows(text)?.firstOrNull() } else null
+        if (first != null) {
+            // The chat list shows the rest in items after this one.
+            MarkdownText(first)
+            return
+        }
         if (head != null) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MarkdownText(head)

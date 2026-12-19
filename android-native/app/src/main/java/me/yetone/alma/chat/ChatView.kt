@@ -190,6 +190,10 @@ class ScrollMemo {
     var hasFooter = false
     var lastUserIdx = -1
     var holdHeight = 0f
+    /** Each message's item in the list: a long reply's rows after its own
+     *  are items of their own (LongReplyRow), so a message's item is not
+     *  always its index. */
+    var itemOf: IntArray = IntArray(0)
     val bottomIndex: Int get() = ChatListMath.bottomIndex(rowCount, hasFooter)
 }
 
@@ -449,14 +453,36 @@ fun ChatView(
     // (postmortem/364) — never split across a lazy head and an eager tail
     // Column — so sends and turns never migrate rows across containers.
     val rowKeys = remember(messages) { RowKeys.of(messages) }
-    val lastUserIdx = messages.indexOfLast { it.role == MessageRole.User }
+    // A finished reply too long for one row goes on in items of its own
+    // after it, each laid out only on screen; its row ends where the next
+    // begins (Discord: Been). Read once per message object: a stream's
+    // tick changes only the last.
+    val tailMemo = remember(personalChat) { java.util.IdentityHashMap<ChatMessage, String?>() }
+    val longRows = remember(messages, model.isGenerating, personalChat) {
+        val seen = java.util.IdentityHashMap<ChatMessage, String?>()
+        val out = arrayOfNulls<List<String>>(messages.size)
+        messages.forEachIndexed { i, m ->
+            if (model.isGenerating && (i == messages.lastIndex || (m.metadata.versionCount ?: 1) > 1)) return@forEachIndexed
+            val tail = if (tailMemo.containsKey(m)) tailMemo[m] else longReplyTail(m, personalChat)
+            seen[m] = tail
+            if (tail != null) out[i] = me.yetone.alma.markdown.LongText.rows(tail)
+        }
+        tailMemo.clear(); tailMemo.putAll(seen)
+        out
+    }
+    val itemOf = remember(longRows) {
+        var n = 0
+        IntArray(longRows.size) { i -> n.also { n += 1 + ((longRows[i]?.size ?: 1) - 1) } }
+    }
+    val itemCount = if (itemOf.isEmpty()) 0 else itemOf.last() + (longRows.last()?.size ?: 1)
+    val lastUserIdx = messages.indexOfLast { it.role == MessageRole.User }.let { if (it < 0) -1 else itemOf[it] }
     val hasPatTail = !pats?.tail.isNullOrEmpty()
     val hasLiveStep = personalChat && personalTailStep(messages, model.isGenerating) != null
     val hasThinking = !personalChat && model.isGenerating && (model.retryStatus != null || messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })
     val hasError = model.lastError != null
     val hasStoppedSteers = model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating
     val hasFooter = hasPatTail || hasLiveStep || hasThinking || hasError || hasStoppedSteers
-    val bottomIndex = ChatListMath.bottomIndex(messages.size, hasFooter)
+    val bottomIndex = ChatListMath.bottomIndex(itemCount, hasFooter)
 
     val gapPx = with(density) { Theme.Spacing.messageGap.toPx() }
     val eightPx = with(density) { 8.dp.toPx() }
@@ -509,7 +535,8 @@ fun ChatView(
     // still fits under the hold, the pin is the last user message's own top
     // edge; otherwise the end. A reader who has moved the page since the
     // send has picked a place; from then on a follow keeps the end.
-    memo.rowCount = messages.size
+    memo.rowCount = itemCount
+    memo.itemOf = itemOf
     memo.hasFooter = hasFooter
     memo.lastUserIdx = lastUserIdx
     memo.holdHeight = holdHeight
@@ -548,7 +575,7 @@ fun ChatView(
         val req = model.jumpRequest ?: return@LaunchedEffect
         val targetIndex = messages.indexOfFirst { it.id == req.messageId }
         if (targetIndex < 0) return@LaunchedEffect
-        listState.animateScrollToItem(targetIndex, -jumpTopPx)
+        listState.animateScrollToItem(itemOf.getOrElse(targetIndex) { targetIndex }, -jumpTopPx)
         follow = false
         impact = req
         if (req.flash) flash = req
@@ -574,8 +601,9 @@ fun ChatView(
     // rows above it. A reply still being written keeps the end.
     fun landOnAnswer() {
         if (model.isGenerating) return
-        val lastIdx = model.messages.lastIndex
-        val last = model.messages.getOrNull(lastIdx) ?: return
+        val lastMsg = model.messages.lastIndex
+        val last = model.messages.getOrNull(lastMsg) ?: return
+        val lastIdx = memo.itemOf.getOrElse(lastMsg) { lastMsg }
         if (last.role != MessageRole.Assistant || memo.dragging) return
         val startInteraction = memo.interactionGen
         Log.view.info("landing on answer ${short(model.threadId)} message=${short(last.id)}")
@@ -968,7 +996,7 @@ fun ChatView(
                 verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
             ) {
                 val lastIdx = messages.lastIndex
-                items(messages.size, key = { rowKeys[it] }, contentType = { messages[it].role }) { i ->
+                val messageItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int) -> Unit = { i ->
                     val m = messages[i]
                     val isLast = i == lastIdx
                     Box(
@@ -978,8 +1006,27 @@ fun ChatView(
                             .impactFrame(impact?.takeIf { it.messageId == m.id }?.token),
                     ) {
                         val rowGenerating = (isLast || (m.metadata.versionCount ?: 1) > 1) && model.isGenerating
-                        MessageRow(m, isLast, rowGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
+                        androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.markdown.LocalLongReplyRows provides if (longRows.getOrNull(i) != null) tailMemo[m] else null) {
+                            MessageRow(m, isLast, rowGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
+                        }
                     }
+                }
+                // Runs of messages as one interval; a long reply's other
+                // rows as items of their own after it (Discord: Been).
+                var from = 0
+                for (i in messages.indices) {
+                    val more = longRows.getOrNull(i) ?: continue
+                    val start = from
+                    items(i + 1 - start, key = { rowKeys[start + it] }, contentType = { messages[start + it].role }) { messageItem(start + it) }
+                    val m = messages[i]
+                    items(more.size - 1, key = { "${rowKeys[i]}~row${it + 1}" }, contentType = { "longReplyRow" }) { j ->
+                        LongReplyRow(more[j + 1], m, last = j + 1 == more.lastIndex, personal = personalChat)
+                    }
+                    from = i + 1
+                }
+                if (from < messages.size) {
+                    val start = from
+                    items(messages.size - start, key = { rowKeys[start + it] }, contentType = { messages[start + it].role }) { messageItem(start + it) }
                 }
                 if (hasFooter) {
                     item(FOOTER_KEY) {

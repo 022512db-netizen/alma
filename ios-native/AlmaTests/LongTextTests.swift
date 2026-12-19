@@ -97,4 +97,59 @@ final class LongTextTests: XCTestCase {
         let took = try show(LongTextSheet(text: Self.longReply()), "sheet")
         XCTAssertLessThan(took, 3, "laying out the sheet took \(took)s")
     }
+
+    // A long reply goes on in rows of its own in the chat list, each within
+    // the cap, together all of it, every fence closed (Discord: Been).
+    func testRowsKeepTheTextWithinTheCap() throws {
+        XCTAssertNil(LongText.rows("short"))
+        var parts: [String] = []
+        for i in 0..<80 {
+            parts.append("## 第 \(i) 节\n\n" + String(repeating: "正文内容。", count: 60))
+            if i % 20 == 3 {
+                parts.append("```go\n" + Array(repeating: "fmt.Println(\"x\")", count: 900).joined(separator: "\n") + "\n```")
+            }
+        }
+        let text = parts.joined(separator: "\n\n")
+        let rows = try XCTUnwrap(LongText.rows(text))
+        XCTAssertGreaterThan(rows.count, 2)
+        for r in rows {
+            XCTAssertLessThanOrEqual(r.utf8.count, LongText.cap)
+            XCTAssertEqual(r.components(separatedBy: "```").count % 2, 1, "an open fence")
+        }
+        let strip = { (s: String) in s.replacingOccurrences(of: "```go", with: "").replacingOccurrences(of: "```", with: "").filter { !$0.isWhitespace } }
+        XCTAssertEqual(strip(rows.joined(separator: "\n\n")), strip(text))
+        // The first row starts the reply (a fence it cuts is closed after).
+        XCTAssertTrue(text.hasPrefix(String(rows[0].prefix(2_000))))
+    }
+
+    private static func reply(_ parts: String) -> ChatMessage {
+        ChatMessage(.parse(#"{"id":"m1","threadId":"t1","message":{"role":"assistant","parts":\#(parts)}}"#)!)!
+    }
+
+    private static func json(_ s: String) -> String {
+        String(data: try! JSONEncoder().encode(s), encoding: .utf8)!
+    }
+
+    // The words a finished reply ends with: the list goes on with them; not
+    // when a tool call comes after them, nor for a short reply.
+    func testLongTailIsTheReplysLastWords() {
+        let long = Array(repeating: String(repeating: "很长的回复。", count: 50), count: 60).joined(separator: "\n\n")
+        let tool = #"{"type":"tool-Read","toolCallId":"c1","state":"output-available","input":{"file_path":"a"}}"#
+        let ends = Self.reply("[\(tool),{\"type\":\"text\",\"text\":\(Self.json(long)),\"state\":\"done\"}]")
+        XCTAssertEqual(MessageRow.longTail(ends, personal: false), long)
+        let then = Self.reply("[{\"type\":\"text\",\"text\":\(Self.json(long)),\"state\":\"done\"},\(tool)]")
+        XCTAssertNil(MessageRow.longTail(then, personal: false))
+        let short = Self.reply(#"[{"type":"text","text":"hi","state":"done"}]"#)
+        XCTAssertNil(MessageRow.longTail(short, personal: false))
+    }
+
+    // Its row shows only the first of them when the list goes on with it.
+    @MainActor
+    func testTheReplysRowShowsItsFirstRow() throws {
+        let text = Self.longReply()
+        let rows = try XCTUnwrap(LongText.rows(text))
+        let took = try show(MarkdownText(text: text).environment(\.longReplyRows, text), "first row")
+        XCTAssertLessThan(took, 3, "laying out the first row took \(took)s")
+        XCTAssertLessThanOrEqual(rows[0].utf8.count, LongText.cap)
+    }
 }

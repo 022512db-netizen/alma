@@ -585,6 +585,7 @@ struct MarkdownText: View, Equatable {
     /// How many characters at the end of the block being written are still
     /// fading in (RevealMarkdown); none is plain.
     var tail: Double = 0
+    @Environment(\.longReplyRows) private var continued
 
     // The text size comes in by the environment, which redraws it anyway.
     nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.streaming == b.streaming && a.tail == b.tail }
@@ -593,9 +594,14 @@ struct MarkdownText: View, Equatable {
         // A reply of tens of thousands of characters shows its head here and
         // the rest in a sheet (LongText.swift).
         if !streaming, let head = LongText.head(text) {
+            if continued == text, let first = LongText.rows(text)?.first {
+                // The chat list shows the rest in rows after this one.
+                MarkdownText(text: first)
+            } else {
             VStack(alignment: .leading, spacing: 10) {
                 MarkdownText(text: head)
                 LongTextNote(full: text, shown: head)
+            }
             }
         } else {
             blocksView

@@ -18,6 +18,9 @@ enum ChatListSection: Hashable, Sendable {
 enum ChatListItem: Hashable, Sendable {
     case loadEarlier
     case message(String) // KeyedMessage.id (`sendKey`)
+    /// A row of a long reply after the reply's own (LongText.rows): the
+    /// reply's sendKey and the row's index, from 1.
+    case more(String, Int)
     case personalPatTail
     case thinking
     case error
@@ -56,6 +59,9 @@ struct ChatRowPayload: Equatable {
     let citeMark: CiteMark?
     let personalChat: Bool
     let holdSettledActivity: Bool
+    /// The words this reply ends with when the list goes on with them in
+    /// rows of their own (LongText.rows).
+    let longTail: String?
 }
 
 @MainActor
@@ -116,6 +122,7 @@ private struct ChatMessageCellHost: View {
         .environment(\.herdrComputer, env.herdrComputer)
         .environment(\.citeJumper, env.citeJumper)
         .environment(\.holdSettledActivity, env.holdSettledActivity)
+        .environment(\.longReplyRows, payload.longTail)
         .environment(env.app)
         .environment(env.model)
         .environment(env.model.workspace)
@@ -282,6 +289,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var recoveryRepeats: Set<String> = []
     private var compactions = CompactionInline.Placement()
     private var steerStates: [String: SteeringDeliveryState] = [:]
+    /// Finished replies too long for one row, by sendKey: the words they
+    /// end with, which the list goes on with in rows of their own.
+    private var longTails: [String: String] = [:]
 
     // Callbacks & external collaborators
     private var onLoadEarlier: (() -> Void)?
@@ -529,10 +539,15 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         let chromeReg = UICollectionView.CellRegistration<UICollectionViewCell, ChatListItem> { [weak self] cell, _, item in
             self?.configureChromeCell(cell, item: item)
         }
+        let moreReg = UICollectionView.CellRegistration<UICollectionViewCell, ChatListItem> { [weak self] cell, _, item in
+            self?.configureMoreCell(cell, item: item)
+        }
         dataSource = UICollectionViewDiffableDataSource<ChatListSection, ChatListItem>(collectionView: collectionView) { cv, indexPath, item in
             switch item {
             case .message(let sendKey):
                 return cv.dequeueConfiguredReusableCell(using: messageReg, for: indexPath, item: sendKey)
+            case .more:
+                return cv.dequeueConfiguredReusableCell(using: moreReg, for: indexPath, item: item)
             default:
                 return cv.dequeueConfiguredReusableCell(using: chromeReg, for: indexPath, item: item)
             }
@@ -589,6 +604,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             compactions = CompactionInline.place(messages)
             steerStates = SteeringDeliveryState.states(in: messages, generating: generating)
             lastNonStreamingMutationTick = nonStreamingMutationTick
+            refreshLongTails(generating: generating, personalChat: personalChat)
         } else if !messages.isEmpty {
             // Streaming delta or in-place update: keep sendKeys, update only changed messages.
             let lastIdx = messages.count - 1
@@ -608,6 +624,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                     for i in rows.indices where rows[i].message != messages[i] {
                         rows[i] = KeyedMessage(id: rows[i].id, message: messages[i])
                     }
+                    refreshLongTails(generating: generating, personalChat: personalChat)
                 }
             }
             if !personalChat, generating, messages[lastIdx].role == .assistant {
@@ -618,6 +635,18 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                     let userId = messages[userIdx].id
                     folds[userId] = updated[userId]
                 }
+            }
+        }
+    }
+
+    private func refreshLongTails(generating: Bool, personalChat: Bool) {
+        longTails.removeAll(keepingCapacity: true)
+        let lastId = rows.last?.message.id
+        for r in rows where r.message.role == .assistant && r.message.plainText.utf8.count > LongText.cap {
+            // The reply being written shows whole as it comes.
+            if generating, r.message.id == lastId { continue }
+            if let tail = MessageRow.longTail(r.message, personal: personalChat) {
+                longTails[r.id] = tail
             }
         }
     }
@@ -637,6 +666,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         }
         for r in rows {
             out.append(.message(r.id))
+            if let tail = longTails[r.id], let more = LongText.rows(tail) {
+                for i in 1..<more.count { out.append(.more(r.id, i)) }
+            }
         }
         if pats.tail.count > 0 {
             out.append(.personalPatTail)
@@ -675,7 +707,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             impactToken: highlights.impactRow == m.id ? highlights.impactToken : 0,
             citeMark: highlights.markedRow == m.id ? highlights.citeMark : nil,
             personalChat: env?.personalChat ?? false,
-            holdSettledActivity: env?.holdSettledActivity ?? false
+            holdSettledActivity: env?.holdSettledActivity ?? false,
+            longTail: longTails[sendKey]
         )
     }
 
@@ -885,6 +918,37 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         .margins(.all, 0)
     }
 
+    /// A row of a long reply after the reply's own (LongText.rows).
+    private func configureMoreCell(_ cell: UICollectionViewCell, item: ChatListItem) {
+        guard let env, case .more(let sendKey, let i) = item,
+              let tail = longTails[sendKey], let more = LongText.rows(tail), i < more.count,
+              let idx = sendKeyToIndex[sendKey], idx < rows.count else { return }
+        let row = LongReplyRow(text: more[i], message: rows[idx].message, last: i == more.count - 1, personal: env.personalChat)
+        if let shown = moreCells.object(forKey: cell), shown.row == row, cell.contentConfiguration != nil { return }
+        moreCells.setObject(MoreCell(row), forKey: cell)
+        cell.backgroundConfiguration = .clear()
+        cell.contentConfiguration = UIHostingConfiguration {
+            row
+                .equatable()
+                .environment(\.personalChat, env.personalChat)
+                .environment(\.openOnComputer, env.openOnComputer)
+                .environment(\.herdrComputer, env.herdrComputer)
+                .environment(env.app)
+                .environment(env.model)
+                .environment(env.model.workspace)
+                .environment(env.lightbox)
+                .hoverEffectDisabled()
+        }
+        .margins(.all, 0)
+    }
+
+    private final class MoreCell {
+        let row: LongReplyRow
+        init(_ row: LongReplyRow) { self.row = row }
+    }
+
+    private let moreCells = NSMapTable<UICollectionViewCell, MoreCell>.weakToStrongObjects()
+
     private func configureChromeCell(_ cell: UICollectionViewCell, item: ChatListItem) {
         guard let env else { return }
         let key = ObjectIdentifier(cell)
@@ -934,7 +998,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                         send: { Task { await env.model.regenerateFromEnd() } },
                         dismiss: { env.model.dismissStoppedSteerNotice() }
                     )
-                case .message:
+                case .message, .more:
                     EmptyView()
                 }
             }
@@ -953,6 +1017,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             switch item {
             case .message(let sendKey):
                 configureMessageCell(cell, sendKey: sendKey)
+            case .more:
+                configureMoreCell(cell, item: item)
             default:
                 configureChromeCell(cell, item: item)
             }

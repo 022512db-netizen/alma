@@ -81,10 +81,13 @@ enum LongText {
                 continue
             }
             if cur.utf8.count >= 2 * max { flush() }
+            // A line cut at characters stays one line: its parts join
+            // without a break, and only a piece's edge falls inside it.
             for part in split(line, max: max) {
                 if cur.utf8.count + part.utf8.count > 3 * max { flush() }
-                cur += part + "\n"
+                cur += part
             }
+            cur += "\n"
         }
         if let f = fence, !cur.isEmpty { cur += f + "\n" }
         flush()
@@ -112,6 +115,41 @@ enum LongText {
         if !rest.isEmpty { parts.append(rest) }
         return parts
     }
+
+    /// A long reply in the chat list, cut into rows of at most about `cap`
+    /// bytes at paragraph ends (fences closed and reopened, as `pieces`):
+    /// the first stays in the reply's own row and each of the rest is a row
+    /// of its own after it, so the list lays out only those on screen.
+    /// Nil when it fits in one (Discord: Been).
+    static func rows(_ text: String, cap: Int = cap) -> [String]? {
+        guard text.utf8.count > cap else { return nil }
+        let key = "\(cap):\(text)" as NSString
+        if let hit = rowCache.object(forKey: key) { return hit.rows }
+        var out: [String] = []
+        var cur = ""
+        for p in pieces(text) {
+            if !cur.isEmpty, cur.utf8.count + p.utf8.count + 2 > cap {
+                out.append(cur)
+                cur = ""
+            }
+            cur += cur.isEmpty ? p : "\n\n" + p
+        }
+        if !cur.isEmpty { out.append(cur) }
+        let rows = out.count > 1 ? out : nil
+        rowCache.setObject(Rows(rows), forKey: key)
+        return rows
+    }
+
+    private final class Rows {
+        let rows: [String]?
+        init(_ rows: [String]?) { self.rows = rows }
+    }
+
+    nonisolated(unsafe) private static let rowCache: NSCache<NSString, Rows> = {
+        let c = NSCache<NSString, Rows>()
+        c.countLimit = 16
+        return c
+    }()
 
     static func size(_ s: String) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(s.utf8.count), countStyle: .file)
@@ -180,6 +218,71 @@ struct LongTextSheet: View {
                     }
                 }
             }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The words of the reply whose rest the chat list shows in rows after
+    /// it (LongText.rows): its MarkdownText shows only the first row.
+    @Entry var longReplyRows: String? = nil
+}
+
+/// One row of a long reply after the reply's own (LongText.rows); the last
+/// ends with what ends a reply: its cards, reactions and time.
+struct LongReplyRow: View, Equatable {
+    let text: String
+    let message: ChatMessage
+    let last: Bool
+    let personal: Bool
+    @State private var selecting = false
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.text == b.text && a.last == b.last && a.personal == b.personal && (!a.last || a.message == b.message)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SwiftUI.Group {
+                if personal {
+                    MarkdownText(text: text)
+                        .modifier(PersonalBubble())
+                } else {
+                    MarkdownText(text: text)
+                }
+            }
+            .environment(\.liveTranslatable, true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contextMenu {
+                MessageMenu(text: text) { selecting = true }
+            } preview: {
+                MessagePreview(text: text, user: false)
+            }
+            if last {
+                LongReplyEnd(message: message, personal: personal)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: text, onQuote: nil) }
+    }
+}
+
+/// What ends a reply, under its last row: in the reply's own row when it is
+/// one row, after its rest when the list cuts it into several.
+struct LongReplyEnd: View {
+    let message: ChatMessage
+    let personal: Bool
+
+    var body: some View {
+        EndResourceCards(resources: message.endResources)
+            .padding(.leading, personal ? 4 : 0)
+        SkillExtractionCard(message: message)
+            .padding(.leading, personal ? 4 : 0)
+        ReactionChips(message: message, alignment: .leading)
+        if !personal, !message.isOptimistic, !(PersonalNotice(message.metadata.raw["personal"])?.isRoutineReply ?? false) {
+            ReplyTime(date: message.createdAt)
+                .padding(.top, -4)
         }
     }
 }

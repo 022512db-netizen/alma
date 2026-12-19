@@ -1028,6 +1028,7 @@ private struct AssistantRow: View {
     private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
     private var botAuthor: BotAuthorMeta? { BotAuthorMeta(message.metadata.raw["botAuthor"]) }
     @Environment(\.personalChat) private var personal
+    @Environment(\.longReplyRows) private var continued
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1079,22 +1080,19 @@ private struct AssistantRow: View {
                     thread?.beginReply(message, text: strippedReplyText)
                 }
             }
-            if !streaming {
-                EndResourceCards(resources: message.endResources)
-                    .padding(.leading, personal ? 4 : 0)
-                SkillExtractionCard(message: message)
-                    .padding(.leading, personal ? 4 : 0)
-            }
-            ReactionChips(message: message, alignment: .leading)
             // When she replied, under the reply, as the desktop shows it at
             // the end of the message's toolbar. A routine's reply carries
             // its own time. Not in the personal conversation: there, as in a
             // messenger, one centered stamp opens each run of messages
             // (PersonalStamp), and a time under every reply stacked up when
-            // she sent several in a row.
-            if !personal, !streaming, !message.isOptimistic, !(notice?.isRoutineReply ?? false) {
-                ReplyTime(date: message.createdAt)
-                    .padding(.top, -4)
+            // she sent several in a row. A long reply the list goes on with
+            // in rows of its own ends under the last of them (LongReplyRow).
+            if continued == nil {
+                if streaming {
+                    ReactionChips(message: message, alignment: .leading)
+                } else {
+                    LongReplyEnd(message: message, personal: personal)
+                }
             }
         }
         .animation(VoiceCapsule.arrival, value: message.metadata.voice?.url)
@@ -1473,6 +1471,30 @@ private struct AssistantRow: View {
     /// Adjacent reasoning parts fold into one row; adjacent tools into one stack.
     private func groupedParts() -> [Group] { Self.groupedParts(message.parts) }
 
+    /// The words a finished reply ends with, as its row shows them, when
+    /// they are too long for one row (LongText.rows): the chat list shows
+    /// the first row in the reply's own and the rest after it, as replies
+    /// of their own (Discord: Been). Nil for anything else, or when more
+    /// than words (a card, a picture) comes after them.
+    static func longTail(_ message: ChatMessage, personal: Bool) -> String? {
+        guard message.role == .assistant, message.plainText.utf8.count > LongText.cap else { return nil }
+        let notice = PersonalNotice(message.metadata.raw["personal"])
+        if notice?.isRoutineReply ?? false { return nil }
+        if RoutineMade.find(in: message.parts) != nil || !HerdrChatMade.find(in: message.parts).isEmpty { return nil }
+        var groups = groupedParts(message.parts)
+        if personal { groups = withoutRepeats(sent(groups, streaming: false)) }
+        let text: String
+        switch groups.last {
+        case .text(let p):
+            text = MessageText.stripToolPlaceholderLines(notice == nil ? p.text : PersonalNoticeBar.stripRunLink(p.text))
+        case .completion(let p):
+            text = p.completionResult ?? ""
+        default:
+            return nil
+        }
+        return LongText.rows(text) == nil ? nil : text
+    }
+
     private static func crosses(_ a: Int?, _ b: Int?, _ cut: Int?) -> Bool {
         guard let cut, let a, let b else { return false }
         return a < cut && b >= cut
@@ -1508,6 +1530,11 @@ private struct AssistantRow: View {
 }
 
 extension MessageRow {
+    /// AssistantRow.longTail, for the chat list.
+    static func longTail(_ message: ChatMessage, personal: Bool) -> String? {
+        AssistantRow.longTail(message, personal: personal)
+    }
+
     static func activitySegments(of message: ChatMessage) -> [[Part]] {
         let cut = CompactionInline.cut(message)
         return AssistantRow.foldedActivity(AssistantRow.groupedParts(message.parts, cut: cut), cut: cut).compactMap { g in
