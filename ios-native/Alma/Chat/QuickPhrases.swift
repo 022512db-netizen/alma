@@ -1,10 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Short replies sent with one gesture: hold Send, slide up to a phrase,
-/// let go and it goes out (Discord: Alex). Kept on this phone, one per line.
+/// Short replies picked with one gesture: hold Send, slide up to a phrase,
+/// let go and it fills the message, which Send then sends (X: @iamforu_);
+/// with Send Right Away on it goes out at once (Discord: Alex). Kept on
+/// this phone, one per line.
 enum QuickPhrases {
     static let key = "composer.quickPhrases"
+    /// On: a picked phrase is sent at once rather than put in the field.
+    static let sendsKey = "composer.quickPhrases.sends"
     /// More than this and the arc outgrows a phone's height.
     static let limit = 8
 
@@ -57,8 +61,8 @@ enum QuickPhrases {
 
 /// Send, which a hold turns into the quick-phrase arc. A tap is Send; held,
 /// the phrases rise from the button along the thumb's arc; sliding up picks
-/// one (two rows per row moved), letting go sends it, and letting go back
-/// at the button sends nothing.
+/// one (two rows per row moved), letting go hands it to `onPhrase`, and
+/// letting go back at the button picks nothing.
 struct PhraseSendButton<Label: View>: View {
     var phrases: [String]
     var onTap: () -> Void
@@ -226,6 +230,7 @@ private struct PhraseChip: View {
 /// Settings → Advanced → Quick Phrases: the list the hold on Send offers.
 struct QuickPhrasesEditor: View {
     @AppStorage(QuickPhrases.key) private var raw: String?
+    @AppStorage(QuickPhrases.sendsKey) private var sends = false
     @State private var phrases: [String] = []
     @State private var draft = ""
     @FocusState private var adding: Bool
@@ -246,7 +251,12 @@ struct QuickPhrasesEditor: View {
                         .onSubmit(add)
                 }
             } footer: {
-                Text("Hold Send, slide up to a phrase and let go to send it.")
+                Text(sends ? "Hold Send, slide up to a phrase and let go to send it."
+                           : "Hold Send, slide up to a phrase and let go to put it in the message.")
+            }
+            Section {
+                Toggle("Send Right Away", isOn: $sends)
+                    .toggleStyle(.almaSwitch)
             }
             if raw != nil {
                 Section {

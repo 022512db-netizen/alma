@@ -1145,13 +1145,17 @@ struct ComposerView: View {
         setText(plain)
     }
 
-    /// A quick phrase picked off Send's hold: it goes out as if typed and
-    /// sent (into a running reply, it steers it, like any send then).
+    /// A quick phrase picked off Send's hold fills the message, to be read
+    /// over or added to and sent with Send (X: @iamforu_: picking one sent
+    /// it at once). With Send Right Away on it goes out as if typed and sent
+    /// (into a running reply, it steers it, like any send then).
     private func sendPhrase(_ phrase: String) {
         guard !canSend, model.editing == nil else { return }
         setText(phrase)
         tokens = []
-        primaryAction()
+        // Read here, not kept as @AppStorage: one Bool fewer to redraw the
+        // composer on, and a "YES" from the arguments reads as on.
+        if UserDefaults.standard.bool(forKey: QuickPhrases.sendsKey) { primaryAction() } else { requestFocus() }
     }
 
     /// Text put into the field by code rather than typed. The field's typing

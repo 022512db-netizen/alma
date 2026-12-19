@@ -1,12 +1,17 @@
 import XCTest
 
-/// Hold Send, slide up to a quick phrase, let go: it is sent (Discord:
-/// Alex). The + sits left of the field and Send stays in the bar while the
-/// field is empty. PNGs go to DESIGN_SHOTS_DIR when it is set.
+/// Hold Send, slide up to a quick phrase, let go: it fills the message, to
+/// be sent with Send (X: @iamforu_); with Send Right Away on it is sent
+/// (Discord: Alex). The + sits left of the field and Send stays in the bar
+/// while the field is empty. PNGs go to DESIGN_SHOTS_DIR when it is set.
 final class QuickPhrasesUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
         guard let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
@@ -23,19 +28,45 @@ final class QuickPhrasesUITests: XCTestCase {
 
     func testHoldSendSlidesToAPhrase() {
         let app = launch()
+        pickThirdPhrase(app)
+        let field = app.descendants(matching: .any).matching(identifier: "composerField").firstMatch
+        let until = Date().addingTimeInterval(10)
+        while !((field.value as? String) ?? "").contains("提交并推送"), Date() < until { usleep(200_000) }
+        XCTAssertTrue(((field.value as? String) ?? "").contains("提交并推送"), "the picked phrase fills the message")
+        XCTAssertFalse(app.staticTexts["提交并推送"].firstMatch.exists, "the picked phrase fills the message, it is not sent")
+        shot("phrases-filled")
+        // Send it: the field's words are kept as the chat's draft, and a
+        // draft left behind fills the next launch's field, where a hold on
+        // Send offers no phrases.
+        app.descendants(matching: .any).matching(identifier: "composerSend").firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["提交并推送"].firstMatch.waitForExistence(timeout: 10), "Send sends the filled phrase")
+    }
+
+    func testSendRightAwaySendsThePhrase() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-composer.quickPhrases.sends", "YES"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "design", "ALMA_DEV_DESIGN_IDLE": "1", "ALMA_DEV_DESIGN_TURN": "1",
+                                 "ALMA_DEV_NO_SAFE_MODE": "1"]
+        app.launch()
+        pickThirdPhrase(app)
+        XCTAssertTrue(app.staticTexts["提交并推送"].firstMatch.waitForExistence(timeout: 10), "the picked phrase was sent")
+        shot("phrases-sent")
+    }
+
+    private func pickThirdPhrase(_ app: XCUIApplication) {
         let send = app.descendants(matching: .any).matching(identifier: "composerSend").firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 30), "Send is in the bar with an empty field")
         let attach = app.buttons.matching(NSPredicate(format: "label IN {'Attach', '附件'}")).firstMatch
         XCTAssertTrue(attach.exists)
         let field = app.descendants(matching: .any).matching(identifier: "composerField").firstMatch
-        XCTAssertLessThan(attach.frame.midX, field.frame.minX, "+ sits left of the field")
+        // Left of the field, or since the tools row (a356a1cab) under it.
+        XCTAssertTrue(attach.frame.midX < field.frame.minX || attach.frame.midY > field.frame.maxY,
+                      "+ sits clear of the field: \(attach.frame) vs \(field.frame)")
         sleep(1)
         shot("phrases-bar")
         // Up 70pt: past the dead zone, two rows per row moved → the third phrase.
         let start = send.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.7, thenDragTo: start.withOffset(CGVector(dx: -6, dy: -70)))
-        XCTAssertTrue(app.staticTexts["提交并推送"].firstMatch.waitForExistence(timeout: 10), "the picked phrase was sent")
-        shot("phrases-sent")
     }
 
     func testArcShot() throws {
