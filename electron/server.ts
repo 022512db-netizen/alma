@@ -830,6 +830,7 @@ import { RelevantHandoff, relevantForGo } from './services/relevantHandoff';
 import { probeFocusedWindow, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
+import { setIsolatedThreadLookup } from './plugins/isolation';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { executeStatusBarCommand, setStatusBarCommandExecutor, statusBarManager } from './plugins/statusBarManager';
 import {
@@ -36573,10 +36574,18 @@ ${memoryList}`;
             }
         );
 
+        // An isolated (blind-review) thread is not a plugin's to hear or read:
+        // its conversation hooks are withheld and the chat API skips it
+        // (electron/plugins/isolation.ts; Discord: Been).
+        const threadIsolated = (id: string) =>
+            (databaseService.getThreadById(id)?.metadata as Record<string, unknown> | null | undefined)?.isolated === true;
+        setIsolatedThreadLookup(threadIsolated);
         // Set chat callbacks for plugin context
         pluginManager.setChatCallbacks(
             async () => {
-                const threads = databaseService.getThreadListItems();
+                const threads = databaseService
+                    .getThreadListItems()
+                    .filter(t => (t.metadata as Record<string, unknown> | null | undefined)?.isolated !== true);
                 return threads.map(t => ({
                     id: t.id,
                     title: t.title ?? undefined,
@@ -36586,6 +36595,7 @@ ${memoryList}`;
                 }));
             },
             async (threadId: string) => {
+                if (threadIsolated(threadId)) return [];
                 const messages = databaseService.getMessagesByThreadId(threadId);
                 return messages.map(m => ({
                     id: m.id,
@@ -36597,7 +36607,7 @@ ${memoryList}`;
             },
             async (id: string) => {
                 const t = databaseService.getThreadById(id);
-                if (!t) return undefined;
+                if (!t || (t.metadata as Record<string, unknown> | null | undefined)?.isolated === true) return undefined;
                 return { id: t.id, title: t.title ?? undefined, model: t.model ?? undefined, createdAt: t.createdAt, updatedAt: t.updatedAt };
             }
         );

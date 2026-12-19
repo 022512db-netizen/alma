@@ -1,5 +1,6 @@
 import type { UIMessage } from 'ai';
 import type { Disposable } from './types';
+import { withheldForIsolation } from './isolation';
 
 // ============================================================================
 // Hook Input/Output Types
@@ -469,7 +470,7 @@ class PluginHooksRegistry {
     ): Promise<HookDefinitions[T]['output']> {
         const registrations = this.hooks.get(hookName) || [];
 
-        if (registrations.length === 0) {
+        if (registrations.length === 0 || withheldForIsolation(hookName, input)) {
             return output as HookDefinitions[T]['output'];
         }
 
@@ -493,6 +494,7 @@ class PluginHooksRegistry {
      * after the event missed (thread.activated for the conversation already open).
      */
     async triggerFor<T extends HookName>(pluginId: string, hookName: T, input: HookDefinitions[T]['input']): Promise<void> {
+        if (withheldForIsolation(hookName, input)) return;
         for (const registration of this.hooks.get(hookName) || []) {
             if (registration.pluginId !== pluginId) continue;
             try {
@@ -510,7 +512,7 @@ class PluginHooksRegistry {
      */
     async triggerExcept<T extends HookName>(pluginId: string, hookName: T, input: HookDefinitions[T]['input']): Promise<void> {
         const registrations = (this.hooks.get(hookName) || []).filter(r => r.pluginId !== pluginId);
-        if (registrations.length === 0) return;
+        if (registrations.length === 0 || withheldForIsolation(hookName, input)) return;
         console.log(`[Plugins] Triggering hook: ${hookName} with ${registrations.length} handlers`);
         for (const registration of registrations) {
             try {
