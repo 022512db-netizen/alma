@@ -541,10 +541,10 @@ fun ThreadsView(app: AppModel) {
     } ?: projectScope
     val threadOrderNow = app.settings.projectThreadOrder
     val threadSortNow = app.projectThreadSort
-    val projectsPinnedFirst = ChatSortPrefs.projectsPinnedFirst(app)
-    val gtdPinnedFirst = ChatSortPrefs.gtd == ChatSort.Pinned
-    val groups = remember(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow, projectsPinnedFirst, scopeNow) {
-        ThreadGrouping.groups(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow, projectsPinnedFirst) { app.isFavorited(it) }
+    val projectsSort = ChatSortPrefs.projects(app)
+    val gtdSort = ChatSortPrefs.gtd
+    val groups = remember(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow, projectsSort, scopeNow) {
+        ThreadGrouping.groups(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow, projectsSort) { app.isFavorited(it) }
             .filter { scopeNow.isEmpty() || it.id in scopeNow }
     }
     val pinned = if (searching) emptyList() else ThreadGrouping.pinned(app.threads)
@@ -559,8 +559,8 @@ fun ThreadsView(app: AppModel) {
     val labelsNow = app.threadLabels
     // The desktop's GTD sidebar: Favorites, then statuses, then labels.
     val activeLeadsNow = app.activeLeadIds
-    val gtd = remember(layout, filtered, labelsNow, app.threads, activeLeadsNow, subagentWorkingNow, gtdPinnedFirst) {
-        if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow, activeLeadsNow, subagentWorkingNow, gtdPinnedFirst) { app.isFavorited(it) } else emptyList()
+    val gtd = remember(layout, filtered, labelsNow, app.threads, activeLeadsNow, subagentWorkingNow, gtdSort) {
+        if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow, activeLeadsNow, subagentWorkingNow, gtdSort) { app.isFavorited(it) } else emptyList()
     }
     val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && (anyProjectChat || scopeNow.isNotEmpty()))
     // Replies that ended while their chat was closed, newest on top.
@@ -1120,6 +1120,7 @@ fun ThreadsView(app: AppModel) {
                             SidebarFootTools(
                                 layout, updateDot, settings = { app.settingsOpen = true },
                                 sort = ChatSortPrefs.current(app, layout),
+                                sorts = ChatSort.options(layout, paired = app.pairing != null),
                                 pickSort = { Haptics.selection(); ChatSortPrefs.set(app, layout, it) },
                             ) {
                                 if (layout == ThreadsLayout.Projects) projectsPlace = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset

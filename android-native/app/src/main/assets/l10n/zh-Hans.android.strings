@@ -423,8 +423,4 @@
 "Send Right Away" = "选中即发送";
 "Hold Send, slide up to a phrase and let go to put it in the message." = "按住发送按钮，往上滑到某个短句，松手就填进输入框。";
 "Past Chats" = "过往对话";
-"Sort By" = "排序方式";
-"GTD Chat Order" = "GTD 聊天排序";
-"Starred chats stay at the top of each project, the rest by recent activity." = "收藏的聊天置顶，其余按最近活动排序。";
-"Starred chats stay at the top of each status and label, the rest by recent activity." = "每个状态和标签里，收藏的聊天置顶，其余按最近活动排序。";
-"Chats sort by recent activity alone." = "聊天只按最近活动排序。";
+"Chat Order" = "对话顺序";

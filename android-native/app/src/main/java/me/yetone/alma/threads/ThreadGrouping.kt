@@ -88,10 +88,12 @@ object ThreadGrouping {
         threads: List<ChatThread>, workspaces: List<Workspace>, order: List<String> = emptyList(),
         threadOrder: Map<String, List<String>> = emptyMap(),
         threadSort: ProjectThreadSort = ProjectThreadSort.Recent,
-        /** Starred chats lead their project (ChatSort.Pinned); off, by time alone. */
-        pinnedFirst: Boolean = true,
+        /** The phone's sort (iOS's `sort:`): Recent drops starred-first
+         *  everywhere; Pinned puts starred chats first in "No project" too. */
+        sort: ChatSort? = null,
         isFavorited: (ChatThread) -> Boolean = { it.isFavorited },
     ): List<Group> {
+        val pinnedFirst = sort != ChatSort.Recent
         val map = workspaces.associateBy { it.id }
         val buckets = LinkedHashMap<String, MutableList<ChatThread>>()
         for (t in threads) {
@@ -106,7 +108,10 @@ object ThreadGrouping {
         }
         out = ordered(out, order, { it.id }, { it.workspace?.name ?: "" })
         val rest = buckets[UNCATEGORIZED]
-        if (!rest.isNullOrEmpty()) out = out + Group(UNCATEGORIZED, null, rest.sortedByDescending { it.updatedAt })
+        if (!rest.isNullOrEmpty()) {
+            val ordered = if (sort == ChatSort.Pinned) projectOrdered(rest, isFavorited) else rest.sortedByDescending { it.updatedAt }
+            out = out + Group(UNCATEGORIZED, null, ordered)
+        }
         return out
     }
 
@@ -229,14 +234,14 @@ object ThreadGrouping {
         labels: List<ThreadLabel>,
         activeLeadIds: Set<String> = emptySet(),
         subagentWorkingIds: Set<String> = emptySet(),
-        /** Starred chats first in each status and label (ChatSort.Pinned);
-         *  off, newest first. */
-        pinnedFirst: Boolean = false,
+        /** Pinned: starred chats first in each status and label, then
+         *  newest; Recent: newest first. */
+        sort: ChatSort = ChatSort.Recent,
         isFavorited: (ChatThread) -> Boolean = { it.isFavorited },
     ): List<GtdSection> {
         val newest = threads.sortedByDescending { it.updatedAt }
         // A stable sort: newest first within the starred and the rest.
-        fun arranged(list: List<ChatThread>) = if (pinnedFirst) list.sortedByDescending { isFavorited(it) } else list
+        fun arranged(list: List<ChatThread>) = if (sort == ChatSort.Pinned) list.sortedByDescending { isFavorited(it) } else list
         val byId = newest.associateBy { it.id }
         val memo = HashMap<String, String>(newest.size)
         val out = mutableListOf<GtdSection>()

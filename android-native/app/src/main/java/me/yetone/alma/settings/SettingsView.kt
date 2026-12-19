@@ -360,41 +360,25 @@ private fun SettingsRoot(
             }
 
             if (current != null) {
-                // Pinned and Recent are this phone's; Manual is the computer's
-                // dragged order, synced with desktop (X: @iamforu_).
-                val sortMode = me.yetone.alma.threads.ChatSortPrefs.projects(app)
-                IosSection(
-                    header = "Project Chat Order",
-                    footer = when (sortMode) {
-                        me.yetone.alma.threads.ChatSort.Manual -> "Keep the order you dragged chats into on your computer. Synced with desktop."
-                        me.yetone.alma.threads.ChatSort.Pinned -> "Starred chats stay at the top of each project, the rest by recent activity."
-                        me.yetone.alma.threads.ChatSort.Recent -> "Chats sort by recent activity alone."
-                    },
-                ) {
-                    Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
-                        SegmentedPicker(
-                            me.yetone.alma.threads.ChatSort.options(me.yetone.alma.threads.ThreadsLayout.Projects),
-                            sortMode,
-                            { it.label },
-                            { Haptics.selection(); me.yetone.alma.threads.ChatSortPrefs.set(app, me.yetone.alma.threads.ThreadsLayout.Projects, it) },
-                        )
-                    }
-                }
+                // How the chats inside a project card and a GTD section sort,
+                // as iOS's Chat Order: Pinned and Recent are this phone's;
+                // Manual order is the computer's dragged order (X: @iamforu_).
+                val projectsSort = me.yetone.alma.threads.ChatSortPrefs.projects(app)
                 val gtdSort = me.yetone.alma.threads.ChatSortPrefs.gtd
                 IosSection(
-                    header = "GTD Chat Order",
-                    footer = if (gtdSort == me.yetone.alma.threads.ChatSort.Pinned) {
-                        "Starred chats stay at the top of each status and label, the rest by recent activity."
-                    } else {
-                        "Chats sort by recent activity alone."
-                    },
+                    header = "Chat Order",
+                    footer = if (projectsSort == me.yetone.alma.threads.ChatSort.Manual) "Keep the order you dragged chats into on your computer. Synced with desktop." else null,
                 ) {
-                    Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
-                        SegmentedPicker(
-                            me.yetone.alma.threads.ChatSort.options(me.yetone.alma.threads.ThreadsLayout.Gtd),
-                            gtdSort,
-                            { it.label },
-                            { Haptics.selection(); me.yetone.alma.threads.ChatSortPrefs.set(app, me.yetone.alma.threads.ThreadsLayout.Gtd, it) },
+                    for ((layout, title) in listOf(me.yetone.alma.threads.ThreadsLayout.Projects to "Projects", me.yetone.alma.threads.ThreadsLayout.Gtd to "GTD")) {
+                        val sort = if (layout == me.yetone.alma.threads.ThreadsLayout.Gtd) gtdSort else projectsSort
+                        MenuRow(
+                            title, sort.label,
+                            me.yetone.alma.threads.ChatSort.options(layout, paired = true).map { o ->
+                                MenuItem(o.label, o.symbol, checked = o == sort) {
+                                    Haptics.selection(); me.yetone.alma.threads.ChatSortPrefs.set(app, layout, o)
+                                }
+                            },
+                            separator = layout == me.yetone.alma.threads.ThreadsLayout.Projects,
                         )
                     }
                 }

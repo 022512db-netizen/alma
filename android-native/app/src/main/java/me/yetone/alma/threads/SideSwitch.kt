@@ -230,6 +230,7 @@ fun SidebarFootTools(
     settings: () -> Unit,
     /** How the layout's chats sort (ChatSort), null where it has no choice. */
     sort: ChatSort? = null,
+    sorts: List<ChatSort> = emptyList(),
     pickSort: (ChatSort) -> Unit = {},
     pickLayout: (ThreadsLayout) -> Unit,
 ) {
@@ -240,11 +241,11 @@ fun SidebarFootTools(
             NavGroupIcon(layout.symbol, contentDescription = "Layout", width = 48.dp) { Haptics.selection(); open = true }
             val layouts = ThreadsLayout.entries.map { l -> MenuItem(l.label, l.symbol, checked = l == layout) { pickLayout(l) } }
             // Projects and GTD sort their chats: Pinned, Recent (and Manual).
-            val sorts = if (sort == null) emptyList() else listOf(MenuItem.Divider, MenuItem(
-                "Sort By", "arrow.up.arrow.down", subtitle = sort.label,
-                children = ChatSort.options(layout).map { o -> MenuItem(o.label, o.symbol, checked = o == sort) { pickSort(o) } },
+            val sortItems = if (sort == null || sorts.isEmpty()) emptyList() else listOf(MenuItem.Divider, MenuItem(
+                "Sort Chats", "arrow.up.arrow.down", subtitle = sort.label,
+                children = sorts.map { o -> MenuItem(o.label, o.symbol, checked = o == sort) { pickSort(o) } },
             ))
-            IosMenu(open, { open = false }, layouts + sorts,
+            IosMenu(open, { open = false }, layouts + sortItems,
                 offset = DpOffset(0.dp, (-8).dp), alignment = Alignment.BottomStart)
         }
     }

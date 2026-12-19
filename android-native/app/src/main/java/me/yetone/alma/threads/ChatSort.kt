@@ -6,43 +6,50 @@ import me.yetone.alma.networking.ProjectThreadSort
 import me.yetone.alma.support.Defaults
 
 /**
- * How the chats inside a Projects card or a GTD section sort: Pinned puts
- * the starred ones first (a star pins a chat in its place, as the desktop
- * sidebar does), Recent goes by time alone; Projects also has Manual, the
- * order dragged on the computer. Kept on the phone, apart from Manual,
- * which is the computer's setting (X: @iamforu_).
+ * How the chats inside a Projects card or a GTD section sort (X: @iamforu_),
+ * as iOS's ChatListSort: Pinned puts the starred ones first (a star pins a
+ * chat in its place, as the desktop sidebar does), Recent goes by time
+ * alone, and Projects also has Manual order, the order dragged on the
+ * computer. Pinned and Recent are kept on the phone; Manual is the
+ * computer's setting, synced with desktop.
  */
 enum class ChatSort(val key: String, val label: String, val symbol: String) {
-    Pinned("pinned", "Pinned", "pin"),
+    Pinned("pinned", "Pinned", "star"),
     Recent("recent", "Recent", "clock"),
-    Manual("manual", "Manual", "line.3.horizontal");
+    Manual("manual", "Manual order", "line.3.horizontal");
 
     companion object {
-        fun of(key: String?, fallback: ChatSort) = entries.firstOrNull { it.key == key } ?: fallback
-
-        /** What each layout offers. */
-        fun options(layout: ThreadsLayout): List<ChatSort> = when (layout) {
-            ThreadsLayout.Projects -> listOf(Pinned, Recent, Manual)
+        /** What each layout offers. Manual order is the computer's drag
+         *  order, which only projects have, and only with a computer. */
+        fun options(layout: ThreadsLayout, paired: Boolean = true): List<ChatSort> = when (layout) {
+            ThreadsLayout.Projects -> if (paired) listOf(Pinned, Recent, Manual) else listOf(Pinned, Recent)
             ThreadsLayout.Gtd -> listOf(Pinned, Recent)
             ThreadsLayout.Recents -> emptyList()
         }
+
+        /** The Projects sort: the computer's manual order when it is set,
+         *  else the phone's pick (Pinned until one is made, as before). */
+        fun projects(raw: String?, mac: ProjectThreadSort): ChatSort = when {
+            mac == ProjectThreadSort.Manual -> Manual
+            raw == Recent.key -> Recent
+            else -> Pinned
+        }
+
+        /** The GTD sort: Recent until one is picked, as before. */
+        fun gtd(raw: String?): ChatSort = if (raw == Pinned.key) Pinned else Recent
     }
 }
 
 object ChatSortPrefs {
-    private const val PROJECTS = "threads.sort.projects"
-    private const val GTD = "threads.sort.gtd"
+    const val PROJECTS = "threads.sort.projects"
+    const val GTD = "threads.sort.gtd"
 
-    // Unset is what each layout did before: a project's starred chats first,
-    // a GTD section newest first.
-    private val projectsState by lazy { mutableStateOf(ChatSort.of(Defaults.string(PROJECTS), ChatSort.Pinned).takeIf { it != ChatSort.Manual } ?: ChatSort.Pinned) }
-    private val gtdState by lazy { mutableStateOf(ChatSort.of(Defaults.string(GTD), ChatSort.Recent).takeIf { it != ChatSort.Manual } ?: ChatSort.Recent) }
+    private val projectsRaw by lazy { mutableStateOf(Defaults.string(PROJECTS)) }
+    private val gtdRaw by lazy { mutableStateOf(Defaults.string(GTD)) }
 
-    /** Projects' order: Manual when the computer keeps the dragged order. */
-    fun projects(app: AppModel): ChatSort =
-        if (app.projectThreadSort == ProjectThreadSort.Manual) ChatSort.Manual else projectsState.value
+    fun projects(app: AppModel): ChatSort = ChatSort.projects(projectsRaw.value, app.projectThreadSort)
 
-    val gtd: ChatSort get() = gtdState.value
+    val gtd: ChatSort get() = ChatSort.gtd(gtdRaw.value)
 
     fun current(app: AppModel, layout: ThreadsLayout): ChatSort? = when (layout) {
         ThreadsLayout.Projects -> projects(app)
@@ -57,19 +64,15 @@ object ChatSortPrefs {
                     if (app.projectThreadSort != ProjectThreadSort.Manual) app.setProjectThreadSort(ProjectThreadSort.Manual)
                     return
                 }
-                projectsState.value = sort
+                projectsRaw.value = sort.key
                 Defaults.set(PROJECTS, sort.key)
-                if (app.projectThreadSort != ProjectThreadSort.Recent) app.setProjectThreadSort(ProjectThreadSort.Recent)
+                if (app.projectThreadSort == ProjectThreadSort.Manual) app.setProjectThreadSort(ProjectThreadSort.Recent)
             }
             ThreadsLayout.Gtd -> if (sort != ChatSort.Manual) {
-                gtdState.value = sort
+                gtdRaw.value = sort.key
                 Defaults.set(GTD, sort.key)
             }
             ThreadsLayout.Recents -> {}
         }
     }
-
-    /** Whether a project's starred chats lead it (Manual keeps them first
-     *  under the dragged order, as before). */
-    fun projectsPinnedFirst(app: AppModel): Boolean = projects(app) != ChatSort.Recent
 }
