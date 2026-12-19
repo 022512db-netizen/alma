@@ -21,6 +21,14 @@ struct Routine: Identifiable, Equatable, Sendable {
     var reasoningEffort: String?
     /// Alma's own "Check in" routine for the main conversation.
     var checkIn: Bool
+    /// The bot it wakes ("alma" or none: the default one).
+    var botId: String?
+    /// A proactive bot's own "Check in" routine; deleting it turns the
+    /// bot's "Text you first" off.
+    var botCheckIn: Bool
+    /// A bound chat the result goes to instead of the bot's 1:1 chat.
+    var deliverTo: String?
+    var deliveryPlatform: String?
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
@@ -37,6 +45,10 @@ struct Routine: Identifiable, Equatable, Sendable {
         model = j["payload"]?["model"]?.string.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         reasoningEffort = j["payload"]?["reasoningEffort"]?.string.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         checkIn = j["payload"]?["personalCheckIn"]?.bool ?? false
+        botId = j["payload"]?["botId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        botCheckIn = j["payload"]?["botCheckIn"]?.bool ?? false
+        deliverTo = j["payload"]?["deliverTo"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        deliveryPlatform = j["payload"]?["deliveryPlatform"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
@@ -121,6 +133,13 @@ extension AlmaAPI {
     func setRoutine(_ id: String, enabled: Bool) async throws -> Routine? {
         let r = try check(await backend.post("/api/cron/jobs/\(id)/toggle", json: ["enabled": .bool(enabled)]))
         return r.json.flatMap(Routine.init)
+    }
+
+    /// A new job; a bot's routine carries `payload.botId` (BotRoutineDraft).
+    @discardableResult
+    func createRoutine(_ body: JSONValue) async throws -> Routine? {
+        let r = try check(await backend.post("/api/cron/jobs", json: body))
+        return r.json.map { $0["job"] ?? $0 }.flatMap(Routine.init)
     }
 
     @discardableResult

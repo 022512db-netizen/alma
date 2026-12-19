@@ -17,7 +17,7 @@ func botDeleteTitle(_ name: String) -> String {
 
 var botDeleteMessage: String { botTr("It leaves its rooms and group chats. Its 1:1 chat stays in your threads.") }
 
-private func botPlatformLabel(_ platform: String) -> String {
+func botPlatformLabel(_ platform: String) -> String {
     switch platform {
     case "telegram": "Telegram"
     case "discord": "Discord"
@@ -1066,6 +1066,7 @@ struct BotDetailView: View {
     @State private var showBindChannel = false
     @State private var channels: [BotChannelBinding]
     @State private var confirmDelete = false
+    @State private var page: BotPageModel
 
     init(bot: BotProfile, onOpenThread: (() -> Void)? = nil) {
         self.bot = bot
@@ -1078,6 +1079,7 @@ struct BotDetailView: View {
         _budgetText = State(initialValue: bot.dailyBudgetUsd.map { String($0) } ?? "")
         _enabled = State(initialValue: bot.enabled)
         _channels = State(initialValue: bot.channels)
+        _page = State(initialValue: BotPageModel(botId: bot.id, isDefault: bot.isDefault, proactive: bot.proactive))
     }
 
     var body: some View {
@@ -1113,6 +1115,13 @@ struct BotDetailView: View {
                 .disabled(busy || !enabled)
             }
 
+            if page.routinesSupported {
+                BotRoutinesSection(botName: name, channels: channels, model: page)
+            }
+            if page.memorySupported {
+                BotMemorySection(bot: bot, model: page)
+            }
+
             Section("Avatar") {
                 BotAvatarPickerView(avatar: $avatar, color: $color, seed: bot.slug)
             }
@@ -1126,7 +1135,7 @@ struct BotDetailView: View {
                     .keyboardType(.decimalPad)
                 if !bot.isDefault {
                     Toggle("Enabled", isOn: $enabled)
-                        .tint(Theme.accent)
+                        .toggleStyle(.almaSwitch)
                 }
                 Button("Save Profile") { saveProfile() }
                     .disabled(busy)
@@ -1209,6 +1218,20 @@ struct BotDetailView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadDetail() }
+        .task(id: app.connectionGeneration) {
+            #if DEBUG
+            if app.bots.devSeeded || ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "bots" {
+                page.devSeed(channels: channels)
+                return
+            }
+            #endif
+            await page.load(app.api)
+        }
+        .refreshable {
+            await loadDetail()
+            await page.load(app.api)
+        }
+        .modifier(BotRoutinePresentations(bot: bot, channels: channels, model: page))
         .sheet(isPresented: $showJoinGroup) {
             JoinGroupSheet(bot: bot, onJoined: { Task { await loadDetail() } })
         }

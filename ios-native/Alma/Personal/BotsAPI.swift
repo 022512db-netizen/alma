@@ -36,6 +36,9 @@ struct BotProfile: Identifiable, Equatable, Sendable {
     var isDefault: Bool
     var enabled: Bool
     var dailyBudgetUsd: Double?
+    /// "Text you first": a check-in routine wakes it a few times a day.
+    /// Nil from a Mac whose Alma predates it.
+    var proactive: Bool?
     var permissions: [String: PersonalRules.Mode]?
     /// Chats that belong to the bot: their messages continue its DM thread.
     var channels: [BotChannelBinding]
@@ -54,6 +57,7 @@ struct BotProfile: Identifiable, Equatable, Sendable {
         isDefault = j["isDefault"]?.bool ?? (id == "alma")
         enabled = j["enabled"]?.bool ?? true
         dailyBudgetUsd = j["dailyBudgetUsd"]?.double
+        proactive = j["proactive"]?.bool
         channels = (j["channels"]?.array ?? []).compactMap(BotChannelBinding.init)
         if case .object(let raw) = j["permissions"] {
             var map: [String: PersonalRules.Mode] = [:]
@@ -529,5 +533,301 @@ extension AlmaAPI {
         let j = try check(await backend.put("/api/rooms/\(threadId)/goal/tasks/\(taskId)", json: body)).json
         guard let task = j.flatMap(BotGoalTask.init) else { throw APIError(status: 500, message: "Bad task payload") }
         return task
+    }
+}
+
+// MARK: - A bot's own routines and memory
+
+/// One day's note in a bot's memory folder (memory/YYYY-MM-DD.md).
+struct BotMemoryNoteRef: Identifiable, Equatable, Sendable {
+    var date: String
+    var path: String
+    var size: Int
+
+    var id: String { date }
+
+    init?(_ j: JSONValue) {
+        guard let date = j["date"]?.string, !date.isEmpty else { return nil }
+        self.date = date
+        path = j["path"]?.string ?? ""
+        size = j["size"]?.int ?? 0
+    }
+
+    /// "Sat, Dec 20" (with the year when it isn't this one).
+    var title: String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: date) else { return date }
+        let sameYear = Calendar.current.isDate(d, equalTo: .now, toGranularity: .year)
+        return sameYear
+            ? d.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+            : d.formatted(.dateTime.year().month(.abbreviated).day())
+    }
+}
+
+/// Someone the bot keeps a profile of (people/<name>.md).
+struct BotMemoryPerson: Identifiable, Equatable, Sendable {
+    var name: String
+    var path: String
+
+    var id: String { path.isEmpty ? name : path }
+
+    init?(_ j: JSONValue) {
+        guard let name = j["name"]?.string, !name.isEmpty else { return nil }
+        self.name = name
+        path = j["path"]?.string ?? ""
+    }
+}
+
+/// A bot's memory folder: MEMORY.md, its daily notes (newest first) and
+/// the people it knows (GET/PUT /api/bots/:id/memory).
+struct BotMemory: Equatable, Sendable {
+    var dir: String
+    var memoryPath: String
+    var memory: String
+    var notes: [BotMemoryNoteRef]
+    var people: [BotMemoryPerson]
+
+    init(_ j: JSONValue?) {
+        dir = j?["dir"]?.string ?? ""
+        memoryPath = j?["memoryPath"]?.string ?? ""
+        memory = j?["memory"]?.string ?? ""
+        notes = (j?["notes"]?.array ?? []).compactMap(BotMemoryNoteRef.init)
+        people = (j?["people"]?.array ?? []).compactMap(BotMemoryPerson.init)
+    }
+}
+
+/// One search hit: a line of one of its files, or a stored memory.
+struct BotMemoryHit: Identifiable, Equatable, Sendable {
+    enum Source: String, Sendable { case file, memory }
+
+    var source: Source
+    var text: String
+    /// The file and line, for a file hit ("2026-12-20.md:12").
+    var place: String?
+    let id: String
+
+    init?(_ j: JSONValue, index: Int = 0) {
+        let source = Source(rawValue: j["source"]?.string ?? "") ?? (j["path"] != nil ? .file : .memory)
+        let text = (source == .file ? j["text"]?.string : j["content"]?.string) ?? j["text"]?.string ?? j["content"]?.string ?? ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        self.source = source
+        self.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if source == .file, let path = j["path"]?.string, !path.isEmpty {
+            let file = (path as NSString).lastPathComponent
+            place = j["line"]?.int.map { "\(file):\($0)" } ?? file
+        }
+        id = j["id"]?.string ?? "\(index):\(place ?? ""):\(text.prefix(40))"
+    }
+}
+
+/// The routine form, read from and written back to a cron job whose
+/// `payload.botId` names the bot. "Daily" is a cron "M H * * *" in the
+/// phone's time zone; a channel delivery runs isolated and posts there,
+/// the 1:1 chat runs in the bot's DM thread (no threadId: the server
+/// finds it at run time).
+struct BotRoutineDraft: Equatable, Sendable {
+    enum Mode: String, CaseIterable, Sendable { case daily, every, cron, once }
+    enum Unit: String, CaseIterable, Sendable { case minutes = "m", hours = "h", days = "d" }
+
+    var name = ""
+    var prompt = ""
+    var mode: Mode = .daily
+    var hour = 9
+    var minute = 0
+    var everyCount = 1
+    var everyUnit: Unit = .hours
+    var cron = "0 9 * * 1-5"
+    var once: Date
+    var timezone: String
+    /// "platform:chatId" of one of the bot's channels; nil = its 1:1 chat.
+    var channel: String?
+    var model = ""
+    var effort = ""
+
+    init(now: Date = .now, timezone: TimeZone = .current) {
+        // An hour from now, on the hour.
+        let cal = Calendar.current
+        let next = cal.date(byAdding: .hour, value: 1, to: now) ?? now
+        once = cal.date(bySetting: .minute, value: 0, of: next) ?? next
+        self.timezone = timezone.identifier
+    }
+
+    init(_ r: Routine, now: Date = .now) {
+        self.init(now: now)
+        name = r.name
+        prompt = r.prompt
+        if let tz = r.timezone, !tz.isEmpty { timezone = tz }
+        model = r.model ?? ""
+        effort = r.reasoningEffort ?? ""
+        if let to = r.deliverTo {
+            channel = "\(r.deliveryPlatform ?? "telegram"):\(to)"
+        }
+        switch r.kind {
+        case .every:
+            let n = Int(r.schedule.dropLast()) ?? 0
+            if n > 0, let u = r.schedule.last.flatMap({ Unit(rawValue: String($0)) }) {
+                mode = .every; everyCount = n; everyUnit = u
+            } else if n > 0, r.schedule.last == "s" {
+                mode = .every; everyCount = max(1, n / 60); everyUnit = .minutes
+            } else {
+                mode = .cron; cron = r.schedule
+            }
+        case .at:
+            mode = .once
+            if let d = PersonalDates.parse(r.schedule) { once = d }
+        case .cron:
+            if let (h, m) = Self.daily(r.schedule) {
+                mode = .daily; hour = h; minute = m
+            } else {
+                mode = .cron; cron = r.schedule
+            }
+        }
+    }
+
+    /// "30 7 * * *" → (7, 30); anything else isn't a plain daily time.
+    static func daily(_ s: String) -> (Int, Int)? {
+        let f = s.split(separator: " ")
+        guard f.count == 5, f[2] == "*", f[3] == "*", f[4] == "*",
+              let m = Int(f[0]), let h = Int(f[1]), (0..<60).contains(m), (0..<24).contains(h) else { return nil }
+        return (h, m)
+    }
+
+    var scheduleType: String {
+        switch mode {
+        case .daily, .cron: "cron"
+        case .every: "every"
+        case .once: "at"
+        }
+    }
+
+    var schedule: String {
+        switch mode {
+        case .daily: "\(minute) \(hour) * * *"
+        case .every: "\(everyCount)\(everyUnit.rawValue)"
+        case .cron: cron.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        case .once: Self.iso.string(from: once)
+        }
+    }
+
+    nonisolated(unsafe) private static let iso: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    var trimmedName: String {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !n.isEmpty { return n }
+        // Unnamed: the first line of what it does.
+        let first = prompt.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").first.map(String.init) ?? ""
+        return first.count > 40 ? String(first.prefix(40)) + "…" : first
+    }
+
+    func isValid(now: Date = .now) -> Bool {
+        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        switch mode {
+        case .daily: return true
+        case .every: return everyCount > 0
+        case .cron: return CronExpr(schedule) != nil
+        case .once: return once > now
+        }
+    }
+
+    /// What the schedule reads as, the same words as the routine lists.
+    var summary: String { RoutineSchedule.describe(asRoutine()) }
+
+    /// The draft as a routine, for the shared schedule and effort helpers.
+    func asRoutine(id: String = "draft") -> Routine {
+        var payload: [String: JSONValue] = ["agentTurn": .string(prompt)]
+        if scheduleType == "cron" { payload["timezone"] = .string(timezone) }
+        if !model.isEmpty { payload["model"] = .string(model) }
+        if !effort.isEmpty { payload["reasoningEffort"] = .string(effort) }
+        return Routine(.object([
+            "id": .string(id), "name": .string(trimmedName), "scheduleType": .string(scheduleType),
+            "schedule": .string(schedule), "enabled": .bool(true), "payload": .object(payload),
+        ]))!
+    }
+
+    private var channelParts: (platform: String, chatId: String)? {
+        guard let channel, let colon = channel.firstIndex(of: ":") else { return nil }
+        let chatId = String(channel[channel.index(after: colon)...])
+        return chatId.isEmpty ? nil : (String(channel[..<colon]), chatId)
+    }
+
+    /// POST /api/cron/jobs.
+    func createBody(botId: String) -> JSONValue {
+        var payload: [String: JSONValue] = [
+            "botId": .string(botId),
+            "agentTurn": .string(prompt.trimmingCharacters(in: .whitespacesAndNewlines)),
+        ]
+        if scheduleType == "cron" { payload["timezone"] = .string(timezone) }
+        if let to = channelParts {
+            payload["deliverTo"] = .string(to.chatId)
+            payload["deliveryPlatform"] = .string(to.platform)
+        }
+        if !model.isEmpty { payload["model"] = .string(model) }
+        if !effort.isEmpty { payload["reasoningEffort"] = .string(effort) }
+        return .object([
+            "name": .string(trimmedName),
+            "scheduleType": .string(scheduleType),
+            "schedule": .string(schedule),
+            "executionMode": .string(channelParts == nil ? "main" : "isolated"),
+            "enabled": .bool(true),
+            "payload": .object(payload),
+        ])
+    }
+
+    /// PUT /api/cron/jobs/:id — the server merges the payload, so what the
+    /// form cleared is sent empty (deliverTo "", model "", effort "").
+    func patchBody(botId: String, original: Routine) -> JSONValue {
+        guard case .object(var body) = createBody(botId: botId), case .object(var payload)? = body["payload"] else {
+            return createBody(botId: botId)
+        }
+        if channelParts == nil, original.deliverTo != nil { payload["deliverTo"] = .string("") }
+        if model.isEmpty, original.model != nil { payload["model"] = .string("") }
+        if effort.isEmpty, original.reasoningEffort != nil { payload["reasoningEffort"] = .string("") }
+        // The check-in's prompt is the Mac's own (it rewrites it on sync).
+        if original.botCheckIn { payload["agentTurn"] = nil }
+        body["payload"] = .object(payload)
+        body["enabled"] = nil
+        return .object(body)
+    }
+}
+
+extension AlmaAPI {
+    private func botPath(_ id: String) -> String {
+        "/api/bots/" + (id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)
+    }
+
+    /// The bot's own routines; nil when the Mac's Alma predates them (404).
+    func botRoutines(_ id: String) async throws -> [Routine]? {
+        let r = try await backend.get(botPath(id) + "/routines")
+        if r.status == 404 { return nil }
+        return (try check(r).json?["routines"]?.array ?? []).compactMap(Routine.init)
+    }
+
+    /// nil when the Mac's Alma predates bot memory (404).
+    func botMemory(_ id: String) async throws -> BotMemory? {
+        let r = try await backend.get(botPath(id) + "/memory")
+        if r.status == 404 { return nil }
+        return BotMemory(try check(r).json)
+    }
+
+    @discardableResult
+    func saveBotMemory(_ id: String, content: String) async throws -> BotMemory {
+        BotMemory(try check(await backend.put(botPath(id) + "/memory", json: ["content": .string(content)])).json)
+    }
+
+    func botMemoryNote(_ id: String, date: String) async throws -> String {
+        let enc = date.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? date
+        return try check(await backend.get(botPath(id) + "/memory/notes/\(enc)")).json?["content"]?.string ?? ""
+    }
+
+    func searchBotMemory(_ id: String, query: String, limit: Int = 20) async throws -> [BotMemoryHit] {
+        let r = try check(await backend.get(botPath(id) + "/memory/search" + Self.query([("q", query), ("limit", String(limit))])))
+        return (r.json?["results"]?.array ?? []).enumerated().compactMap { BotMemoryHit($1, index: $0) }
     }
 }

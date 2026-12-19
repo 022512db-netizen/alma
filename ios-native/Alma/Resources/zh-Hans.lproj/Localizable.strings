@@ -2314,3 +2314,25 @@
 "Add by chat ID…" = "按会话 ID 添加…";
 "Chat ID" = "会话 ID";
 "Bind" = "绑定";
+
+/* A bot's own routines and memory (BotPageSections.swift) */
+"New Routine" = "新建例行任务";
+"Delete Routine" = "删除例行任务";
+"When" = "何时运行";
+"Daily" = "每天";
+"Every" = "间隔";
+"Cron" = "Cron";
+"Once" = "一次";
+"Minutes" = "分钟";
+"Hours" = "小时";
+"Days" = "天";
+"Date" = "日期";
+"Unit" = "单位";
+"Not a valid cron expression" = "不是有效的 cron 表达式";
+"Deliver To" = "发送到";
+"1:1 Chat" = "私聊";
+"Bot's Model" = "机器人的模型";
+"Memory" = "记忆";
+"Search Memory" = "搜索记忆";
+"Daily Notes" = "每日笔记";
+"A few times a day %@ looks around and texts you when something is worth saying." = "%@ 每天会看几次，有值得说的事就给你发消息。";
