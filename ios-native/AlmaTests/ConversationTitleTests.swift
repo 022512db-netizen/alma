@@ -79,4 +79,30 @@ final class ConversationTitleTests: XCTestCase {
         )
         XCTAssertEqual(snap.sessionTitles(of: snap.tab("t2")!), [])
     }
+
+    /// `alma herdr new --title "…" "<long task>"`: the task came wrapped in a
+    /// `<pasted_content id="…">` tag, and the server named the turn after it.
+    /// A placeholder is no title: the snapshot drops it and the name falls
+    /// through to the tab's.
+    func testPastePlaceholderTitlesFallThrough() {
+        for s in [#"<pasted content id="bb30""#, #"<pasted_content id="bb30">"#, #"</pasted_content id="bb30">"#, #"<\pasted_content id="bb30">"#, "[Pasted text #2 +31 lines]"] {
+            XCTAssertTrue(HerdrPane.isPastePlaceholder(s), s)
+        }
+        for s in ["房间聊天 DeepSeek reasoning_content 报错", "herdr 卡片标题显示 <pasted content> 占位符", "Fix pasted content parsing"] {
+            XCTAssertFalse(HerdrPane.isPastePlaceholder(s), s)
+        }
+        let snap = HerdrSnapshot(.object([
+            "tabs": .array([
+                .object(["tab_id": "t1", "workspace_id": "w1", "number": 1, "label": "房间聊天 DeepSeek reasoning_content 报错"]),
+                .object(["tab_id": "t2", "workspace_id": "w1", "number": 2, "label": "2"]),
+            ]),
+            "panes": .array([
+                .object(["pane_id": "p1", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "turn_title": #"<pasted content id="bb30""#]),
+                .object(["pane_id": "p2", "workspace_id": "w1", "tab_id": "t2", "agent": "claude", "turn_title": #"<pasted content id="e99f""#]),
+            ]),
+        ]))
+        XCTAssertNil(snap.pane("p1")?.turnTitle)
+        XCTAssertEqual(snap.name(of: snap.pane("p1")!), "房间聊天 DeepSeek reasoning_content 报错")
+        XCTAssertEqual(snap.name(of: snap.pane("p2")!), "Tab 2")
+    }
 }

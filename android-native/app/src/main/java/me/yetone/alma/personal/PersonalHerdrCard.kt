@@ -28,6 +28,7 @@ import me.yetone.alma.agents.AgentKind
 import me.yetone.alma.agents.AgentRoute
 import me.yetone.alma.agents.AgentStatus
 import me.yetone.alma.agents.color
+import me.yetone.alma.agents.isPastePlaceholder
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.chat.Part
 import me.yetone.alma.chat.PartKind
@@ -93,11 +94,16 @@ fun PersonalHerdrCard(made: HerdrChatMade) {
     val gone = agents?.chatGone(made.paneID) == true
     val status = pane?.agentStatus ?: AgentStatus.Unknown
     val kindLabel = if (gone) "Herdr · Closed" else if (made.shown) "Herdr · Chat" else if (made.reused) "Herdr · Continued" else "Herdr · New chat"
-    // What the chat is on: its latest turn once named, else its title,
-    // else which agent it is ("… is on it" only while it works: a pane with
-    // no title of its own otherwise said so long after it had finished).
+    // What the chat is on: the name its tab was given (`alma herdr new
+    // --title`, as on the Mac), else the pane's, else its latest turn once
+    // named, else its title, else which agent it is ("… is on it" only while
+    // it works: a pane with no title of its own otherwise said so long after
+    // it had finished). A paste placeholder is never a name.
     val who = AgentKind.of(made.agent)?.title ?: made.agent
-    val headline = pane?.turnTitle?.takeIf { it.isNotEmpty() }
+    val tabName = pane?.let { agents?.snapshot?.tab(it.tabID) }?.takeIf { it.isNamed }?.label?.trim()
+    val headline = tabName?.takeUnless { isPastePlaceholder(it) }
+        ?: pane?.label?.takeIf { it.isNotEmpty() && !isPastePlaceholder(it) }
+        ?: pane?.turnTitle?.takeIf { it.isNotEmpty() }
         ?: pane?.title?.takeIf { it.isNotEmpty() }
         ?: if ((pane == null && !gone) || status == AgentStatus.Working) "$who is on it" else who
     val statusText = if (gone) "Closed" else status.label

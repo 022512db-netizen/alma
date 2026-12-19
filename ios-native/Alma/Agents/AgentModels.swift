@@ -299,8 +299,8 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         tabID = tab
         cwd = j["cwd"]?.string
         agent = j["agent"]?.string
-        title = j["terminal_title_stripped"]?.string
-        turnTitle = j["turn_title"]?.string
+        title = j["terminal_title_stripped"]?.string.flatMap { Self.isPastePlaceholder($0) ? nil : $0 }
+        turnTitle = j["turn_title"]?.string.flatMap { Self.isPastePlaceholder($0) ? nil : $0 }
         label = j["label"]?.string.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
         agentStatus = AgentStatus(j["agent_status"])
         sessionAgent = j["agent_session"]?["agent"]?.string
@@ -460,6 +460,21 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         pattern: #"^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#,
         options: [.caseInsensitive]
     )
+
+    private static let pastePlaceholderRe = try! NSRegularExpression(
+        pattern: #"^(?:</?\\?pasted[_ -]?content\b[^>]*>?|\[pasted text #[0-9]+(?: \+[0-9]+ lines?)?\])$"#,
+        options: [.caseInsensitive]
+    )
+
+    /// A title that only stands in for pasted text: the `<pasted_content
+    /// id="…">` tag a long task sent with `alma herdr new` came wrapped in
+    /// (a server that named the turn after it sent `<pasted content id="bb30"`),
+    /// or Claude Code's `[Pasted text #1 +20 lines]`. It says nothing about
+    /// the conversation, so it counts as no title at all.
+    static func isPastePlaceholder(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return pastePlaceholderRe.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil
+    }
 
     static func isGenericTitle(_ text: String) -> Bool {
         genericTitleRe.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil

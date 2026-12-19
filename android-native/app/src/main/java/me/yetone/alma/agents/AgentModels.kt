@@ -409,11 +409,11 @@ data class HerdrPane(
                 id, ws, tab,
                 cwd = j["cwd"]?.string,
                 agent = j["agent"]?.string,
-                title = j["terminal_title_stripped"]?.string,
+                title = j["terminal_title_stripped"]?.string?.takeUnless { isPastePlaceholder(it) },
                 agentStatus = AgentStatus.of(j["agent_status"]),
                 sessionAgent = j["agent_session"]?.get("agent")?.string,
                 sessionKind = j["agent_session"]?.get("kind")?.string,
-                turnTitle = j["turn_title"]?.string,
+                turnTitle = j["turn_title"]?.string?.takeUnless { isPastePlaceholder(it) },
                 label = j["label"]?.string?.trim()?.takeIf { it.isNotEmpty() },
                 sessionID = j["agent_session"]?.get("value")?.string,
                 blockedKind = j["blocked_kind"]?.string,
@@ -1302,4 +1302,13 @@ enum class AgentSort(val raw: String) {
 }
 
 private val GENERIC_LABEL = Regex("(?i)^(\\d+|tab \\d+)$")
+
+private val PASTE_PLACEHOLDER = Regex("""(?i)^(?:</?\\?pasted[_ -]?content\b[^>]*>?|\[pasted text #[0-9]+(?: \+[0-9]+ lines?)?\])$""")
+
+/** A title that only stands in for pasted text: the `<pasted_content id="…">`
+ *  tag a long task sent with `alma herdr new` came wrapped in (a server that
+ *  named the turn after it sent `<pasted content id="bb30"`), or Claude Code's
+ *  `[Pasted text #1 +20 lines]`. It says nothing about the conversation, so
+ *  it counts as no title at all. */
+fun isPastePlaceholder(title: String): Boolean = PASTE_PLACEHOLDER.matches(title.trim())
 private val GENERIC_TITLE = Regex("(?i)^(lead mode is (on|off) for this conversation.*|<?lead-report>.*|claude( code)?|codex|pi|omp|agy|antigravity|opencode|amp|devin|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\\\.*|.*\\.exe( .*)?)$")

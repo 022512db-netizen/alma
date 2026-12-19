@@ -71,7 +71,7 @@ struct PersonalHerdrCard: View {
     private var gone: Bool { app.agents?.chatGone(made.paneID) ?? false }
 
     var body: some View {
-        HerdrCardFace(made: made, pane: pane, gone: gone) {
+        HerdrCardFace(made: made, pane: pane, gone: gone, tabName: pane.flatMap { app.agents?.snapshot.tab($0.tabID) }.flatMap { $0.isNamed ? $0.label : nil }) {
             Haptics.impact(.light)
             app.open(threadId: AgentRoute.pane(made.paneID), push: true)
         }
@@ -83,6 +83,9 @@ struct HerdrCardFace: View {
     let made: HerdrChatMade
     let pane: HerdrPane?
     let gone: Bool
+    /// The name the chat's tab was given (`alma herdr new --title`), nil
+    /// for a tab nobody named.
+    var tabName: String? = nil
     var open: () -> Void = {}
 
     var body: some View {
@@ -146,10 +149,14 @@ struct HerdrCardFace: View {
         .accessibilityHint(gone ? "" : "Opens the chat in herdr")
     }
 
-    /// What the chat is on: its latest turn once named, else its title,
-    /// else which agent it is ("… is on it" only while it works: a pane with
-    /// no title of its own otherwise said so long after it had finished).
+    /// What the chat is on: the name its tab was given (`alma herdr new
+    /// --title`, as on the Mac), else the pane's, else its latest turn once
+    /// named, else its title, else which agent it is ("… is on it" only
+    /// while it works: a pane with no title of its own otherwise said so long
+    /// after it had finished). A paste placeholder is never a name.
     private var headline: String {
+        if let t = tabName?.trimmingCharacters(in: .whitespaces), !t.isEmpty, !HerdrPane.isPastePlaceholder(t) { return t }
+        if let t = pane?.label, !t.isEmpty, !HerdrPane.isPastePlaceholder(t) { return t }
         if let t = pane?.turnTitle, !t.isEmpty { return t }
         if let t = pane?.title, !t.isEmpty { return t }
         let who = AgentKind(rawValue: made.agent)?.title ?? made.agent

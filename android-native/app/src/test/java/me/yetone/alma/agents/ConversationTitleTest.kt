@@ -111,4 +111,37 @@ class ConversationTitleTest {
         )
         assertEquals(emptyList<String>(), snap.sessionTitles(snap.tab("t2")!!))
     }
+
+    // `alma herdr new --title "…" "<long task>"`: the task came wrapped in a
+    // `<pasted_content id="…">` tag, and the server named the turn after it.
+    // A placeholder is no title: the snapshot drops it and the name falls
+    // through to the tab's.
+    @Test
+    fun pastePlaceholderTitlesFallThrough() {
+        for (s in listOf("<pasted content id=\"bb30\"", "<pasted_content id=\"bb30\">", "</pasted_content id=\"bb30\">", "<\\pasted_content id=\"bb30\">", "[Pasted text #2 +31 lines]")) {
+            assertEquals(s, true, isPastePlaceholder(s))
+        }
+        for (s in listOf("房间聊天 DeepSeek reasoning_content 报错", "herdr 卡片标题显示 <pasted content> 占位符", "Fix pasted content parsing")) {
+            assertEquals(s, false, isPastePlaceholder(s))
+        }
+        val snap = HerdrSnapshot.from(
+            JsonValue.of(
+                "tabs" to JsonValue.Arr(
+                    listOf(
+                        JsonValue.of("tab_id" to "t1", "workspace_id" to "w1", "number" to 1, "label" to "房间聊天 DeepSeek reasoning_content 报错"),
+                        JsonValue.of("tab_id" to "t2", "workspace_id" to "w1", "number" to 2, "label" to "2"),
+                    ),
+                ),
+                "panes" to JsonValue.Arr(
+                    listOf(
+                        JsonValue.of("pane_id" to "p1", "workspace_id" to "w1", "tab_id" to "t1", "agent" to "claude", "turn_title" to "<pasted content id=\"bb30\""),
+                        JsonValue.of("pane_id" to "p2", "workspace_id" to "w1", "tab_id" to "t2", "agent" to "claude", "turn_title" to "<pasted content id=\"e99f\""),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(null, snap.pane("p1")!!.turnTitle)
+        assertEquals("房间聊天 DeepSeek reasoning_content 报错", snap.name(snap.pane("p1")!!))
+        assertEquals("Tab 2", snap.name(snap.pane("p2")!!))
+    }
 }
