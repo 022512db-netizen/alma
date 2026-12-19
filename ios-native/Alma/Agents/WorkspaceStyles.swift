@@ -367,6 +367,7 @@ struct WorkspaceCards<Menu: View>: View {
             face(f, on: on).frame(width: tileWidth > 0 ? tileWidth : nil)
         })
         .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("agentsWorkspaceCard-\(f.label)")
     }
 }
 

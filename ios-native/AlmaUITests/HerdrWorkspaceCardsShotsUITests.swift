@@ -76,14 +76,20 @@ final class HerdrWorkspaceCardsShotsUITests: XCTestCase {
         XCTAssertTrue(more.waitForExistence(timeout: 30))
         more.tap()
         sleep(1)
+        shot("menus-open-grid")
         for name in ["alma", "magpie", "website", "nextai-translator", "x-rewind", "x-hands", "naive-ai", "glean", "airpods", "cumora"] {
-            let card = app.staticTexts[name].firstMatch
+            // The card itself: a working agent's row below carries the same name.
+            let card = app.buttons["agentsWorkspaceCard-\(name)"].firstMatch
             XCTAssertTrue(card.waitForExistence(timeout: 5), name)
             card.press(forDuration: 1.0)
             let mine = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Mute \(name)", "Unmute \(name)")).firstMatch
-            XCTAssertTrue(mine.waitForExistence(timeout: 5), "\(name)'s press opened another card's menu")
+            if !mine.waitForExistence(timeout: 5) {
+                let shown = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mute' OR label BEGINSWITH 'Unmute'")).allElementsBoundByIndex.map { $0.label }
+                XCTFail("\(name)'s press opened \(shown)")
+                shot("menu-wrong-\(name)")
+            }
             if name == "cumora" { shot("menu-cumora") }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
             XCTAssertTrue(mine.waitForNonExistence(timeout: 5), name)
         }
         app.terminate()
