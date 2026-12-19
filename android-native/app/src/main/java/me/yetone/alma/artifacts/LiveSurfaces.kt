@@ -69,6 +69,11 @@ fun RTCVideoSurface(
     modifier: Modifier = Modifier,
     onSize: ((Int, Int) -> Unit)? = null,
     onSurfaceRecreated: (() -> Unit)? = null,
+    /** Counts the frames this surface puts on screen (the Screen tab's
+     *  freeze watch), while it is `shown`. */
+    counter: ScreenVideoCounter? = null,
+    /** False while the surface sits hidden under a still. */
+    shown: Boolean = true,
 ) {
     val first by rememberUpdatedState(onFirstFrame)
     val sized by rememberUpdatedState(onSize)
@@ -93,9 +98,10 @@ fun RTCVideoSurface(
                     }
                 }
                 v.onSurfaceRecreated = { recreated?.invoke() }
+                v.count(counter, shown)
                 v.attach(track)
             },
-            onRelease = { v -> v.detach(); v.release() },
+            onRelease = { v -> v.count(null, false); v.detach(); v.release() },
         )
     }
 }
@@ -107,6 +113,9 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
     private var lastW = 0
     private var lastH = 0
     private var hadSurface = false
+    @Volatile private var surfaceUp = false
+    @Volatile private var counter: ScreenVideoCounter? = null
+    @Volatile private var shown = true
     var reported = false
     var onFrameSize: ((Int, Int) -> Unit)? = null
     var onSurfaceRecreated: (() -> Unit)? = null
@@ -125,6 +134,25 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
         lastW = 0
         lastH = 0
         try { t.addSink(this) } catch (_: Throwable) {}
+    }
+
+    /** Counts the frames shown into `c` from now on (null: none). */
+    fun count(c: ScreenVideoCounter?, isShown: Boolean) {
+        val old = counter
+        if (old != null && old !== c) old.surface(this, false)
+        counter = c
+        shown = isShown
+        c?.surface(this, surfaceUp && isAttachedToWindow)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        counter?.surface(this, surfaceUp)
+    }
+
+    override fun onDetachedFromWindow() {
+        counter?.surface(this, false)
+        super.onDetachedFromWindow()
     }
 
     fun detach() {
@@ -154,12 +182,15 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
             post { onFrameSize?.invoke(w, h) }
         }
         renderer.onFrame(frame)
+        if (surfaceUp && shown) counter?.shown()
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
         val recreated = hadSurface
         hadSurface = true
         renderer.createEglSurface(surface)
+        surfaceUp = true
+        counter?.surface(this, isAttachedToWindow)
         if (recreated) post { onSurfaceRecreated?.invoke() }
     }
 
@@ -168,6 +199,8 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
     /** The texture stays ours (false) until the render thread has let go of
      *  it, then goes: nothing here waits on the main thread. */
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+        surfaceUp = false
+        counter?.surface(this, false)
         renderer.releaseEglSurface { surface.release() }
         return false
     }

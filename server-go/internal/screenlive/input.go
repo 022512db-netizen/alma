@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -303,6 +304,32 @@ func (s *Session) handleViewerLocked(msg *jsonx.Object) {
 			s.hub.noteDiag(fmt.Sprintf("viewer froze (%s so far, worst %sms)", jsonx.FormatNumber(freezes), jsonx.FormatNumber(num(msg.Val("worstFreezeMs")))), s.id)
 		}
 		s.viewerFreezes = freezes
+	case "viewer_log":
+		// What the phone did about its picture (said frozen, rebuilt it),
+		// kept in this log where a freeze in the wild can be read later.
+		// One line of plain text each, twenty a minute at most.
+		line, _ := msg.Val("line").(string)
+		if line == "" {
+			return
+		}
+		now := s.now()
+		if now.Sub(s.viewerLogAt) >= time.Minute {
+			s.viewerLogAt, s.viewerLogs = now, 0
+		}
+		if s.viewerLogs >= 20 {
+			return
+		}
+		s.viewerLogs++
+		if r := []rune(line); len(r) > 240 {
+			line = string(r[:240])
+		}
+		line = strings.Map(func(c rune) rune {
+			if c < 0x20 || c == 0x7f {
+				return ' '
+			}
+			return c
+		}, line)
+		s.d.Logf("[screen-live] phone: %s", line)
 	}
 }
 
@@ -319,7 +346,7 @@ func (s *Session) handleInputLocked(msg *jsonx.Object) {
 		t := s.now()
 		s.heardAt = &t
 	}
-	if typ == "frame_ack" || typ == "viewer_stats" {
+	if typ == "frame_ack" || typ == "viewer_stats" || typ == "viewer_log" {
 		s.handleViewerLocked(msg)
 		return
 	}

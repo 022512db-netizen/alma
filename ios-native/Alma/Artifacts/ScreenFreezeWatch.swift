@@ -237,23 +237,40 @@ struct ScreenInputWatch: Equatable {
     }
 }
 
-/// Counts the frames of a video track as they arrive, on WebRTC's thread;
-/// the model reads the count on its own.
-nonisolated final class ScreenVideoCounter: NSObject, RTCVideoRenderer, @unchecked Sendable {
+/// Counts the video frames the phone actually put on screen: handed to a
+/// video surface that is in a window and not hidden under the still. It
+/// used to count the frames the track received, and a picture stuck on
+/// the phone while those kept coming (the surface hidden under an old
+/// still, or a surface that stopped showing) read as a moving picture:
+/// nothing said frozen and nothing rebuilt it, until the Screen page was
+/// left and opened again (2026-12-20). Surfaces call in on WebRTC's
+/// thread; the model reads on its own.
+nonisolated final class ScreenVideoCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var n = 0
+    private var up = Set<ObjectIdentifier>()
 
+    /// Frames shown so far.
     var count: Int {
         lock.lock(); defer { lock.unlock() }
         return n
     }
 
-    func setSize(_ size: CGSize) {}
+    /// Surfaces in a window now (shown or under the still).
+    var surfacesUp: Int {
+        lock.lock(); defer { lock.unlock() }
+        return up.count
+    }
 
-    func renderFrame(_ frame: RTCVideoFrame?) {
-        guard frame != nil else { return }
+    func shown() {
         lock.lock()
         n += 1
+        lock.unlock()
+    }
+
+    func surface(_ id: ObjectIdentifier, up isUp: Bool) {
+        lock.lock()
+        if isUp { up.insert(id) } else { up.remove(id) }
         lock.unlock()
     }
 }

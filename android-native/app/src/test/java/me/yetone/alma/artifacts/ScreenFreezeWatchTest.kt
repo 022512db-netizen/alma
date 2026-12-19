@@ -137,4 +137,22 @@ class ScreenFreezeWatchTest {
         assertNull(iw.check(at(33.5)))
         assertEquals(ScreenInputWatch.Action.ReconnectSocket, iw.check(at(34.0)))
     }
+
+    /** Counts the frames surfaces put on screen, and the surfaces up (2026-12-20: frames the
+     *  track received read as moving while the phone showed a stuck one). */
+    @Test fun counterCountsSurfacesAndShownFrames() {
+        val c = ScreenVideoCounter()
+        val a = Any()
+        val b = Any()
+        assertEquals(0, c.surfacesUp)
+        c.surface(a, true)
+        c.surface(b, true)
+        c.surface(a, true)
+        assertEquals(2, c.surfacesUp)
+        c.surface(a, false)
+        assertEquals(1, c.surfacesUp)
+        c.shown()
+        c.shown()
+        assertEquals(2, c.count)
+    }
 }

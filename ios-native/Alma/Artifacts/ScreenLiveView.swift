@@ -1345,11 +1345,14 @@ struct ScreenStage: View {
     /// which draws nothing until the computer sends a frame, and a still
     /// screen sends none: the last still stays under it until then, never
     /// a black box.
-    @State private var drewTrack: ObjectIdentifier?
+    /// Which video, and which of its surfaces (`ScreenLiveModel.videoKey`):
+    /// an ObjectIdentifier could name a new track at a freed one's address.
+    @State private var drewTrack: String?
 
     @ViewBuilder private var layers: some View {
         let track = live.videoTrack
-        let drawn = live.rtcActive && track.map { ObjectIdentifier($0) == drewTrack } == true
+        let key = live.videoKey
+        let drawn = live.rtcActive && track != nil && drewTrack == key
         ZStack {
             if let frame = live.frame, !drawn {
                 // Keep the still's own aspect ratio even while shapeHold or a
@@ -1359,11 +1362,13 @@ struct ScreenStage: View {
                     .aspectRatio(contentMode: .fit)
             }
             if let track {
-                RTCVideoSurface(track: track, onSize: { live.noteDrawn($0) }) {
+                RTCVideoSurface(track: track, onSize: { live.noteDrawn($0) }, counter: live.videoCounter, shown: drawn) {
                     live.videoReady = true
-                    drewTrack = ObjectIdentifier(track)
+                    drewTrack = key
                 }
                 .opacity(drawn ? 1 : 0)
+                // A rebuild makes the surface anew (ScreenLiveModel.rebuild).
+                .id(live.surfaceEpoch)
             }
         }
     }

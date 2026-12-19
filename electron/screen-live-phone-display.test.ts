@@ -483,6 +483,30 @@ describe('Fit to phone screen (screen-live)', () => {
             expect(ws.out.length).toBe(sent);
         });
 
+        it("the phone's own lines about its picture reach this log, plain and capped", async () => {
+            fake();
+            const { ws } = await connected();
+            const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+            try {
+                ws.phone({ type: 'viewer_log', line: 'picture frozen 6.0s (quiet, video); reconnecting\nx' });
+                ws.phone({ type: 'viewer_log', line: 'y'.repeat(300) });
+                for (let i = 0; i < 30; i++) ws.phone({ type: 'viewer_log', line: `spam ${i}` });
+                await settle();
+                const lines = log.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[screen-live] phone: '));
+                expect(lines[0]).toBe('[screen-live] phone: picture frozen 6.0s (quiet, video); reconnecting x');
+                expect(lines[1]).toBe(`[screen-live] phone: ${'y'.repeat(240)}`);
+                expect(lines).toHaveLength(20);
+                expect(lines.at(-1)).toBe('[screen-live] phone: spam 17');
+                await vi.advanceTimersByTimeAsync(60_000);
+                ws.phone({ type: 'viewer_log', line: 'next minute' });
+                await settle();
+                expect(log.mock.calls.map((c) => String(c[0]))).toContain('[screen-live] phone: next minute');
+                expect(ws.out.some((m) => m.type === 'input_ack')).toBe(false);
+            } finally {
+                log.mockRestore();
+            }
+        });
+
         it('a viewer that never reports (an older one) is not cut off for being quiet', async () => {
             fake();
             const { ws } = await connected();

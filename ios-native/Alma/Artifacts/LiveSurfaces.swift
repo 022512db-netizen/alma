@@ -17,6 +17,12 @@ struct RTCVideoSurface: UIViewRepresentable {
     let track: RTCVideoTrack
     /// Each new frame size (the first, and every change).
     var onSize: ((CGSize) -> Void)? = nil
+    /// Counts the frames this surface puts on screen (the Screen tab's
+    /// freeze watch), while it is in a window and `shown`.
+    var counter: ScreenVideoCounter? = nil
+    /// False while the surface sits hidden under a still: its frames are
+    /// not on screen.
+    var shown = true
     let onFirstFrame: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onFirstFrame: onFirstFrame) }
@@ -24,6 +30,7 @@ struct RTCVideoSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> VideoHost {
         let host = VideoHost()
         context.coordinator.onSize = onSize
+        host.count(into: counter, shown: shown)
         host.onSize = { [weak coordinator = context.coordinator] size in
             coordinator?.onSize?(size)
             coordinator?.drew(size)
@@ -35,6 +42,11 @@ struct RTCVideoSurface: UIViewRepresentable {
 
     func updateUIView(_ host: VideoHost, context: Context) {
         context.coordinator.onSize = onSize
+        // The closure names the track it was made for: one kept from the
+        // first track said the next track's first frame was the old one's,
+        // and the stage kept that track's picture hidden under a still.
+        context.coordinator.onFirstFrame = onFirstFrame
+        host.count(into: counter, shown: shown)
         guard context.coordinator.track !== track else { return }
         host.attach(track)
         context.coordinator.track = track
@@ -43,6 +55,7 @@ struct RTCVideoSurface: UIViewRepresentable {
 
     static func dismantleUIView(_ host: VideoHost, coordinator: Coordinator) {
         host.detach()
+        host.count(into: nil, shown: false)
         coordinator.track = nil
     }
 
@@ -50,7 +63,7 @@ struct RTCVideoSurface: UIViewRepresentable {
         var track: RTCVideoTrack?
         var reported = false
         var onSize: ((CGSize) -> Void)?
-        let onFirstFrame: () -> Void
+        var onFirstFrame: () -> Void
 
         init(onFirstFrame: @escaping () -> Void) { self.onFirstFrame = onFirstFrame }
 
@@ -77,6 +90,8 @@ final class VideoHost: UIView {
 
     private let renderer: FrameLayerRenderer
     private var track: RTCVideoTrack?
+    private var counter: ScreenVideoCounter?
+    private var shown = true
     private nonisolated(unsafe) var foregroundObserver: NSObjectProtocol?
     /// The size of the first frame (and of each change), on the main thread.
     var onSize: ((CGSize) -> Void)?
@@ -119,8 +134,23 @@ final class VideoHost: UIView {
         track = nil
     }
 
+    /// Counts the frames shown into `counter` from now on (nil: none).
+    func count(into counter: ScreenVideoCounter?, shown: Bool) {
+        if let old = self.counter, old !== counter { old.surface(ObjectIdentifier(self), up: false) }
+        self.counter = counter
+        self.shown = shown
+        countNow()
+    }
+
+    private func countNow() {
+        let inWindow = window != nil
+        counter?.surface(ObjectIdentifier(self), up: inWindow)
+        renderer.counter = inWindow && shown ? counter : nil
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        countNow()
         Log.view.info("screen video view: \(window == nil ? "left the window" : "in a window") \(VideoLog.text(bounds.size)) status=\(renderer.statusText)")
         // A layer the system stopped (the app in the background) shows
         // nothing until it is flushed: give it the last frame again.
@@ -136,7 +166,14 @@ nonisolated final class FrameLayerRenderer: NSObject, RTCVideoRenderer, @uncheck
     private var last: CMSampleBuffer?
     private var lastSize: CGSize = .zero
     private var failures = 0
+    private var _counter: ScreenVideoCounter?
     var onSize: (@Sendable (CGSize) -> Void)?
+
+    /// Where each frame put on screen is counted (nil: not counted).
+    var counter: ScreenVideoCounter? {
+        get { lock.lock(); defer { lock.unlock() }; return _counter }
+        set { lock.lock(); _counter = newValue; lock.unlock() }
+    }
 
     init(display: AVSampleBufferDisplayLayer) { _display = display }
 
@@ -170,8 +207,10 @@ nonisolated final class FrameLayerRenderer: NSObject, RTCVideoRenderer, @uncheck
         lastSize = size
         last = sample
         let display = _display
+        let counter = _counter
         lock.unlock()
         enqueue(sample, on: display)
+        if display.sampleBufferRenderer.status != .failed { counter?.shown() }
         if changed { onSize?(size) }
     }
 

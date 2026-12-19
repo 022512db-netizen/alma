@@ -645,9 +645,23 @@ final class ScreenLiveModel: Identifiable {
     private(set) var frozen: ScreenFreezeWatch.State?
     @ObservationIgnored private var freeze = ScreenFreezeWatch()
     @ObservationIgnored private var freezeLoop: Task<Void, Never>?
-    @ObservationIgnored private var videoCounter: ScreenVideoCounter?
+    /// The video frames the stage put on screen (its surfaces count them).
+    let videoCounter = ScreenVideoCounter()
     @ObservationIgnored private var videoCounted = 0
     @ObservationIgnored private var rebuiltAt: Date?
+    /// The freeze the last rebuild was for, and how many it has had: the
+    /// first rebuilds the video, the next the whole link.
+    @ObservationIgnored private var rebuiltFor: (since: Date, count: Int)?
+    /// Bumped by a rebuild: the stage makes its video surface anew, as
+    /// leaving the Screen page and opening it again did.
+    private(set) var surfaceEpoch = 0
+    /// Bumped by each new video track.
+    private(set) var videoTrackSerial = 0
+    /// The video now and the surface it is to be drawn on: the stage shows
+    /// the video over the still only once a frame of this one was drawn.
+    var videoKey: String { "\(videoTrackSerial).\(surfaceEpoch)" }
+    /// Lines for the computer's log said while no socket was up.
+    @ObservationIgnored private var computerLog: [String] = []
     @ObservationIgnored private var reportedAt = Date.distantPast
     @ObservationIgnored private var reportedPictures = 0
 
@@ -1440,6 +1454,7 @@ final class ScreenLiveModel: Identifiable {
                     freeze.reset(now: Date())
                     watchFreezes()
                     watchBound()
+                    flushComputerLog()
                     for await m in s.messages {
                         switch m {
                         case .text(let text):
@@ -1614,6 +1629,7 @@ final class ScreenLiveModel: Identifiable {
                 }
             }
         }
+        videoTrackSerial += 1
         videoTrack = track
         rtcState = "connected"
     }
@@ -2201,8 +2217,9 @@ final class ScreenLiveModel: Identifiable {
                     scheduleRTCRetry()
                 }
             case .track(let track):
+                videoTrackSerial += 1
                 videoTrack = track
-                countVideo(track)
+                videoCounted = videoCounter.count
             case .audio(let track):
                 track.isEnabled = !soundMuted
                 audioTrack = track
@@ -2510,8 +2527,6 @@ final class ScreenLiveModel: Identifiable {
         rtcDisconnectWatchdog = nil
         rtcHealthyAt = nil
         let had = rtc != nil
-        if let counter = videoCounter { videoTrack?.remove(counter) }
-        videoCounter = nil
         rtc?.close()
         rtc = nil
         videoTrack = nil
@@ -2527,15 +2542,6 @@ final class ScreenLiveModel: Identifiable {
 
     // MARK: - Freezes
 
-    /// Counts the video's frames as they arrive (off the main thread).
-    private func countVideo(_ track: RTCVideoTrack) {
-        if let counter = videoCounter { videoTrack?.remove(counter) }
-        let counter = ScreenVideoCounter()
-        track.add(counter)
-        videoCounter = counter
-        videoCounted = 0
-    }
-
     /// Looks at the picture twice a second while the socket is up.
     private func watchFreezes() {
         freezeLoop?.cancel()
@@ -2549,21 +2555,24 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private func checkFreeze(now: Date) {
-        if let counter = videoCounter {
-            let n = counter.count
-            if n != videoCounted {
-                videoCounted = n
-                freeze.drew(seq: nil, now: now)
-            }
+        let n = videoCounter.count
+        if n != videoCounted {
+            videoCounted = n
+            freeze.drew(seq: nil, now: now)
+        } else if rtcActive, videoCounter.surfacesUp == 0 {
+            // No stage on screen (the page under another, a sheet over it):
+            // nothing frozen for anyone to see.
+            freeze.drew(seq: nil, now: now)
         }
         let was = frozen
         let state = (connected && bound && !unlockAtComputer && !DevFlags.screenFakeFrame) ? freeze.check(now: now) : nil
         if state != was {
             frozen = state
             if let state {
-                Log.view.info("screen picture: frozen (\(state.cause.rawValue), \(rtcActive ? "video" : "stills"))")
+                tellComputer("picture frozen (\(state.cause.rawValue), \(rtcActive ? "video" : "stills"))")
             } else if let was {
-                Log.view.info("screen picture: moving again after \(String(format: "%.1f", now.timeIntervalSince(was.since)))s (\(was.cause.rawValue))")
+                tellComputer("picture moving again after \(String(format: "%.1f", now.timeIntervalSince(was.since)))s (\(was.cause.rawValue))")
+                rebuiltFor = nil
             }
         }
         if rtcActive {
@@ -2579,7 +2588,7 @@ final class ScreenLiveModel: Identifiable {
             switch action {
             case .bypassAndRebuildRTC:
                 rtcInputFailures += 1
-                Log.view.info("screen input: data channel unacked (#\(rtcInputFailures)); falling back to socket")
+                tellComputer("input: data channel unacked (#\(rtcInputFailures)); falling back to socket")
                 if rtcInputFailures == 1, rtc != nil {
                     stopRTC(state: "failed")
                     rtcAttempts = 0
@@ -2604,7 +2613,7 @@ final class ScreenLiveModel: Identifiable {
         let now = Date()
         guard now.timeIntervalSince(lastForceReconnectAt) >= 2 else { return }
         lastForceReconnectAt = now
-        Log.view.info("screen: \(reason); reconnecting")
+        tellComputer("\(reason); reconnecting")
         boundWatchdog?.cancel()
         boundWatchdog = nil
         reconnectBackoff?.cancel()
@@ -2624,19 +2633,45 @@ final class ScreenLiveModel: Identifiable {
         if holders > 0 { connect() }
     }
 
-    /// A freeze that lasted: rebuild what carries the picture.
+    /// A freeze that lasted: rebuild what carries the picture, and the
+    /// surface that shows it. A freeze the first rebuild did not end gets
+    /// the whole link anew, which is what leaving the page and coming back
+    /// did by hand.
     private func rebuild(_ state: ScreenFreezeWatch.State, now: Date) {
         let secs = String(format: "%.1f", now.timeIntervalSince(state.since))
-        if state.cause == .videoLost, rtc != nil {
-            Log.view.info("screen picture: frozen \(secs)s with the video sending; starting a new video")
+        let count = rebuiltFor.map { $0.since == state.since ? $0.count + 1 : 1 } ?? 1
+        rebuiltFor = (state.since, count)
+        surfaceEpoch += 1
+        if state.cause == .videoLost, rtc != nil, count == 1 {
+            tellComputer("picture frozen \(secs)s with the video sending; starting a new video")
             stopRTC(state: "failed")
             rtcAttempts = 0
             scheduleRTCRetry()
             return
         }
         // The socket itself is stuck (no pulse, or stills sent and never
-        // here): a new one. The last picture stays up meanwhile.
-        forceReconnect(reason: "picture frozen \(secs)s (\(state.cause.rawValue))")
+        // here), or a new video did not help: a new link. The last picture
+        // stays up meanwhile.
+        forceReconnect(reason: "picture frozen \(secs)s (\(state.cause.rawValue)\(count > 1 ? ", rebuild \(count)" : ""))")
+    }
+
+    /// A line for the phone's log and the computer's (`viewer_log`, which
+    /// the computer writes to its own log), so a freeze in the wild leaves
+    /// its trace where it can be read. Said with no socket up, it waits
+    /// for the next one.
+    private func tellComputer(_ line: String) {
+        Log.view.info("screen: \(line)")
+        computerLog.append(line)
+        if computerLog.count > 12 { computerLog.removeFirst(computerLog.count - 12) }
+        flushComputerLog()
+    }
+
+    private func flushComputerLog() {
+        guard connected, socket != nil, !computerLog.isEmpty else { return }
+        for line in computerLog {
+            sendOnSocket(["type": "viewer_log", "line": .string(String(line.prefix(240)))])
+        }
+        computerLog.removeAll()
     }
 
     /// What the phone drew, for the computer's log and diagnostics.

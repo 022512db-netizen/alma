@@ -979,9 +979,11 @@ private fun ScreenLayers(live: ScreenLiveModel) {
     // sidebar, the picture-in-picture opened full) gets a new surface, which
     // draws nothing until the computer sends a frame, and a still screen
     // sends none: the last still stays under it until then, never black.
-    var drewTrack by remember { mutableStateOf<org.webrtc.VideoTrack?>(null) }
+    // Which video and which of its surfaces (ScreenLiveModel.videoKey).
+    var drewTrack by remember { mutableStateOf<String?>(null) }
     val track = live.videoTrack
-    val drawn = live.rtcActive && track != null && track === drewTrack
+    val key = live.videoKey
+    val drawn = live.rtcActive && track != null && key == drewTrack
     Box(Modifier.fillMaxSize()) {
         val frame = live.frame
         if (frame != null && !drawn) {
@@ -989,13 +991,18 @@ private fun ScreenLayers(live: ScreenLiveModel) {
             Image(frame, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
         track?.let { t ->
-            RTCVideoSurface(
-                t,
-                { live.videoReady = true; drewTrack = t },
-                Modifier.fillMaxSize().alpha(if (drawn) 1f else 0f),
-                onSize = live::noteDrawn,
-                onSurfaceRecreated = live::requestVideoRefresh,
-            )
+            // A rebuild makes the surface anew (ScreenLiveModel.rebuild).
+            androidx.compose.runtime.key(live.surfaceEpoch) {
+                RTCVideoSurface(
+                    t,
+                    { live.videoReady = true; drewTrack = key },
+                    Modifier.fillMaxSize().alpha(if (drawn) 1f else 0f),
+                    onSize = live::noteDrawn,
+                    onSurfaceRecreated = live::requestVideoRefresh,
+                    counter = live.videoCounter,
+                    shown = drawn,
+                )
+            }
         }
     }
 }

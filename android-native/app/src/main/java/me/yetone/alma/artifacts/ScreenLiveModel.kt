@@ -688,9 +688,25 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         private set
     private val freeze = ScreenFreezeWatch()
     private var freezeLoop: Job? = null
-    private var videoCounter: ScreenVideoCounter? = null
+    /** The video frames the stage put on screen (its surfaces count them). */
+    val videoCounter = ScreenVideoCounter()
     private var videoCounted = 0
     private var rebuiltAt: Long? = null
+    /** The freeze the last rebuild was for (its start), and how many it has
+     *  had: the first rebuilds the video, the next the whole link. */
+    private var rebuiltFor: Pair<Long, Int>? = null
+    /** Bumped by a rebuild: the stage makes its video surface anew, as
+     *  leaving the Screen page and opening it again did. */
+    var surfaceEpoch by mutableStateOf(0)
+        private set
+    /** Bumped by each new video track. */
+    var videoTrackSerial by mutableStateOf(0)
+        private set
+    /** The video now and the surface it is to be drawn on: the stage shows
+     *  the video over the still only once a frame of this one was drawn. */
+    val videoKey: String get() = "$videoTrackSerial.$surfaceEpoch"
+    /** Lines for the computer's log said while no socket was up. */
+    private val computerLog = ArrayDeque<String>()
     private var reportedAt = 0L
     private var reportedPictures = 0
     private var lastFrameAt: Instant? = null
@@ -997,6 +1013,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                     freeze.reset(connectedAt)
                     watchFreezes()
                     watchBound()
+                    flushComputerLog()
                     for (m in s.messages) {
                         when (m) {
                             is SocketMessage.Text -> {
@@ -1397,8 +1414,9 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                     }
                 }
                 is BrowserRTC.Event.Track -> {
+                    videoTrackSerial += 1
                     videoTrack = event.track
-                    countVideo(event.track)
+                    videoCounted = videoCounter.count
                 }
                 is BrowserRTC.Event.InputChannelOpen -> {
                     if (event.open && bound && inputWatch.supported && !inputWatch.rtcInputBypassed) {
@@ -1480,8 +1498,6 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         rtcDisconnectWatchdog = null
         rtcHealthyAt = null
         val had = rtc != null
-        videoCounter?.let { c -> runCatching { videoTrack?.removeSink(c) } }
-        videoCounter = null
         rtc?.close()
         rtc = null
         videoTrack = null
@@ -1496,15 +1512,6 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
 
     // MARK: - Freezes
 
-    /** Counts the video's frames as they arrive (off the main thread). */
-    private fun countVideo(track: VideoTrack) {
-        videoCounter?.let { c -> runCatching { videoTrack?.removeSink(c) } }
-        val counter = ScreenVideoCounter()
-        runCatching { track.addSink(counter) }
-        videoCounter = counter
-        videoCounted = 0
-    }
-
     /** Looks at the picture twice a second while the socket is up. */
     private fun watchFreezes() {
         freezeLoop?.cancel()
@@ -1517,21 +1524,23 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     }
 
     private fun checkFreeze(now: Long) {
-        videoCounter?.let { c ->
-            val n = c.count
-            if (n != videoCounted) {
-                videoCounted = n
-                freeze.drew(null, now)
-            }
+        val n = videoCounter.count
+        if (n != videoCounted) {
+            videoCounted = n
+            freeze.drew(null, now)
+        } else if (rtcActive && videoCounter.surfacesUp == 0) {
+            // No stage on screen: nothing frozen for anyone to see.
+            freeze.drew(null, now)
         }
         val was = frozen
         val state = if (connected && bound && !unlockAtComputer && !DevFlags.screenFakeFrame) freeze.check(now) else null
         if (state != was) {
             frozen = state
             if (state != null) {
-                Log.view.info("[ScreenLive] picture frozen (${state.cause.text}, ${if (rtcActive) "video" else "stills"})")
+                tellComputer("picture frozen (${state.cause.text}, ${if (rtcActive) "video" else "stills"})")
             } else if (was != null) {
-                Log.view.info("[ScreenLive] picture moving again after ${String.format(Locale.US, "%.1f", (now - was.since) / 1000.0)}s (${was.cause.text})")
+                tellComputer("picture moving again after ${String.format(Locale.US, "%.1f", (now - was.since) / 1000.0)}s (${was.cause.text})")
+                rebuiltFor = null
             }
         }
         if (rtcActive) {
@@ -1548,7 +1557,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
             when (inputWatch.check(now)) {
                 ScreenInputWatch.Action.BypassAndRebuildRTC -> {
                     rtcInputFailures += 1
-                    Log.view.info("[ScreenLive] input data channel unacked (#$rtcInputFailures); falling back to socket")
+                    tellComputer("input: data channel unacked (#$rtcInputFailures); falling back to socket")
                     if (rtcInputFailures == 1 && rtc != null) {
                         stopRTC("failed")
                         rtcAttempts = 0
@@ -1576,7 +1585,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         val now = SystemClock.elapsedRealtime()
         if (now - lastForceReconnectAt < 2_000L) return
         lastForceReconnectAt = now
-        Log.view.info("[ScreenLive] $reason; reconnecting")
+        tellComputer("$reason; reconnecting")
         boundWatchdog?.cancel()
         boundWatchdog = null
         reconnectBackoff?.cancel()
@@ -1596,19 +1605,44 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         if (holders > 0) connect()
     }
 
-    /** A freeze that lasted: rebuild what carries the picture. */
+    /** A freeze that lasted: rebuild what carries the picture, and the
+     *  surface that shows it. A freeze the first rebuild did not end gets
+     *  the whole link anew, which is what leaving the page and coming back
+     *  did by hand. */
     private fun rebuild(state: ScreenFreezeWatch.State, now: Long) {
         val secs = String.format(Locale.US, "%.1f", (now - state.since) / 1000.0)
-        if (state.cause == ScreenFreezeWatch.Cause.VideoLost && rtc != null) {
-            Log.view.info("[ScreenLive] picture frozen ${secs}s with the video sending; starting a new video")
+        val prev = rebuiltFor
+        val count = if (prev != null && prev.first == state.since) prev.second + 1 else 1
+        rebuiltFor = state.since to count
+        surfaceEpoch += 1
+        if (state.cause == ScreenFreezeWatch.Cause.VideoLost && rtc != null && count == 1) {
+            tellComputer("picture frozen ${secs}s with the video sending; starting a new video")
             stopRTC("failed")
             rtcAttempts = 0
             scheduleRTCRetry()
             return
         }
         // The socket itself is stuck (no pulse, or stills sent and never
-        // here): a new one. The last picture stays up meanwhile.
-        forceReconnect("picture frozen ${secs}s (${state.cause.text})")
+        // here), or a new video did not help: a new link. The last picture
+        // stays up meanwhile.
+        forceReconnect("picture frozen ${secs}s (${state.cause.text}${if (count > 1) ", rebuild $count" else ""})")
+    }
+
+    /** A line for the phone's log and the computer's (`viewer_log`, which
+     *  the computer writes to its own log), so a freeze in the wild leaves
+     *  its trace where it can be read. Said with no socket up, it waits for
+     *  the next one. */
+    private fun tellComputer(line: String) {
+        Log.view.info("[ScreenLive] $line")
+        computerLog.addLast(line)
+        while (computerLog.size > 12) computerLog.removeFirst()
+        flushComputerLog()
+    }
+
+    private fun flushComputerLog() {
+        if (!connected || socket == null || computerLog.isEmpty()) return
+        for (line in computerLog) sendOnSocket(JsonValue.of("type" to "viewer_log", "line" to line.take(240)))
+        computerLog.clear()
     }
 
     /** What the phone drew, for the computer's log and diagnostics. */

@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import AVFoundation
 @testable import Alma
 import WebRTC
 
@@ -117,6 +118,39 @@ final class ScreenStageStillPictureTests: XCTestCase {
         XCTAssertNotNil(sample)
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sample!, createIfNecessary: false) as? [[CFString: Any]]
         XCTAssertEqual(attachments?.first?[kCMSampleAttachmentKey_DisplayImmediately] as? Bool, true)
+    }
+
+    /// The freeze watch hears of a video frame only once it was put on a
+    /// surface that is in a window and not hidden under the still. Counting
+    /// the frames the track received made a picture stuck on the phone
+    /// read as moving: nothing rebuilt it until the page was left and
+    /// opened again (2026-12-20).
+    @MainActor func testOnlyFramesShownOnScreenAreCounted() {
+        var pb: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 64, 32, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb)
+        let frame = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer: pb!), rotation: ._0, timeStampNs: 1)
+        let counter = ScreenVideoCounter()
+        let renderer = FrameLayerRenderer(display: AVSampleBufferDisplayLayer())
+        renderer.renderFrame(frame)
+        XCTAssertEqual(counter.count, 0)
+        renderer.counter = counter
+        renderer.renderFrame(frame)
+        renderer.renderFrame(frame)
+        XCTAssertEqual(counter.count, 2, "each frame handed to the display layer")
+
+        let host = VideoHost()
+        host.count(into: counter, shown: true)
+        XCTAssertEqual(counter.surfacesUp, 0, "a surface in no window shows nothing")
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        window.addSubview(host)
+        XCTAssertEqual(counter.surfacesUp, 1)
+        let other = ScreenVideoCounter()
+        host.count(into: other, shown: false)
+        XCTAssertEqual(counter.surfacesUp, 0, "the old counter lets go of it")
+        XCTAssertEqual(other.surfacesUp, 1, "under the still: on screen, but its frames are not counted")
+        host.removeFromSuperview()
+        XCTAssertEqual(other.surfacesUp, 0)
     }
 
     /// One tall window (System Settings, 716×800) on an iPhone held

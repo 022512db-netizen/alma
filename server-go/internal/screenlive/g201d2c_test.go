@@ -448,3 +448,33 @@ func TestG201d2cVideoFollows(t *testing.T) {
 		t.Fatal("the video started over instead of moving")
 	}
 }
+
+// The phone's own lines about its picture reach this log, plain and capped.
+func TestViewerLogReachesTheComputersLog(t *testing.T) {
+	r := newRig(t, nil)
+	s := r.hub.Open(r.conn, Options{})
+	t.Cleanup(s.Close)
+	s.Message([]byte(`{"type":"viewer_log","line":"picture frozen 6.0s (quiet, video); reconnecting\nx"}`))
+	if !r.logged("[screen-live] phone: picture frozen 6.0s (quiet, video); reconnecting x") {
+		t.Fatal("line not logged")
+	}
+	s.Message([]byte(`{"type":"viewer_log","line":"` + strings.Repeat("y", 300) + `"}`))
+	if !r.logged("phone: "+strings.Repeat("y", 240)) || r.logged(strings.Repeat("y", 241)) {
+		t.Fatal("long line not cut at 240")
+	}
+	for i := 0; i < 30; i++ {
+		s.Message([]byte(`{"type":"viewer_log","line":"spam ` + fmtInt(float64(i)) + `"}`))
+	}
+	if !r.logged("spam 17") || r.logged("spam 18") {
+		t.Fatal("not 20 a minute")
+	}
+	r.clock.advance(time.Minute)
+	s.Message([]byte(`{"type":"viewer_log","line":"next minute"}`))
+	if !r.logged("phone: next minute") {
+		t.Fatal("next minute dropped")
+	}
+	// Not input: never acked, never moves the pointer.
+	if len(r.conn.sent("input_ack")) != 0 {
+		t.Fatal("acked")
+	}
+}

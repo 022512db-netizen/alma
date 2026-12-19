@@ -17,8 +17,6 @@
 
 package me.yetone.alma.artifacts
 
-import org.webrtc.VideoFrame
-import org.webrtc.VideoSink
 import java.util.concurrent.atomic.AtomicInteger
 
 class ScreenFreezeWatch {
@@ -243,11 +241,19 @@ class ScreenInputWatch {
     }
 }
 
-/** Counts the frames of a video track as they arrive, on WebRTC's thread. */
-class ScreenVideoCounter : VideoSink {
+/** Counts the video frames the phone actually put on screen: handed to a
+ *  video surface that is attached, has its texture, and is not hidden under
+ *  the still. It used to count the frames the track received, and a picture
+ *  stuck on the phone while those kept coming read as a moving picture:
+ *  nothing said frozen and nothing rebuilt it, until the Screen page was
+ *  left and opened again (2026-12-20). Surfaces call in on WebRTC's thread. */
+class ScreenVideoCounter {
     private val n = AtomicInteger()
+    private val up = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Any, Boolean>())
+    /** Frames shown so far. */
     val count: Int get() = n.get()
-    override fun onFrame(frame: VideoFrame?) {
-        if (frame != null) n.incrementAndGet()
-    }
+    /** Surfaces on screen now (shown or under the still). */
+    val surfacesUp: Int get() = up.size
+    fun shown() { n.incrementAndGet() }
+    fun surface(id: Any, isUp: Boolean) { if (isUp) up.add(id) else up.remove(id) }
 }

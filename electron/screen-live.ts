@@ -681,6 +681,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     // What the viewer last said it drew (viewer_stats).
     let viewer: Record<string, unknown> | null = null;
     let viewerFreezes = 0;
+    let viewerLogAt = 0;
+    let viewerLogs = 0;
     let pulseTimer: NodeJS.Timeout | null = null;
     /** When the phone was last heard from, once it has reported its stats (null: not watched for silence). */
     let heardAt: number | null = null;
@@ -1699,6 +1701,23 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 viewerFreezes = freezes;
                 break;
             }
+            case 'viewer_log': {
+                // What the phone did about its picture (said frozen, rebuilt
+                // it), kept here where a freeze in the wild can be read later.
+                // One line of plain text each, twenty a minute at most.
+                if (typeof msg.line !== 'string' || !msg.line) break;
+                const now = Date.now();
+                if (now - viewerLogAt >= 60_000) {
+                    viewerLogAt = now;
+                    viewerLogs = 0;
+                }
+                if (viewerLogs >= 20) break;
+                viewerLogs += 1;
+                // eslint-disable-next-line no-control-regex
+                const line = Array.from(msg.line).slice(0, 240).join('').replace(/[\u0000-\u001f\u007f]/g, ' ');
+                console.log(`[screen-live] phone: ${line}`);
+                break;
+            }
         }
     };
 
@@ -1706,7 +1725,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         // Heard from (the socket or the video's data channel): a phone that
         // reports its stats is watched for silence from then on.
         if (!closed && (heardAt !== null || msg.type === 'viewer_stats')) heardAt = Date.now();
-        if (msg.type === 'frame_ack' || msg.type === 'viewer_stats') {
+        if (msg.type === 'frame_ack' || msg.type === 'viewer_stats' || msg.type === 'viewer_log') {
             handleViewer(msg);
             return;
         }

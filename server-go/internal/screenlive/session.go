@@ -19,28 +19,28 @@ import (
 
 // Session timings (screen-live.ts).
 const (
-	liveShotTimeout   = 10 * time.Second
-	jpegInterval      = 125 * time.Millisecond
-	yieldToAction     = 400 * time.Millisecond
-	windowThumbWidth  = 400
-	windowProbeWidth  = 32
-	errorThrottle     = 2 * time.Second
-	pulseEvery        = time.Second
+	liveShotTimeout    = 10 * time.Second
+	jpegInterval       = 125 * time.Millisecond
+	yieldToAction      = 400 * time.Millisecond
+	windowThumbWidth   = 400
+	windowProbeWidth   = 32
+	errorThrottle      = 2 * time.Second
+	pulseEvery         = time.Second
 	PhoneSilent        = 20 * time.Second
 	rtcStatsStale      = 8 * time.Second
 	rtcDisconnectStale = 4 * time.Second
 	rtcConnectStale    = 12 * time.Second
 	summaryLogEvery    = 30 * time.Second
-	focusPoll         = 1500 * time.Millisecond
-	clipboardMaxChars = 64 * 1024
-	clipboardPoll     = time.Second
-	clipboardQuiet    = 1500 * time.Millisecond
-	lockPoll          = 1500 * time.Millisecond
-	unlockMaxFailures = 3
-	unlockCooldown    = 60 * time.Second
-	relockGrace       = 30 * time.Second
-	relockLeave       = 1500 * time.Millisecond
-	FitFirstWait      = 6 * time.Second
+	focusPoll          = 1500 * time.Millisecond
+	clipboardMaxChars  = 64 * 1024
+	clipboardPoll      = time.Second
+	clipboardQuiet     = 1500 * time.Millisecond
+	lockPoll           = 1500 * time.Millisecond
+	unlockMaxFailures  = 3
+	unlockCooldown     = 60 * time.Second
+	relockGrace        = 30 * time.Second
+	relockLeave        = 1500 * time.Millisecond
+	FitFirstWait       = 6 * time.Second
 )
 
 // Helper is the computer-use helper daemon (computerUseManager): cmd on a
@@ -404,22 +404,22 @@ type Session struct {
 	lastSentH       float64
 
 	// Video.
-	rtc             RTCVideo
-	rtcArgs         *rtcStartArgs
-	rtcCaptures     bool
-	rtcConnected    bool
-	rtcNative       bool
+	rtc               RTCVideo
+	rtcArgs           *rtcStartArgs
+	rtcCaptures       bool
+	rtcConnected      bool
+	rtcNative         bool
 	rtcGeneration     int
 	rtcCursorSent     *bool
 	rtcCreatedAt      time.Time
 	rtcConnectedAt    time.Time
 	rtcDisconnectedAt time.Time
 	rtcRebuilds       int
-	lastLive        *jsonx.Object
-	lastLiveAt      time.Time
-	videoView       *VideoView
-	videoQuality    *VideoQuality
-	videoBackground bool
+	lastLive          *jsonx.Object
+	lastLiveAt        time.Time
+	videoView         *VideoView
+	videoQuality      *VideoQuality
+	videoBackground   bool
 	// fitReady closes once ?fit='s display is made (or FitFirstWait went by).
 	fitReady chan struct{}
 
@@ -444,14 +444,14 @@ type Session struct {
 	phoneDrawsSent   *bool
 
 	// Input.
-	queue       []func()
-	queueBusy   bool
-	moveWaiting *inputSlot
-	scrollWait  *scrollStep
-	scrollTo    *scrollStep
-	lastSeq     float64
-	lastInputAt time.Time
-	lastTextAt  time.Time
+	queue               []func()
+	queueBusy           bool
+	moveWaiting         *inputSlot
+	scrollWait          *scrollStep
+	scrollTo            *scrollStep
+	lastSeq             float64
+	lastInputAt         time.Time
+	lastTextAt          time.Time
 	pointerAt           [2]float64
 	heldButton          string
 	heldButtonPos       [2]float64
@@ -463,9 +463,13 @@ type Session struct {
 	// The viewer's own reports.
 	viewer        *jsonx.Object
 	viewerFreezes float64
-	heardAt       *time.Time
-	pulse         *timer
-	summaryAt     time.Time
+	// The viewer's own log lines (viewer_log): when this minute's began,
+	// and how many it has had.
+	viewerLogAt time.Time
+	viewerLogs  int
+	heardAt     *time.Time
+	pulse       *timer
+	summaryAt   time.Time
 
 	unlockedByPhone bool
 	leaving         bool
