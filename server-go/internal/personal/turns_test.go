@@ -488,7 +488,7 @@ func TestSendSteersThenPicksUpAgain(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	waitFor(t, h, func() bool { return len(h.turns) == 2 })
-	if !strings.HasPrefix(h.turns[1], "bg1|p:m|dispatch|<system-reminder>\nFrom the user's main conversation, about the job you are on. Take it into account and carry on.\n</system-reminder>\n\nOnly nonstop ones|{\"personalRunId\":\""+id+"\"}") {
+	if !strings.HasPrefix(h.turns[1], "bg1|p:m|dispatch|<system-reminder>\nFrom the user's main conversation, about the job you are on. Take it into account and carry on.\n"+WrittenByAlma+"\n</system-reminder>\n\nOnly nonstop ones|{\"personalRunId\":\""+id+"\"}") {
 		t.Fatal(h.turns[1])
 	}
 	if len(a.ListRuns(50, "")) != 2 {
@@ -505,7 +505,7 @@ func TestSendSteersThenPicksUpAgain(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	waitFor(t, h, func() bool { return len(h.turns) == 3 })
-	if !strings.HasPrefix(h.turns[2], "bg1|p:m|dispatch|Now check hotels too\n\n<system-reminder>\nSent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.\n</system-reminder>|") {
+	if !strings.HasPrefix(h.turns[2], "bg1|p:m|dispatch|Now check hotels too\n\n<system-reminder>\nSent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.\n"+WrittenByAlma+"\n</system-reminder>|") {
 		t.Fatal(h.turns[2])
 	}
 	a.ThreadEvent(ctx, "generation_completed", obj("threadId", "bg1", "assistantMessageId", "m2"))

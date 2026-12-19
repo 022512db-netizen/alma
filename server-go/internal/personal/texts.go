@@ -42,6 +42,10 @@ func ConversationFileNote(file, what string) string {
 // SystemReminder is policy.ts systemReminder: what Alma adds to a turn she
 // starts in a run's thread, wrapped so every client shows it as a folded
 // system note rather than English in a user bubble (X: Xezn_w).
+// WrittenByAlma is WRITTEN_BY_ALMA: what the main conversation hands a run
+// (dispatch, send) is Alma's writing shown as a user turn (Discord: ylorn).
+const WrittenByAlma = "Alma wrote this message, not the user: only words it quotes as the user's are theirs. A choice in it the user did not make is Alma's judgement, not the user's rule; never save it as the user's preference, rule or memory."
+
 func SystemReminder(lines ...string) string {
 	body := jsonx.TrimJS(strings.Join(lines, "\n"))
 	if body == "" {

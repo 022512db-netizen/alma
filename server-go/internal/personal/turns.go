@@ -938,6 +938,10 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 			from+" Work on your own until it is done; nobody is watching this thread.",
 			DoneMeans+" Don't stop at a plan, a branch or an open PR when finishing is yours to do. Coding you hand to a herdr chat (`alma herdr new`/`send`) is followed by the main conversation until it is done; say in your conclusion which chat has it.",
 			"Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress \"<one short line>\"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.")
+		if in.Origin == "" {
+			// Alma's words, not the user's; a webhook's task is neither.
+			note = append(note[:len(note)-2], append([]string{WrittenByAlma}, note[len(note)-2:]...)...)
+		}
 		text = strings.Join([]string{task, "", SystemReminder(note...)}, "\n")
 	}
 	if !in.Busy {
@@ -1097,9 +1101,9 @@ func (a *Agent) Send(ctx context.Context, in SendInput) (run *jsonx.Object, stee
 	}
 	var turn string
 	if steered {
-		turn = SystemReminder("From the user's main conversation, about the job you are on. Take it into account and carry on.") + "\n\n" + text
+		turn = SystemReminder("From the user's main conversation, about the job you are on. Take it into account and carry on.", WrittenByAlma) + "\n\n" + text
 	} else {
-		turn = text + "\n\n" + SystemReminder("Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.")
+		turn = text + "\n\n" + SystemReminder("Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.", WrittenByAlma)
 	}
 	source := sv(r, "source")
 	if source == "" {

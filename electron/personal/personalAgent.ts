@@ -67,6 +67,7 @@ import {
     type SideReply,
     stringField,
     systemReminder,
+    WRITTEN_BY_ALMA,
     triageMemoryQuery,
     routineDigestMemoryQuery,
     turnEndFailure,
@@ -1140,6 +1141,7 @@ export class PersonalAgent implements PersonalAgentApi {
                   systemReminder(
                       ...contextNote,
                       "Dispatched from the user's main conversation. Work on your own until it is done; nobody is watching this thread.",
+                      WRITTEN_BY_ALMA,
                       `${DONE_MEANS} Don't stop at a plan, a branch or an open PR when finishing is yours to do. Coding you hand to a herdr chat (\`alma herdr new\`/\`send\`) is followed by the main conversation until it is done; say in your conclusion which chat has it.`,
                       'Only if it runs long and you reach a real milestone the user would want to hear about (found the options, hit a blocker), run `alma personal progress "<one short line>"`: it is texted to the user as is, so write it to them, in their language, the way a friend would. At most once or twice; never for routine steps.'
                   ),
@@ -1218,8 +1220,8 @@ export class PersonalAgent implements PersonalAgentApi {
             this.updateProgress(run, true);
         }
         const turn = steered
-            ? `${systemReminder("From the user's main conversation, about the job you are on. Take it into account and carry on.")}\n\n${text}`
-            : `${text}\n\n${systemReminder("Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.")}`;
+            ? `${systemReminder("From the user's main conversation, about the job you are on. Take it into account and carry on.", WRITTEN_BY_ALMA)}\n\n${text}`
+            : `${text}\n\n${systemReminder("Sent from the user's main conversation about this job. Do what it asks, building on the work above; your conclusion is posted back to them.", WRITTEN_BY_ALMA)}`;
         // Handing work to a run keeps the main conversation's word, as a dispatch does.
         this.lastDispatchAt = Date.now();
         host.startTurn(threadId, model, turn, run.source ?? 'dispatch', { personalRunId: run.id }, steered ? undefined : reasoningEffort).catch(err => {

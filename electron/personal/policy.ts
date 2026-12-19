@@ -546,6 +546,13 @@ export function isCommitment(answer: string | null | undefined): boolean {
  * in <system-reminder>, every client shows them as a folded system note, not
  * as English words in a user bubble the user never wrote (X: Xezn_w).
  */
+/**
+ * What the main conversation hands a run (dispatch, send) is Alma's writing,
+ * shown as a user turn: this says so, so the run never takes Alma's
+ * paraphrase or choices for the user's own words (Discord: ylorn).
+ */
+export const WRITTEN_BY_ALMA = "Alma wrote this message, not the user: only words it quotes as the user's are theirs. A choice in it the user did not make is Alma's judgement, not the user's rule; never save it as the user's preference, rule or memory.";
+
 export function systemReminder(...lines: string[]): string {
     const body = lines.join('\n').trim();
     return body ? `<system-reminder>\n${body}\n</system-reminder>` : '';

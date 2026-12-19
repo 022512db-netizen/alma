@@ -73,7 +73,7 @@ If a <persisted-active-work> block is given, carry each of its open items, promi
 The user's standing rules, preferences and corrections that still apply — how to work, what to always or never do, what every result must meet — each in the user's own words, original language, with the date when known, one per line: - "<exact words>" (<date>) — <scope, if not obvious>. Never paraphrase, translate or merge quotes. Not here: feature requests and bug reports (tasks: Active work), questions, complaints, one-off instructions for a single step, and anything the assistant wrote. Each rule once, its shortest complete quote.
 
 ## Decisions
-Settled choices that must not be reopened, one per line: - <decision> — <why>. Approaches that failed are one line each: - ✗ <what was tried> — <why it failed> — don't retry.
+Settled choices that must not be reopened, one per line: - <decision> — <why> — (user) when the user decided it, (Alma) when the assistant chose it on its own; an (Alma) line is not a user rule. Approaches that failed are one line each: - ✗ <what was tried> — <why it failed> — don't retry.
 
 ## Context
 Background the work still needs that fits nowhere above — how a system works, where something lives, what an investigation found — grouped by topic under "### <topic>" subheadings, short lines, no history.`;
