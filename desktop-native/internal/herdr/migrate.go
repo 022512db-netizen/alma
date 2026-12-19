@@ -9,6 +9,7 @@ package herdr
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -249,4 +250,40 @@ func (s *Store) Migrate(ctx context.Context) error {
 		st.Migration = m
 	})
 	return &AgentError{msg}
+}
+
+// MoveToTui has the host's Alma move Herdr Core chats back into the herdr
+// TUI, each agent reopening its conversation there (POST
+// /api/herdr/move-to-tui). It answers how many moved and the ones that
+// stayed; /ws/herdr says where each went.
+func (s *Store) MoveToTui(ctx context.Context, paneIDs []string) (int, []MigrateSkipped, error) {
+	r, err := s.Backend.Post(ctx, "/api/herdr/move-to-tui", map[string]any{"pane_ids": paneIDs})
+	if err != nil {
+		return 0, nil, err
+	}
+	if r.Status == 404 && jobj(jobj(r.JSON)["error"]) == nil {
+		return 0, nil, &AgentError{"Update Alma on that computer to move chats to the herdr TUI."}
+	}
+	if err := archiveErr(r); err != nil {
+		return 0, nil, err
+	}
+	s.Kick()
+	j := jobj(r.JSON)
+	n, _ := j["moved"].(float64)
+	return int(n), parseSkipped(j["skipped"]), nil
+}
+
+// CanMoveToTui is whether a chat in pane can move back into the herdr TUI:
+// it is on Herdr Core and the herdr TUI runs beside it (its workspaces are
+// in the snapshot).
+func CanMoveToTui(snap Snapshot, pane string) bool {
+	if !strings.HasPrefix(pane, "hc:") {
+		return false
+	}
+	for _, w := range snap.Workspaces {
+		if !strings.HasPrefix(w.ID, "hc:") {
+			return true
+		}
+	}
+	return false
 }

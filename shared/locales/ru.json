@@ -6854,7 +6854,13 @@
             "previewNotFound": "Этот архивный чат больше не в списке.",
             "previewFailed": "Не удалось загрузить историю чата"
         },
+        "moveToTui": {
+            "done": "Перенесено в herdr TUI",
+            "failed": "Не удалось перенести в herdr TUI: {{error}}",
+            "stayed": "Остался в Herdr Core: {{why}}"
+        },
         "menu": {
+            "moveToTui": "Перенести в herdr TUI",
             "archive": "В архив",
             "delete": "Удалить…",
             "renameWorkspace": "Переименовать воркспейс…",

@@ -6814,7 +6814,13 @@
             "previewNotFound": "This archived chat is no longer in the list.",
             "previewFailed": "Couldn't load chat history"
         },
+        "moveToTui": {
+            "done": "Moved to the herdr TUI",
+            "failed": "Couldn't move it to the herdr TUI: {{error}}",
+            "stayed": "It stayed on Herdr Core: {{why}}"
+        },
         "menu": {
+            "moveToTui": "Move to herdr TUI",
             "archive": "Archive",
             "delete": "Delete…",
             "renameWorkspace": "Rename workspace…",

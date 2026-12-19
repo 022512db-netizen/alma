@@ -8,6 +8,7 @@ package herdr
 // into Herdr Core.
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"sync"
@@ -23,6 +24,7 @@ func (s *Service) registerSetupRoutes(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/agents/dismiss", Group, true, s.agentsDismissRoute)
 	r.Handle(http.MethodGet, "/api/herdr/migrate", Group, false, s.migrateGet)
 	r.Handle(http.MethodPost, "/api/herdr/migrate", Group, true, s.migratePost)
+	r.Handle(http.MethodPost, "/api/herdr/move-to-tui", Group, true, s.moveToTuiPost)
 }
 
 // Onboard is onboard(agents): Herdr Core installed and started, and the
@@ -190,6 +192,46 @@ func (s *Service) agentsDismissRoute(w http.ResponseWriter, r *http.Request, bod
 	}
 	setup.Dismiss(kindOf(b))
 	httpx.JSON(w, r, http.StatusOK, obj("ok", true))
+	return nil
+}
+
+// moveToTuiPost is POST /api/herdr/move-to-tui {pane_ids}: Herdr Core
+// chats back into the herdr TUI; answers once they moved, with the panes
+// that stayed and why.
+func (s *Service) moveToTuiPost(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+	var ids []string
+	if b, err := jsonx.Parse(body); err == nil {
+		arr, _ := ccGet(b, "pane_ids").([]any)
+		for _, v := range arr {
+			if id, ok := v.(string); ok && id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		rpcError(w, r, http.StatusBadRequest, "bad_request", "pane_ids is required")
+		return nil
+	}
+	done, err := s.Runtime.Migration.MoveToTui(ids)
+	if err != nil {
+		code, status := "failed", http.StatusInternalServerError
+		var re *RPCError
+		if errors.As(err, &re) {
+			code = re.Code
+			switch code {
+			case "not_found":
+				status = http.StatusNotFound
+			case "busy":
+				status = http.StatusConflict
+			case "herdr_unavailable":
+				status = http.StatusBadGateway
+			}
+		}
+		rpcError(w, r, status, code, errMessage(err))
+		return nil
+	}
+	js := done.JS()
+	httpx.JSON(w, r, http.StatusOK, obj("moved", float64(done.Moved), "skipped", js.Val("skipped")))
 	return nil
 }
 

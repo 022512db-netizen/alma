@@ -6751,7 +6751,13 @@
             "previewNotFound": "このアーカイブ済みチャットはリストにありません。",
             "previewFailed": "チャット履歴を読み込めませんでした"
         },
+        "moveToTui": {
+            "done": "herdr TUI に移動しました",
+            "failed": "herdr TUI に移動できませんでした：{{error}}",
+            "stayed": "Herdr Core に残りました：{{why}}"
+        },
         "menu": {
+            "moveToTui": "herdr TUI に移動",
             "archive": "アーカイブ",
             "delete": "削除…",
             "renameWorkspace": "ワークスペース名を変更…",

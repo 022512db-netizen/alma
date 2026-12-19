@@ -125,10 +125,15 @@ export interface MigrateDeps extends RestartDeps {
     progress(state: MigrateState): void;
 }
 
-/** The old herdr's panes, as they would move. */
-export function migrationPlan(snapshot: unknown): MoveWorkspace[] {
+/**
+ * The old herdr's panes, as they would move. With `core`, Herdr Core's
+ * instead, for the move back into the herdr TUI; `only` keeps the panes
+ * picked (Discord: xy).
+ */
+export function migrationPlan(snapshot: unknown, o: { core?: boolean; only?: ReadonlySet<string> } = {}): MoveWorkspace[] {
     const s = (snapshot ?? {}) as Snap;
-    const panes = (s.panes ?? []).filter(p => p?.pane_id && !isCoreId(p.pane_id));
+    const core = !!o.core;
+    const panes = (s.panes ?? []).filter(p => p?.pane_id && isCoreId(p.pane_id) === core && (!o.only || o.only.has(p.pane_id)));
     const tabs = new Map((s.tabs ?? []).map(t => [t.tab_id, t]));
     const perTab = new Map<string, number>();
     for (const p of panes) perTab.set(p.tab_id, (perTab.get(p.tab_id) ?? 0) + 1);
@@ -140,7 +145,7 @@ export function migrationPlan(snapshot: unknown): MoveWorkspace[] {
     };
     const out: MoveWorkspace[] = [];
     for (const ws of s.workspaces ?? []) {
-        if (!ws?.workspace_id || isCoreId(ws.workspace_id)) continue;
+        if (!ws?.workspace_id || isCoreId(ws.workspace_id) !== core) continue;
         // Tabs in their order in the workspace, panes in theirs.
         const order = (s.tabs ?? []).filter(t => t.workspace_id === ws.workspace_id).map(t => t.tab_id);
         const mine = panes.filter(p => p.workspace_id === ws.workspace_id).sort((a, b) => order.indexOf(a.tab_id) - order.indexOf(b.tab_id));
@@ -171,7 +176,7 @@ export function migrationPlan(snapshot: unknown): MoveWorkspace[] {
     // The old herdr opens a workspace of its own once its last one closes:
     // one bare shell, nothing to move. Counted, it kept the note up for good,
     // and moving it only had the old herdr open another.
-    if (out.length === 1 && out[0].panes.length === 1) {
+    if (!core && !o.only && out.length === 1 && out[0].panes.length === 1) {
         const p = out[0].panes[0];
         const own = (s.tabs ?? []).filter(t => t.workspace_id === out[0].workspace_id);
         if (!p.agent && !p.sleeping && !p.tab_label && own.length <= 1) return [];
@@ -267,8 +272,11 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 /**
  * Moves the plan's panes into Herdr Core, one at a time. Each workspace
  * opens once in Herdr Core, under its name, when its first pane moves.
+ * With `to` 'herdr' they move back into the herdr TUI the same way.
  */
-export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[]): Promise<MigrateState> {
+export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[], to: 'hc' | 'herdr' = 'hc'): Promise<MigrateState> {
+    const intoCore = to === 'hc';
+    const where = intoCore ? 'Herdr Core' : 'herdr';
     const log = deps.log ?? (() => {});
     const state: MigrateState = { running: true, total: plan.reduce((n, w) => n + w.panes.length, 0), done: 0, moved: 0, skipped: [] };
     const report = () => deps.progress({ ...state, skipped: [...state.skipped] });
@@ -299,7 +307,7 @@ export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[]): Promise
                 const snap = deps.snapshot() as Snap | null;
                 const size = (id: string) => (snap?.tabs ?? []).filter(t => t.workspace_id === id).length;
                 const found = (snap?.workspaces ?? [])
-                    .filter(w => isCoreId(w.workspace_id) && w.label === name)
+                    .filter(w => isCoreId(w.workspace_id) === intoCore && w.label === name)
                     .sort((a, b) => size(b.workspace_id) - size(a.workspace_id))[0];
                 if (found) target = found.workspace_id;
             }
@@ -308,15 +316,15 @@ export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[]): Promise
                     label: name,
                     cwd: cwd ?? undefined,
                     focus: false,
-                    backend: 'hc',
+                    backend: to,
                 });
                 target = (made as { workspace?: { workspace_id?: string } })?.workspace?.workspace_id ?? null;
                 const root = firstPane(made);
-                if (!target || !root) throw new HerdrRpcError('open_failed', 'Herdr Core opened no workspace');
+                if (!target || !root) throw new HerdrRpcError('open_failed', `${where} opened no workspace`);
                 return root;
             }
             const pane = firstPane(await deps.call('tab.create', { workspace_id: target, cwd: cwd ?? undefined, focus: false }));
-            if (!pane) throw new HerdrRpcError('open_failed', 'Herdr Core opened no tab');
+            if (!pane) throw new HerdrRpcError('open_failed', `${where} opened no tab`);
             return pane;
         };
 

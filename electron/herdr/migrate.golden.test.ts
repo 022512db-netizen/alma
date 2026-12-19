@@ -44,6 +44,9 @@ function answerer(table: Record<string, Json> | undefined) {
     };
 }
 
+/** A case's plan options: `core` plans Herdr Core's panes, `only` keeps those listed. */
+const planOpts = (c: Json) => ({ core: !!c.core, ...(c.only ? { only: new Set<string>(c.only) } : {}) });
+
 async function runMigrate(c: Json): Promise<unknown> {
     const snaps: Json[] = c.snaps;
     let at = 0;
@@ -80,7 +83,7 @@ async function runMigrate(c: Json): Promise<unknown> {
     const random = vi.spyOn(Math, 'random').mockImplementation(() => 0.5);
     const now = vi.spyOn(Date, 'now').mockImplementation(() => 1_000_000_000_000);
     try {
-        const state = await migrate(deps, c.plan ?? migrationPlan(snaps[0]));
+        const state = await migrate(deps, c.plan ?? migrationPlan(snaps[0], planOpts(c)), c.to ?? 'hc');
         return JSON.parse(JSON.stringify({ state, events }));
     } finally {
         random.mockRestore();
@@ -89,7 +92,7 @@ async function runMigrate(c: Json): Promise<unknown> {
 }
 
 async function runCase(c: Json): Promise<unknown> {
-    if (c.plan !== undefined && c.snaps === undefined) return JSON.parse(JSON.stringify({ plan: migrationPlan(c.plan), count: legacyCount(c.plan) }));
+    if (c.plan !== undefined && c.snaps === undefined) return JSON.parse(JSON.stringify({ plan: migrationPlan(c.plan, planOpts(c)), count: legacyCount(c.plan) }));
     if (c.settled) {
         const s = c.settled;
         const la: Record<string, number> = s.lastActive ?? {};

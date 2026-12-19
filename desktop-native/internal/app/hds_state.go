@@ -67,6 +67,9 @@ type hdsCtxMenu struct {
 	snoozedPane *herdr.Pane
 	// snoozePaneID is a non-snoozed pane that can be manually snoozed from the menu.
 	snoozePaneID string
+	// moveTui is the tab's Herdr Core pane when the herdr TUI runs beside
+	// it, so its chat can move back there (hds_move_tui.go).
+	moveTui string
 	// parentFold toggles manual collapse of a parent row's nested sub-sessions.
 	parentFold *hdsRowFold
 }

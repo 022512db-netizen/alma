@@ -511,6 +511,71 @@ func (m *Migration) move(plan []MoveWorkspace) (MigrateState, error) {
 	return done, nil
 }
 
+// MoveToTui is moveToTui: Herdr Core chats back into the herdr TUI, each
+// agent opening its session again there (Discord: xy). The automatic move
+// into Herdr Core stops, or it would take them straight back.
+func (m *Migration) MoveToTui(paneIDs []string) (MigrateState, error) {
+	m.mu.Lock()
+	if m.run != nil {
+		m.mu.Unlock()
+		return MigrateState{}, &RPCError{Code: "busy", Message: "a move is already running"}
+	}
+	herdrUp := false
+	if m.o.Backends != nil {
+		herdrUp, _ = m.o.Backends()
+	}
+	if !herdrUp {
+		m.mu.Unlock()
+		return MigrateState{}, &RPCError{Code: "herdr_unavailable", Message: "the herdr TUI is not running"}
+	}
+	only := map[string]bool{}
+	for _, id := range paneIDs {
+		only[id] = true
+	}
+	plan := MigrationPlanOf(m.snapshot(), true, only)
+	if len(plan) == 0 {
+		m.mu.Unlock()
+		return MigrateState{}, &RPCError{Code: "not_found", Message: "no Herdr Core chat to move"}
+	}
+	r := &migrationRun{done: make(chan struct{}), began: make(chan struct{})}
+	m.run = r
+	m.mu.Unlock()
+	m.setAuto(false)
+	defer func() {
+		m.mu.Lock()
+		m.run = nil
+		m.mu.Unlock()
+		r.markBegan()
+		close(r.done)
+		m.kick()
+	}()
+	var deps AgentDeps
+	if m.o.Deps != nil {
+		deps = m.o.Deps()
+	}
+	r.state = MigrateTo(MigrateDeps{
+		AgentDeps:    deps,
+		Log:          m.o.Log,
+		RandHex:      m.o.RandHex,
+		Now:          m.o.Now,
+		Snapshot:     m.snapshot,
+		Kick:         m.kick,
+		Asleep:       m.o.Asleep,
+		ForgetAsleep: m.o.ForgetAsleep,
+		Background:   m.o.Background,
+		Holding:      m.o.Holding,
+		Moved: func(mv MigrateMoved) {
+			if m.o.Moved != nil {
+				m.o.Moved(mv)
+			}
+			if m.o.Notify != nil {
+				m.o.Notify(obj("type", "moved", "moved", mv.JS()))
+			}
+		},
+	}, plan, "herdr")
+	return r.state, nil
+}
+
 func (m *Migration) kick() {
 	if m.o.Kick != nil {
 		m.o.Kick()

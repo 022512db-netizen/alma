@@ -89,7 +89,7 @@ import { HerdrReplies, type RepliesWriter } from './replies';
 import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
 import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, forkPiTail, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
-import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
+import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateDeps, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { askTitle, PaneTurnTitles, readLatestTurn, TurnTitles, type TurnSummarizer } from './turn-title';
@@ -4017,32 +4017,11 @@ export class HerdrService {
                     const ok = this.setup.binary() ? await this.setup.start() : await this.setup.install();
                     if (!ok || !(await this.waitCore())) throw new HerdrRpcError('herdr_unavailable', this.setup.state().error || "Herdr Core didn't start");
                 }
-                const deps = this.directDeps();
                 const done = await migrate(
-                    {
-                        ...deps,
-                        snapshot: () => this.hub.currentSnapshot(),
-                        kick: () => this.hub.kick(),
-                        asleep: id => {
-                            const e = this.sleep.get(id);
-                            if (!e?.asleep || !e.agent_session.value || !isResumable(e.agent)) return null;
-                            return { agent: e.agent, session: e.agent_session.value, flags: e.args, cwd: e.cwd };
-                        },
-                        forgetAsleep: id => void this.sleep.remove(id),
-                        background: async id => (await this.backgroundOf(id)).map(p => p.command),
-                        holding: (id, on) => {
-                            if (on) this.restarting.add(id);
-                            else this.restarting.delete(id);
-                        },
-                        moved: m => {
-                            this.lastUsed.delete(m.from_pane);
-                            this.hub.notify({ type: 'moved', moved: m });
-                        },
-                        progress: state => {
-                            this.migration = state;
-                            this.announceMigrate();
-                        },
-                    },
+                    this.moveDeps(state => {
+                        this.migration = state;
+                        this.announceMigrate();
+                    }),
                     plan
                 );
                 for (const sk of done.skipped) if (sk.reason === 'unsupported' || sk.reason === 'failed') this.migrateGaveUp.set(sk.pane_id, sk);
@@ -4056,6 +4035,50 @@ export class HerdrService {
         })().finally(() => {
             this.migrationRun = null;
             void this.foldSameNamed();
+            this.hub.kick();
+        });
+        this.migrationRun = run;
+        return run;
+    }
+
+    /** What migrate() moves chats with; `progress` hears how it goes. */
+    private moveDeps(progress: (s: MigrateState) => void): MigrateDeps {
+        return {
+            ...this.directDeps(),
+            snapshot: () => this.hub.currentSnapshot(),
+            kick: () => this.hub.kick(),
+            asleep: id => {
+                const e = this.sleep.get(id);
+                if (!e?.asleep || !e.agent_session.value || !isResumable(e.agent)) return null;
+                return { agent: e.agent, session: e.agent_session.value, flags: e.args, cwd: e.cwd };
+            },
+            forgetAsleep: id => void this.sleep.remove(id),
+            background: async id => (await this.backgroundOf(id)).map(p => p.command),
+            holding: (id, on) => {
+                if (on) this.restarting.add(id);
+                else this.restarting.delete(id);
+            },
+            moved: m => {
+                this.lastUsed.delete(m.from_pane);
+                this.hub.notify({ type: 'moved', moved: m });
+            },
+            progress,
+        };
+    }
+
+    /**
+     * Moves Herdr Core chats back into the herdr TUI, each agent opening its
+     * session again there (Discord: xy). The automatic move into Herdr Core
+     * stops, or it would take them straight back.
+     */
+    moveToTui(paneIds: string[]): Promise<MigrateState> {
+        if (this.migrationRun) return Promise.reject(new HerdrRpcError('busy', 'a move is already running'));
+        if (!this.hub.backends().herdr) return Promise.reject(new HerdrRpcError('herdr_unavailable', 'the herdr TUI is not running'));
+        const plan = migrationPlan(this.hub.currentSnapshot(), { core: true, only: new Set(paneIds) });
+        if (!plan.length) return Promise.reject(new HerdrRpcError('not_found', 'no Herdr Core chat to move'));
+        this.setMigrateAuto(false);
+        const run = migrate(this.moveDeps(() => {}), plan, 'herdr').finally(() => {
+            this.migrationRun = null;
             this.hub.kick();
         });
         this.migrationRun = run;
@@ -5590,6 +5613,21 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
         svc.migrateToCore().catch(err => console.warn(`[herdr] moving into Herdr Core failed: ${err instanceof Error ? err.message : err}`));
         res.json(svc.migrateMessage());
+    });
+
+    // Herdr Core chats back into the herdr TUI, by pane: { pane_ids }.
+    // Answers once they moved, with the panes that stayed and why.
+    app.post('/api/herdr/move-to-tui', async (req: Request, res: Response) => {
+        const ids = Array.isArray(req.body?.pane_ids) ? req.body.pane_ids.filter((x: unknown): x is string => typeof x === 'string' && !!x) : [];
+        if (!ids.length) return res.status(400).json({ error: { code: 'bad_request', message: 'pane_ids is required' } });
+        try {
+            const done = await svc.moveToTui(ids);
+            res.json({ moved: done.moved, skipped: done.skipped });
+        } catch (err) {
+            const code = err instanceof HerdrRpcError ? err.code : 'failed';
+            const status = code === 'not_found' ? 404 : code === 'busy' ? 409 : code === 'herdr_unavailable' ? 502 : 500;
+            res.status(status).json({ error: { code, message: err instanceof Error ? err.message : String(err) } });
+        }
     });
 
     // Workspaces and tabs whose agents don't buzz the phone.

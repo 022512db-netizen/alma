@@ -2187,6 +2187,9 @@ func (a *App) hdsTabCtxMenu(sel hdsSel, cv herdr.Conversation, fold *hdsRowFold,
 			pn := cv.Pane
 			m.permPane = &pn
 		}
+		if herdr.CanMoveToTui(sel.State.Snapshot, cv.Pane.ID) {
+			m.moveTui = cv.Pane.ID
+		}
 		if cv.Pane.ID != "" {
 			if cv.Pane.IsSnoozed(now) {
 				pn := cv.Pane
@@ -2471,6 +2474,12 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 			a.hdsPRMenuItems(c, p, sel, m, open)
 			menuSeparator(c, p)
+			if m.moveTui != "" && sel.Store != nil {
+				if sbMenuItem(c, p, "move-tui", luTerminal, p.Foreground, i18n.T("herdr.menu.moveToTui", "Move to herdr TUI"), p.Foreground, nil).Clicked() && open {
+					s.ctxMenu = nil
+					a.hdsMoveToTui(sel, m.moveTui)
+				}
+			}
 			if m.archive != "" && sel.Host != nil {
 				if sbMenuItem(c, p, "archive", artGIArchive, p.Foreground, i18n.T("herdr.menu.archive", "Archive"), p.Foreground, nil).Clicked() && open {
 					s.ctxMenu = nil

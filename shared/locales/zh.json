@@ -6800,7 +6800,13 @@
             "previewNotFound": "该归档对话已不在列表中。",
             "previewFailed": "无法加载对话历史"
         },
+        "moveToTui": {
+            "done": "已移到 herdr TUI",
+            "failed": "无法移到 herdr TUI：{{error}}",
+            "stayed": "没有移动，仍在 Herdr Core：{{why}}"
+        },
         "menu": {
+            "moveToTui": "移到 herdr TUI",
             "archive": "归档",
             "delete": "删除…",
             "renameWorkspace": "重命名工作区…",

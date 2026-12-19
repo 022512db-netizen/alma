@@ -2182,6 +2182,416 @@
    "snaps": [
     {}
    ]
+  },
+  {
+   "name": "core plan, the picked panes",
+   "plan": {
+    "workspaces": [
+     {
+      "workspace_id": "hc:w0",
+      "label": "core"
+     },
+     {
+      "workspace_id": "w1",
+      "label": "old"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "hc:t0",
+      "workspace_id": "hc:w0"
+     },
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     },
+     {
+      "tab_id": "t2",
+      "workspace_id": "w1"
+     },
+     {
+      "tab_id": "hc:t1",
+      "workspace_id": "hc:w0",
+      "label": "two"
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "hc:p0",
+      "tab_id": "hc:t0",
+      "workspace_id": "hc:w0",
+      "agent": "claude"
+     },
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     },
+     {
+      "pane_id": "p2",
+      "tab_id": "t2",
+      "workspace_id": "w1",
+      "agent": "codex"
+     },
+     {
+      "pane_id": "hc:p1",
+      "tab_id": "hc:t1",
+      "workspace_id": "hc:w0",
+      "agent": "codex"
+     }
+    ]
+   },
+   "core": true,
+   "only": [
+    "hc:p1"
+   ]
+  },
+  {
+   "name": "core plan, every Herdr Core pane",
+   "plan": {
+    "workspaces": [
+     {
+      "workspace_id": "hc:w0",
+      "label": "core"
+     },
+     {
+      "workspace_id": "w1",
+      "label": "old"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "hc:t0",
+      "workspace_id": "hc:w0"
+     },
+     {
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     },
+     {
+      "tab_id": "t2",
+      "workspace_id": "w1"
+     },
+     {
+      "tab_id": "hc:t1",
+      "workspace_id": "hc:w0",
+      "label": "two"
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "hc:p0",
+      "tab_id": "hc:t0",
+      "workspace_id": "hc:w0",
+      "agent": "claude"
+     },
+     {
+      "pane_id": "p1",
+      "tab_id": "t1",
+      "workspace_id": "w1"
+     },
+     {
+      "pane_id": "p2",
+      "tab_id": "t2",
+      "workspace_id": "w1",
+      "agent": "codex"
+     },
+     {
+      "pane_id": "hc:p1",
+      "tab_id": "hc:t1",
+      "workspace_id": "hc:w0",
+      "agent": "codex"
+     }
+    ]
+   },
+   "core": true
+  },
+  {
+   "name": "a Herdr Core chat moves back into the herdr TUI",
+   "core": true,
+   "only": [
+    "hc:p2"
+   ],
+   "to": "herdr",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "hc:w2",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "w5",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "w6",
+       "label": "other"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "hc:t2",
+       "workspace_id": "hc:w2",
+       "label": "fix"
+      },
+      {
+       "tab_id": "t5",
+       "workspace_id": "w5"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "hc:p2",
+       "tab_id": "hc:t2",
+       "workspace_id": "hc:w2",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "value": "s-9"
+       },
+       "foreground_cwd": "/w/proj"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "hc:w2",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "w5",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "w6",
+       "label": "other"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "hc:t2",
+       "workspace_id": "hc:w2",
+       "label": "fix"
+      },
+      {
+       "tab_id": "t5",
+       "workspace_id": "w5"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "hc:p2",
+       "tab_id": "hc:t2",
+       "workspace_id": "hc:w2",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "value": "s-9"
+       },
+       "foreground_cwd": "/w/proj"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "hc:w2",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "w5",
+       "label": "proj"
+      },
+      {
+       "workspace_id": "w6",
+       "label": "other"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "hc:t2",
+       "workspace_id": "hc:w2",
+       "label": "fix"
+      },
+      {
+       "tab_id": "t5",
+       "workspace_id": "w5"
+      },
+      {
+       "tab_id": "t8",
+       "workspace_id": "w5"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "hc:p2",
+       "tab_id": "hc:t2",
+       "workspace_id": "hc:w2",
+       "agent": "claude",
+       "agent_status": "idle",
+       "agent_session": {
+        "agent": "claude",
+        "value": "s-9"
+       },
+       "foreground_cwd": "/w/proj"
+      },
+      {
+       "pane_id": "p8",
+       "tab_id": "t8",
+       "workspace_id": "w5"
+      }
+     ]
+    }
+   ],
+   "calls": {
+    "pane.get hc:p2": {
+     "pane": {
+      "pane_id": "hc:p2",
+      "agent": "claude",
+      "agent_session": {
+       "agent": "claude",
+       "value": "s-9"
+      },
+      "foreground_cwd": "/w/proj"
+     }
+    },
+    "pane.process_info hc:p2": {
+     "$seq": [
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 200,
+        "foreground_processes": [
+         {
+          "pid": 200,
+          "argv": [
+           "claude"
+          ],
+          "cwd": "/w/proj"
+         }
+        ]
+       }
+      },
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 200
+       }
+      },
+      {
+       "process_info": {
+        "shell_pid": 100,
+        "foreground_process_group_id": 100
+       }
+      }
+     ]
+    },
+    "tab.create w5": {
+     "pane": {
+      "pane_id": "p8"
+     }
+    },
+    "pane.get p8": {
+     "$seq": [
+      {
+       "pane": {
+        "pane_id": "p8",
+        "agent": "claude"
+       }
+      },
+      {
+       "pane": {
+        "pane_id": "p8",
+        "foreground_cwd": "/home/u"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "a Herdr Core shell opens a herdr workspace",
+   "core": true,
+   "to": "herdr",
+   "snaps": [
+    {
+     "workspaces": [
+      {
+       "workspace_id": "hc:w2",
+       "label": "solo"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "hc:t2",
+       "workspace_id": "hc:w2"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "hc:p3",
+       "tab_id": "hc:t2",
+       "workspace_id": "hc:w2",
+       "cwd": "/w/solo"
+      }
+     ]
+    },
+    {
+     "workspaces": [
+      {
+       "workspace_id": "hc:w2",
+       "label": "solo"
+      },
+      {
+       "workspace_id": "w9",
+       "label": "solo"
+      }
+     ],
+     "tabs": [
+      {
+       "tab_id": "hc:t2",
+       "workspace_id": "hc:w2"
+      },
+      {
+       "tab_id": "t9",
+       "workspace_id": "w9"
+      }
+     ],
+     "panes": [
+      {
+       "pane_id": "hc:p3",
+       "tab_id": "hc:t2",
+       "workspace_id": "hc:w2",
+       "cwd": "/w/solo"
+      },
+      {
+       "pane_id": "p9",
+       "tab_id": "t9",
+       "workspace_id": "w9"
+      }
+     ]
+    }
+   ],
+   "calls": {
+    "pane.process_info hc:p3": {
+     "process_info": {
+      "shell_pid": 300,
+      "foreground_process_group_id": 300
+     }
+    },
+    "workspace.create": {
+     "workspace": {
+      "workspace_id": "w9"
+     },
+     "pane": {
+      "pane_id": "p9"
+     }
+    }
+   }
   }
  ]
 }

@@ -156,10 +156,15 @@ func firstOf(ss ...string) string {
 }
 
 // MigrationPlan is migrationPlan: the old herdr's panes, as they would move.
-func MigrationPlan(snapshot any) []MoveWorkspace {
+func MigrationPlan(snapshot any) []MoveWorkspace { return MigrationPlanOf(snapshot, false, nil) }
+
+// MigrationPlanOf is migrationPlan with its options: with core, Herdr
+// Core's panes instead, for the move back into the herdr TUI; only (when
+// not nil) keeps the panes picked (Discord: xy).
+func MigrationPlanOf(snapshot any, core bool, only map[string]bool) []MoveWorkspace {
 	var panes []*jsonx.Object
 	for _, p := range objsIn(ccGet(snapshot, "panes")) {
-		if id := strVal(p, "pane_id"); id != "" && !isCoreID(id) {
+		if id := strVal(p, "pane_id"); id != "" && isCoreID(id) == core && (only == nil || only[id]) {
 			panes = append(panes, p)
 		}
 	}
@@ -188,7 +193,7 @@ func MigrationPlan(snapshot any) []MoveWorkspace {
 	out := []MoveWorkspace{}
 	for _, ws := range objsIn(ccGet(snapshot, "workspaces")) {
 		wsID := strVal(ws, "workspace_id")
-		if wsID == "" || isCoreID(wsID) {
+		if wsID == "" || isCoreID(wsID) != core {
 			continue
 		}
 		// Tabs in their order in the workspace, panes in theirs.
@@ -247,7 +252,7 @@ func MigrationPlan(snapshot any) []MoveWorkspace {
 	}
 	// The old herdr opens a workspace of its own once its last one closes:
 	// one bare shell, nothing to move.
-	if len(out) == 1 && len(out[0].Panes) == 1 {
+	if !core && only == nil && len(out) == 1 && len(out[0].Panes) == 1 {
 		p := out[0].Panes[0]
 		own := 0
 		for _, t := range allTabs {
@@ -425,7 +430,16 @@ func (d MigrateDeps) idleShell(pane string) bool {
 // Migrate is migrate: moves the plan's panes into Herdr Core, one at a
 // time. Each workspace opens once in Herdr Core, under its name, when its
 // first pane moves.
-func Migrate(d MigrateDeps, plan []MoveWorkspace) MigrateState {
+func Migrate(d MigrateDeps, plan []MoveWorkspace) MigrateState { return MigrateTo(d, plan, "hc") }
+
+// MigrateTo is migrate with its `to`: "hc" moves into Herdr Core, "herdr"
+// back into the herdr TUI, the same way.
+func MigrateTo(d MigrateDeps, plan []MoveWorkspace, to string) MigrateState {
+	intoCore := to == "hc"
+	where := "herdr"
+	if intoCore {
+		where = "Herdr Core"
+	}
 	state := MigrateState{Running: true, Skipped: []MigrateSkipped{}}
 	for _, w := range plan {
 		state.Total += len(w.Panes)
@@ -498,7 +512,7 @@ func Migrate(d MigrateDeps, plan []MoveWorkspace) MigrateState {
 				best := -1
 				for _, w := range objsIn(ccGet(snap, "workspaces")) {
 					id := strVal(w, "workspace_id")
-					if !isCoreID(id) || !jsSame(w.Val("label"), name) {
+					if isCoreID(id) != intoCore || !jsSame(w.Val("label"), name) {
 						continue
 					}
 					if n := size(id); n > best {
@@ -507,14 +521,14 @@ func Migrate(d MigrateDeps, plan []MoveWorkspace) MigrateState {
 				}
 			}
 			if target == "" {
-				made, err := d.Call("workspace.create", params(cwd, "label", name, "focus", false, "backend", "hc"), migrateCallTimeout)
+				made, err := d.Call("workspace.create", params(cwd, "label", name, "focus", false, "backend", to), migrateCallTimeout)
 				if err != nil {
 					return "", err
 				}
 				target = strVal(objOf(routeField(made, "workspace")), "workspace_id")
 				root := firstPane(made)
 				if target == "" || root == "" {
-					return "", &RPCError{Code: "open_failed", Message: "Herdr Core opened no workspace"}
+					return "", &RPCError{Code: "open_failed", Message: where + " opened no workspace"}
 				}
 				return root, nil
 			}
@@ -524,7 +538,7 @@ func Migrate(d MigrateDeps, plan []MoveWorkspace) MigrateState {
 			}
 			pane := firstPane(made)
 			if pane == "" {
-				return "", &RPCError{Code: "open_failed", Message: "Herdr Core opened no tab"}
+				return "", &RPCError{Code: "open_failed", Message: where + " opened no tab"}
 			}
 			return pane, nil
 		}

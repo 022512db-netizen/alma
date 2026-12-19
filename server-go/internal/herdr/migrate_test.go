@@ -72,6 +72,18 @@ func planFromJS(v any) []MoveWorkspace {
 	return out
 }
 
+// planOpts: a case's `core` plans Herdr Core's panes, `only` keeps those listed.
+func planOpts(c *jsonx.Object) (bool, map[string]bool) {
+	var only map[string]bool
+	if c.Has("only") {
+		only = map[string]bool{}
+		for _, id := range stringsIn(c.Val("only")) {
+			only[id] = true
+		}
+	}
+	return jsonx.Truthy(c.Val("core")), only
+}
+
 func runMigrateCase(c *jsonx.Object) any {
 	snaps := asList(c.Val("snaps"))
 	at := 0
@@ -122,16 +134,22 @@ func runMigrateCase(c *jsonx.Object) any {
 	if c.Has("plan") {
 		plan = planFromJS(c.Val("plan"))
 	} else {
-		plan = MigrationPlan(snaps[0])
+		core, only := planOpts(c)
+		plan = MigrationPlanOf(snaps[0], core, only)
 	}
-	state := Migrate(d, plan)
+	to := "hc"
+	if c.Has("to") {
+		to = strVal(c, "to")
+	}
+	state := MigrateTo(d, plan, to)
 	return obj("state", state.JS(), "events", events)
 }
 
 func runMigrateGoldenCase(c *jsonx.Object) any {
 	if c.Has("plan") && !c.Has("snaps") {
 		snap := c.Val("plan")
-		return obj("plan", PlanJS(MigrationPlan(snap)), "count", float64(LegacyCount(snap)))
+		core, only := planOpts(c)
+		return obj("plan", PlanJS(MigrationPlanOf(snap, core, only)), "count", float64(LegacyCount(snap)))
 	}
 	if s := objOf(c.Val("settled")); s != nil {
 		la := objOf(s.Val("lastActive"))
@@ -186,7 +204,10 @@ func TestMigrateGolden(t *testing.T) {
 func TestMigrateMirrorsNode(t *testing.T) {
 	src := readNodeSource(t, "migrate.ts")
 	for _, want := range []string{
-		"const panes = (s.panes ?? []).filter(p => p?.pane_id && !isCoreId(p.pane_id));",
+		"const panes = (s.panes ?? []).filter(p => p?.pane_id && isCoreId(p.pane_id) === core && (!o.only || o.only.has(p.pane_id)));",
+		"if (!ws?.workspace_id || isCoreId(ws.workspace_id) !== core) continue;",
+		"if (!core && !o.only && out.length === 1 && out[0].panes.length === 1) {",
+		".filter(w => isCoreId(w.workspace_id) === intoCore && w.label === name)",
 		"return label && label !== String(t?.number ?? '') ? label : '';",
 		"tab_label: label && nth > 1 ? `${label.slice(0, 56)} ${nth}` : label,",
 		"title: p.turn_title || p.terminal_title_stripped || tabs.get(p.tab_id)?.label || p.pane_id,",
