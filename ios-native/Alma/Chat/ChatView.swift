@@ -221,6 +221,40 @@ struct ChatView: View {
         }
     }
 
+    /// chatMenu(model: false) as the composer's More rows: a UIKit menu
+    /// there, which hangs clear of its button (X: @iamforu_). Keep the two
+    /// in step.
+    private func composerMoreItems() -> [AttachMenuItem] {
+        let online = app.status.isOnline
+        var items = [
+            AttachMenuItem(title: String(localized: "Rename"), image: "pencil", disabled: !online || model.thread == nil) {
+                rename.begin(model.threadId, title: model.title)
+            },
+            AttachMenuItem(title: String(localized: "Remove Duplicate Replies"), image: "sparkles.rectangle.stack",
+                           disabled: !online || model.thread == nil || model.isGenerating || model.dedupeNotice == .running) {
+                Haptics.impact(.light)
+                Task { await model.dedupeReplies() }
+            },
+        ]
+        if model.tail.count == 0 {
+            let current = projectChoice.wrappedValue
+            let choices = projectChoices.map { ws in
+                AttachMenuItem(title: ws.displayName, image: "folder", checked: current == ws.id) { projectChoice.wrappedValue = ws.id }
+            } + [AttachMenuItem(title: String(localized: "No project"), image: "tray", checked: current == nil) { projectChoice.wrappedValue = nil }]
+            items.append(AttachMenuItem(title: String(localized: "Project"), image: "folder",
+                                        subtitle: projectChoices.first { $0.id == current }?.displayName,
+                                        disabled: !online, children: choices))
+        }
+        items.append(AttachMenuItem(title: String(localized: "Schedule a Send…"), image: "clock", disabled: !online || model.thread == nil) {
+            scheduleShown = true
+        })
+        items.append(AttachMenuItem(title: String(localized: "lead.mode", defaultValue: "Lead mode"), image: "point.3.connected.trianglepath.dotted",
+                                    disabled: !online, startsGroup: true, checked: isLead) { leadMode.wrappedValue = !isLead })
+        items.append(AttachMenuItem(title: String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), image: "arrowshape.turn.up.right",
+                                    disabled: !online || leadContext == nil) { handOffShown = true })
+        return items
+    }
+
     private var projectChoices: [Workspace] {
         ThreadGrouping.ordered(app.projectWorkspaces, order: app.projectOrder, id: \.id, name: \.displayName)
     }
@@ -838,7 +872,7 @@ struct ChatView: View {
                 // Sunk (a negative gap), the composer rests on a shallower safe
                 // area (below) with nothing under it.
                 ComposerView(model: model, bottomGap: max(0, composerBottomGap), placeholder: isLead ? Lead.placeholder : nil,
-                             more: personalChat ? nil : AnyView(chatMenu(model: false)))
+                             more: personalChat ? nil : { composerMoreItems() })
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
             }
             .animation(Lead.enter, value: lead.showsStrip)

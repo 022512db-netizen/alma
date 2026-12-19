@@ -26,19 +26,21 @@ private struct ToolFace<Content: View>: View {
 }
 
 /// More: what the conversation can do beyond a message, as the desktop's ⋯.
-struct ComposerMoreButton<Items: View>: View {
-    @ViewBuilder var items: Items
+/// A UIKit menu over the face, like +: it hangs above the button, so a
+/// second tap closes it (X: @iamforu_).
+struct ComposerMoreButton: View {
+    var items: () -> [AttachMenuItem]
+    @Binding var open: Bool
+    @State private var pressed = false
 
     var body: some View {
-        Menu {
-            items
-        } label: {
-            ToolFace { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)) }
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .accessibilityLabel("More")
-        .accessibilityIdentifier("composerMore")
+        ToolFace { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)) }
+            .opacity(pressed ? 0.7 : 1)
+            .accessibilityHidden(true)
+            .overlay {
+                AttachMenuButton(label: String(localized: "More"), identifier: "composerMore",
+                                 items: items, open: $open, pressed: $pressed)
+            }
     }
 }
 
@@ -46,29 +48,30 @@ struct ComposerMoreButton<Items: View>: View {
 struct ComposerEffortButton: View {
     let levels: [String]
     let selection: String
+    @Binding var open: Bool
     let onSelect: (String) -> Void
+    @State private var pressed = false
 
     var body: some View {
-        Menu {
-            Picker(selection: Binding(get: { selection }, set: { level in
-                Haptics.selection()
-                onSelect(level)
-            })) {
-                ForEach(levels.reversed(), id: \.self) { Text(ModelPickerView.label($0)).tag($0) }
-            } label: {
-                EmptyView()
-            }
-            .pickerStyle(.inline)
-        } label: {
-            ToolFace {
-                Image(systemName: "brain").font(.system(size: 13, weight: .medium))
-                Text(ModelPickerView.label(selection))
-            }
+        ToolFace {
+            Image(systemName: "brain").font(.system(size: 13, weight: .medium))
+            Text(ModelPickerView.label(selection))
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "Reasoning effort, \(ModelPickerView.label(selection))"))
-        .accessibilityIdentifier("composerEffort")
+        .opacity(pressed ? 0.7 : 1)
+        .accessibilityHidden(true)
+        .overlay {
+            AttachMenuButton(label: String(localized: "Reasoning effort, \(ModelPickerView.label(selection))"),
+                             identifier: "composerEffort",
+                             items: { [levels, selection, onSelect] in
+                                 levels.reversed().map { level in
+                                     AttachMenuItem(title: ModelPickerView.label(level), image: nil, checked: level == selection) {
+                                         Haptics.selection()
+                                         onSelect(level)
+                                     }
+                                 }
+                             },
+                             open: $open, pressed: $pressed)
+        }
     }
 }
 

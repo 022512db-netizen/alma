@@ -18,7 +18,7 @@ struct ComposerView: View {
     /// The field's own placeholder (a lead chat's), over "Message Alma".
     var placeholder: String? = nil
     /// The More menu's rows from the chat (rename, lead mode, hand off).
-    var more: AnyView? = nil
+    var more: (() -> [AttachMenuItem])? = nil
     @AppEnvironment private var app
     @State private var text = ""
     @State private var attachments: [ComposerAttachment] = []
@@ -29,6 +29,9 @@ struct ComposerView: View {
     /// The + menu is open. Its lowest row lies over the field, whose
     /// interactive glass would take the taps on its words (Discord: Been).
     @State private var attachMenuOpen = false
+    /// More or the effort level's menu is open: as with +, the field's
+    /// glass stands still under it.
+    @State private var toolMenuOpen = false
     @State private var plusPressed = false
     /// The main conversation has no title bar to switch its model from:
     /// the + menu opens the picker (model and reasoning effort) instead.
@@ -209,20 +212,21 @@ struct ComposerView: View {
     /// More, effort and the model on the left after +, the context ring
     /// right before send.
     @ViewBuilder private var toolsRow: some View {
-        ComposerMoreButton {
-            Button {
+        ComposerMoreButton(items: {
+            var items = [AttachMenuItem(title: String(localized: "Skills"), image: "sparkles") {
                 Haptics.selection()
                 if text.isEmpty { setText("/") }
                 requestFocus()
-            } label: { Label(String(localized: "Skills"), systemImage: "sparkles") }
-            if let more {
-                Divider()
-                more
+            }]
+            if var rest = more?(), !rest.isEmpty {
+                rest[0].startsGroup = true
+                items += rest
             }
-        }
+            return items
+        }, open: $toolMenuOpen)
         .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
         if let info = currentModel, info.reasoning {
-            ComposerEffortButton(levels: ModelPickerView.levels(info), selection: effort) { level in
+            ComposerEffortButton(levels: ModelPickerView.levels(info), selection: effort, open: $toolMenuOpen) { level in
                 app.reasoningEffort = level
                 if let id = model.thread?.id { Task { await app.setThreadEffort(id, to: level) } } else { model.applyEffort(level) }
             }
@@ -544,7 +548,7 @@ struct ComposerView: View {
                              onCancelled: interruptHold)
         }
         // A capsule on one line; taller, its ends keep the same round.
-        .composerGlassPiece(RoundedRectangle(cornerRadius: Self.pieceSize / 2, style: .continuous), id: "field", in: glassSpace, interactive: !plainEffects && !attachMenuOpen, on: pieces)
+        .composerGlassPiece(RoundedRectangle(cornerRadius: Self.pieceSize / 2, style: .continuous), id: "field", in: glassSpace, interactive: !plainEffects && !attachMenuOpen && !toolMenuOpen, on: pieces)
         #if DEBUG
         .overlay { if attachMenuOpen { Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityIdentifier("attachMenuOpen") } }
         #endif
