@@ -51,11 +51,15 @@ enum ThreadGrouping {
 
     /// A project's threads: favorited ones first, then the rest, each part
     /// newest first. A star pins a thread within its own project, as the
-    /// desktop sidebar does (src/lib/projectThreadOrder.ts).
-    static func projectOrdered(_ threads: [ChatThread], isFavorited: (ChatThread) -> Bool = { $0.isFavorited }) -> [ChatThread] {
+    /// desktop sidebar does (src/lib/projectThreadOrder.ts). The Recent sort
+    /// (`favoritesFirst` off) is newest first only.
+    static func projectOrdered(_ threads: [ChatThread], favoritesFirst: Bool = true,
+                               isFavorited: (ChatThread) -> Bool = { $0.isFavorited }) -> [ChatThread] {
         threads.sorted { a, b in
-            let fa = isFavorited(a), fb = isFavorited(b)
-            if fa != fb { return fa }
+            if favoritesFirst {
+                let fa = isFavorited(a), fb = isFavorited(b)
+                if fa != fb { return fa }
+            }
             return a.updatedAt > b.updatedAt
         }
     }
@@ -75,11 +79,15 @@ enum ThreadGrouping {
 
     /// Non-empty groups, projects in `order` (then A→Z by name), "No
     /// project" last. Threads inside a project are favorites first, then
-    /// newest first; "No project" is newest first.
+    /// newest first; "No project" is newest first. `sort` is the phone's
+    /// choice: Recent drops favorites-first everywhere, Pinned puts
+    /// favorites first in "No project" too.
     static func groups(threads: [ChatThread], workspaces: [Workspace], order: [String] = [],
                        threadOrder: [String: [String]] = [:],
                        threadSort: ProjectThreadSort = .recent,
+                       sort: ChatListSort? = nil,
                        isFavorited: (ChatThread) -> Bool = { $0.isFavorited }) -> [Group] {
+        let favoritesFirst = sort != .recent
         let map = Dictionary(workspaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var buckets: [String: [ChatThread]] = [:]
         for t in threads {
@@ -89,13 +97,14 @@ enum ThreadGrouping {
         }
         var out: [Group] = []
         for (key, ts) in buckets where key != uncategorized {
-            let ordered = projectOrdered(ts, isFavorited: isFavorited)
+            let ordered = projectOrdered(ts, favoritesFirst: favoritesFirst, isFavorited: isFavorited)
             let finalThreads = threadSort == .manual ? dragOrdered(ordered, order: threadOrder[key]) : ordered
             out.append(Group(id: key, workspace: map[key], threads: finalThreads))
         }
         out = ordered(out, order: order, id: \.id, name: { $0.workspace?.name ?? "" })
         if let rest = buckets[uncategorized], !rest.isEmpty {
-            out.append(Group(id: uncategorized, workspace: nil, threads: rest.sorted { $0.updatedAt > $1.updatedAt }))
+            let threads = sort == .pinned ? projectOrdered(rest, isFavorited: isFavorited) : rest.sorted { $0.updatedAt > $1.updatedAt }
+            out.append(Group(id: uncategorized, workspace: nil, threads: threads))
         }
         return out
     }
@@ -237,12 +246,16 @@ enum ThreadGrouping {
     /// The desktop GTD sidebar's sections: Favorites (pinned favorites in
     /// their order, then the rest newest first), each status that has
     /// chats, then every label in its order (a label shows even when
-    /// empty). A chat sits under its status and under each of its labels.
+    /// empty). A chat sits under its status and under each of its labels,
+    /// newest first; sorted by Pinned, its favorites lead there.
     static func gtdSections(threads: [ChatThread], labels: [ThreadLabel],
+                            sort: ChatListSort = .recent,
                             isFavorited: (ChatThread) -> Bool = { $0.isFavorited },
                             activeLeadIds: Set<String> = [],
                             subagentWorkingIds: Set<String> = []) -> [GTDSection] {
         let newest = threads.sorted { a, b in a.updatedAt != b.updatedAt ? a.updatedAt > b.updatedAt : a.id < b.id }
+        // Status and label sections: newest first, or favorites first then newest.
+        let listed = sort == .pinned ? newest.filter(isFavorited) + newest.filter { !isFavorited($0) } : newest
         let byId = Dictionary(newest.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var memo: [String: String] = [:]
         var out: [GTDSection] = []
@@ -255,13 +268,13 @@ enum ThreadGrouping {
                                   threads: pinnedFavs + favs.filter { !$0.isFavoritePinned }))
         }
         for st in gtdStatuses {
-            let list = newest.filter { effectiveGtdStatus(for: $0, in: byId, activeLeadIds: activeLeadIds, subagentWorkingIds: subagentWorkingIds, memo: &memo) == st.id }
+            let list = listed.filter { effectiveGtdStatus(for: $0, in: byId, activeLeadIds: activeLeadIds, subagentWorkingIds: subagentWorkingIds, memo: &memo) == st.id }
             if list.isEmpty { continue }
             out.append(GTDSection(id: "status-" + st.id, kind: .status, title: st.title, symbol: st.symbol, threads: list))
         }
         for lb in labels.enumerated().sorted(by: { $0.element.sortOrder != $1.element.sortOrder ? $0.element.sortOrder < $1.element.sortOrder : $0.offset < $1.offset }).map(\.element) {
             out.append(GTDSection(id: "label-" + lb.id, kind: .label(color: lb.color), title: lb.name, symbol: "tag.fill",
-                                  threads: newest.filter { $0.labelIds.contains(lb.id) }))
+                                  threads: listed.filter { $0.labelIds.contains(lb.id) }))
         }
         return out
     }

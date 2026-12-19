@@ -53,6 +53,38 @@ final class ThreadGroupingTests: XCTestCase {
         XCTAssertEqual(parsedManual.projectThreadSort, .manual)
     }
 
+    /// X (@iamforu_): Projects and GTD sort by Pinned (favorites first)
+    /// or Recent (newest first, favorites or not).
+    func testPinnedAndRecentSorts() {
+        let ws = Workspace(.object(["id": "p", "name": "Proj"]))!
+        let threads = [
+            thread("a", day: 5, ws: "p"),
+            thread("b", day: 1, ws: "p", fav: true),
+            thread("c", day: 4, ws: "p"),
+            thread("x", day: 2, ws: nil, fav: true),
+            thread("y", day: 6, ws: nil),
+        ]
+        let pinned = ThreadGrouping.groups(threads: threads, workspaces: [ws], sort: .pinned)
+        XCTAssertEqual(pinned[0].threads.map(\.id), ["b", "a", "c"])
+        XCTAssertEqual(pinned[1].threads.map(\.id), ["x", "y"])
+        let recent = ThreadGrouping.groups(threads: threads, workspaces: [ws], sort: .recent)
+        XCTAssertEqual(recent[0].threads.map(\.id), ["a", "c", "b"])
+        XCTAssertEqual(recent[1].threads.map(\.id), ["y", "x"])
+
+        let inbox = ThreadGrouping.gtdSections(threads: threads, labels: [], sort: .recent)
+            .first { $0.id == "status-inbox" }?.threads.map(\.id)
+        XCTAssertEqual(inbox, ["y", "a", "c", "x", "b"])
+        let inboxPinned = ThreadGrouping.gtdSections(threads: threads, labels: [], sort: .pinned)
+            .first { $0.id == "status-inbox" }?.threads.map(\.id)
+        XCTAssertEqual(inboxPinned, ["x", "b", "y", "a", "c"])
+
+        XCTAssertEqual(ChatListSort.projects(raw: nil, mac: .recent), .pinned)
+        XCTAssertEqual(ChatListSort.projects(raw: "recent", mac: .recent), .recent)
+        XCTAssertEqual(ChatListSort.projects(raw: "recent", mac: .manual), .manual)
+        XCTAssertEqual(ChatListSort.gtd(raw: nil), .recent)
+        XCTAssertEqual(ChatListSort.gtd(raw: "pinned"), .pinned)
+    }
+
     func testLeadChildNotificationSettingsDefaultOn() {
         let unset = AppSettings(.object(["ui": .object([:])]))
         XCTAssertTrue(unset.muteLeadChildNotifications)

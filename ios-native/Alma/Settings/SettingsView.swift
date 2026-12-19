@@ -302,21 +302,16 @@ struct SettingsView: View {
                 }
                 if app.pairing != nil {
                     Section {
-                        Picker("Project Chat Order", selection: Binding(
-                            get: { app.projectThreadSort },
-                            set: { Haptics.selection(); app.setProjectThreadSort($0) }
-                        )) {
-                            Text("Recent activity").tag(ProjectThreadSort.recent)
-                            Text("Manual order").tag(ProjectThreadSort.manual)
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("settings.projectThreadSort")
+                        ChatSortPicker(layout: .projects, title: String(localized: "Projects"))
+                            .accessibilityIdentifier("settings.projectThreadSort")
+                        ChatSortPicker(layout: .gtd, title: "GTD")
+                            .accessibilityIdentifier("settings.gtdThreadSort")
                     } header: {
-                        Text("Project Chat Order")
+                        Text("Chat Order")
                     } footer: {
-                        Text(app.projectThreadSort == .manual
-                            ? "Keep the order you dragged chats into on your computer. Synced with desktop."
-                            : "Active and newly updated chats move to the top of each project. Synced with desktop.")
+                        if app.projectThreadSort == .manual {
+                            Text("Keep the order you dragged chats into on your computer. Synced with desktop.")
+                        }
                     }
                     Section {
                         Toggle("Show Lead child chats in Unread", isOn: Binding(

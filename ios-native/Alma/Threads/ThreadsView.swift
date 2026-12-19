@@ -223,6 +223,9 @@ struct ThreadsView: View {
     /// Each project's chat filters (ProjectChatFilter), per paired computer:
     /// workspace ids are each computer's own.
     @AppStorage(MacScope.active(ProjectChatFilter.key)) private var projectFiltersRaw = ""
+    @AppStorage(ChatListSort.projectsKey) private var projectsSortRaw: String?
+    @AppStorage(ChatListSort.gtdKey) private var gtdSortRaw: String?
+    private var projectsSort: ChatListSort { ChatListSort.projects(raw: projectsSortRaw, mac: app.projectThreadSort) }
     /// The projects the Projects layout keeps to, comma-joined ids (the
     /// desktop sidebar's footer filter, Discord: EC); empty shows them all.
     @AppStorage(MacScope.active("threads.projectScope")) private var projectScopeRaw = ""
@@ -503,7 +506,7 @@ struct ThreadsView: View {
 
     private func isFolded(_ g: ThreadGrouping.Group) -> Bool { collapsed.contains(g.id) && !searching }
 
-    private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, threadSort: app.projectThreadSort, isFavorited: app.isFavorited) }
+    private var groups: [ThreadGrouping.Group] { ThreadGrouping.groups(threads: filtered, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, threadSort: app.projectThreadSort, sort: projectsSort, isFavorited: app.isFavorited) }
     private var pinned: [ChatThread] { searching ? [] : ThreadGrouping.pinned(app.threads) }
     /// With no projects at all, section headers would only add noise.
     /// Decided from every chat, not the search results: a search that
@@ -1586,9 +1589,9 @@ struct ThreadsView: View {
         let replies = newReplies
         let firstId = (needs.isEmpty && replies.isEmpty) ? shown.first?.id : nil
         let scope = searching ? [] : listScope
-        let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, threadSort: app.projectThreadSort, isFavorited: app.isFavorited)
+        let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, threadSort: app.projectThreadSort, sort: projectsSort, isFavorited: app.isFavorited)
             .filter { scope.isEmpty || scope.contains($0.id) } : []
-        let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, isFavorited: app.isFavorited, activeLeadIds: app.activeLeadIds, subagentWorkingIds: app.subagentWorkingIds) : []
+        let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, sort: ChatListSort.gtd(raw: gtdSortRaw), isFavorited: app.isFavorited, activeLeadIds: app.activeLeadIds, subagentWorkingIds: app.subagentWorkingIds) : []
         let projectFilters = layout == .projects ? ProjectChatFilter.decode(projectFiltersRaw) : [:]
         let waitingIds = projectFilters.isEmpty ? [] : Set(app.pendingApprovals.compactMap(\.threadId) + app.pendingQuestions.compactMap(\.threadId))
         let backgroundCount = searching ? 0 : backgroundSessions.count
@@ -1669,6 +1672,7 @@ struct ThreadsView: View {
                         if g.isProject {
                             projectFilterMenu(g.id, filter)
                         }
+                        ChatSortPicker(layout: .projects)
                         if g.isProject && app.status.isOnline, let ws = app.workspaces.first(where: { $0.id == g.id }) {
                             Button { foldersOf = ws } label: { Label("More Folders…", systemImage: "folder.badge.gearshape") }
                         }
@@ -1752,6 +1756,7 @@ struct ThreadsView: View {
                     Button { setAllCollapsed(keys, !allFolded) } label: {
                         Label(allFolded ? "Expand All" : "Collapse All", systemImage: allFolded ? "chevron.down" : "chevron.up")
                     }
+                    ChatSortPicker(layout: .gtd)
                 }
                 .pullProbe(firstProbe && i == 0, scroll: searchCollapse) { pulled(to: $0) }
                 .listRowInsets(Self.rowInsets)
@@ -2305,6 +2310,8 @@ extension ThreadsView {
             Toggle(isOn: Binding(get: { scope.contains(ThreadGrouping.uncategorized) }, set: { _ in toggleProjectScope(ThreadGrouping.uncategorized) })) {
                 Text("No project")
             }
+            Divider()
+            ChatSortPicker(layout: .projects)
         } label: {
             if let segment {
                 // The label reaches past the lens above and to the right:

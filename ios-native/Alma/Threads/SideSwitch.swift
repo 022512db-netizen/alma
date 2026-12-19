@@ -246,6 +246,10 @@ struct SidebarFootTools: View {
                         Label(l.label, systemImage: l.symbol).tag(l)
                     }
                 }
+                if layout != .recents {
+                    Divider()
+                    ChatSortPicker(layout: layout)
+                }
             } label: {
                 Image(systemName: layout.symbol)
                     .frame(width: 36, height: 36)
