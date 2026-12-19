@@ -38,7 +38,7 @@ import me.yetone.alma.support.L10n
 
 // MARK: - Helpers
 
-private fun botPlatformLabel(platform: String): String = when (platform) {
+internal fun botPlatformLabel(platform: String): String = when (platform) {
     "telegram" -> "Telegram"
     "discord" -> "Discord"
     "feishu" -> L10n.tr("Feishu")
@@ -119,7 +119,7 @@ private fun PillButton(
 }
 
 @Composable
-private fun FormInputField(
+internal fun FormInputField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
@@ -759,6 +759,7 @@ fun BotsDirectorySheet(app: AppModel, onDismiss: () -> Unit) {
                     },
                     page = { id ->
                         when {
+                            BotLifePage.handles(id) -> BotLifePage.View(app, id, onBack = { path.pop() })
                             id == BotsNavPage.NEW_BOT -> CreateBotPage(app, onBack = { path.pop() })
                             id == BotsNavPage.NEW_ROOM -> CreateRoomPage(
                                 app = app,
@@ -798,8 +799,8 @@ fun BotsDirectorySheet(app: AppModel, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun BotsDirectoryPage(app: AppModel, onOpenThread: (String) -> Unit) {
-    val subPath = rememberNavPath()
+fun BotsDirectoryPage(app: AppModel, initialPath: List<String> = emptyList(), onOpenThread: (String) -> Unit) {
+    val subPath = rememberNavPath(initial = { initialPath })
     Box(Modifier.fillMaxSize()) {
         NavStack(
             subPath,
@@ -814,6 +815,7 @@ fun BotsDirectoryPage(app: AppModel, onOpenThread: (String) -> Unit) {
             },
             page = { id ->
                 when {
+                    BotLifePage.handles(id) -> BotLifePage.View(app, id, onBack = { subPath.pop() })
                     id == BotsNavPage.NEW_BOT -> CreateBotPage(app, onBack = { subPath.pop() })
                     id == BotsNavPage.NEW_ROOM -> CreateRoomPage(
                         app = app,
@@ -1166,6 +1168,7 @@ private fun BotDetailPage(
     onOpenThread: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val nav = LocalNav.current
     var name by remember(bot.id) { mutableStateOf(bot.name) }
     var avatar by remember(bot.id) { mutableStateOf(bot.avatar ?: "") }
     var color by remember(bot.id) { mutableStateOf(bot.color ?: "") }
@@ -1325,6 +1328,9 @@ private fun BotDetailPage(
                     }
                 }
             }
+
+            BotRoutinesSection(app, bot, channels) { nav?.push(it) }
+            BotMemorySection(app, bot) { nav?.push(it) }
 
             IosSection(
                 header = "Channels",

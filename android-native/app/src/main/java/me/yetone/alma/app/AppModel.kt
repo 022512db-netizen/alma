@@ -1460,6 +1460,13 @@ class AppModel {
         runCatching { api.workspaces() }.getOrNull()?.let { workspaces = it }
     }
 
+    /** Screenshots: a stand-in computer that answers the pages, online. */
+    internal fun devUseBackend(b: Backend) {
+        backend = b
+        api = AlmaApi(b)
+        status = ConnectionStatus.Online
+    }
+
     /** Screenshots: models to pick from, one picked. */
     internal fun devSeedModels(m: List<ModelInfo>, selected: String, effort: String) {
         models = m

@@ -7,8 +7,12 @@ package me.yetone.alma.personal
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.ApiError
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Iso
 import me.yetone.alma.support.L10n
 import java.net.URLEncoder
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 data class BotAuthorMeta(
     val botId: String,
@@ -54,6 +58,8 @@ data class BotProfile(
     val permissions: Map<String, PersonalRules.Mode>?,
     /** Chats that belong to the bot: their messages continue its DM thread. */
     val channels: List<BotChannelBinding> = emptyList(),
+    /** "Text you first": a check-in routine wakes it a few times a day. */
+    val proactive: Boolean = false,
 ) {
     val badgeText: String
         get() = avatar?.takeIf { it.isNotEmpty() } ?: name.take(1).uppercase().ifEmpty { "B" }
@@ -83,6 +89,7 @@ data class BotProfile(
                 dailyBudgetUsd = j["dailyBudgetUsd"]?.double,
                 permissions = perms,
                 channels = j["channels"]?.array.orEmpty().mapNotNull { BotChannelBinding.from(it) },
+                proactive = j["proactive"]?.bool ?: false,
             )
         }
     }
@@ -551,4 +558,265 @@ fun botGroupRoomTitle(names: List<String>, chinese: Boolean = L10n.chinese): Str
     3 -> if (chinese) "${names[0]}、${names[1]} 和 ${names[2]}" else "${names[0]}, ${names[1]} & ${names[2]}"
     else -> if (chinese) "${names[0]}、${names[1]} 和另外 ${names.size - 2} 位"
     else "${names[0]}, ${names[1]} & ${names.size - 2} more"
+}
+
+// MARK: - A bot's routines and memory (first-class bots)
+
+/** One daily note in a bot's memory/ folder. */
+data class BotMemoryNote(val date: String, val path: String, val size: Long) {
+    companion object {
+        fun from(j: JsonValue): BotMemoryNote? {
+            val date = j["date"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return BotMemoryNote(date, j["path"]?.string ?: "", j["size"]?.long ?: 0L)
+        }
+    }
+}
+
+/** One profile in a bot's people/ folder. */
+data class BotMemoryPerson(val name: String, val path: String) {
+    companion object {
+        fun from(j: JsonValue): BotMemoryPerson? {
+            val name = j["name"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return BotMemoryPerson(name, j["path"]?.string ?: "")
+        }
+    }
+}
+
+/** `GET /api/bots/:id/memory`: MEMORY.md, the daily notes (newest first), people. */
+data class BotMemory(
+    val dir: String,
+    val memoryPath: String,
+    val memory: String,
+    val notes: List<BotMemoryNote>,
+    val people: List<BotMemoryPerson>,
+) {
+    companion object {
+        fun from(j: JsonValue?): BotMemory? {
+            j ?: return null
+            if (j["memory"] == null && j["notes"] == null && j["dir"] == null) return null
+            return BotMemory(
+                dir = j["dir"]?.string ?: "",
+                memoryPath = j["memoryPath"]?.string ?: "",
+                memory = j["memory"]?.string ?: "",
+                notes = j["notes"]?.array.orEmpty().mapNotNull { BotMemoryNote.from(it) },
+                people = j["people"]?.array.orEmpty().mapNotNull { BotMemoryPerson.from(it) },
+            )
+        }
+    }
+}
+
+/** A memory search hit: a line in one of the bot's files, or a stored memory. */
+data class BotMemoryHit(
+    val source: String,
+    val path: String?,
+    val line: Int?,
+    val text: String,
+    val score: Double?,
+) {
+    /** The daily note the hit is in ("2026-12-20"), when it is in one. */
+    val noteDate: String?
+        get() {
+            val p = path ?: return null
+            val m = NOTE_PATH.find(p) ?: return null
+            return m.groupValues[1]
+        }
+
+    /** Where it is: "memory/2026-12-20.md:12", "MEMORY.md:3", or null for a stored memory. */
+    val place: String?
+        get() {
+            val p = path?.takeIf { it.isNotEmpty() } ?: return null
+            val parts = p.split('/')
+            val short = if (parts.size >= 2 && parts[parts.size - 2] in setOf("memory", "people")) parts.takeLast(2).joinToString("/") else parts.last()
+            return if (line != null && line > 0) "$short:$line" else short
+        }
+
+    companion object {
+        private val NOTE_PATH = Regex("""(?:^|/)memory/(\d{4}-\d{2}-\d{2})\.md$""")
+
+        fun from(j: JsonValue): BotMemoryHit? {
+            val source = j["source"]?.string ?: if (j["path"] != null) "file" else "memory"
+            val text = (j["text"]?.string ?: j["content"]?.string)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            return BotMemoryHit(
+                source = source,
+                path = j["path"]?.string?.takeIf { it.isNotEmpty() },
+                line = j["line"]?.int,
+                text = text,
+                score = j["score"]?.double,
+            )
+        }
+    }
+}
+
+/**
+ * What the routine editor edits: what the bot does, when, and where the
+ * result goes. Daily and cron schedules are cron expressions in the phone's
+ * time zone; Every is an interval ("30m", "2h", "1d"); Once is an ISO time.
+ */
+data class BotRoutineDraft(
+    val name: String = "",
+    val prompt: String = "",
+    val mode: Mode = Mode.Daily,
+    val hour: Int = 9,
+    val minute: Int = 0,
+    val everyN: Int = 1,
+    /** 'm', 'h' or 'd'. */
+    val everyUnit: Char = 'h',
+    val cron: String = "0 9 * * *",
+    val at: Instant? = null,
+    /** A bound chat (platform + chatId); both null: the bot's 1:1 chat. */
+    val deliveryPlatform: String? = null,
+    val deliverTo: String? = null,
+    val model: String? = null,
+    val reasoningEffort: String? = null,
+) {
+    enum class Mode { Daily, Every, Cron, Once }
+
+    val toChannel: Boolean get() = !deliverTo.isNullOrEmpty()
+
+    val scheduleType: String
+        get() = when (mode) {
+            Mode.Daily, Mode.Cron -> "cron"
+            Mode.Every -> "every"
+            Mode.Once -> "at"
+        }
+
+    val schedule: String
+        get() = when (mode) {
+            Mode.Daily -> "$minute $hour * * *"
+            Mode.Cron -> cron.trim().split(Regex("\\s+")).joinToString(" ")
+            Mode.Every -> "${everyN.coerceAtLeast(1)}$everyUnit"
+            Mode.Once -> (at ?: Instant.now()).truncatedTo(ChronoUnit.MINUTES).toString()
+        }
+
+    /** The name it is saved under: the one typed, else the first words of what it does. */
+    val effectiveName: String
+        get() = name.trim().ifEmpty {
+            val first = prompt.trim().lineSequence().firstOrNull()?.trim().orEmpty()
+            if (first.length <= 40) first else first.take(39).trimEnd() + "…"
+        }
+
+    /** Why it can't be saved yet, or null when it can. */
+    fun problem(now: Instant = Instant.now()): String? = when {
+        prompt.isBlank() -> "Say what to do"
+        mode == Mode.Every && everyN < 1 -> "Pick an interval"
+        mode == Mode.Cron && CronExpr.parse(schedule) == null -> "Not a cron expression"
+        mode == Mode.Once && (at == null || !at.isAfter(now)) -> "Pick a time in the future"
+        else -> null
+    }
+
+    /** A routine the editor shows as if saved, for the schedule summary. */
+    fun preview(): Routine = Routine(
+        id = "draft", name = effectiveName,
+        kind = when (mode) { Mode.Every -> Routine.Kind.Every; Mode.Once -> Routine.Kind.At; else -> Routine.Kind.Cron },
+        schedule = schedule, enabled = true, prompt = prompt, timezone = null,
+        lastRunAt = null, lastRunResult = null, runCount = 0,
+    )
+
+    private fun payload(botId: String, timezone: String, patch: Boolean): Map<String, Any?> {
+        val p = linkedMapOf<String, Any?>("botId" to botId, "agentTurn" to prompt.trim())
+        if (scheduleType == "cron") p["timezone"] = timezone
+        if (toChannel) {
+            p["deliverTo"] = deliverTo
+            p["deliveryPlatform"] = deliveryPlatform
+        } else if (patch) {
+            // Merged into the old payload: clear a chat it posted to before.
+            p["deliverTo"] = null
+            p["deliveryPlatform"] = null
+        }
+        if (model != null) p["model"] = model else if (patch) p["model"] = null
+        if (reasoningEffort != null) p["reasoningEffort"] = reasoningEffort else if (patch) p["reasoningEffort"] = ""
+        return p
+    }
+
+    /** `POST /api/cron/jobs`: the bot's 1:1 chat runs it in the main mode, a bound chat isolated. */
+    fun createBody(botId: String, timezone: String = ZoneId.systemDefault().id): JsonValue = JsonValue.of(
+        "name" to effectiveName,
+        "scheduleType" to scheduleType,
+        "schedule" to schedule,
+        "executionMode" to if (toChannel) "isolated" else "main",
+        "payload" to payload(botId, timezone, patch = false),
+    )
+
+    /** `PUT /api/cron/jobs/:id`: the whole draft; the payload is merged on the computer. */
+    fun patchBody(botId: String, timezone: String = ZoneId.systemDefault().id): JsonValue = JsonValue.of(
+        "name" to effectiveName,
+        "scheduleType" to scheduleType,
+        "schedule" to schedule,
+        "executionMode" to if (toChannel) "isolated" else "main",
+        "payload" to payload(botId, timezone, patch = true),
+    )
+
+    companion object {
+        /** A saved routine back in the editor: a single daily time reads as Daily. */
+        fun from(r: Routine): BotRoutineDraft {
+            val base = BotRoutineDraft(
+                name = r.name, prompt = r.prompt,
+                deliveryPlatform = r.deliveryPlatform, deliverTo = r.deliverTo,
+                model = r.model, reasoningEffort = r.reasoningEffort,
+            )
+            return when (r.kind) {
+                Routine.Kind.Every -> {
+                    val unit = r.schedule.lastOrNull()?.takeIf { it in "mhd" }
+                    val n = r.schedule.dropLast(1).toIntOrNull()
+                    if (unit != null && n != null) base.copy(mode = Mode.Every, everyN = n, everyUnit = unit)
+                    else base.copy(mode = Mode.Cron, cron = r.schedule)
+                }
+                Routine.Kind.At -> base.copy(mode = Mode.Once, at = Iso.parse(r.schedule))
+                Routine.Kind.Cron -> {
+                    val f = r.schedule.trim().split(Regex("\\s+"))
+                    val m = f.getOrNull(0)?.toIntOrNull()
+                    val h = f.getOrNull(1)?.toIntOrNull()
+                    if (f.size == 5 && m != null && h != null && m in 0..59 && h in 0..23 && f.drop(2).all { it == "*" })
+                        base.copy(mode = Mode.Daily, hour = h, minute = m, cron = r.schedule)
+                    else base.copy(mode = Mode.Cron, cron = r.schedule)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A bot routine's line in a list: when it runs, and the chat it posts to
+ * when that isn't the bot's 1:1 chat ("Daily 09:00 · Design review").
+ */
+fun botRoutineSummary(r: Routine, channels: List<BotChannelBinding>): String {
+    val time = RoutineSchedule.describe(r)
+    val to = r.deliverTo ?: return time
+    val ch = channels.firstOrNull { it.chatId == to && (r.deliveryPlatform == null || it.platform == r.deliveryPlatform) }
+    return "$time · ${ch?.displayName ?: to}"
+}
+
+/** The bot's routines; null when the computer's Alma predates them (404). */
+suspend fun AlmaApi.botRoutines(id: String): List<Routine>? {
+    val r = backend.get("/api/bots/${encodeSeg(id)}/routines")
+    if (r.status == 404) return null
+    return check(r).json?.get("routines")?.array.orEmpty().mapNotNull { Routine.from(it) }
+}
+
+suspend fun AlmaApi.createBotRoutine(botId: String, draft: BotRoutineDraft): Routine? =
+    check(backend.post("/api/cron/jobs", draft.createBody(botId))).json?.let { Routine.from(it) }
+
+suspend fun AlmaApi.updateBotRoutine(id: String, botId: String, draft: BotRoutineDraft): Routine? =
+    updateRoutine(id, draft.patchBody(botId))
+
+/** The bot's memory; null when the computer's Alma predates it (404). */
+suspend fun AlmaApi.botMemory(id: String): BotMemory? {
+    val r = backend.get("/api/bots/${encodeSeg(id)}/memory")
+    if (r.status == 404) return null
+    return BotMemory.from(check(r).json)
+}
+
+suspend fun AlmaApi.saveBotMemory(id: String, content: String): BotMemory? =
+    BotMemory.from(check(backend.put("/api/bots/${encodeSeg(id)}/memory", JsonValue.of("content" to content))).json)
+
+/** One daily note's text; null when there is none for that day. */
+suspend fun AlmaApi.botMemoryNote(id: String, date: String): String? {
+    val r = backend.get("/api/bots/${encodeSeg(id)}/memory/notes/${encodeSeg(date)}")
+    if (r.status == 404) return null
+    return check(r).json?.get("content")?.string
+}
+
+suspend fun AlmaApi.searchBotMemory(id: String, query: String, limit: Int = 20): List<BotMemoryHit> {
+    val path = "/api/bots/${encodeSeg(id)}/memory/search" + AlmaApi.query("q" to query, "limit" to limit.toString())
+    return check(backend.get(path)).json?.get("results")?.array.orEmpty().mapNotNull { BotMemoryHit.from(it) }
 }

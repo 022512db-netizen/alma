@@ -14,6 +14,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.support.ErrorText
+import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 
 class BotsModel(private val scope: CoroutineScope) {
@@ -30,6 +32,11 @@ class BotsModel(private val scope: CoroutineScope) {
     var lastError by mutableStateOf<String?>(null); private set
 
     private var reloadJob: Job? = null
+    private val details = HashMap<String, BotDetailModel>()
+
+    /** The bot's routines and memory, kept while the app runs so its pages
+     *  open on what they last showed. */
+    fun detail(botId: String): BotDetailModel = details.getOrPut(botId) { BotDetailModel(botId) }
 
     val pendingProposals: List<BotProposal>
         get() = proposals.filter { it.status == "pending" }
@@ -114,7 +121,99 @@ class BotsModel(private val scope: CoroutineScope) {
         groupMemberships = emptyList()
         channelBindings = emptyList()
         speakingByThread = emptyMap()
+        details.clear()
         loaded = false
         lastError = null
     }
+}
+
+/**
+ * One bot's routines (cron jobs with its payload.botId) and memory
+ * (MEMORY.md, daily notes, people), never mixed with another bot's.
+ * The default bot `alma` reads the computer's own.
+ */
+class BotDetailModel(val botId: String) {
+    var routines by mutableStateOf<List<Routine>>(emptyList()); private set
+    var routinesLoaded by mutableStateOf(false); private set
+    /** False when the computer's Alma has no per-bot routines (404). */
+    var routinesSupported by mutableStateOf(true); private set
+    var memory by mutableStateOf<BotMemory?>(null); private set
+    var memoryLoaded by mutableStateOf(false); private set
+    var memorySupported by mutableStateOf(true); private set
+    var error by mutableStateOf<String?>(null)
+
+    suspend fun loadRoutines(api: AlmaApi?) {
+        api ?: return
+        try {
+            val list = api.botRoutines(botId)
+            routinesSupported = list != null
+            routines = sorted(list.orEmpty())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (!routinesLoaded) error = ErrorText.of(e, "Couldn't load routines.")
+        }
+        routinesLoaded = true
+    }
+
+    suspend fun loadMemory(api: AlmaApi?) {
+        api ?: return
+        try {
+            val m = api.botMemory(botId)
+            memorySupported = m != null
+            memory = m
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (!memoryLoaded) error = ErrorText.of(e, "Couldn't load memory.")
+        }
+        memoryLoaded = true
+    }
+
+    fun routine(id: String): Routine? = routines.firstOrNull { it.id == id }
+
+    /** The switch moves at once; put back if the computer says no. */
+    suspend fun setEnabled(r: Routine, on: Boolean, api: AlmaApi?) {
+        api ?: return
+        routines = routines.map { if (it.id == r.id) it.copy(enabled = on) else it }
+        try {
+            val fresh = api.setRoutine(r.id, on)
+            if (fresh != null) routines = routines.map { if (it.id == r.id) fresh else it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            routines = routines.map { if (it.id == r.id) it.copy(enabled = !on) else it }
+            Haptics.notify(Haptics.Notify.Error)
+        }
+    }
+
+    /** Creates or updates; throws what the computer said. */
+    suspend fun save(draft: BotRoutineDraft, existing: Routine?, api: AlmaApi) {
+        val fresh = if (existing == null) api.createBotRoutine(botId, draft) else api.updateBotRoutine(existing.id, botId, draft)
+        if (fresh != null) {
+            routines = sorted(if (routines.any { it.id == fresh.id }) routines.map { if (it.id == fresh.id) fresh else it } else routines + fresh)
+        }
+        loadRoutines(api)
+    }
+
+    suspend fun delete(r: Routine, api: AlmaApi) {
+        val before = routines
+        routines = routines.filter { it.id != r.id }
+        try {
+            api.deleteRoutine(r.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            routines = before
+            throw e
+        }
+    }
+
+    suspend fun saveMemory(content: String, api: AlmaApi) {
+        val m = api.saveBotMemory(botId, content)
+        memory = m ?: memory?.copy(memory = content)
+    }
+
+    private fun sorted(list: List<Routine>) =
+        list.sortedWith(compareBy<Routine> { !it.enabled }.thenBy { RoutineSchedule.sortKey(it) })
 }

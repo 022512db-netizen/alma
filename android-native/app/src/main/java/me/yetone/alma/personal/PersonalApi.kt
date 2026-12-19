@@ -31,6 +31,12 @@ data class Routine(
     val loop: ThreadLoop? = null,
     /** Alma's own "Check in" routine for the main conversation. */
     val checkIn: Boolean = false,
+    /** The bot it wakes (payload.botId); null for the default Alma agent. */
+    val botId: String? = null,
+    /** A bound chat it posts to (payload.deliverTo / deliveryPlatform);
+     *  null: the bot's 1:1 chat. */
+    val deliverTo: String? = null,
+    val deliveryPlatform: String? = null,
 ) {
     enum class Kind { At, Every, Cron }
 
@@ -51,6 +57,9 @@ data class Routine(
                 model = j["payload"]?.get("model")?.string?.takeIf { it.isNotBlank() },
                 reasoningEffort = j["payload"]?.get("reasoningEffort")?.string?.takeIf { it.isNotBlank() },
                 checkIn = j["payload"]?.get("personalCheckIn")?.bool ?: false,
+                botId = j["payload"]?.get("botId")?.string?.takeIf { it.isNotBlank() },
+                deliverTo = j["payload"]?.get("deliverTo")?.string?.takeIf { it.isNotBlank() },
+                deliveryPlatform = j["payload"]?.get("deliveryPlatform")?.string?.takeIf { it.isNotBlank() },
             )
         }
     }
