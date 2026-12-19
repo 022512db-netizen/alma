@@ -541,8 +541,10 @@ fun ThreadsView(app: AppModel) {
     } ?: projectScope
     val threadOrderNow = app.settings.projectThreadOrder
     val threadSortNow = app.projectThreadSort
-    val groups = remember(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow, scopeNow) {
-        ThreadGrouping.groups(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow) { app.isFavorited(it) }
+    val projectsPinnedFirst = ChatSortPrefs.projectsPinnedFirst(app)
+    val gtdPinnedFirst = ChatSortPrefs.gtd == ChatSort.Pinned
+    val groups = remember(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow, projectsPinnedFirst, scopeNow) {
+        ThreadGrouping.groups(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow, projectsPinnedFirst) { app.isFavorited(it) }
             .filter { scopeNow.isEmpty() || it.id in scopeNow }
     }
     val pinned = if (searching) emptyList() else ThreadGrouping.pinned(app.threads)
@@ -557,8 +559,8 @@ fun ThreadsView(app: AppModel) {
     val labelsNow = app.threadLabels
     // The desktop's GTD sidebar: Favorites, then statuses, then labels.
     val activeLeadsNow = app.activeLeadIds
-    val gtd = remember(layout, filtered, labelsNow, app.threads, activeLeadsNow, subagentWorkingNow) {
-        if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow, activeLeadsNow, subagentWorkingNow) { app.isFavorited(it) } else emptyList()
+    val gtd = remember(layout, filtered, labelsNow, app.threads, activeLeadsNow, subagentWorkingNow, gtdPinnedFirst) {
+        if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow, activeLeadsNow, subagentWorkingNow, gtdPinnedFirst) { app.isFavorited(it) } else emptyList()
     }
     val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && (anyProjectChat || scopeNow.isNotEmpty()))
     // Replies that ended while their chat was closed, newest on top.
@@ -1115,7 +1117,11 @@ fun ThreadsView(app: AppModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         androidx.compose.runtime.CompositionLocalProvider(LocalToolbarGlass provides true) {
-                            SidebarFootTools(layout, updateDot, settings = { app.settingsOpen = true }) {
+                            SidebarFootTools(
+                                layout, updateDot, settings = { app.settingsOpen = true },
+                                sort = ChatSortPrefs.current(app, layout),
+                                pickSort = { Haptics.selection(); ChatSortPrefs.set(app, layout, it) },
+                            ) {
                                 if (layout == ThreadsLayout.Projects) projectsPlace = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
                                 layout = it; Haptics.selection(); Defaults.set("threads.layout", it.key)
                             }

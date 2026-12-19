@@ -224,14 +224,27 @@ val ThreadsLayout.symbol: String
 
 /** Settings and the list's layout at the foot of a phone's list, on the left. */
 @Composable
-fun SidebarFootTools(layout: ThreadsLayout, updateDot: Color?, settings: () -> Unit, pickLayout: (ThreadsLayout) -> Unit) {
+fun SidebarFootTools(
+    layout: ThreadsLayout,
+    updateDot: Color?,
+    settings: () -> Unit,
+    /** How the layout's chats sort (ChatSort), null where it has no choice. */
+    sort: ChatSort? = null,
+    pickSort: (ChatSort) -> Unit = {},
+    pickLayout: (ThreadsLayout) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     NavButtonGroup(spacing = 8.dp) {
         NavGroupIcon("gearshape", contentDescription = "Settings", badge = updateDot, width = 48.dp) { settings() }
         Box {
             NavGroupIcon(layout.symbol, contentDescription = "Layout", width = 48.dp) { Haptics.selection(); open = true }
-            IosMenu(open, { open = false },
-                ThreadsLayout.entries.map { l -> MenuItem(l.label, l.symbol, checked = l == layout) { pickLayout(l) } },
+            val layouts = ThreadsLayout.entries.map { l -> MenuItem(l.label, l.symbol, checked = l == layout) { pickLayout(l) } }
+            // Projects and GTD sort their chats: Pinned, Recent (and Manual).
+            val sorts = if (sort == null) emptyList() else listOf(MenuItem.Divider, MenuItem(
+                "Sort By", "arrow.up.arrow.down", subtitle = sort.label,
+                children = ChatSort.options(layout).map { o -> MenuItem(o.label, o.symbol, checked = o == sort) { pickSort(o) } },
+            ))
+            IosMenu(open, { open = false }, layouts + sorts,
                 offset = DpOffset(0.dp, (-8).dp), alignment = Alignment.BottomStart)
         }
     }

@@ -88,6 +88,8 @@ object ThreadGrouping {
         threads: List<ChatThread>, workspaces: List<Workspace>, order: List<String> = emptyList(),
         threadOrder: Map<String, List<String>> = emptyMap(),
         threadSort: ProjectThreadSort = ProjectThreadSort.Recent,
+        /** Starred chats lead their project (ChatSort.Pinned); off, by time alone. */
+        pinnedFirst: Boolean = true,
         isFavorited: (ChatThread) -> Boolean = { it.isFavorited },
     ): List<Group> {
         val map = workspaces.associateBy { it.id }
@@ -98,7 +100,7 @@ object ThreadGrouping {
             buckets.getOrPut(key) { mutableListOf() }.add(t)
         }
         var out = buckets.filterKeys { it != UNCATEGORIZED }.map { (k, ts) ->
-            val ordered = projectOrdered(ts, isFavorited)
+            val ordered = if (pinnedFirst) projectOrdered(ts, isFavorited) else ts.sortedByDescending { it.updatedAt }
             val finalThreads = if (threadSort == ProjectThreadSort.Manual) dragOrdered(ordered, threadOrder[k]) else ordered
             Group(k, map[k], finalThreads)
         }
@@ -227,9 +229,14 @@ object ThreadGrouping {
         labels: List<ThreadLabel>,
         activeLeadIds: Set<String> = emptySet(),
         subagentWorkingIds: Set<String> = emptySet(),
+        /** Starred chats first in each status and label (ChatSort.Pinned);
+         *  off, newest first. */
+        pinnedFirst: Boolean = false,
         isFavorited: (ChatThread) -> Boolean = { it.isFavorited },
     ): List<GtdSection> {
         val newest = threads.sortedByDescending { it.updatedAt }
+        // A stable sort: newest first within the starred and the rest.
+        fun arranged(list: List<ChatThread>) = if (pinnedFirst) list.sortedByDescending { isFavorited(it) } else list
         val byId = newest.associateBy { it.id }
         val memo = HashMap<String, String>(newest.size)
         val out = mutableListOf<GtdSection>()
@@ -240,10 +247,10 @@ object ThreadGrouping {
         }
         for (s in GTD_STATUSES) {
             val list = newest.filter { effectiveGtdStatus(it, byId, activeLeadIds, memo, subagentWorkingIds) == s.id }
-            if (list.isNotEmpty()) out += GtdSection("status-${s.id}", GtdKind.Status, s.title, s.symbol, list)
+            if (list.isNotEmpty()) out += GtdSection("status-${s.id}", GtdKind.Status, s.title, s.symbol, arranged(list))
         }
         for (l in labels.sortedBy { it.sortOrder }) {
-            out += GtdSection("label-${l.id}", GtdKind.Label(l.color), l.name.ifEmpty { "Label" }, "tag.fill", newest.filter { l.id in it.labelIds })
+            out += GtdSection("label-${l.id}", GtdKind.Label(l.color), l.name.ifEmpty { "Label" }, "tag.fill", arranged(newest.filter { l.id in it.labelIds }))
         }
         return out
     }

@@ -425,3 +425,8 @@
 "The phrase is sent as soon as you let go." = "松手后短句立即发出。";
 "Hold Send, slide up to a phrase and let go to pick it." = "按住发送键，上滑到短句后松手即可选中。";
 "Past Chats" = "过往对话";
+"Sort By" = "排序方式";
+"GTD Chat Order" = "GTD 聊天排序";
+"Starred chats stay at the top of each project, the rest by recent activity." = "收藏的聊天置顶，其余按最近活动排序。";
+"Starred chats stay at the top of each status and label, the rest by recent activity." = "每个状态和标签里，收藏的聊天置顶，其余按最近活动排序。";
+"Chats sort by recent activity alone." = "聊天只按最近活动排序。";
