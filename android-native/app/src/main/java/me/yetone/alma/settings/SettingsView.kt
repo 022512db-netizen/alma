@@ -81,6 +81,7 @@ private object SettingsPage {
 @Composable
 fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val providers = remember(app.pairing?.id) { ProvidersStore() }
     val scope = rememberCoroutineScope()
     /** `dismiss()`: the sheet slides away, then leaves the composition. */
     fun dismiss() {
@@ -126,7 +127,8 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                     )
                 },
                 page = { id ->
-                    when (id) {
+                    if (id.startsWith(ProvidersStore.DETAIL)) ProviderDetail(app, providers, id.removePrefix(ProvidersStore.DETAIL))
+                    else when (id) {
                         SettingsPage.APP_ICON -> AppIconPicker()
                         SettingsPage.FONT -> TerminalFontPicker()
                         SettingsPage.SCHEME -> TerminalSchemePicker()
@@ -134,6 +136,8 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         SettingsPage.VOICE -> VoiceInputSettings()
                         SettingsPage.PHRASES -> QuickPhrasesEditor()
                         SettingsPage.SKILLS -> SkillsSettings(app)
+                        ProvidersStore.PAGE -> ProvidersSettings(app, providers)
+                        ProvidersStore.ADD -> AddProviderPage(app, providers)
                         SettingsPage.BOTS -> me.yetone.alma.personal.BotsDirectoryPage(app) { tid ->
                             dismiss()
                             app.requestedPush = true
@@ -394,7 +398,8 @@ private fun SettingsRoot(
 
             IosSection {
                 Labeled("Quick Phrases", "", disclosure = true) { push(SettingsPage.PHRASES) }
-                Labeled("Skills", "", separator = false, disclosure = true) { push(SettingsPage.SKILLS) }
+                Labeled("Skills", "", disclosure = true) { push(SettingsPage.SKILLS) }
+                Labeled("Providers", "", separator = false, disclosure = true) { push(ProvidersStore.PAGE) }
             }
 
             IosSection(header = "Appearance") {
@@ -850,7 +855,7 @@ private fun dateTime(i: Instant): String {
 
 /** A pushed page in the settings stack: the grouped list under an inline bar with a back button. */
 @Composable
-internal fun SettingsPageScaffold(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPageScaffold(title: String, trailing: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val nav = LocalNav.current
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(
@@ -864,6 +869,7 @@ internal fun SettingsPageScaffold(title: String, content: @Composable ColumnScop
             title = { NavTitle(title) },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
             leading = { NavCircleButton("chevron.left", "Back") { nav?.pop() } },
+            trailing = trailing,
         )
     }
 }

@@ -424,3 +424,24 @@
 "Hold Send, slide up to a phrase and let go to put it in the message." = "按住发送按钮，往上滑到某个短句，松手就填进输入框。";
 "Past Chats" = "过往对话";
 "Chat Order" = "对话顺序";
+/* X: @iamforu_ — Settings → Providers */
+"Providers" = "提供商";
+"Add Provider" = "添加提供商";
+"Delete Provider" = "删除提供商";
+"No providers yet" = "暂无提供商";
+"Provider" = "提供商";
+"Models" = "模型";
+"Models (%lld/%lld)" = "模型（%lld/%lld）";
+"Fetch Models" = "获取模型列表";
+"Add Model" = "添加模型";
+"Add Model…" = "添加模型…";
+"API Key" = "API Key";
+"API Key (optional)" = "API Key（可选）";
+"Base URL" = "Base URL";
+"API Format" = "API 格式";
+"Chat Completions" = "Chat Completions";
+"Responses" = "Responses";
+"Anthropic Messages" = "Anthropic Messages";
+"Custom (OpenAI-compatible)" = "自定义（OpenAI 兼容）";
+"Connected · %@ ms" = "已连接 · %@ ms";
+"Sign-in and command-line providers are set up on your computer." = "需要登录或命令行的提供商请在电脑上设置。";
