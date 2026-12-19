@@ -1144,6 +1144,23 @@ fun ChatView(
             val reduceMotion = LocalReduceMotion.current || plainEffects
             // Read in its own scope too: following flips as the reader scrolls away and back.
             Scoped {
+                // The composer's mic once there are words, left of the pill:
+                // away from Send, which a thumb kept missing onto the mic at
+                // the field's end (Discord: Been).
+                val micEnd by animateDpAsState(if (follow) 16.dp else 16.dp + 36.dp + 8.dp, Motion.snappy(), label = "micEnd")
+                AnimatedVisibility(
+                    model.composerMicShown,
+                    Modifier.align(Alignment.BottomEnd).bottomInset(bottomPad).padding(end = micEnd, bottom = 8.dp),
+                    enter = scaleIn(Motion.snappy(), 0.9f) + fadeIn(Motion.snappy()),
+                    exit = scaleOut(Motion.snappy(), 0.9f) + fadeOut(Motion.snappy()),
+                ) {
+                    Box(
+                        Modifier.size(36.dp).floatingChrome(CircleShape)
+                            .pressable { model.composerMicTap?.invoke() }
+                            .semantics { contentDescription = L10n.tr("Dictate") },
+                        contentAlignment = Alignment.Center,
+                    ) { Sym("mic", IosFont.footnote.semibold, Theme.Text.primary) }
+                }
                 AnimatedVisibility(
                     !follow,
                     Modifier.align(Alignment.BottomEnd).bottomInset(bottomPad).padding(end = 16.dp, bottom = 8.dp),

@@ -363,8 +363,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     val showOptimize = hold == null && !tapDictating && !handsFree &&
         (text.isNotBlank() || promptOptimizer.isOptimizing)
     val showOptimizeUndo = hold == null && !tapDictating && !handsFree && promptOptimizer.canUndo
-    val trailingAccessoryDp = (if (micInField) 30.dp else 0.dp) +
-        (if (showOptimize) 30.dp else 0.dp) +
+    val trailingAccessoryDp = (if (showOptimize) 30.dp else 0.dp) +
         (if (showOptimizeUndo) 30.dp else 0.dp)
     LaunchedEffect(holdNote) {
         if (holdNote != null) {
@@ -1462,7 +1461,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                 }
                 // Words in the field: quiet monochrome prompt optimize + undo
                 // right beside the mic at the field's end.
-                if (micInField || showOptimize || showOptimizeUndo) {
+                if (showOptimize || showOptimizeUndo) {
                     Row(
                         Modifier.align(Alignment.BottomEnd),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1516,14 +1515,6 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                                     Sym("sparkles", sysFont(15), Theme.Personal.ink.copy(alpha = 0.55f))
                                 }
                             }
-                        }
-                        if (micInField) {
-                            Box(
-                                Modifier.size(30.dp, 24.dp)
-                                    .pressable { Haptics.impact(Haptics.Impact.Light); startTapDictation() }
-                                    .semantics { contentDescription = L10n.tr("Dictate") },
-                                contentAlignment = Alignment.Center,
-                            ) { Sym("mic", sysFont(16), Theme.Personal.ink.copy(alpha = 0.55f)) }
                         }
                     }
                 }
@@ -1685,6 +1676,9 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         }
         // Alma's character listens while the composer has the keyboard.
         LaunchedEffect(focused) { model.composerFocused = focused }
+        // The mic itself is the chat's, over the composer's corner (Discord: Been).
+        SideEffect { model.composerMicTap = { Haptics.impact(Haptics.Impact.Light); startTapDictation() } }
+        LaunchedEffect(micInField) { model.composerMicShown = micInField }
     }
 
     FullScreenCover(showCamera, onDismiss = { showCamera = false }, darkTop = true) {

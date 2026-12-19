@@ -505,6 +505,9 @@ struct ChatView: View {
     private func toEndButton(inBand: Bool) -> some View {
         if inBand != Self.composerInBar {
             HStack(spacing: 8) {
+                if model.composerMicShown, let mic = model.composerMic {
+                    ComposerMicButton(actions: mic, held: model.composerMicHeld)
+                }
                 if showsHideKeyboard {
                     HideKeyboardButton(identifier: "chatHideKeyboard")
                 }
@@ -525,6 +528,7 @@ struct ChatView: View {
                 }
             }
             .animation(Motion.snappy, value: showsHideKeyboard)
+            .animation(Motion.snappy, value: model.composerMicShown)
             .padding(.trailing, 16)
             // Its bottom 8pt above the band's top.
             .padding(.bottom, inBand ? 0 : 8)

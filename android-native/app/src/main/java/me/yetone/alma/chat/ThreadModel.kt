@@ -134,6 +134,12 @@ class ThreadModel private constructor(
     val flight = me.yetone.alma.design.SendFlight()
     /** The composer has the keyboard (Alma's character listens). */
     var composerFocused by mutableStateOf(false)
+    /** The composer's mic, drawn by the chat as a round button over the
+     *  composer's corner rather than at the field's end next to Send, where
+     *  a thumb on its way to Send kept starting it (Discord: Been). The
+     *  composer owns the dictation; [composerMicTap] reaches it. */
+    var composerMicShown by mutableStateOf(false)
+    var composerMicTap: (() -> Unit)? = null
 
     data class EditTarget(val id: String, val text: String, val replyTo: ReplyTo? = null)
     var editing by mutableStateOf<EditTarget?>(null); private set

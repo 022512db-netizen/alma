@@ -46,5 +46,19 @@ final class ChatHideKeyboardUITests: XCTestCase {
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard the second time")
         XCTAssertTrue(hide.waitForExistence(timeout: 3), "no Hide Keyboard button the second time")
+
+        // With words typed, the mic sits beside Hide Keyboard, above the
+        // composer and away from Send, not at the field's end (Discord: Been).
+        let mic = app.descendants(matching: .any).matching(identifier: "composerMic").firstMatch
+        XCTAssertFalse(mic.exists, "a mic with nothing typed")
+        field.typeText("hello")
+        XCTAssertTrue(mic.waitForExistence(timeout: 3), "no mic once words are typed")
+        XCTAssertTrue(mic.isHittable, "the mic can't be tapped")
+        XCTAssertEqual(mic.frame.midY, hide.frame.midY, accuracy: 2, "the mic isn't in Hide Keyboard's row")
+        XCTAssertLessThan(mic.frame.maxX, hide.frame.minX, "the mic isn't beside Hide Keyboard")
+        XCTAssertLessThanOrEqual(mic.frame.maxY, field.frame.minY + 1, "the mic is still in the field")
+        let send = app.buttons.matching(identifier: "composerSend").firstMatch
+        if send.exists { XCTAssertFalse(mic.frame.intersects(send.frame), "the mic overlaps Send") }
+        shot("mic beside hide keyboard")
     }
 }

@@ -117,6 +117,13 @@ final class ThreadModel {
     private(set) var turnEndTick = 0
     /// The composer has the keyboard (Alma's character listens).
     var composerFocused = false
+    /// The composer's mic, drawn beside Hide Keyboard over the composer's
+    /// corner rather than at the field's end next to Send, where a thumb
+    /// on its way to Send kept starting it (Discord: Been). The composer
+    /// owns the dictation; these are how the button outside it reaches it.
+    var composerMicShown = false
+    var composerMicHeld = false
+    @ObservationIgnored var composerMic: ComposerMicActions?
     /// Bumped when the user sends: the list follows their own message.
     private(set) var sendTick = 0
     /// The sent words flying from the composer to their bubble.

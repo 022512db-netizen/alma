@@ -292,31 +292,19 @@ struct ComposerView: View {
     }
 
     private var trailingAccessoryWidth: CGFloat {
-        (micShown ? Self.micWidth : 0)
-            + (optimizeShown ? Self.micWidth : 0)
+        (optimizeShown ? Self.micWidth : 0)
             + (optimizeUndoShown ? Self.micWidth : 0)
     }
 
-    /// The mic at the field's end once there is text (Discord: Been): a tap
-    /// dictates into the field, a hold talks and leaves the words unsent.
-    private var fieldMic: some View {
-        Image(systemName: "mic")
-            .font(.system(size: 16, weight: .regular))
-            .foregroundStyle(Theme.Personal.ink.opacity(0.55))
-            .frame(width: Self.micWidth, height: 36)
-            .opacity(hold == nil ? 1 : 0)
-            .overlay {
-                HoldToTalkZone(onTap: startTapDictation,
-                               onHoldBegan: { beginHold(byZone: true, byMic: true) },
-                               onMove: aimHold,
-                               onRelease: micReleased,
-                               onInterrupted: interruptHold)
-            }
-            .accessibilityElement()
-            .accessibilityLabel("Dictate")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { startTapDictation() }
-            .accessibilityIdentifier("composerMic")
+    /// The mic once there is text (Discord: Been), drawn by the chat beside
+    /// Hide Keyboard (ComposerMicButton): a tap dictates into the field, a
+    /// hold talks and leaves the words unsent.
+    private var micActions: ComposerMicActions {
+        ComposerMicActions(onTap: startTapDictation,
+                           onHoldBegan: { beginHold(byZone: true, byMic: true) },
+                           onMove: aimHold,
+                           onRelease: micReleased,
+                           onInterrupted: interruptHold)
     }
 
     private var fieldOptimizeUndoButton: some View {
@@ -380,11 +368,10 @@ struct ComposerView: View {
 
     @ViewBuilder
     private var fieldTrailingAccessories: some View {
-        if micShown || optimizeShown || optimizeUndoShown {
+        if optimizeShown || optimizeUndoShown {
             HStack(spacing: 0) {
                 if optimizeUndoShown { fieldOptimizeUndoButton }
                 if optimizeShown { fieldOptimizeButton }
-                if micShown { fieldMic }
             }
             .padding(.trailing, pieces ? 6 : 0)
         }
@@ -863,6 +850,11 @@ struct ComposerView: View {
             if !now, Date() < holdFocusUntil { requestFocus() }
         }
         .onChange(of: editing) { _, now in model.composerFocused = now }
+        .onChange(of: micShown, initial: true) { _, now in
+            model.composerMic = micActions
+            model.composerMicShown = now
+        }
+        .onChange(of: hold != nil, initial: true) { _, now in model.composerMicHeld = now }
         .onChange(of: model.isGenerating) { was, now in
             stopGuard.generationChanged(wasGenerating: was, isGenerating: now)
             stopGuardTimer?.cancel()
@@ -2094,5 +2086,47 @@ enum ComposerPrefs {
     /// there, as it did then.
     static func sendCanDismiss(_ v: OperatingSystemVersion) -> Bool {
         !(v.majorVersion == 27 && v.minorVersion == 0)
+    }
+}
+
+/// What the composer's mic does, for the button the chat draws beside Hide
+/// Keyboard (ThreadModel.composerMic).
+struct ComposerMicActions {
+    let onTap: () -> Void
+    let onHoldBegan: () -> Void
+    let onMove: (_ aim: HoldToTalk.Aim) -> Void
+    let onRelease: (_ outcome: HoldToTalk.Outcome) -> Void
+    let onInterrupted: () -> Void
+}
+
+/// The composer's mic as a round button over the composer's corner, beside
+/// Hide Keyboard and in the same chrome: away from Send, which a thumb
+/// reaching for it kept missing onto the mic at the field's end (Discord:
+/// Been). A tap dictates into the field; a hold talks, the words unsent.
+struct ComposerMicButton: View {
+    let actions: ComposerMicActions
+    var held = false
+    var size: CGFloat = 36
+
+    var body: some View {
+        Image(systemName: "mic")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.Text.primary)
+            .frame(width: size, height: size)
+            .floatingChrome(Circle(), interactive: false)
+            .opacity(held ? 0 : 1)
+            .overlay {
+                HoldToTalkZone(onTap: actions.onTap,
+                               onHoldBegan: actions.onHoldBegan,
+                               onMove: actions.onMove,
+                               onRelease: actions.onRelease,
+                               onInterrupted: actions.onInterrupted)
+            }
+            .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
+            .accessibilityElement()
+            .accessibilityLabel("Dictate")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { actions.onTap() }
+            .accessibilityIdentifier("composerMic")
     }
 }
