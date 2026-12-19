@@ -11,6 +11,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -102,6 +103,16 @@ func hdcUsageLimitResumeAt(ul *herdr.PaneUsageLimit) int64 {
 	return now.Add(15 * time.Minute).UnixMilli()
 }
 
+// hdcResumeErr shows why a resume didn't go. herdr refuses it while the
+// agent waits on a choice on its screen, and its words ("t4g is blocked
+// (waiting)") said nothing: the line says who waits and where.
+func (a *App) hdcResumeErr(ps *hdcPaneSt, err error) {
+	if herdr.AgentBlocked(err) && ps.sel != nil {
+		err = errors.New(i18n.T("herdr.composer.blockedScreen", "{{name}} is waiting on a choice in its terminal. Answer it there first.", "name", ps.sel.Pane.AgentName()))
+	}
+	a.showError(err.Error())
+}
+
 // hdcUsageLimitBar renders the quiet monochrome recovery card above the
 // composer when a Herdr agent hits its provider/plan usage limit.
 func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt) {
@@ -159,7 +170,7 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 						a.update(func() {
 							ps.schedBusy = false
 							if err != nil {
-								a.showError(err.Error())
+								a.hdcResumeErr(ps, err)
 							}
 						})
 					}()
@@ -213,7 +224,7 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 						a.update(func() {
 							ps.schedBusy = false
 							if err != nil {
-								a.showError(err.Error())
+								a.hdcResumeErr(ps, err)
 							}
 						})
 					}()
@@ -268,7 +279,7 @@ func (a *App) hdcSnoozedBar(c *ui.Context, p *theme.Palette, _ *hdcState, ps *hd
 				a.update(func() {
 					ps.schedBusy = false
 					if err != nil {
-						a.showError(err.Error())
+						a.hdcResumeErr(ps, err)
 					}
 				})
 			}()

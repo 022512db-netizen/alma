@@ -148,6 +148,30 @@ func termSize(t *jsonx.Object) (int, int) {
 	return cols, rows
 }
 
+// closeLimitMenu is closeLimitMenu: Claude Code's usage-limit menu left
+// open ("What do you want to do? 1. Stop and wait for limit to reset…")
+// refused every message with "t4g is blocked (waiting)": Resume now, the
+// resume Alma schedules for the reset, Switch model's /model. Esc closes it,
+// as Stop and wait does. The screen after; the same screen when no such
+// menu is open.
+func (s *CoreSource) closeLimitMenu(address, screen string, t *jsonx.Object, timeout time.Duration) string {
+	for i := 0; i < 3 && LimitMenuOpen(screen); i++ {
+		if t == nil {
+			t, _ = s.terminal(address)
+		}
+		if err := s.typeInto(address, "\x1b", t); err != nil {
+			return screen
+		}
+		s.sleep(200)
+		after, ok := s.readText(address, timeout)
+		if !ok {
+			return screen
+		}
+		screen = after
+	}
+	return screen
+}
+
 // typeInto is client.type(address, data, { cols, rows }) at t's size.
 func (s *CoreSource) typeInto(address, data string, t *jsonx.Object) error {
 	io, err := s.io()
@@ -405,6 +429,7 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	if s.Status.Asking(address) {
 		readAttempted = true
 		if screen, ok := s.readText(address, timeout); ok {
+			screen = s.closeLimitMenu(address, screen, nil, timeout)
 			lastScreen, hasScreen = screen, true
 			if WaitsOnPerson(screen) && !PickerOpen(screen) {
 				return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
@@ -462,6 +487,9 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 		screen, screenOK := lastScreen, hasScreen
 		if !screenOK && !readAttempted {
 			screen, screenOK = s.readText(address, timeout)
+		}
+		if screenOK {
+			screen = s.closeLimitMenu(address, screen, term, timeout)
 		}
 		if screenOK && WaitsOnPerson(screen) {
 			return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
@@ -542,7 +570,11 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 		// left to answer (Discord: Ray, 2026-12-10). With no question on
 		// its screen it waits on nobody: typed anyway (core-source.ts).
 		r, _ := s.client.Call("terminal.read", obj("terminal", address, "lines", 0.0), timeout)
-		if screen, ok := strAt(objOf(r), "text"); !ok || WaitsOnPerson(screen) {
+		screen, ok := strAt(objOf(r), "text")
+		if ok {
+			screen = s.closeLimitMenu(address, screen, term, timeout)
+		}
+		if !ok || WaitsOnPerson(screen) {
 			return nil, &RPCError{Code: "agent_blocked", Message: e.Message}
 		}
 		if sent, err = s.client.Call("terminal.send", obj("terminal", address, "text", text, "force", true), timeout); err != nil {

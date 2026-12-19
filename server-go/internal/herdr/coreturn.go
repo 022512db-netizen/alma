@@ -400,6 +400,20 @@ func WaitsOnPerson(screen string) bool {
 	return numberedApproval(own) || ShowsChoice(own)
 }
 
+// limitMenuRow is a choice of Claude Code's usage-limit menu: "1. Stop and
+// wait for limit to reset".
+var limitMenuRow = regexp.MustCompile(`(?im)^[ \t]*(?:[❯›>][ \t]*)?[0-9]{1,2}[.)][ \t]+stop and wait\b.*\blimit\b`)
+
+// LimitMenuOpen is core-status.ts limitMenuOpen: Claude Code's menu after a
+// usage limit ("What do you want to do? 1. Stop and wait for limit to reset
+// 2. Wait here, then continue automatically… 3. Switch to usage credits") is
+// open. It stays open once the turn has ended, and hc refuses every message
+// while it does.
+func LimitMenuOpen(screen string) bool {
+	own := strings.Join(BlankHcNotes(crlf.Split(screen, -1)), "\n")
+	return WaitsOnPerson(screen) && limitMenuRow.MatchString(own)
+}
+
 // agyGoBack: agy's keys row under its /model list, which the person opened.
 var agyGoBack = regexp.MustCompile(`(?im)^Keyboard:.*\besc\s+Go Back\b`)
 

@@ -45,7 +45,7 @@ import {
     type PiAgent,
 } from './pi-session';
 import { piExtLabel, pruneDeadPiSessions, readPiPidSession, type PiPidSession } from './pi-live';
-import { TURN_READERS, agyDialogAsks, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { TURN_READERS, agyDialogAsks, limitMenuOpen, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
 import {
     SUBMIT_SETTLE_MS,
     TYPED_SLASH_GAP_MS,
@@ -2021,6 +2021,34 @@ export class HerdrCoreSource {
     }
 
     /** Reads a terminal's screen in the background, at most every 2 s, for `asking`. */
+    /**
+     * Claude Code's usage-limit menu left open ("What do you want to do?
+     * 1. Stop and wait for limit to reset…") refused every message with
+     * "t4g is blocked (waiting)": Resume now, the resume Alma schedules for
+     * the reset, Switch model's /model. Esc closes it, as Stop and wait does.
+     * The screen after; the same screen when no such menu is open.
+     */
+    private async closeLimitMenu(address: string, screen: string, size: { cols: number; rows: number } | null, timeoutMs: number): Promise<string> {
+        for (let i = 0; i < 3 && limitMenuOpen(screen); i++) {
+            if (!size) {
+                const t = await this.terminal(address).catch(() => null);
+                size = t ? { cols: t.cols ?? 80, rows: t.rows ?? 24 } : { cols: 80, rows: 24 };
+            }
+            try {
+                await this.client.type(address, '\x1b', size);
+            } catch {
+                return screen;
+            }
+            await sleep(200);
+            const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
+                text?: string;
+            } | null;
+            if (!r || typeof r.text !== 'string') return screen;
+            screen = r.text;
+        }
+        return screen;
+    }
+
     private readScreen(address: string, asks: (screen: string) => boolean = waitsOnPerson): void {
         const now = Date.now();
         if ((this.screenReadAt.get(address) ?? 0) > now - 2_000) return;
@@ -2459,6 +2487,7 @@ export class HerdrCoreSource {
                     const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
                         text?: string;
                     } | null;
+                    if (r && typeof r.text === 'string') r.text = await this.closeLimitMenu(address, r.text, null, timeoutMs);
                     if (typeof r?.text === 'string') lastScreen = r.text;
                     if (r && waitsOnPerson(r.text ?? '') && !pickerOpen(r.text ?? ''))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
@@ -2507,6 +2536,7 @@ export class HerdrCoreSource {
                         } | null;
                         if (r) screen = r.text ?? '';
                     }
+                    if (screen !== null) screen = await this.closeLimitMenu(address, screen, size, timeoutMs);
                     if (screen !== null && waitsOnPerson(screen))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
                     if (screen !== null) await clearDraft(screen, false);
@@ -2568,6 +2598,7 @@ export class HerdrCoreSource {
                     const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
                         text?: string;
                     } | null;
+                    if (r && typeof r.text === 'string') r.text = await this.closeLimitMenu(address, r.text, size, timeoutMs);
                     if (!r || typeof r.text !== 'string' || waitsOnPerson(r.text)) throw new HerdrRpcError('agent_blocked', err.message);
                     sent = (await this.client.call('terminal.send', { terminal: address, text, force: true }, timeoutMs)) as { started?: boolean } | null;
                 }

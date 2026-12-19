@@ -287,6 +287,17 @@ export function waitsOnPerson(screen: string): boolean {
 }
 
 /**
+ * Claude Code's menu after a usage limit ("What do you want to do? 1. Stop and
+ * wait for limit to reset 2. Wait here, then continue automatically… 3. Switch
+ * to usage credits") is open. It stays open once the turn has ended, and hc
+ * refuses every message while it does.
+ */
+export function limitMenuOpen(screen: string): boolean {
+    const own = blankHcNotes(screen.split(/\r?\n/)).join('\n');
+    return waitsOnPerson(screen) && /^[ \t]*(?:[❯›>][ \t]*)?[0-9]{1,2}[.)][ \t]+stop and wait\b.*\blimit\b/im.test(own);
+}
+
+/**
  * Whether agy's screen is a dialog of its own after its turn: the quota
  * limit's "Add AI credits / Switch model / Not now" over "Keyboard: ↑/↓
  * Navigate  enter Select  esc Close". hc calls the pane done, and the

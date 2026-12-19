@@ -7226,7 +7226,8 @@
             "empty": "{{name}} is empty.",
             "suggestionHint": "Click to send. Right-click to edit first.",
             "interruptHint": "{{keys}} stops the agent and sends",
-            "blocked": "{{name}} is waiting for you to confirm an action. Answer it above first."
+            "blocked": "{{name}} is waiting for you to confirm an action. Answer it above first.",
+            "blockedScreen": "{{name}} is waiting on a choice in its terminal. Answer it there first."
         },
         "annotate": {
             "action": "Annotate",

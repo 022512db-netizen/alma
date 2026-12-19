@@ -326,7 +326,8 @@ func (b *ChatBackend) ResumeNow(ctx context.Context, paneID, text string, sendPr
 	if !r.OK {
 		if e := chatJmap(chatJmap(r.JSON)["error"]); e != nil {
 			if m, _ := e["message"].(string); m != "" {
-				return &ChatAgentError{Msg: m}
+				code, _ := e["code"].(string)
+				return &ChatAgentError{Code: code, Msg: m}
 			}
 		}
 		return fmt.Errorf("HTTP %d", r.Status)
