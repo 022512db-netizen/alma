@@ -1049,6 +1049,12 @@ struct HerdrQueuedMessage: Identifiable, Hashable, Sendable {
     static func list(_ j: JSONValue?) -> [HerdrQueuedMessage] { (j?.array ?? []).compactMap(HerdrQueuedMessage.init) }
 }
 
+enum HerdrQueue {
+    /// Claude Code's send-now key (ctrl+x ctrl+s): the queued messages go in
+    /// at the agent's next step instead of after its turn. Not a stop.
+    static let sendNowKeys = ["ctrl+x", "ctrl+s"]
+}
+
 /// What a Claude Code session runs on, as the Mac reads it from the
 /// transcript (`readAgentSettings` in electron/herdr/transcript.ts).
 struct HerdrAgentSettings: Equatable, Sendable {

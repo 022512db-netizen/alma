@@ -7139,6 +7139,7 @@
             "noTranscript": "このペインのエージェントは記録を共有しません。画面表示を使ってください。",
             "unsupportedAgent": "{{name}} のチャットをここで読むには、コンピュータの Alma をアップデートしてください。それまでは画面表示を使ってください。",
             "queued_other": "{{count}} 件待機中",
+            "sendQueuedNow": "今すぐ送信",
             "sentWhileWorking": "作業中に送信",
             "quote": "引用",
             "recap": "振り返り",

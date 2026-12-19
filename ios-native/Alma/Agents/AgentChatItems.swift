@@ -753,13 +753,42 @@ private struct BoardContextFold: View {
 /// composer the way Claude Code shows them under its prompt.
 struct AgentQueuedStack: View {
     let queued: [HerdrQueuedMessage]
+    /// Claude Code's send-now key: what waits goes in at the agent's next
+    /// step rather than after its turn (Discord: xy). nil for other agents.
+    var sendNow: (() async -> Void)? = nil
+    @State private var sending = false
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            Label(queued.count == 1 ? "Queued" : "\(queued.count) queued", systemImage: "clock")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.Text.secondary)
-                .contentTransition(.numericText())
+            HStack(spacing: 6) {
+                Label(queued.count == 1 ? "Queued" : "\(queued.count) queued", systemImage: "clock")
+                    .contentTransition(.numericText())
+                if let sendNow {
+                    Text(verbatim: "·").foregroundStyle(Theme.Text.tertiary)
+                    Button {
+                        guard !sending else { return }
+                        sending = true
+                        Haptics.selection()
+                        Task {
+                            await sendNow()
+                            // A second press doesn't go out while the first
+                            // is on its way; the stack goes once taken in.
+                            try? await Task.sleep(for: .seconds(3))
+                            sending = false
+                        }
+                    } label: {
+                        Text("Send now")
+                            .foregroundStyle(sending ? Theme.Text.tertiary : Theme.Text.primary)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sending)
+                    .accessibilityIdentifier("agent.queued.sendNow")
+                }
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Theme.Text.secondary)
             ForEach(queued) { q in
                 Text(Self.display(q.text))
                     .font(.subheadline)

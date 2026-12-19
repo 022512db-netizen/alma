@@ -52,6 +52,7 @@ import me.yetone.alma.chat.MessageMenu
 import me.yetone.alma.chat.MessagePreview
 import me.yetone.alma.chat.SelectTextSheet
 import me.yetone.alma.chat.SpeechText
+import kotlinx.coroutines.launch
 import me.yetone.alma.chat.VoiceOut
 import me.yetone.alma.chat.copyToClipboard
 import me.yetone.alma.chat.longPressMenu
@@ -777,7 +778,14 @@ internal fun BoardContextFold(context: String, initiallyOpen: Boolean = false) {
 /** Messages waiting for the agent to finish its turn, stacked above the
  *  composer the way Claude Code shows them under its prompt. */
 @Composable
-fun AgentQueuedStack(queued: List<HerdrQueuedMessage>) {
+fun AgentQueuedStack(
+    queued: List<HerdrQueuedMessage>,
+    /** Claude Code's send-now key: what waits goes in at the agent's next
+     *  step rather than after its turn (Discord: xy). null for other agents. */
+    sendNow: (suspend () -> Unit)? = null,
+) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var sending by remember { mutableStateOf(false) }
     // A removed message stays on screen while it scales away.
     var shown by remember { mutableStateOf(queued) }
     val live = queued.map { it.id }.toSet()
@@ -796,6 +804,25 @@ fun AgentQueuedStack(queued: List<HerdrQueuedMessage>) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Sym("clock", IosFont.caption.medium, Theme.Text.secondary)
             T(if (queued.size == 1) "Queued" else "${queued.size} queued", IosFont.caption.medium, Theme.Text.secondary)
+            if (sendNow != null) {
+                androidx.compose.material3.Text("·", style = IosFont.caption.medium, color = Theme.Text.tertiary)
+                T(
+                    "Send now",
+                    IosFont.caption.medium,
+                    if (sending) Theme.Text.tertiary else Theme.Text.primary,
+                    Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = !sending) {
+                        sending = true
+                        Haptics.selection()
+                        scope.launch {
+                            sendNow()
+                            // A second press doesn't go out while the first is
+                            // on its way; the stack goes once taken in.
+                            kotlinx.coroutines.delay(3000)
+                            sending = false
+                        }
+                    }.padding(vertical = 6.dp),
+                )
+            }
         }
         shown.forEach { q ->
             key(q.id) {
@@ -826,6 +853,9 @@ fun AgentQueuedStack(queued: List<HerdrQueuedMessage>) {
 }
 
 object AgentQueued {
+    /** Claude Code's send-now key (ctrl+x ctrl+s): the queued messages go in
+     *  at the agent's next step instead of after its turn. Not a stop. */
+    val sendNowKeys = listOf("ctrl+x", "ctrl+s")
     private val pasted = Regex("</?pasted_content[^>]*>")
 
     /** Bracketed-paste prompts come back from Claude Code wrapped in

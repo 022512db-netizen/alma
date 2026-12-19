@@ -5,6 +5,7 @@ package app
 // the folded step runs and the queued stack.
 
 import (
+	"context"
 	"math"
 	"os"
 	"path/filepath"
@@ -1948,6 +1949,9 @@ func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, que
 			ui.Row(c.Key("head")).Gap(3.25).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, hdciClock).Size(9.75, 9.75).TextColor(p.MutedForeground)
 				ui.Text(c, hdcPlural("herdr.chat.queued", "Queued", "{{count}} queued", len(queued))).FontSize(11.5).FontWeight(500).TextColor(p.MutedForeground)
+				if !leaving {
+					a.hdcQueuedSendNow(c, p, ps)
+				}
 			})
 			for _, k := range kept {
 				b := ui.Column(c.Key("q:"+k.Key)).MaxWidthPercent(100).Radius(13).Border(1, p.Border.Alpha(.7)).Background(p.Background.Alpha(.8)).
@@ -1966,3 +1970,49 @@ func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, que
 		flip.Done()
 	}
 }
+
+// hdcQueuedSendNow is the queued stack's Send now: Claude Code's send-now
+// key, so what waits goes in at the agent's next step rather than after its
+// turn (Discord: xy). It rests for a moment once pressed; the stack goes
+// when the transcript says the messages were taken in.
+func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
+	sel := ps.sel
+	if sel == nil || sel.Pane.Agent != "claude" {
+		return
+	}
+	resting := time.Since(ps.queuedSendAt) < hdcQueuedSendRest
+	ui.Text(c, "·").FontSize(11.5).TextColor(p.MutedForeground.Alpha(.6))
+	b := ui.ButtonBase(c.Key("send-now")).AlignItems(ui.Center)
+	fg := p.MutedForeground
+	if b.Hovered() && !resting {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	if resting {
+		b.Opacity(.5)
+		c.After(hdcQueuedSendRest - time.Since(ps.queuedSendAt))
+	}
+	b.Children(func() {
+		ui.Text(c, i18n.T("herdr.chat.sendQueuedNow", "Send now")).FontSize(11.5).FontWeight(500).TextColor(fg)
+	})
+	if !b.Clicked() || resting {
+		return
+	}
+	ps.queuedSendAt = time.Now()
+	a.uxCommitHaptic()
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
+		defer cancel()
+		if err := sel.Backend.SendKeys(ctx, sel.Pane.ID, herdr.SendQueuedNowKeys...); err != nil {
+			a.update(func() {
+				ps.queuedSendAt = time.Time{}
+				headline, _ := uxSplitError(err.Error())
+				a.showToast(headline)
+			})
+		}
+	}()
+}
+
+// hdcQueuedSendRest keeps a second press from going out while the first is
+// on its way.
+const hdcQueuedSendRest = 3 * time.Second

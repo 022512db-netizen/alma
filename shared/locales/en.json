@@ -7203,6 +7203,7 @@
             "unsupportedAgent": "Update Alma on your computer to read {{name}}'s chats here. Use the screen view until then.",
             "queued_one": "Queued",
             "queued_other": "{{count}} queued",
+            "sendQueuedNow": "Send now",
             "sentWhileWorking": "Sent while working",
             "quote": "Quote",
             "recap": "Recap",

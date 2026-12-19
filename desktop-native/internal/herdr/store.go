@@ -810,6 +810,11 @@ func (s *Store) Prompt(ctx context.Context, p Pane, text string) (any, error) {
 }
 
 // SendKeys presses keys in the pane.
+// SendQueuedNowKeys is Claude Code's send-now key (ctrl+x ctrl+s): the
+// messages queued while it works go in at once, at the next step it can take
+// them, instead of after its turn. Not a stop: the turn goes on.
+var SendQueuedNowKeys = []string{"ctrl+x", "ctrl+s"}
+
 func (s *Store) SendKeys(ctx context.Context, p Pane, keys []string) (any, error) {
 	return s.RPC(ctx, "pane.send_keys", map[string]any{"pane_id": p.ID, "keys": keys})
 }

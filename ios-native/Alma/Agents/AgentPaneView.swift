@@ -1505,7 +1505,9 @@ private struct AgentChatView: View {
                 }
                 VStack(spacing: 8) {
                     if !model.queued.isEmpty {
-                        AgentQueuedStack(queued: model.queued).transition(.floatUp)
+                        AgentQueuedStack(queued: model.queued, sendNow: pane.agent == "claude" ? { [agents, pane] in
+                            do { try await agents.sendKeys(pane, HerdrQueue.sendNowKeys) } catch { Haptics.notify(.error) }
+                        } : nil).transition(.floatUp)
                     }
                     // With the keyboard up the composer has the room: the
                     // strips wait under it (X: @Orz_C).

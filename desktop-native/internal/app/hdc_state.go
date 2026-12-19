@@ -193,6 +193,9 @@ type hdcPaneSt struct {
 	queuedKept hdcKept[[]herdr.QueuedMessage]
 	queuedSeen bool
 
+	// When its Send now was pressed (hdcQueuedSendNow).
+	queuedSendAt time.Time
+
 	// Global collapsible todo list bar above the composer (hdc_todo.go).
 	todoOpen         bool
 	todoAll          bool

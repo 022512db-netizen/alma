@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,6 +33,15 @@ type hdcMoE2E struct {
 	shown time.Time      // the last frame's time, as the view saw it
 	t0    time.Time      // when the change under test was first built
 	chat  map[string]any // p1's chat page
+
+	keysMu sync.Mutex
+	keys   []string // each pane.send_keys, its keys joined by ","
+}
+
+func (m *hdcMoE2E) sentKeys() []string {
+	m.keysMu.Lock()
+	defer m.keysMu.Unlock()
+	return append([]string(nil), m.keys...)
 }
 
 // hdcMoSetup is hdcE2ESetup with a herdr host whose chat socket sends what
@@ -59,6 +69,19 @@ func hdcMoSetup(t *testing.T) *hdcMoE2E {
 	mux.HandleFunc("/api/herdr/commands", func(w http.ResponseWriter, r *http.Request) { w.Write(fx.Commands) })
 	mux.HandleFunc("/api/herdr/subagent", func(w http.ResponseWriter, r *http.Request) { js(w, map[string]any{"items": []any{}}) })
 	mux.HandleFunc("/api/herdr/rpc", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string `json:"method"`
+			Params struct {
+				Keys []string `json:"keys"`
+			} `json:"params"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) == nil && req.Method == "pane.send_keys" {
+			m.keysMu.Lock()
+			m.keys = append(m.keys, strings.Join(req.Params.Keys, ","))
+			m.keysMu.Unlock()
+			js(w, map[string]any{"result": map[string]any{}})
+			return
+		}
 		js(w, map[string]any{"result": map[string]any{"read": map[string]any{"text": fx.Screens["p1"]}}})
 	})
 	mux.HandleFunc("/ws/herdr/chat", func(w http.ResponseWriter, r *http.Request) {
@@ -588,4 +611,28 @@ func TestE2EHdcMotionQueued(t *testing.T) {
 		p := fmTween(140*time.Millisecond, fmEaseOutQuint, at)
 		return 1 - p, 1 - .03*p, 0
 	}, -1, 135*time.Millisecond)
+}
+
+// TestE2EHdcQueuedSendNow: the queued stack's Send now presses Claude
+// Code's send-now key in the agent's pane (Discord: xy).
+func TestE2EHdcQueuedSendNow(t *testing.T) {
+	m := hdcMoSetup(t)
+	m.open(t)
+	m.send(t, "q1", map[string]any{"type": "queued", "queued": []any{map[string]any{"id": "q1", "text": "Then run the tests"}}},
+		func(st herdr.ChatState) bool { return len(st.Queued) == 1 })
+	m.until(t, "send now shown", func() bool { return m.tt.HasText("Send now") })
+	shot(t, m.tt, "queued-send-now")
+	if err := m.tt.Click("Send now"); err != nil {
+		t.Fatal(err)
+	}
+	m.until(t, "send-now key", func() bool { return len(m.sentKeys()) > 0 })
+	if got := m.sentKeys(); len(got) != 1 || got[0] != "ctrl+x,ctrl+s" {
+		t.Fatalf("keys sent: %q; want one ctrl+x,ctrl+s", got)
+	}
+	// A second press while the first is on its way sends nothing more.
+	m.tt.Click("Send now")
+	m.idle(300 * time.Millisecond)
+	if got := m.sentKeys(); len(got) != 1 {
+		t.Fatalf("a second press sent again: %q", got)
+	}
 }
