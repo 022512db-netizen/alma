@@ -2551,11 +2551,20 @@ func announcedNextStep(last *ai.StepResult) bool {
 		return false
 	}
 	for _, s := range announcedSignOff {
-		if strings.Contains(clause, s) {
+		if strings.Contains(sentence, s) {
 			return false
 		}
 	}
-	return announcedCN.MatchString(clause) || announcedEN.MatchString(clause)
+	// Any clause of the last sentence: "好嘞，我这就去核对 V89 的切断点，
+	// 同时读取画布节点" announces in its second clause and lists the rest
+	// (Discord: fan, Gemini).
+	for _, c := range strings.FieldsFunc(sentence, func(r rune) bool { return strings.ContainsRune("，,；;", r) }) {
+		c = strings.TrimLeft(c, " \t\r\n*_`>#-")
+		if announcedCN.MatchString(c) || announcedEN.MatchString(c) {
+			return true
+		}
+	}
+	return false
 }
 
 var (

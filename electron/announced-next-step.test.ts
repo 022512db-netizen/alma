@@ -12,7 +12,7 @@ describe('announcedNextStep', () => {
 
     // Discord: fan — 它会说好的，然后就没有下文了.
     it('continues a step whose last clause says it is about to act', () => {
-        for (const t of ['好的，我来看一下。', '好的，我这就去改', '收到，马上处理', '明白了。让我先看看日志', '好，我先跑一下测试。', '正在处理…', 'OK, let me check the logs.', "Sure, I'll fix it now.", 'Got it. I will now run the tests']) {
+        for (const t of ['好的，我来看一下。', '好的，我这就去改', '收到，马上处理', '明白了。让我先看看日志', '好，我先跑一下测试。', '正在处理…', 'OK, let me check the logs.', "Sure, I'll fix it now.", 'Got it. I will now run the tests', '好嘞，我这就去核对 V89 切断点的精准帧，查 a.mp3 的时长信息，同时读取画布节点和 V81 分镜原文。', '好嘞，我这就先检查 V89 切断处的精确画面，同时对照画布节点规则一次性办妥！']) {
             expect(stop(t), t).toBe(true);
         }
     });
@@ -30,6 +30,7 @@ describe('announcedNextStep', () => {
             "I'll be here if you need anything.",
             '我改好了。',
             '好的',
+            '改好了，我先到这，有问题再找我。',
         ]) {
             expect(stop(t), t).toBe(false);
         }

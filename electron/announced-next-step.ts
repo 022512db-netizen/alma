@@ -39,6 +39,11 @@ export function announcedNextStep(step: { finishReason?: string; toolCalls?: unk
     if (text.endsWith(':') || text.endsWith('：')) return true;
     if (text.endsWith('?') || text.endsWith('？')) return false;
     const { sentence, clause } = lastClause(text);
-    if (!clause || CONDITIONAL.test(sentence) || SIGN_OFF.some(s => clause.includes(s))) return false;
-    return CN_ACT.test(clause) || EN_ACT.test(clause);
+    if (!clause || CONDITIONAL.test(sentence) || SIGN_OFF.some(s => sentence.includes(s))) return false;
+    // Any clause of the last sentence: "好嘞，我这就去核对 V89 的切断点，同时读取画布节点"
+    // announces in its second clause and lists the rest (Discord: fan, Gemini).
+    return sentence
+        .split(/[，,；;]/)
+        .map(c => c.replace(/^[\s*_`>#-]+/, ''))
+        .some(c => CN_ACT.test(c) || EN_ACT.test(c));
 }
