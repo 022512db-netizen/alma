@@ -335,7 +335,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = '` + base + `/a/pdf.worker.min.mjs';
 const post = t => { document.title = 'ap:' + t; };
 let doc = null, page = ` + strconv.Itoa(page) + `, scale = 1, x = 0, y = 0, task = null, shown = '', drag = null;
 // place: where the next page's render puts it, 1 its top, -1 its bottom.
-let place = 1, last = 0, over = 0, pad = false, moved = false, held = false, quiet = 0;
+let place = 1, last = 0, over = 0, overX = 0, pad = false, moved = false, held = false, quiet = 0;
 let cv = document.getElementById('c');
 const pp = document.getElementById('p'), box = document.getElementById('w');
 const move = () => { pp.style.transform = 'translate(' + x + 'px, ' + y + 'px)'; };
@@ -406,7 +406,9 @@ window.addEventListener('mouseup', () => { if (!drag) return; drag = null; pp.st
 // The wheel scrolls the page and, past its end, turns to the next one, as
 // a viewer showing one page at a time does. A wheel's notch turns at once;
 // a touchpad swipe has to start at the edge, and turns one page however
-// long it coasts.
+// long it coasts. A sideways swipe past the page's sides turns it too, as
+// a book does: left for the next page, right for the one before
+// (Discord: doubl4door).
 box.addEventListener('wheel', e => {
   if (e.ctrlKey || e.metaKey) return zoom(e);
   e.preventDefault();
@@ -417,13 +419,27 @@ box.addEventListener('wheel', e => {
   const now = performance.now();
   if (now - last > 160) { pad = false; moved = false; held = false; }
   if (now - last > 400 || Math.sign(dy) !== Math.sign(over)) over = 0;
+  if (now - last > 400 || Math.sign(dx) !== Math.sign(overX)) overX = 0;
   last = now;
   if (!notch) pad = true;
   clearTimeout(quiet);
   quiet = setTimeout(() => { if (!drag) pp.style.transition = ''; }, 200);
   if (pad) { pp.style.transition = 'none'; if (held) return; }
   const r = room();
-  if (dx) x = pan(x, dx, r.x);
+  if (dx) {
+    const nx = pan(x, dx, r.x), left = dx - (x - nx);
+    if (Math.abs(x - nx) > 0.5) moved = true;
+    x = nx;
+    if (Math.abs(dx) > Math.abs(dy) && Math.abs(left) > 0.5 && !(pad && moved)) {
+      overX += left;
+      if (Math.abs(overX) >= 100) {
+        const d = overX > 0 ? 1 : -1;
+        overX = 0;
+        // Either way the page shows from its top, as a book's does.
+        if (turn(d)) { held = pad; place = 1; }
+      }
+    }
+  }
   if (dy) {
     const ny = pan(y, dy, r.y), left = dy - (y - ny);
     if (Math.abs(y - ny) > 0.5) moved = true;

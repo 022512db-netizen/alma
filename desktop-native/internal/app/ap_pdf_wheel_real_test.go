@@ -189,6 +189,24 @@ func TestZ3RealPdfWheel(t *testing.T) {
 		t.Fatalf("apGo(1) did not go to page 1: %s", s)
 	}
 
+	// A sideways touchpad swipe turns a page that fits the width, as a
+	// book does: left for the next page, right for the one before, each
+	// from its top (Discord: doubl4door).
+	hswipe := func(total float64) {
+		t.Helper()
+		js(fmt.Sprintf(`window.__sw=0;(()=>{let n=Math.round(Math.abs(%v)/10),i=0;const f=()=>{if(i++>=n){window.__sw=1;return}document.getElementById('w').dispatchEvent(new WheelEvent('wheel',{deltaX:Math.sign(%v)*10,bubbles:true,cancelable:true}));setTimeout(f,10)};f()})()`, total, total))
+		for i := 0; i < 400 && js(`window.__sw`) != float64(1); i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	hswipe(400)
+	at(2)
+	near("a sideways swipe shows the next page from its top", y(), r)
+	hswipe(-400)
+	at(1)
+	near("swiping back sideways shows the page before from its top", y(), r)
+
 	// A pinch (ctrl+wheel) zooms, as before.
 	wheel(-10, 0, ",ctrlKey:true")
 	for i := 0; i < 40 && !strings.HasPrefix(js(`document.title`).(string), "ap:pdf:z:"); i++ {
