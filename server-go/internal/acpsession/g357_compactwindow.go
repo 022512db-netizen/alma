@@ -2,6 +2,7 @@ package acpsession
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -60,4 +61,26 @@ func autoCompactKey(modelID string) (string, bool) {
 		}
 	}
 	return strings.TrimSuffix(b.String(), "[1m]"), true
+}
+
+// ClaudeCodeCompactEnv is withClaudeCodeCompactWindow: the Context Window a
+// user set on a Claude Code model, handed to the agent as
+// CLAUDE_CODE_AUTO_COMPACT_WINDOW so Claude Code compacts there whatever
+// window its CLI picks — an update moved a model to 1M and one long session
+// spent half an hour of quota (Discord: xiaoyumuxi). A variable of that name
+// the user set on the provider wins; override 0 leaves env as it is.
+func ClaudeCodeCompactEnv(env map[string]*string, isClaudeCode bool, override int) map[string]*string {
+	if !isClaudeCode || override < 1000 || override > ImplausibleWindow {
+		return env
+	}
+	if v, ok := env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]; ok && v != nil {
+		return env
+	}
+	out := make(map[string]*string, len(env)+1)
+	for k, v := range env {
+		out[k] = v
+	}
+	s := strconv.Itoa(override)
+	out["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = &s
+	return out
 }

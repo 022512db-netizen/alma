@@ -46,6 +46,9 @@ type cvState struct {
 	imgsThread string
 	imgsSeq    int
 
+	// The card's context window row (chatview_gauge_window.go).
+	win cvWin
+
 	tl cvTimeline
 
 	provChecked bool

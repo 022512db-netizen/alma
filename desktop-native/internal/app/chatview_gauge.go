@@ -159,19 +159,16 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 					FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).Margin(4.875, 0, 0, 0)
 			})
 			ui.Column(c).Padding(0, 11.375, 6.5, 11.375).Gap(3.25).Children(func() {
+				a.cvWinRow(c, p)
 				s := i18n.T("chat.contextUsage.autoCompactOff", "Auto-compact is off")
 				if th >= 0 {
 					s = i18n.T("chat.contextUsage.autoCompactAt", "Auto-compacts at {{percent}}%", "percent", strconv.Itoa(th))
 				}
 				ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				if a.cv.compacting && u.PendingTokens > 0 && th >= 0 {
-					// The gauge is the measured size; the step's tool
-					// results are an estimate, said in words (Discord:
-					// tangcuyu, 80% then 136% as compaction began).
-					ui.Text(c, i18n.T("chat.contextUsage.pendingNotice", "This step's tool results add about {{tokens}} tokens, which crosses {{percent}}% — compacting before the next request.",
-						"tokens", cvGroup(u.PendingTokens), "percent", strconv.Itoa(th))).
-						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				} else if a.cv.overflowPending || pct >= 100 {
+				// The gauge shows only measured usage, as Codex does; the
+				// estimate of a step's tool results only decides compaction
+				// and is not shown (Discord: tangcuyu).
+				if a.cv.overflowPending || pct >= 100 {
 					ui.Text(c, i18n.T("chat.contextUsage.overflowNotice", "Context is over the limit — it will be compacted before the next message.")).
 						FontSize(textXs).LineHeight(lhXs).TextColor(cvGaugeTier(p, 75))
 				}

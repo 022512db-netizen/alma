@@ -485,7 +485,7 @@ import {
 import { fetchOpenRouterModelCatalog, getOpenRouterApiCapabilities, buildOpenRouterImageRequest, openRouterImageResponseToDataUrl } from './openrouter-images';
 import { isImageModelForPicker, pickAutoImageModel } from './image-model-selection';
 import { IMAGEN_MODEL_NAME_RE, isImageOnlyModelName } from './image-model-name';
-import { claudeCodeAutoCompactWindow, isClaudeCodeAcp } from './acp-context-window';
+import { claudeCodeAutoCompactWindow, isClaudeCodeAcp, withClaudeCodeCompactWindow } from './acp-context-window';
 import {
     composePluginModelCapabilities,
     resolveModelCapabilities,
@@ -13865,6 +13865,12 @@ Write it in the same language as the user's message (or the agent's reply if the
         apiProviderEnv ??= acpAgentKeyEnv(provider.acpCommand, provider.apiKey);
         // The provider's own environment variables, over all of the above.
         apiProviderEnv = withAcpUserEnv(apiProviderEnv, provider.acpEnv);
+        // The Context Window the user set on this model, enforced in Claude Code too.
+        apiProviderEnv = withClaudeCodeCompactWindow(
+            apiProviderEnv,
+            isClaudeCodeAcp(provider.acpCommand, provider.acpArgs),
+            ((provider.availableModels || []) as StoredProviderModel[]).find(m => m.id === modelId)?.capabilityOverrides?.contextWindow,
+        );
 
         // Determine the actual target model for the linked provider
         // For Claude Code ACP with OpenAI-compatible providers, use model mapping

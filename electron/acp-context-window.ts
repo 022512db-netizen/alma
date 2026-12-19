@@ -161,3 +161,20 @@ export function resolveAcpContextWindow(input: AcpContextWindowInput): number | 
 export function __resetAcpContextWindowCache(): void {
     settingsCache = null;
 }
+
+/**
+ * The Context Window a user set on a Claude Code model, handed to the agent as
+ * CLAUDE_CODE_AUTO_COMPACT_WINDOW so Claude Code compacts there whatever window
+ * its CLI picks — an update moved a model to 1M and one long session spent half
+ * an hour of quota (Discord: xiaoyumuxi). A variable of that name the user set
+ * on the provider wins; no override leaves env as it is.
+ */
+export function withClaudeCodeCompactWindow<T extends Record<string, string | undefined>>(
+    env: T | undefined,
+    isClaudeCode: boolean,
+    override: unknown,
+): T | undefined {
+    if (!isClaudeCode || typeof override !== 'number' || !Number.isInteger(override) || override < 1000 || override > IMPLAUSIBLE_WINDOW) return env;
+    if (typeof env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW === 'string') return env;
+    return { ...(env ?? {}), CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(override) } as unknown as T;
+}

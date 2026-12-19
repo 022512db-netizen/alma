@@ -32,6 +32,7 @@ import {
     isClaudeCodeAcp,
     reportedWindowFromSessionUpdate,
     resolveAcpContextWindow,
+    withClaudeCodeCompactWindow,
 } from './acp-context-window';
 import { __resetContextLimits, effectiveContextWindow, getReportedContextWindow, initContextLimits, recordReportedContextWindow } from './contextLimits';
 import { resolveModelCapabilities, resolveModelCapabilitiesSync } from './resolve-model-capabilities';
@@ -205,5 +206,17 @@ describe('resolveModelCapabilities for a Claude Code ACP provider', () => {
             availableModels: [{ id: 'haiku', name: 'Haiku 5.5', capabilities: { streaming: true, contextWindow: 200_000 } }],
         };
         expect((await resolveModelCapabilities('cx', 'haiku')).contextWindow).toBe(200_000);
+    });
+});
+
+// The Context Window a user set on a Claude Code model reaches the agent as
+// CLAUDE_CODE_AUTO_COMPACT_WINDOW (Discord: xiaoyumuxi).
+describe('withClaudeCodeCompactWindow', () => {
+    it('hands the override to Claude Code and leaves everything else', () => {
+        expect(withClaudeCodeCompactWindow(undefined, true, 200000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' });
+        expect(withClaudeCodeCompactWindow({ ANTHROPIC_API_KEY: 'k' }, true, 150000)).toEqual({ ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '150000' });
+        expect(withClaudeCodeCompactWindow(undefined, true, undefined)).toBeUndefined();
+        expect(withClaudeCodeCompactWindow(undefined, false, 200000)).toBeUndefined();
+        expect(withClaudeCodeCompactWindow({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300000' }, true, 200000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300000' });
     });
 });

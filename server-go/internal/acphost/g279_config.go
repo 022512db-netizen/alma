@@ -74,6 +74,26 @@ func or(a, b string) string {
 
 func ptr(s string) *string { return &s }
 
+// userContextWindow is the Context Window override the user set on the
+// provider's model (availableModels[].capabilityOverrides.contextWindow), 0
+// when none.
+func userContextWindow(provider *jsonx.Object, modelID string) int {
+	models, _ := provider.Val("availableModels").([]any)
+	for _, m := range models {
+		mo, ok := jsonx.AsObject(m)
+		if !ok || mo.Val("id") != modelID {
+			continue
+		}
+		if o, ok := jsonx.AsObject(mo.Val("capabilityOverrides")); ok {
+			if n, ok := o.Val("contextWindow").(float64); ok && n == float64(int(n)) {
+				return int(n)
+			}
+		}
+		return 0
+	}
+	return 0
+}
+
 var openAICompatible = map[string]bool{"openai": true, "deepseek": true, "azure": true, "custom": true,
 	"aihubmix": true, "volcengine": true, "zai-coding-plan": true}
 
@@ -173,6 +193,7 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 		env = acpsession.AcpAgentKeyEnv(acpCommand, str(provider, "apiKey"))
 	}
 	env = acpsession.WithAcpUserEnv(env, provider.Val("acpEnv"))
+	env = acpsession.ClaudeCodeCompactEnv(env, acpsession.IsClaudeCodeAcp(acpCommand, strList(provider.Val("acpArgs"))), userContextWindow(provider, modelID))
 
 	target := ""
 	if linkedID != "" {
