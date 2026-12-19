@@ -38,6 +38,9 @@ type CallRouter struct {
 	// Backends is hub.backends(); Snapshot hub.currentSnapshot();
 	// RawSnapshot hub.rawSnapshot(); Redecorate hub.redecorate().
 	Backends    func() (herdr, core bool)
+	// TuiFirst is tuiFirst: Settings → General → New workspaces open in the
+	// herdr TUI (nil: off, Herdr Core whenever it runs).
+	TuiFirst func() bool
 	Snapshot    func() *jsonx.Object
 	RawSnapshot func() *jsonx.Object
 	Redecorate  func()
@@ -67,6 +70,11 @@ func NewCallRouter(dataDir string, old func(method string, params any, timeout t
 	r.Worktrees = NewWorktreeSettings(filepath.Join(dataDir, "worktree-settings.json"), nil)
 	r.Repos = NewGitRepoCache(func() { r.redecorate() }, func() MachineExec { return r.machineExec() }, 0, nil)
 	return r
+}
+
+// tuiFirst is tuiFirst: the setting, off when it can't be read.
+func (r *CallRouter) tuiFirst() bool {
+	return r.TuiFirst != nil && r.TuiFirst()
 }
 
 func (r *CallRouter) redecorate() {
@@ -213,8 +221,9 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 
 // toBackend is toBackend: Herdr Core for its own panes, tabs and
 // workspaces, for its agents, and for a new workspace whenever it runs (the
-// old herdr only when asked for, or Herdr Core is down); the old herdr for
-// the rest.
+// old herdr only when asked for, when Herdr Core is down, or when the
+// setting puts new workspaces in the herdr TUI and it runs); the old herdr
+// for the rest.
 func (r *CallRouter) toBackend(method string, params any, timeout time.Duration) (any, error) {
 	p, backend, _ := splitBackend(params)
 	if r.Core != nil {
@@ -223,7 +232,7 @@ func (r *CallRouter) toBackend(method string, params any, timeout time.Duration)
 			onHerdr, onCore = r.Backends()
 		}
 		toCore := IsCoreCall(p, r.Core.HasAgent) ||
-			(method == "workspace.create" && (backend == "hc" || (onCore && backend != "herdr"))) ||
+			(method == "workspace.create" && (backend == "hc" || (onCore && backend != "herdr" && !(onHerdr && r.tuiFirst())))) ||
 			(method == "ping" && (backend == "hc" || (!onHerdr && onCore)))
 		if toCore {
 			return r.Core.Call(method, p, timeout)

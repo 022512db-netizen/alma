@@ -1167,7 +1167,8 @@
             "autoSwitchSidebar": "关闭后，在 Herdr 中点击 Alma 会话（或在 Alma 中点击 Herdr 会话）仅打开对应对话，不自动跳转侧边栏",
             "syncSidebarHost": "关闭后，Alma 与 Herdr 各自独立切换和记住选中的电脑，不再联动",
             "herdrShowPermissionButton": "在 Herdr 侧边栏列表和对话工具栏显示权限小盾牌按钮（关闭后仍可通过右键菜单切换）",
-            "herdrDefaultAgent": "点击新建按钮或按 ⌘N 时直接用所选智能体新建会话（右键新建按钮仍可选择其他智能体）"
+            "herdrDefaultAgent": "点击新建按钮或按 ⌘N 时直接用所选智能体新建会话（右键新建按钮仍可选择其他智能体）",
+            "herdrNewWorkspaces": "所选的没在运行时，用另一个"
         },
         "language": "语言",
         "theme": "主题",
@@ -1495,6 +1496,9 @@
             "herdrSkipPermissions": "新开编程智能体时跳过权限确认",
             "herdrShowPermissionButton": "显示 Herdr 权限切换按钮",
             "herdrDefaultAgent": "新建 Herdr 会话默认智能体",
+            "herdrNewWorkspaces": "新工作区打开在",
+            "herdrNewWorkspacesCore": "Herdr Core",
+            "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "每次询问",
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
             "herdrRecaps": "回到智能体对话时生成回顾",

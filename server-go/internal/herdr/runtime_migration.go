@@ -59,6 +59,7 @@ func (r *Runtime) newMigration() *Migration {
 			return jsonx.Truthy(p.Val("focused")) || r.Use.Viewed(id) || r.Restarting(id) || r.Calls.SleepOp(id) || r.Calls.Waking(id)
 		},
 		MaySweep: r.maySweep,
+		TuiFirst: r.o.NewWorkspacesOnTui,
 		Now:      r.o.Now,
 	}
 	if r.CoreSource != nil {

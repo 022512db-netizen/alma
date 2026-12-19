@@ -214,6 +214,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-windows-shell", "settings.windowsShell.title", "Windows Shell", "shell bash powershell git", "windows"},
 	{"workspace", "settings-workspace-worktrees-dir", "workspace.worktreesDir", "Worktree folder", "worktree folder path location directory drive disk 工作树 位置 目录 路径 文件夹 磁盘 ワークツリー 場所 フォルダ рабочее дерево папка", ""},
 	{"general", "settings-general-herdr", "settings.general.use.herdrOnly", "Herdr only", "use alma herdr only hide 隐藏 只用 仅 のみ 隠す", ""},
+	{"general", "settings-general-herdr-new-workspaces", "settings.general.herdrNewWorkspaces", "New workspaces open in", "herdr core tui workspace backend default 工作区 默认 ワークスペース", ""},
 	{"general", "settings-general-herdr-recaps", "settings.general.herdrRecaps", "Recap an agent chat when you come back to it", "recap summary agent herdr tool model 回顾 摘要 振り返り", ""},
 	{"general", "settings-general-herdr-show-perm-button", "settings.general.herdrShowPermissionButton", "Show Herdr permission mode button", "permission mode shield button hide herdr sidebar toolbar 权限 盾牌 按钮 隐藏 権限 シールド ボタン", ""},
 	{"general", "settings-general-auto-switch-sidebar", "settings.general.autoSwitchSidebar", "Auto-switch sidebar between Alma and Herdr", "auto switch sidebar jump herdr alma legion cross 自动 跳转 切换 侧边栏 军团 工兵 自動切替 サイドバー", ""},

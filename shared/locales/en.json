@@ -1168,7 +1168,8 @@
             "autoSwitchSidebar": "When off, opening an Alma session from Herdr (or a Herdr session from Alma) keeps the current sidebar in place",
             "syncSidebarHost": "When off, Alma and Herdr each keep their own selected computer independently",
             "herdrShowPermissionButton": "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)",
-            "herdrDefaultAgent": "Click New tab or press ⌘N to start directly with this agent (right-click New tab to pick another)"
+            "herdrDefaultAgent": "Click New tab or press ⌘N to start directly with this agent (right-click New tab to pick another)",
+            "herdrNewWorkspaces": "When that one isn't running, the other is used"
         },
         "language": "Language",
         "theme": "Theme",
@@ -1496,6 +1497,9 @@
             "herdrSkipPermissions": "Start coding agents without permission prompts",
             "herdrShowPermissionButton": "Show Herdr permission mode button",
             "herdrDefaultAgent": "Default agent for new Herdr chats",
+            "herdrNewWorkspaces": "New workspaces open in",
+            "herdrNewWorkspacesCore": "Herdr Core",
+            "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "Ask every time",
             "installAgentSkills": "Install Alma's skills for coding agents",
             "herdrRecaps": "Recap an agent chat when you come back to it",

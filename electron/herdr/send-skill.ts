@@ -124,6 +124,17 @@ export function herdrEnabledOn(settings: unknown): boolean {
     return general?.herdrEnabled !== false;
 }
 
+/**
+ * Settings → General → "New workspaces open in" (general.herdrNewWorkspacesOnTui):
+ * on, a new workspace opens in the herdr TUI while it runs (Herdr Core when it
+ * doesn't), and chats stop moving into Herdr Core by themselves; off, as
+ * before, Herdr Core whenever it runs (Discord: xy).
+ */
+export function newWorkspacesOnTui(settings: unknown): boolean {
+    const general = (settings as { general?: { herdrNewWorkspacesOnTui?: unknown } } | null | undefined)?.general;
+    return general?.herdrNewWorkspacesOnTui === true;
+}
+
 /** Settings → General → "Recap a chat when you come back to it" (general.herdrRecaps), on unless turned off (Discord: Ian). */
 export function recapsOn(settings: unknown): boolean {
     const general = (settings as { general?: { herdrRecaps?: unknown } } | null | undefined)?.general;

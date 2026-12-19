@@ -575,6 +575,24 @@ const LegionSkill = "---\n" +
 	"`alma legion init` makes one; show them the squad (`alma legion status`)\n" +
 	"before deploying it.\n"
 
+// NewWorkspacesOnTui is send-skill.ts newWorkspacesOnTui: Settings →
+// General → "New workspaces open in" (general.herdrNewWorkspacesOnTui) is
+// Herdr Core unless it is true: then a new workspace opens in the herdr TUI
+// while it runs, and chats stop moving into Herdr Core by themselves
+// (Discord: xy).
+func NewWorkspacesOnTui(settings *jsonx.Object) bool {
+	if settings == nil {
+		return false
+	}
+	gv, _ := settings.Get("general")
+	g, ok := jsonx.AsObject(gv)
+	if !ok {
+		return false
+	}
+	v, _ := g.Get("herdrNewWorkspacesOnTui")
+	return v == true
+}
+
 // RecapsOn is send-skill.ts recapsOn: Settings → General → "Recap a chat
 // when you come back to it" is on unless general.herdrRecaps is false.
 // Off, no recap is written or shown (Discord: Ian).

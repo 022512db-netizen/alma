@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/herdr"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 )
@@ -37,6 +38,13 @@ const (
 func (s *Server) herdrToolModel(o *herdr.RuntimeOptions) {
 	if o.RecapsOn == nil {
 		o.RecapsOn = func() bool { return storedSettingOn(context.Background(), s.DB(), herdr.RecapsOn) }
+	}
+	if o.NewWorkspacesOnTui == nil {
+		// storedSettingOn reads true when the settings can't be read: asked
+		// whether Herdr Core comes first, so an unread setting keeps it.
+		o.NewWorkspacesOnTui = func() bool {
+			return !storedSettingOn(context.Background(), s.DB(), func(v *jsonx.Object) bool { return !herdr.NewWorkspacesOnTui(v) })
+		}
 	}
 	if o.RepliesOn == nil {
 		o.RepliesOn = func() bool { return storedSettingOn(context.Background(), s.DB(), herdr.RepliesOn) }

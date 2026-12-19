@@ -450,6 +450,8 @@ export interface HerdrOptions {
     writeRecap?: RecapWriter;
     /** Settings → General → "Recap a chat when you come back to it" (general.herdrRecaps, recapsOn); off, none are written or shown. */
     recapsOn?: () => boolean;
+    /** Settings → General → "New workspaces open in" (general.herdrNewWorkspacesOnTui, newWorkspacesOnTui): on, the herdr TUI while it runs. */
+    newWorkspacesOnTui?: () => boolean;
     /** Settings → Projects → "Worktree folder" on this computer (worktrees-dir.ts worktreesDirOverride); '' or none: the script's ~/alma/worktrees. */
     worktreesDir?: () => string;
     /** Writes the replies a finished turn suggests (the tool model; replies.ts); without it clients fall back to their own. */
@@ -1222,6 +1224,15 @@ export class HerdrService {
         this.opencodeClaims.set(paneId, { cwdKey: wantKey, sessionId: best.id });
         return best.id;
     }
+    /** Settings → General → New workspaces open in the herdr TUI, off unless it says so (or can't be read). */
+    tuiFirst(): boolean {
+        try {
+            return this.options.newWorkspacesOnTui?.() ?? false;
+        } catch {
+            return false;
+        }
+    }
+
     /** Settings → General → Use Herdr, on unless it says no (or can't be read). */
     herdrWanted(): boolean {
         try {
@@ -1472,7 +1483,7 @@ export class HerdrService {
             const on = this.hub.backends();
             const toCore =
                 isCoreCall(p, name => this.core!.hasAgent(name)) ||
-                (method === 'workspace.create' && (backend === 'hc' || (on.core && backend !== 'herdr'))) ||
+                (method === 'workspace.create' && (backend === 'hc' || (on.core && backend !== 'herdr' && !(on.herdr && this.tuiFirst())))) ||
                 (method === 'ping' && (backend === 'hc' || (!on.herdr && on.core)));
             if (toCore) return this.core.call(method, p, timeoutMs);
         }
@@ -3950,7 +3961,8 @@ export class HerdrService {
      * nor written to for five minutes. Every minute; returns how many moved.
      */
     async migrateSettled(): Promise<number> {
-        if (!this.migrateAuto || this.migrationRun || !this.hub.isOnline() || !this.hub.backends().core) return 0;
+        // New workspaces open in the herdr TUI (Settings → General): its chats stay there.
+        if (!this.migrateAuto || this.tuiFirst() || this.migrationRun || !this.hub.isOnline() || !this.hub.backends().core) return 0;
         const snap = this.hub.currentSnapshot();
         if (!legacyCount(snap)) {
             this.setMigrateAuto(false);

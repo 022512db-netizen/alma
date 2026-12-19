@@ -475,6 +475,8 @@ var settingsDefaults = map[string]any{
 	"general.appIcon":      "default",
 	"general.windowsShell": "auto",
 
+	"general.herdrNewWorkspacesOnTui": false, // send-skill.ts newWorkspacesOnTui: Herdr Core first
+
 	"general.chatNotifications":   true,   // d1_herdr_notify.go: default on (Discord: watsonldac)
 	"general.herdrNotifications":  true,   // d1_herdr_notify.go: default on
 	"general.autoDownloadUpdates": true,   // ux_autoupd.go: default on

@@ -177,7 +177,7 @@ import {
     syncAgentSkills,
     type HerdrAgentAlert,
 } from './herdr';
-import { agentSkillsOn, autoResumeUsageLimitOn, herdrEnabledOn, recapsOn as herdrRecapsOn } from './herdr/send-skill';
+import { agentSkillsOn, autoResumeUsageLimitOn, herdrEnabledOn, newWorkspacesOnTui as herdrNewWorkspacesOnTui, recapsOn as herdrRecapsOn } from './herdr/send-skill';
 import { skipPermissionsOn } from './herdr/task';
 import { RECAP_SYSTEM as HERDR_RECAP_SYSTEM } from './herdr/recap';
 import { REPLIES_SYSTEM as HERDR_REPLIES_SYSTEM, repliesOn as herdrRepliesOn } from './herdr/replies';
@@ -9658,6 +9658,7 @@ export class APIServer {
             herdrEnabled: () => herdrEnabledOn(parseStoredSettings(databaseService.getSettings())),
             autoResumeOn: () => autoResumeUsageLimitOn(parseStoredSettings(databaseService.getSettings())),
             recapsOn: () => herdrRecapsOn(parseStoredSettings(databaseService.getSettings())),
+            newWorkspacesOnTui: () => herdrNewWorkspacesOnTui(parseStoredSettings(databaseService.getSettings())),
             worktreesDir: () => {
                 let setting = '';
                 try {

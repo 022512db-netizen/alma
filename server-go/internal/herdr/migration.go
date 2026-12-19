@@ -60,6 +60,9 @@ type MigrationOptions struct {
 	InUse      func(pane *jsonx.Object) bool
 	// MaySweep is whether this machine may move chats by itself (nil: yes).
 	MaySweep func() bool
+	// TuiFirst is tuiFirst: with new workspaces in the herdr TUI, its chats
+	// stay there and none moves by itself (nil: off).
+	TuiFirst func() bool
 	// Now is Date.now, Pause setTimeout's wait (nil: the clock).
 	Now     func() float64
 	Pause   func(ms int)
@@ -286,7 +289,7 @@ func (m *Migration) FoldSameNamed() int {
 // focus, and neither used nor written to for five minutes. The service
 // runs it every minute; it returns how many moved.
 func (m *Migration) Settled() int {
-	if !m.Auto() || m.Running() || !m.online() || !m.coreUp() {
+	if !m.Auto() || (m.o.TuiFirst != nil && m.o.TuiFirst()) || m.Running() || !m.online() || !m.coreUp() {
 		return 0
 	}
 	snap := m.snapshot()

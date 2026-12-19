@@ -322,7 +322,7 @@ func TestMigrationMirrorsNode(t *testing.T) {
 		"...(this.migration ? { state: this.migration } : {}),",
 		"...(stuck.length ? { stuck } : {}),",
 		"if (!this.core || this.migrationRun || !this.hub.backends().core) return 0;",
-		"if (!this.migrateAuto || this.migrationRun || !this.hub.isOnline() || !this.hub.backends().core) return 0;",
+		"if (!this.migrateAuto || this.tuiFirst() || this.migrationRun || !this.hub.isOnline() || !this.hub.backends().core) return 0;",
 		"quietMs: 5 * 60_000,",
 		"if (!plan.length || !this.maySweep()) return 0;",
 		"if (json === this.migrateSent) return;",

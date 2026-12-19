@@ -1172,7 +1172,8 @@
             "autoSwitchSidebar": "Если выключено, открытие сеанса Alma из Herdr (или Herdr из Alma) оставляет текущую боковую панель на месте",
             "syncSidebarHost": "Если выключено, Alma и Herdr независимо сохраняют выбранный компьютер",
             "herdrShowPermissionButton": "Показывать значок щита разрешений в списке Herdr и панели чата (контекстное меню остаётся доступным)",
-            "herdrDefaultAgent": "Клик по «Новая вкладка» или ⌘N сразу запускает этого агента (правый клик открывает меню выбора)"
+            "herdrDefaultAgent": "Клик по «Новая вкладка» или ⌘N сразу запускает этого агента (правый клик открывает меню выбора)",
+            "herdrNewWorkspaces": "Если выбранный не запущен, используется другой"
         },
         "language": "Язык",
         "theme": "Тема",
@@ -1500,6 +1501,9 @@
             "herdrSkipPermissions": "Запускать ИИ-агентов без запросов разрешений",
             "herdrShowPermissionButton": "Показывать кнопку режима разрешений Herdr",
             "herdrDefaultAgent": "Агент по умолчанию для новых чатов Herdr",
+            "herdrNewWorkspaces": "Новые рабочие области открываются в",
+            "herdrNewWorkspacesCore": "Herdr Core",
+            "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "Спрашивать каждый раз",
             "installAgentSkills": "Установить скиллы Alma для агентов программирования",
             "herdrRecaps": "Показывать сводку чата агента при возвращении к нему",

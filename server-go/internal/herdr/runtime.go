@@ -94,6 +94,9 @@ type RuntimeOptions struct {
 	// RecapsOn is options.recapsOn, Settings → General's recap switch
 	// (nil: on); off, a chat's recaps are none and none is written.
 	RecapsOn func() bool
+	// NewWorkspacesOnTui is options.newWorkspacesOnTui, Settings → General
+	// → New workspaces open in the herdr TUI (nil: off).
+	NewWorkspacesOnTui func() bool
 	// WorktreesDir is options.worktreesDir, Settings → Projects → "Worktree
 	// folder" on this computer ("" or nil: the script's ~/alma/worktrees).
 	WorktreesDir func() string
@@ -340,6 +343,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	r.Router.RawSnapshot = r.Hub.RawSnapshot
 	r.Router.Notify = r.Hub.Notify
 	r.Router.WorktreesDir = r.o.WorktreesDir
+	r.Router.TuiFirst = r.o.NewWorkspacesOnTui
 
 	r.Use = &PaneUse{Now: r.o.Now}
 	r.ClaudeDirs = &ClaudeDirs{Home: r.o.Home, EnvDir: r.o.Getenv("CLAUDE_CONFIG_DIR"), Processes: o.ClaudeProcesses, Now: r.o.Now}

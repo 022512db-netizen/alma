@@ -336,7 +336,7 @@ func TestCallRouteMirrorsNode(t *testing.T) {
 		"this.worktrees.set(id, { on: true, base }, method === 'workspace.create' ? cwd : (folder?.cwd ?? cwd));",
 		"console.log(`[herdr] ${method} in worktree ${made.path} (${made.branch})`);",
 		"const r = (await this.toBackend('pane.get', { pane_id: paneId }, 5_000)) as { pane?: { workspace_id?: unknown } } | null;",
-		"(method === 'workspace.create' && (backend === 'hc' || (on.core && backend !== 'herdr'))) ||",
+		"(method === 'workspace.create' && (backend === 'hc' || (on.core && backend !== 'herdr' && !(on.herdr && this.tuiFirst())))) ||",
 		"(method === 'ping' && (backend === 'hc' || (!on.herdr && on.core)));",
 		"return method === 'agent.prompt' ? out.then(r => this.promptWent(r, String(p.text ?? ''), timeoutMs)) : out;",
 		"const known = (a: unknown) => a === 'claude' || a === 'codex';",
