@@ -434,21 +434,34 @@ func (a *Agent) requestApprovalLocked(ctx context.Context, threadID, category, a
 
 // notifyLocked posts into the main conversation now, or once its turn ends.
 func (a *Agent) notifyLocked(ctx context.Context, text string, meta, push *jsonx.Object, onPosted string, replyTo any) {
+	a.notifyToLocked(ctx, "", text, meta, push, onPosted, replyTo)
+}
+
+// notifyToLocked is notifyLocked into another conversation (to), the one a
+// run reports to; "" or the main thread is the main conversation. A notice
+// that cannot be written there goes to the main conversation instead.
+func (a *Agent) notifyToLocked(ctx context.Context, to, text string, meta, push *jsonx.Object, onPosted string, replyTo any) {
 	main := a.mainThreadIDLocked(ctx)
 	if main == "" {
 		return
+	}
+	if to == main {
+		to = ""
 	}
 	n := jsonx.NewObject()
 	n.Set("noticeId", noticeKey())
 	n.Set("text", text)
 	n.Set("meta", meta)
+	if to != "" {
+		n.Set("threadId", to)
+	}
 	if push != nil {
 		n.Set("push", push)
 	}
 	if onPosted != "" {
 		n.Set("onPosted", onPosted)
 	}
-	if q, ok := jsonx.AsObject(replyTo); ok && q.Val("threadId") == main {
+	if q, ok := jsonx.AsObject(replyTo); ok && (q.Val("threadId") == main || (to != "" && q.Val("threadId") == to)) {
 		n.Set("replyTo", q)
 	}
 	a.st.queue = append(a.st.queue, n)
@@ -467,8 +480,12 @@ func (a *Agent) flushLocked(ctx context.Context) {
 	failed := false
 	for len(a.st.queue) > 0 {
 		n := a.st.queue[0]
+		to := sv(n, "threadId")
+		if to == "" {
+			to = main
+		}
 		var replyTo any
-		if q, ok := jsonx.AsObject(n.Val("replyTo")); ok && q.Val("threadId") == main {
+		if q, ok := jsonx.AsObject(n.Val("replyTo")); ok && q.Val("threadId") == to {
 			replyTo = q
 		}
 		meta, _ := jsonx.AsObject(n.Val("meta"))
@@ -485,7 +502,15 @@ func (a *Agent) flushLocked(ctx context.Context) {
 			n.Set("noticeId", key)
 			a.save()
 		}
-		id, err := a.host.PostNotice(ctx, main, jsonx.ToString(n.Val("text")), key, meta, replyTo)
+		id, err := a.host.PostNotice(ctx, to, jsonx.ToString(n.Val("text")), key, meta, replyTo)
+		if id == "" && err != nil && to != main {
+			// The conversation it reports to is gone or refused it: the
+			// main conversation still gets it, and the queue moves on.
+			log.Printf("[Personal] notice for thread %s failed (%v); posting it to the main thread", to, err)
+			n.Delete("threadId")
+			a.save()
+			continue
+		}
 		if id == "" {
 			if err != nil {
 				log.Printf("[Personal] flush notice to main thread %s failed (%d pending): %v", main, len(a.st.queue), err)
@@ -510,7 +535,7 @@ func (a *Agent) flushLocked(ctx context.Context) {
 			}
 		}
 		if p, ok := jsonx.AsObject(n.Val("push")); ok {
-			a.host.PushPhone(ctx, main, sv(p, "title"), sv(p, "body"))
+			a.host.PushPhone(ctx, to, sv(p, "title"), sv(p, "body"))
 		}
 	}
 	a.save()
@@ -649,7 +674,9 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 		}
 	}
 	meta := herdrMeta(obj("type", "message", "runId", rid, "kind", run.Val("kind"), "jobId?", jsonx.ToString(run.Val("jobId")), "status", status, "title", run.Val("title"), "threadId", run.Val("threadId")), run.Val("herdr"))
-	a.notifyLocked(ctx, said, meta, obj("title", "Alma", "body", Clip(said, 140)), "run:"+jsonx.ToString(rid), run.Val("replyTo"))
+	// A bot ask from a project conversation reports back there
+	// (reportThreadId), not into the main conversation (Discord: jujuxia).
+	a.notifyToLocked(ctx, sv(run, "reportThreadId"), said, meta, obj("title", "Alma", "body", Clip(said, 140)), "run:"+jsonx.ToString(rid), run.Val("replyTo"))
 }
 
 // speaksCJKLocked: Settings → General → Language when it names one, else
@@ -770,7 +797,7 @@ func (a *Agent) tellMilestoneLocked(ctx context.Context, run *jsonx.Object, line
 	run.Set("told", nv(run, "told")+1)
 	run.Set("toldAt", nowMs)
 	meta := herdrMeta(obj("type", "message", "status", "progress", "runId", run.Val("id"), "kind", run.Val("kind"), "threadId", run.Val("threadId")), run.Val("herdr"))
-	a.notifyLocked(ctx, line, meta, nil, "", run.Val("replyTo"))
+	a.notifyToLocked(ctx, sv(run, "reportThreadId"), line, meta, nil, "", run.Val("replyTo"))
 }
 
 // ── dispatch ───────────────────────────────────────────────────────────

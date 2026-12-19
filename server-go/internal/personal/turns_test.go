@@ -734,3 +734,41 @@ func TestHerdrFollowAlwaysReportsAndTracksDelivery(t *testing.T) {
 		t.Fatalf("plain run should not have posted: %v", h.notices)
 	}
 }
+
+// A bot ask from a project conversation reports there (reportThreadId), not
+// into the main conversation; a report into a conversation that is gone
+// still reaches the main one (Discord: jujuxia — done / delivered, the
+// receipt in the main chat).
+func TestReportGoesToTheAskingThread(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true},"runs":[]}`)
+	ctx := context.Background()
+	run, err := a.Dispatch(ctx, DispatchInput{Title: "Review", Task: "Review the diff", SourceThreadID: "proj1", ReportThreadID: "proj1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", "bg1", "assistantMessageId", "m1"))
+	got := a.GetRun(sv(run, "id"))
+	h.mu.Lock()
+	notices := append([]string(nil), h.notices...)
+	h.mu.Unlock()
+	if got.Val("reportStatus") != "delivered" || len(notices) != 1 || !strings.HasPrefix(notices[0], "proj1|") {
+		t.Fatal(jsonx.MarshalString(got), notices)
+	}
+
+	h.mu.Lock()
+	h.refuse = "gone1"
+	h.mu.Unlock()
+	run, err = a.Dispatch(ctx, DispatchInput{Title: "Review", Task: "Review it again", SourceThreadID: "gone1", ReportThreadID: "gone1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 2 })
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", sv(a.GetRun(sv(run, "id")), "threadId"), "assistantMessageId", "m2"))
+	got = a.GetRun(sv(run, "id"))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if got.Val("reportStatus") != "delivered" || len(h.notices) != 2 || !strings.HasPrefix(h.notices[1], "main|") {
+		t.Fatal(jsonx.MarshalString(got), h.notices)
+	}
+}
