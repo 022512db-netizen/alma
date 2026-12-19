@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/contextimages"
@@ -293,6 +294,9 @@ func replyNote(v any) (string, error) {
 	return "[The user is replying to " + whose + " (message id " + messageID + "). Quoted excerpt:\n> " + body + "\n\"This\"/\"that\" in their message refers to the quoted message.]", nil
 }
 
+// citeNoteMax is CITE_NOTE_MAX: UTF-16 units of a cite's note kept.
+const citeNoteMax = 4000
+
 // replyOrCitesNote is replyOrCitesContextText(meta): when metadata.cites has
 // more than one valid quote, formats all quoted passages; otherwise falls back
 // to replyNote(meta.Val("replyTo")).
@@ -304,13 +308,15 @@ func replyOrCitesNote(meta *jsonx.Object) (string, error) {
 	if ro, ok := jsonx.AsObject(meta.Val("replyTo")); ok && ro.Val("role") == "user" {
 		fallbackRole = "user"
 	}
-	if arr, ok := meta.Val("cites").([]any); ok && len(arr) > 1 {
+	if arr, ok := meta.Val("cites").([]any); ok && len(arr) > 0 {
 		type citeEntry struct {
 			messageID string
 			role      string
 			text      string
+			note      string
 		}
 		var cites []citeEntry
+		noted := false
 		for _, item := range arr {
 			o, ok := jsonx.AsObject(item)
 			if !ok {
@@ -336,13 +342,31 @@ func replyOrCitesNote(meta *jsonx.Object) (string, error) {
 			if r, _ := o.Val("role").(string); r == "user" || r == "assistant" {
 				role = r
 			}
-			cites = append(cites, citeEntry{messageID: messageID, role: role, text: excerpt})
+			note, _ := o.Val("note").(string)
+			note = jsonx.TrimJS(note)
+			if u := utf16.Encode([]rune(note)); len(u) > citeNoteMax {
+				note = string(utf16.Decode(u[:citeNoteMax]))
+			}
+			if note != "" {
+				noted = true
+			}
+			cites = append(cites, citeEntry{messageID: messageID, role: role, text: excerpt, note: note})
 		}
-		if len(cites) > 1 {
+		if len(cites) > 1 || noted && len(cites) > 0 {
 			var b strings.Builder
 			b.WriteString("[The user is quoting ")
-			b.WriteString(strconv.Itoa(len(cites)))
-			b.WriteString(" passages from earlier messages:\n")
+			if noted {
+				if len(cites) == 1 {
+					b.WriteString("a passage")
+				} else {
+					b.WriteString(strconv.Itoa(len(cites)))
+					b.WriteString(" passages")
+				}
+				b.WriteString(" from earlier messages, with a reply under each one they answered:\n")
+			} else {
+				b.WriteString(strconv.Itoa(len(cites)))
+				b.WriteString(" passages from earlier messages:\n")
+			}
 			for i, c := range cites {
 				whose := "your (the assistant’s) earlier message"
 				if c.role == "user" {
@@ -355,7 +379,15 @@ func replyOrCitesNote(meta *jsonx.Object) (string, error) {
 				b.WriteString(c.messageID)
 				b.WriteString("):\n> ")
 				b.WriteString(c.text)
+				if c.note != "" {
+					b.WriteString("\nThe user's reply to this passage: ")
+					b.WriteString(c.note)
+				}
 				b.WriteByte('\n')
+			}
+			if noted {
+				b.WriteString("Each reply is about the passage above it; answer them one by one. Their message may repeat the replies as numbered lines.]")
+				return b.String(), nil
 			}
 			b.WriteString("\"This\"/\"that\" in their message refers to these quoted passages.]")
 			return b.String(), nil

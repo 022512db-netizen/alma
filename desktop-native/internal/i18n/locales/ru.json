@@ -371,7 +371,8 @@
             "unavailable": "Исходного сообщения больше нет в этой беседе",
             "copyFailed": "Не удалось скопировать",
             "quote": "Цитировать",
-            "cancelQuote": "Убрать цитату"
+            "cancelQuote": "Убрать цитату",
+            "notePlaceholder": "Ответ на этот фрагмент…"
         },
         "workedFor": "Работал {{duration}}",
         "backgroundAgentsRunning_one": "{{count}} агент ещё работает в фоне · продолжит автоматически, когда закончит",

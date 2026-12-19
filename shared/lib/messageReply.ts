@@ -84,7 +84,12 @@ export interface ChatMessageCite {
     threadId?: string;
     role?: 'user' | 'assistant';
     text: string;
+    /** The user's reply to this passage alone (desktop's per-quote reply box). */
+    note?: string;
 }
+
+/** Characters of a cite's note kept. */
+export const CITE_NOTE_MAX = 4000;
 
 /** Well-formed multi-quote `cites` from untrusted metadata. */
 export function normalizeCites(value: unknown): ChatMessageCite[] {
@@ -99,7 +104,8 @@ export function normalizeCites(value: unknown): ChatMessageCite[] {
         const text = typeof v.text === 'string' ? replyExcerpt(v.text) : '';
         if (!text) continue;
         const role = v.role === 'user' ? 'user' : v.role === 'assistant' ? 'assistant' : undefined;
-        out.push({ messageId, ...(threadId ? { threadId } : {}), ...(role ? { role } : {}), text });
+        const note = typeof v.note === 'string' ? v.note.trim().slice(0, CITE_NOTE_MAX) : '';
+        out.push({ messageId, ...(threadId ? { threadId } : {}), ...(role ? { role } : {}), text, ...(note ? { note } : {}) });
     }
     return out;
 }
@@ -115,8 +121,14 @@ export function citesContextText(cites: readonly ChatMessageCite[], fallbackRole
     const lines = cites.map((c, i) => {
         const role = c.role ?? fallbackRole;
         const whose = role === 'assistant' ? 'your (the assistant’s) earlier message' : 'their own earlier message';
-        return `${i + 1}. ${whose} (message id ${c.messageId}):\n> ${c.text}`;
+        const reply = c.note ? `\nThe user's reply to this passage: ${c.note}` : '';
+        return `${i + 1}. ${whose} (message id ${c.messageId}):\n> ${c.text}${reply}`;
     });
+    const noted = cites.some((c) => c.note);
+    if (noted) {
+        const what = cites.length === 1 ? 'a passage' : `${cites.length} passages`;
+        return `[The user is quoting ${what} from earlier messages, with a reply under each one they answered:\n${lines.join('\n')}\nEach reply is about the passage above it; answer them one by one. Their message may repeat the replies as numbered lines.]`;
+    }
     return `[The user is quoting ${cites.length} passages from earlier messages:\n${lines.join('\n')}\n"This"/"that" in their message refers to these quoted passages.]`;
 }
 
@@ -125,7 +137,7 @@ export function replyOrCitesContextText(metadata: Record<string, unknown> | null
     if (!metadata) return null;
     const replyTo = normalizeReplyTo(metadata.replyTo);
     const cites = normalizeCites(metadata.cites);
-    if (cites.length > 1) {
+    if (cites.length > 1 || cites.some((c) => c.note)) {
         return citesContextText(cites, replyTo?.role ?? 'assistant');
     }
     return replyTo ? replyContextText(replyTo) : null;

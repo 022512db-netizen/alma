@@ -371,7 +371,8 @@
             "unavailable": "The original message is no longer in this conversation",
             "copyFailed": "Couldn't copy",
             "quote": "Quote",
-            "cancelQuote": "Remove quote"
+            "cancelQuote": "Remove quote",
+            "notePlaceholder": "Reply to this passage…"
         },
         "workedFor": "Worked for {{duration}}",
         "backgroundAgentsRunning_one": "{{count}} agent still running in the background · continues automatically when it finishes",

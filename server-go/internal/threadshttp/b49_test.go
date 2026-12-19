@@ -113,6 +113,21 @@ func TestB49ReplyOrCitesNote(t *testing.T) {
 	}
 }
 
+// A cite's note is the user's reply to that passage; the model reads each
+// passage with its reply, one passage too (Discord: 一个喷嚏是思念).
+func TestB49CiteNotes(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{`{"cites":[{"messageId":"a1","role":"assistant","text":"Which language?","note":"  Python "},{"messageId":"a1","role":"assistant","text":"A database?","note":"yes, SQLite"}]}`, "[The user is quoting 2 passages from earlier messages, with a reply under each one they answered:\n1. your (the assistant’s) earlier message (message id a1):\n> Which language?\nThe user's reply to this passage: Python\n2. your (the assistant’s) earlier message (message id a1):\n> A database?\nThe user's reply to this passage: yes, SQLite\nEach reply is about the passage above it; answer them one by one. Their message may repeat the replies as numbered lines.]"},
+		{`{"cites":[{"messageId":"a1","role":"assistant","text":"Which language?","note":"Go"}]}`, "[The user is quoting a passage from earlier messages, with a reply under each one they answered:\n1. your (the assistant’s) earlier message (message id a1):\n> Which language?\nThe user's reply to this passage: Go\nEach reply is about the passage above it; answer them one by one. Their message may repeat the replies as numbered lines.]"},
+	} {
+		v, _ := jsonx.Parse([]byte(c.in))
+		got, err := replyOrCitesNote(v.(*jsonx.Object))
+		if err != nil || got != c.want {
+			t.Fatalf("got:\n%s\nwant:\n%s (%v)", got, c.want, err)
+		}
+	}
+}
+
 // TestB49Effective: compaction's rules — dead rows, the summary, a re-run
 // replacing it, a partial row's live tail, a hollow assistant tail.
 func TestB49Effective(t *testing.T) {

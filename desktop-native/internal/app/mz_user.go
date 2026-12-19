@@ -72,6 +72,9 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			MaxWidthPercent(80).Clip()) // mp_messages.go: floatIn
 		w3Bubble(bubble, p) // w3_retro.go
 	}
+	// The notes were the turn's text (ctNotesText): they show under
+	// their cards instead.
+	notesOnly := ctHasNotes(cites) && strings.TrimSpace(msgStripHidden(txt)) == ctNotesText(cites)
 	bubble.Children(func() {
 		for i, cite := range cites {
 			key := "ct-cite"
@@ -79,7 +82,16 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 				key += "-" + strconv.Itoa(i)
 			}
 			card := a.ctCard(c, p, ts, key, cite, w3UserFg(p))
-			if i < len(cites)-1 || strings.TrimSpace(txt) != "" || hasVoice {
+			last := i == len(cites)-1 && (notesOnly || strings.TrimSpace(txt) == "") && !hasVoice
+			if cite.Note != "" {
+				// The reply to this passage, right under it (Discord: 一个喷嚏是思念).
+				card.Margin(0, 0, 3.25, 0)
+				nt := ui.Text(c.Key(key+":note"), cite.Note).FontSize(textSm).LineHeight(lhSm).TextColor(w3UserFg(p)).
+					Selectable().FillWidth().TextAlign(ui.Start)
+				if !last {
+					nt.Margin(0, 0, 9.75, 0)
+				}
+			} else if !last {
 				card.Margin(0, 0, 6.5, 0)
 			}
 		}
@@ -94,7 +106,7 @@ func (a *App) mzUserBubble(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			pt := &m.Message.Parts[k]
 			switch pt.Type {
 			case "text":
-				if hasVoice {
+				if hasVoice || notesOnly {
 					break
 				}
 				if path, ok := mzAttachedPath(pt.Text); ok {

@@ -326,10 +326,11 @@ func (a *App) n3aReplyAttach(key string, meta map[string]any, opt *api.Message) 
 	}
 	opt.Metadata.Extra["replyTo"] = b
 	if cites := rt.allCites(); len(cites) > 0 {
+		ctTrimNotes(cites) // ct_cite.go
 		meta["cite"] = cites[0]
 		cb, _ := json.Marshal(cites[0])
 		opt.Metadata.Extra["cite"] = cb
-		if len(cites) > 1 {
+		if ctSendCites(cites) {
 			meta["cites"] = cites
 			csb, _ := json.Marshal(cites)
 			opt.Metadata.Extra["cites"] = csb
@@ -357,8 +358,9 @@ func (a *App) n3aReplyEdit(threadID string, orig, edited *api.Message) *n3aReply
 		b, _ := json.Marshal(rt)
 		extra["replyTo"] = b
 		if cites := rt.allCites(); len(cites) > 0 {
+			ctTrimNotes(cites)
 			extra["cite"], _ = json.Marshal(cites[0])
-			if len(cites) > 1 {
+			if ctSendCites(cites) {
 				extra["cites"], _ = json.Marshal(cites)
 			}
 		}
@@ -376,8 +378,9 @@ func n3aReplyPut(payload map[string]any, rt *n3aReplyTo) {
 	if meta, ok := payload["userMessageMetadata"].(map[string]any); ok {
 		meta["replyTo"] = rt
 		if cites := rt.allCites(); len(cites) > 0 {
+			ctTrimNotes(cites)
 			meta["cite"] = cites[0]
-			if len(cites) > 1 {
+			if ctSendCites(cites) {
 				meta["cites"] = cites
 			}
 		}

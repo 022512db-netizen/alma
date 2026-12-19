@@ -40,6 +40,57 @@ type msgCite struct {
 	// paragraph, whitespace collapsed, with "…" where they were cut.
 	Prefix string `json:"prefix,omitempty"`
 	Suffix string `json:"suffix,omitempty"`
+	// Note is the user's reply to this passage alone, as a comment in
+	// Codex is: typed under its card in the composer once two or more
+	// passages are quoted, sent with it in metadata.cites, and shown
+	// under its card in the bubble (Discord: 一个喷嚏是思念).
+	Note string `json:"note,omitempty"`
+}
+
+// ctNoteMax is the runes of a note kept.
+const ctNoteMax = 4000
+
+// ctHasNotes reports whether any of cites carries a note.
+func ctHasNotes(cites []*msgCite) bool {
+	for _, ct := range cites {
+		if strings.TrimSpace(ct.Note) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// ctTrimNotes trims each note as it goes out and caps it at ctNoteMax
+// runes: the input keeps what was typed, the turn carries the reply.
+func ctTrimNotes(cites []*msgCite) {
+	for _, ct := range cites {
+		if ct == nil {
+			continue
+		}
+		ct.Note = strings.TrimSpace(ct.Note)
+		if r := []rune(ct.Note); len(r) > ctNoteMax {
+			ct.Note = string(r[:ctNoteMax])
+		}
+	}
+}
+
+// ctNotesText is the turn's text when the notes are all there is to it:
+// each note numbered as its passage is, so a client that shows no cites
+// still reads which reply goes with which quote.
+func ctNotesText(cites []*msgCite) string {
+	var lines []string
+	for i, ct := range cites {
+		if n := strings.TrimSpace(ct.Note); n != "" {
+			lines = append(lines, strconv.Itoa(i+1)+". "+n)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// ctSendCites reports whether a turn sends metadata.cites: more than one
+// passage, or one with a note.
+func ctSendCites(cites []*msgCite) bool {
+	return len(cites) > 1 || ctHasNotes(cites)
 }
 
 const (
@@ -194,6 +245,10 @@ func ctCleanCite(ct *msgCite) *msgCite {
 	}
 	if ct.MessageID == "" || len(ct.MessageID) > 200 || strings.TrimSpace(ct.Text) == "" {
 		return nil
+	}
+	ct.Note = strings.TrimSpace(ct.Note)
+	if r := []rune(ct.Note); len(r) > ctNoteMax {
+		ct.Note = string(r[:ctNoteMax])
 	}
 	return ct
 }
@@ -352,11 +407,49 @@ func (a *App) ctComposerBar(c *ui.Context, p *theme.Palette, key string, rt *n3a
 		ui.Column(c.Key(rowKey)).FillWidth().Children(func() {
 			ctPendingBar(c, p, func() {
 				a.ctCard(c, p, ts, cardKey, item, p.Foreground)
+				if len(cites) > 1 {
+					a.ctNoteInput(c, p, key, idx, item, len(cites))
+				}
 			}, func() {
 				a.n3aDropCite(key, idx)
 				s.focus[key] = true
 			})
 		})
+	}
+}
+
+// ctNoteFocus is the note input of a composer to take the caret next, by
+// composer key: Return in one note moves on to the next.
+var ctNoteFocus = map[*App]map[string]int{}
+
+// ctNoteInput is the reply to one quoted passage, under its card: once two
+// or more passages are quoted each can be answered on its own, and the
+// turn carries every passage with its reply. Return goes on to the next
+// passage's, then to the composer.
+func (a *App) ctNoteInput(c *ui.Context, p *theme.Palette, key string, idx int, ct *msgCite, n int) {
+	ph := i18n.T("chat.reply.notePlaceholder", "Reply to this passage…")
+	in := ui.TextInputBase(c.Key("ct-cite-note"), &ct.Note).FillWidth().Height(26).Margin(3.25, 0, 0, 0).
+		Padding(0, 8.125).Radius(radiusMd).Border(1, p.Border.Alpha(.7)).
+		FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+		Placeholder(ph).PlaceholderColor(p.MutedForeground.Alpha(.7)).Label(ph)
+	if in.Focused() {
+		in.BorderColor(p.Ring)
+	}
+	if m := ctNoteFocus[a]; m != nil {
+		if want, ok := m[key]; ok && want == idx {
+			delete(m, key)
+			in.Focus()
+		}
+	}
+	if in.Submitted() {
+		if idx+1 < n {
+			if ctNoteFocus[a] == nil {
+				ctNoteFocus[a] = map[string]int{}
+			}
+			ctNoteFocus[a][key] = idx + 1
+		} else {
+			a.n3aS().focus[key] = true
+		}
 	}
 }
 // ctPendingBar lays a pending cite's card out beside the button that

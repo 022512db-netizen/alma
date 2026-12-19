@@ -871,6 +871,9 @@ func (a *App) cmpCanSubmit(key, text string) bool {
 	if strings.TrimSpace(text) != "" || a.x1QuoteFor(key) { // a file quote sends alone (tk_quote.go); not from home (x1_quote.go)
 		return true
 	}
+	if rt := a.n3aS().pending[key]; rt != nil && ctHasNotes(rt.allCites()) { // the replies under the quotes send alone (ct_cite.go)
+		return true
+	}
 	return len(a.cmp.atts[key]) > 0 // one still uploading holds the send (ux24_upload.go)
 }
 
@@ -923,6 +926,11 @@ func (a *App) cmpSubmit(key, text string) bool {
 		}
 		a.cmpCompact(key)
 		return true
+	}
+	if strings.TrimSpace(text) == "" && len(atts) == 0 && key != "" {
+		if rt := a.n3aS().pending[key]; rt != nil && ctHasNotes(rt.allCites()) {
+			text = ctNotesText(rt.allCites()) // ct_cite.go: the bubble shows them under their quotes
+		}
 	}
 	if (strings.TrimSpace(text) == "" && len(atts) == 0 && !a.x1QuoteFor(key)) || a.pickModel() == "" {
 		return false

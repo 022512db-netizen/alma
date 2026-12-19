@@ -360,3 +360,79 @@ func TestCtMultiQuoteStackDropAndBubble(t *testing.T) {
 		t.Fatalf("edit lost stacked cites: %+v", rtEdit)
 	}
 }
+
+// Each quote can carry the user's own reply: two or more quotes give every
+// card a reply box; the replies alone can send, become numbered lines as the
+// text, go out on each cite, and the bubble shows each one under its quote
+// instead of the numbered text (Discord: 一个喷嚏是思念).
+func TestCtCiteNotes(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+
+	a, ts := liveApp()
+	ts.data.Messages = []api.Message{
+		mustMsg("a0", "assistant", "Which language? Which database?", 0),
+	}
+	full := "Which language? Which database?"
+	p1, p2 := "Which language?", "Which database?"
+	a.msgSelQuote(ts, "t1", "a0", p1, []ui.SelectedText{{Text: full, Start: 0, End: len([]rune(p1))}})
+	a.msgSelQuote(ts, "t1", "a0", p2, []ui.SelectedText{{Text: full, Start: len([]rune(p1)) + 1, End: len([]rune(full))}})
+	rt := a.n3aS().pending["t1"]
+	if rt == nil || len(rt.allCites()) != 2 {
+		t.Fatalf("expected 2 cites, got %+v", rt)
+	}
+	tt := ui.NewTester(a.View, 1200, 800)
+	ctFrames(tt, 6)
+	if n := strings.Count(strings.Join(tt.Texts(), "\n"), "Reply to this passage…"); n != 2 {
+		t.Fatalf("want a reply box under each of 2 quotes, got %d: %q", n, tt.Texts())
+	}
+	a.draftModel = "p:m" // a model to send with; the test app has none
+	if a.pickModel() == "" {
+		t.Fatal("no model to send with")
+	}
+	if a.cmpCanSubmit("t1", "") {
+		t.Fatal("two quotes with no text and no replies should not send")
+	}
+	cites := rt.allCites()
+	cites[0].Note = "Go"
+	cites[1].Note = "  SQLite "
+	if !a.cmpCanSubmit("t1", "") {
+		t.Fatal("the replies alone should send")
+	}
+	if got, want := ctNotesText(cites), "1. Go\n2. SQLite"; got != want {
+		t.Fatalf("notes text %q, want %q", got, want)
+	}
+
+	a.n3aReplyTake("t1")
+	meta := map[string]any{}
+	var opt api.Message
+	a.n3aReplyAttach("t1", meta, &opt)
+	raw, _ := json.Marshal(meta["cites"])
+	if !strings.Contains(string(raw), `"note":"Go"`) || !strings.Contains(string(raw), `"note":"SQLite"`) {
+		t.Fatalf("cites went out without their replies: %s", raw)
+	}
+	opt.ID = "u1"
+	opt.Message.Role = "user"
+	opt.Message.Parts = []api.Part{{Type: "text", Text: ctNotesText(cites)}}
+	ts.data.Messages = append(ts.data.Messages, opt)
+	tt = ui.NewTester(a.View, 1200, 800)
+	ctFrames(tt, 6)
+	q, ok := tt.Find("Quote: " + p2)
+	if !ok {
+		t.Fatalf("no second quote card: %q", tt.Texts())
+	}
+	n2, ok := tt.Find("SQLite")
+	if !ok || n2.Y <= q.Y {
+		t.Fatalf("the second reply is not under its quote: %+v %+v", n2, q)
+	}
+	if tt.HasText("1. Go\n2. SQLite") || tt.HasText("1. Go") {
+		t.Fatalf("the numbered text shows as well: %q", tt.Texts())
+	}
+
+	// One quote with a reply sends its cite too.
+	one := []*msgCite{{MessageID: "a0", Text: p1, Note: "Go"}}
+	if !ctSendCites(one) || ctSendCites([]*msgCite{{MessageID: "a0", Text: p1}}) {
+		t.Fatal("ctSendCites")
+	}
+}

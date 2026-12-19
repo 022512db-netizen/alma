@@ -371,7 +371,8 @@
             "unavailable": "原消息已不在当前对话中",
             "copyFailed": "复制失败",
             "quote": "引用",
-            "cancelQuote": "移除引用"
+            "cancelQuote": "移除引用",
+            "notePlaceholder": "回复这一段…"
         },
         "workedFor": "耗时 {{duration}}",
         "backgroundAgentsRunning": "后台 {{count}} 个 agent 运行中 · 完成后自动继续",

@@ -96,3 +96,19 @@ describe('multi-cite context', () => {
         expect(citesContextText(cites)).toBe(note);
     });
 });
+
+// Each quoted passage can carry the user's own reply to it (desktop's per-quote
+// reply box); the model reads every passage with its reply (Discord: 一个喷嚏是思念).
+describe('cite notes', () => {
+    it('pairs each passage with its reply, even for one passage', () => {
+        const cites = normalizeCites([
+            { messageId: 'a1', role: 'assistant', text: 'Which language?', note: '  Python ' },
+            { messageId: 'a1', role: 'assistant', text: 'A database?', note: 'yes, SQLite' },
+        ]);
+        expect(cites[0].note).toBe('Python');
+        expect(replyOrCitesContextText({ cites })).toBe("[The user is quoting 2 passages from earlier messages, with a reply under each one they answered:\n1. your (the assistant’s) earlier message (message id a1):\n> Which language?\nThe user's reply to this passage: Python\n2. your (the assistant’s) earlier message (message id a1):\n> A database?\nThe user's reply to this passage: yes, SQLite\nEach reply is about the passage above it; answer them one by one. Their message may repeat the replies as numbered lines.]");
+        expect(
+            replyOrCitesContextText({ cites: [{ messageId: 'a1', role: 'assistant', text: 'Which language?', note: 'Go' }] })
+        ).toBe("[The user is quoting a passage from earlier messages, with a reply under each one they answered:\n1. your (the assistant’s) earlier message (message id a1):\n> Which language?\nThe user's reply to this passage: Go\nEach reply is about the passage above it; answer them one by one. Their message may repeat the replies as numbered lines.]");
+    });
+});

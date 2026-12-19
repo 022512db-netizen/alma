@@ -371,7 +371,8 @@
             "unavailable": "元のメッセージはこの会話にもうありません",
             "copyFailed": "コピーできませんでした",
             "quote": "引用",
-            "cancelQuote": "引用を外す"
+            "cancelQuote": "引用を外す",
+            "notePlaceholder": "この部分への返信…"
         },
         "workedFor": "作業時間 {{duration}}",
         "backgroundAgentsRunning": "バックグラウンドで {{count}} 個のエージェントが実行中 · 完了後に自動で続行",
