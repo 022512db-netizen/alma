@@ -247,17 +247,26 @@ func TestShouldAutoContinue(t *testing.T) {
 
 func TestAnnouncedNextStep(t *testing.T) {
 	text := func(s string) []ai.StreamPart { return []ai.StreamPart{{Type: "text", Text: s}} }
-	cases := []struct {
+	type tc struct {
 		finish string
 		parts  []ai.StreamPart
 		want   bool
-	}{
+	}
+	cases := []tc{
 		{"stop", text("同时我先排查 19 的 .bashrc 有没有拖慢启动的东西："), true},
 		{"stop", text("**Next, checking the logs:**\n"), true},
 		{"stop", text("Done. Everything works."), false},
 		{"stop", append(text("Running it:"), ai.StreamPart{Type: "tool-call"}), false},
 		{"length", text("Running it:"), false},
 		{"stop", nil, false},
+	}
+	// Discord: fan — 它会说好的，然后就没有下文了. The same cases as
+	// electron/announced-next-step.test.ts.
+	for _, s := range []string{"好的，我来看一下。", "好的，我这就去改", "收到，马上处理", "明白了。让我先看看日志", "好，我先跑一下测试。", "正在处理…", "OK, let me check the logs.", "Sure, I'll fix it now.", "Got it. I will now run the tests"} {
+		cases = append(cases, tc{"stop", text(s), true})
+	}
+	for _, s := range []string{"已修好，测试都通过了。", "如果需要，我来改一下文档。", "If you want, I'll update the docs.", "我先到这，有问题再找我。", "后面我继续盯着。", "要我现在去改吗？", "Let me know if anything else breaks.", "I'll be here if you need anything.", "我改好了。", "好的"} {
+		cases = append(cases, tc{"stop", text(s), false})
 	}
 	for _, c := range cases {
 		if got := announcedNextStep(&ai.StepResult{FinishReason: c.finish, Content: c.parts}); got != c.want {

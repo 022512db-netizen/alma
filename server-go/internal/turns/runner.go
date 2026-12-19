@@ -21,6 +21,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -30,6 +31,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/acp"
@@ -2522,17 +2524,66 @@ func cutOffStopMessage(tool string, times int) string {
 
 const announcedNudge = "Your message ended by announcing your next step, but you made no tool call, so that step never ran. Carry it out now with your tools; if there is nothing left to do, say so in one sentence."
 
-// announcedNextStep: the model's last step ended on a colon, announcing what
-// it would do next ("同时我先排查 19 的 .bashrc 有没有拖慢启动的东西："), and
-// stopped there with no tool call, so the step never ran and the person had
-// to type 继续 again and again (Discord: signalhill, DeepSeek V4.1 Flash).
-// Node has the same rule (electron/announced-next-step.ts).
+// announcedNextStep: the model's last step announced what it would do next
+// and stopped there with no tool call, so the step never ran and the person
+// had to type 继续 again and again. Two shapes:
+//   - it ended on a colon ("同时我先排查 19 的 .bashrc 有没有拖慢启动的东西："),
+//     Discord: signalhill, DeepSeek V4.1 Flash;
+//   - its last clause says it is about to act ("好的，我来看一下。",
+//     "OK, let me check the logs."), Discord: fan — 它会说好的，然后就没有下文了.
+//
+// A conditional offer ("如果需要，我来改") or a sign-off ("我先到这",
+// "我继续盯着") is an answer, not an announcement. Node has the same rule
+// (electron/announced-next-step.ts).
 func announcedNextStep(last *ai.StepResult) bool {
 	if last == nil || last.FinishReason != "stop" || len(last.ToolCalls()) > 0 {
 		return false
 	}
-	text := strings.TrimRight(last.Text(), " \t\r\n*_`")
-	return strings.HasSuffix(text, ":") || strings.HasSuffix(text, "：")
+	text := strings.TrimRightFunc(last.Text(), func(r rune) bool { return unicode.IsSpace(r) || r == '*' || r == '_' || r == '`' })
+	if strings.HasSuffix(text, ":") || strings.HasSuffix(text, "：") {
+		return true
+	}
+	if strings.HasSuffix(text, "?") || strings.HasSuffix(text, "？") {
+		return false
+	}
+	sentence, clause := announcedLastClause(text)
+	if clause == "" || announcedConditional.MatchString(sentence) {
+		return false
+	}
+	for _, s := range announcedSignOff {
+		if strings.Contains(clause, s) {
+			return false
+		}
+	}
+	return announcedCN.MatchString(clause) || announcedEN.MatchString(clause)
+}
+
+var (
+	announcedCN          = regexp.MustCompile(`^(?:我|让我)(?:这就|马上|立刻|立即|现在|先|来|去|开始|接着|继续)|^让我|^(?:这就|马上|立刻|立即)(?:去|来|开始|动手|处理)|^正在|^稍等`)
+	announcedEN          = regexp.MustCompile(`^(?:let me|let's|i'll|i will|i'm going to|i am going to|going to)(?: now| first| go| quickly)? (?:check|look|run|start|begin|investigate|fix|update|read|search|open|try|take|dig|inspect|review|test|write|create|add|implement|find|see|explore|examine|debug|verify|edit|modify|change|install|build|make|go|do|get|pull|fetch|analy[sz]e)\b`)
+	announcedSignOff     = []string{"先到这", "先这样", "先停", "盯着", "关注", "留意", "等你", "等您", "让我知道"}
+	announcedConditional = regexp.MustCompile(`如果|要是|的话|是否|要不要|if |whether|would you|should i|want me`)
+)
+
+// announcedLastClause is the text's last sentence, lower-cased, and that
+// sentence's last clause.
+func announcedLastClause(text string) (sentence, clause string) {
+	body := strings.TrimRightFunc(text, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("。．.!！…~～", r) })
+	cut := 0
+	for _, s := range []string{"\n", "。", "！", "!", "？", "?", ". "} {
+		if i := strings.LastIndex(body, s); i >= 0 && i+len(s) > cut {
+			cut = i + len(s)
+		}
+	}
+	sentence = strings.ToLower(strings.TrimSpace(body[cut:]))
+	from := 0
+	for _, s := range []string{"，", ",", "；", ";"} {
+		if i := strings.LastIndex(sentence, s); i >= 0 && i+len(s) > from {
+			from = i + len(s)
+		}
+	}
+	clause = strings.TrimLeft(sentence[from:], " \t\r\n*_`>#-")
+	return sentence, clause
 }
 
 // shouldAutoContinue is streamTurn's same-bubble continuation trigger.
