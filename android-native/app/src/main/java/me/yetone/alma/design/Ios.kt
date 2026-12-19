@@ -756,6 +756,38 @@ class MenuItem(
 }
 
 /**
+ * Open or closed, for a menu its button toggles. A non-focusable menu (the
+ * composer's, which leaves the keyboard up) lets the outside tap through: a
+ * tap on its own button closed it, then reached the button and opened it
+ * again, so the button never closed its menu (X: @iamforu_). A tap that
+ * comes right on the heels of such a close is the closing tap.
+ */
+@Stable
+class MenuToggle {
+    var open by mutableStateOf(false)
+        private set
+    private var closedAt = 0L
+
+    fun toggle() {
+        if (open) { open = false; return }
+        if (android.os.SystemClock.uptimeMillis() - closedAt < CLOSING_TAP_MS) return
+        open = true
+    }
+
+    fun show() { open = true }
+
+    fun dismiss() {
+        if (open) closedAt = android.os.SystemClock.uptimeMillis()
+        open = false
+    }
+
+    private companion object { const val CLOSING_TAP_MS = 450L }
+}
+
+@Composable
+fun rememberMenuToggle(): MenuToggle = remember { MenuToggle() }
+
+/**
  * A `Menu` / `.contextMenu` popover in iOS 26's look: a rounded glass panel,
  * rows of 17pt text with the symbol leading, checkmarks for pickers, and a
  * thick gap between groups (`MenuItem.Divider`).

@@ -220,7 +220,8 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     val fieldState = rememberTextFieldState(text)
     var lastEmittedText by remember { mutableStateOf("") }
     var attachments by remember { mutableStateOf<List<ComposerAttachment>>(emptyList()) }
-    var showMenu by remember { mutableStateOf(false) }
+    // "+" toggles its menu: a second tap on it closes it (X: @iamforu_).
+    val attachMenu = me.yetone.alma.design.rememberMenuToggle()
     var showSendMenu by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
     // The computer's screen, from the + menu: a tap from the chat instead of
@@ -1528,16 +1529,16 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
 
             if (hold == null && !tapDictating) Box(Modifier.layoutId(ComposerBarLayout.LEADING)) {
                 Box(
-                    Modifier.size(if (tools) ComposerTools.size else 36.dp).pressable { showMenu = true }.semantics { contentDescription = "Attach" },
+                    Modifier.size(if (tools) ComposerTools.size else 36.dp).pressable { attachMenu.toggle() }.semantics { contentDescription = "Attach" },
                     contentAlignment = Alignment.Center,
                 ) { Sym("plus", sysFont(if (tools) 18 else 19), Theme.Personal.ink) }
                 // Read when the menu opens (not cached with the view), so a
                 // file copied while Alma sat in the background shows too.
-                val pasteable = showMenu && clipboardImages().isNotEmpty()
-                val pasteableFiles = showMenu && clipboardFiles().isNotEmpty()
+                val pasteable = attachMenu.open && clipboardImages().isNotEmpty()
+                val pasteableFiles = attachMenu.open && clipboardFiles().isNotEmpty()
                 IosMenu(
-                    expanded = showMenu,
-                    onDismiss = { showMenu = false },
+                    expanded = attachMenu.open,
+                    onDismiss = attachMenu::dismiss,
                     items = buildList {
                         add(MenuItem("Photos & Videos", "photo.on.rectangle", enabled = hasVision) {
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -1572,7 +1573,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                     offset = DpOffset(0.dp, (-44).dp),
                     focusable = false,
                 )
-                BackHandler(enabled = showMenu) { showMenu = false }
+                BackHandler(enabled = attachMenu.open) { attachMenu.dismiss() }
                 if (showModelPicker) {
                     ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort, model.thread?.fastMode) { showModelPicker = false }
                 }

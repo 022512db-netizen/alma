@@ -33,6 +33,7 @@ import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
+import me.yetone.alma.design.rememberMenuToggle
 import me.yetone.alma.support.L10n
 
 /** The tools row under a conversation's field, as on the desktop and iOS's
@@ -65,24 +66,24 @@ private val above = DpOffset(0.dp, (-40).dp)
 /** More: what the conversation can do beyond a message, as the desktop's ⋯. */
 @Composable
 fun ComposerMoreButton(items: List<MenuItem>, modifier: Modifier = Modifier) {
-    var open by remember { mutableStateOf(false) }
+    val menu = rememberMenuToggle()
     Box(modifier) {
-        ToolFace(Modifier, L10n.tr("More"), { open = true }) { Sym("ellipsis", 18.dp, toolInk) }
-        IosMenu(open, { open = false }, items, offset = above, alignment = Alignment.BottomStart, focusable = false)
+        ToolFace(Modifier, L10n.tr("More"), menu::toggle) { Sym("ellipsis", 18.dp, toolInk) }
+        IosMenu(menu.open, menu::dismiss, items, offset = above, alignment = Alignment.BottomStart, focusable = false)
     }
 }
 
 /** How hard the model thinks: the level in use, a menu of the model's levels. */
 @Composable
 fun ComposerEffortButton(levels: List<String>, selection: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
-    var open by remember { mutableStateOf(false) }
+    val menu = rememberMenuToggle()
     Box(modifier) {
-        ToolFace(Modifier, L10n.tr("Reasoning effort, ${effortLabel(selection)}"), { open = true }) {
+        ToolFace(Modifier, L10n.tr("Reasoning effort, ${effortLabel(selection)}"), menu::toggle) {
             Sym("brain", 14.dp, toolInk)
             T(effortLabel(selection), IosFont.footnote.medium, toolInk, maxLines = 1)
         }
         IosMenu(
-            open, { open = false },
+            menu.open, menu::dismiss,
             levels.reversed().map { level ->
                 MenuItem(effortLabel(level), checked = level == selection) { Haptics.selection(); onSelect(level) }
             },
@@ -105,7 +106,7 @@ fun ComposerModelButton(modelId: String?, name: String, onClick: () -> Unit, mod
  *  window nears its end (as on the desktop). A tap says the numbers. */
 @Composable
 fun ComposerContextRing(usage: ContextUsage, modifier: Modifier = Modifier) {
-    var open by remember { mutableStateOf(false) }
+    val menu = rememberMenuToggle()
     val tint = when {
         usage.percent >= 90 -> Sys.red
         usage.percent >= 70 -> Sys.orange
@@ -114,7 +115,7 @@ fun ComposerContextRing(usage: ContextUsage, modifier: Modifier = Modifier) {
     Box(modifier) {
         Row(
             Modifier.defaultMinSize(ComposerTools.size, ComposerTools.size)
-                .pressable(scale = 0.97f, dim = 0.7f) { open = true }
+                .pressable(scale = 0.97f, dim = 0.7f) { menu.toggle() }
                 .semantics { contentDescription = L10n.tr("Context ${usage.shown}% full") }
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -131,7 +132,7 @@ fun ComposerContextRing(usage: ContextUsage, modifier: Modifier = Modifier) {
             if (usage.shown >= 70) T("${usage.shown}%", IosFont.caption.medium.copy(fontFeatureSettings = "tnum"), tint, maxLines = 1)
         }
         IosMenu(
-            open, { open = false },
+            menu.open, menu::dismiss,
             listOf(
                 MenuItem.Header(
                     "Context: ${ContextUsage.tokens(usage.totalTokens)} / ${ContextUsage.tokens(usage.contextWindow)} tokens (${usage.shown}%)",
