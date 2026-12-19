@@ -6,13 +6,17 @@ package me.yetone.alma.app
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.design.*
 import me.yetone.alma.relay.DirectRoad
@@ -50,6 +54,14 @@ fun RouteTitle(
                 Sym(routeSymbol(route, app.shownRoad), 11.dp, Sys.secondaryLabel, Modifier.padding(start = 2.dp),
                     contentDescription = routeSpoken(route, app.shownRoad))
             }
+            app.shownLinkDot?.let { dot ->
+                val color by androidx.compose.animation.animateColorAsState(dot.color(), Motion.snappy(), label = "linkDot")
+                androidx.compose.foundation.layout.Box(
+                    Modifier.layoutId("dot").size(6.dp)
+                        .background(color, androidx.compose.foundation.shape.CircleShape)
+                        .semantics { contentDescription = me.yetone.alma.support.L10n.tr(dot.spoken) },
+                )
+            }
         },
     ) { ms, c ->
         val gap = 5.dp.roundToPx()
@@ -58,9 +70,10 @@ fun RouteTitle(
         val markP = m("mark")?.measure(loose)
         val chevP = m("chevron")?.measure(loose)
         val routeP = m("route")?.measure(loose)?.takeIf { it.width > 0 }
+        val dotP = m("dot")?.measure(loose)
         val titleM = m("title")!!
         fun span(vararg ps: androidx.compose.ui.layout.Placeable?) = ps.filterNotNull().sumOf { it.width + gap }
-        val fixed = span(markP, chevP)
+        val fixed = span(markP, chevP, dotP)
         val natural = titleM.maxIntrinsicWidth(c.maxHeight)
         // The route glyph stays while the title keeps a word's worth (or all of itself).
         val keepRoute = routeP != null && (c.maxWidth == androidx.compose.ui.unit.Constraints.Infinity ||
@@ -69,7 +82,7 @@ fun RouteTitle(
         val titleMax = if (c.maxWidth == androidx.compose.ui.unit.Constraints.Infinity) c.maxWidth
             else (c.maxWidth - fixed - span(shownRoute)).coerceAtLeast(0)
         val titleP = titleM.measure(loose.copy(maxWidth = titleMax))
-        val parts = listOfNotNull(markP, titleP, chevP, shownRoute)
+        val parts = listOfNotNull(markP, titleP, chevP, shownRoute, dotP)
         val w = (parts.sumOf { it.width } + gap * (parts.size - 1)).coerceIn(c.minWidth, c.maxWidth)
         val h = parts.maxOf { it.height }.coerceIn(c.minHeight, c.maxHeight)
         layout(w, h) {
@@ -88,6 +101,33 @@ val AppModel.shownRoute: TunnelRoute?
             "relay" -> return TunnelRoute.Relay
         }
         return if (status.isOnline) route else null
+    }
+
+/** The link to the Mac as a dot after a root screen's title, so its colour
+ *  answers at a glance whether the phone can reach the computer (Discord:
+ *  CHENTUOYAN): green connected, amber connecting, red cut off. Port of
+ *  iOS `LinkDot`. */
+enum class LinkDot(val spoken: String) {
+    Up("Connected"), Connecting("Connecting…"), Down("Not connected");
+
+    @Composable
+    fun color(): androidx.compose.ui.graphics.Color = when (this) {
+        Up -> Sys.green
+        Connecting -> Sys.orange
+        Down -> Sys.red
+    }
+}
+
+/** The title's dot; none before a computer is paired. */
+val AppModel.shownLinkDot: LinkDot?
+    get() {
+        if (shownRoute != null) return LinkDot.Up
+        return when (status) {
+            ConnectionStatus.Online -> LinkDot.Up
+            ConnectionStatus.Connecting -> LinkDot.Connecting
+            is ConnectionStatus.Offline -> LinkDot.Down
+            else -> null
+        }
     }
 
 /** Which direct road while the Mac is reached directly. Screenshot runs pin

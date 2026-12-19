@@ -86,10 +86,10 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
             }
             .animation(Motion.snappy, value: headingGone)
         } else if menuShown {
-            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, road: app.shownRoad, mark: mark, maxWidth: room, subtitle: subtitle) }
+            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: room, subtitle: subtitle) }
                 .buttonStyle(.plain)
         } else {
-            RouteTitleLabel(title: title, chevron: false, route: route, road: app.shownRoad, mark: mark, maxWidth: room, subtitle: subtitle)
+            RouteTitleLabel(title: title, chevron: false, route: route, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: room, subtitle: subtitle)
         }
     }
 
@@ -112,6 +112,8 @@ private struct RouteTitleLabel: View {
     let chevron: Bool
     let route: TunnelRoute?
     var road: DirectRoad?
+    /// How the link to the Mac stands, as a coloured dot at the end.
+    var dot: LinkDot?
     var large = false
     var mark: String?
     /// The most the label may take; the name truncates to fit.
@@ -157,9 +159,18 @@ private struct RouteTitleLabel: View {
                     .transition(.opacity)
                     .accessibilityLabel(route.spoken(road))
             }
+            if let dot {
+                Circle()
+                    .fill(dot.color)
+                    .frame(width: large ? 7 : 6, height: large ? 7 : 6)
+                    .accessibilityElement()
+                    .accessibilityLabel(dot.spoken)
+                    .accessibilityIdentifier("route.linkDot")
+            }
         }
         .foregroundStyle(Theme.Text.primary)
         .animation(Motion.snappy, value: route)
+        .animation(.easeInOut(duration: 0.2), value: dot)
         .contentShape(Rectangle())
     }
 }
@@ -191,7 +202,7 @@ struct RouteTitleMenu<MenuContent: View>: View {
     }
 
     private func label(chevron: Bool) -> some View {
-        RouteTitleLabel(title: title, chevron: chevron, route: app.shownRoute, road: app.shownRoad, mark: mark, maxWidth: maxWidth, subtitle: subtitle)
+        RouteTitleLabel(title: title, chevron: chevron, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, mark: mark, maxWidth: maxWidth, subtitle: subtitle)
     }
 }
 
@@ -472,10 +483,10 @@ struct RouteHeading<MenuContent: View>: View {
     var body: some View {
         Group {
             if menuShown {
-                Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute, road: app.shownRoad, large: true, mark: mark) }
+                Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, large: true, mark: mark) }
                     .buttonStyle(.plain)
             } else {
-                RouteTitleLabel(title: title, chevron: false, route: app.shownRoute, road: app.shownRoad, large: true, mark: mark)
+                RouteTitleLabel(title: title, chevron: false, route: app.shownRoute, road: app.shownRoad, dot: app.shownLinkDot, large: true, mark: mark)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -502,6 +513,42 @@ extension AppModel {
         }
         #endif
         return shownRoute == .direct ? road : nil
+    }
+}
+
+/// The link to the Mac as a dot after a root screen's title, so its colour
+/// answers at a glance whether the phone can reach the computer (Discord:
+/// CHENTUOYAN): green connected, amber connecting, red cut off.
+enum LinkDot: Equatable {
+    case up, connecting, down
+
+    var color: Color {
+        switch self {
+        case .up: Color(uiColor: .systemGreen)
+        case .connecting: Color(uiColor: .systemOrange)
+        case .down: Color(uiColor: .systemRed)
+        }
+    }
+
+    var spoken: LocalizedStringKey {
+        switch self {
+        case .up: "Connected"
+        case .connecting: "Connecting…"
+        case .down: "Not connected"
+        }
+    }
+}
+
+extension AppModel {
+    /// The title's dot; none before a computer is paired.
+    var shownLinkDot: LinkDot? {
+        if shownRoute != nil { return .up }
+        switch status {
+        case .online: return .up
+        case .connecting: return .connecting
+        case .offline: return .down
+        case .unpaired: return nil
+        }
     }
 }
 
