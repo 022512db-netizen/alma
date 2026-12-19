@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain } from '../headless/electron-shim';
+import { currentHookThread } from './hooks';
 import type { Disposable } from './types';
 import { addPluginUIHelloProvider, sendToPluginUIHost } from './uiHost';
 
@@ -21,6 +22,12 @@ export interface StatusBarItemState {
     alignment: 'left' | 'right';
     priority: number;
     visible: boolean;
+    /**
+     * The thread the text is about: the one whose hook (thread.activated, a
+     * reply) set it, none when set outside a hook. The client shows the item
+     * beside that thread's conversation.
+     */
+    threadId?: string;
 }
 
 export interface StatusBarItem {
@@ -66,6 +73,7 @@ class StatusBarManager {
             },
             set text(value: string) {
                 state.text = value;
+                state.threadId = currentHookThread();
                 statusBarManager.broadcastUpdate();
             },
             get tooltip() {

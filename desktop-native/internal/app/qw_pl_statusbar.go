@@ -27,6 +27,7 @@ type qwPlStatusItem struct {
 	Alignment string // "left" | "right"
 	Priority  int
 	Visible   bool
+	ThreadID  string // the thread the plugin's hook was about when it set the text
 }
 
 var (
@@ -61,15 +62,56 @@ func (a *App) qwPlExecuteCommand(pluginID, command string) { a.brPlExecute(plugi
 
 // qwPlStatusBar is PluginStatusBarInline: flex items-center gap-1
 // text-[11px] select-none; nothing when there are no items.
+//
+// A plugin's item is one text for the whole app, about the thread whose
+// hook last set it (thread.activated, a reply). Every split pane's composer
+// showed it, so both panes had the same tokens and cost (Discord:
+// tangcuyu). It shows beside the thread it is about, and in the routed
+// conversation when that thread is not on screen or it names none.
 func (a *App) qwPlStatusBar(c *ui.Context, p *theme.Palette) {
 	if len(qwPlItems) == 0 {
 		return
 	}
+	routed := a.current
+	if a.routed != "" {
+		routed = a.routed
+	}
+	var panes []string
+	if t := cvSplitTreeOf(a.cvs.trees, routed); t != nil {
+		panes = cvSplitLeaves(cvSplitNode{br: t}, nil)
+	}
+	var shown []qwPlStatusItem
+	for _, it := range qwPlItems {
+		if qwPlItemHere(it.ThreadID, a.current, routed, panes) {
+			shown = append(shown, it)
+		}
+	}
+	if len(shown) == 0 {
+		return
+	}
 	ui.Row(c.Key("qw-pl-status")).AlignItems(ui.Center).Gap(3.25).Children(func() {
-		for _, it := range qwPlItems {
+		for _, it := range shown {
 			a.qwPlStatusItem(c, p, it)
 		}
 	})
+}
+
+// qwPlItemHere is whether an item about thread shows in the composer of
+// current, with routed the window's conversation and panes its split's
+// threads: in its own thread's pane, else in the routed one.
+func qwPlItemHere(thread, current, routed string, panes []string) bool {
+	if thread == current {
+		return true
+	}
+	if current != routed {
+		return false
+	}
+	for _, id := range panes {
+		if id == thread {
+			return false
+		}
+	}
+	return true
 }
 
 // qwPlStatusItem is StatusBarItem: px-1.5 py-0.5 text-muted-foreground/60

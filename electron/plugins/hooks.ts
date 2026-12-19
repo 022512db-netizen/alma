@@ -1,6 +1,19 @@
 import type { UIMessage } from 'ai';
 import type { Disposable } from './types';
-import { withheldForIsolation } from './isolation';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { threadIdOf, withheldForIsolation } from './isolation';
+
+/**
+ * The thread the hook being handled is about, for what a handler does in it
+ * (and in the timers and promises it starts): a status bar item set from
+ * thread.activated or a reply belongs to that thread, so a split pane beside
+ * it doesn't show it as its own (Discord: tangcuyu).
+ */
+const hookThread = new AsyncLocalStorage<string | undefined>();
+
+export function currentHookThread(): string | undefined {
+    return hookThread.getStore();
+}
 
 // ============================================================================
 // Hook Input/Output Types
@@ -480,7 +493,7 @@ class PluginHooksRegistry {
         for (const registration of registrations) {
             try {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                await registration.handler(input, output as any);
+                await hookThread.run(threadIdOf(input), () => registration.handler(input, output as any));
             } catch (error) {
                 console.error(`[Plugins] Error in hook handler for ${hookName} (plugin: ${registration.pluginId}):`, error);
             }
@@ -499,7 +512,7 @@ class PluginHooksRegistry {
             if (registration.pluginId !== pluginId) continue;
             try {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                await registration.handler(input, undefined as any);
+                await hookThread.run(threadIdOf(input), () => registration.handler(input, undefined as any));
             } catch (error) {
                 console.error(`[Plugins] Error in hook handler for ${hookName} (plugin: ${registration.pluginId}):`, error);
             }
@@ -517,7 +530,7 @@ class PluginHooksRegistry {
         for (const registration of registrations) {
             try {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                await registration.handler(input, undefined as any);
+                await hookThread.run(threadIdOf(input), () => registration.handler(input, undefined as any));
             } catch (error) {
                 console.error(`[Plugins] Error in hook handler for ${hookName} (plugin: ${registration.pluginId}):`, error);
             }

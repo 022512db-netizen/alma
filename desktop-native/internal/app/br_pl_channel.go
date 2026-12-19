@@ -175,7 +175,7 @@ func (a *App) brPlHandle(ctx context.Context, ch *brPlChannel, ev api.Event) {
 		for _, it := range d.Items {
 			items = append(items, qwPlStatusItem{
 				ID: it.ID, PluginID: it.PluginID, Text: it.Text, Tooltip: it.Tooltip,
-				Command: it.Command, Alignment: it.Alignment, Priority: it.Priority, Visible: it.Visible,
+				Command: it.Command, Alignment: it.Alignment, Priority: it.Priority, Visible: it.Visible, ThreadID: it.ThreadID,
 			})
 		}
 		qwPlSetStatusBar(p1PlBarFilter(items)) // p1: fixture plugins off non-plugin shots (p1_plbar.go)

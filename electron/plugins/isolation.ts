@@ -39,7 +39,7 @@ export function isIsolatedThread(threadId: string | undefined | null): boolean {
     }
 }
 
-function threadIdOf(input: unknown): string | undefined {
+export function threadIdOf(input: unknown): string | undefined {
     if (!input || typeof input !== 'object') return undefined;
     const o = input as { threadId?: unknown; context?: { threadId?: unknown } };
     if (typeof o.threadId === 'string' && o.threadId) return o.threadId;

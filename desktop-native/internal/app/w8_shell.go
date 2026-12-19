@@ -154,13 +154,38 @@ func (a *App) w8Activate(st *w8State) {
 	if t := cvSplitTreeOf(a.cvs.trees, a.current); t != nil {
 		ids = cvSplitLeaves(cvSplitNode{br: t}, nil)
 	}
+	routedChanged := a.current != st.actCur
 	st.actCur, st.actVer, st.actIDs = a.current, a.cvs.ver, ids
+	send := w8ActivationOrder(ids, prev, a.current, routedChanged)
+	if len(send) == 0 {
+		return
+	}
+	go func() {
+		for _, id := range send {
+			_ = cl.ActivateThread(context.WithoutCancel(a.ctx), id)
+		}
+	}()
+}
+
+// w8ActivationOrder is which conversations to activate, in order: the
+// panes not activated before, then the routed one last, also when it was
+// open already (a pane opened beside it, or routing moved to it). A plugin
+// takes the thread it last heard thread.activated for as the current one,
+// and its status bar item, shown in the routed composer only, has that
+// thread's numbers (Discord: tangcuyu). Sent one after another, so the
+// routed one is the last a plugin hears.
+func w8ActivationOrder(ids []string, prev map[string]bool, routed string, routedChanged bool) []string {
+	var out []string
 	for _, id := range ids {
-		if prev[id] || id == "" {
+		if prev[id] || id == "" || id == routed {
 			continue
 		}
-		go func(id string) { _ = cl.ActivateThread(context.WithoutCancel(a.ctx), id) }(id)
+		out = append(out, id)
 	}
+	if routed != "" && (routedChanged || !prev[routed] || len(out) > 0) {
+		out = append(out, routed)
+	}
+	return out
 }
 
 // ---- the prompt app runner ----

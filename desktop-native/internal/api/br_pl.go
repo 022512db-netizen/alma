@@ -27,6 +27,8 @@ type BrPlStatusItem struct {
 	Alignment string `json:"alignment"`
 	Priority  int    `json:"priority"`
 	Visible   bool   `json:"visible"`
+	// ThreadID is the thread the hook that set the text was about.
+	ThreadID string `json:"threadId,omitempty"`
 }
 
 // BrPlCommand is one GET /api/plugins/commands entry.
