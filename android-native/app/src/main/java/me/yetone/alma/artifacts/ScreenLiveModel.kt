@@ -1235,9 +1235,13 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 enqueueBase64(b64, json["seq"]?.double?.toInt())
             }
             "viewport" -> {
+                // The frames' pixel size, smaller than the display when the
+                // picture is sent at the phone's size: the status's size is
+                // the one input is aimed in, this only stands in before it
+                // (Discord: Been, the pointer pulled away as they alternated).
                 val w = json["width"]?.double
                 val h = json["height"]?.double
-                if (w != null && h != null && w > 0 && h > 0) displaySize = Size(w.toFloat(), h.toFloat())
+                if (displaySize == Size.Zero && w != null && h != null && w > 0 && h > 0) displaySize = Size(w.toFloat(), h.toFloat())
             }
             "rtc_offer" -> {
                 val sdp = json["sdp"]?.string ?: return

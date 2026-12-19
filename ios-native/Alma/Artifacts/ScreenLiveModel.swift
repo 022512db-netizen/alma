@@ -352,7 +352,25 @@ final class ScreenLiveModel: Identifiable {
     /// A new size is a new target (another display, a window): the mouse
     /// mode's pointer starts again in its middle.
     private(set) var displaySize: CGSize = .zero {
-        didSet { if displaySize != oldValue { centerCursor() } }
+        didSet {
+            guard displaySize != oldValue else { return }
+            // The same target counted at another scale keeps the pointer
+            // where it is; only a new shape starts it again in the middle.
+            if let p = Self.rescaled(cursor, from: oldValue, to: displaySize) {
+                cursor = p
+            } else {
+                centerCursor()
+            }
+        }
+    }
+
+    /// `p` in `old` carried to `new`, when the two are one shape at two
+    /// scales (frames sent smaller than the display); nil for a new shape.
+    nonisolated static func rescaled(_ p: CGPoint, from old: CGSize, to new: CGSize) -> CGPoint? {
+        guard old.width > 0, old.height > 0, new.width > 0, new.height > 0 else { return nil }
+        let a = old.width / old.height, b = new.width / new.height
+        guard abs(a - b) <= 0.02 * max(a, b) else { return nil }
+        return CGPoint(x: p.x * new.width / old.width, y: p.y * new.height / old.height)
     }
     private(set) var displayId: Int?
     /// The Mac can make a display at the phone's shape (its status says so).
@@ -1949,7 +1967,11 @@ final class ScreenLiveModel: Identifiable {
             if unlockAtComputer { unlockAtComputer = false; typeToUnlock = false }
             enqueue(b64, seq: json["seq"]?.double.map { Int($0) })
         case "viewport":
-            if let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0 {
+            // The frames' pixel size: smaller than the display when the
+            // picture is sent at the phone's size (portrait). The status's
+            // size is the one input is aimed in; this only stands in before
+            // it (Discord: Been, the pointer pulled back to the middle).
+            if displaySize == .zero, let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0 {
                 displaySize = CGSize(width: w, height: h)
             }
         case "rtc_offer":
