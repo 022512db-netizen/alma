@@ -45,6 +45,10 @@ const (
 	// roomMaxHolds is how many times one bot's reply may be held for newer
 	// messages before it goes through anyway.
 	roomMaxHolds = 2
+
+	// Why a bot is woken again without triage.
+	rewakeOvertaken = `Newer messages arrived while you were writing, so your draft was not posted. Read them, then say only what is still missing, or "(no output)".`
+	rewakeRepeated  = `Your last reply repeated what was already posted, so it was hidden. Read the newest messages again: in a task done in turns, post only the next step nobody has posted yet; otherwise reply "(no output)".`
 )
 
 var (

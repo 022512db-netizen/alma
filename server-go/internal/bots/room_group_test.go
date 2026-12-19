@@ -581,3 +581,56 @@ func TestRoomRelayCompletesWithoutToolModel(t *testing.T) {
 		}
 	}
 }
+
+// yetone, room "all" on 0.4.2872: Alma said 别, then the designer and the
+// developer each said 别 again. Both were hidden as repeats, nobody was
+// woken, and the relay stopped. A bot whose reply is hidden as a repeat
+// reads the room once more, told why, after the teammates already queued.
+func TestRoomRepeaterReadsAgainSoTheRelayGoesOn(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.mu.Lock()
+	g.host.smallFn = func(_, _ string) string { return `{"actionable": true, "reason": "relay"}` }
+	g.host.mu.Unlock()
+	task := "挨个说出「别逗你爻光姐笑了」每一个字，一人一个字"
+	g.host.human(task)
+	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, task); err != nil {
+		t.Fatal(err)
+	}
+	turns := g.waitTurns(t, 1)
+	if turns[0] != DefaultBotID {
+		t.Fatalf("turns = %v, want Alma first", turns)
+	}
+	g.host.say("a1", DefaultBotID, "alma", "别")
+	g.complete("a1")
+
+	turns = g.waitTurns(t, 2)
+	if turns[1] != g.des.ID {
+		t.Fatalf("turns = %v, want the designer second", turns)
+	}
+	g.host.say("d1", g.des.ID, g.des.Slug, "别")
+	g.complete("d1")
+	waitForCondition(t, time.Second, func() bool {
+		g.host.mu.Lock()
+		defer g.host.mu.Unlock()
+		return g.host.hidden["d1"] != ""
+	})
+
+	// The developer, already woken, goes next; the designer waits behind it.
+	turns = g.waitTurns(t, 3)
+	if turns[2] != g.dev.ID {
+		t.Fatalf("turns = %v, want the developer after the hidden repeat", turns)
+	}
+	g.host.say("v1", g.dev.ID, g.dev.Slug, "逗")
+	g.complete("v1")
+
+	turns = g.waitTurns(t, 4)
+	if turns[3] != g.des.ID {
+		t.Fatalf("turns = %v, want the designer to read the room again", turns)
+	}
+	g.host.mu.Lock()
+	eph := g.host.startedTurns[3].EphemeralContext
+	g.host.mu.Unlock()
+	if !strings.Contains(eph, "repeated what was already posted") {
+		t.Fatalf("designer's second wake does not say why:\n%s", eph)
+	}
+}

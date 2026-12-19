@@ -32,15 +32,20 @@ func TestBotTurnEndsOnItsOwnUserMessage(t *testing.T) {
 		t.Fatalf("room context also on another message:\n%s", s)
 	}
 
-	// Another bot spoke last: its reply is the turn's user message, and the
-	// room context rides on it.
+	// Another bot spoke last: its post stays a message of its own, exactly
+	// as posted, and the room context follows it. Prepended to it, the long
+	// room block buried the newest post (yetone, room "all": a relay's next
+	// bot took "[Alma (@alma)]: 别" for unposted and said 别 again).
 	got, err = TurnMessages(ctx, db, "t", TurnHistoryInput{HostZone: "UTC", Ephemeral: "<bot_room>", PerspectiveBotID: "b-critic", OwnerName: "Owner", TagUserSpeaker: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s = string(jsonx.Marshal(got.Messages))
-	last, _ := got.Messages[len(got.Messages)-1].(*jsonx.Object)
-	if last == nil || last.Val("id") != "a" || last.Val("role") != "user" || !strings.Contains(string(jsonx.Marshal(last)), "<bot_room>") || !strings.Contains(string(jsonx.Marshal(last)), "[Alma (@alma)]: hi") || strings.Contains(s, "bot-turn-cue") {
+	if !strings.HasSuffix(s, `{"id":"bot-turn-cue","role":"user","parts":[{"type":"text","text":"<bot_room>"}]}]`) || strings.Count(s, "<bot_room>") != 1 {
+		t.Fatalf("peer's last reply: room context not trailing:\n%s", s)
+	}
+	peer, _ := got.Messages[len(got.Messages)-2].(*jsonx.Object)
+	if peer == nil || peer.Val("id") != "a" || peer.Val("role") != "user" || !strings.Contains(string(jsonx.Marshal(peer)), `"text":"[Alma (@alma)]: hi"`) {
 		t.Fatalf("peer's last reply:\n%s", s)
 	}
 

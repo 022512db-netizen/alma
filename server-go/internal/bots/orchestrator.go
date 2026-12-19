@@ -150,7 +150,7 @@ type floorState struct {
 	turnMark   string            // newest room message when the current turn started
 	holds      map[string]int    // replies held for newer messages, per bot
 	seen       map[string]string // newest room message each bot has looked at
-	rewake     map[string]bool   // held bots that re-read without triage
+	rewake     map[string]string // held bots that re-read without triage, with why
 	preempting bool              // a human message stopped the speaking bot
 }
 
@@ -1106,9 +1106,9 @@ func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, dat
 			fl.holds[spokeBotID]++
 			fl.queue = append([]string{spokeBotID}, removeStr(fl.queue, spokeBotID)...)
 			if fl.rewake == nil {
-				fl.rewake = map[string]bool{}
+				fl.rewake = map[string]string{}
 			}
-			fl.rewake[spokeBotID] = true
+			fl.rewake[spokeBotID] = rewakeOvertaken
 		}
 		o.mu.Unlock()
 		if held {
@@ -1127,6 +1127,22 @@ func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, dat
 	}
 	if dup != "" {
 		host.HideMessage(ctx, msgID, dup)
+		// The repeater reads the room once more: in a relay it took a step a
+		// teammate had just posted, and with nobody else woken the chain
+		// stopped there (yetone, room "all": 别, 别, 别, then silence).
+		o.mu.Lock()
+		if fl.holds == nil {
+			fl.holds = map[string]int{}
+		}
+		if spokeBotID != "" && fl.holds[spokeBotID] < roomMaxHolds {
+			fl.holds[spokeBotID]++
+			fl.queue = append(removeStr(fl.queue, spokeBotID), spokeBotID)
+			if fl.rewake == nil {
+				fl.rewake = map[string]string{}
+			}
+			fl.rewake[spokeBotID] = rewakeRepeated
+		}
+		o.mu.Unlock()
 		o.pump(ctx, threadID)
 		return
 	}
@@ -1325,8 +1341,8 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 				fl.seen[bot.ID] = mark
 			}
 			o.mu.Unlock()
-			if again {
-				note = "Newer messages arrived while you were writing, so your draft was not posted. Read them, then say only what is still missing, or \"(no output)\"."
+			if again != "" {
+				note = again
 			} else {
 				wake, n := o.roomGate(ctx, host, room, bot, roomLog, seenMark, o.botTurnModel(ctx, host, bot, threadID))
 				if !wake {

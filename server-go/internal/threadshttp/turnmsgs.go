@@ -136,14 +136,18 @@ func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHisto
 		msgs = projectBotPerspective(msgs, rowMeta, in.PerspectiveBotID, in.OwnerName, in.TagUserSpeaker)
 	}
 	if in.Ephemeral != "" {
-		if in.PerspectiveBotID != "" && !endsOnUser(msgs) {
-			// A bot's turn in a room where it spoke last (or nobody has since
-			// the user): its own reply ends the history, and a model in
-			// thinking mode takes a request ending on an assistant message as
-			// one to continue — DeepSeek refuses it with "The reasoning_text in
-			// the thinking mode must be passed back" (Discord: wembyfmvp). The
-			// room's context becomes the turn's own trailing user message
-			// instead of riding on the first message of the thread.
+		if in.PerspectiveBotID != "" {
+			// A bot's room turn: the room's context is the turn's own trailing
+			// user message, after the newest posts.
+			//   - Where the bot spoke last, its own reply would end the
+			//     history, and a model in thinking mode takes a request ending
+			//     on an assistant message as one to continue — DeepSeek refuses
+			//     it with "The reasoning_text in the thinking mode must be
+			//     passed back" (Discord: wembyfmvp).
+			//   - Prepended to the last message, the long room block buried a
+			//     teammate's newest post at its tail: in a relay the next bot
+			//     read "[Alma (@alma)]: 别" as unposted and said 别 again
+			//     (yetone, room "all").
 			msgs = append(msgs, BotTurnCue(in.Ephemeral))
 		} else if msgs, err = prependEphemeral(msgs, in.Ephemeral); err != nil {
 			return nil, err
