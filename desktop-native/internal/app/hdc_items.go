@@ -1709,6 +1709,19 @@ func hdcIsStepsGroup(g []herdr.ChatItem) bool {
 	return len(g) > 1 || hdcIsStep(g[0])
 }
 
+// hdcSupersededNotices is herdr.SupersededNotices of a pane's loaded items,
+// worked out again only when they change.
+func hdcSupersededNotices(ps *hdcPaneSt, all []herdr.ChatItem) map[string]bool {
+	if len(all) == 0 {
+		return nil
+	}
+	key := strconv.Itoa(len(all)) + "|" + all[0].ID + "|" + all[len(all)-1].ID
+	if ps.supersededKey != key {
+		ps.superseded, ps.supersededKey = herdr.SupersededNotices(all), key
+	}
+	return ps.superseded
+}
+
 // hdcStepGroups folds every contiguous run of thinking and step tool calls
 // between messages into one group (mirroring Alma Chat's ActivitySegment),
 // so a multi-step agent turn collapses into one readable summary line instead

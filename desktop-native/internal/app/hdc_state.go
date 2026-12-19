@@ -69,6 +69,11 @@ type hdcEffect struct {
 
 type hdcPaneSt struct {
 	key string
+	// superseded is hdcSupersededNotices' last answer, for the items
+	// supersededKey names.
+	superseded    map[string]bool
+	supersededKey string
+
 	sel *hdcSel
 	// readOnly is true for an archived chat's read-only history preview
 	// (hdc_archive_preview.go): tools stay collapsed by default, mutating

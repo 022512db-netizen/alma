@@ -1093,7 +1093,9 @@ private struct AgentChatView: View {
             // Recaps join only what is drawn (AgentRecap.swift): the turn,
             // its footers and the rail above read the items alone.
             let placed = AgentRecaps.placed(recaps, among: items)
-            var olderGroups = AgentChatGroup.grouping(AgentRecaps.merged(items[..<split], placed: placed))
+            // A subagent looked in on again is drawn once, at its newest notice.
+            let superseded = BackgroundEvent.superseded(items)
+            var olderGroups = AgentChatGroup.grouping(AgentRecaps.merged(items[..<split], placed: placed), hiding: superseded)
             // A run at the end of the older part ends at the agent's words
             // that open the live part.
             if let i = olderGroups.indices.last, olderGroups[i].items.first?.isStepOrThinking == true,
@@ -1102,7 +1104,8 @@ private struct AgentChatView: View {
             }
             let liveGroups = AgentChatGroup.grouping(
                 AgentRecaps.merged(items[split...], placed: placed),
-                precedingTime: split > 0 ? items[split - 1].time : nil
+                precedingTime: split > 0 ? items[split - 1].time : nil,
+                hiding: superseded
             )
             // Unchanged, the ones handed down before: rows read them from
             // the environment, and a new value drew them all again.

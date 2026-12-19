@@ -131,7 +131,11 @@ class AgentChatGroup(
             var prevTime: java.time.Instant? = null
             // The run waiting for the item after it, which may end it.
             var openRun: Int? = null
-            for (item in items) {
+            // A subagent looked in on again is drawn once, at its newest notice.
+            val list = items as? List<HerdrChatItem> ?: items.toList()
+            val superseded = BackgroundEvent.superseded(list)
+            for (item in list) {
+                if (item.id in superseded) continue
                 val last = out.lastOrNull()
                 if (item.isStepOrThinking && last != null && last[0].isStepOrThinking) {
                     last.add(item)
@@ -1047,7 +1051,36 @@ internal class BackgroundEvent(
         Source.Task -> "gearshape.2"
     }
 
+    /** The job is still going and the agent is waiting on it:
+     *  `Agent "x" is waiting on its own background work`. */
+    val waiting: Boolean get() = outcome == Outcome.Ended && detail != null && waitingWord.containsMatchIn(detail)
+
     companion object {
+        private val waitingWord = Regex("\\bwaiting\\b", RegexOption.IGNORE_CASE)
+
+        /** The ids of the waiting notices a later notice of the same job
+         *  makes stale. Claude Code writes one each time it looks in on a job
+         *  that is still going, so one subagent stood in the chat as a card
+         *  per look, all saying the same. Only the newest word on a job is
+         *  drawn; its finish or failure is never hidden. iOS's
+         *  BackgroundEvent.superseded, the desktop's SupersededNotices. */
+        fun superseded(items: List<HerdrChatItem>): Set<String> {
+            var seen: HashSet<String>? = null
+            var out: HashSet<String>? = null
+            for (i in items.indices.reversed()) {
+                val item = items[i]
+                if (item.kind != HerdrChatItem.Kind.Notice) continue
+                val event = parse((item.text ?: "").trim()) ?: continue
+                val key = "${event.source}\u0000${event.title}"
+                if (seen?.contains(key) == true) {
+                    if (event.waiting) (out ?: HashSet<String>().also { out = it }).add(item.id)
+                } else {
+                    (seen ?: HashSet<String>().also { seen = it }).add(key)
+                }
+            }
+            return out ?: emptySet()
+        }
+
         private val pattern = Regex("^(Background command|Monitor|Agent|Subagent|Workflow|Task|Background task)\\s+\"([\\s\\S]+)\"\\s+([^\"]+)$")
         private val exit = Regex("exit code (-?\\d+)")
 

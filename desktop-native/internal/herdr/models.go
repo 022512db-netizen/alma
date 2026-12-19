@@ -534,6 +534,41 @@ func ParseNoticeEvent(text string) *NoticeEvent {
 	return ev
 }
 
+// SupersededNotices is the ids of the waiting notices a later notice of the
+// same job makes stale. Claude Code writes `Agent "x" is waiting on its own
+// background work` each time it looks in on a job that is still going, so
+// one subagent stood in the chat as a card per look, all saying the same.
+// Only the newest word on a job is drawn; its finish or failure is never
+// hidden. nil when nothing is.
+func SupersededNotices(items []ChatItem) map[string]bool {
+	var seen, out map[string]bool
+	for i := len(items) - 1; i >= 0; i-- {
+		it := &items[i]
+		if it.Kind != KindNotice {
+			continue
+		}
+		ev := ParseNoticeEvent(strings.TrimSpace(it.Text))
+		if ev == nil {
+			continue
+		}
+		key := ev.Subject + "\x00" + ev.Name
+		if seen[key] {
+			if ev.State == "waiting" {
+				if out == nil {
+					out = map[string]bool{}
+				}
+				out[it.ID] = true
+			}
+			continue
+		}
+		if seen == nil {
+			seen = map[string]bool{}
+		}
+		seen[key] = true
+	}
+	return out
+}
+
 // reUploadImage is a picture the composer attached: the path it was
 // uploaded to, under herdr/uploads, bare or in quotes (a path with a space,
 // as the Mac's "Application Support" has).

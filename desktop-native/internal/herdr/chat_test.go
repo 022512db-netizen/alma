@@ -209,3 +209,30 @@ func TestAgentMentions(t *testing.T) {
 	eq(MentionText("@", "tools:tester"), "@agent-tools:tester")
 	eq(MentionText("$", "deploy"), "$deploy")
 }
+
+func TestSupersededNotices(t *testing.T) {
+	n := func(id, text string) ChatItem { return ChatItem{ID: id, Kind: KindNotice, Text: text} }
+	items := []ChatItem{
+		n("w1", `Agent "chunk 1" is waiting on its own background work`),
+		{ID: "a1", Kind: KindAssistant, Text: "Still waiting."},
+		n("w2", `Agent "chunk 1" is waiting on its own background work`),
+		n("o1", `Agent "chunk 2" is waiting on its own background work`),
+		n("w3", `Agent "chunk 1" is waiting on its own background work`),
+		n("c1", `Background command "chunk 1" completed (exit code 0)`),
+		n("d1", `Agent "chunk 3" finished`),
+		n("d2", `Agent "chunk 3" finished`),
+	}
+	got := SupersededNotices(items)
+	want := map[string]bool{"w1": true, "w2": true}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for id := range want {
+		if !got[id] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	if SupersededNotices(items[:1]) != nil {
+		t.Fatal("a lone notice is hidden")
+	}
+}

@@ -169,6 +169,16 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	hasOlder := st.HasOlder || wStart > 0
 	wStart = a.hdcWarm(c, ps, all, wStart, wEnd)
 	items = items[wStart:wEnd]
+	// A subagent looked in on again is drawn once, at its newest notice.
+	if hide := hdcSupersededNotices(ps, all); hide != nil {
+		kept := make([]herdr.ChatItem, 0, len(items))
+		for _, it := range items {
+			if !hide[it.ID] {
+				kept = append(kept, it)
+			}
+		}
+		items = kept
+	}
 	groups := hdcStepGroups(items)
 	spans := hdcStepsSpans(all, wStart, wEnd) // hdc_stepspan.go
 	lastKnown := -1

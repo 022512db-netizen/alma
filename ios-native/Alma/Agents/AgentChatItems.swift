@@ -51,12 +51,13 @@ struct AgentChatGroup: Identifiable, Equatable {
     /// Merge contiguous thinking and tool items between messages into one
     /// collapsed work unit so long multi-step turns fold into a single
     /// human-readable summary instead of stacked "Thought · 1 other step" rows.
-    static func grouping(_ items: some Sequence<HerdrChatItem>, precedingTime: Date? = nil) -> [AgentChatGroup] {
+    /// `hiding` is items left out: BackgroundEvent.superseded's.
+    static func grouping(_ items: some Sequence<HerdrChatItem>, precedingTime: Date? = nil, hiding: Set<String> = []) -> [AgentChatGroup] {
         var out: [AgentChatGroup] = []
         var prevTime = precedingTime
         // The run waiting for the item after it, which may end it.
         var openRun: Int?
-        for item in items {
+        for item in items where !hiding.contains(item.id) {
             if item.isStepOrThinking, let last = out.last, last.items.first?.isStepOrThinking == true {
                 out[out.count - 1].items.append(item)
             } else {
@@ -867,6 +868,29 @@ struct BackgroundEvent: Equatable {
     let exitCode: Int?
     /// Custom trailing status when outcome is `.ended` (e.g. `matched 5 lines`).
     let detail: String?
+    /// The job is still going and the agent is waiting on it:
+    /// `Agent "x" is waiting on its own background work`.
+    var waiting: Bool { outcome == .ended && detail?.range(of: #"\bwaiting\b"#, options: [.regularExpression, .caseInsensitive]) != nil }
+
+    /// The ids of the waiting notices a later notice of the same job makes
+    /// stale. Claude Code writes one each time it looks in on a job that is
+    /// still going, so one subagent stood in the chat as a card per look,
+    /// all saying the same. Only the newest word on a job is drawn; its
+    /// finish or failure is never hidden. The desktop's SupersededNotices.
+    static func superseded(_ items: some BidirectionalCollection<HerdrChatItem>) -> Set<String> {
+        var seen: Set<String> = []
+        var out: Set<String> = []
+        for item in items.reversed() where item.kind == .notice {
+            guard let event = BackgroundEvent((item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) else { continue }
+            let key = "\(event.source)\u{0}\(event.title)"
+            if seen.contains(key) {
+                if event.waiting { out.insert(item.id) }
+            } else {
+                seen.insert(key)
+            }
+        }
+        return out
+    }
 
     init?(_ text: String) {
         guard let m = text.firstMatch(of: /^(Background command|Monitor|Agent|Subagent|Workflow|Task|Background task)\s+"([\s\S]+)"\s+([^"]+)$/) else { return nil }

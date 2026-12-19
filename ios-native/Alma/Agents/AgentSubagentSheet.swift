@@ -145,7 +145,7 @@ struct AgentSubagentSheet: View {
         case .failed(let message):
             ContentUnavailableView("Couldn't load the subagent", systemImage: "exclamationmark.triangle", description: Text(message))
         case .ready:
-            let groups = AgentChatGroup.grouping(model.items)
+            let groups = AgentChatGroup.grouping(model.items, hiding: BackgroundEvent.superseded(model.items))
             let held = AgentChatGroup.held(model.items, working: running)
             let liveThoughtID: String? = running && model.items.last?.kind == .thinking ? model.items.last?.id : nil
             let subagentSig = "\(paneID)|\(tool.id)|\(groups.count)|\(running)"
