@@ -53,6 +53,17 @@ describe('emailChannelManager with the Go server (B15)', () => {
         await expect(emailChannelManager.checkNow('acc')).rejects.toThrow('Command failed');
         expect(mocks.imapConstructed).not.toHaveBeenCalled();
     });
+
+    it('unread and folders are Go’s too (Discord: tangcuyu)', async () => {
+        post.mockResolvedValueOnce({ folder: 'Work', unread: 7, ingested: 5 });
+        await expect(emailChannelManager.unread('acc', 'Work', 5)).resolves.toEqual({ folder: 'Work', unread: 7, ingested: 5 });
+        expect(post).toHaveBeenCalledWith({ op: 'unread', accountId: 'acc', folder: 'Work', limit: 5 });
+        post.mockResolvedValueOnce({ folders: [{ path: 'INBOX', messages: 9, unseen: 2 }] });
+        await expect(emailChannelManager.folders('acc')).resolves.toEqual([{ path: 'INBOX', messages: 9, unseen: 2 }]);
+        post.mockResolvedValueOnce({ error: 'open folder "Nope": NO' });
+        await expect(emailChannelManager.unread('acc', 'Nope')).rejects.toThrow('Nope');
+        expect(mocks.imapConstructed).not.toHaveBeenCalled();
+    });
 });
 
 describe('parseMailForGo', () => {

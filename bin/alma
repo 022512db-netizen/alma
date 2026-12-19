@@ -985,6 +985,8 @@ Usage:
   alma mail send <id>                  Send the stored draft (user only — the model drafts, you confirm)
   alma mail dismiss|done|reopen <id>   Move an inbox item between states
   alma mail check <account-id>         Fetch new mail now
+  alma mail folders <account-id>       Folders with message and unread counts
+  alma mail unread <account-id> [--folder F] [--limit 50]   Pull mail already waiting unread (newest first; nothing is marked read)
   alma ref context [--thread <id>]     Show the <referenced_objects> block the model receives for a thread
   alma ref token <uri> [label]         Print the inline mention token @[label](uri)
 
@@ -6477,7 +6479,37 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma mail <accounts|list|show|draft|dismiss|done|reopen|send|check> [--json]');
+        if (subcmd === 'folders') {
+            const accountId = args[2];
+            if (!accountId) {
+                console.error('Usage: alma mail folders <account-id>');
+                process.exit(1);
+            }
+            const folders = await api('GET', `/api/email/accounts/${accountId}/folders`);
+            if (wantsJson) {
+                console.log(JSON.stringify(folders, null, 2));
+                return;
+            }
+            for (const f of folders) console.log(`${f.path}  messages:${f.messages ?? '?'}  unread:${f.unseen ?? '?'}`);
+            return;
+        }
+
+        if (subcmd === 'unread') {
+            const accountId = args[2];
+            if (!accountId) {
+                console.error('Usage: alma mail unread <account-id> [--folder F] [--limit 50]');
+                process.exit(1);
+            }
+            const r = await api('POST', `/api/email/accounts/${accountId}/unread`, { folder: flagValue('--folder') || 'INBOX', limit: Number(flagValue('--limit')) || 0 });
+            if (wantsJson) {
+                console.log(JSON.stringify(r, null, 2));
+                return;
+            }
+            console.log(`✅ ${r.folder}: ${r.unread} unread, ${r.ingested} new item(s) in the inbox (alma mail list).`);
+            return;
+        }
+
+        console.error('Usage: alma mail <accounts|list|show|draft|dismiss|done|reopen|send|check|folders|unread> [--json]');
         process.exit(1);
     }
 

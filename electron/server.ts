@@ -44617,9 +44617,11 @@ ${result.logs}
     }
 
     /** New mail goes to the main conversation for triage (Settings → Personal agent → Route email). */
-    private routeInboxItemToPersonal(data: { id?: string } | undefined): void {
+    private routeInboxItemToPersonal(data: { id?: string; backfill?: boolean } | undefined): void {
         const agent = this.personalAgent;
-        if (!agent || !data?.id) return;
+        // Backfilled mail (`alma mail unread`) was asked for by whoever is
+        // already working on it, so it is not news for triage.
+        if (!agent || !data?.id || data.backfill) return;
         const s = agent.settings();
         if (!s.routing.email || !agent.mainThreadId()) return;
         const item = databaseService.getInboxItemById(data.id);

@@ -175,6 +175,25 @@ export function registerEmailRoutes(app: Application, broadcast: (type: string, 
         }
     });
 
+    // Mail already waiting unread (INBOX or another folder), pulled on request.
+    app.post('/api/email/accounts/:id/unread', async (req: Request, res: Response) => {
+        try {
+            const folder = typeof req.body?.folder === 'string' && req.body.folder.trim() ? req.body.folder.trim() : 'INBOX';
+            const limit = Number(req.body?.limit) || 0;
+            res.json(await emailChannelManager.unread(req.params.id, folder, limit));
+        } catch (err) {
+            res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
+    app.get('/api/email/accounts/:id/folders', async (req: Request, res: Response) => {
+        try {
+            res.json(await emailChannelManager.folders(req.params.id));
+        } catch (err) {
+            res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
+
     // ---- Inbox items ----
     app.get('/api/email/inbox', (req: Request, res: Response) => {
         const status = req.query.status as 'pending' | 'dismissed' | 'done' | undefined;

@@ -129,6 +129,12 @@ send**: drafts wait in Settings → Channels → Email for the user's confirm
 (`alma mail send` refuses in a tool shell). Uncertain or sensitive mail: leave
 it pending and say why.
 
+Only INBOX mail that arrives after the account was connected flows in on its
+own. To work through mail already sitting unread, or in another folder:
+`alma mail folders <account-id>` lists folders with unread counts, and
+`alma mail unread <account-id> [--folder F] [--limit 50]` pulls the newest
+unread into the inbox (read-only: nothing is marked read on the server).
+
 ## 倒后镜 (Rearview)
 
 The local ledger of SYSTEM WAYPOINTS each run passed through — closed

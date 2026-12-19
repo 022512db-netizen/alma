@@ -42,6 +42,20 @@ const RECONNECT_MAX_MS = 5 * 60_000;
 const SAFETY_POLL_MS = 5 * 60_000;
 const MAX_BODY_CHARS = 200_000;
 const SNIPPET_CHARS = 300;
+const DEFAULT_UNREAD = 50;
+const MAX_UNREAD = 500;
+
+export interface UnreadResult {
+    folder: string;
+    unread: number; // unread messages in the folder
+    ingested: number; // new inbox items from them
+}
+
+export interface MailFolder {
+    path: string;
+    messages?: number;
+    unseen?: number;
+}
 
 function addressList(a: AddressObject | AddressObject[] | undefined): string[] {
     if (!a) return [];
@@ -218,8 +232,71 @@ class EmailAccountRunner {
         return ingested;
     }
 
+    private connect(account: EmailAccount): ImapFlow {
+        return new ImapFlow({
+            host: account.imapHost,
+            port: account.imapPort,
+            secure: account.imapSecure,
+            auth: { user: account.username, pass: account.password },
+            logger: false,
+        });
+    }
+
+    /**
+     * Mail already waiting unread in a folder (INBOX by default), pulled on
+     * request (`alma mail unread`): the runner itself follows only INBOX, and
+     * only mail that arrives after the account was connected (Discord:
+     * tangcuyu). Read-only, never marks anything seen; the newest `limit`.
+     * Backfilled items are not routed to the main conversation as new mail.
+     */
+    async unread(folder = 'INBOX', limit = DEFAULT_UNREAD): Promise<UnreadResult> {
+        const account = this.account();
+        const res: UnreadResult = { folder, unread: 0, ingested: 0 };
+        if (!account) return res;
+        const n = Math.min(limit > 0 ? limit : DEFAULT_UNREAD, MAX_UNREAD);
+        const client = this.connect(account);
+        try {
+            await client.connect();
+            try {
+                await client.mailboxOpen(folder, { readOnly: true });
+            } catch (err) {
+                throw new Error(`open folder "${folder}": ${err instanceof Error ? err.message : String(err)} (alma mail folders lists them)`);
+            }
+            const found = (await client.search({ seen: false }, { uid: true })) || [];
+            const uids = [...found].sort((a, b) => a - b);
+            res.unread = uids.length;
+            const take = uids.slice(-n);
+            if (take.length === 0) return res;
+            const inbox = folder.toUpperCase() === 'INBOX';
+            for await (const msg of client.fetch(take.join(','), { uid: true, source: true }, { uid: true })) {
+                if (!msg.source) continue;
+                const dir = inbox ? undefined : `${folder.replace(/[/\\.:]/g, '_')}-${msg.uid}`;
+                if (await this.storeMessage(account, msg.uid, msg.source, { dir, backfill: true })) res.ingested++;
+            }
+            return res;
+        } finally {
+            client.logout().catch(() => client.close());
+        }
+    }
+
+    /** The account's selectable mailboxes with their message and unread counts. */
+    async folders(): Promise<MailFolder[]> {
+        const account = this.account();
+        if (!account) return [];
+        const client = this.connect(account);
+        try {
+            await client.connect();
+            const list = await client.list({ statusQuery: { messages: true, unseen: true } });
+            return list
+                .filter(f => !f.flags?.has('\\Noselect') && !f.flags?.has('\\NonExistent'))
+                .map(f => ({ path: f.path, messages: f.status?.messages, unseen: f.status?.unseen }));
+        } finally {
+            client.logout().catch(() => client.close());
+        }
+    }
+
     /** Returns the new inbox item, or null when this message was already ingested. */
-    private async storeMessage(account: EmailAccount, uid: number, source: Buffer): Promise<InboxItem | null> {
+    private async storeMessage(account: EmailAccount, uid: number, source: Buffer, opt: { dir?: string; backfill?: boolean } = {}): Promise<InboxItem | null> {
         const parsed = await simpleParser(source);
         const messageId = parsed.messageId ?? `uid-${uid}@${account.imapHost}`;
         if (databaseService.hasInboxItemByMessageId(account.id, messageId)) return null;
@@ -227,7 +304,7 @@ class EmailAccountRunner {
         // Attachments to disk: userData/email-attachments/<account>/<uid>/
         const attachments: InboxAttachment[] = [];
         if (parsed.attachments?.length) {
-            const dir = path.join(app.getPath('userData'), 'email-attachments', account.id, String(uid));
+            const dir = path.join(app.getPath('userData'), 'email-attachments', account.id, opt.dir || String(uid));
             await fs.promises.mkdir(dir, { recursive: true });
             for (const [i, att] of parsed.attachments.entries()) {
                 const safeName = (att.filename || `attachment-${i + 1}`).replace(/[/\\]/g, '_');
@@ -265,6 +342,7 @@ class EmailAccountRunner {
             subject: item.subject,
             from: item.fromAddr,
             attachmentCount: attachments.length,
+            ...(opt.backfill ? { backfill: true } : {}),
         });
         return item;
     }
@@ -346,7 +424,9 @@ export function notifyNewMail(_account: Pick<EmailAccount, 'name'>, _mails: NewM
 }
 
 /** POST an op to the Go server's email bridge (`/__alma_go/email-node`). */
-export type GoEmailPost = (body: { op: 'sync' } | { op: 'check'; accountId: string }) => Promise<any>;
+export type GoEmailPost = (
+    body: { op: 'sync' } | { op: 'check'; accountId: string } | { op: 'unread'; accountId: string; folder: string; limit: number } | { op: 'folders'; accountId: string }
+) => Promise<any>;
 
 class EmailChannelManager {
     private runners = new Map<string, EmailAccountRunner>();
@@ -414,6 +494,24 @@ class EmailChannelManager {
         // Disabled account: still allow a manual one-off check.
         const temp = new EmailAccountRunner(accountId, (type, data) => this.broadcast(type, data));
         return temp.checkNow();
+    }
+
+    async unread(accountId: string, folder = 'INBOX', limit = DEFAULT_UNREAD): Promise<UnreadResult> {
+        if (this.goPost) {
+            const res = await this.goPost({ op: 'unread', accountId, folder, limit });
+            if (res && typeof res.error === 'string') throw new Error(res.error);
+            return { folder: String(res?.folder ?? folder), unread: Number(res?.unread ?? 0), ingested: Number(res?.ingested ?? 0) };
+        }
+        return new EmailAccountRunner(accountId, (type, data) => this.broadcast(type, data)).unread(folder, limit);
+    }
+
+    async folders(accountId: string): Promise<MailFolder[]> {
+        if (this.goPost) {
+            const res = await this.goPost({ op: 'folders', accountId });
+            if (res && typeof res.error === 'string') throw new Error(res.error);
+            return Array.isArray(res?.folders) ? res.folders : [];
+        }
+        return new EmailAccountRunner(accountId, (type, data) => this.broadcast(type, data)).folders();
     }
 
     stopAll(): void {

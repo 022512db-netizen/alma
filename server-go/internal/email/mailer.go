@@ -204,7 +204,7 @@ func (m *Manager) ingest(ctx context.Context, id string, ic *imapConn, uidValidi
 		if source == nil {
 			return nil
 		}
-		mail, err := m.store(ctx, acct, uid, source)
+		mail, err := m.store(ctx, acct, uid, source, storeOpt{})
 		if errors.Is(err, errNodeUnreachable) {
 			log.Printf("[email] uid %d for %s: %v; retried on the next check", uid, acct.Name, err)
 			maxSeen = uid - 1
@@ -368,7 +368,15 @@ func strList(v []string) []any {
 
 // store is EmailAccountRunner.storeMessage: the new-mail entry of the
 // batch ({from, subject}), or nil when the message is already in.
-func (m *Manager) store(ctx context.Context, acct *account, uid uint32, raw []byte) (*jsonx.Object, error) {
+// storeOpt is how a message came in: dir names its attachment folder (the
+// UID when empty: INBOX's own mail), backfill marks mail the user asked for
+// (`alma mail unread`) rather than mail that just arrived.
+type storeOpt struct {
+	dir      string
+	backfill bool
+}
+
+func (m *Manager) store(ctx context.Context, acct *account, uid uint32, raw []byte, opt storeOpt) (*jsonx.Object, error) {
 	pm, ok := parseMail(raw)
 	if !ok {
 		var err error
@@ -401,7 +409,11 @@ func (m *Manager) store(ctx context.Context, acct *account, uid uint32, raw []by
 	// Attachments to disk: userData/email-attachments/<account>/<uid>/
 	atts := []any{}
 	if len(pm.Attachments) > 0 {
-		dir := filepath.Join(m.DataDir, "email-attachments", acct.ID, strconv.FormatUint(uint64(uid), 10))
+		key := opt.dir
+		if key == "" {
+			key = strconv.FormatUint(uint64(uid), 10)
+		}
+		dir := filepath.Join(m.DataDir, "email-attachments", acct.ID, key)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
@@ -479,6 +491,9 @@ func (m *Manager) store(ctx context.Context, acct *account, uid uint32, raw []by
 	ev.Set("subject", subject)
 	ev.Set("from", from)
 	ev.Set("attachmentCount", int64(len(atts)))
+	if opt.backfill {
+		ev.Set("backfill", true)
+	}
 	m.broadcast(ctx, "inbox_item_new", ev)
 	mail := jsonx.NewObject()
 	mail.Set("from", from)
@@ -811,11 +826,14 @@ func (m *Manager) StopAll() {
 
 // ServeNode answers Node's emailChannelManager (NodeBridgePath): {op:
 // 'sync'} reconciles the runners, {op: 'check', accountId} is checkNow and
-// answers {ingested} or {error}.
+// answers {ingested} or {error}; {op: 'unread', accountId, folder, limit} and
+// {op: 'folders', accountId} are Unread and Folders.
 func (m *Manager) ServeNode(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Op        string `json:"op"`
 		AccountID string `json:"accountId"`
+		Folder    string `json:"folder"`
+		Limit     int    `json:"limit"`
 	}
 	out := jsonx.NewObject()
 	status := http.StatusOK
@@ -836,6 +854,26 @@ func (m *Manager) ServeNode(w http.ResponseWriter, r *http.Request) {
 				out.Set("error", err.Error())
 			} else {
 				out.Set("ingested", int64(n))
+			}
+		case "unread":
+			res, err := m.Unread(ctx, in.AccountID, in.Folder, in.Limit)
+			if err != nil {
+				out.Set("error", err.Error())
+			} else {
+				out.Set("folder", res.Folder)
+				out.Set("unread", int64(res.Unread))
+				out.Set("ingested", int64(res.Ingested))
+			}
+		case "folders":
+			fs, err := m.Folders(ctx, in.AccountID)
+			if err != nil {
+				out.Set("error", err.Error())
+			} else {
+				list := make([]any, 0, len(fs))
+				for _, f := range fs {
+					list = append(list, f.json())
+				}
+				out.Set("folders", list)
 			}
 		default:
 			status = http.StatusBadRequest
