@@ -9,10 +9,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.chat.Workspace
 import me.yetone.alma.networking.AlmaApi
@@ -89,7 +91,16 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
     /** Its computer's connection, while that computer is on screen. */
     override val api: AlmaApi? get() = app.apiFor(pairingId)
 
-    val groups: List<FileChangeGroup> get() = FileChangeGroup.group(writes, workspace?.path)
+    /** Grouped once per change of [writes] or the workspace's path, not on
+     *  every read (the sheet's tab label and each tool row read it). */
+    val groups: List<FileChangeGroup>
+        get() {
+            val w = writes
+            val root = workspace?.path
+            groupsCache?.let { (kw, kr, g) -> if (kw === w && kr == root) return g }
+            return FileChangeGroup.group(w, root).also { groupsCache = Triple(w, root, it) }
+        }
+    private var groupsCache: Triple<List<FileWrite>, String?, List<FileChangeGroup>>? = null
     val hasChanges: Boolean get() = writes.isNotEmpty()
 
     /** Set by a tool row in the chat; ChatView presents the panel and the
@@ -303,8 +314,10 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
                 if (showHidden) sendHiddenPreference()
                 for (m in s.messages) {
                     val text = (m as? SocketMessage.Text)?.text ?: continue
-                    val json = JsonValue.parse(text) ?: continue
-                    handle(json)
+                    // file_tree_sync carries the whole tree: parse and build it
+                    // off the main thread, then only swap it in there.
+                    val event = withContext(Dispatchers.Default) { parse(text) } ?: continue
+                    handle(event)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -344,14 +357,29 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
         return "$size@${modified.toEpochMilli()}"
     }
 
-    private fun handle(json: JsonValue) {
-        when (json["type"]?.string) {
-            "file_tree_sync" -> {
-                files = FileNode.sorted((json["files"]?.array ?: emptyList()).mapNotNull { FileNode.from(it) })
+    private sealed class SocketEvent {
+        class Tree(val files: List<FileNode>) : SocketEvent()
+        class Changed(val path: String) : SocketEvent()
+    }
+
+    private fun parse(text: String): SocketEvent? {
+        val json = JsonValue.parse(text) ?: return null
+        return when (json["type"]?.string) {
+            "file_tree_sync" -> SocketEvent.Tree(FileNode.sorted((json["files"]?.array ?: emptyList()).mapNotNull { FileNode.from(it) }))
+            "file_change" -> json["path"]?.string?.let(FileNode::slashed)?.let { SocketEvent.Changed(it) }
+            else -> null
+        }
+    }
+
+    private fun handle(event: SocketEvent) {
+        when (event) {
+            is SocketEvent.Tree -> {
+                files = event.files
                 filesLoaded = true
                 filesError = null
             }
-            "file_change" -> json["path"]?.string?.let(FileNode::slashed)?.let { p ->
+            is SocketEvent.Changed -> {
+                val p = event.path
                 fileVersions = fileVersions + (p to ((fileVersions[p] ?: 0) + 1))
             }
         }

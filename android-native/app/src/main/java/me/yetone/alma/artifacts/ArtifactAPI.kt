@@ -7,6 +7,8 @@ import me.yetone.alma.chat.Workspace
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.ApiError
 import me.yetone.alma.support.JsonValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** `.urlPathAllowed` minus `/?#%`: unreserved plus the path sub-delims. */
 private const val PATH_ALLOWED = "-._~!$&'()*+,;=:@"
@@ -32,8 +34,12 @@ suspend fun AlmaApi.workspaceFiles(id: String, showHidden: Boolean): List<FileNo
     val r = check(backend.get("/api/workspaces/$id/files?showHiddenFiles=$showHidden"))
     // A body that is not {files: [...]} is a failure, not an empty project:
     // reading it as [] showed "Empty folder" for a tree that never arrived.
-    val list = r.json?.get("files")?.array ?: throw ApiError(r.status, "Bad file list payload (${r.body.size} bytes)")
-    return FileNode.sorted(list.mapNotNull { FileNode.from(it) })
+    // Parsed and sorted off the main thread: a project's whole tree is
+    // megabytes of JSON, and doing it on main froze the Files button.
+    return withContext(Dispatchers.Default) {
+        val list = r.json?.get("files")?.array ?: throw ApiError(r.status, "Bad file list payload (${r.body.size} bytes)")
+        FileNode.sorted(list.mapNotNull { FileNode.from(it) })
+    }
 }
 
 suspend fun AlmaApi.fileContent(workspaceId: String, path: String, maxBytes: Int = 400_000): FileContent {
@@ -65,7 +71,12 @@ suspend fun AlmaApi.anyFileContent(workspaceId: String?, path: String): FileCont
 
 suspend fun AlmaApi.threadFileWrites(threadId: String): List<FileWrite> {
     val r = check(backend.get("/api/threads/$threadId/file-writes"))
-    return (r.json?.get("fileWrites")?.array ?: emptyList()).withIndex().mapNotNull { (i, j) -> FileWrite.from(j, i) }
+    // Whole-file contents and their line diffs, worked out off the main
+    // thread so the Changes count doesn't diff every write during a frame.
+    return withContext(Dispatchers.Default) {
+        (r.json?.get("fileWrites")?.array ?: emptyList()).withIndex().mapNotNull { (i, j) -> FileWrite.from(j, i) }
+            .onEach { it.counts }
+    }
 }
 
 suspend fun AlmaApi.threadDiffStats(threadId: String): DiffStats {
