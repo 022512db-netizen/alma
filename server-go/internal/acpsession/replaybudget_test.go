@@ -42,7 +42,7 @@ func TestReplayFits(t *testing.T) {
 	if r.Changed || r.OmittedMessages != 0 || &r.Messages[0] != &ms[0] {
 		t.Fatalf("%+v", r)
 	}
-	if ReplayBudgetTokens(0) != 100_000 || ReplayBudgetTokens(1_000_000) != 500_000 {
+	if ReplayBudgetTokens(0) != 50_000 || ReplayBudgetTokens(1_000_000) != 250_000 {
 		t.Fatal("budget")
 	}
 }

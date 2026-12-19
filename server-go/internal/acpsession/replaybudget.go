@@ -21,7 +21,12 @@ import (
 // (Discord: watsonldac, tovelo).
 
 const (
-	ReplayWindowShare   = 0.5
+	// ReplayWindowShare is ACP_REPLAY_WINDOW_SHARE: a quarter, so the first
+	// turn of a fresh session has room for its own tools. The replay is one
+	// prompt, so that whole turn is one group to Claude Code, and its
+	// compaction has nothing to cut (too_few_groups) once the turn's tool
+	// output fills the window (Discord: xiaoyumuxi).
+	ReplayWindowShare   = 0.25
 	ReplayDefaultWindow = 200_000
 	ReplayPartCharCap   = 8_000
 	// ReplayAgyPromptBytes is ACP_AGY_PROMPT_BYTES.

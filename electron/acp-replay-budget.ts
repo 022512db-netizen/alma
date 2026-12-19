@@ -30,8 +30,14 @@
 import type { ModelMessage } from 'ai';
 import { estimateTokensFromText } from './token-counter';
 
-/** Share of the model's context window the replayed history may take. */
-export const ACP_REPLAY_WINDOW_SHARE = 0.5;
+/**
+ * Share of the model's context window the replayed history may take. A
+ * quarter, so the first turn of a fresh session has room for its own tools:
+ * the replay is one prompt, so that whole turn is one group to Claude Code,
+ * and its compaction has nothing to cut (`too_few_groups`) once the turn's
+ * tool output fills the window (Discord: xiaoyumuxi).
+ */
+export const ACP_REPLAY_WINDOW_SHARE = 0.25;
 /** Window assumed when the model's is unknown (Claude Code's default). */
 export const ACP_REPLAY_DEFAULT_WINDOW = 200_000;
 /** Characters an older text / tool part keeps once the replay is over budget. */
