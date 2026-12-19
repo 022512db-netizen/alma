@@ -42,6 +42,7 @@ type bpTab struct {
 	view     *mygo.WebView
 	viewEnv  string // the env the view's session belongs to
 	creating bool
+	remote   string // the computer its pages load through (rc_net.go), "" = this one
 	offs     []func()
 	loadSeq  int
 	loaded   string    // the URL last handed to LoadURL
@@ -595,6 +596,7 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 	} else if w.host != "" {
 		remote = w.host // a remote herdr pane's workspace (bpSetHost)
 	}
+	t.remote = remote
 	go func() {
 		if remote != "" {
 			// rc_net.go: a remote chat's pages load through its computer,
@@ -654,6 +656,12 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 func (a *App) bpLoad(t *bpTab, u string) {
 	if t.view == nil {
 		return
+	}
+	if f := rcLoopbackURL(t.remote, u); f != u { // rc_loopback.go: its localhost, not this one's
+		if t.url == u {
+			t.url = f
+		}
+		u = f
 	}
 	t.loaded, t.loading, t.failed = u, true, ""
 	t.loadSeq++
