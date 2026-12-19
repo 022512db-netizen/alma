@@ -42,7 +42,7 @@ struct FilePreviewView: View {
     private var name: String { (path as NSString).lastPathComponent }
     private var isImage: Bool { FileKind.isImage(name) }
     private var isMarkdown: Bool { FileKind.isMarkdown(name) }
-    private var isDocument: Bool { FileKind.isDocument(name) }
+    private var isDocument: Bool { FileKind.isDocument(name) || FileKind.isBinary(name) }
     private var isPage: Bool { FileKind.isPage(name) }
     private var isMedia: Bool { FileKind.isMedia(name) }
     /// Bumped per load so a rewritten page or clip loads again.
@@ -68,6 +68,18 @@ struct FilePreviewView: View {
                     MediaPlayerView(url: document)
                         .id(documentRevision)
                         .ignoresSafeArea(edges: .bottom)
+                } else if !FileKind.isDocument(name) {
+                    // A zip or other bytes: nothing to draw, so the card
+                    // names it and hands it on whole.
+                    ContentUnavailableView {
+                        Label(name, systemImage: "doc.zipper")
+                    } description: {
+                        Text(ByteCountFormatter.string(fromByteCount: Int64((try? document.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0), countStyle: .file))
+                    } actions: {
+                        ShareLink(item: document) { Text("Share") }
+                            .buttonStyle(.bordered)
+                    }
+                    .id(documentRevision)
                 } else if FileKind.isPDF(name) {
                     PDFDocumentView(url: document)
                         .id(documentRevision)
@@ -243,6 +255,18 @@ struct FilePreviewView: View {
                 shareURL = url
             } else {
                 let c = try await ws.fileContent(path)
+                if FileKind.looksBinary(c.content) {
+                    // Bytes under a name we don't know: hand them on whole.
+                    let data = try await ws.fileBytes(path)
+                    let url = try Self.documentCopy(data, name: name)
+                    content = nil
+                    document = url
+                    documentRevision += 1
+                    shareURL = url
+                    error = nil
+                    loading = false
+                    return
+                }
                 content = c
                 if isPage { pageRevision += 1 }
                 shareURL = c.tooLarge || c.truncated ? nil : Self.shareCopy(c.content, name: name)

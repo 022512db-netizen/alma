@@ -147,7 +147,7 @@ fun FilePreviewView(
     /** A page or SVG the agent generated: shown rendered, like the desktop preview. */
     val isHTML = FileKind.isHTML(name)
     val isPage = FileKind.isPage(name)
-    val isDocument = FileKind.isDocument(name)
+    val isDocument = FileKind.isDocument(name) || FileKind.isBinary(name)
 
     suspend fun load(quiet: Boolean = false) {
         val api = ws.api
@@ -175,6 +175,18 @@ fun FilePreviewView(
                 }
                 else -> {
                     val c = api.anyFileContent(wid, path)
+                    if (FileKind.looksBinary(c.content)) {
+                        // Bytes under a name we don't know: hand them on whole.
+                        val data = api.anyFileBytes(wid, path, ws.cacheVersion(path))
+                        val file = withContext(Dispatchers.IO) { tempCopy(context, "documents", name, data) }
+                        content = null
+                        document = file
+                        documentRevision += 1
+                        shareFile = file
+                        error = null
+                        loading = false
+                        return
+                    }
                     content = c
                     shareFile = if (c.tooLarge || c.truncated) null else withContext(Dispatchers.IO) {
                         // No share button rather than a broken one; copy still works.

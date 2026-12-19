@@ -280,6 +280,23 @@ enum class FileKind {
         val documentExtensions = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "pages", "numbers", "rtf")
         fun isDocument(name: String): Boolean = pathExtension(name).lowercase() in documentExtensions
         fun isPDF(name: String): Boolean = pathExtension(name).lowercase() == "pdf"
+
+        /** Archives, packages and other bytes with no text in them: fetched
+         *  whole and handed on (Open / Share) like a document. Read through
+         *  the text endpoint, a zip came back decoded as UTF-8 and the shared
+         *  copy was empty or broken (Discord: jym). */
+        val binaryExtensions = setOf(
+            "zip", "tar", "gz", "tgz", "bz2", "xz", "zst", "7z", "rar", "jar", "war",
+            "apk", "aab", "ipa", "dmg", "pkg", "exe", "msi", "deb", "rpm", "iso", "img",
+            "bin", "dat", "wasm", "so", "dylib", "dll", "o", "a", "class", "pyc",
+            "sqlite", "sqlite3", "db", "parquet", "npy", "npz", "pt", "onnx", "safetensors",
+            "ttf", "otf", "woff", "woff2", "epub", "mp4", "m4v", "mov", "mp3", "m4a", "wav",
+            "aac", "aif", "aiff", "caf", "flac", "ogg", "opus", "webm", "mkv", "avi", "psd", "sketch", "fig",
+        )
+        fun isBinary(name: String): Boolean = pathExtension(name).lowercase() in binaryExtensions
+        /** A file the text endpoint read that is not text: a NUL never
+         *  appears in a text file, and every zip or executable has one. */
+        fun looksBinary(text: String): Boolean = text.indexOf('\u0000') >= 0
     }
 }
 

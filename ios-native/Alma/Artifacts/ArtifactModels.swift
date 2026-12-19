@@ -229,6 +229,22 @@ enum FileKind {
     /// Audio and video the phone plays itself (AVKit).
     static let mediaExtensions: Set<String> = ["mp4", "m4v", "mov", "mp3", "m4a", "wav", "aac", "aif", "aiff", "caf"]
     static func isMedia(_ name: String) -> Bool { mediaExtensions.contains((name as NSString).pathExtension.lowercased()) }
+
+    /// Archives, packages and other bytes with no text in them: fetched whole
+    /// and handed on (QuickLook / Share) like a document. Read through the
+    /// text endpoint, a zip came back decoded as UTF-8 and the shared copy was
+    /// empty or broken (Discord: jym).
+    static let binaryExtensions: Set<String> = [
+        "zip", "tar", "gz", "tgz", "bz2", "xz", "zst", "7z", "rar", "jar", "war",
+        "apk", "aab", "ipa", "dmg", "pkg", "exe", "msi", "deb", "rpm", "iso", "img",
+        "bin", "dat", "wasm", "so", "dylib", "dll", "o", "a", "class", "pyc",
+        "sqlite", "sqlite3", "db", "parquet", "npy", "npz", "pt", "onnx", "safetensors",
+        "ttf", "otf", "woff", "woff2", "epub", "flac", "ogg", "opus", "webm", "mkv", "avi", "psd", "sketch", "fig",
+    ]
+    static func isBinary(_ name: String) -> Bool { binaryExtensions.contains((name as NSString).pathExtension.lowercased()) }
+    /// A file the text endpoint read that is not text: a NUL never appears in
+    /// a text file, and every zip or executable has one.
+    static func looksBinary(_ text: String) -> Bool { text.contains("\u{0}") }
 }
 
 extension ChatThread {

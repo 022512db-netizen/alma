@@ -36,6 +36,11 @@ final class WorkspacePageTests: XCTestCase {
         XCTAssertTrue(FileKind.isPage("index.html"))
         XCTAssertFalse(FileKind.isPage("a.png"))
         XCTAssertTrue(FileKind.isMedia("clip.mov"))
+        // A zip is fetched as bytes, never read as text (Discord: jym).
+        XCTAssertTrue(FileKind.isBinary("output.zip"))
+        XCTAssertFalse(FileKind.isBinary("notes.md"))
+        XCTAssertTrue(FileKind.looksBinary("PK\u{3}\u{4}\u{0}\u{0}"))
+        XCTAssertFalse(FileKind.looksBinary("中文 text\n"))
         XCTAssertEqual(FileKind.of(name: "a.svg", isDirectory: false), .image)
     }
 
