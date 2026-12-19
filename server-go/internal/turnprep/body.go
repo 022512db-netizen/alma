@@ -174,6 +174,7 @@ type BodyInputs struct {
 	Sections map[string]bool
 	// Multi-bot overrides for the prompt section (empty for default Alma).
 	SoulPath          string
+	MemoryDir         string
 	BotIdentityPrompt string
 }
 
@@ -232,6 +233,9 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		}
 		if in.SoulPath != "" {
 			b.Set("soulPath", in.SoulPath)
+		}
+		if in.MemoryDir != "" {
+			b.Set("memoryDir", in.MemoryDir)
 		}
 		if in.BotIdentityPrompt != "" {
 			b.Set("botIdentityPrompt", in.BotIdentityPrompt)

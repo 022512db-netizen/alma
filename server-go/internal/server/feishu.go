@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -45,6 +47,34 @@ func (s *Server) chatSendFeishu(ctx context.Context, req *jsonx.Object, platform
 		return nil, false
 	}
 	return s.FeishuBrain.ChatSend(ctx, platform, req)
+}
+
+// cronSendFeishu is cronops.Ops.Feishu: a routine's result sent to a
+// Feishu/Lark chat by the Go bot (handled false: the bot is Node's).
+func (s *Server) cronSendFeishu(ctx context.Context, platform, chatID, text string) (bool, error) {
+	req := jsonx.NewObject()
+	req.Set("kind", "text")
+	req.Set("chatId", chatID)
+	req.Set("text", text)
+	res, ok := s.chatSendFeishu(ctx, req, platform)
+	if !ok || res == nil {
+		return false, nil
+	}
+	name := "Feishu"
+	if platform == "lark" {
+		name = "Lark"
+	}
+	if jsonx.Truthy(res.Val("inactive")) {
+		return true, fmt.Errorf("%s bot not active (Settings → %s)", name, name)
+	}
+	if jsonx.Truthy(res.Val("failed")) {
+		msg, _ := res.Val("message").(string)
+		if msg == "" {
+			msg = name + " did not take the message"
+		}
+		return true, errors.New(msg)
+	}
+	return true, nil
 }
 
 // feishuFetch is networkFetch for the bot's whisper upload.

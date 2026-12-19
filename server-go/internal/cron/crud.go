@@ -1,9 +1,13 @@
 package cron
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log"
 	"sort"
+	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -73,6 +77,9 @@ func (s *Service) addJob(t *task, opts any) (*jsonx.Object, error) {
 		} else {
 			nextPayload.Set("reasoningEffort", effort)
 		}
+	}
+	if err := s.tagRoutineBot(nextPayload); err != nil {
+		return nil, err
 	}
 	job.Set("payload", nextPayload)
 	job.Set("enabled", get(opts, "enabled") != false)
@@ -392,4 +399,46 @@ func (s *Service) livePhases() *jsonx.Object {
 	}
 	out.Set("phases", ph)
 	return out
+}
+
+// tagRoutineBot settles whose routine a new job is: payload.botId (an id
+// or a slug) becomes the bot's id, and a job with none that was asked for
+// in a bot's chat (payload.threadId, else sourceThreadId) is that bot's.
+// The default Alma agent's jobs carry no botId.
+func (s *Service) tagRoutineBot(payload *jsonx.Object) error {
+	if payload == nil || s.Bot == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	raw := strings.TrimSpace(toStr(get(payload, "botId")))
+	if raw == "undefined" || raw == "null" {
+		raw = ""
+	}
+	if raw == "alma" {
+		payload.Delete("botId")
+		return nil
+	}
+	if raw != "" {
+		b, ok := s.Bot(ctx, raw)
+		if !ok {
+			return fmt.Errorf("Bot %s not found", raw)
+		}
+		payload.Set("botId", b.ID)
+		return nil
+	}
+	if s.ThreadBot == nil {
+		return nil
+	}
+	for _, k := range []string{"threadId", "sourceThreadId"} {
+		tid := strings.TrimSpace(toStr(get(payload, k)))
+		if tid == "" || tid == "undefined" || tid == "null" {
+			continue
+		}
+		if bid := s.ThreadBot(ctx, tid); bid != "" && bid != "alma" {
+			payload.Set("botId", bid)
+		}
+		return nil
+	}
+	return nil
 }

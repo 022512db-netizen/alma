@@ -131,6 +131,24 @@ type searchOpts struct {
 	threadID  string // "" = no filter
 	tags      []string
 	userIDs   []string // options.userIds: these users' memories and the global ones
+	// botScoped keeps to one agent's memories: botID's (metadata.botId),
+	// or with botID "" the default agent's (no botId).
+	botScoped bool
+	botID     string
+}
+
+// memoryBotID is the bot a memory belongs to: metadata.botId, "" for the
+// default Alma agent's.
+func memoryBotID(m *jsonx.Object) string {
+	meta, ok := jsonx.AsObject(m.Val("metadata"))
+	if !ok || meta == nil {
+		return ""
+	}
+	id, _ := meta.Val("botId").(string)
+	if id == "alma" {
+		return ""
+	}
+	return id
 }
 
 // parseSearchOpts reads limit, threshold, threadId and tags the way
@@ -248,7 +266,12 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		}
 		return nil, &errDimMismatch{stored: len(stored) / 4, query: len(vec)}
 	}
-	hits, cacheOK := searchCachedEmbeddings(db, tx, vec, o.threshold, o.limit)
+	fetch := o.limit
+	if o.botScoped && fetch > 0 {
+		// Other agents' memories are dropped below: look further.
+		fetch *= 4
+	}
+	hits, cacheOK := searchCachedEmbeddings(db, tx, vec, o.threshold, fetch)
 	if !cacheOK {
 		rows, err := tx.Query(`
             SELECT
@@ -258,7 +281,7 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
             WHERE score >= ?
             ORDER BY score DESC
             LIMIT ?
-        `, sqlitevec.Blob(vec), o.threshold, o.limit)
+        `, sqlitevec.Blob(vec), o.threshold, fetch)
 		if err != nil {
 			return nil, err
 		}
@@ -303,6 +326,9 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 				continue
 			}
 		}
+		if o.botScoped && memoryBotID(m) != o.botID {
+			continue
+		}
 		if len(o.tags) > 0 {
 			meta, ok := jsonx.AsObject(m.Val("metadata"))
 			if !ok {
@@ -337,6 +363,9 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		}
 		return 0
 	})
+	if o.botScoped && o.limit > 0 && int64(len(results)) > o.limit {
+		results = results[:o.limit]
+	}
 	now := dbrow.Now()
 	for _, m := range results {
 		meta, ok := jsonx.AsObject(m.Val("metadata"))
@@ -388,6 +417,13 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, body []byte, ov
 	opts, ok := parseSearchOpts(in)
 	if !ok {
 		return httpx.ErrDefer
+	}
+	if b, isStr := in.Val("botId").(string); isStr && strings.TrimSpace(b) != "" {
+		// One agent's memories: a bot's own, or "alma" for the default's.
+		opts.botScoped, opts.botID = true, strings.TrimSpace(b)
+		if opts.botID == "alma" {
+			opts.botID = ""
+		}
 	}
 	probe, err := s.Embed(ctx, nil)
 	if err != nil {

@@ -1255,6 +1255,8 @@ Usage:
   alma bot join-group <slug> --platform <team|telegram|discord|feishu|lark|weixin> --target <id> [--name n] [--mode on_mention|active|silent]
   alma bot leave-group <slug> <membershipId|targetId>
   alma bot groups [slug]               List group chat memberships
+  alma bot routines <slug> [--json]    List the bot's own routines (add: alma cron add … --bot <slug>)
+  alma bot memory <slug> [show|search "<q>"|note YYYY-MM-DD|set "<text>"|path]  The bot's own memory
 
   alma room list                       List collaborative multi-bot rooms
   alma room create [title] --bots a,b [--budget usd]   A group chat with these bots (no title: named after them)
@@ -3768,7 +3770,9 @@ Environment:
                 console.error('Usage: alma memory search <query>');
                 process.exit(1);
             }
-            const response = await api('POST', '/api/memories/search', { query });
+            // An agent's turn searches only its own memories: a bot's never
+            // shows the default agent's, and the default agent's never shows a bot's.
+            const response = await api('POST', '/api/memories/search', process.env.ALMA_BOT_ID ? { query, botId: process.env.ALMA_BOT_ID } : { query });
             const results = Array.isArray(response) ? response : response?.results || [];
             if (results.length > 0) {
                 for (const m of results) {
@@ -9653,6 +9657,82 @@ Without --squad: the squad for this folder, or the only one.`;
             }
             return;
         }
+        if (sub === 'routines') {
+            const id = rest.shift() || process.env.ALMA_BOT_ID;
+            if (!id) {
+                console.error('Usage: alma bot routines <id|slug> [--json]');
+                process.exit(1);
+            }
+            const { routines } = await api('GET', `/api/bots/${encodeURIComponent(id)}/routines`);
+            if (hasFlag('--json')) {
+                console.log(JSON.stringify(routines, null, 2));
+                return;
+            }
+            if (!routines.length) {
+                console.log(`No routines for ${id}. Add one: alma cron add <name> <at|every|cron> <schedule> --mode main --prompt "..." --bot ${id}`);
+                return;
+            }
+            for (const j of routines) {
+                const status = j.enabled ? '✅' : '⏸️';
+                const where = j.payload?.deliverTo ? `  → ${j.payload.deliveryPlatform || 'telegram'}:${j.payload.deliverTo}` : '  → DM';
+                const next = j.nextRunAt ? `  next:${formatDate(j.nextRunAt)}` : '';
+                console.log(`${status} ${String(j.id).slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${where}${next}`);
+            }
+            return;
+        }
+        if (sub === 'memory') {
+            // alma bot memory <id|slug> [show | search "<q>" | note <YYYY-MM-DD> | set "<content>" | path]
+            const id = rest.shift() || process.env.ALMA_BOT_ID;
+            const action = rest.shift() || 'show';
+            if (!id) {
+                console.error('Usage: alma bot memory <id|slug> [show | search "<query>" | note <YYYY-MM-DD> | set "<content>" | path]');
+                process.exit(1);
+            }
+            const base = `/api/bots/${encodeURIComponent(id)}/memory`;
+            if (action === 'search') {
+                const q = rest.join(' ').trim();
+                if (!q) {
+                    console.error(`Usage: alma bot memory ${id} search "<query>"`);
+                    process.exit(1);
+                }
+                const { results } = await api('GET', `${base}/search?q=${encodeURIComponent(q)}`);
+                if (!results.length) {
+                    console.log('No matches.');
+                    return;
+                }
+                for (const h of results) {
+                    if (h.source === 'file') console.log(`${h.path}:${h.line}  ${h.text}`);
+                    else console.log(`[memory ${String(h.id).slice(0, 8)}${typeof h.score === 'number' ? ` ${h.score.toFixed(2)}` : ''}]  ${h.content}`);
+                }
+                return;
+            }
+            if (action === 'note') {
+                const date = rest[0] || new Date().toLocaleDateString('sv-SE');
+                const n = await api('GET', `${base}/notes/${encodeURIComponent(date)}`);
+                console.log(n.content);
+                return;
+            }
+            if (action === 'set') {
+                const content = rest.join(' ');
+                const m = await api('PUT', base, { content });
+                console.log(`Updated ${m.memoryPath}`);
+                return;
+            }
+            const m = await api('GET', base);
+            if (action === 'path') {
+                console.log(m.dir);
+                return;
+            }
+            if (hasFlag('--json')) {
+                console.log(JSON.stringify(m, null, 2));
+                return;
+            }
+            console.log(`# ${m.memoryPath}`);
+            console.log(m.memory.trim() || '(empty)');
+            if (m.notes.length) console.log(`\nDaily notes: ${m.notes.slice(0, 10).map(n => n.date).join(', ')}${m.notes.length > 10 ? ', …' : ''}`);
+            if (m.people.length) console.log(`People: ${m.people.map(p => p.name).join(', ')}`);
+            return;
+        }
         console.error(`Unknown subcommand: alma bot ${sub}. Try "alma help".`);
         process.exit(1);
     }
@@ -10280,11 +10360,13 @@ Without --squad: the squad for this folder, or the only one.`;
             const schedule = args[4];
             if (!name || !scheduleType || !schedule) {
                 console.error(
-                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--timezone IANA_TZ] [--timeout 30m]'
+                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--bot SLUG] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--timezone IANA_TZ] [--timeout 30m]'
                 );
                 console.error('Options:');
                 console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
                 console.error('  --thread-id ID         (main mode) the Alma thread to run in — ALMA_THREAD_ID of the current conversation');
+                console.error('  --bot SLUG             a routine of that bot: it wakes the bot (its soul, memory, model) and posts in');
+                console.error('                         the bot\'s DM, or --deliver-to one of its channels. A bot\'s own turn defaults to itself.');
                 console.error('  --delivery-platform telegram|discord|weixin|feishu|lark|dingtalk   external delivery channel (default: telegram)');
                 console.error('  --deliver-to CHAT_ID   send to an explicitly authorized external target; Telegram chat/group id or Discord channel id,');
                 console.error('                         WeChat user id, i.e. ALMA_CHAT_ID when a channel message triggered this turn. NOT an Alma thread id.');
@@ -10300,6 +10382,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.error('  alma cron add "deep-digest" cron "0 9 * * *" --prompt "Analyze daily news" --reasoning-effort high');
                 console.error('  alma cron add "reminder" at "2024-12-25T09:00:00" --prompt "Merry Christmas!"');
                 console.error('  alma cron add "status" every "2h" --mode main --thread-id abc123');
+                console.error('  alma cron add "standup" cron "0 9 * * *" --mode main --bot designer --prompt "Plan today\'s design work"');
                 process.exit(1);
             }
             const body = {
@@ -10309,12 +10392,16 @@ Without --squad: the squad for this folder, or the only one.`;
                 executionMode: 'isolated',
                 payload: {},
             };
+            let explicitBot = false;
             for (let i = 5; i < args.length; i++) {
                 if (args[i] === '--mode' && args[i + 1]) body.executionMode = args[++i];
                 else if (args[i] === '--prompt' && args[i + 1]) body.payload.agentTurn = args[++i];
                 else if (args[i] === '--event' && args[i + 1]) body.payload.systemEvent = args[++i];
                 else if (args[i] === '--thread-id' && args[i + 1]) body.payload.threadId = args[++i];
-                else if (args[i] === '--deliver-to' && args[i + 1]) body.payload.deliverTo = args[++i];
+                else if (args[i] === '--bot' && args[i + 1]) {
+                    explicitBot = true;
+                    body.payload.botId = String(args[++i]).replace(/^@/, '');
+                } else if (args[i] === '--deliver-to' && args[i + 1]) body.payload.deliverTo = args[++i];
                 else if (args[i] === '--via-agent') {
                     const v = cronOnOff(args[i + 1]);
                     if (v !== undefined) i++;
@@ -10353,10 +10440,18 @@ Without --squad: the squad for this folder, or the only one.`;
                 process.exit(1);
             }
             if (body.payload.deliverTo) await validateDeliverTo(body.payload.deliverTo, body.payload.deliveryPlatform);
+            // A bot asking for a routine gets its own routine: it wakes that
+            // bot, which answers in its own DM (or the channel it delivers to).
+            if (!body.payload.botId && process.env.ALMA_BOT_ID && process.env.ALMA_BOT_ID !== 'alma') body.payload.botId = process.env.ALMA_BOT_ID;
+            if (body.payload.viaAgent && body.payload.botId && body.payload.botId !== 'alma') {
+                console.error('❌ --via-agent hands the result to the personal agent; a bot routine answers in its own DM or --deliver-to');
+                process.exit(1);
+            }
             // A main job with no --thread-id runs in the conversation that
             // asked for it (it used to fall to the heartbeat thread, or fail
             // with "No threadId" when there was none; alma-releases#789).
-            if (body.executionMode === 'main' && !body.payload.threadId && process.env.ALMA_THREAD_ID) {
+            // A routine for another bot (--bot) runs in that bot's DM instead.
+            if (body.executionMode === 'main' && !body.payload.threadId && process.env.ALMA_THREAD_ID && !explicitBot) {
                 body.payload.threadId = process.env.ALMA_THREAD_ID;
             }
             // Remember which conversation asked for this, so the job can point
@@ -12513,7 +12608,14 @@ Without --squad: the squad for this folder, or the only one.`;
     if (cmd === 'people') {
         const fs = await import('fs');
         const pathMod = await import('path');
-        const profileDir = pathMod.default.join(_os.homedir(), '.config', 'alma', 'people');
+        // A bot keeps its own people profiles next to its SOUL.md
+        // (~/.config/alma/bots/<id>/people), never in the default agent's.
+        const peopleBot = process.env.ALMA_BOT_ID && process.env.ALMA_BOT_ID !== 'alma' && /^[\w-]+$/.test(process.env.ALMA_BOT_ID) ? process.env.ALMA_BOT_ID : '';
+        const profileDir =
+            process.env.ALMA_PEOPLE_DIR ||
+            (peopleBot
+                ? pathMod.default.join(_os.homedir(), '.config', 'alma', 'bots', peopleBot, 'people')
+                : pathMod.default.join(_os.homedir(), '.config', 'alma', 'people'));
         if (!fs.existsSync(profileDir)) fs.mkdirSync(profileDir, { recursive: true });
 
         const subcmd = args[1]; // list | show | set | delete

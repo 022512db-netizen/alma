@@ -296,10 +296,11 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 	bi.ACP = turnModelIsACP(ctx, db, e.Model)
 	perspBotID, ownerName, tagUser := "", "", false
 	if !bi.Isolated {
-		var soulPath, botIdentityPrompt string
-		soulPath, botIdentityPrompt, perspBotID, ownerName, tagUser = s.botPromptOverrides(ctx, threadID, e)
-		bi.SoulPath = soulPath
-		bi.BotIdentityPrompt = botIdentityPrompt
+		bp := s.botPromptOverrides(ctx, threadID, e)
+		perspBotID, ownerName, tagUser = bp.PerspectiveBotID, bp.OwnerName, bp.TagUser
+		bi.SoulPath = bp.SoulPath
+		bi.MemoryDir = bp.MemoryDir
+		bi.BotIdentityPrompt = bp.IdentityPrompt
 	}
 	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{
 		RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: bi.Ephemeral, HostZone: s.hostZone(),
@@ -385,13 +386,9 @@ func (s *Server) turnToolsFrameInputs(ctx context.Context, db *sql.DB, threadID 
 	tf := &turnprep.ToolsFrameInputs{ThreadID: threadID, ToolKeys: e.ToolKeys, EnabledMCP: e.EnabledMCP, HasThread: res.Thread != nil,
 		ForceNoTools: settings.IsImageOnlyModelName(modelID)}
 	if t := res.Thread; t != nil {
-		v := t.Val("skillIds")
-		if r, ok := v.(jsonx.Raw); ok {
-			p, err := jsonx.Parse([]byte(r))
-			if err != nil {
-				return nil, "thread skillIds: bad JSON"
-			}
-			v = p
+		v, err := s.turnSkillIDs(ctx, threadID, e, t)
+		if err != nil {
+			return nil, "thread skillIds: bad JSON"
 		}
 		tf.ThreadSkillIDs = v
 		cron, err := threadshttp.IsCronThread(t)
@@ -448,13 +445,9 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 		in.WorkspacePath = *bi.Workspace.Path
 	}
 	if t := res.Thread; t != nil {
-		v := t.Val("skillIds")
-		if r, ok := v.(jsonx.Raw); ok {
-			p, err := jsonx.Parse([]byte(r))
-			if err != nil {
-				return turnprep.Body{Why: "thread skillIds: bad JSON"}
-			}
-			v = p
+		v, err := s.turnSkillIDs(ctx, threadID, e, t)
+		if err != nil {
+			return turnprep.Body{Why: "thread skillIds: bad JSON"}
 		}
 		in.ThreadSkillIDs = v
 		cron, err := threadshttp.IsCronThread(t)

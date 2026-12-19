@@ -22,6 +22,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"math"
 	"os"
@@ -135,6 +136,9 @@ type memoryRun struct {
 	in       TurnMemory
 	userID   string
 	linked   []string
+	botID    string // the bot whose memories these are ("" = Alma's)
+	botDir   string // its memory folder, for people facts
+	scoped   bool   // ThreadBot is set: dedup against this agent's alone
 	clock    func(time.Time) string
 	loc      *time.Location
 	created  []extracted
@@ -277,6 +281,13 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 			run.userID = memplatform.ForID(memPlatform, m[1]) + ":" + m[1]
 		}
 		break
+	}
+	if s.ThreadBot != nil {
+		run.scoped = true
+		run.botID, run.botDir = s.ThreadBot(ctx, in.ThreadID)
+		if run.botID == "" {
+			run.botDir = ""
+		}
 	}
 	if run.userID != "" {
 		run.linked = linkedUserIDs(run.userID)
@@ -454,7 +465,7 @@ func (r *memoryRun) search(ctx context.Context, vec []float32, limit int64, thre
 	var results []any
 	err := writeTx(ctx, r.db, func(tx *sql.Tx) error {
 		return store.WithScanCache(tx, func() (err error) {
-			results, err = searchTx(r.db, tx, vec, searchOpts{limit: limit, threshold: threshold, userIDs: r.linked})
+			results, err = searchTx(r.db, tx, vec, searchOpts{limit: limit, threshold: threshold, userIDs: r.linked, botScoped: r.scoped, botID: r.botID})
 			return err
 		})
 	})
@@ -582,6 +593,15 @@ func (r *memoryRun) personOp(ctx context.Context, op memoryOp) {
 	if name == "" || fact == "" {
 		return
 	}
+	if r.botDir != "" {
+		// A bot knows people in its own folder, not the default agent's.
+		if err := appendBotPerson(r.botDir, name, strings.ReplaceAll(fact, "\n", " ")); err != nil {
+			log.Printf("[Memory] Failed to route PERSON entry: %v", err)
+			return
+		}
+		log.Printf("[Memory] Routed to bot %s people profile: %s", r.botID, name)
+		return
+	}
 	if err := RunPeople(ctx, name, strings.ReplaceAll(fact, "\n", " ")); err != nil {
 		log.Printf("[Memory] Failed to route PERSON entry: %v", err)
 		return
@@ -619,6 +639,28 @@ func runPeople(ctx context.Context, name, fact string) error {
 	}
 	cmd.Env = append(env, "PATH="+path)
 	return cmd.Run()
+}
+
+// appendBotPerson is `alma people append` into a bot's own people folder:
+// the name lower-cased without "@", one fact a line.
+func appendBotPerson(dir, name, fact string) error {
+	name = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(name), "@"))
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("bad person name %q", name)
+	}
+	pdir := filepath.Join(dir, "people")
+	if err := os.MkdirAll(pdir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(pdir, name+".md"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(fact + "\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // memoryAnchors is memoryAnchorsFromMessages(recentMessages).
@@ -688,6 +730,9 @@ func (r *memoryRun) addOp(ctx context.Context, op memoryOp, anchors []any) error
 	}
 	var row *jsonx.Object
 	err = writeTx(ctx, r.db, func(tx *sql.Tx) (err error) {
+		if r.botID != "" {
+			meta.Set("botId", r.botID)
+		}
 		row, err = insertMemory(tx, trimmed, emb, addOpts{threadID: r.in.ThreadID, messageID: r.in.MessageID, userID: r.userID, metadata: meta})
 		return err
 	})

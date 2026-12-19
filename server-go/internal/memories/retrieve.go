@@ -197,6 +197,12 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	if req.UserID != "" {
 		opts.userIDs = linkedUserIDs(req.UserID)
 	}
+	if s.ThreadBot != nil {
+		opts.botScoped = true
+		if req.ThreadID != "" {
+			opts.botID, _ = s.ThreadBot(ctx, req.ThreadID)
+		}
+	}
 	failed := func(reason string) (retrieval, error) {
 		progress("ready", "Memory retrieval failed", []Memory{}, "error", reason)
 		return none, nil

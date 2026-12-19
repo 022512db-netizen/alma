@@ -91,13 +91,9 @@ func (s *Server) analysesInputs(ctx context.Context, db *sql.DB, threadID string
 	a.Messages = res.Prompt
 	if t := res.Thread; t != nil {
 		a.HasThread = true
-		v := t.Val("skillIds")
-		if r, ok := v.(jsonx.Raw); ok {
-			p, err := jsonx.Parse([]byte(r))
-			if err != nil {
-				return a, "thread skillIds: bad JSON"
-			}
-			v = p
+		v, err := s.turnSkillIDs(ctx, threadID, e, t)
+		if err != nil {
+			return a, "thread skillIds: bad JSON"
 		}
 		a.ThreadSkillIDs = v
 		if a.Cron, err = threadshttp.IsCronThread(t); err != nil {

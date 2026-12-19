@@ -2222,6 +2222,11 @@ func New(cfg Config) *Server {
 		if s.Personal != nil && r.Enabled(personal.Group) {
 			s.Cron.MainThread = s.Personal.MainThreadID
 		}
+		if s.Bots != nil {
+			// A bot's routine runs as the bot, in its DM.
+			s.Cron.Bot, s.Cron.ThreadBot = s.routineBot, s.routineThreadBot
+			s.wireBotCheckIns() // a proactive bot checks in on its own
+		}
 		if cronops.Enabled() {
 			// G10: the scheduler's ops are answered here; the personal
 			// agent's hooks and main thread are Go's while its group is.
@@ -2245,6 +2250,7 @@ func New(cfg Config) *Server {
 				ops.Weixin = s.WeixinBrain.CronSend
 			}
 			ops.Dingtalk = s.Dingtalk.CronSend // #960: Go's alone
+			ops.Feishu = s.cronSendFeishu
 			if ths.Reindex != nil && s.Threads != nil {
 				// G10b: a routine's reply is written, indexed and broadcast here.
 				ops.Post = func(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any, cards []any) (any, error) {
@@ -2298,6 +2304,10 @@ func New(cfg Config) *Server {
 		Rebuild: memRebuild,
 		Gen:     memGen,
 		MCP:     s.mcpMemoryHost, // G343
+	}
+	if s.Bots != nil {
+		// Each bot's memories are its own (bot first-class).
+		s.memories.ThreadBot = s.memoryThreadBot
 	}
 	s.memories.Register(r)
 	if s.afterTurn != nil { // G5c-3: a Go turn's memory extraction

@@ -66,6 +66,9 @@ func (s *Service) CronPost(ctx context.Context, threadID, text string, meta *jso
 	}
 	metadata := jsonx.NewObject()
 	metadata.Set("personal", personal)
+	if ba := s.routineBotAuthor(ctx, threadID, meta); ba != nil {
+		metadata.Set("botAuthor", ba)
+	}
 	if !checkIn {
 		// The message that asked for the routine, so its result says which one it is.
 		quote, why := normalizeReplyTo(replyTo)
@@ -196,4 +199,25 @@ func RoutineReplyParts(text string, cards []any) []any {
 		parts = append(parts, part)
 	}
 	return parts
+}
+
+// routineBotAuthor is the botAuthor of a routine card: the bot whose
+// routine it is (meta.botId), or the bot whose DM the card lands in. A
+// card for the default Alma agent carries none, as its replies don't.
+func (s *Service) routineBotAuthor(ctx context.Context, threadID string, meta *jsonx.Object) *jsonx.Object {
+	if s.ThreadBotAuthor == nil {
+		return nil
+	}
+	ba := s.ThreadBotAuthor(ctx, threadID)
+	if ba == nil {
+		return nil
+	}
+	got, _ := ba.Val("botId").(string)
+	if got == "" || got == "alma" {
+		return nil
+	}
+	if want, _ := meta.Val("botId").(string); want != "" && want != got {
+		return nil
+	}
+	return ba
 }

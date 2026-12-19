@@ -183,7 +183,11 @@ func (s *Service) routeDelete(w http.ResponseWriter, r *http.Request, _ []byte, 
 	started := true
 	s.run(func(t *task) {
 		if started = s.started; started {
+			checkIn := s.checkInBotOf(id)
 			removed, err = s.removeJob(t, id)
+			if removed && err == nil {
+				s.checkInRemoved(checkIn)
+			}
 		}
 	})
 	if !started {
@@ -377,10 +381,14 @@ func (s *Service) nodeOp(op string, v any) any {
 					out = job
 				}
 			case "remove":
+				checkIn := s.checkInBotOf(get(v, "id"))
 				removed, err := s.removeJob(t, get(v, "id"))
 				if err != nil {
 					fail(err)
 					return
+				}
+				if removed {
+					s.checkInRemoved(checkIn)
 				}
 				o := jsonx.NewObject()
 				o.Set("removed", removed)

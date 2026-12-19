@@ -1120,6 +1120,17 @@ func (s *Sleep) similarity(ctx context.Context, runID, userID string, settings *
 	if err != nil {
 		return 0, 0, 0, err
 	}
+	// Each bot's memories are its own: never merge one into another
+	// agent's (metadata.botId; none = the default Alma agent's).
+	kept := pairs[:0]
+	for _, p := range pairs {
+		ma, mb := memMap[p.a], memMap[p.b]
+		if ma != nil && mb != nil && sleepBotID(ma) != sleepBotID(mb) {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	pairs = kept
 	for _, p := range pairs {
 		if ra, rb := find(p.a), find(p.b); ra != rb {
 			parent[ra] = rb
@@ -1603,3 +1614,16 @@ Respond with ONLY a JSON object of the form:
     { "content": "merged memory text", "durability": "permanent" | "temporary" }
   ]
 }`
+
+// sleepBotID is the bot a memory belongs to ("" = the default agent).
+func sleepBotID(m *sleepMemory) string {
+	o, ok := jsonx.AsObject(m.metadata)
+	if !ok || o == nil {
+		return ""
+	}
+	id, _ := o.Val("botId").(string)
+	if id == "alma" {
+		return ""
+	}
+	return id
+}

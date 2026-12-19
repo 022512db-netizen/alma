@@ -74,6 +74,12 @@ type Service struct {
 	// MCP is Go's MCP connections, for Memory source = MCP server
 	// (g343_mcpmemory.go); nil, or a nil host, leaves that to Node.
 	MCP func() MCPMemoryHost
+	// ThreadBot is the bot a thread speaks for ("" = the default Alma
+	// agent) and that bot's memory folder. A bot's memories are its own:
+	// the extraction tags them metadata.botId and files its people facts in
+	// its folder, and a turn's retrieval finds only the memories of the
+	// bot it speaks for. nil: one shared memory, as before bots had theirs.
+	ThreadBot func(ctx context.Context, threadID string) (botID, memoryDir string)
 	// mcpWait is the MCP search's timeout (tests); 0 is 8s.
 	mcpWait time.Duration
 }

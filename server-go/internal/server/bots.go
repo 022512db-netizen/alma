@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/bots"
 	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/chanops"
+	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/cronops"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -112,7 +113,63 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 		AskBot: func(ctx context.Context, req bots.AskBotRequest) (*bots.DispatchedRunInfo, error) {
 			return s.askBotDispatch(ctx, req)
 		},
+		ListRoutines: func(ctx context.Context, bot *bots.BotProfile) ([]any, error) {
+			if s.Cron == nil {
+				return []any{}, nil
+			}
+			id := bot.ID
+			if bot.IsDefault {
+				id = ""
+			}
+			return s.Cron.BotRoutines(id), nil
+		},
+		SearchMemories: s.searchBotMemories,
+		OnBotDeleted: func(ctx context.Context, bot *bots.BotProfile) {
+			if s.Cron != nil {
+				if n := s.Cron.RemoveBotRoutines(bot.ID); n > 0 {
+					log.Printf("[bots] removed %d routine(s) of deleted bot %s", n, bot.ID)
+				}
+			}
+		},
 	})
+}
+
+// routineBot is cron.Service.Bot: the bot a routine's payload.botId names
+// (an id or a slug), with its DM thread, made on first use.
+func (s *Server) routineBot(ctx context.Context, idOrSlug string) (cron.RoutineBot, bool) {
+	if s.Bots == nil {
+		return cron.RoutineBot{}, false
+	}
+	b, _ := s.Bots.Registry.GetBot(ctx, idOrSlug)
+	if b == nil {
+		return cron.RoutineBot{}, false
+	}
+	out := cron.RoutineBot{ID: b.ID}
+	if b.Model != nil {
+		out.Model = *b.Model
+	}
+	if b.ReasoningEffort != nil {
+		out.ReasoningEffort = *b.ReasoningEffort
+	}
+	if b.WorkspaceID != nil {
+		out.WorkspaceID = *b.WorkspaceID
+	}
+	if dm, err := s.ensureBotDMThread(ctx, b); err == nil {
+		out.DMThreadID = dm
+	} else {
+		log.Printf("[bots] routine for %s: no DM thread: %v", b.ID, err)
+	}
+	return out, true
+}
+
+// routineThreadBot is cron.Service.ThreadBot: the (non-room) bot a thread
+// speaks for.
+func (s *Server) routineThreadBot(ctx context.Context, threadID string) string {
+	id, room, ok := s.threadBot(ctx, threadID)
+	if !ok || room {
+		return ""
+	}
+	return id
 }
 
 // attachPersonalBotsHook wires personal.Agent.OnRunFinished to cascade Bot Room
@@ -452,10 +509,14 @@ func (s *Server) resolveTurnBot(ctx context.Context, threadID, explicitBotID, ex
 							}
 						}
 					}
-					if dm, ok := jsonx.AsObject(md.Val("botDm")); ok && dm != nil {
-						if bid, _ := dm.Val("botId").(string); bid != "" {
-							if b, _ := s.Bots.Registry.GetBot(ctx, bid); b != nil {
-								return b, roomID
+					// botDm: the bot's DM; botRoutine: a run of one of the
+					// bot's routines (cron), which speaks as that bot.
+					for _, key := range []string{"botDm", "botRoutine"} {
+						if dm, ok := jsonx.AsObject(md.Val(key)); ok && dm != nil {
+							if bid, _ := dm.Val("botId").(string); bid != "" {
+								if b, _ := s.Bots.Registry.GetBot(ctx, bid); b != nil {
+									return b, roomID
+								}
 							}
 						}
 					}
@@ -516,39 +577,60 @@ func (s *Server) botAuthorMapForGenerating(ctx context.Context, threadID string)
 	return m
 }
 
-// botPromptOverrides supplies SOUL.md path, bot identity/memory guidance, and
-// perspective-projection flags for buildPromptBodies.
-func (s *Server) botPromptOverrides(ctx context.Context, threadID string, e turnprep.EnteredSend) (soulPath, identityPrompt, perspectiveBotID, ownerName string, tagUser bool) {
+// botPrompt is what a bot's turn changes in the prompt section.
+type botPrompt struct {
+	SoulPath         string
+	MemoryDir        string // the bot's own file memory ("" = the default agent's)
+	IdentityPrompt   string
+	PerspectiveBotID string
+	OwnerName        string
+	TagUser          bool
+}
+
+// botPromptOverrides supplies SOUL.md path, the bot's own memory folder,
+// bot identity/memory guidance, and perspective-projection flags for
+// buildPromptBodies.
+func (s *Server) botPromptOverrides(ctx context.Context, threadID string, e turnprep.EnteredSend) botPrompt {
+	var out botPrompt
 	if s.Bots == nil {
-		return "", "", "", "", false
+		return out
 	}
 	bot, roomID := s.resolveTurnBot(ctx, threadID, e.BotID, e.RoomThreadID)
 	if bot != nil {
 		s.turnBots.set(threadID, bot.ID, roomID)
 	}
 	if bot != nil && !bot.IsDefault {
-		soulPath = bot.SoulPath
-		lines := []string{
-			fmt.Sprintf("ACTIVE BOT IDENTITY — You are %s (@%s, botId=%s), a dedicated personal agent running inside Alma alongside the default Alma agent.", bot.Name, bot.Slug, bot.ID),
-			"- Stay in your own identity and specialty as defined by your SOUL.md (" + bot.SoulPath + "). Do NOT introduce yourself as default Alma.",
-			fmt.Sprintf("- Your isolated memory namespace is `bot:%s`. Keep notes, preferences, and self-evolution scoped to your own SOUL.md (`alma bot soul-set %s ...`).", bot.ID, bot.ID),
-		}
-		if bot.Description != "" {
-			lines = append(lines, "- Specialty: "+bot.Description)
-		}
-		identityPrompt = strings.Join(lines, "\n")
+		out.SoulPath = bot.SoulPath
+		out.MemoryDir = s.Bots.Registry.MemoryDir(bot)
+		out.IdentityPrompt = botIdentityPrompt(bot, out.MemoryDir)
 	}
 	src := e.Source()
 	if roomID != "" || src == "bot-room" || src == "team-bot" {
 		if bot != nil {
-			perspectiveBotID = bot.ID
+			out.PerspectiveBotID = bot.ID
 		} else {
-			perspectiveBotID = bots.DefaultBotID
+			out.PerspectiveBotID = bots.DefaultBotID
 		}
-		tagUser = true
-		ownerName = "Owner"
+		out.TagUser = true
+		out.OwnerName = "Owner"
 	}
-	return soulPath, identityPrompt, perspectiveBotID, ownerName, tagUser
+	return out
+}
+
+// botIdentityPrompt tells a bot who it is and where its own memory and
+// routines are: they are its alone, never the default Alma agent's.
+func botIdentityPrompt(bot *bots.BotProfile, memDir string) string {
+	lines := []string{
+		fmt.Sprintf("ACTIVE BOT IDENTITY — You are %s (@%s, botId=%s), a dedicated personal agent running inside Alma alongside the default Alma agent.", bot.Name, bot.Slug, bot.ID),
+		"- Stay in your own identity and specialty as defined by your SOUL.md (" + bot.SoulPath + "). Do NOT introduce yourself as default Alma. Refine it with `alma bot soul-set " + bot.Slug + " ...`.",
+		"- YOUR OWN MEMORY lives in " + memDir + "/: MEMORY.md (long-term), memory/YYYY-MM-DD.md (daily notes), people/<name>.md (people you know, same frontmatter format). Read and write your memory there. ~/.config/alma/MEMORY.md, ~/.config/alma/memory/ and ~/.config/alma/people/ belong to the default Alma agent: do not write to them.",
+		"- Search your memory with `alma bot memory " + bot.Slug + " search \"<query>\"` (your files and the memories your conversations left); `alma people` reads and writes your own people profiles.",
+		"- YOUR OWN ROUTINES: `alma bot routines " + bot.Slug + "` lists them. To schedule work for yourself, run `alma cron add <name> <at|every|cron> <schedule> --prompt \"...\" --bot " + bot.Slug + "`; each run wakes you and its result is posted in your DM (add `--deliver-to <chatId> --delivery-platform <platform>` to post it in one of your bound channels instead).",
+	}
+	if bot.Description != "" {
+		lines = append(lines, "- Specialty: "+bot.Description)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // threadBot is the bot thread id's turns speak for ("" = Alma), whether it
@@ -1193,4 +1275,37 @@ func (s *Server) resolveExternalGroupBot(ctx context.Context, platform, chatID, 
 		}
 	}
 	return b.ID, model, badge, true
+}
+
+// memoryThreadBot is memories.Service.ThreadBot: the (non-default) bot a
+// thread speaks for and its memory folder; "" for the default Alma agent.
+func (s *Server) memoryThreadBot(ctx context.Context, threadID string) (string, string) {
+	if s.Bots == nil || threadID == "" {
+		return "", ""
+	}
+	b, _ := s.resolveTurnBot(ctx, threadID, "", "")
+	if b == nil || b.IsDefault {
+		return "", ""
+	}
+	return b.ID, s.Bots.Registry.MemoryDir(b)
+}
+
+// searchBotMemories is the semantic half of GET /api/bots/:id/memory/search.
+func (s *Server) searchBotMemories(ctx context.Context, bot *bots.BotProfile, q string, limit int) []bots.MemoryHit {
+	if s.memories == nil || bot == nil {
+		return nil
+	}
+	id := bot.ID
+	if bot.IsDefault {
+		id = ""
+	}
+	hits, ok := s.memories.SearchAgent(ctx, id, q, limit)
+	if !ok {
+		return nil
+	}
+	out := make([]bots.MemoryHit, 0, len(hits))
+	for _, h := range hits {
+		out = append(out, bots.MemoryHit{Source: "memory", ID: h.ID, Content: h.Content, Score: h.Score})
+	}
+	return out
 }

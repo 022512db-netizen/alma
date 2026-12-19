@@ -52,6 +52,9 @@ type Request struct {
 	Today         string `json:"today"`
 	Yesterday     string `json:"yesterday"`
 	SoulPath      string `json:"soulPath,omitempty"`
+	// MemoryDir is a bot's own memory folder (MEMORY.md, memory/); empty
+	// for the default Alma agent, whose memory is the config folder.
+	MemoryDir string `json:"memoryDir,omitempty"`
 }
 
 // Context is persona-context.ts PersonaContext.
@@ -166,7 +169,7 @@ func Load(req Request) (*Context, error) {
 		return nil, err
 	}
 	c.loadSecurity(cfg)
-	if err := c.loadFileMemory(cfg, req.Today, req.Yesterday); err != nil {
+	if err := c.loadFileMemory(cfg, strings.TrimSpace(req.MemoryDir), req.Today, req.Yesterday); err != nil {
 		return nil, err
 	}
 	c.loadSelfies(cfg)
@@ -234,22 +237,22 @@ func (c *Context) loadSoul(cfg, customSoulPath string) error {
 	soul := jsonx.TrimJS(raw)
 	if !isCustom {
 		if p := filepath.Join(cfg, "travels", "status.json"); exists(p) {
-		if ts, err := readJSON(p); err == nil {
-			trav, err1 := field(ts, "traveling")
-			dest, err2 := field(ts, "destination")
-			if err1 == nil && truthy(trav) {
-				if err2 == nil && truthy(dest) {
-					d, err := str(dest)
-					if errors.Is(err, errNode) || strings.Contains(d, "$") {
-						return errNode // $ is a replacement pattern
-					}
-					if err == nil {
-						soul = soulHomeRE.ReplaceAllLiteralString(soul, "我正在"+d+"旅行中！")
+			if ts, err := readJSON(p); err == nil {
+				trav, err1 := field(ts, "traveling")
+				dest, err2 := field(ts, "destination")
+				if err1 == nil && truthy(trav) {
+					if err2 == nil && truthy(dest) {
+						d, err := str(dest)
+						if errors.Is(err, errNode) || strings.Contains(d, "$") {
+							return errNode // $ is a replacement pattern
+						}
+						if err == nil {
+							soul = soulHomeRE.ReplaceAllLiteralString(soul, "我正在"+d+"旅行中！")
+						}
 					}
 				}
 			}
 		}
-	}
 	}
 	if soul != "" {
 		c.SoulContext = fill(soulHeadText, "${soulPath}", soulPath, "${soulContent}", soul) + evolutionText
@@ -268,6 +271,10 @@ func (c *Context) loadSecurity(cfg string) {
 		}
 	}
 }
+
+// botFileMemoryText is fileMemoryText for a bot: its memory is its own
+// folder, not the default agent's ~/.config/alma.
+const botFileMemoryText = "\n\nFILE-BASED MEMORY — Your own persistent memory across sessions, kept apart from the default Alma agent's. Read these to remember context. Write to ${dir}/memory/${today}.md for today's notes, and update ${dir}/MEMORY.md for long-term memories.\n\n${parts}"
 
 // dailyMax is dailyNotes.ts DAILY_NOTE_MAX_CHARS.
 var dailyMax = map[string]int{"Today": 12000, "Yesterday": 6000}
@@ -298,7 +305,10 @@ func tailOfDailyNote(content string, max int, path string) (string, error) {
 		" if you need them, and move anything worth keeping into MEMORY.md.]\n" + string(utf16.Decode(tail)), nil
 }
 
-func (c *Context) loadFileMemory(cfg, today, yesterday string) error {
+func (c *Context) loadFileMemory(cfg, botDir, today, yesterday string) error {
+	if botDir != "" {
+		cfg = botDir
+	}
 	memoryPath := filepath.Join(cfg, "MEMORY.md")
 	var parts []string
 	if exists(memoryPath) {
@@ -328,7 +338,9 @@ func (c *Context) loadFileMemory(cfg, today, yesterday string) error {
 			parts = append(parts, "## "+d[0]+"'s Notes ("+d[1]+")\n"+tail)
 		}
 	}
-	if len(parts) > 0 {
+	if len(parts) > 0 && botDir != "" {
+		c.FileMemoryContext = fill(botFileMemoryText, "${dir}", botDir, "${today}", today, "${parts}", strings.Join(parts, "\n\n"))
+	} else if len(parts) > 0 {
 		c.FileMemoryContext = fill(fileMemoryText, "${today}", today, "${parts.join('\\n\\n')}", strings.Join(parts, "\n\n"))
 	}
 	return nil

@@ -445,6 +445,7 @@ type Request struct {
 	Headless          bool    `json:"headless"`
 	ACP               bool    `json:"acp"`
 	SoulPath          string  `json:"soulPath,omitempty"`
+	MemoryDir         string  `json:"memoryDir,omitempty"`
 	BotIdentityPrompt string  `json:"botIdentityPrompt,omitempty"`
 	Isolated          bool    `json:"isolated,omitempty"`
 }
@@ -486,7 +487,7 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 	if b.Persona != nil {
 		load = b.Persona
 	}
-	pc, err := load(persona.Request{WorkspacePath: req.WorkspacePath, Today: ymd(now), Yesterday: ymd(now.Add(-24 * time.Hour)), SoulPath: req.SoulPath})
+	pc, err := load(persona.Request{WorkspacePath: req.WorkspacePath, Today: ymd(now), Yesterday: ymd(now.Add(-24 * time.Hour)), SoulPath: req.SoulPath, MemoryDir: req.MemoryDir})
 	if err != nil {
 		return nil, err
 	}

@@ -25,6 +25,14 @@ type RoutesDeps struct {
 	// ThreadBot is the bot a thread's turn speaks for ("" = Alma) and
 	// whether the thread is a room; ok false when there is no such thread.
 	ThreadBot func(ctx context.Context, threadID string) (botID string, room, ok bool)
+	// ListRoutines is a bot's routines: the cron jobs whose payload.botId
+	// is the bot (no botId for the default bot).
+	ListRoutines func(ctx context.Context, bot *BotProfile) ([]any, error)
+	// SearchMemories searches the semantic memories a bot's own
+	// conversations left (source "memory" hits).
+	SearchMemories func(ctx context.Context, bot *BotProfile, q string, limit int) []MemoryHit
+	// OnBotDeleted runs after a bot is deleted (its routines go with it).
+	OnBotDeleted func(ctx context.Context, bot *BotProfile)
 }
 
 // AskBotRequest delegates an async background task to a target bot.
@@ -143,6 +151,7 @@ func strSliceField(m map[string]any, key string) []string {
 func Register(reg *router.Registry, deps RoutesDeps) {
 	o := deps.Orchestrator
 	bots := o.Registry
+	registerMemoryRoutes(reg, deps)
 
 	// ── Bots ────────────────────────────────────────────────────────────
 
@@ -300,8 +309,12 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if err := deps.requireUserAction(r, nil); err != nil {
 			return writeErr(w, r, err)
 		}
+		gone, _ := bots.GetBot(r.Context(), router.Param(r, "id"))
 		if err := bots.DeleteBot(r.Context(), router.Param(r, "id")); err != nil {
 			return writeErr(w, r, err)
+		}
+		if gone != nil && deps.OnBotDeleted != nil {
+			deps.OnBotDeleted(r.Context(), gone)
 		}
 		httpx.JSON(w, r, http.StatusOK, map[string]any{"ok": true})
 		return nil

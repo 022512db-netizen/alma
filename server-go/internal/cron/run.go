@@ -158,7 +158,14 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 	id := get(job, "id")
 	k := mapKey(id)
 	payload := get(job, "payload")
+	bot, isBot, err := s.routineBot(payload)
+	if err != nil {
+		return err
+	}
 	model := get(payload, "model")
+	if !truthy(model) && isBot && bot.Model != "" {
+		model = bot.Model
+	}
 	if !truthy(model) {
 		model = get(get(s.readSettings(), "chat"), "defaultModel")
 	}
@@ -173,9 +180,26 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 		title += fmt.Sprintf(" (Retry %d)", retryCount)
 	}
 	effort := normalizeReasoningEffort(get(payload, "reasoningEffort"))
+	var workspaceID any
 	meta := jsonx.NewObject()
 	meta.Set("isCron", true)
-	threadID, err := s.createThread(title, model, nil, meta, effort)
+	// A bot's routine with no channel to deliver to answers in the bot's DM,
+	// as a main-session routine does.
+	deliverThread := ""
+	if isBot {
+		botRoutineMeta(meta, bot)
+		if effort == "" {
+			effort = normalizeReasoningEffort(bot.ReasoningEffort)
+		}
+		if bot.WorkspaceID != "" {
+			workspaceID = bot.WorkspaceID
+		}
+		if !truthy(deliverTarget(payload)) && bot.DMThreadID != "" {
+			deliverThread = bot.DMThreadID
+			meta.Set("cronFor", deliverThread)
+		}
+	}
+	threadID, err := s.createThread(title, model, workspaceID, meta, effort)
 	if err != nil {
 		return err
 	}
@@ -191,7 +215,7 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 		runID = s.startRun(id)
 	}
 	now := s.nowMS()
-	gen := &activeGen{threadID: threadID, jobID: id, startedAt: now, lastActivityAt: now, retryCount: retryCount, limitRetries: limitRetries, runID: runID, attemptID: randomUUID()}
+	gen := &activeGen{threadID: threadID, deliverThreadID: deliverThread, jobID: id, startedAt: now, lastActivityAt: now, retryCount: retryCount, limitRetries: limitRetries, runID: runID, attemptID: randomUUID()}
 	s.active[k] = gen
 	s.runThreads[runID] = threadID
 	s.setRunThread(runID, threadID)
@@ -225,6 +249,17 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	k := mapKey(id)
 	payload := get(job, "payload")
 	threadID := get(payload, "threadId")
+	bot, isBot, err := s.routineBot(payload)
+	if err != nil {
+		return err
+	}
+	if !truthy(threadID) && isBot {
+		// A bot's routine with no chat of its own posts in the bot's DM.
+		if bot.DMThreadID == "" {
+			return fmt.Errorf("Bot %s has no DM thread", bot.ID)
+		}
+		threadID = bot.DMThreadID
+	}
 	if !truthy(threadID) && s.MainThread != nil {
 		// A job with no chat of its own follows the main conversation
 		// (Discord: humorce), else the heartbeat thread.
@@ -276,6 +311,12 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	meta := jsonx.NewObject()
 	meta.Set("isCron", true)
 	meta.Set("cronFor", threadID)
+	if isBot {
+		botRoutineMeta(meta, bot)
+		if effort == "" {
+			effort = normalizeReasoningEffort(bot.ReasoningEffort)
+		}
+	}
 	side, err := s.createThread("⏰ Cron: "+toStr(get(job, "name")), model, nullIfFalsy(workspaceID), meta, effort)
 	if err != nil {
 		return err
@@ -862,6 +903,10 @@ func (s *Service) deliverToThread(t *task, job any, active *activeGen, text stri
 	payload := get(job, "payload")
 	if truthy(get(payload, "personalCheckIn")) {
 		meta.Set("checkIn", true)
+	}
+	if bid := strings.TrimSpace(toStr(get(payload, "botId"))); bid != "" && bid != "alma" && bid != "undefined" && bid != "null" {
+		// The card is the bot's: it speaks in its DM as itself.
+		meta.Set("botId", bid)
 	}
 	deadline := s.nowMS() + 10*60_000
 	for {

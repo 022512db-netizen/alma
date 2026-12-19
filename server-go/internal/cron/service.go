@@ -55,6 +55,19 @@ type Service struct {
 	// MainThread is the personal agent's main conversation ("" none): a
 	// main-session job with no threadId posts there. nil: none.
 	MainThread func(ctx context.Context) string
+	// Bot is the bot a routine belongs to (payload.botId): its DM thread,
+	// where a main-session run with no threadId posts, and its model.
+	// ok false: no such bot (the run fails instead of speaking as Alma).
+	// nil: payload.botId is ignored.
+	Bot func(ctx context.Context, botID string) (RoutineBot, bool)
+	// ThreadBot is the bot a thread speaks for ("" = the default agent),
+	// so a routine asked for in a bot's chat is the bot's. nil: none.
+	ThreadBot func(ctx context.Context, threadID string) string
+	// OnStarted runs (in its own goroutine) each time the scheduler starts.
+	OnStarted func()
+	// BotCheckInRemoved runs (in its own goroutine) when someone deletes a
+	// bot's check-in routine: they don't want the bot texting first.
+	BotCheckInRemoved func(botID string)
 	// Notify is onStateChanged: broadcastThreadSync('cron_state_changed', {}).
 	Notify func()
 	// WSURL is ws://127.0.0.1:<public port>/ws/threads.
@@ -91,6 +104,39 @@ type Service struct {
 	// live is the interval phases this loop observed (liveIntervalPhases),
 	// read by nextRunAt.
 	live map[string]livePhase
+}
+
+// RoutineBot is what a bot's routine run needs from the bot.
+type RoutineBot struct {
+	ID              string
+	DMThreadID      string
+	Model           string
+	ReasoningEffort string
+	WorkspaceID     string
+}
+
+// routineBot is the bot a job's payload.botId names; ok false when it
+// names none (the default Alma agent's job).
+func (s *Service) routineBot(payload any) (RoutineBot, bool, error) {
+	id := strings.TrimSpace(toStr(get(payload, "botId")))
+	if id == "" || id == "alma" || id == "undefined" || id == "null" || s.Bot == nil {
+		return RoutineBot{}, false, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	b, ok := s.Bot(ctx, id)
+	if !ok {
+		return RoutineBot{}, false, fmt.Errorf("Bot %s not found", id)
+	}
+	return b, true, nil
+}
+
+// botRoutineMeta marks a routine's run thread as the bot's, so the turn
+// runs as the bot: its SOUL.md, its memory, its author on the card.
+func botRoutineMeta(meta *jsonx.Object, b RoutineBot) {
+	o := jsonx.NewObject()
+	o.Set("botId", b.ID)
+	meta.Set("botRoutine", o)
 }
 
 type stopper interface{ stop() }
@@ -397,6 +443,9 @@ func (s *Service) start(dir, tz string) {
 		s.watchdog = s.setInterval(watchdogIntervalMS, func(t *task) { s.cleanupStuckGenerations(t, s.nowMS()) })
 		log.Printf("[CronService] Started")
 	})
+	if s.OnStarted != nil {
+		go s.OnStarted()
+	}
 }
 
 // SelfStart (G22) is Start for a lazy launch whose Node is idle: Node's

@@ -59,13 +59,18 @@ func TestServerBotPromptOverridesBashEnvAndExternalGroups(t *testing.T) {
 	}
 
 	// Custom bot DM turn gets custom SoulPath + identity prompt; no room perspective tagging.
-	soul, idPrompt, persp, _, tagUser := s.botPromptOverrides(ctx, "th_dm", turnprep.EnteredSend{
+	bp := s.botPromptOverrides(ctx, "th_dm", turnprep.EnteredSend{
 		BotID: des.ID,
 	})
+	soul, idPrompt, persp, tagUser := bp.SoulPath, bp.IdentityPrompt, bp.PerspectiveBotID, bp.TagUser
 	if soul != des.SoulPath {
 		t.Fatalf("expected soulPath %q, got %q", des.SoulPath, soul)
 	}
-	if !strings.Contains(idPrompt, "Designer (@designer") || !strings.Contains(idPrompt, "bot:"+des.ID) {
+	if want := filepath.Dir(des.SoulPath); bp.MemoryDir != want {
+		t.Fatalf("expected the bot's own memory folder %q, got %q", want, bp.MemoryDir)
+	}
+	if !strings.Contains(idPrompt, "Designer (@designer") || !strings.Contains(idPrompt, bp.MemoryDir+"/: MEMORY.md") ||
+		!strings.Contains(idPrompt, "--bot designer") || strings.Contains(idPrompt, "bot:"+des.ID) {
 		t.Fatalf("unexpected identityPrompt: %q", idPrompt)
 	}
 	if persp != "" || tagUser {
@@ -95,11 +100,12 @@ func TestServerBotPromptOverridesBashEnvAndExternalGroups(t *testing.T) {
 	}
 
 	// Room turn enables perspective projection + ALMA_ROOM_ID env.
-	_, _, rPersp, owner, rTag := s.botPromptOverrides(ctx, "th_room", turnprep.EnteredSend{
+	rbp := s.botPromptOverrides(ctx, "th_room", turnprep.EnteredSend{
 		BotID:        des.ID,
 		RoomThreadID: "th_room",
 		Facts:        nodebridge.TurnEnteredFacts{Source: "bot-room", HasSource: true},
 	})
+	rPersp, owner, rTag := rbp.PerspectiveBotID, rbp.OwnerName, rbp.TagUser
 	if rPersp != des.ID || !rTag || owner == "" {
 		t.Fatalf("expected room perspective projection for %s, got persp=%q tag=%v owner=%q", des.ID, rPersp, rTag, owner)
 	}
@@ -130,8 +136,9 @@ func TestServerBotPromptOverridesBashEnvAndExternalGroups(t *testing.T) {
 
 	// Default bot non-room turn produces nil botAuthor and empty soul override.
 	s.turnBots.clear("th_plain")
-	soulDef, idDef, _, _, _ := s.botPromptOverrides(ctx, "th_plain", turnprep.EnteredSend{})
-	if soulDef != "" || idDef != "" {
+	dbp := s.botPromptOverrides(ctx, "th_plain", turnprep.EnteredSend{})
+	soulDef, idDef := dbp.SoulPath, dbp.IdentityPrompt
+	if soulDef != "" || idDef != "" || dbp.MemoryDir != "" {
 		t.Fatalf("expected empty overrides for default non-room turn, got soul=%q id=%q", soulDef, idDef)
 	}
 	if s.botAuthorForThread(ctx, "th_plain") != nil {

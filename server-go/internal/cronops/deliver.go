@@ -35,6 +35,10 @@ func (o *Ops) deliver(b *jsonx.Object) (*jsonx.Object, error) {
 		return o.deliverWeixin(b)
 	case "dingtalk":
 		return o.deliverDingtalk(b)
+	case "feishu", "lark":
+		// Never the Telegram send below: a Feishu/Lark chat id is not a
+		// Telegram chat.
+		return o.deliverFeishu(b)
 	}
 	if o.Telegram == nil {
 		return nil, errDefer // the telegram group is Node's
@@ -117,6 +121,29 @@ func (o *Ops) deliverWeixin(b *jsonx.Object) (*jsonx.Object, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if err := o.Weixin(ctx, target, text); err != nil {
+		return nil, err
+	}
+	return jsonx.NewObject(), nil
+}
+
+// deliverFeishu is cronSendToFeishu(brand, target, text).
+func (o *Ops) deliverFeishu(b *jsonx.Object) (*jsonx.Object, error) {
+	if o.Feishu == nil {
+		return nil, errDefer // the Feishu/Lark bot is Node's
+	}
+	platform, _ := b.Val("platform").(string)
+	target, ok := b.Val("target").(string)
+	text, ok2 := b.Val("text").(string)
+	if !ok || !ok2 {
+		return nil, errDefer
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	handled, err := o.Feishu(ctx, platform, target, text)
+	if !handled {
+		return nil, errDefer
+	}
+	if err != nil {
 		return nil, err
 	}
 	return jsonx.NewObject(), nil
