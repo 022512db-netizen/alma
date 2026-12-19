@@ -53,6 +53,22 @@ describe('subagents-active', () => {
         });
         expect(parsePendingSubagents('claude', [...lines, doneNotif], T0)).toHaveLength(0);
 
+        // An agent that ended while the turn was still going is told in a
+        // queued_command attachment, never a user message (Discord: Ian).
+        const midTurn = JSON.stringify({
+            type: 'attachment',
+            timestamp: ts,
+            attachment: {
+                type: 'queued_command',
+                commandMode: 'task-notification',
+                prompt: '<task-notification>\n<task-id>ag1</task-id>\n<tool-use-id>tu_bg</tool-use-id>\n<status>completed</status>\n</task-notification>',
+            },
+        });
+        expect(parsePendingSubagents('claude', [...lines, midTurn], T0)).toHaveLength(0);
+        // Another attachment holding the same words is not that notice.
+        const hook = JSON.stringify({ type: 'attachment', timestamp: ts, attachment: { type: 'hook_success', content: '<task-notification><tool-use-id>tu_bg</tool-use-id></task-notification>' } });
+        expect(parsePendingSubagents('claude', [...lines, hook], T0)).toHaveLength(1);
+
         // Sidecar meta/jsonl check.
         const subDir = path.join(dir, 'sess-1', 'subagents');
         fs.mkdirSync(subDir, { recursive: true });

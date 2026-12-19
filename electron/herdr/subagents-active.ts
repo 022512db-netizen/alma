@@ -129,9 +129,15 @@ function parseClaudePendingSubagents(lines: string[], fallbackMs: number): Pendi
         const e = parseJson(raw);
         if (!e || e.isSidechain) continue;
         const typ = e.type;
-        if (typ !== 'assistant' && typ !== 'user') continue;
+        // A background task that ends while the turn is still going is told
+        // in an attachment (`queued_command`), never as a user message: read
+        // there too, or an agent that finished mid-turn reads as running and
+        // keeps the chat "working" after the turn is over (Discord: Ian).
+        const queued = typ === 'attachment' && e.attachment?.type === 'queued_command';
+        if (typ !== 'assistant' && typ !== 'user' && !queued) continue;
         const at = timestampMs(e.timestamp, fallbackMs);
-        const blocks = blocksOf(e.message?.content);
+        const blocks = queued ? blocksOf(e.attachment?.prompt) : blocksOf(e.message?.content);
+        const userTyp = queued ? 'user' : typ;
         const userTexts: string[] = [];
 
         for (const b of blocks) {
@@ -197,7 +203,7 @@ function parseClaudePendingSubagents(lines: string[], fallbackMs: number): Pendi
                         launchedAtMs: launchAt,
                     });
                 }
-            } else if (typ === 'user' && btype === 'text' && typeof b.text === 'string' && b.text) {
+            } else if (userTyp === 'user' && btype === 'text' && typeof b.text === 'string' && b.text) {
                 userTexts.push(b.text);
             }
         }

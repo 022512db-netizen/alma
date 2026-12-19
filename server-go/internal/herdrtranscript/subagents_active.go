@@ -142,11 +142,24 @@ func parseClaudePendingSubagents(lines []string, fallbackMS float64) []PendingSu
 			continue
 		}
 		typ, _ := get(e, "type").(string)
-		if typ != "assistant" && typ != "user" {
+		// A background task that ends while the turn is still going is told
+		// in an attachment (`queued_command`), never as a user message: read
+		// there too, or an agent that finished mid-turn reads as running and
+		// keeps the chat "working" after the turn is over (Discord: Ian).
+		attType, _ := get(get(e, "attachment"), "type").(string)
+		queued := typ == "attachment" && attType == "queued_command"
+		if typ != "assistant" && typ != "user" && !queued {
 			continue
 		}
 		at := timestampMS(get(e, "timestamp"), fallbackMS)
-		blocks := blocksOf(get(get(e, "message"), "content"))
+		var blocks []any
+		userTyp := typ
+		if queued {
+			blocks = blocksOf(get(get(e, "attachment"), "prompt"))
+			userTyp = "user"
+		} else {
+			blocks = blocksOf(get(get(e, "message"), "content"))
+		}
 		var userTexts []string
 		for _, b := range blocks {
 			if !isObj(b) {
@@ -243,7 +256,7 @@ func parseClaudePendingSubagents(lines []string, fallbackMS float64) []PendingSu
 						LaunchedAtMS: launchAt,
 					}
 				}
-			case typ == "user" && btype == "text":
+			case userTyp == "user" && btype == "text":
 				if s, ok := get(b, "text").(string); ok && s != "" {
 					userTexts = append(userTexts, s)
 				}

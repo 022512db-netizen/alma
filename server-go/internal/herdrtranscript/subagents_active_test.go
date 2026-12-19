@@ -65,6 +65,26 @@ func TestClaudePendingSubagentsLifecycle(t *testing.T) {
 		t.Fatalf("expected completion to clear subagent, got %+v", got)
 	}
 
+	// An agent that ended while the turn was still going is told in a
+	// queued_command attachment, never a user message (Discord: Ian).
+	midTurn := jsLine(map[string]any{
+		"type": "attachment", "timestamp": tLaunch,
+		"attachment": map[string]any{
+			"type": "queued_command", "commandMode": "task-notification",
+			"prompt": "<task-notification>\n<task-id>ag42</task-id>\n<tool-use-id>tu_agent</tool-use-id>\n<status>completed</status>\n</task-notification>",
+		},
+	})
+	if got := ParsePendingSubagents(Claude, append(append([]string{}, launchLines...), midTurn), nowMS); len(got) != 0 {
+		t.Fatalf("queued_command notification did not clear Agent subagent: %+v", got)
+	}
+	hook := jsLine(map[string]any{
+		"type": "attachment", "timestamp": tLaunch,
+		"attachment": map[string]any{"type": "hook_success", "content": "<task-notification><tool-use-id>tu_agent</tool-use-id></task-notification>"},
+	})
+	if got := ParsePendingSubagents(Claude, append(append([]string{}, launchLines...), hook), nowMS); len(got) != 1 {
+		t.Fatalf("a hook attachment cleared Agent subagent: %+v", got)
+	}
+
 	// Sidecar meta.json + jsonl checks: fresh -> alive, finished -> dead, stale -> dead.
 	subDir := filepath.Join(dir, "sess-1", "subagents")
 	if err := os.MkdirAll(subDir, 0o755); err != nil {
