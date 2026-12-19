@@ -74,6 +74,10 @@ func TestCvInlineVideo(t *testing.T) {
 	if d := cvVidDoc("http://h/x.mp4"); !strings.Contains(d, `x.mp4#t=0.001`) || !strings.Contains(d, `id="p"`) {
 		t.Error("the player shows no first frame or play button before it plays")
 	}
+	// The side panel's video too: it was black until played (Discord: NIZIX).
+	if d := apVideoDoc("http://h/x.mp4"); !strings.Contains(d, `x.mp4#t=0.001`) || !strings.Contains(d, `id="p"`) || !strings.Contains(d, "window.apCmd") {
+		t.Error("the side panel's video shows no first frame or play button, or lost its commands")
+	}
 	if cvVidFrameSrc("http://h/x.mp4#t=5") != "http://h/x.mp4#t=5" || cvVidFrameSrc("data:video/mp4;base64,AA") != "data:video/mp4;base64,AA" {
 		t.Error("a source with its own fragment, or a data URL, was changed")
 	}

@@ -87,6 +87,25 @@ func cvVidFrameSrc(src string) string {
 	return src + "#t=0.001"
 }
 
+// cvVidPlayCSS, cvVidPlayBtn and cvVidPlayJS are the play button in the
+// middle of a video that has not played yet (here and the side panel's,
+// apVideoDoc); the page's <video> is m.
+const cvVidPlayCSS = `#p{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;padding:0;border:0;border-radius:50%;
+background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 0 0 1px rgba(255,255,255,.14);
+display:flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .16s cubic-bezier(.23,1,.32,1),transform .12s cubic-bezier(.23,1,.32,1)}
+#p svg{width:22px;height:22px;margin-left:3px;fill:#fff}
+#p:active{transform:scale(.97)}
+body.on #p{opacity:0;pointer-events:none}
+`
+
+const cvVidPlayBtn = `<button id="p" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.6-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg></button>`
+
+const cvVidPlayJS = `
+document.getElementById('p').addEventListener('click', () => { m.play(); });
+m.addEventListener('play', () => { document.body.classList.add('on'); });
+m.addEventListener('ended', () => { document.body.classList.remove('on'); });
+`
+
 // cvVidDoc is the player's page: the system's <video> with its controls,
 // and a play button in the middle until it first plays, so a still frame
 // reads as a video.
@@ -94,21 +113,14 @@ func cvVidDoc(src string) string {
 	return apPreviewHead + `<style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000}
 video{display:block;width:100%;height:100%;object-fit:contain}
-#p{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;padding:0;border:0;border-radius:50%;
-background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 0 0 1px rgba(255,255,255,.14);
-display:flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .16s cubic-bezier(.23,1,.32,1),transform .12s cubic-bezier(.23,1,.32,1)}
-#p svg{width:22px;height:22px;margin-left:3px;fill:#fff}
-#p:active{transform:scale(.97)}
-body.on #p{opacity:0;pointer-events:none}
+` + cvVidPlayCSS + `
 </style></head><body><video id="m" controls playsinline preload="metadata" src=` + apJSString(cvVidFrameSrc(src)) + `></video>
-<button id="p" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.6-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg></button>
+` + cvVidPlayBtn + `
 <script>
 const m = document.getElementById('m');
 m.addEventListener('loadedmetadata', () => { document.title = 'ap:vid:' + m.videoWidth + ':' + m.videoHeight; });
 m.addEventListener('error', () => { document.title = 'ap:err:Could not load video'; });
-document.getElementById('p').addEventListener('click', () => { m.play(); });
-m.addEventListener('play', () => { document.body.classList.add('on'); });
-m.addEventListener('ended', () => { document.body.classList.remove('on'); });
+` + cvVidPlayJS + `
 </script></body></html>`
 }
 

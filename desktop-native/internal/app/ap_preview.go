@@ -482,15 +482,20 @@ window.apCmd = (c, v) => {
   else if (c === 'full') { if (m.requestFullscreen) m.requestFullscreen(); }
 };`
 
+// apVideoDoc is the side panel's video: its first frame and a play button
+// in the middle until it plays, as the chat's inline player (cv_video.go),
+// not a black box (Discord: NIZIX).
 func apVideoDoc(file string) string {
 	return apPreviewHead + `<style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000}
 body{display:flex;align-items:center;justify-content:center}
 video{max-width:100%;max-height:100%}
-</style></head><body><video id="m" preload="metadata" src=` + apJSString(file) + `></video>
+` + cvVidPlayCSS + `
+</style></head><body><video id="m" playsinline preload="metadata" src=` + apJSString(cvVidFrameSrc(file)) + `></video>
+` + cvVidPlayBtn + `
 <script>
 const m = document.getElementById('m');
-m.addEventListener('error', () => { document.title = 'ap:err:Could not load video'; });` + apMediaPost + `
+m.addEventListener('error', () => { document.title = 'ap:err:Could not load video'; });` + apMediaPost + cvVidPlayJS + `
 </script></body></html>`
 }
 
