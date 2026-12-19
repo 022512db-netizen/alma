@@ -50,6 +50,9 @@ type Route struct {
 	Darwin *bool
 	// Timeout overrides TestTimeout (tests).
 	Timeout time.Duration
+	// HeadStart is how long a reply waits for the pick as the user set it
+	// (chat.autoSelectWaitSeconds); nil is InteractiveBudgetMs.
+	HeadStart func(ctx context.Context) float64
 }
 
 // Register adds the route to the tool-model group.
@@ -263,7 +266,11 @@ func (rt *Route) test(w http.ResponseWriter, r *http.Request, body []byte, over 
 	m.Set("totalTimeMs", elapsed())
 	// How long a reply waits for the tool pick (ANALYSIS_HEAD_START_MS): a
 	// model that passes here slower than this never picks a turn's tools.
-	m.Set("interactiveBudgetMs", InteractiveBudgetMs)
+	budget := InteractiveBudgetMs
+	if rt.HeadStart != nil {
+		budget = rt.HeadStart(r.Context())
+	}
+	m.Set("interactiveBudgetMs", budget)
 	if res.Usage != nil {
 		m.Set("promptTokens", res.Usage.PromptTokens)
 		m.Set("completionTokens", res.Usage.CompletionTokens)

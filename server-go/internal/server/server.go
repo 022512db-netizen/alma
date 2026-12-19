@@ -1427,7 +1427,7 @@ func New(cfg Config) *Server {
 		}
 		return s.Chrome.Connected(), true
 	}
-	(&toolanalysis.Route{DB: s.DB, Gen: analysisGen, Relay: analysisRelay, Pricing: s.Caps.Pricing}).Register(r) // B90
+	(&toolanalysis.Route{DB: s.DB, Gen: analysisGen, Relay: analysisRelay, Pricing: s.Caps.Pricing, HeadStart: s.pickHeadStart}).Register(r) // B90
 	s.analysis = &toolanalysis.Bridge{Gen: analysisGen, Relay: analysisRelay}
 	(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
 	s.cuDriver = &computeruse.Driver{Daemon: s.computerUseDaemon, Shutdown: s.computerUseShutdown, Activity: s.cuActivity} // G227: idle, the daemon is Go's

@@ -590,7 +590,7 @@ import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { SendDedupe, SEND_DEDUPE_TTL_MS, sendOptimisticId } from './send-dedupe';
 import { picksNewAutoSelection } from './autoSelectionOrder';
-import { ANALYSIS_HEAD_START_MS, analysisWaitMs, capAnalysis, MEMORY_REWRITE_BUDGET_MS } from './pre-turn-analysis';
+import { ANALYSIS_HEAD_START_MS, analysisWaitMs, capAnalysis, headStartMs, MEMORY_REWRITE_BUDGET_MS } from './pre-turn-analysis';
 import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
@@ -22032,7 +22032,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         totalTimeMs: Math.round(totalTime),
                         // How long a reply waits for the tool pick: a model that passes
                         // here slower than this never picks a turn's tools.
-                        interactiveBudgetMs: ANALYSIS_HEAD_START_MS,
+                        interactiveBudgetMs: this.pickHeadStartMs(),
                         promptTokens: analysisResult.usage?.promptTokens,
                         completionTokens: analysisResult.usage?.completionTokens,
                         totalTokens: analysisResult.usage?.totalTokens,
@@ -22053,7 +22053,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     totalTimeMs: Math.round(totalTime),
                     // How long a reply waits for the tool pick: a model that passes
                     // here slower than this never picks a turn's tools.
-                    interactiveBudgetMs: ANALYSIS_HEAD_START_MS,
+                    interactiveBudgetMs: this.pickHeadStartMs(),
                     promptTokens: analysisResult.usage?.promptTokens,
                     completionTokens: analysisResult.usage?.completionTokens,
                     totalTokens: analysisResult.usage?.totalTokens,
@@ -23384,6 +23384,16 @@ Write it in the same language as the user's message (or the agent's reply if the
                 this.goUserSavePending.get(reqId)?.resolve(null);
             }
         });
+    }
+
+    /** How long a reply waits for the tool and skill picks: settings.chat.autoSelectWaitSeconds (pre-turn-analysis.ts). */
+    private pickHeadStartMs(): number {
+        try {
+            const raw = databaseService.getSettings()?.settingsData;
+            return headStartMs(raw ? JSON.parse(raw)?.chat?.autoSelectWaitSeconds : undefined);
+        } catch {
+            return ANALYSIS_HEAD_START_MS;
+        }
     }
 
     /** go-bridge(turnanalyses) R7b1: turn_analyses requests waiting for Go's answer, by reqId. */
@@ -28902,11 +28912,13 @@ ${memoryList}`;
         const skillSettingsResult = databaseService.getSettings();
         let defaultSkillSelection = 'auto';
         let hideOtherSkills = false;
+        let pickHeadStartMs = ANALYSIS_HEAD_START_MS;
         if (skillSettingsResult?.settingsData) {
             try {
                 const parsedSettings = JSON.parse(skillSettingsResult.settingsData);
                 defaultSkillSelection = parsedSettings?.chat?.defaultSkillSelection ?? 'auto';
                 hideOtherSkills = parsedSettings?.chat?.listUnpickedSkills === false;
+                pickHeadStartMs = headStartMs(parsedSettings?.chat?.autoSelectWaitSeconds);
             } catch {
                 // Use default if parsing fails
             }
@@ -29097,8 +29109,8 @@ ${memoryList}`;
         // reply used to start behind the tool model (X: @Xezn_w). See
         // pre-turn-analysis.ts.
         const noMemories = { context: '', usedMemories: [] as Array<{ id: string; content: string }> };
-        const toolsWaitMs = analysisWaitMs('tools');
-        const skillsWaitMs = analysisWaitMs('skills', { hideOtherSkills });
+        const toolsWaitMs = analysisWaitMs('tools', { headStartMs: pickHeadStartMs });
+        const skillsWaitMs = analysisWaitMs('skills', { hideOtherSkills, headStartMs: pickHeadStartMs });
         const memoryWaitMs = analysisWaitMs('memory');
         const toolAnalysisTimedOut = () => {
             console.warn(`[ParallelAnalysis] Tool analysis not back after ${toolsWaitMs}ms, replying without it`);

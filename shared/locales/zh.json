@@ -1900,6 +1900,11 @@
                 "title": "列出未选中技能的名称",
                 "desc": "让 AI 能加载自动选择漏掉的技能"
             },
+            "pickWait": {
+                "title": "等待自动选择工具和技能",
+                "desc": "超过这个时间，回复不等选择结果直接开始",
+                "seconds": "%s 秒"
+            },
             "skillModel": {
                 "title": "技能模型",
                 "desc": "为每条消息挑选技能"
@@ -5266,6 +5271,7 @@
             "hashlineEdit": "Hashline 编辑模式",
             "skillModel": "技能模型",
             "listUnpickedSkills": "列出未选中技能",
+            "pickWait": "等待自动选择工具和技能",
             "uiTheme": "主题外观",
             "font": "字体与字号",
             "density": "界面密度",

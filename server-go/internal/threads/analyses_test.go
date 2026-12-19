@@ -174,3 +174,16 @@ func TestTurnAnalysesChildEnv(t *testing.T) {
 		t.Fatalf("no Go turns: env %v", env)
 	}
 }
+
+// chat.autoSelectWaitSeconds, as electron/pre-turn-analysis.ts headStartMs
+// reads it (Discord: jujuxia).
+func TestHeadStartMs(t *testing.T) {
+	for _, c := range []struct {
+		in   any
+		want float64
+	}{{nil, 2000}, {"10", 2000}, {0.0, 2000}, {-3.0, 2000}, {10.0, 10000}, {0.2, 1000}, {120.0, 30000}} {
+		if got := HeadStartMs(c.in); got != c.want {
+			t.Errorf("HeadStartMs(%v) = %v, want %v", c.in, got, c.want)
+		}
+	}
+}

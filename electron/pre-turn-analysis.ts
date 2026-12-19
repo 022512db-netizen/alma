@@ -32,11 +32,22 @@ export const MEMORY_REWRITE_BUDGET_MS = 1_500;
 
 export type PreTurnSection = 'tools' | 'memory' | 'skills';
 
+/**
+ * The head start the user set: settings.chat.autoSelectWaitSeconds, a
+ * number of seconds, clamped to 1..30; anything else is the default. 2 s
+ * was too short for a slow tool model or provider, whose pick came back
+ * after the reply had started without it (Discord: jujuxia).
+ */
+export function headStartMs(seconds: unknown): number {
+    if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return ANALYSIS_HEAD_START_MS;
+    return Math.round(Math.min(Math.max(seconds, 1), PRE_TURN_ANALYSIS_TIMEOUT_MS / 1000) * 1000);
+}
+
 /** How long the reply waits for one pre-turn analysis. */
-export function analysisWaitMs(section: PreTurnSection, opts: { hideOtherSkills?: boolean } = {}): number {
+export function analysisWaitMs(section: PreTurnSection, opts: { hideOtherSkills?: boolean; headStartMs?: number } = {}): number {
     if (section === 'memory') return PRE_TURN_ANALYSIS_TIMEOUT_MS;
     if (section === 'skills' && opts.hideOtherSkills) return PRE_TURN_ANALYSIS_TIMEOUT_MS;
-    return ANALYSIS_HEAD_START_MS;
+    return opts.headStartMs ?? ANALYSIS_HEAD_START_MS;
 }
 
 /**

@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -32,6 +33,7 @@ func init() {
 		"chat.defaultToolSelection":           "auto",
 		"chat.defaultSkillSelection":          "auto",
 		"chat.listUnpickedSkills":             true,
+		"chat.autoSelectWaitSeconds":          2.0,
 		"chat.soundEffects.enabled":           false,
 		"chat.soundEffects.volume":            1.0,
 		"chat.soundEffects.synthPreset":       "classic",
@@ -114,6 +116,7 @@ var chatAdvancedAnchors = map[string]bool{
 	"settings-chat-browser-pip-top":  true,
 	"settings-chat-hashline-edit":    true,
 	"settings-chat-unpicked-skills":  true,
+	"settings-chat-pick-wait":        true,
 	"settings-chat-live-model":       true, // lt_settings.go
 }
 
@@ -330,8 +333,50 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	// Off: auto skill selection lists only its picks, not the other skills' names.
 	chatSwitch(c, p, s, "settings-chat-unpicked-skills", "chat.listUnpickedSkills", T("settings.chat.listUnpickedSkills.title", "List unpicked skills by name"),
 		T("settings.chat.listUnpickedSkills.desc", "Lets the AI load a skill auto selection missed"), s.str("chat.defaultSkillSelection") != "auto", nil)
+	chatPickWait(c, p, s)
 	chatSwitch(c, p, s, "settings-chat-hashline-edit", "tools.hashlineEdit", T("settings.chat.hashlineEditLabel", "Hashline edit mode (experimental)"),
 		T("settings.chatShort.hashline", "Edits reference LINE#HASH tags instead of exact text"), false, nil)
+}
+
+// chatPickWait is how long a reply waits for the automatic tool and skill
+// picks before it starts without them (chat.autoSelectWaitSeconds, read by
+// electron/pre-turn-analysis.ts and server-go threads.HeadStartMs). 2 s was
+// too short for a slow tool model or provider (Discord: jujuxia).
+func chatPickWait(c *ui.Context, p *theme.Palette, s *settingsWindow) {
+	T := i18n.T
+	cur := chatNum(s, "chat.autoSelectWaitSeconds", 2)
+	if cur <= 0 {
+		cur = 2
+	}
+	key := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+	var opts []selOpt
+	seen := false
+	for _, v := range []float64{2, 5, 10, 30} {
+		seen = seen || v == cur
+		opts = append(opts, selOpt{key(v), fmt.Sprintf(T("settings.chat.pickWait.seconds", "%s s"), key(v))})
+	}
+	if !seen {
+		opts = append(opts, selOpt{key(cur), fmt.Sprintf(T("settings.chat.pickWait.seconds", "%s s"), key(cur))})
+	}
+	picks := func(path string) bool { v := s.str(path); return v != "all" && v != "none" }
+	auto := picks("chat.defaultToolSelection") || picks("chat.defaultSkillSelection")
+	a2Mark(c, p, "settings-chat-pick-wait", sRowOf(c.Key("pick-wait"), p, sRowSpec{
+		title: T("settings.chat.pickWait.title", "Wait for automatic tool and skill selection"),
+		desc:  T("settings.chat.pickWait.desc", "A reply that would wait longer starts without the picks"),
+		reset: s.resetFor("chat.autoSelectWaitSeconds"),
+		control: func() {
+			box := ui.Box(c)
+			if !auto {
+				box.Opacity(0.5)
+			}
+			box.Children(func() {
+				if v, ok := s.rowSelect(c, p, "settings-chat-pick-wait", key(cur), opts); ok && auto {
+					if f, err := strconv.ParseFloat(v, 64); err == nil {
+						s.set("chat.autoSelectWaitSeconds", f)
+					}
+				}
+			})
+		}}))
 }
 
 // chatActions reads chat.selectionActions verbatim (blank rows included).

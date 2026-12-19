@@ -102,6 +102,18 @@ var preTurnAnalysisTimeout = 30 * time.Second
 // full cap, every turn. Tests shorten it.
 var analysisHeadStart = 2 * time.Second
 
+// HeadStartMs is headStartMs (electron/pre-turn-analysis.ts): the head
+// start the user set in settings.chat.autoSelectWaitSeconds, clamped to
+// 1..30 s; anything else is ANALYSIS_HEAD_START_MS. 2 s was too short for a
+// slow tool model or provider (Discord: jujuxia).
+func HeadStartMs(seconds any) float64 {
+	v, ok := seconds.(float64)
+	if !ok || v <= 0 || v != v || v > 1e300 {
+		return 2000
+	}
+	return float64(int64(min(max(v, 1), preTurnAnalysisTimeout.Seconds())*1000 + 0.5))
+}
+
 // sectionWait is how long section key may run: the memory retrieval the full
 // cap; tools and skills the frame's waitMs[key] (a positive number of ms, at
 // most the cap), else analysisHeadStart.

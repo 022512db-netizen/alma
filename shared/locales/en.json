@@ -1901,6 +1901,11 @@
                 "title": "List unpicked skills by name",
                 "desc": "Lets the AI load a skill auto selection missed"
             },
+            "pickWait": {
+                "title": "Wait for automatic tool and skill selection",
+                "desc": "A reply that would wait longer starts without the picks",
+                "seconds": "%s s"
+            },
             "skillModel": {
                 "title": "Skill Model",
                 "desc": "Picks the skills for each message"
@@ -5267,6 +5272,7 @@
             "hashlineEdit": "Hashline Edit Mode",
             "skillModel": "Skill Model",
             "listUnpickedSkills": "List Unpicked Skills",
+            "pickWait": "Wait for Tool & Skill Picks",
             "uiTheme": "Theme Appearance",
             "font": "Font Family & Size",
             "density": "Interface Density",

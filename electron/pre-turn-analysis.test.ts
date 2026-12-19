@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ANALYSIS_HEAD_START_MS, analysisWaitMs, capAnalysis, PRE_TURN_ANALYSIS_TIMEOUT_MS } from './pre-turn-analysis';
+import { ANALYSIS_HEAD_START_MS, analysisWaitMs, capAnalysis, headStartMs, PRE_TURN_ANALYSIS_TIMEOUT_MS } from './pre-turn-analysis';
 
 // X: @Xezn_w — "每一次请求回复开始的时候，都会调用一次工具模型。这很慢": the reply
 // waited for the tool and skill picks (tool model calls) for up to 30 s, every turn.
@@ -15,6 +15,21 @@ describe('pre-turn analysis waits', () => {
         // Unpicked skills hidden: the picks are the only way a skill reaches the turn.
         expect(analysisWaitMs('skills', { hideOtherSkills: true })).toBe(PRE_TURN_ANALYSIS_TIMEOUT_MS);
         expect(analysisWaitMs('tools', { hideOtherSkills: true })).toBe(ANALYSIS_HEAD_START_MS);
+    });
+
+    // Discord: jujuxia — 2 s was too short for a slow tool model or provider.
+    it('waits for the picks as long as chat.autoSelectWaitSeconds says', () => {
+        expect(headStartMs(undefined)).toBe(ANALYSIS_HEAD_START_MS);
+        expect(headStartMs('10')).toBe(ANALYSIS_HEAD_START_MS);
+        expect(headStartMs(0)).toBe(ANALYSIS_HEAD_START_MS);
+        expect(headStartMs(Number.NaN)).toBe(ANALYSIS_HEAD_START_MS);
+        expect(headStartMs(10)).toBe(10_000);
+        expect(headStartMs(0.2)).toBe(1_000);
+        expect(headStartMs(120)).toBe(PRE_TURN_ANALYSIS_TIMEOUT_MS);
+        expect(analysisWaitMs('tools', { headStartMs: 5_000 })).toBe(5_000);
+        expect(analysisWaitMs('skills', { headStartMs: 5_000 })).toBe(5_000);
+        expect(analysisWaitMs('skills', { headStartMs: 5_000, hideOtherSkills: true })).toBe(PRE_TURN_ANALYSIS_TIMEOUT_MS);
+        expect(analysisWaitMs('memory', { headStartMs: 5_000 })).toBe(PRE_TURN_ANALYSIS_TIMEOUT_MS);
     });
 
     it('does not hold the reply behind a slow tool model call', async () => {

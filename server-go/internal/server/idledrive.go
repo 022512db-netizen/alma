@@ -396,15 +396,25 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	}
 	sec.Set("prepareId", id)
 	sec.Set("threadId", threadID)
-	// Unpicked skills hidden (chat.listUnpickedSkills === false): the picks
-	// are the only way a skill reaches the turn, so the skill analysis keeps
-	// the full cap, as Node's frame says (electron/pre-turn-analysis.ts).
+	// The tool and skill picks wait chat.autoSelectWaitSeconds; unpicked
+	// skills hidden (chat.listUnpickedSkills === false), the picks are the
+	// only way a skill reaches the turn, so the skill analysis keeps the full
+	// cap, as Node's frame says (electron/pre-turn-analysis.ts).
 	if s.Settings != nil {
 		if st, err := s.Settings.Stored(ctx); err == nil && st != nil {
-			if chat, ok := jsonx.AsObject(st.Val("chat")); ok && chat.Val("listUnpickedSkills") == false {
+			if chat, ok := jsonx.AsObject(st.Val("chat")); ok {
 				w := jsonx.NewObject()
-				w.Set("skills", 30000.0)
-				sec.Set("waitMs", w)
+				if set, ok := chat.Val("autoSelectWaitSeconds").(float64); ok && set > 0 {
+					head := threads.HeadStartMs(set)
+					w.Set("tools", head)
+					w.Set("skills", head)
+				}
+				if chat.Val("listUnpickedSkills") == false {
+					w.Set("skills", 30000.0)
+				}
+				if w.Len() > 0 {
+					sec.Set("waitMs", w)
+				}
 			}
 		}
 	}
@@ -725,4 +735,17 @@ func trailingUserMessage(ctx context.Context, db *sql.DB, threadID, rowID string
 	}
 	path, _ := md.Val("activePath").([]any)
 	return len(path) > 0 && path[len(path)-1] == rowID, ""
+}
+
+// pickHeadStart is how long a reply waits for the tool and skill picks, in
+// ms: settings.chat.autoSelectWaitSeconds (threads.HeadStartMs).
+func (s *Server) pickHeadStart(ctx context.Context) float64 {
+	if s.Settings != nil {
+		if st, err := s.Settings.Stored(ctx); err == nil && st != nil {
+			if chat, ok := jsonx.AsObject(st.Val("chat")); ok {
+				return threads.HeadStartMs(chat.Val("autoSelectWaitSeconds"))
+			}
+		}
+	}
+	return threads.HeadStartMs(nil)
 }
