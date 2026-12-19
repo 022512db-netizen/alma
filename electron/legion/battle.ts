@@ -141,6 +141,7 @@ export interface Member {
     role: Role;
     agent: Agent;
     model?: string;
+    effort?: string;
     /** Its conversation once started (a lead child ref). */
     ref?: string;
     /** Its number under the lead (`#n`). */

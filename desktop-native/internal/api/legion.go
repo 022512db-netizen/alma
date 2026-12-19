@@ -29,6 +29,7 @@ type LegionUnit struct {
 	Role      string          `json:"role"` // cmd, eng, rev, sco
 	Agent     string          `json:"agent"`
 	Model     string          `json:"model,omitempty"`
+	Effort    string          `json:"effort,omitempty"` // its thinking effort, in its agent's terms; "" is the default
 	Computer  *LegionComputer `json:"computer,omitempty"`
 	Notes     []string        `json:"notes"`
 	Stats     LegionStats     `json:"stats"`
@@ -234,6 +235,7 @@ type LegionMember struct {
 	Role       string          `json:"role"`
 	Agent      string          `json:"agent"`
 	Model      string          `json:"model,omitempty"`
+	Effort     string          `json:"effort,omitempty"`
 	Ref        string          `json:"ref,omitempty"`
 	N          int             `json:"n,omitempty"`
 	State      string          `json:"state"`
@@ -627,4 +629,13 @@ func (c *Client) LegionImportUnit(ctx context.Context, file map[string]any) (*Le
 		return nil, err
 	}
 	return &out, nil
+}
+
+// HerdrAgentModels is GET /api/herdr/models?agent=: the models a CLI agent
+// on this computer starts on and the thinking efforts each takes, raw, for
+// herdr.ParseAgentLaunch.
+func (c *Client) HerdrAgentModels(ctx context.Context, agent string) (any, error) {
+	var raw any
+	err := c.do(ctx, "GET", "/api/herdr/models?agent="+url.QueryEscape(agent), nil, &raw)
+	return raw, err
 }

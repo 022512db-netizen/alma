@@ -210,6 +210,7 @@ type Member struct {
 	Role       string    `json:"role"`
 	Agent      string    `json:"agent"`
 	Model      string    `json:"model,omitempty"`
+	Effort     string    `json:"effort,omitempty"`
 	Ref        string    `json:"ref,omitempty"`
 	N          int       `json:"n,omitempty"`
 	State      string    `json:"state"`

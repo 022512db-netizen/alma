@@ -565,4 +565,24 @@ describe('LegionService: the battle', () => {
         const p2 = svc.plan({ op: d.op.id, plan: { rounds: [{ title: 'R1', tasks: [{ callsign: eng.callsign, what: 'probe', base: 'local' }] }] } });
         expect(p2.op.members![0].base).toBeUndefined();
     });
+
+    it('a soldier keeps its own model and thinking effort, spawned with them; an agent change drops the effort (Discord: jym)', async () => {
+        const s = await svc.scaffold({ projectId: 'p1', template: 'light' });
+        const eng = s.slots.find(sl => sl.unit?.role !== 'cmd')!.unit!;
+        const u = svc.updateUnit({ unit: eng.callsign, agent: 'codex', model: 'gpt-5', effort: 'high' });
+        expect(u).toMatchObject({ agent: 'codex', model: 'gpt-5', effort: 'high' });
+        const r = svc.recruit({ role: 'eng', agent: 'claude', callsign: 'kilo', model: 'opus', effort: 'max' });
+        expect(r).toMatchObject({ model: 'opus', effort: 'max' });
+        expect(svc.updateUnit({ unit: 'kilo', agent: 'pi' }).effort).toBeUndefined();
+        expect(svc.updateUnit({ unit: 'kilo', effort: 'low' }).effort).toBe('low');
+        expect(svc.updateUnit({ unit: 'kilo', effort: '' }).effort).toBeUndefined();
+
+        svc.updateSquad({ squad: s.id, orders: { confirmBrief: false } });
+        const d = await svc.deploy({ squad: s.id, task: 'Effort probe', lead: 'herdr:hc:t1', self: true });
+        const m = d.op.members!.find(x => x.callsign === eng.callsign)!;
+        expect(m).toMatchObject({ model: 'gpt-5', effort: 'high' });
+        svc.plan({ op: d.op.id, plan: { rounds: [{ title: 'R1', tasks: [{ callsign: eng.callsign, what: 'probe' }] }] } });
+        await svc.spawn({ op: d.op.id, callsign: eng.callsign, text: 'probe' });
+        expect(spawned.at(-1)).toMatchObject({ agent: 'codex', model: 'gpt-5', effort: 'high' });
+    });
 });

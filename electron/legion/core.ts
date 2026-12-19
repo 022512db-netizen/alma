@@ -55,6 +55,8 @@ export interface Unit {
     role: Role;
     agent: Agent;
     model?: string;
+    /** Its thinking effort, in its agent's own terms (`alma lead spawn --effort`); unset is the agent's default. */
+    effort?: string;
     /** A computer id from `alma herdr computers`; unset is this computer. */
     computer?: { id: string; label: string };
     /** Standing notes it carries into every operation. */
@@ -495,6 +497,7 @@ const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 export function spawnLine(u: Unit, cwd: string, title: string): string {
     const parts = ['alma lead spawn', `--agent ${u.agent}`];
     if (u.model) parts.push(`--model ${q(u.model)}`);
+    if (u.effort) parts.push(`--effort ${q(u.effort)}`);
     if (u.computer) parts.push(`--computer ${q(u.computer.label)}`);
     if (u.agent !== 'alma') parts.push(`--cwd ${q(cwd)}`);
     parts.push(q(title), '--file - <<\'EOF\'');
@@ -528,7 +531,7 @@ export function commanderBrief(i: { op: Op; squad: Squad; members: CommandUnit[]
                 carry.length ? `\n    carries: ${carry.join(' / ')}` : '',
                 u.skills?.length ? `\n    skills: ${u.skills.join(', ')} (name them in its brief)` : '',
             ].join('');
-            return `- ${titleCase(u.callsign)} — ${ROLE_LABELS[u.role]}, ${AGENT_LABELS[u.agent]}${u.model ? ` · ${u.model}` : ''}${where}${area}${extra}`;
+            return `- ${titleCase(u.callsign)} — ${ROLE_LABELS[u.role]}, ${AGENT_LABELS[u.agent]}${u.model ? ` · ${u.model}` : ''}${u.effort ? ` · ${u.effort} effort` : ''}${where}${area}${extra}`;
         })
         .join('\n');
     const scout = others.find(m => m.unit.role === 'sco');

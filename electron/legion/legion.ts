@@ -553,6 +553,7 @@ export class LegionService {
         if (taken.includes(callsign)) throw new LegionError(409, `${titleCase(callsign)} is already on the roster`);
         const u = this.newUnit(role, agent, callsign);
         if (str(b.model)) u.model = str(b.model);
+        if (str(b.effort)) u.effort = str(b.effort);
         if (Array.isArray(b.notes)) u.notes = (b.notes as unknown[]).map(str).filter((x): x is string => !!x).slice(0, 12);
         if (Array.isArray(b.skills)) u.skills = (b.skills as unknown[]).map(str).filter((x): x is string => !!x).slice(0, 12);
         if (str(b.fromRef)) u.origin = { ref: str(b.fromRef)!, title: (str(b.fromTitle) ?? '').slice(0, 120) };
@@ -580,11 +581,17 @@ export class LegionService {
         const rawAgent = str(b.agent);
         if (rawAgent) {
             if (!isAgent(rawAgent)) throw new LegionError(400, `unknown agent ${rawAgent}; supported: ${AGENTS.join(', ')}`);
+            // Efforts are each agent's own words: another agent starts at its default.
+            if (rawAgent !== u.agent && b.effort === undefined) delete u.effort;
             u.agent = rawAgent;
         }
         if (b.model !== undefined) {
             if (str(b.model)) u.model = str(b.model);
             else delete u.model;
+        }
+        if (b.effort !== undefined) {
+            if (str(b.effort)) u.effort = str(b.effort);
+            else delete u.effort;
         }
         if (b.computer !== undefined) {
             const c = b.computer as { id?: unknown; label?: unknown } | null;
@@ -1158,6 +1165,7 @@ export class LegionService {
             role: u.role,
             agent: u.agent,
             ...(u.model ? { model: u.model } : {}),
+            ...(u.effort ? { effort: u.effort } : {}),
             state: 'pending',
             ...(slot.area ? { area: slot.area } : {}),
             ...(base ? { base } : u.computer ? { base: u.computer.label } : {}),
@@ -1203,6 +1211,7 @@ export class LegionService {
             brief,
             agent: m.agent,
             ...(m.model ? { model: m.model } : {}),
+            ...(m.effort ? { effort: m.effort } : {}),
             ...(m.base && !isLocalBase(m.base) && m.agent !== 'alma' ? { computer: m.base } : {}),
             ...(m.agent !== 'alma' && s ? { cwd: s.cwd, newWorkspace: true } : {}),
             ...(s?.projectId && m.agent === 'alma' ? { projectId: s.projectId } : {}),
@@ -1666,6 +1675,7 @@ export class LegionService {
         if (taken.includes(callsign)) callsign = nextCallsign(taken);
         const u = this.newUnit(role, agent, callsign);
         if (str(raw.model)) u.model = str(raw.model);
+        if (str(raw.effort)) u.effort = str(raw.effort);
         const strs = (v: unknown, n: number) => (Array.isArray(v) ? v.map(str).filter((x): x is string => !!x).slice(0, n) : []);
         u.notes = strs(raw.notes, 12);
         if (Array.isArray(raw.skills)) u.skills = strs(raw.skills, 12);

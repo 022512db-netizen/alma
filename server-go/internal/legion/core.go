@@ -152,6 +152,7 @@ type Unit struct {
 	Role        string       `json:"role"`
 	Agent       string       `json:"agent"`
 	Model       string       `json:"model,omitempty"`
+	Effort      string       `json:"effort,omitempty"` // in its agent's own terms (alma lead spawn --effort); "" is the agent's default
 	Computer    *Computer    `json:"computer,omitempty"`
 	Notes       []string     `json:"notes"`
 	Stats       Stats        `json:"stats"`
@@ -835,6 +836,9 @@ func commanderBrief(op *Op, squad *Squad, members []commandUnit) string {
 		model := ""
 		if u.Model != "" {
 			model = " · " + u.Model
+		}
+		if u.Effort != "" {
+			model += " · " + u.Effort + " effort"
 		}
 		lines = append(lines, "- "+titleCase(u.Callsign)+" — "+label(roleLabels, u.Role)+", "+label(agentLabels, u.Agent)+model+where+area+extra)
 	}

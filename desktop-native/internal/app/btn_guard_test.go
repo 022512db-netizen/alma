@@ -38,6 +38,7 @@ var btnGuardAllow = map[string]bool{
 	"artifacts_git_sections.go:artGCommitItem":        true,
 	"bd_page.go:bdAddCard":                            true,
 	"bd_page.go:bdAgentChips":                         true,
+	"bd_page.go:agentModelSelect":                     true,
 	"bp_view.go:bpServerControls":                     true,
 	"br_oa_providers.go:brOaCopAccountRow":            true,
 	"c1_art_ppt.go:c1ArtPptLayerRow":                  true,

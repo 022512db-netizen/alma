@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -40,6 +41,10 @@ type lgxState struct {
 	skillNew string
 	modelBuf string
 	modelFor string
+	// CLI agents' models and efforts (lg_models.go)
+	launches    map[string]herdr.AgentLaunch
+	launchAsked map[string]bool
+	modelPick   map[string]*chModelPick
 	recruit  lgRecruitForm
 	slotsW   float32 // the slot grid's width, last frame
 
@@ -66,6 +71,7 @@ type lgRecruitForm struct {
 	role     string
 	agent    string
 	model    string
+	effort   string
 	callsign string
 	from     string // a chat ref to take the unit from, or ""
 	err      string
@@ -621,7 +627,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 				// new one (Discord: Asty — alma to pi took a new recruit).
 				lgSection(c, p, "agent", i18n.T("legion.unit.agent", "Agent"), func() {
 					if v, ok := netSNativeSelect(c, p, "agent-sel", u.Agent, lgAgentOpts()); ok && v != u.Agent && st.busy == "" {
-						body := map[string]any{"agent": v}
+						body := map[string]any{"agent": v, "effort": ""} // efforts are each agent's own words
 						if (v == "alma") != (u.Agent == "alma") {
 							body["model"] = "" // an Alma provider:model means nothing to a CLI agent, and back
 							x.modelBuf = ""
@@ -637,11 +643,34 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 						}
 						return
 					}
+					pick := func(v string) {
+						if v != u.Model && st.busy == "" {
+							x.modelBuf = v
+							body := map[string]any{"model": v}
+							if !a.lgEffortOK(x, u.Agent, v, u.Effort) {
+								body["effort"] = ""
+							}
+							set(body)
+						}
+					}
+					if a.lgModelPicker(c, p, x, "lg-unit-model-pick", u.Agent, u.Model, pick) {
+						return
+					}
 					in := g3Input(c.Key("model-in"), p, &x.modelBuf, lgAgent(u.Agent)).FillWidth()
 					if (in.Submitted() || lgBlurred("lg-unit-model", in.Focused())) && strings.TrimSpace(x.modelBuf) != u.Model && st.busy == "" {
 						set(map[string]any{"model": strings.TrimSpace(x.modelBuf)})
 					}
 				})
+				// A commander is started by the squad itself, not by alma lead spawn: no effort there.
+				if u.Role != "cmd" && a.lgEfforts(x, u.Agent, u.Model, u.Effort) != nil {
+					lgSection(c, p, "effort", i18n.T("board.reasoningEffort", "Thinking effort"), func() {
+						a.lgEffortRow(c, p, x, u.Agent, u.Model, u.Effort, func(v string) {
+							if v != u.Effort && st.busy == "" {
+								set(map[string]any{"effort": v})
+							}
+						})
+					})
+				}
 				if u.Origin != nil && u.Origin.Title != "" {
 					g4Xs(c, i18n.T("legion.unit.origin", "Taken from “{{title}}”", "title", u.Origin.Title), p.MutedForeground)
 				}
@@ -873,6 +902,9 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 					if (v == "alma") != (f.agent == "alma") {
 						f.model = "" // an Alma provider:model means nothing to a CLI agent, and back
 					}
+					if v != f.agent {
+						f.effort = "" // efforts are each agent's own words
+					}
 					f.agent = v
 				}
 			})
@@ -883,8 +915,27 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 					}
 					return
 				}
-				g3Input(c.Key("rc-model-in"), p, &f.model, i18n.T("legion.unit.modelDefault", "The agent's default")).Grow(1)
+				pick := func(v string) {
+					f.model = v
+					if !a.lgEffortOK(x, f.agent, v, f.effort) {
+						f.effort = ""
+					}
+				}
+				if l, ok := a.lgLaunch(x, f.agent); ok && len(l.Models) > 0 {
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+						a.lgModelPicker(c, p, x, "lg-rc-model-pick", f.agent, f.model, pick)
+					})
+				} else {
+					g3Input(c.Key("rc-model-in"), p, &f.model, i18n.T("legion.unit.modelDefault", "The agent's default")).Grow(1)
+				}
 			})
+			if f.role != "cmd" && a.lgEfforts(x, f.agent, strings.TrimSpace(f.model), f.effort) != nil {
+				row("rc-effort", i18n.T("board.reasoningEffort", "Thinking effort"), func() {
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+						a.lgEffortRow(c, p, x, f.agent, strings.TrimSpace(f.model), f.effort, func(v string) { f.effort = v })
+					})
+				})
+			}
 			row("rc-cs", i18n.T("legion.unit.callsign", "Callsign"), func() {
 				g3Input(c.Key("rc-cs-in"), p, &f.callsign, i18n.T("legion.unit.callsignNext", "Next in the alphabet")).Grow(1)
 			})
@@ -908,6 +959,9 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 				body := map[string]any{"role": f.role, "agent": f.agent}
 				if m := strings.TrimSpace(f.model); m != "" {
 					body["model"] = m
+				}
+				if f.effort != "" && f.role != "cmd" {
+					body["effort"] = f.effort
 				}
 				if cs := strings.ToLower(strings.TrimSpace(f.callsign)); cs != "" {
 					body["callsign"] = cs

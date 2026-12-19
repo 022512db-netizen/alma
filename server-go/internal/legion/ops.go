@@ -1061,7 +1061,7 @@ func (s *Service) upgrade(op *Op) {
 }
 
 func (s *Service) newMember(u *Unit, sl Slot, base string) *Member {
-	m := &Member{Callsign: u.Callsign, UnitID: u.ID, Role: u.Role, Agent: u.Agent, Model: u.Model, State: "pending", Segments: []Segment{}}
+	m := &Member{Callsign: u.Callsign, UnitID: u.ID, Role: u.Role, Agent: u.Agent, Model: u.Model, Effort: u.Effort, State: "pending", Segments: []Segment{}}
 	if sl.Area != nil {
 		m.Area = *sl.Area
 	}
@@ -1160,6 +1160,9 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (any, error) {
 	sb.Set("agent", m.Agent)
 	if m.Model != "" {
 		sb.Set("model", m.Model)
+	}
+	if m.Effort != "" {
+		sb.Set("effort", m.Effort)
 	}
 	if m.Base != "" && !isLocalBase(m.Base) && m.Agent != "alma" {
 		sb.Set("computer", m.Base)
@@ -2202,6 +2205,9 @@ func (s *Service) ImportUnit(b *jsonx.Object) (any, error) {
 	u := s.newUnit(role, agent, callsign)
 	if m := str(raw.Val("model")); m != "" {
 		u.Model = m
+	}
+	if e := str(raw.Val("effort")); e != "" {
+		u.Effort = e
 	}
 	list := func(k string) ([]any, bool) { l, ok := raw.Val(k).([]any); return l, ok }
 	if l, ok := list("notes"); ok {

@@ -1294,3 +1294,71 @@ func TestOrdersBaseLocalOverridesStaleUnitComputerAndPlanLocalClearsBase(t *test
 		t.Fatalf("plan2 base = %q, want empty (local)", got)
 	}
 }
+
+// A soldier keeps its own model and thinking effort and is spawned with them;
+// changing its agent drops an effort the new agent may not take (Discord: jym).
+func TestUnitEffortIsKeptAndSpawned(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	s := r.scaffold(obj("projectId", "p1", "template", "light"))
+	var eng string
+	for _, sl := range list(at(s, "slots")) {
+		if at(sl, "unit.role") != "cmd" {
+			eng = at(sl, "unit.callsign").(string)
+			break
+		}
+	}
+	uv, err := r.svc.UpdateUnit(obj("unit", eng, "agent", "codex", "model", "gpt-5", "effort", "high"))
+	u := must(t, uv, err)
+	if at(u, "model") != "gpt-5" || at(u, "effort") != "high" {
+		t.Fatalf("unit = %v", u)
+	}
+	rv, err := r.svc.Recruit(obj("role", "eng", "agent", "claude", "callsign", "kilo", "model", "opus", "effort", "max"))
+	if k := must(t, rv, err); at(k, "effort") != "max" {
+		t.Fatalf("recruit effort = %v", at(k, "effort"))
+	}
+	kv, err := r.svc.UpdateUnit(obj("unit", "kilo", "agent", "pi"))
+	if k := must(t, kv, err); at(k, "effort") != nil {
+		t.Fatalf("effort after agent change = %v, want none", at(k, "effort"))
+	}
+	kv, err = r.svc.UpdateUnit(obj("unit", "kilo", "effort", "low"))
+	if k := must(t, kv, err); at(k, "effort") != "low" {
+		t.Fatalf("effort = %v, want low", at(k, "effort"))
+	}
+	kv, err = r.svc.UpdateUnit(obj("unit", "kilo", "effort", ""))
+	if k := must(t, kv, err); at(k, "effort") != nil {
+		t.Fatalf("cleared effort = %v", at(k, "effort"))
+	}
+
+	if _, err := r.svc.UpdateSquad(obj("squad", at(s, "id"), "orders", obj("confirmBrief", false))); err != nil {
+		t.Fatal(err)
+	}
+	dv, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Effort probe", "lead", "herdr:hc:t1", "self", true))
+	d := must(t, dv, err)
+	opID := at(d, "op.id")
+	found := false
+	for _, m := range list(at(d, "op.members")) {
+		if at(m, "callsign") == eng {
+			found = true
+			if at(m, "effort") != "high" || at(m, "model") != "gpt-5" {
+				t.Fatalf("member = %v", m)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no member %s", eng)
+	}
+	plan := obj("rounds", arr(obj("title", "R1", "tasks", arr(obj("callsign", eng, "what", "probe")))))
+	if _, err := r.svc.Plan(obj("op", opID, "plan", plan)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.Spawn(ctx, obj("op", opID, "callsign", eng, "text", "probe")); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	b := r.spawned[len(r.spawned)-1]
+	r.mu.Unlock()
+	if jsonx.ToString(b.Val("effort")) != "high" || jsonx.ToString(b.Val("model")) != "gpt-5" || jsonx.ToString(b.Val("agent")) != "codex" {
+		t.Fatalf("spawn body effort=%v model=%v agent=%v", b.Val("effort"), b.Val("model"), b.Val("agent"))
+	}
+}

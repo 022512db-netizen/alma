@@ -878,78 +878,85 @@ func (a *App) bdModelField(c *ui.Context, p *theme.Palette, key string, f *bdFor
 			pk = &chModelPick{}
 			st.modelPick[key] = pk
 		}
-		group := T("board.agentDefault", "Default")
-		for _, k := range herdr.AgentKinds {
-			if string(k.Kind) == agent && agent != "" {
-				group = k.Title
+		a.agentModelSelect(c, p, key, pk, agent, f.model, models, func(v string) {
+			f.model = v
+			if card {
+				a.bdClampEffort(st, f, true)
 			}
-		}
-		def := T("board.agentDefault", "Default")
-		opts := []chModelOpt{{value: "", label: def, providerName: group}}
-		known := false
-		q := strings.ToLower(strings.TrimSpace(pk.search))
-		shown := 0
-		for _, m := range models {
-			if m.value == f.model {
-				known = true
-			}
-			// pi lists hundreds: the search narrows them, the list shows the first ones.
-			if m.value != f.model && (shown >= bdModelsShown || !modelMatch(q, m.value, m.label)) {
-				continue
-			}
-			shown++
-			if m.providerName == "" {
-				m.providerName = group
-			}
-			opts = append(opts, m)
-		}
-		typed := T("board.modelTyped", "Custom")
-		if f.model != "" && !known {
-			opts = append(opts, chModelOpt{value: f.model, label: f.model, providerName: typed})
-		}
-		if s := strings.TrimSpace(pk.search); s != "" && s != f.model && !slices.ContainsFunc(models, func(m chModelOpt) bool { return m.value == s }) {
-			opts = append(opts, chModelOpt{value: s, label: s, providerName: typed})
-		}
-		display := def
-		if f.model != "" {
-			display = f.model
-			for _, m := range models {
-				if m.value == f.model && m.label != "" {
-					display = m.label
-				}
-			}
-		}
-		trig := ui.ButtonBase(c.Key(key+"-trigger")).FillWidth().Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
-			Border(sgRule, p.Input).AlignItems(ui.Center).Label(display)
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if trig.Hovered() {
-				bg = p.Input.Alpha(0.5)
-			}
-			trig.Background(bg)
-		}
-		fg := p.Foreground
-		if f.model == "" {
-			fg = p.MutedForeground
-		}
-		trig.Children(func() {
-			ui.Text(c, display).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
-			ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.4)
 		})
-		if trig.Clicked() {
-			pk.open = !pk.open
-			if pk.open {
-				pk.search, pk.hi, pk.focused = "", 0, false
+	})
+}
+
+// agentModelSelect is a CLI agent's model list as a searchable picker that
+// also takes a name as typed; value "" is the agent's own default. The
+// board's cards and Legion's units share it.
+func (a *App) agentModelSelect(c *ui.Context, p *theme.Palette, key string, pk *chModelPick, agent, value string, models []chModelOpt, choose func(string)) {
+	T := i18n.T
+	group := T("board.agentDefault", "Default")
+	for _, k := range herdr.AgentKinds {
+		if string(k.Kind) == agent && agent != "" {
+			group = k.Title
+		}
+	}
+	def := T("board.agentDefault", "Default")
+	opts := []chModelOpt{{value: "", label: def, providerName: group}}
+	known := false
+	q := strings.ToLower(strings.TrimSpace(pk.search))
+	shown := 0
+	for _, m := range models {
+		if m.value == value {
+			known = true
+		}
+		// pi lists hundreds: the search narrows them, the list shows the first ones.
+		if m.value != value && (shown >= bdModelsShown || !modelMatch(q, m.value, m.label)) {
+			continue
+		}
+		shown++
+		if m.providerName == "" {
+			m.providerName = group
+		}
+		opts = append(opts, m)
+	}
+	typed := T("board.modelTyped", "Custom")
+	if value != "" && !known {
+		opts = append(opts, chModelOpt{value: value, label: value, providerName: typed})
+	}
+	if s := strings.TrimSpace(pk.search); s != "" && s != value && !slices.ContainsFunc(models, func(m chModelOpt) bool { return m.value == s }) {
+		opts = append(opts, chModelOpt{value: s, label: s, providerName: typed})
+	}
+	display := def
+	if value != "" {
+		display = value
+		for _, m := range models {
+			if m.value == value && m.label != "" {
+				display = m.label
 			}
 		}
-		a.chModelPopover(c, p, pk, trig, opts, f.model, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"),
-			func(v string) {
-				f.model = v
-				if card {
-					a.bdClampEffort(st, f, true)
-				}
-			})
+	}
+	trig := ui.ButtonBase(c.Key(key+"-trigger")).FillWidth().Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
+		Border(sgRule, p.Input).AlignItems(ui.Center).Label(display)
+	if p.Dark {
+		bg := p.Input.Alpha(0.3)
+		if trig.Hovered() {
+			bg = p.Input.Alpha(0.5)
+		}
+		trig.Background(bg)
+	}
+	fg := p.Foreground
+	if value == "" {
+		fg = p.MutedForeground
+	}
+	trig.Children(func() {
+		ui.Text(c, display).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
+		ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.4)
 	})
+	if trig.Clicked() {
+		pk.open = !pk.open
+		if pk.open {
+			pk.search, pk.hi, pk.focused = "", 0, false
+		}
+	}
+	a.chModelPopover(c, p, pk, trig, opts, value, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"), choose)
 }
 
 // bdEffortField picks an optional reasoning effort for a card's run: empty is
@@ -982,36 +989,44 @@ func (a *App) bdEffortField(c *ui.Context, p *theme.Palette, key string, f *bdFo
 	}
 	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
 		bdFieldLabel(c, p, i18n.T("board.reasoningEffort", "Thinking effort"))
-		ui.Row(c).Gap(4.875).Wrap().Children(func() {
-			for _, lv := range opts {
-				lv := lv
-				title := i18n.T("board.reasoningEffortDefault", "Default")
-				if lv != "" {
-					title = hdsEffortName(lv)
-				}
-				on := f.effort == lv
-				b := ui.ButtonBase(c.Key("effort:"+lv)).Height(22.75).Padding(0, 8.125).Radius(radiusMd).AlignItems(ui.Center).Label(title)
-				fg := p.MutedForeground
-				if on {
-					b.Border(1, p.Primary.Alpha(0.6)).Background(p.Primary.Alpha(0.1))
+		effortChips(c, p, opts, f.effort, func(lv string) {
+			f.effort = lv
+			f.effortPending = false
+		})
+	})
+}
+
+// effortChips is a row of thinking efforts to pick from, "" first as the
+// agent's default. The board's cards and Legion's units share it.
+func effortChips(c *ui.Context, p *theme.Palette, opts []string, value string, choose func(string)) {
+	ui.Row(c).FillWidth().Gap(4.875).Wrap().Children(func() {
+		for _, lv := range opts {
+			lv := lv
+			title := i18n.T("board.reasoningEffortDefault", "Default")
+			if lv != "" {
+				title = hdsEffortName(lv)
+			}
+			on := value == lv
+			b := ui.ButtonBase(c.Key("effort:"+lv)).Height(22.75).Padding(0, 8.125).Radius(radiusMd).AlignItems(ui.Center).Label(title)
+			fg := p.MutedForeground
+			if on {
+				b.Border(1, p.Primary.Alpha(0.6)).Background(p.Primary.Alpha(0.1))
+				fg = p.Foreground
+			} else {
+				b.Border(1, p.Border)
+				if b.Hovered() {
 					fg = p.Foreground
-				} else {
-					b.Border(1, p.Border)
-					if b.Hovered() {
-						fg = p.Foreground
-					}
-				}
-				b.Transition(colorFade(hoverDuration))
-				fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-				b.Children(func() {
-					ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
-				})
-				if b.Clicked() {
-					f.effort = lv
-					f.effortPending = false
 				}
 			}
-		})
+			b.Transition(colorFade(hoverDuration))
+			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+			b.Children(func() {
+				ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
+			})
+			if b.Clicked() {
+				choose(lv)
+			}
+		}
 	})
 }
 

@@ -1101,6 +1101,9 @@ func (s *Service) Recruit(b *jsonx.Object) (any, error) {
 	if m := str(b.Val("model")); m != "" {
 		u.Model = m
 	}
+	if e := str(b.Val("effort")); e != "" {
+		u.Effort = e
+	}
 	if list, ok := b.Val("notes").([]any); ok {
 		u.Notes = strsOf(list, 12)
 	}
@@ -1152,10 +1155,17 @@ func (s *Service) UpdateUnit(b *jsonx.Object) (any, error) {
 		if !isAgent(av) {
 			return nil, lerr(400, "unknown agent "+av+"; supported: "+strings.Join(agents, ", "))
 		}
+		// Efforts are each agent's own words: another agent starts at its default.
+		if av != u.Agent && !b.Has("effort") {
+			u.Effort = ""
+		}
 		u.Agent = av
 	}
 	if b.Has("model") {
 		u.Model = str(b.Val("model"))
+	}
+	if b.Has("effort") {
+		u.Effort = str(b.Val("effort"))
 	}
 	if b.Has("computer") {
 		u.Computer = nil
