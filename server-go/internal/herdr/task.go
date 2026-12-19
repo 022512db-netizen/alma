@@ -24,6 +24,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/workspaces"
+	"github.com/yetone/alma/server-go/internal/worktreedir"
 )
 
 type snapWorkspace struct {
@@ -508,6 +509,10 @@ func isTempOrWorktreeDir(cwd string, isWorktree bool) bool {
 			envDir = home + envDir[1:]
 		}
 		addBase(envDir)
+	}
+	// Settings → Projects → Worktree folder (worktreedir.ManagedDirs).
+	for _, d := range worktreedir.ManagedDirs() {
+		addBase(d)
 	}
 	for _, c := range candidates {
 		for _, b := range bases {

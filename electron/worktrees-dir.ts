@@ -96,3 +96,44 @@ export function worktreesDirOverride(setting: string | null | undefined, opts: O
     const r = resolveWorktreesDir({ ...opts, setting });
     return r.source === 'default' ? '' : r.dir;
 }
+
+const SETTING_TTL_MS = 5_000;
+let settingSource: (() => string) | null = null;
+let settingCache: { at: number; home: string; dir: string } | null = null;
+const settingDirs: string[] = [];
+
+/**
+ * Where managedWorktreesDirs reads general.worktreesDir from (the server's
+ * settings; null: nowhere). Resets the folders remembered so far.
+ */
+export function setWorktreesDirSettingSource(fn: (() => string) | null): void {
+    settingSource = fn;
+    settingCache = null;
+    settingDirs.length = 0;
+}
+
+/**
+ * The folders besides ~/alma/worktrees that Alma's worktrees are in on this
+ * computer, for herdr's "is this a worktree folder" checks: the Worktree
+ * folder setting (read at most every 5s, and every folder it has been since
+ * the server started, so worktrees made before a change still count) and
+ * $ALMA_WORKTREES_DIR; ~ expanded, absolute folders only.
+ */
+export function managedWorktreesDirs(opts: { home?: string; env?: string; now?: number; pathImpl?: path.PlatformPath } = {}): string[] {
+    const home = opts.home ?? os.homedir();
+    const pathImpl = opts.pathImpl ?? path;
+    const now = opts.now ?? Date.now();
+    if (settingSource && (!settingCache || settingCache.home !== home || now - settingCache.at >= SETTING_TTL_MS)) {
+        let raw = '';
+        try {
+            raw = settingSource() ?? '';
+        } catch {}
+        const dir = expandWorktreesDir(raw, home, pathImpl);
+        settingCache = { at: now, home, dir };
+        if (dir && !settingDirs.includes(dir)) settingDirs.push(dir);
+    }
+    const out = [...settingDirs];
+    const env = expandWorktreesDir(opts.env ?? process.env[WORKTREES_DIR_ENV] ?? '', home, pathImpl);
+    if (env && !out.includes(env)) out.push(env);
+    return out;
+}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	_ "github.com/ncruces/go-sqlite3/driver"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -163,5 +164,38 @@ func TestStored(t *testing.T) {
 	}
 	if got := Stored(ctx, nil); got != "" {
 		t.Errorf("nil db: %q", got)
+	}
+}
+
+func TestManagedDirs(t *testing.T) {
+	t.Cleanup(func() { SetSettingSource(nil) })
+	home := abs(t, "home", "u")
+	t0 := time.Unix(1000, 0)
+	SetSettingSource(nil)
+	if got := managedDirs(home, "", t0); len(got) != 0 {
+		t.Errorf("nothing set: %q", got)
+	}
+	if got := managedDirs(home, "~/envwt", t0); len(got) != 1 || got[0] != filepath.Join(home, "envwt") {
+		t.Errorf("env: %q", got)
+	}
+	setting, reads := "~/big/wt", 0
+	SetSettingSource(func() string { reads++; return setting })
+	if got := managedDirs(home, "", t0); len(got) != 1 || got[0] != filepath.Join(home, "big", "wt") {
+		t.Errorf("setting: %q", got)
+	}
+	// Read again only after 5s; the folder it was before still counts.
+	setting = abs(t, "d", "wt")
+	managedDirs(home, "", t0.Add(time.Second))
+	if reads != 1 {
+		t.Errorf("%d reads within 5s", reads)
+	}
+	got := managedDirs(home, "relative", t0.Add(6*time.Second))
+	if reads != 2 || len(got) != 2 || got[0] != filepath.Join(home, "big", "wt") || got[1] != abs(t, "d", "wt") {
+		t.Errorf("after a change: %q (%d reads)", got, reads)
+	}
+	// Set again: forgets.
+	SetSettingSource(func() string { return "" })
+	if got := managedDirs(home, "", t0); len(got) != 0 {
+		t.Errorf("after SetSettingSource: %q", got)
 	}
 }

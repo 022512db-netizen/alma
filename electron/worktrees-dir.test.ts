@@ -2,7 +2,17 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { defaultWorktreesDir, expandWorktreesDir, resolveWorktreesDir, worktreesDirOverride, worktreesDirSetting } from './worktrees-dir';
+import { isManagedWorktreeDir, resolveSpaceFolder, type CoreTerminal } from './herdr/core-snapshot';
+import { isTempOrWorktreeDir } from './herdr/task';
+import {
+    defaultWorktreesDir,
+    expandWorktreesDir,
+    managedWorktreesDirs,
+    resolveWorktreesDir,
+    setWorktreesDirSettingSource,
+    worktreesDirOverride,
+    worktreesDirSetting,
+} from './worktrees-dir';
 
 const P = path.posix;
 const W = path.win32;
@@ -103,5 +113,61 @@ describe('worktreesDirOverride on disk', () => {
         // A file in the way: the default.
         fs.writeFileSync(path.join(root, 'file'), '');
         expect(worktreesDirOverride(path.join(root, 'file', 'wt'), { home: root, env: '', log: () => {} })).toBe('');
+    });
+});
+
+describe('managedWorktreesDirs', () => {
+    afterEach(() => setWorktreesDirSettingSource(null));
+
+    it('is the setting’s folders (read every 5s, earlier ones kept) and the environment’s', () => {
+        setWorktreesDirSettingSource(null);
+        expect(managedWorktreesDirs({ home: '/home/u', env: '', pathImpl: P })).toEqual([]);
+        expect(managedWorktreesDirs({ home: '/home/u', env: '~/envwt', pathImpl: P })).toEqual(['/home/u/envwt']);
+        let setting = '~/big/wt';
+        let reads = 0;
+        setWorktreesDirSettingSource(() => (reads++, setting));
+        expect(managedWorktreesDirs({ home: '/home/u', env: '', now: 1000, pathImpl: P })).toEqual(['/home/u/big/wt']);
+        setting = '/d/wt';
+        managedWorktreesDirs({ home: '/home/u', env: '', now: 2000, pathImpl: P });
+        expect(reads).toBe(1);
+        expect(managedWorktreesDirs({ home: '/home/u', env: 'relative', now: 7000, pathImpl: P })).toEqual(['/home/u/big/wt', '/d/wt']);
+        expect(reads).toBe(2);
+        setWorktreesDirSettingSource(() => '');
+        expect(managedWorktreesDirs({ home: '/home/u', env: '', pathImpl: P })).toEqual([]);
+    });
+});
+
+describe.skipIf(process.platform === 'win32')('herdr counts the Worktree folder as worktrees', () => {
+    const saved = process.env.ALMA_WORKTREES_DIR;
+    afterEach(() => {
+        setWorktreesDirSettingSource(null);
+        if (saved === undefined) delete process.env.ALMA_WORKTREES_DIR;
+        else process.env.ALMA_WORKTREES_DIR = saved;
+    });
+
+    it('as it does ~/alma/worktrees (X: @lingran7031)', () => {
+        delete process.env.ALMA_WORKTREES_DIR;
+        setWorktreesDirSettingSource(null);
+        const wt = '/Volumes/Big/wt/proj/feat-x';
+        const space = { folder: '/Users/me/proj', name: '' };
+        const terms = [{ cwd: wt }] as unknown as CoreTerminal[];
+        expect(isManagedWorktreeDir('/Users/me/alma/worktrees/proj/a-b')).toBe(true);
+        expect(isManagedWorktreeDir(wt)).toBe(false);
+        expect(isTempOrWorktreeDir(wt, false)).toBe(false);
+        expect(resolveSpaceFolder(space, terms, '/Users/me').folder).toBe(wt);
+
+        setWorktreesDirSettingSource(() => '/Volumes/Big/wt/');
+        expect(isManagedWorktreeDir(wt)).toBe(true);
+        expect(isManagedWorktreeDir('/volumes/big/WT/proj/x')).toBe(true);
+        expect(isTempOrWorktreeDir(wt, false)).toBe(true);
+        expect(isManagedWorktreeDir('/Volumes/Big/wt')).toBe(false);
+        expect(isManagedWorktreeDir('/Volumes/Big/wtx/proj')).toBe(false);
+        expect(resolveSpaceFolder(space, terms, '/Users/me').folder).toBe('/Users/me/proj');
+
+        setWorktreesDirSettingSource(null);
+        process.env.ALMA_WORKTREES_DIR = '/srv/wt';
+        expect(isManagedWorktreeDir('/srv/wt/proj/x')).toBe(true);
+        expect(isTempOrWorktreeDir('/srv/wt/proj/x', false)).toBe(true);
+        expect(isManagedWorktreeDir(wt)).toBe(false);
     });
 });

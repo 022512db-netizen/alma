@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/worktreedir"
 )
 
 // CorePrefix marks Herdr Core's ids (core-snapshot.ts CORE_PREFIX).
@@ -415,9 +416,20 @@ func isHomeOrRootPath(dir, home string) bool {
 	return winHomeDirRe.MatchString(d)
 }
 
+// isManagedWorktreePath is core-snapshot.ts isManagedWorktreeDir: under
+// ~/alma/worktrees, or the Worktree folder setting's folder or
+// $ALMA_WORKTREES_DIR (worktreedir.ManagedDirs).
 func isManagedWorktreePath(dir string) bool {
 	d := strings.ToLower(normSnapPath(dir))
-	return strings.Contains(d, "/alma/worktrees/") || strings.Contains(d, "/.alma/worktrees/")
+	if strings.Contains(d, "/alma/worktrees/") || strings.Contains(d, "/.alma/worktrees/") {
+		return true
+	}
+	for _, b := range worktreedir.ManagedDirs() {
+		if nb := strings.ToLower(normSnapPath(b)); !strings.HasSuffix(nb, "/") && strings.HasPrefix(d, nb+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func isAtOrInsideRootPath(dir, root, home string) bool {

@@ -1,4 +1,5 @@
 import path from 'path';
+import { managedWorktreesDirs } from '../worktrees-dir';
 
 /**
  * The new Herdr.app keeps no panes of its own: herdr-core runs terminals,
@@ -256,10 +257,18 @@ function isHomeOrRoot(dir: string, home: string): boolean {
     return false;
 }
 
-/** True when `dir` is an Alma-managed linked worktree path rather than a space's project root. */
-function isManagedWorktreeDir(dir: string): boolean {
+/**
+ * True when `dir` is an Alma-managed linked worktree path rather than a
+ * space's project root: under ~/alma/worktrees, or the Worktree folder
+ * setting's folder or $ALMA_WORKTREES_DIR (worktrees-dir.ts).
+ */
+export function isManagedWorktreeDir(dir: string): boolean {
     const d = normPath(dir).toLowerCase();
-    return d.includes('/alma/worktrees/') || d.includes('/.alma/worktrees/');
+    if (d.includes('/alma/worktrees/') || d.includes('/.alma/worktrees/')) return true;
+    return managedWorktreesDirs().some(b => {
+        const nb = normPath(b).toLowerCase();
+        return !nb.endsWith('/') && d.startsWith(nb + '/');
+    });
 }
 
 function isAtOrInsideRoot(dir: string, root: string, home: string): boolean {

@@ -18,6 +18,7 @@ import { isCoreId, fromCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
 import { wslGuestFolder } from './files';
 import { noteCodexPrompt } from './codex-session';
+import { managedWorktreesDirs } from '../worktrees-dir';
 import { hasExplicitPermissionFlag } from './permission-mode';
 
 // Every kind a herdr tab can start (installed-agents.ts HERDR_AGENT_KINDS), so
@@ -248,6 +249,8 @@ export function isTempOrWorktreeDir(cwd: string, isWorktree = false): boolean {
     if (envDir) {
         addBase(home && home !== '~' ? envDir.replace(/^~(?=\/|$)/, home) : envDir);
     }
+    // Settings → Projects → Worktree folder (worktrees-dir.ts).
+    for (const d of managedWorktreesDirs()) addBase(d);
     for (const c of candidates) {
         for (const b of bases) {
             if (isWithinDir(c, b)) return true;

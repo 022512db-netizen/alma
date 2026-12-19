@@ -466,7 +466,7 @@ import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, reviv
 import { withSessionHeaders } from './custom-session-headers';
 import { applyLeadStatusCascade, leadArchivePatch, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
 import { botTurnCue, endsOnUser, isBotPerspectiveTurn, projectBotPerspective } from './bot-perspective';
-import { resolveWorktreesDir, worktreesDirOverride, worktreesDirSetting } from './worktrees-dir';
+import { resolveWorktreesDir, setWorktreesDirSettingSource, worktreesDirOverride, worktreesDirSetting } from './worktrees-dir';
 import { WorktreeAutoCleaner, WORKTREE_CANDIDATES_SQL, WORKTREE_THREADS_SQL, autoCleanupWorktrees, type WorktreeCandidate, type WorktreeThread } from './worktree-auto-cleanup';
 import {
     getModelCapabilitiesForApi,
@@ -9587,6 +9587,8 @@ export class APIServer {
         registerProjectFolderRoutes(this.app, (type, data) => this.broadcastThreadSync(type, data));
         // `alma herdr --computer`: herdr on the user's other computers, reached through the desktop app.
         registerHerdrComputerRoutes(this.app, iabNativeHost);
+        // herdr counts a pane in the Worktree folder setting's folder as a worktree, as in ~/alma/worktrees.
+        setWorktreesDirSettingSource(() => worktreesDirSetting(parseStoredSettings(databaseService.getSettings())));
         // herdr's coding agents on the phone (see electron/herdr).
         registerHerdrRoutes(this.app, {
             dataDir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'herdr'),

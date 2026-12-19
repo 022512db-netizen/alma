@@ -14,7 +14,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -147,4 +150,55 @@ func Override(setting string) string {
 		return ""
 	}
 	return dir
+}
+
+// settingTTL is how long ManagedDirs keeps a reading of the setting.
+const settingTTL = 5 * time.Second
+
+var managed struct {
+	sync.Mutex
+	source func() string
+	at     time.Time
+	home   string
+	read   bool
+	dirs   []string
+}
+
+// SetSettingSource is where ManagedDirs reads general.worktreesDir from
+// (the server's settings; nil: nowhere, e.g. Stored). It forgets the
+// folders remembered so far.
+func SetSettingSource(fn func() string) {
+	managed.Lock()
+	defer managed.Unlock()
+	managed.source, managed.read, managed.dirs = fn, false, nil
+}
+
+// ManagedDirs is managedDirs on this computer: its home folder and
+// $ALMA_WORKTREES_DIR, now.
+func ManagedDirs() []string {
+	home, _ := os.UserHomeDir()
+	return managedDirs(home, os.Getenv(EnvKey), time.Now())
+}
+
+// managedDirs are the folders besides ~/alma/worktrees that Alma's
+// worktrees are in on this computer, for herdr's "is this a worktree
+// folder" checks: the Worktree folder setting (read at most every 5s, and
+// every folder it has been since the server started, so worktrees made
+// before a change still count) and the environment's; ~ expanded,
+// absolute folders only.
+func managedDirs(home, env string, now time.Time) []string {
+	managed.Lock()
+	if managed.source != nil && (!managed.read || managed.home != home || now.Sub(managed.at) >= settingTTL) {
+		dir := Expand(managed.source(), home)
+		managed.at, managed.home, managed.read = now, home, true
+		if dir != "" && !slices.Contains(managed.dirs, dir) {
+			managed.dirs = append(managed.dirs, dir)
+		}
+	}
+	out := slices.Clone(managed.dirs)
+	managed.Unlock()
+	if e := Expand(env, home); e != "" && !slices.Contains(out, e) {
+		out = append(out, e)
+	}
+	return out
 }
