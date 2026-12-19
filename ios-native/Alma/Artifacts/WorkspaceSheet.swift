@@ -52,7 +52,7 @@ struct WorkspaceSheet: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 Picker("Section", selection: $tab) {
                     ForEach(Tab.allCases, id: \.self) { t in
-                        Text(t == .changes && ws.hasChanges ? "\(t.label) · \(ws.groups.count)" : t.label).tag(t)
+                        Text(t == .changes && !ws.groups.isEmpty ? "\(t.label) · \(ws.groups.count)" : t.label).tag(t)
                     }
                 }
                 .pickerStyle(.segmented)

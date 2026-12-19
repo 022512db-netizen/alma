@@ -70,7 +70,13 @@ final class WorkspaceModel {
 
     var api: AlmaAPI? { app.pairing?.id == mac ? app.api : nil }
 
-    var groups: [FileChangeGroup] { FileChangeGroup.group(writes, workspacePath: workspace?.path) }
+    /// The writes by path with their line counts. Kept, not computed: each
+    /// count is a line diff of the file before and after, and as a computed
+    /// property the sheet, its tab picker and the Changes list each ran every
+    /// diff of the thread again on the main thread at every redraw (and one
+    /// came each second while an agent wrote) — the folder button froze.
+    private(set) var groups: [FileChangeGroup] = []
+    @ObservationIgnored private var groupsGeneration = 0
     var hasChanges: Bool { !writes.isEmpty }
 
     /// Set by a tool row in the chat; ChatView presents the panel and the
@@ -161,8 +167,12 @@ final class WorkspaceModel {
     func loadWorkspace() async {
         guard let api = self.api, let id = workspaceId else { workspaceMissing = true; return }
         do {
-            workspace = try await api.workspace(id: id)
+            let next = try await api.workspace(id: id)
+            let moved = next.path != workspace?.path
+            workspace = next
             workspaceMissing = false
+            // The relative paths in Changes hang off the workspace's folder.
+            if moved, !writes.isEmpty { await regroup() }
         } catch {
             if (error as? APIError)?.status == 404 { workspaceMissing = true }
         }
@@ -190,9 +200,24 @@ final class WorkspaceModel {
         guard let api = self.api else { return }
         async let w = api.threadFileWrites(threadId: threadId)
         async let s = api.threadDiffStats(threadId: threadId)
-        if let w = try? await w { writes = w }
+        if let w = try? await w, w != writes {
+            writes = w
+            await regroup()
+        }
         if let s = try? await s { stats = s }
         changesLoaded = true
+    }
+
+    /// Groups the writes off the main thread; a newer call wins.
+    private func regroup() async {
+        groupsGeneration += 1
+        let generation = groupsGeneration
+        let next = await Self.grouped(writes, workspacePath: workspace?.path)
+        if generation == groupsGeneration { groups = next }
+    }
+
+    private nonisolated static func grouped(_ writes: [FileWrite], workspacePath: String?) async -> [FileChangeGroup] {
+        FileChangeGroup.group(writes, workspacePath: workspacePath)
     }
 
     func node(at path: String) -> FileNode? { FileNode.find(path, in: files) }
@@ -214,8 +239,12 @@ final class WorkspaceModel {
                 socket = s
                 if showHidden { await sendHiddenPreference() }
                 for await m in s.messages {
-                    guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
-                    handle(json)
+                    guard case .text(let text) = m else { continue }
+                    // A tree sync is the whole project (up to 20 000 entries,
+                    // megabytes of JSON) and comes again a second after every
+                    // change: read it off the main thread.
+                    guard let event = await Self.decode(text) else { continue }
+                    apply(event)
                 }
             } catch {
                 // The panel still works from plain fetches; pull-to-refresh covers it.
@@ -238,18 +267,31 @@ final class WorkspaceModel {
         try? await socket.send(text: msg.text)
     }
 
-    private func handle(_ json: JSONValue) {
+    private enum SocketEvent: Sendable {
+        case tree([FileNode])
+        case change(String)
+    }
+
+    private nonisolated static func decode(_ text: String) async -> SocketEvent? {
+        guard let json = JSONValue.parse(text) else { return nil }
         switch json["type"]?.string {
         case "file_tree_sync":
-            files = FileNode.sorted((json["files"]?.array ?? []).compactMap(FileNode.init))
+            return .tree(FileNode.sorted((json["files"]?.array ?? []).compactMap(FileNode.init)))
+        case "file_change":
+            return json["path"]?.string.map { .change(FileNode.slashed($0)) }
+        default:
+            return nil
+        }
+    }
+
+    private func apply(_ event: SocketEvent) {
+        switch event {
+        case .tree(let tree):
+            if tree != files { files = tree }
             filesLoaded = true
             filesError = nil
-        case "file_change":
-            if let p = json["path"]?.string {
-                fileVersions[FileNode.slashed(p), default: 0] += 1
-            }
-        default:
-            break
+        case .change(let path):
+            fileVersions[path, default: 0] += 1
         }
     }
 }
