@@ -551,6 +551,17 @@ struct PendingPrompt: Equatable, Sendable {
     var cancel = false
     /// The keys line under the choices ("Esc to cancel · Tab to amend").
     var hints: String?
+    /// One question of a few (Claude Code's AskUserQuestion): the row over
+    /// it, "←  ☒ DB  ☐ Tests  ✔ Submit  →", each step and whether it is
+    /// answered. Left and right go from one to the next.
+    struct Tab: Equatable, Sendable {
+        var label: String
+        var done: Bool
+    }
+    var tabs: [Tab] = []
+    /// Which of `tabs` is up: the question's header, or Submit on the
+    /// screen that reviews the answers.
+    var tab: Int?
     /// Built from the transcript's question alone (`fromCall`), the screen
     /// not read or not making sense: no cursor, and which row is which is
     /// Claude Code's numbering.
@@ -568,6 +579,7 @@ struct PendingPrompt: Equatable, Sendable {
     static func == (a: Self, b: Self) -> Bool {
         a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context && a.header == b.header && a.bare == b.bare && a.cancel == b.cancel
             && a.hints == b.hints && a.fromCall == b.fromCall && a.spaceToggles == b.spaceToggles
+            && a.tabs == b.tabs && a.tab == b.tab
             && a.submit?.label == b.submit?.label && a.submit?.row == b.submit?.row
     }
 
@@ -655,6 +667,7 @@ struct PendingPrompt: Equatable, Sendable {
             for i in choices.count..<options.count { out.options[i].label = Self.ownColumn(options[i].label) }
             if let question = best.question["question"]?.string { out.question = question }
             out.header = best.question["header"]?.string
+            if let header = out.header, let i = out.tabs.firstIndex(where: { $0.label == header }) { out.tab = i }
             // What the screen showed above it was the panel, not a command.
             out.context = nil
             return out
@@ -702,11 +715,20 @@ struct PendingPrompt: Equatable, Sendable {
     static func fromCall(_ calls: [HerdrToolCall], screen: String = "") -> PendingPrompt? {
         guard let call = calls.last(where: { Part.questionToolNames.contains($0.name) }),
               let questions = call.input["questions"]?.array, !questions.isEmpty else { return nil }
+        // The one lowest on screen: the question up is drawn under what came
+        // before, and the others' words may be there too (the message that
+        // asked for them). A short one ("用哪个数据库？", seven characters)
+        // counts as well: passed over, the next question, quoted higher up,
+        // took its place, and the card showed the second of two while the
+        // screen asked the first (Discord: tuantuantrader).
         let seen = unspaced(screen)
-        let q = questions.first { q in
+        var lowest: (at: String.Index, question: JSONValue)?
+        for q in questions {
             let words = unspaced(q["question"]?.string ?? "")
-            return words.count >= 8 && seen.contains(String(words.prefix(24)))
-        } ?? questions[0]
+            guard words.count >= 2, let r = seen.range(of: String(words.prefix(24)), options: .backwards) else { continue }
+            if lowest.map({ r.lowerBound > $0.at }) ?? true { lowest = (r.lowerBound, q) }
+        }
+        let q = lowest?.question ?? questions[0]
         guard let question = q["question"]?.string, !question.isEmpty else { return nil }
         let multi = q["multiSelect"]?.bool ?? false
         var options = (q["options"]?.array ?? []).enumerated().map { i, choice in
@@ -725,6 +747,20 @@ struct PendingPrompt: Equatable, Sendable {
         out.cancel = true
         out.fromCall = true
         return out
+    }
+
+    /// Claude Code's row of steps over one of a few questions:
+    /// "←  ☐ DB  ☒ Tests  ✔ Submit  →".
+    static func tabRow(_ line: String) -> [Tab]? {
+        guard line.hasPrefix("←"), line.hasSuffix("→") else { return nil }
+        let inner = line.dropFirst().dropLast()
+        let tabs = inner.split(separator: /\s{2,}/).compactMap { part -> Tab? in
+            let t = part.trimmingCharacters(in: .whitespaces)
+            guard let mark = t.first, "☐☒✔✓".contains(mark) else { return nil }
+            let label = t.dropFirst().trimmingCharacters(in: .whitespaces)
+            return label.isEmpty ? nil : Tab(label: label, done: mark == "☒")
+        }
+        return tabs.count >= 2 ? tabs : nil
     }
 
     private static func squeezed(_ s: String) -> String {
@@ -825,6 +861,28 @@ struct PendingPrompt: Equatable, Sendable {
         var prompt = PendingPrompt(question: question, options: best.options)
         if let q = lines[..<best.start].lastIndex(where: { $0 == question }) {
             prompt.context = context(whole, above: off + q)
+        }
+        if let t = lines[..<best.start].lastIndex(where: { Self.tabRow($0) != nil }), let tabs = Self.tabRow(lines[t]) {
+            prompt.tabs = tabs
+            // Up until the question's header says which (`aligned(with:)`):
+            // the first not yet answered, Submit once they all are.
+            prompt.tab = tabs.firstIndex { !$0.done }
+            // The row is the steps, not what the question is about.
+            if var c = prompt.context, let raw = c.raw {
+                let rest = raw.components(separatedBy: "\n").filter { Self.tabRow($0.trimmingCharacters(in: frame)) == nil }
+                    .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                c.raw = rest.isEmpty ? nil : rest
+                prompt.context = c.raw == nil && c.title.isEmpty && c.detail.isEmpty && c.command == nil ? nil : c
+            }
+            // The last step reviews the answers: its title is the question,
+            // the answers what it is about.
+            let between = lines[(t + 1)..<best.start]
+            if let r = between.firstIndex(of: "Review your answers") {
+                prompt.question = "Review your answers"
+                let answers = lines[(r + 1)..<best.start].filter { !$0.isEmpty }
+                prompt.context = answers.isEmpty ? nil : Context(title: "", raw: answers.joined(separator: "\n"))
+                prompt.tab = tabs.count - 1
+            }
         }
         if let s = best.submit { prompt.submit = (s.label, s.after) }
         // Esc dismisses it when the keys under it say so: the banner's ×.

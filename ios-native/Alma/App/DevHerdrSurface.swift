@@ -1626,6 +1626,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                     if keys.contains(where: { $0.string == "enter" }) || (method == "pane.send_text" && params?["text"]?.string?.first?.isNumber == true) {
                         askStage = 1
                     }
+                    // Left and right go between the questions, as the row over them says.
+                    for key in keys {
+                        if key.string == "left" { askStage = max(0, askStage - 1) }
+                        if key.string == "right" { askStage = min(DevHerdrFixture.askScreens.count - 1, askStage + 1) }
+                    }
                     if method == "pane.read" {
                         let first = askFirstRead ?? Date()
                         askFirstRead = first

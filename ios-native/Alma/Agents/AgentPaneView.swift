@@ -3498,6 +3498,44 @@ struct AlmaBusy: View {
 
 /// What a pending question is about: the tool, what it does, the command
 /// and any warning, read off the panel above the question.
+/// The steps of a few questions, as the row over them in the terminal: the
+/// one up stands out, an answered one carries a tick. A tap goes there.
+private struct PromptTabs: View {
+    let tabs: [PendingPrompt.Tab]
+    let current: Int
+    let go: (Int) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 4) {
+                ForEach(Array(tabs.enumerated()), id: \.offset) { i, tab in
+                    Button { go(i) } label: {
+                        HStack(spacing: 3) {
+                            if tab.done {
+                                Image(systemName: "checkmark").font(.caption2.weight(.bold))
+                            }
+                            Text(tab.label).lineLimit(1)
+                        }
+                        .font(.caption.weight(i == current ? .semibold : .regular))
+                        .foregroundStyle(i == current ? Theme.Text.primary : Theme.Text.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Theme.Text.primary.opacity(i == current ? 0.1 : 0), in: Capsule())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.pressable)
+                    .disabled(i == current)
+                    .accessibilityIdentifier("promptTab.\(i)")
+                    .accessibilityAddTraits(i == current ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .animation(Motion.snappy, value: current)
+    }
+}
+
 private struct PromptContextView: View {
     let context: PendingPrompt.Context
     /// The whole command, on the screen, when it doesn't fit.
@@ -3799,7 +3837,9 @@ private struct AgentPromptBanner: View {
             HStack(spacing: 8) {
                 AgentStatusDot(status: .blocked)
                 VStack(alignment: .leading, spacing: 2) {
-                    if let header = prompt?.header, !header.isEmpty {
+                    if let prompt, prompt.tabs.count > 1, let tab = prompt.tab {
+                        PromptTabs(tabs: prompt.tabs, current: tab) { go(to: $0, from: tab, in: prompt) }
+                    } else if let header = prompt?.header, !header.isEmpty {
                         Text(header)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Theme.Text.secondary)
@@ -3950,14 +3990,6 @@ private struct AgentPromptBanner: View {
                         return pendingChecks[o.number] ?? sc
                     })
                 }
-            }
-            // The keys line under the choices, as the screen has it.
-            if editing == nil, let hints = prompt?.hints, !hints.isEmpty {
-                Text(hints)
-                    .font(.caption)
-                    .foregroundStyle(Theme.Text.secondary)
-                    .lineLimit(2)
-                    .padding(.horizontal, 4)
             }
         }
         // Its own height, always (PromptCardLayout): a sheet coming and
@@ -4165,6 +4197,21 @@ private struct AgentPromptBanner: View {
                     Haptics.notify(.error)
                     onNotSent(error.localizedDescription)
                 }
+            }
+        }
+    }
+
+    /// Another of a few questions: Left or Right, a step at a time, as the
+    /// terminal goes from one to the next.
+    private func go(to i: Int, from current: Int, in seen: PendingPrompt) {
+        guard i != current else { return }
+        Haptics.selection()
+        Task {
+            guard await confirm(seen) != nil else { return }
+            try? await agents.sendKeys(pane, Array(repeating: i < current ? "left" : "right", count: abs(i - current)))
+            for ms in [200, 500] {
+                try? await Task.sleep(for: .milliseconds(ms))
+                await reread()
             }
         }
     }

@@ -470,7 +470,16 @@ data class PendingPrompt(
      *  choice). Enter on a box there skipped the question with nothing
      *  ticked (Discord: BigXiaXia). desktop-native's PendingPrompt.SpaceToggles. */
     val spaceToggles: Boolean = false,
+    /** One question of a few (Claude Code's AskUserQuestion): the row over
+     *  it, "←  ☒ DB  ☐ Tests  ✔ Submit  →", each step and whether it is
+     *  answered. Left and right go from one to the next. */
+    val tabs: List<Tab> = emptyList(),
+    /** Which of [tabs] is up: the question's header, or Submit on the
+     *  screen that reviews the answers. */
+    val tab: Int? = null,
 ) {
+    data class Tab(val label: String, val done: Boolean)
+
     /** The key that ticks the box under the cursor. */
     val toggleKey: String get() = if (spaceToggles) "space" else "enter"
     /** No Submit row: Enter answers the multiple choice as it is. */
@@ -587,10 +596,12 @@ data class PendingPrompt(
                     option.copy(label = ownColumn(option.label))
                 }
             }
+            val header = question["header"]?.string
             return copy(
                 options = out,
                 question = question["question"]?.string ?: this.question,
-                header = question["header"]?.string,
+                header = header,
+                tab = tabs.indexOfFirst { it.label == header }.takeIf { header != null && it >= 0 } ?: tab,
                 // What the screen showed above it was the panel, not a command.
                 context = null,
             )
@@ -676,11 +687,21 @@ data class PendingPrompt(
         fun fromCall(calls: List<HerdrToolCall>, screen: String = ""): PendingPrompt? {
             val call = calls.lastOrNull { it.name in me.yetone.alma.chat.questionToolNames } ?: return null
             val questions = call.input["questions"]?.array?.takeIf { it.isNotEmpty() } ?: return null
+            // The one lowest on screen: the question up is drawn under what
+            // came before, and the others' words may be there too (the message
+            // that asked for them). A short one ("用哪个数据库？", seven
+            // characters) counts as well: passed over, the next question,
+            // quoted higher up, took its place, and the card showed the second
+            // of two while the screen asked the first (Discord: tuantuantrader).
             val seen = flat(screen)
-            val q = questions.firstOrNull { q ->
+            var lowest: Pair<Int, JsonValue>? = null
+            for (q in questions) {
                 val words = flat(q["question"]?.string ?: "")
-                words.length >= 8 && seen.contains(words.take(24))
-            } ?: questions[0]
+                if (words.length < 2) continue
+                val at = seen.lastIndexOf(words.take(24))
+                if (at >= 0 && at > (lowest?.first ?: -1)) lowest = at to q
+            }
+            val q = lowest?.second ?: questions[0]
             val question = q["question"]?.string?.takeIf { it.isNotEmpty() } ?: return null
             val multi = q["multiSelect"]?.bool ?: false
             val options = (q["options"]?.array ?: emptyList()).mapIndexed { i, choice ->
@@ -817,6 +838,33 @@ data class PendingPrompt(
             var prompt = PendingPrompt(question, bst.second)
             val q = lines.subList(0, bst.first).indexOfLast { it == question }
             if (q >= 0) prompt = prompt.copy(context = context(whole, off + q))
+            val t = lines.subList(0, bst.first).indexOfLast { tabRow(it) != null }
+            if (t >= 0) {
+                val tabs = tabRow(lines[t])!!
+                // Up until the question's header says which ([aligned]): the
+                // first not yet answered, Submit once they all are.
+                prompt = prompt.copy(tabs = tabs, tab = tabs.indexOfFirst { !it.done }.takeIf { it >= 0 })
+                // The row is the steps, not what the question is about.
+                prompt.context?.let { c ->
+                    val raw = c.raw ?: return@let
+                    val rest = raw.split("\n").filter { tabRow(trimFrame(it)) == null }.joinToString("\n").trim()
+                    val kept = c.copy(raw = rest.ifEmpty { null })
+                    prompt = prompt.copy(
+                        context = if (kept.raw == null && kept.title.isEmpty() && kept.detail.isEmpty() && kept.command == null) null else kept,
+                    )
+                }
+                // The last step reviews the answers: its title is the question,
+                // the answers what it is about.
+                val r = (t + 1 until bst.first).firstOrNull { lines[it] == "Review your answers" }
+                if (r != null) {
+                    val answers = lines.subList(r + 1, bst.first).filter { it.isNotEmpty() }
+                    prompt = prompt.copy(
+                        question = "Review your answers",
+                        context = if (answers.isEmpty()) null else Context(title = "", raw = answers.joinToString("\n")),
+                        tab = tabs.size - 1,
+                    )
+                }
+            }
             // The keys line under the choices; Esc dismisses it when they say so.
             val h = hintRow(raw)
             if (h >= 0) {
@@ -839,6 +887,20 @@ data class PendingPrompt(
                 if (i >= 0) prompt = prompt.copy(cursor = prompt.row(i))
             }
             return prompt
+        }
+
+        /** Claude Code's row of steps over one of a few questions:
+         *  "←  ☐ DB  ☒ Tests  ✔ Submit  →". */
+        fun tabRow(line: String): List<Tab>? {
+            if (!line.startsWith("←") || !line.endsWith("→")) return null
+            val tabs = line.substring(1, line.length - 1).split(Regex("""\s{2,}""")).mapNotNull { part ->
+                val t = part.trim()
+                val mark = t.firstOrNull() ?: return@mapNotNull null
+                if (mark !in "☐☒✔✓") return@mapNotNull null
+                val label = t.drop(1).trim()
+                if (label.isEmpty()) null else Tab(label, mark == '☒')
+            }
+            return if (tabs.size >= 2) tabs else null
         }
 
         private val grokHotkeyOpt = Regex("""^\s*(?:([❯›>])\s*)?([A-Za-z][^│┃║\r\n]{1,60}?)\s{4,}([a-z])\s*$""")

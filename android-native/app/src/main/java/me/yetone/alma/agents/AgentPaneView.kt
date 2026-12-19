@@ -2469,6 +2469,30 @@ internal fun PromptContextView(context: PendingPrompt.Context, showAll: () -> Un
     }
 }
 
+/** The steps of a few questions, as the row over them in the terminal: the
+ *  one up stands out, an answered one carries a tick. A tap goes there. */
+@Composable
+private fun PromptTabs(tabs: List<PendingPrompt.Tab>, current: Int, go: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        tabs.forEachIndexed { i, tab ->
+            val up = i == current
+            Row(
+                Modifier.clip(CircleShape)
+                    .background(Theme.Text.primary.copy(alpha = if (up) 0.1f else 0f))
+                    .then(if (up) Modifier else Modifier.pressable { go(i) })
+                    .semantics { testTag = "promptTab.$i" }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                val tint = if (up) Theme.Text.primary else Theme.Text.secondary
+                if (tab.done) Sym("checkmark", IosFont.caption2.semibold, tint)
+                T(tab.label, if (up) IosFont.caption.semibold else IosFont.caption, tint, maxLines = 1)
+            }
+        }
+    }
+}
+
 /** The keys line under a prompt's choices, as the screen says it. */
 @Composable
 internal fun PromptHints(hints: String) {
@@ -2818,6 +2842,21 @@ internal fun AgentPromptBanner(
         }
     }
 
+    /** Another of a few questions: Left or Right, a step at a time, as the
+     *  terminal goes from one to the next. */
+    fun go(to: Int, from: Int, seen: PendingPrompt) {
+        if (to == from) return
+        Haptics.selection()
+        pageScope.launch {
+            confirm(seen) ?: return@launch
+            runCatching { agents.sendKeys(pane, List(kotlin.math.abs(to - from)) { if (to < from) "left" else "right" }) }
+            for (ms in listOf(200L, 500L)) {
+                delay(ms)
+                reread()
+            }
+        }
+    }
+
     /** Esc, as the dialog's key hints offer: it goes at once, and comes
      *  back saying why if the key doesn't reach the computer. */
     fun dismiss(seen: PendingPrompt) {
@@ -2909,7 +2948,11 @@ internal fun AgentPromptBanner(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AgentStatusDot(AgentStatus.Blocked)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                prompt?.header?.takeIf { it.isNotEmpty() }?.let { header ->
+                val tabbed = prompt
+                val tab = tabbed?.tab
+                if (tabbed != null && tabbed.tabs.size > 1 && tab != null) {
+                    PromptTabs(tabbed.tabs, tab) { go(it, tab, tabbed) }
+                } else prompt?.header?.takeIf { it.isNotEmpty() }?.let { header ->
                     T(header, IosFont.caption.semibold, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 T(prompt?.question ?: "Waiting for you", IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -3127,7 +3170,6 @@ internal fun AgentPromptBanner(
                     T(submitLabel, IosFont.subheadline.semibold, Theme.Surface.background)
                 }
             }
-            if (editing == null) p.hints?.let { PromptHints(it) }
         }
     }
 
