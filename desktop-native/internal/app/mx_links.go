@@ -74,6 +74,13 @@ func (a *App) mxMdOptions(p *theme.Palette, s *msgUIState) {
 func mxFileLinkPath(u string) string {
 	u = strings.TrimSpace(u)
 	if rest, ok := strings.CutPrefix(u, "file://"); ok {
+		// A #L7 or ?query is the URL's, not the name's (a # or ? in a
+		// name is escaped): Antigravity and other ACP agents link lines
+		// as file:///…/README.md#L7, which was looked up as a file named
+		// "README.md#L7" and refused (Discord: kokoro).
+		if i := strings.IndexAny(rest, "?#"); i >= 0 {
+			rest = rest[:i]
+		}
 		if i := strings.IndexByte(rest, '/'); i > 0 { // file://host/path
 			rest = rest[i:]
 		}
@@ -125,6 +132,9 @@ func mxDirLinkCandidate(u string) string {
 	if rest, ok := strings.CutPrefix(u, "file://"); ok {
 		if i := strings.IndexByte(rest, '/'); i > 0 { // file://host/path
 			rest = rest[i:]
+		}
+		if i := strings.IndexAny(rest, "?#"); i >= 0 {
+			rest = rest[:i]
 		}
 		if len(rest) > 3 && rest[0] == '/' && rest[2] == ':' { // file:///C:/x
 			rest = rest[1:]
