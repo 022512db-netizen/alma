@@ -2458,7 +2458,7 @@ func (t *turn) isChannelTurn() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	var one int
-	return db.QueryRowContext(ctx, `SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`, t.p.ThreadID).Scan(&one) == nil
+	return db.QueryRowContext(ctx, `SELECT 1 FROM channel_mappings WHERE thread_id = ? AND COALESCE(attached, 0) = 0 LIMIT 1`, t.p.ThreadID).Scan(&one) == nil
 }
 
 // sameBubbleSeed is captureSameBubbleContinuation: the stored assistant row

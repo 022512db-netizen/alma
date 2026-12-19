@@ -27,6 +27,7 @@ import {
 } from './feishu-bot';
 import { getLarkCliManager, type FeishuBrand } from './lark-cli-manager';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
+import { isAttachedThread, runContinueCommand, sourceIsPlatform } from './channel-continue';
 import {
     DeliveredMessageTracker,
     addBridgeDeltaText,
@@ -163,7 +164,7 @@ export class FeishuBridge {
         this.bot = new FeishuBot(this.settings, {
             onMessage: (chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId) =>
                 this.handleMessage(chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId),
-            onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
+            onCommand: (chatId, userId, command, args, isGroup) => this.handleCommand(chatId, userId, command, args, isGroup),
             allows: (isGroup, chatId, userId) => this.allowlistAllows(isGroup, chatId, userId),
             unaddressed: chatId => feishuAnswersUnaddressed(this.brandSettings(), chatId),
         });
@@ -235,7 +236,7 @@ export class FeishuBridge {
         this.bot = new FeishuBot(this.settings, {
             onMessage: (chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId) =>
                 forward({ op: 'message', chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId }),
-            onCommand: (chatId, userId, command, args) => forward({ op: 'command', chatId, userId, command, args }),
+            onCommand: (chatId, userId, command, args, isGroup) => forward({ op: 'command', chatId, userId, command, args, isGroup: !!isGroup }),
             goLedger,
             allows: (isGroup, chatId, userId) => this.allowlistAllows(isGroup, chatId, userId),
             unaddressed: chatId => feishuAnswersUnaddressed(this.brandSettings(), chatId),
@@ -551,15 +552,19 @@ export class FeishuBridge {
             }
 
             // Lazy update: if workspace binding changed, update existing thread
-            if (!isNew && channelWorkspaceId) {
+            if (!isNew && channelWorkspaceId && !isAttachedThread(threadId)) {
                 const existingThread = databaseService.getThreadById(threadId);
                 if (existingThread && existingThread.workspaceId !== channelWorkspaceId) {
                     databaseService.updateThread(threadId, { workspaceId: channelWorkspaceId });
                 }
             }
 
-            // 如果当前线程正在生成，创建新线程
-            if (this.activeGenerations.has(threadId)) {
+            // 如果当前线程正在生成，创建新线程。A desktop thread the chat follows by
+            // /continue is not forked (the chat would lose it): the server folds the
+            // message into the running turn, and this message's generation takes over.
+            if (this.activeGenerations.has(threadId) && isAttachedThread(threadId)) {
+                this.cleanupGeneration(threadId);
+            } else if (this.activeGenerations.has(threadId)) {
                 const busyThreadId = threadId;
                 this.log('[FeishuBridge] Thread busy, creating new thread. Busy:', busyThreadId);
 
@@ -900,7 +905,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         return false;
     }
 
-    private async handleCommand(channelId: string, userId: string, command: string, args: string): Promise<void> {
+    private async handleCommand(channelId: string, userId: string, command: string, args: string, isGroup?: boolean): Promise<void> {
         try {
             switch (command) {
                 case 'start':
@@ -911,9 +916,14 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                             '发送任何消息，我会使用 AI 回复。\n\n' +
                             '命令：\n' +
                             '/new [标题] - 开始新对话\n' +
+                            '/continue [序号] - 接着聊 Alma 桌面上的对话\n' +
                             '/stop - 停止当前生成\n' +
                             '/model - 显示当前模型'
                     );
+                    break;
+                }
+                case 'continue': {
+                    await this.bot?.sendMessage(channelId, runContinueCommand('zh', this.platform, channelId, userId, args, !!isGroup));
                     break;
                 }
                 case 'new': {
@@ -1082,7 +1092,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         }
     }
 
-    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string }): Promise<void> {
+    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string; source?: string }): Promise<void> {
         const assistantMessageId = typeof data.assistantMessageId === 'string' && data.assistantMessageId ? data.assistantMessageId : undefined;
         if (assistantMessageId && this.deliveredMessages.has(data.threadId, assistantMessageId)) return;
 
@@ -1100,7 +1110,8 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         setTimeout(() => this.recentlySentThreads.delete(data.threadId), 60_000);
 
         if (!gen) {
-            // Fallback recovery
+            // Fallback recovery. Only the chat's own turns on a desktop thread it follows by /continue reach it.
+            if (isAttachedThread(data.threadId) && !sourceIsPlatform(data.source, this.platform)) return;
             try {
                 const sqlite = databaseService.getSqlite();
                 if (!sqlite) return;

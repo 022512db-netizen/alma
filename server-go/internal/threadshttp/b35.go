@@ -29,7 +29,8 @@ const clearInactiveSQL = `SELECT DISTINCT cm.thread_id AS threadId FROM channel_
                      WHERE cm.platform = 'telegram'
                        AND cm.thread_id NOT IN (
                            SELECT thread_id FROM channel_mappings WHERE platform = 'telegram' AND is_active = 1
-                       )`
+                       )
+                       AND cm.thread_id NOT IN (SELECT thread_id FROM channel_mappings WHERE attached = 1)`
 
 func registerB35(r *router.Registry, s *Service) {
 	r.Handle(http.MethodPost, "/api/channels/telegram/clear-inactive", channels.Group, true, s.clearInactive)

@@ -23,8 +23,8 @@ func TestG170RecentThreads(t *testing.T) {
 	for _, q := range []string{
 		`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, metadata TEXT, prompt_app_id TEXT,
 			is_favorited INTEGER DEFAULT 0, is_favorite_pinned INTEGER DEFAULT 0, favorite_pinned_order INTEGER, updated_at TEXT NOT NULL)`,
-		`CREATE TABLE channel_mappings (thread_id TEXT, is_active INTEGER)`,
-		`INSERT INTO channel_mappings VALUES ('chan', 1), ('oldchan', 0)`,
+		`CREATE TABLE channel_mappings (thread_id TEXT, is_active INTEGER, attached INTEGER NOT NULL DEFAULT 0)`,
+		`INSERT INTO channel_mappings (thread_id, is_active) VALUES ('chan', 1), ('oldchan', 0)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)

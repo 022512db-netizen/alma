@@ -1,6 +1,7 @@
 package telegrambridge
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/bridgeidle"
+	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -173,7 +175,8 @@ func (b *Bot) handleMessage(m inboundMessage) {
 			return
 		}
 	}
-	if !isNew && jsonx.Truthy(workspaceID) {
+	// A desktop thread the chat follows by /continue keeps its own workspace.
+	if db, err := b.db(); !isNew && jsonx.Truthy(workspaceID) && !(err == nil && channelcontinue.IsAttached(db, threadID)) {
 		t, err := b.thread(threadID)
 		if err != nil {
 			fail(err)
@@ -469,6 +472,7 @@ const welcome = "👋 Welcome to Alma!\n\n" +
 	"/new [title] - Start a new conversation\n" +
 	"/threads - List your conversations\n" +
 	"/thread <number> - Switch to a conversation\n" +
+	"/continue [number] - Continue a conversation from the Alma app\n" +
 	"/stop - Stop current generation\n" +
 	"/model - Show/switch current model"
 
@@ -492,6 +496,16 @@ func (b *Bot) command(chatID, userID int64, command, args string) error {
 	switch command {
 	case "start":
 		return send(welcome)
+	case "continue":
+		db, err := b.db()
+		if err != nil {
+			return err
+		}
+		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.ZH, platform, chatKey, userKey, args, chatID < 0)
+		if err != nil {
+			return err
+		}
+		return send(reply)
 	case "new":
 		title := args
 		if title == "" {

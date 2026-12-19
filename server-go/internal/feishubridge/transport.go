@@ -948,7 +948,7 @@ func (t *transport) handleMessageEvent(e *event) {
 			if i := strings.Index(rest, " "); i > 0 {
 				command, args = rest[:i], jsonx.TrimJS(rest[i+1:])
 			}
-			t.b.handleCommand(chatID, userID, strings.ToLower(command), args)
+			t.b.handleCommand(chatID, userID, strings.ToLower(command), args, isGroup)
 			return
 		}
 	}

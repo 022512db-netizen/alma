@@ -359,18 +359,9 @@ function shouldSkipApprovalForThread(threadId?: string): boolean {
     }
 
     try {
-        const activeMapping = channelMappingService.getMappingByThreadId(threadId);
-        if (activeMapping) {
-            return (
-                activeMapping.platform === 'telegram' ||
-                activeMapping.platform === 'discord' ||
-                activeMapping.platform === 'feishu' ||
-                activeMapping.platform === 'lark'
-            );
-        }
-
-        // Fallback to historical mapping (inactive included) so channel threads keep the
-        // no-approval behavior even if active mapping state has changed.
+        // Any mapping, inactive history included, so channel threads keep the
+        // no-approval behavior even if active mapping state has changed. A desktop
+        // thread a chat follows by /continue is not one: its chat turns skip by source.
         const anyMapping = channelMappingService.getAnyMappingByThreadId(threadId);
         if (!anyMapping) {
             return false;

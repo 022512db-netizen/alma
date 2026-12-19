@@ -126,6 +126,7 @@ function debugLog(msg: string, ...args: unknown[]) {
     console.log(msg, ...args);
 }
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
+import { isAttachedThread, runContinueCommand, sourceIsPlatform } from './channel-continue';
 import { databaseService } from '../database-sqlite';
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceSmart as decideVoiceReply } from './tts-utils';
@@ -999,7 +1000,7 @@ export class MessageBridge {
             }
 
             // Lazy update: if workspace binding changed, update existing thread
-            if (!isNew && channelWorkspaceId) {
+            if (!isNew && channelWorkspaceId && !isAttachedThread(threadId)) {
                 const existingThread = databaseService.getThreadById(threadId);
                 if (existingThread && existingThread.workspaceId !== channelWorkspaceId) {
                     databaseService.updateThread(threadId, { workspaceId: channelWorkspaceId });
@@ -1644,9 +1645,15 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                             '/new [title] - Start a new conversation\n' +
                             '/threads - List your conversations\n' +
                             '/thread <number> - Switch to a conversation\n' +
+                            '/continue [number] - Continue a conversation from the Alma app\n' +
                             '/stop - Stop current generation\n' +
                             '/model - Show/switch current model'
                     );
+                    break;
+                }
+
+                case 'continue': {
+                    await this.bot?.sendMessage(chatId, runContinueCommand('zh', 'telegram', String(chatId), String(userId), args, chatId < 0));
                     break;
                 }
 
@@ -1919,7 +1926,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             case 'generation_completed':
                 if (threadId) {
                     const assistantMessageId = typeof data.assistantMessageId === 'string' && data.assistantMessageId ? data.assistantMessageId : undefined;
-                    void this.handleGenerationCompleted({ threadId, assistantMessageId }).catch(error =>
+                    const source = typeof data.source === 'string' ? data.source : undefined;
+                    void this.handleGenerationCompleted({ threadId, assistantMessageId, source }).catch(error =>
                         debugLog('[MessageBridge] Completion handling failed:', error)
                     );
                 }
@@ -1989,7 +1997,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         // No streaming edits — only send final message on generation_completed
     }
 
-    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string }): Promise<void> {
+    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string; source?: string }): Promise<void> {
         const assistantMessageId = typeof data.assistantMessageId === 'string' && data.assistantMessageId ? data.assistantMessageId : undefined;
         if (assistantMessageId && this.isMessageDelivered(data.threadId, assistantMessageId)) {
             debugLog('[MessageBridge] Assistant message already delivered, skipping duplicate generation_completed:', assistantMessageId);
@@ -2038,6 +2046,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             try {
                 const thread = databaseService.getThreadById(data.threadId);
                 if (!thread) return;
+                // Only the chat's own turns on a desktop thread it follows by /continue reach it.
+                if (isAttachedThread(data.threadId) && !sourceIsPlatform(data.source, 'telegram')) return;
                 // Find chatId by querying channel_mappings table directly
                 const sqlite = databaseService.getSqlite();
                 if (!sqlite) return;

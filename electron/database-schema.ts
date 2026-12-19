@@ -950,6 +950,8 @@ export const channelMappings = sqliteTable('channel_mappings', {
         .notNull()
         .references(() => chatThreads.id, { onDelete: 'cascade' }),
     isActive: integer('is_active', { mode: 'boolean' }).default(true),
+    // /continue: this chat follows a thread made in the Alma app, which stays a desktop thread.
+    attached: integer('attached', { mode: 'boolean' }).notNull().default(false),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });

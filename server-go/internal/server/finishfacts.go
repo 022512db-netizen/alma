@@ -26,7 +26,7 @@ func (s *Server) finishFacts(ctx context.Context, p *nodebridge.TurnPrepareRespo
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var one int
-	switch err := db.QueryRowContext(ctx, `SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`, p.ThreadID).Scan(&one); {
+	switch err := db.QueryRowContext(ctx, `SELECT 1 FROM channel_mappings WHERE thread_id = ? AND COALESCE(attached, 0) = 0 LIMIT 1`, p.ThreadID).Scan(&one); {
 	case err == nil:
 		f.ChannelMapped = true
 	case errors.Is(err, sql.ErrNoRows):

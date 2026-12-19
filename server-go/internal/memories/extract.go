@@ -250,9 +250,10 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 		texts[i] = t
 	}
 	// channel_mappings: the user namespace and, for the prompt, a group chat.
+	// A chat attached by /continue leaves the desktop thread's memories its own.
 	var platform, extUser, chatID sql.NullString
 	hasMapping := true
-	switch err := db.QueryRowContext(ctx, `SELECT platform, external_user_id, external_chat_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1`, in.ThreadID).Scan(&platform, &extUser, &chatID); {
+	switch err := db.QueryRowContext(ctx, `SELECT platform, external_user_id, external_chat_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1`, in.ThreadID).Scan(&platform, &extUser, &chatID); {
 	case errors.Is(err, sql.ErrNoRows):
 		hasMapping = false
 	case err != nil:

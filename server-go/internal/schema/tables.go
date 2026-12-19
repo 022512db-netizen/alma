@@ -1740,4 +1740,9 @@ func (m *migrator) createTables() {
 		m.must(`ALTER TABLE email_accounts ADD COLUMN notify INTEGER NOT NULL DEFAULT 1`)
 	})
 	// column already exists
+	// Migration: a chat that /continue attached to a desktop thread (channel-continue.ts)
+	m.try(func() {
+		m.must(`ALTER TABLE channel_mappings ADD COLUMN attached INTEGER NOT NULL DEFAULT 0`)
+	})
+	// column already exists
 }

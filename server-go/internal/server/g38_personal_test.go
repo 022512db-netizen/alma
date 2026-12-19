@@ -141,7 +141,7 @@ CREATE TABLE mobile_push_devices (token TEXT PRIMARY KEY, platform TEXT NOT NULL
     device_name TEXT, app_version TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, device_id TEXT, notify_prefs TEXT);
 CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, metadata TEXT);
 CREATE TABLE chat_messages (id TEXT PRIMARY KEY, message TEXT);
-CREATE TABLE channel_mappings (id TEXT PRIMARY KEY, thread_id TEXT, is_active INTEGER);
+CREATE TABLE channel_mappings (id TEXT PRIMARY KEY, thread_id TEXT, is_active INTEGER, attached INTEGER NOT NULL DEFAULT 0);
 INSERT INTO chat_threads (id, title, metadata) VALUES ('main', 'Alma', NULL), ('bg', 'Run', '{"personalRun":{"id":"r"}}'), ('t', 'Trip', NULL);
 INSERT INTO chat_messages (id, message) VALUES ('m', '{"parts":[{"type":"text","text":"Done."}]}');
 `)

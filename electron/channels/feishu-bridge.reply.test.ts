@@ -136,7 +136,7 @@ describe('Feishu subagent reply isolation', () => {
         const { b, bot } = fixture();
         b.activeGenerations.delete('t1');
         const sqlite = {
-            prepare: () => ({ get: () => ({ external_chat_id: 'c1', external_user_id: 'u1' }) }),
+            prepare: (sql: string) => ({ get: () => (sql.includes('attached = 1') ? undefined : { external_chat_id: 'c1', external_user_id: 'u1' }) }),
         };
         const { databaseService } = await import('../database-sqlite');
         (databaseService as any).getSqlite = () => sqlite;

@@ -1,11 +1,13 @@
 package discordbridge
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/bridgeidle"
+	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -136,8 +138,13 @@ func (b *Bot) turn(m inboundMessage) error {
 			return err
 		}
 	}
+	// A desktop thread the chat follows by /continue keeps its own workspace.
+	attached := false
+	if db, err := b.db(); err == nil {
+		attached = channelcontinue.IsAttached(db, threadID)
+	}
 	// Lazy update: the channel's workspace binding changed.
-	if wsID := str(channelWorkspaceID); !isNew && wsID != "" {
+	if wsID := str(channelWorkspaceID); !isNew && wsID != "" && !attached {
 		t, err := b.thread(threadID)
 		if err != nil {
 			return err
@@ -153,7 +160,11 @@ func (b *Bot) turn(m inboundMessage) error {
 	b.mu.Lock()
 	busyGen := b.gens[threadID]
 	b.mu.Unlock()
-	if busyGen != nil {
+	if busyGen != nil && attached {
+		// Not forked (the chat would lose the desktop thread): the server folds
+		// the message into the running turn, and this generation takes over.
+		b.cleanupGeneration(threadID)
+	} else if busyGen != nil {
 		busyThreadID := threadID
 		title := "Discord Chat"
 		if m.username != "" {
@@ -337,21 +348,33 @@ const help = "👋 **Alma** here!\n\n" +
 	"Send me any message and I'll respond using AI.\n\n" +
 	"**Commands:**\n" +
 	"`/new [title]` - Start a new conversation\n" +
+	"`/continue [number]` - Continue a conversation from the Alma app\n" +
 	"`/stop` - Stop current generation\n" +
 	"`/model` - Show/switch current model"
 
 // handleCommand is DiscordBridge.handleCommand.
-func (b *Bot) handleCommand(channelID, userID, command, args string) {
-	if err := b.command(channelID, userID, command, args); err != nil {
+func (b *Bot) handleCommand(channelID, userID, command, args string, isGuild bool) {
+	if err := b.command(channelID, userID, command, args, isGuild); err != nil {
 		b.logf("handleCommand error: %v", err)
 		_, _ = b.sendDedup(channelID, "❌ Command failed", "")
 	}
 }
 
-func (b *Bot) command(channelID, userID, command, args string) error {
+func (b *Bot) command(channelID, userID, command, args string, isGuild bool) error {
 	switch command {
 	case "start", "help":
 		_, err := b.sendDedup(channelID, help, "")
+		return err
+	case "continue":
+		db, err := b.db()
+		if err != nil {
+			return err
+		}
+		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.EN, platform, channelID, userID, args, isGuild)
+		if err != nil {
+			return err
+		}
+		_, err = b.sendDedup(channelID, reply, "")
 		return err
 	case "new":
 		title := args

@@ -54,7 +54,8 @@ func (b *Bot) handleWsMessage(v any) {
 		}
 	case "generation_completed":
 		assistantID, _ := data.Val("assistantMessageId").(string)
-		b.handleGenerationCompleted(threadID, assistantID)
+		source, _ := data.Val("source").(string)
+		b.handleGenerationCompleted(threadID, assistantID, source)
 	case "generation_error":
 		errText, _ := data.Val("error").(string)
 		b.handleGenerationError(threadID, errText)
@@ -202,7 +203,7 @@ var audioExts = map[string]bool{"wav": true, "mp3": true, "ogg": true, "opus": t
 
 // handleGenerationCompleted is WeixinBridge.handleGenerationCompleted: the
 // part before Node's first await runs here, the rest on its own goroutine.
-func (b *Bot) handleGenerationCompleted(threadID, assistantID string) {
+func (b *Bot) handleGenerationCompleted(threadID, assistantID, source string) {
 	b.mu.Lock()
 	if assistantID != "" && (b.forwarded[assistantID] || b.lastDelivered[threadID] == assistantID) {
 		b.mu.Unlock()
@@ -216,7 +217,7 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantID string) {
 		b.mu.Unlock()
 		// No WeChat message waits for this turn: a bound thread's answer
 		// still goes to its chat (background.go).
-		go b.recoverGo("fallback", func() { b.completionFallback(threadID, assistantID) })
+		go b.recoverGo("fallback", func() { b.completionFallback(threadID, assistantID, source) })
 		return
 	}
 	g.stopTimers()

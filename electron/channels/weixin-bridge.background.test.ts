@@ -12,7 +12,10 @@ vi.mock('../database-sqlite', () => ({
     databaseService: {
         getMessagesByThreadId: mocks.messages,
         getThreadById: mocks.thread,
-        getSqlite: () => ({ prepare: () => ({ get: (threadId: string) => mocks.mapping(threadId) }) }),
+        getSqlite: () => ({
+            // No thread here is a /continue-attached desktop thread.
+            prepare: (sql: string) => ({ get: (threadId: string) => (sql.includes('attached = 1') ? undefined : mocks.mapping(threadId)) }),
+        }),
     },
 }));
 

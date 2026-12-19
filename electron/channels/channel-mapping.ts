@@ -134,12 +134,16 @@ export class ChannelMappingService {
 
     /**
      * Find any channel mapping for a given thread ID (including inactive history).
-     * Used for policy decisions that should apply to all channel-originated threads.
+     * Used for policy decisions that should apply to all channel-originated threads,
+     * so a chat attached by /continue to a desktop thread does not count: that
+     * thread stays the app's, and its channel turns are told by their source.
      */
     getAnyMappingByThreadId(threadId: string): { platform: string; chatId: string; userId: string } | undefined {
         const db = databaseService.getSqlite();
         if (!db) return undefined;
-        const row = db.prepare('SELECT platform, external_chat_id, external_user_id FROM channel_mappings WHERE thread_id = ? LIMIT 1').get(threadId) as
+        const row = db
+            .prepare('SELECT platform, external_chat_id, external_user_id FROM channel_mappings WHERE thread_id = ? AND COALESCE(attached, 0) = 0 LIMIT 1')
+            .get(threadId) as
             | { platform: string; external_chat_id: string; external_user_id: string }
             | undefined;
         if (!row) return undefined;

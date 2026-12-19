@@ -14,6 +14,7 @@
  */
 import { BrowserWindow, ipcMain } from './headless/electron-shim';
 import { channelMappingService } from './channels/channel-mapping';
+import { isChannelSource } from './channels/silent-reply';
 import { databaseService } from './database-sqlite';
 import { beginUserWait } from './user-wait';
 import type { AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionSource } from './acp-ask-user-question';
@@ -294,7 +295,8 @@ async function askUserQuestion(input: UserQuestionRequestInput): Promise<UserQue
         // Subagents have no dedicated UI surface; treat as skipped rather than blocking.
         return declined('declined');
     }
-    if (isNonInteractiveThread(input.threadId)) {
+    if (isNonInteractiveThread(input.threadId) || isChannelSource(input.metadata?.source as string | undefined)) {
+        // A chat's turn on a desktop thread it follows by /continue has nobody at the window either.
         return declined('declined');
     }
     if (!Array.isArray(input.questions) || input.questions.length === 0) {

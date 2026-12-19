@@ -191,7 +191,9 @@ func (t *turn) buildFinishAnswer(o *nodebridge.TurnOutcome, captured bool, facts
 		if o.AlmaNotificationOverview != nil && *o.AlmaNotificationOverview != "" {
 			c.Set("notificationOverview", *o.AlmaNotificationOverview)
 		}
-		if facts.ChannelMapped {
+		// A chat's turn on a desktop thread it follows by /continue is a channel
+		// turn by its source alone (the attached mapping is not counted).
+		if src, _ := e.Source.(string); facts.ChannelMapped || (e.HasSource && isChannelSource(src)) {
 			c.Set("channelMapped", true)
 		}
 		if quiet {

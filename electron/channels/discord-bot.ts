@@ -132,7 +132,7 @@ export class DiscordBot {
         isGuild?: boolean,
         avatarUrl?: string
     ) => void;
-    private onCommand: (channelId: string, userId: string, command: string, args: string) => void;
+    private onCommand: (channelId: string, userId: string, command: string, args: string, isGuild?: boolean) => void;
     private onComponentInteraction?: (channelId: string, userId: string, customId: string) => Promise<{ content: string; components?: any[] } | null>;
     private onShouldRespond: (channelId: string, senderName: string, text: string, history: GroupMessage[]) => Promise<boolean>;
 
@@ -155,7 +155,7 @@ export class DiscordBot {
                 isGuild?: boolean,
                 avatarUrl?: string
             ) => void;
-            onCommand: (channelId: string, userId: string, command: string, args: string) => void;
+            onCommand: (channelId: string, userId: string, command: string, args: string, isGuild?: boolean) => void;
             onComponentInteraction?: (channelId: string, userId: string, customId: string) => Promise<{ content: string; components?: any[] } | null>;
             onShouldRespond: (channelId: string, senderName: string, text: string, history: GroupMessage[]) => Promise<boolean>;
             /** go-bridge(dc ledger): Go keeps groupHistory, lastBotReplyTime and discord-state.json (discordbridge/ledger.go). */
@@ -627,7 +627,7 @@ export class DiscordBot {
                 const spaceIdx = rest.indexOf(' ');
                 const command = spaceIdx > 0 ? rest.substring(0, spaceIdx) : rest;
                 const args = spaceIdx > 0 ? rest.substring(spaceIdx + 1).trim() : '';
-                this.onCommand(channelId, userId, command.toLowerCase(), args);
+                this.onCommand(channelId, userId, command.toLowerCase(), args, isGuild);
                 return;
             }
 

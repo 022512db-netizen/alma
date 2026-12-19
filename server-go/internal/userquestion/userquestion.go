@@ -405,7 +405,7 @@ func NonInteractiveFromDB(db func() *sql.DB) func(string) bool {
 			return false
 		}
 		var platform sql.NullString
-		if err := h.QueryRow(`SELECT platform FROM channel_mappings WHERE thread_id = ? LIMIT 1`, threadID).Scan(&platform); err != nil {
+		if err := h.QueryRow(`SELECT platform FROM channel_mappings WHERE thread_id = ? AND COALESCE(attached, 0) = 0 LIMIT 1`, threadID).Scan(&platform); err != nil {
 			return false
 		}
 		switch platform.String {

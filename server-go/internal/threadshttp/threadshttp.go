@@ -581,7 +581,7 @@ func listItems(tx dbtx) ([]any, error) {
 }
 
 func channelThreadIDs(tx dbtx) (map[string]bool, error) {
-	rows, err := tx.Query(`SELECT thread_id FROM channel_mappings`)
+	rows, err := tx.Query(`SELECT thread_id FROM channel_mappings WHERE COALESCE(attached, 0) = 0`) // a /continue chat's desktop thread stays listed
 	if err != nil {
 		return nil, err
 	}

@@ -230,13 +230,14 @@ func (s *Service) turnEndLocked(typ string, data *jsonx.Object) string {
 }
 
 // channelMapped is getChannelThreadIds().has(id) (an unreadable table: no).
+// A desktop thread a chat follows by /continue (attached) keeps its live updates.
 func (s *Service) channelMapped(id string) bool {
 	db := s.ctl.DB()
 	if db == nil {
 		return false
 	}
 	var one int
-	return db.QueryRow(`SELECT 1 FROM channel_mappings WHERE is_active = 1 AND thread_id = ? LIMIT 1`, id).Scan(&one) == nil
+	return db.QueryRow(`SELECT 1 FROM channel_mappings WHERE is_active = 1 AND thread_id = ? AND COALESCE(attached, 0) = 0 LIMIT 1`, id).Scan(&one) == nil
 }
 
 type localFrame struct {

@@ -346,11 +346,11 @@ func TestSummarizeError(t *testing.T) {
 func TestCommands(t *testing.T) {
 	f := &fakeRT{settings: `{"feishu":{"defaultModel":"p:m"},"lark":{"defaultModel":"p:l"}}`}
 	b := newTestBot(t, f)
-	b.handleCommand("oc_1", "ou_1", "help", "")
-	b.handleCommand("oc_1", "ou_1", "model", "")
-	b.handleCommand("oc_1", "ou_1", "stop", "")
+	b.handleCommand("oc_1", "ou_1", "help", "", false)
+	b.handleCommand("oc_1", "ou_1", "model", "", false)
+	b.handleCommand("oc_1", "ou_1", "stop", "", false)
 	b.gens["t1"] = &gen{channelID: "oc_1", threadID: "t1"}
-	b.handleCommand("oc_1", "ou_1", "stop", "")
+	b.handleCommand("oc_1", "ou_1", "stop", "", false)
 	got := f.take()
 	want := []string{
 		"sendMessage " + string(jsonx.Marshal([]any{"oc_1", help})),
@@ -365,7 +365,7 @@ func TestCommands(t *testing.T) {
 		t.Fatal("stop left the generation")
 	}
 	// /new needs the database: it fails with the command's message.
-	b.handleCommand("oc_1", "ou_1", "new", "x")
+	b.handleCommand("oc_1", "ou_1", "new", "x", false)
 	if got := f.take(); len(got) != 1 || got[0] != `sendMessage ["oc_1","❌ 命令执行失败"]` {
 		t.Fatalf("new: %v", got)
 	}

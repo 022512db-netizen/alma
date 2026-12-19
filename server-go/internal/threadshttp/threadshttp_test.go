@@ -24,7 +24,7 @@ CREATE TABLE chat_messages (id TEXT PRIMARY KEY NOT NULL, thread_id TEXT NOT NUL
  depth INTEGER NOT NULL DEFAULT 0, parent_tool_call_id TEXT, message TEXT NOT NULL, timestamp TEXT NOT NULL, metadata TEXT DEFAULT '{}',
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);
-CREATE TABLE channel_mappings (id TEXT PRIMARY KEY, thread_id TEXT);
+CREATE TABLE channel_mappings (id TEXT PRIMARY KEY, thread_id TEXT, attached INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE gallery_images (id TEXT PRIMARY KEY, message_id TEXT);
 CREATE TABLE reference_links (id TEXT PRIMARY KEY, message_id TEXT);
 CREATE TABLE thread_trash (thread_id TEXT PRIMARY KEY, title TEXT NOT NULL, workspace_id TEXT, artifact_workspace_id TEXT,
@@ -88,7 +88,7 @@ func TestListFilters(t *testing.T) {
 	thread(t, db, "c", "c", `{"isCron":true}`)
 	thread(t, db, "d", "team", `{"teamChannel":"x"}`)
 	thread(t, db, "e", "mapped", `{}`)
-	exec(t, db, `INSERT INTO channel_mappings VALUES ('cm', 'e')`)
+	exec(t, db, `INSERT INTO channel_mappings (id, thread_id) VALUES ('cm', 'e')`)
 	ids := func(v any) string {
 		var out []string
 		for _, x := range v.([]any) {

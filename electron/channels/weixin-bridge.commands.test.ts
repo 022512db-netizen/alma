@@ -56,6 +56,7 @@ describe('parseWeixinCommand', () => {
         expect(parseWeixinCommand('/new 旅行计划')).toEqual({ command: 'new', args: '旅行计划' });
         expect(parseWeixinCommand(' /THREADS ')).toEqual({ command: 'threads', args: '' });
         expect(parseWeixinCommand('/thread 2')).toEqual({ command: 'thread', args: '2' });
+        expect(parseWeixinCommand('/continue 2')).toEqual({ command: 'continue', args: '2' });
     });
 
     it('leaves paths and unknown slashes to the model', () => {

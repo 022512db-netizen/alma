@@ -201,7 +201,7 @@ func (s *Server) analysesInputs(ctx context.Context, db *sql.DB, threadID string
 	a.ToolModel, a.ToolModelWhy = resolvedModel(db, false)
 	a.MemoryToolModel, a.MemoryToolModelWhy = resolvedModel(db, true)
 	var platform, ext sql.NullString
-	switch err := db.QueryRowContext(ctx, `SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1`, threadID).
+	switch err := db.QueryRowContext(ctx, `SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1`, threadID).
 		Scan(&platform, &ext); {
 	case err == nil && (!platform.Valid || !ext.Valid):
 		return a, "a channel mapping with a null column"

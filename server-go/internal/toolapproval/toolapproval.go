@@ -426,14 +426,14 @@ func skipsForTrustedWorkspace(db *sql.DB, tid string) bool {
 // channel mapping decides; without one, any mapping (inactive included).
 func skipsForThread(db *sql.DB, tid string) bool {
 	var p string
-	err := db.QueryRow(`SELECT platform FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1`, tid).Scan(&p)
+	err := db.QueryRow(`SELECT platform FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1`, tid).Scan(&p)
 	if err == nil {
 		return channelPlatform(p)
 	}
 	if err != sql.ErrNoRows {
 		return false
 	}
-	if err := db.QueryRow(`SELECT platform FROM channel_mappings WHERE thread_id = ? LIMIT 1`, tid).Scan(&p); err != nil {
+	if err := db.QueryRow(`SELECT platform FROM channel_mappings WHERE thread_id = ? AND COALESCE(attached, 0) = 0 LIMIT 1`, tid).Scan(&p); err != nil {
 		return false
 	}
 	return channelPlatform(p)

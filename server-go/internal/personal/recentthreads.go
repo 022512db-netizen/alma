@@ -37,7 +37,7 @@ func (h *NodeHost) recentThreadsDB(ctx context.Context) ([]TriageCandidate, stri
 		return nil, "no database"
 	}
 	channels := map[string]bool{}
-	crows, err := db.QueryContext(ctx, `SELECT thread_id FROM channel_mappings WHERE is_active = 1`)
+	crows, err := db.QueryContext(ctx, `SELECT thread_id FROM channel_mappings WHERE is_active = 1 AND COALESCE(attached, 0) = 0`)
 	if err != nil {
 		return nil, "channel read"
 	}

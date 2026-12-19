@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -52,7 +53,8 @@ func (b *Bot) handleWsMessage(v any) {
 		}
 	case "generation_completed":
 		assistantID, _ := data.Val("assistantMessageId").(string)
-		b.handleGenerationCompleted(threadID, assistantID)
+		source, _ := data.Val("source").(string)
+		b.handleGenerationCompleted(threadID, assistantID, source)
 	case "generation_error":
 		errText, _ := data.Val("error").(string)
 		b.handleGenerationError(threadID, errText)
@@ -194,7 +196,7 @@ func textOf(msg *jsonx.Object) string {
 
 // handleGenerationCompleted is DiscordBridge.handleGenerationCompleted: the
 // part before Node's first await runs here, the rest on its own goroutine.
-func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
+func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID, source string) {
 	b.mu.Lock()
 	if assistantMessageID != "" && b.isDeliveredLocked(threadID, assistantMessageID) {
 		b.mu.Unlock()
@@ -225,7 +227,7 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
 	}
 	b.mu.Unlock()
 	if g == nil {
-		go b.recoverGo("completion fallback", func() { b.completionFallback(threadID, assistantMessageID) })
+		go b.recoverGo("completion fallback", func() { b.completionFallback(threadID, assistantMessageID, source) })
 		return
 	}
 	go b.recoverGo("generation_completed", func() { b.completeGeneration(threadID, g, assistantMessageID) })
@@ -233,7 +235,10 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
 
 // completionFallback is the no-generation path: the thread's mapped channel
 // gets the named (or last top-level) assistant text (or AttemptCompletion) and image.
-func (b *Bot) completionFallback(threadID, assistantMessageID string) {
+func (b *Bot) completionFallback(threadID, assistantMessageID, source string) {
+	if b.foreignTurn(threadID, source, platform) {
+		return
+	}
 	channelID, userID, ok, err := b.mappedChat(threadID)
 	if err != nil || !ok {
 		return
@@ -591,3 +596,13 @@ func summarizeBridgeError(raw string) string {
 }
 
 var errorPrefixRe = regexp.MustCompile(`(?i)^(Error:[` + jsWS + `]*)+`)
+
+// foreignTurn is a completion on a desktop thread the chat follows by
+// /continue (channelcontinue) that the chat did not send: it stays in the app.
+func (b *Bot) foreignTurn(threadID, source string, platform string) bool {
+	if channelcontinue.SourceIsPlatform(source, platform) {
+		return false
+	}
+	db, err := b.db()
+	return err == nil && channelcontinue.IsAttached(db, threadID)
+}

@@ -178,7 +178,7 @@ func (s *Server) isChannelMappedThread(id string) bool {
 		return false
 	}
 	var one int
-	return db.QueryRow(`SELECT 1 FROM channel_mappings WHERE is_active = 1 AND thread_id = ? LIMIT 1`, id).Scan(&one) == nil
+	return db.QueryRow(`SELECT 1 FROM channel_mappings WHERE is_active = 1 AND thread_id = ? AND COALESCE(attached, 0) = 0 LIMIT 1`, id).Scan(&one) == nil
 }
 
 func (s *Server) runIdleThreadHook(typ string, data *jsonx.Object) {

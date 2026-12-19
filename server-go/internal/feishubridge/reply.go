@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -52,7 +53,8 @@ func (b *Bot) handleWsMessage(v any) {
 		}
 	case "generation_completed":
 		assistantID, _ := data.Val("assistantMessageId").(string)
-		b.handleGenerationCompleted(threadID, assistantID)
+		source, _ := data.Val("source").(string)
+		b.handleGenerationCompleted(threadID, assistantID, source)
 	case "generation_error":
 		errText, _ := data.Val("error").(string)
 		b.handleGenerationError(threadID, errText)
@@ -243,7 +245,7 @@ func textOrCompletion(msg *jsonx.Object) string {
 
 // handleGenerationCompleted is FeishuBridge.handleGenerationCompleted: the
 // part before Node's first await runs here, the rest on its own goroutine.
-func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
+func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID, source string) {
 	b.mu.Lock()
 	if assistantMessageID != "" && b.isDeliveredLocked(threadID, assistantMessageID) {
 		b.mu.Unlock()
@@ -270,7 +272,7 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
 	laterDelete(b, b.recentlySent, threadID, 60*time.Second)
 	if g == nil {
 		b.mu.Unlock()
-		go b.recoverGo("completion fallback", func() { b.completionFallback(threadID, assistantMessageID) })
+		go b.recoverGo("completion fallback", func() { b.completionFallback(threadID, assistantMessageID, source) })
 		return
 	}
 	// generation_completed means every tool round is done. (The commitment
@@ -304,7 +306,10 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
 
 // completionFallback is the no-generation path: the thread's mapped chat
 // gets the named (or last top-level) assistant text (or AttemptCompletion).
-func (b *Bot) completionFallback(threadID, assistantMessageID string) {
+func (b *Bot) completionFallback(threadID, assistantMessageID, source string) {
+	if b.foreignTurn(threadID, source, b.platform) {
+		return
+	}
 	chatID, _, ok, err := b.mappedChat(threadID)
 	if err != nil || !ok {
 		return
@@ -498,4 +503,14 @@ func summarizeError(rawError string) string {
 		summary += "\n💡 模型提供商登录已失效，请在 Alma 设置 → 模型提供商 中重新登录。"
 	}
 	return summary
+}
+
+// foreignTurn is a completion on a desktop thread the chat follows by
+// /continue (channelcontinue) that the chat did not send: it stays in the app.
+func (b *Bot) foreignTurn(threadID, source string, platform string) bool {
+	if channelcontinue.SourceIsPlatform(source, platform) {
+		return false
+	}
+	db, err := b.db()
+	return err == nil && channelcontinue.IsAttached(db, threadID)
 }

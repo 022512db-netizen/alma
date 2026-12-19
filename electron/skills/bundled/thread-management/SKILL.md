@@ -117,5 +117,6 @@ running in a background shell never goes idle; pass `--ignore-shells`.
 - Use `alma threads` for a quick overview
 - When the user asks to rename / retitle this conversation, run `alma thread rename <title>` — it updates the sidebar and phone at once
 - `alma thread switch <id>` is for chats that come in from Telegram/Discord: it points that chat at another thread (the ALMA_THREAD_ID env is set automatically). On the desktop, give the user the link `alma://thread/<id>` instead
+- To pick up a conversation from the Alma app in Telegram, Feishu/Lark, Discord or WeChat, the user sends `/continue` in a direct message with the bot (the most recent desktop thread), or `/continue list` and then `/continue <number>`. The thread stays a desktop thread; `/new` starts a fresh one
 - When creating threads for the user, give them descriptive titles
 - Always confirm before deleting threads

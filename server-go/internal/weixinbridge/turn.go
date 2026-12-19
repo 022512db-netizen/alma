@@ -1,6 +1,7 @@
 package weixinbridge
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -69,7 +71,7 @@ var (
 	spacesRe  = regexp.MustCompile(`[` + jsS + `]+`)
 )
 
-var weixinCommands = map[string]bool{"start": true, "help": true, "new": true, "threads": true, "thread": true, "stop": true, "model": true}
+var weixinCommands = map[string]bool{"start": true, "help": true, "new": true, "threads": true, "thread": true, "continue": true, "stop": true, "model": true}
 
 // parseCommand is parseWeixinCommand: only known commands count, so a
 // message that starts with a path still reaches the model.
@@ -156,7 +158,8 @@ func (b *Bot) turn(m inboundMessage) (string, bool, error) {
 			return "", false, err
 		}
 	}
-	if !isNew && workspaceID != nil {
+	// A desktop thread the chat follows by /continue keeps its own workspace.
+	if db, err := b.db(); !isNew && workspaceID != nil && !(err == nil && channelcontinue.IsAttached(db, threadID)) {
 		t, err := b.thread(threadID)
 		if err != nil {
 			return "", false, err
@@ -345,6 +348,7 @@ const help = "👋 Alma 在此！\n\n" +
 	"/new [标题] - 开始新对话\n" +
 	"/threads - 列出你的对话\n" +
 	"/thread <序号> - 切换到某个对话\n" +
+	"/continue [序号] - 接着聊 Alma 桌面上的对话\n" +
 	"/stop - 停止当前生成\n" +
 	"/model [序号|模型] - 显示或切换当前模型"
 
@@ -380,6 +384,12 @@ func (b *Bot) commandText(conv, command, args string) (string, error) {
 	switch command {
 	case "start", "help":
 		return help, nil
+	case "continue":
+		db, err := b.db()
+		if err != nil {
+			return "", err
+		}
+		return channelcontinue.Run(context.Background(), db, channelcontinue.ZH, platform, conv, userID, args, false)
 	case "new":
 		title := args
 		if title == "" {

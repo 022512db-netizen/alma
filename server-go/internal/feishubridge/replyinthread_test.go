@@ -17,7 +17,7 @@ func TestReplyOpensTopic(t *testing.T) {
 		t.Fatalf("new topic key %q", got)
 	}
 	db := routetest.DB(t, `CREATE TABLE channel_mappings (id TEXT PRIMARY KEY, platform TEXT NOT NULL, external_chat_id TEXT NOT NULL,
- external_user_id TEXT NOT NULL, thread_id TEXT NOT NULL, is_active INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);`)
+ external_user_id TEXT NOT NULL, thread_id TEXT NOT NULL, is_active INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, attached INTEGER NOT NULL DEFAULT 0);`)
 	f := &fakeRT{topic: "omt_7"}
 	b := newTestBot(t, f)
 	b.s.cfg.DB = func() *sql.DB { return db }

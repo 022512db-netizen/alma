@@ -208,7 +208,7 @@ export class FeishuBot {
         replyToMessageId?: string,
         topicId?: string
     ) => void;
-    private onCommand: (chatId: string, userId: string, command: string, args: string) => void;
+    private onCommand: (chatId: string, userId: string, command: string, args: string, isGroup?: boolean) => void;
 
     constructor(
         settings: FeishuSettings,
@@ -224,7 +224,7 @@ export class FeishuBot {
                 replyToMessageId?: string,
                 topicId?: string
             ) => void;
-            onCommand: (chatId: string, userId: string, command: string, args: string) => void;
+            onCommand: (chatId: string, userId: string, command: string, args: string, isGroup?: boolean) => void;
             /** go-bridge(fs ledger): Go keeps groupHistory, lastBotReplyTime and <brand>-state.json (feishubridge/ledger.go). */
             goLedger?: (call: string, args: Record<string, unknown>) => Promise<unknown>;
             /** The allowlist, read when each message arrives (feishuAllowlistAllows over the current settings). */
@@ -554,7 +554,7 @@ export class FeishuBot {
                 const spaceIdx = rest.indexOf(' ');
                 const command = spaceIdx > 0 ? rest.substring(0, spaceIdx) : rest;
                 const args = spaceIdx > 0 ? rest.substring(spaceIdx + 1).trim() : '';
-                this.onCommand(chatId, userId, command.toLowerCase(), args);
+                this.onCommand(chatId, userId, command.toLowerCase(), args, isGroup);
                 return;
             }
         }

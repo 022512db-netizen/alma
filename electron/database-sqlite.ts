@@ -2337,6 +2337,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE email_accounts ADD COLUMN notify INTEGER NOT NULL DEFAULT 1');
         } catch {} // column already exists
+        // Migration: a chat that /continue attached to a desktop thread (channel-continue.ts)
+        try {
+            this.sqlite.exec('ALTER TABLE channel_mappings ADD COLUMN attached INTEGER NOT NULL DEFAULT 0');
+        } catch {} // column already exists
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {

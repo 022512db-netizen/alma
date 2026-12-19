@@ -244,9 +244,10 @@ func (s *Server) replyNotifyGo(ctx context.Context, db *sql.DB, threadID, messag
 	if err != nil || skip {
 		return err
 	}
-	// Channel-driven threads deliver the reply inside that app.
+	// Channel-driven threads deliver the reply inside that app (a desktop
+	// thread a chat follows by /continue is still the app's).
 	var one int
-	err = db.QueryRowContext(ctx, `SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`, threadID).Scan(&one)
+	err = db.QueryRowContext(ctx, `SELECT 1 FROM channel_mappings WHERE thread_id = ? AND COALESCE(attached, 0) = 0 LIMIT 1`, threadID).Scan(&one)
 	if err == nil {
 		return nil
 	}

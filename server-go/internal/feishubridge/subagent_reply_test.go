@@ -18,7 +18,8 @@ CREATE TABLE channel_mappings (
 	thread_id TEXT NOT NULL,
 	is_active INTEGER NOT NULL DEFAULT 1,
 	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL
+	updated_at TEXT NOT NULL,
+	attached INTEGER NOT NULL DEFAULT 0
 );`
 
 func waitFeishuCalls(t *testing.T, f *fakeRT, want int) []string {

@@ -428,7 +428,7 @@ func testDB(t *testing.T) *sql.DB {
 	t.Cleanup(func() { db.Close() })
 	for _, q := range []string{
 		`CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL, created_at TEXT, updated_at TEXT)`,
-		`CREATE TABLE channel_mappings (thread_id TEXT, platform TEXT, external_chat_id TEXT, external_user_id TEXT, is_active INTEGER)`,
+		`CREATE TABLE channel_mappings (thread_id TEXT, platform TEXT, external_chat_id TEXT, external_user_id TEXT, is_active INTEGER, attached INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, tools TEXT, skill_ids TEXT, metadata TEXT)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
@@ -448,7 +448,7 @@ func TestSkips(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO channel_mappings VALUES ('tg','telegram','c','u',1), ('old','discord','c','u',0), ('act','slack','c','u',1), ('act','discord','c','u',0)`)
+	exec(`INSERT INTO channel_mappings (thread_id, platform, external_chat_id, external_user_id, is_active) VALUES ('tg','telegram','c','u',1), ('old','discord','c','u',0), ('act','slack','c','u',1), ('act','discord','c','u',0)`)
 	exec(`INSERT INTO chat_threads VALUES ('cron','x',NULL,NULL,'{"isCron":1}'), ('titled','⏰ Cron: daily',NULL,NULL,NULL), ('bad','⏰ Cron: daily','{',NULL,NULL), ('plain','hi',NULL,NULL,'{}')`)
 	skipped := func(s string) bool {
 		ch := ask(t, d, context.Background(), s)
@@ -693,7 +693,7 @@ func TestTrustedWorkspaceSkips(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	for _, q := range []string{
 		`CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL, created_at TEXT, updated_at TEXT)`,
-		`CREATE TABLE channel_mappings (thread_id TEXT, platform TEXT, external_chat_id TEXT, external_user_id TEXT, is_active INTEGER)`,
+		`CREATE TABLE channel_mappings (thread_id TEXT, platform TEXT, external_chat_id TEXT, external_user_id TEXT, is_active INTEGER, attached INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, tools TEXT, skill_ids TEXT, metadata TEXT, workspace_id TEXT)`,
 		`CREATE TABLE workspaces (id TEXT PRIMARY KEY, parent_workspace_id TEXT)`,
 		`INSERT INTO workspaces VALUES ('proj',NULL), ('wt','proj'), ('other',NULL)`,

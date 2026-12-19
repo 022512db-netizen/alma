@@ -29,7 +29,7 @@ import (
 // A group message with media while group media is Node's
 // (ALMA_NODE_TG_GROUP_MEDIA=1) goes whole to Node's handleUpdate, as before.
 
-var groupKnownCommands = map[string]bool{"start": true, "help": true, "new": true, "list": true, "switch": true, "status": true, "settings": true}
+var groupKnownCommands = map[string]bool{"start": true, "help": true, "new": true, "list": true, "switch": true, "status": true, "settings": true, "continue": true}
 
 // groupInGo: the group branch runs here only while every piece it writes
 // to is Go's (the ledger, the group metadata, the detection queue and the

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -57,7 +58,8 @@ func (b *Bot) handleWsMessage(v any) {
 	case "generation_completed":
 		if threadID != "" {
 			assistantID, _ := data.Val("assistantMessageId").(string)
-			b.handleGenerationCompleted(threadID, assistantID)
+			source, _ := data.Val("source").(string)
+			b.handleGenerationCompleted(threadID, assistantID, source)
 		}
 	case "generation_error":
 		if threadID != "" {
@@ -230,7 +232,7 @@ func textOf(msg *jsonx.Object, withOutput bool) string {
 
 // handleGenerationCompleted is MessageBridge.handleGenerationCompleted: the
 // part before Node's first await runs here, the rest on its own goroutine.
-func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
+func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID, source string) {
 	b.mu.Lock()
 	if assistantMessageID != "" && b.isDeliveredLocked(threadID, assistantMessageID) {
 		b.mu.Unlock()
@@ -260,7 +262,7 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
 			b.markDeliveredLocked(threadID, assistantMessageID)
 		}
 		b.mu.Unlock()
-		go b.recoverGo("fallback", func() { b.completionFallback(threadID, assistantMessageID) })
+		go b.recoverGo("fallback", func() { b.completionFallback(threadID, assistantMessageID, source) })
 		return
 	}
 	g.toolStatus = 0
@@ -295,7 +297,10 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
 	go b.recoverGo("completion", func() { b.completeGeneration(threadID, g, assistantMessageID) })
 }
 
-func (b *Bot) completionFallback(threadID, assistantMessageID string) {
+func (b *Bot) completionFallback(threadID, assistantMessageID, source string) {
+	if b.foreignTurn(threadID, source, platform) {
+		return
+	}
 	err := func() error {
 		t, err := b.thread(threadID)
 		if err != nil {
@@ -890,4 +895,14 @@ func (b *Bot) voiceSent(threadID string) {
 		g.voiceSentByTool = true
 	}
 	b.mu.Unlock()
+}
+
+// foreignTurn is a completion on a desktop thread the chat follows by
+// /continue (channelcontinue) that the chat did not send: it stays in the app.
+func (b *Bot) foreignTurn(threadID, source string, platform string) bool {
+	if channelcontinue.SourceIsPlatform(source, platform) {
+		return false
+	}
+	db, err := b.db()
+	return err == nil && channelcontinue.IsAttached(db, threadID)
 }

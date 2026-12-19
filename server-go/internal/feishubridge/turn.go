@@ -1,10 +1,12 @@
 package feishubridge
 
 import (
+	"context"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/bridgeidle"
+	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -186,8 +188,13 @@ func (b *Bot) turn(m inboundMessage) error {
 			return err
 		}
 	}
+	// A desktop thread the chat follows by /continue keeps its own workspace.
+	attached := false
+	if db, err := b.db(); err == nil {
+		attached = channelcontinue.IsAttached(db, threadID)
+	}
 	// Lazy update: the chat's workspace binding changed.
-	if wsID := str(channelWorkspaceID); !isNew && wsID != "" {
+	if wsID := str(channelWorkspaceID); !isNew && wsID != "" && !attached {
 		t, err := b.thread(threadID)
 		if err != nil {
 			return err
@@ -203,7 +210,11 @@ func (b *Bot) turn(m inboundMessage) error {
 	b.mu.Lock()
 	busyGen := b.gens[threadID]
 	b.mu.Unlock()
-	if busyGen != nil {
+	if busyGen != nil && attached {
+		// Not forked (the chat would lose the desktop thread): the server folds
+		// the message into the running turn, and this generation takes over.
+		b.cleanupGeneration(threadID)
+	} else if busyGen != nil {
 		busyThreadID := threadID
 		title := "Feishu Chat"
 		if m.username != "" {
@@ -401,21 +412,32 @@ const help = "👋 Alma 在此！\n\n" +
 	"发送任何消息，我会使用 AI 回复。\n\n" +
 	"命令：\n" +
 	"/new [标题] - 开始新对话\n" +
+	"/continue [序号] - 接着聊 Alma 桌面上的对话\n" +
 	"/stop - 停止当前生成\n" +
 	"/model - 显示当前模型"
 
 // handleCommand is FeishuBridge.handleCommand.
-func (b *Bot) handleCommand(chatID, userID, command, args string) {
-	if err := b.command(chatID, userID, command, args); err != nil {
+func (b *Bot) handleCommand(chatID, userID, command, args string, isGroup bool) {
+	if err := b.command(chatID, userID, command, args, isGroup); err != nil {
 		b.logf("handleCommand error: %v", err)
 		b.sendMessage(chatID, "❌ 命令执行失败", "", false)
 	}
 }
 
-func (b *Bot) command(chatID, userID, command, args string) error {
+func (b *Bot) command(chatID, userID, command, args string, isGroup bool) error {
 	switch command {
 	case "start", "help":
 		b.sendMessage(chatID, help, "", false)
+	case "continue":
+		db, err := b.db()
+		if err != nil {
+			return err
+		}
+		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.ZH, b.platform, chatID, userID, args, isGroup)
+		if err != nil {
+			return err
+		}
+		b.sendMessage(chatID, reply, "", false)
 	case "new":
 		title := args
 		if title == "" {

@@ -16,6 +16,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { DiscordBot, type DiscordSettings } from './discord-bot';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
+import { isAttachedThread, runContinueCommand, sourceIsPlatform } from './channel-continue';
 import { databaseService } from '../database-sqlite';
 import { squashWhitespace, stripSentPrefix } from './sent-text';
 import {
@@ -197,7 +198,7 @@ export class DiscordBridge {
             ignoreNonMentionMessages: this.settings.ignoreNonMentionMessages,
             onMessage: (channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl) =>
                 this.handleMessage(channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl),
-            onCommand: (channelId, userId, command, args) => this.handleCommand(channelId, userId, command, args),
+            onCommand: (channelId, userId, command, args, isGuild) => this.handleCommand(channelId, userId, command, args, isGuild),
             onComponentInteraction: (channelId, userId, customId) => this.handleComponentInteraction(channelId, userId, customId),
             onShouldRespond: (channelId, senderName, text, history) => this.checkShouldRespond(channelId, senderName, text, history),
         });
@@ -262,7 +263,7 @@ export class DiscordBridge {
             ignoreNonMentionMessages: this.settings.ignoreNonMentionMessages,
             onMessage: (channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl) =>
                 forward({ op: 'message', channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl }),
-            onCommand: (channelId, userId, command, args) => forward({ op: 'command', channelId, userId, command, args }),
+            onCommand: (channelId, userId, command, args, isGuild) => forward({ op: 'command', channelId, userId, command, args, isGroup: !!isGuild }),
             onComponentInteraction: (channelId, userId, customId) => this.handleComponentInteraction(channelId, userId, customId),
             onShouldRespond: (channelId, senderName, text, history) => this.checkShouldRespond(channelId, senderName, text, history),
             goLedger,
@@ -849,7 +850,7 @@ export class DiscordBridge {
             }
 
             // Lazy update: if workspace binding changed, update existing thread
-            if (!isNew && channelWorkspaceId) {
+            if (!isNew && channelWorkspaceId && !isAttachedThread(threadId)) {
                 const existingThread = databaseService.getThreadById(threadId);
                 if (existingThread && existingThread.workspaceId !== channelWorkspaceId) {
                     databaseService.updateThread(threadId, { workspaceId: channelWorkspaceId });
@@ -857,8 +858,12 @@ export class DiscordBridge {
             }
 
             let overlapped = false;
-            // If already generating, create a new thread
-            if (this.activeGenerations.has(threadId)) {
+            // If already generating, create a new thread. A desktop thread the chat
+            // follows by /continue is not forked (the chat would lose it): the server
+            // folds the message into the running turn, and this generation takes over.
+            if (this.activeGenerations.has(threadId) && isAttachedThread(threadId)) {
+                this.cleanupGeneration(threadId);
+            } else if (this.activeGenerations.has(threadId)) {
                 const busyThreadId = threadId;
                 debugLog('[DiscordBridge] Thread busy, creating new thread. Busy:', busyThreadId);
 
@@ -987,7 +992,7 @@ export class DiscordBridge {
         }
     }
 
-    private async handleCommand(channelId: string, userId: string, command: string, args: string): Promise<void> {
+    private async handleCommand(channelId: string, userId: string, command: string, args: string, isGuild?: boolean): Promise<void> {
         try {
             switch (command) {
                 case 'start':
@@ -998,9 +1003,14 @@ export class DiscordBridge {
                             "Send me any message and I'll respond using AI.\n\n" +
                             '**Commands:**\n' +
                             '`/new [title]` - Start a new conversation\n' +
+                            '`/continue [number]` - Continue a conversation from the Alma app\n' +
                             '`/stop` - Stop current generation\n' +
                             '`/model` - Show/switch current model'
                     );
+                    break;
+                }
+                case 'continue': {
+                    await this.sendMessageDedup(channelId, runContinueCommand('en', 'discord', channelId, userId, args, !!isGuild));
                     break;
                 }
                 case 'new': {
@@ -1343,7 +1353,7 @@ export class DiscordBridge {
         }
     }
 
-    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string }): Promise<void> {
+    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string; source?: string }): Promise<void> {
         const assistantMessageId = typeof data.assistantMessageId === 'string' && data.assistantMessageId ? data.assistantMessageId : undefined;
         let gen = this.activeGenerations.get(data.threadId);
         debugLog(
@@ -1382,6 +1392,8 @@ export class DiscordBridge {
         if (!gen) {
             // Fallback recovery
             debugLog(`[DiscordBridge] No active generation for ${data.threadId}, trying fallback recovery`);
+            // Only the chat's own turns on a desktop thread it follows by /continue reach it.
+            if (isAttachedThread(data.threadId) && !sourceIsPlatform(data.source, 'discord')) return;
             try {
                 const sqlite = databaseService.getSqlite();
                 if (!sqlite) {

@@ -260,7 +260,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 					avatarURL:     str(body.Val("avatarUrl")),
 				})
 			case "command":
-				b.handleCommand(str(body.Val("channelId")), str(body.Val("userId")), str(body.Val("command")), str(body.Val("args")))
+				b.handleCommand(str(body.Val("channelId")), str(body.Val("userId")), str(body.Val("command")), str(body.Val("args")), body.Val("isGroup") == true)
 			}
 		}()
 	default:

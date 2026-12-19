@@ -1304,7 +1304,7 @@ export class TelegramBot {
                         return this.botUsername ? cmdPart.toLowerCase().includes(`@${this.botUsername.toLowerCase()}`) : false;
                     }
                     // No @mention — could be for any bot, only handle known Alma commands
-                    const knownCommands = ['start', 'help', 'new', 'list', 'switch', 'status', 'settings'];
+                    const knownCommands = ['start', 'help', 'new', 'list', 'switch', 'status', 'settings', 'continue'];
                     const cmd = cmdPart.substring(1).toLowerCase();
                     return knownCommands.includes(cmd);
                 })();

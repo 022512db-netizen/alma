@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -129,6 +130,10 @@ func (b *Bot) handleMessageAdded(threadID string, row *jsonx.Object) {
 }
 
 func (b *Bot) forwardPost(threadID, messageID string, personal bool) {
+	// A desktop thread a chat follows by /continue keeps its other posts in the app.
+	if db, err := b.db(); err == nil && channelcontinue.IsAttached(db, threadID) {
+		return
+	}
 	conv, ok, err := b.mappedConversation(threadID)
 	if err != nil {
 		b.logf("background post: %v", err)
@@ -157,7 +162,10 @@ func (b *Bot) forwardPost(threadID, messageID string, personal bool) {
 
 // completionFallback sends the answer of a turn that ended with no WeChat
 // generation waiting for it (the Telegram bridge's completionFallback).
-func (b *Bot) completionFallback(threadID, assistantID string) {
+func (b *Bot) completionFallback(threadID, assistantID, source string) {
+	if b.foreignTurn(threadID, source, platform) {
+		return
+	}
 	conv, ok, err := b.mappedConversation(threadID)
 	if err != nil {
 		b.logf("Fallback recovery error: %v", err)
@@ -250,4 +258,14 @@ func (b *Bot) adopt(old *Bot) {
 	if len(gens) > 0 {
 		b.logf("Adopted %d generation(s) from bot %s", len(gens), old.id)
 	}
+}
+
+// foreignTurn is a completion on a desktop thread the chat follows by
+// /continue (channelcontinue) that the chat did not send: it stays in the app.
+func (b *Bot) foreignTurn(threadID, source string, platform string) bool {
+	if channelcontinue.SourceIsPlatform(source, platform) {
+		return false
+	}
+	db, err := b.db()
+	return err == nil && channelcontinue.IsAttached(db, threadID)
 }

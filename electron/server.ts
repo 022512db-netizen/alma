@@ -1404,7 +1404,7 @@ const leadChildPushMuted = leadChildPushMute({
     isChild: isLeadChildPushThread,
 });
 
-function fireBackgroundReplyNotification(threadId: string, messageStorageId: string, overview?: string): void {
+function fireBackgroundReplyNotification(threadId: string, messageStorageId: string, overview?: string, source?: string): void {
     try {
         // A different conversation or Settings window cannot see this reply.
         const focused = BrowserWindow.getFocusedWindow();
@@ -1412,9 +1412,9 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
 
         // Channel-driven threads (Telegram/Discord/Feishu/Lark/WeChat) deliver
         // the reply inside that app — the user is chatting there, so a desktop
-        // toast would just be a duplicate ping.
-        const channelMapping = channelMappingService.getMappingByThreadId(threadId) || channelMappingService.getAnyMappingByThreadId(threadId);
-        if (channelMapping) return;
+        // toast would just be a duplicate ping. A desktop thread a chat
+        // follows by /continue stays the app's: only the chat's turns skip.
+        if (isChannelSource(source) || channelMappingService.getAnyMappingByThreadId(threadId)) return;
 
         const PREVIEW_MAX = 110;
         const clamp = (s: string) => (s.length > PREVIEW_MAX ? s.slice(0, PREVIEW_MAX).trimEnd() + '…' : s);
@@ -16488,7 +16488,10 @@ Write it in the same language as the user's message (or the agent's reply if the
                 const sqlite = databaseService.getSqlite();
                 if (sqlite) {
                     const mappedThreadIds = new Set(
-                        (sqlite.prepare('SELECT thread_id FROM channel_mappings').all() as Array<{ thread_id: string }>).map(r => r.thread_id)
+                        // A desktop thread a chat follows by /continue (attached) stays listed.
+                        (sqlite.prepare('SELECT thread_id FROM channel_mappings WHERE COALESCE(attached, 0) = 0').all() as Array<{ thread_id: string }>).map(
+                            r => r.thread_id
+                        )
                     );
                     const filtered = threads.filter(t => !mappedThreadIds.has(t.id) && !hidden(t));
                     return res.json(filtered);
@@ -17019,7 +17022,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                      WHERE cm.platform = 'telegram'
                        AND cm.thread_id NOT IN (
                            SELECT thread_id FROM channel_mappings WHERE platform = 'telegram' AND is_active = 1
-                       )`
+                       )
+                       AND cm.thread_id NOT IN (SELECT thread_id FROM channel_mappings WHERE attached = 1)`
                 )
                 .all() as Array<{ threadId: string }>;
             const candidates = rows.map(r => r.threadId).filter(id => !this.threadBusy(id, 'telegram clear-inactive') && !!databaseService.getThreadById(id));
@@ -22044,7 +22048,12 @@ Write it in the same language as the user's message (or the agent's reply if the
             const sqlite = databaseService.getSqlite();
             if (sqlite) {
                 this._channelThreadIds = new Set(
-                    (sqlite.prepare('SELECT thread_id FROM channel_mappings WHERE is_active = 1').all() as Array<{ thread_id: string }>).map(r => r.thread_id)
+                    // Attached (/continue) mappings follow a desktop thread, which keeps its live updates.
+                    (
+                        sqlite.prepare('SELECT thread_id FROM channel_mappings WHERE is_active = 1 AND COALESCE(attached, 0) = 0').all() as Array<{
+                            thread_id: string;
+                        }>
+                    ).map(r => r.thread_id)
                 );
                 this._channelThreadIdsCacheTime = now;
                 return this._channelThreadIds;
@@ -27209,8 +27218,9 @@ Do NOT include any explanation, just output the title directly.${
         try {
             const sqlite = databaseService.getSqlite();
             if (sqlite) {
+                // An attached (/continue) chat follows a desktop thread: its memories stay the app's.
                 const row = sqlite
-                    .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1')
+                    .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1')
                     .get(threadId) as { platform: string; external_user_id: string } | undefined;
                 if (row) {
                     memoryPlatform = row.platform;
@@ -28985,7 +28995,7 @@ ${memoryList}`;
                 const sq = databaseService.getSqlite();
                 if (sq) {
                     const r = sq
-                        .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1')
+                        .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1')
                         .get(threadId) as { platform: string; external_user_id: string } | undefined;
                     if (r) {
                         memPlatform = r.platform;
@@ -31251,8 +31261,7 @@ ${memoryList}`;
                       // notification itself (headless has no notifications manager),
                       // so it needs the hidden overview and the channel-thread skip.
                       notificationOverview: almaNotificationOverview || undefined,
-                      channelMapped:
-                          channelMappingService.getMappingByThreadId(threadId) || channelMappingService.getAnyMappingByThreadId(threadId) ? true : undefined,
+                      channelMapped: isChannelSource(opts?.source) || channelMappingService.getAnyMappingByThreadId(threadId) ? true : undefined,
                       quiet: quietCompletion || undefined,
                       cronRunId: opts?.userMessageMetadata?.cronRunId,
                       cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
@@ -31288,7 +31297,7 @@ ${memoryList}`;
             // including when another Alma conversation is focused.
             if (notifyMessageId && !quietCompletion) {
                 try {
-                    fireBackgroundReplyNotification(threadId, notifyMessageId, notifyOverview);
+                    fireBackgroundReplyNotification(threadId, notifyMessageId, notifyOverview, opts?.source);
                 } catch (err) {
                     console.error('[PostGen] Deferred notification failed:', err);
                 }
@@ -33963,8 +33972,7 @@ ${memoryList}`;
                 }
                 const lastStepForSilence = allSteps.length > 0 ? allSteps[allSteps.length - 1] : null;
                 const isChannelTurn =
-                    isChannelSource(opts?.source) ||
-                    Boolean(channelMappingService.getMappingByThreadId(threadId) || channelMappingService.getAnyMappingByThreadId(threadId));
+                    isChannelSource(opts?.source) || Boolean(channelMappingService.getAnyMappingByThreadId(threadId));
                 if (
                     isSilentNotificationOnlyTurn({
                         finishReason: lastStepForSilence?.finishReason,

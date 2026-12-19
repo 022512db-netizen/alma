@@ -409,7 +409,8 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 		switch {
 		case facts == nil || facts.ChannelWhy != "":
 			localGap(t, "the reply notification's channel check")
-		case facts.ChannelMapped:
+		case facts.ChannelMapped || isChannelSource(src):
+			// A chat's turn (a /continue chat's on a desktop thread too) is answered in the chat.
 		default:
 			overview := ""
 			if o.AlmaNotificationOverview != nil {

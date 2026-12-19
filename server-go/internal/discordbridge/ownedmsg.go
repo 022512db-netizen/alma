@@ -613,7 +613,7 @@ func (b *Bot) intakeRest(m, author *jsonx.Object, channelID string, isGuild bool
 			if i := strings.Index(rest, " "); i > 0 {
 				cmd, args = rest[:i], jsonx.TrimJS(rest[i+1:])
 			}
-			go b.recoverGo("command", func() { b.handleCommand(channelID, userID, jsLowerD(cmd), args) })
+			go b.recoverGo("command", func() { b.handleCommand(channelID, userID, jsLowerD(cmd), args, isGuild) })
 			return
 		}
 		if len(transcriptions) > 0 {

@@ -217,7 +217,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 					topicID:          str(body.Val("topicId")),
 				})
 			case "command":
-				b.handleCommand(str(body.Val("chatId")), str(body.Val("userId")), str(body.Val("command")), str(body.Val("args")))
+				b.handleCommand(str(body.Val("chatId")), str(body.Val("userId")), str(body.Val("command")), str(body.Val("args")), body.Val("isGroup") == true)
 			}
 		}()
 	default:

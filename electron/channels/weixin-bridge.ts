@@ -14,6 +14,7 @@ import * as os from 'os';
 import * as fs from 'fs';
 import { WeixinBot, type WeixinSettings, type MediaAttachment, type WeixinReply } from './weixin-bot';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
+import { isAttachedThread, runContinueCommand, sourceIsPlatform } from './channel-continue';
 import { databaseService } from '../database-sqlite';
 import { squashWhitespace, stripSentPrefix } from './sent-text';
 import { addBridgeDeltaText, addBridgeFrameText, findTopLevelAssistantRow, isSubagentRow, subagentEventThreadId, toBridgeMessageDelta } from './bridgeEvents';
@@ -37,7 +38,7 @@ const goBotStub = {
 export { stripSentPrefix };
 
 /** Chat commands the bridge answers itself; anything else goes to the model. */
-const WEIXIN_COMMANDS = new Set(['start', 'help', 'new', 'threads', 'thread', 'stop', 'model']);
+const WEIXIN_COMMANDS = new Set(['start', 'help', 'new', 'threads', 'thread', 'continue', 'stop', 'model']);
 
 /**
  * Parse a WeChat message as a bridge command. Only known commands count, so a
@@ -494,7 +495,7 @@ export class WeixinBridge {
             if (isNew) {
                 databaseService.updateThread(threadId, { title: weixinThreadTitle(text, media) });
             }
-            if (!isNew && channelWorkspaceId) {
+            if (!isNew && channelWorkspaceId && !isAttachedThread(threadId)) {
                 const thread = databaseService.getThreadById(threadId);
                 if (thread && thread.workspaceId !== channelWorkspaceId) {
                     databaseService.updateThread(threadId, { workspaceId: channelWorkspaceId });
@@ -735,9 +736,13 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                             '/new [标题] - 开始新对话\n' +
                             '/threads - 列出你的对话\n' +
                             '/thread <序号> - 切换到某个对话\n' +
+                            '/continue [序号] - 接着聊 Alma 桌面上的对话\n' +
                             '/stop - 停止当前生成\n' +
                             '/model [序号|模型] - 显示或切换当前模型',
                     };
+
+                case 'continue':
+                    return { text: runContinueCommand('zh', 'weixin', conversationId, userId, args, false) };
 
                 case 'new': {
                     const title = args || 'New Chat';
@@ -968,7 +973,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         };
     }
 
-    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string }): Promise<void> {
+    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string; source?: string }): Promise<void> {
         if (
             data.assistantMessageId &&
             (this.forwardedMessageIds.has(data.assistantMessageId) || this.lastDeliveredAssistantMsgId.get(data.threadId) === data.assistantMessageId)
@@ -1197,7 +1202,9 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
     }
 
     /** A detached generation for a completion no WeChat message waits for, or none. */
-    private completionFallback(data: { threadId: string; assistantMessageId?: string }): PendingGeneration | undefined {
+    private completionFallback(data: { threadId: string; assistantMessageId?: string; source?: string }): PendingGeneration | undefined {
+        // Only the chat's own turns on a desktop thread it follows by /continue reach it.
+        if (isAttachedThread(data.threadId) && !sourceIsPlatform(data.source, 'weixin')) return undefined;
         const conversationId = this.mappedConversation(data.threadId);
         if (!conversationId) return undefined;
         const stopped = this.stoppedAt.get(data.threadId);
@@ -1217,6 +1224,8 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
     private handleBackgroundPost(threadId: string, post: { id: string; personal: boolean }): void {
         // A row while a WeChat turn runs is that turn's, unless the personal agent posted it on the side.
         if (!post.personal && (this.pendingGenerations.has(threadId) || this.steeredThreads.has(threadId))) return;
+        // A desktop thread a chat follows by /continue keeps its other posts in the app.
+        if (isAttachedThread(threadId)) return;
         const conversationId = this.mappedConversation(threadId);
         if (!conversationId) return;
         // A plain row while the thread generates is a turn's first row; the turn's completion sends the answer.
