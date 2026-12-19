@@ -485,8 +485,11 @@ struct ThreadsView: View {
         // rest, and a search still finds it (Discord: Shrimp).
         let keepsArchived = layout == .gtd
         let needsIds = keepsReplies ? Set<String>() : Set(needsYou.map(\.id))
+        // Rooms and bots' 1:1 chats are in the cards on top (Discord: yetone,
+        // "为什么有两个 all").
+        let inCards = q.isEmpty && botsShown ? BotsSidebar.cardThreadIds(bots: app.bots.bots, rooms: app.bots.rooms) : []
         let base = all.filter { t in
-            !removed.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || ((unseen[t.id] == nil || app.shouldSuppressLeadChildUnread(t.id) || app.isThreadWorking(t)) && !needsIds.contains(t.id)))
+            !removed.contains(t.id) && !inCards.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || ((unseen[t.id] == nil || app.shouldSuppressLeadChildUnread(t.id) || app.isThreadWorking(t)) && !needsIds.contains(t.id)))
                 && (keepsArchived || !t.isArchived)))
         }
         // `sessionsEntry`), unless the reader kept one; a search finds them.
@@ -2089,123 +2092,109 @@ struct ThreadsView: View {
         withAnimation(Motion.snappy) { botsSectionsRaw = BotsSidebar.setting(g, open: open, in: botsSectionsRaw) }
     }
 
-    /// Bots, then Rooms once there is one: each a card in Projects and
-    /// GTD, a titled run of rows in Recents.
+    /// Bots, then Rooms once there is one: each one card, the Alma card's
+    /// on the Recents page, a project card's among them in Projects and
+    /// GTD. Under Alma's card she isn't listed again.
     @ViewBuilder
     private func botsGroups(inCards: Bool) -> some View {
-        let bots = BotsSidebar.shownBots(app.bots.bots)
+        let bots = BotsSidebar.shownBots(app.bots.bots, hidingAlma: personalOnTop)
         let rooms = app.bots.rooms
-        let botsUnfolded = botsOpen(.bots)
-        let roomsUnfolded = botsOpen(.rooms)
         let pending = app.bots.pendingProposals.count
         let botsTitle = pending > 0 ? String(format: String(localized: "Bots (%lld new)"), pending) : String(localized: "Bots")
-        let botsTop = botsHeader(.bots, title: botsTitle, open: botsUnfolded, inCard: inCards, probe: !personalOnTop)
-        let botRows = ForEach(botsUnfolded ? bots : []) { bot in botRow(bot, inCard: inCards) }
-        if inCards {
-            Section { botsTop; botRows }
-        } else {
-            botsTop
-            botRows
-        }
+        let botsUnfolded = botsOpen(.bots) && !bots.isEmpty
+        let roomsUnfolded = botsOpen(.rooms)
+        botsCard(
+            inCards: inCards, probe: !personalOnTop, gapAbove: personalOnTop ? 0 : 6, gapBelow: rooms.isEmpty ? 18 : 12,
+            header: BotsSidebarHeader(
+                symbol: "person.2", title: botsTitle, count: bots.count, open: bots.isEmpty ? nil : botsUnfolded,
+                toggle: { setBotsOpen(.bots, !botsUnfolded) },
+                newRoom: app.status.isOnline ? { newRoom = NewRoomRequest(botId: nil) } : nil,
+                manage: { managingBots = true }
+            ),
+            items: botsUnfolded ? bots : []
+        ) { botRow($0) }
         if !rooms.isEmpty {
-            let roomsTop = botsHeader(.rooms, title: String(localized: "Rooms"), open: roomsUnfolded, inCard: inCards, probe: false)
-            let roomRows = ForEach(roomsUnfolded ? rooms : []) { room in roomRow(room, inCard: inCards) }
-            if inCards {
-                Section { roomsTop; roomRows }
-            } else {
-                roomsTop
-                roomRows
-            }
+            botsCard(
+                inCards: inCards, probe: false, gapAbove: 0, gapBelow: 18,
+                header: BotsSidebarHeader(symbol: "number", title: String(localized: "Rooms"), count: rooms.count, open: roomsUnfolded,
+                                          toggle: { setBotsOpen(.rooms, !roomsUnfolded) }),
+                items: roomsUnfolded ? rooms : []
+            ) { roomRow($0) }
         }
     }
 
-    /// A group's title, which folds or opens it; Bots' also has + (New
-    /// Room) and Manage: the bots, their proposals and their rooms.
+    /// A card: its header and rows, each a list row of its own (its own
+    /// menu and tap). Among the group cards it is a section, which the list
+    /// draws as theirs; on the Recents page each row draws its share of
+    /// the card (BotsCardSegment) and the last leaves a gap above the chats.
     /// probe: the list's topmost row (pull-to-refresh), set before the
     /// row's insets, which a wrapper on the outside would lose.
-    private func botsHeader(_ g: BotsSidebar.Group, title: String, open: Bool, inCard: Bool, probe: Bool) -> some View {
-        HStack(spacing: inCard ? GroupHeader.iconSpacing : 6) {
-            Button { setBotsOpen(g, !open) } label: {
-                HStack(spacing: inCard ? GroupHeader.iconSpacing : 6) {
-                    if inCard {
-                        Image(systemName: g == .bots ? "person.2.fill" : "number")
-                            .font(.body)
-                            .foregroundStyle(Theme.accent)
-                            .frame(width: GroupHeader.iconColumn)
-                    }
-                    Text(title)
-                        .font(inCard ? .body.weight(.semibold) : .subheadline.weight(.semibold))
-                        .foregroundStyle(inCard ? Theme.Text.primary : Theme.Text.secondary)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(Theme.Text.tertiary)
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                    Spacer(minLength: 8)
-                }
-                .contentShape(Rectangle())
+    @ViewBuilder
+    private func botsCard<Item: Identifiable, Row: View>(inCards: Bool, probe: Bool, gapAbove: CGFloat, gapBelow: CGFloat,
+                                                         header: BotsSidebarHeader, items: [Item],
+                                                         @ViewBuilder row: @escaping (Item) -> Row) -> some View {
+        let pieces = Group {
+            botsCardPiece(inCards: inCards, top: true, bottom: items.isEmpty, gapAbove: gapAbove, gapBelow: gapBelow) {
+                header.pullProbe(probe, scroll: searchCollapse) { pulled(to: $0) }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(title))
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityValue(open ? "Expanded" : "Collapsed")
-            if g == .bots && app.status.isOnline {
-                Button { newRoom = NewRoomRequest(botId: nil) } label: {
-                    Image(systemName: "plus")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.Text.secondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Rectangle())
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                let last = i == items.count - 1
+                botsCardPiece(inCards: inCards, top: false, bottom: last, gapAbove: 0, gapBelow: gapBelow) {
+                    row(item)
+                        .padding(.top, i == 0 ? 6 : 0)
+                        .padding(.bottom, last ? 6 : 0)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("New Room")
-            }
-            if g == .bots {
-                Button { managingBots = true } label: {
-                    Text("Manage")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .frame(minHeight: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, inCard ? 6 : 0)
-        .padding(.top, inCard ? 0 : 6)
-        .pullProbe(probe, scroll: searchCollapse) { pulled(to: $0) }
-        .listRowInsets(inCard ? Self.rowInsets : pageChatInsets)
-        .listRowSeparator(.hidden)
-        .listRowBackground(inCard ? Theme.Surface.card : Color.clear)
+        if inCards {
+            Section { pieces }
+        } else {
+            pieces
+        }
+    }
+
+    private func botsCardPiece<C: View>(inCards: Bool, top: Bool, bottom: Bool, gapAbove: CGFloat, gapBelow: CGFloat,
+                                        @ViewBuilder content: () -> C) -> some View {
+        let side = pageChatInsets.leading
+        return content()
+            .background { if !inCards { BotsCardSegment(top: top, bottom: bottom) } }
+            .listRowInsets(inCards ? EdgeInsets() : EdgeInsets(top: top ? gapAbove : 0, leading: side, bottom: bottom ? gapBelow : 0, trailing: side))
+            .listRowSeparator(.hidden)
+            .listRowBackground(inCards ? Theme.Surface.card : Color.clear)
+    }
+
+    /// A row in a card opens its chat the way a chat row does: picked
+    /// beside the list, pushed over it on a phone.
+    private func openFromCard(_ id: String) {
+        if usesSplit || Self.folds {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { selection.wrappedValue = id }
+        } else if path.last != id {
+            path.append(id)
+        }
     }
 
     /// A bot: its face and name, Alma marked main; a tap opens its 1:1
     /// chat (hers is her conversation), made on the Mac the first time.
-    @ViewBuilder
-    private func botRow(_ bot: BotProfile, inCard: Bool) -> some View {
+    private func botRow(_ bot: BotProfile) -> some View {
         let dm = bot.dmThreadId
         let speaking = dm.map { app.bots.speakingBot(for: $0) != nil || app.generatingIds.contains($0) } ?? false
-        let label = HStack(spacing: 10) {
-            BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 24, speaking: speaking)
+        let target: String? = bot.isDefault && personalEntryShown ? PersonalRoute.home : bot.isDefault && personalHomeShown ? nil : dm
+        let picked = usesSplit && target != nil && path.first == target
+        return BotsSidebarCardRow(picked: picked, action: {
+            if let target { openFromCard(target) } else { openBotChat(bot) }
+        }) {
+            BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 26, speaking: speaking)
+                .frame(width: GroupHeader.iconColumn)
             Text(bot.name)
                 .font(.body)
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
-            if bot.isDefault {
-                Text("main")
-                    .font(.caption)
-                    .foregroundStyle(Theme.Text.tertiary)
-            }
+            if bot.isDefault { BotsSidebarTag(text: "main") }
             Spacer(minLength: 0)
-        }
-        .padding(.vertical, 1)
-        let target: String? = bot.isDefault && personalEntryShown ? PersonalRoute.home : bot.isDefault && personalHomeShown ? nil : dm
-        Group {
-            if let target {
-                rowLink(target) { label }
-            } else {
-                Button { openBotChat(bot) } label: { label.contentShape(Rectangle()) }
-                    .buttonStyle(.pressableRow)
+            if speaking {
+                GeneratingDot()
             }
         }
         .accessibilityLabel(Text(bot.name))
@@ -2218,35 +2207,27 @@ struct ThreadsView: View {
             }
             Button { managingBots = true } label: { Label("Manage Bots", systemImage: "person.2") }
         }
-        .listRowInsets(inCard ? Self.cardChatInsets : pageChatInsets)
-        .listRowSeparator(.hidden)
-        .listRowBackground(rowBackground(id: target ?? "", inCard: inCard, highlightCardWhenPicked: true))
     }
 
-    /// A room: # and its name, how many bots are in it.
-    private func roomRow(_ room: BotRoom, inCard: Bool) -> some View {
-        rowLink(room.threadId) {
-            HStack(spacing: 10) {
-                Text(verbatim: "#")
-                    .font(.body.weight(.bold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 24)
-                Text(room.title)
-                    .font(.body)
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(room.members.count, format: .number)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(Theme.Text.tertiary)
-            }
-            .padding(.vertical, 1)
+    /// A room: its name, its bots' faces.
+    private func roomRow(_ room: BotRoom) -> some View {
+        let picked = usesSplit && path.first == room.threadId
+        let working = app.generatingIds.contains(room.threadId)
+        return BotsSidebarCardRow(picked: picked, action: { openFromCard(room.threadId) }) {
+            Text(verbatim: "#")
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.Text.tertiary)
+                .frame(width: GroupHeader.iconColumn)
+            Text(room.title)
+                .font(.body)
+                .foregroundStyle(Theme.Text.primary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if working { GeneratingDot() }
+            BotsSidebarFaces(members: room.members)
         }
         .accessibilityLabel(Text(room.title))
         .accessibilityValue(room.members.count == 1 ? Text("1 bot") : Text(String(format: String(localized: "%lld bots"), room.members.count)))
-        .listRowInsets(inCard ? Self.cardChatInsets : pageChatInsets)
-        .listRowSeparator(.hidden)
-        .listRowBackground(rowBackground(id: room.threadId, inCard: inCard, highlightCardWhenPicked: true))
     }
 
     /// Alma's row on a phone whose home is her conversation goes home; a

@@ -6,9 +6,10 @@ import XCTest
 /// is kept (BotsSidebar).
 @MainActor
 final class BotsSidebarTests: XCTestCase {
-    private func bot(_ id: String, enabled: Bool = true, isDefault: Bool? = nil) -> BotProfile {
+    private func bot(_ id: String, enabled: Bool = true, isDefault: Bool? = nil, dm: String? = nil) -> BotProfile {
         var j: [String: JSONValue] = ["id": .string(id), "slug": .string(id), "name": .string(id.capitalized), "enabled": .bool(enabled)]
         if let isDefault { j["isDefault"] = .bool(isDefault) }
+        if let dm { j["dmThreadId"] = .string(dm) }
         return BotProfile(.object(j))!
     }
 
@@ -22,6 +23,22 @@ final class BotsSidebarTests: XCTestCase {
     func testListsEnabledBotsWithAlmaFirst() {
         let bots = [bot("writer"), bot("alma"), bot("off", enabled: false), bot("designer")]
         XCTAssertEqual(BotsSidebar.shownBots(bots).map(\.id), ["alma", "writer", "designer"])
+    }
+
+    /// Under Alma's own card she isn't a Bots row too.
+    func testHidesAlmaUnderHerCard() {
+        let bots = [bot("writer"), bot("alma"), bot("designer")]
+        XCTAssertEqual(BotsSidebar.shownBots(bots, hidingAlma: true).map(\.id), ["writer", "designer"])
+    }
+
+    /// The chat list leaves out what the cards hold: every room's chat and
+    /// each listed bot's 1:1 chat, never a disabled bot's (it has no row)
+    /// nor Alma's (her conversation has its own).
+    func testCardThreadsLeaveTheChatList() {
+        let bots = [bot("alma", dm: "t-alma"), bot("designer", dm: "t-d"), bot("pm"), bot("off", enabled: false, dm: "t-off")]
+        let ids = BotsSidebar.cardThreadIds(bots: bots, rooms: [room("r1", members: ["designer", "pm"]), room("r2", members: ["pm"])])
+        XCTAssertEqual(ids, ["t-d", "r1", "r2"])
+        XCTAssertEqual(BotsSidebar.cardThreadIds(bots: [], rooms: []), [])
     }
 
     /// Nothing to show until the Mac has answered for bots, nor on a Mac

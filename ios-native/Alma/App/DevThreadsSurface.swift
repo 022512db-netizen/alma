@@ -78,8 +78,8 @@ struct DevThreadsSurface: View {
                     ["id": "old", "slug": "old", "name": "Retired", "enabled": false],
                 ]
                 let room: JSONValue = ["threadId": "c3", "title": "Designer & Product Manager", "mode": "group", "members": [
-                    ["botId": "designer", "slug": "designer", "name": "Designer"],
-                    ["botId": "pm", "slug": "pm", "name": "Product Manager"],
+                    ["botId": "designer", "slug": "designer", "name": "Designer", "color": "#8b5cf6"],
+                    ["botId": "pm", "slug": "pm", "name": "Product Manager", "color": "#f59e0b"],
                 ]]
                 app.bots.devSeed(seed.compactMap(BotProfile.init), rooms: [room].compactMap(BotRoom.init))
             }

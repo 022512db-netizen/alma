@@ -14,10 +14,18 @@ enum BotsSidebar {
         case bots, rooms
     }
 
-    /// The bots listed: the enabled ones, Alma (the main one) first.
-    static func shownBots(_ bots: [BotProfile]) -> [BotProfile] {
+    /// The bots listed: the enabled ones, Alma (the main one) first; none
+    /// of her when her own card is already on top of the list.
+    static func shownBots(_ bots: [BotProfile], hidingAlma: Bool = false) -> [BotProfile] {
         let on = bots.filter(\.enabled)
-        return on.filter(\.isDefault) + on.filter { !$0.isDefault }
+        return (hidingAlma ? [] : on.filter(\.isDefault)) + on.filter { !$0.isDefault }
+    }
+
+    /// Chats the chat list leaves to the cards above it, so none is there
+    /// twice: every room's, and each listed bot's 1:1 chat (Alma's is her
+    /// conversation, which has a row of its own). A search finds them all.
+    static func cardThreadIds(bots: [BotProfile], rooms: [BotRoom]) -> Set<String> {
+        Set(rooms.map(\.threadId)).union(shownBots(bots).filter { !$0.isDefault }.compactMap(\.dmThreadId))
     }
 
     /// The groups show once the Mac answers for bots and has one on.

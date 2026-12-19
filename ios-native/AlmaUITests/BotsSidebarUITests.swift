@@ -14,10 +14,10 @@ final class BotsSidebarUITests: XCTestCase {
         add(a)
     }
 
-    private func launch(_ bots: String, layout: String = "recents") -> XCUIApplication {
+    private func launch(_ bots: String, layout: String = "recents", almaCard: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_BOTS": bots,
-                                 "ALMA_DEV_THREADS_LAYOUT": layout]
+                                 "ALMA_DEV_THREADS_LAYOUT": layout, "ALMA_DEV_THREADS_PERSONAL": almaCard ? "1" : "0"]
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         return app
@@ -39,6 +39,7 @@ final class BotsSidebarUITests: XCTestCase {
         let botsHeader = el(app, "Bots")
         XCTAssertTrue(botsHeader.waitForExistence(timeout: 30), "no Bots header")
         XCTAssertTrue(el(app, "Designer").waitForExistence(timeout: 5), "bots of the user's own leave Bots open")
+        XCTAssertTrue(el(app, "Fix the iOS archive on CI").exists, "the other chats went with the cards")
         XCTAssertTrue(el(app, "Product Manager").exists)
         let almaRow = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Alma' AND value == 'main'")).firstMatch
         XCTAssertTrue(almaRow.exists, "Alma's row isn't marked main")
@@ -47,6 +48,7 @@ final class BotsSidebarUITests: XCTestCase {
         XCTAssertTrue(el(app, "Rooms").exists, "no Rooms header with a room")
         let room = "Designer & Product Manager"
         XCTAssertTrue(el(app, room).exists, "the room isn't listed")
+        assertNoCardChatsInTheList(app)
         shot("ios-sidebar-bots-rooms")
 
         // A fold is kept across launches.
@@ -108,6 +110,30 @@ final class BotsSidebarUITests: XCTestCase {
         XCTAssertTrue(el(app, "Designer").waitForExistence(timeout: 5))
         XCTAssertTrue(el(app, "Rooms").exists, "no Rooms card")
         XCTAssertTrue(el(app, "Designer & Product Manager").exists)
+        assertNoCardChatsInTheList(app)
+        XCTAssertTrue(el(app, "Fix the iOS archive on CI").exists, "the other chats went with them")
         shot("ios-sidebar-bots-cards")
+    }
+
+    /// Alma's card on top (an iPad with her home): she isn't a Bots row
+    /// too, and the room is there once (Discord: yetone, "为什么有两个 all").
+    func testAlmaCardOnTop() {
+        let app = launch("1", almaCard: true)
+        XCTAssertTrue(el(app, "Bots").waitForExistence(timeout: 30), "no Bots card")
+        XCTAssertTrue(el(app, "Designer").waitForExistence(timeout: 5))
+        let almaRow = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Alma' AND value == 'main'")).firstMatch
+        XCTAssertFalse(almaRow.exists, "Alma is a Bots row under her own card")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Designer & Product Manager")).count, 1,
+                       "the room is listed twice")
+        assertNoCardChatsInTheList(app)
+        shot("ios-sidebar-bots-alma-card")
+    }
+
+    /// The room's chat (c3) and Designer's 1:1 chat (c2) are in the cards,
+    /// not in the chat list under them as well.
+    private func assertNoCardChatsInTheList(_ app: XCUIApplication) {
+        for title in ["Landing page hero copy", "Why is Friday's TestFlight build missing"] {
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == %@", title)).firstMatch.exists, "\(title) is in the chat list too")
+        }
     }
 }
