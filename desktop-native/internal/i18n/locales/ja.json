@@ -4082,7 +4082,36 @@
             "chatIdPlaceholder": "チャット ID",
             "bind": "紐付け",
             "msgBound": "チャットを紐付けました",
-            "msgUnbound": "紐付けを解除しました"
+            "msgUnbound": "紐付けを解除しました",
+            "routines": {
+                "title": "ルーティン",
+                "new": "新しいルーティン",
+                "empty": "ルーティンはまだありません。",
+                "newTitle": "新しいルーティン",
+                "editTitle": "ルーティンを編集",
+                "deleteTitle": "このルーティンを削除しますか？",
+                "deleteDesc": "今後は実行されません。投稿済みの内容は残ります。",
+                "deliverTo": "送信先",
+                "toDM": "{{bot}} との 1:1 DM",
+                "everyMinute": "毎分",
+                "everyHour": "毎時",
+                "everyDay": "毎日",
+                "everyMinutes_other": "{{count}} 分ごと",
+                "everyHours_other": "{{count}} 時間ごと",
+                "everyDays_other": "{{count}} 日ごと"
+            },
+            "memory": {
+                "title": "メモリー",
+                "saved": "MEMORY.md を保存しました",
+                "save": "MEMORY.md を保存",
+                "searchPlaceholder": "このボットのメモリーを検索",
+                "placeholder": "このボットが常に覚えておくべきこと…",
+                "notes": "デイリーノート",
+                "noNotes": "デイリーノートはまだありません。",
+                "showAll": "すべて表示（{{count}}）",
+                "people": "人物",
+                "noResults": "見つかりませんでした。"
+            }
         }
     },
     "main": {

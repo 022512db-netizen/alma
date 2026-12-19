@@ -4125,7 +4125,36 @@
             "chatIdPlaceholder": "Chat ID",
             "bind": "Bind",
             "msgBound": "Chat bound",
-            "msgUnbound": "Chat unbound"
+            "msgUnbound": "Chat unbound",
+            "routines": {
+                "title": "Routines",
+                "new": "New routine",
+                "empty": "No routines yet.",
+                "newTitle": "New routine",
+                "editTitle": "Edit routine",
+                "deleteTitle": "Delete this routine?",
+                "deleteDesc": "It won't run again. What it already posted stays.",
+                "deliverTo": "Deliver to",
+                "toDM": "1:1 DM with {{bot}}",
+                "everyMinute": "Every minute",
+                "everyHour": "Every hour",
+                "everyDay": "Every day",
+                "everyMinutes_other": "Every {{count}} minutes",
+                "everyHours_other": "Every {{count}} hours",
+                "everyDays_other": "Every {{count}} days"
+            },
+            "memory": {
+                "title": "Memory",
+                "saved": "Saved MEMORY.md",
+                "save": "Save MEMORY.md",
+                "searchPlaceholder": "Search this bot's memory",
+                "placeholder": "What this bot should always remember…",
+                "notes": "Daily notes",
+                "noNotes": "No daily notes yet.",
+                "showAll": "Show all ({{count}})",
+                "people": "People",
+                "noResults": "Nothing found."
+            }
         }
     },
     "main": {

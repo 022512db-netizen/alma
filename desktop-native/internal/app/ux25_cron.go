@@ -42,6 +42,18 @@ type cronState struct {
 	editID         string                          // "" = a new task
 	form           cronForm
 	saving         bool
+	// bot is a bot's own routines (Settings → Bots → Routines,
+	// bots_routines.go): the list, the editor and the delete alert are
+	// this page's, over GET /api/bots/:id/routines. nil is every job.
+	bot *cronBotScope
+}
+
+// cronBotScope is the bot whose routines a cronState holds.
+type cronBotScope struct {
+	id        string
+	name      string
+	isDefault bool // the default Alma agent: its routines are the jobs with no botId
+	channels  []api.BotChannelBinding
 }
 
 func (a *App) cronLoad(st *cronState) {
@@ -51,8 +63,15 @@ func (a *App) cronLoad(st *cronState) {
 	}
 	st.loading = true
 	client, ctx := a.client, a.ctx
+	scope := st.bot
 	go func() {
-		jobs, err := client.CronJobs(ctx)
+		var jobs []api.CronJob
+		var err error
+		if scope != nil {
+			jobs, err = client.BotRoutines(ctx, scope.id)
+		} else {
+			jobs, err = client.CronJobs(ctx)
+		}
 		a.update(func() {
 			st.loading = false
 			if st.again {
@@ -80,14 +99,16 @@ func (a *App) cronLoad(st *cronState) {
 // a task the agent makes, shows without leaving the page (Discord: humorce
 // — a first run's Recent runs only came after a restart).
 func (a *App) cronOnEvent(ev api.Event) {
-	if ev.Type != "cron_state_changed" && ev.Type != "sync_connected" {
+	if ev.Type != "cron_state_changed" && ev.Type != "sync_connected" || a.client == nil {
 		return
 	}
-	st, _ := a.sw.pages["cron"].(*cronState)
-	if st == nil || !st.asked || a.client == nil {
-		return
+	if st, _ := a.sw.pages["cron"].(*cronState); st != nil && st.asked {
+		a.cronLoad(st)
 	}
-	a.cronLoad(st)
+	// A bot's routines in Settings → Bots stay current the same way.
+	if bs, _ := a.sw.pages["bots"].(*botsSettingsState); bs != nil && bs.rt != nil && bs.rt.asked {
+		a.cronLoad(bs.rt)
+	}
 }
 
 func (a *App) cronToggle(st *cronState, i int) {
@@ -250,9 +271,22 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 	a.cronMoveDialog(c, p, st)
 	a.cronDeliverDialog(c, p, st)
 	a.cronEditDialog(c, p, st)
+	a.cronDeleteDialog(c, p, st)
+}
+
+// cronDeleteDialog asks before a job goes: a scheduled task here, a
+// routine on a bot's page.
+func (a *App) cronDeleteDialog(c *ui.Context, p *theme.Palette, st *cronState) {
+	T := g4T
+	title := T("settings.cron.deleteTitle", "Delete this scheduled task?")
+	desc := T("settings.cron.deleteDesc", "It won't run again. Threads it already wrote stay.")
+	if st.bot != nil {
+		title = T("settings.bots.routines.deleteTitle", "Delete this routine?")
+		desc = T("settings.bots.routines.deleteDesc", "It won't run again. What it already posted stays.")
+	}
 	a.g4Modal(c, p, "cron-delete", &st.del, true, func(panel ui.Element) {
-		g4AlertHeader(c, p, T("settings.cron.deleteTitle", "Delete this scheduled task?"), func() {
-			g4Sm(c, T("settings.cron.deleteDesc", "It won't run again. Threads it already wrote stay."), p.MutedForeground)
+		g4AlertHeader(c, p, title, func() {
+			g4Sm(c, desc, p.MutedForeground)
 		})
 		g4AlertFooter(c, func() {
 			if g4Btn(c.Key("cron-del-cancel"), p, g4B{v: g4Outline, px: 13, label: T("common.cancel", "Cancel")}).Clicked() {

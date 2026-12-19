@@ -24,6 +24,9 @@ type CronJob struct {
 }
 
 type CronJobPayload struct {
+	// BotID is the bot a routine wakes (a bot's own routine); empty is
+	// the default Alma agent.
+	BotID          string `json:"botId,omitempty"`
 	SystemEvent    string `json:"systemEvent,omitempty"`
 	AgentTurn      string `json:"agentTurn,omitempty"`
 	ThreadID       string `json:"threadId,omitempty"`

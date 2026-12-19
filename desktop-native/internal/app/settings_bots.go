@@ -34,6 +34,11 @@ type botsSettingsState struct {
 	soulLoading   bool
 	editPicker    botAvatarPickerState
 
+	// The selected bot's Routines and Memory (bots_routines.go,
+	// bots_memory.go): a fresh state each when another bot is picked.
+	rt  *cronState
+	mem *botMemState
+
 	// Create new bot form
 	newName       string
 	newAvatar     string
@@ -411,6 +416,10 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					})
 				})
 
+				// Its own routines and memory
+				a.botsRoutinesSection(c, p, st, selBot)
+				a.botsMemorySection(c, p, st, selBot)
+
 				// Chats that belong to this bot (one conversation everywhere)
 				a.botsChannelSection(c, p, st, selBot)
 
@@ -423,6 +432,13 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 		a.botsRoomsCard(c, p, st)
 
 		a.botDeleteDialog(c, p, "bots-del", &st.del, func(id string) { a.botsDelete(st, id) })
+		if st.rt != nil {
+			a.cronEditDialog(c, p, st.rt)
+			a.cronDeleteDialog(c, p, st.rt)
+		}
+		if st.mem != nil {
+			a.botsMemoryNoteDialog(c, p, st.mem)
+		}
 	})
 }
 

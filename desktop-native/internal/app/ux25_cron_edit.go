@@ -37,6 +37,32 @@ type cronForm struct {
 	// effort is the task's reasoning effort; empty is Automatic: the chat's
 	// thinking depth (main mode), else the default (Discord: become).
 	effort string
+	// adv is the Advanced fold (model, reasoning effort): closed unless
+	// the task has one of them set.
+	adv bool
+	// bot is a bot's routine (bots_routines.go): botID wakes that bot
+	// ("" for the default agent), and deliver says where its result goes
+	// in place of the post switch: "" the bot's DM, else a bound channel
+	// as cronDeliverKey(platform, chatId). delivered is the saved one.
+	bot                bool
+	botID              string
+	deliver, delivered string
+}
+
+// cronDeliverKey is a bot channel as a Deliver to choice.
+func cronDeliverKey(platform, chatID string) string {
+	if chatID == "" {
+		return ""
+	}
+	return platform + "\x1f" + chatID
+}
+
+// cronDeliverSplit reads a Deliver to choice back.
+func cronDeliverSplit(v string) (platform, chatID string) {
+	if i := strings.IndexByte(v, 0x1f); i >= 0 {
+		return v[:i], v[i+1:]
+	}
+	return "", v
 }
 
 const cronAtLayout = "2006-01-02 15:04"
@@ -60,6 +86,9 @@ func cronFormFor(j api.CronJob, now time.Time) cronForm {
 	f.name, f.prompt = j.Name, j.Payload.AgentTurn
 	f.model = j.Payload.Model
 	f.effort = j.Payload.ReasoningEffort
+	f.adv = f.model != "" || f.effort != ""
+	f.deliver = cronDeliverKey(j.Payload.DeliveryPlatform, j.Payload.DeliverTo)
+	f.delivered = f.deliver
 	f.post = j.ExecutionMode == "main"
 	f.posted = f.post
 	f.switchable = f.post || j.Payload.ThreadID != ""
@@ -187,10 +216,27 @@ func (f cronForm) body(now time.Time) (map[string]any, bool) {
 	if f.effort != "" {
 		payload["reasoningEffort"] = f.effort
 	}
-	return map[string]any{
+	b := map[string]any{
 		"name": name, "scheduleType": typ, "schedule": sched,
 		"executionMode": "isolated", "payload": payload,
-	}, true
+	}
+	if f.bot {
+		// A routine runs in the bot's DM (main, no threadId: the server
+		// finds the DM when it runs), or on its own and is sent to one of
+		// the bot's channels.
+		if f.botID != "" {
+			payload["botId"] = f.botID
+		}
+		if typ == "cron" {
+			payload["timezone"] = ianaZone()
+		}
+		b["executionMode"] = "main"
+		if plat, to := cronDeliverSplit(f.deliver); to != "" {
+			b["executionMode"] = "isolated"
+			payload["deliverTo"], payload["deliveryPlatform"] = to, plat
+		}
+	}
+	return b, true
 }
 
 // patch is the PUT /api/cron/jobs/:id change for an edited task.
@@ -211,8 +257,46 @@ func (f cronForm) patch(now time.Time) (map[string]any, bool) {
 		}
 	}
 	// The server merges the payload, so Automatic sends "" to clear model / effort.
-	b["payload"] = map[string]any{key: strings.TrimSpace(f.prompt), "model": f.model, "reasoningEffort": f.effort}
+	pl := map[string]any{key: strings.TrimSpace(f.prompt), "model": f.model, "reasoningEffort": f.effort}
+	b["payload"] = pl
+	if f.bot {
+		if b["scheduleType"] == "cron" {
+			pl["timezone"] = ianaZone()
+		}
+		// Only a new destination changes how it runs: an older job keeps
+		// its mode while the rest of it is edited.
+		if f.deliver != f.delivered {
+			plat, to := cronDeliverSplit(f.deliver)
+			b["executionMode"] = "main"
+			if to != "" {
+				b["executionMode"] = "isolated"
+			}
+			pl["deliverTo"], pl["deliveryPlatform"] = to, plat
+		}
+	}
 	return b, true
+}
+
+// cronBotDeliverOpts are a routine's Deliver to choices: the bot's DM
+// (the main chat for the default agent), then its bound channels; a
+// destination no longer bound stays listed.
+func cronBotDeliverOpts(sc *cronBotScope, cur string) []selOpt {
+	dm := g4T("settings.bots.routines.toDM", "1:1 DM with {{bot}}", "bot", sc.name)
+	if sc.isDefault {
+		dm = g4T("settings.personal.main", "Main chat")
+	}
+	opts := []selOpt{{"", dm}}
+	seen := cur == ""
+	for _, ch := range sc.channels {
+		v := cronDeliverKey(ch.Platform, ch.ChatID)
+		opts = append(opts, selOpt{v, botChannelLabel(ch.Platform, ch.ChatID, ch.Name)})
+		seen = seen || v == cur
+	}
+	if !seen {
+		plat, to := cronDeliverSplit(cur)
+		opts = append(opts, selOpt{cur, botChannelLabel(plat, to, "")})
+	}
+	return opts
 }
 
 // cronEffortOpts are the Reasoning effort field's choices: Automatic, then
@@ -261,10 +345,17 @@ func (a *App) cronEditOpen(st *cronState, j *api.CronJob) {
 		// A job made in Settings has no conversation of its own; in the
 		// main session it posts in the heartbeat's, so with one set every
 		// job can switch (Discord: QC).
-		if hb, ok := a.settingsTree["heartbeat"].(map[string]any); ok {
+		if hb, ok := a.settingsTree["heartbeat"].(map[string]any); ok && st.bot == nil {
 			if id, _ := hb["threadId"].(string); id != "" {
 				st.form.switchable = true
 			}
+		}
+	}
+	if sc := st.bot; sc != nil {
+		// A routine says where it goes with Deliver to, not the switch.
+		st.form.bot, st.form.switchable = true, false
+		if !sc.isDefault {
+			st.form.botID = sc.id
 		}
 	}
 	st.saving = false
@@ -316,6 +407,12 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 		title := T("settings.cron.newTitle", "New scheduled task")
 		if st.editID != "" {
 			title = T("settings.cron.editTitle", "Edit scheduled task")
+		}
+		if st.bot != nil {
+			title = T("settings.bots.routines.newTitle", "New routine")
+			if st.editID != "" {
+				title = T("settings.bots.routines.editTitle", "Edit routine")
+			}
 		}
 		g4AlertHeader(c, p, title, nil)
 		// The fields scroll between the fixed title and buttons, and a long
@@ -382,16 +479,13 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 						g4Xs(c, T("settings.cron.exprHint", "minute hour day month weekday"), p.MutedForeground).Margin(sgStep4, 0, 0, 0)
 					}
 				})
-				mcField(c, p, T("settings.cron.model", "Model"), false, T("settings.cron.modelAuto", "Automatic uses the chat's model, else the default model"), func() {
-					if v, ok := a.sw.sSelect(c, p, "cron-ed-model", f.model, a.cronModelOpts(f.model)); ok && open {
-						f.model = v
-					}
-				})
-				mcField(c, p, T("settings.cron.reasoningEffort", "Reasoning effort"), false, T("settings.cron.reasoningEffortAuto", "Automatic uses the chat's thinking depth, else the default"), func() {
-					if v, ok := a.sw.sSelect(c, p, "cron-ed-effort", f.effort, cronEffortOpts(f.effort)); ok && open {
-						f.effort = v
-					}
-				})
+				if f.bot && st.bot != nil {
+					mcField(c, p, T("settings.bots.routines.deliverTo", "Deliver to"), false, "", func() {
+						if v, ok := a.sw.sSelect(c, p, "cron-ed-deliver", f.deliver, cronBotDeliverOpts(st.bot, f.deliver)); ok && open {
+							f.deliver = v
+						}
+					})
+				}
 				mcField(c, p, T("settings.cron.name", "Name"), false, "", func() {
 					g4Input(c.Key("cron-ed-name"), p, &f.name, cronAutoName(f.prompt))
 				})
@@ -404,6 +498,19 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 						}
 					})
 				}
+				// Model and effort are seldom changed: folded (open when set).
+				a.bdAdvanced(c, p, "cron-ed-adv", &f.adv, func() {
+					mcField(c, p, T("settings.cron.model", "Model"), false, T("settings.cron.modelAuto", "Automatic uses the chat's model, else the default model"), func() {
+						if v, ok := a.sw.sSelect(c, p, "cron-ed-model", f.model, a.cronModelOpts(f.model)); ok && open {
+							f.model = v
+						}
+					})
+					mcField(c, p, T("settings.cron.reasoningEffort", "Reasoning effort"), false, T("settings.cron.reasoningEffortAuto", "Automatic uses the chat's thinking depth, else the default"), func() {
+						if v, ok := a.sw.sSelect(c, p, "cron-ed-effort", f.effort, cronEffortOpts(f.effort)); ok && open {
+							f.effort = v
+						}
+					})
+				})
 			})
 		})
 		g4AlertFooter(c, func() {

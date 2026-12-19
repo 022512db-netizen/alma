@@ -4127,7 +4127,45 @@
             "chatIdPlaceholder": "ID чата",
             "bind": "Привязать",
             "msgBound": "Чат привязан",
-            "msgUnbound": "Чат отвязан"
+            "msgUnbound": "Чат отвязан",
+            "routines": {
+                "title": "Регулярные задачи",
+                "new": "Новая задача",
+                "empty": "Регулярных задач пока нет.",
+                "newTitle": "Новая регулярная задача",
+                "editTitle": "Изменить регулярную задачу",
+                "deleteTitle": "Удалить эту задачу?",
+                "deleteDesc": "Она больше не будет запускаться. Уже отправленное останется.",
+                "deliverTo": "Куда отправлять",
+                "toDM": "Личный чат с {{bot}}",
+                "everyMinute": "Каждую минуту",
+                "everyHour": "Каждый час",
+                "everyDay": "Каждый день",
+                "everyMinutes_one": "Каждую {{count}} минуту",
+                "everyMinutes_few": "Каждые {{count}} минуты",
+                "everyMinutes_many": "Каждые {{count}} минут",
+                "everyMinutes_other": "Каждые {{count}} минуты",
+                "everyHours_one": "Каждый {{count}} час",
+                "everyHours_few": "Каждые {{count}} часа",
+                "everyHours_many": "Каждые {{count}} часов",
+                "everyHours_other": "Каждые {{count}} часа",
+                "everyDays_one": "Каждый {{count}} день",
+                "everyDays_few": "Каждые {{count}} дня",
+                "everyDays_many": "Каждые {{count}} дней",
+                "everyDays_other": "Каждые {{count}} дня"
+            },
+            "memory": {
+                "title": "Память",
+                "saved": "MEMORY.md сохранён",
+                "save": "Сохранить MEMORY.md",
+                "searchPlaceholder": "Искать в памяти этого бота",
+                "placeholder": "Что этот бот должен помнить всегда…",
+                "notes": "Ежедневные заметки",
+                "noNotes": "Ежедневных заметок пока нет.",
+                "showAll": "Показать все ({{count}})",
+                "people": "Люди",
+                "noResults": "Ничего не найдено."
+            }
         }
     },
     "main": {
