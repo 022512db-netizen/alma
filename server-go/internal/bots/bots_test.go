@@ -301,7 +301,31 @@ type fakeHost struct {
 	msgTexts     map[string]string
 	msgSeq       int
 	nextCost     float64
-	routerReply  string
+	smallReply   string
+	smallCalls   int
+	generating   bool
+	stops        int
+	hidden       map[string]string
+	log          []RoomLine
+}
+
+// human appends a human message to the fake room log.
+func (f *fakeHost) human(text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.msgSeq++
+	f.log = append(f.log, RoomLine{ID: "h_" + strconv.Itoa(f.msgSeq), Kind: "human", Text: text})
+}
+
+// say records a finished bot turn's reply under id, as the thread would.
+func (f *fakeHost) say(id, botID, slug, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.msgTexts == nil {
+		f.msgTexts = map[string]string{}
+	}
+	f.msgTexts[id] = text
+	f.log = append(f.log, RoomLine{ID: id, Kind: "bot", BotID: botID, Name: slug, Slug: slug, Text: text})
 }
 
 type postedMsg struct {
@@ -320,12 +344,21 @@ func (f *fakeHost) CreateRoomThread(ctx context.Context, title, _, _ string) (st
 	return id, err
 }
 
-func (f *fakeHost) RenameThread(_ context.Context, _, _ string)       {}
-func (f *fakeHost) DeleteThread(_ context.Context, _ string)          {}
-func (f *fakeHost) ThreadModel(_ context.Context, _ string) string    { return "p:m" }
-func (f *fakeHost) DefaultModel(_ context.Context) string             { return "p:m" }
-func (f *fakeHost) IsGenerating(_ string) bool                        { return false }
-func (f *fakeHost) StopGeneration(_ string)                           {}
+func (f *fakeHost) RenameThread(_ context.Context, _, _ string)    {}
+func (f *fakeHost) DeleteThread(_ context.Context, _ string)       {}
+func (f *fakeHost) ThreadModel(_ context.Context, _ string) string { return "p:m" }
+func (f *fakeHost) DefaultModel(_ context.Context) string          { return "p:m" }
+func (f *fakeHost) IsGenerating(_ string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.generating
+}
+func (f *fakeHost) StopGeneration(_ string) {
+	f.mu.Lock()
+	f.stops++
+	f.generating = false
+	f.mu.Unlock()
+}
 func (f *fakeHost) StartBotTurn(_ context.Context, opts StartBotTurnOpts) error {
 	f.mu.Lock()
 	f.startedTurns = append(f.startedTurns, opts)
@@ -347,6 +380,15 @@ func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, aut
 		f.msgTexts = map[string]string{}
 	}
 	f.msgTexts[id] = text
+	kind := "bot"
+	if source == "room-system" {
+		kind = "system"
+	}
+	slug := ""
+	if author != nil {
+		slug = author.Slug
+	}
+	f.log = append(f.log, RoomLine{ID: id, Kind: kind, BotID: bid, Name: slug, Slug: slug, Text: text})
 	return id
 }
 
@@ -357,9 +399,35 @@ func (f *fakeHost) MessageText(_ context.Context, messageID string) string {
 }
 
 func (f *fakeHost) RecentTranscript(_ context.Context, _ string, _ int) string { return "" }
-func (f *fakeHost) RepeatOf(_ context.Context, _, _ string) string             { return "" }
-func (f *fakeHost) HideMessage(_ context.Context, _, _ string)                 {}
-func (f *fakeHost) SmallText(_ context.Context, _, _, _ string) string         { return f.routerReply }
+func (f *fakeHost) RoomLog(_ context.Context, _ string, limit int) []RoomLine {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []RoomLine
+	for _, l := range f.log {
+		if _, gone := f.hidden[l.ID]; !gone {
+			out = append(out, l)
+		}
+	}
+	if len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out
+}
+func (f *fakeHost) RepeatOf(_ context.Context, _, _ string) string { return "" }
+func (f *fakeHost) HideMessage(_ context.Context, id, reason string) {
+	f.mu.Lock()
+	if f.hidden == nil {
+		f.hidden = map[string]string{}
+	}
+	f.hidden[id] = reason
+	f.mu.Unlock()
+}
+func (f *fakeHost) SmallText(_ context.Context, _, _, _ string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.smallCalls++
+	return f.smallReply
+}
 func (f *fakeHost) CostOf(_ context.Context, _ string, _ map[string]any) float64 {
 	return f.nextCost
 }
@@ -404,7 +472,7 @@ func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing
 	budget := 0.50
 	room, err := orch.CreateRoom(ctx, CreateRoomInput{
 		Title:               "Launch War Room",
-		Mode:                "lead",
+		Mode:                "lead", // ignored: new rooms are group chats
 		MemberBotIDs:        []string{DefaultBotID, des.ID, dev.ID},
 		LeadBotID:           DefaultBotID,
 		MaxConsecutiveTurns: 2,
@@ -417,7 +485,13 @@ func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing
 		t.Fatalf("expected 3 members, got %d", len(room.Members))
 	}
 
-	// 1. User message without @mention -> lead (Alma) speaks first.
+	if room.Mode != "group" {
+		t.Fatalf("new room mode = %q, want group", room.Mode)
+	}
+
+	// 1. User message without @mention -> every member is woken; the first
+	// in the roster (Alma) looks first.
+	host.human("Let's plan the launch.")
 	if err := orch.OnUserMessage(ctx, room.ThreadID, "Let's plan the launch."); err != nil {
 		t.Fatal(err)
 	}
@@ -432,10 +506,8 @@ func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing
 	}
 	host.mu.Unlock()
 
-	// 2. Alma finishes turn mentioning @designer -> chains to designer.
-	host.mu.Lock()
-	host.msgTexts["m1"] = "@designer please sketch the hero section."
-	host.mu.Unlock()
+	// 2. Alma finishes turn mentioning @designer -> designer looks next.
+	host.say("m1", DefaultBotID, "alma", "@designer please sketch the hero section.")
 	frame1, _ := json.Marshal(map[string]any{
 		"type": "generation_completed",
 		"data": map[string]any{
@@ -457,10 +529,8 @@ func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing
 	}
 	host.mu.Unlock()
 
-	// 3. Designer finishes -> cost hits 0.50 == budget (and turns hit 2 == maxConsecutiveTurns) -> auto-paused!
-	host.mu.Lock()
-	host.msgTexts["m2"] = "@developer ready for implementation."
-	host.mu.Unlock()
+	// 3. Designer finishes -> cost hits 0.50 == budget -> auto-paused!
+	host.say("m2", des.ID, des.Slug, "@developer ready for implementation.")
 	frame2, _ := json.Marshal(map[string]any{
 		"type": "generation_completed",
 		"data": map[string]any{

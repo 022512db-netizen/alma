@@ -3,7 +3,6 @@ package bots
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -42,7 +41,7 @@ type BotRoomSummary struct {
 	ThreadID            string              `json:"threadId"`
 	Title               string              `json:"title"`
 	Description         string              `json:"description"`
-	Mode                string              `json:"mode"` // manual | lead | roundtable
+	Mode                string              `json:"mode"` // group (old rooms: manual | lead | roundtable)
 	LeadBotID           *string             `json:"leadBotId,omitempty"`
 	MaxConsecutiveTurns int                 `json:"maxConsecutiveTurns"`
 	BudgetUsd           *float64            `json:"budgetUsd,omitempty"`
@@ -127,6 +126,9 @@ type RoomHost interface {
 	PostRoomMessage(ctx context.Context, threadID, text string, botAuthor *BotAuthorMeta, personalMeta map[string]any, source string) string
 	MessageText(ctx context.Context, messageID string) string
 	RecentTranscript(ctx context.Context, threadID string, limit int) string
+	// RoomLog returns the newest limit visible messages of a room, oldest
+	// first, without hidden (held, passed, repeated) or empty rows.
+	RoomLog(ctx context.Context, threadID string, limit int) []RoomLine
 	RepeatOf(ctx context.Context, threadID, messageID string) string
 	HideMessage(ctx context.Context, messageID, reason string)
 	SmallText(ctx context.Context, system, prompt, model string) string
@@ -144,16 +146,21 @@ type floorState struct {
 	kind                string // "room" | "team"
 	maxTurns            int
 	teamContext         string
+	// Room group-chat state.
+	turnMark   string            // newest room message when the current turn started
+	holds      map[string]int    // replies held for newer messages, per bot
+	seen       map[string]string // newest room message each bot has looked at
+	rewake     map[string]bool   // held bots that re-read without triage
+	preempting bool              // a human message stopped the speaking bot
 }
 
 var (
-	validRoomModes = map[string]bool{"manual": true, "lead": true, "roundtable": true}
-	// roomRouterTimeout bounds the roundtable speaker-picker model call so a
-	// slow router falls back to the lead bot instead of cancelling pump().
-	roomRouterTimeout = 8 * time.Second
-	roomPumpTimeout   = 15 * time.Second
-	validRoles        = map[string]bool{"lead": true, "member": true, "reviewer": true}
-	jsonObjRE         = regexp.MustCompile(`\{[\s\S]*\}`)
+	// group is the human-like group chat every new room uses; lead,
+	// roundtable and manual are kept only so old rooms read back unchanged.
+	validRoomModes  = map[string]bool{"group": true, "manual": true, "lead": true, "roundtable": true}
+	roomPumpTimeout = 15 * time.Second
+	validRoles      = map[string]bool{"lead": true, "member": true, "reviewer": true}
+	jsonObjRE       = regexp.MustCompile(`\{[\s\S]*\}`)
 )
 
 func clampTurnCap(n, fallback int) int {
@@ -164,52 +171,6 @@ func clampTurnCap(n, fallback int) int {
 		return 20
 	}
 	return n
-}
-
-// RouterDecision is the parsed output of the roundtable speaker selector.
-type RouterDecision struct {
-	NextBotID string
-	Action    string // speak | wait_user | done
-	Reason    string
-}
-
-// ParseRouterDecision parses the lightweight JSON response from the speaker router.
-func ParseRouterDecision(raw string, members []BotProfile) *RouterDecision {
-	m := jsonObjRE.FindString(strings.TrimSpace(raw))
-	if m == "" {
-		return nil
-	}
-	var parsed map[string]any
-	if json.Unmarshal([]byte(m), &parsed) != nil {
-		return nil
-	}
-	nextStr, _ := parsed["next"].(string)
-	if nextStr == "" {
-		nextStr, _ = parsed["nextBotId"].(string)
-	}
-	nextStr = strings.TrimSpace(nextStr)
-	reason, _ := parsed["reason"].(string)
-	reason = strings.TrimSpace(reason)
-	if len(reason) > 200 {
-		reason = reason[:200]
-	}
-	upper := strings.ToUpper(nextStr)
-	if nextStr == "" || upper == "WAIT_USER" {
-		return &RouterDecision{Action: "wait_user", Reason: reason}
-	}
-	if upper == "DONE" || upper == "NONE" {
-		return &RouterDecision{Action: "done", Reason: reason}
-	}
-	cleaned := strings.ToLower(strings.TrimLeft(nextStr, "@"))
-	for _, b := range members {
-		if !b.Enabled {
-			continue
-		}
-		if strings.ToLower(b.ID) == cleaned || strings.ToLower(b.Slug) == cleaned || strings.ToLower(b.Name) == cleaned {
-			return &RouterDecision{NextBotID: b.ID, Action: "speak", Reason: reason}
-		}
-	}
-	return nil
 }
 
 // Orchestrator schedules multi-bot Rooms, Team-channel bots, and Goal DAG execution.
@@ -342,7 +303,7 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 		return nil, err
 	}
 	if !validRoomModes[r.Mode] {
-		r.Mode = "lead"
+		r.Mode = "group"
 	}
 	r.Paused = paused != 0
 	if leadID.Valid && leadID.String != "" {
@@ -362,7 +323,7 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 		r.ActiveGoalID = &v
 	}
 
-	mrows, err := db.QueryContext(ctx, `SELECT bot_id, role, joined_at FROM bot_room_members WHERE room_thread_id = ? ORDER BY joined_at ASC`, threadID)
+	mrows, err := db.QueryContext(ctx, `SELECT bot_id, role, joined_at FROM bot_room_members WHERE room_thread_id = ? ORDER BY joined_at ASC, rowid ASC`, threadID)
 	if err != nil {
 		return nil, err
 	}
@@ -422,17 +383,12 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 	if len(title) > 120 {
 		title = title[:120]
 	}
-	if title == "" {
-		title = "Bot Room"
-	}
 	desc := strings.TrimSpace(in.Description)
 	if len(desc) > 600 {
 		desc = desc[:600]
 	}
-	mode := in.Mode
-	if !validRoomModes[mode] {
-		mode = "lead"
-	}
+	// Every new room is a group chat; a mode sent by an old client is ignored.
+	mode := "group"
 	maxTurns := clampTurnCap(in.MaxConsecutiveTurns, 8)
 	var budgetVal any
 	if in.BudgetUsd != nil && !math.IsNaN(*in.BudgetUsd) && *in.BudgetUsd >= 0 {
@@ -487,6 +443,20 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 	for _, ref := range in.ReviewerBotIDs {
 		if rb, _ := o.Registry.GetBot(ctx, ref); rb != nil {
 			reviewers[rb.ID] = true
+		}
+	}
+
+	if title == "" {
+		names := make([]string, 0, len(resolved))
+		for _, b := range resolved {
+			names = append(names, b.Name)
+		}
+		title = GroupRoomTitle(names)
+		if len([]rune(title)) > 120 {
+			title = string([]rune(title)[:120])
+		}
+		if title == "" {
+			title = "Group"
 		}
 	}
 
@@ -764,55 +734,86 @@ func (o *Orchestrator) PauseRoom(ctx context.Context, threadID, reason string) (
 	return o.UpdateRoom(ctx, threadID, UpdateRoomInput{Paused: &p, PauseReason: &r})
 }
 
-// ResumeRoom unpauses a room, resets turn counters, and triggers the next speaker.
+// ResumeRoom unpauses a room, resets its counters, and wakes the members
+// (nextBotID, when given, goes first).
 func (o *Orchestrator) ResumeRoom(ctx context.Context, threadID, nextBotID string) (*BotRoomSummary, error) {
 	p := false
 	room, err := o.UpdateRoom(ctx, threadID, UpdateRoomInput{Paused: &p, ClearPauseReason: true})
 	if err != nil {
 		return nil, err
 	}
-	members := o.memberProfiles(ctx, room)
+	var first []string
+	if nextBotID != "" {
+		if b, _ := o.Registry.GetBot(ctx, nextBotID); b != nil {
+			first = []string{b.ID}
+		}
+	}
 	o.mu.Lock()
 	fl := o.floorForLocked(threadID, "room", room.MaxConsecutiveTurns)
 	fl.consecutiveBotTurns = 0
 	fl.consecutivePasses = 0
-	lastSpeaker := fl.speakingBotID
 	o.mu.Unlock()
-
-	var chosen string
-	if nextBotID != "" {
-		if b, _ := o.Registry.GetBot(ctx, nextBotID); b != nil {
-			for _, m := range room.Members {
-				if m.BotID == b.ID && m.Enabled {
-					chosen = b.ID
-					break
-				}
-			}
-		}
-	}
-	if chosen == "" {
-		dec := o.pickNextSpeaker(ctx, room, members, lastSpeaker)
-		if dec.Action == "speak" && dec.NextBotID != "" {
-			chosen = dec.NextBotID
-		} else if room.LeadBotID != nil {
-			chosen = *room.LeadBotID
-		} else if len(members) > 0 {
-			chosen = members[0].ID
-		}
-	}
-	if chosen != "" {
-		o.mu.Lock()
-		enqueueLocked(fl, chosen)
-		o.mu.Unlock()
-		go o.pump(context.Background(), threadID)
-	}
+	o.wakeRoom(ctx, room, "", first)
+	go o.pump(context.Background(), threadID)
 	return o.GetRoom(ctx, threadID)
 }
 
 // ── Floor Scheduling ────────────────────────────────────────────────────
 
-// OnUserMessage handles a human message posted in a Bot Room: preempts running
-// bot turns, unpauses, resets counters, and queues the appropriate bot(s).
+// wakeRoom puts every enabled member except authorBotID in line to glance at
+// the room, with first (mentioned bots) at the front. It does not pump.
+func (o *Orchestrator) wakeRoom(ctx context.Context, room *BotRoomSummary, authorBotID string, first []string) {
+	members := o.memberProfiles(ctx, room)
+	enabled := map[string]bool{}
+	for _, b := range members {
+		enabled[b.ID] = true
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	fl := o.floorForLocked(room.ThreadID, "room", room.MaxConsecutiveTurns)
+	var front []string
+	for _, id := range first {
+		if id != authorBotID && enabled[id] && !containsStr(front, id) {
+			front = append(front, id)
+		}
+	}
+	var rest []string
+	for _, id := range fl.queue {
+		if id != authorBotID && !containsStr(front, id) {
+			rest = append(rest, id)
+		}
+	}
+	for _, b := range members {
+		if b.ID != authorBotID && !containsStr(front, b.ID) && !containsStr(rest, b.ID) {
+			rest = append(rest, b.ID)
+		}
+	}
+	fl.queue = nil
+	for _, id := range append(front, rest...) {
+		enqueueLocked(fl, id)
+	}
+}
+
+func containsStr(xs []string, x string) bool {
+	for _, v := range xs {
+		if v == x {
+			return true
+		}
+	}
+	return false
+}
+
+func botIDs(bs []BotProfile) []string {
+	out := make([]string, len(bs))
+	for i, b := range bs {
+		out[i] = b.ID
+	}
+	return out
+}
+
+// OnUserMessage handles a human message in a Bot Room: it stops the bot that
+// is speaking, resets the room's counters, and wakes every member, the ones
+// the human named first. Each of them still decides whether to speak.
 func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string) error {
 	room, err := o.GetRoom(ctx, threadID)
 	if err != nil || room == nil {
@@ -826,70 +827,51 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 		p := false
 		_, _ = o.UpdateRoom(ctx, threadID, UpdateRoomInput{Paused: &p, ClearPauseReason: true})
 	}
-	if h := o.getHost(); h != nil && h.IsGenerating(threadID) {
-		h.StopGeneration(threadID)
-	}
+	host := o.getHost()
 
 	o.mu.Lock()
 	fl := o.floorForLocked(threadID, "room", room.MaxConsecutiveTurns)
 	fl.queue = nil
 	fl.consecutiveBotTurns = 0
 	fl.consecutivePasses = 0
+	fl.holds = nil
+	fl.rewake = nil
+	stopping := host != nil && host.IsGenerating(threadID)
+	if stopping {
+		fl.preempting = true
+		// The stopped bot is woken with the rest to read the new message.
+		fl.speakingBotID = ""
+	}
 	o.mu.Unlock()
 
-	mentioned := ExtractMentionedBots(text, members, "", 3, false)
-	if len(mentioned) > 0 {
-		o.mu.Lock()
-		for _, b := range mentioned {
-			enqueueLocked(fl, b.ID)
-		}
-		o.mu.Unlock()
-	} else if room.Mode == "manual" {
-		o.emitRoomChanged(ctx, threadID)
-		if h := o.getHost(); h != nil && !h.IsGenerating(threadID) {
-			o.clearRoomGenerating(ctx, h, threadID, "")
-		}
-		return nil
-	} else if room.Mode == "lead" {
-		leadID := members[0].ID
-		if room.LeadBotID != nil {
-			for _, b := range members {
-				if b.ID == *room.LeadBotID {
-					leadID = b.ID
-					break
-				}
-			}
-		}
-		o.mu.Lock()
-		enqueueLocked(fl, leadID)
-		o.mu.Unlock()
-	} else {
-		dec := o.pickNextSpeaker(ctx, room, members, "")
-		pick := members[0].ID
-		if dec.Action == "speak" && dec.NextBotID != "" {
-			pick = dec.NextBotID
-		} else if room.LeadBotID != nil {
-			for _, b := range members {
-				if b.ID == *room.LeadBotID {
-					pick = b.ID
-					break
-				}
-			}
-		}
-		o.mu.Lock()
-		enqueueLocked(fl, pick)
-		o.mu.Unlock()
-	}
-	// Decouple pump from ctx so a slow roundtable pickNextSpeaker call cannot
-	// hand an already-expired deadline into GetRoom / StartBotTurn (Discord: Lifesign).
+	o.wakeRoom(ctx, room, "", botIDs(ExtractMentionedBots(text, members, "", 3, false)))
+
+	// Decouple pump from ctx so a slow caller cannot hand an already-expired
+	// deadline into GetRoom / StartBotTurn (Discord: Lifesign).
 	pumpCtx, pumpCancel := context.WithTimeout(context.WithoutCancel(ctx), roomPumpTimeout)
 	defer pumpCancel()
 	o.emitRoomChanged(pumpCtx, threadID)
+	if stopping {
+		// Human priority: stop the speaking bot. Its generation_stopped frame
+		// wakes the room; if that never comes, wake it after a short wait.
+		host.StopGeneration(threadID)
+		time.AfterFunc(roomPreemptWait, func() {
+			o.mu.Lock()
+			late := fl.preempting
+			fl.preempting = false
+			o.mu.Unlock()
+			if late {
+				o.pump(context.Background(), threadID)
+			}
+		})
+		return nil
+	}
 	o.pump(pumpCtx, threadID)
 	return nil
 }
 
-// OnBotPost posts an attributed update from a bot into a Room and wakes @mentioned peers.
+// OnBotPost posts an attributed update from a bot into a Room and wakes the
+// other members, like any group-chat message.
 func (o *Orchestrator) OnBotPost(ctx context.Context, roomThreadID, fromBotID, text string, noticeMeta map[string]any) (string, error) {
 	host := o.getHost()
 	if host == nil {
@@ -918,21 +900,8 @@ func (o *Orchestrator) OnBotPost(ctx context.Context, roomThreadID, fromBotID, t
 
 	if !room.Paused {
 		members := o.memberProfiles(ctx, room)
-		mentioned := ExtractMentionedBots(clean, members, bot.ID, 2, false)
-		if len(mentioned) > 0 {
-			o.mu.Lock()
-			fl := o.floorForLocked(roomThreadID, "room", room.MaxConsecutiveTurns)
-			shouldPump := fl.consecutiveBotTurns < room.MaxConsecutiveTurns
-			if shouldPump {
-				for _, b := range mentioned {
-					enqueueLocked(fl, b.ID)
-				}
-			}
-			o.mu.Unlock()
-			if shouldPump {
-				go o.pump(context.Background(), roomThreadID)
-			}
-		}
+		o.wakeRoom(ctx, room, bot.ID, botIDs(ExtractMentionedBots(clean, members, bot.ID, 3, false)))
+		go o.pump(context.Background(), roomThreadID)
 	}
 	return msgID, nil
 }
@@ -1028,16 +997,28 @@ func (o *Orchestrator) ObserveThreadEvent(frame []byte) {
 	}
 	if typ == "generation_stopped" || typ == "generation_error" {
 		o.mu.Lock()
+		resume := false
 		if fl := o.floors[threadID]; fl != nil {
 			fl.speakingBotID = ""
 			fl.pumping = false
-			if typ == "generation_stopped" {
+			switch {
+			case fl.preempting:
+				// A human message stopped this bot; the room it woke goes on.
+				fl.preempting = false
+				resume = true
+			case typ == "generation_stopped":
 				fl.queue = nil
+			case isRoom:
+				// One bot failed; the others woken with it still get to look.
+				resume = len(fl.queue) > 0
 			}
 		}
 		o.mu.Unlock()
 		if isRoom {
 			o.emitRoomChanged(ctx, threadID)
+		}
+		if resume {
+			go o.pump(ctx, threadID)
 		}
 		return
 	}
@@ -1052,9 +1033,10 @@ func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, dat
 	room, _ := o.GetRoom(ctx, threadID)
 	o.mu.Lock()
 	fl := o.floors[threadID]
-	spokeBotID := ""
+	spokeBotID, mark := "", ""
 	if fl != nil {
 		spokeBotID = fl.speakingBotID
+		mark = fl.turnMark
 		fl.speakingBotID = ""
 		fl.pumping = false
 	}
@@ -1088,79 +1070,77 @@ func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, dat
 	if msgID != "" {
 		text = host.MessageText(ctx, msgID)
 	}
-	if personal.IsQuietRunReply(text) {
-		if msgID != "" {
+	if fl == nil {
+		return
+	}
+	o.mu.Lock()
+	kind := fl.kind
+	o.mu.Unlock()
+	if kind == "team" {
+		o.onTeamTurnCompleted(ctx, host, fl, threadID, msgID, spokeBotID, text)
+		return
+	}
+	if room == nil {
+		return
+	}
+
+	// Silence: a pass is hidden and wakes nobody.
+	if personal.IsQuietRunReply(text) || strings.TrimSpace(text) == "" {
+		if msgID != "" && text != "" {
 			host.HideMessage(ctx, msgID, "pass")
 		}
 		o.mu.Lock()
-		hasMore := false
-		if fl != nil {
-			fl.consecutivePasses++
-			if fl.consecutivePasses >= 2 {
-				fl.queue = nil
-			} else {
-				hasMore = len(fl.queue) > 0
-			}
-		}
+		fl.consecutivePasses++
 		o.mu.Unlock()
-		if hasMore {
-			o.pump(ctx, threadID)
-		} else if room != nil {
-			o.emitRoomChanged(ctx, threadID)
-		}
+		o.pump(ctx, threadID)
 		return
 	}
-	if msgID != "" {
-		if dup := host.RepeatOf(ctx, threadID, msgID); dup != "" {
-			host.HideMessage(ctx, msgID, dup)
-			o.mu.Lock()
-			if fl != nil {
-				fl.queue = nil
+
+	log := host.RoomLog(ctx, threadID, roomLogWindow)
+	// Glance: a reply overtaken while it was written is held, and the bot
+	// reads the room again before it says anything.
+	if msgID != "" && spokeBotID != "" && roomOvertaken(log, mark, spokeBotID, msgID) {
+		o.mu.Lock()
+		if fl.holds == nil {
+			fl.holds = map[string]int{}
+		}
+		held := fl.holds[spokeBotID] < roomMaxHolds
+		if held {
+			fl.holds[spokeBotID]++
+			fl.queue = append([]string{spokeBotID}, removeStr(fl.queue, spokeBotID)...)
+			if fl.rewake == nil {
+				fl.rewake = map[string]bool{}
 			}
-			o.mu.Unlock()
-			if room != nil {
-				o.emitRoomChanged(ctx, threadID)
-			}
+			fl.rewake[spokeBotID] = true
+		}
+		o.mu.Unlock()
+		if held {
+			host.HideMessage(ctx, msgID, "held")
+			o.pump(ctx, threadID)
 			return
 		}
 	}
-	if fl == nil {
+	// Never say the same thing twice.
+	dup := ""
+	if msgID != "" {
+		dup = roomRepeats(log, spokeBotID, msgID, text)
+		if dup == "" {
+			dup = host.RepeatOf(ctx, threadID, msgID)
+		}
+	}
+	if dup != "" {
+		host.HideMessage(ctx, msgID, dup)
+		o.pump(ctx, threadID)
 		return
 	}
 
 	o.mu.Lock()
 	fl.consecutivePasses = 0
 	fl.consecutiveBotTurns++
-	turns := fl.consecutiveBotTurns
-	kind := fl.kind
-	maxTeam := fl.maxTurns
-	o.mu.Unlock()
-
-	if kind == "team" {
-		if text != "" && turns < maxTeam {
-			entries, _ := o.Registry.ListBotsInGroup(ctx, "team_channel", "team", threadID)
-			cands := make([]BotProfile, len(entries))
-			for i, e := range entries {
-				cands[i] = e.Bot
-			}
-			mentioned := ExtractMentionedBots(text, cands, spokeBotID, 2, false)
-			o.mu.Lock()
-			for _, b := range mentioned {
-				enqueueLocked(fl, b.ID)
-			}
-			o.mu.Unlock()
-		}
-		o.mu.Lock()
-		shouldPump := len(fl.queue) > 0 && turns < maxTeam
-		if !shouldPump {
-			fl.queue = nil
-		}
-		o.mu.Unlock()
-		if shouldPump {
-			o.pump(ctx, threadID)
-		}
-		return
+	if fl.holds != nil {
+		delete(fl.holds, spokeBotID)
 	}
+	o.mu.Unlock()
 
 	fresh, _ := o.GetRoom(ctx, threadID)
 	if fresh == nil || fresh.Paused {
@@ -1170,7 +1150,6 @@ func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, dat
 		o.emitRoomChanged(ctx, threadID)
 		return
 	}
-
 	if fresh.BudgetUsd != nil && fresh.SpentUsd >= *fresh.BudgetUsd {
 		p := true
 		reason := fmt.Sprintf("Room budget ($%.2f) reached", *fresh.BudgetUsd)
@@ -1181,20 +1160,68 @@ func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, dat
 		)
 		return
 	}
-	if turns >= fresh.MaxConsecutiveTurns {
-		p := true
-		reason := fmt.Sprintf("Reached %d consecutive bot turns", fresh.MaxConsecutiveTurns)
-		_, _ = o.UpdateRoom(ctx, threadID, UpdateRoomInput{Paused: &p, PauseReason: &reason})
-		host.PostRoomMessage(ctx, threadID,
-			fmt.Sprintf("Paused after %d consecutive bot turns so you can review, steer, or click Resume.", fresh.MaxConsecutiveTurns),
-			nil, map[string]any{"type": "message", "status": "waiting", "title": "Turn limit"}, "room-system",
-		)
+
+	// Everyone else sees the new message; each decides whether to answer.
+	members := o.memberProfiles(ctx, fresh)
+	o.wakeRoom(ctx, fresh, spokeBotID, botIDs(ExtractMentionedBots(text, members, spokeBotID, 3, false)))
+	o.DispatchReadyGoalTasks(ctx, threadID)
+	o.emitRoomChanged(ctx, threadID)
+	o.pump(ctx, threadID)
+}
+
+func removeStr(xs []string, x string) []string {
+	var out []string
+	for _, v := range xs {
+		if v != x {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// onTeamTurnCompleted chains Team-channel bots by @mention, as before rooms
+// became group chats.
+func (o *Orchestrator) onTeamTurnCompleted(ctx context.Context, host RoomHost, fl *floorState, threadID, msgID, spokeBotID, text string) {
+	if personal.IsQuietRunReply(text) {
+		if msgID != "" {
+			host.HideMessage(ctx, msgID, "pass")
+		}
+		o.mu.Lock()
+		hasMore := false
+		fl.consecutivePasses++
+		if fl.consecutivePasses >= 2 {
+			fl.queue = nil
+		} else {
+			hasMore = len(fl.queue) > 0
+		}
+		o.mu.Unlock()
+		if hasMore {
+			o.pump(ctx, threadID)
+		}
 		return
 	}
-
-	members := o.memberProfiles(ctx, fresh)
-	if text != "" {
-		mentioned := ExtractMentionedBots(text, members, spokeBotID, 3, false)
+	if msgID != "" {
+		if dup := host.RepeatOf(ctx, threadID, msgID); dup != "" {
+			host.HideMessage(ctx, msgID, dup)
+			o.mu.Lock()
+			fl.queue = nil
+			o.mu.Unlock()
+			return
+		}
+	}
+	o.mu.Lock()
+	fl.consecutivePasses = 0
+	fl.consecutiveBotTurns++
+	turns := fl.consecutiveBotTurns
+	maxTeam := fl.maxTurns
+	o.mu.Unlock()
+	if text != "" && turns < maxTeam {
+		entries, _ := o.Registry.ListBotsInGroup(ctx, "team_channel", "team", threadID)
+		cands := make([]BotProfile, len(entries))
+		for i, e := range entries {
+			cands[i] = e.Bot
+		}
+		mentioned := ExtractMentionedBots(text, cands, spokeBotID, 2, false)
 		o.mu.Lock()
 		for _, b := range mentioned {
 			enqueueLocked(fl, b.ID)
@@ -1202,23 +1229,12 @@ func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, dat
 		o.mu.Unlock()
 	}
 	o.mu.Lock()
-	empty := len(fl.queue) == 0
-	o.mu.Unlock()
-	if empty && fresh.Mode != "manual" {
-		dec := o.pickNextSpeaker(ctx, fresh, members, spokeBotID)
-		if dec.Action == "speak" && dec.NextBotID != "" && dec.NextBotID != spokeBotID {
-			o.mu.Lock()
-			enqueueLocked(fl, dec.NextBotID)
-			o.mu.Unlock()
-		}
+	shouldPump := len(fl.queue) > 0 && turns < maxTeam
+	if !shouldPump {
+		fl.queue = nil
 	}
-	o.DispatchReadyGoalTasks(ctx, threadID)
-	o.emitRoomChanged(ctx, threadID)
-
-	o.mu.Lock()
-	hasNext := len(fl.queue) > 0
 	o.mu.Unlock()
-	if hasNext {
+	if shouldPump {
 		o.pump(ctx, threadID)
 	}
 }
@@ -1230,7 +1246,7 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 	}
 	o.mu.Lock()
 	fl := o.floors[threadID]
-	if fl == nil || fl.pumping || len(fl.queue) == 0 {
+	if fl == nil || fl.pumping || fl.preempting || len(fl.queue) == 0 {
 		o.mu.Unlock()
 		return
 	}
@@ -1238,9 +1254,18 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 		o.mu.Unlock()
 		return
 	}
+	// Claim the floor while candidates are gated, so a second pump cannot
+	// start another turn on the same thread meanwhile.
+	fl.pumping = true
 	kind := fl.kind
 	teamCtx := fl.teamContext
 	o.mu.Unlock()
+	release := func() {
+		o.mu.Lock()
+		fl.pumping = false
+		fl.speakingBotID = ""
+		o.mu.Unlock()
+	}
 
 	var room *BotRoomSummary
 	if kind == "room" {
@@ -1253,6 +1278,7 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 			o.mu.Lock()
 			fl.queue = nil
 			o.mu.Unlock()
+			release()
 			if !host.IsGenerating(threadID) {
 				errMsg := ""
 				if err != nil {
@@ -1267,8 +1293,9 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 	lastErr := ""
 	for {
 		o.mu.Lock()
-		if len(fl.queue) == 0 {
+		if len(fl.queue) == 0 || fl.preempting {
 			o.mu.Unlock()
+			release()
 			if room != nil && !host.IsGenerating(threadID) {
 				o.emitRoomChanged(ctx, threadID)
 				o.clearRoomGenerating(ctx, host, threadID, lastErr)
@@ -1282,6 +1309,34 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 		bot, _ := o.Registry.GetBot(ctx, nextBotID)
 		if bot == nil || !bot.Enabled {
 			continue
+		}
+		note, mark := "", ""
+		if room != nil {
+			roomLog := host.RoomLog(ctx, threadID, roomLogWindow)
+			if len(roomLog) > 0 {
+				mark = roomLog[len(roomLog)-1].ID
+			}
+			o.mu.Lock()
+			seenMark := fl.seen[bot.ID]
+			again := fl.rewake[bot.ID]
+			delete(fl.rewake, bot.ID)
+			if mark != "" {
+				// Whatever the gate decides, this bot has now looked at the room.
+				if fl.seen == nil {
+					fl.seen = map[string]string{}
+				}
+				fl.seen[bot.ID] = mark
+			}
+			o.mu.Unlock()
+			if again {
+				note = "Newer messages arrived while you were writing, so your draft was not posted. Read them, then say only what is still missing, or \"(no output)\"."
+			} else {
+				wake, n := o.roomGate(ctx, host, room, bot, roomLog, seenMark)
+				if !wake {
+					continue
+				}
+				note = n
+			}
 		}
 		if o.Registry.IsOverBudget(bot) {
 			if room != nil && bot.DailyBudgetUsd != nil {
@@ -1309,8 +1364,14 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 		}
 
 		o.mu.Lock()
-		fl.pumping = true
+		if fl.preempting {
+			// A human spoke while this bot was being gated; start over.
+			o.mu.Unlock()
+			release()
+			return
+		}
 		fl.speakingBotID = bot.ID
+		fl.turnMark = mark
 		o.mu.Unlock()
 		if room != nil {
 			o.emitRoomChanged(ctx, threadID)
@@ -1318,7 +1379,7 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 
 		eph := teamCtx
 		if kind == "room" && room != nil {
-			eph = o.buildRoomPromptContext(ctx, room, bot)
+			eph = o.buildRoomPromptContext(ctx, room, bot, note)
 		} else if eph == "" {
 			eph = "<team_channel>Respond concisely in character.</team_channel>"
 		}
@@ -1337,10 +1398,7 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 			EphemeralContext: eph,
 		}); err != nil {
 			log.Printf("[Room] StartBotTurn failed for %s in %s: %v", bot.Slug, threadID, err)
-			o.mu.Lock()
-			fl.pumping = false
-			fl.speakingBotID = ""
-			o.mu.Unlock()
+			release()
 			if room != nil {
 				o.emitRoomChanged(ctx, threadID)
 				if !host.IsGenerating(threadID) {
@@ -1536,23 +1594,18 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 			_, _ = o.Goals.SetGoalStatus(ctx, roomThreadID, "review")
 			room, _ := o.GetRoom(ctx, roomThreadID)
 			if room != nil && !room.Paused {
-				wakeID := ""
+				// Everyone sees the results; reviewers look first.
+				var first []string
 				for _, m := range room.Members {
 					if m.Role == "reviewer" && m.Enabled {
-						wakeID = m.BotID
-						break
+						first = append(first, m.BotID)
 					}
 				}
-				if wakeID == "" && room.LeadBotID != nil {
-					wakeID = *room.LeadBotID
+				if room.LeadBotID != nil {
+					first = append(first, *room.LeadBotID)
 				}
-				if wakeID != "" {
-					o.mu.Lock()
-					fl := o.floorForLocked(roomThreadID, "room", room.MaxConsecutiveTurns)
-					enqueueLocked(fl, wakeID)
-					o.mu.Unlock()
-					go o.pump(context.Background(), roomThreadID)
-				}
+				o.wakeRoom(ctx, room, "", first)
+				go o.pump(context.Background(), roomThreadID)
 			}
 		}
 	}
@@ -1601,75 +1654,4 @@ func (o *Orchestrator) recordRoomSpend(ctx context.Context, threadID string, cos
 		return
 	}
 	_, _ = db.ExecContext(ctx, `UPDATE bot_rooms SET spent_usd = ROUND(spent_usd + ?, 4), updated_at = ? WHERE thread_id = ?`, costUsd, nowISO(), threadID)
-}
-
-func (o *Orchestrator) pickNextSpeaker(ctx context.Context, room *BotRoomSummary, members []BotProfile, lastSpeakerID string) RouterDecision {
-	host := o.getHost()
-	if host == nil || len(members) == 0 {
-		return RouterDecision{Action: "wait_user"}
-	}
-	if len(members) == 1 {
-		if lastSpeakerID == members[0].ID {
-			return RouterDecision{Action: "wait_user"}
-		}
-		return RouterDecision{NextBotID: members[0].ID, Action: "speak"}
-	}
-	var rosterLines []string
-	for _, b := range members {
-		role := "member"
-		for _, m := range room.Members {
-			if m.BotID == b.ID {
-				role = m.Role
-				break
-			}
-		}
-		rosterLines = append(rosterLines, fmt.Sprintf("- @%s (%s, role=%s): %s", b.Slug, b.Name, role, b.Description))
-	}
-	transcript := host.RecentTranscript(ctx, room.ThreadID, 12)
-	system := `You are the floor moderator for a multi-bot collaboration room. Pick the SINGLE best next bot to speak, or WAIT_USER if the user needs to decide/answer, or DONE if the bots reached a clear conclusion. Output ONLY JSON: {"next":"@slug|WAIT_USER|DONE","reason":"short reason"}. Never pick the bot that just spoke unless nobody else fits.`
-	prompt := fmt.Sprintf("Room: %s (mode=%s)\nMembers:\n%s\nLast speaker: %s\n\nRecent transcript:\n%s",
-		room.Title, room.Mode, strings.Join(rosterLines, "\n"), lastSpeakerID, transcript)
-	routerCtx, cancel := context.WithTimeout(ctx, roomRouterTimeout)
-	defer cancel()
-	raw := host.SmallText(routerCtx, system, prompt, "")
-	if dec := ParseRouterDecision(raw, members); dec != nil {
-		return *dec
-	}
-	return RouterDecision{Action: "wait_user", Reason: "default_wait"}
-}
-
-func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoomSummary, bot *BotProfile) string {
-	var members []string
-	role := "member"
-	for _, m := range room.Members {
-		if m.BotID == bot.ID {
-			role = m.Role
-		}
-		members = append(members, fmt.Sprintf("- %s (@%s, %s): %s", m.Name, m.Slug, m.Role, m.Description))
-	}
-	allBots, _ := o.Registry.ListBots(ctx, true)
-	byID := make(map[string]BotProfile, len(allBots))
-	for _, b := range allBots {
-		byID[b.ID] = b
-	}
-	goalBlock := o.Goals.FormatPromptBlock(ctx, room.ThreadID, byID)
-	lines := []string{
-		fmt.Sprintf(`<bot_room threadId="%s" mode="%s" role="%s">`, room.ThreadID, room.Mode, role),
-		fmt.Sprintf("You are %s (@%s) participating in collaborative Bot Room %q.", bot.Name, bot.Slug, room.Title),
-		"Room members:",
-		strings.Join(members, "\n"),
-		"",
-		"Collaboration rules:",
-		"- Messages from other bots appear as `[Name (@slug)]: ...` and the human user appears as `[Owner (User)]: ...`. Stay strictly in your own identity and specialty.",
-		"- Keep messages concise and actionable. Only @mention 1-2 peer bots when you need their input next; never @mention yourself.",
-		`- If you have nothing genuinely new or dissenting to add, reply strictly "(no output)".`,
-		"- For multi-step execution, use the Goal Blackboard (`alma room goal set`, `alma room task add`, `alma room goal start`, `alma room decision add`).",
-		"- If a decision requires the user, run `alma room pause \"<question>\"`.",
-		fmt.Sprintf("- Turn cap: %d consecutive bot turns.", room.MaxConsecutiveTurns),
-	}
-	if goalBlock != "" {
-		lines = append(lines, "", goalBlock)
-	}
-	lines = append(lines, "</bot_room>")
-	return strings.Join(lines, "\n")
 }

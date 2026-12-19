@@ -139,36 +139,10 @@ struct BotRoomBannerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Top controls row: Mode, Turn/Budget stats, Goal toggle, Members, Pause/Resume
+            // Top controls row: Budget, Goal toggle, Members, Pause/Resume. A
+            // room is a group chat: the bots decide among themselves who
+            // speaks, so there is no mode or turn count to show.
             HStack(spacing: 8) {
-                Menu {
-                    ForEach(["lead", "roundtable", "manual"], id: \.self) { m in
-                        Button {
-                            updateRoom(["mode": .string(m)])
-                        } label: {
-                            Label(LocalizedStringKey(modeLabel(m)), systemImage: room.mode == m ? "checkmark" : "circle")
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "person.3.fill")
-                            .font(.caption2)
-                        Text(LocalizedStringKey(room.modeLabel))
-                            .font(.caption.weight(.semibold))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                    }
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Theme.accent.opacity(0.12), in: Capsule())
-                }
-                .disabled(busy)
-
-                Text("\(room.consecutiveBotTurns)/\(room.maxConsecutiveTurns) turns")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(Theme.Text.secondary)
-
                 if let budget = room.budgetUsd {
                     Text("\(PersonalMoney.format(room.spentUsd))/\(PersonalMoney.format(budget))")
                         .font(.caption2.monospacedDigit())
@@ -437,14 +411,6 @@ struct BotRoomBannerView: View {
                         .controlSize(.mini)
                 }
             }
-        }
-    }
-
-    private func modeLabel(_ m: String) -> String {
-        switch m {
-        case "roundtable": "Roundtable"
-        case "manual": "Manual (@mention)"
-        default: "Lead-led"
         }
     }
 
@@ -940,7 +906,7 @@ struct BotsDirectoryView: View {
                                         .font(.body.weight(.medium))
                                         .foregroundStyle(Theme.Text.primary)
                                     let slugs = room.members.map { "@\($0.slug)" }.joined(separator: ", ")
-                                    Text("\(botTr(room.modeLabel)) · \(slugs)\(room.paused ? " · \(botTr("Paused"))" : "")")
+                                    Text("\(slugs)\(room.paused ? " · \(botTr("Paused"))" : "")")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -1529,13 +1495,19 @@ private struct CreateRoomSheet: View {
     @Environment(\.dismiss) private var dismiss
     var onCreated: (String) -> Void
 
+    // A room is a group chat, as in any messenger: a name, which may be
+    // left blank, and who is in it; you are always in it.
     @State private var title = ""
-    @State private var mode = "lead"
-    @State private var maxTurns = "8"
-    @State private var budget = ""
-    @State private var selectedIds: Set<String> = []
+    @State private var picked: [String] = []  // bot ids, in the order picked
     @State private var busy = false
     @State private var error: String?
+
+    private var pickedNames: [String] {
+        picked.compactMap { id in app.bots.bots.first { $0.id == id && $0.enabled }?.name }
+    }
+
+    /// What a blank name becomes: "Designer & Writer".
+    private var autoTitle: String { botGroupRoomTitle(pickedNames) }
 
     var body: some View {
         NavigationStack {
@@ -1543,23 +1515,14 @@ private struct CreateRoomSheet: View {
                 if let error {
                     Text(error).font(.footnote).foregroundStyle(Theme.Text.destructive)
                 }
-                Section("Room") {
-                    TextField("Room title (e.g. Launch Squad)", text: $title)
-                    Picker("Mode", selection: $mode) {
-                        Text("Lead-led").tag("lead")
-                        Text("Roundtable").tag("roundtable")
-                        Text("Manual (@mention)").tag("manual")
-                    }
-                    TextField("Max consecutive bot turns", text: $maxTurns)
-                        .keyboardType(.numberPad)
-                    TextField("Budget USD (optional)", text: $budget)
-                        .keyboardType(.decimalPad)
+                Section {
+                    TextField(autoTitle.isEmpty ? botTr("Room name") : autoTitle, text: $title)
                 }
                 Section("Members") {
                     ForEach(app.bots.bots.filter(\.enabled)) { bot in
-                        let selected = selectedIds.contains(bot.id)
+                        let selected = picked.contains(bot.id)
                         Button {
-                            if selected { selectedIds.remove(bot.id) } else { selectedIds.insert(bot.id) }
+                            if selected { picked.removeAll { $0 == bot.id } } else { picked.append(bot.id) }
                         } label: {
                             HStack(spacing: 10) {
                                 BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 28)
@@ -1581,14 +1544,7 @@ private struct CreateRoomSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") { create() }
-                        .disabled(busy || selectedIds.isEmpty)
-                }
-            }
-            .onAppear {
-                if selectedIds.isEmpty {
-                    for b in app.bots.bots.filter(\.enabled).prefix(2) {
-                        selectedIds.insert(b.id)
-                    }
+                        .disabled(busy || pickedNames.isEmpty)
                 }
             }
         }
@@ -1599,17 +1555,12 @@ private struct CreateRoomSheet: View {
         guard let api = app.api else { return }
         busy = true
         error = nil
-        var body: [String: JSONValue] = [
-            "title": .string(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Bot Room" : title.trimmingCharacters(in: .whitespacesAndNewlines)),
-            "mode": .string(mode),
-            "memberBotIds": .array(Array(selectedIds).map { .string($0) }),
+        let named = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ids = picked.filter { id in app.bots.bots.contains { $0.id == id && $0.enabled } }
+        let body: [String: JSONValue] = [
+            "title": .string(named.isEmpty ? autoTitle : named),
+            "memberBotIds": .array(ids.map { .string($0) }),
         ]
-        if let n = Int(maxTurns.trimmingCharacters(in: .whitespaces)), n > 0 {
-            body["maxConsecutiveTurns"] = .number(Double(n))
-        }
-        if let v = Double(budget.trimmingCharacters(in: .whitespaces)), v >= 0 {
-            body["budgetUsd"] = .number(v)
-        }
         Task {
             defer { busy = false }
             do {

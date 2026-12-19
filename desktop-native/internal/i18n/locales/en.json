@@ -4043,16 +4043,6 @@
             "externalGroupIdPlaceholder": "External group chat ID",
             "groupLabelPlaceholder": "Label (optional)",
             "joinGroup": "Join Group",
-            "roomMode": {
-                "lead": "Lead-led",
-                "roundtable": "Roundtable",
-                "manual": "Manual (@mention only)"
-            },
-            "roomModeShort": {
-                "lead": "Lead",
-                "roundtable": "Roundtable",
-                "manual": "Manual"
-            },
             "roomsHeading": "Collaborative Bot Rooms",
             "roomsIntro": "Shared group rooms where multiple bots plan goals, debate, and execute tasks in parallel.",
             "paused": "Paused",
@@ -4061,7 +4051,6 @@
             "noRooms": "No Bot Rooms yet.",
             "newRoom": "New Bot Room",
             "roomTitlePlaceholder": "Room title (e.g. Launch Squad)",
-            "maxTurns": "Max turns:",
             "budget": "Budget $:",
             "none": "None",
             "members": "Members:",
@@ -8008,8 +7997,6 @@
             "roleReviewer": "Rev",
             "addMember": "+ Member",
             "done": "Done",
-            "mode": "Mode: {{mode}}",
-            "turns": "{{used}}/{{max}} turns",
             "resume": "Resume",
             "pause": "Pause",
             "pausedByUser": "Paused by user",
@@ -8043,15 +8030,11 @@
         },
         "newRoom": {
             "title": "New room",
-            "namePlaceholder": "Room name (e.g. Launch Squad)",
-            "mode": "Mode",
-            "more": "More",
-            "maxTurns": "Max turns",
-            "budget": "Budget $",
-            "optional": "Optional",
-            "create": "Create room",
-            "createCount": "Create room ({{count}})",
-            "remove": "Remove {{name}}"
+            "namePlaceholder": "Room name",
+            "autoTwo": "{{a}} & {{b}}",
+            "autoThree": "{{a}}, {{b}} & {{c}}",
+            "autoMore": "{{a}}, {{b}} & {{n}} more",
+            "create": "Create room"
         }
     }
 }

@@ -1658,12 +1658,12 @@
 "From Template" = "从模板创建";
 "New Bot Room" = "新建协作房间";
 "Room title (e.g. Launch Squad)" = "房间标题（如：发布小组）";
-"Max consecutive bot turns" = "机器人最大连续轮次";
 "Budget USD (optional)" = "预算（美元，可选）";
 "Members" = "成员";
-"Lead-led" = "主导模式";
-"Roundtable" = "圆桌讨论";
-"Manual (@mention)" = "手动（仅 @ 触发）";
+"Room name" = "房间名称";
+"%@ & %@" = "%@ 和 %@";
+"%@, %@ & %@" = "%@、%@ 和 %@";
+"%@, %@ & %lld more" = "%@、%@ 和另外 %lld 位";
 "Lead" = "主导";
 "Member" = "成员";
 "Reviewer" = "审核";

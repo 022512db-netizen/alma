@@ -146,7 +146,7 @@ type BotRoom struct {
 	ThreadID            string          `json:"threadId"`
 	Title               string          `json:"title"`
 	Description         string          `json:"description"`
-	Mode                string          `json:"mode"` // manual | lead | roundtable
+	Mode                string          `json:"mode"` // group (old rooms: manual | lead | roundtable)
 	LeadBotID           *string         `json:"leadBotId,omitempty"`
 	MaxConsecutiveTurns int             `json:"maxConsecutiveTurns"`
 	BudgetUsd           *float64        `json:"budgetUsd,omitempty"`

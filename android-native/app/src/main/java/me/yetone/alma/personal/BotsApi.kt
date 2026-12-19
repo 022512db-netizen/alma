@@ -7,6 +7,7 @@ package me.yetone.alma.personal
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.ApiError
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
 import java.net.URLEncoder
 
 data class BotAuthorMeta(
@@ -317,13 +318,6 @@ data class BotRoom(
     val members: List<BotRoomMember>,
     val activeGoal: BotGoal?,
 ) {
-    val modeLabel: String
-        get() = when (mode) {
-            "roundtable" -> "Roundtable"
-            "manual" -> "Manual"
-            else -> "Lead-led"
-        }
-
     companion object {
         fun from(j: JsonValue): BotRoom? {
             val threadId = j["threadId"]?.string ?: return null
@@ -504,4 +498,19 @@ suspend fun AlmaApi.addRoomGoalTask(threadId: String, body: JsonValue): BotGoalT
 suspend fun AlmaApi.updateRoomGoalTask(threadId: String, taskId: String, body: JsonValue): BotGoalTask {
     val j = check(backend.put("/api/rooms/${encodeSeg(threadId)}/goal/tasks/${encodeSeg(taskId)}", body)).json
     return j?.let { BotGoalTask.from(it) } ?: throw ApiError(500, "Bad task payload")
+}
+
+/**
+ * The name a room left unnamed takes, from its bots' names in the order
+ * picked: "Ada", "Ada & Bo", "Ada, Bo & Cy", "Ada, Bo & 3 more" — the
+ * desktop's New room and iOS name it the same way. Built here rather than
+ * through [L10n.tr]: "%@ & %@" is all slots, which the table skips.
+ */
+fun botGroupRoomTitle(names: List<String>, chinese: Boolean = L10n.chinese): String = when (names.size) {
+    0 -> ""
+    1 -> names[0]
+    2 -> if (chinese) "${names[0]} 和 ${names[1]}" else "${names[0]} & ${names[1]}"
+    3 -> if (chinese) "${names[0]}、${names[1]} 和 ${names[2]}" else "${names[0]}, ${names[1]} & ${names[2]}"
+    else -> if (chinese) "${names[0]}、${names[1]} 和另外 ${names.size - 2} 位"
+    else "${names[0]}, ${names[1]} & ${names.size - 2} more"
 }

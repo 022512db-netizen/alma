@@ -1,0 +1,366 @@
+package bots
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestGroupRoomTitle(t *testing.T) {
+	cases := []struct {
+		in   []string
+		want string
+	}{
+		{nil, ""},
+		{[]string{"Iris"}, "Iris"},
+		{[]string{"Iris", "Bram"}, "Iris & Bram"},
+		{[]string{"Iris", "Bram", "Nova"}, "Iris, Bram & Nova"},
+		{[]string{"Iris", "Bram", "Nova", "Kai"}, "Iris, Bram & 2 more"},
+		{[]string{" ", "Iris", "Bram"}, "Iris & Bram"},
+	}
+	for _, c := range cases {
+		if got := GroupRoomTitle(c.in); got != c.want {
+			t.Errorf("GroupRoomTitle(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestParseRoomTriage(t *testing.T) {
+	if tr := parseRoomTriage(`sure: {"actionable": true, "reason": "asked", "promptNote": "answer the API question"}`); tr == nil || !tr.Actionable || tr.PromptNote != "answer the API question" {
+		t.Fatalf("parse actionable = %+v", tr)
+	}
+	if tr := parseRoomTriage(`{"actionable": false, "reason": "ack"}`); tr == nil || tr.Actionable {
+		t.Fatalf("parse not actionable = %+v", tr)
+	}
+	for _, raw := range []string{"", "yes", `{"reason":"x"}`, `{"actionable":"yes"}`} {
+		if tr := parseRoomTriage(raw); tr != nil {
+			t.Fatalf("parseRoomTriage(%q) = %+v, want nil", raw, tr)
+		}
+	}
+}
+
+type groupFixture struct {
+	ctx  context.Context
+	orch *Orchestrator
+	host *fakeHost
+	room *BotRoomSummary
+	des  *BotProfile
+	dev  *BotProfile
+}
+
+func newGroupFixture(t *testing.T) *groupFixture {
+	t.Helper()
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	_, _ = reg.EnsureDefaultBot(ctx, "")
+	des, err := reg.CreateBotFromTemplate(ctx, "designer", CreateBotInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := reg.CreateBotFromTemplate(ctx, "developer", CreateBotInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &fakeHost{db: db, msgTexts: map[string]string{}}
+	orch := NewOrchestrator(reg)
+	orch.Attach(host)
+	room, err := orch.CreateRoom(ctx, CreateRoomInput{MemberBotIDs: []string{DefaultBotID, des.ID, dev.ID}})
+	if err != nil {
+		t.Fatalf("CreateRoom: %v", err)
+	}
+	return &groupFixture{ctx: ctx, orch: orch, host: host, room: room, des: des, dev: dev}
+}
+
+func (g *groupFixture) started() []string {
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	out := make([]string, len(g.host.startedTurns))
+	for i, s := range g.host.startedTurns {
+		out[i] = s.BotID
+	}
+	return out
+}
+
+func (g *groupFixture) waitTurns(t *testing.T, n int) []string {
+	t.Helper()
+	waitForCondition(t, time.Second, func() bool { return len(g.started()) >= n })
+	return g.started()
+}
+
+func (g *groupFixture) complete(id string) {
+	frame, _ := json.Marshal(map[string]any{
+		"type": "generation_completed",
+		"data": map[string]any{"threadId": g.room.ThreadID, "assistantMessageId": id},
+	})
+	g.orch.ObserveThreadEvent(frame)
+}
+
+func (g *groupFixture) queue() []string {
+	g.orch.mu.Lock()
+	defer g.orch.mu.Unlock()
+	if fl := g.orch.floors[g.room.ThreadID]; fl != nil {
+		return append([]string{}, fl.queue...)
+	}
+	return nil
+}
+
+func TestCreateRoomIsGroupWithAutoTitle(t *testing.T) {
+	g := newGroupFixture(t)
+	if g.room.Mode != "group" {
+		t.Fatalf("mode = %q, want group", g.room.Mode)
+	}
+	alma, _ := g.orch.Registry.GetBot(g.ctx, DefaultBotID)
+	// Named in the order the members were picked.
+	names := []string{alma.Name, g.des.Name, g.dev.Name}
+	if want := GroupRoomTitle(names); g.room.Title != want || !strings.Contains(g.room.Title, ", ") || !strings.Contains(g.room.Title, " & ") {
+		t.Fatalf("title = %q, want %q", g.room.Title, want)
+	}
+}
+
+func TestRoomBroadcastWakeMentionFirst(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.human("@" + g.dev.Slug + " what would you build first?")
+	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, "@"+g.dev.Slug+" what would you build first?"); err != nil {
+		t.Fatal(err)
+	}
+	turns := g.waitTurns(t, 1)
+	if turns[0] != g.dev.ID {
+		t.Fatalf("first turn = %v, want the mentioned developer", turns)
+	}
+	// Everyone else is woken too: @ is a hint, not an exclusive call.
+	q := g.queue()
+	if len(q) != 2 || !containsStr(q, DefaultBotID) || !containsStr(q, g.des.ID) {
+		t.Fatalf("queue = %v, want the other two members", q)
+	}
+
+	// The developer answers; the rest glance at the room in turn. The human
+	// message is unread for them, so they wake without a triage call.
+	g.host.say("r1", g.dev.ID, g.dev.Slug, "The sync API, then the UI on top of it.")
+	g.complete("r1")
+	turns = g.waitTurns(t, 2)
+	if turns[1] == g.dev.ID {
+		t.Fatalf("developer spoke twice in a row: %v", turns)
+	}
+	g.host.mu.Lock()
+	calls := g.host.smallCalls
+	g.host.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("triage called %d times for a human-led wake", calls)
+	}
+}
+
+func TestRoomPassWakesNobodyAndLapStops(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.human("Ideas for the launch?")
+	_ = g.orch.OnUserMessage(g.ctx, g.room.ThreadID, "Ideas for the launch?")
+	turns := g.waitTurns(t, 1) // Alma
+	// Alma passes: hidden, and nobody new is woken; the queue moves on.
+	g.host.say("p1", turns[0], "alma", "(no output)")
+	g.complete("p1")
+	turns = g.waitTurns(t, 2)
+	g.host.mu.Lock()
+	if g.host.hidden["p1"] != "pass" {
+		t.Fatalf("pass not hidden: %v", g.host.hidden)
+	}
+	g.host.mu.Unlock()
+
+	// Designer speaks, then developer, then the room is at one lap: Alma
+	// (woken by both) may answer only if triage says so; a further bot
+	// message would exceed the lap and nobody wakes.
+	g.host.say("d1", turns[1], g.des.Slug, "A teaser video and a waitlist.")
+	g.complete("d1")
+	turns = g.waitTurns(t, 3)
+	g.host.say("v1", turns[2], g.dev.Slug, "I can ship the waitlist page today.")
+	g.host.mu.Lock()
+	g.host.smallReply = `{"actionable": true, "reason": "open question", "promptNote": "say who owns the video"}`
+	g.host.mu.Unlock()
+	g.complete("v1")
+	turns = g.waitTurns(t, 4)
+	if turns[3] != DefaultBotID {
+		t.Fatalf("turns = %v, want Alma woken by triage", turns)
+	}
+	g.host.mu.Lock()
+	eph := g.host.startedTurns[3].EphemeralContext
+	g.host.mu.Unlock()
+	if !strings.Contains(eph, "say who owns the video") {
+		t.Fatalf("triage note missing from prompt:\n%s", eph)
+	}
+	// Alma's message is the 3rd bot message since the human, with 3 bots
+	// talking: one lap. Triage turns down the acknowledgements…
+	g.host.mu.Lock()
+	g.host.smallReply = `{"actionable": false, "reason": "nothing open"}`
+	g.host.mu.Unlock()
+	g.host.say("a2", DefaultBotID, "alma", "I'll take the video.")
+	g.complete("a2")
+	time.Sleep(80 * time.Millisecond)
+	if n := len(g.started()); n != 4 {
+		t.Fatalf("triage 'no' still woke a bot: %v", g.started())
+	}
+	// …and a 4th bot message is a second lap: nobody wakes, whatever triage says.
+	g.host.mu.Lock()
+	g.host.smallReply = `{"actionable": true}`
+	g.host.mu.Unlock()
+	_, _ = g.orch.OnBotPost(g.ctx, g.room.ThreadID, g.des.ID, "Great, thanks all! @alma", nil)
+	time.Sleep(80 * time.Millisecond)
+	if n := len(g.started()); n != 4 {
+		t.Fatalf("started %d turns past the lap: %v", n, g.started())
+	}
+}
+
+func TestRoomGateRules(t *testing.T) {
+	g := newGroupFixture(t)
+	alma, _ := g.orch.Registry.GetBot(g.ctx, DefaultBotID)
+	gate := func(log []RoomLine) (bool, string) {
+		return g.orch.roomGate(g.ctx, g.host, g.room, alma, log, "")
+	}
+	human := RoomLine{ID: "h", Kind: "human", Text: "hi team"}
+	desLine := func(id, text string) RoomLine {
+		return RoomLine{ID: id, Kind: "bot", BotID: g.des.ID, Slug: g.des.Slug, Name: g.des.Name, Text: text}
+	}
+	mine := RoomLine{ID: "a", Kind: "bot", BotID: DefaultBotID, Slug: "alma", Text: "hello"}
+
+	if ok, _ := gate([]RoomLine{human, mine}); ok {
+		t.Fatal("woke with nothing unread")
+	}
+	if ok, _ := gate([]RoomLine{mine, {ID: "s", Kind: "system", Text: "paused"}}); ok {
+		t.Fatal("woke for a system notice")
+	}
+	if ok, _ := gate([]RoomLine{mine, human}); !ok {
+		t.Fatal("did not wake for the human")
+	}
+	// Bot-only news with no triage verdict fails closed.
+	if ok, _ := gate([]RoomLine{human, mine, desLine("d", "Looks good to me.")}); ok {
+		t.Fatal("bot-only wake without a verdict should stay quiet")
+	}
+	// Named by a peer: wakes without asking the model.
+	g.host.mu.Lock()
+	before := g.host.smallCalls
+	g.host.mu.Unlock()
+	if ok, note := gate([]RoomLine{human, mine, desLine("d", "@alma can you check the copy?")}); !ok || note == "" {
+		t.Fatalf("mention did not wake (note %q)", note)
+	}
+	g.host.mu.Lock()
+	if g.host.smallCalls != before {
+		t.Fatal("mention should not need triage")
+	}
+	g.host.smallReply = `{"actionable": true}`
+	g.host.mu.Unlock()
+	// A lap (more bot messages than bots since the human) silences even a mention.
+	lap := []RoomLine{human, mine, desLine("d1", "one"), desLine("d2", "two"), desLine("d3", "@alma three")}
+	if ok, _ := gate(lap); ok {
+		t.Fatal("woke past a lap")
+	}
+	// Hard cap holds even with goal work in flight.
+	var long []RoomLine
+	long = append(long, human, mine)
+	for i := 0; i < roomHardLoopCap; i++ {
+		long = append(long, desLine("l"+string(rune('a'+i)), "step"))
+	}
+	if ok, _ := gate(long); ok {
+		t.Fatal("woke past the hard cap")
+	}
+}
+
+func TestRoomHoldsOvertakenReplyAndDropsRepeats(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.human("Draft a tagline.")
+	_ = g.orch.OnUserMessage(g.ctx, g.room.ThreadID, "Draft a tagline.")
+	g.waitTurns(t, 1) // Alma writing
+
+	// While Alma writes, the designer posts. Alma's reply is held and Alma
+	// reads the room again before speaking.
+	_, _ = g.orch.OnBotPost(g.ctx, g.room.ThreadID, g.des.ID, "Tagline: Ship calm software.", nil)
+	g.host.say("r1", DefaultBotID, "alma", "Tagline: Ship calm software!")
+	g.complete("r1")
+	turns := g.waitTurns(t, 2)
+	if turns[1] != DefaultBotID {
+		t.Fatalf("turns = %v, want Alma again after the hold", turns)
+	}
+	g.host.mu.Lock()
+	if g.host.hidden["r1"] != "held" {
+		t.Fatalf("overtaken reply not held: %v", g.host.hidden)
+	}
+	g.host.mu.Unlock()
+
+	// Second draft only restates the designer: dropped as a repeat.
+	g.host.say("r2", DefaultBotID, "alma", "Tagline: ship calm software")
+	g.complete("r2")
+	waitForCondition(t, time.Second, func() bool {
+		g.host.mu.Lock()
+		defer g.host.mu.Unlock()
+		return g.host.hidden["r2"] != ""
+	})
+	g.host.mu.Lock()
+	if r := g.host.hidden["r2"]; r == "held" || r == "pass" {
+		t.Fatalf("repeat hidden as %q, want the id it repeats", r)
+	}
+	g.host.mu.Unlock()
+}
+
+func TestRoomHumanPreemptsSpeakingBot(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.human("Plan the launch.")
+	_ = g.orch.OnUserMessage(g.ctx, g.room.ThreadID, "Plan the launch.")
+	g.waitTurns(t, 1)
+	g.host.mu.Lock()
+	g.host.generating = true
+	g.host.mu.Unlock()
+
+	g.host.human("Wait — @" + g.des.Slug + " first.")
+	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, "Wait — @"+g.des.Slug+" first."); err != nil {
+		t.Fatal(err)
+	}
+	g.host.mu.Lock()
+	stops := g.host.stops
+	g.host.mu.Unlock()
+	if stops != 1 {
+		t.Fatalf("stops = %d, want the speaking bot stopped", stops)
+	}
+	if n := len(g.started()); n != 1 {
+		t.Fatalf("a turn started before the stop landed: %v", g.started())
+	}
+	frame, _ := json.Marshal(map[string]any{"type": "generation_stopped", "data": map[string]any{"threadId": g.room.ThreadID}})
+	g.orch.ObserveThreadEvent(frame)
+	turns := g.waitTurns(t, 2)
+	if turns[1] != g.des.ID {
+		t.Fatalf("turns = %v, want the named designer after the preempt", turns)
+	}
+	if q := g.queue(); len(q) != 2 {
+		t.Fatalf("queue = %v, the stop must not drop the room's wake", q)
+	}
+}
+
+type noModelHost struct {
+	*fakeHost
+	broadcasts []string
+}
+
+func (h *noModelHost) ThreadModel(context.Context, string) string { return "" }
+func (h *noModelHost) DefaultModel(context.Context) string        { return "" }
+func (h *noModelHost) Broadcast(_ context.Context, typ string, _ any) {
+	h.mu.Lock()
+	h.broadcasts = append(h.broadcasts, typ)
+	h.mu.Unlock()
+}
+
+func TestRoomWithoutModelReportsError(t *testing.T) {
+	g := newGroupFixture(t)
+	h := &noModelHost{fakeHost: g.host}
+	g.orch.Attach(h)
+	g.host.human("Hello")
+	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, "Hello"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(g.started()); n != 0 {
+		t.Fatalf("started %d turns without a model", n)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !containsStr(h.broadcasts, "thread_generating") || !containsStr(h.broadcasts, "generation_error") {
+		t.Fatalf("broadcasts = %v, want thread_generating and generation_error", h.broadcasts)
+	}
+}

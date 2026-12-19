@@ -1257,8 +1257,8 @@ Usage:
   alma bot groups [slug]               List group chat memberships
 
   alma room list                       List collaborative multi-bot rooms
-  alma room create <title> [--bots a,b] [--mode lead|roundtable|manual] [--lead slug] [--budget usd] [--max-turns n]
-  alma room status [roomId]            Show room members, mode, floor state, and active goal
+  alma room create [title] --bots a,b [--budget usd]   A group chat with these bots (no title: named after them)
+  alma room status [roomId]            Show room members, spend, and active goal
   alma room members <add|remove> [roomId] <slug> [--role lead|member|reviewer]
   alma room pause [roomId] [reason]    Pause autonomous bot turns
   alma room resume [roomId] [--next slug]
@@ -9707,34 +9707,33 @@ Without --squad: the squad for this folder, or the only one.`;
             for (const r of rooms) {
                 const members = r.members.map(m => `@${m.slug}`).join(', ');
                 const goalStr = r.goal ? `  goal:${r.goal.status}(${r.goal.tasks.filter(t => t.status === 'done').length}/${r.goal.tasks.length})` : '';
-                console.log(`${r.threadId}  ${r.title}  [${r.mode}${r.paused ? ', paused' : ''}]  ${members}${goalStr}`);
+                console.log(`${r.threadId}  ${r.title}${r.paused ? '  [paused]' : ''}  ${members}${goalStr}`);
             }
             return;
         }
         if (sub === 'create') {
             const botsRaw = flag('--bots');
-            const mode = flag('--mode') || 'lead';
+            // Rooms are group chats: every bot sees every message and decides
+            // for itself whether to speak, so there is no mode or turn cap.
+            // --mode / --max-turns from older scripts are accepted and ignored.
             const leadBotId = flag('--lead');
             const reviewersRaw = flag('--reviewers');
             const description = flag('--description');
-            const maxTurnsRaw = flag('--max-turns');
             const budgetRaw = flag('--budget');
             const title = rest.join(' ').trim();
-            if (!title) {
-                console.error('Usage: alma room create <title> [--bots a,b] [--mode lead|roundtable|manual] [--lead slug]');
+            if (!title && !botsRaw) {
+                console.error('Usage: alma room create [title] --bots a,b [--budget usd]');
                 process.exit(1);
             }
             const r = await api('POST', '/api/rooms', {
                 title,
                 description,
-                mode,
                 memberBotIds: botsRaw ? botsRaw.split(',').map(s => s.trim()).filter(Boolean) : undefined,
                 leadBotId,
                 reviewerBotIds: reviewersRaw ? reviewersRaw.split(',').map(s => s.trim()).filter(Boolean) : undefined,
-                ...(maxTurnsRaw !== undefined ? { maxConsecutiveTurns: Number(maxTurnsRaw) } : {}),
                 ...(budgetRaw !== undefined ? { budgetUsd: Number(budgetRaw) } : {}),
             });
-            console.log(`Created room "${r.title}" (${r.threadId}) [${r.mode}] with ${r.members.map(m => `@${m.slug}`).join(', ')}`);
+            console.log(`Created room "${r.title}" (${r.threadId}) with ${r.members.map(m => `@${m.slug}`).join(', ')}`);
             return;
         }
         if (sub === 'status') {
@@ -9748,8 +9747,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.log(JSON.stringify(r, null, 2));
                 return;
             }
-            console.log(`Room: ${r.title} (${r.threadId})  mode=${r.mode}  paused=${r.paused}${r.pauseReason ? ` (${r.pauseReason})` : ''}`);
-            console.log(`Turns: ${r.runtime.consecutiveBotTurns}/${r.maxConsecutiveTurns}  Spent: $${Number(r.spentUsd || 0).toFixed(3)}${r.budgetUsd != null ? ` / $${Number(r.budgetUsd).toFixed(2)}` : ''}`);
+            console.log(`Room: ${r.title} (${r.threadId})  paused=${r.paused}${r.pauseReason ? ` (${r.pauseReason})` : ''}`);
+            console.log(`Spent: $${Number(r.spentUsd || 0).toFixed(3)}${r.budgetUsd != null ? ` / $${Number(r.budgetUsd).toFixed(2)}` : ''}`);
             console.log(`Members: ${r.members.map(m => `@${m.slug}(${m.role})`).join(', ')}`);
             if (r.goal) {
                 console.log(`\nGoal [${r.goal.status}]: ${r.goal.title}`);

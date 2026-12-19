@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strconv"
 	"strings"
 	"time"
 
@@ -14,33 +13,30 @@ import (
 
 // botsNewRoom is the sidebar's "New room" popover: bots pulled into a room
 // from the Bots group (its header's +, Rooms' +, or a bot's "New room with
-// @slug"), without a trip to Settings → Bots, whose form stays as it is.
+// @slug"). A room is a group chat, as in any messenger: a name, which may
+// be left blank, and who is in it; the user is always in it. How the bots
+// take turns is not asked: each reads the room and speaks when it has
+// something to add.
 type botsNewRoom struct {
 	open bool
 	// anchor is the header it drops from: "bots" or "rooms".
 	anchor string
 	pres   presence
 
-	title    string
-	members  []string // bot ids, in the order picked
-	mode     string   // lead | roundtable | manual
-	more     bool     // Max turns and Budget shown
-	maxTurns string
-	budget   string
+	title   string
+	members []string // bot ids, in the order picked
 
-	// refocus: a pick or a mode was clicked; the name field takes the
-	// keys back, so Enter creates the room rather than pressing the
-	// button clicked last.
+	// refocus: a bot was picked; the name field takes the keys back, so
+	// Enter creates the room rather than pressing the row clicked last.
 	refocus bool
 
 	busy bool
 	err  string
 }
 
-// botsNewRoomMin is how many bots a room needs before it can be created.
-const botsNewRoomMin = 2
-
-var botsNewRoomModes = []string{"lead", "roundtable", "manual"}
+// botsNewRoomMin is how many bots a room needs before it can be created:
+// one is a group of two, with the user.
+const botsNewRoomMin = 1
 
 // botsNewRoomOpen opens the popover under header anchor ("bots" or
 // "rooms"), a fresh form, with bot preselect picked if it is one.
@@ -49,7 +45,7 @@ func (a *App) botsNewRoomOpen(anchor, preselect string) {
 		anchor = "bots"
 	}
 	nr := &a.bots.newRoom
-	*nr = botsNewRoom{pres: nr.pres, open: true, anchor: anchor, mode: "lead", maxTurns: "8"}
+	*nr = botsNewRoom{pres: nr.pres, open: true, anchor: anchor}
 	if preselect != "" && a.botsNewRoomBot(preselect) != nil {
 		nr.members = []string{preselect}
 	}
@@ -98,14 +94,45 @@ func (a *App) botsNewRoomToggle(id string) {
 	nr.members = append(nr.members, id)
 }
 
-// botsNewRoomAutoTitle is the title a room left unnamed takes: its
-// members' names, "Designer + Product Manager".
+// botsNewRoomAutoTitle is the title a room left unnamed takes, shown as
+// the name field's placeholder: "Designer", "Designer & Writer",
+// "Designer, Writer & Coder", "Designer, Writer & 2 more".
 func botsNewRoomAutoTitle(names []string) string {
-	return strings.Join(names, " + ")
+	T := i18n.T
+	switch n := len(names); {
+	case n == 0:
+		return ""
+	case n == 1:
+		return names[0]
+	case n == 2:
+		return T("bots.newRoom.autoTwo", "{{a}} & {{b}}", "a", names[0], "b", names[1])
+	case n == 3:
+		return T("bots.newRoom.autoThree", "{{a}}, {{b}} & {{c}}", "a", names[0], "b", names[1], "c", names[2])
+	default:
+		return T("bots.newRoom.autoMore", "{{a}}, {{b}} & {{n}} more", "a", names[0], "b", names[1], "n", n-2)
+	}
+}
+
+// botsNewRoomPlaceholder is the name field's placeholder: the name the
+// room takes if the field is left blank, or "Room name" before any pick.
+func (a *App) botsNewRoomPlaceholder() string {
+	if t := botsNewRoomAutoTitle(a.botsNewRoomNames()); t != "" {
+		return t
+	}
+	return i18n.T("bots.newRoom.namePlaceholder", "Room name")
+}
+
+// botsNewRoomNames is the picked bots' names, in the order picked.
+func (a *App) botsNewRoomNames() []string {
+	var names []string
+	for _, b := range a.botsNewRoomPicked() {
+		names = append(names, b.Name)
+	}
+	return names
 }
 
 // botsNewRoomBody is the POST /api/rooms body the form makes, and whether
-// it can be created: two bots at least.
+// it can be created: one bot at least.
 func (a *App) botsNewRoomBody() (map[string]any, bool) {
 	nr := &a.bots.newRoom
 	picked := a.botsNewRoomPicked()
@@ -121,22 +148,10 @@ func (a *App) botsNewRoomBody() (map[string]any, bool) {
 	if title == "" {
 		title = botsNewRoomAutoTitle(names)
 	}
-	mode := nr.mode
-	if mode == "" {
-		mode = "lead"
-	}
-	body := map[string]any{
+	return map[string]any{
 		"title":        title,
-		"mode":         mode,
 		"memberBotIds": ids,
-	}
-	if n, err := strconv.Atoi(strings.TrimSpace(nr.maxTurns)); err == nil && n > 0 {
-		body["maxConsecutiveTurns"] = n
-	}
-	if v, err := strconv.ParseFloat(strings.TrimSpace(nr.budget), 64); err == nil && v >= 0 {
-		body["budgetUsd"] = v
-	}
-	return body, true
+	}, true
 }
 
 // botsNewRoomCreate creates the room and opens its conversation, as
@@ -222,8 +237,8 @@ func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Elem
 		return
 	}
 	T := i18n.T
-	picked := a.botsNewRoomPicked()
 	_, valid := a.botsNewRoomBody()
+	placeholder := a.botsNewRoomPlaceholder()
 	submit := func() {
 		if valid {
 			a.botsNewRoomCreate()
@@ -238,40 +253,14 @@ func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Elem
 			ui.Column(c).FillWidth().Padding(12, 12, 10, 12).Gap(10).Children(func() {
 				ui.Text(c, T("bots.newRoom.title", "New room")).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground)
 
-				in := artGInputSz(c.Key("nr-name"), p, &nr.title, T("bots.newRoom.namePlaceholder", "Room name (e.g. Launch Squad)"), 30, textSm, lhSm).
+				in := artGInputSz(c.Key("nr-name"), p, &nr.title, placeholder, 30, textSm, lhSm).
 					FillWidth().OnSubmit(submit)
 				if open && (nr.pres.entering || nr.refocus) {
 					in.Focus()
 					nr.refocus = false
 				}
 
-				if len(picked) > 0 {
-					ui.Row(c.Key("nr-chips")).FillWidth().Wrap().Gap(4).Children(func() {
-						for _, b := range picked {
-							a.botsNewRoomChip(c, p, b)
-						}
-					})
-				}
-
 				a.botsNewRoomList(c, p)
-
-				labels := make([]string, len(botsNewRoomModes))
-				tips := make([]string, len(botsNewRoomModes))
-				on := 0
-				for i, m := range botsNewRoomModes {
-					labels[i], tips[i] = botRoomModeShortLabel(m), botRoomModeLabel(m)
-					if m == nr.mode {
-						on = i
-					}
-				}
-				ui.Row(c).FillWidth().Children(func() {
-					if i := hdcSegments(c, p, "nr-mode", T("bots.newRoom.mode", "Mode"), labels, tips, on, false); i >= 0 {
-						nr.mode = botsNewRoomModes[i]
-						nr.refocus = true
-					}
-				})
-
-				a.botsNewRoomMore(c, p, submit)
 
 				if nr.err != "" {
 					ui.Text(c, nr.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxLines(3)
@@ -282,9 +271,6 @@ func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Elem
 						a.botsNewRoomClose()
 					}
 					label := T("bots.newRoom.create", "Create room")
-					if n := len(picked); n > 0 {
-						label = T("bots.newRoom.createCount", "Create room ({{count}})", "count", n)
-					}
 					if d6SmButton(c.Key("nr-create"), p, btnPrimary, label, !valid || nr.busy).Clicked() {
 						submit()
 					}
@@ -300,26 +286,6 @@ func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Elem
 			}
 		}
 	})
-}
-
-// botsNewRoomChip is a picked bot: its face and name, × to drop it.
-func (a *App) botsNewRoomChip(c *ui.Context, p *theme.Palette, b *api.BotProfile) {
-	id := b.ID
-	label := i18n.T("bots.newRoom.remove", "Remove {{name}}", "name", b.Name)
-	ch := ui.ButtonBase(c.Key("nr-chip-" + id)).Height(22).PaddingStart(3).PaddingEnd(5).Gap(4).AlignItems(ui.Center).Radius(11).
-		Background(p.Foreground.Alpha(.06)).Label(label)
-	if ch.Hovered() {
-		ch.Background(p.Foreground.Alpha(.1))
-	}
-	ch.Transition(colorFade(hoverDuration))
-	ch.Children(func() {
-		botAvatar(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 16, false)
-		ui.Text(c, b.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").MaxWidth(110)
-		ui.Icon(c, luX).Size(9, 9).TextColor(p.MutedForeground)
-	})
-	if ch.Clicked() {
-		a.botsNewRoomToggle(id)
-	}
 }
 
 // botsNewRoomList is every enabled bot, a check on the picked ones.
@@ -363,45 +329,6 @@ func (a *App) botsNewRoomList(c *ui.Context, p *theme.Palette) {
 					a.botsNewRoomToggle(id)
 				}
 			}
-		})
-	})
-}
-
-// botsNewRoomMore is More, folded: Max turns and Budget, set seldom.
-func (a *App) botsNewRoomMore(c *ui.Context, p *theme.Palette, submit func()) {
-	nr := &a.bots.newRoom
-	T := i18n.T
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		label := T("bots.newRoom.more", "More")
-		b := ui.ButtonBase(c.Key("nr-more")).AlignSelf(ui.Start).Gap(3).AlignItems(ui.Center).Label(label).Expanded(nr.more)
-		fg := p.MutedForeground
-		if b.Hovered() {
-			fg = p.Foreground
-		}
-		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-		b.Children(func() {
-			icon := luChevronRight
-			if nr.more {
-				icon = luChevronDown
-			}
-			ui.Icon(c, icon).Size(10, 10).TextColor(fg)
-			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
-		})
-		if b.Clicked() {
-			nr.more = !nr.more
-		}
-		if !nr.more {
-			return
-		}
-		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, T("bots.newRoom.maxTurns", "Max turns")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				artGInputSz(c.Key("nr-turns"), p, &nr.maxTurns, "8", 26, textXs, lhXs).Width(52).OnSubmit(submit)
-			})
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, T("bots.newRoom.budget", "Budget $")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				artGInputSz(c.Key("nr-budget"), p, &nr.budget, T("bots.newRoom.optional", "Optional"), 26, textXs, lhXs).Width(76).OnSubmit(submit)
-			})
 		})
 	})
 }

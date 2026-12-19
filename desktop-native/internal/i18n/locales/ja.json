@@ -4000,16 +4000,6 @@
             "externalGroupIdPlaceholder": "外部グループチャット ID",
             "groupLabelPlaceholder": "ラベル（任意）",
             "joinGroup": "グループに参加",
-            "roomMode": {
-                "lead": "リード主導",
-                "roundtable": "ラウンドテーブル",
-                "manual": "手動（@メンションのみ）"
-            },
-            "roomModeShort": {
-                "lead": "リード",
-                "roundtable": "ラウンドテーブル",
-                "manual": "手動"
-            },
             "roomsHeading": "コラボボットルーム",
             "roomsIntro": "複数のボットが目標を計画し、議論しながら並列でタスクを進める共有ルームです。",
             "paused": "一時停止中",
@@ -4018,7 +4008,6 @@
             "noRooms": "ボットルームはまだありません。",
             "newRoom": "新しいボットルーム",
             "roomTitlePlaceholder": "ルーム名（例：ローンチチーム）",
-            "maxTurns": "最大ターン数：",
             "budget": "予算 ($)：",
             "none": "なし",
             "members": "メンバー：",
@@ -7936,8 +7925,6 @@
             "roleReviewer": "監査",
             "addMember": "+ メンバー",
             "done": "完了",
-            "mode": "モード：{{mode}}",
-            "turns": "{{used}}/{{max}} ターン",
             "resume": "再開",
             "pause": "一時停止",
             "pausedByUser": "ユーザーにより一時停止",
@@ -7971,15 +7958,11 @@
         },
         "newRoom": {
             "title": "新しいルーム",
-            "namePlaceholder": "ルーム名（例：ローンチチーム）",
-            "mode": "モード",
-            "more": "詳細",
-            "maxTurns": "最大ターン数",
-            "budget": "予算 $",
-            "optional": "任意",
-            "create": "ルームを作成",
-            "createCount": "ルームを作成（{{count}}）",
-            "remove": "{{name}} を外す"
+            "namePlaceholder": "ルーム名",
+            "autoTwo": "{{a}} と {{b}}",
+            "autoThree": "{{a}}、{{b}}、{{c}}",
+            "autoMore": "{{a}}、{{b}} ほか {{n}} 名",
+            "create": "ルームを作成"
         }
     }
 }

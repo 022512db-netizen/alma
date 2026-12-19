@@ -212,7 +212,6 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
     var showMembers by remember { mutableStateOf(false) }
     var showGoalEditor by remember { mutableStateOf(false) }
     var showTaskEditor by remember { mutableStateOf(false) }
-    var showModeMenu by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -280,32 +279,6 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                 }
             }
 
-            Box {
-                PillButton(
-                    label = room.modeLabel,
-                    symbol = "chevron.down",
-                    tint = Theme.Text.secondary,
-                    enabled = !busy,
-                    onClick = { showModeMenu = true },
-                )
-                IosMenu(
-                    expanded = showModeMenu,
-                    onDismiss = { showModeMenu = false },
-                    alignment = Alignment.TopEnd,
-                    items = listOf(
-                        MenuItem("Lead-led", checked = room.mode == "lead") {
-                            runAction { app.api?.updateRoom(room.threadId, JsonValue.of("mode" to "lead")) }
-                        },
-                        MenuItem("Roundtable", checked = room.mode == "roundtable") {
-                            runAction { app.api?.updateRoom(room.threadId, JsonValue.of("mode" to "roundtable")) }
-                        },
-                        MenuItem("Manual (@mention)", checked = room.mode == "manual") {
-                            runAction { app.api?.updateRoom(room.threadId, JsonValue.of("mode" to "manual")) }
-                        },
-                    ),
-                )
-            }
-
             Box(
                 Modifier
                     .size(28.dp)
@@ -338,7 +311,8 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
             }
         }
 
-        // Turn counter / budget / pause reason + Goal toggle row
+        // Budget / pause reason + Goal toggle row. A room is a group chat:
+        // the bots decide among themselves who speaks, so no turn count.
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -372,7 +346,6 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
 
             val metaParts = buildList {
                 if (room.paused) add(L10n.tr("Paused"))
-                add("${room.consecutiveBotTurns}/${room.maxConsecutiveTurns}t")
                 if (room.budgetUsd != null) {
                     add("${PersonalMoney.format(room.spentUsd)}/${PersonalMoney.format(room.budgetUsd)}")
                 }
@@ -1023,7 +996,7 @@ private fun BotsDirectoryRoot(
                                     T(room.title, IosFont.body.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
                                     val slugs = room.members.joinToString(", ") { "@${it.slug}" }
                                     T(
-                                        "${L10n.tr(room.modeLabel)} · $slugs${if (room.paused) " · ${L10n.tr("Paused")}" else ""}",
+                                        "$slugs${if (room.paused) " · ${L10n.tr("Paused")}" else ""}",
                                         IosFont.caption,
                                         Sys.secondaryLabel,
                                         maxLines = 1,
@@ -1659,12 +1632,13 @@ private fun CreateBotPage(app: AppModel, onBack: () -> Unit) {
 @Composable
 private fun CreateRoomPage(app: AppModel, onBack: () -> Unit, onCreated: (String) -> Unit) {
     val scope = rememberCoroutineScope()
+    // A room is a group chat, as in any messenger: a name, which may be
+    // left blank, and who is in it; you are always in it.
     var title by remember { mutableStateOf("") }
-    var mode by remember { mutableStateOf("lead") }
-    var maxTurns by remember { mutableStateOf("8") }
-    var budget by remember { mutableStateOf("") }
     val enabledBots = remember(app.bots.bots) { app.bots.bots.filter { it.enabled } }
-    var selectedIds by remember(enabledBots) { mutableStateOf(enabledBots.take(2).map { it.id }.toSet()) }
+    var picked by remember { mutableStateOf(listOf<String>()) } // bot ids, in the order picked
+    val pickedIds = picked.filter { id -> enabledBots.any { it.id == id } }
+    val autoTitle = (botGroupRoomTitle(pickedIds.mapNotNull { id -> enabledBots.firstOrNull { it.id == id }?.name }))
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -1676,27 +1650,16 @@ private fun CreateRoomPage(app: AppModel, onBack: () -> Unit, onCreated: (String
             error?.let {
                 T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
             }
-            IosSection(header = "Room") {
-                FormInputField("Room title", title, { title = it }, placeholder = "e.g. Launch Squad")
-                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    SegmentedPicker(
-                        listOf("lead", "roundtable", "manual"),
-                        mode,
-                        { when (it) { "roundtable" -> "Roundtable"; "manual" -> "Manual"; else -> "Lead-led" } },
-                        { mode = it },
-                    )
-                }
-                ListSeparator(Modifier.padding(horizontal = 16.dp))
-                FormInputField("Max consecutive bot turns", maxTurns, { maxTurns = it }, placeholder = "8")
-                FormInputField("Budget USD (optional)", budget, { budget = it }, placeholder = "5.0", separator = false)
+            IosSection {
+                FormInputField("Name", title, { title = it }, placeholder = autoTitle.ifEmpty { "Room name" }, separator = false)
             }
             IosSection(header = "Members") {
                 enabledBots.forEachIndexed { idx, bot ->
-                    val selected = bot.id in selectedIds
+                    val selected = bot.id in picked
                     IosRow(
                         separator = idx < enabledBots.lastIndex,
                         onClick = {
-                            selectedIds = if (selected) selectedIds - bot.id else selectedIds + bot.id
+                            picked = if (selected) picked - bot.id else picked + bot.id
                         },
                     ) {
                         BotAvatarCircle(avatar = bot.avatar, colorHex = bot.color, size = 28.dp, seed = bot.slug)
@@ -1716,21 +1679,14 @@ private fun CreateRoomPage(app: AppModel, onBack: () -> Unit, onCreated: (String
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
             leading = { NavCircleButton("chevron.left", "Back") { onBack() } },
             trailing = {
-                NavTextButton("Create", prominent = true, enabled = !busy && selectedIds.isNotEmpty()) {
+                NavTextButton("Create", prominent = true, enabled = !busy && pickedIds.isNotEmpty()) {
                     val api = app.api ?: return@NavTextButton
                     busy = true
                     error = null
-                    val body = mutableMapOf<String, JsonValue>(
-                        "title" to JsonValue.Str(title.trim().ifEmpty { "Bot Room" }),
-                        "mode" to JsonValue.Str(mode),
-                        "memberBotIds" to JsonValue.Arr(selectedIds.map { JsonValue.Str(it) }),
+                    val body = mapOf<String, JsonValue>(
+                        "title" to JsonValue.Str(title.trim().ifEmpty { autoTitle }),
+                        "memberBotIds" to JsonValue.Arr(pickedIds.map { JsonValue.Str(it) }),
                     )
-                    maxTurns.trim().toIntOrNull()?.takeIf { it > 0 }?.let {
-                        body["maxConsecutiveTurns"] = JsonValue.Num(it.toDouble())
-                    }
-                    budget.trim().toDoubleOrNull()?.takeIf { it >= 0 }?.let {
-                        body["budgetUsd"] = JsonValue.Num(it)
-                    }
                     scope.launch {
                         try {
                             val room = api.createRoom(JsonValue.Obj(body))

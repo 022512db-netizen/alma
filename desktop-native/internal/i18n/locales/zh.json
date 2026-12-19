@@ -4042,16 +4042,6 @@
             "externalGroupIdPlaceholder": "外部群聊 ID",
             "groupLabelPlaceholder": "备注名称（可选）",
             "joinGroup": "加入群聊",
-            "roomMode": {
-                "lead": "主导模式",
-                "roundtable": "圆桌讨论",
-                "manual": "手动（仅 @ 触发）"
-            },
-            "roomModeShort": {
-                "lead": "主导",
-                "roundtable": "圆桌",
-                "manual": "手动"
-            },
             "roomsHeading": "协作房间",
             "roomsIntro": "供多个机器人共同规划目标、讨论方案并并行执行任务的协作房间。",
             "paused": "已暂停",
@@ -4060,7 +4050,6 @@
             "noRooms": "暂无协作房间。",
             "newRoom": "新建协作房间",
             "roomTitlePlaceholder": "房间标题（如：发布小组）",
-            "maxTurns": "最大轮次：",
             "budget": "预算 ($)：",
             "none": "无",
             "members": "成员：",
@@ -7985,8 +7974,6 @@
             "roleReviewer": "审核",
             "addMember": "+ 成员",
             "done": "完成",
-            "mode": "模式：{{mode}}",
-            "turns": "{{used}}/{{max}} 轮",
             "resume": "继续",
             "pause": "暂停",
             "pausedByUser": "已被用户暂停",
@@ -8020,15 +8007,11 @@
         },
         "newRoom": {
             "title": "新建房间",
-            "namePlaceholder": "房间名称（如：发布小组）",
-            "mode": "模式",
-            "more": "更多",
-            "maxTurns": "最大轮次",
-            "budget": "预算 $",
-            "optional": "选填",
-            "create": "创建房间",
-            "createCount": "创建房间（{{count}}）",
-            "remove": "移除 {{name}}"
+            "namePlaceholder": "房间名称",
+            "autoTwo": "{{a}} 和 {{b}}",
+            "autoThree": "{{a}}、{{b}} 和 {{c}}",
+            "autoMore": "{{a}}、{{b}} 和另外 {{n}} 位",
+            "create": "创建房间"
         }
     }
 }

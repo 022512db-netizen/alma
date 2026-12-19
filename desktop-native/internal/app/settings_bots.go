@@ -50,11 +50,9 @@ type botsSettingsState struct {
 	manualGroupName string
 
 	// Create room form
-	roomTitle    string
-	roomMode     string
-	roomMaxTurns string
-	roomBudget   string
-	roomMembers  map[string]bool
+	roomTitle   string
+	roomBudget  string
+	roomMembers map[string]bool
 
 	// "Delete Bot…" confirmation
 	del botDeleteConfirm
@@ -66,12 +64,6 @@ func (st *botsSettingsState) ensureDefaults() {
 	}
 	if st.manualPlatform == "" {
 		st.manualPlatform = "telegram"
-	}
-	if st.roomMode == "" {
-		st.roomMode = "lead"
-	}
-	if st.roomMaxTurns == "" {
-		st.roomMaxTurns = "8"
 	}
 	if st.roomMembers == nil {
 		st.roomMembers = map[string]bool{"alma": true}
@@ -561,11 +553,6 @@ func (a *App) botsGroupSection(c *ui.Context, p *theme.Palette, st *botsSettings
 
 func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsState) {
 	T := i18n.T
-	modeOpts := []selOpt{
-		{value: "lead", label: botRoomModeLabel("lead")},
-		{value: "roundtable", label: botRoomModeLabel("roundtable")},
-		{value: "manual", label: botRoomModeLabel("manual")},
-	}
 	a2Card("settings-bots-rooms", c.Key("bots-rooms"), p, func() {
 		ui.Column(c).Gap(3.25).Children(func() {
 			sH3(c, p, T("settings.bots.roomsHeading", "Collaborative Bot Rooms"), 0)
@@ -587,7 +574,7 @@ func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsSta
 						for _, m := range r.Members {
 							names = append(names, "@"+m.Slug)
 						}
-						sub := fmt.Sprintf("%s · %s", botRoomModeShortLabel(r.Mode), strings.Join(names, ", "))
+						sub := strings.Join(names, ", ")
 						if r.Paused {
 							sub += " · " + T("settings.bots.paused", "Paused")
 						}
@@ -613,13 +600,6 @@ func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsSta
 			d6H3(c, p, T("settings.bots.newRoom", "New Bot Room"))
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 				g3ShellInput(c.Key("nr-title"), p, &st.roomTitle, T("settings.bots.roomTitlePlaceholder", "Room title (e.g. Launch Squad)")).Width(220)
-				ui.Column(c).Width(195).Children(func() {
-					if v, ok := a.sw.sSelect(c, p, "nr-mode", st.roomMode, modeOpts); ok {
-						st.roomMode = v
-					}
-				})
-				ui.Text(c, T("settings.bots.maxTurns", "Max turns:")).FontSize(textXs).TextColor(p.MutedForeground)
-				g3ShellInput(c.Key("nr-turns"), p, &st.roomMaxTurns, "8").Width(48)
 				ui.Text(c, T("settings.bots.budget", "Budget $:")).FontSize(textXs).TextColor(p.MutedForeground)
 				g3ShellInput(c.Key("nr-budget"), p, &st.roomBudget, T("settings.bots.none", "None")).Width(68)
 			})
@@ -865,11 +845,7 @@ func (a *App) botsCreateRoom(st *botsSettingsState) {
 	}
 	body := map[string]any{
 		"title":        strings.TrimSpace(st.roomTitle),
-		"mode":         st.roomMode,
 		"memberBotIds": members,
-	}
-	if n, err := strconv.Atoi(strings.TrimSpace(st.roomMaxTurns)); err == nil && n > 0 {
-		body["maxConsecutiveTurns"] = n
 	}
 	if v, err := strconv.ParseFloat(strings.TrimSpace(st.roomBudget), 64); err == nil && v >= 0 {
 		body["budgetUsd"] = v
@@ -943,32 +919,6 @@ func botPlatformLabel(platform string) string {
 		return i18n.T("settings.bots.platform.team", "Team")
 	default:
 		return platform
-	}
-}
-
-func botRoomModeLabel(mode string) string {
-	switch mode {
-	case "lead":
-		return i18n.T("settings.bots.roomMode.lead", "Lead-led")
-	case "roundtable":
-		return i18n.T("settings.bots.roomMode.roundtable", "Roundtable")
-	case "manual":
-		return i18n.T("settings.bots.roomMode.manual", "Manual (@mention only)")
-	default:
-		return mode
-	}
-}
-
-func botRoomModeShortLabel(mode string) string {
-	switch mode {
-	case "lead":
-		return i18n.T("settings.bots.roomModeShort.lead", "Lead")
-	case "roundtable":
-		return i18n.T("settings.bots.roomModeShort.roundtable", "Roundtable")
-	case "manual":
-		return i18n.T("settings.bots.roomModeShort.manual", "Manual")
-	default:
-		return mode
 	}
 }
 

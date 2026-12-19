@@ -55,6 +55,14 @@ final class BotsTests: XCTestCase {
         XCTAssertEqual(tpl?.slug, "designer")
     }
 
+    func testGroupRoomTitleNamesTheRoomAfterItsBots() {
+        XCTAssertEqual(botGroupRoomTitle([]), "")
+        XCTAssertEqual(botGroupRoomTitle(["Ada"]), "Ada")
+        XCTAssertEqual(botGroupRoomTitle(["Ada", "Bo"]), "Ada & Bo")
+        XCTAssertEqual(botGroupRoomTitle(["Ada", "Bo", "Cy"]), "Ada, Bo & Cy")
+        XCTAssertEqual(botGroupRoomTitle(["Ada", "Bo", "Cy", "Di", "Ed"]), "Ada, Bo & 3 more")
+    }
+
     func testDecodesRoomGoalAndRuntimeTurnCounter() {
         let room = BotRoom(json(#"""
         {
@@ -89,7 +97,7 @@ final class BotsTests: XCTestCase {
         }
         """#))
         XCTAssertEqual(room?.threadId, "th_room_42")
-        XCTAssertEqual(room?.modeLabel, "Roundtable")
+        XCTAssertEqual(room?.mode, "roundtable")
         XCTAssertEqual(room?.consecutiveBotTurns, 4)
         XCTAssertEqual(room?.members.count, 2)
         XCTAssertEqual(room?.activeGoal?.title, "Ship v2")

@@ -127,24 +127,12 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 				}
 			})
 
-			// Mode / Turn Cap / Budget / Pause controls
+			// Budget / Pause controls. A room is a group chat: who speaks
+			// next is up to the bots, so there is no mode or turn count.
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-				modeLabel := T("bots.room.mode", "Mode: {{mode}}", "mode", botRoomModeShortLabel(room.Mode))
-				if d6SmButton(c.Key("rm-mode"), p, btnOutline, modeLabel, false).Clicked() {
-					next := botNextRoomMode(room.Mode)
-					tid := room.ThreadID
-					go func() {
-						if a.client != nil {
-							_, _ = a.client.UpdateRoom(a.ctx, tid, map[string]any{"mode": next})
-							a.update(func() { a.botsRefresh() })
-						}
-					}()
-				}
-				turnInfo := T("bots.room.turns", "{{used}}/{{max}} turns", "used", room.Runtime.ConsecutiveBotTurns, "max", room.MaxConsecutiveTurns)
 				if room.BudgetUsd != nil {
-					turnInfo += fmt.Sprintf(" · %s/%s", d6Money(room.SpentUsd), d6Money(*room.BudgetUsd))
+					ui.Text(c, fmt.Sprintf("%s/%s", d6Money(room.SpentUsd), d6Money(*room.BudgetUsd))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 				}
-				ui.Text(c, turnInfo).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 
 				if room.Paused {
 					if d6SmButton(c.Key("rm-resume"), p, btnPrimary, T("bots.room.resume", "Resume"), false).Clicked() {

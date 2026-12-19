@@ -292,12 +292,18 @@ struct BotRoom: Identifiable, Equatable, Sendable {
         activeGoal = BotGoal(j["goal"] ?? j["activeGoal"])
     }
 
-    var modeLabel: String {
-        switch mode {
-        case "roundtable": "Roundtable"
-        case "manual": "Manual"
-        default: "Lead-led"
-        }
+}
+
+/// The name a room left unnamed takes, from its bots' names in the order
+/// picked: "Ada", "Ada & Bo", "Ada, Bo & Cy", "Ada, Bo & 3 more" — the
+/// desktop's New room and Android name it the same way.
+func botGroupRoomTitle(_ names: [String]) -> String {
+    switch names.count {
+    case 0: return ""
+    case 1: return names[0]
+    case 2: return String(format: String(localized: "%@ & %@"), names[0], names[1])
+    case 3: return String(format: String(localized: "%@, %@ & %@"), names[0], names[1], names[2])
+    default: return String(format: String(localized: "%@, %@ & %lld more"), names[0], names[1], names.count - 2)
     }
 }
 

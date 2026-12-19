@@ -46,7 +46,7 @@ func nrApp(t *testing.T) (*App, *ui.Tester, func(cond func() bool), func() []map
 			mu.Unlock()
 			title, _ := body["title"].(string)
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"threadId": "room-1", "title": title, "mode": body["mode"], "maxConsecutiveTurns": 8,
+				"threadId": "room-1", "title": title, "mode": "group", "maxConsecutiveTurns": 8,
 				"members": []map[string]any{{"botId": "b-designer", "slug": "designer"}, {"botId": "b-pm", "slug": "pm"}},
 			})
 		case r.URL.Path == "/api/bots":
@@ -57,12 +57,12 @@ func nrApp(t *testing.T) (*App, *ui.Tester, func(cond func() bool), func() []map
 			mu.Unlock()
 			rooms := []map[string]any{}
 			if n > 0 {
-				rooms = append(rooms, map[string]any{"threadId": "room-1", "title": "Designer + Product Manager", "mode": "lead", "members": []any{}})
+				rooms = append(rooms, map[string]any{"threadId": "room-1", "title": "Designer & Product Manager", "mode": "group", "members": []any{}})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"rooms": rooms})
 		case r.URL.Path == "/api/threads":
 			now := time.Now().UTC().Format(time.RFC3339)
-			_ = json.NewEncoder(w).Encode([]map[string]any{{"id": "t1", "title": "Hello", "updatedAt": now}, {"id": "room-1", "title": "Designer + Product Manager", "updatedAt": now}})
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"id": "t1", "title": "Hello", "updatedAt": now}, {"id": "room-1", "title": "Designer & Product Manager", "updatedAt": now}})
 		default:
 			w.Write([]byte(`{}`))
 		}
@@ -124,45 +124,45 @@ func nrClickLast(t *testing.T, tt *ui.Tester, s string) {
 	}
 }
 
-// A room needs two bots; left unnamed it is named after them; More's
-// fields go in only when they are numbers.
+// A room is a group chat: one bot is enough (the user is in it too), a
+// blank name is its members' names, and nothing about turns is sent.
 func TestBotsNewRoomBody(t *testing.T) {
 	a := New()
 	a.bots.bots = nrTestBots()
+	a.botsNewRoomOpen("bots", "")
+	if _, ok := a.botsNewRoomBody(); ok {
+		t.Fatal("a room with no bot can be created")
+	}
+	a.botsNewRoomToggle("b-off") // disabled bots don't count
+	if _, ok := a.botsNewRoomBody(); ok {
+		t.Fatal("a disabled bot counted")
+	}
+	a.botsNewRoomToggle("b-off")
 	a.botsNewRoomOpen("bots", "b-designer")
 	if got := a.bots.newRoom.members; len(got) != 1 || got[0] != "b-designer" {
 		t.Fatalf("preselected %v", got)
 	}
-	if _, ok := a.botsNewRoomBody(); ok {
-		t.Fatal("one bot can be created")
-	}
-	a.botsNewRoomToggle("b-off") // disabled bots don't count
-	if _, ok := a.botsNewRoomBody(); ok {
-		t.Fatal("a disabled bot made two")
-	}
-	a.botsNewRoomToggle("b-off")
-	a.botsNewRoomToggle("b-pm")
 	body, ok := a.botsNewRoomBody()
-	if !ok {
-		t.Fatal("two bots can't be created")
+	if !ok || body["title"] != "Designer" {
+		t.Fatalf("one bot: %v %v", ok, body)
 	}
-	if body["title"] != "Designer + Product Manager" || body["mode"] != "lead" || body["maxConsecutiveTurns"] != 8 {
+	a.botsNewRoomToggle("b-pm")
+	body, _ = a.botsNewRoomBody()
+	if body["title"] != "Designer & Product Manager" {
 		t.Fatalf("body %v", body)
 	}
-	if _, ok := body["budgetUsd"]; ok {
-		t.Fatalf("an empty budget went in: %v", body)
+	for _, k := range []string{"mode", "maxConsecutiveTurns", "budgetUsd"} {
+		if _, ok := body[k]; ok {
+			t.Fatalf("%s went in: %v", k, body)
+		}
 	}
 	if ids := body["memberBotIds"].([]string); strings.Join(ids, ",") != "b-designer,b-pm" {
 		t.Fatalf("members %v", ids)
 	}
-	a.bots.newRoom.title, a.bots.newRoom.mode = "  Launch Squad ", "roundtable"
-	a.bots.newRoom.maxTurns, a.bots.newRoom.budget = "x", "2.5"
+	a.bots.newRoom.title = "  Launch Squad "
 	body, _ = a.botsNewRoomBody()
-	if body["title"] != "Launch Squad" || body["mode"] != "roundtable" || body["budgetUsd"] != 2.5 {
+	if body["title"] != "Launch Squad" {
 		t.Fatalf("body %v", body)
-	}
-	if _, ok := body["maxConsecutiveTurns"]; ok {
-		t.Fatalf("a bad max turns went in: %v", body)
 	}
 	a.botsNewRoomToggle("b-designer")
 	if got := a.bots.newRoom.members; len(got) != 1 || got[0] != "b-pm" {
@@ -170,13 +170,33 @@ func TestBotsNewRoomBody(t *testing.T) {
 	}
 	// Rooms' + drops from Bots while there is no Rooms header.
 	a.botsNewRoomOpen("rooms", "")
-	if a.bots.newRoom.anchor != "bots" || len(a.bots.newRoom.members) != 0 || a.bots.newRoom.mode != "lead" {
+	if a.bots.newRoom.anchor != "bots" || len(a.bots.newRoom.members) != 0 || a.bots.newRoom.title != "" {
 		t.Fatalf("reopened %+v", a.bots.newRoom)
 	}
 }
 
-// Bots' + opens New room under its header; two bots picked, Create room
-// makes the room, opens its conversation and lists it under Rooms.
+func TestBotsNewRoomAutoTitle(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	for _, c := range []struct {
+		names []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"Ada"}, "Ada"},
+		{[]string{"Ada", "Bo"}, "Ada & Bo"},
+		{[]string{"Ada", "Bo", "Cy"}, "Ada, Bo & Cy"},
+		{[]string{"Ada", "Bo", "Cy", "Di", "Ed"}, "Ada, Bo & 3 more"},
+	} {
+		if got := botsNewRoomAutoTitle(c.names); got != c.want {
+			t.Errorf("%v: %q, want %q", c.names, got, c.want)
+		}
+	}
+}
+
+// Bots' + opens New room under its header: a name and the bots, nothing
+// else. Picking bots names it; Create room makes the room, opens its conversation and lists it under Rooms.
 func TestSidebarNewRoomCreate(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
@@ -207,30 +227,25 @@ func TestSidebarNewRoomCreate(t *testing.T) {
 	if tt.HasText("Sleeper") {
 		t.Fatal("a disabled bot is offered")
 	}
-	if tt.HasText("Max turns") {
-		t.Fatal("More is open at first")
+	for _, gone := range []string{"Lead", "Roundtable", "Manual", "Max turns", "Budget $"} {
+		if tt.HasText(gone) {
+			t.Fatalf("%q is in New room: %v", gone, tt.Texts())
+		}
 	}
 
-	nrClickLast(t, tt, "Designer")
-	tt.Key(0, ui.KeyEnter) // one bot: Enter does nothing
+	tt.Key(0, ui.KeyEnter) // no bot: Enter does nothing
 	tt.Frame()
 	if len(created()) != 0 {
-		t.Fatal("a one-bot room was created")
+		t.Fatal("a room without bots was created")
 	}
+	nrClickLast(t, tt, "Designer")
 	nrClickLast(t, tt, "Product Manager")
-	if !tt.HasText("Create room (2)") {
-		t.Fatalf("no count on Create: %v", tt.Texts())
-	}
-	nrClickLast(t, tt, "Roundtable")
-	if a.bots.newRoom.mode != "roundtable" {
-		t.Fatalf("mode %q", a.bots.newRoom.mode)
-	}
-	nrClickLast(t, tt, "More")
-	if !tt.HasText("Max turns") || !tt.HasText("Budget $") {
-		t.Fatalf("More shows %v", tt.Texts())
+	tt.Frame()
+	if got := a.botsNewRoomPlaceholder(); got != "Designer & Product Manager" {
+		t.Fatalf("the name field offers %q", got)
 	}
 
-	if err := tt.Click("Create room (2)"); err != nil {
+	if err := tt.Click("Create room"); err != nil {
 		t.Fatal(err)
 	}
 	pump(func() bool { return !a.bots.newRoom.open })
@@ -239,7 +254,7 @@ func TestSidebarNewRoomCreate(t *testing.T) {
 		t.Fatalf("%d rooms created", len(got))
 	}
 	b := got[0]
-	if b["title"] != "Designer + Product Manager" || b["mode"] != "roundtable" || b["maxConsecutiveTurns"] != float64(8) {
+	if b["title"] != "Designer & Product Manager" || b["mode"] != nil || b["maxConsecutiveTurns"] != nil {
 		t.Fatalf("body %v", b)
 	}
 	if a.current != "room-1" {
@@ -248,7 +263,7 @@ func TestSidebarNewRoomCreate(t *testing.T) {
 	if _, ok := tt.Find("Rooms"); !ok {
 		t.Fatalf("no Rooms group: %v", tt.Texts())
 	}
-	if len(tt.FindAll("Designer + Product Manager")) == 0 {
+	if len(tt.FindAll("Designer & Product Manager")) == 0 {
 		t.Fatalf("no room row: %v", tt.Texts())
 	}
 	if dir := os.Getenv("ALMA_SIDEBAR_SHOTS"); dir != "" {
@@ -284,7 +299,7 @@ func TestSidebarNewRoomFromBotMenu(t *testing.T) {
 	if got := a.bots.newRoom.members; !a.bots.newRoom.open || len(got) != 1 || got[0] != "b-designer" {
 		t.Fatalf("popover %+v", a.bots.newRoom)
 	}
-	if !tt.HasText("Create room (1)") {
+	if !tt.HasText("Create room") {
 		t.Fatalf("texts %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -314,8 +329,7 @@ func TestSidebarNewRoomFromBotMenu(t *testing.T) {
 		t.Fatal("closing created a room")
 	}
 
-	// With two bots picked, Enter creates the room, whatever was clicked
-	// last.
+	// Enter creates the room, whatever was clicked last.
 	a.botsNewRoomOpen("bots", "b-designer")
 	for i := 0; i < 20; i++ {
 		tt.Advance(16 * time.Millisecond)
@@ -324,7 +338,7 @@ func TestSidebarNewRoomFromBotMenu(t *testing.T) {
 	nrClickLast(t, tt, "Product Manager")
 	tt.Key(0, ui.KeyEnter)
 	pump(func() bool { return !a.bots.newRoom.open })
-	if got := created(); len(got) != 1 || got[0]["title"] != "Designer + Product Manager" || got[0]["mode"] != "lead" {
+	if got := created(); len(got) != 1 || got[0]["title"] != "Designer & Product Manager" || got[0]["mode"] != nil {
 		t.Fatalf("Enter created %v", got)
 	}
 	if a.current != "room-1" {
@@ -353,7 +367,6 @@ func TestSidebarNewRoomShots(t *testing.T) {
 		a.sbTouch()
 		a.botsNewRoomOpen("bots", "b-designer")
 		a.botsNewRoomToggle("b-pm")
-		a.bots.newRoom.more = true
 		tt := ui.NewTester(a.View, 1100, 720)
 		tt.SetScale(2)
 		tt.SetDark(th == "dark")
@@ -361,7 +374,7 @@ func TestSidebarNewRoomShots(t *testing.T) {
 			tt.Advance(8 * time.Millisecond)
 			tt.Frame()
 		}
-		if !tt.HasText("Create room (2)") {
+		if !tt.HasText("Create room") {
 			t.Fatalf("%s: popover not drawn: %v", th, tt.Texts())
 		}
 		if dir == "" {

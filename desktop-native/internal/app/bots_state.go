@@ -174,14 +174,3 @@ func botAccentColor(hex string, fallback ui.Color) ui.Color {
 	}
 	return fallback
 }
-
-func botNextRoomMode(mode string) string {
-	switch mode {
-	case "lead":
-		return "roundtable"
-	case "roundtable":
-		return "manual"
-	default:
-		return "lead"
-	}
-}

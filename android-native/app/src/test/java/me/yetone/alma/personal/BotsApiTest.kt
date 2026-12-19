@@ -97,7 +97,7 @@ class BotsApiTest {
             ),
         )
         assertNotNull(room)
-        assertEquals("Roundtable", room!!.modeLabel)
+        assertEquals("roundtable", room!!.mode)
         assertEquals(4, room.consecutiveBotTurns)
         assertEquals(2, room.members.size)
         assertEquals("Ship v2", room.activeGoal?.title)
@@ -121,5 +121,16 @@ class BotsApiTest {
             data = json("""{"id":"th_room_1","isGenerating":false}"""),
         )
         assertNull(model.speakingBot("th_room_1"))
+    }
+
+    @Test
+    fun groupRoomTitleNamesTheRoomAfterItsBots() {
+        assertEquals("", botGroupRoomTitle(emptyList(), chinese = false))
+        assertEquals("Ada", botGroupRoomTitle(listOf("Ada"), chinese = false))
+        assertEquals("Ada & Bo", botGroupRoomTitle(listOf("Ada", "Bo"), chinese = false))
+        assertEquals("Ada, Bo & Cy", botGroupRoomTitle(listOf("Ada", "Bo", "Cy"), chinese = false))
+        assertEquals("Ada, Bo & 3 more", botGroupRoomTitle(listOf("Ada", "Bo", "Cy", "Di", "Ed"), chinese = false))
+        assertEquals("Ada 和 Bo", botGroupRoomTitle(listOf("Ada", "Bo"), chinese = true))
+        assertEquals("Ada、Bo 和另外 3 位", botGroupRoomTitle(listOf("Ada", "Bo", "Cy", "Di", "Ed"), chinese = true))
     }
 }

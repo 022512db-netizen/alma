@@ -985,6 +985,72 @@ func (h *serverBotHost) RecentTranscript(ctx context.Context, threadID string, l
 	return strings.Join(lines, "\n")
 }
 
+func (h *serverBotHost) RoomLog(ctx context.Context, threadID string, limit int) []bots.RoomLine {
+	h.s.openDB()
+	db := h.s.DB()
+	if db == nil || limit <= 0 {
+		return nil
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT "id", "message", "metadata" FROM "chat_messages"
+		WHERE "thread_id" = ?
+		ORDER BY rowid DESC LIMIT ?`, threadID, limit)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []bots.RoomLine
+	for rows.Next() {
+		var id string
+		var msgRaw, mdRaw sql.NullString
+		if rows.Scan(&id, &msgRaw, &mdRaw) != nil {
+			continue
+		}
+		mv, err := jsonx.Parse([]byte(msgRaw.String))
+		mo, _ := jsonx.AsObject(mv)
+		if err != nil || mo == nil {
+			continue
+		}
+		text := extractTextParts(mo)
+		if text == "" || personal.IsQuietRunReply(text) {
+			continue
+		}
+		var md *jsonx.Object
+		if mdRaw.Valid && mdRaw.String != "" {
+			if v, err := jsonx.Parse([]byte(mdRaw.String)); err == nil {
+				md, _ = jsonx.AsObject(v)
+			}
+		}
+		if md == nil {
+			md = jsonx.NewObject()
+		}
+		if jsonx.Truthy(md.Val("personalDuplicateOf")) {
+			continue
+		}
+		line := bots.RoomLine{ID: id, Kind: "human", Text: text}
+		if role, _ := mo.Val("role").(string); role == "assistant" {
+			line.Kind = "bot"
+			if src, _ := md.Val("source").(string); src == "room-system" {
+				line.Kind = "system"
+			} else if ba, ok := jsonx.AsObject(md.Val("botAuthor")); ok && ba != nil {
+				line.BotID, _ = ba.Val("botId").(string)
+				line.Name, _ = ba.Val("name").(string)
+				line.Slug, _ = ba.Val("slug").(string)
+			}
+			if line.Kind == "bot" && line.BotID == "" {
+				line.BotID, line.Name, line.Slug = bots.DefaultBotID, "Alma", "alma"
+			}
+		} else if role != "user" {
+			continue
+		}
+		out = append(out, line)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
 func (h *serverBotHost) RepeatOf(ctx context.Context, threadID, messageID string) string {
 	path, ok := h.s.personalActivePath(ctx, threadID)
 	if !ok {
