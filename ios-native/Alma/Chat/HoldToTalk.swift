@@ -562,6 +562,10 @@ struct HoldToTalkPanel: View {
     /// A tap while Polish works: the words as said, now.
     let onSkipPolish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The app's own scheme: read here, outside the `.dark` the panel sets
+    /// for its contents below.
+    @Environment(\.colorScheme) private var appScheme
+    private var look: HoldLook { HoldLook.of(dark: appScheme == .dark) }
 
     static let enter = 0.28
     static let exit = 0.18
@@ -637,9 +641,9 @@ struct HoldToTalkPanel: View {
                 Text(message).foregroundStyle(Theme.Text.destructive)
             } else if words.isEmpty {
                 Text(dictation.state == .starting ? HoldToTalkWords.starting : HoldToTalkWords.listening)
-                    .foregroundStyle(Color.black.opacity(0.45))
+                    .foregroundStyle(look.ink.opacity(0.45))
             } else {
-                Text(words).foregroundStyle(Color.black.opacity(aim.cancels ? 0.4 : 0.88))
+                Text(words).foregroundStyle(look.ink.opacity(aim.cancels ? 0.4 : 0.88))
             }
         }
         .font(.message)
@@ -651,7 +655,7 @@ struct HoldToTalkPanel: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
         .frame(minWidth: 120, alignment: .leading)
-        .background(Color.white.opacity(aim.cancels ? 0.55 : 0.94), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(look.bubble.opacity(aim.cancels ? 0.58 : 1), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .contentTransition(.opacity)
         .animation(.easeOut(duration: 0.15), value: dictation.transcript)
         .allowsHitTesting(false)
@@ -687,17 +691,17 @@ struct HoldToTalkPanel: View {
     private func semicircle(width w: CGFloat, height dome: CGFloat) -> some View {
         ZStack(alignment: .top) {
             Ellipse()
-                .fill(lit ? Color.white.opacity(0.94) : Color.white.opacity(0.14))
+                .fill(lit ? look.dome : look.domeOff)
                 .frame(width: w * 1.3, height: dome * 2)
                 .background { ArcProbe() }
             VStack(spacing: 10) {
                 Text(status)
                     .font(.footnote.weight(.medium))
                     .tracking(0.4)
-                    .foregroundStyle(lit ? Color.black.opacity(0.75) : Color.white.opacity(0.85))
+                    .foregroundStyle(lit ? look.domeInk : Color.white.opacity(0.85))
                     .contentTransition(.opacity)
                 LevelMeter(level: dictation.level, active: dictation.state == .listening && !busy && !aim.cancels,
-                           tint: lit ? Color.black.opacity(0.7) : Color.white.opacity(0.85))
+                           tint: lit ? look.domeInk : Color.white.opacity(0.85))
                     .scaleEffect(1.3)
                     .frame(height: 24)
             }
@@ -723,6 +727,24 @@ struct HoldToTalkPanel: View {
 /// Comes up into place when the panel shows, `delay` after the semicircle
 /// starts; goes at once, all together, when it closes. Reduce Motion: the
 /// fade alone.
+/// The panel's light parts, the semicircle and the words' bubble: white in a
+/// light theme; a raised grey with light words in a dark one, where a white
+/// slab glared out of the dark app (Discord: tangcuyu). Same on Android.
+struct HoldLook: Equatable {
+    let dome: Color
+    let domeOff: Color
+    let domeInk: Color
+    let bubble: Color
+    let ink: Color
+
+    static let light = HoldLook(dome: .white.opacity(0.94), domeOff: .white.opacity(0.14), domeInk: .black.opacity(0.72),
+                                bubble: .white.opacity(0.94), ink: .black)
+    static let dark = HoldLook(dome: Color(red: 0x48 / 255, green: 0x48 / 255, blue: 0x4A / 255), domeOff: .white.opacity(0.08),
+                               domeInk: .white.opacity(0.92),
+                               bubble: Color(red: 0x3A / 255, green: 0x3A / 255, blue: 0x3C / 255), ink: .white)
+    static func of(dark: Bool) -> HoldLook { dark ? .dark : .light }
+}
+
 private struct PanelRise: ViewModifier {
     let shown: Bool
     let delay: Double

@@ -424,9 +424,10 @@ fun HoldToTalkPanel(
             else -> HoldToTalk.Words.release
         }
         val aimEase = tween<Color>(PANEL_EXIT_MS, easing = PanelOut)
-        val domeFill by animateColorAsState(if (lit) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.14f), aimEase, label = "dome")
-        val domeInk by animateColorAsState(if (lit) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.85f), aimEase, label = "dome-ink")
-        val bubbleFill by animateColorAsState(Color.White.copy(alpha = if (aim.cancels) 0.55f else 0.94f), aimEase, label = "bubble")
+        val look = HoldLook.of(me.yetone.alma.design.LocalDark.current)
+        val domeFill by animateColorAsState(if (lit) look.dome else look.domeOff, aimEase, label = "dome")
+        val domeInk by animateColorAsState(if (lit) look.domeInk else Color.White.copy(alpha = 0.85f), aimEase, label = "dome-ink")
+        val bubbleFill by animateColorAsState(look.bubble.copy(alpha = look.bubble.alpha * if (aim.cancels) 0.58f else 1f), aimEase, label = "bubble")
         val buttonsAlpha by animateFloatAsState(if (busy) 0f else 1f, tween(150, easing = PanelOut), label = "hold-buttons")
         val bottomInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
         val topInset = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
@@ -477,12 +478,12 @@ fun HoldToTalkPanel(
                         failed != null -> T(failed.message, IosFont.message, Sys.red, maxLines = 9)
                         words.isEmpty() -> T(
                             if (dictation.state == Dictation.State.Starting) HoldToTalk.Words.starting else HoldToTalk.Words.listening,
-                            IosFont.message, Color.Black.copy(alpha = 0.45f),
+                            IosFont.message, look.ink.copy(alpha = 0.45f),
                         )
                         // The newest words stay in sight: a long run shows its end.
                         else -> T(
                             if (words.length > 600) "…" + words.takeLast(600) else words,
-                            IosFont.message, Color.Black.copy(alpha = if (aim.cancels) 0.4f else 0.88f),
+                            IosFont.message, look.ink.copy(alpha = if (aim.cancels) 0.4f else 0.88f),
                             Modifier.testTag("holdToTalkWords"), maxLines = 9, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -537,6 +538,25 @@ fun HoldToTalkPanel(
                 }
             }
         }
+    }
+}
+
+/**
+ * The panel's light parts, the semicircle and the words' bubble: white in a
+ * light theme; a raised grey with light words in a dark one, where a white
+ * slab glared out of the dark app (Discord: tangcuyu). Same as iOS.
+ */
+internal data class HoldLook(val dome: Color, val domeOff: Color, val domeInk: Color, val bubble: Color, val ink: Color) {
+    companion object {
+        private val light = HoldLook(
+            dome = Color.White.copy(alpha = 0.94f), domeOff = Color.White.copy(alpha = 0.14f), domeInk = Color.Black.copy(alpha = 0.72f),
+            bubble = Color.White.copy(alpha = 0.94f), ink = Color.Black,
+        )
+        private val dark = HoldLook(
+            dome = Color(0xFF48484A), domeOff = Color.White.copy(alpha = 0.08f), domeInk = Color.White.copy(alpha = 0.92f),
+            bubble = Color(0xFF3A3A3C), ink = Color.White,
+        )
+        fun of(dark: Boolean) = if (dark) this.dark else light
     }
 }
 
