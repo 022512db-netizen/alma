@@ -126,6 +126,10 @@ struct ActivitySegment: View {
     @Binding var userOpen: Bool?
     /// The turn's fold-all / open-all button, on its first segment's header.
     var turnFold: TurnFold.Control? = nil
+    /// A bot's message in a room: its thinking stays folded until tapped,
+    /// even while it streams. A relay where each bot thinks in turn laid
+    /// every bot's thinking out one after another (yetone, room "all").
+    var foldedWhileLive: Bool = false
 
     @State private var selected: Part?
     @Environment(WorkspaceModel.self) private var workspace: WorkspaceModel?
@@ -151,7 +155,7 @@ struct ActivitySegment: View {
         // (messages_activity.go): gated on thinking alone, the first tool
         // call laid the whole thinking out until the turn ended (Discord:
         // Freedom, #869).
-        if live || holdOpen, app?.settings.autoCollapseReasoning == true { return false }
+        if live || holdOpen, foldedWhileLive || app?.settings.autoCollapseReasoning == true { return false }
         return live || (holdOpen && holdSettled) || DevFlags.expandAll
     }
 

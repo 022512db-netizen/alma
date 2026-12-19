@@ -708,7 +708,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 	focusLive := false
 	if seg := a.w5ActSeg(key); !turnStreaming {
 		seg.opened = false
-	} else if !seg.opened && truthy(a.settingAt("chat.autoCollapseReasoning")) {
+	} else if !seg.opened && a.msgFoldsWhileLive(m) {
 		held = false
 		focusLive = live && !seg.dismissed && phases[last].kind != "thinking"
 	}

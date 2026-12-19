@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	stdlog "log"
 	"strings"
 	"time"
 	"unicode"
@@ -192,7 +193,9 @@ Output ONLY JSON: {"actionable": true|false, "reason": "<short>", "promptNote": 
 
 // roomGate decides whether a woken bot should take a turn, and returns a note
 // for its prompt. Cheap checks first; the small model only for bot-only news.
-func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoomSummary, bot *BotProfile, log []RoomLine, seenMark string) (bool, string) {
+// turnModel is the model the bot's turn would run on: triage asks it when no
+// tool model gives a verdict.
+func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoomSummary, bot *BotProfile, log []RoomLine, seenMark, turnModel string) (bool, string) {
 	unread := roomUnread(log, bot.ID, seenMark)
 	news := false
 	human := false
@@ -247,10 +250,26 @@ func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoo
 		prompt += "\n\nThe teammates have already gone round once since the owner last spoke. Wake only if the owner set a task in turns and a step of it is still not posted; otherwise do not wake."
 	}
 	tctx, cancel := context.WithTimeout(ctx, roomTriageTimeout)
-	defer cancel()
 	t := parseRoomTriage(host.SmallText(tctx, roomTriageSystem, prompt, ""))
-	if t == nil || !t.Actionable {
+	cancel()
+	via := "tool model"
+	if t == nil && turnModel != "" {
+		// No tool model set up (or no verdict from it): without this, every
+		// bot-only wake failed closed and a relay stopped after its first lap
+		// (yetone, room "all": 别, 逗, then silence). The room already runs on
+		// the turn model, so it judges instead.
+		fctx, fcancel := context.WithTimeout(ctx, 2*roomTriageTimeout)
+		t = parseRoomTriage(host.SmallText(fctx, roomTriageSystem, prompt, turnModel))
+		fcancel()
+		via = turnModel
+	}
+	if t == nil {
 		// Fail closed: a bot-only wake with no verdict stays quiet.
+		stdlog.Printf("[Room] triage %s in %s: no verdict (%s) — stays quiet", bot.Slug, room.ThreadID, via)
+		return false, ""
+	}
+	stdlog.Printf("[Room] triage %s in %s: wake=%v (%s) %s", bot.Slug, room.ThreadID, t.Actionable, via, t.Reason)
+	if !t.Actionable {
 		return false, ""
 	}
 	return true, t.PromptNote

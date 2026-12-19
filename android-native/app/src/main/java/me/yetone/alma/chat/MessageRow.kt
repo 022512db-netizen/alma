@@ -1100,7 +1100,8 @@ fun TurnFold.turns(messages: List<ChatMessage>, generating: Boolean): Map<String
             }
             MessageRole.Assistant -> {
                 if (user == null) return@forEachIndexed
-                val live = generating && i == messages.lastIndex && !m.isPostedWhole
+                // A room bot's thinking stays folded while it streams too (ActivitySegment foldedWhileLive).
+                val live = generating && i == messages.lastIndex && !m.isPostedWhole && BotAuthorMeta.from(m.metadata.raw["botAuthor"]) == null
                 for (g in foldedActivity(groupedParts(m))) {
                     if (g is Group.Activity) segs.add(TurnFold.Segment(key(m.id, g.id), g.ps.any { it.state == "approval-requested" }, g.ps.size, live))
                 }
@@ -1641,6 +1642,7 @@ private fun GroupView(
                 holdOpen = streaming,
                 messageDuration = message.metadata.reasoningDuration,
                 fold = fold?.let { it to TurnFold.key(message.id, group.id) },
+                foldedWhileLive = BotAuthorMeta.from(message.metadata.raw["botAuthor"]) != null,
             )
             ApprovalCards(group.ps)
         }

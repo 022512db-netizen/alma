@@ -172,6 +172,9 @@ private val RAIL_X = 12.dp
  * until the turn ends and the fold lands under a reply already being read.
  * [messageDuration]: the message-level thinking time, for a lone thinking
  * phase whose parts predate the per-part stamps.
+ * [foldedWhileLive]: a bot's message in a room; its thinking stays folded
+ * until tapped, even while it streams. A relay where each bot thinks in turn
+ * laid every bot's thinking out one after another (yetone, room "all").
  */
 @Composable
 fun ActivitySegment(
@@ -181,6 +184,7 @@ fun ActivitySegment(
     messageDuration: Double?,
     fold: Pair<TurnFoldState, String>? = null,
     turnFold: TurnFold.Control? = null,
+    foldedWhileLive: Boolean = false,
 ) {
     val phases = remember(parts) { ActivityPhase.build(parts) }
     // The reader's fold, null until one is made. A turn that keeps it
@@ -199,7 +203,7 @@ fun ActivitySegment(
     // activity folded until it is opened, tools and all, as on desktop
     // (messages_activity.go): gated on thinking alone, the first tool call
     // laid the whole thinking out until the turn ended (Discord: Freedom, #869).
-    val collapseThinking = (live || holdOpen) && LocalApp.current?.settings?.autoCollapseReasoning == true
+    val collapseThinking = (live || holdOpen) && (foldedWhileLive || LocalApp.current?.settings?.autoCollapseReasoning == true)
     // A tap folds it even live: a long run's thinking must not fill the
     // screen with no way to close it (X feedback).
     val railOpen = waitsOnApproval || (userOpen ?: (!collapseThinking && (live || (holdOpen && LocalHoldSettledActivity.current) || DevFlags.expandAll)))

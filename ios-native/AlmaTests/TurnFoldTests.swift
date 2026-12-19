@@ -48,8 +48,8 @@ final class TurnFoldTests: XCTestCase {
         XCTAssertEqual(out["x"], true)
     }
 
-    private func msg(_ id: String, _ role: String, _ parts: [JSONValue]) -> ChatMessage {
-        ChatMessage(.object(["id": .string(id), "threadId": "t", "message": .object(["role": .string(role), "parts": .array(parts)])]))!
+    private func msg(_ id: String, _ role: String, _ parts: [JSONValue], meta: JSONValue = .object([:])) -> ChatMessage {
+        ChatMessage(.object(["id": .string(id), "threadId": "t", "metadata": meta, "message": .object(["role": .string(role), "parts": .array(parts)])]))!
     }
 
     private let think: JSONValue = ["type": "reasoning", "text": "hm", "state": "done"]
@@ -89,5 +89,15 @@ final class TurnFoldTests: XCTestCase {
         let folded = TurnFold.toggled(live, choices: [:], defaultOpen: false)
         XCTAssertFalse(TurnFold.anyOpen(live, choices: folded, defaultOpen: false))
         XCTAssertFalse((TurnFold.turns(ms, generating: false)["u1"] ?? []).contains(where: \.openByDefault))
+    }
+
+    /// A room bot's live thinking reads folded until tapped (yetone, room "all").
+    func testARoomBotsLiveTurnStaysFolded() {
+        let bot: JSONValue = ["botAuthor": ["botId": "bot_pm", "slug": "pm", "name": "PM"]]
+        let ms = [msg("u1", "user", [say]), msg("a1", "assistant", [think, say], meta: bot)]
+        let live = TurnFold.turns(ms, generating: true)["u1"] ?? []
+        XCTAssertTrue(TurnFold.shows(live))
+        XCTAssertFalse(live.contains(where: \.openByDefault))
+        XCTAssertFalse(TurnFold.anyOpen(live, choices: [:], defaultOpen: false))
     }
 }

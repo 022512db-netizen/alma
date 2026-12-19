@@ -171,6 +171,36 @@ func TestReasoningAutoCollapseSetting(t *testing.T) {
 	}
 }
 
+// A bot's message in a room keeps its live thinking folded with the setting
+// off: in a relay each bot thinks in turn, and every one laid its thinking
+// out (yetone, room "all"). Its header still opens it.
+func TestReasoningRoomBotFoldsWhileLive(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+
+	a, ts := liveApp()
+	a.generating["t1"] = true
+	asst := mustMsg("a1", "assistant", "", 1)
+	asst.Message.Parts = []api.Part{rfPart(t, `{"type":"reasoning","text":"`+rfThought+`","state":"streaming"}`)}
+	if err := json.Unmarshal([]byte(`{"botAuthor":{"botId":"bot_pm","slug":"pm","name":"PM"}}`), &asst.Metadata); err != nil {
+		t.Fatal(err)
+	}
+	ts.data.Messages = []api.Message{mustMsg("u1", "user", "Say it one character at a time", 0), asst}
+	tt := ui.NewTester(a.View, 900, 640)
+	rfFrames(tt, 30)
+	if tt.HasText(rfThought) {
+		t.Fatalf("room bot: live thinking was laid out: %q", tt.Texts())
+	}
+	if err := tt.Click("Expand activity"); err != nil {
+		t.Fatalf("room bot: no header to open the thinking: %v (%q)", err, tt.Texts())
+	}
+	rfFrames(tt, 30)
+	if !tt.HasText(rfThought) {
+		t.Fatal("room bot: the header did not open the live thinking")
+	}
+}
+
 // With auto-collapse on, a turn that calls tools shows only the tool step
 // running now: the first tool call used to lay out the whole thinking and
 // every tool until the turn ended (Discord: Freedom, #869); the thinking

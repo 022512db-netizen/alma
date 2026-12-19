@@ -68,12 +68,12 @@ class TurnFoldTest {
     private val say = """{"type":"text","text":"ok"}"""
     private val think = """{"type":"reasoning","text":"hm","state":"done"}"""
     private val bash = """{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{"command":"ls"}}"""
-    private fun msg(id: String, role: MessageRole, vararg parts: String) = ChatMessage(
+    private fun msg(id: String, role: MessageRole, vararg parts: String, meta: String = "{}") = ChatMessage(
         id = id,
         threadId = "t1",
         role = role,
         parts = parts.mapIndexed { i, p -> Part.from(JsonValue.parse(p)!!, i) },
-        metadata = MessageMetadata(JsonValue.parse("{}")!!),
+        metadata = MessageMetadata(JsonValue.parse(meta)!!),
         createdAt = Instant.EPOCH,
     )
 
@@ -100,5 +100,15 @@ class TurnFoldTest {
         val folded = TurnFold.toggled(live, emptyMap(), defaultOpen = false)
         assertFalse(TurnFold.anyOpen(live, folded, defaultOpen = false))
         assertTrue(TurnFold.turns(ms, generating = false)["u1"].orEmpty().none { it.openByDefault })
+    }
+
+    /** A room bot's live thinking reads folded until tapped (yetone, room "all"). */
+    @Test fun aRoomBotsLiveTurnStaysFolded() {
+        val bot = """{"botAuthor":{"botId":"bot_pm","slug":"pm","name":"PM"}}"""
+        val ms = listOf(msg("u1", MessageRole.User, say), msg("a1", MessageRole.Assistant, think, say, meta = bot))
+        val live = TurnFold.turns(ms, generating = true)["u1"].orEmpty()
+        assertTrue(TurnFold.shows(live))
+        assertTrue(live.none { it.openByDefault })
+        assertFalse(TurnFold.anyOpen(live, emptyMap(), defaultOpen = false))
     }
 }

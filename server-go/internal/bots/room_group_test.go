@@ -219,7 +219,7 @@ func TestRoomGateRules(t *testing.T) {
 	g := newGroupFixture(t)
 	alma, _ := g.orch.Registry.GetBot(g.ctx, DefaultBotID)
 	gate := func(log []RoomLine) (bool, string) {
-		return g.orch.roomGate(g.ctx, g.host, g.room, alma, log, "")
+		return g.orch.roomGate(g.ctx, g.host, g.room, alma, log, "", "")
 	}
 	human := RoomLine{ID: "h", Kind: "human", Text: "hi team"}
 	desLine := func(id, text string) RoomLine {
@@ -487,6 +487,97 @@ func TestGroupRoomHasNoLead(t *testing.T) {
 	for _, m := range room.Members {
 		if m.Role == "lead" {
 			t.Fatalf("migration kept %s as lead", m.Slug)
+		}
+	}
+}
+
+// With no tool model the triage asked the small model, got nothing, and failed
+// closed, so a task in turns stopped after the first lap (yetone, room "all":
+// 别, 逗, then silence). The bot's own turn model judges instead.
+func TestRoomGateTriageFallsBackToTurnModel(t *testing.T) {
+	g := newGroupFixture(t)
+	alma, _ := g.orch.Registry.GetBot(g.ctx, DefaultBotID)
+	task := RoomLine{ID: "h", Kind: "human", Text: "挨个说出：别逗你爻光姐笑了 这句话的每一个字，按顺序一个个说"}
+	mine := RoomLine{ID: "a", Kind: "bot", BotID: DefaultBotID, Slug: "alma", Name: "Alma", Text: "别"}
+	pm := RoomLine{ID: "p", Kind: "bot", BotID: g.des.ID, Slug: g.des.Slug, Name: g.des.Name, Text: "逗"}
+	log := []RoomLine{task, mine, pm}
+
+	g.host.mu.Lock()
+	g.host.smallReply = "" // no tool model
+	g.host.smallByModel = map[string]string{"p:turn": `{"actionable": true, "reason": "relay", "promptNote": "next step: 你"}`}
+	g.host.smallModels = nil
+	g.host.mu.Unlock()
+
+	ok, note := g.orch.roomGate(g.ctx, g.host, g.room, alma, log, "", "p:turn")
+	if !ok || note != "next step: 你" {
+		t.Fatalf("fallback triage did not wake: ok=%v note=%q", ok, note)
+	}
+	g.host.mu.Lock()
+	models := append([]string(nil), g.host.smallModels...)
+	g.host.mu.Unlock()
+	if len(models) != 2 || models[0] != "" || models[1] != "p:turn" {
+		t.Fatalf("triage should try the tool model, then the turn model: %q", models)
+	}
+
+	// A verdict from the tool model is final: no second call.
+	g.host.mu.Lock()
+	g.host.smallReply = `{"actionable": false, "reason": "all steps posted"}`
+	g.host.smallModels = nil
+	g.host.mu.Unlock()
+	if ok, _ := g.orch.roomGate(g.ctx, g.host, g.room, alma, log, "", "p:turn"); ok {
+		t.Fatal("tool model's 'no' was overridden")
+	}
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	if len(g.host.smallModels) != 1 {
+		t.Fatalf("asked the turn model despite a verdict: %q", g.host.smallModels)
+	}
+}
+
+// The whole relay runs to the end with no tool model set up: every bot-only
+// wake is judged by the turn model, each bot posts the next character, and the
+// room goes quiet once all eight are posted.
+func TestRoomRelayCompletesWithoutToolModel(t *testing.T) {
+	g := newGroupFixture(t)
+	steps := []rune("别逗你爻光姐笑了")
+	posted := 0
+	g.host.mu.Lock()
+	g.host.smallFn = func(_, model string) string {
+		if model == "" {
+			return "" // no tool model
+		}
+		if posted < len(steps) {
+			return fmt.Sprintf(`{"actionable": true, "reason": "relay", "promptNote": "next step: %c"}`, steps[posted])
+		}
+		return `{"actionable": false, "reason": "all steps posted"}`
+	}
+	g.host.mu.Unlock()
+
+	task := "挨个说出：别逗你爻光姐笑了 这句话的每一个字，要求必须按照顺序一个个说出来"
+	g.host.human(task)
+	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, task); err != nil {
+		t.Fatal(err)
+	}
+	bySlug := map[string]string{DefaultBotID: "alma", g.des.ID: g.des.Slug, g.dev.ID: g.dev.Slug}
+	var speakers []string
+	for posted < len(steps) {
+		turns := g.waitTurns(t, posted+1)
+		bot := turns[posted]
+		speakers = append(speakers, bot)
+		id := fmt.Sprintf("m%d", posted)
+		g.host.say(id, bot, bySlug[bot], string(steps[posted]))
+		g.host.mu.Lock()
+		posted++
+		g.host.mu.Unlock()
+		g.complete(id)
+	}
+	time.Sleep(80 * time.Millisecond)
+	if n := len(g.started()); n != len(steps) {
+		t.Fatalf("started %d turns for %d steps: %v", n, len(steps), g.started())
+	}
+	for i := 1; i < len(speakers); i++ {
+		if speakers[i] == speakers[i-1] {
+			t.Fatalf("one bot took two steps in a row: %v", speakers)
 		}
 	}
 }

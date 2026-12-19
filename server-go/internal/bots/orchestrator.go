@@ -1328,7 +1328,7 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 			if again {
 				note = "Newer messages arrived while you were writing, so your draft was not posted. Read them, then say only what is still missing, or \"(no output)\"."
 			} else {
-				wake, n := o.roomGate(ctx, host, room, bot, roomLog, seenMark)
+				wake, n := o.roomGate(ctx, host, room, bot, roomLog, seenMark, o.botTurnModel(ctx, host, bot, threadID))
 				if !wake {
 					continue
 				}
@@ -1344,16 +1344,7 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 			}
 			continue
 		}
-		model := ""
-		if bot.Model != nil && *bot.Model != "" {
-			model = *bot.Model
-		}
-		if model == "" {
-			model = host.ThreadModel(ctx, threadID)
-		}
-		if model == "" {
-			model = host.DefaultModel(ctx)
-		}
+		model := o.botTurnModel(ctx, host, bot, threadID)
 		if model == "" {
 			log.Printf("[Room] skipping %s in %s: no model configured", bot.Slug, threadID)
 			lastErr = "No model configured for this room or bot. Select a model or set a default model in Settings."
@@ -1405,6 +1396,18 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 		}
 		return
 	}
+}
+
+// botTurnModel is the model bot's turn in threadID runs on: its own, else the
+// thread's, else the default.
+func (o *Orchestrator) botTurnModel(ctx context.Context, host RoomHost, bot *BotProfile, threadID string) string {
+	if bot.Model != nil && *bot.Model != "" {
+		return *bot.Model
+	}
+	if m := host.ThreadModel(ctx, threadID); m != "" {
+		return m
+	}
+	return host.DefaultModel(ctx)
 }
 
 func (o *Orchestrator) clearRoomGenerating(ctx context.Context, host RoomHost, threadID, errMsg string) {

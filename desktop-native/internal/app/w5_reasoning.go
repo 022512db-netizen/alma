@@ -98,7 +98,7 @@ func (a *App) w5Reasoning(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 		b.dur = int(math.Round(now.Sub(b.startedAt).Seconds()))
 		b.startedAt = time.Time{}
 	}
-	if live && !b.open && !truthy(a.settingAt("chat.autoCollapseReasoning")) {
+	if live && !b.open && !a.msgFoldsWhileLive(m) {
 		b.open = true
 	}
 	if !live && b.was && b.open {

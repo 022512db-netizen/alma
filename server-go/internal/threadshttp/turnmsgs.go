@@ -124,7 +124,16 @@ func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHisto
 		}
 	}
 	if in.PerspectiveBotID != "" {
-		msgs = projectBotPerspective(msgs, in.PerspectiveBotID, in.OwnerName, in.TagUserSpeaker)
+		// Who wrote a room message (botAuthor) and whether it was hidden as a
+		// repeat (personalDuplicateOf) live on the row's metadata column, not
+		// in the message JSON.
+		rowMeta := make(map[string]*jsonx.Object, len(eff))
+		for _, r := range eff {
+			if id, ok := r.msgID.(string); ok && id != "" && r.meta != nil {
+				rowMeta[id] = r.meta
+			}
+		}
+		msgs = projectBotPerspective(msgs, rowMeta, in.PerspectiveBotID, in.OwnerName, in.TagUserSpeaker)
 	}
 	if in.Ephemeral != "" {
 		if in.PerspectiveBotID != "" && !endsOnUser(msgs) {
@@ -473,6 +482,40 @@ func noticesForModel(msgs []*jsonx.Object) ([]any, error) {
 	return out, nil
 }
 
+// roomMeta is m's metadata with the room keys its row carries filled in.
+func roomMeta(m *jsonx.Object, rowMeta map[string]*jsonx.Object) *jsonx.Object {
+	meta, _ := jsonx.AsObject(m.Val("metadata"))
+	id, _ := m.Val("id").(string)
+	row := rowMeta[id]
+	if row == nil {
+		return meta
+	}
+	var out *jsonx.Object
+	for _, k := range []string{"botAuthor", "personalDuplicateOf", "threadNotice"} {
+		v, ok := row.Get(k)
+		if !ok || v == nil {
+			continue
+		}
+		if meta != nil {
+			if cur, has := meta.Get(k); has && cur != nil {
+				continue
+			}
+		}
+		if out == nil {
+			if meta != nil {
+				out = meta.Clone()
+			} else {
+				out = jsonx.NewObject()
+			}
+		}
+		out.Set(k, v)
+	}
+	if out == nil {
+		return meta
+	}
+	return out
+}
+
 // projectBotPerspective rewrites a shared room/group thread's history from
 // perspectiveBotID's point of view:
 //   - Drops assistant messages marked hidden via metadata.personalDuplicateOf.
@@ -480,7 +523,13 @@ func noticesForModel(msgs []*jsonx.Object) ([]any, error) {
 //   - Projects other bots' assistant turns into role:"user" messages prefixed
 //     with `[Name (@slug)]: ` containing text parts only (tool parts stripped).
 //   - Optionally prefixes human user messages with `[OwnerName (User)]: `.
-func projectBotPerspective(msgs []*jsonx.Object, botID, ownerName string, tagUser bool) []*jsonx.Object {
+//
+// rowMeta is each message's row metadata (chat_messages.metadata) by message
+// id; its botAuthor / personalDuplicateOf / threadNotice count where the
+// message's own metadata lacks them. Without it every room message read as
+// Alma's, so a bot took its teammates' steps for its own and a hidden repeat
+// still showed (yetone, room "all": PM saw "my replies '别' twice").
+func projectBotPerspective(msgs []*jsonx.Object, rowMeta map[string]*jsonx.Object, botID, ownerName string, tagUser bool) []*jsonx.Object {
 	out := make([]*jsonx.Object, 0, len(msgs))
 	owner := strings.TrimSpace(ownerName)
 	if owner == "" {
@@ -490,7 +539,7 @@ func projectBotPerspective(msgs []*jsonx.Object, botID, ownerName string, tagUse
 		if m == nil {
 			continue
 		}
-		meta, _ := jsonx.AsObject(m.Val("metadata"))
+		meta := roomMeta(m, rowMeta)
 		if meta != nil && jsonx.Truthy(meta.Val("personalDuplicateOf")) {
 			continue
 		}
