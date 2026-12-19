@@ -160,8 +160,8 @@ enum class PersonalSessionPhase {
 
 /**
  * What the chip can do right now. Never a silent no-op: a chip either
- * opens its session, says why it can't, or shows plainly that it leads
- * nowhere.
+ * opens its session or says why it can't; one that leads nowhere isn't
+ * shown.
  */
 sealed interface PersonalSessionChipState {
     /** Tapped, the session's thread opens. */
@@ -172,11 +172,15 @@ sealed interface PersonalSessionChipState {
      *  a tap says so instead of doing nothing. */
     data object Offline : PersonalSessionChipState
     /** The computer no longer has the run, the run has no thread to open,
-     *  or the herdr chat it points at is closed. Dimmed, not tappable. */
+     *  or the herdr chat it points at is closed. No chip. */
     data object Unavailable : PersonalSessionChipState
     /** The run list hasn't answered yet and nothing names the thread: no
      *  chip until it does, so none flickers from grey to live. */
     data object Resolving : PersonalSessionChipState
+
+    /** Whether there is a chip to draw: one that opens something, or says
+     *  why it can't right now. */
+    val shows: Boolean get() = this is Open || this is OpenAgent || this == Offline
 
     /** Whether the herdr chat a ref names is still open on the computer. */
     enum class Pane {
@@ -256,9 +260,10 @@ fun PersonalSessionChips(refs: List<PersonalSessionRef>) {
         onDispose { store.disappeared() }
     }
     // A report that names just its run waits for the run list to say which
-    // thread; once it has answered, a run with no thread to open still gets
-    // its (greyed) chip rather than none.
-    val shown = refs.filter { PersonalSessionChipState.of(it, app) != PersonalSessionChipState.Resolving }
+    // thread; once it has answered, a run with nothing to open gets no chip
+    // at all: a routed message Alma only told you about has no session
+    // behind it (Discord: tangcuyu).
+    val shown = refs.filter { PersonalSessionChipState.of(it, app).shows }
     if (shown.isEmpty()) return
     // The 36dp hit area already spaces it; pull it up to its bubble.
     Column(Modifier.pullUp(top = 10.dp, bottom = 6.dp)) {
@@ -280,7 +285,7 @@ private fun PersonalSessionChip(ref: PersonalSessionRef) {
     val app = LocalApp.current ?: return
     val store = app.personalRuns
     val state = PersonalSessionChipState.of(ref, app)
-    if (state == PersonalSessionChipState.Resolving) return
+    if (!state.shows) return
     val tid = store.threadId(ref)
     val run = store.run(ref.runId, ref.threadId)
     val phase = PersonalSessionPhase.resolve(run, ref.noticeStatus, tid != null && tid in app.generatingIds, store.loaded)
@@ -330,18 +335,10 @@ private fun PersonalSessionChip(ref: PersonalSessionRef) {
             a11y = "$title, ${PersonalSessionChipState.offlineHint(app.status)}"
             action = null
         }
-        else -> {
-            tap = null
-            a11y = "$title, Unavailable"
-            action = null
-        }
+        else -> return
     }
-    val status = when (state) {
-        PersonalSessionChipState.Offline -> hint
-        PersonalSessionChipState.Unavailable -> "Unavailable"
-        else -> null
-    }
-    val dim = state == PersonalSessionChipState.Offline || state == PersonalSessionChipState.Unavailable
+    val status = if (state == PersonalSessionChipState.Offline) hint else null
+    val dim = state == PersonalSessionChipState.Offline
 
     // The capsule stays 24dp; the tap target is a comfortable 36.
     Box(
@@ -399,7 +396,7 @@ class PersonalRunStore(private val scope: CoroutineScope) {
     private var stale = true
     private val wanted = mutableSetOf<String>()
     /** Ids the computer answered 404 for; not asked again. Observed: a chip
-     *  waiting on one turns "Unavailable" when the answer comes. */
+     *  waiting on one goes away when the answer comes. */
     private val gone = mutableStateListOf<String>()
     private var task: Job? = null
     private var again = false

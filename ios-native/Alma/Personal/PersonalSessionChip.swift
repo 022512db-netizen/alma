@@ -117,8 +117,8 @@ enum PersonalSessionPhase: Equatable {
 }
 
 /// What the chip can do right now. Never a silent no-op: a chip either
-/// opens its session, says why it can't, or shows plainly that it leads
-/// nowhere.
+/// opens its session or says why it can't; one that leads nowhere isn't
+/// shown.
 enum PersonalSessionChipState: Equatable {
     /// Tapped, the session's thread opens.
     case open(threadId: String)
@@ -129,11 +129,20 @@ enum PersonalSessionChipState: Equatable {
     /// link came up read as "the chip is broken").
     case offline
     /// The Mac no longer has the run, the run has no thread to open, or
-    /// the herdr chat it points at is closed. Dimmed and not tappable.
+    /// the herdr chat it points at is closed. No chip.
     case unavailable
     /// The run list hasn't answered yet and nothing names the thread: no
     /// chip until it does, so none flickers from grey to live.
     case resolving
+
+    /// Whether there is a chip to draw: one that opens something, or says
+    /// why it can't right now.
+    var shows: Bool {
+        switch self {
+        case .open, .openAgent, .offline: true
+        case .unavailable, .resolving: false
+        }
+    }
 
     /// Whether the herdr chat a ref names is still open on the Mac.
     enum Pane: Equatable {
@@ -258,12 +267,11 @@ struct PersonalSessionChip: View {
                 .buttonStyle(.pressable)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: "\(name), \(PersonalSessionChipState.offlineHint(app.status))"))
-            case .unavailable:
-                label(title: name, phase: phase, status: String(localized: "Unavailable"), chevron: false)
-                    .opacity(0.55)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(verbatim: "\(name), \(String(localized: "Unavailable"))"))
-            case .resolving:
+            case .unavailable, .resolving:
+                // Nothing to open: a routed message Alma only told you
+                // about, a run the Mac no longer keeps, a closed chat. The
+                // message says it all; a grey "Unavailable" pill under it
+                // was noise (Discord: tangcuyu).
                 EmptyView()
             }
         }
@@ -287,7 +295,7 @@ struct PersonalSessionChip: View {
         return String(localized: "Session")
     }
 
-    /// `status`: words shown in place of the phase (a hint, "Unavailable").
+    /// `status`: words shown in place of the phase (the offline hint).
     private func label(title: String, phase: PersonalSessionPhase, status: String?, chevron: Bool) -> some View {
         HStack(spacing: 5) {
             Image(systemName: "link")
@@ -355,7 +363,7 @@ final class PersonalRunStore {
     @ObservationIgnored private var stale = true
     @ObservationIgnored private var wanted: Set<String> = []
     /// Ids the Mac answered 404 for; not asked again. Observed: a chip
-    /// waiting on one turns "Unavailable" when the answer comes.
+    /// waiting on one goes away when the answer comes.
     private var gone: Set<String> = []
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var again = false

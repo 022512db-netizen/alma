@@ -2566,9 +2566,10 @@ private struct SessionChipList: View {
 
     var body: some View {
         // A report that names just its run waits for the run list to say
-        // which thread; once it has answered, a run with no thread to open
-        // still gets its (greyed) chip rather than none.
-        let shown = app.map { app in refs.filter { PersonalSessionChipState.of($0, in: app) != .resolving } } ?? []
+        // which thread; once it has answered, a run with nothing to open
+        // gets no chip at all: a routed message Alma only told you about has
+        // no session behind it (Discord: tangcuyu).
+        let shown = app.map { app in refs.filter { PersonalSessionChipState.of($0, in: app).shows } } ?? []
         if !shown.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(shown) { PersonalSessionChip(ref: $0) }

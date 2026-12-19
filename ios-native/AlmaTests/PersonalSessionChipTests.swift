@@ -171,6 +171,21 @@ final class PersonalSessionChipTests: XCTestCase {
         XCTAssertEqual(state(paneOnly, run: nil, pane: .gone, .online), .unavailable)
     }
 
+    /// A routed message Alma only told you about ("设备报警通知", a Discord
+    /// channel) is a run that finished with no thread: nothing to open, so
+    /// no chip, rather than a grey "Unavailable" under every one (Discord:
+    /// tangcuyu).
+    func testARunWithNothingToOpenShowsNoChip() {
+        let s = state(runOnly, run: run("done", thread: nil), pane: .unknown, .online)
+        XCTAssertEqual(s, .unavailable)
+        XCTAssertFalse(s.shows)
+        XCTAssertFalse(state(runOnly, run: nil, gone: true, pane: .unknown, .online).shows)
+        XCTAssertFalse(PersonalSessionChipState.resolving.shows)
+        XCTAssertTrue(PersonalSessionChipState.open(threadId: "t9").shows)
+        XCTAssertTrue(PersonalSessionChipState.openAgent(paneId: "w1:p2").shows)
+        XCTAssertTrue(PersonalSessionChipState.offline.shows)
+    }
+
     func testAHerdrChipOfflineSaysSo() {
         for status: ConnectionStatus in [.connecting, .offline("x")] {
             XCTAssertEqual(state(followUp, run: run("done", thread: "t9"), pane: .unknown, status), .offline, "\(status)")
