@@ -145,7 +145,8 @@ func TestNativeTaskBackgroundAndResume(t *testing.T) {
 	if got := strings.Join(keys, ","); got != "prompt,status,result,runInBackground,agentProfileId,agentProfileName,agentExecutionMode,missionId,runId,handoffId,parentThreadId,parentMessageId,parentToolCallId,updatedAt" {
 		t.Errorf("resume keys = %s", got)
 	}
-	if vals["prompt"] != `"again"` || vals["status"] != `"resumed"` || vals["runInBackground"] != "true" || vals["parentMessageId"] != `"m2"` {
+	// The resumed agent is told its earlier instructions, then the follow-up (Discord: jujuxia).
+	if !strings.Contains(vals["prompt"], `<instructions>\nfirst\n</instructions>`) || !strings.HasSuffix(vals["prompt"], `Follow-up instructions:\n\nagain"`) || vals["status"] != `"resumed"` || vals["runInBackground"] != "true" || vals["parentMessageId"] != `"m2"` {
 		t.Errorf("resume vals = %v", vals)
 	}
 	want := `{"taskId":"old","status":"running","createdAt":"c","updatedAt":"u","message":"Agent started in background. If you have nothing else to do meanwhile, wait for it with TaskOutput (block: true) instead of ending your turn; the conversation resumes automatically when it finishes."}`
@@ -261,5 +262,36 @@ func TestTaskNeedsNodeForOwnStepsAndEffort(t *testing.T) {
 		if n, ok := taskCallSteps(in); c.k == "max_steps" && ok && n != c.want {
 			t.Errorf("%s=%v: steps %d, want %d", c.k, c.v, n, c.want)
 		}
+	}
+}
+
+// A resume tells the agent what it was asked and what it answered, as
+// taskManager.ts resumedTaskPrompt does: the same text for the same record
+// (Discord: jujuxia, issue #786).
+func TestResumedTaskPrompt(t *testing.T) {
+	rec := func(js string) *jsjson.Object {
+		v, err := jsjson.DecodeString(js)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(*jsjson.Object)
+	}
+	done := rec(`{"prompt":"card 7Q, seal OWL; return the card and 6*7","result":{"success":true,"result":"7Q 42","completedAt":"c"}}`)
+	want := "You are continuing your own earlier run of this task. Below is what you were asked then and what you answered; treat it as your memory of that run.\n\n" +
+		"<earlier_run>\n<instructions>\ncard 7Q, seal OWL; return the card and 6*7\n</instructions>\n<your_answer>\n7Q 42\n</your_answer>\n</earlier_run>\n\n" +
+		"Follow-up instructions:\n\nthe card, the seal, and your product + 5"
+	if got := resumedTaskPrompt(done.GetString("prompt"), done, "the card, the seal, and your product + 5"); got != want {
+		t.Errorf("completed:\n%s\nwant\n%s", got, want)
+	}
+	failed := rec(`{"prompt":"p","result":{"success":false,"result":"","error":"boom","completedAt":"c"}}`)
+	if got := resumedTaskPrompt("p", failed, "go on"); !strings.Contains(got, "<how_it_ended>\nThe run stopped before it finished: boom\n") {
+		t.Errorf("failed: %s", got)
+	}
+	if got := resumedTaskPrompt("  ", done, "go on"); got != "go on" {
+		t.Errorf("no earlier prompt: %q", got)
+	}
+	long := rec(`{"result":{"success":true,"result":"` + strings.Repeat("a", resumeAnswerLimit+5) + `"}}`)
+	if got := resumedTaskPrompt("p", long, "f"); !strings.Contains(got, strings.Repeat("a", resumeAnswerLimit)+"\n[…cut]\n</your_answer>") || strings.Contains(got, strings.Repeat("a", resumeAnswerLimit+1)) {
+		t.Error("a long answer is not cut at the limit")
 	}
 }

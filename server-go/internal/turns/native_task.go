@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -307,7 +308,7 @@ func (t *turn) nativeTask(ctx context.Context, tb TaskBridge, m *tasks.Mirror, i
 	var rec *jsjson.Object
 	if resumed != nil {
 		rec = resumed
-		rec.Set("prompt", prompt)
+		rec.Set("prompt", resumedTaskPrompt(rec.GetString("prompt"), rec, prompt))
 		rec.Set("status", "resumed")
 		// The last run's result is that run's: kept, TaskOutput would tell
 		// the new run as running with the old run's error (Discord:
@@ -596,4 +597,47 @@ func (t *turn) taskBegin(ctx context.Context, goResolve bool) (*nodebridge.TurnT
 		BoundaryThreadID: threadID,
 		WorkspacePath:    nt.Task.Begin.WorkspacePath,
 	}, nil
+}
+
+// resumeAnswerLimit is the most of an earlier run's answer a resume carries
+// back, in UTF-16 units as Node's RESUME_ANSWER_LIMIT counts.
+const resumeAnswerLimit = 20_000
+
+// resumedTaskPrompt is what a resumed agent is told: its own earlier
+// instructions and answer, then the follow-up. The model call starts from the
+// prompt alone, so a resume that only swapped the prompt left the agent with
+// no memory of its run, while the Task tool promises its context is kept
+// (Discord: jujuxia, issue #786). Mirrors taskManager.ts resumedTaskPrompt;
+// rec is the record before the resume, its "result" the last run's.
+func resumedTaskPrompt(earlier string, rec *jsjson.Object, followUp string) string {
+	if strings.TrimSpace(earlier) == "" {
+		return followUp
+	}
+	answer := ""
+	if v, ok := rec.Get("result"); ok {
+		if res, ok := v.(*jsjson.Object); ok {
+			success, _ := res.Get("success")
+			if ok, _ := success.(bool); ok {
+				if text := res.GetString("result"); text != "" {
+					if u := utf16.Encode([]rune(text)); len(u) > resumeAnswerLimit {
+						text = string(utf16.Decode(u[:resumeAnswerLimit])) + "\n[…cut]"
+					}
+					answer = "<your_answer>\n" + text + "\n</your_answer>"
+				}
+			} else if e := res.GetString("error"); e != "" {
+				answer = "<how_it_ended>\nThe run stopped before it finished: " + e + "\nIts work so far may be in the workspace; check before repeating anything with side effects.\n</how_it_ended>"
+			}
+		}
+	}
+	run := "<earlier_run>\n<instructions>\n" + earlier + "\n</instructions>"
+	if answer != "" {
+		run += "\n" + answer
+	}
+	run += "\n</earlier_run>"
+	return strings.Join([]string{
+		"You are continuing your own earlier run of this task. Below is what you were asked then and what you answered; treat it as your memory of that run.",
+		run,
+		"Follow-up instructions:",
+		followUp,
+	}, "\n\n")
 }

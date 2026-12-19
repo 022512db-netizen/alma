@@ -361,10 +361,37 @@ export function adoptTaskFields(taskId: string, fields: Array<[string, unknown]>
     return task as unknown as TaskRecord;
 }
 
+/** The most of an earlier run's answer a resume carries back. */
+export const RESUME_ANSWER_LIMIT = 20_000;
+
+/**
+ * What a resumed agent is told: its own earlier instructions and answer,
+ * then the follow-up. The model call starts from the prompt alone, so a
+ * resume that only swapped the prompt left the agent with no memory of its
+ * run, while the Task tool promises its context is kept (Discord: jujuxia,
+ * issue #786). Mirrored by resumedTaskPrompt in server-go/internal/turns.
+ */
+export function resumedTaskPrompt(earlier: string | undefined, result: TaskResult | undefined, followUp: string): string {
+    if (!earlier?.trim()) return followUp;
+    let answer = '';
+    if (result?.success && result.result) {
+        answer = result.result.length > RESUME_ANSWER_LIMIT ? result.result.slice(0, RESUME_ANSWER_LIMIT) + '\n[…cut]' : result.result;
+        answer = `<your_answer>\n${answer}\n</your_answer>`;
+    } else if (result && !result.success && result.error) {
+        answer = `<how_it_ended>\nThe run stopped before it finished: ${result.error}\nIts work so far may be in the workspace; check before repeating anything with side effects.\n</how_it_ended>`;
+    }
+    return [
+        'You are continuing your own earlier run of this task. Below is what you were asked then and what you answered; treat it as your memory of that run.',
+        `<earlier_run>\n<instructions>\n${earlier}\n</instructions>${answer ? '\n' + answer : ''}\n</earlier_run>`,
+        'Follow-up instructions:',
+        followUp,
+    ].join('\n\n');
+}
+
 export function resumeTask(taskId: string, prompt: string, runInBackground?: boolean): TaskRecord | undefined {
     const existing = tasks.get(taskId);
     if (!existing) return undefined;
-    existing.prompt = prompt;
+    existing.prompt = resumedTaskPrompt(existing.prompt, existing.result, prompt);
     existing.status = 'resumed';
     // The last run's result belongs to that run: kept, TaskOutput would
     // report the new run as running with the old run's error (Discord:
