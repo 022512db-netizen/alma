@@ -206,3 +206,16 @@ func attemptCompletionResult(p *jsonx.Object) string {
 	}
 	return pick(p.Val("input"))
 }
+
+// BackgroundTasks is how many background Task agents the thread started are
+// still running: a run is not done while they work (Discord: jujuxia).
+func (h *NodeHost) BackgroundTasks(threadID string) int {
+	if h.GoBackgroundTasks == nil {
+		return 0
+	}
+	n, ok := h.GoBackgroundTasks(threadID)
+	if !ok {
+		return 0
+	}
+	return n
+}

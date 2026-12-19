@@ -1778,6 +1778,19 @@ func (a *Agent) onCompletedLocked(ctx context.Context, data *jsonx.Object) {
 		a.changedLocked()
 		return
 	}
+	// A Task agent the turn left running in the background resumes the
+	// thread when it ends, and that turn's words are the run's answer: done
+	// now, the report would be a draft the correction never reaches
+	// (Discord: jujuxia).
+	if h, ok := a.host.(interface{ BackgroundTasks(threadID string) int }); ok {
+		if n := h.BackgroundTasks(threadID); n > 0 {
+			run.Set("awaitingTasks", float64(n))
+			a.save()
+			a.changedLocked()
+			return
+		}
+	}
+	run.Delete("awaitingTasks")
 	text := ""
 	if id := sv(data, "assistantMessageId"); id != "" {
 		text = a.host.MessageText(ctx, id)

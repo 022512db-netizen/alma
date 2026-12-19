@@ -31,6 +31,7 @@ func (s *Server) personalNoticesGo(h *personal.NodeHost, ths *threadshttp.Servic
 	s.personalCreateThreadGo(h) // G173: g173_createthread.go
 	s.personalAttachTaskGo(h)   // G175: g175_attachtask.go
 	s.personalStartTurnGo(h)    // G179: g179_personalstart.go
+	h.GoBackgroundTasks = s.runStatusTasks
 	if os.Getenv(personalNoticesNodeKey) != "1" {
 		h.GoConversationFile = s.herdrContextFileGo // G176: g141_herdrfollow.go
 	}

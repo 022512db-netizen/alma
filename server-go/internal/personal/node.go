@@ -90,6 +90,9 @@ type NodeHost struct {
 	// G169: replyTarget and recentUserText over the active path, in Go.
 	GoReplyTarget    func(ctx context.Context, threadID string, opts *jsonx.Object) (replyTo *jsonx.Object, ok bool)
 	GoRecentUserText func(ctx context.Context, threadID string) (text string, ok bool)
+	// GoBackgroundTasks counts the thread's background Task agents still
+	// running (ok false: unknown, taken as none).
+	GoBackgroundTasks func(threadID string) (n int, ok bool)
 	// G171: pushPhone through Go's push sender; false asks Node.
 	GoPushPhone func(ctx context.Context, threadID, title, body string) bool
 	// G172: costOf priced in Go; ok false asks Node.
