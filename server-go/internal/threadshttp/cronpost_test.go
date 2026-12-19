@@ -50,7 +50,7 @@ func TestCronPost(t *testing.T) {
 	routine := `{"type":"routine","jobId":"j1","runId":"r1","title":"Daily","threadId":"side"}`
 	reply := parseAny(t, `{"messageId":" m0 ","threadId":"t","role":"user","excerpt":"hi"}`)
 
-	id, err := svc.CronPost(context.Background(), "t", "  the reply ", meta(routine), reply, push, notify)
+	id, err := svc.CronPost(context.Background(), "t", "  the reply ", meta(routine), reply, nil, push, notify)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestCronPost(t *testing.T) {
 
 	// A check-in is a plain message: no card, no quote.
 	log = nil
-	id2, err := svc.CronPost(context.Background(), "t", "hey", meta(`{"type":"routine","jobId":"j2","title":"x","threadId":"s","checkIn":true}`), reply, push, notify)
+	id2, err := svc.CronPost(context.Background(), "t", "hey", meta(`{"type":"routine","jobId":"j2","title":"x","threadId":"s","checkIn":true}`), reply, nil, push, notify)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,25 +103,25 @@ func TestCronPost(t *testing.T) {
 	}
 	before := count()
 	busy["t"] = true
-	if id, err := svc.CronPost(context.Background(), "t", "x", meta(routine), nil, push, notify); id != nil || err != nil {
+	if id, err := svc.CronPost(context.Background(), "t", "x", meta(routine), nil, nil, push, notify); id != nil || err != nil {
 		t.Fatalf("busy: %v %v", id, err)
 	}
 	busy["t"] = false
 	gate = false
-	if id, err := svc.CronPost(context.Background(), "t", "x", meta(routine), nil, push, notify); id != nil || err != nil {
+	if id, err := svc.CronPost(context.Background(), "t", "x", meta(routine), nil, nil, push, notify); id != nil || err != nil {
 		t.Fatalf("gate closed: %v %v", id, err)
 	}
 	gate = true
 	exec(t, db, `UPDATE chat_threads SET is_generating = 1 WHERE id = 't'`)
-	if id, err := svc.CronPost(context.Background(), "t", "x", meta(routine), nil, push, notify); id != nil || err != nil {
+	if id, err := svc.CronPost(context.Background(), "t", "x", meta(routine), nil, nil, push, notify); id != nil || err != nil {
 		t.Fatalf("generating: %v %v", id, err)
 	}
 	exec(t, db, `UPDATE chat_threads SET is_generating = 0 WHERE id = 't'`)
-	if id, err := svc.CronPost(context.Background(), "gone", "x", meta(routine), nil, push, notify); id != nil || err != nil {
+	if id, err := svc.CronPost(context.Background(), "gone", "x", meta(routine), nil, nil, push, notify); id != nil || err != nil {
 		t.Fatalf("gone: %v %v", id, err)
 	}
 	// An excerpt Go cannot clean as JavaScript does is Node's.
-	if _, err := svc.CronPost(context.Background(), "t", "x", meta(routine), parseAny(t, `{"messageId":"m","excerpt":"a\ufffd"}`), push, notify); !errors.Is(err, ErrCronPostDefer) {
+	if _, err := svc.CronPost(context.Background(), "t", "x", meta(routine), parseAny(t, `{"messageId":"m","excerpt":"a\ufffd"}`), nil, push, notify); !errors.Is(err, ErrCronPostDefer) {
 		t.Fatalf("excerpt: %v", err)
 	}
 	if n := count(); n != before {
@@ -129,7 +129,7 @@ func TestCronPost(t *testing.T) {
 	}
 	// Without Go's registry (no Go turns) Node posts.
 	svc.BeginWrite = nil
-	if _, err := svc.CronPost(context.Background(), "t", "x", meta(routine), nil, push, notify); !errors.Is(err, ErrCronPostDefer) {
+	if _, err := svc.CronPost(context.Background(), "t", "x", meta(routine), nil, nil, push, notify); !errors.Is(err, ErrCronPostDefer) {
 		t.Fatalf("no registry: %v", err)
 	}
 }
@@ -141,4 +141,30 @@ func parseAny(t *testing.T, s string) any {
 		t.Fatal(err)
 	}
 	return v
+}
+
+func TestRoutineCardParts(t *testing.T) {
+	v, err := jsonx.Parse([]byte(`[
+		{"type":"tool-widgetReadme","toolCallId":"c0","state":"output-available","input":{},"output":"guide"},
+		{"type":"tool-widgetRenderer","toolCallId":"c1","state":"output-available","input":{"title":"t","html":"<b>x</b>"},"output":{"rendered":true},"callProviderMetadata":{"openai":{"itemId":"fc_x"}}},
+		{"type":"tool-pieChart","toolCallId":"c2","state":"input-streaming","input":{}},
+		{"type":"text","text":"done"}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := RoutineCardParts(v.([]any))
+	want := `[{"type":"tool-widgetRenderer","toolCallId":"c1","state":"output-available","input":{"title":"t","html":"<b>x</b>"},"output":{"rendered":true}}]`
+	if got := jsonx.MarshalString(cards); got != want {
+		t.Fatalf("cards %s", got)
+	}
+	if got := jsonx.MarshalString(RoutineReplyParts("", cards)); got != want {
+		t.Fatalf("card only %s", got)
+	}
+	if got := jsonx.MarshalString(RoutineReplyParts("done", cards)); got != want[:len(want)-1]+`,{"type":"text","text":"done"}]` {
+		t.Fatalf("card and text %s", got)
+	}
+	if got := jsonx.MarshalString(RoutineReplyParts("hi", nil)); got != `[{"type":"text","text":"hi"}]` {
+		t.Fatalf("text %s", got)
+	}
 }

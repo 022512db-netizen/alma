@@ -2243,11 +2243,11 @@ func New(cfg Config) *Server {
 			ops.Dingtalk = s.Dingtalk.CronSend // #960: Go's alone
 			if ths.Reindex != nil && s.Threads != nil {
 				// G10b: a routine's reply is written, indexed and broadcast here.
-				ops.Post = func(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) (any, error) {
+				ops.Post = func(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any, cards []any) (any, error) {
 					push := func(ctx context.Context, typ string, data any) error {
 						return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
 					}
-					return ths.CronPost(ctx, threadID, text, meta, replyTo, push, s.Threads.PushReplyNotify)
+					return ths.CronPost(ctx, threadID, text, meta, replyTo, cards, push, s.Threads.PushReplyNotify)
 				}
 			}
 			s.Cron.GoOps = ops.Handle

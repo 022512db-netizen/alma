@@ -579,6 +579,40 @@ describe('one-shot cron lifecycle', () => {
             expect(service.getJobRuns(job.id)[0].error).toBe('[Delivery Skipped] Nothing to report');
         }
     );
+    it.each([
+        ['with its text', 'done', 'done'],
+        ['with no text to say', '(no output)', ''],
+    ])('posts the cards a main-session routine drew %s (Discord: ogremagi)', async (_label, said, body) => {
+        const post = vi.fn(() => 'posted-1');
+        service.setPostToThread(post);
+        const job = add();
+        await vi.advanceTimersByTimeAsync(180_000);
+        const info = service['activeIsolatedGenerations'].get(job.id)!;
+        const card = {
+            type: 'tool-widgetRenderer',
+            toolCallId: 'call-1',
+            state: 'output-available',
+            input: { title: 'test', description: 'd', html: '<div>hello</div>' },
+            output: { rendered: true },
+            callProviderMetadata: { openai: { itemId: 'fc_run_only' } },
+        };
+        const streaming = { type: 'tool-pieChart', toolCallId: 'call-2', state: 'input-streaming', input: {} };
+        const readme = { type: 'tool-widgetReadme', toolCallId: 'call-0', state: 'output-available', input: {}, output: 'guide' };
+        mocks.getMessage.mockReturnValueOnce({
+            threadId: info.threadId,
+            message: { role: 'assistant', parts: [readme, card, streaming, { type: 'text', text: said }] as never[] },
+        });
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(post).toHaveBeenCalledTimes(1);
+        const [threadId, text, , , cards] = post.mock.calls[0] as unknown as [string, string, unknown, unknown, unknown[]];
+        expect(threadId).toBe('current-thread');
+        expect(text).toBe(body);
+        expect(cards).toEqual([
+            { type: 'tool-widgetRenderer', toolCallId: 'call-1', state: 'output-available', input: card.input, output: { rendered: true } },
+        ]);
+        expect(service.getJobRuns(job.id)[0].error).toBe('[Delivery Success]');
+    });
     it('posts nothing, and does not fail, when a main-session routine only used tools', async () => {
         const post = vi.fn(() => 'posted-1');
         service.setPostToThread(post);

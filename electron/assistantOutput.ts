@@ -100,6 +100,38 @@ export function getFinalResponseText(message: Pick<UIMessage, 'parts'> | null | 
     return after.join('\n').trim() || getAssistantResponseText(message);
 }
 
+const ROUTINE_CARD_TOOLS = new Set(['tool-widgetRenderer', 'tool-pieChart', 'tool-barChart']);
+
+/**
+ * The cards a turn drew: its finished widgetRenderer, pieChart and barChart
+ * calls. A routine's reply carries them into its conversation along with
+ * the final text; only the text went, so a cron job that drew a dashboard
+ * delivered "done" and the card stayed in the hidden run thread (Discord:
+ * ogremagi). The copy keeps what the card is drawn from (input, output)
+ * and drops the provider's ids for the call, which belong to the run's own
+ * request and would be sent back as references in the next turn there.
+ */
+export function getRoutineCardParts(message: Pick<UIMessage, 'parts'> | null | undefined): Record<string, unknown>[] {
+    if (!Array.isArray(message?.parts)) return [];
+    const cards: Record<string, unknown>[] = [];
+    for (const part of message.parts) {
+        const p = part as unknown as Record<string, unknown>;
+        if (!p || typeof p.type !== 'string' || !ROUTINE_CARD_TOOLS.has(p.type)) continue;
+        if (p.state !== 'output-available' || !p.input || typeof p.input !== 'object') continue;
+        cards.push({ type: p.type, toolCallId: p.toolCallId, state: p.state, input: p.input, output: p.output });
+    }
+    return cards;
+}
+
+/** A routine reply's parts: the run's cards (only those that look like one), then its text if any. */
+export function routineReplyParts(text: string, cards: unknown): Record<string, unknown>[] {
+    const parts: Record<string, unknown>[] = Array.isArray(cards)
+        ? (cards as unknown[]).filter((c): c is Record<string, unknown> => !!c && typeof c === 'object' && ROUTINE_CARD_TOOLS.has((c as { type?: unknown }).type as string))
+        : [];
+    if (text || parts.length === 0) parts.push({ type: 'text', text });
+    return parts;
+}
+
 const TOOL_SELECTION_PAYLOAD_KEYS = new Set(['tools', 'mcpTools', 'reasoning']);
 
 /**

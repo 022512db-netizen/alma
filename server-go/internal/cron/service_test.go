@@ -1160,6 +1160,42 @@ func TestQuietOrToolOnlyRoutinePostsNothing(t *testing.T) {
 	}
 }
 
+// A run that drew a card posts it into its conversation, with the text or,
+// when the run had nothing to say, alone (Discord: ogremagi).
+func TestRoutinePostsTheCardsItDrew(t *testing.T) {
+	card := mkObj("type", "tool-widgetRenderer", "toolCallId", "call-1", "state", "output-available",
+		"input", mkObj("title", "test", "html", "<div>hello</div>"), "output", mkObj("rendered", true))
+	for _, c := range []struct {
+		name, text, body string
+		quiet            bool
+		parts            float64
+	}{
+		{"with its text", "done", "done", false, 2},
+		{"silent final answer", "(no output)", "", true, 2},
+		{"card only", "", "", false, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			job := h.reminder("main", "2026-09-12T16:07:27Z")
+			h.handle("response", func(b *jsonx.Object) (any, error) {
+				return mkObj("found", true, "threadId", strings.TrimPrefix(toStr(b.Val("messageId")), "reply:"), "role", "assistant",
+					"responseText", c.text, "finalText", c.text, "partCount", c.parts, "cards", []any{card},
+					"quiet", c.quiet, "quietFinal", c.quiet), nil
+			})
+			h.due(job)
+			h.complete(job)
+			h.eventually("the receipt", func() bool { return h.runs(job)[0]["completedAt"] != nil })
+			p := h.opsOf("post")
+			if len(p) != 1 || p[0].Val("text") != c.body || h.runError(job) != "[Delivery Success]" {
+				t.Fatalf("posts %d, error %v", len(p), h.runError(job))
+			}
+			if got := jsonx.MarshalString(p[0].Val("cards")); got != jsonx.MarshalString([]any{card}) {
+				t.Fatalf("cards %s", got)
+			}
+		})
+	}
+}
+
 func TestWaitsForABusyConversationBeforePosting(t *testing.T) {
 	h := newHarness(t)
 	var busy atomic.Bool

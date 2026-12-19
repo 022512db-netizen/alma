@@ -767,8 +767,10 @@ func (s *Service) handleIsolatedJobResponse(t *task, jobID any, threadID string,
 	}
 	responseText, _ := get(resp, "responseText").(string)
 	parts := jsonx.ToNumber(get(resp, "partCount"))
+	// The cards the run drew go to its conversation with the text.
+	cards, _ := get(resp, "cards").([]any)
 	if responseText == "" && active.deliverThreadID != "" && parts > 0 {
-		s.deliverToThread(t, job, active, "", true, stillCurrent)
+		s.deliverToThread(t, job, active, "", true, cards, stillCurrent)
 		return
 	}
 	if responseText == "" {
@@ -801,7 +803,7 @@ func (s *Service) handleIsolatedJobResponse(t *task, jobID any, threadID string,
 		}
 	case active.deliverThreadID != "":
 		text, quiet := finalDeliveryReply(resp, responseText)
-		s.deliverToThread(t, job, active, text, quiet, stillCurrent)
+		s.deliverToThread(t, job, active, text, quiet, cards, stillCurrent)
 	default:
 		s.recordRun(t, jobID, responseText, nil, "")
 	}
@@ -839,11 +841,17 @@ func routineReplyTo(payload any, threadID string) any {
 	return r
 }
 
-func (s *Service) deliverToThread(t *task, job any, active *activeGen, text string, quiet bool, stillCurrent func() bool) {
+func (s *Service) deliverToThread(t *task, job any, active *activeGen, text string, quiet bool, cards []any, stillCurrent func() bool) {
 	id := get(job, "id")
-	if quiet {
+	// A run that drew a card and said nothing (or "nothing to report")
+	// still has the card to show.
+	if quiet && len(cards) == 0 {
 		s.recordRun(t, id, text, "[Delivery Skipped] Nothing to report", "")
 		return
+	}
+	body := text
+	if quiet {
+		body = ""
 	}
 	meta := jsonx.NewObject()
 	meta.Set("type", "routine")
@@ -864,7 +872,11 @@ func (s *Service) deliverToThread(t *task, job any, active *activeGen, text stri
 			s.recordRun(t, id, text, "[Delivery Failed] The conversation was deleted", "")
 			return
 		}
-		o, err := s.node(false, "post", "threadId", active.deliverThreadID, "text", text, "meta", meta, "replyTo", routineReplyTo(payload, active.deliverThreadID))
+		args := []any{"threadId", active.deliverThreadID, "text", body, "meta", meta, "replyTo", routineReplyTo(payload, active.deliverThreadID)}
+		if len(cards) > 0 {
+			args = append(args, "cards", cards)
+		}
+		o, err := s.node(false, "post", args...)
 		if err == nil && truthy(get(o, "id")) {
 			s.recordRun(t, id, text, "[Delivery Success]", "")
 			return

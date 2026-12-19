@@ -60,7 +60,7 @@ type Ops struct {
 	// Post is cronPostToThread (threadshttp.Service.CronPost): the new
 	// row's id, nil while the conversation is busy or gone; errDefer-like
 	// threadshttp.ErrCronPostDefer leaves it to Node. nil: Node posts.
-	Post func(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) (any, error)
+	Post func(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any, cards []any) (any, error)
 	// Discord is cronSendToDiscord (discord.Runtime.CronSend, G13a); nil
 	// while the discord group is Node's or ALMA_NODE_CHANNEL_DISCORD=1.
 	// An error wrapping DiscordDefer leaves the send to Node.
@@ -139,7 +139,8 @@ func (o *Ops) post(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) 
 	if !ok {
 		return nil, errDefer
 	}
-	id, err := o.Post(ctx, threadID, text, meta, b.Val("replyTo"))
+	cards, _ := b.Val("cards").([]any) // the run's cards (response), none for a failure notice
+	id, err := o.Post(ctx, threadID, text, meta, b.Val("replyTo"), cards)
 	if errors.Is(err, threadshttp.ErrCronPostDefer) {
 		return nil, errDefer
 	}

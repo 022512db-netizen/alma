@@ -21,10 +21,14 @@ var ErrCronPostDefer = errors.New("cron post: Node posts it")
 // Electron's: notify hands it the new row (the bridge socket's
 // reply_notify, after the broadcast).
 //
+// cards are the run's finished widgetRenderer/pieChart/barChart parts
+// (cronops RoutineCardParts, Node's getRoutineCardParts): they come first,
+// then the text, which is left out when it is empty and there are cards.
+//
 // The id is nil (Node's null) when the thread is gone, generating, or busy
 // in Go's registry (Node's threadBusy is the mirror of it).
 // ErrCronPostDefer: nothing was written, Node posts it.
-func (s *Service) CronPost(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any,
+func (s *Service) CronPost(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any, cards []any,
 	push func(ctx context.Context, typ string, data any) error, notify func(ctx context.Context, threadID, messageID string) error) (any, error) {
 	if s.Busy == nil || s.BeginWrite == nil || s.Reindex == nil || push == nil || notify == nil {
 		return nil, ErrCronPostDefer
@@ -74,13 +78,10 @@ func (s *Service) CronPost(ctx context.Context, threadID, text string, meta *jso
 	}
 	uiID := dbrow.NewID()
 	id := threadID + "--" + uiID
-	part := jsonx.NewObject()
-	part.Set("type", "text")
-	part.Set("text", text)
 	msg := jsonx.NewObject()
 	msg.Set("id", uiID)
 	msg.Set("role", "assistant")
-	msg.Set("parts", []any{part})
+	msg.Set("parts", RoutineReplyParts(text, cards))
 	if err := msgtree.Insert(ctx, db, msgtree.Request{
 		ThreadID: threadID,
 		Row: msgtree.Row{
@@ -135,4 +136,64 @@ func (s *Service) cronPostIndexed(ctx context.Context, db *sql.DB, threadID, id 
 		return false
 	}
 	return true
+}
+
+// routineCardTypes are the tools whose finished calls are cards a routine
+// carries into its conversation (Node's ROUTINE_CARD_TOOLS).
+var routineCardTypes = map[string]bool{"tool-widgetRenderer": true, "tool-pieChart": true, "tool-barChart": true}
+
+// RoutineCardParts is Node's getRoutineCardParts: the cards a turn drew,
+// its finished widgetRenderer, pieChart and barChart calls. A routine's
+// reply carried only the final text, so a cron job that drew a dashboard
+// delivered "done" and the card stayed in the hidden run thread (Discord:
+// ogremagi). The copy keeps what the card is drawn from (input, output)
+// and drops the provider's ids for the call, which belong to the run's own
+// request.
+func RoutineCardParts(parts []any) []any {
+	cards := []any{}
+	for _, p := range parts {
+		o, ok := jsonx.AsObject(p)
+		if !ok {
+			continue
+		}
+		typ, _ := o.Val("type").(string)
+		if !routineCardTypes[typ] || o.Val("state") != "output-available" {
+			continue
+		}
+		if _, ok := jsonx.AsObject(o.Val("input")); !ok {
+			continue
+		}
+		c := jsonx.NewObject()
+		c.Set("type", typ)
+		if v, ok := o.Get("toolCallId"); ok {
+			c.Set("toolCallId", v)
+		}
+		c.Set("state", "output-available")
+		c.Set("input", o.Val("input"))
+		if v, ok := o.Get("output"); ok {
+			c.Set("output", v)
+		}
+		cards = append(cards, c)
+	}
+	return cards
+}
+
+// RoutineReplyParts is Node's routineReplyParts: the cards (only those that
+// look like one), then the text if any.
+func RoutineReplyParts(text string, cards []any) []any {
+	parts := []any{}
+	for _, c := range cards {
+		if o, ok := jsonx.AsObject(c); ok {
+			if typ, _ := o.Val("type").(string); routineCardTypes[typ] {
+				parts = append(parts, o)
+			}
+		}
+	}
+	if text != "" || len(parts) == 0 {
+		part := jsonx.NewObject()
+		part.Set("type", "text")
+		part.Set("text", text)
+		parts = append(parts, part)
+	}
+	return parts
 }

@@ -5,6 +5,7 @@ import {
     hasExecutedToolWork,
     hasUserVisibleAssistantOutput,
     isToolSelectionPayloadText,
+    routineReplyParts,
 } from './assistantOutput';
 
 describe('hasUserVisibleAssistantOutput', () => {
@@ -109,5 +110,15 @@ describe('getFinalResponseText', () => {
             { type: 'tool-AttemptCompletion', input: { result: 'All set.' } },
         ];
         expect(getFinalResponseText({ parts } as never)).toBe('All set.');
+    });
+});
+
+describe('routineReplyParts', () => {
+    const card = { type: 'tool-widgetRenderer', toolCallId: 'c', state: 'output-available', input: { title: 't', description: 'd', html: '<b>x</b>' }, output: { rendered: true } };
+    it('puts the cards first, then the text, and leaves out an empty text when there are cards', () => {
+        expect(routineReplyParts('done', [card])).toEqual([card, { type: 'text', text: 'done' }]);
+        expect(routineReplyParts('', [card])).toEqual([card]);
+        expect(routineReplyParts('hi', undefined)).toEqual([{ type: 'text', text: 'hi' }]);
+        expect(routineReplyParts('', [{ type: 'tool-Bash' }, 'x', null])).toEqual([{ type: 'text', text: '' }]);
     });
 });

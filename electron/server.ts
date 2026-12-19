@@ -932,7 +932,7 @@ import { getBrowserEnvironments, resolveBrowserEnvironment } from './browser-env
 import { listImportableProfiles as listBrowserProfiles, listHistory as listBrowserHistory } from './tools/chromeProfileImporter';
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
-import { getAssistantResponseText, getFinalResponseText, hasExecutedToolWork, hasUserVisibleAssistantOutput, isToolSelectionPayloadText } from './assistantOutput';
+import { getAssistantResponseText, getFinalResponseText, getRoutineCardParts, hasExecutedToolWork, routineReplyParts, hasUserVisibleAssistantOutput, isToolSelectionPayloadText } from './assistantOutput';
 import { StepPeakSpeedTracker, turnPeakTokensPerSecond, turnTokensPerSecond } from './turnSpeed';
 import { buildAnalysisInputText } from './analysis-input';
 import { repairUIMessageChunks } from './uiMessageChunkRepair';
@@ -44658,7 +44658,7 @@ ${result.logs}
             this.cronService.setSendToWeixin((userId, text) => this.cronSendToWeixin(userId, text));
             this.cronService.setSendToFeishu((chatId, text) => this.cronSendToFeishu('feishu', chatId, text));
             this.cronService.setSendToLark((chatId, text) => this.cronSendToFeishu('lark', chatId, text));
-            this.cronService.setPostToThread((threadId, text, meta, replyTo) => this.cronPostToThread(threadId, text, meta, replyTo));
+            this.cronService.setPostToThread((threadId, text, meta, replyTo, cards) => this.cronPostToThread(threadId, text, meta, replyTo, cards));
 
             this.cronService.start();
             if (this.personalAgent) this.personalAgent.attachCron(this.cronService);
@@ -44708,8 +44708,9 @@ ${result.logs}
     }
 
     // A routine's reply joins its conversation as one message from
-    // Alma; the run that produced it stays in its hidden thread.
-    private cronPostToThread(threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: unknown): string | null {
+    // Alma; the run that produced it stays in its hidden thread. The cards
+    // the run drew (getRoutineCardParts) come first, then the text.
+    private cronPostToThread(threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: unknown, cards?: unknown): string | null {
         const thread = databaseService.getThreadById(threadId);
         if (!thread || thread.isGenerating || this.threadBusy(threadId, 'cron post')) return null;
         const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
@@ -44719,7 +44720,7 @@ ${result.logs}
         const quote = meta.checkIn ? undefined : normalizeReplyTo(replyTo);
         const [saved] = databaseService.addMessage(
             threadId,
-            { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text }] },
+            { id: databaseService.generateId(), role: 'assistant', parts: routineReplyParts(text, cards) as UIMessage['parts'] },
             { parentId: activePath.at(-1) ?? null, appendToActivePath: true, metadata: { personal, ...(quote ? { replyTo: quote } : {}) } }
         );
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
@@ -44817,6 +44818,7 @@ ${result.logs}
                     responseText,
                     finalText,
                     partCount: parts.length,
+                    cards: getRoutineCardParts(response.message),
                     quiet: isQuietRunReply(responseText),
                     quietFinal: isQuietRunReply(finalText),
                 };
@@ -44828,7 +44830,7 @@ ${result.logs}
                 else await this.cronSendToTelegram(b.target, b.text);
                 return {};
             case 'post':
-                return { id: this.cronPostToThread(String(b.threadId), String(b.text), b.meta, b.replyTo) };
+                return { id: this.cronPostToThread(String(b.threadId), String(b.text), b.meta, b.replyTo, b.cards) };
             case 'date': {
                 const ms = new Date(b.value).getTime();
                 return { ms: Number.isNaN(ms) ? null : ms };

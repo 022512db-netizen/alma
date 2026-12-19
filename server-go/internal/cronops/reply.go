@@ -54,6 +54,7 @@ func (o *Ops) response(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		"responseText", responseText,
 		"finalText", finalText,
 		"partCount", float64(len(parts)),
+		"cards", threadshttp.RoutineCardParts(parts),
 		"quiet", personal.IsQuietRunReply(responseText),
 		"quietFinal", personal.IsQuietRunReply(finalText),
 	), nil

@@ -12,7 +12,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { Cron } from 'croner';
 import { databaseService } from '../database-sqlite';
-import { getAssistantResponseText, getFinalResponseText } from '../assistantOutput';
+import { getAssistantResponseText, getFinalResponseText, getRoutineCardParts } from '../assistantOutput';
 import { WebSocket } from 'ws';
 import { randomUUID } from 'crypto';
 import { isQuietRunReply } from './heartbeatReply';
@@ -456,7 +456,7 @@ export class CronService {
     private sendToFeishu: ((chatId: string, text: string) => Promise<void>) | null = null;
     private sendToLark: ((chatId: string, text: string) => Promise<void>) | null = null;
     /** Posts a routine's reply into a conversation; null while that conversation is busy. */
-    private postToThread: ((threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: ChatMessageReplyTo) => string | null) | null = null;
+    private postToThread: ((threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: ChatMessageReplyTo, cards?: Record<string, unknown>[]) => string | null) | null = null;
     // Track active isolated generations: jobId -> threadId
     private activeIsolatedGenerations = new Map<string, ActiveGeneration>();
     private consumedOneShots = new Set<string>();
@@ -843,7 +843,7 @@ export class CronService {
         }
     }
 
-    setPostToThread(fn: (threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: ChatMessageReplyTo) => string | null): void {
+    setPostToThread(fn: (threadId: string, text: string, meta: RoutineReplyMeta, replyTo?: ChatMessageReplyTo, cards?: Record<string, unknown>[]) => string | null): void {
         this.postToThread = fn;
     }
 
@@ -1279,8 +1279,10 @@ export class CronService {
             // say: that is a quiet success, not a failure to report. A reply
             // with no parts at all is still a broken generation.
             const parts = Array.isArray(response.message.parts) ? response.message.parts : [];
+            // The cards the run drew go to its conversation with the text.
+            const cards = active?.deliverThreadId ? getRoutineCardParts(response.message) : [];
             if (!responseText && active?.deliverThreadId && parts.length > 0) {
-                await this.deliverToThread(job, active, '', stillCurrent);
+                await this.deliverToThread(job, active, '', stillCurrent, cards);
                 return;
             }
             if (!responseText) {
@@ -1332,7 +1334,7 @@ export class CronService {
                 } else if (active?.deliverThreadId) {
                     // A message in the conversation is what she finally says, not
                     // her narration between tool calls.
-                    await this.deliverToThread(job, active, deliveryText, stillCurrent);
+                    await this.deliverToThread(job, active, deliveryText, stillCurrent, cards);
                 }
             } else {
                 this.recordRun(jobId, responseText || '(no output)', null);
@@ -1352,11 +1354,20 @@ export class CronService {
      * A main-session run's reply, posted into its conversation once that
      * conversation is free. Nothing to say means nothing is posted.
      */
-    private async deliverToThread(job: CronJobRecord, active: ActiveGeneration, text: string, stillCurrent: () => boolean): Promise<void> {
-        if (isQuietRunReply(text)) {
+    private async deliverToThread(
+        job: CronJobRecord,
+        active: ActiveGeneration,
+        text: string,
+        stillCurrent: () => boolean,
+        cards: Record<string, unknown>[] = []
+    ): Promise<void> {
+        // A run that drew a card and said nothing (or "nothing to report")
+        // still has the card to show.
+        if (isQuietRunReply(text) && cards.length === 0) {
             this.recordRun(job.id, text, '[Delivery Skipped] Nothing to report');
             return;
         }
+        const body = isQuietRunReply(text) ? '' : text;
         const post = this.postToThread;
         if (!post) {
             this.recordRun(job.id, text, '[Delivery Failed] The conversation is not reachable');
@@ -1380,7 +1391,11 @@ export class CronService {
             // Never cut into a turn the user is having: wait for it to end.
             // The quote of the message that asked for this routine (none for a check-in).
             const replyTo = routineReplyTo(job.payload, active.deliverThreadId!);
-            const id = replyTo ? post(active.deliverThreadId!, text, meta, replyTo) : post(active.deliverThreadId!, text, meta);
+            const id = cards.length
+                ? post(active.deliverThreadId!, body, meta, replyTo, cards)
+                : replyTo
+                  ? post(active.deliverThreadId!, body, meta, replyTo)
+                  : post(active.deliverThreadId!, body, meta);
             if (id) {
                 this.recordRun(job.id, text, '[Delivery Success]');
                 return;
