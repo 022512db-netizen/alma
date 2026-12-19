@@ -71,6 +71,7 @@
 {"name":"background work: no grace","out":{"r":[{"pid":102,"ppid":100,"age":300,"command":"bash -c npm run dev"},{"pid":103,"ppid":102,"age":299,"command":"node vite"},{"pid":105,"ppid":100,"age":753,"command":"/bin/zsh"},{"pid":106,"ppid":100,"age":360,"command":"claude -p \"check the tests\""},{"pid":109,"ppid":108,"age":60,"command":"python long_job.py"},{"pid":110,"ppid":100,"age":120,"command":"bun __omp_worker_subagent run"},{"pid":114,"ppid":100,"age":180,"command":"x __omp_worker_subagentz __omp_worker_shell"}]}}
 {"name":"background work: unknown pids know nothing","out":{"r":[]}}
 {"name":"background work: none asked","out":{"r":[]}}
+{"name":"background work: codex's code-mode host and ChatGPT's computer-use node are helpers","out":{"r":[{"pid":104,"ppid":100,"age":300,"command":"bash -c npm run dev"}]}}
 {"name":"background work: a loop of parents","out":{"r":[{"pid":2,"ppid":1,"age":540,"command":"b"},{"pid":3,"ppid":2,"age":60,"command":"c"}]}}
 {"name":"background work: helpers by name","out":{"r":[{"pid":6,"ppid":1,"age":60,"command":"LSPx"},{"pid":8,"ppid":1,"age":60,"command":"ſtatusline"},{"pid":9,"ppid":1,"age":60,"command":"xmcp"}]}}
 {"name":"background work: duplicate pids, the last wins","out":{"r":[{"pid":2,"ppid":1,"age":900,"command":"child"}]}}

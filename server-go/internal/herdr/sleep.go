@@ -827,8 +827,9 @@ func ParseSleepPs(out string) []SleepProc {
 }
 
 // helperProc: helpers an agent keeps for its whole run, which say nothing
-// about work, nor does what they start.
-var helperProc = regexp.MustCompile(`(?i)\bmcp\b|mcp[-_]server|[-_]mcp\b|language[-_]server|\blsp\b|caffeinate|statusline`)
+// about work, nor does what they start. Codex's code-mode host and ChatGPT's
+// computer-use node start when first needed and stay, idle, until it quits.
+var helperProc = regexp.MustCompile(`(?i)\bmcp\b|mcp[-_]server|[-_]mcp\b|language[-_]server|\blsp\b|caffeinate|statusline|code-mode-host|cua_node`)
 
 // workerProc: workers an agent starts as it needs them and keeps (omp's
 // eval kernels, its shell, its daemon). /__omp_worker_(?!subagent)|ipykernel/

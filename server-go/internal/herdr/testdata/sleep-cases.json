@@ -3705,6 +3705,14 @@
    "foreground": []
   },
   {
+   "name": "background work: codex's code-mode host and ChatGPT's computer-use node are helpers",
+   "op": "bg",
+   "out": "  PID  PPID     ELAPSED COMMAND\n  100     1       40:00 /opt/homebrew/Caskroom/codex/0.130.0/codex-aarch64-apple-darwin\n  101   100       20:00 /opt/homebrew/Caskroom/codex/0.130.0/bin/codex-code-mode-host\n  102   100       15:00 /Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node /Applications/ChatGPT.app/Contents/Resources/cua/server.js\n  103   102       14:00 /Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node worker.js\n  104   100       05:00 bash -c npm run dev\n",
+   "foreground": [
+    100
+   ]
+  },
+  {
    "name": "background work: a loop of parents",
    "op": "bg",
    "out": "  1  2  10:00 a\n  2  1  09:00 b\n  3  2  01:00 c\n  4 4 00:01 self\n",

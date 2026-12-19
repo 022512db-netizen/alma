@@ -481,8 +481,13 @@ export function parsePs(out: string): Proc[] {
     return procs;
 }
 
-/** Helpers an agent keeps for its whole run, which say nothing about work, nor does what they start. */
-const HELPER = /\bmcp\b|mcp[-_]server|[-_]mcp\b|language[-_]server|\blsp\b|caffeinate|statusline/i;
+/**
+ * Helpers an agent keeps for its whole run, which say nothing about work, nor
+ * does what they start. Codex starts its code-mode host and ChatGPT's
+ * computer-use node the first time it needs them and keeps both, idle, until
+ * it quits: a done Codex chat never slept for them (Discord: JackL).
+ */
+const HELPER = /\bmcp\b|mcp[-_]server|[-_]mcp\b|language[-_]server|\blsp\b|caffeinate|statusline|code-mode-host|cua_node/i;
 /**
  * Workers an agent starts as it needs them and keeps (omp's eval kernels,
  * its shell, its daemon): not work themselves, but what runs under them is.
