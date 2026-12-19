@@ -605,7 +605,7 @@ struct ThreadsView: View {
         // slid up under a held finger and every row lurched ahead of it
         // (X: @Alex540545947, "向上滑动搜索框会消失卡顿").
         if sidebarLike {
-            if !searchShown, d > Self.searchRevealPull {
+            if !searchShown, d > Self.searchRevealPull, searchCollapse.pulledByFinger {
                 Haptics.selection()
                 searchCollapse.reset()
                 searchCollapse.makeRoom(true)

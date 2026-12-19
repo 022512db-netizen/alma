@@ -807,7 +807,7 @@ struct AgentsHomeView: View {
                     // (BandCollapse), as over the chats' list.
                     .onScrollMovement { if !$0, asSide { searchCollapse.settle() } }
                     .onChange(of: sideSearchInList, initial: true) { _, on in searchCollapse.makeRoom(on) }
-                    .background { if asSide { ListScrollViewFinder { if searchCollapse.scrollView !== $0 { searchCollapse.scrollView = $0 } } } }
+                    .background { if asSide { ListScrollViewFinder(collapse: searchCollapse) } }
                     .overlay(alignment: .top) {
                         if sideSearchInList {
                             SearchFieldSlot(collapse: searchCollapse, fill: Theme.Surface.background) {
@@ -2048,7 +2048,7 @@ struct AgentsHomeView: View {
     /// where the rows rest, under the field when it shows.
     private func sidePulled(_ d: CGFloat) {
         guard asSide else { return }
-        if !sideSearchShown, d > 36 {
+        if !sideSearchShown, d > 36, searchCollapse.pulledByFinger {
             Haptics.selection()
             searchCollapse.reset()
             searchCollapse.makeRoom(true)
