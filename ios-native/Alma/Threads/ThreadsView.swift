@@ -73,6 +73,8 @@ struct ThreadsView: View {
     /// Pairing another computer, from the device switcher.
     @State private var addingMac = false
     @State private var rename = RenameDraft()
+    /// Alma's past conversations, for her row's menu.
+    @State private var personalPast: [PersonalPastThread] = []
 
     /// A tapped notification lands on its conversation, whatever was open:
     /// the stack becomes that one page, a sheet over it goes away.
@@ -2142,6 +2144,12 @@ extension ThreadsView {
                 .pullProbe(true, scroll: searchCollapse) { pulled(to: $0) }
         }
         .accessibilityLabel("Alma, your conversation")
+        // Held, her chat's menu, as her card's on the desktop (X: @iamforu_).
+        .contextMenu { PersonalChatMenu(threadId: id, past: personalPast) }
+        .task(id: app.status.isOnline ? id : nil) {
+            guard app.status.isOnline, let api = app.api else { return }
+            if let list = try? await api.personalPast() { personalPast = list }
+        }
         .listRowInsets(showsGroups ? EdgeInsets() : EdgeInsets(top: 6, leading: side, bottom: 12, trailing: side))
         .listRowSeparator(.hidden)
         .listRowBackground(personalEntryRowBackground)

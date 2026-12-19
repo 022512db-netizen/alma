@@ -112,6 +112,8 @@ struct PersonalHomeView: View {
     @State private var showBots = false
     @State private var today = PersonalTodayModel()
     @State private var lastPat: Date?
+    /// Her past conversations, for Past Chats in her face's menu.
+    @State private var past: [PersonalPastThread] = []
 
     var body: some View {
         ZStack {
@@ -186,6 +188,17 @@ struct PersonalHomeView: View {
         // A draft's model takes its real id with the first send: that id
         // is the one to register as the main conversation.
         .task(id: SyncKey(threadId: liveId, online: app.status.isOnline)) { await syncMain() }
+        .task(id: PastKey(threadId: threadId, online: app.status.isOnline)) {
+            guard app.status.isOnline, let api = app.api else { return }
+            if let list = try? await api.personalPast() { past = list }
+        }
+        // New Chat or a past one, from her face or her row in the list.
+        .onReceive(NotificationCenter.default.publisher(for: PersonalMain.changed)) { n in
+            guard let id = n.object as? String else { return }
+            failed = nil
+            withAnimation(Motion.snappy) { tab = .chat }
+            threadId = id
+        }
         .onChange(of: app.threads.map(\.id)) { old, ids in
             // Missing from a list is not proof it was deleted: a refresh
             // that started before it was created comes back without it.
@@ -274,6 +287,7 @@ struct PersonalHomeView: View {
     private struct ResolveKey: Equatable { let loaded: Bool; let online: Bool; let pairing: String? }
     private struct RunsKey: Equatable { let rail: Bool; let online: Bool; let tick: Int }
     private struct SyncKey: Equatable { let threadId: String?; let online: Bool }
+    private struct PastKey: Equatable { let threadId: String?; let online: Bool }
 
     private func takePersonalIntent(_ intent: PendingIntent?) {
         guard let intent, !intent.expired, intent.action.targetsPersonal else { return }
@@ -498,6 +512,9 @@ struct PersonalHomeView: View {
                 if app.settings.companion {
                     let model = threadId.map { PersonalThread.model(app, $0) }
                     MascotBadge(model: model, size: Self.badge, onPat: pat)
+                        // Held, the chat's menu, as her card's on the desktop.
+                        .contentShape(.contextMenuPreview, Circle())
+                        .contextMenu { PersonalChatMenu(threadId: threadId, past: past) }
                         .overlay(alignment: .topLeading) {
                             // Bottom left on her disc's top right rim, clear of her hair.
                             PersonalMurmurBubble(active: model?.isGenerating ?? false)
