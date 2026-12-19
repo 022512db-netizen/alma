@@ -1950,7 +1950,7 @@ func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, que
 				ui.Icon(c, hdciClock).Size(9.75, 9.75).TextColor(p.MutedForeground)
 				ui.Text(c, hdcPlural("herdr.chat.queued", "Queued", "{{count}} queued", len(queued))).FontSize(11.5).FontWeight(500).TextColor(p.MutedForeground)
 				if !leaving {
-					a.hdcQueuedSendNow(c, p, ps)
+					a.hdcQueuedSendNow(c, p, ps, queued)
 				}
 			})
 			for _, k := range kept {
@@ -1973,14 +1973,21 @@ func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, que
 
 // hdcQueuedSendNow is the queued stack's Send now: Claude Code's send-now
 // key, so what waits goes in at the agent's next step rather than after its
-// turn (Discord: xy). It rests for a moment once pressed; the stack goes
-// when the transcript says the messages were taken in.
-func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
+// turn (Discord: xy). Once pressed it rests while the same messages wait —
+// a second press would only send the key again — and for at most
+// hdcQueuedSendRest; the stack goes when the transcript says they were
+// taken in.
+func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, queued []herdr.QueuedMessage) {
 	sel := ps.sel
 	if sel == nil || sel.Pane.Agent != "claude" {
 		return
 	}
-	resting := time.Since(ps.queuedSendAt) < hdcQueuedSendRest
+	var ids strings.Builder
+	for _, q := range queued {
+		ids.WriteString(q.ID)
+		ids.WriteByte(0)
+	}
+	resting := !ps.queuedSendAt.IsZero() && ps.queuedSendIDs == ids.String() && time.Since(ps.queuedSendAt) < hdcQueuedSendRest
 	ui.Text(c, "·").FontSize(11.5).TextColor(p.MutedForeground.Alpha(.6))
 	b := ui.ButtonBase(c.Key("send-now")).AlignItems(ui.Center)
 	fg := p.MutedForeground
@@ -1998,7 +2005,7 @@ func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
 	if !b.Clicked() || resting {
 		return
 	}
-	ps.queuedSendAt = time.Now()
+	ps.queuedSendAt, ps.queuedSendIDs = time.Now(), ids.String()
 	a.uxCommitHaptic()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
@@ -2013,6 +2020,6 @@ func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
 	}()
 }
 
-// hdcQueuedSendRest keeps a second press from going out while the first is
-// on its way.
-const hdcQueuedSendRest = 3 * time.Second
+// hdcQueuedSendRest is the longest Send now rests after a press while the
+// same messages still wait, so a key Claude Code missed can be sent again.
+const hdcQueuedSendRest = 10 * time.Second
