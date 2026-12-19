@@ -15,7 +15,7 @@ import me.yetone.alma.support.Haptics
  *  its localhost are (an agent's chat); null where there is none. */
 val LocalOpenOnComputer = compositionLocalOf<((String) -> Unit)?> { null }
 
-/** A web page shown inside the app: a Custom Tab over the app, from
+/** A web page shown inside the app: a full-screen Custom Tab over the app, from
  *  whichever browser supports them (the protocol's session extra, without
  *  the library); the browser itself where none does. */
 object InAppBrowser {
@@ -23,6 +23,9 @@ object InAppBrowser {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
             .putExtra("androidx.browser.customtabs.extra.SHARE_STATE", 1)
+            // The address bar slides away as the page scrolls, so the page
+            // has the whole screen (Discord: EC).
+            .putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true)
         if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }
     }

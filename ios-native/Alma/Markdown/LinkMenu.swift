@@ -1,4 +1,3 @@
-import SafariServices
 import SwiftUI
 import UIKit
 
@@ -8,7 +7,8 @@ extension EnvironmentValues {
     @Entry var openOnComputer: ((URL) -> Void)? = nil
 }
 
-/// A web page shown inside the app, over whatever is on screen.
+/// A web page shown inside the app, full screen over whatever is on screen
+/// (WebBrowserView).
 enum InAppBrowser {
     @MainActor static func open(_ url: URL) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -18,9 +18,17 @@ enum InAppBrowser {
             return
         }
         while let p = top.presentedViewController, !p.isBeingDismissed { top = p }
-        let safari = SFSafariViewController(url: url)
-        safari.dismissButtonStyle = .close
-        top.present(safari, animated: true)
+        // Only a web page opens here; anything else is the system's to open.
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            UIApplication.shared.open(url)
+            return
+        }
+        let host = WebBrowserHost(rootView: AnyView(EmptyView()))
+        host.rootView = AnyView(WebBrowserView(model: WebBrowserModel(url: url),
+                                               close: { [weak host] in host?.dismiss(animated: true) },
+                                               onBand: { [weak host] in host?.darkBand = $0.readsDark }))
+        host.modalPresentationStyle = .fullScreen
+        top.present(host, animated: true)
     }
 }
 

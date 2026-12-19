@@ -58,6 +58,12 @@ struct AlmaApp: App {
                     #if DEBUG
                     // Pair a simulator run without the confirm alert: ALMA_DEV_PAIR=<alma://connect link>.
                     if let raw = ProcessInfo.processInfo.environment["ALMA_DEV_PAIR"], let link = PairingLink.parse(raw) { try? app.pair(with: link) }
+                    if let url = URL(string: DevFlags.openURL), !DevFlags.openURL.isEmpty {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(2))
+                            InAppBrowser.open(url)
+                        }
+                    }
                     // ALMA_DEV_ORIENTATION=landscape|landscape-left: held
                     // sideways (a Duo's rail, a phone on its side), on a
                     // simulator nobody can rotate headless.

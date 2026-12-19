@@ -102,6 +102,8 @@ enum DevFlags {
     nonisolated(unsafe) static let holdSample = ProcessInfo.processInfo.environment["ALMA_DEV_HOLD_SAMPLE"] ?? ""
     /// The words that hold sample says, in place of the stock sentence.
     nonisolated(unsafe) static let holdText = ProcessInfo.processInfo.environment["ALMA_DEV_HOLD_TEXT"] ?? ""
+    /// Open this address in the in-app browser once the app is up.
+    nonisolated(unsafe) static let openURL = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_URL"] ?? ""
     /// Pretend the Mac pushed its clipboard over shortly after the Screen page opens.
     nonisolated(unsafe) static let clipboardSample = ProcessInfo.processInfo.environment["ALMA_DEV_CLIPBOARD_SAMPLE"] == "1"
     /// Open the chat's subagents: "list", or "detail" for the newest one.
