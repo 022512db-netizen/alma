@@ -48,3 +48,57 @@ export function stripAssistantReasoning<P extends readonly PromptMessage[]>(prom
     }
     return (changed ? out : prompt) as P;
 }
+
+/**
+ * DeepSeek's thinking mode (and Kimi's) refuses a history in which an
+ * assistant message carries no `reasoning_content`: "The 'reasoning_content'
+ * in the thinking mode must be passed back to the API". A reply that thought
+ * nothing (0 reasoning tokens, so no reasoning part was saved) went out with
+ * the field left off, because @ai-sdk/openai-compatible only writes it for
+ * non-empty reasoning. A bot room hit it at once: one bot answered with
+ * thinking, the next without, and every later turn failed (DeepSeek through a
+ * Magpie routing group, magpie:auto/deepseek-flash). Mirrors
+ * server-go/internal/turns/reasoningreplay.go.
+ */
+const DEEPSEEK_MODEL = /deepseek/i;
+
+type ReplayPart = { type?: string; text?: string };
+type ReplayMessage = PromptMessage & { providerOptions?: Record<string, Record<string, unknown> | undefined> };
+
+function assistantReasoning(message: PromptMessage): string {
+    if (!Array.isArray(message.content)) return '';
+    return (message.content as ReplayPart[])
+        .filter(part => part?.type === 'reasoning')
+        .map(part => part.text ?? '')
+        .join('');
+}
+
+/**
+ * True for a DeepSeek model on the OpenAI-compatible chat model, or one whose
+ * history already replays reasoning there: every assistant message then has to
+ * carry reasoning_content, empty if it thought nothing.
+ */
+export function passesBackEmptyReasoning(model: unknown, prompt: readonly PromptMessage[]): boolean {
+    if (!(model instanceof OpenAICompatibleChatLanguageModel)) return false;
+    if (CLAUDE_MODEL.test(model.modelId)) return false;
+    if (DEEPSEEK_MODEL.test(model.modelId)) return true;
+    return prompt.some(message => message.role === 'assistant' && assistantReasoning(message) !== '');
+}
+
+/**
+ * Every assistant message without reasoning gets an explicit
+ * `reasoning_content: ""` through providerOptions.openaiCompatible, which the
+ * converter spreads onto the message.
+ */
+export function withEmptyReasoningContent<P extends readonly PromptMessage[]>(prompt: P): P {
+    let changed = false;
+    const out = prompt.map(message => {
+        if (message.role !== 'assistant' || assistantReasoning(message) !== '') return message;
+        const options = (message as ReplayMessage).providerOptions;
+        const compat = options?.openaiCompatible;
+        if (compat && 'reasoning_content' in compat) return message;
+        changed = true;
+        return { ...message, providerOptions: { ...options, openaiCompatible: { ...compat, reasoning_content: '' } } };
+    });
+    return (changed ? out : prompt) as P;
+}

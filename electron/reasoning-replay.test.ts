@@ -63,3 +63,50 @@ describe('reasoning replay to Claude over Chat Completions (Discord: 琪露诺)'
         expect(stripAssistantReasoning(prompt)).toBe(prompt);
     });
 });
+
+/** The messages a Chat Completions model sends for a bot room's history. */
+async function roomMessages(modelId: string, firstThinks: boolean): Promise<Record<string, any>[]> {
+    let body: Record<string, any> = {};
+    const provider = createOpenAICompatible({
+        name: 'magpie',
+        baseURL: 'http://127.0.0.1:3425/v1',
+        apiKey: 'k',
+        fetch: async (_input, init) => {
+            body = JSON.parse(String(init?.body));
+            throw new Error('captured');
+        },
+    });
+    const room: LanguageModelV4Prompt = [
+        { role: 'user', content: [{ type: 'text', text: 'say it one by one' }] },
+        {
+            role: 'assistant',
+            content: [...(firstThinks ? [{ type: 'reasoning' as const, text: THOUGHT }] : []), { type: 'text', text: '别 逗 你' }],
+        },
+        { role: 'assistant', content: [{ type: 'text', text: '别、逗、你' }], providerOptions: { openaiCompatible: { name: 'designer' } } },
+    ];
+    const model = withUniversalMultimodalInput(provider(modelId));
+    await expect(model.doGenerate({ prompt: room } as never)).rejects.toThrow();
+    return body.messages;
+}
+
+describe('reasoning_content on every assistant message for thinking models (bot room on DeepSeek)', () => {
+    it('sends an empty reasoning_content for a DeepSeek reply that thought nothing', async () => {
+        for (const firstThinks of [true, false]) {
+            const messages = await roomMessages('auto/deepseek-flash', firstThinks);
+            expect(messages[1].reasoning_content).toBe(firstThinks ? THOUGHT : '');
+            expect(messages[2]).toMatchObject({ role: 'assistant', content: '别、逗、你', name: 'designer', reasoning_content: '' });
+        }
+    });
+
+    it('fills it for other models once the history replays reasoning', async () => {
+        const messages = await roomMessages('kimi-k2-thinking', true);
+        expect(messages[2].reasoning_content).toBe('');
+    });
+
+    it('keeps it off without thinking, and for Claude', async () => {
+        for (const [model, firstThinks] of [['gpt-4o', false], ['claude-opus-5-5', true]] as const) {
+            const messages = await roomMessages(model, firstThinks);
+            expect(messages.slice(1).some(m => 'reasoning_content' in m)).toBe(false);
+        }
+    });
+});

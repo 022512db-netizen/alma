@@ -22,6 +22,8 @@ func withUniversalMultimodalInput(m provider.LanguageModel) provider.LanguageMod
 		TransformParams: func(_ context.Context, _ ai.MiddlewareCallType, params provider.CallOptions, _ provider.LanguageModel) (provider.CallOptions, error) {
 			if stripReasoning {
 				params.Prompt = stripAssistantReasoning(params.Prompt)
+			} else if passesBackEmptyReasoning(m, params.Prompt) {
+				params.Prompt = withEmptyReasoningContent(params.Prompt)
 			}
 			params.Prompt = promoteToolResultImages(dedupeToolCallIds(params.Prompt))
 			return params, nil
