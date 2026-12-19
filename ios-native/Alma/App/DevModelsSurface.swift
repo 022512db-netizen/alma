@@ -34,6 +34,16 @@ struct DevModelsSurface: View {
                         }
                     }
                 }
+                // ALMA_DEV_MODELS_ROUTER=1: a router (Magpie) listing one
+                // model from several sources, and two of one name (X: @iamforu_).
+                if ProcessInfo.processInfo.environment["ALMA_DEV_MODELS_ROUTER"] == "1" {
+                    for (id, name) in [("openai/gpt-5.5", "GPT-5.5 · OpenAI"), ("openrouter/gpt-5.5", "GPT-5.5 · OpenRouter"),
+                                       ("deepseek/deepseek-v4-flash", "DeepSeek V4 Flash · DeepSeek"),
+                                       ("siliconflow/deepseek-v4-flash", "DeepSeek V4 Flash · SiliconFlow (Pro, long context)"),
+                                       ("moonshot/kimi-k2.6", "Kimi K2.6"), ("openrouter/kimi-k2.6", "Kimi K2.6")] {
+                        m.append(["providerId": "magpie", "providerName": "Magpie", "id": .string(id), "name": .string(name)])
+                    }
+                }
                 app.devSeedModels(m.compactMap(ModelInfo.init), selected: "anthropic:claude-opus-5-5", effort: "medium")
                 open = true
             }

@@ -70,12 +70,13 @@ struct ModelPickerView: View {
     }
 
     var body: some View {
+        let shared = Self.sharedNames(app.models)
         NavigationStack(path: $path) {
             List {
                 ForEach(grouped, id: \.key) { group in
                     Section {
                         ForEach(group.models) { m in
-                            row(m, inGroup: group.key)
+                            row(m, inGroup: group.key, shared: shared)
                         }
                         // Fast sits under the model in use, the way the
                         // Mac's composer offers it (Discord: Blues).
@@ -131,8 +132,9 @@ struct ModelPickerView: View {
     /// listed twice (Favorites and its provider); only the first one is
     /// highlighted, so the eye lands once.
     @ViewBuilder
-    private func row(_ m: ModelInfo, inGroup key: String) -> some View {
+    private func row(_ m: ModelInfo, inGroup key: String, shared: Set<String>) -> some View {
         let isCurrent = m.id == currentId && (key == grouped.first(where: { $0.models.contains(m) })?.key)
+        let text = Self.rowText(m, shared: shared)
         HStack(spacing: 10) {
             Button {
                 guard m.id != currentId else {
@@ -152,12 +154,22 @@ struct ModelPickerView: View {
                 }
                 path = [EffortRoute()]
             } label: {
-                Text(m.name)
-                    .font(.body.weight(isCurrent ? .semibold : .regular))
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(text.title)
+                        .font(.body.weight(isCurrent ? .semibold : .regular))
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(2)
+                    if let detail = text.detail {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(Theme.Text.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .padding(.vertical, text.detail == nil ? 0 : 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(m.id == currentId ? .isSelected : [])
@@ -206,6 +218,35 @@ struct ModelPickerView: View {
         .listRowBackground(Color.clear)
         .accessibilityIdentifier("modelFast")
     }
+
+    /// What a row says: the model's name and, under it, what tells it from
+    /// another of the same name. A router like Magpie lists one model from
+    /// several vendors: its "<name> · <source>" label lost the source to the
+    /// row's one line, and two models of one name read as the same row
+    /// (X: @iamforu_). The source goes on its own line, and a name its
+    /// provider lists twice shows the model's id there too.
+    static func rowText(_ m: ModelInfo, shared: Set<String>) -> (title: String, detail: String?) {
+        var title = m.name
+        var detail: String?
+        if let r = m.name.range(of: " · "), r.lowerBound > m.name.startIndex {
+            title = String(m.name[..<r.lowerBound])
+            detail = String(m.name[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+        }
+        if shared.contains(sharedKey(m)), m.modelId != title {
+            detail = detail.map { "\($0) · \(m.modelId)" } ?? m.modelId
+        }
+        if detail?.isEmpty == true || detail == title { detail = nil }
+        return (title, detail)
+    }
+
+    /// The names a provider lists for more than one model.
+    static func sharedNames(_ models: [ModelInfo]) -> Set<String> {
+        var seen = Set<String>(), shared = Set<String>()
+        for m in models where !seen.insert(sharedKey(m)).inserted { shared.insert(sharedKey(m)) }
+        return shared
+    }
+
+    private static func sharedKey(_ m: ModelInfo) -> String { m.providerId + "\u{1}" + m.name }
 
     static func levels(_ m: ModelInfo) -> [String] {
         m.reasoningLevels.isEmpty ? ["low", "medium", "high"] : m.reasoningLevels
