@@ -1018,6 +1018,7 @@ Usage:
   alma room pause [roomId] [reason]    Pause autonomous bot turns
   alma room resume [roomId] [--next slug]
   alma room post [roomId] "<text>"     Post an update or @mention question into a room
+                                       ([roomId] may also be --room <id>; left out, the room this runs in)
   alma room goal set [roomId] --title t --objective o [--criteria a,b] [--require-approval]
   alma room goal start|done|cancel [roomId]
   alma room decision add [roomId] "<text>"
@@ -9363,6 +9364,24 @@ Without --squad: the squad for this folder, or the only one.`;
             return true;
         };
         const resolveRoomId = explicit => explicit || process.env.ALMA_ROOM_ID || process.env.ALMA_THREAD_ID;
+        // The room as the help writes it, [roomId] first, or --room <id>, or
+        // the room this runs in. A first word that is not a room's id is
+        // left alone (it is the text or a task id): only "--room" was read,
+        // so "alma room post <roomId> text" posted to the current thread
+        // and got a 404 (Discord: jujuxia).
+        const takeRoom = async () => {
+            const explicit = flag('--room');
+            if (explicit) return explicit;
+            const first = rest[0];
+            if (first && !first.startsWith('-') && /^[\w-]{6,}$/.test(first)) {
+                const { rooms } = await api('GET', '/api/rooms').catch(() => ({ rooms: [] }));
+                if ((rooms || []).some(r => r.threadId === first)) {
+                    rest.shift();
+                    return first;
+                }
+            }
+            return resolveRoomId();
+        };
 
         if (!sub || sub === 'list') {
             const { rooms } = await api('GET', '/api/rooms');
@@ -9440,11 +9459,11 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (sub === 'members') {
             const action = rest.shift();
-            const roomId = resolveRoomId(flag('--room'));
+            const roomId = await takeRoom();
             const role = flag('--role') || 'member';
             const target = rest[0];
             if (!roomId || !target || (action !== 'add' && action !== 'remove')) {
-                console.error('Usage: alma room members <add|remove> [--room <id>] <slug> [--role lead|member|reviewer]');
+                console.error('Usage: alma room members <add|remove> [roomId] <slug> [--role lead|member|reviewer]');
                 process.exit(1);
             }
             if (action === 'add') {
@@ -9457,10 +9476,10 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         if (sub === 'pause') {
-            const roomId = resolveRoomId(flag('--room'));
+            const roomId = await takeRoom();
             const reason = rest.join(' ').trim() || undefined;
             if (!roomId) {
-                console.error('Usage: alma room pause [--room <id>] [reason]');
+                console.error('Usage: alma room pause [roomId] [reason]');
                 process.exit(1);
             }
             await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/pause`, { reason });
@@ -9468,10 +9487,10 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         if (sub === 'resume') {
-            const roomId = resolveRoomId(flag('--room'));
+            const roomId = await takeRoom();
             const nextBotId = flag('--next');
             if (!roomId) {
-                console.error('Usage: alma room resume [--room <id>] [--next <slug>]');
+                console.error('Usage: alma room resume [roomId] [--next <slug>]');
                 process.exit(1);
             }
             await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/resume`, { nextBotId });
@@ -9479,10 +9498,10 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         if (sub === 'post') {
-            const roomId = resolveRoomId(flag('--room'));
+            const roomId = await takeRoom();
             const text = rest.join(' ').trim();
             if (!roomId || !text) {
-                console.error('Usage: alma room post [--room <id>] "<text>"');
+                console.error('Usage: alma room post [roomId] "<text>"');
                 process.exit(1);
             }
             await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/post`, { text });
@@ -9491,9 +9510,9 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (sub === 'goal') {
             const action = rest.shift();
-            const roomId = resolveRoomId(flag('--room'));
+            const roomId = await takeRoom();
             if (!roomId || !action) {
-                console.error('Usage: alma room goal <set|start|review|done|cancel> [--room <id>] ...');
+                console.error('Usage: alma room goal <set|start|review|done|cancel> [roomId] ...');
                 process.exit(1);
             }
             if (action === 'set') {
@@ -9534,10 +9553,10 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (sub === 'decision') {
             const action = rest.shift();
-            const roomId = resolveRoomId(flag('--room'));
+            const roomId = await takeRoom();
             const text = rest.join(' ').trim();
             if (action !== 'add' || !roomId || !text) {
-                console.error('Usage: alma room decision add [--room <id>] "<decision>"');
+                console.error('Usage: alma room decision add [roomId] "<decision>"');
                 process.exit(1);
             }
             await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/goal/decisions`, { text });
@@ -9546,9 +9565,9 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (sub === 'task') {
             const action = rest.shift();
-            const roomId = resolveRoomId(flag('--room'));
+            const roomId = await takeRoom();
             if (!roomId || !action) {
-                console.error('Usage: alma room task <add|update|delete> [--room <id>] ...');
+                console.error('Usage: alma room task <add|update|delete> [roomId] ...');
                 process.exit(1);
             }
             if (action === 'add') {
@@ -9569,7 +9588,7 @@ Without --squad: the squad for this folder, or the only one.`;
             if (action === 'update') {
                 const taskId = rest.shift();
                 if (!taskId) {
-                    console.error('Usage: alma room task update [--room <id>] <taskId> [--status ...] [--summary ...] [--artifact label:uri]');
+                    console.error('Usage: alma room task update [roomId] <taskId> [--status ...] [--summary ...] [--artifact label:uri]');
                     process.exit(1);
                 }
                 const status = flag('--status');
@@ -9595,7 +9614,7 @@ Without --squad: the squad for this folder, or the only one.`;
             if (action === 'delete') {
                 const taskId = rest[0];
                 if (!taskId) {
-                    console.error('Usage: alma room task delete [--room <id>] <taskId>');
+                    console.error('Usage: alma room task delete [roomId] <taskId>');
                     process.exit(1);
                 }
                 await api('DELETE', `/api/rooms/${encodeURIComponent(roomId)}/goal/tasks/${encodeURIComponent(taskId)}`);
