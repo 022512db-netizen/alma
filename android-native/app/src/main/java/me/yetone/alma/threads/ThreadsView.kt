@@ -121,12 +121,13 @@ fun ThreadsView(app: AppModel) {
     val personalOn = Defaults.string("home.personal") != "false"
     // Safe mode (LaunchGuard) opens on the list: Alma's conversation may be
     // what crashed.
-    // herdr is set up on the computer and not turned off in its Use setting.
-    val herdrShown = app.agents?.available == true && app.settings.herdrEnabled
-    // The computer is set to Use herdr only (desktop hds_off.go; Discord:
-    // royce): the phone opens on herdr and has no Alma side. Only while
-    // herdr is there to show, so the app never opens on nothing.
-    val herdrOnly = !app.settings.almaEnabled && herdrShown
+    // herdr is set up on the computer and not turned off in Use: the
+    // phone's own (Settings → Use), else the computer's.
+    val herdrShown = app.agents?.available == true && me.yetone.alma.settings.PhoneUse.herdr(app.settings)
+    // Use herdr only (the phone's, or the computer's, desktop hds_off.go;
+    // Discord: royce): the phone opens on herdr and has no Alma side. Only
+    // while herdr is there to show, so the app never opens on nothing.
+    val herdrOnly = !me.yetone.alma.settings.PhoneUse.alma(app.settings) && herdrShown
     val personalHome = !wide && personalOn && !safeMode && !herdrOnly
     // Two columns (a tablet, a foldable open like a book): the list stays
     // home and the personal conversation is its first row, so it is never

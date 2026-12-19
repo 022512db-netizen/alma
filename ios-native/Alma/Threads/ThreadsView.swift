@@ -887,11 +887,12 @@ struct ThreadsView: View {
     /// is the heaviest first page, and the one that hung iOS 27.0 at launch.
     private var personalHomeShown: Bool { personalHome && !usesSplit && !LaunchGuard.shared.safeMode && !herdrOnly }
     /// herdr is set up on the computer and not turned off in its Use setting.
-    private var herdrShown: Bool { app.agents?.available == true && app.settings.herdrEnabled }
+    private var herdrShown: Bool { app.agents?.available == true && phoneUse.herdr(app.settings) }
     /// The computer is set to Use herdr only (desktop hds_off.go; Discord:
     /// royce): the phone opens on herdr and has no Alma side. Only while
     /// herdr is there to show, so the app never opens on nothing.
-    private var herdrOnly: Bool { !app.settings.almaEnabled && herdrShown }
+    private var herdrOnly: Bool { !phoneUse.alma(app.settings) && herdrShown }
+    @AppStorage(PhoneUse.key) private var phoneUse: PhoneUse = .computer
     /// Two columns (an iPad, a Duo): the list stays home and the personal
     /// conversation is its first row, so it is never out of reach.
     private var personalEntryShown: Bool { personalHome && usesSplit }
@@ -3062,6 +3063,39 @@ enum LaunchPage: String {
     /// who don't use her page (Discord: flydreamu2).
     case home, chats, herdr
     static let key = "launch.page"
+}
+
+/// Use on this phone: Alma, herdr or both, or the same as the computer's
+/// Settings → General → Use (the default). The phone's own choice, kept
+/// here and never sent to the computer (Discord: royce).
+enum PhoneUse: String, CaseIterable {
+    case computer, both, alma, herdr
+    static let key = "phone.use"
+
+    var label: LocalizedStringKey {
+        switch self {
+        case .computer: "Same as computer"
+        case .both: "Alma and herdr"
+        case .alma: "Alma only"
+        case .herdr: "herdr only"
+        }
+    }
+
+    func alma(_ s: AppSettings) -> Bool {
+        switch self {
+        case .computer: s.almaEnabled
+        case .both, .alma: true
+        case .herdr: false
+        }
+    }
+
+    func herdr(_ s: AppSettings) -> Bool {
+        switch self {
+        case .computer: s.herdrEnabled
+        case .both, .herdr: true
+        case .alma: false
+        }
+    }
 }
 
 /// The list's Alma row: Alma herself, the same live figure as over her

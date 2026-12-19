@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage(LaunchPage.key) private var launchPage: LaunchPage = .home
+    @AppStorage(PhoneUse.key) private var phoneUse: PhoneUse = .computer
     @AppStorage(GamesHint.offKey) private var gamesHintOff = false
     @AppStorage(TerminalFont.defaultsKey) private var terminalFontRaw = TerminalFont.jetbrains.rawValue
     @AppStorage(TerminalScheme.defaultsKey) private var terminalSchemeRaw = "mac"
@@ -272,6 +273,10 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    Picker("Use", selection: $phoneUse) {
+                        ForEach(PhoneUse.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .accessibilityIdentifier("settings.phoneUse")
                     Picker("Open at Launch", selection: $launchPage) {
                         Text("Alma").tag(LaunchPage.home)
                         Text("Chats").tag(LaunchPage.chats)

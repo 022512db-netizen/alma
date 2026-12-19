@@ -329,6 +329,10 @@ private fun SettingsRoot(
                 }
             }
             IosSection(footer = "herdr opens on the agent you had open last.") {
+                MenuRow(
+                    "Use", PhoneUse.label(PhoneUse.choice),
+                    PhoneUse.ALL.map { v -> MenuItem(PhoneUse.label(v), checked = v == PhoneUse.choice) { PhoneUse.set(v) } },
+                )
                 var launch by remember { mutableStateOf(me.yetone.alma.support.Defaults.string(LaunchPage.KEY) ?: LaunchPage.HOME) }
                 IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     T("Open at Launch", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
@@ -980,6 +984,42 @@ object LaunchPage {
     const val LAST_AGENT_KEY = "launch.lastAgentPage"
     /** The launch page is opened once a run, not each time the list returns. */
     var launched = false
+}
+
+/** Use on this phone: Alma, herdr or both, or the same as the computer's
+ *  Settings → General → Use (the default). The phone's own choice, kept
+ *  here and never sent to the computer (Discord: royce). */
+object PhoneUse {
+    const val KEY = "phone.use"
+    const val COMPUTER = "computer"
+    const val BOTH = "both"
+    const val ALMA = "alma"
+    const val HERDR = "herdr"
+    val ALL = listOf(COMPUTER, BOTH, ALMA, HERDR)
+
+    var choice by mutableStateOf(runCatching { me.yetone.alma.support.Defaults.string(KEY) }.getOrNull() ?: COMPUTER)
+        private set
+
+    fun set(v: String) { choice = v; me.yetone.alma.support.Defaults.set(KEY, v) }
+
+    fun label(v: String) = when (v) {
+        BOTH -> "Alma and herdr"
+        ALMA -> "Alma only"
+        HERDR -> "herdr only"
+        else -> "Same as computer"
+    }
+
+    fun alma(s: me.yetone.alma.networking.AppSettings) = when (choice) {
+        BOTH, ALMA -> true
+        HERDR -> false
+        else -> s.almaEnabled
+    }
+
+    fun herdr(s: me.yetone.alma.networking.AppSettings) = when (choice) {
+        BOTH, HERDR -> true
+        ALMA -> false
+        else -> s.herdrEnabled
+    }
 }
 
 /** Settings → Skills: the computer's skills and whether Alma draws new ones
