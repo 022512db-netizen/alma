@@ -436,3 +436,30 @@ func TestCtCiteNotes(t *testing.T) {
 		t.Fatal("ctSendCites")
 	}
 }
+
+// TestCtSecondQuoteTakesTheDraft: quote one passage, answer it in the
+// composer, quote a second one, and that answer moves into the first
+// passage's own reply box; later quotes leave the composer alone
+// (Discord: 一个喷嚏是思念).
+func TestCtSecondQuoteTakesTheDraft(t *testing.T) {
+	a, ts := liveApp()
+	ts.data.Messages = []api.Message{mustMsg("a0", "assistant", "First assistant point. Second assistant point. Third one.", 1)}
+	full := "First assistant point. Second assistant point. Third one."
+	quote := func(s string) {
+		i := strings.Index(full, s)
+		a.msgSelQuote(ts, "t1", "a0", s, []ui.SelectedText{{Text: full, Start: len([]rune(full[:i])), End: len([]rune(full[:i])) + len([]rune(s))}})
+	}
+	quote("First assistant point.")
+	a.draft["t1"] = "  Why this one?\n"
+	quote("Second assistant point.")
+	cites := a.n3aS().pending["t1"].allCites()
+	if len(cites) != 2 || cites[0].Note != "Why this one?" || cites[1].Note != "" || a.draft["t1"] != "" {
+		t.Fatalf("after the second quote: notes %q/%q, draft %q", cites[0].Note, cites[1].Note, a.draft["t1"])
+	}
+	a.draft["t1"] = "Overall: fine."
+	quote("Third one.")
+	cites = a.n3aS().pending["t1"].allCites()
+	if len(cites) != 3 || cites[1].Note != "" || a.draft["t1"] != "Overall: fine." {
+		t.Fatalf("a third quote moved the overall comment: %+v, draft %q", cites[1], a.draft["t1"])
+	}
+}

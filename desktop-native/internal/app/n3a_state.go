@@ -88,6 +88,14 @@ func (a *App) n3aAddCite(threadID string, rt *n3aReplyTo) {
 			return
 		}
 	}
+	if len(cur.cites) == 1 && strings.TrimSpace(cur.cites[0].Note) == "" && strings.TrimSpace(a.draft[threadID]) != "" {
+		// With one quote the composer holds its reply; the second gives
+		// each passage a box of its own, so that reply moves into the
+		// first one's rather than staying behind as if it were for both
+		// (Discord: 一个喷嚏是思念).
+		cur.cites[0].Note = strings.TrimSpace(a.draft[threadID])
+		a.draft[threadID] = ""
+	}
 	cur.cites = append(cur.cites, rt.cite)
 	cur.syncPrimaryCite()
 }
