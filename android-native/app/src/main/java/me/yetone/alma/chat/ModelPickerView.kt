@@ -125,6 +125,10 @@ fun ModelSheet(
     val grouped = (if (q.isEmpty() && selected != null) listOf(Group("current", "Current", listOf(selected))) else emptyList()) +
         (if (favs.isEmpty()) providers else listOf(Group("favorites", "Favorites", favs)) + providers)
 
+    // Names that more than one model wears (one model from several vendors
+    // in a router): those rows say which one they are.
+    val sharedTitles = filtered.groupingBy { modelTitle(it.name) }.eachCount().filterValues { it > 1 }.keys
+
     // A favorite is listed twice; only its first row is highlighted.
     val highlightKey = grouped.firstOrNull { g -> g.models.any { it.id == currentId } }?.key
     val setEffort: (String) -> Unit = { level ->
@@ -173,7 +177,7 @@ fun ModelSheet(
                         group.models.forEach { m ->
                             item(group.key + "/" + m.id) {
                                 val isCurrent = m.id == currentId && group.key == highlightKey
-                                ModelRow(m, isCurrent, effort,
+                                ModelRow(m, isCurrent, effort, modelTitle(m.name) in sharedTitles,
                                     onPick = {
                                         if (m.id == currentId) {
                                             if (m.reasoning) onEffortPage = true
@@ -218,7 +222,7 @@ fun ModelSheet(
 }
 
 @Composable
-private fun ModelRow(m: ModelInfo, isCurrent: Boolean, effort: String, onPick: () -> Unit, onEffort: () -> Unit) {
+private fun ModelRow(m: ModelInfo, isCurrent: Boolean, effort: String, shared: Boolean, onPick: () -> Unit, onEffort: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(14.dp))
@@ -228,11 +232,18 @@ private fun ModelRow(m: ModelInfo, isCurrent: Boolean, effort: String, onPick: (
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        T(
-            m.name, if (isCurrent) IosFont.body.semibold else IosFont.body, Theme.Text.primary,
-            Modifier.weight(1f).heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).pressableRow(onClick = onPick),
-            maxLines = 1,
-        )
+        // The whole name, wrapped rather than cut: a Magpie model's
+        // "<name> · <source>" lost its source to the ellipsis, so one model
+        // from several vendors read as identical rows (X: @iamforu_). The
+        // source goes on its own line; a name others share shows its id.
+        val detail = modelSource(m.name) ?: if (shared) m.modelId else null
+        Column(
+            Modifier.weight(1f).heightIn(min = 48.dp).pressableRow(onClick = onPick).padding(vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+        ) {
+            T(modelTitle(m.name), if (isCurrent) IosFont.body.semibold else IosFont.body, Theme.Text.primary, maxLines = 2)
+            if (detail != null) T(detail, IosFont.footnote, Theme.Text.secondary, maxLines = 2)
+        }
         if (isCurrent && m.reasoning) {
             val label = effortLabel(effort)
             Row(
@@ -260,6 +271,12 @@ private fun FastRow(on: Boolean, onChange: (Boolean) -> Unit) {
         IosToggle(on, onChange)
     }
 }
+
+/** A model's name without its " · <source>" (Magpie's label for where it comes from). */
+internal fun modelTitle(name: String): String = name.substringBefore(" · ").ifBlank { name }
+
+/** Where a Magpie model comes from, the part of its name after " · ". */
+internal fun modelSource(name: String): String? = name.substringAfter(" · ", "").trim().ifEmpty { null }
 
 internal fun modelLevels(m: ModelInfo): List<String> = m.reasoningLevels.ifEmpty { listOf("low", "medium", "high") }
 
