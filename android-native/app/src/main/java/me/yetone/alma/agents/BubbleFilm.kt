@@ -332,7 +332,7 @@ internal fun BubbleFilm(
     }
 
     fun pop(s: Sheet, i: Int, wrung: Boolean = false) {
-        if (s.popped[i]) return
+        if (i !in 0 until s.n || s.popped[i]) return
         s.popped[i] = true
         lastPopped[0] = i
         s.pressedAt[i] = -1
@@ -529,6 +529,12 @@ internal fun BubbleFilm(
         val (cols, rows) = BubbleFilmState.grid(size.width / density, size.height / density)
         if (s == null || s.cols != cols || s.rows != rows) {
             refill = null
+            // The bubbles queued to give were the old grid's: turning the
+            // phone while it's rolled wrings it (the gyroscope), so they
+            // were still queued when the turn laid out a new grid, and
+            // the next one burst was past its end (Discord: TheSiren).
+            tube.cracking.clear()
+            tube.strain = 0f
             sheet = make(resume = true)?.also { save(it) }
             held.clear()
             report()
