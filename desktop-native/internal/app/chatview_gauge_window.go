@@ -27,6 +27,37 @@ type cvWin struct {
 	override int
 	busy     bool
 	seq      int
+	editing  bool   // the Custom chip is open as a field
+	draft    string // what is typed in it
+	focused  bool   // the field had focus (a blur then closes it)
+}
+
+// cvWinMin and cvWinMax bound a typed window.
+const (
+	cvWinMin = 1_000
+	cvWinMax = 10_000_000
+)
+
+// cvParseWindow reads a typed window: "300K", "1.5M", "256000",
+// "256,000". ok is false for anything else or out of range.
+func cvParseWindow(s string) (int, bool) {
+	s = strings.ToLower(strings.TrimSpace(strings.NewReplacer(",", "", "_", "", " ", "").Replace(s)))
+	mul := 1.0
+	switch {
+	case strings.HasSuffix(s, "k"):
+		mul, s = 1_000, strings.TrimSuffix(s, "k")
+	case strings.HasSuffix(s, "m"):
+		mul, s = 1_000_000, strings.TrimSuffix(s, "m")
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f <= 0 {
+		return 0, false
+	}
+	n := int(f*mul + 0.5)
+	if n < cvWinMin || n > cvWinMax {
+		return 0, false
+	}
+	return n, true
 }
 
 // cvSplitModel is "provider:model" split at the first colon.
@@ -232,6 +263,62 @@ func (a *App) cvWinRow(c *ui.Context, p *theme.Palette) {
 					a.cvWinSave(n)
 				}
 			}
+			a.cvWinCustom(c, p)
 		})
 	})
+}
+
+// cvWinCustom is the last chip, Custom: it opens as a field that takes any
+// window ("300K", "1.5M", "256000"); Enter stores it, leaving the field
+// closes it (Discord: xiaoyumuxi).
+func (a *App) cvWinCustom(c *ui.Context, p *theme.Palette) {
+	w := &a.cv.win
+	if !w.editing {
+		label := i18n.T("chat.contextUsage.windowCustom", "Custom")
+		b := ui.ButtonBase(c.Key("cv-win-custom")).Height(20).Padding(0, 6.5, 0, 6.5).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).
+			Label(label).Disabled(w.busy)
+		if b.Hovered() && !w.busy {
+			b.Background(rowHover(p))
+		}
+		b.Transition(colorFade(hoverDuration))
+		b.Children(func() {
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+		})
+		if b.Clicked() {
+			w.editing, w.draft, w.focused = true, "", false
+			if w.override != 0 {
+				w.draft = cvWinLabel(w.override)
+			}
+		}
+		return
+	}
+	a.cvWinField(c, p)
+}
+
+// cvWinField is the Custom chip opened as a field.
+func (a *App) cvWinField(c *ui.Context, p *theme.Palette) {
+	w := &a.cv.win
+	valid := true
+	if strings.TrimSpace(w.draft) != "" {
+		_, valid = cvParseWindow(w.draft)
+	}
+	in := ui.TextInputBase(c.Key("cv-win-in"), &w.draft).Placeholder(i18n.T("chat.contextUsage.windowCustomPlaceholder", "e.g. 300K")).
+		PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).FontSize(textXs).LineHeight(lhXs).
+		Height(20).Width(64).Padding(0, 6.5).Radius(radiusMd).Border(1, p.Input).AutoFocus().
+		OnSubmit(func() {
+			if n, ok := cvParseWindow(w.draft); ok {
+				w.editing = false
+				if n != w.override {
+					a.cvWinSave(n)
+				}
+			}
+		})
+	if !valid {
+		in.BorderColor(p.Destructive.Alpha(0.6))
+	}
+	if in.Focused() {
+		w.focused = true
+	} else if w.focused {
+		w.editing = false
+	}
 }

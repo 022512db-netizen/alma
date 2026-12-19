@@ -474,6 +474,8 @@
             "autoCompactOff": "Автосжатие выключено",
             "window": "Контекстное окно",
             "windowAuto": "Авто",
+            "windowCustom": "Своё",
+            "windowCustomPlaceholder": "напр. 300K",
             "overflowNotice": "Контекст превысил лимит — он будет сжат перед следующим сообщением.",
             "compactFailed": "Не удалось сжать",
             "nothingToCompact": "Сжимать больше нечего",

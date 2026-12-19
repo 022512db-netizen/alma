@@ -43,3 +43,18 @@ func TestCVWindowOverride(t *testing.T) {
 		t.Fatalf("split %q %q", pid, mid)
 	}
 }
+
+// A typed window: K and M suffixes, separators, the range (Discord:
+// xiaoyumuxi).
+func TestCVParseWindow(t *testing.T) {
+	for s, want := range map[string]int{"300K": 300_000, "300k": 300_000, " 1.5M ": 1_500_000, "256000": 256_000, "256,000": 256_000, "128_000": 128_000, "2m": 2_000_000} {
+		if n, ok := cvParseWindow(s); !ok || n != want {
+			t.Errorf("%q = %d %v, want %d", s, n, ok, want)
+		}
+	}
+	for _, s := range []string{"", "abc", "0", "-5K", "500", "20M", "1.5.0K", "K"} {
+		if n, ok := cvParseWindow(s); ok {
+			t.Errorf("%q took %d", s, n)
+		}
+	}
+}

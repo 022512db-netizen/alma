@@ -474,6 +474,8 @@
             "autoCompactOff": "Auto-compact is off",
             "window": "Context window",
             "windowAuto": "Auto",
+            "windowCustom": "Custom",
+            "windowCustomPlaceholder": "e.g. 300K",
             "overflowNotice": "Context is over the limit — it will be compacted before the next message.",
             "compactFailed": "Compaction failed",
             "nothingToCompact": "Nothing left to compact",
