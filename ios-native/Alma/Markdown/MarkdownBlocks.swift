@@ -594,14 +594,20 @@ struct MarkdownText: View, Equatable {
         // A reply of tens of thousands of characters shows its head here and
         // the rest in a sheet (LongText.swift).
         if !streaming, let head = LongText.head(text) {
-            if continued == text, let first = LongText.rows(text)?.first {
-                // The chat list shows the rest in rows after this one.
-                MarkdownText(text: first)
-            } else {
+            // Never a MarkdownText straight in a branch of its own body: iOS
+            // 17 and 18 count a view's rows from its type alone, and a type
+            // that holds itself with no container between recurses until the
+            // stack runs out, at launch (TestFlight crashes in
+            // _ConditionalContent._viewListCount, Discord: yaoqianxuL). The
+            // VStack ends the count.
             VStack(alignment: .leading, spacing: 10) {
-                MarkdownText(text: head)
-                LongTextNote(full: text, shown: head)
-            }
+                if continued == text, let first = LongText.rows(text)?.first {
+                    // The chat list shows the rest in rows after this one.
+                    MarkdownText(text: first)
+                } else {
+                    MarkdownText(text: head)
+                    LongTextNote(full: text, shown: head)
+                }
             }
         } else {
             blocksView
