@@ -35,6 +35,8 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.SheetValue
 import androidx.compose.animation.core.infiniteRepeatable
@@ -805,7 +807,17 @@ fun IosMenu(
     ) {
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
-        Box(Modifier.padding(bleed)) {
+        // The shadow margin is part of the popup's window, so a tap there
+        // reached nothing: just beside the menu, nothing answered (Discord:
+        // tangcuyu). There it is a tap outside, and closes the menu.
+        val dismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
+        Box(
+            Modifier.pointerInput(bleedPx) {
+                detectTapGestures { p ->
+                    if (inMenuMargin(p.x, p.y, size.width, size.height, bleedPx)) dismiss()
+                }
+            }.padding(bleed),
+        ) {
         AnimatedVisibility(
             shown,
             enter = fadeIn(tween(120, easing = Motion.enter)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.9f,
@@ -817,6 +829,10 @@ fun IosMenu(
         }
     }
 }
+
+/** Whether a tap at (x, y) in the menu's popup window falls in its shadow margin, off the panel. */
+internal fun inMenuMargin(x: Float, y: Float, width: Int, height: Int, margin: Int): Boolean =
+    x < margin || y < margin || x > width - margin || y > height - margin
 
 /**
  * Where `Popup(alignment, offset)` would put the menu, kept on screen: a menu
