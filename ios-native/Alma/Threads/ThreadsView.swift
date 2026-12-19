@@ -1012,14 +1012,23 @@ struct ThreadsView: View {
         }
     }
 
-    @ViewBuilder
+    /// A Duo's list column: the chats and the agents both kept alive, slid
+    /// between as the phone's sidebar is (SidePager). Swapping one for the
+    /// other built the whole agents page on the tap that opened it, and the
+    /// whole chat list (its avatars, its badges) on the tap back: a frozen
+    /// beat each way, then a cut.
     private var duoList: some View {
-        Group {
-            if inAgents {
-                agentsList
-            } else {
-                NavigationStack { threadList }
-            }
+        DuoSidePager(side: inAgents ? .herdr : .alma, herdrShown: herdrWarmed || inAgents) {
+            NavigationStack { threadList }
+        } herdr: {
+            agentsColumn(active: inAgents)
+        }
+        // Built once the chats have settled, so the first tap finds it laid out.
+        .task(id: herdrShown) {
+            guard herdrShown, !herdrWarmed else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            herdrWarmed = true
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownListWidth = $0 }
     }
@@ -1126,9 +1135,11 @@ struct ThreadsView: View {
     }
 
     /// The agents' own list in the sidebar, with the way back to the chats.
-    private var agentsList: some View {
+    private var agentsList: some View { agentsColumn(active: true) }
+
+    private func agentsColumn(active: Bool) -> some View {
         NavigationStack(path: agentsListPath) {
-            AgentsHomeView()
+            AgentsHomeView(isActive: active)
                 .environment(\.agentSidebarSelection, agentSelection)
                 // On a Duo the list sits in a plain navigation column with no
                 // sidebar glass behind it: paint the same sidebar tone as the
@@ -3457,6 +3468,28 @@ private struct InsetHitShape: Shape {
 @MainActor
 final class SideDrag {
     var progress: CGFloat?
+}
+
+/// A Duo's list column: the chats and the agents in a SidePager, slid by
+/// the Agents and Chats buttons. The change reaches here through DuoHome's
+/// UIKit hosting, which sets the new root without the animation: only the
+/// first switch slid, the rest cut. The pager takes the side up itself,
+/// animated, the frame after it changes.
+private struct DuoSidePager<Alma: View, Herdr: View>: View {
+    let side: SidebarSide
+    let herdrShown: Bool
+    @ViewBuilder let alma: Alma
+    @ViewBuilder let herdr: Herdr
+    @State private var drag = SideDrag()
+    @State private var shown: SidebarSide?
+
+    var body: some View {
+        let at = shown ?? side
+        SidePager(drag: drag, side: at, herdrShown: herdrShown || at == .herdr) { alma } herdr: { herdr }
+            .onChange(of: side) { _, now in
+                withAnimation(Motion.snappy) { shown = now }
+            }
+    }
 }
 
 /// The Alma list and the agents page side by side, slid by the side switch:
