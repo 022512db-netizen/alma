@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +36,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.SpinnerSize
@@ -170,12 +175,38 @@ private fun PickerPanel(maxHeight: Dp, content: @Composable ColumnScope.() -> Un
     Column(
         Modifier.padding(horizontal = Theme.Spacing.gutter)
             .fillMaxWidth()
-            .heightIn(max = maxHeight)
+            .heightIn(max = pickerRoom(maxHeight))
             .clip(shape)
             .floatingChrome(shape),
         content = content,
     )
 }
+
+/**
+ * The panel's height cap with the keyboard up (Discord: TheSiren): the
+ * window less the keyboard, the status bar, the page's top bar and the
+ * composer under the panel. With a keyboard over half a landscape phone a
+ * 300dp list ran off the top of the screen, its first rows out of reach;
+ * now it shrinks and scrolls inside. Never under two rows.
+ */
+@Composable
+private fun pickerRoom(maxHeight: Dp): Dp {
+    val density = LocalDensity.current
+    val window = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val ime = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+    val top = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    return pickerRoom(maxHeight, window, ime, top)
+}
+
+/** [pickerRoom]'s arithmetic, for tests: what is left above the composer. */
+internal fun pickerRoom(maxHeight: Dp, window: Dp, ime: Dp, statusBar: Dp): Dp {
+    val room = window - ime - statusBar - PICKER_RESERVE
+    return minOf(maxHeight, maxOf(room, PICKER_MIN))
+}
+
+/** The page's top bar plus the composer and its margins, under and over the panel. */
+internal val PICKER_RESERVE = 190.dp
+internal val PICKER_MIN = 88.dp
 
 @Composable
 private fun PickerSectionHeader(title: String, detail: String? = null) {

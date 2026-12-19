@@ -63,7 +63,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -1142,15 +1141,10 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
 
     // MARK: effects
 
-    // The keyboard put away (Back, its own hide key) takes the `/` or `@`
-    // list with it, as on iOS; Back with the keyboard already down closes
+    // The keyboard put away keeps the `/` or `@` list open (Discord:
+    // TheSiren): putting it away is how to make room for a long list, and
+    // the field keeps its focus. Back with the keyboard already down closes
     // the list before it leaves the page.
-    val imeUp = WindowInsets.isImeVisible
-    var imeWasUp by remember { mutableStateOf(imeUp) }
-    LaunchedEffect(imeUp) {
-        if (imeWasUp && !imeUp) closeTrigger()
-        imeWasUp = imeUp
-    }
     BackHandler(enabled = trigger != null) { closeTrigger() }
 
     var lastSeenText by remember { mutableStateOf<String?>(null) }
