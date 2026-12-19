@@ -37,6 +37,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/memplatform"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -273,11 +274,7 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 			continue
 		}
 		if m := idMarker.FindStringSubmatch(texts[i]); m != nil {
-			p := memPlatform
-			if p == "" {
-				p = "telegram"
-			}
-			run.userID = p + ":" + m[1]
+			run.userID = memplatform.ForID(memPlatform, m[1]) + ":" + m[1]
 		}
 		break
 	}

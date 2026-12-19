@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/memplatform"
 )
 
 // AutoToolSelection is AUTO_TOOL_SELECTION.
@@ -225,10 +226,7 @@ func AnalysesSections(in AnalysesInputs) (*jsonx.Object, string) {
 			userID = in.Mapping.Platform + ":" + in.Mapping.ExternalUserID
 		}
 		if m := idTag.FindStringSubmatch(raw); m != nil {
-			if platform == "" {
-				platform = "telegram"
-			}
-			userID = platform + ":" + m[1]
+			userID = memplatform.ForID(platform, m[1]) + ":" + m[1]
 		}
 		s := jsonx.NewObject()
 		s.Set("message", text)

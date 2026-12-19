@@ -206,6 +206,7 @@ import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } fr
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort, ChatMessageMetadata } from './database-schema';
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
 import { channelReasoningEffort } from './channels/channel-effort';
+import { memoryPlatformForId } from './channels/memory-platform';
 import * as sherpaTts from './tts/sherpa/engine';
 import { testSpeechInput, transcribeCloud, type SpeechProviderSettings } from './speech';
 import { initSpeechStyleClerk } from './speech/style';
@@ -27236,7 +27237,7 @@ Do NOT include any explanation, just output the title directly.${
             const userText = this.extractTextFromUIMessage(lastUserMsg);
             const idMatch = userText.match(/\[id:(\d+)\]/);
             if (idMatch) {
-                memoryUserId = `${memoryPlatform || 'telegram'}:${idMatch[1]}`;
+                memoryUserId = `${memoryPlatformForId(memoryPlatform, idMatch[1])}:${idMatch[1]}`;
             }
         }
         const memoryLinkedIds = memoryUserId ? this.resolveLinkedUserIds(memoryUserId) : undefined;
@@ -29006,7 +29007,7 @@ ${memoryList}`;
                 /* ignore */
             }
             const idMatch = rawUserTextForAnalysis.match(/\[id:(\d+)\]/);
-            if (idMatch) memUserId = `${memPlatform || 'telegram'}:${idMatch[1]}`;
+            if (idMatch) memUserId = `${memoryPlatformForId(memPlatform, idMatch[1])}:${idMatch[1]}`;
         }
         const runMemoryRetrieval = () =>
             this.retrieveMemoriesForContext(
