@@ -420,10 +420,8 @@
 "Tasks (%lld/%lld)" = "任务（%1$lld/%2$lld）";
 
 /* X: @iamforu_ — quick phrases, Alma's menu */
-"Send Right Away" = "立即发送";
-"The phrase goes into the message box; tap Send to send it." = "短句会填入输入框，点发送才发出。";
-"The phrase is sent as soon as you let go." = "松手后短句立即发出。";
-"Hold Send, slide up to a phrase and let go to pick it." = "按住发送键，上滑到短句后松手即可选中。";
+"Send Right Away" = "选中即发送";
+"Hold Send, slide up to a phrase and let go to put it in the message." = "按住发送按钮，往上滑到某个短句，松手就填进输入框。";
 "Past Chats" = "过往对话";
 "Sort By" = "排序方式";
 "GTD Chat Order" = "GTD 聊天排序";

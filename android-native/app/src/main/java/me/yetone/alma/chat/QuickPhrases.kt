@@ -1,5 +1,7 @@
-// Short replies sent with one gesture: hold Send, slide up to a phrase, let
-// go and it goes out (Discord: Alex). iOS: Chat/QuickPhrases.swift.
+// Short replies picked with one gesture: hold Send, slide up to a phrase, let
+// go and it fills the message, which Send then sends (X: @iamforu_); with
+// Send Right Away on it goes out at once (Discord: Alex). iOS:
+// Chat/QuickPhrases.swift.
 
 package me.yetone.alma.chat
 
@@ -80,13 +82,14 @@ object QuickPhrases {
         Defaults.set(KEY, raw)
     }
 
-    /** A picked phrase fills the field and waits for Send, instead of going
-     *  out on release (X: @iamforu_). Off, as Alex designed it, by default. */
-    const val FILL_KEY = "composer.quickPhrases.fill"
-    private val fillState by lazy { mutableStateOf(Defaults.bool(FILL_KEY)) }
-    var fillOnly: Boolean
-        get() = fillState.value
-        set(v) { fillState.value = v; Defaults.set(FILL_KEY, v) }
+    /** A picked phrase fills the field and Send sends it (X: @iamforu_);
+     *  with Send Right Away on it goes out on release (Discord: Alex). Same
+     *  key and default as iOS's QuickPhrases.sendsKey. */
+    const val SENDS_KEY = "composer.quickPhrases.sends"
+    private val sendsState by lazy { mutableStateOf(Defaults.bool(SENDS_KEY)) }
+    var sends: Boolean
+        get() = sendsState.value
+        set(v) { sendsState.value = v; Defaults.set(SENDS_KEY, v) }
 
     fun decode(raw: String?): List<String> =
         raw?.split('\n')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: defaults
