@@ -680,11 +680,14 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     }
 
     /** A quick phrase picked off Send's hold: it goes out as if typed and
-     *  sent (into a running reply, it steers it, like any send then). */
+     *  sent (into a running reply, it steers it, like any send then). With
+     *  Quick Phrases → Send Right Away off it only fills the field, and Send
+     *  sends it (X: @iamforu_). */
     fun sendPhrase(phrase: String) {
         if (text.trim().isNotEmpty() || attachments.isNotEmpty() || model.editing != null) return
         text = phrase
         tokens = emptyList()
+        if (QuickPhrases.fillOnly) { refocus += 1; return }
         primaryAction()
     }
 

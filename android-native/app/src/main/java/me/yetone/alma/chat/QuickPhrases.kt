@@ -80,6 +80,14 @@ object QuickPhrases {
         Defaults.set(KEY, raw)
     }
 
+    /** A picked phrase fills the field and waits for Send, instead of going
+     *  out on release (X: @iamforu_). Off, as Alex designed it, by default. */
+    const val FILL_KEY = "composer.quickPhrases.fill"
+    private val fillState by lazy { mutableStateOf(Defaults.bool(FILL_KEY)) }
+    var fillOnly: Boolean
+        get() = fillState.value
+        set(v) { fillState.value = v; Defaults.set(FILL_KEY, v) }
+
     fun decode(raw: String?): List<String> =
         raw?.split('\n')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: defaults
 

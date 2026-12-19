@@ -1139,7 +1139,14 @@ private fun QuickPhrasesEditor() {
         me.yetone.alma.chat.QuickPhrases.set(list)
     }
     SettingsPageScaffold("Quick Phrases") {
-        IosSection(footer = "Hold Send, slide up to a phrase and let go to send it.") {
+        val fill = me.yetone.alma.chat.QuickPhrases.fillOnly
+        IosSection(footer = if (fill) "The phrase goes into the message box; tap Send to send it." else "The phrase is sent as soon as you let go.") {
+            IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                T("Send Right Away", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                IosToggle(!fill, { Haptics.selection(); me.yetone.alma.chat.QuickPhrases.fillOnly = !it })
+            }
+        }
+        IosSection(footer = "Hold Send, slide up to a phrase and let go to pick it.") {
             phrases.forEachIndexed { i, p ->
                 IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     androidx.compose.foundation.text.BasicTextField(
