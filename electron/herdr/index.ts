@@ -393,6 +393,8 @@ function readLoginShellEnv(): void {
 }
 
 const STREAM_POLL_MS = 350;
+/** How long the sleep sweep leaves a chat it found busy before trying it again. */
+export const SLEEP_BUSY_RETRY_MS = 10 * 60_000;
 /** How often (in stream ticks) an agy chat looks at agy's index for a rewind: about every 2 s. */
 const AGY_INDEX_TICKS = 6;
 /** Background subagents' meta files are read every this many stream ticks (about two seconds). */
@@ -643,6 +645,13 @@ export class HerdrService {
     private awaitingAnswer = new Set<string>();
     /** Panes the sleep sweep found with a loop or goal of their own still going (keep-going.ts). */
     private goingOn = new Set<string>();
+    /**
+     * Panes the sleep sweep last found busy (work left in the background,
+     * a session herdr has wrong), and when: tried again after
+     * SLEEP_BUSY_RETRY_MS, so the oldest busy chats don't take every turn
+     * and keep the ones behind them awake (Discord: JackL).
+     */
+    private sleepBusy = new Map<string, number>();
     private readonly ongoing = new OngoingScan();
     /** Each chat's recaps, for when the user comes back to it (recap.ts). */
     private readonly recaps: HerdrRecaps;
@@ -3737,6 +3746,7 @@ export class HerdrService {
             await this.recheckGoingOn();
             const snapshot = this.hub.currentSnapshot();
             const now = Date.now();
+            for (const [id, at] of this.sleepBusy) if (now - at >= SLEEP_BUSY_RETRY_MS) this.sleepBusy.delete(id);
             const rule = {
                 sleepMs: prefs.sleep_enabled ? prefs.sleep_minutes * 60_000 : null,
                 reapMs: prefs.reap_enabled ? prefs.reap_minutes * 60_000 : null,
@@ -3757,7 +3767,8 @@ export class HerdrService {
                     this.waking.has(p.pane_id) ||
                     this.sleep.has(p.pane_id) ||
                     this.awaitingAnswer.has(p.pane_id) ||
-                    this.goingOn.has(p.pane_id),
+                    this.goingOn.has(p.pane_id) ||
+                    this.sleepBusy.has(p.pane_id),
             });
             let n = 0;
             for (const c of picks) {
@@ -3773,9 +3784,14 @@ export class HerdrService {
                 }
                 try {
                     await this.sleepPane(c.pane.pane_id);
+                    this.sleepBusy.delete(c.pane.pane_id);
                     n++;
                 } catch (err) {
-                    if (err instanceof HerdrRpcError && err.code === 'busy') continue;
+                    if (err instanceof HerdrRpcError && err.code === 'busy') {
+                        this.sleepBusy.set(c.pane.pane_id, now);
+                        console.log(`[herdr] ${c.pane.pane_id} stays awake for now: ${err.message}`);
+                        continue;
+                    }
                     console.warn(`[herdr] sleep ${c.pane.pane_id}:`, err instanceof Error ? err.message : err);
                 }
             }

@@ -60,7 +60,16 @@ type SleepSweep struct {
 	awaitingAnswer []string
 	goingOn        []string
 	spawnedMissing map[string]float64
+	// sleepBusy: the chats the sweep last found busy (work left in the
+	// background, a session herdr has wrong), and when: tried again after
+	// SleepBusyRetryMS, so the oldest busy chats don't take every turn and
+	// keep the ones behind them awake (Discord: JackL).
+	sleepBusy map[string]float64
 }
+
+// SleepBusyRetryMS is how long the sweep leaves a chat it found busy
+// before trying it again.
+const SleepBusyRetryMS = 10 * 60_000
 
 func yes(f func() bool) bool { return f == nil || f() }
 
@@ -118,6 +127,14 @@ func (w *SleepSweep) hold(list *[]string, id string) {
 	w.mu.Unlock()
 }
 
+// busyHeld is whether the sweep found the chat busy within SleepBusyRetryMS.
+func (w *SleepSweep) busyHeld(id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, ok := w.sleepBusy[id]
+	return ok
+}
+
 // recheck lets go of the chats `still` no longer says to keep awake.
 func (w *SleepSweep) recheck(list *[]string, still func(string) bool) {
 	w.mu.Lock()
@@ -171,6 +188,13 @@ func (w *SleepSweep) Sweep() int {
 		}
 	}
 	now := c.now()
+	w.mu.Lock()
+	for id, at := range w.sleepBusy {
+		if now-at >= SleepBusyRetryMS {
+			delete(w.sleepBusy, id)
+		}
+	}
+	w.mu.Unlock()
 	rule := ReapRule{Spawned: map[string]bool{}, Followed: func(id string) bool { return w.follow(id) != nil }}
 	if prefs.SleepEnabled {
 		ms := prefs.SleepMinutes * 60_000
@@ -213,7 +237,8 @@ func (w *SleepSweep) Sweep() int {
 				c.Waking(id) ||
 				c.Asleep.Has(id) ||
 				w.held(&w.awaitingAnswer, id) ||
-				w.held(&w.goingOn, id)
+				w.held(&w.goingOn, id) ||
+				w.busyHeld(id)
 		},
 	})
 	n := 0
@@ -232,11 +257,21 @@ func (w *SleepSweep) Sweep() int {
 		if err := c.SleepPane(id); err != nil {
 			var re *RPCError
 			if errors.As(err, &re) && re.Code == "busy" {
+				w.mu.Lock()
+				if w.sleepBusy == nil {
+					w.sleepBusy = map[string]float64{}
+				}
+				w.sleepBusy[id] = now
+				w.mu.Unlock()
+				c.logf("[herdr] %s stays awake for now: %s", id, re.Message)
 				continue
 			}
 			w.warnf("[herdr] sleep %s: %s", id, err.Error())
 			continue
 		}
+		w.mu.Lock()
+		delete(w.sleepBusy, id)
+		w.mu.Unlock()
 		n++
 	}
 	if n > 0 {
