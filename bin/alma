@@ -341,6 +341,251 @@ async function resolveHerdrGroup(hp, nameOrId, explicitId) {
     return { id: await makeThreadGroupId(), name: raw };
 }
 
+// ── Which computer: every computer's herdr workspaces, and the pick ──
+// The user's coding projects are open in herdr on this computer and on
+// their other computers (alma herdr computers). An agent handing work over
+// used to see only this computer's workspaces, so a project open only on the
+// home PC was opened here or not found. herdrFleet lists them all;
+// pickHerdrComputer chooses where a task goes (--computer auto) and says
+// why, or why it can't — never this computer by default when the project
+// isn't here.
+
+/** One GET that never exits: {ok, status, body, error}. */
+async function apiTry(path, timeoutMs) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    try {
+        const resp = await fetch(`${BASE_URL}${path}`, { signal: ctl.signal });
+        const text = await resp.text();
+        let body = null;
+        try {
+            body = text ? JSON.parse(text) : null;
+        } catch {
+            body = null;
+        }
+        const errMsg = body && typeof body === 'object' && body.error ? (typeof body.error === 'string' ? body.error : body.error.message || body.error.code) : null;
+        if (!resp.ok || errMsg) return { ok: false, status: resp.status, body, error: errMsg || `HTTP ${resp.status}${text && !body ? ` — ${text.slice(0, 200)}` : ''}` };
+        return { ok: true, status: resp.status, body };
+    } catch (err) {
+        return { ok: false, status: 0, body: null, error: ctl.signal.aborted ? `no answer in ${Math.round(timeoutMs / 1000)}s` : describeConnectError(err).replace(/^Error: /, '') };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function fleetWorkspaces(body) {
+    const list = body && Array.isArray(body.workspaces) ? body.workspaces : [];
+    return list.map(w => {
+        const agents = Array.isArray(w.chats) ? w.chats.filter(c => c && c.agent) : [];
+        return {
+            id: w.workspace_id,
+            label: w.label || '',
+            folder: w.folder || '',
+            chats: agents.length,
+            free: agents.filter(c => c.status === 'idle' || c.status === 'done').length,
+        };
+    });
+}
+
+function thisComputerName() {
+    return (_os.hostname() || 'this computer').replace(/\.local$/i, '');
+}
+
+/**
+ * Every computer and its herdr workspaces: this one first, then each of the
+ * user's other computers (dialled now if it wasn't connected). A computer
+ * that can't be reached is listed with why, its workspaces unknown.
+ */
+async function herdrFleet() {
+    const timeoutMs = Number(process.env.ALMA_HERDR_FLEET_TIMEOUT_MS) || 20000;
+    const [local, comps] = await Promise.all([apiTry('/api/herdr/workspaces', timeoutMs), apiTry('/api/herdr/computers', 10000)]);
+    const fleet = [
+        {
+            id: null,
+            label: thisComputerName(),
+            local: true,
+            online: local.ok,
+            state: local.ok ? 'online' : 'error',
+            workspaces: local.ok ? fleetWorkspaces(local.body) : null,
+            ...(local.ok ? {} : { error: local.error }),
+        },
+    ];
+    let computersError = null;
+    const others = comps.ok && Array.isArray(comps.body?.computers) ? comps.body.computers : [];
+    // No desktop app attached (alma-server alone) or an older server: only this computer is known.
+    if (!comps.ok && comps.status !== 404) computersError = comps.error;
+    const remote = await Promise.all(
+        others.map(async c => {
+            const r = await apiTry(`/api/herdr/computers/${c.id}/workspaces`, timeoutMs);
+            return {
+                id: c.id,
+                label: c.label || c.id,
+                local: false,
+                online: r.ok,
+                state: r.ok ? 'connected' : 'unreachable',
+                workspaces: r.ok ? fleetWorkspaces(r.body) : null,
+                ...(r.ok ? {} : { error: r.error }),
+            };
+        })
+    );
+    return { computers: [...fleet, ...remote], ...(computersError ? { computersError } : {}) };
+}
+
+const fleetSlash = p => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
+const fleetBase = p => fleetSlash(p).split('/').pop() || '';
+
+/** `~` and `~/x` as this computer's home; anything else as given (relative → absolute). */
+function fleetLocalPath(p) {
+    const home = process.env.HOME || _os.homedir() || '';
+    const s = String(p || '').trim();
+    if (!s) return '';
+    if (s === '~') return home;
+    if (s.startsWith('~/')) return _path.join(home, s.slice(2));
+    return _path.resolve(s);
+}
+
+/**
+ * How well a workspace on a computer matches what the task names, 0 for not
+ * at all. 3: its id (this computer's ids only: each computer numbers its own),
+ * its name, its folder, or a folder inside it on this computer. 2: the same
+ * place under the home folder (~/code/game here is ~/code/game there).
+ * 1: only the folder's last name is the same.
+ */
+function fleetScore(w, c, q) {
+    let best = 0;
+    if (q.workspace) {
+        const s = q.workspace.trim();
+        const lower = s.toLowerCase();
+        if (c.local && w.id === s) best = 3;
+        else if (w.label.toLowerCase() === lower) best = 3;
+        else if (fleetSlash(w.folder) && fleetSlash(w.folder) === fleetSlash(fleetLocalPath(s)) && c.local) best = 3;
+        else if (fleetBase(w.folder).toLowerCase() === lower) best = Math.max(best, 2);
+        else if (w.label.toLowerCase().includes(lower) && lower.length >= 3) best = Math.max(best, 1);
+    }
+    // A --workspace given as a folder (~/code/game) is matched as one too.
+    const asPath = q.cwd || (/[\\/]|^~/.test(q.workspace || '') ? q.workspace : '');
+    if (asPath) {
+        const abs = fleetSlash(fleetLocalPath(asPath));
+        const folder = fleetSlash(w.folder);
+        const home = fleetSlash(process.env.HOME || _os.homedir() || '');
+        if (folder) {
+            if (c.local && (abs === folder || abs.startsWith(folder + '/'))) best = Math.max(best, 3);
+            else if (!c.local && abs === folder) best = Math.max(best, 3);
+            else {
+                const tail = home && abs.startsWith(home + '/') ? abs.slice(home.length + 1) : '';
+                if (tail && folder.toLowerCase().endsWith('/' + tail.toLowerCase())) best = Math.max(best, 2);
+                else if (fleetBase(folder).toLowerCase() === fleetBase(abs).toLowerCase() && fleetBase(abs)) best = Math.max(best, 1);
+            }
+        }
+    }
+    return best;
+}
+
+const fleetName = c => (c.local ? `this computer (${c.label})` : `"${c.label}"`);
+
+/**
+ * Where a task for this workspace/folder runs. {computer: null|{id,label},
+ * workspace?: the matched one, reason} or {error, reason}. This computer when
+ * the project is open here; else the one other computer that has it open;
+ * else this computer when the folder is on its disk. Two other computers
+ * that both have it, or none, is not guessed: the reason says what was found.
+ */
+function pickHerdrComputer(fleet, q) {
+    const comps = fleet.computers;
+    const scored = comps.map(c => {
+        let top = 0;
+        let ws = null;
+        for (const w of c.workspaces || []) {
+            const s = fleetScore(w, c, q);
+            if (s > top) {
+                top = s;
+                ws = w;
+            }
+        }
+        return { c, top, ws };
+    });
+    const what = q.workspace ? `workspace "${q.workspace}"` : `folder ${q.cwd}`;
+    const down = comps.filter(c => !c.online);
+    const downNote = down.length ? `; not reachable, so not checked: ${down.map(c => `${fleetName(c)} (${c.error})`).join(', ')}` : '';
+    const max = Math.max(0, ...scored.map(s => s.top));
+    if (max > 0) {
+        const tops = scored.filter(s => s.top === max);
+        const here = tops.find(s => s.c.local);
+        const pick = here ?? (tops.length === 1 ? tops[0] : null);
+        if (pick) {
+            const w = pick.ws;
+            const others = scored.filter(s => s !== pick && s.top > 0).map(s => fleetName(s.c));
+            const also = others.length ? `; also open on ${others.join(', ')}` : '';
+            return {
+                computer: pick.c.local ? null : { id: pick.c.id, label: pick.c.label },
+                workspace: w,
+                score: max,
+                reason: `${what} is open in herdr on ${fleetName(pick.c)}: "${w.label}" ${w.folder}${also}${downNote}`,
+            };
+        }
+        return {
+            error: 'ambiguous',
+            reason: `${what} is open on more than one computer: ${tops.map(s => `${fleetName(s.c)} ("${s.ws.label}" ${s.ws.folder})`).join(', ')}. Pass --computer <name> for the one the task needs${downNote}`,
+        };
+    }
+    if (q.cwd) {
+        const abs = fleetLocalPath(q.cwd);
+        let isDir = false;
+        try {
+            isDir = _fs.statSync(abs).isDirectory();
+        } catch {
+            isDir = false;
+        }
+        if (isDir) return { computer: null, reason: `${what} is on this computer's disk (${thisComputerName()}); no herdr workspace has it open on any computer${downNote}` };
+    }
+    const checked = comps.filter(c => c.online).map(fleetName);
+    return {
+        error: 'not_found',
+        reason: `no herdr workspace matches ${what} on ${checked.length ? checked.join(', ') : 'any computer'}${q.cwd ? ', and the folder is not on this computer' : ''}${downNote}. Run \`alma herdr computers --workspaces\` and pass --computer <name> --workspace <w>, or ask the user which computer has the project`,
+    };
+}
+
+/** Prints the pick (or why there is none and exits): the computer for --computer auto. */
+async function resolveAutoComputer(q, cmdLabel) {
+    if (!q.workspace && !q.cwd) {
+        console.error(`Usage: ${cmdLabel} --computer auto needs --workspace <name> or --cwd <folder>: the computer is the one that has that project`);
+        process.exit(1);
+    }
+    const pick = pickHerdrComputer(await herdrFleet(), q);
+    if (pick.error) {
+        console.error(`Error: can't pick a computer: ${pick.reason} (${pick.error})`);
+        process.exit(1);
+    }
+    console.log(`Computer: ${pick.computer ? `"${pick.computer.label}" (${pick.computer.id})` : `this computer (${thisComputerName()})`} — ${pick.reason}`);
+    return pick;
+}
+
+/**
+ * `alma lead spawn|handoff --computer auto`: the computer that has the
+ * project, as {computer, workspace, cwd} for the lead's call (computer
+ * undefined = this one). Any other --computer passes through.
+ */
+async function leadAutoComputer(computer, workspace, cwd, cmdLabel) {
+    if (!computer || computer.trim().toLowerCase() !== 'auto') return { computer, workspace, cwd };
+    const pick = await resolveAutoComputer({ workspace, cwd }, cmdLabel);
+    if (!pick.computer) return { computer: undefined, workspace, cwd };
+    // On another computer: its workspace by its id there, not this computer's path.
+    if (pick.workspace) return { computer: pick.computer.id, workspace: pick.workspace.id, cwd: undefined };
+    return { computer: pick.computer.id, workspace, cwd };
+}
+
+function printHerdrFleet(fleet, short) {
+    for (const c of fleet.computers) {
+        const head = c.local ? `this computer  "${c.label}"` : `${c.id}  "${c.label}"`;
+        console.log(`${head}  ${c.online ? (c.local ? 'online' : 'connected') : `unreachable: ${c.error}`}`);
+        if (!c.workspaces) continue;
+        if (!c.workspaces.length) console.log('    (no herdr workspaces open)');
+        const idWidth = Math.max(0, ...c.workspaces.map(w => String(w.id).length));
+        for (const w of c.workspaces) console.log(`    ${String(w.id).padEnd(idWidth)}  "${w.label}"  ${c.local ? short(w.folder) : w.folder}  ${w.chats} chat${w.chats === 1 ? '' : 's'} (${w.free} free)`);
+    }
+    if (fleet.computersError) console.log(`(other computers unknown: ${fleet.computersError})`);
+}
+
 // threadBatch archives, unarchives or deletes threads one by one, the way the
 // sidebar does it (archive: metadata gtdStatus "archived", remembering where
 // it came from, so Unarchive puts it back). Returns how many failed.
@@ -1072,7 +1317,8 @@ Usage:
   alma activity digest [--lookback MIN] [--max-analyzed N]  Rich markdown digest with OCR excerpts (for AI use)
   alma activity report [date|today|yesterday] [--force] [--skeleton] [--json]  Thematic day-level work journal (PRs, people, decisions)
 
-  alma herdr computers                 The user's other computers whose herdr can take work (add --computer <name> to any herdr command)
+  alma herdr computers [--workspaces]  The user's other computers whose herdr can take work (add --computer <name> to any herdr command); --workspaces: every computer, this one too, online or not, with its workspaces
+  alma herdr where <workspace|folder>  Which computer has the project, and why (what --computer auto on herdr new / lead spawn picks)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
   alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--model M] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model
@@ -7708,7 +7954,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.error('Usage: alma lead spawn [--agent A] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" ("<brief>" | --file <path|->)');
                 process.exit(1);
             }
-            const c = await call('POST', '/api/lead/spawn', { lead: needLead(), agent, computer, cwd: cwd ? _path.resolve(cwd) : undefined, workspace, ...(newWorkspace ? { newWorkspace: true } : {}), projectId, model, effort, ...(isolated ? { isolated: true } : {}), title, brief });
+            const placed = await leadAutoComputer(computer, workspace, cwd, 'alma lead spawn');
+            const c = await call('POST', '/api/lead/spawn', { lead: needLead(), agent, computer: placed.computer, cwd: placed.cwd ? _path.resolve(placed.cwd) : undefined, workspace: placed.workspace, ...(newWorkspace ? { newWorkspace: true } : {}), projectId, model, effort, ...(isolated ? { isolated: true } : {}), title, brief });
             console.log(`Started #${c.n} ${c.title} — ${label(c)}${c.isolated ? ' [isolated]' : ''} (${c.ref})`);
             return;
         }
@@ -7796,13 +8043,14 @@ Without --squad: the squad for this folder, or the only one.`;
             const model = flag('--model');
             const effort = flag('--effort') ?? flag('--reasoning-effort');
             const note = bodyText() ?? rest.join(' ');
+            const placed = await leadAutoComputer(computer, workspace, cwd, 'alma lead handoff');
             const o = await call('POST', '/api/lead/handoff', {
                 from,
                 to: {
                     agent,
-                    computer,
-                    cwd: cwd ? _path.resolve(cwd) : cwd,
-                    workspace,
+                    computer: placed.computer,
+                    cwd: placed.cwd ? _path.resolve(placed.cwd) : placed.cwd,
+                    workspace: placed.workspace,
                     ...(newWorkspace ? { newWorkspace: true } : {}),
                     model,
                     ...(effort ? { effort } : {}),
@@ -8455,7 +8703,27 @@ Without --squad: the squad for this folder, or the only one.`;
         const short = p => (p && home && p.startsWith(home) ? '~' + p.slice(home.length) : p || '');
         // Another of the user's computers (--computer): the same calls, run by that computer's Alma.
         const computerQuery = flag('--computer');
+        const takeSwitch = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return false;
+            rest.splice(i, 1);
+            return true;
+        };
         if (sub === 'computers') {
+            // --workspaces: every computer — this one too — online or not, and the
+            // projects open in herdr on each, so the agent can choose where work runs.
+            const withWs = takeSwitch('--workspaces') || takeSwitch('-w') || takeSwitch('--all');
+            const asJson = takeSwitch('--json');
+            if (withWs || asJson) {
+                const fleet = await herdrFleet();
+                if (asJson) console.log(JSON.stringify(fleet, null, 2));
+                else {
+                    printHerdrFleet(fleet, short);
+                    if (fleet.computers.length < 2 && !fleet.computersError) console.log("No other computers. Add one in Alma's agents sidebar (Add Computer).");
+                    else console.log('Work on another computer: add --computer <name or id>; --computer auto picks the one that has the project.');
+                }
+                return;
+            }
             const o = await api('GET', '/api/herdr/computers');
             if (o.error) {
                 console.error(`Error: ${o.error.message} (${o.error.code})`);
@@ -8463,11 +8731,54 @@ Without --squad: the squad for this folder, or the only one.`;
             }
             if (!o.computers.length) console.log("No other computers. Add one in Alma's agents sidebar (Add Computer).");
             for (const c of o.computers) console.log(`${c.id}  "${c.label}"  ${c.state === 'ready' ? 'connected' : c.state === 'error' ? 'unreachable' : 'not connected yet'}`);
+            if (o.computers.length) console.log('Their workspaces, and this computer\'s: alma herdr computers --workspaces');
+            return;
+        }
+        // Which computer a project is on: the one `--computer auto` would use, and why.
+        if (sub === 'where') {
+            const workspace = flag('--workspace') ?? flag('-w');
+            const cwd = flag('--cwd');
+            const q = { workspace: workspace ?? (cwd ? undefined : rest.join(' ').trim() || undefined), cwd };
+            if (!q.workspace && !q.cwd) {
+                console.error('Usage: alma herdr where (<workspace> | --workspace <name> | --cwd <folder>)');
+                process.exit(1);
+            }
+            const pick = pickHerdrComputer(await herdrFleet(), q);
+            if (pick.error) {
+                console.error(`Error: ${pick.reason} (${pick.error})`);
+                process.exit(1);
+            }
+            const flagHint = pick.computer ? `--computer ${pick.computer.id}` : '';
+            console.log(`${pick.computer ? `"${pick.computer.label}" (${pick.computer.id})` : `this computer (${thisComputerName()})`} — ${pick.reason}`);
+            const use = [flagHint, pick.workspace ? `--workspace ${pick.workspace.id}` : '', q.cwd && (!pick.computer || !pick.workspace) ? `--cwd ${q.cwd}` : ''].filter(Boolean).join(' ');
+            if (use) console.log(`Use: ${use}${pick.computer ? '' : '  (this computer: no --computer)'}`);
             return;
         }
         let hp = '/api/herdr';
         let computer = null;
-        if (computerQuery !== undefined) {
+        // --computer auto: the computer that has the project open (alma herdr where).
+        if (computerQuery !== undefined && computerQuery.trim().toLowerCase() === 'auto') {
+            if (sub !== 'new') {
+                console.error(`Error: --computer auto is for alma herdr new (it picks by the project); a chat's own commands need its computer: --computer <name> (bad_request)`);
+                process.exit(1);
+            }
+            const wsIdx = rest.findIndex(a => a === '--workspace' || a === '-w');
+            const cwdIdx = rest.indexOf('--cwd');
+            const q = { workspace: wsIdx >= 0 ? rest[wsIdx + 1] : undefined, cwd: cwdIdx >= 0 ? rest[cwdIdx + 1] : undefined };
+            const pick = await resolveAutoComputer(q, 'alma herdr new');
+            if (pick.computer) {
+                computer = pick.computer;
+                hp = `/api/herdr/computers/${computer.id}`;
+                // That computer's own workspace, by its id there; this computer's
+                // path for the project means nothing on its disk.
+                if (pick.workspace) {
+                    if (wsIdx >= 0) rest[wsIdx + 1] = pick.workspace.id;
+                    else rest.push('--workspace', pick.workspace.id);
+                    const ci = rest.indexOf('--cwd');
+                    if (ci >= 0) rest.splice(ci, 2);
+                }
+            }
+        } else if (computerQuery !== undefined) {
             if (!computerQuery.trim()) {
                 console.error('Usage: --computer <name|id>   (see alma herdr computers)');
                 process.exit(1);
@@ -9065,7 +9376,7 @@ Without --squad: the squad for this folder, or the only one.`;
             } else console.log(`Its output: alma herdr read --pane ${pane}${computer ? ` --computer ${computer.id}` : ''}`);
             return;
         }
-        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | group | card | answer | close | follow | run | keys | read | put  (--computer <name> runs it on another computer)`);
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers [--workspaces] | where | workspaces | chats [workspace] | new | send | group | card | answer | close | follow | run | keys | read | put  (--computer <name> runs it on another computer; --computer auto on new picks the one with the project)`);
         process.exit(1);
     }
 

@@ -29,9 +29,10 @@ Whenever a reply of yours mentions a herdr chat — you handed it work, you aske
 ```bash
 alma herdr workspaces          # id, "label", folder, how many chats it has and how many are free
 alma herdr chats <workspace>   # its chats: pane id, agent, status, tab — what each was last doing
+alma herdr computers --workspaces   # every computer, this one first: online or not, and the workspaces open on each
 ```
 
-Match the project the user named (or the one the conversation is about) to a workspace by its label or folder. If none fits, ask which project they mean. Only if they named a folder that intentionally needs a brand-new workspace, open one there with `--cwd <folder> --new-workspace` (step 2).
+Match the project the user named (or the one the conversation is about) to a workspace by its label or folder. When the user has other computers (`alma herdr computers` lists any), look on all of them with `alma herdr computers --workspaces`: a project open only on another computer goes there (see "On another computer"). If none fits anywhere, ask which project they mean. Only if they named a folder that intentionally needs a brand-new workspace, open one there with `--cwd <folder> --new-workspace` (step 2).
 
 ## 2. Continue a chat or open a new one
 
@@ -87,20 +88,32 @@ If the user later asks how it is going, `alma herdr chats <workspace>` shows eac
 
 ## On another computer
 
-herdr also runs on the user's other computers that Alma knows (the ones in the agents sidebar: a desktop at home, a build box, another Mac). When the user asks for the work there — by its name, "on the PC", "on the home machine" — or says this computer is too slow or busy for it, hand it to that computer's herdr:
+herdr also runs on the user's other computers that Alma knows (the ones in the agents sidebar: a desktop at home, a build box, another Mac). Work runs where its project is. This computer is the default; the task goes to another computer's herdr when the project's workspace or folder is there (and not here), when the files the task needs are on it, when it needs that machine (its GPU, its OS), when the user names it ("on the PC", "on the home machine"), or when they say this one is too slow or busy:
 
 ```bash
-alma herdr computers                                  # id, "name", connected or not
-alma herdr workspaces --computer "Home PC"            # its workspaces and folders, not this computer's
+alma herdr computers --workspaces                     # each computer: id, "name", online or not, its workspaces and folders
+alma herdr where game                                 # which computer has the project, and why (starts nothing)
+alma herdr new --computer auto --workspace game --title "Bake lightmaps" "…"   # Alma picks the computer
 alma herdr new --computer "Home PC" --workspace game --title "Bake lightmaps" "…"
 alma herdr new --computer "Home PC" --cwd '~/code/game' --new-workspace "…"
 ```
+
+- `--computer auto` (on `alma herdr new` and `alma lead spawn`) picks: this computer when the project is open in herdr here; else the one other computer that has it open; else this computer when the folder is on this disk. It prints `Computer: <which> — <why>` first; pass that on to the user in your one line.
+- When it can't pick — the project is open on two other computers, it is nowhere, or a computer that may have it can't be reached — it refuses and says why. Tell the user that reason in a line and ask which computer (or offer this one). Never open it here instead without saying so: a project that isn't on this computer can't be worked on here.
 
 - Add `--computer <name>` to every command for that chat (`chats`, `new`, `send`, `card`, `answer`, `close`); `~` in `--cwd` is that computer's home; a name, a unique part of one, or the id. Without it you are on this computer, where pane ids mean other chats.
 - Its folders are its own: find the workspace with `alma herdr workspaces --computer …` first, and quote a `~` path (`'~/code/game'`) so it is that computer's home.
 - The task goes alone: the agent there can't read this conversation's files or this computer's disk. Put what it needs in the task text, or point it at the repo it can pull.
 - A computer that isn't connected yet is dialled on the first call. If it can't be reached, say so in a line and offer to run it here; don't retry in a loop.
 - The card line ends in `on "<name>" (<id>)`, and the card opens the chat on that computer. You don't follow a chat on another computer (`follow` refuses): its herdr tells the user there when it needs them or is done.
+
+### Several computers in one task
+
+One task can use several computers: the code changed on the Mac and built on the Windows box, tests run on the Linux machine while another chat keeps coding. Give each computer its own chat, with `--computer` on each:
+
+- Pieces that don't depend on each other start together, one chat per computer.
+- A piece that needs another's result waits for it. The computers share no disk, so git carries the work: the first chat commits and pushes a branch; once it reports, the next one (`--computer "Build box"`) gets the branch name and what to build or check, and what to report.
+- For a chain like that, or anything you need to wait on and check, lead it with the `lead` skill: `alma lead spawn --computer <name|auto> …` for each piece, then `alma lead wait`. Lead follows chats on other computers too.
 
 ## 4. Answering a chat that waits
 

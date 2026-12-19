@@ -592,7 +592,7 @@ func CodingWorkBlockText(command, kind string) string {
 	first = jsonx.TrimJS(first)
 	return strings.Join([]string{
 		"[Blocked: coding work goes to herdr] `" + Clip(first, 160) + "` is " + codingKindLabel[kind] + ". You don't write code, build, commit, tag, push or release from here — a coding agent in herdr does, where the user can see and take over the work.",
-		"Hand off the whole job instead: load the `herdr` skill, find the project with `alma herdr workspaces`, then `alma herdr new --workspace <w> --title \"<short title>\" \"<the full task: what to change, how to build/release it, what done means>\"`, and tell the user in one line where it went. Undo nothing you already did; put it in the task.",
+		"Hand off the whole job instead: load the `herdr` skill, find the project with `alma herdr workspaces` (`alma herdr computers --workspaces` for the other computers too; add `--computer <name>` when it is on another one), then `alma herdr new --workspace <w> --title \"<short title>\" \"<the full task: what to change, how to build/release it, what done means>\"`, and tell the user in one line where it went. Undo nothing you already did; put it in the task.",
 		"Only if the user explicitly told you in this conversation to do it yourself, run the command again prefixed with `" + DirectCodingMarker + "`.",
 	}, "\n")
 }

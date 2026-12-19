@@ -31,7 +31,7 @@ in Alma, `$HERDR_PANE_ID` / `$HC_TERMINAL_ID` in herdr).
 | `alma lead archive #n` | Hide a thread that is finished with. |
 | `alma lead attach <ref>` | An existing conversation (`alma:<id>`, `herdr:<pane>`) joins this lead. |
 | `alma lead handoff --to claude [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] "<what to do next>"` | Continue this conversation in another agent: it starts with a summary of this one. |
-| `alma herdr computers` | The user's other computers, for `--computer`. |
+| `alma herdr computers --workspaces` | Every computer, this one too: online or not, and its workspaces — for `--computer` (or `--computer auto`). |
 
 ## How to lead
 
@@ -54,8 +54,14 @@ in Alma, `$HERDR_PANE_ID` / `$HC_TERMINAL_ID` in herdr).
    worktrees of an open workspace auto-fold into the main repo workspace).
    Implicit creation of a new herdr workspace from `--cwd` is disabled by
    default; pass `--new-workspace` only when intentionally opening a
-   brand-new project workspace. Work on another machine (its GPU, its OS,
-   its checkout) goes there with `--computer`. Research, writing and Alma's
+   brand-new project workspace. Work runs on the computer that has its
+   project: `alma herdr computers --workspaces` shows each computer's
+   workspaces; pass `--computer <name>` when the project (or the machine the
+   work needs: its GPU, its OS) is on another one, or `--computer auto` to let
+   Alma pick it — it says why, and refuses rather than guess (tell the user
+   that reason). One goal can span computers: pieces that depend on each
+   other pass work through git (one thread pushes a branch; once it reports,
+   a thread on the build box pulls it and builds). Research, writing and Alma's
    own tools go to an Alma chat (`--agent alma`). For blind review,
    adversarial/red-team critique, independent valuation, or competing
    proposals where prior conclusions or user holdings would bias the child,

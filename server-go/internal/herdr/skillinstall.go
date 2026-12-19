@@ -449,7 +449,7 @@ const LeadSkill = "---\n" +
 	"| `alma lead archive #n` | Hide a thread that is finished with. |\n" +
 	"| `alma lead attach <ref>` | An existing conversation (`alma:<id>`, `herdr:<pane>`) joins this lead. |\n" +
 	"| `alma lead handoff --to claude [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] \"<what to do next>\"` | Continue this conversation in another agent: it starts with a summary of this one. |\n" +
-	"| `alma herdr computers` | The user's other computers, for `--computer`. |\n" +
+	"| `alma herdr computers --workspaces` | Every computer, this one too: online or not, and its workspaces — for `--computer` (or `--computer auto`). |\n" +
 	"\n" +
 	"## How to lead\n" +
 	"\n" +
@@ -472,8 +472,14 @@ const LeadSkill = "---\n" +
 	"   worktrees of an open workspace auto-fold into the main repo workspace).\n" +
 	"   Implicit creation of a new herdr workspace from `--cwd` is disabled by\n" +
 	"   default; pass `--new-workspace` only when intentionally opening a\n" +
-	"   brand-new project workspace. Work on another machine (its GPU, its OS,\n" +
-	"   its checkout) goes there with `--computer`. Research, writing and Alma's\n" +
+	"   brand-new project workspace. Work runs on the computer that has its\n" +
+	"   project: `alma herdr computers --workspaces` shows each computer's\n" +
+	"   workspaces; pass `--computer <name>` when the project (or the machine the\n" +
+	"   work needs: its GPU, its OS) is on another one, or `--computer auto` to let\n" +
+	"   Alma pick it — it says why, and refuses rather than guess (tell the user\n" +
+	"   that reason). One goal can span computers: pieces that depend on each\n" +
+	"   other pass work through git (one thread pushes a branch; once it reports,\n" +
+	"   a thread on the build box pulls it and builds). Research, writing and Alma's\n" +
 	"   own tools go to an Alma chat (`--agent alma`). For blind review,\n" +
 	"   adversarial/red-team critique, independent valuation, or competing\n" +
 	"   proposals where prior conclusions or user holdings would bias the child,\n" +
