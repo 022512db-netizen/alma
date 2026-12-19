@@ -109,6 +109,10 @@ class AppModel {
     private var devPeers: List<Pairing> = emptyList()
     var pendingQuestions by mutableStateOf<List<PendingQuestion>>(emptyList()); private set
     var status by mutableStateOf<ConnectionStatus>(ConnectionStatus.Unpaired); private set
+    /** The other paired computers: online or not, as the relay last said,
+     *  for the device menus and Settings → Your Devices (Discord: jjb). */
+    val presence = androidx.compose.runtime.mutableStateMapOf<String, me.yetone.alma.pairing.PairingPresence>()
+    private var presenceAskedAt = 0L
 
     /** When the app last came to the foreground. Android may drop a
      *  backgrounded app's sockets, so the link often drops right after, and
@@ -763,8 +767,9 @@ class AppModel {
     }
 
     /** Design mockups: a stand-in computer beside the one on screen. */
-    internal fun devUsePeer(p: Pairing, model: AgentsModel) {
+    internal fun devUsePeer(p: Pairing, model: AgentsModel, online: Boolean = true) {
         devPeers = devPeers + p
+        presence[p.id] = if (online) me.yetone.alma.pairing.PairingPresence.Online else me.yetone.alma.pairing.PairingPresence.Offline
         peerAgents = peerAgents + (p.id to model)
     }
 
@@ -1225,6 +1230,42 @@ class AppModel {
             if (this@AppModel.api !== api) return@launch
             learnIdentity(identity, id)
             retireSuperseded(id)
+        }
+    }
+
+    /** Asks about the paired computers not on screen, unless that was done
+     *  in the last [minGapMs]: the device menus and Settings share one answer. */
+    suspend fun probePresence(minGapMs: Long = 10_000L) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (presenceAskedAt != 0L && now - presenceAskedAt < minGapMs) return
+        presenceAskedAt = now
+        // Stand-in computers (ALMA_DEV_HERDR_PEERS) have their state set.
+        val others = pairings.filter { it.id != pairing?.id && !it.id.startsWith("dev-") }
+        val answers = coroutineScope {
+            others.map { p -> async { p.id to me.yetone.alma.pairing.PairingPresenceProbe.probeWithIdentity(p.link) } }
+        }.map { it.await() }
+        for ((id, r) in answers) {
+            val (state, identity) = r
+            if (state == null) presence.remove(id) else presence[id] = state
+            // A LAN pairing names its computer here: one reached over the
+            // relay too folds into a single row.
+            if (identity != null) learnIdentity(identity, id)
+        }
+    }
+
+    /** The line under a computer in a device menu: the one on screen says
+     *  how its link is, the others what the relay last said; null while
+     *  nothing is known yet. */
+    fun presenceLine(p: Pairing): String? {
+        if (p.id == pairing?.id) return when (status) {
+            ConnectionStatus.Online -> "Online"
+            ConnectionStatus.Connecting -> "Connecting…"
+            else -> "Offline"
+        }
+        return when (presence[p.id]) {
+            me.yetone.alma.pairing.PairingPresence.Online -> "Online"
+            me.yetone.alma.pairing.PairingPresence.Offline -> "Offline"
+            null -> null
         }
     }
 

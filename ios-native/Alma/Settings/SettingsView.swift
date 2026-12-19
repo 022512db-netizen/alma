@@ -40,8 +40,6 @@ struct SettingsView: View {
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
     @State private var adding = false
-    /// The other paired devices: online or not, as the relay last said.
-    @State private var presence: [String: PairingPresence] = [:]
 
     /// The current device's dot: green connected, yellow connecting,
     /// grey offline (Discord: jjb).
@@ -61,21 +59,7 @@ struct SettingsView: View {
     /// while Settings is open.
     private func watchPresence() async {
         while !Task.isCancelled {
-            let others = app.pairings.filter { $0.id != app.pairing?.id }
-            await withTaskGroup(of: (String, PairingPresence?, MacIdentity?).self) { group in
-                for p in others {
-                    group.addTask {
-                        let r = await PairingPresenceProbe.probeWithIdentity(p.link)
-                        return (p.id, r.presence, r.identity)
-                    }
-                }
-                for await (id, state, identity) in group {
-                    presence[id] = state
-                    // A LAN pairing names its computer here: one reached
-                    // over the relay too folds into a single row.
-                    if let identity { app.learnIdentity(identity, for: id) }
-                }
-            }
+            await app.probePresence(minGap: .seconds(5))
             try? await Task.sleep(for: .seconds(20))
         }
     }
@@ -148,7 +132,7 @@ struct SettingsView: View {
                                             presenceDot(statusDot)
                                             statusText.font(.footnote).lineLimit(1)
                                         }
-                                    } else if let state = presence[p.id] {
+                                    } else if let state = app.presence[p.id] {
                                         HStack(spacing: 5) {
                                             presenceDot(state == .online ? .green : Color(.systemGray3))
                                             Text(state == .online ? "Online" : "Offline")

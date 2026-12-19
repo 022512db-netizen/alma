@@ -51,6 +51,10 @@ final class AppModel {
     /// Tool calls (a Bash command, say) waiting on the user's OK, newest last.
     private(set) var pendingApprovals: [PendingApproval] = []
     private(set) var status: ConnectionStatus = .unpaired
+    /// The other paired computers: online or not, as the relay last said,
+    /// for the device menus and Settings → Your Devices (Discord: jjb).
+    private(set) var presence: [String: PairingPresence] = [:]
+    @ObservationIgnored private var presenceAskedAt: ContinuousClock.Instant?
     /// Which road a relay pairing's tunnel is on right now: straight to the
     /// Mac on this network, or through the relay. Nil while not connected.
     /// Which direct road (the LAN, Tailscale, the internet); nil on the
@@ -2661,3 +2665,51 @@ extension AppModel {
     }
 }
 #endif
+
+// MARK: - Presence of the other computers
+
+extension AppModel {
+    /// Asks about the paired computers not on screen, unless that was done
+    /// in the last `minGap`: the device menus and Settings share one answer.
+    func probePresence(minGap: Duration = .seconds(10)) async {
+        let now = ContinuousClock.now
+        if let t = presenceAskedAt, now - t < minGap { return }
+        presenceAskedAt = now
+        // Stand-in computers (ALMA_DEV_HERDR_PEERS) have their state set.
+        let others = pairings.filter { $0.id != pairing?.id && !$0.id.hasPrefix("dev-") }
+        await withTaskGroup(of: (String, PairingPresence?, MacIdentity?).self) { group in
+            for p in others {
+                group.addTask {
+                    let r = await PairingPresenceProbe.probeWithIdentity(p.link)
+                    return (p.id, r.presence, r.identity)
+                }
+            }
+            for await (id, state, identity) in group {
+                presence[id] = state
+                // A LAN pairing names its computer here: one reached over
+                // the relay too folds into a single row.
+                if let identity { learnIdentity(identity, for: id) }
+            }
+        }
+    }
+
+    /// The line under a computer in a device menu: the one on screen says
+    /// how its link is, the others what the relay last said; nil while
+    /// nothing is known yet.
+    func presenceLine(_ p: Pairing) -> String? {
+        if p.id == pairing?.id {
+            switch status {
+            case .online: return String(localized: "Online")
+            case .connecting: return String(localized: "Connecting…")
+            case .offline, .unpaired: return String(localized: "Offline")
+            }
+        }
+        switch presence[p.id] {
+        case .online?: return String(localized: "Online")
+        case .offline?: return String(localized: "Offline")
+        case nil: return nil
+        }
+    }
+
+    func devSetPresence(_ id: String, _ state: PairingPresence) { presence[id] = state }
+}

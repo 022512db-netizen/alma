@@ -86,6 +86,15 @@ struct RootView: View {
         // phone-width display and a regular-width one: what it may turn to
         // changes with it.
         .onChange(of: sizeClass) { _, _ in OrientationLock.sizeClassChanged() }
+        // The device menus say which other computers are online (Discord:
+        // jjb): asked every 30 s while Alma is up and more than one is paired.
+        .task(id: "\(app.pairings.count > 1)-\(app.foregroundTick)") {
+            guard app.pairings.count > 1 else { return }
+            while !Task.isCancelled {
+                if !AppPresence.inBackground { await app.probePresence() }
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
         // The launch phase may already be active when the scene's watch
         // starts; a hung main thread never gets this far either way.
         .onAppear { LaunchGuard.shared.sceneActive() }

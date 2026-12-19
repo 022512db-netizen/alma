@@ -78,6 +78,15 @@ fun RootView(app: AppModel) {
             // so rotating to landscape never disposes it via LazyColumn recycling.
             me.yetone.alma.markdown.MarkdownTableFullscreenHost()
         }
+        // The device menus say which other computers are online (Discord:
+        // jjb): asked every 30 s while Alma is up and more than one is paired.
+        val several = app.pairings.size > 1
+        LaunchedEffect(several, app.foregroundTick) {
+            while (several) {
+                if (!me.yetone.alma.relay.AppPresence.inBackground) app.probePresence()
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
         // A shortcut with no Mac to talk to: say so rather than open on
         // the pairing page with nothing happening.
         var unpairedIntent by remember { mutableStateOf(false) }

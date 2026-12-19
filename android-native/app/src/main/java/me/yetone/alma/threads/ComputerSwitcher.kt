@@ -37,7 +37,9 @@ internal fun computerMenuItems(app: AppModel, agents: Boolean = false, add: () -
     val listed = agents && app.agentComputers.size > 1
     val shown = app.agentsComputerShown
     return app.pairings.map { p ->
-        MenuItem(p.title, "desktopcomputer", checked = if (listed) shown == p.id else p.id == app.pairing?.id) {
+        // Online or not under each name, so a computer that is away is seen
+        // before it is picked (Discord: jjb).
+        MenuItem(p.title, "desktopcomputer", checked = if (listed) shown == p.id else p.id == app.pairing?.id, subtitle = app.presenceLine(p)) {
             Haptics.selection()
             // Picking one computer narrows herdr's list to it, as its own
             // menu does: a Mac picked up top that left every Mac's agents

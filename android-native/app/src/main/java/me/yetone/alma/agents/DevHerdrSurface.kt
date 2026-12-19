@@ -79,7 +79,7 @@ fun DevHerdrSurface(app: AppModel) {
             val model = AgentsModel(DevHerdrFixture.Offline(name), scope)
             model.devShow(DevHerdrFixture.peer(i), live = !offline)
             val link = PairingLink(URI("https://peer$i.local"), e2e = false, code = "")
-            app.devUsePeer(Pairing("dev-peer-$i", link, Instant.now(), name), model)
+            app.devUsePeer(Pairing("dev-peer-$i", link, Instant.now(), name), model, online = !offline)
         }
         true
     }

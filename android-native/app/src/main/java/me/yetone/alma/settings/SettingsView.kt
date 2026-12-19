@@ -193,18 +193,10 @@ private fun SettingsRoot(
     val schemeTitle = TerminalScheme.title(TerminalScheme.choice)
     // The other paired devices: online or not, as the relay last said; asked
     // now and every 20 s while Settings is open (Discord: jjb).
-    val presence = remember { mutableStateMapOf<String, PairingPresence>() }
+    val presence = app.presence
     LaunchedEffect(pairings.map { it.id }, current?.id) {
         while (isActive) {
-            val others = pairings.filter { it.id != current?.id }
-            val answers = coroutineScope { others.map { p -> async { p.id to PairingPresenceProbe.probeWithIdentity(p.link) } }.awaitAll() }
-            for ((id, r) in answers) {
-                val (state, identity) = r
-                if (state == null) presence.remove(id) else presence[id] = state
-                // A LAN pairing names its computer here: one reached over
-                // the relay too folds into a single row.
-                if (identity != null) app.learnIdentity(identity, id)
-            }
+            app.probePresence(minGapMs = 5_000L)
             delay(20_000)
         }
     }

@@ -11,23 +11,21 @@ struct MacSwitcherItems: View {
     let onAdd: () -> Void
 
     var body: some View {
-        Picker("Device", selection: Binding(
-            get: { app.pairing?.id ?? "" },
-            set: { id in
-                // Picking one computer narrows herdr's list to it, as its own
-                // menu does: a Mac picked up top that left every Mac's
-                // agents listed read as the filter being broken (Discord: xsw).
-                if app.agentComputers.count > 1, app.agentComputers.contains(where: { $0.id == id }) { agentsComputer = id }
-                guard id != app.pairing?.id else { return }
-                Haptics.selection()
-                app.switchTo(id)
-            }
-        )) {
+        // One checkable item per computer rather than an inline Picker: a
+        // menu draws a Toggle's second Text as its subtitle, a Picker row's
+        // not, and that line says whether the computer is online, so one
+        // that is away is seen before it is picked (Discord: jjb).
+        Section {
             ForEach(app.pairings) { p in
-                Label(p.title, systemImage: "desktopcomputer").tag(p.id)
+                Toggle(isOn: Binding(get: { app.pairing?.id == p.id }, set: { _ in pick(p.id) })) {
+                    // Flat, not in a Label: a menu takes a Label's title as
+                    // one line and drops its second Text.
+                    Text(p.title)
+                    if let line = app.presenceLine(p) { Text(line) }
+                    Image(systemName: "desktopcomputer")
+                }
             }
         }
-        .pickerStyle(.inline)
         // Chats are each computer's own, but herdr lists every computer's
         // agents as one: that list is a pick here too, not a detour through
         // one computer's herdr page (X: @Orz_C).
@@ -41,6 +39,16 @@ struct MacSwitcherItems: View {
             }
         }
         Button(action: onAdd) { Label("Add a Device", systemImage: "plus") }
+    }
+
+    private func pick(_ id: String) {
+        // Picking one computer narrows herdr's list to it, as its own menu
+        // does: a Mac picked up top that left every Mac's agents listed
+        // read as the filter being broken (Discord: xsw).
+        if app.agentComputers.count > 1, app.agentComputers.contains(where: { $0.id == id }) { agentsComputer = id }
+        guard id != app.pairing?.id else { return }
+        Haptics.selection()
+        app.switchTo(id)
     }
 }
 
