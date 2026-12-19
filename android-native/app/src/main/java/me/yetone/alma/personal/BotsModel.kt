@@ -23,6 +23,7 @@ class BotsModel(private val scope: CoroutineScope) {
     var rooms by mutableStateOf<List<BotRoom>>(emptyList()); private set
     var groupTargets by mutableStateOf<List<GroupTarget>>(emptyList()); private set
     var groupMemberships by mutableStateOf<List<BotGroupMembership>>(emptyList()); private set
+    var channelBindings by mutableStateOf<List<BotChannelBinding>>(emptyList()); private set
     var speakingByThread by mutableStateOf<Map<String, BotAuthorMeta>>(emptyMap()); private set
     var supported by mutableStateOf(true); private set
     var loaded by mutableStateOf(false); private set
@@ -92,6 +93,7 @@ class BotsModel(private val scope: CoroutineScope) {
             rooms = fetchedRooms
             groupTargets = fetchedGroups.targets
             groupMemberships = fetchedGroups.memberships
+            channelBindings = fetchedGroups.bindings
             lastError = null
             loaded = true
         } catch (e: CancellationException) {
@@ -110,6 +112,7 @@ class BotsModel(private val scope: CoroutineScope) {
         rooms = emptyList()
         groupTargets = emptyList()
         groupMemberships = emptyList()
+        channelBindings = emptyList()
         speakingByThread = emptyMap()
         loaded = false
         lastError = null

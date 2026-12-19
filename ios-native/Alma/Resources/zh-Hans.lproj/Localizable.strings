@@ -2292,3 +2292,13 @@
 "Add Model…" = "添加模型…";
 "Connected · %lld ms" = "已连接 · %lld 毫秒";
 "Sign-in and command-line providers are set up on your computer." = "需要登录或命令行的提供商请在电脑上设置。";
+
+/* Bot channel bindings */
+"Channels" = "渠道";
+"Unbind" = "解除绑定";
+"Bind a Chat" = "绑定会话";
+"Chats here continue this bot's conversation in Alma — one context everywhere." = "这些会话里的消息接着 Alma 里和它的主对话，换渠道也是同一段上下文。";
+"No chats yet — message the Telegram, Discord, Feishu or WeChat bot first." = "还没有会话——先在 Telegram、Discord、飞书或微信里给机器人发条消息。";
+"Add by chat ID…" = "按会话 ID 添加…";
+"Chat ID" = "会话 ID";
+"Bind" = "绑定";

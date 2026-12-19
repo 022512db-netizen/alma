@@ -4096,7 +4096,16 @@
                 "wow": "Wide",
                 "doze": "Sleepy",
                 "curio": "Curious"
-            }
+            },
+            "channels": "Channels",
+            "channelsHint": "Chats here continue this bot's conversation in Alma — one context everywhere.",
+            "unbind": "Unbind",
+            "noChannels": "No chats yet — message the Telegram, Discord, Feishu or WeChat bot first.",
+            "bindById": "Add by chat ID…",
+            "chatIdPlaceholder": "Chat ID",
+            "bind": "Bind",
+            "msgBound": "Chat bound",
+            "msgUnbound": "Chat unbound"
         }
     },
     "main": {

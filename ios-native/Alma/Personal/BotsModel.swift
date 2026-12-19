@@ -14,6 +14,7 @@ final class BotsModel {
     private(set) var rooms: [BotRoom] = []
     private(set) var groupTargets: [GroupTarget] = []
     private(set) var groupMemberships: [BotGroupMembership] = []
+    private(set) var channelBindings: [BotChannelBinding] = []
     private(set) var speakingByThread: [String: BotAuthorMeta] = [:]
     private(set) var supported = true
     private(set) var loaded = false
@@ -101,6 +102,7 @@ final class BotsModel {
             rooms = fetchedRooms
             groupTargets = fetchedGroups.targets
             groupMemberships = fetchedGroups.memberships
+            channelBindings = fetchedGroups.bindings
             lastError = nil
             loaded = true
         } catch is CancellationError {
@@ -119,6 +121,7 @@ final class BotsModel {
         rooms = []
         groupTargets = []
         groupMemberships = []
+        channelBindings = []
         speakingByThread = [:]
         loaded = false
         lastError = nil

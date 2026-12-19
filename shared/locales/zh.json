@@ -4095,7 +4095,16 @@
                 "wow": "睁大",
                 "doze": "困倦",
                 "curio": "好奇"
-            }
+            },
+            "channels": "渠道",
+            "channelsHint": "这些会话里的消息接着 Alma 里和它的主对话，换渠道也是同一段上下文。",
+            "unbind": "解除绑定",
+            "noChannels": "还没有会话——先在 Telegram、Discord、飞书或微信里给机器人发条消息。",
+            "bindById": "按会话 ID 添加…",
+            "chatIdPlaceholder": "会话 ID",
+            "bind": "绑定",
+            "msgBound": "已绑定会话",
+            "msgUnbound": "已解除绑定"
         }
     },
     "main": {

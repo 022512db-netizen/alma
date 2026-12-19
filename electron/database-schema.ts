@@ -1597,13 +1597,28 @@ export interface BotChannelConfig {
         enabled?: boolean;
         botToken?: string;
         allowedUserIds?: string[];
+        chats?: BotChannelChat[];
     };
     discord?: {
         enabled?: boolean;
         botToken?: string;
         allowedGuildIds?: string[];
         allowedChannelIds?: string[];
+        chats?: BotChannelChat[];
     };
+    feishu?: { chats?: BotChannelChat[] };
+    lark?: { chats?: BotChannelChat[] };
+    weixin?: { chats?: BotChannelChat[] };
+}
+
+/**
+ * A chat bound to the bot (per platform, under `chats`): its messages go to
+ * the bot's DM thread, one conversation across the app and every channel.
+ * Telegram and Discord carry the same list next to their bot tokens.
+ */
+export interface BotChannelChat {
+    chatId: string;
+    name?: string;
 }
 
 export interface BotGoalDecision {

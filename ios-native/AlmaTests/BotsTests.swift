@@ -17,6 +17,26 @@ final class BotsTests: XCTestCase {
         XCTAssertFalse(botDeleteMessage.isEmpty)
     }
 
+    /// A bot's bound chats (Feishu, WeChat, …) ride on its profile and on
+    /// /api/groups/targets; a chat without an id is dropped (X: Ari_Yin_).
+    func testDecodesBotChannelBindings() {
+        let bot = BotProfile(json(#"""
+        {"id": "writer", "slug": "writer", "name": "Writer", "enabled": true,
+         "channels": [
+           {"platform": "feishu", "chatId": "oc_1", "name": "Design review", "botId": "writer"},
+           {"platform": "weixin", "chatId": "wx_yin", "botId": "writer"},
+           {"platform": "telegram", "chatId": ""}
+         ]}
+        """#))
+        XCTAssertEqual(bot?.channels.map(\.id), ["feishu:oc_1", "weixin:wx_yin"])
+        XCTAssertEqual(bot?.channels.first?.displayName, "Design review")
+        XCTAssertEqual(bot?.channels.last?.displayName, "wx_yin")
+        XCTAssertEqual(bot?.channels.last?.botId, "writer")
+
+        let plain = BotProfile(json(#"{"id": "alma", "slug": "alma", "name": "Alma", "enabled": true}"#))
+        XCTAssertEqual(plain?.channels, [])
+    }
+
     func testDecodesBotProposalWithNestedInputAndTemplateDescription() {
         let proposal = BotProposal(json(#"""
         {

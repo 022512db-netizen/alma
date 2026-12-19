@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/bridgeidle"
+	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -249,6 +250,15 @@ func (b *Bot) turn(m inboundMessage) error {
 			b.mu.Unlock()
 		}
 	}
+	if bd, ok := b.binding(m.channelID); ok {
+		data.Set("botId", bd.BotID)
+		if bd.Model != "" {
+			data.Set("model", bd.Model)
+		}
+		b.mu.Lock()
+		g.botBadge = ""
+		b.mu.Unlock()
+	}
 	if ec := str(get(in, "ephemeralContext")); ec != "" {
 		data.Set("ephemeralContext", ec)
 	}
@@ -361,6 +371,13 @@ func (b *Bot) handleCommand(channelID, userID, command, args string, isGuild boo
 }
 
 func (b *Bot) command(channelID, userID, command, args string, isGuild bool) error {
+	switch command {
+	case "new", "thread", "continue":
+		if bd, ok := b.binding(channelID); ok {
+			_, err := b.sendDedup(channelID, chanbind.LockedReply(channelcontinue.EN, bd.BotName), "")
+			return err
+		}
+	}
 	switch command {
 	case "start", "help":
 		_, err := b.sendDedup(channelID, help, "")

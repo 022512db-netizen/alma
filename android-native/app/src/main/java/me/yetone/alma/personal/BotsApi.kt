@@ -52,6 +52,8 @@ data class BotProfile(
     val enabled: Boolean,
     val dailyBudgetUsd: Double?,
     val permissions: Map<String, PersonalRules.Mode>?,
+    /** Chats that belong to the bot: their messages continue its DM thread. */
+    val channels: List<BotChannelBinding> = emptyList(),
 ) {
     val badgeText: String
         get() = avatar?.takeIf { it.isNotEmpty() } ?: name.take(1).uppercase().ifEmpty { "B" }
@@ -80,7 +82,30 @@ data class BotProfile(
                 enabled = j["enabled"]?.bool ?: true,
                 dailyBudgetUsd = j["dailyBudgetUsd"]?.double,
                 permissions = perms,
+                channels = j["channels"]?.array.orEmpty().mapNotNull { BotChannelBinding.from(it) },
             )
+        }
+    }
+}
+
+/**
+ * A Telegram/Discord/Feishu/Lark/WeChat chat that belongs to a bot: one
+ * conversation with the bot in the app and in that chat (X: Ari_Yin_).
+ */
+data class BotChannelBinding(
+    val platform: String,
+    val chatId: String,
+    val name: String,
+    val botId: String,
+) {
+    val id: String get() = "$platform:$chatId"
+    val displayName: String get() = name.ifEmpty { chatId }
+
+    companion object {
+        fun from(j: JsonValue): BotChannelBinding? {
+            val platform = j["platform"]?.string ?: return null
+            val chatId = j["chatId"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return BotChannelBinding(platform, chatId, j["name"]?.string ?: "", j["botId"]?.string ?: "")
         }
     }
 }
@@ -354,6 +379,7 @@ data class BotDetailPayload(
 data class GroupTargetsPayload(
     val targets: List<GroupTarget>,
     val memberships: List<BotGroupMembership>,
+    val bindings: List<BotChannelBinding> = emptyList(),
 )
 
 private fun encodeSeg(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
@@ -422,7 +448,19 @@ suspend fun AlmaApi.groupTargets(): GroupTargetsPayload {
     return GroupTargetsPayload(
         targets = j?.get("targets")?.array.orEmpty().mapNotNull { GroupTarget.from(it) },
         memberships = j?.get("memberships")?.array.orEmpty().mapNotNull { BotGroupMembership.from(it) },
+        bindings = j?.get("bindings")?.array.orEmpty().mapNotNull { BotChannelBinding.from(it) },
     )
+}
+
+/** Makes the chat belong to the bot (taking it from any other bot). */
+suspend fun AlmaApi.bindBotChannel(botId: String, platform: String, chatId: String, name: String): BotProfile {
+    val j = check(backend.post("/api/bots/${encodeSeg(botId)}/channels", JsonValue.of("platform" to platform, "chatId" to chatId, "name" to name))).json
+    return j?.let { BotProfile.from(it) } ?: throw ApiError(500, "Bad bot payload")
+}
+
+/** Lets the chat go back to a thread of its own. */
+suspend fun AlmaApi.unbindBotChannel(botId: String, platform: String, chatId: String) {
+    check(backend.delete("/api/bots/${encodeSeg(botId)}/channels?platform=${encodeSeg(platform)}&chatId=${encodeSeg(chatId)}"))
 }
 
 suspend fun AlmaApi.joinBotGroup(botId: String, body: JsonValue): BotGroupMembership {

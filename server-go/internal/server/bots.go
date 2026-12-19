@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/bots"
+	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/cronops"
 	"github.com/yetone/alma/server-go/internal/dbrow"
@@ -1133,6 +1134,39 @@ func (s *Server) onTeamChannelMemberSubmit(ctx context.Context, threadID, author
 		Text:       text,
 		AuthorName: authorName,
 	})
+}
+
+// boundChannel is the bridges' chanbind.Resolver: the enabled bot a chat
+// belongs to, its DM thread (made if the bot has none yet) and the model
+// that thread runs on.
+func (s *Server) boundChannel(ctx context.Context, platform, chatID string) (chanbind.Binding, bool) {
+	if s.Bots == nil || platform == "" || chatID == "" {
+		return chanbind.Binding{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	bot, err := s.Bots.Registry.BoundBot(ctx, platform, chatID)
+	if err != nil {
+		log.Printf("[chanbind] %s %s: %v", platform, chatID, err)
+	}
+	if bot == nil {
+		return chanbind.Binding{}, false
+	}
+	tid, err := s.ensureBotDMThread(ctx, bot)
+	if err != nil || tid == "" {
+		log.Printf("[chanbind] %s %s → %s: no DM thread: %v", platform, chatID, bot.Slug, err)
+		return chanbind.Binding{}, false
+	}
+	b := chanbind.Binding{BotID: bot.ID, BotName: bot.Name, ThreadID: tid}
+	if bot.Model != nil && *bot.Model != "" {
+		b.Model = *bot.Model
+	} else if db := s.DB(); db != nil {
+		var m sql.NullString
+		if db.QueryRowContext(ctx, `SELECT model FROM chat_threads WHERE id = ?`, tid).Scan(&m) == nil && m.Valid {
+			b.Model = m.String
+		}
+	}
+	return b, true
 }
 
 // resolveExternalGroupBot checks whether any custom bot joined to an external

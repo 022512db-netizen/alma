@@ -4098,7 +4098,16 @@
                 "wow": "Удивлённый",
                 "doze": "Сонный",
                 "curio": "Любопытный"
-            }
+            },
+            "channels": "Каналы",
+            "channelsHint": "Чаты здесь продолжают разговор с этим ботом в Alma — один контекст везде.",
+            "unbind": "Отвязать",
+            "noChannels": "Чатов пока нет — сначала напишите боту в Telegram, Discord, Feishu или WeChat.",
+            "bindById": "Добавить по ID чата…",
+            "chatIdPlaceholder": "ID чата",
+            "bind": "Привязать",
+            "msgBound": "Чат привязан",
+            "msgUnbound": "Чат отвязан"
         }
     },
     "main": {

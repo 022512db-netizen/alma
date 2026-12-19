@@ -1177,6 +1177,8 @@ private fun BotDetailPage(
     var message by remember { mutableStateOf<String?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var showJoinGroup by remember { mutableStateOf(false) }
+    var showBindChannel by remember { mutableStateOf(false) }
+    var channels by remember(bot.id) { mutableStateOf(bot.channels) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     suspend fun loadDetail() {
@@ -1185,6 +1187,7 @@ private fun BotDetailPage(
             val d = api.botDetail(bot.id)
             soul = d.soul
             groups = d.groups
+            channels = d.bot.channels
         } catch (e: Throwable) {
             errorText = e.message
         } finally {
@@ -1321,6 +1324,41 @@ private fun BotDetailPage(
             }
 
             IosSection(
+                header = "Channels",
+                footer = "Chats here continue this bot's conversation in Alma — one context everywhere.",
+            ) {
+                channels.forEach { ch ->
+                    IosRow(separator = true) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            T(ch.displayName, IosFont.subheadline.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+                            T(botPlatformLabel(ch.platform), IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                        }
+                        PillButton("Unbind", tint = Sys.red, enabled = !busy) {
+                            val api = app.api ?: return@PillButton
+                            busy = true
+                            errorText = null
+                            scope.launch {
+                                try {
+                                    api.unbindBotChannel(bot.id, ch.platform, ch.chatId)
+                                    channels = channels.filter { it.id != ch.id }
+                                    app.bots.refresh(api)
+                                } catch (e: Throwable) {
+                                    errorText = e.message
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    }
+                }
+                IosRow(onClick = { showBindChannel = true }, separator = false) {
+                    Sym("plus", 16.dp, Theme.accent)
+                    Spacer(Modifier.width(10.dp))
+                    T("Bind a Chat", IosFont.body, Theme.accent)
+                }
+            }
+
+            IosSection(
                 header = "Group Chat Memberships",
                 footer = "Join this bot to Alma Team channels or external Telegram, Discord, Feishu, or WeChat groups.",
             ) {
@@ -1379,6 +1417,10 @@ private fun BotDetailPage(
 
     if (showJoinGroup) {
         JoinGroupSheet(app, bot, onJoined = { scope.launch { loadDetail() } }) { showJoinGroup = false }
+    }
+
+    if (showBindChannel) {
+        BindChannelSheet(app, bot, channels.map { it.id }.toSet(), onBound = { channels = it.channels }) { showBindChannel = false }
     }
 
     if (confirmDelete) {
@@ -1521,6 +1563,131 @@ private fun JoinGroupSheet(app: AppModel, bot: BotProfile, onJoined: () -> Unit,
         }
     }
 }
+
+/**
+ * The chats Alma knows (Telegram, Discord, Feishu, Lark, WeChat) to bind to
+ * the bot; one bound to another bot shows its owner and moves here.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BindChannelSheet(
+    app: AppModel,
+    bot: BotProfile,
+    bound: Set<String>,
+    onBound: (BotProfile) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var platform by remember { mutableStateOf("feishu") }
+    var chatId by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var showManual by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val chats = bindableChats(app.bots.groupTargets, bound)
+
+    fun bind(plat: String, id: String, label: String) {
+        val api = app.api ?: return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                val updated = api.bindBotChannel(bot.id, plat, id, label)
+                app.bots.refresh(api)
+                onBound(updated)
+                onDismiss()
+            } catch (e: Throwable) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    IosSheet(onDismiss = onDismiss, background = Theme.Surface.grouped, grabber = false) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(top = 66.dp, bottom = 24.dp).iosBottomSafeArea(),
+            ) {
+                error?.let {
+                    T(it, IosFont.footnote, Theme.Text.destructive, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+                }
+                if (chats.isEmpty()) {
+                    T(
+                        "No chats yet — message the Telegram, Discord, Feishu or WeChat bot first.",
+                        IosFont.footnote,
+                        Sys.secondaryLabel,
+                        Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    )
+                } else {
+                    IosSection {
+                        chats.forEachIndexed { idx, t ->
+                            val owner = app.bots.channelBindings
+                                .firstOrNull { it.platform == t.platform && it.chatId == t.targetId && it.botId != bot.id }
+                                ?.let { b -> app.bots.bot(b.botId)?.name }
+                            IosRow(
+                                separator = idx < chats.lastIndex,
+                                onClick = { if (!busy) bind(t.platform, t.targetId, t.targetName) },
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    T(t.targetName, IosFont.body, Theme.Text.primary, maxLines = 1)
+                                    T(
+                                        owner?.let { "${botPlatformLabel(t.platform)} · $it" } ?: botPlatformLabel(t.platform),
+                                        IosFont.caption,
+                                        Sys.secondaryLabel,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Sym("plus", 15.dp, Theme.accent)
+                            }
+                        }
+                    }
+                }
+                IosSection {
+                    IosRow(onClick = { showManual = !showManual }, separator = showManual) {
+                        T("Add by chat ID…", IosFont.body, Theme.accent, Modifier.weight(1f))
+                        Sym(if (showManual) "chevron.up" else "chevron.down", 13.dp, Sys.tertiaryLabel)
+                    }
+                    if (showManual) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            SegmentedPicker(
+                                listOf("telegram", "discord", "feishu", "lark", "weixin"),
+                                platform,
+                                { botPlatformLabel(it) },
+                                { platform = it },
+                            )
+                        }
+                        ListSeparator(Modifier.padding(horizontal = 16.dp))
+                        FormInputField("Chat ID", chatId, { chatId = it }, placeholder = "oc_…")
+                        FormInputField("Display name (optional)", name, { name = it })
+                        IosRow(
+                            onClick = {
+                                val id = chatId.trim()
+                                if (!busy && id.isNotEmpty()) bind(platform, id, name.trim())
+                            },
+                            separator = false,
+                        ) {
+                            T(
+                                "Bind",
+                                IosFont.body.copy(fontWeight = FontWeight.Medium),
+                                if (chatId.trim().isNotEmpty() && !busy) Theme.accent else Sys.tertiaryLabel,
+                            )
+                        }
+                    }
+                }
+            }
+            NavBar(
+                title = { NavTitle("Bind a Chat") },
+                leading = { NavTextButton("Cancel") { onDismiss() } },
+            )
+        }
+    }
+}
+
+/** The external chats (no team channels) a bot can take, minus its own. */
+internal fun bindableChats(targets: List<GroupTarget>, bound: Set<String>): List<GroupTarget> =
+    targets.filter { it.platform != "team" && it.targetKind != "team_channel" && "${it.platform}:${it.targetId}" !in bound }
 
 // MARK: - Create Bot & Create Room Pages
 

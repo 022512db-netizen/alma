@@ -33,6 +33,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/weixinbot"
 )
@@ -84,6 +85,9 @@ type Config struct {
 	Owned bool
 	// ResolveGroupBot routes messages to a joined multi-bot persona.
 	ResolveGroupBot func(ctx context.Context, platform, chatID, text string) (botID, model, badge string, ok bool)
+	// BoundChannel is the chat's partner binding (chanbind): a bound
+	// chat's messages go to the bot's DM thread.
+	BoundChannel chanbind.Resolver
 }
 
 // Service holds the bots Node has handed over, by id.

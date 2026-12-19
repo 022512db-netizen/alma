@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/bridgeidle"
+	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -57,8 +58,25 @@ func (b *Bot) activeMapping(chatID, userID string) (string, bool, error) {
 	return threadID, err == nil, err
 }
 
+// binding is the chat's partner binding (chanbind), if it has one.
+func (b *Bot) binding(chatID string) (chanbind.Binding, bool) {
+	if b.s.cfg.BoundChannel == nil || chatID == "" {
+		return chanbind.Binding{}, false
+	}
+	return b.s.cfg.BoundChannel(b.ctx, platform, chatID)
+}
+
 // getOrCreateMapping is channelMappingService.getOrCreateMapping.
 func (b *Bot) getOrCreateMapping(chatID, userID string, defaultModel, workspaceID any) (string, bool, error) {
+	// A chat that belongs to a bot continues the bot's DM thread.
+	if bd, ok := b.binding(chatID); ok {
+		db, err := b.db()
+		if err != nil {
+			return "", false, err
+		}
+		id, err := chanbind.Route(b.ctx, db, platform, chatID, userID, bd)
+		return id, false, err
+	}
 	if id, ok, err := b.activeMapping(chatID, userID); err != nil || ok {
 		return id, false, err
 	}

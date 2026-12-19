@@ -37,6 +37,8 @@ struct BotProfile: Identifiable, Equatable, Sendable {
     var enabled: Bool
     var dailyBudgetUsd: Double?
     var permissions: [String: PersonalRules.Mode]?
+    /// Chats that belong to the bot: their messages continue its DM thread.
+    var channels: [BotChannelBinding]
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
@@ -52,6 +54,7 @@ struct BotProfile: Identifiable, Equatable, Sendable {
         isDefault = j["isDefault"]?.bool ?? (id == "alma")
         enabled = j["enabled"]?.bool ?? true
         dailyBudgetUsd = j["dailyBudgetUsd"]?.double
+        channels = (j["channels"]?.array ?? []).compactMap(BotChannelBinding.init)
         if case .object(let raw) = j["permissions"] {
             var map: [String: PersonalRules.Mode] = [:]
             for (k, v) in raw {
@@ -148,6 +151,26 @@ struct BotGroupMembership: Identifiable, Equatable, Sendable {
         case "silent": "Silent"
         default: "On @mention"
         }
+    }
+}
+
+/// A Telegram/Discord/Feishu/Lark/WeChat chat that belongs to a bot: one
+/// conversation with the bot in the app and in that chat (X: Ari_Yin_).
+struct BotChannelBinding: Identifiable, Equatable, Sendable {
+    var platform: String
+    var chatId: String
+    var name: String
+    var botId: String
+
+    var id: String { "\(platform):\(chatId)" }
+    var displayName: String { name.isEmpty ? chatId : name }
+
+    init?(_ j: JSONValue) {
+        guard let platform = j["platform"]?.string, let chatId = j["chatId"]?.string, !chatId.isEmpty else { return nil }
+        self.platform = platform
+        self.chatId = chatId
+        self.name = j["name"]?.string ?? ""
+        self.botId = j["botId"]?.string ?? ""
     }
 }
 
@@ -377,14 +400,34 @@ extension AlmaAPI {
         _ = try check(await backend.post("/api/bots/proposals/\(id)", json: ["decision": .string(approve ? "approve" : "deny")]))
     }
 
-    func groupTargets() async throws -> (targets: [GroupTarget], memberships: [BotGroupMembership]) {
+    func groupTargets() async throws -> (targets: [GroupTarget], memberships: [BotGroupMembership], bindings: [BotChannelBinding]) {
         let r = try await backend.get("/api/groups/targets")
-        if r.status == 404 { return ([], []) }
+        if r.status == 404 { return ([], [], []) }
         let j = try check(r).json
         return (
             (j?["targets"]?.array ?? []).compactMap(GroupTarget.init),
-            (j?["memberships"]?.array ?? []).compactMap(BotGroupMembership.init)
+            (j?["memberships"]?.array ?? []).compactMap(BotGroupMembership.init),
+            (j?["bindings"]?.array ?? []).compactMap(BotChannelBinding.init)
         )
+    }
+
+    /// Makes the chat belong to the bot (taking it from any other bot).
+    @discardableResult
+    func bindBotChannel(_ botId: String, platform: String, chatId: String, name: String) async throws -> BotProfile {
+        let enc = botId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? botId
+        let j = try check(await backend.post("/api/bots/\(enc)/channels", json: .object([
+            "platform": .string(platform), "chatId": .string(chatId), "name": .string(name),
+        ]))).json
+        guard let bot = j.flatMap(BotProfile.init) else { throw APIError(status: 500, message: "Bad bot payload") }
+        return bot
+    }
+
+    /// Lets the chat go back to a thread of its own.
+    func unbindBotChannel(_ botId: String, platform: String, chatId: String) async throws {
+        let enc = botId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? botId
+        var q = URLComponents()
+        q.queryItems = [URLQueryItem(name: "platform", value: platform), URLQueryItem(name: "chatId", value: chatId)]
+        _ = try check(await backend.delete("/api/bots/\(enc)/channels?\(q.percentEncodedQuery ?? "")"))
     }
 
     @discardableResult

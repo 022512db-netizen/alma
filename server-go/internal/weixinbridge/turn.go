@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -238,6 +239,15 @@ func (b *Bot) generate(threadID, conv, model string, m inboundMessage, isVoice b
 				b.mu.Unlock()
 			}
 		}
+		if bd, ok := b.binding(conv); ok {
+			payload.Set("botId", bd.BotID)
+			if bd.Model != "" {
+				payload.Set("model", bd.Model)
+			}
+			b.mu.Lock()
+			g.botBadge = ""
+			b.mu.Unlock()
+		}
 		err = b.wsSend("generate_response", payload)
 	}
 	if err != nil {
@@ -381,6 +391,12 @@ func (b *Bot) threadTitleOr(threadID string) (string, error) {
 func (b *Bot) commandText(conv, command, args string) (string, error) {
 	// WeChat DMs only: the sender is both the chat and the user.
 	userID := conv
+	switch command {
+	case "new", "thread", "continue":
+		if bd, ok := b.binding(conv); ok {
+			return chanbind.LockedReply(channelcontinue.ZH, bd.BotName), nil
+		}
+	}
 	switch command {
 	case "start", "help":
 		return help, nil

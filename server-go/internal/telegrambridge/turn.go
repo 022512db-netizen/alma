@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/bridgeidle"
+	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/channelcontinue"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -342,6 +343,15 @@ func (b *Bot) handleMessage(m inboundMessage) {
 			b.mu.Unlock()
 		}
 	}
+	if bd, ok := b.binding(strconv.FormatInt(chatID, 10)); ok {
+		data.Set("botId", bd.BotID)
+		if bd.Model != "" {
+			data.Set("model", bd.Model)
+		}
+		b.mu.Lock()
+		g.botBadge = ""
+		b.mu.Unlock()
+	}
 	if ec := get(in, "ephemeralContext"); jsonx.Truthy(ec) {
 		data.Set("ephemeralContext", ec)
 	}
@@ -492,6 +502,12 @@ func (b *Bot) command(chatID, userID int64, command, args string) error {
 	send := func(text string) error {
 		_, err := b.sendMessage(chatID, text, 0, 0)
 		return err
+	}
+	switch command {
+	case "new", "thread", "continue":
+		if bd, ok := b.binding(chatKey); ok {
+			return send(chanbind.LockedReply(channelcontinue.ZH, bd.BotName))
+		}
 	}
 	switch command {
 	case "start":

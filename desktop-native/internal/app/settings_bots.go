@@ -49,6 +49,12 @@ type botsSettingsState struct {
 	manualTargetID  string
 	manualGroupName string
 
+	// Channel binding: the manual entry (folded)
+	chanManualOpen bool
+	chanPlatform   string
+	chanChatID     string
+	chanName       string
+
 	// Create room form
 	roomTitle   string
 	roomBudget  string
@@ -405,6 +411,9 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					})
 				})
 
+				// Chats that belong to this bot (one conversation everywhere)
+				a.botsChannelSection(c, p, st, selBot)
+
 				// Group Chat Memberships for this bot
 				a.botsGroupSection(c, p, st, selBot)
 			})
@@ -448,6 +457,136 @@ func (a *App) botDeleteDialog(c *ui.Context, p *theme.Palette, key string, d *bo
 				del(id)
 			}
 		})
+}
+
+// botsChannelSection lists the chats that belong to the bot: their messages
+// continue the bot's DM thread, so the user keeps one conversation with it
+// in the app and in Telegram/Discord/Feishu/Lark/WeChat (X: Ari_Yin_).
+func (a *App) botsChannelSection(c *ui.Context, p *theme.Palette, st *botsSettingsState, bot *api.BotProfile) {
+	T := i18n.T
+	owner := map[string]string{} // platform:chatId → bot name
+	for _, b := range a.bots.channelBindings {
+		for i := range a.bots.bots {
+			if a.bots.bots[i].ID == b.BotID {
+				owner[b.Platform+":"+b.ChatID] = a.bots.bots[i].Name
+			}
+		}
+	}
+	mine := map[string]bool{}
+	for _, b := range bot.Channels {
+		mine[b.Platform+":"+b.ChatID] = true
+	}
+	ui.Column(c.Key("bot-chans-"+bot.ID)).Margin(12, 0, 0, 0).Gap(8).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+		ui.Column(c).Gap(2).Children(func() {
+			d6H3(c, p, T("settings.bots.channels", "Channels"))
+			d6Xs(c, p, T("settings.bots.channelsHint", "Chats here continue this bot's conversation in Alma — one context everywhere."))
+		})
+		for _, b := range bot.Channels {
+			ch := b
+			name := ch.Name
+			if name == "" {
+				name = ch.ChatID
+			}
+			ui.Row(c.Key("chan-"+ch.Platform+":"+ch.ChatID)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).
+				Padding(5, 8).Radius(radiusMd).Background(p.Muted.Alpha(.35)).Children(func() {
+				d6Sm(c, p, fmt.Sprintf("[%s] %s", botPlatformLabel(ch.Platform), name))
+				if d6SmButton(c.Key("chan-unbind-"+ch.Platform+":"+ch.ChatID), p, btnOutline, T("settings.bots.unbind", "Unbind"), st.busy).Clicked() {
+					a.botsUnbindChannel(st, bot.ID, ch.Platform, ch.ChatID)
+				}
+			})
+		}
+		var avail []api.GroupTarget
+		for _, t := range a.bots.groupTargets {
+			if t.TargetKind == "team_channel" || t.Platform == "team" || mine[t.Platform+":"+t.TargetID] {
+				continue
+			}
+			avail = append(avail, t)
+		}
+		if len(avail) > 0 {
+			ui.Row(c).Gap(6).Wrap().Children(func() {
+				for _, t := range avail {
+					tgt := t
+					key := tgt.Platform + ":" + tgt.TargetID
+					label := fmt.Sprintf("+ [%s] %s", botPlatformLabel(tgt.Platform), tgt.TargetName)
+					if o := owner[key]; o != "" {
+						label += " · " + o
+					}
+					if d6SmButton(c.Key("chan-bind-"+key), p, btnOutline, label, st.busy).Clicked() {
+						a.botsBindChannel(st, bot.ID, tgt.Platform, tgt.TargetID, tgt.TargetName)
+					}
+				}
+			})
+		} else if len(bot.Channels) == 0 {
+			d6Xs(c, p, T("settings.bots.noChannels", "No chats yet — message the Telegram, Discord, Feishu or WeChat bot first."))
+		}
+		if !st.chanManualOpen {
+			ui.Row(c).Justify(ui.Start).Children(func() {
+				if d6SmButton(c.Key("chan-manual"), p, btnGhost, T("settings.bots.bindById", "Add by chat ID…"), st.busy).Clicked() {
+					st.chanManualOpen = true
+				}
+			})
+			return
+		}
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+			plat := st.chanPlatform
+			if plat == "" {
+				plat = "feishu"
+			}
+			ui.Column(c).Width(110).Children(func() {
+				opts := []selOpt{}
+				for _, pl := range []string{"telegram", "discord", "feishu", "lark", "weixin"} {
+					opts = append(opts, selOpt{value: pl, label: botPlatformLabel(pl)})
+				}
+				if v, ok := a.sw.sSelect(c, p, "chan-plat-"+bot.ID, plat, opts); ok {
+					st.chanPlatform = v
+				}
+			})
+			g3ShellInput(c.Key("chan-id"), p, &st.chanChatID, T("settings.bots.chatIdPlaceholder", "Chat ID")).Width(190)
+			g3ShellInput(c.Key("chan-name"), p, &st.chanName, T("settings.bots.groupLabelPlaceholder", "Label (optional)")).Grow(1).MinWidth(110)
+			if d6SmButton(c.Key("chan-add"), p, btnOutline, T("settings.bots.bind", "Bind"), st.busy || strings.TrimSpace(st.chanChatID) == "").Clicked() {
+				a.botsBindChannel(st, bot.ID, plat, strings.TrimSpace(st.chanChatID), strings.TrimSpace(st.chanName))
+				st.chanChatID, st.chanName = "", ""
+			}
+		})
+	})
+}
+
+func (a *App) botsBindChannel(st *botsSettingsState, botID, platform, chatID, name string) {
+	if a.client == nil {
+		return
+	}
+	st.busy, st.err, st.msg = true, "", ""
+	go func() {
+		_, err := a.client.BindBotChannel(a.ctx, botID, platform, chatID, name)
+		a.update(func() {
+			st.busy = false
+			if err != nil {
+				st.err = err.Error()
+				return
+			}
+			st.msg = i18n.T("settings.bots.msgBound", "Chat bound")
+			a.botsRefresh()
+		})
+	}()
+}
+
+func (a *App) botsUnbindChannel(st *botsSettingsState, botID, platform, chatID string) {
+	if a.client == nil {
+		return
+	}
+	st.busy, st.err, st.msg = true, "", ""
+	go func() {
+		err := a.client.UnbindBotChannel(a.ctx, botID, platform, chatID)
+		a.update(func() {
+			st.busy = false
+			if err != nil {
+				st.err = err.Error()
+				return
+			}
+			st.msg = i18n.T("settings.bots.msgUnbound", "Chat unbound")
+			a.botsRefresh()
+		})
+	}()
 }
 
 func (a *App) botsGroupSection(c *ui.Context, p *theme.Palette, st *botsSettingsState, bot *api.BotProfile) {

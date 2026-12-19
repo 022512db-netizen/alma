@@ -59,6 +59,16 @@ type BotProfile struct {
 	Enabled         bool                 `json:"enabled"`
 	Soul            string               `json:"soul,omitempty"`
 	Groups          []BotGroupMembership `json:"groups,omitempty"`
+	Channels        []BotChannelBinding  `json:"channels,omitempty"`
+}
+
+// BotChannelBinding is a chat (Telegram/Discord/Feishu/Lark/WeChat) that
+// belongs to a bot: its messages continue the bot's DM thread.
+type BotChannelBinding struct {
+	Platform string `json:"platform"`
+	ChatID   string `json:"chatId"`
+	Name     string `json:"name,omitempty"`
+	BotID    string `json:"botId,omitempty"`
 }
 
 // BotTemplate is a managed-agent-derived starter template for creating a bot.
@@ -170,6 +180,7 @@ type BotsListResponse struct {
 type GroupTargetsResponse struct {
 	Targets     []GroupTarget        `json:"targets"`
 	Memberships []BotGroupMembership `json:"memberships"`
+	Bindings    []BotChannelBinding  `json:"bindings"`
 }
 
 func (c *Client) ListBots(ctx context.Context, includeDisabled bool) (*BotsListResponse, error) {
@@ -264,6 +275,22 @@ func (c *Client) JoinBotGroup(ctx context.Context, botID string, body map[string
 		return nil, err
 	}
 	return &out, nil
+}
+
+// BindBotChannel makes a chat belong to the bot (taking it from any other).
+func (c *Client) BindBotChannel(ctx context.Context, botID, platform, chatID, name string) (*BotProfile, error) {
+	var out BotProfile
+	body := map[string]any{"platform": platform, "chatId": chatID, "name": name}
+	if err := c.do(ctx, "POST", "/api/bots/"+url.PathEscape(botID)+"/channels", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UnbindBotChannel lets the chat go back to a thread of its own.
+func (c *Client) UnbindBotChannel(ctx context.Context, botID, platform, chatID string) error {
+	q := url.Values{"platform": {platform}, "chatId": {chatID}}
+	return c.do(ctx, "DELETE", "/api/bots/"+url.PathEscape(botID)+"/channels?"+q.Encode(), nil, nil)
 }
 
 func (c *Client) LeaveBotGroup(ctx context.Context, botID, membershipID string) error {

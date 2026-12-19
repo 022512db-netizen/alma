@@ -1569,6 +1569,7 @@ func New(cfg Config) *Server {
 			// tool callbacks' readers are Go's routes.
 			DataDir:         s.cfg.DataDir,
 			ResolveGroupBot: s.resolveExternalGroupBot,
+			BoundChannel:    s.boundChannel,
 			PendingRoutes: func() bool {
 				return r.Enabled(telegrambridge.PendingGroup) && r.Enabled(voicesend.Group)
 			},
@@ -1656,6 +1657,7 @@ func New(cfg Config) *Server {
 			},
 			Speech:          ttsSvc.Generate, // G196: a cloud voice speaks in Go
 			ResolveGroupBot: s.resolveExternalGroupBot,
+			BoundChannel:    s.boundChannel,
 		})
 	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: s.pushStatus} // G37b
@@ -1855,6 +1857,7 @@ func New(cfg Config) *Server {
 			},
 			Fetch:           s.feishuFetch,
 			ResolveGroupBot: s.resolveExternalGroupBot,
+			BoundChannel:    s.boundChannel,
 		})
 		if s.FeishuBrain.BotInGo() {
 			feishuSvc.Local = s.FeishuBrain
@@ -1977,6 +1980,7 @@ func New(cfg Config) *Server {
 			// G45: the bot's lifecycle too; Node makes no WeixinBridge.
 			Owned:           weixinOwned(r),
 			ResolveGroupBot: s.resolveExternalGroupBot,
+			BoundChannel:    s.boundChannel,
 		})
 		if s.WeixinBrain.Owned() {
 			// G45: restartSettingsDependents' WeChat line.

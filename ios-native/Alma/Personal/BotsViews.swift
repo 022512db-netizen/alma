@@ -1060,6 +1060,8 @@ struct BotDetailView: View {
     @State private var message: String?
     @State private var errorText: String?
     @State private var showJoinGroup = false
+    @State private var showBindChannel = false
+    @State private var channels: [BotChannelBinding]
     @State private var confirmDelete = false
 
     init(bot: BotProfile, onOpenThread: (() -> Void)? = nil) {
@@ -1072,9 +1074,25 @@ struct BotDetailView: View {
         _model = State(initialValue: bot.model ?? "")
         _budgetText = State(initialValue: bot.dailyBudgetUsd.map { String($0) } ?? "")
         _enabled = State(initialValue: bot.enabled)
+        _channels = State(initialValue: bot.channels)
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            form
+                #if DEBUG
+                // ALMA_DEV_BOT_SCROLL=channels: the shot rig's view of the bound chats.
+                .task {
+                    if let to = ProcessInfo.processInfo.environment["ALMA_DEV_BOT_SCROLL"] {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        proxy.scrollTo(to, anchor: .top)
+                    }
+                }
+                #endif
+        }
+    }
+
+    private var form: some View {
         Form {
             if let errorText {
                 Text(errorText).font(.footnote).foregroundStyle(Theme.Text.destructive)
@@ -1124,6 +1142,31 @@ struct BotDetailView: View {
             }
 
             Section {
+                ForEach(channels) { ch in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(ch.displayName).font(.subheadline.weight(.medium))
+                            Text(botPlatformLabel(ch.platform)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Unbind", role: .destructive) { unbindChannel(ch) }
+                            .font(.caption.weight(.semibold))
+                            .disabled(busy)
+                    }
+                }
+                Button {
+                    showBindChannel = true
+                } label: {
+                    Label("Bind a Chat", systemImage: "plus")
+                }
+            } header: {
+                Text("Channels")
+            } footer: {
+                Text("Chats here continue this bot's conversation in Alma — one context everywhere.")
+            }
+            .id("channels")
+
+            Section {
                 if groups.isEmpty {
                     Text("Not joined to any group chats.")
                         .font(.footnote)
@@ -1166,6 +1209,9 @@ struct BotDetailView: View {
         .sheet(isPresented: $showJoinGroup) {
             JoinGroupSheet(bot: bot, onJoined: { Task { await loadDetail() } })
         }
+        .sheet(isPresented: $showBindChannel) {
+            BindChannelSheet(bot: bot, bound: Set(channels.map(\.id)), onBound: { channels = $0.channels })
+        }
         .confirmationDialog(botDeleteTitle(bot.name), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete Bot", role: .destructive) { deleteBot() }
         } message: {
@@ -1179,6 +1225,7 @@ struct BotDetailView: View {
             let detail = try await api.botDetail(bot.id)
             soul = detail.soul
             groups = detail.groups
+            channels = detail.bot.channels
             loaded = true
         } catch {
             errorText = error.localizedDescription
@@ -1266,6 +1313,22 @@ struct BotDetailView: View {
         }
     }
 
+    private func unbindChannel(_ ch: BotChannelBinding) {
+        guard let api = app.api else { return }
+        busy = true
+        errorText = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await api.unbindBotChannel(bot.id, platform: ch.platform, chatId: ch.chatId)
+                channels.removeAll { $0.id == ch.id }
+                await app.bots.refresh(api)
+            } catch {
+                errorText = error.localizedDescription
+            }
+        }
+    }
+
     private func deleteBot() {
         guard let api = app.api else { return }
         busy = true
@@ -1277,6 +1340,111 @@ struct BotDetailView: View {
                 dismiss()
             } catch {
                 errorText = error.localizedDescription
+            }
+        }
+    }
+}
+
+// MARK: - Bind Channel Sheet
+
+/// The chats Alma knows (Telegram, Discord, Feishu, Lark, WeChat) to bind
+/// to the bot; one bound to another bot shows its owner and moves here.
+private struct BindChannelSheet: View {
+    @AppEnvironment private var app
+    @Environment(\.dismiss) private var dismiss
+    let bot: BotProfile
+    let bound: Set<String>
+    var onBound: (BotProfile) -> Void
+
+    @State private var platform = "feishu"
+    @State private var chatId = ""
+    @State private var name = ""
+    @State private var showManual = false
+    @State private var busy = false
+    @State private var error: String?
+
+    private var chats: [GroupTarget] {
+        app.bots.groupTargets.filter { $0.platform != "team" && $0.targetKind != "team_channel" && !bound.contains("\($0.platform):\($0.targetId)") }
+    }
+
+    private func owner(_ t: GroupTarget) -> String? {
+        guard let b = app.bots.channelBindings.first(where: { $0.platform == t.platform && $0.chatId == t.targetId }),
+              b.botId != bot.id else { return nil }
+        return app.bots.bot(for: b.botId)?.name
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let error {
+                    Text(error).font(.footnote).foregroundStyle(Theme.Text.destructive)
+                }
+                if chats.isEmpty {
+                    Text("No chats yet — message the Telegram, Discord, Feishu or WeChat bot first.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Section {
+                        ForEach(chats) { t in
+                            Button {
+                                bind(platform: t.platform, chatId: t.targetId, name: t.targetName)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(t.targetName).foregroundStyle(Theme.Text.primary)
+                                        Text(owner(t).map { "\(botPlatformLabel(t.platform)) · \($0)" } ?? botPlatformLabel(t.platform))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)
+                                }
+                            }
+                            .disabled(busy)
+                        }
+                    }
+                }
+                Section {
+                    DisclosureGroup("Add by chat ID…", isExpanded: $showManual) {
+                        Picker("Platform", selection: $platform) {
+                            Text("Telegram").tag("telegram")
+                            Text("Discord").tag("discord")
+                            Text(botPlatformLabel("feishu")).tag("feishu")
+                            Text("Lark").tag("lark")
+                            Text(botPlatformLabel("weixin")).tag("weixin")
+                        }
+                        TextField("Chat ID", text: $chatId)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        TextField("Display name (optional)", text: $name)
+                        Button("Bind") {
+                            bind(platform: platform, chatId: chatId.trimmingCharacters(in: .whitespacesAndNewlines), name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+                        }
+                        .disabled(busy || chatId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .navigationTitle("Bind a Chat")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func bind(platform: String, chatId: String, name: String) {
+        guard let api = app.api else { return }
+        busy = true
+        error = nil
+        Task {
+            defer { busy = false }
+            do {
+                let updated = try await api.bindBotChannel(bot.id, platform: platform, chatId: chatId, name: name)
+                await app.bots.refresh(api)
+                onBound(updated)
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
             }
         }
     }

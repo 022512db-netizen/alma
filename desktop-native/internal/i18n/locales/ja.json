@@ -4053,7 +4053,16 @@
                 "wow": "びっくり",
                 "doze": "ねむい",
                 "curio": "興味津々"
-            }
+            },
+            "channels": "チャネル",
+            "channelsHint": "ここにあるチャットは Alma でのこのボットとの会話の続きになります。どこでも同じコンテキストです。",
+            "unbind": "解除",
+            "noChannels": "まだチャットがありません。先に Telegram、Discord、Feishu、WeChat でボットにメッセージを送ってください。",
+            "bindById": "チャット ID で追加…",
+            "chatIdPlaceholder": "チャット ID",
+            "bind": "紐付け",
+            "msgBound": "チャットを紐付けました",
+            "msgUnbound": "紐付けを解除しました"
         }
     },
     "main": {

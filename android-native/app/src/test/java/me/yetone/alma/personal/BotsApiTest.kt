@@ -13,6 +13,36 @@ import org.junit.Test
 class BotsApiTest {
     private fun json(s: String): JsonValue = requireNotNull(JsonValue.parse(s))
 
+    /** A bot's bound chats ride on its profile; a chat without an id is dropped (X: Ari_Yin_). */
+    @Test fun decodesBotChannelBindings() {
+        val bot = BotProfile.from(
+            json(
+                """
+                {"id": "writer", "slug": "writer", "name": "Writer",
+                 "channels": [
+                   {"platform": "feishu", "chatId": "oc_1", "name": "Design review", "botId": "writer"},
+                   {"platform": "weixin", "chatId": "wx_yin", "botId": "writer"},
+                   {"platform": "telegram", "chatId": ""}
+                 ]}
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(listOf("feishu:oc_1", "weixin:wx_yin"), bot?.channels?.map { it.id })
+        assertEquals("Design review", bot?.channels?.first()?.displayName)
+        assertEquals("wx_yin", bot?.channels?.last()?.displayName)
+        assertEquals(emptyList<BotChannelBinding>(), BotProfile.from(json("""{"id": "alma"}"""))?.channels)
+    }
+
+    /** The bind sheet offers external chats only, minus the bot's own. */
+    @Test fun bindableChatsSkipTeamChannelsAndOwnChats() {
+        val targets = listOf(
+            GroupTarget("team_channel", "team", "t1", "General"),
+            GroupTarget("external_group", "feishu", "oc_1", "Design review"),
+            GroupTarget("external_dm", "weixin", "wx_yin", "Yin"),
+        )
+        assertEquals(listOf("wx_yin"), bindableChats(targets, setOf("feishu:oc_1")).map { it.targetId })
+    }
+
     @Test fun decodesBotProposalNestedInputAndTemplateDescription() {
         val proposal = BotProposal.from(
             json(

@@ -527,10 +527,63 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if mems == nil {
 			mems = []BotGroupMembership{}
 		}
+		binds, _ := bots.ListChannelBindings(r.Context())
+		if binds == nil {
+			binds = []ChannelBinding{}
+		}
+		// A bound chat's mapping points at the bot's DM thread: name it by
+		// the binding, not by that thread's title.
+		named := map[string]string{}
+		for _, b := range binds {
+			if b.Name != "" {
+				named[b.Platform+":"+b.ChatID] = b.Name
+			}
+		}
+		for i, t := range targets {
+			if n := named[t.Platform+":"+t.TargetID]; n != "" {
+				targets[i].TargetName = n
+			}
+		}
 		httpx.JSON(w, r, http.StatusOK, map[string]any{
 			"targets":     targets,
 			"memberships": mems,
+			"bindings":    binds,
 		})
+		return nil
+	})
+
+	// ── Channel bindings: a chat that belongs to a bot ─────────────────
+	// Its messages go to the bot's DM thread, one conversation across the
+	// app and every channel.
+
+	reg.Handle("POST", "/api/bots/:id/channels", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		m := parseMap(body)
+		if err := deps.requireUserAction(r, m); err != nil {
+			return writeErr(w, r, err)
+		}
+		bot, err := bots.BindChannel(r.Context(), router.Param(r, "id"), strField(m, "platform"), strField(m, "chatId"), strField(m, "name"))
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		if deps.EnsureDMThread != nil {
+			if tid, err := deps.EnsureDMThread(r.Context(), bot); err == nil && tid != "" {
+				bot.DmThreadID = &tid
+			}
+		}
+		httpx.JSON(w, r, http.StatusOK, botDetailPayload(bots, r.Context(), bot))
+		return nil
+	})
+
+	reg.Handle("DELETE", "/api/bots/:id/channels", Group, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+		if err := deps.requireUserAction(r, nil); err != nil {
+			return writeErr(w, r, err)
+		}
+		q := r.URL.Query()
+		bot, _, err := bots.UnbindChannel(r.Context(), router.Param(r, "id"), q.Get("platform"), q.Get("chatId"))
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		httpx.JSON(w, r, http.StatusOK, botDetailPayload(bots, r.Context(), bot))
 		return nil
 	})
 

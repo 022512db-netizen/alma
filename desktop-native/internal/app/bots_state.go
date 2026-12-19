@@ -19,6 +19,7 @@ type botsState struct {
 	rooms            []api.BotRoom
 	groupTargets     []api.GroupTarget
 	groupMemberships []api.BotGroupMembership
+	channelBindings  []api.BotChannelBinding
 
 	loaded   bool
 	loading  bool
@@ -74,6 +75,7 @@ func (a *App) botsRefresh() {
 			if groupsRes != nil {
 				a.bots.groupTargets = groupsRes.Targets
 				a.bots.groupMemberships = groupsRes.Memberships
+				a.bots.channelBindings = groupsRes.Bindings
 			}
 		})
 	}()

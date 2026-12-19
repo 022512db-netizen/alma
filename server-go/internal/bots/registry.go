@@ -97,6 +97,9 @@ type BotProfile struct {
 	UpdatedAt       string               `json:"updatedAt"`
 	SpentTodayUsd   float64              `json:"spentTodayUsd,omitempty"`
 	Groups          []BotGroupMembership `json:"groups,omitempty"`
+	// Channels are the chats that belong to the bot (channelConfig's chats):
+	// their messages go to the bot's DM thread.
+	Channels []ChannelBinding `json:"channels,omitempty"`
 }
 
 // BotTemplate is a one-click starter template for creating a specialist bot.
@@ -665,6 +668,7 @@ func (r *Registry) scanBot(s scanner) (*BotProfile, error) {
 		var cm map[string]any
 		if json.Unmarshal([]byte(chanRaw.String), &cm) == nil {
 			b.ChannelConfig = cm
+			b.Channels = channelBindings("", cm)
 		}
 	}
 	b.SpentTodayUsd = r.SpentToday(b.ID)
