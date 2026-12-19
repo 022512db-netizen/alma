@@ -12247,7 +12247,10 @@ Without --squad: the squad for this folder, or the only one.`;
             console.error(`❌ Unknown type: ${subcmd}. Use: photo, file, audio, video, voice, text`);
             process.exit(1);
         }
-        if (targetMode === 'thread' && endpoint !== 'send-photo' && endpoint !== 'send-document' && endpoint !== 'send-voice') {
+        // In an Alma chat a video goes in as the photo route takes it: a
+        // player in the message (Discord: NIZIX).
+        const threadVideo = targetMode === 'thread' && endpoint === 'send-video';
+        if (targetMode === 'thread' && !threadVideo && endpoint !== 'send-photo' && endpoint !== 'send-document' && endpoint !== 'send-voice') {
             console.error(
                 `❌ \`${subcmd}\` is not supported for GUI thread delivery yet. Use \`alma send file\` to deliver the original file, or target an external chat with --chat <chatId>.`
             );
@@ -12256,10 +12259,10 @@ Without --squad: the squad for this folder, or the only one.`;
 
         try {
             const targetId = targetMode === 'chat' ? chatId : threadId;
-            const targetEndpoint = targetMode === 'chat' ? `/api/chat/${chatId}/${endpoint}` : `/api/threads/${threadId}/${endpoint}`;
+            const targetEndpoint = targetMode === 'chat' ? `/api/chat/${chatId}/${endpoint}` : `/api/threads/${threadId}/${threadVideo ? 'send-photo' : endpoint}`;
             const body = voiceText
                 ? { text: voiceText }
-                : { filePath: (endpoint === 'send-voice' || endpoint === 'send-document') && targetMode === 'thread' ? _pathMod.resolve(actualFilePath) : actualFilePath, caption: actualCaption };
+                : { filePath: (endpoint === 'send-voice' || endpoint === 'send-document' || threadVideo) && targetMode === 'thread' ? _pathMod.resolve(actualFilePath) : actualFilePath, caption: actualCaption };
             // For GUI threads: if this command runs inside a live assistant turn,
             // hand the server the in-flight message + tool call so the photo is
             // spliced inline into THAT message (right after this bash call) rather

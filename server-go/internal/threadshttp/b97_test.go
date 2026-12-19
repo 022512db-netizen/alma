@@ -283,6 +283,24 @@ func TestB97SendPhoto(t *testing.T) {
 		t.Fatalf("second row = %+v", r)
 	}
 
+	// `alma send video` in an Alma chat: a clip goes in as a playable file
+	// part, cached under a video extension (Discord: NIZIX).
+	mov := filepath.Join(dir, "clip.MOV")
+	vdata := []byte("\x00\x00\x00\x14ftypqt  fake")
+	if err := os.WriteFile(mov, vdata, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = obj("POST", url, `{"filePath":"`+esc(mov)+`"}`, 200)
+	vsum := sha256.Sum256(vdata)
+	vname := "inline-" + hex.EncodeToString(vsum[:])[:16] + ".mov"
+	if _, err := os.Stat(filepath.Join(svc.DataDir, "gallery_cache", vname)); err != nil {
+		t.Fatalf("video cache file: %v", err)
+	}
+	r = b97Read(t, db, got.Val("messageId").(string))
+	if !strings.Contains(r.message, `"filename":"clip.MOV","mediaType":"video/quicktime","url":"http://localhost:23001/api/gallery/cache/`+vname+`"`) {
+		t.Fatalf("video row = %s", r.message)
+	}
+
 	n := b97Count(t, db)
 	def("POST", url, `{"filePath":7}`)                           // path.resolve throws
 	def("POST", url, `{"filePath":"rel.png"}`)                   // Node's cwd

@@ -69,6 +69,17 @@ describe('actual CLI GUI document delivery routing', () => {
             responseStatus = 200;
         }
     });
+    it('sends a video to a GUI thread as a playable file part (Discord: NIZIX)', async () => {
+        const { stdout } = await cli('video');
+        expect(stdout).toContain('to thread gui-thread');
+        expect(requests.at(-1)).toEqual({
+            url: '/api/threads/gui-thread/send-photo',
+            body: { filePath: filename, caption: 'test return', messageId: 'live', toolCallId: 'tool' },
+        });
+    });
+    it('still refuses audio player delivery in a GUI thread', async () => {
+        await expect(cli('audio')).rejects.toMatchObject({ code: 1 });
+    });
     it('sends voice to a GUI thread as a voice capsule', async () => {
         const { stdout } = await cli('voice');
         expect(stdout).toContain('to thread gui-thread');

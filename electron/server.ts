@@ -1229,6 +1229,13 @@ const AttachmentImageExtensions: Record<string, string> = {
     'image/gif': 'gif',
 };
 
+// A video sent into an Alma chat keeps an extension its player knows.
+const InlineVideoExtensions: Record<string, string> = {
+    'video/mp4': 'mp4',
+    'video/quicktime': 'mov',
+    'video/webm': 'webm',
+};
+
 // Stream resilience constants
 const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // 60 seconds with no LLM streaming data → abort (paused during tool execution)
 // Whole-turn backstop while a tool runs with no stream output. Kept ABOVE the
@@ -4703,6 +4710,12 @@ export class APIServer {
             '.bmp': 'image/bmp',
             '.avif': 'image/avif',
             '.svg': 'image/svg+xml',
+            // `alma send video` in an Alma chat: the clip plays in the
+            // message, as a video attachment does (Discord: NIZIX).
+            '.mp4': 'video/mp4',
+            '.m4v': 'video/mp4',
+            '.mov': 'video/quicktime',
+            '.webm': 'video/webm',
         };
         return mimeTypes[ext] || null;
     }
@@ -5713,6 +5726,7 @@ export class APIServer {
     private async persistBufferToCache(buffer: Buffer, mediaType: string): Promise<string> {
         const ext =
             AttachmentImageExtensions[mediaType.toLowerCase()] ||
+            InlineVideoExtensions[mediaType.toLowerCase()] ||
             mediaType
                 .split('/')[1]
                 ?.replace(/[^a-z0-9]/gi, '')

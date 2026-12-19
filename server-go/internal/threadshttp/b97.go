@@ -303,6 +303,19 @@ var imageTypes = map[string]string{
 	".bmp":  "image/bmp",
 	".avif": "image/avif",
 	".svg":  "image/svg+xml",
+	// `alma send video` in an Alma chat: the clip plays in the message
+	// (Discord: NIZIX).
+	".mp4":  "video/mp4",
+	".m4v":  "video/mp4",
+	".mov":  "video/quicktime",
+	".webm": "video/webm",
+}
+
+// inlineVideoExtensions is server.ts InlineVideoExtensions.
+var inlineVideoExtensions = map[string]string{
+	"video/mp4":       "mp4",
+	"video/quicktime": "mov",
+	"video/webm":      "webm",
 }
 
 // attachmentImageExtensions is server.ts AttachmentImageExtensions.
@@ -319,6 +332,9 @@ var nonAlnum = regexp.MustCompile(`[^a-zA-Z0-9]`)
 // cacheExt is persistBufferToCache's extension.
 func cacheExt(mediaType string) string {
 	if e := attachmentImageExtensions[strings.ToLower(mediaType)]; e != "" {
+		return e
+	}
+	if e := inlineVideoExtensions[strings.ToLower(mediaType)]; e != "" {
 		return e
 	}
 	if _, sub, ok := strings.Cut(mediaType, "/"); ok {

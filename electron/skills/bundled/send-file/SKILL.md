@@ -59,7 +59,8 @@ alma send voice --text "Morning! Your 9:30 moved to 10."
 - GUI threads support `photo`/`image` for inline images and `file`/`document`/`doc` for downloadable original files, including spreadsheets and unsupported preview formats.
 - `alma send file` creates a file card on the current assistant turn without loading file bytes into the model context. In project handoff windows, the card downloads from the original host to the current computer.
 - `voice` works in GUI threads too: it shows as a voice capsule (play button, waveform, duration) on the current reply, or as a message of its own outside a turn. Pass an audio file, or `--text "…"` to have it read out with the user's on-device voice (the words are shown with it).
-- `audio`/`video` player delivery is only supported for channel chat targets; use `alma send file` to deliver those originals in a GUI thread.
+- `video` works in GUI threads too (.mp4, .m4v, .mov, .webm): the clip plays inline in the reply. Other video formats: convert to .mp4 first, or send the original with `alma send file`.
+- `audio` player delivery is only supported for channel chat targets; in a GUI thread use `voice` or `alma send file`.
 - A stale/finished turn may return an error; never claim delivery succeeded without the CLI's positive receipt or retry into an unrelated thread.
 
 ## Tips
