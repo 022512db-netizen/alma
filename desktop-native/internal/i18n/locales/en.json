@@ -5036,6 +5036,8 @@
         "autoWorktreeAllDescription": "New chats in every Git project start in their own worktree",
         "autoCleanupWorktrees": "Clean up finished worktrees",
         "autoCleanupWorktreesDescription": "When every chat in a worktree is archived or deleted, remove its folder. The branch stays; a worktree with uncommitted changes is kept",
+        "worktreesDir": "Worktree folder",
+        "worktreesDirChoose": "Choose folder…",
         "outputs": {
             "label": "Outputs",
             "tooltip": "Open this session's Outputs folder"

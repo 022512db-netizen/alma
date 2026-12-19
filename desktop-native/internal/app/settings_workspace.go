@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -73,6 +74,7 @@ func (a *App) settingsWorkspace(c *ui.Context, p *theme.Palette) {
 	sgStack(c, func() {
 		a.n1WsProjectsCard(c, p, st) // n1: e4daf3ae restyle (was wsProjectsCard)
 		a.n1WsHostsCard(c, p, st)    // n1: (was wsHostsCard)
+		sAdvanced(c, p, "workspace", wsAdvancedAnchors, func() { a.wsWorktreesDirRow(c, p) })
 	})
 	a.wsPickerDialog(c, p, st)
 	a.wsPinsDialog(c, p, st)
@@ -308,6 +310,50 @@ func (a *App) wsAutoWorktreeAll() bool { return truthy(a.settingAt("general.auto
 // its chats are archived or deleted (electron/worktree-auto-cleanup.ts).
 func (a *App) wsAutoCleanupWorktrees() bool {
 	return truthy(a.settingAt("general.autoCleanupWorktrees"))
+}
+
+// wsWorktreesDirPath is where this computer's worktrees go, the auto
+// worktrees of chats and herdr's (electron/worktrees-dir.ts,
+// server-go/internal/worktreedir); unset is ~/alma/worktrees (X:
+// @lingran7031, whose C drive filled up on Windows).
+const wsWorktreesDirPath = "general.worktreesDir"
+
+var wsAdvancedAnchors = map[string]bool{"settings-workspace-worktrees-dir": true}
+
+// wsWorktreesDirRow is Advanced → "Worktree folder": a path field whose
+// placeholder is the default, and (for this computer's settings) the
+// folder picker. Emptied, the setting goes and the default is back.
+func (a *App) wsWorktreesDirRow(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	T := i18n.T
+	a2Mark(c, p, "settings-workspace-worktrees-dir", sRowOf(c.Key("worktrees-dir"), p, sRowSpec{
+		title: T("workspace.worktreesDir", "Worktree folder"),
+		control: func() {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Width(260).AlignItems(ui.Stretch).Children(func() {
+					s.netSInput(c, p, wsWorktreesDirPath, a.wsWorktreesDirDefault(), false, true)
+				})
+				if a.rcRemote() { // another computer's settings: its folders aren't this one's
+					return
+				}
+				pick := mgBtn(c.Key("worktrees-dir-pick"), p, btnOpt{V: btnOutline, Icon: siWsFolder, IconOnly: true,
+					Label: T("workspace.worktreesDirChoose", "Choose folder…")})
+				if pick.Clicked() {
+					a.pickFolder(func(path string) { s.set(wsWorktreesDirPath, path) })
+				}
+			})
+		}}))
+}
+
+// wsWorktreesDirDefault is the field's placeholder: the default folder, as
+// this computer names it (~ for another computer's).
+func (a *App) wsWorktreesDirDefault() string {
+	if !a.rcRemote() {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			return filepath.Join(home, "alma", "worktrees")
+		}
+	}
+	return "~/alma/worktrees"
 }
 
 // wsSaveGeneral saves general.<key> at once, outside the window's Save; a

@@ -212,6 +212,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-tray-icon-style", "settings.trayIconStyle.title", "Tray icon style", "tray icon style monochrome silhouette portrait original 托盘 图标 样式 剪影 黑白 トレイ アイコン", "windows"},
 	{"general", "settings-general-confirm-quit", "settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit", "quit cmd q confirm", "darwin"},
 	{"general", "settings-general-windows-shell", "settings.windowsShell.title", "Windows Shell", "shell bash powershell git", "windows"},
+	{"workspace", "settings-workspace-worktrees-dir", "workspace.worktreesDir", "Worktree folder", "worktree folder path location directory drive disk 工作树 位置 目录 路径 文件夹 磁盘 ワークツリー 場所 フォルダ рабочее дерево папка", ""},
 	{"general", "settings-general-herdr", "settings.general.use.herdrOnly", "Herdr only", "use alma herdr only hide 隐藏 只用 仅 のみ 隠す", ""},
 	{"general", "settings-general-herdr-recaps", "settings.general.herdrRecaps", "Recap an agent chat when you come back to it", "recap summary agent herdr tool model 回顾 摘要 振り返り", ""},
 	{"general", "settings-general-herdr-show-perm-button", "settings.general.herdrShowPermissionButton", "Show Herdr permission mode button", "permission mode shield button hide herdr sidebar toolbar 权限 盾牌 按钮 隐藏 権限 シールド ボタン", ""},

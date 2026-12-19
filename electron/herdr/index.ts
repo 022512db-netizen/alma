@@ -450,6 +450,8 @@ export interface HerdrOptions {
     writeRecap?: RecapWriter;
     /** Settings → General → "Recap a chat when you come back to it" (general.herdrRecaps, recapsOn); off, none are written or shown. */
     recapsOn?: () => boolean;
+    /** Settings → Projects → "Worktree folder" on this computer (worktrees-dir.ts worktreesDirOverride); '' or none: the script's ~/alma/worktrees. */
+    worktreesDir?: () => string;
     /** Writes the replies a finished turn suggests (the tool model; replies.ts); without it clients fall back to their own. */
     writeReplies?: RepliesWriter;
     /** Settings → Chat → Auto suggestions (chat.autoSuggestions.enabled, repliesOn); off, no replies are suggested. */
@@ -1426,10 +1428,12 @@ export class HerdrService {
         try {
             const asked = ask && typeof ask === 'object' && 'base' in ask ? (ask as { base: unknown }).base : undefined;
             base = asked === undefined ? (kept?.base ?? null) : normalizeBase(asked);
+            const machine = wsId ? (folder?.machine ?? null) : null;
             made = await makeWorktree({
                 cwd,
                 base,
-                machine: wsId ? (folder?.machine ?? null) : null,
+                machine,
+                worktreesDir: machine ? null : (this.options.worktreesDir?.() ?? null),
                 exec: this.core?.machineExec ?? null,
                 onStep: progress ? s => say(s.step, s.detail) : undefined,
             });

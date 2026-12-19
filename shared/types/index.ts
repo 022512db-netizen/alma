@@ -27,6 +27,8 @@ export interface AppSettings {
         autoWorktreeAll?: boolean;
         /** Remove a worktree's folder once all its chats are archived or deleted (electron/worktree-auto-cleanup.ts). */
         autoCleanupWorktrees?: boolean;
+        /** Where this computer's worktrees go; unset = ~/alma/worktrees (electron/worktrees-dir.ts). */
+        worktreesDir?: string;
         // App icon selection
         appIcon?: 'default' | 'alt1';
         // Language selected text is translated into; unset or 'auto' = the UI language.

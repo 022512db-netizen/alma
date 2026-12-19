@@ -33,6 +33,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/terminal"
+	"github.com/yetone/alma/server-go/internal/worktreedir"
 )
 
 // herdrGoKey turns herdr on Go on, here and in the Node child.
@@ -91,6 +92,9 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	}
 	if o.AutoResumeOn == nil {
 		o.AutoResumeOn = func() bool { return autoResumeUsageLimitStored(context.Background(), s.DB()) }
+	}
+	if o.WorktreesDir == nil { // Settings → Projects → "Worktree folder"
+		o.WorktreesDir = func() string { return worktreedir.Override(worktreedir.Stored(context.Background(), s.DB())) }
 	}
 	s.herdrToolModel(&o) // G140: turn titles and recaps
 	hub := herdr.RuntimeHubOptions{Host: func() any {

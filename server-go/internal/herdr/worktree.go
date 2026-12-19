@@ -479,6 +479,12 @@ type MakeWorktreeOptions struct {
 	// OnStep hears each step as the script takes it (not from another
 	// machine, whose output comes at the end).
 	OnStep func(WorktreeStep)
+	// WorktreesDir is where this computer's worktrees go (Settings →
+	// "Worktree folder", worktreedir.Dir), handed to the script as
+	// ALMA_WORKTREES_DIR; "" leaves the script its own. Not for another
+	// machine or a WSL distro, whose folders this computer's path doesn't
+	// name.
+	WorktreesDir string
 }
 
 // worktreeTimeout is makeWorktree's timeoutMs.
@@ -544,13 +550,16 @@ func MakeWorktree(opts MakeWorktreeOptions) (MadeWorktree, error) {
 					return MadeWorktree{}, &WorktreeError{"unsupported", "Worktrees on Windows need Git for Windows (its sh.exe)."}
 				}
 				toHost = windowsPathOfMsys
+				// Forward slashes for Git for Windows' sh: D:/x.
+				env := worktreesDirEnv(strings.ReplaceAll(opts.WorktreesDir, `\`, "/"))
 				run = func(args []string, timeout time.Duration) (string, error) {
-					return runWorktreeFile(sh, append([]string{"-c", WorktreeScript, "sh"}, args...), timeout, onLine)
+					return runWorktreeFile(sh, append([]string{"-c", WorktreeScript, "sh"}, args...), timeout, onLine, env...)
 				}
 			}
 		default:
+			env := worktreesDirEnv(opts.WorktreesDir)
 			run = func(args []string, timeout time.Duration) (string, error) {
-				return runWorktreeFile("sh", append([]string{"-c", WorktreeScript, "sh"}, args...), timeout, onLine)
+				return runWorktreeFile("sh", append([]string{"-c", WorktreeScript, "sh"}, args...), timeout, onLine, env...)
 			}
 		}
 	}
@@ -573,12 +582,24 @@ func MakeWorktree(opts MakeWorktreeOptions) (MadeWorktree, error) {
 // worktreeMaxBuffer is execFile's maxBuffer: 1 MiB of stdout at most.
 const worktreeMaxBuffer = 1 << 20
 
+// worktreesDirEnv is ALMA_WORKTREES_DIR=dir for the script, none for "".
+func worktreesDirEnv(dir string) []string {
+	if dir == "" {
+		return nil
+	}
+	return []string{"ALMA_WORKTREES_DIR=" + dir}
+}
+
 // runWorktreeFile is runFile: stdout, even of a run that failed; an error
-// only when it wrote nothing. onLine, when set, hears each line as it comes.
-func runWorktreeFile(file string, args []string, timeout time.Duration, onLine func(string)) (string, error) {
+// only when it wrote nothing. onLine, when set, hears each line as it comes;
+// env is added to this process's environment.
+func runWorktreeFile(file string, args []string, timeout time.Duration, onLine func(string), env ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, file, args...)
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	worktreeProcAttr(cmd)
 	var out []byte
 	var err error

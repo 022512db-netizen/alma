@@ -466,6 +466,7 @@ import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, reviv
 import { withSessionHeaders } from './custom-session-headers';
 import { applyLeadStatusCascade, leadArchivePatch, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
 import { botTurnCue, endsOnUser, isBotPerspectiveTurn, projectBotPerspective } from './bot-perspective';
+import { resolveWorktreesDir, worktreesDirOverride, worktreesDirSetting } from './worktrees-dir';
 import { WorktreeAutoCleaner, WORKTREE_CANDIDATES_SQL, WORKTREE_THREADS_SQL, autoCleanupWorktrees, type WorktreeCandidate, type WorktreeThread } from './worktree-auto-cleanup';
 import {
     getModelCapabilitiesForApi,
@@ -9641,6 +9642,13 @@ export class APIServer {
             herdrEnabled: () => herdrEnabledOn(parseStoredSettings(databaseService.getSettings())),
             autoResumeOn: () => autoResumeUsageLimitOn(parseStoredSettings(databaseService.getSettings())),
             recapsOn: () => herdrRecapsOn(parseStoredSettings(databaseService.getSettings())),
+            worktreesDir: () => {
+                let setting = '';
+                try {
+                    setting = worktreesDirSetting(parseStoredSettings(databaseService.getSettings()));
+                } catch {}
+                return worktreesDirOverride(setting);
+            },
             // The session's name is its first ask; a notification is named after the latest turn.
             summarizeTurn: async turn => {
                 const toolModelResult = await getEffectiveToolModel();
@@ -26108,8 +26116,13 @@ Write it in the same language as the user's message (or the agent's reply if the
         });
     }
 
+    /** Settings → Projects → "Worktree folder" (general.worktreesDir), else $ALMA_WORKTREES_DIR, else ~/alma/worktrees (worktrees-dir.ts). */
     private getWorktreeBaseDir(): string {
-        return path.join(os.homedir(), 'alma', 'worktrees');
+        let setting = '';
+        try {
+            setting = worktreesDirSetting(parseStoredSettings(databaseService.getSettings()));
+        } catch {}
+        return resolveWorktreesDir({ setting }).dir;
     }
 
     // Sanitize a branch name to ensure it's valid (ASCII-only, no special chars)

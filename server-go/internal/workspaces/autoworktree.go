@@ -19,6 +19,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/worktreedir"
 )
 
 // AutoWorktree is a worktree prepareTurn made for a thread.
@@ -52,13 +54,12 @@ func worktreeName() string {
 	return nameAdjectives[randomIndex(len(nameAdjectives))] + "-" + nameAnimals[randomIndex(len(nameAnimals))]
 }
 
-// worktreeBaseDir is server.ts getWorktreeBaseDir: ~/alma/worktrees.
-func worktreeBaseDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = ""
-	}
-	return filepath.Join(home, "alma", "worktrees")
+// worktreeBaseDir is server.ts getWorktreeBaseDir: Settings → Projects →
+// "Worktree folder" (general.worktreesDir), else $ALMA_WORKTREES_DIR, else
+// ~/alma/worktrees (worktreedir.Resolve).
+func worktreeBaseDir(ctx context.Context, db *sql.DB) string {
+	dir, _ := worktreedir.Dir(worktreedir.Stored(ctx, db))
+	return dir
 }
 
 // sanitizeWorkspaceName is prepareTurn's lower-cased name with each run of
@@ -174,7 +175,7 @@ func CreateAutoWorktree(ctx context.Context, db *sql.DB, parentID string) (*Auto
 		return nil, nil // isGitRepo: any failure is "not a repo"
 	}
 	name := worktreeName()
-	target := filepath.Join(worktreeBaseDir(), sanitizeWorkspaceName(ws.Name()), name)
+	target := filepath.Join(worktreeBaseDir(ctx, db), sanitizeWorkspaceName(ws.Name()), name)
 	if err := os.MkdirAll(filepath.Dir(target), 0o777); err != nil {
 		return nil, err
 	}

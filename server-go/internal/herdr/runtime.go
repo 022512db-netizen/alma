@@ -94,6 +94,9 @@ type RuntimeOptions struct {
 	// RecapsOn is options.recapsOn, Settings → General's recap switch
 	// (nil: on); off, a chat's recaps are none and none is written.
 	RecapsOn func() bool
+	// WorktreesDir is options.worktreesDir, Settings → Projects → "Worktree
+	// folder" on this computer ("" or nil: the script's ~/alma/worktrees).
+	WorktreesDir func() string
 	// WriteReplies is options.writeReplies, the tool model writing the
 	// replies a finished turn suggests (replies.go; nil: none, and clients
 	// fall back to their own).
@@ -336,6 +339,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	r.Router = NewCallRouter(o.DataDir, oldCall, route, r.Hub.Backends, r.Hub.CurrentSnapshot, r.Hub.Redecorate)
 	r.Router.RawSnapshot = r.Hub.RawSnapshot
 	r.Router.Notify = r.Hub.Notify
+	r.Router.WorktreesDir = r.o.WorktreesDir
 
 	r.Use = &PaneUse{Now: r.o.Now}
 	r.ClaudeDirs = &ClaudeDirs{Home: r.o.Home, EnvDir: r.o.Getenv("CLAUDE_CONFIG_DIR"), Processes: o.ClaudeProcesses, Now: r.o.Now}

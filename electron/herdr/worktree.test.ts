@@ -172,6 +172,13 @@ describe.skipIf(process.platform === 'win32')('makeWorktree (sh + git)', () => {
         expect(fs.readFileSync(path.join(made.path, 'src', 'a.txt'), 'utf8')).toBe('one');
     });
 
+    it('puts it in the Worktree folder setting’s folder', async () => {
+        const big = path.join(root, 'big drive', 'wt');
+        const made = await makeWorktree({ cwd: repo, base: 'main', worktreesDir: big, names: ['wide-elk'] });
+        expect(made.path).toBe(path.join(big, 'app', 'wide-elk'));
+        expect(fs.readFileSync(path.join(made.path, 'src', 'a.txt'), 'utf8')).toBe('one');
+    });
+
     it('the script is POSIX sh', () => {
         execFileSync('sh', ['-n', '-c', WORKTREE_SCRIPT]);
     });

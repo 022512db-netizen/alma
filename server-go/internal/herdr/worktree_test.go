@@ -441,6 +441,16 @@ func TestMakeWorktreeGit(t *testing.T) {
 		t.Errorf("machine worktree %+v %d", m4, len(lines))
 	}
 
+	// Settings → Projects → Worktree folder: the folder goes to the script.
+	big := filepath.Join(root, "big drive", "wt")
+	m5, err := MakeWorktree(MakeWorktreeOptions{Cwd: repo, Base: &main, WorktreesDir: big, Names: []string{"wide-elk"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m5.Path != filepath.Join(big, "app", "wide-elk") || read(filepath.Join(m5.Path, "src", "a.txt")) != "two" {
+		t.Errorf("worktrees dir %+v", m5)
+	}
+
 	// The script is POSIX sh.
 	if out, err := exec.Command("sh", "-n", "-c", WorktreeScript).CombinedOutput(); err != nil {
 		t.Errorf("sh -n: %v %s", err, out)
@@ -479,7 +489,7 @@ func TestWorktreeMirrorsNode(t *testing.T) {
 			"const timeoutMs = 90_000;",
 			"if (s && now - s.at < (s.repo === null ? 5 * 60_000 : machine ? 10 * this.ttlMs : this.ttlMs)) return s.repo === true;",
 			"void exec(machine, `git -C ${shq(cwd)} rev-parse --is-inside-work-tree`, 10)",
-			"execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20 }, (err, stdout) => {",
+			"execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20, ...(env ? { env } : {}) }, (err, stdout) => {",
 		},
 		"files.ts": {
 			"if (d === '' || d === '~') d = home;",

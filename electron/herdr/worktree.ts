@@ -284,6 +284,13 @@ export async function makeWorktree(opts: {
     run?: WorktreeRunner;
     /** Hears each step as the script takes it (not from another machine, whose output comes at the end). */
     onStep?: (step: WorktreeStep) => void;
+    /**
+     * Where this computer's worktrees go (Settings → "Worktree folder",
+     * worktrees-dir.ts), handed to the script as ALMA_WORKTREES_DIR; empty
+     * leaves the script its own. Not for another machine or a WSL distro,
+     * whose folders this computer's path doesn't name.
+     */
+    worktreesDir?: string | null;
 }): Promise<MadeWorktree> {
     const names = opts.names ?? worktreeNames();
     const platform = opts.platform ?? process.platform;
@@ -312,10 +319,13 @@ export async function makeWorktree(opts: {
                 const sh = gitForWindowsSh();
                 if (!sh) throw new WorktreeError('unsupported', 'Worktrees on Windows need Git for Windows (its sh.exe).');
                 toHost = p => windowsPathOfMsys(p);
-                run = (args, ms, onLine) => runFile(sh, ['-c', WORKTREE_SCRIPT, 'sh', ...args], ms, onLine);
+                // Forward slashes for Git for Windows' sh: D:/x.
+                const env = worktreesDirEnv(opts.worktreesDir?.replace(/\\/g, '/'));
+                run = (args, ms, onLine) => runFile(sh, ['-c', WORKTREE_SCRIPT, 'sh', ...args], ms, onLine, env);
             }
         } else {
-            run = (args, ms, onLine) => runFile('sh', ['-c', WORKTREE_SCRIPT, 'sh', ...args], ms, onLine);
+            const env = worktreesDirEnv(opts.worktreesDir);
+            run = (args, ms, onLine) => runFile('sh', ['-c', WORKTREE_SCRIPT, 'sh', ...args], ms, onLine, env);
         }
     }
     const onStep = opts.onStep;
@@ -336,9 +346,14 @@ export async function makeWorktree(opts: {
     return { path: p, branch: made.branch, cwd: joinPrefix(p, made.prefix) };
 }
 
-function runFile(file: string, args: string[], timeoutMs: number, onLine?: (line: string) => void): Promise<string> {
+/** ALMA_WORKTREES_DIR=dir over this process's environment, undefined (inherit it) for none. */
+export function worktreesDirEnv(dir: string | null | undefined): NodeJS.ProcessEnv | undefined {
+    return dir ? { ...process.env, ALMA_WORKTREES_DIR: dir } : undefined;
+}
+
+function runFile(file: string, args: string[], timeoutMs: number, onLine?: (line: string) => void, env?: NodeJS.ProcessEnv): Promise<string> {
     return new Promise((resolve, reject) => {
-        const child = execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20 }, (err, stdout) => {
+        const child = execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20, ...(env ? { env } : {}) }, (err, stdout) => {
             if (err && !stdout) reject(new WorktreeError('git_failed', `git couldn’t make the worktree: ${err.message}`));
             else resolve(String(stdout));
         });

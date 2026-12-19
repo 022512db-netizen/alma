@@ -53,6 +53,9 @@ type CallRouter struct {
 	Logf  func(format string, args ...any)
 	// Notify is hub.notify: a message of Alma's own to every listener.
 	Notify func(msg *jsonx.Object)
+	// WorktreesDir is where this computer's worktrees go ("": the
+	// script's default), options.worktreesDir.
+	WorktreesDir func() string
 }
 
 // NewCallRouter makes the router's state in dataDir, as the service's
@@ -539,6 +542,9 @@ func (r *CallRouter) withWorktree(method string, params *jsonx.Object, ask any, 
 		}
 	}
 	mo := MakeWorktreeOptions{Cwd: cwd, Base: base, Machine: machine, Exec: r.machineExec()}
+	if machine == "" && r.WorktreesDir != nil {
+		mo.WorktreesDir = r.WorktreesDir()
+	}
 	if progress != "" {
 		mo.OnStep = func(s WorktreeStep) { say(s.Step, s.Detail) }
 	}
