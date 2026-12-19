@@ -337,6 +337,8 @@ fun MascotBadge(
     size: androidx.compose.ui.unit.Dp = 96.dp,
     /** A double tap on her ("拍一拍"): she reacts, and this runs. */
     onPat: (() -> Unit)? = null,
+    /** A long press on her: her conversation's menu (AlmaThreadMenu). */
+    onLongPress: (() -> Unit)? = null,
 ) {
     val app = me.yetone.alma.app.LocalApp.current
     /**
@@ -488,15 +490,24 @@ fun MascotBadge(
         }
     } else null
     val latestPat by rememberUpdatedState(pat)
-    val patMod = if (pat == null) Modifier else Modifier.pointerInput(Unit) {
-        detectTapGestures(onDoubleTap = { latestPat?.invoke() })
+    val latestLongPress by rememberUpdatedState(onLongPress)
+    val patMod = if (pat == null && onLongPress == null) Modifier else Modifier.pointerInput(pat != null, onLongPress != null) {
+        detectTapGestures(
+            onDoubleTap = if (pat != null) { _ -> latestPat?.invoke() } else null,
+            onLongPress = if (onLongPress != null) { _ ->
+                me.yetone.alma.support.Haptics.impact(me.yetone.alma.support.Haptics.Impact.Medium)
+                latestLongPress?.invoke()
+            } else null,
+        )
     }
     Box(
         Modifier.size(size).then(patMod).clearAndSetSemantics {
             contentDescription = tag
-            if (pat != null) {
-                customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction(me.yetone.alma.support.L10n.tr("Pat")) { pat(); true })
-            }
+            val actions = listOfNotNull(
+                pat?.let { p -> androidx.compose.ui.semantics.CustomAccessibilityAction(me.yetone.alma.support.L10n.tr("Pat")) { p(); true } },
+                onLongPress?.let { l -> androidx.compose.ui.semantics.CustomAccessibilityAction(me.yetone.alma.support.L10n.tr("More")) { l(); true } },
+            )
+            if (actions.isNotEmpty()) customActions = actions
         },
     ) {
         Box(Modifier.matchParentSize().background(disc, CircleShape))

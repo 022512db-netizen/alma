@@ -241,6 +241,11 @@ fun PersonalHomeView(
     }
 
     LaunchedEffect(app.threadsLoaded, app.status.isOnline, app.pairing?.id) { resolve() }
+    // New Chat from her menu (here or on the list's card): home follows.
+    LaunchedEffect(AlmaMain.switches) {
+        if (AlmaMain.switches == 0 || PersonalThread.devThread != null) return@LaunchedEffect
+        PersonalThread.stored(app.pairing?.id)?.let { threadId = it; failed = null }
+    }
     // A draft's model takes its real id with the first send: that id is
     // the one to register as the main conversation.
     val liveId = threadId?.let { id -> if (id.startsWith("draft-")) PersonalThread.model(app, id).threadId else id }
@@ -505,8 +510,16 @@ internal fun PersonalHeader(
             // switch alone on the side buttons' line (Discord: flydreamu2).
             if (companion) {
                 val model = threadId?.let { PersonalThread.model(app, it) }
+                var menu by remember { mutableStateOf(false) }
                 Box {
-                    MascotBadge(model, size = PersonalBadgeSize, onPat = { pat() })
+                    MascotBadge(model, size = PersonalBadgeSize, onPat = { pat() }, onLongPress = { menu = true })
+                    // Her conversation's menu, as desktop's card has (X: @iamforu_).
+                    AlmaThreadMenu(
+                        app, menu, { menu = false }, threadId,
+                        onNewChat = { setTab(PersonalTab.Chat) },
+                        offset = DpOffset(0.dp, PersonalBadgeSize + 6.dp),
+                        alignment = Alignment.TopCenter,
+                    )
                     // Bottom left on her disc's top right rim, clear of her hair.
                     PersonalMurmurBubble(
                         active = model?.isGenerating ?: false,

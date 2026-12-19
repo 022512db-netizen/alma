@@ -1355,11 +1355,15 @@ private fun LazyListScope.personalEntry(app: AppModel, inCard: Boolean, slot: Al
         val workingOverride = personalId != null && (personalId in app.subagentWorkingIds || personalId in app.workingLeadIds)
         if (inCard) {
             Box(Modifier.padding(start = gutter, end = gutter, bottom = cardGap)) {
-                PersonalEntryRow(slot, model, thread, picked, inCards = true, workingOverride = workingOverride) { open(home) }
+                PersonalEntryRow(slot, model, thread, picked, inCards = true, workingOverride = workingOverride, menu = { shown, dismiss ->
+                    me.yetone.alma.personal.AlmaThreadMenu(app, shown, dismiss, personalId, onNewChat = { open(home) }, offset = DpOffset(0.dp, 76.dp), alignment = Alignment.TopCenter)
+                }) { open(home) }
             }
         } else {
             Box(Modifier.padding(start = gutter, end = gutter, top = 6.dp, bottom = 12.dp)) {
-                PersonalEntryRow(slot, model, thread, picked, workingOverride = workingOverride) { open(home) }
+                PersonalEntryRow(slot, model, thread, picked, workingOverride = workingOverride, menu = { shown, dismiss ->
+                    me.yetone.alma.personal.AlmaThreadMenu(app, shown, dismiss, personalId, onNewChat = { open(home) }, offset = DpOffset(0.dp, 76.dp), alignment = Alignment.TopCenter)
+                }) { open(home) }
             }
         }
     }
@@ -1380,8 +1384,11 @@ private fun PersonalEntryRow(
      *  behind it (picked the way a row in them is), no lift of its own. */
     inCards: Boolean = false,
     workingOverride: Boolean = false,
+    /** Her conversation's long-press menu (AlmaThreadMenu): shown, dismiss. */
+    menu: (@Composable (Boolean, () -> Unit) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    var menuShown by remember { mutableStateOf(false) }
     val working = workingOverride || (model?.isGenerating ?: thread?.isGenerating ?: false)
     val chrome = if (inCards) {
         val shape = RoundedCornerShape(26.dp)
@@ -1397,7 +1404,10 @@ private fun PersonalEntryRow(
     Row(
         Modifier.fillMaxWidth()
             .then(chrome)
-            .pressableRow(onClick = onClick)
+            .pressableRow(
+                onLongClick = if (menu != null) { { Haptics.impact(Haptics.Impact.Medium); menuShown = true } } else null,
+                onClick = onClick,
+            )
             // In a group card her face starts where a group's glyph does.
             .padding(horizontal = if (inCards) gutter else 14.dp, vertical = 12.dp)
             .clearAndSetSemantics { contentDescription = "Alma, your conversation" },
@@ -1423,6 +1433,7 @@ private fun PersonalEntryRow(
         Spacer(Modifier.width(8.dp))
         Sym("chevron.right", IosFont.footnote.semibold, Theme.Personal.muted.copy(alpha = 0.7f))
     }
+    menu?.invoke(menuShown) { menuShown = false }
 }
 
 /** The background sessions, one tap away. */
