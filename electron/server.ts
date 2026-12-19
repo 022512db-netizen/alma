@@ -37092,6 +37092,13 @@ ${memoryList}`;
             // G18d: with the Go server serving before Node, a thread generating
             // now is a live Go turn; only the handed-over threads were stuck.
             const goDone = goRanStartupSteps();
+            if (!goDone) {
+                // Op traces the previous process left 'running' (Go's
+                // startup does this as staleOpTraces when it ran the steps).
+                const processStartIso = new Date(Date.now() - process.uptime() * 1000).toISOString();
+                const stale = databaseService.finalizeStaleAgentOpTraces(processStartIso);
+                if (stale > 0) console.log(`[StartupRecovery] Finalized ${stale} stale op trace(s)`);
+            }
             for (const thread of allThreads) {
                 const handedOver = goReset.get(thread.id);
                 const wasGenerating = (!goDone && !!thread.isGenerating) || handedOver !== undefined;

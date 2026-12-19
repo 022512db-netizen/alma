@@ -195,6 +195,12 @@ func (t *turn) localErrorEnd(ctx context.Context, e, captured *nodebridge.TurnEr
 	if retry {
 		t.localAttemptCleanup(ctx, t.storageID, e)
 	}
+	// executeWithRetry's catch: the attempt that threw finalizes its op
+	// (finalizeOpenOpsForThread) before any retry spins up a new one.
+	// Without it a call that failed before the stream (a 4xx, a
+	// RetryError) left its op 'running' for good. A stop or the
+	// watchdog stamped it aborted first (finishTrace), and that wins.
+	t.localFinalizeErrorOp(ctx, e)
 	if t.localTakenOver() {
 		return resp // the thread is a newer turn's: no error over it
 	}
@@ -735,4 +741,24 @@ type LiveCompactionWrite struct {
 	TurnStartedAtMs    float64
 	Truncated          bool
 	Text               func(count int) string
+}
+
+// localFinalizeErrorOp is the shell catch's finalizeOpenOpsForThread for
+// a Node-less turn's op: status error, the error's name and
+// formatGenerationError.
+func (t *turn) localFinalizeErrorOp(ctx context.Context, e *nodebridge.TurnError) {
+	op := t.trace
+	if op == nil || e == nil {
+		return
+	}
+	name := e.Name
+	if name == "" {
+		name = "Error"
+	}
+	finalizeTrace(ctx, op.db, op, t.storageID, traceFinal{
+		status:         "error",
+		fallbackSource: "error",
+		errorName:      name,
+		errorMessage:   formatGenerationError(e).String(),
+	})
 }

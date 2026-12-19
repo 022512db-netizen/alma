@@ -142,3 +142,20 @@ func TestReleaseWhenIdleActiveServer(t *testing.T) {
 	close(ticks)
 	<-done
 }
+
+func TestAdaptiveLimit(t *testing.T) {
+	const mb = 1 << 20
+	base := int64(defaultServerMemLimit)
+	if got := AdaptiveLimit(base, 100*mb, 30*mb); got != base {
+		t.Fatalf("small heap keeps the base: %d MiB", got/mb)
+	}
+	for live := uint64(0); live < 4096*mb; live += 41 * mb {
+		lim := AdaptiveLimit(base, live, 30*mb)
+		if lim != base && (lim < int64(live)+30*mb+max(int64(live)/2, memHeadroomMin) || lim%memLimitStep != 0) {
+			t.Fatalf("live %d MiB: limit %d MiB", live/mb, lim/mb)
+		}
+		if lim < base {
+			t.Fatalf("below the base: %d", lim)
+		}
+	}
+}

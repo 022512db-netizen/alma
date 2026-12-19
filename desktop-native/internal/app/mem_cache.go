@@ -266,33 +266,76 @@ func desktopShouldReleaseHeap(freeBytes, objectsBytes, liveBytes uint64) bool {
 // starts a periodic heap-slack watcher that returns freed/uncollected memory to
 // the OS across all desktop platforms.
 func InitMemoryPolicy() {
-	if lim := parseDesktopMemLimit(os.Getenv); lim > 0 {
+	lim := parseDesktopMemLimit(os.Getenv)
+	if lim > 0 {
 		debug.SetMemoryLimit(lim)
 	}
-	desktopHeapWatchOnce.Do(func() { go watchDesktopHeap() })
+	// Only our default floats; a limit the user set is theirs.
+	adaptive := lim == defaultDesktopMemLimitBytes && strings.TrimSpace(os.Getenv("ALMA_DESKTOP_MEMLIMIT")) == ""
+	desktopHeapWatchOnce.Do(func() { go watchDesktopHeap(adaptive) })
 }
 
-func watchDesktopHeap() {
+// Headroom the soft limit keeps above what the process needs. A soft limit
+// at or under the live heap makes the GC run back to back: the runtime's
+// limiter lets it take up to half of every core (field report, 0.4.2798: a
+// 1 GiB database, 3 replies streaming, 313–552% CPU with 12 threads in
+// gcDrain; X: @ajia1206).
+const (
+	desktopMemHeadroomMin = 128 << 20
+	desktopMemLimitStep   = 32 << 20
+)
+
+// desktopAdaptiveMemLimit is the soft limit for a process whose live heap
+// is live and whose memory outside the heap (stacks, runtime metadata) is
+// other: the base while that fits with headroom, else above it by half
+// the live heap (at least desktopMemHeadroomMin), so the GC runs at most
+// about twice as often as GOGC alone would have it, never continuously.
+// It comes back down as the heap shrinks.
+func desktopAdaptiveMemLimit(base int64, live, other uint64) int64 {
+	need := int64(live) + int64(other) + max(int64(live)/2, desktopMemHeadroomMin)
+	if need <= base {
+		return base
+	}
+	// Rounded up to a step so small swings don't move it every tick.
+	return (need + desktopMemLimitStep - 1) / desktopMemLimitStep * desktopMemLimitStep
+}
+
+func watchDesktopHeap(adaptive bool) {
 	sample := []metrics.Sample{
 		{Name: "/memory/classes/heap/free:bytes"},
 		{Name: "/memory/classes/heap/objects:bytes"},
 		{Name: "/gc/heap/live:bytes"},
+		{Name: "/memory/classes/total:bytes"},
+		{Name: "/memory/classes/heap/unused:bytes"},
+		{Name: "/memory/classes/heap/released:bytes"},
 	}
-	t := time.NewTicker(30 * time.Second)
+	u64 := func(i int) uint64 {
+		if sample[i].Value.Kind() == metrics.KindUint64 {
+			return sample[i].Value.Uint64()
+		}
+		return 0
+	}
+	// The limit is checked every few seconds (a metrics read, no GC); the
+	// heap slack every 30 s, as before.
+	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
-	for range t.C {
+	limit := int64(defaultDesktopMemLimitBytes)
+	for n := 1; ; n++ {
+		<-t.C
 		metrics.Read(sample)
-		var free, objs, live uint64
-		if sample[0].Value.Kind() == metrics.KindUint64 {
-			free = sample[0].Value.Uint64()
+		free, objs, live := u64(0), u64(1), u64(2)
+		if adaptive {
+			total, unused, released := u64(3), u64(4), u64(5)
+			var other uint64
+			if heap := objs + unused + free + released; total > heap {
+				other = total - heap
+			}
+			if next := desktopAdaptiveMemLimit(defaultDesktopMemLimitBytes, live, other); next != limit {
+				debug.SetMemoryLimit(next)
+				limit = next
+			}
 		}
-		if sample[1].Value.Kind() == metrics.KindUint64 {
-			objs = sample[1].Value.Uint64()
-		}
-		if sample[2].Value.Kind() == metrics.KindUint64 {
-			live = sample[2].Value.Uint64()
-		}
-		if desktopShouldReleaseHeap(free, objs, live) {
+		if n%6 == 0 && desktopShouldReleaseHeap(free, objs, live) {
 			releaseDesktopHeap()
 		}
 	}

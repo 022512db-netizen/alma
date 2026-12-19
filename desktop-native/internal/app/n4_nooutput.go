@@ -47,11 +47,9 @@ func n4IsWholeNoOutputSentinel(text string) bool {
 }
 
 var (
-	n4NoOutputWordList   = []string{"no output", "nothing to report", "无输出", "無輸出", "没有输出", "沒有輸出", "无内容", "出力なし"}
-	n4NoOutputLead       = regexp.MustCompile(`^[\s"'` + "`" + `*_“”「」『』]*`)
-	n4NoOutputTrailOnly  = regexp.MustCompile(`^[\s"'` + "`" + `*_“”「」『』。.]*$`)
-	n4NoOutputStrayRest  = regexp.MustCompile(`^[^()（）\n]{0,16}(?:[)）][\s"'` + "`" + `*_“”「」『』。.]*)?$`)
-	n4NoOutputLeadSpaces = regexp.MustCompile(`^\s+`)
+	n4NoOutputWordList  = []string{"no output", "nothing to report", "无输出", "無輸出", "没有输出", "沒有輸出", "无内容", "出力なし"}
+	n4NoOutputTrailOnly = regexp.MustCompile(`^[\s"'` + "`" + `*_“”「」『』。.]*$`)
+	n4NoOutputStrayRest = regexp.MustCompile(`^[^()（）\n]{0,16}(?:[)）][\s"'` + "`" + `*_“”「」『』。.]*)?$`)
 )
 
 // n4CouldBecomeNoOutputSentinel is couldBecomeNoOutputSentinel: text
@@ -62,11 +60,35 @@ func n4CouldBecomeNoOutputSentinel(text string) bool {
 	if strings.TrimSpace(text) == "" {
 		return false
 	}
-	t := n4NoOutputLead.ReplaceAllString(text, "")
+	// The lead strip without a regexp (`^[\s"'`*_“”「」『』]*`, then `^\s+`
+	// past a bracket): this runs on a streaming reply's whole text every
+	// frame.
+	t := strings.TrimLeft(text, n4NoOutputLeadSet)
 	bracketed := strings.HasPrefix(t, "(") || strings.HasPrefix(t, "（")
 	if bracketed {
 		_, size := utf8.DecodeRuneInString(t)
-		t = n4NoOutputLeadSpaces.ReplaceAllString(t[size:], "")
+		t = strings.TrimLeft(t[size:], n4NoOutputSpaceSet)
+	}
+	// Past any sentinel word's length, only a text that starts with one of
+	// them can still match (ToLower maps rune by rune, so a prefix's
+	// lowering is the lowering's prefix): reject the rest without lowering
+	// the whole reply.
+	if len(t) > n4NoOutputHead {
+		cut := n4NoOutputHead
+		for cut > 0 && !utf8.RuneStart(t[cut]) {
+			cut--
+		}
+		head := strings.ToLower(t[:cut])
+		starts := false
+		for _, w := range n4NoOutputWordList {
+			if strings.HasPrefix(head, w) {
+				starts = true
+				break
+			}
+		}
+		if !starts {
+			return false
+		}
 	}
 	lower := strings.ToLower(t)
 	if lower == "" {
@@ -86,6 +108,14 @@ func n4CouldBecomeNoOutputSentinel(text string) bool {
 	}
 	return false
 }
+
+const (
+	// RE2's \s, and the lead strip's class.
+	n4NoOutputSpaceSet = "\t\n\f\r "
+	n4NoOutputLeadSet  = n4NoOutputSpaceSet + "\"'`*_“”「」『』"
+	// Longer than every word of n4NoOutputWordList (bytes).
+	n4NoOutputHead = 32
+)
 
 // n4IsSilentReply is isSilentReply: an assistant reply that says nothing
 // but the sentinel — a posted notice, or a turn the model answered with

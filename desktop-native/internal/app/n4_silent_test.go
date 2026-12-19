@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -61,6 +64,59 @@ func TestN4SilentReplySharedCases(t *testing.T) {
 		}
 		if got := n4IsSilentReply(&m, true); got != c.SilentStreaming {
 			t.Errorf("%s: silent while streaming = %v, want %v", c.Name, got, c.SilentStreaming)
+		}
+	}
+}
+
+// n4CouldBecomeNoOutputSentinel's fast path agrees with the regexp form it
+// replaced, on the shared cases and on long and odd texts.
+func TestN4CouldBecomeMatchesRegexp(t *testing.T) {
+	lead := regexp.MustCompile(`^[\s"'` + "`" + `*_“”「」『』]*`)
+	spaces := regexp.MustCompile(`^\s+`)
+	ref := func(text string) bool {
+		if strings.TrimSpace(text) == "" {
+			return false
+		}
+		t := lead.ReplaceAllString(text, "")
+		bracketed := strings.HasPrefix(t, "(") || strings.HasPrefix(t, "（")
+		if bracketed {
+			_, size := utf8.DecodeRuneInString(t)
+			t = spaces.ReplaceAllString(t[size:], "")
+		}
+		lower := strings.ToLower(t)
+		if lower == "" {
+			return true
+		}
+		for _, w := range n4NoOutputWordList {
+			if strings.HasPrefix(w, lower) {
+				return true
+			}
+			if !strings.HasPrefix(lower, w) {
+				continue
+			}
+			rest := lower[len(w):]
+			if bracketed && n4NoOutputStrayRest.MatchString(rest) || !bracketed && n4NoOutputTrailOnly.MatchString(rest) {
+				return true
+			}
+		}
+		return false
+	}
+	texts := []string{"", " ", "(", "（", "  （ 无输", "No Output", "NO OUTPUT。", "(no output京)", "(no output) and more",
+		"nothing to report" + strings.Repeat(" ", 40), "nothing to report" + strings.Repeat(" ", 40) + "x",
+		"“「" + strings.Repeat("\t", 30) + "no output", "(" + strings.Repeat(" ", 40) + "无输出）", strings.Repeat("İ", 20) + "no output",
+		"Here is the answer you asked for, with a lot of words in it.", "出力なし" + strings.Repeat("。", 20), "(no output" + strings.Repeat("é", 20) + ")",
+		"no outputs", "無輸出\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n", "**no output**", "`(nothing to report)`  "}
+	words := append([]string{" ", "(", "）", "\n", "*", "x", "é", "İ", "。"}, n4NoOutputWordList...)
+	for i := range 2000 {
+		var b strings.Builder
+		for j := range 1 + i%9 {
+			b.WriteString(words[(i*7+j*13+i/9)%len(words)])
+		}
+		texts = append(texts, b.String())
+	}
+	for _, s := range texts {
+		if got, want := n4CouldBecomeNoOutputSentinel(s), ref(s); got != want {
+			t.Errorf("%q: %v, regexp %v", s, got, want)
 		}
 	}
 }

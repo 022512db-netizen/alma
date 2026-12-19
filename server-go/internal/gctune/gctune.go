@@ -59,15 +59,80 @@ func Percent(live uint64, base int) int {
 	return min(p, 10000)
 }
 
+// Headroom the default soft limit keeps above what the process needs. A
+// soft limit at or under the live heap makes the GC run back to back: the
+// runtime's limiter lets it take up to half of every core (field report,
+// 0.4.2798: a 1 GiB database, 3 replies streaming, 313–552% CPU in
+// gcDrain; X: @ajia1206).
+const (
+	memHeadroomMin = 128 << 20
+	memLimitStep   = 32 << 20
+)
+
+// AdaptiveLimit is the soft limit for a live heap of live bytes and other
+// bytes outside the heap (stacks, runtime metadata): base while that fits
+// with headroom, else above it by half the live heap (at least
+// memHeadroomMin), rounded up to memLimitStep. The GC then runs at most
+// about twice as often as GOGC alone would have it, never continuously,
+// and the limit comes back down as the heap shrinks.
+func AdaptiveLimit(base int64, live, other uint64) int64 {
+	need := int64(live) + int64(other) + max(int64(live)/2, memHeadroomMin)
+	if need <= base {
+		return base
+	}
+	return (need + memLimitStep - 1) / memLimitStep * memLimitStep
+}
+
 // Start sets a default soft memory limit (unless overridden) and re-tunes GOGC
 // after every collection. An explicit GOGC in the environment is left alone.
+// The default limit floats above the live heap (AdaptiveLimit), re-checked
+// after every collection; one the user set stays as set.
 func Start() {
+	adaptive := false
 	memLimitOnce.Do(func() {
 		if lim := parseServerMemLimit(os.Getenv); lim > 0 {
 			debug.SetMemoryLimit(lim)
+			adaptive = lim == defaultServerMemLimit && strings.TrimSpace(os.Getenv("ALMA_SERVER_MEMLIMIT")) == ""
 		}
 	})
+	limit := int64(defaultServerMemLimit)
+	ls := []metrics.Sample{
+		{Name: "/gc/heap/live:bytes"},
+		{Name: "/memory/classes/total:bytes"},
+		{Name: "/memory/classes/heap/objects:bytes"},
+		{Name: "/memory/classes/heap/unused:bytes"},
+		{Name: "/memory/classes/heap/free:bytes"},
+		{Name: "/memory/classes/heap/released:bytes"},
+	}
+	float := func() {
+		if !adaptive {
+			return
+		}
+		metrics.Read(ls)
+		var v [6]uint64
+		for i := range ls {
+			if ls[i].Value.Kind() == metrics.KindUint64 {
+				v[i] = ls[i].Value.Uint64()
+			}
+		}
+		var other uint64
+		if heap := v[2] + v[3] + v[4] + v[5]; v[1] > heap {
+			other = v[1] - heap
+		}
+		if next := AdaptiveLimit(defaultServerMemLimit, v[0], other); next != limit {
+			debug.SetMemoryLimit(next)
+			limit = next
+		}
+	}
 	if os.Getenv("GOGC") != "" {
+		if adaptive {
+			arm()
+			go func() {
+				for range cycles {
+					float()
+				}
+			}()
+		}
 		return
 	}
 	s := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
@@ -76,6 +141,7 @@ func Start() {
 		if s[0].Value.Kind() == metrics.KindUint64 {
 			debug.SetGCPercent(Percent(s[0].Value.Uint64(), 100))
 		}
+		float()
 	}
 	tune()
 	arm()

@@ -9,6 +9,9 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"runtime/debug"
+	"runtime/metrics"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -612,4 +615,71 @@ func TestTgsStateCacheBounds(t *testing.T) {
 	if _, ok := st.cache[fmt.Sprintf("c-%d", tgsMaxCache+49)]; !ok {
 		t.Fatal("newest tgs cache entry should be retained")
 	}
+}
+
+func TestDesktopAdaptiveMemLimit(t *testing.T) {
+	const mb = 1 << 20
+	base := int64(defaultDesktopMemLimitBytes)
+	if got := desktopAdaptiveMemLimit(base, 120*mb, 40*mb); got != base {
+		t.Fatalf("small heap keeps the base, got %d MiB", got/mb)
+	}
+	// A heap past the base: the limit clears it by half the live heap.
+	got := desktopAdaptiveMemLimit(base, 700*mb, 60*mb)
+	if got < 700*mb+60*mb+350*mb || got%desktopMemLimitStep != 0 {
+		t.Fatalf("700 MiB live: %d MiB", got/mb)
+	}
+	// Never within desktopMemHeadroomMin of what the process holds.
+	for live := uint64(0); live < 4096*mb; live += 37 * mb {
+		if lim := desktopAdaptiveMemLimit(base, live, 50*mb); lim < int64(live)+50*mb+desktopMemHeadroomMin && lim != base {
+			t.Fatalf("live %d MiB: limit %d MiB", live/mb, lim/mb)
+		}
+	}
+	// Back to the base as the heap shrinks.
+	if got := desktopAdaptiveMemLimit(base, 200*mb, 50*mb); got != base {
+		t.Fatalf("shrunk: %d MiB", got/mb)
+	}
+}
+
+// BenchmarkGCUnderSoftLimit shows why the soft limit floats: a live heap
+// over the limit makes the GC run back to back. Each op allocates 1 MiB
+// of garbage over a retained 256 MiB heap; gc-cycles/op and gc-cpu-% are
+// reported for a fixed 192 MiB limit (the 0.4.2784 policy for a heap past
+// it) and for desktopAdaptiveMemLimit's.
+func BenchmarkGCUnderSoftLimit(b *testing.B) {
+	const mb = 1 << 20
+	run := func(b *testing.B, limit func(live uint64) int64) {
+		keep := make([][]byte, 256)
+		for i := range keep {
+			keep[i] = make([]byte, mb)
+			for j := 0; j < mb; j += 4096 {
+				keep[i][j] = 1
+			}
+		}
+		runtime.GC()
+		prev := debug.SetMemoryLimit(limit(256 * mb))
+		defer debug.SetMemoryLimit(prev)
+		s := []metrics.Sample{{Name: "/gc/cycles/total:gc-cycles"}, {Name: "/cpu/classes/gc/total:cpu-seconds"}, {Name: "/cpu/classes/total:cpu-seconds"}}
+		metrics.Read(s)
+		c0, g0, t0 := s[0].Value.Uint64(), s[1].Value.Float64(), s[2].Value.Float64()
+		var sink []byte
+		b.ResetTimer()
+		for b.Loop() {
+			for range 16 {
+				sink = make([]byte, 64<<10)
+			}
+		}
+		b.StopTimer()
+		metrics.Read(s)
+		c1, g1, t1 := s[0].Value.Uint64(), s[1].Value.Float64(), s[2].Value.Float64()
+		b.ReportMetric(float64(c1-c0)/float64(b.N), "gc-cycles/op")
+		if t1 > t0 {
+			b.ReportMetric(100*(g1-g0)/(t1-t0), "gc-cpu-%")
+		}
+		runtime.KeepAlive(keep)
+		_ = sink
+	}
+	b.Run("fixed", func(b *testing.B) { run(b, func(uint64) int64 { return 192 * mb }) })
+	b.Run("adaptive", func(b *testing.B) {
+		run(b, func(live uint64) int64 { return desktopAdaptiveMemLimit(192*mb, live, 16*mb) })
+	})
 }

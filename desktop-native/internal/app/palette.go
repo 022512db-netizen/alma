@@ -316,7 +316,10 @@ var paletteDefaults = map[string]any{
 
 func (a *App) settingAt(path string) any {
 	var cur any = a.settingsTree
-	for _, k := range strings.Split(path, ".") {
+	// strings.Cut, not Split: this is read many times a frame.
+	for rest, more := path, true; more; {
+		var k string
+		k, rest, more = strings.Cut(rest, ".")
 		m, ok := cur.(map[string]any)
 		if !ok {
 			return paletteDefaults[path]

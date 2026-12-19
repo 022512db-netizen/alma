@@ -65,6 +65,34 @@ func TestRunFixture(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM chat_messages WHERE metadata IS NULL OR updated_at IS NULL`).Scan(&nulls); err != nil || nulls != 0 {
 		t.Fatalf("nulls %d %v", nulls, err)
 	}
+	ops := map[string]string{}
+	rows, err := db.Query(`SELECT id, status || '|' || turn_end_reason || '|' || turn_end_reason_source || '|' || COALESCE(error_message, '') || '|' || duration_ms || '|' || (ended_at IS NOT NULL) FROM agent_op_traces`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id, v string
+		if err := rows.Scan(&id, &v); err != nil {
+			t.Fatal(err)
+		}
+		ops[id] = v
+	}
+	rows.Close()
+	for id, want := range map[string]string{
+		"op_t-gen-old--a": "aborted|unrecorded|abort|Interrupted (app restarted)|1500|1",
+		"op_t-idle--a":    "error|unrecorded|error|User not found. (HTTP 401)|1200|1",
+		"op_t-idle--b":    "aborted|end_turn|step|Interrupted (app restarted)|40000|1",
+		"op_t-idle--c":    "completed|stop|finish||900|1",
+	} {
+		if ops[id] != want {
+			t.Errorf("%s: %q, want %q", id, ops[id], want)
+		}
+	}
+	// A turn this process started is live, not stale.
+	if _, err := db.Exec(`INSERT INTO agent_op_traces (id, message_id, thread_id, started_at, created_at, updated_at) VALUES ('op_live', 'live', 't-idle', ?, ?, ?)`,
+		jsISO(time.Now().Add(time.Hour)), jsISO(time.Now().Add(time.Hour)), jsISO(time.Now().Add(time.Hour))); err != nil {
+		t.Fatal(err)
+	}
 	// Idempotent: a second run (Node's, in effect) changes nothing.
 	before, err := DataDump(ctx, db)
 	if err != nil {
@@ -88,7 +116,7 @@ func TestRunLeavesInOrder(t *testing.T) {
 	}
 	before, _ := DataDump(ctx, db)
 	res := Run(ctx, db, time.Now())
-	if got := strings.Join(res.Left, ","); got != "references,cleanupStaleToolStates,resetStuckGenerations,activitySnapshotIndex,nullMessageFields" {
+	if got := strings.Join(res.Left, ","); got != "references,cleanupStaleToolStates,resetStuckGenerations,staleOpTraces,activitySnapshotIndex,nullMessageFields" {
 		t.Fatalf("left %q", got)
 	}
 	if after, _ := DataDump(ctx, db); after != before {

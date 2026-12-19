@@ -397,3 +397,35 @@ func TestLocalFinishLiveCompaction(t *testing.T) {
 		}
 	}
 }
+
+// A Node-less call that failed before the stream (a 4xx) finalizes its op
+// as error, as the shell catch's finalizeOpenOpsForThread did; field
+// report: such ops sat 'running' for good (X: @ajia1206).
+func TestLocalErrorEndFinalizesOp(t *testing.T) {
+	tr, _, _, _, _ := localFinishTurn(t)
+	db := traceTestDB(t)
+	tick := traceClock(t)
+	ctx := context.Background()
+	tr.trace = startTrace(ctx, db, tr.storageID, "th", "p", "m")
+	te := &nodebridge.TurnError{Name: "AI_APICallError", Message: "User not found."}
+	tr.trace.noteError()
+	tr.trace.recordError(ctx, errors.New("User not found."), te)
+	tick(250)
+	if _, err := (localBridge{tr}).TurnFinish(ctx, nodebridge.TurnFinishRequest{Error: te}); err != nil {
+		t.Fatal(err)
+	}
+	row := opRow(t, db, traceOpID(tr.storageID))
+	if row["status"] != "error" || row["turn_end_reason_source"] != "error" || row["error_name"] != "AI_APICallError" ||
+		row["ended_at"] == nil || row["duration_ms"] != int64(250) {
+		t.Fatal(row)
+	}
+	// A stop stamped first wins.
+	tr2, _, _, _, _ := localFinishTurn(t)
+	tr2.trace = startTrace(ctx, db, "th--b", "th", "p", "m")
+	tr2.storageID = "th--b"
+	finalizeTrace(ctx, db, tr2.trace, "th--b", traceFinal{status: "aborted", fallbackSource: "abort"})
+	_, _ = (localBridge{tr2}).TurnFinish(ctx, nodebridge.TurnFinishRequest{Error: te})
+	if row := opRow(t, db, traceOpID("th--b")); row["status"] != "aborted" {
+		t.Fatal(row)
+	}
+}

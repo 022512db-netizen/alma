@@ -18,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -64,12 +63,6 @@ func (f *frames) take() (n int, total, build, layout, paint, present float64) {
 }
 
 var fr = &frames{}
-
-func cpu() time.Duration {
-	var ru syscall.Rusage
-	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
-	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
-}
 
 func main() {
 	log.SetOutput(io.MultiWriter(os.Stderr, fr))

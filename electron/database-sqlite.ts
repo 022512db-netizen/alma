@@ -10664,6 +10664,41 @@ export class DatabaseService {
         }
     }
 
+    /**
+     * Startup: op traces a previous process left 'running'. A row is born
+     * 'running' and only its turn's hooks stamp it, so a turn the process
+     * died in (a crash, a quit mid-reply) stayed 'running' for good (field
+     * report: 182 such rows, all over a day old; X: @ajia1206). Rows started
+     * before `beforeIso` are stamped as finalize would have: error when an
+     * error was recorded, else aborted; ended at their last write; a reason
+     * no step recorded becomes unrecorded with the status' source. Same
+     * statement as server-go/internal/startup StaleOpTracesSQL.
+     */
+    finalizeStaleAgentOpTraces(beforeIso: string): number {
+        if (!this.sqlite) return 0;
+        try {
+            const now = new Date().toISOString();
+            const r = this.sqlite
+                .prepare(
+                    `UPDATE agent_op_traces SET
+                        status = CASE WHEN error_name IS NOT NULL THEN 'error' ELSE 'aborted' END,
+                        ended_at = COALESCE(ended_at, updated_at),
+                        duration_ms = MAX(duration_ms, COALESCE(CAST(ROUND((julianday(updated_at) - julianday(started_at)) * 86400000) AS INTEGER), 0)),
+                        turn_end_reason = CASE WHEN turn_end_reason_source = 'step' THEN turn_end_reason ELSE 'unrecorded' END,
+                        turn_end_reason_source = CASE WHEN turn_end_reason_source = 'step' THEN 'step'
+                            WHEN error_name IS NOT NULL THEN 'error' ELSE 'abort' END,
+                        error_message = CASE WHEN error_name IS NOT NULL THEN error_message ELSE COALESCE(error_message, 'Interrupted (app restarted)') END,
+                        updated_at = ?
+                    WHERE status = 'running' AND started_at < ?`
+                )
+                .run(now, beforeIso);
+            return Number(r.changes) || 0;
+        } catch (err) {
+            console.error('[Trace] finalizeStaleAgentOpTraces failed:', err);
+            return 0;
+        }
+    }
+
     getAgentOpTrace(id: string): AgentOpTrace | undefined {
         if (!this.db) return undefined;
         try {

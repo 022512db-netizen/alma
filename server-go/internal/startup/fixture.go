@@ -22,7 +22,9 @@ const FixtureMarker = "ct_startup_fixture"
 // NULL in today's table), providers
 // whose available_models need normalizing, messages for an FTS rebuild
 // (the FTS version forgotten), a candidate for the gallery rebuild that
-// yields no image, and the NULL-fix migration forgotten.
+// yields no image, the NULL-fix migration forgotten, and op traces a dead
+// process left running (one with an error recorded, one with a step's
+// reason) beside a finished one.
 func Fixture(ctx context.Context, db *sql.DB, now time.Time) error {
 	ts := func(d time.Duration) string { return jsISO(now.Add(-d)) }
 	msg := func(id, thread string, age time.Duration, body string) []any {
@@ -54,6 +56,15 @@ func Fixture(ctx context.Context, db *sql.DB, now time.Time) error {
 			('p-old', 'B', 'openai', '', '[{"id":"o1","name":"Old","capabilities":{"vision":true}},{"id":"o2","capabilityOverrides":null},{"id":""}]', '[]', 1, '', ''),
 			('p-cache', 'C', 'openai', '', '["c2"]', '', 1, '', ''),
 			('p-ok', 'D', 'openai', '', '["d"]', '[{"id":"d","name":"D","x":1.50}]', 1, '', '')`},
+		{`INSERT INTO agent_op_traces (id, message_id, thread_id, status, turn_end_reason, turn_end_reason_source, error_name, error_message, duration_ms, started_at, ended_at, created_at, updated_at) VALUES
+			('op_t-gen-old--a', 't-gen-old--a', 't-gen-old', 'running', 'unrecorded', 'pending', NULL, NULL, 0, ?, NULL, ?, ?),
+			('op_t-idle--a', 't-idle--a', 't-idle', 'running', 'unrecorded', 'pending', 'AI_APICallError', 'User not found. (HTTP 401)', 0, ?, NULL, ?, ?),
+			('op_t-idle--b', 't-idle--b', 't-idle', 'running', 'end_turn', 'step', NULL, NULL, 0, ?, NULL, ?, ?),
+			('op_t-idle--c', 't-idle--c', 't-idle', 'completed', 'stop', 'finish', NULL, NULL, 900, ?, ?, ?, ?)`,
+			ts(72 * time.Hour), ts(72 * time.Hour), ts(72*time.Hour - 1500*time.Millisecond),
+			ts(time.Hour), ts(time.Hour), ts(time.Hour - 1200*time.Millisecond),
+			ts(time.Minute), ts(time.Minute), ts(time.Minute - 40*time.Second),
+			ts(time.Hour), ts(time.Hour - 900*time.Millisecond), ts(time.Hour), ts(time.Hour - 900*time.Millisecond)},
 		{`INSERT INTO provider_models_cache (id, provider_id, models, fetched_at, created_at, updated_at) VALUES ('pc', 'p-cache', '[{"id":"c1","name":"C1","n":1.0}]', ?, ?, ?)`, ts(time.Hour), ts(time.Hour), ts(time.Hour)},
 	}
 	for _, s := range stmts {
@@ -102,6 +113,7 @@ func DataDump(ctx context.Context, db *sql.DB) (string, error) {
 		`SELECT key, value FROM fts_metadata ORDER BY key`,
 		`SELECT name, executed_at FROM migrations WHERE name IN ('reference_links_backfill_v1', 'chat_messages_null_metadata_updated_at_v1') ORDER BY name`,
 		`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'activity_snapshots' ORDER BY name`,
+		`SELECT id, status, turn_end_reason, turn_end_reason_source, error_name, error_message, duration_ms, ended_at, updated_at FROM agent_op_traces ORDER BY id`,
 	} {
 		fmt.Fprintf(&b, "## %s\n", q)
 		rows, err := db.QueryContext(ctx, q)
