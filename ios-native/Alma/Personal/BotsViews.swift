@@ -1658,17 +1658,25 @@ private struct CreateBotSheet: View {
     }
 }
 
-private struct CreateRoomSheet: View {
+struct CreateRoomSheet: View {
     @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
     var onCreated: (String) -> Void
 
     // A room is a group chat, as in any messenger: a name, which may be
-    // left blank, and who is in it; you are always in it.
+    // left blank, and who is in it; you are always in it, so one bot
+    // makes a group of two. No mode: the bots read the room and speak
+    // when they have something to add (desktop bots_newroom.go).
     @State private var title = ""
-    @State private var picked: [String] = []  // bot ids, in the order picked
+    @State private var picked: [String]  // bot ids, in the order picked
     @State private var busy = false
     @State private var error: String?
+
+    /// preselect: the bot whose "New Room with @slug" opened it.
+    init(preselect: String? = nil, onCreated: @escaping (String) -> Void) {
+        self.onCreated = onCreated
+        _picked = State(initialValue: preselect.map { [$0] } ?? [])
+    }
 
     private var pickedNames: [String] {
         picked.compactMap { id in app.bots.bots.first { $0.id == id && $0.enabled }?.name }
@@ -1706,7 +1714,7 @@ private struct CreateRoomSheet: View {
                     }
                 }
             }
-            .navigationTitle("New Bot Room")
+            .navigationTitle("New Room")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

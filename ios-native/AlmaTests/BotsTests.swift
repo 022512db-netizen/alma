@@ -78,9 +78,11 @@ final class BotsTests: XCTestCase {
     func testGroupRoomTitleNamesTheRoomAfterItsBots() {
         XCTAssertEqual(botGroupRoomTitle([]), "")
         XCTAssertEqual(botGroupRoomTitle(["Ada"]), "Ada")
-        XCTAssertEqual(botGroupRoomTitle(["Ada", "Bo"]), "Ada & Bo")
-        XCTAssertEqual(botGroupRoomTitle(["Ada", "Bo", "Cy"]), "Ada, Bo & Cy")
-        XCTAssertEqual(botGroupRoomTitle(["Ada", "Bo", "Cy", "Di", "Ed"]), "Ada, Bo & 3 more")
+        // In the language the app runs in (a Chinese simulator says 和).
+        let zh = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
+        XCTAssertEqual(botGroupRoomTitle(["Ada", "Bo"]), zh ? "Ada 和 Bo" : "Ada & Bo")
+        XCTAssertEqual(botGroupRoomTitle(["Ada", "Bo", "Cy"]), zh ? "Ada、Bo 和 Cy" : "Ada, Bo & Cy")
+        XCTAssertEqual(botGroupRoomTitle(["Ada", "Bo", "Cy", "Di", "Ed"]), zh ? "Ada、Bo 和另外 3 位" : "Ada, Bo & 3 more")
     }
 
     func testDecodesRoomGoalAndRuntimeTurnCounter() {

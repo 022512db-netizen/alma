@@ -30,8 +30,9 @@ final class BotsModel {
     /// Bots with no Mac behind them (ALMA_DEV_SCREEN=bots); a delete
     /// drops the row here instead of asking the server.
     private(set) var devSeeded = false
-    func devSeed(_ bots: [BotProfile]) {
+    func devSeed(_ bots: [BotProfile], rooms: [BotRoom] = []) {
         self.bots = bots
+        self.rooms = rooms
         devSeeded = true
         loaded = true
     }

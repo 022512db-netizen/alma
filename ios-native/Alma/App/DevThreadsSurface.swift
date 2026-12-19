@@ -66,6 +66,23 @@ struct DevThreadsSurface: View {
                     ["id": "s3", "name": "Writing", "projects": []],
                 ]]])
             }
+            // ALMA_DEV_THREADS_BOTS=1: Alma and two bots of the user's, in a
+            // room, over the chats, both groups as the defaults have them;
+            // =keep leaves the folds as the last run left them.
+            if let bots = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_BOTS"] {
+                if bots != "keep" { UserDefaults.standard.removeObject(forKey: BotsSidebar.key) }
+                let seed: [JSONValue] = [
+                    ["id": "alma", "slug": "alma", "name": "Alma", "isDefault": true, "enabled": true],
+                    ["id": "designer", "slug": "designer", "name": "Designer", "color": "#8b5cf6", "enabled": true, "dmThreadId": "c2"],
+                    ["id": "pm", "slug": "pm", "name": "Product Manager", "color": "#f59e0b", "enabled": true],
+                    ["id": "old", "slug": "old", "name": "Retired", "enabled": false],
+                ]
+                let room: JSONValue = ["threadId": "c3", "title": "Designer & Product Manager", "mode": "group", "members": [
+                    ["botId": "designer", "slug": "designer", "name": "Designer"],
+                    ["botId": "pm", "slug": "pm", "name": "Product Manager"],
+                ]]
+                app.bots.devSeed(seed.compactMap(BotProfile.init), rooms: [room].compactMap(BotRoom.init))
+            }
             // ALMA_DEV_THREADS_HERDR=1: the Mac runs herdr (the bar's Agents button).
             if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_HERDR"] == "1" {
                 app.devUseAgents(AgentsModel(backend: FakeHerdrBackend(reachable: true)), snapshot: nil)

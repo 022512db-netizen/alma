@@ -2146,6 +2146,18 @@
 "%@ & %@" = "%@ 和 %@";
 "%@, %@ & %@" = "%@、%@ 和 %@";
 "%@, %@ & %lld more" = "%@、%@ 和另外 %lld 位";
+
+/* Bots & Rooms on top of the chat list (Threads/ThreadsView.swift, BotsSidebar.swift); wording as the desktop's bots.sidebar */
+"Bots" = "机器人";
+"Bots (%lld new)" = "机器人（%lld 个新提案）";
+"Rooms" = "房间";
+"Manage" = "管理";
+"main" = "主";
+"New Room" = "新建房间";
+"New Room with @%@" = "和 @%@ 新建房间";
+"Manage Bots" = "管理机器人";
+"%lld bots" = "%lld 个机器人";
+"1 bot" = "1 个机器人";
 "Lead" = "主导";
 "Member" = "成员";
 "Reviewer" = "审核";
