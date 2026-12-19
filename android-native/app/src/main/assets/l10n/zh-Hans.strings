@@ -233,6 +233,11 @@
 "Entire Screen" = "整个屏幕";
 "Every face has the Nerd Font symbols, so a prompt that draws icons on your computer draws them here too." = "所有字体都带 Nerd Font 符号，电脑上提示符里的图标在这里也能正常显示。";
 "Everything running in this tab on your computer stops." = "电脑上这个标签页中运行的一切都会停止。";
+"Every tab in this workspace closes, and their agents quit." = "这个工作区里的标签页都会关闭，其中的智能体也会退出。";
+"Close Workspace" = "关闭工作区";
+"Close Workspace…" = "关闭工作区…";
+"Rename Workspace" = "重命名工作区";
+"Rename…" = "重命名…";
 "Exit" = "退出";
 "Exit %lld" = "退出码 %lld";
 "Expand" = "展开";

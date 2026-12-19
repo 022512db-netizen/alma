@@ -376,6 +376,10 @@ class AgentFleet(val members: List<Member>) {
         member(ws.id)?.model?.setWorktree(ws.local, on, base) ?: throw AgentError("That computer isn't answering.")
     suspend fun rename(tab: HerdrTab, label: String) { member(tab.id)?.model?.rename(tab.local, label) }
     suspend fun close(tab: HerdrTab) { member(tab.id)?.model?.close(tab.local) }
+    suspend fun rename(ws: HerdrWorkspace, label: String) =
+        member(ws.id)?.model?.rename(ws.local, label) ?: throw AgentError("That computer isn't connected.")
+    suspend fun close(ws: HerdrWorkspace) =
+        member(ws.id)?.model?.close(ws.local) ?: throw AgentError("That computer isn't connected.")
     suspend fun move(tab: HerdrTab, offset: Int) { member(tab.id)?.model?.move(tab.local, offset) }
 
     fun canArchive(id: String): Boolean = member(id)?.model?.archivedCount != null

@@ -410,6 +410,16 @@ struct AgentFleet {
 
     func close(_ tab: HerdrTab) async throws { try await member(for: tab.id)?.model.close(tab.local) }
 
+    func rename(_ ws: HerdrWorkspace, to label: String) async throws {
+        guard let m = member(for: ws.id) else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
+        try await m.model.rename(ws.local, to: label)
+    }
+
+    func close(_ ws: HerdrWorkspace) async throws {
+        guard let m = member(for: ws.id) else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
+        try await m.model.close(ws.local)
+    }
+
     func move(_ tab: HerdrTab, to offset: Int) async throws { try await member(for: tab.id)?.model.move(tab.local, to: offset) }
 
     func canArchive(_ id: String) -> Bool { member(for: id)?.model.archivedCount != nil }

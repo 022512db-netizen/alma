@@ -177,6 +177,8 @@ struct AgentsHomeView: View {
     private var rowInset: CGFloat { sidebarSelection != nil ? Self.fillInset : 0 }
     @State private var renaming: HerdrTab?
     @State private var closing: HerdrTab?
+    @State private var renamingSpace: HerdrWorkspace?
+    @State private var closingSpace: HerdrWorkspace?
     /// The workspace whose more folders are being edited.
     @State private var foldersOf: HerdrWorkspace?
     @State private var worktreeOf: HerdrWorkspace?
@@ -579,7 +581,7 @@ struct AgentsHomeView: View {
                 }
             }
         }
-        .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, startError: $startError))
+        .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, renamingSpace: $renamingSpace, closingSpace: $closingSpace, startError: $startError))
         .modifier(PRMergeDialog(agents: agents?.primary?.model, merging: $merging))
         .leadHandOff(context: handOff, isPresented: $handOffShown)
         .alert("Couldn't archive the chat", isPresented: Binding(get: { archiveError != nil }, set: { if !$0 { archiveError = nil } })) {
@@ -653,13 +655,19 @@ struct AgentsHomeView: View {
         // crashed the app. While the computer has boards, their row is
         // this section's own: a section of its own stood a whole section
         // gap below the bar (X: @JonahFu).
+        let cardRows = cardsAsRows(snapshot)
         Section {
+            // Cards as rows of their own: the list slides them in and out
+            // as the grid opens and closes (WorkspaceCardsPlacement).
+            if cardRows {
+                workspaces(snapshot)
+            }
             if hits == nil {
                 boardsRow(top: true)
                 legionRow
             }
         } header: {
-            if (workspaceID == nil && snapshot.workspaces.count > 1) || heading {
+            if (workspaceID == nil && snapshot.workspaces.count > 1 && !cardRows) || heading {
                 VStack(alignment: .leading, spacing: 14) {
                     // An iPad's sidebar is too narrow for the title beside
                     // the bar's buttons: it heads the list instead.
@@ -669,7 +677,7 @@ struct AgentsHomeView: View {
                         }
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
-                    if workspaceID == nil, snapshot.workspaces.count > 1 {
+                    if workspaceID == nil, snapshot.workspaces.count > 1, !cardRows {
                         workspaces(snapshot)
                     }
                 }
@@ -1868,16 +1876,24 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// A workspace's own items: pin, notifications, and the folders it spans.
+    /// A workspace's own items, as the desktop's right-click on its card:
+    /// pin, rename, the folders it spans, its worktree, notifications, and
+    /// close last, set apart.
     @ViewBuilder
     private func workspaceMenu(_ ws: HerdrWorkspace) -> some View {
+        let live = fleet?.isLive(ws.id) == true
         pinWorkspaceButton(ws)
-        muteButton(ws)
-        if fleet?.isLive(ws.id) == true {
+        if live {
+            Button("Rename…", systemImage: "pencil") { renamingSpace = ws }
             Button("Folders…", systemImage: "folder.badge.gearshape") { foldersOf = ws }
             if ws.gitRepo {
                 Button("Worktree…", systemImage: "arrow.triangle.branch") { worktreeOf = ws }
             }
+        }
+        muteButton(ws)
+        if live {
+            Divider()
+            Button("Close Workspace…", systemImage: "xmark", role: .destructive) { closingSpace = ws }
         }
     }
 
@@ -2324,6 +2340,12 @@ struct AgentsHomeView: View {
 
     private func shown(_ snapshot: HerdrSnapshot) -> [HerdrWorkspace] { current(snapshot).map { [$0] } ?? snapshot.workspaces(sortedBy: spaceSort, pinned: pinnedWorkspaceIDs) }
 
+    /// The workspace cards stand as the list's rows, not in its header.
+    private func cardsAsRows(_ snapshot: HerdrSnapshot) -> Bool {
+        guard workspaceStyle == .cards, workspaceID == nil, snapshot.workspaces.count > 1 else { return false }
+        return WorkspaceCardsPlacement.preferred(sidebar: sidebarSelection != nil) != .header
+    }
+
     /// The workspaces above the list, as the user chose to see them
     /// (More › Workspace Style).
     @ViewBuilder
@@ -2334,7 +2356,7 @@ struct AgentsHomeView: View {
         case .chips:
             WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], pinned: pinnedWs, inset: boxGutter, machine: machine) { workspaceMenu($0) }
         case .cards:
-            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, icons: fleet?.workspaceIcons ?? [:], machine: machine), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
+            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, icons: fleet?.workspaceIcons ?? [:], machine: machine), selected: $selected, inset: boxGutter, placement: cardsAsRows(snapshot) ? WorkspaceCardsPlacement.preferred(sidebar: sidebarSelection != nil) : .header) { workspaceMenu($0) }
         case .deck:
             WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, machine: machine), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
         }
@@ -2483,8 +2505,13 @@ enum AgentAttention {
 }
 
 /// Rename a tab: type a name, or take one of the session titles in a tap.
+/// A workspace's rename is the same sheet, without the titles.
 private struct RenameTabSheet: View {
-    let tab: HerdrTab
+    /// The name it has: what the field starts with.
+    let current: String
+    /// What the field shows while empty.
+    let placeholder: String
+    let heading: LocalizedStringKey
     let titles: [String]
     let rename: (String) -> Void
 
@@ -2493,17 +2520,27 @@ private struct RenameTabSheet: View {
     @FocusState private var focused: Bool
 
     init(tab: HerdrTab, titles: [String], rename: @escaping (String) -> Void) {
-        self.tab = tab
+        self.init(current: tab.label, placeholder: tab.displayName, heading: "Rename Tab", titles: titles, rename: rename)
+    }
+
+    init(workspace: HerdrWorkspace, rename: @escaping (String) -> Void) {
+        self.init(current: workspace.label, placeholder: workspace.label, heading: "Rename Workspace", titles: [], rename: rename)
+    }
+
+    private init(current: String, placeholder: String, heading: LocalizedStringKey, titles: [String], rename: @escaping (String) -> Void) {
+        self.current = current
+        self.placeholder = placeholder
+        self.heading = heading
         self.titles = titles
         self.rename = rename
-        _label = State(initialValue: tab.label)
+        _label = State(initialValue: current)
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $label, prompt: Text(tab.displayName))
+                    TextField("Name", text: $label, prompt: Text(placeholder))
                         .focused($focused)
                         .submitLabel(.done)
                         .onSubmit(submit)
@@ -2522,14 +2559,14 @@ private struct RenameTabSheet: View {
                     }
                 }
             }
-            .navigationTitle("Rename Tab")
+            .navigationTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Rename", action: submit)
                         .fontWeight(.semibold)
-                        .disabled(trimmed.isEmpty || trimmed == tab.label)
+                        .disabled(trimmed.isEmpty || trimmed == current)
                 }
             }
             .onAppear { focused = true }
@@ -2540,7 +2577,7 @@ private struct RenameTabSheet: View {
     private var trimmed: String { label.trimmingCharacters(in: .whitespaces) }
 
     private func submit() {
-        guard !trimmed.isEmpty, trimmed != tab.label else { return }
+        guard !trimmed.isEmpty, trimmed != current else { return }
         save(trimmed)
     }
 
@@ -2551,11 +2588,14 @@ private struct RenameTabSheet: View {
     }
 }
 
-/// The rename, close and start-failure dialogs of the agents list.
+/// The rename, close and start-failure dialogs of the agents list, for a
+/// tab or, from a workspace's menu, the workspace.
 private struct TabDialogs: ViewModifier {
     let agents: AgentFleet?
     @Binding var renaming: HerdrTab?
     @Binding var closing: HerdrTab?
+    @Binding var renamingSpace: HerdrWorkspace?
+    @Binding var closingSpace: HerdrWorkspace?
     @Binding var startError: String?
 
     func body(content: Content) -> some View {
@@ -2584,11 +2624,36 @@ private struct TabDialogs: ViewModifier {
             } message: {
                 Text("Everything running in this tab on your computer stops.")
             }
+            .sheet(item: $renamingSpace) { ws in
+                RenameTabSheet(workspace: ws) { label in
+                    Task {
+                        do { try await agents?.rename(ws, to: label) } catch { Haptics.notify(.error) }
+                    }
+                }
+            }
+            .alert("Close “\(closingSpace?.label ?? "")”?", isPresented: Binding(get: { closingSpace != nil }, set: { if !$0 { closingSpace = nil } })) {
+                Button("Cancel", role: .cancel) {}
+                Button("Close Workspace", role: .destructive) {
+                    guard let ws = closingSpace else { return }
+                    Haptics.notify(.warning)
+                    Task {
+                        do { try await agents?.close(ws) } catch { Haptics.notify(.error) }
+                    }
+                }
+            } message: {
+                Text("Every tab in this workspace closes, and their agents quit.")
+            }
             // A tab closed on the Mac meanwhile has nothing left to ask about.
             .onChange(of: agents?.snapshot.tabs.map(\.id)) { _, ids in
                 guard let ids else { return }
                 if let tab = closing, !ids.contains(tab.id) { closing = nil }
                 if let tab = renaming, !ids.contains(tab.id) { renaming = nil }
+            }
+            // Nor a workspace.
+            .onChange(of: agents?.snapshot.workspaces.map(\.id)) { _, ids in
+                guard let ids else { return }
+                if let ws = closingSpace, !ids.contains(ws.id) { closingSpace = nil }
+                if let ws = renamingSpace, !ids.contains(ws.id) { renamingSpace = nil }
             }
     }
 }

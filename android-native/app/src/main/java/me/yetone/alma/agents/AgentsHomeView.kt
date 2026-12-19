@@ -152,6 +152,8 @@ fun AgentsHomeView(
     var renaming by remember { mutableStateOf<HerdrTab?>(null) }
     var newLabel by remember { mutableStateOf("") }
     var closing by remember { mutableStateOf<HerdrTab?>(null) }
+    var renamingSpace by remember { mutableStateOf<HerdrWorkspace?>(null) }
+    var closingSpace by remember { mutableStateOf<HerdrWorkspace?>(null) }
     /** The workspace a new Claude tab is starting in. */
     var starting by remember { mutableStateOf<String?>(null) }
     var startError by remember { mutableStateOf<String?>(null) }
@@ -263,6 +265,22 @@ fun AgentsHomeView(
     // lists its computer's whatever the filter. When kept alive off-screen
     // (`!isActive`), stop reading live fleet state so ticks don't recompose us.
     val agents = if (isActive) app.agentFleet(if (workspaceID == null) computerFilter else null) else null
+    /** A workspace's menu, as the Mac's right click on it: Pin, Rename…,
+     *  Folders…, Worktree…, Mute, then Close Workspace…. */
+    val workspaceMenu = { ws: HerdrWorkspace ->
+        val live = agents?.isLive(ws.id) == true
+        buildList {
+            pinWorkspaceItem(agents, ws)?.let { add(it) }
+            if (live) add(MenuItem("Rename…", "pencil") { newLabel = ws.label; renamingSpace = ws })
+            foldersItem(agents, ws) { foldersOf = it }?.let { add(it) }
+            worktreeItem(agents, ws) { worktreeOf = it }?.let { add(it) }
+            muteItem(agents, ws, scope)?.let { add(it) }
+            if (live) {
+                add(MenuItem.Divider)
+                add(MenuItem("Close Workspace…", "xmark", destructive = true) { closingSpace = ws })
+            }
+        }
+    }
     val snapshot = if (isActive) {
         (agents?.snapshot ?: HerdrSnapshot.empty).also {
             frozen.snapshot = it
@@ -771,12 +789,7 @@ fun AgentsHomeView(
                 enabled = agents?.connected == true && agents.herdrOnline,
             ) { creatingWorkspace = true },
         )
-        current(snapshot)?.let { ws ->
-            pinWorkspaceItem(agents, ws)?.let { add(it) }
-            muteItem(agents, ws, scope)?.let { add(it) }
-            foldersItem(agents, ws) { foldersOf = it }?.let { add(it) }
-            worktreeItem(agents, ws) { worktreeOf = it }?.let { add(it) }
-        }
+        current(snapshot)?.let { ws -> addAll(workspaceMenu(ws)) }
         // The computer's whole screen, beside its simulators: a
         // desktop app the agent works on (WeChat DevTools, say)
         // is seen here, as on iOS (Discord: fengweilin).
@@ -1140,7 +1153,7 @@ fun AgentsHomeView(
             if (workspaceID == null && snapshot.workspaces.size > 1) {
                 Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val muted = agents?.muted ?: emptySet()
-                    val menu = { ws: HerdrWorkspace -> listOfNotNull(pinWorkspaceItem(agents, ws), muteItem(agents, ws, scope), foldersItem(agents, ws) { foldersOf = it }, worktreeItem(agents, ws) { worktreeOf = it }) }
+                    val menu = workspaceMenu
                     val machineOf: (HerdrWorkspace) -> String? = { agents?.machine(it, snapshot) ?: it.machine }
                     when (workspaceStyle) {
                         WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, pinnedWorkspaces, menu, machineOf) { select(it) }
@@ -1475,7 +1488,7 @@ fun AgentsHomeView(
                 val lone = current(snapshot) != null
                 val wsHeader = if (lone) "Chats" else if (agents?.many == true) ws.title else (agents?.workspaceTitle(ws, snapshot) ?: ws.title)
                 val wsPinned = !lone && agents?.isWorkspacePinned(ws) == true
-                val wsMenu = if (lone) emptyList() else listOfNotNull(pinWorkspaceItem(agents, ws), muteItem(agents, ws, scope), foldersItem(agents, ws) { foldersOf = it }, worktreeItem(agents, ws) { worktreeOf = it })
+                val wsMenu = if (lone) emptyList() else workspaceMenu(ws)
                 if (editing && chatSort == AgentSort.Herdr) {
                     item("ws-" + ws.id) {
                         HomeSection(header = wsHeader, pinned = wsPinned, menuItems = wsMenu, modifier = foldingSection()) {
@@ -1647,6 +1660,7 @@ fun AgentsHomeView(
         }
     }
     TabDialogs(agents, renaming, { renaming = it }, newLabel, { newLabel = it }, closing, { closing = it }, startError, { startError = it })
+    SpaceDialogs(agents, renamingSpace, { renamingSpace = it }, newLabel, { newLabel = it }, closingSpace) { closingSpace = it }
     foldersOf?.let { ws ->
         me.yetone.alma.threads.MoreFoldersSheet(ws.title, ws.extraDirs, onDismiss = { foldersOf = null }) { dirs ->
             agents?.setWorkspaceDirs(ws, dirs) ?: throw AgentError("That computer isn't answering.")
@@ -1838,6 +1852,53 @@ private fun TabDialogs(
             listOf(
                 AlertButton("Cancel", AlertButton.Role.Cancel),
                 AlertButton("Close Tab", AlertButton.Role.Destructive) { scope.launch { runCatching { agents?.close(closing) } } },
+            ),
+            onDismiss = { setClosing(null) },
+        )
+    }
+}
+
+/** Rename and Close of a workspace, from its menu. */
+@Composable
+private fun SpaceDialogs(
+    agents: AgentFleet?,
+    renaming: HerdrWorkspace?,
+    setRenaming: (HerdrWorkspace?) -> Unit,
+    newLabel: String,
+    setNewLabel: (String) -> Unit,
+    closing: HerdrWorkspace?,
+    setClosing: (HerdrWorkspace?) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    // A workspace closed on the Mac meanwhile has nothing left to ask about.
+    val ids = agents?.snapshot?.workspaces?.map { it.id }
+    LaunchedEffect(ids) {
+        if (ids == null) return@LaunchedEffect
+        if (closing != null && closing.id !in ids) setClosing(null)
+        if (renaming != null && renaming.id !in ids) setRenaming(null)
+    }
+    if (renaming != null) {
+        RenameTabSheet(
+            "Rename Workspace", renaming.label, renaming.title, emptyList(), newLabel, setNewLabel,
+            onDismiss = { setRenaming(null) },
+        ) { name ->
+            scope.launch {
+                try { agents?.rename(renaming, name) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { Haptics.notify(Haptics.Notify.Error) }
+            }
+        }
+    }
+    if (closing != null) {
+        IosAlert(
+            "Close “${closing.title}”?",
+            "Every tab in this workspace closes, and their agents quit.",
+            listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Close Workspace", AlertButton.Role.Destructive) {
+                    Haptics.notify(Haptics.Notify.Warning)
+                    scope.launch {
+                        try { agents?.close(closing) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { Haptics.notify(Haptics.Notify.Error) }
+                    }
+                },
             ),
             onDismiss = { setClosing(null) },
         )
@@ -2125,6 +2186,8 @@ private val SpaceLifted = dyn(0xffffff, 0x36363d)
 /** The step between them (--pill-hover; --pill in dark): the deck's middle card. */
 private val SpaceBetween = dyn(0xe9e9ee, 0x2d2d33)
 private val SpaceEase = androidx.compose.animation.core.CubicBezierEasing(.23f, 1f, .32f, 1f)
+/** Moving on screen (the grid opening and closing): strong ease-in-out. */
+private val SpaceMove = androidx.compose.animation.core.CubicBezierEasing(.77f, 0f, .175f, 1f)
 
 private fun tabsText(n: Int) = if (n == 1) "1 tab" else "$n tabs"
 
@@ -2216,13 +2279,14 @@ private fun WorkspaceCards(
     val limit = 6
     val folded = spaceCardOrder(faces, { it.id }, head, selected, expanded = false, limit)
     val shown = spaceCardOrder(faces, { it.id }, head, selected, expanded, limit)
+    // The cards past the sixth, open or closing: they slide in and out
+    // under the first six, and what is under the grid moves along.
+    val rest = spaceCardOrder(faces, { it.id }, head, selected, expanded = true, limit).drop(limit)
     val fg = Theme.Text.primary
     val shape = RoundedCornerShape(10.dp)
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = HomeMargin).animateContentSize(tween(220, easing = SpaceEase)),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        for (pair in shown.chunked(2)) {
+    @Composable
+    fun rows(cards: List<SpaceFace>, modifier: Modifier = Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (pair in cards.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (f in pair) key(f.id) {
                     val on = f.id == selected
@@ -2264,11 +2328,23 @@ private fun WorkspaceCards(
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = HomeMargin)) {
+        rows(if (expanded) shown.take(limit) else shown)
+        androidx.compose.animation.AnimatedVisibility(
+            expanded && rest.isNotEmpty(),
+            enter = androidx.compose.animation.expandVertically(tween(280, easing = SpaceMove), expandFrom = Alignment.Top) +
+                androidx.compose.animation.fadeIn(tween(220, delayMillis = 40, easing = SpaceEase)),
+            exit = androidx.compose.animation.shrinkVertically(tween(240, easing = SpaceMove), shrinkTowards = Alignment.Top) +
+                androidx.compose.animation.fadeOut(tween(140, easing = SpaceEase)),
+        ) {
+            rows(rest, Modifier.padding(top = 8.dp))
+        }
         if (faces.size > limit) {
             T(
                 if (expanded) "Show less" else "${faces.size - limit} more",
                 IosFont.caption, fg.copy(alpha = .45f),
-                Modifier.align(Alignment.CenterHorizontally).clip(CircleShape)
+                Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally).clip(CircleShape)
                     .pressable {
                         if (!expanded) head = folded.map { it.id }
                         expanded = !expanded
@@ -3167,6 +3243,20 @@ private fun RenameTabSheet(
     setLabel: (String) -> Unit,
     onDismiss: () -> Unit,
     rename: (String) -> Unit,
+) = RenameTabSheet("Rename Tab", tab.label, tab.displayName, titles, label, setLabel, onDismiss, rename)
+
+/** The same for a workspace (no session titles), or anything with a
+ *  `current` name and a `placeholder` shown while the field is empty. */
+@Composable
+private fun RenameTabSheet(
+    heading: String,
+    current: String,
+    placeholder: String,
+    titles: List<String>,
+    label: String,
+    setLabel: (String) -> Unit,
+    onDismiss: () -> Unit,
+    rename: (String) -> Unit,
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -3177,15 +3267,15 @@ private fun RenameTabSheet(
         onDismiss()
     }
     fun submit() {
-        if (trimmed.isEmpty() || trimmed == tab.label) return
+        if (trimmed.isEmpty() || trimmed == current) return
         save(trimmed)
     }
     IosSheet(onDismiss, background = Theme.Surface.grouped, medium = true) {
         NavBar(
-            title = { NavTitle("Rename Tab") },
+            title = { NavTitle(heading) },
             leading = { NavTextButton("Cancel") { onDismiss() } },
             trailing = {
-                NavTextButton("Rename", enabled = trimmed.isNotEmpty() && trimmed != tab.label, weight = androidx.compose.ui.text.font.FontWeight.SemiBold) { submit() }
+                NavTextButton("Rename", enabled = trimmed.isNotEmpty() && trimmed != current, weight = androidx.compose.ui.text.font.FontWeight.SemiBold) { submit() }
             },
         )
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
@@ -3201,7 +3291,7 @@ private fun RenameTabSheet(
                         keyboardActions = KeyboardActions(onDone = { submit() }),
                         decorationBox = { inner ->
                             Box {
-                                if (label.isEmpty()) T(tab.displayName, style, Sys.tertiaryLabel, maxLines = 1)
+                                if (label.isEmpty()) T(placeholder, style, Sys.tertiaryLabel, maxLines = 1)
                                 inner()
                             }
                         },

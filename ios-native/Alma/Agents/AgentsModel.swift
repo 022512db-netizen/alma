@@ -2104,6 +2104,22 @@ final class AgentsModel {
         try await rpc("tab.rename", ["tab_id": .string(tab.id), "label": .string(label)])
     }
 
+    /// Renames a workspace, and those folded into it, as the desktop's
+    /// card menu does (Store.RenameWorkspace).
+    func rename(_ workspace: HerdrWorkspace, to label: String) async throws {
+        for id in workspace.ids {
+            try await rpc("workspace.rename", ["workspace_id": .string(id), "label": .string(label)])
+        }
+    }
+
+    /// Closes a workspace, and those folded into it: every tab in it
+    /// closes and its agents quit (Store.CloseWorkspace).
+    func close(_ workspace: HerdrWorkspace) async throws {
+        for id in workspace.ids {
+            try await rpc("workspace.close", ["workspace_id": .string(id)])
+        }
+    }
+
     /// herdr drops a workspace whose last tab closes, so the next chat
     /// there meant making the workspace again (Discord: INNOKSADK). A plain
     /// terminal opens in its folder first and the workspace stays, as

@@ -1950,6 +1950,16 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         rpc("tab.rename", mapOf("tab_id" to tab.id, "label" to label))
     }
 
+    /** Renames a workspace, every herdr id it stands for. */
+    suspend fun rename(workspace: HerdrWorkspace, label: String) {
+        for (id in workspace.ids) rpc("workspace.rename", mapOf("workspace_id" to id, "label" to label))
+    }
+
+    /** Closes a workspace: its tabs close and their agents quit. */
+    suspend fun close(workspace: HerdrWorkspace) {
+        for (id in workspace.ids) rpc("workspace.close", mapOf("workspace_id" to id))
+    }
+
     /** herdr drops a workspace whose last tab closes, so the next chat
      *  there meant making the workspace again (Discord: INNOKSADK). A plain
      *  terminal opens in its folder first and the workspace stays, as

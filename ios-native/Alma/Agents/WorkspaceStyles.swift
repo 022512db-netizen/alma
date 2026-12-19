@@ -120,6 +120,23 @@ enum WorkspaceCardOrder {
     }
 }
 
+/// How the cards sit in the agents list. In its header they open and
+/// close in one step (see `toggle()`); as rows of their own, two cards to
+/// a row, the list itself slides the rows in and out and moves what is
+/// under them along. Rows need iOS 26's vertical-only row insets, so the
+/// cards keep the list's own side margins.
+enum WorkspaceCardsPlacement: Equatable {
+    case header
+    /// `sidebar`: an iPad's (or an unfolded phone's) sidebar list, whose
+    /// header had no row insets at all.
+    case rows(sidebar: Bool)
+
+    static func preferred(sidebar: Bool) -> WorkspaceCardsPlacement {
+        if #available(iOS 26.0, *) { return .rows(sidebar: sidebar) }
+        return .header
+    }
+}
+
 /// Two columns of cards, as the sidebar shows the open page: --pill until
 /// chosen, then --card on a hairline. A letter, the name, its tabs and how
 /// many agents work there. Six show until asked for the rest; the chosen
@@ -128,6 +145,7 @@ struct WorkspaceCards<Menu: View>: View {
     let faces: [WorkspaceFace]
     @Binding var selected: String
     var inset: CGFloat = Theme.Spacing.gutter
+    var placement: WorkspaceCardsPlacement = .header
     @ViewBuilder var menu: (HerdrWorkspace) -> Menu
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
@@ -138,6 +156,7 @@ struct WorkspaceCards<Menu: View>: View {
     @State private var head: [String] = []
     /// The cards "N More" brought have faded in.
     @State private var revealed = true
+    @State private var tileWidth: CGFloat = 0
 
     private static var limit: Int { WorkspaceCardOrder.limit }
 
@@ -150,60 +169,92 @@ struct WorkspaceCards<Menu: View>: View {
     }
 
     var body: some View {
+        switch placement {
+        case .header: stack
+        case let .rows(sidebar): rows(sidebar: sidebar)
+        }
+    }
+
+    private var rowStarts: [Int] { Array(stride(from: 0, to: shown.count, by: 2)) }
+
+    /// Cards `i` and `i + 1` side by side.
+    private func pair(_ shown: [WorkspaceFace], _ i: Int) -> some View {
+        HStack(spacing: 6) {
+            tile(shown[i], fresh: i >= Self.limit)
+            if i + 1 < shown.count {
+                tile(shown[i + 1], fresh: i + 1 >= Self.limit)
+            } else {
+                Color.clear.frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var more: some View {
+        if faces.count > Self.limit {
+            Button {
+                Haptics.selection()
+                toggle()
+            } label: {
+                Text(expanded ? String(localized: "Show Less") : String(localized: "\(faces.count - Self.limit) More"))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("agentsWorkspaceCardsMore")
+        }
+    }
+
+    /// In the list's header: one view the header grows around.
+    private var stack: some View {
         let shown = shown
-        VStack(spacing: 6) {
-            ForEach(Array(stride(from: 0, to: shown.count, by: 2)), id: \.self) { i in
-                HStack(spacing: 6) {
-                    tile(shown[i], fresh: i >= Self.limit)
-                    if i + 1 < shown.count {
-                        tile(shown[i + 1], fresh: i + 1 >= Self.limit)
-                    } else {
-                        Color.clear.frame(maxWidth: .infinity)
-                    }
-                }
-            }
-            if faces.count > Self.limit {
-                Button {
-                    Haptics.selection()
-                    toggle()
-                } label: {
-                    Text(expanded ? String(localized: "Show Less") : String(localized: "\(faces.count - Self.limit) More"))
-                        .font(.footnote)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+        return VStack(spacing: 6) {
+            ForEach(rowStarts, id: \.self) { i in pair(shown, i) }
+            more
         }
         .padding(.horizontal, inset)
         .padding(.vertical, 2)
         .onChange(of: faces.filter(\.pinned).map(\.id)) { _, _ in
             head = []
         }
-        #if DEBUG
-        // ALMA_DEV_HERDR_CARDS_TOGGLE=1: "N More" is tapped every 2.5s, for
-        // filming what the shown cards do (they must hold still).
-        .task {
-            guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CARDS_TOGGLE"] == "1" else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2.5))
-                toggle()
-            }
-        }
-        #endif
+        .modifier(DevToggle(toggle: toggle))
     }
 
-    /// Opens or closes the grid in one step. The grid sits in the list's
-    /// header, and a header the list resizes under an animation is drawn
-    /// twice, cross-faded, with the copy that grows starting half the
-    /// growth lower: every card already showing dropped and slid back up.
-    /// So the header takes its new height at once, and only the cards that
-    /// were not there fade in.
+    /// As the list's own rows, two cards to a row and "N More" under them:
+    /// the list slides rows in and out as the grid opens and closes.
+    @ViewBuilder
+    private func rows(sidebar: Bool) -> some View {
+        let shown = shown
+        ForEach(rowStarts, id: \.self) { i in
+            pair(shown, i)
+                .padding(.horizontal, inset)
+                .modifier(CardRow(sidebar: sidebar))
+        }
+        .onChange(of: faces.filter(\.pinned).map(\.id)) { _, _ in
+            head = []
+        }
+        more
+            .modifier(CardRow(sidebar: sidebar))
+            .modifier(DevToggle(toggle: toggle))
+    }
+
+    /// Opens or closes the grid. In the list's header it is one step: a
+    /// header the list resizes under an animation is drawn twice,
+    /// cross-faded, with the copy that grows starting half the growth
+    /// lower, so every card already showing dropped and slid back up. The
+    /// header takes its new height at once, and only the cards that were
+    /// not there fade in. As rows the list animates them itself, as it
+    /// does any rows coming and going, and what is under them moves along.
     private func toggle() {
         let opening = !expanded
         if opening { head = folded.map(\.id) }
+        if case .rows = placement {
+            withAnimation(Self.fold) { expanded = opening }
+            return
+        }
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) {
@@ -217,6 +268,82 @@ struct WorkspaceCards<Menu: View>: View {
         }
     }
 
+    /// Opening and closing the grid: rows moving on screen, so strong
+    /// ease-in-out (UI motion rule), under 300ms.
+    private static var fold: Animation { .timingCurve(0.77, 0, 0.175, 1, duration: 0.28) }
+
+    private func face(_ f: WorkspaceFace, on: Bool) -> some View {
+        HStack(spacing: 9) {
+            // The letter's tile swaps with the card: --card on the
+            // pill, --pill on the chosen card.
+            if let icon = f.icon {
+                // The project's own logo goes without the tile.
+                Image(uiImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 24, height: 24)
+                    .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(on ? Ink.rest : Ink.lifted)
+                    .frame(width: 24, height: 24)
+                    .overlay {
+                        if f.ws == nil {
+                            Image(systemName: "square.stack").font(.system(size: 11, weight: .medium))
+                        } else {
+                            Text(f.mono).font(.system(size: 12, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(on ? Theme.Text.primary : Theme.Palette.control)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(f.label)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(on ? Theme.Text.primary : Theme.Text.primary.opacity(0.8))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if f.pinned {
+                        Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Theme.Text.tertiary)
+                    }
+                    if f.muted {
+                        Image(systemName: "bell.slash").font(.system(size: 9)).foregroundStyle(Theme.Text.tertiary)
+                    }
+                }
+                HStack(spacing: 4) {
+                    Text(f.machine.map { "\($0) · \(f.tabsText)" } ?? f.tabsText)
+                        .truncationMode(.tail)
+                    if f.working > 0 {
+                        AgentWorkingIndicator(size: 10)
+                        Text("\(f.working)").monospacedDigit()
+                    }
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.Text.tertiary)
+                .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 9)
+        .padding(.trailing, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Ink.lifted : Ink.rest))
+        .overlay {
+            if on {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.Palette.border, lineWidth: Ink.hairline)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if f.waiting {
+                Circle().fill(Ink.waiting).frame(width: 5, height: 5).padding(9)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .animation(.easeOut(duration: 0.18), value: on)
+    }
+
     private func tile(_ f: WorkspaceFace, fresh: Bool) -> some View {
         let on = selected == f.id
         let hidden = fresh && !revealed
@@ -224,81 +351,82 @@ struct WorkspaceCards<Menu: View>: View {
             Haptics.selection()
             withAnimation(Motion.snappy) { selected = f.id }
         } label: {
-            HStack(spacing: 9) {
-                // The letter's tile swaps with the card: --card on the
-                // pill, --pill on the chosen card.
-                if let icon = f.icon {
-                    // The project's own logo goes without the tile.
-                    Image(uiImage: icon)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: 24, height: 24)
-                        .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
-                } else {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(on ? Ink.rest : Ink.lifted)
-                        .frame(width: 24, height: 24)
-                        .overlay {
-                            if f.ws == nil {
-                                Image(systemName: "square.stack").font(.system(size: 11, weight: .medium))
-                            } else {
-                                Text(f.mono).font(.system(size: 12, weight: .semibold))
-                            }
-                        }
-                        .foregroundStyle(on ? Theme.Text.primary : Theme.Palette.control)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 4) {
-                        Text(f.label)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(on ? Theme.Text.primary : Theme.Text.primary.opacity(0.8))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        if f.pinned {
-                            Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Theme.Text.tertiary)
-                        }
-                        if f.muted {
-                            Image(systemName: "bell.slash").font(.system(size: 9)).foregroundStyle(Theme.Text.tertiary)
-                        }
-                    }
-                    HStack(spacing: 4) {
-                        Text(f.machine.map { "\($0) · \(f.tabsText)" } ?? f.tabsText)
-                            .truncationMode(.tail)
-                        if f.working > 0 {
-                            AgentWorkingIndicator(size: 10)
-                            Text("\(f.working)").monospacedDigit()
-                        }
-                    }
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.Text.tertiary)
-                    .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, 9)
-            .padding(.trailing, 10)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Ink.lifted : Ink.rest))
-            .overlay {
-                if on {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.Palette.border, lineWidth: Ink.hairline)
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if f.waiting {
-                    Circle().fill(Ink.waiting).frame(width: 5, height: 5).padding(9)
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .animation(.easeOut(duration: 0.18), value: on)
+            face(f, on: on)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tileWidth = $0 }
         }
         .buttonStyle(PressableStyle(scale: 0.97, dim: 1))
-        .contextMenu { if let ws = f.ws { menu(ws) } }
+        .modifier(TileMenu(ws: f.ws, menu: menu) {
+            // Cards placed as List rows would lift their whole row, both
+            // cards, as the menu's preview; the card alone is lifted instead.
+            face(f, on: on).frame(width: tileWidth > 0 ? tileWidth : nil)
+        })
         .accessibilityAddTraits(on ? .isSelected : [])
         .opacity(hidden ? 0 : 1)
         .scaleEffect(hidden && !reduceMotion ? 0.96 : 1)
+    }
+}
+
+/// A workspace card's long-press menu, with the card itself as the preview.
+/// The All card has no menu.
+private struct TileMenu<Menu: View, Preview: View>: ViewModifier {
+    let ws: HerdrWorkspace?
+    let menu: (HerdrWorkspace) -> Menu
+    @ViewBuilder let preview: () -> Preview
+
+    func body(content: Content) -> some View {
+        if let ws {
+            content.contextMenu { menu(ws) } preview: { preview() }
+        } else {
+            content
+        }
+    }
+}
+
+/// A row of cards in the agents list: no fill, no separator, 6pt between
+/// rows, and the side margins the header had (none in a sidebar; the
+/// list's own on a phone).
+private struct CardRow: ViewModifier {
+    let sidebar: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .modifier(Insets(sidebar: sidebar))
+    }
+
+    private struct Insets: ViewModifier {
+        let sidebar: Bool
+
+        func body(content: Content) -> some View {
+            if sidebar {
+                content.listRowInsets(EdgeInsets(top: 3, leading: 0, bottom: 3, trailing: 0))
+            } else if #available(iOS 26.0, *) {
+                content.listRowInsets(.vertical, 3)
+            } else {
+                content
+            }
+        }
+    }
+}
+
+/// ALMA_DEV_HERDR_CARDS_TOGGLE=1 (DEBUG): "N More" is tapped every 2.5s,
+/// for filming what the shown cards do.
+private struct DevToggle: ViewModifier {
+    let toggle: () -> Void
+
+    func body(content: Content) -> some View {
+        #if DEBUG
+        content.task {
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CARDS_TOGGLE"] == "1" else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2.5))
+                toggle()
+            }
+        }
+        #else
+        content
+        #endif
     }
 }
 

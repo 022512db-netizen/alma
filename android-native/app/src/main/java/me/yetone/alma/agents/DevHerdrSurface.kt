@@ -311,16 +311,24 @@ internal object DevHerdrFixture {
     }
 
     /** The computer on screen. */
-    fun here(): HerdrSnapshot = snapshot(
-        listOf("w1" to "alma", "w2" to "magpie"),
-        listOf(
-            Chat("w1", "claude", "blocked", "Ship the multi-computer list", "approve"),
-            Chat("w1", "codex", "working", "Port the fleet to Android"),
-            Chat("w2", "claude", "done", "Relay reconnect metrics"),
-            Chat("w2", "claude", "idle", "Tidy the settings page", asleep = true),
-        ) + (if (DevFlags.env("ALMA_DEV_HERDR_AGYCRON") == "1") listOf(Chat("w1", "agy", "idle", "Daily commit digest")) else emptyList()),
-        minutesFrom = 0, session = "here",
-    )
+    fun here(): HerdrSnapshot {
+        // ALMA_DEV_HERDR_SPACES=1: a computer with many workspaces, for the
+        // workspace styles (chips, cards, deck), as on iOS.
+        val many = if (DevFlags.env("ALMA_DEV_HERDR_SPACES") == "1")
+            listOf("nextai-translator", "x-rewind", "x-hands", "naive-ai", "glean", "airpods", "cumora").mapIndexed { i, n -> "w${i + 3}" to n }
+        else emptyList()
+        return snapshot(
+            listOf("w1" to "alma", "w2" to "magpie") + many,
+            listOf(
+                Chat("w1", "claude", "blocked", "Ship the multi-computer list", "approve"),
+                Chat("w1", "codex", "working", "Port the fleet to Android"),
+                Chat("w2", "claude", "done", "Relay reconnect metrics"),
+                Chat("w2", "claude", "idle", "Tidy the settings page", asleep = true),
+            ) + (if (DevFlags.env("ALMA_DEV_HERDR_AGYCRON") == "1") listOf(Chat("w1", "agy", "idle", "Daily commit digest")) else emptyList()) +
+                many.map { (id, n) -> Chat(id, "claude", "idle", "Look around $n") },
+            minutesFrom = 0, session = "here",
+        )
+    }
 
     /** Another paired computer: herdr's own ids, the same as the first's. */
     fun peer(i: Int): HerdrSnapshot = when (i % 2) {
