@@ -70,6 +70,13 @@ func TestCvInlineVideo(t *testing.T) {
 	if !strings.Contains(cvVidDoc("x.mp4"), "controls") {
 		t.Error("the player has no controls")
 	}
+	// The first frame shows before play, with a play button over it (Discord: NIZIX).
+	if d := cvVidDoc("http://h/x.mp4"); !strings.Contains(d, `x.mp4#t=0.001`) || !strings.Contains(d, `id="p"`) {
+		t.Error("the player shows no first frame or play button before it plays")
+	}
+	if cvVidFrameSrc("http://h/x.mp4#t=5") != "http://h/x.mp4#t=5" || cvVidFrameSrc("data:video/mp4;base64,AA") != "data:video/mp4;base64,AA" {
+		t.Error("a source with its own fragment, or a data URL, was changed")
+	}
 
 	ps := a.apS()
 	w := &apWeb{a: a, done: make(chan struct{})}
