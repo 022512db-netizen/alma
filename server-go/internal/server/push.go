@@ -22,6 +22,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mobilepush"
 	"github.com/yetone/alma/server-go/internal/mobilerelay"
+	"github.com/yetone/alma/server-go/internal/nooutput"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -207,6 +208,29 @@ func replyText(ctx context.Context, db *sql.DB, messageID string) (string, error
 	return jsonx.TrimJS(strings.Join(texts, "\n")), nil
 }
 
+// silentReply reports whether the stored reply is nooutput.IsSilentReply.
+func silentReply(ctx context.Context, db *sql.DB, messageID string) (bool, error) {
+	var msg, meta sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT message, metadata FROM chat_messages WHERE id = ?`, messageID).Scan(&msg, &meta)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !msg.Valid {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	m, err := jsonx.Parse([]byte(msg.String))
+	if err != nil {
+		return false, errReplyNotifyNode // drizzle throws on a column that is not JSON
+	}
+	var md any
+	if meta.Valid && meta.String != "" {
+		if md, err = jsonx.Parse([]byte(meta.String)); err != nil {
+			md = nil
+		}
+	}
+	return nooutput.IsSilentReply(m, md), nil
+}
+
 // isLeadChildThread reports whether threadID is a Lead child Alma session
 // (via live leads.json or persisted chat_threads.metadata.leadParentId).
 func (s *Server) isLeadChildThread(ctx context.Context, db *sql.DB, threadID string) bool {
@@ -257,6 +281,11 @@ func (s *Server) replyNotifyGo(ctx context.Context, db *sql.DB, threadID, messag
 	// A Lead child's finished reply is muted by Settings → Notifications
 	// (ui.muteLeadChildNotifications, on by default): s.Push.Mute,
 	// leadChildPushMuted.
+	// A reply that says only "(no output)": every client hides it
+	// (isSilentReply), so it notifies nobody either.
+	if silent, err := silentReply(ctx, db, messageID); err != nil || silent {
+		return err
+	}
 	preview := collapseJS(overview)
 	if preview != "" {
 		preview = previewClamp(preview)

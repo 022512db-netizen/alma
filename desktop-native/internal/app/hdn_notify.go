@@ -92,6 +92,9 @@ func hdnOptions(n qwNtNotification, spec hdnSpec, goos string) mygo.Notification
 // hdnSystem hands n to the system when notifications go there, reporting
 // whether it did. Its handlers run on the UI thread, as the card's do.
 func (a *App) hdnSystem(n qwNtNotification, spec hdnSpec) bool {
+	if ntSaysNothing(n) {
+		return true // nothing to say: swallowed, no card either
+	}
 	if n.cardOnly {
 		return false
 	}

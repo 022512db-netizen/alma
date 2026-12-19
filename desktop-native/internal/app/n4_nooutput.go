@@ -183,3 +183,11 @@ func n4Truthy(raw json.RawMessage) bool {
 	}
 	return true
 }
+
+// ntSaysNothing: a notification whose text is the "(no output)" sentinel
+// and nothing else. The list hides such a reply (n4IsSilentReply), so no
+// notification raises it either: not the card, not the system's (a herdr
+// · <space> run's "(no output)" popped up as a macOS notification).
+func ntSaysNothing(n qwNtNotification) bool {
+	return n4IsWholeNoOutputSentinel(n.Message)
+}

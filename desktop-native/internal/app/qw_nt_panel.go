@@ -190,7 +190,7 @@ func (a *App) qwNtClaim() bool {
 
 // qwNtNotify is NotificationsManager.notify. Runs on the UI thread.
 func (a *App) qwNtNotify(n qwNtNotification) string {
-	if !a.qwNtClaim() {
+	if !a.qwNtClaim() || ntSaysNothing(n) {
 		return ""
 	}
 	if a.hdnSystem(n, hdnSpec{}) { // Linux, or macOS by choice: the system (hdn_notify.go)

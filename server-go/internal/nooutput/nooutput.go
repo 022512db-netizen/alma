@@ -35,6 +35,16 @@ func IsSentinel(text string) bool {
 	return bare.MatchString(t) || bracket.MatchString(t) || tail.MatchString(t)
 }
 
+// IsWholeSentinel is isWholeNoOutputSentinel: the sentinel and nothing
+// else, no narration before it (a real reply may end in "(no output)").
+func IsWholeSentinel(text string) bool {
+	t := jsonx.TrimJS(text)
+	if t == "" {
+		return false
+	}
+	return bare.MatchString(t) || bracket.MatchString(t)
+}
+
 // IsNotice is isNoOutputNotice: an assistant message the personal agent or
 // a routine posted (metadata.personal) whose parts are all text and say
 // nothing but the sentinel.
@@ -62,4 +72,45 @@ func IsNotice(message, metadata any) bool {
 		}
 	}
 	return IsSentinel(jsonx.TrimJS(strings.Join(texts, "\n")))
+}
+
+// IsSilentReply is isSilentReply for a finished reply: an assistant message
+// that says nothing but the sentinel — a posted notice (IsNotice), or a
+// turn the model answered with just "（无输出）". A tool call, a file, an
+// image or handed-over resources (metadata.endResources) make it a real
+// reply. The clients show it as nothing, so nobody is notified of it.
+func IsSilentReply(message, metadata any) bool {
+	m, ok := jsonx.AsObject(message)
+	if !ok || m.Val("role") != "assistant" {
+		return false
+	}
+	if IsNotice(message, metadata) {
+		return true
+	}
+	parts, _ := m.Val("parts").([]any)
+	if len(parts) == 0 {
+		return false
+	}
+	var texts []string
+	for _, p := range parts {
+		po, ok := jsonx.AsObject(p)
+		if !ok {
+			return false
+		}
+		switch po.Val("type") {
+		case "text":
+			if s, ok := po.Val("text").(string); ok {
+				texts = append(texts, s)
+			}
+		case "step-start", "reasoning":
+		default:
+			return false
+		}
+	}
+	if md, ok := jsonx.AsObject(metadata); ok {
+		if res, ok := md.Val("endResources").([]any); ok && len(res) > 0 {
+			return false
+		}
+	}
+	return IsWholeSentinel(strings.Join(texts, "\n"))
 }

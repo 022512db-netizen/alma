@@ -18,6 +18,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nooutput"
 )
 
 // Sound is MOBILE_PUSH_SOUND, Alma's chime in the iOS app bundle.
@@ -140,6 +141,11 @@ func (s *Sender) Notify(ctx context.Context, c Content) (*jsonx.Object, error) {
 		return nil, nil
 	}
 	if cut(c.Body, bodyMax) == "" {
+		return nil, nil
+	}
+	// "(no output)" says nothing: the clients hide such a reply, so no
+	// phone buzzes for it (a reply, a run's notice, an agent's alert).
+	if nooutput.IsWholeSentinel(c.Body) {
 		return nil, nil
 	}
 	if s.Mute != nil && s.Mute(ctx, c) {

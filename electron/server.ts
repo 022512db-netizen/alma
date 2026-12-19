@@ -45,6 +45,7 @@ import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNo
 import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
 import { isUserParticipation, messageOriginMetadata } from '../shared/lib/conversationTime';
 import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
+import { isSilentReply, isWholeNoOutputSentinel } from '../shared/lib/noOutputReply';
 import { normalizeReplyTo, replyOrCitesContextText, withNormalizedReplyTo } from '../shared/lib/messageReply';
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
 import { prepareVoiceAudio } from './personal/voiceAudio';
@@ -1429,6 +1430,11 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         const PREVIEW_MAX = 110;
         const clamp = (s: string) => (s.length > PREVIEW_MAX ? s.slice(0, PREVIEW_MAX).trimEnd() + '…' : s);
 
+        // A reply that says only "(no output)": every client hides it
+        // (isSilentReply), so it notifies nobody either.
+        const finalMessage = databaseService.getMessageById(messageStorageId);
+        if (finalMessage && isSilentReply(finalMessage.message, finalMessage.metadata as Record<string, unknown> | null | undefined)) return;
+
         let preview = '';
         const overviewText = overview?.replace(/\s+/g, ' ').trim();
         if (overviewText) {
@@ -1439,7 +1445,6 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
             // open with a pithy summary line, then code blocks / lists / tables
             // that read terribly packed into a 2-line preview. Take the first
             // chunk up to a blank line, collapse whitespace, clamp to ~110 chars.
-            const finalMessage = databaseService.getMessageById(messageStorageId);
             const parts = finalMessage?.message?.parts;
             const assistantText = Array.isArray(parts)
                 ? parts
@@ -1455,7 +1460,7 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
             const firstParagraph = (assistantText.split(/\n\s*\n/, 1)[0] ?? '').replace(/\s+/g, ' ').trim();
             preview = clamp(firstParagraph);
         }
-        if (!preview) return;
+        if (!preview || isWholeNoOutputSentinel(preview)) return;
         // Alma restating the reply she just sent (personal main chat): the
         // clients hide it, so nobody is buzzed for it either.
         if (getPersonalAgent()?.repeatOf(threadId, messageStorageId)) return;

@@ -22,6 +22,7 @@
 
 import { createHash } from 'crypto';
 import type { Express, Request } from 'express';
+import { isWholeNoOutputSentinel } from '../shared/lib/noOutputReply';
 import { DEFAULT_PUSH_PREFS, digestTitle, parsePushPrefs, type MobilePushPrefs } from './mobile-push-prefs';
 
 export type MobilePushEnvironment = 'production' | 'development';
@@ -459,6 +460,9 @@ export class MobilePushService {
         const devices = this.store.listMobilePushDevices();
         if (devices.length === 0) return null;
         if (!clamp(content.body, BODY_MAX)) return null;
+        // "(no output)" says nothing: the clients hide such a reply, so no
+        // phone buzzes for it (a reply, a run's notice, an agent's alert).
+        if (isWholeNoOutputSentinel(content.body)) return null;
         if (this.transport.mute?.(content)) return null;
         const urgent = isUrgentPush(content);
         const now = this.now().getTime();

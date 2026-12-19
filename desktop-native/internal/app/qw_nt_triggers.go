@@ -160,6 +160,25 @@ func qwNtClamp(s string) string {
 	return s
 }
 
+// qwNtReplyBody is a finished reply's notification text: the
+// model-authored overview (already a whole-task summary), else the reply's
+// first paragraph; "" for nothing to notify. A reply that says only
+// "(no output)" is hidden from the list (messages_row.go), so it notifies
+// nobody either.
+func qwNtReplyBody(msg *api.Message, overview string) string {
+	if msg != nil && n4IsSilentReply(msg, false) {
+		return ""
+	}
+	preview := qwNtClamp(strings.TrimSpace(qwNtSpaces.ReplaceAllString(overview, " ")))
+	if preview == "" && msg != nil {
+		preview = qwNtReplyPreview(msg.Message.Parts)
+	}
+	if n4IsWholeNoOutputSentinel(preview) {
+		return ""
+	}
+	return preview
+}
+
 // qwNtReplyNotification reads the finished reply as the server stored it,
 // then raises the toast unless the user is looking at that thread.
 func (a *App) qwNtReplyNotification(threadID, messageID, overview string) {
@@ -171,21 +190,14 @@ func (a *App) qwNtReplyNotification(threadID, messageID, overview string) {
 		if err != nil || th == nil {
 			return
 		}
-		// Model-authored overview: already a whole-task summary.
-		preview := qwNtClamp(strings.TrimSpace(qwNtSpaces.ReplaceAllString(overview, " ")))
-		if preview == "" {
-			var msg *api.Message
-			for i := range th.Messages {
-				if m := &th.Messages[i]; m.ID == messageID || m.Message.ID == messageID {
-					msg = m
-					break
-				}
+		var msg *api.Message
+		for i := range th.Messages {
+			if m := &th.Messages[i]; m.ID == messageID || m.Message.ID == messageID {
+				msg = m
+				break
 			}
-			if msg == nil {
-				return
-			}
-			preview = qwNtReplyPreview(msg.Message.Parts)
 		}
+		preview := qwNtReplyBody(msg, overview)
 		if preview == "" {
 			return
 		}

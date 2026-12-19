@@ -108,6 +108,18 @@ describe('MobilePushService.notify', () => {
         expect(sent).toHaveLength(0);
     });
 
+    it('sends nothing for a "(no output)" body: the clients hide such a reply', () => {
+        const { sent, service } = harness();
+        service.registerDevice({ token: TOKEN_A });
+        for (const body of ['(no output)', '（无输出）', '**no output**', '(no output京)']) {
+            expect(service.notify({ threadId: 't', title: 'herdr · alma', body, kind: 'reply' })).toBeNull();
+        }
+        expect(sent).toHaveLength(0);
+        // A real reply that ends in the words still reads.
+        expect(service.notify({ threadId: 't', title: 'x', body: 'Ran the linter, the second time (no output)', kind: 'reply' })).not.toBeNull();
+        expect(sent).toHaveLength(1);
+    });
+
     it('clamps long previews and collapses whitespace', () => {
         const { service } = harness();
         service.registerDevice({ token: TOKEN_A });
