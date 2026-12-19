@@ -609,6 +609,9 @@ func (a *App) srcPlainElement(uri string, l ui.Element) {
 	if !l.Clicked() {
 		return
 	}
+	if a.sessionLinkOpen(uri) { // a conversation's link goes to it
+		return
+	}
 	if ref, ok := srcParseRef(uri); ok {
 		a.artMentionOpenEphemeral(&artMentionToken{URI: uri, Kind: ref.kind})
 		return
@@ -641,6 +644,12 @@ func (a *App) srcChipElement(key, uri, label string, l ui.Element) {
 	}
 	if l.Clicked() {
 		rc.open = false
+		// A conversation's chip goes to the conversation in one click, as
+		// a link does; its HoverCard still reads it in place (Discord:
+		// jujuxia). Other references read in the dock's Mentions.
+		if a.sessionLinkOpen(uri) {
+			return
+		}
 		ref, _ := srcParseRef(uri)
 		kind := ref.kind
 		if kind == "" {

@@ -94,6 +94,17 @@ func TestE2ESrc(t *testing.T) {
 			sh("chip-user")
 			away()
 		}
+		// One click on a conversation's chip goes to the conversation.
+		if x, y, ok := anchor("u:", ""); ok {
+			tt.ClickAt(x, y)
+			p.until(t, "chip-click", 10*time.Second, tt, func() bool { return a.current == "src-b" })
+			a.openThread(id)
+			p.until(t, "back", 10*time.Second, tt, func() bool {
+				ts := a.states[id]
+				return a.current == id && ts != nil && ts.data != nil && len(ts.data.Messages) == 2
+			})
+			away()
+		}
 
 		s.res.open = true
 		tt.Frame()
