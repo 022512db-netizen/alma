@@ -351,6 +351,15 @@ export function readLatestTurn(
 const ASK_TITLE_CHARS = 40;
 
 /**
+ * What stands in for pasted text: the `<pasted_content id="…">` /
+ * `</pasted_content …>` tags a long task sent with `alma herdr new` arrives
+ * wrapped in, and Claude Code's `[Pasted text #1 +20 lines]`. A tag line
+ * isn't what the ask is about: a chat named after it read
+ * `<pasted content id="bb30"` on its card.
+ */
+const PASTE_PLACEHOLDER = /<\/?\\?pasted[_ -]?content\b[^>\n]*>?|\[pasted text #\d+(?: \+\d+ lines?)?\]/gi;
+
+/**
  * The user's own words as a turn's title, for when no tool model names it
  * (none set, or it failed): the ask's first line that isn't a bare slash
  * command, on one line, clipped. A tab shown as "Tab 2" says nothing about
@@ -363,6 +372,7 @@ export function askTitle(asked: string): string | null {
         .split('\n')
         .map(l =>
             l
+                .replace(PASTE_PLACEHOLDER, ' ')
                 .replace(/[*_`#>]+/g, ' ')
                 .replace(/\s+/g, ' ')
                 .trim()

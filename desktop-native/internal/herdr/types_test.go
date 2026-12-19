@@ -330,3 +330,29 @@ func TestSnoozedExcludedFromAttentionAndAlerts(t *testing.T) {
 		t.Fatalf("NeedsYouBetween should exclude snoozed p1, got %+v", got)
 	}
 }
+
+// A turn named after a paste placeholder (`alma herdr new` wraps a long task
+// in `<pasted_content id="…">`) is no title: the conversation is named by the
+// next thing down, and a snapshot drops it as it comes in.
+func TestPastePlaceholderTitlesFallThrough(t *testing.T) {
+	for _, s := range []string{`<pasted content id="bb30"`, `<pasted_content id="bb30">`, `</pasted_content id="bb30">`, `<\pasted_content id="bb30">`, "[Pasted text #2 +31 lines]", " <PASTED_CONTENT> "} {
+		if !IsPastePlaceholder(s) {
+			t.Errorf("%q is a paste placeholder", s)
+		}
+	}
+	for _, s := range []string{"房间聊天 DeepSeek reasoning_content 报错", "herdr 卡片标题显示 <pasted content> 占位符", "Fix pasted content parsing", ""} {
+		if IsPastePlaceholder(s) {
+			t.Errorf("%q is not a paste placeholder", s)
+		}
+	}
+	if got := conversationTitle("3", 3, true, "", "claude", `<pasted content id="bb30"`, "Claude"); got != "Tab 3" {
+		t.Errorf("placeholder turn: %q, want Tab 3", got)
+	}
+	if got := conversationTitle("房间聊天", 3, true, "", "", `<pasted content id="bb30"`, "Claude"); got != "房间聊天" {
+		t.Errorf("--title tab: %q", got)
+	}
+	snap := ParseSnapshot(map[string]any{"panes": []any{map[string]any{"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "w1:t1", "turn_title": `<pasted content id="bb30"`}}})
+	if len(snap.Panes) != 1 || snap.Panes[0].TurnTitle != "" {
+		t.Errorf("snapshot kept the placeholder turn: %+v", snap.Panes)
+	}
+}

@@ -5565,6 +5565,26 @@
    "name": "ask non-command slash path",
    "fn": "ask",
    "asked": "/etc/hosts配置错了"
+  },
+  {
+   "name": "ask skips pasted content tags",
+   "fn": "ask",
+   "asked": "<pasted_content id=\"bb30\">\n房间聊天 DeepSeek reasoning_content 报错\n</pasted_content id=\"bb30\">"
+  },
+  {
+   "name": "ask tag on the task's first line",
+   "fn": "ask",
+   "asked": "<pasted_content id=\"f289\">herdr 卡片标题\n细节"
+  },
+  {
+   "name": "ask only a paste placeholder",
+   "fn": "ask",
+   "asked": "[Pasted text #1 +20 lines]\n修一下登录"
+  },
+  {
+   "name": "ask nothing but tags",
+   "fn": "ask",
+   "asked": "<pasted_content id=\"e99f\">\n</pasted_content id=\"e99f\">"
   }
  ]
 }

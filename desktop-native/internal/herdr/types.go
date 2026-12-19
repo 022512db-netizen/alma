@@ -368,8 +368,8 @@ func ParseSnapshot(v any) Snapshot {
 		}
 		s.Panes = append(s.Panes, Pane{
 			ID: id, WorkspaceID: ws, TabID: tab,
-			Cwd: jstr(p, "cwd"), Agent: jstr(p, "agent"), Title: jstr(p, "terminal_title_stripped"),
-			TurnTitle: jstr(p, "turn_title"), Label: strings.TrimSpace(jstr(p, "label")), AgentStatus: ParseStatus(p["agent_status"]),
+			Cwd: jstr(p, "cwd"), Agent: jstr(p, "agent"), Title: notPastePlaceholder(jstr(p, "terminal_title_stripped")),
+			TurnTitle: notPastePlaceholder(jstr(p, "turn_title")), Label: strings.TrimSpace(jstr(p, "label")), AgentStatus: ParseStatus(p["agent_status"]),
 			SessionAgent: jstr(sess, "agent"), SessionKind: jstr(sess, "kind"), SessionID: jstr(sess, "value"),
 			Scrollback: sb, LastActive: jms(p, "last_active"), Sleeping: p["sleeping"] == true,
 			Parent:      jstr(p, "parent_pane_id"),
@@ -379,6 +379,49 @@ func ParseSnapshot(v any) Snapshot {
 		})
 	}
 	return s
+}
+
+// pastePlaceholder is a title that only stands in for pasted text: the
+// `<pasted_content id="…">` tag a long task sent with `alma herdr new` came
+// wrapped in (a server that named the turn after its first line sent it as
+// `<pasted content id="bb30"`), or Claude Code's `[Pasted text #1 +20 lines]`.
+var pastePlaceholder = regexp.MustCompile(`(?i)^(?:</?\\?pasted[_ -]?content\b[^>]*>?|\[pasted text #[0-9]+(?: \+[0-9]+ lines?)?\])$`)
+
+// IsPastePlaceholder is whether a title is nothing but a stand-in for
+// pasted text, which says nothing about the conversation.
+func IsPastePlaceholder(title string) bool {
+	return pastePlaceholder.MatchString(strings.TrimSpace(title))
+}
+
+// notPastePlaceholder is title, or "" when it is only a paste placeholder:
+// the title falls through to the next one as if it were never set.
+func notPastePlaceholder(title string) string {
+	if IsPastePlaceholder(title) {
+		return ""
+	}
+	return title
+}
+
+// HeadlineTitle is a chat card's headline: the tab's name when someone gave
+// it one (`alma herdr new --title`), else the pane's, else what the latest
+// turn was about, else the topic in the terminal title; "" when there is
+// none of these, for the caller to name the agent instead.
+func HeadlineTitle(s Snapshot, p Pane) string {
+	if t := s.FindTab(p.TabID); t != nil {
+		if l := strings.TrimSpace(t.Label); l != "" && !genericLabel.MatchString(l) && !IsPastePlaceholder(l) {
+			return l
+		}
+	}
+	if l := strings.TrimSpace(p.Label); l != "" && !IsPastePlaceholder(l) {
+		return l
+	}
+	if turn := strings.TrimSpace(p.TurnTitle); turn != "" && !IsPastePlaceholder(turn) {
+		return turn
+	}
+	if title := stripTitleLead(p.Title); title != "" && !genericTitle.MatchString(title) && !IsPastePlaceholder(title) {
+		return title
+	}
+	return ""
 }
 
 // TabDisplayName is the tab's label, else "Tab N".
@@ -787,19 +830,19 @@ func stripTitleLead(s string) string {
 
 func conversationTitle(label string, number int, hasTab bool, paneLabel, title, turn, fallback string) string {
 	label = strings.TrimSpace(label)
-	if label != "" && !genericLabel.MatchString(label) {
+	if label != "" && !genericLabel.MatchString(label) && !IsPastePlaceholder(label) {
 		return label
 	}
 	// The name someone gave the pane in herdr (X: @Orz_C).
-	if paneLabel = strings.TrimSpace(paneLabel); paneLabel != "" {
+	if paneLabel = strings.TrimSpace(paneLabel); paneLabel != "" && !IsPastePlaceholder(paneLabel) {
 		return paneLabel
 	}
 	// Claude Code leads its title with a spinner glyph.
 	title = stripTitleLead(title)
-	if title != "" && !genericTitle.MatchString(title) {
+	if title != "" && !genericTitle.MatchString(title) && !IsPastePlaceholder(title) {
 		return title
 	}
-	if turn = strings.TrimSpace(turn); turn != "" {
+	if turn = strings.TrimSpace(turn); turn != "" && !IsPastePlaceholder(turn) {
 		return turn
 	}
 	if hasTab {
@@ -823,7 +866,7 @@ func SessionTitles(s Snapshot, t Tab) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(title string) {
-		if title == "" || title == label || seen[title] || genericTitle.MatchString(title) || sessionTitleOnlyAgent.MatchString(title) {
+		if title == "" || title == label || seen[title] || IsPastePlaceholder(title) || genericTitle.MatchString(title) || sessionTitleOnlyAgent.MatchString(title) {
 			return
 		}
 		seen[title] = true

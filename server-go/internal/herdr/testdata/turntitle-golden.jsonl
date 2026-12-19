@@ -179,3 +179,7 @@
 {"name":"followup slash path glued to cjk is false","out":false}
 {"name":"ask glued pi-clipboard path","out":"这两个可以删掉"}
 {"name":"ask non-command slash path","out":"/etc/hosts配置错了"}
+{"name":"ask skips pasted content tags","out":"房间聊天 DeepSeek reasoning content 报错"}
+{"name":"ask tag on the task's first line","out":"herdr 卡片标题"}
+{"name":"ask only a paste placeholder","out":"修一下登录"}
+{"name":"ask nothing but tags","out":null}

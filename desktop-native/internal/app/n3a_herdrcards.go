@@ -289,7 +289,7 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 	if ch.workspace == "" && pane != nil && st != nil { // a report's chat: named by id, labelled from herdr
 		ch.workspace = n3aWorkspaceOf(st.Snapshot, pane.WorkspaceID).Label
 	}
-	title := n3aHerdrTitle(pane, ch.agent, status, gone)
+	title := n3aHerdrTitle(st, pane, ch.agent, status, gone)
 	kind := i18n.T("chat.herdrChat.started", "Started")
 	switch {
 	case gone:
@@ -354,22 +354,22 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 	}
 }
 
-// n3aHerdrTitle is the card's headline: the name someone gave the pane, else
-// the pane's latest turn once named,
-// else its title, else which agent it is. "… is on it" only while it is (or
-// before herdr has shown the pane): a pane with no title of its own (claude
-// through a .ps1 shim on Windows) otherwise read "Claude Code is on it" long
-// after it had finished.
-func n3aHerdrTitle(pane *herdr.Pane, agent string, status herdr.AgentStatus, gone bool) string {
+// n3aHerdrTitle is the card's headline: the name the chat's tab was given
+// (`alma herdr new --title`, as `alma herdr chats` shows it), else the
+// pane's, else the pane's latest turn once named, else its title, else which
+// agent it is (herdr.HeadlineTitle). A turn named after a paste placeholder
+// (`<pasted content id="bb30"`) is no name at all. "… is on it" only while
+// it is (or before herdr has shown the pane): a pane with no title of its
+// own (claude through a .ps1 shim on Windows) otherwise read "Claude Code is
+// on it" long after it had finished.
+func n3aHerdrTitle(st *herdr.State, pane *herdr.Pane, agent string, status herdr.AgentStatus, gone bool) string {
 	if pane != nil {
-		if pane.Label != "" {
-			return pane.Label
+		var snap herdr.Snapshot
+		if st != nil {
+			snap = st.Snapshot
 		}
-		if pane.TurnTitle != "" {
-			return pane.TurnTitle
-		}
-		if pane.Title != "" {
-			return pane.Title
+		if t := herdr.HeadlineTitle(snap, *pane); t != "" {
+			return t
 		}
 	}
 	who := agent

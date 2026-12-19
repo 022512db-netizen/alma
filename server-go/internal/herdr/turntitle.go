@@ -463,6 +463,12 @@ func ReadLatestTurnPages(t TurnTailReader, firstWant, stepWant, maxPages int) (*
 	return nil, nil
 }
 
+// pastePlaceholder is PASTE_PLACEHOLDER: what stands in for pasted text
+// (`<pasted_content id="…">` tags around a task sent with `alma herdr
+// new`, Claude Code's `[Pasted text #1 +20 lines]`). A chat named after
+// the tag line read `<pasted content id="bb30"` on its card.
+var pastePlaceholder = regexp.MustCompile(`(?i)</?\\?pasted[_ -]?content\b[^>\n]*>?|\[pasted text #[0-9]+(?: \+[0-9]+ lines?)?\]`)
+
 var (
 	askMarks     = regexp.MustCompile("[*_`#>]+")
 	bareCommand  = regexp.MustCompile(`^/[a-zA-Z0-9:_-]*$`)
@@ -484,7 +490,7 @@ func AskTitle(asked string) string {
 	}
 	line := ""
 	for _, l := range strings.Split(cleaned, "\n") {
-		l = jsonx.TrimJS(jsSpaces.ReplaceAllString(askMarks.ReplaceAllString(l, " "), " "))
+		l = jsonx.TrimJS(jsSpaces.ReplaceAllString(askMarks.ReplaceAllString(pastePlaceholder.ReplaceAllString(l, " "), " "), " "))
 		if l != "" && !bareCommand.MatchString(l) {
 			line = l
 			break
