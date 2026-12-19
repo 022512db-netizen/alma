@@ -333,7 +333,10 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 	}
 
 	u, uwhy := readUsageNums(o.TotalUsage)
-	if uwhy == "" && u.in != nil && *u.in != 0 {
+	// An ACP agent's turn usage adds up every request the turn made
+	// (acp/stream.go promptUsage): a sum, not one request that went through.
+	acp := t.p.Provider != nil && t.p.Provider.Type == "acp"
+	if uwhy == "" && u.in != nil && *u.in != 0 && !acp {
 		out, cache := 0.0, 0.0
 		if u.out != nil {
 			out = *u.out

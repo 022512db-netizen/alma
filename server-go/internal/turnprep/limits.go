@@ -27,7 +27,8 @@ func LimitKey(providerID, modelID string) string {
 }
 
 // limitsStore is initContextLimits' store: the file's entries whose
-// rejectedAt is a number, in the file's order (an unreadable file is empty).
+// rejectedAt or acceptedAt is a number, in the file's order (an unreadable
+// file is empty).
 func limitsStore(dataDir string) *jsonx.Object {
 	out := jsonx.NewObject()
 	b, err := os.ReadFile(filepath.Join(dataDir, "context-limits.json"))
@@ -40,10 +41,8 @@ func limitsStore(dataDir string) *jsonx.Object {
 		return out
 	}
 	for _, k := range o.Keys() {
-		if e, ok := jsonx.AsObject(o.Val(k)); ok {
-			if _, ok := e.Val("rejectedAt").(float64); ok {
-				out.Set(k, e)
-			}
+		if e, ok := jsonx.AsObject(o.Val(k)); ok && limitEntry(e) {
+			out.Set(k, e)
 		}
 	}
 	return out
@@ -59,7 +58,7 @@ func ApplyRejection(store *jsonx.Object, modelKey string, rejected float64, nowM
 	var accepted any
 	hasAccepted := false
 	if e, ok := jsonx.AsObject(store.Val(modelKey)); ok {
-		if r, _ := e.Val("rejectedAt").(float64); r <= rejected {
+		if r, ok := e.Val("rejectedAt").(float64); ok && r <= rejected {
 			return false
 		}
 		// existing?.acceptedAt, whatever the file held (undefined is left out).
@@ -115,15 +114,21 @@ func ExpectRejection(dataDir, modelKey string, rejected float64) (float64, bool)
 
 // ApplyAcceptance is recordAcceptance over store (in place) — G7 (d) step 4,
 // a Node-less turn's finish: false when Node's would leave the store as it
-// is (no key, a size that is not a finite number above 1000, no entry for
-// the key, or an acceptance at or above it already).
+// is (no key, a size that is not a finite number above 1000, or an
+// acceptance at or above it already). A key with no entry gets one: the
+// window a catalog does not know grows to what went through (Discord:
+// tangcuyu).
 func ApplyAcceptance(store *jsonx.Object, modelKey string, accepted float64, nowMs int64) bool {
 	if modelKey == "" || math.IsNaN(accepted) || math.IsInf(accepted, 0) || accepted <= 1000 {
 		return false
 	}
 	e, ok := jsonx.AsObject(store.Val(modelKey))
 	if !ok {
-		return false
+		entry := jsonx.NewObject()
+		entry.Set("acceptedAt", accepted)
+		entry.Set("updatedAt", float64(nowMs))
+		store.Set(modelKey, entry)
+		return true
 	}
 	// (existing.acceptedAt ?? 0) >= acceptedTokens: NaN compares false.
 	if cur := jsonx.ToNumber(e.Val("acceptedAt")); cur >= accepted {

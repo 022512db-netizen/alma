@@ -20,9 +20,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export type ObservedLimit = {
-    /** The smallest request size the provider has rejected. */
-    rejectedAt: number;
-    /** The largest request it has accepted, for context in the log. */
+    /** The smallest request size the provider has rejected (none yet: undefined). */
+    rejectedAt?: number;
+    /** The largest request it has accepted: the window is at least this big. */
     acceptedAt?: number;
     updatedAt: number;
 };
@@ -78,7 +78,7 @@ export function initContextLimits(userDataPath: string): void {
     try {
         const raw = fs.readFileSync(storePath, 'utf8');
         for (const [k, v] of Object.entries(JSON.parse(raw) as Record<string, ObservedLimit>)) {
-            if (v && typeof v.rejectedAt === 'number') store.set(k, v);
+            if (v && (typeof v.rejectedAt === 'number' || typeof v.acceptedAt === 'number')) store.set(k, v);
         }
     } catch {
         // No file yet, or unreadable — an empty store is correct either way.
@@ -198,17 +198,22 @@ export function opaqueRejectionTokens(estimatedTokens: number): number | null {
 export function recordRejection(modelKey: string, rejectedTokens: number): void {
     if (!modelKey || !Number.isFinite(rejectedTokens) || rejectedTokens <= 1000) return;
     const existing = store.get(modelKey);
-    if (existing && existing.rejectedAt <= rejectedTokens) return;
+    if (existing && typeof existing.rejectedAt === 'number' && existing.rejectedAt <= rejectedTokens) return;
     store.set(modelKey, { rejectedAt: rejectedTokens, acceptedAt: existing?.acceptedAt, updatedAt: Date.now() });
     persist();
 }
 
-/** Record a request that went through, so a bound can never fall below what works. */
+/**
+ * Record a request that went through: the window is at least that big, so a
+ * bound can never fall below what works, and a window the catalog does not
+ * know (the 128k guess) grows to what the provider has taken. Before, only
+ * a model with a rejection kept this, and a 400k context on an unknown
+ * window read 312% and compacted at 80% of 128k (Discord: tangcuyu).
+ */
 export function recordAcceptance(modelKey: string, acceptedTokens: number): void {
     if (!modelKey || !Number.isFinite(acceptedTokens) || acceptedTokens <= 1000) return;
     const existing = store.get(modelKey);
-    if (!existing) return;
-    if ((existing.acceptedAt ?? 0) >= acceptedTokens) return;
+    if ((existing?.acceptedAt ?? 0) >= acceptedTokens) return;
     store.set(modelKey, { ...existing, acceptedAt: acceptedTokens, updatedAt: Date.now() });
     persist();
 }
@@ -228,13 +233,19 @@ export function getObservedLimit(modelKey: string): ObservedLimit | undefined {
 export function effectiveContextWindow(modelKey: string, declared: number | undefined, fallback = 128_000): number {
     let window = declared && declared > 0 ? declared : fallback;
     if (window > IMPLAUSIBLE_WINDOW) window = fallback;
+    const guessed = !(declared && declared > 0 && declared <= IMPLAUSIBLE_WINDOW);
 
     const observed = store.get(modelKey);
     if (observed) {
-        const bound = Math.floor(observed.rejectedAt * REJECTION_SAFETY);
         // Never clamp below something the provider has actually accepted.
         const floor = observed.acceptedAt ?? 0;
-        window = Math.min(window, Math.max(bound, floor));
+        if (typeof observed.rejectedAt === 'number') {
+            window = Math.min(window, Math.max(Math.floor(observed.rejectedAt * REJECTION_SAFETY), floor));
+        }
+        // Nothing declares this model's window (the catalog does not know it,
+        // the user set none): what the provider took is the better guess than
+        // 128k. A declared window, the user's own above all, is never raised.
+        if (guessed) window = Math.max(window, floor);
     }
     return Math.max(8_000, window);
 }

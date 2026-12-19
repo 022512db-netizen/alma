@@ -32,7 +32,7 @@ func TestAutoCompactBytes(t *testing.T) {
 func TestEffectiveContextWindow(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "context-limits.json"),
-		[]byte(`{"m1":{"rejectedAt":100000,"updatedAt":1},"m2":{"rejectedAt":100000,"acceptedAt":90000,"updatedAt":1},"m3":{"updatedAt":1},"m4":{"rejectedAt":1000}}`), 0o644); err != nil {
+		[]byte(`{"m1":{"rejectedAt":100000,"updatedAt":1},"m2":{"rejectedAt":100000,"acceptedAt":90000,"updatedAt":1},"m3":{"updatedAt":1},"m4":{"rejectedAt":1000},"m5":{"acceptedAt":400000,"updatedAt":1}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	obs := ObservedLimits(dir)
@@ -43,6 +43,9 @@ func TestEffectiveContextWindow(t *testing.T) {
 	}{
 		{"x", 0, 128000}, {"x", 20_000_000, 128000}, {"x", 4_194_304, 4_194_304}, {"x", 200000, 200000}, {"x", 4000, 8000},
 		{"m1", 200000, 85000}, {"m2", 200000, 90000}, {"m3", 200000, 200000}, {"m4", 200000, 8000},
+		// Accepted only: a window nothing declares grows to it, a declared
+		// one stays (Discord: tangcuyu).
+		{"m5", 0, 400000}, {"m5", 200000, 200000}, {"m5", 1_000_000, 1_000_000}, {"m2", 0, 90000},
 	} {
 		if got, ok := EffectiveContextWindow(obs, c.key, c.declared); !ok || got != c.want {
 			t.Errorf("%s %v: got %v want %v", c.key, c.declared, got, c.want)

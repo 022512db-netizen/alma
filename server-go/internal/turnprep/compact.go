@@ -67,8 +67,8 @@ func AutoCompact(settings *jsonx.Object) *jsonx.Object {
 }
 
 // ObservedLimits reads <dataDir>/context-limits.json as initContextLimits
-// does (entries whose rejectedAt is a number); a missing or unreadable file
-// is an empty store.
+// does (entries whose rejectedAt or acceptedAt is a number); a missing or
+// unreadable file is an empty store.
 func ObservedLimits(dataDir string) map[string]*jsonx.Object {
 	out := map[string]*jsonx.Object{}
 	b, err := os.ReadFile(filepath.Join(dataDir, "context-limits.json"))
@@ -81,15 +81,19 @@ func ObservedLimits(dataDir string) map[string]*jsonx.Object {
 		return out
 	}
 	for _, k := range o.Keys() {
-		e, ok := jsonx.AsObject(o.Val(k))
-		if !ok {
-			continue
-		}
-		if _, ok := e.Val("rejectedAt").(float64); ok {
+		if e, ok := jsonx.AsObject(o.Val(k)); ok && limitEntry(e) {
 			out[k] = e
 		}
 	}
 	return out
+}
+
+// limitEntry: initContextLimits keeps an entry whose rejectedAt or
+// acceptedAt is a number.
+func limitEntry(e *jsonx.Object) bool {
+	_, rej := e.Val("rejectedAt").(float64)
+	_, acc := e.Val("acceptedAt").(float64)
+	return rej || acc
 }
 
 // EffectiveContextWindow is contextLimits.ts effectiveContextWindow (fallback
@@ -102,9 +106,8 @@ func EffectiveContextWindow(observed map[string]*jsonx.Object, modelKey string, 
 	if window > 16_000_000 { // contextLimits.ts IMPLAUSIBLE_WINDOW
 		window = 128_000
 	}
+	guessed := !(declared > 0 && declared <= 16_000_000)
 	if e := observed[modelKey]; e != nil {
-		rej, _ := e.Val("rejectedAt").(float64)
-		bound := math.Floor(rej * 0.85)
 		floor := 0.0
 		switch a := e.Val("acceptedAt").(type) {
 		case nil:
@@ -113,7 +116,14 @@ func EffectiveContextWindow(observed map[string]*jsonx.Object, modelKey string, 
 		default:
 			return 0, false
 		}
-		window = math.Min(window, math.Max(bound, floor))
+		if rej, ok := e.Val("rejectedAt").(float64); ok {
+			window = math.Min(window, math.Max(math.Floor(rej*0.85), floor))
+		}
+		// A window nothing declares grows to what the provider took; a
+		// declared one (the user's own above all) is never raised.
+		if guessed {
+			window = math.Max(window, floor)
+		}
 	}
 	return math.Max(8_000, window), true
 }

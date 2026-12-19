@@ -31230,7 +31230,9 @@ ${memoryList}`;
         // Record the TOTAL accepted context (provider-convention normalized), not raw
         // inputTokens — rejections are recorded as totals, and effectiveContextWindow
         // compares the two, so they must be like quantities.
-        if (totalUsage?.inputTokens) {
+        // An ACP agent's turn usage adds up every request the turn made
+        // (acp-usage.ts): a sum, not one request that went through.
+        if (totalUsage?.inputTokens && provider?.type !== 'acp') {
             recordAcceptance(
                 contextLimitKey(providerId, modelId),
                 computeTotalContextTokens(totalUsage.inputTokens, totalUsage.outputTokens ?? 0, totalUsage.inputTokenDetails?.cacheReadTokens ?? 0)

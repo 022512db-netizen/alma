@@ -116,6 +116,29 @@ describe('effectiveContextWindow', () => {
         expect(effectiveContextWindow(MODEL, 1_000_000)).toBe(280_000);
     });
 
+    it('grows a window nothing declares to what the provider took (Discord: tangcuyu)', () => {
+        // A 400k context on the 128k guess read 312% and compacted at 80% of 128k.
+        recordAcceptance(MODEL, 400_000);
+        expect(getObservedLimit(MODEL)?.rejectedAt).toBeUndefined();
+        expect(effectiveContextWindow(MODEL, undefined)).toBe(400_000);
+        expect((400_000 / effectiveContextWindow(MODEL, undefined)) * 100).toBe(100);
+        recordAcceptance(MODEL, 300_000);
+        expect(effectiveContextWindow(MODEL, undefined)).toBe(400_000);
+    });
+
+    it("never raises a declared window — the catalog's or the user's own", () => {
+        recordAcceptance(MODEL, 400_000);
+        expect(effectiveContextWindow(MODEL, 200_000)).toBe(200_000);
+        expect(effectiveContextWindow(MODEL, 1_000_000)).toBe(1_000_000);
+    });
+
+    it('a rejection after an accepted-only entry still clamps', () => {
+        recordAcceptance(MODEL, 100_000);
+        recordRejection(MODEL, 300_000);
+        expect(getObservedLimit(MODEL)).toMatchObject({ rejectedAt: 300_000, acceptedAt: 100_000 });
+        expect(effectiveContextWindow(MODEL, 1_000_000)).toBe(Math.floor(300_000 * REJECTION_SAFETY));
+    });
+
     it('leaves other models alone', () => {
         recordRejection(MODEL, 300_000);
         expect(effectiveContextWindow('anthropic:claude-opus-5', 200_000)).toBe(200_000);
