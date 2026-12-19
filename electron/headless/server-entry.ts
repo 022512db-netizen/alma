@@ -19,6 +19,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HELP_TEXT, parseArgs, runPair, runStatus, runUnpair, runUpdate, type CliOptions } from './cli';
+import { dropStrayGoGates } from './go-gates';
 import { hardExit } from './hard-exit';
 import { RELAUNCH_EXIT_CODE, setRelaunchHandler } from './self-update';
 
@@ -36,6 +37,8 @@ if (process.env.ALMA_STDIN_WATCHDOG === '1') {
     process.stdin.on('error', () => hardExit(0));
     process.stdin.resume();
 }
+
+dropStrayGoGates(process.env);
 
 declare const __ALMA_VERSION__: string | undefined;
 const version = typeof __ALMA_VERSION__ === 'string' ? __ALMA_VERSION__ : process.env.ALMA_VERSION || '0.0.0-dev';
