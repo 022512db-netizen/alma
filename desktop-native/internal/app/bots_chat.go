@@ -321,96 +321,96 @@ func (a *App) botRoomGoalBoard(c *ui.Context, p *theme.Palette, room *api.BotRoo
 	})
 }
 
-// sbBotsSection renders a compact collapsible Bots & Rooms launcher inside the
-// desktop sidebar so users can jump to any bot's 1:1 DM or collaborative Room.
+// sbBotsSection is the sidebar's Bots and Rooms where the chats start:
+// under Alma's card when the list shows her (sbBotsUnderCard), else at the
+// top of the card as before.
 func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
-	if collapsed || a.client == nil {
+	if collapsed || a.client == nil || a.sbBotsUnderCard() {
+		return
+	}
+	ui.Column(c.Key("sb-bots-top")).Shrink(0).Padding(0, 6.5, 0, 6.5).Children(func() {
+		a.sbBotsGroups(c, p)
+	})
+}
+
+// sbBotsUnderCard reports whether Bots and Rooms go under Alma's card in
+// the list (sbBotsGroups at each card), so her conversation stays on top
+// (Discord: 一个喷嚏是思念): whenever the list draws her card.
+func (a *App) sbBotsUnderCard() bool {
+	if !a.persCardShown() {
+		return false
+	}
+	switch a.sidebarMode {
+	case "project", "gtd":
+		return !a.selectMode
+	}
+	return a.threadsReady
+}
+
+// sbBotsGroups is Bots and Rooms as two groups that fold on their own, as
+// a project does, each remembering it (settings.ui.botsSidebarSections):
+// eight bots fold away and the rooms stay in view (Discord: 一个喷嚏是思念).
+// Rooms shows once there is one.
+func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
+	if a.client == nil {
 		return
 	}
 	if !a.bots.loaded && !a.bots.loading {
 		a.botsRefresh()
 	}
 	T := i18n.T
-	ui.Column(c.Key("sb-bots")).Shrink(0).Padding(0, 6.5, 4, 6.5).Gap(2).Children(func() {
-		// Section header
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(3, 6).Children(func() {
-			baseTitle := T("bots.sidebar.title", "Bots & Rooms")
-			hdr := ui.ButtonBase(c.Key("sb-bots-toggle")).AlignItems(ui.Center).Gap(4.5).Label(baseTitle)
-			if hdr.Clicked() {
-				a.bots.sidebarOpen = !a.bots.sidebarOpen
-				a.bots.sidebarTouched = true
-			}
-			hdr.Children(func() {
-				arrow := "▸"
-				if a.bots.sidebarOpen {
-					arrow = "▾"
-				}
-				ui.Text(c, arrow).FontSize(10).TextColor(p.MutedForeground).Unselectable()
-				title := baseTitle
-				if n := len(a.bots.proposals); n > 0 {
-					title = T("bots.sidebar.titleWithNew", "Bots & Rooms ({{count}} new)", "count", n)
-				}
-				ui.Text(c, title).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
-			})
-
-			manageLabel := T("bots.sidebar.manage", "Manage")
-			manage := ui.ButtonBase(c.Key("sb-bots-manage")).Padding(1.5, 5.5).Radius(radiusSm).Label(manageLabel)
-			if manage.Hovered() {
-				manage.Background(p.Accent)
-			}
-			if manage.Clicked() {
-				a.showSettings("bots", "")
-			}
-			manage.Children(func() {
-				ui.Text(c, manageLabel).FontSize(10).LineHeight(1.3).TextColor(p.MutedForeground).Unselectable()
-			})
-		})
-
-		if !a.bots.sidebarOpen {
-			return
+	ui.Column(c.Key("sb-bots")).Shrink(0).Padding(0, 0, 4, 0).Gap(2).Children(func() {
+		title := T("bots.sidebar.bots", "Bots")
+		if n := len(a.bots.proposals); n > 0 {
+			title = T("bots.sidebar.botsWithNew", "Bots ({{count}} new)", "count", n)
 		}
-
-		// Bots list (enabled bots)
-		for _, b := range a.bots.bots {
-			if !b.Enabled {
-				continue
-			}
-			bot := b
-			active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
-			row := ui.ButtonBase(c.Key("sb-bot-"+bot.ID)).FillWidth().Padding(4, 7).Gap(6).AlignItems(ui.Center).Radius(radiusMd).Label(bot.Name)
-			if active {
-				row.Background(p.Accent)
-			} else if row.Hovered() {
-				row.Background(p.Accent.Alpha(.55))
-			}
-			if row.Clicked() {
-				a.openBotDM(bot.ID)
-			}
-			row.ContextMenu(func(m *ui.Menu) {
-				if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Chosen() {
+		open := a.sbBotsHeader(c, p, "bots", title, true)
+		if open {
+			for _, b := range a.bots.bots {
+				if !b.Enabled {
+					continue
+				}
+				bot := b
+				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
+				row := ui.ButtonBase(c.Key("sb-bot-"+bot.ID)).FillWidth().Padding(4, 7).Gap(6).AlignItems(ui.Center).Radius(radiusMd).Label(bot.Name)
+				if active {
+					row.Background(p.Accent)
+				} else if row.Hovered() {
+					row.Background(p.Accent.Alpha(.55))
+				}
+				if row.Clicked() {
 					a.openBotDM(bot.ID)
 				}
-				if m.Item(T("settings.bots.editBotMenu", "Edit Bot…")).Chosen() {
-					a.botsOpenEditor(bot.ID)
-				}
-				if !bot.IsDefault {
-					m.Separator()
-					if m.Item(T("settings.bots.deleteBotMenu", "Delete Bot…")).Chosen() {
-						a.bots.del.ask(bot)
+				row.ContextMenu(func(m *ui.Menu) {
+					if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Chosen() {
+						a.openBotDM(bot.ID)
 					}
-				}
-			})
-			row.Children(func() {
-				speaking := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.generating[*bot.DmThreadID]
-				botAvatar(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 18, speaking)
-				ui.Text(c, bot.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
-				if bot.IsDefault {
-					ui.Text(c, T("bots.sidebar.main", "main")).FontSize(10).TextColor(p.MutedForeground).Shrink(0)
-				}
-			})
+					if m.Item(T("settings.bots.editBotMenu", "Edit Bot…")).Chosen() {
+						a.botsOpenEditor(bot.ID)
+					}
+					if !bot.IsDefault {
+						m.Separator()
+						if m.Item(T("settings.bots.deleteBotMenu", "Delete Bot…")).Chosen() {
+							a.bots.del.ask(bot)
+						}
+					}
+				})
+				row.Children(func() {
+					speaking := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.generating[*bot.DmThreadID]
+					botAvatar(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 18, speaking)
+					ui.Text(c, bot.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
+					if bot.IsDefault {
+						ui.Text(c, T("bots.sidebar.main", "main")).FontSize(10).TextColor(p.MutedForeground).Shrink(0)
+					}
+				})
+			}
 		}
-
-		// Rooms list
+		if len(a.bots.rooms) == 0 {
+			return
+		}
+		if !a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false) {
+			return
+		}
 		for _, r := range a.bots.rooms {
 			room := r
 			active := a.current == room.ThreadID
@@ -430,6 +430,77 @@ func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
 			})
 		}
 	})
+}
+
+// sbBotsHeader draws a group's header, Manage after Bots', and reports
+// whether the group is open; a click folds or opens it.
+func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, manage bool) bool {
+	open := a.sbBotsOpen(key)
+	ui.Row(c.Key("sb-bots-h-"+key)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(3, 6).Children(func() {
+		hdr := ui.ButtonBase(c.Key("sb-bots-toggle-" + key)).AlignItems(ui.Center).Justify(ui.Start).Gap(4.5).Grow(1).MinWidth(0).Label(title)
+		if hdr.Clicked() {
+			open = !open
+			a.sbBotsSetOpen(key, open)
+		}
+		hdr.Children(func() {
+			arrow := "▸"
+			if open {
+				arrow = "▾"
+			}
+			ui.Text(c, arrow).FontSize(10).TextColor(p.MutedForeground).Unselectable()
+			ui.Text(c, title).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Unselectable()
+		})
+		if !manage {
+			return
+		}
+		manageLabel := i18n.T("bots.sidebar.manage", "Manage")
+		m := ui.ButtonBase(c.Key("sb-bots-manage")).Padding(1.5, 5.5).Radius(radiusSm).Shrink(0).Label(manageLabel)
+		if m.Hovered() {
+			m.Background(p.Accent)
+		}
+		if m.Clicked() {
+			a.showSettings("bots", "")
+		}
+		m.Children(func() {
+			ui.Text(c, manageLabel).FontSize(10).LineHeight(1.3).TextColor(p.MutedForeground).Unselectable()
+		})
+	})
+	return open
+}
+
+// sbBotsUIKey is settings.ui's {bots, rooms} → open, this computer's.
+const sbBotsUIKey = "botsSidebarSections"
+
+// sbBotsOpen is whether the group key is open: as last left, else open
+// when it holds something of the user's (a bot of their own or a
+// proposal; any room).
+func (a *App) sbBotsOpen(key string) bool {
+	if u, _ := a.rcRoot().settingsTree["ui"].(map[string]any); u != nil {
+		if m, _ := u[sbBotsUIKey].(map[string]any); m != nil {
+			if v, ok := m[key].(bool); ok {
+				return v
+			}
+		}
+	}
+	if key == "rooms" {
+		return len(a.bots.rooms) > 0
+	}
+	return a.botsHasExtras()
+}
+
+// sbBotsSetOpen keeps group key open or folded across launches.
+func (a *App) sbBotsSetOpen(key string, open bool) {
+	r := a.rcRoot()
+	m := map[string]any{}
+	if u, _ := r.settingsTree["ui"].(map[string]any); u != nil {
+		if cur, _ := u[sbBotsUIKey].(map[string]any); cur != nil {
+			for k, v := range cur {
+				m[k] = v
+			}
+		}
+	}
+	m[key] = open
+	r.sbSaveLocalUI(map[string]any{sbBotsUIKey: m})
 }
 
 // botsOpenEditor opens Settings → Bots with botID's editor showing.

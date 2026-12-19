@@ -7990,7 +7990,10 @@
             "title": "Bots & Rooms",
             "titleWithNew": "Bots & Rooms ({{count}} new)",
             "manage": "Manage",
-            "main": "main"
+            "main": "main",
+            "bots": "Bots",
+            "botsWithNew": "Bots ({{count}} new)",
+            "rooms": "Rooms"
         },
         "room": {
             "roleLead": "Lead",

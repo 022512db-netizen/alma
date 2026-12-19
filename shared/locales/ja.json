@@ -7918,7 +7918,10 @@
             "title": "ボット＆ルーム",
             "titleWithNew": "ボット＆ルーム（新着 {{count}}）",
             "manage": "管理",
-            "main": "メイン"
+            "main": "メイン",
+            "bots": "ボット",
+            "botsWithNew": "ボット（新着 {{count}}）",
+            "rooms": "ルーム"
         },
         "room": {
             "roleLead": "リード",

@@ -451,7 +451,10 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			a.sbGtdSelectHeader(c, p)
 		})
 		if !a.selectMode && a.persCardShown() {
-			ui.Box(c).Shrink(0).Padding(6.5, 6.5, 0, 6.5).Children(func() { a.sbPersonalCard(c, p) }) // sidebar_personal.go
+			ui.Column(c).Shrink(0).Padding(6.5, 6.5, 0, 6.5).Children(func() {
+				a.sbPersonalCard(c, p) // sidebar_personal.go
+				a.sbBotsGroups(c, p)   // bots_chat.go: under her (sbBotsUnderCard)
+			})
 		}
 		menuBefore := s.menu
 		gtdBefore := s.gtdMenu

@@ -26,8 +26,6 @@ type botsState struct {
 	loadedAt time.Time
 
 	speaking          map[string]*api.BotAuthorMeta // threadId -> currently generating bot
-	sidebarOpen       bool
-	sidebarTouched    bool
 	goalCollapsed     map[string]bool
 	roomMemberAddOpen string
 
@@ -74,9 +72,6 @@ func (a *App) botsRefresh() {
 			if groupsRes != nil {
 				a.bots.groupTargets = groupsRes.Targets
 				a.bots.groupMemberships = groupsRes.Memberships
-			}
-			if !a.bots.sidebarTouched && (a.botsHasExtras()) {
-				a.bots.sidebarOpen = true
 			}
 		})
 	}()

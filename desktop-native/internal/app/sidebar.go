@@ -111,6 +111,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	case len(vis) == 0 && pers:
 		ui.Column(c).Grow(1).Padding(6.5).Children(func() {
 			a.sbPersonalCard(c, p)
+			a.sbBotsGroups(c, p)    // bots_chat.go: under her (sbBotsUnderCard)
 			a.hdsMergeSection(c, p) // hds_merge.go
 		})
 		return
@@ -174,6 +175,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		}
 		if pers {
 			a.sbPersonalCard(c, p) // sidebar_personal.go
+			a.sbBotsGroups(c, p)   // bots_chat.go: under her (sbBotsUnderCard)
 		}
 		if !a.selectMode && !collapsed {
 			a.hdsMergeSection(c, p) // herdr's agents over the threads (hds_merge.go)

@@ -1104,6 +1104,9 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 					a.sb.pers.small = len(a.sbStatusRows()) > 0
 					a.sbPersonalCard(c, p) // sidebar_personal.go
 					a.sb.pers.small = false
+					if a.sbBotsUnderCard() {
+						a.sbBotsGroups(c, p) // bots_chat.go: under her
+					}
 					a.sbStatusSection(c, p) // sb_status.go: Needs you, Running
 					a.sbPinnedSection(c, p)
 					if w3On() { // the Explorer tree's root; elsewhere Add Project ends the list

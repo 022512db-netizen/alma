@@ -7967,7 +7967,10 @@
             "title": "机器人与房间",
             "titleWithNew": "机器人与房间（{{count}} 个新提案）",
             "manage": "管理",
-            "main": "主"
+            "main": "主",
+            "bots": "机器人",
+            "botsWithNew": "机器人（{{count}} 个新提案）",
+            "rooms": "房间"
         },
         "room": {
             "roleLead": "主导",
