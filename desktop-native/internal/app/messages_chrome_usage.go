@@ -628,4 +628,64 @@ func (a *App) msgContextBody(c *ui.Context, p *theme.Palette, m *api.Message) {
 			})
 		})
 	}
+	if rows := msgAutoSelectionRows(m); len(rows) > 0 {
+		section(i18n.T("chat.autoSelection.title", "Auto selection"), func() {
+			ui.Column(c).Margin(6.5, 0, 0, 0).Gap(3.25).Children(func() {
+				for _, r := range rows {
+					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(9.75).Children(func() {
+						ui.Text(c, r.label).FontSize(textXs).LineHeight(1.5).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
+						ui.Text(c, r.value).FontSize(textXs).LineHeight(1.5).FontFeatures("tnum").TextColor(p.Foreground.Alpha(.75)).MaxLines(1).Shrink(1)
+					})
+				}
+			})
+		})
+	}
+}
+
+// msgAutoPick is one section of metadata.autoSelection: how the turn's
+// tool or skill pick went (electron/auto-selection-stats.ts).
+type msgAutoPick struct {
+	Model   string  `json:"model"`
+	Ms      float64 `json:"ms"`
+	WaitMs  float64 `json:"waitMs"`
+	Outcome string  `json:"outcome"`
+}
+
+// msgAutoSelectionRows is the Context popover's Auto selection section: per
+// pick the model that picked and how long the reply waited, or that it went
+// on without the pick (Discord: jujuxia).
+func msgAutoSelectionRows(m *api.Message) []msgDetailRow {
+	var v struct {
+		Tools  *msgAutoPick `json:"tools"`
+		Skills *msgAutoPick `json:"skills"`
+	}
+	msgMeta(m, "autoSelection", &v)
+	secs := func(ms float64) string {
+		s := strconv.FormatFloat(ms/1000, 'f', 1, 64)
+		return strings.TrimSuffix(s, ".0")
+	}
+	var out []msgDetailRow
+	add := func(label string, pk *msgAutoPick) {
+		if pk == nil {
+			return
+		}
+		var how string
+		switch pk.Outcome {
+		case "timeout":
+			how = i18n.T("chat.autoSelection.timedOut", "No answer in {{s}}s", "s", secs(max(pk.WaitMs, pk.Ms)))
+		case "failed":
+			how = i18n.T("chat.autoSelection.failed", "Failed")
+		default:
+			how = i18n.T("chat.autoSelection.seconds", "{{s}}s", "s", secs(pk.Ms))
+		}
+		if _, id, ok := strings.Cut(pk.Model, ":"); ok && id != "" {
+			how = id + " · " + how
+		} else if pk.Model != "" {
+			how = pk.Model + " · " + how
+		}
+		out = append(out, msgDetailRow{label: label, value: how})
+	}
+	add(i18n.T("chat.autoSelection.tools", "Tools"), v.Tools)
+	add(i18n.T("chat.autoSelection.skills", "Skills"), v.Skills)
+	return out
 }

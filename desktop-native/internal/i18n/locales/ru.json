@@ -885,6 +885,14 @@
             "refresh": "Обновить MCP-серверы",
             "error": "Ошибка"
         },
+        "autoSelection": {
+            "title": "Автовыбор",
+            "tools": "Инструменты",
+            "skills": "Навыки",
+            "seconds": "{{s}} с",
+            "timedOut": "Нет ответа за {{s}} с",
+            "failed": "Ошибка"
+        },
         "memory": {
             "retrieving": "Поиск в памяти…",
             "retrievedCount": "Воспоминаний: {{count}}",

@@ -838,6 +838,14 @@
             "refresh": "MCPサーバーを更新",
             "error": "エラー"
         },
+        "autoSelection": {
+            "title": "自動選択",
+            "tools": "ツール",
+            "skills": "スキル",
+            "seconds": "{{s}} 秒",
+            "timedOut": "{{s}} 秒以内に応答なし",
+            "failed": "失敗"
+        },
         "memory": {
             "retrieving": "メモリを取得中...",
             "retrievedCount": "{{count}} 件のメモリ",

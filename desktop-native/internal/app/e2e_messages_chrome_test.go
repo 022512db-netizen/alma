@@ -20,7 +20,8 @@ const msgChromeSeed = `{"id": "msg-c-{S}", "title": "Chrome", "model": "fake:fak
 	`"_metadata": {"model": "fake:fake-1", "usage": {"inputTokens": 12345, "outputTokens": 678, "cachedInputTokens": 9000, "cacheWriteInputTokens": 100, "totalTokens": 13023, "timeToFirstTokenMs": 850, "tokensPerSecond": 42.5}, ` +
 	`"usedMemories": [{"id": "m1", "content": "The user likes short, concrete answers."}, {"id": "m2", "content": "Prefers examples in English."}], ` +
 	`"createdMemories": [{"id": "m3", "content": "Asked for a pangram on 30 Oct."}], "deletedMemories": [{"id": "m4", "content": "Old note about long answers."}], ` +
-	`"autoSelectedTools": ["Bash", "Read"], "autoSelectedSkillNames": ["web-search"]}, "_createdAt": "2026-10-30T11:00:02.000Z"}]}`
+	`"autoSelectedTools": ["Bash", "Read"], "autoSelectedSkillNames": ["web-search"], ` +
+	`"autoSelection": {"tools": {"model": "fake:fake-mini", "ms": 840, "waitMs": 2000, "outcome": "picked"}, "skills": {"model": "fake:fake-mini", "ms": 2003, "waitMs": 2000, "outcome": "timeout"}}}, "_createdAt": "2026-10-30T11:00:02.000Z"}]}`
 
 // TestE2EMsgChrome shoots the memory popover, the Usage and Context
 // popovers off the more menu, the selection toolbar, its translating pill,
@@ -123,6 +124,9 @@ func TestE2EMsgChrome(t *testing.T) {
 			}
 			tt.Move(r.X+r.W/2, r.Y+r.H/2)
 			tt.Advance(400 * time.Millisecond)
+			if row == "Context" && (!tt.HasText("fake-mini · 0.8s") || !tt.HasText("fake-mini · No answer in 2s")) {
+				t.Errorf("%s: no auto selection rows in the Context popover (texts %q)", scheme, tt.Texts())
+			}
 			sh("chrome-" + strings.ToLower(row))
 			a.msgMenu = ""
 			rest()

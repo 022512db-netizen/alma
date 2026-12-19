@@ -883,6 +883,14 @@
             "refresh": "Refresh MCP Servers",
             "error": "Error"
         },
+        "autoSelection": {
+            "title": "Auto selection",
+            "tools": "Tools",
+            "skills": "Skills",
+            "seconds": "{{s}}s",
+            "timedOut": "No answer in {{s}}s",
+            "failed": "Failed"
+        },
         "memory": {
             "retrieving": "Retrieving memories...",
             "retrievedCount": "{{count}} memories",

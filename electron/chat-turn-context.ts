@@ -29,6 +29,7 @@
  * every writer and reader keeps seeing one binding exactly as the closures did.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- tool sets and provider options are `any`-typed in server.ts */
+import type { AutoSelectionStats } from './auto-selection-stats';
 import type { LanguageModel, LanguageModelUsage, ModelMessage, SystemModelMessage, UIMessage } from 'ai';
 import type { WebSocket } from 'ws';
 import type { resolveAutoCompactSettings } from '../shared/lib/autoCompactDefaults';
@@ -195,6 +196,8 @@ export interface TurnContext {
     retryStatusShown?: boolean;
     /** G7c: why `messages` is no longer what a database read builds (a retry's fold, a token-limit compaction). */
     goPrepareEdited?: string;
+    /** How this attempt's tool and skill picks went (metadata.autoSelection, auto-selection-stats.ts). */
+    autoSelection?: AutoSelectionStats;
 }
 
 /**

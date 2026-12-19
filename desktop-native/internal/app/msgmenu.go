@@ -210,6 +210,7 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 
 	usedMem, tools, skills := metaList(m, "usedMemories"), metaList(m, "autoSelectedTools"), metaList(m, "autoSelectedSkills")
 	counts := a1CountLabels(usedMem, tools, skills) // a1_main.go
+	picks := len(msgAutoSelectionRows(m)) > 0       // how the tool / skill picks went
 	hasUsage := len(msgUsageRows(m)) > 0            // w4: no item without usage rows
 	turnEnd := metaString(m, "turnEndReason")
 	green := ui.Hex("#709476")
@@ -271,8 +272,8 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 		panel.BackdropBlur(24) // supports-[backdrop-filter]:backdrop-blur-xl
 		panel.Children(func() {
 			muted := p.MutedForeground
-			if len(counts) > 0 || hasUsage || turnEnd != "" {
-				if len(counts) > 0 {
+			if len(counts) > 0 || picks || hasUsage || turnEnd != "" {
+				if len(counts) > 0 || picks {
 					ctx := a.msgMenuItem(c, p, "context", icContextInject, i18n.T("chat.messageMenu.context", "Context"), muted, hover, true, func() {
 						ui.Text(c, strings.Join(counts, " · ")).FontSize(10).LineHeight(msgMenuRow / 10).
 							FontFeatures("tnum").TextColor(muted.Alpha(.7))

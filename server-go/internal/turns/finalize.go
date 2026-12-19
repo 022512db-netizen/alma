@@ -710,7 +710,7 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 			{"peakTokensPerSecond", peakTps},
 		})
 	}
-	for _, k := range []string{"autoSelectedTools", "autoSelectedSkills", "autoSelectedSkillNames", "usedMemories"} {
+	for _, k := range []string{"autoSelectedTools", "autoSelectedSkills", "autoSelectedSkillNames", "usedMemories", "autoSelection"} {
 		if v, ok := selections.Get(k); ok {
 			post.Set(k, v)
 		}

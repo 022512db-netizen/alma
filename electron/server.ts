@@ -591,6 +591,7 @@ import { shouldAttemptSteerFold } from './generation-routing';
 import { SendDedupe, SEND_DEDUPE_TTL_MS, sendOptimisticId } from './send-dedupe';
 import { picksNewAutoSelection } from './autoSelectionOrder';
 import { ANALYSIS_HEAD_START_MS, analysisWaitMs, capAnalysis, headStartMs, MEMORY_REWRITE_BUDGET_MS } from './pre-turn-analysis';
+import { autoSelectionTimer, skillPickFailed } from './auto-selection-stats';
 import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
@@ -29081,8 +29082,14 @@ ${memoryList}`;
                 preResolvedMemoryToolModel
             );
 
-        const runSkillAnalysis = async (live: () => boolean = () => true) =>
-            analyzeSkillsForMessage(
+        // The model the skill pick asked (the Context popover's autoSelection).
+        let skillPickModel: string | undefined = preResolvedToolModel;
+        const runSkillAnalysis = async (live: () => boolean = () => true) => {
+            skillPickModel =
+                (await getSkillToolModel()
+                    .then(r => (r.isAutoDetected ? undefined : r.model) ?? undefined)
+                    .catch(() => undefined)) ?? preResolvedToolModel;
+            return analyzeSkillsForMessage(
                 userTextForAnalysis,
                 skillsForAnalysis,
                 (progress: SkillAnalysisProgress) => {
@@ -29095,10 +29102,9 @@ ${memoryList}`;
                     });
                 },
                 contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined,
-                (await getSkillToolModel()
-                    .then(r => (r.isAutoDetected ? undefined : r.model) ?? undefined)
-                    .catch(() => undefined)) ?? preResolvedToolModel
+                skillPickModel
             );
+        };
 
         // Wait for the three analyses in parallel. Each one is a side request
         // (tool model, embedding provider) that the turn does not need to
@@ -29109,11 +29115,13 @@ ${memoryList}`;
         // reply used to start behind the tool model (X: @Xezn_w). See
         // pre-turn-analysis.ts.
         const noMemories = { context: '', usedMemories: [] as Array<{ id: string; content: string }> };
+        const pickTimer = autoSelectionTimer();
         const toolsWaitMs = analysisWaitMs('tools', { headStartMs: pickHeadStartMs });
         const skillsWaitMs = analysisWaitMs('skills', { hideOtherSkills, headStartMs: pickHeadStartMs });
         const memoryWaitMs = analysisWaitMs('memory');
         const toolAnalysisTimedOut = () => {
             console.warn(`[ParallelAnalysis] Tool analysis not back after ${toolsWaitMs}ms, replying without it`);
+            pickTimer.timedOut('tools');
             this.broadcastThreadSync('tool_analysis_progress', { threadId, stage: 'ready', message: 'Tool analysis timed out', selectedTools: [] });
             return null;
         };
@@ -29129,6 +29137,7 @@ ${memoryList}`;
         };
         const skillAnalysisTimedOut = () => {
             console.warn(`[ParallelAnalysis] Skill analysis not back after ${skillsWaitMs}ms, replying without it`);
+            pickTimer.timedOut('skills');
             this.broadcastThreadSync('skill_analysis_progress', {
                 threadId,
                 stage: 'ready',
@@ -29140,6 +29149,7 @@ ${memoryList}`;
         const cappedToolAnalysis = () =>
             capAnalysis<ToolAnalysisResult | null>(runToolAnalysis, toolsWaitMs, toolAnalysisTimedOut, error => {
                 console.error('Auto tool selection failed:', error);
+                pickTimer.failed('tools');
                 return null;
             });
         const cappedMemoryRetrieval = () =>
@@ -29150,6 +29160,7 @@ ${memoryList}`;
         const cappedSkillAnalysis = () =>
             capAnalysis<SkillAnalysisResult | null>(runSkillAnalysis, skillsWaitMs, skillAnalysisTimedOut, error => {
                 console.error('Auto skill selection failed:', error);
+                pickTimer.failed('skills');
                 return null;
             });
 
@@ -29196,7 +29207,10 @@ ${memoryList}`;
                 if (!answer) return lost();
                 const sec = answer[key];
                 if (sec && 'result' in sec) return sec.result as T;
-                if (sec?.timeout === true) return timedOut;
+                if (sec?.timeout === true) {
+                    if (key !== 'memory') pickTimer.timedOut(key);
+                    return timedOut;
+                }
                 if (sec?.fallback) console.warn(`[GoTurnAnalyses] ${key} fallback:`, sec.fallback);
                 return capped();
             });
@@ -29204,15 +29218,27 @@ ${memoryList}`;
 
         const [rawToolAnalysisResult, memoryResult, skillAnalysisResult] = await Promise.all([
             analyzesTools
-                ? (viaGo<ToolAnalysisResult | null>('tools', cappedToolAnalysis, null, toolAnalysisTimedOut) ?? cappedToolAnalysis())
+                ? pickTimer.track(
+                      'tools',
+                      () => preResolvedToolModel,
+                      toolsWaitMs,
+                      viaGo<ToolAnalysisResult | null>('tools', cappedToolAnalysis, null, toolAnalysisTimedOut) ?? cappedToolAnalysis()
+                  )
                 : Promise.resolve(null),
             userTextForAnalysis.trim()
                 ? (viaGo('memory', cappedMemoryRetrieval, noMemories, memoryRetrievalTimedOut) ?? cappedMemoryRetrieval())
                 : Promise.resolve({ context: '', usedMemories: [] as Array<{ id: string; content: string }> }),
             analyzesSkills
-                ? (viaGo<SkillAnalysisResult | null>('skills', cappedSkillAnalysis, null, skillAnalysisTimedOut) ?? cappedSkillAnalysis())
+                ? pickTimer.track(
+                      'skills',
+                      () => skillPickModel,
+                      skillsWaitMs,
+                      viaGo<SkillAnalysisResult | null>('skills', cappedSkillAnalysis, null, skillAnalysisTimedOut) ?? cappedSkillAnalysis(),
+                      skillPickFailed
+                  )
                 : Promise.resolve(null),
         ]);
+        turn.autoSelection = pickTimer.stats();
         if (goAnalyses) console.log(`[GoTurnAnalyses] thread ${threadId}: analyses asked of Go (${(['tools', 'memory', 'skills'] as const).filter(k => goSections[k]).join(', ')})`);
 
         // A tool analysis that never got an answer leaves the turn the everyday tools, not none.
@@ -30965,6 +30991,8 @@ ${memoryList}`;
         if (usedMemories.length > 0) {
             selections.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
         }
+        // How the tool and skill picks went: model, wait, timed out (auto-selection-stats.ts).
+        if (turn.autoSelection) selections.autoSelection = turn.autoSelection;
         return selections;
     }
 
