@@ -196,3 +196,13 @@ func TestG245ParkPollNotUse(t *testing.T) {
 		t.Error("BOARDS kill switch should count swarm/board polls as use")
 	}
 }
+
+// TestG245ParkWindowCap: a Node woken now and then waits 5, 10, then at
+// most 20 min before a park (Discord: royce: 200–495 MB held for an hour).
+func TestG245ParkWindowCap(t *testing.T) {
+	for parks, want := range []time.Duration{5 * time.Minute, 10 * time.Minute, 20 * time.Minute, 20 * time.Minute, 20 * time.Minute} {
+		if got := parkWindowAfter(parks); got != want {
+			t.Fatalf("after %d parks: %s, want %s", parks, got, want)
+		}
+	}
+}

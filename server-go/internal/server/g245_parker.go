@@ -15,8 +15,9 @@ package server
 //     are not dormant, services in the settings, the team, a recorder in
 //     Node, self-update, loops or sends or cron Node holds, herdr Core...).
 //
-// The first park waits parkIdleAfter (10 min) of no use, each later one
-// twice the one before, up to 80 min.
+// The first park waits parkIdleAfter (5 min) of no use, each later one
+// twice the one before, up to 20 min. It was 10 min up to 80: a Node
+// woken once stayed 200–495 MB for most of an hour (Discord: royce).
 //
 // Use is a forwarded request or a bridge call (proxyDemand, bridgeDemand)
 // and every need (wake reasons). The native app's power feed (a POST every
@@ -42,13 +43,21 @@ import (
 )
 
 // parkIdleAfter is how long Node goes unused before its first park; each
-// park doubles the wait for the next, up to eight times (parkWindow), so a
+// park doubles the wait for the next, up to four times (parkWindow), so a
 // need that comes back now and then does not start Node over and over.
-var parkIdleAfter = 10 * time.Minute
+var parkIdleAfter = 5 * time.Minute
+
+// parkMaxDoublings caps the doubling: 5, 10, then 20 min.
+const parkMaxDoublings = 2
 
 // parkWindow is how long Node goes unused before this park.
 func (s *Server) parkWindow() time.Duration {
-	return parkIdleAfter << min(s.Child.Parks(), 3)
+	return parkWindowAfter(s.Child.Parks())
+}
+
+// parkWindowAfter is the wait before the park that follows parks parks.
+func parkWindowAfter(parks int) time.Duration {
+	return parkIdleAfter << min(max(parks, 0), parkMaxDoublings)
 }
 
 // parkEvery is how often the parker looks.
