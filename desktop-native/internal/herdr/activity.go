@@ -425,8 +425,7 @@ func IsUnread(a *ActivityState, p Pane) bool {
 func AttentionCount(s Snapshot, a *ActivityState) int {
 	nowMs := time.Now().UnixMilli()
 	n := 0
-	for _, t := range s.Tabs {
-		p := PrimaryPane(s, t)
+	for _, p := range Leads(s) {
 		if p != nil && p.Agent != "" && p.AgentStatus == StatusBlocked && !p.IsSnoozed(nowMs) {
 			n++
 		}
@@ -498,20 +497,31 @@ func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversat
 		}
 		list = append(list, Conversation{Tab: t, Pane: p, Title: title, Key: key, Time: tm, Unread: IsUnread(a, p)})
 	}
-	for _, t := range s.Tabs {
+	byTab := tabsPanes(s)
+	var firstTab map[string]*Tab // FindTab, for every tab at once
+	for ti, t := range s.Tabs {
 		if space != nil && !space.Has(t.WorkspaceID) {
 			continue
 		}
-		p := PrimaryPane(s, t)
+		panes := byTab[ti]
+		p := primaryOf(panes)
 		if p == nil {
 			continue
 		}
-		add(t, *p, t.ID, ConversationTitle(s, *p))
-		for i := range s.Panes {
-			o := s.Panes[i]
-			if o.TabID == t.ID && o.Agent != "" && o.ID != p.ID {
+		if firstTab == nil {
+			firstTab = make(map[string]*Tab, len(s.Tabs))
+			for i := range s.Tabs {
+				if _, ok := firstTab[s.Tabs[i].ID]; !ok {
+					firstTab[s.Tabs[i].ID] = &s.Tabs[i]
+				}
+			}
+		}
+		ft := firstTab[p.TabID] // ConversationTitle(s, *p)
+		add(t, *p, t.ID, conversationTitle(ft.Label, ft.Number, true, p.Label, p.Title, p.TurnTitle, PaneDisplayName(*p)))
+		for _, o := range panes {
+			if o.Agent != "" && o.ID != p.ID {
 				// Its own title, not the tab's label the lead row wears.
-				add(t, o, t.ID+"/"+o.ID, conversationTitle("", 0, false, o.Label, o.Title, o.TurnTitle, PaneDisplayName(o)))
+				add(t, *o, t.ID+"/"+o.ID, conversationTitle("", 0, false, o.Label, o.Title, o.TurnTitle, PaneDisplayName(*o)))
 			}
 		}
 	}

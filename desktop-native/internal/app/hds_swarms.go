@@ -228,8 +228,8 @@ func hdsLeadPane(ref string) (host, pane string) {
 // instead of splitting into flat top-level rows (X: @Orz_C).
 func hdsParentUnder(snap herdr.Snapshot) map[string]string {
 	var under map[string]string
-	for _, t := range snap.Tabs {
-		p := herdr.PrimaryPane(snap, t)
+	for i, p := range herdr.Leads(snap) {
+		t := snap.Tabs[i]
 		if p == nil || p.Parent == "" {
 			continue
 		}

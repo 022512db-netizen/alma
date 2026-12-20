@@ -908,20 +908,23 @@ func NeedsYou(s Snapshot) []Pane {
 // parent), else a parent pane in the tab, else any agent pane, else the first.
 func PrimaryPane(s Snapshot, t Tab) *Pane {
 	var panes []*Pane
-	var inTab map[string]bool
 	for i := range s.Panes {
-		p := &s.Panes[i]
-		if p.TabID != t.ID {
-			continue
+		if s.Panes[i].TabID == t.ID {
+			panes = append(panes, &s.Panes[i])
 		}
-		panes = append(panes, p)
-		if inTab == nil {
-			inTab = map[string]bool{}
-		}
-		inTab[p.ID] = true
 	}
+	return primaryOf(panes)
+}
+
+// primaryOf is PrimaryPane's choice among a tab's panes, in the snapshot's
+// order; nil for none.
+func primaryOf(panes []*Pane) *Pane {
 	if len(panes) == 0 {
 		return nil
+	}
+	inTab := make(map[string]bool, len(panes))
+	for _, p := range panes {
+		inTab[p.ID] = true
 	}
 	var isParent map[string]bool
 	for _, p := range panes {
@@ -959,6 +962,32 @@ func PrimaryPane(s Snapshot, t Tab) *Pane {
 		return anyAgent
 	}
 	return panes[0]
+}
+
+// tabsPanes is the panes of each of s.Tabs (index for index), in the
+// snapshot's order: one pass over the panes for every tab, where asking
+// PrimaryPane tab by tab passes over them all for each (a herdr of 480
+// agents spent most of an idle desktop's frames there).
+func tabsPanes(s Snapshot) [][]*Pane {
+	byTab := make(map[string][]*Pane, len(s.Tabs))
+	for i := range s.Panes {
+		p := &s.Panes[i]
+		byTab[p.TabID] = append(byTab[p.TabID], p)
+	}
+	out := make([][]*Pane, len(s.Tabs))
+	for i := range s.Tabs {
+		out[i] = byTab[s.Tabs[i].ID]
+	}
+	return out
+}
+
+// Leads is PrimaryPane of each of s.Tabs (index for index), in one pass.
+func Leads(s Snapshot) []*Pane {
+	out := make([]*Pane, len(s.Tabs))
+	for i, panes := range tabsPanes(s) {
+		out[i] = primaryOf(panes)
+	}
+	return out
 }
 
 // Moving returns ids with moved put at offset among those inGroup, the rest
