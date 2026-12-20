@@ -37,6 +37,9 @@ type sentScan struct {
 // it cannot be opened here.
 const sentLimit = 512 << 20
 
+// sentChunk is how much of a session sentIn parses at a time.
+const sentChunk = 8 << 20
+
 func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	if s.Transcript == nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		return httpx.ErrDefer
@@ -123,12 +126,6 @@ func (s *Service) sentIn(t *herdrtranscript.Transcript) (map[string]bool, error)
 			return nil, err
 		}
 	}
-	items, next, err := t.ReadFrom(sc.next, sc.tools)
-	if err != nil {
-		return nil, err
-	}
-	sc.next = next
-	items = append(head, items...)
 	add := func(it *herdrtranscript.Item) {
 		if it == nil || it.Tool == nil || !it.Tool.Done() || it.Tool.IsError() || it.Tool.Name() != "Bash" {
 			return
@@ -137,16 +134,33 @@ func (s *Service) sentIn(t *herdrtranscript.Transcript) (map[string]bool, error)
 			sc.sent[f] = true
 		}
 	}
-	for _, it := range items {
-		add(it)
-	}
-	// A call's result can land in a later read than the call.
-	for id, it := range sc.tools {
-		if it.Tool != nil && it.Tool.Done() {
-			add(it)
-			delete(sc.tools, id)
+	// A call's result can land in a later read than the call; the calls
+	// answered are let go.
+	settle := func() {
+		for id, it := range sc.tools {
+			if it.Tool != nil && it.Tool.Done() {
+				add(it)
+				delete(sc.tools, id)
+			}
 		}
 	}
+	for _, it := range head {
+		add(it)
+	}
+	// A stretch at a time: the first read of a long session (gigabytes of
+	// Claude Code lines) held the whole file, its items and every call in
+	// it at once.
+	next, err := t.ReadFromEach(sc.next, sc.tools, sentChunk, func(items []*herdrtranscript.Item) {
+		for _, it := range items {
+			add(it)
+		}
+		settle()
+	})
+	if err != nil {
+		return nil, err
+	}
+	sc.next = next
+	settle()
 	return sc.sent, nil
 }
 

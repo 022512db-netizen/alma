@@ -268,6 +268,67 @@ func (t *Transcript) ReadFrom(offset int64, tools map[string]*Item) (items []*It
 	return t.parseAt(complete, tools, offset), offset + int64(len(complete)), nil
 }
 
+// ReadFromEach reads what ReadFrom would, a stretch of about chunk bytes
+// of whole lines at a time (a longer line whole), handing each stretch's
+// items to fold, and returns the offset to continue from. A call whose
+// result lands in a later stretch is handed over again with it, as
+// ReadFrom does across reads, so it suits callers that gather from the
+// items (a set) rather than show them. A Claude Code session runs to
+// gigabytes: read whole, the first read held the file and every item in
+// it at once. Agy's lines are read at once, as ReadFrom does (a step may
+// wait for its whole copy).
+func (t *Transcript) ReadFromEach(offset int64, tools map[string]*Item, chunk int64, fold func([]*Item)) (next int64, err error) {
+	if t.format() == Agy {
+		items, next, err := t.ReadFrom(offset, tools)
+		if err == nil {
+			fold(items)
+		}
+		return next, err
+	}
+	defer guard(&err)
+	f, err := os.Open(t.Path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	sz, err := size(f)
+	if err != nil {
+		return 0, err
+	}
+	if sz < offset {
+		offset = 0
+	}
+	chunk = max(chunk, 64*1024)
+	buf := make([]byte, min(chunk, sz-offset))
+	for pos := offset; pos < sz; {
+		n := min(chunk, sz-pos)
+		var b []byte
+		for {
+			if int64(cap(buf)) < n {
+				buf = make([]byte, n)
+			}
+			k, err := f.ReadAt(buf[:n], pos)
+			if err != nil && err != io.EOF {
+				return 0, err
+			}
+			b = buf[:k]
+			if bytes.IndexByte(b, '\n') >= 0 || pos+int64(k) >= sz || int64(k) < n {
+				break
+			}
+			n = min(n*2, sz-pos) // one line longer than chunk: read it whole
+		}
+		i := bytes.LastIndexByte(b, '\n')
+		if i < 0 {
+			return pos, nil
+		}
+		complete := b[:i+1]
+		fold(t.parseAt(complete, tools, pos))
+		pos += int64(len(complete))
+		offset = pos
+	}
+	return offset, nil
+}
+
 // ReadSince is readSince: everything after since up to the end of the
 // file's complete lines; nil when since is not a line start here or more
 // than maxItems/maxBytes came meanwhile.
