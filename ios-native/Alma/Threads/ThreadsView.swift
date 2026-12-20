@@ -2543,31 +2543,69 @@ extension ThreadsView {
     /// ~2000 chats before the page could move (postmortem/374). What the
     /// row reads from the model it tracks itself; what it reads from this
     /// view's state is in the key.
+    ///
+    /// The list reads a row's insets, separator, swipe actions and
+    /// background from outside the cell: put inside `.equatable()` the
+    /// list never sees them, and every chat row came out on the system's
+    /// own cell colour, black in dark mode, with no swipe actions
+    /// (postmortem/375).
     fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false, depth: Int = 0, waiting: ThreadWaitingKind? = nil) -> some View {
         let key = ThreadListCellKey(
             thread: t, showProject: showProject, probe: probe, topProbed: probe && topProbed, inCard: inCard, laterUntil: laterUntil,
             unread: unread, depth: depth, waiting: waiting, picked: path.first == t.id,
             picking: picking.map { $0.contains(t.id) }, layout: layout, later: later[t.id] != nil,
             split: split, showsGroups: showsGroups)
+        let baseInsets = inCard ? Self.cardChatInsets : pageChatInsets
+        let insets = EdgeInsets(top: baseInsets.top, leading: baseInsets.leading + CGFloat(min(depth, 3)) * 16, bottom: baseInsets.bottom, trailing: baseInsets.trailing)
         return ThreadListCell(key: key) {
-            rowContent(t, showProject: showProject, probe: probe, inCard: inCard, laterUntil: laterUntil, unread: unread, depth: depth, waiting: waiting, picked: key.picked)
+            rowContent(t, showProject: showProject, probe: probe, laterUntil: laterUntil, unread: unread, waiting: waiting)
         }
         .equatable()
+        .listRowInsets(insets)
+        // The page's first row meets the chrome above it with whitespace,
+        // not a hairline.
+        .listRowSeparator(probe || duoSidebar(inCard) ? .hidden : .automatic, edges: duoSidebar(inCard) ? .all : .top)
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) { delete(t) } label: { Label("Delete", systemImage: "trash") }
+            if !key.later {
+                Button {
+                    Haptics.selection()
+                    snoozing = t
+                } label: { Label("Later", systemImage: "clock") }
+                .tint(Theme.Swipe.neutral)
+            } else {
+                Button {
+                    setLater(t, nil)
+                } label: { Label("Back to List", systemImage: "arrow.uturn.backward") }
+                .tint(Theme.Swipe.neutral)
+            }
+        }
+        .swipeActions(edge: .leading) {
+            if unread {
+                Button {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { app.markReplySeen(t.id) }
+                } label: { Label("Mark as Read", systemImage: "checkmark.message") }
+                .tint(Theme.Swipe.neutral)
+            }
+            Button {
+                Haptics.selection()
+                Task { await app.toggleFavorite(t) }
+            } label: { Label(app.isFavorited(t) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(t) ? "star.slash" : "star") }
+            .tint(Theme.Swipe.pin)
+        }
+        // In an iPad's sidebar the system draws the picked row's highlight.
+        // `picked` from the key: reading `path` here made every row depend on it.
+        .listRowBackground(rowBackground(id: t.id, inCard: inCard, highlightCardWhenPicked: false, picked: key.picked))
     }
 
     @ViewBuilder
-    private func rowContent(_ t: ChatThread, showProject: Bool, probe: Bool, inCard: Bool, laterUntil: Date?, unread: Bool, depth: Int, waiting: ThreadWaitingKind?, picked: Bool) -> some View {
-        let baseInsets = inCard ? Self.cardChatInsets : pageChatInsets
-        let insets = EdgeInsets(top: baseInsets.top, leading: baseInsets.leading + CGFloat(min(depth, 3)) * 16, bottom: baseInsets.bottom, trailing: baseInsets.trailing)
+    private func rowContent(_ t: ChatThread, showProject: Bool, probe: Bool, laterUntil: Date?, unread: Bool, waiting: ThreadWaitingKind?) -> some View {
         let rowWaiting = waiting ?? app.waitingKind(for: t.id)
         pickOrLink(t.id) {
             ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id), working: app.isThreadWorking(t), waiting: rowWaiting)
                 .pullProbe(probe && !topProbed, scroll: searchCollapse) { pulled(to: $0) }
         }
-        .listRowInsets(insets)
-        // The page's first row meets the chrome above it with whitespace,
-        // not a hairline.
-        .listRowSeparator(probe || duoSidebar(inCard) ? .hidden : .automatic, edges: duoSidebar(inCard) ? .all : .top)
         .contextMenu {
             Button { rename.begin(t.id, title: t.title) } label: { Label("Rename", systemImage: "pencil") }
                 .disabled(!app.status.isOnline)
@@ -2612,38 +2650,6 @@ extension ThreadsView {
             }
             Button(role: .destructive) { delete(t) } label: { Label("Delete", systemImage: "trash") }
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) { delete(t) } label: { Label("Delete", systemImage: "trash") }
-            if later[t.id] == nil {
-                Button {
-                    Haptics.selection()
-                    snoozing = t
-                } label: { Label("Later", systemImage: "clock") }
-                .tint(Theme.Swipe.neutral)
-            } else {
-                Button {
-                    setLater(t, nil)
-                } label: { Label("Back to List", systemImage: "arrow.uturn.backward") }
-                .tint(Theme.Swipe.neutral)
-            }
-        }
-        .swipeActions(edge: .leading) {
-            if unread {
-                Button {
-                    Haptics.selection()
-                    withAnimation(Motion.snappy) { app.markReplySeen(t.id) }
-                } label: { Label("Mark as Read", systemImage: "checkmark.message") }
-                .tint(Theme.Swipe.neutral)
-            }
-            Button {
-                Haptics.selection()
-                Task { await app.toggleFavorite(t) }
-            } label: { Label(app.isFavorited(t) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(t) ? "star.slash" : "star") }
-            .tint(Theme.Swipe.pin)
-        }
-        // In an iPad's sidebar the system draws the picked row's highlight.
-        // `picked` from the key: reading `path` here made every row depend on it.
-        .listRowBackground(rowBackground(id: t.id, inCard: inCard, highlightCardWhenPicked: false, picked: picked))
     }
 
     /// Under a group's chats: unfold the rest, or fold back to the recent five.
