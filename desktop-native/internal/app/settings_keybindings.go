@@ -392,12 +392,20 @@ var kbSKeyNames = map[ui.Key]string{
 	ui.KeyDelete: "Delete", ui.KeyContextMenu: "ContextMenu",
 }
 
+// kbSKeyByName is kbSKeyNames the other way round, for kbSParse: every
+// frame parses each shortcut the window registers (palKey), and walking
+// kbSKeyNames for each was a few percent of a frame.
+var kbSKeyByName = map[string]ui.Key{}
+
 func init() {
 	for i := 0; i < 10; i++ {
 		kbSKeyNames[ui.Key0+ui.Key(i)] = string(rune('0' + i))
 	}
 	for i := 0; i < 26; i++ {
 		kbSKeyNames[ui.KeyA+ui.Key(i)] = string(rune('A' + i))
+	}
+	for k, n := range kbSKeyNames {
+		kbSKeyByName[n] = k
 	}
 }
 
@@ -453,10 +461,8 @@ func kbSParse(v string) (ui.Modifiers, ui.Key, bool) {
 	if len([]rune(last)) == 1 {
 		last = strings.ToUpper(last)
 	}
-	for k, n := range kbSKeyNames {
-		if n == last {
-			return mods, k, true
-		}
+	if k, ok := kbSKeyByName[last]; ok {
+		return mods, k, true
 	}
 	return 0, 0, false
 }
