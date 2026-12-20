@@ -25,7 +25,7 @@ func ChatBusy(items []ChatItem, now time.Time) bool {
 		if it.OnTerminal {
 			continue
 		}
-		if it.Time.IsZero() || now.Sub(it.Time) > 10*time.Minute {
+		if it.Time.IsZero() || now.Sub(it.Time) > chatBusyStale {
 			return false
 		}
 		switch it.Kind {
@@ -37,4 +37,27 @@ func ChatBusy(items []ChatItem, now time.Time) bool {
 		return false
 	}
 	return false
+}
+
+// chatBusyStale is how long a chat untouched still says (ChatBusy).
+const chatBusyStale = 10 * time.Minute
+
+// ChatBusyFor is how long after now ChatBusy's answer may change by the
+// clock alone, the newest item it reads growing too old; 0 when it won't.
+// A view that shows the chat at work asks to be built again then.
+func ChatBusyFor(items []ChatItem, now time.Time) time.Duration {
+	for i := len(items) - 1; i >= 0; i-- {
+		it := &items[i]
+		if it.OnTerminal {
+			continue
+		}
+		if it.Time.IsZero() {
+			return 0
+		}
+		if d := it.Time.Add(chatBusyStale).Sub(now); d >= 0 {
+			return d + 5*time.Millisecond
+		}
+		return 0
+	}
+	return 0
 }

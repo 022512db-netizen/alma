@@ -35,3 +35,20 @@ func TestChatBusy(t *testing.T) {
 		}
 	}
 }
+
+// ChatBusyFor is when ChatBusy's answer turns by the clock alone: the
+// newest item it reads growing too old to say.
+func TestChatBusyFor(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	items := []ChatItem{{Kind: KindUser, Time: now.Add(-4 * time.Minute)}}
+	wait := ChatBusyFor(items, now)
+	if wait <= 6*time.Minute || wait > 6*time.Minute+10*time.Millisecond {
+		t.Fatalf("wait %v, want just past 6m", wait)
+	}
+	if !ChatBusy(items, now.Add(wait-10*time.Millisecond)) || ChatBusy(items, now.Add(wait)) {
+		t.Fatal("ChatBusy does not turn when ChatBusyFor says")
+	}
+	if ChatBusyFor(items, now.Add(11*time.Minute)) != 0 || ChatBusyFor(nil, now) != 0 {
+		t.Fatal("a chat already too old, or none, still waits")
+	}
+}

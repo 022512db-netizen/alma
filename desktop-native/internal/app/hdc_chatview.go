@@ -343,14 +343,26 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			s.store.LoadOlder()
 		}
 	}
-	if !ps.following && sc.Y < 200 && sc.MaxY > 0 && hasOlder && !st.LoadingOlder && ps.anchor == nil && time.Now().After(ps.olderRetryAt) {
-		startOlder(false)
+	if !ps.following && sc.Y < 200 && sc.MaxY > 0 && hasOlder && !st.LoadingOlder && ps.anchor == nil {
+		if wait := time.Until(ps.olderRetryAt); wait < 0 {
+			startOlder(false)
+		} else {
+			c.After(wait + 5*time.Millisecond) // the working bar's clock built the view each second; it no longer does
+		}
 	}
 
 	bar := ""
 	// A message sent from here and not in the transcript yet is the newest
 	// word too: the agent is on to it (X: @Orz_C, his sat dimmed under the card).
-	busy := herdr.ChatBusy(append(slices.Clone(st.Items), st.Sending...), time.Now())
+	busyItems := append(slices.Clone(st.Items), st.Sending...)
+	busy := herdr.ChatBusy(busyItems, time.Now())
+	if busy {
+		// At work until the chat is too old to say: the working bar's clock
+		// no longer builds the view each second to notice (mgClock).
+		if wait := herdr.ChatBusyFor(busyItems, time.Now()); wait > 0 {
+			c.After(wait)
+		}
+	}
 	healthBlocked := pane.BlockedKind == "usage_limit" || pane.BlockedKind == "disconnected"
 	switch {
 	case restart != nil && restart.Phase != hdcRestartDone:

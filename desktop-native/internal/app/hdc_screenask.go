@@ -48,13 +48,17 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 				} else if ctx.Err() != nil {
 					return
 				}
-				a.update(func() {
+				a.updateIf(func() bool { // a redraw only when the answer changed
+					changed := false
 					if ctx.Err() == nil && ps.boxShows != box {
 						ps.boxShows = box
+						changed = true
 					}
 					if ctx.Err() == nil && ps.screenAsk != ask {
 						ps.screenAsk = ask
+						changed = true
 					}
+					return changed
 				})
 			}
 		})
@@ -83,10 +87,12 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 			} else if ctx.Err() != nil {
 				return
 			}
-			a.update(func() {
+			a.updateIf(func() bool { // a redraw only when the answer changed
 				if ctx.Err() == nil && ps.screenAsk != ask {
 					ps.screenAsk = ask
+					return true
 				}
+				return false
 			})
 		}
 	})

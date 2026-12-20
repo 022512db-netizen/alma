@@ -423,6 +423,17 @@ func hdcStopwatch(d time.Duration) string {
 	return strconv.Itoa(m) + ":" + pad(ss)
 }
 
+// hdcStopwatchNext is how long after d hdcStopwatch takes another place
+// ("9:59" to "10:00", "59:59" to "1:00:00"), 0 for never (mgClock).
+func hdcStopwatchNext(d time.Duration) time.Duration {
+	for _, at := range [...]time.Duration{10 * time.Minute, time.Hour, 10 * time.Hour, 100 * time.Hour, 1000 * time.Hour} {
+		if d < at {
+			return at - d + 5*time.Millisecond
+		}
+	}
+	return 0
+}
+
 // ux57Max is how many left panes keep their chat.
 const ux57Max = 8
 

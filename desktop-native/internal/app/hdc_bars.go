@@ -255,7 +255,6 @@ func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, acti
 	if !turnStart.IsZero() && turnStart.Before(appeared.Add(time.Minute)) && appeared.Sub(turnStart) < 6*time.Hour {
 		start = turnStart
 	}
-	hdcTick(c, start)
 	stopping := !ps.stoppingAt.IsZero()
 	if stopping {
 		if rem := hdcStopPatience - time.Since(ps.stoppingAt); rem <= 0 {
@@ -281,7 +280,7 @@ func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, acti
 		for _, pl := range pills {
 			hdcSubagentPill(c, p, ps, pl.V, false, pl.Leaving)
 		}
-		mgRoll(c, "sw", hdcStopwatch(time.Since(start)), 12, 1.4, p.MutedForeground) // mg_roll.go: the clock rolls
+		mgClock(c, "sw", start, hdcStopwatch, hdcStopwatchNext, 12, 1.4, p.MutedForeground) // mg_roll.go: the clock rolls, ticking as it paints
 		stop := i18n.T("common.stop", "Stop")
 		if stopping {
 			stop = i18n.T("chat.stopping", "Stopping…")

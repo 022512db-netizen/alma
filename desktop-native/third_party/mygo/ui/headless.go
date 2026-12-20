@@ -848,6 +848,16 @@ func (t *Tester) SetFocused(focused bool) {
 	t.send(platform.SurfaceEvent{Kind: kind})
 }
 
+// SetAccessibility tells the window assistive technology started or
+// stopped reading it, as the desktop does (alma patch).
+func (t *Tester) SetAccessibility(on bool) {
+	kind := platform.AccessibilityOff
+	if on {
+		kind = platform.AccessibilityOn
+	}
+	t.send(platform.SurfaceEvent{Kind: kind})
+}
+
 // Compose shows text as an input method's composition, with its caret at
 // rune caret, as while typing in Chinese or Japanese; an empty text ends
 // it. Type commits the text. Nothing is composed while the focused element

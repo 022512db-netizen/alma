@@ -829,8 +829,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 						// long this has been going reads at a glance.
 						since := ui.Local(lb, msgLiveSinceKey{}, func() time.Time { return msgLiveSince(m, time.Now()) })
 						if d := time.Since(*since); d >= time.Second {
-							hdcTick(c, *since)
-							mgRoll(c, "clock", msgElapsed(d), textSm, lhSm, p.MutedForeground.Alpha(.8))
+							mgClock(c, "clock", *since, msgElapsed, msgElapsedNext, textSm, lhSm, p.MutedForeground.Alpha(.8))
 						}
 					}
 					ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground.Alpha(.6))
@@ -1222,6 +1221,17 @@ func msgLiveSince(m *api.Message, now time.Time) time.Time {
 }
 
 // msgElapsed is a live turn's clock: 12s, 1m 05s, 1h 02m.
+// msgElapsedNext is how long after d msgElapsed takes another shape
+// ("9s" to "10s", "59s" to "1m 00s"), 0 for never (mgClock).
+func msgElapsedNext(d time.Duration) time.Duration {
+	for _, at := range [...]time.Duration{10 * time.Second, time.Minute, 10 * time.Minute, time.Hour, 10 * time.Hour, 100 * time.Hour, 1000 * time.Hour} {
+		if d < at {
+			return at - d + 5*time.Millisecond
+		}
+	}
+	return 0
+}
+
 func msgElapsed(d time.Duration) string {
 	s := max(0, int(d/time.Second))
 	switch {

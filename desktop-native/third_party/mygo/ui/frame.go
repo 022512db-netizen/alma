@@ -44,6 +44,17 @@ func (c *Context) Frame() uint64 {
 	return 0
 }
 
+// Accessible reports whether assistive technology reads the window. alma
+// patch: a value painted anew between builds (a clock that ticks in a Draw
+// callback) is built each time it changes instead while one does, so what
+// it reads is current.
+func (c *Context) Accessible() bool {
+	if rt := c.runtime(); rt != nil {
+		return rt.access
+	}
+	return false
+}
+
 // Valid reports whether this context is building a view.
 func (c *Context) Valid() bool { return c.build() != nil }
 
