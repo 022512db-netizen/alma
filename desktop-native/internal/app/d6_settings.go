@@ -44,6 +44,8 @@ type d6State struct {
 
 	// The notification name filters' drafts (n2_personal_notif.go).
 	nameFields map[string]*n2NameDraft
+	// openChats: the apps whose chat list is open in notification routing.
+	openChats map[string]bool
 
 	deciding string // the approval id being decided
 

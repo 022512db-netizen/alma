@@ -144,7 +144,9 @@ func (w *Watcher) SeenApps(limit int) []macnotify.SeenApp {
 	defer w.mu.Unlock()
 	out := make([]macnotify.SeenApp, 0, len(w.order))
 	for _, id := range w.order {
-		out = append(out, *w.seen[id])
+		e := *w.seen[id]
+		e.Chats = append([]macnotify.SeenChat(nil), e.Chats...)
+		out = append(out, e)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Count != out[j].Count {
@@ -168,12 +170,7 @@ func (w *Watcher) Info() *jsonx.Object {
 	}
 	apps := []any{}
 	for _, a := range w.SeenApps(30) {
-		e := jsonx.NewObject()
-		e.Set("bundleId", a.BundleID)
-		e.Set("app", a.App)
-		e.Set("count", float64(a.Count))
-		e.Set("lastAt", a.LastAt)
-		apps = append(apps, e)
+		apps = append(apps, macnotify.SeenAppJSON(a))
 	}
 	o.Set("apps", apps)
 	return o
@@ -423,6 +420,7 @@ func (w *Watcher) ingest(raw RawNotification) bool {
 	e := w.seenLocked(n.BundleID, n.App)
 	e.Count++
 	e.LastAt = stamp
+	e.AddChat(macnotify.ChatName(n))
 	w.mu.Unlock()
 	if w.OnSeen != nil {
 		w.OnSeen()

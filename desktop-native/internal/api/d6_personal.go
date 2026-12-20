@@ -29,6 +29,9 @@ type D6Routing struct {
 	// OnlyFrom has entries, the only ones let in (Discord: tangcuyu).
 	IgnoreFrom []string `json:"ignoreFrom"`
 	OnlyFrom   []string `json:"onlyFrom"`
+	// MutedChats are chats switched off under their app: "<app id>:<name>",
+	// lower case (Discord: tangcuyu).
+	MutedChats []string `json:"mutedChats"`
 }
 
 // D6PersonalSettings is PersonalSettings.

@@ -80,6 +80,44 @@ export interface SeenApp {
     app: string;
     count: number;
     lastAt: string;
+    /** The chats (a group, or a person) its notifications came from, so each can be switched off. */
+    chats?: SeenChat[];
+}
+
+export interface SeenChat {
+    name: string;
+    count: number;
+}
+
+const SEEN_CHAT_CAP = 40;
+
+/** The chat a notification belongs to: its title (a group's or a person's name in chat apps). */
+export function chatName(n: { title?: string }): string {
+    return (n.title ?? '').trim();
+}
+
+/** A chat as routing.mutedChats stores it (Discord: tangcuyu). */
+export function chatKey(bundleId: string, name: string): string {
+    return `${bundleId.trim().toLowerCase()}:${name.trim().toLowerCase()}`;
+}
+
+function addChat(e: SeenApp, name: string): void {
+    if (!name) return;
+    const chats = (e.chats ??= []);
+    const c = chats.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (c) c.count++;
+    else if (chats.length < SEEN_CHAT_CAP) chats.push({ name, count: 1 });
+}
+
+/** Leaves out the notifications from chats switched off under their app. */
+export function dropMutedChats(b: NotificationBatch, muted: readonly string[]): NotificationBatch {
+    if (!muted.length) return b;
+    const off = new Set(muted.map(k => k.toLowerCase()));
+    const items = b.items.filter(n => {
+        const name = chatName(n);
+        return !name || !off.has(chatKey(b.bundleId, name));
+    });
+    return items.length === b.items.length ? b : { ...b, items };
 }
 
 const APP_NAMES: Record<string, string> = {
@@ -359,7 +397,10 @@ export class MacNotificationWatcher {
 
     /** Apps that sent notifications since Alma started, busiest first (for the mute list). */
     seenApps(limit = 30): SeenApp[] {
-        return [...this.seen.values()].sort((a, b) => b.count - a.count || b.lastAt.localeCompare(a.lastAt)).slice(0, limit);
+        return [...this.seen.values()]
+            .sort((a, b) => b.count - a.count || b.lastAt.localeCompare(a.lastAt))
+            .slice(0, limit)
+            .map(a => ({ ...a, chats: [...(a.chats ?? [])].sort((x, y) => y.count - x.count) }));
     }
 
     start(): void {
@@ -418,6 +459,7 @@ export class MacNotificationWatcher {
                 const e = this.seen.get(n.bundleId) ?? { bundleId: n.bundleId, app: n.app, count: 0, lastAt: now };
                 e.count++;
                 e.lastAt = now;
+                addChat(e, chatName(n));
                 this.seen.set(n.bundleId, e);
             }
             if (decoded.length) this.opts.onSeen?.();

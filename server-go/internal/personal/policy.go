@@ -45,7 +45,10 @@ type Routing struct {
 	// IgnoreFrom and OnlyFrom are groups or people (part of a name) kept out
 	// of triage, and, when OnlyFrom has entries, the only ones let in.
 	IgnoreFrom, OnlyFrom []string
-	AutoHandle           bool
+	// MutedChats are chats switched off under their app, "<app id>:<name>"
+	// in lower case (macnotify.ChatKey).
+	MutedChats []string
+	AutoHandle bool
 }
 
 func defaultPermissions() map[string]string {
@@ -58,7 +61,7 @@ func DefaultSettings() Settings {
 	ack := "👀"
 	return Settings{
 		ReportResults: true, Proactive: true, Permissions: defaultPermissions(), DailyBudgetUsd: &b,
-		Routing:     Routing{Email: true, Telegram: true, MutedApps: []string{}, IgnoreFrom: []string{}, OnlyFrom: []string{}, AutoHandle: true},
+		Routing:     Routing{Email: true, Telegram: true, MutedApps: []string{}, IgnoreFrom: []string{}, OnlyFrom: []string{}, MutedChats: []string{}, AutoHandle: true},
 		AckReaction: &ack,
 	}
 }
@@ -94,6 +97,7 @@ func (s Settings) JS() *jsonx.Object {
 	r.Set("mutedApps", apps)
 	r.Set("ignoreFrom", strList(s.Routing.IgnoreFrom))
 	r.Set("onlyFrom", strList(s.Routing.OnlyFrom))
+	r.Set("mutedChats", strList(s.Routing.MutedChats))
 	r.Set("autoHandle", s.Routing.AutoHandle)
 	o.Set("routing", r)
 	if s.AckReaction == nil {
@@ -135,6 +139,34 @@ func nameList(v any, _ bool) []string {
 	}
 	if len(out) > 100 {
 		out = out[:100]
+	}
+	return out
+}
+
+// chatList is chatList: "<app id>:<name>" keys, trimmed and lower case,
+// each once, at most 300.
+func chatList(v any, _ bool) []string {
+	out := []string{}
+	arr, ok := v.([]any)
+	if !ok {
+		return out
+	}
+	seen := map[string]bool{}
+	for _, x := range arr {
+		s, ok := x.(string)
+		if !ok {
+			continue
+		}
+		s = strings.ToLower(jsonx.TrimJS(s))
+		app, name, found := strings.Cut(s, ":")
+		if !found || app == "" || name == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	if len(out) > 300 {
+		out = out[:300]
 	}
 	return out
 }
@@ -189,6 +221,7 @@ func NormalizeSettings(raw any) Settings {
 		MutedApps:     []string{},
 		IgnoreFrom:    nameList(field(routing, "ignoreFrom")),
 		OnlyFrom:      nameList(field(routing, "onlyFrom")),
+		MutedChats:    chatList(field(routing, "mutedChats")),
 	}
 	if apps, _ := field(routing, "mutedApps"); apps != nil {
 		if arr, ok := apps.([]any); ok {

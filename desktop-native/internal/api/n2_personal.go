@@ -11,6 +11,15 @@ type N2NotificationApp struct {
 	App      string `json:"app"`
 	Count    int    `json:"count"`
 	LastAt   string `json:"lastAt"`
+	// Chats are the chats (a group, or a person) its notifications came
+	// from, busiest first, each of which can be switched off on its own.
+	Chats []N2NotificationChat `json:"chats,omitempty"`
+}
+
+// N2NotificationChat is one chat an app's notifications came from.
+type N2NotificationChat struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
 }
 
 // N2NotificationInfo is PersonalOverview.notifications: status is off | ok |

@@ -50,7 +50,8 @@ func n2Routing(r api.D6Routing, patch func(m map[string]any)) map[string]any {
 		return x
 	}
 	m := map[string]any{"email": r.Email, "autoHandle": r.AutoHandle, "telegram": r.Telegram,
-		"notifications": r.Notifications, "mutedApps": muted, "ignoreFrom": list(r.IgnoreFrom), "onlyFrom": list(r.OnlyFrom)}
+		"notifications": r.Notifications, "mutedApps": muted, "ignoreFrom": list(r.IgnoreFrom), "onlyFrom": list(r.OnlyFrom),
+		"mutedChats": list(r.MutedChats)}
 	patch(m)
 	return map[string]any{"routing": m}
 }
@@ -106,13 +107,51 @@ func (a *App) n2ToggleMuted(st *d6State, r api.D6Routing, bundleID string, muted
 	a.d6Save(st, n2Routing(r, func(m map[string]any) { m["mutedApps"] = rest }))
 }
 
+// n2ChatKey is a chat as routing.mutedChats stores it (macnotify.ChatKey).
+func n2ChatKey(bundleID, name string) string {
+	return strings.ToLower(strings.TrimSpace(bundleID)) + ":" + strings.ToLower(strings.TrimSpace(name))
+}
+
+// n2ToggleChat switches one chat under its app on or off (Discord:
+// tangcuyu: per-source switches, picked from the chats that came in).
+func (a *App) n2ToggleChat(st *d6State, r api.D6Routing, key string, mute bool) {
+	rest := make([]string, 0, len(r.MutedChats)+1)
+	for _, k := range r.MutedChats {
+		if k != key {
+			rest = append(rest, k)
+		}
+	}
+	if mute {
+		rest = append(rest, key)
+	}
+	a.d6Save(st, n2Routing(r, func(m map[string]any) { m["mutedChats"] = rest }))
+}
+
+// n2AppChats is an app's chats seen since Alma started, plus the ones
+// switched off that haven't shown up again (so they can be switched back).
+func n2AppChats(x api.N2NotificationApp, mutedChats []string) []api.N2NotificationChat {
+	out := append([]api.N2NotificationChat(nil), x.Chats...)
+	prefix := n2ChatKey(x.BundleID, "")
+	for _, k := range mutedChats {
+		name, ok := strings.CutPrefix(k, prefix)
+		if !ok || name == "" {
+			continue
+		}
+		if slices.ContainsFunc(out, func(c api.N2NotificationChat) bool { return n2ChatKey(x.BundleID, c.Name) == k }) {
+			continue
+		}
+		out = append(out, api.N2NotificationChat{Name: name})
+	}
+	return out
+}
+
 // n2NotifApps: apps seen since Alma started, plus muted ones that haven't
 // shown up yet (so they can be unmuted).
 func n2NotifApps(notif *api.N2NotificationInfo, muted []string) []api.N2NotificationApp {
 	var out []api.N2NotificationApp
 	if notif != nil {
 		for _, x := range notif.Apps {
-			out = append(out, api.N2NotificationApp{BundleID: x.BundleID, App: x.App, Count: x.Count})
+			out = append(out, api.N2NotificationApp{BundleID: x.BundleID, App: x.App, Count: x.Count, Chats: x.Chats})
 		}
 	}
 	for _, b := range muted {
@@ -199,15 +238,38 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 					row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 				}
 				on := !slices.Contains(r.MutedApps, x.BundleID)
+				chats := []api.N2NotificationChat(nil)
+				if on {
+					chats = n2AppChats(x, r.MutedChats)
+				}
+				open := len(chats) > 0 && st.openChats[x.BundleID]
 				row.Children(func() {
-					// The label: clicking the name toggles too.
+					// The label: clicking the name opens the app's chats when
+					// it has some, else toggles like the switch.
 					t := ui.ButtonBase(c.Key("label")).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(sgInlineX).Label(x.App).Children(func() {
+						if len(chats) > 0 {
+							icon := apIChevronRight
+							if open {
+								icon = apIChevronDown
+							}
+							ui.Icon(c, icon).Size(14, 14).Shrink(0).TextColor(p.MutedForeground)
+						}
 						d6Sm(c, p, x.App).MaxLines(1).Ellipsis("…").Grow(1).Basis(0).MinWidth(0)
 						if x.Count > 0 {
 							d6Xs(c, p, strconv.Itoa(x.Count)).FontFeatures("tnum").Shrink(0)
 						}
 					})
-					toggled := t.Clicked()
+					toggled := false
+					if t.Clicked() {
+						if len(chats) > 0 {
+							if st.openChats == nil {
+								st.openChats = map[string]bool{}
+							}
+							st.openChats[x.BundleID] = !open
+						} else {
+							toggled = true
+						}
+					}
 					if sSwitch(c.Key("switch"), p, x.App, on) {
 						toggled = true
 					}
@@ -215,8 +277,37 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 						a.n2ToggleMuted(st, r, x.BundleID, on)
 					}
 				})
+				if open {
+					a.n2ChatRows(c, p, st, r, x, chats)
+				}
 			}
 		})
+	})
+}
+
+// n2ChatRows lists an open app's chats, each with its own switch, indented
+// under the app's row.
+func (a *App) n2ChatRows(c *ui.Context, p *theme.Palette, st *d6State, r api.D6Routing, x api.N2NotificationApp, chats []api.N2NotificationChat) {
+	ui.Column(c.Key("n2-chats-"+x.BundleID)).Padding(0, sgListItemPad, sgFieldY/2, sgListItemPad+14+sgInlineX).Children(func() {
+		for _, ch := range chats {
+			key := n2ChatKey(x.BundleID, ch.Name)
+			on := !slices.Contains(r.MutedChats, key)
+			ui.Row(c.Key("n2-chat-"+key)).AlignItems(ui.Center).Gap(sgRowGapX).Padding(sgFieldY/2, 0).Children(func() {
+				t := ui.ButtonBase(c.Key("label")).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(sgInlineX).Label(ch.Name).Children(func() {
+					d6Sm(c, p, ch.Name).MaxLines(1).Ellipsis("…").Grow(1).Basis(0).MinWidth(0)
+					if ch.Count > 0 {
+						d6Xs(c, p, strconv.Itoa(ch.Count)).FontFeatures("tnum").Shrink(0)
+					}
+				})
+				toggled := t.Clicked()
+				if sSwitch(c.Key("switch"), p, ch.Name, on) {
+					toggled = true
+				}
+				if toggled {
+					a.n2ToggleChat(st, r, key, on)
+				}
+			})
+		}
 	})
 }
 

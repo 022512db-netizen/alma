@@ -10382,6 +10382,7 @@ Without --squad: the squad for this folder, or the only one.`;
             console.log(`Report results to the main conversation: ${s.reportResults ? 'on' : 'off'}`);
             console.log(`Route new email: ${s.routing.email ? 'on' : 'off'}   Telegram: ${s.routing.telegram ? 'on' : 'off'}   Mac notifications: ${s.routing.notifications ? `on (${o.notifications?.status ?? '?'})` : 'off'}`);
             if (s.routing.mutedApps?.length) console.log(`Muted apps: ${s.routing.mutedApps.join(', ')}`);
+            if (s.routing.mutedChats?.length) console.log(`Muted chats: ${s.routing.mutedChats.join(', ')}`);
             console.log(`Hand off to threads by itself: ${s.routing.autoHandle ? 'on' : 'off'}`);
             console.log('Change these in Alma (Settings → Personal agent, or Routines → Rules on the phone).');
             return;

@@ -8,6 +8,8 @@ import {
     batchByApp,
     batchText,
     decodeRecord,
+    chatKey,
+    dropMutedChats,
     filterBatch,
     isSkippedApp,
     MacNotificationWatcher,
@@ -383,5 +385,17 @@ describe('filterBatch', () => {
 
     it('reads a sender only at the start of the body', () => {
         expect(ids(filterBatch({ ...b, items: [n(5, 'Chat', '会议: 张三 也来')] }, ['张三'], []))).toEqual([5]);
+    });
+});
+
+describe('dropMutedChats', () => {
+    const n = (recId: number, title: string): MacNotification => ({ recId, bundleId: 'com.tencent.xinWeChat', app: 'WeChat', title });
+    const b: NotificationBatch = { bundleId: 'com.tencent.xinWeChat', app: 'WeChat', items: [n(1, '闲聊群'), n(2, ' Boss '), n(3, '闲聊群2')] };
+
+    it('switches off one chat under its app (Discord: tangcuyu)', () => {
+        expect(dropMutedChats(b, [])).toBe(b);
+        expect(dropMutedChats(b, [chatKey('com.tencent.xinwechat', '闲聊群')]).items.map(i => i.recId)).toEqual([2, 3]);
+        expect(dropMutedChats(b, ['com.tencent.xinwechat:boss']).items.map(i => i.recId)).toEqual([1, 3]);
+        expect(dropMutedChats(b, ['other.app:闲聊群'])).toBe(b);
     });
 });

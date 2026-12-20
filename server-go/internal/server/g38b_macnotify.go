@@ -129,6 +129,7 @@ func (s *Server) onDesktopNotifyBatch(b macnotify.Batch) {
 		return
 	}
 	r := a.Settings().Routing
+	b = macnotify.DropMutedChats(b, r.MutedChats)
 	if b = macnotify.FilterBatch(b, r.IgnoreFrom, r.OnlyFrom); len(b.Items) == 0 {
 		return
 	}
