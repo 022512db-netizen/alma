@@ -1,11 +1,14 @@
 package embedrun
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -21,7 +24,7 @@ import (
 type tokenizer struct {
 	ids        map[string]int // tokens_to_ids, added tokens included
 	scores     []float64
-	vocab      map[string]bool // the pieces the lattice may use
+	outside    map[string]bool // added tokens that are not vocab pieces
 	maxPiece   int             // longest vocab piece, in code points
 	unkID      int
 	added      []string
@@ -123,6 +126,12 @@ func parseTokenizer(b []byte, maxLen int) (*tokenizer, error) {
 	// tokens_to_ids then takes the added tokens' ids; added_tokens_map
 	// keeps the last of a repeated content.
 	for _, a := range j.AddedTokens {
+		if _, ok := t.ids[a.Content]; !ok && t.wp == nil {
+			if t.outside == nil {
+				t.outside = map[string]bool{}
+			}
+			t.outside[a.Content] = true
+		}
 		t.ids[a.Content] = a.ID
 		t.lstrip[a.Content], t.rstrip[a.Content] = a.Lstrip, a.Rstrip
 		if a.Content != "" && !t.addedSet[a.Content] {
@@ -139,24 +148,16 @@ func parseTokenizer(b []byte, maxLen int) (*tokenizer, error) {
 }
 
 func (t *tokenizer) parseUnigram(j *tokJSON) error {
-	var entries []json.RawMessage
-	if j.Model.UnkID == nil || json.Unmarshal(j.Model.Vocab, &entries) != nil {
+	if j.Model.UnkID == nil {
 		return fmt.Errorf("embedrun: tokenizer model %q", j.Model.Type)
 	}
-	t.unkID = *j.Model.UnkID
-	vocab := make([]string, len(entries))
-	t.scores = make([]float64, len(entries))
-	for i, raw := range entries {
-		var pair []any
-		if err := json.Unmarshal(raw, &pair); err != nil || len(pair) != 2 {
-			return fmt.Errorf("embedrun: vocab entry %d", i)
-		}
-		s, ok1 := pair[0].(string)
-		f, ok2 := pair[1].(float64)
-		if !ok1 || !ok2 {
-			return fmt.Errorf("embedrun: vocab entry %d", i)
-		}
-		vocab[i], t.scores[i] = s, f
+	vocab, scores, err := unigramVocab(j.Model.Vocab)
+	if err != nil {
+		return err
+	}
+	t.unkID, t.scores = *j.Model.UnkID, scores
+	t.ids = make(map[string]int, len(vocab)+8)
+	for i, s := range vocab {
 		t.ids[s] = i
 		t.maxPiece = max(t.maxPiece, utf8.RuneCountInString(s))
 	}
@@ -168,7 +169,6 @@ func (t *tokenizer) parseUnigram(j *tokJSON) error {
 		lo = min(lo, s)
 	}
 	t.scores[t.unkID] = lo - 10
-	t.trie(vocab)
 	// The normalizer is Precompiled alone or followed by the Replace that
 	// collapses spaces.
 	n := j.Normalizer
@@ -211,13 +211,45 @@ func (t *tokenizer) parseUnigram(j *tokJSON) error {
 	return nil
 }
 
-// trie is kept as the vocab map plus the longest piece: a prefix search
-// tries each length in turn.
-func (t *tokenizer) trie(vocab []string) {
-	t.vocab = make(map[string]bool, len(vocab))
-	for _, s := range vocab {
-		t.vocab[s] = true
+// unigramVocab reads a Unigram model's vocab, [[piece, score], ...], token
+// by token: a quarter of a million entries decoded one by one into []any
+// made most of a model load's garbage.
+func unigramVocab(raw []byte) ([]string, []float64, error) {
+	bad := errors.New("embedrun: tokenizer model \"Unigram\"")
+	d := json.NewDecoder(bytes.NewReader(raw))
+	delim := func(want json.Delim) bool {
+		tok, err := d.Token()
+		return err == nil && tok == want
 	}
+	if !delim('[') {
+		return nil, nil, bad
+	}
+	var vocab []string
+	var scores []float64
+	for i := 0; d.More(); i++ {
+		if !delim('[') {
+			return nil, nil, fmt.Errorf("embedrun: vocab entry %d", i)
+		}
+		a, err1 := d.Token()
+		b, err2 := d.Token()
+		s, ok1 := a.(string)
+		f, ok2 := b.(float64)
+		if err1 != nil || err2 != nil || !ok1 || !ok2 || !delim(']') {
+			return nil, nil, fmt.Errorf("embedrun: vocab entry %d", i)
+		}
+		vocab, scores = append(vocab, s), append(scores, f)
+	}
+	if !delim(']') {
+		return nil, nil, bad
+	}
+	return slices.Clip(vocab), slices.Clip(scores), nil
+}
+
+// inVocab says whether piece is one of the vocab's pieces: a key of ids
+// not set apart as an added token from outside the vocab.
+func (t *tokenizer) inVocab(piece string) bool {
+	_, ok := t.ids[piece]
+	return ok && !t.outside[piece]
 }
 
 func (t *tokenizer) id(piece string) int {
@@ -335,7 +367,7 @@ func (t *tokenizer) pieces(s string) []string {
 		single := false
 		for n := 1; n <= t.maxPiece && pos+n <= L; n++ {
 			piece := string(chars[pos : pos+n])
-			if !t.vocab[piece] {
+			if !t.inVocab(piece) {
 				continue
 			}
 			id := t.id(piece)

@@ -53,9 +53,7 @@ func (t *tokenizer) parseWordPiece(j *tokJSON) error {
 	if p := j.PreTokenizer; p == nil || p.Type != "BertPreTokenizer" {
 		return fmt.Errorf("embedrun: tokenizer pre-tokenizer")
 	}
-	for s, id := range vocab {
-		t.ids[s] = id
-	}
+	t.ids = vocab // nothing is in ids yet: the added tokens come after
 	t.unkID, t.wp = unkID, wp
 	return nil
 }
