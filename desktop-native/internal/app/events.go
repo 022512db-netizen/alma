@@ -34,6 +34,7 @@ func (a *App) handleEvent(ev api.Event) {
 	a.lgOnEvent(ev)   // lg_page.go: legion_changed
 	if ev.Type == "lead_changed" || ev.Type == "legion_changed" {
 		a.leadRefreshAll()
+		a.leadNudgeAll() // lead.go: links polled slowly while they hold nothing
 	}
 	a.cronOnEvent(ev) // ux25_cron.go: cron_state_changed
 	if sbWorkspaceEvent(ev.Type) {

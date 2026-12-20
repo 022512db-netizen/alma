@@ -49,6 +49,34 @@ type leadRef struct {
 type leadPoll struct {
 	cancel context.CancelFunc
 	kick   chan struct{}
+	// nudge: a lead_changed or legion_changed came; asked again now, with
+	// the etag.
+	nudge chan struct{}
+}
+
+// leadQuietPoll is how often links that hold nothing (no lead, none
+// leading it, no handoff: most conversations) are asked again. What
+// starts one is broadcast (lead_changed, which nudges the poll), so the
+// 2 s poll only kept asking the same empty answer; this is the fallback
+// for a broadcast missed while the socket was down.
+var leadQuietPoll = 20 * time.Second
+
+// leadLinksEmpty: l links ref to nothing.
+func leadLinksEmpty(l *api.LeadLinks) bool {
+	return l != nil && l.Lead == nil && l.LedBy == nil && l.HandoffFrom == nil && len(l.HandoffTo) == 0 && len(l.Children) == 0
+}
+
+// leadNudgeAll asks every polled conversation's links again (a lead
+// changed somewhere).
+func (a *App) leadNudgeAll() {
+	for _, r := range a.leadHub().refs {
+		if r.poll != nil && r.poll.nudge != nil {
+			select {
+			case r.poll.nudge <- struct{}{}:
+			default:
+			}
+		}
+	}
 }
 
 // leadHub is the App's lead state (UI thread).
@@ -359,11 +387,12 @@ func (a *App) leadFrame() {
 
 func (a *App) leadPollStart(r *leadRef) {
 	ctx, cancel := context.WithCancel(a.ctx)
-	pl := &leadPoll{cancel: cancel, kick: make(chan struct{}, 1)}
+	pl := &leadPoll{cancel: cancel, kick: make(chan struct{}, 1), nudge: make(chan struct{}, 1)}
 	r.poll = pl
 	c, ref := a.client, r.ref
 	go func() {
 		etag := ""
+		empty := false // the last full answer linked to nothing
 		for ctx.Err() == nil {
 			if !a.leadWindowShown(ctx) {
 				// Hidden: stop, quietly (no redraw); the next frame that
@@ -390,8 +419,14 @@ func (a *App) leadPollStart(r *leadRef) {
 			case err != nil:
 				wait = 10 * time.Second
 			case l.Unchanged:
+				if empty {
+					wait = leadQuietPoll
+				}
 			default:
 				etag = l.Etag
+				if empty = leadLinksEmpty(l); empty {
+					wait = leadQuietPoll
+				}
 				a.update(func() {
 					if r.poll == pl || r.poll == nil {
 						r.links = l
@@ -404,6 +439,7 @@ func (a *App) leadPollStart(r *leadRef) {
 				return
 			case <-pl.kick:
 				etag = ""
+			case <-pl.nudge:
 			case <-time.After(wait):
 			}
 		}
