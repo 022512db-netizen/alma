@@ -238,7 +238,7 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	}
 	out, err := SearchThreads(db, keyword, SearchOpts{
 		Limit: int(limit), ContextSize: 3, MaxPerThread: 50,
-		WorkspaceID: q["workspaceId"], MetadataOnly: q["metadataOnly"] == "1", Hits: int(hitCount),
+		WorkspaceID: q["workspaceId"], MetadataOnly: q["metadataOnly"] == "1", Hits: int(hitCount), Raw: true,
 	})
 	if err != nil {
 		return err
@@ -267,11 +267,12 @@ func useThreadTitleFts(q interface {
 // SearchOpts are databaseService.searchThreads's options after its clamps
 // (limit 1–50, contextSize 0–10, maxMessagesPerThread
 // max(2*contextSize+1, min(200, n)), hits 0–5); an empty WorkspaceID is no
-// scope.
+// scope. Raw keeps the messages' canonical JSON columns as jsonx.Raw, for a
+// caller that only marshals the result.
 type SearchOpts struct {
 	Limit, ContextSize, MaxPerThread, Hits int
 	WorkspaceID                            string
-	MetadataOnly                           bool
+	MetadataOnly, Raw                      bool
 }
 
 // SearchThreads is databaseService.searchThreads(keyword, o) over a trimmed,
@@ -522,43 +523,15 @@ func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
 			}
 			t := cand.t
 			matched := cand.matched
-			messages := []any{}
+			subset := []any{}
 			if !metadataOnly {
-				if messages, err = messagesTable.All(tx, `WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, t.id); err != nil {
+				var empty bool
+				if subset, empty, err = searchWindow(tx, t.id, seen[t.id], contextSize, maxPerThread, o.Raw); err != nil {
 					return err
 				}
-				if len(messages) == 0 && len(matched) == 0 {
+				if empty && len(matched) == 0 {
 					continue
 				}
-			}
-			isMatched := seen[t.id]
-			included := map[int]bool{}
-		outer:
-			for i, m := range messages {
-				id, _ := m.(*jsonx.Object).Val("id").(string)
-				if !isMatched[id] {
-					continue
-				}
-				for j := max(0, i-contextSize); j <= min(len(messages)-1, i+contextSize); j++ {
-					included[j] = true
-					if len(included) >= maxPerThread {
-						break outer
-					}
-				}
-			}
-			if len(included) == 0 && len(messages) > 0 {
-				for i := 0; i < min(3, len(messages)); i++ {
-					included[i] = true
-				}
-			}
-			idx := make([]int, 0, len(included))
-			for i := range included {
-				idx = append(idx, i)
-			}
-			sort.Ints(idx)
-			subset := make([]any, 0, len(idx))
-			for _, i := range idx {
-				subset = append(subset, messages[i])
 			}
 
 			var wsName any
@@ -619,6 +592,114 @@ func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
 		out = append(out, r.obj)
 	}
 	return out, nil
+}
+
+// searchWindow is the messages a search result shows for thread id:
+// every message (timestamp order) within contextSize of a matched one, up
+// to maxPerThread, else the first three. Only the ids are read in order
+// (the same index walk as the full read, so ties keep their order); the
+// rows shown are read after (raw: AllRaw's). empty is a thread with no
+// messages.
+func searchWindow(tx dbtx, id string, isMatched map[string]bool, contextSize, maxPerThread int, raw bool) (subset []any, empty bool, err error) {
+	rows, err := tx.Query(`SELECT "id" FROM "chat_messages" WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, id)
+	if err != nil {
+		return nil, false, err
+	}
+	var ids []string
+	for rows.Next() {
+		var mid sql.NullString
+		if err := rows.Scan(&mid); err != nil {
+			rows.Close()
+			return nil, false, err
+		}
+		ids = append(ids, mid.String)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	if len(ids) == 0 {
+		return []any{}, true, nil
+	}
+	included := map[int]bool{}
+outer:
+	for i, mid := range ids {
+		if !isMatched[mid] {
+			continue
+		}
+		for j := max(0, i-contextSize); j <= min(len(ids)-1, i+contextSize); j++ {
+			included[j] = true
+			if len(included) >= maxPerThread {
+				break outer
+			}
+		}
+	}
+	if len(included) == 0 {
+		for i := 0; i < min(3, len(ids)); i++ {
+			included[i] = true
+		}
+	}
+	idx := make([]int, 0, len(included))
+	for i := range included {
+		idx = append(idx, i)
+	}
+	sort.Ints(idx)
+	// The shown rows by id (unique); a null or repeated id reads the
+	// thread whole, as before.
+	want := make(map[string]int, len(idx))
+	args := make([]any, 0, len(idx)+1)
+	args = append(args, id)
+	for _, i := range idx {
+		if _, dup := want[ids[i]]; dup || ids[i] == "" {
+			return searchWindowAll(tx, id, idx, raw)
+		}
+		want[ids[i]] = i
+		args = append(args, ids[i])
+	}
+	read := messagesTable.All
+	if raw {
+		read = messagesTable.AllRaw
+	}
+	got, err := read(tx, `WHERE "thread_id" = ? AND "id" IN (?`+strings.Repeat(",?", len(idx)-1)+`)`, args...)
+	if err != nil {
+		return nil, false, err
+	}
+	byID := make(map[string]any, len(got))
+	for _, m := range got {
+		mid, _ := m.(*jsonx.Object).Val("id").(string)
+		if _, dup := byID[mid]; dup {
+			return searchWindowAll(tx, id, idx, raw)
+		}
+		byID[mid] = m
+	}
+	subset = make([]any, 0, len(idx))
+	for _, i := range idx {
+		m, ok := byID[ids[i]]
+		if !ok { // written between the reads
+			return searchWindowAll(tx, id, idx, raw)
+		}
+		subset = append(subset, m)
+	}
+	return subset, false, nil
+}
+
+// searchWindowAll is searchWindow's rows read with the whole thread.
+func searchWindowAll(tx dbtx, id string, idx []int, raw bool) ([]any, bool, error) {
+	read := messagesTable.All
+	if raw {
+		read = messagesTable.AllRaw
+	}
+	messages, err := read(tx, `WHERE "thread_id" = ? ORDER BY "timestamp" ASC`, id)
+	if err != nil {
+		return nil, false, err
+	}
+	subset := make([]any, 0, len(idx))
+	for _, i := range idx {
+		if i < len(messages) {
+			subset = append(subset, messages[i])
+		}
+	}
+	return subset, len(messages) == 0, nil
 }
 
 // searchHits is database-sqlite.ts searchHits.

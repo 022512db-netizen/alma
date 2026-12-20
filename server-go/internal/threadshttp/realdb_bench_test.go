@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -65,9 +67,12 @@ func realGet(b *testing.B, reg *router.Registry, target string) {
 		b.Skipf("%s: %v", target, err)
 	}
 	size := w.Body.Len()
+	var took []time.Duration
 	b.ReportAllocs()
 	b.ResetTimer()
+	cpu0 := processCPU()
 	for b.Loop() {
+		start := time.Now()
 		w := httptest.NewRecorder()
 		if err := rt.Handler(w, httptest.NewRequest("GET", target, nil), nil, false); err != nil {
 			if err == httpx.ErrDefer {
@@ -78,8 +83,13 @@ func realGet(b *testing.B, reg *router.Registry, target string) {
 		if w.Code != 200 {
 			b.Fatalf("%s: %d", target, w.Code)
 		}
+		took = append(took, time.Since(start))
 	}
+	b.ReportMetric(float64(processCPU()-cpu0)/float64(len(took)), "cpu-ns/op")
 	b.ReportMetric(float64(size), "resp-bytes")
+	slices.Sort(took)
+	b.ReportMetric(float64(took[len(took)/2]), "p50-ns")
+	b.ReportMetric(float64(took[min(len(took)-1, len(took)*95/100)]), "p95-ns")
 }
 
 func BenchmarkRealDBList(b *testing.B) {
@@ -127,4 +137,52 @@ func BenchmarkRealDBSearchMessages(b *testing.B) {
 func BenchmarkRealDBSearchThreads(b *testing.B) {
 	reg, _ := realDB(b)
 	realGet(b, reg, "/api/search/threads?q="+url.QueryEscape(realQ()))
+}
+
+// TestRealDBDump writes each benchmarked response under ALMA_BENCH_DUMP,
+// so two builds' answers can be compared byte for byte.
+func TestRealDBDump(t *testing.T) {
+	dir := os.Getenv("ALMA_BENCH_DUMP")
+	if dir == "" || os.Getenv("ALMA_BENCH_DB") == "" {
+		t.Skip("ALMA_BENCH_DUMP / ALMA_BENCH_DB not set")
+	}
+	db, err := store.Open(os.Getenv("ALMA_BENCH_DB"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	reg := router.New("")
+	Register(reg, &Service{DB: func() *sql.DB { return db }, PublicPort: 23001, ThreadSync: func(context.Context, string, any) error { return nil }})
+	pick := func(q string) string {
+		var id string
+		if err := db.QueryRow(q).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	long, heavy := pick(longestPath), pick(heaviest)
+	targets := map[string]string{
+		"list":          "/api/threads?fields=list",
+		"listfull":      "/api/threads",
+		"longtail":      "/api/threads/" + long + "?tail=300",
+		"longfull":      "/api/threads/" + long,
+		"heavytail":     "/api/threads/" + heavy + "?tail=300",
+		"turns":         "/api/threads/" + long + "/turns",
+		"searchmsg":     "/api/search/messages?q=" + url.QueryEscape(realQ()),
+		"searchthreads": "/api/search/threads?q=" + url.QueryEscape(realQ()),
+	}
+	for name, target := range targets {
+		for i := 0; i < 2; i++ { // the second read is the one benchmarked
+			req := httptest.NewRequest("GET", target, nil)
+			w := httptest.NewRecorder()
+			if err := reg.Lookup(req).Handler(w, req, nil, false); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if i == 1 {
+				if err := os.WriteFile(dir+"/"+name+".json", w.Body.Bytes(), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
 }
