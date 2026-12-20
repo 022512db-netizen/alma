@@ -27,6 +27,14 @@ const (
 	errorThrottle      = 2 * time.Second
 	pulseEvery         = time.Second
 	PhoneSilent        = 20 * time.Second
+	// BackgroundPark: a phone in the background this long (the app left
+	// open on the Screen page, then switched away or the screen locked)
+	// has the Mac's screen captured no more until it comes back. An
+	// Android phone keeps its socket in the background, so the Mac went on
+	// taking pictures nobody saw and macOS kept showing the screen as
+	// shared (Discord: JoeyBase). desktop-native's bridge parks its video
+	// capture after as long (slHiddenPark).
+	BackgroundPark = 30 * time.Second
 	rtcStatsStale      = 8 * time.Second
 	rtcDisconnectStale = 4 * time.Second
 	rtcConnectStale    = 12 * time.Second
@@ -420,6 +428,9 @@ type Session struct {
 	videoView         *VideoView
 	videoQuality      *VideoQuality
 	videoBackground   bool
+	// backgroundAt: when the phone said it went to the background (zero:
+	// it is in front).
+	backgroundAt time.Time
 	// fitReady closes once ?fit='s display is made (or FitFirstWait went by).
 	fitReady chan struct{}
 

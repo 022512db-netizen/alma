@@ -66,6 +66,14 @@ const (
 	// this window under a connected peer, fail the video session so the server
 	// falls back to JPEG and rebuilds cleanly.
 	slCaptureLostFailAfter = 10 * time.Second
+	// slHiddenPark: a viewer that hasn't looked for this long (a phone in
+	// the background or locked with the Screen page open) has its capture
+	// stopped until it looks again. An Android phone keeps its connection
+	// in the background, so the Mac went on capturing at slHiddenFPS for
+	// as long as it stayed there, and macOS showed the screen as shared
+	// all the while (Discord: JoeyBase). The server's pump parks alike
+	// (screenlive.BackgroundPark).
+	slHiddenPark = 30 * time.Second
 )
 
 // slWatch is a display session's watchdog state (slBridgeSess.mu).
@@ -95,7 +103,11 @@ type slWatch struct {
 	// hidden: the viewer doesn't look (slHidden): a still stream is left
 	// unasked.
 	hidden bool
-	stop   chan struct{}
+	// hiddenAt: when the viewer stopped looking; parked: its capture was
+	// stopped for it (slHiddenPark), and starts again when it looks.
+	hiddenAt time.Time
+	parked   bool
+	stop     chan struct{}
 	// encLong: the encoder refused a bigger picture (Z4RTCHandlers.TooBig),
 	// so every box the capture is given is held to this many px a side;
 	// 0: no limit.
@@ -196,7 +208,15 @@ func (b *slBridge) check(s *slBridgeSess) {
 	now := b.clock()
 	s.mu.Lock()
 	w := &s.w
-	if s.closed || w.restarting || !w.connected {
+	if s.closed || w.restarting || w.parked {
+		s.mu.Unlock()
+		return
+	}
+	if w.hidden && !w.hiddenAt.IsZero() && now.Sub(w.hiddenAt) >= slHiddenPark && s.cap != nil {
+		b.parkLocked(s)
+		return
+	}
+	if !w.connected {
 		s.mu.Unlock()
 		return
 	}
@@ -297,7 +317,7 @@ func (b *slBridge) restartCapture(s *slBridgeSess, gen int, why string) {
 	now := b.clock()
 	s.mu.Lock()
 	w := &s.w
-	if s.closed || w.restarting || gen != w.gen {
+	if s.closed || w.restarting || w.parked || gen != w.gen {
 		s.mu.Unlock()
 		return
 	}
@@ -383,6 +403,67 @@ func (b *slBridge) restartCapture(s *slBridgeSess, gen int, why string) {
 			src["hidesCursor"] = true
 		}
 		b.send(src)
+	}()
+}
+
+// parkLocked stops s's capture: nobody has looked for slHiddenPark
+// (s.mu held; unlocks it).
+func (b *slBridge) parkLocked(s *slBridgeSess) {
+	w := &s.w
+	cp := s.cap
+	s.cap = nil
+	w.parked = true
+	w.gen++ // the stop it says is not news
+	w.askedAt, w.pending = time.Time{}, ""
+	hiddenFor := b.clock().Sub(w.hiddenAt)
+	s.mu.Unlock()
+	b.log(s.id, "display capture: the viewer has not looked for "+slDur(hiddenFor)+": stopped until it does")
+	cp.Stop()
+}
+
+// unpark starts s's parked capture again: the viewer looks.
+func (b *slBridge) unpark(s *slBridgeSess) {
+	s.mu.Lock()
+	w := &s.w
+	if s.closed || !w.parked {
+		s.mu.Unlock()
+		return
+	}
+	w.parked = false
+	w.restarting = true
+	o := w.opts
+	s.mu.Unlock()
+	go func() {
+		start := time.Now()
+		cp, err := b.startCapture(s, o)
+		now := b.clock()
+		s.mu.Lock()
+		w.restarting = false
+		if s.closed {
+			s.mu.Unlock()
+			if cp != nil {
+				cp.Stop()
+			}
+			return
+		}
+		if err != nil {
+			// The watchdog tries again (check: no capture, retry due).
+			w.retryAt = now
+			s.mu.Unlock()
+			b.log(s.id, "display capture: starting again for the viewer failed: "+err.Error())
+			return
+		}
+		s.cap = cp
+		w.retryAt = time.Time{}
+		w.capLostAt, w.capLostFailed = time.Time{}, false
+		w.frameAt = now
+		w.probeAfter = slProbeAfter
+		rtc := s.rtc
+		s.mu.Unlock()
+		b.log(s.id, "display capture: the viewer looks again; started in "+slDur(time.Since(start)))
+		if rtc != nil {
+			rtc.ForceKeyframe()
+		}
 	}()
 }
 

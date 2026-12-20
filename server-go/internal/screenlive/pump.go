@@ -24,6 +24,12 @@ func (s *Session) scheduleLocked(d time.Duration) {
 	s.afterLocked(d, &s.pump, s.tickLocked)
 }
 
+// backgroundParkedLocked: the phone has been in the background for
+// BackgroundPark, and the Mac's screen is not captured for it.
+func (s *Session) backgroundParkedLocked() bool {
+	return s.videoBackground && !s.backgroundAt.IsZero() && s.now().Sub(s.backgroundAt) >= BackgroundPark
+}
+
 // videoSourceSize: the shown window's (or display's) pixels.
 func (s *Session) videoSourceSize() (w, h float64) {
 	if s.windowMode() {
@@ -43,6 +49,11 @@ func (s *Session) videoSourceSize() (w, h float64) {
 
 func (s *Session) tickLocked() {
 	if s.closed || s.pumpBusy || s.fitFirst {
+		return
+	}
+	// Nobody looks: the phone has been in the background a while.
+	if s.backgroundParkedLocked() {
+		s.scheduleLocked(time.Second)
 		return
 	}
 	// The computer's own screen, until opened, has nothing to grab;

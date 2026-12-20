@@ -576,7 +576,8 @@ func TestSlWatchHiddenViewer(t *testing.T) {
 	w.start(t)
 	s, c0 := w.sess(), w.cap(0)
 	w.in(map[string]any{"t": "update", "id": "s1", "fps": 5})
-	for range 4 * int(slProbeMax/slWatchTick) {
+	// Short of slHiddenPark, which stops the capture instead.
+	for range int(slHiddenPark/slWatchTick) - 1 {
 		w.advance(slWatchTick)
 		w.b.check(s)
 	}
@@ -587,4 +588,109 @@ func TestSlWatchHiddenViewer(t *testing.T) {
 	w.advance(slWatchTick)
 	w.b.check(s)
 	slWaitFor(t, "an ask", func() bool { n, _ := c0.state(); return n == 1 })
+}
+
+// TestSlWatchHiddenViewerParks: a viewer that doesn't look for
+// slHiddenPark (an Android phone left in the background on the Screen
+// page keeps its connection) had the Mac capture its screen at 1 fps for
+// as long as it stayed, and macOS showed it as shared all the while
+// (Discord: JoeyBase). The capture stops then, the watchdog leaves it
+// stopped, and it starts again once the viewer looks.
+func TestSlWatchHiddenViewerParks(t *testing.T) {
+	w := newSlWatchHarness(true)
+	r := w.start(t)
+	s, c0 := w.sess(), w.cap(0)
+	w.in(map[string]any{"t": "update", "id": "s1", "fps": 5})
+	tick := func(d time.Duration) {
+		for end := d; end > 0; end -= slWatchTick {
+			w.advance(slWatchTick)
+			w.b.check(s)
+		}
+	}
+	tick(slHiddenPark - 2*slWatchTick)
+	if _, stopped := c0.state(); stopped {
+		t.Fatal("stopped before slHiddenPark")
+	}
+	tick(2 * slWatchTick)
+	if _, stopped := c0.state(); !stopped {
+		t.Fatalf("still capturing %s after the viewer stopped looking", slHiddenPark)
+	}
+	// Left alone: no restart, no failed video, however long.
+	tick(slCaptureLostFailAfter * 6)
+	c0.o.Stopped(errors.New("stopped"))
+	tick(2 * slWatchTick)
+	if w.ncaps() != 1 {
+		t.Fatalf("%d captures while parked", w.ncaps())
+	}
+	for _, m := range w.sent() {
+		if m["state"] == "failed" {
+			t.Fatalf("sent %v while parked", m)
+		}
+	}
+	if !strings.Contains(w.logs(), "the viewer has not looked for") {
+		t.Fatalf("logs:\n%s", w.logs())
+	}
+
+	kf := func() int { r.mu.Lock(); defer r.mu.Unlock(); return r.keyframes }
+	keys := kf()
+	w.in(map[string]any{"t": "update", "id": "s1", "fps": 30})
+	slWaitFor(t, "the capture back", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.cap != nil && w.ncaps() == 2 })
+	c1 := w.cap(1)
+	if c1.o.FPS != 30 || c1.o.DisplayID != c0.o.DisplayID {
+		t.Fatalf("started again with %+v", c1.o)
+	}
+	slWaitFor(t, "a key frame", func() bool { return kf() > keys })
+	c1.o.Video(slFakeFrame{})
+	if r.nframes() == 0 {
+		t.Fatal("the new capture's picture did not reach the sender")
+	}
+	// Looking: it stays (a still screen answers when asked).
+	c1.mu.Lock()
+	c1.answer = true
+	c1.mu.Unlock()
+	tick(slHiddenPark * 2)
+	if w.ncaps() != 2 {
+		t.Fatalf("%d captures", w.ncaps())
+	}
+	if _, stopped := c1.state(); stopped {
+		t.Fatal("parked while the viewer looks")
+	}
+	// Away again: parks again.
+	w.in(map[string]any{"t": "update", "id": "s1", "fps": 5})
+	tick(slHiddenPark + slWatchTick)
+	if _, stopped := c1.state(); !stopped {
+		t.Fatal("not parked the second time")
+	}
+	w.in(map[string]any{"t": "close", "id": "s1"})
+}
+
+// TestSlCloseWhileTheCaptureStarts: the server's socket dropping
+// (closeAll) while a session's capture was still starting left that
+// capture running with nobody to stop it, and macOS showed the screen as
+// shared until Alma quit (Discord: JoeyBase).
+func TestSlCloseWhileTheCaptureStarts(t *testing.T) {
+	h := newSlHarness()
+	started, release := make(chan struct{}), make(chan struct{})
+	var c *slFakeCap
+	h.capFn = func(o herdr.SlCaptureOptions) (herdr.SlCapture, error) {
+		close(started)
+		<-release
+		c = &slFakeCap{o: o, w: 2560, h: 1662}
+		return c, nil
+	}
+	done := make(chan struct{})
+	go func() {
+		h.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:1:0"}, false))
+		close(done)
+	}()
+	<-started
+	h.b.closeAll()
+	close(release)
+	<-done
+	if !c.stopped {
+		t.Fatal("the capture started for a closed session runs on")
+	}
+	if len(h.rtcs) != 0 {
+		t.Fatalf("%d senders made for a closed session", len(h.rtcs))
+	}
 }

@@ -538,6 +538,7 @@ func (s *Session) rtcMessageLocked(msg *jsonx.Object) bool {
 		s.videoView = ParseVideoView(msg.Val("view"))
 		s.videoQuality = ParseVideoQuality(msg.Val("quality"))
 		s.videoBackground = false
+		s.backgroundAt = time.Time{}
 		// codecs ['hevc444']: a Mac viewer decodes H.265 4:4:4.
 		a := rtcStartArgs{relayOnly: msg.Val("relayOnly") == true, audio: msg.Val("audio") == true}
 		if list, ok := msg.Val("codecs").([]any); ok {
@@ -560,7 +561,20 @@ func (s *Session) rtcMessageLocked(msg *jsonx.Object) bool {
 			s.videoQuality = ParseVideoQuality(msg.Val("quality"))
 		}
 		if bg, ok := msg.Val("background").(bool); ok {
+			parked := s.backgroundParkedLocked()
 			s.videoBackground = bg
+			switch {
+			case bg && s.backgroundAt.IsZero():
+				s.backgroundAt = s.now()
+			case !bg:
+				if parked && s.pump != nil {
+					// The parked pump looks in once a second: back now.
+					s.pump.cancel()
+					s.pump = nil
+					s.scheduleLocked(0)
+				}
+				s.backgroundAt = time.Time{}
+			}
 		}
 		s.lastSentData = ""
 		s.refitVideoLocked(false)

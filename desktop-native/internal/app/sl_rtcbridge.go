@@ -423,6 +423,15 @@ func (b *slBridge) update(s *slBridgeSess, u slUpdate) {
 			u.FPS = slHiddenFPS
 		}
 		s.mu.Lock()
+		if hidden && !s.w.hidden {
+			s.w.hiddenAt = b.clock()
+		} else if !hidden {
+			s.w.hiddenAt = time.Time{}
+			if s.w.parked {
+				// After the rest of u, so the capture starts as it asks.
+				defer b.unpark(s)
+			}
+		}
 		s.w.hidden = hidden
 		rtc := s.rtc
 		s.mu.Unlock()
@@ -504,6 +513,14 @@ func (b *slBridge) retarget(s *slBridgeSess, u slUpdate) {
 		s.mu.Unlock()
 		fail("not a running display capture")
 		return
+	}
+	if w.parked {
+		// Moved while parked: it captures the new display, and parks again
+		// if the viewer still doesn't look.
+		w.parked = false
+		if w.hidden {
+			w.hiddenAt = b.clock()
+		}
 	}
 	o := w.opts
 	o.DisplayID, o.WindowID = u.Display, 0
@@ -635,13 +652,23 @@ func (b *slBridge) create(c slCreate) {
 					enc = nil
 				}
 				s.mu.Lock()
+				if s.closed {
+					// Closed while the capture started (the socket dropped,
+					// closeAll): close() saw no capture to stop, so it
+					// would have run with nobody to stop it, and macOS
+					// showed the screen as shared (Discord: JoeyBase).
+					s.mu.Unlock()
+					cp.Stop()
+					if enc != nil {
+						enc.Close()
+					}
+					return
+				}
 				s.cap, s.enc = cp, enc
 				s.w.frameAt = b.clock()
 				s.w.probeAfter = slProbeAfter
 				s.w.stop = make(chan struct{})
-				if !s.closed {
-					go b.watch(s)
-				}
+				go b.watch(s)
 				s.mu.Unlock()
 			}
 		} else {
