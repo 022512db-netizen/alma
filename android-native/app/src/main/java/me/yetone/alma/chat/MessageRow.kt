@@ -497,7 +497,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                 androidx.compose.runtime.key(p.id) { RemoteImage(p.url ?: "", maxHeight = 220.dp) }
             }
             files.filter { !(it.mediaType ?: "").startsWith("image/") }.forEach { p ->
-                androidx.compose.runtime.key(p.id) { FileChip(p.filename ?: "file", p.mediaType ?: "") }
+                androidx.compose.runtime.key(p.id) { ChatFilePart(p) }
             }
             parsed.quote?.let { QuoteCard(it) }
             parsed.notes.forEach { note -> androidx.compose.runtime.key(note.id) { NoteCard(note) } }
@@ -1012,12 +1012,14 @@ fun VersionPager(message: ChatMessage, locked: Boolean = false, modifier: Modifi
 
 // MARK: - Assistant
 
-private sealed class Group {
+internal sealed class Group {
     data class Text(val p: Part) : Group()
     data class Reasoning(val ps: List<Part>) : Group()
     data class Tools(val ps: List<Part>) : Group()
     data class Activity(val ps: List<Part>) : Group()
     data class Image(val p: Part) : Group()
+    /** A file that isn't a picture: a video, or a card that opens it (ChatFileParts.kt). */
+    data class File(val p: Part) : Group()
     data class Question(val p: Part) : Group()
     data class Completion(val p: Part) : Group()
     data class Widget(val p: Part, val html: String) : Group()
@@ -1027,6 +1029,7 @@ private sealed class Group {
             is Widget -> "w${p.toolCallId ?: p.index.toString()}"
             is Text -> "p${p.index}"
             is Image -> "p${p.index}"
+            is File -> "p${p.index}"
             is Completion -> "p${p.index}"
             is Question -> "q${p.toolCallId ?: p.index.toString()}"
             is Reasoning -> "r${ps.firstOrNull()?.index ?: 0}"
@@ -1039,6 +1042,7 @@ private sealed class Group {
         get() = when (this) {
             is Text -> p.index
             is Image -> p.index
+            is File -> p.index
             is Question -> p.index
             is Completion -> p.index
             is Widget -> p.index
@@ -1117,7 +1121,7 @@ fun TurnFold.turns(messages: List<ChatMessage>, generating: Boolean): Map<String
 }
 
 /** Adjacent reasoning parts fold into one row; adjacent tools into one stack. */
-private fun groupedParts(message: ChatMessage, cut: Int? = null): List<Group> {
+internal fun groupedParts(message: ChatMessage, cut: Int? = null): List<Group> {
     val out = mutableListOf<Group>()
     for (p in message.parts) {
         val joins = !crosses(out.lastOrNull()?.start, p.index, cut)
@@ -1139,6 +1143,7 @@ private fun groupedParts(message: ChatMessage, cut: Int? = null): List<Group> {
                 if (joins && last is Group.Tools) (last.ps as ArrayList<Part>).add(p) else out.add(Group.Tools(arrayListOf(p)))
             }
             p.kind == PartKind.File && (p.mediaType ?: "").startsWith("image/") -> out.add(Group.Image(p))
+            ChatFileParts.isFile(p) -> out.add(Group.File(p))
             else -> {}
         }
     }
@@ -1437,7 +1442,7 @@ private fun sent(groups: List<Group>, streaming: Boolean): List<Group> {
             is Group.Tools -> if (g.ps.any { it.state == "approval-requested" }) out.add(g)
             is Group.Activity -> if (g.ps.any { it.state == "approval-requested" }) out.add(g)
             is Group.Text, is Group.Completion, is Group.Widget -> if (!writing) out.add(g)
-            is Group.Image, is Group.Question -> out.add(g)
+            is Group.Image, is Group.File, is Group.Question -> out.add(g)
         }
     }
     return out
@@ -1688,6 +1693,7 @@ private fun GroupView(
         }
         is Group.Question -> QuestionCard(group.p.withThread(message.threadId))
         is Group.Image -> RemoteImage(group.p.url ?: "")
+        is Group.File -> ChatFilePart(group.p)
     }
 }
 

@@ -243,8 +243,33 @@ private fun DevChatSurface(app: AppModel) {
         }
         val fill = DevFlags.env("ALMA_DEV_CONTEXT")?.toDoubleOrNull()
         app.threadModel("c2").also {
-            it.devSeed(thread, rows, fill?.let { f -> me.yetone.alma.chat.ContextUsage(f, (f * 2000).toInt(), 200_000) })
+            it.devSeed(thread, rows + devFileReply(now), fill?.let { f -> me.yetone.alma.chat.ContextUsage(f, (f * 2000).toInt(), 200_000) })
         }
     }
     me.yetone.alma.chat.ChatView(app, model)
+}
+
+/**
+ * ALMA_DEV_CHAT_FILES=1: the dev chat ends with a reply that sent a video and
+ * a PDF, as `alma send video|file` does. The clip is /data/local/tmp/dev-clip.mp4
+ * when one was pushed (carried in the part as a data: URL, so a tap plays it
+ * with no computer); else the computer's gallery-cache url.
+ */
+private fun devFileReply(now: java.time.Instant): List<me.yetone.alma.chat.ChatMessage> {
+    if (DevFlags.env("ALMA_DEV_CHAT_FILES") != "1") return emptyList()
+    val pushed = runCatching { File("/data/local/tmp/dev-clip.mp4").readBytes() }.getOrNull()
+    val clip = pushed?.let { "data:video/mp4;base64," + java.util.Base64.getEncoder().encodeToString(it) }
+        ?: "http://localhost:23001/api/gallery/cache/dev-clip.mp4"
+    fun msg(id: String, role: String, at: Long, parts: List<Map<String, String>>) = me.yetone.alma.chat.ChatMessage.from(me.yetone.alma.support.JsonValue.of(
+        "id" to id, "threadId" to "c2", "createdAt" to now.minusSeconds(at).toString(),
+        "message" to mapOf("role" to role, "parts" to parts),
+    ))!!
+    return listOf(
+        msg("m-files-q", "user", 20, listOf(mapOf("type" to "text", "text" to "Send me the clip and the report."))),
+        msg("m-files", "assistant", 10, listOf(
+            mapOf("type" to "text", "text" to "Here is the clip, and the report next to it."),
+            mapOf("type" to "file", "filename" to "dev-clip.mp4", "mediaType" to "video/mp4", "url" to clip),
+            mapOf("type" to "file", "filename" to "dev-report.pdf", "mediaType" to "application/pdf", "url" to "http://localhost:23001/api/gallery/cache/dev-report.pdf"),
+        )),
+    )
 }
