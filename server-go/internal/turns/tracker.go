@@ -22,7 +22,14 @@ type tracker struct {
 	seq     int
 	parts   []partSnap
 	nextOut int
+	// inputIDs is deltas' inputIdentity of each part, for its update
+	// (idUnread: not read).
+	inputIDs []uint64
 }
+
+// idUnread is an inputIDs slot deltas did not fill: even, and not 0, so
+// never an inputIdentity.
+const idUnread = 2
 
 type partSnap struct {
 	typ       string
@@ -365,6 +372,10 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 		return o
 	}
 	prev := t.parts
+	t.inputIDs = t.inputIDs[:0]
+	for range parts {
+		t.inputIDs = append(t.inputIDs, idUnread)
+	}
 	for i := len(prev); i < len(parts); i++ {
 		o := base("part_add")
 		o.Set("partIndex", i)
@@ -395,7 +406,11 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 		if strings.HasPrefix(c.Type, "tool-") && p.typ == c.Type {
 			changedNonString := false
 			// The same input as last time: nothing in it grew or changed.
-			if in := inputObject(c.Input); in != nil && (p.inputID == 0 || p.inputID != inputIdentity(c.Input)) {
+			in := inputObject(c.Input)
+			if in != nil {
+				t.inputIDs[i] = inputIdentity(c.Input)
+			}
+			if in != nil && (p.inputID == 0 || p.inputID != t.inputIDs[i]) {
 				for _, k := range in.Keys() {
 					v, _ := in.Get(k)
 					if s, ok := v.(string); ok {
@@ -536,7 +551,11 @@ func (t *tracker) update(parts []ai.UIMessagePart) {
 		s.typ, s.text, s.state, s.toolCallID = c.Type, c.Text, c.State, c.ToolCallID
 		s.outputID = t.outputID(c.Output)
 		s.output = c.Output
-		if id := inputIdentity(c.Input); id == 0 || id != s.inputID {
+		id := t.inputIDs[i]
+		if id == idUnread {
+			id = inputIdentity(c.Input)
+		}
+		if id == 0 || id != s.inputID {
 			s.inputLens, s.inputStrs = captureInputLens(c.Input, s.inputLens, s.inputStrs)
 			s.inputID = id
 		}
