@@ -66,6 +66,8 @@ struct ThreadsView: View {
     @State private var sideDragging = false
     /// The bar stands along the right edge (iPhone Duo's outer display).
     @State private var rail = false
+    /// How far the rail's safe area reaches into the list from the right.
+    @State private var railInset: CGFloat = 0
     @State private var reordering = false
     @State private var creatingProject = false
     /// The project whose more folders are being edited.
@@ -1247,7 +1249,8 @@ struct ThreadsView: View {
                 withAnimation(Motion.snappy) { proxy.scrollTo(Self.repliesAnchor, anchor: .top) }
             }
         }
-        .threadsListStyle(grouped: showsGroups, sidebar: split)
+        .threadsListStyle(grouped: showsGroups, sidebar: split, trailingSafe: rail ? railInset : 0)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { railInset = $0 }
         .onChange(of: searchInList, initial: true) { _, on in searchCollapse.makeRoom(on) }
         // A plain list pads every row up to 44pt and centres it, which
         // gave each title line a different gap above and below; the
@@ -1569,10 +1572,9 @@ struct ThreadsView: View {
                         // around a track read as two capsules (Discord:
                         // yetone, "丑得要死").
                         .padding(.leading, Theme.Spacing.gutter)
-                        // Beside the Duo's rail the search field and the rows
-                        // run right up to the rail's safe area: the switch
-                        // does too, or it ends short of them.
-                        .padding(.trailing, rail ? 0 : Theme.Spacing.gutter)
+                        // Its right end lines up with the search field and
+                        // the cards under it, a gutter short of a Duo's rail.
+                        .padding(.trailing, Theme.Spacing.gutter)
                         .padding(.top, 2)
                         .padding(.bottom, 6)
                         if (layoutPick ?? layout) == .projects && !app.settings.spaces.isEmpty && !searching {
@@ -2817,7 +2819,7 @@ private extension View {
     /// Recents is one plain list on the page; Projects is a stack of
     /// cards. Switching the layout swaps the list.
     @ViewBuilder
-    func threadsListStyle(grouped: Bool, sidebar: Bool) -> some View {
+    func threadsListStyle(grouped: Bool, sidebar: Bool, trailingSafe: CGFloat = 0) -> some View {
         if sidebar && !grouped {
             // The sidebar style's own margins put the rows a gutter inside
             // the search field and the layout switch; a thin one is left
@@ -2831,7 +2833,13 @@ private extension View {
                 // …and its own side margins (20 on most phones) put the
                 // cards inside Recents' (the gutter): switching the layout
                 // moved every card sideways (Discord: yetone, "太可怕了").
-                .contentMargins(.horizontal, Theme.Spacing.gutter, for: .scrollContent)
+                // These margins count from the list's edge, not its safe
+                // area: beside a Duo's rail the cards ran on under the rail
+                // and came out cut off flat at its edge, their rows' lines
+                // running into it (Discord: yetone, "被裁了"). There the
+                // right margin takes the rail in.
+                .contentMargins(.leading, Theme.Spacing.gutter, for: .scrollContent)
+                .contentMargins(.trailing, Theme.Spacing.gutter + trailingSafe, for: .scrollContent)
         } else {
             listStyle(.plain).listSectionSpacing(0)
         }
