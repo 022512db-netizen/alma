@@ -73,7 +73,8 @@ type PaneSourcesOptions struct {
 // PaneSources is HerdrService's pane readers: Extras is the function the
 // hub adds to each pane, Snapshot what runs with each snapshot sent.
 type PaneSources struct {
-	o PaneSourcesOptions
+	o     PaneSourcesOptions
+	panes paneIndex // PaneSession's lookup
 
 	Readers *PaneReaders
 	Turns   *PaneTurnTitles
@@ -432,12 +433,7 @@ func (s *PaneSources) PaneSession(paneID string) *jsonx.Object {
 	if s.o.Snapshot == nil {
 		return nil
 	}
-	for _, v := range asAnyList(ccGet(s.o.Snapshot(), "panes")) {
-		if p := objOf(v); p != nil && jsSame(p.Val("pane_id"), paneID) {
-			return p
-		}
-	}
-	return nil
+	return s.panes.find(s.o.Snapshot(), paneID)
 }
 
 // paneSessionValue is paneSession(id)?.agent_session?.value (nil for none).

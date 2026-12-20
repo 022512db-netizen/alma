@@ -133,6 +133,8 @@ type RuntimeOptions struct {
 
 // Runtime is the assembled service's running part.
 type Runtime struct {
+	panes paneIndex // PaneSession's lookup
+
 	Hub         *HerdrHub
 	Use         *PaneUse
 	PhoneAlerts *PhoneAlertGate
@@ -840,12 +842,7 @@ func (r *Runtime) snapshot() any {
 
 // PaneSession is paneSession: the pane in the current snapshot, or nil.
 func (r *Runtime) PaneSession(paneID string) *jsonx.Object {
-	for _, v := range asAnyList(ccGet(r.snapshot(), "panes")) {
-		if p := objOf(v); p != nil && jsSame(p.Val("pane_id"), paneID) {
-			return p
-		}
-	}
-	return nil
+	return r.panes.find(r.snapshot(), paneID)
 }
 
 // transcriptPath is the file of transcriptFor(paneID), ok false for none.
