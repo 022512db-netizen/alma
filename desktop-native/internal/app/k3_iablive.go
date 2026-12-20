@@ -50,6 +50,14 @@ const (
 	k3LiveMaxW       = 1024
 	k3LiveMaxH       = 768
 	k3LiveIdleSkip   = 4 // a still page is captured every 5th tick (330ms)
+	// After a page change the pictures go as JPEGs too for this long, at
+	// most one per k3LiveStillGap: the first capture of a new page is
+	// mostly the blank page still loading, and the loaded page went only
+	// down the video track, onto the surface the phone was about to drop
+	// (it shows video only from the first JPEG on), so the phone kept the
+	// blank still (Discord: EC).
+	k3LiveStillFor = 3 * time.Second
+	k3LiveStillGap = 250 * time.Millisecond
 )
 
 // k3LiveTab is one strip entry as the phone sees it.
@@ -104,6 +112,11 @@ type k3LiveSess struct {
 	// last tab's page until its own moved, Discord: EC), and a still page
 	// sends the video nothing new to show in its place.
 	still bool
+	// stillUntil: JPEGs go along with the video until then (k3LiveStillFor);
+	// stillAt is the last one, and stillOwed a picture the gap held back.
+	stillUntil time.Time
+	stillAt    time.Time
+	stillOwed  bool
 }
 
 type k3LiveState struct {
@@ -292,6 +305,10 @@ func (ss *k3LiveSess) sync() {
 		ss.attached, ss.tab, ss.page = true, snap.tab, snap.page
 		ss.vpW, ss.vpH, ss.vpAt, ss.lastPNG = 0, 0, time.Time{}, nil
 		ss.still = snap.tab != nil
+		ss.stillUntil, ss.stillAt, ss.stillOwed = time.Time{}, time.Time{}, false
+		if ss.still {
+			ss.stillUntil = time.Now().Add(k3LiveStillFor)
+		}
 		if snap.tab == nil {
 			out = append(out, map[string]any{"type": "status", "bound": false})
 		} else {
@@ -385,12 +402,15 @@ func (ss *k3LiveSess) frame() {
 		}
 	}
 	ss.mu.Lock()
-	still := ss.still
-	ss.still = false
+	now := time.Now()
+	still, owed := ss.stillDue(now)
 	ss.mu.Unlock()
 	if ss.z4RtcFrame(img) && !still { // z4_rtc.go: the video track carries it
 		ss.mu.Lock()
-		ss.lastPNG = raw
+		ss.lastPNG, ss.stillOwed = raw, owed
+		if owed {
+			ss.lastPNG = nil // captured again, so the JPEG held back still goes
+		}
 		ss.mu.Unlock()
 		return
 	}
@@ -405,10 +425,23 @@ func (ss *k3LiveSess) frame() {
 		w, h = float64(b.Dx()), float64(b.Dy())
 	}
 	ss.lastPNG = raw
+	ss.stillAt, ss.stillOwed = now, false
 	ss.seq++
 	seq := ss.seq
 	ss.mu.Unlock()
 	ss.send(map[string]any{"type": "frame", "data": base64.StdEncoding.EncodeToString(jp), "width": w, "height": h, "seq": seq})
+}
+
+// stillDue tells whether this capture also goes as a JPEG (ss.mu held):
+// the first after a page change always, then one per k3LiveStillGap until
+// stillUntil, and one the gap held back (owed) whenever it may go.
+func (ss *k3LiveSess) stillDue(now time.Time) (still, owed bool) {
+	still = ss.still || ss.stillOwed || now.Before(ss.stillUntil)
+	if still && !ss.still && now.Sub(ss.stillAt) < k3LiveStillGap {
+		still, owed = false, true
+	}
+	ss.still = false
+	return still, owed
 }
 
 // k3LiveJPEG scales img to fit the screencast's 1024x768 and encodes it.
