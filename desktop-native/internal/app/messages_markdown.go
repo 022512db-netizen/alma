@@ -136,7 +136,10 @@ func (a *App) msgTableOverlay(p *theme.Palette) func(c *ui.Context, d *parser.Do
 		src := d.Source()
 		key := "table:" + itoa(b.Start) + ":" + itoa(len(src))
 		btn := ghostIcon{w: 22, radius: radiusSm, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
-		bar := ui.Row(c.Key(key)).Absolute().Top(5).Right(5).Gap(1).Padding(1).
+		// The bar is keyed by where the table starts only: a key with the
+		// source's length would be a new element, with new state and
+		// transitions, every frame a reply streams below the table.
+		bar := ui.Row(c.Key("table:"+itoa(b.Start))).Absolute().Top(5).Right(5).Gap(1).Padding(1).
 			Background(p.Background).Border(1, p.Border).Radius(radiusMd)
 		copiedAt := a.copiedAt[key]
 		copied := !copiedAt.IsZero() && c.Now().Sub(copiedAt) < 2*time.Second
