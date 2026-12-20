@@ -17,7 +17,7 @@ import (
 func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 	pane := sel.Pane
 	dep := pane.ID + "|" + pane.Agent + "|" + pane.AgentStatus
-	b, id := sel.Backend, pane.ID
+	tap := ps.screenTap(sel.Backend, pane.ID)
 	if pane.AgentStatus != "blocked" {
 		ps.refused = false
 	}
@@ -30,9 +30,15 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 			ps.screenAsk = false
 		}
 		ps.effect("screen-ask", dep, func(ctx context.Context) {
+			sub := tap.join(hdcScreenAskPoll)
+			defer sub.leave()
 			for ctx.Err() == nil {
 				box, ask := false, false
-				if screen, err := b.Screen(ctx, id, false); err == nil {
+				read, ok := sub.next(ctx)
+				if !ok {
+					return
+				}
+				if screen, err := read.screen, read.err; err == nil {
 					box = herdr.InputBoxShows(screen)
 					// A dialog of agy's own that its transcript never
 					// mentions (the quota limit's "Add AI credits / Switch
@@ -50,9 +56,6 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 						ps.screenAsk = ask
 					}
 				})
-				if !hdcSleep(ctx, 1500*time.Millisecond) {
-					return
-				}
 			}
 		})
 		return
@@ -67,9 +70,15 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 		return
 	}
 	ps.effect("screen-ask", dep, func(ctx context.Context) {
+		sub := tap.join(hdcScreenAskPoll)
+		defer sub.leave()
 		for ctx.Err() == nil {
 			ask := false
-			if screen, err := b.Screen(ctx, id, false); err == nil {
+			read, ok := sub.next(ctx)
+			if !ok {
+				return
+			}
+			if screen, err := read.screen, read.err; err == nil {
 				ask = hdcScreenAsks(screen)
 			} else if ctx.Err() != nil {
 				return
@@ -79,12 +88,13 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 					ps.screenAsk = ask
 				}
 			})
-			if !hdcSleep(ctx, 1500*time.Millisecond) {
-				return
-			}
 		}
 	})
 }
+
+// hdcScreenAskPoll is how often the question watch reads the screen (at
+// least: the status line's reads, when more often, come too).
+var hdcScreenAskPoll = 1500 * time.Millisecond
 
 // hdcScreenAsks: the screen ends in a choice the banner can answer.
 func hdcScreenAsks(screen string) bool {

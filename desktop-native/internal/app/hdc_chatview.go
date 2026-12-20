@@ -759,13 +759,23 @@ func (a *App) hdcStatusEffect(sel *hdcSel, ps *hdcPaneSt) {
 		ps.effect("status", dep, func(context.Context) {})
 		return
 	}
-	b, id := sel.Backend, pane.ID
+	tap := ps.screenTap(sel.Backend, pane.ID)
 	ps.effect("status", dep, func(ctx context.Context) {
 		since := time.Now()
+		poll := hdcStatusIdlePoll
+		if working {
+			poll = hdcStatusWorkPoll
+		}
+		sub := tap.join(poll)
+		defer sub.leave()
 		for ctx.Err() == nil {
 			var next *herdr.StatusLine
-			if screen, err := b.Screen(ctx, id, false); err == nil {
-				next = herdr.AgentStatusLineOf(screen)
+			read, ok := sub.next(ctx)
+			if !ok {
+				return
+			}
+			if read.err == nil {
+				next = herdr.AgentStatusLineOf(read.screen)
 			}
 			if ctx.Err() != nil {
 				return
@@ -810,9 +820,7 @@ func (a *App) hdcStatusEffect(sel *hdcSel, ps *hdcPaneSt) {
 			case next != nil:
 				d = hdcStatusLivePoll
 			}
-			if !hdcSleep(ctx, d) {
-				return
-			}
+			sub.setEvery(d)
 		}
 	})
 }

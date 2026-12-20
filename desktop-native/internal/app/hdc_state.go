@@ -243,6 +243,10 @@ type hdcPaneSt struct {
 	imgNow, imgList []string
 
 	effects map[string]*hdcEffect
+	// tap: the plain screen the status line and the question watch share
+	// (hdc_screentap.go).
+	tapMu sync.Mutex
+	tap   *hdcScreenTap
 
 	// hdc_cite.go: the chat's items and where each reply was on screen
 	// (last frame), where quotes sent from here came from, the cites
