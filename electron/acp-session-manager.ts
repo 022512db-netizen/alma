@@ -20,7 +20,7 @@ import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAc
 import { withReadableToolError } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
 import { installAcpSystemPrompt } from './acp-system-prompt';
-import { acpCompactDue, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
+import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpUsedOf } from './acp-compact-guard';
 import { guardAcpModel, noteAcpSessionUpdate, softCancelAcpPrompt } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
@@ -211,6 +211,10 @@ export interface ACPSessionConfig {
     passthroughModelIds?: string[];
     /** The project's additional folders (projectFolders.ts), ACP's session additionalDirectories. */
     additionalDirectories?: string[];
+    /** The Context Window set on the model, for any agent: past it Alma compacts
+     * the agent's session (acp-compact-guard.ts). Not part of the agent's
+     * identity: changing it never restarts the agent by itself. */
+    compactWindow?: number;
 }
 
 interface ACPSession {
@@ -1085,6 +1089,10 @@ class ACPSessionManager {
         return toolHooksContext.getContext()?.sessionId?.startsWith('subagent:') === true;
     }
 
+    private isClaudeCodeSession(session: ACPSession): boolean {
+        return isClaudeCodeAcp(session.config.agent?.command ?? session.config.command, session.config.agent?.args ?? session.config.args);
+    }
+
     /**
      * Get an existing session or create a new one for a thread
      * If the cwd or apiProviderEnv has changed, recreate the session
@@ -1116,7 +1124,18 @@ class ACPSessionManager {
             const envChanged = JSON.stringify(oldEnv || {}) !== JSON.stringify(newEnv || {});
             const secretsChanged = (existingSession.secretsStamp ?? '') !== secretsStamp;
 
-            if (cwdChanged || envChanged || secretsChanged) {
+            // Past the window set on the model, an agent with no compact command
+            // of its own starts afresh: the new session's first prompt replays
+            // the thread within the replay budget (acp-compact-guard.ts).
+            const overWindow =
+                !acpCompactCommand(this.isClaudeCodeSession(existingSession), existingSession.availableCommands) &&
+                acpCompactDue(existingSession.contextUsed, acpCompactWindowFor(config));
+            if (cwdChanged || envChanged || secretsChanged || overWindow) {
+                if (overWindow) {
+                    console.log(
+                        `[ACP] Context ${existingSession.contextUsed} passed the window set on the model (${acpCompactWindowFor(config)}) and the agent has no compact command; starting a fresh session`
+                    );
+                }
                 if (secretsChanged) {
                     console.log(`[ACP] Injected secrets changed, recreating session`);
                 }
@@ -1295,11 +1314,13 @@ class ACPSessionManager {
                 const ctx = toolHooksContext.getContext();
                 return !!getPersonalAgent()?.isBackgroundTurn(ctx?.threadId || session.almaThreadId, ctx?.source);
             },
-            // Claude Code before 2.1.304 ignores the window set on the model;
-            // past it, the next prompt compacts first (acp-compact-guard.ts).
+            // Past the window set on the model the next prompt compacts first:
+            // Claude Code before 2.1.304 ignores the window, and other agents
+            // are never told it (acp-compact-guard.ts).
             compactFirst: () =>
-                isClaudeCodeAcp(session.config.agent?.command ?? session.config.command, session.config.agent?.args ?? session.config.args) &&
-                acpCompactDue(session.contextUsed, acpCompactWindowOf(session.config.apiProviderEnv)),
+                acpCompactDue(session.contextUsed, acpCompactWindowFor(session.config))
+                    ? acpCompactCommand(this.isClaudeCodeSession(session), session.availableCommands)
+                    : undefined,
             onCancelIgnored: () => {
                 if (this.sessions.get(sessionKey) !== session) return;
                 console.warn(`[ACP] Agent kept running after session/cancel — killing it (${sessionKey})`);

@@ -16,6 +16,14 @@ import (
 // it, and a thread with 200K set grew to 305,922 tokens without compacting
 // (Discord: xiaoyumuxi). So once the agent's context has reached the set
 // window, the next prompt is preceded by /compact.
+//
+// Other agents (Antigravity, Codex, DeepSeek Harness…) get no such
+// variable, and a window set on their model was never held: a thread read
+// 362,688 of a 256,000 window (Discord: xiaoyumuxi). Their window comes as
+// SessionConfig.CompactWindow, and past it the agent's own compact command
+// goes first when it advertises one (/compact, Gemini's /compress), else
+// the session is dropped and not resumed, so the next turn starts afresh
+// and replays the thread within the replay budget.
 
 // CompactAt is the share of the set window at which Alma compacts first.
 const CompactAt = 0.9
@@ -75,10 +83,38 @@ func (s *Session) noteContextUsed(update map[string]any) {
 	}
 }
 
-// compactDue: the session's agent holds more than the window the user set.
-// Only a Claude Code agent is given that window (ClaudeCodeCompactEnv).
-func (s *Session) compactDue() bool {
-	window, ok := CompactWindowOf(s.Config.APIProviderEnv)
+// CompactWindowFor is acpCompactWindowFor: the window set on the model,
+// for any agent; else the Claude Code variable.
+func CompactWindowFor(cfg SessionConfig) (int, bool) {
+	if w := cfg.CompactWindow; w >= 1000 && w <= ImplausibleWindow {
+		return w, true
+	}
+	return CompactWindowOf(cfg.APIProviderEnv)
+}
+
+// CompactCommand is acpCompactCommand: /compact for Claude Code and any
+// agent that advertises it, /compress for one that advertises that, ""
+// when the agent has neither.
+func CompactCommand(isClaudeCode bool, commands []AvailableCommand) string {
+	if isClaudeCode {
+		return "/compact"
+	}
+	has := map[string]bool{}
+	for _, c := range commands {
+		has[strings.ToLower(jsTrim(strings.TrimPrefix(c.Name, "/")))] = true
+	}
+	switch {
+	case has["compact"]:
+		return "/compact"
+	case has["compress"]:
+		return "/compress"
+	}
+	return ""
+}
+
+// compactDueFor: the session's agent holds more than the window set in cfg.
+func (s *Session) compactDueFor(cfg SessionConfig) bool {
+	window, ok := CompactWindowFor(cfg)
 	if !ok {
 		return false
 	}
@@ -88,12 +124,31 @@ func (s *Session) compactDue() bool {
 	return have && CompactDue(used, window)
 }
 
-// compactFirst sends /compact as a guarded prompt of its own; false when
-// the turn was stopped meanwhile, so its prompt is not sent.
-func (m *Manager) compactFirst(ctx context.Context, s *Session, send func(sid, text string) (*jsjson.Object, error), sid string) bool {
-	m.d.Log("[ACP] Context passed the window set on the model; /compact before the prompt (%s)", s.Key)
-	if _, err := m.Prompt(ctx, s, sid, func() (any, error) { return send(sid, "/compact") }); err != nil {
-		m.d.Log("[ACP] /compact before the prompt failed: %v", err)
+func (s *Session) compactCmd() string {
+	return CompactCommand(IsClaudeCodeAcp(s.Config.Command, s.Config.Args), s.AvailableCommands())
+}
+
+// compactCommand is the command to send before the next prompt ("" when
+// none is due or the agent has none).
+func (s *Session) compactCommand() string {
+	if !s.compactDueFor(s.Config) {
+		return ""
+	}
+	return s.compactCmd()
+}
+
+// needsFresh: past the window set in cfg with no compact command, so only
+// a fresh session shrinks the agent's context.
+func (s *Session) needsFresh(cfg SessionConfig) bool {
+	return s.compactDueFor(cfg) && s.compactCmd() == ""
+}
+
+// compactFirst sends cmd (/compact) as a guarded prompt of its own; false
+// when the turn was stopped meanwhile, so its prompt is not sent.
+func (m *Manager) compactFirst(ctx context.Context, s *Session, send func(sid, text string) (*jsjson.Object, error), sid, cmd string) bool {
+	m.d.Log("[ACP] Context passed the window set on the model; %s before the prompt (%s)", cmd, s.Key)
+	if _, err := m.Prompt(ctx, s, sid, func() (any, error) { return send(sid, cmd) }); err != nil {
+		m.d.Log("[ACP] %s before the prompt failed: %v", cmd, err)
 	}
 	return ctx.Err() == nil
 }

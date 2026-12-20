@@ -13888,11 +13888,9 @@ Write it in the same language as the user's message (or the agent's reply if the
         // The provider's own environment variables, over all of the above.
         apiProviderEnv = withAcpUserEnv(apiProviderEnv, provider.acpEnv);
         // The Context Window the user set on this model, enforced in Claude Code too.
-        apiProviderEnv = withClaudeCodeCompactWindow(
-            apiProviderEnv,
-            isClaudeCodeAcp(provider.acpCommand, provider.acpArgs),
-            ((provider.availableModels || []) as StoredProviderModel[]).find(m => m.id === modelId)?.capabilityOverrides?.contextWindow,
-        );
+        const compactWindow = ((provider.availableModels || []) as StoredProviderModel[]).find(m => m.id === modelId)?.capabilityOverrides
+            ?.contextWindow;
+        apiProviderEnv = withClaudeCodeCompactWindow(apiProviderEnv, isClaudeCodeAcp(provider.acpCommand, provider.acpArgs), compactWindow);
 
         // Determine the actual target model for the linked provider
         // For Claude Code ACP with OpenAI-compatible providers, use model mapping
@@ -13929,6 +13927,8 @@ Write it in the same language as the user's message (or the agent's reply if the
             // (haiku, opus, default …); the proxy must pass those through, not force
             // targetModelId onto every request (see acp-proxy-model.ts).
             passthroughModelIds: provider.acpCommand === 'claude-code-acp' ? acpMappedModelIds(provider.acpModelMapping) : undefined,
+            // …and held for every agent (acp-compact-guard.ts).
+            compactWindow: typeof compactWindow === 'number' && compactWindow > 0 ? compactWindow : undefined,
         };
     }
 

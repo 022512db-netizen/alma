@@ -41,8 +41,9 @@ export interface AcpTurnHooks {
     /**
      * Asked as a prompt goes out: send `/compact` first, as the agent's
      * context has passed the window the user set (acp-compact-guard.ts).
+     * A string is the command to send (`/compress`); true is `/compact`.
      */
-    compactFirst?: () => boolean;
+    compactFirst?: () => boolean | string | undefined;
     log?: (message: string) => void;
 }
 
@@ -201,20 +202,22 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
                 return Promise.reject(err);
             }
         };
-        let compactFirst = false;
+        let compactCommand: string | undefined;
         try {
-            compactFirst = typeof params?.sessionId === 'string' && !!params.sessionId && !!state.hooks.compactFirst?.();
+            const want = typeof params?.sessionId === 'string' && !!params.sessionId ? state.hooks.compactFirst?.() : undefined;
+            compactCommand = typeof want === 'string' && want ? want : want === true ? '/compact' : undefined;
         } catch {
-            compactFirst = false;
+            compactCommand = undefined;
         }
+        const compactFirst = compactCommand !== undefined;
         // Filled in below, before either promise settles.
         let entryRef: InflightPrompt | null = null;
         let agentPromise: Promise<unknown>;
         if (compactFirst) {
-            state.hooks.log?.('[ACP] Context passed the window set on the model; /compact before the prompt');
-            agentPromise = send(acpCompactPrompt(params.sessionId as string))
+            state.hooks.log?.(`[ACP] Context passed the window set on the model; ${compactCommand} before the prompt`);
+            agentPromise = send(acpCompactPrompt(params.sessionId as string, compactCommand))
                 .catch(err => {
-                    state.hooks.log?.(`[ACP] /compact before the prompt failed: ${err instanceof Error ? err.message : String(err)}`);
+                    state.hooks.log?.(`[ACP] ${compactCommand} before the prompt failed: ${err instanceof Error ? err.message : String(err)}`);
                     return undefined;
                 })
                 .then(res => {

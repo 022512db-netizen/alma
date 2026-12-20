@@ -12,6 +12,13 @@
  * preceded by `/compact`, which every Claude Code build understands. A
  * build that honours the variable compacts before this point, so the two
  * do not compact twice.
+ *
+ * Other agents (Antigravity, Codex, DeepSeek Harness…) get no such
+ * variable, so a window set on their model was never held at all: a thread
+ * read 362,688 of a 256,000 window (Discord: xiaoyumuxi). Alma holds it for
+ * them the same way: the agent's own compact command when it advertises one
+ * (`/compact`, Gemini's `/compress`), else a fresh agent session, whose first
+ * prompt replays the thread within the replay budget (acp-replay-budget.ts).
  */
 
 /** Share of the set window at which Alma compacts before the next prompt. */
@@ -39,12 +46,33 @@ export function acpCompactWindowOf(env: object | undefined | null): number | und
     return Number.isFinite(n) && n >= 1000 && n <= IMPLAUSIBLE_WINDOW ? Math.floor(n) : undefined;
 }
 
+/** The window set on the model, for any agent: the config's, else the Claude Code variable. */
+export function acpCompactWindowFor(config: { compactWindow?: number; apiProviderEnv?: object } | undefined | null): number | undefined {
+    const w = config?.compactWindow;
+    if (typeof w === 'number' && Number.isFinite(w) && w >= 1000 && w <= IMPLAUSIBLE_WINDOW) return Math.floor(w);
+    return acpCompactWindowOf(config?.apiProviderEnv);
+}
+
+/**
+ * The slash command that compacts this agent's session: `/compact` for
+ * Claude Code (every build has it) and any agent that advertises it,
+ * `/compress` for one that advertises that (Gemini CLI); undefined when the
+ * agent has neither, and only a fresh session shrinks its context.
+ */
+export function acpCompactCommand(isClaudeCode: boolean, commands: ReadonlyArray<{ name?: unknown }> | undefined | null): string | undefined {
+    if (isClaudeCode) return '/compact';
+    const names = new Set((commands ?? []).map(c => String(c?.name ?? '').replace(/^\//, '').trim().toLowerCase()));
+    if (names.has('compact')) return '/compact';
+    if (names.has('compress')) return '/compress';
+    return undefined;
+}
+
 /** Whether a prompt should be preceded by /compact. */
 export function acpCompactDue(used: number | undefined, window: number | undefined): boolean {
     return typeof used === 'number' && typeof window === 'number' && window > 0 && used >= window * ACP_COMPACT_AT;
 }
 
-/** The prompt that compacts a Claude Code session. */
-export function acpCompactPrompt(sessionId: string): { sessionId: string; prompt: Array<{ type: 'text'; text: string }> } {
-    return { sessionId, prompt: [{ type: 'text', text: '/compact' }] };
+/** The prompt that compacts a session: `command` (acpCompactCommand), /compact by default. */
+export function acpCompactPrompt(sessionId: string, command = '/compact'): { sessionId: string; prompt: Array<{ type: 'text'; text: string }> } {
+    return { sessionId, prompt: [{ type: 'text', text: command }] };
 }

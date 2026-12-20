@@ -193,7 +193,8 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 		env = acpsession.AcpAgentKeyEnv(acpCommand, str(provider, "apiKey"))
 	}
 	env = acpsession.WithAcpUserEnv(env, provider.Val("acpEnv"))
-	env = acpsession.ClaudeCodeCompactEnv(env, acpsession.IsClaudeCodeAcp(acpCommand, strList(provider.Val("acpArgs"))), userContextWindow(provider, modelID))
+	compactWindow := userContextWindow(provider, modelID)
+	env = acpsession.ClaudeCodeCompactEnv(env, acpsession.IsClaudeCodeAcp(acpCommand, strList(provider.Val("acpArgs"))), compactWindow)
 
 	target := ""
 	if linkedID != "" {
@@ -227,6 +228,9 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 		APIProviderEnv:   env,
 		LinkedProviderID: linkedID,
 		TargetModelID:    target,
+	}
+	if compactWindow > 0 {
+		c.CompactWindow = compactWindow // held for every agent
 	}
 	if acpCommand == "claude-code-acp" {
 		c.PassthroughModelIDs = acpsession.MappedModelIDs(modelMapping(mapping))

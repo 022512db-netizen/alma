@@ -156,7 +156,7 @@ func (m *Manager) Wire(s *Session, h UpdateHooks) *acp.Model {
 	m.Observe(s, model, h)
 	model.SetPromptGuard(func(ctx context.Context, sid string, run func() (*jsjson.Object, error)) (*jsjson.Object, error) {
 		// Past the window the user set, /compact first (g_compactguard.go).
-		if s.compactDue() && !m.compactFirst(ctx, s, model.PromptText, sid) {
+		if cmd := s.compactCommand(); cmd != "" && !m.compactFirst(ctx, s, model.PromptText, sid, cmd) {
 			return jsjson.Obj("stopReason", "cancelled"), nil
 		}
 		v, err := m.Prompt(ctx, s, sid, func() (any, error) { return run() })

@@ -31,6 +31,9 @@ type TurnACPConfig struct {
 	// AdditionalDirectories are the project's additional folders
 	// (electron/projectFolders.ts), sent as ACP's additionalDirectories.
 	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+	// CompactWindow is the Context Window set on the model, held for every
+	// agent (acpsession/g_compactguard.go).
+	CompactWindow int `json:"compactWindow,omitempty"`
 	// Agent is the agent as configured, before it was resolved to a local
 	// launch (what runs on an SSH project's host).
 	Agent *TurnACPAgent `json:"agent,omitempty"`

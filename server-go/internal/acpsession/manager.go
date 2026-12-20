@@ -60,6 +60,10 @@ type SessionConfig struct {
 	// AdditionalDirectories are the project's additional folders, the
 	// session's additionalDirectories.
 	AdditionalDirectories []string
+	// CompactWindow is the Context Window set on the model, for any agent:
+	// past it Alma compacts the session (g_compactguard.go). Not part of
+	// the agent's identity (sameAgent).
+	CompactWindow int
 }
 
 // AvailableCommand is an ACP slash command the agent advertises.
@@ -284,13 +288,19 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	m.mu.Lock()
 	if ex := m.sessions[key]; ex != nil {
 		secretsChanged := ex.secretsStamp != stamp
-		if ex.Config.sameAgent(cfg) && !secretsChanged {
+		// Past the window set on the model, an agent with no compact command
+		// starts afresh, not resumed (g_compactguard.go).
+		overWindow := ex.needsFresh(cfg)
+		if ex.Config.sameAgent(cfg) && !secretsChanged && !overWindow {
 			ex.mu.Lock()
 			ex.lastActiveAt = m.d.Now()
 			ex.mu.Unlock()
 			m.mu.Unlock()
 			m.d.Log("[ACP] Reusing existing session for thread %s, provider %s", threadID, providerID)
 			return ex, nil
+		}
+		if overWindow {
+			m.d.Log("[ACP] Context passed the window set on the model and the agent has no compact command; starting a fresh session (%s)", key)
 		}
 		if secretsChanged {
 			m.d.Log("[ACP] Injected secrets changed, recreating session (%s)", key)
@@ -525,7 +535,9 @@ func agentSessionID(s *Session) string {
 
 // park remembers a reaped session's agent session id for its key.
 func (m *Manager) park(s *Session, id string, now time.Time) {
-	if id == "" {
+	// One past the window with no compact command is not resumed: the next
+	// turn starts afresh (g_compactguard.go).
+	if id == "" || s.needsFresh(s.Config) {
 		return
 	}
 	m.mu.Lock()

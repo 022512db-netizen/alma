@@ -5,7 +5,7 @@
  * preceded by /compact.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { acpCompactDue, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
+import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
 import { cancelAcpPrompt, guardAcpModel } from './acp-turn-guard';
 
 function deferred<T = unknown>() {
@@ -98,5 +98,34 @@ describe('acp-compact-guard', () => {
         await model.doStream({});
         expect(sent).toHaveLength(1);
         expect(sent[0].params.prompt[0].text).toBe('hi');
+    });
+
+    it("sends the agent's own compact command", async () => {
+        const { model, sent } = fakeModel();
+        guardAcpModel(model, { compactFirst: () => '/compress' });
+        await model.doStream({});
+        expect(sent[0].params.prompt[0].text).toBe('/compress');
+        sent[0].d.resolve({ stopReason: 'end_turn' });
+        await flush();
+        expect(sent[1].params.prompt[0].text).toBe('hi');
+    });
+});
+
+// xiaoyumuxi: Antigravity read 362,688 of a 256,000 window set on its model;
+// only Claude Code was ever held to it.
+describe('the window held for every agent', () => {
+    it('takes the window from the config, else the Claude Code variable', () => {
+        expect(acpCompactWindowFor({ compactWindow: 256_000 })).toBe(256_000);
+        expect(acpCompactWindowFor({ compactWindow: 12 })).toBeUndefined();
+        expect(acpCompactWindowFor({ apiProviderEnv: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200k' } })).toBe(200_000);
+        expect(acpCompactWindowFor(undefined)).toBeUndefined();
+    });
+
+    it("picks the agent's compact command, or none", () => {
+        expect(acpCompactCommand(true, [])).toBe('/compact');
+        expect(acpCompactCommand(false, [{ name: 'review' }, { name: 'compact' }])).toBe('/compact');
+        expect(acpCompactCommand(false, [{ name: '/compress' }])).toBe('/compress');
+        expect(acpCompactCommand(false, [{ name: 'review' }])).toBeUndefined();
+        expect(acpCompactCommand(false, undefined)).toBeUndefined();
     });
 });
