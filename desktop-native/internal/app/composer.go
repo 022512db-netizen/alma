@@ -120,6 +120,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	placeholder = a.ux30Placeholder(placeholder, home)
 	// lead_ui.go: a lead chat asks for the goal
 	placeholder = a.leadPlaceholder(placeholder, key, home)
+	placeholder = a.sgPlaceholder(placeholder, key)   // ux_sg_ghost.go: the first suggestion
 	placeholder = a.ux64Placeholder(placeholder, key) // ux64_enter_continue.go
 	if sideDock {
 		placeholder = i18n.T("chat.sideChat.inputPlaceholder", "Ask a side question…")
@@ -187,6 +188,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					return true
 				}
 				if a.ux15QueueKey(key, k) { // ⌥↑ edits, ⌘⇧↩ steers a queued message (ux15_keys.go)
+					return true
+				}
+				if a.sgTabKey(key, k) { // the placeholder's suggestion (ux_sg_ghost.go)
 					return true
 				}
 				st, en := k.Selection()
