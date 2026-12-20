@@ -2041,6 +2041,29 @@ class AppModel {
         patchThread(threadId) { it.copy(isGenerating = false) }
     }
 
+    /**
+     * Asks the server which of [stale] — turns this phone has believed
+     * under way since the last check — are still generating, and ends the
+     * rest. A server with no relay (a cloud alma-server reached directly)
+     * sends no "reply finished" push, so a turn that ended while the
+     * backgrounded socket was quiet kept the Live Update on "Replying"
+     * (Discord: fan).
+     */
+    suspend fun recheckGenerating(stale: Set<String>) {
+        val a = api ?: return
+        if (stale.isEmpty()) return
+        val listed = runCatching { a.threads() }.getOrNull() ?: return
+        val byId = listed.associateBy { it.id }
+        for (id in stale) {
+            val t = byId[id] ?: continue
+            if (!t.isGenerating && id in generatingIds) {
+                Log.app.info("reply finished by recheck: $id")
+                generatingIds = generatingIds - id
+                patchThread(id) { it.copy(isGenerating = false) }
+            }
+        }
+    }
+
     private inline fun patchThread(id: String, f: (ChatThread) -> ChatThread) {
         val i = threads.indexOfFirst { it.id == id }
         if (i >= 0) threads = threads.toMutableList().also { it[i] = f(it[i]) }

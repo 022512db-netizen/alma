@@ -106,6 +106,8 @@ class ReplyKeepAlive : Service() {
         private const val EXTRA_THREAD = "threadId"
         /** No turn is worth holding the phone awake longer than this. */
         private const val MAX_MS = 30L * 60 * 1000
+        /** How often a turn that still looks under way is checked with the server. */
+        private const val RECHECK_MS = 45_000L
 
         private var running = false
         private var watching = false
@@ -127,6 +129,20 @@ class ReplyKeepAlive : Service() {
                     if (s == null) stop(c)
                     else if (running) runCatching { NotificationManagerCompat.from(c).notify(NOTIFICATION_ID, notification(c, s)) }
                     else start(c)
+                }
+            }
+            // The socket alone says when a turn ends, and a backgrounded one
+            // may miss it with no push to cover (a cloud server reached
+            // directly has no relay): ask the server now and then while a
+            // turn has looked under way since the last ask.
+            app.scope.launch {
+                var seen = emptySet<String>()
+                while (true) {
+                    kotlinx.coroutines.delay(RECHECK_MS)
+                    val now = app.generatingIds
+                    val stale = now intersect seen
+                    seen = now
+                    if (stale.isNotEmpty()) runCatching { app.recheckGenerating(stale) }
                 }
             }
             ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
