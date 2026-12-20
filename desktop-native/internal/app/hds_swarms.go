@@ -261,7 +261,7 @@ func hdsParentUnder(snap herdr.Snapshot) map[string]string {
 // member's, and child terminal's rows marked Under its parent/coordinator tab.
 func (a *App) hdsConversations(sel hdsSel, act *herdr.ActivityState, pid string) []herdr.Conversation {
 	a.hdsPollSwarms(sel)
-	list := herdr.Conversations(sel.State.Snapshot, act, pid)
+	list := a.hds.convs.get(sel, act, pid)
 	var teams []hdsSwarmTeam
 	if sel.Host != nil {
 		if h := a.hds.swarms[sel.Host.ID]; h != nil {

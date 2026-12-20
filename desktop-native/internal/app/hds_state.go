@@ -86,6 +86,9 @@ type hdsDrag struct {
 }
 
 type hdsState struct {
+	// convs is herdr.Conversations as last read, per store, snapshot and
+	// activity (hds_convmemo.go).
+	convs hdsConvMemo
 	// kidsOpen: the leads whose finished children are unfolded (hds_nest.go).
 	kidsOpen map[string]bool
 	// merge is the herdr agents listed in Alma's sidebar (hds_merge.go).
