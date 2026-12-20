@@ -120,6 +120,8 @@ export interface GenerateChatResponseOptions {
     /** The Bot Room the turn belongs to. */
     roomThreadId?: string;
     noTools?: boolean;
+    /** A side question (readOnlyTurn.ts): only the reading tools. */
+    readOnly?: boolean;
     ephemeralModel?: boolean;
     userMessageMetadata?: Record<string, unknown>;
     // Ephemeral context from channel bridges (platformHint, groupChatContext, etc.)

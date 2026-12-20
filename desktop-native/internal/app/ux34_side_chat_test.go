@@ -436,3 +436,24 @@ func TestUx34OpenSideFromSidebarStaysInDockWithoutParentHistory(t *testing.T) {
 		t.Fatal("outIPanel should match top bar cviPackage cube icon")
 	}
 }
+
+// A side question reads to answer and runs nothing: its sends are read-only,
+// with only the reading tools and no MCP (Discord: xiaoyumuxi).
+func TestUx34SideSendIsReadOnly(t *testing.T) {
+	ux34Sides = map[string]*ux34Side{"side": {Parent: "main", Base: 2}}
+	defer func() { ux34Sides = nil }()
+	a, _ := liveApp()
+	side := a.cmpPayload("side", nil, nil)
+	if side["readOnly"] != true {
+		t.Fatalf("side chat send not read-only: %v", side["readOnly"])
+	}
+	if b, _ := json.Marshal(side["tools"]); string(b) != `["Read","Grep","Glob"]` {
+		t.Fatalf("side chat tools: %s", b)
+	}
+	if b, _ := json.Marshal(side["enabledMCPServerIds"]); string(b) != `[]` {
+		t.Fatalf("side chat MCP: %s", b)
+	}
+	if main := a.cmpPayload("main", nil, nil); main["readOnly"] != nil {
+		t.Fatalf("main thread send read-only: %v", main["readOnly"])
+	}
+}

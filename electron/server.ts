@@ -316,6 +316,7 @@ import { registerThreadBriefRoutes } from './threadBrief/api';
 import { ensureEnabledAt as ensureThreadBriefEnabledAt, initProjectAffinityHook, initThreadBriefClerk, scheduleThreadBrief } from './threadBrief/service';
 import { evaluateProjectAffinity, initProjectSuggestionClerk } from './threadBrief/projects';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
+import { READ_ONLY_TURN_PROMPT, readOnlyToolGate } from './readOnlyTurn';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
 import { setCurrentModelContext, clearCurrentModelContext, releaseModelContext, type ModelContext } from './tools/modelRegistry';
@@ -22521,6 +22522,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     hummingbirdContext,
                     botId,
                     roomThreadId,
+                    readOnly,
                 } = payload.data;
                 let { retryOfMessageId, regenerate } = payload.data;
                 // A Retry naming the user message the thread ends on (its turn
@@ -22673,6 +22675,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     sourceClient,
                     source,
                     noTools,
+                    ...(readOnly === true ? { readOnly: true } : {}),
                     ephemeralModel,
                     userMessageMetadata,
                     ephemeralContext,
@@ -29526,6 +29529,11 @@ ${memoryList}`;
         if (toolSet.keys) ({ effectiveToolKeys, initialActiveTools } = toolSet.keys);
         // Lead mode (docs/lead.md): the lead directs; whatever the gates above let in, it holds no tool that does the work.
         if (toolSet.keys) ({ tools: selectedTools, effectiveToolKeys, initialActiveTools } = leadToolGate(threadId, selectedTools, { effectiveToolKeys, initialActiveTools }));
+        // A side question (readOnlyTurn.ts): it reads to answer, and does nothing else.
+        if (opts?.readOnly) {
+            ({ tools: selectedTools, effectiveToolKeys, initialActiveTools } = readOnlyToolGate(true, selectedTools, { effectiveToolKeys, initialActiveTools }));
+            systemPrompt += READ_ONLY_TURN_PROMPT;
+        }
 
         // TodoWrite guidance is now part of the todo skill
 

@@ -54,7 +54,8 @@ var idleSeq atomic.Uint64
 // fromQuickChat and hummingbirdContext left them in G27 slice 4
 // (idleQuickChat); a string ephemeralContext in slice 5 (alma thread
 // send's note, folded in by goEphemeral).
-var idleNodeFields = []string{"noTools", "ephemeralModel"}
+// readOnly: a side question, whose tools Node gates (electron/readOnlyTurn.ts).
+var idleNodeFields = []string{"noTools", "ephemeralModel", "readOnly"}
 
 // idleQuickChat is prepareTurn's QuickChat injection for the send's frame
 // (Node 524cf5276, generateChatResponse): with the
