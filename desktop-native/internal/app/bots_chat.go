@@ -37,28 +37,27 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 	})
 }
 
-// botTypingBanner displays which bot is currently responding in a room or DM.
+// botTypingBanner is the one status line above the composer in a bot DM:
+// plain inline text and the working spinner, no capsule chrome.
+//
+// A bot room is different: it shows who is speaking on that member's chip
+// (pulsing dot + inline timer), so this line stays out of rooms — one
+// status entry per turn, never two.
 func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 	if ts == nil || !a.generating[ts.id] {
+		return
+	}
+	if a.botRoomFor(ts.id) != nil {
 		return
 	}
 	ba := a.bots.speaking[ts.id]
 	if ba == nil || ba.Name == "" {
 		return
 	}
-	colorHex := ""
-	if ba.Color != nil {
-		colorHex = *ba.Color
-	}
-	seed := ba.Slug
-	if seed == "" {
-		seed = ba.Name
-	}
-	ui.Row(c.Key("bot-typing-"+ts.id)).Margin(0, 0, 6.5, 0).Padding(4, 9.75).Gap(6.5).AlignItems(ui.Center).
-		Radius(radiusMd).Background(p.Muted.Alpha(.45)).Border(1, p.Border.Alpha(.5)).Children(func() {
-		botAvatar(c.Key("av"), p, ba.Avatar, colorHex, seed, 18, true)
+	ui.Row(c.Key("bot-typing-"+ts.id)).Margin(0, 0, 6.5, 0).Padding(4, 9.75).Gap(6.5).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, i18n.T("bots.responding", "{{name}} is responding…", "name", ba.Name)).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
+		p3ClockSpinner(c)
 	})
 }
 
@@ -100,13 +99,23 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 					chip := ui.Row(c.Key("rm-mem-"+m.BotID)).Padding(2.5, 8).Gap(5).AlignItems(ui.Center).
 						Radius(999).Background(bg).Border(1, border)
 					chip.Children(func() {
-						botAvatarLive(c.Key("av"), p, m.Avatar, m.Color, m.Slug, 16, botMemberMood(room, m, isSpeaking), "chip-"+room.ThreadID, false)
+						// A speaking bot's state lives here and nowhere else: a
+						// pulsing dot on its avatar, and — active member only —
+						// the elapsed time in plain 11px tabular text beside
+						// its name. No separate "Working" bar, no second timer.
+						av := ui.Box(c.Key("mem-av-"+m.BotID)).Size(16, 16).Shrink(0)
+						av.Children(func() {
+							botAvatarLive(c.Key("av"), p, m.Avatar, m.Color, m.Slug, 16, botMemberMood(room, m, isSpeaking), "chip-"+room.ThreadID, false)
+							if isSpeaking {
+								botSpeakingDot(c, room.ThreadID, m.BotID, col, p.Card)
+							}
+						})
 						label := m.Name
 						label += botRoomRoleSuffix(room.Mode, m.Role)
-						if isSpeaking {
-							label += " ●"
-						}
 						ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
+						if isSpeaking {
+							botSpeakingClock(c, p, room.ThreadID)
+						}
 					})
 				}
 				// Add member toggle button
