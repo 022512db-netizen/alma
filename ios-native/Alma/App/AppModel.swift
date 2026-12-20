@@ -1878,8 +1878,17 @@ final class AppModel {
     /// so recent-activity project lists move it to the top immediately (Discord: 不想睡觉).
     private func bumpThreadActivity(_ id: String, at date: Date) {
         guard let i = threads.firstIndex(where: { $0.id == id }), date > threads[i].updatedAt else { return }
-        threads[i].updatedAt = date
-        threads.sort { $0.updatedAt > $1.updatedAt }
+        // One move, not a sort of every chat: this runs on each message a
+        // reply adds or updates.
+        var t = threads[i]
+        t.updatedAt = date
+        let to = threads[..<i].firstIndex(where: { $0.updatedAt < date }) ?? i
+        if to == i {
+            threads[i] = t
+        } else {
+            threads.remove(at: i)
+            threads.insert(t, at: to)
+        }
     }
 
     // MARK: Notifications
@@ -2295,10 +2304,14 @@ final class AppModel {
         case "generating_snapshot":
             let next = Set(e.data["ids"]?.array?.compactMap(\.string) ?? [])
             if generatingIdsCurrent { for id in generatingIds.subtracting(next) { noteReplyEnded(id) } }
-            generatingIds = next
-            generatingIdsCurrent = true
+            if generatingIds != next { generatingIds = next }
+            if !generatingIdsCurrent { generatingIdsCurrent = true }
             for id in generatingIds { generatingSeenAt[id] = Date() }
-            for i in threads.indices { threads[i].isGenerating = generatingIds.contains(threads[i].id) }
+            // Only the rows that changed: a write to any element re-runs
+            // every view that read the list (postmortem 371).
+            for i in threads.indices where threads[i].isGenerating != generatingIds.contains(threads[i].id) {
+                threads[i].isGenerating.toggle()
+            }
             let nextSub = Set(e.data["subagents"]?.array?.compactMap(\.string) ?? [])
             subagentSnapshotIds = nextSub
             for tid in Array(liveSubagentRuns.keys) where !nextSub.contains(tid) {
@@ -2310,14 +2323,18 @@ final class AppModel {
             guard let id = e.data["id"]?.string else { break }
             let on = e.data["isGenerating"]?.bool ?? false
             let was = generatingIds.contains(id)
-            if on { generatingIds.insert(id); generatingSeenAt[id] = Date(); failedReplies.remove(id) } else {
+            if on {
+                if !was { generatingIds.insert(id) }
+                generatingSeenAt[id] = Date()
+                if failedReplies.contains(id) { failedReplies.remove(id) }
+            } else {
                 if was { noteReplyEnded(id) }
-                generatingIds.remove(id)
+                if was { generatingIds.remove(id) }
                 if subagentWorkingIds.contains(id) {
                     Task { await settleLiveSubagents(threadId: id) }
                 }
             }
-            if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].isGenerating = on }
+            if let i = threads.firstIndex(where: { $0.id == id }), threads[i].isGenerating != on { threads[i].isGenerating = on }
             bots.handleThreadGenerating(threadId: id, isGenerating: on, data: e.data)
             if e.data["reason"]?.string != "reset", on || was {
                 bumpThreadActivity(id, at: e.timestamp)

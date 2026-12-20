@@ -12,6 +12,8 @@
 // (4 by default), e.g. for pages loaded with ALMA_DEV_LOAD_OLDER; the run
 // starts from the end wherever the chat was left, and lets go of what a
 // reader's drag lets go of (`began`: PrependHold's hold).
+// ALMA_DEV_SCROLL_STRESS_LIST=1 runs it on the chat list instead, with no
+// chat opened.
 
 #if DEBUG
 import QuartzCore
@@ -141,13 +143,22 @@ final class ScrollStress: NSObject {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
         var best: UIScrollView?
         func walk(_ v: UIView) {
-            if let s = v as? UIScrollView, s.contentSize.height > (best?.contentSize.height ?? 0), s.contentSize.width <= s.bounds.width + 1 {
+            if let s = v as? UIScrollView, s.contentSize.height > (best?.contentSize.height ?? 0), s.contentSize.width <= s.bounds.width + 1,
+               onScreen(s) {
                 best = s
             }
             v.subviews.forEach(walk)
         }
         windows.forEach(walk)
         return best
+    }
+
+    /// Shown, and mostly inside its window: not the page a pager keeps
+    /// alive beside the one on show.
+    private static func onScreen(_ v: UIView) -> Bool {
+        guard let w = v.window, !v.isHidden, v.alpha > 0.01 else { return false }
+        let f = v.convert(v.bounds, to: w).intersection(w.bounds)
+        return !f.isNull && f.width >= w.bounds.width * 0.5
     }
 }
 #endif

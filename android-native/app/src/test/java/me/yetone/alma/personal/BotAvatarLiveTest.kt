@@ -44,7 +44,10 @@ class BotAvatarLiveTest {
         assertTrue(mid.r[0] < 12.4f && mid.r[0] > 2.7f)
         val (_, done) = b.pose(0, 6.0, false)
         assertTrue(!done)
-        assertTrue(!b.moving(6.0) || b.mood == BotMood.SLEEP)
+        // Asleep it holds still once the change has played (postmortem 371).
+        assertTrue(b.moving(5.3))
+        assertTrue(!b.moving(6.0))
+        assertTrue(b.pose(0, 7.0, false).first.cy == b.pose(0, 9.3, false).first.cy)
         assertTrue(!BotLiveAnim(BotMood.IDLE, 0.0).moving(5.0))
     }
 }

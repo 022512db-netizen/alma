@@ -2533,10 +2533,12 @@ private struct Shimmer: ViewModifier {
 
     func body(content: Content) -> some View {
         if active && !plain {
-            // At the display's rate: at 30 a second the band stepped ~7pt a
-            // frame and read as a stutter beside a 120 Hz scroll. One small
-            // label's shader, only while its step runs.
-            TimelineView(.animation) { timeline in
+            // At 60: at 30 the band stepped ~7pt a frame and read as a
+            // stutter, but at the panel's 120 each tick re-ran the row's
+            // hosting graph inside the chat list's cell twice as often as
+            // the eye needs, beside the scroll it competes with (postmortem
+            // 331, 371).
+            TimelineView(.animation(minimumInterval: 1.0 / 60)) { timeline in
                 let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
                 content.visualEffect { view, proxy in
                     let width = proxy.size.width

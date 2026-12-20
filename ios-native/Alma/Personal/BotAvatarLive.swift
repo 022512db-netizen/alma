@@ -236,7 +236,10 @@ enum BotLive {
         case .sleep:
             ps.r = circle(sleepR)
             ps.alpha = 0.8
-            if !still { ps.cy = 0.06 * blobR + CGFloat(sin(t * 2 * .pi / 1.8)) * 0.14 * blobR }
+            // Lowered, and still: a bob went on at 60 frames a second for
+            // as long as a bot was off, redrawing its row in the list with
+            // nothing new to say (postmortem 331, 371).
+            ps.cy = still ? 0 : 0.06 * blobR
         case .idle:
             ps.eyes = 1
         }
@@ -309,10 +312,18 @@ struct BotLiveAnim {
         return (BotLive.lerp(from, target, CGFloat(BotLive.easeOutQuint(BotLive.clamp01(t / BotLive.morphSec)))), true)
     }
 
-    /// Whether frames must keep coming at now.
+    /// Whether frames must keep coming at now: while a change plays, and
+    /// for as long as it thinks (its dots pulse). Asleep it holds still.
     func moving(at now: Date) -> Bool {
-        if mood == .thinking || mood == .sleep { return true }
+        if mood == .thinking { return true }
         return now.timeIntervalSince(since) < 0.62
+    }
+
+    /// How often: a change plays at 60, the thinking dots at 30 (a pulse
+    /// of a second and a half needs no more, and it may go on for minutes
+    /// in a list row).
+    func frameInterval(at now: Date) -> Double {
+        mood == .thinking && now.timeIntervalSince(since) >= 0.62 ? 1.0 / 30 : 1.0 / 60
     }
 }
 
@@ -388,7 +399,7 @@ struct BotLiveFace: View {
         let _ = settle
         Group {
             if !still && a.moving(at: .now) {
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { tl in
+                TimelineView(.animation(minimumInterval: a.frameInterval(at: .now))) { tl in
                     canvas(a, at: tl.date, still: still)
                 }
             } else {
@@ -401,12 +412,11 @@ struct BotLiveFace: View {
             let cur = anim ?? BotLiveAnim(mood: old, since: .distantPast)
             let (from, _) = cur.pose(shape: shapeIndex, at: now, still: still)
             anim = BotLiveAnim(mood: new, since: now, from: still ? nil : from)
-            if new != .thinking && new != .sleep {
-                // Frames stop once the change has played: look again then.
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(700))
-                    settle &+= 1
-                }
+            // Frames stop (or, thinking, slow to 30) once the change has
+            // played: look again then.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(700))
+                settle &+= 1
             }
         }
     }

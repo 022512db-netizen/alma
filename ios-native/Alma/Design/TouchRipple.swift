@@ -56,12 +56,14 @@ final class TouchRipples {
     @ObservationIgnored private var owed: Double = 0
     @ObservationIgnored private var peak: Float = 0
     @ObservationIgnored private var lastPublish: CFTimeInterval = 0
-    /// While a finger is in the water the surface the shaders read changes
-    /// every frame, so the swell keeps up with the finger and with a 120 Hz
-    /// scroll (at 30 a second it trailed visibly behind both); once the
-    /// finger lifts, the calming water changes at most this often. The wave
-    /// always steps at `rate`.
-    static let calmPublishRate: Double = 60
+    /// How often the surface the shaders read changes while a finger is in
+    /// the water (at 30 the swell trailed visibly behind the finger), and
+    /// once it lifts. Not every frame: each change re-runs the body of every
+    /// line on screen, inside its list cell, and at a 120 Hz panel that took
+    /// the main thread from the scroll under the finger (postmortem 371).
+    /// The wave always steps at `rate`.
+    static let fingerPublishRate: Double = 60
+    static let calmPublishRate: Double = 30
     private static let colorSpace = CGColorSpaceCreateDeviceRGB()
     #if DEBUG
     @ObservationIgnored private var stroke: (from: CGPoint, to: CGPoint, at: CFTimeInterval)?
@@ -188,7 +190,7 @@ final class TouchRipples {
         }
         if finger == nil && peak < 0.004 {
             calm()
-        } else if finger != nil || now - lastPublish >= 1 / Self.calmPublishRate - 0.002 {
+        } else if now - lastPublish >= 1 / (finger != nil ? Self.fingerPublishRate : Self.calmPublishRate) - 0.002 {
             lastPublish = now
             publish()
         }

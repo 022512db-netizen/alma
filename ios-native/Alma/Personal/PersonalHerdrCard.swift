@@ -19,7 +19,11 @@ struct HerdrChatMade: Equatable, Identifiable {
     /// Every chat the turn handed work to, in order, each once.
     static func find(in parts: [Part]) -> [HerdrChatMade] {
         var out: [HerdrChatMade] = []
-        for p in parts where p.kind == .tool {
+        // A reply's row asks on every body pass, a long work log has dozens
+        // of tool outputs, and the regex (after dropping colour codes) went
+        // through each in full: most of a scrolled chat's main thread. The
+        // line is plain text (task.ts), so outputs without it are passed by.
+        for p in parts where p.kind == .tool && mentions(p.output) {
             for made in parse(text(p.output)) where !out.contains(where: { $0.paneID == made.paneID }) {
                 out.append(made)
             }
@@ -48,6 +52,16 @@ struct HerdrChatMade: Equatable, Identifiable {
         let home = cwd == "~" || cwd.wholeMatch(of: /\/(Users|home)\/[^\/]+/) != nil
         let name = cwd == "/" ? "/" : home ? "~" : (cwd as NSString).lastPathComponent
         return name.caseInsensitiveCompare(workspace) == .orderedSame ? nil : name
+    }
+
+    /// Whether some string in v says "Herdr chat", without joining them.
+    static func mentions(_ v: JSONValue) -> Bool {
+        switch v {
+        case .string(let s): return s.contains("Herdr chat")
+        case .array(let a): return a.contains(where: mentions)
+        case .object(let o): return o.values.contains(where: mentions)
+        default: return false
+        }
     }
 
     /// A tool part's output as plain text (also read for dispatched runs).

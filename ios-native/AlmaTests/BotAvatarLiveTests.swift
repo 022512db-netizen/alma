@@ -43,6 +43,21 @@ final class BotAvatarLiveTests: XCTestCase {
         XCTAssertFalse(BotLiveAnim(mood: .idle, since: .distantPast, from: nil).moving(at: t0))
     }
 
+    /// A list row's face never keeps the main thread busy for a mood that
+    /// lasts: asleep it holds still once the change has played, thinking
+    /// pulses at 30 (postmortem 331, 371).
+    func testLastingMoodsAreCheap() {
+        let t0 = Date(timeIntervalSince1970: 1000)
+        let sleep = BotLiveAnim(mood: .sleep, since: t0, from: nil)
+        XCTAssert(sleep.moving(at: t0.addingTimeInterval(0.2)))
+        XCTAssertFalse(sleep.moving(at: t0.addingTimeInterval(1)), "a sleeping face stops its timeline")
+        XCTAssertFalse(BotLiveAnim(mood: .sleep, since: .distantPast, from: nil).moving(at: t0))
+        XCTAssertEqual(BotLive.pose(.sleep, shape: 0, t: 1, still: false).cy, BotLive.pose(.sleep, shape: 0, t: 7, still: false).cy)
+        let thinking = BotLiveAnim(mood: .thinking, since: t0, from: nil)
+        XCTAssertEqual(thinking.frameInterval(at: t0.addingTimeInterval(0.2)), 1.0 / 60, accuracy: 1e-9)
+        XCTAssertEqual(thinking.frameInterval(at: t0.addingTimeInterval(5)), 1.0 / 30, accuracy: 1e-9)
+    }
+
     func testMoodShots() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let dir = "/tmp/bot-moods"

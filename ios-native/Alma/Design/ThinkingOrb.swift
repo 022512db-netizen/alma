@@ -19,9 +19,10 @@ struct ThinkingOrb: View {
     private static let start = Date()
 
     var body: some View {
-        // At the display's rate, as the dots move (a few ellipses a frame,
-        // only while a reply thinks).
-        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { context in
+        // At 60, as the dots move: smooth, and half the frames of a 120 Hz
+        // panel, while a reply thinks beside a list being scrolled
+        // (postmortem 331, 371).
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { context in
             Canvas(opaque: false, rendersAsynchronously: false) { gc, canvasSize in
                 // Reduced motion: the same representative frame the desktop
                 // freezes on.

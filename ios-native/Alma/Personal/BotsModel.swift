@@ -56,17 +56,20 @@ final class BotsModel {
     }
 
     func handleThreadGenerating(threadId: String, isGenerating: Bool, data: JSONValue) {
+        // Written only on a change: every chat's start and stop comes
+        // through here, and a write, even of nothing, re-runs each view that
+        // read the map (the chat list's bot cards among them).
         if !isGenerating {
-            speakingByThread.removeValue(forKey: threadId)
+            if speakingByThread[threadId] != nil { speakingByThread.removeValue(forKey: threadId) }
             return
         }
         if let author = BotAuthorMeta(data["botAuthor"]) {
-            speakingByThread[threadId] = author
+            if speakingByThread[threadId] != author { speakingByThread[threadId] = author }
         } else if let botId = data["botId"]?.string, !botId.isEmpty {
             let name = data["botName"]?.string ?? bot(for: botId)?.name ?? botId
             let slug = data["botSlug"]?.string ?? bot(for: botId)?.slug ?? botId
             let existing = bot(for: botId)
-            speakingByThread[threadId] = BotAuthorMeta(
+            let author = BotAuthorMeta(
                 .object([
                     "botId": .string(botId),
                     "slug": .string(slug),
@@ -75,6 +78,7 @@ final class BotsModel {
                     "color": .string(existing?.color ?? ""),
                 ])
             )
+            if speakingByThread[threadId] != author { speakingByThread[threadId] = author }
         }
     }
 

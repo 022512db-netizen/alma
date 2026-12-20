@@ -238,7 +238,9 @@ object BotLive {
             BotMood.SLEEP -> {
                 ps.r.fill(SLEEP_R)
                 ps.alpha = 0.8f
-                if (!still) ps.cy = 0.06f * BLOB_R + sin(t * 2 * PI / 1.8).toFloat() * 0.14f * BLOB_R
+                // Lowered, and still: a bob kept the frame clock going for as
+                // long as a bot was off (postmortem 371).
+                if (!still) ps.cy = 0.06f * BLOB_R
             }
             BotMood.IDLE -> ps.eyes = 1f
         }
@@ -312,9 +314,10 @@ class BotLiveAnim(val mood: BotMood, val since: Double, val from: BotPose? = nul
         return BotLive.lerp(from, target, BotLive.easeOutQuint(BotLive.clamp01(t / BotLive.MORPH_SEC)).toFloat()) to true
     }
 
-    /** Whether frames must keep coming at now. */
+    /** Whether frames must keep coming at now: while a change plays, and
+     *  while it thinks (its dots pulse). Asleep it holds still. */
     fun moving(now: Double): Boolean =
-        mood == BotMood.THINKING || mood == BotMood.SLEEP || now - since < 0.62
+        mood == BotMood.THINKING || now - since < 0.62
 }
 
 private fun mixColor(a: Color, b: Color, k: Float): Color =

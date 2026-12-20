@@ -5,6 +5,7 @@ import XCTest
 /// The side switch says the same kind of name in every segment, the longest
 /// that fits whole: "远程桌面" had been cut off in an open Duo's narrow list
 /// (Discord: yetone, "也太丑了").
+@MainActor
 final class SideSwitchLabelsTests: XCTestCase {
     private let font = SideSwitch.labelFont(.large)
     private let zh = (full: ["Alma", "herdr", "远程桌面"], short: ["Alma", "herdr", "桌面"])
