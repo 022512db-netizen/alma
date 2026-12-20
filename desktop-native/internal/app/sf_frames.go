@@ -22,9 +22,11 @@ import (
 // sfStreamFPS is the frames a second a reply streaming on screen draws
 // at most: its words fading in (markdown.Reveal), its blocks appearing
 // (m1_mdappear.go) and the chat's end gliding (ListState.FollowFrameRate)
-// asked for one at every refresh, 120 a second on ProMotion, each frame
-// the whole window built anew. A 60 Hz display still draws at each.
-var sfStreamFPS float32 = 60 // streambench sets it (BenchStreamFPS)
+// asked for one at every refresh, each frame the whole window built anew.
+// It was 60; a streaming frame costs about 2 ms of CPU, well inside the
+// 8.3 ms of a ProMotion refresh, so a reply now moves at 120 there too. A
+// 60 Hz display draws at each refresh either way.
+var sfStreamFPS float32 = 120 // streambench sets it (BenchStreamFPS)
 
 // sfQuietEvery is how often deltas for chats out of sight redraw.
 const sfQuietEvery = 500 * time.Millisecond

@@ -38,9 +38,10 @@ func TestSfOnScreen(t *testing.T) {
 	}
 }
 
-// On a 120 Hz display a reply streaming on screen draws about 60 frames a
-// second (sfStreamFPS), not one a refresh: its words fade in, its blocks
-// appear and the chat's end glides at that pace.
+// A reply streaming on screen draws at most sfStreamFPS frames a second,
+// not one a refresh: its words fade in, its blocks appear and the chat's
+// end glides at that pace. Checked here with a cap of 60 on a 120 Hz
+// display (the default is 120, the display's own rate).
 func TestStreamFramesOn120Hz(t *testing.T) {
 	count := func(fps float32) int {
 		old := sfStreamFPS
