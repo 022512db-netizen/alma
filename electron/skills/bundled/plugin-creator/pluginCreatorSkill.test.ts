@@ -27,5 +27,8 @@ describe('bundled plugin-creator skill', () => {
         expect(skill?.content).toContain('tools:register');
         expect(skill?.content).toContain('/api/plugins/refresh');
         expect(skill?.content).toContain('context.tools.register');
+        // A picker in the composer is a plugin's to make (Discord: fan).
+        expect(skill?.content).toContain("chat composer's tools row");
+        expect(skill?.content).toContain('canSelectMany: true');
     });
 });

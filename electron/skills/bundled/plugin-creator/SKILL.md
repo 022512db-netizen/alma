@@ -98,10 +98,10 @@ Optional fields:
   - `context.ui.showNotification(message, { type?: 'info' | 'success' | 'warning' | 'error', duration? })`
   - `context.ui.showWarning(message)` / `context.ui.showError(message)`
   - `await context.ui.showInputBox({ title?, prompt?, placeholder?, value?, password? })`
-  - `await context.ui.showQuickPick([{ label, description?, detail?, value }], { title?, placeholder? })`
+  - `await context.ui.showQuickPick([{ label, description?, detail?, value }], { title?, placeholder?, canSelectMany? })` → the picked `value`, or with `canSelectMany: true` an array of the checked values (`undefined` when cancelled)
   - `await context.ui.showConfirmDialog(message, { title?, confirmLabel?, cancelLabel? })`
   - `await context.ui.withProgress({ title, cancellable? }, async (progress, token) => ...)`
-  - `const item = context.ui.createStatusBarItem({ id, alignment: 'left' | 'right', priority? })` → set `item.text`, `item.tooltip`, `item.command = '<pluginId>.<cmdId>'`, call `item.show()`
+  - `const item = context.ui.createStatusBarItem({ id, alignment: 'left' | 'right', priority? })` → set `item.text`, `item.tooltip`, `item.command = '<pluginId>.<cmdId>'`, call `item.show()`. The item is drawn **in the chat composer's tools row** (under the message box, beside the context gauge), and clicking it runs `item.command`.
   - `await context.ui.openExternal(url)`
   - `await context.ui.startOAuthFlow({ authUrl, callbackPort, callbackPath?, timeout?, corsOrigins? })`
   - `context.ui.theme.register({ name, displayName, type: 'dark' | 'light', colors, description? })`
@@ -191,6 +191,36 @@ export async function activate(context: any) {
             item.dispose();
         },
     };
+}
+```
+
+### B2. A Picker in the Composer (accounts, targets, presets)
+A plugin **can** put its own picker in the input box, like the model picker: a status bar item in the composer opens a quick pick, the choice is kept in storage and read when a message is sent. Never tell the user this is impossible or must go through a browser.
+```ts
+export async function activate(context: any) {
+    const accounts = [{ label: 'Weibo', value: 'weibo' }, { label: 'X', value: 'x' }];
+    const item = context.ui.createStatusBarItem({ id: 'accounts', alignment: 'left', priority: 10 });
+    const show = (picked: string[]) => {
+        item.text = picked.length ? `Publish: ${picked.length}` : 'Publish: none';
+        item.tooltip = picked.join(', ') || 'Pick accounts';
+    };
+    item.command = `${context.id}.pickAccounts`;
+    show(await context.storage.local.get('accounts', []));
+    item.show();
+
+    const cmd = context.commands.register('pickAccounts', async () => {
+        const picked = await context.ui.showQuickPick(accounts, { title: 'Publish to', canSelectMany: true });
+        if (picked === undefined) return;
+        await context.storage.local.set('accounts', picked);
+        show(picked);
+    });
+    // The plugin's tools (or a 'chat.message.willSend' hook) read the choice.
+    const tool = context.tools.register('publish', {
+        description: 'Publish text to the accounts picked in the composer',
+        parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+        execute: async ({ text }: any) => ({ accounts: await context.storage.local.get('accounts', []), text }),
+    });
+    return { dispose() { cmd.dispose(); tool.dispose(); item.dispose(); } };
 }
 ```
 
