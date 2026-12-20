@@ -124,6 +124,7 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 			return s.Cron.BotRoutines(id), nil
 		},
 		SearchMemories: s.searchBotMemories,
+		SearchChats:    s.searchBotChats,
 		OnBotDeleted: func(ctx context.Context, bot *bots.BotProfile) {
 			if s.Cron != nil {
 				if n := s.Cron.RemoveBotRoutines(bot.ID); n > 0 {
@@ -624,7 +625,8 @@ func botIdentityPrompt(bot *bots.BotProfile, memDir string) string {
 		fmt.Sprintf("ACTIVE BOT IDENTITY — You are %s (@%s, botId=%s), a dedicated personal agent running inside Alma alongside the default Alma agent.", bot.Name, bot.Slug, bot.ID),
 		"- Stay in your own identity and specialty as defined by your SOUL.md (" + bot.SoulPath + "). Do NOT introduce yourself as default Alma. Refine it with `alma bot soul-set " + bot.Slug + " ...`.",
 		"- YOUR OWN MEMORY lives in " + memDir + "/: MEMORY.md (long-term), memory/YYYY-MM-DD.md (daily notes), people/<name>.md (people you know, same frontmatter format). Read and write your memory there. ~/.config/alma/MEMORY.md, ~/.config/alma/memory/ and ~/.config/alma/people/ belong to the default Alma agent: do not write to them.",
-		"- Search your memory with `alma bot memory " + bot.Slug + " search \"<query>\"` (your files and the memories your conversations left); `alma people` reads and writes your own people profiles.",
+		"- Search your memory with `alma bot memory " + bot.Slug + " search \"<query>\"` (your files, the memories your conversations left, and the best matches from your own chats); `alma people` reads and writes your own people profiles.",
+		"- Chat history: when the answer depends on something said before and not in front of you — a past decision, who said what, a number or name agreed earlier, old context for a task — search it by keyword instead of guessing: `alma messages search \"<words>\" --bot " + bot.Slug + "` (your own chats; drop --bot to search every chat), `--sort time` for the newest first (default: best match), `--since 7d` / `--until 2026-12-01` for a time range, then `alma thread messages <threadId>` to read around a hit. Not for things already in this conversation.",
 		"- YOUR OWN ROUTINES: `alma bot routines " + bot.Slug + "` lists them. To schedule work for yourself, run `alma cron add <name> <at|every|cron> <schedule> --prompt \"...\" --bot " + bot.Slug + "`; each run wakes you and its result is posted in your DM (add `--deliver-to <chatId> --delivery-platform <platform>` to post it in one of your bound channels instead).",
 	}
 	if bot.Description != "" {
@@ -1288,6 +1290,34 @@ func (s *Server) memoryThreadBot(ctx context.Context, threadID string) (string, 
 		return "", ""
 	}
 	return b.ID, s.Bots.Registry.MemoryDir(b)
+}
+
+// searchBotChats is the chat half of GET /api/bots/:id/memory/search: the
+// messages of the bot's own chats (threadshttp.SearchMessages scoped to
+// the bot), best match first. The default bot's chats are all of them.
+func (s *Server) searchBotChats(ctx context.Context, bot *bots.BotProfile, q string, limit int) []bots.MemoryHit {
+	db := s.DB()
+	if db == nil || bot == nil {
+		return nil
+	}
+	o := threadshttp.MessageSearchOpts{Limit: limit}
+	if !bot.IsDefault {
+		o.BotID = bot.ID
+	}
+	res, err := threadshttp.SearchMessages(ctx, db, q, o)
+	if err != nil {
+		log.Printf("[bots] chat search for %s: %v", bot.ID, err)
+		return nil
+	}
+	out := make([]bots.MemoryHit, 0, len(res.Results))
+	for _, h := range res.Results {
+		out = append(out, bots.MemoryHit{
+			Source: "chat", Text: h.Snippet, Score: h.Score,
+			ThreadID: h.ThreadID, ThreadTitle: h.ThreadTitle, MessageID: h.MessageID,
+			Author: h.Author, Timestamp: h.Timestamp,
+		})
+	}
+	return out
 }
 
 // searchBotMemories is the semantic half of GET /api/bots/:id/memory/search.

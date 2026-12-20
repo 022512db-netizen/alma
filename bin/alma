@@ -1160,7 +1160,8 @@ Usage:
   alma thread rename [--thread <id>] <title>  Rename a thread (default: this thread, $ALMA_THREAD_ID)
   alma thread group list|set|ungroup|rename|dissolve  Organize Alma threads into collapsible sidebar groups
   alma react <emoji> [--message <id>] [--remove]  React to the user's latest message in this conversation
-  alma thread search <query> [--project <id>] [--json]  Discover threads with project metadata
+  alma thread search <query> [--project <id>] [--sort relevance|time] [--json]  Discover threads with project metadata
+  alma messages search "<words>" [--sort relevance|time] [--since 7d|2026-12-01] [--until <when>] [--thread <id>] [--project <id>] [--bot <slug>] [--role user|assistant] [--limit N] [--json]  Keyword search over the messages of every chat: each hit's snippet, author, time and thread
   alma thread compact <id>             Compact a thread's context
   alma thread dedupe [id] [--message <msgId>] [--json]  Remove duplicate assistant replies from a thread (alias: alma dedupe)
   alma thread messages <id> [limit] [--full] [--offset n] [--json]  Read message page (default: 80-char previews)
@@ -2976,6 +2977,84 @@ Environment:
         }
     }
 
+    // alma messages search "<words>": message-level keyword search across every
+    // chat (threads, bot DMs, rooms), best match or newest first, in a time
+    // range. GET /api/search/messages.
+    if (cmd === 'messages') {
+        const sub = args[1];
+        const rest = args.slice(2);
+        const usage =
+            'Usage: alma messages search "<words>" [--sort relevance|time] [--since 7d|24h|today|2026-12-01] [--until <when>] [--thread <id>] [--project <id>] [--bot <slug>] [--role user|assistant] [--limit 1-100] [--json]';
+        if (sub !== 'search' && sub !== 'find') {
+            console.error(usage);
+            process.exit(1);
+        }
+        const take = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            if (v === undefined || v.startsWith('--')) {
+                console.error(`${name} needs a value. ${usage}`);
+                process.exit(1);
+            }
+            rest.splice(i, 2);
+            return v;
+        };
+        const params = new URLSearchParams();
+        for (const [flagName, key] of [
+            ['--sort', 'sort'],
+            ['--since', 'since'],
+            ['--until', 'until'],
+            ['--thread', 'threadId'],
+            ['--project', 'workspaceId'],
+            ['--bot', 'botId'],
+            ['--role', 'role'],
+            ['--limit', 'limit'],
+        ]) {
+            const v = take(flagName);
+            if (v !== undefined) params.set(key, v);
+        }
+        const jsonAt = rest.indexOf('--json');
+        const json = jsonAt >= 0;
+        if (json) rest.splice(jsonAt, 1);
+        if (rest.some(a => a.startsWith('--'))) {
+            console.error(usage);
+            process.exit(1);
+        }
+        const query = rest.join(' ').trim();
+        if (!query) {
+            console.error(usage);
+            process.exit(1);
+        }
+        params.set('q', query);
+        const res = await api('GET', `/api/search/messages?${params.toString()}`);
+        if (json) {
+            prettyPrint(res);
+            return;
+        }
+        const hits = Array.isArray(res?.results) ? res.results : [];
+        const when = at => {
+            const d = new Date(at);
+            return Number.isNaN(d.getTime()) ? at || '' : d.toLocaleString('sv-SE', { hour12: false }).slice(0, 16);
+        };
+        const range = [res.since && `since ${when(res.since)}`, res.until && `until ${when(res.until)}`].filter(Boolean).join(', ');
+        const order = res.sort === 'time' ? 'newest first' : 'best match first';
+        if (!hits.length) {
+            console.log(`No messages match "${query}"${range ? ` (${range})` : ''}.`);
+            return;
+        }
+        console.log(`${hits.length} message(s) matching "${query}" — ${order}${range ? `, ${range}` : ''}.`);
+        if (res.matched === 'any') console.log('No message has every word; these have some of them.');
+        for (const h of hits) {
+            console.log('');
+            console.log(`[${when(h.timestamp)}] ${h.author} in "${h.threadTitle || '(untitled)'}"  thread ${h.threadId}  message ${h.messageId}`);
+            console.log(`  ${h.snippet}`);
+        }
+        console.log('');
+        console.log('Snippets only. Read around a hit: alma thread messages <threadId> 20 --full');
+        return;
+    }
+
     if (cmd === 'thread') {
         const subcmd = args[1];
 
@@ -3090,7 +3169,7 @@ Environment:
             const searchArgs = args.slice(2);
             if (searchArgs.length === 1 && (searchArgs[0] === '--help' || searchArgs[0] === '-h')) {
                 console.log(
-                    'Usage: alma thread search <query> [--project <id>] [--hits <0-5>] [--json]. Source discovery: metadata plus a short excerpt of the best matching message (--hits sets how many per thread, 0 for none); read scoped original messages separately.'
+                    'Usage: alma thread search <query> [--project <id>] [--hits <0-5>] [--sort relevance|time] [--json]. Source discovery: metadata plus a short excerpt of the best matching message (--hits sets how many per thread, 0 for none; --sort time puts the most recently active thread first); read scoped original messages separately. For every matching message with its author and time, use alma messages search.'
                 );
                 return;
             }
@@ -3114,11 +3193,21 @@ Environment:
                 }
                 searchArgs.splice(hitsIndex, 2);
             }
+            let sortBy = 'relevance';
+            const sortIndex = searchArgs.indexOf('--sort');
+            if (sortIndex !== -1) {
+                sortBy = searchArgs[sortIndex + 1];
+                if (sortBy !== 'relevance' && sortBy !== 'time') {
+                    console.error('--sort takes relevance or time');
+                    process.exit(1);
+                }
+                searchArgs.splice(sortIndex, 2);
+            }
             const jsonIndex = searchArgs.indexOf('--json');
             const json = jsonIndex !== -1;
             if (json) searchArgs.splice(jsonIndex, 1);
             if (searchArgs.some(arg => arg.startsWith('--'))) {
-                console.error('Usage: alma thread search <query> [--project <id>] [--hits <0-5>] [--json]');
+                console.error('Usage: alma thread search <query> [--project <id>] [--hits <0-5>] [--sort relevance|time] [--json]');
                 process.exit(1);
             }
             const query = searchArgs.join(' ').trim();
@@ -3130,6 +3219,12 @@ Environment:
                 'GET',
                 `/api/search/threads?q=${encodeURIComponent(query)}&metadataOnly=1&hits=${hits}${workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ''}`
             );
+            // Time: the most recently active thread first (the server ranks by
+            // how many messages match).
+            if (sortBy === 'time' && Array.isArray(results)) {
+                const t = x => Date.parse(x.updatedAt) || 0;
+                results.sort((a, b) => t(b) - t(a));
+            }
             if (json) {
                 // Older servers may ignore metadataOnly. Never turn source
                 // discovery into an implicit dump of matching message bodies.
@@ -9702,10 +9797,17 @@ Without --squad: the squad for this folder, or the only one.`;
                     console.log('No matches.');
                     return;
                 }
+                let chatHits = 0;
                 for (const h of results) {
                     if (h.source === 'file') console.log(`${h.path}:${h.line}  ${h.text}`);
-                    else console.log(`[memory ${String(h.id).slice(0, 8)}${typeof h.score === 'number' ? ` ${h.score.toFixed(2)}` : ''}]  ${h.content}`);
+                    else if (h.source === 'chat') {
+                        chatHits++;
+                        const d = new Date(h.timestamp);
+                        const at = Number.isNaN(d.getTime()) ? '' : `${d.toLocaleString('sv-SE', { hour12: false }).slice(0, 16)} `;
+                        console.log(`[chat ${at}${h.author} in "${h.threadTitle || '(untitled)'}" thread ${h.threadId}]  ${h.text}`);
+                    } else console.log(`[memory ${String(h.id).slice(0, 8)}${typeof h.score === 'number' ? ` ${h.score.toFixed(2)}` : ''}]  ${h.content}`);
                 }
+                if (chatHits) console.log(`More from your chats, by time or in a range: alma messages search "${q}" --bot ${id} --sort time --since 30d`);
                 return;
             }
             if (action === 'note') {

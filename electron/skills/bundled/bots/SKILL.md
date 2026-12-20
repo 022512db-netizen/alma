@@ -22,6 +22,21 @@ alma bot ask <slug> --title "<short>" "<standalone task>"  # async background wo
 - Use `alma bot ask` for multi-step work that belongs to that bot's specialty. Write a self-contained task; results return automatically to the calling thread.
 - Never try to impersonate another bot or modify another bot's settings/SOUL — your CLI calls carry a per-turn identity token verified by the server.
 
+## Recall What Was Said Before
+
+When a reply depends on something said earlier that is not in front of you — a past decision, who said what, a number or name agreed before, old context for a task — search the chat history by keyword instead of guessing:
+
+```bash
+alma bot memory <your-slug> search "<words>"       # your memory files + memories + best matches from your own chats
+alma messages search "<words>" --bot <your-slug>   # every matching message in your own chats (DM, routines, rooms)
+alma messages search "<words>"                     # every chat the user has
+alma messages search "<words>" --sort time --since 7d      # newest first, last 7 days (default sort: best match)
+alma messages search "<words>" --since 2026-12-01 --until 2026-12-07 --role user   # a date range, only what the user wrote
+alma thread messages <threadId> 20 --full          # read around a hit
+```
+
+Each hit is a snippet with its author, time and thread. Search only when the answer is older than the chat in front of you, not every turn.
+
 ## Collaborative Bot Rooms & Shared Goal Blackboard
 
 Inside a Bot Room (or a background task dispatched from one, where `$ALMA_ROOM_ID` is set automatically):

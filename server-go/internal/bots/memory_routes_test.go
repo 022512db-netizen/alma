@@ -24,6 +24,7 @@ func TestBotMemoryAndRoutineRoutes(t *testing.T) {
 	mira, _ := reg.CreateBot(ctx, CreateBotInput{Name: "Mira", Slug: "mira"})
 	nova, _ := reg.CreateBot(ctx, CreateBotInput{Name: "Nova", Slug: "nova"})
 	deleted := ""
+	chatLimit := 0
 	r := router.New("")
 	Register(r, RoutesDeps{
 		Orchestrator: orch,
@@ -32,6 +33,10 @@ func TestBotMemoryAndRoutineRoutes(t *testing.T) {
 		},
 		SearchMemories: func(_ context.Context, b *BotProfile, q string, _ int) []MemoryHit {
 			return []MemoryHit{{Source: "memory", ID: "m_" + b.ID, Content: q, Score: 0.9}}
+		},
+		SearchChats: func(_ context.Context, b *BotProfile, q string, limit int) []MemoryHit {
+			chatLimit = limit
+			return []MemoryHit{{Source: "chat", Text: "said " + q, ThreadID: "dm_" + b.ID, MessageID: "u1", Author: "user"}}
 		},
 		OnBotDeleted: func(_ context.Context, b *BotProfile) { deleted = b.ID },
 	})
@@ -94,14 +99,23 @@ func TestBotMemoryAndRoutineRoutes(t *testing.T) {
 	if rec := do("GET", "/api/bots/mira/memory/notes/bad", nil, nil); rec.Code != 400 {
 		t.Fatalf("bad date: %d", rec.Code)
 	}
-	// Search: file lines + semantic memories.
+	// Search: file lines + semantic memories + the bot's own chats.
 	var res struct {
 		Results []MemoryHit `json:"results"`
 	}
 	rec = do("GET", "/api/bots/mira/memory/search?q=kyoto", nil, nil)
 	_ = json.Unmarshal(rec.Body.Bytes(), &res)
-	if len(res.Results) != 3 || res.Results[0].Source != "file" || res.Results[2].ID != "m_"+mira.ID {
+	if len(res.Results) != 4 || res.Results[0].Source != "file" || res.Results[2].ID != "m_"+mira.ID {
 		t.Fatalf("search: %s", rec.Body.String())
+	}
+	if c := res.Results[3]; c.Source != "chat" || c.ThreadID != "dm_"+mira.ID || c.Text != "said kyoto" || chatLimit != 10 {
+		t.Fatalf("chat hit: %+v limit %d", c, chatLimit)
+	}
+	res.Results = nil
+	rec = do("GET", "/api/bots/mira/memory/search?q=kyoto&chats=0", nil, nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &res)
+	if len(res.Results) != 3 {
+		t.Fatalf("chats=0: %s", rec.Body.String())
 	}
 	if rec := do("GET", "/api/bots/mira/memory/search", nil, nil); rec.Code != 400 {
 		t.Fatalf("no q: %d", rec.Code)

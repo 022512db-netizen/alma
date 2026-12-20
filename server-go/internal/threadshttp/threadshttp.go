@@ -277,6 +277,7 @@ func Register(r *router.Registry, s *Service) {
 	registerDedupe(r, s)
 	registerB8(r, s)
 	registerSearch(r, s)
+	registerMessageSearch(r, s)
 	registerB22(r, s)
 	registerTurns(r, s)
 	registerB29(r, s)

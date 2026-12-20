@@ -43,13 +43,19 @@ type BotMemory struct {
 // MemoryHit is one search result: a line of a memory file, or one of the
 // semantic memories the bot's conversations left.
 type MemoryHit struct {
-	Source  string  `json:"source"` // file | memory
+	Source  string  `json:"source"` // file | memory | chat
 	Path    string  `json:"path,omitempty"`
 	Line    int     `json:"line,omitempty"`
 	Text    string  `json:"text,omitempty"`
 	ID      string  `json:"id,omitempty"`
 	Content string  `json:"content,omitempty"`
 	Score   float64 `json:"score,omitempty"`
+	// A chat hit: the message (Text is its snippet) and its thread.
+	ThreadID    string `json:"threadId,omitempty"`
+	ThreadTitle string `json:"threadTitle,omitempty"`
+	MessageID   string `json:"messageId,omitempty"`
+	Author      string `json:"author,omitempty"`
+	Timestamp   string `json:"timestamp,omitempty"`
 }
 
 const (
@@ -305,6 +311,11 @@ func registerMemoryRoutes(reg *router.Registry, deps RoutesDeps) {
 		hits := bots.SearchMemoryFiles(bot, q, limit)
 		if deps.SearchMemories != nil {
 			hits = append(hits, deps.SearchMemories(r.Context(), bot, q, limit)...)
+		}
+		// What was said in the bot's own chats, unless chats=0. Fewer than
+		// the stores above: they hold what was kept on purpose.
+		if deps.SearchChats != nil && r.URL.Query().Get("chats") != "0" {
+			hits = append(hits, deps.SearchChats(r.Context(), bot, q, min(limit, 10))...)
 		}
 		httpx.JSON(w, r, http.StatusOK, map[string]any{"results": hits})
 		return nil

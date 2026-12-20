@@ -31,6 +31,9 @@ type RoutesDeps struct {
 	// SearchMemories searches the semantic memories a bot's own
 	// conversations left (source "memory" hits).
 	SearchMemories func(ctx context.Context, bot *BotProfile, q string, limit int) []MemoryHit
+	// SearchChats searches the messages of the bot's own chats (its DM,
+	// routine runs, rooms): source "chat" hits, best match first.
+	SearchChats func(ctx context.Context, bot *BotProfile, q string, limit int) []MemoryHit
 	// OnBotDeleted runs after a bot is deleted (its routines go with it).
 	OnBotDeleted func(ctx context.Context, bot *BotProfile)
 }
