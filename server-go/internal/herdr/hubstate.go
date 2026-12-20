@@ -102,6 +102,10 @@ func RollUp(raw *jsonx.Object, panes []any) *jsonx.Object {
 		}
 	}
 	if tabs, ok := raw.Val("tabs").([]any); ok && len(tabsChanged) > 0 {
+		// The agents' statuses by tab, in pane order, gathered once: a
+		// walk of every pane for each changed tab was most of a read's
+		// roll-up with hundreds of agents asleep at once.
+		var byTab map[any][]any
 		next := make([]any, len(tabs))
 		for i, v := range tabs {
 			next[i] = v
@@ -110,9 +114,16 @@ func RollUp(raw *jsonx.Object, panes []any) *jsonx.Object {
 				continue
 			}
 			var statuses []any
-			for _, pv := range panes {
-				if p := objOf(pv); p != nil && sameJS(p.Val("tab_id"), t.Val("tab_id")) && jsonx.Truthy(p.Val("agent")) {
-					statuses = append(statuses, orEmpty(p.Val("agent_status")))
+			if tid := t.Val("tab_id"); scalarJS(tid) {
+				if byTab == nil {
+					byTab = agentStatusesByTab(panes)
+				}
+				statuses = byTab[tid]
+			} else {
+				for _, pv := range panes {
+					if p := objOf(pv); p != nil && sameJS(p.Val("tab_id"), tid) && jsonx.Truthy(p.Val("agent")) {
+						statuses = append(statuses, orEmpty(p.Val("agent_status")))
+					}
 				}
 			}
 			for _, s := range pressing {
@@ -157,6 +168,34 @@ func RollUp(raw *jsonx.Object, panes []any) *jsonx.Object {
 			next[i] = c
 		}
 		out.Set("agents", next)
+	}
+	return out
+}
+
+// scalarJS is whether v is a JSON value sameJS compares as Go's == does,
+// so it can key a map: a string, number or boolean.
+func scalarJS(v any) bool {
+	switch v.(type) {
+	case string, float64, bool:
+		return true
+	}
+	return false
+}
+
+// agentStatusesByTab is, for each tab id that is a scalar, the statuses
+// (orEmpty) of the panes in it that have an agent, in pane order.
+func agentStatusesByTab(panes []any) map[any][]any {
+	out := map[any][]any{}
+	for _, pv := range panes {
+		p := objOf(pv)
+		if p == nil {
+			continue
+		}
+		tid := p.Val("tab_id")
+		if !scalarJS(tid) || !jsonx.Truthy(p.Val("agent")) {
+			continue
+		}
+		out[tid] = append(out[tid], orEmpty(p.Val("agent_status")))
 	}
 	return out
 }
