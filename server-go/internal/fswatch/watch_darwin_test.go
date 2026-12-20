@@ -63,3 +63,46 @@ func TestDarwinTreeFewDescriptors(t *testing.T) {
 		}
 	}
 }
+
+// Files without a descriptor are stat'ed when FSEvents names them, not all
+// of them every darwinPoll: on an external drive each stat is a TCC check,
+// and a workspace there kept tccd busy (Discord: Ray).
+func TestDarwinTreeColdFilesByFSEvents(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for f := range 300 {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("f%03d.txt", f)), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events := make(chan [2]string, 64)
+	w, err := WatchTree(root, func(typ, name string) { events <- [2]string{typ, name} }, func(error) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	tree := w.(*darwinTree)
+	if tree.fse == nil {
+		t.Fatal("no FSEvents stream")
+	}
+	time.Sleep(darwinPoll + darwinPoll/2)
+	if err := os.WriteFile(filepath.Join(root, "f150.txt"), []byte("changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev == [2]string{EventChange, "f150.txt"} {
+				if n := tree.polls.Load(); n != 0 {
+					t.Fatalf("every file was stat'ed %d times", n)
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatal("no change for a file without a descriptor")
+		}
+	}
+}

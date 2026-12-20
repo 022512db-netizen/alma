@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -24,16 +25,19 @@ import (
 //   - files are a "change" when written or their attributes change. Only
 //     the darwinHotFiles most recently active hold a descriptor (files
 //     that appeared since the watch began, or were seen changing); the
-//     rest (up to darwinFileCap) are stat'ed every darwinPoll, and one
-//     that changed is promoted. Holding one for every file kept 3000+
-//     descriptors open for a single workspace, and a few workspaces ran
-//     the server out of them (Discord: INNOKSADK);
+//     rest (up to darwinFileCap) are stat'ed when an FSEvents stream over
+//     the tree names them (fsevents_darwin.go), or every darwinPoll when
+//     no stream could start, and one that changed is promoted. Holding one
+//     for every file kept 3000+ descriptors open for a single workspace,
+//     and a few workspaces ran the server out of them (Discord:
+//     INNOKSADK);
 //   - events are gathered for darwinBatch per path and a rename stays a
 //     rename, as FSEvents' coalesced flags keep "created".
 //
 // Not the same: FSEvents also flags a write to a file made shortly before
 // as created (Node then sends "add"), where this sends "change"; a write
-// to a file not among the hot ones is seen up to darwinPoll late; and past
+// to a file not among the hot ones is seen up to darwinPoll late without
+// FSEvents; and past
 // the file cap, writes to the rest are not seen until a rename touches
 // them.
 const (
@@ -70,6 +74,10 @@ type darwinTree struct {
 	kq        int
 	wakeR     int
 	wakeW     int
+	fseR      int
+	fseW      int
+	fse       *fseStream
+	polls     atomic.Int32 // timed or full stats of every cold file
 	l         Listener
 	onErr     func(error)
 	byFD      map[int]*kqNode
@@ -105,7 +113,7 @@ func WatchTree(root string, l Listener, onErr func(error)) (io.Closer, error) {
 	}
 	unix.CloseOnExec(p[0])
 	unix.CloseOnExec(p[1])
-	t := &darwinTree{root: root, kq: kq, wakeR: p[0], wakeW: p[1], l: l, onErr: onErr,
+	t := &darwinTree{root: root, kq: kq, wakeR: p[0], wakeW: p[1], fseR: -1, fseW: -1, l: l, onErr: onErr,
 		byFD: map[int]*kqNode{}, byRel: map[string]*kqNode{}, cold: map[string]coldFile{}, pollAt: time.Now().Add(darwinPoll), pend: map[string]string{}, done: make(chan struct{})}
 	var ev unix.Kevent_t
 	unix.SetKevent(&ev, t.wakeR, unix.EVFILT_READ, unix.EV_ADD)
@@ -117,8 +125,65 @@ func WatchTree(root string, l Listener, onErr func(error)) (io.Closer, error) {
 		t.closeFDs()
 		return nil, &os.PathError{Op: "watch", Path: root, Err: t.lastErr}
 	}
+	if st.IsDir() {
+		t.startFSEvents()
+	}
 	go t.run()
 	return t, nil
+}
+
+// startFSEvents replaces the timed stat of files without a descriptor
+// with an FSEvents stream, when one starts.
+func (t *darwinTree) startFSEvents() {
+	var p [2]int
+	if err := unix.Pipe(p[:]); err != nil {
+		return
+	}
+	for _, fd := range p {
+		unix.CloseOnExec(fd)
+		_ = unix.SetNonblock(fd, true)
+	}
+	var ev unix.Kevent_t
+	unix.SetKevent(&ev, p[0], unix.EVFILT_READ, unix.EV_ADD)
+	if _, err := unix.Kevent(t.kq, []unix.Kevent_t{ev}, nil, nil); err != nil {
+		unix.Close(p[0])
+		unix.Close(p[1])
+		return
+	}
+	s, err := startFSEvents(t.root, p[1])
+	if err != nil {
+		log.Printf("[FileWatcher] %s: %v; files are stat'ed every %s", t.root, err, darwinPoll)
+		unix.Close(p[0])
+		unix.Close(p[1])
+		return
+	}
+	t.fse, t.fseR, t.fseW = s, p[0], p[1]
+}
+
+// fseChanged stats the files FSEvents named, or every file when it
+// dropped some.
+func (t *darwinTree) fseChanged() {
+	var buf [64]byte
+	for {
+		if n, err := unix.Read(t.fseR, buf[:]); n <= 0 || err != nil {
+			break
+		}
+	}
+	rels, all := t.fse.take()
+	if all {
+		t.poll()
+		return
+	}
+	for _, rel := range rels {
+		c, ok := t.cold[rel]
+		if !ok {
+			continue // a folder, a hot file, ignored, or gone
+		}
+		if now, ok := coldStat(t.abs(rel)); ok && now != c {
+			t.queue(EventChange, rel)
+			t.promote(rel)
+		}
+	}
 }
 
 func (t *darwinTree) abs(rel string) string {
@@ -248,6 +313,7 @@ func (t *darwinTree) promote(rel string) {
 // poll stats the files without a descriptor; one that changed is a
 // "change" and becomes hot.
 func (t *darwinTree) poll() {
+	t.polls.Add(1)
 	var changed []string
 	for rel, c := range t.cold {
 		now, ok := coldStat(t.abs(rel))
@@ -368,6 +434,9 @@ func (t *darwinTree) run() {
 	events := make([]unix.Kevent_t, 256)
 	for {
 		wake := t.pollAt
+		if t.fse != nil {
+			wake = time.Now().Add(time.Hour)
+		}
 		if len(t.order) > 0 && t.flushAt.Before(wake) {
 			wake = t.flushAt
 		}
@@ -386,6 +455,10 @@ func (t *darwinTree) run() {
 			if ev.Filter == unix.EVFILT_READ && fd == t.wakeR {
 				return
 			}
+			if ev.Filter == unix.EVFILT_READ && t.fse != nil && fd == t.fseR {
+				t.fseChanged()
+				continue
+			}
 			node := t.byFD[fd]
 			if node == nil {
 				continue
@@ -400,7 +473,7 @@ func (t *darwinTree) run() {
 				t.queue(EventChange, node.rel)
 			}
 		}
-		if !time.Now().Before(t.pollAt) {
+		if t.fse == nil && !time.Now().Before(t.pollAt) {
 			t.poll()
 			t.pollAt = time.Now().Add(darwinPoll)
 		}
@@ -411,6 +484,12 @@ func (t *darwinTree) run() {
 }
 
 func (t *darwinTree) closeFDs() {
+	if t.fse != nil {
+		t.fse.stop() // before its pipe closes
+		t.fse = nil
+		unix.Close(t.fseR)
+		unix.Close(t.fseW)
+	}
 	for fd := range t.byFD {
 		unix.Close(fd)
 	}
