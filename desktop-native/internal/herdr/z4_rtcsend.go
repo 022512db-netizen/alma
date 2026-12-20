@@ -937,6 +937,22 @@ func (s *Z4RTCSend) ForceKeyframe() {
 	s.refresh()
 }
 
+// Forget drops the held picture: the page it showed is no longer the one
+// watched (the phone turned to another tab), so no refine pass, key frame
+// or refresh may send it again; the next Frame, the new page's, goes out
+// as a key frame.
+func (s *Z4RTCSend) Forget() {
+	s.mu.Lock()
+	old := s.nat
+	s.img, s.nat, s.dirty, s.fresh, s.tiny = nil, nil, false, false, false
+	s.refineEnd = time.Time{}
+	s.key = true
+	s.mu.Unlock()
+	if old != nil {
+		old.Release()
+	}
+}
+
 // dropEncoder closes the active encoder so the next frame creates a fresh one
 // (encMu held).
 func (s *Z4RTCSend) dropEncoder() {

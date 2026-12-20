@@ -284,3 +284,24 @@ func TestZ4ShrinkToSteps(t *testing.T) {
 		}
 	}
 }
+
+// A page switch forgets the page before's picture: no refine pass or key
+// frame may send it again, and the next picture goes out as a key frame
+// (Discord: EC — a new tab on the phone showed the last tab's page).
+func TestZ4RTCSendForget(t *testing.T) {
+	s := &Z4RTCSend{wake: make(chan struct{}, 1), bitrate: 1_000_000}
+	s.Frame(image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	s.refineEnd = time.Now().Add(time.Minute)
+	s.Forget()
+	if s.has() || s.dirty || !s.refineEnd.IsZero() || !s.key {
+		t.Fatalf("after Forget: has=%v dirty=%v refineEnd=%v key=%v", s.has(), s.dirty, s.refineEnd, s.key)
+	}
+	s.ForceKeyframe()
+	if s.dirty {
+		t.Fatal("a key frame asked for after Forget re-sends the page before")
+	}
+	s.Frame(image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	if !s.has() || !s.dirty || !s.key {
+		t.Fatal("the new page's picture is not queued as a key frame")
+	}
+}

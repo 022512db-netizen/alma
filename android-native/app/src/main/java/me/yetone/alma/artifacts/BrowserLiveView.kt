@@ -385,7 +385,7 @@ private fun BrowserPage(live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoo
             }
             live.videoTrack?.let { track ->
                 androidx.compose.runtime.key(live.videoEpoch) {
-                    RTCVideoSurface(track, { live.videoReady = true }, Modifier.fillMaxSize().alpha(if (live.rtcActive) 1f else 0f))
+                    RTCVideoSurface(track, { live.videoDrew() }, Modifier.fillMaxSize().alpha(if (live.rtcActive) 1f else 0f))
                 }
             }
         }

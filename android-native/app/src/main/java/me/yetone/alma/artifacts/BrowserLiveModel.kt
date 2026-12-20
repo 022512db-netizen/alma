@@ -112,6 +112,34 @@ class BrowserLiveModel(private val app: AppModel) {
     var videoEpoch by mutableStateOf(0)
         private set
     val rtcActive: Boolean get() = rtcState == "connected" && videoTrack != null && videoReady
+    /**
+     * After the Mac turns to a page, video waits for that page's first
+     * JPEG: frames already on their way were the page before's (the Mac's
+     * encoder kept refining its last picture), and the new surface took the
+     * first of them for the new page (Discord: EC).
+     */
+    private var awaitingStill = false
+    private var stillWait: Job? = null
+
+    /** The video surface drew its first frame. */
+    fun videoDrew() {
+        if (awaitingStill) return
+        videoReady = true
+    }
+
+    /**
+     * The new page's still is in (or never came, from a Mac that sends none
+     * while video is up): video made from here on is that page's, on a
+     * surface made again so its first frame counts.
+     */
+    private fun stillArrived() {
+        if (!awaitingStill) return
+        awaitingStill = false
+        stillWait?.cancel()
+        stillWait = null
+        videoEpoch++
+        videoReady = false
+    }
 
     private var rtc: BrowserRTC? = null
     private var rtcAttempts = 0
@@ -262,6 +290,12 @@ class BrowserLiveModel(private val app: AppModel) {
                 loading = json["loading"]?.bool ?: false
                 json["error"]?.string?.let { lastError = it }
                 if (!bound) { frame = null; frameSize = Size.Zero }
+                stillWait?.cancel()
+                awaitingStill = bound
+                stillWait = if (bound) app.scope.launch {
+                    delay(2_000)
+                    stillArrived()
+                } else null
                 if (bound) requestRTC()
                 if (bound && frame == null && DevFlags.browserFakeFrame) seedFakeFrame()
                 noteVisit()
@@ -403,6 +437,7 @@ class BrowserLiveModel(private val app: AppModel) {
                 if (size != frameSize) frameSize = size
                 pageScroll.viewHeight = size.height
                 pageScroll.frameShown(f.scrolled, f.sy)
+                stillArrived()
             }
         }
         decoding = false

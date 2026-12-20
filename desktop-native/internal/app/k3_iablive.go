@@ -287,6 +287,7 @@ func (ss *k3LiveSess) sync() {
 
 	ss.mu.Lock()
 	var out []map[string]any
+	forget := ss.attached && snap.page != ss.page
 	if !ss.attached || snap.tab != ss.tab || snap.page != ss.page {
 		ss.attached, ss.tab, ss.page = true, snap.tab, snap.page
 		ss.vpW, ss.vpH, ss.vpAt, ss.lastPNG = 0, 0, time.Time{}, nil
@@ -317,6 +318,9 @@ func (ss *k3LiveSess) sync() {
 		}
 	}
 	ss.mu.Unlock()
+	if forget {
+		ss.z4RtcForget() // z4_rtc.go: no more of the page before on the track
+	}
 	for _, m := range out {
 		ss.send(m)
 	}

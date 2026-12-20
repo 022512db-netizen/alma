@@ -66,6 +66,30 @@ final class BrowserLiveModel {
     /// (Discord: EC — a new tab still showed the last tab's page).
     private(set) var videoEpoch = 0
     var rtcActive: Bool { rtcState == "connected" && videoTrack != nil && videoReady }
+    /// After the Mac turns to a page, video waits for that page's first
+    /// JPEG: frames already on their way were the page before's (the
+    /// Mac's encoder kept refining its last picture), and the new surface
+    /// took the first of them for the new page (Discord: EC).
+    @ObservationIgnored private var awaitingStill = false
+    @ObservationIgnored private var stillWait: Task<Void, Never>?
+
+    /// The video surface drew its first frame.
+    func videoDrew() {
+        guard !awaitingStill else { return }
+        videoReady = true
+    }
+
+    /// The new page's still is in (or never came, from a Mac that sends
+    /// none while video is up): video made from here on is that page's,
+    /// on a surface made again so its first frame counts.
+    private func stillArrived() {
+        guard awaitingStill else { return }
+        awaitingStill = false
+        stillWait?.cancel()
+        stillWait = nil
+        videoEpoch += 1
+        videoReady = false
+    }
 
     @ObservationIgnored private var rtc: BrowserRTC?
     @ObservationIgnored private var rtcAttempts = 0
@@ -235,6 +259,13 @@ final class BrowserLiveModel {
             loading = json["loading"]?.bool ?? false
             if let e = json["error"]?.string { lastError = e }
             if !bound { setFrame(nil, size: .zero) }
+            stillWait?.cancel()
+            awaitingStill = bound
+            stillWait = bound ? Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                self?.stillArrived()
+            } : nil
             if bound { requestRTC() }
             if bound, frame == nil, DevFlags.browserFakeFrame { seedFakeFrame() }
             noteVisit()
@@ -373,6 +404,7 @@ final class BrowserLiveModel {
                 frameEdges = edges
                 setFrame(image, size: f.size.width > 0 && f.size.height > 0 ? f.size : image.size)
                 pageScroll.frameShown(scrolled: f.scrolled, sy: f.sy)
+                stillArrived()
             }
         }
         decoding = false

@@ -317,7 +317,7 @@ struct BrowserLiveView: View {
                 BrowserFrameSurface(live: live)
             }
             if let track = live.videoTrack {
-                RTCVideoSurface(track: track) { live.videoReady = true }
+                RTCVideoSurface(track: track) { live.videoDrew() }
                     .id(live.videoEpoch)
                     .opacity(live.rtcActive ? 1 : 0)
             }

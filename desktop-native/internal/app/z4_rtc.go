@@ -271,6 +271,27 @@ func (ss *k3LiveSess) z4RtcState(r *z4Rtc, s *herdr.Z4RTCSend, state string) {
 	}
 }
 
+// z4RtcForget drops the page before's picture from the video session when
+// the phone turns to another page (k3LiveSess.sync): its refine passes and
+// key frames kept the old page coming down the track after the switch,
+// and the phone's new video surface took one of them for the new page's
+// first frame (Discord: EC).
+func (ss *k3LiveSess) z4RtcForget() {
+	z4RtcMu.Lock()
+	r := z4RtcAll[ss]
+	z4RtcMu.Unlock()
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.last = nil
+	s := r.sess
+	r.mu.Unlock()
+	if s != nil {
+		s.Forget()
+	}
+}
+
 // z4RtcFrame hands a new capture to the video session (k3LiveSess.frame,
 // after decoding); true when the track carries it and no JPEG should go.
 func (ss *k3LiveSess) z4RtcFrame(img image.Image) bool {
