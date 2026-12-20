@@ -60,6 +60,11 @@ final class BrowserLiveModel {
     private(set) var rtcState = "idle"
     /// The view has drawn at least one video frame, so the JPEG can go.
     var videoReady = false
+    /// Bumped with each page the Mac turns to (status): the view makes its
+    /// video surface again, since a display layer keeps showing the last
+    /// frame it got, the page before's, until the new page's video moves
+    /// (Discord: EC — a new tab still showed the last tab's page).
+    private(set) var videoEpoch = 0
     var rtcActive: Bool { rtcState == "connected" && videoTrack != nil && videoReady }
 
     @ObservationIgnored private var rtc: BrowserRTC?
@@ -219,7 +224,12 @@ final class BrowserLiveModel {
         case "status":
             frameEpoch += 1
             pendingFrame = nil
+            videoEpoch += 1
+            videoReady = false
             bound = json["bound"]?.bool ?? false
+            // The page before's picture goes too; the Mac sends the new
+            // page's first one as a JPEG (k3_iablive.go still).
+            if bound { setFrame(nil, size: frameSize) }
             if let u = json["url"]?.string { url = u }
             if let t = json["title"]?.string { title = t }
             loading = json["loading"]?.bool ?? false

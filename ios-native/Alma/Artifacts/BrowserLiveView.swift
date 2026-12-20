@@ -318,6 +318,7 @@ struct BrowserLiveView: View {
             }
             if let track = live.videoTrack {
                 RTCVideoSurface(track: track) { live.videoReady = true }
+                    .id(live.videoEpoch)
                     .opacity(live.rtcActive ? 1 : 0)
             }
         }

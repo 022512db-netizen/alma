@@ -55,7 +55,9 @@ private fun BrowserPIPPage(live: BrowserLiveModel) {
         }
         val track = live.videoTrack
         if (track != null) {
-            RTCVideoSurface(track = track, onFirstFrame = { live.videoReady = true }, modifier = Modifier.fillMaxSize().alpha(if (live.rtcActive) 1f else 0f))
+            androidx.compose.runtime.key(live.videoEpoch) {
+                RTCVideoSurface(track = track, onFirstFrame = { live.videoReady = true }, modifier = Modifier.fillMaxSize().alpha(if (live.rtcActive) 1f else 0f))
+            }
         }
     }
 }

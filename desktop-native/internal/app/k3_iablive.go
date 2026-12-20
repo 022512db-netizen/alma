@@ -98,6 +98,12 @@ type k3LiveSess struct {
 	lastPNG  []byte // the last capture's PNG or pixels (z4Capture)
 	idle     int // captures in a row that showed nothing new
 	skip     int // frame ticks left before the next capture
+	// still: the next picture also goes as a JPEG frame, though the video
+	// track is up. Set when the session turns to another page: the phone
+	// drops the video it kept from the page before (a new tab showed the
+	// last tab's page until its own moved, Discord: EC), and a still page
+	// sends the video nothing new to show in its place.
+	still bool
 }
 
 type k3LiveState struct {
@@ -284,6 +290,7 @@ func (ss *k3LiveSess) sync() {
 	if !ss.attached || snap.tab != ss.tab || snap.page != ss.page {
 		ss.attached, ss.tab, ss.page = true, snap.tab, snap.page
 		ss.vpW, ss.vpH, ss.vpAt, ss.lastPNG = 0, 0, time.Time{}, nil
+		ss.still = snap.tab != nil
 		if snap.tab == nil {
 			out = append(out, map[string]any{"type": "status", "bound": false})
 		} else {
@@ -373,7 +380,11 @@ func (ss *k3LiveSess) frame() {
 			return
 		}
 	}
-	if ss.z4RtcFrame(img) { // z4_rtc.go: the video track carries it
+	ss.mu.Lock()
+	still := ss.still
+	ss.still = false
+	ss.mu.Unlock()
+	if ss.z4RtcFrame(img) && !still { // z4_rtc.go: the video track carries it
 		ss.mu.Lock()
 		ss.lastPNG = raw
 		ss.mu.Unlock()

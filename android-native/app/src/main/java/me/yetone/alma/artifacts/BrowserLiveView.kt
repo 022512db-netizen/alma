@@ -384,7 +384,9 @@ private fun BrowserPage(live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoo
                 Box(Modifier.fillMaxSize().drawBehind { drawFrame(live) })
             }
             live.videoTrack?.let { track ->
-                RTCVideoSurface(track, { live.videoReady = true }, Modifier.fillMaxSize().alpha(if (live.rtcActive) 1f else 0f))
+                androidx.compose.runtime.key(live.videoEpoch) {
+                    RTCVideoSurface(track, { live.videoReady = true }, Modifier.fillMaxSize().alpha(if (live.rtcActive) 1f else 0f))
+                }
             }
         }
         PageTouchSurface(
