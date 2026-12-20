@@ -1082,8 +1082,9 @@ func (a *App) cmpPayload(key string, parts []api.Part, meta map[string]any) map[
 		payload["fastMode"] = *v
 	}
 	// ux34_side_chat.go: a side question reads to answer and runs nothing —
-	// no shell, no edits, no MCP (electron/readOnlyTurn.ts gates it too).
-	if ux34Of(key) != nil {
+	// no shell, no edits, no MCP (electron/readOnlyTurn.ts gates it too) —
+	// unless its "Can run commands" switch is on.
+	if ux34Of(key) != nil && !a.ux34CanRun(key) {
 		payload["readOnly"] = true
 		payload["tools"] = []string{"Read", "Grep", "Glob"}
 		payload["enabledMCPServerIds"] = []string{}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -456,4 +457,69 @@ func TestUx34SideSendIsReadOnly(t *testing.T) {
 	if main := a.cmpPayload("main", nil, nil); main["readOnly"] != nil {
 		t.Fatalf("main thread send read-only: %v", main["readOnly"])
 	}
+}
+
+// The side chat's "Can run commands" switch lifts the read-only gate for that
+// side chat alone, and a blank one carries it onto the thread it becomes
+// (Discord: xiaoyumuxi).
+func TestUx34CanRunLiftsReadOnly(t *testing.T) {
+	oldLocal := cvLocalPath
+	local := filepath.Join(t.TempDir(), "local.json")
+	cvLocalPath = func() string { return local }
+	defer func() { cvLocalPath = oldLocal }()
+	ux34Sides = map[string]*ux34Side{"side": {Parent: "main", Base: 2}, "other": {Parent: "main", Base: 2}}
+	defer func() { ux34Sides = nil }()
+	a, _ := liveApp()
+	a.ux34SetCanRun("side", true)
+	side := a.cmpPayload("side", nil, nil)
+	if side["readOnly"] != nil {
+		t.Fatalf("side chat with run on still read-only: %v", side["readOnly"])
+	}
+	if b, _ := json.Marshal(side["tools"]); string(b) == `["Read","Grep","Glob"]` {
+		t.Fatalf("side chat with run on kept only reading tools")
+	}
+	if other := a.cmpPayload("other", nil, nil); other["readOnly"] != true {
+		t.Fatalf("another side chat lost its read-only gate")
+	}
+	a.ux34SetCanRun("side", false)
+	if again := a.cmpPayload("side", nil, nil); again["readOnly"] != true {
+		t.Fatalf("switch off did not restore read-only")
+	}
+	draft := ux34DraftKey("main")
+	if a.ux34CanRun(draft) {
+		t.Fatal("blank side chat starts able to run")
+	}
+	a.ux34SetCanRun(draft, true)
+	if !a.ux34CanRun(draft) || a.ux34CanRun(ux34DraftKey("elsewhere")) {
+		t.Fatal("blank side chat switch not kept per draft")
+	}
+}
+
+// The switch sits above the dock side chat's composer and flips the blank
+// side chat it belongs to.
+func TestUx34RunSwitchInDock(t *testing.T) {
+	oldLocal := cvLocalPath
+	local := filepath.Join(t.TempDir(), "local.json")
+	cvLocalPath = func() string { return local }
+	defer func() { cvLocalPath = oldLocal }()
+	ux34Sides = map[string]*ux34Side{}
+	defer func() { ux34Sides = nil }()
+	a, tt := narrowApp(t, 1400, true)
+	a.artS().tab = artTabSideChat
+	for i := 0; i < 3; i++ {
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+	artThumbShot(t, tt, "ux34-run-off")
+	if err := tt.Click("Can run commands"); err != nil {
+		t.Fatalf("%v; texts: %q", err, tt.Texts())
+	}
+	for i := 0; i < 3; i++ {
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+	if !a.ux34CanRun(ux34DraftKey("t1")) {
+		t.Fatal("clicking the switch did not let the blank side chat run")
+	}
+	artThumbShot(t, tt, "ux34-run-on")
 }

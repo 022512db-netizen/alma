@@ -49,6 +49,9 @@ const ux34DraftPrefix = "__ux34_side__:"
 type ux34Side struct {
 	Parent string `json:"parent"`
 	Base   int    `json:"base"`
+	// Run lets this side chat run commands and change files; off, a side
+	// question only reads (Discord: xiaoyumuxi).
+	Run bool `json:"run,omitempty"`
 }
 
 // ux34DockState hangs off artState so every App instance (and test) has
@@ -60,6 +63,9 @@ type ux34DockState struct {
 	// models holds an explicit model override chosen in a blank side chat
 	// before the backend thread exists, keyed by draft key.
 	models map[string]string
+	// run is the "Can run commands" switch of a blank side chat, keyed by
+	// draft key, carried onto its ux34Side when the thread is made.
+	run map[string]bool
 	// panes holds the per-key swapped chat view state for dock rendering.
 	panes map[string]*cvSplitPane
 	// lists gives the dock Side chat its own ListState per side-chat thread so
@@ -686,7 +692,8 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 			ts := a.state(tw.ID)
 			ts.data = tw
 			a.mergeThreadMeta(tw.Thread)
-			ux34Load()[tw.ID] = &ux34Side{Parent: parentID, Base: len(tw.Messages)}
+			ux34Load()[tw.ID] = &ux34Side{Parent: parentID, Base: len(tw.Messages), Run: s.side.run[draftKey]}
+			delete(s.side.run, draftKey)
 			ux34Save()
 			a.ux34SetActiveSide(parentID, tw.ID)
 			cmpHistory.Rename(draftKey, tw.ID)
@@ -905,6 +912,7 @@ func (a *App) ux34DockTab(c *ui.Context, p *theme.Palette, s *artState) {
 				a.a1GenErrorBanner(c, cp, ts)
 				a.cvIndAbove(c, cp, ts)
 			}
+			a.ux34RunRow(c, cp, s, activeKey)
 			a.composer(c, cp, false)
 		})
 
@@ -1076,5 +1084,59 @@ func (a *App) ux34CiteBar(c *ui.Context, p *theme.Palette, key string, rt *n3aRe
 				}
 			})
 		})
+	})
+}
+
+// ux34CanRun says whether the side chat at key (a side thread or a blank
+// one's draft key) may run commands and change files.
+func (a *App) ux34CanRun(key string) bool {
+	if sd := ux34Of(key); sd != nil {
+		return sd.Run
+	}
+	if ux34IsDraftKey(key) {
+		return a.artSFor(false).side.run[key]
+	}
+	return false
+}
+
+// ux34SetCanRun flips the side chat at key between read-only and able to run.
+func (a *App) ux34SetCanRun(key string, on bool) {
+	if sd := ux34Of(key); sd != nil {
+		sd.Run = on
+		ux34Save()
+		return
+	}
+	s := a.artSFor(false)
+	if s.side.run == nil {
+		s.side.run = map[string]bool{}
+	}
+	if on {
+		s.side.run[key] = true
+	} else {
+		delete(s.side.run, key)
+	}
+}
+
+// ux34RunRow is the one switch above the side chat's composer: off (the
+// default), a side question only reads; on, it may run commands and edit
+// files beside the main chat without touching it (Discord: xiaoyumuxi).
+func (a *App) ux34RunRow(c *ui.Context, p *theme.Palette, s *artState, key string) {
+	on := a.ux34CanRun(key)
+	label := i18n.T("chat.sideChat.canRun", "Can run commands")
+	ui.Row(c.Key("ux34-run-row")).FillWidth().Height(28).AlignItems(ui.Center).Justify(ui.End).Gap(8).Padding(0, 2).Children(func() {
+		// The words flip it too, as a label does its checkbox.
+		l := ui.ButtonBase(c.Key("ux34-run-label")).Shrink(1).MinWidth(0)
+		fg := p.MutedForeground
+		if l.Hovered() {
+			fg = p.Foreground
+		}
+		l.Transition(colorFade(hoverDuration)).Children(func() {
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxLines(1).Ellipsis("…")
+		})
+		b := ui.ButtonBase(c.Key("ux34-run-switch")).Label(label).Shrink(0)
+		switchIn(c, p, b, on)
+		if b.Clicked() || l.Clicked() {
+			a.ux34SetCanRun(key, !on)
+		}
 	})
 }

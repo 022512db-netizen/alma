@@ -330,6 +330,7 @@
             "label": "Side chat",
             "title": "Side chat · {{title}}",
             "bringBack": "Bring back",
+            "canRun": "Can run commands",
             "broughtBack": "Side chat brought back",
             "broughtBackDesc": "The main thread gets it with your next message there.",
             "refLabel": "Side chat: {{question}}",

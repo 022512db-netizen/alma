@@ -330,6 +330,7 @@
             "label": "サイドチャット",
             "title": "サイドチャット · {{title}}",
             "bringBack": "持ち帰る",
+            "canRun": "コマンドを実行可",
             "broughtBack": "サイドチャットを持ち帰りました",
             "broughtBackDesc": "メインのスレッドには次のメッセージと一緒に渡されます。",
             "refLabel": "サイドチャット: {{question}}",

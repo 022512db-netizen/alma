@@ -330,6 +330,7 @@
             "label": "旁聊",
             "title": "旁聊 · {{title}}",
             "bringBack": "带回",
+            "canRun": "允许执行",
             "broughtBack": "旁聊已带回",
             "broughtBackDesc": "主对话会在你下一条消息时一并收到。",
             "refLabel": "旁聊：{{question}}",
