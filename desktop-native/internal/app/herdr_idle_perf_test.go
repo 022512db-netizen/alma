@@ -11,6 +11,7 @@ import (
 	"runtime/pprof"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -233,8 +234,22 @@ func TestHerdrIdle(t *testing.T) {
 			redraw bool
 		}
 		posted := make(chan postedFn, 1<<16)
-		a.post = func(fn func()) { posted <- postedFn{fn, true} }
+		var postBy hiReqKinds // HI_POSTTRACE: who posts redrawing work
+		postTrace := os.Getenv("HI_POSTTRACE") != ""
+		a.post = func(fn func()) {
+			if postTrace {
+				postBy.add(hiCaller())
+			}
+			posted <- postedFn{fn, true}
+		}
 		a.postQuiet = func(fn func()) { posted <- postedFn{fn, false} }
+		if postTrace {
+			defer func() {
+				for k, n := range postBy.snapshot() {
+					t.Logf("%-8s posts %6d  %s", mode, n, k)
+				}
+			}()
+		}
 		builds := 0
 		var buildTime time.Duration
 		tt := ui.NewTester(func(c *ui.Context) {
@@ -341,5 +356,22 @@ func TestHerdrIdle(t *testing.T) {
 			t.Logf("%-8s connect: %d GET /api/herdr/chat limit=1, %d POST /api/herdr/chat/last, %d requests in all", mode, k0["GET /api/herdr/chat limit=1"], k0["POST /api/herdr/chat/last"], r0)
 		}
 		a.Close()
+	}
+}
+
+// hiCaller is the first caller outside the update helpers.
+func hiCaller() string {
+	pcs := make([]uintptr, 16)
+	n := runtime.Callers(3, pcs)
+	fr := runtime.CallersFrames(pcs[:n])
+	for {
+		f, more := fr.Next()
+		fn := f.Function
+		if !strings.Contains(fn, "App).update") && !strings.Contains(fn, "App).onUI") && !strings.Contains(fn, "App).updateIf") {
+			return fmt.Sprintf("%s:%d", fn, f.Line)
+		}
+		if !more {
+			return "?"
+		}
 	}
 }
