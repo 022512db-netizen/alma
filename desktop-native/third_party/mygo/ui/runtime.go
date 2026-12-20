@@ -179,6 +179,14 @@ type engine struct {
 	// pass is the pass of the view building the frame: the last one
 	// builds the elements that stay.
 	pass int
+	// built are the states the pass looked up (lookState), the elements
+	// it built, for what visits those alone at every pass (forgetInput,
+	// syncDropFormats) instead of every state; builtFrame and builtPass
+	// are the pass they are of. One may be there twice, or no longer be
+	// built (unlook): check seen and pass.
+	built      []*state
+	builtFrame uint64
+	builtPass  int
 
 	// What the last frame laid out, for input until the next one: the
 	// focus order, with the scope of each element, and the dialog on top.
@@ -1013,7 +1021,7 @@ func (rt *engine) endPass() {
 // forgetInput forgets the input of the elements the pass built, which
 // they handled.
 func (rt *engine) forgetInput() {
-	for _, s := range rt.states {
+	for _, s := range rt.builtStates() {
 		if s.seen != rt.frame || s.pass != rt.pass {
 			continue
 		}
@@ -1025,6 +1033,15 @@ func (rt *engine) forgetInput() {
 		s.droppedValue, s.hasDropped = nil, false
 		s.dataDropped = nil
 	}
+}
+
+// builtStates is the states the current pass built, maybe some twice,
+// and some it no longer does.
+func (rt *engine) builtStates() []*state {
+	if rt.builtFrame != rt.frame || rt.builtPass != rt.pass {
+		return nil
+	}
+	return rt.built
 }
 
 // prune forgets the elements the frame did not build, but those of the

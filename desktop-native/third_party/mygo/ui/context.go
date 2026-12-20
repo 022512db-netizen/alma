@@ -833,6 +833,14 @@ func (rt *engine) lookState(id uint64) (s *state, built bool) {
 	s.rt = rt
 	s.lookedSeen, s.lookedPass = s.seen, s.pass
 	s.seen, s.pass = rt.frame, rt.pass
+	if rt.builtFrame != rt.frame || rt.builtPass != rt.pass {
+		clear(rt.built)
+		rt.built = rt.built[:0]
+		rt.builtFrame, rt.builtPass = rt.frame, rt.pass
+	}
+	if !built {
+		rt.built = append(rt.built, s)
+	}
 	// What the element drags and takes, as this pass asks.
 	s.dragValue, s.dragFn, s.accepts = nil, nil, nil
 	s.dataSource, s.dataTarget = nil, nil
