@@ -59,6 +59,14 @@ final class DiskCache: @unchecked Sendable {
         total = size
     }
 
+    /// Drops `key`'s file: bytes that turned out not to be what they were kept as.
+    func remove(_ key: String) {
+        lock.lock(); defer { lock.unlock() }
+        let url = file(key)
+        let n = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if (try? FileManager.default.removeItem(at: url)) != nil, let t = total { total = t - n }
+    }
+
     func removeAll() {
         lock.lock(); defer { lock.unlock() }
         try? FileManager.default.removeItem(at: directory)

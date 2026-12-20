@@ -78,6 +78,20 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertEqual(backend.gets.count, 3)
     }
 
+    func testAnImageThatWouldNotDecodeIsFetchedAgain() async throws {
+        let backend = CountingBackend()
+        let api = AlmaAPI(backend: backend, scope: "mac-1", disk: DiskCache(directory: dir, capacity: 1 << 20))
+        let img = "/api/herdr/image/0123456789abcdef0123456789abcdef.png"
+        backend.body = Data("<html>".utf8)
+        _ = try await api.imageData(url: img)
+        api.forgetImage(url: img)
+        backend.body = Data("picture".utf8)
+        let again = try await api.imageData(url: img)
+        XCTAssertEqual(again, Data("picture".utf8))
+        _ = try await api.imageData(url: img)
+        XCTAssertEqual(backend.gets.count, 2)
+    }
+
     func testAWorkspaceFileIsKeptPerVersion() async throws {
         let backend = CountingBackend()
         let api = AlmaAPI(backend: backend, scope: "mac-1", disk: DiskCache(directory: dir, capacity: 1 << 20))

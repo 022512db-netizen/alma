@@ -82,6 +82,19 @@ class DiskCacheTest {
         assertEquals(3, backend.gets.size)
     }
 
+    @Test fun anImageThatWouldNotDecodeIsFetchedAgain() = runBlocking {
+        val backend = CountingBackend()
+        val api = AlmaApi(backend, "mac-1", DiskCache(dir, 1L shl 20))
+        val img = "/api/herdr/image/0123456789abcdef0123456789abcdef.png"
+        backend.body = "<html>".toByteArray()
+        api.imageData(img)
+        api.forgetImage(img)
+        backend.body = "picture".toByteArray()
+        assertArrayEquals("picture".toByteArray(), api.imageData(img))
+        assertArrayEquals("picture".toByteArray(), api.imageData(img))
+        assertEquals(2, backend.gets.size)
+    }
+
     @Test fun aWorkspaceFileIsKeptPerVersion() = runBlocking {
         val backend = CountingBackend()
         val api = AlmaApi(backend, "mac-1", DiskCache(dir, 1L shl 20))

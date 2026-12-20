@@ -176,6 +176,20 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return body
     }
 
+    /**
+     * Forgets the kept bytes of an image [url] that would not decode. A 200
+     * that wasn't the picture (a computer answering before it had the image
+     * route, a page in its place) was kept on disk under a name that never
+     * changes, so the image stayed a grey box for good, even after the
+     * computer was updated (Discord: tangcuyu).
+     */
+    fun forgetImage(url: String) {
+        val d = disk ?: return
+        val s = scope ?: return
+        val path = backendImagePath(url)?.takeIf { isImmutable(it) } ?: return
+        d.remove(DiskCache.key(s, path, ""))
+    }
+
     suspend fun health(): Boolean {
         val r = backend.get("/api/health")
         return r.isOK && r.json?.get("status")?.string == "ok"

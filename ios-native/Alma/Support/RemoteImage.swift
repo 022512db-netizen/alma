@@ -93,6 +93,7 @@ final class ImageCache {
                 Self.decode(data, maxPixels: Self.displayPixels, screen: screen)
             }).value else {
                 Log.app.info("image decode failed for \(url) (\(data.count) bytes)")
+                api.forgetImage(url: url)
                 return .retryable
             }
             return .loaded(decoded)

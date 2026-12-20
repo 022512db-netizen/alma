@@ -111,6 +111,7 @@ object ImageCache {
                     if (bmp != null) LoadOutcome.Loaded(bmp)
                     else {
                         Log.app.info("image decode failed for $url (${data.size} bytes)")
+                        withContext(Dispatchers.IO) { api.forgetImage(url) }
                         LoadOutcome.Retryable
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {

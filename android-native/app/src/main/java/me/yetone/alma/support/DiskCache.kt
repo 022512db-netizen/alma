@@ -52,6 +52,13 @@ class DiskCache(val directory: File, val capacity: Long) {
         }
     }
 
+    /** Drops [key]'s file: bytes that turned out not to be what they were kept as. */
+    fun remove(key: String) = synchronized(lock) {
+        val f = File(directory, key)
+        val n = if (f.isFile) f.length() else 0L
+        if (f.delete()) total = total?.let { it - n }
+    }
+
     fun removeAll() = synchronized(lock) {
         directory.deleteRecursively()
         total = 0L
