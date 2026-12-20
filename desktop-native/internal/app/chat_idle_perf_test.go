@@ -106,8 +106,12 @@ func TestChatIdle(t *testing.T) {
 		a.postQuiet = func(fn func()) { posted <- postedFn{fn, false} }
 		builds := 0
 		var buildTime time.Duration
+		buildLog := os.Getenv("CI_BUILDLOG") != "" // when each build ran, in the second
 		tt := ui.NewTester(func(c *ui.Context) {
 			builds++
+			if buildLog {
+				t.Logf("build at %v (%03dms)", c.Now().Format("05.000"), c.Now().Nanosecond()/1e6)
+			}
 			s := time.Now()
 			a.View(c)
 			buildTime += time.Since(s)
