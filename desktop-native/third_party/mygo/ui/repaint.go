@@ -24,6 +24,9 @@ type paintPart struct {
 	e          *node
 	after      bool
 	effect     bool // alma patch: e, drawn through its Effect (paintEffect)
+	// alma patch: a text input's caret blinking (paintCaret), painted
+	// again alone rather than with the view built anew.
+	caret func(p *Painter)
 	box        Rect
 	start, end int
 	painter    Painter
@@ -54,6 +57,28 @@ func (p *Painter) draw(e *node, box Rect, after bool) {
 	if p.asked {
 		rt.partTransient += rt.text.TransientUses() - uses
 		rt.drawn = append(rt.drawn, paintPart{e: e, after: after, box: box, start: start, end: len(p.s.Ops), painter: state,
+			under: append([]opaqueBox(nil), state.under...), holes: append([]Rect(nil), state.holes...)})
+	}
+}
+
+// paintCaret paints a focused text input's caret with fn, which asks for
+// the frame its blink next turns at (Painter.After): painted into the
+// window's scene, it is noted as a part of e (paintPart), so the blink
+// paints the caret again alone. Before, the blink asked for its frames
+// with the context's After, building the whole view twice a second for
+// as long as a field held the focus without typing (alma patch).
+func (p *Painter) paintCaret(e *node, fn func(p *Painter)) {
+	if p.drawing || p.s != &p.rt.scene {
+		fn(p)
+		return
+	}
+	rt := p.rt
+	start, state := len(p.s.Ops), *p
+	p.drawing, p.asked = true, false
+	fn(p)
+	p.drawing = false
+	if p.asked {
+		rt.drawn = append(rt.drawn, paintPart{e: e, caret: fn, start: start, end: len(p.s.Ops), painter: state,
 			under: append([]opaqueBox(nil), state.under...), holes: append([]Rect(nil), state.holes...)})
 	}
 }
@@ -110,6 +135,8 @@ func (rt *engine) repaintParts() bool {
 		pt.from = len(s.Ops)
 		p.drawing, p.asked = true, false
 		switch {
+		case pt.caret != nil: // alma patch
+			pt.caret(p)
 		case pt.effect:
 			p.paintEffectNow(pt.e)
 		case pt.after:

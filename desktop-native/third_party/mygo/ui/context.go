@@ -510,7 +510,7 @@ func (c *context) loopFrame() {
 		tick = time.Second / loopFPSBackground
 	}
 	n := c.now.UnixNano() % int64(tick)
-	c.After(tick - time.Duration(n))
+	c.rt.scheduleAt(c.now.Add(tick - time.Duration(n)))
 }
 
 // DisableAnimations makes the values that animate in this frame
@@ -533,7 +533,7 @@ func (c *context) Instant() bool { return c.rt.instant() }
 
 // After asks for another frame after d, for something that changes with
 // time, such as a clock.
-func (c *context) After(d time.Duration) { c.rt.scheduleAt(c.now.Add(d)) }
+func (c *context) After(d time.Duration) { animtrace.Ask("after"); c.rt.scheduleAt(c.now.Add(d)) }
 
 // ReadClipboard returns the text on the clipboard, and WriteClipboard
 // puts text there, for widgets that copy and paste themselves. Call them

@@ -428,18 +428,24 @@ func (a *area) paint(e *node, p *Painter, ox, oy float32) {
 		}
 	}
 	// No caret over a selected range, as in browsers and native fields.
-	if focused && !ed.readOnly && len(ed.selectedRanges()) == 0 {
-		rt := e.c.rt
-		phase := e.c.now.Sub(rt.blinkStart)
-		const blink = 530 * time.Millisecond
-		if (phase/blink)%2 == 0 && ed.caretWidth > 0 {
-			x, y, h := a.caretAt(ed, ed.caret, ed.composeCaret)
-			p.add(scene.Op{Kind: scene.OpFill, Rect: p.snap(Rect{ox + x, oy + float32(y-a.scroll), 0, h}), Color: t.Accent.scene(), Wide: p.wide(t.Accent, Color{}, Color{}), Opacity: p.opacity})
-			op := &p.s.Ops[len(p.s.Ops)-1]
-			op.Rect.W = max(round(ed.caretWidth*p.scale), 1)
-		}
-		if phase < 30*time.Second {
-			e.c.After(blink - phase%blink)
-		}
+	// alma patch: a caret drawn by the app alone (CaretWidth(0), as
+	// DrawCaret's) blinks nothing here, and the blink paints the caret
+	// again alone (paintCaret) rather than building the view anew.
+	if focused && !ed.readOnly && ed.caretWidth > 0 && len(ed.selectedRanges()) == 0 {
+		blinkStart := e.c.rt.blinkStart
+		x, y, h := a.caretAt(ed, ed.caret, ed.composeCaret)
+		rect, w := Rect{ox + x, oy + float32(y-a.scroll), 0, h}, ed.caretWidth
+		p.paintCaret(e, func(p *Painter) {
+			phase := p.Now().Sub(blinkStart)
+			const blink = 530 * time.Millisecond
+			if (phase/blink)%2 == 0 {
+				p.add(scene.Op{Kind: scene.OpFill, Rect: p.snap(rect), Color: t.Accent.scene(), Wide: p.wide(t.Accent, Color{}, Color{}), Opacity: p.opacity})
+				op := &p.s.Ops[len(p.s.Ops)-1]
+				op.Rect.W = max(round(w*p.scale), 1)
+			}
+			if phase < 30*time.Second {
+				p.After(blink - phase%blink)
+			}
+		})
 	}
 }
