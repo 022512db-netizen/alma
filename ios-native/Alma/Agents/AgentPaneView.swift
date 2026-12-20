@@ -191,11 +191,12 @@ struct AgentPaneView: View {
                         // room, and Find and the view switch went first.
                         // One item holding them all stays whole: Find stands
                         // in the bar, where under More nobody found it.
+                        let folded = foldsTools(toggles: toggles, width: pageWidth)
                         ToolbarItem(placement: .topBarTrailing) {
                             HStack(spacing: 0) {
-                                if current == .chat { findButton }
+                                if current == .chat, !folded { findButton }
                                 if toggles { viewSwitch(current) }
-                                tools(agents, pane, current, roomy: false)
+                                tools(agents, pane, current, roomy: false, folded: folded)
                             }
                         }
                     }
@@ -299,7 +300,8 @@ extension AgentPaneView {
     /// view switch and More as round glass.
     private func paneHeader(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode) -> some View {
         let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
-        let trailing = CGFloat(1 + (toggles ? 1 : 0) + 1)
+        let folded = foldsTools(toggles: toggles, width: headerWidth)
+        let trailing = CGFloat((folded && current == .chat ? 0 : 1) + (toggles ? 1 : 0) + (folded ? 0 : 1) + 1)
         // Back, the gap after it, the gap before the group and the group.
         let room = headerWidth > 0 ? max(120, headerWidth - 44 - 8 - 8 - trailing * 44 - 4) : nil
         return HStack(spacing: 8) {
@@ -307,17 +309,17 @@ extension AgentPaneView {
             principal(agents, pane, room: room)
             Spacer(minLength: 0)
             PageHeaderGroup {
-                if current == .chat {
+                if current == .screen {
+                    // The bar holding the screen's own menu is hidden here.
+                    AgentScreenMenu(paneSize: screenPaneSize).pageHeaderGlyph()
+                } else if !folded {
                     Button { findInChat() } label: { Image(systemName: "magnifyingglass").pageHeaderGlyph() }
                         .buttonStyle(.pressable)
                         .accessibilityLabel("Find in Chat")
                         .accessibilityIdentifier("agentFindOpen")
-                } else {
-                    // The bar holding the screen's own menu is hidden here.
-                    AgentScreenMenu(paneSize: screenPaneSize).pageHeaderGlyph()
                 }
                 if toggles { viewSwitch(current).pageHeaderGlyph() }
-                tools(agents, pane, current, roomy: false).pageHeaderGlyph()
+                tools(agents, pane, current, roomy: false, folded: folded).pageHeaderGlyph()
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
@@ -339,12 +341,25 @@ extension AgentPaneView {
     /// phone's bar they wait in More. Every one wears the text color, as More
     /// does: a few in the accent read as a second, unrelated set.
     @ViewBuilder
-    private func tools(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, roomy: Bool) -> some View {
+    private func tools(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, roomy: Bool, folded: Bool = false) -> some View {
         if roomy, current == .chat { findButton }
-        appsButton(pane)
+        if !folded { appsButton(pane) }
         // The folder lives here rather than under the title, where it ran
         // under the buttons.
         Menu("More", systemImage: "ellipsis") {
+            if folded {
+                // A phone's header: Find and the apps wait here, so the
+                // title keeps its room (Discord: 许浩然).
+                if current == .chat {
+                    Button("Find in Chat", systemImage: "magnifyingglass") { findInChat() }
+                        .accessibilityIdentifier("agentFindOpen")
+                }
+                Section(computerTitle) {
+                    ForEach(AgentApp.allCases.filter { !$0.needsFolder || pane.cwd != nil }, id: \.self) { picked in
+                        Button(picked.label, systemImage: picked.icon) { open(picked) }
+                    }
+                }
+            }
             // The whole title, which the bar may have cut short.
             Section(agents.snapshot.name(of: pane)) {
                 if current == .screen {
@@ -435,6 +450,15 @@ extension AgentPaneView {
         case .desktop: controlComputer()
         case .simulators: showSimulators()
         }
+    }
+
+    /// Find and Apps fold into More when, standing in the header, they
+    /// would leave the title under 220 points: a phone held upright, where
+    /// four buttons cut a workspace's name to its first letter.
+    private func foldsTools(toggles: Bool, width: CGFloat) -> Bool {
+        guard width > 0 else { return sizeClass != .regular }
+        let buttons = CGFloat(3 + (toggles ? 1 : 0))
+        return width - 44 - 8 - 8 - buttons * 44 - 4 < 220
     }
 
     /// Room in the bar for every tool: not a phone, nor a Duo's inner

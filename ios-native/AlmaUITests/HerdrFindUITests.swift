@@ -1,7 +1,7 @@
 import XCTest
 
 /// Find in an agent's chat (ALMA_DEV_SCREEN=herdr, p3's quoting chat):
-/// the magnifier in the bar (a phone's too) puts the bar in the composer's place, counts the
+/// Find (under More on a phone) puts the bar in the composer's place, counts the
 /// matches in what was said and answered, starts at the latest, and the
 /// chevrons step through them; Done brings the composer back. PNGs go to
 /// DESIGN_SHOTS_DIR (pass it as TEST_RUNNER_DESIGN_SHOTS_DIR).
@@ -25,10 +25,17 @@ final class HerdrFindUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "citeCard").firstMatch.waitForExistence(timeout: 30), "the chat loads")
         sleep(1)
 
-        let find = app.buttons["agentFindOpen"]
-        XCTAssertTrue(find.waitForExistence(timeout: 5), "Find in Chat stands in the bar")
+        // A phone's header keeps the view switch and More; Find and the
+        // apps wait under More, so the title keeps its room.
+        let more = app.buttons["More"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5) && app.buttons["Show screen"].isHittable, "the view switch and More stand in the header")
+        XCTAssertFalse(app.buttons["agentApps"].exists, "Apps is folded into More")
         shot("herdr-find-0-bar")
-        XCTAssertTrue(find.isHittable && app.buttons["Show screen"].isHittable && app.buttons["More"].isHittable, "beside the view switch and More, none folded away")
+        more.tap()
+        let find = app.buttons["Find in Chat"]
+        XCTAssertTrue(find.waitForExistence(timeout: 5), "Find in Chat is under More")
+        XCTAssertTrue(app.buttons["Files"].exists, "and so are the apps")
+        shot("herdr-find-0-more")
         find.tap()
 
         let field = app.textFields["agentFindField"]

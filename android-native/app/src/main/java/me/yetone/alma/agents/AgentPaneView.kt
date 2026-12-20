@@ -377,15 +377,46 @@ fun AgentPaneView(paneID: String) {
                 scrollEdge = Theme.Surface.background,
                 trailing = {
                     if (current == AgentPaneMode.Screen) AgentScreenWidthMenu(feed)
+                    // Amp's apps: everything that opens beside the chat,
+                    // named for the computer they're on.
+                    val appsItems = buildList {
+                        add(MenuItem.Header(app.pairings.firstOrNull { it.id == (computer ?: app.pairing?.id) }?.title ?: L10n.tr("Computer")))
+                        val cwd = pane.cwd
+                        fun dockTo(tab: AgentDockTab) {
+                            Haptics.selection()
+                            if (cwd != null) app.backend(computer)?.let { dock = AgentDockModel(paneID, cwd, it, agents.chatModel(paneID)) }
+                            dockTab = tab
+                        }
+                        if (cwd != null) {
+                            add(MenuItem("Files", "folder") { dockTo(AgentDockTab.Files) })
+                            add(MenuItem("Changes", "plus.forwardslash.minus") { dockTo(AgentDockTab.Changes) })
+                            add(MenuItem("Git", "arrow.triangle.branch") { dockTo(AgentDockTab.Git) })
+                            add(MenuItem("Terminal", "terminal") { dockTo(AgentDockTab.Terminal) })
+                        }
+                        add(MenuItem("Desktop", "display.menu") {
+                            Haptics.selection()
+                            desktopLink = null
+                            desktop = ScreenLiveModel(app, computer)
+                        })
+                        add(MenuItem("Simulators", "iphone") {
+                            Haptics.selection()
+                            simulators.pickerShown = true
+                        })
+                        if (cwd != null) add(MenuItem("Outputs", "tray") { dockTo(AgentDockTab.Outputs) })
+                    }
+                    // On a phone Find and the apps wait in More, so the title
+                    // keeps its room (Discord: 许浩然): four buttons cut a
+                    // workspace's name to its first letter.
+                    val toggles = pane.opensInChat || restarting
+                    val folded = LocalConfiguration.current.screenWidthDp - 44 - 8 - 8 - (3 + (if (toggles) 1 else 0)) * 44 - 4 < 220
                     NavButtonGroup {
-                        // Find stands in the bar, where under More nobody found it.
-                        if (current == AgentPaneMode.Chat) {
+                        if (current == AgentPaneMode.Chat && !folded) {
                             NavGroupIcon("magnifyingglass", contentDescription = L10n.tr("Find in Chat")) {
                                 Haptics.selection()
                                 findRequest += 1
                             }
                         }
-                        if (pane.opensInChat || restarting) {
+                        if (toggles) {
                             NavGroupIcon(
                                 if (current == AgentPaneMode.Chat) "terminal" else "bubble.left.and.text.bubble.right",
                                 contentDescription = if (current == AgentPaneMode.Chat) "Show screen" else "Show chat",
@@ -394,40 +425,13 @@ fun AgentPaneView(paneID: String) {
                                 mode = if (current == AgentPaneMode.Chat) AgentPaneMode.Screen else AgentPaneMode.Chat
                             }
                         }
-                        // Amp's apps button: one grid for everything that opens
-                        // beside the chat, named for the computer they're on.
-                        Box {
+                        if (!folded) Box {
                             NavGroupIcon("square.grid.2x2", contentDescription = L10n.tr("Apps")) {
                                 Haptics.selection()
                                 appsMenu = true
                             }
                             IosMenu(
-                                appsMenu, { appsMenu = false },
-                                buildList {
-                                    add(MenuItem.Header(app.pairings.firstOrNull { it.id == (computer ?: app.pairing?.id) }?.title ?: L10n.tr("Computer")))
-                                    val cwd = pane.cwd
-                                    fun dockTo(tab: AgentDockTab) {
-                                        Haptics.selection()
-                                        if (cwd != null) app.backend(computer)?.let { dock = AgentDockModel(paneID, cwd, it, agents.chatModel(paneID)) }
-                                        dockTab = tab
-                                    }
-                                    if (cwd != null) {
-                                        add(MenuItem("Files", "folder") { dockTo(AgentDockTab.Files) })
-                                        add(MenuItem("Changes", "plus.forwardslash.minus") { dockTo(AgentDockTab.Changes) })
-                                        add(MenuItem("Git", "arrow.triangle.branch") { dockTo(AgentDockTab.Git) })
-                                        add(MenuItem("Terminal", "terminal") { dockTo(AgentDockTab.Terminal) })
-                                    }
-                                    add(MenuItem("Desktop", "display.menu") {
-                                        Haptics.selection()
-                                        desktopLink = null
-                                        desktop = ScreenLiveModel(app, computer)
-                                    })
-                                    add(MenuItem("Simulators", "iphone") {
-                                        Haptics.selection()
-                                        simulators.pickerShown = true
-                                    })
-                                    if (cwd != null) add(MenuItem("Outputs", "tray") { dockTo(AgentDockTab.Outputs) })
-                                },
+                                appsMenu, { appsMenu = false }, appsItems,
                                 alignment = Alignment.TopEnd,
                                 width = 230.dp,
                                 tint = Sys.label,
@@ -439,6 +443,16 @@ fun AgentPaneView(paneID: String) {
                             IosMenu(
                                 moreMenu, { moreMenu = false },
                                 buildList {
+                                    if (folded) {
+                                        if (current == AgentPaneMode.Chat) {
+                                            add(MenuItem(L10n.tr("Find in Chat"), "magnifyingglass") {
+                                                Haptics.selection()
+                                                findRequest += 1
+                                            })
+                                        }
+                                        addAll(appsItems)
+                                        add(MenuItem.Divider)
+                                    }
                                     // The whole title, which the bar may have cut short.
                                     add(MenuItem.Header(agents.snapshot.name(pane)))
                                     if (current == AgentPaneMode.Screen) {
