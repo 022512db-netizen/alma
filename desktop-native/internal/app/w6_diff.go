@@ -73,6 +73,7 @@ type w6DiffState struct {
 	hlText  []string
 	hl      [][]ui.Span
 	hlAt    time.Time
+	hlBy    map[string]int // hlText's lines by their text (w6DiffSpans), built on demand
 
 	scroll   ui.ScrollState
 	seenY    float32
@@ -136,7 +137,7 @@ func w6DiffTrim(now time.Time, budget int) {
 			return
 		}
 		st.old, st.new, st.code, st.lines, st.maxCols = "", "", "", nil, 0
-		st.hlCode, st.hlText, st.hl = "", nil, nil
+		st.hlCode, st.hlText, st.hl, st.hlBy = "", nil, nil, nil
 		w6DiffResize(st)
 	}
 }
@@ -391,12 +392,7 @@ func (a *App) w6DiffView(c *ui.Context, p *theme.Palette, key, old, nw, path str
 		return mono(ui.RichText(lc, ui.Span{Text: strconv.Itoa(l.num), Color: fg}, ui.Span{Text: " " + string(l.op), Color: fg})).
 			NoWrap().TextAlign(ui.End).Width(gutter).Padding(0, 6.5, 0, 0).Unselectable()
 	}
-	spans := func(i int) []ui.Span {
-		if i < len(st.hl) && i < len(st.hlText) && st.hlText[i] == st.lines[i].text {
-			return st.hl[i]
-		}
-		return []ui.Span{{Text: artExpandTabs(st.lines[i].text), Color: p.Foreground}}
-	}
+	spans := func(i int) []ui.Span { return w6DiffSpans(st, i, p.Foreground) }
 
 	ui.Column(c.Key("w6-diff-"+key)).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
 		if path != "" && !settled {
@@ -476,6 +472,7 @@ func (a *App) w6DiffHighlight(c *ui.Context, p *theme.Palette, st *w6DiffState, 
 	toks := artTokenize(lang, st.code)
 	st.hl = make([][]ui.Span, len(st.lines))
 	st.hlText = make([]string, len(st.lines))
+	st.hlBy = nil
 	for i := range st.lines {
 		st.hlText[i] = st.lines[i].text
 		if i >= len(toks) {
@@ -488,4 +485,47 @@ func (a *App) w6DiffHighlight(c *ui.Context, p *theme.Palette, st *w6DiffState, 
 		st.hl[i] = spans
 	}
 	w6DiffResize(st)
+}
+
+// w6DiffSpans is line i's colours. Between highlight passes (one every
+// 300ms while an edit streams) a line keeps the colours the last pass gave
+// its text wherever it was: a streamed Edit's new lines push every line
+// below them down, and matching by index alone drew all of those in plain
+// ink until the next pass, so the whole diff flashed between coloured and
+// plain and back as it streamed (Discord: tangcuyu). The line being written
+// keeps the colours of what it had then, its new tail in plain ink.
+func w6DiffSpans(st *w6DiffState, i int, fg ui.Color) []ui.Span {
+	text := st.lines[i].text
+	if i < len(st.hl) && i < len(st.hlText) && st.hlText[i] == text {
+		return st.hl[i]
+	}
+	if len(st.hl) > 0 && text != "" {
+		if st.hlBy == nil {
+			st.hlBy = make(map[string]int, len(st.hlText))
+			for j, t := range st.hlText {
+				if _, ok := st.hlBy[t]; !ok && t != "" {
+					st.hlBy[t] = j
+				}
+			}
+		}
+		if j, ok := st.hlBy[text]; ok && j < len(st.hl) {
+			return st.hl[j]
+		}
+	}
+	full := artExpandTabs(text)
+	if i < len(st.hl) && i < len(st.hlText) && st.hlText[i] != "" && strings.HasPrefix(text, st.hlText[i]) {
+		head, n := st.hl[i], 0
+		for _, sp := range head {
+			n += len(sp.Text)
+		}
+		if n <= len(full) {
+			out := make([]ui.Span, 0, len(head)+1)
+			out = append(out, head...)
+			if n < len(full) {
+				out = append(out, ui.Span{Text: full[n:], Color: fg})
+			}
+			return out
+		}
+	}
+	return []ui.Span{{Text: full, Color: fg}}
 }
