@@ -383,7 +383,7 @@ func (a *App) hdcOngoingChip(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *h
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
 			if g.active() {
 				dot := ui.Box(c.Key("dot")).Size(4, 4).Radius(2).Background(p.MutedForeground).Shrink(0)
-				cvIndPulse(dot)
+				cvIndPulse(c, dot)
 			}
 			if span != "" {
 				ui.Text(c, span).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()

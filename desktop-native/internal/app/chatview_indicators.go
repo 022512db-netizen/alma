@@ -230,13 +230,14 @@ func cvIndSpin(c *ui.Context, p *theme.Palette, size float32) {
 	}
 }
 
-// cvIndPulse is animate-pulse: opacity 1 -> .5 -> 1 over 2s.
-func cvIndPulse(e ui.Element) {
+// cvIndPulse is animate-pulse: opacity 1 -> .5 -> 1 over 2s, painted
+// alone (d1PaintPulse), not built.
+func cvIndPulse(c *ui.Context, e ui.Element) {
 	if cvIndPulseStill {
 		e.Opacity(0.5)
 		return
 	}
-	e.Opacity(1 - 0.5*e.Loop(cvIndPulseKey{}, 2*time.Second, cvIndPulseEase))
+	d1PaintPulse(c, e, cvIndPulseKey{}, d1AnimatePulse(cvIndPulseEase))
 }
 
 // cvIndChevron is ChevronUp turned 180° while collapsed on mcSpringSnappy.
@@ -544,7 +545,7 @@ func (a *App) cvPlanTask(c *ui.Context, p *theme.Palette, task *api.CVIndPlanTas
 				dot.Background(p.Primary)
 			case "in_progress":
 				dot.Background(ui.Hex("#cba887").Alpha(0.8))
-				cvIndPulse(dot)
+				cvIndPulse(c, dot)
 			case "ready":
 				dot.Background(p.MutedForeground.Alpha(0.6))
 			default:
@@ -740,7 +741,7 @@ func (a *App) cvGoalLoop(c *ui.Context, p *theme.Palette, home bool) {
 			row("cvgl-goal", func() {
 				ic := ui.Icon(c, cviiTarget).Size(15, 15).TextColor(p.MutedForeground).Shrink(0)
 				if !paused {
-					cvIndPulse(ic)
+					cvIndPulse(c, ic)
 				}
 				label := i18n.T("chat.goalStrip.goalActive", "Goal in progress")
 				if paused {

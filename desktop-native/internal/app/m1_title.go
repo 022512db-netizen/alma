@@ -201,18 +201,10 @@ func m1TitleDecorate(c *ui.Context, p *theme.Palette, el ui.Element, id, title s
 	switch ph {
 	case m1TitleThinking:
 		if pulse {
-			// The pulse fades the title as it paints (ui PaintAlpha),
-			// asking for the endless animations' next frame itself: the
-			// title alone paints again, where Opacity built the whole
-			// window 30 times a second while a title was being written.
-			ran, running := m1PausedClockFor(c, el, m1TitlePulseKey{}) // m1_loop.go: paused behind another app
-			el.PaintAlpha(func(pt *ui.Painter) float32 {
-				now := pt.Now()
-				if running {
-					pt.After(d1LoopNext(now))
-				}
-				return m1TitlePulseAlpha(ran(now))
-			})
+			// The pulse fades the title as it paints: the title alone
+			// paints again, where Opacity built the whole window 30
+			// times a second while a title was being written.
+			d1PaintPulse(c, el, m1TitlePulseKey{}, m1TitlePulseAlpha) // d1_ambient.go
 			return
 		}
 		col := p.Foreground.Alpha(.45)

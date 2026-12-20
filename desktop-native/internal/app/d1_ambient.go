@@ -142,3 +142,29 @@ var d1OrbDrawSlow = [2]func(pt *ui.Painter, r ui.Rect){
 	func(pt *ui.Painter, r ui.Rect) { cvOrbDraw(pt, r, false, time.Second/d1ClockInactiveFPS) },
 	func(pt *ui.Painter, r ui.Rect) { cvOrbDraw(pt, r, true, time.Second/d1ClockInactiveFPS) },
 }
+
+// d1PaintPulse fades e to alpha(how long it has pulsed) as it paints
+// (ui PaintAlpha), asking for the endless animations' next frame from
+// paint: e alone paints again, where Opacity from a build-time Loop built
+// the whole window 30 times a second. Behind another app the pulse holds
+// where it is and asks for nothing (m1PausedClockFor); a pulse is a fade,
+// so reduced motion keeps it.
+func d1PaintPulse(c *ui.Context, e ui.Element, key any, alpha func(ran time.Duration) float32) {
+	ran, running := m1PausedClockFor(c, e, key) // m1_loop.go
+	e.PaintAlpha(func(p *ui.Painter) float32 {
+		now := p.Now()
+		if running {
+			p.After(d1LoopNext(now))
+		}
+		return alpha(ran(now))
+	})
+}
+
+// d1AnimatePulse is Tailwind's animate-pulse as alpha: 1 → .5 → 1 every
+// 2s, eased by ease (a Bounce of cubic-bezier(.4,0,.6,1)).
+func d1AnimatePulse(ease ui.Easing) func(ran time.Duration) float32 {
+	const period = 2 * time.Second
+	return func(ran time.Duration) float32 {
+		return 1 - .5*ease(float32(ran%period)/float32(period))
+	}
+}

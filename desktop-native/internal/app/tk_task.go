@@ -639,8 +639,9 @@ func tkTaskBadge(c *ui.Context, p *theme.Palette, state string, streaming, runni
 	case state == "approval-requested":
 		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
 			ic := ui.Icon(c, tkClock).Size(11.375, 11.375).TextColor(meta).Shrink(0)
-			// animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1).
-			ic.Opacity(1 - .5*ic.Loop("pulse", 2*time.Second, tkPulseEase))
+			// animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1),
+			// painted alone (d1PaintPulse), not built.
+			d1PaintPulse(c, ic, "pulse", d1AnimatePulse(tkPulseEase))
 			label("taskTool.approvalRequested", "Approval Requested", meta)
 		})
 	}

@@ -11,8 +11,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// TestAmbientPaintsAlone: the working dots, the thinking title's pulse
-// and the alive avatar's breathe move by painting alone while the window
+// TestAmbientPaintsAlone: the working dots, the thinking title's pulse,
+// the alive avatar's breathe and the indicators' animate-pulse move by painting alone while the window
 // is focused, building nothing; behind another app they hold still and
 // ask for nothing; refocused they go on.
 func TestAmbientPaintsAlone(t *testing.T) {
@@ -32,6 +32,12 @@ func TestAmbientPaintsAlone(t *testing.T) {
 		{"breathe", func(c *ui.Context) {
 			b := ui.Box(c).Size(20, 20).Radius(10).Background(p.Muted)
 			m1AvatarBreathe(c, b, p.Background, false)
+		}},
+		{"indpulse", func(c *ui.Context) { // the goal/loop/plan indicators' dot
+			cvIndPulse(c, ui.Box(c).Size(8, 8).Radius(4).Background(p.Foreground))
+		}},
+		{"tkclock", func(c *ui.Context) { // a Task waiting for approval
+			tkTaskBadge(c, p, "approval-requested", false, false)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
