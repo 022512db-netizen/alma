@@ -5297,6 +5297,23 @@ func (_handle Element) PaddingY(v float32) Element {
 	return wrapElement(_node.PaddingY(v))
 }
 
+// PaintAlpha fades the element, with its children, by what fn returns as
+// it paints (0–1), over its Opacity: fn reads the frame's time
+// (Painter.Now) and asks for the frame it next changes at (Painter.After,
+// AnimationFrameRate), which then paints the element again without
+// building the view. Unlike Opacity below 1, the children fade one by one,
+// not as a group: for a lone text, icon or box, the same. fn runs once
+// each time the element paints; nil fades nothing.
+func (_handle Element) PaintAlpha(fn func(p *Painter) float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.PaintAlpha(fn))
+}
+
 // PassThrough lets the pointer reach what is under the element.
 func (_handle Element) PassThrough() Element {
 	_node := _handle.node()

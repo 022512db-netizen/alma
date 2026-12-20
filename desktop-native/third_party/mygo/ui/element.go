@@ -333,6 +333,10 @@ type node struct {
 	material    Material
 	effect      Effect
 	effecting   bool
+	// alma patch: alphaFn fades the element as it paints (PaintAlpha);
+	// alphaing marks it painting inside its own fade.
+	alphaFn  func(p *Painter) float32
+	alphaing bool
 	// grouping marks the element painting into its group's layer.
 	grouping bool
 	// cache keeps the element's layer while what it paints is the same

@@ -258,6 +258,10 @@ func (p *Painter) element(e *node) {
 	if e.hidden {
 		return
 	}
+	if e.alphaFn != nil && !e.alphaing { // alma patch: PaintAlpha
+		p.paintAlpha(e)
+		return
+	}
 	savedTransform, savedInline, savedTheme := p.transform, p.inline, p.theme
 	p.transform, p.inline = e.world, nil
 	if e.themed != nil {

@@ -27,6 +27,7 @@ type paintPart struct {
 	// alma patch: a text input's caret blinking (paintCaret), painted
 	// again alone rather than with the view built anew.
 	caret func(p *Painter)
+	alpha bool // alma patch: e, faded as it paints (PaintAlpha)
 	box        Rect
 	start, end int
 	painter    Painter
@@ -137,6 +138,8 @@ func (rt *engine) repaintParts() bool {
 		switch {
 		case pt.caret != nil: // alma patch
 			pt.caret(p)
+		case pt.alpha: // alma patch
+			p.paintAlphaNow(pt.e)
 		case pt.effect:
 			p.paintEffectNow(pt.e)
 		case pt.after:
