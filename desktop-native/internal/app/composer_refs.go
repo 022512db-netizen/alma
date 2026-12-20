@@ -95,6 +95,11 @@ type cmpRefState struct {
 	loading bool
 	pending map[string]bool
 
+	// bots is the open room's members matching the query, listed first
+	// (cmpRefRoomBots); botsSig changes when that list does.
+	bots    []api.CmpRefCandidate
+	botsSig string
+
 	flat    []cmpRefRow
 	groups  []cmpRefGroup
 	grouped bool
@@ -114,6 +119,7 @@ type cmpRefSig struct {
 	kind, invalid string
 	grouped, favs bool
 	dq            string
+	bots          string
 }
 
 type cmpRefReset struct {
@@ -583,7 +589,7 @@ func (a *App) cmpRefSearch(s *cmpRefState, threadID, wsID string) {
 // objects grouped by kind order in browse or kind mode, else as ranked)
 // and the groups over them, built again only when their inputs change.
 func (s *cmpRefState) build() {
-	sig := cmpRefSig{itemsN: s.itemsN, types: len(s.types), kind: s.kind, invalid: s.invalid, grouped: s.dq == "" || s.kind != "", favs: s.favActive(), dq: s.dq}
+	sig := cmpRefSig{itemsN: s.itemsN, types: len(s.types), kind: s.kind, invalid: s.invalid, grouped: s.dq == "" || s.kind != "", favs: s.favActive(), dq: s.dq, bots: s.botsSig}
 	if sig == s.flatSig && s.flat != nil {
 		return
 	}
@@ -594,6 +600,9 @@ func (s *cmpRefState) build() {
 		s.flat = make([]cmpRefRow, 0, 32)
 	}
 	s.groups = s.groups[:0]
+	for i := range s.bots {
+		s.flat = append(s.flat, cmpRefRow{cand: &s.bots[i]})
+	}
 	if !sig.favs {
 		for _, k := range s.types {
 			s.flat = append(s.flat, cmpRefRow{kind: k})
@@ -672,7 +681,7 @@ func (a *App) cmpRefKey(key string, k ui.TextKey) bool {
 		// Stale candidates from an earlier query (debounce pending or request
 		// in flight) must never hijack Enter when typing an ordinary "@word".
 		// Synchronous kind suggestions (row.kind != nil) are always fresh.
-		if row.cand != nil && (s.query != s.dq || s.loading) {
+		if row.cand != nil && row.cand.Kind != cmpRefBotKind && (s.query != s.dq || s.loading) {
 			return false
 		}
 		st, _ := k.Selection()
@@ -738,7 +747,63 @@ func (a *App) cmpRefKindClear(text string, caret int) (string, int, bool) {
 // replaced by "@label " (a space before it when needed) and the token is
 // registered; a sixth scratch reference is refused with a toast.
 func (a *App) cmpRefInsert(key string, c api.CmpRefCandidate, text string, caret int) (string, int, bool) {
+	if c.Kind == cmpRefBotKind {
+		return a.cmpRefInsertBot(c.ID, text, caret)
+	}
 	return a.cmpRefInsertOpt(key, c, text, caret, true)
+}
+
+// cmpRefBotKind marks a room member in the picker. It is not a reference
+// kind: picking one writes a plain "@slug ", which is how a room wakes a
+// bot (bots.ExtractMentionedBots), with no token behind it.
+const cmpRefBotKind = "bot"
+
+// cmpRefRoomBots lists the members of the room open in key's composer whose
+// slug or name holds what was typed after "@", so a bot can be picked
+// instead of typed (Discord: fan).
+func (a *App) cmpRefRoomBots(s *cmpRefState, key string) {
+	s.bots = s.bots[:0]
+	if room := a.botRoomFor(key); room != nil && s.kind == "" && s.invalid == "" {
+		q := strings.ToLower(strings.TrimSpace(s.query))
+		for _, m := range room.Members {
+			if !m.Enabled || m.Slug == "" {
+				continue
+			}
+			if q != "" && !strings.Contains(strings.ToLower(m.Slug), q) && !strings.Contains(strings.ToLower(m.Name), q) {
+				continue
+			}
+			title := m.Name
+			if title == "" {
+				title = m.Slug
+			}
+			s.bots = append(s.bots, api.CmpRefCandidate{Kind: cmpRefBotKind, ID: m.Slug, URI: "bot:" + m.Slug, Title: title, Subtitle: "@" + m.Slug})
+		}
+	}
+	var b strings.Builder
+	for _, c := range s.bots {
+		b.WriteString(c.ID)
+		b.WriteByte(' ')
+	}
+	s.botsSig = b.String()
+}
+
+// cmpRefInsertBot replaces the "@query" run before the caret with
+// "@slug ".
+func (a *App) cmpRefInsertBot(slug, text string, caret int) (string, int, bool) {
+	s := a.cmpRefS()
+	b := cmpRuneByte(text, caret)
+	start := b
+	if run, _, ok := cmpRefRun(text[:b], true); ok {
+		start = run
+	}
+	prefix := text[:start]
+	ins := "@" + slug + " "
+	if prefix != "" && !strings.ContainsAny(prefix[len(prefix)-1:], " \t\n\r\f\v") {
+		ins = " " + ins
+	}
+	next := prefix + ins + strings.TrimLeft(text[b:], " ")
+	s.text, s.want, s.search = next, false, ""
+	return next, utf8.RuneCountInString(prefix + ins), true
 }
 
 // cmpRefInsertExternal is the pendingReferenceInsert path ("Reference
@@ -841,6 +906,9 @@ func cmpRefScope(scope string) string {
 }
 
 func cmpRefIcon(kind string) *ui.SVG {
+	if kind == cmpRefBotKind {
+		kind = "agent" // lucide Bot
+	}
 	if ic := cmpRefKindIcons[kind]; ic != nil {
 		return ic
 	}
@@ -880,6 +948,7 @@ func (a *App) cmpRefPicker(c *ui.Context, p *theme.Palette, key string, ta ui.El
 	}
 	a.cmpRefLoadKinds(s)
 	s.analyze()
+	a.cmpRefRoomBots(s, key)
 	if s.kind != "" && s.kind != "thread" {
 		s.favs = false
 	}
@@ -956,6 +1025,16 @@ func (a *App) cmpRefPicker(c *ui.Context, p *theme.Palette, key string, ta ui.El
 				list.Children(func() {
 					hov := -1
 					idx := 0
+					if len(s.bots) > 0 {
+						cmpRefSection(c, p, i18n.T("bots.sidebar.bots", "Bots"))
+						for range s.bots {
+							if a.cmpRefObjRow(c, p, s, idx, key, text, set, false) {
+								hov = idx
+							}
+							idx++
+						}
+						ui.Box(c).Height(3.25).Shrink(0) // mb-1
+					}
 					if !s.favActive() && len(s.types) > 0 {
 						cmpRefSection(c, p, i18n.T("references.picker.types", "Types"))
 						for _, k := range s.types {
