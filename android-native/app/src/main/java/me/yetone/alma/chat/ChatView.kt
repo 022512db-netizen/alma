@@ -420,15 +420,19 @@ fun ChatView(
     // ever draws a widget into the blur. Its glass then covers what scrolls
     // under it instead (HazeState.hasSource): with no source Haze drew
     // nothing, and the reply read through the composer (Discord: flyingcrp).
-    val holdsWidget = remember(messages) { messages.any { m -> m.parts.any { it.widgetHTML != null } } }
     val personalChat = LocalPersonalChat.current
+    // One pass per change of the list, and a stream's flush redoes only
+    // the reply being written (ChatDerived, postmortem/373).
+    val chatDerived = remember { ChatDerived() }
+    val derived = remember(messages, model.isGenerating, personalChat) { chatDerived.update(messages, model.isGenerating, personalChat) }
+    val holdsWidget = derived.holdsWidget
     // The personal conversation shows no tool calls or thinking, so it has
     // no fold-all button: one there folded what couldn't be seen and read as
     // broken (Discord: tangcuyu).
-    val folds = remember(messages, model.isGenerating, personalChat) { if (personalChat) emptyMap() else TurnFold.turns(messages, model.isGenerating) }
-    val recoveryRepeats = remember(messages) { RecoveryMessage.repeats(messages) }
-    val compactions = remember(messages) { CompactionInline.place(messages) }
-    val steerStates = remember(messages, model.isGenerating) { SteeringDeliveryState.states(messages, model.isGenerating) }
+    val folds = derived.folds
+    val recoveryRepeats = derived.recoveryRepeats
+    val compactions = derived.compactions
+    val steerStates = derived.steerStates
     val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isSilentReply || it.isHiddenRepeat }) else emptySet() }
     val patDates = if (personalChat) me.yetone.alma.personal.PersonalPats.dates(model.threadId) else emptyList()
     val pats = remember(messages, patDates) { if (personalChat) me.yetone.alma.personal.PersonalPats.placed(messages, patDates) else null }
@@ -458,7 +462,7 @@ fun ChatView(
     // Every message lives in one flat LazyColumn section keyed by RowKeys
     // (postmortem/364) — never split across a lazy head and an eager tail
     // Column — so sends and turns never migrate rows across containers.
-    val rowKeys = remember(messages) { RowKeys.of(messages) }
+    val rowKeys = derived.rowKeys
     // A finished reply too long for one row goes on in items of its own
     // after it, each laid out only on screen; its row ends where the next
     // begins (Discord: Been). Read once per message object: a stream's

@@ -55,6 +55,8 @@ class RowKeysTest {
         val src = File("src/main/java/me/yetone/alma/chat/ChatView.kt").readText()
         assertFalse("chat rows are keyed by RowKeys (postmortem/364)", src.contains("key = { it.id }"))
         assertFalse("a chat row's identity is its send key, not its id (postmortem/364)", src.contains("key(m.id)"))
-        assertTrue(src.contains("RowKeys.of(messages)"))
+        // Derived once per change of the list (ChatDerived, postmortem/373).
+        assertTrue(src.contains("val rowKeys = derived.rowKeys"))
+        assertTrue(File("src/main/java/me/yetone/alma/chat/ChatDerived.kt").readText().contains("RowKeys.of(messages)"))
     }
 }
