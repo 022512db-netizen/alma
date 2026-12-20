@@ -461,7 +461,7 @@ func (c *context) Invalidate() { c.rt.host.invalidate() }
 // it, for something moving. Call it in every frame while it moves. A
 // drawing that moves while the layout stays asks with
 // Painter.AnimationFrame instead, whose frames do not build the view.
-func (c *context) AnimationFrame() { c.rt.animating = true }
+func (c *context) AnimationFrame() { traceAsk("frame"); c.rt.animating = true }
 
 // AnimationFrameRate is AnimationFrame for something moving that looks as
 // smooth at fps frames a second as at the display's rate, as text fading
@@ -472,6 +472,7 @@ func (c *context) AnimationFrame() { c.rt.animating = true }
 // draws at the fastest anything in it asks for: at the display's while
 // another view asks for AnimationFrame or something else animates.
 func (c *context) AnimationFrameRate(fps float32) {
+	traceAskRate("rate", fps)
 	if fps <= 0 {
 		c.rt.animating = true
 		return
@@ -502,6 +503,7 @@ func (c *context) LoopFrame() { c.loopFrame() }
 // loopFPS shared by every window, so the loops that show together draw
 // in the same frames.
 func (c *context) loopFrame() {
+	traceAsk("loop")
 	tick := time.Second / loopFPS
 	if !c.rt.windowFocus() {
 		tick = time.Second / loopFPSBackground
