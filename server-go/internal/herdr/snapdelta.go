@@ -7,7 +7,11 @@ package herdr
 // by a whole snapshot again. The native app applies them in
 // desktop-native/internal/herdr/delta.go.
 
-import "github.com/yetone/alma/server-go/internal/jsonx"
+import (
+	"bytes"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
 
 // deltaListKey is DELTA_LISTS: the lists sent entry by entry, and the field
 // naming each entry.
@@ -62,6 +66,14 @@ func sameIDs(a, b []string) bool {
 // DiffSnapshot is diffSnapshot: what turns prev into next, as the message
 // fields set, unset and lists; nil when nothing changed.
 func DiffSnapshot(prev, next *jsonx.Object) *jsonx.Object {
+	if pe, ne := snapEncOf(prev), snapEncOf(next); pe != nil && ne != nil {
+		return diffEncoded(pe, ne)
+	}
+	return diffMarshalled(prev, next)
+}
+
+// diffMarshalled is DiffSnapshot for snapshots with no kept encoding.
+func diffMarshalled(prev, next *jsonx.Object) *jsonx.Object {
 	set := jsonx.NewObject()
 	unset := []any{}
 	lists := jsonx.NewObject()
@@ -122,6 +134,95 @@ func DiffSnapshot(prev, next *jsonx.Object) *jsonx.Object {
 			}
 		}
 		if !had || jsonx.MarshalString(value) != jsonx.MarshalString(before) {
+			set.Set(k, value)
+		}
+	}
+	delta := jsonx.NewObject()
+	if set.Len() > 0 {
+		delta.Set("set", set)
+	}
+	if len(unset) > 0 {
+		delta.Set("unset", unset)
+	}
+	if lists.Len() > 0 {
+		delta.Set("lists", lists)
+	}
+	if delta.Len() == 0 {
+		return nil
+	}
+	return delta
+}
+
+// diffEncoded is DiffSnapshot for two snapshots whose JSON is kept: the
+// same answer, comparing the bytes already written instead of marshalling
+// both again.
+func diffEncoded(pe, ne *snapEnc) *jsonx.Object {
+	if bytes.Equal(pe.b, ne.b) {
+		return nil
+	}
+	prev, next := pe.snap, ne.snap
+	set := jsonx.NewObject()
+	unset := []any{}
+	lists := jsonx.NewObject()
+	for _, k := range prev.Keys() {
+		if !next.Has(k) {
+			unset = append(unset, k)
+		}
+	}
+	for _, k := range next.Keys() {
+		value := next.Val(k)
+		if nl, pl := ne.lists[k], pe.lists[k]; nl != nil && pl != nil {
+			items := value.([]any)
+			upsert := []any{}
+			same := sameIDs(pl.ids, nl.ids)
+			if same {
+				for i := range nl.items {
+					if !bytes.Equal(pe.at(pl.items[i]), ne.at(nl.items[i])) {
+						upsert = append(upsert, items[i])
+					}
+				}
+			} else {
+				old := make(map[string]span, len(pl.ids))
+				for i, id := range pl.ids {
+					old[id] = pl.items[i]
+				}
+				for i, id := range nl.ids {
+					if was, ok := old[id]; !ok || !bytes.Equal(pe.at(was), ne.at(nl.items[i])) {
+						upsert = append(upsert, items[i])
+					}
+				}
+			}
+			d := jsonx.NewObject()
+			if len(upsert) > 0 {
+				d.Set("upsert", upsert)
+			}
+			if !same {
+				keep := make(map[string]bool, len(nl.ids))
+				for _, id := range nl.ids {
+					keep[id] = true
+				}
+				remove := []any{}
+				for _, id := range pl.ids {
+					if !keep[id] {
+						remove = append(remove, id)
+					}
+				}
+				if len(remove) > 0 {
+					d.Set("remove", remove)
+				}
+				order := make([]any, len(nl.ids))
+				for i, id := range nl.ids {
+					order[i] = id
+				}
+				d.Set("order", order)
+			}
+			if d.Len() > 0 {
+				lists.Set(k, d)
+			}
+			continue
+		}
+		was, had := pe.vals[k]
+		if !had || !bytes.Equal(pe.at(was), ne.at(ne.vals[k])) {
 			set.Set(k, value)
 		}
 	}

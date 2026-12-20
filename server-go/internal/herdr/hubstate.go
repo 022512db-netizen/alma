@@ -6,6 +6,7 @@ package herdr
 // Node's sends.
 
 import (
+	"bytes"
 	"sync/atomic"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -23,8 +24,13 @@ type HubState struct {
 	// (setWorkspaceExtras); panes are the decorated snapshot's.
 	WorkspaceExtras func(workspaceID string, panes []any) *jsonx.Object
 
-	snapshotJSON *string
-	snapshot     *jsonx.Object
+	// enc is the last snapshot's JSON (nil: none sent since online);
+	// scratch is a buffer a snapshot like the last one was written into,
+	// for the next.
+	enc      *snapEnc
+	encSize  int
+	scratch  []byte
+	snapshot *jsonx.Object
 	// current is snapshot, for readers outside the hub's lock (Current).
 	current    atomic.Pointer[jsonx.Object]
 	rawCurrent atomic.Pointer[jsonx.Object]
@@ -309,10 +315,20 @@ func (h *HubState) Apply(raw *jsonx.Object, now float64) (snap *jsonx.Object, ch
 	h.raw = raw
 	h.rawCurrent.Store(raw)
 	snap = h.Decorate(raw, now)
-	js := jsonx.MarshalString(snap)
-	changed = h.snapshotJSON == nil || *h.snapshotJSON != js
-	first := h.snapshotJSON == nil
-	h.snapshotJSON = &js
+	e := encodeSnapshot(snap, h.scratch, h.encSize)
+	h.encSize = len(e.b)
+	first := h.enc == nil
+	changed = first || !bytes.Equal(h.enc.b, e.b)
+	if changed {
+		h.scratch = nil // the bytes go out to the clients
+	} else {
+		// The same bytes: the last encoding serves this snapshot too, and
+		// the new one's buffer the next read.
+		h.scratch = e.b
+		e = &snapEnc{snap: snap, b: h.enc.b, vals: h.enc.vals, lists: h.enc.lists}
+	}
+	h.enc = e
+	keepSnapEnc(e)
 	h.snapshot = snap
 	h.current.Store(snap)
 
@@ -410,7 +426,7 @@ func (h *HubState) SetOnline(on bool, reason *string) bool {
 	h.online = on
 	if !on {
 		h.status = map[string]string{}
-		h.snapshotJSON = nil
+		h.enc = nil
 	}
 	return true
 }

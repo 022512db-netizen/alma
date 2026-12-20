@@ -200,12 +200,22 @@ func eventSender(deltas, noDedup bool, send func(raw []byte) bool) func(msg *jso
 	var last [sha256.Size]byte
 	sentOne := false
 	return func(msg *jsonx.Object) {
-		if msg.Val("type") != "snapshot" || noDedup {
+		if msg.Val("type") != "snapshot" {
 			sendJSON(msg)
 			return
 		}
-		raw := jsonx.Marshal(msg)
-		hash := sha256.Sum256(raw)
+		raw, hash, cached := snapshotMessageJSON(msg)
+		if noDedup {
+			if !cached {
+				raw = jsonx.Marshal(msg)
+			}
+			send(raw)
+			return
+		}
+		if !cached {
+			raw = jsonx.Marshal(msg)
+			hash = sha256.Sum256(raw)
+		}
 		if sentOne && hash == last {
 			return
 		}
@@ -214,4 +224,23 @@ func eventSender(deltas, noDedup bool, send func(raw []byte) bool) func(msg *jso
 		}
 		last, sentOne = hash, true
 	}
+}
+
+// snapshotMessageJSON is Marshal(msg) and its sha256 from the snapshot's
+// kept encoding, when msg is snapshotMessage's {type, snapshot} for one.
+func snapshotMessageJSON(msg *jsonx.Object) (raw []byte, sum [sha256.Size]byte, ok bool) {
+	if msg.Len() != 2 {
+		return nil, sum, false
+	}
+	keys := msg.Keys()
+	if keys[0] != "type" || keys[1] != "snapshot" {
+		return nil, sum, false
+	}
+	snap, isObj := msg.Val("snapshot").(*jsonx.Object)
+	e := snapEncOf(snap)
+	if !isObj || e == nil {
+		return nil, sum, false
+	}
+	raw, sum = e.message()
+	return raw, sum, true
 }
