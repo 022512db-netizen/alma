@@ -599,8 +599,8 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 	if agentOf == nil {
 		agentOf = CoreAgentOf
 	}
-	allByAddr := &termMap{by: map[string]*jsonx.Object{}}
-	live := &termMap{by: map[string]*jsonx.Object{}}
+	allByAddr := &termMap{by: make(map[string]*jsonx.Object, len(terminals))}
+	live := &termMap{by: make(map[string]*jsonx.Object, len(terminals))}
 	for _, v := range terminals {
 		t := objOf(v)
 		if t == nil {
@@ -664,7 +664,7 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 		}
 		return out
 	}
-	laidOut := map[string]bool{}
+	laidOut := make(map[string]bool, len(live.order))
 	for _, s := range spaces {
 		for _, tab := range tabsOf(s) {
 			for _, a := range terminalsIn(tab.Val("root"), nil) {
@@ -704,7 +704,7 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 	}
 
 	snap := CoreSnap{Workspaces: []any{}, Tabs: []any{}, Panes: []any{}, Layouts: []any{}}
-	placed := map[string]bool{}
+	placed := make(map[string]bool, len(live.order))
 	type pendingParent struct {
 		pane   *jsonx.Object
 		parent string
