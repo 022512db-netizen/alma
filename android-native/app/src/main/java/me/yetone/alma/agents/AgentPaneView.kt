@@ -350,8 +350,17 @@ fun AgentPaneView(paneID: String) {
                                 })
                             }
                         }
+                        // With the tools folded into More only back and More
+                        // stand either side (the screen's width menu too on
+                        // the screen), so the centred capsule takes the room
+                        // between them rather than stopping at 200dp.
+                        val screenW = LocalConfiguration.current.screenWidthDp
+                        val headToggles = pane.opensInChat || restarting
+                        val headFolded = screenW - 44 - 8 - 8 - (3 + (if (headToggles) 1 else 0)) * 44 - 4 < 220
+                        val titleMax = if (!headFolded) 200.dp
+                            else (screenW - 2 * (8 + 44 + 8) - (if (current == AgentPaneMode.Screen) 2 * 44 else 0)).coerceAtLeast(200).dp
                         TitleCapsule(
-                            agents.snapshot.name(pane), 200.dp,
+                            agents.snapshot.name(pane), titleMax,
                             if (titleItems.isNotEmpty()) Modifier.pressable { titleMenu = true } else Modifier,
                             // Restarting is here too, for an agent that is
                             // idle but stuck (an MCP server gone, a stale config).
@@ -416,7 +425,7 @@ fun AgentPaneView(paneID: String) {
                                 findRequest += 1
                             }
                         }
-                        if (toggles) {
+                        if (toggles && !folded) {
                             NavGroupIcon(
                                 if (current == AgentPaneMode.Chat) "terminal" else "bubble.left.and.text.bubble.right",
                                 contentDescription = if (current == AgentPaneMode.Chat) "Show screen" else "Show chat",
@@ -444,6 +453,16 @@ fun AgentPaneView(paneID: String) {
                                 moreMenu, { moreMenu = false },
                                 buildList {
                                     if (folded) {
+                                        // The view switch waits here too (Discord: 许浩然).
+                                        if (toggles) {
+                                            add(MenuItem(
+                                                if (current == AgentPaneMode.Chat) "Show Screen" else "Show Chat",
+                                                if (current == AgentPaneMode.Chat) "terminal" else "bubble.left.and.text.bubble.right",
+                                            ) {
+                                                Haptics.selection()
+                                                mode = if (current == AgentPaneMode.Chat) AgentPaneMode.Screen else AgentPaneMode.Chat
+                                            })
+                                        }
                                         if (current == AgentPaneMode.Chat) {
                                             add(MenuItem(L10n.tr("Find in Chat"), "magnifyingglass") {
                                                 Haptics.selection()

@@ -104,6 +104,12 @@ fun NavStack(
     var shown by remember { mutableStateOf(path.ids) }
     val progress = remember { Animatable(1f) } // top layer: 0 = off screen trailing, 1 = in place
     var popping by remember { mutableStateOf(false) }
+    // Which back gesture owns `progress`. A drag from the left is the content
+    // swipe's and, once the system claims it, the system back's too: both
+    // popped, two pages at once, and the list was left half on screen over
+    // her conversation (Discord: 许浩然). The later one takes over; the
+    // other lets go without popping.
+    val backOwner = remember { java.util.concurrent.atomic.AtomicInteger() }
 
     LaunchedEffect(path.ids) {
         val target = path.ids
@@ -149,6 +155,8 @@ fun NavStack(
     }
 
     PredictiveBackHandler(enabled = path.ids.isNotEmpty()) { events ->
+        val mine = backOwner.incrementAndGet()
+        val from = path.ids
         var lastP = 1f
         var lastT = 0L
         var vel = 0f
@@ -162,7 +170,12 @@ fun NavStack(
                 }
                 lastP = nextP
                 lastT = now
-                progress.snapTo(nextP)
+                if (path.ids == from) progress.snapTo(nextP)
+            }
+            if (backOwner.get() != mine || path.ids != from) {
+                // Popped already: the page under it is in place.
+                progress.snapTo(1f)
+                return@PredictiveBackHandler
             }
             popping = true
             progress.animateTo(0f, iosSpring(0.28, 1.0), initialVelocity = vel.coerceAtMost(0f))
@@ -198,8 +211,14 @@ fun NavStack(
                         Modifier.fillMaxSize()
                             // Outside the layer: the finger is measured on the
                             // screen, not on the page sliding under it.
+                            // A page in from the leading edge has no content-wide
+                            // pop: a leftward drag on it is its rows' swipe
+                            // (herdr's row actions), which the pop took first and
+                            // threw the list back to her conversation (Discord:
+                            // 许浩然). Back, or the system's edge swipe, takes it
+                            // away, as iOS's list leaves only by an edge swipe.
                             .then(
-                                if (i == top && top > 0) Modifier.contentPopGesture(width, side, progress, scope) {
+                                if (i == top && top > 0 && side > 0f) Modifier.contentPopGesture(width, side, progress, scope, backOwner) {
                                     popping = true
                                     val target = path.ids.dropLast(1)
                                     // In place before the frame that draws the
@@ -268,8 +287,7 @@ fun NavStack(
 
 /**
  * iOS 26's content swipe: a rightward drag that starts anywhere on the page
- * (not just the edge) pulls it back with the finger; a page in from the
- * leading edge (`side` -1) goes back with a leftward one. Watches the Final pass
+ * (not just the edge) pulls it back with the finger. Watches the Final pass
  * so anything inside that scrolls or swipes sideways keeps its gesture:
  * once a child consumes the drag, this one stands down.
  */
@@ -278,6 +296,7 @@ private fun Modifier.contentPopGesture(
     side: Float,
     progress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     scope: kotlinx.coroutines.CoroutineScope,
+    owner: java.util.concurrent.atomic.AtomicInteger,
     onPop: suspend () -> Unit,
 ): Modifier = this.pointerInput(width, side) {
     val slop = viewConfiguration.touchSlop
@@ -286,6 +305,7 @@ private fun Modifier.contentPopGesture(
         val tracker = VelocityTracker()
         tracker.addPosition(down.uptimeMillis, down.position)
         var dragging = false
+        var mine = 0
         var dx = 0f
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Final)
@@ -298,20 +318,25 @@ private fun Modifier.contentPopGesture(
                 if (change.isConsumed) return@awaitEachGesture
                 if (abs(total.y) > slop && abs(total.y) > abs(total.x)) return@awaitEachGesture
                 if (total.x < -slop) return@awaitEachGesture
-                if (total.x > slop && total.x > abs(total.y) * 1.5f) dragging = true else continue
+                if (total.x > slop && total.x > abs(total.y) * 1.5f) {
+                    dragging = true
+                    mine = owner.incrementAndGet()
+                } else continue
             }
             change.consume()
+            if (owner.get() != mine) continue
             dx = max(0f, total.x - slop)
             scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { progress.snapTo(1f - dx / width) }
         }
-        if (!dragging) return@awaitEachGesture
+        // The system's back took the drag over: it pops, or puts the page back.
+        if (!dragging || owner.get() != mine) return@awaitEachGesture
         val v = tracker.calculateVelocity().x * side
         val commit = v > 1000.dp.toPx() || (dx > width / 2 && v > -300.dp.toPx())
         val initVel = (-v / width.coerceAtLeast(1f)).coerceIn(-12f, 12f)
         scope.launch {
             if (commit) {
                 progress.animateTo(0f, iosSpring(0.28, 1.0), initialVelocity = initVel)
-                onPop()
+                if (owner.get() == mine) onPop()
             } else {
                 progress.animateTo(1f, iosSpring(0.28, 1.0), initialVelocity = initVel)
             }
