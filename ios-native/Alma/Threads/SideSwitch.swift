@@ -100,6 +100,11 @@ struct SideSwitch: View {
     var alma = true
     /// Live drag progress between Alma (0) and herdr (1) while dragging; nil when idle.
     var onDragProgress: ((CGFloat?) -> Void)? = nil
+    /// The track is a glass capsule of its own (beside a page, where the
+    /// band is see-through), not a grey fill: a fill inside a glass ring
+    /// read as two capsules, one in the other (Discord: yetone, an open
+    /// Duo's herdr list, "丑得要死").
+    var glass = false
     let pick: (SidebarSide) -> Void
 
     @State private var dragThumbX: CGFloat? = nil
@@ -156,8 +161,10 @@ struct SideSwitch: View {
             let labels = Self.labels(segmentWidth: segW, full: items.map(title), short: items.map(shortTitle), font: labelFont)
 
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color(.tertiarySystemFill))
+                if !glass {
+                    Capsule()
+                        .fill(Color(.tertiarySystemFill))
+                }
 
                 // Sliding raised pill thumb: tracks the finger 1:1 during drag,
                 // springs smoothly on tap or release.
@@ -210,6 +217,7 @@ struct SideSwitch: View {
             )
         }
         .frame(height: 32)
+        .floatingChrome(Capsule(), when: glass)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sidebarSideSwitch")
     }

@@ -587,7 +587,6 @@ func New(cfg Config) *Server {
 	s.Proxy.ExtraHeaders = s.proxyLiveDeliveryHeaders
 	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)
 	s.sysProxy = &sysproxy.Resolver{} // G359
-	s.herdrInstallProxy()
 	// G1: Go reads the enabled-plugin set itself (disk + database); with
 	// no enabled plugin that may register a provider, the plugin provider
 	// lists are empty without asking Node.

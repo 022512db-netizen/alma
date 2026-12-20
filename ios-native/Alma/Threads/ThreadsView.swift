@@ -430,13 +430,14 @@ struct ThreadsView: View {
     private var splitSideSwitchShown: Bool { !sidebarLike && herdrShown }
 
     private func splitSideSwitch(_ side: SidebarSide) -> some View {
-        SideSwitch(side: side, herdr: herdrShown, alma: !herdrOnly) { pickSide($0) }
-            // The band beside a page is see-through: glass of its own,
-            // as the layout switch under it.
-            .padding(3)
-            .floatingChrome(Capsule())
+        // The band beside a page is see-through: the switch's track is
+        // glass of its own, one capsule, the thumb straight inside it.
+        SideSwitch(side: side, herdr: herdrShown, alma: !herdrOnly, glass: true) { pickSide($0) }
             .padding(.leading, Theme.Spacing.gutter)
-            .padding(.trailing, rail ? 0 : Theme.Spacing.gutter)
+            // Its right end lines up with the search field and the cards
+            // under it. Beside a Duo's rail herdr's column already stops a
+            // gutter short of the rail; the chats' runs up to it.
+            .padding(.trailing, rail && side == .herdr ? 0 : Theme.Spacing.gutter)
             .padding(.top, 2)
             .padding(.bottom, 6)
     }
@@ -3844,10 +3845,14 @@ private struct DuoSidePager<Alma: View, Herdr: View>: View {
     }
 }
 
-/// A clip at the left and right edges only, free above and below.
+/// A clip at the left and right edges only, free above and below, and
+/// `trailing` points past the right edge: the safe area a Duo's rail takes,
+/// where the page's bar stands its buttons.
 private struct SideClip: Shape {
+    var trailing: CGFloat = 0
+
     func path(in rect: CGRect) -> Path {
-        Path(rect.insetBy(dx: 0, dy: -10_000))
+        Path(CGRect(x: rect.minX, y: rect.minY - 10_000, width: rect.width + trailing, height: rect.height + 20_000))
     }
 }
 
@@ -3863,18 +3868,26 @@ private struct SidePager<Alma: View, Herdr: View>: View {
 
     var body: some View {
         GeometryReader { geo in
+            // Beside a Duo's rail each page's bar stands its buttons down
+            // the rail, right of the page: the clip takes the rail in, and
+            // a page off to the side goes a rail further, so neither its
+            // rows nor its buttons show. Clipped at the page's edge, the
+            // rail stood empty, every button cut away (Discord: yetone,
+            // "右边这个侧边栏所有的功能按钮都看不到了").
+            let rail = geo.safeAreaInsets.trailing
             let w = max(geo.size.width, 1)
+            let step = w + rail
             let dragging = drag.progress != nil
             let p = drag.progress ?? (side == .herdr ? 1 : 0)
             ZStack {
                 alma
-                    .offset(x: -p * w)
+                    .offset(x: -p * step)
                     .opacity(1 - p * 0.12)
                     .allowsHitTesting(side == .alma && !dragging)
                     .accessibilityHidden(side != .alma)
                 if herdrShown {
                     herdr
-                        .offset(x: (1 - p) * w)
+                        .offset(x: (1 - p) * step)
                         .opacity(p <= 0.001 ? 0 : 0.88 + 0.12 * p)
                         .allowsHitTesting(side == .herdr && !dragging)
                         .accessibilityHidden(side != .herdr)
@@ -3885,7 +3898,7 @@ private struct SidePager<Alma: View, Herdr: View>: View {
             // search field on a Duo, ListSearch) is drawn whole. A plain
             // clip ended at the safe area and cut the field's lower third
             // off (Discord: yetone, "这里被裁切了").
-            .clipShape(SideClip())
+            .clipShape(SideClip(trailing: rail))
             .animation(dragging ? nil : Motion.snappy, value: side)
         }
     }
