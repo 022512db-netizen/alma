@@ -25,8 +25,12 @@ func TestRcSettingsAreTheHosts(t *testing.T) {
 	if tab, ok := k.rcSettingsTab(""); !ok || tab != "general" {
 		t.Fatalf("a remembered local-only tab falls back to general: %q %v", tab, ok)
 	}
-	if k.swTabShown("keybindings") || k.swTabShown("about") || !k.swTabShown("providers") {
+	if k.swTabShown("keybindings") || !k.swTabShown("providers") {
 		t.Fatal("the remote Settings list only the host's sections")
+	}
+	// jym: its About is the host's Alma, so its updates run from here.
+	if !k.swTabShown("about") {
+		t.Fatal("the remote Settings list the host's About")
 	}
 	if !r.swTabShown("keybindings") {
 		t.Fatal("this computer's Settings keep every section")

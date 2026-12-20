@@ -7,7 +7,9 @@ package app
 // its client, listing only the sections that live on the host: models,
 // providers, agents, tools, memory and the like. What belongs to this
 // computer's app (the window, theme, keys, updates, capture, network)
-// stays in this computer's Settings.
+// stays in this computer's Settings. Its About page, listed in the remote
+// Settings only, is that computer's Alma and its updates (rc_about.go);
+// About asked for by name (the menu) is still this computer's.
 
 import (
 	"context"
@@ -29,7 +31,7 @@ var rcSettingsTabs = map[string]bool{
 // swTabShown is settingsTabShown for a's Settings window: on a remote
 // chat, only rcSettingsTabs.
 func (a *App) swTabShown(id string) bool {
-	if a.rc.parent != nil && !rcSettingsTabs[id] {
+	if a.rc.parent != nil && !rcSettingsTabs[id] && id != "about" {
 		return false
 	}
 	return settingsTabShown(id)

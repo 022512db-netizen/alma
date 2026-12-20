@@ -1392,6 +1392,8 @@
             "description": "Alma は <author>yetone</author> が手掛ける洗練された AI プロバイダー統合デスクトップです。",
             "version": "現在のバージョン",
             "statusLabel": "アップデートの状態",
+            "remoteRestarting": "あのコンピュータの Alma がアップデートを適用して再起動しています。",
+            "remoteAsked": "あのコンピュータで再起動を確認してください。",
             "checkUpdates": "アップデートを確認",
             "checking": "確認中…",
             "lastChecked": "最終確認",

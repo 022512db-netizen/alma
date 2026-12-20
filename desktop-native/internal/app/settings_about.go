@@ -86,6 +86,10 @@ type aboutPage struct {
 }
 
 func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
+	if a.rc.parent != nil { // Alma on another computer (rc_about.go)
+		a.rcAbout(c, p)
+		return
+	}
 	st := pageState[aboutPage](&a.sw, "about")
 	T := i18n.T
 	u := &aboutUpd
@@ -531,19 +535,30 @@ func (a *App) aboutDownload() {
 // downloaded update: bg-black/50 overlay fading 150ms, the content (max-w-lg,
 // p-6, gap-4) fading and zooming from 95% over 200ms.
 func (a *App) aboutRestartDialog(c *ui.Context, p *theme.Palette, st *aboutPage, u *aboutUpdate) {
-	open := st.restartOpen
-	if !st.restartPres.shown(open) {
+	aboutRestartConfirm(c, p, "about-restart", &st.restartOpen, &st.restartPres, func() {
+		u.restarting = true
+		if mygo.App.IsReady() {
+			a.updRestartUser() // upd_restore.go + upd_latest.go
+		}
+	})
+}
+
+// aboutRestartConfirm is the Restart to Apply Update? alert: restart runs
+// when it is confirmed (this computer's Alma, or a remote one's).
+func aboutRestartConfirm(c *ui.Context, p *theme.Palette, key string, openp *bool, pres *presence, restart func()) {
+	open := *openp
+	if !pres.shown(open) {
 		return
 	}
 	T := i18n.T
 	ui.Overlay(c, func() {
-		root := ui.Box(c.Key("about-restart")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
+		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
 		if root.OverlayShortcut(0, ui.KeyEscape) {
-			st.restartOpen = false
+			*openp = false
 		}
 		root.Children(func() {
 			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(lightScrim(ui.RGBA(0, 0, 0, 0.5)))
-			if st.restartPres.entering {
+			if pres.entering {
 				back.Jump(presenceKey{}, 0)
 			}
 			target := float32(0)
@@ -557,8 +572,8 @@ func (a *App) aboutRestartDialog(c *ui.Context, p *theme.Palette, st *aboutPage,
 				ww, _ := c.Size()
 				panel := ui.Column(c).Width(min(416, ww)).Gap(sgDialogGap).Padding(sgDialogPad).Radius(sgRadius).Border(sgRule, p.Border).Background(p.Background).
 					Shadow(n1DlgShadow(p.Dark))
-				st.restartPres.progress(panel, open, dialogDuration, cssEaseOut)
-				st.restartPres.dialogPanel(panel, open)
+				pres.progress(panel, open, dialogDuration, cssEaseOut)
+				pres.dialogPanel(panel, open)
 				panel.Children(func() {
 					ui.Column(c).Gap(sgDialogTextY).Children(func() {
 						ui.Text(c, T("updater.restartConfirm.title", "Restart to Apply Update?")).FontSize(swTitleSize).FontWeight(600).
@@ -567,14 +582,11 @@ func (a *App) aboutRestartDialog(c *ui.Context, p *theme.Palette, st *aboutPage,
 					})
 					ui.Row(c).Justify(ui.End).Gap(sgInlineX).Children(func() {
 						if sButton(c.Key("later"), p, btnOutline, T("updater.restartConfirm.later", "Later"), false).Clicked() {
-							st.restartOpen = false
+							*openp = false
 						}
 						if sButton(c.Key("restart-now"), p, btnPrimary, T("updater.restartConfirm.restart", "Restart Now"), false).Clicked() {
-							st.restartOpen = false
-							u.restarting = true
-							if mygo.App.IsReady() {
-								a.updRestartUser() // upd_restore.go + upd_latest.go
-							}
+							*openp = false
+							restart()
 						}
 					})
 				})

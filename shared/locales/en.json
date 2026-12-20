@@ -1291,6 +1291,8 @@
             "description": "Alma is a polished desktop orchestrator for AI providers, crafted by <author>yetone</author>.",
             "version": "Current version",
             "statusLabel": "Update status",
+            "remoteRestarting": "Alma on that computer is restarting into the update.",
+            "remoteAsked": "Confirm the restart on that computer.",
             "checkUpdates": "Check for updates",
             "checking": "Checking…",
             "lastChecked": "Last checked",

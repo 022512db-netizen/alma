@@ -1078,6 +1078,16 @@ func (a *App) bdAgentModels(st *bdState, agent string) []chModelOpt {
 			st.launches[agent] = launch
 			st.models[agent] = opts
 		})
+		// A list still loading or empty (a remote computer's agent CLI
+		// slow to answer) is asked again, or the board kept no model
+		// picker and no efforts for it (Discord: jym).
+		if lgLaunchStale(launch) {
+			time.Sleep(lgLaunchRetry)
+			a.update(func() {
+				delete(st.models, agent)
+				delete(st.launches, agent)
+			})
+		}
 	}()
 	return nil
 }
