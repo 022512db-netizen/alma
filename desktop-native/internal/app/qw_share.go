@@ -774,12 +774,15 @@ func (a *App) qwShareToast(c *ui.Context, p *theme.Palette, s *qwShare) {
 		s.toast = ""
 		return
 	}
-	c.After(16 * time.Millisecond)
 	op := float32(1)
 	if age < 200*time.Millisecond {
 		op = float32(age) / float32(200*time.Millisecond)
+		c.AnimationFrame()
 	} else if left := 4*time.Second - age; left < 200*time.Millisecond {
 		op = float32(left) / float32(200*time.Millisecond)
+		c.AnimationFrame()
+	} else {
+		c.After(left - 200*time.Millisecond) // it holds still until it fades out
 	}
 	popShadow(ui.Row(c.Key("sh-toast")).Absolute().Right(13).Bottom(13).Width(290).Padding(13).Gap(6.5).Radius(radiusMd+2).
 		Background(p.Popover).Border(1, p.Border), p).Opacity(op).AlignItems(ui.Center).

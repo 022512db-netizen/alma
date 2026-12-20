@@ -830,7 +830,7 @@ func (s *cvDbgScrollState) sample(c *ui.Context, a *App, ts *threadState) {
 	// The list lays out after this reads it: look again next frame
 	// while it moves.
 	if s.scrolling {
-		c.After(16 * time.Millisecond)
+		c.AnimationFrame()
 	}
 	s.format()
 }

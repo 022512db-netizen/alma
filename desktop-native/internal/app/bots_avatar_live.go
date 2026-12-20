@@ -619,7 +619,7 @@ func botAvatarLiveSpec(c *ui.Context, p *theme.Palette, spec botAvatarSpec, body
 				an.gx += (tx - an.gx) * e
 				an.gy += (ty - an.gy) * e
 				if math.Abs(float64(tx-an.gx)) > 0.02 || math.Abs(float64(ty-an.gy)) > 0.02 {
-					pt.AnimationFrameRate(60)
+					pt.AnimationFrame() // the eyes follow the pointer at the display's rate
 				}
 				gx, gy = an.gx, an.gy
 			}

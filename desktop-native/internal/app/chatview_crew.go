@@ -1062,7 +1062,7 @@ func (a *App) cvCrewFadeIn(c *ui.Context, e ui.Element, delay time.Duration) {
 		return
 	}
 	e.Opacity(twEaseOut(float32(el) / float32(cvCrewFade)))
-	c.After(time.Second / 120)
+	c.AnimationFrame()
 }
 
 func (a *App) cvCrewMissionOpen(mv *cvCrewMV) bool {

@@ -67,7 +67,7 @@ func (a *App) sxEditHeight(c *ui.Context, ta ui.Element, key string) {
 		if b := ta.LayoutBounds(); b.H >= sxEditMinH-0.5 {
 			st.h, st.phase = b.H, 2
 		}
-		c.After(time.Second / 120)
+		c.AnimationFrame() // the next frame's layout measures it
 	case 2:
 		ta.Height(st.h)
 	case 3:
@@ -83,6 +83,6 @@ func (a *App) sxEditHeight(c *ui.Context, ta ui.Element, key string) {
 		t = max(t, 0)
 		h := st.from + (sxResetToH-st.from)*twEaseOut(t)
 		ta.Height(max(h, sxRestH))
-		c.After(time.Second / 120)
+		c.AnimationFrame()
 	}
 }

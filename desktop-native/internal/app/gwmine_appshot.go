@@ -233,7 +233,7 @@ func gwmFlyView(c *ui.Context) {
 		})
 		return
 	}
-	c.After(time.Second / 120)
+	c.AnimationFrame()
 	gwmFlyShot(c, f, gwmFlyAt(p, f.src, f.dst, f.radius))
 }
 

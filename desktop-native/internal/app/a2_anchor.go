@@ -67,7 +67,11 @@ func a2Mark(c *ui.Context, p *theme.Palette, id string, el ui.Element) ui.Elemen
 	if r, al := a2Pulse(t); r > 0 {
 		el.Shadow(0, 0, 0, r, p.Primary.Alpha(al))
 	}
-	c.After(16 * time.Millisecond)
+	if t < a2PulseFor {
+		c.AnimationFrame() // the pulse moves at the display's rate
+	} else {
+		c.After(a2AncFor - t) // the border holds still until it goes
+	}
 	return el
 }
 

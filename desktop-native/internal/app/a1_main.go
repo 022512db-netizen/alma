@@ -209,8 +209,11 @@ func a1Pop(c *ui.Context, e ui.Element, delay time.Duration) {
 	const d = 420 * time.Millisecond
 	el := c.Now().Sub(*t0) - delay
 	u := float32(el) / float32(d)
-	if u < 1 {
-		c.After(16 * time.Millisecond)
+	switch {
+	case el < 0:
+		c.After(-el) // nothing moves until the delay is over
+	case u < 1:
+		c.AnimationFrame()
 	}
 	op, y, sc := a1HeroPop(u)
 	e.Opacity(op).Translate(0, y).Scale(sc, sc)

@@ -140,7 +140,7 @@ func (a *App) cgRevealFade(c *ui.Context, e ui.Element, stage cgRevealStage) ui.
 		c.After(-el)
 	case el < fade:
 		e.Opacity(twEaseOut(float32(el) / float32(fade)))
-		c.After(time.Second / 120)
+		c.AnimationFrame()
 	default:
 		c.After(end - (el + cgRevealAt(stage, delay, fade)))
 	}

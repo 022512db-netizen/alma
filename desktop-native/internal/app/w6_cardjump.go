@@ -60,7 +60,7 @@ func (a *App) w6CardJumpList(c *ui.Context, ts *threadState, list ui.Element, pa
 	}
 	if a.crew.jump != nil {
 		// cvCrewJumpTick has not brought the row in yet.
-		c.After(16 * time.Millisecond)
+		c.AnimationFrame()
 		return
 	}
 	j.frame++
@@ -82,5 +82,5 @@ func (a *App) w6CardJumpList(c *ui.Context, ts *threadState, list ui.Element, pa
 			j.moved = j.frame
 		}
 	}
-	c.After(16 * time.Millisecond)
+	c.AnimationFrame() // the next frame's layout shows where the card went
 }

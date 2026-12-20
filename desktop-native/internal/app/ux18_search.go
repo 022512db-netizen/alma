@@ -603,8 +603,10 @@ func ux18Flash(c *ui.Context, p *theme.Palette, st *artFilesState, top float32) 
 	alpha := float32(1)
 	if t > hold {
 		alpha = 1 - float32(t-hold)/float32(fade)
+		c.AnimationFrame()
+	} else {
+		c.After(hold - t) // it holds still until it fades
 	}
-	c.After(16 * time.Millisecond)
 	ui.Box(c.Key("ux18-flash")).Absolute().Top(top).Left(0).Right(0).Height(artCodeRow).
 		Background(p.Primary.Alpha(0.16 * alpha)).PassThrough().Unselectable()
 }
