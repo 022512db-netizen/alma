@@ -398,8 +398,14 @@ func (a *App) hdcOngoingChip(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *h
 		}
 	})
 	if o.Goal != nil && o.Goal.active() {
-		// The span counts up: once a minute is enough.
-		c.After(time.Minute - time.Duration(now.Second())*time.Second)
+		// The span counts up: once a minute is enough, but for its first
+		// minute, in seconds (hdOgDur), which a spinner in the window kept
+		// fresh when it built the view on every frame.
+		if span := now.Sub(time.UnixMilli(o.Goal.Since)); o.Goal.Since > 0 && span >= 0 && span < time.Minute {
+			c.After(time.Second - span%time.Second + 5*time.Millisecond)
+		} else {
+			c.After(time.Minute - time.Duration(now.Second())*time.Second)
+		}
 	}
 	if b.Clicked() {
 		st.open = !st.open

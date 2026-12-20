@@ -435,9 +435,13 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 		}
 		pv.initFrames++
 	}
-	if pv.scrolledInit && !ps.atBottom && sc.Y < 200 && sc.MaxY > 0 && pv.hasOlder && !pv.loadingOlder && ps.anchor == nil && time.Now().After(ps.olderRetryAt) {
-		ps.anchor = &[2]float32{sc.MaxY, sc.Y}
-		a.hdsArchivePreviewOlder(sel.Store)
+	if pv.scrolledInit && !ps.atBottom && sc.Y < 200 && sc.MaxY > 0 && pv.hasOlder && !pv.loadingOlder && ps.anchor == nil {
+		if wait := time.Until(ps.olderRetryAt); wait < 0 {
+			ps.anchor = &[2]float32{sc.MaxY, sc.Y}
+			a.hdsArchivePreviewOlder(sel.Store)
+		} else {
+			c.After(wait + 5*time.Millisecond) // a spinner in the window built it on every frame; it no longer does
+		}
 	}
 
 	ps.imgNow = ps.imgNow[:0]
