@@ -240,7 +240,10 @@ func (a *App) cvWinRow(c *ui.Context, p *theme.Palette) {
 	}
 	ui.Column(c).Gap(3.25).Children(func() {
 		ui.Text(c, i18n.T("chat.contextUsage.window", "Context window")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-		ui.Row(c).Gap(3.25).Children(func() {
+		// The chips wrap inside the card: a stored custom window adds a
+		// chip, and Custom opens as a field, which would otherwise run
+		// past the card's edge (Discord: fan).
+		ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(3.25).Children(func() {
 			for _, n := range opts {
 				sel := n == w.override
 				b := ui.ButtonBase(c.Key("cv-win-"+strconv.Itoa(n))).Height(20).Padding(0, 6.5, 0, 6.5).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).
