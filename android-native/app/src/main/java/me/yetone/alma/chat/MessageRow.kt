@@ -1253,7 +1253,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                             androidx.compose.runtime.key(group.id) {
                                 // A marker, not the row's key: the row keeps its
                                 // identity when a later tool call moves the answer on.
-                                Box(if (group.id == answer) Modifier.answerAnchor(message.id) else Modifier) {
+                                Box((if (group.id == answer) Modifier.answerAnchor(message.id) else Modifier).arrivesLive(streaming)) {
                                     GroupView(
                                         message, group, streaming, isLast = group.id == groups.lastOrNull()?.id,
                                         fold = segmentFold,
@@ -1265,8 +1265,18 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                     }
                 }
             }
-            if (streaming && message.parts.isEmpty() && !LocalPersonalChat.current && thread?.retryStatus == null) {
-                ThinkingIndicator()
+            // Thinking until something shows: a turn's first parts are often
+            // ones that draw nothing (a step start, a text part with no words
+            // yet), and gating on no parts at all left a blank between the
+            // orb and a reply that then landed whole (Discord: fan). It fades
+            // as the first words fade in, not cut.
+            if (generating) {
+                androidx.compose.animation.AnimatedVisibility(
+                    streaming && groups.isEmpty() && !LocalPersonalChat.current && thread?.retryStatus == null,
+                    enter = fadeIn(tween(200, easing = me.yetone.alma.design.Motion.enter)),
+                    exit = fadeOut(tween(150, easing = me.yetone.alma.design.Motion.enter)) +
+                        androidx.compose.animation.shrinkVertically(tween(180, easing = me.yetone.alma.design.Motion.enter), shrinkTowards = Alignment.Top),
+                ) { ThinkingIndicator() }
             }
             // A routine she made this turn ends the reply as a card.
             if (LocalPersonalChat.current && !streaming) {
@@ -2855,4 +2865,22 @@ private fun hyphenateKey(key: String, style: androidx.compose.ui.text.TextStyle,
     }
     if (cur.isNotEmpty()) lines += cur
     return lines.joinToString("\n")
+}
+
+/**
+ * A part that appears while the reply streams fades in and settles a few
+ * points up, instead of landing at once; one already there when the row is
+ * built stays put. Read in the draw phase only.
+ */
+@Composable
+private fun Modifier.arrivesLive(live: Boolean): Modifier {
+    val reduce = me.yetone.alma.design.LocalReduceMotion.current
+    val arrives = remember { live }
+    val a = remember { androidx.compose.animation.core.Animatable(if (arrives) 0f else 1f) }
+    LaunchedEffect(Unit) { if (arrives) a.animateTo(1f, tween(240, easing = me.yetone.alma.design.Motion.enter)) }
+    if (!arrives) return this
+    return this.graphicsLayer {
+        alpha = a.value
+        if (!reduce) translationY = (1f - a.value) * 6.dp.toPx()
+    }
 }

@@ -972,10 +972,21 @@ fun ChatView(
             // 8dp above it; on the keyboard it keeps its 8dp.
             val devKeyboard = me.yetone.alma.support.DevFlags.env("ALMA_DEV_KEYBOARD_INSET")?.toFloatOrNull()
             val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-            val restOnSafeArea = !imeVisible && devKeyboard == null && navBottom < 50.dp
+            // How far it sinks onto the safe area follows the keyboard's own
+            // inset, frame by frame: switched on isImeVisible, the composer
+            // and the list both dropped 8dp in one step after the keyboard
+            // had finished going down (Discord: fan). Read in layout only.
+            val imeInsets = WindowInsets.ime
+            val canRest = devKeyboard == null && navBottom < 50.dp
+            val restPx: () -> Float = remember(density, canRest, navBottom) {
+                {
+                    if (!canRest) 0f
+                    else with(density) { ((navBottom + 8.dp).toPx() - imeInsets.getBottom(density)).coerceIn(0f, 8.dp.toPx()) }
+                }
+            }
             // Read where it's laid out (see the reading area above).
-            val bottomPad = remember(density, restOnSafeArea) {
-                { (with(density) { composerHeight.toDp() } - (if (restOnSafeArea) 8.dp else 0.dp)).coerceAtLeast(0.dp) }
+            val bottomPad = remember(density, restPx) {
+                { with(density) { (composerHeight - restPx()).coerceAtLeast(0f).toDp() } }
             }
             val statusReserve by animateDpAsState(if (model.isGenerating && !personalChat) 44.dp else 0.dp, Motion.snappy(), label = "turn-status-room")
             LazyColumn(
@@ -1266,7 +1277,7 @@ fun ChatView(
                     .then(
                         devKeyboard?.let { Modifier.windowInsetsPadding(WindowInsets(bottom = (it + 34f).dp)) } ?: Modifier.imePadding(),
                     ).iosBottomSafeArea()
-                    .offset(y = if (restOnSafeArea) 8.dp else 0.dp),
+                    .offset { androidx.compose.ui.unit.IntOffset(0, kotlin.math.round(restPx()).toInt()) },
             ) {
                 Column {
                     // The Legion operation this chat commands or serves in: the squad bar.

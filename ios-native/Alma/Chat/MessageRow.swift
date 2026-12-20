@@ -1336,7 +1336,11 @@ private struct AssistantRow: View {
                     }
             }
             if cut != nil, seamAt == nil, let compaction { CompactionRow(message: compaction) }
-            if streaming, message.parts.isEmpty, thread?.retryStatus == nil {
+            // Thinking until something shows: a turn's first parts are often
+            // ones that draw nothing (a step start, a text part with no words
+            // yet), and gating on no parts at all left a blank between the
+            // orb and a reply that then landed whole (Discord: fan).
+            if streaming, groups.isEmpty, thread?.retryStatus == nil {
                 ThinkingIndicator()
             }
             // A chat Alma handed work to in herdr (or showed) ends the turn
