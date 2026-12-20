@@ -88,6 +88,37 @@ const CLAUDE_MODELS: AgentModel[] = [
     { id: 'sonnet[1m]', label: 'Sonnet (1M context)' },
 ];
 
+/**
+ * Claude Code's `/model` aliases, each labelled with the model it runs where
+ * the user (or a gateway such as Magpie) pointed it elsewhere through
+ * `ANTHROPIC_DEFAULT_*_MODEL` (by its `_NAME` when one is set), then the other
+ * models they configured; Claude's own aliases as they are when nothing is
+ * (Discord: jym — every alias read "Opus"/"Sonnet" on Magpie's models).
+ */
+export function claudeModels(roots: AgentConfigRoots = {}): AgentModel[] {
+    const env = roots.env ?? process.env;
+    const home = roots.home ?? os.homedir();
+    const customDir = env.CLAUDE_CONFIG_DIR?.trim();
+    const configDir = customDir ? expandHome(customDir, home) : path.join(home, '.claude');
+    const layers = roots.managed === undefined ? claudeSettingsLayers(configDir, roots.cwd ?? null) : claudeSettingsLayers(configDir, roots.cwd ?? null, roots.managed);
+    const c = claudeModelConfig(env, layers);
+    if (!c) return CLAUDE_MODELS;
+    const merged: Record<string, string | undefined> = { ...env };
+    for (const layer of layers) {
+        const e = layer?.env;
+        if (e && typeof e === 'object' && !Array.isArray(e)) for (const [k, v] of Object.entries(e as Record<string, unknown>)) if (typeof v === 'string') merged[k] = v;
+    }
+    const out: AgentModel[] = CLAUDE_MODELS.map(m => {
+        const base = m.id.replace(/\[1m\]$/, '') as keyof typeof c.aliases;
+        const runs = c.aliases[base];
+        if (!runs) return m;
+        const name = merged[`ANTHROPIC_DEFAULT_${String(base).toUpperCase()}_MODEL_NAME`]?.trim() || runs;
+        return { ...m, label: `${m.label ?? m.id} · ${name}` };
+    });
+    for (const id of c.configured) if (!out.some(m => m.id.toLowerCase() === id.toLowerCase())) out.push({ id });
+    return out;
+}
+
 /** Thinking levels from least to most, as a picker lists them (Grok's catalog lists them the other way). */
 const EFFORT_ORDER = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
@@ -672,7 +703,7 @@ async function agentModelsWithLoading(agent: string, roots: AgentConfigRoots = {
     const listOpts = { fast: roots.fast, cacheFile: roots.cacheFile };
     switch (agent) {
         case 'claude':
-            return { models: CLAUDE_MODELS, loading: false };
+            return { models: claudeModels(roots), loading: false };
         case 'codex': {
             const candidates = codexCatalogCandidates(env, home, roots.cwd);
             for (const p of candidates) {
@@ -1405,7 +1436,7 @@ function cachedModelsForEffort(agent: string, roots: AgentConfigRoots): AgentMod
     const home = roots.home ?? os.homedir();
     switch (agent) {
         case 'claude':
-            return CLAUDE_MODELS;
+            return claudeModels(roots);
         case 'codex': {
             for (const p of codexCatalogCandidates(env, home, roots.cwd)) {
                 const raw = readText(p);

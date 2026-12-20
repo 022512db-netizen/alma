@@ -108,12 +108,35 @@ describe('agent models', () => {
     });
 
     it('says how each agent starts on a model and a level', async () => {
-        const claude = await agentLaunch('claude');
+        const claude = await agentLaunch('claude', { env: {}, home: fs.mkdtempSync(path.join(os.tmpdir(), 'agent-launch-')), managed: null });
         expect(claude.models[0]).toEqual({ id: 'opus', label: 'Opus' });
         expect(claude.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
         expect(claude.launch).toEqual({ model: ['--model', '{model}'], effort: ['--effort', '{effort}'] });
         expect((await agentLaunch('devin')).launch).toBeUndefined();
         expect((await agentLaunch('opencode')).launch).toBeUndefined();
+    });
+
+    it("labels Claude's aliases with the models a gateway points them at (Discord: jym)", async () => {
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-models-'));
+        fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+        fs.writeFileSync(
+            path.join(home, '.claude', 'settings.json'),
+            JSON.stringify({
+                env: {
+                    ANTHROPIC_BASE_URL: 'http://127.0.0.1:38517',
+                    ANTHROPIC_DEFAULT_OPUS_MODEL: 'magpie/auto/gpt-6.3-astra',
+                    ANTHROPIC_DEFAULT_OPUS_MODEL_NAME: 'GPT-6.3 Astra',
+                    ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-v4.1',
+                    ANTHROPIC_SMALL_FAST_MODEL: 'kimi-k3',
+                },
+            })
+        );
+        const models = (await agentLaunch('claude', { env: {}, home, managed: null })).models;
+        expect(models.find(m => m.id === 'opus')?.label).toBe('Opus · GPT-6.3 Astra');
+        expect(models.find(m => m.id === 'opus[1m]')?.label).toBe('Opus (1M context) · GPT-6.3 Astra');
+        expect(models.find(m => m.id === 'sonnet')?.label).toBe('Sonnet · deepseek-v4.1');
+        expect(models.find(m => m.id === 'haiku')?.label).toBe('Haiku');
+        expect(models.at(-1)).toEqual({ id: 'kimi-k3' });
     });
 
     it('names what an agent starts on with no flags, from its own config', async () => {

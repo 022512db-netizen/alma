@@ -864,7 +864,7 @@ func (s *Service) WarmAgentModels(installed []string) {
 func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) ([]AgentModel, bool) {
 	switch agent {
 	case "claude":
-		return claudeModels, false
+		return ClaudeModels(roots), false
 	case "codex":
 		if s.models.codexCatalog != nil {
 			b, err := os.ReadFile(s.models.codexCatalog())
@@ -938,7 +938,7 @@ func (s *Service) cachedListedModels(name string, args ...string) []AgentModel {
 func (s *Service) effortModels(agent string, roots AgentConfigRoots) []AgentModel {
 	switch agent {
 	case "claude":
-		return claudeModels
+		return ClaudeModels(roots)
 	case "codex":
 		if s != nil && s.models.codexCatalog != nil {
 			if b, err := os.ReadFile(s.models.codexCatalog()); err == nil {

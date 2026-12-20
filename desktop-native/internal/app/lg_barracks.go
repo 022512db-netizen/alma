@@ -44,6 +44,7 @@ type lgxState struct {
 	// CLI agents' models and efforts (lg_models.go)
 	launches    map[string]herdr.AgentLaunch
 	launchAsked map[string]bool
+	launchRetry map[string]time.Time // when an agent's empty or failed answer is asked again
 	modelPick   map[string]*chModelPick
 	recruit  lgRecruitForm
 	slotsW   float32 // the slot grid's width, last frame
@@ -81,6 +82,16 @@ var (
 	lgxMu     sync.Mutex
 	lgxStates = map[lgKey]*lgxState{}
 )
+
+// lgRecruitRole is the role Recruit opens on: the one the barracks is
+// showing, so Recruit under Reviewers recruits a reviewer (Discord: jym).
+func lgRecruitRole(filter string) string {
+	switch filter {
+	case "eng", "rev", "sco", "cmd":
+		return filter
+	}
+	return "eng"
+}
 
 func (a *App) lgx() *lgxState {
 	k := lgKey{a, a.lgHost()} // each computer's barracks, bases and editor state (lg_page.go)
@@ -423,7 +434,7 @@ func (a *App) lgBarracks(c *ui.Context, p *theme.Palette) {
 					a.lgImportUnit()
 				}
 				if g4Btn(c.Key("lg-bk-recruit"), p, g4B{v: g4Outline, sm: true, icon: bdIPlus, iconSize: 12, label: i18n.T("legion.recruit", "Recruit")}).Clicked() {
-					x.recruit = lgRecruitForm{open: true, pres: x.recruit.pres, role: "eng", agent: "claude"}
+					x.recruit = lgRecruitForm{open: true, pres: x.recruit.pres, role: lgRecruitRole(x.filter), agent: "claude"}
 				}
 			})
 			n := 0

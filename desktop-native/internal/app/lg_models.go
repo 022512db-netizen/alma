@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -16,35 +17,54 @@ import (
 // lgAlmaEfforts are the efforts an Alma unit's chat takes (alma lead spawn --effort).
 var lgAlmaEfforts = []string{"off", "low", "medium", "high", "xhigh", "max"}
 
-// lgLaunch is what agent starts on here, asked once per agent; ok is false
-// until it comes (and stays false when it can't be had).
+// lgLaunch is what agent starts on, asked of the Legion's own computer
+// (lgClient: a remembered computer's server, not this one's); ok is false
+// until it comes. An answer with no models (a listing still running, or a
+// tunnel not up yet) or a failed ask is asked again after lgLaunchRetry, so
+// the model and effort pickers come once the computer can answer (Discord:
+// jym — none on a remote computer, and omp's never came).
 func (a *App) lgLaunch(x *lgxState, agent string) (herdr.AgentLaunch, bool) {
-	if l, ok := x.launches[agent]; ok {
+	l, have := x.launches[agent]
+	if have && !lgLaunchStale(l) {
 		return l, true
 	}
-	if x.launchAsked[agent] || a.client == nil {
-		return herdr.AgentLaunch{}, false
+	cl := a.lgClient()
+	if cl == nil || x.launchAsked[agent] || time.Now().Before(x.launchRetry[agent]) {
+		return l, have
 	}
 	if x.launchAsked == nil {
 		x.launchAsked = map[string]bool{}
 	}
 	x.launchAsked[agent] = true
-	cl := a.client
 	go func() {
 		raw, err := cl.HerdrAgentModels(a.ctx, agent)
-		if err != nil {
-			return
-		}
-		l := herdr.ParseAgentLaunch(raw)
 		a.update(func() {
+			x.launchAsked[agent] = false
+			if x.launchRetry == nil {
+				x.launchRetry = map[string]time.Time{}
+			}
+			if err != nil {
+				x.launchRetry[agent] = time.Now().Add(lgLaunchRetry)
+				return
+			}
+			l := herdr.ParseAgentLaunch(raw)
 			if x.launches == nil {
 				x.launches = map[string]herdr.AgentLaunch{}
 			}
 			x.launches[agent] = l
+			if lgLaunchStale(l) {
+				x.launchRetry[agent] = time.Now().Add(lgLaunchRetry)
+			}
 		})
 	}()
-	return herdr.AgentLaunch{}, false
+	return l, have
 }
+
+// lgLaunchRetry is how long an empty or failed models answer stands.
+const lgLaunchRetry = 15 * time.Second
+
+// lgLaunchStale is whether a models answer is worth asking for again.
+func lgLaunchStale(l herdr.AgentLaunch) bool { return len(l.Models) == 0 || l.Loading }
 
 // lgModelPicker is a CLI agent's model as a searchable list that also takes
 // a name as typed; false while the agent has no list, for a text field instead.

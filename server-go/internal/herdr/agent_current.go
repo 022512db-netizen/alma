@@ -1275,3 +1275,67 @@ func AgentCurrentWithModels(agent string, r AgentConfigRoots, models []AgentMode
 func AgentCurrentOf(agent string, r AgentConfigRoots) AgentCurrent {
 	return AgentCurrentWithModels(agent, r, nil)
 }
+
+// ClaudeModels is claudeModels: Claude Code's `/model` aliases, each
+// labelled with the model it runs where the user (or a gateway such as
+// Magpie) pointed it elsewhere through ANTHROPIC_DEFAULT_*_MODEL (by its
+// _NAME when one is set), then the other models they configured; Claude's
+// own aliases as they are when nothing is (Discord: jym).
+func ClaudeModels(r AgentConfigRoots) []AgentModel {
+	home := rootsHome(r)
+	customDir := jsonx.TrimJS(r.Env["CLAUDE_CONFIG_DIR"])
+	dir := filepath.Join(home, ".claude")
+	if customDir != "" {
+		dir = expandConfigHome(customDir, home)
+	}
+	managed := herdrtranscript.ManagedSettingsPath(runtime.GOOS)
+	if r.Managed != nil {
+		managed = *r.Managed
+	}
+	layers := herdrtranscript.SettingsLayers(dir, r.Cwd, managed)
+	c, err := herdrtranscript.ModelConfigOf(r.Env, layers, nil, nil)
+	if err != nil || c == nil {
+		return claudeModels
+	}
+	merged := map[string]string{}
+	for k, v := range r.Env {
+		merged[k] = v
+	}
+	for _, layer := range layers {
+		if lo, ok := jsonx.AsObject(layer); ok {
+			if e, ok := jsonx.AsObject(lo.Val("env")); ok {
+				for _, k := range e.Keys() {
+					if v, ok := e.Val(k).(string); ok {
+						merged[k] = v
+					}
+				}
+			}
+		}
+	}
+	runs := map[string]string{}
+	for _, kv := range c.Aliases {
+		runs[kv[0]] = kv[1]
+	}
+	out := make([]AgentModel, 0, len(claudeModels)+len(c.Configured))
+	for _, m := range claudeModels {
+		base := strings.TrimSuffix(m.ID, "[1m]")
+		if to := runs[base]; to != "" {
+			name := strings.TrimSpace(merged["ANTHROPIC_DEFAULT_"+strings.ToUpper(base)+"_MODEL_NAME"])
+			if name == "" {
+				name = to
+			}
+			label := m.Label
+			if label == "" {
+				label = m.ID
+			}
+			m.Label = label + " · " + name
+		}
+		out = append(out, m)
+	}
+	for _, id := range c.Configured {
+		if !slices.ContainsFunc(out, func(m AgentModel) bool { return strings.EqualFold(m.ID, id) }) {
+			out = append(out, AgentModel{ID: id})
+		}
+	}
+	return out
+}
