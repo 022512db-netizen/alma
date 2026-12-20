@@ -93,6 +93,28 @@ func rmtPrivateIPv4(ip net.IP) bool {
 	return ip != nil && (ip[0] == 10 || ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31 || ip[0] == 192 && ip[1] == 168)
 }
 
+// rmtTailnetKept: both network keys hold the same tailnet address, so a
+// link over the tailnet outlived the change.
+func rmtTailnetKept(prev, next string) bool {
+	tailnet := func(key string) map[string]bool {
+		out := map[string]bool{}
+		for _, part := range strings.Split(key, ",") {
+			_, ip, ok := strings.Cut(part, "=")
+			if a := net.ParseIP(ip); ok && a != nil && rmtTailnetIPv4(a) {
+				out[part] = true
+			}
+		}
+		return out
+	}
+	was, now := tailnet(prev), tailnet(next)
+	for part := range was {
+		if now[part] {
+			return true
+		}
+	}
+	return false
+}
+
 // RemoteCurrentNetwork is currentNetwork.
 func RemoteCurrentNetwork() RemoteNetwork {
 	ifs, _ := net.Interfaces()
@@ -466,7 +488,26 @@ func (t *RemoteTunnel) Fetch(ctx context.Context, method, path string, header ma
 	if err != nil {
 		return nil, err
 	}
-	return c.Fetch(ctx, method, path, header, body)
+	res, err := c.Fetch(ctx, method, path, header, body)
+	if err != nil && err.Error() == rmtClientClosed && ctx.Err() == nil && rmtSafeRetry(method) {
+		// This side closed the road under the request (a network change,
+		// a reconnect, a drain that ran out): a read goes again on the
+		// road that replaced it instead of failing as host_unreachable.
+		if c, err = t.ready(); err != nil {
+			return nil, err
+		}
+		return c.Fetch(ctx, method, path, header, body)
+	}
+	return res, err
+}
+
+// rmtSafeRetry: a request that may be sent twice.
+func rmtSafeRetry(method string) bool {
+	switch strings.ToUpper(method) {
+	case "", "GET", "HEAD", "OPTIONS":
+		return true
+	}
+	return false
 }
 
 // OpenWebSocket opens a socket on the host, dialling first when needed.
@@ -1451,6 +1492,17 @@ func (t *RemoteTunnel) networkTick(stop chan struct{}) bool {
 		return true
 	}
 	route := t.route
+	if route == "direct" && t.onTailnet && rmtTailnetKept(prev.Key, snap.Key) {
+		// Only some other interface changed (a VPN, a VM's bridge, Wi-Fi
+		// under Tailscale): the tailnet road is still there. Closing it
+		// failed every request on it with "Client disconnected" (Discord:
+		// xiaoyumuxi); the heartbeat closes it if it really died.
+		epoch := t.epoch
+		t.mu.Unlock()
+		t.log("network changed: " + prev.Key + " → " + snap.Key + "; the tailnet address is unchanged, checking the link")
+		go t.heartbeat(epoch, rmtWakeCheck)
+		return true
+	}
 	var old *RemoteClient
 	if route == "direct" {
 		t.switchingTill = time.Now().Add(rmtRouteSwitch)

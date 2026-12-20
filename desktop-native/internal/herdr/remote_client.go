@@ -363,6 +363,10 @@ func (c *RemoteClient) DropSockets(reason string) {
 	}
 }
 
+// rmtClientClosed is what a request on a client closed on purpose fails
+// with.
+const rmtClientClosed = "Client disconnected"
+
 // Close closes the tunnel on purpose.
 func (c *RemoteClient) Close() {
 	c.mu.Lock()
@@ -381,11 +385,11 @@ func (c *RemoteClient) Close() {
 		}
 	}
 	if was != RemoteError {
-		c.lastErr = "Client disconnected"
+		c.lastErr = rmtClientClosed
 	}
 	c.mu.Unlock()
 	c.emit(RemoteClosed, "")
-	c.drop("Client disconnected")
+	c.drop(rmtClientClosed)
 	if conn != nil {
 		// Never block the caller (may be the UI thread on disconnect/quit)
 		// waiting up to 5 s for an unreachable peer's close frame.
