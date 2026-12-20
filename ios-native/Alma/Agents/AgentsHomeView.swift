@@ -133,6 +133,30 @@ private struct AgentsStandaloneChrome<TitleMenu: View, PageHeader: View, SwitchB
     }
 }
 
+/// Content SwiftUI builds only when it shows it. `contextMenu` and
+/// `swipeActions` call their builders when the row is made, so each of
+/// ~480 agent rows built its whole menu and swipe buttons (lead pane,
+/// permission menu, PR items…) every time the list was rebuilt (PM-376).
+struct Deferred<Content: View>: View {
+    let content: () -> Content
+    init(@ViewBuilder _ content: @escaping () -> Content) { self.content = content }
+    var body: some View { content() }
+}
+
+@MainActor private enum AgentMenuIcons { static var cache: [String: UIImage] = [:] }
+
+extension AgentKind {
+    /// `menuImage`, loaded once: a menu given the asset's name looks it up
+    /// in the catalog each time its bar button is rebuilt, ~60 ms of
+    /// each switch between Alma and herdr on a Duo (PM-376).
+    @MainActor var menuIcon: Image {
+        if let i = AgentMenuIcons.cache[menuImage] { return Image(uiImage: i) }
+        guard let i = UIImage(named: menuImage) else { return Image(menuImage) }
+        AgentMenuIcons.cache[menuImage] = i
+        return Image(uiImage: i)
+    }
+}
+
 /// Non-observable snapshot holder so an off-screen kept-alive `AgentsHomeView`
 /// stops tracking `@Observable` herdr updates while hidden (0% background CPU)
 /// and still renders its last laid-out list instantaneously on switch.
@@ -141,6 +165,33 @@ private final class AgentsFrozenState {
     var snapshot: HerdrSnapshot = .empty
     var urgent: [HerdrPane] = []
     var seeded = false
+    /// What every row asks of the whole snapshot, worked out once a render
+    /// (PM-376): a row reading the snoozed panes or Needs You itself scanned
+    /// and sorted every pane, per row and again in its swipe and menu, so a
+    /// Mac with ~480 tabs cost the list ~0.8 s each time it was rebuilt, as
+    /// on each switch between Alma's chats and herdr's agents.
+    var snoozed: [String: HerdrPane] = [:]
+    /// The first pane of each tab waiting on you, by tab id, most urgent first.
+    var waiting: [String: HerdrPane] = [:]
+
+    func index(_ snapshot: HerdrSnapshot, at now: Date, needsYou: [HerdrPane]?) {
+        var out: [String: HerdrPane] = [:]
+        for p in snapshot.panes where p.isSnoozed(at: now) {
+            if let existing = out[p.tabID],
+               let eAt = existing.scheduledResume?.sendAt,
+               let pAt = p.scheduledResume?.sendAt,
+               eAt <= pAt {
+                continue
+            }
+            out[p.tabID] = p
+        }
+        snoozed = out
+        // Kept as it was while the page is off-screen, as the snapshot is.
+        guard let needsYou else { return }
+        var first: [String: HerdrPane] = [:]
+        for p in needsYou where first[p.tabID] == nil { first[p.tabID] = p }
+        waiting = first
+    }
 }
 
 struct AgentsHomeView: View {
@@ -327,6 +378,7 @@ struct AgentsHomeView: View {
             frozen.urgent = u
             return u
         }()
+        let _ = frozen.index(snapshot, at: clock, needsYou: active ? agents?.needsYou ?? [] : nil)
         let hits = AgentSearch.terms(query).isEmpty ? nil : searchHits(snapshot, urgent: urgent)
         scrollingList(agents: agents, snapshot: snapshot, urgent: urgent, later: later, hits: hits)
         // A long press opens a row's menu, so dragging waits for Reorder.
@@ -386,8 +438,10 @@ struct AgentsHomeView: View {
         }
         .task(id: isActive) {
             guard isActive else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+            // Cancelled (the page went off to the side), the sleep ends at
+            // once: setting the clock then built the whole list again on
+            // every switch away (PM-376).
+            while (try? await Task.sleep(for: .seconds(30))) != nil {
                 clock = .now
             }
         }
@@ -921,20 +975,9 @@ struct AgentsHomeView: View {
     }
 
     /// Panes with an active server-side scheduled_resume (auto-snoozed on rate
-    /// limit or manually snoozed), keyed by tab id.
-    private func snoozedPanes(in snapshot: HerdrSnapshot) -> [String: HerdrPane] {
-        var out: [String: HerdrPane] = [:]
-        for p in snapshot.panes where p.isSnoozed(at: clock) {
-            if let existing = out[p.tabID],
-               let eAt = existing.scheduledResume?.sendAt,
-               let pAt = p.scheduledResume?.sendAt,
-               eAt <= pAt {
-                continue
-            }
-            out[p.tabID] = p
-        }
-        return out
-    }
+    /// limit or manually snoozed), keyed by tab id: worked out once a render
+    /// (AgentsFrozenState.index), for the snapshot the render shows.
+    private func snoozedPanes(in snapshot: HerdrSnapshot) -> [String: HerdrPane] { frozen.snoozed }
 
     @ViewBuilder
     private func snoozedSection(_ snapshot: HerdrSnapshot) -> some View {
@@ -1534,7 +1577,7 @@ struct AgentsHomeView: View {
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil, snippet: String? = nil, time: Bool = false, kids: KidVisibility? = nil, dimmed: Bool = false, foldKey: String? = nil) -> some View {
         let route = route ?? self.route(for: tab, in: snapshot)
         let agents = fleet
-        let waiting = later[tab.id] == nil ? agents?.needsYou.first { $0.tabID == tab.id } : nil
+        let waiting = later[tab.id] == nil ? frozen.waiting[tab.id] : nil
         let found = agents?.pr(for: tab)
         let pr = found.map { PRTarget(pr: $0.target.pr, pane: $0.target.pane, agents: $0.agents) }
         let at = time ? snapshot.lastActive(of: tab).map { AgentTimeSection.rowTime($0, now: clock) } : nil
@@ -1585,14 +1628,14 @@ struct AgentsHomeView: View {
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
             // close then landed on a row it had already dropped.
-            .swipeActions(edge: .trailing) {
+            .swipeActions(edge: .trailing) { Deferred {
                 Button("Close", systemImage: "xmark") { closing = tab }
                     .tint(Theme.Swipe.destructive)
                 pinButton(tab).tint(Theme.Swipe.pin)
                 archiveButton(tab, snapshot: snapshot).tint(Theme.Swipe.quiet)
-            }
+            } }
             // What you do with a chat that wants you: deal with it, or not yet.
-            .swipeActions(edge: .leading) {
+            .swipeActions(edge: .leading) { Deferred {
                 if let snoozedPane = snoozedPanes(in: snapshot)[tab.id], let sr = snoozedPane.scheduledResume, let agents {
                     Button(sr.isManualWakeOnly ? "Wake Now" : "Resume Now", systemImage: "arrow.clockwise") {
                         Haptics.selection()
@@ -1615,8 +1658,8 @@ struct AgentsHomeView: View {
                     Button("Later", systemImage: "clock") { snoozing = tab }
                         .tint(Theme.Swipe.neutral)
                 }
-            }
-            .contextMenu {
+            } }
+            .contextMenu { Deferred {
                 if let snoozedPane = snoozedPanes(in: snapshot)[tab.id], let sr = snoozedPane.scheduledResume, let agents {
                     Button(sr.isManualWakeOnly ? "Wake Now" : "Resume Now", systemImage: "arrow.clockwise") {
                         Haptics.selection()
@@ -1644,7 +1687,7 @@ struct AgentsHomeView: View {
                 handOffButton(tab, snapshot: snapshot)
                 archiveButton(tab, snapshot: snapshot)
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
-            }
+            } }
     }
 
     @ViewBuilder
@@ -2157,7 +2200,7 @@ struct AgentsHomeView: View {
             Menu("New Tab", systemImage: glyph) {
                 Section(String(localized: "New Tab in \(ws.label)") + ((fleet?.machine(of: ws, in: snapshot) ?? ws.machine).map { " · \($0)" } ?? "")) {
                     ForEach(fleet?.startable(in: ws.id) ?? AgentKind.allCases) { agent in
-                        Button { start(agent, in: ws, snapshot: snapshot) } label: { Label(agent.title, image: agent.menuImage) }
+                        Button { start(agent, in: ws, snapshot: snapshot) } label: { Label { Text(agent.title) } icon: { agent.menuIcon } }
                     }
                 }
                 Section {
@@ -2182,7 +2225,7 @@ struct AgentsHomeView: View {
                                 Button(fleet?.many == true ? ws.title : (fleet?.workspaceTitle(ws, in: snapshot) ?? ws.title), systemImage: "folder") { start(agent, in: ws, snapshot: snapshot) }
                             }
                         } label: {
-                            Label(agent.title, image: agent.menuImage)
+                            Label { Text(agent.title) } icon: { agent.menuIcon }
                         }
                     }
                 }
@@ -3457,7 +3500,7 @@ private struct NewWorkspaceSheet: View {
                 Section {
                     Picker("Start", selection: $agent) {
                         Text("Nothing").tag(AgentKind?.none)
-                        ForEach(agents.startable) { Label($0.title, image: $0.menuImage).tag(Optional($0)) }
+                        ForEach(agents.startable) { agent in Label { Text(agent.title) } icon: { agent.menuIcon }.tag(Optional(agent)) }
                     }
                 }
                 if extraShown {

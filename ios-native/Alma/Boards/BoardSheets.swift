@@ -43,7 +43,7 @@ private struct BoardAgentPicker: View {
     var body: some View {
         Picker("Agent", selection: $agent) {
             Text(inherit).tag("")
-            ForEach(boardAgents) { Label($0.title, image: $0.menuImage).tag($0.rawValue) }
+            ForEach(boardAgents) { agent in Label { Text(agent.title) } icon: { agent.menuIcon }.tag(agent.rawValue) }
         }
     }
 }

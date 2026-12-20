@@ -147,6 +147,8 @@ final class AppModel {
     }
     #if DEBUG
     @ObservationIgnored var threadCacheForTesting: ThreadCache?
+    /// Tests: a tap on the side switch over the chat list (pickSide).
+    var devSideRequest: SidebarSide?
     #endif
 
     /// A pairing link that arrived from outside the app, awaiting confirmation.

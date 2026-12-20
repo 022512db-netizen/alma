@@ -60,6 +60,12 @@ struct ThreadsView: View {
     /// True once the off-screen herdr list has mounted (either pre-warmed after
     /// first idle frame or immediately on first switch/drag).
     @State private var herdrWarmed = ThreadsView.keptShown == .herdr
+    /// A Duo's herdr page goes live (and back to its frozen rows) once the
+    /// slide has landed, not on the tap: going live rebuilds the whole list
+    /// and its bar's menus, and on the tap that stalled the slide's first
+    /// frames, half a second with a few hundred chats (PM-376). Nil until
+    /// the list first shows: then it starts as the side does.
+    @State private var duoHerdrLive: Bool?
     /// Live finger-drag progress (0 = Alma, 1 = herdr) while dragging `SideSwitch`.
     /// Where a drag on the side switch has the pages, read only by
     /// `SidePager`: written on every frame of the drag, it re-ran this whole
@@ -960,6 +966,13 @@ struct ThreadsView: View {
         .tint(Theme.accent)
         .overlay { paletteLayer }
         .onChange(of: app.keyRequest) { _, r in if let r { keyCommand(r.command) } }
+        #if DEBUG
+        .onChange(of: app.devSideRequest) { _, s in
+            guard let s else { return }
+            app.devSideRequest = nil
+            pickSide(s)
+        }
+        #endif
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A notification or a menu opens its page while the list is showing.
         // On a Duo the list can be off screen (an opened-out Duo held
@@ -1021,11 +1034,16 @@ struct ThreadsView: View {
         }
         .onChange(of: path) { _, now in
             app.chatListOpen = now.first == PersonalRoute.threads
+            // Written only when it changes: each write tells every
+            // @AppStorage in the app, and herdr's list (with a dozen of them)
+            // was built again on every switch (PM-376).
+            var page: String?
             if let home = now.firstIndex(of: AgentRoute.home) {
-                lastAgentPage = now[home...].last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
+                page = now[home...].last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
             } else if sidebarLike, phoneSide == .herdr {
-                lastAgentPage = now.last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
+                page = now.last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
             }
+            if let page, page != lastAgentPage { lastAgentPage = page }
         }
         #if DEBUG && targetEnvironment(simulator)
         // ALMA_DEV_AGENTS: start on the herdr list (screenshot runs), or on
@@ -1146,7 +1164,26 @@ struct ThreadsView: View {
         DuoSidePager(side: inAgents ? .herdr : .alma, herdrShown: herdrWarmed || inAgents) {
             NavigationStack { threadList }
         } herdr: {
-            agentsColumn(active: inAgents)
+            // Re-run only when what the column shows changes: the side's
+            // switch re-runs this view a handful of times, and each handed
+            // the list a new selection binding, so all of herdr's rows were
+            // built again per pass (PM-376).
+            let active = duoHerdrLive ?? inAgents
+            Stable(key: [AnyHashable(active), AnyHashable(path.count > 1 ? path[1] : nil)]) {
+                agentsColumn(active: active)
+            }
+            .equatable()
+        }
+        .task(id: inAgents) {
+            // Once opened it stays built: torn down on the way back, the
+            // next switch built all of it again, every row (PM-376).
+            if inAgents, !herdrWarmed { herdrWarmed = true }
+            guard let live = duoHerdrLive else { duoHerdrLive = inAgents; return }
+            guard live != inAgents else { return }
+            // Motion.snappy's spring (response 0.28) is within a pixel.
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            duoHerdrLive = inAgents
         }
         // Built once the chats have settled, so the first tap finds it laid out.
         .task(id: herdrShown) {
@@ -1352,11 +1389,17 @@ struct ThreadsView: View {
                 SidePager(drag: sideDrag, side: phoneSide, herdrShown: herdrWarmed || phoneSide == .herdr || sideDragging) {
                     almaListBody
                 } herdr: {
-                    AgentsHomeView(embeddedInPhoneHost: true, isActive: phoneSide == .herdr || sideDragging, showToolbar: phoneSide == .herdr)
-                        .environment(\.sidebarSidePick, { pickSide($0) })
-                        .environment(\.sidebarSettings, { showSettings = true })
-                        .environment(\.sidebarAddMac, { addingMac = true })
-                        .environment(\.chatHeaderInPage, headerInPage)
+                    // Its closures are made fresh each pass: unkeyed, every
+                    // run of this view built all of herdr's rows again (PM-376).
+                    let active = phoneSide == .herdr || sideDragging
+                    Stable(key: [AnyHashable(active), AnyHashable(phoneSide == .herdr), AnyHashable(headerInPage)]) {
+                        AgentsHomeView(embeddedInPhoneHost: true, isActive: active, showToolbar: phoneSide == .herdr)
+                            .environment(\.sidebarSidePick, { pickSide($0) })
+                            .environment(\.sidebarSettings, { showSettings = true })
+                            .environment(\.sidebarAddMac, { addingMac = true })
+                            .environment(\.chatHeaderInPage, headerInPage)
+                    }
+                    .equatable()
                 }
                 // Pre-warm the off-screen herdr list once after the chats list
                 // settles so even the very first Alma -> herdr switch is instant.
@@ -3968,6 +4011,16 @@ final class SideDrag {
 /// UIKit hosting, which sets the new root without the animation: only the
 /// first switch slid, the rest cut. The pager takes the side up itself,
 /// animated, the frame after it changes.
+/// A view run again only when its key changes, not each time its parent's
+/// body runs (closures and bindings made fresh each pass are never equal).
+private struct Stable<Content: View>: View, Equatable {
+    let key: [AnyHashable]
+    @ViewBuilder let content: () -> Content
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.key == b.key }
+    var body: some View { content() }
+}
+
 private struct DuoSidePager<Alma: View, Herdr: View>: View {
     let side: SidebarSide
     let herdrShown: Bool
