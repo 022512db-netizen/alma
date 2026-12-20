@@ -3844,6 +3844,13 @@ private struct DuoSidePager<Alma: View, Herdr: View>: View {
     }
 }
 
+/// A clip at the left and right edges only, free above and below.
+private struct SideClip: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: 0, dy: -10_000))
+    }
+}
+
 /// The Alma list and the agents page side by side, slid by the side switch:
 /// the only view that reads the drag's every frame, so a drag moves the two
 /// pages and re-runs neither.
@@ -3873,7 +3880,12 @@ private struct SidePager<Alma: View, Herdr: View>: View {
                         .accessibilityHidden(side != .herdr)
                 }
             }
-            .clipped()
+            // Side to side only: the page off to one side stays hidden,
+            // while what a list sinks into the home indicator's band (herdr's
+            // search field on a Duo, ListSearch) is drawn whole. A plain
+            // clip ended at the safe area and cut the field's lower third
+            // off (Discord: yetone, "这里被裁切了").
+            .clipShape(SideClip())
             .animation(dragging ? nil : Motion.snappy, value: side)
         }
     }

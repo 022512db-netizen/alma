@@ -1,5 +1,14 @@
 import SwiftUI
 
+/// A merged PR's muted violet. Out of the view: a closure written in a
+/// view resolves on the main actor only, and SwiftUI resolves a dynamic
+/// colour on its render thread too, where that check traps.
+private let prMergedTint = Color(uiColor: UIColor { traits in
+    traits.userInterfaceStyle == .dark
+        ? UIColor(red: 0.62, green: 0.58, blue: 0.76, alpha: 1)
+        : UIColor(red: 0.47, green: 0.42, blue: 0.64, alpha: 1)
+})
+
 /// The pull request an agent's folder is on, as `#N` on its row: green when
 /// the checks passed, red when they failed, amber while they run, purple once
 /// merged, grey for a draft or a closed one. Only the number carries the
@@ -36,11 +45,7 @@ struct PRBadge: View {
         }
     }
 
-    static let merged = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.62, green: 0.58, blue: 0.76, alpha: 1)
-            : UIColor(red: 0.47, green: 0.42, blue: 0.64, alpha: 1)
-    })
+    static let merged = prMergedTint
 
     private var label: String {
         switch pr.state {

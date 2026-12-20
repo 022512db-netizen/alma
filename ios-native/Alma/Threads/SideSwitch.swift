@@ -81,6 +81,12 @@ struct SidebarSettingsButton: View {
     }
 }
 
+/// The raised thumb's fill. Out here, not in `body`: a closure written in a
+/// view's body runs on the main actor, and SwiftUI resolves a dynamic
+/// colour on its render thread too, where that check trapped and the app
+/// crashed while the Duo's list slid between the chats and herdr.
+private let sideSwitchThumb = Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray2 : .white })
+
 /// Alma | herdr | Remote Desktop, each with its icon as on the desktop's
 /// switch (hds_toggle.go: the app icon, herdr's ram, a monitor; Discord:
 /// Alex). The side shown stays picked; picking another hands it to
@@ -156,7 +162,7 @@ struct SideSwitch: View {
                 // Sliding raised pill thumb: tracks the finger 1:1 during drag,
                 // springs smoothly on tap or release.
                 Capsule()
-                    .fill(Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray2 : .white }))
+                    .fill(sideSwitchThumb)
                     // One shadow radius: an animated radius blurred anew every frame of the lift.
                     .shadow(color: .black.opacity(dragThumbX != nil ? 0.14 : 0.08), radius: 3, y: 1)
                     .frame(width: segW, height: geo.size.height - inset * 2)
