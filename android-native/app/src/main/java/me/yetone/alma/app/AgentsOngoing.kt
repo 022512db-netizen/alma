@@ -10,6 +10,9 @@
 // keeps the agents socket instead: the notification belongs to a data-sync
 // foreground service for as long as agents are at work (capped), the same
 // sanctioned route ReplyKeepAlive takes for a reply.
+//
+// While they work, Android 16 may show it as a Live Update, a chip in the
+// status bar saying "Needs you" or "Working" (LiveUpdate; Discord: fan).
 
 package me.yetone.alma.app
 
@@ -37,6 +40,7 @@ import me.yetone.alma.agents.AgentRoute
 import me.yetone.alma.agents.AgentStatus
 import me.yetone.alma.agents.HerdrPane
 import me.yetone.alma.agents.HerdrSnapshot
+import me.yetone.alma.support.L10n
 import me.yetone.alma.support.Log
 
 /** What the card shows; the computer's `activityState` rule (electron/herdr/live-activity.ts). */
@@ -60,19 +64,19 @@ data class AgentsActivityState(
 
     val detail: String
         get() {
-            val what = when (status) {
+            val what = L10n.tr(when (status) {
                 "blocked" -> "Needs your input"
                 "working" -> "Working"
                 else -> "All done"
-            }
+            })
             return if (title.isEmpty() || !active) what else "$what — $title"
         }
 
     /** "1 waiting · 2 working", the card's corner. */
     val counts: String
         get() = listOfNotNull(
-            if (blocked > 0) "$blocked waiting" else null,
-            if (working > 0) "$working working" else null,
+            if (blocked > 0) L10n.format("%d waiting", blocked) else null,
+            if (working > 0) L10n.format("%d working", working) else null,
         ).joinToString(" · ")
 
     companion object {
@@ -218,16 +222,13 @@ class AgentsOngoing : Service() {
             val tap = Intent(c, AlmaActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .let { i -> s.paneID?.let { PushInfo(AgentRoute.pane(it), "agent", null).into(i.setAction(PushInfo.ACTION_OPEN)) } ?: i }
-            val big = NotificationCompat.InboxStyle()
-            if (s.active) {
-                for (r in s.agents) {
-                    val what = when (r.status) { "blocked" -> "Needs your input"; "working" -> "Working"; else -> "Done" }
-                    val who = listOf(r.workspace, r.agent).filter { it.isNotEmpty() }.joinToString(" · ")
-                    big.addLine(listOf(r.title.ifEmpty { who }, what).filter { it.isNotEmpty() }.joinToString(" — "))
-                }
-                big.setSummaryText(s.counts)
-            }
-            return NotificationCompat.Builder(c, CHANNEL)
+            // BigText, not Inbox: an Inbox notification can't be a Live Update.
+            val big = NotificationCompat.BigTextStyle().bigText(s.agents.joinToString("\n") { r ->
+                val what = L10n.tr(when (r.status) { "blocked" -> "Needs your input"; "working" -> "Working"; else -> "Done" })
+                val who = listOf(r.workspace, r.agent).filter { it.isNotEmpty() }.joinToString(" · ")
+                listOf(r.title.ifEmpty { who }, what).filter { it.isNotEmpty() }.joinToString(" — ")
+            })
+            val b = NotificationCompat.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_alma)
                 .setContentTitle(s.headline)
                 .setContentText(s.detail)
@@ -242,7 +243,8 @@ class AgentsOngoing : Service() {
                 .apply { if (s.blocked > 0) setColor(0xFFFF9500.toInt()) }
                 .apply { if (timeoutMs != null) setTimeoutAfter(timeoutMs) }
                 .setContentIntent(PendingIntent.getActivity(c, NOTIFICATION_ID, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-                .build()
+            if (s.active) LiveUpdate.request(b, L10n.tr(if (s.blocked > 0) "Needs you" else "Working"))
+            return b.build()
         }
     }
 }

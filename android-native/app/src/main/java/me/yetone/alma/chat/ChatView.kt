@@ -195,6 +195,9 @@ class ScrollMemo {
      *  always its index. */
     var itemOf: IntArray = IntArray(0)
     val bottomIndex: Int get() = ChatListMath.bottomIndex(rowCount, hasFooter)
+    /** The animated pin under way, and whether another pin came while it ran. */
+    var pinJob: kotlinx.coroutines.Job? = null
+    var pinAgain = false
 }
 
 /** `onChange(of:)`: runs [action] when [value] changes after the first composition. */
@@ -548,10 +551,20 @@ fun ChatView(
         pinToBubble = pinToBubble,
         holdHeight = memo.holdHeight,
     )
+    // An animated pin under way runs to its end and is then aimed again.
+    // Cut off by the hold being sized (a snap) or a reply's row arriving (a
+    // fresh start), the list jolted halfway after a send, and the sent words
+    // flying with their row jolted with it (Discord: fan).
     fun pin(animated: Boolean = false) {
-        scope.launch {
-            val index = pinIndex()
-            if (animated) listState.animateScrollToItem(index) else listState.scrollToItem(index)
+        if (memo.pinJob?.isActive == true) { memo.pinAgain = true; return }
+        memo.pinAgain = false
+        memo.pinJob = scope.launch {
+            while (true) {
+                val index = pinIndex()
+                if (animated) listState.animateScrollToItem(index) else listState.scrollToItem(index)
+                if (!memo.pinAgain || memo.dragging || !follow) break
+                memo.pinAgain = false
+            }
         }
     }
 
