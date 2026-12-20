@@ -118,6 +118,7 @@ type cvTurn struct {
 	body   string
 	length int
 	width  float32
+	card   bool // title and body are the hover card's (rgTlCardText), not the raw text
 }
 
 type cvTimeline struct {
@@ -179,7 +180,9 @@ func (a *App) cvTurns(ts *threadState) []cvTurn {
 	}
 	for i := range tl.turns {
 		t := &tl.turns[i]
-		rgTlCardText(t) // rg_timeline.go: toPreview, capped
+		// The card's text is made when its card shows (cvTimelineCard):
+		// made for every turn here, a chat of 150 turns spent 30 ms of
+		// the frame that opened it in toPreview's regexps.
 		if maxL == minL {
 			t.width = (cvTlMinW + cvTlMaxW) / 2
 			continue
@@ -480,6 +483,7 @@ func (a *App) cvTlRail(c *ui.Context, p *theme.Palette, src cvTlSrc, pane ui.Ele
 func (a *App) cvTimelineCard(c *ui.Context, p *theme.Palette, src cvTlSrc, i int, y, trackH float32) {
 	ts, turns := src.ts, src.turns
 	t := &turns[i]
+	rgTlCardText(t) // rg_timeline.go: toPreview, capped; once a turn
 	wrap := ui.Box(c.Key("cv-tl-card")).Absolute().Right(cvTlTrackW).PaddingEnd(6.5)
 	h := wrap.Bounds().H
 	if h <= 0 {

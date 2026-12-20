@@ -69,6 +69,10 @@ func rgTlCut(s string, n int) string {
 // rgTlCardText is the card's title and body: a turn without a prompt
 // shows its reply as the title, and an empty one reads "Message".
 func rgTlCardText(t *cvTurn) {
+	if t.card {
+		return
+	}
+	t.card = true
 	body := rgTlPreview(t.body, cvTlPreview)
 	if strings.TrimSpace(t.title) == "" {
 		t.title, t.body = body, ""
