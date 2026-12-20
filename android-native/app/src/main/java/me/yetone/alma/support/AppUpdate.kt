@@ -87,6 +87,24 @@ object ReleaseTags {
     fun tagsFromRefs(refs: JsonValue): List<String> =
         refs.array.orEmpty().mapNotNull { it["ref"]?.string?.removePrefix("refs/tags/") }
 
+    /**
+     * The newest APK above [current] that the alma.now page links to (the
+     * `releases/download/android-v…/….apk` buttons), or null. The way in
+     * when GitHub's API turns the check away: it allows an address 60 calls
+     * an hour, and a phone behind a carrier's or a VPN's shared exit finds
+     * them spent, so 9.06 went unseen (Discord: fan).
+     */
+    fun releaseFromPage(html: String, current: String): AppUpdate.Release? {
+        val cur = parse(current) ?: return null
+        return PAGE_APK.findAll(html)
+            .mapNotNull { m -> version(m.groupValues[1])?.let { m.value to (m.groupValues[1].removePrefix(PREFIX) to it) } }
+            .filter { compare(it.second.second, cur) > 0 }
+            .maxWithOrNull { x, y -> compare(x.second.second, y.second.second) }
+            ?.let { AppUpdate.Release(it.second.first, it.first) }
+    }
+
+    private val PAGE_APK = Regex("""https://github\.com/yetone/alma-releases/releases/download/(android-v[0-9.]+)/[A-Za-z0-9._-]+\.apk""")
+
     /** A published release out of a `releases/tags/{tag}` response: the APK asset, else the release page. */
     fun release(json: JsonValue): AppUpdate.Release? {
         if (json["draft"]?.bool == true) return null
@@ -139,6 +157,7 @@ object AppUpdate {
     }
 
     private const val REPO = "https://api.github.com/repos/yetone/alma-releases"
+    private const val SITE = "https://alma.now/"
     private const val CHECKED_AT = "update.checkedAt"
     private const val FOUND = "update.release"
     private const val NOTICED = "update.noticed"
@@ -154,6 +173,9 @@ object AppUpdate {
     var available by mutableStateOf(stored())
         private set
     var checking by mutableStateOf(false)
+        private set
+    /** The last check could reach neither GitHub nor alma.now. */
+    var checkFailed by mutableStateOf(false)
         private set
     /** The last check finished and found nothing newer. */
     var upToDate by mutableStateOf(false)
@@ -218,6 +240,7 @@ object AppUpdate {
         val interval = if (manual) MANUAL_INTERVAL_MS else LAUNCH_INTERVAL_MS
         if (System.currentTimeMillis() - last < interval) return
         checking = true
+        checkFailed = false
         try {
             val found = withContext(Dispatchers.IO) { fetchNewest() }
             Defaults.set(CHECKED_AT, System.currentTimeMillis().toDouble())
@@ -234,6 +257,7 @@ object AppUpdate {
             throw e
         } catch (e: Throwable) {
             Log.app.info("update check failed · ${e.message}")
+            checkFailed = true
         } finally {
             checking = false
         }
@@ -244,6 +268,17 @@ object AppUpdate {
         DevFlags.env("ALMA_DEV_UPDATE_RELEASE")?.let { url ->
             return get(url)?.let(ReleaseTags::release)?.takeIf { ReleaseTags.isNewer(it.version, current) }
         }
+        return try {
+            fetchFromApi()
+        } catch (e: IOException) {
+            // Rate-limited or unreachable: the site's download buttons say the same, without the digest.
+            Log.app.info("update check: GitHub API failed (${e.message}), reading $SITE")
+            val page = getText(SITE) ?: throw e
+            ReleaseTags.releaseFromPage(page, current)
+        }
+    }
+
+    private fun fetchFromApi(): Release? {
         // Only the Android tags (a few KB); the releases list is mostly the desktop app's, over a megabyte.
         val refs = get("$REPO/git/matching-refs/tags/${ReleaseTags.PREFIX}") ?: return null
         for (tag in ReleaseTags.newerTags(ReleaseTags.tagsFromRefs(refs), current).take(3)) {
@@ -251,6 +286,14 @@ object AppUpdate {
             ReleaseTags.release(json)?.let { return it }
         }
         return null
+    }
+
+    private fun getText(url: String): String? {
+        val req = Request.Builder().url(url).header("User-Agent", "Alma-Android/$current").build()
+        client.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+            return r.body?.string()
+        }
     }
 
     private fun get(url: String): JsonValue? {

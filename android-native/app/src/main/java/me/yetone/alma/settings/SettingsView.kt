@@ -618,6 +618,7 @@ private fun UpdateRow() {
             progress != null -> T("${(progress * 100).toInt()}%", IosFont.body, Sys.secondaryLabel, maxLines = 1)
             release != null && AppUpdate.ready -> T(release.version, IosFont.body, Sys.secondaryLabel, maxLines = 1)
             release == null && AppUpdate.upToDate -> T("Up to date", IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            release == null && AppUpdate.checkFailed -> T("Couldn't check", IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
     }
     AppUpdate.problem?.let { problem ->
