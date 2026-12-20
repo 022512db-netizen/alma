@@ -11,7 +11,10 @@
 //
 // Its notification follows the turn: the conversation's name, "Replying…"
 // or what it waits on you for, and on Android 16 it asks to be a Live
-// Update, a chip in the status bar (LiveUpdate; Discord: fan).
+// Update, a chip in the status bar (LiveUpdate; Discord: fan). While it
+// replies, Stop on it stops that reply, as the composer's Stop does; once
+// no turn is under way it goes at once (a "reply finished" push ends the
+// turn too when the socket is frozen in the background).
 
 package me.yetone.alma.app
 
@@ -69,6 +72,17 @@ class ReplyKeepAlive : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP_REPLY) {
+            // From the notification's Stop: a plain start, never a foreground one.
+            val id = intent.getStringExtra(EXTRA_THREAD)
+            val app = runCatching { AlmaApplication.app }.getOrNull()
+            if (id != null && app != null) {
+                Log.app.info("keep-alive: stop reply $id")
+                app.scope.launch { runCatching { app.socket?.stopGeneration(id) } }
+            }
+            if (!running) stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val n = notification(this, current ?: ReplyLive(null, "Alma", null, null))
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         runCatching { ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type) }
@@ -88,6 +102,8 @@ class ReplyKeepAlive : Service() {
         private const val CHANNEL = "reply-live"
         private const val OLD_CHANNEL = "reply-keepalive"
         private const val NOTIFICATION_ID = 7301
+        private const val ACTION_STOP_REPLY = "me.yetone.alma.STOP_REPLY"
+        private const val EXTRA_THREAD = "threadId"
         /** No turn is worth holding the phone awake longer than this. */
         private const val MAX_MS = 30L * 60 * 1000
 
@@ -159,6 +175,13 @@ class ReplyKeepAlive : Service() {
                 .setShowWhen(false)
                 .apply { if (s.waiting != null) setColor(0xFFFF9500.toInt()) else setProgress(0, 0, true) }
                 .setContentIntent(PendingIntent.getActivity(c, NOTIFICATION_ID, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                .apply {
+                    val id = s.threadId
+                    if (id != null && s.waiting == null) {
+                        val stop = Intent(c, ReplyKeepAlive::class.java).setAction(ACTION_STOP_REPLY).putExtra(EXTRA_THREAD, id)
+                        addAction(0, L10n.tr("Stop"), PendingIntent.getService(c, NOTIFICATION_ID + 1, stop, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                    }
+                }
             return LiveUpdate.request(b, L10n.tr(if (s.waiting != null) "Needs you" else "Replying")).build()
         }
 
@@ -166,6 +189,9 @@ class ReplyKeepAlive : Service() {
             if (!running) return
             running = false
             c.stopService(Intent(c, ReplyKeepAlive::class.java))
+            // Some skins (HyperOS's 流体云) held the chip a while after the
+            // service went; take the notification down with it.
+            runCatching { NotificationManagerCompat.from(c).cancel(NOTIFICATION_ID) }
             Log.app.info("keep-alive off")
         }
     }

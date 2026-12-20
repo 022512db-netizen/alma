@@ -2028,6 +2028,19 @@ class AppModel {
         return ws.folders
     }
 
+    /**
+     * The paired computer's "reply finished" push: that turn is over, though
+     * the socket, frozen with the app in the background, may not have said
+     * so yet. Without this the Live Update kept saying Replying until the
+     * socket woke (Discord: fan).
+     */
+    fun noteReplyFinishedRemotely(threadId: String) {
+        if (threadId !in generatingIds) return
+        Log.app.info("reply finished by push: $threadId")
+        generatingIds = generatingIds - threadId
+        patchThread(threadId) { it.copy(isGenerating = false) }
+    }
+
     private inline fun patchThread(id: String, f: (ChatThread) -> ChatThread) {
         val i = threads.indexOfFirst { it.id == id }
         if (i >= 0) threads = threads.toMutableList().also { it[i] = f(it[i]) }

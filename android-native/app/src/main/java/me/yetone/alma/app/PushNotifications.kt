@@ -278,6 +278,7 @@ object PushCenter {
             val pairing = if (mac == null) app.pairing?.id else app.pairings.firstOrNull { it.pushKey == mac }?.id
             val suppressed = (pairing == null || pairing == app.pairing?.id) && app.shouldSuppressLeadChildUnread(threadId)
             if (!suppressed && (mac == null || pairing != null)) app.newReplies.noteRemote(threadId, pairing, visible)
+            if (pairing != null && pairing == app.pairing?.id) app.noteReplyFinishedRemotely(threadId)
         }
         if (ring == Ring.None) return
         if (kind == "legion") {
