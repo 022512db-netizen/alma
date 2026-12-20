@@ -6,38 +6,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// m1PausedLoop is a CSS infinite animation under animation-play-state:
-// paused while the window is in the background (.alma-window-inactive):
-// its clock counts only the time it ran, so it holds its frame behind
-// another app and on focus goes on from that frame, as Chrome's does,
-// where Element.Loop's wall clock would jump ahead by the time away.
-func m1PausedLoop(c *ui.Context, e ui.Element, key any, period time.Duration, ease ui.Easing) float32 {
-	return ease(m1PausedProgress(c, e, key, period))
-}
-
-// m1PausedClock is one animation's run time: ran is what it ran before
-// at, the moment it last resumed, zero while it is paused.
+// m1PausedClock is a CSS infinite animation's run time under
+// animation-play-state: paused while the window is in the background
+// (.alma-window-inactive): it counts only the time it ran, so the
+// animation holds its frame behind another app and on focus goes on from
+// that frame, as Chrome's does. ran is what it ran before at, the moment
+// it last resumed, zero while it is paused.
 type m1PausedClock struct {
 	ran time.Duration
 	at  time.Time
 }
 
 type m1PausedClockKey struct{ k any }
-
-// m1PausedProgress is the linear progress (0-1) of the paused-capable
-// loop through its period, asking for the next frame of the endless
-// animations (ui's LoopFrame, 30 a second) while it runs, as Element.Loop
-// does: not one a refresh, each of which builds the whole window again.
-func m1PausedProgress(c *ui.Context, e ui.Element, key any, period time.Duration) float32 {
-	now := c.Now()
-	st := ui.Local(e, m1PausedClockKey{key}, func() m1PausedClock { return m1PausedClock{at: now} })
-	ran := m1PausedRan(st, now, d1Active(c))
-	if d1Active(c) {
-		c.LoopFrame()
-	}
-	p := max(period, time.Millisecond)
-	return float32(ran%p) / float32(p)
-}
 
 // m1PausedClockFor is the paused-capable loop's clock for a drawing that
 // moves as the frames paint rather than as the view builds: ran(now) is

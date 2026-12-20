@@ -103,13 +103,6 @@ func (fx d1ShimFx) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, i
 	p.After(d1LoopNext(now))
 }
 
-// d1PausedLoop is Element.Loop with animation-play-state: paused while the
-// window is in the background: the value holds where it was and no frame
-// is asked for. On focus the loop goes on from the held frame.
-func d1PausedLoop(c *ui.Context, e ui.Element, key any, period time.Duration, ease ui.Easing) float32 {
-	return m1PausedLoop(c, e, key, period, ease) // m1_loop.go: resumes from the held frame, no jump
-}
-
 // d1PingPulses is .herdr-blocked-ping's iteration count.
 const d1PingPulses = 4
 
