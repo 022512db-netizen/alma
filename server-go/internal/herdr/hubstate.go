@@ -251,10 +251,7 @@ func (h *HubState) Decorate(raw *jsonx.Object, now float64) *jsonx.Object {
 		pane := p
 		if h.PaneExtras != nil {
 			if more := h.PaneExtras(jsonx.ToString(p.Val("pane_id")), p); more != nil {
-				pane = p.Clone()
-				for _, k := range more.Keys() {
-					pane.Set(k, more.Val(k))
-				}
+				pane = jsonx.Assign(p, more)
 			}
 		}
 		id := key(pane.Val("pane_id"))
@@ -297,11 +294,7 @@ func (h *HubState) Decorate(raw *jsonx.Object, now float64) *jsonx.Object {
 			continue
 		}
 		if more := h.WorkspaceExtras(jsonx.ToString(w.Val("workspace_id")), panes); more != nil {
-			c := w.Clone()
-			for _, k := range more.Keys() {
-				c.Set(k, more.Val(k))
-			}
-			next[i] = c
+			next[i] = jsonx.Assign(w, more)
 		}
 	}
 	res := out.Clone()

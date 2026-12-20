@@ -90,3 +90,46 @@ func TestDeepCloneCopiesNested(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// TestAssignIsCloneThenSet: Assign(o, more) is o.Clone() with each of
+// more's keys Set, small and indexed objects, array-index keys and all.
+func TestAssignIsCloneThenSet(t *testing.T) {
+	mk := func(keys ...string) *Object {
+		o := NewObject()
+		for i, k := range keys {
+			o.Set(k, float64(i))
+		}
+		return o
+	}
+	var big []string
+	for i := 0; i < 30; i++ {
+		big = append(big, "k"+strconv.Itoa(i))
+	}
+	bases := []*Object{mk(), mk("a", "b"), mk("2", "a", "0"), mk(big...)}
+	mores := []*Object{mk(), mk("b"), mk("c", "a"), mk("1", "z"), mk("k3", "new", "k29"), mk(append([]string{"x"}, big...)...)}
+	for i, o := range bases {
+		for j, more := range mores {
+			want := o.Clone()
+			for _, k := range more.Keys() {
+				want.Set(k, more.Val(k))
+			}
+			before := MarshalString(o)
+			got := Assign(o, more)
+			if MarshalString(got) != MarshalString(want) {
+				t.Errorf("%d,%d: got %s want %s", i, j, MarshalString(got), MarshalString(want))
+			}
+			if MarshalString(o) != before {
+				t.Errorf("%d,%d: o changed", i, j)
+			}
+			for _, k := range want.Keys() {
+				if got.Val(k) != want.Val(k) {
+					t.Errorf("%d,%d: %s", i, j, k)
+				}
+			}
+			got.Set("after", true) // the copy is its own
+			if o.Has("after") {
+				t.Errorf("%d,%d: shares keys with o", i, j)
+			}
+		}
+	}
+}

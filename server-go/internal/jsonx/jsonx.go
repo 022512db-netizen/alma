@@ -233,6 +233,38 @@ func (o *Object) Keys() []string {
 	return out
 }
 
+// Assign is `{ ...o, ...more }`: Clone then Set of each of more's keys,
+// in one go. The copy has room for more's keys, and finding them takes no
+// index (Set on a clone of a pane builds a map of its 30-odd keys first).
+func Assign(o, more *Object) *Object {
+	if more.Len() == 0 {
+		return o.Clone()
+	}
+	keys := make([]kv, len(o.keys), len(o.keys)+len(more.keys))
+	copy(keys, o.keys)
+	res := &Object{idx: append([]kv(nil), o.idx...), keys: keys}
+	for _, e := range more.idx {
+		res.Set(e.k, e.v) // array-index keys: rare, kept sorted by Set
+	}
+	if res.pos != nil {
+		for _, e := range more.keys {
+			res.Set(e.k, e.v)
+		}
+		return res
+	}
+next:
+	for _, e := range more.keys {
+		for i := range res.keys {
+			if res.keys[i].k == e.k {
+				res.keys[i].v = e.v
+				continue next
+			}
+		}
+		res.keys = append(res.keys, e)
+	}
+	return res
+}
+
 // Clone is a shallow copy (JS `{ ...o }`).
 func (o *Object) Clone() *Object {
 	return &Object{idx: append([]kv(nil), o.idx...), keys: append([]kv(nil), o.keys...)}
@@ -328,7 +360,12 @@ func write(b *bytes.Buffer, v any) {
 			b.WriteString("false")
 		}
 	case float64:
-		b.WriteString(FormatNumber(x))
+		if i, ok := smallInt(x); ok {
+			var d [24]byte
+			b.Write(strconv.AppendInt(d[:0], i, 10))
+		} else {
+			b.WriteString(FormatNumber(x))
+		}
 	case int:
 		b.WriteString(strconv.Itoa(x))
 	case int64:
@@ -498,9 +535,28 @@ func writeString(b *bytes.Buffer, s string) {
 	b.WriteByte('"')
 }
 
+// smallInt is f as an int64 when it is a whole number below 1e15 in
+// size, whose Number#toString is its plain decimal digits (-0 is "0").
+// Timestamps, pids and sizes, most of the numbers written, take this way.
+func smallInt(f float64) (int64, bool) {
+	if f > -1e15 && f < 1e15 {
+		if i := int64(f); float64(i) == f {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
 // FormatNumber is Number.prototype.toString() (radix 10) for a finite
 // number; NaN and ±Infinity give "null", as in JSON.stringify.
 func FormatNumber(f float64) string {
+	if i, ok := smallInt(f); ok {
+		return strconv.FormatInt(i, 10)
+	}
+	return formatNumber(f)
+}
+
+func formatNumber(f float64) string {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		return "null"
 	}

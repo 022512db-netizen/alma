@@ -77,13 +77,7 @@ func call1(f func(string, *jsonx.Object) bool, id string, p *jsonx.Object) bool 
 }
 
 // merged is {...a, ...b}.
-func merged(a, b *jsonx.Object) *jsonx.Object {
-	out := a.Clone()
-	for _, k := range b.Keys() {
-		out.Set(k, b.Val(k))
-	}
-	return out
-}
+func merged(a, b *jsonx.Object) *jsonx.Object { return jsonx.Assign(a, b) }
 
 // paneFolderOf is the folder of the pane: foreground_cwd, else cwd, else empty.
 func paneFolderOf(p *jsonx.Object) any {

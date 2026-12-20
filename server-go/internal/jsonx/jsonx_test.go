@@ -2,6 +2,7 @@ package jsonx
 
 import (
 	"math"
+	"math/rand"
 	"testing"
 )
 
@@ -119,5 +120,31 @@ func TestMarshalIndent(t *testing.T) {
 	}
 	if got := string(MarshalIndent([]any{}, "  ")); got != "[]" {
 		t.Fatalf("empty array: %q", got)
+	}
+}
+
+// TestSmallIntIsFormatNumber: the whole-number way writes what the
+// general one does.
+func TestSmallIntIsFormatNumber(t *testing.T) {
+	vals := []float64{0, math.Copysign(0, -1), 1, -1, 9, 10, 99, 100, 1e14, 1e15 - 1, -(1e15 - 1), 1765432109876, -2147483648}
+	r := rand.New(rand.NewSource(1))
+	for i := 0; i < 20000; i++ {
+		vals = append(vals, math.Trunc((r.Float64()*2-1)*math.Pow(10, float64(r.Intn(16)))))
+	}
+	for _, f := range vals {
+		if _, ok := smallInt(f); !ok {
+			t.Fatalf("%v not small", f)
+		}
+		if got, want := FormatNumber(f), formatNumber(f); got != want {
+			t.Fatalf("%v: %s, want %s", f, got, want)
+		}
+		if got, want := MarshalString(f), formatNumber(f); got != want {
+			t.Fatalf("%v: Marshal %s, want %s", f, got, want)
+		}
+	}
+	for _, f := range []float64{1e15, -1e15, 0.5, 1e21, math.NaN(), math.Inf(1)} {
+		if _, ok := smallInt(f); ok {
+			t.Fatalf("%v small", f)
+		}
 	}
 }
