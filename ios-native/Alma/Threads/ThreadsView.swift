@@ -520,6 +520,8 @@ struct ThreadsView: View {
         var nestedShown: [ThreadGrouping.NestedThread] = []
         var backgroundCount = 0
         var archivedCount = 0
+        /// The Later section's chats, soonest first.
+        var laterShown: [ChatThread] = []
     }
 
     /// The view's own state `ListSections` reads; the model's is tracked.
@@ -547,6 +549,10 @@ struct ThreadsView: View {
 
     private func workOutSections() -> ListSections {
         var s = ListSections()
+        let later = later
+        if !later.isEmpty {
+            s.laterShown = app.threads.filter { later[$0.id] != nil && !removed.contains($0.id) }.sorted { later[$0.id]! < later[$1.id]! }
+        }
         s.shown = filtered
         s.needs = needsYou
         s.replies = newReplies
@@ -2375,7 +2381,9 @@ struct ThreadsView: View {
     @ViewBuilder
     private var laterSection: some View {
         let later = later
-        let shown = app.threads.filter { later[$0.id] != nil && !removed.contains($0.id) }.sorted { later[$0.id]! < later[$1.id]! }
+        // Worked out with the list (listSections): this ran over every chat
+        // on each render, a push included (postmortem/374).
+        let shown = listSections.laterShown
         if !shown.isEmpty {
             Text("Later")
                 .font(.subheadline.weight(.semibold))
