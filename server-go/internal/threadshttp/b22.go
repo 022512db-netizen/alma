@@ -95,6 +95,43 @@ func (m lightRow) slotKey() string {
 // ORDER BY: SQLite's order, as Node sees it). A createdAt that is not
 // toISOString() output defers (localeCompare would not be byte order).
 func lightRows(tx dbtx, threadID string) ([]lightRow, error) {
+	if m, ok := tx.(*lightMemo); ok {
+		if m.ok && m.id == threadID {
+			return m.rows, nil
+		}
+		rows, err := readLightRows(m.dbtx, threadID)
+		if err == nil {
+			m.id, m.rows, m.ok = threadID, rows, true
+		}
+		return rows, err
+	}
+	return readLightRows(tx, threadID)
+}
+
+// lightMemo is a read transaction that remembers its last lightRows
+// answer: getThread's path checks and its read ask for the same rows of
+// the same snapshot, and created_at and parent_tool_call_id sit after the
+// message column, so each read walks every row's overflow pages (a long
+// thread's MBs). A write through it forgets the rows. The rows are shared:
+// callers only read them.
+type lightMemo struct {
+	dbtx
+	id   string
+	rows []lightRow
+	ok   bool
+}
+
+func (m *lightMemo) Exec(q string, args ...any) (sql.Result, error) {
+	m.ok, m.rows = false, nil
+	return m.dbtx.Exec(q, args...)
+}
+
+func (m *lightMemo) ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error) {
+	m.ok, m.rows = false, nil
+	return m.dbtx.ExecContext(ctx, q, args...)
+}
+
+func readLightRows(tx dbtx, threadID string) ([]lightRow, error) {
 	rows, err := tx.Query(`SELECT "id", "slot_id", "parent_id", "parent_tool_call_id", "created_at" FROM "chat_messages" WHERE "thread_id" = ?`, threadID)
 	if err != nil {
 		return nil, err
@@ -599,7 +636,34 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	live := s.GoOwned != nil && s.GoOwned(id)
 	win := parseThreadWindow(r.URL.Query())
 	var migrate, tree, dead, heal bool
+	var t *jsonx.Object
+	gone, stale, repair, gallery := false, false, false, false
+	var fixed []string // G376: the rows a write transaction below rewrote
+	artDir := s.artifactDir()
+	// read is the thread read below; when the checks find nothing to
+	// write it runs in their transaction (one snapshot, and lightRows read
+	// once), else in its own after the write.
+	read := func(tx dbtx, repaired bool) error {
+		var err error
+		if t, err = readGetThreadImagesAt(tx, id, live, s.threadImages(), win, repaired); err != nil || t == nil {
+			gone = errors.Is(err, errWindowGone)
+			var sc *staleChronology
+			var sa *staleArtifact
+			var sg *staleGallery
+			stale = errors.As(err, &sc) && ChronologyRefreshEnabled()
+			repair = errors.As(err, &sa) && artDir != ""
+			gallery = errors.As(err, &sg) && s.galleryFixOn()
+			if !stale && !repair && !gallery {
+				logDefer(id, err)
+			}
+			return err
+		}
+		return nil
+	}
+	var readErr error
+	readDone := false
 	if err := readTx(r.Context(), db, func(tx dbtx) (err error) {
+		tx = &lightMemo{dbtx: tx}
 		if migrate, err = emptyPathMigrates(tx, id); err != nil || migrate {
 			return err
 		}
@@ -610,8 +674,13 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 			return err
 		}
 		h, err := planPathHeal(tx, id)
-		heal = h != nil
-		return err
+		if heal = h != nil; err != nil || heal {
+			return err
+		}
+		if readErr, readDone = read(tx, false), true; readErr != nil {
+			readErr = keepWhy(readErr) // as readTx hands it back
+		}
+		return nil
 	}); err != nil {
 		logDefer(id, err)
 		return err
@@ -669,26 +738,10 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	}
 	// The read after a repair answers the state it left, as Node's does.
 	repaired := dead || heal
-	var t *jsonx.Object
-	gone, stale, repair, gallery := false, false, false, false
-	var fixed []string // G376: the rows a write transaction below rewrote
-	artDir := s.artifactDir()
-	if err := readTx(r.Context(), db, func(tx dbtx) error {
-		if t, err = readGetThreadImagesAt(tx, id, live, s.threadImages(), win, repaired); err != nil || t == nil {
-			gone = errors.Is(err, errWindowGone)
-			var sc *staleChronology
-			var sa *staleArtifact
-			var sg *staleGallery
-			stale = errors.As(err, &sc) && ChronologyRefreshEnabled()
-			repair = errors.As(err, &sa) && artDir != ""
-			gallery = errors.As(err, &sg) && s.galleryFixOn()
-			if !stale && !repair && !gallery {
-				logDefer(id, err)
-			}
-			return err
-		}
-		return nil
-	}); err != nil && repair {
+	if !readDone {
+		readErr = readTx(r.Context(), db, func(tx dbtx) error { return read(tx, repaired) })
+	}
+	if err := readErr; err != nil && repair {
 		// G229: the stale artifact workspace repair in Go.
 		if werr := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
 			fixed = fixed[:0]
