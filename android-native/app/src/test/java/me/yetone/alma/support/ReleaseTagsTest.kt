@@ -57,4 +57,21 @@ class ReleaseTagsTest {
         val json = JsonValue.parse("""{"tag_name":"android-v2.5","draft":true,"html_url":"https://example/page"}""")!!
         assertNull(ReleaseTags.release(json))
     }
+
+    // Discord: fan: GitHub's API turned the check away (60 calls an hour per
+    // address), so the site's download buttons are read instead.
+    @Test fun readsTheSitesDownloadLinks() {
+        val page = """
+            <a href="https://github.com/yetone/alma-releases/releases/download/android-v9.07/Alma-9.07.apk" id="hero-android">
+            <a href="https://github.com/yetone/alma-releases/releases/download/android-v9.10/Alma-9.10.apk">
+            <a href="https://github.com/yetone/alma-releases/releases/download/v0.4.2896/alma-0.4.2896-mac-arm64.dmg">
+        """
+        val r = ReleaseTags.releaseFromPage(page, "9.06")!!
+        assertEquals("9.10", r.version)
+        assertEquals("https://github.com/yetone/alma-releases/releases/download/android-v9.10/Alma-9.10.apk", r.url)
+        assertTrue(r.isApk)
+        assertNull(r.digest)
+        assertNull(ReleaseTags.releaseFromPage(page, "9.10"))
+        assertNull(ReleaseTags.releaseFromPage("<html></html>", "9.06"))
+    }
 }
