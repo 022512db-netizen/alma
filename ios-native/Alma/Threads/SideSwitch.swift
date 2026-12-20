@@ -81,20 +81,16 @@ struct SidebarSettingsButton: View {
     }
 }
 
-/// The raised thumb's fill. Out here, not in `body`: a closure written in a
-/// view's body runs on the main actor, and SwiftUI resolves a dynamic
-/// colour on its render thread too, where that check trapped and the app
-/// crashed while the Duo's list slid between the chats and herdr.
-private let sideSwitchThumb = Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray2 : .white })
-
-/// Alma | herdr | Remote Desktop, drawn as the system's segmented control: a
-/// plain track and words only. The desktop's switch carries icons
-/// (hds_toggle.go), but on a phone icons in each segment and a glass ring
-/// around the track read as a desktop toolbar (Discord: yetone, "看起来很不
-/// 像是一个手机端该有的东西"); the icons come back only where no name
-/// fits. The side shown stays picked; picking another hands it to
-/// `pick`, which goes there. Supports both tap and 1:1 finger-tracking drag
-/// across segments, with an optional live Alma↔herdr progress callback.
+/// Alma | herdr | Remote Desktop as a phone's top tabs: the names alone on
+/// the band, the picked one in the label colour and heavier, a short bar
+/// under it that slides to the next. No track and no thumb: a capsule
+/// switch here read as a desktop toolbar, and over the chats' Recents |
+/// Projects | GTD as two of the same control stacked (Discord: yetone,
+/// "看起来很不像是一个手机端该有的东西", "这块还是丑死了"). The icons the
+/// desktop's switch carries (hds_toggle.go) come back only where no name
+/// fits. The side shown stays picked; picking another hands it to `pick`,
+/// which goes there. A finger can drag along the row, the bar following it
+/// 1:1, with live Alma↔herdr progress for the list's slide.
 struct SideSwitch: View {
     let side: SidebarSide
     /// herdr is set up on the computer.
@@ -105,21 +101,24 @@ struct SideSwitch: View {
     var onDragProgress: ((CGFloat?) -> Void)? = nil
     let pick: (SidebarSide) -> Void
 
-    @State private var dragThumbX: CGFloat? = nil
+    @State private var dragX: CGFloat? = nil
     @State private var hoveredIndex: Int? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// What each segment says: its full name, a short one, or only its icon.
-    /// All segments say the same kind, so one never reads cut off beside
+    /// What each tab says: its full name, a short one, or only its icon.
+    /// All tabs say the same kind, so one never reads cut off beside
     /// another that doesn't (Discord: yetone, "远程桌面" clipped in an open
     /// Duo's narrow list, "也太丑了").
     enum Labels: String { case full, short, icons }
 
-    /// Space a segment needs around its words: a margin each side.
+    /// Space a tab needs around its words: a margin each side.
     static let segmentChrome: CGFloat = 2 * 8
 
-    /// The longest kind of name that fits every segment whole at `width`,
-    /// measured in `font` (the picked segment's weight, the wider one).
+    /// The bar under the picked tab.
+    private static let barSize = CGSize(width: 18, height: 3)
+
+    /// The longest kind of name that fits every tab whole at `width`,
+    /// measured in `font` (the picked tab's weight, the wider one).
     static func labels(segmentWidth width: CGFloat, full: [String], short: [String], font: UIFont) -> Labels {
         func fits(_ titles: [String]) -> Bool {
             titles.allSatisfy { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + segmentChrome <= width }
@@ -129,8 +128,8 @@ struct SideSwitch: View {
         return .icons
     }
 
-    private var labelFont: UIFont {
-        let base = UIFont.preferredFont(forTextStyle: .footnote,
+    static func labelFont(_ typeSize: DynamicTypeSize) -> UIFont {
+        let base = UIFont.preferredFont(forTextStyle: .subheadline,
                                         compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize)))
         return .systemFont(ofSize: base.pointSize, weight: .semibold)
     }
@@ -148,60 +147,47 @@ struct SideSwitch: View {
         let count = max(1, items.count)
         let currentIdx = activeIndex
         GeometryReader { geo in
-            let inset: CGFloat = 2
-            let innerW = max(1, geo.size.width - inset * 2)
-            let segW = innerW / CGFloat(count)
-            let maxX = innerW - segW
+            let segW = max(1, geo.size.width) / CGFloat(count)
+            let maxX = geo.size.width - segW
             let restingX = CGFloat(currentIdx) * segW
-            let thumbX = min(max(dragThumbX ?? restingX, 0), maxX)
+            let barX = min(max(dragX ?? restingX, 0), maxX)
             let highlightedIdx = hoveredIndex ?? currentIdx
-            let labels = Self.labels(segmentWidth: segW, full: items.map(title), short: items.map(shortTitle), font: labelFont)
+            let labels = Self.labels(segmentWidth: segW, full: items.map(title), short: items.map(shortTitle), font: Self.labelFont(typeSize))
 
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color(.tertiarySystemFill))
-
-                // Sliding raised pill thumb: tracks the finger 1:1 during drag,
-                // springs smoothly on tap or release.
-                Capsule()
-                    .fill(sideSwitchThumb)
-                    // One shadow radius: an animated radius blurred anew every frame of the lift.
-                    .shadow(color: .black.opacity(dragThumbX != nil ? 0.14 : 0.08), radius: 3, y: 1)
-                    .frame(width: segW, height: geo.size.height - inset * 2)
-                    .scaleEffect(dragThumbX != nil ? 1.03 : 1.0)
-                    .offset(x: inset + thumbX)
-                    .animation(dragThumbX == nil ? Motion.snappy : nil, value: currentIdx)
-                    .animation(Motion.press, value: dragThumbX != nil)
-
+            ZStack(alignment: .bottomLeading) {
                 HStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element) { idx, s in
                         segment(s, labels: labels, highlighted: idx == highlightedIdx, selected: s == side)
                     }
                 }
-                .padding(inset)
+
+                Capsule()
+                    .fill(.primary)
+                    .frame(width: Self.barSize.width, height: Self.barSize.height)
+                    .offset(x: barX + (segW - Self.barSize.width) / 2)
+                    .animation(dragX == nil ? Motion.snappy : nil, value: currentIdx)
+                    .allowsHitTesting(false)
             }
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8, coordinateSpace: .local)
                     .onChanged { value in
-                        let rawX = value.location.x - inset - segW / 2
-                        let clampedX = min(max(rawX, 0), maxX)
-                        dragThumbX = clampedX
-                        let idx = min(max(Int((value.location.x - inset) / segW), 0), count - 1)
+                        let clampedX = min(max(value.location.x - segW / 2, 0), maxX)
+                        dragX = clampedX
+                        let idx = min(max(Int(value.location.x / segW), 0), count - 1)
                         if hoveredIndex != idx {
                             hoveredIndex = idx
                             Haptics.selection()
                         }
                         if items.first == .alma, items.contains(.herdr), segW > 0 {
-                            let p = min(max(clampedX / segW, 0), 1)
-                            onDragProgress?(p)
+                            onDragProgress?(min(max(clampedX / segW, 0), 1))
                         }
                     }
                     .onEnded { value in
-                        let idx = min(max(Int((value.location.x - inset) / segW), 0), count - 1)
+                        let idx = min(max(Int(value.location.x / segW), 0), count - 1)
                         let target = items[idx]
                         withAnimation(Motion.snappy) {
-                            dragThumbX = nil
+                            dragX = nil
                             hoveredIndex = nil
                         }
                         onDragProgress?(nil)
@@ -211,7 +197,7 @@ struct SideSwitch: View {
                     }
             )
         }
-        .frame(height: 32)
+        .frame(height: 36)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sidebarSideSwitch")
     }
@@ -229,13 +215,12 @@ struct SideSwitch: View {
                 case .icons: icon(s)
                 }
             }
-            // As the system's segments: every name in the label colour,
-            // the picked one heavier.
-            .font(.footnote.weight(highlighted ? .semibold : .medium))
-            .foregroundStyle(.primary)
-            .frame(maxWidth: .infinity)
-            .frame(height: 28)
-            .contentShape(Capsule())
+            .font(.subheadline.weight(highlighted ? .semibold : .regular))
+            .foregroundStyle(highlighted ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .animation(.easeOut(duration: 0.15), value: highlighted)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.bottom, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title(s)))

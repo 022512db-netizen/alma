@@ -430,14 +430,13 @@ struct ThreadsView: View {
     private var splitSideSwitchShown: Bool { !sidebarLike && herdrShown }
 
     private func splitSideSwitch(_ side: SidebarSide) -> some View {
-        // The system's segmented look, as over a phone's list: no glass
-        // ring around it, the scroll edge under the band blurs what passes.
+        // Tabs, as over a phone's list: no glass around them, the scroll
+        // edge under the band blurs what passes.
         SideSwitch(side: side, herdr: herdrShown, alma: !herdrOnly) { pickSide($0) }
             .padding(.leading, Theme.Spacing.gutter)
-            // Its right end lines up with the search field and the cards
-            // under it. Beside a Duo's rail herdr's column already stops a
-            // gutter short of the rail; the chats' runs up to it.
-            .padding(.trailing, rail && side == .herdr ? 0 : Theme.Spacing.gutter)
+            // Beside a Duo's rail the tabs run up to the rail's safe area,
+            // as the chats' layout switch under them and the rows do.
+            .padding(.trailing, rail ? 0 : Theme.Spacing.gutter)
             .padding(.top, 2)
             .padding(.bottom, 6)
     }
@@ -1581,10 +1580,9 @@ struct ThreadsView: View {
                             }
                         }
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { layoutBarWidth = $0.width; layoutBarHeight = $0.height }
-                        // Beside a page the band is see-through: the switch is
-                        // glass of its own, like the search field over it.
-                        .padding(split ? 3 : 0)
-                        .floatingChrome(Capsule(), when: split)
+                        // No glass ring around it beside a page: a ring
+                        // around a track read as two capsules (Discord:
+                        // yetone, "丑得要死").
                         .padding(.leading, Theme.Spacing.gutter)
                         // Beside the Duo's rail the search field and the rows
                         // run right up to the rail's safe area: the switch

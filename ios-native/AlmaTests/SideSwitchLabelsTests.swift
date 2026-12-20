@@ -6,12 +6,12 @@ import XCTest
 /// that fits whole: "远程桌面" had been cut off in an open Duo's narrow list
 /// (Discord: yetone, "也太丑了").
 final class SideSwitchLabelsTests: XCTestCase {
-    private let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .semibold)
+    private let font = SideSwitch.labelFont(.large)
     private let zh = (full: ["Alma", "herdr", "远程桌面"], short: ["Alma", "herdr", "桌面"])
     private let en = (full: ["Alma", "herdr", "Remote Desktop"], short: ["Alma", "herdr", "Desktop"])
 
-    /// A segment's width in a switch `width` wide with three sides.
-    private func seg(_ width: CGFloat) -> CGFloat { (width - 4) / 3 }
+    /// A tab's width in a switch `width` wide with three sides.
+    private func seg(_ width: CGFloat) -> CGFloat { width / 3 }
 
     func testPhoneSizes() {
         // 375pt (SE, mini) to 440pt (Pro Max), less the list's gutters.
