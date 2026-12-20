@@ -551,7 +551,7 @@ fun ThreadsView(app: AppModel) {
         ThreadGrouping.groups(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow, projectsSort) { app.isFavorited(it) }
             .filter { scopeNow.isEmpty() || it.id in scopeNow }
     }
-    val pinned = if (searching) emptyList() else ThreadGrouping.pinned(app.threads)
+    val pinned = remember(threadsNow, searching) { if (searching) emptyList() else ThreadGrouping.pinned(threadsNow) }
     // Decided from every chat, not the search results: a search that
     // narrowed to none would switch the list's style under the typing
     // (iOS 86d34421; there it rebuilt the search field and dropped a
@@ -568,6 +568,12 @@ fun ThreadsView(app: AppModel) {
     }
     val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && (anyProjectChat || scopeNow.isNotEmpty()))
     // Replies that ended while their chat was closed, newest on top.
+    // Nested once per change of the list, not per recomposition: the list
+    // reads `path.ids`, so every push and pop ran these over every chat
+    // again before the page could move (postmortem/374).
+    val nestedFiltered = remember(filtered) { ThreadGrouping.nested(filtered) }
+    val nestedGroups = remember(groups) { groups.associate { it.id to ThreadGrouping.nested(it.threads) } }
+    val nestedGtd = remember(gtd) { gtd.associate { it.id to ThreadGrouping.nested(it.threads) } }
     val replies = remember(threadsNow, unseenNow, searching, extraWorkingIds, needsYouIds, suppressedLeadIds) {
         NewReplies.section(threadsNow, unseenNow, searching, extraWorkingIds, excludeIds = needsYouIds + suppressedLeadIds)
     }
@@ -951,7 +957,7 @@ fun ThreadsView(app: AppModel) {
                                             }
                                         }
                                         if (!folded) {
-                                            val nested = ThreadGrouping.nested(sec.threads)
+                                            val nested = nestedGtd[sec.id] ?: ThreadGrouping.nested(sec.threads)
                                             val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || key in revealed, path.ids.firstOrNull(), ThreadGrouping.GTD_LIMIT)
                                             val depthById = nested.associate { it.thread.id to it.depth }
                                             cardRows(key, shown, true, actions, depthById = depthById)
@@ -1022,7 +1028,7 @@ fun ThreadsView(app: AppModel) {
                                         if (!folded) {
                                             // The recent five, then "Show all", as on the desktop.
                                             // A search lists every match.
-                                            val nested = ThreadGrouping.nested(threads)
+                                            val nested = if (filter == 0) nestedGroups[g.id] ?: ThreadGrouping.nested(threads) else ThreadGrouping.nested(threads)
                                             val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || g.id in revealed, path.ids.firstOrNull())
                                             val depthById = nested.associate { it.thread.id to it.depth }
                                             cardRows(g.id, shown, false, actions, depthById = depthById)
@@ -1042,7 +1048,7 @@ fun ThreadsView(app: AppModel) {
                                     }
                                 }
                                 else -> {
-                                    val nested = ThreadGrouping.nested(filtered)
+                                    val nested = nestedFiltered
                                     val firstId = nested.firstOrNull()?.thread?.id
                                     items(nested, key = { it.thread.id }, contentType = { "row" }) { item ->
                                         Box(Modifier.animateItem()) {

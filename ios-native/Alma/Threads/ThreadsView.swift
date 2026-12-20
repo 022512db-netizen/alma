@@ -28,6 +28,9 @@ struct ThreadsView: View {
     /// Chats deleted a moment ago: off the list while Undo is still on
     /// offer; the Mac deletes them when the toast goes.
     @State private var removed: Set<String> = []
+    /// The list's sections, kept across renders that change nothing in
+    /// them (a push, a pop, a toast): postmortem/374.
+    @State private var listMemo = ObservedMemo<ListKey, ListSections>()
     /// Select mode: the chats picked, nil when it is off (ThreadPickBar).
     @State private var picking: Set<String>?
     @AppStorage(MacScope.active("threads.later")) private var laterRaw = ""
@@ -500,6 +503,72 @@ struct ThreadsView: View {
             t.displayTitle.localizedCaseInsensitiveContains(q)
                 || (app.workspace(for: t)?.displayName.localizedCaseInsensitiveContains(q) ?? false)
         }
+    }
+
+    /// What `rows` lays out, worked out over every chat.
+    struct ListSections {
+        var shown: [ChatThread] = []
+        var needs: [ChatThread] = []
+        var replies: [ChatThread] = []
+        var scope: Set<String> = []
+        var grouped: [ThreadGrouping.Group] = []
+        var gtd: [ThreadGrouping.GTDSection] = []
+        var pinned: [ChatThread] = []
+        /// Each project card's chats, nested (no filter on it).
+        var nestedGroups: [String: [ThreadGrouping.NestedThread]] = [:]
+        /// Recents' chats, nested.
+        var nestedShown: [ThreadGrouping.NestedThread] = []
+        var backgroundCount = 0
+        var archivedCount = 0
+    }
+
+    /// The view's own state `ListSections` reads; the model's is tracked.
+    struct ListKey: Equatable {
+        var query: String
+        var removed: Set<String>
+        var later: [String: Date]
+        var layout: ThreadsLayout
+        var personalEntryShown: Bool
+        var personalId: String?
+        var projectScopeRaw: String
+        var spaceRaw: String
+        var projectsSortRaw: String?
+        var gtdSortRaw: String?
+    }
+
+    private var listSections: ListSections {
+        let key = ListKey(query: query, removed: removed, later: later, layout: layout,
+                          personalEntryShown: personalEntryShown,
+                          personalId: personalEntryShown ? PersonalThread.stored(for: app.pairing?.id) : nil,
+                          projectScopeRaw: projectScopeRaw, spaceRaw: spaceRaw,
+                          projectsSortRaw: projectsSortRaw, gtdSortRaw: gtdSortRaw)
+        return listMemo(key) { workOutSections() }
+    }
+
+    private func workOutSections() -> ListSections {
+        var s = ListSections()
+        s.shown = filtered
+        s.needs = needsYou
+        s.replies = newReplies
+        s.scope = searching ? [] : listScope
+        if layout == .projects {
+            let scope = s.scope
+            s.grouped = ThreadGrouping.groups(threads: s.shown, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, threadSort: app.projectThreadSort, sort: projectsSort, isFavorited: app.isFavorited)
+                .filter { scope.isEmpty || scope.contains($0.id) }
+            s.pinned = pinned
+            if s.grouped.contains(where: \.isProject) || !scope.isEmpty {
+                for g in s.grouped { s.nestedGroups[g.id] = ThreadGrouping.nested(g.threads) }
+            } else {
+                s.nestedShown = ThreadGrouping.nested(s.shown)
+            }
+        } else if layout == .gtd {
+            s.gtd = ThreadGrouping.gtdSections(threads: s.shown, labels: app.threadLabels, sort: ChatListSort.gtd(raw: gtdSortRaw), isFavorited: app.isFavorited, activeLeadIds: app.activeLeadIds, subagentWorkingIds: app.subagentWorkingIds)
+        } else {
+            s.nestedShown = ThreadGrouping.nested(s.shown)
+        }
+        s.backgroundCount = searching ? 0 : backgroundSessions.count
+        s.archivedCount = archivedCount
+        return s
     }
 
     /// Off the main list: a background run nobody favorited or pinned.
@@ -1650,17 +1719,21 @@ struct ThreadsView: View {
         // per row. `filtered.first` read inside the ForEach below re-filtered
         // the whole list for every row, and with hundreds of background
         // sessions every tap on the list stalled (1.69 202611042231).
-        let shown = filtered
-        let needs = needsYou
-        let replies = newReplies
+        // And once per change of what they read, not per render: a push or
+        // pop writes `path` and runs this body again (postmortem/374).
+        let sections = listSections
+        let shown = sections.shown
+        let needs = sections.needs
+        let replies = sections.replies
         let firstId = (needs.isEmpty && replies.isEmpty) ? shown.first?.id : nil
-        let scope = searching ? [] : listScope
-        let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, threadSort: app.projectThreadSort, sort: projectsSort, isFavorited: app.isFavorited)
-            .filter { scope.isEmpty || scope.contains($0.id) } : []
-        let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, sort: ChatListSort.gtd(raw: gtdSortRaw), isFavorited: app.isFavorited, activeLeadIds: app.activeLeadIds, subagentWorkingIds: app.subagentWorkingIds) : []
+        let scope = sections.scope
+        let grouped = sections.grouped
+        let gtd = sections.gtd
+        let pinned = sections.pinned
+        let archivedCount = sections.archivedCount
         let projectFilters = layout == .projects ? ProjectChatFilter.decode(projectFiltersRaw) : [:]
         let waitingIds = projectFilters.isEmpty ? [] : Set(app.pendingApprovals.compactMap(\.threadId) + app.pendingQuestions.compactMap(\.threadId))
-        let backgroundCount = searching ? 0 : backgroundSessions.count
+        let backgroundCount = sections.backgroundCount
         if personalOnTop {
             personalEntry
         }
@@ -1759,7 +1832,7 @@ struct ThreadsView: View {
                     if !isCollapsed {
                         // The recent five, then "Show all", as on the desktop.
                         // A search lists every match.
-                        let nested = ThreadGrouping.nested(threads)
+                        let nested = filter.isEmpty ? sections.nestedGroups[g.id] ?? ThreadGrouping.nested(threads) : ThreadGrouping.nested(threads)
                         let folded = ThreadGrouping.folded(nested.map(\.thread), revealed: searching || revealed.contains(g.id), openId: path.first)
                         let depthById = Dictionary(nested.map { ($0.thread.id, $0.depth) }, uniquingKeysWith: { a, _ in a })
                         ForEach(folded.shown) { t in row(t, showProject: false, inCard: true, depth: depthById[t.id] ?? 0) }
@@ -1785,7 +1858,7 @@ struct ThreadsView: View {
                 }
             }
         } else {
-            ForEach(ThreadGrouping.nested(shown)) { item in row(item.thread, showProject: true, probe: item.thread.id == firstId, depth: item.depth) }
+            ForEach(sections.nestedShown) { item in row(item.thread, showProject: true, probe: item.thread.id == firstId, depth: item.depth) }
         }
         if app.threadsLoaded, backgroundCount > 0 {
             sessionsEntry(count: backgroundCount)
@@ -1964,7 +2037,14 @@ struct ThreadsView: View {
     /// Chats put off until later, and until when; the ones whose time has
     /// come are back on the list.
     private var later: [String: Date] {
-        ThreadLater.decode(laterRaw).filter { $0.value > .now }
+        Self.decodedLater(laterRaw).filter { $0.value > .now }
+    }
+
+    /// `laterRaw` decoded once per change: every row asks.
+    @MainActor private static var laterCache: (raw: String, value: [String: Date]) = ("", [:])
+    @MainActor private static func decodedLater(_ raw: String) -> [String: Date] {
+        if laterCache.raw != raw { laterCache = (raw, ThreadLater.decode(raw)) }
+        return laterCache.value
     }
 
     fileprivate func setLater(_ t: ChatThread, _ date: Date?) {
@@ -2448,7 +2528,27 @@ extension ThreadsView {
     /// `inCard`: the row sits in a group card (Projects layout) rather than
     /// on the page.
     @ViewBuilder
+    /// A chat's row, behind a cell that is built again only when what it
+    /// shows changes. The list's ForEach runs its closure for every chat
+    /// each time this view renders, a push or a pop included, and each
+    /// built the whole row (its menu, swipe actions, link) for every one of
+    /// ~2000 chats before the page could move (postmortem/374). What the
+    /// row reads from the model it tracks itself; what it reads from this
+    /// view's state is in the key.
     fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false, depth: Int = 0, waiting: ThreadWaitingKind? = nil) -> some View {
+        let key = ThreadListCellKey(
+            thread: t, showProject: showProject, probe: probe, topProbed: probe && topProbed, inCard: inCard, laterUntil: laterUntil,
+            unread: unread, depth: depth, waiting: waiting, picked: path.first == t.id,
+            picking: picking.map { $0.contains(t.id) }, layout: layout, later: later[t.id] != nil,
+            split: split, showsGroups: showsGroups)
+        return ThreadListCell(key: key) {
+            rowContent(t, showProject: showProject, probe: probe, inCard: inCard, laterUntil: laterUntil, unread: unread, depth: depth, waiting: waiting, picked: key.picked)
+        }
+        .equatable()
+    }
+
+    @ViewBuilder
+    private func rowContent(_ t: ChatThread, showProject: Bool, probe: Bool, inCard: Bool, laterUntil: Date?, unread: Bool, depth: Int, waiting: ThreadWaitingKind?, picked: Bool) -> some View {
         let baseInsets = inCard ? Self.cardChatInsets : pageChatInsets
         let insets = EdgeInsets(top: baseInsets.top, leading: baseInsets.leading + CGFloat(min(depth, 3)) * 16, bottom: baseInsets.bottom, trailing: baseInsets.trailing)
         let rowWaiting = waiting ?? app.waitingKind(for: t.id)
@@ -2534,7 +2634,8 @@ extension ThreadsView {
             .tint(Theme.Swipe.pin)
         }
         // In an iPad's sidebar the system draws the picked row's highlight.
-        .listRowBackground(rowBackground(id: t.id, inCard: inCard, highlightCardWhenPicked: false))
+        // `picked` from the key: reading `path` here made every row depend on it.
+        .listRowBackground(rowBackground(id: t.id, inCard: inCard, highlightCardWhenPicked: false, picked: picked))
     }
 
     /// Under a group's chats: unfold the rest, or fold back to the recent five.
@@ -2770,18 +2871,51 @@ extension ThreadsView {
         }
     }
 
-    private func rowBackground(id: String, inCard: Bool, highlightCardWhenPicked: Bool) -> ThreadListRowBackground? {
+    private func rowBackground(id: String, inCard: Bool, highlightCardWhenPicked: Bool, picked: Bool? = nil) -> ThreadListRowBackground? {
         if !inCard && !duoSidebar(inCard) && split {
             return nil
         }
+        let picked = picked ?? (path.first == id)
         return ThreadListRowBackground(
             inCard: inCard,
-            cardPicked: highlightCardWhenPicked && path.first == id,
+            cardPicked: highlightCardWhenPicked && picked,
             duoSidebar: duoSidebar(inCard),
-            duoPicked: path.first == id
+            duoPicked: picked
         )
     }
 
+}
+
+/// What a chat's row shows that is not read from the model (`ThreadsView.row`).
+private struct ThreadListCellKey: Equatable, Sendable {
+    let thread: ChatThread
+    let showProject: Bool
+    let probe: Bool
+    let topProbed: Bool
+    let inCard: Bool
+    let laterUntil: Date?
+    let unread: Bool
+    let depth: Int
+    let waiting: ThreadWaitingKind?
+    /// The open page is this chat.
+    let picked: Bool
+    /// Select mode: whether this one is ticked; nil out of it.
+    let picking: Bool?
+    let layout: ThreadsLayout
+    let later: Bool
+    let split: Bool
+    let showsGroups: Bool
+}
+
+/// A row rebuilt only when its key changes, or what it read from the
+/// model does (its body tracks that itself).
+private struct ThreadListCell<Content: View>: View, Equatable {
+    let key: ThreadListCellKey
+    @ViewBuilder let content: () -> Content
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.key == b.key }
+
+    var body: some View { content() }
 }
 
 private struct ThreadListRowBackground: View {
