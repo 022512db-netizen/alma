@@ -352,7 +352,7 @@ func (f *hqFixture) buildAnswers() {
 			}
 			tabs = append(tabs, map[string]any{"id": p.tab, "name": name, "root": map[string]any{
 				"children": []any{map[string]any{"content": map[string]any{"terminal": p.addr}, "id": p.block, "type": "block"}},
-				"id": p.tab, "type": "row"}})
+				"id":       p.tab, "type": "row"}})
 		}
 		spaces[s] = map[string]any{"folder": filepath.Join(f.home, "code"), "id": f.spaces[s], "name": fmt.Sprintf("space %d", s), "tabs": tabs}
 	}
@@ -571,8 +571,7 @@ func newHQRig(tb testing.TB, record func(client string, raw []byte)) *hqRig {
 // tick is one poll: hc's next answer, 2 s on, the hub's read.
 func (rg *hqRig) tick() {
 	rg.core.tick.Add(1)
-	rg.clock.Advance(2 * time.Second)
-	rg.r.Hub.Check()
+	rg.clock.Advance(2 * time.Second) // the poll's timer
 	rg.r.Listener.Wait()
 }
 
@@ -595,6 +594,7 @@ func BenchmarkHubRefreshHQ(b *testing.B) {
 			rg.mu.Lock()
 			sent0, frames0 := rg.sent, rg.frames
 			rg.mu.Unlock()
+			reads0 := rg.core.lists.Load()
 			b.ReportAllocs()
 			b.ResetTimer()
 			c0 := cpuNow()
@@ -607,6 +607,7 @@ func BenchmarkHubRefreshHQ(b *testing.B) {
 			b.ReportMetric(float64(rg.sent-sent0)/float64(b.N), "sentB/op")
 			b.ReportMetric(float64(rg.frames-frames0)/float64(b.N), "frames/op")
 			rg.mu.Unlock()
+			b.ReportMetric(float64(rg.core.lists.Load()-reads0)/float64(b.N), "reads/op")
 			b.ReportMetric(float64(cpu.Nanoseconds())/float64(b.N), "cpu-ns/op")
 		})
 	}
