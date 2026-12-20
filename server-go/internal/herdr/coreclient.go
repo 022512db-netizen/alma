@@ -193,17 +193,14 @@ func closedMsg(err error, msg string) *RPCError {
 func (c *CoreClient) Call(method string, params any, timeout time.Duration) (any, error) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
-	stop := make(chan struct{})
-	defer close(stop)
 	type dialed struct {
 		conn io.ReadWriteCloser
-		ev   <-chan coreEvent
 		err  error
 	}
 	dc := make(chan dialed, 1)
 	go func() {
-		conn, ev, err := c.open(timeout, stop)
-		dc <- dialed{conn, ev, err}
+		conn, err := c.dial(IPCPath(c.Socket(), c.goos), timeout)
+		dc <- dialed{conn, err}
 	}()
 	timedOut := &RPCError{Code: "timeout", Message: method + " timed out"}
 	var d dialed
@@ -224,55 +221,96 @@ func (c *CoreClient) Call(method string, params any, timeout time.Duration) (any
 	if _, err := d.conn.Write(append(c.request(float64(c.seq.Add(1)), method, params), '\n')); err != nil {
 		return nil, unavailable(err.Error())
 	}
-	var buf []byte
-	take := func(e coreEvent) (any, error, bool) {
-		if e.err != nil {
-			return nil, closedMsg(e.err, "herdr-core closed the connection"), true
+	answer := make(chan callAnswer, 1)
+	go readCallLine(d.conn, answer)
+	take := func(a callAnswer) (any, error) {
+		if a.buf != nil {
+			defer putCallBuf(a.buf)
 		}
-		buf = append(buf, e.b...)
-		if len(buf) > coreMaxLine {
-			return nil, &RPCError{Code: "too_large", Message: "herdr-core answer too large"}, true
+		if a.err != nil {
+			return nil, a.err
 		}
-		nl := bytes.IndexByte(buf, '\n')
-		if nl < 0 {
-			return nil, nil, false
-		}
-		v, err := jsonx.Parse(buf[:nl])
+		v, err := jsonx.Parse(a.line)
 		if err != nil {
-			return nil, err, true
+			return nil, err
 		}
 		if v == nil {
-			return nil, errors.New("Cannot read properties of null (reading 'error')"), true
+			return nil, errors.New("Cannot read properties of null (reading 'error')")
 		}
 		resp := objOf(v)
 		if resp == nil {
-			return nil, nil, true
+			return nil, nil
 		}
 		if e := resp.Val("error"); jsonx.Truthy(e) {
-			return nil, coreRPCError(e), true
+			return nil, coreRPCError(e)
 		}
-		return resp.Val("result"), nil, true
+		return resp.Val("result"), nil
 	}
-	for {
+	select {
+	case a := <-answer:
+		return take(a)
+	case <-deadline.C:
+		// An answer already in hand is read before this gives up.
 		select {
-		case e := <-d.ev:
-			if v, err, done := take(e); done {
-				return v, err
+		case a := <-answer:
+			return take(a)
+		default:
+		}
+		return nil, timedOut
+	}
+}
+
+// callAnswer is what readCallLine found: the answer's line (in buf, which
+// goes back to callBufs once it is parsed; Parse copies what it keeps),
+// or why there is none.
+type callAnswer struct {
+	line []byte
+	buf  *[]byte
+	err  error
+}
+
+// callBufs are Call's read buffers. herdr-core's terminal list is a few
+// hundred KB at HQ's scale and was read in 64 KB chunks, each copied, then
+// appended to a growing buffer: three times its size allocated per read.
+var callBufs = sync.Pool{New: func() any { b := make([]byte, 0, 64*1024); return &b }}
+
+// callBufKeep is the biggest buffer put back for the next call.
+const callBufKeep = 4 << 20
+
+func putCallBuf(bp *[]byte) {
+	if cap(*bp) <= callBufKeep {
+		*bp = (*bp)[:0]
+		callBufs.Put(bp)
+	}
+}
+
+// readCallLine reads conn into one buffer until its first line ends, the
+// answer grows past coreMaxLine or the connection ends, and says which on
+// out (room for one: it never blocks, and stops when Call closes conn).
+func readCallLine(conn io.Reader, out chan<- callAnswer) {
+	bp := callBufs.Get().(*[]byte)
+	b := (*bp)[:0]
+	for {
+		if len(b) == cap(b) {
+			b = append(b, 0)[:len(b)]
+		}
+		n, err := conn.Read(b[len(b):cap(b)])
+		if n > 0 {
+			from := len(b)
+			b = b[:from+n]
+			*bp = b
+			if len(b) > coreMaxLine {
+				out <- callAnswer{buf: bp, err: &RPCError{Code: "too_large", Message: "herdr-core answer too large"}}
+				return
 			}
-		case <-deadline.C:
-			// An answer already in hand is read before this gives up.
-			for {
-				select {
-				case e := <-d.ev:
-					if v, err, done := take(e); done {
-						return v, err
-					}
-					continue
-				default:
-				}
-				break
+			if nl := bytes.IndexByte(b[from:], '\n'); nl >= 0 {
+				out <- callAnswer{line: b[:from+nl], buf: bp}
+				return
 			}
-			return nil, timedOut
+		}
+		if err != nil {
+			out <- callAnswer{buf: bp, err: closedMsg(err, "herdr-core closed the connection")}
+			return
 		}
 	}
 }
