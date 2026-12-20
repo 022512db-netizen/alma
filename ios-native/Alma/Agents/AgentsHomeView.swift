@@ -688,7 +688,7 @@ struct AgentsHomeView: View {
                 // title and the bar up with the chats. A phone
                 // keeps the list's own header margin, the one "Chats" and the
                 // rows below start at.
-                .listRowInsets(sidebarSelection != nil ? EdgeInsets() : nil)
+                .listRowInsets(sidebarSelection != nil && !rail ? EdgeInsets() : nil)
                 .padding(.leading, heading ? rowInset - 16 : 0)
                 .padding(.bottom, 4)
             }
@@ -2346,6 +2346,15 @@ struct AgentsHomeView: View {
         return WorkspaceCardsPlacement.preferred(sidebar: sidebarSelection != nil) != .header
     }
 
+    /// The cards as rows clear their insets only in an iPad's sidebar,
+    /// whose list keeps its own margins. Beside a Duo's rail the list's
+    /// leading margin is gone (contentMargins), so cards with no insets
+    /// ran to the screen's very edge while the rows under them kept the
+    /// cell's; there they keep the cell's too.
+    private var cardsPlacement: WorkspaceCardsPlacement {
+        WorkspaceCardsPlacement.preferred(sidebar: sidebarSelection != nil && !rail)
+    }
+
     /// The workspaces above the list, as the user chose to see them
     /// (More › Workspace Style).
     @ViewBuilder
@@ -2356,7 +2365,7 @@ struct AgentsHomeView: View {
         case .chips:
             WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], pinned: pinnedWs, inset: boxGutter, machine: machine) { workspaceMenu($0) }
         case .cards:
-            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, icons: fleet?.workspaceIcons ?? [:], machine: machine), selected: $selected, inset: boxGutter, placement: cardsAsRows(snapshot) ? WorkspaceCardsPlacement.preferred(sidebar: sidebarSelection != nil) : .header) { workspaceMenu($0) }
+            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, icons: fleet?.workspaceIcons ?? [:], machine: machine), selected: $selected, inset: boxGutter, placement: cardsAsRows(snapshot) ? cardsPlacement : .header) { workspaceMenu($0) }
         case .deck:
             WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, machine: machine), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
         }

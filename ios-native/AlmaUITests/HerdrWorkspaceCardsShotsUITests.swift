@@ -95,6 +95,44 @@ final class HerdrWorkspaceCardsShotsUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Beside an open Duo's rail the cards start where the rows under them
+    /// do: the list's leading margin is gone there, and cards that cleared
+    /// their row insets ran to the screen's edge (yetone: "贴边了"). Run on
+    /// an iPhone Duo simulator (the rail); skipped elsewhere.
+    func testCardsClearTheEdgeBesideTheRail() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", "dark", "-agents.workspaceStyle", "cards"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "board", "ALMA_DEV_BOARD_REAL": "1", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_HERDR_MANY": "1", "ALMA_DEV_DUO": "1", "ALMA_DEV_BOARD_HOME": "chats"]
+        app.launch()
+        let show = app.buttons["Show Sidebar"].firstMatch
+        if show.waitForExistence(timeout: 20) {
+            sleep(1)
+            show.tap()
+            sleep(1)
+        }
+        let herdr = app.buttons.matching(NSPredicate(format: "label == %@", "Agents")).allElementsBoundByIndex.first { $0.isHittable }
+        try XCTUnwrap(herdr, "no herdr button in the list's bar").tap()
+        func cards(_ e: XCUIElement) -> XCUIElementQuery { e.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'agentsWorkspaceCard-'")) }
+        XCTAssertTrue(cards(app).firstMatch.waitForExistence(timeout: 30), "no workspace cards")
+        sleep(3)
+        shot("cards-rail")
+        let window = app.windows.firstMatch.frame
+        let shown = cards(app).allElementsBoundByIndex.filter { $0.isHittable }
+        let left = shown.map { $0.frame.minX }.min() ?? 0
+        let right = shown.map { $0.frame.maxX }.max() ?? 0
+        // Boards / Legion and the chats: rows of text with no card in them.
+        let texts = app.cells.allElementsBoundByIndex.filter { $0.isHittable && !cards($0).firstMatch.exists }
+            .compactMap { $0.staticTexts.allElementsBoundByIndex.first { $0.frame.width > 0 } }
+        let textLeft = try XCTUnwrap(texts.map { $0.frame.minX }.min(), "no rows under the cards")
+        print("CARDSRAIL cards \(left)...\(right) textLeft \(textLeft) window \(window)")
+        try XCTSkipIf(window.width > 600, "not a Duo's list beside the rail")
+        XCTAssertGreaterThanOrEqual(left, 12, "the cards run to the screen's edge: \(left)")
+        XCTAssertEqual(left, textLeft, accuracy: 2, "the cards don't start where the rows do")
+        app.terminate()
+    }
+
     /// The same as a deck: the chosen space on top, then a tap deals the next.
     func testDeckShots() throws {
         try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
