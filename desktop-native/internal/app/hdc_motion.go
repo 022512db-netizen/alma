@@ -130,16 +130,30 @@ func hdcShimmer(c *ui.Context, p *theme.Palette, key, s string, size float32) ui
 }
 
 // hdcBusy is AlmaBusy: the 8×4 sprite sheet stepping a frame every 1/8s
-// along a row and a row every second, at 24px.
+// along a row and a row every second, at 24px. It steps as the frames
+// paint: each frame of the sheet asks for the next step alone
+// (ui.Painter.After), 8 a second, without building the view, where asking
+// for the endless animations' frames rebuilt the whole window 30 times a
+// second while an agent worked.
 func hdcBusy(c *ui.Context) {
 	const sz = 19.5 // size-6
+	const period, frames = 4 * time.Second, 32
+	const step = period / frames
 	box := ui.Box(c.Key("hdc-busy")).Size(sz, sz).Shrink(0).Clip()
-	v := d1PausedLoop(c, box, hdcBusyKey{}, 4*time.Second, ui.Linear) // d1_ambient.go: paused behind another app
-	frame := int(v * 32)
-	col, row := frame%8, (frame/8)%4
-	box.Children(func() {
-		if src := hdcAsset("alma-busy.png"); src != nil {
-			ui.Image(c, src).Absolute().Left(-float32(col)*sz).Top(-float32(row)*sz).Size(8*sz, 4*sz).Fit(ui.FillBox)
+	ran, running := m1PausedClockFor(c, box, hdcBusyKey{}) // m1_loop.go: paused behind another app
+	sheet, _ := hdcAsset("alma-busy.png").(*ui.Bitmap)
+	if sheet == nil {
+		return
+	}
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		t := ran(p.Now()) % period
+		frame := int(t / step)
+		col, row := frame%8, (frame/8)%4
+		w, h := sheet.Size()
+		fw, fh := float32(w)/8, float32(h)/4
+		p.ImageRegion(sheet, ui.Rect{X: float32(col) * fw, Y: float32(row) * fh, W: fw, H: fh}, r, ui.ImageOptions{})
+		if running {
+			p.After(step - t%step)
 		}
 	})
 }

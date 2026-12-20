@@ -39,6 +39,26 @@ func m1PausedProgress(c *ui.Context, e ui.Element, key any, period time.Duration
 	return float32(ran%p) / float32(p)
 }
 
+// m1PausedClockFor is the paused-capable loop's clock for a drawing that
+// moves as the frames paint rather than as the view builds: ran(now) is
+// how long it has run by now, and running whether it runs. The view moves
+// the clock on as the window's focus changes (it builds again then); a
+// Draw callback reads it, and asks for its next frame itself while it
+// runs (ui.Painter.After), so only it paints again.
+func m1PausedClockFor(c *ui.Context, e ui.Element, key any) (ran func(now time.Time) time.Duration, running bool) {
+	now := c.Now()
+	st := ui.Local(e, m1PausedClockKey{key}, func() m1PausedClock { return m1PausedClock{at: now} })
+	running = d1Active(c)
+	m1PausedRan(st, now, running)
+	at, banked := st.at, st.ran
+	return func(now time.Time) time.Duration {
+		if at.IsZero() {
+			return banked
+		}
+		return banked + max(now.Sub(at), 0)
+	}, running
+}
+
 // m1PausedRan advances the clock to now, running or paused, and returns
 // how long the animation has run.
 func m1PausedRan(st *m1PausedClock, now time.Time, running bool) time.Duration {
