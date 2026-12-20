@@ -581,6 +581,17 @@ export function inputBoxShows(screen: string): boolean {
     return h >= 0 && underInputBox(lines, h);
 }
 
+/**
+ * A dialog's keys stand where the agent's input box would be ("↑/↓ Navigate · enter Confirm" under agy's
+ * trust question), with no input box under or around them. As server-go's herdr.DialogShows.
+ */
+export function dialogShows(screen: string): boolean {
+    const lines = blankHcNotes(screen.split(/\r?\n/));
+    if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0) return true;
+    const h = hintRow(lines);
+    return h >= 0 && !underInputBox(lines, h) && !inputBoxBelow(lines, h);
+}
+
 const TRUST_OPTION = /^([❯›>]\s*)?((?:Yes|No)\b.*)$/u;
 
 /**

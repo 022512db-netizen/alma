@@ -238,3 +238,36 @@ func TestLaunchAgyWaitsForInputBox(t *testing.T) {
 		}
 	}
 }
+
+// Discord (HuanCheng Bai): agy in a folder new to it asks whether to trust
+// it. The message is held for the phone, not sent into herdr-core's "t30 is
+// blocked (permission)" at the end of the wait or typed into the question.
+func TestLaunchAgyHeldByTrustQuestion(t *testing.T) {
+	trust := agyStartScreen(t, "trust-folder.txt")
+	if !DialogShows(trust) || InputBoxShows(trust) {
+		t.Fatalf("DialogShows=%v InputBoxShows=%v", DialogShows(trust), InputBoxShows(trust))
+	}
+	for _, name := range []string{"startup-shell.txt", "startup-box.txt", "startup-ready.txt", "idle-list.txt"} {
+		if DialogShows(agyStartScreen(t, name)) {
+			t.Errorf("%s reads as a dialog", name)
+		}
+	}
+	f := &launchFake{reply: func(method string, p *jsonx.Object, n int) (any, *RPCError) {
+		switch method {
+		case "tab.create":
+			return tabMade("p7"), nil
+		case "pane.read":
+			return obj("read", obj("text", trust)), nil
+		}
+		return jsonx.NewObject(), nil
+	}}
+	reg, _ := launchSetup(t, f)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/launch", `{"id":"L7","workspace_id":"w1","agent":"agy","prompt":"hi"}`, 200),
+		`{"state":"done","pane_id":"p7","prompt_error":"`+AgentAsksFirst+`","typed":false}`)
+	f.mu.Lock()
+	reads := f.count["pane.read"]
+	f.mu.Unlock()
+	if reads != 2 || strings.Contains(f.log(), "agent.prompt") || strings.Contains(f.log(), "pane.send_text") {
+		t.Errorf("%d reads\n%s", reads, f.log())
+	}
+}

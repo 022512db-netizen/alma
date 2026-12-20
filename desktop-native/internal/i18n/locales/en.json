@@ -6835,6 +6835,7 @@
             "button": "New tab",
             "terminal": "Terminal",
             "failed": "Couldn't open a new tab: {{error}}",
+            "asksFirst": "{{name}} asks something before it starts. Answer it above, then send your message.",
             "agentFailed": "{{agent}} didn't start",
             "elsewhere": "In another workspace",
             "title": "New chat",

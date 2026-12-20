@@ -13,10 +13,14 @@
  * The steps are the phone's (AgentsModel.newAgentTabAndPrompt), each the
  * call POST /api/herdr/rpc makes. Mirrors server-go/internal/herdr/launch.go.
  */
-import { inputBoxShows } from '../../shared/lib/herdr/prompt';
+import { dialogShows, inputBoxShows } from '../../shared/lib/herdr/prompt';
 import { cleanThreadGroup, type HerdrThreadGroup } from './groups';
 import { applyPermissionMode, parsePermissionMode, supportsPermissionMode, writePiPermissionMode, type HerdrPermissionMode } from './permission-mode';
 import { firstPaneId, withSkipPermissions } from './task';
+
+/** The launch's prompt_error when the agent asks something before it takes a message (inputBox). */
+export const AGENT_ASKS_FIRST = 'Antigravity asks something before it starts. Answer it, then send your message.';
+
 export const LAUNCH_AGENTS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'];
 
 export interface LaunchCallError {
@@ -152,10 +156,13 @@ export class HerdrLaunches {
         }
         if (!promptError && req.prompt) {
             say('send');
-            if (req.agent === 'agy') await this.inputBox(pane);
-            const sent = await this.prompt(pane, target, req.prompt);
-            promptError = sent.failed;
-            typed = sent.typed;
+            if (req.agent === 'agy' && (await this.inputBox(pane))) {
+                promptError = AGENT_ASKS_FIRST;
+            } else {
+                const sent = await this.prompt(pane, target, req.prompt);
+                promptError = sent.failed;
+                typed = sent.typed;
+            }
         }
         return promptError ? { state: 'done', pane_id: pane, prompt_error: promptError, typed } : { state: 'done', pane_id: pane };
     }
@@ -199,16 +206,31 @@ export class HerdrLaunches {
      * herdr counts agy as started once the process runs, and agent.prompt's
      * wait for quiet output counts from the shell's start, so in a shell open
      * a while it doesn't wait at all (Discord: Cerk). No box by the end of
-     * the wait (a trust question): the message goes anyway.
+     * the wait: the message goes anyway.
+     *
+     * True when a dialog stands in the box's place on two reads in a row
+     * (agy's "Do you trust the contents of this project?" in a folder new to
+     * it): the message is held, since herdr-core refuses it while agy waits
+     * ("t30 is blocked (permission)") and typed in it would answer the
+     * question (Discord: HuanCheng Bai).
      */
-    private async inputBox(pane: string): Promise<void> {
+    private async inputBox(pane: string): Promise<boolean> {
         const deadline = this.deps.now() + (this.deps.boxWaitMs ?? 15_000);
+        let seen = 0;
         while (this.deps.now() < deadline) {
             const out = await this.deps.call('pane.read', { pane_id: pane, source: 'visible', format: 'text' });
             const text = (out.result as { read?: { text?: string } } | undefined)?.read?.text;
-            if (!out.error && typeof text === 'string' && inputBoxShows(text)) return;
+            if (!out.error && typeof text === 'string') {
+                if (inputBoxShows(text)) return false;
+                if (dialogShows(text)) {
+                    if (++seen >= 2) return true;
+                } else {
+                    seen = 0;
+                }
+            }
             await this.deps.sleep(150);
         }
+        return false;
     }
 
     /** The phone's promptStarted; typed: in the agent's box, Enter maybe not. */

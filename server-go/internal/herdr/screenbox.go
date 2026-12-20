@@ -87,6 +87,18 @@ func InputBoxShows(screen string) bool {
 	return h >= 0 && underInputBox(lines, h)
 }
 
+// DialogShows: a dialog's keys stand where the agent's input box would be
+// ("↑/↓ Navigate · enter Confirm" under agy's trust question), with no
+// input box under or around them.
+func DialogShows(screen string) bool {
+	lines := BlankHcNotes(crlf.Split(screen, -1))
+	if AgyApprovalRow(lines) >= 0 || OmpApprovalRow(lines) >= 0 {
+		return true
+	}
+	h := hintRow(lines)
+	return h >= 0 && !underInputBox(lines, h) && !inputBoxBelow(lines, h)
+}
+
 // agyApprovalKeys is the keys row of agy's approval panel for a subagent's
 // call.
 var agyApprovalKeys = regexp.MustCompile(`^ctrl\+k approve\b.*\balt\+j manage\b`)

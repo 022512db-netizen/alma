@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -302,6 +303,13 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 			mine := s.creating == cr
 			here := mine && a.cvRoute() == herdr.PaneRoute(cr.host, cr.id)
 			if err != nil {
+				// The agent asks first (agy's "Do you trust the contents of
+				// this project?"): the chat opens on its question with the
+				// message kept, and says so rather than herdr-core's
+				// "t30 is blocked (permission)" (Discord: HuanCheng Bai).
+				if errors.Is(err, herdr.ErrAgentAsks) {
+					err = errors.New(i18n.T("herdr.newTab.asksFirst", "{{name}} asks something before it starts. Answer it above, then send your message.", "name", herdr.ChatPane{Agent: string(cr.agent)}.AgentName()))
+				}
 				// If tab.create already succeeded for a lazy chat, open that
 				// pane with the unsent draft restored instead of risking a
 				// duplicate worktree on retry (e.g. an agent trust prompt).

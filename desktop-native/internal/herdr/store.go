@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -1148,7 +1149,9 @@ func (s *Store) StartPromptWithPermSteps(ctx context.Context, paneID string, age
 	}
 	if prompt != "" {
 		emit("send", "")
-		s.waitInputBox(ctx, paneID, agent)
+		if err := s.waitInputBox(ctx, paneID, agent); err != nil {
+			return paneID, err
+		}
 		if err := s.promptStarted(ctx, paneID, target, prompt); err != nil {
 			return paneID, err
 		}
@@ -1299,21 +1302,43 @@ var (
 // agent.prompt's wait for quiet output counts from the shell's start, so
 // in a shell open a while it doesn't wait at all. The message vanished
 // and had to be sent again by hand (Discord: Cerk).
-func (s *Store) waitInputBox(ctx context.Context, paneID string, agent AgentKind) {
+//
+// A question on its screen instead (agy's "Do you trust the contents of
+// this project?" in a folder new to it) holds the message: herdr-core
+// refuses it while agy waits ("t30 is blocked (permission)"), and typed in
+// it would answer the question. ErrAgentAsks says so, seen on two reads in
+// a row, so the chat opens on the question with the message kept unsent
+// (Discord: HuanCheng Bai).
+func (s *Store) waitInputBox(ctx context.Context, paneID string, agent AgentKind) error {
 	if agent != "agy" {
-		return
+		return nil
 	}
+	asked := 0
 	deadline := time.Now().Add(inputBoxWait)
 	for time.Now().Before(deadline) {
-		if screen, err := s.Screen(ctx, Pane{ID: paneID}, false); err == nil && InputBoxShows(screen) {
-			return
+		if screen, err := s.Screen(ctx, Pane{ID: paneID}, false); err == nil {
+			if InputBoxShows(screen) {
+				return nil
+			}
+			if ScreenDialog(screen) && ParsePrompt(PromptStripAnsi(screen)) != nil {
+				if asked++; asked >= 2 {
+					return ErrAgentAsks
+				}
+			} else {
+				asked = 0
+			}
 		}
 		sleepCtx(ctx, inputBoxPoll)
 		if ctx.Err() != nil {
-			return
+			return nil
 		}
 	}
+	return nil
 }
+
+// ErrAgentAsks: a just-started agent asks the person something before it
+// takes a message (waitInputBox).
+var ErrAgentAsks = errors.New("the agent asks something first")
 
 // promptStarted sends the first prompt to an agent just launched by
 // startAgentWait, waiting out brief startup delays before falling back to

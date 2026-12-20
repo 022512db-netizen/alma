@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { HerdrLaunches, launchRequest, type LaunchCallError, type LaunchDeps } from './launch';
+import { AGENT_ASKS_FIRST, HerdrLaunches, launchRequest, type LaunchCallError, type LaunchDeps } from './launch';
 
 type Reply = (method: string, params: Record<string, unknown>, n: number) => Promise<{ result?: unknown; error?: LaunchCallError }> | { result?: unknown; error?: LaunchCallError };
 
@@ -68,6 +68,26 @@ describe('herdr launch', () => {
         const g = fake(method => (method === 'tab.create' ? tab('p5') : { result: {} }));
         await g.launches.ask(req({ id: 'L11', workspace_id: 'w1', agent: 'claude', prompt: 'hi' }));
         expect(g.count['pane.read']).toBeUndefined();
+    });
+
+    // Discord (HuanCheng Bai): agy in a folder new to it asks whether to
+    // trust it; the message stays with the phone instead of going into
+    // herdr-core's "t30 is blocked (permission)" or the question.
+    it("holds agy's first message while it asks to trust the folder", async () => {
+        const trust = agyScreen('trust-folder.txt');
+        const f = fake(method => {
+            if (method === 'tab.create') return tab('p7');
+            if (method === 'pane.read') return { result: { read: { text: trust } } };
+            return { result: {} };
+        });
+        expect(await f.launches.ask(req({ id: 'L7', workspace_id: 'w1', agent: 'agy', prompt: 'hi' }))).toEqual({
+            state: 'done',
+            pane_id: 'p7',
+            prompt_error: AGENT_ASKS_FIRST,
+            typed: false,
+        });
+        expect(f.count['pane.read']).toBe(2);
+        expect(f.calls.some(c => c.startsWith('agent.prompt') || c.startsWith('pane.send_text'))).toBe(false);
     });
 
     it('runs the steps here, waiting out the shell and the warm-up', async () => {

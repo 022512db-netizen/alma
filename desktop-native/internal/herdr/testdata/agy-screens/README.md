@@ -39,3 +39,9 @@ left out, and rules wider than 80 columns are cut to 80.
   Close" under them. The transcript ends in the person's message, and hc
   calls the pane done; the lines under the choices read as choices too. The
   link's parameters past `utm_source` are left out.
+- `trust-folder`: agy 1.6.1 started in a folder new to it, in a 120-column
+  pane: "Accessing workspace:" over the folder (here a made-up path), "Do
+  you trust the contents of this project?", two choices without numbers and
+  "↑/↓ Navigate · enter Confirm"; the status line at the bottom, no input
+  box. herdr-core refused the first message with "t30 is blocked
+  (permission)" (Discord: HuanCheng Bai, 2026-12-21).

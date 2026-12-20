@@ -413,6 +413,7 @@ func parseBareAt(raw []string) (*PendingPrompt, int) {
 	for len(above) > 0 && above[len(above)-1] == "" {
 		above = above[:len(above)-1]
 	}
+	above = askingRowFirst(above)
 	// A search box over the list (pi's /model: "> " and what was typed)
 	// is no part of the question.
 	if n := len(above); n > 0 && reBareSearch.MatchString(above[n-1]) {
@@ -455,6 +456,30 @@ func parseBareAt(raw []string) (*PendingPrompt, int) {
 	}
 	p.Cancel = reEsc.MatchString(trimFrame(raw[h]))
 	return p, first
+}
+
+// askingRowFirst: agy's trust dialog opens with what it is about
+// ("Accessing workspace:" over the folder) and asks under it ("Do you trust
+// the contents of this project?"). The asking row is the question; the
+// label and its value, joined, head its detail (Discord: HuanCheng Bai).
+func askingRowFirst(above []string) []string {
+	if len(above) < 3 || !strings.HasSuffix(above[0], ":") {
+		return above
+	}
+	for i := 2; i < len(above); i++ {
+		if above[i-1] != "" || !strings.HasSuffix(above[i], "?") {
+			continue
+		}
+		lead := ""
+		for _, l := range above[:i] {
+			if l != "" {
+				lead = strings.TrimSpace(lead + " " + l)
+			}
+		}
+		out := []string{above[i], "", lead}
+		return append(out, above[i+1:]...)
+	}
+	return above
 }
 
 // sliderLevel reads a slider's setting: the stop marked ◉ among ●/◉/○,

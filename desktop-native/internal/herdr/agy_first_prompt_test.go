@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -116,5 +117,72 @@ func TestAgyFirstPromptGoesAfterTheWait(t *testing.T) {
 	defer mu.Unlock()
 	if !prompted {
 		t.Error("the message was never sent")
+	}
+}
+
+// agy in a folder new to it asks whether to trust it before its input box
+// shows. The first message waits for the answer, unsent, instead of going
+// at the end of the wait into herdr-core's "t30 is blocked (permission)"
+// (Discord: HuanCheng Bai).
+func TestAgyFirstPromptHeldByTrustQuestion(t *testing.T) {
+	trust := agyScreen(t, "trust-folder.txt")
+	var mu sync.Mutex
+	prompted := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Method string `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		res := map[string]any{}
+		switch body.Method {
+		case "pane.read":
+			res = map[string]any{"read": map[string]any{"text": trust}}
+		case "agent.prompt":
+			prompted = true
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"result": res})
+	}))
+	defer srv.Close()
+	oldPoll := inputBoxPoll
+	inputBoxPoll = time.Millisecond
+	defer func() { inputBoxPoll = oldPoll }()
+
+	s := NewStore(BackendFor(LocalHostID, srv.URL, ""))
+	start := time.Now()
+	id, err := s.StartPromptSteps(context.Background(), "p1", "agy", "hello", nil)
+	if !errors.Is(err, ErrAgentAsks) || id != "p1" {
+		t.Fatalf("StartPromptSteps = %q, %v; want p1, ErrAgentAsks", id, err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("took %v: it waited out the input box", d)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if prompted {
+		t.Error("agent.prompt sent into the trust question")
+	}
+}
+
+func TestAgyTrustQuestionParses(t *testing.T) {
+	s := agyScreen(t, "trust-folder.txt")
+	if !ScreenDialog(s) || InputBoxShows(s) {
+		t.Fatalf("ScreenDialog=%v InputBoxShows=%v", ScreenDialog(s), InputBoxShows(s))
+	}
+	p := ParsePrompt(PromptStripAnsi(s))
+	if p == nil || p.Question == nil {
+		t.Fatalf("no prompt: %+v", p)
+	}
+	if *p.Question != "Do you trust the contents of this project?" {
+		t.Errorf("question %q", *p.Question)
+	}
+	if len(p.Options) != 2 || p.Options[0].Label != "Yes, I trust this folder" || p.Options[1].Label != "No, exit" || !p.Options[0].Selected {
+		t.Errorf("options %+v", p.Options)
+	}
+	if p.Context == nil || p.Context.Title != "Accessing workspace: /Users/me/projects/demo" ||
+		len(p.Context.Detail) != 1 || p.Context.Detail[0] != "Antigravity CLI requires permission to read, edit, and execute files here." {
+		t.Errorf("context %+v", p.Context)
 	}
 }

@@ -6821,6 +6821,7 @@
             "button": "新标签页",
             "terminal": "终端",
             "failed": "无法打开新标签页：{{error}}",
+            "asksFirst": "{{name}} 开始前要先问你一个问题，先在上面回答，再发送消息",
             "agentFailed": "{{agent}} 没有启动",
             "elsewhere": "在其他工作区",
             "title": "新对话",
