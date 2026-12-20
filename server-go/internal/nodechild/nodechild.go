@@ -84,6 +84,8 @@ type Supervisor struct {
 
 	stopped  chan struct{} // closed once Run's ctx ends: no child starts again
 	stopOnce sync.Once
+
+	lastExit string // why the last child ended or failed to start ("" none)
 }
 
 // ErrStopped is WaitReady's answer once the supervisor is stopping.
@@ -183,6 +185,14 @@ func (s *Supervisor) Park(reason string) bool {
 		stop()
 	}
 	return true
+}
+
+// LastExit is why the last child ended or could not start ("" if none
+// has), for a caller whose wait for Node ran out (Discord: cgyy).
+func (s *Supervisor) LastExit() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastExit
 }
 
 // Parks counts the Parks so far.
@@ -360,6 +370,11 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		if errors.As(err, &ee) && ee.ExitCode() == RelaunchExitCode {
 			s.cfg.Logf("[alma-server] Node server exited to start the newest version")
 			return ErrRelaunch
+		}
+		if err != nil {
+			s.mu.Lock()
+			s.lastExit = err.Error()
+			s.mu.Unlock()
 		}
 		if time.Since(started) >= s.cfg.StableAfter {
 			backoff = s.cfg.MinBackoff

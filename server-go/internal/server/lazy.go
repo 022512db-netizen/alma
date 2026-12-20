@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -110,6 +112,31 @@ func (s *Server) need(reason string) {
 		s.tallyNeed(reason) // G206
 	}
 	s.Child.Demand(reason)
+}
+
+// nodeToolWakeWait bounds how long a Node-less turn's tool call waits for
+// a woken Node: a child that cannot start (or never answers its health
+// check) failed the call only when the stream gave up after 10 minutes,
+// with no word of why (Discord: cgyy).
+var nodeToolWakeWait = 2 * time.Minute
+
+// needNodeTool is the turn runner's NeedNode: Child.Need, bounded by
+// nodeToolWakeWait, its error saying what became of the child.
+func (s *Server) needNodeTool(ctx context.Context, reason string) error {
+	wctx, cancel := context.WithTimeout(ctx, nodeToolWakeWait)
+	defer cancel()
+	err := s.Child.Need(wctx, reason)
+	if err == nil || ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	why := "it did not start"
+	if last := s.Child.LastExit(); last != "" {
+		why = "it exited: " + last
+	} else if s.Child.Starts() > 0 {
+		why = "it started but did not answer its health check"
+	}
+	log.Printf("[GoLazy] %s: Node not ready in %s, %s", reason, nodeToolWakeWait, why)
+	return fmt.Errorf("this tool runs on Alma's Node server, which was not ready in %s (%s); restart Alma and try again", nodeToolWakeWait, why)
 }
 
 // needWait is waitReady for a caller that cannot go on without Node: it
