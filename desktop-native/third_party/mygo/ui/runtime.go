@@ -842,6 +842,14 @@ func (rt *engine) next() {
 // until it does, the refreshes between draw nothing (surfaceFrame). With
 // the display's rate unknown, as in browsers, frames come at each.
 func (rt *engine) pace(fps float32) {
+	// alma patch: while a scroll gesture goes on, the display refreshes at
+	// its own rate, as the scrolled view moves with each of its events: a
+	// slower pace something else asked for meanwhile (a 25 fps thinking
+	// orb, a caret's fade) held the display link, and so the scroll, at
+	// 30 frames a second on a 120 Hz display (Discord: tangcuyu).
+	if fps > 0 && !rt.latch.at.IsZero() && rt.now().Sub(rt.latch.at) < scrollLatchGap {
+		fps = 0
+	}
 	every, rate := 1, float32(0)
 	if hz := rt.host.refreshRate(); fps > 0 && hz > 0 {
 		// A display of 59.94 Hz draws 30 frames a second every 2.
