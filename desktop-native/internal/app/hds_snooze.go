@@ -76,7 +76,11 @@ func snoozeNextTick(until, now time.Time) time.Duration {
 func hdsUnitSnooze(u hdsUnit, nowMs int64) (*herdr.Pane, *herdr.PaneScheduledResume) {
 	var bestPane *herdr.Pane
 	var best *herdr.PaneScheduledResume
-	for _, cv := range u.rows() {
+	for i := -1; i < len(u.Kids); i++ {
+		cv := &u.Lead
+		if i >= 0 {
+			cv = &u.Kids[i]
+		}
 		sr := cv.Pane.ScheduledResume
 		if sr == nil || sr.SendAt <= nowMs {
 			continue
@@ -98,13 +102,18 @@ func hdsSplitSnoozed(list []herdr.Conversation, nowMs int64) (snoozed, rest []he
 		sendAt int64
 	}
 	var snz []item
-	for _, u := range hdsUnits(list) {
-		rows := u.rows()
-		if _, sr := hdsUnitSnooze(u, nowMs); sr != nil {
-			snz = append(snz, item{rows: rows, sendAt: sr.SendAt})
+	units := hdsUnits(list)
+	rest = make([]herdr.Conversation, 0, len(list))
+	for i := range units {
+		u := &units[i]
+		if _, sr := hdsUnitSnooze(*u, nowMs); sr != nil {
+			snz = append(snz, item{rows: u.rows(), sendAt: sr.SendAt})
 		} else {
-			rest = append(rest, rows...)
+			rest = u.appendRows(rest)
 		}
+	}
+	if len(rest) == 0 {
+		rest = nil
 	}
 	slices.SortStableFunc(snz, func(a, b item) int {
 		return cmp.Compare(a.sendAt, b.sendAt)

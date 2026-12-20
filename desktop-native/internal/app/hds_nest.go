@@ -106,6 +106,25 @@ func (u hdsUnit) rows() []herdr.Conversation {
 	return append([]herdr.Conversation{u.Lead}, u.Kids...)
 }
 
+// appendRows is append(dst, u.rows()...) without the unit's own slice.
+func (u *hdsUnit) appendRows(dst []herdr.Conversation) []herdr.Conversation {
+	return append(append(dst, u.Lead), u.Kids...)
+}
+
+// hdsUnitsRows is the units flat, in their order (what hdsUnits of it
+// gives back: the same units).
+func hdsUnitsRows(units []hdsUnit) []herdr.Conversation {
+	n := 0
+	for i := range units {
+		n += 1 + len(units[i].Kids)
+	}
+	out := make([]herdr.Conversation, 0, n)
+	for i := range units {
+		out = units[i].appendRows(out)
+	}
+	return out
+}
+
 // time is when the unit's newest agent last moved.
 func (u hdsUnit) time() int64 {
 	t := u.Lead.Time
@@ -122,14 +141,23 @@ func hdsIsLead(cv herdr.Conversation) bool { return cv.RowID() == cv.Tab.ID }
 // Under (followed up, a worker's coordinator's) while that tab's lead is
 // in rows, else its own.
 func hdsHomes(rows []herdr.Conversation) func(herdr.Conversation) string {
-	led := map[string]bool{}
-	under := map[string]string{}
-	for _, cv := range rows {
-		if hdsIsLead(cv) {
-			led[cv.Tab.ID] = true
-		}
+	var under map[string]string
+	for i := range rows {
+		cv := &rows[i]
 		if cv.Under != "" && cv.Under != cv.Tab.ID {
+			if under == nil {
+				under = map[string]string{}
+			}
 			under[cv.Tab.ID] = cv.Under
+		}
+	}
+	if under == nil { // nothing listed under another tab: each its own
+		return hdsOwnTab
+	}
+	led := make(map[string]bool, len(rows))
+	for i := range rows {
+		if hdsIsLead(rows[i]) {
+			led[rows[i].Tab.ID] = true
 		}
 	}
 	return func(cv herdr.Conversation) string {
@@ -145,43 +173,51 @@ func hdsHomes(rows []herdr.Conversation) func(herdr.Conversation) string {
 	}
 }
 
+func hdsOwnTab(cv herdr.Conversation) string { return cv.Tab.ID }
+
 // hdsUnits groups rows into units, in the order of their leads: a row goes
 // under the lead of the tab it is listed under (hdsHomes) when that lead is
 // in rows, and is a unit of its own where it stands otherwise.
 func hdsUnits(rows []herdr.Conversation) []hdsUnit {
+	if len(rows) == 0 {
+		return nil
+	}
 	home := hdsHomes(rows)
-	led := map[string]bool{}
-	for _, cv := range rows {
-		if hdsIsLead(cv) && home(cv) == cv.Tab.ID {
-			led[cv.Tab.ID] = true
+	homes := make([]string, len(rows))
+	led := make(map[string]bool, len(rows))
+	for i := range rows {
+		homes[i] = home(rows[i])
+		if hdsIsLead(rows[i]) && homes[i] == rows[i].Tab.ID {
+			led[rows[i].Tab.ID] = true
 		}
 	}
-	var units []hdsUnit
-	at := map[string]int{}
+	units := make([]hdsUnit, 0, len(rows))
+	at := make(map[string]int, len(rows))
 	placed := make([]bool, len(rows))
-	for i, cv := range rows {
-		h := home(cv)
+	for i := range rows {
+		cv := &rows[i]
+		h := homes[i]
 		switch {
-		case hdsIsLead(cv) && h == cv.Tab.ID:
+		case hdsIsLead(*cv) && h == cv.Tab.ID:
 			placed[i] = true
 			if _, ok := at[h]; ok {
 				continue // one lead a tab
 			}
 			at[h] = len(units)
-			units = append(units, hdsUnit{Lead: cv})
+			units = append(units, hdsUnit{Lead: *cv})
 		case !led[h]:
 			placed[i] = true
-			units = append(units, hdsUnit{Lead: cv})
+			units = append(units, hdsUnit{Lead: *cv})
 		}
 	}
-	for i, cv := range rows {
+	for i := range rows {
 		if placed[i] {
 			continue
 		}
-		if j, ok := at[home(cv)]; ok {
-			units[j].Kids = append(units[j].Kids, cv)
+		if j, ok := at[homes[i]]; ok {
+			units[j].Kids = append(units[j].Kids, rows[i])
 		} else {
-			units = append(units, hdsUnit{Lead: cv}) // never: a loop of Unders
+			units = append(units, hdsUnit{Lead: rows[i]}) // never: a loop of Unders
 		}
 	}
 	return units

@@ -298,10 +298,20 @@ func hdsGroupUnits(units []hdsUnit, groups map[string]herdr.ThreadGroup) []hdsLi
 // hdsByTimeGrouped is hdsByTime with group cohesion: every member of a group
 // lands together in the time bucket of the group's newest member.
 func hdsByTimeGrouped(settled []herdr.Conversation, groups map[string]herdr.ThreadGroup, now time.Time) [hdsTCount][]herdr.Conversation {
-	if len(groups) == 0 {
-		return hdsByTime(settled, now)
+	var out [hdsTCount][]herdr.Conversation
+	for sec, units := range hdsByTimeGroupedUnits(hdsUnits(settled), groups, now) {
+		if len(units) > 0 {
+			out[sec] = hdsUnitsRows(units)
+		}
 	}
-	units := hdsUnits(settled)
+	return out
+}
+
+// hdsByTimeGroupedUnits is hdsByTimeGrouped of units (sorted in place).
+func hdsByTimeGroupedUnits(units []hdsUnit, groups map[string]herdr.ThreadGroup, now time.Time) [hdsTCount][]hdsUnit {
+	if len(groups) == 0 {
+		return hdsByTimeUnits(units, now)
+	}
 	sort.SliceStable(units, func(i, j int) bool { return units[i].time() > units[j].time() })
 	groupTime := map[string]int64{}
 	for _, u := range units {
@@ -311,7 +321,7 @@ func hdsByTimeGrouped(settled []herdr.Conversation, groups map[string]herdr.Thre
 			}
 		}
 	}
-	var out [hdsTCount][]herdr.Conversation
+	var out [hdsTCount][]hdsUnit
 	for _, u := range units {
 		t := u.time()
 		if g, ok := groups[u.Lead.Tab.ID]; ok && g.ID != "" {
@@ -320,7 +330,7 @@ func hdsByTimeGrouped(settled []herdr.Conversation, groups map[string]herdr.Thre
 			}
 		}
 		sec := hdsTimeSection(t, now)
-		out[sec] = append(out[sec], u.rows()...)
+		out[sec] = append(out[sec], u)
 	}
 	return out
 }

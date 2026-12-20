@@ -66,9 +66,13 @@ type hdsLand struct {
 // hdsScrubFeed builds the grid over the settled chats when there are enough
 // of them and the computer says when they moved (hdsAttention).
 func (a *App) hdsScrubFeed(snap herdr.Snapshot, project *herdr.Workspace, settled []herdr.Conversation, now int64) {
+	a.hdsScrubFeedUnits(snap, project, hdsUnits(settled), now)
+}
+
+// hdsScrubFeedUnits is hdsScrubFeed of the settled chats' units.
+func (a *App) hdsScrubFeedUnits(snap herdr.Snapshot, project *herdr.Workspace, units []hdsUnit, now int64) {
 	sc := &a.hds.scrub
 	// One item a unit (hds_nest.go): the row it lands on is the lead's.
-	units := hdsUnits(settled)
 	if len(units) < hdsScrubMin || !hdsKnowsTimes(snap) {
 		return
 	}
@@ -77,7 +81,8 @@ func (a *App) hdsScrubFeed(snap herdr.Snapshot, project *herdr.Workspace, settle
 		sc.times = map[string]int64{}
 	}
 	clear(sc.times)
-	for i, u := range units {
+	for i := range units {
+		u := &units[i]
 		space := u.Lead.Tab.WorkspaceID
 		if w := snap.SpaceOf(space); w != nil {
 			space = w.ID

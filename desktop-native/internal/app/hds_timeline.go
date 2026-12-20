@@ -148,13 +148,52 @@ func hdsByTime(settled []herdr.Conversation, now time.Time) [hdsTCount][]herdr.C
 	var out [hdsTCount][]herdr.Conversation
 	// A unit at a time (hds_nest.go): a tab's further agents stay under
 	// its lead, the unit dated by its newest agent.
-	units := hdsUnits(settled)
-	sort.SliceStable(units, func(i, j int) bool { return units[i].time() > units[j].time() })
-	for _, u := range units {
-		sec := hdsTimeSection(u.time(), now)
-		out[sec] = append(out[sec], u.rows()...)
+	for sec, units := range hdsByTimeUnits(hdsUnits(settled), now) {
+		if len(units) > 0 {
+			out[sec] = hdsUnitsRows(units)
+		}
 	}
 	return out
+}
+
+// hdsByTimeUnits is hdsByTime of units: sorted newest first (in place),
+// each section a run of them.
+func hdsByTimeUnits(units []hdsUnit, now time.Time) [hdsTCount][]hdsUnit {
+	var out [hdsTCount][]hdsUnit
+	times := make([]int64, len(units))
+	for i := range units {
+		times[i] = units[i].time()
+	}
+	sort.Stable(hdsUnitsByTime{units, times})
+	// Newest first, the sections follow one another; a section met again
+	// (never, as they go by time) is added to.
+	start := 0
+	for i := 1; i <= len(units); i++ {
+		sec := hdsTimeSection(times[start], now)
+		if i < len(units) && hdsTimeSection(times[i], now) == sec {
+			continue
+		}
+		if out[sec] == nil {
+			out[sec] = units[start:i:i]
+		} else {
+			out[sec] = append(out[sec], units[start:i]...)
+		}
+		start = i
+	}
+	return out
+}
+
+// hdsUnitsByTime sorts units newest first, by times (each unit's own).
+type hdsUnitsByTime struct {
+	units []hdsUnit
+	times []int64
+}
+
+func (s hdsUnitsByTime) Len() int           { return len(s.units) }
+func (s hdsUnitsByTime) Less(i, j int) bool { return s.times[i] > s.times[j] }
+func (s hdsUnitsByTime) Swap(i, j int) {
+	s.units[i], s.units[j] = s.units[j], s.units[i]
+	s.times[i], s.times[j] = s.times[j], s.times[i]
 }
 
 // ---- the scrubber's grid ----

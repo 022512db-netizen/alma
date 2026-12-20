@@ -2257,26 +2257,45 @@ func hdsAccWidthGroups(c *ui.Context, now int64, groups ...[]herdr.Conversation)
 	w := float32(0)
 	fs := hdsSubFs()
 	for _, rows := range groups {
-		for _, cv := range rows {
-			switch hdsRowStatus(cv) {
-			case herdr.StatusBlocked:
-			case herdr.StatusWorking, herdr.StatusDone:
-				w = max(w, 12)
-			default:
-				tw := float32(0)
-				if cv.Time != 0 {
-					tw = hdsMeasureShortTime(c, hdsShortTime(cv.Time, now), fs)
-					// Tabular digits run a little wider than the measured ones.
-					tw++
-				}
-				if cv.Pane.Sleeping {
-					tw += hdsLeafW
-				}
-				w = max(w, tw)
-			}
+		for i := range rows {
+			w = max(w, hdsAccW(c, &rows[i], now, fs))
 		}
 	}
 	return float32(int(w + .999))
+}
+
+// hdsAccWidthUnits is hdsAccWidth over the units' rows.
+func hdsAccWidthUnits(c *ui.Context, units []hdsUnit, now int64) float32 {
+	w := float32(0)
+	fs := hdsSubFs()
+	for i := range units {
+		u := &units[i]
+		w = max(w, hdsAccW(c, &u.Lead, now, fs))
+		for k := range u.Kids {
+			w = max(w, hdsAccW(c, &u.Kids[k], now, fs))
+		}
+	}
+	return float32(int(w + .999))
+}
+
+// hdsAccW is what one row shows in the trailing column.
+func hdsAccW(c *ui.Context, cv *herdr.Conversation, now int64, fs float32) float32 {
+	switch hdsRowStatus(*cv) {
+	case herdr.StatusBlocked:
+		return 0
+	case herdr.StatusWorking, herdr.StatusDone:
+		return 12
+	}
+	tw := float32(0)
+	if cv.Time != 0 {
+		tw = hdsMeasureShortTime(c, hdsShortTime(cv.Time, now), fs)
+		// Tabular digits run a little wider than the measured ones.
+		tw++
+	}
+	if cv.Pane.Sleeping {
+		tw += hdsLeafW
+	}
+	return tw
 }
 
 // hdsAccWidth is the trailing column's width for rows: the widest of what
