@@ -156,7 +156,7 @@ func CoreAgentOf(t *jsonx.Object) string {
 		if n := agentNamed(app); n != "" {
 			return n
 		}
-		if n := agentNamed(appWord.Split(app, 2)[0]); n != "" {
+		if n := agentNamed(firstAppWord(app)); n != "" {
 			return n
 		}
 	}
@@ -184,7 +184,7 @@ func CoreAgentOf(t *jsonx.Object) string {
 		} else if ccrScript.MatchString(arg) {
 			base = "ccr"
 		} else {
-			base = strings.ToLower(scriptExt.ReplaceAllString(lastSegment(arg), ""))
+			base = strings.ToLower(trimScriptExt(lastSegment(arg)))
 		}
 		if named := agentNamed(base); named != "" {
 			return named
@@ -207,6 +207,30 @@ func CoreAgentOf(t *jsonx.Object) string {
 		}
 	}
 	return ""
+}
+
+// trimScriptExt is scriptExt.ReplaceAllString(s, ""), without the regexp
+// (it ran for every argv word of every terminal, every read).
+func trimScriptExt(s string) string {
+	i := strings.LastIndexByte(s, '.')
+	if i < 0 {
+		return s
+	}
+	switch ext := s[i+1:]; {
+	case strings.EqualFold(ext, "js"), strings.EqualFold(ext, "mjs"),
+		strings.EqualFold(ext, "cjs"), strings.EqualFold(ext, "exe"):
+		return s[:i]
+	}
+	return s
+}
+
+// firstAppWord is appWord.Split(app, 2)[0]: app up to its first -, _ or
+// space.
+func firstAppWord(app string) string {
+	if i := strings.IndexAny(app, "-_ "); i >= 0 {
+		return app[:i]
+	}
+	return app
 }
 
 // val is o?.[k].

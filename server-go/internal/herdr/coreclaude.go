@@ -418,15 +418,21 @@ func isLiveTerminal(t *jsonx.Object) bool {
 	return !has || v == "live"
 }
 
+// machineRe is core-machine.ts's machine pattern; MachineOf follows it
+// without the regexp.
 var machineRe = regexp.MustCompile(`^([^/]+)/(.+)$`)
 
 // MachineOf is core-machine.ts machineOf: the other machine an address is
 // on, "" for this one.
 func MachineOf(address string) string {
-	if m := machineRe.FindStringSubmatch(address); m != nil {
-		return m[1]
+	// machineRe, ^([^/]+)/(.+)$, without the regexp (it ran for every
+	// terminal, several times a read): the part before the first slash
+	// when there is one, and after it something with no newline.
+	i := strings.IndexByte(address, '/')
+	if i <= 0 || i == len(address)-1 || strings.IndexByte(address[i+1:], '\n') >= 0 {
+		return ""
 	}
-	return ""
+	return address[:i]
 }
 
 func labelOf(t *jsonx.Object, k string) (string, bool) {
