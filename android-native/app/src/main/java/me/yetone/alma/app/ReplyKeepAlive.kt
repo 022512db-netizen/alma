@@ -13,8 +13,9 @@
 // or what it waits on you for, and on Android 16 it asks to be a Live
 // Update, a chip in the status bar (LiveUpdate; Discord: fan). While it
 // replies, Stop on it stops that reply, as the composer's Stop does; once
-// no turn is under way it goes at once (a "reply finished" push ends the
-// turn too when the socket is frozen in the background).
+// no turn is under way it says Done for a moment, then goes (a "reply
+// finished" push ends the turn too when the socket is frozen in the
+// background).
 
 package me.yetone.alma.app
 
@@ -43,7 +44,7 @@ import me.yetone.alma.support.L10n
 import me.yetone.alma.support.Log
 
 /** What the reply notification says: the conversation that matters, and what it waits on you for. */
-internal data class ReplyLive(val threadId: String?, val title: String, val waiting: Waiting?, val mac: String?) {
+internal data class ReplyLive(val threadId: String?, val title: String, val waiting: Waiting?, val mac: String?, val done: Boolean = false) {
     enum class Waiting { Approval, Question }
 
     companion object {
@@ -108,12 +109,16 @@ class ReplyKeepAlive : Service() {
         private const val MAX_MS = 30L * 60 * 1000
         /** How often a turn that still looks under way is checked with the server. */
         private const val RECHECK_MS = 45_000L
+        /** How long the chip says Done once the reply is written (Discord: fan). */
+        private const val DONE_MS = 3_500L
 
         private var running = false
         private var watching = false
         /** A turn is under way; started once the app is in front if not yet. */
         private var wanted = false
         private var current: ReplyLive? = null
+        private val main = Handler(Looper.getMainLooper())
+        private var finishing: Runnable? = null
 
         /** Follows `generatingIds`: on while any conversation is generating. */
         fun watch(app: AppModel, context: Context) {
@@ -124,9 +129,20 @@ class ReplyKeepAlive : Service() {
                 // ALMA_DEV_KEEPALIVE=1 holds it on, to test without a real turn.
                 val pinned = me.yetone.alma.support.DevFlags.env("ALMA_DEV_KEEPALIVE") == "1"
                 snapshotFlow { ReplyLive.of(app, pinned) }.distinctUntilChanged().collect { s ->
+                    val was = current
                     current = s
                     wanted = s != null
-                    if (s == null) stop(c)
+                    finishing?.let { main.removeCallbacks(it) }
+                    finishing = null
+                    if (s == null) {
+                        // A reply that just finished says so on the chip a
+                        // moment before it goes; a turn stopped while it
+                        // waited on you simply goes.
+                        if (running && was?.threadId != null && was.waiting == null) {
+                            runCatching { NotificationManagerCompat.from(c).notify(NOTIFICATION_ID, notification(c, was.copy(done = true))) }
+                            finishing = Runnable { finishing = null; if (current == null) stop(c) }.also { main.postDelayed(it, DONE_MS) }
+                        } else stop(c)
+                    }
                     else if (running) runCatching { NotificationManagerCompat.from(c).notify(NOTIFICATION_ID, notification(c, s)) }
                     else start(c)
                 }
@@ -174,7 +190,7 @@ class ReplyKeepAlive : Service() {
             val tap = Intent(c, AlmaActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .let { i -> s.threadId?.let { PushInfo(it, "reply", s.mac).into(i.setAction(PushInfo.ACTION_OPEN)) } ?: i }
-            val text = when (s.waiting) {
+            val text = if (s.done) L10n.tr("Done") else when (s.waiting) {
                 ReplyLive.Waiting.Approval -> L10n.tr("Waiting for approval")
                 ReplyLive.Waiting.Question -> L10n.tr("Needs your input")
                 null -> L10n.tr("Replying…")
@@ -189,16 +205,21 @@ class ReplyKeepAlive : Service() {
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setShowWhen(false)
-                .apply { if (s.waiting != null) setColor(0xFFFF9500.toInt()) else setProgress(0, 0, true) }
+                .apply { if (s.waiting != null) setColor(0xFFFF9500.toInt()) else if (!s.done) setProgress(0, 0, true) }
                 .setContentIntent(PendingIntent.getActivity(c, NOTIFICATION_ID, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 .apply {
                     val id = s.threadId
-                    if (id != null && s.waiting == null) {
+                    if (id != null && s.waiting == null && !s.done) {
                         val stop = Intent(c, ReplyKeepAlive::class.java).setAction(ACTION_STOP_REPLY).putExtra(EXTRA_THREAD, id)
                         addAction(0, L10n.tr("Stop"), PendingIntent.getService(c, NOTIFICATION_ID + 1, stop, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                     }
                 }
-            return LiveUpdate.request(b, L10n.tr(if (s.waiting != null) "Needs you" else "Replying")).build()
+            val chip = when {
+                s.done -> "Done"
+                s.waiting != null -> "Needs you"
+                else -> "Replying"
+            }
+            return LiveUpdate.request(b, L10n.tr(chip)).build()
         }
 
         private fun stop(c: Context) {

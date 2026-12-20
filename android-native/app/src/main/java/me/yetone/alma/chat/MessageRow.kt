@@ -1521,7 +1521,11 @@ private fun PersonalBody(
             // Not a widget: fading one in draws its WebView into an
             // offscreen layer, which crashes the app on Vulkan (see ChatView).
             val appear = remember { Animatable(if (streaming && g !is Group.Widget) 0f else 1f) }
-            LaunchedEffect(Unit) { appear.animateTo(1f, Motion.snappy()) }
+            LaunchedEffect(Unit) {
+                // A bubble she has just sent lands with a soft tap (Discord: fan).
+                if (appear.value < 1f) Haptics.impact(Haptics.Impact.Soft)
+                appear.animateTo(1f, Motion.snappy())
+            }
             Box(
                 (if (g.id == answer) Modifier.answerAnchor(message.id) else Modifier).graphicsLayer {
                     val k = 0.94f + 0.06f * appear.value
@@ -1630,8 +1634,10 @@ private fun GroupView(
             // below the text opens it instead.
             val raw = if (message.metadata.raw["personal"]?.get("type")?.string == null) group.p.text else PersonalNoticeText.stripRunLink(group.p.text)
             val text = MessageText.stripToolPlaceholderLines(raw)
+            val live = streaming && group.p.state == "streaming"
+            val paced = rememberPacedText("${message.id}/${group.id}", text, live, reply = message.id)
             androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
-                Box(Modifier.notesTextPress(text)) { MarkdownText(text, streaming && group.p.state == "streaming") }
+                Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
             }
         }
         is Group.Reasoning -> {
@@ -1666,7 +1672,9 @@ private fun GroupView(
         is Group.Widget -> WidgetView(group.p, group.html)
         is Group.Completion -> androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
             val text = group.p.completionResult ?: ""
-            Box(Modifier.notesTextPress(text)) { MarkdownText(text, streaming && group.p.state == "input-streaming") }
+            val live = streaming && group.p.state == "input-streaming"
+            val paced = rememberPacedText("${message.id}/${group.id}", text, live)
+            Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
         }
         is Group.Question -> QuestionCard(group.p.withThread(message.threadId))
         is Group.Image -> RemoteImage(group.p.url ?: "")
