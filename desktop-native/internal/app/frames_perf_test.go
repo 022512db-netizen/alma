@@ -3,6 +3,8 @@ package app
 import (
 	"fmt"
 	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +17,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
 // TestInteractionFrames times the frames of what people do in a window,
@@ -184,6 +188,119 @@ func TestInteractionFrames(t *testing.T) {
 					}
 					tt.Invalidate()
 					tt.Advance(500 * time.Millisecond)
+				}
+			})
+		}},
+		{"longswitch", func(t *testing.T, measure func(*ui.Tester, func())) {
+			// Switching among 4 chats of 3,000 messages, each held as the
+			// windowed tail a fetch brings (the last 300), every answer
+			// with a 40-line code block and a 12-row table; a chat every
+			// 600 ms, the fetch's answer landing at once the first time.
+			a, snaps := frLongApp(4, ltTail/2, 3000)
+			tlOpen(a, snaps, "t0")
+			tt := newTester(a)
+			measure(tt, func() {
+				for s := 1; s <= 16; s++ {
+					tlOpen(a, snaps, fmt.Sprintf("t%d", s%4))
+					tt.Invalidate()
+					tt.Advance(600 * time.Millisecond)
+				}
+			})
+		}},
+		{"sidebar", func(t *testing.T, measure func(*ui.Tester, func())) {
+			// A touchpad scrolling a sidebar of 3,000 chats in 120
+			// projects, one move a refresh, down it and back up.
+			a, snaps := tlApp(3000, 1)
+			tlOpen(a, snaps, "t0")
+			tt := newTester(a)
+			measure(tt, func() {
+				for i := 0; i < 1200; i++ {
+					dy := float32(-40)
+					if (i/300)%2 == 1 {
+						dy = 40
+					}
+					tt.Scroll(120, 450, 0, dy)
+					tt.Advance(frame)
+				}
+			})
+		}},
+		{"palette", func(t *testing.T, measure func(*ui.Tester, func())) {
+			// The command palette (Cmd+K) opening over a 120-message chat
+			// with 42 chats, a query typed into it a key every 60 ms, and
+			// Escape closing it.
+			a, snaps := tlApp(42, 1)
+			tlOpen(a, snaps, "t0")
+			tt := newTester(a)
+			tt.Key(ui.Cmd, ui.KeyK)
+			tt.Advance(400 * time.Millisecond)
+			if !a.pal.open {
+				t.Fatalf("Cmd+K opened no palette: %q", tt.Texts())
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Advance(400 * time.Millisecond)
+			measure(tt, func() {
+				for i := 0; i < 8; i++ {
+					tt.Key(ui.Cmd, ui.KeyK)
+					tt.Advance(400 * time.Millisecond)
+					for _, r := range "chat 1" {
+						tt.Type(string(r))
+						tt.Advance(60 * time.Millisecond)
+					}
+					tt.Advance(400 * time.Millisecond)
+					tt.Key(0, ui.KeyEscape)
+					tt.Advance(400 * time.Millisecond)
+				}
+			})
+		}},
+		{"settings", func(t *testing.T, measure func(*ui.Tester, func())) {
+			// The Settings window opening, then going through its pages,
+			// a page every 400 ms; the server answers {} to everything.
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{}`)) }))
+			defer srv.Close()
+			a := New()
+			a.client = api.NewClient(srv.URL)
+			a.settingsTree = map[string]any{"general": map[string]any{"theme": "light"}}
+			open := func() *ui.Tester {
+				a.showSettings("general", "")
+				st := ui.NewTester(a.SettingsView, 980, 740)
+				st.SetRefreshRate(hz)
+				st.SetRendering(false)
+				st.SetPaced(os.Getenv("FR_UNPACED") == "")
+				return st
+			}
+			tt := open()
+			tt.Advance(time.Second)
+			tabs := []string{"general", "chat", "ui", "whisper", "workspace", "network", "data", "about"}
+			measure(tt, func() {
+				for i := 0; i < 4; i++ {
+					st := open() // a window opened anew: its first frames
+					st.Advance(400 * time.Millisecond)
+					for _, tab := range tabs {
+						a.sw.tab = tab
+						st.Invalidate()
+						st.Advance(400 * time.Millisecond)
+					}
+					tt.Advance(time.Duration(len(tabs)+1) * 400 * time.Millisecond)
+				}
+			})
+		}},
+		{"resize", func(t *testing.T, measure func(*ui.Tester, func())) {
+			// The window's edge dragged from 1440 to 900 wide and back over
+			// a 120-message chat, a step each refresh.
+			a := New()
+			a.BenchLoad(60)
+			a.BenchEndStream()
+			tt := newTester(a)
+			measure(tt, func() {
+				for r := 0; r < 4; r++ {
+					for i := 0; i <= 120; i++ {
+						w := 1440 - 540*i/120
+						if r%2 == 1 {
+							w = 900 + 540*i/120
+						}
+						tt.SetSize(w, 900-100*i/120*(1-r%2)-100*(120-i)/120*(r%2))
+						tt.Advance(frame)
+					}
 				}
 			})
 		}},
@@ -357,4 +474,35 @@ func BenchmarkStreamFrameCPU(b *testing.B) {
 		tt.Invalidate()
 		tt.Advance(time.Second / 120)
 	}
+}
+
+// frLongApp is tlApp with chats of total messages, each held as the
+// windowed tail of turns turns a fetch brings, every answer ending in a
+// 40-line code block and a 12-row table.
+func frLongApp(nThreads, turns, total int) (*App, map[string]*api.ThreadWithMessages) {
+	a, snaps := tlApp(nThreads, turns)
+	var code strings.Builder
+	code.WriteString("```go\n")
+	for k := 0; k < 40; k++ {
+		fmt.Fprintf(&code, "\tif err := step%d(ctx, cfg.Items[%d]); err != nil { return fmt.Errorf(\"step %d: %%w\", err) }\n", k, k, k)
+	}
+	code.WriteString("```\n")
+	var table strings.Builder
+	table.WriteString("| Name | Kind | Size | Owner | Updated |\n|---|---|---|---|---|\n")
+	for k := 0; k < 12; k++ {
+		fmt.Fprintf(&table, "| item-%d | file | %d KB | team-%d | 2026-12-%02d |\n", k, 10*k+3, k%4, 1+k%28)
+	}
+	for _, s := range snaps {
+		for i := range s.Messages {
+			m := &s.Messages[i].Message
+			if m.Role != "assistant" {
+				continue
+			}
+			last := &m.Parts[len(m.Parts)-1]
+			last.Text += "\n" + code.String() + "\n" + table.String()
+		}
+		off := total - len(s.Messages)
+		s.MessagesOffset = &off
+	}
+	return a, snaps
 }
