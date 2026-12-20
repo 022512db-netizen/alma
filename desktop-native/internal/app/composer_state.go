@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -380,10 +381,20 @@ func (a *App) cmpSupportsFast(m *api.CmpModel) bool {
 
 // cmpLoadLists fetches MCP servers, skills and prompts, at most every 5s
 // (the SWR dedupingInterval) while a picker that reads them is open.
-func (a *App) cmpLoadLists() {
+func (a *App) cmpLoadLists() { a.cmpLoadListsWithin(5 * time.Second) }
+
+// cmpListsIdle is how old the lists may grow while no picker that reads
+// them is open: the composer only marks the skills named in its text with
+// them. Fetched on every build past 5s, the four lists cost an idle window
+// a round of requests and a rebuild every few seconds.
+const cmpListsIdle = time.Minute
+
+// cmpLoadListsWithin fetches the lists when they are older than fresh (or
+// were read for another project), redrawing only if they changed.
+func (a *App) cmpLoadListsWithin(fresh time.Duration) {
 	s := &a.cmp
 	ws := a.cmpSkillsWorkspacePath()
-	if s.listsLoading || a.client == nil || (ws == s.listsWs && time.Since(s.listsAt) < 5*time.Second) {
+	if s.listsLoading || a.client == nil || (ws == s.listsWs && time.Since(s.listsAt) < fresh) {
 		return
 	}
 	s.listsLoading = true
@@ -397,21 +408,27 @@ func (a *App) cmpLoadLists() {
 		sk, errS := cl.SzSkillsIn(a.ctx, ws)
 		pr, errP := cl.Prompts(a.ctx)
 		mt, errT := cl.CmpMCPTools(a.ctx)
-		a.update(func() {
+		a.updateIf(func() bool {
+			first := s.listsAt.IsZero()
 			s.listsLoading = false
+			changed := first
+			if errM == nil && !reflect.DeepEqual(s.mcpServers, ms) {
+				s.mcpServers, changed = ms, true
+			}
+			if errS == nil && !reflect.DeepEqual(s.skillList, sk) {
+				s.skillList, changed = sk, true
+			}
+			if errP == nil && !reflect.DeepEqual(s.prompts, pr) {
+				s.prompts, changed = pr, true
+			}
+			if errT == nil && !reflect.DeepEqual(s.mcpTools, mt) {
+				s.mcpTools, changed = mt, true
+			}
+			// listsAt also tells the slash menu to filter again
+			// (composer_slash.go), at the next build, which only a
+			// change asks for.
 			s.listsAt = time.Now()
-			if errM == nil {
-				s.mcpServers = ms
-			}
-			if errS == nil {
-				s.skillList = sk
-			}
-			if errP == nil {
-				s.prompts = pr
-			}
-			if errT == nil {
-				s.mcpTools = mt
-			}
+			return changed
 		})
 	}()
 }

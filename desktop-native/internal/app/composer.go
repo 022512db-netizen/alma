@@ -28,7 +28,11 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	}
 	a.cmpInit()
 	a.cmpLoadModels()
-	a.cmpLoadLists()
+	if sl := a.cmp.slash; sl != nil && sl.match && !sl.dismissed {
+		a.cmpLoadLists() // the slash menu lists the skills and prompts
+	} else {
+		a.cmpLoadListsWithin(cmpListsIdle)
+	}
 	key := a.current
 	a.cmpEnter(key)
 	text := a.n1NewChatDraftLoad(key, a.draft[key])

@@ -79,6 +79,7 @@ type threadState struct {
 type App struct {
 	win        *mygo.Window
 	post       func(func()) // tests: where update sends work when there is no window
+	postQuiet  func(func()) // tests: where updateIf sends it, not redrawing
 	qh         quitHold     // ux14_quithold.go
 	client     *api.Client
 	socket     *api.Socket
@@ -360,6 +361,27 @@ func (a *App) update(fn func()) {
 	default:
 		fn()
 		a.ux22AwakeSync()
+	}
+}
+
+// updateIf runs fn on the UI thread, then redraws as update does only if
+// fn reports a change: for a poll whose answer is mostly the same.
+func (a *App) updateIf(fn func() bool) {
+	switch {
+	case a.win != nil:
+		a.win.Post(func() {
+			if fn() {
+				a.update(func() {})
+			}
+		})
+	case a.postQuiet != nil:
+		a.postQuiet(func() {
+			if fn() {
+				a.update(func() {})
+			}
+		})
+	default:
+		a.update(func() { fn() })
 	}
 }
 
