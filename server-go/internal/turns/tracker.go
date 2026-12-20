@@ -30,7 +30,16 @@ type partSnap struct {
 	textLen   int
 	state     string
 	inputLens map[string]int
-	outputID  uint64
+	// inputStrs are the strings inputLens counted (string keys only), so a
+	// grown input is counted over its new tail.
+	inputStrs map[string]string
+	// inputID is the input's valueIdentity (0 = none read): while it
+	// stands, no key of the input changed, and the walk that serializes
+	// and hashes each non-string value is skipped. input keeps the
+	// identity's strings alive, as output does for outputID.
+	inputID  uint64
+	input    any
+	outputID uint64
 	// output keeps the snapshot's output alive while its outputID stands:
 	// the ID holds string addresses, which must not be reused meanwhile.
 	output             any
@@ -220,15 +229,49 @@ func inputObject(v any) *jsjson.Object {
 	return o
 }
 
-func captureInputLens(input any) map[string]int {
+// captureInputLens is each input key's inputFingerprint, and the strings
+// counted; a string that grew from prevStrs' is counted over its tail.
+func captureInputLens(input any, prevLens map[string]int, prevStrs map[string]string) (map[string]int, map[string]string) {
 	lens := map[string]int{}
+	var strs map[string]string
 	if o := inputObject(input); o != nil {
 		for _, k := range o.Keys() {
 			v, _ := o.Get(k)
-			lens[k] = inputFingerprint(v)
+			str, ok := v.(string)
+			if !ok {
+				lens[k] = inputFingerprint(v)
+				continue
+			}
+			if strs == nil {
+				strs = map[string]string{}
+			}
+			strs[k] = str
+			lens[k], _ = grownInput(prevLens, prevStrs, k, str)
 		}
 	}
-	return lens
+	return lens, strs
+}
+
+// grownInput is utf16Len(s) and s.slice(lens[k]) for input key k, walking
+// only what s added to the string counted last time.
+func grownInput(lens map[string]int, strs map[string]string, k, s string) (int, string) {
+	if prev, ok := strs[k]; ok {
+		return grownUTF16(prev, lens[k], s)
+	}
+	return utf16Len(s), utf16From(s, lens[k])
+}
+
+// inputIdentity is valueIdentity of a tool input object (0: none, or one
+// it cannot read).
+func inputIdentity(input any) uint64 {
+	if inputObject(input) == nil {
+		return 0
+	}
+	h, ok := valueIdentity(input, fnvOffset)
+	if !ok {
+		return 0
+	}
+	return h | 1
 }
 
 func partACPFlags(p *ai.UIMessagePart) (parentToolCallID string, asyncAgentLaunched bool) {
@@ -242,7 +285,9 @@ func partACPFlags(p *ai.UIMessagePart) (parentToolCallID string, asyncAgentLaunc
 
 func (t *tracker) snap(p *ai.UIMessagePart) partSnap {
 	parent, asyncLaunched := partACPFlags(p)
-	return partSnap{typ: p.Type, text: p.Text, textLen: utf16Len(p.Text), state: p.State, inputLens: captureInputLens(p.Input),
+	lens, strs := captureInputLens(p.Input, nil, nil)
+	return partSnap{typ: p.Type, text: p.Text, textLen: utf16Len(p.Text), state: p.State, inputLens: lens, inputStrs: strs,
+		inputID: inputIdentity(p.Input), input: p.Input,
 		outputID: t.outputID(p.Output), output: p.Output, toolCallID: p.ToolCallID,
 		parentToolCallID: parent, asyncAgentLaunched: asyncLaunched}
 }
@@ -349,16 +394,16 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 		}
 		if strings.HasPrefix(c.Type, "tool-") && p.typ == c.Type {
 			changedNonString := false
-			if in := inputObject(c.Input); in != nil {
+			// The same input as last time: nothing in it grew or changed.
+			if in := inputObject(c.Input); in != nil && (p.inputID == 0 || p.inputID != inputIdentity(c.Input)) {
 				for _, k := range in.Keys() {
 					v, _ := in.Get(k)
 					if s, ok := v.(string); ok {
-						prevLen := p.inputLens[k]
-						if utf16Len(s) > prevLen {
+						if n, tail := grownInput(p.inputLens, p.inputStrs, k, s); n > p.inputLens[k] {
 							o := base("tool_input_append")
 							o.Set("partIndex", i)
 							o.Set("inputKey", k)
-							o.Set("text", utf16From(s, prevLen))
+							o.Set("text", tail)
 							emit(o)
 						}
 						continue
@@ -491,7 +536,11 @@ func (t *tracker) update(parts []ai.UIMessagePart) {
 		s.typ, s.text, s.state, s.toolCallID = c.Type, c.Text, c.State, c.ToolCallID
 		s.outputID = t.outputID(c.Output)
 		s.output = c.Output
-		s.inputLens = captureInputLens(c.Input)
+		if id := inputIdentity(c.Input); id == 0 || id != s.inputID {
+			s.inputLens, s.inputStrs = captureInputLens(c.Input, s.inputLens, s.inputStrs)
+			s.inputID = id
+		}
+		s.input = c.Input
 		s.parentToolCallID, s.asyncAgentLaunched = parent, asyncLaunched
 	}
 	for i := len(t.parts); i < n; i++ {
