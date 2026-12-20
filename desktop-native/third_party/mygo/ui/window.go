@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/internal/animtrace"
 	"log"
 	"slices"
 	"sync"
@@ -937,7 +938,7 @@ func (h *windowHost) vibrancy() bool {
 	return ok && s.ShowsMaterial()
 }
 
-func (h *windowHost) invalidate() { traceAsk("invalidate"); h.conn.Invalidate() }
+func (h *windowHost) invalidate() { animtrace.Ask("invalidate"); h.conn.Invalidate() }
 
 func (h *windowHost) openURL(u string, done func(error)) {
 	if h.conn.OpenURL != nil {

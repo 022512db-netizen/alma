@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/internal/animtrace"
 	"math"
 	"runtime"
 	"slices"
@@ -144,7 +145,7 @@ func (p *Painter) Accelerated() bool {
 // Call it in every frame while the drawing moves; an element out of view
 // is not painted, so it asks for none.
 func (p *Painter) AnimationFrame() {
-	traceAsk("paint-frame")
+	animtrace.Ask("paint-frame")
 	p.rt.repainting, p.rt.repaintFull = true, true
 	p.asks()
 }
@@ -160,7 +161,7 @@ func (p *Painter) AnimationFrame() {
 // fastest anything in it asks for: at the display's while another drawing
 // asks for AnimationFrame or the view animates.
 func (p *Painter) AnimationFrameRate(fps float32) {
-	traceAskRate("paint-rate", fps)
+	animtrace.AskRate("paint-rate", fps)
 	p.rt.repainting = true
 	p.rt.repaintRate = max(p.rt.repaintRate, fps)
 	p.asks()
@@ -172,7 +173,7 @@ func (p *Painter) AnimationFrameRate(fps float32) {
 // without building the view. An element out of view is not painted, so
 // it asks for none.
 func (p *Painter) After(d time.Duration) {
-	traceAsk("paint-after")
+	animtrace.Ask("paint-after")
 	at := p.rt.c.now.Add(d)
 	if p.rt.repaintAt.IsZero() || at.Before(p.rt.repaintAt) {
 		p.rt.repaintAt = at

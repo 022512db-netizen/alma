@@ -3,6 +3,7 @@ package mygo
 import (
 	"bytes"
 	"errors"
+	"github.com/egoist/mygo/internal/animtrace"
 	"image"
 	"image/png"
 	"math"
@@ -150,6 +151,7 @@ func pageGet[T any](w *Window, fn func(n platform.Window) T) T {
 // its user interface shows. It is safe from any goroutine; calls made
 // before the next frame make one frame. It does nothing for a web page.
 func (w *Window) Invalidate() {
+	animtrace.Ask("win-invalidate")
 	if w.content == nil || !w.invalidating.CompareAndSwap(false, true) {
 		return
 	}
@@ -170,6 +172,7 @@ func (w *Window) Invalidate() {
 //
 // It returns without waiting for fn.
 func (w *Window) Update(fn func()) {
+	animtrace.Ask("win-update")
 	postMain(func() {
 		fn()
 		w.contentChanged()
@@ -180,6 +183,7 @@ func (w *Window) Update(fn func()) {
 // Content: for a change that may not show, after which fn calls
 // Invalidate if it does. It returns without waiting for fn.
 func (w *Window) Post(fn func()) { postMain(fn) }
+
 // contentChanged asks the Content for a frame built anew, on the main
 // thread, after the app changed its state.
 func (w *Window) contentChanged() {

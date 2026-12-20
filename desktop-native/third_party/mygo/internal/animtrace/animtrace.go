@@ -1,4 +1,5 @@
-package ui
+// Package animtrace counts what asks an idle window for frames (MYGO_ANIM_TRACE).
+package animtrace
 
 import (
 	"fmt"
@@ -17,6 +18,9 @@ import (
 // counts are logged every MYGO_ANIM_TRACE seconds (5 when it is not a
 // number): what keeps an idle window drawing. Unset, nothing is counted.
 // (alma patch)
+// On is whether frame requests are counted.
+func On() bool { return animTraceEvery != 0 }
+
 var animTraceEvery = animTraceSetting(os.Getenv("MYGO_ANIM_TRACE"))
 
 func animTraceSetting(v string) time.Duration {
@@ -36,8 +40,15 @@ var animTrace struct {
 	since  time.Time
 }
 
-// traceAsk counts a request of kind by its first caller outside mygo.
-func traceAsk(kind string) {
+// skipFrame: frames of mygo itself, and the app's own hops to the main
+// thread, are passed over to name the code that asked.
+func skipFrame(fn string) bool {
+	return strings.Contains(fn, "github.com/egoist/mygo") ||
+		strings.HasSuffix(fn, ").update") || strings.HasSuffix(fn, ").updateMainOnly")
+}
+
+// Ask counts a request of kind by its first caller outside mygo.
+func Ask(kind string) {
 	if animTraceEvery == 0 {
 		return
 	}
@@ -47,7 +58,7 @@ func traceAsk(kind string) {
 	where := "?"
 	for {
 		f, more := frames.Next()
-		if !strings.Contains(f.Function, "github.com/egoist/mygo") {
+		if !skipFrame(f.Function) {
 			fn := f.Function
 			if i := strings.LastIndex(fn, "/"); i >= 0 {
 				fn = fn[i+1:]
@@ -99,8 +110,9 @@ func shortFile(f string) string {
 	return f
 }
 
-func traceAskRate(kind string, fps float32) {
+// AskRate is Ask for a request of a frame rate.
+func AskRate(kind string, fps float32) {
 	if animTraceEvery != 0 {
-		traceAsk(fmt.Sprintf("%s%.0f", kind, fps))
+		Ask(fmt.Sprintf("%s%.0f", kind, fps))
 	}
 }
