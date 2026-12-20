@@ -177,6 +177,17 @@ func m1TitleText(c *ui.Context, id, title string) string {
 }
 
 type m1TitlePulseKey struct{}
+
+// m1TitlePulseAlpha is the thinking title's opacity once its pulse ran
+// for ran: 1 → .55 → 1 over m1TitlePulse, m1BreatheEase each way.
+func m1TitlePulseAlpha(ran time.Duration) float32 {
+	t := float32(ran%m1TitlePulse) / float32(m1TitlePulse)
+	k := t * 2
+	if k > 1 {
+		k = 2 - k
+	}
+	return 1 - .45*m1BreatheEase(k)
+}
 type m1CaretXKey struct{}
 type m1CaretGlowKey struct{}
 
@@ -190,12 +201,18 @@ func m1TitleDecorate(c *ui.Context, p *theme.Palette, el ui.Element, id, title s
 	switch ph {
 	case m1TitleThinking:
 		if pulse {
-			t := m1PausedProgress(c, el, m1TitlePulseKey{}, m1TitlePulse)
-			k := t * 2
-			if k > 1 {
-				k = 2 - k
-			}
-			el.Opacity(1 - .45*m1BreatheEase(k))
+			// The pulse fades the title as it paints (ui PaintAlpha),
+			// asking for the endless animations' next frame itself: the
+			// title alone paints again, where Opacity built the whole
+			// window 30 times a second while a title was being written.
+			ran, running := m1PausedClockFor(c, el, m1TitlePulseKey{}) // m1_loop.go: paused behind another app
+			el.PaintAlpha(func(pt *ui.Painter) float32 {
+				now := pt.Now()
+				if running {
+					pt.After(d1LoopNext(now))
+				}
+				return m1TitlePulseAlpha(ran(now))
+			})
 			return
 		}
 		col := p.Foreground.Alpha(.45)

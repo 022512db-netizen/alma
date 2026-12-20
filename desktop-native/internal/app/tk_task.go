@@ -648,23 +648,36 @@ func tkTaskBadge(c *ui.Context, p *theme.Palette, state string, streaming, runni
 
 // tkWorkingDots is WorkingDotGrid: 2 columns × 4 rows of 2px dots, 1.5px
 // apart, each blinking off in turn (column-major, 0.25s apart) on a 2s
-// ease-in-out loop: .9 at 0%, .12 at 6%, .9 at 12.5% and after.
+// ease-in-out loop: .9 at 0%, .12 at 6%, .9 at 12.5% and after. The dots
+// blink as the frames paint: the grid's Draw asks for the next frame of
+// the endless animations' grid alone (ui.Painter.After), where asking for
+// it from the view (LoopFrame) built the whole window 30 times a second
+// while a Task ran.
 func tkWorkingDots(c *ui.Context, fg ui.Color) {
-	g := ui.Column(c).Gap(1.5).Shrink(0)
-	t := d1PausedLoop(c, g, tkDotKey{}, 2*time.Second, ui.Linear) // d1_ambient.go: paused behind another app
-	g.Children(func() {
-		for row := 0; row < 4; row++ {
-			ui.Row(c).Gap(1.5).Children(func() {
-				for col := 0; col < 2; col++ {
-					ph := t - float32(col*4+row)*0.125
-					for ph < 0 {
-						ph++
-					}
-					ui.Box(c).Size(2, 2).Radius(.5).Background(fg.Alpha(tkDotOpacity(ph)))
-				}
-			})
+	g := ui.Box(c).Size(2*2+1.5, 4*2+3*1.5).Shrink(0)
+	ran, running := m1PausedClockFor(c, g, tkDotKey{}) // m1_loop.go: paused behind another app
+	g.Draw(func(p *ui.Painter, r ui.Rect) {
+		now := p.Now()
+		const period = 2 * time.Second
+		tkPaintDots(p, r, fg, float32(ran(now)%period)/float32(period))
+		if running {
+			p.After(d1LoopNext(now))
 		}
 	})
+}
+
+// tkPaintDots paints the working dots in r at t (0–1) through their loop.
+func tkPaintDots(p *ui.Painter, r ui.Rect, fg ui.Color, t float32) {
+	const dot, gap = 2, 1.5
+	for col := 0; col < 2; col++ {
+		for row := 0; row < 4; row++ {
+			ph := t - float32(col*4+row)*0.125
+			for ph < 0 {
+				ph++
+			}
+			p.Fill(ui.Rect{X: r.X + float32(col)*(dot+gap), Y: r.Y + float32(row)*(dot+gap), W: dot, H: dot}, fg.Alpha(tkDotOpacity(ph)), .5)
+		}
+	}
 }
 
 var tkPulseEase = ui.Bounce(ui.CubicBezier(.4, 0, .6, 1))
