@@ -31,6 +31,27 @@ type hdsSwarmHost struct {
 	tabs  string    // the tabs when last asked
 	busy  bool
 	off   bool // the host's Alma has no swarms
+	// seen and seenKey are the tab ids last read, in order, and their
+	// hdsSwarmTabs: a build whose tabs are the same, as nearly all are,
+	// skips sorting and joining them again.
+	seen    []string
+	seenKey string
+}
+
+// tabsOf is hdsSwarmTabs(snap), remembered while the tabs stay the same.
+func (h *hdsSwarmHost) tabsOf(snap herdr.Snapshot) string {
+	same := h.seen != nil && len(h.seen) == len(snap.Tabs)
+	for i := 0; same && i < len(snap.Tabs); i++ {
+		same = h.seen[i] == snap.Tabs[i].ID
+	}
+	if !same {
+		h.seen = h.seen[:0]
+		for _, t := range snap.Tabs {
+			h.seen = append(h.seen, t.ID)
+		}
+		h.seenKey = hdsSwarmTabs(snap)
+	}
+	return h.seenKey
 }
 
 const (
@@ -64,10 +85,10 @@ func (a *App) hdsPollSwarms(sel hdsSel) {
 		h = &hdsSwarmHost{}
 		s.swarms[sel.Host.ID] = h
 	}
-	tabs := hdsSwarmTabs(sel.State.Snapshot)
 	if h.busy || h.off {
 		return
 	}
+	tabs := h.tabsOf(sel.State.Snapshot)
 	wait := hdsSwarmEvery
 	if tabs != h.tabs {
 		wait = 0
@@ -227,9 +248,46 @@ func hdsLeadPane(ref string) (host, pane string) {
 // processes placed in tabs of their own still nest under their parent's row
 // instead of splitting into flat top-level rows (X: @Orz_C).
 func hdsParentUnder(snap herdr.Snapshot) map[string]string {
+	// Only a tab holding a pane started from another tab's pane can be
+	// under one: most snapshots have none, and finding every tab's lead
+	// for nothing cost each build of the list half a millisecond at 480
+	// agents.
+	var cand map[string]bool
+	var tabOf map[string]string
+	for i := range snap.Panes {
+		p := &snap.Panes[i]
+		if p.Parent == "" {
+			continue
+		}
+		if tabOf == nil {
+			tabOf = make(map[string]string, len(snap.Panes))
+			for j := range snap.Panes {
+				if _, ok := tabOf[snap.Panes[j].ID]; !ok {
+					tabOf[snap.Panes[j].ID] = snap.Panes[j].TabID
+				}
+			}
+		}
+		if pt, ok := tabOf[p.Parent]; ok && pt != p.TabID {
+			if cand == nil {
+				cand = map[string]bool{}
+			}
+			cand[p.TabID] = true
+		}
+	}
+	if len(cand) == 0 {
+		return nil
+	}
+	lead := func(i int) *herdr.Pane { return herdr.PrimaryPane(snap, snap.Tabs[i]) }
+	if len(cand) > 8 {
+		leads := herdr.Leads(snap)
+		lead = func(i int) *herdr.Pane { return leads[i] }
+	}
 	var under map[string]string
-	for i, p := range herdr.Leads(snap) {
-		t := snap.Tabs[i]
+	for i, t := range snap.Tabs {
+		if !cand[t.ID] {
+			continue
+		}
+		p := lead(i)
 		if p == nil || p.Parent == "" {
 			continue
 		}
