@@ -3043,6 +3043,8 @@
             "noProvider": "没有可用的图像模型。请在「提供商」里为某个 provider 启用图像模型（Gemini、GPT Image、DALL·E、Flux…）。",
             "loadError": "加载图像模型失败。",
             "unavailable": "配置的模型当前不可用：",
+            "addModel": "添加模型…",
+            "addModelFailed": "添加模型失败。",
             "description": "图像生成技能（alma image generate / edit）使用的模型，涵盖 Gemini 和 OpenAI 兼容提供商（GPT Image、DALL·E…）。除非你在对话里点名别的模型，否则出图用的就是这里选的模型。「自动」会从你已启用的模型里挑一个。",
             "aspectRatio": "宽高比",
             "aspectRatioDescription": "生成图片的默认画面比例,也可在输入框里随时切换。"

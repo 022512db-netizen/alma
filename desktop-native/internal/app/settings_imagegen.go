@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -20,6 +21,9 @@ type igState struct {
 	loading bool
 	data    *api.ImageModels
 	err     error
+	provs   []api.ProvConfig
+	adding  bool
+	addErr  string
 }
 
 const igAuto = "__auto__"
@@ -33,7 +37,96 @@ func (a *App) igLoad(st *igState) {
 	client := a.client
 	go func() {
 		d, err := client.ImageGenModels(a.ctx)
-		a.update(func() { st.loading, st.data, st.err = false, d, err })
+		provs, _ := client.ProvList(a.ctx)
+		a.update(func() { st.loading, st.data, st.err, st.provs = false, d, err, provs })
+	}()
+}
+
+// igAddOptions are the enabled chat models that could draw but are not in
+// the image list yet: a model added by hand to a provider is a chat model
+// until it is marked as one that outputs images (Discord: fan). Google's
+// image list is the API's own, ACP agents and plugins bring their own.
+func igAddOptions(provs []api.ProvConfig, have []api.ImageModel) []selOpt {
+	in := map[string]bool{}
+	for _, m := range have {
+		in[m.Value] = true
+	}
+	var out []selOpt
+	for _, p := range provs {
+		if !p.Enabled || p.ID == "" || p.Type == "google" || p.Type == "acp" || p.PluginID != "" {
+			continue
+		}
+		name := p.Name
+		if name == "" {
+			name = p.Type
+		}
+		for _, id := range p.Models {
+			v := p.ID + ":" + id
+			if id == "" || in[v] {
+				continue
+			}
+			in[v] = true
+			out = append(out, selOpt{v, id + " · " + name})
+		}
+	}
+	return out
+}
+
+// igMarkImage is the provider's model list with mid marked as outputting
+// images (the Image output switch in its model options), as a manual entry
+// when the stored list lacks it so a refetch keeps it.
+func igMarkImage(avail []map[string]any, mid string) []map[string]any {
+	out := make([]map[string]any, 0, len(avail)+1)
+	found := false
+	for _, m := range avail {
+		if provMID(m) == mid {
+			nm := provCopyMap(m)
+			over, _ := nm["capabilityOverrides"].(map[string]any)
+			over = provCopyMap(over)
+			over["imageOutput"] = true
+			nm["capabilityOverrides"] = over
+			m, found = nm, true
+		}
+		out = append(out, m)
+	}
+	if !found {
+		out = append(out, map[string]any{"id": mid, "name": mid, "isManual": true, "capabilityOverrides": map[string]any{"imageOutput": true}})
+	}
+	return out
+}
+
+// igAdd marks v ("providerId:modelId") as an image model and picks it.
+func (a *App) igAdd(st *igState, v string) {
+	pid, mid, ok := strings.Cut(v, ":")
+	if !ok || a.client == nil {
+		return
+	}
+	var prov *api.ProvConfig
+	for i := range st.provs {
+		if st.provs[i].ID == pid {
+			prov = &st.provs[i]
+		}
+	}
+	if prov == nil {
+		return
+	}
+	updated := igMarkImage(prov.AvailableModels, mid)
+	models := prov.Models
+	client := a.client
+	st.adding, st.addErr = true, ""
+	go func() {
+		_, err := client.ProvUpdateModels(a.ctx, pid, models, updated)
+		a.update(func() {
+			st.adding = false
+			if err != nil {
+				st.addErr = i18n.T("settings.imageGen.addModelFailed", "Could not add the model.")
+				return
+			}
+			a.sw.set("imageGen.model", v)
+			st.asked = false
+			a.igLoad(st)
+			a.provModelsChanged()
+		})
 	}()
 }
 
@@ -80,6 +173,17 @@ func (a *App) settingsImageGen(c *ui.Context, p *theme.Palette) {
 					}
 					line := func(fn func()) {
 						ui.Row(c).Margin(sgHintY, 0, 0, 0).Gap(sgIconX).AlignItems(ui.Center).Children(fn)
+					}
+					if add := igAddOptions(st.provs, models); !st.loading && st.err == nil && len(add) > 0 {
+						ui.Row(c).Margin(sgHintY, 0, 0, 0).Children(func() {
+							opts := append([]selOpt{{"", T("settings.imageGen.addModel", "Add a model…")}}, add...)
+							if v, ok := s.sSelect(c, p, "image-gen-add", "", opts); ok && v != "" && !st.adding {
+								a.igAdd(st, v)
+							}
+						})
+					}
+					if st.addErr != "" {
+						sDesc(c, p, st.addErr, 0).TextColor(p.Destructive).Margin(sgHintY, 0, 0, 0)
 					}
 					if st.loading {
 						line(func() {
