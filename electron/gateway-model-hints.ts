@@ -94,7 +94,7 @@ function positive(...values: unknown[]): number | undefined {
 }
 
 /** `["low","high"]` or Codex-style `[{ effort: "low" }, …]`. */
-function levelsOf(raw: unknown): string[] {
+export function levelsOf(raw: unknown): string[] {
     if (!Array.isArray(raw)) return [];
     const listed = new Set(
         raw

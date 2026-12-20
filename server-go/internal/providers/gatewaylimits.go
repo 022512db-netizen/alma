@@ -106,6 +106,19 @@ func applyGatewayLimits(stored []any, items []any, apiFormats bool) []any {
 			caps.Set("serviceTiers", tiers)
 			modelChanged = true
 		}
+		// Thinking levels: a model added before the gateway or Alma knew a
+		// level kept the list it was added with, so GPT-6.3 Astra never
+		// offered Persistent until its models were fetched again by hand
+		// (Discord: BakaFT).
+		raw := nullish(item, "supported_reasoning_levels")
+		if raw == nil {
+			raw = item.Val("reasoning_levels")
+		}
+		if levels := levelsOf(raw); len(levels) > 0 && jsonx.MarshalString(caps.Val("reasoningLevels")) != jsonx.MarshalString(levels) {
+			caps.Set("reasoningLevels", levels)
+			caps.Set("reasoning", true)
+			modelChanged = true
+		}
 		var nm *jsonx.Object
 		if apiFormats {
 			want := GatewayModelAPIFormat(item)

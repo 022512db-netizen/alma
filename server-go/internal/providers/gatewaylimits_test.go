@@ -50,6 +50,24 @@ func TestApplyGatewayLimitsServiceTiers(t *testing.T) {
 	}
 }
 
+// A model stored before the gateway listed Persistent gets the gateway's
+// current thinking levels (Discord: BakaFT); none listed leaves them alone.
+func TestApplyGatewayLimitsReasoningLevels(t *testing.T) {
+	stored := parseJSON(t, `[{"id":"auto/gpt-6.3-astra","name":"GPT-6.3 Astra","capabilities":{"contextWindow":1000000,"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max"]}}]`).([]any)
+	items := parseJSON(t, `[{"id":"auto/gpt-6.3-astra","context_window":1000000,"reasoning_levels":["low","high","max","ultra","persistent"],"supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},{"effort":"max"},{"effort":"ultra"},{"effort":"persistent"}]}]`).([]any)
+	got := applyGatewayLimits(stored, items, false)
+	want := `[{"id":"auto/gpt-6.3-astra","name":"GPT-6.3 Astra","capabilities":{"contextWindow":1000000,"reasoning":true,"reasoningLevels":["low","high","max","persistent"]}}]`
+	if jsonx.MarshalString(got) != want {
+		t.Fatalf("got %s", jsonx.MarshalString(got))
+	}
+	if applyGatewayLimits(got, items, false) != nil {
+		t.Fatal("a second apply changed something")
+	}
+	if applyGatewayLimits(got, parseJSON(t, `[{"id":"auto/gpt-6.3-astra","context_window":1000000}]`).([]any), false) != nil {
+		t.Fatal("a gateway listing no levels changed them")
+	}
+}
+
 func TestGatewayModelsURLs(t *testing.T) {
 	for _, c := range []struct {
 		typ, base string

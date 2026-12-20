@@ -18,7 +18,7 @@
  */
 import { databaseService } from './database-sqlite';
 import type { StoredProviderModel } from './database-schema';
-import { gatewayListHeaders, gatewayModelApiFormat, isMagpieProvider, tiersOf } from './gateway-model-hints';
+import { gatewayListHeaders, gatewayModelApiFormat, isMagpieProvider, levelsOf, tiersOf } from './gateway-model-hints';
 import { networkFetch } from './network';
 
 function positive(...values: unknown[]): number | undefined {
@@ -64,6 +64,15 @@ export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown
         const serviceTiers = tiersOf(item.service_tiers);
         if (serviceTiers.length > 0 && JSON.stringify(caps.serviceTiers ?? null) !== JSON.stringify(serviceTiers)) {
             caps.serviceTiers = serviceTiers;
+            modelChanged = true;
+        }
+        // Thinking levels: a model added before the gateway or Alma knew a level
+        // kept the list it was added with, so GPT-6.3 Astra never offered
+        // Persistent until its models were fetched again by hand (Discord: BakaFT).
+        const levels = levelsOf(item.supported_reasoning_levels ?? item.reasoning_levels);
+        if (levels.length > 0 && JSON.stringify(caps.reasoningLevels ?? null) !== JSON.stringify(levels)) {
+            caps.reasoningLevels = levels;
+            caps.reasoning = true;
             modelChanged = true;
         }
         let out: StoredProviderModel = model;

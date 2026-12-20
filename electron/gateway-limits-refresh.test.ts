@@ -45,6 +45,18 @@ describe('applyGatewayLimits', () => {
         expect(applyGatewayLimits(next!, [item])).toBeNull();
     });
 
+    it('stores the thinking levels a gateway now lists for a model added before them (Discord: BakaFT)', () => {
+        const stored = [
+            { id: 'auto/gpt-6.3-astra', name: 'GPT-6.3 Astra', capabilities: { contextWindow: 1_000_000, reasoning: true, reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max'] } },
+        ];
+        const item = { id: 'auto/gpt-6.3-astra', context_window: 1_000_000, reasoning_levels: ['low', 'high', 'max', 'ultra', 'persistent'], supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'max' }, { effort: 'ultra' }, { effort: 'persistent' }] };
+        const next = applyGatewayLimits(stored, [item]);
+        expect(next?.[0].capabilities).toEqual({ contextWindow: 1_000_000, reasoning: true, reasoningLevels: ['low', 'high', 'max', 'persistent'] });
+        expect(applyGatewayLimits(next!, [item])).toBeNull();
+        // a gateway that lists no levels leaves the stored ones alone
+        expect(applyGatewayLimits(next!, [{ id: 'auto/gpt-6.3-astra', context_window: 1_000_000 }])).toBeNull();
+    });
+
     it('fills in a window a model was stored without', () => {
         const next = applyGatewayLimits([{ id: 'm', name: 'm' }], [{ id: 'm', context_length: 400_000 }]);
         expect(next?.[0].capabilities).toEqual({ contextWindow: 400_000 });
