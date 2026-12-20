@@ -785,10 +785,14 @@ func (a *App) hdcStatusEffect(sel *hdcSel, ps *hdcPaneSt) {
 				return
 			}
 			got := next
-			a.update(func() {
+			// Redrawn only when what the view shows moves: the line read
+			// every poll is mostly the one already shown, its clock counting
+			// on from elapsedFrom.
+			a.updateIf(func() bool {
 				if ctx.Err() != nil {
-					return
+					return false
 				}
+				was, wasFrom := ps.statusLine, ps.elapsedFrom
 				ps.statusLine = got
 				if got != nil && got.ElapsedMs >= 0 {
 					from := time.Now().Add(-time.Duration(got.ElapsedMs) * time.Millisecond)
@@ -797,6 +801,7 @@ func (a *App) hdcStatusEffect(sel *hdcSel, ps *hdcPaneSt) {
 						ps.elapsedFrom = from
 					}
 				}
+				return !hdcSameStatusLine(was, got) || !ps.elapsedFrom.Equal(wasFrom)
 			})
 			d := hdcStatusIdlePoll
 			switch {
@@ -810,6 +815,15 @@ func (a *App) hdcStatusEffect(sel *hdcSel, ps *hdcPaneSt) {
 			}
 		}
 	})
+}
+
+// hdcSameStatusLine reports whether a and b show the same: the view reads
+// a line's text, whether it is live and whether it has a counter.
+func hdcSameStatusLine(a, b *herdr.StatusLine) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Text == b.Text && a.Live == b.Live && (a.ElapsedMs >= 0) == (b.ElapsedMs >= 0)
 }
 
 // hdcEchoIfUnrecorded shows a Claude Code command that keeps out of the
