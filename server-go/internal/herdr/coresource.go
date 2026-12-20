@@ -517,6 +517,8 @@ func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
 	if listErr != nil {
 		return nil, listErr
 	}
+	s.Claude.BeginRead()
+	defer s.Claude.EndRead()
 	terminals := []*jsonx.Object{}
 	var raw []any
 	if l, ok := val(objOf(list), "terminals").([]any); ok {

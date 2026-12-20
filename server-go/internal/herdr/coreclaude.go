@@ -17,6 +17,8 @@ package herdr
 // SetProcesses, ScreenRead and SetProcessDirs.
 
 import (
+	"errors"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -156,6 +158,78 @@ type CoreClaude struct {
 	processDirs     []string
 	processDirsAsks float64
 	lastIdleShells  string
+
+	// read is set between BeginRead and EndRead: one snapshot's look at
+	// the session files.
+	read *claudeRead
+}
+
+// claudeRead is what one snapshot read has learned of Claude's session
+// files. The hub asks claudeSession for each Claude pane two or three
+// times a read (finding sessions, naming them, following them), and for
+// a sleeping one there is no file: hundreds of stats a read, most of them
+// ENOENT. Within a read the answer for a pid is taken once, and a file
+// not in its folder's listing is not stat'ed.
+type claudeRead struct {
+	dirs     []string // the folders the answers were taken in
+	sessions map[int]*ClaudeFileSession
+	names    map[string]map[string]bool // folder → its sessions/ names; nil: unknown
+}
+
+// BeginRead starts a snapshot read (see claudeRead); EndRead ends it.
+func (c *CoreClaude) BeginRead() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.read = &claudeRead{sessions: map[int]*ClaudeFileSession{}, names: map[string]map[string]bool{}}
+	c.mu.Unlock()
+}
+
+// EndRead ends what BeginRead started.
+func (c *CoreClaude) EndRead() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.read = nil
+	c.mu.Unlock()
+}
+
+// sessionNames is dir's sessions/ names in this read; nil when they can't
+// be listed (each file is stat'ed then, as outside a read).
+func (r *claudeRead) sessionNames(dir string) map[string]bool {
+	if names, ok := r.names[dir]; ok {
+		return names
+	}
+	var names map[string]bool
+	f, err := os.Open(filepath.Join(dir, "sessions"))
+	if err == nil {
+		list, err := f.Readdirnames(-1)
+		f.Close()
+		if err == nil {
+			names = make(map[string]bool, len(list))
+			for _, n := range list {
+				names[n] = true
+			}
+		}
+	} else if errors.Is(err, fs.ErrNotExist) {
+		names = map[string]bool{}
+	}
+	r.names[dir] = names
+	return names
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // NewCoreClaude is a CoreClaude reading through deps.
@@ -446,8 +520,33 @@ func (c *CoreClaude) claudeSession(pid int) *ClaudeFileSession {
 	if pid == 0 {
 		return nil
 	}
-	for _, dir := range c.claudeDirs() {
-		file := filepath.Join(dir, "sessions", strconv.Itoa(pid)+".json")
+	dirs := c.claudeDirs()
+	r := c.read
+	if r == nil {
+		return c.claudeSessionIn(dirs, pid, nil)
+	}
+	if !sameStrings(r.dirs, dirs) {
+		// Another folder found (or gone) since: the answers start over.
+		r.dirs = dirs
+		clear(r.sessions)
+	}
+	if s, ok := r.sessions[pid]; ok {
+		return s
+	}
+	s := c.claudeSessionIn(dirs, pid, r)
+	r.sessions[pid] = s
+	return s
+}
+
+func (c *CoreClaude) claudeSessionIn(dirs []string, pid int, r *claudeRead) *ClaudeFileSession {
+	for _, dir := range dirs {
+		base := strconv.Itoa(pid) + ".json"
+		if r != nil {
+			if names := r.sessionNames(dir); names != nil && !names[base] {
+				continue
+			}
+		}
+		file := filepath.Join(dir, "sessions", base)
 		fi, err := os.Stat(file)
 		if err != nil {
 			continue
