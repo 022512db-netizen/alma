@@ -4149,7 +4149,9 @@
                 "everyDay": "Every day",
                 "everyMinutes_other": "Every {{count}} minutes",
                 "everyHours_other": "Every {{count}} hours",
-                "everyDays_other": "Every {{count}} days"
+                "everyDays_other": "Every {{count}} days",
+                "paused": "Paused",
+                "untitled": "Untitled routine"
             },
             "memory": {
                 "title": "Memory",

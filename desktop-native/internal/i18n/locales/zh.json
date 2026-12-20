@@ -4148,7 +4148,9 @@
                 "everyDay": "每天",
                 "everyMinutes_other": "每 {{count}} 分钟",
                 "everyHours_other": "每 {{count}} 小时",
-                "everyDays_other": "每 {{count}} 天"
+                "everyDays_other": "每 {{count}} 天",
+                "paused": "已暂停",
+                "untitled": "未命名的例行任务"
             },
             "memory": {
                 "title": "记忆",

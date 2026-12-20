@@ -4106,7 +4106,9 @@
                 "everyDay": "毎日",
                 "everyMinutes_other": "{{count}} 分ごと",
                 "everyHours_other": "{{count}} 時間ごと",
-                "everyDays_other": "{{count}} 日ごと"
+                "everyDays_other": "{{count}} 日ごと",
+                "paused": "一時停止中",
+                "untitled": "名前のないルーティン"
             },
             "memory": {
                 "title": "メモリー",

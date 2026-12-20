@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -29,7 +30,10 @@ func TestBotMemoryAndRoutineRoutes(t *testing.T) {
 	Register(r, RoutesDeps{
 		Orchestrator: orch,
 		ListRoutines: func(_ context.Context, b *BotProfile) ([]any, error) {
-			return []any{map[string]any{"id": "job_" + b.ID, "payload": map[string]any{"botId": b.ID}}}, nil
+			// The cron service's jobs are *jsonx.Object, not maps: the list
+			// once went out as [{}], rows with no name, time or id.
+			job, _ := jsonx.Parse([]byte(`{"id":"job_` + b.ID + `","name":"Morning brief","scheduleType":"cron","schedule":"0 9 * * *","enabled":true,"nextRunAt":"2026-12-21T01:00:00.000Z","payload":{"botId":"` + b.ID + `"}}`))
+			return []any{job}, nil
 		},
 		SearchMemories: func(_ context.Context, b *BotProfile, q string, _ int) []MemoryHit {
 			return []MemoryHit{{Source: "memory", ID: "m_" + b.ID, Content: q, Score: 0.9}}
@@ -122,7 +126,7 @@ func TestBotMemoryAndRoutineRoutes(t *testing.T) {
 	}
 	// Routines.
 	rec = do("GET", "/api/bots/mira/routines", nil, nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"routines":[{"id":"job_`+mira.ID) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"routines":[{"id":"job_`+mira.ID+`","name":"Morning brief","scheduleType":"cron","schedule":"0 9 * * *","enabled":true,"nextRunAt":"2026-12-21T01:00:00.000Z"`) {
 		t.Fatalf("routines: %s", rec.Body.String())
 	}
 	// Deleting a bot takes its routines with it.

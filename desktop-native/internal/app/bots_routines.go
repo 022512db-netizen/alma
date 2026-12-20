@@ -94,19 +94,45 @@ func botRoutineSchedule(j api.CronJob) string {
 	return cronSchedule(j)
 }
 
-// botRoutineMeta is a routine row's second line: when, the next run while
-// it is on, and where it goes when that is a channel.
+// botRoutineMeta is a routine row's second line: when, its state (the
+// next run while it is on, Paused while it is off), when it last ran, and
+// where it goes when that is a channel.
 func botRoutineMeta(j api.CronJob, sc *cronBotScope, now time.Time) string {
+	T := i18n.T
 	parts := []string{botRoutineSchedule(j)}
-	if j.Enabled && j.NextRunAt != nil {
+	if !j.Enabled {
+		parts = append(parts, T("settings.bots.routines.paused", "Paused"))
+	} else if j.NextRunAt != nil {
 		if t := sbParseTime(*j.NextRunAt); t.After(now) {
-			parts = append(parts, i18n.T("settings.cron.nextRun", "Next run in {{time}}", "time", sbFormatDistance(t, now)))
+			parts = append(parts, T("settings.cron.nextRun", "Next run in {{time}}", "time", sbFormatDistance(t, now)))
 		}
+	}
+	if j.LastRunAt != nil {
+		if t := sbParseTime(*j.LastRunAt); !t.IsZero() {
+			parts = append(parts, T("settings.cron.lastRun", "Last run {{time}} ago", "time", sbFormatDistance(t, now)))
+		}
+	} else {
+		parts = append(parts, T("settings.cron.neverRun", "Not run yet"))
 	}
 	if d := botRoutineDest(j, sc); d != "" {
 		parts = append(parts, "→ "+d)
 	}
 	return strings.Join(parts, " · ")
+}
+
+// botRoutineName is a routine's title: its name, else the first line of
+// what it asks, so a row is never blank.
+func botRoutineName(j api.CronJob) string {
+	for _, v := range []string{j.Name, j.Payload.AgentTurn, j.Payload.SystemEvent} {
+		v = strings.TrimSpace(v)
+		if i := strings.IndexByte(v, '\n'); i >= 0 {
+			v = strings.TrimSpace(v[:i])
+		}
+		if v != "" {
+			return v
+		}
+	}
+	return i18n.T("settings.bots.routines.untitled", "Untitled routine")
 }
 
 // botsRoutinesSection is the Routines block of the bot editor.
@@ -152,7 +178,7 @@ func (a *App) botsRoutineRow(c *ui.Context, p *theme.Palette, rt *cronState, i i
 			if !j.Enabled {
 				fg = p.MutedForeground
 			}
-			ui.Text(c, j.Name).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg).MaxLines(1).Ellipsis("…")
+			ui.Text(c, botRoutineName(j)).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg).MaxLines(1).Ellipsis("…")
 			d6Xs(c, p, botRoutineMeta(j, rt.bot, now)).MaxLines(1).Ellipsis("…")
 		})
 		o := g4B{v: g4Outline, sm: true, icon: siChatPlay, label: T("settings.cron.runNow", "Run now"), disabled: rt.running[j.ID]}
@@ -172,7 +198,7 @@ func (a *App) botsRoutineRow(c *ui.Context, p *theme.Palette, rt *cronState, i i
 			rt.del.open = true
 		}
 		ui.Box(c).Width(4)
-		if sSwitch(c.Key("rt-on-"+j.ID), p, j.Name, j.Enabled) {
+		if sSwitch(c.Key("rt-on-"+j.ID), p, botRoutineName(j), j.Enabled) {
 			a.cronToggle(rt, i)
 		}
 	})

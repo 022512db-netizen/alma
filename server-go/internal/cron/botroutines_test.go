@@ -54,6 +54,15 @@ func TestBotRoutineTagging(t *testing.T) {
 	if n := len(h.s.BotRoutines("")); n != 2 {
 		t.Fatalf("alma routines = %d, want 2", n)
 	}
+	// What GET /api/bots/:id/routines sends: the list inside a map. Each
+	// job keeps its id, name, schedule and next run (it once went out as
+	// {}, a Routines list of empty rows).
+	out := jsonx.MarshalString(map[string]any{"routines": h.s.BotRoutines("bot_d")})
+	for _, want := range []string{`"name":"standup"`, `"schedule":"0 9 * * *"`, `"enabled":true`, `"nextRunAt":`, `"id":"`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("routines JSON lacks %s: %s", want, out)
+		}
+	}
 	if n := h.s.RemoveBotRoutines("bot_d"); n != 2 {
 		t.Fatalf("removed %d, want 2", n)
 	}

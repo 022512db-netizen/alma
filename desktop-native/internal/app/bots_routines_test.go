@@ -52,6 +52,37 @@ func TestBotRoutineSchedule(t *testing.T) {
 
 // A new routine wakes its bot and runs in its DM, or on its own and is sent
 // to one of the bot's channels; the default agent's has no botId.
+// A routine row says what it is, when, its state and when it last ran —
+// the list once showed rows with only buttons (yetone 2026-12-20).
+func TestBotRoutineRowText(t *testing.T) {
+	i18n.SetLanguage("en")
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	next, last := "2026-12-20T15:00:00.000Z", "2026-12-20T10:00:00.000Z"
+	on := api.CronJob{ID: "c1", Name: "Morning brief", ScheduleType: "every", Schedule: "1h", Enabled: true, NextRunAt: &next, LastRunAt: &last}
+	if got := botRoutineMeta(on, nil, now); got != "Every hour · Next run in about 3 hours · Last run about 2 hours ago" {
+		t.Fatalf("on: %q", got)
+	}
+	off := on
+	off.Enabled, off.LastRunAt = false, nil
+	if got := botRoutineMeta(off, nil, now); got != "Every hour · Paused · Not run yet" {
+		t.Fatalf("off: %q", got)
+	}
+	if got := botRoutineName(on); got != "Morning brief" {
+		t.Fatalf("name: %q", got)
+	}
+	if got := botRoutineName(api.CronJob{Payload: api.CronJobPayload{AgentTurn: "  Check the inbox\nand tell me"}}); got != "Check the inbox" {
+		t.Fatalf("no name: %q", got)
+	}
+	if got := botRoutineName(api.CronJob{}); got != "Untitled routine" {
+		t.Fatalf("nothing: %q", got)
+	}
+	i18n.SetLanguage("zh")
+	defer i18n.SetLanguage("en")
+	if got := botRoutineMeta(off, nil, now); !strings.Contains(got, "已暂停") || !strings.Contains(got, "尚未运行") {
+		t.Fatalf("zh: %q", got)
+	}
+}
+
 func TestBotRoutineBody(t *testing.T) {
 	now := time.Date(2026, 12, 20, 8, 0, 0, 0, time.Local)
 	f := cronNewForm(now)
@@ -195,10 +226,11 @@ func TestBotsRoutinesAndMemory(t *testing.T) {
 			return true
 		case r.URL.Path == "/api/bots/mira/routines":
 			next := time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)
+			last := time.Now().Add(-70 * time.Minute).UTC().Format(time.RFC3339)
 			w.Write([]byte(`{"routines":[
 				{"id":"r1","name":"Morning standup digest","scheduleType":"cron","schedule":"0 9 * * 1-5","executionMode":"isolated","enabled":true,"nextRunAt":"` + next + `",
 				 "payload":{"botId":"mira","agentTurn":"Summarize yesterday's threads","deliverTo":"oc_1","deliveryPlatform":"feishu","timezone":"Asia/Shanghai"}},
-				{"id":"r2","name":"Check the release feeds","scheduleType":"every","schedule":"2h","executionMode":"main","enabled":true,"nextRunAt":"` + next + `",
+				{"id":"r2","name":"Check the release feeds","scheduleType":"every","schedule":"2h","executionMode":"main","enabled":true,"nextRunAt":"` + next + `","lastRunAt":"` + last + `",
 				 "payload":{"botId":"mira","agentTurn":"Check the release feeds"}},
 				{"id":"r3","name":"Weekly retro notes","scheduleType":"cron","schedule":"0 17 * * 5","executionMode":"main","enabled":false,
 				 "payload":{"botId":"mira","agentTurn":"Write the retro"}}]}`))
@@ -245,7 +277,8 @@ func TestBotsRoutinesAndMemory(t *testing.T) {
 		}
 	}
 	joined := strings.Join(sh.tt.Texts(), "\n")
-	for _, s := range []string{"Weekdays at 09:00 · Next run in", "→ [Feishu] 产品群", "Every 2 hours · Next run in"} {
+	for _, s := range []string{"Weekdays at 09:00 · Next run in", "→ [Feishu] 产品群", "Every 2 hours · Next run in", "Last run about 1 hour ago",
+		"· Paused · Not run yet"} {
 		if !strings.Contains(joined, s) {
 			t.Errorf("no %q in %q", s, sh.tt.Texts())
 		}

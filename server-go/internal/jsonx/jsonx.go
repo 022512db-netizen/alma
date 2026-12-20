@@ -299,6 +299,18 @@ func Marshal(v any) []byte {
 	return b.Bytes()
 }
 
+// MarshalJSON writes o as Marshal does, so an *Object reached through
+// encoding/json — inside a map[string]any or a struct — keeps its
+// fields. Without it encoding/json saw only unexported fields and wrote
+// {}: a bot's Routines list came back as 7 empty objects, rows with no
+// name, schedule, id or state (yetone 2026-12-20).
+func (o *Object) MarshalJSON() ([]byte, error) {
+	if o == nil {
+		return []byte("null"), nil
+	}
+	return Marshal(o), nil
+}
+
 // MarshalTo appends Marshal(v) to b.
 func MarshalTo(b *bytes.Buffer, v any) { write(b, v) }
 
