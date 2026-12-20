@@ -279,6 +279,23 @@ type paraCache struct {
 	base       spanStyle
 	ok         bool
 	p          para
+	// prefixed is the list marker and the first spans of the paragraph,
+	// as withPrefix made them last.
+	prefixed []ui.Span
+}
+
+// withPrefix is pre followed by spans: the slice of the frame before
+// when they are the same, so that a list item's text allocates nothing a
+// frame. A changed one is a new slice, as the element built with the old
+// one may still hold it.
+func (pc *paraCache) withPrefix(pre ui.Span, spans []ui.Span) []ui.Span {
+	if w := pc.prefixed; len(w) == len(spans)+1 && w[0] == pre && slices.Equal(w[1:], spans) {
+		return w
+	}
+	w := make([]ui.Span, 0, len(spans)+1)
+	w = append(append(w, pre), spans...)
+	pc.prefixed = w
+	return w
 }
 
 type elemInfo struct {
@@ -748,7 +765,9 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 	ps := p.pieces
 	pre := st.prefix
 	st.prefix = nil
-	var rep Replacement
+	// rep is made only for a paragraph replaced: the closure below keeps
+	// it, which would put it on the heap for every paragraph every frame.
+	var rep *Replacement
 	replaced := false
 	var hs []Highlight
 	if st.o.Highlight != nil {
@@ -756,8 +775,9 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 		ps = highlightPieces(ps, hs)
 	}
 	if st.o.Replace != nil {
-		if rep, replaced = st.o.Replace(st.doc, i, p.textOf()); replaced {
-			ps, replaced = replacePieces(ps, &rep)
+		if r, ok := st.o.Replace(st.doc, i, p.textOf()); ok {
+			rep = &r
+			ps, replaced = replacePieces(ps, rep)
 		}
 	}
 	if st.o.HighlightCurrent != nil && !replaced {
@@ -766,7 +786,7 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 	var el ui.Element
 	switch {
 	case pre != nil && len(ps) > 0 && ps[0].link == -1 && ps[0].repl == nil && !ps[0].cur:
-		el = ui.RichText(c, append([]ui.Span{*pre}, ps[0].spans...)...)
+		el = ui.RichText(c, st.paras[i].withPrefix(*pre, ps[0].spans)...)
 		ps = ps[1:]
 	case pre != nil:
 		el = markerText(c, *pre)
