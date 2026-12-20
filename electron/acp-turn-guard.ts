@@ -19,6 +19,7 @@
  * library's own doStream does the same, and `connectClient` is idempotent).
  */
 
+import { acpCompactPrompt } from './acp-compact-guard';
 import { type AcpModelUsage, acpContextUsed, acpPromptUsage, acpUsageIsEmpty, withContextUsed } from './acp-usage';
 
 export interface AcpTurnHooks {
@@ -37,6 +38,11 @@ export interface AcpTurnHooks {
      * than when its background tasks drain (see endAtReply below).
      */
     endAtReply?: () => boolean;
+    /**
+     * Asked as a prompt goes out: send `/compact` first, as the agent's
+     * context has passed the window the user set (acp-compact-guard.ts).
+     */
+    compactFirst?: () => boolean;
     log?: (message: string) => void;
 }
 
@@ -62,6 +68,10 @@ interface InflightPrompt {
     sessionId: string | null | undefined;
     settled: boolean;
     steerCancelled?: boolean;
+    /** Stop was pressed: a prompt still to follow /compact is not sent. */
+    cancelled?: boolean;
+    /** The /compact sent before the prompt is running; its reply is not the turn's. */
+    compacting?: boolean;
     detachAbort?: () => void;
     /** Where this prompt's usage goes (null: no doStream asked for it). */
     usageSlot: UsageSlot | null;
@@ -130,6 +140,7 @@ export function cancelAcpPrompt(model: unknown): boolean {
     const s = stateOf(model);
     const inflight = s?.inflight;
     if (!s || !inflight || inflight.settled) return false;
+    inflight.cancelled = true;
     const { hooks, graceMs } = s;
     if (inflight.sessionId && typeof inflight.connection.cancel === 'function') {
         hooks.log?.(`[ACP] Abort → session/cancel ${inflight.sessionId}`);
@@ -183,11 +194,35 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
     connection[PATCHED] = true;
     const original = connection.prompt.bind(connection);
     connection.prompt = params => {
-        let agentPromise: Promise<unknown>;
+        const send = (p: typeof params): Promise<unknown> => {
+            try {
+                return Promise.resolve(original(p));
+            } catch (err) {
+                return Promise.reject(err);
+            }
+        };
+        let compactFirst = false;
         try {
-            agentPromise = Promise.resolve(original(params));
-        } catch (err) {
-            agentPromise = Promise.reject(err);
+            compactFirst = typeof params?.sessionId === 'string' && !!params.sessionId && !!state.hooks.compactFirst?.();
+        } catch {
+            compactFirst = false;
+        }
+        // Filled in below, before either promise settles.
+        let entryRef: InflightPrompt | null = null;
+        let agentPromise: Promise<unknown>;
+        if (compactFirst) {
+            state.hooks.log?.('[ACP] Context passed the window set on the model; /compact before the prompt');
+            agentPromise = send(acpCompactPrompt(params.sessionId as string))
+                .catch(err => {
+                    state.hooks.log?.(`[ACP] /compact before the prompt failed: ${err instanceof Error ? err.message : String(err)}`);
+                    return undefined;
+                })
+                .then(res => {
+                    if (entryRef) entryRef.compacting = false;
+                    return entryRef?.cancelled ? (res ?? { stopReason: 'cancelled' }) : send(params);
+                });
+        } else {
+            agentPromise = send(params);
         }
         let wantsEnd = false;
         try {
@@ -225,7 +260,8 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
         }
         const usageSlot = state.pendingUsage;
         state.pendingUsage = null;
-        const entry: InflightPrompt = { promise, connection, sessionId: params?.sessionId, settled: false, usageSlot, endAtReply };
+        const entry: InflightPrompt = { promise, connection, sessionId: params?.sessionId, settled: false, usageSlot, endAtReply, compacting: compactFirst };
+        entryRef = entry;
         const pending = state.pending;
         state.pending = null;
         state.inflight = entry;
@@ -275,7 +311,7 @@ export function noteAcpSessionUpdate(model: unknown, params: { sessionId?: unkno
     const inflight = stateOf(model)?.inflight;
     if (!inflight || inflight.settled) return;
     if (typeof params?.sessionId === 'string' && inflight.sessionId && params.sessionId !== inflight.sessionId) return;
-    if (inflight.endAtReply && isReplyUsageUpdate(params?.update)) inflight.endAtReply();
+    if (inflight.endAtReply && !inflight.compacting && isReplyUsageUpdate(params?.update)) inflight.endAtReply();
     if (!inflight.usageSlot) return;
     const used = acpContextUsed(params?.update);
     if (used !== undefined) inflight.usageSlot.contextUsed = used;

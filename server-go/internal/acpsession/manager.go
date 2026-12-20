@@ -104,6 +104,9 @@ type Session struct {
 	turnMessage       string
 	// secretsStamp is which injected secrets the agent started with (G340).
 	secretsStamp string
+	// ctxUsed is the agent's last usage_update.used (g_compactguard.go).
+	ctxUsed   int
+	ctxUsedOK bool
 }
 
 // CurrentModelID is Alma's id of the model the session runs.

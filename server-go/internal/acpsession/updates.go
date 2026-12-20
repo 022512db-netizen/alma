@@ -167,6 +167,7 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 	plain := toPlain(n)
 	update, _ := plain["update"].(map[string]any)
 	changed := false
+	s.noteContextUsed(update) // for compacting at the set window (g_compactguard.go)
 	// The patched client.sessionUpdate: compaction status, then parentage.
 	if c := CompactionStatusOf(update); c != nil {
 		if h.OnCompaction != nil {

@@ -20,6 +20,7 @@ import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAc
 import { withReadableToolError } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
 import { installAcpSystemPrompt } from './acp-system-prompt';
+import { acpCompactDue, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
 import { guardAcpModel, noteAcpSessionUpdate, softCancelAcpPrompt } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
@@ -238,6 +239,8 @@ interface ACPSession {
     sessionBaseline?: Promise<Set<number> | null>;
     /** Which of the user's injected secrets (Settings → Secrets) the agent was started with. */
     secretsStamp?: string;
+    /** The agent's last `usage_update.used`: the context it holds (acp-compact-guard.ts). */
+    contextUsed?: number;
 }
 
 /**
@@ -627,6 +630,9 @@ class ACPSessionManager {
                         }
                         // The context the agent holds now, for the turn's usage (acp-turn-guard.ts).
                         noteAcpSessionUpdate(internalModel, params);
+                        // …and for compacting at the window the user set (acp-compact-guard.ts).
+                        const used = acpUsedOf(params?.update);
+                        if (used !== undefined) session.contextUsed = used;
                     } catch {
                         /* capture must never break the notification flow */
                     }
@@ -1289,6 +1295,11 @@ class ACPSessionManager {
                 const ctx = toolHooksContext.getContext();
                 return !!getPersonalAgent()?.isBackgroundTurn(ctx?.threadId || session.almaThreadId, ctx?.source);
             },
+            // Claude Code before 2.1.304 ignores the window set on the model;
+            // past it, the next prompt compacts first (acp-compact-guard.ts).
+            compactFirst: () =>
+                isClaudeCodeAcp(session.config.agent?.command ?? session.config.command, session.config.agent?.args ?? session.config.args) &&
+                acpCompactDue(session.contextUsed, acpCompactWindowOf(session.config.apiProviderEnv)),
             onCancelIgnored: () => {
                 if (this.sessions.get(sessionKey) !== session) return;
                 console.warn(`[ACP] Agent kept running after session/cancel — killing it (${sessionKey})`);
