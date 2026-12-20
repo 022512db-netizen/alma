@@ -102,11 +102,11 @@ func TestAssignIsCloneThenSet(t *testing.T) {
 		return o
 	}
 	var big []string
-	for i := 0; i < 30; i++ {
+	for i := 0; i < 2*indexAfter; i++ {
 		big = append(big, "k"+strconv.Itoa(i))
 	}
 	bases := []*Object{mk(), mk("a", "b"), mk("2", "a", "0"), mk(big...)}
-	mores := []*Object{mk(), mk("b"), mk("c", "a"), mk("1", "z"), mk("k3", "new", "k29"), mk(append([]string{"x"}, big...)...)}
+	mores := []*Object{mk(), mk("b"), mk("c", "a"), mk("1", "z"), mk("k3", "new", "k29", "k63"), mk(append([]string{"x"}, big...)...)}
 	for i, o := range bases {
 		for j, more := range mores {
 			want := o.Clone()

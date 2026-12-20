@@ -43,7 +43,10 @@ type kv struct {
 	v any
 }
 
-const indexAfter = 12
+// indexAfter is 32: herdr's panes and terminals have a dozen to a few
+// dozen keys, and a map for each of the hundreds parsed every 2 s cost
+// more than scanning them (about 1 MB a read at HQ's scale).
+const indexAfter = 32
 
 // NewObject returns an empty object.
 func NewObject() *Object { return &Object{} }
@@ -235,7 +238,7 @@ func (o *Object) Keys() []string {
 
 // Assign is `{ ...o, ...more }`: Clone then Set of each of more's keys,
 // in one go. The copy has room for more's keys, and finding them takes no
-// index (Set on a clone of a pane builds a map of its 30-odd keys first).
+// index (Set on a clone of a large object builds its key map first).
 func Assign(o, more *Object) *Object {
 	if more.Len() == 0 {
 		return o.Clone()
