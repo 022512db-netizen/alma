@@ -6,6 +6,20 @@
 export const ALMA_NOTIFICATION_OPEN = '<alma_notification>';
 export const ALMA_NOTIFICATION_CLOSE = '</alma_notification>';
 
+// A notification body is one or two sentences. An opening tag whose closing
+// tag is not within this many characters is the tag's name written in the
+// reply, not the channel, and stays as text. The rule only looks at the text
+// itself, so the visible output still never shrinks while it streams: the part
+// after an open tag is held back until the close arrives (stripped) or this
+// many characters pass without one (shown), and neither can change later.
+const ALMA_NOTIFICATION_MAX_BODY = 1000;
+
+// "`<alma_notification>`": the tag's name quoted in the reply, never the
+// channel, which the model writes as a bare block.
+function isQuotedAlmaTag(text: string, openIdx: number): boolean {
+    return openIdx > 0 && text[openIdx - 1] === '`';
+}
+
 /**
  * Drop the longest suffix of `s` that is a *proper prefix* of the opening tag,
  * so a partially-arrived "<alma_no" never flashes on screen during streaming.
@@ -45,22 +59,33 @@ export function stripAlmaNotification(text: string): { text: string; notificatio
     let out = '';
     let notification: string | undefined;
     let i = 0;
+    let from = 0;
     for (;;) {
-        const openIdx = text.indexOf(ALMA_NOTIFICATION_OPEN, i);
+        const openIdx = text.indexOf(ALMA_NOTIFICATION_OPEN, from);
         if (openIdx === -1) {
             out += withholdPartialAlmaTagSuffix(text.slice(i));
             break;
         }
-        out += text.slice(i, openIdx);
         const contentStart = openIdx + ALMA_NOTIFICATION_OPEN.length;
+        if (isQuotedAlmaTag(text, openIdx)) {
+            from = contentStart;
+            continue;
+        }
         const closeIdx = text.indexOf(ALMA_NOTIFICATION_CLOSE, contentStart);
-        if (closeIdx === -1) {
+        if (closeIdx === -1 || closeIdx - contentStart > ALMA_NOTIFICATION_MAX_BODY) {
+            if (text.length - contentStart > ALMA_NOTIFICATION_MAX_BODY) {
+                // No close nearby: the name written in the reply (Discord: Ian).
+                from = contentStart;
+                continue;
+            }
             // Opening tag arrived but body/close still streaming — hide the rest.
+            out += text.slice(i, openIdx);
             break;
         }
+        out += text.slice(i, openIdx);
         const body = text.slice(contentStart, closeIdx).trim();
         if (body) notification = body;
-        i = closeIdx + ALMA_NOTIFICATION_CLOSE.length;
+        i = from = closeIdx + ALMA_NOTIFICATION_CLOSE.length;
     }
     return { text: out, notification };
 }

@@ -40,28 +40,44 @@ func stripNotification(text string) (string, string) {
 	}
 	var out strings.Builder
 	notification := ""
-	i := 0
+	i, from := 0, 0
 	for {
-		rel := strings.Index(text[i:], notificationOpen)
+		rel := strings.Index(text[from:], notificationOpen)
 		if rel < 0 {
 			out.WriteString(withholdPartialTagSuffix(text[i:]))
 			break
 		}
-		openIdx := i + rel
-		out.WriteString(text[i:openIdx])
+		openIdx := from + rel
 		contentStart := openIdx + len(notificationOpen)
+		if openIdx > 0 && text[openIdx-1] == '`' {
+			// "`<alma_notification>`": the tag's name quoted in the reply.
+			from = contentStart
+			continue
+		}
 		crel := strings.Index(text[contentStart:], notificationClose)
-		if crel < 0 {
+		if crel < 0 || utf16Len(text[contentStart:contentStart+crel]) > notificationMaxBody {
+			if utf16Len(text[contentStart:]) > notificationMaxBody {
+				// No close nearby: the name written in the reply (Discord: Ian).
+				from = contentStart
+				continue
+			}
+			out.WriteString(text[i:openIdx])
 			break // body / close still streaming: hide the rest
 		}
+		out.WriteString(text[i:openIdx])
 		closeIdx := contentStart + crel
 		if body := jsTrim(text[contentStart:closeIdx]); body != "" {
 			notification = body
 		}
 		i = closeIdx + len(notificationClose)
+		from = i
 	}
 	return out.String(), notification
 }
+
+// notificationMaxBody is ALMA_NOTIFICATION_MAX_BODY: an open tag with no close
+// within this many characters (UTF-16 units, as in JS) is text, not the channel.
+const notificationMaxBody = 1000
 
 // stripNotificationFromParts applies stripNotification to text parts (new
 // text) and tool-AttemptCompletion input/output.result (in place, trimEnd'd

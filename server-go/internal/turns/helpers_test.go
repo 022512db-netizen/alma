@@ -29,6 +29,36 @@ func TestStripNotification(t *testing.T) {
 	}
 }
 
+// A reply that names the tag keeps everything after the name (Discord: Ian),
+// and the visible text still never shrinks while it streams.
+func TestStripNotificationNamedTag(t *testing.T) {
+	tail := strings.Repeat("后面这段说明一定要留着。", 100)
+	for _, text := range []string{
+		"结尾会加一个 `<alma_notification>` 块，" + tail,
+		"例如 `<alma_notification>完成</alma_notification>` 这样写。",
+		"先说 <alma_notification> 这个标签，" + tail,
+	} {
+		if got, n := stripNotification(text); got != text || n != "" {
+			t.Fatalf("%.40q -> %.40q %q", text, got, n)
+		}
+	}
+	text := "提到 `<alma_notification>`，" + tail + "\n\n<alma_notification>改好了</alma_notification>"
+	if got, n := stripNotification(text); got != "提到 `<alma_notification>`，"+tail+"\n\n" || n != "改好了" {
+		t.Fatalf("real block after a named one: %.40q %q", got, n)
+	}
+	for _, full := range []string{text, "先说 <alma_notification> 这个标签，" + tail, "正文。\n<alma_notification>改好了</alma_notification>"} {
+		prev := ""
+		runes := []rune(full)
+		for n := 1; n <= len(runes); n++ {
+			out, _ := stripNotification(string(runes[:n]))
+			if !strings.HasPrefix(out, prev) {
+				t.Fatalf("shrank at %d: %.40q after %.40q", n, out, prev)
+			}
+			prev = out
+		}
+	}
+}
+
 func TestMergeInjectedParts(t *testing.T) {
 	id := "c1"
 	parts := []ai.UIMessagePart{{Type: "text", Text: "a"}, {Type: "tool-X", ToolCallID: "c1"}, {Type: "text", Text: "b"}}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stripAlmaNotificationFromParts } from './alma-notification-channel';
+import { stripAlmaNotification, stripAlmaNotificationFromParts } from './alma-notification-channel';
 
 describe('stripAlmaNotificationFromParts', () => {
     it('cleans the tag out of an AttemptCompletion result in place', () => {
@@ -19,5 +19,46 @@ describe('stripAlmaNotificationFromParts', () => {
         const res = stripAlmaNotificationFromParts([part]);
         expect(res.notification).toBe('Said hi');
         expect(res.parts?.[0].text).toBe('Hi');
+    });
+});
+
+// A reply that names the tag must not lose everything after the name
+// (Discord: Ian).
+describe('stripAlmaNotification: the tag named in a reply', () => {
+    const tail = '后面这段说明一定要留着。'.repeat(100);
+
+    it('keeps a quoted tag and the text after it', () => {
+        const text = `结尾会加一个 \`<alma_notification>\` 块，${tail}`;
+        expect(stripAlmaNotification(text).text).toBe(text);
+    });
+
+    it('keeps a quoted pair as written', () => {
+        const text = '例如 `<alma_notification>完成</alma_notification>` 这样写。';
+        expect(stripAlmaNotification(text)).toEqual({ text });
+    });
+
+    it('shows an unclosed tag once no close can follow it', () => {
+        const text = `先说 <alma_notification> 这个标签，${tail}`;
+        expect(stripAlmaNotification(text).text).toBe(text);
+    });
+
+    it('still strips the real block after a named one', () => {
+        const text = `提到 \`<alma_notification>\`，${tail}\n\n<alma_notification>改好了</alma_notification>`;
+        expect(stripAlmaNotification(text)).toEqual({ text: `提到 \`<alma_notification>\`，${tail}\n\n`, notification: '改好了' });
+    });
+
+    it('never shrinks while streaming', () => {
+        for (const full of [
+            `提到 \`<alma_notification>\`，${tail}\n\n<alma_notification>改好了</alma_notification>`,
+            `先说 <alma_notification> 这个标签，${tail}`,
+            `正文。\n<alma_notification>改好了</alma_notification>`,
+        ]) {
+            let prev = '';
+            for (let n = 1; n <= full.length; n++) {
+                const out = stripAlmaNotification(full.slice(0, n)).text;
+                expect(out.startsWith(prev)).toBe(true);
+                prev = out;
+            }
+        }
     });
 });
