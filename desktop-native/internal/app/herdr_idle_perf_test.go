@@ -11,7 +11,6 @@ import (
 	"runtime/pprof"
 	"strconv"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -104,9 +103,8 @@ func (hiSealer) seal(t string) (string, error)   { return t, nil }
 func (hiSealer) unseal(v string) (string, error) { return v, nil }
 
 func hiCPU() time.Duration {
-	var ru syscall.Rusage
-	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
-	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
+	cpu, _ := perfRusage()
+	return cpu
 }
 
 // TestHerdrIdle measures what an idle window costs while a big herdr's
