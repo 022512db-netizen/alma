@@ -49,17 +49,17 @@ func TestMgRollRollsThenSettles(t *testing.T) {
 	}
 }
 
-// While it rolls, the number asks for the endless animations' frames (30
-// a second, 10 behind another app), not one a refresh of a 120 Hz display:
-// its clock ticks for as long as an agent works, and each frame rebuilds
-// the whole window.
-func TestMgRollFramesOnLoopGrid(t *testing.T) {
+// While it rolls, only the number paints again, on the endless
+// animations' grid (30 a second, 10 behind another app): the view is not
+// built for it. Its clock ticks for as long as an agent works, and a frame
+// built for each step of the roll rebuilt the whole window.
+func TestMgRollPaintsWithoutBuilding(t *testing.T) {
 	for _, focused := range []bool{true, false} {
 		text := "9s"
 		built := 0
 		tt := ui.NewTester(func(c *ui.Context) {
 			built++
-			ui.Box(c).Size(80, 30).Children(func() { mgRoll(c, "n", text, 14, 1.4, ui.Hex("#1c1c21")) })
+			ui.Box(c).Size(80, 30).Background(ui.Hex("#ffffff")).Children(func() { mgRoll(c, "n", text, 14, 1.4, ui.Hex("#1c1c21")) })
 		}, 80, 30)
 		tt.SetRefreshRate(120)
 		tt.SetFocused(focused)
@@ -67,20 +67,26 @@ func TestMgRollFramesOnLoopGrid(t *testing.T) {
 		text = "10s"
 		tt.Frame()
 		built = 0
+		var shots [][]byte
+		for i := 0; i < 2; i++ { // more than a tick apart, 10 a second behind another app
+			tt.Advance(110 * time.Millisecond)
+			var b bytes.Buffer
+			_ = png.Encode(&b, tt.Image())
+			shots = append(shots, b.Bytes())
+		}
+		if bytes.Equal(shots[0], shots[1]) {
+			t.Errorf("focused %v: the number did not move as the roll painted", focused)
+		}
 		tt.Advance(mgRollDur)
-		// 260ms: ~8 frames at 30 a second, ~3 at 10; 31 at 120 Hz.
-		limit := 10
-		if !focused {
-			limit = 4
-		}
-		if built < 2 || built > limit {
-			t.Errorf("focused %v: the roll built %d frames in %v at 120 Hz, want 2..%d", focused, built, mgRollDur, limit)
-		}
-		tt.Advance(time.Second)
-		built = 0
-		tt.Advance(time.Second)
 		if built != 0 {
-			t.Errorf("focused %v: settled, it still built %d frames a second", focused, built)
+			t.Errorf("focused %v: the roll built %d frames, want none", focused, built)
+		}
+		var a, b bytes.Buffer
+		_ = png.Encode(&a, tt.Image())
+		tt.Advance(time.Second)
+		_ = png.Encode(&b, tt.Image())
+		if tt.FramePending() || !bytes.Equal(a.Bytes(), b.Bytes()) {
+			t.Errorf("focused %v: settled, it still moves", focused)
 		}
 	}
 }

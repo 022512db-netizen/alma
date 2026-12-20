@@ -3,12 +3,13 @@
 package app
 
 // While the agent works, the herdr chat's working bar shows Alma's busy
-// sprite and the shimmering label: endless decorations, which must ask for
-// frames at the endless animations' rate (ui's 30 a second), not one a
-// refresh. Every frame builds, lays out and paints the whole window again:
-// at 120 Hz a working agent kept the window rebuilding 120 times a second
-// for as long as it worked, and typing, scrolling and switching sessions
-// waited behind those frames (X: susie3306, "Mac herdr tab 用起来有点卡").
+// sprite, the shimmering label and the rolling stopwatch: endless
+// decorations, which repaint only themselves, on the endless animations'
+// grid (30 a second): the view is not built for them. A frame built for each
+// step rebuilt, laid out and painted the whole window: at 120 Hz a working
+// agent kept the window rebuilding 120 times a second for as long as it
+// worked (X: susie3306, "Mac herdr tab 用起来有点卡"), ~33 on the loop grid,
+// and typing, scrolling and switching sessions waited behind those frames.
 
 import (
 	"bytes"
@@ -75,8 +76,14 @@ func TestE2EHdcWorkingFrameRate(t *testing.T) {
 		if !m.tt.HasText("Stop") {
 			t.Fatalf("the working bar does not show")
 		}
-		if n < 20 || n > 40 {
-			t.Errorf("a working agent's pane built %d frames a second at 120 Hz, want the endless animations' ~30", n)
+		// What still builds is the stopwatch's text, once a second of the
+		// wall clock, and the fixture's replies as they land (3..8 seen on
+		// mac1, against 33 when the decorations built every frame).
+		if n > 12 {
+			t.Errorf("a working agent's pane built %d frames a second at 120 Hz, want the decorations to paint without building", n)
+		}
+		if !d1Moves(m.tt) {
+			t.Error("the working bar stood still")
 		}
 	}
 }

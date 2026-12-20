@@ -13,14 +13,15 @@ import (
 // the 9 into a 0 and lets the 1 arrive; digits are tabular so the row
 // keeps its width. Reduced motion keeps the crossfade without the travel.
 //
-// The roll draws on the endless animations' frames (ui's LoopFrame, 30 a
-// second, 10 behind another app), not one a refresh: the clocks it shows
-// tick every second for as long as an agent or a thread works, so a quarter
-// of every second rolled, and every frame of a roll builds, lays out and
-// paints the whole window again. At 120 Hz a working agent's clock alone
-// kept the window rebuilding ~55 times a second where its spinner and
-// shimmer ask for 30 (X: @stlomib, "多个任务agent执行时 … alma cpu占用持续超
-// 100%").
+// The roll paints on the endless animations' frames (30 a second), and
+// only the number paints again (a Draw callback asking for its next frame,
+// ui.Painter.After): the view is not built for it. The clocks it shows tick
+// every second for as long as an agent or a thread works, so a quarter of
+// every second rolled; built for each of its frames, a working agent's
+// window rebuilt, laid out and painted whole ~8 more times a second, every
+// row of a long agents list with it (and ~55 a second at 120 Hz before it
+// went on the loop grid, X: @stlomib, "多个任务agent执行时 … alma cpu占用持续超
+// 100%"). At rest the number is text as any other.
 const mgRollDur = 260 * time.Millisecond
 
 var mgRollEase = hdcEaseOut // cubic-bezier(.23, 1, .32, 1)
@@ -50,35 +51,48 @@ func mgRoll(c *ui.Context, key any, text string, size, lh float32, fg ui.Color) 
 			} else if st.cur != r {
 				st.prev, st.cur, st.at = st.cur, r, now
 			}
-			t := float32(1)
-			if !st.at.IsZero() {
-				if el := now.Sub(st.at); el < mgRollDur {
-					t = mgRollEase(float32(el) / float32(mgRollDur))
-					c.LoopFrame()
-				} else {
-					st.at = time.Time{}
-				}
+			if !st.at.IsZero() && now.Sub(st.at) >= mgRollDur {
+				st.at = time.Time{}
 			}
 			cell := ui.Box(c.Key(place)).Height(h).ClipY().Shrink(0)
-			cell.Children(func() {
-				glyph := func(k string, ch rune, y, op float32) {
-					g := ui.Text(c.Key(k), string(ch)).FontSize(size).LineHeight(lh).FontFeatures("tnum").TextColor(fg).Opacity(op).Role(ui.RoleNone)
-					if reduce {
-						return
-					}
-					if y != 0 {
-						g.Translate(0, y)
-					}
-					if b := (1 - op) * 1.6; b > .05 {
-						g.Blur(b)
-					}
+			if st.at.IsZero() {
+				cell.Children(func() {
+					ui.Text(c.Key("new"), string(st.cur)).FontSize(size).LineHeight(lh).FontFeatures("tnum").TextColor(fg).Role(ui.RoleNone)
+				})
+				continue
+			}
+			// Rolling: the cell takes the new glyph's width, and paints the
+			// two glyphs where the roll has them as each frame paints.
+			cur, prev, at := string(st.cur), string(st.prev), st.at
+			span := func(ch string) ui.Span { return ui.Span{Text: ch, Size: size, Features: "tnum", Color: fg} }
+			w, _ := c.MeasureText(0, span(cur))
+			tick := d1ClockTickOf(c) // 100ms behind another app, as LoopFrame's
+			if d1Active(c) {
+				tick = time.Second / d1LoopFPS
+			}
+			cell.Width(w).Draw(func(p *ui.Painter, box ui.Rect) {
+				now := p.Now()
+				t := float32(1)
+				if el := now.Sub(at); el < mgRollDur {
+					t = mgRollEase(float32(el) / float32(mgRollDur))
+					p.After(min(tick-time.Duration(now.UnixNano()%int64(tick)), mgRollDur-el))
 				}
-				if t < 1 {
-					ui.Box(c.Key("old")).Absolute().Left(0).Top(0).Children(func() {
-						glyph("g", st.prev, -t*h*.6, 1-t)
-					})
-				}
-				glyph("new", st.cur, (1-t)*h*.6, t)
+				p.Clip(box, 0, func() {
+					glyph := func(ch string, y, op float32) {
+						if op <= 0 {
+							return
+						}
+						if reduce {
+							y = 0
+						}
+						_, gh := p.MeasureText(0, span(ch))
+						p.Alpha(op, func() { p.RichText(box.X, box.Y+(h-gh)/2+y, 0, span(ch)) })
+					}
+					if t < 1 {
+						glyph(prev, -t*h*.6, 1-t)
+					}
+					glyph(cur, (1-t)*h*.6, t)
+				})
 			})
 		}
 	})
