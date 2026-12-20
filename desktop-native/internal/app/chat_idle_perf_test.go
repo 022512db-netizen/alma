@@ -29,7 +29,14 @@ func ciFake(t *testing.T) string {
 		if os.Getenv("CI_REQLOG") != "" {
 			t.Logf("req %s %s", r.Method, r.URL.Path)
 		}
-		http.Error(w, "busy", http.StatusServiceUnavailable)
+		// CI_STATUS answers with another status: 404, as a backend without
+		// the routes asked for, leaves out the 503's retries. A thread's own
+		// routes stay busy: a 404 there removes the open chat.
+		code := http.StatusServiceUnavailable
+		if n, _ := strconv.Atoi(os.Getenv("CI_STATUS")); n > 0 && !strings.HasPrefix(r.URL.Path, "/api/threads/") {
+			code = n
+		}
+		http.Error(w, "busy", code)
 	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
