@@ -440,7 +440,7 @@ func (a *App) sbmoProjUpdateBadge(c *ui.Context, p *theme.Palette) {
 		Label(label).Tooltip(i18n.T("updater.updateAvailable", "Update available"))
 	a.sbmoPillLook(c, p, b, cvaiCircleArrowUp, label)
 	if b.Clicked() {
-		a.cvOpenUpdater()
+		a.cvBadgeClicked()
 	}
 }
 

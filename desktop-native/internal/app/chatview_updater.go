@@ -158,6 +158,9 @@ func cvSkipUpdateVersion(version string) {
 // once downloaded, else updater.badge). The sidebar draws it with
 // cvUpdateBadgeButton.
 func (a *App) cvUpdateBadge() (show bool, label string) {
+	if k := a.cvBadgeHost(); k != nil { // the computer the window shows (rc_about.go)
+		return k.rcUpdateBadge()
+	}
 	u := &aboutUpd
 	if u.status != "update-available" && u.status != "update-downloaded" {
 		return false, ""
@@ -191,7 +194,7 @@ func (a *App) cvUpdateBadgeButton(c *ui.Context, p *theme.Palette) {
 	}
 	b.Background(bg).Transition(colorFade(hoverDuration))
 	if b.Clicked() {
-		a.cvOpenUpdater()
+		a.cvBadgeClicked()
 	}
 	compact := a.sbFootPill(c, label) // a footer too narrow: the icon alone (sx_sidebar.go)
 	if compact {

@@ -229,3 +229,77 @@ func (a *App) rcAboutInstall(st *rcAboutPage) {
 		})
 	}()
 }
+
+// ---- the sidebar's update badge ----
+
+// While the window shows another computer, the sidebar's update badge is
+// that computer's Alma: its update, and a click opens its About, where
+// Download and Restart Now go to it. It was this computer's updater, one
+// the window was not about (Discord: jym).
+
+// rcBadgeRefresh is how often the badge reads the host's update state
+// again; rcBadgeRetry, after a read that failed.
+var (
+	rcBadgeRefresh = 10 * time.Minute
+	rcBadgeRetry   = time.Minute
+)
+
+// cvBadgeHost is the remote chat the window shows, ready, or nil for this
+// computer: the herdr side's picked computer (settingsApp), else the Alma
+// side's (rcFront).
+func (a *App) cvBadgeHost() *App {
+	k := a
+	if a.rc.parent == nil {
+		if k = a.settingsApp(); k == a {
+			k = a.rcFront()
+		}
+	}
+	if k.rc.parent == nil || k.client == nil || !k.rcReady() {
+		return nil
+	}
+	return k
+}
+
+// rcUpdateBadge is cvUpdateBadge for the computer a's chat is on.
+func (a *App) rcUpdateBadge() (show bool, label string) {
+	st := pageState[rcAboutPage](&a.sw, "rc-about")
+	if !st.loading && st.busy == "" {
+		wait := rcBadgeRefresh
+		if st.upd == nil {
+			wait = rcBadgeRetry
+		}
+		if st.asked.IsZero() || time.Since(st.asked) > wait {
+			a.rcAboutLoad(st)
+		}
+	}
+	u := st.upd
+	if u == nil || !u.Supported {
+		return false, ""
+	}
+	switch u.Status.Status {
+	case "update-downloaded":
+		return true, i18n.T("updater.badgeRestart", "Restart to update")
+	case "update-available":
+		return true, i18n.T("updater.badge", "Update")
+	}
+	return false, ""
+}
+
+// cvBadgeClicked opens the updater the badge speaks for.
+func (a *App) cvBadgeClicked() {
+	if k := a.cvBadgeHost(); k != nil {
+		k.rcOpenAbout()
+		return
+	}
+	a.cvOpenUpdater()
+}
+
+// rcOpenAbout opens the host's Settings on its About (the menu's About
+// asked by name stays this computer's, rcSettingsTab).
+func (a *App) rcOpenAbout() {
+	a.showSettings("", "")
+	a.settingsTab, a.sw.tab = "about", "about"
+	if a.sw.win != nil {
+		a.sw.win.Invalidate()
+	}
+}

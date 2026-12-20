@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -93,5 +94,69 @@ func TestRcAboutPageShowsTheHost(t *testing.T) {
 	}
 	if _, ok := sh.tt.Find("Send Feedback"); ok {
 		t.Fatal("the remote About shows this computer's page")
+	}
+}
+
+// jym: in a window showing another computer, the sidebar's update badge
+// was this computer's. It is that computer's now, and opens its About.
+func TestRcUpdateBadgeIsTheHosts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/api/update/status" {
+			w.WriteHeader(404)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": "0.4.2800", "autoUpdateSupported": true,
+			"autoUpdateStatus": map[string]any{"status": "update-downloaded", "version": "0.4.2892"}})
+	}))
+	defer srv.Close()
+
+	saved := aboutUpd
+	defer func() { aboutUpd = saved }()
+	aboutUpd.status, aboutUpd.version = "update-available", "0.4.2999"
+
+	r := New()
+	k := New()
+	k.rc.parent, k.rc.host = r, "pc"
+	k.client = api.NewClient(srv.URL)
+	k.connected, k.threadsReady = true, true
+	posted := make(chan func(), 16)
+	k.post = func(fn func()) { posted <- fn }
+	r.rc.kids = map[string]*App{"pc": k}
+
+	if show, label := r.cvUpdateBadge(); !show || label != "Update" {
+		t.Fatalf("this computer's badge = %v %q", show, label)
+	}
+
+	r.rc.sel = "pc"
+	if show, _ := r.cvUpdateBadge(); show {
+		t.Fatal("the badge shows this computer's update before the host's is read")
+	}
+	select {
+	case fn := <-posted:
+		fn()
+	case <-time.After(5 * time.Second):
+		t.Fatal("the host's update state is not read")
+	}
+	if show, label := r.cvUpdateBadge(); !show || label != "Restart to update" {
+		t.Fatalf("the host's badge = %v %q", show, label)
+	}
+
+	r.cvBadgeClicked()
+	if !k.settingsOpen || k.settingsTab != "about" || r.settingsOpen || r.cvApp().updOpen {
+		t.Fatalf("the click opened kid=%v/%q here=%v updater=%v", k.settingsOpen, k.settingsTab, r.settingsOpen, r.cvApp().updOpen)
+	}
+
+	// A host that cannot update itself shows no badge.
+	st := pageState[rcAboutPage](&k.sw, "rc-about")
+	st.upd.Supported = false
+	if show, _ := r.cvUpdateBadge(); show {
+		t.Fatal("a host without an updater shows a badge")
+	}
+
+	// Its chat gone, the badge is this computer's again.
+	k.connected = false
+	if show, label := r.cvUpdateBadge(); !show || label != "Update" {
+		t.Fatalf("back here: %v %q", show, label)
 	}
 }
