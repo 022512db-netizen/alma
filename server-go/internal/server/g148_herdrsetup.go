@@ -10,6 +10,7 @@ import (
 	"runtime"
 
 	"github.com/yetone/alma/server-go/internal/herdr"
+	"github.com/yetone/alma/server-go/internal/providers"
 )
 
 // herdrAgentInstaller runs the vendors' installers (nil: the real one;
@@ -34,4 +35,14 @@ func (s *Server) herdrAgentSetup(rt *herdr.Runtime) {
 		OnInstalled: func(string) { rt.Installed.Forget() },
 		OnChange:    rt.Hub.Announce,
 	})
+}
+
+// herdrInstallProxy sends Herdr Core's and the agents' installers through
+// Settings → Network's proxy, else the environment's, else the system's
+// (Discord: JoeyBase: Codex's installer timed out on chatgpt.com while
+// chat, through the system proxy, worked).
+func (s *Server) herdrInstallProxy() {
+	herdr.InstallProxy = func(ctx context.Context, target string) string {
+		return providers.InstallProxyURL(ctx, s.DB(), target, s.systemProxy)
+	}
 }

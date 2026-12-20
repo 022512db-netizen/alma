@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -266,6 +267,91 @@ func netWhy(err error) string {
 
 var installHTTP = &http.Client{}
 
+// InstallProxy is the proxy for an installer's URL, "" to go direct (the
+// server sets it: Settings → Network's proxy, else the environment's, else
+// the system's). Go's client and the script's curl read only the
+// environment, which an Alma started from Finder doesn't have, so where
+// chatgpt.com or GitHub is reached through a proxy set as the system's the
+// install went direct and timed out (Discord: JoeyBase).
+var InstallProxy func(ctx context.Context, target string) string
+
+func installProxy(ctx context.Context, target string) string {
+	if InstallProxy == nil {
+		return ""
+	}
+	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return InstallProxy(pctx, target)
+}
+
+var installClients sync.Map // proxy URI → *http.Client
+
+// installClient is the client for target: through its proxy, if it has one.
+func installClient(ctx context.Context, target string) *http.Client {
+	p := installProxy(ctx, target)
+	if p == "" {
+		return installHTTP
+	}
+	u, err := url.Parse(p)
+	if err != nil || u.Host == "" {
+		return installHTTP
+	}
+	if c, ok := installClients.Load(p); ok {
+		return c.(*http.Client)
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = http.ProxyURL(u)
+	c := &http.Client{Transport: tr}
+	installClients.Store(p, c)
+	return c
+}
+
+var proxyEnvKeys = []string{"https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"}
+
+// withProxyEnv hands the script proxy in the variables curl and the
+// installers read, unless its environment names a proxy of its own. A
+// SOCKS proxy becomes socks5h: the proxy looks names up, as the local
+// resolver may answer with a poisoned address.
+func withProxyEnv(env []string, proxy string) []string {
+	if proxy == "" {
+		return env
+	}
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		if v != "" && slices.Contains(proxyEnvKeys, k) {
+			return env
+		}
+	}
+	if rest, ok := strings.CutPrefix(proxy, "socks5://"); ok {
+		proxy = "socks5h://" + rest
+	}
+	for _, k := range proxyEnvKeys {
+		env = envWith(env, k, proxy)
+	}
+	has := false
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		if v != "" && (k == "no_proxy" || k == "NO_PROXY") {
+			has = true
+		}
+	}
+	if !has {
+		env = envWith(env, "no_proxy", "localhost,127.0.0.1,::1")
+		env = envWith(env, "NO_PROXY", "localhost,127.0.0.1,::1")
+	}
+	return env
+}
+
+// proxyShown is the proxy for the log, without its credentials.
+func proxyShown(proxy string) string {
+	u, err := url.Parse(proxy)
+	if err != nil {
+		return "set"
+	}
+	u.User = nil
+	return u.String()
+}
+
 func fetchText(ctx context.Context, u string, timeout time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -275,7 +361,7 @@ func fetchText(ctx context.Context, u string, timeout time.Duration) (string, er
 		if err != nil {
 			return nil, err
 		}
-		res, err := installHTTP.Do(req)
+		res, err := installClient(ctx, u).Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -322,7 +408,7 @@ func ContentLength(ctx context.Context, u string, timeout time.Duration) (int64,
 	if err != nil {
 		return 0, false
 	}
-	res, err := installHTTP.Do(req)
+	res, err := installClient(ctx, u).Do(req)
 	if err != nil {
 		return 0, false
 	}
@@ -362,6 +448,10 @@ func RunInstaller(ctx context.Context, spec InstallerSpec, onProgress func(Insta
 		log.Push("$ curl -fsSL " + spec.Script + " | " + spec.Shell)
 	}
 	log.Push("# " + osType() + " " + osRelease() + " " + nodeArch(runtime.GOARCH))
+	proxy := installProxy(ctx, spec.Script)
+	if proxy != "" {
+		log.Push("# proxy " + proxyShown(proxy))
+	}
 	onProgress(InstallerProgress{Step: "download"})
 	fail := func(message, code string) (string, error) {
 		log.Push(message)
@@ -425,6 +515,7 @@ func RunInstaller(ctx context.Context, spec InstallerSpec, onProgress func(Insta
 	env = envWithout(env, "TERM_PROGRAM")
 	env = envWith(env, "TERM", "dumb")
 	env = envWith(env, "NONINTERACTIVE", "1")
+	env = withProxyEnv(env, proxy)
 	var cmd *exec.Cmd
 	switch {
 	case win:
