@@ -60,7 +60,7 @@ const (
 
 	slpFadeIn      = 180 * time.Millisecond
 	slpFadeOut     = 120 * time.Millisecond
-	slpFadeTick    = 15 * time.Millisecond
+	slpFadeTick    = time.Second / 120 // a step each refresh of a ProMotion display
 	slpTick        = 100 * time.Millisecond
 	slpEscHold     = 1500 * time.Millisecond
 	slpUnlockGrace = 6 * time.Second
