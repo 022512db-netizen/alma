@@ -78,7 +78,8 @@ func ciGenerate(a *App, tid string, depth int, parts ...map[string]any) {
 //     its last text part open);
 //   - think: the open chat generating, reasoning, no text yet;
 //   - task: the open chat generating, a Task tool running;
-//   - side: a chat open, idle, while another generates in the sidebar.
+//   - side: a chat open, idle, while another generates in the sidebar;
+//   - goal: a chat open, idle, with a goal set (its indicator pulses).
 //
 // CI_BG=1 puts the window behind another app; CI_SECS (10) is how long
 // each state is measured; MYGO_ANIM_TRACE names what asks for frames.
@@ -91,7 +92,7 @@ func TestChatIdle(t *testing.T) {
 	if n, _ := strconv.Atoi(os.Getenv("CI_SECS")); n > 0 {
 		secs = n
 	}
-	for _, mode := range []string{"idle", "gen", "think", "task", "side"} {
+	for _, mode := range []string{"idle", "gen", "think", "task", "side", "goal"} {
 		if m := os.Getenv("CI_MODE"); m != "" && !strings.Contains(","+m+",", ","+mode+",") {
 			continue
 		}
@@ -142,6 +143,8 @@ func TestChatIdle(t *testing.T) {
 				map[string]any{"type": "text", "state": "done", "text": "I will ask a subagent to explore."},
 				map[string]any{"type": "tool-Task", "toolCallId": "ci-task", "state": "input-available",
 					"input": map[string]any{"description": "Explore the module", "prompt": "look around", "subagent_type": "Explore"}})
+		case "goal":
+			a.cvIndThread("t0").goal = &api.CVIndGoal{Condition: "Tests pass", SetAt: 1}
 		case "side":
 			ciGenerate(a, "t1", len(snaps["t1"].Messages),
 				map[string]any{"type": "text", "state": "streaming", "text": "Working on it"})
