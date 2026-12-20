@@ -634,3 +634,67 @@ func TestRoomRepeaterReadsAgainSoTheRelayGoesOn(t *testing.T) {
 		t.Fatalf("designer's second wake does not say why:\n%s", eph)
 	}
 }
+
+// yetone, room "all" on 0.4.2887: the room had run the relay before (别,
+// then PM's 逗), and when the owner gave it again Designer counted that
+// old 逗 as posted and said 你. Every bot's room context lists what was
+// posted since the owner's newest message, so an earlier round never counts.
+func TestRoomContextCountsOnlyPostsSinceTheOwnersNewestMessage(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.mu.Lock()
+	g.host.smallFn = func(_, _ string) string { return `{"actionable": true, "reason": "relay"}` }
+	g.host.mu.Unlock()
+	task := "挨个说出：别逗你爻光姐笑了 这句话的每一个字，要求必须按照顺序一个个说出来。"
+	// An earlier round, left in the room.
+	g.host.human(task)
+	g.host.say("old1", DefaultBotID, "alma", "别")
+	g.host.say("old2", g.dev.ID, g.dev.Slug, "逗")
+
+	g.host.human(task)
+	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, task); err != nil {
+		t.Fatal(err)
+	}
+	g.waitTurns(t, 1)
+	g.host.mu.Lock()
+	first := g.host.startedTurns[0].EphemeralContext
+	g.host.mu.Unlock()
+	if !strings.Contains(first, "Posted since the owner's newest message") || !strings.Contains(first, "- nothing yet") || strings.Contains(first, "逗") {
+		t.Fatalf("Alma's first turn context:\n%s", first)
+	}
+	g.host.say("a1", DefaultBotID, "alma", "别")
+	g.complete("a1")
+
+	turns := g.waitTurns(t, 2)
+	g.host.mu.Lock()
+	second := g.host.startedTurns[1].EphemeralContext
+	g.host.mu.Unlock()
+	if !strings.Contains(second, "1. alma (@alma): 别") || strings.Contains(second, "2. ") || strings.Contains(second, "逗") {
+		t.Fatalf("%s's turn context counts an earlier round:\n%s", turns[1], second)
+	}
+	if !strings.Contains(second, "belong to an earlier round") {
+		t.Fatalf("no earlier-round rule:\n%s", second)
+	}
+}
+
+func TestRoomSinceOwnerMarksOwnPostsAndSkipsSystem(t *testing.T) {
+	log := []RoomLine{
+		{ID: "h0", Kind: "human", Text: "old"},
+		{ID: "b0", Kind: "bot", BotID: "x", Name: "X", Slug: "x", Text: "old step"},
+		{ID: "h1", Kind: "human", Text: "go"},
+		{ID: "b1", Kind: "bot", BotID: "me", Name: "Me", Slug: "me", Text: "a\n b"},
+		{ID: "s1", Kind: "system", Text: "Me skipped"},
+		{ID: "b2", Kind: "bot", BotID: "x", Name: "X", Slug: "x", Text: "c"},
+	}
+	got := roomSinceOwner(log, "me")
+	for _, want := range []string{"1. Me (@me) — you: a b", "2. X (@x): c"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "old step") || strings.Contains(got, "skipped") {
+		t.Fatalf("lists an earlier round or a system line:\n%s", got)
+	}
+	if roomSinceOwner(log[1:2], "me") != "" {
+		t.Fatal("a window without the owner got a block")
+	}
+}

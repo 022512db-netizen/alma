@@ -1324,8 +1324,9 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 			continue
 		}
 		note, mark := "", ""
+		var roomLog []RoomLine
 		if room != nil {
-			roomLog := host.RoomLog(ctx, threadID, roomLogWindow)
+			roomLog = host.RoomLog(ctx, threadID, roomLogWindow)
 			if len(roomLog) > 0 {
 				mark = roomLog[len(roomLog)-1].ID
 			}
@@ -1383,7 +1384,7 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 
 		eph := teamCtx
 		if kind == "room" && room != nil {
-			eph = o.buildRoomPromptContext(ctx, room, bot, note)
+			eph = o.buildRoomPromptContext(ctx, room, bot, note, roomLog)
 		} else if eph == "" {
 			eph = "<team_channel>Respond concisely in character.</team_channel>"
 		}

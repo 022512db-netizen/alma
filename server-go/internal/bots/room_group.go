@@ -398,7 +398,7 @@ func longestCommonRun(a, b []rune) int {
 	return best
 }
 
-func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoomSummary, bot *BotProfile, note string) string {
+func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoomSummary, bot *BotProfile, note string, roomLog []RoomLine) string {
 	var members []string
 	for _, m := range room.Members {
 		if !m.Enabled {
@@ -441,9 +441,58 @@ func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoom
 	if goalBlock != "" {
 		lines = append(lines, "", goalBlock)
 	}
+	if since := roomSinceOwner(roomLog, bot.ID); since != "" {
+		lines = append(lines, "", since)
+	}
 	if note = strings.TrimSpace(note); note != "" {
 		lines = append(lines, "", "Why you were woken: "+note)
 	}
 	lines = append(lines, "</bot_room>")
 	return strings.Join(lines, "\n")
+}
+
+// roomSinceOwnerMax bounds the posts roomSinceOwner lists.
+const roomSinceOwnerMax = 24
+
+// roomSinceOwner lists what was posted after the owner's newest message,
+// in order, so a task given again is played from that message on. In a
+// room that had run the same relay before, Designer counted an earlier
+// round's 逗 as already posted and said 你, skipping 逗 (yetone, room
+// "all", 0.4.2887). "" when the window has no owner message.
+func roomSinceOwner(log []RoomLine, botID string) string {
+	last := -1
+	for i, l := range log {
+		if l.Kind == "human" {
+			last = i
+		}
+	}
+	if last < 0 {
+		return ""
+	}
+	var posts []string
+	for _, l := range log[last+1:] {
+		if l.Kind != "bot" {
+			continue
+		}
+		text := strings.Join(strings.Fields(l.Text), " ")
+		if r := []rune(text); len(r) > 160 {
+			text = string(r[:160]) + "…"
+		}
+		who := fmt.Sprintf("%s (@%s)", l.Name, l.Slug)
+		if l.BotID == botID {
+			who += " — you"
+		}
+		posts = append(posts, fmt.Sprintf("%d. %s: %s", len(posts)+1, who, text))
+	}
+	if n := len(posts); n > roomSinceOwnerMax {
+		posts = append([]string{fmt.Sprintf("(%d earlier posts not shown)", n-roomSinceOwnerMax)}, posts[n-roomSinceOwnerMax:]...)
+	}
+	out := []string{"Posted since the owner's newest message, in order (hidden and passed replies left out):"}
+	if len(posts) == 0 {
+		out = append(out, "- nothing yet")
+	} else {
+		out = append(out, posts...)
+	}
+	out = append(out, "When that message gives a task (again), only these posts count toward it: steps said before it belong to an earlier round, even when they look the same.")
+	return strings.Join(out, "\n")
 }
