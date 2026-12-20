@@ -167,6 +167,7 @@ func (s *Service) Register(r *router.Registry) {
 		r.Handle(http.MethodGet, "/api/herdr/chat", Group, false, s.chatPage)
 		r.Handle(http.MethodGet, "/api/herdr/subagent", Group, false, s.subagentPage)
 		r.Handle(http.MethodGet, "/api/herdr/sent", Group, false, s.sentFile) // sent.go
+		s.registerChatLast(r)                                                 // chat_last.go
 	}
 	if s.Hub != nil {
 		s.registerB88(r)

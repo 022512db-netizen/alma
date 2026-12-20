@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"sort"
 	"sync"
@@ -30,6 +31,9 @@ type Prefs interface {
 
 const activityFetches = 3
 
+// activityBatch is how many panes one POST /api/herdr/chat/last asks for.
+const activityBatch = 100
+
 // Activity follows one host's store: herdr's snapshot carries no times, so
 // a conversation's time is its transcript's last item, and after that the
 // moment its status changed.
@@ -45,7 +49,10 @@ type Activity struct {
 	fetched  map[string]string
 	queue    []string
 	running  int
-	lastSeq  uint64
+	// perPane: the host has no POST /api/herdr/chat/last (an older Alma);
+	// each pane's time is a GET /api/herdr/chat of its own.
+	perPane bool
+	lastSeq uint64
 	// stopped: panes the user stopped, until when; the status change
 	// that follows is theirs, read already (T3Code: a stopped run is
 	// not news).
@@ -240,22 +247,74 @@ func (a *Activity) sync() {
 
 func (a *Activity) pump() {
 	a.mu.Lock()
-	var start []string
+	var start [][]string
 	for a.running < activityFetches && len(a.queue) > 0 {
-		start = append(start, a.queue[0])
-		a.queue = a.queue[1:]
+		n := 1
+		if !a.perPane {
+			n = min(activityBatch, len(a.queue))
+		}
+		start = append(start, a.queue[:n:n])
+		a.queue = a.queue[n:]
 		a.running++
 	}
 	a.mu.Unlock()
-	for _, id := range start {
-		go func(id string) {
-			a.readTime(id)
+	for _, ids := range start {
+		go func(ids []string) {
+			a.readTimes(ids)
 			a.mu.Lock()
 			a.running--
 			a.mu.Unlock()
 			a.pump()
-		}(id)
+		}(ids)
 	}
+}
+
+// readTimes reads ids' times: one POST /api/herdr/chat/last for them
+// all, and GET /api/herdr/chat for any it leaves out (each, when the
+// host has no such route).
+func (a *Activity) readTimes(ids []string) {
+	if len(ids) > 1 {
+		ids = a.readLast(ids)
+	}
+	for _, id := range ids {
+		a.readTime(id)
+	}
+}
+
+// readLast asks POST /api/herdr/chat/last for ids' last transcript items
+// and applies each as readTime would; it returns the ids left for
+// readTime: all of them when the route fails or is missing.
+func (a *Activity) readLast(ids []string) (rest []string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	r, err := a.store.Backend.Post(ctx, "/api/herdr/chat/last", map[string]any{"panes": ids})
+	if err != nil {
+		return ids
+	}
+	last, ok := jobj(r.JSON)["last"].(map[string]any)
+	if !r.OK || !ok {
+		if r.Status == http.StatusNotFound || r.Status == http.StatusMethodNotAllowed {
+			a.mu.Lock()
+			a.perPane = true
+			a.mu.Unlock()
+		}
+		return ids
+	}
+	for _, id := range ids {
+		v, ok := last[id]
+		if !ok {
+			rest = append(rest, id)
+			continue
+		}
+		it := jobj(v)
+		if iid, _ := it["id"].(string); iid == "" {
+			continue
+		}
+		if t, ok := chatItemTime(it); ok {
+			a.transcriptTime(id, t)
+		}
+	}
+	return rest
 }
 
 // chatItemTime is the "time" of a transcript item, the one field of H2's

@@ -76,6 +76,23 @@ func hiFake(t *testing.T, f herdrsynth.Feed, every time.Duration, sent, reqs *at
 			map[string]any{"id": pane + "-1", "kind": "assistant", "text": "Done: the module is refactored.", "time": "2026-12-20T10:00:00Z"},
 		}}})
 	})
+	// Every pane's last item at once (chat_last.go); HI_NOLAST=1 is a
+	// server without the route.
+	mux.HandleFunc("/api/herdr/chat/last", func(w http.ResponseWriter, r *http.Request) {
+		reqs.Add(1)
+		kinds.add("POST /api/herdr/chat/last")
+		if os.Getenv("HI_NOLAST") != "" {
+			http.NotFound(w, r)
+			return
+		}
+		var in struct{ Panes []string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		last := map[string]any{}
+		for _, p := range in.Panes {
+			last[p] = map[string]any{"id": p + "-1", "time": "2026-12-20T10:00:00Z"}
+		}
+		js(w, map[string]any{"last": last})
+	})
 	mux.HandleFunc("/api/herdr/info", func(w http.ResponseWriter, r *http.Request) { js(w, map[string]any{"online": true}) })
 	mux.HandleFunc("/ws/herdr", func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, nil)
@@ -321,7 +338,7 @@ func TestHerdrIdle(t *testing.T) {
 				t.Logf("%-8s req/min %6.1f  %s", mode, float64(k1[key]-k0[key])/wall.Minutes(), key)
 			}
 			// What connecting cost, before the measured span.
-			t.Logf("%-8s connect: %d GET /api/herdr/chat limit=1, %d requests in all", mode, k0["GET /api/herdr/chat limit=1"], r0)
+			t.Logf("%-8s connect: %d GET /api/herdr/chat limit=1, %d POST /api/herdr/chat/last, %d requests in all", mode, k0["GET /api/herdr/chat limit=1"], k0["POST /api/herdr/chat/last"], r0)
 		}
 		a.Close()
 	}
