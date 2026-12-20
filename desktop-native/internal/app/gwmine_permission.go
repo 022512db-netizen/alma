@@ -362,7 +362,7 @@ func gwmPermSR(c *ui.Context, pal gwmPermPalette, granted bool, now time.Time) {
 		gwmPermTile(c, pal, granted, func() {
 			dy, op := gwmBob(now)
 			ui.Icon(c, gwmiAArrowUp).Size(13, 13).TextColor(pal.link).Translate(0, dy).Opacity(op)
-			c.After(time.Second / 60)
+			c.LoopFrame() // an endless bob: on the 30 fps grid of the window's loops
 		})
 	})
 	if granted {

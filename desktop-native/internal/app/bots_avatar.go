@@ -313,7 +313,7 @@ func botAvatarMotion(c *ui.Context, seed string, size float32, speaking bool) (b
 	blink = pos >= botAvatarBlinkCycleMs-botAvatarBlinkDurMs
 	phase := float64(pos) / float64(botAvatarBlinkCycleMs)
 	dy = float32(math.Sin(phase*2*math.Pi)) * (size * 0.045)
-	c.After(33 * time.Millisecond)
+	c.LoopFrame() // endless while it speaks: on the 30 fps grid of the window's loops
 	return blink, dy
 }
 

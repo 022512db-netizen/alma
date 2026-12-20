@@ -106,7 +106,7 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 		// animate-pulse: opacity 1 -> .5 -> 1 over 2s, cubic-bezier(.4,0,.6,1).
 		ph := float64(c.Now().UnixMilli()%2000) / 2000
 		b.Opacity(float32(0.75 + 0.25*math.Cos(ph*2*math.Pi)))
-		c.After(time.Second / 120)
+		c.LoopFrame() // endless while it compacts: on the 30 fps grid of the window's loops
 	}
 	if b.Clicked() {
 		a.cv.gaugeOpen = !a.cv.gaugeOpen
