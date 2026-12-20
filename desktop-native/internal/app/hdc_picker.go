@@ -200,6 +200,9 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		effort = opts.StartEffort(cur, "")
 	}
 	if !d.picker.pendingAt.IsZero() && time.Since(d.picker.pendingAt) < 10*time.Second {
+		// Built again when the choice expires unconfirmed, not on whatever
+		// rebuilds the window next.
+		c.After(10*time.Second - time.Since(d.picker.pendingAt) + 5*time.Millisecond)
 		if d.picker.pendingModel != "" {
 			if cur != "" && (strings.EqualFold(cur, d.picker.pendingModel) || strings.HasSuffix(strings.ToLower(d.picker.pendingModel), "/"+strings.ToLower(cur))) {
 				d.picker.pendingModel = ""
