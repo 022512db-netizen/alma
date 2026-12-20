@@ -80,6 +80,13 @@ func (a *App) hdsSectionsGrouped(shown, urgent []herdr.Conversation, activeTab s
 }
 
 func (a *App) hdsSectionsForHost(hostID string, shown, urgent []herdr.Conversation, activeTab string, groups map[string]herdr.ThreadGroup) (working, settled []herdr.Conversation) {
+	working, settled, _, _ = a.hdsSectionUnits(hostID, shown, urgent, activeTab, groups)
+	return working, settled
+}
+
+// hdsSectionUnits is hdsSectionsForHost with each section's units as well
+// (what hdsUnits of its rows gives back: whole units of shown, in order).
+func (a *App) hdsSectionUnits(hostID string, shown, urgent []herdr.Conversation, activeTab string, groups map[string]herdr.ThreadGroup) (working, settled []herdr.Conversation, workingUnits, settledUnits []hdsUnit) {
 	s := &a.hds
 	if activeTab != s.pinTab {
 		s.pinTab, s.pinSec = activeTab, ""
@@ -95,7 +102,9 @@ func (a *App) hdsSectionsForHost(hostID string, shown, urgent []herdr.Conversati
 		}
 		return cv.Pane.AgentStatus == herdr.StatusWorking || leadWorking[cv.Pane.ID]
 	}
-	units := hdsUnits(shown)
+	buf := hdsUnitsTemp(shown) // read here, copied into the sections
+	defer hdsUnitsDone(buf)
+	units := *buf
 	// Group cohesion: if any non-urgent unit in a ThreadGroup is Working,
 	// keep all non-urgent units of that group together in Working.
 	groupWorking := map[string]bool{}
@@ -155,14 +164,17 @@ func (a *App) hdsSectionsForHost(hostID string, shown, urgent []herdr.Conversati
 		}
 		if sec == hdsSecWorking {
 			working = u.appendRows(working)
+			workingUnits = append(workingUnits, *u)
 		} else {
 			if settled == nil {
 				settled = make([]herdr.Conversation, 0, len(shown))
+				settledUnits = make([]hdsUnit, 0, len(units)-k)
 			}
 			settled = u.appendRows(settled)
+			settledUnits = append(settledUnits, *u)
 		}
 	}
-	return working, settled
+	return working, settled, workingUnits, settledUnits
 }
 
 func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown, urgent, snoozed []herdr.Conversation, activeTab string, now int64) {
@@ -172,13 +184,12 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 		hostID = sel.Host.ID
 	}
 	groups := a.hdsTabGroups(hostID)
-	working, settled := a.hdsSectionsForHost(hostID, shown, urgent, activeTab, groups)
 	// Each section's units once (hds_nest.go): what a section counts,
 	// sorts and draws (hdsUnits of a section's rows gives back its units).
+	working, settled, workingUnits, settledUnits := a.hdsSectionUnits(hostID, shown, urgent, activeTab, groups)
 	if len(working) > 0 {
-		units := hdsUnits(working)
-		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(units), false, &s.workingFolded, "alma.herdr.workingFolded", func() {
-			a.hdsWorkingUnits(c, p, sel, working, units, project == nil, activeTab, now)
+		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(workingUnits), false, &s.workingFolded, "alma.herdr.workingFolded", func() {
+			a.hdsWorkingUnits(c, p, sel, working, workingUnits, project == nil, activeTab, now)
 		})
 	}
 	if len(snoozed) > 0 {
@@ -188,7 +199,6 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 		return
 	}
 	snap := sel.State.Snapshot
-	settledUnits := hdsUnits(settled)
 	if !hdsKnowsTimes(snap) {
 		// An older computer doesn't say when chats moved: one Settled
 		// section, by workspace, as before.

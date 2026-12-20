@@ -92,10 +92,11 @@ func hdsUnitsFeed(r *rand.Rand) []herdr.Conversation {
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.Local).UnixMilli()
 	for i := range n {
 		var cv herdr.Conversation
+		st := []herdr.AgentStatus{herdr.StatusIdle, herdr.StatusIdle, herdr.StatusWorking, herdr.StatusDone, herdr.StatusBlocked}[r.Intn(5)]
 		if r.Intn(3) == 0 {
-			cv = hdsConv(tab(), herdr.StatusIdle)
+			cv = hdsConv(tab(), st)
 		} else {
-			cv = hdsKid(tab(), fmt.Sprintf("p%d", i), herdr.StatusIdle, 0)
+			cv = hdsKid(tab(), fmt.Sprintf("p%d", i), st, 0)
 		}
 		cv.Under = under[cv.Tab.ID]
 		if r.Intn(5) != 0 {
@@ -125,6 +126,13 @@ func TestHdsUnitsMatchesReference(t *testing.T) {
 		for _, u := range sorted {
 			sec := hdsTimeSection(u.time(), now)
 			wantSec[sec] = append(wantSec[sec], u.rows()...)
+		}
+		// The sections hand back their units: hdsUnits of their rows.
+		a := &App{}
+		urgent := hdsUrgent(rows)
+		wk, st, wku, stu := a.hdsSectionUnits("", rows, urgent, "", nil)
+		if !reflect.DeepEqual(wku, hdsUnitsRef(wk)) || !reflect.DeepEqual(stu, hdsUnitsRef(st)) {
+			t.Fatalf("feed %d: section units differ", i)
 		}
 		units := hdsUnits(rows)
 		for sec, su := range hdsByTimeUnits(units, now) {

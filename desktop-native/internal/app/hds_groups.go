@@ -269,19 +269,21 @@ func hdsGroupUnits(units []hdsUnit, groups map[string]herdr.ThreadGroup) []hdsLi
 	if len(units) == 0 {
 		return nil
 	}
+	// A block of one unit is a window on units (capped: never appended
+	// into), not a copy of it.
 	if len(groups) == 0 {
 		out := make([]hdsListBlock, len(units))
-		for i, u := range units {
-			out[i] = hdsListBlock{Units: []hdsUnit{u}}
+		for i := range units {
+			out[i] = hdsListBlock{Units: units[i : i+1 : i+1]}
 		}
 		return out
 	}
 	var out []hdsListBlock
 	idx := map[string]int{}
-	for _, u := range units {
+	for i, u := range units {
 		g, ok := groups[u.Lead.Tab.ID]
 		if !ok || g.ID == "" {
-			out = append(out, hdsListBlock{Units: []hdsUnit{u}})
+			out = append(out, hdsListBlock{Units: units[i : i+1 : i+1]})
 			continue
 		}
 		if pos, exists := idx[g.ID]; exists {

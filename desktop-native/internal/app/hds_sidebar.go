@@ -253,8 +253,9 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if project != nil {
 			pid = project.ID
 		}
-		for _, cv := range herdr.Conversations(snap, &act, pid) {
-			if cv.Unread {
+		list := s.convs.view(sel, &act, pid) // the list's own (hds_convmemo.go)
+		for i := range list {
+			if list[i].Unread {
 				unread++
 			}
 		}

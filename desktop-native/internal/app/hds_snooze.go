@@ -102,7 +102,9 @@ func hdsSplitSnoozed(list []herdr.Conversation, nowMs int64) (snoozed, rest []he
 		sendAt int64
 	}
 	var snz []item
-	units := hdsUnits(list)
+	buf := hdsUnitsTemp(list)
+	defer hdsUnitsDone(buf)
+	units := *buf
 	rest = make([]herdr.Conversation, 0, len(list))
 	for i := range units {
 		u := &units[i]

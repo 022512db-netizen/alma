@@ -12,8 +12,10 @@ package app
 // main chat and once beside it).
 
 import (
+	"slices"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -182,18 +184,49 @@ func hdsUnits(rows []herdr.Conversation) []hdsUnit {
 	if len(rows) == 0 {
 		return nil
 	}
+	return hdsUnitsInto(make([]hdsUnit, 0, len(rows)), rows)
+}
+
+// hdsUnitsScratch is what hdsUnits works in and keeps nothing of: one in
+// a pool, as the list groups its rows several times a build.
+type hdsUnitsScratch struct {
+	homes  []string
+	placed []bool
+	led    map[string]bool
+	at     map[string]int
+}
+
+var hdsUnitsScratchPool = sync.Pool{New: func() any {
+	return &hdsUnitsScratch{led: map[string]bool{}, at: map[string]int{}}
+}}
+
+// hdsUnitsInto is hdsUnits in dst's room (dst[:0]; what was there is
+// written over).
+func hdsUnitsInto(dst []hdsUnit, rows []herdr.Conversation) []hdsUnit {
+	units := dst[:0]
+	if len(rows) == 0 {
+		return units
+	}
+	units = slices.Grow(units, len(rows))
+	sc := hdsUnitsScratchPool.Get().(*hdsUnitsScratch)
+	defer func() {
+		clear(sc.homes)
+		clear(sc.led)
+		clear(sc.at)
+		hdsUnitsScratchPool.Put(sc)
+	}()
 	home := hdsHomes(rows)
-	homes := make([]string, len(rows))
-	led := make(map[string]bool, len(rows))
+	homes := slices.Grow(sc.homes[:0], len(rows))[:len(rows)]
+	placed := slices.Grow(sc.placed[:0], len(rows))[:len(rows)]
+	clear(placed)
+	sc.homes, sc.placed = homes, placed
+	led, at := sc.led, sc.at
 	for i := range rows {
 		homes[i] = home(rows[i])
 		if hdsIsLead(rows[i]) && homes[i] == rows[i].Tab.ID {
 			led[rows[i].Tab.ID] = true
 		}
 	}
-	units := make([]hdsUnit, 0, len(rows))
-	at := make(map[string]int, len(rows))
-	placed := make([]bool, len(rows))
 	for i := range rows {
 		cv := &rows[i]
 		h := homes[i]
@@ -221,6 +254,25 @@ func hdsUnits(rows []herdr.Conversation) []hdsUnit {
 		}
 	}
 	return units
+}
+
+// hdsUnitsTemp is units to read while a function runs and give back with
+// hdsUnitsDone (a unit's Kids are its own and may be kept).
+var hdsUnitsTempPool sync.Pool
+
+func hdsUnitsTemp(rows []herdr.Conversation) *[]hdsUnit {
+	buf, _ := hdsUnitsTempPool.Get().(*[]hdsUnit)
+	if buf == nil {
+		buf = new([]hdsUnit)
+	}
+	*buf = hdsUnitsInto(*buf, rows)
+	return buf
+}
+
+func hdsUnitsDone(buf *[]hdsUnit) {
+	clear(*buf)
+	*buf = (*buf)[:0]
+	hdsUnitsTempPool.Put(buf)
 }
 
 // hdsTabsOf is the rows of every unit one of some is in: the units of what

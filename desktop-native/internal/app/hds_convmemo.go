@@ -39,15 +39,23 @@ func (m *hdsConvMemo) get(sel hdsSel, act *herdr.ActivityState, pid string) []he
 	if sel.Store == nil || act == nil {
 		return herdr.Conversations(sel.State.Snapshot, act, pid)
 	}
+	return slices.Clone(m.view(sel, act, pid))
+}
+
+// view is get's list itself, to read and never change.
+func (m *hdsConvMemo) view(sel hdsSel, act *herdr.ActivityState, pid string) []herdr.Conversation {
+	if sel.Store == nil || act == nil {
+		return herdr.Conversations(sel.State.Snapshot, act, pid)
+	}
 	for i := range m.ent {
 		e := &m.ent[i]
 		if e.store == sel.Store && e.seq == sel.State.Seq && e.pid == pid && e.base == act.Baseline &&
 			sameMap(e.times, act.Times) && sameMap(e.seen, act.Seen) {
-			return slices.Clone(e.list)
+			return e.list
 		}
 	}
 	list := herdr.Conversations(sel.State.Snapshot, act, pid)
 	m.ent[m.next] = hdsConvEnt{sel.Store, sel.State.Seq, act.Times, act.Seen, act.Baseline, pid, list}
 	m.next = (m.next + 1) % len(m.ent)
-	return slices.Clone(list)
+	return list
 }
