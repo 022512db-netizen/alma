@@ -1286,6 +1286,9 @@ func (a *App) artSubOutputs(threadID, msgID, callID string, output json.RawMessa
 }
 
 func outParseTime(s string) time.Time {
+	if s == "" { // a message still streaming has none; a failed Parse allocates
+		return time.Time{}
+	}
 	t, _ := time.Parse(time.RFC3339Nano, s)
 	return t
 }

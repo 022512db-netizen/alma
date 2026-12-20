@@ -32,8 +32,13 @@ func outRuns(msgs []api.Message) []outRunRef {
 	var out []outRunRef
 	for i := range msgs {
 		m := &msgs[i]
+		// Checked before meta is made: it goes to the heap, and this runs
+		// over every message each frame the outputs panel shows.
+		if m.Role() != "assistant" || m.Metadata.Extra["personal"] == nil {
+			continue
+		}
 		var meta api.D6NoticeMeta
-		if m.Role() != "assistant" || !m.Metadata.Get("personal", &meta) || meta.RunID == "" || meta.ThreadID == "" {
+		if !m.Metadata.Get("personal", &meta) || meta.RunID == "" || meta.ThreadID == "" {
 			continue
 		}
 		j, ok := idx[meta.RunID]
