@@ -65,6 +65,10 @@ type cvIndT struct {
 	loop   *api.CVIndLoop
 	glAt   int64
 	glBusy bool
+	// The poll's next fetch is armed (cvIndGLArm), and the frame that last
+	// showed the indicator: the poll runs while it shows, off the build.
+	glArmed bool
+	glSeen  uint64
 
 	editing   bool
 	editFocus bool
@@ -620,17 +624,54 @@ func (a *App) cvIndFetchGL(id string, force bool) {
 	go func() {
 		g, gerr := a.client.CVIndGoal(a.ctx, id)
 		l, lerr := a.client.CVIndLoop(a.ctx, id)
-		a.update(func() {
+		// An answer like the last one redraws nothing: the poll asks every
+		// 10s, and the goal or loop is mostly as it was.
+		a.updateIf(func() bool {
 			t.glBusy = false
 			t.glAt = nowMs()
-			if gerr == nil {
-				t.goal = g
+			changed := false
+			if gerr == nil && !cvIndSame(t.goal, g) {
+				t.goal, changed = g, true
 			}
-			if lerr == nil {
-				t.loop = l
+			if lerr == nil && !cvIndSame(t.loop, l) {
+				t.loop, changed = l, true
 			}
+			a.cvIndGLArm(id, cvIndGLPoll)
+			return changed
 		})
 	}()
+}
+
+// cvIndSame is whether two answers say the same.
+func cvIndSame[T comparable](x, y *T) bool {
+	if x == nil || y == nil {
+		return x == y
+	}
+	return *x == *y
+}
+
+// cvIndGLArm has the indicator's poll fetch again in d, from a timer
+// rather than the build: a build-time timer built the whole window every
+// 10s only to ask. The fetch runs only if the last frame still showed the
+// indicator; one that didn't leaves the poll for its next mount.
+func (a *App) cvIndGLArm(id string, d time.Duration) {
+	t := a.cvIndThread(id)
+	if t.glArmed {
+		return
+	}
+	t.glArmed = true
+	time.AfterFunc(d, func() {
+		if a.ctx != nil && a.ctx.Err() != nil {
+			return
+		}
+		a.updateIf(func() bool {
+			t.glArmed = false
+			if a.current == id && t.glSeen == a.picFrame.Load() {
+				a.cvIndFetchGL(id, true)
+			}
+			return false
+		})
+	})
 }
 
 // cvIndGLAct is GoalLoopIndicator's act: run fn, then refetch.
@@ -656,14 +697,16 @@ func (a *App) cvGoalLoop(c *ui.Context, p *theme.Palette, home bool) {
 	w := ui.Column(c.Key("cvgl-" + id)).Shrink(0).Gap(4.875)
 	mounted := false
 	ui.Local(w, cvIndGLMountKey{}, func() bool { mounted = true; return true })
+	t.glSeen = a.picFrame.Load()
 	if mounted {
 		t.editing = false
 		a.cvIndFetchGL(id, false)
-	} else if !t.glBusy && t.glAt > 0 {
+	}
+	if !t.glBusy && !t.glArmed && t.glAt > 0 {
 		if left := cvIndGLPoll.Milliseconds() - (nowMs() - t.glAt); left <= 0 {
 			a.cvIndFetchGL(id, true)
 		} else {
-			c.After(time.Duration(left) * time.Millisecond)
+			a.cvIndGLArm(id, time.Duration(left)*time.Millisecond)
 		}
 	}
 	goal, loop := t.goal, t.loop
