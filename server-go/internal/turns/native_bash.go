@@ -23,6 +23,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"regexp"
@@ -80,6 +81,14 @@ var (
 	bashStallCheck      = time.Duration(bashStallCheckMs) * time.Millisecond
 	bashForceKill       = time.Duration(bashForceKillMs) * time.Millisecond
 	bashExitGrace       = time.Duration(bashExitGraceMs) * time.Millisecond
+	// bashKillGiveUp: how long a command that was force-killed may take to
+	// go; past it the call returns without it (a process stuck in the
+	// kernel outlives taskkill, and the call waited on it for good).
+	bashKillGiveUp = 5 * time.Second
+	// rtkRewriteWait bounds `rtk rewrite` as the caller sees it, and
+	// rtkStuckFor is how long rtk is left out after one did not answer.
+	rtkRewriteWait = 3 * time.Second
+	rtkStuckFor    = 10 * time.Minute
 )
 
 // ---------------------------------------------------------------------------
@@ -281,7 +290,7 @@ func rtkFirstWord(cmd string) (string, int, bool) {
 }
 
 func rtkApply(cfg *nodebridge.TurnNativeRtk, command string) string {
-	if cfg == nil || cfg.Prefix == "" {
+	if cfg == nil || cfg.Prefix == "" || rtkStuck() {
 		return command
 	}
 	t := jsTrim(command)
@@ -319,7 +328,7 @@ func rtkApplyFull(cfg *nodebridge.TurnNativeRtk, command string) string {
 	if simple := rtkApply(cfg, command); simple != command {
 		return simple
 	}
-	if cfg == nil || cfg.Prefix == "" || cfg.Binary == "" || cfg.PowerShell {
+	if cfg == nil || cfg.Prefix == "" || cfg.Binary == "" || cfg.PowerShell || rtkStuck() {
 		return command
 	}
 	if strings.TrimSpace(command) == "" || utf16Len(command) > rtkRewriteMaxChars {
@@ -348,6 +357,8 @@ var (
 		defer cancel()
 		cmd := exec.CommandContext(ctx, binary, "rewrite", "--", command)
 		rtkHideWindow(cmd)
+		// A child of rtk's holding stdout kept Output waiting after the kill.
+		cmd.WaitDelay = 500 * time.Millisecond
 		out, err := cmd.Output()
 		code := 0
 		if err != nil {
@@ -375,7 +386,10 @@ func rtkRewrite(binary, command string) (string, bool) {
 		return h.out, h.ok
 	}
 	rtkRewriteMu.Unlock()
-	code, out := rtkRewriteRun(binary, command)
+	code, out, ok := rtkRewriteBounded(binary, command)
+	if !ok {
+		return "", false
+	}
 	text := strings.TrimSuffix(strings.TrimSuffix(out, "\n"), "\r")
 	h := rtkRewriteHit{}
 	if (code == 0 || code == 3) && strings.TrimSpace(text) != "" && text != command && rtkMentionRe.MatchString(text) {
@@ -392,6 +406,48 @@ func rtkRewrite(binary, command string) (string, bool) {
 	rtkRewriteCache[command] = h
 	rtkRewriteMu.Unlock()
 	return h.out, h.ok
+}
+
+var (
+	rtkStuckMu    sync.Mutex
+	rtkStuckUntil time.Time
+)
+
+// rtkStuck: an `rtk rewrite` did not answer lately, so rtk — its rewrite
+// and its prefix — is left out of commands for a while. A hung rtk had
+// every Bash call wait on it for good: echo and pwd too, in every thread,
+// until Alma restarted (Discord: cgyy).
+func rtkStuck() bool {
+	rtkStuckMu.Lock()
+	defer rtkStuckMu.Unlock()
+	return time.Now().Before(rtkStuckUntil)
+}
+
+// rtkRewriteBounded is rtkRewriteRun with an answer within rtkRewriteWait
+// whatever rtk does: false (and rtk left out for rtkStuckFor) when it has
+// none by then; the run finishes on its own.
+func rtkRewriteBounded(binary, command string) (int, string, bool) {
+	type res struct {
+		code int
+		out  string
+	}
+	ch := make(chan res, 1)
+	go func() {
+		code, out := rtkRewriteRun(binary, command)
+		ch <- res{code, out}
+	}()
+	t := time.NewTimer(rtkRewriteWait)
+	defer t.Stop()
+	select {
+	case r := <-ch:
+		return r.code, r.out, true
+	case <-t.C:
+		rtkStuckMu.Lock()
+		rtkStuckUntil = time.Now().Add(rtkStuckFor)
+		rtkStuckMu.Unlock()
+		log.Printf("[bash] rtk rewrite did not answer in %v: commands run without rtk for %v", rtkRewriteWait, rtkStuckFor)
+		return 0, "", false
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1099,8 +1155,8 @@ func runBashForeground(ctx context.Context, sp bashSpawn, o bashFgOpts) (*bashFg
 		return nil, &nativeToolError{Msg: fmt.Sprintf("Failed to start shell %q (cwd: %s): %s", sp.label(), sp.cwd, spawnErrorText(sp.file, err))}
 	}
 
-	var timedOut, stalled, aborted bool
-	var forceKill, exitGrace <-chan time.Time
+	var timedOut, stalled, aborted, gaveUp bool
+	var forceKill, exitGrace, giveUp <-chan time.Time
 	deadline := time.Now().Add(o.timeout)
 	timeoutT := time.NewTimer(o.timeout)
 	defer timeoutT.Stop()
@@ -1158,6 +1214,9 @@ loop:
 			exitGrace = time.After(bashExitGrace)
 		case <-exitGrace:
 			break loop
+		case <-giveUp:
+			gaveUp = true
+			break loop
 		case <-timeoutT.C:
 			timedOut = true
 			startKill()
@@ -1176,6 +1235,7 @@ loop:
 		case <-forceKill:
 			forceKill = nil
 			p.kill(syscall.SIGKILL)
+			giveUp = time.After(bashKillGiveUp)
 		case <-promoteC:
 			promoteC = nil
 			desc := "[auto-promoted to background after " + jsjson.FormatNumber(jsRound(time.Since(p.start).Seconds())) + "s]"
@@ -1201,6 +1261,9 @@ loop:
 	}
 	if aborted {
 		stderr += "\n[alma] Process killed: the caller aborted (generation stopped or the requesting sandbox timed out)"
+	}
+	if gaveUp {
+		stderr += "\n[alma] The process did not exit after it was killed; this call returned without it"
 	}
 	code := 1
 	select {
