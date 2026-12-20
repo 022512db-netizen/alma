@@ -272,6 +272,7 @@ type prCache struct {
 	cache       map[string]*prEntry
 	ghDownUntil int64
 	slots       chan struct{}
+	branches    refsMemo[string]
 
 	run   prRun        // tests
 	nowMS func() int64 // tests
@@ -454,15 +455,41 @@ func (c *prCache) trimLocked(now int64, keep string) {
 }
 
 // branchOf is branchOf: "" when detached, not a repository, or the default
-// branch.
+// branch. It is kept while the folder's refs stand (gitRefsStamp).
 func (c *prCache) branchOf(ctx context.Context, cwd string) string {
+	gitDir, stamp, ok := gitRefsStamp(cwd, refsNow())
+	if !ok {
+		branch, _ := c.branchOfGit(ctx, cwd)
+		return branch
+	}
+	if b, ok := c.branches.get(cwd, gitDir, stamp, c.nowMS()); ok {
+		return b
+	}
+	at := c.nowMS()
+	branch, repo := c.branchOfGit(ctx, cwd)
+	if !repo {
+		c.branches.forget(cwd)
+		return branch
+	}
+	if !c.branches.verified(cwd, gitDir) {
+		out, err := c.run(ctx, "git", []string{"rev-parse", "--absolute-git-dir"}, cwd)
+		if err != nil || !gitDirIs(out, gitDir) {
+			return branch
+		}
+	}
+	c.branches.put(cwd, gitDir, stamp, at, branch)
+	return branch
+}
+
+// branchOfGit is branchOf, asking git; repo is whether git found one.
+func (c *prCache) branchOfGit(ctx context.Context, cwd string) (branch string, repo bool) {
 	out, err := c.run(ctx, "git", []string{"rev-parse", "--abbrev-ref", "HEAD"}, cwd)
 	if err != nil {
-		return ""
+		return "", false
 	}
-	branch := jsonx.TrimJS(out)
+	branch = jsonx.TrimJS(out)
 	if branch == "" || branch == "HEAD" {
-		return ""
+		return "", true
 	}
 	head := ""
 	if out, err := c.run(ctx, "git", []string{"symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"}, cwd); err == nil {
@@ -473,9 +500,9 @@ func (c *prCache) branchOf(ctx context.Context, cwd string) string {
 		main = ""
 	}
 	if branch == main || (main == "" && (branch == "main" || branch == "master")) {
-		return ""
+		return "", true
 	}
-	return branch
+	return branch, true
 }
 
 var (

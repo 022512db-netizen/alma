@@ -89,15 +89,9 @@ func landedOf(ctx context.Context, run gitRun, cwd string) *herdrLanded {
 	if base == "" {
 		return nil
 	}
-	status, err := run(ctx, []string{"status", "--porcelain"}, cwd)
-	if err != nil {
+	changes, ok := landedChanges(ctx, run, cwd)
+	if !ok {
 		return nil
-	}
-	changes := 0
-	for _, l := range strings.Split(status, "\n") {
-		if strings.TrimSpace(l) != "" {
-			changes++
-		}
 	}
 	ahead := 0
 	if out, err := run(ctx, []string{"rev-list", "--count", base + "..HEAD"}, cwd); err == nil {
@@ -106,13 +100,68 @@ func landedOf(ctx context.Context, run gitRun, cwd string) *herdrLanded {
 	if ahead > 0 && mergesToNothing(ctx, run, cwd, base) {
 		ahead = 0
 	}
-	l := &herdrLanded{state: "landed", branch: branch, base: base, ahead: ahead, changes: changes}
+	return landedFrom(landedRefs{branch: branch, base: base, ahead: ahead}, changes)
+}
+
+// landedChanges is how many changes git status lists in cwd.
+func landedChanges(ctx context.Context, run gitRun, cwd string) (int, bool) {
+	status, err := run(ctx, []string{"status", "--porcelain"}, cwd)
+	if err != nil {
+		return 0, false
+	}
+	changes := 0
+	for _, l := range strings.Split(status, "\n") {
+		if strings.TrimSpace(l) != "" {
+			changes++
+		}
+	}
+	return changes, true
+}
+
+// landedRefs is what landedOf reads from refs: all but the changes.
+type landedRefs struct {
+	branch, base string
+	ahead        int
+}
+
+func landedFrom(r landedRefs, changes int) *herdrLanded {
+	l := &herdrLanded{state: "landed", branch: r.branch, base: r.base, ahead: r.ahead, changes: changes}
 	switch {
 	case changes > 0:
 		l.state = "dirty"
-	case ahead > 0:
+	case r.ahead > 0:
 		l.state = "ahead"
 	}
+	return l
+}
+
+// lookup is landedOf, with what it read from refs kept while they stand
+// (gitRefsStamp): then only git status runs.
+func (c *landedCache) lookup(ctx context.Context, cwd string) *herdrLanded {
+	gitDir, stamp, ok := gitRefsStamp(cwd, refsNow())
+	if !ok {
+		return landedOf(ctx, c.run, cwd)
+	}
+	if r, ok := c.refs.get(cwd, gitDir, stamp, c.nowMS()); ok {
+		changes, ok := landedChanges(ctx, c.run, cwd)
+		if !ok {
+			return nil
+		}
+		return landedFrom(r, changes)
+	}
+	at := c.nowMS()
+	l := landedOf(ctx, c.run, cwd)
+	if l == nil {
+		c.refs.forget(cwd)
+		return nil
+	}
+	if !c.refs.verified(cwd, gitDir) {
+		out, err := c.run(ctx, []string{"rev-parse", "--absolute-git-dir"}, cwd)
+		if err != nil || !gitDirIs(out, gitDir) {
+			return l // git looks elsewhere than findGitDir: ask it each time
+		}
+	}
+	c.refs.put(cwd, gitDir, stamp, at, landedRefs{branch: l.branch, base: l.base, ahead: l.ahead})
 	return l
 }
 
@@ -147,6 +196,8 @@ type landedCache struct {
 	mu    sync.Mutex
 	cache map[string]*landedEntry
 	slots chan struct{}
+
+	refs  refsMemo[landedRefs]
 
 	run   gitRun       // tests
 	nowMS func() int64 // tests
@@ -190,7 +241,7 @@ func (c *landedCache) forFolder(ctx context.Context, cwd string) *herdrLanded {
 	c.mu.Unlock()
 
 	c.slots <- struct{}{}
-	v := landedOf(ctx, c.run, cwd)
+	v := c.lookup(ctx, cwd)
 	<-c.slots
 	c.mu.Lock()
 	now := c.nowMS()
