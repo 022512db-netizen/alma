@@ -20,10 +20,23 @@ func tsLines(l *Layout) string {
 	return b.String()
 }
 
+// tsSystem is a new System whose kept typesetters are released when the
+// test ends: their inline objects' metrics are pinned until then, and a
+// System dropped with them pinned panics the runtime when it is collected.
+func tsSystem(t testing.TB) *System {
+	s := newSystem()
+	t.Cleanup(func() {
+		if e, ok := s.eng.(*coreText); ok {
+			e.ts.clear()
+		}
+	})
+	return s
+}
+
 // A paragraph broken at many widths with its typesetter kept breaks as one
 // made afresh at each, and the second width reuses the first's typesetter.
 func TestKeptTypesetterBreaksAsAFreshOne(t *testing.T) {
-	s := newSystem()
+	s := tsSystem(t)
 	e, ok := s.engine().(*coreText)
 	if !ok {
 		t.Skip("not Core Text")
@@ -76,7 +89,7 @@ func objectPara(parts ...string) (string, string) {
 // as the typesetter (X: @Tomyu_2034, every inline code's padding stood on
 // a line of its own after the sidebar collapsed).
 func TestKeptTypesetterKeepsObjectSizes(t *testing.T) {
-	s := newSystem()
+	s := tsSystem(t)
 	if _, ok := s.engine().(*coreText); !ok {
 		t.Skip("not Core Text")
 	}
@@ -153,7 +166,7 @@ func BenchmarkLayoutNewWidth(b *testing.B) {
 		b.Run(fmt.Sprint("keep=", keep), func(b *testing.B) {
 			tsKeep = keep
 			defer func() { tsKeep = true }()
-			s := newSystem()
+			s := tsSystem(b)
 			st := Style{Family: "system-ui", Size: 13, LineHeight: 1.5}
 			w := float32(300)
 			for b.Loop() {
