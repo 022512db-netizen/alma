@@ -287,8 +287,9 @@ struct AgentSentWidget: View {
     }
 }
 
-/// A sent file's card: a tap brings it over from `route` and opens it in
-/// the file preview, or the share sheet for what the phone can't show itself.
+/// A sent file's card: a tap brings it over from `route` (a backend path, or
+/// a chat file part's url) and opens it in the file preview, or the share
+/// sheet for what the phone can't show itself.
 struct SentFileCard: View {
     let name: String
     let route: String
@@ -378,7 +379,18 @@ struct SentFileCard: View {
         Task {
             defer { loading = false }
             do {
-                let data = try await HerdrSent.fetch(backend, route: route)
+                let data: Data
+                if route.hasPrefix("/") {
+                    data = try await HerdrSent.fetch(backend, route: route)
+                } else if let path = AlmaAPI.backendImagePath(for: route) {
+                    // A chat's file part: the Mac's own URL (localhost) or a file on it.
+                    data = try await HerdrSent.fetch(backend, route: path)
+                } else if let api = app?.api(on: computer) {
+                    // A data: URL, or a file on the open web.
+                    data = try await api.imageData(url: route)
+                } else {
+                    return
+                }
                 let source = SentFileSource(name: name, data: data)
                 if source.previewable {
                     preview = source

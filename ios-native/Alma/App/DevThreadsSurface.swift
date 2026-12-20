@@ -97,6 +97,10 @@ struct DevThreadsSurface: View {
                     app.requestedThreadId = PersonalRoute.trash
                 }
             }
+            // ALMA_DEV_THREADS_FILES=1: a stand-in Mac serving the files a reply sent.
+            if DevChatFilesFixture.enabled {
+                app.useBackendForTesting(FakeChatFilesBackend())
+            }
             // ALMA_DEV_LEAD / ALMA_DEV_LEGION: lead links and a legion operation from a stand-in server.
             if DevLeadFixture.enabled || DevLegionFixture.enabled, ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TRASH"] == nil {
                 app.useBackendForTesting(FakeLeadBackend())
@@ -199,7 +203,8 @@ struct DevThreadsSurface: View {
                 ]]],
             ]
         }
-        return rows.compactMap(ChatMessage.init)
+        let files = DevChatFilesFixture.enabled ? [DevChatFilesFixture.reply(threadId: threadId, at: iso(1))] : []
+        return (rows + files).compactMap(ChatMessage.init)
     }
 
     /// Recently Deleted's fixture: (thread, days since it was deleted).

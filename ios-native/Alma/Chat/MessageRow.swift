@@ -415,7 +415,7 @@ private struct UserRow: View {
                     RemoteImage(url: p.url ?? "", maxHeight: 220)
                 }
                 ForEach(files.filter { !($0.mediaType ?? "").hasPrefix("image/") }) { p in
-                    FileChip(name: p.filename ?? "file", mediaType: p.mediaType ?? "")
+                    ChatFilePart(part: p)
                 }
                 if let quote = parsed.quote {
                     QuoteCard(quote: quote)
@@ -1283,7 +1283,7 @@ private struct AssistantRow: View {
                 if ps.contains(where: { $0.state == "approval-requested" }) { out.append(g) }
             case .text, .completion, .widget:
                 if !writing { out.append(g) }
-            case .image, .question:
+            case .image, .file, .question:
                 out.append(g)
             }
         }
@@ -1421,6 +1421,8 @@ private struct AssistantRow: View {
             QuestionCard(part: p.withThread(message.threadId))
         case .image(let p):
             RemoteImage(url: p.url ?? "")
+        case .file(let p):
+            ChatFilePart(part: p)
         }
     }
 
@@ -1438,11 +1440,11 @@ private struct AssistantRow: View {
     }
 
     enum Group: Identifiable {
-        case text(Part), reasoning([Part]), tools([Part]), activity([Part]), image(Part), question(Part), completion(Part), widget(Part, String)
+        case text(Part), reasoning([Part]), tools([Part]), activity([Part]), image(Part), file(Part), question(Part), completion(Part), widget(Part, String)
         var id: String {
             switch self {
             case .widget(let p, _): return "w\(p.toolCallId ?? String(p.index))"
-            case .text(let p), .image(let p), .completion(let p): return "p\(p.index)"
+            case .text(let p), .image(let p), .file(let p), .completion(let p): return "p\(p.index)"
             case .question(let p): return "q\(p.toolCallId ?? String(p.index))"
             case .reasoning(let ps): return "r\(ps.first?.index ?? 0)"
             case .tools(let ps): return "t\(ps.first?.index ?? 0)"
@@ -1452,7 +1454,7 @@ private struct AssistantRow: View {
         /// The index of its first part.
         var start: Int {
             switch self {
-            case .text(let p), .image(let p), .question(let p), .completion(let p), .widget(let p, _): return p.index
+            case .text(let p), .image(let p), .file(let p), .question(let p), .completion(let p), .widget(let p, _): return p.index
             case .reasoning(let ps), .tools(let ps), .activity(let ps): return ps.first?.index ?? 0
             }
         }
@@ -1534,6 +1536,10 @@ private struct AssistantRow: View {
                 if joins, case .tools(var ps) = out.last { ps.append(p); out[out.count - 1] = .tools(ps) } else { out.append(.tools([p])) }
             case .file where (p.mediaType ?? "").hasPrefix("image/"):
                 out.append(.image(p))
+            case .file:
+                // A video or document it sent (`alma send video|file`):
+                // dropped here before, so it never showed at all.
+                out.append(.file(p))
             default:
                 break
             }

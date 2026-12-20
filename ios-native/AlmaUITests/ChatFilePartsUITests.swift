@@ -1,0 +1,57 @@
+import XCTest
+
+/// A reply that sent a video and a PDF (`alma send video|file`: file parts
+/// whose url is the Mac's gallery cache) shows both. The reply used to drop
+/// every file part that wasn't a picture, so the video never showed on the
+/// phone at all (yetone, 2026-12-21). The video plays in the chat once
+/// tapped; the PDF opens in the file preview. With DESIGN_SHOTS_DIR set,
+/// screenshots go there.
+final class ChatFilePartsUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    func testReplyShowsVideoAndFile() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_THREADS_OPEN": "c2", "ALMA_DEV_THREADS_FILES": "1"]
+        app.launch()
+
+        let video = app.buttons["chat.video"]
+        let lead = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Here is the clip'")).firstMatch
+        _ = lead.waitForExistence(timeout: 20)
+        for _ in 0..<6 where !video.exists || !video.isHittable { app.swipeUp(); sleep(1) }
+        if !video.exists {
+            shot("chat-file-parts-missing")
+            print("FILEPARTS tree \(app.debugDescription)")
+        }
+        XCTAssertTrue(video.waitForExistence(timeout: 5), "the reply's video is not there")
+        XCTAssertTrue(video.isHittable, "the video card can't be tapped")
+        XCTAssertEqual(video.label, "dev-clip.mp4")
+        let file = app.buttons["chat.file"]
+        XCTAssertTrue(file.exists, "the reply's PDF is not there")
+        XCTAssertTrue(file.label.contains("dev-report.pdf"), "the file card is \(file.label.debugDescription)")
+        shot("chat-file-parts")
+
+        // A tap brings the clip over and plays it in place.
+        video.tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: video)
+        wait(for: [gone], timeout: 20)
+        XCTAssertTrue(app.otherElements["chat.video.player"].waitForExistence(timeout: 5)
+                      || app.descendants(matching: .any)["chat.video.player"].exists, "no player after the tap")
+        sleep(1)
+        shot("chat-file-parts-playing")
+
+        // The PDF opens in the file preview.
+        file.tap()
+        XCTAssertTrue(app.navigationBars["dev-report.pdf"].waitForExistence(timeout: 20), "the PDF did not open")
+        shot("chat-file-parts-pdf")
+    }
+
+    private func shot(_ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let suffix = ProcessInfo.processInfo.environment["DESIGN_SHOTS_SUFFIX"] ?? ""
+        try? XCUIScreen.main.screenshot().pngRepresentation
+            .write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)\(suffix).png"))
+    }
+}
