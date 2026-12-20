@@ -422,6 +422,11 @@ private fun SettingsRoot(
                         { me.yetone.alma.design.TextSizePref.set(it) },
                     )
                 }
+                // The phone's own font instead of Inter (Discord: jym).
+                IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+                    T("System font", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(me.yetone.alma.design.SystemFont.on, { me.yetone.alma.design.SystemFont.set(it) })
+                }
                 IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     T("Visual effects", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.design.VisualEffects.on, { me.yetone.alma.design.VisualEffects.set(it) })

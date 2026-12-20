@@ -1774,9 +1774,9 @@ fun GroupHeader(title: String, symbol: String, tint: Color, count: Int?, collaps
 }
 
 /** One line each at SF's own height (1.193em), the same for every script. */
-private val RowTitle = IosFont.body.medium.pitch((17 * 1.193f).sp)
-private val RowTitleUnread = IosFont.body.semibold.pitch((17 * 1.193f).sp)
-private val RowSubtitle = IosFont.subheadline.pitch((15 * 1.193f).sp)
+private val RowTitle get() = IosFont.body.medium.pitch((17 * 1.193f).sp)
+private val RowTitleUnread get() = IosFont.body.semibold.pitch((17 * 1.193f).sp)
+private val RowSubtitle get() = IosFont.subheadline.pitch((15 * 1.193f).sp)
 
 @Composable
 fun ThreadRow(

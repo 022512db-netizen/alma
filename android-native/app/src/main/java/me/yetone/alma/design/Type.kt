@@ -5,6 +5,9 @@
 
 package me.yetone.alma.design
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -17,18 +20,37 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import me.yetone.alma.R
+import me.yetone.alma.support.Defaults
+
+/**
+ * Text in the phone's own font instead of the bundled Inter (Discord: jym):
+ * a skin's font (MiSans, OPPO Sans, one the user picked) for Latin and CJK
+ * alike. SF's tracking is Inter's to carry, so the system font sets with
+ * none.
+ */
+object SystemFont {
+    const val KEY = "text.systemFont"
+    // Unit tests have no app context to read it from: Inter there.
+    var on by mutableStateOf(runCatching { Defaults.bool(KEY) }.getOrDefault(false))
+        private set
+
+    fun set(v: Boolean) { on = v; Defaults.set(KEY, v) }
+}
 
 // The bundled Inter files carry SF Pro's vertical metrics: ascender 1950
 // (hhea and OS/2 typo; Inter ships 1984), descender -494 as both. With
 // Inter's own, every line laid out a pixel taller than SwiftUI's at 3x and
 // its baseline 0.25pt lower, which piled up down a transcript.
-val Inter = FontFamily(
+private val InterFace = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_italic, FontWeight.Normal, FontStyle.Italic),
     Font(R.font.inter_medium, FontWeight.Medium),
     Font(R.font.inter_semibold, FontWeight.SemiBold),
     Font(R.font.inter_bold, FontWeight.Bold),
 )
+
+/** The text face: Inter, or the phone's own with [SystemFont] on. */
+val Inter: FontFamily get() = if (SystemFont.on) FontFamily.Default else InterFace
 
 /** Code: SF Mono's role. JetBrains Mono (Nerd Font build) also covers glyphs. */
 /**
@@ -75,11 +97,11 @@ private fun tracking(size: Int): TextUnit = when {
 private fun leading(size: Int): Float = size * 1.193f
 
 /** `Font.system(size:weight:)`. */
-fun sysFont(size: Int, weight: FontWeight = FontWeight.Normal, mono: Boolean = false) = TextStyle(
-    fontFamily = if (mono) Mono else Inter,
+fun sysFont(size: Int, weight: FontWeight = FontWeight.Normal, mono: Boolean = false, system: Boolean = SystemFont.on) = TextStyle(
+    fontFamily = if (mono) Mono else if (system) FontFamily.Default else InterFace,
     fontSize = size.sp,
     lineHeight = leading(size).sp,
-    letterSpacing = if (mono) MonoTracking else tracking(size),
+    letterSpacing = if (mono) MonoTracking else if (system) 0.em else tracking(size),
     fontWeight = weight,
     lineHeightStyle = tight,
 )
@@ -92,28 +114,46 @@ fun sysFont(size: Int, weight: FontWeight = FontWeight.Normal, mono: Boolean = f
  * the natural pitch. Trimming the first line's top and the last line's
  * bottom leaves one line at the font's own height.
  */
-private fun textStyle(size: Int, leading: Int, weight: FontWeight = FontWeight.Normal) =
-    sysFont(size, weight).copy(
+private fun textStyle(size: Int, leading: Int, weight: FontWeight = FontWeight.Normal, system: Boolean = SystemFont.on) =
+    sysFont(size, weight, system = system).copy(
         lineHeight = maxOf(leading.toFloat(), leading(size)).sp,
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
     )
 
-/** SwiftUI's text styles (`Font.body`, `.headline`, …). */
+private class TextStyles(system: Boolean) {
+    val largeTitle = textStyle(34, 41, system = system)
+    val title = textStyle(28, 34, system = system)
+    val title2 = textStyle(22, 28, system = system)
+    val title3 = textStyle(20, 25, system = system)
+    val headline = textStyle(17, 22, FontWeight.SemiBold, system)
+    val body = textStyle(17, 22, system = system)
+    val callout = textStyle(16, 21, system = system)
+    val subheadline = textStyle(15, 20, system = system)
+    val footnote = textStyle(13, 18, system = system)
+    val caption = textStyle(12, 16, system = system)
+    val caption2 = textStyle(11, 13, system = system)
+}
+
+/** SwiftUI's text styles (`Font.body`, `.headline`, …), in the face [SystemFont] picks. */
 object IosFont {
-    val largeTitle = textStyle(34, 41)
-    val title = textStyle(28, 34)
-    val title2 = textStyle(22, 28)
-    val title3 = textStyle(20, 25)
-    val headline = textStyle(17, 22, FontWeight.SemiBold)
-    val body = textStyle(17, 22)
-    val callout = textStyle(16, 21)
-    val subheadline = textStyle(15, 20)
-    val footnote = textStyle(13, 18)
-    val caption = textStyle(12, 16)
-    val caption2 = textStyle(11, 13)
+    private val bundled by lazy { TextStyles(false) }
+    private val system by lazy { TextStyles(true) }
+    private val s: TextStyles get() = if (SystemFont.on) system else bundled
+
+    val largeTitle: TextStyle get() = s.largeTitle
+    val title: TextStyle get() = s.title
+    val title2: TextStyle get() = s.title2
+    val title3: TextStyle get() = s.title3
+    val headline: TextStyle get() = s.headline
+    val body: TextStyle get() = s.body
+    val callout: TextStyle get() = s.callout
+    val subheadline: TextStyle get() = s.subheadline
+    val footnote: TextStyle get() = s.footnote
+    val caption: TextStyle get() = s.caption
+    val caption2: TextStyle get() = s.caption2
 
     /** Theme `Font.message` / `Font.code`. */
-    val message = body
+    val message: TextStyle get() = body
     // SF Mono 16 sets lines 19.33pt apart (measured: 11 source lines over 580px at 3x).
     val code = sysFont(16, mono = true).copy(lineHeight = 19.33.sp)
 }
