@@ -63,6 +63,11 @@ func TestE2EHdcTodoGlobalCollapsibleBar(t *testing.T) {
 				t.Fatalf("timed out waiting for %s; todos=%d dismissed=%q open=%v texts=%v", what, len(st.Todos), ps.todoDismissedSig, ps.todoOpen, tt.Texts())
 			}
 			e.drain()
+			// The store's change is posted work: drain runs it, and the
+			// window builds again as a.update has it do in the app, not
+			// on a working agent's clock rebuilding the window each second
+			// (it ticks as it paints now, mg_roll.go mgClock).
+			tt.Invalidate()
 			tt.Advance(16 * time.Millisecond)
 			time.Sleep(4 * time.Millisecond)
 		}
