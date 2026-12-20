@@ -46,6 +46,11 @@ func (s CodexScan) withDefaults() CodexScan {
 // runCodexScanCommand is codexProcessesAsync's run: 10s, 16 MiB of stdout,
 // what was printed even when the command failed.
 func runCodexScanCommand(name string, args ...string) string {
+	if name == "ps" {
+		if text, ok := psEachPid(args, func(a []string) string { return runCodexScanCommand(name, a...) }); ok {
+			return capText(text, 16*1024*1024)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var out capBuffer
@@ -54,6 +59,14 @@ func runCodexScanCommand(name string, args ...string) string {
 	cmd.Stdout = &out
 	_ = cmd.Run()
 	return out.b.String()
+}
+
+// capText is text cut to max bytes, as a capBuffer of max keeps it.
+func capText(text string, max int) string {
+	if len(text) > max {
+		return text[:max]
+	}
+	return text
 }
 
 type capBuffer struct {

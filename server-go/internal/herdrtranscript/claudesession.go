@@ -773,7 +773,16 @@ func ClaudeProcessConfigDirs(ctx context.Context) []string {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		return nil
 	}
-	run := func(name string, args ...string) string {
+	var run func(name string, args ...string) string
+	run = func(name string, args ...string) string {
+		if name == "ps" {
+			if text, ok := psEachPid(args, func(a []string) string { return run(name, a...) }); ok {
+				if len(text) > 16*1024*1024 {
+					return ""
+				}
+				return text
+			}
+		}
 		c, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		out, _ := exec.CommandContext(c, name, args...).Output() // ps fails when a pid is gone, yet prints the rest

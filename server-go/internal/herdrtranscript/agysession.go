@@ -574,6 +574,11 @@ func (s AgyScan) withDefaults() AgyScan {
 // runAgyCommand is agyConversations' stdout: 3s, 16 MiB, what was printed
 // even when the command failed, as UTF-8 text.
 func runAgyCommand(name string, args ...string) string {
+	if name == "ps" {
+		if text, ok := psEachPid(args, func(a []string) string { return runAgyCommand(name, a...) }); ok {
+			return capText(text, 16*1024*1024)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	var out capBuffer
