@@ -10002,8 +10002,11 @@ Without --squad: the squad for this folder, or the only one.`;
             const full = hasFlag('--full');
             const showHidden = hasFlag('--hidden');
             const roomId = await takeRoom();
-            const limit = limitRaw === undefined ? 30 : Number(limitRaw);
-            if (!roomId || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+            const asked = limitRaw === undefined ? 30 : Number(limitRaw);
+            // An over-large --limit reads the most it can instead of failing,
+            // so a bot does not spend a turn on the usage line.
+            const limit = Number.isSafeInteger(asked) ? Math.min(asked, 200) : NaN;
+            if (!roomId || !Number.isSafeInteger(limit) || limit < 1) {
                 console.error('Usage: alma room history [roomId] [--limit N (1–200, default 30)] [--before <messageId>] [--grep "<words>"] [--full] [--hidden]');
                 process.exit(1);
             }
@@ -10052,26 +10055,29 @@ Without --squad: the squad for this folder, or the only one.`;
             let picked;
             let scope;
             let start = 0;
+            let end = lines.length;
+            if (before) {
+                end = lines.findIndex(l => l.id === before || l.mid === before);
+                if (end < 0) {
+                    console.error(`No message ${before} in room ${roomId}.`);
+                    process.exit(1);
+                }
+            }
+            let olderMatches = 0;
             if (grep) {
                 const needle = grep.toLowerCase();
-                picked = lines.filter(l => l.text.toLowerCase().includes(needle) || l.who.toLowerCase().includes(needle)).slice(-limit);
-                scope = `${picked.length} message(s) matching "${grep}" in the whole room (newest ${limit} at most)`;
+                const matches = lines.slice(0, end).filter(l => l.text.toLowerCase().includes(needle) || l.who.toLowerCase().includes(needle));
+                picked = matches.slice(-limit);
+                olderMatches = matches.length - picked.length;
+                scope = `${matches.length} message(s) matching "${grep}"${before ? ` before ${before}` : ' in the whole room'}${olderMatches ? `, the newest ${picked.length} shown, oldest first` : ', oldest first'}`;
             } else {
-                let end = lines.length;
-                if (before) {
-                    end = lines.findIndex(l => l.id === before || l.mid === before);
-                    if (end < 0) {
-                        console.error(`No message ${before} in room ${roomId}.`);
-                        process.exit(1);
-                    }
-                }
                 start = Math.max(0, end - limit);
                 picked = lines.slice(start, end);
                 scope = `messages ${start + 1}–${end} of ${lines.length}, oldest first`;
             }
             const when = at => {
                 const d = new Date(at);
-                return Number.isNaN(d.getTime()) ? '' : `${d.toLocaleString('sv-SE', { hour12: false }).slice(0, 16)} `;
+                return Number.isNaN(d.getTime()) ? '' : `${d.toLocaleString('sv-SE', { hour12: false }).slice(0, 19)} `;
             };
             const off = -new Date().getTimezoneOffset();
             const zone = `${Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'}, UTC${off < 0 ? '-' : '+'}${String(Math.floor(Math.abs(off) / 60)).padStart(2, '0')}:${String(Math.abs(off) % 60).padStart(2, '0')}`;
@@ -10080,7 +10086,9 @@ Without --squad: the squad for this folder, or the only one.`;
                 const t = full || l.text.length <= 400 ? l.text : `${l.text.slice(0, 400)}… [${l.text.length - 400} more characters; --full shows all]`;
                 console.log(`[${l.id}] ${when(l.at)}${l.who}: ${t}`);
             }
-            if (!grep) {
+            if (grep) {
+                if (olderMatches) console.log(`Earlier matches (${olderMatches}): alma room history ${roomId} --grep ${JSON.stringify(grep)} --limit ${limit} --before ${picked[0].id}`);
+            } else {
                 if (start > 0) console.log(`Earlier: alma room history ${roomId} --limit ${limit} --before ${picked[0].id}`);
                 else console.log('(start of the room)');
             }

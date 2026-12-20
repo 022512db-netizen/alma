@@ -63,7 +63,7 @@ describe('alma room history', () => {
     it('shows the newest messages under their authors, with the way back', async () => {
         const out = await alma('room', 'history', room, '--limit', '3');
         expect(out).toContain('messages 132–134 of 134, oldest first. Times are local (Asia/Shanghai, UTC+08:00).');
-        expect(out).toContain('2026-12-13 10:00 ');
+        expect(out).toContain('2026-12-13 10:00:00 ');
         expect(out).toContain('2 replies the room hid (passes, repeats) left out; --hidden lists them.');
         expect(out).toContain('Designer (@designer): line 133');
         expect(out).toContain(`[${room}--m134] `);
@@ -91,6 +91,18 @@ describe('alma room history', () => {
         const out = await alma('room', 'messages', '--room', room, '--grep', '3000');
         expect(out).toContain('2 message(s) matching "3000"');
         expect(out).toContain('Owner: 预算定 3000 美元');
-        expect(out).not.toContain('Earlier:');
+        expect(out).not.toContain('Earlier');
+    });
+
+    it('pages back through search matches, and reads at most 200 when asked for more', async () => {
+        const out = await alma('room', 'history', room, '--grep', '3000', '--limit', '1');
+        expect(out).toContain('2 message(s) matching "3000" in the whole room, the newest 1 shown, oldest first');
+        expect(out).toContain('Designer (@designer): 收到，按 3000 做');
+        expect(out).toContain(`Earlier matches (1): alma room history ${room} --grep "3000" --limit 1 --before ${room}--m1`);
+        const back = await alma('room', 'history', room, '--grep', '3000', '--limit', '1', '--before', `${room}--m1`);
+        expect(back).toContain('Owner: 预算定 3000 美元');
+        expect(back).not.toContain('Earlier');
+        const many = await alma('room', 'history', room, '--limit', '400');
+        expect(many).toContain('messages 1–134 of 134');
     });
 });
