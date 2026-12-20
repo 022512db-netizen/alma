@@ -1,0 +1,47 @@
+import UIKit
+import XCTest
+@testable import Alma
+
+/// The side switch says the same kind of name in every segment, the longest
+/// that fits whole: "远程桌面" had been cut off in an open Duo's narrow list
+/// (Discord: yetone, "也太丑了").
+final class SideSwitchLabelsTests: XCTestCase {
+    private let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .semibold)
+    private let zh = (full: ["Alma", "herdr", "远程桌面"], short: ["Alma", "herdr", "桌面"])
+    private let en = (full: ["Alma", "herdr", "Remote Desktop"], short: ["Alma", "herdr", "Desktop"])
+
+    /// A segment's width in a switch `width` wide with three sides.
+    private func seg(_ width: CGFloat) -> CGFloat { (width - 4) / 3 }
+
+    func testPhoneSizes() {
+        // 375pt (SE, mini) to 440pt (Pro Max), less the list's gutters.
+        for w in [375.0, 402, 440].map({ CGFloat($0) - 32 }) {
+            XCTAssertEqual(SideSwitch.labels(segmentWidth: seg(w), full: zh.full, short: zh.short, font: font), .full, "zh at \(w)")
+            XCTAssertNotEqual(SideSwitch.labels(segmentWidth: seg(w), full: en.full, short: en.short, font: font), .icons, "en at \(w)")
+        }
+        XCTAssertEqual(SideSwitch.labels(segmentWidth: seg(343), full: en.full, short: en.short, font: font), .short, "en on 375pt")
+    }
+
+    func testNarrowListFallsBack() {
+        XCTAssertEqual(SideSwitch.labels(segmentWidth: 78, full: zh.full, short: zh.short, font: font), .short)
+        XCTAssertEqual(SideSwitch.labels(segmentWidth: 40, full: zh.full, short: zh.short, font: font), .icons)
+    }
+
+    /// Whatever it picks fits every segment whole.
+    func testPickedNamesFit() {
+        for w in stride(from: CGFloat(30), through: 160, by: 1) {
+            for set in [zh, en] {
+                let names: [String]
+                switch SideSwitch.labels(segmentWidth: w, full: set.full, short: set.short, font: font) {
+                case .full: names = set.full
+                case .short: names = set.short
+                case .icons: continue
+                }
+                for n in names {
+                    let t = ceil((n as NSString).size(withAttributes: [.font: font]).width)
+                    XCTAssertLessThanOrEqual(t + SideSwitch.segmentChrome, w, "\(n) at \(w)")
+                }
+            }
+        }
+    }
+}

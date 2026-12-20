@@ -98,6 +98,34 @@ struct SideSwitch: View {
 
     @State private var dragThumbX: CGFloat? = nil
     @State private var hoveredIndex: Int? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// What each segment says: its full name, a short one, or only its icon.
+    /// All segments say the same kind, so one never reads cut off beside
+    /// another that doesn't (Discord: yetone, "远程桌面" clipped in an open
+    /// Duo's narrow list, "也太丑了").
+    enum Labels: String { case full, short, icons }
+
+    /// Space a segment needs around its words: the icon, the gap after it,
+    /// and a margin each side.
+    static let segmentChrome: CGFloat = 16 + 5 + 2 * 8
+
+    /// The longest kind of name that fits every segment whole at `width`,
+    /// measured in `font` (the picked segment's weight, the wider one).
+    static func labels(segmentWidth width: CGFloat, full: [String], short: [String], font: UIFont) -> Labels {
+        func fits(_ titles: [String]) -> Bool {
+            titles.allSatisfy { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + segmentChrome <= width }
+        }
+        if fits(full) { return .full }
+        if fits(short) { return .short }
+        return .icons
+    }
+
+    private var labelFont: UIFont {
+        let base = UIFont.preferredFont(forTextStyle: .footnote,
+                                        compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize)))
+        return .systemFont(ofSize: base.pointSize, weight: .semibold)
+    }
 
     private var sides: [SidebarSide] {
         (alma || side == .alma ? [.alma] : []) + (herdr || side == .herdr ? [.herdr] : []) + [.screen]
@@ -119,6 +147,7 @@ struct SideSwitch: View {
             let restingX = CGFloat(currentIdx) * segW
             let thumbX = min(max(dragThumbX ?? restingX, 0), maxX)
             let highlightedIdx = hoveredIndex ?? currentIdx
+            let labels = Self.labels(segmentWidth: segW, full: items.map(title), short: items.map(shortTitle), font: labelFont)
 
             ZStack(alignment: .leading) {
                 Capsule()
@@ -138,7 +167,7 @@ struct SideSwitch: View {
 
                 HStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element) { idx, s in
-                        segment(s, highlighted: idx == highlightedIdx, selected: s == side)
+                        segment(s, labels: labels, highlighted: idx == highlightedIdx, selected: s == side)
                     }
                 }
                 .padding(inset)
@@ -179,7 +208,7 @@ struct SideSwitch: View {
         .accessibilityIdentifier("sidebarSideSwitch")
     }
 
-    private func segment(_ s: SidebarSide, highlighted: Bool, selected: Bool) -> some View {
+    private func segment(_ s: SidebarSide, labels: Labels, highlighted: Bool, selected: Bool) -> some View {
         Button {
             guard !selected else { return }
             Haptics.selection()
@@ -187,7 +216,11 @@ struct SideSwitch: View {
         } label: {
             HStack(spacing: 5) {
                 icon(s)
-                Text(title(s)).lineLimit(1)
+                switch labels {
+                case .full: Text(title(s)).lineLimit(1)
+                case .short: Text(shortTitle(s)).lineLimit(1)
+                case .icons: EmptyView()
+                }
             }
             .font(.footnote.weight(highlighted ? .semibold : .medium))
             .foregroundStyle(highlighted ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
@@ -206,6 +239,15 @@ struct SideSwitch: View {
         case .alma: "Alma"
         case .herdr: "herdr"
         case .screen: String(localized: "Remote Desktop")
+        }
+    }
+
+    /// A narrower name where the full one doesn't fit: the computer's
+    /// screen is just "Desktop" beside Alma and herdr.
+    private func shortTitle(_ s: SidebarSide) -> String {
+        switch s {
+        case .screen: String(localized: "Desktop")
+        default: title(s)
         }
     }
 
