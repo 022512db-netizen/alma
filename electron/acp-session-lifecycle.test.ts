@@ -510,3 +510,21 @@ describe('an agent that cannot start (Discord: tovelo)', () => {
         await expect(acpSessionManager.startSession('up', 'codex')).resolves.toEqual({});
     });
 });
+
+describe('after Alma compacts the thread (Discord: xiaoyumuxi)', () => {
+    afterEach(() => acpSessionManager.useCompactionMark(() => ''));
+
+    it('the next turn starts the agent afresh, once; a failed read keeps it', async () => {
+        let mark: string | undefined = '';
+        acpSessionManager.useCompactionMark(() => mark);
+        const first = await acpSessionManager.getOrCreateSession('cmp', 'codex', config());
+        expect(await acpSessionManager.getOrCreateSession('cmp', 'codex', config())).toBe(first);
+        mark = undefined;
+        expect(await acpSessionManager.getOrCreateSession('cmp', 'codex', config())).toBe(first);
+        mark = 'cmp--compaction-1';
+        const fresh = await acpSessionManager.getOrCreateSession('cmp', 'codex', config());
+        expect(fresh).not.toBe(first);
+        expect(disposeAcpProvider).toHaveBeenCalledWith(first, expect.anything());
+        expect(await acpSessionManager.getOrCreateSession('cmp', 'codex', config())).toBe(fresh);
+    });
+});

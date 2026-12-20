@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -165,6 +166,9 @@ func New(d Deps) *Host {
 	if md.IdleLimits == nil && d.DB != nil {
 		md.IdleLimits = h.idleLimits
 	}
+	if md.CompactionMark == nil && d.DB != nil {
+		md.CompactionMark = h.compactionMark
+	}
 	prevOnDispose := md.OnDispose
 	md.OnDispose = func(s *acpsession.Session) {
 		h.forgetSession(s)
@@ -174,6 +178,24 @@ func New(d Deps) *Host {
 	}
 	h.mgr = acpsession.NewManager(md)
 	return h
+}
+
+// compactionMark is the thread's latest compaction indicator (Alma's own
+// compactions write one; an agent's /compact does not), for
+// acpsession.Deps.CompactionMark.
+func (h *Host) compactionMark(threadID string) (string, bool) {
+	db := h.d.DB()
+	if db == nil {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var id string
+	err := db.QueryRowContext(ctx, `SELECT id FROM chat_messages WHERE thread_id = ? AND metadata LIKE '%"isCompactionIndicator":true%' ORDER BY created_at DESC, id DESC LIMIT 1`, threadID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", true
+	}
+	return id, err == nil
 }
 
 // forgetSession drops per-model pin/target state when a session is retired

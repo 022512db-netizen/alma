@@ -4060,6 +4060,25 @@ export class DatabaseService {
         }
     }
 
+    /**
+     * The id of the thread's latest compaction indicator ('' for none; undefined
+     * when the read failed): what an ACP agent is checked against to start
+     * afresh after Alma compacted the thread (acp-session-manager.ts).
+     */
+    getLatestCompactionIndicatorId(threadId: string): string | undefined {
+        if (!this.sqlite) return undefined;
+        try {
+            const row = this.sqlite
+                .prepare(
+                    `SELECT id FROM chat_messages WHERE thread_id = ? AND metadata LIKE '%"isCompactionIndicator":true%' ORDER BY created_at DESC, id DESC LIMIT 1`
+                )
+                .get(threadId) as { id: string } | undefined;
+            return row?.id ?? '';
+        } catch {
+            return undefined;
+        }
+    }
+
     getThreadById(id: string): ChatThread | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');

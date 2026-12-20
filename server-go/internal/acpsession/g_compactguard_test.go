@@ -126,3 +126,39 @@ func TestOverWindowAgentStartsAfreshNotResumed(t *testing.T) {
 		t.Fatal("parked past the window")
 	}
 }
+
+// After Alma compacts the thread, the agent still holds the long history:
+// the next turn starts it afresh (not resumed), and a failed read keeps it.
+func TestAlmaCompactionStartsAfresh(t *testing.T) {
+	r := resumeRig(t)
+	mark, ok := "", true
+	r.m.d.CompactionMark = func(string) (string, bool) { return mark, ok }
+	cfg := SessionConfig{Command: "agy", Cwd: "/w"}
+	s := r.session("t1", cfg)
+	if r.session("t1", cfg) != s {
+		t.Fatal("recreated without a compaction")
+	}
+	mark, ok = "t1--compaction-1", false
+	if r.session("t1", cfg) != s {
+		t.Fatal("a failed read recreated the agent")
+	}
+	ok = true
+	fresh := r.session("t1", cfg)
+	if fresh == s || len(r.spawns) != 2 || r.spawns[1].ResumeSessionID != "" {
+		t.Fatalf("not a fresh session: spawns %+v", r.spawns)
+	}
+	if r.session("t1", cfg) != fresh {
+		t.Fatal("recreated twice for one compaction")
+	}
+	// One reaped before a compaction is not resumed after it.
+	r.advance(AcpIdleTTL)
+	r.m.ReapIdle(r.m.d.Now())
+	if r.m.Parked("t1:p") == "" {
+		t.Fatal("not parked")
+	}
+	mark = "t1--compaction-2"
+	r.session("t1", cfg)
+	if r.spawns[len(r.spawns)-1].ResumeSessionID != "" {
+		t.Fatal("resumed across a compaction")
+	}
+}

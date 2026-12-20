@@ -64,6 +64,12 @@ type SessionConfig struct {
 	// past it Alma compacts the session (g_compactguard.go). Not part of
 	// the agent's identity (sameAgent).
 	CompactWindow int
+	// CompactionMark is the thread's latest compaction by Alma (its
+	// indicator's id, "" none) when the session started; GetOrCreate sets it.
+	// A newer one means the agent still holds the history Alma compacted, so
+	// the next turn starts afresh with the compacted thread (Discord:
+	// xiaoyumuxi).
+	CompactionMark string
 }
 
 // AvailableCommand is an ACP slash command the agent advertises.
@@ -174,6 +180,10 @@ type ManagerDeps struct {
 	// tool output (redactSecretValues). nil: none.
 	SecretEnv func() map[string]string
 	Redact    func(text string) string
+	// CompactionMark is the thread's latest compaction indicator id ("" none),
+	// read when a turn takes the thread's agent; ok false (a failed read)
+	// keeps the agent. nil: never compacted.
+	CompactionMark func(threadID string) (mark string, ok bool)
 }
 
 // parkedSession is an agent session the idle reaper ended: the thread's
@@ -280,6 +290,13 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	m.mu.Unlock()
 	secretEnv := m.secretEnv()
 	stamp := AcpSecretsStamp(secretEnv)
+	if m.d.CompactionMark != nil {
+		if mark, ok := m.d.CompactionMark(threadID); ok {
+			cfg.CompactionMark = mark
+		} else if pre != nil {
+			cfg.CompactionMark = pre.Config.CompactionMark
+		}
+	}
 	var claudeEnv map[string]string
 	if pre == nil || !pre.Config.sameAgent(cfg) || pre.secretsStamp != stamp {
 		claudeEnv = m.d.ClaudeExecutableEnv(cfg.Command, cfg.Args, cfg.APIProviderEnv)
@@ -291,7 +308,10 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 		// Past the window set on the model, an agent with no compact command
 		// starts afresh, not resumed (g_compactguard.go).
 		overWindow := ex.needsFresh(cfg)
-		if ex.Config.sameAgent(cfg) && !secretsChanged && !overWindow {
+		// Alma compacted the thread since the agent started: the agent's own
+		// history is the one that was too long.
+		compacted := ex.Config.CompactionMark != cfg.CompactionMark
+		if ex.Config.sameAgent(cfg) && !secretsChanged && !overWindow && !compacted {
 			ex.mu.Lock()
 			ex.lastActiveAt = m.d.Now()
 			ex.mu.Unlock()
@@ -301,6 +321,9 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 		}
 		if overWindow {
 			m.d.Log("[ACP] Context passed the window set on the model and the agent has no compact command; starting a fresh session (%s)", key)
+		}
+		if compacted {
+			m.d.Log("[ACP] Alma compacted the thread; starting a fresh session with the compacted history (%s)", key)
 		}
 		if secretsChanged {
 			m.d.Log("[ACP] Injected secrets changed, recreating session (%s)", key)
@@ -567,7 +590,7 @@ func (m *Manager) unparkFor(key string, cfg SessionConfig) string {
 		return ""
 	}
 	delete(m.parked, key)
-	if p.cfg.Command != cfg.Command || !p.cfg.sameAgent(cfg) {
+	if p.cfg.Command != cfg.Command || !p.cfg.sameAgent(cfg) || p.cfg.CompactionMark != cfg.CompactionMark {
 		return ""
 	}
 	return p.id

@@ -245,6 +245,8 @@ interface ACPSession {
     secretsStamp?: string;
     /** The agent's last `usage_update.used`: the context it holds (acp-compact-guard.ts). */
     contextUsed?: number;
+    /** The thread's latest compaction by Alma when the agent started (useCompactionMark). */
+    compactionMark?: string;
 }
 
 /**
@@ -1089,6 +1091,19 @@ class ACPSessionManager {
         return toolHooksContext.getContext()?.sessionId?.startsWith('subagent:') === true;
     }
 
+    private compactionMarkOf: ((threadId: string) => string | undefined) | null = null;
+
+    /**
+     * The thread's latest compaction by Alma: its indicator's id, '' for none,
+     * undefined when it could not be read (the agent is kept). An agent started
+     * before Alma compacted the thread still holds the long history, so the
+     * next turn starts it afresh with the compacted thread (Discord:
+     * xiaoyumuxi). server-go acpsession Deps.CompactionMark is the Go twin.
+     */
+    useCompactionMark(read: (threadId: string) => string | undefined): void {
+        this.compactionMarkOf = read;
+    }
+
     private isClaudeCodeSession(session: ACPSession): boolean {
         return isClaudeCodeAcp(session.config.agent?.command ?? session.config.command, session.config.agent?.args ?? session.config.args);
     }
@@ -1113,6 +1128,7 @@ class ACPSessionManager {
             JSON.stringify(preexisting.config.apiProviderEnv || {}) !== JSON.stringify(config.apiProviderEnv || {});
         const claudeExecutableEnv = mayCreate ? await claudeCodeExecutableOverrides(config.command, config.args, { env: config.apiProviderEnv }) : {};
         const existingSession = this.sessions.get(sessionKey);
+        const compactionMark = this.compactionMarkOf ? (this.compactionMarkOf(threadId) ?? existingSession?.compactionMark) : undefined;
 
         if (existingSession) {
             // Check if cwd has changed - if so, we need to recreate the session
@@ -1130,7 +1146,12 @@ class ACPSessionManager {
             const overWindow =
                 !acpCompactCommand(this.isClaudeCodeSession(existingSession), existingSession.availableCommands) &&
                 acpCompactDue(existingSession.contextUsed, acpCompactWindowFor(config));
-            if (cwdChanged || envChanged || secretsChanged || overWindow) {
+            // Alma compacted the thread since the agent started.
+            const compacted = (existingSession.compactionMark ?? '') !== (compactionMark ?? '');
+            if (cwdChanged || envChanged || secretsChanged || overWindow || compacted) {
+                if (compacted) {
+                    console.log(`[ACP] Alma compacted the thread; starting a fresh session with the compacted history`);
+                }
                 if (overWindow) {
                     console.log(
                         `[ACP] Context ${existingSession.contextUsed} passed the window set on the model (${acpCompactWindowFor(config)}) and the agent has no compact command; starting a fresh session`
@@ -1243,6 +1264,7 @@ class ACPSessionManager {
             almaThreadId,
             turnFile,
             secretsStamp,
+            compactionMark,
         };
 
         this.sessions.set(sessionKey, session);
