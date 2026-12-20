@@ -261,7 +261,7 @@ func (a *App) gwlTitleBar(c *ui.Context, p *theme.Palette, s *gwlState) {
 			dot := ui.Box(c.Key("dot")).Size(6.5, 6.5).Radius(3.25)
 			switch {
 			case s.playing:
-				dot.Background(p.Accent).Opacity(g5Pulse(dot))
+				g5PaintPulse(dot.Background(p.Accent))
 			case s.err != "":
 				dot.Background(p.Destructive)
 			default:

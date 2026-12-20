@@ -46,7 +46,7 @@ func (a *App) e1PptRefreshBar(c *ui.Context, p *theme.Palette, on bool) {
 	ui.Box(c.Key("e1-rf")).Absolute().Left(0).Right(0).Bottom(0).Height(2).Clip().PassThrough().
 		Background(p.Primary.Alpha(0.15)).Children(func() {
 		bar := ui.Box(c.Key("e1-rfb")).WidthPercent(50).FillHeight().Background(p.Primary)
-		bar.Opacity(0.5 + 0.5*artPulse(bar))
+		artPaintPulse(bar)
 	})
 }
 

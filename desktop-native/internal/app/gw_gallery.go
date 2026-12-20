@@ -492,7 +492,7 @@ func (a *App) gwCard(c *ui.Context, p *theme.Palette, i int, cell gwCell) {
 			ui.Image(c, pic.src).Size(cell.w, cell.h).Fit(ui.Cover)
 		default: // fa5: LazyImage's placeholder also stands for a failed or missing URL (!imageUrl || hasError)
 			ph := ui.Box(c).Size(cell.w, cell.w).Radius(8.125)
-			ph.Background(p.Muted.Alpha(0.5 * g5Pulse(ph)))
+			g5PaintBgPulse(ph, p.Muted, 0.5)
 		}
 		if ring > 0.001 {
 			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough().Opacity(ring).Draw(func(pt *ui.Painter, r ui.Rect) {

@@ -166,8 +166,8 @@ func w4ToastBody(c *ui.Context, p *theme.Palette, it *toastItem, fg, descFg ui.C
 		bar.Children(func() {
 			ind := ui.Box(c).Width(w * pct / 100).Height(4.875).Background(p.Primary)
 			if d.loading {
-				t := ind.Loop(w4PulseKey{}, 2*time.Second, ui.Linear)
-				ind.Opacity(1 - 0.5*float32(math.Sin(float64(t)*math.Pi)))
+				t := ind.PaintLoop(w4PulseKey{}, 2*time.Second, ui.Linear)
+				ind.PaintAlpha(func(pt *ui.Painter) float32 { return 1 - 0.5*float32(math.Sin(float64(t(pt))*math.Pi)) })
 			}
 		})
 		ui.Text(c, d.detail).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)

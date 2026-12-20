@@ -90,10 +90,48 @@ func g5Spinner(c *ui.Context, s float32, fg ui.Color) ui.Element {
 // g5Pulse is animate-pulse's opacity: 1 → 0.5 → 1 every 2s along
 // cubic-bezier(0.4, 0, 0.6, 1).
 func g5Pulse(e ui.Element) float32 {
-	t := e.Loop("pulse", 2*time.Second, ui.Linear)
+	return g5PulseAt(e.Loop("pulse", 2*time.Second, ui.Linear))
+}
+
+// g5PulseAt is g5Pulse at t (0–1) of its 2s loop.
+func g5PulseAt(t float32) float32 {
 	k := float32(1 - math.Abs(float64(2*t-1))) // 0 → 1 → 0
 	k = ui.CubicBezier(.4, 0, .6, 1)(k)
 	return 1 - 0.5*k
+}
+
+// g5PaintPulse is Opacity(g5Pulse(e)) read as e paints (PaintLoop,
+// PaintAlpha): e then fades again alone, without building the view. For a
+// lone element: its children would fade one by one, not as a group.
+func g5PaintPulse(e ui.Element) ui.Element {
+	return g5PaintPulseBy(e, 1)
+}
+
+// g5PaintPulseBy is g5PaintPulse at scale times g5Pulse's opacity.
+func g5PaintPulseBy(e ui.Element, scale float32) ui.Element {
+	t := e.PaintLoop("pulse", 2*time.Second, ui.Linear)
+	return e.PaintAlpha(func(p *ui.Painter) float32 { return scale * g5PulseAt(t(p)) })
+}
+
+// g5PaintBgPulse is Background(col.Alpha(scale*g5Pulse(e))) read as e
+// paints: the background col, faded as it paints by what gives the alpha
+// that Alpha rounds to.
+func g5PaintBgPulse(e ui.Element, col ui.Color, scale float32) ui.Element {
+	t := e.PaintLoop("pulse", 2*time.Second, ui.Linear)
+	return paintBgAlpha(e, col, func(p *ui.Painter) float32 { return scale * g5PulseAt(t(p)) })
+}
+
+// paintBgAlpha paints e's background col faded as it paints by a (0–1),
+// as Background(col.Alpha(a)) built at that frame would: Alpha rounds the
+// alpha to a byte, and so does what PaintAlpha fades by here. For a lone
+// element.
+func paintBgAlpha(e ui.Element, col ui.Color, a func(p *ui.Painter) float32) ui.Element {
+	return e.Background(col).PaintAlpha(func(p *ui.Painter) float32 {
+		if col.A == 0 {
+			return 0
+		}
+		return float32(col.Alpha(a(p)).A) / float32(col.A)
+	})
 }
 
 // g5TextLink is the text-xs text-muted-foreground underline-offset-2
@@ -160,7 +198,7 @@ func g5Progress(c *ui.Context, p *theme.Palette, h, pct float32, pulse bool) ui.
 		v := fadeValue(track, g5ProgressKey{}, pct, hoverDuration)
 		bar := ui.Box(c).HeightPercent(100).WidthPercent(v).Background(p.Primary)
 		if pulse {
-			bar.Opacity(g5Pulse(bar))
+			g5PaintPulse(bar)
 		}
 	})
 }

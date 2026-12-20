@@ -122,7 +122,7 @@ func (a *App) c1ArtHeadBadges(c *ui.Context, p *theme.Palette, v *artFileView) {
 	if a.c1ArtViewStreaming(v) {
 		ui.Row(c.Key("c1-writing")).Shrink(0).Gap(3.25).AlignItems(ui.Center).Children(func() {
 			ic := ui.Icon(c, c1ArtIPenLine).Size(9.75, 9.75).TextColor(p.Primary)
-			ic.Opacity(c1ArtPulse(ic))
+			artPaintPulse(ic) // animate-pulse: 1 to 0.5 and back over 2s
 			ui.Text(c, i18n.T("artifactsUi.writing", "Writing...")).FontSize(10).LineHeight(1.5).TextColor(p.Primary).NoWrap()
 		})
 	}
@@ -135,11 +135,6 @@ func (a *App) c1ArtHeadBadges(c *ui.Context, p *theme.Palette, v *artFileView) {
 				ui.Text(c, i18n.T("artifactsUi.externalFile", "External")).FontSize(10).LineHeight(1.4) // m2: inherits 14px, not 15.TextColor(p.MutedForeground).NoWrap()
 			})
 	}
-}
-
-// c1ArtPulse is animate-pulse's opacity: 1 to 0.5 and back over 2s.
-func c1ArtPulse(e ui.Element) float32 {
-	return 0.5 + 0.5*artPulse(e)
 }
 
 // c1ArtEditable is whether the header offers Edit: a workspace file not
@@ -299,7 +294,7 @@ func (a *App) c1ArtCodeCaret(c *ui.Context, p *theme.Palette, v *artFileView, le
 	x := left + float32(cols)*artMonoAdvance() + 1.625
 	b := ui.Box(c.Key("c1-caret")).Size(6.5, 13).Radius(2.6).Background(p.Primary).Absolute().
 		Top(float32(n-1)*artCodeRow + (artCodeRow-13)/2).Left(x).Unselectable()
-	b.Opacity(c1ArtPulse(b))
+	artPaintPulse(b) // animate-pulse: 1 to 0.5 and back over 2s
 }
 
 // c1ArtFollow scrolls the source view to the end as the text arrives,

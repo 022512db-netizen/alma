@@ -141,7 +141,7 @@ func (a *App) msgPtcRow(c *ui.Context, p *theme.Palette, key string, k *msgPtcCa
 		case "running":
 			dot := ui.Box(c).Size(6.5, 6.5).Radius(99).Background(msgAmber())
 			// animate-pulse: opacity 1 → .5 → 1 over 2s.
-			dot.Opacity(g5Pulse(dot)) // d4: cubic-bezier(.4,0,.6,1), not linear
+			g5PaintPulse(dot) // d4: cubic-bezier(.4,0,.6,1), not linear
 		case "error":
 			ui.Icon(c, msgIcCircleX).Size(9.75, 9.75).TextColor(msgRed(p))
 		default:

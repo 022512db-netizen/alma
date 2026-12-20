@@ -159,3 +159,65 @@ func TestPaintSpinDraw(t *testing.T) {
 		t.Errorf("PaintSpin gave %v at the last frame, Spin %v", painted, built)
 	}
 }
+
+// TestPaintLoopPulsesAsLoop: a lone box and icon fading by PaintLoop read
+// in PaintAlpha show, at the same moments, the pixels Opacity of Loop
+// built shows, in a window and in a layer kept by Cache, and the view is
+// not built while they fade.
+func TestPaintLoopPulsesAsLoop(t *testing.T) {
+	bg, fg := Hex("#18181b"), Hex("#f4f4f5")
+	pulse := func(t float32) float32 { return 0.6 + 0.4*float32(t*t) }
+	for _, cached := range []bool{false, true} {
+		show, builds := false, 0
+		mk := func(paint bool) *Tester {
+			return NewTester(func(c *Context) {
+				if paint {
+					builds++
+				}
+				Column(c).Fill().Background(bg).Padding(8).Gap(8).Children(func() {
+					if !show {
+						return
+					}
+					host := Row(c.Key("host")).Gap(8).Background(bg)
+					if cached {
+						host.Cache()
+					}
+					host.Children(func() {
+						box := Box(c.Key("box")).Size(12, 12).Radius(3).Label("box").Background(fg)
+						ic := Icon(c.Key("ic"), spinTestSVG).Size(16, 16).Label("ic").TextColor(fg)
+						for _, e := range []Element{box, ic} {
+							if paint {
+								l := e.PaintLoop("pulse", 700*time.Millisecond, Linear)
+								e.PaintAlpha(func(p *Painter) float32 { return pulse(l(p)) })
+							} else {
+								e.Opacity(pulse(e.Loop("pulse", 700*time.Millisecond, Linear)))
+							}
+						}
+					})
+				})
+			}, 200, 80)
+		}
+		built, painted := mk(false), mk(true)
+		painted.now = built.now
+		show = true
+		built.Frame()
+		painted.Frame()
+		b0 := builds
+		for i := range 90 {
+			for _, l := range []string{"box", "ic"} {
+				r, ok := built.Find(l)
+				if !ok {
+					t.Fatalf("no %s", l)
+				}
+				if !bytes.Equal(cropRectRGBA(built.Image(), r, 2), cropRectRGBA(painted.Image(), r, 2)) {
+					t.Fatalf("cached %v: %s at step %d: PaintAlpha of PaintLoop paints otherwise than Opacity of Loop", cached, l, i)
+				}
+			}
+			built.Advance(11 * time.Millisecond)
+			painted.Advance(11 * time.Millisecond)
+		}
+		if builds != b0 {
+			t.Errorf("cached %v: view built %d times while it faded as it painted, want 0", cached, builds-b0)
+		}
+	}
+}

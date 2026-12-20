@@ -370,7 +370,7 @@ func (a *App) artBrowserBar(c *ui.Context, p *theme.Palette, s *artState) {
 				ui.Row(c).Padding(0, 6.5).Gap(3.25).AlignItems(ui.Center).Children(func() {
 					if status == "installing" {
 						ic := ui.Icon(c.Key("brw-inst"), artXIDownload).Size(9.75, 9.75).TextColor(p.MutedForeground)
-						ic.Opacity(0.5 + 0.5*artPulse(ic))
+						artPaintPulse(ic)
 						ui.Text(c, i18n.T("artifactsUi.installing", "Installing...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 					} else {
 						ic := ui.Icon(c.Key("brw-spin"), artXILoader2).Size(9.75, 9.75).TextColor(p.MutedForeground)
@@ -431,13 +431,22 @@ func (a *App) artBrowserBar(c *ui.Context, p *theme.Palette, s *artState) {
 	})
 }
 
-// artPulse is animate-pulse's opacity curve, 0..1.
-func artPulse(e ui.Element) float32 {
-	v := e.Loop("pulse", 2*time.Second, ui.Linear)
+// artPulseAt is animate-pulse's opacity curve, 0..1, at v (0–1) of its
+// 2s loop.
+func artPulseAt(v float32) float32 {
 	if v < 0.5 {
 		return 1 - v*2
 	}
 	return (v - 0.5) * 2
+}
+
+// artPaintPulse is animate-pulse, Opacity(0.5 + 0.5*artPulseAt) of a 2s
+// Loop, read as e paints
+// (PaintLoop, PaintAlpha): e then fades again alone, without building the
+// view. For a lone element.
+func artPaintPulse(e ui.Element) ui.Element {
+	t := e.PaintLoop("pulse", 2*time.Second, ui.Linear)
+	return e.PaintAlpha(func(p *ui.Painter) float32 { return 0.5 + 0.5*artPulseAt(t(p)) })
 }
 
 // artBrowserIdle is "Ready to browse".
@@ -476,7 +485,7 @@ func (a *App) artBrowserBooting(c *ui.Context, p *theme.Palette, s *artState) {
 	ui.Row(c).FillWidth().Shrink(0).Gap(6.5).Padding(6.5, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		if installing {
 			ic := ui.Icon(c.Key("boot-inst"), artXIDownload).Size(13, 13).TextColor(p.Primary)
-			ic.Opacity(0.5 + 0.5*artPulse(ic))
+			artPaintPulse(ic)
 			ui.Text(c, i18n.T("artifactsUi.installingDeps", "Installing dependencies...")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
 		} else {
 			ic := ui.Icon(c.Key("boot-spin"), artXILoader2).Size(13, 13).TextColor(p.Primary)

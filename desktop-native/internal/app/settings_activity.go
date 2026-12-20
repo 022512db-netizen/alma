@@ -811,15 +811,15 @@ func activityPill(c *ui.Context, p *theme.Palette, recording bool, label string)
 	pill.Children(func() {
 		if recording {
 			// animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1).
-			t := pill.Loop(activityPulseKey{}, 2*time.Second, ui.Linear)
+			loop := pill.PaintLoop(activityPulseKey{}, 2*time.Second, ui.Linear)
 			e := ui.CubicBezier(.4, 0, .6, 1)
-			var o float32 = 1
-			if t < .5 {
-				o = 1 - .5*e(t*2)
-			} else {
-				o = .5 + .5*e((t-.5)*2)
-			}
-			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(ui.Hex("#b37c77")).Opacity(o)
+			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(ui.Hex("#b37c77")).PaintAlpha(func(pt *ui.Painter) float32 {
+				t := loop(pt)
+				if t < .5 {
+					return 1 - .5*e(t*2)
+				}
+				return .5 + .5*e((t-.5)*2)
+			})
 		} else {
 			ui.Icon(c, siActivityLock).Size(11, 11).TextColor(fg)
 		}

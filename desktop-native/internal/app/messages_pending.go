@@ -1438,7 +1438,7 @@ func (a *App) msgAskResultCard(c *ui.Context, p *theme.Palette, pt *api.Part) {
 		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 			if !errored {
 				dot := ui.Column(c).Size(6.5, 6.5).Shrink(0).Radius(999).Background(p.Primary.Alpha(.7))
-				dot.Opacity(g5Pulse(dot)) // d4: animate-pulse's curve, cubic-bezier(.4,0,.6,1)
+				g5PaintPulse(dot) // d4: animate-pulse's curve, cubic-bezier(.4,0,.6,1)
 			}
 			ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground.Alpha(.8)).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		})

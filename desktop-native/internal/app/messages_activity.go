@@ -1064,7 +1064,7 @@ func (a *App) msgToolRow(c *ui.Context, p *theme.Palette, r msgRowLabel, open bo
 		if r.running {
 			dot := ui.Column(c).Size(4.875, 4.875).Radius(999).Background(ui.Hex("#cba887").Alpha(.8))
 			mark(dot, 4.875)
-			dot.Opacity(g5Pulse(dot)) // d4: animate-pulse's curve, cubic-bezier(.4,0,.6,1)
+			g5PaintPulse(dot) // d4: animate-pulse's curve, cubic-bezier(.4,0,.6,1)
 		}
 		if r.waiting {
 			mark(ui.Icon(c, luCircleAlert).Size(9.75, 9.75).TextColor(ui.Hex("#cba887").Alpha(.9)), 9.75)

@@ -640,7 +640,7 @@ func (a *App) rcHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, st 
 			b.Children(func() {
 				dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
 				if h.ID == r.rc.pending {
-					dot.Background(p.Foreground.Alpha(g5Pulse(dot))) // its chat is loading
+					g5PaintBgPulse(dot, p.Foreground, 1) // its chat is loading
 				} else if h.ID == sel && r.rc.pending == "" {
 					dot.Background(p.Foreground)
 				}

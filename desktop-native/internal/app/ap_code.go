@@ -143,9 +143,8 @@ func (a *App) apCodeRenderer(c *ui.Context, p *theme.Palette, s *apState, art *a
 				if art.streaming && i == n-1 {
 					cur := ui.Box(lc.Key("cur")).Absolute().Top(top+(apCodeRow-13)/2).Left(gutter+float32(cc.cols[i])*adv+1.625).
 						Size(6.5, 13).Radius(radiusSm).Background(p.Primary)
-					t := cur.Loop("pulse", 2*time.Second, ui.Linear)
 					// animate-pulse: opacity 1 → .5 → 1.
-					cur.Opacity(float32(0.75 + 0.25*math.Cos(2*math.Pi*float64(t))))
+					cosPaintPulse(cur)
 				}
 				if art.plain {
 					continue
@@ -155,5 +154,16 @@ func (a *App) apCodeRenderer(c *ui.Context, p *theme.Palette, s *apState, art *a
 					Width(gutter).Height(apCodeRow).Padding(0, 13, 0, 9.75).Background(bg).Unselectable()
 			}
 		})
+	})
+}
+
+// cosPaintPulse is animate-pulse as a cosine, Opacity(0.75 +
+// 0.25·cos(2πt)) over a 2s Loop, read as e paints (PaintLoop,
+// PaintAlpha): e then fades again alone, without building the view. For a
+// lone element.
+func cosPaintPulse(e ui.Element) ui.Element {
+	t := e.PaintLoop("pulse", 2*time.Second, ui.Linear)
+	return e.PaintAlpha(func(p *ui.Painter) float32 {
+		return float32(0.75 + 0.25*math.Cos(2*math.Pi*float64(t(p))))
 	})
 }

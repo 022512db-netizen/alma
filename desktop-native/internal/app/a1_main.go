@@ -219,11 +219,6 @@ func a1Pop(c *ui.Context, e ui.Element, delay time.Duration) {
 	e.Opacity(op).Translate(0, y).Scale(sc, sc)
 }
 
-// a1Pulse is animate-pulse's opacity (1 → .5 → 1 over 2s).
-func a1Pulse(e ui.Element) float32 {
-	return g5Pulse(e) // d4: along cubic-bezier(.4,0,.6,1), not linear
-}
-
 // a1HomeSuggestions is Main.tsx's suggestions row under the hero composer:
 // skeletons while loading, then pills that start a new chat.
 // chat.showNewChatSuggestions off hides the row and skips the request.
@@ -261,7 +256,7 @@ func (a *App) a1HomeSuggestions(c *ui.Context, p *theme.Palette) {
 						a1Pop(c, cell, time.Duration(220+i*70)*time.Millisecond)
 						cell.Children(func() {
 							sk := ui.Box(c).Size(91, 22.75).Radius(999).Background(p.Muted.Alpha(.5))
-							sk.Opacity(a1Pulse(sk))
+							g5PaintPulse(sk) // animate-pulse; d4: along cubic-bezier(.4,0,.6,1), not linear
 						})
 					}
 					return

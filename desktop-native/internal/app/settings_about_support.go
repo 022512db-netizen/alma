@@ -254,8 +254,8 @@ func (a *App) supChat(c *ui.Context, p *theme.Palette, st *supState) {
 						} else if st.streaming && i == len(st.items)-1 {
 							dot := ui.Box(c).Size(4.875, 4.875).Radius(999).Background(p.MutedForeground.Alpha(0.6)).Margin(sgStep6, 0, 0, 0)
 							// animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1).
-							t := dot.Loop("pulse", 2*time.Second, ui.Linear)
-							dot.Opacity(1 - 0.5*supPulse(t))
+							t := dot.PaintLoop("pulse", 2*time.Second, ui.Linear)
+							dot.PaintAlpha(func(pt *ui.Painter) float32 { return 1 - 0.5*supPulse(t(pt)) })
 						}
 					})
 				}

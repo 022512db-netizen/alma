@@ -16,7 +16,6 @@ package app
 import (
 	"io"
 	"io/fs"
-	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -428,8 +427,7 @@ func (a *App) polStrudelBlock(c *ui.Context, b *markdown.CodeBlockView, code str
 				switch {
 				case playing:
 					// animate-pulse: opacity 1 → .5 → 1 over 2s
-					t := float64(dot.Loop("pulse", 2*time.Second, ui.Linear))
-					dot.Background(p.Accent).Opacity(float32(1 - 0.25*(1-math.Cos(2*math.Pi*t))))
+					cosPaintPulse(dot.Background(p.Accent))
 				case errMsg != "":
 					dot.Background(p.Destructive)
 				}

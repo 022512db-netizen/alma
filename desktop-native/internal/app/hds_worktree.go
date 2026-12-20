@@ -660,9 +660,10 @@ func hdsWtTimeline(c *ui.Context, p *theme.Palette, cr *hdsCreating, failed bool
 						ui.Icon(c, hdciXBold).Size(8.5, 8.5).TextColor(p.Destructive.Alpha(0.85))
 					case last:
 						dot := ui.Box(c.Key("dot")).Size(4, 4).Radius(2)
-						t := dot.Loop("breathe", 1400*time.Millisecond, ui.Linear)
-						a := float32(0.35 + 0.55*(1-math.Abs(float64(2*t-1))))
-						dot.Background(p.Foreground.Alpha(a))
+						t := dot.PaintLoop("breathe", 1400*time.Millisecond, ui.Linear)
+						paintBgAlpha(dot, p.Foreground, func(pt *ui.Painter) float32 {
+							return float32(0.35 + 0.55*(1-math.Abs(float64(2*t(pt)-1))))
+						})
 					default:
 						ui.Icon(c, hdciCheck).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.6))
 					}
@@ -1014,9 +1015,10 @@ func hdsCreatingLogRows(c *ui.Context, p *theme.Palette, cr *hdsCreating, maxRow
 					}
 					if last {
 						dot := ui.Box(c.Key("dot")).Size(4, 4).Radius(2)
-						t := dot.Loop("breathe", 1400*time.Millisecond, ui.Linear)
-						a := float32(0.35 + 0.35*(1-math.Abs(float64(2*t-1))))
-						dot.Background(p.Foreground.Alpha(a))
+						t := dot.PaintLoop("breathe", 1400*time.Millisecond, ui.Linear)
+						paintBgAlpha(dot, p.Foreground, func(pt *ui.Painter) float32 {
+							return float32(0.35 + 0.35*(1-math.Abs(float64(2*t(pt)-1))))
+						})
 						return
 					}
 					ui.Icon(c, hdciCheck).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.6))

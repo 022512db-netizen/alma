@@ -283,7 +283,7 @@ func (a *App) c1ArtPptPill(c *ui.Context, p *theme.Palette, pv *apPrev, total in
 	ui.Row(c.Key("c1-ppt-pill")).Shrink(0).AlignItems(ui.Center).Gap(4.875).Padding(3.25, 6.5).Radius(999).
 		Background(p.Primary.Alpha(0.1)).Children(func() {
 		dot := ui.Box(c.Key("dot")).Size(4.875, 4.875).Radius(999).Background(p.Primary)
-		dot.Opacity(c1ArtPulse(dot))
+		artPaintPulse(dot) // animate-pulse: 1 to 0.5 and back over 2s
 		ui.Text(c, label).FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(p.Primary).NoWrap()
 	})
 }

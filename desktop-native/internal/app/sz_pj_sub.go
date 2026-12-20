@@ -283,7 +283,7 @@ func (a *App) szPjSiteView(c *ui.Context, p *theme.Palette, ws *api.Workspace) {
 		tile(func() {
 			ic := ui.Icon(c, sziGlobe).Size(24, 24).TextColor(p.MutedForeground.Alpha(0.5))
 			if st.siteSt == 1 {
-				ic.Opacity(0.5 + 0.5*artPulse(ic))
+				artPaintPulse(ic)
 			}
 		})
 		msg := T("projectCard.siteHint", "")

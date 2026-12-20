@@ -173,8 +173,7 @@ func bpgLoadingBox(c *ui.Context, p *theme.Palette, since time.Time) {
 	ui.Column(c.Key("bpg-loading")).Radius(12.125).Border(1, p.Border.Alpha(0.6)).Background(p.Muted.Alpha(0.3)).Clip().Children(func() {
 		bar := ui.Box(c).Height(1.625).LinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
 			{Color: p.Primary.Alpha(0.4), At: 0}, {Color: p.Primary, At: 0.5}, {Color: p.Primary.Alpha(0.4), At: 1}}})
-		t := bar.Loop("pulse", 2*time.Second, ui.Linear)
-		bar.Opacity(float32(0.75 + 0.25*math.Cos(2*math.Pi*float64(t))))
+		cosPaintPulse(bar)
 		ui.Row(c).Padding(9.75, 13).Gap(9.75).AlignItems(ui.Center).Children(func() {
 			ic := ui.Icon(c, bpgLoader2).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 			ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
