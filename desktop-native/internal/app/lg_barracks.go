@@ -672,8 +672,8 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 						set(map[string]any{"model": strings.TrimSpace(x.modelBuf)})
 					}
 				})
-				// A commander is started by the squad itself, not by alma lead spawn: no effort there.
-				if u.Role != "cmd" && a.lgEfforts(x, u.Agent, u.Model, u.Effort) != nil {
+				// A commander starts on its effort too, as its chat is opened (Discord: jym).
+				if a.lgEfforts(x, u.Agent, u.Model, u.Effort) != nil {
 					lgSection(c, p, "effort", i18n.T("board.reasoningEffort", "Thinking effort"), func() {
 						a.lgEffortRow(c, p, x, u.Agent, u.Model, u.Effort, func(v string) {
 							if v != u.Effort && st.busy == "" {
@@ -940,7 +940,7 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 					g3Input(c.Key("rc-model-in"), p, &f.model, i18n.T("legion.unit.modelDefault", "The agent's default")).Grow(1)
 				}
 			})
-			if f.role != "cmd" && a.lgEfforts(x, f.agent, strings.TrimSpace(f.model), f.effort) != nil {
+			if a.lgEfforts(x, f.agent, strings.TrimSpace(f.model), f.effort) != nil {
 				row("rc-effort", i18n.T("board.reasoningEffort", "Thinking effort"), func() {
 					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 						a.lgEffortRow(c, p, x, f.agent, strings.TrimSpace(f.model), f.effort, func(v string) { f.effort = v })

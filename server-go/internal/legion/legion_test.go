@@ -170,8 +170,8 @@ func (r *rig) open(name string) *Service {
 		},
 		InstalledAgents: func(context.Context) ([]string, error) { return []string{"claude", "codex"}, nil },
 		Computers:       func(context.Context) ([]HostComputer, error) { return nil, nil },
-		CreateThread:    func(context.Context, string, string, string) (string, error) { return "T1", nil },
-		SendAlma: func(_ context.Context, threadID, text, _ string) (int, any) {
+		CreateThread:    func(context.Context, string, string, string, string) (string, error) { return "T1", nil },
+		SendAlma: func(_ context.Context, threadID, text, _, _ string) (int, any) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.sentAlma = append(r.sentAlma, text)

@@ -181,18 +181,19 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 			s.unlocked(func() { err = s.host.StartLead(ctx, lead, task, "", self) })
 		}
 	case cmd == nil || cmd.Agent == "alma":
-		pid, model := "", ""
+		pid, model, effort := "", "", ""
 		if x.ProjectID != nil {
 			pid = *x.ProjectID
 		}
 		if cmd != nil {
-			model = cmd.Model
+			// The commander starts on its unit's model and thinking effort, as a member does (Discord: jym).
+			model, effort = cmd.Model, cmd.Effort
 		}
 		if s.host.CreateThread == nil {
 			return nil, lerr(503, "Alma chats are not available on this computer")
 		}
 		s.unlocked(func() {
-			threadID, err = s.host.CreateThread(ctx, title, pid, model)
+			threadID, err = s.host.CreateThread(ctx, title, pid, model, effort)
 			if err == nil {
 				lead = "alma:" + threadID
 				if s.host.StartLead != nil {
@@ -204,7 +205,7 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 		if s.host.StartHerdr == nil {
 			return nil, lerr(503, "herdr is not available on this computer")
 		}
-		hs := HerdrStart{Text: brief, Agent: cmd.Agent, Title: title, Cwd: x.Cwd, NewWorkspace: true}
+		hs := HerdrStart{Text: brief, Agent: cmd.Agent, Title: title, Cwd: x.Cwd, NewWorkspace: true, Effort: cmd.Effort}
 		if cmd.Model != "" {
 			hs.Args = []string{"--model", cmd.Model}
 		}
@@ -241,14 +242,14 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 	s.save()
 	s.start()
 	if threadID != "" {
-		model := ""
+		model, effort := "", ""
 		if cmd != nil {
-			model = cmd.Model
+			model, effort = cmd.Model, cmd.Effort
 		}
 		var status int
 		var body any
 		if s.host.SendAlma != nil {
-			s.unlocked(func() { status, body = s.host.SendAlma(ctx, threadID, brief, model) })
+			s.unlocked(func() { status, body = s.host.SendAlma(ctx, threadID, brief, model, effort) })
 		}
 		if status >= 400 {
 			msg := "HTTP " + strconv.Itoa(status)

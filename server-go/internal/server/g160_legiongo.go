@@ -67,11 +67,11 @@ func (h *legionHost) host() legion.Host {
 		ProjectAt:       func(cwd string) *legion.Project { return h.project(`"path" = ? AND "remote_host_id" IS NULL`, cwd) },
 		InstalledAgents: h.lh.InstalledAgents,
 		Computers:       h.computers,
-		CreateThread: func(ctx context.Context, title, projectID, model string) (string, error) {
-			return h.lh.CreateThread(ctx, title, projectID, model, "")
+		CreateThread: func(ctx context.Context, title, projectID, model, effort string) (string, error) {
+			return h.lh.CreateThread(ctx, title, projectID, model, effort)
 		},
-		SendAlma: func(ctx context.Context, threadID, text, model string) (int, any) {
-			return h.lh.SendAlma(ctx, threadID, text, "", model, "")
+		SendAlma: func(ctx context.Context, threadID, text, model, effort string) (int, any) {
+			return h.lh.SendAlma(ctx, threadID, text, "", model, effort)
 		},
 		StartHerdr: h.startHerdr,
 		StartLead:  h.startLead,
@@ -133,6 +133,9 @@ func legionHerdrStartBody(b legion.HerdrStart) *jsonx.Object {
 	body.Set("cwd", b.Cwd)
 	if b.NewWorkspace {
 		body.Set("new_workspace", true)
+	}
+	if b.Effort != "" {
+		body.Set("reasoningEffort", b.Effort)
 	}
 	if b.Args != nil {
 		a := make([]any, len(b.Args))

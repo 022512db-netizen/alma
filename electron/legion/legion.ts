@@ -106,10 +106,10 @@ export interface LegionHost {
     installedAgents(): Promise<string[]>;
     computers(): Promise<{ id: string; label: string; state: string }[]>;
     /** A new Alma chat in a project; its thread id. */
-    createThread(title: string, opts: { projectId?: string; model?: string }): string;
-    sendAlma(threadId: string, text: string, opts?: { model?: string }): Promise<{ status: number; body: unknown }>;
-    /** Opens a herdr chat here with `text`; its pane id. */
-    startHerdr?(body: { text: string; agent: string; title: string; cwd: string; args?: string[]; new_workspace?: boolean }): Promise<string>;
+    createThread(title: string, opts: { projectId?: string; model?: string; effort?: string }): string;
+    sendAlma(threadId: string, text: string, opts?: { model?: string; reasoningEffort?: string }): Promise<{ status: number; body: unknown }>;
+    /** Opens a herdr chat here with `text`; its pane id. `reasoningEffort` becomes the agent's own effort flag. */
+    startHerdr?(body: { text: string; agent: string; title: string; cwd: string; args?: string[]; new_workspace?: boolean; reasoningEffort?: string }): Promise<string>;
     /** Lead mode on for a conversation (LeadService.startLead). */
     startLead(b: { ref: string; goal: string; title?: string; self?: boolean }): { ref: string; title: string };
     changed?(): void;
@@ -710,15 +710,17 @@ export class LegionService {
         const title = `${s.name}: ${task.split('\n')[0].slice(0, 60)}`;
         let lead = str(b.lead);
         let threadId: string | undefined;
+        // The commander starts on its unit's model and thinking effort, as a member does (Discord: jym).
+        const cmdEffort = cmd?.effort;
         if (lead) {
             this.host.startLead({ ref: lead, goal: task, self: b.self === true });
         } else if (!cmd || cmd.agent === 'alma') {
-            threadId = this.host.createThread(title, { ...(s.projectId ? { projectId: s.projectId } : {}), ...(cmd?.model ? { model: cmd.model } : {}) });
+            threadId = this.host.createThread(title, { ...(s.projectId ? { projectId: s.projectId } : {}), ...(cmd?.model ? { model: cmd.model } : {}), ...(cmdEffort ? { effort: cmdEffort } : {}) });
             lead = `alma:${threadId}`;
             this.host.startLead({ ref: lead, goal: task, title });
         } else {
             if (!this.host.startHerdr) throw new LegionError(503, 'herdr is not available on this computer');
-            const pane = await this.host.startHerdr({ text: brief, agent: cmd.agent, title, cwd: s.cwd, new_workspace: true, ...(cmd.model ? { args: ['--model', cmd.model] } : {}) });
+            const pane = await this.host.startHerdr({ text: brief, agent: cmd.agent, title, cwd: s.cwd, new_workspace: true, ...(cmd.model ? { args: ['--model', cmd.model] } : {}), ...(cmdEffort ? { reasoningEffort: cmdEffort } : {}) });
             lead = `herdr:${pane}`;
             this.host.startLead({ ref: lead, goal: task, title });
         }
@@ -728,7 +730,7 @@ export class LegionService {
         this.save();
         this.start();
         if (threadId) {
-            const r = await this.host.sendAlma(threadId, brief, cmd?.model ? { model: cmd.model } : undefined);
+            const r = await this.host.sendAlma(threadId, brief, cmd?.model || cmdEffort ? { ...(cmd?.model ? { model: cmd.model } : {}), ...(cmdEffort ? { reasoningEffort: cmdEffort } : {}) } : undefined);
             if (r.status >= 400) {
                 const msg = (r.body as { error?: string })?.error ?? `HTTP ${r.status}`;
                 throw new LegionError(r.status, `the commander's chat was made (${lead}) but did not start: ${msg}`);

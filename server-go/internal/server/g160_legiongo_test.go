@@ -273,7 +273,12 @@ func TestG160LegionHerdrStartBody(t *testing.T) {
 		Cwd:          "/code/app",
 		Args:         []string{"--model", "opus"},
 		NewWorkspace: true,
+		Effort:       "high",
 	})
+	// A commander's thinking effort is the agent's own flag, put on by herdr's start (Discord: jym).
+	if withNew.Val("reasoningEffort") != "high" {
+		t.Fatalf("expected reasoningEffort=high, got %v", withNew.Val("reasoningEffort"))
+	}
 	if withNew.Val("new_workspace") != true {
 		t.Fatalf("expected new_workspace=true, got %v", withNew.Val("new_workspace"))
 	}
@@ -286,6 +291,9 @@ func TestG160LegionHerdrStartBody(t *testing.T) {
 		Title: "Commander",
 		Cwd:   "/code/app",
 	})
+	if withoutNew.Has("reasoningEffort") {
+		t.Fatalf("no effort, no reasoningEffort: %s", jsonx.MarshalString(withoutNew))
+	}
 	if withoutNew.Has("new_workspace") {
 		t.Fatalf("expected new_workspace omitted when false, got %v", withoutNew.Val("new_workspace"))
 	}

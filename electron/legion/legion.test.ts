@@ -231,6 +231,41 @@ describe('LegionService', () => {
         expect(() => svc.undo({ squad: a.id })).toThrow(/fresh scaffold/);
     });
 
+    it('the commander starts on its own thinking effort, in an Alma chat and in herdr (Discord: jym)', async () => {
+        const made: { model?: string; effort?: string }[] = [];
+        const told: ({ model?: string; reasoningEffort?: string } | undefined)[] = [];
+        const herdr: { args?: string[]; reasoningEffort?: string }[] = [];
+        const own = new LegionService({
+            file: path.join(dir, 'legion.json'),
+            host: {
+                ...host(),
+                createThread: (_t, opts) => {
+                    made.push({ model: opts.model, effort: opts.effort });
+                    return 'T1';
+                },
+                sendAlma: async (_id, _text, opts) => {
+                    told.push(opts);
+                    return { status: 200, body: {} };
+                },
+                startHerdr: async b => {
+                    herdr.push({ args: b.args, reasoningEffort: b.reasoningEffort });
+                    return 'p9';
+                },
+            },
+        });
+        const s = await own.scaffold({ projectId: 'p1', template: 'light' });
+        const cmd = s.slots.find(sl => sl.unit?.role === 'cmd')!.unit!;
+        own.updateUnit({ unit: cmd.callsign, agent: 'alma', model: 'magpie:opus', effort: 'xhigh' });
+        const d = await own.deploy({ squad: s.id, task: 'Effort A' });
+        expect(made).toEqual([{ model: 'magpie:opus', effort: 'xhigh' }]);
+        expect(told).toEqual([{ model: 'magpie:opus', reasoningEffort: 'xhigh' }]);
+        await own.debrief({ op: d.op.id, end: true });
+
+        own.updateUnit({ unit: cmd.callsign, agent: 'claude', model: 'opus', effort: 'max' });
+        await own.deploy({ squad: s.id, task: 'Effort B' });
+        expect(herdr).toEqual([{ args: ['--model', 'opus'], reasoningEffort: 'max' }]);
+    });
+
     it('deploys into a new commander chat and debriefs to a win with promotions', async () => {
         const s = await svc.scaffold({ projectId: 'p1', template: 'light' });
         svc.updateSquad({ squad: s.id, objectives: ['true', { cmd: 'test -f go.mod', dir: 'server' }] });

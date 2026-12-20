@@ -49,6 +49,7 @@ type HerdrStart struct {
 	Text, Agent, Title, Cwd string
 	Args                    []string
 	NewWorkspace            bool
+	Effort                  string // reasoningEffort: the agent's own effort flag
 }
 
 // LeadChild is one of a lead's threads, as LeadService.status tells.
@@ -74,8 +75,8 @@ type Host struct {
 	ProjectAt       func(cwd string) *Project
 	InstalledAgents func(ctx context.Context) ([]string, error)
 	Computers       func(ctx context.Context) ([]HostComputer, error)
-	CreateThread    func(ctx context.Context, title, projectID, model string) (string, error)
-	SendAlma        func(ctx context.Context, threadID, text, model string) (int, any)
+	CreateThread    func(ctx context.Context, title, projectID, model, effort string) (string, error)
+	SendAlma        func(ctx context.Context, threadID, text, model, effort string) (int, any)
 	StartHerdr      func(ctx context.Context, b HerdrStart) (string, error)
 	StartLead       func(ctx context.Context, ref, goal, title string, self bool) error
 	Changed         func()

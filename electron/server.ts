@@ -9934,6 +9934,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 createThread: (title, opts) => {
                     const project = opts.projectId ? databaseService.getWorkspaceById(opts.projectId) : undefined;
                     const thread = databaseService.createThread(title, opts.model, (project ?? databaseService.getOrCreateDefaultWorkspace()).id);
+                    if (opts.effort) databaseService.updateThread(thread.id, { reasoningEffort: opts.effort as ThreadSendEffort } as never, { skipUpdatedAt: true });
                     this.broadcastThreadSync('thread_created', databaseService.getThreadById(thread.id) ?? thread);
                     return thread.id;
                 },
