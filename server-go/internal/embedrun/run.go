@@ -3,6 +3,7 @@ package embedrun
 import (
 	"fmt"
 	"os"
+	"runtime"
 )
 
 // net is a loaded graph ready to run: Constant nodes folded into values,
@@ -14,16 +15,37 @@ type net struct {
 	lastUse map[string]int
 }
 
+// loadNet maps the model file read-only where it can (see mapFile), and
+// the quantized weights are then slices of the mapping, copied nowhere; a
+// mapping is released once the net is unreachable (run keeps n alive
+// while it reads). Elsewhere the file is read and the weights copied out
+// of it, so the buffer can go.
 func loadNet(path string) (*net, error) {
-	b, err := os.ReadFile(path)
+	b, unmap, err := mapFile(path)
 	if err != nil {
+		if b, err = os.ReadFile(path); err != nil {
+			return nil, err
+		}
+		unmap = nil
+	}
+	n, err := parseNetIn(b, unmap != nil)
+	if err != nil {
+		if unmap != nil {
+			unmap()
+		}
 		return nil, err
 	}
-	return parseNet(b)
+	if unmap != nil {
+		runtime.AddCleanup(n, func(f func()) { f() }, unmap)
+	}
+	return n, nil
 }
 
-func parseNet(b []byte) (*net, error) {
-	g, err := parseModel(b)
+func parseNet(b []byte) (*net, error) { return parseNetIn(b, false) }
+
+// parseNetIn is parseNet; with alias the 8-bit weights stay slices of b.
+func parseNetIn(b []byte, alias bool) (*net, error) {
+	g, err := parseModel(b, alias)
 	if err != nil {
 		return nil, err
 	}
@@ -52,6 +74,7 @@ func parseNet(b []byte) (*net, error) {
 
 // run evaluates the graph on feeds and returns its outputs.
 func (n *net) run(feeds map[string]*tensor) (map[string]*tensor, error) {
+	defer runtime.KeepAlive(n) // its weights may be a mapping n's cleanup unmaps
 	vals := make(map[string]*tensor, len(feeds)+64)
 	for k, v := range feeds {
 		vals[k] = v

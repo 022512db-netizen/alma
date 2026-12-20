@@ -144,9 +144,10 @@ type graph struct {
 	outputs []string
 }
 
-// parseModel reads a ModelProto's graph. The tensors' data stay slices of
-// b (the file is kept as read).
-func parseModel(b []byte) (*graph, error) {
+// parseModel reads a ModelProto's graph. With alias the initializers'
+// 8-bit data stay slices of b, which must then outlive the graph and never
+// change; everything else is decoded into copies.
+func parseModel(b []byte, alias bool) (*graph, error) {
 	r := &pb{b: b}
 	for r.more() {
 		f, w, err := r.key()
@@ -158,7 +159,7 @@ func parseModel(b []byte) (*graph, error) {
 			if err != nil {
 				return nil, err
 			}
-			return parseGraph(gb)
+			return parseGraph(gb, alias)
 		}
 		if err := r.skip(w); err != nil {
 			return nil, err
@@ -167,7 +168,7 @@ func parseModel(b []byte) (*graph, error) {
 	return nil, errors.New("embedrun: no graph in the model")
 }
 
-func parseGraph(b []byte) (*graph, error) {
+func parseGraph(b []byte, alias bool) (*graph, error) {
 	g := &graph{inits: map[string]*tensor{}}
 	r := &pb{b: b}
 	for r.more() {
@@ -193,7 +194,7 @@ func parseGraph(b []byte) (*graph, error) {
 			}
 			g.nodes = append(g.nodes, n)
 		case 5:
-			name, t, err := parseTensor(sub)
+			name, t, err := parseTensorIn(sub, alias)
 			if err != nil {
 				return nil, err
 			}
@@ -330,7 +331,12 @@ const (
 	dtBool  = 9
 )
 
-func parseTensor(b []byte) (string, *tensor, error) {
+func parseTensor(b []byte) (string, *tensor, error) { return parseTensorIn(b, false) }
+
+// parseTensorIn reads a TensorProto. With alias, 8-bit raw data is a slice
+// of b rather than a copy (b is a mapped model file); without, it is
+// copied so b can be collected.
+func parseTensorIn(b []byte, alias bool) (string, *tensor, error) {
 	var dims, i64 []int64
 	var f32 []float32
 	var raw []byte
@@ -411,9 +417,9 @@ func parseTensor(b []byte) (string, *tensor, error) {
 					t.i[i] = int64(byte(v))
 				}
 			}
+		} else if raw != nil && alias {
+			t.b = raw[:len(raw):len(raw)]
 		} else if raw != nil {
-			// Copy out of the raw ONNX protobuf buffer so the full file slice
-			// can be garbage collected once parsing finishes.
 			t.b = append([]byte(nil), raw...)
 		} else {
 			t.b = make([]byte, len(i64))
