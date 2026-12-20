@@ -423,24 +423,6 @@ struct ThreadsView: View {
         ) { pickSide($0) }
     }
 
-    /// Beside a page (an iPad, an open Duo) the same switch tops the list
-    /// and herdr's list both: herdr's one way in had been the Agents button
-    /// in the list's bar, and a Duo whose list slides in over the page drew
-    /// that bar empty (Discord: yetone, "为什么没有 herdr 入口？").
-    private var splitSideSwitchShown: Bool { !sidebarLike && herdrShown }
-
-    private func splitSideSwitch(_ side: SidebarSide) -> some View {
-        // Tabs, as over a phone's list: no glass around them, the scroll
-        // edge under the band blurs what passes.
-        SideSwitch(side: side, herdr: herdrShown, alma: !herdrOnly) { pickSide($0) }
-            .padding(.leading, Theme.Spacing.gutter)
-            // Beside a Duo's rail the tabs run up to the rail's safe area,
-            // as the chats' layout switch under them and the rows do.
-            .padding(.trailing, rail ? 0 : Theme.Spacing.gutter)
-            .padding(.top, 2)
-            .padding(.bottom, 6)
-    }
-
     /// Goes to a side of the switch: on a phone, slides smoothly between the
     /// kept-alive Alma and herdr lists without pushing/popping or tearing down
     /// either list; on standalone herdr routes, updates `path` as before.
@@ -1207,9 +1189,10 @@ struct ThreadsView: View {
         NavigationStack(path: agentsListPath) {
             AgentsHomeView(isActive: active)
                 .environment(\.agentSidebarSelection, agentSelection)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if splitSideSwitchShown { splitSideSwitch(.herdr) }
-                }
+                // No Alma | herdr | Remote Desktop tabs up here: the title
+                // already names the side, and the bar (down a Duo's rail)
+                // holds the way back to the chats. Tabs under the title said
+                // it twice (Discord: yetone, "这两块又感觉很冗余").
                 // On a Duo the list sits in a plain navigation column with no
                 // sidebar glass behind it: paint the same sidebar tone as the
                 // chats list, or the column's black shows through.
@@ -1547,7 +1530,9 @@ struct ThreadsView: View {
                             .transition(.opacity)
                     }
                 } else {
-                    if splitSideSwitchShown { splitSideSwitch(.alma) }
+                    // Beside a page the bar's herdr and Control Computer
+                    // buttons go to the other sides; tabs here repeated
+                    // the title over them (Discord: yetone, "冗余").
                     if !app.threads.isEmpty {
                         let scoping = layout == .projects && projects.count > 1
                         let inSegment = scoping && scopeFitsInSegment

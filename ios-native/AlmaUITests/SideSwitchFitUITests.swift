@@ -1,8 +1,7 @@
 import XCTest
 
 /// Alma | herdr | Remote Desktop fits whole wherever it shows: on a 375pt
-/// phone's list, a Pro Max's, and beside a page (an open Duo's list, held
-/// upright on an iPad simulator), in Chinese and English. "远程桌面" had
+/// phone's list and a Pro Max's, in Chinese and English. "远程桌面" had
 /// been cut off at the list's edge (Discord: yetone, "也太丑了"). Each
 /// segment keeps its full name for VoiceOver.
 final class SideSwitchFitUITests: XCTestCase {
@@ -47,34 +46,15 @@ final class SideSwitchFitUITests: XCTestCase {
         shot(name)
     }
 
-    func testPhoneList() {
+    func testPhoneList() throws {
         for lang in languages {
             let app = XCUIApplication()
             app.launchArguments = ["-AppleLanguages", "(\(lang.code))", "-AppleLocale", lang.locale]
             app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_HERDR": "1"]
             app.launch()
+            // An open Duo lists beside a page, with no tabs over the list.
+            try XCTSkipIf(app.windows.firstMatch.frame.width > 440, "a phone's list, not one beside a page")
             check(app, lang, "side-switch-phone-\(lang.code)")
-            app.terminate()
-        }
-    }
-
-    func testBesideAPage() throws {
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad stands in for an open Duo")
-        XCUIDevice.shared.orientation = .portrait
-        for lang in languages {
-            let app = XCUIApplication()
-            app.launchEnvironment = [
-                "ALMA_DEV_SCREEN": "board", "ALMA_DEV_BOARD_REAL": "1", "ALMA_DEV_BOARD_HOME": "chats",
-                "ALMA_DEV_DUO": "1", "ALMA_DEV_NO_SAFE_MODE": "1",
-            ]
-            app.launchArguments = ["-AppleLanguages", "(\(lang.code))", "-AppleLocale", lang.locale]
-            app.launch()
-            let show = app.buttons.matching(NSPredicate(format: "label IN %@", ["Show Sidebar", "显示侧边栏"])).firstMatch
-            XCTAssertTrue(show.waitForExistence(timeout: 30), "no sidebar button on the page")
-            sleep(1)
-            show.tap()
-            sleep(1)
-            check(app, lang, "side-switch-split-\(lang.code)")
             app.terminate()
         }
     }

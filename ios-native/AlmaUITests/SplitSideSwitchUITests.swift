@@ -1,11 +1,10 @@
 import XCTest
 
-/// Beside a page the list is topped by the phone's side switch, Alma |
-/// herdr | Remote Desktop, and so is herdr's list: an open Duo held upright
-/// slides its list in over the page with a bar that drew no buttons, so
-/// the Agents button up there had been no way in (Discord: yetone, "为什么
-/// 没有 herdr 入口？"). An iPad simulator held upright stands in for the
-/// Duo (ALMA_DEV_DUO). Shots go to DESIGN_SHOTS_DIR when it is set.
+/// Beside a page (an open Duo held upright; an iPad simulator stands in,
+/// ALMA_DEV_DUO) the list has no Alma | herdr | Remote Desktop tabs under
+/// its title, which said the side twice (Discord: yetone, "这两块又感觉很冗
+/// 余"). The bar's herdr button goes to herdr's list and its Chats button
+/// back. Shots go to DESIGN_SHOTS_DIR when it is set.
 final class SplitSideSwitchUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
@@ -29,34 +28,33 @@ final class SplitSideSwitchUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", "dark"]
         app.launch()
         let show = app.buttons["Show Sidebar"].firstMatch
-        XCTAssertTrue(show.waitForExistence(timeout: 30), "no sidebar button on the page")
-        sleep(1)
-        show.tap()
-        sleep(1)
-
-        XCTAssertTrue(app.buttons["side.herdr"].firstMatch.waitForExistence(timeout: 10), "no herdr in the list's side switch")
-        sleep(1)
-        // Both lists stay alive, each with its switch: the one on show.
-        func shown(_ id: String) -> XCUIElement? {
-            app.buttons.matching(identifier: id).allElementsBoundByIndex.first { $0.isHittable }
+        // A Duo may open with the list already beside the page.
+        if show.waitForExistence(timeout: 20) {
+            sleep(1)
+            show.tap()
+            sleep(1)
         }
-        let herdr = try XCTUnwrap(shown("side.herdr"), "herdr can't be tapped in the list")
-        XCTAssertTrue(try XCTUnwrap(shown("side.alma")).isSelected, "the chats' switch doesn't show Alma picked")
-        XCTAssertLessThan(herdr.frame.midX, app.windows.firstMatch.frame.midX, "the switch isn't in the list: \(herdr.frame)")
-        shot(app, "split-side-switch-chats")
+
+        func shown(_ label: String) -> XCUIElement? {
+            app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex.first { $0.isHittable }
+        }
+        let herdr = try XCTUnwrap({ () -> XCUIElement? in
+            for _ in 0..<10 { if let b = shown("Agents") { return b }; sleep(1) }
+            return nil
+        }(), "no herdr button in the list's bar")
+        XCTAssertFalse(app.descendants(matching: .any)["sidebarSideSwitch"].exists, "tabs under the list's title")
+        shot(app, "split-sides-chats")
 
         herdr.tap()
-        // herdr's list, topped by the same switch with herdr picked.
         let chats = app.buttons["Chats"].firstMatch
         XCTAssertTrue(chats.waitForExistence(timeout: 10), "herdr's list didn't come in")
         sleep(1)
-        XCTAssertTrue(try XCTUnwrap(shown("side.herdr"), "herdr's list has no switch").isSelected, "herdr's switch doesn't show herdr picked")
-        sleep(1)
-        shot(app, "split-side-switch-herdr")
+        XCTAssertFalse(app.descendants(matching: .any)["sidebarSideSwitch"].exists, "tabs under herdr's title")
+        shot(app, "split-sides-herdr")
 
-        try XCTUnwrap(shown("side.alma"), "no Alma in herdr's switch").tap()
+        chats.tap()
         sleep(2)
-        XCTAssertTrue(try XCTUnwrap(shown("side.alma"), "the chats didn't come back").isSelected, "the chats didn't come back")
+        XCTAssertNotNil(shown("Agents"), "the chats didn't come back")
         XCTAssertFalse(chats.isHittable, "herdr's list is still on show")
         shot(app, "split-side-switch-back")
     }

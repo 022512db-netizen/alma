@@ -76,8 +76,8 @@ final class DuoRailButtonsUITests: XCTestCase {
             sleep(1)
         }
         try checkRail(app, "alma")
-        let herdr = app.buttons.matching(identifier: "side.herdr").allElementsBoundByIndex.first { $0.isHittable }
-        try XCTUnwrap(herdr, "no herdr in the list's switch").tap()
+        let herdr = app.buttons.matching(NSPredicate(format: "label == %@", "Agents")).allElementsBoundByIndex.first { $0.isHittable }
+        try XCTUnwrap(herdr, "no herdr button in the list's bar").tap()
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 30))
         try checkRail(app, "herdr")
         app.terminate()
