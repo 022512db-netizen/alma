@@ -31,12 +31,29 @@ import (
 	"github.com/yetone/alma/server-go/internal/turntools"
 )
 
+// Perspective is the bot a turn's history is read as ("" BotID: the
+// thread as the default agent sees it).
+type Perspective struct {
+	BotID     string
+	OwnerName string
+	TagUser   bool
+}
+
 // Request is what Go built for one prepareId.
 type Request struct {
 	ThreadID string
 	// QuickSnippet (G27 slice 4) is an idle QuickChat send's Hummingbird
 	// context (nil: not one the idle driver rendered).
 	QuickSnippet *string
+	// Perspective: a room or team bot's view of the thread
+	// (threadshttp.TurnHistoryInput's PerspectiveBotID, OwnerName,
+	// TagUserSpeaker), set where the send's bot was resolved
+	// (buildPromptBodies), so the messages the model gets are read as that
+	// bot, like the prompt body's. Without it a Go-alone room turn gave
+	// every bot Alma's history: Designer took Alma's 别 (and its tool call)
+	// for its own and said 别 again, PM saw two of its own 别 and passed,
+	// and the relay stopped (yetone, room "All").
+	Perspective Perspective
 	// NodeLedgerGone (G334): no Node process runs (an idle or parked lazy
 	// child), so Node's in-memory thinking ledger is empty, as a woken
 	// Node's is when it answers a Go turn's thinkingLedger.

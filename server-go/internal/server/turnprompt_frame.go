@@ -289,17 +289,22 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	var snippet *string // G27 slice 4: an idle QuickChat send's, rendered in Go
 	var isRetry bool
 	var retryKnownIDs map[string]bool
+	// A room or team bot's turn reads the thread as that bot: its own
+	// replies as its own, its teammates' as attributed user messages.
+	var persp turnprep.Perspective
 	s.prepReqs.Peek(id, func(q *turnprep.Request) {
 		if quick {
 			snippet = q.QuickSnippet
 		}
 		isRetry = q.Retry != nil
 		retryKnownIDs = q.RetryKnownIDs
+		persp = q.Perspective
 	})
 	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{
 		RetryOf: str("retryOfMessageId"), Source: str("source"), Ephemeral: str("ephemeralContext"),
 		QuickChat: quick, Snippet: snippet, HostZone: s.hostZone(),
 		TrimUnfinishedTail: isRetry, RetryKnownIDs: retryKnownIDs,
+		PerspectiveBotID: persp.BotID, OwnerName: persp.OwnerName, TagUserSpeaker: persp.TagUser,
 	})
 	tail := &nodebridge.TurnSystemTail{QuickChat: quick}
 	if h.Val("activityRecorder") == true {

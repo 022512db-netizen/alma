@@ -302,6 +302,11 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 		bi.MemoryDir = bp.MemoryDir
 		bi.BotIdentityPrompt = bp.IdentityPrompt
 	}
+	if prepareID != "" {
+		s.prepReqs.Update(prepareID, func(q *turnprep.Request) {
+			q.Perspective = turnprep.Perspective{BotID: perspBotID, OwnerName: ownerName, TagUser: tagUser}
+		})
+	}
 	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{
 		RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: bi.Ephemeral, HostZone: s.hostZone(),
 		TrimUnfinishedTail: e.Retry != nil, RetryKnownIDs: e.KnownMessageIDs,
