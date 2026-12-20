@@ -35,6 +35,7 @@ import (
 	// and a cron job in that zone never ran (Discord: Asty).
 	_ "time/tzdata"
 
+	"github.com/yetone/alma/server-go/internal/debugsrv"
 	"github.com/yetone/alma/server-go/internal/gctune"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/secrets"
@@ -333,6 +334,7 @@ func main() {
 		execNode(argv)
 	}
 	gctune.Start()
+	debugsrv.Start() // ALMA_DEBUG_ADDR only: pprof on loopback
 
 	var (
 		l    net.Listener
