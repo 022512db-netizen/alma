@@ -66,6 +66,27 @@ func TestDirCacheSeesNewTranscripts(t *testing.T) {
 		t.Fatalf("codex newer = %q", got)
 	}
 
+	// A pi session found once and then moved: found where it went.
+	if got := FindPiTranscript("id", piID, home); got != session {
+		t.Fatalf("pi known = %q", got)
+	}
+	moved := filepath.Join(filepath.Dir(pi), "--code-y--", filepath.Base(session))
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(session, moved); err != nil {
+		t.Fatal(err)
+	}
+	if got := FindPiTranscript("id", piID, home); got != moved {
+		t.Fatalf("pi moved = %q", got)
+	}
+	if err := os.Remove(moved); err != nil {
+		t.Fatal(err)
+	}
+	if got := FindPiTranscript("id", piID, home); got != "" {
+		t.Fatalf("pi removed = %q", got)
+	}
+
 	// Removed: gone from the answer too.
 	if err := os.Remove(newer); err != nil {
 		t.Fatal(err)

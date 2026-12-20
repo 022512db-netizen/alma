@@ -112,3 +112,34 @@ func dirMatches(dir, key string, match func(name string) bool) []string {
 	l.mu.Unlock()
 	return out
 }
+
+// foundFiles is where sessions' files were found, by session.
+type foundFiles struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+// piFound is FindPiTranscript's: home and session id to the file.
+var piFound foundFiles
+
+func (f *foundFiles) get(k string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.m[k]
+	return p, ok
+}
+
+func (f *foundFiles) put(k, p string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.m == nil || len(f.m) >= dirListingMax {
+		f.m = map[string]string{}
+	}
+	f.m[k] = p
+}
+
+func (f *foundFiles) drop(k string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.m, k)
+}

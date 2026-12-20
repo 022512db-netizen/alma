@@ -654,13 +654,27 @@ func FindPiTranscript(kind, value, home string) string {
 	if !ValidSessionID(value) {
 		return ""
 	}
-	// Folders listed once and kept while unchanged (dircache.go).
+	// A session's file, once found, is where it stays: checked with a stat
+	// rather than a look through every session folder (one per working
+	// folder pi was used in). Folders listed are kept while unchanged
+	// (dircache.go).
 	suffix := "_" + value + ".jsonl"
+	known := home + "\x00" + value
+	if p, ok := piFound.get(known); ok {
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
+			return p
+		}
+		piFound.drop(known)
+	}
 	mine := func(f string) bool { return strings.HasSuffix(f, suffix) }
 	for _, root := range roots {
 		for _, d := range readDirNames(root) {
 			if files := dirMatches(filepath.Join(root, d), "pi\x00"+suffix, mine); len(files) > 0 {
-				return filepath.Join(root, d, files[0])
+				p := filepath.Join(root, d, files[0])
+				if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
+					piFound.put(known, p)
+				}
+				return p
 			}
 		}
 	}
