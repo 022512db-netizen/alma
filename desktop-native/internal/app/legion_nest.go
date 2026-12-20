@@ -738,6 +738,13 @@ func (a *App) sbTreeRoot(id string, parent map[string]string, inSet map[string]b
 // (Commander → Level-1 Agents → Level-2 Sub-sessions) while preserving plain
 // Lead and Fork nesting for non-Legion threads.
 func (a *App) sbExpandTree(rows []int, keepCurrent bool, recordLeadNest bool) []lgFlatRow {
+	return a.sbExpandTreeTo(nil, rows, keepCurrent, recordLeadNest)
+}
+
+// sbExpandTreeTo is sbExpandTree writing into dst's array when it is big
+// enough: the sidebar rebuilds its rows every frame, and a fresh slice of
+// 3,000 chats was a quarter of a megabyte a frame to collect.
+func (a *App) sbExpandTreeTo(dst []lgFlatRow, rows []int, keepCurrent bool, recordLeadNest bool) []lgFlatRow {
 	h := a.leadHub()
 	n := &h.nest
 	if recordLeadNest {
@@ -772,7 +779,7 @@ func (a *App) sbExpandTree(rows []int, keepCurrent bool, recordLeadNest bool) []
 				}
 			}
 		})
-		out := make([]lgFlatRow, len(ordered))
+		out := lgFlatGrow(dst, len(ordered))[:len(ordered)]
 		for i, ri := range ordered {
 			var mk sbNestMark
 			if t := a.sbThread(ri); t != nil && ri < len(a.threads) {
@@ -878,7 +885,7 @@ func (a *App) sbExpandTree(rows []int, keepCurrent bool, recordLeadNest bool) []
 		return out
 	}
 
-	out := make([]lgFlatRow, 0, len(rows)+len(idx.byCmdThread)*3)
+	out := lgFlatGrow(dst, len(rows)+len(idx.byCmdThread)*3)
 	for _, ri := range ordered {
 		t := a.sbThread(ri)
 		if t != nil && ri < len(a.threads) {
@@ -1586,4 +1593,13 @@ func hdsUnitDirectTree(u hdsUnit) (topKids []herdr.Conversation, subByParent map
 		return topKids, subByParent
 	}
 	return u.Kids, nil
+}
+
+// lgFlatGrow is dst emptied, with room for n rows: its own array when that
+// is big enough, else a new one.
+func lgFlatGrow(dst []lgFlatRow, n int) []lgFlatRow {
+	if cap(dst) >= n {
+		return dst[:0]
+	}
+	return make([]lgFlatRow, 0, n)
 }

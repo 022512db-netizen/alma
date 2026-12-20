@@ -260,6 +260,12 @@ func (a *App) sbBuildSimpleItems(rows []int) []sbSimpleItem {
 }
 
 func (a *App) sbBuildSimpleFlatItems(flat []lgFlatRow) []sbSimpleItem {
+	return a.sbBuildSimpleFlatItemsTo(nil, flat)
+}
+
+// sbBuildSimpleFlatItemsTo is sbBuildSimpleFlatItems writing into dst's
+// array when it is big enough (see sbExpandTreeTo).
+func (a *App) sbBuildSimpleFlatItemsTo(dst []sbSimpleItem, flat []lgFlatRow) []sbSimpleItem {
 	hasAny := false
 	for _, fr := range flat {
 		if fr.kind == lgFlatThread && sbGroupOf(a.sbThread(fr.rowIdx)) != nil {
@@ -284,7 +290,7 @@ func (a *App) sbBuildSimpleFlatItems(flat []lgFlatRow) []sbSimpleItem {
 		}
 	}
 	if !hasAny {
-		out := make([]sbSimpleItem, len(flat))
+		out := sbItemsGrow(dst, len(flat))[:len(flat)]
 		for i, fr := range flat {
 			out[i] = makeItem(fr)
 		}
@@ -321,7 +327,7 @@ func (a *App) sbBuildSimpleFlatItems(flat []lgFlatRow) []sbSimpleItem {
 		blocks = append(blocks, blk{group: &gCopy, members: []int{fr.rowIdx}})
 	}
 
-	out := make([]sbSimpleItem, 0, len(flat)+len(idx))
+	out := sbItemsGrow(dst, len(flat)+len(idx))
 	for _, b := range blocks {
 		if b.group == nil {
 			out = append(out, makeItem(*b.single))
@@ -773,4 +779,11 @@ func (a *App) sbGroupDialog(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	})
+}
+
+func sbItemsGrow(dst []sbSimpleItem, n int) []sbSimpleItem {
+	if cap(dst) >= n {
+		return dst[:0]
+	}
+	return make([]sbSimpleItem, 0, n)
 }

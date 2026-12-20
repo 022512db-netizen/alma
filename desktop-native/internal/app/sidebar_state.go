@@ -116,6 +116,10 @@ type sbState struct {
 	// group header context menu, and New/Rename group modal.
 	collapsedGroups map[string]bool
 	simpleItems     []sbSimpleItem
+	// The arrays threadListView builds its rows in, kept from frame to
+	// frame (sidebar.go): written over in place by the next build.
+	flatBuf  []lgFlatRow
+	itemsBuf []sbSimpleItem
 	groupMenu       *sbGroupMenuState
 	groupMenuShown  sbGroupMenuState
 	groupMenuPres   presence

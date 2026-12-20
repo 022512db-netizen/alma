@@ -135,7 +135,11 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	var workFlat, mainFlat []lgFlatRow
 	if !a.selectMode && !collapsed {
 		work, rows = a.inboxSplit(rows) // ux_inbox.go: background work folds into Working
-		mainFlat = a.sbExpandTree(rows, true, true)
+		// Into last frame's arrays: built every frame, 3,000 chats made
+		// 0.8 MB of garbage a frame (a.sb.flatBuf, a.sb.itemsBuf).
+		mainFlat = a.sbExpandTreeTo(a.sb.flatBuf, rows, true, true)
+		a.sb.flatBuf = mainFlat
+		clear(mainFlat[len(mainFlat):cap(mainFlat)])
 		if len(work) > 0 {
 			workFlat = a.sbExpandTree(work, true, false)
 			// Record depth, kids & Legion leaf placement for rows inside Working without wiping mainFlat's marks.
@@ -216,7 +220,9 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		}
 		var items []sbSimpleItem
 		if !a.selectMode && !collapsed {
-			items = a.sbBuildSimpleFlatItems(mainFlat)
+			items = a.sbBuildSimpleFlatItemsTo(a.sb.itemsBuf, mainFlat)
+			a.sb.itemsBuf = items
+			clear(items[len(items):cap(items)])
 		}
 		a.sb.simpleItems = items
 		count := len(rows)
