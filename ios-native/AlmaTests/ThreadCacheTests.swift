@@ -122,6 +122,52 @@ final class ThreadCacheTests: XCTestCase {
         try await settle { cache.conversation(tid)?.messages.count == fresh.count }
     }
 
+    /// Opening a chat never reads the file on the main thread
+    /// (postmortem/378): a copy already in memory is on screen at once,
+    /// one only on disk arrives a moment later, and the list warms the
+    /// newest ones ahead.
+    func testACopyOnlyOnDiskIsReadOffTheMainThread() async throws {
+        let first = ThreadCache(dir: dir)
+        let old = [message(0, "user", "hi"), message(1, "assistant", "hello")]
+        let oldThread = try XCTUnwrap(ChatThread(JSONValue(any: try JSONSerialization.jsonObject(with: threadJSON(old)))))
+        first.save(thread: oldThread, messages: old.compactMap { ChatMessage(JSONValue(any: $0)) })
+        try await settle { first.cached(tid) != nil }
+
+        // The same file in another folder: on disk, not in memory.
+        let other = dir.appendingPathComponent("other", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let file = ThreadCache.threadFile(tid)
+        try FileManager.default.copyItem(at: dir.appendingPathComponent(file), to: other.appendingPathComponent(file))
+        let cache = ThreadCache(dir: other)
+        XCTAssertNil(cache.cached(tid))
+
+        let backend = FakeBackend()
+        let (opened, release) = AsyncStream<Void>.makeStream()
+        backend.gate = { for await _ in opened { break } }
+        backend.body = try threadJSON(old)
+        let app = AppModel()
+        app.threadCacheForTesting = cache
+        app.useBackendForTesting(backend)
+        let model = app.threadModel(for: tid)
+        XCTAssertTrue(model.messages.isEmpty, "the file is not read in the tap's frame")
+        try await settle { model.messages.count == 2 }
+        XCTAssertFalse(model.loaded)
+        XCTAssertNotNil(cache.cached(tid))
+        release.yield()
+        try await settle { model.loaded }
+
+        // Warming: another copy on disk only, read into memory ahead.
+        let third = dir.appendingPathComponent("third", isDirectory: true)
+        try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: dir.appendingPathComponent(file), to: third.appendingPathComponent(file))
+        let warm = ThreadCache(dir: third)
+        XCTAssertNil(warm.cached(tid))
+        warm.prewarm([tid])
+        try await settle { warm.cached(tid) != nil }
+        let loaded = await warm.load(tid)
+        XCTAssertEqual(loaded?.messages.count, 2)
+    }
+
     func testThreadGoneOnTheMacDropsTheCopy() async throws {
         let cache = ThreadCache(dir: dir)
         let old = [message(0, "user", "hi")]

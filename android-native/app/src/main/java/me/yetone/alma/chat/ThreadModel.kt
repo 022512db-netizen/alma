@@ -213,11 +213,19 @@ class ThreadModel private constructor(
         // What this phone last saw, on screen at once; the fetch below
         // settles it against the computer through the ledger (a cached row
         // has no live write, so the snapshot replaces or drops it).
-        cache?.conversation(threadId)?.takeIf { it.messages.isNotEmpty() }?.let { cached ->
-            if (thread == null) thread = cached.thread
-            messages = cached.messages
-            takeServerPath(cached.thread.activePath)
-            fromCache = true
+        // Only from memory here: reading the file on the main thread put
+        // 3–45 ms into the frame of the tap that opened the chat
+        // (postmortem/378). The list warms the newest chats' copies; any
+        // other is read in the background and shown if the computer has
+        // not answered first.
+        val c = cache
+        val hit = c?.cached(threadId)
+        if (hit != null) {
+            takeCached(hit)
+        } else if (c != null) {
+            app.scope.launch {
+                c.load(threadId)?.let { takeCached(it) }
+            }
         }
         Log.chat.info("model init $threadId seeded=${thread != null} cached=${messages.size} api=${liveApi != null}")
         load()
@@ -1625,6 +1633,16 @@ class ThreadModel private constructor(
     }
 
     // Cache
+
+    /** The copy on screen until the computer's first page settles it;
+     *  never over a page that has that answer, or live rows. */
+    private fun takeCached(cached: ThreadCache.Conversation) {
+        if (cached.messages.isEmpty() || loaded || loadError != null || messages.isNotEmpty()) return
+        if (thread == null) thread = cached.thread
+        messages = cached.messages
+        takeServerPath(cached.thread.activePath)
+        fromCache = true
+    }
 
     /** Only a page that has the computer's answer writes the copy: a
      *  cached page writing itself back would keep a stale copy alive. */

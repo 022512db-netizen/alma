@@ -82,6 +82,44 @@ class ThreadCacheTest {
         assertNull(c.conversation("t1"))
     }
 
+    @Test fun aSavedConversationIsInMemoryForTheMainThread() {
+        val c = cache()
+        c.save(thread(listOf("a1")), listOf(msg("a1")))
+        c.flush()
+        // Gone from disk, still there to open with: no file read on a tap.
+        java.io.File(c.dir, ThreadCache.threadFile("t1")).delete()
+        assertEquals(listOf("a1"), c.cached("t1")!!.messages.map { it.id })
+        // A newer save replaces what memory held, once written.
+        c.save(thread(listOf("a1", "a2")), listOf(msg("a1"), msg("a2")))
+        c.flush()
+        assertEquals(listOf("a1", "a2"), c.cached("t1")!!.messages.map { it.id })
+    }
+
+    @Test fun prewarmReadsCopiesIntoMemory() {
+        val a = cache()
+        a.save(thread(listOf("a1")), listOf(msg("a1")))
+        a.flush()
+        val b = cache()
+        b.dir.mkdirs()
+        java.io.File(a.dir, ThreadCache.threadFile("t1")).copyTo(java.io.File(b.dir, ThreadCache.threadFile("t1")))
+        assertNull(b.cached("t1"))
+        b.prewarm(listOf("t1", "missing"))
+        b.flush()
+        assertEquals(listOf("a1"), b.cached("t1")!!.messages.map { it.id })
+        assertNull(b.cached("missing"))
+        assertEquals(listOf("a1"), kotlinx.coroutines.runBlocking { b.load("t1") }!!.messages.map { it.id })
+    }
+
+    @Test fun aClearedFolderLeavesNothingInMemory() {
+        val c = cache()
+        c.save(thread(listOf("a1")), listOf(msg("a1")))
+        c.flush()
+        c.clear()
+        c.flush()
+        assertNull(c.cached("t1"))
+        assertNull(c.conversation("t1"))
+    }
+
     @Test fun theComputersFirstPageSettlesTheCachedOne() {
         // On screen from the cache: u1…a4. The computer's tail is u3…a6
         // (a4 was edited away on the desktop meanwhile, so it is absent).

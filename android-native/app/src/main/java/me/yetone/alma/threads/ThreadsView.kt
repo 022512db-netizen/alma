@@ -162,6 +162,16 @@ fun ThreadsView(app: AppModel) {
         me.yetone.alma.personal.PersonalThread.store(id, app.pairing?.id)
         fetchedPersonal = id
     }
+    // The newest chats' copies, decoded ahead in the background: opening
+    // one then shows it at once without reading a file in the tap's frame
+    // (postmortem/378).
+    val warmIds = remember(app.threads) {
+        (app.threads.filter { it.sidebarPinSlot != null }.take(4) + app.threads.take(8)).map { it.id }.distinct()
+    }
+    LaunchedEffect(pairingId, warmIds) {
+        kotlinx.coroutines.delay(800)
+        me.yetone.alma.chat.ThreadCache.forPairing(pairingId)?.prewarm(warmIds)
+    }
     var query by remember { mutableStateOf("") }
     var searchFocused by remember { mutableStateOf(false) }
     // The split view's list can be put away, for a foldable held upright or

@@ -206,16 +206,33 @@ final class ThreadModel {
             isGenerating = t.isGenerating
         }
         // What this phone last saw, on screen at once; the fetch below
-        // settles it against the Mac.
-        if let cached = app.threadCache?.conversation(threadId), !cached.messages.isEmpty {
-            if thread == nil { thread = cached.thread }
-            messages = cached.messages
-            refreshSubagentCache()
-            takeServerPath(cached.thread.activePath)
-            fromCache = true
+        // settles it against the Mac. Only from memory here: reading the
+        // file on the main thread put its decode into the frame of the tap
+        // that opened the chat (postmortem/378). The list warms the newest
+        // chats' copies; any other is read in the background and shown if
+        // the Mac has not answered first.
+        if let cache = app.threadCache {
+            if let hit = cache.cached(threadId) {
+                takeCached(hit)
+            } else {
+                Task { @MainActor [weak self] in
+                    if let c = await cache.load(threadId) { self?.takeCached(c) }
+                }
+            }
         }
         Log.chat.info("model init \(threadId) seeded=\(self.thread != nil) cached=\(self.messages.count) api=\(app.api != nil)")
         load()
+    }
+
+    /// The copy on screen until the Mac's first page settles it; never
+    /// over a page that has that answer, or live rows.
+    private func takeCached(_ cached: ThreadCache.Conversation) {
+        guard !cached.messages.isEmpty, !loaded, loadError == nil, messages.isEmpty else { return }
+        if thread == nil { thread = cached.thread }
+        messages = cached.messages
+        refreshSubagentCache()
+        takeServerPath(cached.thread.activePath)
+        fromCache = true
     }
 
     /// A new chat opens instantly: the page is empty and ready to type

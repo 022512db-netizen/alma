@@ -97,6 +97,33 @@ struct ThreadCache: Sendable {
         return conv
     }
 
+    /// The copy if it is already in memory: never touches the disk, so a
+    /// page opening on the main thread can ask. Reading and decoding the
+    /// file put a few to tens of ms into the frame of the tap that opened
+    /// the chat (postmortem/378).
+    func cached(_ threadId: String) -> Conversation? {
+        Self.memCache.object(forKey: Self.memKey(dir: dir, file: Self.threadFile(threadId)) as NSString)?.value
+    }
+
+    /// `cached`, else the copy read on the cache's own queue, in order with
+    /// its writes.
+    func load(_ threadId: String) async -> Conversation? {
+        if let hit = cached(threadId) { return hit }
+        let me = self
+        return await withCheckedContinuation { cont in
+            Self.io.async { cont.resume(returning: me.conversation(threadId)) }
+        }
+    }
+
+    /// Reads these conversations into memory in the background, so
+    /// opening one finds it in `cached`.
+    func prewarm(_ threadIds: [String]) {
+        let me = self
+        for id in threadIds where cached(id) == nil {
+            Self.io.async { _ = me.conversation(id) }
+        }
+    }
+
     /// The tail of the conversation; optimistic bubbles stay out (the
     /// outbox owns those, and restores them itself). JSON construction and
     /// disk I/O run off the main thread on `Self.io`.

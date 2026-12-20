@@ -41,17 +41,53 @@ class ThreadCache(val dir: File) {
 
     data class Conversation(val thread: ChatThread, val messages: List<ChatMessage>)
 
+    /** Reads the copy from disk (or memory): call it off the main thread,
+     *  or use [cached]. */
     fun conversation(threadId: String): Conversation? {
-        val j = read(threadFile(threadId)) ?: return null
-        val t = ChatThread.from(j["thread"]) ?: return null
-        return Conversation(t, j["messages"]?.array.orEmpty().mapNotNull { ChatMessage.from(it) })
+        val file = File(dir, threadFile(threadId))
+        Memory.get(file)?.let { return it }
+        val bytes = runCatching { if (file.exists()) file.readBytes() else null }.getOrNull() ?: return null
+        val c = runCatching { JsonValue.parse(bytes)?.let { decode(it) } }.getOrNull() ?: return null
+        Memory.put(file, c, bytes.size.toLong())
+        return c
+    }
+
+    /** The copy if it is already in memory: never touches the disk, so a
+     *  page opening on the main thread can ask. Reading and decoding a
+     *  conversation's file took 3–45 ms (a few hundred KB to a few MB of
+     *  tool output), all inside the frame of the tap that opened it
+     *  (postmortem/378). */
+    fun cached(threadId: String): Conversation? = Memory.get(File(dir, threadFile(threadId)))
+
+    /** [cached], else the copy read on the cache's own thread, in order
+     *  with its writes: a read racing a save cannot put the older copy
+     *  back in memory after the newer one. */
+    suspend fun load(threadId: String): Conversation? {
+        cached(threadId)?.let { return it }
+        val d = kotlinx.coroutines.CompletableDeferred<Conversation?>()
+        io.execute { d.complete(runCatching { conversation(threadId) }.getOrNull()) }
+        return d.await()
+    }
+
+    /** Reads these conversations into memory in the background, so
+     *  opening one finds it in [cached]. Queued behind pending writes, so
+     *  what it reads is what was last saved. */
+    fun prewarm(threadIds: List<String>) {
+        for (id in threadIds) {
+            if (Memory.get(File(dir, threadFile(id))) != null) continue
+            io.execute { conversation(id) }
+        }
     }
 
     /** The tail of the conversation; optimistic bubbles stay out (the
      *  outbox owns those, and restores them itself). */
     fun save(thread: ChatThread, messages: List<ChatMessage>) {
         val kept = messages.filter { !it.isOptimistic }.takeLast(MESSAGE_LIMIT)
-        write(threadFile(thread.id)) {
+        val file = File(dir, threadFile(thread.id))
+        // What memory held is older than this; the write puts the new copy
+        // back once it is encoded (as it would read back from disk).
+        Memory.remove(file)
+        write(threadFile(thread.id), onWritten = { j, size -> decode(j)?.let { Memory.put(file, it, size) } }) {
             JsonValue.of(
                 "thread" to thread.cacheJSON(keepPath = true),
                 "messages" to JsonValue.Arr(kept.map { it.cacheJSON }),
@@ -62,11 +98,15 @@ class ThreadCache(val dir: File) {
 
     fun remove(threadId: String) {
         val f = File(dir, threadFile(threadId))
-        io.execute { f.delete() }
+        Memory.remove(f)
+        io.execute { Memory.remove(f); f.delete() }
     }
 
     /** A forgotten computer's folder goes with it. */
-    fun clear() { io.execute { dir.deleteRecursively() } }
+    fun clear() {
+        Memory.removeUnder(dir)
+        io.execute { Memory.removeUnder(dir); dir.deleteRecursively() }
+    }
 
     /** Waits for the writes queued so far (tests). */
     internal fun flush() { io.submit {}.get() }
@@ -75,7 +115,7 @@ class ThreadCache(val dir: File) {
         io.execute {
             val files = dir.listFiles()?.filter { it.name.startsWith("thread-") && it.name.endsWith(".json") } ?: return@execute
             if (files.size <= THREAD_LIMIT) return@execute
-            for (f in files.sortedByDescending { it.lastModified() }.drop(THREAD_LIMIT)) f.delete()
+            for (f in files.sortedByDescending { it.lastModified() }.drop(THREAD_LIMIT)) { Memory.remove(f); f.delete() }
         }
     }
 
@@ -84,15 +124,59 @@ class ThreadCache(val dir: File) {
         if (f.exists()) JsonValue.parse(f.readBytes()) else null
     }.getOrNull()
 
-    private fun write(name: String, build: () -> JsonValue) {
+    private fun write(name: String, onWritten: ((JsonValue, Long) -> Unit)? = null, build: () -> JsonValue) {
         io.execute {
             runCatching {
-                val data = build().encoded()
+                val j = build()
+                val data = j.encoded()
                 dir.mkdirs()
                 // Atomic: a half-written file must never be read back.
                 val tmp = File(dir, "$name.tmp")
                 tmp.writeBytes(data)
                 tmp.renameTo(File(dir, name))
+                onWritten?.invoke(j, data.size.toLong())
+            }
+        }
+    }
+
+    private fun decode(j: JsonValue): Conversation? {
+        val t = ChatThread.from(j["thread"]) ?: return null
+        return Conversation(t, j["messages"]?.array.orEmpty().mapNotNull { ChatMessage.from(it) })
+    }
+
+    /** Decoded conversations, least recently used out first, bounded by
+     *  the size of their files: a few chats' worth, never a big one that
+     *  would cost more memory than its read costs time. */
+    private object Memory {
+        private const val BUDGET = 3L shl 20
+        private const val LARGEST = 1L shl 20
+        private val map = LinkedHashMap<String, Pair<Conversation, Long>>(16, 0.75f, true)
+        private var total = 0L
+
+        @Synchronized fun get(f: File): Conversation? = map[f.path]?.first
+
+        @Synchronized fun put(f: File, c: Conversation, size: Long) {
+            remove(f)
+            if (size > LARGEST) return
+            map[f.path] = c to size
+            total += size
+            val it = map.entries.iterator()
+            while (total > BUDGET && it.hasNext()) {
+                total -= it.next().value.second
+                it.remove()
+            }
+        }
+
+        @Synchronized fun remove(f: File) {
+            map.remove(f.path)?.let { total -= it.second }
+        }
+
+        @Synchronized fun removeUnder(dir: File) {
+            val prefix = dir.path + File.separator
+            val it = map.entries.iterator()
+            while (it.hasNext()) {
+                val e = it.next()
+                if (e.key.startsWith(prefix)) { total -= e.value.second; it.remove() }
             }
         }
     }

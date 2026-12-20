@@ -1193,6 +1193,7 @@ struct ThreadsView: View {
             herdrWarmed = true
         }
         .onGeometryChange(for: Bool.self) { $0.size.width < 330 } action: { shownListNarrow = $0 }
+        .background { ThreadCacheWarmer() }
     }
 
     /// The personal page has no navigation bar: the column's button that
@@ -4093,6 +4094,26 @@ private struct SidePager<Alma: View, Herdr: View>: View {
             // off (Discord: yetone, "这里被裁切了").
             .clipShape(SideClip(trailing: rail))
             .animation(dragging ? nil : Motion.snappy, value: side)
+        }
+    }
+}
+
+/// Decodes the newest chats' cached copies ahead, in the background, so
+/// opening one shows it at once without reading a file in the tap's frame
+/// (postmortem/378). Its own view: it reads every chat, and the list page's
+/// body must not (PM-374).
+private struct ThreadCacheWarmer: View {
+    @AppEnvironment private var app
+
+    var body: some View {
+        let threads = app.threads
+        var seen = Set<String>()
+        let ids = (Array(threads.lazy.filter { $0.sidebarPinSlot != nil }.prefix(4)) + threads.prefix(8))
+            .map(\.id).filter { seen.insert($0).inserted }
+        Color.clear.task(id: ids) {
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            app.threadCache?.prewarm(ids)
         }
     }
 }
