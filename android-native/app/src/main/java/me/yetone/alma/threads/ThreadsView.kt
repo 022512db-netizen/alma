@@ -31,6 +31,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -687,8 +691,27 @@ fun ThreadsView(app: AppModel) {
         },
     )
     androidx.activity.compose.BackHandler(enabled = picking != null) { picking = null }
-    androidx.activity.compose.BackHandler(enabled = !wide && path.isEmpty && phoneSide == SidebarSide.Herdr && !herdrOnly) {
+    // Over her conversation the list isn't on screen: a back there flipped
+    // the hidden list to Alma's side, so the next look at it lost herdr's
+    // (Discord: 许浩然).
+    val backToAlmaSide = !wide && path.isEmpty && phoneSide == SidebarSide.Herdr && !herdrOnly && !personalHome
+    androidx.activity.compose.BackHandler(enabled = backToAlmaSide) {
         phoneSide = SidebarSide.Alma
+    }
+    // At the phone's root a back leaves the app only when pressed again soon
+    // after: an edge swipe meant for a row's actions closed it (Discord: 许浩然).
+    val rootContext = LocalContext.current
+    var exitArmedAt by remember { mutableStateOf(0L) }
+    androidx.activity.compose.BackHandler(enabled = !wide && path.isEmpty && picking == null && !backToAlmaSide) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - exitArmedAt < 2000L) {
+            exitArmedAt = 0L
+            generateSequence(rootContext) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()?.moveTaskToBack(true)
+        } else {
+            exitArmedAt = now
+            android.widget.Toast.makeText(rootContext, me.yetone.alma.support.L10n.tr("Press back again to exit"), android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     /** The Projects layout's menu of projects to show. */
@@ -1236,9 +1259,13 @@ fun ThreadsView(app: AppModel) {
             homeKeyboard?.hide()
             path.push(route)
         }
-        me.yetone.alma.personal.PersonalHomeView(app,
-            onSearch = { leaveHome(me.yetone.alma.personal.PersonalRoute.THREADS) },
-            onMemory = { leaveHome(me.yetone.alma.personal.PersonalRoute.MEMORY) })
+        // A swipe to the right brings the list in from its side, as its
+        // button does (Discord: 许浩然); the left edge stays the system's back.
+        Box(Modifier.fillMaxSize().swipeRightOpens { leaveHome(me.yetone.alma.personal.PersonalRoute.THREADS) }) {
+            me.yetone.alma.personal.PersonalHomeView(app,
+                onSearch = { leaveHome(me.yetone.alma.personal.PersonalRoute.THREADS) },
+                onMemory = { leaveHome(me.yetone.alma.personal.PersonalRoute.MEMORY) })
+        }
     }) else listColumn,
         // The chats button is at the top left of her chat: the list comes in
         // from that side and leaves back to it (Discord: 顺子).
@@ -2173,4 +2200,38 @@ private fun SpaceStrip(spaces: List<me.yetone.alma.networking.SidebarSpace>, pic
             }
         }
     }
+}
+
+/** A sideways swipe to the right, begun clear of the left back edge and
+ *  not taken by anything under it (a code block scrolling sideways, a
+ *  selection handle), calls [open] once. */
+@Composable
+private fun Modifier.swipeRightOpens(open: () -> Unit): Modifier {
+    val density = LocalDensity.current
+    val edge = with(density) { 32.dp.toPx() }
+    val distance = with(density) { 64.dp.toPx() }
+    val latest by androidx.compose.runtime.rememberUpdatedState(open)
+    return this.then(Modifier.pointerInput(Unit) {
+        val slop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.position.x < edge) return@awaitEachGesture
+            var dx = 0f
+            var dy = 0f
+            while (true) {
+                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                if (!c.pressed || c.isConsumed) return@awaitEachGesture
+                val d = c.positionChange()
+                dx += d.x; dy += d.y
+                if (kotlin.math.abs(dy) > slop && kotlin.math.abs(dx) < 2 * kotlin.math.abs(dy)) return@awaitEachGesture
+                if (dx < -slop) return@awaitEachGesture
+                if (dx > distance && dx > 2 * kotlin.math.abs(dy)) {
+                    c.consume()
+                    Haptics.selection()
+                    latest()
+                    return@awaitEachGesture
+                }
+            }
+        }
+    })
 }
