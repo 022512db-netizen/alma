@@ -1105,8 +1105,25 @@ export class HerdrTranscript {
                 out.push(item);
                 continue;
             }
-            // Waiting on a cell that handed back early.
-            if (p.type === 'function_call' && p.name === 'wait') continue;
+            // A cell that handed back early names itself; what it does after
+            // comes back to the `wait` on it, pictures and all (Discord: tangcuyu).
+            if (p.type === 'custom_tool_call_output' && p.call_id) {
+                const cellId = codexRunningCell(p.output);
+                if (cellId) local.set(`cell:${cellId}`, { id: `cell:${cellId}`, kind: 'tool', tool: { id: p.call_id, name: 'codex-cell', done: true } });
+            }
+            if (p.type === 'function_call' && p.name === 'wait') {
+                const cellId = codexWaitCell(p.arguments);
+                const mark = cellId ? (local.get(`cell:${cellId}`) ?? tools?.get(`cell:${cellId}`)) : undefined;
+                if (mark && p.call_id) local.set(`wait:${p.call_id}`, mark);
+                continue;
+            }
+            if (p.type === 'function_call_output' && p.call_id) {
+                const mark = local.get(`wait:${p.call_id}`) ?? tools?.get(`wait:${p.call_id}`);
+                if (mark?.tool) {
+                    this.codexCellWaited(mark.tool.id, p, out, local, tools, touch, emitted);
+                    continue;
+                }
+            }
             if (p.type === 'custom_tool_call_output' && this.codexCellEnded(p, out, local, tools, touch)) continue;
             switch (p.type) {
                 case 'message': {
@@ -1252,6 +1269,35 @@ export class HerdrTranscript {
      * a request to leave the sandbox the user refused ends here: it never ran.
      * False when the output is not such a cell's.
      */
+    /** What a cell that handed back early did after: its `wait` came back. */
+    private codexCellWaited(
+        callId: string,
+        p: CodexItem,
+        out: HerdrChatItem[],
+        local: Map<string, HerdrChatItem>,
+        tools: Map<string, HerdrChatItem> | null,
+        touch: (item: HerdrChatItem) => void,
+        emitted: Set<string>
+    ): void {
+        if (this.codexCellEnded({ ...p, call_id: callId }, out, local, tools, touch)) return;
+        let item = local.get(callId);
+        if (!item && tools) {
+            item = tools.get(callId);
+            if (item && !emitted.has(item.id)) {
+                emitted.add(item.id);
+                out.push(item);
+            }
+        }
+        if (!item?.tool) return;
+        const { text, images, failed } = this.codexOutput(p.output);
+        const cell = codexCellOutput(text);
+        const result = truncate(cell.text.replace(RE_ANSI, '').trim(), 6000);
+        if (result) item.tool.result = item.tool.result ? truncate(`${item.tool.result}\n${result}`, 6000) : result;
+        if (images.length) item.tool.result_images = [...(item.tool.result_images ?? []), ...images];
+        item.tool.is_error = failed || cell.state === 'failed' || item.tool.is_error || undefined;
+        item.tool.done = true;
+    }
+
     private codexCellEnded(
         p: CodexItem,
         out: HerdrChatItem[],
@@ -3645,6 +3691,24 @@ export function codexFileUrlPath(url: unknown): string | undefined {
     if (!url.startsWith('file://')) return url;
     try {
         return decodeURIComponent(url.slice('file://'.length)) || undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/** The cell an `exec` output says still runs ("Script running with cell ID g17:1"). */
+function codexRunningCell(output: unknown): string | undefined {
+    const first = Array.isArray(output) ? (output as CodexContent[]).find(b => b?.type === 'input_text' || b?.type === 'output_text')?.text : output;
+    if (typeof first !== 'string' || !first.startsWith('Script running')) return undefined;
+    return codexCellOutput(first).cell;
+}
+
+/** The cell a `wait` call waits on. */
+function codexWaitCell(args: string | undefined): string | undefined {
+    try {
+        const v: unknown = JSON.parse(args ?? '{}');
+        const cell = v && typeof v === 'object' ? (v as { cell_id?: unknown }).cell_id : undefined;
+        return typeof cell === 'string' && cell ? cell : undefined;
     } catch {
         return undefined;
     }

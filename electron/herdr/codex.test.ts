@@ -260,6 +260,53 @@ describe('Codex rollouts', () => {
         expect(items.find(i => i.tool?.name === 'Bash')?.tool?.result_images).toBeUndefined();
     });
 
+    // A cell that hands back early (it ran past its yield time) finishes in
+    // a `wait` on it: the pictures come back there (Discord: tangcuyu).
+    it('shows the pictures a cell sends back to a later wait', () => {
+        const dir = tmp('herdr-codex-');
+        const file = path.join(dir, 'rollout.jsonl');
+        const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2026-10-29T00:00:00Z', type, payload }) + '\n';
+        const done = (call_id: string) =>
+            line('response_item', {
+                type: 'function_call_output',
+                call_id,
+                output: [
+                    { type: 'input_text', text: 'Script completed\nWall time 3.1 seconds\nOutput:\n' },
+                    { type: 'input_image', image_url: `data:image/png;base64,${PIXEL}` },
+                    { type: 'input_text', text: 'saved' },
+                ],
+            });
+        fs.writeFileSync(
+            file,
+            line('response_item', { type: 'custom_tool_call', id: 'x1', name: 'exec', call_id: 'k1', input: 'image(await tools.view_image({path:"/u/a.png"}))' }) +
+                line('response_item', { type: 'custom_tool_call_output', call_id: 'k1', output: 'Script running with cell ID g17:1\nWall time 31.0 seconds\nOutput:\n' })
+        );
+        const t = new HerdrTranscript(file, new HerdrImageStore(path.join(dir, 'img')), false, 'codex');
+        const tools = new Map<string, HerdrChatItem>();
+        const first = t.readFrom(0, tools);
+        expect(first.items.filter(i => i.kind === 'tool')).toHaveLength(1);
+        // The wait comes in a later read, and so does a cell with a command.
+        fs.appendFileSync(
+            file,
+            line('response_item', { type: 'function_call', name: 'wait', call_id: 'w1', arguments: '{"cell_id":"g17:1","yield_time_ms":120000}' }) +
+                done('w1') +
+                line('response_item', { type: 'custom_tool_call', id: 'x2', name: 'exec', call_id: 'k2', input: 'text(await tools.exec_command({cmd:`git status`}))\nimage(await tools.view_image({path:"/u/b.png"}))' }) +
+                line('response_item', { type: 'custom_tool_call_output', call_id: 'k2', output: 'Script running with cell ID g18:1\nWall time 30.0 seconds\nOutput:\n' }) +
+                line('response_item', { type: 'function_call', name: 'wait', call_id: 'w2', arguments: '{"cell_id":"g18:1"}' }) +
+                done('w2')
+        );
+        const next = t.readFrom(first.offset, tools).items;
+        const first1 = next.find(i => i.id === 'x1');
+        expect(first1?.tool).toMatchObject({ done: true, result: 'saved' });
+        expect(first1?.tool?.result_images).toHaveLength(1);
+        expect(first1?.tool?.result_images?.[0].url.startsWith(HERDR_IMAGE_PREFIX)).toBe(true);
+        expect(next.find(i => i.tool?.id === 'k2#img')?.tool?.result_images).toHaveLength(1);
+        expect(next.some(i => i.tool?.name === 'codex-cell' || i.id.startsWith('cell:'))).toBe(false);
+        // Read whole, the same.
+        const whole = t.readBefore(-1, 50).items;
+        expect(whole.flatMap(i => i.tool?.result_images ?? [])).toHaveLength(2);
+    });
+
     it('names tools the way the phone draws them', () => {
         expect(codexTool({ type: 'local_shell_call', action: { command: ['zsh', '-lc', 'git status'], workdir: '/r' } })).toEqual({
             name: 'Bash',

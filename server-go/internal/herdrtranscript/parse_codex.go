@@ -107,11 +107,28 @@ func (t *Transcript) parseCodex(buf []byte, tools map[string]*Item) []*Item {
 			p.push(item)
 			return
 		}
-		// Waiting on a cell that handed back early.
+		// A cell that handed back early names itself; what it does after
+		// comes back to the `wait` on it, pictures and all (Discord: tangcuyu).
+		if callID := nz(get(pl, "call_id"), ""); ptype == "custom_tool_call_output" && callID != "" {
+			if cellID := codexRunningCell(get(pl, "output")); cellID != "" {
+				p.local["cell:"+cellID] = &Item{ID: "cell:" + cellID, Kind: "tool", Tool: newTool("id", callID, "name", "codex-cell", "done", true)}
+			}
+		}
 		if ptype == "function_call" && get(pl, "name") == "wait" {
+			if cellID, callID := codexWaitCell(get(pl, "arguments")), nz(get(pl, "call_id"), ""); cellID != "" && callID != "" {
+				if mark := p.find("cell:" + cellID); mark != nil {
+					p.local["wait:"+callID] = mark
+				}
+			}
 			return
 		}
-		if ptype == "custom_tool_call_output" && t.codexCellEnded(p, pl) {
+		if callID := nz(get(pl, "call_id"), ""); ptype == "function_call_output" && callID != "" {
+			if mark := p.find("wait:" + callID); mark != nil && mark.Tool != nil {
+				t.codexCellWaited(p, mark.Tool.ID(), pl)
+				return
+			}
+		}
+		if ptype == "custom_tool_call_output" && t.codexCellEnded(p, nz(get(pl, "call_id"), ""), pl) {
 			return
 		}
 		switch ptype {
@@ -325,8 +342,70 @@ func (t *Transcript) codexCommandRan(p *parser, x any, time string) {
 // commands report for themselves (one may run on in the background long
 // after), so only a request to leave the sandbox the user refused ends
 // here: it never ran. False when the output is not such a cell's.
-func (t *Transcript) codexCellEnded(p *parser, pl any) bool {
-	callID := nz(get(pl, "call_id"), "")
+// codexCellWaited: what a cell that handed back early did after: its
+// `wait` came back.
+func (t *Transcript) codexCellWaited(p *parser, callID string, pl any) {
+	if t.codexCellEnded(p, callID, pl) {
+		return
+	}
+	item := p.call(callID)
+	if item == nil || item.Tool == nil {
+		return
+	}
+	text, images, failed := t.codexOutput(get(pl, "output"))
+	state, rest, _ := codexCellOutput(text)
+	if result := truncate(strings.TrimSpace(stripANSI(rest)), 6000); result != "" {
+		if prev, _ := item.Tool.vals["result"].(string); prev != "" {
+			result = truncate(prev+"\n"+result, 6000)
+		}
+		item.Tool.set("result", result)
+	}
+	if len(images) > 0 {
+		prev, _ := item.Tool.vals["result_images"].([]Image)
+		item.Tool.set("result_images", append(append([]Image{}, prev...), images...))
+	}
+	if failed || state == "failed" || item.Tool.IsError() {
+		item.Tool.set("is_error", true)
+	}
+	item.Tool.set("done", true)
+}
+
+// codexRunningCell: the cell an `exec` output says still runs ("Script
+// running with cell ID g17:1").
+func codexRunningCell(output any) string {
+	first, _ := output.(string)
+	if blocks, ok := output.([]any); ok {
+		for _, b := range blocks {
+			if is(b, "type", "input_text") || is(b, "type", "output_text") {
+				first, _ = get(b, "text").(string)
+				break
+			}
+		}
+	}
+	if !strings.HasPrefix(first, "Script running") {
+		return ""
+	}
+	if m := reCodexCellHeader.FindStringSubmatch(first); m != nil {
+		return m[2]
+	}
+	return ""
+}
+
+// codexWaitCell: the cell a `wait` call waits on.
+func codexWaitCell(args any) string {
+	s, _ := args.(string)
+	if s == "" {
+		return ""
+	}
+	v, err := jsonx.Parse([]byte(s))
+	if err != nil {
+		return ""
+	}
+	cell, _ := get(v, "cell_id").(string)
+	return cell
+}
+
+func (t *Transcript) codexCellEnded(p *parser, callID string, pl any) bool {
 	var mine []*Item
 	for i := 0; ; i++ {
 		k := callID + "#" + strconv.Itoa(i)
@@ -535,4 +614,15 @@ func isGuardianAssessment(text string) bool {
 		return false
 	}
 	return o.Has("risk_level") && (o.Has("outcome") || o.Has("user_authorization") || o.Has("rationale"))
+}
+
+// find is a mark this read or an earlier one left, without emitting it.
+func (p *parser) find(key string) *Item {
+	if it := p.local[key]; it != nil {
+		return it
+	}
+	if p.tools != nil {
+		return p.tools[key]
+	}
+	return nil
 }

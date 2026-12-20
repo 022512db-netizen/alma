@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -126,5 +127,95 @@ func TestParseCodexCellImages(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("pictures shown = %d, want 2", n)
+	}
+}
+
+// A cell that hands back early finishes in a `wait` on it: the pictures
+// come back there (Discord: tangcuyu).
+func TestParseCodexWaitImages(t *testing.T) {
+	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	line := func(p map[string]any) []byte {
+		b, err := json.Marshal(map[string]any{"timestamp": "2026-12-20T15:00:00Z", "type": "response_item", "payload": p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(b, '\n')
+	}
+	done := func(callID string) []byte {
+		return line(map[string]any{"type": "function_call_output", "call_id": callID, "output": []map[string]any{
+			{"type": "input_text", "text": "Script completed\nWall time 3.1 seconds\nOutput:\n"},
+			{"type": "input_image", "image_url": "data:image/png;base64," + pixel},
+			{"type": "input_text", "text": "saved"},
+		}})
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "rollout.jsonl")
+	first := append(line(map[string]any{"type": "custom_tool_call", "id": "x1", "name": "exec", "call_id": "k1", "input": `image(await tools.view_image({path:"/u/a.png"}))`}),
+		line(map[string]any{"type": "custom_tool_call_output", "call_id": "k1", "output": "Script running with cell ID g17:1\nWall time 31.0 seconds\nOutput:\n"})...)
+	if err := os.WriteFile(file, first, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tr := &Transcript{Path: file, Format: Codex, Images: NewImageStore(filepath.Join(dir, "images"))}
+	tools := map[string]*Item{}
+	_, off, err := tr.ReadFrom(0, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var more []byte
+	more = append(more, line(map[string]any{"type": "function_call", "name": "wait", "call_id": "w1", "arguments": `{"cell_id":"g17:1","yield_time_ms":120000}`})...)
+	more = append(more, done("w1")...)
+	more = append(more, line(map[string]any{"type": "custom_tool_call", "id": "x2", "name": "exec", "call_id": "k2", "input": "text(await tools.exec_command({cmd:`git status`}))\nimage(await tools.view_image({path:\"/u/b.png\"}))"})...)
+	more = append(more, line(map[string]any{"type": "custom_tool_call_output", "call_id": "k2", "output": "Script running with cell ID g18:1\nWall time 30.0 seconds\nOutput:\n"})...)
+	more = append(more, line(map[string]any{"type": "function_call", "name": "wait", "call_id": "w2", "arguments": `{"cell_id":"g18:1"}`})...)
+	more = append(more, done("w2")...)
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write(more); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	next, _, err := tr.ReadFrom(off, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var x1, k2img *Item
+	for _, it := range next {
+		if it.ID == "x1" {
+			x1 = it
+		}
+		if it.Tool != nil && it.Tool.ID() == "k2#img" {
+			k2img = it
+		}
+		if strings.HasPrefix(it.ID, "cell:") || (it.Tool != nil && it.Tool.Name() == "codex-cell") {
+			t.Fatalf("a mark was shown: %s", it.ID)
+		}
+	}
+	if x1 == nil || !x1.Tool.Done() || x1.Tool.vals["result"] != "saved" {
+		t.Fatalf("x1 = %+v", x1)
+	}
+	if imgs, _ := x1.Tool.vals["result_images"].([]Image); len(imgs) != 1 {
+		t.Fatalf("x1 pictures = %d", len(imgs))
+	}
+	if k2img == nil {
+		t.Fatal("the second cell's picture never showed")
+	}
+	if imgs, _ := k2img.Tool.vals["result_images"].([]Image); len(imgs) != 1 {
+		t.Fatalf("k2 pictures = %d", len(imgs))
+	}
+	page, err := tr.ReadBefore(-1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, it := range page.Items {
+		if it.Tool != nil {
+			imgs, _ := it.Tool.vals["result_images"].([]Image)
+			n += len(imgs)
+		}
+	}
+	if n != 2 {
+		t.Fatalf("whole read: pictures = %d, want 2", n)
 	}
 }
