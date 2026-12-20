@@ -311,6 +311,9 @@ type Renderer struct {
 	wakeReady    func()
 	failed       error
 	wake         func()
+	// refreshRate is the window's display's rate (SetRefreshRate), which
+	// a frame that changed nothing waits a refresh of (waitRefresh).
+	refreshRate func() float64
 
 	vs, ps, layout      uintptr
 	blend, raster, samp uintptr
@@ -1503,6 +1506,23 @@ func (r *Renderer) SetPost(post func(func())) {
 	r.wakeReady = func() { post(r.readyWoke) }
 }
 
+// SetRefreshRate gives the renderer the refresh rate of the window's
+// display, in Hz (0 when unknown), for the frames that change nothing to
+// wait as long as a refresh of it rather than of a 60 Hz one: on a 120 or
+// 144 Hz monitor such a frame held the next one to 60 a second.
+func (r *Renderer) SetRefreshRate(rate func() float64) { r.refreshRate = rate }
+
+// refreshPeriod is the time between two of the display's refreshes, that
+// of a 60 Hz one when its rate is unknown.
+func (r *Renderer) refreshPeriod() time.Duration {
+	if r.refreshRate != nil {
+		if hz := r.refreshRate(); hz >= 24 {
+			return time.Duration(float64(time.Second) / hz)
+		}
+	}
+	return defaultRefresh
+}
+
 // readyWoke runs on the main thread after the frame latency object signaled
 // for Ready. Checking pending/refreshing/lat.ready ignores a stale post from
 // a wait whose token a non-paced resize frame already consumed.
@@ -1534,11 +1554,11 @@ func (r *Renderer) woke() {
 	}
 }
 
-// awaitRefresh returns once the display's next refresh shows; tests
-// replace it. DwmFlush may return at once when DWM has nothing to
-// compose, or wait until it next has, so the wait lasts at least
-// minRefresh and at most maxRefresh.
-var awaitRefresh = func() {
+// awaitRefresh returns once the display's next refresh shows, a refresh
+// being period long; tests replace it. DwmFlush may return at once when
+// DWM has nothing to compose, or wait until it next has, so the wait lasts
+// at least a refresh and at most refreshesMax of them.
+var awaitRefresh = func(period time.Duration) {
 	start := time.Now()
 	done := make(chan struct{})
 	go func() {
@@ -1547,24 +1567,25 @@ var awaitRefresh = func() {
 	}()
 	select {
 	case <-done:
-	case <-time.After(maxRefresh):
+	case <-time.After(refreshesMax * period):
 	}
 	// Only pad when DwmFlush returned immediately (nothing to compose); a
 	// genuine vblank on 120/144/240 Hz monitors takes longer than
-	// fastDwmFlush and must not be throttled down to 60 Hz.
+	// fastDwmFlush. The pad is one of the display's refreshes, not a
+	// 60 Hz one's, which held those monitors to 60 a second.
 	if el := time.Since(start); el < fastDwmFlush {
-		time.Sleep(minRefresh - el)
+		time.Sleep(period - el)
 	}
 }
 
-// minRefresh, fastDwmFlush and maxRefresh bound awaitRefresh's wait: a
-// 60 Hz refresh's period when DwmFlush returns at once (under
-// fastDwmFlush), and a few of them, so that an animation goes on when DWM
-// composes nothing.
+// fastDwmFlush and refreshesMax bound awaitRefresh's wait: a refresh's
+// period when DwmFlush returns at once (under fastDwmFlush), and a few of
+// them, so that an animation goes on when DWM composes nothing.
+// defaultRefresh is a refresh's period when the display's rate is unknown.
 const (
-	fastDwmFlush = 2 * time.Millisecond
-	minRefresh   = time.Second / 60
-	maxRefresh   = 4 * minRefresh
+	fastDwmFlush   = 2 * time.Millisecond
+	refreshesMax   = 4
+	defaultRefresh = time.Second / 60
 )
 
 // waitRefresh has the frame following one that changed nothing, which
@@ -1577,9 +1598,9 @@ func (r *Renderer) waitRefresh() {
 		return
 	}
 	r.refreshing = true
-	post := r.post
+	post, period := r.post, r.refreshPeriod()
 	go func() {
-		awaitRefresh()
+		awaitRefresh(period)
 		post(r.refreshed)
 	}()
 }

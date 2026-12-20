@@ -677,6 +677,10 @@ func (h *windowHost) makeGPU() {
 		// Frames waiting for the display draw through the main thread.
 		p.SetPost(h.conn.Post)
 	}
+	if p, ok := r.(interface{ SetRefreshRate(func() float64) }); ok {
+		// Frames that change nothing wait a refresh of the window's display.
+		p.SetRefreshRate(h.conn.Surface.RefreshRate)
+	}
 }
 
 // accelerated reports whether the frame draws on a GPU (Painter.Accelerated).
