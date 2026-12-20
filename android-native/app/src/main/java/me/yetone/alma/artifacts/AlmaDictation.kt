@@ -278,6 +278,8 @@ class AlmaPipe(private val rescorer: Rescorer) : DictationPipe {
 
     private val mic = MicTap()
     private var recognizer: SpeechRecognizer? = null
+    /** The recognizer is the phone's on-device one. */
+    private var onDevice = false
     @Volatile private var stopped = false
     private var finishing = false
     private var settle: CompletableDeferred<String>? = null
@@ -302,15 +304,8 @@ class AlmaPipe(private val rescorer: Rescorer) : DictationPipe {
     override suspend fun start(onText: (String) -> Unit, onLevel: (Double) -> Unit, onError: (String) -> Unit) {
         this.onText = onText
         this.onError = onError
-        val ctx = Platform.context
         rescorer.begin()
-        val r = if (SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) {
-            try { SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) } catch (_: Throwable) { SpeechRecognizer.createSpeechRecognizer(ctx) }
-        } else {
-            SpeechRecognizer.createSpeechRecognizer(ctx)
-        }
-        r.setRecognitionListener(listener)
-        recognizer = r
+        open()
         writer = Thread({
             while (!stopped) {
                 val chunk = try { chunks.poll(200, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { break } ?: continue
@@ -337,6 +332,13 @@ class AlmaPipe(private val rescorer: Rescorer) : DictationPipe {
                 chunks.offer(bytes)
             }
         }
+    }
+
+    private fun open() {
+        val (r, local) = SystemRecognizer.create()
+        r.setRecognitionListener(listener)
+        recognizer = r
+        onDevice = local
     }
 
     private fun closeSession() {
@@ -410,7 +412,18 @@ class AlmaPipe(private val rescorer: Rescorer) : DictationPipe {
                     if (Dictation.authorized()) { if (finishing) settle?.complete(shown) else liveGaveUp(error) }
                     else onError("Allow Alma to use the microphone in Settings.")
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {}
-                else -> if (finishing) settle?.complete(shown) else liveGaveUp(error)
+                else -> if (finishing) {
+                    settle?.complete(shown)
+                } else if (onDevice) {
+                    // The on-device recognizer without this language: the
+                    // phone's regular one takes over before SenseVoice does.
+                    SystemRecognizer.onDeviceFailed(error)
+                    recognizer?.let { try { it.destroy() } catch (_: Throwable) {} }
+                    open()
+                    listen()
+                } else {
+                    liveGaveUp(error)
+                }
             }
         }
 

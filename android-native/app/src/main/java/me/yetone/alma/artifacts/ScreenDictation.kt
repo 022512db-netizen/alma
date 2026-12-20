@@ -493,11 +493,36 @@ class MicTap {
     }
 }
 
+/** The phone's recognizer: its on-device one when it has it, which keeps
+ *  the words on the phone, else the regular one. An on-device recognizer
+ *  can be there without the reader's language: on an Honor phone with
+ *  Google's service it closed each session at once with no audio heard,
+ *  while other apps' voice input worked (GitHub #1030). Once it fails,
+ *  the regular one is used until the app restarts. */
+internal object SystemRecognizer {
+    @Volatile private var skipOnDevice = false
+
+    fun create(): Pair<SpeechRecognizer, Boolean> {
+        val ctx = Platform.context
+        if (!skipOnDevice && android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) {
+            try { return SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) to true } catch (_: Throwable) {}
+        }
+        return SpeechRecognizer.createSpeechRecognizer(ctx) to false
+    }
+
+    fun onDeviceFailed(error: Int) {
+        skipOnDevice = true
+        Log.app.error("dictation: the on-device recognizer failed (error $error); the phone's regular recognizer takes over")
+    }
+}
+
 /** The microphone feeding the system recognizer. The recognizer ends a
  *  session at each pause, so the pipe starts the next one at once and
  *  keeps the words heard so far; callbacks arrive on the main thread. */
 private class AudioPipe : DictationPipe {
     private var recognizer: SpeechRecognizer? = null
+    /** The recognizer is the phone's on-device one. */
+    private var onDevice = false
     private var stopped = false
     private var smoothed = 0.0
     /** Words from sessions that already ended. */
@@ -512,15 +537,15 @@ private class AudioPipe : DictationPipe {
         this.onText = onText
         this.onLevel = onLevel
         this.onError = onError
-        val ctx = Platform.context
-        val r = if (android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)) {
-            try { SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) } catch (_: Throwable) { SpeechRecognizer.createSpeechRecognizer(ctx) }
-        } else {
-            SpeechRecognizer.createSpeechRecognizer(ctx)
-        }
+        open()
+        listen()
+    }
+
+    private fun open() {
+        val (r, local) = SystemRecognizer.create()
         r.setRecognitionListener(listener)
         recognizer = r
-        listen()
+        onDevice = local
     }
 
     private fun listen() {
@@ -562,7 +587,18 @@ private class AudioPipe : DictationPipe {
                     onError(if (Dictation.authorized()) Dictation.RECOGNIZER_DENIED else "Allow Alma to use the microphone in Settings.")
                 SpeechRecognizer.ERROR_AUDIO -> onError("No microphone input.")
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {}
-                else -> onError(Dictation.RECOGNIZER_FAILED)
+                else -> if (onDevice) {
+                    // The on-device recognizer without this language (or
+                    // not working at all): the phone's regular one, as other
+                    // apps' voice input uses, takes over.
+                    SystemRecognizer.onDeviceFailed(error)
+                    recognizer?.let { try { it.destroy() } catch (_: Throwable) {} }
+                    open()
+                    listen()
+                } else {
+                    Log.app.error("dictation: the phone's recognizer failed (error $error)")
+                    onError(Dictation.RECOGNIZER_FAILED)
+                }
             }
         }
 
