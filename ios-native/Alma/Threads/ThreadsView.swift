@@ -708,9 +708,11 @@ struct ThreadsView: View {
     /// an iPad mini's): past that the bar folds
     /// them all, the Agents button with them, into one "…" menu. Read off
     /// the column as laid out: the split view can set it narrower than
-    /// asked (an open Duo held sideways got 260 for 340).
-    private var narrowBar: Bool { split && (shownListWidth > 0 ? shownListWidth : listWidth) < 330 }
-    @State private var shownListWidth: CGFloat = 0
+    /// asked (an open Duo held sideways got 260 for 340). Kept as the
+    /// side of 330 it is on, not the width: a width here changed on every
+    /// frame of a resize and rebuilt the whole page each time.
+    private var narrowBar: Bool { split && (shownListNarrow ?? (listWidth < 330)) }
+    @State private var shownListNarrow: Bool?
     private var defaultListWidth: CGFloat { width < 820 ? max(260, (width * 0.4).rounded(.down)) : 340 }
     /// As wide as the list may be dragged: 40% of the window. Give the
     /// page less than the other 60% and the split view stops setting it
@@ -718,7 +720,8 @@ struct ThreadsView: View {
     /// doesn't come back when the list narrows again.
     private var maxListWidth: CGFloat { max(260, min(520, (width * 0.4).rounded(.down))) }
     /// The width the reader dragged the list to (0: never dragged), kept
-    /// across launches; and the width while a drag is under way.
+    /// across launches; and, before iPadOS 26, the width while a drag is
+    /// under way (from 26 on the drag goes to the split view directly).
     @AppStorage("threadListWidth") private var draggedListWidth: Double = 0
     @State private var dragListWidth: CGFloat?
     /// The split view under the list, given its width by hand (see
@@ -845,15 +848,38 @@ struct ThreadsView: View {
                     }
                     .overlay(alignment: .trailing) {
                         // The system's divider doesn't drag by touch: this does.
-                        ColumnResizeHandle(width: listWidth, dragging: $dragListWidth) { w in
+                        ColumnResizeHandle(width: listWidth, range: 260...maxListWidth) { w in
+                            // Under the finger, every frame: straight onto
+                            // the split view, not through this view's state.
+                            // A state change here rebuilt the whole page
+                            // (the list, and the chat beside it laid out
+                            // again) per touch, and with herdr's list the
+                            // edge moved a few times a second.
+                            if #available(iOS 26, *) {
+                                listColumn.live = true
+                                listColumn.apply(w / max(width, 1))
+                            } else {
+                                dragListWidth = w
+                            }
+                        } commit: { w in
+                            if listColumn.live {
+                                listColumn.live = false
+                                shownListNarrow = w < 330
+                            }
                             if w == 0 { listColumn.animateNext = true }
                             draggedListWidth = w
+                            dragListWidth = nil
                         }
                     }
                     .background { SplitViewFinder(column: listColumn) }
                     .navigationSplitViewColumnWidth(listWidth)
                     .onChange(of: listWidth / max(width, 1), initial: true) { _, f in listColumn.apply(f) }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownListWidth = $0 }
+                    .onGeometryChange(for: Bool.self) { $0.size.width < 330 } action: { narrow in
+                        // Folding the bar rebuilds the page: not under a
+                        // moving finger, where it held the edge still for
+                        // a beat. It folds when the finger lifts.
+                        if !listColumn.live { shownListNarrow = narrow }
+                    }
                 } detail: {
                     detailColumn
                 }
@@ -1070,7 +1096,7 @@ struct ThreadsView: View {
             guard !Task.isCancelled else { return }
             herdrWarmed = true
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownListWidth = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.width < 330 } action: { shownListNarrow = $0 }
     }
 
     /// The personal page has no navigation bar: the column's button that
@@ -2990,47 +3016,62 @@ extension ThreadsView {
 }
 
 /// A grip on the list column's trailing edge: drag it to make the list
-/// wider or narrower, double-tap it for the standard width again. The
-/// width lands in `commit` when the finger lifts (0 for the standard one).
+/// wider or narrower, double-tap it for the standard width again. Each
+/// width under the finger goes to `live`; the last lands in `commit` when
+/// the finger lifts (0 for the standard one).
 private struct ColumnResizeHandle: View {
     let width: CGFloat
-    @Binding var dragging: CGFloat?
+    let range: ClosedRange<CGFloat>
+    let live: (CGFloat) -> Void
     let commit: (Double) -> Void
     @State private var start: CGFloat?
+    @State private var last: CGFloat?
+    /// Down until the drag ends or the system takes the touch away; a
+    /// taken touch never reaches `onEnded`.
+    @GestureState private var held = false
 
     var body: some View {
+        let dragging = start != nil
         Color.clear
             .frame(width: 14)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .overlay(alignment: .trailing) {
                 Capsule()
-                    .fill(Theme.Text.secondary.opacity(dragging == nil ? 0.25 : 0.7))
-                    .frame(width: dragging == nil ? 3 : 4, height: dragging == nil ? 32 : 44)
+                    .fill(Theme.Text.secondary.opacity(dragging ? 0.7 : 0.25))
+                    .frame(width: dragging ? 4 : 3, height: dragging ? 44 : 32)
                     .padding(.trailing, 3)
-                    .animation(Motion.snappy, value: dragging == nil)
+                    .animation(Motion.snappy, value: dragging)
             }
             .gesture(
                 DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .updating($held) { _, held, _ in held = true }
                     .onChanged { g in
                         if start == nil {
                             start = width
                             Haptics.selection()
                         }
-                        dragging = (start ?? width) + g.translation.width
+                        let w = min(max((start ?? width) + g.translation.width, range.lowerBound), range.upperBound).rounded()
+                        guard w != last else { return }
+                        last = w
+                        live(w)
                     }
-                    .onEnded { _ in
-                        commit(Double(width))
-                        dragging = nil
-                        start = nil
-                    }
+                    .onEnded { _ in finish() }
             )
+            .onChange(of: held) { _, down in if !down { finish() } }
             .onTapGesture(count: 2) {
                 Haptics.selection()
                 commit(0)
             }
             .accessibilityLabel("Resize list")
             .accessibilityHint("Drag sideways to resize; double-tap for the standard width.")
+    }
+
+    private func finish() {
+        guard start != nil else { return }
+        commit(Double(last ?? width))
+        start = nil
+        last = nil
     }
 }
 
@@ -3050,6 +3091,9 @@ final class SplitColumnWidth {
     /// The next change moves, rather than jumps (double-tap back to the
     /// standard width).
     var animateNext = false
+    /// A finger is moving the edge: the width goes on here frame by frame
+    /// and reaches the view's state only when it lifts.
+    var live = false
 
     func apply(_ fraction: CGFloat) {
         self.fraction = fraction

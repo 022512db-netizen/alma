@@ -9,16 +9,20 @@ final class ListResizeUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
     override func tearDown() { XCUIDevice.shared.orientation = .portrait }
 
-    private func launch(reset: Bool) -> XCUIApplication {
+    private func launch(reset: Bool, herdr: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + (reset ? ["-threadListWidth", "0"] : [])
-        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1"]
+        app.launchEnvironment = herdr
+            ? ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_SPLIT": "1", "ALMA_DEV_HERDR_OPEN": "p3", "ALMA_DEV_NO_SAFE_MODE": "1"]
+            : ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1"]
         app.launch()
-        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Fix the iOS archive on CI'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "no chat list")
-        row.tap()
-        XCTAssertTrue(handle(app).waitForExistence(timeout: 10), "no grip on the list's edge")
+        if !herdr {
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Fix the iOS archive on CI'")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 30), "no chat list")
+            row.tap()
+        }
+        XCTAssertTrue(handle(app).waitForExistence(timeout: 30), "no grip on the list's edge")
         sleep(1)
         return app
     }
@@ -52,5 +56,24 @@ final class ListResizeUITests: XCTestCase {
         handle(app).doubleTap()
         sleep(1)
         XCTAssertEqual(handle(app).frame.maxX, start, accuracy: 4, "double-tap didn't bring back the standard width")
+    }
+
+    /// herdr's agents list in the same column (the reported case): the
+    /// drag reaches the split view without rebuilding the page, the bar
+    /// folds once the finger lifts under 330, and the width is kept.
+    func testAgentsListFollowsTheGrip() {
+        let app = launch(reset: true, herdr: true)
+        let start = handle(app).frame.maxX
+
+        drag(app, by: 100)
+        let wide = handle(app).frame.maxX
+        XCTAssertEqual(wide, start + 100, accuracy: 10, "the agents list didn't follow the drag (\(start) → \(wide))")
+
+        // Past the bar's fold (330) to the narrowest, 260.
+        drag(app, by: -200)
+        XCTAssertEqual(handle(app).frame.maxX, start - 80, accuracy: 10, "the agents list didn't stop at its narrowest")
+
+        drag(app, by: 60)
+        XCTAssertEqual(handle(app).frame.maxX, start - 20, accuracy: 10, "the agents list didn't follow a drag back out")
     }
 }
