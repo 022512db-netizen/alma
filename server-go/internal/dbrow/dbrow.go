@@ -89,6 +89,29 @@ func (t *Table) scan(s scanner, raw bool) (*jsonx.Object, error) {
 	return t.scanInto(s, raw, vals, ptrs)
 }
 
+// RowScanner is ScanRaw (or Scan) for row after row, with one set of
+// scan buffers, as All's loop keeps.
+type RowScanner struct {
+	t          *Table
+	raw        bool
+	vals, ptrs []any
+}
+
+// Scanner is a RowScanner of t's rows; raw is ScanRaw's.
+func (t *Table) Scanner(raw bool) *RowScanner {
+	r := &RowScanner{t: t, raw: raw, vals: make([]any, len(t.Cols)), ptrs: make([]any, len(t.Cols))}
+	for i := range r.vals {
+		r.ptrs[i] = &r.vals[i]
+	}
+	return r
+}
+
+// Scan reads one row.
+func (r *RowScanner) Scan(s scanner) (*jsonx.Object, error) {
+	clear(r.vals)
+	return r.t.scanInto(s, r.raw, r.vals, r.ptrs)
+}
+
 func (t *Table) scanInto(s scanner, raw bool, vals, ptrs []any) (*jsonx.Object, error) {
 	if err := s.Scan(ptrs...); err != nil {
 		return nil, err

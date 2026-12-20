@@ -521,7 +521,10 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		if q["fields"] == "list" {
 			rows, err = listItems(tx)
 		} else {
-			rows, err = threadsTable.AllRaw(tx, listOrder)
+			var sorted bool
+			if rows, sorted, err = listRows(tx, threadsTable.Columns()); err == nil && !sorted {
+				rows, err = threadsTable.AllRaw(tx, listOrder)
+			}
 		}
 		if err != nil {
 			return err
@@ -565,6 +568,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 func listItems(tx dbtx) ([]any, error) {
 	cols := strings.Replace(threadsTable.Columns(), `"metadata"`,
 		`CASE WHEN json_valid("metadata") THEN json_remove("metadata", '$.activePath', '$.savedTails') ELSE "metadata" END`, 1)
+	if out, sorted, err := listRows(tx, cols); err != nil || sorted {
+		return out, err
+	}
 	rows, err := tx.Query(`SELECT ` + cols + ` FROM "chat_threads" ` + listOrder)
 	if err != nil {
 		return nil, err
