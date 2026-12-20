@@ -47,8 +47,10 @@ func apTallPDF(n int) []byte {
 	return []byte(b.String())
 }
 
-// TestZ3RealPdfWheel: the wheel scrolls a PDF page and turns pages past its
-// ends; a pinch (ctrl+wheel) still zooms (Discord: sukkk, Windows).
+// TestZ3RealPdfWheel: the PDF preview scrolls through its pages in one
+// column, two pages showing together across a page break, and its text can
+// be selected (Discord: doubl4door); the toolbar follows the page in view
+// and moves the view; a pinch (ctrl+wheel) still zooms (Discord: sukkk).
 func TestZ3RealPdfWheel(t *testing.T) {
 	if z3RealView == nil {
 		t.Fatal("no web view")
@@ -88,131 +90,77 @@ func TestZ3RealPdfWheel(t *testing.T) {
 		t.Fatalf("%s: not a number", s)
 		return 0
 	}
-	const state = `document.title+'|'+document.getElementById('tl').textContent+'|'+document.getElementById('p').style.transform`
-	// at waits until the page shows page n, its title says so, and its
-	// render has placed it.
-	at := func(n int) {
+	str := func(s string) string { v, _ := js(s).(string); return v }
+	wait := func(what, cond string) {
 		t.Helper()
-		want := "Page " + strconv.Itoa(n)
 		for i := 0; i < 100; i++ {
-			s, _ := pg.Eval(state)
-			if str, _ := s.(string); strings.HasPrefix(str, "ap:pdf:n:"+strconv.Itoa(n)+":3|") && strings.Contains(str, want) {
-				time.Sleep(150 * time.Millisecond)
+			if v, _ := pg.Eval(cond); v == true {
 				return
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
-		s, _ := pg.Eval(state)
-		t.Fatalf("not on page %d: %v", n, s)
+		t.Fatalf("%s: %s is not true (title %q; %v)", what, cond, str(`document.title`), js(`JSON.stringify({c:document.querySelectorAll('.pg canvas').length,t:document.querySelectorAll('.textLayer').length,tx:document.querySelectorAll('.pg')[0].textContent.slice(0,40),h:innerHeight,w:innerWidth,vis:document.visibilityState,sh:document.scrollingElement.scrollHeight,y:scrollY})`))
 	}
-	y := func() float64 {
-		return num(`parseFloat(document.getElementById('p').style.transform.split(',')[1])`)
+	title := func(n int) string { return "ap:pdf:n:" + strconv.Itoa(n) + ":3" }
+	top := func(i int) float64 { return num(fmt.Sprintf(`document.querySelectorAll('.pg')[%d].offsetTop`, i)) }
+
+	wait("three pages", `document.querySelectorAll('.pg').length===3&&document.title==='`+title(1)+`'`)
+	wait("page 1's text", `document.querySelectorAll('.pg')[0].textContent.includes('Page 1')`)
+	// pdf.js draws on animation frames, which a page not on screen (a
+	// locked Mac) never gets: its pixels are checked only when it shows.
+	shown := js(`document.visibilityState`) == "visible"
+	if shown {
+		wait("page 1 drawn", `!!document.querySelectorAll('.pg')[0].querySelector('canvas')`)
+	} else {
+		t.Log("the page is hidden: not checking the canvases")
 	}
-	near := func(what string, got, want float64) {
-		t.Helper()
-		if got < want-1 || got > want+1 {
-			t.Fatalf("%s: y = %v, want %v", what, got, want)
-		}
-	}
-	wheel := func(dy float64, mode int, mods string) {
-		js(fmt.Sprintf(`document.getElementById('w').dispatchEvent(new WheelEvent('wheel',{deltaY:%v,deltaMode:%d,bubbles:true,cancelable:true,clientX:200,clientY:200%s}))`, dy, mode, mods))
-	}
-	// swipe is a touchpad gesture: steps of 10px, 10ms apart.
-	swipe := func(total float64) {
-		t.Helper()
-		js(fmt.Sprintf(`window.__sw=0;(()=>{let n=Math.round(Math.abs(%v)/10),i=0;const f=()=>{if(i++>=n){window.__sw=1;return}document.getElementById('w').dispatchEvent(new WheelEvent('wheel',{deltaY:Math.sign(%v)*10,bubbles:true,cancelable:true}));setTimeout(f,10)};f()})()`, total, total))
-		for i := 0; i < 400 && js(`window.__sw`) != float64(1); i++ {
-			time.Sleep(20 * time.Millisecond)
-		}
-		time.Sleep(300 * time.Millisecond) // the gesture ends
+	h := num(`window.innerHeight`)
+	if h >= 1200 {
+		t.Fatalf("the view is %vpx tall; the test needs pages taller than it", h)
 	}
 
-	at(1)
-	r := num(`(document.getElementById('c').offsetHeight-document.getElementById('w').clientHeight)/2`)
-	if r < 100 {
-		t.Fatalf("page reaches %vpx past the view; the test needs a page taller than it", r)
+	// Across a page break the end of one page and the start of the next
+	// show together, and the view keeps going: no turn, no jump.
+	js(fmt.Sprintf(`window.scrollTo(0,%v)`, top(1)-h/2))
+	wait("page 1's end and page 2's start in view", `(()=>{const p=document.querySelectorAll('.pg'),a=p[0].getBoundingClientRect(),b=p[1].getBoundingClientRect();return a.bottom>0&&a.bottom<innerHeight&&b.top>0&&b.top<innerHeight})()`)
+	if shown {
+		wait("page 2 drawn as it comes near", `!!document.querySelectorAll('.pg')[1].querySelector('canvas')`)
 	}
-	near("opens at the page's top", y(), r)
 
-	// A mouse wheel: 120px a notch scrolls to the bottom, then turns.
-	for range int(2*r) / 120 {
-		wheel(3, 1, "")
-		time.Sleep(30 * time.Millisecond)
-	}
-	if s := js(state).(string); !strings.HasPrefix(s, "ap:pdf:n:1:3|") {
-		t.Fatalf("turned before the page's end: %s", s)
-	}
-	for i := 0; i < 2 && strings.HasPrefix(js(`document.title`).(string), "ap:pdf:n:1:"); i++ {
-		wheel(3, 1, "")
-		time.Sleep(30 * time.Millisecond)
-	}
-	at(2)
-	near("the next page shows from its top", y(), r)
-	wheel(-3, 1, "")
-	at(1)
-	near("the page before shows from its bottom", y(), -r)
-
-	// A touchpad: a swipe from the edge turns one page however far it goes.
-	swipe(600)
-	at(2)
-	near("a long swipe turns one page", y(), r)
-	if num(`window.__sw`) != 1 {
-		t.Fatal("swipe did not finish")
-	}
-	// A swipe that scrolls to the end stops there...
-	swipe(2*r + 150)
-	at(2)
-	near("a swipe stops at the page's end", y(), -r)
-	// ...and the next one turns.
-	swipe(150)
-	at(3)
-	near("the next swipe turns", y(), r)
-	swipe(-150)
-	at(2)
-	near("swiping back shows the page before from its bottom", y(), -r)
-
-	// Go hands each turn back through apGo; an echo of an earlier turn
-	// that lands after a later one doesn't undo it, a page Go picks does.
-	wheel(1, 2, "")
-	at(3)
-	wheel(-1, 2, "")
-	at(2)
-	js(`apGo(3, 1)`) // the echo of the turn to 3, late
-	time.Sleep(400 * time.Millisecond)
-	at(2)
+	// The toolbar follows the page at the view's top third.
+	js(fmt.Sprintf(`window.scrollTo(0,%v)`, top(1)))
+	wait("on page 2", `document.title==='`+title(2)+`'`)
+	js(`window.scrollTo(0,document.scrollingElement.scrollHeight)`)
+	wait("on page 3 at the end", `document.title==='`+title(3)+`'`)
+	// An echo of page 2 that lands after the view moved on doesn't pull it back.
 	js(`apGo(2, 1)`)
-	js(`apGo(1, 1)`) // Previous, in the toolbar
-	for i := 0; i < 100 && !strings.Contains(js(state).(string), "Page 1"); i++ {
-		time.Sleep(50 * time.Millisecond)
-	}
-	if s := js(state).(string); !strings.Contains(s, "Page 1") {
-		t.Fatalf("apGo(1) did not go to page 1: %s", s)
+	time.Sleep(300 * time.Millisecond)
+	if s := str(`document.title`); s != title(3) || num(`window.scrollY`) < top(2)-h {
+		t.Fatalf("a late echo moved the view: %s", s)
 	}
 
-	// A sideways touchpad swipe turns a page that fits the width, as a
-	// book does: left for the next page, right for the one before, each
-	// from its top (Discord: doubl4door).
-	hswipe := func(total float64) {
-		t.Helper()
-		js(fmt.Sprintf(`window.__sw=0;(()=>{let n=Math.round(Math.abs(%v)/10),i=0;const f=()=>{if(i++>=n){window.__sw=1;return}document.getElementById('w').dispatchEvent(new WheelEvent('wheel',{deltaX:Math.sign(%v)*10,bubbles:true,cancelable:true}));setTimeout(f,10)};f()})()`, total, total))
-		for i := 0; i < 400 && js(`window.__sw`) != float64(1); i++ {
-			time.Sleep(20 * time.Millisecond)
-		}
-		time.Sleep(300 * time.Millisecond)
+	// The text selects: a press on it isn't swallowed, and it can be selected.
+	wait("page 3's text", `document.querySelectorAll('.pg')[2].textContent.includes('Page 3')`)
+	if v := js(`(()=>{const s=document.querySelectorAll('.pg')[2].querySelector('.textLayer span');const e=new MouseEvent('mousedown',{bubbles:true,cancelable:true,button:0});s.dispatchEvent(e);return !e.defaultPrevented&&getComputedStyle(s).webkitUserSelect!=='none'})()`); v != true {
+		t.Fatal("a press on the page's text is swallowed, or the text can't be selected")
 	}
-	hswipe(400)
-	at(2)
-	near("a sideways swipe shows the next page from its top", y(), r)
-	hswipe(-400)
-	at(1)
-	near("swiping back sideways shows the page before from its top", y(), r)
+	if s := str(`(()=>{const s=document.querySelectorAll('.pg')[2].querySelector('.textLayer span');const r=document.createRange();r.selectNodeContents(s);const g=getSelection();g.removeAllRanges();g.addRange(r);return g.toString()})()`); !strings.Contains(s, "Page 3") {
+		t.Fatalf("selected %q", s)
+	}
 
-	// A pinch (ctrl+wheel) zooms, as before.
-	wheel(-10, 0, ",ctrlKey:true")
-	for i := 0; i < 40 && !strings.HasPrefix(js(`document.title`).(string), "ap:pdf:z:"); i++ {
-		time.Sleep(50 * time.Millisecond)
+	// Go hands each page back through apGo; a page Go picks moves the view.
+	js(`apGo(1, 1)`) // the toolbar's Previous, twice
+	wait("apGo(1) goes to page 1", `window.scrollY<2`)
+	time.Sleep(200 * time.Millisecond)
+	js(`apGo(2, 1)`) // Next
+	if y, want := num(`window.scrollY`), top(1)-12; y < want-1 || y > want+1 {
+		t.Fatalf("apGo(2): scrollY = %v, want %v", y, want)
 	}
-	if s := js(`document.title`).(string); s != "ap:pdf:z:1.1" {
-		t.Fatalf("pinch: title %q", s)
+
+	// A pinch (ctrl+wheel) zooms, and the pages grow with it.
+	js(`window.dispatchEvent(new WheelEvent('wheel',{deltaY:-10,deltaMode:0,bubbles:true,cancelable:true,clientX:200,clientY:200,ctrlKey:true}))`)
+	wait("pinch", `document.title==='ap:pdf:z:1.1'`)
+	if w := num(`document.querySelectorAll('.pg')[0].offsetWidth`); w < 329 || w > 331 {
+		t.Fatalf("pinch: page width %v, want 330", w)
 	}
 }

@@ -283,14 +283,10 @@ func (a *App) apPdfView(c *ui.Context, p *theme.Palette, pv *apPrev) {
 			if apGhostBtn(c.Key("zi"), p, apIZoomIn, 22.75, 11.375, i18n.T("infographic.zoomIn", "Zoom in"), false) {
 				pv.scale = min(5, pv.scale+0.25)
 			}
+			// A drag selects the page's text now, so no "Drag to pan" here.
 			if apGhostBtn(c.Key("rs"), p, apIRotateCcw, 22.75, 11.375, i18n.T("infographic.resetView", "Reset view"), false) {
 				pv.scale = 1
-				w.apEval("apReset()")
 			}
-			ui.Row(c.Key("hint")).Shrink(0).Margin(0, 0, 0, 6.5).Gap(3.25).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, apIMove).Size(9.75, 9.75).TextColor(p.MutedForeground.Alpha(0.5))
-				ui.Text(c, "Drag to pan").NoWrap().FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.5)).Unselectable()
-			})
 		})
 	})
 	if pv.total > 0 {
@@ -319,150 +315,191 @@ func apCSSHex(c ui.Color) string {
 // apJSString is s as a JS string literal.
 func apJSString(s string) string { return strconv.Quote(s) }
 
+// apPdfDoc is the PDF preview's page: every page in one column that
+// scrolls, as a PDF reader's continuous view does, so the end of one page
+// and the start of the next show together; the page's text can be
+// selected and copied (Discord: doubl4door). Pages draw as they come near
+// the view and drop their pixels when they leave it; the page at the top
+// third of the view is the one the toolbar shows.
 func apPdfDoc(base, file string, page int) string {
 	return apPreviewHead + `<style>
-html,body{margin:0;height:100%;overflow:hidden;background:transparent;user-select:none;cursor:grab}
-body.g{cursor:grabbing}
-#w{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
-#p{transition:transform .1s}
-canvas{display:block}
-#pg{position:relative;background:#fff}
+html,body{margin:0;background:transparent}
+body{user-select:none;-webkit-user-select:none}
+#s{box-sizing:border-box;width:max-content;min-width:100%;padding:12px 12px 0}
+.pg{position:relative;margin:0 auto 12px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.08);
+  --scale-round-x:1px;--scale-round-y:1px;--scale-factor:1;--total-scale-factor:calc(var(--scale-factor) * var(--user-unit))}
+.pg canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 ` + azPdfTextLayerCSS + w1PdfAnnotCSS + `
-</style></head><body><div id="w"><div id="p"><div id="pg"><canvas id="c"></canvas><div class="textLayer" id="tl"></div></div></div></div>
+</style></head><body><div id="s"></div>
 <script type="module">
 import * as pdfjs from '` + base + `/a/pdf.min.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc = '` + base + `/a/pdf.worker.min.mjs';
 const post = t => { document.title = 'ap:' + t; };
-let doc = null, page = ` + strconv.Itoa(page) + `, scale = 1, x = 0, y = 0, task = null, shown = '', drag = null;
-// place: where the next page's render puts it, 1 its top, -1 its bottom.
-let place = 1, last = 0, over = 0, overX = 0, pad = false, moved = false, held = false, quiet = 0;
-let cv = document.getElementById('c');
-const pp = document.getElementById('p'), box = document.getElementById('w');
-const move = () => { pp.style.transform = 'translate(' + x + 'px, ' + y + 'px)'; };
+const se = document.scrollingElement, sv = document.getElementById('s');
+const PAD = 12, GAP = 12;
+let doc = null, page = ` + strconv.Itoa(page) + `, scale = 1, sizes = [], slots = [], tops = [];
+// pinned: the page Go or a link went to, while the view stays where that put it.
+let pinned = 0, pinnedY = -1, timer = 0;
 // The pages this page turned to itself: Go hands each back through apGo,
 // and an echo that lands after a later turn must not undo it.
 const sent = [];
 const told = p => { sent.push({ p, at: Date.now() }); post('pdf:n:' + p + ':' + doc.numPages); };
-// room is how far the page reaches past the view on each side.
-const room = () => ({ x: Math.max(0, (cv.offsetWidth - box.clientWidth) / 2), y: Math.max(0, (cv.offsetHeight - box.clientHeight) / 2) });
-// pan moves v by d up to the edge at r, never pulling back a page dragged past it.
-const pan = (v, d, r) => d > 0 ? Math.max(v - d, Math.min(v, -r)) : Math.min(v - d, Math.max(v, r));
-const turn = d => {
-  const p = page + d;
-  if (!doc || p < 1 || p > doc.numPages) return false;
-  page = p; place = d; told(p); render(); return true;
-};` + w1PdfLinksJS + `
-async function render() {
-  if (!doc) return;
-  const key = page + '@' + scale;
-  if (key === shown) return;
-  shown = key;
-  const pg = await doc.getPage(page);
-  const vp = pg.getViewport({ scale });
-  const dpr = window.devicePixelRatio || 1;
-  if (task) { try { task.cancel(); } catch (e) {} }
-  const off = document.createElement('canvas');
-  off.width = Math.floor(vp.width * dpr); off.height = Math.floor(vp.height * dpr);
-  off.style.width = vp.width + 'px'; off.style.height = vp.height + 'px';
-  const t = pg.render({ canvas: off, canvasContext: off.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined });
-  task = t;
-  try { await t.promise; } catch (e) { return; }
-  if (task !== t) return;
-  off.id = 'c'; cv.replaceWith(off); cv = off;
-  if (place) {
-    x = 0; y = place > 0 ? room().y : -room().y; place = 0;
-    pp.style.transition = 'none'; move(); void pp.offsetWidth; if (!drag) pp.style.transition = '';
+const hOf = i => sizes[i].h * scale, wOf = i => sizes[i].w * scale;
+// at is the page at document height y.
+const at = y => {
+  let lo = 0, hi = tops.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (tops[m] <= y) lo = m; else hi = m - 1; }
+  return lo;
+};
+function layout() {
+  sv.style.setProperty('--user-unit', String(scale));
+  let y = PAD;
+  for (let i = 0; i < slots.length; i++) {
+    tops[i] = y;
+    slots[i].style.width = wOf(i) + 'px'; slots[i].style.height = hOf(i) + 'px';
+    y += hOf(i) + GAP;
   }
-  // react-pdf's text layer: transparent, positioned spans over the canvas.
-  const pe = document.getElementById('pg');
-  pe.style.setProperty('--scale-round-x', '1px'); pe.style.setProperty('--scale-round-y', '1px');
-  pe.style.setProperty('--scale-factor', '1'); pe.style.setProperty('--user-unit', String(scale));
-  pe.style.setProperty('--total-scale-factor', 'calc(var(--scale-factor) * var(--user-unit))');
-  const tl = document.createElement('div'); tl.className = 'textLayer'; tl.id = 'tl';
-  document.getElementById('tl').replaceWith(tl);
+}
+// keep holds what is under the view's point (cx, cy) there through fn.
+function keep(cx, cy, fn) {
+  const y = se.scrollTop + cy, i = at(y), fy = (y - tops[i]) / hOf(i);
+  const fx = (se.scrollLeft + cx - (sv.offsetWidth - wOf(i)) / 2) / wOf(i);
+  fn();
+  se.scrollTop = tops[i] + fy * hOf(i) - cy;
+  se.scrollLeft = (sv.offsetWidth - wOf(i)) / 2 + fx * wOf(i) - cx;
+  if (pinned) pinnedY = se.scrollTop;
+}
+const goPage = p => {
+  if (!doc || p < 1 || p > doc.numPages) return;
+  page = p; pinned = p;
+  se.scrollTop = Math.max(0, tops[p - 1] - GAP);
+  pinnedY = se.scrollTop;
+};
+` + w1PdfLinksJS + `
+// The pages near the view, drawn nearest first, one at a time.
+const near = new Set(), bad = new Set();
+let busy = false;
+async function pump() {
+  if (busy) return;
+  busy = true;
+  try {
+    for (;;) {
+      let best = -1;
+      for (const i of near) {
+        const cv = slots[i].querySelector('canvas');
+        if ((cv && +cv.dataset.s === scale) || bad.has(i + '@' + scale)) continue;
+        if (best < 0 || Math.abs(i + 1 - page) < Math.abs(best + 1 - page)) best = i;
+      }
+      if (best < 0) break;
+      try { await draw(best); } catch (e) { bad.add(best + '@' + scale); }
+    }
+  } finally { busy = false; }
+}
+async function draw(i) {
+  const pe = slots[i], s = scale, pg = await doc.getPage(i + 1);
+  const vp = pg.getViewport({ scale: s }), dpr = window.devicePixelRatio || 1;
+  const cv = document.createElement('canvas');
+  cv.width = Math.floor(vp.width * dpr); cv.height = Math.floor(vp.height * dpr);
+  try {
+    await pg.render({ canvas: cv, canvasContext: cv.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined }).promise;
+  } catch (e) { bad.add(i + '@' + s); return; }
+  if (!near.has(i)) { cv.width = 0; return; }
+  cv.dataset.s = String(s);
+  const old = pe.querySelector('canvas');
+  if (old) { old.replaceWith(cv); old.width = 0; } else pe.prepend(cv);
+}
+// layers gives a page its text and links once, apart from its pixels: the
+// text selects while the canvas is still drawing.
+async function layers(i) {
+  const pe = slots[i];
+  if (pe.dataset.t) return;
+  pe.dataset.t = '1';
+  const pg = await doc.getPage(i + 1);
+  // react-pdf's text layer: transparent, positioned spans over the canvas,
+  // sized by --total-scale-factor, so a zoom needs no new one.
+  const vp = pg.getViewport({ scale: 1 });
+  const tl = document.createElement('div'); tl.className = 'textLayer'; pe.append(tl);
   try {
     await new pdfjs.TextLayer({ container: tl, textContentSource: pg.streamTextContent({ includeMarkedContent: true }), viewport: vp }).render();
     const end = document.createElement('div'); end.className = 'endOfContent'; tl.append(end);
-  } catch (e) {}` + w1PdfAnnotJS + `}
+  } catch (e) {}
+` + w1PdfAnnotJS + `
+}
+// look finds the pages within a screen of the view, from the scroll and
+// the pages' tops (no IntersectionObserver: a page not on screen never
+// gets its callbacks), drops the pixels of the rest and draws the new.
+function look() {
+  if (!doc) return;
+  const vh = window.innerHeight || 600, a = at(Math.max(0, se.scrollTop - vh)), b = at(se.scrollTop + 2 * vh);
+  for (const i of [...near]) {
+    if (i >= a && i <= b) continue;
+    near.delete(i);
+    const cv = slots[i].querySelector('canvas');
+    if (cv) { cv.width = 0; cv.remove(); }
+  }
+  for (let i = a; i <= b; i++) { near.add(i); layers(i); }
+  pump();
+}
+// The page the view is on: the one at its top third, the last at the end.
+function onScroll() {
+  if (!doc) return;
+  if (pinned && Math.abs(se.scrollTop - pinnedY) < 2) return;
+  pinned = 0;
+  let p = at(se.scrollTop + window.innerHeight * 0.3) + 1;
+  if (se.scrollTop + window.innerHeight >= se.scrollHeight - 2) p = doc.numPages;
+  if (p !== page) { page = p; told(p); }
+}
+let queued = false;
+window.addEventListener('scroll', () => {
+  if (queued) return;
+  queued = true;
+  // a frame, or a moment when the page is hidden and has no frames
+  const run = () => { if (!queued) return; queued = false; onScroll(); look(); };
+  requestAnimationFrame(run); setTimeout(run, 50);
+}, { passive: true });
+window.addEventListener('resize', look);
+function zoomTo(ns, cx, cy) {
+  keep(cx, cy, () => { scale = ns; layout(); });
+  clearTimeout(timer);
+  timer = setTimeout(look, 120);
+}
+window.addEventListener('wheel', e => {
+  if (!(e.ctrlKey || e.metaKey) || !doc) return;
+  e.preventDefault();
+  const ns = Math.round(Math.min(Math.max(scale - e.deltaY * 0.01 * scale, 0.25), 5) * 1000) / 1000;
+  if (ns === scale) return;
+  zoomTo(ns, e.clientX, e.clientY);
+  post('pdf:z:' + ns);
+}, { passive: false });
 window.apGo = (p, s) => {
+  if (!doc) return;
+  if (Math.abs(s - scale) > 1e-4) zoomTo(s, window.innerWidth / 2, window.innerHeight / 2);
   const now = Date.now();
   while (sent.length && now - sent[0].at > 1000) sent.shift();
   const i = sent.findIndex(t => t.p === p);
   if (i >= 0) sent.splice(0, i + 1);
-  else if (p !== page) { page = p; place = 1; }
-  scale = s; render();
+  else if (p !== page) goPage(p);
 };
-window.apReset = () => { x = 0; y = 0; move(); };
-pdfjs.getDocument({ url: ` + apJSString(file) + ` }).promise.then(d => {
+pdfjs.getDocument({ url: ` + apJSString(file) + ` }).promise.then(async d => {
   doc = d; page = Math.min(Math.max(1, page), d.numPages);
-  post('pdf:n:' + page + ':' + d.numPages); render();
+  const v = (await d.getPage(1)).getViewport({ scale: 1 });
+  for (let i = 0; i < d.numPages; i++) {
+    sizes.push({ w: v.width, h: v.height });
+    const pe = document.createElement('div'); pe.className = 'pg'; pe.dataset.i = String(i);
+    slots.push(pe); sv.append(pe);
+  }
+  layout();
+  goPage(page);
+  post('pdf:n:' + page + ':' + d.numPages);
+  look();
+  // Each page's own size, a batch at a time, the view held where it is.
+  let changed = false;
+  for (let i = 1; i < d.numPages; i++) {
+    const w = (await d.getPage(i + 1)).getViewport({ scale: 1 });
+    if (w.width !== sizes[i].w || w.height !== sizes[i].h) { sizes[i] = { w: w.width, h: w.height }; changed = true; }
+    if (changed && (i % 25 === 0 || i === d.numPages - 1)) { changed = false; keep(0, 0, layout); look(); }
+  }
 }, e => post('err:' + ((e && e.message) || e)));
-box.addEventListener('mousedown', e => {
-  if (e.button !== 0 || e.target.closest('.annotationLayer a')) return; e.preventDefault();
-  drag = { sx: e.clientX, sy: e.clientY, x, y }; pp.style.transition = 'none'; document.body.classList.add('g');
-});
-window.addEventListener('mousemove', e => { if (!drag) return; x = drag.x + e.clientX - drag.sx; y = drag.y + e.clientY - drag.sy; move(); });
-window.addEventListener('mouseup', () => { if (!drag) return; drag = null; pp.style.transition = 'transform .1s'; document.body.classList.remove('g'); });
-// The wheel scrolls the page and, past its end, turns to the next one, as
-// a viewer showing one page at a time does. A wheel's notch turns at once;
-// a touchpad swipe has to start at the edge, and turns one page however
-// long it coasts. A sideways swipe past the page's sides turns it too, as
-// a book does: left for the next page, right for the one before
-// (Discord: doubl4door).
-box.addEventListener('wheel', e => {
-  if (e.ctrlKey || e.metaKey) return zoom(e);
-  e.preventDefault();
-  const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? box.clientHeight : 1;
-  let dx = e.deltaX * k, dy = e.deltaY * k;
-  if (e.shiftKey && !dx) { dx = dy; dy = 0; }
-  const notch = e.deltaMode !== 0 || (!dx && Math.abs(dy) >= 50 && e.wheelDeltaY && e.wheelDeltaY % 120 === 0);
-  const now = performance.now();
-  if (now - last > 160) { pad = false; moved = false; held = false; }
-  if (now - last > 400 || Math.sign(dy) !== Math.sign(over)) over = 0;
-  if (now - last > 400 || Math.sign(dx) !== Math.sign(overX)) overX = 0;
-  last = now;
-  if (!notch) pad = true;
-  clearTimeout(quiet);
-  quiet = setTimeout(() => { if (!drag) pp.style.transition = ''; }, 200);
-  if (pad) { pp.style.transition = 'none'; if (held) return; }
-  const r = room();
-  if (dx) {
-    const nx = pan(x, dx, r.x), left = dx - (x - nx);
-    if (Math.abs(x - nx) > 0.5) moved = true;
-    x = nx;
-    if (Math.abs(dx) > Math.abs(dy) && Math.abs(left) > 0.5 && !(pad && moved)) {
-      overX += left;
-      if (Math.abs(overX) >= 100) {
-        const d = overX > 0 ? 1 : -1;
-        overX = 0;
-        // Either way the page shows from its top, as a book's does.
-        if (turn(d)) { held = pad; place = 1; }
-      }
-    }
-  }
-  if (dy) {
-    const ny = pan(y, dy, r.y), left = dy - (y - ny);
-    if (Math.abs(y - ny) > 0.5) moved = true;
-    y = ny;
-    if (Math.abs(left) > 0.5 && !(pad && moved)) {
-      over += left;
-      if (Math.abs(over) >= (pad ? 100 : Math.min(100, Math.abs(dy) / 2))) {
-        const d = over > 0 ? 1 : -1;
-        over = 0;
-        if (turn(d)) held = pad;
-      }
-    }
-  }
-  move();
-}, { passive: false });
-function zoom(e) {
-  e.preventDefault();
-  const r = box.getBoundingClientRect();
-  const ns = Math.min(Math.max(scale + (-e.deltaY * 0.01) * scale, 0.25), 5), f = ns / scale;
-  const ox = e.clientX - r.left - r.width / 2 - x, oy = e.clientY - r.top - r.height / 2 - y;
-  x -= ox * (f - 1); y -= oy * (f - 1); move();
-  scale = ns; post('pdf:z:' + ns); render();
-}
 </script></body></html>`
 }
 

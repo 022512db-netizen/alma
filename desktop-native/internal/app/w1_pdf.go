@@ -2,7 +2,7 @@ package app
 
 // w1_pdf.go: PdfPreview's <Page renderAnnotationLayer>: pdf.js's annotation
 // layer over the text layer, so a PDF's links work — an internal link turns
-// the page, an external one opens in the browser (posted as "open:").
+// to the page, an external one opens in the browser (posted as "open:").
 
 import (
 	"strings"
@@ -18,11 +18,12 @@ const w1PdfAnnotCSS = `
 `
 
 // w1PdfLinksJS is the page's link service (react-pdf's LinkService): a
-// destination turns the page, a URL is posted to open externally.
+// destination scrolls to its page (goPage, ap_preview.go), a URL is posted
+// to open externally.
 const w1PdfLinksJS = `
 let w1n = 0;
 const w1Open = u => { if (/^(https?:|mailto:)/i.test(u)) post('open:' + (++w1n) + ':' + u); };
-const w1Turn = p => { if (!doc || !(p >= 1 && p <= doc.numPages)) return; page = p; place = 1; told(p); render(); };
+const w1Turn = p => { if (!doc || !(p >= 1 && p <= doc.numPages)) return; goPage(p); told(p); };
 const w1Links = {
   eventBus: { on() {}, off() {}, dispatch() {} },
   externalLinkEnabled: true,
@@ -46,12 +47,12 @@ const w1Links = {
 };
 `
 
-// w1PdfAnnotJS renders the page's annotation layer (in render(), after the
-// text layer; pg and vp are the page and its viewport).
+// w1PdfAnnotJS renders a page's annotation layer (in draw(), after the
+// text layer; pe is the page's element, pg the page and vp its viewport).
 const w1PdfAnnotJS = `
   try {
-    const al = document.createElement('div'); al.className = 'annotationLayer'; al.id = 'al';
-    const old = document.getElementById('al'); if (old) old.replaceWith(al); else pe.append(al);
+    const al = document.createElement('div'); al.className = 'annotationLayer';
+    const old = pe.querySelector('.annotationLayer'); if (old) old.replaceWith(al); else pe.append(al);
     const avp = vp.clone({ dontFlip: true });
     await new pdfjs.AnnotationLayer({ div: al, page: pg, viewport: avp, linkService: w1Links, accessibilityManager: null,
       annotationCanvasMap: null, annotationEditorUIManager: null, structTreeLayer: null, annotationStorage: doc.annotationStorage })
