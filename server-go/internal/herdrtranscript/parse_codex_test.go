@@ -72,3 +72,59 @@ func TestParseCodexStripsMemCitations(t *testing.T) {
 		}
 	}
 }
+
+// Code mode (Discord: tangcuyu): view_image runs inside an exec cell and the
+// picture comes back in the cell's output; one that also ran a command lost
+// it.
+func TestParseCodexCellImages(t *testing.T) {
+	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	item := func(p map[string]any) map[string]any {
+		return map[string]any{"timestamp": "2026-12-20T15:00:00Z", "type": "response_item", "payload": p}
+	}
+	out := func(callID string) map[string]any {
+		return item(map[string]any{"type": "custom_tool_call_output", "call_id": callID, "output": []map[string]any{
+			{"type": "input_text", "text": "Script completed\nWall time 0.3 seconds\nOutput:\n"},
+			{"type": "input_image", "image_url": "data:image/png;base64," + pixel},
+			{"type": "input_text", "text": `{"chunk_id":"e8","wall_time_seconds":0.1,"exit_code":0,"output":"ok"}`},
+		}})
+	}
+	records := []map[string]any{
+		{"timestamp": "2026-12-20T14:59:00Z", "type": "session_meta", "payload": map[string]any{"id": "abc"}},
+		item(map[string]any{"type": "custom_tool_call", "id": "x1", "name": "exec", "call_id": "k1", "input": `image(await tools.view_image({path:"/u/a.png"}))`}),
+		out("k1"),
+		item(map[string]any{"type": "custom_tool_call", "id": "x2", "name": "exec", "call_id": "k2", "input": "image((await tools.view_image({path:\"/u/b.png\"})).image_url)\ntext(await tools.exec_command({cmd:`git status`}))"}),
+		out("k2"),
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "rollout.jsonl")
+	var buf []byte
+	for _, r := range records {
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf = append(append(buf, b...), '\n')
+	}
+	if err := os.WriteFile(file, buf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tr := &Transcript{Path: file, Format: Codex, Images: NewImageStore(filepath.Join(dir, "images"))}
+	page, err := tr.ReadBefore(-1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, it := range page.Items {
+		if it.Tool == nil {
+			continue
+		}
+		imgs, _ := it.Tool.vals["result_images"].([]Image)
+		if it.Tool.Name() == "Bash" && len(imgs) > 0 {
+			t.Fatalf("a command took the cell's pictures: %s", it.ID)
+		}
+		n += len(imgs)
+	}
+	if n != 2 {
+		t.Fatalf("pictures shown = %d, want 2", n)
+	}
+}

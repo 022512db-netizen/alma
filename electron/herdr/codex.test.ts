@@ -227,6 +227,39 @@ describe('Codex rollouts', () => {
         expect(next.items[0]).toMatchObject({ id: 't1', tool: { done: true, result: 'Success' } });
     });
 
+    // Code mode (Discord: tangcuyu): view_image runs inside an exec cell,
+    // and the picture comes back in the cell's output; one that also ran a
+    // command lost it.
+    it('shows the pictures a code-mode cell looked at', () => {
+        const out = (call_id: string) =>
+            item({
+                type: 'custom_tool_call_output',
+                call_id,
+                output: [
+                    { type: 'input_text', text: 'Script completed\nWall time 0.3 seconds\nOutput:\n' },
+                    { type: 'input_image', image_url: `data:image/png;base64,${PIXEL}` },
+                    { type: 'input_text', text: '{"chunk_id":"e8","wall_time_seconds":0.1,"exit_code":0,"output":"ok"}' },
+                ],
+            });
+        const t = rollout(
+            item({ type: 'custom_tool_call', id: 'x1', name: 'exec', call_id: 'k1', input: 'image(await tools.view_image({path:"/u/a.png"}))' }),
+            out('k1'),
+            item({
+                type: 'custom_tool_call',
+                id: 'x2',
+                name: 'exec',
+                call_id: 'k2',
+                input: 'image((await tools.view_image({path:"/u/b.png"})).image_url)\ntext(await tools.exec_command({cmd:`git status`}))',
+            }),
+            out('k2')
+        );
+        const items = t.readBefore(-1, 50).items;
+        const shown = items.flatMap(i => i.tool?.result_images ?? []);
+        expect(shown).toHaveLength(2);
+        expect(shown.every(im => im.url.startsWith(HERDR_IMAGE_PREFIX))).toBe(true);
+        expect(items.find(i => i.tool?.name === 'Bash')?.tool?.result_images).toBeUndefined();
+    });
+
     it('names tools the way the phone draws them', () => {
         expect(codexTool({ type: 'local_shell_call', action: { command: ['zsh', '-lc', 'git status'], workdir: '/r' } })).toEqual({
             name: 'Bash',

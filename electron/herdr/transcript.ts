@@ -1267,7 +1267,29 @@ export class HerdrTranscript {
             mine.push(item);
         }
         if (mine.length === 0) return false;
-        const cell = codexCellOutput(this.codexOutput(p.output).text);
+        const output = this.codexOutput(p.output);
+        const cell = codexCellOutput(output.text);
+        // The pictures it looked at (view_image) come back in the cell's
+        // output, not with any one command: a tool of their own shows them
+        // (Discord: tangcuyu).
+        if (output.images.length > 0) {
+            const key = `${callId}#img`;
+            const seen = local.get(key) ?? tools?.get(key);
+            const last = mine[mine.length - 1];
+            const img: HerdrChatItem = seen ?? {
+                id: `${last.id.replace(/#\d+$/, '')}#img`,
+                kind: 'tool',
+                time: last.time,
+                tool: { id: key, name: 'view_image', done: true },
+            };
+            img.tool!.result_images = output.images;
+            img.tool!.done = true;
+            if (seen) touch(img);
+            else {
+                local.set(key, img);
+                out.push(img);
+            }
+        }
         // A cell that ran its commands itself reports each of them here, by
         // its place in the cell: that is the only word a command started in
         // `Promise.allSettled` gets when Codex never writes an

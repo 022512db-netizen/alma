@@ -342,8 +342,32 @@ func (t *Transcript) codexCellEnded(p *parser, pl any) bool {
 	if len(mine) == 0 {
 		return false
 	}
-	text, _, _ := t.codexOutput(get(pl, "output"))
+	text, images, _ := t.codexOutput(get(pl, "output"))
 	state, rest, results := codexCellOutput(text)
+	// The pictures it looked at (view_image) come back in the cell's output,
+	// not with any one command: a tool of their own shows them (Discord:
+	// tangcuyu).
+	if len(images) > 0 {
+		key := callID + "#img"
+		seen := p.local[key]
+		if seen == nil && p.tools != nil {
+			seen = p.tools[key]
+		}
+		img := seen
+		if img == nil {
+			last := mine[len(mine)-1]
+			img = &Item{ID: reCellCallID.ReplaceAllString(last.ID, "") + "#img", Kind: "tool", Time: last.Time,
+				Tool: newTool("id", key, "name", "view_image", "done", true)}
+		}
+		img.Tool.set("result_images", images)
+		img.Tool.set("done", true)
+		if seen != nil {
+			p.touch(img)
+		} else {
+			p.local[key] = img
+			p.push(img)
+		}
+	}
 	// A cell that ran its commands itself reports each of them here, by its
 	// place in the cell: that is the only word a command started in
 	// `Promise.allSettled` gets when Codex never writes an `item_completed`
