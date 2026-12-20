@@ -654,20 +654,13 @@ func FindPiTranscript(kind, value, home string) string {
 	if !ValidSessionID(value) {
 		return ""
 	}
+	// Folders listed once and kept while unchanged (dircache.go).
+	suffix := "_" + value + ".jsonl"
+	mine := func(f string) bool { return strings.HasSuffix(f, suffix) }
 	for _, root := range roots {
-		dirs, err := os.ReadDir(root)
-		if err != nil {
-			continue
-		}
-		for _, d := range dirs {
-			files, err := os.ReadDir(filepath.Join(root, d.Name()))
-			if err != nil {
-				continue
-			}
-			for _, f := range files {
-				if strings.HasSuffix(f.Name(), "_"+value+".jsonl") {
-					return filepath.Join(root, d.Name(), f.Name())
-				}
+		for _, d := range readDirNames(root) {
+			if files := dirMatches(filepath.Join(root, d), "pi\x00"+suffix, mine); len(files) > 0 {
+				return filepath.Join(root, d, files[0])
 			}
 		}
 	}
@@ -686,21 +679,15 @@ func FindCodexTranscript(id string, homes []string) string {
 	if !ValidSessionID(id) {
 		return ""
 	}
-	list := func(dir string) []string {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return nil
-		}
-		names := make([]string, len(entries))
-		for i, e := range entries {
-			names[i] = e.Name()
-		}
-		return names
-	}
+	// Folders listed once and kept while unchanged (dircache.go): the
+	// walk is a stat per folder.
+	list := readDirNames
+	dashed, under, underEnd := "-"+id+".jsonl", "-"+id+"_", "_"+id+".jsonl"
 	mine := func(f string) bool {
 		return strings.HasPrefix(f, "rollout-") && strings.HasSuffix(f, ".jsonl") &&
-			(strings.HasSuffix(f, "-"+id+".jsonl") || strings.Contains(f, "-"+id+"_") || strings.HasSuffix(f, "_"+id+".jsonl"))
+			(strings.HasSuffix(f, dashed) || strings.Contains(f, under) || strings.HasSuffix(f, underEnd))
 	}
+	key := "codex\x00" + id
 	best, bestAt, found := "", 0.0, false
 	for _, h := range homes {
 		root := filepath.Join(h, "sessions")
@@ -708,10 +695,7 @@ func FindCodexTranscript(id string, homes []string) string {
 			for _, m := range list(filepath.Join(root, y)) {
 				for _, d := range list(filepath.Join(root, y, m)) {
 					dir := filepath.Join(root, y, m, d)
-					for _, f := range list(dir) {
-						if !mine(f) {
-							continue
-						}
+					for _, f := range dirMatches(dir, key, mine) {
 						file := filepath.Join(dir, f)
 						fi, err := os.Stat(file)
 						if err != nil {
