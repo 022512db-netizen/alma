@@ -108,6 +108,13 @@ type CoreSource struct {
 
 	typing coreTyping
 	procs  procLoad
+
+	// view is view.json as seen() last read it.
+	view struct {
+		fi    os.FileInfo
+		at    float64
+		terms map[string]bool
+	}
 }
 
 type startedPerm struct {
@@ -465,6 +472,17 @@ func (s *CoreSource) seen() (float64, map[string]bool) {
 	if err != nil {
 		return 0, map[string]bool{}
 	}
+	// Herdr.app's view (100 KB at HQ's scale) changes when a pane is
+	// looked at, not every 2 s: one unchanged since the last read and not
+	// written in the last moments (an mtime can hide a second write in its
+	// tick) is that read's answer again.
+	s.mu.Lock()
+	last := s.view
+	s.mu.Unlock()
+	if last.fi != nil && os.SameFile(last.fi, fi) && last.fi.ModTime().Equal(fi.ModTime()) &&
+		last.fi.Size() == fi.Size() && time.Since(fi.ModTime()) > viewRacy {
+		return last.at, last.terms
+	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return 0, map[string]bool{}
@@ -473,8 +491,16 @@ func (s *CoreSource) seen() (float64, map[string]bool) {
 	if err != nil {
 		return 0, map[string]bool{}
 	}
-	return mtimeOf(fi), SeenTerminals(view)
+	at, terms := mtimeOf(fi), SeenTerminals(view)
+	s.mu.Lock()
+	s.view.fi, s.view.at, s.view.terms = fi, at, terms
+	s.mu.Unlock()
+	return at, terms
 }
+
+// viewRacy is how recently view.json may have been written for seen() to
+// read it again rather than trust its last answer.
+const viewRacy = 2 * time.Second
 
 // layoutDoc is LAYOUT_DOC: the name of Herdr.app's layout doc in hc.
 const layoutDoc = "herdr-app"
