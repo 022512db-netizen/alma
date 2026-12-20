@@ -103,6 +103,9 @@ type CoreClient struct {
 	seq     atomic.Int64
 	mu      sync.Mutex
 	socket  string
+	// sizes: each method's last answer size, so the next read's buffer is
+	// made that big at once instead of doubling up to it.
+	sizes map[string]int
 }
 
 // NewCoreClient is new HerdrCoreClient(sockets); fallback is the first of
@@ -222,7 +225,7 @@ func (c *CoreClient) Call(method string, params any, timeout time.Duration) (any
 		return nil, unavailable(err.Error())
 	}
 	answer := make(chan callAnswer, 1)
-	go readCallLine(d.conn, answer)
+	go readCallLine(d.conn, answer, c.answerSize(method))
 	take := func(a callAnswer) (any, error) {
 		if a.buf != nil {
 			defer putCallBuf(a.buf)
@@ -230,6 +233,7 @@ func (c *CoreClient) Call(method string, params any, timeout time.Duration) (any
 		if a.err != nil {
 			return nil, a.err
 		}
+		c.noteAnswerSize(method, len(a.line))
 		v, err := jsonx.Parse(a.line)
 		if err != nil {
 			return nil, err
@@ -284,11 +288,34 @@ func putCallBuf(bp *[]byte) {
 	}
 }
 
+// answerSize is room for method's next answer: its last one's size and an
+// eighth more, 0 for a method not answered yet.
+func (c *CoreClient) answerSize(method string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := c.sizes[method]
+	return n + n/8
+}
+
+func (c *CoreClient) noteAnswerSize(method string, n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sizes == nil {
+		c.sizes = map[string]int{}
+	}
+	c.sizes[method] = n + 1 // and its newline
+}
+
 // readCallLine reads conn into one buffer until its first line ends, the
 // answer grows past coreMaxLine or the connection ends, and says which on
 // out (room for one: it never blocks, and stops when Call closes conn).
-func readCallLine(conn io.Reader, out chan<- callAnswer) {
+func readCallLine(conn io.Reader, out chan<- callAnswer, size int) {
 	bp := callBufs.Get().(*[]byte)
+	if size > cap(*bp) && size <= callBufKeep {
+		putCallBuf(bp)
+		b := make([]byte, 0, size)
+		bp = &b
+	}
 	b := (*bp)[:0]
 	for {
 		if len(b) == cap(b) {
