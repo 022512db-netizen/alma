@@ -698,3 +698,30 @@ func TestRoomSinceOwnerMarksOwnPostsAndSkipsSystem(t *testing.T) {
 		t.Fatal("a window without the owner got a block")
 	}
 }
+
+// yetone: a bot could not tell it can read further back than the part of the
+// room it is given. The room context names the command and the room's id,
+// and keeps it for when a reply needs it, so it is not read every turn.
+func TestRoomContextPointsToTheWholeHistoryForWhenItIsNeeded(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.mu.Lock()
+	g.host.smallFn = func(_, _ string) string { return `{"actionable": true, "reason": "question"}` }
+	g.host.mu.Unlock()
+	g.host.human("之前谁说过预算是多少？")
+	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, "之前谁说过预算是多少？"); err != nil {
+		t.Fatal(err)
+	}
+	g.waitTurns(t, 1)
+	g.host.mu.Lock()
+	eph := g.host.startedTurns[0].EphemeralContext
+	g.host.mu.Unlock()
+	for _, want := range []string{
+		"alma room history " + g.room.ThreadID + ` --grep "<words>"`,
+		"alma room history " + g.room.ThreadID + " --limit 30 --before <messageId>",
+		"Do not read the history otherwise.",
+	} {
+		if !strings.Contains(eph, want) {
+			t.Fatalf("room context lacks %q:\n%s", want, eph)
+		}
+	}
+}

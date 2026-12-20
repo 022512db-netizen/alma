@@ -1,0 +1,87 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import path from 'node:path';
+
+const run = promisify(execFile);
+const almaBin = path.resolve('bin/alma');
+
+// yetone: room bots could not read further back than the part of the room
+// they are given. `alma room history` reads the room's whole chat, each
+// message under its author, paged back from the newest or searched.
+describe('alma room history', () => {
+    let server: Server;
+    let base = '';
+    const room = 'mxroom000001';
+    const rows: Array<Record<string, unknown>> = [];
+    const add = (id: string, role: string, text: string, metadata: Record<string, unknown> = {}) =>
+        rows.push({
+            id: `${room}--${id}`,
+            threadId: room,
+            message: JSON.stringify({ id, role, parts: [{ type: 'text', text }] }),
+            metadata,
+            createdAt: '2026-12-13T02:00:00.000Z',
+        });
+    const des = { botAuthor: { botId: 'b_des', slug: 'designer', name: 'Designer' } };
+    add('m0', 'user', '预算定 3000 美元');
+    add('m1', 'assistant', '收到，按 3000 做', des);
+    add('m2', 'assistant', '(no output)', { botAuthor: { botId: 'b_pm', slug: 'product-manager', name: 'Product Manager' } });
+    add('m3', 'assistant', '收到，按 3000 做', { ...des, personalDuplicateOf: 'm1' });
+    for (let i = 4; i < 134; i++) add(`m${i}`, i % 2 ? 'assistant' : 'user', `line ${i}`, i % 2 ? des : {});
+    add('m134', 'assistant', 'Designer joined', { source: 'room-system' });
+    add('m135', 'assistant', '旧版无作者', {});
+
+    beforeAll(async () => {
+        server = createServer((req, res) => {
+            const url = new URL(req.url || '/', 'http://x');
+            const json = (data: unknown) => {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(data));
+            };
+            if (url.pathname === '/api/rooms') return json({ rooms: [{ threadId: room, title: 'all', members: [] }] });
+            if (url.pathname === `/api/threads/${room}/messages`) {
+                const limit = Number(url.searchParams.get('limit'));
+                const offset = Number(url.searchParams.get('offset'));
+                expect(limit).toBeLessThanOrEqual(100);
+                const page = rows.slice(offset, offset + limit);
+                const next = offset + page.length;
+                return json({ messages: page, total: rows.length, offset, limit, hasMore: next < rows.length, nextOffset: next, scope: 'active-path' });
+            }
+            res.writeHead(404);
+            res.end('{}');
+        });
+        await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()));
+        const addr = server.address();
+        base = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+    });
+    afterAll(() => server.close());
+
+    const alma = async (...args: string[]) =>
+        (await run('node', [almaBin, ...args], { env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: room, ALMA_ROOM_ID: '' } })).stdout;
+
+    it('shows the newest messages under their authors, with the way back', async () => {
+        const out = await alma('room', 'history', room, '--limit', '3');
+        expect(out).toContain('messages 132–134 of 134, oldest first');
+        expect(out).toContain('Designer (@designer): line 133');
+        expect(out).toContain(`[${room}--m134] `);
+        expect(out).toMatch(/System: Designer joined/);
+        expect(out).toMatch(/Alma \(@alma\): 旧版无作者/);
+        expect(out).toContain(`Earlier: alma room history ${room} --limit 3 --before ${room}--m133`);
+    });
+
+    it('pages back to the start of the room, across server pages, leaving hidden replies out', async () => {
+        const out = await alma('room', 'history', '--limit', '3', '--before', 'm5');
+        expect(out).toContain('messages 1–3 of 134');
+        expect(out).toMatch(/Owner: 预算定 3000 美元\n.*Designer \(@designer\): 收到，按 3000 做\n.*Owner: line 4\n\(start of the room\)/);
+        expect(out).not.toContain('no output');
+        expect(out.match(/按 3000 做/g)).toHaveLength(1);
+    });
+
+    it('searches the whole room', async () => {
+        const out = await alma('room', 'messages', '--room', room, '--grep', '3000');
+        expect(out).toContain('2 message(s) matching "3000"');
+        expect(out).toContain('Owner: 预算定 3000 美元');
+        expect(out).not.toContain('Earlier:');
+    });
+});

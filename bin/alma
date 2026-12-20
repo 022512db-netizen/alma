@@ -1265,6 +1265,8 @@ Usage:
   alma room pause [roomId] [reason]    Pause autonomous bot turns
   alma room resume [roomId] [--next slug]
   alma room post [roomId] "<text>"     Post an update or @mention question into a room
+  alma room history [roomId] [--limit N] [--before <msgId>] [--grep "<words>"] [--full]
+                                       Read the room's older chat, each message under its author
                                        ([roomId] may also be --room <id>; left out, the room this runs in)
   alma room goal set [roomId] --title t --objective o [--criteria a,b] [--require-approval]
   alma room goal start|done|cancel [roomId]
@@ -9885,6 +9887,91 @@ Without --squad: the squad for this folder, or the only one.`;
             }
             await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/resume`, { nextBotId });
             console.log(`Room ${roomId} resumed.`);
+            return;
+        }
+        if (sub === 'history' || sub === 'messages') {
+            // The room's whole chat, each line under its author, for a bot
+            // that needs something older than the recent part it was given
+            // (who said what, an earlier decision). Newest page by default;
+            // --before pages back, --grep searches the whole room.
+            const limitRaw = flag('--limit');
+            const before = flag('--before');
+            const grep = flag('--grep');
+            const full = hasFlag('--full');
+            const roomId = await takeRoom();
+            const limit = limitRaw === undefined ? 30 : Number(limitRaw);
+            if (!roomId || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+                console.error('Usage: alma room history [roomId] [--limit N (1–200, default 30)] [--before <messageId>] [--grep "<words>"] [--full]');
+                process.exit(1);
+            }
+            const rows = [];
+            for (let offset = 0; ; ) {
+                const page = await api('GET', `/api/threads/${encodeURIComponent(roomId)}/messages?page=1&limit=100&offset=${offset}`);
+                if (!Array.isArray(page?.messages)) {
+                    console.error('This Alma cannot page a thread’s messages. Update Alma.');
+                    process.exit(1);
+                }
+                rows.push(...page.messages);
+                if (!page.hasMore || !(page.nextOffset > offset)) break;
+                offset = page.nextOffset;
+            }
+            const textOf = msg =>
+                (Array.isArray(msg?.parts) ? msg.parts.filter(p => p?.type === 'text').map(p => p.text || '') : [typeof msg?.content === 'string' ? msg.content : ''])
+                    .join('\n')
+                    .trim();
+            const quiet = t => /^\(?\s*no output\s*\)?\.?$/i.test(t);
+            const lines = [];
+            for (const m of rows) {
+                let msg = m.message;
+                let md = m.metadata;
+                try {
+                    if (typeof msg === 'string') msg = JSON.parse(msg);
+                    if (typeof md === 'string') md = JSON.parse(md);
+                } catch {}
+                md = md || {};
+                const text = textOf(msg);
+                // Replies the room hid (passes, repeats) are not in the chat.
+                if (!text || quiet(text) || md.personalDuplicateOf) continue;
+                let who = 'Owner';
+                if (msg?.role === 'assistant') {
+                    const ba = md.botAuthor;
+                    who = md.source === 'room-system' ? 'System' : ba?.slug ? `${ba.name || ba.slug} (@${ba.slug})` : 'Alma (@alma)';
+                }
+                lines.push({ id: m.id, mid: msg?.id, at: m.createdAt || m.timestamp, who, text });
+            }
+            let picked;
+            let scope;
+            let start = 0;
+            if (grep) {
+                const needle = grep.toLowerCase();
+                picked = lines.filter(l => l.text.toLowerCase().includes(needle) || l.who.toLowerCase().includes(needle)).slice(-limit);
+                scope = `${picked.length} message(s) matching "${grep}" in the whole room (newest ${limit} at most)`;
+            } else {
+                let end = lines.length;
+                if (before) {
+                    end = lines.findIndex(l => l.id === before || l.mid === before);
+                    if (end < 0) {
+                        console.error(`No message ${before} in room ${roomId}.`);
+                        process.exit(1);
+                    }
+                }
+                start = Math.max(0, end - limit);
+                picked = lines.slice(start, end);
+                scope = `messages ${start + 1}–${end} of ${lines.length}, oldest first`;
+            }
+            const when = at => {
+                const d = new Date(at);
+                return Number.isNaN(d.getTime()) ? '' : `${d.toLocaleString('sv-SE', { hour12: false }).slice(0, 16)} `;
+            };
+            console.log(`Room ${roomId}: ${scope}.`);
+            for (const l of picked) {
+                const t = full || l.text.length <= 400 ? l.text : `${l.text.slice(0, 400)}… [${l.text.length - 400} more characters; --full shows all]`;
+                console.log(`[${l.id}] ${when(l.at)}${l.who}: ${t}`);
+            }
+            if (!grep) {
+                if (start > 0) console.log(`Earlier: alma room history ${roomId} --limit ${limit} --before ${picked[0].id}`);
+                else console.log('(start of the room)');
+            }
             return;
         }
         if (sub === 'post') {

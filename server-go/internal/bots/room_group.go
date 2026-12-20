@@ -437,6 +437,7 @@ func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoom
 		"- If newer messages overtake your reply while you write it, the room may drop it and let you read again. That is normal.",
 		"- For multi-step work use the Goal Blackboard (`alma room goal set`, `alma room task add`, `alma room goal start`, `alma room decision add`).",
 		"- If a decision needs the owner, run `alma room pause \"<question>\"`.",
+		fmt.Sprintf("- What is in front of you may be only the recent part of this chat; the room keeps all of it. Look further back only when a reply depends on something that is not in front of you — who said something earlier, a decision or number agreed before, what was settled last week: `alma room history %s --grep \"<words>\"` searches the whole room, `alma room history %s --limit 30 --before <messageId>` pages back. Do not read the history otherwise.", room.ThreadID, room.ThreadID),
 	}
 	if goalBlock != "" {
 		lines = append(lines, "", goalBlock)

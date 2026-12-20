@@ -30,6 +30,8 @@ Inside a Bot Room (or a background task dispatched from one, where `$ALMA_ROOM_I
 alma room list
 alma room status                           # members, mode, turn count, spend, active Goal & task DAG
 alma room post "<short update or @slug question>"
+alma room history --grep "<words>"          # only when you need something older than the chat in front of you
+alma room history --limit 30 --before <messageId>   # page further back
 ```
 
 ### Planning & Executing a Shared Goal
