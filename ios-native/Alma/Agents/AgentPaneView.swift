@@ -195,8 +195,8 @@ struct AgentPaneView: View {
                         ToolbarItem(placement: .topBarTrailing) {
                             HStack(spacing: 0) {
                                 if current == .chat, !folded { findButton }
-                                if toggles { viewSwitch(current) }
-                                tools(agents, pane, current, roomy: false, folded: folded)
+                                if toggles, !folded { viewSwitch(current) }
+                                tools(agents, pane, current, roomy: false, folded: folded, toggles: toggles)
                             }
                         }
                     }
@@ -301,7 +301,7 @@ extension AgentPaneView {
     private func paneHeader(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode) -> some View {
         let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
         let folded = foldsTools(toggles: toggles, width: headerWidth)
-        let trailing = CGFloat((folded && current == .chat ? 0 : 1) + (toggles ? 1 : 0) + (folded ? 0 : 1) + 1)
+        let trailing = CGFloat((folded && current == .chat ? 0 : 1) + (toggles && !folded ? 1 : 0) + (folded ? 0 : 1) + 1)
         // Back, the gap after it, the gap before the group and the group.
         let room = headerWidth > 0 ? max(120, headerWidth - 44 - 8 - 8 - trailing * 44 - 4) : nil
         return HStack(spacing: 8) {
@@ -318,8 +318,8 @@ extension AgentPaneView {
                         .accessibilityLabel("Find in Chat")
                         .accessibilityIdentifier("agentFindOpen")
                 }
-                if toggles { viewSwitch(current).pageHeaderGlyph() }
-                tools(agents, pane, current, roomy: false, folded: folded).pageHeaderGlyph()
+                if toggles, !folded { viewSwitch(current).pageHeaderGlyph() }
+                tools(agents, pane, current, roomy: false, folded: folded, toggles: toggles).pageHeaderGlyph()
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
@@ -341,15 +341,22 @@ extension AgentPaneView {
     /// phone's bar they wait in More. Every one wears the text color, as More
     /// does: a few in the accent read as a second, unrelated set.
     @ViewBuilder
-    private func tools(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, roomy: Bool, folded: Bool = false) -> some View {
+    private func tools(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, roomy: Bool, folded: Bool = false, toggles: Bool = false) -> some View {
         if roomy, current == .chat { findButton }
         if !folded { appsButton(pane) }
         // The folder lives here rather than under the title, where it ran
         // under the buttons.
         Menu("More", systemImage: "ellipsis") {
             if folded {
-                // A phone's header: Find and the apps wait here, so the
-                // title keeps its room (Discord: 许浩然).
+                // A phone's header: Find, the view switch and the apps
+                // wait here, so the title keeps its room (Discord: 许浩然).
+                if toggles {
+                    Button(current == .chat ? "Show Screen" : "Show Chat",
+                           systemImage: current == .chat ? "terminal" : "bubble.left.and.text.bubble.right") {
+                        Haptics.selection()
+                        withAnimation(Motion.snappy) { mode = current == .chat ? .screen : .chat }
+                    }
+                }
                 if current == .chat {
                     Button("Find in Chat", systemImage: "magnifyingglass") { findInChat() }
                         .accessibilityIdentifier("agentFindOpen")
