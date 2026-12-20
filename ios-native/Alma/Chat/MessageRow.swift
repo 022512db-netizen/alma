@@ -125,6 +125,10 @@ extension ChatMessage {
         guard role == .assistant, !parts.isEmpty else { return false }
         if isNoOutputNotice { return true }
         guard parts.allSatisfy({ $0.kind == .text || $0.kind == .stepStart || $0.kind == .reasoning }), endResources.isEmpty else { return false }
+        // The sentinel is a few dozen characters: a longer reply is not it,
+        // and is not joined and trimmed whole on every streamed flush.
+        let size = parts.reduce(0) { $1.kind == .text ? $0 + $1.text.utf8.count : $0 }
+        guard size <= Self.sentinelMaxBytes else { return false }
         let text = parts.filter { $0.kind == .text }.map(\.text).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return false }
         return streaming ? Self.couldBecomeNoOutputSentinel(text) : Self.isWholeNoOutputSentinel(text)
@@ -184,6 +188,9 @@ extension ChatMessage {
         }
         return false
     }
+
+    /// Room for the sentinel with its wrapping and stray padding.
+    private static let sentinelMaxBytes = 1024
 
     private static let noOutputWordList = ["no output", "nothing to report", "无输出", "無輸出", "没有输出", "沒有輸出", "无内容", "出力なし"]
     private static let noOutputWords = "(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)"

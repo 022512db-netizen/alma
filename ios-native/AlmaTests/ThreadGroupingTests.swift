@@ -1,4 +1,5 @@
 import XCTest
+import Observation
 @testable import Alma
 
 /// A star pins a thread to the top of its own project; "No project" stays newest first.
@@ -135,6 +136,38 @@ final class ThreadGroupingTests: XCTestCase {
             "data": .object(["threadId": .string("b"), "updatedAt": .string("2026-01-09T00:00:00Z")]),
         ]))!)
         XCTAssertEqual(app.threads.map(\.id), ["b", "c", "a"])
+    }
+
+    /// A reply's message updates, with the chat already on top, leave the
+    /// list alone: each write re-ran every view reading it (postmortem 372).
+    @MainActor
+    func testMessageUpdatesInPlaceAreHeldBack() {
+        let app = AppModel()
+        app.seedThreadsForTesting([thread("a", day: 5, ws: "p"), thread("b", day: 4, ws: "p")])
+        func update(_ id: String, _ at: String, type: String = "message_updated") {
+            app.handleForTesting(ThreadEvent(.object([
+                "type": .string(type),
+                "timestamp": .string(at),
+                "data": .object(["threadId": .string(id), "updatedAt": .string(at)]),
+            ]))!)
+        }
+        let start = app.threads[0].updatedAt
+        final class Flag: @unchecked Sendable { var on = false }
+        let wrote = Flag()
+        withObservationTracking { _ = app.threads } onChange: { wrote.on = true }
+        for s in 1...9 { update("a", "2026-01-05T00:00:0\(s)Z") }
+        XCTAssertFalse(wrote.on)
+        XCTAssertEqual(app.threads[0].updatedAt, start)
+        XCTAssertEqual(app.latestActivity(app.threads[0]), Date.fromISO("2026-01-05T00:00:09Z"))
+
+        // A chat that moves up is written at once.
+        update("b", "2026-01-05T00:00:10Z")
+        XCTAssertTrue(wrote.on)
+        XCTAssertEqual(app.threads.map(\.id), ["b", "a"])
+        // The held-back time is not lost: the end of the turn writes it.
+        update("a", "2026-01-05T00:00:11Z", type: "generation_completed")
+        XCTAssertEqual(app.threads.map(\.id), ["a", "b"])
+        XCTAssertEqual(app.threads[0].updatedAt, Date.fromISO("2026-01-05T00:00:11Z"))
     }
     func testPendingFavoriteStateDecides() {
         let threads = [thread("a", day: 2, ws: "p"), thread("b", day: 1, ws: "p")]

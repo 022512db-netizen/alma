@@ -1874,15 +1874,37 @@ final class AppModel {
         }
     }
 
+    /// Activity newer than the row's `updatedAt` that was held back (see
+    /// `bumpThreadActivity`'s `coalesce`).
+    @ObservationIgnored private var heldActivity: [String: Date] = [:]
+
+    /// A chat's latest activity, held-back writes included.
+    func latestActivity(_ t: ChatThread) -> Date {
+        max(t.updatedAt, heldActivity[t.id] ?? .distantPast)
+    }
+
     /// Advance a thread's updatedAt monotonically on live conversation activity
     /// so recent-activity project lists move it to the top immediately (Discord: 不想睡觉).
-    private func bumpThreadActivity(_ id: String, at date: Date) {
-        guard let i = threads.firstIndex(where: { $0.id == id }), date > threads[i].updatedAt else { return }
+    /// `coalesce`: a message added or updated while the chat already sits
+    /// where the new time puts it is held back for up to
+    /// `activityCoalesce`. Every write to `threads` re-runs every view that
+    /// reads it — the whole chat list (thousands of rows on a busy Mac),
+    /// even under the open chat — and an agent at work updates its
+    /// messages several times a second.
+    private func bumpThreadActivity(_ id: String, at given: Date, coalesce: Bool = false) {
+        guard let i = threads.firstIndex(where: { $0.id == id }) else { return }
+        let date = max(given, heldActivity[id] ?? .distantPast)
+        guard date > threads[i].updatedAt else { return }
         // One move, not a sort of every chat: this runs on each message a
         // reply adds or updates.
+        let to = threads[..<i].firstIndex(where: { $0.updatedAt < date }) ?? i
+        if coalesce, to == i, date.timeIntervalSince(threads[i].updatedAt) < Self.activityCoalesce {
+            heldActivity[id] = date
+            return
+        }
+        heldActivity[id] = nil
         var t = threads[i]
         t.updatedAt = date
-        let to = threads[..<i].firstIndex(where: { $0.updatedAt < date }) ?? i
         if to == i {
             threads[i] = t
         } else {
@@ -1890,6 +1912,8 @@ final class AppModel {
             threads.insert(t, at: to)
         }
     }
+
+    private static let activityCoalesce: TimeInterval = 20
 
     // MARK: Notifications
 
@@ -2342,7 +2366,7 @@ final class AppModel {
         case "message_added", "message_updated":
             if e.data["parentToolCallId"]?.string == nil, let tid = e.threadId {
                 let at = Date.fromISO(e.data["updatedAt"]?.string) ?? Date.fromISO(e.data["timestamp"]?.string) ?? e.timestamp
-                bumpThreadActivity(tid, at: at)
+                bumpThreadActivity(tid, at: at, coalesce: true)
             }
         case "generation_completed":
             if let tid = e.threadId {
@@ -2523,7 +2547,7 @@ extension AppModel {
         // (Discord: Been, "已读的 Replies 电脑和移动端没有同步"): whenever
         // the chat changed since it was last read anywhere.
         let t = threads.first { $0.id == id }
-        if unseenReplies[id] != nil || t.map({ ($0.readAt ?? .distantPast) < $0.updatedAt }) == true {
+        if unseenReplies[id] != nil || t.map({ ($0.readAt ?? .distantPast) < latestActivity($0) }) == true {
             postRead(id)
         }
         failedReplies.remove(id)

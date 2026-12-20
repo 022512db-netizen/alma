@@ -978,13 +978,27 @@ private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit, h
 }
 
 /** Where a `.contextMenu` source sits in the window, for its lifted preview. */
-class ContextMenuAnchor { var bounds by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+/**
+ * Read when the menu opens, not written as the source moves: a state written
+ * from onGloballyPositioned cost every visible row a window-bounds walk and a
+ * snapshot write on every frame of a scroll.
+ */
+class ContextMenuAnchor {
+    internal var coords: androidx.compose.ui.layout.LayoutCoordinates? = null
+    private var last = androidx.compose.ui.geometry.Rect.Zero
+    val bounds: androidx.compose.ui.geometry.Rect
+        get() {
+            val c = coords
+            if (c != null && c.isAttached) last = c.boundsInWindow()
+            return last
+        }
+}
 
 @Composable
 fun rememberContextMenuAnchor() = remember { ContextMenuAnchor() }
 
 fun Modifier.contextMenuAnchor(a: ContextMenuAnchor) =
-    onGloballyPositioned { a.bounds = it.boundsInWindow() }
+    onPlaced { a.coords = it }
 
 /**
  * iOS `.contextMenu` on a row: the page dims, the row lifts out in place as

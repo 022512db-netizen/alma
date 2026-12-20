@@ -1065,7 +1065,10 @@ private fun foldedActivity(groups: List<Group>, cut: Int? = null): List<Group> {
             else -> { out.add(g); continue }
         }
         val last = out.lastOrNull()
-        if (last is Group.Activity && !crosses(last.start, parts.firstOrNull()?.index ?: 0, cut)) out[out.size - 1] = Group.Activity(last.ps + parts) else out.add(Group.Activity(parts))
+        // Appended in place (each Activity's list is its own, made here):
+        // `last.ps + parts` copied the run again per group, O(n²) in a long
+        // agent turn, and TurnFold.turns runs this for every reply per flush.
+        if (last is Group.Activity && !crosses(last.start, parts.firstOrNull()?.index ?: 0, cut)) (last.ps as ArrayList<Part>).addAll(parts) else out.add(Group.Activity(ArrayList(parts)))
     }
     return out
 }
@@ -1122,7 +1125,7 @@ private fun groupedParts(message: ChatMessage, cut: Int? = null): List<Group> {
             p.kind == PartKind.Text && p.text.isNotEmpty() -> out.add(Group.Text(p))
             p.kind == PartKind.Reasoning -> {
                 val last = out.lastOrNull()
-                if (joins && last is Group.Reasoning) out[out.size - 1] = Group.Reasoning(last.ps + p) else out.add(Group.Reasoning(listOf(p)))
+                if (joins && last is Group.Reasoning) (last.ps as ArrayList<Part>).add(p) else out.add(Group.Reasoning(arrayListOf(p)))
             }
             p.kind == PartKind.Tool && p.isQuestion -> out.add(Group.Question(p))
             p.kind == PartKind.Tool && p.widgetHTML != null -> out.add(Group.Widget(p, p.widgetHTML!!))
@@ -1133,7 +1136,7 @@ private fun groupedParts(message: ChatMessage, cut: Int? = null): List<Group> {
             }
             p.kind == PartKind.Tool -> {
                 val last = out.lastOrNull()
-                if (joins && last is Group.Tools) out[out.size - 1] = Group.Tools(last.ps + p) else out.add(Group.Tools(listOf(p)))
+                if (joins && last is Group.Tools) (last.ps as ArrayList<Part>).add(p) else out.add(Group.Tools(arrayListOf(p)))
             }
             p.kind == PartKind.File && (p.mediaType ?: "").startsWith("image/") -> out.add(Group.Image(p))
             else -> {}
@@ -1182,13 +1185,20 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     // Only the work so far (tool calls, thinking): no words, picture or
     // widget. Its long press has no emoji, reply or copy (nothing to react
     // to or copy), and lifts a line saying what it did, not an empty bubble.
-    val workOnly = MessageText.stripToolPlaceholderLines(message.plainText).isBlank() &&
-        message.parts.none { it.kind == PartKind.File || it.widgetHTML != null }
+    // Derived once per message object (a stream's flush replaces only the
+    // live one), not on every recomposition: each ran the text through the
+    // tool-placeholder regex.
+    val workOnly = remember(message) {
+        MessageText.stripToolPlaceholderLines(message.plainText).isBlank() &&
+            message.parts.none { it.kind == PartKind.File || it.widgetHTML != null }
+    }
 
-    val notice = PersonalNotice.from(message.metadata.raw["personal"])
-    val strippedReplyText = MessageText.stripToolPlaceholderLines(
-        if (notice == null) message.plainText else PersonalNoticeText.stripRunLink(message.plainText),
-    )
+    val notice = remember(message) { PersonalNotice.from(message.metadata.raw["personal"]) }
+    val strippedReplyText = remember(message, notice) {
+        MessageText.stripToolPlaceholderLines(
+            if (notice == null) message.plainText else PersonalNoticeText.stripRunLink(message.plainText),
+        )
+    }
     val canSwipeRow = SwipeReplyMetrics.canReply(
         hasThread = thread != null,
         isOptimistic = message.isOptimistic,
@@ -1213,7 +1223,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val botAuthor = BotAuthorMeta.from(message.metadata.raw["botAuthor"])
+            val botAuthor = remember(message) { BotAuthorMeta.from(message.metadata.raw["botAuthor"]) }
             if (botAuthor != null) {
                 BotAuthorHeader(
                     botAuthor,
@@ -1225,9 +1235,9 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 )
             }
             val personal = LocalPersonalChat.current
-            val cut = if (compaction == null) null else CompactionInline.cut(message)
-            val groups = groupedParts(message, cut).let { if (personal) it else foldedActivity(it, cut) }
-            val answer = answerStart(groups)
+            val cut = remember(message, compaction) { if (compaction == null) null else CompactionInline.cut(message) }
+            val groups = remember(message, cut, personal) { groupedParts(message, cut).let { if (personal) it else foldedActivity(it, cut) } }
+            val answer = remember(groups) { answerStart(groups) }
             // The compaction's seam opens the first group of the kept tail.
             val seamAt = cut?.let { c -> groups.firstOrNull { it.start >= c }?.id }
             if (notice != null && notice.isRoutineReply && !streaming) {
@@ -2792,16 +2802,21 @@ fun Modifier.shimmer(active: Boolean, rest: Float = 1f): Modifier = composed {
     if (!active || plain) return@composed if (rest < 1f) graphicsLayer { alpha = rest } else this
     /** Seconds per sweep, the desktop's `shimmerTextSweep` period. */
     val period = 2000
-    // At the display's rate (the band stepped at 30 fps while the chat
-    // scrolled under it at 120), and read only where it is drawn: a sweep
-    // that runs as long as a tool does redraws the row, never recomposes it.
+    // 60 fps, as on iOS (postmortem 371): at 30 the band stepped while the
+    // chat scrolled under it at 120, and at 120 a sweep that runs as long as
+    // a tool does redrew the window twice as often. Read only where it is
+    // drawn, so a step redraws the row, never recomposes it.
     val phaseState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var start = -1L
+        var last = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { t ->
                 if (start < 0) start = t
-                phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period
+                if (t - last >= me.yetone.alma.design.Motion.FRAME_60_NANOS) {
+                    last = t
+                    phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period
+                }
             }
         }
     }

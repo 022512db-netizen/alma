@@ -69,6 +69,12 @@ fun <T> iosSpring(response: Double, damping: Double, visibility: T? = null): Fin
 }
 
 object Motion {
+    /**
+     * A frame loop's step for ambient motion on a 120 Hz screen (a little
+     * under 1/60 s, so the 2nd of two 8.3 ms vsyncs passes): 60 fps, the cap
+     * iOS uses for its shimmer and orb (postmortem 371).
+     */
+    const val FRAME_60_NANOS: Long = 15_000_000L
     /** Crisp touch-down response. */
     fun <T> press(): FiniteAnimationSpec<T> = iosSpring(0.18, 0.92)
     /** Direct-manipulation / gesture hand-off spring. */

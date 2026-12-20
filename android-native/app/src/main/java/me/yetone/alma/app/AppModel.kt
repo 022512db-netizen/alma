@@ -77,6 +77,7 @@ class AppModel {
         /** Any other drop: the Mac reconnecting to the relay, a phone
          *  network hiccup. Long enough for one to come back. */
         const val DROP_HOLD_MS = 5_000L
+        const val ACTIVITY_COALESCE_MS = 20_000L
     }
 
     /** Main-thread scope: every state write happens here, like @MainActor. */
@@ -204,7 +205,7 @@ class AppModel {
      *  changed since it was last read anywhere. */
     private fun postReadIfNew(id: String) {
         val t = threads.firstOrNull { it.id == id }
-        if (id in newReplies.unseen || (t != null && (t.readAt ?: java.time.Instant.EPOCH) < t.updatedAt)) postRead(id)
+        if (id in newReplies.unseen || (t != null && (t.readAt ?: java.time.Instant.EPOCH) < latestActivity(t))) postRead(id)
     }
 
     private fun postRead(id: String) {
@@ -2081,13 +2082,34 @@ class AppModel {
 
     /** Advance a thread's updatedAt monotonically on live conversation activity
      *  so recent-activity project lists move it to the top immediately (Discord: 不想睡觉). */
-    private fun bumpThreadActivity(id: String, at: Instant) {
+    private fun bumpThreadActivity(id: String, given: Instant, coalesce: Boolean = false) {
         val i = threads.indexOfFirst { it.id == id }
-        if (i < 0 || !at.isAfter(threads[i].updatedAt)) return
+        if (i < 0) return
+        val at = heldActivity[id]?.takeIf { it.isAfter(given) } ?: given
+        if (!at.isAfter(threads[i].updatedAt)) return
+        // Where the new time puts it: one move, not a sort of every chat.
+        val to = (0 until i).firstOrNull { threads[it].updatedAt.isBefore(at) } ?: i
+        // A message added or updated while the chat already sits where the
+        // new time puts it is held back a while: every new `threads` list
+        // recomposes everything that reads it (the whole chat list, under
+        // the open chat too), and an agent at work updates its messages
+        // several times a second.
+        if (coalesce && to == i && java.time.Duration.between(threads[i].updatedAt, at).toMillis() < ACTIVITY_COALESCE_MS) {
+            heldActivity[id] = at
+            return
+        }
+        heldActivity.remove(id)
         val list = threads.toMutableList()
-        list[i] = list[i].copy(updatedAt = at)
-        threads = list.sortedByDescending { it.updatedAt }
+        val t = list.removeAt(i).copy(updatedAt = at)
+        list.add(to, t)
+        threads = list
     }
+
+    /** Activity newer than a row's `updatedAt`, held back by [bumpThreadActivity]. */
+    private val heldActivity = HashMap<String, Instant>()
+
+    /** A chat's latest activity, held-back writes included. */
+    private fun latestActivity(t: ChatThread): Instant = heldActivity[t.id]?.takeIf { it.isAfter(t.updatedAt) } ?: t.updatedAt
 
     /** A tapped notification: show this conversation next. */
     fun open(threadId: String, mac: String? = null, push: Boolean = false) {
@@ -2327,7 +2349,11 @@ class AppModel {
                 val next = e.data["ids"]?.array?.mapNotNull { it.string }?.toSet() ?: emptySet()
                 newReplies.snapshot(generatingIds, next, visibleThread?.threadId)
                 generatingIds = next
-                threads = threads.map { it.copy(isGenerating = it.id in generatingIds) }
+                // Only when a row changed: every new list recomposes all
+                // that reads it (postmortem 371).
+                if (threads.any { it.isGenerating != (it.id in generatingIds) }) {
+                    threads = threads.map { if (it.isGenerating != (it.id in generatingIds)) it.copy(isGenerating = it.id in generatingIds) else it }
+                }
                 val nextSub = e.data["subagents"]?.array?.mapNotNull { it.string }?.toSet() ?: emptySet()
                 subagentSnapshotIds = nextSub
                 for (tid in liveSubagentRuns.keys.toList()) {
@@ -2347,7 +2373,7 @@ class AppModel {
                     if (on && id in failedReplies) failedReplies = failedReplies - id
                     if (!on && id in subagentWorkingIds) scope.launch { settleLiveSubagents(id) }
                     bots.handleThreadGenerating(id, on, e.data)
-                    patchThread(id) { it.copy(isGenerating = on) }
+                    if (threads.any { it.id == id && it.isGenerating != on }) patchThread(id) { it.copy(isGenerating = on) }
                     if (e.data["reason"]?.string != "reset" && (on || was)) {
                         bumpThreadActivity(id, e.timestamp)
                     }
@@ -2358,7 +2384,7 @@ class AppModel {
                     val tid = e.threadId
                     if (tid != null) {
                         val at = Iso.parse(e.data["updatedAt"]?.string) ?: Iso.parse(e.data["timestamp"]?.string) ?: e.timestamp
-                        bumpThreadActivity(tid, at)
+                        bumpThreadActivity(tid, at, coalesce = true)
                     }
                 }
             }

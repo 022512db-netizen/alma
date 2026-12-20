@@ -1821,7 +1821,8 @@ final class ThreadModel {
     }
 
     private func replace(_ m: ChatMessage) {
-        if let i = messages.firstIndex(where: { $0.id == m.id }) {
+        // From the end: the message a reply updates is nearly always the last.
+        if let i = messages.lastIndex(where: { $0.id == m.id }) {
             var mm = m
             if mm.metadata.slotId == nil { mm.metadata.slotId = messages[i].metadata.slotId }
             messages[i] = mm

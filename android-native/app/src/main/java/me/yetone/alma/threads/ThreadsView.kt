@@ -677,19 +677,24 @@ fun ThreadsView(app: AppModel) {
         keyCommand(r.command)
     }
 
-    val actions = RowActions(
-        app = app,
-        // Beside the list a pick opens that page alone, like iOS's sidebar selection.
-        open = { if (wide) path.set(listOf(it.id)) else path.push(it.id) },
-        rename = { rename = RenameDraft.begin(it.id, it.title) },
-        copyReference = ::copyReference,
-        gtdLayout = layout == ThreadsLayout.Gtd,
-        picking = picking,
-        pick = { id ->
-            Haptics.selection()
-            picking = picking?.let { if (id in it) it - id else it + id } ?: setOf(id)
-        },
-    )
+    // Kept across recompositions: a new RowActions each time the list
+    // recomposed (every thread event) recomposed every visible row with it.
+    val gtdLayout = layout == ThreadsLayout.Gtd
+    val actions = remember(app, wide, gtdLayout, picking) {
+        RowActions(
+            app = app,
+            // Beside the list a pick opens that page alone, like iOS's sidebar selection.
+            open = { if (wide) path.set(listOf(it.id)) else path.push(it.id) },
+            rename = { rename = RenameDraft.begin(it.id, it.title) },
+            copyReference = ::copyReference,
+            gtdLayout = gtdLayout,
+            picking = picking,
+            pick = { id ->
+                Haptics.selection()
+                picking = picking?.let { if (id in it) it - id else it + id } ?: setOf(id)
+            },
+        )
+    }
     androidx.activity.compose.BackHandler(enabled = picking != null) { picking = null }
     // Over her conversation the list isn't on screen: a back there flipped
     // the hidden list to Alma's side, so the next look at it lost herdr's
@@ -1344,6 +1349,7 @@ private fun HerdrBlockedDot(app: AppModel, modifier: Modifier = Modifier) {
 }
 
 /** What a row's long-press menu and swipes do. */
+@androidx.compose.runtime.Stable
 internal class RowActions(
     val app: AppModel,
     val open: (ChatThread) -> Unit,

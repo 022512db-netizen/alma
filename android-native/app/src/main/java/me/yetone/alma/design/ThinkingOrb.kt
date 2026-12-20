@@ -41,11 +41,18 @@ fun ThinkingOrb(size: Dp = 16.dp) {
     var now by remember { mutableDoubleStateOf((System.nanoTime() - OrbSolving.start) / 1e9) }
     if (!reduceMotion) {
         LaunchedEffect(Unit) {
-            // At the display's rate: at 30 fps its turns stepped beside text
-            // scrolling at 120. `now` is read only in the canvas's draw, so a
-            // frame is a redraw of a 16dp canvas, never a recomposition.
+            // 60 fps, as on iOS (postmortem 371): 30 stepped beside text
+            // scrolling at 120, and 120 redrew the window twice as often for
+            // a 16dp dot. `now` is read only in the canvas's draw, so a frame
+            // is a redraw, never a recomposition.
+            var last = 0L
             while (true) {
-                withFrameNanos { now = (System.nanoTime() - OrbSolving.start) / 1e9 }
+                withFrameNanos { t ->
+                    if (t - last >= Motion.FRAME_60_NANOS) {
+                        last = t
+                        now = (System.nanoTime() - OrbSolving.start) / 1e9
+                    }
+                }
             }
         }
     }

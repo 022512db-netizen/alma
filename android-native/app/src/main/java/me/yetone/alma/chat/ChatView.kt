@@ -39,6 +39,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -142,7 +143,9 @@ object ChatAnchors {
 
 /** Root-space top edges of the answer markers on this page, by message id. */
 class AnswerAnchors {
-    internal val tops = HashMap<String, Float>()
+    /** Read when landing, not written on each frame a row moves. */
+    internal val coords = HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>()
+    fun top(messageId: String): Float? = coords[messageId]?.takeIf { it.isAttached }?.positionInRoot()?.y
 }
 
 val LocalAnswerAnchors = staticCompositionLocalOf<AnswerAnchors?> { null }
@@ -150,7 +153,7 @@ val LocalAnswerAnchors = staticCompositionLocalOf<AnswerAnchors?> { null }
 /** Marks where a reply's answer begins (see [ChatAnchors.answerAnchor]). */
 fun Modifier.answerAnchor(messageId: String): Modifier = composed {
     val anchors = LocalAnswerAnchors.current
-    if (anchors == null) this else this.onGloballyPositioned { anchors.tops[messageId] = it.positionInRoot().y }
+    if (anchors == null) this else this.onPlaced { anchors.coords[messageId] = it }
 }
 
 /** Mutable scroll bookkeeping that must not invalidate the view. */
@@ -623,7 +626,7 @@ fun ChatView(
         pinToBubble = false
         follow = false
         fun offset(): Int {
-            val anchor = answerAnchors.tops[last.id]
+            val anchor = answerAnchors.top(last.id)
             val rowTop = memo.lastRowTop
             if (anchor != null && rowTop != null) return max(0, (anchor - rowTop).toInt())
             return 0

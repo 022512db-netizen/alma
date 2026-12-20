@@ -234,7 +234,11 @@ fun NavStack(
                             // pushes, pops, or 1:1 swipe-back drags.
                             .graphicsLayer {
                                 val p = progress.value
-                                alpha = if (visible) 1f else 0f
+                                // The page under the top one shows only while
+                                // the top one slides: at rest the opaque top
+                                // covers it, and drawing it anyway (its list,
+                                // its glass's blur) doubled every frame's fill.
+                                alpha = if (i == top || (visible && p < 1f)) 1f else 0f
                                 translationX = when (i) {
                                     top -> if (top == 0) 0f else side * (1f - p) * width
                                     top - 1 -> -side * p * width * 0.3f
