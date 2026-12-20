@@ -124,6 +124,7 @@ fun NavStack(
             target.size > shown.size && target.take(shown.size) == shown -> {
                 shown = target
                 progress.snapTo(0f)
+                awaitComposedOffScreen()
                 progress.animateTo(1f, iosSpring(0.35, 1.0))
             }
             target.size < shown.size && shown.take(target.size) == target && !popping -> {
@@ -143,6 +144,7 @@ fun NavStack(
                 target.dropLast(1) == shown.dropLast(1) && target.last() !in shown -> {
                 shown = shown + target.last()
                 progress.snapTo(0f)
+                awaitComposedOffScreen()
                 progress.animateTo(1f, iosSpring(0.35, 1.0))
                 shown = target
             }
@@ -287,6 +289,23 @@ fun NavStack(
             }
         }
     }
+}
+
+/**
+ * Waits out the frame that composes and first draws a page just pushed
+ * (off screen, at progress 0) before its slide starts. The spring's clock
+ * starts on the frame it is called in: started at once, it shared that
+ * frame with the new page's composition (a chat, its list and composer:
+ * tens of ms), and the next frame drew the slide already a third of the
+ * way in, so every tap that opened a page hitched before it moved
+ * (postmortem/377). UIKit lays a pushed controller out before animating
+ * too.
+ */
+private suspend fun awaitComposedOffScreen() {
+    // The next frame recomposes with the page in it; the one after starts
+    // once that frame is done.
+    withFrameNanos { }
+    withFrameNanos { }
 }
 
 /**
