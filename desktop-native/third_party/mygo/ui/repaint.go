@@ -23,6 +23,7 @@ import "github.com/egoist/mygo/internal/scene"
 type paintPart struct {
 	e          *node
 	after      bool
+	effect     bool // alma patch: e, drawn through its Effect (paintEffect)
 	box        Rect
 	start, end int
 	painter    Painter
@@ -104,15 +105,18 @@ func (rt *engine) repaintParts() bool {
 		p := &rt.painter
 		p.under = append(rt.under[:0], pt.under...)
 		p.holes = append(rt.holes[:0], pt.holes...)
-		fn := pt.e.paintFn
-		if pt.after {
-			fn = pt.e.paintAfterFn
-		}
 		// A part that no longer asks to be painted again stays, as what
 		// it painted last stays in the scene.
 		pt.from = len(s.Ops)
 		p.drawing, p.asked = true, false
-		fn(p, pt.box)
+		switch {
+		case pt.effect:
+			p.paintEffectNow(pt.e)
+		case pt.after:
+			pt.e.paintAfterFn(p, pt.box)
+		default:
+			pt.e.paintFn(p, pt.box)
+		}
 		p.drawing = false
 		pt.to = len(s.Ops)
 		rt.under, rt.holes = p.under[:0], p.holes[:0]

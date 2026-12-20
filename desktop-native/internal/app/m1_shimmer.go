@@ -47,15 +47,7 @@ func ColorEffect(pos vec2, color vec4) vec4 {
 }
 `
 
-var m1Shim = sync.OnceValues(func() (*shader.Shader, *shader.Values) {
-	s := shader.MustCompile(m1ShimmerSrc)
-	return s, s.NewValues()
-})
-
-var m1ShimT = sync.OnceValue(func() shader.Uniform {
-	s, _ := m1Shim()
-	return s.Uniform("T")
-})
+var m1Shim = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(m1ShimmerSrc) })
 
 // m1ShimmerSpans recolors spans for a shimmer label: opaque foreground
 // while the sweep runs (m1ShimmerOn scales it), foreground at 45% while it
@@ -81,15 +73,13 @@ func m1ShimmerRuns(c *ui.Context) bool {
 }
 
 // m1ShimmerOn sweeps the band over e, whose box is the CSS element's
-// padding box, at this frame on the shared phase, and asks for the next.
+// padding box, on the shared phase, the band moving as the frames paint.
 func m1ShimmerOn(c *ui.Context, e ui.Element) ui.Element {
-	t, ok := d1ShimmerPhase(c)
+	fx, ok := d1ShimmerFx(c, m1Shim(), shader.Options{})
 	if !ok {
 		return e
 	}
-	s, v := m1Shim()
-	v.Float(m1ShimT(), t)
-	return e.Effect(s.Effect(shader.Options{Values: v}))
+	return e.Effect(fx)
 }
 
 // m1ShimmerOnText is m1ShimmerOn over the first w points of e, where its
@@ -97,10 +87,9 @@ func m1ShimmerOn(c *ui.Context, e ui.Element) ui.Element {
 // its text, as T3Code's overlay spans only the title, and not the empty
 // row after it, where most of the 2s would pass with nothing lit.
 func m1ShimmerOnText(c *ui.Context, e ui.Element, w float32) ui.Element {
-	t, ok := d1ShimmerPhase(c)
+	fx, ok := d1ShimmerFx(c, m1Shim(), shader.Options{Uniforms: map[string]any{"W": w}})
 	if !ok {
 		return e
 	}
-	s, _ := m1Shim()
-	return e.Effect(s.Effect(shader.Options{Uniforms: map[string]any{"T": t, "W": w}}))
+	return e.Effect(fx)
 }

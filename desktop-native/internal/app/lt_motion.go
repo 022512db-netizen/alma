@@ -82,11 +82,13 @@ func ltShimmering(c *ui.Context, e ui.Element, since time.Time) {
 	if k <= .001 {
 		return
 	}
-	t, ok := d1ShimmerPhase(c) // the window focused and motion not reduced
-	if !ok {
-		t = -1 // the band off the block: the dim alone
+	o := shader.Options{Uniforms: map[string]any{"K": k, "R": float32(ltDimRest)}}
+	if fx, ok := d1ShimmerFx(c, ltShim(), o); ok { // the window focused and motion not reduced
+		e.Effect(fx)
+		return
 	}
-	e.Effect(ltShim().Effect(shader.Options{Uniforms: map[string]any{"T": t, "K": k, "R": float32(ltDimRest)}}))
+	o.Uniforms["T"] = float32(-1) // the band off the block: the dim alone
+	e.Effect(ltShim().Effect(o))
 }
 
 // ltFade fades e in from the newest of arrived (zero: known before the

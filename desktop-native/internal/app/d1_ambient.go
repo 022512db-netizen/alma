@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 )
 
 // Ambient motion (2cdc7e3e, src/lib/ambientMotion.ts + animationClock.ts):
@@ -45,20 +46,61 @@ func d1ClockNextAt(now time.Time, tick time.Duration) time.Duration {
 // d1ShimmerPeriod is shimmerTextSweep's duration.
 const d1ShimmerPeriod = 2 * time.Second
 
-// d1ShimmerPhase is a .shimmer-text-active label's sweep (0–1, linear,
-// continuous) on the shared phase, asking for the next frame of the
-// endless animations (ui's LoopFrame, 30 a second); ok is false where the
+// d1LoopFPS is the endless animations' rate while the window is focused
+// (ui's LoopFrame, 30 a second), on the grid every window's loops share.
+const d1LoopFPS = 30
+
+// d1LoopNext is how long from now until the next frame of the endless
+// animations' grid, as ui's LoopFrame asks for it.
+func d1LoopNext(now time.Time) time.Duration {
+	tick := time.Second / d1LoopFPS
+	return tick - time.Duration(now.UnixNano()%int64(tick))
+}
+
+// d1ShimmerAt is a .shimmer-text-active label's sweep at now (0–1,
+// linear, continuous), on the shared phase.
+func d1ShimmerAt(now time.Time) float32 {
+	n := p3ClockSince(now)
+	return float32(n%int64(d1ShimmerPeriod)) / float32(d1ShimmerPeriod)
+}
+
+// d1ShimmerFx is the shimmer's shader s drawing an element (its Effect),
+// with o's uniforms and the sweep as its uniform T; ok is false where the
 // label is plain: the window in the background or the desktop asking for
-// less motion. Each frame builds the whole window again: one a refresh
-// kept a working herdr agent's window rebuilding 120 times a second on
-// ProMotion for as long as it worked (X: susie3306).
-func d1ShimmerPhase(c *ui.Context) (ph float32, ok bool) {
+// less motion. The sweep moves as the frames paint (d1ShimFx), at the
+// endless animations' rate: only the label paints again, and the view is
+// not built for it. Built for each frame of the sweep, a working herdr
+// agent's window rebuilt ~33 times a second for as long as it worked,
+// every row of a long agents list with it (one a refresh before that:
+// 120 on ProMotion, X: susie3306).
+func d1ShimmerFx(c *ui.Context, s *shader.Shader, o shader.Options) (fx ui.Effect, ok bool) {
 	if !d1Active(c) || c.Preferences().ReduceMotion {
-		return 0, false
+		return nil, false
 	}
-	c.LoopFrame()
-	n := p3ClockSince(c.Now())
-	return float32(n%int64(d1ShimmerPeriod)) / float32(d1ShimmerPeriod), true
+	return d1ShimFx{s: s, o: o}, true
+}
+
+// d1ShimFx is a shimmer's shader effect whose sweep is read as the frame
+// paints: each paint asks for the next frame of the endless animations'
+// grid for it alone (ui.Painter.After), as a Draw callback does.
+type d1ShimFx struct {
+	s *shader.Shader
+	o shader.Options
+}
+
+func (fx d1ShimFx) EffectMargin() ui.Point { return fx.o.MaxSampleOffset }
+
+func (fx d1ShimFx) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
+	now := p.Now()
+	u := make(map[string]any, len(fx.o.Uniforms)+1)
+	for k, v := range fx.o.Uniforms {
+		u[k] = v
+	}
+	u["T"] = d1ShimmerAt(now)
+	o := fx.o
+	o.Uniforms = u
+	fx.s.Effect(o).PaintEffect(p, box, content, inset)
+	p.After(d1LoopNext(now))
 }
 
 // d1PausedLoop is Element.Loop with animation-play-state: paused while the

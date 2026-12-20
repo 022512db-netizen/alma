@@ -65,7 +65,32 @@ func layerSide(n int) int {
 // whether it did: e's subtree rendered into its state's canvas, then the
 // effect over its box, or the canvas blurred. It paints nothing of e
 // outside p's clip.
+//
+// alma patch: an effect that moves with the time asks for its next frame
+// from PaintEffect (Painter.AnimationFrameRate, After), as a shimmer's
+// band sweeping across a label does: e is then a part of the frame (see
+// paintPart), so a frame that only paints again renders e and its effect
+// alone, as it does a Draw callback, rather than the whole window, and
+// the view is not built for it.
 func (p *Painter) paintEffect(e *node) bool {
+	if e.effect == nil || e.effecting || p.drawing || p.s != &p.rt.scene {
+		return p.paintEffectNow(e)
+	}
+	rt := p.rt
+	start, state, uses := len(p.s.Ops), *p, rt.text.TransientUses()
+	p.drawing, p.asked = true, false
+	done := p.paintEffectNow(e)
+	p.drawing = false
+	if p.asked && done {
+		rt.partTransient += rt.text.TransientUses() - uses
+		rt.drawn = append(rt.drawn, paintPart{e: e, effect: true, start: start, end: len(p.s.Ops), painter: state,
+			under: append([]opaqueBox(nil), state.under...), holes: append([]Rect(nil), state.holes...)})
+	}
+	return done
+}
+
+// paintEffectNow is paintEffect, painting e whole into the scene.
+func (p *Painter) paintEffectNow(e *node) bool {
 	if e.effect == nil && e.blur <= 0 && e.cache == nil || e.effecting {
 		if !e.effecting && e.st.effectLayer != nil {
 			e.st.effectLayer = nil

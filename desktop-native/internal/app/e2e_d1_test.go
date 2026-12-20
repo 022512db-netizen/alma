@@ -36,8 +36,19 @@ func d1Count(tt *ui.Tester, n *int, d time.Duration) int {
 	return *n
 }
 
-// TestE2ED1Ambient: busy decorations build every frame while the window is
-// focused, and ask for nothing once it is behind another app.
+// d1Moves reports whether the window's picture changes as the tester's
+// clock moves on 100ms: what moves by painting alone builds no frame.
+func d1Moves(tt *ui.Tester) bool {
+	var a, b bytes.Buffer
+	_ = png.Encode(&a, tt.Image())
+	tt.Advance(100 * time.Millisecond)
+	_ = png.Encode(&b, tt.Image())
+	return !bytes.Equal(a.Bytes(), b.Bytes())
+}
+
+// TestE2ED1Ambient: busy decorations move while the window is focused, the
+// shimmers and the sprite by painting themselves alone, and ask for nothing
+// once it is behind another app.
 func TestE2ED1Ambient(t *testing.T) {
 	a := New()
 	p := theme.Light()
@@ -61,10 +72,14 @@ func TestE2ED1Ambient(t *testing.T) {
 	// The ping's 4 pulses are over by 4s; the shimmer goes on.
 	tt.Advance(4200 * time.Millisecond)
 	// The endless animations' rate (ui's LoopFrame), not one a refresh:
-	// each frame builds the whole window again (X: susie3306).
+	// each frame builds the whole window again (X: susie3306). The working
+	// dots still build; the shimmers and the sprite only paint.
 	tt.SetRefreshRate(120)
-	if n := d1Count(tt, &builds, time.Second); n < 25 || n > 35 {
-		t.Errorf("focused: %d builds in 1s at 120 Hz, want the endless animations' ~30", n)
+	if n := d1Count(tt, &builds, time.Second); n > 35 {
+		t.Errorf("focused: %d builds in 1s at 120 Hz, want at most the endless animations' ~30", n)
+	}
+	if !d1Moves(tt) {
+		t.Error("focused: the decorations stood still")
 	}
 	shot(t, tt, "d1-ambient-focused")
 
@@ -77,10 +92,14 @@ func TestE2ED1Ambient(t *testing.T) {
 	if tt.FramePending() {
 		t.Error("background window still asks for a frame")
 	}
+	if d1Moves(tt) {
+		t.Error("background window: the decorations still paint as they move")
+	}
 
 	tt.SetFocused(true)
-	if n := d1Count(tt, &builds, 500*time.Millisecond); n < 12 {
-		t.Errorf("refocused: %d builds in 0.5s, the shimmer did not come back", n)
+	tt.Advance(50 * time.Millisecond)
+	if !d1Moves(tt) {
+		t.Error("refocused: the shimmer did not come back")
 	}
 }
 
