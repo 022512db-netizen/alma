@@ -36,6 +36,9 @@ func (a *App) handleEvent(ev api.Event) {
 		a.leadRefreshAll()
 		a.leadNudgeAll() // lead.go: links polled slowly while they hold nothing
 	}
+	if ev.Type == "swarm_changed" {
+		a.swarmBell.ring() // hdc_swarm.go: chats with no swarm ask again
+	}
 	a.cronOnEvent(ev) // ux25_cron.go: cron_state_changed
 	if sbWorkspaceEvent(ev.Type) {
 		a.sbFetchWorkspaces() // a project made, changed or removed elsewhere (alma project create)

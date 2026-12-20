@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -162,6 +163,10 @@ type hdcSwarmSt struct {
 
 // hdcSwarmEffect follows the chat's swarm: every two seconds while there
 // is one, every five while there is none (a /swarm may start one any time).
+// On this computer a swarm's every write is broadcast (swarm_changed), so
+// with none the chat asks again on that, and only once a minute besides,
+// in case the socket missed one; a remote computer's broadcasts don't
+// come here, so its chats keep asking every five seconds.
 func (a *App) hdcSwarmEffect(ps *hdcPaneSt) {
 	sel := ps.sel
 	dep := ""
@@ -182,6 +187,7 @@ func (a *App) hdcSwarmEffect(ps *hdcPaneSt) {
 		}
 		etag := ""
 		for ctx.Err() == nil {
+			bell := a.swarmBell.wait() // before the read: a write during it rings again
 			path := "/api/herdr/swarm?pane=" + url.QueryEscape(dep)
 			if etag != "" {
 				path += "&etag=" + url.QueryEscape(etag)
@@ -201,6 +207,9 @@ func (a *App) hdcSwarmEffect(ps *hdcPaneSt) {
 			case snap.Unchanged:
 			case snap.Swarm == nil:
 				etag, wait = "", 5*time.Second
+				if !sel.Remote {
+					wait = hdcSwarmQuietPoll
+				}
 				a.update(func() {
 					if ps.swarm.pane == dep {
 						ps.swarm.snap = nil
@@ -219,10 +228,40 @@ func (a *App) hdcSwarmEffect(ps *hdcPaneSt) {
 				return
 			case <-kick:
 				etag = ""
+			case <-bell:
 			case <-time.After(wait):
 			}
 		}
 	})
+}
+
+// hdcSwarmQuietPoll is how often a chat on this computer with no swarm
+// asks whether one started, when no swarm_changed came.
+var hdcSwarmQuietPoll = time.Minute
+
+// hdcBell wakes every waiter at once: wait gives the channel closed by
+// the next ring.
+type hdcBell struct {
+	mu sync.Mutex
+	ch chan struct{}
+}
+
+func (b *hdcBell) wait() <-chan struct{} {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ch == nil {
+		b.ch = make(chan struct{})
+	}
+	return b.ch
+}
+
+func (b *hdcBell) ring() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ch != nil {
+		close(b.ch)
+		b.ch = nil
+	}
 }
 
 func hdcSwarmApply(st *hdcSwarmSt, snap *hdcSwarmSnap) {
