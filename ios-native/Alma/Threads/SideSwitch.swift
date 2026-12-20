@@ -87,9 +87,12 @@ struct SidebarSettingsButton: View {
 /// crashed while the Duo's list slid between the chats and herdr.
 private let sideSwitchThumb = Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray2 : .white })
 
-/// Alma | herdr | Remote Desktop, each with its icon as on the desktop's
-/// switch (hds_toggle.go: the app icon, herdr's ram, a monitor; Discord:
-/// Alex). The side shown stays picked; picking another hands it to
+/// Alma | herdr | Remote Desktop, drawn as the system's segmented control: a
+/// plain track and words only. The desktop's switch carries icons
+/// (hds_toggle.go), but on a phone icons in each segment and a glass ring
+/// around the track read as a desktop toolbar (Discord: yetone, "看起来很不
+/// 像是一个手机端该有的东西"); the icons come back only where no name
+/// fits. The side shown stays picked; picking another hands it to
 /// `pick`, which goes there. Supports both tap and 1:1 finger-tracking drag
 /// across segments, with an optional live Alma↔herdr progress callback.
 struct SideSwitch: View {
@@ -100,11 +103,6 @@ struct SideSwitch: View {
     var alma = true
     /// Live drag progress between Alma (0) and herdr (1) while dragging; nil when idle.
     var onDragProgress: ((CGFloat?) -> Void)? = nil
-    /// The track is a glass capsule of its own (beside a page, where the
-    /// band is see-through), not a grey fill: a fill inside a glass ring
-    /// read as two capsules, one in the other (Discord: yetone, an open
-    /// Duo's herdr list, "丑得要死").
-    var glass = false
     let pick: (SidebarSide) -> Void
 
     @State private var dragThumbX: CGFloat? = nil
@@ -117,9 +115,8 @@ struct SideSwitch: View {
     /// Duo's narrow list, "也太丑了").
     enum Labels: String { case full, short, icons }
 
-    /// Space a segment needs around its words: the icon, the gap after it,
-    /// and a margin each side.
-    static let segmentChrome: CGFloat = 16 + 5 + 2 * 8
+    /// Space a segment needs around its words: a margin each side.
+    static let segmentChrome: CGFloat = 2 * 8
 
     /// The longest kind of name that fits every segment whole at `width`,
     /// measured in `font` (the picked segment's weight, the wider one).
@@ -161,10 +158,8 @@ struct SideSwitch: View {
             let labels = Self.labels(segmentWidth: segW, full: items.map(title), short: items.map(shortTitle), font: labelFont)
 
             ZStack(alignment: .leading) {
-                if !glass {
-                    Capsule()
-                        .fill(Color(.tertiarySystemFill))
-                }
+                Capsule()
+                    .fill(Color(.tertiarySystemFill))
 
                 // Sliding raised pill thumb: tracks the finger 1:1 during drag,
                 // springs smoothly on tap or release.
@@ -217,7 +212,6 @@ struct SideSwitch: View {
             )
         }
         .frame(height: 32)
-        .floatingChrome(Capsule(), when: glass)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sidebarSideSwitch")
     }
@@ -228,16 +222,17 @@ struct SideSwitch: View {
             Haptics.selection()
             pick(s)
         } label: {
-            HStack(spacing: 5) {
-                icon(s)
+            Group {
                 switch labels {
                 case .full: Text(title(s)).lineLimit(1)
                 case .short: Text(shortTitle(s)).lineLimit(1)
-                case .icons: EmptyView()
+                case .icons: icon(s)
                 }
             }
+            // As the system's segments: every name in the label colour,
+            // the picked one heavier.
             .font(.footnote.weight(highlighted ? .semibold : .medium))
-            .foregroundStyle(highlighted ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .foregroundStyle(.primary)
             .frame(maxWidth: .infinity)
             .frame(height: 28)
             .contentShape(Capsule())

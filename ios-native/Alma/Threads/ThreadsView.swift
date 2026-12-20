@@ -430,9 +430,9 @@ struct ThreadsView: View {
     private var splitSideSwitchShown: Bool { !sidebarLike && herdrShown }
 
     private func splitSideSwitch(_ side: SidebarSide) -> some View {
-        // The band beside a page is see-through: the switch's track is
-        // glass of its own, one capsule, the thumb straight inside it.
-        SideSwitch(side: side, herdr: herdrShown, alma: !herdrOnly, glass: true) { pickSide($0) }
+        // The system's segmented look, as over a phone's list: no glass
+        // ring around it, the scroll edge under the band blurs what passes.
+        SideSwitch(side: side, herdr: herdrShown, alma: !herdrOnly) { pickSide($0) }
             .padding(.leading, Theme.Spacing.gutter)
             // Its right end lines up with the search field and the cards
             // under it. Beside a Duo's rail herdr's column already stops a

@@ -23,7 +23,7 @@ final class SideSwitchLabelsTests: XCTestCase {
     }
 
     func testNarrowListFallsBack() {
-        XCTAssertEqual(SideSwitch.labels(segmentWidth: 78, full: zh.full, short: zh.short, font: font), .short)
+        XCTAssertEqual(SideSwitch.labels(segmentWidth: 60, full: zh.full, short: zh.short, font: font), .short)
         XCTAssertEqual(SideSwitch.labels(segmentWidth: 40, full: zh.full, short: zh.short, font: font), .icons)
     }
 
