@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -147,10 +148,16 @@ type floorState struct {
 	maxTurns            int
 	teamContext         string
 	// Room group-chat state.
-	turnMark   string            // newest room message when the current turn started
-	holds      map[string]int    // replies held for newer messages, per bot
-	seen       map[string]string // newest room message each bot has looked at
-	rewake     map[string]string // held bots that re-read without triage, with why
+	turnMark string            // newest room message when the current turn started
+	holds    map[string]int    // replies held for newer messages, per bot
+	seen     map[string]string // newest room message each bot has looked at
+	rewake   map[string]string // held bots that re-read without triage, with why
+	// A relay stalled when the bot whose step was next misjudged it done
+	// while a teammate's check named it (yetone, room "All", 0.4.2893: 别 …
+	// 笑, then silence). Per bot, the room state (newest message id) at
+	// which its own check let it sleep, and at which a teammate named it.
+	declined   map[string]string
+	nominated  map[string]string // botID → mark + "\x00" + who named it
 	preempting bool              // a human message stopped the speaking bot
 }
 
@@ -833,6 +840,8 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 	fl.consecutivePasses = 0
 	fl.holds = nil
 	fl.rewake = nil
+	fl.declined = nil
+	fl.nominated = nil
 	stopping := host != nil && host.IsGenerating(threadID)
 	if stopping {
 		fl.preempting = true
@@ -1252,6 +1261,69 @@ func (o *Orchestrator) onTeamTurnCompleted(ctx context.Context, host RoomHost, f
 	}
 }
 
+// roomNominate settles a sleeping verdict against whose step the checks
+// say is next, at the same room state (mark). A bot named as next — by its
+// own check or by a teammate's, before or after its own — is woken, with the
+// usual hold cap so it cannot loop; otherwise its sleep is recorded so a
+// later teammate naming it wakes it. Returns the bot's final wake and note.
+func (o *Orchestrator) roomNominate(fl *floorState, room *BotRoomSummary, bot *BotProfile, mark, next, note string) (bool, string) {
+	nb := roomMemberBySlug(room, next)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if fl.declined == nil {
+		fl.declined = map[string]string{}
+	}
+	if fl.nominated == nil {
+		fl.nominated = map[string]string{}
+	}
+	if fl.holds == nil {
+		fl.holds = map[string]int{}
+	}
+	if nb == bot.ID {
+		// Its own check says the next step is its own: that is work.
+		return true, note
+	}
+	if v, ok := fl.nominated[bot.ID]; ok && strings.HasPrefix(v, mark+"\x00") && fl.holds[bot.ID] < roomMaxHolds {
+		delete(fl.nominated, bot.ID)
+		fl.holds[bot.ID]++
+		by := strings.TrimPrefix(v, mark+"\x00")
+		log.Printf("[Room] %s in %s: woken, %s's check names it next", bot.Slug, room.ThreadID, by)
+		return true, fmt.Sprintf(rewakeNominated, by)
+	}
+	fl.declined[bot.ID] = mark
+	if nb == "" {
+		return false, ""
+	}
+	if fl.declined[nb] == mark && fl.holds[nb] < roomMaxHolds && !slices.Contains(fl.queue, nb) {
+		// The named bot already let itself sleep at this state: wake it now.
+		fl.holds[nb]++
+		fl.queue = append(fl.queue, nb)
+		if fl.rewake == nil {
+			fl.rewake = map[string]string{}
+		}
+		fl.rewake[nb] = fmt.Sprintf(rewakeNominated, bot.Name)
+		delete(fl.declined, nb)
+		log.Printf("[Room] %s in %s: woken again, %s's check names it next", next, room.ThreadID, bot.Slug)
+	} else {
+		fl.nominated[nb] = mark + "\x00" + bot.Name
+	}
+	return false, ""
+}
+
+// roomMemberBySlug is the id of the enabled member "@slug" (or "slug") names.
+func roomMemberBySlug(room *BotRoomSummary, slug string) string {
+	slug = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(slug), "@"))
+	if room == nil || slug == "" {
+		return ""
+	}
+	for _, m := range room.Members {
+		if m.Enabled && strings.ToLower(m.Slug) == slug {
+			return m.BotID
+		}
+	}
+	return ""
+}
+
 func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 	host := o.getHost()
 	if host == nil {
@@ -1345,7 +1417,10 @@ func (o *Orchestrator) pump(ctx context.Context, threadID string) {
 			if again != "" {
 				note = again
 			} else {
-				wake, n := o.roomGate(ctx, host, room, bot, roomLog, seenMark, o.botTurnModel(ctx, host, bot, threadID))
+				wake, n, next := o.roomGateNext(ctx, host, room, bot, roomLog, seenMark, o.botTurnModel(ctx, host, bot, threadID))
+				if !wake && mark != "" {
+					wake, n = o.roomNominate(fl, room, bot, mark, next, n)
+				}
 				if !wake {
 					continue
 				}

@@ -58,11 +58,13 @@ describe('alma room history', () => {
     afterAll(() => server.close());
 
     const alma = async (...args: string[]) =>
-        (await run('node', [almaBin, ...args], { env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: room, ALMA_ROOM_ID: '' } })).stdout;
+        (await run('node', [almaBin, ...args], { env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: room, ALMA_ROOM_ID: '', TZ: 'Asia/Shanghai' } })).stdout;
 
     it('shows the newest messages under their authors, with the way back', async () => {
         const out = await alma('room', 'history', room, '--limit', '3');
-        expect(out).toContain('messages 132–134 of 134, oldest first');
+        expect(out).toContain('messages 132–134 of 134, oldest first. Times are local (Asia/Shanghai, UTC+08:00).');
+        expect(out).toContain('2026-12-13 10:00 ');
+        expect(out).toContain('2 replies the room hid (passes, repeats) left out; --hidden lists them.');
         expect(out).toContain('Designer (@designer): line 133');
         expect(out).toContain(`[${room}--m134] `);
         expect(out).toMatch(/System: Designer joined/);
@@ -76,6 +78,13 @@ describe('alma room history', () => {
         expect(out).toMatch(/Owner: 预算定 3000 美元\n.*Designer \(@designer\): 收到，按 3000 做\n.*Owner: line 4\n\(start of the room\)/);
         expect(out).not.toContain('no output');
         expect(out.match(/按 3000 做/g)).toHaveLength(1);
+    });
+
+    it('lists the replies the room hid only when asked, marked', async () => {
+        const out = await alma('room', 'history', '--limit', '4', '--before', 'm4', '--hidden');
+        expect(out).toContain('Product Manager (@product-manager) [hidden by the room: passed]: (no output)');
+        expect(out).toContain('Designer (@designer) [hidden by the room: repeat]: 收到，按 3000 做');
+        expect(out).not.toContain('left out');
     });
 
     it('searches the whole room', async () => {

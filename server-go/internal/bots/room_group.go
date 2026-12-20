@@ -49,6 +49,9 @@ const (
 	// Why a bot is woken again without triage.
 	rewakeOvertaken = `Newer messages arrived while you were writing, so your draft was not posted. Read them, then say only what is still missing, or "(no output)".`
 	rewakeRepeated  = `Your last reply repeated what was already posted, so it was hidden. Read the newest messages again: in a task done in turns, post only the next step nobody has posted yet; otherwise reply "(no output)".`
+	// rewakeNominated wakes a bot that a teammate's check named as the one
+	// whose step is next, after its own check let it sleep (%s: who named it).
+	rewakeNominated = `%s's check of the room says the next step of the owner's task is yours. Read the posts since the owner's newest message and post that step if it is still missing; otherwise reply "(no output)".`
 )
 
 var (
@@ -82,6 +85,8 @@ func GroupRoomTitle(names []string) string {
 
 // roomTriage is the small model's verdict on one woken bot.
 type roomTriage struct {
+	Remaining  string `json:"remaining"`
+	Next       string `json:"next"`
 	Actionable bool   `json:"actionable"`
 	Reason     string `json:"reason"`
 	PromptNote string `json:"promptNote"`
@@ -191,15 +196,23 @@ One principle: wake only when this teammate has something real to do now — it 
 
 Do not wake for acknowledgements, thanks, agreement, sign-offs, status chatter, teammates talking to each other with no open work left, or anything another teammate is already doing or has already answered. When the owner (the human) addressed a different teammate by name, do not wake. When unsure and there is open work, wake.
 
-When the owner gave the group a task to do in turns (one by one, in order, each takes a step, a relay, a count), the next step that nobody has posted yet is open work: wake, and say in promptNote which step is next. When every step is posted, do not wake.
+When the owner gave the group a task to do in turns (one by one, in order, each takes a step, a relay, a count), the next step that nobody has posted yet is open work: wake, and say in promptNote which step is next. When every step is posted, do not wake. Decide that from the numbered posts since the owner's newest message: go through the owner's task item by item, and write in "remaining" every item not posted yet, before you decide. The task is done only when nothing remains. Steps posted before the owner's newest message belong to an earlier round.
 
-Output ONLY JSON: {"actionable": true|false, "reason": "<short>", "promptNote": "<one line telling the teammate what to focus on, or empty>"}`
+Output ONLY JSON: {"remaining": "<the task's items not posted yet, in order, or empty>", "next": "<@slug of the teammate whose step is next when the task goes in turns, or empty>", "actionable": true|false, "reason": "<short>", "promptNote": "<one line telling the teammate what to focus on, or empty>"}`
 
 // roomGate decides whether a woken bot should take a turn, and returns a note
 // for its prompt. Cheap checks first; the small model only for bot-only news.
 // turnModel is the model the bot's turn would run on: triage asks it when no
 // tool model gives a verdict.
 func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoomSummary, bot *BotProfile, log []RoomLine, seenMark, turnModel string) (bool, string) {
+	wake, note, _ := o.roomGateNext(ctx, host, room, bot, log, seenMark, turnModel)
+	return wake, note
+}
+
+// roomGateNext is roomGate that also returns whose step the small model
+// says is next ("@slug" or ""), so a teammate it names can be woken when its
+// own check let it sleep.
+func (o *Orchestrator) roomGateNext(ctx context.Context, host RoomHost, room *BotRoomSummary, bot *BotProfile, log []RoomLine, seenMark, turnModel string) (bool, string, string) {
 	unread := roomUnread(log, bot.ID, seenMark)
 	news := false
 	human := false
@@ -212,14 +225,14 @@ func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoo
 		}
 	}
 	if !news {
-		return false, ""
+		return false, "", ""
 	}
 	if human {
-		return true, ""
+		return true, "", ""
 	}
 	sinceHuman, distinct := roomLoopState(log)
 	if sinceHuman >= roomHardLoopCap {
-		return false, ""
+		return false, "", ""
 	}
 	// Past one lap the room goes quiet, unless a goal is in flight or the
 	// owner set a task in turns that still has steps left (the small model
@@ -228,7 +241,7 @@ func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoo
 	if !lapped {
 		for _, l := range unread {
 			if l.Kind == "bot" && len(ExtractMentionedBots(l.Text, []BotProfile{*bot}, l.BotID, 1, false)) > 0 {
-				return true, fmt.Sprintf("%s addressed you by name.", roomLineLabel(l))
+				return true, fmt.Sprintf("%s addressed you by name.", roomLineLabel(l)), ""
 			}
 		}
 	}
@@ -250,6 +263,9 @@ func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoo
 	prompt := fmt.Sprintf("Teammate to triage: %s (@%s) — %s\n\nGroup %q members:\n%s\n\nEarlier conversation:\n%s\n\nNew since this teammate last spoke:\n%s",
 		bot.Name, bot.Slug, bot.Description, room.Title, strings.Join(roster, "\n"),
 		orNone(roomLinesText(earlier, 400)), roomLinesText(unread, 800))
+	if since := roomSinceOwner(log, ""); since != "" {
+		prompt += "\n\n" + since
+	}
 	if lapped {
 		prompt += "\n\nThe teammates have already gone round once since the owner last spoke. Wake only if the owner set a task in turns and a step of it is still not posted; otherwise do not wake."
 	}
@@ -270,13 +286,10 @@ func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoo
 	if t == nil {
 		// Fail closed: a bot-only wake with no verdict stays quiet.
 		stdlog.Printf("[Room] triage %s in %s: no verdict (%s) — stays quiet", bot.Slug, room.ThreadID, via)
-		return false, ""
+		return false, "", ""
 	}
-	stdlog.Printf("[Room] triage %s in %s: wake=%v (%s) %s", bot.Slug, room.ThreadID, t.Actionable, via, t.Reason)
-	if !t.Actionable {
-		return false, ""
-	}
-	return true, t.PromptNote
+	stdlog.Printf("[Room] triage %s in %s: wake=%v next=%q (%s) %s", bot.Slug, room.ThreadID, t.Actionable, t.Next, via, t.Reason)
+	return t.Actionable, t.PromptNote, strings.TrimSpace(t.Next)
 }
 
 func orNone(s string) string {

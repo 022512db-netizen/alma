@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -723,5 +724,90 @@ func TestRoomContextPointsToTheWholeHistoryForWhenItIsNeeded(t *testing.T) {
 		if !strings.Contains(eph, want) {
 			t.Fatalf("room context lacks %q:\n%s", want, eph)
 		}
+	}
+}
+
+// yetone, room "All" on 0.4.2893: after 笑 the check for Designer, whose
+// step 了 was, judged the relay done, while Product Manager's check said the
+// next step was Designer's; nobody spoke again. A bot a teammate's check
+// names as next is woken even when its own check let it sleep.
+func TestRoomWakesTheBotATeammatesCheckNamesNext(t *testing.T) {
+	g := newGroupFixture(t)
+	var triaged []string
+	g.host.mu.Lock()
+	g.host.smallFn = func(prompt, _ string) string {
+		switch {
+		case strings.Contains(prompt, "Teammate to triage: "+g.des.Name):
+			triaged = append(triaged, "des")
+			return `{"remaining": "", "next": "", "actionable": false, "reason": "all posted"}`
+		case strings.Contains(prompt, "Teammate to triage: Alma"):
+			triaged = append(triaged, "alma")
+			if !strings.Contains(prompt, "3. "+g.dev.Slug+" (@"+g.dev.Slug+"): 你") {
+				t.Errorf("triage does not count the posts since the owner's message:\n%s", prompt)
+			}
+			return `{"remaining": "爻", "next": "@` + g.des.Slug + `", "actionable": false, "reason": "爻 is the designer's"}`
+		}
+		return `{"actionable": false, "reason": "?"}`
+	}
+	g.host.mu.Unlock()
+	task := "挨个说出「别逗你爻」每一个字，一人一个字"
+	g.host.human(task)
+	if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, task); err != nil {
+		t.Fatal(err)
+	}
+	g.waitTurns(t, 1)
+	g.host.say("a1", DefaultBotID, "alma", "别")
+	g.complete("a1")
+	turns := g.waitTurns(t, 2)
+	g.host.say("s2", turns[1], map[string]string{g.des.ID: g.des.Slug, g.dev.ID: g.dev.Slug}[turns[1]], "逗")
+	g.complete("s2")
+	turns = g.waitTurns(t, 3)
+	g.host.say("s3", turns[2], map[string]string{g.des.ID: g.des.Slug, g.dev.ID: g.dev.Slug}[turns[2]], "你")
+	g.complete("s3")
+	if turns[1] != g.des.ID || turns[2] != g.dev.ID {
+		t.Fatalf("turns = %v, want alma, designer, developer", turns)
+	}
+
+	turns = g.waitTurns(t, 4)
+	if turns[3] != g.des.ID {
+		t.Fatalf("turns = %v, want the designer woken for 爻", turns)
+	}
+	g.host.mu.Lock()
+	eph := g.host.startedTurns[3].EphemeralContext
+	got := strings.Join(triaged, ",")
+	g.host.mu.Unlock()
+	if !strings.Contains(eph, "Alma's check of the room says the next step of the owner's task is yours") {
+		t.Fatalf("designer's wake does not say why:\n%s", eph)
+	}
+	if !strings.Contains(got, "des") || !strings.Contains(got, "alma") {
+		t.Fatalf("triaged %s, want both checks", got)
+	}
+}
+
+func TestRoomNominationIsCappedAndNeedsTheSameRoomState(t *testing.T) {
+	g := newGroupFixture(t)
+	fl := &floorState{}
+	des := &BotProfile{ID: g.des.ID, Name: g.des.Name, Slug: g.des.Slug}
+	alma := &BotProfile{ID: DefaultBotID, Name: "Alma", Slug: "alma"}
+	// Named at an older state: its sleep now stands.
+	g.orch.roomNominate(fl, g.room, alma, "m1", "@"+g.des.Slug, "")
+	if wake, _ := g.orch.roomNominate(fl, g.room, des, "m2", "", ""); wake {
+		t.Fatal("a nomination from an older room state woke the bot")
+	}
+	// Its own check naming itself is work.
+	if wake, _ := g.orch.roomNominate(fl, g.room, des, "m2", g.des.Slug, "do 爻"); !wake {
+		t.Fatal("a check that names its own bot next let it sleep")
+	}
+	// Woken at most roomMaxHolds times by nominations.
+	woke := 0
+	for i := 0; i < roomMaxHolds+2; i++ {
+		mark := "n" + strconv.Itoa(i)
+		g.orch.roomNominate(fl, g.room, alma, mark, "@"+g.des.Slug, "")
+		if wake, _ := g.orch.roomNominate(fl, g.room, des, mark, "", ""); wake {
+			woke++
+		}
+	}
+	if woke != roomMaxHolds {
+		t.Fatalf("woke %d times, want %d", woke, roomMaxHolds)
 	}
 }

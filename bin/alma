@@ -1266,7 +1266,7 @@ Usage:
   alma room pause [roomId] [reason]    Pause autonomous bot turns
   alma room resume [roomId] [--next slug]
   alma room post [roomId] "<text>"     Post an update or @mention question into a room
-  alma room history [roomId] [--limit N] [--before <msgId>] [--grep "<words>"] [--full]
+  alma room history [roomId] [--limit N] [--before <msgId>] [--grep "<words>"] [--full] [--hidden]
                                        Read the room's older chat, each message under its author
                                        ([roomId] may also be --room <id>; left out, the room this runs in)
   alma room goal set [roomId] --title t --objective o [--criteria a,b] [--require-approval]
@@ -10000,10 +10000,11 @@ Without --squad: the squad for this folder, or the only one.`;
             const before = flag('--before');
             const grep = flag('--grep');
             const full = hasFlag('--full');
+            const showHidden = hasFlag('--hidden');
             const roomId = await takeRoom();
             const limit = limitRaw === undefined ? 30 : Number(limitRaw);
             if (!roomId || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
-                console.error('Usage: alma room history [roomId] [--limit N (1–200, default 30)] [--before <messageId>] [--grep "<words>"] [--full]');
+                console.error('Usage: alma room history [roomId] [--limit N (1–200, default 30)] [--before <messageId>] [--grep "<words>"] [--full] [--hidden]');
                 process.exit(1);
             }
             const rows = [];
@@ -10023,6 +10024,7 @@ Without --squad: the squad for this folder, or the only one.`;
                     .trim();
             const quiet = t => /^\(?\s*no output\s*\)?\.?$/i.test(t);
             const lines = [];
+            let hiddenCount = 0;
             for (const m of rows) {
                 let msg = m.message;
                 let md = m.metadata;
@@ -10032,14 +10034,20 @@ Without --squad: the squad for this folder, or the only one.`;
                 } catch {}
                 md = md || {};
                 const text = textOf(msg);
-                // Replies the room hid (passes, repeats) are not in the chat.
-                if (!text || quiet(text) || md.personalDuplicateOf) continue;
+                if (!text) continue;
+                // Replies the room hid (passes, repeats) are not in the chat;
+                // --hidden lists them, marked, for "who said that twice".
+                const hidden = quiet(text) ? 'passed' : md.personalDuplicateOf ? 'repeat' : '';
+                if (hidden && !showHidden) {
+                    hiddenCount++;
+                    continue;
+                }
                 let who = 'Owner';
                 if (msg?.role === 'assistant') {
                     const ba = md.botAuthor;
                     who = md.source === 'room-system' ? 'System' : ba?.slug ? `${ba.name || ba.slug} (@${ba.slug})` : 'Alma (@alma)';
                 }
-                lines.push({ id: m.id, mid: msg?.id, at: m.createdAt || m.timestamp, who, text });
+                lines.push({ id: m.id, mid: msg?.id, at: m.createdAt || m.timestamp, who: hidden ? `${who} [hidden by the room: ${hidden}]` : who, text });
             }
             let picked;
             let scope;
@@ -10065,7 +10073,9 @@ Without --squad: the squad for this folder, or the only one.`;
                 const d = new Date(at);
                 return Number.isNaN(d.getTime()) ? '' : `${d.toLocaleString('sv-SE', { hour12: false }).slice(0, 16)} `;
             };
-            console.log(`Room ${roomId}: ${scope}.`);
+            const off = -new Date().getTimezoneOffset();
+            const zone = `${Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'}, UTC${off < 0 ? '-' : '+'}${String(Math.floor(Math.abs(off) / 60)).padStart(2, '0')}:${String(Math.abs(off) % 60).padStart(2, '0')}`;
+            console.log(`Room ${roomId}: ${scope}. Times are local (${zone}).`);
             for (const l of picked) {
                 const t = full || l.text.length <= 400 ? l.text : `${l.text.slice(0, 400)}… [${l.text.length - 400} more characters; --full shows all]`;
                 console.log(`[${l.id}] ${when(l.at)}${l.who}: ${t}`);
@@ -10074,6 +10084,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 if (start > 0) console.log(`Earlier: alma room history ${roomId} --limit ${limit} --before ${picked[0].id}`);
                 else console.log('(start of the room)');
             }
+            if (hiddenCount) console.log(`${hiddenCount} repl${hiddenCount === 1 ? 'y' : 'ies'} the room hid (passes, repeats) left out; --hidden lists them.`);
             return;
         }
         if (sub === 'post') {
