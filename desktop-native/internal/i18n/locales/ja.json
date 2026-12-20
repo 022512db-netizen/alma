@@ -6693,6 +6693,8 @@
             "thisMac": "この Mac",
             "thisComputer": "このコンピュータ",
             "computers": "コンピュータ",
+            "allComputers": "すべてのコンピュータ",
+            "moreChats": "他 {{count}} 件",
             "add": "コンピュータを追加…",
             "manage": "コンピュータを管理…",
             "reconnect": "再接続",

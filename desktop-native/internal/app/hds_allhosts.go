@@ -1,0 +1,202 @@
+package app
+
+import (
+	"sort"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// All computers (Discord: oreoft): with more than one computer, the
+// sidebar can list every computer's chats at once, a section each, as the
+// phone's Agents tab does. A row opens its pane on its own computer; the
+// route then selects that computer for the main area.
+
+const (
+	hdsAllHostsPref = "alma.herdr.allHosts"
+	// A computer's settled chats beyond this fold into "N more", which
+	// shows that computer alone.
+	hdsAllHostsCap = 8
+)
+
+// hdsAllHostsOn reports whether the sidebar lists every computer.
+func (a *App) hdsAllHostsOn(sel hdsSel) bool {
+	s := &a.hds
+	if !s.allHostsRead {
+		s.allHostsRead = true
+		var v string
+		artPrefGet(hdsAllHostsPref, &v)
+		s.allHosts = v == "1"
+	}
+	return s.allHosts && len(sel.Hosts.Hosts) > 1
+}
+
+func (a *App) hdsSetAllHosts(on bool) {
+	a.hds.allHosts, a.hds.allHostsRead = on, true
+	hdsPrefFlag(hdsAllHostsPref, on)
+}
+
+// hdsShowHost leaves All computers for one computer.
+func (a *App) hdsShowHost(id string) {
+	a.hdsSetAllHosts(false)
+	a.hds.reg.Select(id)
+	a.rcFollow(id)
+	a.navigate("/agents")
+}
+
+func (a *App) hdsAllList(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	a.hdsPrefs()
+	now := c.Now().UnixMilli()
+	hosts := sel.Hosts.Hosts
+	for i := range hosts {
+		h := hosts[i]
+		st, act := a.hdsWatch(h.ID)
+		hs := hdsSel{Reg: sel.Reg, Hosts: sel.Hosts, Host: &h, Store: st, Activity: act, State: st.State()}
+		ui.Column(c.Key("all:"+h.ID)).Shrink(0).FillWidth().Padding(w3Num(10, 7), 0, 0, 0).Children(func() {
+			a.hdsAllHost(c, p, hs, now)
+		})
+	}
+}
+
+// hdsAllHostRank orders a computer's chats: waiting on you, then working,
+// then the rest, newest first.
+func hdsAllHostRank(u hdsUnit) (rank int, last int64) {
+	rank = 2
+	for _, cv := range append([]herdr.Conversation{u.Lead}, u.Kids...) {
+		if cv.Time > last {
+			last = cv.Time
+		}
+		if cv.Pane.Agent == "" {
+			continue
+		}
+		switch cv.Pane.AgentStatus {
+		case herdr.StatusBlocked:
+			rank = 0
+		case herdr.StatusWorking:
+			if rank > 1 {
+				rank = 1
+			}
+		}
+	}
+	return rank, last
+}
+
+func (a *App) hdsAllHost(c *ui.Context, p *theme.Palette, hs hdsSel, now int64) {
+	s := &a.hds
+	st := hs.State
+	name := hdsHostName(hs.Host)
+	ui.Row(c.Key("head")).FillWidth().Gap(6).Padding(w3Num(4, 3), 8).AlignItems(ui.Center).Children(func() {
+		hdsGroupLabel(c, p, name, p.MutedForeground)
+		ui.Box(c).Grow(1)
+		if look := hdsLookOf(hs.Host); look != nil && look.text != "" {
+			ui.Text(c, look.text).FontSize(hdsSubFs()).TextColor(p.MutedForeground.Alpha(0.8)).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+		}
+	})
+	note := func(text string) {
+		ui.Text(c.Key("note"), text).FillWidth().Padding(2, 8, 4, 8).FontSize(hdsSubFs()).LineHeight(1.5).
+			TextColor(p.MutedForeground).MaxLines(2).Ellipsis("…")
+	}
+	switch {
+	case hs.Store == nil || st.Available == herdr.AvailUnknown:
+		if h := hs.Host; h != nil && h.Status != nil && (h.Status.State == herdr.TunnelError || h.Status.State == herdr.TunnelClosed) {
+			note(i18n.T("herdr.empty.unreachable", "Can't reach {{name}}", "name", name))
+		} else {
+			note(i18n.T("herdr.empty.connecting", "Connecting…"))
+		}
+		return
+	case st.Available == herdr.AvailNo:
+		note(i18n.T("herdr.empty.tooOld", "Update Alma on that computer to use its agents here."))
+		return
+	case !st.HerdrOnline:
+		note(i18n.T("herdr.empty.offline", "herdr isn't running"))
+		return
+	case len(st.Snapshot.Workspaces) == 0 && !st.Live:
+		note(i18n.T("herdr.empty.connecting", "Connecting…"))
+		return
+	}
+
+	act := hs.Activity.State()
+	list := a.hdsConversations(hs, &act, "")
+	_, list = hdsSplitSnoozed(list, now)
+	activeTab := ""
+	if pane := st.Snapshot.FindPane(hdsActivePane(hs, a.cvRoute())); pane != nil {
+		activeTab = herdr.ConversationRowID(st.Snapshot, pane.ID)
+	}
+	if s.unreadOnly {
+		var keep []herdr.Conversation
+		for _, cv := range list {
+			if cv.Unread || cv.RowID() == activeTab {
+				keep = append(keep, cv)
+			}
+		}
+		list = keep
+	}
+	if len(list) == 0 {
+		if s.unreadOnly {
+			note(i18n.T("herdr.sidebar.allRead", "All caught up"))
+		} else {
+			note(i18n.T("herdr.empty.noAgents", "No agents yet"))
+		}
+		return
+	}
+
+	type ranked struct {
+		u    hdsUnit
+		rank int
+		last int64
+	}
+	var all []ranked
+	for _, u := range hdsUnits(list) {
+		r, last := hdsAllHostRank(u)
+		all = append(all, ranked{u, r, last})
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].rank != all[j].rank {
+			return all[i].rank < all[j].rank
+		}
+		return all[i].last > all[j].last
+	})
+	var groups [3][]hdsUnit
+	shown, hidden := 0, 0
+	for _, r := range all {
+		open := false
+		for _, cv := range append([]herdr.Conversation{r.u.Lead}, r.u.Kids...) {
+			if cv.RowID() == activeTab {
+				open = true
+			}
+		}
+		if r.rank == 2 && shown >= hdsAllHostsCap && !open {
+			hidden++
+			continue
+		}
+		shown++
+		groups[r.rank] = append(groups[r.rank], r.u)
+	}
+	s.accW = hdsAccWidth(c, list, now)
+	ui.Column(c.Key("rows")).Shrink(0).FillWidth().Padding(2, 0, 0, 0).Children(func() {
+		for rank, keys := range [3]string{"ny", "wk", "st"} {
+			if len(groups[rank]) > 0 {
+				a.hdsRenderBlocks(c, p, hs, keys, groups[rank], true, activeTab, now, rank == 1, false)
+			}
+		}
+	})
+	if hidden > 0 {
+		more := ui.ButtonBase(c.Key("more")).FillWidth().Radius(6).Padding(w3Num(4, 3), 8).AlignItems(ui.Center).
+			Label(i18n.T("herdr.host.moreChats", "{{count}} more", "count", hidden))
+		fg := p.MutedForeground
+		if more.Hovered() {
+			more.Background(hdsPick(sbHoverFill(p), p.Foreground.Alpha(0.04)))
+			fg = p.Foreground
+		}
+		more.Transition(colorFade(hoverDuration))
+		more.Children(func() {
+			ui.Text(c, i18n.T("herdr.host.moreChats", "{{count}} more", "count", hidden)).FontSize(hdsSubFs()).TextColor(fg)
+		})
+		if more.Clicked() && hs.Host != nil {
+			a.hdsShowHost(hs.Host.ID)
+		}
+	}
+}

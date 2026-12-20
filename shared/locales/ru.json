@@ -6794,6 +6794,8 @@
             "thisMac": "Этот Mac",
             "thisComputer": "Этот компьютер",
             "computers": "Компьютеры",
+            "allComputers": "Все компьютеры",
+            "moreChats": "Ещё {{count}}",
             "add": "Добавить компьютер…",
             "manage": "Управление компьютерами…",
             "reconnect": "Подключиться снова",

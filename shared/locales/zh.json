@@ -6742,6 +6742,8 @@
             "thisMac": "这台 Mac",
             "thisComputer": "这台电脑",
             "computers": "电脑",
+            "allComputers": "全部电脑",
+            "moreChats": "还有 {{count}} 个",
             "add": "添加电脑…",
             "manage": "管理电脑…",
             "reconnect": "重新连接",

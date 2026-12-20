@@ -155,6 +155,7 @@ type hdsState struct {
 	hostAt, moreAt, newTabAt       ui.Rect
 	projects                       map[string]string // per host; "" = all
 	unreadOnly                     bool
+	allHosts, allHostsRead         bool // All computers (hds_allhosts.go)
 	// The chat list's search field (hds_search.go).
 	search                  string
 	searchOpen, searchFocus bool

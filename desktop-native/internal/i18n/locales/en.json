@@ -6755,6 +6755,8 @@
             "thisMac": "This Mac",
             "thisComputer": "This computer",
             "computers": "Computers",
+            "allComputers": "All computers",
+            "moreChats": "{{count}} more",
             "add": "Add computer…",
             "manage": "Manage computers…",
             "reconnect": "Reconnect",

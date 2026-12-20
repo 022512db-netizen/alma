@@ -261,10 +261,15 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	// Over the toggle, where the chat sidebar's rc-head is (rc_host.go).
 	ui.Row(c.Key("hds-head")).Shrink(0).Height(28).Margin(0, 8, 4, 8).Gap(2).AlignItems(ui.Center).Children(func() {
-		// The computer.
+		// The computer, or All computers.
+		allHosts := a.hdsAllHostsOn(sel)
+		hostName := hdsHostName(sel.Host)
+		if allHosts {
+			hostName = i18n.T("herdr.host.allComputers", "All computers")
+		}
 		b := ui.ButtonBase(c.Key("hds-host")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 8).AlignItems(ui.Center).
-			Label(hdsHostName(sel.Host))
-		if look := hdsLookOf(sel.Host); look != nil && look.text != "" {
+			Label(hostName)
+		if look := hdsLookOf(sel.Host); look != nil && look.text != "" && !allHosts {
 			szTitleTip(c, p, b, look.text) // z6: title=, the system tooltip
 		}
 		if b.Hovered() || s.hostMenu {
@@ -272,8 +277,10 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}
 		b.Transition(colorFade(hoverDuration))
 		b.Children(func() {
-			hdsHeadRouteIcon(c, p, sel.Host)
-			ui.Text(c, hdsHostName(sel.Host)).FontSize(w3Num(mgText, 13.5)).FontWeight(int(w3Num(500, 600))).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
+			if !allHosts {
+				hdsHeadRouteIcon(c, p, sel.Host)
+			}
+			ui.Text(c, hostName).FontSize(w3Num(mgText, 13.5)).FontWeight(int(w3Num(500, 600))).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
 				MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
 			ui.Icon(c, hdsIChevronDown).Size(w3Num(11, 12), w3Num(11, 12)).Shrink(0).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45)))
 		})
@@ -588,6 +595,26 @@ func (a *App) hdsHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 	hosts := sel.Hosts.Hosts
 	hdsPopover(c, p, anchor, &s.hostMenu, &s.hostPres, 208, false, func() {
 		hdsSection(c, p, i18n.T("herdr.host.computers", "Computers"), 4.875)
+		allHosts := a.hdsAllHostsOn(sel)
+		if len(hosts) > 1 {
+			b := ui.ButtonBase(c.Key("host-all")).FillWidth().MinHeight(26).Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
+				Label(i18n.T("herdr.host.allComputers", "All computers"))
+			if b.Hovered() {
+				b.Background(p.Muted)
+			}
+			b.Children(func() {
+				dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
+				if allHosts {
+					dot.Background(p.Foreground)
+				}
+				ui.Text(c, i18n.T("herdr.host.allComputers", "All computers")).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).
+					TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			})
+			if b.Clicked() && s.hostMenu {
+				s.hostMenu = false
+				a.hdsSetAllHosts(true)
+			}
+		}
 		var away []string
 		remote := false
 		for i := range hosts {
@@ -605,7 +632,7 @@ func (a *App) hdsHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 			}
 			b.Children(func() {
 				dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
-				if h.ID == sel.Hosts.Selected {
+				if h.ID == sel.Hosts.Selected && !allHosts {
 					dot.Background(p.Foreground)
 				}
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
@@ -622,9 +649,7 @@ func (a *App) hdsHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 			})
 			if b.Clicked() && s.hostMenu {
 				s.hostMenu = false
-				s.reg.Select(h.ID)
-				a.rcFollow(h.ID)
-				a.navigate("/agents")
+				a.hdsShowHost(h.ID)
 			}
 		}
 		hdsPopSep(c, p)
@@ -970,7 +995,11 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			in.Children(func() {
 				a.bdEntry(c, p, sel)
 				a.lgEntry(c, p, sel)
-				a.hdsList(c, p, sel)
+				if a.hdsAllHostsOn(sel) && a.hdsSearching() == "" {
+					a.hdsAllList(c, p, sel) // hds_allhosts.go
+				} else {
+					a.hdsList(c, p, sel)
+				}
 				a.hdsArchivedRow(c, p, sel)
 			})
 			s.navInY = in.LayoutBounds().Y
