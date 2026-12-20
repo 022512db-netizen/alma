@@ -337,6 +337,10 @@ type node struct {
 	// alphaing marks it painting inside its own fade.
 	alphaFn  func(p *Painter) float32
 	alphaing bool
+	// alma patch: rotateFn turns an Icon as it paints (PaintRotate,
+	// Spinning); rotating marks it painting inside its own turn.
+	rotateFn func(p *Painter) float32
+	rotating bool
 	// grouping marks the element painting into its group's layer.
 	grouping bool
 	// cache keeps the element's layer while what it paints is the same

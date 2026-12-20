@@ -87,7 +87,9 @@ func (e *node) Loop(key any, period time.Duration, ease Easing) float32 {
 // period, for Rotate; key tells its turn apart as Loop's does. While the
 // desktop asks for less motion (Preferences.ReduceMotion), the spinner
 // stands still at 0 and asks for no frames, as CSS's
-// motion-safe:animate-spin.
+// motion-safe:animate-spin. Read at build, it builds the view on every
+// frame of the turn: an Icon turns as it paints with Spinning, a Draw
+// callback with PaintSpin.
 func (e *node) Spin(key any, period time.Duration) float32 {
 	if e.c.rt.preferences().ReduceMotion {
 		return 0

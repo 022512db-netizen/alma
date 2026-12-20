@@ -262,6 +262,10 @@ func (p *Painter) element(e *node) {
 		p.paintAlpha(e)
 		return
 	}
+	if e.rotateFn != nil && !e.rotating { // alma patch: PaintRotate
+		p.paintRotate(e)
+		return
+	}
 	savedTransform, savedInline, savedTheme := p.transform, p.inline, p.theme
 	p.transform, p.inline = e.world, nil
 	if e.themed != nil {

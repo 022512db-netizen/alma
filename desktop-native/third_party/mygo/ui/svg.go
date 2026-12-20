@@ -99,8 +99,7 @@ func (p *Painter) Icon(s *SVG, r Rect, c Color) { p.drawIcon(s, r, c, 0) }
 // changes no layout sizes. An Icon keeps turning its SVG artwork around its
 // center, as a spinner does:
 //
-//	spin := ui.Icon(c, loader)
-//	spin.Rotate(spin.Loop("spin", time.Second, ui.Linear) * 360)
+//	ui.Icon(c, loader).Spinning("spin", time.Second)
 //
 // Use Transform(Rotation(degrees)) to rotate an icon's entire border box.
 func (e *node) Rotate(degrees float32) *node {

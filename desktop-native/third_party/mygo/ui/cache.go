@@ -48,7 +48,7 @@ func (keptLayer) area(e *node) Rect {
 	grown := func(r Rect, m float32) Rect { return Rect{r.X - m, r.Y - m, r.W + 2*m, r.H + 2*m} }
 	// As setInk: the shadows' margin, and as much again as a focus ring.
 	em := e.shadowMargin() + 4
-	if e.kind == kindIcon && e.rotate != 0 {
+	if e.kind == kindIcon && (e.rotate != 0 || e.rotateFn != nil) {
 		em = max(em, 0.5*max(e.w, e.h)+2)
 	}
 	area := grown(box, em)
@@ -75,7 +75,7 @@ func (keptLayer) area(e *node) Rect {
 				fxm := ch.effect.EffectMargin()
 				cm += max(fxm.X, fxm.Y, 0)
 			}
-			if ch.kind == kindIcon && ch.rotate != 0 {
+			if ch.kind == kindIcon && (ch.rotate != 0 || ch.rotateFn != nil) {
 				cm = max(cm, 0.5*max(ch.w, ch.h)+2)
 			}
 			r := transformRect(m, grown(Rect{ch.x, ch.y, ch.w, ch.h}, cm))

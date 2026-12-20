@@ -21,13 +21,14 @@ import "github.com/egoist/mygo/internal/scene"
 // to end, with the painter as it was then, its opaque backgrounds and holes
 // apart.
 type paintPart struct {
-	e          *node
-	after      bool
-	effect     bool // alma patch: e, drawn through its Effect (paintEffect)
+	e      *node
+	after  bool
+	effect bool // alma patch: e, drawn through its Effect (paintEffect)
 	// alma patch: a text input's caret blinking (paintCaret), painted
 	// again alone rather than with the view built anew.
-	caret func(p *Painter)
-	alpha bool // alma patch: e, faded as it paints (PaintAlpha)
+	caret      func(p *Painter)
+	alpha      bool // alma patch: e, faded as it paints (PaintAlpha)
+	rotate     bool // alma patch: e, an Icon turned as it paints (PaintRotate)
 	box        Rect
 	start, end int
 	painter    Painter
@@ -140,6 +141,8 @@ func (rt *engine) repaintParts() bool {
 			pt.caret(p)
 		case pt.alpha: // alma patch
 			p.paintAlphaNow(pt.e)
+		case pt.rotate: // alma patch
+			p.paintRotateNow(pt.e)
 		case pt.effect:
 			p.paintEffectNow(pt.e)
 		case pt.after:

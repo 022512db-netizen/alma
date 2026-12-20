@@ -5314,6 +5314,56 @@ func (_handle Element) PaintAlpha(fn func(p *Painter) float32) Element {
 	return wrapElement(_node.PaintAlpha(fn))
 }
 
+// PaintLoop is Loop read as the element paints rather than as it is
+// built: the returned fn gives the progress (0–1, along ease) of the
+// animation key at the frame being painted (Painter.Now) and asks for the
+// next frame of the endless animations' grid (30 a second, 10 behind
+// another app), as Loop does from the build. The animation starts when
+// key is first asked for, by Loop or PaintLoop, so a Loop moved to paint
+// keeps its phase. Call fn from a Draw callback or PaintAlpha, in every
+// frame it paints; it asks for nothing when not painted, as out of view.
+func (_handle Element) PaintLoop(key any, period time.Duration, ease Easing) func(p *Painter) float32 {
+	_node := _handle.node()
+	if _node == nil {
+		return func(*Painter) float32 { return 0 }
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return _node.PaintLoop(key, period, ease)
+}
+
+// PaintRotate turns an Icon's artwork, as Rotate does, by the degrees fn
+// returns as it paints: fn reads the frame's time (Painter.Now) and asks for
+// the frame it next changes at (Painter.After), which then paints the icon
+// again without building the view. fn runs once each time the icon paints;
+// nil turns it by nothing more. Only an Icon turns: other elements paint
+// as they are.
+func (_handle Element) PaintRotate(fn func(p *Painter) float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.PaintRotate(fn))
+}
+
+// PaintSpin is Spin read as the element paints: the returned fn gives the
+// angle of the loading spinner key, turning once every period, at the frame
+// being painted, and asks for the next frame of the endless animations'
+// grid. While the desktop asks for less motion (Preferences.ReduceMotion)
+// it gives 0 and asks for no frames, as Spin. For a spinner a Draw
+// callback paints; an Icon turns with Spinning.
+func (_handle Element) PaintSpin(key any, period time.Duration) func(p *Painter) float32 {
+	_node := _handle.node()
+	if _node == nil {
+		return func(*Painter) float32 { return 0 }
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return _node.PaintSpin(key, period)
+}
+
 // PassThrough lets the pointer reach what is under the element.
 func (_handle Element) PassThrough() Element {
 	_node := _handle.node()
@@ -5629,8 +5679,7 @@ func (_handle Element) Role(r Role) Element {
 // changes no layout sizes. An Icon keeps turning its SVG artwork around its
 // center, as a spinner does:
 //
-//	spin := ui.Icon(c, loader)
-//	spin.Rotate(spin.Loop("spin", time.Second, ui.Linear) * 360)
+//	ui.Icon(c, loader).Spinning("spin", time.Second)
 //
 // Use Transform(Rotation(degrees)) to rotate an icon's entire border box.
 func (_handle Element) Rotate(degrees float32) Element {
@@ -6048,7 +6097,9 @@ func (_handle Element) SnapLifted(dy float32) Element {
 // period, for Rotate; key tells its turn apart as Loop's does. While the
 // desktop asks for less motion (Preferences.ReduceMotion), the spinner
 // stands still at 0 and asks for no frames, as CSS's
-// motion-safe:animate-spin.
+// motion-safe:animate-spin. Read at build, it builds the view on every
+// frame of the turn: an Icon turns as it paints with Spinning, a Draw
+// callback with PaintSpin.
 func (_handle Element) Spin(key any, period time.Duration) float32 {
 	_node := _handle.node()
 	if _node == nil {
@@ -6057,6 +6108,34 @@ func (_handle Element) Spin(key any, period time.Duration) float32 {
 	_ctx := _node.c
 	_ = _ctx
 	return _node.Spin(key, period)
+}
+
+// Spinning turns the element as Rotate(Spin(key, period)) does, a turn
+// every period or none under ReduceMotion, the spin's angle read as an
+// Icon paints: the icon then paints again alone, on the endless
+// animations' grid, without building the view. Another element, whose
+// rotation moves its children, turns as Rotate(Spin(key, period)).
+func (_handle Element) Spinning(key any, period time.Duration) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.Spinning(key, period))
+}
+
+// SpinningOf is Spinning with the spin of host (Rotate(host.Spin(key,
+// period))): its phase, which starts when host first spins key, carries on
+// across the icons that come and go in it.
+func (_handle Element) SpinningOf(host Element, key any, period time.Duration) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.SpinningOf(host.nodeFor(_ctx.rt), key, period))
 }
 
 // Spring returns a value following target with a spring, as AnimateTo
