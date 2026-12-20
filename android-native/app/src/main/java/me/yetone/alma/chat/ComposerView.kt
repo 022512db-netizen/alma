@@ -356,6 +356,23 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
             ?.isTouchExplorationEnabled == true
     }
     val holdAvailable = !touchExploring && model.editing == null && !tapDictating
+    // Text on the clipboard: with the keyboard up, holding the empty field
+    // is the field's own long press, which offers Paste; holding talked and
+    // nothing could be pasted (Discord: fan). Keyboard down, it still talks,
+    // and the mic at the field's end dictates either way.
+    var clipHasText by remember { mutableStateOf(false) }
+    DisposableEffect(context) {
+        val clip = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        clipHasText = clipboardHasText(clip)
+        val l = android.content.ClipboardManager.OnPrimaryClipChangedListener { clipHasText = clipboardHasText(clip) }
+        clip?.addPrimaryClipChangedListener(l)
+        onDispose { clip?.removePrimaryClipChangedListener(l) }
+    }
+    // A copy made in another app reaches no listener: look again on focus.
+    LaunchedEffect(focused) {
+        if (focused) clipHasText = clipboardHasText(context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+    }
+    val holdOnField = holdAvailable && !(focused && clipHasText)
     // Words typed: the field's long press is the text's, and talking is
     // the mic at the field's end (iOS's micShown).
     val micInField = hold == null && !tapDictating && !handsFree && model.editing == null &&
@@ -1393,7 +1410,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
             ) {
                 if (text.isEmpty() && hold == null) {
                     T(
-                        if (model.editing != null) "Edit message" else if (model.leading) me.yetone.alma.lead.LeadL.placeholder else if (holdAvailable) HoldToTalk.Words.placeholder else "Message Alma",
+                        if (model.editing != null) "Edit message" else if (model.leading) me.yetone.alma.lead.LeadL.placeholder else if (holdOnField) HoldToTalk.Words.placeholder else "Message Alma",
                         IosFont.message, Sys.tertiaryLabel, maxLines = 1,
                     )
                 }
@@ -1444,7 +1461,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                 // not (iOS's FocusedFieldHold); with words in it, the text
                 // owns its touches — a long press selects, never talks
                 // (Discord: tangcuyu), and the mic at its end talks then.
-                if ((hold != null && holdByZone) || (hold == null && holdAvailable && text.isEmpty())) {
+                if ((hold != null && holdByZone) || (hold == null && holdOnField && text.isEmpty())) {
                     Box(
                         Modifier.matchParentSize().holdToTalkZone(
                             onTap = {
@@ -1711,6 +1728,17 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/** Text on the clipboard, read from its description only (no "pasted"
+ *  notice from the system). */
+internal fun clipboardHasText(clip: android.content.ClipboardManager?): Boolean = try {
+    clip?.hasPrimaryClip() == true && clip.primaryClipDescription?.let {
+        it.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_PLAIN) ||
+            it.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_HTML)
+    } == true
+} catch (_: Throwable) {
+    false
 }
 
 /** A document's own type (PDF, docx, zip…), not the text, picture or link

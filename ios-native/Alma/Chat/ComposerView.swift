@@ -48,6 +48,11 @@ struct ComposerView: View {
     /// field inside `safeAreaBar` on iOS 26.1+.
     @State private var focusRequest = 0
     @State private var editing = false
+    /// Text on the clipboard: with the keyboard up, holding the empty field
+    /// is the text view's own long press, which offers Paste; holding talked
+    /// and nothing could be pasted (Discord: fan). Keyboard down, it still
+    /// talks, and the mic dictates either way.
+    @State private var clipHasText = UIPasteboard.general.hasStrings
     @Environment(\.personalChat) private var personalChat
     @Environment(Lightbox.self) private var lightbox: Lightbox?
     /// A hardware Return just ran: a lost focus until then is put back.
@@ -160,7 +165,7 @@ struct ComposerView: View {
     /// is up, and through the hold it started.
     private var focusedHold: Bool {
         if hold != nil { return !holdByZone }
-        return editing && holdAvailable && text.isEmpty
+        return editing && holdAvailable && text.isEmpty && !clipHasText
     }
     /// Typed words in the field: a long press there is the text's, to drag
     /// the cursor back and correct, and talking moves to a mic at the
@@ -489,7 +494,7 @@ struct ComposerView: View {
                         if text.isEmpty {
                             let hint = model.editing != nil
                                 ? String(localized: "Edit message")
-                                : placeholder ?? (holdAvailable ? HoldToTalkWords.placeholder : String(localized: "Message Alma"))
+                                : placeholder ?? (holdAvailable && !(editing && clipHasText) ? HoldToTalkWords.placeholder : String(localized: "Message Alma"))
                             Text(hint)
                                 .font(.message)
                                 .foregroundStyle(Color(uiColor: .placeholderText))
@@ -533,6 +538,13 @@ struct ComposerView: View {
                              onMove: aimHold,
                              onEnded: endHold,
                              onCancelled: interruptHold)
+        }
+        // hasStrings reads no contents, so it brings no paste prompt.
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
+            clipHasText = UIPasteboard.general.hasStrings
+        }
+        .onChange(of: editing) { _, now in
+            if now { clipHasText = UIPasteboard.general.hasStrings }
         }
         // A capsule on one line; taller, its ends keep the same round.
         .composerGlassPiece(RoundedRectangle(cornerRadius: Self.pieceSize / 2, style: .continuous), id: "field", in: glassSpace, interactive: !plainEffects && !attachMenuOpen && !toolMenuOpen, on: pieces)
