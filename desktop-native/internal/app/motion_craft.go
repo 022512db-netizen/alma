@@ -178,7 +178,7 @@ type mcIconSwapState struct {
 	curDX, curDY  float32
 	prevDX        float32
 	prevDY        float32
-	curDeg        float32
+	curSpin       time.Duration // how fast cur turns, 0 for not
 	prevDeg       float32
 	at            time.Time
 }
@@ -197,7 +197,12 @@ func mcIconSwap(c *ui.Context, key any, icon *ui.SVG, size float32, fg ui.Color,
 		if reduce {
 			st.prev, st.at = nil, time.Time{}
 		} else {
-			st.prev, st.prevFg, st.prevSz, st.prevDX, st.prevDY, st.prevDeg = st.cur, st.curFg, st.curSz, st.curDX, st.curDY, st.curDeg
+			// prev holds the angle it turned to as it goes.
+			st.prevDeg = 0
+			if st.curSpin > 0 {
+				st.prevDeg = host.Spin(mcIconSpinKey{}, st.curSpin)
+			}
+			st.prev, st.prevFg, st.prevSz, st.prevDX, st.prevDY = st.cur, st.curFg, st.curSz, st.curDX, st.curDY
 			st.at = now
 			host.Jump(mcIconProgKey{}, 0)
 		}
@@ -205,15 +210,13 @@ func mcIconSwap(c *ui.Context, key any, icon *ui.SVG, size float32, fg ui.Color,
 	}
 	st.curFg, st.curSz, st.curDX, st.curDY = fg, size, dx, dy
 
-	// Anchor the spin loop on host (which stays mounted across the
-	// morph->settled transition) so rotation phase never jumps back to 0°
-	// when the temporary curBox wrapper unmounts.
-	var spinAngle float32
-	if spinDur > 0 {
-		spinAngle = spinDeg(host, mcIconSpinKey{}, spinDur)
-	}
-	st.curDeg = spinAngle
+	st.curSpin = spinDur
 
+	// The current glyph spins with spinDur > 0: the spin loop anchored on
+	// host (which stays mounted across the morph->settled transition) so
+	// rotation phase never jumps back to 0° when the temporary curBox
+	// wrapper unmounts, and read as the icon paints (ui SpinningOf), so a
+	// spinning button does not build the window on every frame of its turn.
 	paintGlyph := func(k string, svg *ui.SVG, sz float32, col ui.Color, ox, oy float32, deg float32) {
 		ic := ui.Icon(c.Key(k), svg).Size(sz, sz).TextColor(col)
 		if ox != 0 || oy != 0 {
@@ -222,11 +225,14 @@ func mcIconSwap(c *ui.Context, key any, icon *ui.SVG, size float32, fg ui.Color,
 		if deg != 0 {
 			ic.Rotate(deg)
 		}
+		if k == "cur" && spinDur > 0 {
+			ic.SpinningOf(host, mcIconSpinKey{}, spinDur)
+		}
 	}
 
 	if st.at.IsZero() || reduce {
 		return host.Children(func() {
-			paintGlyph("cur", st.cur, st.curSz, st.curFg, st.curDX, st.curDY, spinAngle)
+			paintGlyph("cur", st.cur, st.curSz, st.curFg, st.curDX, st.curDY, 0)
 		})
 	}
 
@@ -234,7 +240,7 @@ func mcIconSwap(c *ui.Context, key any, icon *ui.SVG, size float32, fg ui.Color,
 	if host.Settled(mcIconProgKey{}) || now.Sub(st.at) >= mcIconMaxLife {
 		st.prev, st.at = nil, time.Time{}
 		return host.Children(func() {
-			paintGlyph("cur", st.cur, st.curSz, st.curFg, st.curDX, st.curDY, spinAngle)
+			paintGlyph("cur", st.cur, st.curSz, st.curFg, st.curDX, st.curDY, 0)
 		})
 	}
 	inOp := min(max(prog, 0), 1)
@@ -259,7 +265,7 @@ func mcIconSwap(c *ui.Context, key any, icon *ui.SVG, size float32, fg ui.Color,
 			curBox.Blur(b)
 		}
 		curBox.Children(func() {
-			paintGlyph("cur", st.cur, st.curSz, st.curFg, st.curDX, st.curDY, spinAngle)
+			paintGlyph("cur", st.cur, st.curSz, st.curFg, st.curDX, st.curDY, 0)
 		})
 	})
 }

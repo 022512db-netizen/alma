@@ -540,7 +540,7 @@ func dataSBtn(c *ui.Context, p *theme.Palette, o dataSBtnOpts) ui.Element {
 		if o.icon != nil {
 			ic := ui.Icon(c, o.icon).Size(o.iconSize, o.iconSize).TextColor(fg).Shrink(0)
 			if o.spin {
-				ic.Rotate(spinDeg(b, "spin", 900*time.Millisecond))
+				ic.SpinningOf(b, "spin", 900*time.Millisecond)
 			}
 		}
 		ui.Text(c, o.label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)

@@ -474,7 +474,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 					if st.toggling {
 						sp := ui.Box(c.Key("spin"))
 						sp.Children(func() {
-							ui.Icon(c, siActivityLoader2).Size(16, 16).TextColor(muted).Rotate(spinDeg(sp, "spin", time.Second))
+							ui.Icon(c, siActivityLoader2).Size(16, 16).TextColor(muted).SpinningOf(sp, "spin", time.Second)
 						})
 					}
 					sw := ui.Box(c.Key("enable"))
@@ -964,7 +964,7 @@ func activitySessionRow(c *ui.Context, p *theme.Palette, s api.ActivitySession, 
 			}
 			b.Transition(colorFade(hoverDuration)).Children(func() {
 				if analyzing {
-					ui.Icon(c, siActivityLoader2).Size(13, 13).TextColor(p.MutedForeground).Rotate(spinDeg(b, "spin", 800*time.Millisecond))
+					ui.Icon(c, siActivityLoader2).Size(13, 13).TextColor(p.MutedForeground).SpinningOf(b, "spin", 800*time.Millisecond)
 				} else {
 					ui.Icon(c, siActivityRotateCcw).Size(13, 13).TextColor(p.Foreground)
 				}

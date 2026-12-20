@@ -52,7 +52,7 @@ func (o artFIBtn) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label str
 	return b.Children(func() {
 		ic := ui.Icon(c, icon).Size(o.icon, o.icon).TextColor(fg)
 		if o.spin {
-			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
+			ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
 		}
 	})
 }

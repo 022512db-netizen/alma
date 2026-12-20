@@ -128,7 +128,7 @@ func artGIcon(c *ui.Context, icon *ui.SVG, size float32, fg ui.Color, spin bool)
 	}
 	ic := ui.Icon(c, icon).Size(size, size).TextColor(fg).Shrink(0)
 	if spin {
-		ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
+		ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
 	}
 	return ic
 }

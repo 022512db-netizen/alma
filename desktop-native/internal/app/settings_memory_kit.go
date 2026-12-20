@@ -108,7 +108,7 @@ func memButton(c *ui.Context, p *theme.Palette, v memBtnVariant, sz memBtnSize, 
 func memSpinner(c *ui.Context, s float32, col ui.Color) {
 	box := ui.Box(c).Size(s, s).Shrink(0)
 	box.Children(func() {
-		ui.Icon(c, siMemLoader2).Size(s, s).TextColor(col).Rotate(spinDeg(box, "spin", time.Second))
+		ui.Icon(c, siMemLoader2).Size(s, s).TextColor(col).SpinningOf(box, "spin", time.Second)
 	})
 }
 

@@ -240,7 +240,7 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 	b.Children(func() {
 		if loading {
 			ic := ui.Icon(c, cmpLoader2).Size(13, 13).TextColor(fg)
-			ic.Rotate(spinDeg(ic, poSpin{}, time.Second))
+			ic.Spinning(poSpin{}, time.Second)
 		} else {
 			ui.Icon(c, cmpSparkles).Size(13, 13).TextColor(fg)
 		}

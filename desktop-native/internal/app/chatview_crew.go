@@ -1046,7 +1046,7 @@ func cvCrewSpin(ic ui.Element) {
 	if cvCrewSpinStill {
 		return
 	}
-	ic.Rotate(spinDeg(ic, cvCrewSpinKey{}, time.Second))
+	ic.Spinning(cvCrewSpinKey{}, time.Second)
 }
 
 // cvCrewFadeIn is FadeSlideIn: opacity 0 -> 1 over 500ms ease-out, delay

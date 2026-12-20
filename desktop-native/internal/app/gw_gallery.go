@@ -331,8 +331,9 @@ func gwCenter(c *ui.Context, fn func()) {
 // which only the bottom quarter shows, turning once a second.
 func gwBorderSpinner(c *ui.Context, size float32, col ui.Color) {
 	b := ui.Box(c).Size(size, size).Shrink(0)
-	deg := float64(spinDeg(b, "spin", 1e9))
+	spin := b.PaintSpin("spin", 1e9) // read as it paints: the ring alone paints again
 	b.Draw(func(pt *ui.Painter, r ui.Rect) {
+		deg := float64(spin(pt))
 		var path ui.Path
 		cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, r.W/2-1
 		gwArc(&path, cx, cy, rad, deg+45, deg+135)

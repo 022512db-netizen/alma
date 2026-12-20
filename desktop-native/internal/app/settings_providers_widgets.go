@@ -301,7 +301,7 @@ func provBtnSurface(b ui.Element, p *theme.Palette, v btnVariant, disabled bool)
 
 // provSpinner is Loader2 / RefreshCw with animate-spin.
 func provSpinner(c *ui.Context, host ui.Element, icon *ui.SVG, size float32, col ui.Color) ui.Element {
-	return ui.Icon(c, icon).Size(size, size).Shrink(0).TextColor(col).Rotate(spinDeg(host, "spin", time.Second))
+	return ui.Icon(c, icon).Size(size, size).Shrink(0).TextColor(col).SpinningOf(host, "spin", time.Second)
 }
 
 // ---- BaseURLVersionHint ----

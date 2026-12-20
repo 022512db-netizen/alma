@@ -270,7 +270,7 @@ func (a *App) settingsImageGen(c *ui.Context, p *theme.Palette) {
 					if st.loading {
 						line(func() {
 							spin := ui.Icon(c, siLoaderCircle).Size(9.75, 9.75).TextColor(p.MutedForeground)
-							spin.Rotate(spinDeg(spin, "spin", time.Second))
+							spin.Spinning("spin", time.Second)
 							sDesc(c, p, T("settings.imageGen.loading", "Loading models..."), 0)
 						})
 					}

@@ -227,7 +227,7 @@ func chGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg
 	return b.Children(func() {
 		ic := ui.Icon(c, icon).Size(13, 13).TextColor(col)
 		if spin {
-			ic.Rotate(spinDeg(b, "spin", time.Second))
+			ic.SpinningOf(b, "spin", time.Second)
 		}
 	})
 }

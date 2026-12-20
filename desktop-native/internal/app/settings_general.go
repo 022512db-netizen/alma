@@ -553,7 +553,7 @@ func (a *App) modelSelector(c *ui.Context, p *theme.Palette, st *modelPick, visi
 				tfg := w3Button(test, btnOutline, test.Hovered(), test.Pressed(), p.Foreground)
 				test.Children(func() {
 					if st.testing {
-						ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(tfg).Rotate(spinDeg(test, "spin", time.Second))
+						ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(tfg).SpinningOf(test, "spin", time.Second)
 					} else {
 						ui.Icon(c, siFlaskConical).Size(13, 13).TextColor(tfg)
 					}

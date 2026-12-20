@@ -169,7 +169,7 @@ func bpTabIcon(c *ui.Context, p *theme.Palette, chip ui.Element, w *bpWs, t *bpT
 				ic.Opacity(1 - k)
 			}
 			if t.loading {
-				ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
+				ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
 			}
 		}
 		if k > 0 {

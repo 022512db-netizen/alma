@@ -225,5 +225,5 @@ func (a *App) outViewer(c *ui.Context, p *theme.Palette, st *outPanelSt, ops out
 
 func outViewSpin(c *ui.Context, p *theme.Palette) {
 	ic := ui.Icon(c, artFILoader2).Size(16, 16).TextColor(p.MutedForeground)
-	ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
+	ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
 }

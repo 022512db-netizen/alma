@@ -77,7 +77,7 @@ func (a *App) w1MerAnnotate(c *ui.Context, p *theme.Palette, s *apState, art *ap
 			Justify(ui.Center).AlignItems(ui.Center).Opacity(0.5)
 		b.Children(func() {
 			ic := ui.Icon(c, polLoader2).Size(13, 13).TextColor(p.Foreground)
-			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
+			ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
 		})
 		return
 	}

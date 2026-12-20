@@ -369,7 +369,7 @@ func (a *App) vcCapsule(c *ui.Context, p *theme.Palette, m *api.Message, v api.V
 					e.Margin(0, 0, 0, 1.5) // the triangle's optical centre
 				}
 				if kind == "load" {
-					e.Rotate(spinDeg(e, msgSpinKey{}, vcSpin))
+					e.Spinning(msgSpinKey{}, vcSpin)
 				}
 			})
 		})

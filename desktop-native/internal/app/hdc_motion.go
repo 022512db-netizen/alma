@@ -109,7 +109,7 @@ func hdcReveal(c *ui.Context, key string, open bool, fn func()) {
 // hdcSpin is Loader2 animate-spin.
 func hdcSpin(c *ui.Context, size float32, col ui.Color) ui.Element {
 	ic := ui.Icon(c, hdciLoaderCircle).Size(size, size).TextColor(col).Shrink(0)
-	ic.Rotate(spinDeg(ic, hdcSpinKey{}, time.Second))
+	ic.Spinning(hdcSpinKey{}, time.Second)
 	return ic
 }
 

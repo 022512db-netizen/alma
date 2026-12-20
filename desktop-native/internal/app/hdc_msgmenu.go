@@ -87,7 +87,7 @@ func (a *App) hdcReadAloud(c *ui.Context, p *theme.Palette, btn ghostIcon, key, 
 		}
 		e.Children(func() {
 			ic := ui.Icon(c, luLoaderCircle).Size(b.icon, b.icon).TextColor(b.fg)
-			ic.Rotate(spinDeg(ic, hdcTTSSpinKey{}, time.Second))
+			ic.Spinning(hdcTTSSpinKey{}, time.Second)
 		})
 	} else {
 		e = b.build(c.Key("hdc-speak"), p, luVolume2, label)

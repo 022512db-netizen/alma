@@ -501,7 +501,7 @@ func msgTaskResult(raw json.RawMessage) msgTaskOutput {
 
 func msgSpin(c *ui.Context, size float32, fg ui.Color) {
 	ic := ui.Icon(c, msgIcLoaderCircle).Size(size, size).TextColor(fg)
-	ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
+	ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
 }
 
 func (a *App) msgTaskError(c *ui.Context, p *theme.Palette, e string) {

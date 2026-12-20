@@ -140,7 +140,7 @@ func (a *App) settingsRtk(c *ui.Context, p *theme.Palette) {
 			sgBlock(c, func() {
 				ui.Column(c).Height(sgLoadingH).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 					sp := ui.Box(c.Key("spin")).Size(26, 26).Radius(13).BorderWidth(0, 0, 1.625, 0).BorderColor(p.Primary).Margin(0, 0, sgStackY, 0)
-					sp.Rotate(spinDeg(sp, "spin", time.Second))
+					sp.Spinning("spin", time.Second)
 					ui.Text(c, T("common.loading", "Loading...")).FontSize(13).LineHeight(1.4).TextColor(p.MutedForeground)
 				})
 			})
