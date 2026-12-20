@@ -574,7 +574,11 @@ struct ChatView: View {
     @ViewBuilder
     private func statusRow(inBand: Bool) -> some View {
         if !personalChat, inBand != Self.composerInBar {
-            TurnStatusCapsules(model: model) { showSubagents = true }
+            // A bot's own status is the one entry for a running bot turn
+            // (its "is thinking…" line, or the pulse on its room chip):
+            // the "Working 0:10" capsule beside it said the same thing twice.
+            let botSpeaking = app.bots.speakingBot(for: model.threadId) != nil
+            TurnStatusCapsules(model: model, hidesWorking: botSpeaking) { showSubagents = true }
                 .padding(.leading, 16)
                 .padding(.bottom, inBand ? 0 : 8)
                 .offset(y: inBand ? -(36 + 8) : 0)
@@ -869,7 +873,11 @@ struct ChatView: View {
                     .padding(.horizontal, Theme.Spacing.gutter)
                     .transition(.floatUp)
                 }
-                if model.isGenerating, let speaking = app.bots.speakingBot(for: model.threadId) {
+                // A bot room already shows who is speaking on the member's
+                // chip (pulsing dot + timer), so this line only covers bot
+                // DMs and other bot threads.
+                if model.isGenerating, let speaking = app.bots.speakingBot(for: model.threadId),
+                   app.bots.room(for: model.threadId) == nil {
                     BotSpeakingPill(author: speaking)
                         .transition(.opacity)
                 }

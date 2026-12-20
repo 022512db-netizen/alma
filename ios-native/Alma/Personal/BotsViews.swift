@@ -96,28 +96,44 @@ struct BotAuthorHeader: View {
     }
 }
 
-/// Compact pill above the composer while a specific bot is actively streaming.
+/// A line of text above the composer while a bot is actively streaming in a
+/// thread that has no room chip to show it on (a bot DM): plain inline text
+/// and a spinner, no capsule chrome, so it never reads like the turn's own
+/// timer capsule. A bot room shows who is speaking on the member's chip.
 struct BotSpeakingPill: View {
     @Environment(\.colorScheme) private var scheme
     let author: BotAuthorMeta
 
     var body: some View {
-        let seed = author.slug.isEmpty ? author.name : author.slug
         let tint = botReadableTint(author.color, dark: scheme == .dark)
         HStack(spacing: 6) {
-            BotAvatarCircle(avatar: author.avatar, fallback: seed, colorHex: author.color, size: 18, speaking: true)
             Text("\(author.name) is thinking…")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.Text.primary)
+                .foregroundStyle(Theme.Text.secondary)
                 .lineLimit(1)
             ProgressView()
                 .controlSize(.mini)
                 .tint(tint)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Theme.Surface.cell, in: Capsule())
-        .overlay(Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 0.75))
+    }
+}
+
+/// The little pulse on a room member's avatar while that bot is speaking:
+/// the one status entry for a running bot-room turn.
+struct BotSpeakingDot: View {
+    let tint: Color
+    @State private var pulsing = false
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Theme.Surface.background).frame(width: 9, height: 9)
+            Circle().fill(tint).frame(width: 6, height: 6)
+                .opacity(pulsing ? 1 : 0.35)
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { pulsing = true }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -133,6 +149,9 @@ struct BotRoomBannerView: View {
     @State private var showNewTask = false
     @State private var busy = false
     @State private var errorText: String?
+    /// When the client first saw the current bot start speaking: the timer
+    /// beside the member's name counts from here, like the turn capsule's.
+    @State private var speakingSince: Date?
 
     private var speakingBotId: String? {
         app.bots.speakingBot(for: room.threadId)?.botId
@@ -211,9 +230,26 @@ struct BotRoomBannerView: View {
                         let tint = botReadableTint(member.color, dark: scheme == .dark)
                         HStack(spacing: 5) {
                             BotAvatarCircle(avatar: member.avatar, fallback: member.slug, colorHex: member.color, size: 18, mood: botMemberMood(room: room, member: member, speaking: isSpeaking))
+                                .overlay(alignment: .bottomTrailing) {
+                                    if isSpeaking {
+                                        BotSpeakingDot(tint: tint)
+                                            .offset(x: 2.5, y: 2.5)
+                                    }
+                                }
                             Text(member.name)
                                 .font(.caption.weight(isSpeaking ? .semibold : .medium))
                                 .foregroundStyle(isSpeaking ? tint : Theme.Text.primary)
+                            // Only the active member carries the timer, and as
+                            // plain 11pt digit text beside its name — the room
+                            // keeps one status entry per turn.
+                            if isSpeaking, let since = speakingSince {
+                                TimelineView(.periodic(from: since, by: 1)) { ctx in
+                                    Text(TurnStatusCapsules.elapsed(from: since, to: ctx.date))
+                                        .font(.system(size: 11).weight(.regular))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Theme.Text.secondary)
+                                }
+                            }
                             if room.mode != "group", member.role == "lead" || member.role == "reviewer" {
                                 Text(member.role == "lead" ? LocalizedStringKey("Lead") : LocalizedStringKey("Rev"))
                                     .font(.system(size: 9, weight: .semibold))
@@ -270,6 +306,9 @@ struct BotRoomBannerView: View {
         )
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
+        .onChange(of: speakingBotId, initial: true) { _, speaking in
+            speakingSince = speaking == nil ? nil : Date()
+        }
         .sheet(isPresented: $showMembers) {
             RoomMembersSheet(room: room)
         }

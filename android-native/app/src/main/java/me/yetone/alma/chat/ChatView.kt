@@ -1135,10 +1135,14 @@ fun ChatView(
 
             // How the turn is going, on the arrow's line: working for how
             // long, and the subagents still out (they open the list).
+            // A bot's own status is the one entry for a running bot turn
+            // (its "is replying…" line, or the pulse on its room chip): the
+            // "Working 0:10" capsule beside it said the same thing twice.
             if (!personalChat) TurnStatusCapsules(
                 model,
                 openSubagents = { showSubagents = true },
                 Modifier.align(Alignment.BottomStart).bottomInset(bottomPad).padding(start = 16.dp, bottom = 8.dp),
+                showsWorking = app.bots.speakingBot(model.threadId) == null,
             )
 
             BranchingCapsule(model, Modifier.align(Alignment.BottomCenter).bottomInset(bottomPad).padding(bottom = 8.dp))
@@ -1310,8 +1314,11 @@ fun ChatView(
                             )
                         }
                     }
+                    // A bot room already shows who is speaking on the member's
+                    // chip (pulsing dot + timer), so this line only covers bot
+                    // DMs and other bot threads.
                     val speakingBot = if (model.isGenerating) app.bots.speakingBot(model.threadId) else null
-                    if (speakingBot != null) {
+                    if (speakingBot != null && app.bots.room(model.threadId) == null) {
                         Box(
                             Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter, vertical = 4.dp),
                             contentAlignment = Alignment.CenterStart,

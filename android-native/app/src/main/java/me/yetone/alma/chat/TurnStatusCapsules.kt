@@ -56,7 +56,16 @@ internal fun runningSubagentCount(messages: List<ChatMessage>, generating: Boole
 }
 
 @Composable
-fun TurnStatusCapsules(model: ThreadModel, openSubagents: () -> Unit, modifier: Modifier = Modifier) {
+fun TurnStatusCapsules(
+    model: ThreadModel,
+    openSubagents: () -> Unit,
+    modifier: Modifier = Modifier,
+    /// A bot is speaking in this thread and its own status already says the
+    /// turn is running ("<name> is thinking…" in a bot DM, or the pulsing
+    /// dot beside the member's avatar in a bot room): the timer capsule
+    /// would say the same thing a second time, so it stays out of the way.
+    showsWorking: Boolean = true,
+) {
     val generating = model.isGenerating
     val subagents = runningSubagentCount(model.messages, generating)
     // The count the capsule last showed, kept while it leaves.
@@ -67,7 +76,7 @@ fun TurnStatusCapsules(model: ThreadModel, openSubagents: () -> Unit, modifier: 
     val enter = if (still) fadeIn(Motion.snappy()) else scaleIn(Motion.snappy(), 0.94f) + fadeIn(Motion.snappy())
     val exit = if (still) fadeOut(Motion.snappy()) else scaleOut(Motion.snappy(), 0.94f) + fadeOut(Motion.snappy())
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        AnimatedVisibility(generating, enter = enter, exit = exit) {
+        AnimatedVisibility(generating && showsWorking, enter = enter, exit = exit) {
             Row(
                 Modifier.height(36.dp).floatingChrome(CircleShape).padding(start = 11.dp, end = 13.dp)
                     .semantics(mergeDescendants = true) {},

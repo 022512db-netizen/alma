@@ -13,6 +13,11 @@ struct TurnStatusCapsules: View {
     /// ThreadModel.self)` force-unwraps, and that crashed the app in the
     /// background (as AppModel did, see AppEnvironment).
     let model: ThreadModel
+    /// A bot is speaking in this thread and its own status already says the
+    /// turn is running ("<name> is thinking…" in a bot DM, or the pulsing
+    /// dot beside the member's avatar in a bot room): the timer capsule
+    /// would say the same thing a second time, so it stays out of the way.
+    var hidesWorking: Bool = false
     let openSubagents: () -> Void
 
     /// When the running turn began: the last message you sent.
@@ -27,7 +32,7 @@ struct TurnStatusCapsules: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if model.isGenerating {
+            if model.isGenerating && !hidesWorking {
                 HStack(spacing: 7) {
                     ThinkingOrb(size: 14)
                     Text("Working")

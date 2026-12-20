@@ -5,6 +5,11 @@
 package me.yetone.alma.personal
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,7 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.Instant
 import kotlinx.coroutines.launch
+import me.yetone.alma.agents.ElapsedText
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
@@ -184,22 +191,36 @@ fun BotAuthorHeader(author: BotAuthorMeta, modifier: Modifier = Modifier, mood: 
     }
 }
 
+/// A line of text above the composer while a bot is actively streaming in a
+/// thread that has no room chip to show it on (a bot DM): plain inline text
+/// and a spinner, no capsule chrome, so it never reads like the turn's own
+/// timer capsule. A bot room shows who is speaking on the member's chip.
 @Composable
 fun BotSpeakingPill(author: BotAuthorMeta, modifier: Modifier = Modifier) {
-    val seed = author.slug.ifEmpty { author.name }
     val tint = botReadableTint(author.color)
     Row(
-        modifier
-            .clip(CircleShape)
-            .background(Theme.Surface.card)
-            .border(0.75.dp, tint.copy(alpha = 0.35f), CircleShape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BotAvatarCircle(avatar = author.avatar, colorHex = author.color, size = 18.dp, seed = seed, speaking = true)
-        T("${author.name} is replying…", IosFont.caption.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+        T("${author.name} is replying…", IosFont.caption.copy(fontWeight = FontWeight.Medium), Theme.Text.secondary, maxLines = 1)
         Spinner(SpinnerSize.mini, tint)
+    }
+}
+
+/** The little pulse on a room member's avatar while that bot is speaking:
+ *  the one status entry for a running bot-room turn. */
+@Composable
+internal fun BotSpeakingDot(tint: Color) {
+    val transition = rememberInfiniteTransition(label = "speakingDot")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
+        label = "dotAlpha",
+    )
+    Box(Modifier.size(9.dp).clip(CircleShape).background(Theme.Surface.card), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(tint.copy(alpha = alpha)))
     }
 }
 
@@ -214,6 +235,13 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
     var showTaskEditor by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    // When the client first saw the current bot start speaking: the timer
+    // beside the member's name counts from here, like the turn capsule's.
+    val speakingBotId = app.bots.speakingBot(room.threadId)?.botId
+    var speakingSince by remember { mutableStateOf<Instant?>(null) }
+    LaunchedEffect(speakingBotId) {
+        speakingSince = if (speakingBotId == null) null else Instant.now()
+    }
 
     fun runAction(block: suspend () -> Unit) {
         val api = app.api ?: return
@@ -251,7 +279,6 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val speakingBotId = app.bots.speakingBot(room.threadId)?.botId
                 room.members.forEach { m ->
                     val isSpeaking = m.botId == speakingBotId
                     val tint = botReadableTint(m.color)
@@ -268,8 +295,21 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BotAvatarCircle(avatar = m.avatar, colorHex = m.color, size = 16.dp, seed = m.slug, mood = botMemberMood(room, isSpeaking))
+                        Box(Modifier.wrapContentSize(Alignment.BottomEnd, unbounded = true)) {
+                            BotAvatarCircle(avatar = m.avatar, colorHex = m.color, size = 16.dp, seed = m.slug, mood = botMemberMood(room, isSpeaking))
+                            if (isSpeaking) {
+                                Box(Modifier.align(Alignment.BottomEnd).offset(x = 2.5.dp, y = 2.5.dp)) {
+                                    BotSpeakingDot(tint)
+                                }
+                            }
+                        }
                         T("@${m.slug}", IosFont.caption2.copy(fontWeight = if (isSpeaking) FontWeight.SemiBold else FontWeight.Medium), if (isSpeaking) tint else Theme.Text.primary, maxLines = 1)
+                        // Only the active member carries the timer, as plain
+                        // 11pt digit text beside its chip — the room keeps one
+                        // status entry per turn.
+                        if (isSpeaking && speakingSince != null) {
+                            ElapsedText(speakingSince!!, IosFont.caption2.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+                        }
                         // A group chat has no roles; old lead rooms keep theirs.
                         if (room.mode != "group" && m.role == "lead") {
                             T("Lead", sysFont(9, FontWeight.SemiBold), tint, maxLines = 1)
