@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
+	"sort"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,7 +26,7 @@ import (
 // hiFake is a backend with a big herdr (herdrsynth: HI_PANES agents, 11
 // working) whose titles tick every `every`, as a busy herdr-core sends an
 // idle desktop; every other route answers {}.
-func hiFake(t *testing.T, f herdrsynth.Feed, every time.Duration, sent, reqs *atomic.Int64) string {
+func hiFake(t *testing.T, f herdrsynth.Feed, every time.Duration, sent, reqs *atomic.Int64, kinds *hiReqKinds) string {
 	t.Helper()
 	js := func(w http.ResponseWriter, v any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -33,10 +35,46 @@ func hiFake(t *testing.T, f herdrsynth.Feed, every time.Duration, sent, reqs *at
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		reqs.Add(1)
+		kinds.add(r.Method + " " + r.URL.Path)
 		if os.Getenv("HI_REQLOG") != "" {
 			t.Logf("req %s %s", r.Method, r.URL.Path)
 		}
 		js(w, map[string]any{})
+	})
+	// An agent's screen, as pane.read reads it: Claude Code at work.
+	mux.HandleFunc("/api/herdr/rpc", func(w http.ResponseWriter, r *http.Request) {
+		reqs.Add(1)
+		var body struct {
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		key := "POST /api/herdr/rpc " + body.Method
+		if body.Method == "pane.read" {
+			key += " " + fmt.Sprint(body.Params["format"])
+		}
+		kinds.add(key)
+		if os.Getenv("HI_REQLOG") != "" {
+			t.Logf("req %s", key)
+		}
+		res := map[string]any{}
+		if body.Method == "pane.read" {
+			res["read"] = map[string]any{"text": "● Reading the module\n\n✻ Thinking… (12s · esc to interrupt)\n────────\n❯ \n────────\n"}
+		}
+		js(w, map[string]any{"result": res})
+	})
+	// A transcript: one reply per pane.
+	mux.HandleFunc("/api/herdr/chat", func(w http.ResponseWriter, r *http.Request) {
+		reqs.Add(1)
+		key := "GET /api/herdr/chat limit=" + r.URL.Query().Get("limit")
+		kinds.add(key)
+		if os.Getenv("HI_REQLOG") != "" {
+			t.Logf("req %s %s", key, r.URL.RawQuery)
+		}
+		pane := r.URL.Query().Get("pane")
+		js(w, map[string]any{"session_id": "s-" + pane, "page": map[string]any{"start": 0, "end": 1, "items": []any{
+			map[string]any{"id": pane + "-1", "kind": "assistant", "text": "Done: the module is refactored.", "time": "2026-12-20T10:00:00Z"},
+		}}})
 	})
 	mux.HandleFunc("/api/herdr/info", func(w http.ResponseWriter, r *http.Request) { js(w, map[string]any{"online": true}) })
 	mux.HandleFunc("/ws/herdr", func(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +134,31 @@ func hiFake(t *testing.T, f herdrsynth.Feed, every time.Duration, sent, reqs *at
 	return "http://" + ln.Addr().String()
 }
 
+// hiReqKinds counts the backend's requests by route (and herdr RPC method).
+type hiReqKinds struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (k *hiReqKinds) add(key string) {
+	k.mu.Lock()
+	if k.n == nil {
+		k.n = map[string]int{}
+	}
+	k.n[key]++
+	k.mu.Unlock()
+}
+
+func (k *hiReqKinds) snapshot() map[string]int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	out := make(map[string]int, len(k.n))
+	for key, n := range k.n {
+		out[key] = n
+	}
+	return out
+}
+
 type hiSealer struct{}
 
 func (hiSealer) available() bool                 { return true }
@@ -135,12 +198,15 @@ func TestHerdrIdle(t *testing.T) {
 	if n, _ := strconv.Atoi(os.Getenv("HI_SECS")); n > 0 {
 		secs = n
 	}
-	for _, mode := range []string{"home", "herdr"} {
+	// agent: Herdr with one working Claude's conversation open (HI_OPEN,
+	// p0), as the window mostly is while someone follows an agent.
+	for _, mode := range []string{"home", "herdr", "agent"} {
 		if m := os.Getenv("HI_MODE"); m != "" && m != mode {
 			continue
 		}
 		var sent, reqs atomic.Int64
-		fake := hiFake(t, herdrsynth.Feed{Panes: panes, Spaces: 11, Working: 11}, every, &sent, &reqs)
+		var kinds hiReqKinds
+		fake := hiFake(t, herdrsynth.Feed{Panes: panes, Spaces: 11, Working: 11}, every, &sent, &reqs, &kinds)
 		a, _ := tlApp(40, 0)
 		if os.Getenv("HI_CLIENT") != "" { // the backend's polls go to the fake as well
 			a.client = api.NewClient(fake)
@@ -199,10 +265,17 @@ func TestHerdrIdle(t *testing.T) {
 			}
 			run(50 * time.Millisecond)
 		}
-		if mode == "herdr" {
+		if mode == "herdr" || mode == "agent" {
 			if err := tt.Click("Herdr"); err != nil {
 				t.Fatalf("no Herdr toggle: %v", err)
 			}
+		}
+		if mode == "agent" {
+			open := os.Getenv("HI_OPEN")
+			if open == "" {
+				open = "p0"
+			}
+			a.hdsOpenPane(a.hdsSelected().Host.ID, open)
 		}
 		bg := os.Getenv("HI_BG") != ""
 		if bg { // behind another app, as a window mostly is while agents work
@@ -215,7 +288,7 @@ func TestHerdrIdle(t *testing.T) {
 		}
 		var ms0, ms1 runtime.MemStats
 		runtime.ReadMemStats(&ms0)
-		b0, bt0, s0, c0, r0 := builds, buildTime, sent.Load(), hiCPU(), reqs.Load()
+		b0, bt0, s0, c0, r0, k0 := builds, buildTime, sent.Load(), hiCPU(), reqs.Load(), kinds.snapshot()
 		w0 := time.Now()
 		run(time.Duration(secs) * time.Second)
 		wall := time.Since(w0)
@@ -235,6 +308,21 @@ func TestHerdrIdle(t *testing.T) {
 		t.Log(fmt.Sprintf("%-8s %d panes, %d deltas in %v: cpu/delta %v (process, all goroutines), builds/delta %.2f, build/delta %v, alloc/delta %.1f KB, cpu %.1f%%, builds/s %.1f, http req/min %.1f",
 			mode, panes, n, wall.Round(time.Millisecond), per(cpu), float64(builds-b0)/float64(n), per(buildTime-bt0),
 			float64(ms1.TotalAlloc-ms0.TotalAlloc)/1024/float64(n), 100*cpu.Seconds()/wall.Seconds(), float64(builds-b0)/wall.Seconds(), float64(reqs.Load()-r0)/wall.Minutes()))
+		if os.Getenv("HI_CLIENT") != "" { // where the requests went, a minute
+			k1 := kinds.snapshot()
+			keys := make([]string, 0, len(k1))
+			for key := range k1 {
+				if k1[key] > k0[key] {
+					keys = append(keys, key)
+				}
+			}
+			sort.Slice(keys, func(i, j int) bool { return k1[keys[i]]-k0[keys[i]] > k1[keys[j]]-k0[keys[j]] })
+			for _, key := range keys {
+				t.Logf("%-8s req/min %6.1f  %s", mode, float64(k1[key]-k0[key])/wall.Minutes(), key)
+			}
+			// What connecting cost, before the measured span.
+			t.Logf("%-8s connect: %d GET /api/herdr/chat limit=1, %d requests in all", mode, k0["GET /api/herdr/chat limit=1"], r0)
+		}
 		a.Close()
 	}
 }
