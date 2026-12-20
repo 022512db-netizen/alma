@@ -49,6 +49,13 @@ const (
 	cvCrewFlowMax   = 6
 )
 
+// cvCrewPoll: while the timeline shows a run still going, it is read
+// again this often. A stopped turn settles its subagent runs after the
+// generation_stopped broadcast, and a background run ends with no
+// broadcast on the thread at all, so the rows would keep spinning
+// (Discord: tangcuyu).
+var cvCrewPoll = 4 * time.Second
+
 // cvCrewSpinStill holds every crew spinner at its first frame (the e2e
 // shots compare against references paused there).
 var cvCrewSpinStill bool
@@ -76,6 +83,7 @@ type cvCrewData struct {
 	missions []cvCrewMV
 	summary  string // "1 missions, 3 runs, 1 active"
 	runs     string // the pill's count
+	active   int    // runs not yet settled: the timeline is polled
 }
 
 type cvCrewMV struct {
@@ -167,6 +175,7 @@ type cvCrewState struct {
 
 	lastRun  time.Time
 	trailing *time.Timer
+	poll     *time.Timer // cvCrewPoll's next read, while a run is active
 
 	missionOpen map[string]bool
 	nodeOpen    map[string]bool
@@ -204,8 +213,30 @@ func (a *App) cvCrewFetch(id string) {
 				return
 			}
 			a.crew.cache[id] = d
+			a.cvCrewArmPoll(id, d)
 		})
 	}()
+}
+
+// cvCrewArmPoll reads the timeline again in cvCrewPoll while it shows an
+// active run of the open thread.
+func (a *App) cvCrewArmPoll(id string, d *cvCrewData) {
+	s := &a.crew
+	if s.poll != nil {
+		s.poll.Stop()
+		s.poll = nil
+	}
+	if d == nil || d.active == 0 || s.thread != id {
+		return
+	}
+	s.poll = time.AfterFunc(cvCrewPoll, func() {
+		a.update(func() {
+			a.crew.poll = nil
+			if a.crew.thread == id && a.current == id {
+				a.cvCrewFetch(id)
+			}
+		})
+	})
 }
 
 // cvCrewSync fetches the open thread's crew when the thread changes (the
@@ -235,7 +266,7 @@ func (a *App) cvCrewSync(c *ui.Context) {
 // 700ms with a trailing call.
 func (a *App) cvCrewOnEvent(ev api.Event) {
 	switch ev.Type {
-	case "generation_completed", "generation_error", "error", "subagent_message_added", "subagent_message_completed":
+	case "generation_completed", "generation_stopped", "generation_error", "error", "subagent_message_added", "subagent_message_completed":
 	default:
 		return
 	}
@@ -421,6 +452,7 @@ func cvCrewPrepare(tl *api.CVCrewTimeline) *cvCrewData {
 		d.missions = append(d.missions, mv)
 	}
 	d.runs = strconv.Itoa(runs)
+	d.active = active
 	d.summary = i18n.T("chat.crew.summary", "{{missions}} missions, {{runs}} runs, {{active}} active",
 		"missions", strconv.Itoa(len(tl.Missions)), "runs", d.runs, "active", strconv.Itoa(active))
 	return d
