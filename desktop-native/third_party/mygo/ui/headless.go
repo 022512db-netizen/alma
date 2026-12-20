@@ -87,6 +87,9 @@ type headless struct {
 	// timer runs: the Tester's time may stop or leap.
 	afterAt, afterFrom, repaintAt time.Time
 	clock                         func() time.Time
+	// noRender keeps present from drawing the scene in memory
+	// (Tester.SetRendering).
+	noRender bool
 }
 
 func (h *headless) size() (float32, float32, float32) { return h.w, h.h, h.scale }
@@ -96,7 +99,9 @@ func (h *headless) framesAtOnce() bool                { return h.atOnce }
 func (h *headless) occluded() bool                    { return h.hidden }
 func (h *headless) present(s *scene.Scene) {
 	h.last = s
-	h.img.Render(s)
+	if !h.noRender {
+		h.img.Render(s)
+	}
 }
 func (h *headless) afterTimer(at time.Time) {
 	h.afterAt = at
@@ -236,6 +241,7 @@ type Tester struct {
 	now     time.Time
 	frameAt time.Time
 	onFrame func(*image.RGBA) // OnFrame
+	paced   bool              // SetPaced
 }
 
 // NewTester starts testing view in a window of width×height DIPs. Two
@@ -369,6 +375,10 @@ func (t *Tester) send(ev platform.SurfaceEvent) {
 		ev.Clicks = t.clicks.Press(ev.Button, ev.X, ev.Y, uint32(t.now.UnixMilli()), platform.DefaultDoubleClick)
 	}
 	t.rt.event(ev)
+	if t.paced {
+		// The frame it asks for comes at the next refresh, in Advance.
+		return
+	}
 	t.settle()
 }
 
@@ -451,6 +461,23 @@ func (t *Tester) SetDirection(d Direction) {
 // SetRefreshRate sets the display's refresh rate, the pace of the frames
 // Advance runs while something moves; 60 by default (alma patch).
 func (t *Tester) SetRefreshRate(hz float32) { t.h.hz = hz }
+
+// SetPaced has input wait for the display, as a window's does: the frame
+// an event asks for comes at the next refresh, which Advance runs, rather
+// than at once with those it asks for after it. Benchmarks timing frames
+// use it to draw the frames a window would, one a refresh.
+func (t *Tester) SetPaced(paced bool) { t.paced = paced }
+
+// Invalidate asks for a frame built anew at the next refresh, as
+// Window.Invalidate does, for what changed outside the view's input.
+func (t *Tester) Invalidate() { t.h.invalidate() }
+
+// SetRendering turns drawing frames in memory on (the default) or off:
+// off, frames are built, laid out and painted into their scene as a
+// window's are, and Image shows the last frame drawn while it was on.
+// Benchmarks timing what a frame costs the CPU turn it off, as a GPU
+// draws a window's.
+func (t *Tester) SetRendering(on bool) { t.h.noRender = !on }
 
 // Frame renders another frame, as when the view's state changed.
 func (t *Tester) Frame() { t.h.requested.Store(true); t.settle() }
