@@ -22,7 +22,7 @@ const (
 	c3PermLaunchResponse = 0.72 // seconds
 	c3PermLaunchWait     = 600 * time.Millisecond
 	c3PermLaunchPoll     = 80 * time.Millisecond
-	c3PermLaunchTick     = 16 * time.Millisecond
+	c3PermLaunchTick     = time.Second / 120 // a step each refresh of a ProMotion display, not every other one
 	c3PermSourceFresh    = 5 * time.Second
 )
 
