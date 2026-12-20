@@ -42,3 +42,16 @@ func TestIgMarkImage(t *testing.T) {
 		t.Fatalf("missing model = %+v", out)
 	}
 }
+
+// An image endpoint typed into Image Generation becomes a custom provider
+// named after its host (Discord: fan).
+func TestIgCustomBody(t *testing.T) {
+	b := igCustomBody(" https://img.example.com/v1/ ", " sk-1 ")
+	if b["type"] != "custom" || b["baseURL"] != "https://img.example.com/v1" || b["apiKey"] != "sk-1" ||
+		b["name"] != "img.example.com" || b["enabled"] != true || b["imageGenerationMode"] != "sync" {
+		t.Fatalf("body = %+v", b)
+	}
+	if b := igCustomBody("not a url", ""); b["name"] != "not a url" {
+		t.Fatalf("fallback name = %v", b["name"])
+	}
+}

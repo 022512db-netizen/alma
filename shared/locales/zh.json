@@ -3045,6 +3045,10 @@
             "unavailable": "配置的模型当前不可用：",
             "addModel": "添加模型…",
             "addModelFailed": "添加模型失败。",
+            "customEndpoint": "自定义地址…",
+            "customKey": "API 密钥",
+            "customModel": "模型 ID",
+            "customAdd": "添加",
             "description": "图像生成技能（alma image generate / edit）使用的模型，涵盖 Gemini 和 OpenAI 兼容提供商（GPT Image、DALL·E…）。除非你在对话里点名别的模型，否则出图用的就是这里选的模型。「自动」会从你已启用的模型里挑一个。",
             "aspectRatio": "宽高比",
             "aspectRatioDescription": "生成图片的默认画面比例,也可在输入框里随时切换。"

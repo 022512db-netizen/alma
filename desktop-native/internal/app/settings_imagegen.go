@@ -1,6 +1,7 @@
 package app
 
 import (
+	"net/url"
 	"strings"
 	"time"
 
@@ -24,9 +25,19 @@ type igState struct {
 	provs   []api.ProvConfig
 	adding  bool
 	addErr  string
+
+	// The Custom endpoint… form: an image API that is no provider yet,
+	// added by its address, key and model (Discord: fan).
+	custom bool
+	cURL   string
+	cKey   string
+	cModel string
 }
 
-const igAuto = "__auto__"
+const (
+	igAuto   = "__auto__"
+	igCustom = "__custom__"
+)
 
 // igLoad is the useSWR(['image-models']) fetch, once per window.
 func (a *App) igLoad(st *igState) {
@@ -130,6 +141,69 @@ func (a *App) igAdd(st *igState, v string) {
 	}()
 }
 
+// igCustomBody is the custom provider an image endpoint becomes: named
+// after its host, sync like the Add Custom Provider dialog's default.
+func igCustomBody(baseURL, key string) map[string]any {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	name := baseURL
+	if u, err := url.Parse(baseURL); err == nil && u.Host != "" {
+		name = u.Host
+	}
+	return map[string]any{
+		"name": name, "type": "custom", "apiKey": strings.TrimSpace(key), "baseURL": baseURL, "apiFormat": "openai-chat",
+		"imageGenerationMode": "sync", "models": []string{}, "enabled": true,
+	}
+}
+
+// igAddCustom creates the provider, enables mid on it as an image model
+// and picks it.
+func (a *App) igAddCustom(st *igState) {
+	mid := strings.TrimSpace(st.cModel)
+	if a.client == nil || mid == "" || strings.TrimSpace(st.cURL) == "" || st.adding {
+		return
+	}
+	body := igCustomBody(st.cURL, st.cKey)
+	client := a.client
+	st.adding, st.addErr = true, ""
+	go func() {
+		pr, err := client.ProvCreate(a.ctx, body)
+		if err == nil && pr != nil {
+			_, err = client.ProvUpdateModels(a.ctx, pr.ID, []string{mid}, igMarkImage(nil, mid))
+		}
+		a.update(func() {
+			st.adding = false
+			if err != nil || pr == nil {
+				st.addErr = i18n.T("settings.imageGen.addModelFailed", "Could not add the model.")
+				return
+			}
+			a.sw.set("imageGen.model", pr.ID+":"+mid)
+			st.custom, st.cURL, st.cKey, st.cModel = false, "", "", ""
+			st.asked = false
+			a.igLoad(st)
+			a.provModelsChanged()
+		})
+	}()
+}
+
+// igCustomForm is the endpoint form under the Add a model… select.
+func (a *App) igCustomForm(c *ui.Context, p *theme.Palette, st *igState) {
+	T := i18n.T
+	ui.Column(c.Key("image-gen-custom")).Margin(sgHintY, 0, 0, 0).Gap(sgHintY).Children(func() {
+		provInput(c.Key("url"), p, &st.cURL, "https://api.example.com/v1")
+		provInput(c.Key("key"), p, &st.cKey, T("settings.imageGen.customKey", "API key")).Password()
+		provInput(c.Key("model"), p, &st.cModel, T("settings.imageGen.customModel", "Model ID"))
+		ui.Row(c).Gap(sgIconX).Children(func() {
+			empty := strings.TrimSpace(st.cURL) == "" || strings.TrimSpace(st.cModel) == ""
+			if sButton(c.Key("add"), p, btnPrimary, T("settings.imageGen.customAdd", "Add"), empty || st.adding).Clicked() {
+				a.igAddCustom(st)
+			}
+			if sButton(c.Key("cancel"), p, btnGhost, T("common.cancel", "Cancel"), st.adding).Clicked() {
+				st.custom, st.addErr = false, ""
+			}
+		})
+	})
+}
+
 func (a *App) settingsImageGen(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := pageState[igState](s, "imageGen")
@@ -174,13 +248,21 @@ func (a *App) settingsImageGen(c *ui.Context, p *theme.Palette) {
 					line := func(fn func()) {
 						ui.Row(c).Margin(sgHintY, 0, 0, 0).Gap(sgIconX).AlignItems(ui.Center).Children(fn)
 					}
-					if add := igAddOptions(st.provs, models); !st.loading && st.err == nil && len(add) > 0 {
+					if !st.loading && st.err == nil && !st.custom {
 						ui.Row(c).Margin(sgHintY, 0, 0, 0).Children(func() {
-							opts := append([]selOpt{{"", T("settings.imageGen.addModel", "Add a model…")}}, add...)
+							opts := append([]selOpt{{"", T("settings.imageGen.addModel", "Add a model…")}}, igAddOptions(st.provs, models)...)
+							opts = append(opts, selOpt{igCustom, T("settings.imageGen.customEndpoint", "Custom endpoint…")})
 							if v, ok := s.sSelect(c, p, "image-gen-add", "", opts); ok && v != "" && !st.adding {
-								a.igAdd(st, v)
+								if v == igCustom {
+									st.custom, st.addErr = true, ""
+								} else {
+									a.igAdd(st, v)
+								}
 							}
 						})
+					}
+					if st.custom {
+						a.igCustomForm(c, p, st)
 					}
 					if st.addErr != "" {
 						sDesc(c, p, st.addErr, 0).TextColor(p.Destructive).Margin(sgHintY, 0, 0, 0)

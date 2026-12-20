@@ -3046,6 +3046,10 @@
             "unavailable": "Configured model not currently available:",
             "addModel": "Add a model…",
             "addModelFailed": "Could not add the model.",
+            "customEndpoint": "Custom endpoint…",
+            "customKey": "API key",
+            "customModel": "Model ID",
+            "customAdd": "Add",
             "description": "Model the image-gen skill (alma image generate / edit) uses — across Gemini and OpenAI-compatible providers (GPT Image, DALL·E…). Whatever you pick here is what generates, unless you name another model in a request. Auto lets Alma choose from the models you have enabled.",
             "aspectRatio": "Aspect ratio",
             "aspectRatioDescription": "Default shape for generated images. Can also be changed from the composer."
