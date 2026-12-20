@@ -198,6 +198,9 @@ func TestHerdrIdle(t *testing.T) {
 	if os.Getenv("MYGO_PERF") == "" {
 		t.Skip("MYGO_PERF not set")
 	}
+	if os.Getenv("HI_MEMPROF") != "" {
+		runtime.MemProfileRate = 4096
+	}
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	// No Keychain: the hosts list is a file, sealed by nothing.
 	store := &hoStore{path: filepath.Join(t.TempDir(), hoHostsFile), sealer: hiSealer{}, now: time.Now}
@@ -235,6 +238,7 @@ func TestHerdrIdle(t *testing.T) {
 		}
 		posted := make(chan postedFn, 1<<16)
 		var postBy hiReqKinds // HI_POSTTRACE: who posts redrawing work
+		var postAt map[string]int
 		postTrace := os.Getenv("HI_POSTTRACE") != ""
 		a.post = func(fn func()) {
 			if postTrace {
@@ -244,16 +248,25 @@ func TestHerdrIdle(t *testing.T) {
 		}
 		a.postQuiet = func(fn func()) { posted <- postedFn{fn, false} }
 		if postTrace {
+			// Posts in the measured span only (postAt: its start's counts).
 			defer func() {
 				for k, n := range postBy.snapshot() {
-					t.Logf("%-8s posts %6d  %s", mode, n, k)
+					if n -= postAt[k]; n > 0 {
+						t.Logf("%-8s posts %6d  %s", mode, n, k)
+					}
 				}
 			}()
 		}
 		builds := 0
+		// HI_POSTTRACE: builds that follow posted work, and the rest (an
+		// After, an animation frame the view asked for).
+		invPending, postedBuilds := false, 0
 		var buildTime time.Duration
 		tt := ui.NewTester(func(c *ui.Context) {
 			builds++
+			if invPending {
+				invPending, postedBuilds = false, postedBuilds+1
+			}
 			s := time.Now()
 			a.View(c)
 			buildTime += time.Since(s)
@@ -279,6 +292,7 @@ func TestHerdrIdle(t *testing.T) {
 				case p := <-posted:
 					p.fn()
 					if p.redraw {
+						invPending = true
 						tt.Invalidate()
 					}
 				case now := <-tick.C:
@@ -318,9 +332,22 @@ func TestHerdrIdle(t *testing.T) {
 			f, _ := os.Create(p + "." + mode)
 			pprof.StartCPUProfile(f)
 		}
+		// HI_MEMPROF: heap profiles at the span's start and end (diff them
+		// with pprof -base for what the span allocated).
+		memProf := func(suffix string) {
+			if p := os.Getenv("HI_MEMPROF"); p != "" {
+				runtime.GC()
+				f, _ := os.Create(p + "." + mode + "." + suffix)
+				pprof.Lookup("allocs").WriteTo(f, 0)
+				f.Close()
+			}
+		}
+		memProf("0")
 		var ms0, ms1 runtime.MemStats
 		runtime.ReadMemStats(&ms0)
 		b0, bt0, s0, c0, r0, k0 := builds, buildTime, sent.Load(), hiCPU(), reqs.Load(), kinds.snapshot()
+		postAt = postBy.snapshot()
+		pb0 := postedBuilds
 		w0 := time.Now()
 		run(time.Duration(secs) * time.Second)
 		wall := time.Since(w0)
@@ -329,6 +356,7 @@ func TestHerdrIdle(t *testing.T) {
 		if os.Getenv("HI_PROF") != "" {
 			pprof.StopCPUProfile()
 		}
+		memProf("1")
 		n := sent.Load() - s0
 		if n == 0 {
 			t.Fatalf("%s: no deltas", mode)
@@ -340,6 +368,9 @@ func TestHerdrIdle(t *testing.T) {
 		t.Log(fmt.Sprintf("%-8s %d panes, %d deltas in %v: cpu/delta %v (process, all goroutines), builds/delta %.2f, build/delta %v, alloc/delta %.1f KB, cpu %.1f%%, builds/s %.1f, http req/min %.1f",
 			mode, panes, n, wall.Round(time.Millisecond), per(cpu), float64(builds-b0)/float64(n), per(buildTime-bt0),
 			float64(ms1.TotalAlloc-ms0.TotalAlloc)/1024/float64(n), 100*cpu.Seconds()/wall.Seconds(), float64(builds-b0)/wall.Seconds(), float64(reqs.Load()-r0)/wall.Minutes()))
+		if postTrace {
+			t.Logf("%-8s builds after posted work %d, others %d", mode, postedBuilds-pb0, builds-b0-(postedBuilds-pb0))
+		}
 		if os.Getenv("HI_CLIENT") != "" { // where the requests went, a minute
 			k1 := kinds.snapshot()
 			keys := make([]string, 0, len(k1))
