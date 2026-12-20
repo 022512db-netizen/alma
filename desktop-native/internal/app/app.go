@@ -696,6 +696,7 @@ func (a *App) state(id string) *threadState {
 		ts.list.FollowEnd = true
 		ts.list.FollowAnimation = &ui.Smooth
 		ts.list.FollowFrameRate = sfStreamFPS
+		ts.list.Estimate = cvRowEstimate
 		a.states[id] = ts
 		a.evictStates()
 	}

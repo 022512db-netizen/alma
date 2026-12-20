@@ -99,6 +99,13 @@ func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadSta
 	}
 }
 
+// cvRowEstimate is how tall a chat's row is taken to be until its rows
+// are measured (ui.ListState.Estimate): at the list's default of 32 the
+// first frame of a chat built the last 30 messages, each answer with its
+// code and tables, of which 2 or 3 show; 40 MB and 30 ms on a 120 Hz
+// display. Shorter rows, the list builds as it lays them out.
+const cvRowEstimate = 240
+
 // cvScrollButton places the button: left-1/2 -translate-x-1/2, bottom
 // inputHeight + 26 (the list pane ends at the composer).
 func (a *App) cvScrollButton(c *ui.Context, p *theme.Palette, ts *threadState) {

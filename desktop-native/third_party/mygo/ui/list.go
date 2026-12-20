@@ -68,6 +68,12 @@ type ListState struct {
 	// each of the display's refreshes: a chat's end gliding as a reply
 	// streams in for as long as it streams.
 	FollowFrameRate float32
+	// Estimate, when set, is how tall a row is taken to be until one is
+	// measured, rather than the theme's Space(8). The first frame builds
+	// the rows the estimate fills the view with: rows much taller, as a
+	// chat's messages, would have it build dozens that never show. Rows
+	// shorter than the estimate, the list builds as it lays out.
+	Estimate float64
 	// Selected, when set, lets a click choose a row, as Up, Down, Home and
 	// End do while the list has the keyboard focus, and Page Up and Page
 	// Down on Linux and Windows: *Selected is the chosen row, -1 for none,
@@ -553,6 +559,9 @@ func (s *ListState) sync(e *node, n int) {
 		s.header.row = -1
 	}
 	s.heights.def = float64(e.c.theme.Space(8))
+	if s.Estimate > 0 {
+		s.heights.def = s.Estimate
+	}
 	if s.Key != nil && n > 0 {
 		if k := s.anchorKey; k != nil {
 			if j, ok := s.find(k, s.anchor, n); ok && j != s.anchor {
