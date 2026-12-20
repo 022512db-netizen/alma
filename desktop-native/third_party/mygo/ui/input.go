@@ -80,6 +80,7 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 		rt.webViewPress(x, y, ev.Button)
 	case platform.PointerLeave:
 		rt.pointerIn = false
+		rt.followMoved() // alma patch
 		if rt.pressed == nil {
 			rt.setHover(nil)
 		} else {
@@ -371,6 +372,7 @@ func (rt *engine) pointerMove(x, y float32) {
 			}
 		}
 		rt.autoscrollMove(x, y) // alma patch
+		rt.followMoved()        // alma patch
 	}
 }
 

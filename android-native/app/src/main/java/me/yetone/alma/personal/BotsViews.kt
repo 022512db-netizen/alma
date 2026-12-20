@@ -170,7 +170,7 @@ internal fun FormInputField(
 // MARK: - Chat Message Author Header & Speaking Pill
 
 @Composable
-fun BotAuthorHeader(author: BotAuthorMeta, modifier: Modifier = Modifier) {
+fun BotAuthorHeader(author: BotAuthorMeta, modifier: Modifier = Modifier, mood: BotMood = BotMood.IDLE) {
     val seed = author.slug.ifEmpty { author.name }
     val tint = botReadableTint(author.color)
     Row(
@@ -178,7 +178,7 @@ fun BotAuthorHeader(author: BotAuthorMeta, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BotAvatarCircle(avatar = author.avatar, colorHex = author.color, size = 20.dp, seed = seed)
+        BotAvatarCircle(avatar = author.avatar, colorHex = author.color, size = 20.dp, seed = seed, mood = mood)
         T(author.name, IosFont.footnote.copy(fontWeight = FontWeight.SemiBold), tint, maxLines = 1)
         T("@${author.slug}", IosFont.caption2, Theme.Text.tertiary, maxLines = 1)
     }
@@ -268,7 +268,7 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BotAvatarCircle(avatar = m.avatar, colorHex = m.color, size = 16.dp, seed = m.slug, speaking = isSpeaking)
+                        BotAvatarCircle(avatar = m.avatar, colorHex = m.color, size = 16.dp, seed = m.slug, mood = botMemberMood(room, isSpeaking))
                         T("@${m.slug}", IosFont.caption2.copy(fontWeight = if (isSpeaking) FontWeight.SemiBold else FontWeight.Medium), if (isSpeaking) tint else Theme.Text.primary, maxLines = 1)
                         // A group chat has no roles; old lead rooms keep theirs.
                         if (room.mode != "group" && m.role == "lead") {
@@ -962,6 +962,7 @@ private fun BotsDirectoryRoot(
                 app.bots.bots.forEach { bot ->
                     BotDirectoryRow(
                         bot = bot,
+                        mood = app.botMood(bot),
                         busy = busy,
                         onOpen = { onPush(BotsNavPage.BOT_PREFIX + bot.id) },
                         onOpenDM = { openDM(bot) },
@@ -1066,6 +1067,7 @@ internal const val BOT_DELETE_MESSAGE = "It leaves its rooms and group chats. It
 @Composable
 private fun BotDirectoryRow(
     bot: BotProfile,
+    mood: BotMood,
     busy: Boolean,
     onOpen: () -> Unit,
     onOpenDM: () -> Unit,
@@ -1082,7 +1084,7 @@ private fun BotDirectoryRow(
             fullSwipe = false,
         ) {
             BotDirectoryRowContent(
-                bot, busy,
+                bot, mood, busy,
                 Modifier.background(LocalSectionFill.current ?: Theme.Surface.cell),
                 onOpen, onOpenDM,
                 onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true },
@@ -1093,7 +1095,7 @@ private fun BotDirectoryRow(
             MenuItem("Open 1:1 Chat", "bubble.left", enabled = !busy && bot.enabled) { onOpenDM() },
             if (!bot.isDefault) MenuItem("Delete Bot", "trash", destructive = true) { onDelete() } else null,
         ), anchor, previewBackground = LocalSectionFill.current ?: Theme.Surface.cell) {
-            BotDirectoryRowContent(bot, busy, Modifier, onOpen = {}, onOpenDM = {}, onLongClick = null, separator = false)
+            BotDirectoryRowContent(bot, mood, busy, Modifier, onOpen = {}, onOpenDM = {}, onLongClick = null, separator = false)
         }
     }
 }
@@ -1101,6 +1103,7 @@ private fun BotDirectoryRow(
 @Composable
 private fun BotDirectoryRowContent(
     bot: BotProfile,
+    mood: BotMood,
     busy: Boolean,
     modifier: Modifier,
     onOpen: () -> Unit,
@@ -1114,7 +1117,7 @@ private fun BotDirectoryRowContent(
         onLongClick = onLongClick,
         separator = separator,
     ) {
-        BotAvatarCircle(avatar = bot.avatar, colorHex = bot.color, size = 32.dp, seed = bot.slug)
+        BotAvatarCircle(avatar = bot.avatar, colorHex = bot.color, size = 32.dp, seed = bot.slug, mood = mood)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

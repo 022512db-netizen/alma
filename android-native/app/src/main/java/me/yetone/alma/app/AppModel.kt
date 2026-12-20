@@ -187,7 +187,10 @@ class AppModel {
     /** The conversation on screen; its notifications stay silent, and
      *  opening it reads its new reply. */
     var visibleThread: ThreadModel? = null
-        set(v) { field = v; v?.threadId?.let { newReplies.markSeen(it) } }
+        set(v) { field = v; v?.threadId?.let { newReplies.markSeen(it); failedReplies = failedReplies - it } }
+    /** Chats whose last reply failed while they were not on screen; a bot's
+     *  avatar shows it until the chat is read or its next turn starts. */
+    var failedReplies by mutableStateOf<Set<String>>(emptySet()); private set
     /** Replies that ended while their chat was closed (New Replies). */
     val newReplies = me.yetone.alma.threads.NewReplies(
         { pairing?.id }, { threads.mapTo(HashSet()) { it.id } },
@@ -2305,6 +2308,7 @@ class AppModel {
                     PushCenter.noteGenerating(this, id, was, on, e.data["reason"]?.string)
                     if (!on) newReplies.generatingOff(id, was, visibleThread?.threadId)
                     generatingIds = if (on) generatingIds + id else generatingIds - id
+                    if (on && id in failedReplies) failedReplies = failedReplies - id
                     if (!on && id in subagentWorkingIds) scope.launch { settleLiveSubagents(id) }
                     bots.handleThreadGenerating(id, on, e.data)
                     patchThread(id) { it.copy(isGenerating = on) }
@@ -2324,6 +2328,10 @@ class AppModel {
             }
             "generation_completed" -> {
                 e.threadId?.let { bumpThreadActivity(it, e.timestamp) }
+            }
+            "generation_error" -> {
+                val tid = e.threadId
+                if (tid != null && visibleThread?.threadId != tid) failedReplies = failedReplies + tid
             }
             "settings_changed" -> scope.launch { refreshSettings() }
             "subagent_message_added", "subagent_message_delta" -> {

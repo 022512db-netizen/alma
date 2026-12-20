@@ -231,7 +231,7 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 				}
 				row.Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(10).Grow(1).MinWidth(0).Children(func() {
-						botAvatar(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 30, false)
+						botAvatarLive(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 30, a.botMoodOf(&b), "set", true)
 						ui.Column(c).Grow(1).MinWidth(0).Gap(1.5).Children(func() {
 							lbl := b.Name + "  @" + b.Slug
 							if b.IsDefault {
@@ -353,7 +353,7 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 				ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 						edAv := st.editAvatar
-						botAvatar(c.Key("ed-hdr-av"), p, &edAv, st.editColor, selBot.Slug, 24, false)
+						botAvatarLive(c.Key("ed-hdr-av"), p, &edAv, st.editColor, selBot.Slug, 24, a.botMoodOf(selBot), "ed", true)
 						d6H3(c, p, T("settings.bots.editHeading", "Edit {{bot}} (@{{slug}})", "bot", selBot.Name, "slug", selBot.Slug))
 					})
 					ui.Row(c).Gap(6).Children(func() {

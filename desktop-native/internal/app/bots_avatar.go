@@ -319,8 +319,14 @@ func botAvatarMotion(c *ui.Context, seed string, size float32, speaking bool) (b
 
 // botAvatar renders a bot's geometric face avatar (or custom emoji/glyph in a
 // quiet monochrome circle) at size × size DIPs.
+// Speaking, it thinks (botMoodThinking); see botAvatarLive for the other
+// moods.
 func botAvatar(c *ui.Context, p *theme.Palette, avatar *string, colorHex string, seed string, size float32, speaking bool) ui.Element {
-	return botAvatarSpecView(c, p, resolveBotAvatar(avatar, seed), botAccentColor(colorHex, ui.Hex(botAvatarDefaultColor)), seed, size, speaking, false)
+	mood := botMoodIdle
+	if speaking {
+		mood = botMoodThinking
+	}
+	return botAvatarLive(c, p, avatar, colorHex, seed, size, mood, "", false)
 }
 
 func botAvatarSpecView(c *ui.Context, p *theme.Palette, spec botAvatarSpec, body ui.Color, seed string, size float32, speaking, forceBlink bool) ui.Element {

@@ -2243,7 +2243,7 @@ struct ThreadsView: View {
         return BotsSidebarCardRow(picked: picked, action: {
             if let target { openFromCard(target) } else { openBotChat(bot) }
         }) {
-            BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 26, speaking: speaking)
+            BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 26, mood: app.botMood(bot))
                 .frame(width: GroupHeader.iconColumn)
             Text(bot.name)
                 .font(.body)

@@ -6,14 +6,8 @@
 
 package me.yetone.alma.personal
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,8 +38,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
-import kotlin.math.PI
-import kotlin.math.sin
 import kotlin.random.Random
 
 enum class BotAvatarShape(
@@ -67,7 +59,17 @@ enum class BotAvatarShape(
     DIAMOND("diamond", "Diamond", 16.0f, 0.88f),
     SHIELD("shield", "Shield", 14.8f, 0.96f);
 
-    fun buildPath(): Path = Path().apply {
+    fun buildPath(): Path = Path().also { path ->
+        trace(object : BotPathSink {
+            override fun moveTo(x: Float, y: Float) = path.moveTo(x, y)
+            override fun lineTo(x: Float, y: Float) = path.lineTo(x, y)
+            override fun cubicTo(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) = path.cubicTo(x1, y1, x2, y2, x3, y3)
+            override fun close() = path.close()
+        })
+    }
+
+    /** Draws the silhouette, in the 32×32 space, into p. */
+    fun trace(p: BotPathSink): Unit = with(p) {
         when (this@BotAvatarShape) {
             ORB -> {
                 moveTo(16f, 3.6f)
@@ -271,9 +273,9 @@ private fun parseBotHex(hexStr: String?): Color? {
     return hex(rgb)
 }
 
-private fun botLuminance(c: Color): Float = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
+internal fun botLuminance(c: Color): Float = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
 
-private fun botFaceBodyColor(hexStr: String?): Color =
+internal fun botFaceBodyColor(hexStr: String?): Color =
     parseBotHex(hexStr) ?: parseBotHex(BOT_AVATAR_DEFAULT_HEX)!!
 
 @Composable
@@ -306,8 +308,22 @@ private fun DrawScope.drawBotFace(
             drawPath(path, Color(0x57FAF9F6), style = Stroke(width = 1.2f))
         }
         val eye = if (lum > 0.62f) Color(0xFF1F1F23) else Color(0xFFFAF9F6)
+        drawBotEyes(shape, expr, blink, 0f, 0f, eye, arcPath)
+    }
+}
+
+/** Draws expr's eyes (blink: shut) looking (gx, gy) off centre, in the 32×32 space. */
+internal fun DrawScope.drawBotEyes(
+    shape: BotAvatarShape,
+    expr: BotAvatarExpr,
+    blink: Boolean,
+    gx: Float,
+    gy: Float,
+    eye: Color,
+    arcPath: Path,
+) {
         withTransform({
-            translate(left = 16f, top = shape.eyeY)
+            translate(left = 16f + gx, top = shape.eyeY + gy)
             scale(shape.eyeScale, shape.eyeScale, Offset.Zero)
         }) {
             fun pill(x: Float, y: Float, w: Float, h: Float, r: Float) {
@@ -362,8 +378,8 @@ private fun DrawScope.drawBotFace(
                 }
             }
         }
-    }
 }
+
 
 @Composable
 fun BotAvatarCircle(
@@ -374,6 +390,7 @@ fun BotAvatarCircle(
     speaking: Boolean = false,
     forceBlink: Boolean = false,
     modifier: Modifier = Modifier,
+    mood: BotMood? = null,
 ) {
     val spec = remember(avatar, seed) { BotAvatarSpec.resolve(avatar, seed) }
     val dark = LocalDark.current
@@ -395,31 +412,14 @@ fun BotAvatarCircle(
         }
         return
     }
-    val arcPath = remember { Path() }
-    if (speaking && !forceBlink) {
-        val phaseOffset = remember(seed) { (BotAvatarSpec.fnv1a(seed) % 2600u).toFloat() / 2600f }
-        val tr = rememberInfiniteTransition(label = "botAvatar")
-        val raw by tr.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
-            label = "cycle",
-        )
-        val pos = (raw + phaseOffset) % 1f
-        val blink = pos >= 0.946f
-        val dy = sin(pos * 2f * PI.toFloat()) * (size.value * 0.045f)
-        Canvas(
-            modifier
-                .size(size)
-                .graphicsLayer { translationY = dy.dp.toPx() },
-        ) {
-            drawBotFace(spec.shape, spec.expr, blink, colorHex, dark, arcPath)
-        }
-    } else {
+    if (forceBlink) {
+        val arcPath = remember { Path() }
         Canvas(modifier.size(size)) {
-            drawBotFace(spec.shape, spec.expr, forceBlink, colorHex, dark, arcPath)
+            drawBotFace(spec.shape, spec.expr, true, colorHex, dark, arcPath)
         }
+        return
     }
+    BotLiveFace(spec, botFaceBodyColor(colorHex), size, mood ?: if (speaking) BotMood.THINKING else BotMood.IDLE, modifier)
 }
 
 @Composable

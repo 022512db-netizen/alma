@@ -1215,7 +1215,14 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
         ) {
             val botAuthor = BotAuthorMeta.from(message.metadata.raw["botAuthor"])
             if (botAuthor != null) {
-                BotAuthorHeader(botAuthor)
+                BotAuthorHeader(
+                    botAuthor,
+                    mood = when {
+                        streaming -> me.yetone.alma.personal.BotMood.THINKING
+                        thread?.lastError != null && thread.messages.lastOrNull()?.id == message.id -> me.yetone.alma.personal.BotMood.ERROR
+                        else -> me.yetone.alma.personal.BotMood.IDLE
+                    },
+                )
             }
             val personal = LocalPersonalChat.current
             val cut = if (compaction == null) null else CompactionInline.cut(message)

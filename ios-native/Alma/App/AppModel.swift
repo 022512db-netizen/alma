@@ -179,6 +179,9 @@ final class AppModel {
     /// Replies that ended while their chat was off screen, and when: the
     /// list's New Replies, until the chat is opened. Kept on this phone.
     private(set) var unseenReplies: [String: Date] = [:]
+    /// Chats whose last reply failed while they were not on screen; a bot's
+    /// avatar shows it until the chat is read or its next turn starts.
+    private(set) var failedReplies: Set<String> = []
     /// A hardware-keyboard command from the menu bar (AlmaCommands); the
     /// list carries it out.
     var keyRequest: KeyRequest?
@@ -2307,7 +2310,7 @@ final class AppModel {
             guard let id = e.data["id"]?.string else { break }
             let on = e.data["isGenerating"]?.bool ?? false
             let was = generatingIds.contains(id)
-            if on { generatingIds.insert(id); generatingSeenAt[id] = Date() } else {
+            if on { generatingIds.insert(id); generatingSeenAt[id] = Date(); failedReplies.remove(id) } else {
                 if was { noteReplyEnded(id) }
                 generatingIds.remove(id)
                 if subagentWorkingIds.contains(id) {
@@ -2327,6 +2330,10 @@ final class AppModel {
         case "generation_completed":
             if let tid = e.threadId {
                 bumpThreadActivity(tid, at: e.timestamp)
+            }
+        case "generation_error":
+            if let tid = e.threadId, visibleThread?.threadId != tid {
+                failedReplies.insert(tid)
             }
         case "settings_changed":
             Task { await refreshSettings() }
@@ -2502,6 +2509,7 @@ extension AppModel {
         if unseenReplies[id] != nil || t.map({ ($0.readAt ?? .distantPast) < $0.updatedAt }) == true {
             postRead(id)
         }
+        failedReplies.remove(id)
         guard unseenReplies[id] != nil else { return }
         unseenReplies[id] = nil
         UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)

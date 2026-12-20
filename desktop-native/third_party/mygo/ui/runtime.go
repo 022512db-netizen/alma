@@ -462,6 +462,8 @@ type engine struct {
 	barHold    barHold // alma patch: a classic bar's arrow or track held
 	// auto is the container the middle button scrolls (alma patch).
 	auto autoscroll
+	// follow is the state of drawings following the pointer (alma patch).
+	follow pointerFollow
 	// latch is the element that took the last scroll, which the events of
 	// the same gesture keep going to (alma patch: scroll latching).
 	latch scrollLatch
@@ -575,6 +577,7 @@ func (rt *engine) runFrame() {
 	}
 	rt.inFrame = true
 	defer rt.endFrame()
+	rt.follow.quiet = false // alma patch
 
 	rt.frame++
 	rt.input = false
@@ -782,6 +785,7 @@ func (rt *engine) frameTime() time.Time {
 // the animation frames of windows out of sight.
 func (rt *engine) next() {
 	rt.redraw, rt.repaintDue, rt.held, rt.pacedBuild = false, time.Time{}, false, false
+	rt.follow.quiet, rt.follow.due = false, time.Time{} // alma patch
 	moving := rt.animating || rt.animRate > 0 || rt.repainting || !rt.repaintAt.IsZero()
 	switch {
 	case moving && rt.host.occluded():
@@ -816,6 +820,7 @@ func (rt *engine) next() {
 		rt.redraw, rt.repaintDue = true, rt.repaintAt
 	default:
 		rt.pace(0)
+		rt.follow.quiet = true // alma patch
 	}
 	rt.host.repaintTimer(rt.repaintDue)
 }
@@ -1090,6 +1095,7 @@ func (rt *engine) requestFrame() {
 		return
 	}
 	rt.redraw, rt.repaintDue, rt.pacedBuild = false, time.Time{}, false
+	rt.follow.quiet = false // alma patch
 	rt.host.requestFrame()
 }
 
@@ -1097,6 +1103,7 @@ func (rt *engine) requestFrame() {
 // the view shows, from outside the view (surface.Conn.Changed).
 func (rt *engine) changed() {
 	rt.redraw, rt.repaintDue, rt.pacedBuild = false, time.Time{}, false
+	rt.follow.quiet = false // alma patch
 	rt.host.requestFrame()
 }
 

@@ -269,7 +269,7 @@ func botReadableTint(_ hex: String?, dark: Bool) -> Color {
     return Color(red: rgb.r, green: rgb.g, blue: rgb.b)
 }
 
-private func botFaceBodyRGB(_ hex: String?) -> (r: Double, g: Double, b: Double) {
+func botFaceBodyRGB(_ hex: String?) -> (r: Double, g: Double, b: Double) {
     botAvatarRGB(hex) ?? botAvatarRGB(BotAvatarColor.defaultHex)!
 }
 
@@ -302,55 +302,7 @@ private struct BotFaceCanvas: View {
             let eyeColor: Color = lum > 0.62
                 ? Color(red: 0x1f / 255, green: 0x1f / 255, blue: 0x23 / 255)
                 : Color(red: 0xfa / 255, green: 0xf9 / 255, blue: 0xf6 / 255)
-
-            ctx.translateBy(x: 16, y: shape.eyeY)
-            ctx.scaleBy(x: shape.eyeScale, y: shape.eyeScale)
-
-            func fillPill(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) {
-                ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: r), with: .color(eyeColor))
-            }
-            func fillDot(_ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat) {
-                ctx.fill(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)), with: .color(eyeColor))
-            }
-            func strokeArc(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat, _ x3: CGFloat, _ y3: CGFloat, _ w: CGFloat) {
-                var a = Path()
-                a.move(to: CGPoint(x: x0, y: y0))
-                a.addCurve(to: CGPoint(x: x3, y: y3), control1: CGPoint(x: x1, y: y1), control2: CGPoint(x: x2, y: y2))
-                ctx.stroke(a, with: .color(eyeColor), style: StrokeStyle(lineWidth: w, lineCap: .round))
-            }
-
-            if blink {
-                fillPill(-6.0, -0.65, 3.8, 1.3, 0.65)
-                fillPill(2.2, -0.65, 3.8, 1.3, 0.65)
-                return
-            }
-
-            switch expr {
-            case .calm:
-                fillPill(-5.55, -3.1, 2.7, 6.2, 1.35)
-                fillPill(2.85, -3.1, 2.7, 6.2, 1.35)
-            case .happy:
-                strokeArc(-6.4, 1.1, -5.4, -1.9, -3.0, -1.9, -2.0, 1.1, 2.4)
-                strokeArc(2.0, 1.1, 3.0, -1.9, 5.4, -1.9, 6.4, 1.1, 2.4)
-            case .wink:
-                fillPill(-5.55, -3.1, 2.7, 6.2, 1.35)
-                strokeArc(2.0, 1.0, 3.0, -1.9, 5.4, -1.9, 6.4, 1.0, 2.4)
-            case .keen:
-                fillPill(-4.15, -4.1, 2.7, 6.6, 1.35)
-                fillPill(3.95, -4.1, 2.7, 6.6, 1.35)
-            case .focus:
-                fillPill(-6.4, -1.15, 4.4, 2.3, 1.15)
-                fillPill(2.0, -1.15, 4.4, 2.3, 1.15)
-            case .wow:
-                fillDot(-4.45, 0, 2.55)
-                fillDot(4.45, 0, 2.55)
-            case .doze:
-                strokeArc(-6.4, -0.4, -5.3, 2.0, -3.1, 2.0, -2.0, -0.4, 2.2)
-                strokeArc(2.0, -0.4, 3.1, 2.0, 5.3, 2.0, 6.4, -0.4, 2.2)
-            case .curio:
-                fillPill(-5.6, -3.8, 2.7, 7.2, 1.35)
-                fillDot(4.35, 0.4, 1.95)
-            }
+            botDrawEyes(ctx, shape: shape, expr: expr, blink: blink, color: eyeColor)
         }
         .frame(width: size, height: size)
     }
@@ -363,9 +315,11 @@ struct BotAvatarCircle: View {
     var size: CGFloat = 24
     var speaking: Bool = false
     var forceBlink: Bool = false
+    /// What the bot is doing (BotAvatarLive.swift); speaking alone reads as
+    /// thinking.
+    var mood: BotMood? = nil
 
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let spec = BotAvatarSpec.resolve(avatar: avatar, seed: fallback)
@@ -376,18 +330,11 @@ struct BotAvatarCircle: View {
                 .frame(width: size, height: size)
                 .background(Color.primary.opacity(0.06), in: Circle())
                 .overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75))
-        } else if speaking && !reduceMotion && !forceBlink {
-            let offset = Double(BotAvatarSpec.fnv1a(fallback) % 2600) / 1000.0
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tl in
-                let t = (tl.date.timeIntervalSinceReferenceDate + offset).truncatingRemainder(dividingBy: 2.6)
-                let pos = t < 0 ? t + 2.6 : t
-                let blink = pos >= 2.46
-                let dy = sin((pos / 2.6) * .pi * 2) * (size * 0.045)
-                BotFaceCanvas(shape: spec.shape, expr: spec.expr, blink: blink, colorHex: colorHex, size: size, dark: scheme == .dark)
-                    .offset(y: dy)
-            }
+        } else if forceBlink {
+            BotFaceCanvas(shape: spec.shape, expr: spec.expr, blink: true, colorHex: colorHex, size: size, dark: scheme == .dark)
         } else {
-            BotFaceCanvas(shape: spec.shape, expr: spec.expr, blink: forceBlink, colorHex: colorHex, size: size, dark: scheme == .dark)
+            BotLiveFace(shape: spec.shape, expr: spec.expr, rgb: botFaceBodyRGB(colorHex), size: size,
+                        mood: mood ?? (speaking ? .thinking : .idle))
         }
     }
 }

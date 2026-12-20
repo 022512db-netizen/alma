@@ -12,7 +12,7 @@ import (
 
 // botAuthorBadge renders the bot identity header above an assistant message
 // whenever metadata.botAuthor is set (Bot Rooms, custom Bot DMs, Team).
-func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message) {
+func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, streaming, last bool) {
 	if m.Role() != "assistant" {
 		return
 	}
@@ -29,7 +29,7 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message) {
 		seed = ba.Name
 	}
 	ui.Row(c.Key("bot-author-"+m.ID)).Padding(0, 13, 0, 13).Margin(0, 0, 3.25, 0).Gap(6).AlignItems(ui.Center).Children(func() {
-		botAvatar(c.Key("av"), p, ba.Avatar, colorHex, seed, 18, false)
+		botAvatarLive(c.Key("av"), p, ba.Avatar, colorHex, seed, 18, a.botMessageMood(m, streaming, last), "msg-"+m.ID, false)
 		ui.Text(c, ba.Name).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
 		if ba.Slug != "" {
 			ui.Text(c, "@"+ba.Slug).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
@@ -100,7 +100,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 					chip := ui.Row(c.Key("rm-mem-"+m.BotID)).Padding(2.5, 8).Gap(5).AlignItems(ui.Center).
 						Radius(999).Background(bg).Border(1, border)
 					chip.Children(func() {
-						botAvatar(c.Key("av"), p, m.Avatar, m.Color, m.Slug, 16, isSpeaking)
+						botAvatarLive(c.Key("av"), p, m.Avatar, m.Color, m.Slug, 16, botMemberMood(room, m, isSpeaking), "chip-"+room.ThreadID, false)
 						label := m.Name
 						label += botRoomRoleSuffix(room.Mode, m.Role)
 						if isSpeaking {
@@ -383,8 +383,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					}
 				})
 				row.Children(func() {
-					speaking := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.generating[*bot.DmThreadID]
-					botAvatar(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 18, speaking)
+					botAvatarLive(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 18, a.botMoodOf(&bot), "sb", true)
 					ui.Text(c, bot.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
 					if bot.IsDefault {
 						ui.Text(c, T("bots.sidebar.main", "main")).FontSize(10).TextColor(p.MutedForeground).Shrink(0)

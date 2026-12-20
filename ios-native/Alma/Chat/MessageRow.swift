@@ -1060,7 +1060,8 @@ private struct AssistantRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let botAuthor {
-                BotAuthorHeader(author: botAuthor)
+                BotAuthorHeader(author: botAuthor, mood: streaming ? .thinking
+                    : thread?.lastError != nil && thread?.messages.last?.id == message.id ? .error : .idle)
             }
             let groups = groupedParts()
             if let notice, notice.isRoutineReply, !streaming {

@@ -78,12 +78,13 @@ private func botTaskStatusLabel(_ status: String) -> String {
 struct BotAuthorHeader: View {
     @Environment(\.colorScheme) private var scheme
     let author: BotAuthorMeta
+    var mood: BotMood = .idle
 
     var body: some View {
         let seed = author.slug.isEmpty ? author.name : author.slug
         let tint = botReadableTint(author.color, dark: scheme == .dark)
         HStack(spacing: 6) {
-            BotAvatarCircle(avatar: author.avatar, fallback: seed, colorHex: author.color, size: 20)
+            BotAvatarCircle(avatar: author.avatar, fallback: seed, colorHex: author.color, size: 20, mood: mood)
             Text(author.name)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(tint)
@@ -209,7 +210,7 @@ struct BotRoomBannerView: View {
                         let isSpeaking = speakingBotId == member.botId
                         let tint = botReadableTint(member.color, dark: scheme == .dark)
                         HStack(spacing: 5) {
-                            BotAvatarCircle(avatar: member.avatar, fallback: member.slug, colorHex: member.color, size: 18, speaking: isSpeaking)
+                            BotAvatarCircle(avatar: member.avatar, fallback: member.slug, colorHex: member.color, size: 18, mood: botMemberMood(room: room, member: member, speaking: isSpeaking))
                             Text(member.name)
                                 .font(.caption.weight(isSpeaking ? .semibold : .medium))
                                 .foregroundStyle(isSpeaking ? tint : Theme.Text.primary)
@@ -816,7 +817,7 @@ struct BotsDirectoryView: View {
                             BotDetailView(bot: bot, onOpenThread: onOpenThread)
                         } label: {
                             HStack(spacing: 10) {
-                                BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 32)
+                                BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 32, mood: app.botMood(bot))
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(bot.name)
