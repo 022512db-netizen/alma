@@ -11941,6 +11941,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.log(`  cooldownMinutes: ${settings.defaults?.cooldownMinutes ?? 30} (min time between patrol replies per group)`);
                 console.log(`  quietMinutes: ${settings.defaults?.quietMinutes ?? 5} (only patrol if no messages for this long)`);
                 console.log(`  enabled: ${settings.defaults?.enabled ?? true}`);
+                console.log(`  continueSeconds: ${settings.defaults?.continueSeconds ?? 120} (after Alma replies, messages within this long count as talking to it; 0 = off)`);
                 if (settings.groups && Object.keys(settings.groups).length > 0) {
                     console.log(`\nPer-group overrides:`);
                     for (const [gid, overrides] of Object.entries(settings.groups)) {
@@ -11958,7 +11959,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 const chatId = args[5]; // optional, for per-group override
                 if (!key || !value) {
                     console.error('Usage: alma group participation set <key> <value> [chatId]');
-                    console.error('Keys: randomBoostRate, cooldownMinutes, quietMinutes, enabled');
+                    console.error('Keys: randomBoostRate, cooldownMinutes, quietMinutes, enabled, reactionRate, continueSeconds');
                     process.exit(1);
                 }
                 const numVal = key === 'enabled' ? value === 'true' : Number(value);

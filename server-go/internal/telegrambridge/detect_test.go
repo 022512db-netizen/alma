@@ -97,3 +97,35 @@ func TestDetectSkippedKeepsTwentyInMapOrder(t *testing.T) {
 		t.Fatalf("after clear = %s", v)
 	}
 }
+
+// The follow-up window after the bot's reply is group-settings.json
+// continueSeconds (Discord: Doraemon): 120 s unset, 0 turns it off, a
+// group's own value wins over the default.
+func TestDetectContinueWindow(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	win := func(id int64) float64 { return continueWindowMS(groupSettingNum(id, "continueSeconds", 120)) }
+	if w := win(-1); w != 120_000 {
+		t.Fatalf("no file: %v", w)
+	}
+	p := filepath.Join(home, ".config", "alma", "group-settings.json")
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	for _, c := range []struct {
+		json string
+		want float64
+	}{
+		{`{"defaults":{"continueSeconds":0}}`, 0},
+		{`{"defaults":{"continueSeconds":30}}`, 30_000},
+		{`{"defaults":{"continueSeconds":0},"groups":{"-1":{"continueSeconds":45}}}`, 45_000},
+		{`{"defaults":{"continueSeconds":60},"groups":{"-2":{"continueSeconds":0}}}`, 60_000},
+		{`{"groups":{"-1":{"continueSeconds":"0"}}}`, 0},
+		{`{"groups":{"-1":{"continueSeconds":-5}}}`, 0},
+		{`{"groups":{"-1":{"continueSeconds":"x"}}}`, 120_000},
+		{`{"groups":{"-1":{"continueSeconds":null}}}`, 120_000},
+	} {
+		_ = os.WriteFile(p, []byte(c.json), 0o644)
+		if w := win(-1); w != c.want {
+			t.Errorf("%s: %v, want %v", c.json, w, c.want)
+		}
+	}
+}

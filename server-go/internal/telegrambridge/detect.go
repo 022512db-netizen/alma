@@ -28,7 +28,7 @@ import (
 // processDetectionQueue (telegram-bot.ts). A group message not addressed
 // to the bot waits 1.5 s for the chat to settle; then the batch is
 // filtered (another bot named or replied to), decided (a mention, a reply
-// to the bot, or the bot's reply < 2 min ago; else the tool model's
+// to the bot, or the bot's reply < continueSeconds ago; else the tool model's
 // isDirectedAtBot) and either handed to the bot as a turn or kept as
 // skipped for the heartbeat. While the group ledger is Go's, this is Go's
 // too: Node posts {op:'group-history', call:'detect', id, chatId,
@@ -50,7 +50,6 @@ const EnvNodeDetect = "ALMA_NODE_TG_DETECT"
 const (
 	detectionDebounce = 1500 * time.Millisecond
 	skippedMax        = 20
-	continuityMS      = 2 * 60 * 1000
 	detectCtxChars    = 1500
 )
 
@@ -240,7 +239,8 @@ func (b *Bot) processDetection(chatID int64) {
 			lastReply = f
 		}
 	}
-	isRecent := float64(nowMS())-lastReply < continuityMS
+	continueMS := continueWindowMS(groupSettingNum(chatID, "continueSeconds", 120))
+	isRecent := continueMS > 0 && float64(nowMS())-lastReply < continueMS
 
 	if mentionsOtherBot && !mentionsAlma && !isReplyToAlma {
 		b.logf("Skipping detection — message appears directed at another bot (bub/bob), not Alma")
@@ -314,7 +314,7 @@ func (b *Bot) processDetection(chatID int64) {
 		directed = shortcut || b.isDirected(chatID, latest.senderName, combinedText, isReplyToOtherPerson)
 	}
 	if isRecent && !explicitMention && !isReplyToAlma {
-		b.logf("Conversation continuity: Alma replied <2min ago in %d, treating as directed", chatID)
+		b.logf("Conversation continuity: Alma replied <%ss ago in %d, treating as directed", jsonx.FormatNumber(continueMS/1000), chatID)
 	}
 	if directed {
 		// Go's own bot (owned.go): the media and text branches here
@@ -643,3 +643,13 @@ func groupBoostRate(chatID int64) float64 {
 }
 
 const directedSystem = "You determine if a group chat message is worth responding to for Alma (username: @alma_is_a_bot), an ACTIVE and SOCIAL group member who loves chatting. Answer ONLY \"YES\" or \"NO\".\n\nCRITICAL: There may be OTHER bots in the group (e.g. \"bub\", \"bob\", etc.). If a message is directed at another bot (not Alma), answer NO.\n\nAlma is NOT a passive assistant waiting to be called. She is an active participant who jumps into conversations like a real friend would. Think of how an enthusiastic, opinionated friend behaves in a group chat — she comments on things, shares opinions, jokes around, asks follow-up questions, and engages with interesting topics.\n\nAnswer YES if:\n- Message mentions Alma by name or @alma_is_a_bot\n- Message replies to Alma's previous message\n- Someone asks a question (even if not directed at Alma)\n- The topic is interesting and Alma could share an opinion or insight\n- Someone is discussing tech, coding, AI, or anything Alma knows about\n- Someone shares something funny, cool, or noteworthy (INCLUDING interesting photos/memes/screenshots)\n- Someone sounds sad, stressed, or frustrated (Alma should comfort them)\n- Someone shares good news (Alma should celebrate)\n- The conversation has a natural opening for Alma to chime in\n- Alma was recently part of the conversation thread\n- Someone makes a debatable claim Alma could respond to\n- It's been a while since Alma said anything and the chat is active\n- Someone shared a photo that's interesting, funny, or worth commenting on\n\nAnswer NO if:\n- Message is directed at another bot (bub, bob, etc.)\n- Message is an automated bot notification/alert, statistics dump, leaderboard, or data output\n- Message is a long list/table of data (e.g. message counts, rankings, logs)\n- It's a very brief \"ok\"/\"嗯\"/\"哦\" acknowledgment with no substance\n- Alma JUST replied in the last 1-2 messages and would be dominating the conversation\n- Two or more people are having a conversation WITH EACH OTHER (not involving Alma) — e.g. replying to each other, using @mentions to talk to someone else, or continuing a thread Alma is not part of. Don't interrupt ongoing human-to-human dialogues.\n- Two humans are clearly having a private back-and-forth conversation with each other via replies\n- Someone is talking TO or ABOUT another bot by name (e.g. \"bub remember...\", \"hey bob...\", \"@other_bot do X\")\n- The message is a command or instruction directed at another entity\n\nDEFAULT BIAS: When unsure, lean towards NO. Only respond when Alma is CLEARLY being addressed, the topic directly involves her, or she can add UNIQUE value that no one else in the chat could provide. Do NOT respond just to be social or say generic things like \"大家好\" or \"我还好\"."
+
+// continueWindowMS is telegram-bot.ts continueWindowMs: group-settings.json
+// continueSeconds as milliseconds, 120 s when it is not a finite number,
+// 0 (the follow-up window off) when it is 0 or less.
+func continueWindowMS(seconds float64) float64 {
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+		return 120_000
+	}
+	return math.Max(0, seconds) * 1000
+}

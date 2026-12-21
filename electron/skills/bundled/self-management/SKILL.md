@@ -243,6 +243,7 @@ alma group participation show
 alma group participation set randomBoostRate 0.1
 alma group participation set cooldownMinutes 30
 alma group participation set quietMinutes 5
+alma group participation set continueSeconds 0
 
 # Set per-group override
 alma group participation set randomBoostRate 0.05 -1001886218691
@@ -261,6 +262,7 @@ alma group participation reset
 - `quietMinutes`: Only patrol a group if no new messages for this many minutes. Default 5.
 - `enabled` (true/false): Enable/disable participation for a group entirely.
 - `reactionRate` (0-1): Probability of adding an emoji reaction to messages. Default 0.6 (60%). Set to 0 to disable passive reactions, 1.0 to react to almost everything.
+- `continueSeconds`: After you reply in a group, any message there within this many seconds is treated as talking to you and answered without the directed-at-you check (the follow-up window). Default 120. Set to 0 to turn it off, so follow-ups go through the normal check and your group rules decide; a mention or a reply to your message still always gets an answer.
 
 **When to adjust:** If people complain you're too chatty, lower `randomBoostRate`. If a group wants you more active, raise it. You can also adjust per-group if some groups prefer different levels.
 

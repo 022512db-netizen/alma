@@ -74,6 +74,15 @@ export function formatTelegramDownloadError(rawError: string): string {
     return trimmed || 'unknown download error';
 }
 
+/** How long after Alma's last reply in a group a message counts as still talking to
+ * it: group-settings.json continueSeconds, 120 s when unset or not a number, 0 = off. */
+export function continueWindowMs(seconds: unknown): number {
+    if (seconds === null || seconds === undefined) return 120_000;
+    const n = Number(seconds);
+    if (!Number.isFinite(n)) return 120_000;
+    return Math.max(0, n) * 1000;
+}
+
 export interface TelegramSettings {
     enabled: boolean;
     botToken: string;
@@ -2639,10 +2648,12 @@ export class TelegramBot {
         // Check if any message is a reply to Alma's message
         const isReplyToAlma = pending.some(p => p.msg.reply_to_message?.from?.id === this.botId);
 
-        // Conversation continuity: if Alma replied in this group very recently (< 2 min),
-        // treat follow-up messages as likely still directed at Alma
+        // Conversation continuity: if Alma replied in this group very recently
+        // (continueSeconds, default 120; 0 turns it off), treat follow-up messages
+        // as likely still directed at Alma
         const lastReply = (await this.ledgerView(chatId)).lastReply.get(chatId) || 0;
-        const isRecentConversation = Date.now() - lastReply < 2 * 60 * 1000;
+        const continueMs = continueWindowMs(this.loadGroupSettings(chatId).continueSeconds);
+        const isRecentConversation = continueMs > 0 && Date.now() - lastReply < continueMs;
 
         if (mentionsOtherBot && !mentionsAlma && !isReplyToAlma) {
             console.log(`[TelegramBot] Skipping detection — message appears directed at another bot (bub/bob), not Alma`);
@@ -2677,7 +2688,7 @@ export class TelegramBot {
             isRecentConversation ||
             (await this.isDirectedAtBot(chatId, latest.senderName, combinedText, detectionImages, isReplyToOtherPerson));
         if (isRecentConversation && !explicitMention && !isReplyToAlma) {
-            console.log(`[TelegramBot] Conversation continuity: Alma replied <2min ago in ${chatId}, treating as directed`);
+            console.log(`[TelegramBot] Conversation continuity: Alma replied <${continueMs / 1000}s ago in ${chatId}, treating as directed`);
         }
         if (directed) {
             await this.emitDetected(chatId, latest.senderName, latest.msg);
@@ -3689,6 +3700,7 @@ neutral|5|普通闲聊`,
         quietMinutes?: number;
         enabled?: boolean;
         reactionRate?: number;
+        continueSeconds?: number;
     } {
         try {
             const settingsPath = path.join(os.homedir(), '.config', 'alma', 'group-settings.json');
