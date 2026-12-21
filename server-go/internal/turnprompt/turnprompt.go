@@ -344,6 +344,9 @@ func Assemble(f *Facts) Prompt {
 	}
 	sp.WriteString("\n" + contextRecallText)
 	sp.WriteString(readOnlyText)
+	if !f.Headless {
+		sp.WriteString(judgmentText)
+	}
 	if f.PoweredByAlma {
 		sp.WriteString(poweredByAlmaText)
 	}

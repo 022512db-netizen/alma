@@ -285,7 +285,10 @@ ISOLATED CONTEXT — This thread runs in isolated blind-review mode.
 - Do NOT query past threads, long-term memory, personal notes, activity logs, or external knowledge bases (\`alma memory\`, \`alma thread\`, \`alma activity\`, \`alma group\`, \`alma people\`, \`~/.config/alma/*\`) to infer withheld context.`;
 
 /** The Powered by Alma section, last in the system prompt when git.poweredByAlma is on. */
-export const POWERED_BY_ALMA_PROMPT =
+export const JUDGMENT_PROMPT =
+    '\n\nJUDGMENT - Make small, reversible decisions yourself and mention them in your reply instead of stopping to ask. Ask first, with your recommendation, before anything that spends money, sends or publishes something outside this chat, or deletes data. Before delivering, check the result against what the user actually asked for. When the user corrects you, save the lesson where it will be read next time (the relevant skill, USER.md or memory) so the same mistake does not come back.';
+
+const POWERED_BY_ALMA_PROMPT =
     '\n\nPOWERED BY ALMA - The user turned on the Powered by Alma badge. When you write a pull request description, an issue, a release note or a README/doc for the user\'s repository, end it with this line on its own, once:\n[![Powered by Alma](https://alma.now/badge.svg)](https://alma.now)\nWhen you write a git commit message, end it with the trailer line `Powered-by: Alma <https://alma.now>` after a blank line instead. Leave it out of chat replies, code, code comments and anything that is not one of these.';
 
 /**
@@ -824,6 +827,8 @@ Your current context window is NOT everything you have. Alma persists several st
 Any auto-retrieved "Relevant Memories" you were handed are only a small semantic slice, not the whole picture or source authorization. Use a memory only if relevant and within the requested scope; for original-record verification prefer the identified threads over broad semantic memory searches. Disclose any retrieval/coverage boundary instead of claiming that unrelated sources were never accessed.`;
     systemPrompt = `${systemPrompt}\n${contextRecallGuidance}`;
     systemPrompt += readOnlyAuthorityPrompt;
+    // Working judgment (Discord: fan); a headless run never asks.
+    if (!headless) systemPrompt += JUDGMENT_PROMPT;
     if (f.poweredByAlma === true) systemPrompt += POWERED_BY_ALMA_PROMPT;
     systemPrompt += formatChannelBindingPrompt(f.channelBindingPrompt);
 

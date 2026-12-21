@@ -83,7 +83,7 @@ func TestPieces(t *testing.T) {
 	if !strings.HasPrefix(p.DynamicContext, "<reminder>Authoritative Local DateTime: 2026-12-24 18:30:00 (Thursday, UTC+5:30).") {
 		t.Fatalf("%q", p.DynamicContext[:120])
 	}
-	if !strings.HasSuffix(p.SystemPrompt, readOnlyText) || strings.Contains(p.SystemPrompt, "INFOGRAPHIC VISUALIZATION") {
+	if !strings.HasSuffix(p.SystemPrompt, readOnlyText+judgmentText) || strings.Contains(p.SystemPrompt, "INFOGRAPHIC VISUALIZATION") {
 		t.Fatal("tail")
 	}
 	f.Persona.SoulContext = "\n\nSOUL"
