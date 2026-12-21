@@ -1829,11 +1829,23 @@ private fun ChatUnreadBackBadge(app: AppModel, threadId: String, nav: NavPath?) 
     // Other chats' replies that ended since they were read (New Replies),
     // as iOS shows them (Discord: Been). With only one, it opens that chat
     // at its answer.
-    val suppressed = if (app.showLeadChildrenInUnread) emptySet()
-    else app.threads.mapNotNullTo(HashSet()) { if (app.shouldSuppressLeadChildUnread(it.id)) it.id else null }
-    val needsIds = app.needsYouThreads.map { it.id }
-    val unreadIds = NewReplies.section(app.threads, app.newReplies.unseen, searching = false, excludeIds = suppressed + needsIds).map { it.id }
-    val others = (needsIds + unreadIds).distinct().filter { it != threadId }
+    // Worked out once per change, not on every composition of the chat:
+    // asked chat by chat it searched the whole list for each one, millions
+    // of state reads with a few thousand chats in the tap frame that opens
+    // a chat (postmortem/379).
+    val threads = app.threads
+    val show = app.showLeadChildrenInUnread
+    val kids = app.leadChildIds
+    val approvals = app.pendingApprovals
+    val questions = app.pendingQuestions
+    val unseen = app.newReplies.unseen
+    val others = remember(threadId, threads, show, kids, approvals, questions, unseen) {
+        val suppressed = if (show) emptySet()
+        else threads.mapNotNullTo(HashSet()) { if (app.shouldSuppressLeadChildUnread(it)) it.id else null }
+        val needsIds = app.needsYouThreads.map { it.id }
+        val unreadIds = NewReplies.section(threads, unseen, searching = false, excludeIds = suppressed + needsIds).map { it.id }
+        (needsIds + unreadIds).distinct().filter { it != threadId }
+    }
     if (others.isNotEmpty()) BackRepliesCount(others.size) {
         if (others.size == 1) app.open(others.first()) else { app.revealReplies = true; nav?.pop() }
     }

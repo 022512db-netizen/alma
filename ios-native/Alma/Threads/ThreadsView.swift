@@ -500,7 +500,7 @@ struct ThreadsView: View {
         // "为什么有两个 all").
         let inCards = q.isEmpty && botsShown ? BotsSidebar.cardThreadIds(bots: app.bots.bots, rooms: app.bots.rooms) : []
         let base = all.filter { t in
-            !removed.contains(t.id) && !inCards.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || ((unseen[t.id] == nil || app.shouldSuppressLeadChildUnread(t.id) || app.isThreadWorking(t)) && !needsIds.contains(t.id)))
+            !removed.contains(t.id) && !inCards.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || ((unseen[t.id] == nil || app.shouldSuppressLeadChildUnread(t) || app.isThreadWorking(t)) && !needsIds.contains(t.id)))
                 && (keepsArchived || !t.isArchived)))
         }
         // `sessionsEntry`), unless the reader kept one; a search finds them.
@@ -1836,7 +1836,7 @@ struct ThreadsView: View {
                 // The open chat stays, so reading it does not pull it away.
                 let filter = g.isProject ? projectFilters[g.id] ?? [] : []
                 let threads = filter.isEmpty ? g.threads : g.threads.filter {
-                    $0.id == path.first || filter.matches($0, waiting: waitingIds.contains($0.id), unread: app.unseenReplies[$0.id] != nil && !app.shouldSuppressLeadChildUnread($0.id))
+                    $0.id == path.first || filter.matches($0, waiting: waitingIds.contains($0.id), unread: app.unseenReplies[$0.id] != nil && !app.shouldSuppressLeadChildUnread($0))
                 }
                 Section {
                     Button { setCollapsed(g.id, !isCollapsed) } label: {

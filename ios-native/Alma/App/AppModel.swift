@@ -1414,6 +1414,12 @@ final class AppModel {
         !showLeadChildrenInUnread && isLeadChildThread(id)
     }
 
+    /// As above for a chat in hand: no search of `threads`, so a pass over
+    /// every chat stays linear (postmortem/379).
+    func shouldSuppressLeadChildUnread(_ t: ChatThread) -> Bool {
+        !showLeadChildrenInUnread && (leadChildIds.contains(t.id) || t.leadParentId != nil)
+    }
+
     func waitingKind(for threadId: String) -> ThreadWaitingKind? {
         if pendingApprovals.contains(where: { $0.threadId == threadId }) { return .approval }
         if pendingQuestions.contains(where: { $0.threadId == threadId }) { return .question }
@@ -2503,7 +2509,7 @@ extension AppModel {
     var shownUnseenReplies: [ChatThread] {
         let unseen = unseenReplies
         guard !unseen.isEmpty else { return [] }
-        return threads.filter { unseen[$0.id] != nil && !isThreadWorking($0) && !shouldSuppressLeadChildUnread($0.id) && waitingKind(for: $0.id) == nil }
+        return threads.filter { unseen[$0.id] != nil && !isThreadWorking($0) && !shouldSuppressLeadChildUnread($0) && waitingKind(for: $0.id) == nil }
             .sorted { unseen[$0.id]! > unseen[$1.id]! }
     }
 

@@ -1595,6 +1595,11 @@ class AppModel {
     fun shouldSuppressLeadChildUnread(id: String): Boolean =
         !showLeadChildrenInUnread && isLeadChildThread(id)
 
+    /** As above for a chat in hand: no search of [threads], so a pass over
+     *  every chat stays linear (postmortem/379). */
+    fun shouldSuppressLeadChildUnread(t: ChatThread): Boolean =
+        !showLeadChildrenInUnread && (t.id in leadChildIds || t.leadParentId != null)
+
     fun waitingKind(threadId: String): ThreadWaitingKind? = when {
         pendingApprovals.any { it.threadId == threadId } -> ThreadWaitingKind.Approval
         pendingQuestions.any { it.threadId == threadId } -> ThreadWaitingKind.Question
