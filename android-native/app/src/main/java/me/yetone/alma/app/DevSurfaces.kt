@@ -215,21 +215,38 @@ private fun DevMermaidChat() {
 
 /** A chat with no computer (ALMA_DEV_SCREEN=chat), for the title and the
  *  composer's tools row: ALMA_DEV_CHAT_TITLE its title, ALMA_DEV_CONTEXT
- *  how full its context is (percent). */
+ *  how full its context is (percent). ALMA_DEV_MODELS_ROUTER=1: a router's
+ *  (Magpie's) models too, long names and two of one name, and
+ *  ALMA_DEV_MODEL=<providerId:id> the one in use (X: @iamforu_). */
 @Composable
 private fun DevChatSurface(app: AppModel) {
     val model = remember {
         fun m(s: String) = me.yetone.alma.support.JsonValue.parse(s)
-        val models = listOfNotNull(
+        val base = listOfNotNull(
             m("""{"providerId":"anthropic","providerName":"Anthropic","id":"claude-opus-5-5","name":"Claude Opus 5.5","capabilities":{"reasoning":true,"vision":true,"reasoningLevels":["low","medium","high","xhigh","max"]}}"""),
             m("""{"providerId":"openai","providerName":"OpenAI","id":"gpt-5.5","name":"GPT-5.5","capabilities":{"reasoning":true,"vision":true}}"""),
-        ).mapNotNull { me.yetone.alma.chat.ModelInfo.from(it) }
-        app.devSeedModels(models, models.first().id, "high")
+        )
+        val router = if (DevFlags.env("ALMA_DEV_MODELS_ROUTER") != "1") emptyList() else listOf(
+            "siliconflow/deepseek-ai/DeepSeek-V3.2-Exp" to "deepseek-ai/DeepSeek-V3.2-Exp · SiliconFlow",
+            "openrouter/anthropic/claude-sonnet-4.5" to "anthropic/claude-sonnet-4.5",
+            "deepseek/deepseek-v4-flash" to "DeepSeek V4 Flash · DeepSeek",
+            "siliconflow/deepseek-v4-flash" to "DeepSeek V4 Flash · SiliconFlow (Pro, long context)",
+            "moonshot/kimi-k2.6" to "Kimi K2.6",
+            "openrouter/kimi-k2.6" to "Kimi K2.6",
+        ).map { (id, name) ->
+            me.yetone.alma.support.JsonValue.of(
+                "providerId" to "magpie", "providerName" to "Magpie", "id" to id, "name" to name,
+                "capabilities" to mapOf("reasoning" to true, "vision" to true),
+            )
+        }
+        val models = (base + router).mapNotNull { me.yetone.alma.chat.ModelInfo.from(it) }
+        val inUse = DevFlags.env("ALMA_DEV_MODEL") ?: models.first().id
+        app.devSeedModels(models, inUse, "high")
         val title = DevFlags.env("ALMA_DEV_CHAT_TITLE") ?: "Why is Friday's TestFlight build missing from App Store Connect again"
         val now = java.time.Instant.now()
         val thread = me.yetone.alma.chat.ChatThread.from(me.yetone.alma.support.JsonValue.of(
             "id" to "c2", "title" to title, "createdAt" to now.minusSeconds(1800).toString(), "updatedAt" to now.toString(),
-            "model" to models.first().id, "reasoningEffort" to "high",
+            "model" to inUse, "reasoningEffort" to "high",
         ))!!
         fun row(i: Int, role: String, text: String) = me.yetone.alma.chat.ChatMessage.from(me.yetone.alma.support.JsonValue.of(
             "id" to "m$i", "threadId" to "c2", "createdAt" to now.minusSeconds(1800L - i * 60).toString(),

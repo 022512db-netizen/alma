@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.support.Haptics
@@ -99,12 +101,22 @@ fun ComposerEffortButton(levels: List<String>, selection: String, onSelect: (Str
     }
 }
 
-/** The model in use; a tap opens the picker. */
+/** The model in use; a tap opens the picker. Its whole name, as the
+ *  picker's row says it: the name, and under it where it comes from or, for
+ *  a name its provider lists twice, its id (ModelRowText). A name too long
+ *  for the row takes a line of its own above it (ComposerBarLayout.OWN_LINE)
+ *  rather than end in an ellipsis: a router's long names read alike cut
+ *  short (iOS ComposerModelButton; X: @iamforu_). */
 @Composable
-fun ComposerModelButton(modelId: String?, name: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ToolFace(modifier, L10n.tr("Model, $name"), onClick) {
+fun ComposerModelButton(modelId: String?, title: String, detail: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    ToolFace(modifier, L10n.tr("Model, ${listOfNotNull(title, detail).joinToString(", ")}"), onClick) {
         ModelMark(modelId)
-        T(name, IosFont.footnote.medium, toolInk, Modifier.weight(1f, fill = false), maxLines = 1)
+        Column(Modifier.weight(1f, fill = false)) {
+            T(title, IosFont.footnote.medium, toolInk, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            if (detail != null) {
+                T(detail, IosFont.caption2, Theme.Personal.ink.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            }
+        }
         Sym("chevron.down", 8.dp, Theme.Personal.ink.copy(alpha = 0.4f))
     }
 }

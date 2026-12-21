@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -26,6 +27,12 @@ import kotlin.math.roundToInt
 object ComposerBarLayout {
     /** Marks the button that sits on the left of the card's lower row. */
     const val LEADING = "composerBar.leading"
+
+    /** A leading button that, as a card, takes a line of its own above the
+     *  row rather than be cut short in it: the model, whose whole name a
+     *  router's long ones ("deepseek-ai/DeepSeek-V3.2-Exp", and where it
+     *  comes from) lost to the row's ellipsis (iOS OwnLine; X: @iamforu_). */
+    const val OWN_LINE = "composerBar.ownLine"
 
     /** The pill's corner and the card's. */
     val pillRadius = 26.dp
@@ -61,36 +68,45 @@ fun ComposerBar(
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else 320.dp.roundToPx()
         // The right side's at their own size; then the leading ones left to
         // right (+, then a conversation's tools), each given what room is
-        // left, so a long model name ends in an ellipsis instead of running
-        // under send.
+        // left, so a long label ends in an ellipsis instead of running under
+        // send. The model's name, as a card, goes on a line of its own
+        // instead when the row has less room than it asks for.
         val rest = measurables.drop(1)
-        val trailing = rest.filter { it.layoutId != ComposerBarLayout.LEADING }.associateWith { it.measure(Constraints()) }
+        fun leads(m: Measurable) = m.layoutId == ComposerBarLayout.LEADING || m.layoutId == ComposerBarLayout.OWN_LINE
+        val trailing = rest.filter { !leads(it) }.associateWith { it.measure(Constraints()) }
         var room = (width - trailing.values.sumOf { it.width + spacing }).coerceAtLeast(0)
-        val leading = rest.filter { it.layoutId == ComposerBarLayout.LEADING }.associateWith { m ->
+        val own = if (card) rest.firstOrNull { it.layoutId == ComposerBarLayout.OWN_LINE } else null
+        val leading = rest.filter { leads(it) && it !== own }.associateWith { m ->
             m.measure(Constraints(maxWidth = room)).also { room = (room - it.width - spacing).coerceAtLeast(0) }
-        }
+        }.toMutableMap()
+        val wrapped = own != null && own.maxIntrinsicWidth(Constraints.Infinity) > room
+        if (own != null) leading[own] = own.measure(Constraints(maxWidth = if (wrapped) width else room))
         val buttons = rest.map { it to (trailing[it] ?: leading.getValue(it)) }
-        val buttonsHeight = buttons.maxOfOrNull { it.second.height } ?: 0
-        val taken = buttons.sumOf { it.second.width + spacing }
+        val ownLine = buttons.firstOrNull { wrapped && it.first === own }?.second
+        val row = buttons.filter { it.second !== ownLine }
+        val buttonsHeight = row.maxOfOrNull { it.second.height } ?: 0
+        val taken = row.sumOf { it.second.width + spacing }
         // The field's width moves with the rest, from the pill's to the card's.
         val fieldWidth = lerp((width - taken).coerceAtLeast(0), width, t)
         val f = field.measure(Constraints.fixedWidth(fieldWidth))
         val pillHeight = maxOf(f.height, buttonsHeight)
-        val cardHeight = f.height + if (buttons.isEmpty()) 0 else rowGap + buttonsHeight
+        val cardHeight = f.height + (if (row.isEmpty()) 0 else rowGap + buttonsHeight) + (ownLine?.let { rowGap + it.height } ?: 0)
         val height = lerp(pillHeight, cardHeight, t).coerceIn(constraints.minHeight, constraints.maxHeight)
-        val lead = buttons.filter { it.first.layoutId == ComposerBarLayout.LEADING }.sumOf { it.second.width + spacing }
+        val lead = row.filter { leads(it.first) }.sumOf { it.second.width + spacing }
         layout(width, height) {
-            f.place(lerp(lead, 0, t), lerp(pillHeight - f.height, 0, t))
+            val fieldY = lerp(pillHeight - f.height, 0, t)
+            f.place(lerp(lead, 0, t), fieldY)
+            ownLine?.place(0, fieldY + f.height + rowGap)
             // The leading ones from the left either way; the rest right to left.
             var left = 0
-            for ((m, b) in buttons) {
-                if (m.layoutId != ComposerBarLayout.LEADING) continue
+            for ((m, b) in row) {
+                if (!leads(m)) continue
                 b.place(left, height - b.height)
                 left += b.width + spacing
             }
             var x = width
-            for ((m, b) in buttons.reversed()) {
-                if (m.layoutId == ComposerBarLayout.LEADING) continue
+            for ((m, b) in row.reversed()) {
+                if (leads(m)) continue
                 x -= b.width
                 b.place(x, height - b.height)
                 x -= spacing
