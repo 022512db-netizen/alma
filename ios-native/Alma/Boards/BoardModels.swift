@@ -345,6 +345,8 @@ struct BoardCard: Identifiable, Hashable, Sendable {
     var cwd: String?
     var agent: String?
     var model: String?
+    /// The thinking level its agent starts on; nil = the agent's or model's own.
+    var reasoningEffort: String?
     var chat: BoardChat?
     var needsYou: Bool
     var lastReply: String?
@@ -368,6 +370,7 @@ struct BoardCard: Identifiable, Hashable, Sendable {
         cwd = j["cwd"]?.string.trimmedNonEmpty
         agent = j["agent"]?.string.trimmedNonEmpty
         model = j["model"]?.string.trimmedNonEmpty
+        reasoningEffort = j["reasoningEffort"]?.string.trimmedNonEmpty
         chat = BoardChat(j["chat"])
         needsYou = j["needsYou"]?.bool ?? false
         lastReply = j["lastReply"]?.string.trimmedNonEmpty

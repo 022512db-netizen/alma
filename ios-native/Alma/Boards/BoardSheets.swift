@@ -78,6 +78,47 @@ private struct BoardModelField: View {
     }
 }
 
+/// The thinking level a card's agent starts on (its effort flag): empty is
+/// the agent's or model's own. Offers the levels the effective model takes,
+/// and hides while it takes none (desktop: bdEffortField; Discord: Taichi94).
+private struct BoardEffortField: View {
+    @AppEnvironment private var app
+    let agent: String
+    /// The model the card starts on: its own, else the board's; nil = the agent's default.
+    let model: String?
+    @Binding var effort: String
+
+    private var catalog: AgentLaunch? { app.boards.models[agent] }
+
+    private var levels: [String] {
+        guard let catalog else { return [] }
+        var out = catalog.efforts(for: model)
+        if !effort.isEmpty, !out.contains(effort) { out.append(effort) }
+        return out
+    }
+
+    var body: some View {
+        Group {
+            if !levels.isEmpty {
+                Picker("Thinking effort", selection: $effort) {
+                    Text("Default").tag("")
+                    ForEach(levels, id: \.self) { Text(AgentLaunch.effortName($0)).tag($0) }
+                }
+            }
+        }
+        .onChange(of: [agent, model ?? "", catalog == nil ? "" : "loaded"]) {
+            effort = Self.kept(effort, agent: agent, model: model, catalog: catalog)
+        }
+    }
+
+    /// `effort` while the agent and model take it; "" once the catalog says
+    /// they don't (it stays while the catalog is unknown).
+    static func kept(_ effort: String, agent: String, model: String?, catalog: AgentLaunch?) -> String {
+        guard !effort.isEmpty, let catalog, !catalog.efforts(for: model).contains(effort) else { return effort }
+        return ""
+    }
+}
+
 /// Searchable list of models returned by `GET /api/herdr/models?agent=`, plus
 /// a default option and custom model ID entry (for unlisted models or hosts
 /// without a model catalog).
@@ -268,6 +309,7 @@ struct BoardCardSheet: View {
     @State private var folder = ""
     @State private var agent = ""
     @State private var model = ""
+    @State private var effort = ""
     @State private var advanced = false
     @State private var saving = false
     @State private var error: String?
@@ -294,6 +336,11 @@ struct BoardCardSheet: View {
                                 ? String(localized: "Board’s")
                                 : String(localized: "Default"),
                             model: $model
+                        )
+                        BoardEffortField(
+                            agent: BoardModelRules.effectiveAgent(card: agent, board: board.agent),
+                            model: Optional(model).trimmedNonEmpty ?? BoardModelRules.inheritedModel(cardAgent: agent, board: board),
+                            effort: $effort
                         )
                     }
                 }
@@ -328,7 +375,7 @@ struct BoardCardSheet: View {
                 let was = BoardModelRules.effectiveAgent(card: agent, board: board.agent)
                 let now = BoardModelRules.effectiveAgent(card: next, board: board.agent)
                 agent = next
-                if was != now { model = "" }
+                if was != now { model = ""; effort = "" }
             }
         )
     }
@@ -344,6 +391,9 @@ struct BoardCardSheet: View {
         }
         if !agent.isEmpty { fields["agent"] = .string(agent) }
         if let m = Optional(model).trimmedNonEmpty { fields["model"] = .string(m) }
+        let ag = BoardModelRules.effectiveAgent(card: agent, board: board.agent)
+        let lv = BoardEffortField.kept(effort, agent: ag, model: Optional(model).trimmedNonEmpty ?? BoardModelRules.inheritedModel(cardAgent: agent, board: board), catalog: app.boards.models[ag])
+        if !lv.isEmpty { fields["reasoningEffort"] = .string(lv) }
         saving = true
         error = nil
         Task {
@@ -378,6 +428,7 @@ struct BoardCardDetail: View {
     @State private var folder = ""
     @State private var agent = ""
     @State private var model = ""
+    @State private var effort = ""
     @State private var loaded = false
     @State private var editingDetail = false
     @State private var advanced = false
@@ -499,6 +550,11 @@ struct BoardCardDetail: View {
                                 : String(localized: "Default"),
                             model: $model
                         )
+                        BoardEffortField(
+                            agent: BoardModelRules.effectiveAgent(card: agent, board: board?.agent),
+                            model: Optional(model).trimmedNonEmpty ?? BoardModelRules.inheritedModel(cardAgent: agent, board: board),
+                            effort: $effort
+                        )
                     }
                 }
             }
@@ -561,6 +617,7 @@ struct BoardCardDetail: View {
         folder = card.cwd ?? ""
         agent = card.agent ?? ""
         model = card.model ?? ""
+        effort = card.reasoningEffort ?? ""
     }
 
     private func agentBinding(boardAgent: String?) -> Binding<String> {
@@ -570,7 +627,7 @@ struct BoardCardDetail: View {
                 let was = BoardModelRules.effectiveAgent(card: agent, board: boardAgent)
                 let now = BoardModelRules.effectiveAgent(card: next, board: boardAgent)
                 agent = next
-                if was != now { model = "" }
+                if was != now { model = ""; effort = "" }
             }
         )
     }
@@ -588,6 +645,10 @@ struct BoardCardDetail: View {
             if agent != (card.agent ?? "") { f["agent"] = .string(agent) }
             let m = Optional(model).trimmedNonEmpty ?? ""
             if m != (card.model ?? "") { f["model"] = .string(m) }
+            let board = app.boards.board
+            let ag = BoardModelRules.effectiveAgent(card: agent, board: board?.agent)
+            let lv = BoardEffortField.kept(effort, agent: ag, model: m.isEmpty ? BoardModelRules.inheritedModel(cardAgent: agent, board: board) : m, catalog: app.boards.models[ag])
+            if lv != (card.reasoningEffort ?? "") { f["reasoningEffort"] = .string(lv) }
         }
         return f.isEmpty ? nil : .object(f)
     }
