@@ -381,8 +381,6 @@ func lineTime(line any, now func() float64) float64 {
 	return now()
 }
 
-var allDigits = regexp.MustCompile(`^\d+$`)
-
 // msOf is a time as Claude Code writes one: ms since the epoch or an ISO
 // string; nil unless it is after the epoch.
 func msOf(v any) *float64 {
@@ -391,7 +389,7 @@ func msOf(v any) *float64 {
 	case float64:
 		t = x
 	case string:
-		if allDigits.MatchString(x) {
+		if isDigits(x) {
 			t, _ = strconv.ParseFloat(x, 64)
 		} else if p, ok := parseISODate(x); ok {
 			t = p

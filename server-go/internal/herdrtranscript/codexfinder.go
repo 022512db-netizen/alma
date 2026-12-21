@@ -110,7 +110,17 @@ type RolloutFiles struct {
 	Meta func(file string) (r *Rollout, pending bool)
 	// FirstAsk is what the person first asked in it; nil for none read.
 	FirstAsk func(file string) (string, bool)
-	local    bool
+	// statDir is List and Stat of a folder's rollouts in one go; nil, or
+	// ok=false, lists and stats.
+	statDir func(dir string) ([]dirStat, bool)
+	local   bool
+}
+
+// dirStat is a rollout in a folder and its Stat.
+type dirStat struct {
+	name string
+	st   RolloutStat
+	ok   bool
 }
 
 // LocalRolloutFiles reads this computer's disk.
@@ -136,6 +146,7 @@ var LocalRolloutFiles = &RolloutFiles{
 	},
 	Meta:     func(file string) (*Rollout, bool) { return ReadMeta(file), false },
 	FirstAsk: ReadFirstAsk,
+	statDir:  statRollouts,
 	local:    true,
 }
 
@@ -1340,15 +1351,12 @@ func (f *CodexSessionFinder) recentAll(since float64) []Rollout {
 	}
 	var out []Rollout
 	for _, dir := range f.dayDirs(days, true) {
-		for _, name := range fs.List(dir) {
-			if !isRolloutName(name) {
+		for _, e := range f.rolloutsIn(dir) {
+			st := e.st
+			if !e.ok || st.MtimeMs < since {
 				continue
 			}
-			file := fs.Join(dir, name)
-			st, ok := fs.Stat(file)
-			if !ok || st.MtimeMs < since {
-				continue
-			}
+			file := fs.Join(dir, e.name)
 			if m := f.meta(file); m != nil && m.TUI && m.Started >= since {
 				r := *m
 				r.Written, r.HasWritten, r.File = st.MtimeMs, true, file
@@ -1371,7 +1379,15 @@ func (f *CodexSessionFinder) dayDir(ms float64) []string {
 	return []string{strconv.Itoa(tm.Year()), pad(int(tm.Month())), pad(tm.Day())}
 }
 
-var reDigits = regexp.MustCompile(`^\d+$`)
+// isDigits is /^\d+$/.test(s).
+func isDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
 
 func (f *CodexSessionFinder) dayDirs(days []string, named bool) []string {
 	fs := f.d.Files
@@ -1379,7 +1395,7 @@ func (f *CodexSessionFinder) dayDirs(days []string, named bool) []string {
 	dirs := func(dir string) []string {
 		var l []string
 		for _, n := range fs.List(dir) {
-			if reDigits.MatchString(n) {
+			if isDigits(n) {
 				l = append(l, n)
 			}
 		}
@@ -1417,15 +1433,12 @@ func (f *CodexSessionFinder) written(since, t float64) []Rollout {
 	fs := f.d.Files
 	var list []Rollout
 	for _, dir := range f.dayDirs(nil, false) {
-		for _, name := range fs.List(dir) {
-			if !isRolloutName(name) {
+		for _, e := range f.rolloutsIn(dir) {
+			st := e.st
+			if !e.ok || st.MtimeMs < since {
 				continue
 			}
-			file := fs.Join(dir, name)
-			st, ok := fs.Stat(file)
-			if !ok || st.MtimeMs < since {
-				continue
-			}
+			file := fs.Join(dir, e.name)
 			if m := f.meta(file); m != nil && !m.Exec && !m.Side {
 				r := *m
 				r.Written, r.HasWritten = st.MtimeMs, true
@@ -1435,6 +1448,25 @@ func (f *CodexSessionFinder) written(since, t float64) []Rollout {
 	}
 	f.writtenCache = &rolloutCache{at: t, since: since, list: list}
 	return list
+}
+
+// rolloutsIn is the rollouts in a folder, in name order, each Stat'ed.
+func (f *CodexSessionFinder) rolloutsIn(dir string) []dirStat {
+	fs := f.d.Files
+	if fs.statDir != nil {
+		if l, ok := fs.statDir(dir); ok {
+			return l
+		}
+	}
+	var out []dirStat
+	for _, name := range fs.List(dir) {
+		if !isRolloutName(name) {
+			continue
+		}
+		st, ok := fs.Stat(fs.Join(dir, name))
+		out = append(out, dirStat{name, st, ok})
+	}
+	return out
 }
 
 func (f *CodexSessionFinder) meta(file string) *Rollout {
