@@ -102,6 +102,38 @@ func TestE2EHdsAllHosts(t *testing.T) {
 	}
 	shot(t, tt, "hds-allhosts")
 
+	// Every computer's pins sit in one Pinned section above the
+	// computers, as on the phone (Discord: oreoft).
+	p.post(func() { a.hdsSetPinned(herdr.LocalHostID, "t5", true); a.hdsSetPinned("studio", "t5", true) })
+	for end := time.Now().Add(5 * time.Second); ; {
+		hdtSettle(p, tt, 200*time.Millisecond)
+		pn, ok := tt.Find("Pinned")
+		mac, _ := tt.Find("This Mac")
+		ys := map[float32]bool{}
+		for _, r := range tt.FindAll(row) {
+			if ok && pn.Y < r.Y && r.Y < mac.Y {
+				ys[r.Y] = true
+			}
+		}
+		if len(ys) >= 2 && len(tt.FindAll(row)) == len(all) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("both pins never sat in one Pinned section: %q", tt.Texts())
+		}
+	}
+	shot(t, tt, "hds-allhosts-pinned")
+	p.post(func() { a.hdsSetPinned(herdr.LocalHostID, "t5", false); a.hdsSetPinned("studio", "t5", false) })
+	for end := time.Now().Add(5 * time.Second); tt.HasText("Pinned"); {
+		hdtSettle(p, tt, 200*time.Millisecond)
+		if time.Now().After(end) {
+			t.Fatalf("Pinned stayed after unpinning: %q", tt.Texts())
+		}
+	}
+	hdtSettle(p, tt, 600*time.Millisecond)
+	all = tt.FindAll(row)
+	last = all[len(all)-1]
+
 	// A row under Studio opens its pane on Studio.
 	tt.ClickAt(last.X+last.W/2, last.Y+last.H/2)
 	hdtSettle(p, tt, 600*time.Millisecond)
