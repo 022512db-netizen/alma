@@ -590,7 +590,11 @@ fun ThreadsView(app: AppModel) {
     val leadFold = remember(app) { LeadFold(app) }
     val leadFlips = leadFold.flips
     val foldLeadDefault = app.foldLeadThreads
-    val openIdNow = path.ids.firstOrNull()
+    // The open chat is kept in its fold and filter only beside the list
+    // (wide): on a phone the chat covers the list, and reading the path
+    // here (or in the LazyColumn's content, which Compose runs inside a
+    // derived state) rebuilt every row on each push and pop (postmortem/384).
+    val openIdNow = if (wide) path.ids.firstOrNull() else null
     fun foldLeads(items: List<ThreadGrouping.NestedThread>) =
         if (searching) items.map { if (it.kids > 0) it.copy(kids = 0) else it } else ThreadGrouping.foldLeads(items, leadFold::folded, openIdNow)
     val nestedFiltered = remember(nestedAll, leadFlips, foldLeadDefault, openIdNow, searching) { foldLeads(nestedAll) }
@@ -981,7 +985,7 @@ fun ThreadsView(app: AppModel) {
                                         }
                                         if (!folded) {
                                             val nested = nestedGtd[sec.id] ?: foldLeads(ThreadGrouping.nested(sec.threads))
-                                            val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || key in revealed, path.ids.firstOrNull(), ThreadGrouping.GTD_LIMIT)
+                                            val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || key in revealed, openIdNow, ThreadGrouping.GTD_LIMIT)
                                             val depthById = nested.associate { it.thread.id to it.depth }
                                             cardRows(key, shown, true, actions, depthById = depthById, kidsById = nested.kidsById())
                                             if (hidden != null && !searching) moreRow(key, hidden, key in revealed) { toggleRevealed(key) }
@@ -1004,7 +1008,7 @@ fun ThreadsView(app: AppModel) {
                                         // The open chat stays, so reading it does not pull it away.
                                         val filter = if (g.isProject) projectFilters[g.id] ?: 0 else 0
                                         val threads = if (filter == 0) g.threads else g.threads.filter {
-                                            it.id == path.ids.firstOrNull() || ProjectChatFilter.matches(filter, it, it.id in waitingIds, unseenNow.containsKey(it.id) && it.id !in suppressedLeadIds)
+                                            it.id == openIdNow || ProjectChatFilter.matches(filter, it, it.id in waitingIds, unseenNow.containsKey(it.id) && it.id !in suppressedLeadIds)
                                         }
                                         val headerSymbol = if (filter != 0) "line.3.horizontal.decrease.circle.fill" else if (g.isProject) "folder.fill" else "tray.fill"
                                         card(g.id) {
@@ -1052,7 +1056,7 @@ fun ThreadsView(app: AppModel) {
                                             // The recent five, then "Show all", as on the desktop.
                                             // A search lists every match.
                                             val nested = (if (filter == 0) nestedGroups[g.id] else null) ?: foldLeads(ThreadGrouping.nested(threads))
-                                            val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || g.id in revealed, path.ids.firstOrNull())
+                                            val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || g.id in revealed, openIdNow)
                                             val depthById = nested.associate { it.thread.id to it.depth }
                                             cardRows(g.id, shown, false, actions, depthById = depthById, kidsById = nested.kidsById())
                                             if (hidden != null && !searching) moreRow(g.id, hidden, g.id in revealed) { toggleRevealed(g.id) }
