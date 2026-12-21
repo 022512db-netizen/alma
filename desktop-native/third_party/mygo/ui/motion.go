@@ -439,6 +439,11 @@ func (e *node) Arrived(key any) bool {
 	return false
 }
 
+// AnimationFrame asks for another frame, as Context.AnimationFrame does,
+// for a view that holds only the element: a panel whose exit came to rest
+// this frame is built once more, without it. (alma patch)
+func (e *node) AnimationFrame() { e.c.AnimationFrame() }
+
 // InView reports whether some of the element showed in the window in the
 // frame before, within the scroll containers and clips around it: to
 // animate it in as it scrolls into view, as Motion's whileInView.

@@ -60,9 +60,18 @@ func (s *presence) progress(panel ui.Element, open bool, d time.Duration, ease u
 	}
 	v := panel.AnimateWith(presenceKey{}, target, d, ease)
 	if !open && panel.Settled(presenceKey{}) {
-		s.leaving = false
+		s.end(panel)
 	}
 	return v
+}
+
+// end ends the exit, the panel gone: the frame in which it comes to rest
+// still builds it, so it asks for one more build, without it.
+func (s *presence) end(panel ui.Element) {
+	if s.leaving {
+		s.leaving = false
+		panel.AnimationFrame()
+	}
 }
 
 // radix plays Magpie's popover (.pop in magpie's app.css): it grows out of
@@ -90,7 +99,7 @@ func (s *presence) radix(panel ui.Element, open bool, dx, dy, ox, oy float32) {
 	}
 	e := panel.AnimateWith(presenceKey{}, 0, mgPopOutDur, mgPopOutEase)
 	if panel.Settled(presenceKey{}) {
-		s.leaving = false
+		s.end(panel)
 	}
 	sc := .96 + .04*e
 	panel.Opacity(e).Scale(sc, sc).Translate(.6*dx*(1-e), .6*dy*(1-e))
@@ -115,7 +124,7 @@ func (s *presence) menuPop(panel ui.Element, open bool, dx, dy, ox, oy float32) 
 	}
 	v := panel.AnimateWith(menuPopKey{}, target, d, menuEase)
 	if !open && panel.Settled(menuPopKey{}) {
-		s.leaving = false
+		s.end(panel)
 	}
 	if v < 1 {
 		sc := .95 + .05*v

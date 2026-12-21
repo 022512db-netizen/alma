@@ -2940,6 +2940,19 @@ func (_handle Element) AnimateWith(key any, target float32, d time.Duration, eas
 	return _node.AnimateWith(key, target, d, ease)
 }
 
+// AnimationFrame asks for another frame, as Context.AnimationFrame does,
+// for a view that holds only the element: a panel whose exit came to rest
+// this frame is built once more, without it. (alma patch)
+func (_handle Element) AnimationFrame() {
+	_node := _handle.node()
+	if _node == nil {
+		return
+	}
+	_ctx := _node.c
+	_ = _ctx
+	_node.AnimationFrame()
+}
+
 // Arrived reports whether the value animated under key came to rest at
 // its target in this frame, after moving there: true in that frame only,
 // for the view to go on, as by removing what faded out.

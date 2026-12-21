@@ -278,7 +278,7 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 	w := box.AnimateWith(leadPanelWKey{}, target, d, leadEaseOut)
 	settled := box.Settled(leadPanelWKey{})
 	if !open && settled {
-		h.panelPres.leaving = false
+		h.panelPres.end(box)
 	}
 	h.panelCurW = w
 	h.panelTargetW = target
