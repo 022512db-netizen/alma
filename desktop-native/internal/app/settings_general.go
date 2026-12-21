@@ -147,19 +147,12 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 		})
 
 		sGroup(c.Key("system"), p, T("settings.generalGroups.system", "System"), func() {
-			lang := i18n.Language() // a2: getCurrentLanguage(), the live language
-			// On a remote chat: the host's language, not this window's.
-			if a.rcRemote() {
-				if v := s.str("general.language"); v != "" {
-					lang = v
-				}
-			}
+			// a2: getCurrentLanguage(), the live language. The words are
+			// this computer's, on a remote computer's page too.
+			lang := i18n.Language()
 			a2Mark(c, p, "settings-general-language", sRow(c.Key("language"), p, T("settings.language", "Language"), "", func() {
 				if v, ok := s.rowSelect(c, p, "language", lang, uiLanguages); ok {
-					if !a.rcRemote() {
-						i18n.SetLanguage(v) // changeLanguage: live
-					}
-					s.set("general.language", v)
+					a.setUILanguage(v)
 					a.invalidateAll()
 				}
 			}))

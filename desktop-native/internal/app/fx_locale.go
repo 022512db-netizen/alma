@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"regexp"
 	"strings"
@@ -210,4 +211,55 @@ func fxDocLang() string {
 func init() {
 	// index.css's :root:lang(zh-TW) --font-sans.
 	cgDocFonts["zh-TW"] = "system-ui, PingFang TC, Hiragino Sans CNS, Microsoft JhengHei UI, Microsoft JhengHei, Noto Sans CJK TC, Noto Sans TC, Source Han Sans TC, sans-serif"
+}
+
+// setUILanguage is the Language row: the window's words change at once
+// (changeLanguage) and the choice is kept as this computer's
+// general.language. On a remote computer's settings page it was written
+// to that computer instead, so the window here stayed in English, through
+// a restart too (Discord: HuanCheng Bai).
+func (a *App) setUILanguage(v string) {
+	i18n.SetLanguage(v)
+	if !a.rcRemote() {
+		a.sw.set("general.language", v)
+		return
+	}
+	a.rcRoot().putLanguage(v)
+}
+
+// putLanguage writes general.language to this computer's backend at once,
+// as a2PutTheme writes the theme, its own settings window kept in step.
+func (a *App) putLanguage(v string) {
+	if a.settingsTree == nil {
+		return // not loaded: the cached language (x1_locale.go) still holds
+	}
+	g := map[string]any{}
+	if cur, ok := a.settingsTree["general"].(map[string]any); ok {
+		for k, x := range cur {
+			g[k] = x
+		}
+	}
+	g["language"] = v
+	a.settingsTree["general"] = g
+	if s := &a.sw; s.saved != nil {
+		sg, _ := s.saved["general"].(map[string]any)
+		if sg == nil {
+			sg = map[string]any{}
+			s.saved["general"] = sg
+		}
+		sg["language"] = v
+		if s.local != nil {
+			s.set("general.language", v)
+		}
+	}
+	client := a.client
+	if client == nil {
+		return
+	}
+	body := map[string]any{"general": deepCopy(g)}
+	go func() {
+		if err := client.UpdateSettings(a.ctx, body); err != nil {
+			log.Printf("settings: language: %v", err)
+		}
+	}()
 }
