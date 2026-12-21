@@ -204,3 +204,11 @@ describe('ThreadAutoArchiver', () => {
         expect(store.meta('sleepy').gtdStatus).toBe('archived');
     });
 });
+
+describe("a bot's own chat (Discord: cheng)", () => {
+    it('stays out of Archived', () => {
+        const store = memStore([row('dm', { meta: { botDm: { botId: 'b' } } }), row('old')]);
+        expect(sweepInactiveThreads(store, 7, NOW)).toEqual(['old']);
+        expect(AUTO_ARCHIVE_CANDIDATES_SQL).toMatch(/NOT EXISTS \(SELECT 1 FROM bots b WHERE b\.dm_thread_id = t\.id\)/);
+    });
+});

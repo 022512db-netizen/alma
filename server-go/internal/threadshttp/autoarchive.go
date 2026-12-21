@@ -12,7 +12,9 @@ package threadshttp
 // activePath are never touched (CLAUDE.md, postmortem/011).
 //
 // Left alone: favorited and pinned chats, one generating, GTD To Do and
-// In Progress, Cron / prompt-app / team-channel threads, and one archived
+// In Progress, Cron / prompt-app / team-channel threads, a bot's own chat
+// (bots.dm_thread_id or metadata.botDm, Alma's main one included: the
+// sidebar's Bots group opens it; Discord: cheng), and one archived
 // here before and brought back with nothing new since (autoArchivedAt at
 // or after its last activity), so an Unarchive sticks.
 
@@ -166,7 +168,7 @@ func autoArchivePatch(c aaCandidate, cutoff, now string, busy func(string) bool)
 	if c.generating || (busy != nil && busy(c.id)) {
 		return nil
 	}
-	if c.promptApp || aaTruthy(meta["isCron"]) || strings.HasPrefix(c.title, "⏰ Cron:") || aaTruthy(meta["teamChannel"]) {
+	if c.promptApp || aaTruthy(meta["isCron"]) || strings.HasPrefix(c.title, "⏰ Cron:") || aaTruthy(meta["teamChannel"]) || aaTruthy(meta["botDm"]) {
 		return nil
 	}
 	last := c.updatedAt
@@ -184,6 +186,23 @@ func autoArchivePatch(c aaCandidate, cutoff, now string, busy func(string) bool)
 	p.Set("archivedFrom", status)
 	p.Set("autoArchivedAt", now)
 	return p
+}
+
+// botDMThreads is every bot's own chat (none when there is no bots table).
+func botDMThreads(ctx context.Context, db *sql.DB) map[string]bool {
+	out := map[string]bool{}
+	rows, err := db.QueryContext(ctx, `SELECT dm_thread_id FROM bots WHERE dm_thread_id IS NOT NULL AND dm_thread_id != ''`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			out[id] = true
+		}
+	}
+	return out
 }
 
 func aaISO(t time.Time) string { return t.UTC().Format(isoMillis) }
@@ -206,9 +225,11 @@ func (s *Service) SweepInactive(ctx context.Context, days float64, now time.Time
 	if err != nil {
 		return nil, err
 	}
+	dms := botDMThreads(ctx, db)
+	busy := func(id string) bool { return dms[id] || (s.Busy != nil && s.Busy(id)) }
 	var done []string
 	for _, c := range cands {
-		if autoArchivePatch(c, cutoff, stamp, s.Busy) == nil {
+		if autoArchivePatch(c, cutoff, stamp, busy) == nil {
 			continue
 		}
 		var row *jsonx.Object
@@ -218,7 +239,7 @@ func (s *Service) SweepInactive(ctx context.Context, days float64, now time.Time
 			if err != nil || len(again) == 0 {
 				return err
 			}
-			patch := autoArchivePatch(again[0], cutoff, stamp, s.Busy)
+			patch := autoArchivePatch(again[0], cutoff, stamp, busy)
 			if patch == nil {
 				return nil
 			}

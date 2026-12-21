@@ -69,6 +69,7 @@ func (t *turnBotMap) clear(threadID string) {
 }
 
 func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
+	s.botThreads = ths
 	reg := bots.NewRegistry(s.DB, userConfigDir(""))
 	orch := bots.NewOrchestrator(reg)
 	host := &serverBotHost{s: s, ths: ths, gen: gen}
@@ -225,6 +226,7 @@ func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (s
 	if bot.DmThreadID != nil && *bot.DmThreadID != "" {
 		var one int
 		if err := db.QueryRowContext(ctx, `SELECT 1 FROM "chat_threads" WHERE "id" = ?`, *bot.DmThreadID).Scan(&one); err == nil {
+			s.reviveBotDM(ctx, *bot.DmThreadID)
 			return *bot.DmThreadID, nil
 		}
 	}
@@ -232,6 +234,7 @@ func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (s
 		if a := s.ensurePersonalAgentForBots(); a != nil {
 			if mainID := a.MainThreadID(ctx); mainID != "" {
 				_, _ = s.Bots.Registry.UpdateBot(ctx, bot.ID, bots.UpdateBotInput{DmThreadID: &mainID})
+				s.reviveBotDM(ctx, mainID)
 				return mainID, nil
 			}
 		}
@@ -253,6 +256,20 @@ func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (s
 	}
 	_, _ = s.Bots.Registry.UpdateBot(ctx, bot.ID, bots.UpdateBotInput{DmThreadID: &tid})
 	return tid, nil
+}
+
+// reviveBotDM brings a bot's own chat back from Archived when it is
+// opened: the sweep once archived these, and the sidebar's Bots group
+// then opened an archived chat (Discord: cheng).
+func (s *Server) reviveBotDM(ctx context.Context, id string) {
+	db := s.DB()
+	if s.botThreads == nil || db == nil {
+		return
+	}
+	var st sql.NullString
+	if db.QueryRowContext(ctx, `SELECT json_extract("metadata", '$.gtdStatus') FROM "chat_threads" WHERE "id" = ? AND json_valid("metadata")`, id).Scan(&st) == nil && st.String == "archived" {
+		s.botThreads.ReviveOnSend(ctx, id)
+	}
 }
 
 func (s *Server) createThreadForBots(ctx context.Context, title, model string, meta *jsonx.Object) (string, error) {

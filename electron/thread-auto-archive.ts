@@ -63,7 +63,8 @@ export const AUTO_ARCHIVE_CANDIDATES_SQL = `SELECT t.id, t.title, t.metadata, t.
        t.sidebar_pin_slot, t.prompt_app_id, t.updated_at,
        (SELECT MAX(m.created_at) FROM chat_messages m WHERE m.thread_id = t.id) AS last_message_at
   FROM chat_threads t
- WHERE t.updated_at < ?`;
+ WHERE t.updated_at < ?
+   AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.dm_thread_id = t.id)`;
 
 function parseMeta(raw: string | null): Record<string, unknown> | null {
     if (raw == null || raw === '') return {};
@@ -102,7 +103,8 @@ export function autoArchivePatch(
     if (truthy(row.is_favorited) || truthy(row.is_favorite_pinned) || row.sidebar_pin_slot != null) return null;
     if (truthy(row.is_generating) || busy?.(row.id)) return null;
     if ((row.prompt_app_id != null && row.prompt_app_id !== '') || truthy(meta.isCron) || (row.title ?? '').startsWith('⏰ Cron:')) return null;
-    if (truthy(meta.teamChannel)) return null;
+    // A bot's own chat stays: the sidebar's Bots group opens it (Discord: cheng).
+    if (truthy(meta.teamChannel) || truthy(meta.botDm)) return null;
     const last = later(row.updated_at, row.last_message_at);
     if (last === '' || last >= cutoffIso) return null;
     // Archived here once and brought back with nothing new since: it stays.

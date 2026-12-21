@@ -359,3 +359,18 @@ func TestRunAutoArchiveRetriesOnStartupDefer(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// A bot's own chat is never archived: by bots.dm_thread_id (Alma's main
+// one carries no marker) or metadata.botDm (Discord: cheng).
+func TestSweepInactiveKeepsBotDMs(t *testing.T) {
+	db, s, _ := aaSetup(t)
+	exec(t, db, `CREATE TABLE bots (id TEXT PRIMARY KEY, dm_thread_id TEXT)`)
+	exec(t, db, `INSERT INTO bots (id, dm_thread_id) VALUES ('alma', 'main'), ('other', NULL)`)
+	aaThread(t, db, "main", "Alma", `{}`, 30, "")
+	aaThread(t, db, "dm", "Bot", `{"botDm":{"botId":"b"}}`, 30, "")
+	aaThread(t, db, "old", "old", `{}`, 30, "")
+	ids, err := s.SweepInactive(context.Background(), 7, aaNow)
+	if err != nil || strings.Join(ids, ",") != "old" {
+		t.Fatalf("archived %v %v", ids, err)
+	}
+}
