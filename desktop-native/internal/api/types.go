@@ -7,7 +7,9 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"strings"
 )
 
 // Thread is ChatThread (shared/types/chat.ts).
@@ -72,8 +74,10 @@ type UIMessage struct {
 	Metadata json.RawMessage `json:"metadata,omitempty"`
 }
 
-// Part is one UIMessage part. Common fields are decoded; Raw keeps the whole
-// part so renderers can read type-specific fields.
+// Part is one UIMessage part. Common fields are decoded; Raw keeps the rest
+// of the part so renderers can read type-specific fields (see partCompact:
+// a text part's text may be left out of Raw, and Input and Output may
+// share Raw's bytes).
 type Part struct {
 	Type string `json:"-"`
 	// text / reasoning
@@ -125,9 +129,200 @@ func (p *Part) UnmarshalJSON(b []byte) error {
 		Type: f.Type, Text: f.Text, State: f.State,
 		ToolCallID: f.ToolCallID, ToolName: f.ToolName, Input: f.Input, Output: f.Output, ErrorText: f.ErrorText,
 		MediaType: f.MediaType, URL: f.URL, Filename: f.Filename, Stream: f.Stream,
-		Raw: append(json.RawMessage(nil), b...),
 	}
+	dropText := f.Type == "text" || f.Type == "reasoning"
+	dup := len(f.Input) + len(f.Output)
+	if dropText {
+		dup += len(f.Text)
+	}
+	if dup >= partDupMin {
+		if raw, in, out, ok := partCompact(b, dropText, f.Input, f.Output); ok {
+			p.Raw, p.Input, p.Output = raw, in, out
+			return nil
+		}
+	}
+	p.Raw = append(json.RawMessage(nil), b...)
 	return nil
+}
+
+// A part's JSON was held twice: decoded into the fields and again whole in
+// Raw, so every chat kept in memory carried its text and tool input and
+// output twice. Raw now leaves out what the fields already hold: a text or
+// reasoning part's "text" (MarshalJSON always writes it from Text), and
+// input and output, which point into Raw rather than copying it. A part
+// whose dropped bytes come to less than partDupMin is kept whole, as are
+// parts the scan cannot match key for key with the decode (a key repeated
+// or spelled in another case, invalid UTF-8).
+const partDupMin = 256
+
+// partCompact copies b, a part object, without its "text" member when
+// dropText, and returns the copy with input and output sliced from it.
+// b is JSON json.Unmarshal took, so a plain scan of its top level finds
+// the members; a name written with an escape is left to the whole copy.
+func partCompact(b []byte, dropText bool, in, out json.RawMessage) (raw, rin, rout json.RawMessage, ok bool) {
+	type member struct{ k, v0, v1 int } // member b[k:v1], its value b[v0:v1]
+	var ms [16]member
+	members, text, iIn, iOut := ms[:0], -1, -1, -1
+	i := partSkipWS(b, 0)
+	if i >= len(b) || b[i] != '{' {
+		return nil, nil, nil, false
+	}
+	i = partSkipWS(b, i+1)
+	for i < len(b) && b[i] != '}' {
+		if b[i] == ',' {
+			i = partSkipWS(b, i+1)
+		}
+		k := i
+		end := partSkipString(b, i)
+		if end < 0 || bytes.IndexByte(b[k:end], '\\') >= 0 {
+			return nil, nil, nil, false
+		}
+		name := string(b[k+1 : end-1])
+		i = partSkipWS(b, end)
+		if i >= len(b) || b[i] != ':' {
+			return nil, nil, nil, false
+		}
+		v0 := partSkipWS(b, i+1)
+		v1 := partSkipValue(b, v0)
+		if v1 < 0 {
+			return nil, nil, nil, false
+		}
+		at := func(i *int) bool {
+			if *i >= 0 {
+				return false // repeated: the decode took the last
+			}
+			*i = len(members)
+			return true
+		}
+		switch {
+		case name == "text":
+			ok = at(&text)
+		case name == "input":
+			ok = at(&iIn)
+		case name == "output":
+			ok = at(&iOut)
+		default:
+			ok = !strings.EqualFold(name, "text") && !strings.EqualFold(name, "input") && !strings.EqualFold(name, "output")
+		}
+		if !ok {
+			return nil, nil, nil, false
+		}
+		members = append(members, member{k, v0, v1})
+		i = partSkipWS(b, v1)
+	}
+	if i >= len(b) {
+		return nil, nil, nil, false
+	}
+	// The decode's own values must be what the scan found.
+	same := func(i int, v json.RawMessage) bool {
+		if i < 0 {
+			return v == nil
+		}
+		return bytes.Equal(b[members[i].v0:members[i].v1], v)
+	}
+	if !same(iIn, in) || !same(iOut, out) {
+		return nil, nil, nil, false
+	}
+	if !dropText {
+		text = -1
+	}
+	n := 2
+	for i, m := range members {
+		if i != text {
+			n += m.v1 - m.k + 1
+		}
+	}
+	raw = make(json.RawMessage, 0, n)
+	raw = append(raw, '{')
+	for i, m := range members {
+		if i == text {
+			continue
+		}
+		if len(raw) > 1 {
+			raw = append(raw, ',')
+		}
+		start := len(raw) + m.v0 - m.k
+		raw = append(raw, b[m.k:m.v1]...)
+		switch i {
+		case iIn:
+			rin = raw[start:len(raw):len(raw)]
+		case iOut:
+			rout = raw[start:len(raw):len(raw)]
+		}
+	}
+	raw = append(raw, '}')
+	return raw, rin, rout, true
+}
+
+func partSkipWS(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
+		i++
+	}
+	return i
+}
+
+// partSkipString is the end of the string starting at b[i], -1 if there is
+// none.
+func partSkipString(b []byte, i int) int {
+	if i >= len(b) || b[i] != '"' {
+		return -1
+	}
+	for j := i + 1; ; j++ {
+		q := bytes.IndexByte(b[j:], '"')
+		if q < 0 {
+			return -1
+		}
+		j += q
+		n := 0 // backslashes before it: an odd count escapes it
+		for k := j - 1; k > i && b[k] == '\\'; k-- {
+			n++
+		}
+		if n%2 == 0 {
+			return j + 1
+		}
+	}
+}
+
+// partSkipValue is the end of the value starting at b[i], -1 if there is
+// none.
+func partSkipValue(b []byte, i int) int {
+	if i >= len(b) {
+		return -1
+	}
+	switch b[i] {
+	case '"':
+		return partSkipString(b, i)
+	case '{', '[':
+		depth := 0
+		for i < len(b) {
+			switch b[i] {
+			case '"':
+				end := partSkipString(b, i)
+				if end < 0 {
+					return -1
+				}
+				i = end
+				continue
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+				if depth == 0 {
+					return i + 1
+				}
+			}
+			i++
+		}
+		return -1
+	}
+	for i < len(b) {
+		switch b[i] {
+		case ',', '}', ']', ' ', '\t', '\r', '\n':
+			return i
+		}
+		i++
+	}
+	return -1
 }
 
 func (p Part) MarshalJSON() ([]byte, error) {
