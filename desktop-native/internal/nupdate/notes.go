@@ -190,10 +190,40 @@ var (
 	atomBreak   = regexp.MustCompile(`(?i)<br\s*/?>|</p>`)
 	atomTag     = regexp.MustCompile(`(?s)<[^>]*>`)
 	atomBlank   = regexp.MustCompile(`\n{3,}`)
+	atomTable   = regexp.MustCompile(`(?is)<table[^>]*>(.*?)</table\s*>`)
+	atomRow     = regexp.MustCompile(`(?is)<tr[^>]*>(.*?)</tr\s*>`)
+	atomCell    = regexp.MustCompile(`(?is)<t[hd][^>]*>(.*?)</t[hd]\s*>`)
+	atomSpace   = regexp.MustCompile(`\s+`)
 )
 
+// atomTableMarkdown turns a <table> back into a pipe table, its first row
+// the header: the release notes' before/after numbers are tables, and their
+// cells read as one run of text once the tags were gone.
+func atomTableMarkdown(m string) string {
+	var lines []string
+	for _, r := range atomRow.FindAllStringSubmatch(atomTable.FindStringSubmatch(m)[1], -1) {
+		var cells []string
+		for _, cm := range atomCell.FindAllStringSubmatch(r[1], -1) {
+			cell := atomBreak.ReplaceAllString(cm[1], " ")
+			cell = strings.TrimSpace(atomSpace.ReplaceAllString(cell, " "))
+			cells = append(cells, strings.ReplaceAll(cell, "|", `\|`))
+		}
+		if len(cells) == 0 {
+			continue
+		}
+		lines = append(lines, "| "+strings.Join(cells, " | ")+" |")
+		if len(lines) == 1 {
+			lines = append(lines, strings.TrimSuffix(strings.Repeat("| --- ", len(cells)), " ")+" |")
+		}
+	}
+	if len(lines) == 0 {
+		return "\n"
+	}
+	return "\n\n" + strings.Join(lines, "\n") + "\n\n"
+}
+
 // htmlNotesToMarkdown turns the notes' HTML back into the markdown the
-// update dialog reads: headings, list items, bold and code. A release's
+// update dialog reads: headings, list items, tables, bold and code. A release's
 // translations (<details><summary>中文</summary>…</details>, see
 // localizeNotes) keep their details and summary tags, as in the markdown
 // the API returns. The \x00 marks can't come from XML, so tags in the text
@@ -204,6 +234,7 @@ func htmlNotesToMarkdown(s string) string {
 		return "\x00summary\x00" + atomTag.ReplaceAllString(atomSummary.FindStringSubmatch(m)[1], "") + "\x00/summary\x00\n\n"
 	})
 	s = atomDetEnd.ReplaceAllString(s, "\n\x00/details\x00\n")
+	s = atomTable.ReplaceAllStringFunc(s, atomTableMarkdown)
 	s = atomHeading.ReplaceAllStringFunc(s, func(m string) string {
 		g := atomHeading.FindStringSubmatch(m)
 		return "\n" + strings.Repeat("#", int(g[1][0]-'0')) + " " + strings.TrimSpace(g[2]) + "\n\n"

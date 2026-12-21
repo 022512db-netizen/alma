@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/sidecar"
@@ -587,83 +588,94 @@ func cvUpdProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
 	})
 }
 
-// cvUpdNotes is the changelog's react-markdown with the dialog's
-// components: headings dropped, p py-0.5, ul list-none space-y-0.5 of
-// "•" rows (gap-2), strong font-semibold; text-sm leading-relaxed
-// text-foreground/80.
+// cvUpdNotes is the changelog as markdown: the release notes carry
+// tables, numbered lists, links and section headings, which a line-by-line
+// reading flattened into "| a | b |" runs. Notes that span several
+// versions (nupdate's notesSince) show each version under its number in
+// mono; a single version's heading is dropped, the dialog names it.
 func cvUpdNotes(c *ui.Context, p *theme.Palette, notes string) {
-	fg := p.Foreground.Alpha(0.8)
-	const lh = 1.625 // leading-relaxed
-	para := func(s string) ui.Element {
-		return ui.RichText(c, cvUpdSpans(s)...).FontSize(textSm).LineHeight(lh).TextColor(fg)
-	}
-	var buf []string
-	flush := func() {
-		if len(buf) > 0 {
-			para(strings.Join(buf, " ")).Padding(1.625, 0)
-			buf = buf[:0]
-		}
-	}
-	var items []string
-	flushList := func() {
-		if len(items) == 0 {
-			return
-		}
-		list := items
-		items = nil
-		ui.Column(c).Gap(1.625).Children(func() {
-			for _, it := range list {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, "•").FontSize(textSm).LineHeight(lh).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
-					para(it).Shrink(1)
-				})
-			}
-		})
-	}
-	// Notes that span several versions (nupdate's notesSince) keep their
-	// "## <version>" headings; a single version's is the dialog's title.
-	lines := strings.Split(notes, "\n")
-	versions := 0
-	for _, line := range lines {
-		if cvUpdVersionHeading(line) != "" {
-			versions++
-		}
-	}
-	ui.Column(c).Children(func() {
-		first := true
-		for _, line := range lines {
-			t := strings.TrimSpace(line)
-			switch {
-			case t == "":
-				flush()
-				flushList()
-			case strings.HasPrefix(t, "#"):
-				flush()
-				flushList()
-				if v := cvUpdVersionHeading(t); v != "" && versions > 1 {
-					top := float32(9.75)
-					if first {
-						top = 0
-					}
-					ui.Text(c, v).Font(theme.FontMono).FontSize(textSm).FontWeight(600).LineHeight(lh).TextColor(p.Foreground).Margin(top, 0, 1.625, 0)
+	secs := cvUpdSections(notes)
+	o := cvUpdMdOptions(p)
+	ui.Column(c).AlignSelf(ui.Stretch).Children(func() {
+		for i, s := range secs {
+			if s.version != "" && len(secs) > 1 {
+				top := float32(9.75)
+				if i == 0 {
+					top = 0
 				}
-			case strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") || strings.HasPrefix(t, "+ "):
-				flush()
-				items = append(items, strings.TrimSpace(t[2:]))
-			default:
-				if len(items) > 0 {
-					items[len(items)-1] += " " + t // a lazy continuation
-				} else {
-					buf = append(buf, t)
-				}
+				ui.Text(c, s.version).Font(theme.FontMono).FontSize(textSm).FontWeight(600).LineHeight(1.625).
+					TextColor(p.Foreground).Margin(top, 0, 1.625, 0)
 			}
-			if t != "" {
-				first = false
+			if s.body != "" {
+				markdown.View(c.Key(fmt.Sprintf("upd-md-%d", i)), s.body, o)
 			}
 		}
-		flush()
-		flushList()
 	})
+}
+
+type cvUpdSection struct{ version, body string }
+
+// cvUpdSections splits notes at their "## <version>" headings; text before
+// the first stays a section of its own. A heading inside a code fence is
+// the fence's text.
+func cvUpdSections(notes string) []cvUpdSection {
+	var out []cvUpdSection
+	cur := cvUpdSection{}
+	var buf []string
+	push := func() {
+		cur.body = strings.TrimSpace(strings.Join(buf, "\n"))
+		if cur.version != "" || cur.body != "" {
+			out = append(out, cur)
+		}
+		buf = buf[:0]
+	}
+	fence := ""
+	for _, line := range strings.Split(strings.ReplaceAll(notes, "\r\n", "\n"), "\n") {
+		if fence != "" {
+			if mdFenceCloses(line, fence) { // md_fence.go
+				fence = ""
+			}
+		} else if f := mdFenceOpen(line); f != "" {
+			fence = f
+		} else if v := cvUpdVersionHeading(line); v != "" {
+			push()
+			cur = cvUpdSection{version: v}
+			continue
+		}
+		buf = append(buf, line)
+	}
+	push()
+	return out
+}
+
+// cvUpdMdCache keeps one Options per palette: markdown.View keeps its
+// parse in the view's state, keyed on the Options it was given.
+var cvUpdMdCache sync.Map // *theme.Palette → *markdown.Options
+
+// cvUpdMdOptions is the support dialog's compact markdown (fa2_support_md.go)
+// at the notes' text-foreground/80, with hairline tables as wide as their
+// cells, wrapping down to the dialog's width (its longest words beyond).
+func cvUpdMdOptions(p *theme.Palette) *markdown.Options {
+	if o, ok := cvUpdMdCache.Load(p); ok {
+		return o.(*markdown.Options)
+	}
+	o := &markdown.Options{}
+	fa2SupMarkdown(p, o, "")
+	th := o.Theme
+	fg := p.Foreground.Alpha(0.8)
+	th.Text, th.Muted, th.QuoteText, th.Link, th.Strong, th.Code = fg, p.MutedForeground, fg, fg, p.Foreground, fg
+	for i := range th.Headings {
+		th.Headings[i].Color = p.Foreground
+	}
+	th.TableBorder = p.Border
+	th.TableHeader = p.Foreground.Alpha(0.04)
+	th.TableHeaderText = p.Foreground
+	th.TableCellPadding = [2]float32{0.6, 0.3}
+	th.TableMaxColumn = 14
+	th.TableFit = true
+	th.TableFontSize = 0.92
+	cvUpdMdCache.Store(p, o)
+	return o
 }
 
 var cvUpdVersionRe = regexp.MustCompile(`^##\s+v?(\d+\.\d+\.\d+\S*)\s*$`)
@@ -674,38 +686,4 @@ func cvUpdVersionHeading(line string) string {
 		return m[1]
 	}
 	return ""
-}
-
-// cvUpdSpans splits **strong** runs out of a line, dropping the inline
-// markers react-markdown renders away (`code`, links' brackets).
-func cvUpdSpans(s string) []ui.Span {
-	var out []ui.Span
-	strong := false
-	for {
-		i := strings.Index(s, "**")
-		if i < 0 {
-			break
-		}
-		if i > 0 {
-			out = append(out, cvUpdSpan(s[:i], strong))
-		}
-		strong = !strong
-		s = s[i+2:]
-	}
-	if s != "" {
-		out = append(out, cvUpdSpan(s, strong))
-	}
-	return out
-}
-
-var cvUpdLink = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
-
-func cvUpdSpan(s string, strong bool) ui.Span {
-	s = cvUpdLink.ReplaceAllString(s, "$1")
-	s = strings.ReplaceAll(s, "`", "")
-	sp := ui.Span{Text: s}
-	if strong {
-		sp.Weight = 600
-	}
-	return sp
 }
