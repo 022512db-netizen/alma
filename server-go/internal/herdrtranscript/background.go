@@ -266,12 +266,7 @@ const maxJobIndexes = 256
 // was reading.
 func JobIndexSettled(file string) { jobIndexes.settled(file) }
 
-var (
-	toolUseIDMark = []byte(`"type":"tool_use","id":"`)
-	resultForMark = []byte(`"tool_use_id":"`)
-	jobNamed      = [][]byte{[]byte("with ID: "), []byte("(ID: "), []byte("(task "), []byte("agentId: ")}
-	reJobNamed    = regexp.MustCompile(`(?:with ID: |\(ID: |\(task |agentId: )([A-Za-z0-9_-]{1,64})`)
-)
+var reJobNamed = regexp.MustCompile(`(?:with ID: |\(ID: |\(task |agentId: )([A-Za-z0-9_-]{1,64})`)
 
 // jobResultMax: a result naming a job is the short reply its launch got.
 const jobResultMax = 1 << 20
@@ -298,25 +293,82 @@ func indexOfFrom(buf, needle []byte, from int) int {
 	return from + i
 }
 
+// indexJobLine files a line's calls, and the results naming jobs, reading
+// the line once: both marks hold "tool_use", found by its '_' (a byte few
+// lines have many of), and the line is looked through for a job's name
+// only when it holds a result. A session is read whole once per start
+// (tens of GB on a busy Mac): searching it for each mark in turn took
+// that many passes over every result.
 func indexJobLine(s *jobIndex, line []byte, at int64) {
-	for i := indexOfFrom(line, toolUseIDMark, 0); i >= 0; i = indexOfFrom(line, toolUseIDMark, i+1) {
-		if id := idAfter(line, i+len(toolUseIDMark)); id != "" {
-			s.calls[id] = at
+	var resultsAt [8]int
+	results := resultsAt[:0]
+	for i := 4; i+4 <= len(line); {
+		u := bytes.IndexByte(line[i:], '_')
+		if u < 0 {
+			break
+		}
+		u += i
+		i = u + 1
+		p := u - 4 // where "tool_use" would start
+		if p < 0 || u+4 > len(line) || string(line[p:u+4]) != "tool_use" {
+			continue
+		}
+		if p >= 8 && string(line[p-8:p]) == `"type":"` && hasAt(line, u+4, `","id":"`) {
+			if id := idAfter(line, u+12); id != "" {
+				s.calls[id] = at
+			}
+		} else if p >= 1 && line[p-1] == '"' && hasAt(line, u+4, `_id":"`) {
+			results = append(results, u+10)
 		}
 	}
-	first := indexOfFrom(line, resultForMark, 0)
-	if first < 0 {
+	if len(results) == 0 {
 		return
 	}
-	named := false
-	for _, n := range jobNamed {
-		named = named || bytes.Contains(line, n)
-	}
-	if len(line) <= jobResultMax && named {
+	if len(line) <= jobResultMax && hasJobName(line) {
 		indexJobResult(s, line, at)
 	}
-	for ; first >= 0; first = indexOfFrom(line, resultForMark, first+1) {
-		delete(s.calls, idAfter(line, first+len(resultForMark)))
+	for _, i := range results {
+		delete(s.calls, idAfter(line, i))
+	}
+}
+
+// hasAt reports whether line holds mark at i.
+func hasAt(line []byte, i int, mark string) bool {
+	return i+len(mark) <= len(line) && string(line[i:i+len(mark)]) == mark
+}
+
+// hasJobName reports whether line holds one of jobNamed, in two quick
+// passes: one by 'I' ("with ID: ", "(ID: ", "agentId: "), one by '('
+// ("(task ").
+func hasJobName(line []byte) bool {
+	for i := 0; ; {
+		j := bytes.IndexByte(line[i:], 'I')
+		if j < 0 {
+			break
+		}
+		j += i
+		i = j + 1
+		switch {
+		case hasAt(line, j, "ID: "):
+			if j >= 1 && line[j-1] == '(' || j >= 5 && string(line[j-5:j]) == "with " {
+				return true
+			}
+		case hasAt(line, j, "Id: "):
+			if j >= 5 && string(line[j-5:j]) == "agent" {
+				return true
+			}
+		}
+	}
+	for i := 0; ; {
+		j := bytes.IndexByte(line[i:], '(')
+		if j < 0 {
+			return false
+		}
+		j += i
+		if hasAt(line, j+1, "task ") {
+			return true
+		}
+		i = j + 1
 	}
 }
 

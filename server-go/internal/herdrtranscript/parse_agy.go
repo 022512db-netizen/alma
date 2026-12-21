@@ -340,6 +340,16 @@ func AgyFullPath(transcript string) string {
 
 // latin1 is buf.toString('latin1').
 func latin1(b []byte) string {
+	ascii := true
+	for _, c := range b {
+		if c >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return string(b) // the same string, without a rune each
+	}
 	r := make([]rune, len(b))
 	for i, c := range b {
 		r[i] = rune(c)

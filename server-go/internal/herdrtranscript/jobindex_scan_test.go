@@ -19,16 +19,21 @@ import (
 // like a long-used one: tool results carrying source files (escaped, with
 // Read's line numbers, and again in toolUseResult), edits, Bash runs,
 // thinking with its signature, prose, and now and then a job sent to the
-// background or an agent launched. Same seed, same bytes.
-func claudeLike(seed uint64, size int) []byte {
+// background or an agent launched. Same seed, same bytes. snake: the code
+// is mostly snake_case (Python, Rust), with about nine times the '_'.
+func claudeLike(seed uint64, size int, snake bool) []byte {
 	r := rand.New(rand.NewPCG(seed, 7))
 	words := strings.Fields(`the a of to in and is it that for on with as this be by not are from or at if we an
 		file line func return error value server test path read write call result tool use job index scan
 		bytes string json parse map slice cache mutex lock goroutine channel context deadline http request
 		response handler config session transcript agent pane herdr claude codex thread message model`)
 	idents := strings.Fields(`err ctx buf line at s t r f n i j k ok id key val out res req resp cfg opts
-		tool_use_id parent_id read_at_once job_index scan_lines line_chunk max_jobs file_path user_type
-		snake_case_name camelCaseName HTTPServer jsonx.Parse bytes.Index strings.Split os.Open time.Now`)
+		toolUseID parentID readAtOnce jobIndex scanLines lineChunk maxJobs filePath userType
+		snake_case camelCaseName HTTPServer jsonx.Parse bytes.Index strings.Split os.Open time.Now`)
+	if snake {
+		idents = append(idents, strings.Fields(`tool_use_id parent_id read_at_once job_index scan_lines
+			line_chunk max_jobs file_path user_type snake_case_name __init__ self.read_all`)...)
+	}
 	punct := []string{"(", ")", "{", "}", "[", "]", ", ", ": ", ":= ", " = ", " == ", " != ", ".", "; ", " && ", " || ", "\"", "'", "->", "<", ">", "/", "*", "+", "-", "_"}
 	pick := func(a []string) string { return a[r.IntN(len(a))] }
 	prose := func(n int) string {
@@ -159,6 +164,13 @@ func jobIndexOf(text []byte, chunk int, onLine func(*jobIndex, []byte, int64)) *
 	return s.state
 }
 
+// The marks indexJobLineRef searches for.
+var (
+	toolUseIDMark = []byte(`"type":"tool_use","id":"`)
+	resultForMark = []byte(`"tool_use_id":"`)
+	jobNamed      = [][]byte{[]byte("with ID: "), []byte("(ID: "), []byte("(task "), []byte("agentId: ")}
+)
+
 // indexJobLineRef is indexJobLine as it was before it read each line once:
 // a search through the line for each mark.
 func indexJobLineRef(s *jobIndex, line []byte, at int64) {
@@ -189,7 +201,7 @@ func indexJobLineRef(s *jobIndex, line []byte, at int64) {
 func TestJobIndexOnePassSame(t *testing.T) {
 	texts := map[string][]byte{}
 	for seed := range uint64(6) {
-		texts[fmt.Sprint("claude-like-", seed)] = claudeLike(seed, 3<<20)
+		texts[fmt.Sprint("claude-like-", seed)] = claudeLike(seed, 3<<20, seed%2 == 1)
 	}
 	fixtures, _ := filepath.Glob(filepath.Join("testdata", "fixtures", "*.jsonl"))
 	more, _ := filepath.Glob(filepath.Join("testdata", "fixtures", "*", "*.jsonl"))
@@ -247,20 +259,37 @@ func TestJobIndexOnePassSame(t *testing.T) {
 // session (what each large transcript costs once per server start), 64 MB
 // of it, fed a chunk at a time as the background read feeds it.
 func BenchmarkJobIndexRead(b *testing.B) {
-	text := claudeLike(1, 64<<20)
-	b.SetBytes(int64(len(text)))
-	b.ReportAllocs()
-	cpu := func() time.Duration {
-		var ru syscall.Rusage
-		syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
-		return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
+	for _, snake := range []bool{false, true} {
+		b.Run(fmt.Sprint("snake=", snake), func(b *testing.B) {
+			text := claudeLike(1, 64<<20, snake)
+			b.SetBytes(int64(len(text)))
+			b.ReportAllocs()
+			cpu := func() time.Duration {
+				var ru syscall.Rusage
+				syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
+				return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
+			}
+			b.ResetTimer()
+			c0 := cpu()
+			for range b.N {
+				jobIndexOf(text, lineChunk, indexJobLine)
+			}
+			d := cpu() - c0
+			b.ReportMetric(float64(d)/float64(b.N), "cpu-ns/op")
+			b.ReportMetric(float64(d)/float64(b.N)/(float64(len(text))/(1<<30))/1e6, "cpu-ms/GB")
+		})
 	}
-	b.ResetTimer()
-	c0 := cpu()
-	for range b.N {
-		jobIndexOf(text, lineChunk, indexJobLine)
+}
+
+// TestLatin1 reads bytes one rune each, ASCII or not.
+func TestLatin1(t *testing.T) {
+	for _, s := range []string{"", "toolu_01ABC", "é", "\xff\x00a", "abc\x80"} {
+		r := make([]rune, len(s))
+		for i := range len(s) {
+			r[i] = rune(s[i])
+		}
+		if got := latin1([]byte(s)); got != string(r) {
+			t.Errorf("latin1(%q) = %q, want %q", s, got, string(r))
+		}
 	}
-	d := cpu() - c0
-	b.ReportMetric(float64(d)/float64(b.N), "cpu-ns/op")
-	b.ReportMetric(float64(d)/float64(b.N)/(float64(len(text))/(1<<30))/1e6, "cpu-ms/GB")
 }
