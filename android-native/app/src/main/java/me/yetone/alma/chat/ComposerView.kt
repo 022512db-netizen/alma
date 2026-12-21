@@ -2007,6 +2007,29 @@ fun CameraPicker(onImage: (Bitmap?) -> Unit) {
         if (!ok) onImage(null)
     }
     LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
+    // When this preview can't start (a phone whose camera CameraX won't
+    // bind, or a capture that fails), the system camera takes the photo
+    // instead and it comes straight back here, not by way of the gallery
+    // (Discord: oreoft).
+    val shot = remember { java.io.File(context.cacheDir, "share/camera-shot.jpg") }
+    val system = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val bmp = if (ok) runCatching {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(shot)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+        }.getOrNull() else null
+        shot.delete()
+        onImage(bmp)
+    }
+    var fallback by remember { mutableStateOf(false) }
+    LaunchedEffect(fallback) {
+        if (!fallback) return@LaunchedEffect
+        runCatching {
+            shot.parentFile?.mkdirs()
+            system.launch(androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", shot))
+        }.onFailure {
+            Log.view.error("system camera failed: ${it.message}")
+            onImage(null)
+        }
+    }
     val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
     var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -2019,12 +2042,15 @@ fun CameraPicker(onImage: (Bitmap?) -> Unit) {
                     val view = PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
                     val future = ProcessCameraProvider.getInstance(ctx)
                     future.addListener({
-                        val p = future.get()
-                        provider = p
-                        val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                         runCatching {
+                            val p = future.get()
+                            provider = p
+                            val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                             p.unbindAll()
                             p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                        }.onFailure {
+                            Log.view.error("camera bind failed: ${it.message}")
+                            fallback = true
                         }
                     }, ContextCompat.getMainExecutor(ctx))
                     view
@@ -2057,6 +2083,7 @@ fun CameraPicker(onImage: (Bitmap?) -> Unit) {
                             override fun onError(exception: ImageCaptureException) {
                                 Log.view.error("camera capture failed: ${exception.message}")
                                 busy = false
+                                fallback = true
                             }
                         })
                     }
