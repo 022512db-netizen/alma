@@ -261,6 +261,10 @@ func pmLocalLoad() {
 	}
 	pmLocal.loaded = true
 	pmLocal.m = map[string]any{}
+	if b, ok := webPrefRead("native-ui-local.json"); ok {
+		_ = json.Unmarshal(b, &pmLocal.m)
+		return
+	}
 	if p := pmLocalPath(); p != "" {
 		if b, err := os.ReadFile(p); err == nil {
 			_ = json.Unmarshal(b, &pmLocal.m)
@@ -287,12 +291,12 @@ func pmLocalSet(key string, v bool) {
 	} else {
 		pmLocal.m[key] = "false"
 	}
-	p := pmLocalPath()
-	if p == "" {
+	b, err := json.Marshal(pmLocal.m)
+	if err != nil || webPrefWrite("native-ui-local.json", b) {
 		return
 	}
-	b, err := json.Marshal(pmLocal.m)
-	if err != nil {
+	p := pmLocalPath()
+	if p == "" {
 		return
 	}
 	_ = os.MkdirAll(filepath.Dir(p), 0o755)

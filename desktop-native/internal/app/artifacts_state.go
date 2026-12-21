@@ -248,6 +248,10 @@ func artPrefsLoad() map[string]json.RawMessage {
 	// First use, or ALMA_NATIVE_PREFS now names another file (a test's own
 	// temp file): what was cached belonged to the old one.
 	artPrefsData, artPrefsFrom = map[string]json.RawMessage{}, p
+	if b, ok := webPrefRead("ui-prefs.json"); ok {
+		_ = json.Unmarshal(b, &artPrefsData)
+		return artPrefsData
+	}
 	if p != "" {
 		if b, err := os.ReadFile(p); err == nil {
 			_ = json.Unmarshal(b, &artPrefsData)
@@ -274,6 +278,9 @@ func artPrefSet(key string, v any) {
 	artPrefsLoad()[key] = b
 	all, _ := json.Marshal(artPrefsData)
 	artPrefsMu.Unlock()
+	if webPrefWrite("ui-prefs.json", all) {
+		return
+	}
 	p := artPrefsPath()
 	if p == "" {
 		return

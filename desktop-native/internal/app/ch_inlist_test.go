@@ -113,3 +113,69 @@ func TestChannelChatJoinsList(t *testing.T) {
 	}
 	shot("list-on.png")
 }
+
+// Show External Chats kept on lists channel chats from the first fetch
+// after a start, a reload or a reconnect, without the More menu or the
+// Channels page being opened first (Discord: doraemon).
+func TestChannelChatListedAfterRestart(t *testing.T) {
+	chIsolateLocal(t)
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	pmLocalSet("alma-show-external-threads", true) // kept by an earlier run
+	pmLocal.Lock()
+	pmLocal.loaded = false // read it back from the file, as a new start does
+	pmLocal.Unlock()
+	now := time.Now().UTC().Format(time.RFC3339)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/threads" {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		list := `[{"id":"t1","title":"Hello","createdAt":"` + now + `","updatedAt":"` + now + `"}`
+		if r.URL.Query().Get("showExternal") == "true" {
+			list += `,{"id":"tg1","title":"Telegram chat","createdAt":"` + now + `","updatedAt":"` + now + `"}`
+		}
+		_, _ = w.Write([]byte(list + "]"))
+	}))
+	t.Cleanup(srv.Close)
+	ch := make(chan func(), 256)
+	a, _ := liveApp()
+	a.client = api.NewClient(srv.URL)
+	a.post = func(fn func()) { ch <- fn }
+	a.connected = true
+	a.threadsReady = false
+	drain := func() {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			select {
+			case fn := <-ch:
+				fn()
+				if a.threadsReady {
+					return
+				}
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	has := func() bool {
+		for _, th := range a.threads {
+			if th.ID == "tg1" {
+				return true
+			}
+		}
+		return false
+	}
+	a.fetchThreads()
+	drain()
+	if !has() {
+		t.Fatal("the Telegram chat isn't listed after a start with the switch kept on")
+	}
+	if !a.showExternal {
+		t.Fatal("the switch kept on reads off after a start")
+	}
+	a.threadsReady = false
+	a.refreshAll() // a reconnect
+	drain()
+	if !has() {
+		t.Fatal("a reconnect dropped the Telegram chat")
+	}
+}

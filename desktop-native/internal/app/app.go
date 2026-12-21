@@ -508,8 +508,12 @@ func (a *App) fetchThreads() {
 		return
 	}
 	seq := a.threadsFetchSeq.Add(1)
+	// The list honors Show External Chats from the first fetch: a kept
+	// "on" left channel chats (Telegram…) out after a start or reload
+	// until the More menu was opened (Discord: doraemon).
+	ext := a.palExternal()
 	go func() {
-		ts, err := c.Threads(a.ctx, false)
+		ts, err := c.Threads(a.ctx, ext)
 		a.update(func() {
 			// Linearizability: drop stale responses from an earlier fetch or a
 			// replaced client (e.g. switched computer / reconnected sidecar).
