@@ -32,6 +32,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/terminal"
 	"github.com/yetone/alma/server-go/internal/worktreedir"
 )
@@ -137,10 +138,23 @@ func (s *Server) herdrGoStart(ctx context.Context) {
 	if rt == nil {
 		return
 	}
-	rt.Start()
 	go s.herdrGoSkills(ctx) // G149: Node's registerHerdrRoutes no longer does
 	db := s.DB()
-	if rt.Setup == nil || !herdrAutostart(s.nodeGetenv) || db == nil || !herdrEnabledStored(ctx, db) {
+	if db != nil && !herdrEnabledStored(ctx, db) {
+		// Use Herdr off ("Alma only"): nothing of herdr runs, not only its
+		// tab hidden: no reads of herdr, no minute checks, no Herdr Core
+		// (Discord: royce). herdrGoSettingsWritten starts it when turned on.
+		return
+	}
+	s.herdrGoRun()
+}
+
+// herdrGoRun starts the runtime's reads and checks, and Herdr Core when it
+// is installed and offline (not without a database).
+func (s *Server) herdrGoRun() {
+	rt := s.herdrRT
+	rt.Start()
+	if rt.Setup == nil || !herdrAutostart(s.nodeGetenv) || s.DB() == nil {
 		return
 	}
 	rt.EnableSessionRepair()
@@ -155,6 +169,21 @@ func (s *Server) herdrGoStart(ctx context.Context) {
 			rt.RepairCoreSession()
 		}
 	}()
+}
+
+// herdrGoSettingsWritten follows Use Herdr while Alma runs: turned off,
+// the runtime stops reading herdr; turned on, it starts as at launch.
+func (s *Server) herdrGoSettingsWritten(previous, current *jsonx.Object) {
+	if s.herdrRT == nil || current == nil {
+		return
+	}
+	was, now := herdr.Enabled(previous), herdr.Enabled(current)
+	switch {
+	case now && !was:
+		s.herdrGoRun()
+	case was && !now:
+		go s.herdrRT.Stop() // it waits for the queued messages
+	}
 }
 
 // herdrGoNodeEnv tells the Node child to leave herdr to Go.

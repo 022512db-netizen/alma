@@ -1896,6 +1896,16 @@ func New(cfg Config) *Server {
 			s.recorderSettingsWritten(previous, current)
 		}
 	}
+	if s.herdrRT != nil {
+		// Use Herdr turned on or off: herdr's reads start or stop with it.
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			s.herdrGoSettingsWritten(previous, current)
+		}
+	}
 	if s.RelaySync != nil {
 		// G37: restartSettingsDependents' relay line.
 		prev := s.Settings.AfterWrite
