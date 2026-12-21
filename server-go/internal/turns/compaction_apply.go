@@ -22,6 +22,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -252,13 +253,7 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 			}
 		}
 	}
-	joined := ""
-	for i, t := range texts {
-		if i > 0 {
-			joined += "\n"
-		}
-		joined += t
-	}
+	joined := strings.Join(texts, "\n")
 	if pl.previousRefs, ok = compaction.ParseArchiveRefs(joined); !ok {
 		return nil, false
 	}
