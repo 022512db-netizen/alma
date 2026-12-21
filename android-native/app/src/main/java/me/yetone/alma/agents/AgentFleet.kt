@@ -83,7 +83,14 @@ fun HerdrSnapshot.without(gone: Set<String>): HerdrSnapshot {
  * on, with its own ids. Its names follow AgentsModel's, so the list reads
  * either.
  */
-class AgentFleet(val members: List<Member>) {
+class AgentFleet(
+    val members: List<Member>,
+    /** Each computer's snapshot as the list last showed it, by member id: a
+     *  list held under an open page reads these, never the live ones, so a
+     *  herdr tick doesn't work it out again (PM-382). A member without one
+     *  reads its live snapshot. */
+    private val held: Map<String, HerdrSnapshot>? = null,
+) {
     class Member(
         /** The pairing's id. */
         val id: String,
@@ -92,6 +99,12 @@ class AgentFleet(val members: List<Member>) {
         /** null for the computer on screen, whose ids stay as they are. */
         val scope: String?,
     )
+
+    /** A computer's snapshot as this fleet reads it: held, else live. */
+    fun snapshotOf(m: Member): HerdrSnapshot = held?.get(m.id) ?: m.model.snapshot
+
+    /** Each computer's snapshot as read now, to hold. */
+    fun snapshots(): Map<String, HerdrSnapshot> = members.associate { it.id to snapshotOf(it) }
 
     /**
      * Panes another listed computer serves as its own, by the ids the list
@@ -108,14 +121,14 @@ class AgentFleet(val members: List<Member>) {
         val own = HashMap<String, String>()
         for (m in members) {
             if (!(m.model.connected && m.model.live && m.model.herdrOnline)) continue
-            for (p in m.model.snapshot.panes) {
+            for (p in snapshotOf(m).panes) {
                 val k = p.meshKey ?: continue
                 if (k.second) own[k.first] = m.id
             }
         }
         if (own.isEmpty()) return@run emptySet()
         buildSet {
-            for (m in members) for (p in m.model.snapshot.panes) {
+            for (m in members) for (p in snapshotOf(m).panes) {
                 val k = p.meshKey ?: continue
                 if (k.second) continue
                 val owner = own[k.first] ?: continue
@@ -127,8 +140,8 @@ class AgentFleet(val members: List<Member>) {
     /** Every listed computer's workspaces, tabs and panes, in the members' order.
      *  Single local computer fast path avoids list allocation and mirror checks. */
     val snapshot: HerdrSnapshot =
-        if (members.size == 1 && members[0].scope == null) members[0].model.snapshot
-        else mergedSnapshot(members.map { it.scope to it.model.snapshot }).without(mirrored)
+        if (members.size == 1 && members[0].scope == null) snapshotOf(members[0])
+        else mergedSnapshot(members.map { it.scope to snapshotOf(it) }).without(mirrored)
 
     /** More than one computer listed: each row says whose it is. */
     val many: Boolean get() = members.size > 1
@@ -177,10 +190,10 @@ class AgentFleet(val members: List<Member>) {
 
     val needsYou: List<HerdrPane>
         // Stable: each computer's own order within an urgency.
-        get() = members.flatMap { m -> m.model.needsYou.map { it.scoped(m.scope) } }.filter { it.id !in mirrored }.sortedBy { it.urgency }
+        get() = members.flatMap { m -> AgentsModel.waitingOnYou(snapshotOf(m), m.model.handled).map { it.scoped(m.scope) } }.filter { it.id !in mirrored }.sortedBy { it.urgency }
 
     val doneUnread: List<HerdrPane>
-        get() = members.flatMap { m -> m.model.doneUnread.map { it.scoped(m.scope) } }
+        get() = members.flatMap { m -> AgentsModel.doneUnread(snapshotOf(m), m.model.readDone).map { it.scoped(m.scope) } }
             .filter { it.id !in mirrored }
             .sortedByDescending { it.lastActive ?: java.time.Instant.MIN }
 
@@ -197,7 +210,7 @@ class AgentFleet(val members: List<Member>) {
 
     val swarmUnder: Map<String, String>
         get() = buildMap {
-            for (m in members) for ((k, v) in m.model.swarmUnder) put(HerdrScope.scoped(k, m.scope), HerdrScope.scoped(v, m.scope))
+            for (m in members) for ((k, v) in AgentSwarmTeam.under(snapshotOf(m), m.model.swarms)) put(HerdrScope.scoped(k, m.scope), HerdrScope.scoped(v, m.scope))
         }
 
     val startable: List<AgentKind>
@@ -224,7 +237,13 @@ class AgentFleet(val members: List<Member>) {
 
     fun shownStatus(pane: HerdrPane): AgentStatus = member(pane.id)?.model?.shownStatus(pane.local) ?: pane.agentStatus
 
-    fun isReadDone(tab: HerdrTab): Boolean = member(tab.id)?.model?.isReadDone(tab.local) ?: false
+    fun isReadDone(tab: HerdrTab): Boolean {
+        val m = member(tab.id) ?: return false
+        return m.model.isReadDone(among = panesOf(m, tab))
+    }
+
+    /** A tab's panes on its own computer, in that computer's ids. */
+    private fun panesOf(m: Member, tab: HerdrTab): List<HerdrPane> = snapshotOf(m).panes(tab.local)
 
     fun isMuted(tab: HerdrTab): Boolean = member(tab.id)?.model?.isMuted(tab.local) == true
 
@@ -258,14 +277,14 @@ class AgentFleet(val members: List<Member>) {
     /** The pull request a tab's folder is on, its pane as the list knows it. */
     fun pr(tab: HerdrTab): Pair<HerdrPR, HerdrPane>? {
         val m = member(tab.id) ?: return null
-        val (pr, pane) = m.model.pr(tab.local) ?: return null
+        val (pr, pane) = m.model.pr(among = panesOf(m, tab)) ?: return null
         return pr to pane.scoped(m.scope)
     }
 
     /** Whether a tab's work is in origin's default branch, from the computer it is on. */
     fun landed(tab: HerdrTab): HerdrLanded? {
         val m = member(tab.id) ?: return null
-        return m.model.landed(tab.local)
+        return m.model.landed(among = panesOf(m, tab))
     }
 
     /** The computer a PR's pane is on, to merge it or fix its CI there. */
@@ -274,7 +293,7 @@ class AgentFleet(val members: List<Member>) {
     /** A tab's goal and loop, and its computer's clock less the phone's. */
     fun goalLoop(tab: HerdrTab): Pair<HerdrGoalLoop, Long>? {
         val m = member(tab.id) ?: return null
-        val d = m.model.goalLoop(tab.local) ?: return null
+        val d = m.model.goalLoop(among = panesOf(m, tab)) ?: return null
         return d to m.model.goalLoopSkew
     }
 
@@ -308,7 +327,7 @@ class AgentFleet(val members: List<Member>) {
         val m = member(ws.id) ?: return null
         if (m.model.archivedCount == null) return null
         val local = ws.local
-        return m.model.archive?.chats?.count { it.isIn(local, m.model.snapshot) } ?: 0
+        return m.model.archive?.chats?.count { it.isIn(local, snapshotOf(m)) } ?: 0
     }
 
     /** Reads a space's computer's archived list, for its count. */

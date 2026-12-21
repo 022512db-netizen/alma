@@ -151,8 +151,11 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
     /** A finished tab the user has opened since: its dot goes, though
      *  herdr says done until the pane is looked at on the computer itself. */
-    fun isReadDone(tab: HerdrTab): Boolean {
-        val done = snapshot.panes(tab).filter { it.agent != null && it.agentStatus == AgentStatus.Done }
+    fun isReadDone(tab: HerdrTab): Boolean = isReadDone(among = snapshot.panes(tab))
+
+    /** As [isReadDone], over the tab's panes as the list shows them (PM-382). */
+    fun isReadDone(among: List<HerdrPane>): Boolean {
+        val done = among.filter { it.agent != null && it.agentStatus == AgentStatus.Done }
         return done.isNotEmpty() && done.all { it.id in readDone }
     }
 
@@ -1266,8 +1269,11 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     private var prsSupported = true
 
     /** The PR on a tab's row: its agent's pane's, else any of its panes'. */
-    fun pr(tab: HerdrTab): Pair<HerdrPR, HerdrPane>? {
-        val panes = snapshot.panes(tab)
+    fun pr(tab: HerdrTab): Pair<HerdrPR, HerdrPane>? = pr(among = snapshot.panes(tab))
+
+    /** As [pr], over the tab's panes as the list shows them. */
+    fun pr(among: List<HerdrPane>): Pair<HerdrPR, HerdrPane>? {
+        val panes = among
         val ordered = panes.filter { it.agent != null } + panes.filter { it.agent == null }
         for (p in ordered) prs[p.id]?.let { return it to p }
         return null
@@ -1289,8 +1295,11 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
     /** Whether a tab's work is in origin's default branch: its agent's pane's
      *  folder, else any of its panes'. */
-    fun landed(tab: HerdrTab): HerdrLanded? {
-        val panes = snapshot.panes(tab)
+    fun landed(tab: HerdrTab): HerdrLanded? = landed(among = snapshot.panes(tab))
+
+    /** As [landed], over the tab's panes as the list shows them. */
+    fun landed(among: List<HerdrPane>): HerdrLanded? {
+        val panes = among
         val ordered = panes.filter { it.agent != null } + panes.filter { it.agent == null }
         for (p in ordered) landed[p.id]?.let { return it }
         return null
@@ -1426,8 +1435,11 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     private var goalsSupported = true
 
     /** The goal and loop on a tab's row: its agent's pane's. */
-    fun goalLoop(tab: HerdrTab): HerdrGoalLoop? {
-        val panes = snapshot.panes(tab)
+    fun goalLoop(tab: HerdrTab): HerdrGoalLoop? = goalLoop(among = snapshot.panes(tab))
+
+    /** As [goalLoop], over the tab's panes as the list shows them. */
+    fun goalLoop(among: List<HerdrPane>): HerdrGoalLoop? {
+        val panes = among
         val ordered = panes.filter { it.agent != null } + panes.filter { it.agent == null }
         for (p in ordered) goalLoops[p.id]?.let { return it }
         return null

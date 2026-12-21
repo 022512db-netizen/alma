@@ -6,7 +6,7 @@
 |------|-----|
 | **事故 ID** | PM-382（接 PM-381） |
 | **严重级别** | P2：Mac 上有 agent 在干活时，herdr 状态大约每秒变一次。打开一个 agent 对话后，压在下面、看不见的 agents 列表每次都要整页重算，480 个 tab 时每次约多 200 ms 主线程（模拟器，mac1 高负载下）。对话页滚动、输入、返回时表现为一顿一顿 |
-| **影响范围** | iOS herdr agents 列表（`AgentsHomeView`）：手机上从列表推入 agent 对话时，以及 SidePager 的 herdr 一侧 |
+| **影响范围** | iOS 和 Android 的 herdr agents 列表（`AgentsHomeView`）：手机上从列表推入 agent 对话时，以及 SidePager 的 herdr 一侧 |
 | **来源** | 用户反馈："手机端的各种页面切换特别卡顿，每次点个按钮都会卡一下"，2026-12-21 |
 
 ## 根因
@@ -44,6 +44,25 @@ mac1 上 iPhone 17 Pro / iOS 27.2 模拟器的测量结果如下。mac1 负载�
 - `AgentPageSnapshotUpdateTests`：对话页下的列表在 10 次更新中 body 为 0 次；回到列表后，下一次更新会重算列表。只剩对话页自己的 `ObservedSelector`（PM-381）在读快照。
 - `AgentsPathTests`、`HerdrFleetTests`、`HerdrLandedTests`、`HerdrGoalTests`、`AgentAttentionTests`、`AgentStepsHeldTests`、`ThreadNavigationCostTests`、`ChatPageListUpdateTests`、`DuoSideSwitchCostTests` 共 55 个测试，0 失败（3 个按条件跳过）。
 - 回到列表后的亮色、暗色截图正常：分组、需要输入标记、工作中的变暗行、筛选胶囊都显示正确。
+
+## Android
+
+Android 的情况相同。`NavStack` 会让所有层一直保持组合，只是被盖住的层不画出来。列表 body 通过 `app.agentFleet()` 读各台电脑的 `AgentsModel.snapshot`，行上的 `agents.pr/landed/isReadDone/goalLoop` 也各自读快照。所以对话页打开时，herdr 每变一次，下面的列表就整页重组一次。
+
+已有的 `isActive=false` 冻结（双栏宿主在屏幕外时用）会把 `agents` 置空，丢掉置顶排序和行上的标记，所以不能直接套用到这里。
+
+修复：
+- `AgentFleet` 新增 `held` 参数，按电脑保存快照。所有基于快照的读取都通过 `snapshotOf(m)`，包括 `snapshot`、`mirrored`、`needsYou`、`doneUnread`、`swarmUnder`，以及行级的 `pr/landed/isReadDone/goalLoop`。行级读取改用 `AgentsModel` 新增的 `among:` 变体，只从这份快照取 tab 的 pane。
+- `AgentsHomeView` 新增 `ListHold`。`LocalLayerActive` 在一个独立的小 composable（`ListHoldProbe`）里读，所以盖上和揭开本身不会让列表重组。被盖住时，列表用上一次显示时的快照；PR、已读、置顶、目标、静音这些字典仍然实时读。回到最上层后，先等 0.45 秒（返回动画结束），再切回实时快照。
+
+验证（`AgentsListHeldTest`，mac1 上的 Pixel 9 / API 35 模拟器，480 个 tab，10 次 herdr 变化）：
+
+| | 列表 body / 10 次 | 主线程 CPU（10 次合计） |
+|------|------|------|
+| 列表在最上层（实时） | 10 | 805 ms |
+| 被对话页盖住 | 0 | 185 ms |
+
+被盖住期间改的 tab 名字，回到列表后能显示出来。亮色、暗色截图中，分组、需要输入标记和工作中的变暗行都正常。`me.yetone.alma.agents.*` 单测全部通过，只有 `AgentLaunchTest` 1 个失败：`android.util.Log` 没有 mock，修复前就存在，与本改动无关。
 
 ## 教训
 

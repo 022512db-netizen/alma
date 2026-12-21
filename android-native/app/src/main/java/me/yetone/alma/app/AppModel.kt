@@ -674,7 +674,7 @@ class AppModel {
 
     /** The computers the agents page lists, the one on screen first: every
      *  paired one, or only [only]. Null while nothing is connected. */
-    fun agentFleet(only: String? = null): me.yetone.alma.agents.AgentFleet? {
+    fun agentFleet(only: String? = null, held: Map<String, me.yetone.alma.agents.HerdrSnapshot>? = null): me.yetone.alma.agents.AgentFleet? {
         val agents = agents ?: return null
         val all = only.isNullOrEmpty()
         val members = mutableListOf<me.yetone.alma.agents.AgentFleet.Member>()
@@ -688,8 +688,8 @@ class AppModel {
             members += me.yetone.alma.agents.AgentFleet.Member(p.id, p.title, m, p.id)
         }
         // A filter naming a computer gone since lists them all.
-        if (members.isEmpty()) return if (all) null else agentFleet(null)
-        return me.yetone.alma.agents.AgentFleet(members)
+        if (members.isEmpty()) return if (all) null else agentFleet(null, held)
+        return me.yetone.alma.agents.AgentFleet(members, held)
     }
 
     /** Bumped on each change of [agentsComputer], so a read of it is observed. */

@@ -130,6 +130,41 @@ private class AgentsFrozenState {
     var seeded: Boolean = false
 }
 
+/** The list under an open page (PM-382): while a page covers it, it reads
+ *  each computer's snapshot as it last showed it, so a herdr tick (about one
+ *  a second while agents work) no longer works the whole list out again
+ *  under the chat. Everything else stays live: PR, read, pin, goal and mute
+ *  marks read the computers' own maps, and only the snapshot is held, so
+ *  the held list looks just as it did. */
+private class ListHold {
+    /** Plain, so holding or letting go never recomposes the list by itself. */
+    var held = false
+    var snapshots: Map<String, HerdrSnapshot>? = null
+    /** Bumped to let go: the list reads live again. */
+    var released by mutableIntStateOf(0)
+}
+
+/** Reads whether the list's layer is covered in a scope of its own, so the
+ *  list doesn't recompose when a push ends or a pop starts. Back on top, it
+ *  lets go after the slide, not on its first frame. */
+@Composable
+private fun ListHoldProbe(hold: ListHold) {
+    val active = LocalLayerActive.current
+    LaunchedEffect(active) {
+        if (!active) {
+            hold.held = hold.snapshots != null
+            return@LaunchedEffect
+        }
+        if (!hold.held) return@LaunchedEffect
+        kotlinx.coroutines.delay(450)
+        hold.held = false
+        hold.released += 1
+    }
+}
+
+/** How many times the list's body ran, for tests. */
+internal object AgentsHomeStats { @JvmField var bodies = 0 }
+
 /** The agents home, or (with `workspaceID`) the page a space opens. */
 @Composable
 fun AgentsHomeView(
@@ -145,6 +180,7 @@ fun AgentsHomeView(
     showBottomBar: Boolean = true,
 ) {
     val app = LocalApp.current ?: return
+    AgentsHomeStats.bodies += 1
     val frozen = remember { AgentsFrozenState() }
     var seedTick by remember { mutableIntStateOf(0) }
     val nav = LocalNav.current
@@ -264,7 +300,14 @@ fun AgentsHomeView(
     // Every listed computer's agents as one (X: @Orz_C); a space's page
     // lists its computer's whatever the filter. When kept alive off-screen
     // (`!isActive`), stop reading live fleet state so ticks don't recompose us.
-    val agents = if (isActive) app.agentFleet(if (workspaceID == null) computerFilter else null) else null
+    val hold = remember { ListHold() }
+    ListHoldProbe(hold)
+    @Suppress("UNUSED_EXPRESSION")
+    hold.released
+    val agents = if (!isActive) null else {
+        app.agentFleet(if (workspaceID == null) computerFilter else null, if (hold.held) hold.snapshots else null)
+            ?.also { if (!hold.held) hold.snapshots = it.snapshots() }
+    }
     /** A workspace's menu, as the Mac's right click on it: Pin, Rename…,
      *  Folders…, Worktree…, Mute, then Close Workspace…. */
     val workspaceMenu = { ws: HerdrWorkspace ->
