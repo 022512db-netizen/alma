@@ -16,9 +16,9 @@ import (
 
 // parseCodex reads a Codex rollout file: Responses API items, one per line
 // (`response_item`), tool calls and their outputs as items of their own.
-func (t *Transcript) parseCodex(buf []byte, tools map[string]*Item) []*Item {
+func (t *Transcript) parseCodex(src *span, tools map[string]*Item) []*Item {
 	p := t.newParser(tools)
-	lines(buf, func(line []byte) {
+	src.each(func(line []byte, _ int) {
 		if !bytes.Contains(line, []byte(`"response_item"`)) && !bytes.Contains(line, []byte(`"turn_aborted"`)) && !bytes.Contains(line, []byte(`"compacted"`)) && !bytes.Contains(line, []byte(`"CommandExecution"`)) {
 			return
 		}

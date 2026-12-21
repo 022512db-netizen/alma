@@ -24,7 +24,7 @@ func (t *Transcript) ParsePiLive(message *jsonx.Object) []*Item {
 	line.Set("id", "")
 	line.Set("timestamp", iso)
 	line.Set("message", message)
-	items := t.parsePi([]byte(jsonx.MarshalString(line)), nil)
+	items := t.parsePi(memSpan([]byte(jsonx.MarshalString(line))), nil)
 	for _, it := range items {
 		it.Streaming = true
 	}

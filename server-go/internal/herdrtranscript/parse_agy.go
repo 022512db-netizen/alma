@@ -67,6 +67,13 @@ func ParseAgy(buf []byte, tools map[string]*Item) (items []*Item, err error) {
 // again from (a rewind) is dropped, and cut knows those the rest of the
 // file left behind; full is the step whole, for one agy cut short.
 func parseAgy(buf []byte, tools map[string]*Item, cut func(at int, step float64) bool, full func(e any) any, onMiss func(at int, raw []byte, e any, toolItem *Item)) []*Item {
+	return parseAgySpan(memSpan(buf), tools, cut, full, onMiss)
+}
+
+// parseAgySpan is parseAgy of what src reads, in two passes: the steps
+// first, for the lines a later one started again from, then the lines
+// kept. The caller checks src.err.
+func parseAgySpan(src *span, tools map[string]*Item, cut func(at int, step float64) bool, full func(e any) any, onMiss func(at int, raw []byte, e any, toolItem *Item)) []*Item {
 	out := []*Item{}
 	local := map[string]*Item{}
 	var order []string
@@ -102,19 +109,12 @@ func parseAgy(buf []byte, tools map[string]*Item, cut func(at int, step float64)
 		step    float64
 	}
 	var steps []line
-	for pos := 0; pos < len(buf); {
-		nl := bytes.IndexByte(buf[pos:], '\n')
-		if nl < 0 {
-			nl = len(buf)
-		} else {
-			nl += pos
-		}
-		end := nl
-		if end > pos && buf[end-1] == '\r' {
-			end--
-		}
-		steps = append(steps, line{pos, end, agyStepOf(buf[pos:end])})
-		pos = nl + 1
+	for pos, l := range src.lines() {
+		l = bytes.TrimSuffix(l, []byte{'\r'})
+		steps = append(steps, line{pos, pos + len(l), agyStepOf(l)})
+	}
+	if src.err != nil {
+		return nil
 	}
 	floor := math.Inf(1)
 	keep := make([]bool, len(steps))
@@ -125,11 +125,17 @@ func parseAgy(buf []byte, tools map[string]*Item, cut func(at int, step float64)
 			floor = min(floor, s.step)
 		}
 	}
-	for i, s := range steps {
+	i := -1
+	for _, rawLine := range src.lines() {
+		i++
+		if i >= len(steps) {
+			break // the file changed between the passes
+		}
 		if !keep[i] {
 			continue
 		}
-		rawLine := buf[s.at:s.end]
+		s := steps[i]
+		rawLine = bytes.TrimSuffix(rawLine, []byte{'\r'})
 		e, ok := parseJSON(rawLine)
 		if !ok {
 			continue
@@ -1346,24 +1352,30 @@ func (t *Transcript) agyHead() ([]*Item, error) {
 // want items, as a page; nil when only the whole of it does. The chunk is
 // sized for Claude Code's lines, several KB an item, and agy's run under
 // 1 KB.
-func (t *Transcript) agyTrim(buf []byte, start, end int64, want, have int) *Page {
+func (t *Transcript) agyTrim(src *span, start, end int64, want, have int) (*Page, error) {
 	var starts []int
-	for pos := 0; pos < len(buf); {
+	for pos := range src.lines() {
 		starts = append(starts, pos)
-		nl := bytes.IndexByte(buf[pos:], '\n')
-		if nl < 0 {
-			break
-		}
-		pos += nl + 1
+	}
+	if src.err != nil {
+		return nil, src.err
 	}
 	// Lines for a little more than want items at the chunk's rate, then
 	// twice as many until they hold enough.
 	n := int(math.Ceil(float64(want)*float64(len(starts))/float64(have)*1.25)) + 1
 	for ; n < len(starts); n *= 2 {
 		at := starts[len(starts)-n]
-		if items := t.parseAt(buf[at:], nil, start+int64(at)); len(items) >= want {
-			return &Page{Items: items, Start: start + int64(at), End: end}
+		sub := &span{f: src.f, off: src.off + int64(at), n: src.n - int64(at)}
+		if src.f == nil {
+			sub = memSpan(src.buf[at:])
+		}
+		items := t.parseSpan(sub, nil, start+int64(at))
+		if sub.err != nil {
+			return nil, sub.err
+		}
+		if len(items) >= want {
+			return &Page{Items: items, Start: start + int64(at), End: end}, nil
 		}
 	}
-	return nil
+	return nil, nil
 }

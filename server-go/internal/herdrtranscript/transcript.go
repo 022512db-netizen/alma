@@ -13,6 +13,7 @@ package herdrtranscript
 import (
 	"bytes"
 	"io"
+	"iter"
 	"math"
 	"os"
 
@@ -151,23 +152,22 @@ func (t *Transcript) readBefore(end int64, want int) (*Page, error) {
 	}
 	chunk := firstChunk(want)
 	for {
-		start := max(0, end-chunk)
-		buf, err := readAt(f, start, end-start)
+		start, err := lineStart(f, max(0, end-chunk), end)
 		if err != nil {
 			return nil, err
 		}
-		if start > 0 {
-			if i := bytes.IndexByte(buf, '\n'); i < 0 {
-				buf = nil
-				start = end
-			} else {
-				buf = buf[i+1:]
-				start += int64(i) + 1
-			}
+		// The window is parsed as it is read, a stretch at a time.
+		src := &span{f: f, off: start, n: end - start}
+		items := t.parseSpan(src, nil, start)
+		if src.err != nil {
+			return nil, src.err
 		}
-		items := t.parseAt(buf, nil, start)
 		if t.format() == Agy && want <= math.MaxInt/2 && len(items) > 2*want {
-			if page := t.agyTrim(buf, start, end, want, len(items)); page != nil {
+			page, err := t.agyTrim(src, start, end, want, len(items))
+			if err != nil {
+				return nil, err
+			}
+			if page != nil {
 				return page, nil
 			}
 		}
@@ -505,6 +505,11 @@ func (t *Transcript) parse(buf []byte, tools map[string]*Item) []*Item {
 // parseAt is parse with base, where buf starts in the file (-1: not
 // known), which agy's cut needs.
 func (t *Transcript) parseAt(buf []byte, tools map[string]*Item, base int64) []*Item {
+	return t.parseSpan(memSpan(buf), tools, base)
+}
+
+// parseSpan is parseAt of what src reads; the caller checks src.err.
+func (t *Transcript) parseSpan(src *span, tools map[string]*Item, base int64) []*Item {
 	switch t.format() {
 	case Agy:
 		var cut func(int, float64) bool
@@ -515,19 +520,163 @@ func (t *Transcript) parseAt(buf []byte, tools map[string]*Item, base int64) []*
 				t.agyNotePending(base+int64(rel), raw, e, toolItem)
 			}
 		}
-		return parseAgy(buf, tools, cut, func(e any) any { return agyFullStep(t.Path, e) }, onMiss)
+		return parseAgySpan(src, tools, cut, func(e any) any { return agyFullStep(t.Path, e) }, onMiss)
 	case Pi:
-		return t.parsePi(buf, tools)
+		return t.parsePi(src, tools)
 	case Codex:
-		return t.parseCodex(buf, tools)
+		return t.parseCodex(src, tools)
 	}
-	return t.parseClaude(buf, tools, base)
+	return t.parseClaude(src, tools, base)
 }
 
 // lines is the parsers' loop: every line up to each newline, and the last
 // one when the buffer does not end in one.
 func lines(buf []byte, fn func(line []byte)) {
 	linesAt(buf, func(line []byte, _ int) { fn(line) })
+}
+
+// span is what a parse reads: a buffer, or n bytes of a file from off,
+// read spanChunk bytes of whole lines at a time. readBefore's window grows
+// to 512 MB: read whole, it held the window, and everything parsed from it,
+// at once (a branch, agy's rewind and the agents-list search over a long
+// session reached a gigabyte of heap).
+type span struct {
+	buf    []byte
+	f      *os.File
+	off, n int64
+	// err is the first read that failed; the lines stop there.
+	err error
+}
+
+func memSpan(buf []byte) *span { return &span{buf: buf} }
+
+// spanChunk is how much of a file a span reads at a time (a line longer
+// than it whole). A variable for tests.
+var spanChunk int64 = 8 * mb
+
+// spanReused is called with a span's buffer before it is read into again;
+// tests scribble on it, so a parser that kept a line's bytes shows.
+var spanReused func([]byte)
+
+// lines yields the lines as linesAt does, each with where it starts in
+// the span. A line's bytes are good only until the next one: the buffer
+// is read into again.
+func (s *span) lines() iter.Seq2[int, []byte] {
+	return func(yield func(int, []byte) bool) {
+		if s.f == nil {
+			pos := 0
+			for pos < len(s.buf) {
+				nl := bytes.IndexByte(s.buf[pos:], '\n')
+				if nl < 0 {
+					nl = len(s.buf)
+				} else {
+					nl += pos
+				}
+				if !yield(pos, s.buf[pos:nl]) {
+					return
+				}
+				pos = nl + 1
+			}
+			return
+		}
+		chunk := max(spanChunk, 1)
+		var buf []byte
+		for pos := int64(0); pos < s.n; {
+			want := min(chunk, s.n-pos)
+			var b []byte
+			last := false
+			for {
+				if int64(cap(buf)) < want {
+					buf = make([]byte, want)
+				} else if spanReused != nil {
+					spanReused(buf[:cap(buf)])
+				}
+				k, err := readFull(s.f, buf[:want], s.off+pos)
+				if err != nil {
+					s.err = err
+					return
+				}
+				b = buf[:k]
+				// The span's end, or the file's (cut short meanwhile):
+				// the rest is lines, the last one without its newline.
+				if pos+int64(k) >= s.n || int64(k) < want {
+					last = true
+					break
+				}
+				if bytes.IndexByte(b, '\n') >= 0 {
+					break
+				}
+				want = min(want*2, s.n-pos) // a line longer than chunk: read it whole
+			}
+			if !last {
+				b = b[:bytes.LastIndexByte(b, '\n')+1]
+			}
+			for at := 0; at < len(b); {
+				nl := bytes.IndexByte(b[at:], '\n')
+				if nl < 0 {
+					nl = len(b)
+				} else {
+					nl += at
+				}
+				if !yield(int(pos)+at, b[at:nl]) {
+					return
+				}
+				at = nl + 1
+			}
+			if last {
+				return
+			}
+			pos += int64(len(b))
+		}
+	}
+}
+
+// each is lines for a parser's loop.
+func (s *span) each(fn func(line []byte, pos int)) {
+	for pos, line := range s.lines() {
+		fn(line, pos)
+	}
+}
+
+// readFull is readAt into buf: the bytes read, fewer at the file's end.
+func readFull(f *os.File, buf []byte, pos int64) (int, error) {
+	read := 0
+	for read < len(buf) {
+		k, err := f.ReadAt(buf[read:], pos+int64(read))
+		read += k
+		if err == io.EOF || (err == nil && k == 0) {
+			break
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	return read, nil
+}
+
+// lineStart is readBefore's cut of a window that starts at at, inside a
+// line: just past the first newline at or after at (0 when at is 0), end
+// when there is none before end.
+func lineStart(f *os.File, at, end int64) (int64, error) {
+	if at <= 0 {
+		return 0, nil
+	}
+	const step = 64 * 1024
+	buf := make([]byte, min(step, end-at))
+	for lo := at; lo < end; lo += int64(len(buf)) {
+		n := min(int64(len(buf)), end-lo)
+		k, err := readFull(f, buf[:n], lo)
+		if err != nil {
+			return 0, err
+		}
+		if i := bytes.IndexByte(buf[:k], '\n'); i >= 0 {
+			return lo + int64(i) + 1, nil
+		}
+		if int64(k) < n {
+			break
+		}
+	}
+	return end, nil
 }
 
 // linesAt is lines, with where in buf each line starts.

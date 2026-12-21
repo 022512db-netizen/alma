@@ -24,9 +24,9 @@ func piMessageID(lineID string, m any) string {
 // parsePi reads a pi session file: a `message` line per user, assistant and
 // tool-result message, tool calls inside the assistant's content, with pi's
 // tools given the names and inputs of Claude Code's matching tools.
-func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
+func (t *Transcript) parsePi(src *span, tools map[string]*Item) []*Item {
 	p := t.newParser(tools)
-	lines(buf, func(line []byte) {
+	src.each(func(line []byte, _ int) {
 		e, ok := parseJSON(line)
 		if !ok {
 			return

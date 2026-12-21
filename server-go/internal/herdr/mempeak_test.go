@@ -212,14 +212,18 @@ func synthAgy(t testing.TB, path string, size int64) int {
 	}
 	defer f.Close()
 	w := bufio.NewWriterSize(f, 1<<20)
-	line := func(v any) int {
+	// agy writes step_index first.
+	line := func(v map[string]any) int {
+		si := v["step_index"].(int)
+		delete(v, "step_index")
 		b, err := json.Marshal(v)
 		if err != nil {
 			t.Fatal(err)
 		}
-		w.Write(b)
+		k, _ := w.WriteString(`{"step_index":` + strconv.Itoa(si) + ",")
+		w.Write(b[1:])
 		w.WriteByte('\n')
-		return len(b) + 1
+		return k + len(b)
 	}
 	text := strings.Repeat("The change keeps the reply as it was and reads less. ", 20)
 	out := strings.Repeat("ok  \tgithub.com/x/y/internal/pkg\t0.412s\n", 100)

@@ -19,9 +19,9 @@ func blockID(uuid string, i int) string {
 	return uuid
 }
 
-func (t *Transcript) parseClaude(buf []byte, tools map[string]*Item, base int64) []*Item {
+func (t *Transcript) parseClaude(src *span, tools map[string]*Item, base int64) []*Item {
 	p := t.newParser(tools)
-	linesAt(buf, func(line []byte, pos int) {
+	src.each(func(line []byte, pos int) {
 		// Where this line starts in the file, when known.
 		lineOffset := int64(-1)
 		if base >= 0 {
