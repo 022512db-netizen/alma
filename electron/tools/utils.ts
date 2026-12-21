@@ -221,7 +221,16 @@ export function coercedBoolean() {
     }, z.boolean());
 }
 
-export async function spawnCommand(command: string, args: string[], cwd: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+/**
+ * Runs command in cwd. With stopWhen, the output so far is checked as it comes and the command is stopped once
+ * stopWhen says there is enough (its exit code is then 0).
+ */
+export async function spawnCommand(
+    command: string,
+    args: string[],
+    cwd: string,
+    stopWhen?: (stdout: Buffer) => boolean
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     // Validate that cwd is a directory to prevent ENOTDIR errors
     try {
         const stat = await fs.stat(cwd);
@@ -237,17 +246,23 @@ export async function spawnCommand(command: string, args: string[], cwd: string)
 
     return new Promise((resolve, reject) => {
         const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
-        let stdout = '';
+        const chunks: Buffer[] = [];
+        let stopped = false;
         let stderr = '';
-        child.stdout?.on('data', chunk => {
-            stdout += chunk.toString();
+        child.stdout?.on('data', (chunk: Buffer) => {
+            if (stopped) return;
+            chunks.push(chunk);
+            if (stopWhen?.(Buffer.concat(chunks))) {
+                stopped = true;
+                child.kill();
+            }
         });
         child.stderr?.on('data', chunk => {
             stderr += chunk.toString();
         });
         child.on('error', error => reject(error));
         child.on('close', code => {
-            resolve({ stdout, stderr, exitCode: code ?? 0 });
+            resolve({ stdout: Buffer.concat(chunks).toString(), stderr, exitCode: stopped ? 0 : (code ?? 0) });
         });
     });
 }

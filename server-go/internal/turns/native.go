@@ -1030,6 +1030,13 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 	}
 	args = append(args, pattern, searchTarget)
 
+	// head_limit caps the whole answer (rg's -m only caps each file), and
+	// no answer is bigger than grepMaxBytes: rg stops once there is enough
+	// (grep.ts grepCut; Discord: tangcuyu, a 432 MB answer).
+	maxLines := headLimit
+	if headLimit > 0 && mode == "content" {
+		maxLines += offset
+	}
 	var stdout bytes.Buffer
 	if w.remote != nil {
 		grepRemote.mode, grepRemote.pattern, grepRemote.searchTarget = mode, pattern, searchTarget
@@ -1039,11 +1046,14 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 		}
 		stdout.Write(out)
 	} else {
-		cmd := exec.CommandContext(ctx, "rg", args...)
+		rctx, stop := context.WithCancel(ctx)
+		defer stop()
+		cmd := exec.CommandContext(rctx, "rg", args...)
 		cmd.Dir = cwd
 		var stderr bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil {
+		sink := &grepSink{buf: &stdout, maxLines: maxLines, stop: stop}
+		cmd.Stdout, cmd.Stderr = sink, &stderr
+		if err := cmd.Run(); err != nil && !(sink.stopped && ctx.Err() == nil) {
 			var ee *exec.ExitError
 			switch {
 			case !errors.As(err, &ee) || ee.ExitCode() < 1:
@@ -1062,10 +1072,11 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 			}
 		}
 	}
-	if !utf8.Valid(stdout.Bytes()) {
+	kept, truncated := grepCut(stdout.Bytes(), maxLines)
+	if !utf8.Valid(kept) {
 		return nil, fallbackBecause("grep: output not utf-8")
 	}
-	out := stdout.String()
+	out := string(kept)
 	resolveIn := func(p string) string {
 		if w.remote != nil {
 			if strings.HasPrefix(p, "/") {
@@ -1137,8 +1148,70 @@ func (w *nativeWorkspace) grep(ctx context.Context, in *jsjson.Object) (any, err
 		res.Set("matches", matches)
 		res.Set("rawOutput", out)
 	}
+	if truncated {
+		res.Set("truncated", true)
+	}
 	res.Set("engine", "ripgrep")
 	return res, nil
+}
+
+// grepMaxBytes is the most rg output one Grep keeps (grep.ts GREP_MAX_BYTES).
+const grepMaxBytes = 128 << 10
+
+// grepCut is grep.ts grepCut: the first maxLines lines (0: all), then at
+// most grepMaxBytes, cut at a line's end (inside one long line, at a
+// character's start); cut says something was left out.
+func grepCut(out []byte, maxLines int) ([]byte, bool) {
+	cut := false
+	if maxLines > 0 {
+		i := 0
+		for n := 0; n < maxLines && i < len(out); n++ {
+			j := bytes.IndexByte(out[i:], '\n')
+			if j < 0 {
+				i = len(out)
+				break
+			}
+			i += j + 1
+		}
+		if i < len(out) {
+			out, cut = out[:i], true
+		}
+	}
+	if len(out) > grepMaxBytes {
+		end := bytes.LastIndexByte(out[:grepMaxBytes], '\n') + 1
+		if end == 0 {
+			end = grepMaxBytes
+			for end > 0 && !utf8.RuneStart(out[end]) {
+				end--
+			}
+		}
+		out, cut = out[:end], true
+	}
+	return out, cut
+}
+
+// grepSink keeps rg's output and stops rg once grepCut would cut it.
+type grepSink struct {
+	buf      *bytes.Buffer
+	lines    int
+	maxLines int
+	stop     func()
+	stopped  bool
+}
+
+func (s *grepSink) Write(p []byte) (int, error) {
+	if s.stopped {
+		return len(p), nil
+	}
+	s.buf.Write(p)
+	if s.maxLines > 0 {
+		s.lines += bytes.Count(p, []byte{'\n'})
+	}
+	if s.buf.Len() > grepMaxBytes || (s.maxLines > 0 && s.lines > s.maxLines) {
+		s.stopped = true
+		s.stop()
+	}
+	return len(p), nil
 }
 
 const (

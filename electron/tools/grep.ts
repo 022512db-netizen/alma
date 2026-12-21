@@ -37,8 +37,51 @@ const grepOutputSchema = z.object({
     files: z.array(z.string()).optional(),
     counts: z.array(z.object({ file: z.string(), count: z.number() })).optional(),
     rawOutput: z.string().optional(),
+    truncated: z.boolean().optional(),
     engine: z.literal('ripgrep'),
 });
+
+/** The most rg output one Grep keeps (native.go grepMaxBytes): a big repository answered 432 MB once (Discord: tangcuyu). */
+export const GREP_MAX_BYTES = 128 * 1024;
+
+/**
+ * The first maxLines lines (0: all), then at most GREP_MAX_BYTES, cut at a line's end (inside one long line, at a
+ * character's start); cut says something was left out. native.go grepCut is the same.
+ */
+export function grepCut(out: Buffer, maxLines: number): { out: Buffer; cut: boolean } {
+    let cut = false;
+    if (maxLines > 0) {
+        let i = 0;
+        for (let n = 0; n < maxLines && i < out.length; n++) {
+            const j = out.indexOf(10, i);
+            if (j < 0) {
+                i = out.length;
+                break;
+            }
+            i = j + 1;
+        }
+        if (i < out.length) {
+            out = out.subarray(0, i);
+            cut = true;
+        }
+    }
+    if (out.length > GREP_MAX_BYTES) {
+        let end = out.lastIndexOf(10, GREP_MAX_BYTES - 1) + 1;
+        if (end === 0) {
+            end = GREP_MAX_BYTES;
+            while (end > 0 && (out[end] & 0xc0) === 0x80) end--;
+        }
+        out = out.subarray(0, end);
+        cut = true;
+    }
+    return { out, cut };
+}
+
+const countNewlines = (b: Buffer): number => {
+    let n = 0;
+    for (let i = b.indexOf(10); i >= 0; i = b.indexOf(10, i + 1)) n++;
+    return n;
+};
 
 const parseContentOutput = (stdout: string, offset: number): z.infer<typeof matchSchema>[] => {
     const parsed: z.infer<typeof matchSchema>[] = [];
@@ -157,6 +200,8 @@ export const grepTool = tool({
         args.push(pattern);
         args.push(searchTarget);
 
+        // head_limit caps the whole answer (rg's -m only caps each file), and no answer is bigger than GREP_MAX_BYTES.
+        const maxLines = head_limit ? head_limit + (output_mode === 'content' ? offset : 0) : 0;
         let stdout: string;
         let stderr: string;
         let exitCode: number;
@@ -189,7 +234,12 @@ export const grepTool = tool({
             ({ stdout, stderr, exitCode } = result);
         } else {
             try {
-                ({ stdout, stderr, exitCode } = await spawnCommand('rg', args, cwd));
+                ({ stdout, stderr, exitCode } = await spawnCommand(
+                    'rg',
+                    args,
+                    cwd,
+                    b => b.length > GREP_MAX_BYTES || (maxLines > 0 && countNewlines(b) > maxLines)
+                ));
             } catch (error) {
                 if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
                     throw new Error('ripgrep (rg) is not installed or not available in PATH.');
@@ -200,6 +250,9 @@ export const grepTool = tool({
         if (exitCode > 1) {
             throw new Error(stderr || 'ripgrep failed to execute');
         }
+        const kept = grepCut(Buffer.from(stdout), maxLines);
+        stdout = kept.out.toString();
+        const truncated = kept.cut ? { truncated: true } : {};
 
         if (output_mode === 'files_with_matches') {
             const files = stdout
@@ -212,6 +265,7 @@ export const grepTool = tool({
                 pattern,
                 mode: output_mode,
                 files,
+                ...truncated,
                 engine: 'ripgrep',
             };
         }
@@ -233,6 +287,7 @@ export const grepTool = tool({
                 pattern,
                 mode: output_mode,
                 counts,
+                ...truncated,
                 engine: 'ripgrep',
             };
         }
@@ -249,6 +304,7 @@ export const grepTool = tool({
             mode: output_mode,
             matches,
             rawOutput: stdout,
+            ...truncated,
             engine: 'ripgrep',
         };
     },
