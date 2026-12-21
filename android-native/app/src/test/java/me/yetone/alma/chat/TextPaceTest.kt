@@ -46,4 +46,33 @@ class TextPaceTest {
         assertTrue(TextPace.feel("m-test"))
         assertEquals(false, TextPace.feel("m-test"))
     }
+
+    // Discord: fan — over the relay a reply's words and its "done" came in
+    // one batch, so the orb went away and the reply landed whole.
+    @Test fun aReplyWatchedBeingWrittenStaysWatched() {
+        assertEquals(false, TextPace.watched("m-watch"))
+        TextPace.watch("m-watch")
+        assertTrue(TextPace.watched("m-watch"))
+    }
+
+    @Test fun aReplyArrivingWhileThinkingIsAwaited() {
+        TextPace.await("t-a")
+        assertTrue(TextPace.awaited("t-a"))
+        // Taken by the reply that arrived: the next row isn't.
+        assertEquals(false, TextPace.awaited("t-a"))
+    }
+
+    @Test fun aReplyRightAfterTheOrbWentIsStillAwaited() {
+        TextPace.await("t-b")
+        TextPace.stopAwaiting("t-b", now = 1_000)
+        assertTrue(TextPace.awaited("t-b", now = 1_000 + TextPace.AWAIT_GRACE_MS))
+        TextPace.await("t-c")
+        TextPace.stopAwaiting("t-c", now = 1_000)
+        assertEquals(false, TextPace.awaited("t-c", now = 1_001 + TextPace.AWAIT_GRACE_MS))
+    }
+
+    @Test fun aChatThatNeverWaitedAwaitsNothing() {
+        TextPace.stopAwaiting("t-d")
+        assertEquals(false, TextPace.awaited("t-d"))
+    }
 }

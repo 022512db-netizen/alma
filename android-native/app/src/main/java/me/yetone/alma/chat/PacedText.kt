@@ -63,18 +63,53 @@ object TextPace {
     }
 
     @Synchronized fun feel(reply: String): Boolean = felt.put(reply, true) == null
+
+    // Replies seen while they were being written. Over the relay or from a
+    // cloud server the words and their "done" often come in one batch, or
+    // the whole reply lands with the turn's end: a part that first shows up
+    // already finished in such a reply is still written out, not dropped in
+    // whole after the thinking orb went away (Discord: fan).
+    private val watched = object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 64
+    }
+
+    @Synchronized fun watch(reply: String) { watched[reply] = true }
+    @Synchronized fun watched(reply: String): Boolean = watched[reply] == true
+
+    // Chats showing "Thinking…" with no row of the reply yet, and since when:
+    // a reply that then arrives is one the user waited for.
+    private val awaiting = HashMap<String, Long>()
+
+    /** How long after the orb went away an arriving reply still counts as awaited. */
+    const val AWAIT_GRACE_MS = 5_000L
+
+    /** [thread] shows "Thinking…" with no reply row yet. */
+    @Synchronized fun await(thread: String) { awaiting[thread] = Long.MAX_VALUE }
+
+    /** [thread] stopped showing it; a reply arriving within the grace still counts. */
+    @Synchronized fun stopAwaiting(thread: String, now: Long = System.currentTimeMillis()) {
+        if (awaiting.containsKey(thread)) awaiting[thread] = now
+    }
+
+    /** Whether [thread] was waiting on a reply just now; the wait ends here. */
+    @Synchronized fun awaited(thread: String, now: Long = System.currentTimeMillis()): Boolean {
+        val at = awaiting.remove(thread) ?: return false
+        return at == Long.MAX_VALUE || now - at <= AWAIT_GRACE_MS
+    }
 }
 
 /**
- * [text] as far as it has been written out. A part first seen live starts
- * from nothing; one first seen finished, or with reduced motion, is whole.
- * The first words of [reply] land with a soft tap (Discord: fan).
+ * [text] as far as it has been written out. A part first seen live, or
+ * first seen in a reply that was watched being written ([watchedIn]),
+ * starts from nothing; one first seen finished, or with reduced motion, is
+ * whole. The first words of [reply] land with a soft tap (Discord: fan).
  */
 @Composable
-fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? = null): String {
+fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? = null, watchedIn: String? = null): String {
     val reduce = LocalReduceMotion.current
     var shown by remember(key) {
-        mutableIntStateOf(if (reduce) Int.MAX_VALUE else TextPace.reached(key) ?: if (live) 0 else Int.MAX_VALUE)
+        val fresh = live || (watchedIn != null && TextPace.watched(watchedIn))
+        mutableIntStateOf(if (reduce) Int.MAX_VALUE else TextPace.reached(key) ?: if (fresh) 0 else Int.MAX_VALUE)
     }
     val latest by rememberUpdatedState(text)
     val behind = shown < text.length

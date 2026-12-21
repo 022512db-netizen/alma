@@ -239,7 +239,19 @@ private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boole
             // A message the Mac posts whole (a side reply sent while she is
             // busy, a result) is never the one being written, even when it
             // lands last in a turn that is still going.
-            MessageRole.Assistant -> AssistantRow(message, streaming = isLast && generating && !message.isPostedWhole, generating = generating, compaction = compaction)
+            MessageRole.Assistant -> {
+                val streaming = isLast && generating && !message.isPostedWhole
+                // A reply the chat showed "Thinking…" for is watched from its
+                // first frame; one drawn while its turn runs, from the next
+                // (so opening a chat mid-reply doesn't write it out again).
+                // Its parts that then show up finished are still written out
+                // (PacedText.kt, Discord: fan).
+                remember(message.id) {
+                    if (isLast && !message.isPostedWhole && TextPace.awaited(message.threadId)) TextPace.watch(message.id)
+                }
+                LaunchedEffect(message.id, streaming) { if (streaming) TextPace.watch(message.id) }
+                AssistantRow(message, streaming = streaming, generating = generating, compaction = compaction)
+            }
             MessageRole.System -> {}
         }
     }
@@ -1650,7 +1662,10 @@ private fun GroupView(
             val raw = if (message.metadata.raw["personal"]?.get("type")?.string == null) group.p.text else PersonalNoticeText.stripRunLink(group.p.text)
             val text = MessageText.stripToolPlaceholderLines(raw)
             val live = streaming && group.p.state == "streaming"
-            val paced = rememberPacedText("${message.id}/${group.id}", text, live, reply = message.id)
+            // Her bubbles land whole by design; elsewhere a part that came
+            // finished in a reply being watched is still written out.
+            val watchedIn = if (LocalPersonalChat.current) null else message.id
+            val paced = rememberPacedText("${message.id}/${group.id}", text, live, reply = message.id, watchedIn = watchedIn)
             androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
                 Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
             }
@@ -1688,7 +1703,7 @@ private fun GroupView(
         is Group.Completion -> androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
             val text = group.p.completionResult ?: ""
             val live = streaming && group.p.state == "input-streaming"
-            val paced = rememberPacedText("${message.id}/${group.id}", text, live)
+            val paced = rememberPacedText("${message.id}/${group.id}", text, live, watchedIn = if (LocalPersonalChat.current) null else message.id)
             Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
         }
         is Group.Question -> QuestionCard(group.p.withThread(message.threadId))

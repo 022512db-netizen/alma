@@ -489,6 +489,13 @@ fun ChatView(
     val hasPatTail = !pats?.tail.isNullOrEmpty()
     val hasLiveStep = personalChat && personalTailStep(messages, model.isGenerating) != null
     val hasThinking = !personalChat && model.isGenerating && (model.retryStatus != null || messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })
+    // A reply that lands after "Thinking…" is written out, even when it
+    // comes whole (PacedText.kt).
+    val awaitId = model.threadId
+    DisposableEffect(hasThinking, awaitId) {
+        if (hasThinking) TextPace.await(awaitId)
+        onDispose { if (hasThinking) TextPace.stopAwaiting(awaitId) }
+    }
     val hasError = model.lastError != null
     val hasStoppedSteers = model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating
     val hasFooter = hasPatTail || hasLiveStep || hasThinking || hasError || hasStoppedSteers
