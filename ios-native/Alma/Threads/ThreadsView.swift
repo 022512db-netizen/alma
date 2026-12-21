@@ -1488,7 +1488,8 @@ struct ThreadsView: View {
         .onChange(of: path.isEmpty) { _, empty in
             if !empty, !usesSplit { forgetRevealed() } else if empty { listUncovered() }
         }
-        .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar && !sidebarLike, focusRequest: searchFocus))
+        .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar && !sidebarLike, focusRequest: searchFocus,
+                             fadeColor: split && !Self.folds ? nil : (Self.folds && split ? Theme.Surface.grouped : bandFill)))
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
         // there the road is a badge on the computer's button instead.
@@ -1682,43 +1683,31 @@ struct ThreadsView: View {
                         let scoping = layout == .projects && projects.count > 1
                         let inSegment = scoping && scopeFitsInSegment
                         HStack(spacing: 8) {
-                            Picker("Layout", selection: layoutSelection) {
-                                ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                            // The projects menu sits in the Projects segment,
-                            // shown only while it is picked: the glyph at its
-                            // end opens it (Discord: Been). Only the glyph's
-                            // end takes touches; a press on the title is the
-                            // switch's, so holding Projects slides the lens to
-                            // Recents or GTD as it does from them (Discord:
-                            // Been, "Projects 按住无法滑动到两侧").
-                            .overlay(alignment: .leading) {
-                                // Over the switch, not in it, so the lens
-                                // would slide under it: gone at the tap away,
-                                // back once Projects has landed.
-                                if inSegment && (layoutPick ?? layout) == .projects {
-                                    let seg = layoutBarWidth / 3
-                                    let hit = min(scopeGlyphRoom, Self.segmentGlyphHit)
-                                    projectScopeMenu(segment: hit)
-                                        .offset(x: 2 * seg - hit)
-                                        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15)), removal: .identity))
+                            LayoutTabBar(selection: layoutSelection)
+                                // The projects menu sits at the trailing end of
+                                // the Projects tab while picked: the glyph opens
+                                // it; dragging on the title still slides cleanly
+                                // to Recents or GTD.
+                                .overlay(alignment: .leading) {
+                                    if inSegment && (layoutPick ?? layout) == .projects {
+                                        let seg = layoutBarWidth / 3
+                                        let hit = min(scopeGlyphRoom, Self.segmentGlyphHit)
+                                        projectScopeMenu(segment: hit)
+                                            .offset(x: 2 * seg - hit)
+                                            .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15)), removal: .identity))
+                                    }
                                 }
-                            }
                             if scoping && !inSegment {
                                 projectScopeMenu(segment: nil)
                             }
                         }
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { layoutBarWidth = $0.width; layoutBarHeight = $0.height }
-                        // No glass ring around it beside a page: a ring
-                        // around a track read as two capsules (Discord:
-                        // yetone, "丑得要死").
                         .padding(.leading, Theme.Spacing.gutter)
                         // Its right end lines up with the search field and
                         // the cards under it, a gutter short of a Duo's rail.
                         .padding(.trailing, Theme.Spacing.gutter)
                         .padding(.top, 2)
-                        .padding(.bottom, 6)
+                        .padding(.bottom, 4)
                         if (layoutPick ?? layout) == .projects && !app.settings.spaces.isEmpty && !searching {
                             spaceStrip
                                 .transition(.opacity)
@@ -1806,11 +1795,8 @@ struct ThreadsView: View {
         let projectFilters = layout == .projects ? ProjectChatFilter.decode(projectFiltersRaw) : [:]
         let waitingIds = projectFilters.isEmpty ? [] : Set(app.pendingApprovals.compactMap(\.threadId) + app.pendingQuestions.compactMap(\.threadId))
         let backgroundCount = sections.backgroundCount
-        if personalOnTop {
-            personalEntry
-        }
-        if botsShown {
-            botsGroups(inCards: showsGroups)
+        if personalOnTop || botsShown {
+            topHub(inCards: showsGroups)
         }
         let topInCards = layout == .gtd || grouped.contains(where: \.isProject)
         if !needs.isEmpty {
@@ -1849,6 +1835,7 @@ struct ThreadsView: View {
                         .pullProbe(!topProbed && needs.isEmpty && replies.isEmpty, scroll: searchCollapse) { pulled(to: $0) }
                         .background { ScrollViewFinder { projectsScroll.found($0) } }
                         .listRowInsets(Self.rowInsets)
+                        .listRowSeparator(.hidden)
                         .listRowBackground(Theme.Surface.card)
                     ForEach(pinned) { t in row(t, showProject: true, inCard: true) }
                 }
@@ -1900,6 +1887,7 @@ struct ThreadsView: View {
                     .pullProbe(!topProbed && needs.isEmpty && replies.isEmpty && pinned.isEmpty && i == 0, scroll: searchCollapse) { pulled(to: $0) }
                     .background { ScrollViewFinder { projectsScroll.found($0) } }
                     .listRowInsets(Self.rowInsets)
+                    .listRowSeparator(.hidden)
                     .listRowBackground(Theme.Surface.card)
                     if !isCollapsed {
                         // The recent five, then "Show all", as on the desktop.
@@ -1927,11 +1915,22 @@ struct ThreadsView: View {
                     }
                     .buttonStyle(.pressableRow)
                     .listRowInsets(Self.rowInsets)
+                    .listRowSeparator(.hidden)
                     .listRowBackground(Theme.Surface.card)
                 }
             }
         } else {
-            ForEach(foldLeads(sections.nestedShown)) { item in row(item.thread, showProject: true, probe: item.thread.id == firstId, depth: item.depth, kids: item.kids) }
+            if topProbed && needs.isEmpty && replies.isEmpty && !shown.isEmpty && !searching {
+                Text("Chats")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .listRowInsets(EdgeInsets(top: 4, leading: pageChatInsets.leading, bottom: 2, trailing: pageChatInsets.trailing))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            let nested = foldLeads(sections.nestedShown)
+            let firstNestedId = nested.first?.thread.id
+            ForEach(nested) { item in row(item.thread, showProject: true, probe: item.thread.id == firstId, depth: item.depth, kids: item.kids, topSeparator: item.thread.id != firstNestedId) }
         }
         if app.threadsLoaded, backgroundCount > 0 {
             sessionsEntry(count: backgroundCount)
@@ -1975,6 +1974,7 @@ struct ThreadsView: View {
                 }
                 .pullProbe(firstProbe && i == 0, scroll: searchCollapse) { pulled(to: $0) }
                 .listRowInsets(Self.rowInsets)
+                .listRowSeparator(.hidden)
                 .listRowBackground(Theme.Surface.card)
                 if !isCollapsed {
                     // The first twenty, then "Show all", as the desktop's
@@ -2167,12 +2167,13 @@ struct ThreadsView: View {
                     .id(Self.repliesAnchor)
                     .pullProbe(!topProbed, scroll: searchCollapse) { pulled(to: $0) }
                     .listRowInsets(Self.rowInsets)
+                    .listRowSeparator(.hidden)
                     .listRowBackground(Theme.Surface.card)
                 ForEach(shown) { t in row(t, showProject: true, inCard: true, waiting: app.waitingKind(for: t.id)) }
             }
         } else {
             Text("Needs You")
-                .font(.subheadline.weight(.semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(.orange)
                 .padding(.top, 4)
                 .id(Self.repliesAnchor)
@@ -2180,12 +2181,13 @@ struct ThreadsView: View {
                 .listRowInsets(pageChatInsets)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-            ForEach(shown) { t in row(t, showProject: true, waiting: app.waitingKind(for: t.id)) }
+            let firstNeedsId = shown.first?.id
+            ForEach(shown) { t in row(t, showProject: true, waiting: app.waitingKind(for: t.id), topSeparator: t.id != firstNeedsId) }
             if hasEarlier {
                 Text("Earlier")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.Text.secondary)
-                    .padding(.top, 14)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .padding(.top, 12)
                     .listRowInsets(pageChatInsets)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -2201,24 +2203,26 @@ struct ThreadsView: View {
                     .id(anchor ? Self.repliesAnchor : "alma.newReplies.list")
                     .pullProbe(probe, scroll: searchCollapse) { pulled(to: $0) }
                     .listRowInsets(Self.rowInsets)
+                    .listRowSeparator(.hidden)
                     .listRowBackground(Theme.Surface.card)
                 ForEach(shown) { t in row(t, showProject: true, inCard: true, unread: true) }
             }
         } else {
             Text("New Replies")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.Text.secondary)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.Text.tertiary)
                 .padding(.top, 4)
                 .id(anchor ? Self.repliesAnchor : "alma.newReplies.list")
                 .pullProbe(probe, scroll: searchCollapse) { pulled(to: $0) }
                 .listRowInsets(pageChatInsets)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-            ForEach(shown) { t in row(t, showProject: true, unread: true) }
+            let firstReplyId = shown.first?.id
+            ForEach(shown) { t in row(t, showProject: true, unread: true, topSeparator: t.id != firstReplyId) }
             Text("Earlier")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.Text.secondary)
-                .padding(.top, 14)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.Text.tertiary)
+                .padding(.top, 12)
                 .listRowInsets(pageChatInsets)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -2291,57 +2295,74 @@ struct ThreadsView: View {
         withAnimation(Motion.snappy) { botsSectionsRaw = BotsSidebar.setting(g, open: open, in: botsSectionsRaw) }
     }
 
-    /// Bots, then Rooms once there is one: each one card, the Alma card's
-    /// on the Recents page, a project card's among them in Projects and
-    /// GTD. Under Alma's card she isn't listed again.
+    /// Unified top hub holding Alma (when beside a page), Bots, and Rooms in
+    /// one calm card instead of three stacked bordered boxes. Among Projects
+    /// and GTD it is one `Section`; on Recents each row renders its slice of
+    /// `BotsCardSegment` while keeping its own tap action and context menu.
     @ViewBuilder
-    private func botsGroups(inCards: Bool) -> some View {
-        let bots = BotsSidebar.shownBots(app.bots.bots, hidingAlma: personalOnTop)
-        let rooms = app.bots.rooms
+    private func topHub(inCards: Bool) -> some View {
+        let hasAlma = personalOnTop
+        let hasBots = botsShown
+        let bots = hasBots ? BotsSidebar.shownBots(app.bots.bots, hidingAlma: hasAlma) : []
+        let rooms = hasBots ? app.bots.rooms : []
         let pending = app.bots.pendingProposals.count
         let botsTitle = pending > 0 ? String(format: String(localized: "Bots (%lld new)"), pending) : String(localized: "Bots")
-        let botsUnfolded = botsOpen(.bots) && !bots.isEmpty
-        let roomsUnfolded = botsOpen(.rooms)
-        botsCard(
-            inCards: inCards, probe: !personalOnTop, gapAbove: personalOnTop ? 0 : 6, gapBelow: rooms.isEmpty ? 18 : 12,
-            header: BotsSidebarHeader(
-                symbol: "person.2", title: botsTitle, count: bots.count, open: bots.isEmpty ? nil : botsUnfolded,
-                toggle: { setBotsOpen(.bots, !botsUnfolded) },
-                newRoom: app.status.isOnline ? { newRoom = NewRoomRequest(botId: nil) } : nil,
-                manage: { managingBots = true }
-            ),
-            items: botsUnfolded ? bots : []
-        ) { botRow($0) }
-        if !rooms.isEmpty {
-            botsCard(
-                inCards: inCards, probe: false, gapAbove: 0, gapBelow: 18,
-                header: BotsSidebarHeader(symbol: "number", title: String(localized: "Rooms"), count: rooms.count, open: roomsUnfolded,
-                                          toggle: { setBotsOpen(.rooms, !roomsUnfolded) }),
-                items: roomsUnfolded ? rooms : []
-            ) { roomRow($0) }
-        }
-    }
+        let botsUnfolded = hasBots && botsOpen(.bots) && !bots.isEmpty
+        let roomsUnfolded = hasBots && !rooms.isEmpty && botsOpen(.rooms)
+        let shownBotsList = botsUnfolded ? bots : []
+        let shownRoomsList = roomsUnfolded ? rooms : []
+        let canCreateRoom = app.status.isOnline
+        let openNewRoom: () -> Void = { newRoom = NewRoomRequest(botId: nil) }
 
-    /// A card: its header and rows, each a list row of its own (its own
-    /// menu and tap). Among the group cards it is a section, which the list
-    /// draws as theirs; on the Recents page each row draws its share of
-    /// the card (BotsCardSegment) and the last leaves a gap above the chats.
-    /// probe: the list's topmost row (pull-to-refresh), set before the
-    /// row's insets, which a wrapper on the outside would lose.
-    @ViewBuilder
-    private func botsCard<Item: Identifiable, Row: View>(inCards: Bool, probe: Bool, gapAbove: CGFloat, gapBelow: CGFloat,
-                                                         header: BotsSidebarHeader, items: [Item],
-                                                         @ViewBuilder row: @escaping (Item) -> Row) -> some View {
         let pieces = Group {
-            botsCardPiece(inCards: inCards, top: true, bottom: items.isEmpty, gapAbove: gapAbove, gapBelow: gapBelow) {
-                header.pullProbe(probe, scroll: searchCollapse) { pulled(to: $0) }
+            if hasAlma {
+                personalHubRow(inCards: inCards, bottom: !hasBots)
             }
-            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                let last = i == items.count - 1
-                botsCardPiece(inCards: inCards, top: false, bottom: last, gapAbove: 0, gapBelow: gapBelow) {
-                    row(item)
-                        .padding(.top, i == 0 ? 6 : 0)
-                        .padding(.bottom, last ? 6 : 0)
+            if hasBots {
+                let botsHeaderIsFirst = !hasAlma
+                let botsHeaderIsLast = shownBotsList.isEmpty && rooms.isEmpty
+                hubPiece(inCards: inCards, top: botsHeaderIsFirst, bottom: botsHeaderIsLast, gapAbove: 10, gapBelow: 14) {
+                    BotsSidebarHeader(
+                        title: botsTitle,
+                        count: bots.count,
+                        badgeDot: pending > 0,
+                        open: bots.isEmpty ? nil : botsUnfolded,
+                        dividerAbove: hasAlma ? .hero : .none,
+                        toggle: { setBotsOpen(.bots, !botsUnfolded) },
+                        // Put + on Rooms when rooms exist; keep it on Bots when
+                        // no rooms exist yet so creating the first room stays one tap away.
+                        newRoom: rooms.isEmpty && canCreateRoom ? openNewRoom : nil,
+                        manage: { managingBots = true }
+                    )
+                    .pullProbe(!hasAlma, scroll: searchCollapse) { pulled(to: $0) }
+                }
+                ForEach(Array(shownBotsList.enumerated()), id: \.element.id) { i, bot in
+                    let last = i == shownBotsList.count - 1
+                    hubPiece(inCards: inCards, top: false, bottom: last && rooms.isEmpty, gapAbove: 0, gapBelow: 14) {
+                        botRow(bot)
+                            .padding(.top, i == 0 ? 2 : 0)
+                            .padding(.bottom, last ? 6 : 0)
+                    }
+                }
+                if !rooms.isEmpty {
+                    hubPiece(inCards: inCards, top: false, bottom: shownRoomsList.isEmpty, gapAbove: 0, gapBelow: 14) {
+                        BotsSidebarHeader(
+                            title: String(localized: "Rooms"),
+                            count: rooms.count,
+                            open: roomsUnfolded,
+                            dividerAbove: .section,
+                            toggle: { setBotsOpen(.rooms, !roomsUnfolded) },
+                            newRoom: canCreateRoom ? openNewRoom : nil
+                        )
+                    }
+                    ForEach(Array(shownRoomsList.enumerated()), id: \.element.id) { i, room in
+                        let last = i == shownRoomsList.count - 1
+                        hubPiece(inCards: inCards, top: false, bottom: last, gapAbove: 0, gapBelow: 14) {
+                            roomRow(room)
+                                .padding(.top, i == 0 ? 2 : 0)
+                                .padding(.bottom, last ? 6 : 0)
+                        }
+                    }
                 }
             }
         }
@@ -2352,8 +2373,8 @@ struct ThreadsView: View {
         }
     }
 
-    private func botsCardPiece<C: View>(inCards: Bool, top: Bool, bottom: Bool, gapAbove: CGFloat, gapBelow: CGFloat,
-                                        @ViewBuilder content: () -> C) -> some View {
+    private func hubPiece<C: View>(inCards: Bool, top: Bool, bottom: Bool, gapAbove: CGFloat, gapBelow: CGFloat,
+                                   @ViewBuilder content: () -> C) -> some View {
         let side = pageChatInsets.leading
         return content()
             .background { if !inCards { BotsCardSegment(top: top, bottom: bottom) } }
@@ -2385,15 +2406,14 @@ struct ThreadsView: View {
             if let target { openFromCard(target) } else { openBotChat(bot) }
         }) {
             BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 26, mood: app.botMood(bot))
-                .frame(width: GroupHeader.iconColumn)
             Text(bot.name)
-                .font(.body)
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
             if bot.isDefault { BotsSidebarTag(text: "main") }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
             if speaking {
-                GeneratingDot()
+                BotActivityDot()
             }
         }
         .accessibilityLabel(Text(bot.name))
@@ -2408,21 +2428,18 @@ struct ThreadsView: View {
         }
     }
 
-    /// A room: its name, its bots' faces.
+    /// A room: its soft `#` badge, name, live pulse if speaking, and member faces.
     private func roomRow(_ room: BotRoom) -> some View {
         let picked = usesSplit && path.first == room.threadId
         let working = app.generatingIds.contains(room.threadId)
         return BotsSidebarCardRow(picked: picked, action: { openFromCard(room.threadId) }) {
-            Text(verbatim: "#")
-                .font(.body.weight(.medium))
-                .foregroundStyle(Theme.Text.tertiary)
-                .frame(width: GroupHeader.iconColumn)
+            RoomHashBadge()
             Text(room.title)
-                .font(.body)
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
             Spacer(minLength: 8)
-            if working { GeneratingDot() }
+            if working { BotActivityDot() }
             BotsSidebarFaces(members: room.members)
         }
         .accessibilityLabel(Text(room.title))
@@ -2454,14 +2471,15 @@ struct ThreadsView: View {
         let shown = listSections.laterShown
         if !shown.isEmpty {
             Text("Later")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.Text.secondary)
-                .padding(.top, 18)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.Text.tertiary)
+                .padding(.top, 16)
                 .listRowInsets(Self.chatInsets)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+            let firstLaterId = shown.first?.id
             ForEach(shown) { t in
-                row(t, showProject: true, laterUntil: later[t.id])
+                row(t, showProject: true, laterUntil: later[t.id], topSeparator: t.id != firstLaterId)
             }
         }
     }
@@ -2516,37 +2534,28 @@ extension ThreadsView {
         }
     }
 
-    /// Alma's row on top of the list beside a page: her conversation, with
-    /// her face rather than a chat glyph.
-    /// A raised card of its own, above the chats in either layout; it
-    /// draws its own picked state, so the row behind it stays clear.
+    /// Alma's hero row at the top of the unified hub card.
     @ViewBuilder
-    fileprivate var personalEntry: some View {
+    fileprivate func personalHubRow(inCards: Bool, bottom: Bool) -> some View {
         let id = PersonalThread.stored(for: app.pairing?.id)
-        // Its edges are the column's edges. In Projects they are the
-        // group cards': the list draws her card as the row's background,
-        // as it draws theirs. On the page they are the line the chats'
-        // text starts and ends on.
-        let side = pageChatInsets.leading
-        let row = rowLink(PersonalRoute.home) {
-            PersonalEntryRow(model: id.map { app.threadModel(for: $0) },
-                             thread: id.flatMap { id in app.threads.first { $0.id == id } },
-                             picked: path.first == PersonalRoute.home,
-                             inCards: showsGroups,
-                             workingOverride: id.map { app.subagentWorkingIds.contains($0) || app.workingLeadIds.contains($0) } ?? false)
-                .pullProbe(true, scroll: searchCollapse) { pulled(to: $0) }
+        let picked = path.first == PersonalRoute.home
+        hubPiece(inCards: inCards, top: true, bottom: bottom, gapAbove: 10, gapBelow: 14) {
+            rowLink(PersonalRoute.home) {
+                PersonalEntryRow(model: id.map { app.threadModel(for: $0) },
+                                 thread: id.flatMap { id in app.threads.first { $0.id == id } },
+                                 picked: picked,
+                                 solo: bottom,
+                                 workingOverride: id.map { app.subagentWorkingIds.contains($0) || app.workingLeadIds.contains($0) } ?? false)
+                    .pullProbe(true, scroll: searchCollapse) { pulled(to: $0) }
+            }
+            .accessibilityLabel("Alma, your conversation")
+            // Held, her chat's menu, as her card's on the desktop (X: @iamforu_).
+            .contextMenu { PersonalChatMenu(threadId: id, past: personalPast) }
+            .task(id: app.status.isOnline ? id : nil) {
+                guard app.status.isOnline, let api = app.api else { return }
+                if let list = try? await api.personalPast() { personalPast = list }
+            }
         }
-        .accessibilityLabel("Alma, your conversation")
-        // Held, her chat's menu, as her card's on the desktop (X: @iamforu_).
-        .contextMenu { PersonalChatMenu(threadId: id, past: personalPast) }
-        .task(id: app.status.isOnline ? id : nil) {
-            guard app.status.isOnline, let api = app.api else { return }
-            if let list = try? await api.personalPast() { personalPast = list }
-        }
-        .listRowInsets(showsGroups ? EdgeInsets() : EdgeInsets(top: 6, leading: side, bottom: 12, trailing: side))
-        .listRowSeparator(.hidden)
-        .listRowBackground(personalEntryRowBackground)
-        if showsGroups { Section { row } } else { row }
     }
 
     /// The list's last row: the background sessions, one tap away. Quiet
@@ -2589,14 +2598,20 @@ extension ThreadsView {
                 }
             }
             .foregroundStyle(Theme.Text.secondary)
-            .padding(.vertical, inCard ? 12 : 10)
+            .padding(.vertical, inCard ? 12 : 13)
+        }
+        .overlay(alignment: .top) {
+            if !inCard && !duoSidebar(false) && !split {
+                Rectangle()
+                    .fill(Theme.Palette.line2.opacity(0.65))
+                    .frame(height: 0.5)
+            }
         }
         .accessibilityLabel(Text(title))
         .accessibilityValue(count.map { Text("\($0) chats") } ?? Text(verbatim: ""))
         .accessibilityHint(hint.map { Text($0) } ?? Text(verbatim: ""))
-        .listRowInsets(inCard ? Self.rowInsets : pageChatInsets)
-        .listRowSeparator(inCard || duoSidebar(false) ? .hidden : .automatic, edges: .top)
-        .listRowSeparator(.hidden, edges: .bottom)
+        .listRowInsets(inCard ? Self.rowInsets : EdgeInsets(top: 0, leading: pageChatInsets.leading, bottom: 0, trailing: pageChatInsets.trailing))
+        .listRowSeparator(.hidden)
         .listRowBackground(rowBackground(id: id, inCard: inCard, highlightCardWhenPicked: true))
         if inCard { Section { row } } else { row }
     }
@@ -2617,22 +2632,28 @@ extension ThreadsView {
     /// list never sees them, and every chat row came out on the system's
     /// own cell colour, black in dark mode, with no swipe actions
     /// (postmortem/375).
-    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false, depth: Int = 0, kids: Int = 0, waiting: ThreadWaitingKind? = nil) -> some View {
+    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false, depth: Int = 0, kids: Int = 0, waiting: ThreadWaitingKind? = nil, topSeparator: Bool = true) -> some View {
+        let showSeparator = inCard || (topSeparator && !probe && !duoSidebar(inCard) && !split)
         let key = ThreadListCellKey(
-            thread: t, showProject: showProject, probe: probe, topProbed: probe && topProbed, inCard: inCard, laterUntil: laterUntil,
+            thread: t, showProject: showProject, probe: probe, topProbed: probe && topProbed, inCard: inCard, showSeparator: showSeparator, laterUntil: laterUntil,
             unread: unread, depth: depth, kids: kids, kidsFolded: kids > 0 && leadFolded(t.id), waiting: waiting, picked: path.first == t.id,
             picking: picking.map { $0.contains(t.id) }, layout: layout, later: later[t.id] != nil,
             split: split, showsGroups: showsGroups)
         let baseInsets = inCard ? Self.cardChatInsets : pageChatInsets
-        let insets = EdgeInsets(top: baseInsets.top, leading: baseInsets.leading + CGFloat(min(depth, 3)) * 16, bottom: baseInsets.bottom, trailing: baseInsets.trailing)
+        let insets = EdgeInsets(
+            top: 0,
+            leading: baseInsets.leading + CGFloat(min(depth, 3)) * 16,
+            bottom: 0,
+            trailing: baseInsets.trailing
+        )
         return ThreadListCell(key: key) {
-            rowContent(t, showProject: showProject, probe: probe, laterUntil: laterUntil, unread: unread, waiting: waiting, kids: kids)
+            rowContent(t, showProject: showProject, probe: probe, inCard: inCard, showSeparator: showSeparator, laterUntil: laterUntil, unread: unread, waiting: waiting, kids: kids)
         }
         .equatable()
         .listRowInsets(insets)
-        // The page's first row meets the chrome above it with whitespace,
-        // not a hairline.
-        .listRowSeparator(probe || duoSidebar(inCard) ? .hidden : .automatic, edges: duoSidebar(inCard) ? .all : .top)
+        // Draw our own inset hairline so UIKit's separator never bleeds past
+        // the trailing gutter (especially into an iPhone Duo's right rail).
+        .listRowSeparator(.hidden)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) { delete(t) } label: { Label("Delete", systemImage: "trash") }
             if !key.later {
@@ -2668,7 +2689,7 @@ extension ThreadsView {
     }
 
     @ViewBuilder
-    private func rowContent(_ t: ChatThread, showProject: Bool, probe: Bool, laterUntil: Date?, unread: Bool, waiting: ThreadWaitingKind?, kids: Int = 0) -> some View {
+    private func rowContent(_ t: ChatThread, showProject: Bool, probe: Bool, inCard: Bool, showSeparator: Bool, laterUntil: Date?, unread: Bool, waiting: ThreadWaitingKind?, kids: Int = 0) -> some View {
         let rowWaiting = waiting ?? app.waitingKind(for: t.id)
         pickOrLink(t.id) {
             HStack(spacing: 8) {
@@ -2679,7 +2700,15 @@ extension ThreadsView {
                     }
                 }
             }
+            .padding(.vertical, 10)
             .pullProbe(probe && !topProbed, scroll: searchCollapse) { pulled(to: $0) }
+        }
+        .overlay(alignment: .top) {
+            if showSeparator {
+                Rectangle()
+                    .fill(Theme.Palette.line2.opacity(0.65))
+                    .frame(height: 0.5)
+            }
         }
         .contextMenu {
             Button { rename.begin(t.id, title: t.title) } label: { Label("Rename", systemImage: "pencil") }
@@ -2749,18 +2778,13 @@ extension ThreadsView {
             ChatSortPicker(layout: .projects)
         } label: {
             if let segment {
-                // The label reaches past the lens above and to the right:
-                // the menu grows out of it and rounds its corner there,
-                // so a label the lens's size left the lens's corner
-                // showing past the menu's (Discord: Been, "漏出了背后的一点
-                // 不同色块"). Touches still take only the segment's end.
-                let reach = Self.segmentMenuReach
                 Image(systemName: scope.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(scope.isEmpty ? Theme.Text.secondary : Theme.accent)
-                    .padding(.trailing, Self.segmentGlyphInset + reach)
-                    .frame(width: segment + reach, height: max(30, layoutBarHeight) + 2 * reach, alignment: .trailing)
-                    .contentShape(InsetHitShape(trailing: reach, vertical: reach))
+                    .padding(.trailing, Self.segmentGlyphInset)
+                    .padding(.bottom, 6)
+                    .frame(width: segment, height: max(30, layoutBarHeight), alignment: .trailing)
+                    .contentShape(Rectangle())
             } else {
                 Image(systemName: scope.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     .font(.title3)
@@ -2794,9 +2818,6 @@ extension ThreadsView {
     /// How much of the Projects segment's end opens the menu: the glyph
     /// and its inset, padded out to a fingertip.
     private static let segmentGlyphHit: CGFloat = 44
-    /// How far the menu's label runs past the switch, above and to the
-    /// right, so the menu's rounder corner lands outside the lens's.
-    private static let segmentMenuReach: CGFloat = 6
 
     /// Whether the Projects segment has room for the glyph beside its
     /// title, at this text size; else the menu stays beside the switch.
@@ -2921,12 +2942,17 @@ extension ThreadsView {
                 Text("Show All Chats")
                     .foregroundStyle(Theme.accent)
             }
-            .font(.subheadline)
+            .font(.footnote)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Theme.Palette.line2.opacity(0.65)).frame(height: 0.5)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressableRow)
-        .listRowInsets(Self.cardChatInsets)
+        .listRowInsets(EdgeInsets(top: 0, leading: Self.cardChatInsets.leading, bottom: 0, trailing: Self.cardChatInsets.trailing))
+        .listRowSeparator(.hidden)
         .listRowBackground(Theme.Surface.card)
     }
 
@@ -2934,31 +2960,28 @@ extension ThreadsView {
         Button { toggleRevealed(id) } label: {
             HStack(spacing: 6) {
                 Image(systemName: revealed ? "chevron.up" : "chevron.down")
-                    .font(.caption.weight(.semibold))
+                    .font(.caption2.weight(.semibold))
                 Text(revealed ? "Show recent only" : "Show all · \(hidden) more")
-                    .font(.subheadline)
+                    .font(.footnote)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(Theme.Text.secondary)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Theme.Palette.line2.opacity(0.65)).frame(height: 0.5)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressableRow)
-        .listRowInsets(Self.cardChatInsets)
+        .listRowInsets(EdgeInsets(top: 0, leading: Self.cardChatInsets.leading, bottom: 0, trailing: Self.cardChatInsets.trailing))
+        .listRowSeparator(.hidden)
         .listRowBackground(Theme.Surface.card)
     }
 
     /// A Duo opened out (flat or half open): the list beside the page.
     private func duoSidebar(_ inCard: Bool) -> Bool { Self.folds && split && !inCard }
 
-    @ViewBuilder
-    private var personalEntryRowBackground: some View {
-        if showsGroups {
-            PersonalEntryRow.groupCard(picked: path.first == PersonalRoute.home)
-        } else {
-            Color.clear
-        }
-    }
 
     private func rowBackground(id: String, inCard: Bool, highlightCardWhenPicked: Bool, picked: Bool? = nil) -> ThreadListRowBackground? {
         if !inCard && !duoSidebar(inCard) && split {
@@ -3014,6 +3037,7 @@ private struct ThreadListCellKey: Equatable, Sendable {
     let probe: Bool
     let topProbed: Bool
     let inCard: Bool
+    let showSeparator: Bool
     let laterUntil: Date?
     let unread: Bool
     let depth: Int
@@ -3115,8 +3139,8 @@ struct GroupHeader: View {
     /// nil = not collapsible.
     let collapsed: Bool?
 
-    static let iconColumn: CGFloat = 24
-    static let iconSpacing: CGFloat = 12
+    static let iconColumn: CGFloat = 22
+    static let iconSpacing: CGFloat = 10
     /// Between one card and the next.
     static let cardGap: CGFloat = 12
 
@@ -3127,15 +3151,15 @@ struct GroupHeader: View {
                 .foregroundStyle(tint)
                 .frame(width: GroupHeader.iconColumn)
             Text(title)
-                .font(.body.weight(.semibold))
+                .font(.callout.weight(.semibold))
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
             Spacer(minLength: 8)
             HStack(spacing: 6) {
                 if let count {
                     Text(count, format: .number)
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(Theme.Text.secondary)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(Theme.Text.tertiary)
                 }
                 if let collapsed {
                     Image(systemName: "chevron.right")
@@ -3169,11 +3193,12 @@ struct ThreadRow: View {
     var waiting: ThreadWaitingKind? = nil
 
     private var isWorking: Bool { working ?? thread.isGenerating }
+    private var hasSecondaryLine: Bool { project != nil || waiting != nil || hasDraft }
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .center, spacing: 8) {
+                HStack(spacing: 5) {
                     // Outlined while the change is on its way, filled once the Mac has it.
                     if favoritePending != nil {
                         Image(systemName: "star").font(.caption2).foregroundStyle(.orange)
@@ -3181,28 +3206,62 @@ struct ThreadRow: View {
                         Image(systemName: "star.fill").font(.caption2).foregroundStyle(.orange)
                     }
                     Text(thread.displayTitle)
-                        .font(.body.weight((unread || waiting != nil) ? .semibold : .medium))
+                        .font(.callout.weight((unread || waiting != nil) ? .semibold : .medium))
+                        .foregroundStyle(Theme.Text.primary)
                         .lineLimit(1)
                 }
-                HStack(spacing: 6) {
-                    if let project {
-                        Text(project).lineLimit(1).layoutPriority(1)
-                        Text("·")
+                Spacer(minLength: 6)
+                HStack(spacing: 5) {
+                    if let laterUntil {
+                        Image(systemName: "clock")
+                            .font(.caption2.weight(.semibold))
+                        Text(LaterChoice.when(laterUntil))
+                            .font(.caption)
+                    } else if waiting == nil && isWorking {
+                        BotActivityDot()
+                        Text("Working…")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.Personal.teal)
+                    } else if waiting == nil {
+                        Text(thread.updatedAt, format: .relative(presentation: .named))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Theme.Text.tertiary)
                     }
+                    if waiting != nil {
+                        Circle()
+                            .fill(Color.orange)
+                            .frame(width: 8, height: 8)
+                            .accessibilityLabel(waiting == .approval ? "Needs approval" : "Waiting for answer")
+                    } else if unread {
+                        Circle()
+                            .fill(Theme.Personal.blue)
+                            .frame(width: 8, height: 8)
+                            .accessibilityLabel("Unread")
+                    }
+                }
+                .foregroundStyle(Theme.Text.secondary)
+                .lineLimit(1)
+                .layoutPriority(1)
+            }
+            if hasSecondaryLine {
+                HStack(spacing: 5) {
                     if let waiting {
                         Image(systemName: waiting == .approval ? "hand.raised.fill" : "questionmark.circle.fill")
                             .font(.caption2)
                             .foregroundStyle(.orange)
                         Text(waiting == .approval ? "Needs approval" : "Waiting for answer")
                             .foregroundStyle(.orange)
-                    } else if isWorking {
-                        GeneratingDot()
-                        Text("Working…").foregroundStyle(Theme.accent)
-                    } else {
-                        Text(thread.updatedAt, format: .relative(presentation: .named))
+                        if project != nil || hasDraft {
+                            Text("·").foregroundStyle(Theme.Text.tertiary)
+                        }
+                    }
+                    if let project {
+                        Text(project).lineLimit(1).layoutPriority(1)
+                        if hasDraft {
+                            Text("·").foregroundStyle(Theme.Text.tertiary)
+                        }
                     }
                     if hasDraft {
-                        Text("·")
                         HStack(spacing: 3) {
                             Image(systemName: "pencil").font(.caption2)
                             Text("Draft")
@@ -3210,32 +3269,13 @@ struct ThreadRow: View {
                         .foregroundStyle(Theme.Text.secondary)
                     }
                 }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            if waiting != nil {
-                Circle()
-                    .fill(Color.orange)
-                    .frame(width: 9, height: 9)
-                    .accessibilityLabel(waiting == .approval ? "Needs approval" : "Waiting for answer")
-            } else if unread {
-                Circle()
-                    .fill(Theme.accent)
-                    .frame(width: 9, height: 9)
-                    .accessibilityLabel("Unread")
-            }
-            if let laterUntil {
-                HStack(spacing: 4) {
-                    Image(systemName: "clock").font(.caption.weight(.semibold))
-                    Text(LaterChoice.when(laterUntil)).font(.subheadline)
-                }
+                .font(.caption)
                 .foregroundStyle(Theme.Text.secondary)
+                .lineLimit(1)
             }
         }
         .opacity(laterUntil == nil ? 1 : 0.55)
-        .padding(.vertical, 2)
+        .padding(.vertical, 1)
     }
 }
 
@@ -3405,6 +3445,9 @@ struct ListSearch: ViewModifier {
     var on = true
     /// Bumped from outside (⌘F) to put the keyboard in the field.
     var focusRequest = 0
+    /// Page color faded behind the floating search capsule so scrolling rows
+    /// melt cleanly instead of colliding sharply through its glass.
+    var fadeColor: Color? = nil
     @FocusState private var focused: Bool
     /// The window's bottom safe-area inset: the home indicator's band.
     @State private var bottomSafe: CGFloat = 0
@@ -3453,6 +3496,11 @@ struct ListSearch: ViewModifier {
                 .padding(.top, 8)
                 .padding(.bottom, max(0, gap))
                 .animation(Motion.snappy, value: gap)
+                .background(alignment: .top) {
+                    if let fadeColor {
+                        ListSearchBottomFade(color: fadeColor)
+                    }
+                }
             }
             // Sunk into the home indicator's band the way the composer
             // beside it sinks (ChatView, AgentPaneView): the band given up
@@ -3792,39 +3840,34 @@ struct PersonalEntryRow: View {
     var thread: ChatThread?
     /// Open beside the list.
     var picked = false
-    /// Among the Projects layout's group cards: one of them. The list
-    /// draws the card as the row's background (`groupCard`), as it draws
-    /// theirs, so its edges and corners are theirs to the point; this
-    /// draws only what is on it.
-    var inCards = false
+    /// True when Alma is the only row inside the hub card (no Bots section
+    /// beneath her), so her bottom inset matches her top inset.
+    var solo = false
     /// Working override when a background subagent or Lead child is running.
     var workingOverride = false
-
-    /// The card behind her row among the group cards: theirs, picked
-    /// the way a row in them is. Her own white card vanishes on the
-    /// light page without its lift.
-    static func groupCard(picked: Bool) -> some View {
-        picked ? Theme.Palette.pillHover : Theme.Surface.card
-    }
 
     private var working: Bool { workingOverride || (model?.isGenerating ?? thread?.isGenerating ?? false) }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        HStack(spacing: 14) {
-            MascotBadge(model: model, size: 52)
+        let highlight = RoundedRectangle(cornerRadius: BotsCardSurface.innerCornerRadius, style: .continuous)
+        HStack(spacing: 12) {
+            MascotBadge(model: model, size: 46)
+                .overlay {
+                    Circle().strokeBorder(Theme.dynA(0x1c1c21, 0.08, 0xffffff, 0.10), lineWidth: 0.5)
+                }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2.5) {
                 Text("Alma")
-                    .font(.title3.weight(.semibold))
-                    .tracking(-0.3)
+                    .font(.callout.weight(.semibold))
+                    .tracking(-0.2)
                     .foregroundStyle(Theme.Personal.ink)
                     .lineLimit(1)
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     if working {
-                        GeneratingDot()
+                        BotActivityDot()
                         Text("Working…")
+                            .foregroundStyle(Theme.Personal.teal)
                     } else if let thread, thread.updatedAt.timeIntervalSinceNow < -1 {
                         Text("Your assistant · \(thread.updatedAt.formatted(.relative(presentation: .named)))")
                     } else {
@@ -3832,36 +3875,27 @@ struct PersonalEntryRow: View {
                     }
                 }
                 .font(.footnote)
-                .foregroundStyle(Theme.Personal.muted)
+                .foregroundStyle(Theme.Text.secondary)
                 .lineLimit(1)
             }
             Spacer(minLength: 8)
             Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.Personal.muted.opacity(0.7))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Text.tertiary)
                 .accessibilityHidden(true)
         }
-        // In a group card her face starts where a group's glyph does.
-        .padding(.horizontal, inCards ? Theme.Spacing.gutter : 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, BotsCardSurface.contentPadding - BotsCardSurface.rowHorizontalInset)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // A solid card with a crisp hairline, lifted by a whisper of
-        // shadow: a near one that sets its edge and a soft, faint one for
-        // the lift. A tight, dense shadow was all that set it off the white
-        // list, and it read as a smudge round a washed-out card. The soft
-        // one stays inside the row's insets (6 over, 12 under): the cell
-        // clips anything wider into a grey band.
         .background {
-            if !inCards {
-                shape.fill(Theme.Personal.entryCard)
-                    .overlay { shape.strokeBorder(Theme.Personal.entryEdge, lineWidth: 0.5) }
+            if picked {
+                highlight.fill(Theme.Palette.pillHover)
             }
         }
-        // Picked, the card sits solid with an ink edge, as a raised chip
-        // does; the glass alone would look the same open or not.
-        .background { if picked && !inCards { shape.fill(Theme.Personal.chip) } }
-        .overlay { if picked && !inCards { shape.strokeBorder(Theme.Personal.ink.opacity(0.22), lineWidth: 1) } }
-        .contentShape(inCards ? AnyShape(Rectangle()) : AnyShape(shape))
+        .padding(.horizontal, BotsCardSurface.rowHorizontalInset)
+        .padding(.top, 5)
+        .padding(.bottom, solo ? 5 : 4)
+        .contentShape(Rectangle())
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
@@ -4052,17 +4086,6 @@ final class ListScrollMemory {
         let top = -s.adjustedContentInset.top
         let bottom = max(top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
         s.setContentOffset(CGPoint(x: s.contentOffset.x, y: min(max(target, top), bottom)), animated: false)
-    }
-}
-
-/// A rectangle short of its frame by the given insets: a view drawn
-/// larger than it should answer touches keeps its old hit area.
-private struct InsetHitShape: Shape {
-    var trailing: CGFloat
-    var vertical: CGFloat
-    func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX, y: rect.minY + vertical,
-                    width: max(0, rect.width - trailing), height: max(0, rect.height - 2 * vertical)))
     }
 }
 
