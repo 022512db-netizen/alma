@@ -90,7 +90,7 @@ func (a *App) sbRevealScroll() {
 	for i := range s.projItems {
 		it := &s.projItems[i]
 		if it.kind == sbPKRow && a.sbThread(it.ti).ID == id {
-			s.projList.ScrollTo(i, ui.Center)
+			s.projList.ScrollTo(i+s.projLead, ui.Center)
 			return
 		}
 	}

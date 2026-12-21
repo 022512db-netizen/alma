@@ -424,7 +424,6 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
-			a.sbBotsSection(c, p, collapsed)
 		}
 		if collapsed {
 			ui.Box(c).Grow(1)
@@ -450,11 +449,13 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		a.msgCollapse(c, "sb-gtd-sel-hdr", a.selectMode, func() {
 			a.sbGtdSelectHeader(c, p)
 		})
-		if !a.selectMode && a.persCardShown() {
-			ui.Column(c).Shrink(0).Padding(6.5, 6.5, 0, 6.5).Children(func() {
-				a.sbPersonalCard(c, p) // sidebar_personal.go
-				a.sbBotsGroups(c, p)   // bots_chat.go: under her (sbBotsUnderCard)
-			})
+		lead := 0
+		if !a.selectMode && (a.persCardShown() || a.client != nil) {
+			lead = 1
+		}
+		s.gtdLead = lead
+		if lead == 0 {
+			s.gtdLeadH = 0
 		}
 		menuBefore := s.menu
 		gtdBefore := s.gtdMenu
@@ -463,12 +464,27 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			g := &s.gtdGlide
 			g.begin(p, mgRowRadius) // the sliding selection (mg_glide.go)
 			s.glideIn = g
-			list := ui.List(c, &s.gtdList, len(s.gtdItems), func(i int) {
-				if i < len(s.gtdItems) {
+			list := ui.List(c, &s.gtdList, lead+len(s.gtdItems), func(i int) {
+				if i < lead {
+					top := ui.Column(c.Key("sb-gtd-top")).Shrink(0).Padding(6.5, 6.5, 0, 6.5)
+					top.Children(func() {
+						if a.persCardShown() {
+							a.sbPersonalCard(c, p) // sidebar_personal.go
+						}
+						if a.client != nil {
+							a.sbBotsGroups(c, p) // bots_chat.go: scrolls with the list
+						}
+					})
+					if b := top.LayoutBounds(); b.H > 0 {
+						s.gtdLeadH = b.H
+					}
+					return
+				}
+				if idx := i - lead; idx < len(s.gtdItems) {
 					// The virtualizer measures each item rounded
 					// (Math.round of its border box) and stacks them at
 					// those integer offsets.
-					it := &s.gtdItems[i]
+					it := &s.gtdItems[idx]
 					h := sbGtdItemH(it)
 					if it.kind == sbGKRow && it.ti < len(a.threads) && a.sbExtraOf(a.threads[it.ti].ID).partner != "" {
 						h += 15 // the split partner line under the title

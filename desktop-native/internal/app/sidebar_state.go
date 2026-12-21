@@ -70,6 +70,7 @@ type sbState struct {
 	pinnedClosed bool
 	projKey      sbProjKey
 	projItems    []sbProjItem
+	projLead     int // leading scrollable top-section rows before projItems
 	projList     ui.ListState
 	proj         sbProjState
 
@@ -78,6 +79,8 @@ type sbState struct {
 	gtdMore     map[string]bool
 	gtdKey      sbProjKey
 	gtdItems    []sbGtdItem
+	gtdLead     int     // leading scrollable top-section rows before gtdItems
+	gtdLeadH    float32 // measured height of the leading top-section row
 	gtdList     ui.ListState
 	gtdRev      int
 	gtdDragAll       bool                 // a conversation drags: every status shows, empty ones too, to drop it on
@@ -116,6 +119,7 @@ type sbState struct {
 	// group header context menu, and New/Rename group modal.
 	collapsedGroups map[string]bool
 	simpleItems     []sbSimpleItem
+	simpleLead      int // leading scrollable top-section rows before simpleItems/rows
 	// The arrays threadListView builds its rows in, kept from frame to
 	// frame (sidebar.go): written over in place by the next build.
 	flatBuf  []lgFlatRow
@@ -146,14 +150,18 @@ type sbState struct {
 }
 
 type sbVisKey struct {
-	ptr unsafe.Pointer
-	n   int
-	ver int
-	g   int    // the ghosts' version
-	arc bool   // ux38: archived threads left out
-	sc  string // ux39: the projects the list keeps to
-	cur string // ux39: the open thread, which a scope keeps
-	po  bool   // no card for Alma (persCardOff): her thread is a row
+	ptr      unsafe.Pointer
+	n        int
+	ver      int
+	g        int    // the ghosts' version
+	arc      bool   // ux38: archived threads left out
+	sc       string // ux39: the projects the list keeps to
+	cur      string // ux39: the open thread, which a scope keeps
+	po       bool   // no card for Alma (persCardOff): her thread is a row
+	botsPtr  unsafe.Pointer
+	botsN    int
+	roomsPtr unsafe.Pointer
+	roomsN   int
 }
 
 type sbListKey struct {
@@ -195,10 +203,16 @@ func (a *App) sbInit() {
 	a.threadList.KeepOffset = true
 	s.projList.KeepOffset = true
 	a.threadList.Key = func(i int) any {
-		if items := a.sb.simpleItems; i < len(items) {
+		if lead := a.sb.simpleLead; lead > 0 {
+			if i == 0 {
+				return "sb-simple-top"
+			}
+			i -= lead
+		}
+		if items := a.sb.simpleItems; i >= 0 && i < len(items) {
 			return items[i].key
 		}
-		if rows := a.sb.mo.shown; i < len(rows) {
+		if rows := a.sb.mo.shown; i >= 0 && i < len(rows) {
 			if t := a.sbThread(rows[i]); t != nil {
 				return t.ID
 			}
@@ -206,13 +220,25 @@ func (a *App) sbInit() {
 		return i
 	}
 	s.projList.Key = func(i int) any {
-		if i < len(a.sb.projItems) {
+		if lead := a.sb.projLead; lead > 0 {
+			if i == 0 {
+				return "sb-proj-top"
+			}
+			i -= lead
+		}
+		if i >= 0 && i < len(a.sb.projItems) {
 			return a.sb.projItems[i].key
 		}
 		return i
 	}
 	s.gtdList.Key = func(i int) any {
-		if i < len(a.sb.gtdItems) {
+		if lead := a.sb.gtdLead; lead > 0 {
+			if i == 0 {
+				return "sb-gtd-top"
+			}
+			i -= lead
+		}
+		if i >= 0 && i < len(a.sb.gtdItems) {
 			return a.sb.gtdItems[i].key
 		}
 		return i
@@ -223,12 +249,22 @@ func (a *App) sbInit() {
 func (a *App) sbTouch() { a.sb.ver++ }
 
 func (a *App) sbVisKeyNow() sbVisKey {
-	k := sbVisKey{n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver, arc: a.ux38Hides(), sc: a.ux39ScopeKey(), po: a.persCardOff()}
+	k := sbVisKey{
+		n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver,
+		arc: a.ux38Hides(), sc: a.ux39ScopeKey(), po: a.persCardOff(),
+		botsN: len(a.bots.bots), roomsN: len(a.bots.rooms),
+	}
 	if k.sc != "" {
 		k.cur = a.current
 	}
 	if len(a.threads) > 0 {
 		k.ptr = unsafe.Pointer(&a.threads[0])
+	}
+	if len(a.bots.bots) > 0 {
+		k.botsPtr = unsafe.Pointer(&a.bots.bots[0])
+	}
+	if len(a.bots.rooms) > 0 {
+		k.roomsPtr = unsafe.Pointer(&a.bots.rooms[0])
 	}
 	return k
 }
@@ -265,6 +301,9 @@ func (a *App) sbVisible() []int {
 		if t.ID == a.sb.pers.id && t.ID != "" && !k.po {
 			a.sb.pers.ti = i // the card on top shows it (sidebar_personal.go)
 			continue
+		}
+		if a.sbBotCardThread(t.ID) {
+			continue // listed under Bots / Rooms above the chat list
 		}
 		out = append(out, i)
 	}

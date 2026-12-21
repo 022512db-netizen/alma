@@ -252,10 +252,9 @@ func (a *App) sbMotionDiff(vis []int) {
 		if _, ok := cur[t.ID]; ok || mo.smoked[t.ID] || mo.hasGhost(t.ID) {
 			continue
 		}
-		if a.persThread(t.ID) {
-			// It became Alma's card above the list, not a chat that went:
-			// a leaving row of its old title beside the card read as a
-			// second thread (Discord: smithereens, 个人助手).
+		if a.persThread(t.ID) || a.sbBotCardThread(t.ID) {
+			// It belongs to Alma's card or Bots/Rooms above the list, not a
+			// chat that was removed.
 			continue
 		}
 		mo.ghosts = append(mo.ghosts, sbGhost{t: *t, index: i, at: mo.now})
@@ -579,43 +578,56 @@ func (a *App) sbFleeting(c *ui.Context, e ui.Element, id string) {
 }
 
 // GTD's sticky header: the last section or collapsible header scrolled
-// past the top, found with the renderer's own row heights.
-func (a *App) sbGtdStickyIndex() int {
+// past the top, and how far the approaching next header pushes it up.
+func (a *App) sbGtdStickyState() (idx int, push float32) {
 	s := &a.sb
 	y := s.mo.gtdScroll.Y
+	if s.gtdLead > 0 {
+		y -= s.gtdLeadH
+	}
 	if y <= 0 {
-		return -1
+		return -1, 0
 	}
 	last := -1
+	var lastH float32
 	cum := float32(0)
 	for i := range s.gtdItems {
 		it := &s.gtdItems[i]
-		var h float32
-		switch it.kind {
-		case sbGKSection:
-			h = 28 // SECTION_HEADER_HEIGHT
-		case sbGKHeader:
-			h = 32 // COLLAPSIBLE_HEADER_HEIGHT
-		case sbGKRow:
-			h = 36 // THREAD_HEIGHT
-		default:
-			h = 28 // SHOW_MORE_HEIGHT
+		h := sbGtdItemH(it)
+		if it.kind == sbGKRow && it.ti < len(a.threads) && a.sbExtraOf(a.threads[it.ti].ID).partner != "" {
+			h += 15
 		}
-		if cum > y+h {
-			break
-		}
-		if (it.kind == sbGKSection || it.kind == sbGKHeader) && cum < y {
-			last = i
+		if it.kind == sbGKSection || it.kind == sbGKHeader {
+			if cum < y {
+				last = i
+				lastH = h
+				if it.kind == sbGKHeader && it.gap {
+					lastH -= sbGtdGroupGap
+				}
+			} else if last >= 0 {
+				if dist := cum - y; dist < lastH {
+					push = lastH - dist
+				}
+				break
+			} else {
+				break
+			}
 		}
 		cum += h
 	}
-	return last
+	return last, push
+}
+
+func (a *App) sbGtdStickyIndex() int {
+	i, _ := a.sbGtdStickyState()
+	return i
 }
 
 // sbGtdSticky is the overlay over the GTD list's top: the sticky header
-// on the background (the sidebar's in dark) with its shadow.
+// on the background (the sidebar's in dark) with its shadow, pushed up
+// cleanly when the next header approaches.
 func (a *App) sbGtdSticky(c *ui.Context, p *theme.Palette) {
-	i := a.sbGtdStickyIndex()
+	i, push := a.sbGtdStickyState()
 	if i < 0 {
 		return
 	}
@@ -625,8 +637,10 @@ func (a *App) sbGtdSticky(c *ui.Context, p *theme.Palette) {
 	}
 	it := a.sb.gtdItems[i]
 	it.gap = false // pinned at the top: no air above it
-	ui.Column(c.Key("sbGtdSticky")).Absolute().Top(0).Left(0).Right(0).Background(bg).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
-		a.sbGtdItemView(c, p, &it)
+	ui.Box(c.Key("sbGtdStickyClip")).Absolute().Top(0).Left(0).Right(0).Clip().Children(func() {
+		ui.Column(c.Key("sbGtdSticky")).Margin(-push, 0, 0, 0).Background(bg).
+			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
+			a.sbGtdItemView(c, p, &it)
+		})
 	})
 }

@@ -100,7 +100,7 @@ func (a *App) ux20RevealCurrent(rows []int) {
 	for j, ti := range rows {
 		if t := a.sbThread(ti); t != nil && t.ID == a.current {
 			a.sb.revealed = a.current
-			a.threadList.ScrollIntoView(j)
+			a.threadList.ScrollIntoView(j + a.sb.simpleLead)
 			return
 		}
 	}

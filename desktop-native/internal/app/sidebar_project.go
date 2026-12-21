@@ -1089,7 +1089,6 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.rcHostBar(c, p, 9.25) // whose chat: this computer or another (rc_host.go); m3: pt-[calc(1.25rem-7px)]
 			a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
-			a.sbBotsSection(c, p, collapsed)
 		}
 		if !collapsed {
 			// 3.25 on top: the first row sits as far under the tabs as
@@ -1098,28 +1097,38 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 			// name in them, line up under the computer picker and the
 			// Alma/Herdr toggle as GTD's do (Discord: WuSix).
 			ui.Column(c).Grow(1).Padding(w3Num(3.25, 6.5), 8.125, 8.125, w3Num(6.5, 8.125)).Children(func() {
+				lead := 0
 				if a.selectMode {
 					a.sbProjSelectBand(c, p)
-				} else {
-					a.sb.pers.small = len(a.sbStatusRows()) > 0
-					a.sbPersonalCard(c, p) // sidebar_personal.go
-					a.sb.pers.small = false
-					if a.sbBotsUnderCard() {
-						a.sbBotsGroups(c, p) // bots_chat.go: under her
-					}
-					a.sbStatusSection(c, p) // sb_status.go: Needs you, Running
-					a.sbPinnedSection(c, p)
-					if w3On() { // the Explorer tree's root; elsewhere Add Project ends the list
-						a.sbProjHeader(c, p)
-					}
+				} else if a.sbProjHasTop() {
+					lead = 1
 				}
+				s.projLead = lead
 				g := &s.projGlide
 				g.wash = true              // .nav-hl under .nav-sub rows
 				g.begin(p, mgNavSubRadius) // the sliding selection (mg_glide.go)
 				s.glideIn = g
-				list := a.sbmoProjList(ui.List(c, &s.projList, len(s.projItems), func(i int) {
-					if i < len(s.projItems) {
-						a.sbProjItemView(c, p, &s.projItems[i])
+				list := a.sbmoProjList(ui.List(c, &s.projList, lead+len(s.projItems), func(i int) {
+					if i < lead {
+						ui.Column(c.Key("sb-proj-top")).Shrink(0).Children(func() {
+							a.sb.pers.small = len(a.sbStatusRows()) > 0
+							if a.persCardShown() {
+								a.sbPersonalCard(c, p) // sidebar_personal.go
+							}
+							a.sb.pers.small = false
+							if a.client != nil {
+								a.sbBotsGroups(c, p) // bots_chat.go: scrolls with the list
+							}
+							a.sbStatusSection(c, p) // sb_status.go: Needs you, Running
+							a.sbPinnedSection(c, p)
+							if w3On() { // the Explorer tree's root; elsewhere Add Project ends the list
+								a.sbProjHeader(c, p)
+							}
+						})
+						return
+					}
+					if idx := i - lead; idx < len(s.projItems) {
+						a.sbProjItemView(c, p, &s.projItems[idx])
 					}
 				}).Grow(1).TrackScroll(&s.mo.projScroll).ScrollbarStart(). // sbBarAtLeft; pr-1 -mr-0.5: the scrollbar's gutter (1.625 at the end)
 					// pt-1 -mt-1 pb-1 -mb-1: the scroller reaches 3.25 above the
@@ -1452,10 +1461,27 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 // The project and chat counts the header showed stay at its end, quiet
 // until the pointer comes (Discord: Lifesign). Dropping a folder on the
 // sidebar adds one too (w8_dnd.go).
+func (a *App) sbProjHasTop() bool {
+	if a.persCardShown() || a.client != nil || w3On() {
+		return true
+	}
+	if len(a.sbStatusRows()) > 0 || len(a.sb.proj.statusLast) > 0 {
+		return true
+	}
+	for _, t := range a.sbPinned() {
+		if t != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) sbProjAddView(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
 	label := i18n.T("workspace.addWorkspace", "Add Project")
-	ui.Box(c.Key(sbProjItemKey{sbPKAdd, ""})).Padding(0, 0, 3.25, 0).Children(func() {
+	box := ui.Box(c.Key(sbProjItemKey{sbPKAdd, ""})).Padding(0, 0, 3.25, 0)
+	a.sbmoNoteRow("__add__", box)
+	box.Children(func() {
 		b := ui.ButtonBase(c.Key("sbAddProj")).Height(mgRowH).Radius(mgRowRadius).PaddingStart(5.4).PaddingEnd(6.5).Gap(8).AlignItems(ui.Center).Label(label)
 		hov := b.Hovered()
 		b.Border(1, ui.Color{})

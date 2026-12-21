@@ -48,7 +48,6 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
-			a.sbBotsSection(c, p, collapsed)
 		}
 		a.threadListView(c, p, collapsed)
 		if !collapsed {
@@ -108,15 +107,20 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 			}
 		})
 		return
-	case len(vis) == 0 && pers:
-		ui.Column(c).Grow(1).Padding(6.5).Children(func() {
-			a.sbPersonalCard(c, p)
-			a.sbBotsGroups(c, p)    // bots_chat.go: under her (sbBotsUnderCard)
-			a.hdsMergeSection(c, p) // hds_merge.go
+	case len(vis) == 0 && (pers || (!collapsed && (a.client != nil || a.hdsMergeShows()))):
+		ui.Scroll(c.Key("sb-simple-empty")).Grow(1).ScrollbarStart().Children(func() {
+			ui.Column(c).Padding(6.5).Children(func() {
+				if pers {
+					a.sbPersonalCard(c, p)
+				}
+				if !collapsed && a.client != nil {
+					a.sbBotsGroups(c, p)
+				}
+				if !collapsed {
+					a.hdsMergeSection(c, p) // hds_merge.go
+				}
+			})
 		})
-		return
-	case len(vis) == 0 && !collapsed && a.hdsMergeShows():
-		ui.Column(c).Grow(1).Padding(6.5).Children(func() { a.hdsMergeSection(c, p) })
 		return
 	case len(vis) == 0:
 		ui.Column(c).Grow(1).Padding(26+6.5, 6.5, 0, 6.5).AlignItems(ui.Center).Gap(3.25).Children(func() { // z6: p-2 sides; m3: the list box's p-2 above py-8 (ref y 112.3)
@@ -172,46 +176,16 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	}
 	mo := &a.sb.mo
 	mo.shown = rows
+	hasTop := !collapsed && (pers || a.client != nil || (!a.selectMode && a.hdsMergeShows()) || len(work)+inbox.extra > 0)
+	lead := 0
+	if hasTop {
+		lead = 1
+	}
+	a.sb.simpleLead = lead
 	a.ux20RevealCurrent(rows)
 	ui.Column(c).Grow(1).Padding(6.5).Children(func() {
 		if a.selectMode && !collapsed {
 			a.selectBar(c, p, vis)
-		}
-		if pers {
-			a.sbPersonalCard(c, p) // sidebar_personal.go
-			a.sbBotsGroups(c, p)   // bots_chat.go: under her (sbBotsUnderCard)
-		}
-		if !a.selectMode && !collapsed {
-			a.hdsMergeSection(c, p) // herdr's agents over the threads (hds_merge.go)
-		}
-		if len(work)+inbox.extra > 0 {
-			a.inboxHeader(c, p, len(work)+inbox.extra)
-			if inbox.open {
-				_, _, _, denGap := p1DenRow()
-				for _, fr := range workFlat {
-					switch fr.kind {
-					case lgFlatCmd:
-						a.lgCmdRow(c, p, fr.tree, leadNestIndent(fr.depth, denGap))
-					case lgFlatAgent:
-						a.lgAgentRow(c, p, fr.agent, leadNestIndent(fr.depth, denGap))
-					case lgFlatHerdr:
-						ind := lgLeafIndent(fr.leaf.baseDepth, fr.leaf.sessDepth, denGap)
-						guideX := lgLeafGuideX(fr.leaf.baseDepth, denGap)
-						a.lgHerdrSessionRow(c, p, fr.session, ind, guideX, fr.leaf.last)
-					default:
-						if t := a.sbThread(fr.rowIdx); t != nil {
-							if fr.isLeaf {
-								ui.Box(c.Key("lgw:" + t.ID)).Children(func() {
-									lgLeafGuide(c, p, lgLeafGuideX(fr.leaf.baseDepth, denGap), fr.leaf.last)
-									a.threadRow(c, p, t, false)
-								})
-							} else {
-								a.threadRow(c, p, t, false)
-							}
-						}
-					}
-				}
-			}
 		}
 		g := &a.sb.glide
 		g.begin(p, mgRowRadius) // the sliding selection (mg_glide.go)
@@ -229,7 +203,51 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		if len(items) > 0 {
 			count = len(items)
 		}
-		list := ui.List(c, &a.threadList, count, func(i int) {
+		list := ui.List(c, &a.threadList, lead+count, func(i int) {
+			if i < lead {
+				ui.Column(c.Key("sb-simple-top")).Shrink(0).Children(func() {
+					if pers {
+						a.sbPersonalCard(c, p) // sidebar_personal.go
+					}
+					if a.client != nil {
+						a.sbBotsGroups(c, p) // bots_chat.go: scrolls with the list
+					}
+					if !a.selectMode {
+						a.hdsMergeSection(c, p) // herdr's agents over the threads (hds_merge.go)
+					}
+					if len(work)+inbox.extra > 0 {
+						a.inboxHeader(c, p, len(work)+inbox.extra)
+						if inbox.open {
+							_, _, _, denGap := p1DenRow()
+							for _, fr := range workFlat {
+								switch fr.kind {
+								case lgFlatCmd:
+									a.lgCmdRow(c, p, fr.tree, leadNestIndent(fr.depth, denGap))
+								case lgFlatAgent:
+									a.lgAgentRow(c, p, fr.agent, leadNestIndent(fr.depth, denGap))
+								case lgFlatHerdr:
+									ind := lgLeafIndent(fr.leaf.baseDepth, fr.leaf.sessDepth, denGap)
+									guideX := lgLeafGuideX(fr.leaf.baseDepth, denGap)
+									a.lgHerdrSessionRow(c, p, fr.session, ind, guideX, fr.leaf.last)
+								default:
+									if t := a.sbThread(fr.rowIdx); t != nil {
+										if fr.isLeaf {
+											ui.Box(c.Key("lgw:" + t.ID)).Children(func() {
+												lgLeafGuide(c, p, lgLeafGuideX(fr.leaf.baseDepth, denGap), fr.leaf.last)
+												a.threadRow(c, p, t, false)
+											})
+										} else {
+											a.threadRow(c, p, t, false)
+										}
+									}
+								}
+							}
+						}
+					}
+				})
+				return
+			}
+			i -= lead
 			if len(items) > 0 {
 				if i >= len(items) {
 					return

@@ -30,20 +30,23 @@ func (a *App) sxSettingsChip(c *ui.Context, p *theme.Palette) {
 // one the list laid out at), so the pinned header switches with the
 // scroll, not a frame after it.
 //
-// As Electron: the candidate is the last header whose top reached the
-// rows' start (start <= scrollTop, the pt-1 above the rows), dropped while
-// its top is still at or below the scroller's top, or while its project is
-// collapsed or empty. The next header is never pushed against the pinned
-// one: it slides under it (z-30) until it becomes the candidate.
-func (a *App) sxStickyNow() string {
+// The candidate is the last project header whose top reached the rows'
+// start (start <= scrollTop, the pt-1 above the rows), dropped while its
+// top is still at or below the scroller's top, or while its project is
+// collapsed or empty. When the next section boundary (next project header,
+// empty-projects fold, or Add Project) enters the sticky header's band,
+// the returned push slides the pinned header up out of the way so it never
+// overlaps the next header.
+func (a *App) sxStickyNow() (string, float32) {
 	s := &a.sb
 	x := &s.mo.x
 	if a.sidebarMode != "project" || !a.sidebarShown || s.mo.projScroll.Y <= 0 || x.listB.H == 0 {
-		return ""
+		return "", 0
 	}
 	f, l := s.projList.Visible()
-	if l < f || f < 0 || f >= len(s.projItems) {
-		return ""
+	lead := s.projLead
+	if l < f || l < lead || len(s.projItems) == 0 {
+		return "", 0
 	}
 	laid, _, _ := s.projList.Metrics()
 	shift := s.mo.projScroll.Y - float32(laid)
@@ -57,9 +60,10 @@ func (a *App) sxStickyNow() string {
 		}
 		return seen.y - shift, true
 	}
+	start := max(f, lead)
 	cand := -1
-	for i := f; i <= l && i < len(s.projItems); i++ {
-		it := &s.projItems[i]
+	for i := start; i <= l && i-lead < len(s.projItems); i++ {
+		it := &s.projItems[i-lead]
 		if it.kind != sbPKHeader || it.g >= len(s.proj.groups) {
 			continue
 		}
@@ -73,20 +77,63 @@ func (a *App) sxStickyNow() string {
 		cand = it.g
 	}
 	if cand < 0 {
-		it := &s.projItems[f]
+		if f < lead || f-lead >= len(s.projItems) {
+			return "", 0 // top section (Alma/Bots/Rooms) is still in view above projects
+		}
+		it := &s.projItems[f-lead]
 		if it.kind == sbPKHeader || it.g >= len(s.proj.groups) {
-			return "" // the first header in view has not reached the top
+			return "", 0 // the first header in view has not reached the top
 		}
 		cand = it.g // the header of the first row's group is above the list
 	}
 	g := &s.proj.groups[cand]
 	if y, ok := top(g.id); ok && y >= x.listB.Y {
-		return ""
+		return "", 0
 	}
 	if s.projCollapsed[g.id] || len(g.threads) == 0 {
-		return ""
+		return "", 0
 	}
-	return g.id
+	var push float32
+	for i := start; i <= l && i-lead < len(s.projItems); i++ {
+		it := &s.projItems[i-lead]
+		if it.g <= cand {
+			continue
+		}
+		var key string
+		switch it.kind {
+		case sbPKHeader:
+			if it.g < len(s.proj.groups) {
+				key = s.proj.groups[it.g].id
+			}
+		case sbPKIdleFold:
+			key = "__idle__"
+		case sbPKAdd:
+			key = "__add__"
+		default:
+			continue
+		}
+		if key == "" {
+			continue
+		}
+		if ny, ok := top(key); ok {
+			fold := s.projRevealed[g.id]
+			h := x.stickyH
+			if h <= 0 || x.sticky != g.id || x.stickyFold != fold {
+				h = 3.25 + w3Num(mgRowH, 23.5) + 3.25
+				if fold {
+					h += 26
+				}
+			}
+			if ny < x.listB.Y+h {
+				push = (x.listB.Y + h) - ny
+				if push >= h {
+					return "", 0
+				}
+			}
+		}
+		break
+	}
+	return g.id, push
 }
 
 // sxMotionPolish enables sidebar_sbmo.go's smooth row motion: exit height

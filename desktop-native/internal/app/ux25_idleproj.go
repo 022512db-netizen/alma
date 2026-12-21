@@ -59,6 +59,7 @@ func (a *App) ux25IdleGroups(groups []sbProjGroup, now time.Time) int {
 func (a *App) ux25IdleFoldView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	s := &a.sb
 	box := ui.Box(c.Key(it.key)).Height(28).Shrink(0).Padding(3.25, 0, 0, 0)
+	a.sbmoNoteRow("__idle__", box)
 	box.Children(func() {
 		label := i18n.T("sidebar.project.emptyProjects", "{{count}} empty projects", "count", it.hidden)
 		icon := sbIChevronDown

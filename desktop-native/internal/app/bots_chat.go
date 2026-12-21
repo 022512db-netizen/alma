@@ -400,19 +400,6 @@ func (a *App) botRoomGoalBoard(c *ui.Context, p *theme.Palette, room *api.BotRoo
 	})
 }
 
-// sbBotsSection is the sidebar's Bots and Rooms where the chats start:
-// under Alma's card when the list shows her (sbBotsUnderCard), else at the
-// top of the card as before.
-func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
-	if collapsed || a.client == nil || a.sbBotsUnderCard() {
-		return
-	}
-	// The projects list's insets, so these rows end where its rows do.
-	ui.Column(c.Key("sb-bots-top")).Shrink(0).Padding(0, 8.125, 0, 6.5).Children(func() {
-		a.sbBotsGroups(c, p)
-	})
-}
-
 // sbBotsUnderCard reports whether Bots and Rooms go under Alma's card in
 // the list (sbBotsGroups at each card), so her conversation stays on top
 // (Discord: 一个喷嚏是思念): whenever the list draws her card.

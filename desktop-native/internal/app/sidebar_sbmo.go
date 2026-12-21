@@ -52,11 +52,14 @@ type sbmoState struct {
 	enter map[string]time.Time     // the rows unfolding, zero until a frame stamps it
 	delay map[string]time.Duration // batch-deleted rows: how long their smoke waits
 
-	frame   uint64
-	sticky  string // the project group whose header is pinned, "" for none
-	drawing bool   // building the pinned header
-	listB   ui.Rect
-	hdr     map[string]sbmoSeen // the group headers' tops, as their frame laid them out
+	frame      uint64
+	sticky     string  // the project group whose header is pinned, "" for none
+	stickyPush float32 // pixels pushed up by the approaching next section boundary
+	stickyH    float32 // measured unpushed height of the sticky overlay
+	stickyFold bool    // whether stickyH included the "Show recent only" fold
+	drawing    bool    // building the pinned header
+	listB      ui.Rect
+	hdr        map[string]sbmoSeen // the group headers' and section boundaries' tops
 
 	static map[string]bool // batch-deleted rows: held still, no smoke (sx_sidebar.go)
 }
@@ -94,7 +97,7 @@ func (a *App) sbmoTick(c *ui.Context, now time.Time) {
 			delete(x.delay, id)
 		}
 	}
-	x.sticky = a.sxStickyNow() // sx_sidebar.go: same-frame
+	x.sticky, x.stickyPush = a.sxStickyNow() // sx_sidebar.go: same-frame
 	if a.sidebarMode == "project" && a.sidebarShown {
 		wall := time.Now()
 		c.After(wall.Truncate(time.Minute).Add(time.Minute).Sub(wall) + 10*time.Millisecond)
@@ -260,10 +263,11 @@ func (a *App) sbmoStickyNow() string {
 		return ""
 	}
 	f, l := s.projList.Visible()
-	if l < f || f < 0 || f >= len(s.projItems) {
+	lead := s.projLead
+	if l < f || f < lead || f-lead >= len(s.projItems) {
 		return ""
 	}
-	it := &s.projItems[f]
+	it := &s.projItems[f-lead]
 	if it.g >= len(s.proj.groups) {
 		return ""
 	}
@@ -277,6 +281,22 @@ func (a *App) sbmoStickyNow() string {
 		return ""
 	}
 	return g.id
+}
+
+// sbmoNoteRow records the top Y of a non-header section boundary (idle fold,
+// Add Project) so the sticky header above it pushes up cleanly instead of
+// covering it.
+func (a *App) sbmoNoteRow(key string, e ui.Element) {
+	x := &a.sb.mo.x
+	if x.drawing {
+		return
+	}
+	if b := e.LayoutBounds(); b.H > 0 {
+		if x.hdr == nil {
+			x.hdr = map[string]sbmoSeen{}
+		}
+		x.hdr[key] = sbmoSeen{b.Y, x.frame}
+	}
 }
 
 // sbmoProjList notes the project list's box, the pinned header's frame.
@@ -343,18 +363,29 @@ func (a *App) sbmoProjSticky(c *ui.Context, p *theme.Palette) {
 	if g == nil {
 		return
 	}
-	// From the scroller's own top, not 3.25 under it: the scroller pads
-	// its rows by 3.25 there, and rows scrolled up showed through that
-	// strip above the pinned header (Discord: Wakkana). The strip is the
-	// header's background now; the header stays where it was.
-	ui.Column(c.Key("sbmoSticky")).Absolute().Top(x.listB.Y-o.Y).Left(x.listB.X-o.X).Width(x.listB.W).
-		Padding(0, 0, 3.25, 0).Children(func() {
-		ui.Box(c.Key("sbmoStickyTop")).Height(3.25).Shrink(0).Background(sbmoStickyBg(p))
-		x.drawing = true
-		a.sbGroupHeader(c, p, g)
-		x.drawing = false
-		if s.projRevealed[g.id] && !s.projCollapsed[g.id] {
-			a.sbmoStickyFold(c, p, g)
+	// Align with the list's content inset (past the left scrollbar gutter
+	// sbProjBarRoom) so the header never shifts left when it pins, and clip
+	// at the list's top edge so stickyPush slides it cleanly out above the
+	// next approaching header instead of covering it.
+	fold := s.projRevealed[g.id] && !s.projCollapsed[g.id]
+	ui.Box(c.Key("sbmoStickyClip")).Absolute().
+		Top(x.listB.Y - o.Y).
+		Left(x.listB.X - o.X + sbProjBarRoom).
+		Width(x.listB.W - sbProjBarRoom).
+		Clip().Children(func() {
+		col := ui.Column(c.Key("sbmoSticky")).Margin(-x.stickyPush, 0, 0, 0).Padding(0, 0, 3.25, 0)
+		col.Children(func() {
+			ui.Box(c.Key("sbmoStickyTop")).Height(3.25).Shrink(0).Background(sbmoStickyBg(p))
+			x.drawing = true
+			a.sbGroupHeader(c, p, g)
+			x.drawing = false
+			if fold {
+				a.sbmoStickyFold(c, p, g)
+			}
+		})
+		if b := col.LayoutBounds(); b.H > 0 {
+			x.stickyH = b.H
+			x.stickyFold = fold
 		}
 	})
 }

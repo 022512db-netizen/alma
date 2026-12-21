@@ -76,9 +76,11 @@ func (a *App) botsRefresh() {
 			if botsErr == nil && botsRes != nil {
 				a.bots.bots = botsRes.Bots
 				a.bots.proposals = botsRes.Proposals
+				a.sbTouch()
 			}
 			if roomsErr == nil {
 				a.bots.rooms = rooms
+				a.sbTouch()
 			}
 			if templates != nil {
 				a.bots.templates = templates
@@ -141,6 +143,28 @@ func (a *App) botRoomFor(threadID string) *api.BotRoom {
 		}
 	}
 	return nil
+}
+
+// sbBotCardThread reports whether threadID is already represented in the
+// sidebar's Bots or Rooms groups (every room's thread and each enabled
+// non-default bot's 1:1 DM), so the chat list below doesn't list it twice
+// (aligned with iOS BotsSidebar.cardThreadIds). Search still finds them.
+func (a *App) sbBotCardThread(threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	for i := range a.bots.rooms {
+		if a.bots.rooms[i].ThreadID == threadID {
+			return true
+		}
+	}
+	for i := range a.bots.bots {
+		b := &a.bots.bots[i]
+		if b.Enabled && !b.IsDefault && b.DmThreadID != nil && *b.DmThreadID == threadID {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) botByID(id string) *api.BotProfile {
