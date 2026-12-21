@@ -106,6 +106,16 @@ func TestSkillTextsMirrorNode(t *testing.T) {
 	if got := tsTemplate(t, filepath.Join(root, "legion", "skill.ts"), "LEGION_SKILL", subs); got != LegionSkill {
 		t.Errorf("LegionSkill differs from LEGION_SKILL:\n%s", firstDiff(got, LegionSkill))
 	}
+	cu, err := os.ReadFile(filepath.Join(root, "herdr", "cu-skill.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cu), "export const CU_SKILL_NAME = '"+ComputerUseSkillName+"';") {
+		t.Fatal("cu-skill.ts lost CU_SKILL_NAME")
+	}
+	if got := tsTemplate(t, filepath.Join(root, "herdr", "cu-skill.ts"), "CU_SKILL", subs); got != ComputerUseSkill {
+		t.Errorf("ComputerUseSkill differs from CU_SKILL:\n%s", firstDiff(got, ComputerUseSkill))
+	}
 	// agentSkillDirs' folders, in its order.
 	for _, want := range []string{
 		"add(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'skills');",
@@ -140,6 +150,7 @@ func firstDiff(node, goText string) string {
 // The cases of electron/herdr/send-skill.test.ts' installManagedSkill and
 // agentSkillDirs, and what a boot writes.
 func TestInstallBootSkills(t *testing.T) {
+	cuSkill(t, false)
 	home := t.TempDir()
 	env := func(string) string { return "" }
 	if d := AgentSkillDirs(home, env); len(d) != 0 {
@@ -273,6 +284,7 @@ func TestAgentSkillsOn(t *testing.T) {
 // send-skill.test.ts "turned off, takes away the copies Alma wrote and
 // leaves the user's own", and syncAgentSkills on → off → on.
 func TestSyncAgentSkills(t *testing.T) {
+	cuSkill(t, false)
 	h := t.TempDir()
 	for _, d := range []string{".claude", ".codex"} {
 		if err := os.Mkdir(filepath.Join(h, d), 0o755); err != nil {
@@ -403,5 +415,39 @@ func TestRecapsOn(t *testing.T) {
 	}
 	if !RecapsOn(nil) {
 		t.Error("nil (no row): off")
+	}
+}
+
+func cuSkill(t *testing.T, on bool) {
+	was := ComputerUseSkillOn
+	ComputerUseSkillOn = on
+	t.Cleanup(func() { ComputerUseSkillOn = was })
+}
+
+// alma-computer-use goes to the coding agents where Alma's helper runs and
+// nowhere else; turned off, it goes like the others (Discord: royce).
+func TestComputerUseSkill(t *testing.T) {
+	h := t.TempDir()
+	if err := os.Mkdir(filepath.Join(h, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dirs := AgentSkillDirs(h, func(string) string { return "" })
+	file := filepath.Join(h, ".claude", "skills", ComputerUseSkillName, "SKILL.md")
+	cuSkill(t, false)
+	SyncAgentSkills(true, dirs)
+	if _, err := os.Stat(file); err == nil {
+		t.Fatal("written where Alma's helper does not run")
+	}
+	cuSkill(t, true)
+	SyncAgentSkills(true, dirs)
+	if b, _ := os.ReadFile(file); string(b) != ComputerUseSkill {
+		t.Fatal("not written on a Mac")
+	}
+	if p := BootSkillsPending(h, func(string) string { return "" }); len(p) != 0 {
+		t.Fatal("pending after install:", p)
+	}
+	SyncAgentSkills(false, dirs)
+	if _, err := os.Stat(file); err == nil {
+		t.Fatal("left after turning the skills off")
 	}
 }

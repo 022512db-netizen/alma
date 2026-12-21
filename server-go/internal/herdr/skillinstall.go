@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -29,6 +30,13 @@ const LeadSkillName = "alma-lead"
 
 // LegionSkillName is LEGION_SKILL_NAME (electron/legion/skill.ts).
 const LegionSkillName = "alma-legion"
+
+// ComputerUseSkillName is CU_SKILL_NAME (electron/herdr/cu-skill.ts).
+const ComputerUseSkillName = "alma-computer-use"
+
+// ComputerUseSkillOn: alma-computer-use goes only where Alma's helper runs
+// (cu-skill.ts, process.platform === 'darwin'). A variable for the tests.
+var ComputerUseSkillOn = runtime.GOOS == "darwin"
 
 // Marker is send-skill.ts MARKER: a copy without it is the user's own.
 const Marker = "<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->"
@@ -105,13 +113,19 @@ func InstallManagedSkill(name, text string, dirs []string) []string {
 }
 
 // bootSkills are the ones registerHerdrRoutes installs, in its order.
-var bootSkills = [][2]string{{SendSkillName, SendSkill}, {SwarmSkillName, SwarmSkill}, {LeadSkillName, LeadSkill}, {LegionSkillName, LegionSkill}}
+func bootSkills() [][2]string {
+	s := [][2]string{{SendSkillName, SendSkill}, {SwarmSkillName, SwarmSkill}, {LeadSkillName, LeadSkill}, {LegionSkillName, LegionSkill}}
+	if ComputerUseSkillOn {
+		s = append(s, [2]string{ComputerUseSkillName, ComputerUseSkill})
+	}
+	return s
+}
 
 // InstallBootSkills installs both skills into AgentSkillDirs(home, env).
 func InstallBootSkills(home string, env func(string) string) []string {
 	dirs := AgentSkillDirs(home, env)
 	var out []string
-	for _, s := range bootSkills {
+	for _, s := range bootSkills() {
 		out = append(out, InstallManagedSkill(s[0], s[1], dirs)...)
 	}
 	return out
@@ -121,7 +135,7 @@ func InstallBootSkills(home string, env func(string) string) []string {
 func BootSkillsPending(home string, env func(string) string) []string {
 	var out []string
 	for _, dir := range AgentSkillDirs(home, env) {
-		for _, s := range bootSkills {
+		for _, s := range bootSkills() {
 			if SkillStaysOut(s[0], dir) {
 				continue
 			}
@@ -194,12 +208,15 @@ func RemoveManagedSkill(name string, dirs []string) []string {
 // copies of them.
 func SyncAgentSkills(on bool, dirs []string) []string {
 	var out []string
-	for _, sk := range bootSkills {
+	for _, sk := range bootSkills() {
 		if on {
 			out = append(out, InstallManagedSkill(sk[0], sk[1], dirs)...)
 		} else {
 			out = append(out, RemoveManagedSkill(sk[0], dirs)...)
 		}
+	}
+	if !on && !ComputerUseSkillOn {
+		out = append(out, RemoveManagedSkill(ComputerUseSkillName, dirs)...)
 	}
 	return out
 }
@@ -624,3 +641,54 @@ func AutoResumeUsageLimitOn(settings *jsonx.Object) bool {
 	v, _ := g.Get("autoResumeUsageLimit")
 	return v != false
 }
+
+// ComputerUseSkill is cu-skill.ts CU_SKILL.
+const ComputerUseSkill = "---\n" +
+	"name: alma-computer-use\n" +
+	"description: \"Operate the user's Mac apps through Alma's computer-use helper: read an app's window (accessibility tree and a screenshot), click, type, press keys, scroll and drag, without moving the user's cursor or bringing the app to the front. Use it when the user asks you to do something in a desktop app (Music, Notes, Finder, Settings, a browser, a chat app) rather than in files or a terminal.\"\n" +
+	"allowed-tools:\n" +
+	"  - Bash\n" +
+	"---\n" +
+	"<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->\n" +
+	"\n" +
+	"# Computer use through Alma\n" +
+	"\n" +
+	"Alma's signed helper drives macOS apps by their accessibility tree, in the\n" +
+	"background: the user's frontmost app, cursor and Space stay as they are.\n" +
+	"Everything goes through `alma cu` (`~/.local/bin/alma cu` if `alma` is not\n" +
+	"found). Alma must be running.\n" +
+	"\n" +
+	"## Each turn\n" +
+	"\n" +
+	"1. `alma cu get_app_state <bundle|pid>` prints the window's elements with\n" +
+	"   refs (`e7`) and the path of a screenshot. Read the screenshot when the tree\n" +
+	"   is thin. A closed app is launched in the background.\n" +
+	"2. Act on a ref, or on pixels from the screenshot when there is no ref:\n" +
+	"\n" +
+	"```bash\n" +
+	"alma cu list_apps                          # running and recent apps, with bundle ids\n" +
+	"alma cu get_app_state com.apple.Music\n" +
+	"alma cu click e7                           # --clicks=2 for a double click\n" +
+	"alma cu click --pixel 820 420 --pid=4521\n" +
+	"alma cu type e12 \"hello\"                   # replace a field's text (--append to add)\n" +
+	"alma cu type_text \"hello\" --pid=4521       # keystrokes into the focused field\n" +
+	"alma cu press_key cmd+s --pid=4521\n" +
+	"alma cu scroll e3 down --pages=2\n" +
+	"alma cu set_value e9 0.5                   # sliders, steppers\n" +
+	"alma cu perform_secondary_action e4        # context menu\n" +
+	"alma cu drag 100 200 400 200 --pid=4521\n" +
+	"```\n" +
+	"\n" +
+	"3. Call `get_app_state` again to see the result: refs go stale after an\n" +
+	"   action, so never reuse them across turns.\n" +
+	"\n" +
+	"## Rules\n" +
+	"\n" +
+	"- Never `open -a`/`open -b` an app or `alma cu raise` it: that takes the\n" +
+	"  screen from the user. `alma cu launch_app <bundle>` opens one in the\n" +
+	"  background.\n" +
+	"- `ax_not_granted` or `sc_not_granted`: run `alma cu doctor`, then\n" +
+	"  `alma cu grant`, and ask the user to allow \"Alma Computer Use\" under\n" +
+	"  Accessibility (and Screen & System Audio Recording for screenshots).\n" +
+	"- Ask the user before anything that sends, buys, deletes or posts.\n" +
+	"- `alma cu help` lists every verb.\n"
