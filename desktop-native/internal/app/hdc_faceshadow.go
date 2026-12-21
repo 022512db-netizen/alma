@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -34,9 +35,10 @@ type hdcShadowImg struct {
 	pad float32 // DIPs it reaches past the face each way
 }
 
-// hdcFaceShadow draws face name's shadow behind it, in a box size wide.
-// A flat (light) theme draws none: the face's own ink outline holds it.
-func hdcFaceShadow(c *ui.Context, name string, size float32) {
+// hdcFaceShadowAt is hdcFaceShadow for a face that changes as it paints:
+// the shadow of the face nameAt gives at the frame painting, in the box
+// that of name (the face at the build) takes.
+func hdcFaceShadowAt(c *ui.Context, name string, size float32, nameAt func(time.Time) string) {
 	if ui.FlatShadows {
 		return
 	}
@@ -44,7 +46,19 @@ func hdcFaceShadow(c *ui.Context, name string, size float32) {
 	if sh.src == nil {
 		return
 	}
-	ui.Image(c, sh.src).Absolute().Left(-sh.pad).Top(-sh.pad+hdcShadowDy).Size(size+2*sh.pad, size+2*sh.pad).Fit(ui.FillBox).PassThrough()
+	ui.Box(c.Key("shadow")).Absolute().Left(-sh.pad).Top(-sh.pad+hdcShadowDy).Size(size+2*sh.pad, size+2*sh.pad).PassThrough().
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			at := hdcShadowOf(nameAt(p.Now()), size)
+			if at.src == nil {
+				return
+			}
+			if at.pad != sh.pad {
+				// Around the face's box as this one's is.
+				fx, fy := r.X+sh.pad, r.Y+sh.pad-hdcShadowDy
+				r = ui.Rect{X: fx - at.pad, Y: fy - at.pad + hdcShadowDy, W: size + 2*at.pad, H: size + 2*at.pad}
+			}
+			p.Image(at.src, r, ui.FillBox)
+		})
 }
 
 func hdcShadowOf(name string, size float32) hdcShadowImg {

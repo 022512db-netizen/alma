@@ -166,6 +166,13 @@ var hdcBeats = [][2]float64{
 }
 
 func hdcBeatAt(t float64) int {
+	face, _ := hdcBeatCut(t)
+	return face
+}
+
+// hdcBeatCut returns the face of the beat at t, and the seconds until the
+// next beat cuts in.
+func hdcBeatCut(t float64) (face int, left float64) {
 	loop := 0.0
 	for _, b := range hdcBeats {
 		loop += b[1]
@@ -173,16 +180,19 @@ func hdcBeatAt(t float64) int {
 	at := math.Mod(math.Mod(t, loop)+loop, loop)
 	for _, b := range hdcBeats {
 		if at < b[1] {
-			return int(b[0])
+			return int(b[0]), b[1] - at
 		}
 		at -= b[1]
 	}
-	return 1
+	return 1, hdcBeats[0][1]
 }
 
-// hdcFace is SubagentFace: her expression cut by the beats, bobbing.
+// hdcFace is SubagentFace: her expression cut by the beats, bobbing. Both
+// are read as she paints (PaintKeyframes, Draw), so she bobs and changes
+// face without building the view: the bob asks for the frames, on the
+// endless animations' grid, and every frame it paints reads the cut.
 func hdcFace(c *ui.Context, key string, size, phase float32) {
-	box := ui.Box(c.Key(key)).Size(size, size).Shrink(0).TransformOrigin(.5, 1).Perspective(size * 4)
+	box := ui.Box(c.Key(key)).Size(size, size).Shrink(0).TransformOrigin(.5, 1)
 	rest := .9 + phase*.35
 	total := .32 + .34 + .7 + rest
 	at := func(s float32) time.Duration { return time.Duration(s * float32(time.Second)) }
@@ -196,21 +206,45 @@ func hdcFace(c *ui.Context, key string, size, phase float32) {
 		return out
 	}
 	rep := ui.KeyframeOptions{Repeat: ui.RepeatForever}
-	y := box.Keyframes(hdcBobKey{}, kf(0, .025*size, -.08*size, .01*size, 0, 0), rep)
-	sy := box.Keyframes("sy", kf(1, .965, 1.025, .995, 1, 1), rep)
-	sx := box.Keyframes("sx", kf(1, 1.035, .975, 1.005, 1, 1), rep)
-	rot := box.Keyframes("rot", kf(0, -1.5, -3.5, 2, 0, 0), rep)
-	ry := box.Keyframes("ry", kf(0, 4, 8, -3.5, 0, 0), rep)
-	box.Translate(0, y).Scale(sx, sy).Rotate(rot).RotateY(ry)
-	// The clock for the cuts: re-read every frame the bob already asks for.
-	face := hdcBeatAt(float64(time.Now().UnixNano())/1e9 + float64(phase)*4.3)
+	y := box.PaintKeyframes(hdcBobKey{}, kf(0, .025*size, -.08*size, .01*size, 0, 0), rep)
+	sy := box.PaintKeyframes("sy", kf(1, .965, 1.025, .995, 1, 1), rep)
+	sx := box.PaintKeyframes("sx", kf(1, 1.035, .975, 1.005, 1, 1), rep)
+	rot := box.PaintKeyframes("rot", kf(0, -1.5, -3.5, 2, 0, 0), rep)
+	ry := box.PaintKeyframes("ry", kf(0, 4, 8, -3.5, 0, 0), rep)
+	persp := size * 4
+	// Perspective(size*4).Translate(0, y).Scale(sx, sy).Rotate(rot).RotateY(ry).
+	box.PaintTransform(func(p *ui.Painter, _ ui.Rect) ui.Transform {
+		return ui.Transform{}.Then(ui.Perspective(persp)).Then(ui.Translation(0, y(p))).Then(ui.Scaling(sx(p), sy(p))).
+			Then(ui.Rotation(rot(p))).Then(ui.RotationY(ry(p)))
+	})
+	// The cut at the frame painting.
+	cut := func(now time.Time) (string, time.Duration) {
+		face, left := hdcBeatCut(float64(now.UnixNano())/1e9 + float64(phase)*4.3)
+		return "subagent-face-" + string(rune('0'+face)) + ".png", time.Duration(left * float64(time.Second))
+	}
+	name, _ := cut(c.Now())
+	if hdcAsset(name) == nil {
+		return
+	}
+	// Under reduced motion she stands still, as her bob does: the face
+	// cut at the build.
+	still := c.Preferences().ReduceMotion
+	if still {
+		cut = func(time.Time) (string, time.Duration) { return name, 0 }
+	}
+	faceAt := func(now time.Time) string { name, _ := cut(now); return name }
 	box.Children(func() {
-		name := "subagent-face-" + string(rune('0'+face)) + ".png"
-		if src := hdcAsset(name); src != nil {
-			hdcFaceShadow(c, name, size)
-			// Absolute as its shadow is: a positioned box paints over the
-			// flow, so a face left in it lay under its own shadow, greyed.
-			ui.Image(c, src).Absolute().Left(0).Top(0).Size(size, size).Fit(ui.FillBox)
-		}
+		hdcFaceShadowAt(c, name, size, faceAt)
+		// Absolute as its shadow is: a positioned box paints over the
+		// flow, so a face left in it lay under its own shadow, greyed.
+		ui.Box(c.Key("face")).Absolute().Left(0).Top(0).Size(size, size).Draw(func(p *ui.Painter, r ui.Rect) {
+			name, left := cut(p.Now())
+			if !still {
+				p.After(max(left, time.Millisecond)) // painted again as the next face cuts in
+			}
+			if src := hdcAsset(name); src != nil {
+				p.Image(src, r, ui.FillBox)
+			}
+		})
 	})
 }
