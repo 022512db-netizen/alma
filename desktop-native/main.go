@@ -23,6 +23,7 @@ import (
 )
 
 func main() {
+	app.LaunchMark("main") // launch_trace.go: ALMA_LAUNCH_TRACE only
 	nupdate.KeepInheritedFDs() // nupdate/sl1_inherited_fds_linux.go: an AppImage runtime's keepalive pipe stays out of every child
 	if exe, err := os.Executable(); err == nil {
 		// z1_runasnode.go: Electron-era helpers (computer-use MCP) run
@@ -92,6 +93,7 @@ func main() {
 		first := opts
 		first.Hidden = !opensLocal || silentRestore // a remembered host opens instead (or asks first); silent OS-workspace restore shows inactive
 		win := mygo.NewWindow(first)
+		win.OnReadyToShow(func() { app.LaunchMark("first-frame") })
 		a.C3SetMainWindowFactory(func() *mygo.Window { // tray Show Alma recreates a destroyed window
 			o := opts
 			o.Content = ui.View(a.View)

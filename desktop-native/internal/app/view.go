@@ -121,6 +121,7 @@ func (a *App) View(c *ui.Context) {
 		return
 	}
 	a.picFrame.Add(1)
+	a.launchMarkChats() // launch_trace.go: ALMA_LAUNCH_TRACE only
 	a.msgTrimIdlePics()
 	n4Ctx.main = true
 	defer func() { n4Ctx.main = false }()
