@@ -578,7 +578,7 @@ func (s AgyScan) withDefaults() AgyScan {
 // even when the command failed, as UTF-8 text.
 func runAgyCommand(name string, args ...string) string {
 	if name == "lsof" {
-		if text, ok := lsofOpenFiles(args); ok {
+		if text, ok := LsofOpenFiles(args); ok {
 			return capText(text, 16*1024*1024)
 		}
 	}

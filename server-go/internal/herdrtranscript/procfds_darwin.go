@@ -3,6 +3,7 @@ package herdrtranscript
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 	"runtime"
 	"sort"
 	"strconv"
@@ -13,22 +14,32 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// lsofOpenFiles stands in for `lsof -a -p a,b,c -d 0-999 -Fpn` on macOS:
-// each process's numbered descriptors that are files, as lsof prints them
-// (p<pid>, then f<fd> and n<path> for each), read from libproc as lsof
-// itself reads them. Sockets, pipes and the like are left out: lsof names
-// them ("->0x…", "localhost:…", "count=…"), never a path a scan looks for.
+// LsofOpenFiles stands in for `lsof -a -p a,b,c -d 0-999 -Fpn` (the agy
+// and Codex scans) and `lsof -nP -Fpn -p a,b,c` (the held Pi session's)
+// on macOS: each process's numbered descriptors that are files, as lsof
+// prints them (p<pid>, then f<fd> and n<path> for each), read from libproc
+// as lsof itself reads them. Sockets, pipes and the like are left out:
+// lsof names them ("->0x…", "localhost:…", "count=…"), never a path a scan
+// looks for; so are the second form's cwd and txt lines, which lsof puts
+// before the numbered ones (a folder, the program and its libraries).
 //
 // lsof took 80 ms of CPU for a dozen agy processes, and the agy and Codex
 // scans ran it every four and five seconds. ok is false for any other
 // arguments, or when libproc can't be had; the caller then runs lsof.
-func lsofOpenFiles(args []string) (string, bool) {
-	if len(args) != 6 || args[0] != "-a" || args[1] != "-p" || args[3] != "-d" || args[4] != "0-999" || args[5] != "-Fpn" {
+func LsofOpenFiles(args []string) (string, bool) {
+	var list string
+	maxFd := int32(999)
+	switch {
+	case len(args) == 6 && args[0] == "-a" && args[1] == "-p" && args[3] == "-d" && args[4] == "0-999" && args[5] == "-Fpn":
+		list = args[2]
+	case len(args) == 4 && args[0] == "-nP" && args[1] == "-Fpn" && args[2] == "-p":
+		list, maxFd = args[3], math.MaxInt32
+	default:
 		return "", false
 	}
 	var pids []int
 	seen := map[int]bool{}
-	for _, f := range strings.Split(args[2], ",") {
+	for _, f := range strings.Split(list, ",") {
 		pid, err := strconv.Atoi(f)
 		if err != nil || pid <= 0 {
 			return "", false // lsof's own complaint, not ours to copy
@@ -55,7 +66,7 @@ func lsofOpenFiles(args []string) (string, bool) {
 		fds := pidFds(pid)
 		head := false
 		for _, fd := range fds {
-			if fd.typ != proxFdtypeVnode || fd.fd < 0 || fd.fd > 999 {
+			if fd.typ != proxFdtypeVnode || fd.fd < 0 || fd.fd > maxFd {
 				continue
 			}
 			n := procPidfdinfo(int32(pid), fd.fd, procPidfdVnodePathInfo, info)

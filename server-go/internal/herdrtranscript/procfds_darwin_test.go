@@ -93,6 +93,7 @@ func TestLsofOpenFilesLikeLsof(t *testing.T) {
 	mk(".gemini/antigravity-cli/presence/3F2504E0-4F89-11D3-9A0C-0305E82C3301.lock")
 	mk(".gemini/antigravity-cli/conversation_summaries.db")
 	mk("with space/and,comma.txt")
+	mk(".pi/agent/sessions/--work-p--/2026-12-20T10-00-00-000Z_0199aaaa-0000-7000-8000-000000000003.jsonl")
 	files = append(files, filepath.Join(root, ".codex/sessions"), "/dev/null")
 	pids := holders(t, 3, files)
 	gone := exec.Command("/usr/bin/true")
@@ -100,7 +101,7 @@ func TestLsofOpenFilesLikeLsof(t *testing.T) {
 	all := append(append([]string{}, pids...), strconv.Itoa(os.Getpid()), strconv.Itoa(gone.Process.Pid), "1")
 	list := strings.Join(all, ",")
 
-	ours, ok := lsofOpenFiles([]string{"-a", "-p", list, "-d", "0-999", "-Fpn"})
+	ours, ok := LsofOpenFiles([]string{"-a", "-p", list, "-d", "0-999", "-Fpn"})
 	if !ok {
 		t.Fatal("libproc read failed")
 	}
@@ -129,14 +130,53 @@ func TestLsofOpenFilesLikeLsof(t *testing.T) {
 		t.Fatalf("rollouts: %v vs lsof %v", a, b)
 	}
 
+	// The held Pi session's form: every numbered descriptor, after lsof's
+	// cwd and txt lines.
+	piArgs := []string{"-nP", "-Fpn", "-p", list}
+	oursPi, ok := LsofOpenFiles(piArgs)
+	if !ok {
+		t.Fatal("libproc read failed")
+	}
+	rawPi, _ := exec.Command("lsof", "-nP", "-Fpftn", "-p", list).Output()
+	wantPi := lsofFiles(string(rawPi), map[string]bool{"REG": true, "DIR": true, "CHR": true, "BLK": true, "FIFO": true, "LINK": true})
+	for pid, lines := range wantPi {
+		var numbered []string
+		for _, l := range lines {
+			if fd, _, _ := strings.Cut(l, " "); fd != "" && fd[0] >= '0' && fd[0] <= '9' {
+				numbered = append(numbered, l)
+			}
+		}
+		if numbered == nil {
+			delete(wantPi, pid)
+		} else {
+			wantPi[pid] = numbered
+		}
+	}
+	if got := lsofFiles(oursPi, nil); !reflect.DeepEqual(got, wantPi) {
+		t.Fatalf("libproc:\n%v\nlsof:\n%v", got, wantPi)
+	}
+	plainPi, _ := exec.Command("lsof", piArgs...).Output()
+	home, _ := filepath.EvalSymlinks(root)
+	for _, p := range all {
+		pid, _ := strconv.ParseFloat(p, 64)
+		a1, a2, a3 := HeldPiSession(ParseLsofFiles(oursPi).Files(pid), home)
+		b1, b2, b3 := HeldPiSession(ParseLsofFiles(string(plainPi)).Files(pid), home)
+		if a1 != b1 || a2 != b2 || a3 != b3 {
+			t.Fatalf("pid %s held Pi: %q %q %v vs lsof %q %q %v", p, a1, a2, a3, b1, b2, b3)
+		}
+		if isHolder := p != all[len(all)-1] && p != all[len(all)-2]; isHolder && !a3 {
+			t.Fatalf("pid %s: no held Pi session", p)
+		}
+	}
+
 	for _, args := range [][]string{
 		{"-Fpn", "--", files[0]},
 		{"-a", "-p", list, "-d", "0-999", "-Fpftn"},
 		{"-a", "-p", "x", "-d", "0-999", "-Fpn"},
 		{"-a", "-p", list, "-d", "0-99", "-Fpn"},
 	} {
-		if _, ok := lsofOpenFiles(args); ok {
-			t.Errorf("lsofOpenFiles(%q) answered for lsof", args)
+		if _, ok := LsofOpenFiles(args); ok {
+			t.Errorf("LsofOpenFiles(%q) answered for lsof", args)
 		}
 	}
 }
@@ -184,7 +224,7 @@ func BenchmarkAgyLsof(b *testing.B) {
 	})
 	b.Run("libproc", func(b *testing.B) {
 		run(b, func() string {
-			out, _ := lsofOpenFiles(args)
+			out, _ := LsofOpenFiles(args)
 			return out
 		})
 	})

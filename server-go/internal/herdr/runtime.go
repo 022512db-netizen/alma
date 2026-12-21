@@ -752,6 +752,9 @@ func (r *Runtime) agyTurn(id string, pane *jsonx.Object) AgyTurnState {
 // runLsof is execFile('lsof', args, {timeout: 5_000}): its output, even
 // when it exits non-zero (a pid gone since).
 func runLsof(args ...string) string {
+	if text, ok := herdrtranscript.LsofOpenFiles(args); ok {
+		return text
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, _ := exec.CommandContext(ctx, "lsof", args...).Output()

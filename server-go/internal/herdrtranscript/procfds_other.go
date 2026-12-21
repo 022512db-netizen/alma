@@ -2,5 +2,5 @@
 
 package herdrtranscript
 
-// lsofOpenFiles: only macOS reads open files here; lsof runs elsewhere.
-func lsofOpenFiles(args []string) (string, bool) { return "", false }
+// LsofOpenFiles: only macOS reads open files here; lsof runs elsewhere.
+func LsofOpenFiles(args []string) (string, bool) { return "", false }

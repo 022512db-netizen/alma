@@ -47,7 +47,7 @@ func (s CodexScan) withDefaults() CodexScan {
 // what was printed even when the command failed.
 func runCodexScanCommand(name string, args ...string) string {
 	if name == "lsof" {
-		if text, ok := lsofOpenFiles(args); ok {
+		if text, ok := LsofOpenFiles(args); ok {
 			return capText(text, 16*1024*1024)
 		}
 	}
