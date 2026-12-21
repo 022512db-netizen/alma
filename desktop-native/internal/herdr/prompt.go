@@ -6,6 +6,7 @@ package herdr
 import (
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -82,6 +83,12 @@ type PendingPrompt struct {
 	// agy's multiple choice). Enter on a box there skipped the question with
 	// nothing ticked (Discord: BigXiaXia).
 	SpaceToggles bool
+	// MoreAbove, MoreBelow: rows of the list the terminal scrolled out of
+	// sight. Claude Code's /model shows ten of its models, an ↑/↓ on the
+	// edge rows and "… +5 models" under them; its numbers count from the
+	// top of the whole list (MergeScrolled).
+	MoreAbove int
+	MoreBelow int
 }
 
 // ToggleKey is the key that ticks the box under the cursor.
@@ -271,7 +278,7 @@ func IsSameAsk(a, b *PendingPrompt) bool {
 		}
 		return &q
 	}
-	return IsSameQuestion(strip(a), strip(b)) && IsSameSubject(a, b)
+	return (IsSameQuestion(strip(a), strip(b)) || SameScrolledList(a, b)) && IsSameSubject(a, b)
 }
 
 // SamePrompt is samePrompt.
@@ -302,7 +309,8 @@ func MoveKeys(n int) []string {
 var (
 	// A choice's text may start on the row under its number (agy wraps a
 	// long one there): the number alone is a row of it too.
-	rePromptOption  = regexp.MustCompile(`^([❯›>]\s*)?(\d{1,2})[.)](?:\s+(.+))?$`)
+	rePromptOption  = regexp.MustCompile(`^([❯›>]\s*)?([↑↓]\s*)?(\d{1,3})[.)](?:\s+(.+))?$`)
+	rePromptMore    = regexp.MustCompile(`^… \+(\d+) \S+$`)
 	rePromptClosing = regexp.MustCompile(`^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$`)
 	rePromptBox     = regexp.MustCompile(`^\[([ xX✓✔☒])\]\s+`)
 	reIndented3     = regexp.MustCompile(`^ {3}`)
@@ -364,11 +372,13 @@ func ParsePrompt(screen string) *PendingPrompt {
 		end     int
 		options []PromptOption
 		submit  *submitT
+		base    int // the first row's number
+		more    int // "… +N models" under the rows
 	}
 	var best *bestT
 	var current []PromptOption
 	var submit *submitT
-	start := 0
+	start, base := 0, 1
 	anyChecked := func() bool {
 		for _, o := range current {
 			if o.Checked != nil {
@@ -379,19 +389,23 @@ func ParsePrompt(screen string) *PendingPrompt {
 	}
 	wrapAt := -1 // the row a choice ends on, while the next may go on with it
 	for i, line := range lines {
+		if c := rePromptMore.FindStringSubmatch(line); c != nil && best != nil && best.start == start && len(current) == len(best.options) {
+			best.more, _ = strconv.Atoi(c[1])
+			continue
+		}
 		if i == wrapAt+1 && len(current) > 0 && promptWraps(raw[i], line) {
 			o := &current[len(current)-1]
 			o.Label = promptJoin(o.Label, line)
 			wrapAt = i
 			if len(current) >= 2 {
-				best = &bestT{start, i, current, submit}
+				best = &bestT{start, i, current, submit, base, 0}
 			}
 			continue
 		}
 		if c := rePromptClosing.FindStringSubmatch(line); c != nil && len(current) > 0 && anyChecked() {
 			submit = &submitT{label: c[2], after: len(current), selected: c[1] != ""}
 			if len(current) >= 2 {
-				best = &bestT{start, i, current, submit}
+				best = &bestT{start, i, current, submit, base, 0}
 			}
 			continue
 		}
@@ -399,17 +413,21 @@ func ParsePrompt(screen string) *PendingPrompt {
 		if m == nil {
 			continue
 		}
-		n := m[2]
-		if n == "1" {
+		n := m[3]
+		if n == "1" || (m[2] != "" && strings.HasPrefix(m[2], "↑") && n != "0") {
+			// The list's first row, or the first in sight of one scrolled
+			// down (↑ on it).
 			current = nil
 			submit = nil
 			start = i
-		} else if n != chatItoa(len(current)+1) {
+			base, _ = strconv.Atoi(n)
+		} else if n != chatItoa(base+len(current)) {
 			current = nil
 			submit = nil
+			base = 1
 			continue
 		}
-		label := m[3]
+		label := m[4]
 		var checked *bool
 		if box := rePromptBox.FindStringSubmatch(label); box != nil {
 			v := box[1] != " "
@@ -421,7 +439,7 @@ func ParsePrompt(screen string) *PendingPrompt {
 		current = append(next, PromptOption{Number: n, Label: label, Selected: m[1] != "", Checked: checked})
 		wrapAt = i
 		if len(current) >= 2 {
-			best = &bestT{start, i, current, submit}
+			best = &bestT{start, i, current, submit, base, 0}
 		}
 	}
 	if best == nil {
@@ -437,7 +455,7 @@ func ParsePrompt(screen string) *PendingPrompt {
 		return bare
 	}
 	above := lines[:best.start]
-	p := &PendingPrompt{Options: best.options, Cursor: -1}
+	p := &PendingPrompt{Options: best.options, Cursor: -1, MoreAbove: best.base - 1, MoreBelow: best.more}
 	q := -1
 	for k := len(above) - 1; k >= 0; k-- {
 		if above[k] != "" && !allIn(above[k], "─━═╭╮╰╯") {

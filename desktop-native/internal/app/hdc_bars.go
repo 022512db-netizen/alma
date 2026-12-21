@@ -397,6 +397,10 @@ func (ps *hdcPaneSt) readPrompt(screen string) *herdr.PendingPrompt {
 	calls := ps.calls()
 	plain := herdr.PromptStripAnsi(screen)
 	if p := herdr.AlignPrompt(herdr.ParsePrompt(plain), calls); p != nil {
+		ps.scrollMu.Lock()
+		defer ps.scrollMu.Unlock()
+		p = herdr.MergeScrolled(ps.scrolled, p)
+		ps.scrolled = p
 		return p
 	}
 	// No question on screen that makes sense: the transcript's, if it
@@ -962,15 +966,24 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 				}
 			}
 			// A long list (/model's) scrolls in at most half the pane
-			// instead of running off it (Discord: 菜汤Andy).
+			// instead of running off it (Discord: 菜汤Andy), and no taller
+			// than eight and a half rows, the next one peeking out to say
+			// it scrolls (Discord: tuantuantrader).
 			maxH := float32(360)
 			if ps.chatH > 0 {
 				maxH = max(156, ps.chatH*.5)
 			}
+			maxH = min(maxH, 34*8.5)
 			ui.Column(c.Key("opts")).FillWidth().Children(func() {
 				ui.Scroll(c.Key("opts-scroll")).FillWidth().MaxHeight(maxH).Children(func() {
+					if prompt.MoreAbove > 0 {
+						a.hdcPromptMore(c.Key("more-above"), p, ps, prompt, -prompt.MoreAbove)
+					}
 					for i := range prompt.Options {
 						a.hdcPromptOption(c.Key("o-"+prompt.Options[i].Number), p, ps, prompt, i, onChat)
+					}
+					if prompt.MoreBelow > 0 {
+						a.hdcPromptMore(c.Key("more-below"), p, ps, prompt, prompt.MoreBelow)
 					}
 				})
 				if (prompt.Submit != nil && prompt.Cursor >= 0) || prompt.SubmitsByEnter() {
@@ -1024,7 +1037,7 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 	row.Background(bg).Transition(colorFade(hoverDuration))
 	row.Children(func() {
 		if !prompt.Bare {
-			ui.Text(c, o.Number).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.6)).Width(11.375).Shrink(0)
+			ui.Text(c, o.Number).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.6)).Width(hdcPromptNumW(prompt)).Shrink(0)
 		}
 		if o.Checked != nil {
 			if pr.effectiveChecked(o) {
@@ -1068,6 +1081,58 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 	if row.Clicked() && !editing {
 		a.hdcPromptChoose(ps, index, prompt, onChat)
 	}
+}
+
+// hdcPromptNumW is the width of the choices' numbers, as wide as the
+// longest: a list of more than nine (Claude Code's /model) has two digits.
+func hdcPromptNumW(prompt *herdr.PendingPrompt) float32 {
+	if n := len(prompt.Options); n > 0 && len(prompt.Options[n-1].Number) > 1 {
+		return 11.375 + 6.5*float32(len(prompt.Options[n-1].Number)-1)
+	}
+	return 11.375
+}
+
+// hdcPromptMore is the row for the choices the terminal scrolled out of
+// sight ("… +5 models" under Claude Code's /model): it moves the agent's
+// cursor to the farthest of them, the terminal scrolls, and the next read
+// brings them into the list (herdr.MergeScrolled). by: rows past the end
+// of the list, negative above its top.
+func (a *App) hdcPromptMore(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, by int) {
+	row := ui.ButtonBase(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(9.75).Radius(6.5).Padding(4.875, 9.75)
+	label := i18n.T("herdr.prompt.more", "{{count}} more", "count", itoa(max(by, -by)))
+	row.Label(label)
+	bg := ui.Transparent
+	if row.Hovered() || row.Focused() {
+		bg = p.Foreground.Alpha(.03)
+	}
+	row.Background(bg).Transition(colorFade(hoverDuration))
+	row.Children(func() {
+		ui.Text(c, "⋯").FontSize(12).TextColor(p.MutedForeground.Alpha(.6)).Width(hdcPromptNumW(prompt)).Shrink(0)
+		ui.Text(c.Key("l"), label).FontSize(13.5).TextColor(p.MutedForeground).Grow(1).MinWidth(0).TextAlign(ui.Start)
+	})
+	if !row.Clicked() || prompt.Cursor < 0 {
+		return
+	}
+	target := len(prompt.Options) - 1 + by
+	if by < 0 {
+		target = by
+	}
+	gen, sel := ps.prompt.gen, ps.sel
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		now := a.hdcPromptConfirm(ctx, ps, gen, prompt)
+		if now == nil {
+			return
+		}
+		steps, ok := now.StepsTo(target + prompt.MoreAbove - now.MoreAbove)
+		if !ok || steps == 0 {
+			return
+		}
+		_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, herdr.MoveKeys(steps)...)
+		hdcSleep(ctx, 300*time.Millisecond)
+		a.hdcPromptReread(ctx, ps, gen)
+	}()
 }
 
 // hdcCmdFold is how many rows of a command the card shows before "Show all".

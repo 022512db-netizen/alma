@@ -91,7 +91,11 @@ type hdcPaneSt struct {
 	// set by the chat view while a question is up; the prompt banner's
 	// reads, off the UI thread, put the question in their words.
 	pendingCalls atomic.Pointer[[]herdr.ToolCall]
-	pendingKey   string
+	// scrolled is the list readPrompt last read, with the rows of it the
+	// terminal scrolled out of sight (herdr.MergeScrolled).
+	scrollMu   sync.Mutex
+	scrolled   *herdr.PendingPrompt
+	pendingKey string
 	// subCalls: the running subagents' waiting calls, fetched while the
 	// question on screen is in no call's words (hdcPendingCalls).
 	subCalls  []herdr.ToolCall

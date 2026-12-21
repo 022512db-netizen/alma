@@ -7292,6 +7292,7 @@
             "typeSomething": "入力する",
             "changed": "コンピュータ側で質問が変わりました。何も送信していません。",
             "notReached": "コンピュータが応答しません。何も送信していません。",
+            "more": "ほか {{count}} 件",
             "command": "コマンド",
             "showAll": "すべて表示（{{count}} 行）",
             "showLess": "折りたたむ",
