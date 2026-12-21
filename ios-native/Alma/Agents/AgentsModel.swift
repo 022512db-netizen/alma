@@ -2085,6 +2085,30 @@ final class AgentsModel {
         }
     }
 
+    /// Forgets every chat of `chats` at once (Discord: 许浩然: a long archive
+    /// was one row at a time). One DELETE each, as forget's, so a Mac on an
+    /// older Alma takes it too. They leave the list at once; a failure
+    /// reads the list back, so the ones still archived show again.
+    func forgetAll(_ chats: [HerdrArchivedChat]) async throws {
+        guard !chats.isEmpty else { return }
+        archiveSeq += 1
+        for chat in chats { dropArchived(chat.id) }
+        var failed: Error?
+        for chat in chats {
+            let id = chat.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? chat.id
+            do {
+                let r = try await backend.delete("/api/herdr/archive/\(id)")
+                if !r.isOK { failed = AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+            } catch {
+                failed = error
+            }
+        }
+        if let failed {
+            await loadArchive()
+            throw failed
+        }
+    }
+
     private func dropArchived(_ id: String) {
         guard archive?.chats.contains(where: { $0.id == id }) == true else { return }
         archive?.chats.removeAll { $0.id == id }

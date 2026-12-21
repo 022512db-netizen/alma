@@ -67,6 +67,7 @@ struct ArchivedChatsView: View {
     @Environment(\.herdrComputer) private var computer
     @State private var reopening: String?
     @State private var failure: (title: String, message: String)?
+    @State private var confirmForgetAll = false
 
     var body: some View {
         let agents = app.agents(on: computer)
@@ -74,6 +75,7 @@ struct ArchivedChatsView: View {
         let snapshot = agents?.snapshot ?? .empty
         let space = workspaceID.flatMap { snapshot.workspace($0) }
         let groups = archive.map { Self.groups($0.chats, in: space, snapshot: snapshot) } ?? []
+        let listed = groups.flatMap(\.chats)
         List {
             if archive == nil {
                 Section { ProgressView().frame(maxWidth: .infinity) }
@@ -113,6 +115,25 @@ struct ArchivedChatsView: View {
         .animation(Motion.snappy, value: archive)
         .navigationTitle(space?.title ?? String(localized: "Archived"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // Every chat the page lists at once, after asking (Discord: 许浩然).
+            if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Forget All", systemImage: "trash") { confirmForgetAll = true }
+                        .disabled(reopening != nil)
+                }
+            }
+        }
+        .confirmationDialog(
+            Text("Forget \(listed.count) archived chats?"),
+            isPresented: $confirmForgetAll,
+            titleVisibility: .visible
+        ) {
+            Button("Forget All", role: .destructive) { forgetAll(listed) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their sessions stay on the computer.")
+        }
         .task { await agents?.loadArchive() }
         .refreshable { await agents?.loadArchive() }
         .onAppear { agents?.archiveShown += 1 }
@@ -168,6 +189,17 @@ struct ArchivedChatsView: View {
                 reopening = nil
                 Haptics.notify(.error)
                 failure = (String(localized: "Couldn't open the chat again"), error.localizedDescription)
+            }
+        }
+    }
+
+    private func forgetAll(_ chats: [HerdrArchivedChat]) {
+        guard let agents = app.agents(on: computer) else { return }
+        Haptics.selection()
+        Task {
+            do { try await agents.forgetAll(chats) } catch {
+                Haptics.notify(.error)
+                failure = (String(localized: "Couldn't forget the chats"), error.localizedDescription)
             }
         }
     }
