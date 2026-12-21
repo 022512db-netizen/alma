@@ -24,8 +24,9 @@ import (
 // choice in Settings (hdsMode), so the two are never off together; a
 // settings file that has them so anyway keeps Alma.
 
-// hdsHerdrOn is the setting, on unless it is false; a remote chat's is
-// this computer's, as its toggle is.
+// hdsHerdrOn is this computer's setting, on unless it is false; a remote
+// chat's is this computer's too. Its notifications and Dock badge follow
+// it; the sidebar's tabs and the routes they gate follow hdsShownUse.
 func (a *App) hdsHerdrOn() bool {
 	return a.rcRoot().settingAt("general.herdrEnabled") != false
 }
@@ -34,6 +35,41 @@ func (a *App) hdsHerdrOn() bool {
 // off as well.
 func (a *App) hdsAlmaOn() bool {
 	return a.rcRoot().settingAt("general.almaEnabled") != false || !a.hdsHerdrOn()
+}
+
+// hdsUseOf is the Use two settings' values make: each on unless it is
+// false, and Alma on when Herdr is off as well.
+func hdsUseOf(alma, herdrV any) [2]bool {
+	herdrOn := herdrV != false
+	return [2]bool{alma != false || !herdrOn, herdrOn}
+}
+
+// hdsShownUse is the Use of the computer the window shows. With both
+// sides on one computer (rcSyncHostOn) and that computer another one, it
+// is that computer's own Use, read with its chat settings
+// (rcLoadChatSettings): this computer set to Alma only had taken the
+// Herdr tab away from the other computer's window too, though that
+// computer still used both (Discord: -。-). This computer's otherwise,
+// and until the other's is read.
+func (a *App) hdsShownUse() (almaOn, herdrOn bool) {
+	r := a.rcRoot()
+	if sel := r.rc.sel; sel != "" && sel != herdr.LocalHostID && r.rcSyncHostOn() {
+		if k := r.rc.kids[sel]; k != nil && k.rc.hostUse != nil {
+			return k.rc.hostUse[0], k.rc.hostUse[1]
+		}
+	}
+	return a.hdsAlmaOn(), a.hdsHerdrOn()
+}
+
+// hdsShownAlmaOn and hdsShownHerdrOn are hdsShownUse's halves.
+func (a *App) hdsShownAlmaOn() bool {
+	on, _ := a.hdsShownUse()
+	return on
+}
+
+func (a *App) hdsShownHerdrOn() bool {
+	_, on := a.hdsShownUse()
+	return on
 }
 
 // hdsOnScreen: route is Remote Desktop's side, which stays.

@@ -47,7 +47,7 @@ func (a *App) pushNav(id string) {
 // routeAlive reports whether a history entry can still be entered.
 // With Use set to Herdr only, Alma's routes are not (hds_off.go).
 func (a *App) routeAlive(id string) bool {
-	if hdsAlmaRoute(id) && !a.hdsAlmaOn() {
+	if hdsAlmaRoute(id) && !a.hdsShownAlmaOn() {
 		return false
 	}
 	return id == "" || strings.HasPrefix(id, "/") || a.threadByID(id) != nil

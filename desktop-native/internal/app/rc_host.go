@@ -92,6 +92,12 @@ type rcState struct {
 	// pill showed this computer's); hostSelKnown once read.
 	hostSelActions []any
 	hostSelKnown   bool
+
+	// On a remote chat: the host's own Settings → General → Use (its
+	// general.almaEnabled and general.herdrEnabled), which the sidebar's
+	// tabs follow while the window shows that computer (hdsShownUse);
+	// nil until read.
+	hostUse *[2]bool
 }
 
 // rcHostUIKeys are the settings.ui keys a remote chat's sidebar keeps on
@@ -495,11 +501,14 @@ func (a *App) rcLoadChatSettings(c *api.Client) {
 		SelectionActions   []any  `json:"selectionActions"`
 	}
 	var fav []string
-	var hostUI map[string]any
+	var hostUI, hostGeneral map[string]any
 	_ = json.Unmarshal(s["chat"], &chat)
 	_ = json.Unmarshal(s["favoriteModels"], &fav)
 	_ = json.Unmarshal(s["ui"], &hostUI)
+	_ = json.Unmarshal(s["general"], &hostGeneral)
 	a.update(func() {
+		use := hdsUseOf(hostGeneral["almaEnabled"], hostGeneral["herdrEnabled"])
+		a.rc.hostUse = &use
 		a.defaultModel = chat.DefaultModel
 		a.favoriteModel = fav
 		a.rcTakeHostIncognito(chat.IncognitoByDefault)

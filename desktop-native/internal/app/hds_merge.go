@@ -43,7 +43,7 @@ func (a *App) hdsMergeOn() bool {
 	if v == nil {
 		v = hdsMergeDefault
 	}
-	return truthy(v) && r.hdsHerdrOn() && r.hdsAlmaOn()
+	return truthy(v) && r.hdsShownHerdrOn() && r.hdsShownAlmaOn()
 }
 
 // hdsMergeHeld: an agent opened from Alma's sidebar keeps that sidebar
@@ -75,7 +75,7 @@ func (a *App) hdsAutoSwitchOn() bool {
 // cross-side conversation with general.autoSwitchSidebar turned off.
 func (a *App) hdsSideHold() int {
 	r := a.rcRoot()
-	if r.hds.sideHold == hdsHoldNone || r.hdsAutoSwitchOn() || !r.hdsHerdrOn() || !r.hdsAlmaOn() {
+	if r.hds.sideHold == hdsHoldNone || r.hdsAutoSwitchOn() || !r.hdsShownHerdrOn() || !r.hdsShownAlmaOn() {
 		return hdsHoldNone
 	}
 	route := r.cvRoute()
@@ -100,7 +100,7 @@ func (a *App) hdsSideHold() int {
 // opposite side.
 func (a *App) hdsHoldCurrentSideForCrossOpen(targetIsHerdr bool) {
 	r := a.rcRoot()
-	if r.hdsAutoSwitchOn() || !r.hdsHerdrOn() || !r.hdsAlmaOn() {
+	if r.hdsAutoSwitchOn() || !r.hdsShownHerdrOn() || !r.hdsShownAlmaOn() {
 		return
 	}
 	if r.hdsSidebarOn() {

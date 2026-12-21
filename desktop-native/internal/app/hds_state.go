@@ -625,7 +625,7 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 	if r.hds.reg == nil {
 		return
 	}
-	if !a.hdsHerdrOn() { // hds_off.go: no Herdr side to go to
+	if !a.hdsShownHerdrOn() { // hds_off.go: no Herdr side to go to
 		if agents && !hdsOnScreen(route) && route != bdRoute && route != lgRoute { // boards and legion stay (hdsOn)
 			a.navigate(a.hdsSidePath(false))
 		}
@@ -637,7 +637,7 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 	if v, ok := a.palBinding("switchSidebar"); !cmdShiftA && ok && v == "Cmd+Shift+A" && ui.Cmd != ui.Ctrl {
 		cmdShiftA = c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyA)
 	}
-	if !a.hdsAlmaOn() { // hds_off.go: Herdr only
+	if !a.hdsShownAlmaOn() { // hds_off.go: Herdr only
 		switch {
 		case hdsAlmaRoute(route):
 			// In place of the Alma page, not after it: Back does not
@@ -704,5 +704,5 @@ func (a *App) hdsSetProject(host, id string) {
 // tovelo, "关掉 herdr 后看板完全打不开").
 func (a *App) hdsOn() bool {
 	r := a.cvRoute()
-	return herdr.IsAgentsPath(r) && ((r != bdRoute && r != lgRoute) || a.hdsHerdrOn())
+	return herdr.IsAgentsPath(r) && ((r != bdRoute && r != lgRoute) || a.hdsShownHerdrOn())
 }

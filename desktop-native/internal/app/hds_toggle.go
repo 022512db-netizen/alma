@@ -149,7 +149,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			segs = segs[:2]
 		}
 		// hds_off.go: Use Alma only drops Herdr's tab, Herdr only Alma's.
-		almaOn, herdrOn := a.hdsAlmaOn(), a.hdsHerdrOn()
+		almaOn, herdrOn := a.hdsShownUse()
 		kept := segs[:0]
 		for _, d := range segs {
 			if (d.side == hdsSideAlma && !almaOn) || (d.side == hdsSideHerdr && !herdrOn) {
