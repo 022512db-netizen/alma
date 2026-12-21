@@ -41,12 +41,23 @@ type Bitmap struct {
 	// uploaded. All of this runs on the main thread, as drawing does.
 	decode   func() (*scene.Image, error)
 	released bool
-	// fit is the bitmap at the size in pixels it last showed whole at,
-	// when that is small (fitted, alma patch); fitFresh tells that it is
-	// of the current picture.
-	fit      *scene.Image
-	fitFresh bool
+	// fits are the bitmap at the sizes in pixels it last showed whole at,
+	// when those are small (fitted, alma patch), the latest first: one
+	// picture shown at a few sizes at once (an avatar in a list and in its
+	// header) keeps one for each, not making one again each time it paints
+	// at the other size.
+	fits []bitmapFit
 }
+
+// bitmapFit is a fitted copy; fresh tells that it is of the current
+// picture.
+type bitmapFit struct {
+	img   *scene.Image
+	fresh bool
+}
+
+// fitKeep is how many sizes a bitmap keeps fitted copies of.
+const fitKeep = 4
 
 // Pixelated draws the bitmap's pixels as squares of their colors where it
 // shows larger than its size, as pixel art draws, instead of blending
@@ -126,7 +137,9 @@ func (b *Bitmap) Update(img image.Image) {
 		b.levels = nil
 	}
 	b.fresh = 0
-	b.fitFresh = false
+	for i := range b.fits {
+		b.fits[i].fresh = false
+	}
 }
 
 // Size returns the bitmap's size in pixels, which Image shows as DIPs.
@@ -257,15 +270,29 @@ const fitMax = 160
 // filter, as a browser draws a picture smaller (alma patch): a level
 // alone, sampled down again by up to two, blurs a small icon's lines into
 // a fuzzy rim and steps its curves. Made from the smallest level at least
-// twice as large, so that it costs little, and kept for the next frame.
+// twice as large, so that it costs little, and kept for the next frame
+// (for each of the last fitKeep sizes).
 // Nil where a level does: a canvas's bitmap, one not shown smaller, or a
 // large one.
 func (b *Bitmap) fitted(pw, ph int) *scene.Image {
 	if b.img.Scene != nil || pw <= 0 || ph <= 0 || pw > fitMax || ph > fitMax || pw >= b.img.W || ph >= b.img.H {
 		return nil
 	}
-	if f := b.fit; f != nil && b.fitFresh && f.W == pw && f.H == ph {
-		return f
+	at := -1
+	for i, f := range b.fits {
+		if f.img.W == pw && f.img.H == ph {
+			at = i
+			break
+		}
+	}
+	if at > 0 {
+		// The latest first.
+		f := b.fits[at]
+		copy(b.fits[1:at+1], b.fits[:at])
+		b.fits[0], at = f, 0
+	}
+	if at == 0 && b.fits[0].fresh {
+		return b.fits[0].img
 	}
 	src := b.img
 	if shrink := min(float32(b.img.W)/float32(pw), float32(b.img.H)/float32(ph)); shrink >= 4 {
@@ -284,14 +311,19 @@ func (b *Bitmap) fitted(pw, ph int) *scene.Image {
 		a := to.Pix[i+3]
 		to.Pix[i], to.Pix[i+1], to.Pix[i+2] = min(to.Pix[i], a), min(to.Pix[i+1], a), min(to.Pix[i+2], a)
 	}
-	if f := b.fit; f != nil && f.W == pw && f.H == ph {
+	if at == 0 {
+		f := b.fits[0].img
 		f.Pix = to.Pix
 		f.Changed() // the same texture, its pixels again
 	} else {
-		b.fit = scene.NewImageRGBA(pw, ph, to.Pix)
+		if len(b.fits) < fitKeep {
+			b.fits = append(b.fits, bitmapFit{})
+		}
+		copy(b.fits[1:], b.fits)
+		b.fits[0].img = scene.NewImageRGBA(pw, ph, to.Pix)
 	}
-	b.fitFresh = true
-	return b.fit
+	b.fits[0].fresh = true
+	return b.fits[0].img
 }
 
 // halve returns img half as large, each pixel the average of the 2×2 it

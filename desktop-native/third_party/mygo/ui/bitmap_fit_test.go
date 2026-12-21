@@ -8,7 +8,8 @@ import (
 
 // TestBitmapFitted: a bitmap shown small is drawn from a copy exactly
 // the size it shows, of premultiplied colors, kept while that size and
-// picture stay, and redone in place when the picture changes (alma patch).
+// picture stay (alongside a few other sizes it shows at), and redone in
+// place when the picture changes (alma patch).
 func TestBitmapFitted(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(0, 0, 512, 512))
 	for i := 0; i < 512; i++ {
@@ -37,11 +38,29 @@ func TestBitmapFitted(t *testing.T) {
 		t.Fatal("the same size made the copy again")
 	}
 	b.Update(src)
-	if g := b.fitted(36, 36); g != f || !b.fitFresh {
+	if g := b.fitted(36, 36); g != f || !b.fits[0].fresh {
 		t.Fatal("an Update did not redo the copy in place")
 	}
-	if g := b.fitted(20, 20); g == nil || g.W != 20 {
+	g := b.fitted(20, 20)
+	if g == nil || g.W != 20 {
 		t.Fatalf("fitted(20, 20) = %+v", g)
+	}
+	// Shown at both sizes in turn, each copy is kept.
+	if b.fitted(36, 36) != f || b.fitted(20, 20) != g {
+		t.Fatal("showing it at another size made a copy again")
+	}
+	// Past fitKeep sizes, the one shown longest ago goes.
+	for i := range fitKeep {
+		b.fitted(30+i, 30+i)
+	}
+	if len(b.fits) != fitKeep || b.fitted(20, 20) == g {
+		t.Fatalf("kept %d copies, the oldest among them", len(b.fits))
+	}
+	// An Update redoes a kept copy in place.
+	h := b.fitted(31, 31)
+	b.Update(src)
+	if b.fits[0].fresh || b.fitted(31, 31) != h || !b.fits[0].fresh {
+		t.Fatal("an Update did not redo a kept copy in place")
 	}
 	if b.fitted(512, 512) != nil || b.fitted(fitMax+1, fitMax+1) != nil {
 		t.Fatal("a bitmap not shown smaller, or shown large, got a copy")
