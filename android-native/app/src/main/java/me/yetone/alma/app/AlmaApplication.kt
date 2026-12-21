@@ -14,6 +14,7 @@ class AlmaApplication : Application() {
         me.yetone.alma.support.CrashLog.install(this)
         Platform.init(this)
         AppIconManager.refresh(this)
+        Thread({ AppIconImages.prewarm(resources) }, "app-icon-prewarm").apply { priority = Thread.MIN_PRIORITY }.start()
         me.yetone.alma.support.CrashLog.carryIntoLog()
         PushCenter.setup(this)
         Log.app.info("launch · ${Log.deviceLine}")

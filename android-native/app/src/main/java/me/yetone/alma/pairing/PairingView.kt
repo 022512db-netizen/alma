@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -49,7 +48,7 @@ fun PairingView(app: AppModel, onDone: (() -> Unit)? = null) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
             Image(
-                painterResource(me.yetone.alma.app.AppIconManager.displayDrawableRes(LocalDark.current)),
+                me.yetone.alma.app.appIconPainter(me.yetone.alma.app.AppIconManager.displayDrawableRes(LocalDark.current), 88.dp),
                 contentDescription = null,
                 modifier = Modifier.size(88.dp).clip(RoundedCornerShape(22.dp)),
             )

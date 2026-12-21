@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -52,7 +51,7 @@ private val AppIconRowRuleInset = SettingsGrid.cardPadX + AppIconPreviewSize + S
 internal fun AppIconThumbnail(choice: AppIconChoice, size: Dp) {
     val shape = RoundedCornerShape(size * 0.225f)
     Image(
-        painter = painterResource(choice.pickerDrawableRes),
+        painter = me.yetone.alma.app.appIconPainter(choice.pickerDrawableRes, size),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier

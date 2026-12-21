@@ -192,7 +192,7 @@ fun SideSwitch(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         when (s) {
                             SidebarSide.Alma -> androidx.compose.foundation.Image(
-                                androidx.compose.ui.res.painterResource(me.yetone.alma.app.AppIconManager.displayDrawableRes(dark)),
+                                me.yetone.alma.app.appIconPainter(me.yetone.alma.app.AppIconManager.displayDrawableRes(dark), 16.dp),
                                 null, Modifier.size(16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.6.dp)),
                             )
                             SidebarSide.Herdr -> androidx.compose.material3.Icon(

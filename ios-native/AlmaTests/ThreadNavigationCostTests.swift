@@ -139,4 +139,44 @@ extension ThreadNavigationCostTests {
         print("NAVSAMPLE end")
         window.isHidden = true
     }
+    /// Profiling only: Settings opened over a 2000-chat list and closed
+    /// again, for `sample` attached meanwhile.
+    func testSampleSettingsOpens() throws {
+        guard ProcessInfo.processInfo.environment["NAVCOST_SAMPLE"] == "1" else { throw XCTSkip("profiling only") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        UserDefaults.standard.set(false, forKey: "home.personal")
+        UserDefaults.standard.set("recents", forKey: "threads.layout")
+        let app = AppModel()
+        app.devSeedThreads((0..<2000).map { thread($0, workspaces: 30) }, workspaces: [], labels: [])
+        let window = UIWindow(windowScene: scene)
+        let root = ThreadsView()
+            .sheet(isPresented: Binding(get: { app.settingsOpen }, set: { app.settingsOpen = $0 })) { SettingsView() }
+            .environment(app)
+        window.rootViewController = UIHostingController(rootView: root)
+        window.makeKeyAndVisible()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        for _ in 0..<2 {
+            app.settingsOpen = true; RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+            app.settingsOpen = false; RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        }
+        print("NAVSAMPLE start")
+        FileManager.default.createFile(atPath: "/tmp/navsample-start", contents: Data())
+        var open: [Double] = [], close: [Double] = []
+        for _ in 0..<24 {
+            var t = CACurrentMediaTime()
+            app.settingsOpen = true
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001)); window.layoutIfNeeded()
+            open.append(CACurrentMediaTime() - t)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+            t = CACurrentMediaTime()
+            app.settingsOpen = false
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001)); window.layoutIfNeeded()
+            close.append(CACurrentMediaTime() - t)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        }
+        open.sort(); close.sort()
+        print(String(format: "NAVSAMPLE settings open median %.1fms close median %.1fms", open[12] * 1000, close[12] * 1000))
+        print("NAVSAMPLE end")
+        window.isHidden = true
+    }
 }
