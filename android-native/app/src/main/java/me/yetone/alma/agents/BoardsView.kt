@@ -73,6 +73,7 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.chat.ImageLightboxView
 import me.yetone.alma.chat.Lightbox
+import me.yetone.alma.chat.effortLabel
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.ErrorText
@@ -1038,6 +1039,7 @@ private fun CardSheet(
     var cwd by remember(card.id) { mutableStateOf(card.cwd ?: "") }
     var agent by remember(card.id) { mutableStateOf(card.agent) }
     var model by remember(card.id) { mutableStateOf(card.model ?: "") }
+    var effort by remember(card.id) { mutableStateOf(card.reasoningEffort ?: "") }
     var advanced by remember(card.id) { mutableStateOf(false) }
     var note by remember(card.id) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -1052,6 +1054,9 @@ private fun CardSheet(
         if (cwd.trim() != (card.cwd ?: "")) put("cwd", cwd.trim().ifEmpty { null })
         if (agent != card.agent) put("agent", agent?.raw)
         if (model.trim() != (card.model ?: "")) put("model", model.trim().ifEmpty { null })
+        val ag = BoardModelRules.effectiveAgent(agent, board?.agent)
+        val lv = keptEffort(effort, store?.models?.get(ag), BoardModelRules.normalize(model) ?: BoardModelRules.inheritedModel(agent, board))
+        if (lv != (card.reasoningEffort ?: "")) put("reasoningEffort", lv.ifEmpty { null })
     }
 
     fun close() {
@@ -1215,7 +1220,7 @@ private fun CardSheet(
                     val was = BoardModelRules.effectiveAgent(agent, board?.agent)
                     val now = BoardModelRules.effectiveAgent(next, board?.agent)
                     agent = next
-                    if (was != now) model = ""
+                    if (was != now) { model = ""; effort = "" }
                 })
                 ModelRow(
                     agent = BoardModelRules.effectiveAgent(agent, board?.agent),
@@ -1224,7 +1229,14 @@ private fun CardSheet(
                     inheritedModel = BoardModelRules.inheritedModel(agent, board),
                     store = store,
                     api = api,
-                    last = true,
+                    last = store?.models?.get(BoardModelRules.effectiveAgent(agent, board?.agent))
+                        ?.canPickEffort(BoardModelRules.normalize(model) ?: BoardModelRules.inheritedModel(agent, board)) != true,
+                )
+                EffortRow(
+                    catalog = store?.models?.get(BoardModelRules.effectiveAgent(agent, board?.agent)),
+                    model = BoardModelRules.normalize(model) ?: BoardModelRules.inheritedModel(agent, board),
+                    effort = effort,
+                    onEffort = { effort = it },
                 )
             }
             IosSection {
@@ -1369,6 +1381,7 @@ private fun AddCardSheet(
     var cwd by remember { mutableStateOf("") }
     var agent by remember { mutableStateOf<AgentKind?>(null) }
     var model by remember { mutableStateOf("") }
+    var effort by remember { mutableStateOf("") }
     var advanced by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1389,6 +1402,9 @@ private fun AddCardSheet(
                         cwd.trim().takeIf { it.isNotEmpty() }?.let { put("cwd", it) }
                         agent?.let { put("agent", it.raw) }
                         BoardModelRules.normalize(model)?.let { put("model", it) }
+                        val ag = BoardModelRules.effectiveAgent(agent, board.agent)
+                        keptEffort(effort, store?.models?.get(ag), BoardModelRules.normalize(model) ?: BoardModelRules.inheritedModel(agent, board))
+                            .takeIf { it.isNotEmpty() }?.let { put("reasoningEffort", it) }
                     },
                 )
                 Haptics.notify(Haptics.Notify.Success)
@@ -1424,7 +1440,7 @@ private fun AddCardSheet(
                     val was = BoardModelRules.effectiveAgent(agent, board.agent)
                     val now = BoardModelRules.effectiveAgent(next, board.agent)
                     agent = next
-                    if (was != now) model = ""
+                    if (was != now) { model = ""; effort = "" }
                 })
                 ModelRow(
                     agent = BoardModelRules.effectiveAgent(agent, board.agent),
@@ -1433,7 +1449,14 @@ private fun AddCardSheet(
                     inheritedModel = BoardModelRules.inheritedModel(agent, board),
                     store = store,
                     api = api,
-                    last = true,
+                    last = store?.models?.get(BoardModelRules.effectiveAgent(agent, board.agent))
+                        ?.canPickEffort(BoardModelRules.normalize(model) ?: BoardModelRules.inheritedModel(agent, board)) != true,
+                )
+                EffortRow(
+                    catalog = store?.models?.get(BoardModelRules.effectiveAgent(agent, board.agent)),
+                    model = BoardModelRules.normalize(model) ?: BoardModelRules.inheritedModel(agent, board),
+                    effort = effort,
+                    onEffort = { effort = it },
                 )
             }
             error?.let { e -> IosSection { IosRow(separator = false) { Raw(e, IosFont.body, Theme.Text.destructive, Modifier.weight(1f)) } } }
@@ -1820,6 +1843,41 @@ private fun AgentPicker(agent: AgentKind?, onChange: (AgentKind?) -> Unit, last:
             picker, { picker = false },
             listOf(MenuItem("Default", checked = agent == null) { onChange(null) }) +
                 BoardAgents.map { k -> MenuItem(k.title, checked = agent == k, icon = { AgentMenuMark(k) }) { onChange(k) } },
+            offset = DpOffset((-12).dp, 48.dp),
+            alignment = Alignment.TopEnd,
+        )
+    }
+}
+
+/** [effort] while the agent and [model] take it; "" once [catalog] says
+ *  they don't (it stays while the catalog is unknown). */
+internal fun keptEffort(effort: String, catalog: AgentLaunchCatalog?, model: String?): String =
+    if (effort.isEmpty() || catalog == null || catalog.canPickEffort(model) && effort in catalog.efforts(model)) effort else ""
+
+/** The thinking level a card's agent starts on: Default is the agent's or
+ *  model's own. Offers the levels the effective model takes and hides while
+ *  it takes none (desktop: bdEffortField; Discord: Taichi94). Always the
+ *  section's last row. */
+@Composable
+private fun EffortRow(catalog: AgentLaunchCatalog?, model: String?, effort: String, onEffort: (String) -> Unit) {
+    LaunchedEffect(catalog, model) {
+        val kept = keptEffort(effort, catalog, model)
+        if (kept != effort) onEffort(kept)
+    }
+    if (catalog == null || !catalog.canPickEffort(model)) return
+    val levels = catalog.efforts(model).let { if (effort.isNotEmpty() && effort !in it) it + effort else it }
+    var picker by remember { mutableStateOf(false) }
+    Box {
+        IosRow(onClick = { picker = true }, separator = false) {
+            T("Thinking effort", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+            Raw(if (effort.isEmpty()) L10n.tr("Default") else effortLabel(effort), IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+            Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
+        }
+        IosMenu(
+            picker, { picker = false },
+            listOf(MenuItem("Default", checked = effort.isEmpty()) { onEffort("") }) +
+                levels.map { lv -> MenuItem(effortLabel(lv), checked = effort == lv) { onEffort(lv) } },
             offset = DpOffset((-12).dp, 48.dp),
             alignment = Alignment.TopEnd,
         )

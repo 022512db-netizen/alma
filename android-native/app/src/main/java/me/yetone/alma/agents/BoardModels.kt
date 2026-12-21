@@ -315,6 +315,8 @@ data class BoardCard(
     /** Put on the board from an agent chat that was already running (Sync
      *  from Agents), not started by it. */
     val tracked: Boolean = false,
+    /** The thinking level its agent starts on; null = the agent's or model's own. */
+    val reasoningEffort: String? = null,
 ) {
     /** The pane to open, unless it was closed. */
     val openPane: String? get() = chat?.takeIf { it.status != BoardChatStatus.Gone }?.paneId
@@ -336,6 +338,7 @@ data class BoardCard(
                 j["attachments"]?.array?.mapNotNull { BoardAttachment.from(it) } ?: emptyList(),
                 CardIssue.from(j["issue"]), CardItem.from(j["item"]),
                 j["tracked"]?.bool ?: false,
+                j["reasoningEffort"]?.string?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
     }

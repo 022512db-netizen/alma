@@ -322,6 +322,7 @@
 "Microphone is off" = "麦克风已关闭";
 "Model" = "模型";
 "Model ID" = "模型 ID";
+"Thinking effort" = "思考强度";
 "Model and effort" = "模型和思考强度";
 "Model costs of background runs. Empty for no limit." = "后台运行的模型费用。留空表示不限。";
 "Models available" = "可用模型";
