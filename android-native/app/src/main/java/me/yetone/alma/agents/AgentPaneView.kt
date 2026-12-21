@@ -135,6 +135,9 @@ import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.math.abs
 
+/** A pane's part of herdr's state that its page shows. */
+private data class PaneHere(val pane: HerdrPane, val name: String, val workspace: String?)
+
 @Composable
 fun AgentPaneView(paneID: String) {
     val app = LocalApp.current ?: return
@@ -213,6 +216,8 @@ fun AgentPaneView(paneID: String) {
     /** The pane as last seen. While the link is down, or herdr on the Mac
      *  restarts, the page keeps showing it instead of going blank. */
     var lastPane by remember { mutableStateOf<HerdrPane?>(null) }
+    /** Its name and workspace as last seen, with [lastPane]. */
+    var lastHere by remember { mutableStateOf<PaneHere?>(null) }
     val feed = remember(paneID) { AgentScreenFeed() }
 
     val agents = app.agents(computer)
@@ -223,8 +228,19 @@ fun AgentPaneView(paneID: String) {
     // Why Lead mode couldn't switch: shown here, as the chat (and its
     // alert) may not be on screen when the terminal is.
     var leadError by remember(paneID) { mutableStateOf<String?>(null) }
-    val live = agents?.snapshot?.pane(paneID)
-    LaunchedEffect(live) { if (live != null) lastPane = live }
+    // This page's pane, its name and its workspace, picked out of herdr's
+    // state. herdr's state changes about once a second while agents work
+    // (another pane's turn title, its last activity…); read whole here, each
+    // change recomposed this page and its chat (postmortem/381). Derived,
+    // the page hears only of changes to its own part.
+    val here by remember(agents, paneID) {
+        derivedStateOf {
+            agents?.snapshot?.let { s -> s.pane(paneID)?.let { PaneHere(it, s.name(it), s.workspace(it.workspaceID)?.title) } }
+        }
+    }
+    val live = here?.pane
+    LaunchedEffect(here) { here?.let { lastPane = it.pane; lastHere = it } }
+    fun shown(pane: HerdrPane): PaneHere? = here?.takeIf { it.pane.id == pane.id } ?: lastHere?.takeIf { it.pane.id == pane.id }
     // A chat a card started: its title menu opens the board.
     LaunchedEffect(app.connectionGeneration, app.boards.revision, paneID) {
         // Boards live on the computer on screen.
@@ -360,7 +376,7 @@ fun AgentPaneView(paneID: String) {
                         val titleMax = if (!headFolded) 200.dp
                             else (screenW - 2 * (8 + 44 + 8) - (if (current == AgentPaneMode.Screen) 2 * 44 else 0)).coerceAtLeast(200).dp
                         TitleCapsule(
-                            agents.snapshot.name(pane), titleMax,
+                            shown(pane)?.name ?: pane.displayName, titleMax,
                             if (titleItems.isNotEmpty()) Modifier.pressable { titleMenu = true } else Modifier,
                             // Restarting is here too, for an agent that is
                             // idle but stuck (an MCP server gone, a stale config).
@@ -370,7 +386,7 @@ fun AgentPaneView(paneID: String) {
                                 TitleToken("Reconnecting…") { Spinner(SpinnerSize.mini, Sys.secondaryLabel) }
                             } else {
                                 if (pane.agent != null) TitleToken(pane.agentStatus.label, firm = true) { AgentStatusDot(pane.agentStatus) }
-                                agents.snapshot.workspace(pane.workspaceID)?.title?.let { TitleToken(it, "folder.fill") }
+                                shown(pane)?.workspace?.let { TitleToken(it, "folder.fill") }
                                 AgentGlyph(pane.agent, size = 10.dp)
                                 pane.effectivePermissionMode?.let { PermissionMark(it) }
                             }
@@ -473,7 +489,7 @@ fun AgentPaneView(paneID: String) {
                                         add(MenuItem.Divider)
                                     }
                                     // The whole title, which the bar may have cut short.
-                                    add(MenuItem.Header(agents.snapshot.name(pane)))
+                                    add(MenuItem.Header(shown(pane)?.name ?: pane.displayName))
                                     if (current == AgentPaneMode.Screen) {
                                         add(MenuItem("Select Text", "character.cursor.ibeam") {
                                             Haptics.selection()

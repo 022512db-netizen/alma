@@ -59,6 +59,14 @@ struct AgentPaneView: View {
     /// The pane as last seen. While the link is down, or herdr on the Mac
     /// restarts, the page keeps showing it instead of going blank.
     @State private var lastPane: HerdrPane?
+    /// Its name and workspace as last seen, with `lastPane`.
+    @State private var lastHere: PaneHere?
+    /// This page's pane, its name and its workspace, picked out of herdr's
+    /// state. herdr's state changes about once a second while agents work
+    /// (another pane's turn title, its last activity…); read whole in the
+    /// body, each change redid this page and its chat (postmortem/381).
+    /// The selector tells the page only when its own part changes.
+    @State private var here = ObservedSelector<String, PaneHere?>()
     /// Hand off…: the chat goes on with another agent (docs/lead.md).
     @State private var handOffShown = false
     /// The threads this chat leads, and its Lead mode (the chat polls it).
@@ -80,13 +88,42 @@ struct AgentPaneView: View {
         agents.connected && agents.live && agents.herdrOnline ? nil : lastPane
     }
 
+    struct PaneHere: Equatable {
+        var pane: HerdrPane
+        var name: String
+        var workspace: String?
+    }
+
+    private var paneHere: PaneHere? {
+        let app = app, computer = computer, paneID = paneID
+        return here("\(computer ?? "")|\(paneID)") {
+            guard let s = app.agents(on: computer)?.snapshot, let pane = s.pane(paneID) else { return nil }
+            return PaneHere(pane: pane, name: s.name(of: pane), workspace: s.workspace(pane.workspaceID)?.title)
+        }
+    }
+
+    /// What to call the pane, as `HerdrSnapshot.name(of:)` does.
+    private func name(of pane: HerdrPane) -> String {
+        if let h = paneHere, h.pane.id == pane.id { return h.name }
+        if let h = lastHere, h.pane.id == pane.id { return h.name }
+        return pane.displayName
+    }
+
+    /// The title of the pane's workspace.
+    private func workspaceTitle(of pane: HerdrPane) -> String? {
+        if let h = paneHere, h.pane.id == pane.id { return h.workspace }
+        if let h = lastHere, h.pane.id == pane.id { return h.workspace }
+        return nil
+    }
+
     /// The agents of the computer the pane is on.
     private var agentsHere: AgentsModel? { app.agents(on: computer) }
     /// The pane as the merged list and notifications know it.
     private var listedID: String { HerdrScope.scoped(paneID, computer) }
 
     var body: some View {
-        content
+        BodyStats.agentPane &+= 1
+        return content
             .leadHandOff(context: LeadContext.herdr(pane: paneID, scope: computer), isPresented: $handOffShown)
             // The agent the tab was opened for didn't start (not installed
             // on that machine…): say so rather than leave a bare shell.
@@ -104,8 +141,8 @@ struct AgentPaneView: View {
                 leadMode.wrappedValue = true
             }
             #endif
-            .onChange(of: agentsHere?.snapshot.pane(paneID), initial: true) { _, p in
-                if let p { lastPane = p }
+            .onChange(of: paneHere, initial: true) { _, h in
+                if let h { lastPane = h.pane; lastHere = h }
                 // Open on screen, a finished agent has been read.
                 agentsHere?.markRead(paneID)
             }
@@ -119,7 +156,7 @@ struct AgentPaneView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let agents = agentsHere, let pane = agents.snapshot.pane(paneID) ?? held(agents) {
+        if let agents = agentsHere, let pane = paneHere?.pane ?? held(agents) {
             // herdr forgets the session for a moment while a restart has the agent
             // quit; stay on the chat through it.
             let current = mode ?? (pane.opensInChat || agents.restarts[pane.id]?.running == true ? .chat : .screen)
@@ -142,7 +179,7 @@ struct AgentPaneView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
                 if $0 > 0 { pageWidth = $0 }
             }
-            .navigationTitle(agents.snapshot.name(of: pane))
+            .navigationTitle(name(of: pane))
             .navigationBarTitleDisplayMode(.inline)
             .modifier(PRMergeDialog(agents: agents, merging: $merging))
             .toolbar {
@@ -368,7 +405,7 @@ extension AgentPaneView {
                 }
             }
             // The whole title, which the bar may have cut short.
-            Section(agents.snapshot.name(of: pane)) {
+            Section(name(of: pane)) {
                 if current == .screen {
                     Button("Select Text", systemImage: "character.cursor.ibeam") { screenSelect += 1 }
                 }
@@ -555,7 +592,7 @@ extension AgentPaneView {
             // bar holds at 36pt, which cut the 44pt glass flat around
             // every open and close. This button is as tall as the capsule.
             CapsuleMenuButton(label: title(agents, pane, menu: true, room: room).environment(app),
-                              name: agents.snapshot.name(of: pane),
+                              name: name(of: pane),
                               menu: titleMenu(agents, pane, card: card))
                 .accessibilityIdentifier("agentTitleMenu")
         } else {
@@ -639,7 +676,7 @@ extension AgentPaneView {
         // the gap between them. With the bar along the side (iPhone Duo)
         // the top strip holds the title alone, and an iPad's bar has room
         // to spare: there a long name shows whole rather than cut short.
-        TitleCapsule(title: agents.snapshot.name(of: pane), chevron: menu,
+        TitleCapsule(title: name(of: pane), chevron: menu,
                      maxWidth: room ?? (rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 280 : 360) : 200)) {
             if !agents.connected {
                 TitleToken(text: String(localized: "Reconnecting…")) { ProgressView().controlSize(.mini) }
@@ -650,7 +687,7 @@ extension AgentPaneView {
                         .animation(Motion.snappy, value: pane.agentStatus)
                         .layoutPriority(1)
                 }
-                if let ws = agents.snapshot.workspace(pane.workspaceID)?.title {
+                if let ws = workspaceTitle(of: pane) {
                     TitleToken(ws, systemImage: "folder.fill")
                 }
                 AgentGlyph(agent: pane.agent)
