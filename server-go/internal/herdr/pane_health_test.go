@@ -626,6 +626,31 @@ func TestPaneHealthCodexScreenShowsNewSession(t *testing.T) {
 	if CodexScreenShowsNewSession(withTurn) {
 		t.Fatalf("expected CodexScreenShowsNewSession=false when conversation turns exist")
 	}
+	// The tail of an answer whose first row scrolled away, in a session
+	// short enough to read 100% left, is no new session (Discord: lingran).
+	answerTail := strings.Join([]string{
+		"  and the parser now keeps the old rows.",
+		"  If this happens again, start a new session with the same folder.",
+		"",
+		"› ",
+		"",
+		"  gpt-5.5 · 100% left · C:\\Users\\me\\work",
+	}, "\n")
+	if CodexScreenShowsNewSession(answerTail) {
+		t.Fatalf("expected CodexScreenShowsNewSession=false for an answer's tail")
+	}
+	boxed := strings.Join([]string{
+		"╭──────────────────────────────╮",
+		"│ >_ OpenAI Codex (v0.172.0)   │",
+		"╰──────────────────────────────╯",
+		"",
+		"› ",
+		"",
+		"  gpt-5.5 · 100% left · ~/w",
+	}, "\n")
+	if !CodexScreenShowsNewSession(boxed) {
+		t.Fatalf("expected CodexScreenShowsNewSession=true for the boxed banner")
+	}
 }
 
 func TestTranscriptUsageLimitCodexCreditsAndCompletedTurns(t *testing.T) {

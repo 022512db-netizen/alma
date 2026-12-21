@@ -63,7 +63,7 @@ const STRICT_SHELL_END = /[%$#>❯➜λ»→]$/u;
 const STRICT_SHELL_HEAD = /^[➜❯λ]\s/u;
 const AGENT_FOOTER_NOTICE =
     /(?:\?\s*for shortcuts|shift\+tab\s+to\s+cycle|\besc(?:ape)?\s+to\s+cancel\b|\benter\s+to\s+(?:confirm|select|submit)\b|\bpress enter to confirm\b)/i;
-const CODEX_BANNER = /(?:openai codex\b|\b(?:started new|new) session\b)/i;
+const CODEX_BANNER = /^[\s│|╭╰>_]*(?:openai codex\b|(?:started )?new session\b)/i;
 const CODEX_FULL_CONTEXT = /\b100%\s+(?:context\s+)?left\b/i;
 const CODEX_TURN_ROW = /^(?:[•●⏺]\s|›\s+\S|Worked for\b)/;
 const CODEX_DISCONNECTED = /disconnected from this task\b[^\n]*/i;
@@ -557,14 +557,21 @@ export function codexScreenShowsNewSession(screen: string): boolean {
         }
     }
     if (composerIdx < 0) return false;
+    // The banner is a row of its own: "new session" inside an answer whose
+    // first row has scrolled away is not one. With no banner, only an empty
+    // screen above the composer is a fresh one, not the tail of an answer a
+    // short session still reads "100% left" under (Discord: lingran).
     let hasBanner = false;
+    let other = false;
     for (let i = 0; i < composerIdx; i++) {
         const trimmed = rows[i].trim();
         if (!trimmed) continue;
         if (CODEX_TURN_ROW.test(trimmed)) return false;
         if (CODEX_BANNER.test(trimmed)) hasBanner = true;
+        else other = true;
     }
     if (hasBanner) return true;
+    if (other) return false;
     for (let i = composerIdx + 1; i < rows.length; i++) {
         if (CODEX_FULL_CONTEXT.test(rows[i])) return true;
     }

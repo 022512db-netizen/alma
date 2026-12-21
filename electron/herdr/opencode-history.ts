@@ -627,8 +627,18 @@ export function opencodeSessionsFor(cwd: string, since = 0, db = opencodeDb()): 
  * started (seen within `settle` of it) has no fence: its session may be
  * one it resumed and has not written to since.
  */
+/**
+ * How long a pane may show no agent at all and keep its fence: herdr misses
+ * a running agent for a look now and then (a sleeping or redrawn pane, a
+ * Windows console's process list), and a fence moved to that moment hid the
+ * chat the agent was in until it wrote again (Discord: lingran). Another
+ * agent, or none for longer, starts afresh.
+ */
+const TAB_STARTS_LAPSE = 20_000;
+
 export class OpencodeTabStarts {
     private readonly seen = new Map<string, number>();
+    private readonly gone = new Map<string, number>();
     constructor(
         private readonly born = Date.now(),
         private readonly settle = 15_000,
@@ -640,8 +650,21 @@ export class OpencodeTabStarts {
     /** The fence for a pane, in ms; 0 when it isn't this agent's (its next one starts afresh). */
     since(paneId: string, agent: string | null | undefined, now = Date.now()): number {
         if (agent !== this.kind) {
+            if (!agent && this.seen.has(paneId)) {
+                if (!this.gone.has(paneId)) {
+                    if (this.gone.size >= 256) this.gone.clear();
+                    this.gone.set(paneId, now);
+                }
+                return 0;
+            }
             this.seen.delete(paneId);
+            this.gone.delete(paneId);
             return 0;
+        }
+        const goneAt = this.gone.get(paneId);
+        if (goneAt !== undefined) {
+            this.gone.delete(paneId);
+            if (now - goneAt > TAB_STARTS_LAPSE) this.seen.delete(paneId);
         }
         let t = this.seen.get(paneId);
         if (t === undefined) {

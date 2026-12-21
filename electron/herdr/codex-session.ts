@@ -58,6 +58,9 @@ export interface CodexProcess {
     daemon?: boolean;
 }
 
+/** How long after a pane was noted leaving its thread a write to that thread's rollout still counts as the leaving's own. */
+const CODEX_LEFT_WRITTEN_MS = 5_000;
+
 export interface Rollout {
     id: string;
     cwd: string;
@@ -253,9 +256,54 @@ export class CodexSessionFinder {
     ): { paneId: string; sessionId: string }[] {
         const t = this.now();
         const fixed = this.unhook(panes, hooked, t);
+        const back = this.stillWritten(fixed.panes, t);
+        const restored: { paneId: string; sessionId: string }[] = [];
+        if (back.size) {
+            fixed.panes = fixed.panes.map(p => {
+                const id = back.get(p.pane_id);
+                if (!id) return p;
+                restored.push({ paneId: p.pane_id, sessionId: id });
+                return { ...p, agent_session: { agent: 'codex', value: id } };
+            });
+        }
         const found = this.match(fixed.panes, mayRename, t, held);
         for (const f of found) if (hooked(f.paneId)) this.named.set(f.paneId, f.sessionId);
-        return [...fixed.out, ...found];
+        return [...fixed.out, ...restored, ...found];
+    }
+
+    /**
+     * The thread a pane was noted leaving (noteLeft), given back when that
+     * thread's rollout is written well after: its Codex never left it. The
+     * screen read as a fresh /new was an answer scrolled past its turn's
+     * first row, or a Windows console cleared on a resize, and the pane's
+     * chat was gone for good (Discord: lingran).
+     */
+    private stillWritten(panes: Pane[], t: number): Map<string, string> {
+        const out = new Map<string, string>();
+        const shown = new Set<string>();
+        const cands: { pane: string; session: string; at: number }[] = [];
+        for (const p of panes) {
+            const v = p.agent_session?.value;
+            if (v) {
+                shown.add(v);
+                continue;
+            }
+            if (p.agent !== 'codex') continue;
+            const l = this.left.get(p.pane_id);
+            if (l?.sessionId) cands.push({ pane: p.pane_id, session: l.sessionId, at: l.at });
+        }
+        if (!cands.length) return out;
+        const since = Math.min(...cands.map(c => c.at)) + CODEX_LEFT_WRITTEN_MS;
+        const written = new Map<string, number>();
+        for (const r of this.written(since, t)) written.set(r.id, Math.max(written.get(r.id) ?? 0, r.written ?? 0));
+        for (const c of cands) {
+            if (shown.has(c.session) || (written.get(c.session) ?? 0) < c.at + CODEX_LEFT_WRITTEN_MS) continue;
+            if (this.left.get(c.pane)?.sessionId === c.session) this.left.delete(c.pane);
+            this.staleRollouts.get(c.pane)?.delete(c.session);
+            out.set(c.pane, c.session);
+            shown.add(c.session);
+        }
+        return out;
     }
 
     private match(panes: Pane[], mayRename: (paneId: string) => boolean, t: number, held: ReadonlySet<string>): { paneId: string; sessionId: string }[] {

@@ -988,9 +988,17 @@ func OpencodeSessionsFor(cwd string, since float64, db string) []OpencodeSession
 type OpencodeTabStarts struct {
 	mu                  sync.Mutex
 	seen                jsMapCache[float64]
+	gone                map[string]float64
 	born, settle, slack float64
 	kind                string
 }
+
+// tabStartsLapse is how long a pane may show no agent at all and keep its
+// fence: herdr misses a running agent for a look now and then (a sleeping
+// or redrawn pane, a Windows console's process list), and a fence moved
+// to that moment hid the chat the agent was in until it wrote again
+// (Discord: lingran). Another agent, or none for longer, starts afresh.
+const tabStartsLapse = 20_000
 
 // NewOpencodeTabStarts is `new OpencodeTabStarts(born, settle, slack,
 // kind)`; the TypeScript's defaults are now, 15000, 2000 and "opencode".
@@ -1004,8 +1012,27 @@ func (s *OpencodeTabStarts) Since(paneID, agent string, now float64) float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if agent != s.kind {
+		if _, had := s.seen.get(paneID); had && agent == "" {
+			if s.gone == nil {
+				s.gone = map[string]float64{}
+			}
+			if _, was := s.gone[paneID]; !was {
+				if len(s.gone) >= 256 {
+					clear(s.gone)
+				}
+				s.gone[paneID] = now
+			}
+			return 0
+		}
 		s.seen.del(paneID)
+		delete(s.gone, paneID)
 		return 0
+	}
+	if at, was := s.gone[paneID]; was {
+		delete(s.gone, paneID)
+		if now-at > tabStartsLapse {
+			s.seen.del(paneID)
+		}
 	}
 	t, ok := s.seen.get(paneID)
 	if !ok {

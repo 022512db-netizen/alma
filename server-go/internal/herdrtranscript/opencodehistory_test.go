@@ -195,3 +195,27 @@ func TestOpencodeV2SessionPartAndTitleMatching(t *testing.T) {
 		t.Fatal("plain OpenCode title should not match")
 	}
 }
+
+// A pane whose agent herdr misses for a look keeps its fence; none for
+// longer, or another agent, starts afresh (Discord: lingran).
+func TestOpencodeTabStartsKeepFenceOverALapse(t *testing.T) {
+	s := NewOpencodeTabStarts(0, 10, 2_000, "grok")
+	if got := s.Since("g", "grok", 100_000); got != 98_000 {
+		t.Fatalf("first look %v", got)
+	}
+	if got := s.Since("g", "", 200_000); got != 0 {
+		t.Fatalf("no agent %v", got)
+	}
+	if got := s.Since("g", "grok", 210_000); got != 98_000 {
+		t.Fatalf("after a short lapse %v, want the first fence", got)
+	}
+	s.Since("g", "", 300_000)
+	s.Since("g", "", 330_000)
+	if got := s.Since("g", "grok", 330_000); got != 328_000 {
+		t.Fatalf("after a long lapse %v, want a new fence", got)
+	}
+	s.Since("g", "opencode", 340_000)
+	if got := s.Since("g", "grok", 341_000); got != 339_000 {
+		t.Fatalf("after another agent %v, want a new fence", got)
+	}
+}

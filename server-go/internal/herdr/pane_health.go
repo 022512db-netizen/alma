@@ -137,7 +137,7 @@ var (
 	reStrictShellEnd    = regexp.MustCompile(`[%$#>❯➜λ»→]$`)
 	reStrictShellHead   = regexp.MustCompile(`^[➜❯λ]\s`)
 	reAgentFooterNotice = regexp.MustCompile(`(?i)(?:\?\s*for shortcuts|shift\+tab\s+to\s+cycle|\besc(?:ape)?\s+to\s+cancel\b|\benter\s+to\s+(?:confirm|select|submit)\b|\bpress enter to confirm\b)`)
-	reCodexBanner       = regexp.MustCompile(`(?i)(?:openai codex\b|\b(?:started new|new) session\b)`)
+	reCodexBanner       = regexp.MustCompile(`(?i)^[\s│|╭╰>_]*(?:openai codex\b|(?:started )?new session\b)`)
 	reCodexFullContext  = regexp.MustCompile(`(?i)\b100%\s+(?:context\s+)?left\b`)
 	reCodexTurnRow      = regexp.MustCompile(`^(?:[•●⏺]\s|›\s+\S|Worked for\b)`)
 
@@ -773,7 +773,11 @@ func CodexScreenShowsNewSession(screen string) bool {
 	if composerIdx < 0 {
 		return false
 	}
-	hasBanner := false
+	// The banner is a row of its own: "new session" inside an answer whose
+	// first row has scrolled away is not one. With no banner, only an empty
+	// screen above the composer is a fresh one, not the tail of an answer a
+	// short session still reads "100% left" under (Discord: lingran).
+	hasBanner, other := false, false
 	for i := 0; i < composerIdx; i++ {
 		trimmed := strings.TrimSpace(rows[i])
 		if trimmed == "" {
@@ -784,10 +788,15 @@ func CodexScreenShowsNewSession(screen string) bool {
 		}
 		if reCodexBanner.MatchString(trimmed) {
 			hasBanner = true
+		} else {
+			other = true
 		}
 	}
 	if hasBanner {
 		return true
+	}
+	if other {
+		return false
 	}
 	for i := composerIdx + 1; i < len(rows); i++ {
 		if reCodexFullContext.MatchString(rows[i]) {

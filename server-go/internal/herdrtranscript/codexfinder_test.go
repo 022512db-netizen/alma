@@ -395,6 +395,9 @@ func TestCodexSessionFinderResumeBannerIsNotNew(t *testing.T) {
 	if err := os.WriteFile(p, []byte(meta), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chtimes(p, ts, ts); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name    string
 		started float64
@@ -421,5 +424,52 @@ func TestCodexSessionFinderResumeBannerIsNotNew(t *testing.T) {
 				t.Fatalf("LeftSession = %v", f.LeftSession("t1", "th-1"))
 			}
 		})
+	}
+}
+
+// A pane noted leaving a thread its Codex goes on writing gets it back: the
+// screen taken for /new was not one (Discord: lingran).
+func TestCodexSessionFinderLeftThreadStillWrittenComesBack(t *testing.T) {
+	home := t.TempDir()
+	now := float64(time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC).UnixMilli())
+	ts := time.UnixMilli(int64(now - 60_000)).UTC()
+	dir := filepath.Join(home, ".codex", "sessions", ts.Format("2006"), ts.Format("01"), ts.Format("02"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "rollout-"+ts.Format("2006-01-02T15-04-05")+"-old-1.jsonl")
+	meta := `{"timestamp":"` + ts.Format(time.RFC3339Nano) + `","type":"session_meta","payload":{"id":"old-1","cwd":"/w","timestamp":"` + ts.Format(time.RFC3339Nano) + `","originator":"codex-tui"}}` + "\n"
+	if err := os.WriteFile(p, []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	touch := func(at float64) {
+		m := time.UnixMilli(int64(at))
+		if err := os.Chtimes(p, m, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	touch(now - 1_000)
+	f := NewCodexSessionFinder(CodexSessionFinderDeps{
+		Home:      home,
+		Now:       func() float64 { return now },
+		Processes: func() ([]CodexProcess, error) { return []CodexProcess{{PaneID: "t1", Started: now - 120_000}}, nil },
+		Threads:   func() ([]CodexThread, error) { return nil, nil },
+		Zone:      time.UTC,
+	})
+	pane := []CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}
+	f.NoteLeft("t1", "old-1", now)
+	now += 2_000
+	touch(now - 500) // the leaving's own last write
+	if got := f.Find(pane, nil, nil, nil); len(got) != 0 {
+		t.Fatalf("re-attached on the leaving's own write: %+v", got)
+	}
+	now += 40_000
+	touch(now)
+	got := f.Find(pane, nil, nil, nil)
+	if len(got) != 1 || got[0].PaneID != "t1" || got[0].SessionID != "old-1" {
+		t.Fatalf("Find = %+v, want old-1 back", got)
+	}
+	if f.LeftSession("t1", "old-1") {
+		t.Fatal("still noted as left")
 	}
 }

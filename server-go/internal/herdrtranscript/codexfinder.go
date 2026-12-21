@@ -341,6 +341,16 @@ func (f *CodexSessionFinder) Find(panes []CodexPane, mayRename, hooked func(pane
 	}
 	t := f.d.Now()
 	fixed, out := f.unhook(panes, hooked, t)
+	back := f.stillWritten(fixed, t)
+	if len(back) > 0 {
+		fixed = append([]CodexPane(nil), fixed...)
+		for i, p := range fixed {
+			if id, ok := back[p.PaneID]; ok {
+				fixed[i].Session = &CodexPaneSession{Agent: "codex", Value: id}
+				out = append(out, Named{PaneID: p.PaneID, SessionID: id})
+			}
+		}
+	}
 	found := f.match(fixed, mayRename, t, held)
 	for _, n := range found {
 		if hooked(n.PaneID) {
@@ -377,6 +387,69 @@ func (f *CodexSessionFinder) NoteLeft(paneID, sessionID string, at float64) {
 	}
 	f.leftClearedID = append(f.leftClearedID, paneID)
 	f.leftMu.Unlock()
+}
+
+// codexLeftWrittenMs is how long after a pane was noted leaving its thread
+// a write to that thread's rollout still counts as the leaving's own.
+const codexLeftWrittenMs = 5_000
+
+// stillWritten gives back the thread a pane was noted leaving (NoteLeft)
+// when that thread's rollout is written well after: its Codex never left
+// it. The screen read as a fresh /new was an answer scrolled past its
+// turn's first row, or a Windows console cleared on a resize, and the
+// pane's chat was gone for good (Discord: lingran).
+func (f *CodexSessionFinder) stillWritten(panes []CodexPane, t float64) map[string]string {
+	type leftPane struct {
+		pane, session string
+		at            float64
+	}
+	var cands []leftPane
+	shown := map[string]bool{}
+	f.leftMu.Lock()
+	for _, p := range panes {
+		if v := p.session(); v != "" {
+			shown[v] = true
+			continue
+		}
+		if p.Agent != "codex" {
+			continue
+		}
+		if l, ok := f.left[p.PaneID]; ok && l.sessionID != "" {
+			cands = append(cands, leftPane{p.PaneID, l.sessionID, l.at})
+		}
+	}
+	f.leftMu.Unlock()
+	if len(cands) == 0 {
+		return nil
+	}
+	since := cands[0].at
+	for _, c := range cands[1:] {
+		since = math.Min(since, c.at)
+	}
+	written := map[string]float64{}
+	for _, r := range f.written(since+codexLeftWrittenMs, t) {
+		written[r.ID] = math.Max(written[r.ID], r.Written)
+	}
+	var out map[string]string
+	for _, c := range cands {
+		if shown[c.session] || written[c.session] < c.at+codexLeftWrittenMs {
+			continue
+		}
+		f.leftMu.Lock()
+		if l, ok := f.left[c.pane]; ok && l.sessionID == c.session {
+			delete(f.left, c.pane)
+		}
+		if st := f.staleRollouts[c.pane]; st != nil {
+			delete(st, c.session)
+		}
+		f.leftMu.Unlock()
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[c.pane] = c.session
+		shown[c.session] = true
+	}
+	return out
 }
 
 func (f *CodexSessionFinder) isStaleRollout(paneID, sessionID string) bool {
