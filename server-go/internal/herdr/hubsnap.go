@@ -124,11 +124,16 @@ func stripVersion(arg string) string {
 
 func strsOf(v any) []string {
 	list, _ := v.([]any)
-	out := make([]string, 0, len(list))
+	return strsInto(make([]string, 0, len(list)), v)
+}
+
+// strsInto is strsOf appended to dst.
+func strsInto(dst []string, v any) []string {
+	list, _ := v.([]any)
 	for _, x := range list {
-		out = append(out, jsonx.ToString(x))
+		dst = append(dst, jsonx.ToString(x))
 	}
-	return out
+	return dst
 }
 
 func objOf(v any) *jsonx.Object {
@@ -160,9 +165,12 @@ func CoreAgentOf(t *jsonx.Object) string {
 			return n
 		}
 	}
-	argv := strsOf(val(objOf(t.Val("foreground")), "argv"))
+	// On the stack for the usual few words: this runs for every terminal,
+	// several times a read.
+	var argvBuf [16]string
+	argv := strsInto(argvBuf[:0], val(objOf(t.Val("foreground")), "argv"))
 	if len(argv) == 0 {
-		argv = strsOf(t.Val("argv"))
+		argv = strsInto(argvBuf[:0], t.Val("argv"))
 	}
 	n := len(argv)
 	if n > 6 {

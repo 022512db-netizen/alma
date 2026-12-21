@@ -259,9 +259,10 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil && schedSend == nil && permMode == "" {
 		return nil
 	}
-	out := jsonx.NewObject()
-	if overlay != nil {
-		out = overlay.Clone()
+	// The overlay is this call's own: pane was merged from a copy of it.
+	out := overlay
+	if out == nil {
+		out = jsonx.NewObject()
 	}
 	if machineID != "" {
 		out.Set("machine_id", machineID)

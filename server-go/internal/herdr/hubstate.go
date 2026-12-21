@@ -38,6 +38,9 @@ type HubState struct {
 	agents  map[string]paneAgent
 	exited  map[string]*jsonx.Object
 	status  map[string]string
+	// agentsSpare and idsSpare are Decorate's maps to fill next.
+	agentsSpare map[string]paneAgent
+	idsSpare    map[string]bool
 	titles  map[string]string
 	online  bool
 	reason  *string
@@ -61,13 +64,39 @@ func orEmpty(v any) any {
 	return v
 }
 
-// jsonOf is JSON.stringify(o[k]), has false for undefined.
-func jsonOf(o *jsonx.Object, k string) (string, bool) {
-	v, ok := o.Get(k)
-	if !ok {
-		return "", false
+// sameJSONAt is JSON.stringify(a[k]) === JSON.stringify(b[k]), undefined
+// only equal to undefined. One value, or two equal strings, are the same
+// without marshalling; others are written into bufs, kept by the caller
+// for the next pane (a string of each, per pane per read, was the most of
+// a still read's roll-up).
+func sameJSONAt(a, b *jsonx.Object, k string, bufs *[2]bytes.Buffer) bool {
+	av, aok := a.Get(k)
+	bv, bok := b.Get(k)
+	if aok != bok {
+		return false
 	}
-	return jsonx.MarshalString(v), true
+	if !aok {
+		return true
+	}
+	switch x := av.(type) {
+	case *jsonx.Object:
+		if y, ok := bv.(*jsonx.Object); ok && x == y {
+			return true
+		}
+	case string:
+		if y, ok := bv.(string); ok && x == y {
+			return true
+		}
+	case nil:
+		if bv == nil {
+			return true
+		}
+	}
+	bufs[0].Reset()
+	bufs[1].Reset()
+	jsonx.MarshalTo(&bufs[0], av)
+	jsonx.MarshalTo(&bufs[1], bv)
+	return bytes.Equal(bufs[0].Bytes(), bufs[1].Bytes())
 }
 
 // RollUp is hub.ts rollUp: the snapshot with the decorated panes, and the
@@ -81,6 +110,7 @@ func RollUp(raw *jsonx.Object, panes []any) *jsonx.Object {
 		}
 	}
 	var changed []*jsonx.Object
+	var bufs [2]bytes.Buffer
 	for _, v := range panes {
 		p := objOf(v)
 		if p == nil {
@@ -90,9 +120,7 @@ func RollUp(raw *jsonx.Object, panes []any) *jsonx.Object {
 		if was == nil || was == p {
 			continue
 		}
-		ws, wok := jsonOf(was, "agent_session")
-		ps, pok := jsonOf(p, "agent_session")
-		if !sameJS(was.Val("agent_status"), p.Val("agent_status")) || ws != ps || wok != pok {
+		if !sameJS(was.Val("agent_status"), p.Val("agent_status")) || !sameJSONAt(was, p, "agent_session", &bufs) {
 			changed = append(changed, p)
 		}
 	}
@@ -239,8 +267,14 @@ func (h *HubState) Decorate(raw *jsonx.Object, now float64) *jsonx.Object {
 	if h.exited == nil {
 		h.exited = map[string]*jsonx.Object{}
 	}
-	agents := map[string]paneAgent{}
-	ids := map[string]bool{}
+	// The last read but one's maps, emptied: two of 485 entries were made
+	// for every read.
+	agents, ids := h.agentsSpare, h.idsSpare
+	if agents == nil {
+		agents, ids = map[string]paneAgent{}, map[string]bool{}
+	}
+	clear(agents)
+	clear(ids)
 	panes := make([]any, len(rawPanes))
 	for i, v := range rawPanes {
 		p := objOf(v)
@@ -280,6 +314,7 @@ func (h *HubState) Decorate(raw *jsonx.Object, now float64) *jsonx.Object {
 			delete(h.exited, id)
 		}
 	}
+	h.agentsSpare, h.idsSpare = h.agents, ids
 	h.agents = agents
 	out := RollUp(raw, panes)
 	ws, ok := out.Val("workspaces").([]any)
@@ -317,8 +352,8 @@ func (h *HubState) Apply(raw *jsonx.Object, now float64) (snap *jsonx.Object, ch
 	} else {
 		// The same bytes: the last encoding serves this snapshot too, and
 		// the new one's buffer the next read.
-		h.scratch = e.b
-		e = &snapEnc{snap: snap, b: h.enc.b, vals: h.enc.vals, lists: h.enc.lists}
+		h.scratch = e.msg
+		e = &snapEnc{snap: snap, b: h.enc.b, vals: h.enc.vals, lists: h.enc.lists, msg: h.enc.msg, sum: h.enc.sum}
 	}
 	h.enc = e
 	keepSnapEnc(e)

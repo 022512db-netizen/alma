@@ -28,10 +28,19 @@ type snapEnc struct {
 	// lists are the delta lists whose entries all have distinct ids.
 	lists map[string]*encList
 
-	once   sync.Once
-	msg    []byte // {"type":"snapshot","snapshot":…}
-	msgSum [sha256.Size]byte
+	// msg is {"type":"snapshot","snapshot":…}, written around b in one
+	// buffer, so the message is not a second copy of the snapshot. A
+	// snapshot encoded like the last one shares its msg and sum.
+	msg []byte
+	sum *msgSum
 }
+
+type msgSum struct {
+	once sync.Once
+	v    [sha256.Size]byte
+}
+
+const snapMsgHead = `{"type":"snapshot","snapshot":`
 
 type span struct{ from, to int32 }
 
@@ -45,28 +54,24 @@ func (e *snapEnc) at(s span) []byte { return e.b[s.from:s.to] }
 // message is Marshal(snapshotMessage(e.snap)) and its sha256, shared by
 // every whole-snapshot client; nobody writes into it.
 func (e *snapEnc) message() ([]byte, [sha256.Size]byte) {
-	e.once.Do(func() {
-		const head = `{"type":"snapshot","snapshot":`
-		m := make([]byte, 0, len(head)+len(e.b)+1)
-		m = append(m, head...)
-		m = append(m, e.b...)
-		m = append(m, '}')
-		e.msg, e.msgSum = m, sha256.Sum256(m)
-	})
-	return e.msg, e.msgSum
+	e.sum.once.Do(func() { e.sum.v = sha256.Sum256(e.msg) })
+	return e.msg, e.sum.v
 }
 
-// encodeSnapshot writes snap as jsonx.Marshal does, into buf's room,
-// noting where each top-level value and each delta-list entry is. size is
-// a guess at the length (the last snapshot's), so a new buffer is not
-// grown by doubling.
+// encodeSnapshot writes snap as jsonx.Marshal does, inside its message,
+// into buf's room, noting where each top-level value and each delta-list
+// entry is. size is a guess at the snapshot's length (the last one's), so
+// a new buffer is not grown by doubling.
 func encodeSnapshot(snap *jsonx.Object, buf []byte, size int) *snapEnc {
-	if want := size + size/16 + 256; cap(buf) < want {
+	if want := len(snapMsgHead) + size + size/16 + 256; cap(buf) < want {
 		buf = make([]byte, 0, want)
 	}
 	b := bytes.NewBuffer(buf[:0])
+	b.WriteString(snapMsgHead)
+	// at is where b is now in the snapshot's own bytes.
+	at := func() int32 { return int32(b.Len() - len(snapMsgHead)) }
 	keys := snap.Keys()
-	e := &snapEnc{snap: snap, vals: make(map[string]span, len(keys))}
+	e := &snapEnc{snap: snap, vals: make(map[string]span, len(keys)), sum: &msgSum{}}
 	b.WriteByte('{')
 	for i, k := range keys {
 		if i > 0 {
@@ -75,7 +80,7 @@ func encodeSnapshot(snap *jsonx.Object, buf []byte, size int) *snapEnc {
 		jsonx.MarshalTo(b, k)
 		b.WriteByte(':')
 		v := snap.Val(k)
-		from := int32(b.Len())
+		from := at()
 		var l *encList
 		if idKey := deltaListKey(k); idKey != "" {
 			if list, ok := v.([]any); ok {
@@ -86,9 +91,9 @@ func encodeSnapshot(snap *jsonx.Object, buf []byte, size int) *snapEnc {
 						if j > 0 {
 							b.WriteByte(',')
 						}
-						at := int32(b.Len())
+						item0 := at()
 						jsonx.MarshalTo(b, item)
-						l.items[j] = span{at, int32(b.Len())}
+						l.items[j] = span{item0, at()}
 					}
 					b.WriteByte(']')
 				}
@@ -102,10 +107,14 @@ func encodeSnapshot(snap *jsonx.Object, buf []byte, size int) *snapEnc {
 			}
 			e.lists[k] = l
 		}
-		e.vals[k] = span{from, int32(b.Len())}
+		e.vals[k] = span{from, at()}
 	}
 	b.WriteByte('}')
-	e.b = b.Bytes()
+	b.WriteByte('}')
+	e.msg = b.Bytes()
+	// Capped: an append to b must not write over the message's '}'.
+	n := len(e.msg) - 1
+	e.b = e.msg[len(snapMsgHead):n:n]
 	return e
 }
 

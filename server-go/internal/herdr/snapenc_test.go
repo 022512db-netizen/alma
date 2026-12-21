@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -62,6 +63,64 @@ func TestSnapshotMessageJSONOnlyForSnapshotMessages(t *testing.T) {
 	} {
 		if _, _, ok := snapshotMessageJSON(m); ok {
 			t.Errorf("%s: used the kept encoding", jsonx.MarshalString(m))
+		}
+	}
+}
+
+// TestSnapshotMessageOfUnchangedRead: a read whose snapshot encodes as the
+// last one did sends that one's message bytes, which are still Marshal's,
+// and the next changed read does not write into them.
+func TestSnapshotMessageOfUnchangedRead(t *testing.T) {
+	h := &HubState{}
+	raw := func(title string) *jsonx.Object {
+		return obj("panes", []any{obj("pane_id", "p1", "terminal_title", title)}, "tabs", []any{})
+	}
+	s1, changed, _ := h.Apply(raw("a"), 0)
+	if !changed {
+		t.Fatal("first read not changed")
+	}
+	m1, sum1 := snapEncOf(s1).message()
+	keep := string(m1)
+	s2, changed, _ := h.Apply(raw("a"), 0)
+	if changed {
+		t.Fatal("same read changed")
+	}
+	m2, sum2 := snapEncOf(s2).message()
+	if string(m2) != jsonx.MarshalString(snapshotMessage(s2)) || sum2 != sum1 {
+		t.Fatalf("unchanged read message %q", m2)
+	}
+	s3, changed, _ := h.Apply(raw("bb"), 0)
+	if !changed {
+		t.Fatal("changed read not changed")
+	}
+	if m3, _ := snapEncOf(s3).message(); string(m3) != jsonx.MarshalString(snapshotMessage(s3)) {
+		t.Fatalf("changed read message %q", m3)
+	}
+	if string(m1) != keep || string(m2) != keep {
+		t.Fatalf("a sent message was written over: %q %q", m1, m2)
+	}
+}
+
+// TestSameJSONAt: as comparing JSON.stringify of both, undefined apart.
+func TestSameJSONAt(t *testing.T) {
+	shared := obj("agent", "claude", "value", "s1")
+	vals := []any{nil, "s1", "s2", float64(1), shared, obj("agent", "claude", "value", "s1"),
+		obj("value", "s1", "agent", "claude"), []any{"a"}, []any{"a"}, true}
+	var bufs [2]bytes.Buffer
+	for i, a := range append(vals, "absent") {
+		for j, b := range append(vals, "absent") {
+			oa, ob := jsonx.NewObject(), jsonx.NewObject()
+			if i < len(vals) {
+				oa.Set("k", a)
+			}
+			if j < len(vals) {
+				ob.Set("k", b)
+			}
+			want := (i < len(vals)) == (j < len(vals)) &&
+				(i == len(vals) || jsonx.MarshalString(a) == jsonx.MarshalString(b))
+			if got := sameJSONAt(oa, ob, "k", &bufs); got != want {
+				t.Errorf("%v vs %v: %v, want %v", a, b, got, want)
+			}
 		}
 	}
 }
