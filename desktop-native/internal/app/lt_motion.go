@@ -69,7 +69,7 @@ func ltShimmering(c *ui.Context, e ui.Element, since time.Time) {
 	target := float32(0)
 	if !since.IsZero() {
 		if left := ltShimmerDelay - c.Now().Sub(since); left > 0 {
-			c.LoopFrame() // the dim starts on a later frame
+			c.After(left) // the dim starts then: no frames before it
 		} else {
 			target = 1
 		}

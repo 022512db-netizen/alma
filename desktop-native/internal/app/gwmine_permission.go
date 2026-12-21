@@ -356,13 +356,25 @@ func gwmBob(now time.Time) (dy, op float32) {
 	return float32(1 - 3*e), float32(1 - 0.35*e)
 }
 
+type gwmBobKey struct{}
+
 func gwmPermSR(c *ui.Context, pal gwmPermPalette, granted bool, now time.Time) {
 	tile := gwmPermTileShell(c, pal)
 	tile.Children(func() {
 		gwmPermTile(c, pal, granted, func() {
-			dy, op := gwmBob(now)
-			ui.Icon(c, gwmiAArrowUp).Size(13, 13).TextColor(pal.link).Translate(0, dy).Opacity(op)
-			c.LoopFrame() // an endless bob: on the 30 fps grid of the window's loops
+			// An endless bob, read as the arrow paints (no build a frame):
+			// grid asks for the next frame on the 30 fps grid of the
+			// window's loops; the phase is the clock's, as before.
+			ic := ui.Icon(c, gwmiAArrowUp).Size(13, 13).TextColor(pal.link)
+			grid := ic.PaintLoop(gwmBobKey{}, time.Hour, ui.Linear)
+			ic.PaintTranslate(func(p *ui.Painter, _ ui.Rect) (float32, float32) {
+				dy, _ := gwmBob(p.Now())
+				return 0, dy
+			}).PaintAlpha(func(p *ui.Painter) float32 {
+				grid(p)
+				_, op := gwmBob(p.Now())
+				return op
+			})
 		})
 	})
 	if granted {

@@ -502,6 +502,9 @@ func cvSerifShadowText(c *ui.Context, s string, size, lh float32, weight int, fg
 	return box
 }
 
+// cvOnbPulse is animate-pulse's cubic-bezier(.4,0,.6,1).
+var cvOnbPulse = ui.CubicBezier(.4, 0, .6, 1)
+
 // cvOnbAudioCheck is the Audio Check Screen.
 func (a *App) cvOnbAudioCheck(c *ui.Context) {
 	white := func(al float32) ui.Color { return ui.RGBA(255, 255, 255, al) }
@@ -511,13 +514,16 @@ func (a *App) cvOnbAudioCheck(c *ui.Context) {
 			// ring of white/20 over bg-white/5 backdrop-blur-sm.
 			ui.Box(c).Width(104).Height(104).Children(func() {
 				glow := ui.Box(c.Key("cv-onb-glow")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(52).Background(white(0.1)).Blur(32.5).PassThrough()
-				// animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1).
-				t := glow.Loop("pulse", 2*time.Second, ui.Linear)
-				k := t * 2
-				if k > 1 {
-					k = 2 - k
-				}
-				glow.Opacity(1 - 0.5*ui.CubicBezier(.4, 0, .6, 1)(k))
+				// animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1),
+				// as it paints (no build a frame).
+				t := glow.PaintLoop("pulse", 2*time.Second, ui.Linear)
+				glow.PaintAlpha(func(p *ui.Painter) float32 {
+					k := t(p) * 2
+					if k > 1 {
+						k = 2 - k
+					}
+					return 1 - 0.5*cvOnbPulse(k)
+				})
 				ring := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(52).Border(1, white(0.2)).Justify(ui.Center).AlignItems(ui.Center)
 				frost(ring, true, 8, white(0.05)) // backdrop-blur-sm: 8px
 				ring.Children(func() {

@@ -255,8 +255,12 @@ func (a *App) mpUserSheen(c *ui.Context, m *api.Message, b ui.Element) {
 	if el >= mpSheenDur {
 		return
 	}
+	if el < 0 {
+		c.After(-el) // nothing shows before the delay: no frames
+		return
+	}
 	c.AnimationFrame()
-	if el <= 0 {
+	if el == 0 {
 		return
 	}
 	x, op := mpSheen(float32(el) / float32(mpSheenDur))

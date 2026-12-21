@@ -638,17 +638,18 @@ func (a *App) bpPage(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
 		if t.loading {
 			track := ui.Box(c.Key("bp-loadbar")).FillWidth().Height(1.625).Shrink(0).Background(p.Primary.Alpha(0.2)).Clip()
 			track.Children(func() {
-				bar := ui.Box(c.Key("bar")).Height(1.625).Background(p.Primary)
-				tw := track.LayoutBounds().W
-				bar.Width(tw / 3)
-				// translateX -100% -> 200% -> -100%, ease-in-out, 1s.
-				v := bar.Loop("sweep", time.Second, ui.Linear)
-				ph := v * 2
-				if ph > 1 {
-					ph = 2 - ph
-				}
-				e := ph * ph * (3 - 2*ph)
-				bar.Translate((-1+3*e)*tw/3, 0)
+				bar := ui.Box(c.Key("bar")).Height(1.625).Background(p.Primary).WidthPercent(100.0 / 3)
+				// translateX -100% -> 200% -> -100%, ease-in-out, 1s, as it
+				// paints (no build a frame).
+				v := bar.PaintLoop("sweep", time.Second, ui.Linear)
+				bar.PaintTranslate(func(pt *ui.Painter, r ui.Rect) (float32, float32) {
+					ph := v(pt) * 2
+					if ph > 1 {
+						ph = 2 - ph
+					}
+					e := ph * ph * (3 - 2*ph)
+					return (-1 + 3*e) * r.W, 0
+				})
 			})
 		}
 		if t.view != nil {

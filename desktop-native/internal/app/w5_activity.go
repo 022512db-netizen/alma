@@ -41,8 +41,8 @@ type w5ActSeg struct {
 	dismissed bool // the reader ended the hold by hand
 	opened    bool // the reader opened it by hand (Auto-collapse reasoning)
 	wasHeld   bool
-	shown     bool // the rail showed open last frame, held or not
-	pinned    bool // a call in it waits for approval: it can't fold
+	shown     bool      // the rail showed open last frame, held or not
+	pinned    bool      // a call in it waits for approval: it can't fold
 	top       float32   // the segment's top on screen, last frame
 	orbAt     time.Time // when the gap row mounted, zero when it is not
 }
@@ -171,7 +171,11 @@ func (a *App) w5ActOrb(c *ui.Context, p *theme.Palette, m *api.Message, key stri
 	// activity-orb-appear: 0.3s ease-out after 0.8s.
 	appear := float32(1)
 	if el := now.Sub(s.orbAt); el < w5ActOrbDelay+w5ActOrbIn {
-		c.AnimationFrame()
+		if el < w5ActOrbDelay {
+			c.After(w5ActOrbDelay - el) // hidden until then: no frames
+		} else {
+			c.AnimationFrame()
+		}
 		t := max(0, float64(el-w5ActOrbDelay)/float64(w5ActOrbIn))
 		appear = float32(1 - math.Pow(1-t, 2)) // CSS ease-out, near enough
 		if el < w5ActOrbDelay {

@@ -223,19 +223,23 @@ func qwPaDots(c *ui.Context, s, gap float32, col ui.Color) {
 	ui.Row(c).Gap(gap).AlignItems(ui.Center).Height(s * 2).Children(func() {
 		for i := 0; i < 3; i++ {
 			d := ui.Box(c.Key(i)).Size(s, s).Radius(s / 2).Background(col)
-			t := d.Loop("bounce", time.Second, ui.Linear)
-			t += float32(2-i) * 0.15
-			for t >= 1 {
-				t--
-			}
-			// bounce: translateY(-25%) at 0/100%, 0 at 50%.
-			k := float32(0)
-			if t < .5 {
-				k = 1 - t*2
-			} else {
-				k = (t - .5) * 2
-			}
-			d.Translate(0, -s*0.25*k)
+			// Each dot on its own phase, moved as it paints (no build a
+			// frame).
+			l := d.PaintLoop("bounce", time.Second, ui.Linear)
+			d.PaintTranslate(func(p *ui.Painter, _ ui.Rect) (float32, float32) {
+				t := l(p) + float32(2-i)*0.15
+				for t >= 1 {
+					t--
+				}
+				// bounce: translateY(-25%) at 0/100%, 0 at 50%.
+				k := float32(0)
+				if t < .5 {
+					k = 1 - t*2
+				} else {
+					k = (t - .5) * 2
+				}
+				return 0, -s * 0.25 * k
+			})
 		}
 	})
 }

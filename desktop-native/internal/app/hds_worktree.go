@@ -1053,14 +1053,12 @@ func hdsCreatingBar(c *ui.Context, p *theme.Palette, width float32) {
 		track.Margin(11.375, 0, 0, 0).Width(width)
 	} else {
 		track.Margin(10, 0, 0, 0).FillWidth()
-		width = track.LayoutBounds().W
-		if width <= 0 {
-			width = 360
-		}
 	}
 	track.Children(func() {
-		t := track.Loop("sweep", 1200*time.Millisecond, ui.Linear)
-		bw := width / 3
-		ui.Box(c).Absolute().Left(0).Top(0).Width(bw).Height(h).Radius(h/2).Background(p.Foreground.Alpha(0.5)).Translate(-bw+t*(width+bw), 0)
+		// A third of the track, from just before it to just past it,
+		// swept as it paints (no build a frame).
+		t := track.PaintLoop("sweep", 1200*time.Millisecond, ui.Linear)
+		ui.Box(c).Absolute().Left(0).Top(0).WidthPercent(100.0 / 3).Height(h).Radius(h / 2).Background(p.Foreground.Alpha(0.5)).
+			PaintTranslate(func(pt *ui.Painter, r ui.Rect) (float32, float32) { return r.W * (-1 + 4*t(pt)), 0 })
 	})
 }

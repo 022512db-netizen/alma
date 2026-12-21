@@ -560,13 +560,14 @@ func cvUpdProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
 		track := ui.Box(c.Key("cv-upd-track")).Height(4.875).Radius(2.4375).Clip().Background(p.Secondary)
 		track.Children(func() {
 			w := track.Bounds().W
-			bw := w / 3
 			if determinate {
 				x := fadeValue(track, cvUpdBarKey{}, float32(percent)/100*w-w, hoverDuration)
 				ui.Box(c).Absolute().Left(0).Top(0).Width(w).Height(4.875).Background(p.Primary).Translate(x, 0)
 			} else {
-				t := track.Loop("indeterminate", 1500*time.Millisecond, twEaseInOut)
-				ui.Box(c).Absolute().Left(0).Top(0).Width(bw).Height(4.875).Background(p.Primary).Translate(bw*(-1+5*t), 0)
+				// A third of the track, swept as it paints (no build a frame).
+				t := track.PaintLoop("indeterminate", 1500*time.Millisecond, twEaseInOut)
+				ui.Box(c).Absolute().Left(0).Top(0).WidthPercent(100.0 / 3).Height(4.875).Background(p.Primary).
+					PaintTranslate(func(pt *ui.Painter, r ui.Rect) (float32, float32) { return r.W * (-1 + 5*t(pt)), 0 })
 			}
 		})
 		sp := aboutSpeed(u.bps)

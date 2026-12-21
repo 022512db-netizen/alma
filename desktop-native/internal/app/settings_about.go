@@ -330,10 +330,11 @@ func aboutProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
 				bw := fadeValue(track, abBarKey{}, float32(math.Max(0, percent))/100*w, 300*time.Millisecond)
 				ui.Box(c).Width(bw).Height(6.5).Background(p.Primary)
 			} else {
-				// indeterminate: translateX(-100%) → translateX(400%) of a w-1/3 bar.
-				t := track.Loop("indeterminate", 1500*time.Millisecond, mpCSSEaseInOut) // mp_tips.go: CSS ease-in-out
-				bw := w / 3
-				ui.Box(c).Absolute().Left(0).Top(0).Width(bw).Height(6.5).Background(p.Primary).Translate(bw*(-1+5*t), 0)
+				// indeterminate: translateX(-100%) → translateX(400%) of a w-1/3
+				// bar, swept as it paints (no build a frame).
+				t := track.PaintLoop("indeterminate", 1500*time.Millisecond, mpCSSEaseInOut) // mp_tips.go: CSS ease-in-out
+				ui.Box(c).Absolute().Left(0).Top(0).WidthPercent(100.0 / 3).Height(6.5).Background(p.Primary).
+					PaintTranslate(func(pt *ui.Painter, r ui.Rect) (float32, float32) { return r.W * (-1 + 5*t(pt)), 0 })
 			}
 		})
 		mono := func(s string, op float32, ml float32) {

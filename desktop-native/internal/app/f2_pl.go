@@ -169,7 +169,8 @@ func f2ToastLoader(c *ui.Context, dark bool) {
 		fg = ui.Hex("#b4b4b4") // hsl(0, 0%, 70.6%)
 	}
 	box := ui.Box(c.Key("f2-loader")).Size(toastIconWidth, toastIconWidth).Shrink(0)
-	t := box.Loop("f2-spin", 1200*time.Millisecond, ui.Linear)
+	// Each bar fades as it paints (no build a frame).
+	t := box.PaintLoop("f2-spin", 1200*time.Millisecond, ui.Linear)
 	box.Children(func() {
 		const size = float32(toastIconWidth)
 		bw, bh := size*0.24, size*0.08
@@ -181,12 +182,16 @@ func f2ToastLoader(c *ui.Context, dark bool) {
 			th := float64(i) * math.Pi / 6
 			x := cx + r*float32(math.Cos(th))
 			y := cy + r*float32(math.Sin(th))
-			ph := t - float32(i)/12
-			if ph < 0 {
-				ph++
+			// A twelfth of a turn behind the previous bar.
+			fade := func(p *ui.Painter) float32 {
+				ph := t(p) - float32(i)/12
+				if ph < 0 {
+					ph++
+				}
+				return 1 - 0.85*ph
 			}
 			ui.Box(c.Key(i)).Absolute().Left(x-bw/2).Top(y-bh/2).Size(bw, bh).Radius(bh/2).Background(fg).
-				TransformOrigin(0.5, 0.5).Rotate(float32(i) * 30).Opacity(1 - 0.85*ph)
+				TransformOrigin(0.5, 0.5).Rotate(float32(i) * 30).PaintAlpha(fade)
 		}
 	})
 }

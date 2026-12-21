@@ -402,9 +402,10 @@ func hdsOnboardBar(c *ui.Context, p *theme.Palette, progress float64) {
 			ui.Box(c).Width(bw).Height(3.25).Radius(1.625).Background(p.Primary)
 			return
 		}
-		t := track.Loop("indeterminate", 1500*time.Millisecond, mpCSSEaseInOut)
-		bw := w / 3
-		ui.Box(c).Absolute().Left(0).Top(0).Width(bw).Height(3.25).Radius(1.625).Background(p.Primary).Translate(bw*(-1+5*t), 0)
+		// A third of the track, swept as it paints (no build a frame).
+		t := track.PaintLoop("indeterminate", 1500*time.Millisecond, mpCSSEaseInOut)
+		ui.Box(c).Absolute().Left(0).Top(0).WidthPercent(100.0 / 3).Height(3.25).Radius(1.625).Background(p.Primary).
+			PaintTranslate(func(pt *ui.Painter, r ui.Rect) (float32, float32) { return r.W * (-1 + 5*t(pt)), 0 })
 	})
 }
 
