@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -149,21 +151,89 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 		if e.Name() == "alma-send-file" || e.Name() == "alma-swarm" || e.Name() == "alma-computer-use" { // Alma's own: computer-use
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(skillDir, "SKILL.md"))
-		if err != nil {
+		md, ok := readSkillMd(filepath.Join(skillDir, "SKILL.md"))
+		if !ok {
 			if depth < skillGroupDepth && !strings.HasPrefix(e.Name(), ".") && e.Name() != "node_modules" {
 				out = append(out, scanDirDepth(skillDir, source, depth+1)...)
 			}
 			continue
 		}
-		full := decodeUTF8(raw)
-		meta, body, ok := parseSkillMd(full)
-		if !ok {
+		if md.meta == nil {
 			continue
 		}
-		out = append(out, fsSkill(skillDir, source, full, meta, body))
+		out = append(out, fsSkill(skillDir, source, md.full, jsonx.DeepClone(md.meta).(*jsonx.Object), md.body))
 	}
 	return out
+}
+
+// skillMd is a SKILL.md read and parsed: meta nil for one that doesn't
+// parse.
+type skillMd struct {
+	size  int64
+	mtime time.Time
+	full  string
+	meta  *jsonx.Object
+	body  string
+}
+
+// skillMds are the SKILL.md files read, by path, kept while their size and
+// mtime stay: each load once the list is 30 s old read and parsed every
+// one again (about 40 µs and 38 KB a 12 KB skill), where a stat is enough
+// to see it is the same.
+var skillMds = struct {
+	sync.Mutex
+	m map[string]*skillMd
+}{m: map[string]*skillMd{}}
+
+// skillMdsMax bounds skillMds: past it the cache starts again.
+// skillMdSettled is how old an mtime must be for the file to be kept.
+const (
+	skillMdsMax    = 4096
+	skillMdSettled = 2 * time.Second
+)
+
+// readSkillMd is the SKILL.md at file read and parsed, as when it was
+// last read if its size and mtime are the same; ok false where reading it
+// fails.
+func readSkillMd(file string) (md *skillMd, ok bool) {
+	st, err := os.Stat(file)
+	if err == nil && st.Mode().IsRegular() {
+		skillMds.Lock()
+		md = skillMds.m[file]
+		skillMds.Unlock()
+		if md != nil && md.size == st.Size() && md.mtime.Equal(st.ModTime()) {
+			return md, true
+		}
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, false
+	}
+	md = &skillMd{full: decodeUTF8(raw)}
+	if meta, body, ok := parseSkillMd(md.full); ok {
+		md.meta, md.body = meta, body
+	}
+	// Kept only when the stat before the read saw the file as it was read
+	// (one written in between is read again next time), and not while its
+	// mtime is recent: a rewrite of the same size within the clock's step
+	// would keep that mtime (git's racy entries).
+	keep := false
+	if st != nil && st.Mode().IsRegular() && st.Size() == int64(len(raw)) && time.Since(st.ModTime()) > skillMdSettled {
+		st2, err := os.Stat(file)
+		keep = err == nil && st2.Size() == st.Size() && st2.ModTime().Equal(st.ModTime())
+	}
+	skillMds.Lock()
+	if keep {
+		md.size, md.mtime = st.Size(), st.ModTime()
+		if len(skillMds.m) >= skillMdsMax {
+			skillMds.m = map[string]*skillMd{}
+		}
+		skillMds.m[file] = md
+	} else {
+		delete(skillMds.m, file)
+	}
+	skillMds.Unlock()
+	return md, true
 }
 
 // scanMarketplace is scanMarketplacePlugins: the skills/ folder of every
