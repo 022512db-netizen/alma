@@ -363,7 +363,7 @@ func (a *App) qwQcBody(c *ui.Context, p *theme.Palette) {
 			ui.Text(c, "Start a conversation...").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 		})
 	} else {
-		a.chat(c, p, a.state(a.current))
+		a.chatOrBotIM(c, p, a.state(a.current))
 	}
 	a.fa5QcErrorBanner(c, p) // fa5_qc.go
 	ui.Column(c).Shrink(0).Padding(0, 6.5, 6.5, 6.5).Children(func() {

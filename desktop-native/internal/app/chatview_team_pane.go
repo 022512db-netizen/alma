@@ -316,7 +316,7 @@ func (a *App) cvTeamPaneChat(c *ui.Context, p *theme.Palette, st *cvTeamState, i
 	prevRouted := a.routed
 	a.routed = routed
 	pn.building = true
-	a.chat(c, p, ts)
+	a.chatOrBotIM(c, p, ts)
 	ui.Column(c).Shrink(0).Padding(0, 9.1, 9.8, 9.75).Children(func() {
 		a.cvIndAbove(c, p, ts)
 		a.composer(c, p, false)

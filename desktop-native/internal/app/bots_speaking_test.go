@@ -12,17 +12,19 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // TestBotRoomSpeakingOneEntry: a running bot-room turn draws its status
-// once — the pulsing dot and the inline 11px timer on the speaking
-// member's chip. The "is responding…" line above the composer stays out
-// of rooms (it is the DM's line), so no second timer or status bar shows.
-// ALMA_E2E_SHOTS keeps the light and dark pictures.
+// once — the pulsing dot on the speaking member's chip, and the speaking
+// capsule above the composer with the avatar, the name, the turn's clock and
+// the spinner. The chip carries no timer of its own, so exactly one clock is
+// on screen. ALMA_E2E_SHOTS keeps the light and dark pictures.
 func TestBotRoomSpeakingOneEntry(t *testing.T) {
 	const thread = "th_room_status"
 	clock := regexp.MustCompile(`^\d+:\d\d$`)
+	thinking := i18n.T("bots.thinking", "", "name", "Designer")
 
 	setup := func(a *App) *threadState {
 		a.botsEnsureMaps()
@@ -48,23 +50,43 @@ func TestBotRoomSpeakingOneEntry(t *testing.T) {
 		return &threadState{id: thread}
 	}
 
-	// A DM keeps the composer line (still no room chip to show it on).
+	// A DM gets the same capsule: the composer line is its one status entry.
 	dm := New()
 	t.Cleanup(dm.Close)
 	dm.botsEnsureMaps()
 	const dmThread = "th_bot_dm"
 	dm.generating[dmThread] = true
 	dm.bots.speaking[dmThread] = &api.BotAuthorMeta{BotID: "designer", Slug: "designer", Name: "Designer"}
+	ux50Since[dmThread] = time.Now().Add(-10 * time.Second)
+	t.Cleanup(func() { delete(ux50Since, dmThread) })
 	p := theme.Light()
 	dmT := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Grow(1).Background(p.Background)
-		dm.botTypingBanner(c, p, &threadState{id: dmThread})
+		ui.Column(c).Grow(1).Background(p.Background).Children(func() {
+			dm.botTypingBanner(c, p, &threadState{id: dmThread})
+		})
 	}, 640, 120)
 	dmT.Frame()
-	if !dmT.HasText("Designer is responding…") {
-		t.Errorf("DM line missing: %q", dmT.Texts())
+	if !dmT.HasText(thinking) {
+		t.Errorf("DM capsule missing %q: %q", thinking, dmT.Texts())
 	}
 	dmT.SetDark(false)
+
+	// The room's member chips carry the pulse and nothing else: the banner
+	// alone draws no clock.
+	chipApp := New()
+	t.Cleanup(chipApp.Close)
+	chipTS := setup(chipApp)
+	chipT := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Grow(1).Background(p.Background).Children(func() {
+			chipApp.botRoomBanner(c, p, chipTS)
+		})
+	}, 760, 200)
+	chipT.Frame()
+	for _, s := range chipT.Texts() {
+		if clock.MatchString(s) {
+			t.Errorf("the room chips drew a timer of their own: %q", chipT.Texts())
+		}
+	}
 
 	for _, dark := range []bool{false, true} {
 		p := theme.Light()
@@ -88,7 +110,7 @@ func TestBotRoomSpeakingOneEntry(t *testing.T) {
 				})
 				comp := ui.Column(c).Shrink(0).Padding(0, 9.1, 12, 12)
 				comp.Children(func() {
-					a.botTypingBanner(c, p, ts) // nothing in a room: the chip says it
+					a.botTypingBanner(c, p, ts) // the turn's one clock
 					ui.Box(c).Height(62).Radius(16).Background(p.Card).Border(1, p.Border)
 				})
 			})
@@ -116,6 +138,9 @@ func TestBotRoomSpeakingOneEntry(t *testing.T) {
 		}
 		if clocks != 1 {
 			t.Errorf("dark=%v: %d timers on screen, want 1 (%q)", dark, clocks, texts)
+		}
+		if !tt.HasText(thinking) {
+			t.Errorf("dark=%v: capsule missing %q: %q", dark, thinking, texts)
 		}
 		if !tt.HasText("Designer") || !tt.HasText("Alma") || !tt.HasText("Product Manager") {
 			t.Errorf("dark=%v: member chips missing: %q", dark, texts)

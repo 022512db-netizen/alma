@@ -72,7 +72,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 				return
 			}
 			a.botRoomBanner(c, p, ts) // bots_chat.go: multi-bot room header & Goal Board
-			a.chat(c, p, ts)
+			a.chatOrBotIM(c, p, ts)   // bots_im.go: a bot room's or a bot DM's bubble stream
 			col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
 			if !a.qwQuickChat() {
 				split := cvSplitTreeOf(a.cvs.trees, a.current) != nil

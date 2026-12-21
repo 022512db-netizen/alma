@@ -38,28 +38,117 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 	})
 }
 
-// botTypingBanner is the one status line above the composer in a bot DM:
-// plain inline text and the working spinner, no capsule chrome.
+// botTypingBanner is the speaking capsule above the composer, in a bot room
+// and in a bot DM alike: the speaker's avatar, who is thinking, the turn's
+// elapsed time and the working spinner, in one pill. It is the turn's only
+// timer — a room's member chips carry a pulse and nothing else.
 //
-// A bot room is different: it shows who is speaking on that member's chip
-// (pulsing dot + inline timer), so this line stays out of rooms — one
-// status entry per turn, never two.
+// A room with bots queued behind the speaker adds "+N" on the right; a click
+// cycles the capsule through them, and a new speaker starts over at itself.
 func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 	if ts == nil || !a.generating[ts.id] {
-		return
-	}
-	if a.botRoomFor(ts.id) != nil {
 		return
 	}
 	ba := a.bots.speaking[ts.id]
 	if ba == nil || ba.Name == "" {
 		return
 	}
-	ui.Row(c.Key("bot-typing-"+ts.id)).Margin(0, 0, 6.5, 0).Padding(4, 9.75).Gap(6.5).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, i18n.T("bots.responding", "{{name}} is responding…", "name", ba.Name)).
+	peers := a.botCapsulePeers(ts.id, ba)
+	// AlignSelf(Start): the pill hugs its words instead of spanning the
+	// composer column, the way the phone's capsule does.
+	row := ui.Row(c.Key("bot-typing-"+ts.id)).AlignSelf(ui.Start).Margin(0, 0, 6.5, 0).Padding(4, 9.75).Gap(6.5).AlignItems(ui.Center).
+		Radius(radiusMd).Background(p.Muted.Alpha(.45)).Border(1, p.Border.Alpha(.5))
+	pick := ui.Local(row, botCapsulePickKey{thread: ts.id, speaker: ba.BotID}, func() int { return 0 })
+	if *pick < 0 || *pick >= len(peers) {
+		*pick = 0
+	}
+	cur := peers[*pick]
+	colorHex := ""
+	if cur.Color != nil {
+		colorHex = *cur.Color
+	}
+	seed := cur.Slug
+	if seed == "" {
+		seed = cur.Name
+	}
+	row.Children(func() {
+		botAvatar(c.Key("av"), p, cur.Avatar, colorHex, seed, 18, true)
+		ui.Text(c, i18n.T("bots.thinking", "{{name}} is thinking", "name", cur.Name)).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
+		botSpeakingClock(c, p, ts.id)
 		p3ClockSpinner(c)
+		if len(peers) > 1 {
+			a.botCapsuleMore(c, p, fmt.Sprintf("+%d", len(peers)-1), func() {
+				*pick = (*pick + 1) % len(peers)
+			})
+		}
 	})
+}
+
+// botCapsulePickKey keeps the capsule's pick per thread and speaker, so it
+// goes back to the speaker when the floor changes.
+type botCapsulePickKey struct{ thread, speaker string }
+
+// botCapsuleMore is the capsule's "+N": the count of bots waiting behind the
+// speaker, which a click cycles through.
+func (a *App) botCapsuleMore(c *ui.Context, p *theme.Palette, label string, onClick func()) {
+	b := ui.ButtonBase(c.Key("more")).Padding(1, 5.5).Radius(999).Shrink(0).AlignItems(ui.Center)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		b.Background(p.Foreground.Alpha(.08))
+		fg = p.Foreground
+	}
+	if b.Clicked() {
+		onClick()
+	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(10).LineHeight(1.3).FontFeatures("tnum").TextColor(fg).Unselectable()
+	})
+}
+
+// botCapsulePeers is who the capsule can show: the bot speaking now, then the
+// room's queue behind it (none in a DM, which has one bot).
+func (a *App) botCapsulePeers(threadID string, speaker *api.BotAuthorMeta) []api.BotAuthorMeta {
+	peers := []api.BotAuthorMeta{*speaker}
+	room := a.botRoomFor(threadID)
+	if room == nil {
+		return peers
+	}
+	seen := map[string]bool{peerBotID(*speaker): true}
+	for _, id := range room.Runtime.QueuedBotIDs {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if ba, ok := a.botCapsuleAuthor(room, id); ok {
+			peers = append(peers, ba)
+		}
+	}
+	return peers
+}
+
+// peerBotID is the bot a BotAuthorMeta names.
+func peerBotID(ba api.BotAuthorMeta) string {
+	if ba.BotID != "" {
+		return ba.BotID
+	}
+	return ba.Slug
+}
+
+// botCapsuleAuthor is a room member as the capsule draws it: its profile when
+// the roster has one, else the member the room carries.
+func (a *App) botCapsuleAuthor(room *api.BotRoom, botID string) (api.BotAuthorMeta, bool) {
+	if b := a.botByID(botID); b != nil {
+		return botAuthorMetaOf(b), true
+	}
+	for _, m := range room.Members {
+		if m.BotID != botID {
+			continue
+		}
+		color := m.Color
+		return api.BotAuthorMeta{BotID: m.BotID, Slug: m.Slug, Name: m.Name, Avatar: m.Avatar, Color: &color}, true
+	}
+	return api.BotAuthorMeta{}, false
 }
 
 // botRoomBanner renders the multi-bot Room header, member roster, floor controls,
@@ -100,10 +189,9 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 					chip := ui.Row(c.Key("rm-mem-"+m.BotID)).Padding(2.5, 8).Gap(5).AlignItems(ui.Center).
 						Radius(999).Background(bg).Border(1, border)
 					chip.Children(func() {
-						// A speaking bot's state lives here and nowhere else: a
-						// pulsing dot on its avatar, and — active member only —
-						// the elapsed time in plain 11px tabular text beside
-						// its name. No separate "Working" bar, no second timer.
+						// A speaking bot's state is a pulsing dot on its avatar;
+						// the turn's clock and the spinner live in the capsule
+						// above the composer (botTypingBanner), one per turn.
 						av := ui.Box(c.Key("mem-av-"+m.BotID)).Size(16, 16).Shrink(0)
 						av.Children(func() {
 							botAvatarLive(c.Key("av"), p, m.Avatar, m.Color, m.Slug, 16, botMemberMood(room, m, isSpeaking), "chip-"+room.ThreadID, false)
@@ -114,9 +202,6 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						label := m.Name
 						label += botRoomRoleSuffix(room.Mode, m.Role)
 						ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
-						if isSpeaking {
-							botSpeakingClock(c, p, room.ThreadID)
-						}
 					})
 				}
 				// Add member toggle button

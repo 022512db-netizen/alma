@@ -30,6 +30,11 @@ type botsState struct {
 	goalCollapsed     map[string]bool
 	roomMemberAddOpen string
 
+	// imLists and imW are the bot rooms' and bot DMs' IM stream
+	// (bots_im.go): each thread's list, and its width as last laid out.
+	imLists map[string]*ui.ListState
+	imW     map[string]float32
+
 	// del is the sidebar rows' "Delete Bot…" confirmation (sbConfirms).
 	del botDeleteConfirm
 	// newRoom is the sidebar's "New room" popover (bots_newroom.go).
@@ -42,6 +47,12 @@ func (a *App) botsEnsureMaps() {
 	}
 	if a.bots.goalCollapsed == nil {
 		a.bots.goalCollapsed = map[string]bool{}
+	}
+	if a.bots.imLists == nil {
+		a.bots.imLists = map[string]*ui.ListState{}
+	}
+	if a.bots.imW == nil {
+		a.bots.imW = map[string]float32{}
 	}
 }
 

@@ -8072,6 +8072,7 @@
     },
     "bots": {
         "responding": "{{name}} is responding…",
+        "thinking": "{{name}} is thinking",
         "errOpenDM": "Couldn't open bot DM: {{error}}",
         "sidebar": {
             "title": "Bots & Rooms",

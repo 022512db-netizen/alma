@@ -2,10 +2,10 @@ package app
 
 // The bot room's speaking status: one entry per turn.
 //
-// A speaking member's state is drawn on its own chip in the room banner —
-// a pulsing dot on the avatar's corner and, for the active member only,
-// the elapsed time as plain 11px tabular text beside its name. Nothing
-// else in the room draws a timer or a separate "Working" bar.
+// A speaking member's chip in the room banner carries a pulsing dot on its
+// avatar and nothing else; the turn's clock, spinner and avatar live in the
+// speaking capsule above the composer (botTypingBanner). Nothing else draws a
+// timer or a separate "Working" bar.
 
 import (
 	"fmt"
@@ -15,8 +15,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// botRoomClock is the speaking timer's text, the way the phone's room
-// chips read: "0:10", or "1:02:05" past an hour.
+// botRoomClock is a speaking turn's elapsed text: "0:10", or "1:02:05" past
+// an hour.
 func botRoomClock(sec int64) string {
 	sec = max(0, sec)
 	if sec >= 3600 {
@@ -58,9 +58,9 @@ func botSpeakingDot(c *ui.Context, threadID, botID string, col, ring ui.Color) {
 	})
 }
 
-// botSpeakingClock is the active member's timer beside its name, counting
-// from when this window saw the turn start (ux50Since, as the hover card's
-// "Working for …" does) and ticking each second.
+// botSpeakingClock is the speaking capsule's timer, counting from when this
+// window saw the turn start (ux50Since, as the hover card's "Working for …"
+// does) and ticking each second.
 func botSpeakingClock(c *ui.Context, p *theme.Palette, threadID string) {
 	since, ok := ux50Since[threadID]
 	if !ok {
