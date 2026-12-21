@@ -6,6 +6,12 @@ import GameController
 import SwiftUI
 import UIKit
 
+/// How many times a chat page's body was worked out (tests).
+@MainActor
+enum ChatViewStats {
+    static var bodies = 0
+}
+
 struct ChatView: View {
     @Bindable var model: ThreadModel
     @AppEnvironment private var app
@@ -114,13 +120,21 @@ struct ChatView: View {
     /// done elsewhere shows from inside a chat (Discord: Been). Tapping it
     /// goes back to the list, where they wait on top; with only one, it
     /// opens that chat at its answer instead (Discord: Been).
+    ///
+    /// Worked out over every chat, so through `otherReplies`: the page is
+    /// worked out again only when the chats waiting change, not on every
+    /// other chat's update while one waits (postmortem/380).
     private var otherUnseenReplyIDs: [String] {
         guard sizeClass == .compact && !OrientationLock.isDuo else { return [] }
-        var seen = Set<String>()
-        return (app.needsYouThreads.map(\.id) + app.shownUnseenReplies.map(\.id)).filter {
-            $0 != model.threadId && seen.insert($0).inserted
+        let app = app, threadId = model.threadId
+        return otherReplies(threadId) {
+            var seen = Set<String>()
+            return (app.needsYouThreads.map(\.id) + app.shownUnseenReplies.map(\.id)).filter {
+                $0 != threadId && seen.insert($0).inserted
+            }
         }
     }
+    @State private var otherReplies = ObservedSelector<String, [String]>()
     private var otherUnseenReplies: Int { otherUnseenReplyIDs.count }
     /// The title capsule is a leading bar item on a phone (see the toolbar).
     private var titleOnLeading: Bool { sizeClass == .compact }
@@ -586,7 +600,8 @@ struct ChatView: View {
     }
 
     var body: some View {
-        chatBody
+        ChatViewStats.bodies &+= 1
+        return chatBody
             .modifier(UnseenBelowModifier(
                 follow: follow,
                 count: model.tail.count,

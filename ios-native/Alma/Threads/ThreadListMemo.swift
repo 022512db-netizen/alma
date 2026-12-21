@@ -58,3 +58,60 @@ final class ObservedMemo<Key: Equatable, Value> {
 enum MemoStats {
     static var computed = 0
 }
+
+/// Work over every chat whose answer rarely changes, for a view that must
+/// not be worked out again each time the chats do.
+///
+/// `ObservedMemo` tells its view whenever anything `compute` read changes,
+/// so the view's body runs again even when the answer is the same. That is
+/// right for the list, which shows every chat; it is wrong for the open
+/// chat's page, whose back button only counts the other chats waiting:
+/// every `thread_updated` from the Mac (another chat's reply, a title, an
+/// agent at work) worked the whole chat page out again (postmortem/380).
+///
+/// Here a change runs `compute` again on its own, after the change is in,
+/// and the view is told only when the answer differs.
+@MainActor
+@Observable
+final class ObservedSelector<Key: Equatable, Value: Equatable> {
+    private var generation = 0
+    @ObservationIgnored private var key: Key?
+    @ObservationIgnored private var value: Value?
+    @ObservationIgnored private var compute: (() -> Value)?
+    @ObservationIgnored private var tracking = 0
+    /// How many times `compute` ran (tests).
+    @ObservationIgnored private(set) var computed = 0
+
+    init() {}
+
+    func callAsFunction(_ key: Key, _ compute: @escaping () -> Value) -> Value {
+        _ = generation
+        self.compute = compute
+        if let value, self.key == key { return value }
+        self.key = key
+        let v = track(compute)
+        value = v
+        return v
+    }
+
+    private func track(_ compute: () -> Value) -> Value {
+        tracking &+= 1
+        let mine = tracking
+        computed += 1
+        return withObservationTracking(compute) { [weak self] in
+            // Called in the model's willSet, before the new value is in:
+            // look again once it is.
+            Task { @MainActor in self?.refresh(mine) }
+        }
+    }
+
+    private func refresh(_ from: Int) {
+        // A newer key has its own tracking; this one is spent.
+        guard from == tracking, let compute else { return }
+        let v = track(compute)
+        if v != value {
+            value = v
+            generation &+= 1
+        }
+    }
+}
