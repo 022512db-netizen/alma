@@ -41,6 +41,10 @@ type SleepCalls struct {
 	// WakeShell runs a resting terminal's shell again (corerest.go) before
 	// the agent is started in it; nil: none rests.
 	WakeShell func(paneID string) error
+	// Notice leaves a line in a chat's terminal once its agent is asleep,
+	// so the shell it is left with reads as sleep, not a crash (Discord:
+	// ylorn); nil: none.
+	Notice func(paneID string)
 
 	mu           sync.Mutex
 	waking       map[string]*sleepRun

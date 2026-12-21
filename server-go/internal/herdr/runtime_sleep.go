@@ -7,6 +7,8 @@ package herdr
 
 import (
 	"path/filepath"
+	"runtime"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -108,4 +110,26 @@ func (r *Runtime) wakeShell(paneID string) error {
 	}
 	_, err := r.CoreSource.WakeShell(fromCoreID(paneID))
 	return err
+}
+
+// sleepNoticeText is the line a sleeping chat's shell shows: typed as a
+// command that does nothing (`true` with a quoted word, the same in sh,
+// bash, zsh and fish), led by a space so a shell that ignores such lines
+// keeps it out of its history.
+const sleepNoticeText = " true '[Alma] Asleep: this chat sat idle, so Alma quit its agent to free memory. The next message (alma herdr send, run or keys) starts it again in the same session. Settings: alma herdr sleep'"
+
+// sleepNotice types sleepNoticeText into a chat whose agent was just put
+// to sleep: without it the pane fell back to a bare shell, and an agent
+// watching it took the sleep for a crash and resumed the session by hand
+// (Discord: ylorn). CallDirect: typing through Call would wake it again.
+// Not on Windows, whose shells have no `true`.
+func (r *Runtime) sleepNotice(paneID string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if _, err := r.Router.CallDirect("pane.send_text", obj("pane_id", paneID, "text", sleepNoticeText), 3*time.Second); err != nil {
+		return
+	}
+	time.Sleep(150 * time.Millisecond)
+	_, _ = r.Router.CallDirect("pane.send_keys", obj("pane_id", paneID, "keys", []any{"enter"}), 3*time.Second)
 }

@@ -9425,6 +9425,54 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         // A pane's terminal itself — a shell with no agent in it as well as a chat:
         // type a command (`run`), press keys (`keys`), read its screen (`read`).
+        // Idle sleep (sleep.ts): `alma herdr sleep` shows when idle chats are put
+        // to sleep, `sleep off` / `sleep <minutes>` sets it for every chat, task
+        // chats included; --pane puts one to sleep now, `wake --pane` starts its
+        // agent again (Discord: ylorn).
+        if (sub === 'sleep' || sub === 'wake') {
+            const paneArg = flag('--pane') ?? flag('-p');
+            const pane = paneArg === undefined ? undefined : normPane(paneArg);
+            const fail = o => {
+                if (o?.error) {
+                    console.error(`Error: ${o.error.message ?? o.error} (${o.error.code ?? 'error'})`);
+                    process.exit(1);
+                }
+                return o;
+            };
+            if (sub === 'wake' || pane) {
+                if (!pane) {
+                    console.error('Usage: alma herdr wake --pane <pane id>   (start a sleeping chat\'s agent again, same session)');
+                    process.exit(1);
+                }
+                fail(await api('POST', `${hp}/${sub}`, { pane }));
+                console.log(sub === 'wake' ? `✅ ${pane} is awake (same session)` : `✅ ${pane} is asleep; the next send, run or keys wakes it`);
+                return;
+            }
+            const show = st => {
+                if (!st?.sleep_enabled && !st?.reap_enabled) return console.log('Idle chats are never put to sleep.');
+                const parts = [];
+                if (st.sleep_enabled) parts.push(`idle chats sleep after ${st.sleep_minutes} min`);
+                if (st.reap_enabled) parts.push(`chats opened with alma herdr new (not followed) after ${st.reap_minutes} min`);
+                console.log(`${parts.join('; ')}. A sleeping chat keeps its tab and session; the next send, run or keys wakes it. Change: alma herdr sleep <minutes> | off`);
+            };
+            const arg = rest.join(' ').trim().toLowerCase();
+            if (!arg) {
+                const o = fail(await api('GET', `${hp}/archive`));
+                return show(o?.settings);
+            }
+            let change;
+            if (arg === 'off' || arg === '0' || arg === 'never') change = { sleep_enabled: false, reap_enabled: false };
+            else {
+                const m = Math.round(Number(arg.replace(/\s*(m|min|mins|minutes)$/, '')));
+                if (!Number.isFinite(m) || m < 5 || m > 1440) {
+                    console.error('Usage: alma herdr sleep [<minutes 5–1440> | off]   (no argument: show it)  ·  alma herdr sleep --pane <id>  ·  alma herdr wake --pane <id>');
+                    process.exit(1);
+                }
+                change = { sleep_enabled: true, sleep_minutes: m, reap_enabled: true, reap_minutes: m };
+            }
+            const o = fail(await api('PUT', `${hp}/archive/settings`, change));
+            return show(o?.settings);
+        }
         if (sub === 'run' || sub === 'keys' || sub === 'read') {
             const pane = normPane(flag('--pane') ?? flag('-p'));
             const lines = flag('--lines');
@@ -9449,7 +9497,16 @@ Without --squad: the squad for this folder, or the only one.`;
                 }
                 return o?.result;
             };
+            // A chat Alma put to sleep (idle) has only its shell: said, so an
+            // agent reading it doesn't take the sleep for a crash, and typing
+            // into it wakes the agent first (Discord: ylorn).
+            const asleep = async () => {
+                const r = await apiTry(`${hp}/sleeping`, 3000);
+                return r.ok && Array.isArray(r.body?.panes) && r.body.panes.some(p => p?.pane_id === pane);
+            };
+            const sleepNote = `[asleep] Alma quit this chat's agent after it sat idle; its tab and session are kept. The next alma herdr send, run or keys starts it again in the same session (no need to resume it by hand). Idle time or off: alma herdr sleep`;
             const read = async () => {
+                if (await asleep()) console.log(sleepNote);
                 // --lines N: the pane's last N lines, screen and history together, as
                 // tail -n reads. pane.read's lines are history above the whole screen,
                 // so `--lines 1` printed a full screen, and an agent watching a run
@@ -9461,6 +9518,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 if (out) console.log(out);
             };
             if (sub === 'read') return read();
+            if (await asleep()) console.log(`${pane} is asleep: waking its agent (same session) before typing…`);
             if (sub === 'run') {
                 await rpc('pane.send_text', { text });
                 if (!noEnter) {
@@ -9477,7 +9535,7 @@ Without --squad: the squad for this folder, or the only one.`;
             } else console.log(`Its output: alma herdr read --pane ${pane}${computer ? ` --computer ${computer.id}` : ''}`);
             return;
         }
-        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers [--workspaces] | where | workspaces | chats [workspace] | new | send | group | card | answer | close | follow | run | keys | read | put  (--computer <name> runs it on another computer; --computer auto on new picks the one with the project)`);
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers [--workspaces] | where | workspaces | chats [workspace] | new | send | group | card | answer | close | follow | run | keys | read | put | sleep | wake  (--computer <name> runs it on another computer; --computer auto on new picks the one with the project)`);
         process.exit(1);
     }
 

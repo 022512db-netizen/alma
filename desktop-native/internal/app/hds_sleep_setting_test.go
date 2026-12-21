@@ -69,7 +69,7 @@ func TestHerdrSleepChoices(t *testing.T) {
 	if got, want := hslChange("0"), map[string]any{"sleep_enabled": false, "reap_enabled": false}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Off sends %v, want %v", got, want)
 	}
-	if got, want := hslChange("120"), map[string]any{"sleep_enabled": true, "sleep_minutes": 120, "reap_enabled": true}; !reflect.DeepEqual(got, want) {
+	if got, want := hslChange("120"), map[string]any{"sleep_enabled": true, "sleep_minutes": 120, "reap_enabled": true, "reap_minutes": 120}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("2 h sends %v, want %v", got, want)
 	}
 }

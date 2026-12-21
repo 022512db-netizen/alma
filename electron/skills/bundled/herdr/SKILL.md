@@ -137,7 +137,17 @@ alma herdr close --pane w2:p31
 
 Closes the chat's tab. When `alma herdr new --new-workspace` opened the workspace itself and no other chat is left in it, the workspace closes too; a workspace the user already had stays open. Close only chats you opened for a task that is over, or that the user asked to close.
 
-You don't need to close chats to free memory. A chat `alma herdr new` opened with a task quits its agent by itself about 10 minutes after it last moved, once nobody follows it (you never did, or you ran `alma herdr follow --pane <pane> --stop`): the tab stays with its conversation, and the next `send` starts the agent again on the same session. So when a followed task is over, stop following it; don't leave a finished chat followed.
+You don't need to close chats to free memory. A chat that sits idle goes to sleep: Alma quits its agent, the tab stays with its conversation, and the pane is left at a shell with an `[Alma] Asleep` line in it. That is sleep, not a crash. The next `send`, `run` or `keys` starts the agent again on the same session first, and `read` says when a pane is asleep. A chat `alma herdr new` opened with a task sleeps once nobody follows it (you never did, or you ran `alma herdr follow --pane <pane> --stop`); so when a followed task is over, stop following it, and don't leave a finished chat followed.
+
+```bash
+alma herdr sleep                  # the current times
+alma herdr sleep 120              # chats sleep after 120 idle minutes (5–1440), task chats too
+alma herdr sleep off              # never put chats to sleep
+alma herdr sleep --pane w2:p31    # put this chat to sleep now
+alma herdr wake --pane w2:p31     # start its agent again now
+```
+
+Change the times only when the user asks (for example, a chat waiting hours on a long script kept falling asleep); it is the same setting as General → Advanced on the desktop.
 
 ## A pane's terminal itself
 

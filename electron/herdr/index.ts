@@ -5493,6 +5493,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (typeof b.sleep_minutes === 'number') change.sleep_minutes = b.sleep_minutes;
         if (typeof b.reap_enabled === 'boolean') change.reap_enabled = b.reap_enabled;
         if (typeof b.reap_minutes === 'number') change.reap_minutes = b.reap_minutes;
+        // A time picked for idle chats is task chats' too (Discord: ylorn); reap_minutes given with it wins.
+        else if (typeof b.sleep_minutes === 'number') change.reap_minutes = b.sleep_minutes;
         res.json({ settings: { ...svc.archive.setSettings(change), enabled: false } });
         void svc.sweepSleep();
     });

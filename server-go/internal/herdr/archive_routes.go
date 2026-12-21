@@ -76,6 +76,15 @@ func (s *Service) archiveSettings(w http.ResponseWriter, r *http.Request, body [
 			}
 		}
 	}
+	// A time picked for idle chats is task chats' too: Settings sends
+	// sleep_minutes alone, and task chats kept their own 10 minutes, so
+	// one waiting hours on a script slept after 10 whatever was picked
+	// (Discord: ylorn). reap_minutes given with it still wins.
+	if m, ok := b.Val("sleep_minutes").(float64); ok {
+		if _, given := b.Val("reap_minutes").(float64); !given {
+			change.Set("reap_minutes", m)
+		}
+	}
 	httpx.JSON(w, r, http.StatusOK, obj("settings", archiveSettingsOut(s.Runtime.Archive.SetSettings(change))))
 	if s.SweepSleep != nil {
 		go s.SweepSleep()

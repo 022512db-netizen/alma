@@ -139,12 +139,16 @@ func TestArchiveRoutes(t *testing.T) {
 		`{"settings":{"sleep_enabled":true,"sleep_minutes":30,"reap_enabled":true,"reap_minutes":10,"enabled":false},"chats":[]}`)
 	// Only the four switches, of their own types; then a sweep.
 	wantJSON(t, routetest.Obj(t, reg, "PUT", "/api/herdr/archive/settings", `{"sleep_minutes":45,"reap_enabled":"no","sleep_enabled":false,"enabled":true,"max_tabs":3}`, 200),
-		`{"settings":{"sleep_enabled":false,"sleep_minutes":45,"reap_enabled":true,"reap_minutes":10,"enabled":false}}`)
+		`{"settings":{"sleep_enabled":false,"sleep_minutes":45,"reap_enabled":true,"reap_minutes":45,"enabled":false}}`)
 	select {
 	case <-swept:
 	case <-time.After(5 * time.Second):
 		t.Fatal("no sweep after the settings changed")
 	}
+	// sleep_minutes alone is task chats' time too (Discord: ylorn); reap_minutes given with it wins.
+	wantJSON(t, routetest.Obj(t, reg, "PUT", "/api/herdr/archive/settings", `{"sleep_minutes":120,"reap_minutes":15}`, 200),
+		`{"settings":{"sleep_enabled":false,"sleep_minutes":120,"reap_enabled":true,"reap_minutes":15,"enabled":false}}`)
+	<-swept
 
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/archive", `{"pane":"  "}`, 400), `{"error":{"code":"bad_request","message":"expected {pane}"}}`)
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/archive", `{"pane":"w1:p2"}`, 200),
@@ -210,6 +214,7 @@ func TestArchiveRoutesMirrorNode(t *testing.T) {
 		"app.get('/api/herdr/archive/subagent', (req: Request, res: Response) => {",
 		"if (typeof b.sleep_enabled === 'boolean') change.sleep_enabled = b.sleep_enabled;",
 		"if (typeof b.reap_minutes === 'number') change.reap_minutes = b.reap_minutes;",
+		"else if (typeof b.sleep_minutes === 'number') change.reap_minutes = b.sleep_minutes;",
 		"void svc.sweepSleep();",
 		"if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane}' } });",
 		"const chat = id ? (svc.archive.get(id) ?? (isPastId(id) ? svc.pastChats().find(c => c.id === id) : undefined)) : undefined;",
