@@ -125,6 +125,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -204,9 +206,16 @@ private object KeptAttachments {
 
 private enum class HoldPhase { Recording, Sending }
 
+/**
+ * [more]: the chat's own items for the More menu, asked for only when it
+ * opens. A list built by the chat was a new one each time the chat redid
+ * itself, so the composer redid itself with it, on every flush of a reply
+ * and every tap that touched the chat (postmortem/383).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
+fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() }) {
+    ChatStats.composer += 1
     val app: AppModel = LocalApp.current ?: return
     val lightbox = LocalLightbox.current
     val context = LocalContext.current
@@ -284,8 +293,16 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     val modelId = model.thread?.model ?: app.selectedModel
     val effort = model.thread?.reasoningEffort ?: app.reasoningEffort ?: "medium"
     // Alma's own conversation too: its + menu says it beside the model (Discord: ian).
-    LaunchedEffect(!model.isGenerating, model.threadId, modelId, model.messages.size) {
-        if (!model.isGenerating && !modelId.isNullOrEmpty()) model.fetchContextUsage(modelId)
+    // Watched, not read here: a streaming reply replaces the message list on
+    // every flush, and the list (even its size through derivedStateOf) read
+    // in the composer's own body redid the whole composer each time
+    // (postmortem/383).
+    LaunchedEffect(model, modelId) {
+        snapshotFlow { Triple(model.isGenerating, model.threadId, model.messages.size) }
+            .distinctUntilChanged()
+            .collectLatest { (generating, _, _) ->
+                if (!generating && !modelId.isNullOrEmpty()) model.fetchContextUsage(modelId)
+            }
     }
 
     // Hold to talk (HoldToTalk.kt), in Alma's conversation: the resting
@@ -1592,12 +1609,15 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
             if (tools && hold == null && !tapDictating) {
                 val lead = Modifier.layoutId(ComposerBarLayout.LEADING)
                 ComposerMoreButton(
-                    listOf(
-                        MenuItem("Skills", "sparkles") {
-                            if (text.isEmpty()) text = "/"
-                            refocus += 1
-                        },
-                    ) + if (more.isEmpty()) emptyList() else listOf(MenuItem.Divider) + more,
+                    {
+                        val chat = more()
+                        listOf(
+                            MenuItem("Skills", "sparkles") {
+                                if (text.isEmpty()) text = "/"
+                                refocus += 1
+                            },
+                        ) + if (chat.isEmpty()) emptyList() else listOf(MenuItem.Divider) + chat
+                    },
                     lead,
                 )
                 if (currentModel?.reasoning == true) {
@@ -1609,7 +1629,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                 }
                 ComposerModelButton(modelId, currentModel?.name ?: L10n.tr("Model"), { showModelPicker = true }, lead)
                 val usage = model.contextUsage
-                if (usage != null && model.messages.isNotEmpty()) ComposerContextRing(usage)
+                if (usage != null) ComposerContextRingIfMessages(model, usage)
             }
 
             // An empty field offers the microphone where Send would be, as
@@ -2056,4 +2076,11 @@ internal fun sendFlies(t: String): Boolean {
     val p = MessageText.parse(t)
     return p.segments == listOf(MessageText.Segment.Text(t)) && p.quote == null && p.notes.isEmpty() &&
         p.imageEdit == null && p.pickedElements.isEmpty()
+}
+
+/** The ring, once the chat has a message: read in its own scope, so a reply's
+ *  flushes redo this and not the composer (postmortem/383). */
+@Composable
+private fun ComposerContextRingIfMessages(model: ThreadModel, usage: ContextUsage) {
+    if (model.messages.isNotEmpty()) ComposerContextRing(usage)
 }

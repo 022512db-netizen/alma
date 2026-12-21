@@ -239,6 +239,9 @@ private fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T
 @Composable
 private fun Scoped(content: @Composable () -> Unit) = content()
 
+/** Bodies run, for tests that count what a tap redoes (ChatTapCostTest). */
+internal object ChatStats { @JvmField var chat = 0; @JvmField var rows = 0; @JvmField var composer = 0 }
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChatView(
@@ -248,6 +251,7 @@ fun ChatView(
     header: (@Composable () -> Unit)? = null,
     headerHeight: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
+    ChatStats.chat += 1
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
@@ -421,6 +425,12 @@ fun ChatView(
     // under it instead (HazeState.hasSource): with no source Haze drew
     // nothing, and the reply read through the composer (Discord: flyingcrp).
     val personalChat = LocalPersonalChat.current
+    // The composer's More menu asks for these when it opens. One lambda for
+    // the page's life, reading the latest chatMenu: a list or a fresh lambda
+    // passed each time the chat redid itself redid the whole composer too
+    // (postmortem/383).
+    val chatMenuNow = rememberUpdatedState<() -> List<MenuItem>> { if (personalChat) emptyList() else chatMenu(showsModel = false) }
+    val composerMore: () -> List<MenuItem> = remember { { chatMenuNow.value() } }
     // One pass per change of the list, and a stream's flush redoes only
     // the reply being written (ChatDerived, postmortem/373).
     val chatDerived = remember { ChatDerived() }
@@ -1335,7 +1345,7 @@ fun ChatView(
                     }
                     // A background run of Alma's waiting on Allow / Deny (Discord: fan).
                     if (personalChat) me.yetone.alma.personal.PersonalRunApprovals(model.threadId, Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
-                    ComposerView(model, if (personalChat) emptyList() else chatMenu(showsModel = false))
+                    ComposerView(model, composerMore)
                 }
             }
 

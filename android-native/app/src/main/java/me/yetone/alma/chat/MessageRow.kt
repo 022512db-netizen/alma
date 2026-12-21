@@ -195,6 +195,7 @@ private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureS
  */
 @Composable
 fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, pats: List<java.time.Instant> = emptyList(), turnFold: List<TurnFold.Segment> = emptyList(), recoveryRepeat: Boolean = false, compaction: ChatMessage? = null, compactionInlined: Boolean = false, steerState: SteeringDeliveryState? = null) {
+    ChatStats.rows += 1
     if (message.isSilentReply(streaming = isLast && generating && !message.isPostedWhole) || message.isHiddenRepeat) {
         // A reply of just "（无输出）" says nothing (a background run's
         // notice, or a turn the model answered with only that; held back

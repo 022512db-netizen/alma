@@ -1,5 +1,6 @@
 package me.yetone.alma.chat
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,11 +66,16 @@ private val above = DpOffset(0.dp, (-40).dp)
 
 /** More: what the conversation can do beyond a message, as the desktop's ⋯. */
 @Composable
-fun ComposerMoreButton(items: List<MenuItem>, modifier: Modifier = Modifier) {
+fun ComposerMoreButton(items: () -> List<MenuItem>, modifier: Modifier = Modifier) {
     val menu = rememberMenuToggle()
     Box(modifier) {
         ToolFace(Modifier, L10n.tr("More"), menu::toggle) { Sym("ellipsis", 18.dp, toolInk) }
-        IosMenu(menu.open, menu::dismiss, items, offset = above, alignment = Alignment.BottomStart, focusable = false)
+        // Built only while open: the chat's items read the thread, and read
+        // here each frame of a reply they kept the composer redoing itself.
+        IosMenu(menu.open, menu::dismiss, if (menu.open) items() else emptyList(), offset = above, alignment = Alignment.BottomStart, focusable = false)
+        // The menu leaves the keyboard its focus, so Back is ours to take:
+        // without this it left the menu up and went back a page instead.
+        BackHandler(enabled = menu.open) { menu.dismiss() }
     }
 }
 
@@ -89,6 +95,7 @@ fun ComposerEffortButton(levels: List<String>, selection: String, onSelect: (Str
             },
             offset = above, alignment = Alignment.BottomStart, width = 200.dp, focusable = false,
         )
+        BackHandler(enabled = menu.open) { menu.dismiss() }
     }
 }
 
