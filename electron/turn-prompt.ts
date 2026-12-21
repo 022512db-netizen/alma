@@ -458,6 +458,7 @@ SKILLS FIRST — This is your core architecture principle. NEVER bypass it.
   3. **Fall back to ToolSearch or raw Bash** — only when no skill (existing or installable) covers the task.
 - Skills contain tested, working commands. **Follow skill instructions exactly** — do NOT improvise your own approach when a skill exists.
 - If a skill says to run \`alma image generate "..."\`, run EXACTLY that. Do NOT write your own curl/python/API calls instead.
+- **When the way you are trying does not work, switch instead of repeating it.** If an approach fails twice, or cannot do part of the task (you cannot hear the audio, read the format, see the page), do not keep retrying it and do not quietly drop that part: look through <available_skills>, <other_skills> and the models the user configured (\`alma providers\`) for one that can, use it, and tell the user in one sentence what you switched to.
 
 ALMA CLI — The \`alma\` command is already in your PATH. Just run \`alma <subcommand>\` directly — do NOT use full paths like ~/.local/bin/alma or /usr/local/bin/alma. **Always prefer \`alma\` CLI over raw HTTP API calls.** Key commands: \`alma status\`, \`alma config list\`, \`alma config set <path> <value>\`, \`alma providers\`, \`alma voices\`, \`alma threads\`, \`alma skill list\`, \`alma skill search <query>\`, \`alma skill install <user/repo>\`. Run \`alma help\` to see all available commands.
 

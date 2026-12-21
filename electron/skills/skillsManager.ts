@@ -846,7 +846,7 @@ class SkillsManager {
      * no Skill tool (ACP): without it they search the disk by name and can land
      * on an unrelated same-name skill (e.g. herdr's own ~/.agents/skills/herdr).
      */
-    buildSkillsContext(skillIds?: string[], opts?: { withPaths?: boolean; namesOnly?: boolean }): string {
+    buildSkillsContext(skillIds?: string[], opts?: { withPaths?: boolean; namesOnly?: boolean; brief?: boolean }): string {
         let skillsToInclude: Skill[];
 
         if (skillIds && skillIds.length > 0) {
@@ -869,10 +869,13 @@ class SkillsManager {
             return skillsToInclude.map(skill => `"${skill.name}"`).join(', ');
         }
 
-        // Build skills list with metadata only
+        // Build skills list with metadata only (brief: the description's
+        // first line, at most 90 characters — the skills auto selection did
+        // not pick, see turn-skills.ts otherSkillsText).
         const skillsList = skillsToInclude
             .map(skill => {
-                const line = `- "${skill.name}": ${skill.description}`;
+                const description = opts?.brief ? briefSkillDescription(skill.description) : skill.description;
+                const line = description ? `- "${skill.name}": ${description}` : `- "${skill.name}"`;
                 return opts?.withPaths ? `${line} (read: ${path.join(skill.path, 'SKILL.md')})` : line;
             })
             .join('\n');
@@ -1218,3 +1221,15 @@ class SkillsManager {
 }
 // Singleton instance
 export const skillsManager = new SkillsManager();
+
+/**
+ * A skill's description cut for <other_skills>: its first non-empty line,
+ * whitespace collapsed, at most 90 characters (code points) with an ellipsis.
+ * server-go/internal/skills/turn.go briefDescription is the twin.
+ */
+export function briefSkillDescription(description: unknown): string {
+    if (typeof description !== 'string') return '';
+    const line = description.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).find(l => l !== '') ?? '';
+    const chars = Array.from(line);
+    return chars.length > 90 ? `${chars.slice(0, 89).join('').trimEnd()}…` : line;
+}

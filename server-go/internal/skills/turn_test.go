@@ -266,7 +266,7 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	}
 	other := strings.TrimPrefix(r.Prompt, head)
 	for _, n := range []string{"alpha", "telegram", "Presentations", "off"} {
-		if !strings.Contains(other, `"`+n+`"`) || strings.Contains(other, "Does "+n) {
+		if !strings.Contains(other, `- "`+n+`"`) {
 			t.Fatalf("%s missing from %q", n, other)
 		}
 	}
@@ -287,7 +287,7 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	// ACP has no Skill tool: it reads the listed path.
 	req.Auto, req.ThreadSkillIDs, req.ACP = true, nil, true
 	r, _ = runTurn(t, e, req)
-	if !strings.Contains(r.Prompt, otherSkillsIntroACP) || !strings.Contains(r.Prompt, `- "alpha" (read: `) || strings.Contains(r.Prompt[strings.Index(r.Prompt, "<other_skills>"):], "Does alpha") || !strings.HasSuffix(r.Prompt, acpSkillsText) {
+	if !strings.Contains(r.Prompt, otherSkillsIntroACP) || !strings.Contains(r.Prompt, `- "alpha": Does alpha (read: `) || !strings.HasSuffix(r.Prompt, acpSkillsText) {
 		t.Fatalf("acp: %q", r.Prompt)
 	}
 
@@ -297,5 +297,26 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	r, _ = runTurn(t, e, req)
 	if strings.Contains(r.Prompt, "<other_skills>") || !strings.Contains(r.Prompt, `"beta": Does beta`) {
 		t.Fatalf("hidden others: %q", r.Prompt)
+	}
+}
+
+// The skills auto selection did not pick say what they are for, cut to one
+// short line: by name alone a task that needed one halfway through never
+// reached for it (Discord: fan).
+func TestBriefDescription(t *testing.T) {
+	long := strings.Repeat("音", 95)
+	for in, want := range map[string]string{
+		"":                              "",
+		"\n  Listen to audio  \n more":  "Listen to audio",
+		"a\tb   c":                      "a b c",
+		long:                            strings.Repeat("音", 89) + "…",
+		strings.Repeat("x", 88) + " yz": strings.Repeat("x", 88) + "…",
+	} {
+		if got := briefDescription(in); got != want {
+			t.Errorf("briefDescription(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if briefDescription(nil) != "" {
+		t.Error("nil")
 	}
 }

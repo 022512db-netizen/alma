@@ -24,7 +24,14 @@ const bytes = (s: string) => Buffer.byteLength(s, 'utf8');
 
 /** turn-skills.ts OTHER_SKILLS_INTRO_ACP (that module needs the database and the skills manager). */
 const OTHER_SKILLS_INTRO_ACP =
-    'Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, read the SKILL.md at the path listed for it.';
+    'Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it.';
+
+/** skillsManager.ts briefSkillDescription (that module needs the database too). */
+function brief(d: string): string {
+    const line = d.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).find(l => l !== '') ?? '';
+    const chars = Array.from(line);
+    return chars.length > 90 ? `${chars.slice(0, 89).join('').trimEnd()}…` : line;
+}
 
 /** A default install: no SOUL.md, a short USER.md, memory on, a session workspace. */
 function facts(over: Partial<BasePromptFacts> = {}): BasePromptFacts {
@@ -66,7 +73,7 @@ function bundledSkillsBlock(): string {
         const fm = fs.readFileSync(file, 'utf8').split('\n---')[0];
         const desc = /^description:\s*"?(.*?)"?\s*$/m.exec(fm)?.[1] ?? '';
         if (/^always-inject:\s*true/m.test(fm)) picked.push(`- "${name}": ${desc} (read: ${at(name)})`);
-        else rest.push(`- "${name}" (read: ${at(name)})`);
+        else rest.push(`- "${name}"${brief(desc) ? `: ${brief(desc)}` : ''} (read: ${at(name)})`);
     }
     return `\n\n<available_skills>\n${picked.join('\n')}\n</available_skills>\n\n<other_skills>\n${OTHER_SKILLS_INTRO_ACP}\n${rest.join('\n')}\n</other_skills>\n\nThere is no Skill tool here. …`;
 }

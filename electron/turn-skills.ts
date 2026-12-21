@@ -123,24 +123,26 @@ const ACP_SKILLS_TEXT = `\n\nThere is no Skill tool here. To use a skill from <a
 
 /**
  * Auto selection lists the tool model's picks in <available_skills>; the
- * other enabled skills follow by name only (their descriptions are what the
- * router keeps out of the prompt), so a skill the tool model missed can still be
- * loaded through Skill (which runs any enabled skill in auto mode). Without
+ * other enabled skills follow with the first line of their description cut to
+ * 90 characters (the full ones are what the router keeps out of the prompt), so
+ * a skill the tool model missed can still be loaded through Skill (which runs any enabled skill in auto mode). Without
  * them a message that plainly called for a skill got only the three
  * always-inject ones, and the model never knew the skill was there (Discord:
- * Appl).
+ * Appl). Names alone did not say what a skill was for, so a task that needed
+ * one halfway through never reached for it until the user named it (Discord:
+ * fan).
  */
 export const OTHER_SKILLS_INTRO =
-    'Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, load it with the Skill tool by name.';
+    'Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.';
 export const OTHER_SKILLS_INTRO_ACP =
-    'Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, read the SKILL.md at the path listed for it.';
+    'Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it.';
 
 function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string {
     if (!req.auto || req.forceNoTools || req.hideOtherSkills) return '';
     const listed = new Set(ids);
     const rest = req.enabledSkills.filter(s => !listed.has(s.id)).map(s => s.id);
     if (rest.length === 0) return '';
-    const text = skillsManager.buildSkillsContext(rest, { withPaths: req.acp, namesOnly: true });
+    const text = skillsManager.buildSkillsContext(rest, { withPaths: req.acp, brief: true });
     return text ? `\n\n<other_skills>\n${req.acp ? OTHER_SKILLS_INTRO_ACP : OTHER_SKILLS_INTRO}\n${text}\n</other_skills>` : '';
 }
 

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -418,13 +419,16 @@ func skillLine(sk *jsonx.Object, acp bool) string {
 }
 
 const (
-	otherSkillsIntro    = "Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, load it with the Skill tool by name."
-	otherSkillsIntroACP = "Also installed and enabled, not picked for this message (names only): if the request clearly needs one of these, read the SKILL.md at the path listed for it."
+	otherSkillsIntro    = "Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name."
+	otherSkillsIntroACP = "Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it."
 )
 
 // otherSkillsText is turn-skills.ts's: under auto selection the enabled
-// skills the tool model did not pick follow <available_skills>, by name only, so one it
-// missed can still be loaded (Discord: Appl).
+// skills the tool model did not pick follow <available_skills>, each with the
+// first line of its description cut to 90 characters, so one it missed can
+// still be loaded (Discord: Appl). Names alone did not say what a skill was
+// for, so a task that needed one halfway through never reached for it until
+// the user named it (Discord: fan).
 func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, offered func(*jsonx.Object) bool) string {
 	if !req.Auto || req.ForceNoTools || req.HideOtherSkills {
 		return ""
@@ -440,23 +444,42 @@ func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, off
 			continue
 		}
 		n, _ := sk.Val("name").(string)
+		line := `- "` + n + `"`
+		if d := briefDescription(sk.Val("description")); d != "" {
+			line += ": " + d
+		}
 		if req.ACP {
 			p, _ := sk.Val("path").(string)
-			lines = append(lines, `- "`+n+`" (read: `+filepath.Join(p, "SKILL.md")+")")
-		} else {
-			lines = append(lines, `"`+n+`"`)
+			line += " (read: " + filepath.Join(p, "SKILL.md") + ")"
 		}
+		lines = append(lines, line)
 	}
 	if len(lines) == 0 {
 		return ""
 	}
-	// Names only: the descriptions are what the router keeps out of the
-	// prompt (buildSkillsContext's namesOnly).
-	intro, sep := otherSkillsIntro, ", "
+	intro := otherSkillsIntro
 	if req.ACP {
-		intro, sep = otherSkillsIntroACP, "\n"
+		intro = otherSkillsIntroACP
 	}
-	return "\n\n<other_skills>\n" + intro + "\n" + strings.Join(lines, sep) + "\n</other_skills>"
+	return "\n\n<other_skills>\n" + intro + "\n" + strings.Join(lines, "\n") + "\n</other_skills>"
+}
+
+// briefDescription is briefSkillDescription (electron/skills/skillsManager.ts):
+// the first non-empty line, whitespace collapsed, at most 90 code points
+// (89 and an ellipsis).
+func briefDescription(v any) string {
+	d, _ := v.(string)
+	line := ""
+	for _, l := range strings.Split(d, "\n") {
+		if l = strings.Join(strings.Fields(l), " "); l != "" {
+			line = l
+			break
+		}
+	}
+	if r := []rune(line); len(r) > 90 {
+		return strings.TrimRightFunc(string(r[:89]), unicode.IsSpace) + "…"
+	}
+	return line
 }
 
 // skillsChosenOff is turn-skill-gate.ts's: the thread's own choice is "no
