@@ -1097,6 +1097,7 @@
             "checkAgain": "Check again",
             "notificationsError": "Alma couldn’t read notifications. It will keep trying.",
             "notificationApps": "Apps (switch off to mute)",
+            "notificationAppsEmpty": "Apps show up here after their first notification.",
             "notificationIgnoreFrom": "Ignore groups or people",
             "notificationOnlyFrom": "Only these groups or people",
             "notificationNamesPlaceholder": "Names, comma separated",

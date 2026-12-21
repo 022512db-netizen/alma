@@ -44,12 +44,16 @@ type Watcher struct {
 	ReconnectMin time.Duration                                  // 0: DefaultReconnectMin
 	ReconnectMax time.Duration                                  // 0: DefaultReconnectMax
 	Now          func() time.Time                               // nil: time.Now
+	// SeenFile keeps SeenApps across restarts ("": memory only): D-Bus has
+	// no history, so without it every restart empties the settings list.
+	SeenFile string
 
 	mu           sync.Mutex
 	status       string
 	err          string
 	seen         map[string]*macnotify.SeenApp
 	order        []string
+	seenLoaded   bool
 	started      bool
 	runCtx       context.Context
 	pokeCh       chan struct{}
@@ -59,6 +63,9 @@ type Watcher struct {
 	seq     int64
 	pending []pendingItem
 	dedupe  map[dedupeKey]time.Time
+	// seenDirty: seen changed since savedAt.
+	seenDirty bool
+	savedAt   time.Time
 }
 
 func (w *Watcher) goos() string {
@@ -142,6 +149,7 @@ func (w *Watcher) Err() string {
 func (w *Watcher) SeenApps(limit int) []macnotify.SeenApp {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.loadSeenLocked()
 	out := make([]macnotify.SeenApp, 0, len(w.order))
 	for _, id := range w.order {
 		e := *w.seen[id]
@@ -366,6 +374,7 @@ func (w *Watcher) runConnected(ctx context.Context, mc MonitorConn) bool {
 		select {
 		case <-ctx.Done():
 			w.clearPending()
+			w.flushSeen()
 			return false
 		case <-w.pokeCh:
 			waiters := w.takeCheckWaiters()
@@ -377,6 +386,7 @@ func (w *Watcher) runConnected(ctx context.Context, mc MonitorConn) bool {
 			}
 			closeWaiters(waiters)
 		case <-tick.C:
+			w.flushSeen()
 			if !w.isEnabled() {
 				w.clearPending()
 				return false
@@ -389,6 +399,7 @@ func (w *Watcher) runConnected(ctx context.Context, mc MonitorConn) bool {
 			if !ok {
 				stopBatch()
 				w.flushPending()
+				w.flushSeen()
 				return w.isEnabled()
 			}
 			if w.ingest(raw) && batchTimer == nil {
@@ -422,6 +433,10 @@ func (w *Watcher) ingest(raw RawNotification) bool {
 	e.LastAt = stamp
 	e.AddChat(macnotify.ChatName(n))
 	w.mu.Unlock()
+	w.seenDirty = true
+	if now.Sub(w.savedAt) >= seenSaveEvery {
+		w.flushSeen()
+	}
 	if w.OnSeen != nil {
 		w.OnSeen()
 	}
@@ -528,9 +543,7 @@ func (w *Watcher) flushPending() {
 }
 
 func (w *Watcher) seenLocked(id, app string) *macnotify.SeenApp {
-	if w.seen == nil {
-		w.seen = map[string]*macnotify.SeenApp{}
-	}
+	w.loadSeenLocked()
 	e := w.seen[id]
 	if e == nil {
 		e = &macnotify.SeenApp{BundleID: id, App: app}
@@ -587,4 +600,35 @@ func (w *Watcher) waitOrPoke(ctx context.Context, d time.Duration) bool {
 	case <-t.C:
 		return true
 	}
+}
+
+// seenSaveEvery is how often a burst of notifications rewrites SeenFile.
+const seenSaveEvery = 3 * time.Second
+
+// loadSeenLocked reads SeenFile into seen once (w.mu held).
+func (w *Watcher) loadSeenLocked() {
+	if w.seen == nil {
+		w.seen = map[string]*macnotify.SeenApp{}
+	}
+	if w.seenLoaded {
+		return
+	}
+	w.seenLoaded = true
+	for _, a := range macnotify.LoadSeen(w.SeenFile) {
+		if w.seen[a.BundleID] == nil {
+			e := a
+			w.seen[a.BundleID] = &e
+			w.order = append(w.order, a.BundleID)
+		}
+	}
+}
+
+// flushSeen writes seen to SeenFile when it changed (Run goroutine).
+func (w *Watcher) flushSeen() {
+	if !w.seenDirty || w.SeenFile == "" {
+		return
+	}
+	w.seenDirty = false
+	w.savedAt = w.now()
+	_ = macnotify.SaveSeen(w.SeenFile, w.SeenApps(0))
 }

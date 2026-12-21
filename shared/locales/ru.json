@@ -1101,6 +1101,7 @@
             "checkAgain": "Проверить снова",
             "notificationsError": "Alma не смогла прочитать уведомления. Она будет пробовать дальше.",
             "notificationApps": "Приложения (выключите, чтобы заглушить)",
+            "notificationAppsEmpty": "Приложения появятся здесь после первого уведомления.",
             "notificationIgnoreFrom": "Игнорировать группы или людей",
             "notificationOnlyFrom": "Только эти группы или люди",
             "notificationNamesPlaceholder": "Имена через запятую",

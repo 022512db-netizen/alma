@@ -561,3 +561,47 @@ func TestWatcherUnsupportedGOOS(t *testing.T) {
 		t.Fatalf("status = %q, want unsupported", w.Status())
 	}
 }
+
+// A restart keeps the apps and chats seen before (Discord: tangcuyu: after
+// an update the routing settings listed no app at all).
+func TestWatcherSeenSurvivesRestart(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "personal", "notification-apps.json")
+	run := func(send []RawNotification) *Watcher {
+		mc := newFakeMonitorConn()
+		w := &Watcher{
+			Enabled:      func() bool { return true },
+			OnBatch:      func(macnotify.Batch) {},
+			Connect:      func(context.Context) (MonitorConn, error) { return mc, nil },
+			GOOS:         "linux",
+			BatchWindow:  20 * time.Millisecond,
+			PollInterval: 20 * time.Millisecond,
+			SeenFile:     file,
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { w.Run(ctx); close(done) }()
+		for i := 0; w.Status() != StatusOK && i < 400; i++ {
+			time.Sleep(5 * time.Millisecond)
+		}
+		for _, n := range send {
+			mc.ch <- n
+		}
+		for i := 0; len(w.SeenApps(0)) < len(send) && i < 400; i++ {
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+		<-done
+		return w
+	}
+	run([]RawNotification{{AppName: "Slack", DesktopEntry: "slack", Summary: "Amy", Body: "Lunch?"}})
+	w := run(nil)
+	apps := w.SeenApps(30)
+	if len(apps) != 1 || apps[0].BundleID != "slack" || apps[0].App != "Slack" || apps[0].Count != 1 ||
+		len(apps[0].Chats) != 1 || apps[0].Chats[0].Name != "Amy" {
+		t.Fatalf("after restart: %+v", apps)
+	}
+	info := w.Info()
+	if list, _ := info.Val("apps").([]any); len(list) != 1 {
+		t.Fatalf("Info apps = %v", info.Val("apps"))
+	}
+}

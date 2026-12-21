@@ -1096,6 +1096,7 @@
             "checkAgain": "再检查一次",
             "notificationsError": "Alma 读取通知失败，会继续重试。",
             "notificationApps": "App（关掉即静音）",
+            "notificationAppsEmpty": "App 发来第一条通知后会出现在这里。",
             "notificationIgnoreFrom": "忽略这些群或人",
             "notificationOnlyFrom": "只处理这些群或人",
             "notificationNamesPlaceholder": "名字，用逗号分隔",

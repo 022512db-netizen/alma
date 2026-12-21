@@ -122,3 +122,36 @@ func TestN2NotifChatSwitches(t *testing.T) {
 		t.Fatalf("mutedApps = %v", m)
 	}
 }
+
+// With nothing seen yet the list says when apps appear, instead of an empty
+// space that reads as broken (Discord: tangcuyu).
+func TestN2NotifAppsEmptyLine(t *testing.T) {
+	prevLang := i18n.Language()
+	i18n.SetLanguage("en")
+	t.Cleanup(func() { i18n.SetLanguage(prevLang) })
+	prevGOOS := n2PersonalGOOS
+	n2PersonalGOOS = "linux"
+	t.Cleanup(func() { n2PersonalGOOS = prevGOOS })
+
+	a := New()
+	ov := &api.D6PersonalOverview{
+		Settings:      api.D6PersonalSettings{Routing: api.D6Routing{Notifications: true}},
+		Notifications: &api.N2NotificationInfo{Status: "ok", Platform: "linux"},
+	}
+	st := &d6State{ov: ov}
+	p := theme.Light()
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(640).Padding(sgListItemPad).Gap(sgStackY).Children(func() {
+			a.n2PersonalRouting(c, p, st, st.ov)
+		})
+	}, 680, 700)
+	tt.Frame()
+	if !tt.HasText("Apps show up here after their first notification.") {
+		t.Fatalf("no empty line: %q", tt.Texts())
+	}
+	ov.Notifications.Apps = []api.N2NotificationApp{{BundleID: "slack", App: "Slack", Count: 1}}
+	tt.Frame()
+	if tt.HasText("Apps show up here after their first notification.") || !tt.HasText("Slack") {
+		t.Fatalf("with an app: %q", tt.Texts())
+	}
+}

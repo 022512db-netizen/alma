@@ -73,13 +73,20 @@ type macNotify struct {
 	lastKey string
 }
 
+// notifySeenFile keeps the apps (and chats) the watcher has seen, so the
+// settings list is still there after a restart (Discord: tangcuyu).
+func notifySeenFile() string {
+	return filepath.Join(userConfigDir("personal"), "notification-apps.json")
+}
+
 // newMacNotify is startNotificationWatcher's watcher, on whichever agent
 // the service holds (Node's start or Go's lazy attach).
 func (s *Server) newMacNotify(ctx context.Context) *macnotify.Watcher {
 	w := &macnotify.Watcher{
-		WorkDir: filepath.Join(os.TempDir(), "alma-notifications"),
-		Reader:  macnotify.SQLiteReader(store.Open),
-		GOOS:    personalGOOS,
+		WorkDir:  filepath.Join(os.TempDir(), "alma-notifications"),
+		Reader:   macnotify.SQLiteReader(store.Open),
+		GOOS:     personalGOOS,
+		SeenFile: notifySeenFile(),
 	}
 	w.Enabled = func() bool {
 		a := s.Personal.Current()
@@ -103,7 +110,8 @@ func (s *Server) newMacNotify(ctx context.Context) *macnotify.Watcher {
 // exact same personal agent pipeline as newMacNotify.
 func (s *Server) newLinuxNotify(ctx context.Context) *linuxnotify.Watcher {
 	w := &linuxnotify.Watcher{
-		GOOS: personalGOOS,
+		GOOS:     personalGOOS,
+		SeenFile: notifySeenFile(),
 	}
 	w.Enabled = func() bool {
 		a := s.Personal.Current()

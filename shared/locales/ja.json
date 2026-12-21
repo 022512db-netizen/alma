@@ -1203,6 +1203,7 @@
             "checkAgain": "もう一度確認",
             "notificationsError": "通知を読み取れませんでした。引き続き再試行します。",
             "notificationApps": "アプリ（オフでミュート）",
+            "notificationAppsEmpty": "アプリは最初の通知が届くとここに表示されます。",
             "notificationIgnoreFrom": "無視するグループや人",
             "notificationOnlyFrom": "このグループや人だけ",
             "notificationNamesPlaceholder": "名前（カンマ区切り）",

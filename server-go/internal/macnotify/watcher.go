@@ -74,6 +74,8 @@ type Watcher struct {
 	Interval time.Duration // 0: 30 s
 	DBPaths  []string      // nil: DBCandidates()
 	GOOS     string        // "": runtime.GOOS
+	// SeenFile keeps SeenApps across restarts ("": memory only).
+	SeenFile string
 
 	pollMu    sync.Mutex // one pass at a time
 	mu        sync.Mutex
@@ -84,6 +86,8 @@ type Watcher struct {
 	seen      map[string]*SeenApp
 	order     []string // seen's insertion order (Map order in Node)
 	started   bool
+	// seenLoaded: SeenFile has been read into seen.
+	seenLoaded bool
 }
 
 // Status is the watcher's status ("off" before the first pass).
@@ -103,10 +107,11 @@ func (w *Watcher) Err() string {
 	return w.err
 }
 
-// SeenApps is seenApps: busiest first, then most recent.
+// SeenApps is seenApps: busiest first, then most recent (limit 0: all).
 func (w *Watcher) SeenApps(limit int) []SeenApp {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.loadSeenLocked()
 	out := make([]SeenApp, 0, len(w.order))
 	for _, id := range w.order {
 		e := *w.seen[id]
@@ -119,7 +124,7 @@ func (w *Watcher) SeenApps(limit int) []SeenApp {
 		}
 		return out[i].LastAt > out[j].LastAt
 	})
-	if len(out) > limit {
+	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}
 	return out
@@ -250,8 +255,11 @@ func (w *Watcher) pass(src string) error {
 	w.setStatus(StatusOK, "")
 	if first {
 		// History is not news, but its apps belong in the mute list.
-		if w.seedSeen(res.Apps) && w.OnSeen != nil {
-			w.OnSeen()
+		if w.seedSeen(res.Apps) {
+			w.saveSeen()
+			if w.OnSeen != nil {
+				w.OnSeen()
+			}
 		}
 		return nil
 	}
@@ -273,8 +281,11 @@ func (w *Watcher) pass(src string) error {
 		e.AddChat(ChatName(n))
 	}
 	w.mu.Unlock()
-	if len(decoded) > 0 && w.OnSeen != nil {
-		w.OnSeen()
+	if len(decoded) > 0 {
+		w.saveSeen()
+		if w.OnSeen != nil {
+			w.OnSeen()
+		}
 	}
 	var muted []string
 	if w.Muted != nil {
@@ -293,9 +304,7 @@ func (w *Watcher) pass(src string) error {
 }
 
 func (w *Watcher) seenLocked(id, app string) *SeenApp {
-	if w.seen == nil {
-		w.seen = map[string]*SeenApp{}
-	}
+	w.loadSeenLocked()
 	e := w.seen[id]
 	if e == nil {
 		e = &SeenApp{BundleID: id, App: app}
@@ -308,6 +317,7 @@ func (w *Watcher) seenLocked(id, app string) *SeenApp {
 func (w *Watcher) seedSeen(apps []AppCount) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.loadSeenLocked()
 	added := false
 	for _, a := range apps {
 		id := strings.ToLower(jsonx.TrimJS(a.BundleID))
@@ -455,4 +465,30 @@ func SQLiteReader(open func(file string) (*sql.DB, error)) RecordReader {
 		}
 		return res, rows.Err()
 	}
+}
+
+// loadSeenLocked reads SeenFile into seen once (w.mu held).
+func (w *Watcher) loadSeenLocked() {
+	if w.seen == nil {
+		w.seen = map[string]*SeenApp{}
+	}
+	if w.seenLoaded {
+		return
+	}
+	w.seenLoaded = true
+	for _, a := range LoadSeen(w.SeenFile) {
+		if w.seen[a.BundleID] == nil {
+			e := a
+			w.seen[a.BundleID] = &e
+			w.order = append(w.order, a.BundleID)
+		}
+	}
+}
+
+// saveSeen writes seen to SeenFile.
+func (w *Watcher) saveSeen() {
+	if w.SeenFile == "" {
+		return
+	}
+	_ = SaveSeen(w.SeenFile, w.SeenApps(0))
 }

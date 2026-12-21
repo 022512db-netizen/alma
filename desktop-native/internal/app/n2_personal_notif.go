@@ -227,6 +227,11 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 		a.n2NameField(c, p, st, r, "onlyFrom", r.OnlyFrom, T("settings.personal.notificationOnlyFrom", "Only these groups or people"))
 		apps := n2NotifApps(notif, r.MutedApps)
 		if len(apps) == 0 {
+			// An empty list reads as broken (Discord: tangcuyu): say when
+			// apps appear.
+			if status == "ok" {
+				d6Xs(c, p, T("settings.personal.notificationAppsEmpty", "Apps show up here after their first notification."))
+			}
 			return
 		}
 		// rounded-md border; the header px-3 pt-2; divide-y rows px-3 py-2.
