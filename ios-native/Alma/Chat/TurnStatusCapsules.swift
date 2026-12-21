@@ -13,16 +13,20 @@ struct TurnStatusCapsules: View {
     /// ThreadModel.self)` force-unwraps, and that crashed the app in the
     /// background (as AppModel did, see AppEnvironment).
     let model: ThreadModel
-    /// A bot is speaking in this thread and its own status already says the
-    /// turn is running ("<name> is thinking…" in a bot DM, or the pulsing
-    /// dot beside the member's avatar in a bot room): the timer capsule
-    /// would say the same thing a second time, so it stays out of the way.
+    /// A bot is speaking in this thread and the speaking capsule over the
+    /// composer already says the turn is running ("<name> is thinking" with
+    /// its own timer, in a bot room and a bot DM alike): a second timer up
+    /// here would say the same thing twice, so it stays out of the way.
     var hidesWorking: Bool = false
     let openSubagents: () -> Void
 
     /// When the running turn began: the last message you sent.
-    private var startedAt: Date? {
-        model.messages.last(where: { $0.role == .user })?.createdAt
+    private var startedAt: Date? { Self.turnStart(model.messages) }
+
+    /// The clock a running turn counts from, wherever it is shown: its own
+    /// capsule, or the speaking capsule of a bot room or bot DM.
+    static func turnStart(_ messages: [ChatMessage]) -> Date? {
+        messages.last(where: { $0.role == .user })?.createdAt
     }
 
     private var runningSubagents: Int {

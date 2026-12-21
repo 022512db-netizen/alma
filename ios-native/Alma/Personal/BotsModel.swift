@@ -55,6 +55,27 @@ final class BotsModel {
         speakingByThread[threadId]
     }
 
+    /// The bot chat this thread is, if it is one: a room, or a bot's own 1:1.
+    /// Those read as a messenger (BotIMStream), not as an agent's work log.
+    func imKind(for threadId: String) -> BotIMKind? {
+        if rooms.contains(where: { $0.threadId == threadId }) { return .room }
+        // The default bot's chat is Alma's own conversation, not a bot DM.
+        if bots.contains(where: { !$0.isDefault && $0.dmThreadId == threadId }) { return .dm }
+        return nil
+    }
+
+    /// The bots waiting their turn behind `speaking` in a room, for the
+    /// speaking capsule's "+N": members only, in queue order, never the
+    /// speaker itself.
+    func queuedSpeakers(room: BotRoom?, behind speaking: BotAuthorMeta) -> [BotAuthorMeta] {
+        guard let room else { return [] }
+        var seen: Set<String> = [speaking.botId]
+        return room.queuedBotIds.compactMap { id in
+            guard seen.insert(id).inserted else { return nil }
+            return room.members.first { $0.botId == id || $0.slug == id }?.author
+        }
+    }
+
     func handleThreadGenerating(threadId: String, isGenerating: Bool, data: JSONValue) {
         // Written only on a change: every chat's start and stop comes
         // through here, and a write, even of nothing, re-runs each view that

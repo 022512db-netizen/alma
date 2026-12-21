@@ -118,6 +118,9 @@ struct ChatView: View {
     /// button, title and circles followed the page half a beat behind
     /// (Discord: Been, "对话页的顶栏也慢半拍").
     private var headerInPage: Bool { chatHeaderInPage && !personalChat }
+    /// A bot room or a bot's own chat draws as a messenger (BotIMStream):
+    /// plain bubbles, no work log. Every other chat keeps the agent look.
+    private var botIM: BotIMKind? { personalChat ? nil : app.bots.imKind(for: model.threadId) }
     /// Beside the back button on a phone: a dot and how many other chats
     /// finished a reply since they were last read (New Replies), so work
     /// done elsewhere shows from inside a chat (Discord: Been). Tapping it
@@ -592,8 +595,9 @@ struct ChatView: View {
     private func statusRow(inBand: Bool) -> some View {
         if !personalChat, inBand != Self.composerInBar {
             // A bot's own status is the one entry for a running bot turn
-            // (its "is thinking…" line, or the pulse on its room chip):
-            // the "Working 0:10" capsule beside it said the same thing twice.
+            // (the speaking capsule over the composer, with the pulse on its
+            // room chip): the "Working 0:10" capsule beside it would say the
+            // same thing, and count the same turn, a second time.
             let botSpeaking = app.bots.speakingBot(for: model.threadId) != nil
             TurnStatusCapsules(model: model, hidesWorking: botSpeaking) { showSubagents = true }
                 .padding(.leading, 16)
@@ -638,7 +642,8 @@ struct ChatView: View {
             openOnComputer: openOnComputer,
             herdrComputer: herdrComputer,
             citeJumper: citeJumper,
-            holdSettledActivity: holdSettledActivity
+            holdSettledActivity: holdSettledActivity,
+            botIM: botIM
         )
         let highlights = ChatListHighlights(
             flashedRow: flashedRow,
@@ -891,13 +896,18 @@ struct ChatView: View {
                     .padding(.horizontal, Theme.Spacing.gutter)
                     .transition(.floatUp)
                 }
-                // A bot room already shows who is speaking on the member's
-                // chip (pulsing dot + timer), so this line only covers bot
-                // DMs and other bot threads.
-                if model.isGenerating, let speaking = app.bots.speakingBot(for: model.threadId),
-                   app.bots.room(for: model.threadId) == nil {
-                    BotSpeakingPill(author: speaking)
-                        .transition(.opacity)
+                // Who is speaking, over the composer: one capsule for a bot
+                // room and for a bot DM alike. A room's member chips only
+                // carry the pulse, and the turn's own timer capsule stays
+                // hidden while a bot speaks (TurnStatusCapsules.hidesWorking),
+                // so there is one status entry and one clock on screen.
+                if model.isGenerating, let speaking = app.bots.speakingBot(for: model.threadId) {
+                    BotSpeakingCapsule(
+                        author: speaking,
+                        queued: app.bots.queuedSpeakers(room: app.bots.room(for: model.threadId), behind: speaking),
+                        startedAt: TurnStatusCapsules.turnStart(model.messages)
+                    )
+                    .transition(.opacity)
                 }
                 // A background run of Alma's waiting on Allow / Deny (Discord: fan).
                 if personalChat {

@@ -21,6 +21,16 @@ struct BotAuthorMeta: Equatable, Hashable, Sendable {
         self.avatar = j["avatar"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         self.color = j["color"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
+
+    /// A bot that came from a room member, a queued speaker or a bot profile
+    /// rather than from a message's JSON.
+    init(botId: String, slug: String, name: String, avatar: String? = nil, color: String? = nil) {
+        self.botId = botId
+        self.slug = slug.isEmpty ? botId : slug
+        self.name = name.isEmpty ? self.slug : name
+        self.avatar = avatar.flatMap { $0.isEmpty ? nil : $0 }
+        self.color = color.flatMap { $0.isEmpty ? nil : $0 }
+    }
 }
 
 struct BotProfile: Identifiable, Equatable, Sendable {
@@ -206,6 +216,11 @@ struct BotRoomMember: Identifiable, Equatable, Sendable {
 
     var id: String { botId }
 
+    /// The member as a message author (the room's avatar and name).
+    var author: BotAuthorMeta {
+        BotAuthorMeta(botId: botId, slug: slug, name: name, avatar: avatar, color: color)
+    }
+
     init?(_ j: JSONValue) {
         guard let botId = j["botId"]?.string else { return nil }
         self.botId = botId
@@ -294,6 +309,9 @@ struct BotRoom: Identifiable, Equatable, Sendable {
     var mode: String
     var maxConsecutiveTurns: Int
     var consecutiveBotTurns: Int
+    /// The bots waiting their turn behind the one speaking now
+    /// (`runtime.queuedBotIds`).
+    var queuedBotIds: [String]
     var budgetUsd: Double?
     var spentUsd: Double
     var paused: Bool
@@ -311,6 +329,7 @@ struct BotRoom: Identifiable, Equatable, Sendable {
         mode = j["mode"]?.string ?? "lead"
         maxConsecutiveTurns = j["maxConsecutiveTurns"]?.int ?? 8
         consecutiveBotTurns = j["runtime"]?["consecutiveBotTurns"]?.int ?? j["consecutiveBotTurns"]?.int ?? 0
+        queuedBotIds = (j["runtime"]?["queuedBotIds"]?.array ?? []).compactMap(\.string).filter { !$0.isEmpty }
         budgetUsd = j["budgetUsd"]?.double
         spentUsd = j["spentUsd"]?.double ?? 0
         paused = j["paused"]?.bool ?? false

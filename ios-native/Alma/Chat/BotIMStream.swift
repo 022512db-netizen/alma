@@ -1,0 +1,335 @@
+// A bot room and a bot's own chat read like a messenger, not like an agent's
+// work log: plain bubbles (the bots' on the left, yours on the right), a
+// centered time where the talk picks up again, and none of the chat's work —
+// no reasoning fold, no tool cards, no step lists, no activity rows.
+
+import SwiftUI
+
+/// Which messenger look a bot thread draws in.
+enum BotIMKind: Equatable, Sendable {
+    /// A bot room (a group): the other side's face and name lead each group.
+    case room
+    /// A bot's 1:1 chat: no face, no name.
+    case dm
+}
+
+/// How a bot thread's transcript is laid out: who wrote each bubble, which
+/// bubbles group together, where a time goes. Kept pure so the rules can be
+/// tested on their own (BotIMStreamTests); the view only draws the result.
+enum BotIMLayout {
+    enum Side: Equatable, Sendable {
+        /// Your own message, on the right.
+        case mine
+        /// A bot's message, on the left.
+        case theirs
+    }
+
+    /// One message's place in the transcript.
+    struct Row: Equatable, Sendable {
+        let messageId: String
+        let kind: BotIMKind
+        let side: Side
+        /// The bot that wrote it: nil on your own messages, and on a bot's
+        /// message the Mac sent without an author.
+        var author: BotAuthorMeta?
+        /// The first bubble of its group, which carries the face and name.
+        var groupHead: Bool
+        /// The last bubble of its group, whose tail corner is the tight one.
+        var groupTail: Bool
+        /// Space above the bubble: 4 inside a group, 16 between groups.
+        var gap: CGFloat
+        /// "15:49" when the talk picks up after a pause or on a new day.
+        var stamp: String?
+    }
+
+    /// Bubbles of one group sit closer than bubbles of different groups.
+    static let inGroupGap: CGFloat = 4
+    static let betweenGroupsGap: CGFloat = 16
+    /// A pause this long — or a new day — opens a new time stamp.
+    static let stampGap: TimeInterval = 5 * 60
+    /// Messages from one sender this close together are one group.
+    static let groupWindow: TimeInterval = 2 * 60
+
+    /// The rows a bot thread draws, in order. Messages with nothing to say
+    /// (a turn of only thinking and tool calls, folded context, a silent
+    /// reply) are left out, so they neither split a group nor hold a time.
+    static func rows(for messages: [ChatMessage], kind: BotIMKind) -> [Row] {
+        var out: [Row] = []
+        var prev: (message: ChatMessage, sender: String)?
+        for m in messages where draws(m) {
+            let side: Side = m.role == .user ? .mine : .theirs
+            let author: BotAuthorMeta? = side == .mine ? nil : BotAuthorMeta(m.metadata.raw["botAuthor"])
+            // Who is talking: you, or the bot that wrote this turn. Two bots
+            // in a room are two senders, so their bubbles never group.
+            let sender: String
+            if side == .mine {
+                sender = "you"
+            } else if let author {
+                sender = "bot:" + (author.botId.isEmpty ? author.name : author.botId)
+            } else {
+                sender = "bot:"
+            }
+            var stamp: String?
+            var gap = betweenGroupsGap
+            if let prev {
+                let delta = m.createdAt.timeIntervalSince(prev.message.createdAt)
+                let broke = delta > stampGap || !Calendar.current.isDate(prev.message.createdAt, inSameDayAs: m.createdAt)
+                if broke {
+                    stamp = label(m.createdAt)
+                } else if abs(delta) <= groupWindow, prev.sender == sender {
+                    gap = inGroupGap
+                }
+            } else {
+                stamp = label(m.createdAt)
+            }
+            // A bubble that continues a group takes the tight corner off the
+            // one above it: only the group's last bubble is its tail.
+            if gap == inGroupGap, var last = out.last {
+                last.groupTail = false
+                out[out.count - 1] = last
+            }
+            out.append(Row(messageId: m.id, kind: kind, side: side, author: author,
+                           groupHead: gap != inGroupGap, groupTail: true, gap: gap, stamp: stamp))
+            prev = (m, sender)
+        }
+        return out
+    }
+
+    /// A message this transcript draws: not the model's own context (a
+    /// compaction fold), not a machine notice, not a silent reply, and with
+    /// something in it — words, a picture or a file. A turn of only breaking
+    /// work and tool calls has none.
+    static func draws(_ m: ChatMessage) -> Bool {
+        guard m.role != .system else { return false }
+        if m.metadata.isCompactionSummary || m.metadata.isCompactionIndicator { return false }
+        if m.isHiddenRepeat || m.isSilentReply { return false }
+        if m.role == .user, m.metadata.raw["personalNudge"]?.bool == true { return false }
+        return m.imHasContent
+    }
+
+    /// The clock a pause is marked with, in the reader's own format.
+    static func label(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .shortened)
+    }
+
+    /// A bubble's corners: 14 all round, but the group's last bubble tightens
+    /// its tail to 4 — on the left under the other side's bubble in a room,
+    /// and on the right beside your own. A bot's 1:1 has no faces to say
+    /// which side a bubble is on, so its others tighten the right corner.
+    struct Corners: Equatable, Sendable {
+        var topLeading: CGFloat = 14
+        var bottomLeading: CGFloat = 14
+        var bottomTrailing: CGFloat = 14
+        var topTrailing: CGFloat = 14
+    }
+
+    static func corners(side: Side, kind: BotIMKind, groupTail: Bool) -> Corners {
+        var c = Corners()
+        let tight: CGFloat = 4
+        guard groupTail else { return c }
+        switch (side, kind) {
+        case (.theirs, .room): c.bottomLeading = tight
+        default: c.bottomTrailing = tight
+        }
+        return c
+    }
+
+    /// The bubble's words: mentions inline in the highlight colour, no chips
+    /// and no block of their own.
+    static func attributed(_ segments: [MessageText.Segment], highlight: Color) -> AttributedString {
+        var out = AttributedString()
+        for seg in segments {
+            switch seg {
+            case .text(let s):
+                out += AttributedString(s)
+            case .ref(let label, _):
+                var run = AttributedString("@" + label)
+                run.foregroundColor = highlight
+                run.backgroundColor = highlight.opacity(0.14)
+                run.inlinePresentationIntent = .stronglyEmphasized
+                out += run
+            case .skill(let name):
+                var run = AttributedString(name)
+                run.foregroundColor = highlight
+                out += run
+            }
+        }
+        return out
+    }
+}
+
+extension ChatMessage {
+    /// What a bubble in a bot room or a bot DM says: the visible words with
+    /// the composer's machine blocks peeled off, and a model's literal
+    /// `*[Tool: bash]*` narration dropped. Reasoning and tool calls never
+    /// reach these threads.
+    var imText: String {
+        let raw = MessageText.stripToolPlaceholderLines(plainText)
+        return MessageText.parse(raw, skills: metadata.slashSelectedSkills).plain.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Something to show in a messenger: words, a picture or a file.
+    var imHasContent: Bool {
+        !imText.isEmpty || parts.contains { $0.kind == .file }
+    }
+}
+
+/// One bubble of a bot thread's transcript.
+struct BotIMRow: View {
+    let info: BotIMLayout.Row
+    let message: ChatMessage
+
+    /// The transcript's width, to cap a bubble at 72% of it. Measured in a
+    /// background so it never takes part in the cell's own sizing.
+    @State private var column: CGFloat = 0
+
+    /// Bubble text: 14pt on a 1.5 line height (SF sets 14pt at about 16.7,
+    /// so four points of extra leading makes 1.5).
+    private static let fontSize: CGFloat = 14
+    private static let lineSpacing: CGFloat = 4
+    private static let padH: CGFloat = 12
+    private static let padV: CGFloat = 8
+    private static let avatar: CGFloat = 24
+
+    /// A bubble's widest, and how wide a picture inside it may be.
+    private var maxBubble: CGFloat? {
+        let w = column - 2 * Theme.Spacing.gutter
+        return w > 0 ? w * 0.72 : nil
+    }
+    private var maxContent: CGFloat? {
+        maxBubble.map { max(80, $0 - 2 * Self.padH) }
+    }
+
+    private var images: [Part] { message.parts.filter { $0.kind == .file && ($0.mediaType ?? "").hasPrefix("image/") } }
+    private var files: [Part] { message.parts.filter { $0.kind == .file && !($0.mediaType ?? "").hasPrefix("image/") } }
+    /// The bubble's words, parsed once per look: mentions inline, machine
+    /// blocks peeled off.
+    private var parsed: MessageText.Parsed {
+        MessageText.parse(MessageText.stripToolPlaceholderLines(message.plainText), skills: message.metadata.slashSelectedSkills)
+    }
+
+    private var ink: Color { info.side == .mine ? Theme.Palette.primaryForeground : Theme.Text.primary }
+    private var fill: Color { info.side == .mine ? Theme.accent : Theme.Surface.card }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let stamp = info.stamp {
+                Text(stamp)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 16)
+                    .padding(.bottom, 8)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            HStack(alignment: .top, spacing: 8) {
+                if info.side == .theirs {
+                    avatarColumn
+                    bubbleColumn
+                    Spacer(minLength: 0)
+                } else {
+                    Spacer(minLength: 0)
+                    bubbleColumn
+                }
+            }
+            .padding(.top, info.stamp == nil ? info.gap : 0)
+        }
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .frame(maxWidth: .infinity)
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { column = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, w in column = w }
+            }
+        }
+        .contextMenu { MessageMenu(text: message.imText) }
+    }
+
+    /// The room's face beside the group's first bubble, and a gap the width
+    /// of it beside the rest, so the group's bubbles line up.
+    @ViewBuilder
+    private var avatarColumn: some View {
+        if info.kind == .room, info.author != nil {
+            if info.groupHead, let author = info.author {
+                BotAvatarCircle(avatar: author.avatar, fallback: author.slug.isEmpty ? author.name : author.slug,
+                                colorHex: author.color, size: Self.avatar)
+            } else {
+                Color.clear.frame(width: Self.avatar, height: 1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var bubbleColumn: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if info.kind == .room, info.groupHead, let author = info.author, !author.name.isEmpty {
+                Text(author.name)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+            }
+            bubble
+        }
+    }
+
+    private var bubble: some View {
+        VStack(alignment: info.side == .mine ? .trailing : .leading, spacing: 6) {
+            ForEach(images) { part in
+                RemoteImage(url: part.url ?? "", maxHeight: 260)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(maxWidth: maxContent, alignment: info.side == .mine ? .trailing : .leading)
+            }
+            ForEach(files) { part in
+                ChatFilePart(part: part)
+                    .frame(maxWidth: maxContent, alignment: info.side == .mine ? .trailing : .leading)
+            }
+            if !parsed.plain.isEmpty {
+                Text(BotIMLayout.attributed(parsed.segments, highlight: info.side == .mine ? ink : Theme.accent))
+                    .font(.system(size: Self.fontSize))
+                    .foregroundStyle(ink)
+                    .lineSpacing(Self.lineSpacing)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, Self.padH)
+        .padding(.vertical, Self.padV)
+        .background(fill, in: shape)
+        .frame(maxWidth: maxBubble, alignment: info.side == .mine ? .trailing : .leading)
+    }
+
+    private var shape: UnevenRoundedRectangle {
+        let c = BotIMLayout.corners(side: info.side, kind: info.kind, groupTail: info.groupTail)
+        return UnevenRoundedRectangle(topLeadingRadius: c.topLeading, bottomLeadingRadius: c.bottomLeading,
+                                      bottomTrailingRadius: c.bottomTrailing, topTrailingRadius: c.topTrailing,
+                                      style: .continuous)
+    }
+}
+
+/// A bot is answering: three dots in a bubble on the left, as a messenger
+/// shows it. The capsule over the composer already says who and how long.
+struct BotIMTypingBubble: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulsing = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { i in
+                Circle()
+                    .fill(Theme.Text.secondary)
+                    .frame(width: 6, height: 6)
+                    .opacity(pulsing ? 1 : 0.3)
+                    .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true).delay(Double(i) * 0.15), value: pulsing)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Theme.Surface.card, in: Capsule())
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { if !reduceMotion { pulsing = true } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Thinking")
+    }
+}

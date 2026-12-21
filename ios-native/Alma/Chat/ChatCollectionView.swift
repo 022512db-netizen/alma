@@ -38,6 +38,9 @@ struct ChatCellEnvironment {
     let herdrComputer: String?
     let citeJumper: CiteJumper?
     let holdSettledActivity: Bool
+    /// A bot room or a bot's own chat: its rows are plain messenger bubbles
+    /// (BotIMStream), not the agent chat's work log. Nil for every other chat.
+    let botIM: BotIMKind?
 }
 
 /// Equatable snapshot of everything a message cell needs; constructed lazily
@@ -62,6 +65,9 @@ struct ChatRowPayload: Equatable {
     /// The words this reply ends with when the list goes on with them in
     /// rows of their own (LongText.rows).
     let longTail: String?
+    /// A bot room's or bot DM's bubble for this message (BotIMStream); nil in
+    /// every other chat.
+    let im: BotIMLayout.Row?
 }
 
 @MainActor
@@ -99,20 +105,34 @@ private struct ChatMessageCellHost: View {
     var body: some View {
         let payload = box.payload
         let env = box.env
-        MessageRow(
-            message: payload.message,
-            isLast: payload.isLast,
-            generating: payload.generating,
-            stamped: payload.stamped,
-            pats: payload.pats,
-            turnFold: payload.turnFold,
-            recoveryRepeat: payload.recoveryRepeat,
-            compaction: payload.compaction,
-            compactionInlined: payload.compactionInlined,
-            steerState: payload.steerState
-        )
-        .equatable()
-        .id(payload.sendKey)
+        Group {
+            // A bot room or a bot DM reads as a messenger: plain bubbles, no
+            // reasoning, no tool cards, no activity rows. A message with
+            // nothing to say in one (a turn of tool calls, folded context)
+            // draws no row at all.
+            if env.botIM != nil {
+                if let im = payload.im {
+                    BotIMRow(info: im, message: payload.message)
+                } else {
+                    EmptyView()
+                }
+            } else {
+                MessageRow(
+                    message: payload.message,
+                    isLast: payload.isLast,
+                    generating: payload.generating,
+                    stamped: payload.stamped,
+                    pats: payload.pats,
+                    turnFold: payload.turnFold,
+                    recoveryRepeat: payload.recoveryRepeat,
+                    compaction: payload.compaction,
+                    compactionInlined: payload.compactionInlined,
+                    steerState: payload.steerState
+                )
+                .equatable()
+                .id(payload.sendKey)
+            }
+        }
         .modifier(SendRippleBoxModifier(box: rippleBox))
         .environment(\.sendRippleLeaves, true)
         .environment(\.touchRipples, box.touchRipples)
@@ -141,6 +161,7 @@ struct ChatFooterPayload: Equatable {
     let unsent: Bool
     let stoppedSteerCount: Int
     let personalChat: Bool
+    let botIM: BotIMKind?
 }
 
 /// Ephemeral per-row visual highlights (quote jump flash, impact frame, cite mark, send wave).
@@ -279,7 +300,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var messageIdToSendKey: [String: String] = [:]
     private var isGenerating = false
     private var highlights = ChatListHighlights(flashedRow: nil, impactRow: nil, impactToken: 0, markedRow: nil, citeMark: nil, sendRipple: SendRipple())
-    private var footer = ChatFooterPayload(loadingEarlier: false, personalPatTailCount: 0, retryStatus: nil, lastError: nil, unsent: false, stoppedSteerCount: 0, personalChat: false)
+    private var footer = ChatFooterPayload(loadingEarlier: false, personalPatTailCount: 0, retryStatus: nil, lastError: nil, unsent: false, stoppedSteerCount: 0, personalChat: false, botIM: nil)
 
     // Cached per-conversation walks
     private var walkSignature: (threadId: String, count: Int, firstId: String?, lastId: String?, generating: Bool, personalChat: Bool, patDates: [Date])?
@@ -292,6 +313,10 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     /// Finished replies too long for one row, by sendKey: the words they
     /// end with, which the list goes on with in rows of their own.
     private var longTails: [String: String] = [:]
+    /// A bot room's or bot DM's messenger layout, by sendKey (BotIMStream).
+    /// Empty for every other chat.
+    private var imKind: BotIMKind?
+    private var imRows: [String: BotIMLayout.Row] = [:]
 
     // Callbacks & external collaborators
     private var onLoadEarlier: (() -> Void)?
@@ -637,10 +662,30 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 }
             }
         }
+        refreshIMRows(messages)
+    }
+
+    /// Lays a bot room or a bot DM out as a messenger (BotIMStream): who wrote
+    /// each bubble, which bubbles group, where a time goes. A plain loop over
+    /// the thread, and only bot threads walk it.
+    private func refreshIMRows(_ messages: [ChatMessage]) {
+        guard let imKind else {
+            if !imRows.isEmpty { imRows = [:] }
+            return
+        }
+        var out: [String: BotIMLayout.Row] = [:]
+        out.reserveCapacity(messages.count)
+        for row in BotIMLayout.rows(for: messages, kind: imKind) {
+            if let key = messageIdToSendKey[row.messageId] { out[key] = row }
+        }
+        imRows = out
     }
 
     private func refreshLongTails(generating: Bool, personalChat: Bool) {
         longTails.removeAll(keepingCapacity: true)
+        // A bot thread's long reply is one messenger bubble, not a head with
+        // rows of its own under it (BotIMStream).
+        guard imKind == nil else { return }
         let lastId = rows.last?.message.id
         for r in rows where r.message.role == .assistant && r.message.plainText.utf8.count > LongText.cap {
             // The reply being written shows whole as it comes.
@@ -708,7 +753,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             citeMark: highlights.markedRow == m.id ? highlights.citeMark : nil,
             personalChat: env?.personalChat ?? false,
             holdSettledActivity: env?.holdSettledActivity ?? false,
-            longTail: longTails[sendKey]
+            longTail: longTails[sendKey],
+            im: imRows[sendKey]
         )
     }
 
@@ -726,6 +772,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         self.threadId = view.env.model.threadId
         self.messages = view.messages
         self.isGenerating = view.isGenerating
+        self.imKind = view.env.botIM
         self.highlights = view.highlights
         if sendRippleBox.value != view.highlights.sendRipple {
             sendRippleBox.value = view.highlights.sendRipple
@@ -770,7 +817,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             lastError: view.lastError,
             unsent: view.unsent,
             stoppedSteerCount: view.stoppedSteerCount,
-            personalChat: view.env.personalChat
+            personalChat: view.env.personalChat,
+            botIM: view.env.botIM
         )
 
         let nextItems = buildItems(
@@ -903,7 +951,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         if let box = cellBoxes.object(forKey: cell), cell.contentConfiguration != nil, box.payload.sendKey == payload.sendKey {
             if box.payload != payload { box.payload = payload }
             if box.touchRipples !== ripples { box.touchRipples = ripples }
-            if box.env.model !== env.model || box.env.personalChat != env.personalChat || box.env.holdSettledActivity != env.holdSettledActivity || box.env.herdrComputer != env.herdrComputer {
+            if box.env.model !== env.model || box.env.personalChat != env.personalChat || box.env.holdSettledActivity != env.holdSettledActivity || box.env.herdrComputer != env.herdrComputer || box.env.botIM != env.botIM {
                 box.env = env
             }
             return
@@ -979,9 +1027,13 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                         PersonalPatLines(count: footer.personalPatTailCount)
                     }
                 case .thinking:
-                    ThinkingIndicator(retry: footer.retryStatus)
-                        .padding(.horizontal, Theme.Spacing.gutter)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if footer.botIM != nil {
+                        BotIMTypingBubble()
+                    } else {
+                        ThinkingIndicator(retry: footer.retryStatus)
+                            .padding(.horizontal, Theme.Spacing.gutter)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 case .error:
                     if let err = footer.lastError {
                         ErrorRow(

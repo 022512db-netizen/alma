@@ -96,25 +96,72 @@ struct BotAuthorHeader: View {
     }
 }
 
-/// A line of text above the composer while a bot is actively streaming in a
-/// thread that has no room chip to show it on (a bot DM): plain inline text
-/// and a spinner, no capsule chrome, so it never reads like the turn's own
-/// timer capsule. A bot room shows who is speaking on the member's chip.
-struct BotSpeakingPill: View {
+/// Who is speaking in a bot thread, in one capsule over the composer: a bot
+/// room and a bot DM say it the same way — the speaker's face, its name, the
+/// turn's timer and a spinner. A room with more bots queued behind the
+/// speaker carries a "+N" on the right; a tap cycles which of them it shows,
+/// so the thread still has one status entry per running turn.
+struct BotSpeakingCapsule: View {
     @Environment(\.colorScheme) private var scheme
+    /// The bot speaking now.
     let author: BotAuthorMeta
+    /// The bots waiting their turn behind it (a room's runtime queue).
+    var queued: [BotAuthorMeta] = []
+    /// When the running turn began: the last message you sent.
+    var startedAt: Date?
+    /// Which of `[author] + queued` the capsule shows; back to the speaker
+    /// as soon as another bot takes over.
+    @State private var pick = 0
+
+    private var speakers: [BotAuthorMeta] { [author] + queued }
+
+    private var shown: BotAuthorMeta {
+        let list = speakers
+        return list[min(max(pick, 0), list.count - 1)]
+    }
 
     var body: some View {
-        let tint = botReadableTint(author.color, dark: scheme == .dark)
+        let tint = botReadableTint(shown.color, dark: scheme == .dark)
         HStack(spacing: 6) {
-            Text("\(author.name) is thinking…")
+            BotAvatarCircle(avatar: shown.avatar, fallback: shown.slug.isEmpty ? shown.name : shown.slug,
+                            colorHex: shown.color, size: 19, speaking: true)
+            Text("\(shown.name) is thinking")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.Text.secondary)
+                .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
+            if let startedAt {
+                TimelineView(.periodic(from: startedAt, by: 1)) { ctx in
+                    Text(TurnStatusCapsules.elapsed(from: startedAt, to: ctx.date))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Text.secondary)
+                }
+            }
             ProgressView()
                 .controlSize(.mini)
                 .tint(tint)
+            if !queued.isEmpty {
+                Button {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { pick = (min(pick, speakers.count - 1) + 1) % speakers.count }
+                } label: {
+                    Text(verbatim: "+\(queued.count)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.Text.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.Surface.code, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(queued.count == 1 ? "Show the bot waiting to speak" : "Show the bots waiting to speak")
+            }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Theme.Surface.cell, in: Capsule())
+        .overlay(Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 0.75))
+        .onChange(of: author.botId) { _, _ in pick = 0 }
     }
 }
 
@@ -149,9 +196,6 @@ struct BotRoomBannerView: View {
     @State private var showNewTask = false
     @State private var busy = false
     @State private var errorText: String?
-    /// When the client first saw the current bot start speaking: the timer
-    /// beside the member's name counts from here, like the turn capsule's.
-    @State private var speakingSince: Date?
 
     private var speakingBotId: String? {
         app.bots.speakingBot(for: room.threadId)?.botId
@@ -239,17 +283,10 @@ struct BotRoomBannerView: View {
                             Text(member.name)
                                 .font(.caption.weight(isSpeaking ? .semibold : .medium))
                                 .foregroundStyle(isSpeaking ? tint : Theme.Text.primary)
-                            // Only the active member carries the timer, and as
-                            // plain 11pt digit text beside its name — the room
-                            // keeps one status entry per turn.
-                            if isSpeaking, let since = speakingSince {
-                                TimelineView(.periodic(from: since, by: 1)) { ctx in
-                                    Text(TurnStatusCapsules.elapsed(from: since, to: ctx.date))
-                                        .font(.system(size: 11).weight(.regular))
-                                        .monospacedDigit()
-                                        .foregroundStyle(Theme.Text.secondary)
-                                }
-                            }
+                            // The chip says who is speaking with the pulse on
+                            // its avatar; the name and the timer live on the
+                            // speaking capsule over the composer, so a room
+                            // still shows one status entry per turn.
                             if room.mode != "group", member.role == "lead" || member.role == "reviewer" {
                                 Text(member.role == "lead" ? LocalizedStringKey("Lead") : LocalizedStringKey("Rev"))
                                     .font(.system(size: 9, weight: .semibold))
@@ -306,9 +343,6 @@ struct BotRoomBannerView: View {
         )
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
-        .onChange(of: speakingBotId, initial: true) { _, speaking in
-            speakingSince = speaking == nil ? nil : Date()
-        }
         .sheet(isPresented: $showMembers) {
             RoomMembersSheet(room: room)
         }
