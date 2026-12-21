@@ -581,8 +581,6 @@ func isRollout(file string) bool {
 var (
 	reAppServer = regexp.MustCompile(`^` + jsS + `*` + jsNS + `*codex` + jsS + `+app-server(?:` + jsS + `|$)`)
 	reDaemon    = regexp.MustCompile(`^` + jsS + `*` + jsNS + `*codex` + jsS + `+app-server` + jsS + `(?:` + jsDot + `*` + jsS + `)?--managed-daemon(?:` + jsS + `|$)`)
-	rePaneEnv   = regexp.MustCompile(`(?:^|` + jsS + `)(?:HERDR_PANE_ID|HC_TERMINAL_ID)=(` + jsNS + `+)`)
-	reCodexHome = regexp.MustCompile(`(?:^|` + jsS + `)CODEX_HOME=(` + jsNS + `+)`)
 	// JS's /i, spelt out: Go's (?i) also folds ſ to s and K (Kelvin) to k.
 	reResumeID = regexp.MustCompile(`(?:^|` + jsS + `)[Rr][Ee][Ss][Uu][Mm][Ee]` + jsS + `+([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:` + jsS + `|$)`)
 	reResume   = regexp.MustCompile(`(?:^|` + jsS + `)resume(?:` + jsS + `|$)`)
@@ -592,20 +590,24 @@ var (
 // Codex command line followed by its environment. Codex 0.165+'s
 // app-server daemon is no pane's Codex (ParseCodexDaemon).
 func ParseCodexCommand(command string) (CodexProcess, bool) {
-	if reAppServer.MatchString(command) {
+	// Each regexp only for a line with what it must find.
+	if strings.Contains(command, "app-server") && reAppServer.MatchString(command) {
 		return CodexProcess{}, false
 	}
-	m := rePaneEnv.FindStringSubmatch(command)
-	if m == nil {
+	pane, ok := envValue(command, "HERDR_PANE_ID=", "HC_TERMINAL_ID=")
+	if !ok {
 		return CodexProcess{}, false
 	}
-	p := CodexProcess{PaneID: m[1]}
-	if h := reCodexHome.FindStringSubmatch(command); h != nil {
-		p.Home = h[1]
+	p := CodexProcess{PaneID: pane}
+	if h, ok := envValue(command, "CODEX_HOME="); ok {
+		p.Home = h
+	}
+	if !hasFoldResume(command) {
+		return p, true
 	}
 	if r := reResumeID.FindStringSubmatch(command); r != nil {
 		p.Resume = r[1]
-	} else if reResume.MatchString(command) {
+	} else if strings.Contains(command, "resume") && reResume.MatchString(command) {
 		p.Resumed = true
 	}
 	return p, true
@@ -615,12 +617,12 @@ func ParseCodexCommand(command string) (CodexProcess, bool) {
 // (`codex app-server --managed-daemon`) with the pane whose environment it
 // kept. Its pid-update-loop helper is left out.
 func ParseCodexDaemon(command string) (CodexProcess, bool) {
-	if !reDaemon.MatchString(command) {
+	if !strings.Contains(command, "--managed-daemon") || !reDaemon.MatchString(command) {
 		return CodexProcess{}, false
 	}
-	m := rePaneEnv.FindStringSubmatch(command)
-	if m == nil {
+	pane, ok := envValue(command, "HERDR_PANE_ID=", "HC_TERMINAL_ID=")
+	if !ok {
 		return CodexProcess{}, false
 	}
-	return CodexProcess{PaneID: m[1], Daemon: true}, true
+	return CodexProcess{PaneID: pane, Daemon: true}, true
 }

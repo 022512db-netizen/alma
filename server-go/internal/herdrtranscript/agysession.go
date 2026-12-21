@@ -41,8 +41,6 @@ const agyUUID = `[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-
 var (
 	agyUUIDRe      = regexp.MustCompile(`^` + agyUUID + `$`)
 	agyPresenceRe  = regexp.MustCompile(`[\\/]presence[\\/]([^\\/]+)\.lock$`)
-	agyCoreRe      = regexp.MustCompile(`(?:^|` + jsS + `)HC_TERMINAL_ID=(` + jsNS + `+)`)
-	agyPaneRe      = regexp.MustCompile(`(?:^|` + jsS + `)HERDR_PANE_ID=(` + jsNS + `+)`)
 	agyPsRe        = regexp.MustCompile(`^` + jsS + `*(\d+)` + jsS + `+(` + jsDot + `*)$`)
 	agyLogPidRe    = regexp.MustCompile(`Starting language server process with pid (\d+)`)
 	agyLogStreamRe = regexp.MustCompile(`\] [Ss][Tt][Rr][Ee][Aa][Mm][Ii][Nn][Gg] [Cc][Oo][Nn][Vv][Ee][Rr][Ss][Aa][Tt][Ii][Oo][Nn] (` + agyUUID + `)\b`)
@@ -151,11 +149,11 @@ func PresenceConversation(file string) string {
 // AgyPaneOf is agyPaneOf: the pane a command line and environment name
 // (HC_TERMINAL_ID as herdr-core's "hc:" id, else HERDR_PANE_ID), "" for none.
 func AgyPaneOf(command string) string {
-	if m := agyCoreRe.FindStringSubmatch(command); m != nil {
-		return "hc:" + m[1]
+	if v, ok := envValue(command, "HC_TERMINAL_ID="); ok {
+		return "hc:" + v
 	}
-	if m := agyPaneRe.FindStringSubmatch(command); m != nil {
-		return m[1]
+	if v, ok := envValue(command, "HERDR_PANE_ID="); ok {
+		return v
 	}
 	return ""
 }
