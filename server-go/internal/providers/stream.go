@@ -137,8 +137,8 @@ func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*st
 	if !loopback && !plain {
 		ua = set.UserAgent
 	}
-	if !loopback && shouldBypassProxyURL(u, set.Proxy.Bypass) {
-		set.Proxy = proxySettings{}
+	if !loopback {
+		set.bypassProxy(u)
 	}
 	if !loopback && set.Proxy.Enabled && set.Proxy.Type == "system" && s.ResolveSystemProxy != nil {
 		set.Proxy = proxySettings{}

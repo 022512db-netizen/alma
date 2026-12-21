@@ -2015,7 +2015,7 @@
             "password": "パスワード（オプション）",
             "proxyBypass": "プロキシ除外（オプション）",
             "proxyBypassPlaceholder": "例: *.corp.example, 100.64.0.0/10",
-            "proxyBypassHint": "直接接続するドメイン・IP・CIDR をカンマ区切りで指定します。ループバック、プライベート LAN（10/8、172.16/12、192.168/16）、.local/.internal、NO_PROXY は常に除外されます。",
+            "proxyBypassHint": "直接接続するドメイン・IP・CIDR をカンマ区切りで指定します。プライベート LAN（10/8、172.16/12、192.168/16、.local/.internal）はまず直接接続し、つながらなければプロキシを使います。ループバックと NO_PROXY は常に直接接続です。",
             "networkParameters": "ネットワークパラメータ",
             "requestTimeout": "リクエストタイムアウト",
             "seconds": "秒",

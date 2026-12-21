@@ -94,7 +94,7 @@ func (s *Service) Register(r *router.Registry) {
 		}
 	}
 	s.Channel.OnUpstreamReconnect = s.Resync
-	s.fetch = &netFetcher{DB: s.DB}
+	s.fetch = &netFetcher{DB: s.DB, ResolveSystemProxy: s.ResolveSystemProxy}
 	s.enabled = r.Enabled(Group)
 
 	r.Handle(http.MethodGet, "/api/providers", Group, false, s.List)

@@ -68,6 +68,10 @@ type netSettings struct {
 	// else 10s–1h); RequestLog is network.requestLog.
 	LLMTimeoutMs float64
 	RequestLog   bool
+	// LANFallback is the proxy a LAN host was bypassed around
+	// (bypassProxy): the dial goes direct first and through it when
+	// direct does not connect.
+	LANFallback proxySettings
 }
 
 func defaultNetSettings() netSettings {
@@ -272,6 +276,7 @@ type transportKey struct {
 	proxy proxySettings
 	ipv4  bool
 	ca    string
+	lan   proxySettings // LANFallback
 }
 
 var transports struct {
@@ -311,6 +316,10 @@ func transportFor(s netSettings, loopback bool) (*http.Transport, error) {
 			key.proxy = p
 		} else {
 			key.ipv4 = s.PreferIPv4
+			if l := s.LANFallback; l.Enabled && l.Type != "system" && l.Host != "" && l.Port > 0 {
+				l.Bypass = ""
+				key.lan = l
+			}
 		}
 	}
 	transports.Lock()
@@ -336,16 +345,8 @@ func newTransport(key transportKey) *http.Transport {
 	}
 	dialer := &net.Dialer{Timeout: 0, KeepAlive: 60 * time.Second}
 	switch {
-	case key.proxy.Enabled && key.proxy.Type == "socks5":
-		p := key.proxy
-		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return dialSOCKS5(ctx, dialer, p, addr)
-		}
 	case key.proxy.Enabled:
-		p := key.proxy
-		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			return dialConnect(ctx, dialer, p, pool, addr)
-		}
+		t.DialContext = proxyDial(dialer, key.proxy, pool)
 	case key.ipv4:
 		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return dialer.DialContext(ctx, "tcp4", addr)
@@ -353,7 +354,74 @@ func newTransport(key transportKey) *http.Transport {
 	default:
 		t.DialContext = dialer.DialContext
 	}
+	if key.lan.Enabled {
+		t.DialContext = lanFallbackDial(t.DialContext, proxyDial(dialer, key.lan, pool), proxyHostPort(key.lan))
+	}
 	return t
+}
+
+// proxyDial dials addr through p: SOCKS5, else an HTTP(S) CONNECT tunnel.
+func proxyDial(dialer *net.Dialer, p proxySettings, pool *x509.CertPool) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if p.Type == "socks5" {
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return dialSOCKS5(ctx, dialer, p, addr)
+		}
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return dialConnect(ctx, dialer, p, pool, addr)
+	}
+}
+
+// lanDirectTimeout bounds the direct try of a LAN host that has a proxy
+// to fall back on: a server on the LAN answers in milliseconds.
+var lanDirectTimeout = 3 * time.Second
+
+// lanViaProxy remembers, for a while, the LAN addresses only the proxy
+// reached, so their next connections skip the direct try.
+var lanViaProxy struct {
+	sync.Mutex
+	m map[string]time.Time
+}
+
+const lanViaProxyTTL = 10 * time.Minute
+
+// lanFallbackDial is the dial of a LAN host Alma bypasses its proxy for:
+// direct first, and through the proxy when that does not connect — a
+// company network reaches its own 10.x or .internal servers only through
+// the local proxy (Discord: TheSiren). Both failing reports the direct
+// error, as before.
+func lanFallbackDial(direct, viaProxy func(ctx context.Context, network, addr string) (net.Conn, error), proxy string) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		k := proxy + " " + addr
+		lanViaProxy.Lock()
+		at, ok := lanViaProxy.m[k]
+		lanViaProxy.Unlock()
+		if ok && time.Since(at) < lanViaProxyTTL {
+			if c, err := viaProxy(ctx, network, addr); err == nil {
+				return c, nil
+			}
+			lanViaProxy.Lock()
+			delete(lanViaProxy.m, k)
+			lanViaProxy.Unlock()
+		}
+		dctx, cancel := context.WithTimeout(ctx, lanDirectTimeout)
+		c, err := direct(dctx, network, addr)
+		cancel()
+		if err == nil || ctx.Err() != nil {
+			return c, err
+		}
+		pc, perr := viaProxy(ctx, network, addr)
+		if perr != nil {
+			return nil, err
+		}
+		lanViaProxy.Lock()
+		if lanViaProxy.m == nil {
+			lanViaProxy.m = map[string]time.Time{}
+		}
+		lanViaProxy.m[k] = time.Now()
+		lanViaProxy.Unlock()
+		return pc, nil
+	}
 }
 
 // proxyAuthority is nodeProxyAgent.ts proxyAuthority without credentials.
@@ -819,8 +887,8 @@ func (f *netFetcher) Do(ctx context.Context, method, rawURL string, headers []he
 	if !loopback && !f.Plain {
 		ua = s.UserAgent
 	}
-	if !loopback && shouldBypassProxyURL(u, s.Proxy.Bypass) {
-		s.Proxy = proxySettings{}
+	if !loopback {
+		s.bypassProxy(u)
 	}
 	if !loopback && s.Proxy.Enabled && s.Proxy.Type == "system" && f.ResolveSystemProxy != nil {
 		s.Proxy = proxySettings{}

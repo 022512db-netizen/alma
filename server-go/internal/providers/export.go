@@ -106,8 +106,8 @@ func (g GlobalTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if p, ok := ParseProxy(g.Proxy); ok && !loopback {
 		s.Proxy = p.p
 	}
-	if !loopback && shouldBypassProxyURL(req.URL, s.Proxy.Bypass) {
-		s.Proxy = proxySettings{}
+	if !loopback {
+		s.bypassProxy(req.URL)
 	}
 	tr, err := transportFor(s, loopback)
 	if err != nil {
@@ -278,8 +278,8 @@ func (g SystemGlobalTransport) RoundTrip(req *http.Request) (*http.Response, err
 			s = loadNetSettings(req.Context(), db)
 		}
 	}
-	if !loopback && shouldBypassProxyURL(req.URL, s.Proxy.Bypass) {
-		s.Proxy = proxySettings{}
+	if !loopback {
+		s.bypassProxy(req.URL)
 	}
 	if !loopback && s.Proxy.Enabled && s.Proxy.Type == "system" {
 		s.Proxy = LLMFetchOptions{ResolveSystemProxy: g.Resolve}.systemProxy(req)

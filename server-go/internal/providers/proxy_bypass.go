@@ -253,6 +253,25 @@ func shouldBypassProxyURL(u *url.URL, customBypass string) bool {
 	return false
 }
 
+// bypassProxy applies the proxy bypass to s for a request to u. A host
+// bypassed only for being on the LAN (no bypass rule of the user's or
+// NO_PROXY names it) keeps the proxy as LANFallback: tried when the
+// direct connection fails.
+func (s *netSettings) bypassProxy(u *url.URL) {
+	if !shouldBypassProxyURL(u, s.Proxy.Bypass) {
+		return
+	}
+	p := s.Proxy
+	s.Proxy = proxySettings{}
+	if !p.Enabled || p.Type == "system" || isLoopbackHost(u.Hostname()) || !isPrivateOrLocalHost(u.Hostname()) {
+		return
+	}
+	if matchesBypassList(u, os.Getenv("NO_PROXY")) || matchesBypassList(u, os.Getenv("no_proxy")) || (p.Bypass != "" && matchesBypassList(u, p.Bypass)) {
+		return
+	}
+	s.LANFallback = p
+}
+
 // shouldBypassProxyHost checks proxy bypass given only a host (e.g. SystemProxy).
 func shouldBypassProxyHost(host, customBypass string) bool {
 	if isPrivateOrLocalHost(host) {
