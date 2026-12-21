@@ -114,7 +114,7 @@ function readHead(file: string, bytes: number): string {
 }
 
 export interface PastSession {
-    agent: 'claude' | 'codex';
+    agent: 'claude' | 'codex' | 'agy';
     session: string;
     title: string;
     updated: number;
@@ -226,6 +226,76 @@ export function codexPastSessions(homes: string[], folders: string[], now = Date
     return out;
 }
 
+/** The first of a conversation's workspace URIs that is one of these folders (null when none is). */
+function agyFolderOf(uris: string, folders: Set<string>): string | null {
+    let list: unknown;
+    try {
+        list = JSON.parse(uris);
+    } catch {
+        return null;
+    }
+    if (!Array.isArray(list)) return null;
+    for (const u of list) {
+        if (typeof u !== 'string') continue;
+        try {
+            const url = new URL(u);
+            if (url.protocol !== 'file:') continue;
+            // file:///C:/x is C:\x on Windows.
+            const f = path.resolve(decodeURIComponent(url.pathname).replace(/^\/([A-Za-z]:)/, '$1'));
+            if (folders.has(f)) return f;
+        } catch {
+            /* not a URL */
+        }
+    }
+    return null;
+}
+
+/**
+ * agy's conversations of these folders, newest first, by folder: Antigravity
+ * keeps a summary of each, with the folders it ran in, in
+ * conversation_summaries.db under its data folder (Discord: Cerk). A
+ * sub-agent's conversation is part of another one and is left out.
+ */
+export function agyPastSessions(dirs: string[], folders: string[], now = Date.now(), limit = PAST_PER_FOLDER): Map<string, PastSession[]> {
+    const out = new Map<string, PastSession[]>();
+    if (!folders.length) return out;
+    const want = new Set(folders.map(f => path.resolve(f)));
+    const seen = new Set<string>();
+    const updated = 'CAST((julianday(last_modified_time) - 2440587.5) * 86400000 AS INTEGER)';
+    for (const dir of dirs) {
+        const file = path.join(dir, 'conversation_summaries.db');
+        if (!fs.existsSync(file)) continue;
+        let db: Database.Database | null = null;
+        try {
+            db = new Database(file, { readonly: true, fileMustExist: true });
+            const rows = db
+                .prepare(
+                    `SELECT conversation_id AS id, title, preview, workspace_uris AS uris, ${updated} AS updated
+                     FROM conversation_summaries WHERE parent_conversation_id = '' AND nesting_depth = 0 AND step_count > 0 AND ${updated} >= ?
+                     ORDER BY updated DESC`
+                )
+                .all(now - PAST_MAX_AGE_MS) as { id: string; title: string | null; preview: string | null; uris: string; updated: number }[];
+            for (const r of rows) {
+                if (!r.id || seen.has(r.id)) continue;
+                seen.add(r.id);
+                const folder = agyFolderOf(r.uris, want);
+                if (!folder) continue;
+                const list = out.get(folder) ?? [];
+                if (list.length >= limit) continue;
+                const title = oneLine(r.title || r.preview || '');
+                if (!title) continue;
+                list.push({ agent: 'agy', session: r.id, title, updated: Math.round(r.updated) });
+                out.set(folder, list);
+            }
+        } catch {
+            /* this folder's database can't be read */
+        } finally {
+            db?.close();
+        }
+    }
+    return out;
+}
+
 /**
  * The past sessions of these workspaces as archived-list rows (reason
  * 'past'), newest first, leaving out the sessions a tab holds now and those
@@ -233,15 +303,20 @@ export function codexPastSessions(homes: string[], folders: string[], now = Date
  */
 export function pastChats(
     workspaces: PastFolder[],
-    find: { claude: (folder: string) => PastSession[]; codex: (folders: string[]) => Map<string, PastSession[]> },
+    find: {
+        claude: (folder: string) => PastSession[];
+        codex: (folders: string[]) => Map<string, PastSession[]>;
+        agy?: (folders: string[]) => Map<string, PastSession[]>;
+    },
     skip: Set<string>
 ): ArchivedChat[] {
     const out: ArchivedChat[] = [];
     const byFolder = new Map<string, PastFolder>();
     for (const w of workspaces) if (w.folder && !byFolder.has(w.folder)) byFolder.set(w.folder, w);
     const codex = find.codex([...byFolder.keys()]);
+    const agy = find.agy?.([...byFolder.keys()]) ?? new Map<string, PastSession[]>();
     for (const [folder, w] of byFolder) {
-        const sessions = [...find.claude(folder), ...(codex.get(folder) ?? [])];
+        const sessions = [...find.claude(folder), ...(codex.get(folder) ?? []), ...(agy.get(folder) ?? [])];
         for (const s of sessions) {
             if (skip.has(`${s.agent}\n${s.session}`)) continue;
             out.push({

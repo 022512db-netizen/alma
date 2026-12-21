@@ -95,6 +95,9 @@ func (r *Runtime) PastChats() []*jsonx.Object {
 			Codex: func(fs []string) map[string][]PastSession {
 				return CodexPastSessions(r.codexHomes(), fs, now, PastPerFolder)
 			},
+			Agy: func(fs []string) map[string][]PastSession {
+				return AgyPastSessions(herdrtranscript.AgyDataDirs(r.o.Home, r.o.Getenv), fs, now, PastPerFolder)
+			},
 		}, skip)
 	}()
 	r.past = &pastCache{at: now, chats: chats}

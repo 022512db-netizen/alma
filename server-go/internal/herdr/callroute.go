@@ -351,6 +351,23 @@ func (r *CallRouter) snapshotPanes() []any {
 	return l
 }
 
+// currentPanes is hub.currentSnapshot()'s panes: the decorated snapshot,
+// where an agent the decoration recognised (agy, found by its process
+// rather than herdr's report) is named. The sleep paths read these, as
+// index.ts does; the raw snapshot left such agents out of agents-seen.json
+// (Discord: Cerk).
+func (r *CallRouter) currentPanes() []any {
+	var snap *jsonx.Object
+	if r.Snapshot != nil {
+		snap = r.Snapshot()
+	}
+	if snap == nil && r.RawSnapshot != nil {
+		snap = r.RawSnapshot()
+	}
+	l, _ := routeField(snap, "panes").([]any)
+	return l
+}
+
 // WorkspaceFolder is workspaceFolder: a workspace's configured folder (or
 // worktree root), else its first pane's, and the machine it is on ("":
 // this one); panes nil reads the snapshot's.
@@ -457,7 +474,7 @@ func (r *CallRouter) WorkspaceExtras(workspaceID string, panes []any) *jsonx.Obj
 // workspaceOfPane is workspaceOfPane: the workspace a pane is in, from the
 // snapshot, or herdr's answer for a pane too new for it ("" when unknown).
 func (r *CallRouter) workspaceOfPane(paneID string) string {
-	for _, x := range r.snapshotPanes() {
+	for _, x := range r.currentPanes() {
 		o := objOf(x)
 		if o == nil || o.Val("pane_id") != paneID {
 			continue

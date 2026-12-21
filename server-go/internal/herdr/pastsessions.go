@@ -424,6 +424,8 @@ type PastFolder struct{ WorkspaceID, Workspace, Folder string }
 type PastFinders struct {
 	Claude func(folder string) []PastSession
 	Codex  func(folders []string) map[string][]PastSession
+	// Agy is agy's conversations of these folders by folder (nil: none).
+	Agy func(folders []string) map[string][]PastSession
 }
 
 // PastChats is pastChats: the past sessions of these workspaces as
@@ -441,9 +443,13 @@ func PastChats(workspaces []PastFolder, find PastFinders, skip map[string]bool) 
 		}
 	}
 	codex := find.Codex(order)
+	var agy map[string][]PastSession
+	if find.Agy != nil {
+		agy = find.Agy(order)
+	}
 	for _, folder := range order {
 		w := byFolder[folder]
-		sessions := append(find.Claude(folder), codex[folder]...)
+		sessions := append(append(find.Claude(folder), codex[folder]...), agy[folder]...)
 		for _, s := range sessions {
 			if skip[s.Agent+"\n"+s.Session] {
 				continue

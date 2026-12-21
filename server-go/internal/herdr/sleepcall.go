@@ -247,7 +247,7 @@ func (c *SleepCalls) wake(paneID string) error {
 
 // readyIn is whether the snapshot shows the pane's agent awake and waiting.
 func (c *SleepCalls) readyIn(paneID string) bool {
-	for _, v := range c.Router.snapshotPanes() {
+	for _, v := range c.Router.currentPanes() {
 		p := objOf(v)
 		if p == nil || p.Val("pane_id") != paneID {
 			continue

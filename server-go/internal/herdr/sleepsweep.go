@@ -509,7 +509,7 @@ func (w *SleepSweep) NoteExits() int {
 	defer w.end(&w.checking)
 	c := w.Calls
 	var panes []*jsonx.Object
-	for _, v := range c.Router.snapshotPanes() {
+	for _, v := range c.Router.currentPanes() {
 		p := objOf(v)
 		if p == nil {
 			continue

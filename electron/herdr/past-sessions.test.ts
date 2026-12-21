@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { claudePastSessions, claudeProjectDir, codexPastSessions, isPastId, parseClaudeSessionHead, pastChats, pastId } from './past-sessions';
+import { agyPastSessions, claudePastSessions, claudeProjectDir, codexPastSessions, isPastId, parseClaudeSessionHead, pastChats, pastId } from './past-sessions';
 
 let tmp: string;
 beforeEach(() => {
@@ -127,5 +127,36 @@ describe('pastChats', () => {
         ]);
         expect(isPastId(rows[0].id)).toBe(true);
         expect(isPastId('abc-123')).toBe(false);
+    });
+});
+
+describe('agyPastSessions', () => {
+    it("lists agy's conversations of a folder by their workspace URIs, leaving out sub-agents, empty and old ones (Discord: Cerk)", () => {
+        const now = 1797772400000; // 2026-12-20 13:13:20 UTC
+        const db = new Database(path.join(tmp, 'conversation_summaries.db'));
+        db.exec(
+            "CREATE TABLE `conversation_summaries` (`conversation_id` text,`title` text NOT NULL DEFAULT \"\",`preview` text NOT NULL DEFAULT \"\",`step_count` integer NOT NULL DEFAULT 0,`last_modified_time` datetime NOT NULL,`workspace_uris` text NOT NULL,`parent_conversation_id` text NOT NULL DEFAULT \"\",`nesting_depth` integer NOT NULL DEFAULT 0,PRIMARY KEY (`conversation_id`))"
+        );
+        const put = db.prepare('INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,?,?)');
+        put.run('a1', 'Analyze Probe', 'Analyze Probe', 6, '2026-12-20 13:13:03.621627+00:00', '["file:///w"]', '', 0);
+        put.run('a2', '', '  Reply   with ok ', 4, '2026-12-20 13:12:48.55062+00:00', '["file:///x","file:///w/"]', '', 0);
+        put.run('a3', 'Sub', '', 3, '2026-12-20 13:12:00+00:00', '["file:///w"]', 'a1', 1);
+        put.run('a4', 'Empty', '', 0, '2026-12-20 13:12:00+00:00', '["file:///w"]', '', 0);
+        put.run('a6', 'Old', '', 2, '2026-01-01 00:00:00+00:00', '["file:///w"]', '', 0);
+        put.run('a8', 'Space', '', 2, '2026-12-20 13:11:00+00:00', '["file:///my%20dir"]', '', 0);
+        put.run('a9', 'Bad', '', 2, '2026-12-20 13:11:00+00:00', 'not json', '', 0);
+        db.close();
+        const got = agyPastSessions([path.join(tmp, 'missing'), tmp], ['/w', '/my dir'], now);
+        expect(got.get('/w')).toEqual([
+            { agent: 'agy', session: 'a1', title: 'Analyze Probe', updated: 1797772383622 },
+            { agent: 'agy', session: 'a2', title: 'Reply with ok', updated: 1797772368550 },
+        ]);
+        expect(got.get('/my dir')?.map(s => s.session)).toEqual(['a8']);
+        const rows = pastChats(
+            [{ workspace_id: 'w1', workspace: 'W', folder: '/w' }],
+            { claude: () => [], codex: () => new Map(), agy: fs_ => agyPastSessions([tmp], fs_, now) },
+            new Set(['agy\na2'])
+        );
+        expect(rows.map(r => r.id)).toEqual(['past:agy:a1']);
     });
 });

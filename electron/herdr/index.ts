@@ -32,7 +32,7 @@ import { coreEnv, HerdrCoreSetup, type HerdrSetupState } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport, samePath } from './claude-session';
 import { CodexSessionFinder, codexHomes, type CodexSessionMiss } from './codex-session';
-import { claudePastSessions, codexPastSessions, isPastId, pastChats } from './past-sessions';
+import { agyPastSessions, claudePastSessions, codexPastSessions, isPastId, pastChats } from './past-sessions';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piReportSeq, piSessionReport, piSessionTitle, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
 import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionsFor, opencodeTitleMatches } from './opencode-history';
@@ -3505,7 +3505,15 @@ export class HerdrService {
                 .filter(w => !!w.folder && path.isAbsolute(w.folder) && fs.existsSync(w.folder))
                 .map(w => ({ workspace_id: w.workspace_id, workspace: w.label, folder: w.folder as string }));
             const dirs = this.claudeConfigDirsNow();
-            chats = pastChats(workspaces, { claude: f => claudePastSessions(dirs, f, now), codex: fs_ => codexPastSessions(codexHomes(), fs_, now) }, skip);
+            chats = pastChats(
+                workspaces,
+                {
+                    claude: f => claudePastSessions(dirs, f, now),
+                    codex: fs_ => codexPastSessions(codexHomes(), fs_, now),
+                    agy: fs_ => agyPastSessions(agyDataDirs(), fs_, now),
+                },
+                skip
+            );
         } catch (err) {
             console.warn(`[herdr] past sessions: ${err instanceof Error ? err.message : err}`);
         }

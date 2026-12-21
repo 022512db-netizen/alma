@@ -208,7 +208,7 @@ func (c *SleepCalls) agentDeps() AgentDeps {
 
 // paneSession is the snapshot's pane (nil when it has none).
 func (c *SleepCalls) paneSession(paneID string) *jsonx.Object {
-	for _, v := range c.Router.snapshotPanes() {
+	for _, v := range c.Router.currentPanes() {
 		if p := objOf(v); p != nil && p.Val("pane_id") == paneID {
 			return p
 		}
