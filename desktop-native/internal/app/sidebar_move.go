@@ -95,23 +95,23 @@ func (a *App) mvAnyInProject(ids []string) bool {
 	return false
 }
 
-// mvOffer reports whether t's menu has Move to project: some project other
-// than its own, or Uncategorized for one in a project; no turn running in
-// it.
+// mvOffer reports whether t's menu has Move to project: always, as New
+// project… is there even before any project exists. Hidden until a
+// project existed or while a turn ran, it read as a missing feature
+// (Discord: xiaoyumuxi); a running thread gets it dimmed (mvBusy).
 func (a *App) mvOffer(t *api.Thread) bool {
-	if t == nil || a.generating[t.ID] {
-		return false
-	}
-	if a.mvInProject(t) {
-		return true
-	}
-	cur := a.mvCurrent(t)
-	for _, ws := range a.mvProjects() {
-		if ws.ID != cur {
-			return true
-		}
-	}
-	return false
+	return t != nil
+}
+
+// mvBusy reports whether t is mid-turn: its folder can't change under a
+// running agent, so Move to project waits for the reply to end.
+func (a *App) mvBusy(t *api.Thread) bool {
+	return t != nil && a.generating[t.ID]
+}
+
+// mvBusyLabel says why Move to project is dimmed.
+func mvBusyLabel() string {
+	return i18n.T("sidebar.contextMenu.moveWhenIdle", "Can be moved once the reply ends")
 }
 
 // mvNewID is the pick of New project… in mvItems.
@@ -366,9 +366,7 @@ func (a *App) mvSelRowMenu(row ui.Element, id string) {
 // Move to project, the bar's Favorite and Delete.
 func (a *App) mvBatchItems(c *ui.Context, p *theme.Palette, item func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool, sub func(key string, icon *ui.SVG, label string), close func()) {
 	ids := a.sbSelectedIDs()
-	if len(a.mvProjects()) > 0 || a.mvAnyInProject(ids) {
-		sub("bmove", luFolderInput, mvLabel())
-	}
+	sub("bmove", luFolderInput, mvLabel())
 	sub("bgroup", luLayers, i18n.T("sidebar.groups.group", "Group"))
 	if item("bfav", luStar, p.Foreground, sbSelFavLabel(a.sbAllFavorited(ids)), p.Foreground) {
 		a.sbFavoriteSelected(ids)

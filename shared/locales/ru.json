@@ -4430,6 +4430,7 @@
             "moveToProject": "Переместить в проект",
             "movedToProject": "Перемещено в {{name}}",
             "moveToNewProject": "Новый проект…",
+            "moveWhenIdle": "Можно переместить, когда ответ закончится",
             "projectCreated": "Проект создан",
             "filesLeftBehind": "В старой папке осталось элементов: {{count}}",
             "notTemporary": "У этого чата уже есть проект.",

@@ -1042,9 +1042,8 @@ func (a *App) sbBatchMenuItems(c *ui.Context, p *theme.Palette, item func(key st
 	if len(s.lp.labels.list) > 0 {
 		sub("blabels", sbITag, i18n.T("sidebar.gtd.toggleLabel", "Toggle Label"))
 	}
-	if len(a.mvProjects()) > 0 || a.mvAnyInProject(a.sbSelectedIDs()) {
-		sub("bmove", luFolderInput, mvLabel()) // sidebar_move.go
-	}
+	// Move to project: sidebar_move.go; New project… even with none yet.
+	sub("bmove", luFolderInput, mvLabel())
 	sub("bgroup", luLayers, i18n.T("sidebar.groups.group", "Group")) // sb_groups.go
 	if ids := a.sbSelectedIDs(); len(ids) > 0 {
 		if item("bfav", luStar, p.Foreground, sbSelFavLabel(a.sbAllFavorited(ids)), p.Foreground) {

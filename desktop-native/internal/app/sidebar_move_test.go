@@ -108,9 +108,66 @@ func TestMoveToProjectList(t *testing.T) {
 		t.Fatalf("a worktree's thread files under %q", cur)
 	}
 	a.generating["t3"] = true
-	if a.mvOffer(a.threadByID("t3")) {
-		t.Fatal("offered while a turn runs")
+	if !a.mvBusy(a.threadByID("t3")) {
+		t.Fatal("not dimmed while a turn runs")
 	}
+}
+
+// TestMoveToProjectWhileRunning (Discord: xiaoyumuxi): a running chat's
+// menu still has Move to project, dimmed; it opens no submenu, and a
+// click says why. Once the turn ends it opens as usual.
+func TestMoveToProjectWhileRunning(t *testing.T) {
+	a, _ := mvSeed(t)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.SetScale(2)
+	mvFrames(tt, 3)
+	r, ok := tt.Find("Loose chat")
+	if !ok {
+		t.Fatalf("row not found: %q", tt.Texts())
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	mvFrames(tt, 20)
+	// The turn starts with the menu up (a running chat's row moves to
+	// Working); the menu follows the thread, not the row.
+	a.generating["t3"] = true
+	defer func() { inbox = inboxState{} }() // a stopped chat stays folded in Working a while
+	mvFrames(tt, 4)
+	m, ok := tt.Find("Move to project")
+	if !ok {
+		t.Fatalf("Move to project hidden while running: %q", tt.Texts())
+	}
+	tt.Move(m.X+m.W/2, m.Y+m.H/2)
+	mvFrames(tt, 20)
+	if a.sb.subOpen == "move" {
+		t.Fatal("the submenu opened while a turn runs")
+	}
+	a.toasts = nil
+	tt.ClickAt(m.X+m.W/2, m.Y+m.H/2)
+	mvFrames(tt, 4)
+	said := false
+	for _, it := range a.toasts {
+		if strings.Contains(it.title, "once the reply ends") {
+			said = true
+		}
+	}
+	if !said {
+		t.Fatalf("no reason given; toasts=%d", len(a.toasts))
+	}
+	mvShot(t, tt, "move-to-project-running")
+}
+
+// TestMoveToProjectNoProjects: with no project yet, Move to project is
+// still there, holding New project….
+func TestMoveToProjectNoProjects(t *testing.T) {
+	a, _ := mvSeed(t)
+	a.sb.workspaces = nil
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.SetScale(2)
+	mvFrames(tt, 3)
+	sub := mvOpenSub(t, tt, a, "Loose chat")
+	sub("New project…")
 }
 
 // TestMoveToProjectMenu: right-click a row, Move to project, pick one:

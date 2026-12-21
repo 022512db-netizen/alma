@@ -4382,6 +4382,7 @@
             "moveToProject": "プロジェクトに移動",
             "movedToProject": "{{name}} に移動しました",
             "moveToNewProject": "新しいプロジェクト…",
+            "moveWhenIdle": "返信が終わると移動できます",
             "projectCreated": "プロジェクトを作成しました",
             "filesLeftBehind": "{{count}} 件の項目が元のフォルダに残りました",
             "notTemporary": "このチャットにはすでにプロジェクトがあります。",

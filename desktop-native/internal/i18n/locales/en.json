@@ -4423,6 +4423,7 @@
             "moveToProject": "Move to project",
             "movedToProject": "Moved to {{name}}",
             "moveToNewProject": "New project…",
+            "moveWhenIdle": "Can be moved once the reply ends",
             "projectCreated": "Project created",
             "filesLeftBehind": "{{count}} items stayed in the old folder",
             "notTemporary": "This chat already has a project.",

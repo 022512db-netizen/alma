@@ -337,7 +337,13 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
-			if a.mvOffer(t) {
+			if a.mvBusy(t) { // sidebar_move.go: dimmed, not gone, while a turn runs
+				// No tooltip: it would sit over the item above; a click says why.
+				b := sbMenuItem(c, p, "move", luFolderInput, p.MutedForeground, mvLabel(), p.MutedForeground, nil).Opacity(.6).Cursor(ui.CursorNotAllowed)
+				if itemEl(b, "move") {
+					a.showToast(mvBusyLabel())
+				}
+			} else if a.mvOffer(t) {
 				sub("move", luFolderInput, mvLabel()) // sidebar_move.go
 			}
 			if !a.persThread(t.ID) && !sbIsCron(t) {
