@@ -148,8 +148,9 @@ Sections, top to bottom, with what each holds:
 - **Chrome Relay** — let Alma drive your own Chrome through the extension.
 - **Remote Access** — pair the iPhone/Android app with this computer (scan
   the QR code). The desktop keeps an outbound connection to a relay, so no
-  port forwarding is needed; device name and a self-hosted relay are set
-  here too.
+  port forwarding is needed; device name, a self-hosted relay (with a link to
+  the installation guide and a **Set up with Alma** button backed by the
+  bundled `relay-setup` skill) are set here too.
 - **Team** — shared projects and threads with teammates.
 - **User Interface** — font family and size, interface density, Chat Width,
   Reply Style, Sidebar Width.

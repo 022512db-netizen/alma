@@ -30,8 +30,64 @@ func init() {
 const (
 	mobileRelayDefaultURL = "https://relay.alma.now"
 	mobileRelayGuideURL   = "https://github.com/yetone/alma-relay"
+	mobileRelayGuideURLZH = "https://github.com/yetone/alma-relay/blob/main/README.zh-CN.md"
 	mobileRelayConnectURL = "https://community.alma.now/connect-desktop"
 )
+
+// mobileRelayGuideURLForLocale points Chinese UI users to the Chinese guide
+// and everyone else to the English repository README.
+func mobileRelayGuideURLForLocale() string {
+	if strings.HasPrefix(i18n.Language(), "zh") {
+		return mobileRelayGuideURLZH
+	}
+	return mobileRelayGuideURL
+}
+
+// mobileRelaySetupWithAlma starts a fresh no-project Alma chat asking Alma to
+// help deploy and configure a self-hosted Relay server using the bundled
+// relay-setup skill. When the server and a chat model are ready it submits
+// immediately (one-click); otherwise it stages the prompt in the composer so
+// the user can pick a model or connect and press Send.
+func (a *App) mobileRelaySetupWithAlma() {
+	prompt := i18n.T("settings.mobileRelay.setupWithAlmaPrompt",
+		"Use the relay-setup skill to help me deploy and configure my own Alma Relay server.")
+	root := a.rcRoot()
+	if root.rc.sel != "" {
+		root.rcSelect("")
+	}
+	if root.draft == nil {
+		root.draft = map[string]string{}
+	}
+	root.cmpInit()
+	root.ux17NewChatNoProject()
+	// Attach the bundled relay-setup skill explicitly when loaded so users
+	// who turned off Auto skills still get the authoritative deployment guide.
+	for _, sk := range root.cmp.skillList {
+		if sk.Enabled && strings.EqualFold(sk.Name, "relay-setup") {
+			cur := root.cmpSkills("")
+			sel := cmpSel{ids: []string{sk.ID}}
+			if !cur.auto {
+				sel.ids = append([]string{}, cur.ids...)
+				if !cmpHasID(sel.ids, sk.ID) {
+					sel.ids = append(sel.ids, sk.ID)
+				}
+			}
+			root.cmp.skills[""] = &sel
+			break
+		}
+	}
+	a.closeSettings()
+	if root != a {
+		root.closeSettings()
+	}
+	root.menusShowWindow()
+	if root.client != nil && root.socket != nil && root.pickModel() != "" && root.cmpSubmit("", prompt) {
+		return
+	}
+	k := ""
+	root.draft[k] = prompt
+	root.cmp.caret, root.cmp.caretKey, root.cmp.refFocus = len([]rune(prompt)), k, &k
+}
 
 var (
 	mobileRelayUnauthorizedRE = regexp.MustCompile(`(?i)token|sign in|account`)
@@ -391,6 +447,45 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	}
+	// selfHostRow: how to install your own relay server, plus one-click Alma setup.
+	selfHostRow := func() {
+		guideURL := mobileRelayGuideURLForLocale()
+		ui.Row(c.Key("mr-selfhost")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Padding(sgStackY, 0, 0, 0).
+			Border(1, p.Border).BorderWidth(1, 0, 0, 0).Children(func() {
+			ui.Row(c).Gap(sgListItemPad).AlignItems(ui.Start).Shrink(1).MinWidth(0).Children(func() {
+				ui.Icon(c, siMobileRelayServer).Size(18, 18).TextColor(p.MutedForeground).Shrink(0).Margin(sgTextY, 0, 0, 0)
+				ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
+					medium(T("settings.mobileRelay.selfHostedTitle", "Self-hosted relay"))
+					desc := T("settings.mobileRelay.selfHostedCardDesc",
+						"Run your own relay server for lower latency or full control.")
+					if usingCustom {
+						desc = T("settings.mobileRelay.customRelayHint",
+							"Uses your self-hosted relay ({{host}}).", "host", mobileRelayHost(relayURL))
+					}
+					xs(desc, p.MutedForeground).Margin(sgTextY, 0, 0, 0)
+					guideLabel := T("settings.mobileRelay.selfHostedInstallGuide", "How to install")
+					b := ui.ButtonBase(c.Key("mr-selfhost-guide")).Row().Gap(3.25).AlignItems(ui.Center).AlignSelf(ui.Start).Shrink(0).
+						Margin(sgTextY, 0, 0, 0).Label(guideLabel)
+					if b.Clicked() {
+						c.OpenURL(guideURL)
+					}
+					b.Children(func() {
+						tx := ui.Text(c, guideLabel).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
+						if b.Hovered() {
+							tx.Underline()
+						}
+						ui.Icon(c, siMobileRelayExternalLink).Size(11, 11).TextColor(p.Foreground).Shrink(0)
+					})
+				})
+			})
+			if a.hdsAlmaOn() {
+				if g5Button(c.Key("mr-setup-alma"), p, g5Btn{v: g5Outline, sm: true, icon: siMobileRelaySparkles, iconGap: 4.875},
+					T("settings.mobileRelay.setupWithAlma", "Set up with Alma")).Clicked() {
+					a.mobileRelaySetupWithAlma()
+				}
+			}
+		})
+	}
 	// relayServer: the Alma relay or a self-hosted one.
 	relayServer := func() {
 		ui.Column(c).Children(func() {
@@ -452,7 +547,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				}).
 				Children(func() {
 					label := T("settings.mobileRelay.selfHostedGuide", "Deployment guide")
-					l := ui.Link(c.Key("mr-guide"), label, mobileRelayGuideURL).TextColor(p.Foreground)
+					l := ui.Link(c.Key("mr-guide"), label, mobileRelayGuideURLForLocale()).TextColor(p.Foreground)
 					if l.Hovered() {
 						l.Underline()
 					}
@@ -537,6 +632,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 					})
 				}
 				errLine(false)
+				selfHostRow()
 				return
 			}
 			g5Hdr(c, p, siMobileRelayQrCode, T("settings.mobileRelay.pairTitle", "Pair your phone"), sgInlineX)
@@ -558,6 +654,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				}
 				e2eRow()
 				a.ws1UnlockRow(c, p) // ws1_unlock_windows.go: the lock screen from the phone
+				selfHostRow()
 			})
 		}
 

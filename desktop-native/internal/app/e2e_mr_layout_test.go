@@ -82,6 +82,11 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 		if _, ok := tt.Find("Enable"); ok {
 			t.Errorf("%s off: Enable before signing in", scheme)
 		}
+		for _, s := range []string{"Self-hosted relay", "How to install", "Set up with Alma"} {
+			if _, ok := tt.Find(s); !ok {
+				t.Errorf("%s off: no %q", scheme, s)
+			}
+		}
 		tt.Move(1, 1)
 		shot(t, tt, scheme+"-mr-off")
 		setStatus(map[string]any{"enabled": false, "serverUrl": "https://relay.alma.now", "hasToken": true, "accountEmail": "someone@example.com", "state": "stopped", "autoDeviceName": "HQ"})
@@ -99,7 +104,7 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 		if st.qrImg == nil {
 			t.Fatalf("%s on: no QR", scheme)
 		}
-		for _, s := range []string{"Pair your phone", "Install Alma on your phone", "Disable", "Sign in again", "Continue projects on another computer"} {
+		for _, s := range []string{"Pair your phone", "Install Alma on your phone", "Disable", "Sign in again", "Self-hosted relay", "How to install", "Set up with Alma", "Continue projects on another computer"} {
 			if _, ok := tt.Find(s); !ok {
 				t.Errorf("%s on: no %q", scheme, s)
 			}
