@@ -25,8 +25,6 @@ import (
 // busyAgent is the personal agent as the fork uses it (*personal.Agent).
 type busyAgent interface {
 	SideReplyFor(ctx context.Context, userMessageID, text, context_ string) (personal.SideReply, bool)
-	DispatchWhileBusy(ctx context.Context, threadID, text, contextFile, userMessageID string) *jsonx.Object
-	BusyDispatchWords(ctx context.Context, userMessageID, text, sideReply string) (string, bool)
 	ReplyTarget(ctx context.Context, threadID string, opts *jsonx.Object) any
 }
 
@@ -155,11 +153,10 @@ func busyForkText(userMessage json.RawMessage) (string, string) {
 	return jsonx.TrimJS(strings.Join(texts, "\n")), ""
 }
 
-// answerBusyMainTurn: a side reply, else a background run, else the turn
-// in progress (requeue).
+// answerBusyMainTurn: a side reply, else the turn in progress (requeue).
 func (s *Server) answerBusyMain(ctx context.Context, ths *threadshttp.Service, agent busyAgent, threadID, savedID, text, context_ string,
 	push func(ctx context.Context, typ string, data any) error, requeue func()) error {
-	// Work gets the "on it" ack before it is dispatched.
+	// Work gets the "on it" ack before the turn in progress takes it.
 	side, sideOK := agent.SideReplyFor(ctx, savedID, text, context_)
 	say := func(reply, runID string) error {
 		// Quotes the message it answers once other rows landed under it.
@@ -168,41 +165,26 @@ func (s *Server) answerBusyMain(ctx context.Context, ths *threadshttp.Service, a
 		return err
 	}
 	switch {
-	case sideOK && side.Same:
-		if err := say(side.Reply, ""); err != nil {
-			return err
+	case sideOK && (side.Same || side.Work):
+		// Work goes to the turn in progress too, as a steer: it stays in
+		// this conversation, where its answer and any permission it asks
+		// for show. A background run of its own opened a second
+		// conversation beside this one, and the user had to go into it to
+		// find its prompts (Discord: fan).
+		if side.Reply != "" {
+			if err := say(side.Reply, ""); err != nil {
+				return err
+			}
 		}
-		log.Printf("[Personal] busy main conversation: same request as the turn in progress, folded into it")
-	case sideOK && !side.Work:
+		log.Printf("[Personal] busy main conversation: folded into the turn in progress (work %v)", side.Work)
+	case sideOK:
 		if err := say(side.Reply, ""); err != nil {
 			return err
 		}
 		log.Printf("[Personal] busy main conversation: answered on the side")
 		return nil
 	}
-	var run *jsonx.Object
-	if !(sideOK && side.Same) {
-		run = agent.DispatchWhileBusy(ctx, threadID, text, s.herdrContextFile(ctx, threadID), savedID)
-	}
-	if run != nil {
-		runID, _ := run.Val("id").(string)
-		if _, err := ths.UpdateMessageMetadata(ctx, savedID, busyPatch("personalDispatch", run.Val("id"))); err != nil {
-			return err
-		}
-		reply := ""
-		if sideOK {
-			reply = side.Reply
-		}
-		if words, ok := agent.BusyDispatchWords(ctx, savedID, text, reply); ok && words != "" {
-			if err := say(words, runID); err != nil {
-				return err
-			}
-		}
-		runThread, _ := run.Val("threadId").(string)
-		log.Printf("[Personal] busy main conversation: message became run %s in %s", runID, runThread)
-		return nil
-	}
-	// No run: the turn in progress takes it, or a turn of its own.
+	// The turn in progress takes it, or a turn of its own if it ended.
 	if _, err := ths.UpdateMessageMetadata(ctx, savedID, busyPatch("personalBusy", false)); err != nil {
 		return err
 	}

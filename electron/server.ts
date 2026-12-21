@@ -24983,7 +24983,7 @@ Write it in the same language as the user's message (or the agent's reply if the
     ): Promise<void> {
         const agent = getPersonalAgent();
         if (!agent) return;
-        // Work gets the "on it" ack before it is dispatched.
+        // Work gets the "on it" ack before the turn in progress takes it.
         const side = await agent.sideReplyFor(savedId, text, context);
         const say = (reply: string, runId?: string) => {
             // Quotes the message it answers once other rows landed under it (replyTarget.ts).
@@ -24997,34 +24997,23 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
             );
         };
-        if (side?.same) {
+        if (side?.same || side?.work) {
             // It asks for what the turn in progress is already doing ("可以",
             // then "提个 issue。"): a run of its own would do it a second time
-            // (Discord: xsw). That turn takes it below, as a steer, and sees it
-            // next to what it has already done.
-            await say(side.reply);
-            console.log(`[Personal] busy main conversation: same request as the turn in progress, folded into it`);
-        } else if (side && !side.work) {
+            // (Discord: xsw). New work goes to that turn too: a background
+            // run of its own opened a second conversation beside this one,
+            // and the user had to go into it to find its answer and the
+            // permissions it asked for (Discord: fan). That turn takes it
+            // below, as a steer, and sees it next to what it has already done.
+            if (side.reply) await say(side.reply);
+            console.log(`[Personal] busy main conversation: folded into the turn in progress (work ${side.work})`);
+        } else if (side) {
             await say(side.reply);
             console.log(`[Personal] busy main conversation: answered on the side`);
             return;
         }
-        const run = side?.same ? null : await this.dispatchBusyRun(agent, threadId, savedId, text);
-        if (run) {
-            const updated = databaseService.updateMessageMetadata(savedId, { personalDispatch: run.id } as Record<string, unknown>);
-            if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
-            // Words a model said for this message when there are any: a stock
-            // line reads as a bot. But with no side reply and no ack reaction
-            // the user would see nothing until the run is done, so say it was taken.
-            const words = await agent.busyDispatchWords(savedId, text, side);
-            if (words) await say(words, run.id);
-            console.log(`[Personal] busy main conversation: message became run ${run.id} in ${run.threadId}`);
-            return;
-        }
-        // No run (the same request as the turn in progress, or none could
-        // start: budget, no model): the turn in progress takes it, or a turn
-        // of its own if that one has ended meanwhile — so it is the main
-        // conversation's to answer after all.
+        // The turn in progress takes it, or a turn of its own if that one
+        // has ended meanwhile — it is the main conversation's to answer.
         const back = databaseService.updateMessageMetadata(savedId, { personalBusy: false } as Record<string, unknown>);
         if (back) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(back));
         if (this.isGenerationActuallyLive(threadId)) {
@@ -25038,16 +25027,6 @@ Write it in the same language as the user's message (or the agent's reply if the
             this.markSteeringRowsState(threadId, [savedId], 'delivered');
             await this.generateChatResponse(threadId, model, null, { source: 'steering-followup' });
         }
-    }
-
-    private async dispatchBusyRun(agent: NonNullable<ReturnType<typeof getPersonalAgent>>, threadId: string, savedId: string, text: string) {
-        let contextFile: string | null = null;
-        try {
-            contextFile = writeConversationFile(conversationSnapshotDir(), threadId, databaseService.getActivePathMessages(threadId));
-        } catch {
-            /* context is a courtesy */
-        }
-        return agent.dispatchWhileBusy(threadId, text, contextFile, savedId);
     }
 
     /** Appends a message at the end of a thread's active path and tells the clients. */

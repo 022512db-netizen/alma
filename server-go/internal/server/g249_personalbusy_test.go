@@ -161,7 +161,7 @@ func TestG249PersonalBusyFork(t *testing.T) {
 	if !strings.HasPrefix(userID, "main--user-steer-") {
 		t.Fatalf("user row %s", userID)
 	}
-	if _, meta := row(userID); meta != `{"sentAtTimeZone":"UTC","source":"app","steering":true,"personalBusy":true}` {
+	if _, meta := row(userID); meta != `{"sentAtTimeZone":"UTC","source":"app","steering":true,"steeringState":"queued","personalBusy":true}` {
 		t.Errorf("user meta %s", meta)
 	}
 	if want := userID + " | 我好困 | user: fix the build\nassistant: on it"; len(agent.asked) != 1 || agent.asked[0] != want {
@@ -182,36 +182,37 @@ func TestG249PersonalBusyFork(t *testing.T) {
 		t.Errorf("chat: dispatch %q requeued %q events %q", agent.dispatch, requeued, events)
 	}
 
-	// Work: an ack, a run, the run's words under it; the quote reaches the run.
+	// Work: an ack, then the turn in progress takes it, as the same request
+	// does; no run of its own beside this conversation (Discord: fan).
 	agent.asked = nil
-	agent.side = personal.SideReply{Work: true}
+	agent.side = personal.SideReply{Reply: "我看下", Work: true}
 	agent.run = jsonx.NewObject()
 	agent.run.Set("id", "r1")
 	agent.run.Set("threadId", "t-run")
 	agent.words = "这条我另开了一个后台任务在弄，弄完把结果发你。"
+	before := count()
 	if forked, _ := send(text("查下天气"), `{"replyTo":{"messageId":"main--a0","threadId":"main","role":"assistant","excerpt":"on it"}}`); !forked {
 		t.Fatal("work not forked")
 	}
 	ids = lastRows(2)
 	userID, sayID = ids[0], ids[1]
-	if _, meta := row(userID); !strings.Contains(meta, `"personalBusy":true,"personalDispatch":"r1"`) {
+	if _, meta := row(userID); !strings.Contains(meta, `"personalBusy":false`) || strings.Contains(meta, "personalDispatch") {
 		t.Errorf("work user meta %s", meta)
 	}
-	wantAsk := "[The user is replying to your (the assistant’s) earlier message (message id main--a0). Quoted excerpt:\n> on it\n\"This\"/\"that\" in their message refers to the quoted message.]\n\n查下天气"
-	if len(agent.dispatch) != 1 || agent.dispatch[0] != "main | "+wantAsk+" | "+userID+" | file" {
-		t.Errorf("dispatch %q", agent.dispatch)
+	if count() != before+2 || len(agent.dispatch) != 0 {
+		t.Errorf("work: rows %d dispatch %q", count()-before, agent.dispatch)
 	}
-	if _, meta := row(sayID); !strings.HasPrefix(meta, `{"personal":{"type":"message","runId":"r1"},`) {
-		t.Errorf("work say meta %s", meta)
+	if msg, meta := row(sayID); !strings.Contains(msg, `"text":"我看下"`) || !strings.HasPrefix(meta, `{"personal":{"type":"message"},`) {
+		t.Errorf("work say %s %s", msg, meta)
 	}
-	if strings.Join(events, ",") != "message_added,message_updated,message_added" {
-		t.Errorf("work events %q", events)
+	if len(requeued) != 1 || requeued[0] != userID+` [{"type":"text","text":"查下天气"}]` {
+		t.Errorf("work requeued %q", requeued)
 	}
 
 	// The same request as the turn in progress: said, then the turn takes it.
-	agent.dispatch = nil
+	requeued = nil
 	agent.side = personal.SideReply{Reply: "好的，这就提", Same: true}
-	before := count()
+	before = count()
 	if forked, _ := send(text("提个 issue。"), ""); !forked {
 		t.Fatal("same not forked")
 	}

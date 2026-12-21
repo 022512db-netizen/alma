@@ -2223,6 +2223,18 @@ class AppModel {
     fun pendingApproval(toolCallIds: Collection<String>): PendingApproval? =
         pendingApprovals.firstOrNull { a -> a.toolCallId != null && a.toolCallId in toolCallIds }
 
+    /** Tool calls a background run of Alma's waits on, for the personal
+     *  chat [mainId] to show over its composer: the run's own chat is one
+     *  tap away, and nothing said it was waiting (Discord: fan). */
+    fun personalRunApprovals(mainId: String): List<PendingApproval> {
+        if (pendingApprovals.isEmpty()) return emptyList()
+        val runThreads = personalRuns.byThread.keys
+        return pendingApprovals.filter { a ->
+            val t = a.threadId
+            t != null && t != mainId && (t in runThreads || threads.any { it.id == t && it.isBackgroundRun })
+        }
+    }
+
     private fun handleApproval(e: HandoffEvent) {
         when (e) {
             is HandoffEvent.Connected -> scope.launch { refreshPendingApprovals() }

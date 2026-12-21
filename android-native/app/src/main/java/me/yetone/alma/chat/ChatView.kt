@@ -1333,6 +1333,8 @@ fun ChatView(
                             me.yetone.alma.personal.BotSpeakingPill(speakingBot)
                         }
                     }
+                    // A background run of Alma's waiting on Allow / Deny (Discord: fan).
+                    if (personalChat) me.yetone.alma.personal.PersonalRunApprovals(model.threadId, Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
                     ComposerView(model, if (personalChat) emptyList() else chatMenu(showsModel = false))
                 }
             }
