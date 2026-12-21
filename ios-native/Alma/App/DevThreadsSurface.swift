@@ -133,13 +133,26 @@ struct DevThreadsSurface: View {
                 // ALMA_DEV_CONTEXT=<percent>: models to pick from (Opus,
                 // thinking high) and the context that full, for the tools row.
                 if let fill = env["ALMA_DEV_CONTEXT"].flatMap(Double.init) {
-                    let models: [JSONValue] = [
+                    var models: [JSONValue] = [
                         ["providerId": "anthropic", "providerName": "Anthropic", "id": "claude-opus-5-5", "name": "Claude Opus 5.5",
                          "capabilities": ["reasoning": true, "vision": true, "reasoningLevels": ["low", "medium", "high", "xhigh", "max"]]],
                         ["providerId": "openai", "providerName": "OpenAI", "id": "gpt-5.5", "name": "GPT-5.5",
                          "capabilities": ["reasoning": true, "vision": true]],
                     ]
-                    app.devSeedModels(models.compactMap(ModelInfo.init), selected: "anthropic:claude-opus-5-5", effort: "high")
+                    // ALMA_DEV_MODELS_ROUTER=1: a router's (Magpie's) models
+                    // too, long names and two of one name, and
+                    // ALMA_DEV_MODEL=<providerId:id> the one in use (X: @iamforu_).
+                    if env["ALMA_DEV_MODELS_ROUTER"] == "1" {
+                        for (id, name) in [("siliconflow/deepseek-ai/DeepSeek-V3.2-Exp", "deepseek-ai/DeepSeek-V3.2-Exp · SiliconFlow"),
+                                           ("openrouter/anthropic/claude-sonnet-4.5", "anthropic/claude-sonnet-4.5"),
+                                           ("deepseek/deepseek-v4-flash", "DeepSeek V4 Flash · DeepSeek"),
+                                           ("siliconflow/deepseek-v4-flash", "DeepSeek V4 Flash · SiliconFlow (Pro, long context)"),
+                                           ("moonshot/kimi-k2.6", "Kimi K2.6"), ("openrouter/kimi-k2.6", "Kimi K2.6")] {
+                            models.append(["providerId": "magpie", "providerName": "Magpie", "id": .string(id), "name": .string(name),
+                                           "capabilities": ["reasoning": true, "vision": true]])
+                        }
+                    }
+                    app.devSeedModels(models.compactMap(ModelInfo.init), selected: env["ALMA_DEV_MODEL"] ?? "anthropic:claude-opus-5-5", effort: "high")
                     app.threadModel(for: id).contextUsage = ContextUsage(percent: fill, totalTokens: Int(fill * 2000), contextWindow: 200_000)
                 }
                 // ALMA_DEV_THREADS_UNDER=<id>: that chat opened first, and

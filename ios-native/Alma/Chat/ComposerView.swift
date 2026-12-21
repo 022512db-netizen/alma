@@ -237,10 +237,12 @@ struct ComposerView: View {
             }
             .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
         }
-        ComposerModelButton(modelID: modelID, name: currentModel?.name ?? String(localized: "Model")) {
+        let named = currentModel.map { ModelPickerView.rowText($0, shared: ModelPickerView.sharedNames(app.models)) }
+        ComposerModelButton(modelID: modelID, title: named?.title ?? String(localized: "Model"), detail: named?.detail) {
             showModelPicker = true
         }
         .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+        .layoutValue(key: ComposerBarLayout.OwnLine.self, value: true)
         if let usage = model.contextUsage, model.tail.count > 0 {
             ComposerContextRing(usage: usage)
         }

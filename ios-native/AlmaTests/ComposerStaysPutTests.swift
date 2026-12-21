@@ -14,6 +14,7 @@ final class ComposerStaysPutTests: XCTestCase {
         var brain: CGRect = .zero
         var send: CGRect = .zero
         var field: CGRect = .zero
+        var model: CGRect = .zero
     }
 
     private static let oneLine = "Run the tests"
@@ -113,6 +114,55 @@ final class ComposerStaysPutTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(all[3].1.field.height, all[1].1.field.height + 40, "four lines did not make the field taller", file: file, line: line)
+    }
+
+    /// A conversation's card: the field, and under it +, More and the
+    /// brain, the model, then send.
+    private struct CardRow: View {
+        let model: String
+        let frames: Frames
+        var body: some View {
+            VStack {
+                Spacer()
+                ComposerBarLayout(card: true) {
+                    ComposerStaysPutTests.field("") { frames.field = $0 }
+                    ComposerStaysPutTests.button { frames.plus = $0 }
+                        .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+                    ComposerStaysPutTests.button { _ in }
+                        .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+                    ComposerStaysPutTests.button { frames.brain = $0 }
+                        .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+                    Text(model).font(.footnote).lineLimit(1).modifier(Probe { frames.model = $0 })
+                        .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+                        .layoutValue(key: ComposerBarLayout.OwnLine.self, value: true)
+                    ComposerStaysPutTests.button { frames.send = $0 }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    /// X (@iamforu_): a router's long model name was cut short in the
+    /// card's row. One that fits stays in the row; one that doesn't takes a
+    /// line of its own above it, whole, and the row keeps its buttons.
+    func testLongModelNameTakesItsOwnLineWhole() throws {
+        let short = Frames()
+        try layout(CardRow(model: "Claude Opus 5.5", frames: short))
+        XCTAssertGreaterThan(short.model.width, 0, "not laid out")
+        XCTAssertEqual(short.model.midY, short.send.midY, accuracy: 0.5, "a short name left the row")
+        XCTAssertGreaterThanOrEqual(short.model.minX, short.brain.maxX)
+
+        let long = Frames()
+        let name = "deepseek-ai/DeepSeek-V3.2-Exp · SiliconFlow"
+        try layout(CardRow(model: name, frames: long))
+        let whole = (name as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .footnote)]).width
+        XCTAssertLessThan(long.send.minX - long.brain.maxX, whole, "the row had room for it after all")
+        XCTAssertGreaterThanOrEqual(long.model.width + 0.5, whole, "the name was cut short")
+        XCTAssertLessThanOrEqual(long.model.maxY, long.plus.minY + 0.5, "the name is not above the row")
+        XCTAssertGreaterThanOrEqual(long.model.minY, long.field.maxY - 0.5, "the name runs into the field")
+        XCTAssertEqual(long.plus.maxY, long.send.maxY, accuracy: 0.5, "the row lost its line")
+        XCTAssertEqual(long.plus.minX, short.plus.minX, accuracy: 0.5)
+        XCTAssertEqual(long.send.minX, short.send.minX, accuracy: 0.5)
     }
 
     func testAgentRowKeepsItsButtonsAtEveryLength() throws {

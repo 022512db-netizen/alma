@@ -75,10 +75,16 @@ struct ComposerEffortButton: View {
     }
 }
 
-/// The model in use; a tap opens the picker.
+/// The model in use; a tap opens the picker. Its whole name, as the
+/// picker's row says it: the name, and under it where it comes from or,
+/// for a name its provider lists twice, its id (`ModelPickerView.rowText`).
+/// A name too long for the row takes a line of its own above it
+/// (`ComposerBarLayout.OwnLine`) rather than end in an ellipsis: a
+/// router's long names read alike cut short (X: @iamforu_).
 struct ComposerModelButton: View {
     let modelID: String?
-    let name: String
+    let title: String
+    var detail: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -88,14 +94,22 @@ struct ComposerModelButton: View {
         } label: {
             ToolFace {
                 ModelMark(modelID: modelID)
-                Text(name).truncationMode(.tail)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).truncationMode(.middle)
+                    if let detail {
+                        Text(detail)
+                            .font(.caption2)
+                            .foregroundStyle(Theme.Personal.ink.opacity(0.45))
+                            .truncationMode(.middle)
+                    }
+                }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(Theme.Personal.ink.opacity(0.4))
             }
         }
         .buttonStyle(PressableStyle(scale: 0.97, dim: 0.7))
-        .accessibilityLabel(String(localized: "Model, \(name)"))
+        .accessibilityLabel(String(localized: "Model, \([title, detail].compactMap { $0 }.joined(separator: ", "))"))
         .accessibilityIdentifier("composerModel")
     }
 }
