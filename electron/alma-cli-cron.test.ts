@@ -84,6 +84,22 @@ describe('alma cron --reasoning-effort', () => {
         }
     });
 
+    it('passes --mcp on add and clears it with --mcp none on update (Discord: dcca233)', async () => {
+        const srv = await mockCronServer();
+        try {
+            await execFileAsync(process.execPath, [cliPath, 'cron', 'add', 'inbox', 'every', '1h', '--mcp', 'magpie, computer-use,magpie', '--prompt', 'Check'], {
+                env: { ...process.env, ALMA_API_URL: srv.url },
+            });
+            expect(srv.calls[0].body).toMatchObject({ payload: { agentTurn: 'Check', mcpServerIds: ['magpie', 'computer-use'] } });
+            await execFileAsync(process.execPath, [cliPath, 'cron', 'update', 'job-1234', '--mcp', 'none'], {
+                env: { ...process.env, ALMA_API_URL: srv.url },
+            });
+            expect(srv.calls.at(-1)?.body).toEqual({ payload: { mcpServerIds: [] } });
+        } finally {
+            await srv.close();
+        }
+    });
+
     it('rejects an invalid --reasoning-effort level before hitting the server', async () => {
         const srv = await mockCronServer();
         try {

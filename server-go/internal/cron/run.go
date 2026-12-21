@@ -104,7 +104,21 @@ func (s *Service) executeJobErr(t *task, job any) error {
 	return nil
 }
 
-func (s *Service) generate(threadID string, model any, text any, reasoningEffort string, gen *activeGen) {
+// mcpServerIDs is the job's payload.mcpServerIds: the MCP servers its runs
+// may use (Discord: dcca233). A cron turn has no tool analysis, so without
+// them a run sees no MCP tool.
+func mcpServerIDs(payload any) []any {
+	list, _ := get(payload, "mcpServerIds").([]any)
+	var ids []any
+	for _, v := range list {
+		if id, ok := v.(string); ok && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func (s *Service) generate(threadID string, model any, text any, reasoningEffort string, mcpServers []any, gen *activeGen) {
 	part := jsonx.NewObject()
 	part.Set("type", "text")
 	set(part, "text", text)
@@ -122,6 +136,9 @@ func (s *Service) generate(threadID string, model any, text any, reasoningEffort
 		d.Set("reasoningEffort", reasoningEffort)
 	}
 	d.Set("userMessage", um)
+	if len(mcpServers) > 0 {
+		d.Set("enabledMCPServerIds", mcpServers)
+	}
 	d.Set("source", "cron")
 	d.Set("userMessageMetadata", meta)
 	s.wsSend("generate_response", d)
@@ -239,7 +256,7 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 		text = toStr(raw) + "\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to " + platform + " target " + toStr(deliverTo) +
 			". Output ONLY the final content — no meta-commentary, no \"行\", no \"我去做了\", no explanation of what you're doing. If you need to run commands, do so silently and output only the result. If there is NOTHING to report (e.g., no new version found, no updates), output EXACTLY \"(no output)\" and nothing else — do NOT explain why there is nothing to report.]"
 	}
-	s.generate(threadID, model, text, effort, gen)
+	s.generate(threadID, model, text, effort, mcpServerIDs(payload), gen)
 	log.Printf("[CronService] Isolated job %q triggered in thread %s", toStr(get(job, "name")), threadID)
 	return nil
 }
@@ -332,7 +349,7 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	s.runThreads[runID] = side
 	s.setRunThread(runID, side)
 	s.observe("start", "job", job, "runId", runID, "threadId", side)
-	s.generate(side, model, messageText, effort, gen)
+	s.generate(side, model, messageText, effort, mcpServerIDs(payload), gen)
 	log.Printf("[CronService] Main session job %q running in side thread %s for %s with model %s", toStr(get(job, "name")), side, tid, toStr(model))
 	return nil
 }

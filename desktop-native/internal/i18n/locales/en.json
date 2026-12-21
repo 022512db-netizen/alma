@@ -2981,7 +2981,8 @@
             "auto": "Automatic",
             "modelAuto": "Automatic uses the chat's model, else the default model",
             "reasoningEffort": "Reasoning effort",
-            "reasoningEffortAuto": "Automatic uses the chat's thinking depth, else the default"
+            "reasoningEffortAuto": "Automatic uses the chat's thinking depth, else the default",
+            "mcp": "MCP servers"
         },
         "hooks": {
             "title": "Hooks",

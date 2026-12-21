@@ -750,6 +750,14 @@ function cronOnOff(raw) {
     return undefined;
 }
 
+// --mcp a,b: the MCP servers a cron job's runs may use (server names, as in
+// Settings → MCP); none/off clears them (Discord: dcca233).
+function parseCronMcp(raw) {
+    const value = String(raw ?? '').trim();
+    if (['', 'none', 'off', 'no'].includes(value.toLowerCase())) return [];
+    return [...new Set(value.split(',').map(s => s.trim()).filter(Boolean))];
+}
+
 function parseCronTimeout(raw) {
     const value = String(raw ?? '')
         .trim()
@@ -1383,8 +1391,8 @@ Usage:
   alma webhook listen <host:port>|off   Open the webhook listener (only POST /hooks/<name> is served there)
   alma webhook remove <name>            Remove a webhook
   alma cron list [--json]               List cron jobs (--json: every job whole, full ids)
-  alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --model, --reasoning-effort/--effort, --timeout)
-  alma cron update <id> [options]       Edit a cron job (--model, --reasoning-effort/--effort <lvl|auto>, --timeout 30m|0|default)
+  alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --model, --reasoning-effort/--effort, --mcp, --timeout)
+  alma cron update <id> [options]       Edit a cron job (--model, --reasoning-effort/--effort <lvl|auto>, --mcp a,b|none, --timeout 30m|0|default)
   alma cron remove <id>                 Remove a cron job (its run history is kept)
   alma cron run <id>                    Run a cron job now
   alma cron enable <id>                 Enable a cron job
@@ -10628,7 +10636,7 @@ Without --squad: the squad for this folder, or the only one.`;
             const schedule = args[4];
             if (!name || !scheduleType || !schedule) {
                 console.error(
-                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--bot SLUG] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--timezone IANA_TZ] [--timeout 30m]'
+                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--bot SLUG] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--mcp SERVERS] [--timezone IANA_TZ] [--timeout 30m]'
                 );
                 console.error('Options:');
                 console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
@@ -10642,6 +10650,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.error('                         notes and memory whether and how to tell you, in the main conversation');
                 console.error('  --model MODEL          model override for this job (providerId:modelId)');
                 console.error('  --reasoning-effort LEVEL   (alias: --effort) thinking depth: off|low|medium|high|xhigh|max|ultra|persistent (or auto)');
+                console.error('  --mcp SERVERS          MCP servers the runs may use, comma-separated names (as in Settings → MCP); none = no MCP');
                 console.error('  --timeout DURATION     time limit for one run (90, 45s, 30m, 2h; 30s–24h; 0/none = no limit).');
                 console.error('                         Default: cron.defaultTimeoutSeconds (600 s unless set). A run that hits it is');
                 console.error('                         stopped, recorded as failed, and a failure notice goes to --deliver-to.');
@@ -10694,7 +10703,10 @@ Without --squad: the squad for this folder, or the only one.`;
                     const effort = parseCronReasoningEffort(args[i].slice(args[i].indexOf('=') + 1));
                     if (effort !== null) body.payload.reasoningEffort = effort;
                 } else if (args[i] === '--timezone' && args[i + 1]) body.payload.timezone = args[++i];
-                else if (args[i] === '--timeout' && args[i + 1] !== undefined) {
+                else if (args[i] === '--mcp' && args[i + 1] !== undefined) {
+                    const ids = parseCronMcp(args[++i]);
+                    if (ids.length > 0) body.payload.mcpServerIds = ids;
+                } else if (args[i] === '--timeout' && args[i + 1] !== undefined) {
                     const seconds = parseCronTimeout(args[++i]);
                     if (seconds !== null) body.payload.timeoutSeconds = seconds;
                 }
@@ -10738,7 +10750,7 @@ Without --squad: the squad for this folder, or the only one.`;
             const id = args[2];
             if (!id) {
                 console.error(
-                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--model MODEL] [--reasoning-effort LEVEL|auto] [--timezone IANA_TZ] [--timeout 30m|0|default]'
+                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--model MODEL] [--reasoning-effort LEVEL|auto] [--mcp SERVERS|none] [--timezone IANA_TZ] [--timeout 30m|0|default]'
                 );
                 process.exit(1);
             }
@@ -10773,6 +10785,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 } else if (args[i].startsWith('--reasoning-effort=') || args[i].startsWith('--effort=')) {
                     patch.payload.reasoningEffort = parseCronReasoningEffort(args[i].slice(args[i].indexOf('=') + 1));
                 } else if (args[i] === '--timezone' && args[i + 1]) patch.payload.timezone = args[++i];
+                else if (args[i] === '--mcp' && args[i + 1] !== undefined) patch.payload.mcpServerIds = parseCronMcp(args[++i]);
                 else if (args[i] === '--timeout' && args[i + 1] !== undefined) patch.payload.timeoutSeconds = parseCronTimeout(args[++i]);
             }
             if (patch.payload.deliveryPlatform && !CRON_DELIVERY_PLATFORMS.includes(patch.payload.deliveryPlatform)) {

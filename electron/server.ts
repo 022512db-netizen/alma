@@ -28919,6 +28919,10 @@ ${memoryList}`;
                 useAutoSkillSelection = false;
             }
         }
+        // ...so the MCP servers a cron job chose (payload.mcpServerIds, sent as
+        // enabledMCPServerIds) start active, whole: no analysis picks them
+        // (Discord: dcca233 — a cron run could not use MCP).
+        const cronMcpTools = threadForAnalysis && isCronThread(threadForAnalysis) ? mcpToolsForAnalysis.map(t => t.id) : [];
 
         _perfPhase('pre-analysis setup');
 
@@ -29453,7 +29457,7 @@ ${memoryList}`;
             systemPrompt += turnSkillsResult.prompt;
         }
         const skillGate = { threadSkillIds, defaultSkillSelection, effectiveSkillIds };
-        const skillRequiredTools = effectiveSkillIds.length > 0 && !(opts?.noTools || forceNoTools) ? turnSkillsResult.requiredTools : [];
+        const skillRequiredTools = opts?.noTools || forceNoTools ? [] : [...new Set([...(effectiveSkillIds.length > 0 ? turnSkillsResult.requiredTools : []), ...cronMcpTools])];
         // go-bridge(turntools) R7b2: the catalog and keys from Go in one frame;
         // the tool objects are still this process's, looked up by name.
         let goTools: GoTurnToolsAnswer | null = null;

@@ -1685,3 +1685,25 @@ func TestReasoningEffortValidationAndExecution(t *testing.T) {
 		t.Fatalf("main generate_response reasoningEffort = %v, want ultra", got)
 	}
 }
+
+// A job's MCP servers ride its runs' generate_response as
+// enabledMCPServerIds; a job with none sends no such key (Discord: dcca233).
+func TestCronMCPServersReachTheRun(t *testing.T) {
+	h := newHarness(t)
+	job := h.mustAdd(`{"name":"mail","scheduleType":"every","schedule":"5m","payload":{"agentTurn":"check mail","mcpServerIds":["magpie","",7,"computer-use"]}}`)
+	h.runNow(job)
+	h.eventually("isolated generate", func() bool { return len(h.sent()) == 1 })
+	got := get(h.sent()[0].Val("data"), "enabledMCPServerIds")
+	if jsonx.MarshalString(got) != `["magpie","computer-use"]` {
+		t.Fatalf("enabledMCPServerIds = %s", jsonx.MarshalString(got))
+	}
+	h.complete(job)
+	h.eventually("complete", func() bool { return len(h.runs(job)) == 1 && h.runs(job)[0]["completedAt"] != nil })
+
+	plain := h.mustAdd(`{"name":"plain","scheduleType":"every","schedule":"5m","payload":{"agentTurn":"hi"}}`)
+	h.runNow(plain)
+	h.eventually("plain generate", func() bool { return len(h.sent()) == 2 })
+	if h.sent()[1].Val("data").(*jsonx.Object).Has("enabledMCPServerIds") {
+		t.Fatalf("a job without MCP servers sent some: %s", jsonx.MarshalString(h.sent()[1]))
+	}
+}

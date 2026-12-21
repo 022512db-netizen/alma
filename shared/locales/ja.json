@@ -2934,7 +2934,8 @@
             "auto": "自動",
             "modelAuto": "自動：チャットのモデル、なければデフォルトモデル",
             "reasoningEffort": "思考の深さ",
-            "reasoningEffortAuto": "自動：チャットの思考の深さ、なければデフォルト"
+            "reasoningEffortAuto": "自動：チャットの思考の深さ、なければデフォルト",
+            "mcp": "MCP サーバー"
         },
         "hooks": {
             "title": "フック",

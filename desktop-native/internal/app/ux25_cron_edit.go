@@ -37,8 +37,11 @@ type cronForm struct {
 	// effort is the task's reasoning effort; empty is Automatic: the chat's
 	// thinking depth (main mode), else the default (Discord: become).
 	effort string
-	// adv is the Advanced fold (model, reasoning effort): closed unless
-	// the task has one of them set.
+	// mcp are the MCP servers the task's runs may use (Discord: dcca233):
+	// a cron run has no tool analysis, so none means no MCP tool.
+	mcp []string
+	// adv is the Advanced fold (model, reasoning effort, MCP): closed
+	// unless the task has one of them set.
 	adv bool
 	// bot is a bot's routine (bots_routines.go): botID wakes that bot
 	// ("" for the default agent), and deliver says where its result goes
@@ -86,7 +89,8 @@ func cronFormFor(j api.CronJob, now time.Time) cronForm {
 	f.name, f.prompt = j.Name, j.Payload.AgentTurn
 	f.model = j.Payload.Model
 	f.effort = j.Payload.ReasoningEffort
-	f.adv = f.model != "" || f.effort != ""
+	f.mcp = append([]string(nil), j.Payload.MCPServerIDs...)
+	f.adv = f.model != "" || f.effort != "" || len(f.mcp) > 0
 	f.deliver = cronDeliverKey(j.Payload.DeliveryPlatform, j.Payload.DeliverTo)
 	f.delivered = f.deliver
 	f.post = j.ExecutionMode == "main"
@@ -216,6 +220,9 @@ func (f cronForm) body(now time.Time) (map[string]any, bool) {
 	if f.effort != "" {
 		payload["reasoningEffort"] = f.effort
 	}
+	if len(f.mcp) > 0 {
+		payload["mcpServerIds"] = append([]string{}, f.mcp...)
+	}
 	b := map[string]any{
 		"name": name, "scheduleType": typ, "schedule": sched,
 		"executionMode": "isolated", "payload": payload,
@@ -257,7 +264,7 @@ func (f cronForm) patch(now time.Time) (map[string]any, bool) {
 		}
 	}
 	// The server merges the payload, so Automatic sends "" to clear model / effort.
-	pl := map[string]any{key: strings.TrimSpace(f.prompt), "model": f.model, "reasoningEffort": f.effort}
+	pl := map[string]any{key: strings.TrimSpace(f.prompt), "model": f.model, "reasoningEffort": f.effort, "mcpServerIds": append([]string{}, f.mcp...)}
 	b["payload"] = pl
 	if f.bot {
 		if b["scheduleType"] == "cron" {
@@ -336,7 +343,50 @@ func (a *App) cronModelOpts(cur string) []selOpt {
 	return opts
 }
 
+// hasMCP says whether the task's runs may use the MCP server id.
+func (f *cronForm) hasMCP(id string) bool {
+	for _, x := range f.mcp {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}
+
+// toggleMCP turns the MCP server id on or off for the task.
+func (f *cronForm) toggleMCP(id string) {
+	out := f.mcp[:0:0]
+	for _, x := range f.mcp {
+		if x != id {
+			out = append(out, x)
+		}
+	}
+	if len(out) == len(f.mcp) {
+		out = append(out, id)
+	}
+	f.mcp = out
+}
+
+// cronMCPServers are the MCP field's rows: the enabled servers, and any
+// the task names that is no longer enabled (so it can be turned off).
+func (a *App) cronMCPServers(f *cronForm) []string {
+	var ids []string
+	seen := map[string]bool{}
+	for _, m := range a.cmp.mcpServers {
+		if m.Enabled && !seen[m.ID] {
+			ids, seen[m.ID] = append(ids, m.ID), true
+		}
+	}
+	for _, id := range f.mcp {
+		if !seen[id] {
+			ids, seen[id] = append(ids, id), true
+		}
+	}
+	return ids
+}
+
 func (a *App) cronEditOpen(st *cronState, j *api.CronJob) {
+	a.cmpLoadListsWithin(30 * time.Second)
 	now := time.Now()
 	if j == nil {
 		st.editID, st.form = "", cronNewForm(now)
@@ -510,6 +560,20 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 							f.effort = v
 						}
 					})
+					if ids := a.cronMCPServers(f); len(ids) > 0 {
+						mcField(c, p, T("settings.cron.mcp", "MCP servers"), false, "", func() {
+							ui.Column(c).Gap(sgStep6).Children(func() {
+								for _, id := range ids {
+									ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
+										g4Text(c, id, textSm, 16.25, 400, p.Foreground).Shrink(1).MinWidth(0)
+										if sSwitch(c.Key("cron-ed-mcp-"+id), p, id, f.hasMCP(id)) && open {
+											f.toggleMCP(id)
+										}
+									})
+								}
+							})
+						})
+					}
 				})
 			})
 		})
