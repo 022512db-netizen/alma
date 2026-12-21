@@ -485,7 +485,9 @@ func (b *Bot) deliverResponse(g *gen, threadID, assistantMessageID string) error
 	b.mu.Unlock()
 
 	if acc == "" {
-		if !sentImages {
+		// In a group a turn without text is Alma deciding not to speak (or
+		// only taking notes): say nothing there (Discord: doraemon).
+		if !sentImages && g.chatID > 0 {
 			_ = b.sendReply(g, "✅ 完成（无文本输出）")
 		}
 		return nil

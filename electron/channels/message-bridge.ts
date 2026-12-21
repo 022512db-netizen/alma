@@ -2534,9 +2534,11 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 await this.sendReply(gen, text).catch(() => {});
             }
         } else {
-            // No text — images were already sent above by sendGeneratedImages if any exist
+            // No text — images were already sent above by sendGeneratedImages if any exist.
+            // In a group a turn without text is Alma deciding not to speak
+            // (or only taking notes): say nothing there (Discord: doraemon).
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            if (!(gen as any)._sentGeneratedImages) {
+            if (!(gen as any)._sentGeneratedImages && gen.chatId > 0) {
                 await this.sendReply(gen, '✅ 完成（无文本输出）').catch(() => {});
             }
         }
