@@ -102,6 +102,24 @@ func TestBdReasoningEffortFieldAndEdits(t *testing.T) {
 		t.Fatal("expected effort row hidden when agent supports no efforts")
 	}
 
+	// pi on a default model that takes no level says so instead of
+	// hiding the row (Discord: Taichi94).
+	st.launches["pi"] = herdr.AgentLaunch{
+		Models:       []herdr.AgentModelOption{{ID: "acme/plain", Label: "plain", HasEfforts: true, Efforts: []string{}}},
+		Efforts:      []string{"off", "low", "high"},
+		ModelArgs:    []string{"--model", "{model}"},
+		EffortArgs:   []string{"--thinking", "{effort}"},
+		CurrentModel: "acme/plain",
+	}
+	f.agent, f.model, f.effort = "pi", "", ""
+	frames()
+	if _, ok := tt.Find("Thinking effort"); !ok {
+		t.Fatal("pi's effort row is missing on a model that takes no level")
+	}
+	if _, ok := tt.Find("plain takes no thinking effort"); !ok {
+		t.Fatalf("no reason shown: %q", tt.Texts())
+	}
+
 	// bdOpenCard populates detForm.effort and cardEdits diffs updates and clears cleanly.
 	st.cards = []bdCard{{ID: "c1", BoardID: "b1", Title: "Fix", Agent: "claude", ReasoningEffort: "high"}}
 	a.bdOpenCard("c1")

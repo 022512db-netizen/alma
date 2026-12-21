@@ -979,6 +979,17 @@ func (a *App) bdEffortField(c *ui.Context, p *theme.Palette, key string, f *bdFo
 		}
 	}
 	if len(levels) == 0 && f.effort == "" {
+		// An agent that takes a level on a model that takes none (pi's
+		// "thinking no", its default model included) says so, so the row
+		// isn't missing (Discord: Taichi94).
+		if ok && len(launch.EffortArgs) > 0 && len(launch.Efforts) > 0 {
+			if id := launch.StartModel(model); id != "" {
+				ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
+					bdFieldLabel(c, p, i18n.T("board.reasoningEffort", "Thinking effort"))
+					g4Xs(c, i18n.T("board.reasoningEffortNone", "{{model}} takes no thinking effort", "model", launch.ModelName(id)), p.MutedForeground)
+				})
+			}
+		}
 		return
 	}
 	opts := make([]string, 0, len(levels)+2)

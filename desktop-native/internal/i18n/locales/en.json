@@ -7571,6 +7571,7 @@
         "modelTyped": "Custom",
         "reasoningEffort": "Thinking effort",
         "reasoningEffortDefault": "Default",
+        "reasoningEffortNone": "{{model}} takes no thinking effort",
         "name": "Name",
         "namePlaceholder": "Release 0.5",
         "autoRun": "Auto-run To do",

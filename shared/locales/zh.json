@@ -7548,6 +7548,7 @@
         "modelTyped": "自定义",
         "reasoningEffort": "思考强度",
         "reasoningEffortDefault": "默认",
+        "reasoningEffortNone": "{{model}} 不支持推理强度",
         "name": "名称",
         "namePlaceholder": "0.5 版本",
         "autoRun": "自动运行待办",

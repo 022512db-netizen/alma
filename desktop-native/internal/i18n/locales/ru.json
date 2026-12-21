@@ -7635,6 +7635,7 @@
         "modelTyped": "Своя",
         "reasoningEffort": "Усилие мышления",
         "reasoningEffortDefault": "По умолчанию",
+        "reasoningEffortNone": "{{model}} не поддерживает уровень размышления",
         "name": "Название",
         "namePlaceholder": "Релиз 0.5",
         "autoRun": "Автозапуск из «К выполнению»",
