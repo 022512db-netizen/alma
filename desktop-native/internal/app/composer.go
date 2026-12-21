@@ -167,6 +167,8 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			a.n3aReplyBar(c, p, key) // n3a_reply.go: ComposerReplyBar
 		}
 		a.cmpAttachments(c, p, key)
+		// pk_stage.go: staged element picks
+		a.pkChips(c, p, key)
 		w4Grip := a.w4ComposerGrip(c, p, key) // w4_grip.go: the h-1.5 resize handle
 		var ta ui.Element
 		cmpSvc := c.Services() // the paste's clipboard (z5)
@@ -314,6 +316,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		}
 		if a.asTakeFocus() {
 			ta.Focus() // a landed Appshot focuses the textarea (as_composer.go)
+		}
+		if a.pkTakeFocus() {
+			ta.Focus() // staged element picks (pk_stage.go)
 		}
 		if a.n3aTakeFocus(key) {
 			ta.Focus() // Reply puts the caret here (n3a_reply.go)

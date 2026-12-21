@@ -465,7 +465,7 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 			}
 			ih := i18n.T("artifactsUi.inspectHint", "Select elements to edit with AI")
 			if b.inspecting {
-				ih = i18n.T("artifactsUi.inspectActiveHint", "Click elements to describe changes, then Send (Esc to cancel)")
+				ih = i18n.T("artifactsUi.inspectActiveHint", "Click elements to describe changes — Done adds them to the message (Esc to cancel)")
 			}
 			if a.bpBtn(c, p, "bp-inspect", bpISquareDashedMousePointer, ih, hasPage, b.inspecting) {
 				a.bpSetInspect(t, !b.inspecting)

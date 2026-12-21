@@ -58,6 +58,10 @@ type cmpState struct {
 	attSeq int
 	paste  cmpPasteMark // the last paste taken (cmp_paste_once.go)
 
+	picks     map[string][]*pkItem // staged element picks (pk_stage.go)
+	pickSeq   int
+	pickFocus bool
+
 	effort      map[string]string // explicit choices; "" key = home
 	fast        map[string]*bool
 	tools       map[string]*cmpSel
@@ -891,6 +895,9 @@ func (a *App) cmpCanSubmit(key, text string) bool {
 	if rt := a.n3aS().pending[key]; rt != nil && ctHasNotes(rt.allCites()) { // the replies under the quotes send alone (ct_cite.go)
 		return true
 	}
+	if len(a.cmp.picks[key]) > 0 { // staged element picks send alone (pk_stage.go)
+		return true
+	}
 	return len(a.cmp.atts[key]) > 0 // one still uploading holds the send (ux24_upload.go)
 }
 
@@ -949,12 +956,17 @@ func (a *App) cmpSubmit(key, text string) bool {
 			text = ctNotesText(rt.allCites()) // ct_cite.go: the bubble shows them under their quotes
 		}
 	}
-	if (strings.TrimSpace(text) == "" && len(atts) == 0 && !a.x1QuoteFor(key)) || a.pickModel() == "" {
+	picks := a.cmp.picks[key] // pk_stage.go: staged element picks
+	if (strings.TrimSpace(text) == "" && len(atts) == 0 && len(picks) == 0 && !a.x1QuoteFor(key)) || a.pickModel() == "" {
 		return false
 	}
+	delete(a.cmp.picks, key)
 	text = a.cmpRefMaterialize(key, text)
 	if a.x1QuoteFor(key) {
 		text = a.tkQuoteSubmit(text) // formatQuoteForSubmission (tk_quote.go); Main.tsx's submit leaves the quote (x1_quote.go)
+	}
+	if len(picks) > 0 {
+		text = pkWithText(pkBlock(picks), text) // the picks go with the typed words
 	}
 	a.cmpRefSent(key)
 	a.artMentionsAfterSend() // p2: tabsAfterSend, only pins survive a send

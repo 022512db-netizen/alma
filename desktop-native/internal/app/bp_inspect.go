@@ -2,8 +2,9 @@ package app
 
 // Inspect mode (PreviewContainer handleToggleInspect + IabManager
 // startInspect): Electron's own picker overlay is injected into the page;
-// its CDP binding becomes an in-page queue polled through Eval. A sent
-// batch becomes buildElementPickMessage's message and is submitted.
+// its CDP binding becomes an in-page queue polled through Eval. A batch
+// the picker is done with waits in the composer as chips (pk_stage.go)
+// and goes out as buildElementPickMessage's block with the next send.
 
 import (
 	"encoding/json"
@@ -31,7 +32,7 @@ func (a *App) bpSetInspect(t *bpTab, on bool) {
 	}
 	seq := b.inspectSeq
 	b.inspecting, b.inspectTab = true, t.id
-	a.bpEval(t, bpInspectShim+"\n"+bpInspectScript, func(_ any, err error) {
+	a.bpEval(t, bpInspectShim+"\n"+bpInspectScriptStaged, func(_ any, err error) {
 		if err != nil && b.inspectSeq == seq {
 			b.inspecting = false
 			a.showError(err.Error())
@@ -161,8 +162,8 @@ func (a *App) bpInspectPicked(t *bpTab, raw json.RawMessage) {
 	if rep.Cancelled || len(rep.Items) == 0 {
 		return
 	}
-	// With no thread open the request still goes: cmpSubmit("") is the
-	// home composer's send, which creates the thread (cmpCreateAndSend).
+	// With no thread open the picks wait in the home composer, whose send
+	// creates the thread (cmpCreateAndSend).
 	a.x3InspectSubmit(t, rep.Items) // x3_inspect.go: CSS provenance and shots, then cmpSubmit
 }
 

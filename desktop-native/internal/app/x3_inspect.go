@@ -100,8 +100,9 @@ func x3PickCard(el *bpPickEl) (src, sh string) {
 	return src, sh
 }
 
-// x3InspectSubmit enriches a sent batch and submits it (bp_inspect.go
-// bpInspectPicked). The page work and uploads run off the UI thread.
+// x3InspectSubmit enriches a batch the picker is done with and stages it
+// in the composer (pk_stage.go; bp_inspect.go bpInspectPicked). The page
+// work and uploads run off the UI thread.
 func (a *App) x3InspectSubmit(t *bpTab, items []bpPickEl) {
 	key, url, title, v, cl := a.current, t.url, t.title, t.view, a.client
 	if x := a.artConv(); x.herdr() {
@@ -109,7 +110,7 @@ func (a *App) x3InspectSubmit(t *bpTab, items []bpPickEl) {
 		return
 	}
 	if v == nil {
-		a.cmpSubmit(key, bpPickMessage(items, url, title))
+		a.pkStage(key, items, url, title, nil)
 		return
 	}
 	token := time.Now().UnixMilli()
@@ -124,7 +125,7 @@ func (a *App) x3InspectSubmit(t *bpTab, items []bpPickEl) {
 			shot, _ = png.Decode(bytes.NewReader(raw))
 		}
 		cssW, _ := inner.(float64)
-		var atts []*cmpAtt
+		atts := map[int]*cmpAtt{}
 		for i := range items {
 			it := &items[i]
 			if cl == nil || shot == nil {
@@ -150,14 +151,18 @@ func (a *App) x3InspectSubmit(t *bpTab, items []bpPickEl) {
 			if img, err := png.Decode(bytes.NewReader(b)); err == nil {
 				at.thumb = ui.NewBitmap(img)
 			}
-			atts = append(atts, at)
+			atts[i] = at
 			it.x3.regionShot = true
 		}
 		a.update(func() {
-			for _, at := range atts {
-				a.cmpAppend(key, at)
+			ids := map[int]string{}
+			for i := range items {
+				if at := atts[i]; at != nil {
+					a.cmpAppend(key, at)
+					ids[i] = at.id
+				}
 			}
-			a.cmpSubmit(key, bpPickMessage(items, url, title))
+			a.pkStage(key, items, url, title, ids)
 		})
 	}()
 }

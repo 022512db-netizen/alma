@@ -6,8 +6,9 @@ import (
 	"testing"
 )
 
-// A pick reported while no thread is open still reaches the send path
-// (cmpSubmit(""), which creates the thread), instead of being dropped.
+// A pick reported while no thread is open waits in the home composer and
+// goes with its send (cmpSubmit(""), which creates the thread), instead of
+// being dropped.
 func TestBpInspectPickedWithoutThreadSends(t *testing.T) {
 	a := New()
 	a.current = ""
@@ -15,8 +16,12 @@ func TestBpInspectPickedWithoutThreadSends(t *testing.T) {
 		"items": []map[string]any{{"kind": "element", "tag": "button", "message": "make it blue"}},
 	})
 	a.bpInspectPicked(&bpTab{url: "https://example.com", title: "Example"}, raw)
+	if n := len(a.cmp.picks[""]); n != 1 {
+		t.Fatalf("staged picks = %d, want 1", n)
+	}
+	a.cmpSubmit("", "")
 	// No server in a unit test: cmpSubmit answers "not connected", which
-	// proves the request got past bpInspectPicked to the composer's send.
+	// proves the staged pick got the composer's send going.
 	found := false
 	for _, it := range a.toasts {
 		if strings.Contains(it.title, "Not connected") {
@@ -56,6 +61,7 @@ func TestBpInspectBatchUnwrapsStringReports(t *testing.T) {
 	for _, raw := range bpInspectBatch(`[` + strconvQuote(string(rep)) + `]`) {
 		a.bpInspectPicked(&bpTab{url: "https://example.com", title: "Example"}, raw)
 	}
+	a.cmpSubmit("", "")
 	found := false
 	for _, it := range a.toasts {
 		if strings.Contains(it.title, "Not connected") {
