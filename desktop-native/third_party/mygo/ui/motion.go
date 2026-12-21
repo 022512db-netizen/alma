@@ -573,6 +573,35 @@ type KeyframeOptions struct {
 // playback asks for animation frames. Reduced motion completes playback at
 // its final value, including when the preference changes mid-sequence.
 func (e *node) Keyframes(key any, frames []Keyframe, options ...KeyframeOptions) float32 {
+	s := e.sequenceFor(key, frames, options)
+	if s == nil {
+		return frames[0].Value
+	}
+	o := s.options
+	now := e.c.now
+	rt := e.c.rt
+	switch {
+	case s.done:
+	case rt.preferences().ReduceMotion:
+		s.value, s.done, s.rested = s.final(), true, rt.frame
+	default:
+		s.value, s.done = s.sample(now)
+		switch {
+		case s.done:
+			s.rested = rt.frame
+		case o.Repeat == RepeatForever:
+			e.c.loopFrame()
+		default:
+			e.c.AnimationFrame()
+		}
+	}
+	return s.value
+}
+
+// sequenceFor returns the sequence key of e plays (Keyframes), checking
+// frames and options and starting it, or starting it again when its Run
+// changed; nil for an element without state.
+func (e *node) sequenceFor(key any, frames []Keyframe, options []KeyframeOptions) *sequence {
 	if len(frames) < 2 || frames[0].At != 0 {
 		panic("ui: Keyframes needs at least two frames starting at zero")
 	}
@@ -593,7 +622,7 @@ func (e *node) Keyframes(key any, frames []Keyframe, options ...KeyframeOptions)
 		panic("ui: keyframe Repeat must be RepeatForever or nonnegative, and Delay nonnegative")
 	}
 	if !e.hasState() {
-		return frames[0].Value
+		return nil
 	}
 	st := e.st
 	if st.sequences == nil {
@@ -609,23 +638,7 @@ func (e *node) Keyframes(key any, frames []Keyframe, options ...KeyframeOptions)
 		s = &sequence{frames: slices.Clone(frames), options: o, start: now.Add(o.Delay), from: from, value: from}
 		st.sequences[key] = s
 	}
-	rt := e.c.rt
-	switch {
-	case s.done:
-	case rt.preferences().ReduceMotion:
-		s.value, s.done, s.rested = s.final(), true, rt.frame
-	default:
-		s.value, s.done = s.sample(now)
-		switch {
-		case s.done:
-			s.rested = rt.frame
-		case o.Repeat == RepeatForever:
-			e.c.loopFrame()
-		default:
-			e.c.AnimationFrame()
-		}
-	}
-	return s.value
+	return s
 }
 
 // playhead folds how long an animation has played into the time it shows:

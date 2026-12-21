@@ -29,6 +29,7 @@ type paintPart struct {
 	caret      func(p *Painter)
 	alpha      bool // alma patch: e, faded as it paints (PaintAlpha)
 	rotate     bool // alma patch: e, an Icon turned as it paints (PaintRotate)
+	xform      bool // alma patch: e, moved as it paints (PaintTransform)
 	box        Rect
 	start, end int
 	painter    Painter
@@ -143,6 +144,8 @@ func (rt *engine) repaintParts() bool {
 			p.paintAlphaNow(pt.e)
 		case pt.rotate: // alma patch
 			p.paintRotateNow(pt.e)
+		case pt.xform: // alma patch
+			p.paintTransformNow(pt.e)
 		case pt.effect:
 			p.paintEffectNow(pt.e)
 		case pt.after:

@@ -59,15 +59,17 @@ func (keptLayer) area(e *node) Rect {
 	if !ok {
 		return area
 	}
-	var walk func(n *node, clip Rect, clipped bool)
-	walk = func(n *node, clip Rect, clipped bool) {
+	// moves is the margin those inside an element that moves as it paints
+	// (PaintTransform) move within with it.
+	var walk func(n *node, clip Rect, clipped bool, moves float32)
+	walk = func(n *node, clip Rect, clipped bool, moves float32) {
 		for ch := n.first; ch != nil; ch = ch.next {
 			if ch.flags&flagInvisible != 0 || ch.hidden || ch.isInline() {
 				continue
 			}
 			// In e's space: e's transform taken off theirs.
 			m := inv.Mul(ch.world)
-			cm := ch.shadowMargin() + 4
+			cm := max(ch.shadowMargin()+4, moves)
 			if ch.blur > 0 {
 				cm += 3 * ch.blur
 			}
@@ -75,8 +77,14 @@ func (keptLayer) area(e *node) Rect {
 				fxm := ch.effect.EffectMargin()
 				cm += max(fxm.X, fxm.Y, 0)
 			}
-			if ch.kind == kindIcon && (ch.rotate != 0 || ch.rotateFn != nil) {
+			if ch.kind == kindIcon && (ch.rotate != 0 || ch.rotateFn != nil) || ch.xformFn != nil {
+				// alma patch: what turns as it paints (PaintTransform) turns
+				// about its center within as much.
 				cm = max(cm, 0.5*max(ch.w, ch.h)+2)
+			}
+			inner := moves
+			if ch.xformFn != nil {
+				inner = max(inner, 0.5*max(ch.w, ch.h)+2)
 			}
 			r := transformRect(m, grown(Rect{ch.x, ch.y, ch.w, ch.h}, cm))
 			if clipped {
@@ -91,13 +99,13 @@ func (keptLayer) area(e *node) Rect {
 				if clipped {
 					c = intersect(c, clip)
 				}
-				walk(ch, c, true)
+				walk(ch, c, true, inner)
 			} else {
-				walk(ch, clip, clipped)
+				walk(ch, clip, clipped, inner)
 			}
 		}
 	}
-	walk(e, Rect{}, false)
+	walk(e, Rect{}, false, 0)
 	return area
 }
 

@@ -232,7 +232,8 @@ func (e *node) setInk(vis Rect) {
 	m := e.shadowMargin() + 4
 	ink := [4]float32{vis.X - m, vis.Y - m, vis.X + vis.W + m, vis.Y + vis.H + m}
 	no := e.isInline() || e.kind == kindText && e.first != nil || e.effect != nil || e.blur > 0 ||
-		e.flags&(flagDividers|flagDebug) != 0 || e.ghosts || e.leaving != 0 || e.st.trec != nil
+		e.flags&(flagDividers|flagDebug) != 0 || e.ghosts || e.leaving != 0 || e.st.trec != nil ||
+		e.xformFn != nil // alma patch: PaintTransform moves it after commit
 	for ch := e.first; ch != nil; ch = ch.next {
 		ink = [4]float32{min(ink[0], ch.ink[0]), min(ink[1], ch.ink[1]), max(ink[2], ch.ink[2]), max(ink[3], ch.ink[3])}
 		no = no || ch.noCull
@@ -264,6 +265,10 @@ func (p *Painter) element(e *node) {
 	}
 	if e.rotateFn != nil && !e.rotating { // alma patch: PaintRotate
 		p.paintRotate(e)
+		return
+	}
+	if e.xformFn != nil && !e.xforming { // alma patch: PaintTransform
+		p.paintTransform(e)
 		return
 	}
 	savedTransform, savedInline, savedTheme := p.transform, p.inline, p.theme

@@ -78,10 +78,13 @@ func (e *node) PaintSpin(key any, period time.Duration) func(p *Painter) float32
 func spinStill(*Painter) float32 { return 0 }
 
 // Spinning turns the element as Rotate(Spin(key, period)) does, a turn
-// every period or none under ReduceMotion, the spin's angle read as an
-// Icon paints: the icon then paints again alone, on the endless
-// animations' grid, without building the view. Another element, whose
-// rotation moves its children, turns as Rotate(Spin(key, period)).
+// every period or none under ReduceMotion, the spin's angle read as it
+// paints: it then paints again alone, on the endless animations' grid,
+// without building the view. An Icon turns its artwork; another element
+// turns its box, with its children, about its TransformOrigin
+// (PaintTransform), unless a transform was given it before, which the
+// spin must follow: then it turns as Rotate(Spin(key, period)), built
+// every frame.
 func (e *node) Spinning(key any, period time.Duration) *node {
 	return e.SpinningOf(e, key, period)
 }
@@ -94,7 +97,12 @@ func (e *node) SpinningOf(host *node, key any, period time.Duration) *node {
 		host = e
 	}
 	if e.kind != kindIcon {
-		return e.Rotate(host.Spin(key, period))
+		if e.transform.set() || host.c.rt.preferences().ReduceMotion {
+			return e.Rotate(host.Spin(key, period))
+		}
+		// alma patch: turned as it paints, as Rotate(Spin) would turn it.
+		spin := host.PaintSpin(key, period)
+		return e.PaintTransform(func(p *Painter, _ Rect) Transform { return Rotation(spin(p)) })
 	}
 	if host.c.rt.preferences().ReduceMotion {
 		return e

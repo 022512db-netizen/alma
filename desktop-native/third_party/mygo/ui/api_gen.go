@@ -5314,6 +5314,25 @@ func (_handle Element) PaintAlpha(fn func(p *Painter) float32) Element {
 	return wrapElement(_node.PaintAlpha(fn))
 }
 
+// PaintKeyframes is Keyframes read as the element paints: it starts (or
+// restarts, when Run changed) the sequence key as Keyframes does, from the
+// build, and the returned fn gives its value at the frame being painted
+// (Painter.Now), asking for the next frame while it plays: on the endless
+// animations' grid when it repeats for ever, as Keyframes does, else at
+// the display's rate. Keyframes and PaintKeyframes of the same key play
+// one sequence. Under reduced motion it gives the final value and asks for
+// nothing. Call fn from a PaintTransform, PaintAlpha or Draw fn, in every
+// frame it paints; it asks for nothing when not painted, as out of view.
+func (_handle Element) PaintKeyframes(key any, frames []Keyframe, options ...KeyframeOptions) func(p *Painter) float32 {
+	_node := _handle.node()
+	if _node == nil {
+		return func(*Painter) float32 { return 0 }
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return _node.PaintKeyframes(key, frames, options...)
+}
+
 // PaintLoop is Loop read as the element paints rather than as it is
 // built: the returned fn gives the progress (0–1, along ease) of the
 // animation key at the frame being painted (Painter.Now) and asks for the
@@ -5362,6 +5381,47 @@ func (_handle Element) PaintSpin(key any, period time.Duration) func(p *Painter)
 	_ctx := _node.c
 	_ = _ctx
 	return _node.PaintSpin(key, period)
+}
+
+// PaintTransform transforms the element, with its children, by what fn
+// returns as it paints, before the transform it was given (Translate,
+// Rotate, Transform, its pose), about its TransformOrigin: an element with
+// no other transform moves as with Transform(fn(p, box)). fn gets the
+// element's border box as it is laid out in the frame painting, as a Draw
+// callback does, so a move measured in it (a third of a track, as
+// WidthPercent sizes a bar in it) follows the layout without building
+// the view; it reads the frame's time (Painter.Now) and asks for the
+// frame it next changes at (Painter.After, PaintLoop's fn), which then
+// paints the element again without building the view. fn runs once each
+// time the element paints; nil moves nothing. Only what it paints moves:
+// the pointer finds the element, and LayoutBounds reckons with it, where
+// it is without fn's transform. It is painted wherever it moves to, never
+// skipped as out of view; in a layer (Cache, Opacity over overlapping
+// children, an effect), whose bitmap is laid out from where it is without
+// fn's transform, within half its larger side around it, as far as it
+// turns about its center: what moves farther than that shows within an
+// ancestor that clips it, as an indeterminate bar within its track.
+func (_handle Element) PaintTransform(fn func(p *Painter, box Rect) Transform) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.PaintTransform(fn))
+}
+
+// PaintTranslate moves the element, with its children, by the x and y
+// DIPs fn returns as it paints, as Translate does from the build: see
+// PaintTransform.
+func (_handle Element) PaintTranslate(fn func(p *Painter, box Rect) (float32, float32)) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.PaintTranslate(fn))
 }
 
 // PassThrough lets the pointer reach what is under the element.
@@ -6111,10 +6171,13 @@ func (_handle Element) Spin(key any, period time.Duration) float32 {
 }
 
 // Spinning turns the element as Rotate(Spin(key, period)) does, a turn
-// every period or none under ReduceMotion, the spin's angle read as an
-// Icon paints: the icon then paints again alone, on the endless
-// animations' grid, without building the view. Another element, whose
-// rotation moves its children, turns as Rotate(Spin(key, period)).
+// every period or none under ReduceMotion, the spin's angle read as it
+// paints: it then paints again alone, on the endless animations' grid,
+// without building the view. An Icon turns its artwork; another element
+// turns its box, with its children, about its TransformOrigin
+// (PaintTransform), unless a transform was given it before, which the
+// spin must follow: then it turns as Rotate(Spin(key, period)), built
+// every frame.
 func (_handle Element) Spinning(key any, period time.Duration) Element {
 	_node := _handle.node()
 	if _node == nil {

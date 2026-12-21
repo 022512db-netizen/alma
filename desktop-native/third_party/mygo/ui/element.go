@@ -341,6 +341,11 @@ type node struct {
 	// Spinning); rotating marks it painting inside its own turn.
 	rotateFn func(p *Painter) float32
 	rotating bool
+	// alma patch: xformFn moves the element as it paints (PaintTransform,
+	// PaintTranslate, Spinning); xforming marks it painting inside its
+	// own move.
+	xformFn  func(p *Painter, box Rect) Transform
+	xforming bool
 	// grouping marks the element painting into its group's layer.
 	grouping bool
 	// cache keeps the element's layer while what it paints is the same
