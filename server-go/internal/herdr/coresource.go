@@ -105,6 +105,7 @@ type CoreSource struct {
 	startedPerms     map[string]startedPerm
 	claudeSetPerms   map[string]startedPerm
 	beforeLocalShell func()
+	outOfPtys        func() int
 
 	typing coreTyping
 	procs  procLoad

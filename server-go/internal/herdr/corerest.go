@@ -17,6 +17,8 @@ package herdr
 // resting shell first. The script tells herdr-core how to start it again
 // (OSC 7577, hc 0.1.23), so a core restart brings back the rest, not a
 // login shell; an older core gives a shell, and the next sweep rests it.
+// The rest still holds the terminal's pty, and a computer has few
+// (macOS: 511); ptyroom.go archives sleeping chats to keep some free.
 
 import (
 	"bytes"

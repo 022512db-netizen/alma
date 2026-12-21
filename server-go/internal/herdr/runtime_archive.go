@@ -85,9 +85,15 @@ func (r *Runtime) keepWorkspace(tabID string) error {
 }
 
 // ArchivePane is archivePane: closes a chat's tab and keeps what opens it
-// again (its agent, session, flags and folder). Only ever the user's doing
-// (Archive in a chat's menu).
+// again (its agent, session, flags and folder). The user's doing (Archive
+// in a chat's menu).
 func (r *Runtime) ArchivePane(paneID string) (*jsonx.Object, error) {
+	return r.archivePane(paneID, "manual")
+}
+
+// archivePane is ArchivePane for a reason: "manual", or "auto" when Alma
+// archived a sleeping chat to free its terminal's pty (ptyroom.go).
+func (r *Runtime) archivePane(paneID, reason string) (*jsonx.Object, error) {
 	p := r.PaneSession(paneID)
 	if p == nil {
 		return nil, &RPCError{Code: "not_found", Message: "no herdr chat " + paneID}
@@ -142,7 +148,7 @@ func (r *Runtime) ArchivePane(paneID string) (*jsonx.Object, error) {
 	r.Use.SetClosing(paneID, true)
 	chat := obj(
 		"archived_at", r.o.Now(),
-		"reason", "manual",
+		"reason", reason,
 		"workspace_id", p.Val("workspace_id"),
 		"workspace", workspace,
 		"folder", folder,

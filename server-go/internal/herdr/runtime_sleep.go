@@ -41,6 +41,11 @@ func (r *Runtime) newSleepSweep() *SleepSweep {
 		WaitsOnAnswer: r.PaneWaitsOnAnswer,
 		GoesOn:        r.GoesOn,
 		Rest:          r.restPane,
+		Archive: func(id string) error {
+			_, err := r.archivePane(id, "auto")
+			return err
+		},
+		Ptys: PtyUsage,
 	}
 }
 

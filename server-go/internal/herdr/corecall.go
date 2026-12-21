@@ -454,6 +454,40 @@ func (s *CoreSource) runBeforeLocalShell() {
 	}
 }
 
+// SetOutOfPtys registers what frees ptys (archives sleeping chats, see
+// ptyroom.go) when a new local terminal can't start for want of one; it
+// answers how many it freed.
+func (s *CoreSource) SetOutOfPtys(f func() int) {
+	s.mu.Lock()
+	s.outOfPtys = f
+	s.mu.Unlock()
+}
+
+// runFreeingPtys is terminal.run again after a failure for want of a pty
+// (failed): sleeping chats are archived to free some, and the run is tried
+// again while their terminals end. When none could go, or the run still
+// fails, the error says what the person can do.
+func (s *CoreSource) runFreeingPtys(params *jsonx.Object, failed error) (any, error) {
+	s.mu.Lock()
+	free := s.outOfPtys
+	s.mu.Unlock()
+	if free == nil || free() == 0 {
+		return nil, ptyExhaustedError(failed)
+	}
+	err := failed
+	for try := 0; try < 5; try++ {
+		s.sleep(400)
+		var r any
+		if r, err = s.client.Call("terminal.run", params, 15*time.Second); err == nil {
+			return r, nil
+		}
+		if !IsPtyExhausted(err) {
+			return nil, err
+		}
+	}
+	return nil, ptyExhaustedError(err)
+}
+
 // openShell is openShell: a shell in a new tab of a space, put in the
 // window the way Herdr.app would; on `machine` when given.
 func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
@@ -487,7 +521,11 @@ func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
 	}
 	if run == nil {
 		s.runBeforeLocalShell()
-		r, err := s.client.Call("terminal.run", obj("argv", []any{}, "cwd", cwd, "keep", true, "labels", labels), 15*time.Second)
+		params := obj("argv", []any{}, "cwd", cwd, "keep", true, "labels", labels)
+		r, err := s.client.Call("terminal.run", params, 15*time.Second)
+		if IsPtyExhausted(err) {
+			r, err = s.runFreeingPtys(params, err)
+		}
 		if err != nil {
 			return "", err
 		}

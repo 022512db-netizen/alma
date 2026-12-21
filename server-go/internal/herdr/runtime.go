@@ -516,6 +516,16 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		After:       r.o.After,
 	})
 	r.Sweeper = r.newSleepSweep()
+	if r.CoreSource != nil && o.Session == "" {
+		// A new tab that finds no free pty archives sleeping chats for one.
+		r.CoreSource.SetOutOfPtys(func() int {
+			need := 8
+			if used, limit, ok := PtyUsage(); ok {
+				need = max(need, PtysToFree(used, limit))
+			}
+			return r.Sweeper.FreePtys(need, "a new terminal found no free pty")
+		})
+	}
 	r.restoreTried = map[string]bool{}
 	r.Installed = NewInstalledAgents(InstalledAgentsOptions{Home: r.o.Home, Getenv: r.o.Getenv, Now: func() time.Time { return time.UnixMilli(int64(r.o.Now())) }})
 	r.Ongoing = herdrtranscript.NewOngoingScan(r.o.Now)

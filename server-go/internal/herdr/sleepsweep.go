@@ -46,10 +46,17 @@ type SleepSweep struct {
 	WaitsOnAnswer, GoesOn func(paneID string) bool
 	// Rest puts a sleeping chat's shell to rest (corerest.go) and answers
 	// whether it did; nil: shells stay.
-	Rest  func(paneID string) (bool, error)
-	Warnf func(format string, args ...any)
+	Rest func(paneID string) (bool, error)
+	// Archive archives a sleeping chat (closes its tab, Archive opens it
+	// again) and Ptys is PtyUsage: the sweep keeps PtyReserve ptys free
+	// (ptyroom.go). Nil: neither.
+	Archive func(paneID string) error
+	Ptys    func() (used, max int, ok bool)
+	Warnf   func(format string, args ...any)
 
 	mu sync.Mutex
+	// freeMu: one FreePtys at a time (the sweep's and a new tab's).
+	freeMu sync.Mutex
 	// restChecked: when each sleeping chat's terminal was last rested or
 	// found resting (or failed to), so each is asked once in a while.
 	restChecked map[string]float64
@@ -282,6 +289,7 @@ func (w *SleepSweep) Sweep() int {
 		c.logf("[herdr] put %d idle chat%s to sleep", n, s)
 	}
 	w.rest(snapshot, now, idle)
+	w.makePtyRoom()
 	return n
 }
 
