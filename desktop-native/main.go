@@ -115,6 +115,10 @@ func main() {
 		app.Gb1Start(a)    // gb1_posthog.go: PostHog analytics (no build key: off)
 		// The alma command (internal/sidecar/fa6_cli.go).
 		go sidecar.Fa6InstallCLI()
+		// wb1_webprune.go: earlier versions' Web UI files an in-place NSIS update kept.
+		if exe, err := os.Executable(); err == nil {
+			go sidecar.Wb1PruneWeb(exe)
+		}
 		a.BackendDeadline() // bk_wait.go: no endless spinner
 		go func() {
 			env := sync.OnceValue(app.SafeStorageEnv) // ss_server_key.go: the secrets table's keychain key
