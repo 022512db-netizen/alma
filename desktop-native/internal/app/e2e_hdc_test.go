@@ -371,7 +371,11 @@ type hdcE2E struct {
 	cur string
 }
 
+// idle plays d of frames. It builds the window first: a test that calls
+// the app directly (findKey, hdsOpenSearch) stands in for the key or click
+// that would have, and the herdr faces no longer build it every frame.
 func (e *hdcE2E) idle(d time.Duration) {
+	e.tt.Invalidate()
 	for el := time.Duration(0); el < d; el += 16 * time.Millisecond {
 		e.drain()
 		e.tt.Advance(16 * time.Millisecond)
@@ -379,11 +383,14 @@ func (e *hdcE2E) idle(d time.Duration) {
 	e.drain()
 }
 
+// drain runs the posted work, which builds the window after it, as
+// a.update's Window.Update does.
 func (e *hdcE2E) drain() {
 	for {
 		select {
 		case fn := <-e.p.ch:
 			fn()
+			e.tt.Invalidate()
 		default:
 			return
 		}
