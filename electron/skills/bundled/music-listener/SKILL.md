@@ -25,6 +25,14 @@ Listen to and appreciate music files. Analyze audio for genre, mood, tempo, and 
 
 ## How It Works
 
+**Can you actually listen?** A transcript and a spectrogram only guess at music. When a Google provider is set (`alma audio analyze` says if not) and the user is fine with the audio going to Gemini — they said so before, it's in memory, or they asked for it — let the model hear it:
+
+```bash
+alma audio analyze "<audio_file>" "Genre, mood, BPM, key instruments, lyrics, and timestamps where sections change"
+```
+
+Takes mp3, wav, aiff, aac/m4a, ogg/opus and flac. If they haven't said, ask once in a line ("I can have Gemini listen to it, which uploads the file; OK?"); when they agree, save it to memory and don't ask again. Otherwise, or if it fails, use the local steps below.
+
 ### Step 1: Audio Info (ffprobe)
 
 ```bash

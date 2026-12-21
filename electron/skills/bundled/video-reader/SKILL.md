@@ -16,6 +16,8 @@ Two routes. Pick one per the decision flow below; don't run both by reflex.
 ## Decision Flow
 
 1. **The user agreed to upload, or the question is about motion across frames** (how something moves, what happens between two moments, a fast action that stills can't show) → `alma video analyze`.
+   - **The task depends on what the audio sounds like, not only what is said** (music: mood, tempo, beats, where a song changes; sound effects; scoring, cutting to the beat, picking or matching background music) → a transcript can't hear it, so use `alma audio analyze` on the extracted track (or `alma video analyze` on the video) when a Google provider is set. Tell the user in one line that the audio goes to Gemini, then do it.
+   - Agreement carries over: if the user has said uploading to Gemini is fine (in this chat, in memory, or by asking you to use it before), don't ask again. When they say yes, save it to memory so the next task uses it too.
 2. **Otherwise — the default, a private video, or no Google provider** → the local pipeline.
 3. **Audio only** ("what did they say", an audio file) → just the transcript step of the local pipeline.
 4. If the local pipeline can't answer (no speech-to-text tool and the answer is in the audio, or the question really needs motion), say so and ask before uploading with `alma video analyze`.
@@ -88,7 +90,7 @@ Use this to read on-screen text, UI, code or small details a sheet cell is too s
 rm -rf "$WORK"
 ```
 
-## Gemini Native (`alma video analyze`)
+## Gemini Native (`alma video analyze`, `alma audio analyze`)
 
 ```bash
 alma video analyze "/path/to/video.mp4" "Describe what's happening in this video"
@@ -97,3 +99,16 @@ alma video analyze "/path/to/video.mp4" "Transcribe all spoken words in this vid
 ```
 
 Uploads to the Gemini Files API; needs a Google provider. Works with mp4, mov, webm, avi, mkv, m4v, 3gp, up to 2GB. Best when the user is fine with uploading and the answer depends on motion, or on picture and sound together.
+
+For sound alone, upload just the audio track (smaller, and the model listens instead of watching):
+
+```bash
+ffmpeg -v error -i "$VIDEO" -vn -ac 2 -b:a 128k "$WORK/audio.mp3"
+alma audio analyze "$WORK/audio.mp3" "Describe the music: genre, mood, BPM, and the timestamps where sections change or the beat drops"
+```
+
+`alma audio analyze` takes mp3, wav, aiff, aac/m4a, ogg/opus and flac.
+
+## When the usual way doesn't work
+
+Don't quietly drop part of the task. If you can't hear or see something the task depends on, never mute, cut or ignore that track to get around it: use the route above that can (the user set up a Google provider for exactly this), or tell the user what is missing and ask.

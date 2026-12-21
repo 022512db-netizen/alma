@@ -1477,6 +1477,7 @@ Usage:
   alma image-model                     Print the best available Gemini image model id
   alma selfie take|save|album ...      Alma's selfies (take a new one, save one, send all as an album)
   alma video analyze <path> [prompt]   Describe a video with a vision model
+  alma audio analyze <path> [prompt]   Listen to audio (music, sound, speech) with Gemini
   alma tts [auto|provider|voice|setup] Read-aloud settings (see: alma tts)
   alma tasks <list|add|update|show|done|delete>   This thread's task list
   alma subagent list [--all] [--json]  Subagents (Task tool runs) and whether each is really running
@@ -13665,16 +13666,17 @@ Examples:
         process.exit(1);
     }
 
-    // ── Video Analysis (Gemini native) ──
-    if (cmd === 'video') {
+    // ── Video / Audio Analysis (Gemini native) ──
+    // `alma audio analyze` is the same upload with an audio MIME type, so the
+    // model hears music and sound, not only the words a transcript keeps.
+    if (cmd === 'video' || cmd === 'audio') {
         const fs = _fs;
         const subcmd = args[1];
         if (subcmd !== 'analyze' || !args[2]) {
-            console.error('Usage: alma video analyze <video-path> [prompt]');
+            console.error(`Usage: alma ${cmd} analyze <${cmd}-path> [prompt]`);
             process.exit(1);
         }
         const videoPath = args[2];
-        const prompt = args.slice(3).join(' ') || 'Describe this video in detail. What is happening? What do you see and hear?';
 
         if (!fs.existsSync(videoPath)) {
             console.error(`File not found: ${videoPath}`);
@@ -13702,8 +13704,23 @@ Examples:
             '.mkv': 'video/x-matroska',
             '.m4v': 'video/mp4',
             '.3gp': 'video/3gpp',
+            '.mp3': 'audio/mp3',
+            '.wav': 'audio/wav',
+            '.aiff': 'audio/aiff',
+            '.aif': 'audio/aiff',
+            '.aac': 'audio/aac',
+            '.m4a': 'audio/aac',
+            '.ogg': 'audio/ogg',
+            '.opus': 'audio/ogg',
+            '.flac': 'audio/flac',
         };
-        const mimeType = mimeMap[ext] || 'video/mp4';
+        const mimeType = mimeMap[ext] || (cmd === 'audio' ? 'audio/mp3' : 'video/mp4');
+        const isAudio = mimeType.startsWith('audio/');
+        const prompt =
+            args.slice(3).join(' ') ||
+            (isAudio
+                ? 'Listen to this audio in detail. Describe any speech (with a transcript), the music (genre, mood, tempo/BPM, key instruments, structure with timestamps of sections, beats and drops) and other sounds.'
+                : 'Describe this video in detail. What is happening? What do you see and hear?');
 
         // Check file size (Gemini limit: 2GB for File API)
         const stat = fs.statSync(videoPath);
@@ -13770,7 +13787,7 @@ Examples:
             }
 
             // Step 3: Generate content with video
-            console.error('Analyzing video with Gemini...');
+            console.error(`Analyzing ${isAudio ? 'audio' : 'video'} with Gemini...`);
             const model = 'gemini-2.5-flash';
             const genResp = await fetch(`${baseUrl}${apiPath}/models/${model}:generateContent?key=${apiKey}`, {
                 method: 'POST',
@@ -13795,7 +13812,7 @@ Examples:
             // Step 4: Clean up uploaded file
             fetch(`${baseUrl}${apiPath}/${fileName}?key=${apiKey}`, { method: 'DELETE' }).catch(() => {});
         } catch (err) {
-            console.error('Video analysis failed:', err instanceof Error ? err.message : err);
+            console.error(`${isAudio ? 'Audio' : 'Video'} analysis failed:`, err instanceof Error ? err.message : err);
             process.exit(1);
         }
         return;
