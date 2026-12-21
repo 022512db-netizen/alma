@@ -23,7 +23,7 @@ import (
 )
 
 func main() {
-	app.LaunchMark("main") // launch_trace.go: ALMA_LAUNCH_TRACE only
+	app.LaunchMark("main")     // launch_trace.go: ALMA_LAUNCH_TRACE only
 	nupdate.KeepInheritedFDs() // nupdate/sl1_inherited_fds_linux.go: an AppImage runtime's keepalive pipe stays out of every child
 	if exe, err := os.Executable(); err == nil {
 		// z1_runasnode.go: Electron-era helpers (computer-use MCP) run

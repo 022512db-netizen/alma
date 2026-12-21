@@ -7,12 +7,15 @@ package app
 //     the process started, CPU ms used by then, and the Go heap.
 //   - ALMA_HEAPPROF_DIR=<dir> writes a heap profile and the runtime's
 //     memory classes there on SIGUSR2 (not on Windows).
+//   - ALMA_LAUNCH_CPUPROF=<file> profiles the CPU from main to the first
+//     frame.
 
 import (
 	"fmt"
 	"log"
 	"os"
 	"runtime/metrics"
+	"runtime/pprof"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +25,7 @@ var (
 	launchTraceOn   = os.Getenv("ALMA_LAUNCH_TRACE") != ""
 	launchTraceMu   sync.Mutex
 	launchTraceSeen = map[string]bool{}
+	launchCPUProf   *os.File
 )
 
 // LaunchMark logs what happened at this point of the launch, once.
@@ -40,6 +44,17 @@ func LaunchMark(what string) {
 		since = time.Since(t)
 	}
 	log.Printf("launch-trace: %s at=%.1fms cpu=%.1fms %s", what, float64(since)/1e6, float64(processCPU())/1e6, memClasses())
+	switch p := os.Getenv("ALMA_LAUNCH_CPUPROF"); {
+	case p == "":
+	case what == "main":
+		if f, err := os.Create(p); err == nil && pprof.StartCPUProfile(f) == nil {
+			launchCPUProf = f
+		}
+	case what == "first-frame" && launchCPUProf != nil:
+		pprof.StopCPUProfile()
+		launchCPUProf.Close()
+		launchCPUProf = nil
+	}
 }
 
 // launchMarkChats marks the chat list's first build with chats in it.
