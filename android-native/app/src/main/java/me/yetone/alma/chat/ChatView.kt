@@ -1859,8 +1859,11 @@ private fun ChatUnreadBackBadge(app: AppModel, threadId: String, nav: NavPath?) 
     val questions = app.pendingQuestions
     val unseen = app.newReplies.unseen
     val others = remember(threadId, threads, show, kids, approvals, questions, unseen) {
+        // The values read above, not app's getters: asked once per chat
+        // they read settings and state thousands of times as a chat opened
+        // (postmortem/385).
         val suppressed = if (show) emptySet()
-        else threads.mapNotNullTo(HashSet()) { if (app.shouldSuppressLeadChildUnread(it)) it.id else null }
+        else threads.mapNotNullTo(HashSet()) { if (it.id in kids || it.leadParentId != null) it.id else null }
         val needsIds = app.needsYouThreads.map { it.id }
         val unreadIds = NewReplies.section(threads, unseen, searching = false, excludeIds = suppressed + needsIds).map { it.id }
         (needsIds + unreadIds).distinct().filter { it != threadId }

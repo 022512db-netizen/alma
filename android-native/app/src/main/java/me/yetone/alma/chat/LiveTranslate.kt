@@ -50,6 +50,37 @@ import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Log
 
+/**
+ * A finished reply's blocks and which of them are in another language, kept
+ * by text across compositions: each visible reply worked both out again
+ * (regexes over every block) every time its chat was opened (postmortem/385).
+ */
+internal object LiveProseMemo {
+    private class Entry(val blocks: List<LiveBlock>) {
+        var source: String? = null
+        var target: String? = null
+        var foreign: List<String> = emptyList()
+    }
+
+    private val entries = object : LinkedHashMap<String, Entry>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?) = size > 400
+    }
+
+    private fun entry(text: String): Entry = synchronized(entries) {
+        entries[text] ?: Entry(LiveChunks.blocks(text, false)).also { entries[text] = it }
+    }
+
+    fun blocks(text: String): List<LiveBlock> = entry(text).blocks
+
+    fun foreign(text: String, source: String, target: String): List<String> {
+        val e = entry(text)
+        synchronized(entries) { if (e.source == source && e.target == target) return e.foreign }
+        val out = e.blocks.filter { it.done && it.translate && LiveChunks.foreign(it.text, target, source) }.map { it.text }
+        synchronized(entries) { e.source = source; e.target = target; e.foreign = out }
+        return out
+    }
+}
+
 data class LiveBlock(
     /** The block's markdown, trimmed: what is sent and the cache key. */
     val text: String,
@@ -560,8 +591,8 @@ private fun LiveProseOnDemand(text: String, live: Boolean, render: @Composable (
     val source = LiveTranslator.source
     val target = LiveTranslator.target
     // Still being written: no button until it stands.
-    val blocks = remember(text, live) { if (live) emptyList() else LiveChunks.blocks(text, false) }
-    val foreign = remember(blocks, source, target) { blocks.filter { it.done && it.translate && LiveChunks.foreign(it.text, target, source) }.map { it.text } }
+    val foreign = remember(text, live, source, target) { if (live) emptyList() else LiveProseMemo.foreign(text, source, target) }
+    val blocks = remember(text, live, foreign) { if (live || foreign.isEmpty()) emptyList() else LiveProseMemo.blocks(text) }
     // Read while drawing: a skip comes back with `asking` cleared, which redraws this.
     val open = foreign.filter { !LiveTranslator.isSkipped(it) }
     val on = open.isNotEmpty() && open.all { LiveTranslator.asked.containsKey(it) }
