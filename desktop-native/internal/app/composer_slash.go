@@ -34,6 +34,17 @@ var (
 	cmpGray500      = ui.Hex("#6a7282")
 )
 
+// cmpSlashTail is the end of text cmpSlashTrigger can match in: from the
+// last \s before it, or all of it. The "/" it looks for is followed by no
+// \s, so it is in the text's last run of non-\s runes, and the regexp
+// matches the same there without scanning a long draft on every keystroke.
+func cmpSlashTail(text string) string {
+	if i := strings.LastIndexAny(text, "\t\n\f\r "); i > 0 {
+		return text[i:]
+	}
+	return text
+}
+
 const (
 	cmpSlashBuiltIn = iota
 	cmpSlashSkill
@@ -92,7 +103,7 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	if s.items == nil {
 		s.items = make([]cmpSlashItem, 0, 16)
 	}
-	m := cmpSlashTrigger.FindStringSubmatch(text)
+	m := cmpSlashTrigger.FindStringSubmatch(cmpSlashTail(text))
 	s.match = m != nil
 	search := ""
 	if m != nil {

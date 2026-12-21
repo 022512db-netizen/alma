@@ -21,7 +21,7 @@ import (
 // Checking cmpSlashTrigger instead of strings.Contains avoids eagerly
 // spawning an ACP agent when the user pastes a URL or file path (Discord: xiaoyumuxi).
 func (a *App) tkSlashLoad(key, text string) {
-	if a.client == nil || !cmpSlashTrigger.MatchString(text) {
+	if a.client == nil || !cmpSlashTrigger.MatchString(cmpSlashTail(text)) {
 		return
 	}
 	a.tkPluginsLoad()

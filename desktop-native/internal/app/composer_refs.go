@@ -137,24 +137,35 @@ func (a *App) cmpRefS() *cmpRefState {
 
 // cmpRefRun is findReferenceTriggerRun on the text before the caret: the
 // run's start (at the "@", in bytes) and its query.
+//
+// Both regexps take the last "@" (their query holds none), so they run
+// from the rune before it rather than over the whole draft on every
+// keystroke; that rune is no "@", so the cut start matches no "^@".
 func cmpRefRun(before string, allowSpaces bool) (int, string, bool) {
-	m := cmpRefStrict.FindStringSubmatchIndex(before)
+	at := strings.LastIndexByte(before, '@')
+	if at < 0 {
+		return 0, "", false
+	}
+	_, size := utf8.DecodeLastRuneInString(before[:at])
+	off := at - size
+	tail := before[off:]
+	m := cmpRefStrict.FindStringSubmatchIndex(tail)
 	loose := false
 	if m == nil && allowSpaces {
-		m = cmpRefLoose.FindStringSubmatchIndex(before)
+		m = cmpRefLoose.FindStringSubmatchIndex(tail)
 		loose = true
 	}
 	if m == nil {
 		return 0, "", false
 	}
-	q := before[m[2]:m[3]]
+	q := tail[m[2]:m[3]]
 	if strings.HasPrefix(q, "[") {
 		return 0, "", false
 	}
 	if loose && (utf8.RuneCountInString(q) > 64 || strings.Contains(q, "  ")) {
 		return 0, "", false
 	}
-	return m[2] - 1, q, true
+	return off + m[2] - 1, q, true
 }
 
 // cmpRuneByte is the byte offset of rune index i in s.
