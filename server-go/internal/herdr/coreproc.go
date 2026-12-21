@@ -218,12 +218,22 @@ func ClaudeArg(command, flag string) string {
 
 var shells = map[string]bool{"zsh": true, "bash": true, "fish": true, "sh": true, "dash": true, "ksh": true, "tcsh": true, "csh": true, "nu": true, "pwsh": true, "powershell": true, "cmd": true}
 
-var exeExt = regexp.MustCompile(`(?i)\.exe$`)
-
 // programName is core-source.ts programName: no folder, login dash or
 // Windows `.exe`.
 func programName(p string) string {
-	return strings.ToLower(exeExt.ReplaceAllString(strings.TrimPrefix(baseName(p), "-"), ""))
+	return strings.ToLower(trimExe(strings.TrimPrefix(baseName(p), "-")))
+}
+
+// trimExe is s.replace(/\.exe$/i, ""), without a regexp: programName runs
+// for every terminal several times a read, and the regexp's replace
+// allocated each time.
+func trimExe(s string) string {
+	// |0x20 folds only the ASCII letters' case: E/e and X/x are the only
+	// bytes that give e and x, as (?i) folds them.
+	if n := len(s); n >= 4 && s[n-4] == '.' && s[n-3]|0x20 == 'e' && s[n-2]|0x20 == 'x' && s[n-1]|0x20 == 'e' {
+		return s[:n-4]
+	}
+	return s
 }
 
 // IsShellTerminal is core-source.ts isShell: a terminal whose foreground

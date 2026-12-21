@@ -441,8 +441,6 @@ func labelOf(t *jsonx.Object, k string) (string, bool) {
 
 var (
 	jsDotPlus      = `[^\n\r\x{2028}\x{2029}]+`
-	labelledClaude = regexp.MustCompile(`^claude:id:(` + jsDotPlus + `)$`)
-	sessionLabelRe = regexp.MustCompile(`^([a-z-]+):(id|path):(` + jsDotPlus + `)$`)
 	jsDecimal      = regexp.MustCompile(`^[+-]?(?:Infinity|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$`)
 	jsRadix        = regexp.MustCompile(`^0([xXoObB])([0-9a-fA-F]+)$`)
 )
@@ -479,7 +477,7 @@ func numberOf(s string) float64 {
 // labels keep from an earlier look, with the process it was found under.
 func labelledClaudeOf(t *jsonx.Object) (claudeLast, bool) {
 	label, _ := labelOf(t, SessionLabel)
-	m := labelledClaude.FindStringSubmatch(label)
+	id, labelled := labelledClaudeMatch(label)
 	var fg float64
 	switch v := val(objOf(t.Val("labels")), ClaudeFgLabel).(type) {
 	case string:
@@ -498,10 +496,10 @@ func labelledClaudeOf(t *jsonx.Object) (claudeLast, bool) {
 	default:
 		fg = math.NaN()
 	}
-	if m == nil || fg != math.Trunc(fg) || math.IsInf(fg, 0) || fg <= 0 {
+	if !labelled || fg != math.Trunc(fg) || math.IsInf(fg, 0) || fg <= 0 {
 		return claudeLast{}, false
 	}
-	return claudeLast{fg: int(fg), id: m[1]}, true
+	return claudeLast{fg: int(fg), id: id}, true
 }
 
 var (
@@ -1351,12 +1349,55 @@ func agentSession(agent, kind, value string) *jsonx.Object {
 // pi session file, read as pi's.
 func LabelledSession(t *jsonx.Object, agent string) *jsonx.Object {
 	label, _ := labelOf(t, SessionLabel)
-	m := sessionLabelRe.FindStringSubmatch(label)
-	if m == nil || m[1] != agent {
+	name, kind, value, ok := splitSessionLabel(label)
+	if !ok || name != agent {
 		return nil
 	}
-	if m[1] == "omp" {
-		return agentSession("pi", m[2], m[3])
+	if name == "omp" {
+		return agentSession("pi", kind, value)
 	}
-	return agentSession(m[1], m[2], m[3])
+	return agentSession(name, kind, value)
+}
+
+// splitSessionLabel is sessionLabelRe's match, without the regexp (which
+// ran, and allocated its submatches, for every terminal each read): agent
+// ([a-z-]+), kind (id|path) and the value, a JS `.+`.
+func splitSessionLabel(label string) (agent, kind, value string, ok bool) {
+	i := strings.IndexByte(label, ':')
+	if i <= 0 {
+		return "", "", "", false
+	}
+	for j := 0; j < i; j++ {
+		if c := label[j]; (c < 'a' || c > 'z') && c != '-' {
+			return "", "", "", false
+		}
+	}
+	rest := label[i+1:]
+	switch {
+	case strings.HasPrefix(rest, "id:"):
+		kind, value = "id", rest[3:]
+	case strings.HasPrefix(rest, "path:"):
+		kind, value = "path", rest[5:]
+	default:
+		return "", "", "", false
+	}
+	if !jsDotPlusMatch(value) {
+		return "", "", "", false
+	}
+	return label[:i], kind, value, true
+}
+
+// jsDotPlusMatch is ^jsDotPlus$: one or more characters, none a JS line
+// terminator.
+func jsDotPlusMatch(s string) bool {
+	return s != "" && !strings.ContainsAny(s, "\n\r\u2028\u2029")
+}
+
+// labelledClaudeMatch is /^claude:id:(.+)$/'s session id, ok false for no
+// match.
+func labelledClaudeMatch(label string) (string, bool) {
+	if v, ok := strings.CutPrefix(label, "claude:id:"); ok && jsDotPlusMatch(v) {
+		return v, true
+	}
+	return "", false
 }

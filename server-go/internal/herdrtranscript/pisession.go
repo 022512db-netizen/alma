@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodepath"
@@ -80,7 +81,45 @@ func piSessionDir(home, cwd, agent string) string {
 }
 
 // realOr is real(): the real path, else the path resolved.
+//
+// An answer is kept for realOrTTL: a hub read asks again and again for the
+// same few folders (home, the temp folder, each omp pane's cwd, five times
+// a pane), and each answer walks the path's links, an lstat a folder. An
+// answer is at most realOrTTL old, so a link changed shows by the next
+// read, as it did when every call walked the path.
 func realOr(p string) string {
+	now := time.Now()
+	realOrMemo.mu.Lock()
+	if e, ok := realOrMemo.m[p]; ok && now.Sub(e.at) < realOrTTL {
+		realOrMemo.mu.Unlock()
+		return e.real
+	}
+	realOrMemo.mu.Unlock()
+	r := realOrUncached(p)
+	realOrMemo.mu.Lock()
+	if realOrMemo.m == nil || len(realOrMemo.m) >= 256 {
+		realOrMemo.m = map[string]realOrSeen{}
+	}
+	realOrMemo.m[p] = realOrSeen{real: r, at: now}
+	realOrMemo.mu.Unlock()
+	return r
+}
+
+// realOrTTL is under the hub's quickest reread (hubDebounce, 80 ms after
+// an event).
+const realOrTTL = 50 * time.Millisecond
+
+type realOrSeen struct {
+	real string
+	at   time.Time
+}
+
+var realOrMemo struct {
+	mu sync.Mutex
+	m  map[string]realOrSeen
+}
+
+func realOrUncached(p string) string {
 	if r, ok := realpath(p); ok {
 		return r
 	}
