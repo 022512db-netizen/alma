@@ -14,8 +14,8 @@ func FromEnv(getenv func(string) string) Config {
 		return getenv(strings.ToUpper(k))
 	}
 	var c Config
-	if get("auto_proxy") != "" { // a PAC file: not evaluated
-		c.Auto = true
+	if get("auto_proxy") != "" { // a PAC file: evaluated where Alma can (pac.go)
+		c.Auto, c.PAC = true, get("auto_proxy")
 		return c
 	}
 	if p := ParseProxy(get("all_proxy"), "http"); p != nil {

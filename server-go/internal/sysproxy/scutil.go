@@ -69,5 +69,8 @@ func ParseScutil(out string) Config {
 		c.Bypass = append([]Rule{{Local: true}}, c.Bypass...)
 	}
 	c.Auto = on("ProxyAutoDiscoveryEnable") || (on("ProxyAutoConfigEnable") && vals["ProxyAutoConfigURLString"] != "")
+	if on("ProxyAutoConfigEnable") {
+		c.PAC = vals["ProxyAutoConfigURLString"]
+	}
 	return c
 }

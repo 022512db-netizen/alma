@@ -22,6 +22,7 @@ func FromWinInet(w WinInet) Config {
 		c.Bypass, c.NoImplicit = ParseRules(w.Override, false)
 	}
 	c.Auto = strings.TrimSpace(w.AutoConfig) != ""
+	c.PAC = strings.TrimSpace(w.AutoConfig)
 	return c
 }
 

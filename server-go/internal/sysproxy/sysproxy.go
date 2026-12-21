@@ -8,9 +8,10 @@
 // Chromium's proxy config services do (macOS: the SystemConfiguration
 // proxies, scutil --proxy; Windows: WinINet's ProxyEnable, ProxyServer
 // and ProxyOverride; Linux: the proxy environment variables) and applies
-// them as its ProxyConfig rules do, and Node asks Go. A PAC file or
-// auto-discovery is not evaluated: the manual rules are used, as Chromium
-// does when the script fails, else direct.
+// them as its ProxyConfig rules do, and Node asks Go. A PAC file is
+// evaluated on macOS (pac.go); elsewhere, and for auto-discovery, the
+// manual rules are used, as Chromium does when the script fails, else
+// direct.
 package sysproxy
 
 import (
@@ -50,8 +51,11 @@ type Config struct {
 	// NoImplicit is "<-loopback>": localhost and link-local addresses are
 	// not bypassed on their own.
 	NoImplicit bool
-	// Auto is a PAC file or auto-discovery, which Go does not evaluate.
+	// Auto is a PAC file or auto-discovery.
 	Auto bool
+	// PAC is the PAC file's URL, evaluated where the OS gives Alma a
+	// JavaScript engine (pac.go); auto-discovery alone is not.
+	PAC string
 }
 
 // Rule is one bypass rule (ProxyBypassRules).
@@ -305,17 +309,49 @@ type Resolver struct {
 	TTL  time.Duration
 	Now  func() time.Time
 
+	// PAC and FetchPAC evaluate and read a PAC file; nil, the OS's.
+	PAC      EvalPAC
+	FetchPAC func(ctx context.Context, url string) (string, error)
+
 	mu     sync.Mutex
 	cfg    Config
 	at     time.Time
 	have   bool
 	logged string
+
+	pacMu     sync.Mutex
+	pacURL    string
+	pacAt     time.Time
+	pacScript string
+	pacHits   map[string]pacHit
+	noteMu    sync.Mutex
+	pacLogged string
+}
+
+func (r *Resolver) clock() (time.Time, time.Duration) {
+	now := time.Now
+	if r.Now != nil {
+		now = r.Now
+	}
+	ttl := r.TTL
+	if ttl <= 0 {
+		ttl = 30 * time.Second
+	}
+	return now(), ttl
 }
 
 // Resolve is the proxy URI for target, "" to go direct.
 func (r *Resolver) Resolve(ctx context.Context, target string) (string, error) {
-	return r.config(ctx).For(target), nil
+	cfg := r.config(ctx)
+	if cfg.PAC != "" {
+		if uri, ok := r.pac(ctx, cfg.PAC, target); ok {
+			return uri, nil
+		}
+	}
+	return cfg.For(target), nil
 }
+
+func (r *Resolver) canPAC() bool { return r.PAC != nil || evalPAC != nil }
 
 func (r *Resolver) config(ctx context.Context) Config {
 	now := time.Now
@@ -340,6 +376,8 @@ func (r *Resolver) config(ctx context.Context) Config {
 	switch {
 	case err != nil:
 		cfg, note = Config{}, "unreadable, going direct"
+	case cfg.PAC != "" && r.canPAC():
+		note = "a PAC file (" + cfg.PAC + "), evaluated"
 	case cfg.Auto && cfg.Single == nil && cfg.HTTP == nil && cfg.HTTPS == nil && cfg.Fallback == nil:
 		note = "a PAC file or auto-discovery, not evaluated: going direct"
 	case cfg.Auto:
