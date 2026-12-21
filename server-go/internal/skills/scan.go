@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -18,17 +17,33 @@ func skillID(dir string) string {
 	return hex.EncodeToString(h[:])[:16]
 }
 
-var frontmatter = regexp.MustCompile(`^---\n([\s\S]*?)\n---\n?([\s\S]*)$`)
+// splitFrontmatter is parseSkillMd's match in skillsManager.ts,
+// /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/, without a regexp: Go's ran
+// over the whole body at 14 MB/s, about 0.85 ms for an average SKILL.md
+// and every skill folder is read again once the list is 30 s old. It is
+// the YAML up to the first "\n---" after the opening "---\n", and the
+// rest after that and one optional newline.
+func splitFrontmatter(s string) (yaml, rest string, ok bool) {
+	if !strings.HasPrefix(s, "---\n") {
+		return "", "", false
+	}
+	i := strings.Index(s[4:], "\n---")
+	if i < 0 {
+		return "", "", false
+	}
+	yaml, rest = s[4:4+i], s[4+i+4:]
+	return yaml, strings.TrimPrefix(rest, "\n"), true
+}
 
 // parseSkillMd is SkillsManager.parseSkillMd: YAML frontmatter with a
 // non-empty string name and description, and the trimmed markdown after it.
 func parseSkillMd(content string) (meta *jsonx.Object, body string, ok bool) {
 	norm := strings.ReplaceAll(content, "\r\n", "\n")
-	m := frontmatter.FindStringSubmatch(norm)
-	if m == nil {
+	yaml, rest, found := splitFrontmatter(norm)
+	if !found {
 		return nil, "", false
 	}
-	v, err := parseFrontmatter(m[1])
+	v, err := parseFrontmatter(yaml)
 	if err != nil {
 		return nil, "", false
 	}
@@ -42,7 +57,7 @@ func parseSkillMd(content string) (meta *jsonx.Object, body string, ok bool) {
 	if s, _ := meta.Val("description").(string); s == "" {
 		return nil, "", false
 	}
-	return meta, jsonx.TrimJS(m[2]), true
+	return meta, jsonx.TrimJS(rest), true
 }
 
 // fsSkill is a FileSystemSkill in Node's key order; keys whose value is
