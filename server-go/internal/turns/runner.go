@@ -1724,6 +1724,20 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 						res.Messages = stripUnpersistedResponseItemIDs(withReminder, statelessKeys)
 					}
 				}
+				// A Gemini model behind another API's format ends every step
+				// with a user turn (gemini.go relayedGeminiUserTurn).
+				if geminiCompletion && o.StepNumber > 0 && p.EffectiveProviderType != "google" {
+					base := o.Messages
+					if res != nil && res.Messages != nil {
+						base = res.Messages
+					}
+					if ended, changed := relayedGeminiUserTurn(base); changed {
+						if res == nil {
+							res = &ai.PrepareStepResult{}
+						}
+						res.Messages = ended
+					}
+				}
 				// The prepareStep wrapper: this step's tool results were built
 				// after the turn-start vision strip; later steps move the cache
 				// breakpoints to the tail.

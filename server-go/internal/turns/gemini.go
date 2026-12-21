@@ -17,6 +17,27 @@ func attemptCompletionReminderMessage() ai.ModelMessage {
 	return ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: attemptCompletionReminder}}}
 }
 
+// relayedGeminiContinue is the user turn relayedGeminiUserTurn adds.
+const relayedGeminiContinue = "<system-reminder>Continue with the task from the tool results above.</system-reminder>"
+
+// relayedGeminiUserTurn ends a step's messages that end in tool results
+// with a user turn. A Gemini model reached through an Anthropic or OpenAI
+// format relay loses its function calls' thought signatures on the way, and
+// Gemini checks them only inside the current turn: a request that ends in
+// tool results (once the AttemptCompletion reminders are spent) is refused
+// with 400 "Function call is missing a thought_signature" and the task
+// stops (Discord: zhdovelie). A trailing user turn closes the turn, so no
+// function call is checked. Not saved: the next step starts from its own
+// messages again.
+func relayedGeminiUserTurn(msgs []ai.ModelMessage) ([]ai.ModelMessage, bool) {
+	if len(msgs) == 0 || msgs[len(msgs)-1].Role != "tool" {
+		return msgs, false
+	}
+	out := append(append(make([]ai.ModelMessage, 0, len(msgs)+1), msgs...),
+		ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: relayedGeminiContinue}}})
+	return out, true
+}
+
 // completionRecovery is electron/completionRecovery.ts's CompletionRecovery
 // plus streamTurn's hasCalledOtherToolsInSession: a prepareStep reminder
 // and a stopped-stream retry each have their own budget of 3.

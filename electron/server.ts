@@ -32636,6 +32636,19 @@ ${memoryList}`;
                         result.messages = sanitizeStatelessResponseMessages([...messages, reminderMessage]);
                     }
                 }
+                // A Gemini model behind an Anthropic or OpenAI format relay loses its function calls' thought
+                // signatures, and Gemini checks them inside the current turn: a request ending in tool results is
+                // refused with 400 "missing a thought_signature" (Discord: zhdovelie). A trailing user turn closes
+                // the turn. Go: gemini.go relayedGeminiUserTurn.
+                if (stepNumber > 0 && isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools && effectiveProviderType !== 'google') {
+                    const stepMessages = result.messages ?? messages;
+                    if (stepMessages.at(-1)?.role === 'tool') {
+                        result.messages = [
+                            ...stepMessages,
+                            { role: 'user', content: [{ type: 'text', text: '<system-reminder>Continue with the task from the tool results above.</system-reminder>' }] },
+                        ];
+                    }
+                }
 
                 // Provider-native context management runs inside the
                 // model request and continues the same tool loop. Do
