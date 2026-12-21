@@ -45,42 +45,54 @@ type area struct {
 	wrappedParams  text.Params
 	wrappedVersion uint64
 	wrappedCompose string
+	wrappedSpans   string
 }
 
 // wrappedHeight returns the height of the text, with an input method's
-// composition, wrapped at the content width cw.
+// composition, wrapped at the content width cw. It sums the paragraphs'
+// heights, as the text system does a text's, and stops once they pass the
+// area's most lines: the caller holds the area to those, so the
+// paragraphs further down cannot change its height. A paragraph the view
+// laid out at this width gives its height without being laid out again,
+// so a keystroke in a long draft shapes the paragraph it changed rather
+// than the whole text.
 func (a *area) wrappedHeight(e *node, ed *editor, cw float32) float32 {
 	params := e.textParams(max(cw, 1))
-	if ed.buf.indexed {
-		params.KeepSpaces, params.MaxLines = true, 0
-		if params != a.wrappedParams || a.wrappedVersion != ed.buf.version || a.wrappedCompose != ed.compose {
-			empty := params
-			empty.Text = ""
-			limit := float32(ed.lines[1]) * textSystem().Layout(empty).Lines[0].Height
-			var height float32
-			for p := 0; p < len(ed.buf.paras) && height < limit; p++ {
-				part := params
-				part.Text = ed.buf.text(p)
-				if ed.compose != "" && p == ed.buf.para(ed.caret) {
-					at := runeOffset(part.Text, ed.caret-ed.buf.start(p))
-					part.Text = part.Text[:at] + ed.compose + part.Text[at:]
-				}
-				part.Spans = ed.rangeKey(ed.buf.start(p), ed.buf.end(p))
-				height += textSystem().Shape(part).Height
-			}
-			a.wrapped, a.wrappedParams, a.wrappedVersion = height, params, ed.buf.version
-			a.wrappedCompose = ed.compose
-		}
-		return a.wrapped
-	}
-	params.Text = ed.displayText()
 	params.KeepSpaces, params.MaxLines = true, 0
 	// Bold runs take more room, so the text may wrap sooner.
-	params.Spans = ed.rangeKey(0, ed.buf.n)
-	if params != a.wrappedParams {
-		a.wrappedParams = params
-		a.wrapped = textSystem().Layout(params).Height
+	spans := ed.rangeKey(0, ed.buf.n)
+	if params == a.wrappedParams && a.wrappedVersion == ed.buf.version && a.wrappedCompose == ed.compose && a.wrappedSpans == spans {
+		return a.wrapped
 	}
+	empty := params
+	empty.Text = ""
+	limit := float32(ed.lines[1]) * textSystem().Layout(empty).Lines[0].Height
+	b := &ed.buf
+	cp := -1
+	if ed.compose != "" {
+		cp = b.para(ed.caret)
+	}
+	var height float32
+	for p := 0; p < len(b.paras) && height < limit; p++ {
+		part := params
+		part.Spans = ed.rangeKey(b.start(p), b.end(p))
+		compose := ""
+		if p == cp {
+			compose = ed.compose
+		}
+		if pr := &b.paras[p]; pr.layout != nil && params == a.params && pr.compose == compose && pr.spans == part.Spans {
+			height += pr.layout.Height
+			continue
+		}
+		part.Text = b.text(p)
+		if compose != "" {
+			at := runeOffset(part.Text, ed.caret-b.start(p))
+			part.Text = part.Text[:at] + compose + part.Text[at:]
+		}
+		height += textSystem().Shape(part).Height
+	}
+	a.wrapped, a.wrappedParams, a.wrappedVersion = height, params, b.version
+	a.wrappedCompose, a.wrappedSpans = ed.compose, spans
 	return a.wrapped
 }
 
