@@ -1943,6 +1943,27 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
     }
 
+    /** Forgets every chat of [chats] at once (Discord: 许浩然: a long archive
+     *  was one row at a time). One DELETE each, as [forget]'s, so a computer
+     *  on an older Alma takes it too. They leave the list at once; a failure
+     *  reads the list back, so the ones still archived show again. */
+    suspend fun forgetAll(chats: List<ArchivedChat>) {
+        if (chats.isEmpty()) return
+        val ids = chats.map { it.id }.toSet()
+        archiveSeq += 1
+        archive = archive?.let { a -> a.copy(chats = a.chats.filter { it.id !in ids }) }
+        archivedCount = archive?.chats?.size
+        var failed: String? = null
+        for (chat in chats) {
+            val r = try { backend.delete("/api/herdr/archive/" + queryEncode(chat.id)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            if (r?.isOK != true) failed = archiveError(r?.json) ?: if (r == null) "Lost touch with the computer." else "The computer answered with HTTP ${r.status}."
+        }
+        if (failed != null) {
+            runCatching { loadArchive() }
+            throw AgentError(failed)
+        }
+    }
+
     fun isMuted(workspace: HerdrWorkspace): Boolean = workspace.ids.any { muted?.contains(it) == true }
     fun isMuted(tab: HerdrTab): Boolean = mutedTabs?.contains(tab.id) == true
 

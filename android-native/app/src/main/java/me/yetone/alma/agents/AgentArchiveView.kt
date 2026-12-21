@@ -35,6 +35,8 @@ fun ArchivedChatsView(workspaceID: String? = null) {
     var failure by remember { mutableStateOf<Pair<String, String>?>(null) }
     /** The chat being opened again. */
     var reopening by remember { mutableStateOf<String?>(null) }
+    /** The chats Forget All asks about, while it asks. */
+    var confirmForgetAll by remember { mutableStateOf<List<ArchivedChat>?>(null) }
 
     suspend fun load() {
         try {
@@ -89,12 +91,33 @@ fun ArchivedChatsView(workspaceID: String? = null) {
         }
     }
 
+    fun forgetAll(chats: List<ArchivedChat>) {
+        val model = agents ?: return
+        Haptics.selection()
+        scope.launch {
+            try {
+                model.forgetAll(chats)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                failure = "Couldn't forget the chats" to ErrorText.of(e, e.toString())
+            }
+        }
+    }
+
     val archive = agents?.archive
     val snapshot = agents?.snapshot ?: HerdrSnapshot.empty
     val space = workspaceID?.let { snapshot.workspace(it) }
+    val listed = archive?.let { a -> archiveGroups(a.chats, space, snapshot).flatMap { it.chats } }.orEmpty()
     AgentListPage(
         title = space?.title ?: "Archived",
         onRefresh = { scope.launch { load() } },
+        trailing = {
+            // Every chat the page lists at once, after asking (Discord: 许浩然).
+            if (listed.isNotEmpty()) {
+                NavCircleButton("trash", "Forget All", enabled = reopening == null) { confirmForgetAll = listed }
+            }
+        },
         overlay = {
             if (archive == null) {
                 val e = loadError
@@ -138,6 +161,16 @@ fun ArchivedChatsView(workspaceID: String? = null) {
         }
     }
 
+    confirmForgetAll?.let { chats ->
+        IosAlert(
+            "Forget ${chats.size} archived chats?", "Their sessions stay on the computer.",
+            listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Forget All", AlertButton.Role.Destructive) { forgetAll(chats) },
+            ),
+            onDismiss = { confirmForgetAll = null },
+        )
+    }
     failure?.let { (title, message) ->
         IosAlert(title, message, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { failure = null })
     }
