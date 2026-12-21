@@ -1607,7 +1607,12 @@ fun PersonalLiveStepRow(messages: List<ChatMessage>, generating: Boolean, modifi
     val step = personalTailStep(messages, generating) ?: return
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, Motion.snappy()) }
-    ActivityLiveStep(step, modifier.padding(start = 4.dp, end = 40.dp).graphicsLayer { alpha = appear.value })
+    if (step.kind == PartKind.Reasoning) {
+        // Thinking: her bubble with the dots, where the reply will land.
+        me.yetone.alma.personal.PersonalTypingBubble(modifier.graphicsLayer { alpha = appear.value })
+    } else {
+        ActivityLiveStep(step, modifier.padding(start = 4.dp, end = 40.dp).graphicsLayer { alpha = appear.value })
+    }
 }
 
 /** "Thinking", for a turn with nothing of its own to show yet. */

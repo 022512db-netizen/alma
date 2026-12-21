@@ -17,6 +17,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import me.yetone.alma.design.LocalReduceMotion
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.contentDescription
 import kotlin.math.floor
 import kotlin.math.sin
 import androidx.compose.animation.AnimatedVisibility
@@ -277,4 +283,78 @@ object ReplyTime {
 @Composable
 fun ReplyTimeLabel(date: Instant, modifier: Modifier = Modifier) {
     T(ReplyTime.label(date), IosFont.caption2.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary, maxLines = 1, modifier = modifier)
+}
+
+/**
+ * Her bubble while she thinks: three dots in the same glass as her reply,
+ * rising one after another, where that reply will land (Discord: fan,
+ * after Muse). The step row it replaces was a still icon by a word, which
+ * then vanished and left a gap before the bubble came. Reduced motion
+ * keeps the dots still.
+ */
+@Composable
+fun PersonalTypingBubble(modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    var t by remember { mutableFloatStateOf(0f) }
+    if (!reduceMotion) {
+        LaunchedEffect(Unit) {
+            // 60 fps is plenty for three dots; `t` is read only in the
+            // draw, so a frame is a redraw, never a recomposition.
+            var start = -1L
+            var last = 0L
+            while (true) {
+                withFrameNanos { n ->
+                    if (start < 0) start = n
+                    if (n - last >= me.yetone.alma.design.Motion.FRAME_60_NANOS) {
+                        last = n
+                        t = (n - start) / 1e9f
+                    }
+                }
+            }
+        }
+    }
+    val ink = Theme.Personal.ink
+    Box(modifier.fillMaxWidth().padding(end = 40.dp), contentAlignment = Alignment.CenterStart) {
+        Box(
+            Modifier
+                .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Regular, shadow = false, blur = false)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .clearAndSetSemantics { contentDescription = "Thinking" },
+        ) {
+            Canvas(Modifier.size(width = TypingDots.WIDTH.dp, height = TypingDots.HEIGHT.dp)) {
+                val px = density
+                for (i in 0 until 3) {
+                    val lift = TypingDots.lift(t, i)
+                    val r = TypingDots.DOT / 2 * px
+                    drawCircle(
+                        ink.copy(alpha = 0.35f + 0.45f * lift),
+                        r,
+                        Offset((TypingDots.DOT / 2 + i * (TypingDots.DOT + TypingDots.GAP)) * px, size.height - r - lift * TypingDots.RISE * px),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The typing dots' shape and beat. */
+object TypingDots {
+    const val DOT = 6.5f
+    const val GAP = 4.5f
+    const val RISE = 3.5f
+    const val WIDTH = DOT * 3 + GAP * 2
+    const val HEIGHT = DOT + RISE
+    /** One wave across the three dots, then a rest. */
+    const val PERIOD = 1.3f
+    /** Each dot starts this much of a period after the one before. */
+    const val STAGGER = 0.14f
+    /** The part of a period a dot spends up. */
+    const val UP = 0.42f
+
+    /** 0 at rest, 1 at the top of its hop, for dot `i` at `t` seconds. */
+    fun lift(t: Float, i: Int): Float {
+        val local = ((t / PERIOD - i * STAGGER) % 1f + 1f) % 1f
+        if (local >= UP) return 0f
+        return sin(Math.PI * local / UP).toFloat()
+    }
 }
