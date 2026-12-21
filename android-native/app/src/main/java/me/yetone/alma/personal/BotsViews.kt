@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -191,25 +192,62 @@ fun BotAuthorHeader(author: BotAuthorMeta, modifier: Modifier = Modifier, mood: 
     }
 }
 
-/// A line of text above the composer while a bot is actively streaming in a
-/// thread that has no room chip to show it on (a bot DM): plain inline text
-/// and a spinner, no capsule chrome, so it never reads like the turn's own
-/// timer capsule. A bot room shows who is speaking on the member's chip.
+/// The one status line for a running bot turn, above the composer in a bot
+/// room and in a bot DM alike: whose turn it is, for how long, and — when
+/// other bots wait behind it — a "+N" count that cycles the capsule through
+/// them on a tap. Never more than one capsule on screen.
 @Composable
-fun BotSpeakingPill(author: BotAuthorMeta, modifier: Modifier = Modifier) {
+fun BotSpeakingCapsule(
+    speaking: BotAuthorMeta,
+    startedAt: Instant?,
+    modifier: Modifier = Modifier,
+    queued: List<BotAuthorMeta> = emptyList(),
+) {
+    // The speaker first, then whoever waits behind it. The pick drops back to
+    // the speaker as soon as another bot takes the turn.
+    val others = remember(speaking.botId, queued) { queued.filter { it.botId != speaking.botId } }
+    var pick by remember(speaking.botId) { mutableStateOf(0) }
+    val author = if (pick == 0) speaking else others.getOrNull(pick - 1) ?: speaking
     val tint = botReadableTint(author.color)
     Row(
-        modifier,
+        modifier
+            .clip(CircleShape)
+            .background(Theme.Surface.card)
+            .border(0.75.dp, tint.copy(alpha = 0.35f), CircleShape)
+            .then(
+                if (others.isEmpty()) Modifier
+                else Modifier.pressable {
+                    Haptics.selection()
+                    pick = (pick + 1) % (others.size + 1)
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T("${author.name} is replying…", IosFont.caption.copy(fontWeight = FontWeight.Medium), Theme.Text.secondary, maxLines = 1)
+        BotAvatarCircle(
+            avatar = author.avatar,
+            colorHex = author.color,
+            size = 18.dp,
+            seed = author.slug.ifEmpty { author.name },
+            speaking = true,
+        )
+        T("${author.name} is thinking", IosFont.caption.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+        startedAt?.let { ElapsedText(it, IosFont.caption, Theme.Text.secondary) }
         Spinner(SpinnerSize.mini, tint)
+        if (others.isNotEmpty()) {
+            Box(
+                Modifier.clip(CircleShape).background(tint.copy(alpha = 0.16f)).padding(horizontal = 5.dp, vertical = 1.dp),
+            ) {
+                T("+${others.size}", sysFont(10, FontWeight.SemiBold), tint, maxLines = 1)
+            }
+        }
     }
 }
 
 /** The little pulse on a room member's avatar while that bot is speaking:
- *  the one status entry for a running bot-room turn. */
+ *  the room chip's whole share of a running bot-room turn. */
 @Composable
 internal fun BotSpeakingDot(tint: Color) {
     val transition = rememberInfiniteTransition(label = "speakingDot")
@@ -235,13 +273,9 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
     var showTaskEditor by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
-    // When the client first saw the current bot start speaking: the timer
-    // beside the member's name counts from here, like the turn capsule's.
+    // Who is speaking: the chip carries a pulsing dot, and the capsule above
+    // the composer carries the turn's name and timer.
     val speakingBotId = app.bots.speakingBot(room.threadId)?.botId
-    var speakingSince by remember { mutableStateOf<Instant?>(null) }
-    LaunchedEffect(speakingBotId) {
-        speakingSince = if (speakingBotId == null) null else Instant.now()
-    }
 
     fun runAction(block: suspend () -> Unit) {
         val api = app.api ?: return
@@ -304,12 +338,6 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                             }
                         }
                         T("@${m.slug}", IosFont.caption2.copy(fontWeight = if (isSpeaking) FontWeight.SemiBold else FontWeight.Medium), if (isSpeaking) tint else Theme.Text.primary, maxLines = 1)
-                        // Only the active member carries the timer, as plain
-                        // 11pt digit text beside its chip — the room keeps one
-                        // status entry per turn.
-                        if (isSpeaking && speakingSince != null) {
-                            ElapsedText(speakingSince!!, IosFont.caption2.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
-                        }
                         // A group chat has no roles; old lead rooms keep theirs.
                         if (room.mode != "group" && m.role == "lead") {
                             T("Lead", sysFont(9, FontWeight.SemiBold), tint, maxLines = 1)

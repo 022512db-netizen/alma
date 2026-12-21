@@ -425,6 +425,12 @@ fun ChatView(
     // under it instead (HazeState.hasSource): with no source Haze drew
     // nothing, and the reply read through the composer (Discord: flyingcrp).
     val personalChat = LocalPersonalChat.current
+    // A bot room or a bot's DM reads like a messenger: plain bubbles either
+    // side, no reasoning, no tool cards — a bot's work stays on the Mac. The
+    // speaking capsule over the composer is its one status line.
+    val botRoom = app.bots.room(model.threadId)
+    val imChat = !personalChat && (botRoom != null || app.bots.dmBot(model.threadId) != null)
+    val imRows = remember(messages, imChat) { if (imChat) BotIMChat.rows(messages) else emptyList() }
     // The composer's More menu asks for these when it opens. One lambda for
     // the page's life, reading the latest chatMenu: a list or a fresh lambda
     // passed each time the chat redid itself redid the whole composer too
@@ -478,10 +484,12 @@ fun ChatView(
     // begins (Discord: Been). Read once per message object: a stream's
     // tick changes only the last.
     val tailMemo = remember(personalChat) { java.util.IdentityHashMap<ChatMessage, String?>() }
-    val longRows = remember(messages, model.isGenerating, personalChat) {
+    val longRows = remember(messages, model.isGenerating, personalChat, imChat) {
         val seen = java.util.IdentityHashMap<ChatMessage, String?>()
         val out = arrayOfNulls<List<String>>(messages.size)
         messages.forEachIndexed { i, m ->
+            // A messenger bubble is never split across rows: it is one bubble.
+            if (imChat) return@forEachIndexed
             if (model.isGenerating && (i == messages.lastIndex || (m.metadata.versionCount ?: 1) > 1)) return@forEachIndexed
             val tail = if (tailMemo.containsKey(m)) tailMemo[m] else longReplyTail(m, personalChat)
             seen[m] = tail
@@ -498,7 +506,8 @@ fun ChatView(
     val lastUserIdx = messages.indexOfLast { it.role == MessageRole.User }.let { if (it < 0) -1 else itemOf[it] }
     val hasPatTail = !pats?.tail.isNullOrEmpty()
     val hasLiveStep = personalChat && personalTailStep(messages, model.isGenerating) != null
-    val hasThinking = !personalChat && model.isGenerating && (model.retryStatus != null || messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })
+    // A messenger thread says whose turn it is in the capsule over the composer.
+    val hasThinking = !personalChat && !imChat && model.isGenerating && (model.retryStatus != null || messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })
     // A reply that lands after "Thinking…" is written out, even when it
     // comes whole (PacedText.kt).
     val awaitId = model.threadId
@@ -986,7 +995,7 @@ fun ChatView(
             Modifier.fillMaxSize().background(Theme.Personal.page)
                 .onSizeChanged { paneWidth = with(density) { it.width.toDp().value } },
         ) {
-            val activeRoom = app.bots.room(model.threadId)
+            val activeRoom = botRoom
             val barBottom = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp)
             // Room under the bar for the lead banners, when there are any.
             val leadRoom by animateDpAsState(leadBannersRoom(lead?.links), if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(220, easing = Motion.enter), label = "lead-banners")
@@ -1041,7 +1050,9 @@ fun ChatView(
                     .pointerInput(Unit) { detectTapGestures { if (imeNow) focusManager.clearFocus() } },
                 state = listState,
                 contentPadding = remember(topPad, bottomPad) { me.yetone.alma.agents.InsetPadding(0.dp, topPad + 8.dp) { bottomPad() + 8.dp } },
-                verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
+                // A messenger bubble carries its own room above it (4dp
+                // inside a run, 16dp between), so the list adds none.
+                verticalArrangement = Arrangement.spacedBy(if (imChat) 0.dp else Theme.Spacing.messageGap),
             ) {
                 val lastIdx = messages.lastIndex
                 val messageItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int) -> Unit = { i ->
@@ -1053,9 +1064,16 @@ fun ChatView(
                             .replyFlash(flash?.takeIf { it.messageId == m.id }?.token)
                             .impactFrame(impact?.takeIf { it.messageId == m.id }?.token),
                     ) {
-                        val rowGenerating = (isLast || (m.metadata.versionCount ?: 1) > 1) && model.isGenerating
-                        androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.markdown.LocalLongReplyRows provides if (longRows.getOrNull(i) != null) tailMemo[m] else null) {
-                            MessageRow(m, isLast, rowGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
+                        val imRow = imRows.getOrNull(i)
+                        if (imChat) {
+                            // A message with nothing to say in a room (tool
+                            // calls only) draws no row at all.
+                            if (imRow != null) BotIMRowView(imRow, group = botRoom != null)
+                        } else {
+                            val rowGenerating = (isLast || (m.metadata.versionCount ?: 1) > 1) && model.isGenerating
+                            androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.markdown.LocalLongReplyRows provides if (longRows.getOrNull(i) != null) tailMemo[m] else null) {
+                                MessageRow(m, isLast, rowGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
+                            }
                         }
                     }
                 }
@@ -1152,9 +1170,9 @@ fun ChatView(
 
             // How the turn is going, on the arrow's line: working for how
             // long, and the subagents still out (they open the list).
-            // A bot's own status is the one entry for a running bot turn
-            // (its "is replying…" line, or the pulse on its room chip): the
-            // "Working 0:10" capsule beside it said the same thing twice.
+            // A bot's own capsule over the composer is the one entry for a
+            // running bot turn: the "Working 0:10" capsule beside it would
+            // say the same thing a second time.
             if (!personalChat) TurnStatusCapsules(
                 model,
                 openSubagents = { showSubagents = true },
@@ -1331,16 +1349,17 @@ fun ChatView(
                             )
                         }
                     }
-                    // A bot room already shows who is speaking on the member's
-                    // chip (pulsing dot + timer), so this line only covers bot
-                    // DMs and other bot threads.
+                    // One speaking capsule for every bot thread, room or DM:
+                    // who is thinking, for how long, and how many bots wait
+                    // behind it. The room's member chips keep only the pulse.
                     val speakingBot = if (model.isGenerating) app.bots.speakingBot(model.threadId) else null
-                    if (speakingBot != null && app.bots.room(model.threadId) == null) {
+                    if (speakingBot != null) {
+                        val queued = remember(botRoom, speakingBot.botId) { botRoom?.queuedAuthors(speakingBot.botId).orEmpty() }
                         Box(
                             Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter, vertical = 4.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            me.yetone.alma.personal.BotSpeakingPill(speakingBot)
+                            me.yetone.alma.personal.BotSpeakingCapsule(speakingBot, turnStartedAt(model.messages), queued = queued)
                         }
                     }
                     // A background run of Alma's waiting on Allow / Deny (Discord: fan).

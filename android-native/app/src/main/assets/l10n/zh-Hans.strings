@@ -1718,6 +1718,7 @@
 "Chat with %@" = "与 %@ 聊天";
 "Open 1:1 Chat with %@" = "打开与 %@ 的私聊";
 "%@ is thinking…" = "%@ 正在思考…";
+"%@ is thinking" = "%@ 正在思考";
 "%lld/%lld turns" = "%1$lld/%2$lld 轮";
 "Active Goal" = "当前目标";
 "Description" = "描述";

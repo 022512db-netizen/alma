@@ -60,10 +60,10 @@ fun TurnStatusCapsules(
     model: ThreadModel,
     openSubagents: () -> Unit,
     modifier: Modifier = Modifier,
-    /// A bot is speaking in this thread and its own status already says the
-    /// turn is running ("<name> is thinking…" in a bot DM, or the pulsing
-    /// dot beside the member's avatar in a bot room): the timer capsule
-    /// would say the same thing a second time, so it stays out of the way.
+    /// A bot is speaking in this thread and its own capsule over the
+    /// composer already names it and counts its time ("<name> is thinking",
+    /// 0:10): the timer capsule would say the same thing a second time, so
+    /// it stays out of the way.
     showsWorking: Boolean = true,
 ) {
     val generating = model.isGenerating

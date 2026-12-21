@@ -421,6 +421,7 @@
 "e.g. Research Bot" = "例如：研究助手";
 "e.g. Ship v2 landing page" = "例如：上线 v2 落地页";
 "%@ is replying…" = "%@ 正在回复…";
+"%@ is thinking" = "%@ 正在思考";
 "Tasks (%lld/%lld)" = "任务（%1$lld/%2$lld）";
 
 /* X: @iamforu_ — quick phrases, Alma's menu */

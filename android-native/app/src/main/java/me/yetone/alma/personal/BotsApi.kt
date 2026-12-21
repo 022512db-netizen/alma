@@ -349,7 +349,18 @@ data class BotRoom(
     val pauseReason: String?,
     val members: List<BotRoomMember>,
     val activeGoal: BotGoal?,
+    /** The bots waiting their turn behind the one now speaking. */
+    val queuedBotIds: List<String> = emptyList(),
 ) {
+    /** The bots queued behind [speakingBotId], named as the speaking
+     *  capsule shows them: the room's members, in queue order. */
+    fun queuedAuthors(speakingBotId: String): List<BotAuthorMeta> =
+        queuedBotIds.filter { it != speakingBotId }.mapNotNull { id ->
+            members.firstOrNull { it.botId == id }?.let {
+                BotAuthorMeta(it.botId, it.slug, it.name, it.avatar, it.color)
+            }
+        }
+
     companion object {
         fun from(j: JsonValue): BotRoom? {
             val threadId = j["threadId"]?.string ?: return null
@@ -366,6 +377,8 @@ data class BotRoom(
                 pauseReason = j["pauseReason"]?.string?.takeIf { it.isNotEmpty() },
                 members = j["members"]?.array.orEmpty().mapNotNull { BotRoomMember.from(it) },
                 activeGoal = BotGoal.from(j["goal"] ?: j["activeGoal"]),
+                queuedBotIds = (j["runtime"]?.get("queuedBotIds") ?: j["queuedBotIds"])?.array.orEmpty()
+                    .mapNotNull { it.string?.takeIf { id -> id.isNotEmpty() } },
             )
         }
     }

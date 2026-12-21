@@ -43,6 +43,9 @@ class BotsModel(private val scope: CoroutineScope) {
 
     fun room(threadId: String): BotRoom? = rooms.firstOrNull { it.threadId == threadId }
 
+    /** The bot whose DM this thread is, if it is one. */
+    fun dmBot(threadId: String): BotProfile? = bots.firstOrNull { it.dmThreadId == threadId }
+
     fun bot(id: String): BotProfile? = bots.firstOrNull { it.id == id || it.slug == id }
 
     fun memberships(botId: String): List<BotGroupMembership> = groupMemberships.filter { it.botId == botId }
