@@ -89,4 +89,54 @@ extension ThreadNavigationCostTests {
         }
         window.isHidden = true
     }
+    /// Profiling only: opens twelve chats with forty rich turns each, again
+    /// and again, for `sample` attached meanwhile (NAVSAMPLE lines).
+    func testSampleChatOpens() throws {
+        guard ProcessInfo.processInfo.environment["NAVCOST_SAMPLE"] == "1" else { throw XCTSkip("profiling only") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        UserDefaults.standard.set(false, forKey: "home.personal")
+        UserDefaults.standard.set("recents", forKey: "threads.layout")
+        let app = AppModel()
+        app.devSeedThreads((0..<2000).map { thread($0, workspaces: 30) }, workspaces: [], labels: [])
+        for c in 0..<12 {
+            let model = app.threadModel(for: "t\(c)")
+            for i in 0..<40 {
+                let text = i % 2 == 0 ? "Question \(i): 为什么 CI 上 archive 会失败？" : """
+                Answer \(i). The archive fails because `vendor/Frameworks` only has the old slice, so the linker picks the wrong one.
+
+                1. **Rebuild**: run `xcodebuild -create-xcframework` for every slice.
+                2. **Check deps**: `otool -L libalma.dylib` shows what it loads.
+
+                ```swift
+                let url = URL(fileURLWithPath: "/tmp/build-\(i)")
+                ```
+
+                After that the build on CI should pass again; if it does not, send me the log.
+                """
+                let json: JSONValue = .object(["type": .string("message_added"), "data": .object([
+                    "id": .string("c\(c)m\(i)"),
+                    "message": .object(["role": .string(i % 2 == 0 ? "user" : "assistant"),
+                                        "parts": .array([.object(["type": .string("text"), "text": .string(text), "state": .string("done")])])]),
+                ])])
+                model.handle(try XCTUnwrap(ThreadEvent(json)))
+            }
+        }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ThreadsView().environment(app))
+        window.makeKeyAndVisible()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        // Once round first: the first open of each pays for loading.
+        for i in 0..<12 {
+            app.requestedThreadId = "t\(i)"
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        }
+        print("NAVSAMPLE start")
+        FileManager.default.createFile(atPath: "/tmp/navsample-start", contents: Data())
+        for i in 0..<150 {
+            app.requestedThreadId = "t\(i % 12)"
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        }
+        print("NAVSAMPLE end")
+        window.isHidden = true
+    }
 }

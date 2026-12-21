@@ -639,7 +639,10 @@ final class ScreenLiveModel: Identifiable {
     /// sends no more than that (and refines the still picture after).
     @ObservationIgnored private var viewPixels: CGSize?
     @ObservationIgnored private var viewReport: Task<Void, Never>?
-    @ObservationIgnored private var lifeObservers: [NSObjectProtocol] = []
+    /// Removed with the model: a block observer stays registered until
+    /// removed, so every model ever made (one per chat opened) still ran its
+    /// blocks on each settings write and keyboard move (postmortem/386).
+    @ObservationIgnored private let lifeObservers = ObserverTokens()
     /// The picture stands still while the computer is still sending
     /// (ScreenFreezeWatch): shown on the picture, and rebuilt if it lasts.
     private(set) var frozen: ScreenFreezeWatch.State?
@@ -855,7 +858,7 @@ final class ScreenLiveModel: Identifiable {
         // In the background the picture is not seen: the Mac drops to a
         // few frames a second instead of streaming at full rate.
         let center = NotificationCenter.default
-        lifeObservers = [
+        lifeObservers.tokens = [
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.sendQuality(["background": .bool(true)]) }
             },
@@ -2350,7 +2353,9 @@ final class ScreenLiveModel: Identifiable {
         // sent each fold's shape a third of a second after the last.
         // Nor while no stage tells its room (the fold between the page and
         // the lid): the shape left is one the hand already left.
-        guard phoneReport == nil, !(Self.fitPhone && phoneFit.rooms.isEmpty), connected, bound, case .some(let want) = phoneFit.ask(on: Self.fitPhone, offered: phoneDisplayOffered, size: Self.fitSize) else { return }
+        // Connected first: any settings write calls this, and reading the
+        // defaults right after a write is not cheap.
+        guard connected, bound, phoneReport == nil, !(Self.fitPhone && phoneFit.rooms.isEmpty), case .some(let want) = phoneFit.ask(on: Self.fitPhone, offered: phoneDisplayOffered, size: Self.fitSize) else { return }
         var msg: [String: JSONValue] = ["type": "phone_display"]
         if let want {
             msg["size"] = ["w": .number(Double(want.width)), "h": .number(Double(want.height))]
@@ -3291,4 +3296,10 @@ enum ScreenLinkRoute {
         case .relay: "point.3.connected.trianglepath.dotted"
         }
     }
+}
+
+/// Notification observers that go when their holder does.
+final class ObserverTokens: @unchecked Sendable {
+    var tokens: [NSObjectProtocol] = []
+    deinit { for t in tokens { NotificationCenter.default.removeObserver(t) } }
 }

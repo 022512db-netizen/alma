@@ -46,7 +46,9 @@ final class WorkspaceModel {
     let browser: BrowserLiveModel
     /// The Mac's whole desktop, streamed live and driven from here (Screen tab,
     /// and the floating thumbnail over the chat while the agent uses the Mac).
-    let screen: ScreenLiveModel
+    /// Made when first shown, not with the chat: every chat opened made one,
+    /// with its observers, and most chats never show the screen.
+    @ObservationIgnored private(set) lazy var screen = ScreenLiveModel(app: app)
 
     /// The Mac's terminals for this thread (Terminal tab); each one is a PTY
     /// on the Mac that the phone mirrors over `/ws/terminal/<id>`.
@@ -65,7 +67,6 @@ final class WorkspaceModel {
         self.app = app
         mac = app.pairing?.id
         browser = BrowserLiveModel(app: app)
-        screen = ScreenLiveModel(app: app)
     }
 
     var api: AlmaAPI? { app.pairing?.id == mac ? app.api : nil }
