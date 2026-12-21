@@ -1184,3 +1184,25 @@ export class MobileRelayClient {
 export function generateConnectCode(): string {
     return randomBytes(32).toString('base64url');
 }
+
+/**
+ * The mobileRelay settings a backup import leaves: the backup's relay settings, never its pairing.
+ * The relay serves one computer per code, so a code carried over from the backup's computer made
+ * the two take the phone from each other (Discord: Freedom). This computer keeps its own code and
+ * retired codes; with none, a backup's code is replaced by a fresh one.
+ */
+export function importedRelay(stored: unknown, imported: unknown): unknown {
+    if (!imported || typeof imported !== 'object' || Array.isArray(imported)) return imported;
+    const out: Record<string, unknown> = { ...(imported as Record<string, unknown>) };
+    const cur = stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : null;
+    if (cur && typeof cur.connectCode === 'string' && cur.connectCode) {
+        for (const k of ['connectCode', 'retiredCodes']) {
+            if (k in cur) out[k] = cur[k];
+            else delete out[k];
+        }
+        return out;
+    }
+    delete out.retiredCodes;
+    if (typeof out.connectCode === 'string' && out.connectCode) out.connectCode = generateConnectCode();
+    return out;
+}

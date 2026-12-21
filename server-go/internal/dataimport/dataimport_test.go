@@ -252,3 +252,23 @@ func TestImportSettingsFresh(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// A backup's relay pairing never comes along (Discord: Freedom): this
+// computer keeps its own code, or gets a fresh one.
+func TestImportSettingsRelayPairing(t *testing.T) {
+	r, db := setup(t)
+	old := newConnectCode
+	newConnectCode = func() string { return "fresh" }
+	t.Cleanup(func() { newConnectCode = old })
+	routetest.Obj(t, r, "POST", "/api/data/import",
+		`{"data":{"settings":{"mobileRelay":{"enabled":true,"connectCode":"theirs","retiredCodes":["x"],"serverUrl":"https://r"}}}}`, 200)
+	if g := rows(t, db, `SELECT settings_data FROM app_settings`); g != `{"mobileRelay":{"enabled":true,"connectCode":"fresh","serverUrl":"https://r"}}` {
+		t.Fatal(g)
+	}
+	exec(t, db, `UPDATE app_settings SET settings_data = '{"mobileRelay":{"enabled":false,"connectCode":"mine","retiredCodes":["m"]},"a":1}'`)
+	routetest.Obj(t, r, "POST", "/api/data/import",
+		`{"data":{"settings":{"mobileRelay":{"enabled":true,"connectCode":"theirs","serverUrl":"https://r"}}}}`, 200)
+	if g := rows(t, db, `SELECT settings_data FROM app_settings`); g != `{"mobileRelay":{"enabled":true,"connectCode":"mine","serverUrl":"https://r","retiredCodes":["m"]},"a":1}` {
+		t.Fatal(g)
+	}
+}

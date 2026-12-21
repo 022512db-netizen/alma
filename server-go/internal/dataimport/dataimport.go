@@ -32,7 +32,9 @@ package dataimport
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"log"
 	"math"
@@ -766,7 +768,11 @@ func (s *service) settings(ctx context.Context, tx *sql.Tx, in *jsonx.Object) (b
 		merged = cur
 	}
 	for _, k := range in.Keys() {
-		merged.Set(k, in.Val(k))
+		v := in.Val(k)
+		if k == "mobileRelay" {
+			v = importedRelay(merged.Val("mobileRelay"), v)
+		}
+		merged.Set(k, v)
 	}
 	text := jsonx.MarshalString(merged)
 	now := s.now()
@@ -780,4 +786,44 @@ func (s *service) settings(ctx context.Context, tx *sql.Tx, in *jsonx.Object) (b
 		return false, nil
 	}
 	return true, nil
+}
+
+// newConnectCode is a fresh pairing code, as Remote Access's Regenerate
+// makes one (mobilerelay generateConnectCode); a var for tests.
+var newConnectCode = func() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// importedRelay is the mobileRelay section an import leaves: the backup's
+// settings (relay address, account, E2E), but never its pairing. The
+// relay serves one computer per pairing code, so a code carried over
+// from the computer the backup came from made the two take the phone
+// from each other, and the second computer could never be added
+// (Discord: Freedom). This computer keeps its own code (and retired
+// codes) when it has one; with none, a backup's code is replaced by a
+// fresh one, and the phone pairs with this computer by its new QR code.
+func importedRelay(stored, imported any) any {
+	in, ok := jsonx.AsObject(imported)
+	if !ok || in == nil {
+		return imported
+	}
+	out := in.Clone()
+	cur, _ := jsonx.AsObject(stored)
+	if code, _ := cur.Val("connectCode").(string); cur != nil && code != "" {
+		for _, k := range []string{"connectCode", "retiredCodes"} {
+			if v, has := cur.Get(k); has {
+				out.Set(k, v)
+			} else {
+				out.Delete(k)
+			}
+		}
+		return out
+	}
+	out.Delete("retiredCodes")
+	if code, _ := in.Val("connectCode").(string); code != "" {
+		out.Set("connectCode", newConnectCode())
+	}
+	return out
 }

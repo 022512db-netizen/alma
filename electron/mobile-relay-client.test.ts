@@ -52,6 +52,7 @@ import {
     decodeRelayBinaryFrame,
     E2E_ONLY_MESSAGE,
     encodeRelayBinaryFrame,
+    importedRelay,
     MobileRelayClient,
     REGISTER_TIMEOUT_MESSAGE,
     RELAY_CLOSE_REPLACED,
@@ -649,5 +650,22 @@ describe('MobileRelayClient relay protocol 2', () => {
         expect(binary(next)).toEqual([]);
         expect(json(next).find(f => f.t === 'wmsg')).toEqual({ t: 'wmsg', id: 'w9', s: 'plain' });
         c.stop();
+    });
+});
+
+describe('importedRelay', () => {
+    it('keeps this computer’s pairing and takes the backup’s other relay settings', () => {
+        const out = importedRelay(
+            { enabled: true, connectCode: 'mine', retiredCodes: ['old-mine'] },
+            { enabled: true, serverUrl: 'https://relay.example', connectCode: 'theirs', retiredCodes: ['old-theirs'] }
+        ) as Record<string, unknown>;
+        expect(out).toEqual({ enabled: true, serverUrl: 'https://relay.example', connectCode: 'mine', retiredCodes: ['old-mine'] });
+    });
+    it('gives a fresh code when this computer has none', () => {
+        const out = importedRelay(undefined, { enabled: true, connectCode: 'theirs', retiredCodes: ['x'] }) as Record<string, unknown>;
+        expect(out.connectCode).toMatch(/^[A-Za-z0-9_-]{43}$/);
+        expect(out.connectCode).not.toBe('theirs');
+        expect(out.retiredCodes).toBeUndefined();
+        expect(out.enabled).toBe(true);
     });
 });

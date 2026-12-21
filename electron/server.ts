@@ -161,7 +161,7 @@ import {
     sanitizeExclusions,
     withoutExcludedContextImages,
 } from './contextImages';
-import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
+import { MobileRelayClient, generateConnectCode, importedRelay } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService, registerMobilePushGoBridge } from './mobile-push';
@@ -46519,6 +46519,14 @@ Return a JSON array of 4-5 suggestion strings.`;
                     }
                     // Merge imported settings with current (imported takes precedence)
                     const mergedSettings = { ...currentSettings, ...data.settings };
+                    // Never the backup's relay pairing (Discord: Freedom): this computer keeps its own code,
+                    // or gets a fresh one, so two computers don't take the phone from each other.
+                    if (Object.prototype.hasOwnProperty.call(data.settings, 'mobileRelay')) {
+                        (mergedSettings as Record<string, unknown>).mobileRelay = importedRelay(
+                            (currentSettings as Record<string, unknown>).mobileRelay,
+                            (data.settings as Record<string, unknown>).mobileRelay
+                        );
+                    }
                     databaseService.saveSettings(JSON.stringify(mergedSettings));
                     results.settings.imported = true;
                 } catch (e) {

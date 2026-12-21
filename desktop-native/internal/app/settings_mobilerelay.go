@@ -360,7 +360,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 		if state == "replaced" {
 			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(sgRowGapX).Children(func() {
 				xs(T("settings.mobileRelay.replaced",
-					"Another Alma desktop signed in with this pairing and is now serving your phone. This one stays disconnected so the two don’t keep replacing each other."),
+					"Another Alma desktop signed in with this pairing and is now serving your phone. This one stays disconnected so the two don’t keep replacing each other. If this computer’s data came from another computer’s backup, choose Regenerate below to pair it on its own."),
 					p.MutedForeground).Shrink(1).MinWidth(0)
 				icon, spin := busyIcon(siMobileRelayRefreshCw)
 				if g5Button(c.Key("mr-reconnect"), p, g5Btn{v: g5Outline, sm: true, icon: icon, iconGap: 4.875, spin: spin, disabled: st.busy},

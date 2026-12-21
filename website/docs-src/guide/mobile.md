@@ -37,6 +37,8 @@ To keep everything on your own infrastructure, deploy the relay yourself (Docker
 
 A phone can pair with more than one computer; switch between them in the app's Settings. One pairing serves one computer at a time: if a second Alma signs in with the same pairing, it takes over and the first one stays disconnected until you choose **Use this computer** on it.
 
+Importing a backup keeps the computer's own pairing: a computer restored from another one's backup gets a pairing code of its own, so scan its QR code to add it. If a computer still shares a pairing with another (it was restored with Alma 0.4.2929 or earlier), choose **Regenerate** under Remote Access on it and scan the new code.
+
 ## What the phone can do
 
 - Read and continue every chat, with the same models and tools as the desktop

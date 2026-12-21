@@ -2138,7 +2138,7 @@
             "enable": "Enable",
             "disable": "Disable",
             "status": "Status",
-            "replaced": "Another Alma desktop signed in with this pairing and is now serving your phone. This one stays disconnected so the two don’t keep replacing each other.",
+            "replaced": "Another Alma desktop signed in with this pairing and is now serving your phone. This one stays disconnected so the two don’t keep replacing each other. If this computer’s data came from another computer’s backup, choose Regenerate below to pair it on its own.",
             "reconnect": "Use this Mac",
             "reconnectComputer": "Use this computer",
             "phones": {
