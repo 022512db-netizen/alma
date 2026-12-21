@@ -837,8 +837,28 @@ func (a *App) lgAskCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView, q 
 			ui.Text(c, i18n.T("legion.ask.title", "asks")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).Shrink(0)
 		})
 		ui.Text(c, q.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(6).Ellipsis("…")
+		// Options that are sentences go one under another, each as wide as
+		// the card and wrapping: a single-line button is as wide as its
+		// label and ran out past the card's edge (Discord: 毛丁).
+		long := lgAskLongOptions(q)
+		if long {
+			ui.Column(c.Key("ask-rows")).FillWidth().Gap(6).Children(func() {
+				for i, o := range q.Options {
+					if a.lgAskOptionRow(c.Key("ar-"+strconv.Itoa(i)), p, lgAskOption(q, o), i == 0, st.busy == "ans:"+q.ID+":"+o, st.busy != "") {
+						a.lgOpDo(v, "ans:"+q.ID+":"+o, "answer", map[string]any{"ask": q.ID, "answer": o}, nil)
+					}
+				}
+			})
+		}
+		m := lgOpMember(v, q.From)
+		if long && (m == nil || m.Ref == "") {
+			return
+		}
 		ui.Row(c.Key("ask-opts")).FillWidth().Wrap().GapX(6).GapY(6).AlignItems(ui.Center).Children(func() {
 			for i, o := range q.Options {
+				if long {
+					break
+				}
 				vv := g4Outline
 				if i == 0 {
 					vv = g4Primary
@@ -847,13 +867,55 @@ func (a *App) lgAskCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView, q 
 					a.lgOpDo(v, "ans:"+q.ID+":"+o, "answer", map[string]any{"ask": q.ID, "answer": o}, nil)
 				}
 			}
-			if m := lgOpMember(v, q.From); m != nil && m.Ref != "" {
+			if m != nil && m.Ref != "" {
 				if g4Btn(c.Key("ao-open"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.m.open", "Open chat")}).Clicked() {
 					a.lgOpenRef(m.Ref)
 				}
 			}
 		})
 	})
+}
+
+// lgAskLongOptions reports options too long for a row of buttons: any
+// wider than about twelve CJK characters (twenty-four Latin ones).
+func lgAskLongOptions(q api.LegionAsk) bool {
+	for _, o := range q.Options {
+		w := 0
+		for _, r := range lgAskOption(q, o) {
+			if r >= 0x1100 {
+				w += 2
+			} else {
+				w++
+			}
+		}
+		if w > 24 {
+			return true
+		}
+	}
+	return false
+}
+
+// lgAskOptionRow is one long option: a button the card's width whose
+// label wraps, the first filled as the primary choice. It reports a click.
+func (a *App) lgAskOptionRow(c *ui.Context, p *theme.Palette, label string, primary, spin, disabled bool) bool {
+	v := btnOutline
+	if primary {
+		v = btnPrimary
+	}
+	b := ui.ButtonBase(c).FillWidth().MinHeight(28).Radius(radiusSm).Padding(5, 10).Gap(sgIconX).
+		AlignItems(ui.Center).Label(label).Disabled(disabled)
+	hovered := b.Hovered() && !disabled
+	bg, fg := btnColors(p, v, hovered)
+	b.Background(bg).Transition(colorFade(hoverDuration))
+	mgPress(b, .98, b.Pressed() && !disabled)
+	b.Children(func() {
+		if spin {
+			mcIconSwap(c, "ar-ic", luLoaderCircle, 13, fg, 0, 0, 900*time.Millisecond)
+		}
+		ui.Text(c.Key("ar-lbl"), label).Grow(1).MinWidth(0).Shrink(1).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
+			TextColor(fg).TextAlign(ui.Start)
+	})
+	return b.Clicked() && !disabled
 }
 
 // lgAskOption is an option's label; the server's own questions (budget,
