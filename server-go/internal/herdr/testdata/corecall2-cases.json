@@ -1698,6 +1698,289 @@
      "pwsh.exe"
     ]
    ]
+  },
+  {
+   "name": "agent.prompt types lines into Grok on Windows",
+   "windows": true,
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 199,
+     "argv": [
+      "pwsh.exe"
+     ],
+     "foreground": {
+      "name": "grok.exe",
+      "pid": 200,
+      "argv": [
+       "C:\\Users\\u\\.grok\\bin\\grok.exe"
+      ],
+      "cwd": "C:\\w"
+     },
+     "cols": 100,
+     "rows": 30
+    },
+    {
+     "address": "t2",
+     "pid": 299,
+     "argv": [
+      "pwsh.exe"
+     ],
+     "foreground": {
+      "name": "claude.exe",
+      "pid": 300,
+      "argv": [
+       "claude.exe"
+      ],
+      "cwd": "C:\\w"
+     },
+     "cols": 100,
+     "rows": 30
+    },
+    {
+     "address": "wsl/t3",
+     "pid": 399,
+     "argv": [
+      "bash"
+     ],
+     "foreground": {
+      "name": "grok",
+      "pid": 400,
+      "argv": [
+       "grok"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "alpha\nbeta"
+      }
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t1": [
+       "  ╭──────────────────────────╮\n  │ ❯                        │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "alpha\r\nbeta"
+      }
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t1": [
+       "  ╭──────────────────────────╮\n  │ ❯                        │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline",
+       "  ╭──────────────────────────╮\n  │ ❯                        │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "alpha\nbeta"
+      }
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t1": [
+       "  ╭──────────────────────────╮\n  │ ❯ alpha                  │\n  │   beta                   │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "alpha\nbeta"
+      }
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t1": [
+       "Do you trust the files in this folder?\n\n ❯ 1. Yes, proceed\n   2. No, exit\n"
+      ]
+     }
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "hello"
+      }
+     ],
+     "send": {
+      "started": true
+     },
+     "screens": {
+      "t1": [
+       "  ╭──────────────────────────╮\n  │ ❯                        │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline"
+      ]
+     }
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "hc:t1",
+       "text": "\u001b[200~alpha\nbeta\u001b[201~"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "hc:t1",
+       "text": "\u001b[200~one line\u001b[201~"
+      }
+     ]
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "hc:t1",
+       "text": "alpha\r"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t2",
+       "text": "alpha\nbeta"
+      }
+     ],
+     "send": {
+      "started": true
+     }
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "hc:t2",
+       "text": "\u001b[200~alpha\nbeta\u001b[201~"
+      }
+     ]
+    },
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:wsl/t3",
+       "text": "alpha\nbeta"
+      }
+     ],
+     "send": {
+      "started": true
+     }
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "hc:wsl/t3",
+       "text": "\u001b[200~alpha\nbeta\u001b[201~"
+      }
+     ]
+    }
+   ],
+   "screens": {
+    "t1": [
+     "  ╭──────────────────────────╮\n  │ ❯                        │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline"
+    ],
+    "t2": [
+     "> "
+    ]
+   }
+  },
+  {
+   "name": "agent.prompt pastes lines into Grok elsewhere",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 199,
+     "argv": [
+      "zsh"
+     ],
+     "foreground": {
+      "name": "grok",
+      "pid": 200,
+      "argv": [
+       "/Users/u/.grok/bin/grok"
+      ],
+      "cwd": "/w"
+     },
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.prompt",
+      {
+       "target": "hc:t1",
+       "text": "alpha\nbeta"
+      }
+     ],
+     "send": {
+      "started": true
+     }
+    },
+    {
+     "call": [
+      "pane.send_text",
+      {
+       "pane_id": "hc:t1",
+       "text": "\u001b[200~alpha\nbeta\u001b[201~"
+      }
+     ]
+    }
+   ],
+   "screens": {
+    "t1": [
+     "  ╭──────────────────────────╮\n  │ ❯                        │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline"
+    ]
+   }
   }
  ]
 }

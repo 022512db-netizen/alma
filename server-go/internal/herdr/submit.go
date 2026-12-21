@@ -73,12 +73,16 @@ func u16Contains(hay, needle []uint16) bool {
 }
 
 // ComposerHolds is composerHolds: whether the agent's input box (Claude's
-// ❯ box at the bottom of its screen, or Codex's › row over its footer)
-// still holds text, or the placeholder it turned the paste into.
+// ❯ box at the bottom of its screen, Codex's › row over its footer, or Grok
+// Build's rounded ❯ box) still holds text, or the placeholder it turned the
+// paste into.
 func ComposerHolds(screen, text string) bool {
 	box, ok := ClaudeComposer(screen)
 	if !ok {
 		box, ok = CodexComposer(screen)
+	}
+	if !ok {
+		box, ok = GrokComposer(screen)
 	}
 	if !ok || box == "" {
 		return false
@@ -218,6 +222,39 @@ func TypedSlashCommand(text string) bool {
 
 // TypedSlashGapMS is the pause between a typed slash command and its Enter.
 const TypedSlashGapMS = 200
+
+// ConsoleLines is submit.ts consoleLines: text for Grok Build on a Windows
+// console, which reads keys, not a terminal's bytes: a paste's line breaks
+// reach it as Enter, so a message of several lines went in as one message a
+// line (X: @lingran7031). Its own line break is Alt+Enter (ESC CR, which
+// ConPTY hands it as Enter with Alt held): the text is typed with that
+// between its lines, and Enter pressed after.
+func ConsoleLines(text string) string {
+	text = strings.ReplaceAll(text, "\x1b", "")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	return strings.ReplaceAll(text, "\n", "\x1b\r")
+}
+
+// BreaksLine is submit.ts breaksLine: whether text breaks a line.
+func BreaksLine(text string) bool {
+	return strings.ContainsAny(text, "\r\n")
+}
+
+var bracketedPaste = regexp.MustCompile(`\x1b\[200~([\s\S]*?)\x1b\[201~`)
+
+// ConsolePastes is submit.ts consolePastes: data for Grok Build on a Windows
+// console, each bracketed paste in it that breaks a line typed as
+// ConsoleLines instead; anything else as it is.
+func ConsolePastes(data string) string {
+	return bracketedPaste.ReplaceAllStringFunc(data, func(whole string) string {
+		inner := whole[len("\x1b[200~") : len(whole)-len("\x1b[201~")]
+		if !BreaksLine(inner) {
+			return whole
+		}
+		return ConsoleLines(inner)
+	})
+}
 
 // NotSubmittedMessage is the not_submitted error's message.
 const NotSubmittedMessage = "The message reached the agent's input box, but Enter didn't send it. It is still there: press Enter in the agent's terminal to send it."

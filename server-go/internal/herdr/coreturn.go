@@ -619,6 +619,55 @@ func ClaudeComposer(screen string) (string, bool) {
 	return "", false
 }
 
+var (
+	grokBottom = regexp.MustCompile(`^[` + jsSpace + `]*╰─`)
+	grokTop    = regexp.MustCompile(`^[` + jsSpace + `]*╭─`)
+	grokSide   = regexp.MustCompile(`^[` + jsSpace + `]*│`)
+	grokLeft   = regexp.MustCompile(`^[` + jsSpace + `]*│ ?`)
+	grokRight  = regexp.MustCompile(`[` + jsSpace + `]*│$`)
+	grokFirst  = regexp.MustCompile(`^❯[` + jsSpace + `]?([^\n\r\x{2028}\x{2029}]*)$`)
+)
+
+// GrokComposer is core-status.ts grokComposer: what waits in Grok Build's
+// composer, the rounded box nearest the bottom of its screen, its first row
+// starting at ❯; ok false when the screen shows none.
+func GrokComposer(screen string) (string, bool) {
+	split := crlf.Split(screen, -1)
+	rows := make([]string, len(split))
+	for i, l := range split {
+		rows[i] = trimEndJS(l)
+	}
+	for end := len(rows) - 1; end > 0; end-- {
+		if !grokBottom.MatchString(rows[end]) {
+			continue
+		}
+		start := end - 1
+		for start >= 0 && grokSide.MatchString(rows[start]) {
+			start--
+		}
+		if start < 0 || !grokTop.MatchString(rows[start]) {
+			return "", false
+		}
+		box := make([]string, 0, end-start-1)
+		for _, l := range rows[start+1 : end] {
+			box = append(box, grokRight.ReplaceAllString(grokLeft.ReplaceAllString(l, ""), ""))
+		}
+		var first []string
+		if len(box) > 0 {
+			first = grokFirst.FindStringSubmatch(box[0])
+		}
+		if first == nil {
+			return "", false
+		}
+		parts := []string{first[1]}
+		for _, l := range box[1:] {
+			parts = append(parts, jsonx.TrimJS(l))
+		}
+		return jsonx.TrimJS(strings.Join(parts, "\n")), true
+	}
+	return "", false
+}
+
 // CodexComposer is core-status.ts codexComposer: what waits in Codex's
 // composer, the › row nearest the bottom of its screen with the rows
 // wrapped under it, down to the blank row over its footer; ok false when

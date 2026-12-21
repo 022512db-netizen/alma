@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -72,6 +73,61 @@ func TestComposerHoldsCodex(t *testing.T) {
 	} {
 		if got := ComposerHolds(c.screen, c.text); got != c.want {
 			t.Errorf("ComposerHolds(%q, %q) = %v", c.screen, c.text, got)
+		}
+	}
+}
+
+// grokScreen is Grok Build's screen, its rounded input box holding text.
+func grokScreen(text string) string {
+	rows := []string{"     ❯ earlier message", "", "  ╭──────────────────────────────╮"}
+	for i, l := range strings.Split(text, "\n") {
+		lead := "❯"
+		if i > 0 {
+			lead = " "
+		}
+		rows = append(rows, fmt.Sprintf("  │ %s %-26s │", lead, l))
+	}
+	rows = append(rows, "  ╰─────────── Grok 4.7 (max) ─╯", "  Enter:send  │  Opt+Enter:newline  │  Shift+Tab:mode")
+	return strings.Join(rows, "\n")
+}
+
+// X: @lingran7031 — on Windows a message of several lines went to Grok Build
+// one line a message.
+func TestGrokComposerAndConsoleLines(t *testing.T) {
+	for _, c := range []struct {
+		screen, want string
+		ok           bool
+	}{
+		{grokScreen("alpha\nbeta"), "alpha\nbeta", true},
+		{grokScreen(""), "", true},
+		{"     ❯ alpha\n       beta\n", "", false},
+		{"╭──╮\n│ hi │\n╰──╯", "", false},
+	} {
+		if got, ok := GrokComposer(c.screen); got != c.want || ok != c.ok {
+			t.Errorf("GrokComposer(%q) = %q, %v", c.screen, got, ok)
+		}
+	}
+	if !ComposerHolds(grokScreen("alpha\nbeta"), "alpha\nbeta") || ComposerHolds(grokScreen(""), "alpha\nbeta") {
+		t.Error("ComposerHolds misreads Grok's box")
+	}
+	for in, want := range map[string]string{
+		"alpha\nbeta":      "alpha\x1b\rbeta",
+		"a\r\nb\rc\x1b[1m": "a\x1b\rb\x1b\rc[1m",
+	} {
+		if got := ConsoleLines(in); got != want {
+			t.Errorf("ConsoleLines(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if BreaksLine("one line") || !BreaksLine("two\nlines") {
+		t.Error("BreaksLine")
+	}
+	for in, want := range map[string]string{
+		"\x1b[200~alpha\nbeta\x1b[201~": "alpha\x1b\rbeta",
+		"\x1b[200~one line\x1b[201~x":   "\x1b[200~one line\x1b[201~x",
+		"a\nb":                          "a\nb",
+	} {
+		if got := ConsolePastes(in); got != want {
+			t.Errorf("ConsolePastes(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -185,7 +241,8 @@ func TestSubmitMirrorsNode(t *testing.T) {
 		"const SUBMIT_WATCH_MS = 1_200;",
 		"const POLL_MS = 150;",
 		"const PASTE_PLACEHOLDER = /\\[(?:(?:Image|Pasted text) #\\d+|Pasted Content \\d+ chars\\])/;",
-		"const box = claudeComposer(screen) ?? codexComposer(screen);",
+		"const box = claudeComposer(screen) ?? codexComposer(screen) ?? grokComposer(screen);",
+		"return text.replace(/\\x1b/g, '').replace(/\\r\\n?/g, '\\n').split('\\n').join('\\x1b\\r');",
 		"return s.replace(/<\\/?pasted_content[^>]*>/g, '').replace(/\\s+/g, '');",
 		"return held.includes(sent.slice(0, 40)) || (held.length >= Math.min(sent.length, 12) && sent.includes(held));",
 		"if (!text.trim() || /^\\/[\\w:-]+(?:\\s|$)/.test(text.trimStart())) return false;",

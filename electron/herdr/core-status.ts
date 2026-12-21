@@ -428,6 +428,27 @@ export function claudeComposer(screen: string): string | null {
 }
 
 /**
+ * What waits in Grok Build's composer: the rounded box nearest the bottom
+ * of its screen (`╭─…╮`, `│ ❯ text │`, `╰─… Grok 4.7 (max) ─╯`), its
+ * first row starting at `❯`; null when the screen shows none. The talk
+ * above repeats sent messages after a `❯` too, but outside a box.
+ */
+export function grokComposer(screen: string): string | null {
+    const rows = screen.split(/\r?\n/).map(l => l.replace(/\s+$/, ''));
+    for (let end = rows.length - 1; end > 0; end--) {
+        if (!/^\s*╰─/.test(rows[end])) continue;
+        let start = end - 1;
+        while (start >= 0 && /^\s*│/.test(rows[start])) start--;
+        if (start < 0 || !/^\s*╭─/.test(rows[start])) return null;
+        const box = rows.slice(start + 1, end).map(l => l.replace(/^\s*│ ?/, '').replace(/\s*│$/, ''));
+        const first = box[0]?.match(/^❯\s?(.*)$/);
+        if (!first) return null;
+        return [first[1], ...box.slice(1).map(l => l.trim())].join('\n').trim();
+    }
+    return null;
+}
+
+/**
  * What waits in Codex's composer: the `›` row nearest the bottom of its
  * screen with the rows wrapped under it, down to the blank row over its
  * footer; null when the screen shows none. A `›` in the talk above, a sent

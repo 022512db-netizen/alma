@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HerdrService } from './index';
-import { SUBMIT_TRIES, clearDraftBytes, composerDraft, composerHolds, ensureSubmitted } from './submit';
+import { grokComposer } from './core-status';
+import { SUBMIT_TRIES, breaksLine, clearDraftBytes, composerDraft, composerHolds, consoleLines, consolePastes, ensureSubmitted } from './submit';
 
 // X: @Lemo369 — "in Alma's Herdr window a message sometimes fails with no
 // reaction, as if it was never sent, and has to be sent again". The Enter
@@ -66,6 +67,42 @@ describe('composerHolds, Codex', () => {
         expect(composerHolds(codex('Ask Codex to do anything'), 'fix the build')).toBe(false);
         // The talk above repeats it after a ›, with Codex's answer under it.
         expect(composerHolds(['› fix the build', '', '• On it.'].join('\n'), 'fix the build')).toBe(false);
+    });
+});
+
+/** Grok Build's screen, its rounded input box holding `text`. */
+const grok = (text: string) =>
+    [
+        '     ❯ earlier message',
+        '',
+        '  ╭──────────────────────────────╮',
+        ...text.split('\n').map((l, i) => `  │ ${i ? ' ' : '❯'} ${l.padEnd(26)} │`),
+        '  ╰─────────── Grok 4.7 (max) ─╯',
+        '  Enter:send  │  Opt+Enter:newline  │  Shift+Tab:mode',
+    ].join('\n');
+
+describe('Grok Build (X: @lingran7031)', () => {
+    it('reads its input box, lines and all', () => {
+        expect(grokComposer(grok('alpha\nbeta'))).toBe('alpha\nbeta');
+        expect(grokComposer(grok(''))).toBe('');
+        // A sent message in the talk above has no box.
+        expect(grokComposer('     ❯ alpha\n       beta\n')).toBeNull();
+        expect(grokComposer('╭──╮\n│ hi │\n╰──╯')).toBeNull();
+    });
+
+    it('sees a message of several lines still in its box, and not once it went', () => {
+        expect(composerHolds(grok('alpha\nbeta'), 'alpha\nbeta')).toBe(true);
+        expect(composerHolds(grok(''), 'alpha\nbeta')).toBe(false);
+    });
+
+    it('types line breaks as Alt+Enter for a Windows console', () => {
+        expect(consoleLines('alpha\nbeta')).toBe('alpha\x1b\rbeta');
+        expect(consoleLines('a\r\nb\rc\x1b[1m')).toBe('a\x1b\rb\x1b\rc[1m');
+        expect(breaksLine('one line')).toBe(false);
+        expect(breaksLine('two\nlines')).toBe(true);
+        expect(consolePastes('\x1b[200~alpha\nbeta\x1b[201~')).toBe('alpha\x1b\rbeta');
+        expect(consolePastes('\x1b[200~one line\x1b[201~x')).toBe('\x1b[200~one line\x1b[201~x');
+        expect(consolePastes('a\nb')).toBe('a\nb');
     });
 });
 

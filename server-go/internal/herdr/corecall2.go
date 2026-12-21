@@ -345,11 +345,25 @@ func (s *CoreSource) paneSendText(p *jsonx.Object, pane string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.typeInto(pane, paramStr(p, "text"), t); err != nil {
+	text := paramStr(p, "text")
+	// A paste of lines into Grok Build on a Windows console would send each
+	// line as a message: typed as its own line breaks (core-source.ts).
+	if strings.Contains(text, "\x1b[200~") && s.readsKeys(t) {
+		text = ConsolePastes(text)
+	}
+	if err := s.typeInto(pane, text, t); err != nil {
 		return nil, err
 	}
 	s.typed(pane)
 	return okResult(), nil
+}
+
+// readsKeys is core-source.ts readsKeys: whether t runs Grok Build on this
+// Windows machine's console, which reads keys rather than bytes: a paste's
+// line breaks reach it as Enter (submit.go ConsoleLines). WSL's and other
+// machines' are terminals.
+func (s *CoreSource) readsKeys(t *jsonx.Object) bool {
+	return s.opts.Windows && MachineOf(strVal(t, "address")) == "" && s.Claude.AgentOf(t) == "grok"
 }
 
 func (s *CoreSource) paneProcessInfo(pane string) (any, error) {
@@ -544,6 +558,59 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 		}
 		return obj("typed", true), nil
 	}
+	submitIO := SubmitIO{
+		Read: func() (string, bool) {
+			r, err := s.client.Call("terminal.read", obj("terminal", address, "lines", 0.0), timeout)
+			if err != nil {
+				return "", false
+			}
+			text, ok := strAt(objOf(r), "text")
+			return text, ok
+		},
+		Enter: func() error {
+			t, err := s.terminal(address)
+			if err != nil {
+				return err
+			}
+			if err := s.typeInto(address, "\r", t); err != nil {
+				return err
+			}
+			s.typed(address)
+			return nil
+		},
+		Sleep: s.sleep,
+	}
+	// Grok Build on a Windows console takes a paste's line breaks as Enter,
+	// one message a line (X: @lingran7031): a message of several lines is
+	// typed, Alt+Enter between its lines, then Enter (submit.go ConsoleLines).
+	if termErr == nil && s.readsKeys(term) && BreaksLine(text) && jsonx.TrimJS(text) != "" {
+		screen, screenOK := lastScreen, hasScreen
+		if !screenOK && !readAttempted {
+			screen, screenOK = s.readText(address, timeout)
+		}
+		if screenOK {
+			screen = s.closeLimitMenu(address, screen, term, timeout)
+		}
+		if screenOK && WaitsOnPerson(screen) {
+			return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
+		}
+		if err := s.typeInto(address, ConsoleLines(text), term); err != nil {
+			return nil, err
+		}
+		s.sleep(TypedSlashGapMS)
+		if err := s.typeInto(address, "\r", term); err != nil {
+			return nil, err
+		}
+		s.typed(address)
+		pressed, err := EnsureSubmitted(submitIO, text, SubmitSettleMS)
+		if err != nil {
+			return nil, err
+		}
+		if pressed {
+			return obj("typed", true, "started", true), nil
+		}
+		return obj("typed", true), nil
+	}
 	// Clear any partial user-typed CLI draft sitting in the terminal's composer
 	// so the incoming GUI message is not concatenated onto it (Discord: inaction).
 	if termErr == nil && jsonx.TrimJS(text) != "" && (agent == "claude" || agent == "codex" || herdrtranscript.IsPiAgent(agent)) {
@@ -595,28 +662,7 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 		// hc gave it a moment already when it says it didn't start.
 		settle = 0
 	}
-	pressed, err := EnsureSubmitted(SubmitIO{
-		Read: func() (string, bool) {
-			r, err := s.client.Call("terminal.read", obj("terminal", address, "lines", 0.0), timeout)
-			if err != nil {
-				return "", false
-			}
-			text, ok := strAt(objOf(r), "text")
-			return text, ok
-		},
-		Enter: func() error {
-			t, err := s.terminal(address)
-			if err != nil {
-				return err
-			}
-			if err := s.typeInto(address, "\r", t); err != nil {
-				return err
-			}
-			s.typed(address)
-			return nil
-		},
-		Sleep: s.sleep,
-	}, text, settle)
+	pressed, err := EnsureSubmitted(submitIO, text, settle)
 	if err != nil {
 		return nil, err
 	}

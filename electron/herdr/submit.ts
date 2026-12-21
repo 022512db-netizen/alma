@@ -1,5 +1,5 @@
 import { HerdrRpcError } from './client';
-import { claudeComposer, codexComposer, piComposer, pickerOpen, waitsOnPerson } from './core-status';
+import { claudeComposer, codexComposer, grokComposer, piComposer, pickerOpen, waitsOnPerson } from './core-status';
 
 /**
  * A message from the chat is pasted into the agent and Enter pressed a
@@ -38,11 +38,11 @@ function compact(s: string): string {
 
 /**
  * Whether the agent's input box (Claude's `❯` box at the bottom of its
- * screen, or Codex's `›` row over its footer) still holds `text`, or the
- * placeholder it turned the paste into.
+ * screen, Codex's `›` row over its footer, or Grok Build's rounded `❯`
+ * box) still holds `text`, or the placeholder it turned the paste into.
  */
 export function composerHolds(screen: string, text: string): boolean {
-    const box = claudeComposer(screen) ?? codexComposer(screen);
+    const box = claudeComposer(screen) ?? codexComposer(screen) ?? grokComposer(screen);
     if (!box) return false;
     if (PASTE_PLACEHOLDER.test(box)) return true;
     const held = compact(box);
@@ -115,6 +115,32 @@ export function clearDraftBytes(draft: string, piSlash = false): string {
     const prefix = piSlash ? '\x1b' : '';
     if (lines <= 1) return `${prefix}\x15\x0b`;
     return `${prefix}${'\x15\x0b\x7f\x0b'.repeat(lines - 1)}\x15\x0b`;
+}
+
+/**
+ * Grok Build on a Windows console reads keys, not a terminal's bytes: a
+ * paste, bracketed or not, reaches it as key presses, each line break an
+ * Enter, so a message of several lines went in as one message per line
+ * (X: @lingran7031). Its own line break is Alt+Enter (ESC CR, which
+ * ConPTY hands it as Enter with Alt held, as a terminal does): the text
+ * is typed with that between its lines, and Enter pressed after.
+ */
+export function consoleLines(text: string): string {
+    return text.replace(/\x1b/g, '').replace(/\r\n?/g, '\n').split('\n').join('\x1b\r');
+}
+
+/** Whether `text` breaks a line, so Grok Build on a Windows console must have it typed (consoleLines). */
+export function breaksLine(text: string): boolean {
+    return /[\r\n]/.test(text);
+}
+
+/**
+ * `data` for Grok Build on a Windows console: each bracketed paste in it
+ * that breaks a line typed as consoleLines instead (the chat's fallback
+ * pastes and a terminal view's paste); anything else as it is.
+ */
+export function consolePastes(data: string): string {
+    return data.replace(/\x1b\[200~([\s\S]*?)\x1b\[201~/g, (whole, inner: string) => (breaksLine(inner) ? consoleLines(inner) : whole));
 }
 
 /**

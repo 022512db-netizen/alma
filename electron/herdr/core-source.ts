@@ -49,9 +49,12 @@ import { TURN_READERS, agyDialogAsks, limitMenuOpen, pickerOpen, tailLines, wait
 import {
     SUBMIT_SETTLE_MS,
     TYPED_SLASH_GAP_MS,
+    breaksLine,
     clearDraftBytes,
     composerDraft,
     composerHolds,
+    consoleLines,
+    consolePastes,
     ensureSubmitted,
     hasSlashArg,
     piComposerHolds,
@@ -1002,6 +1005,15 @@ export class HerdrCoreSource {
      * The agent in a terminal: what it reports or runs, else Claude when a
      * Claude runs under a program hc doesn't know (a wrapper of one's own).
      */
+    /**
+     * Whether `t` runs Grok Build on this Windows machine's console, which
+     * reads keys rather than bytes: a paste's line breaks reach it as Enter
+     * (submit.ts consoleLines). WSL's and other machines' are terminals.
+     */
+    private readsKeys(t: CoreTerminal): boolean {
+        return this.shellHidesChildren && !machineOf(t.address) && this.agentOf(t) === 'grok';
+    }
+
     agentOf(t: CoreTerminal): string | null {
         const known = coreAgentOf(t);
         // Another machine's pids are not in this one's process list.
@@ -2439,7 +2451,11 @@ export class HerdrCoreSource {
 
             case 'pane.send_text': {
                 const t = await this.terminal(pane);
-                await this.client.type(pane, String(params.text ?? ''), { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+                const text = String(params.text ?? '');
+                // A paste of lines into Grok Build on a Windows console would
+                // send each line as a message: typed as its own line breaks.
+                const data = text.includes('\x1b[200~') && this.readsKeys(t) ? consolePastes(text) : text;
+                await this.client.type(pane, data, { cols: t.cols ?? 80, rows: t.rows ?? 24 });
                 this.typedAt.set(pane, Date.now());
                 return { ok: true };
             }
@@ -2571,6 +2587,40 @@ export class HerdrCoreSource {
                     }
                     return { typed: true };
                 }
+                const submitIo = {
+                    read: async () =>
+                        ((await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs)) as { text?: string } | null)?.text ?? null,
+                    enter: async () => {
+                        const t = await this.terminal(address);
+                        await this.client.type(address, '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+                        this.typedAt.set(address, Date.now());
+                    },
+                    sleep: async (ms: number) => {
+                        await sleep(ms);
+                    },
+                };
+                // Grok Build on a Windows console takes a paste's line breaks
+                // as Enter, one message a line (X: @lingran7031): a message of
+                // several lines is typed, Alt+Enter between its lines, then
+                // Enter (submit.ts consoleLines).
+                if (term && this.readsKeys(term) && breaksLine(text) && text.trim()) {
+                    let screen = lastScreen;
+                    if (screen === null && !readAttempted) {
+                        const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
+                            text?: string;
+                        } | null;
+                        if (r) screen = r.text ?? '';
+                    }
+                    if (screen !== null) screen = await this.closeLimitMenu(address, screen, size, timeoutMs);
+                    if (screen !== null && waitsOnPerson(screen))
+                        throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
+                    await this.client.type(address, consoleLines(text), size);
+                    await sleep(TYPED_SLASH_GAP_MS);
+                    await this.client.type(address, '\r', size);
+                    this.typedAt.set(address, Date.now());
+                    const pressed = await ensureSubmitted(submitIo, text, SUBMIT_SETTLE_MS);
+                    return pressed ? { typed: true, started: true } : { typed: true };
+                }
                 // Clear any partial user-typed CLI draft sitting in the terminal's composer
                 // so the incoming GUI message is not concatenated onto it (Discord: inaction).
                 if (term && text.trim() && (agent === 'claude' || agent === 'codex' || isPiAgent(agent))) {
@@ -2610,18 +2660,7 @@ export class HerdrCoreSource {
                 // it does; fail if it never goes (submit.ts).
                 if (sent?.started !== true) {
                     const pressed = await ensureSubmitted(
-                        {
-                            read: async () =>
-                                ((await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs)) as { text?: string } | null)?.text ?? null,
-                            enter: async () => {
-                                const t = await this.terminal(address);
-                                await this.client.type(address, '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
-                                this.typedAt.set(address, Date.now());
-                            },
-                            sleep: async ms => {
-                                await sleep(ms);
-                            },
-                        },
+                        submitIo,
                         text,
                         // hc gave it a moment already when it says it didn't start.
                         sent?.started === false ? 0 : SUBMIT_SETTLE_MS
