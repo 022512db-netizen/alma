@@ -65,7 +65,9 @@ func (a *App) ux25IdleFoldView(c *ui.Context, p *theme.Palette, it *sbProjItem) 
 		if s.projIdleShown {
 			icon = sbIChevronUp
 		}
-		b := ui.ButtonBase(c.Key("idle-fold")).MinHeight(21.9).Radius(radiusMd).Padding(3.25, 6.5).Gap(4.875).AlignItems(ui.Center).Label(label)
+		// The chevron sits where a project's folder is and the words where
+		// its name starts, as Add Project's do (Discord: WuSix).
+		b := ui.ButtonBase(c.Key("idle-fold")).MinHeight(21.9).Radius(radiusMd).Padding(1.5, 6.5, 1.5, 7.5).Gap(7).AlignItems(ui.Center).Label(label)
 		fg := p.MutedForeground.Alpha(0.65)
 		if b.Hovered() {
 			fg = p.Foreground
@@ -73,8 +75,10 @@ func (a *App) ux25IdleFoldView(c *ui.Context, p *theme.Palette, it *sbProjItem) 
 		b.Transition(colorFade(hoverDuration))
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 		b.Children(func() {
-			ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg).Opacity(0.7).Shrink(0)
-			ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(11).LineHeight(1.43).TextColor(fg)
+			ui.Box(c).Size(18, 18).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg).Opacity(0.7)
+			})
+			ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(mgTextSub).LineHeight(1.43).TextColor(fg)
 		})
 		if b.Clicked() {
 			s.projIdleShown = !s.projIdleShown

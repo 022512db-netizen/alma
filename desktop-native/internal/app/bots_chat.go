@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -321,7 +322,8 @@ func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
 	if collapsed || a.client == nil || a.sbBotsUnderCard() {
 		return
 	}
-	ui.Column(c.Key("sb-bots-top")).Shrink(0).Padding(0, 6.5, 0, 6.5).Children(func() {
+	// The projects list's insets, so these rows end where its rows do.
+	ui.Column(c.Key("sb-bots-top")).Shrink(0).Padding(0, 8.125, 0, 6.5).Children(func() {
 		a.sbBotsGroups(c, p)
 	})
 }
@@ -365,12 +367,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 				}
 				bot := b
 				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
-				row := ui.ButtonBase(c.Key("sb-bot-"+bot.ID)).FillWidth().Padding(4, 7).Gap(6).AlignItems(ui.Center).Radius(radiusMd).Label(bot.Name)
-				if active {
-					row.Background(p.Accent)
-				} else if row.Hovered() {
-					row.Background(p.Accent.Alpha(.55))
-				}
+				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
 				if row.Clicked() {
 					a.openBotDM(bot.ID)
 				}
@@ -392,10 +389,10 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					}
 				})
 				row.Children(func() {
-					botAvatarLive(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 18, a.botMoodOf(&bot), "sb", true)
-					ui.Text(c, bot.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
+					botAvatarLive(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 16, a.botMoodOf(&bot), "sb", true)
+					sbBotsRowText(c, p, bot.Name, active)
 					if bot.IsDefault {
-						ui.Text(c, T("bots.sidebar.main", "main")).FontSize(10).TextColor(p.MutedForeground).Shrink(0)
+						ui.Text(c, T("bots.sidebar.main", "main")).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 					}
 				})
 			}
@@ -409,19 +406,16 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 		for _, r := range a.bots.rooms {
 			room := r
 			active := a.current == room.ThreadID
-			row := ui.ButtonBase(c.Key("sb-room-"+room.ThreadID)).FillWidth().Padding(4, 7).Gap(6).AlignItems(ui.Center).Radius(radiusMd).Label(room.Title)
-			if active {
-				row.Background(p.Accent)
-			} else if row.Hovered() {
-				row.Background(p.Accent.Alpha(.55))
-			}
+			row := a.sbBotsRow(c, p, "sb-room-"+room.ThreadID, room.Title, active)
 			if row.Clicked() {
 				a.navigate(room.ThreadID)
 			}
 			row.Children(func() {
-				ui.Text(c, "#").FontSize(textXs).FontWeight(700).TextColor(p.Primary).Shrink(0)
-				ui.Text(c, room.Title).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
-				ui.Text(c, fmt.Sprintf("%d", len(room.Members))).FontSize(10).TextColor(p.MutedForeground).Shrink(0)
+				ui.Box(c).Size(16, 16).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, luHash).Size(13, 13).TextColor(p.MutedForeground.Alpha(0.75))
+				})
+				sbBotsRowText(c, p, room.Title, active)
+				ui.Text(c, fmt.Sprintf("%d", len(room.Members))).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 			})
 		}
 	})
@@ -433,40 +427,87 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 // drops from the header (bots_newroom.go).
 func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, manage bool) bool {
 	open := a.sbBotsOpen(key)
-	row := ui.Row(c.Key("sb-bots-h-"+key)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(2).Padding(3, 6)
+	// Laid out as a project's header (sbGroupHeader): a 30 row from the
+	// list's edge, the fold chevron where a project's folder is and the
+	// title at a project's name size, so Bots reads as one more group of
+	// the list, not a smaller label over it (Discord: WuSix).
+	row := ui.Row(c.Key("sb-bots-h-" + key)).Height(mgRowH).Radius(mgRowRadius).PaddingStart(7.5).PaddingEnd(8).AlignItems(ui.Center).Gap(2)
 	hov := row.Hovered()
+	if hov {
+		row.Background(sbHoverFill(p))
+	}
+	row.Transition(colorFade(200 * time.Millisecond))
 	row.Children(func() {
-		hdr := ui.ButtonBase(c.Key("sb-bots-toggle-" + key)).AlignItems(ui.Center).Justify(ui.Start).Gap(4.5).Grow(1).MinWidth(0).Label(title)
+		hdr := ui.ButtonBase(c.Key("sb-bots-toggle-" + key)).Height(mgRowH).AlignItems(ui.Center).Justify(ui.Start).Gap(7).Grow(1).MinWidth(0).Label(title)
 		if hdr.Clicked() {
 			open = !open
 			a.sbBotsSetOpen(key, open)
 		}
 		hdr.Children(func() {
-			arrow := "▸"
-			if open {
-				arrow = "▾"
-			}
-			ui.Text(c, arrow).FontSize(10).TextColor(p.MutedForeground).Unselectable()
-			ui.Text(c, title).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Unselectable()
+			ui.Box(c).Size(18, 18).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ch := ui.Icon(c.Key("chev"), sbIChevronRight).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.7))
+				rot := float32(0)
+				if open {
+					rot = 90
+				}
+				ch.Rotate(ch.AnimateWith(sbChevKey{}, rot, sbProjChevDur, twEaseOut))
+			})
+			ui.Text(c, title).FontSize(sbProjHeaderFs).LineHeight(1.4).FontWeight(sbProjHeaderWeight()).TextColor(sbProjHeaderFg(p)).MaxLines(1).Ellipsis("…").Unselectable()
 		})
 		a.sbBotsAddButton(c, p, key, hov)
 		if !manage {
 			return
 		}
 		manageLabel := i18n.T("bots.sidebar.manage", "Manage")
-		m := ui.ButtonBase(c.Key("sb-bots-manage")).Padding(1.5, 5.5).Radius(radiusSm).Shrink(0).Label(manageLabel)
+		m := ui.ButtonBase(c.Key("sb-bots-manage")).Height(22).PaddingX(6).Radius(radiusMd).Shrink(0).AlignItems(ui.Center).Label(manageLabel)
+		fg := p.MutedForeground
 		if m.Hovered() {
-			m.Background(p.Accent)
+			m.Background(p.Foreground.Alpha(0.06))
+			fg = p.Foreground
 		}
 		if m.Clicked() {
 			a.showSettings("bots", "")
 		}
 		m.Children(func() {
-			ui.Text(c, manageLabel).FontSize(10).LineHeight(1.3).TextColor(p.MutedForeground).Unselectable()
+			ui.Text(c, manageLabel).FontSize(mgTextMenu).LineHeight(1.4).TextColor(fg).Unselectable()
 		})
 	})
 	a.botsNewRoomPopover(c, p, row, key)
 	return open
+}
+
+// sbBotsRow is a bot's or a room's row under its header, laid out as a
+// chat under its project: inset past the guide rule, 28 tall, the open
+// one in a chat's selected look, so their capsules share one left edge
+// and size (Discord: WuSix).
+func (a *App) sbBotsRow(c *ui.Context, p *theme.Palette, key, label string, active bool) ui.Element {
+	var row ui.Element
+	ui.Box(c.Key(key+"-box")).Padding(0, 0, 1, sbNavSubInset).Children(func() {
+		ui.Box(c.Key("navsub")).Absolute().Left(sbNavSubRuleX).Top(0).Bottom(0).Width(1).Background(lineSoft(p)).PassThrough()
+		row = ui.ButtonBase(c.Key(key)).FillWidth().Height(28).PaddingStart(8).PaddingEnd(8).Gap(7).AlignItems(ui.Center).Radius(mgNavSubRadius).Label(label)
+		// The list's sliding pill lives in the projects' track, which
+		// this row is outside of: the open one is filled as the pill
+		// fills a chat under its project (projGlide's wash).
+		switch {
+		case active && glideOn():
+			row.Background(mgNavHl(p))
+		case active:
+			sbOnLook(row, p)
+		case row.Hovered():
+			row.Background(sbHoverFill(p))
+		}
+		row.Transition(colorFade(rowDuration))
+	})
+	return row
+}
+
+// sbBotsRowText is a bot's or room's name at a chat title's size.
+func sbBotsRowText(c *ui.Context, p *theme.Palette, s string, active bool) {
+	fg := p.SidebarForeground
+	if active {
+		fg = p.SidebarAccFg
+	}
+	ui.Text(c, s).FontSize(mgText).LineHeight(1.4).FontWeight(sbRowWeight(active)).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
 }
 
 // sbBotsUIKey is settings.ui's {bots, rooms} → open, this computer's.
