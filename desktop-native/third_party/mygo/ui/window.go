@@ -774,7 +774,10 @@ func (h *windowHost) afterTimer(at time.Time) {
 	case h.afterT != nil:
 		h.afterT.Reset(max(time.Until(at), time.Millisecond))
 	default:
-		h.afterT = time.AfterFunc(max(time.Until(at), time.Millisecond), h.invalidate)
+		h.afterT = time.AfterFunc(max(time.Until(at), time.Millisecond), func() {
+			h.rt.traceTimer.Store(true) // alma patch: MYGO_ANIM_TRACE
+			h.invalidate()
+		})
 	}
 }
 

@@ -308,6 +308,7 @@ func (t *Tester) Advance(d time.Duration) {
 		t.now = at
 		if h := t.h; !h.afterAt.IsZero() && !at.Before(h.afterAt) {
 			h.afterAt = time.Time{}
+			t.rt.traceTimer.Store(true) // alma patch: MYGO_ANIM_TRACE
 			h.invalidate()
 		}
 		if h := t.h; !h.repaintAt.IsZero() && !at.Before(h.repaintAt) {

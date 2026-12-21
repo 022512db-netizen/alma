@@ -3,10 +3,12 @@ package ui
 import (
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 	"weak"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/internal/animtrace"
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/text"
@@ -402,7 +404,14 @@ type engine struct {
 	revealIDs []uint64
 	wakeMu    sync.Mutex
 	wakeAt    time.Time
-	cursor    Cursor
+	// alma patch (MYGO_ANIM_TRACE): what asked for the frames a build
+	// runs for, to count builds by it: the earliest After (traceWake, then
+	// traceArmed once its timer is armed, traceTimer once it fired) and
+	// the last AnimationFrame (traceFrame).
+	traceWake, traceArmed, traceFrame string
+	traceTimer                        atomic.Bool
+
+	cursor Cursor
 	// ime is the text input state the host has, and base the rune of the
 	// focused editor its text starts at.
 	ime struct {
@@ -588,6 +597,7 @@ func (rt *engine) runFrame() {
 	rt.follow.quiet = false // alma patch
 
 	rt.frame++
+	rt.traceBuild()
 	rt.input = false
 	rt.focusRead = false
 	rt.stats.begin(rt)
@@ -1137,8 +1147,41 @@ func (rt *engine) scheduleAt(t time.Time) {
 	rt.wakeMu.Lock()
 	if rt.wakeAt.IsZero() || t.Before(rt.wakeAt) {
 		rt.wakeAt = t
+		if animtrace.On() {
+			rt.traceWake = animtrace.Where()
+		}
 	}
 	rt.wakeMu.Unlock()
+}
+
+// traceBuild counts the frame being built by what asked for it, while
+// MYGO_ANIM_TRACE counts frame requests: an animation frame (by the last
+// AnimationFrame of the view, or mygo's own), an After whose timer fired
+// (by the earliest one asked for), else the rest (input, Invalidate). It
+// runs before the frame forgets what the last one asked for. (alma patch)
+func (rt *engine) traceBuild() {
+	if !animtrace.On() {
+		return
+	}
+	fired := rt.traceTimer.Swap(false)
+	switch {
+	case rt.animating || rt.animRate > 0:
+		who := rt.traceFrame
+		if who == "" {
+			who = "(mygo)"
+		}
+		animtrace.Count("build: frame " + who)
+	case fired:
+		rt.wakeMu.Lock()
+		who := rt.traceArmed
+		rt.wakeMu.Unlock()
+		animtrace.Count("build: after " + who)
+	case rt.input:
+		animtrace.Count("build: input")
+	default:
+		animtrace.Count("build: invalidate")
+	}
+	rt.traceFrame = ""
 }
 
 // armTimer arms the host's timer for the earliest frame After asked for.
@@ -1146,6 +1189,7 @@ func (rt *engine) armTimer() {
 	rt.wakeMu.Lock()
 	at := rt.wakeAt
 	rt.wakeAt = time.Time{}
+	rt.traceArmed, rt.traceWake = rt.traceWake, ""
 	rt.wakeMu.Unlock()
 	rt.host.afterTimer(at)
 }

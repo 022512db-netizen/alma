@@ -52,10 +52,22 @@ func Ask(kind string) {
 	if animTraceEvery == 0 {
 		return
 	}
+	Count(kind + " " + where(3))
+}
+
+// Where names the first caller outside mygo, as Ask counts requests by;
+// "" while requests are not counted.
+func Where() string {
+	if animTraceEvery == 0 {
+		return ""
+	}
+	return where(3)
+}
+
+func where(skip int) string {
 	var pcs [24]uintptr
-	n := runtime.Callers(3, pcs[:])
+	n := runtime.Callers(skip, pcs[:])
 	frames := runtime.CallersFrames(pcs[:n])
-	where := "?"
 	for {
 		f, more := frames.Next()
 		if !skipFrame(f.Function) {
@@ -63,12 +75,19 @@ func Ask(kind string) {
 			if i := strings.LastIndex(fn, "/"); i >= 0 {
 				fn = fn[i+1:]
 			}
-			where = fmt.Sprintf("%s (%s:%d)", fn, shortFile(f.File), f.Line)
-			break
+			return fmt.Sprintf("%s (%s:%d)", fn, shortFile(f.File), f.Line)
 		}
 		if !more {
-			break
+			return "?"
 		}
+	}
+}
+
+// Count counts key, as Ask counts a request: a frame built, by what asked
+// for it (the window's runFrame).
+func Count(key string) {
+	if animTraceEvery == 0 {
+		return
 	}
 	now := time.Now()
 	animTrace.Lock()
@@ -76,7 +95,7 @@ func Ask(kind string) {
 	if animTrace.counts == nil {
 		animTrace.counts, animTrace.since = map[string]int{}, now
 	}
-	animTrace.counts[kind+" "+where]++
+	animTrace.counts[key]++
 	if now.Sub(animTrace.since) < animTraceEvery {
 		return
 	}

@@ -462,7 +462,13 @@ func (c *context) Invalidate() { c.rt.host.invalidate() }
 // it, for something moving. Call it in every frame while it moves. A
 // drawing that moves while the layout stays asks with
 // Painter.AnimationFrame instead, whose frames do not build the view.
-func (c *context) AnimationFrame() { animtrace.Ask("frame"); c.rt.animating = true }
+func (c *context) AnimationFrame() {
+	animtrace.Ask("frame")
+	c.rt.animating = true
+	if animtrace.On() {
+		c.rt.traceFrame = animtrace.Where()
+	}
+}
 
 // AnimationFrameRate is AnimationFrame for something moving that looks as
 // smooth at fps frames a second as at the display's rate, as text fading
@@ -474,6 +480,9 @@ func (c *context) AnimationFrame() { animtrace.Ask("frame"); c.rt.animating = tr
 // another view asks for AnimationFrame or something else animates.
 func (c *context) AnimationFrameRate(fps float32) {
 	animtrace.AskRate("rate", fps)
+	if animtrace.On() {
+		c.rt.traceFrame = animtrace.Where()
+	}
 	if fps <= 0 {
 		c.rt.animating = true
 		return
