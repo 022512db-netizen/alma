@@ -8036,7 +8036,16 @@
         "board": {
             "fog": "{{n}} 块未侦察"
         },
-        "scoutOnly": "只派侦察"
+        "scoutOnly": "只派侦察",
+        "members": "成员",
+        "noSlotsShort": "小队里还没有人",
+        "deployNeedsMembers": "先往小队里加人",
+        "formationShort": {
+            "relay": "逐个上阵，做完即审",
+            "pincer": "按区域分头，同时开工",
+            "race": "同题并做，择优留下",
+            "cover": "每一步都有人把关"
+        }
     },
     "bots": {
         "responding": "{{name}} 正在回复…",

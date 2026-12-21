@@ -843,9 +843,16 @@ func (a *App) lgHeader(c *ui.Context, p *theme.Palette) {
 			}
 		})
 		if s.ActiveOp == nil {
-			if g4Btn(c.Key("lg-deploy"), p, g4B{v: g4Primary, sm: true, icon: lgIPlay, iconSize: 10, label: i18n.T("legion.deploy", "Deploy"), disabled: len(s.Slots) == 0}).Clicked() {
-				st.deploy = lgDeployForm{open: true, pres: st.deploy.pres}
+			// Greyed with no one to send, it says why on hover.
+			tip := ""
+			if len(s.Slots) == 0 {
+				tip = i18n.T("legion.deployNeedsMembers", "Add someone to the squad first")
 			}
+			ui.Box(c.Key("lg-deploy-tip")).Shrink(0).Tooltip(tip).Children(func() {
+				if g4Btn(c.Key("lg-deploy"), p, g4B{v: g4Primary, sm: true, icon: lgIPlay, iconSize: 10, label: i18n.T("legion.deploy", "Deploy"), disabled: len(s.Slots) == 0}).Clicked() {
+					st.deploy = lgDeployForm{open: true, pres: st.deploy.pres}
+				}
+			})
 		}
 	})
 }
@@ -857,8 +864,11 @@ func lgChip(c *ui.Context, p *theme.Palette, key, label string) {
 	})
 }
 
-// lgBody is the squad: the scaffold's bar, the operation, the slots, the
-// objectives and orders, the roster.
+// lgBody is the squad, read top to bottom as it is set up: an operation
+// under way first, then who is in it (with a tile to add someone), how
+// they fight (each formation drawn and said in a line), the rules they
+// keep and what counts as a win, each a card of rows; the last operation's
+// debrief closes the page.
 func (a *App) lgBody(c *ui.Context, p *theme.Palette) {
 	st := a.lg()
 	s := st.squad()
@@ -866,55 +876,42 @@ func (a *App) lgBody(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	ui.Scroll(c.Key("lg-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(c.Key("lg-in")).FillWidth().MaxWidth(820).AlignSelf(ui.Center).Gap(22).Padding(8, 20, 32, 20).Children(func() {
+		ui.Column(c.Key("lg-in")).FillWidth().MaxWidth(lgPageW).AlignSelf(ui.Center).Gap(28).Padding(12, 24, 40, 24).Children(func() {
 			if s.Scaffold != nil && s.ActiveOp == nil {
 				a.lgScaffoldBar(c, p, s)
 			}
-			switch {
-			case s.ActiveOp != nil:
+			if s.ActiveOp != nil {
 				if v := a.lgOpWant("op:" + s.ActiveOp.ID); v != nil {
 					a.lgBattle(c, p, v) // lg_battle.go
 				} else {
 					a.lgOpBanner(c, p, s, s.ActiveOp)
 				}
-			case s.LastOp != nil:
-				if v := a.lgOpWant("op:" + s.LastOp.ID); v != nil && v.Op.State != "active" {
-					a.lgBattle(c, p, v)
-				} else {
-					lgLastOp(c, p, s.LastOp)
-				}
 			}
-			lgSection(c, p, "lg-sec-squad", i18n.T("legion.squad", "Squad"), func() {
-				if len(s.Slots) == 0 {
-					ui.Text(c, i18n.T("legion.noSlots", "No one in this squad yet: add someone from the barracks, or start again with Assemble.")).
-						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-				} else {
-					a.lgSlots(c, p, s) // lg_barracks.go
-				}
-				if s.ActiveOp == nil {
-					x := a.lgx()
-					ui.Row(c.Key("lg-add-row")).Gap(4).AlignItems(ui.Center).Children(func() {
-						if g4Btn(c.Key("lg-add"), p, g4B{v: g4Ghost, sm: true, icon: bdIPlus, iconSize: 12, label: i18n.T("legion.recruit", "Recruit")}).Clicked() {
-							x.recruit = lgRecruitForm{open: true, pres: x.recruit.pres, role: "eng", agent: "claude"}
-						}
-						// Someone already in the barracks joins from here, without
-						// going over to the barracks for them (Discord: Freedom).
-						if g4Btn(c.Key("lg-pick"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.fromBarracks", "From barracks")}).Clicked() {
-							x.pickOpen = true
-						}
-					})
-				}
-			})
+			a.lgMembers(c, p, s) // lg_barracks.go
 			a.lgFormationRow(c, p, s)
 			a.lgOrdersEdit(c, p, s)
 			a.lgObjectivesEdit(c, p, s)
+			if s.ActiveOp == nil && s.LastOp != nil {
+				lgSection(c, p, "lg-sec-last", i18n.T("legion.op.last", "Last operation"), func() {
+					if v := a.lgOpWant("op:" + s.LastOp.ID); v != nil && v.Op.State != "active" {
+						a.lgBattle(c, p, v)
+					} else {
+						lgLastOp(c, p, s.LastOp)
+					}
+				})
+			}
 		})
 	})
 }
 
+// lgPageW is the squad page's column: wide enough for four formation
+// cards in a row, narrow enough that a row's title and switch stay close.
+const lgPageW = 760
+
+// lgSection is a part of the squad page: its title, then its content.
 func lgSection(c *ui.Context, p *theme.Palette, key, title string, fn func()) {
-	ui.Column(c.Key(key)).FillWidth().Gap(8).Children(func() {
-		ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+	ui.Column(c.Key(key)).FillWidth().Gap(10).Children(func() {
+		ui.Text(c, title).PaddingStart(2).FontSize(13).LineHeight(1.4).FontWeight(600).TextColor(p.Foreground)
 		fn()
 	})
 }
@@ -970,9 +967,10 @@ func lgSlotCard(c *ui.Context, p *theme.Palette, i int, sl api.LegionSlot) bool 
 	if u != nil {
 		name = lgCallsign(u.Callsign)
 	}
-	b := ui.ButtonBase(c.Key("slot-"+strconv.Itoa(i))).Column().FillWidth().FillHeight().AlignItems(ui.Start).Gap(6).Padding(10, 12).Radius(9).Border(1, p.Border).Label(name)
+	b := ui.ButtonBase(c.Key("slot-"+strconv.Itoa(i))).Column().FillWidth().FillHeight().AlignItems(ui.Start).Gap(6).Padding(12, 14).Radius(lgCardR).Border(1, p.Border).Label(name)
+	b.Background(p.Card)
 	if b.Hovered() {
-		b.Background(p.Foreground.Alpha(.035))
+		b.Background(p.Card.Mix(p.Foreground, .04))
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() {

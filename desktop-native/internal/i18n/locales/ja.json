@@ -6610,7 +6610,7 @@
             "tab": {
                 "overview": "概要",
                 "board": "ボード",
-                "members": "メンバー",
+                "members": "隊員",
                 "graph": "グラフ"
             },
             "badge": {
@@ -7987,7 +7987,16 @@
         "board": {
             "fog": "未偵察 {{n}}"
         },
-        "scoutOnly": "偵察だけ送る"
+        "scoutOnly": "偵察だけ送る",
+        "members": "隊員",
+        "noSlotsShort": "まだ隊員がいません",
+        "deployNeedsMembers": "先に隊員を加えてください",
+        "formationShort": {
+            "relay": "一人ずつ、毎回チェック",
+            "pincer": "領域ごとに分けて同時に",
+            "race": "同じ課題を並走、最良を採用",
+            "cover": "一歩ごとにチェック"
+        }
     },
     "bots": {
         "responding": "{{name}} が応答中…",

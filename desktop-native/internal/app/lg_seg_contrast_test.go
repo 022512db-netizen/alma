@@ -1,10 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"image"
+	"image/png"
 	"math"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -69,6 +72,11 @@ func TestLegionSegmentReadable(t *testing.T) {
 			tt.Frame()
 		}
 		img := tt.Image()
+		if dir := os.Getenv("ALMA_SHOTS"); dir != "" {
+			var b bytes.Buffer
+			_ = png.Encode(&b, img)
+			_ = os.WriteFile(filepath.Join(dir, "legion-squad-"+name+".png"), b.Bytes(), 0o644)
+		}
 		sc := float64(img.Bounds().Dx()) / 900
 		for _, label := range []string{"Squad", "Pincer"} {
 			// The segment (its button) and its words (the text in it).

@@ -8059,7 +8059,16 @@
         "board": {
             "fog": "{{n}} not scouted"
         },
-        "scoutOnly": "Send only the scout"
+        "scoutOnly": "Send only the scout",
+        "members": "Members",
+        "noSlotsShort": "No one in this squad yet",
+        "deployNeedsMembers": "Add someone to the squad first",
+        "formationShort": {
+            "relay": "One at a time, each checked",
+            "pincer": "Split by area, all at once",
+            "race": "Same task, the best one kept",
+            "cover": "Every step checked"
+        }
     },
     "bots": {
         "responding": "{{name}} is responding…",
