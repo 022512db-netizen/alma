@@ -572,7 +572,11 @@ func lessUTF16(a, b string) bool {
 
 var reRollout = regexp.MustCompile(`/sessions/` + jsDot + `*/rollout-[^/]*\.jsonl$`)
 
-func isRollout(file string) bool { return reRollout.MatchString(file) }
+// isRollout is reRollout.test(file), the regexp only for a path that ends
+// in .jsonl and has a sessions folder.
+func isRollout(file string) bool {
+	return strings.HasSuffix(file, ".jsonl") && strings.Contains(file, "/sessions/") && reRollout.MatchString(file)
+}
 
 var (
 	reAppServer = regexp.MustCompile(`^` + jsS + `*` + jsNS + `*codex` + jsS + `+app-server(?:` + jsS + `|$)`)

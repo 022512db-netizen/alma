@@ -138,6 +138,9 @@ func AgyDataDirs(home string, getenv func(string) string) []string {
 // PresenceConversation is presenceConversation: the conversation a
 // presence lock names, "" when the path is not one.
 func PresenceConversation(file string) string {
+	if !strings.HasSuffix(file, ".lock") {
+		return "" // what agyPresenceRe ends with: most open files go no further
+	}
 	m := agyPresenceRe.FindStringSubmatch(file)
 	if m == nil || !agyUUIDRe.MatchString(m[1]) {
 		return ""
@@ -574,6 +577,11 @@ func (s AgyScan) withDefaults() AgyScan {
 // runAgyCommand is agyConversations' stdout: 3s, 16 MiB, what was printed
 // even when the command failed, as UTF-8 text.
 func runAgyCommand(name string, args ...string) string {
+	if name == "lsof" {
+		if text, ok := lsofOpenFiles(args); ok {
+			return capText(text, 16*1024*1024)
+		}
+	}
 	if name == "ps" {
 		if text, ok := psEachPid(args, func(a []string) string { return runAgyCommand(name, a...) }); ok {
 			return capText(text, 16*1024*1024)

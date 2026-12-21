@@ -46,6 +46,11 @@ func (s CodexScan) withDefaults() CodexScan {
 // runCodexScanCommand is codexProcessesAsync's run: 10s, 16 MiB of stdout,
 // what was printed even when the command failed.
 func runCodexScanCommand(name string, args ...string) string {
+	if name == "lsof" {
+		if text, ok := lsofOpenFiles(args); ok {
+			return capText(text, 16*1024*1024)
+		}
+	}
 	if name == "ps" {
 		if text, ok := psEachPid(args, func(a []string) string { return runCodexScanCommand(name, a...) }); ok {
 			return capText(text, 16*1024*1024)
