@@ -63,6 +63,20 @@ enum PersonalThread {
         !id.hasPrefix("draft-") && old.contains(id) && !new.contains(id)
     }
 
+    /// Whether the conversation `id` is on the list: all the home needs of
+    /// it, so the home is not worked out again on every move of the list
+    /// (postmortem/380).
+    struct Listed: Equatable {
+        var id: String?
+        var present: Bool
+    }
+
+    /// `leftList` for the same conversation, from what the home watches.
+    static func leftList(_ old: Listed, _ new: Listed) -> Bool {
+        guard let id = new.id, old.id == id else { return false }
+        return leftList(id, old: old.present ? [id] : [], new: new.present ? [id] : [])
+    }
+
     /// `id`'s model; a draft's stores its real id once it is made, and a
     /// page that still holds the draft's id after that (its model let go
     /// with a tab switch) gets the real conversation, not a new draft.
@@ -106,6 +120,14 @@ struct PersonalHomeView: View {
     /// Pairing another computer, from the device menu in the header.
     @State private var addingMac = false
     @State private var threadId: String?
+    /// Whether `threadId` is on the list, read through a selector: the
+    /// list moves with every reply in any chat, and reading it here worked
+    /// the whole home out again each time (postmortem/380).
+    @State private var listed = ObservedSelector<String?, PersonalThread.Listed>()
+    private var listedNow: PersonalThread.Listed {
+        let app = app, id = threadId
+        return listed(id) { PersonalThread.Listed(id: id, present: id.map { id in app.threads.contains { $0.id == id } } ?? false) }
+    }
     @State private var failed: String?
     @State private var runs = PersonalRunsModel()
     @State private var showRuns = false
@@ -116,7 +138,8 @@ struct PersonalHomeView: View {
     @State private var past: [PersonalPastThread] = []
 
     var body: some View {
-        ZStack {
+        BodyStats.personalHome &+= 1
+        return ZStack {
             Theme.Personal.page.ignoresSafeArea()
             if let threadId {
                 let model = PersonalThread.model(app, threadId)
@@ -199,11 +222,11 @@ struct PersonalHomeView: View {
             withAnimation(Motion.snappy) { tab = .chat }
             threadId = id
         }
-        .onChange(of: app.threads.map(\.id)) { old, ids in
+        .onChange(of: listedNow) { old, now in
             // Missing from a list is not proof it was deleted: a refresh
             // that started before it was created comes back without it.
             // resolve() asks the Mac about this one thread first.
-            if let id = threadId, app.threadsLoaded, PersonalThread.leftList(id, old: old, new: ids) {
+            if app.threadsLoaded, PersonalThread.leftList(old, now) {
                 Task { await resolve() }
             }
         }

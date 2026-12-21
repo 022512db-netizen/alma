@@ -6,10 +6,11 @@ import GameController
 import SwiftUI
 import UIKit
 
-/// How many times a chat page's body was worked out (tests).
+/// How many times a page's body was worked out (tests).
 @MainActor
-enum ChatViewStats {
-    static var bodies = 0
+enum BodyStats {
+    static var chatPage = 0
+    static var personalHome = 0
 }
 
 struct ChatView: View {
@@ -600,7 +601,7 @@ struct ChatView: View {
     }
 
     var body: some View {
-        ChatViewStats.bodies &+= 1
+        BodyStats.chatPage &+= 1
         return chatBody
             .modifier(UnseenBelowModifier(
                 follow: follow,

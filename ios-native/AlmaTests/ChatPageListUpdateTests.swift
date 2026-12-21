@@ -43,7 +43,11 @@ final class ChatPageListUpdateTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         defer { window.isHidden = true }
 
-        let before = ChatViewStats.bodies
+        // The first update after the page settles also lands other state
+        // once; what matters is every one after it.
+        app.handleForTesting(try XCTUnwrap(ThreadEvent(.object(["type": .string("thread_updated"), "data": threadJSON(99, at: 30)]))))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let before = BodyStats.chatPage
         var spent: Double = 0
         for k in 0..<10 {
             let e: JSONValue = .object(["type": .string("thread_updated"), "data": threadJSON(100 + k, title: "Renamed \(k)", at: 30)])
@@ -56,17 +60,17 @@ final class ChatPageListUpdateTests: XCTestCase {
             spent += CACurrentMediaTime() - start
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
-        let redone = ChatViewStats.bodies - before
+        let redone = BodyStats.chatPage - before
         print(String(format: "CHATPAGE list updates: chat page worked out %d times over 10 updates, %.1fms", redone, spent * 1000))
-        XCTAssertLessThanOrEqual(redone, 1, "the open chat's page was worked out again for other chats' updates")
+        XCTAssertEqual(redone, 0, "the open chat's page was worked out again for other chats' updates")
 
         // A third chat's reply ends: that the back button must show.
-        let shown = ChatViewStats.bodies
+        let shown = BodyStats.chatPage
         app.noteReplyEnded("t60")
         defer { app.markReplySeen("t60") }
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         window.layoutIfNeeded()
-        XCTAssertGreaterThan(ChatViewStats.bodies, shown, "a new reply waiting elsewhere did not reach the chat page")
+        XCTAssertGreaterThan(BodyStats.chatPage, shown, "a new reply waiting elsewhere did not reach the chat page")
     }
 
     /// The selector tells its reader only when the answer changes.
@@ -90,5 +94,50 @@ final class ChatPageListUpdateTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         XCTAssertEqual(told.n, 1)
         XCTAssertEqual(read(), 1)
+    }
+
+    /// Alma's home on a phone (the default) sits under every page opened
+    /// from it: it must not be worked out again for each chat the Mac updates.
+    func testOtherChatsChangingDoesNotRedoTheHome() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let app = AppModel()
+        app.devSeedThreads((0..<2000).compactMap { ChatThread(threadJSON($0)) }, workspaces: [])
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: NavigationStack { PersonalHomeView(onSearch: {}, onMemory: {}) }.environment(app))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        defer { window.isHidden = true }
+        XCTAssertGreaterThan(BodyStats.personalHome, 0, "the home was not on show")
+
+        app.handleForTesting(try XCTUnwrap(ThreadEvent(.object(["type": .string("thread_updated"), "data": threadJSON(99, at: 30)]))))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let before = BodyStats.personalHome
+        var spent: Double = 0
+        for k in 0..<10 {
+            let e: JSONValue = .object(["type": .string("thread_updated"), "data": threadJSON(100 + k, title: "Renamed \(k)", at: 30)])
+            let start = CACurrentMediaTime()
+            app.handleForTesting(try XCTUnwrap(ThreadEvent(e)))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+            window.layoutIfNeeded()
+            spent += CACurrentMediaTime() - start
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        let redone = BodyStats.personalHome - before
+        print(String(format: "CHATPAGE home list updates: home worked out %d times over 10 updates, %.1fms", redone, spent * 1000))
+        XCTAssertEqual(redone, 0, "the home was worked out again for chats' updates")
+    }
+
+    /// The home asks the Mac about its conversation only when that one
+    /// conversation leaves the list, as it did watching every id.
+    func testHomeAsksOnlyWhenItsConversationLeavesTheList() {
+        typealias L = PersonalThread.Listed
+        XCTAssertTrue(PersonalThread.leftList(L(id: "home", present: true), L(id: "home", present: false)))
+        XCTAssertFalse(PersonalThread.leftList(L(id: "home", present: true), L(id: "home", present: true)))
+        XCTAssertFalse(PersonalThread.leftList(L(id: "home", present: false), L(id: "home", present: false)))
+        // Another conversation opened, not one gone.
+        XCTAssertFalse(PersonalThread.leftList(L(id: "a", present: true), L(id: "b", present: false)))
+        XCTAssertFalse(PersonalThread.leftList(L(id: "draft-1", present: true), L(id: "draft-1", present: false)))
     }
 }
