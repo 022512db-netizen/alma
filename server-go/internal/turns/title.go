@@ -55,5 +55,10 @@ func (t *turn) finishTitle(o *nodebridge.TurnOutcome, resp *nodebridge.TurnFinis
 		defer cancel()
 		sched(ctx, t.p.ThreadID)
 		log.Printf("[turn-finish] thread %s: title scheduled in Go", t.p.ThreadID)
+		if t.localFinish() && t.r.FollowTitle != nil {
+			if follow := t.r.FollowTitle(); follow != nil {
+				follow(ctx, t.p.ThreadID)
+			}
+		}
 	}
 }

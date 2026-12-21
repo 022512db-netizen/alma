@@ -119,6 +119,10 @@ type Runner struct {
 	// completion-pass title in Go (the Go title service's
 	// ScheduleCompletionTitle, its fallback asked of Node).
 	Title func() func(ctx context.Context, threadID string)
+	// FollowTitle, when it returns non-nil, is followThreadTitle for a
+	// Node-less turn (the Go title service's FollowTitle): Node's
+	// finalizeTurn, which runs it for the others, never sees that turn.
+	FollowTitle func() func(ctx context.Context, threadID string)
 	// AfterTurn (G5c, afterturn.go), when set, is the after-turn steps Go
 	// offers a turn and how it runs the due ones for a stored message
 	// (internal/afterturn.Service).

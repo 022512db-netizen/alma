@@ -60,6 +60,9 @@ func TitleEnabled() bool { return os.Getenv("ALMA_NODE_TITLE") != "1" }
 // fields) and its dependencies.
 type Titles struct {
 	Gen *toolgen.Service
+	// Generic is herdr's IsGenericTurnTitle: a title that names no topic
+	// (a continuation filler) never replaces one that does.
+	Generic func(string) bool
 
 	mu                sync.Mutex
 	inFlight          map[string]bool
@@ -184,7 +187,11 @@ func titleMessageText(m *jsonx.Object, trim bool) ([]string, bool) {
 
 // prepareTitle is generateThreadTitle up to its first broadcast, plus the
 // fallback title; errTitleNode = Node's to run.
-func (t *Titles) prepareTitle(ctx context.Context, db *sql.DB, threadID string, msgs []any, regenerate bool) (*titleJob, error) {
+// prepareTitle's latest is how many of the newest messages a title drawn
+// from a conversation that already has one reads after the first two:
+// 0 for a first title (the first four), 4 to regenerate, 6 to follow the
+// conversation (all of them while there are no more than eight).
+func (t *Titles) prepareTitle(ctx context.Context, db *sql.DB, threadID string, msgs []any, latest int) (*titleJob, error) {
 	job := &titleJob{threadID: threadID}
 	if t.Gen == nil || db == nil {
 		return nil, errTitleNode
@@ -272,9 +279,11 @@ func (t *Titles) prepareTitle(ctx context.Context, db *sql.DB, threadID string, 
 	}
 	objs = kept
 	picked := objs
-	if regenerate && len(objs) > 6 {
-		picked = append(append([]*jsonx.Object{}, objs[:2]...), objs[len(objs)-4:]...)
-	} else if len(objs) > 4 {
+	switch {
+	case latest > 0 && len(objs) > 2+latest:
+		picked = append(append([]*jsonx.Object{}, objs[:2]...), objs[len(objs)-latest:]...)
+	case latest == titleFollowLatest:
+	case len(objs) > 4:
 		picked = objs[:4]
 	}
 	lines := make([]string, len(picked))
@@ -389,33 +398,48 @@ func titleEvent(id string, title *string, generating bool) *jsonx.Object {
 }
 
 // generate is generateThreadTitle from its first broadcast: the title
-// written (or the one a rename left), nil for Node's null.
-func (s *Service) generateTitle(ctx context.Context, db *sql.DB, job *titleJob, expected string) *string {
+// written (or the one a rename left), nil for Node's null. follow is
+// generateThreadTitle's follow: the title expected may stay, and nothing
+// says a title is being generated.
+func (s *Service) generateTitle(ctx context.Context, db *sql.DB, job *titleJob, expected string, follow bool) *string {
 	if job.noModel {
 		return nil
 	}
 	id := job.threadID
-	s.broadcast(ctx, "title_generating", titleEvent(id, nil, true))
+	done := func() {
+		if !follow {
+			s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
+		}
+	}
+	if !follow {
+		s.broadcast(ctx, "title_generating", titleEvent(id, nil, true))
+	}
 	instructions := titleInstructions
+	prompt := "Generate a concise title for this conversation:"
+	if follow {
+		instructions += "\n\nThe conversation already has a title. If it still fits what the conversation is now mainly about, output the current title exactly as it is. Only when the main task or topic has clearly changed, output a new title."
+		prompt = "Current title: " + expected + "\n\nKeep it or give a new title for this conversation:"
+	}
 	if job.custom != "" {
 		instructions += "\n\nThe user's own instructions for titles, which take precedence over the above:\n" + job.custom
 	}
 	text, ok, err := s.Titles.Gen.TextHeaders(ctx, job.providerID, job.model, instructions,
-		"Generate a concise title for this conversation:\n\n"+job.conversation,
+		prompt+"\n\n"+job.conversation,
 		map[string]string{"x-session-id": id}, toolgen.Usage{MinReasoning: true})
 	if err != nil || !ok {
 		if err != nil {
 			log.Printf("[TitleGen] Title generation failed: %v", err)
 		}
-		s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
+		done()
 		return nil
 	}
 	title := titlequotes.UnquoteTitle(text)
 	if title == "" || u16len(title) > 100 {
-		s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
+		done()
 		return nil
 	}
 	var kept *string
+	stays := follow && (strings.TrimSpace(title) == strings.TrimSpace(expected) || (s.Titles.Generic != nil && s.Titles.Generic(title)))
 	err = writeTx(context.WithoutCancel(ctx), db, func(tx *sql.Tx) error {
 		cur, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
 		if err != nil {
@@ -428,19 +452,120 @@ func (s *Service) generateTitle(ctx context.Context, db *sql.DB, job *titleJob, 
 				return nil
 			}
 		}
+		if stays {
+			// Still fits (or a generic continuation filler came back):
+			// only note how far the check got.
+			u := titleUpdate(expected, job.userTurns)
+			u.Delete("title")
+			_, err := updateRow(tx, id, u, true)
+			if errors.Is(err, errDefer) {
+				return nil
+			}
+			return err
+		}
+		if follow {
+			_, err := updateRow(tx, id, titleUpdate(title, job.userTurns), true)
+			return err
+		}
 		return writeTitle(tx, id, title, job.userTurns)
 	})
 	if err != nil {
 		log.Printf("[TitleGen] Title update failed for %s", id)
-		s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
+		done()
 		return nil
 	}
 	if kept != nil {
-		s.broadcast(ctx, "title_generating", titleEvent(id, nil, false))
+		done()
 		return kept
+	}
+	if stays {
+		return nil
 	}
 	s.broadcast(ctx, "title_generated", titleEvent(id, &title, false))
 	return &title
+}
+
+// titleFollowTurns is THREAD_TITLE_FOLLOW_TURNS: the user turns between
+// two checks of whether a thread's title still fits.
+const (
+	titleFollowTurns  = 4
+	titleFollowLatest = 6
+)
+
+// FollowTitle is followThreadTitle (electron/server.ts) for a turn whose
+// finish Node never sees (a Node-less turn): with Settings → General →
+// Title follows the conversation on, every few user turns it asks the
+// tool model whether the title the model chose still fits, and renames
+// the thread when the topic has clearly moved on. A title a person chose
+// (no longer metadata.autoTitle) is never touched. Before this a Node-less
+// turn never ran the check, so the setting did nothing (Discord: ɴᴇᴋᴏ).
+func (s *Service) FollowTitle(ctx context.Context, threadID string) {
+	db, err := s.db()
+	if err != nil || s.Titles == nil || s.ThreadSync == nil || threadID == "" {
+		return
+	}
+	if v, err := toolmodel.Setting(db, "chat", "titleFollowsConversation"); err != nil || v != true {
+		return
+	}
+	var cur *jsonx.Object
+	if err := readTx(ctx, db, func(tx dbtx) error {
+		var err error
+		cur, err = threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+		return err
+	}); err != nil || cur == nil {
+		return
+	}
+	title, _ := cur.Val("title").(string)
+	if title == "" || title == "New Chat" {
+		return
+	}
+	meta, _ := jsonx.AsObject(cur.Val("metadata"))
+	if meta == nil {
+		return
+	}
+	if auto, _ := meta.Val("autoTitle").(string); auto != title {
+		return
+	}
+	seen := 1.0
+	if n, ok := meta.Val("autoTitleTurns").(float64); ok {
+		seen = n
+	}
+	msgs, raw, reason := threadMessages(ctx, db, threadID)
+	if reason != "" || loneSurrogate.Match(raw) {
+		return
+	}
+	msgs = withoutRecovery(msgs)
+	turns := 0
+	for _, m := range msgs {
+		if o, ok := jsonx.AsObject(m); ok && o.Val("role") == "user" {
+			turns++
+		}
+	}
+	if float64(turns) < seen+titleFollowTurns {
+		return
+	}
+	t := s.Titles
+	t.mu.Lock()
+	t.init()
+	if t.inFlight[threadID] {
+		t.mu.Unlock()
+		return
+	}
+	job, err := t.prepareTitle(ctx, db, threadID, msgs, titleFollowLatest)
+	if err != nil || job.noModel {
+		t.mu.Unlock()
+		return
+	}
+	t.inFlight[threadID] = true
+	t.mu.Unlock()
+	go func() {
+		defer func() {
+			t.mu.Lock()
+			delete(t.inFlight, threadID)
+			t.mu.Unlock()
+		}()
+		s.generateTitle(context.Background(), db, job, title, true)
+	}()
 }
 
 // ServeTitleSchedule answers Node's scheduleThreadTitleGeneration.
@@ -484,9 +609,19 @@ func (s *Service) ScheduleCompletionTitle(ctx context.Context, threadID string) 
 	if err != nil || threadID == "" {
 		return "off"
 	}
+	msgs, raw, reason := threadMessages(ctx, db, threadID)
+	if reason != "" {
+		return reason
+	}
+	return s.scheduleTitle(ctx, threadID, msgs, raw, false)
+}
+
+// threadMessages is getMessagesByThreadId's messages, their stored text
+// and "" — or the reason they could not be read.
+func threadMessages(ctx context.Context, db *sql.DB, threadID string) ([]any, []byte, string) {
 	rows, err := db.QueryContext(ctx, `SELECT "message" FROM "chat_messages" WHERE "chat_messages"."thread_id" = ? ORDER BY "chat_messages"."timestamp" ASC`, threadID)
 	if err != nil {
-		return "read"
+		return nil, nil, "read"
 	}
 	defer rows.Close()
 	msgs := []any{}
@@ -494,22 +629,21 @@ func (s *Service) ScheduleCompletionTitle(ctx context.Context, threadID string) 
 	for rows.Next() {
 		var text sql.NullString
 		if err := rows.Scan(&text); err != nil {
-			return "read"
+			return nil, nil, "read"
 		}
 		// The stored text is JSON.stringify's: a lone surrogate is escaped
 		// there as it would be in Node's request body.
 		raw = append(raw, text.String...)
 		v, err := jsonx.Parse([]byte(text.String))
 		if err != nil {
-			return "body"
+			return nil, nil, "body"
 		}
 		msgs = append(msgs, v)
 	}
 	if rows.Err() != nil {
-		return "read"
+		return nil, nil, "read"
 	}
-	rows.Close()
-	return s.scheduleTitle(ctx, threadID, msgs, raw, false)
+	return msgs, raw, ""
 }
 
 // scheduleTitle is scheduleThreadTitleGeneration's checks and hand-off:
@@ -551,7 +685,7 @@ func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any
 	if loneSurrogate.Match(raw) {
 		return "surrogate"
 	}
-	job, err := t.prepareTitle(ctx, db, threadID, msgs, false)
+	job, err := t.prepareTitle(ctx, db, threadID, msgs, 0)
 	if err != nil {
 		return "unported"
 	}
@@ -571,7 +705,7 @@ func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any
 
 	go func() {
 		ctx := context.Background()
-		title := s.generateTitle(ctx, db, job, "New Chat")
+		title := s.generateTitle(ctx, db, job, "New Chat", false)
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		defer delete(t.inFlight, threadID)
@@ -691,7 +825,7 @@ func (s *Service) regenerateTitle(w http.ResponseWriter, r *http.Request, body [
 	if !ok || surrogate {
 		return httpx.ErrDefer
 	}
-	job, err := t.prepareTitle(r.Context(), db, id, msgs, true)
+	job, err := t.prepareTitle(r.Context(), db, id, msgs, 4)
 	if err != nil {
 		return httpx.ErrDefer
 	}
@@ -708,7 +842,7 @@ func (s *Service) regenerateTitle(w http.ResponseWriter, r *http.Request, body [
 		delete(t.inFlight, id)
 		t.mu.Unlock()
 	}()
-	title := s.generateTitle(context.WithoutCancel(r.Context()), db, job, from)
+	title := s.generateTitle(context.WithoutCancel(r.Context()), db, job, from, false)
 	if title == nil || *title == "" {
 		httpx.Error(w, r, 502, "No title came back; check the tool model in Settings")
 		return nil

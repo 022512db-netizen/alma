@@ -894,6 +894,16 @@ func New(cfg Config) *Server {
 				}
 			}
 		}
+		// followThreadTitle for a turn Node's finalizeTurn never sees.
+		tr.FollowTitle = func() func(context.Context, string) {
+			if s.titles == nil {
+				return nil
+			}
+			return func(ctx context.Context, threadID string) {
+				s.openDB()
+				s.titles.FollowTitle(ctx, threadID)
+			}
+		}
 		// G5c: a Go turn's after-turn pipelines (s.afterTurn, set with the
 		// threads service further down).
 		tr.AfterTurn = afterTurnHost{s}
@@ -1054,7 +1064,7 @@ func New(cfg Config) *Server {
 		s.worktrees = ths
 	}
 	if threadshttp.TitleEnabled() && s.Registry.Enabled(threadshttp.GroupTitle) {
-		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}
+		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}, Generic: herdr.IsGenericTurnTitle}
 		s.titles = ths
 	}
 	s.afterTurn = &afterturn.Service{
