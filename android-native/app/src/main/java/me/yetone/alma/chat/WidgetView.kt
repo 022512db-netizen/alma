@@ -221,6 +221,20 @@ internal const val widgetTouch = """
   st.textContent = 'html{-webkit-tap-highlight-color:transparent}';
   (document.head || document.documentElement).appendChild(st);
   document.addEventListener('touchstart', function () {}, { passive: true });
+  // A slider, or anything that drags itself sideways (touch-action none or
+  // pan-y), keeps its drag: the page's content swipe-back took a rightward
+  // slider drag and left the page (Discord: Blues).
+  function holds(el) {
+    for (; el && el.nodeType === 1; el = el.parentElement) {
+      if (el.tagName === 'INPUT' && el.type === 'range') return true;
+      var ta = getComputedStyle(el).touchAction || '';
+      if (ta === 'none' || (ta.indexOf('pan-y') >= 0 && ta.indexOf('pan-x') < 0)) return true;
+    }
+    return false;
+  }
+  document.addEventListener('touchstart', function (e) {
+    try { if (holds(e.target)) AlmaWidget.hold(); } catch (err) {}
+  }, { passive: true, capture: true });
   function gate(rules, owner) {
     for (var i = rules.length - 1; i >= 0; i--) {
       var r = rules[i];
@@ -293,6 +307,16 @@ private class StaticWebView(context: Context) : WebView(context) {
     var loaded: String? = null
     var onMessage: (JsonValue) -> Unit = {}
     var onGone: () -> Unit = {}
+    /** A finger is down: a hold asked for after it lifts would take the next gesture. */
+    var touching = false
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> touching = true
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> touching = false
+        }
+        return super.dispatchTouchEvent(event)
+    }
 
     override fun overScrollBy(deltaX: Int, deltaY: Int, scrollX: Int, scrollY: Int, scrollRangeX: Int, scrollRangeY: Int, maxOverScrollX: Int, maxOverScrollY: Int, isTouchEvent: Boolean) = false
     override fun scrollTo(x: Int, y: Int) {}
@@ -315,6 +339,11 @@ private fun WidgetWebView(key: String, document: String, onMessage: (JsonValue) 
                 settings.offscreenPreRaster = true
                 val main = Handler(Looper.getMainLooper())
                 addJavascriptInterface(object {
+                    @JavascriptInterface
+                    fun hold() {
+                        main.post { if (this@apply.touching) this@apply.parent?.requestDisallowInterceptTouchEvent(true) }
+                    }
+
                     @JavascriptInterface
                     fun postMessage(json: String) {
                         val body = JsonValue.parse(json) ?: return
