@@ -357,6 +357,72 @@ func TestHubPaneExtrasRedecorate(t *testing.T) {
 	}
 }
 
+// Redecorate calls that queue behind an apply share the next one, and
+// each returns once an apply begun after it has run.
+func TestHubRedecorateCoalesces(t *testing.T) {
+	r := newHubRig(t, snapsClient(paneSnap(t, "idle", "claude")), nil)
+	var mu sync.Mutex
+	title, rounds := "", 0
+	var hold chan struct{}
+	entered := make(chan struct{}, 1)
+	r.hub.SetPaneExtras(func(id string, _ *jsonx.Object) *jsonx.Object {
+		if id != "w1:p1" {
+			return nil
+		}
+		mu.Lock()
+		rounds++
+		s, h := title, hold
+		hold = nil
+		mu.Unlock()
+		if h != nil {
+			entered <- struct{}{}
+			<-h
+		}
+		if s == "" {
+			return nil
+		}
+		o := jsonx.NewObject()
+		o.Set("turn_title", s)
+		return o
+	})
+	r.join()
+	r.hub.Start()
+	r.clock.Advance(0)
+	mu.Lock()
+	title, rounds, hold = "first", 0, make(chan struct{})
+	release := hold
+	mu.Unlock()
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); r.hub.Redecorate() }()
+	<-entered
+	mu.Lock()
+	title = "last"
+	mu.Unlock()
+	const n = 20
+	for range n {
+		wg.Add(1)
+		go func() { defer wg.Done(); r.hub.Redecorate() }()
+	}
+	for r.hub.redecorateAsked.Load() < n+1 {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	wg.Wait()
+	r.hub.Stop()
+	mu.Lock()
+	got := rounds
+	mu.Unlock()
+	if got != 2 {
+		t.Fatalf("%d decorates for %d calls, want 2", got, n+1)
+	}
+	snaps := r.of("snapshot")
+	panes := firstPanes(snaps[len(snaps)-1:])
+	if len(panes) != 1 || panes[0].Val("turn_title") != "last" {
+		t.Fatalf("panes %v", panes)
+	}
+}
+
 func TestHubAgentExited(t *testing.T) {
 	r := newHubRig(t, snapsClient(paneSnap(t, "working", "claude"), paneSnap(t, "idle", nil), paneSnap(t, "idle", nil), paneSnap(t, "working", "claude"), paneSnap(t, "done", "claude"), paneSnap(t, "idle", nil)), nil)
 	r.join()

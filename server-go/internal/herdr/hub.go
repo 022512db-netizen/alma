@@ -110,6 +110,10 @@ type HerdrHub struct {
 	titleTimer Timer
 	events     eventStream
 	coreEvents eventStream
+	// redecorateAsked counts Redecorate calls; redecorated is the count
+	// the last apply (Redecorate's or the poll's) began after, under mu.
+	redecorateAsked atomic.Uint64
+	redecorated     uint64
 }
 
 type heldRead struct {
@@ -273,9 +277,19 @@ func (h *HerdrHub) SetSetup(f func() *jsonx.Object) {
 
 // Redecorate is redecorate(): the snapshot sent again because a pane's
 // extras changed.
+//
+// Calls that waited on the lock while an apply ran share the next one:
+// each asks after its change is made, so an apply begun after the ask
+// sends it. A burst of pane extras landing at once (every pane's turn
+// named on startup) is one decorate of the snapshot, not one per pane.
 func (h *HerdrHub) Redecorate() {
+	ask := h.redecorateAsked.Add(1)
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.redecorated >= ask {
+		return
+	}
+	h.redecorated = h.redecorateAsked.Load()
 	if snap, changed, changes, ok := h.state.Redecorate(h.nowMs()); ok {
 		h.sent(snap, changed, changes)
 	}
@@ -546,6 +560,7 @@ func (h *HerdrHub) refresh() {
 	} else if coreSnap == nil {
 		h.lastRead.core = nil
 	}
+	h.redecorated = h.redecorateAsked.Load()
 	snap, changed, changes := h.state.Apply(MergeSnapshots(oldSnap, coreSnap), h.nowMs())
 	h.sent(snap, changed, changes)
 	h.schedulePoll(hubPoll)
