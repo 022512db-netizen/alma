@@ -78,7 +78,25 @@ func (c *lineScans[S]) del(file string) {
 	}
 }
 
-// trim lets the oldest file go once there are more than limit.
+// touch moves file to the back of order: trim lets go of the file used
+// longest ago, not the one scanned first. Called with c.mu held.
+func (c *lineScans[S]) touch(file string) {
+	n := len(c.order)
+	if n == 0 || c.order[n-1] == file {
+		return
+	}
+	for i := n - 2; i >= 0; i-- {
+		if c.order[i] == file {
+			copy(c.order[i:], c.order[i+1:])
+			c.order[n-1] = file
+			return
+		}
+	}
+}
+
+// trim lets the file used longest ago go once there are more than limit.
+// A limit below the files in use makes every scan read its file again
+// (from the start, for the job index): keep it above them.
 func (c *lineScans[S]) trim(limit int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -103,6 +121,9 @@ func (c *lineScans[S]) scan(file string, use func(S)) bool {
 	}
 	c.mu.Lock()
 	s := c.m[file]
+	if s != nil {
+		c.touch(file)
+	}
 	c.mu.Unlock()
 	if s != nil {
 		reading, ok := func() (bool, bool) {

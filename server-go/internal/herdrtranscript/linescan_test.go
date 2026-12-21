@@ -112,6 +112,33 @@ func TestScanLinesStartAtAndRewrite(t *testing.T) {
 	}
 }
 
+// trim lets go of the file used longest ago: a chat read every round
+// keeps its scan while files read once come and go.
+func TestLineScansTrimLeastRecentlyUsed(t *testing.T) {
+	dir := t.TempDir()
+	c := newLineScans(newSeen, onSeen)
+	file := func(n string) string {
+		p := filepath.Join(dir, n)
+		if _, err := os.Stat(p); err != nil {
+			os.WriteFile(p, []byte(n+"\n"), 0o600)
+		}
+		return p
+	}
+	hot := file("hot")
+	for i := range 10 {
+		c.scan(hot, nil)
+		c.trim(3)
+		c.scan(file(fmt.Sprint("cold", i)), nil)
+		c.trim(3)
+	}
+	if c.m[hot] == nil || len(c.m) != 3 {
+		t.Fatal(c.order)
+	}
+	if want := []string{file("cold8"), hot, file("cold9")}; !slices.Equal(c.order, want) {
+		t.Fatal(c.order)
+	}
+}
+
 func noticeLine(uuid, id string) string {
 	return `{"type":"user","uuid":"` + uuid + `","message":{"role":"user","content":"<task-notification>\n<task-id>` + id + `</task-id>\n<summary>done</summary>\n<result>ok</result>\n</task-notification>"}}`
 }

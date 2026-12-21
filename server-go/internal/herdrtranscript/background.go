@@ -117,7 +117,7 @@ func (t *Transcript) backgroundCall(taskID, knownUse string, at int64) *bgCall {
 			}
 		}
 	})
-	jobIndexes.trim(32)
+	jobIndexes.trim(maxJobIndexes)
 	if !ready {
 		return nil
 	}
@@ -254,6 +254,13 @@ func freshJobIndex() *jobIndex {
 // 7 GB session with more notices than a cache holds kept the server busy
 // for good.
 var jobIndexes = newLineScans(freshJobIndex, indexJobLine)
+
+// maxJobIndexes is how many sessions' job indexes are kept (Node keeps
+// 32). Above the chats read round after round, so none is read again from
+// its start: with 34 Claude chats showing notices, a 32-index cache let
+// each round drop and restart the index of every one (the multi-GB ones
+// never finished). An index is a few maps of ids and offsets.
+const maxJobIndexes = 256
 
 // JobIndexSettled returns once a transcript's job index has read what it
 // was reading.

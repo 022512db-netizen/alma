@@ -975,7 +975,11 @@ func NewOngoingScan(now func() float64) *OngoingScan {
 	return o
 }
 
-const maxOngoingScans = 64
+// maxOngoingScans is how many transcripts' loop and goal scans each agent
+// kind keeps: above the chats asked about every round (/api/herdr/ongoing
+// walks every pane, sleeping chats too; HQ has ~120 pi and omp ones), or
+// each round reads them all again. A scan's state is a few fields.
+const maxOngoingScans = 512
 
 // Of is a chat's ongoing work ("goal", "loop" or ""): agent is the pane's,
 // file its transcript, sessionID the agent's id.
