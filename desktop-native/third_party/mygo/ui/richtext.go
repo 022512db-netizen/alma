@@ -377,6 +377,25 @@ func (sp *spanPaint) at(r int) int {
 	return lo
 }
 
+// in reports whether rune r is in span k, -1 being past the spans: as
+// at(r) == k, without a search, for runes read in order.
+func (sp *spanPaint) in(k, r int) bool {
+	if k < 0 {
+		return len(sp.styles) == 0 || sp.styles[len(sp.styles)-1].End <= r
+	}
+	return r < sp.styles[k].End && (k == 0 || sp.styles[k-1].End <= r)
+}
+
+// backs reports whether a span has a background.
+func (sp *spanPaint) backs() bool {
+	for i := range sp.spans {
+		if sp.spans[i].Background.A > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // color returns the color of span i, or c.
 func (sp *spanPaint) color(i int, c Color) Color {
 	if i >= 0 && sp.spans[i].Color.A > 0 {
@@ -394,7 +413,7 @@ func (sp *spanPaint) runs(line *text.Line, fn func(k, i, j int, x0, x1 float32))
 		k := sp.at(gs[i].Cluster)
 		x0, x1 := float32(math.MaxFloat32), float32(-math.MaxFloat32)
 		j := i
-		for ; j < len(gs) && sp.at(gs[j].Cluster) == k; j++ {
+		for ; j < len(gs) && sp.in(k, gs[j].Cluster); j++ {
 			x0, x1 = min(x0, gs[j].X), max(x1, gs[j].X+gs[j].Advance)
 		}
 		fn(k, i, j, x0, x1)

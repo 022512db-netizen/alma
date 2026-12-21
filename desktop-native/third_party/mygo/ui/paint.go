@@ -898,6 +898,9 @@ func (p *Painter) textObjects(l *text.Layout, x, y float32, fn func(p *Painter, 
 // textBackgrounds paints all backgrounds before the foreground, so a
 // selection can sit above them and below the glyphs and decorations.
 func (p *Painter) textBackgrounds(l *text.Layout, x, y float32, ts textStyle, sp *spanPaint) {
+	if sp != nil && !sp.backs() {
+		sp = nil // the spans paint no backgrounds: skip reading their runs
+	}
 	if l == nil || ts.background.A == 0 && sp == nil {
 		return
 	}
@@ -939,6 +942,7 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 	// Inline transforms do not change while the text paints; look for them once.
 	moves := p.inlineTransforms()
 	clips := !p.transform.Set && !moves
+	k := -2 // the span of the glyph before, read in order
 	var run *glyphRun
 	if sys.JoinsGlyphs() && !moves {
 		// The engine's, whose buffers each text reuses.
@@ -962,7 +966,10 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 			glyphColor, glyphShade := color, shade
 			sameColor := true
 			if sp != nil {
-				if glyphColor = sp.color(sp.at(g.Cluster), color); glyphColor != color {
+				if k == -2 || !sp.in(k, g.Cluster) {
+					k = sp.at(g.Cluster)
+				}
+				if glyphColor = sp.color(k, color); glyphColor != color {
 					glyphShade = text.ShadeOf(glyphColor.R, glyphColor.G, glyphColor.B)
 					sameColor = false
 				}
