@@ -259,6 +259,13 @@ struct AgentFleet {
     /// Whether the computer of this workspace keeps its workspace pins.
     func keepsWorkspacePins(_ wsID: String) -> Bool { member(for: wsID)?.model.pinnedWorkspaces != nil }
 
+    /// With the computer on screen alone, worked out from the snapshot the
+    /// list shows (PM-382); several computers' come from their own.
+    func swarmUnder(in snapshot: HerdrSnapshot) -> [String: String] {
+        if members.count == 1, members[0].scope == nil { return AgentSwarmTeam.under(snapshot, members[0].model.swarms) }
+        return swarmUnder
+    }
+
     var swarmUnder: [String: String] {
         var out: [String: String] = [:]
         for m in members {
@@ -281,7 +288,13 @@ struct AgentFleet {
         member(for: pane.id)?.model.shownStatus(pane.local) ?? pane.agentStatus
     }
 
-    func isReadDone(_ tab: HerdrTab) -> Bool { member(for: tab.id)?.model.isReadDone(tab.local) ?? false }
+    /// A row's lookups take the snapshot the list shows, its panes from
+    /// there: reading each computer's own live snapshot, every row of the
+    /// agents list was built again on every change of herdr's state, ~360
+    /// rows a second while agents worked, under an open chat too (PM-382).
+    func isReadDone(_ tab: HerdrTab, in snapshot: HerdrSnapshot) -> Bool {
+        member(for: tab.id)?.model.isReadDone(among: snapshot.panes(in: tab).map(\.local)) ?? false
+    }
 
     /// Mute state of a tab; nil where its Alma mutes only spaces.
     func tabMuted(_ tab: HerdrTab) -> Bool? {
@@ -307,19 +320,19 @@ struct AgentFleet {
     }
 
     /// The pull request a tab's folder is on, with the computer to act on it.
-    func pr(for tab: HerdrTab) -> (target: PRTarget, agents: AgentsModel)? {
-        guard let m = member(for: tab.id), let found = m.model.pr(for: tab.local) else { return nil }
+    func pr(for tab: HerdrTab, in snapshot: HerdrSnapshot) -> (target: PRTarget, agents: AgentsModel)? {
+        guard let m = member(for: tab.id), let found = m.model.pr(among: snapshot.panes(in: tab).map(\.local)) else { return nil }
         return (PRTarget(pr: found.pr, pane: found.pane), m.model)
     }
 
     /// Whether a tab's work is in origin's default branch, from the computer it is on.
-    func landed(for tab: HerdrTab) -> HerdrLanded? {
-        member(for: tab.id)?.model.landed(for: tab.local)
+    func landed(for tab: HerdrTab, in snapshot: HerdrSnapshot) -> HerdrLanded? {
+        member(for: tab.id)?.model.landed(among: snapshot.panes(in: tab).map(\.local))
     }
 
     /// The goal or loop on a tab's row, from the computer it is on.
-    func rowOngoing(for tab: HerdrTab) -> HerdrOngoing? {
-        member(for: tab.id)?.model.rowOngoing(for: tab.local)
+    func rowOngoing(for tab: HerdrTab, in snapshot: HerdrSnapshot) -> HerdrOngoing? {
+        member(for: tab.id)?.model.rowOngoing(among: snapshot.panes(in: tab).map(\.local))
     }
 
     func scheduleResume(_ pane: HerdrPane, sendAt: Date, text: String? = nil, reason: String = "usage_limit") async throws {

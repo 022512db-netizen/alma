@@ -863,6 +863,7 @@ struct ThreadsView: View {
             // herdr's pages draw their headers too: pushed over the list's,
             // a bar of their own came in apart from the page.
             AgentRoute.page(for: id)
+                .environment(\.agentsListCovered, path.last != id)
                 .environment(\.chatHeaderInPage, headerInPage)
                 .environment(\.sidebarSidePick, sidebarLike && id == AgentRoute.home ? { pickSide($0) } : nil)
                 .environment(\.sidebarSettings, sidebarLike ? { showSettings = true } : nil)
@@ -1401,6 +1402,8 @@ struct ThreadsView: View {
                             .environment(\.chatHeaderInPage, headerInPage)
                     }
                     .equatable()
+                    // An agent's chat pushed over it holds the list (PM-382).
+                    .environment(\.agentsListCovered, personalHomeShown ? path.last != PersonalRoute.threads : !path.isEmpty)
                 }
                 // Pre-warm the off-screen herdr list once after the chats list
                 // settles so even the very first Alma -> herdr switch is instant.

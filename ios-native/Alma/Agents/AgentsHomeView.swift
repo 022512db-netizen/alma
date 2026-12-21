@@ -161,10 +161,32 @@ extension AgentKind {
 /// stops tracking `@Observable` herdr updates while hidden (0% background CPU)
 /// and still renders its last laid-out list instantaneously on switch.
 @MainActor
+extension EnvironmentValues {
+    /// A page is pushed over this list in its stack (PM-382).
+    @Entry var agentsListCovered = false
+}
+
 private final class AgentsFrozenState {
     var snapshot: HerdrSnapshot = .empty
     var urgent: [HerdrPane] = []
     var seeded = false
+    /// Held while a page covers the list, and for a beat after it leaves
+    /// (PM-382). Never before the list has shown anything.
+    private var wasCovered = false
+    private(set) var liveAt = Date.distantPast
+    /// The list as last built, handed back while held.
+    var kept: AnyView?
+    func live(covered: Bool) -> Bool {
+        if covered {
+            wasCovered = seeded
+            return !seeded
+        }
+        if wasCovered {
+            wasCovered = false
+            liveAt = .now + 0.45
+        }
+        return Date.now >= liveAt
+    }
     /// What every row asks of the whole snapshot, worked out once a render
     /// (PM-376): a row reading the snoozed panes or Needs You itself scanned
     /// and sorted every pane, per row and again in its swipe and menu, so a
@@ -209,6 +231,11 @@ struct AgentsHomeView: View {
     @AppEnvironment private var app
     @State private var frozen = AgentsFrozenState()
     @State private var seedTick = 0
+    /// A page (an agent's chat) is pushed over the list. Covered, it is
+    /// held as it was, like the side away from view: herdr's state changes
+    /// about once a second while agents work, and redoing ~480 rows under
+    /// the open chat took ~0.2 s of the main thread each time (PM-382).
+    @Environment(\.agentsListCovered) private var covered
     @Environment(\.agentSidebarSelection) private var sidebarSelection
     /// Padding inside the header's rows: the sidebar clears its insets and
     /// pads its own; a phone already sits at the list's margin.
@@ -356,8 +383,32 @@ struct AgentsHomeView: View {
     @State private var query = ""
 
     var body: some View {
+        let _ = BodyStats.agentsHome &+= 1
         let _ = seedTick
-        let active = isActive
+        // Held under a page, the list is the one last built: building it
+        // read herdr's live state all through, so every change of it built
+        // the whole list again under the open chat (PM-382). Handing back
+        // what was built reads nothing live.
+        let hold = isActive && !frozen.live(covered: covered)
+        let page: AnyView = {
+            if hold, let kept = frozen.kept { return kept }
+            let page = AnyView(fullPage(active: isActive && !hold))
+            frozen.kept = page
+            return page
+        }()
+        page
+            // Back from the chat, the list catches up once the page has
+            // gone: catching up as it starts sliding back took the swipe's
+            // frames.
+            .task(id: covered) {
+                let wait = frozen.liveAt.timeIntervalSinceNow
+                guard !covered, wait > 0, (try? await Task.sleep(for: .seconds(wait))) != nil else { return }
+                seedTick &+= 1
+            }
+    }
+
+    @ViewBuilder
+    private func fullPage(active: Bool) -> some View {
         let agents = active ? fleet : nil
         let snapshot: HerdrSnapshot = {
             guard active else { return frozen.snapshot }
@@ -436,8 +487,8 @@ struct AgentsHomeView: View {
             frozen.seeded = true
             seedTick &+= 1
         }
-        .task(id: isActive) {
-            guard isActive else { return }
+        .task(id: isActive && !covered) {
+            guard isActive && !covered else { return }
             // Cancelled (the page went off to the side), the sleep ends at
             // once: setting the clock then built the whole list again on
             // every switch away (PM-376).
@@ -812,7 +863,7 @@ struct AgentsHomeView: View {
         for (pane, snippet) in contentHits {
             if let p = snapshot.pane(pane), said[p.tabID] == nil { said[p.tabID] = (pane, snippet) }
         }
-        var out = AgentSearch.filter(shownOrder, query: query, in: snapshot) { agents?.pr(for: $0)?.target.pr }
+        var out = AgentSearch.filter(shownOrder, query: query, in: snapshot) { agents?.pr(for: $0, in: snapshot)?.target.pr }
             .map { SearchHit(tab: $0, route: routes[$0.id], snippet: said[$0.id]?.snippet) }
         // Then the chats found only by their words, in the list's order.
         var seen = Set(out.map(\.tab.id))
@@ -1063,7 +1114,9 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private var archivedSection: some View {
         let agents = fleet
-        let space = current(agents?.snapshot ?? .empty)
+        // The snapshot this pass shows: held under a page, the live one
+        // isn't read (PM-382).
+        let space = current(frozen.snapshot)
         let count = editMode.isEditing ? 0 : agents?.archivedCount(in: space) ?? 0
         let route = space.map { AgentRoute.archived(in: $0.id) } ?? agents?.archiveRoute ?? AgentRoute.archived
         Section {
@@ -1242,7 +1295,7 @@ struct AgentsHomeView: View {
     /// for those listed under their lead's row: only when neither was put off
     /// until later and the lead's workspace is visible in the current filter.
     private func swarmNest(_ snapshot: HerdrSnapshot) -> [String: String] {
-        guard let under = fleet?.swarmUnder, !under.isEmpty else { return [:] }
+        guard let under = fleet?.swarmUnder(in: snapshot), !under.isEmpty else { return [:] }
         let later = later
         let spaces = Set(shown(snapshot).map(\.id))
         return under.filter { child, parent in
@@ -1484,7 +1537,7 @@ struct AgentsHomeView: View {
 
     /// About where Needs You ends: once scrolled past, the pill stands in.
     private func trayEnd(urgent: [HerdrPane]) -> CGFloat {
-        let snapshot = fleet?.snapshot ?? .empty
+        let snapshot = frozen.snapshot
         let rows = min(AgentAttention.needsYou(snapshot, urgent: urgent, under: swarmNest(snapshot)).count, needsYouAll ? 99 : Self.trayRows + 1)
         return 120 + CGFloat(max(rows, 1)) * 62
     }
@@ -1578,7 +1631,7 @@ struct AgentsHomeView: View {
         let route = route ?? self.route(for: tab, in: snapshot)
         let agents = fleet
         let waiting = later[tab.id] == nil ? frozen.waiting[tab.id] : nil
-        let found = agents?.pr(for: tab)
+        let found = agents?.pr(for: tab, in: snapshot)
         let pr = found.map { PRTarget(pr: $0.target.pr, pane: $0.target.pane, agents: $0.agents) }
         let at = time ? snapshot.lastActive(of: tab).map { AgentTimeSection.rowTime($0, now: clock) } : nil
         let hasKids = kids?.hasVisibleRows == true
@@ -1586,7 +1639,7 @@ struct AgentsHomeView: View {
         let leadWorking = !app.workingHerdrLeadPaneIds.isEmpty && snapshot.panes(in: tab).contains {
             $0.agent != nil && !$0.sleeping && $0.agentStatus != .blocked && app.workingHerdrLeadPaneIds.contains($0.id)
         }
-        let rowContent = TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, landed: agents?.landed(for: tab), ongoing: agents?.rowOngoing(for: tab), time: at, snippet: snippet, query: snippet == nil ? nil : query,
+        let rowContent = TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: agents?.isReadDone(tab, in: snapshot) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, landed: agents?.landed(for: tab, in: snapshot), ongoing: agents?.rowOngoing(for: tab, in: snapshot), time: at, snippet: snippet, query: snippet == nil ? nil : query,
                                 computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true, workingOverride: leadWorking)
         return Group {
             if canFoldParent, let kids {
@@ -1670,7 +1723,7 @@ struct AgentsHomeView: View {
                         Task { try? await agents.cancelScheduledResume(snoozedPane) }
                     }
                 }
-                if let landed = agents?.landed(for: tab) { Text(LandedMark.summary(landed)) }
+                if let landed = agents?.landed(for: tab, in: snapshot) { Text(LandedMark.summary(landed)) }
                 if canFoldParent, let kids {
                     Button(kids.parentFolded ? String(localized: "Show sub-sessions") : String(localized: "Hide sub-sessions"),
                            systemImage: kids.parentFolded ? "chevron.down" : "chevron.up") {
@@ -2696,13 +2749,15 @@ private struct TabDialogs: ViewModifier {
                 Text("Every tab in this workspace closes, and their agents quit.")
             }
             // A tab closed on the Mac meanwhile has nothing left to ask about.
-            .onChange(of: agents?.snapshot.tabs.map(\.id)) { _, ids in
+            // Read only while one is asked about: otherwise every change of
+            // herdr's state ran this list's modifiers again (PM-382).
+            .onChange(of: closing != nil || renaming != nil ? agents?.snapshot.tabs.map(\.id) : nil) { _, ids in
                 guard let ids else { return }
                 if let tab = closing, !ids.contains(tab.id) { closing = nil }
                 if let tab = renaming, !ids.contains(tab.id) { renaming = nil }
             }
             // Nor a workspace.
-            .onChange(of: agents?.snapshot.workspaces.map(\.id)) { _, ids in
+            .onChange(of: closingSpace != nil || renamingSpace != nil ? agents?.snapshot.workspaces.map(\.id) : nil) { _, ids in
                 guard let ids else { return }
                 if let ws = closingSpace, !ids.contains(ws.id) { closingSpace = nil }
                 if let ws = renamingSpace, !ids.contains(ws.id) { renamingSpace = nil }

@@ -12,6 +12,7 @@ enum BodyStats {
     static var chatPage = 0
     static var personalHome = 0
     static var agentPane = 0
+    static var agentsHome = 0
 }
 
 struct ChatView: View {

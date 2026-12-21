@@ -107,4 +107,67 @@ final class AgentPageSnapshotUpdateTests: XCTestCase {
             try? image.pngData()?.write(to: URL(fileURLWithPath: "/tmp/agentpage-\(style == .dark ? "dark" : "light").png"))
         }
     }
+    /// The agents list under an open agent chat: off screen, it has nothing
+    /// to show for herdr's changes until the chat is closed.
+    func testOtherAgentsChangingDoesNotRedoTheListUnderTheChat() throws {
+        UserDefaults.standard.set(false, forKey: "home.personal")
+        defer { UserDefaults.standard.removeObject(forKey: "home.personal") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let app = AppModel()
+        app.devSeedThreads((0..<50).map { i in
+            let at = Date(timeIntervalSince1970: 1_800_000_000 - Double(i) * 60).ISO8601Format()
+            return ChatThread(.object(["id": .string("t\(i)"), "title": .string("Chat \(i)"), "createdAt": .string(at), "updatedAt": .string(at)]))!
+        }, workspaces: [], labels: [])
+        let backend = FakeHerdrBackend(reachable: false, snapshot: Self.snapshot(tabs: 480, tick: 0))
+        app.useBackendForTesting(backend)
+        let agents = AgentsModel(backend: backend)
+        app.devUseAgents(agents, snapshot: Self.snapshot(tabs: 480, tick: 0))
+        agents.devShow(Self.snapshot(tabs: 480, tick: 0), live: true)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ThreadsView().environment(app))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        defer { window.isHidden = true }
+        settle(1.5)
+        app.requestedThreadId = AgentRoute.pane("p3")
+        settle(1.5); window.layoutIfNeeded()
+        XCTAssertGreaterThan(BodyStats.agentPane, 0, "the agent chat didn't open")
+        XCTAssertGreaterThan(BodyStats.agentsHome, 0, "the agents list isn't under it")
+
+        agents.devShow(Self.snapshot(tabs: 480, tick: 1))
+        settle(); window.layoutIfNeeded(); settle()
+        var idle = 0.0
+        for _ in 0..<10 {
+            let start = Self.mainCPU()
+            settle(0.02); window.layoutIfNeeded(); settle(0.1)
+            idle += Self.mainCPU() - start
+        }
+        let homes = BodyStats.agentsHome
+        var spent = 0.0
+        for tick in 2..<12 {
+            agents.devShow(Self.snapshot(tabs: 480, tick: tick))
+            let start = Self.mainCPU()
+            settle(0.02); window.layoutIfNeeded(); settle(0.1)
+            spent += Self.mainCPU() - start
+        }
+        let runs = BodyStats.agentsHome - homes
+        print(String(format: "AGENTLIST under chat, other panes x10: list bodies %d, main thread CPU %.1f ms (at rest %.1f ms)", runs, spent * 1000, idle * 1000))
+        XCTAssertEqual(runs, 0, "herdr's changes redid the agents list under the open chat")
+
+        // Back on the list, it is live again.
+        app.requestedThreadId = AgentRoute.home
+        settle(1.5); window.layoutIfNeeded()
+        let back = BodyStats.agentsHome
+        agents.devShow(Self.snapshot(tabs: 480, tick: 40))
+        settle(); window.layoutIfNeeded(); settle()
+        XCTAssertGreaterThan(BodyStats.agentsHome, back, "the list stayed frozen after going back")
+
+        // For review: the list after going back, in light and dark.
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            window.overrideUserInterfaceStyle = style
+            settle(0.5); window.layoutIfNeeded()
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            try? image.pngData()?.write(to: URL(fileURLWithPath: "/tmp/agentlist-\(style == .dark ? "dark" : "light").png"))
+        }
+    }
 }

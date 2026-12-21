@@ -303,8 +303,9 @@ final class AgentsModel {
 
     /// A finished tab the user has opened since: its dot goes, though
     /// herdr says done until the pane is looked at on the computer itself.
-    func isReadDone(_ tab: HerdrTab) -> Bool {
-        let done = snapshot.panes(in: tab).filter { $0.agent != nil && $0.agentStatus == .done }
+    func isReadDone(_ tab: HerdrTab) -> Bool { isReadDone(among: snapshot.panes(in: tab)) }
+    func isReadDone(among panes: [HerdrPane]) -> Bool {
+        let done = panes.filter { $0.agent != nil && $0.agentStatus == .done }
         return !done.isEmpty && done.allSatisfy { readDone.contains($0.id) }
     }
 
@@ -1494,8 +1495,8 @@ final class AgentsModel {
     @ObservationIgnored private var prsSupported = true
 
     /// The PR on a tab's row: its agent's pane's, else any of its panes'.
-    func pr(for tab: HerdrTab) -> (pr: HerdrPR, pane: HerdrPane)? {
-        let panes = snapshot.panes(in: tab)
+    func pr(for tab: HerdrTab) -> (pr: HerdrPR, pane: HerdrPane)? { pr(among: snapshot.panes(in: tab)) }
+    func pr(among panes: [HerdrPane]) -> (pr: HerdrPR, pane: HerdrPane)? {
         let ordered = panes.filter { $0.agent != nil } + panes.filter { $0.agent == nil }
         for p in ordered { if let pr = prs[p.id] { return (pr, p) } }
         return nil
@@ -1550,8 +1551,10 @@ final class AgentsModel {
 
     /// Whether a tab's work is in origin's default branch: its agent's
     /// pane's folder, else any of its panes'.
-    func landed(for tab: HerdrTab) -> HerdrLanded? {
-        let panes = snapshot.panes(in: tab)
+    func landed(for tab: HerdrTab) -> HerdrLanded? { landed(among: snapshot.panes(in: tab)) }
+    /// The tab's panes as the caller has them: a list's row reading this
+    /// snapshot was built again on every change of herdr's state (PM-382).
+    func landed(among panes: [HerdrPane]) -> HerdrLanded? {
         let ordered = panes.filter { $0.agent != nil } + panes.filter { $0.agent == nil }
         for p in ordered { if let l = landed[p.id] { return l } }
         return nil
@@ -1654,8 +1657,9 @@ final class AgentsModel {
     private(set) var ongoingSupported = true
 
     /// The goal or loop on a tab's row: its agent's pane's.
-    func rowOngoing(for tab: HerdrTab) -> HerdrOngoing? {
-        for p in snapshot.panes(in: tab) where p.agent != nil {
+    func rowOngoing(for tab: HerdrTab) -> HerdrOngoing? { rowOngoing(among: snapshot.panes(in: tab)) }
+    func rowOngoing(among panes: [HerdrPane]) -> HerdrOngoing? {
+        for p in panes where p.agent != nil {
             if let o = ongoing[p.id] { return o }
         }
         return nil
