@@ -312,4 +312,31 @@ final class ThreadGroupingTests: XCTestCase {
         XCTAssertEqual(sections[1].threads.map(\.id), ["sub", "kidOfSub"])
         XCTAssertEqual(sections[2].threads.map(\.id), ["subDone"])
     }
+
+    func testFoldLeads() {
+        func make(_ id: String, day: Int, parent: String? = nil) -> ChatThread {
+            var meta: [String: JSONValue] = [:]
+            if let parent { meta["leadParentId"] = .string(parent) }
+            return ChatThread(.object([
+                "id": .string(id),
+                "updatedAt": .string(String(format: "2026-01-%02dT00:00:00Z", day)),
+                "metadata": .object(meta),
+            ]))!
+        }
+        let nested = ThreadGrouping.nested([
+            make("lead", day: 9), make("k1", day: 8, parent: "lead"), make("sub", day: 7, parent: "k1"),
+            make("k2", day: 6, parent: "lead"), make("other", day: 5),
+        ])
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: nested.map { ($0.thread.id, $0.kids) }),
+                       ["lead": 2, "k1": 1, "sub": 0, "k2": 0, "other": 0])
+        func ids(_ folded: (String) -> Bool, open: String? = nil) -> [String] {
+            ThreadGrouping.foldLeads(nested, isFolded: folded, openId: open).map(\.thread.id)
+        }
+        XCTAssertEqual(ids { _ in true }, ["lead", "other"])
+        XCTAssertEqual(ids { _ in false }, ["lead", "k1", "sub", "k2", "other"])
+        XCTAssertEqual(ids { $0 == "k1" }, ["lead", "k1", "k2", "other"])
+        // The open chat and the Leads above it stay in sight.
+        XCTAssertEqual(ids({ _ in true }, open: "sub"), ["lead", "k1", "sub", "other"])
+        XCTAssertEqual(ids({ _ in true }, open: "k2"), ["lead", "k2", "other"])
+    }
 }

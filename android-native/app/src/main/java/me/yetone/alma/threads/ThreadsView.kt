@@ -581,9 +581,21 @@ fun ThreadsView(app: AppModel) {
     // Nested once per change of the list, not per recomposition: the list
     // reads `path.ids`, so every push and pop ran these over every chat
     // again before the page could move (postmortem/374).
-    val nestedFiltered = remember(filtered) { ThreadGrouping.nested(filtered) }
-    val nestedGroups = remember(groups) { groups.associate { it.id to ThreadGrouping.nested(it.threads) } }
-    val nestedGtd = remember(gtd) { gtd.associate { it.id to ThreadGrouping.nested(it.threads) } }
+    val nestedAll = remember(filtered) { ThreadGrouping.nested(filtered) }
+    val nestedGroupsAll = remember(groups) { groups.associate { it.id to ThreadGrouping.nested(it.threads) } }
+    val nestedGtdAll = remember(gtd) { gtd.associate { it.id to ThreadGrouping.nested(it.threads) } }
+    // A Lead's chats folded under it, as the desktop sidebar's: the
+    // computer's switch is the default, a Lead's chevron flips that one
+    // (Discord: jym). A search lists every match.
+    val leadFold = remember(app) { LeadFold(app) }
+    val leadFlips = leadFold.flips
+    val foldLeadDefault = app.foldLeadThreads
+    val openIdNow = path.ids.firstOrNull()
+    fun foldLeads(items: List<ThreadGrouping.NestedThread>) =
+        if (searching) items.map { if (it.kids > 0) it.copy(kids = 0) else it } else ThreadGrouping.foldLeads(items, leadFold::folded, openIdNow)
+    val nestedFiltered = remember(nestedAll, leadFlips, foldLeadDefault, openIdNow, searching) { foldLeads(nestedAll) }
+    val nestedGroups = remember(nestedGroupsAll, leadFlips, foldLeadDefault, openIdNow, searching) { nestedGroupsAll.mapValues { foldLeads(it.value) } }
+    val nestedGtd = remember(nestedGtdAll, leadFlips, foldLeadDefault, openIdNow, searching) { nestedGtdAll.mapValues { foldLeads(it.value) } }
     val replies = remember(threadsNow, unseenNow, searching, extraWorkingIds, needsYouIds, suppressedLeadIds) {
         NewReplies.section(threadsNow, unseenNow, searching, extraWorkingIds, excludeIds = needsYouIds + suppressedLeadIds)
     }
@@ -705,6 +717,7 @@ fun ThreadsView(app: AppModel) {
             copyReference = ::copyReference,
             gtdLayout = gtdLayout,
             picking = picking,
+            leadFold = leadFold,
             pick = { id ->
                 Haptics.selection()
                 picking = picking?.let { if (id in it) it - id else it + id } ?: setOf(id)
@@ -967,10 +980,10 @@ fun ThreadsView(app: AppModel) {
                                             }
                                         }
                                         if (!folded) {
-                                            val nested = nestedGtd[sec.id] ?: ThreadGrouping.nested(sec.threads)
+                                            val nested = nestedGtd[sec.id] ?: foldLeads(ThreadGrouping.nested(sec.threads))
                                             val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || key in revealed, path.ids.firstOrNull(), ThreadGrouping.GTD_LIMIT)
                                             val depthById = nested.associate { it.thread.id to it.depth }
-                                            cardRows(key, shown, true, actions, depthById = depthById)
+                                            cardRows(key, shown, true, actions, depthById = depthById, kidsById = nested.kidsById())
                                             if (hidden != null && !searching) moreRow(key, hidden, key in revealed) { toggleRevealed(key) }
                                         }
                                         cardEnd(key)
@@ -1038,10 +1051,10 @@ fun ThreadsView(app: AppModel) {
                                         if (!folded) {
                                             // The recent five, then "Show all", as on the desktop.
                                             // A search lists every match.
-                                            val nested = if (filter == 0) nestedGroups[g.id] ?: ThreadGrouping.nested(threads) else ThreadGrouping.nested(threads)
+                                            val nested = (if (filter == 0) nestedGroups[g.id] else null) ?: foldLeads(ThreadGrouping.nested(threads))
                                             val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || g.id in revealed, path.ids.firstOrNull())
                                             val depthById = nested.associate { it.thread.id to it.depth }
-                                            cardRows(g.id, shown, false, actions, depthById = depthById)
+                                            cardRows(g.id, shown, false, actions, depthById = depthById, kidsById = nested.kidsById())
                                             if (hidden != null && !searching) moreRow(g.id, hidden, g.id in revealed) { toggleRevealed(g.id) }
                                             if (threads.isEmpty() && filter != 0) filterEmptyRow(g.id) { setProjectFilter(g.id, 0) }
                                         }
@@ -1062,7 +1075,7 @@ fun ThreadsView(app: AppModel) {
                                     val firstId = nested.firstOrNull()?.thread?.id
                                     items(nested, key = { it.thread.id }, contentType = { "row" }) { item ->
                                         Box(Modifier.animateItem()) {
-                                            ThreadListRow(item.thread, app.workspace(item.thread)?.displayName, inCard = false, first = item.thread.id == firstId, actions, depth = item.depth)
+                                            ThreadListRow(item.thread, app.workspace(item.thread)?.displayName, inCard = false, first = item.thread.id == firstId, actions, depth = item.depth, kids = item.kids)
                                         }
                                     }
                                 }
@@ -1377,7 +1390,22 @@ internal class RowActions(
     val picking: Set<String>? = null,
     /** Starts select mode with a chat, or flips a chat in it. */
     val pick: ((String) -> Unit)? = null,
+    /** Which Leads have their chats folded under them; null where rows do not nest. */
+    val leadFold: LeadFold? = null,
 )
+
+/** A Lead's chats folded under it in the list: the computer's
+ *  ui.foldLeadThreads by default, a tap on a Lead's chevron flips that
+ *  one until the app quits (the desktop's lead_nest.go). */
+@Stable
+internal class LeadFold(private val app: AppModel) {
+    var flips by mutableStateOf(mapOf<String, Boolean>()); private set
+    fun folded(id: String): Boolean = flips[id] ?: app.foldLeadThreads
+    fun flip(id: String) { flips = flips + (id to !folded(id)) }
+}
+
+private fun List<ThreadGrouping.NestedThread>.kidsById(): Map<String, Int> =
+    buildMap { for (n in this@kidsById) if (n.kids > 0) put(n.thread.id, n.kids) }
 
 private val cardShapeTop = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
 private val cardShapeBottom = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)
@@ -1572,10 +1600,11 @@ private fun LazyListScope.cardRows(
     actions: RowActions,
     unread: Boolean = false,
     depthById: Map<String, Int> = emptyMap(),
+    kidsById: Map<String, Int> = emptyMap(),
 ) {
     items(threads, key = { "card-$id-${it.id}" }, contentType = { "card-row" }) { t ->
         Box(Modifier.then(if (unread) Modifier.animateItem() else Modifier).padding(horizontal = gutter).background(Theme.Surface.card)) {
-            ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions, unread, depth = depthById[t.id] ?: 0)
+            ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions, unread, depth = depthById[t.id] ?: 0, kids = kidsById[t.id] ?: 0)
         }
     }
 }
@@ -1675,6 +1704,23 @@ private fun LazyListScope.cardEnd(id: String) {
     }
 }
 
+/** On a Lead's row: how many chats it holds, and a chevron that folds them
+ *  under it or lets them out. Down while folded, up while open. */
+@Composable
+private fun LeadFoldToggle(kids: Int, folded: Boolean, onClick: () -> Unit) {
+    val angle by animateFloatAsState(if (folded) 0f else 180f, Motion.snappy(), label = "lead-fold")
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(Sys.fill)
+            .clickable(onClickLabel = if (folded) "Show its threads" else "Hide its threads") { Haptics.selection(); onClick() }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T(java.text.NumberFormat.getIntegerInstance().format(kids), IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.rotate(angle), contentAlignment = Alignment.Center) { Sym("chevron.down", 10.dp, Theme.Text.secondary) }
+    }
+}
+
 @Composable
 internal fun ThreadListRow(
     t: ChatThread,
@@ -1685,6 +1731,8 @@ internal fun ThreadListRow(
     unread: Boolean = false,
     depth: Int = 0,
     waiting: me.yetone.alma.app.ThreadWaitingKind? = null,
+    /** How many chats nest right under this one (a Lead): its fold chevron. */
+    kids: Int = 0,
 ) {
     var menu by remember { mutableStateOf(false) }
     val app = a.app
@@ -1729,6 +1777,11 @@ internal fun ThreadListRow(
                     }
                     Box(Modifier.weight(1f)) {
                         ThreadRow(t, project, app.pendingFavorites[t.id], unread, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id), working = app.isThreadWorking(t), waiting = rowWaiting)
+                    }
+                    val fold = a.leadFold
+                    if (kids > 0 && fold != null && picked == null) {
+                        Spacer(Modifier.width(8.dp))
+                        LeadFoldToggle(kids, fold.folded(t.id)) { fold.flip(t.id) }
                     }
                     if (!sidebar && picked == null) {
                         Spacer(Modifier.width(12.dp))

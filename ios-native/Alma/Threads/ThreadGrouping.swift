@@ -148,6 +148,8 @@ enum ThreadGrouping {
     struct NestedThread: Identifiable, Equatable {
         let thread: ChatThread
         let depth: Int
+        /// How many chats nest right under it in the same list.
+        var kids: Int = 0
         var id: String { thread.id }
     }
 
@@ -179,7 +181,7 @@ enum ThreadGrouping {
         var seen: Set<String> = []
         func emit(_ t: ChatThread, _ depth: Int) {
             guard seen.insert(t.id).inserted else { return }
-            out.append(NestedThread(thread: t, depth: depth))
+            out.append(NestedThread(thread: t, depth: depth, kids: kidsOf[t.id]?.count ?? 0))
             for k in kidsOf[t.id] ?? [] {
                 emit(k, min(depth + 1, maxNestDepth))
             }
@@ -187,6 +189,29 @@ enum ThreadGrouping {
         for t in top { emit(t, 0) }
         // Guard against pure cycles among threads not reachable from top.
         for t in threads where !seen.contains(t.id) { emit(t, 0) }
+        return out
+    }
+
+    /// `items` with the chats under each folded Lead left out, as the
+    /// desktop sidebar's fold (lead_nest.go): the open chat and the Leads
+    /// above it stay, so the page beside the list keeps its row.
+    static func foldLeads(_ items: [NestedThread], isFolded: (String) -> Bool, openId: String?) -> [NestedThread] {
+        guard items.contains(where: { $0.kids > 0 }) else { return items }
+        var keep: Set<String> = []
+        if let openId {
+            let byId = Dictionary(items.map { ($0.thread.id, $0.thread) }, uniquingKeysWith: { a, _ in a })
+            var id: String? = openId
+            while let cur = id, byId[cur] != nil, keep.insert(cur).inserted { id = byId[cur]?.leadParentId }
+        }
+        var out: [NestedThread] = []
+        out.reserveCapacity(items.count)
+        var foldedAt = -1
+        for it in items {
+            if foldedAt >= 0 && it.depth <= foldedAt { foldedAt = -1 }
+            if foldedAt >= 0 && !keep.contains(it.thread.id) { continue }
+            out.append(it)
+            if foldedAt < 0 && it.kids > 0 && isFolded(it.thread.id) { foldedAt = it.depth }
+        }
         return out
     }
 

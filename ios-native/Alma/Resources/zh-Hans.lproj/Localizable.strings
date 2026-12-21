@@ -2341,3 +2341,6 @@
 "Daily Notes" = "每日笔记";
 "A few times a day %@ looks around and texts you when something is worth saying." = "%@ 每天会看几次，有值得说的事就给你发消息。";
 "Plays the video" = "播放视频";
+"Fold a Lead's Chats Under It" = "子会话默认收在主会话下";
+"Show its threads" = "展开子会话";
+"Hide its threads" = "收起子会话";

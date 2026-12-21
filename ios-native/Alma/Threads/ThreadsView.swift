@@ -291,6 +291,9 @@ struct ThreadsView: View {
     /// Only for this look at the card: collapsing the project, or leaving
     /// the list, folds it back to the recent five.
     @State private var revealed: Set<String> = []
+    /// Leads whose fold was flipped by hand this run; the rest follow the
+    /// computer's ui.foldLeadThreads (Discord: jym).
+    @State private var leadFlips: [String: Bool] = [:]
     @State private var revealCoveredAt: Date?
     /// Pull-to-refresh, by hand: the system control would sit above the
     /// title, but the list is what is reloading, so the spinner belongs at
@@ -581,6 +584,22 @@ struct ThreadsView: View {
         s.backgroundCount = searching ? 0 : backgroundSessions.count
         s.archivedCount = archivedCount
         return s
+    }
+
+    /// Whether a Lead's chats are folded under it in the list.
+    private func leadFolded(_ id: String) -> Bool { leadFlips[id] ?? app.foldLeadThreads }
+
+    /// `items` with each folded Lead's chats left out; a search lists every
+    /// match, with no fold to flip.
+    private func foldLeads(_ items: [ThreadGrouping.NestedThread]) -> [ThreadGrouping.NestedThread] {
+        if searching { return items.map { var n = $0; n.kids = 0; return n } }
+        return ThreadGrouping.foldLeads(items, isFolded: leadFolded, openId: path.first)
+    }
+
+    fileprivate static func kidsById(_ items: [ThreadGrouping.NestedThread]) -> [String: Int] {
+        var out: [String: Int] = [:]
+        for n in items where n.kids > 0 { out[n.thread.id] = n.kids }
+        return out
     }
 
     /// Off the main list: a background run nobody favorited or pinned.
@@ -1885,10 +1904,11 @@ struct ThreadsView: View {
                     if !isCollapsed {
                         // The recent five, then "Show all", as on the desktop.
                         // A search lists every match.
-                        let nested = filter.isEmpty ? sections.nestedGroups[g.id] ?? ThreadGrouping.nested(threads) : ThreadGrouping.nested(threads)
+                        let nested = foldLeads(filter.isEmpty ? sections.nestedGroups[g.id] ?? ThreadGrouping.nested(threads) : ThreadGrouping.nested(threads))
                         let folded = ThreadGrouping.folded(nested.map(\.thread), revealed: searching || revealed.contains(g.id), openId: path.first)
                         let depthById = Dictionary(nested.map { ($0.thread.id, $0.depth) }, uniquingKeysWith: { a, _ in a })
-                        ForEach(folded.shown) { t in row(t, showProject: false, inCard: true, depth: depthById[t.id] ?? 0) }
+                        let kidsById = Self.kidsById(nested)
+                        ForEach(folded.shown) { t in row(t, showProject: false, inCard: true, depth: depthById[t.id] ?? 0, kids: kidsById[t.id] ?? 0) }
                         if let hidden = folded.hidden, !searching {
                             moreRow(g.id, hidden: hidden, revealed: revealed.contains(g.id))
                         }
@@ -1911,7 +1931,7 @@ struct ThreadsView: View {
                 }
             }
         } else {
-            ForEach(sections.nestedShown) { item in row(item.thread, showProject: true, probe: item.thread.id == firstId, depth: item.depth) }
+            ForEach(foldLeads(sections.nestedShown)) { item in row(item.thread, showProject: true, probe: item.thread.id == firstId, depth: item.depth, kids: item.kids) }
         }
         if app.threadsLoaded, backgroundCount > 0 {
             sessionsEntry(count: backgroundCount)
@@ -1959,10 +1979,11 @@ struct ThreadsView: View {
                 if !isCollapsed {
                     // The first twenty, then "Show all", as the desktop's
                     // sections do. A search lists every match.
-                    let nested = ThreadGrouping.nested(sec.threads)
+                    let nested = foldLeads(ThreadGrouping.nested(sec.threads))
                     let folded = ThreadGrouping.folded(nested.map(\.thread), revealed: searching || revealed.contains(key), openId: path.first, limit: ThreadGrouping.gtdLimit)
                     let depthById = Dictionary(nested.map { ($0.thread.id, $0.depth) }, uniquingKeysWith: { a, _ in a })
-                    ForEach(folded.shown) { t in row(t, showProject: true, inCard: true, depth: depthById[t.id] ?? 0) }
+                    let kidsById = Self.kidsById(nested)
+                    ForEach(folded.shown) { t in row(t, showProject: true, inCard: true, depth: depthById[t.id] ?? 0, kids: kidsById[t.id] ?? 0) }
                     if let hidden = folded.hidden, !searching {
                         moreRow(key, hidden: hidden, revealed: revealed.contains(key))
                     }
@@ -2596,16 +2617,16 @@ extension ThreadsView {
     /// list never sees them, and every chat row came out on the system's
     /// own cell colour, black in dark mode, with no swipe actions
     /// (postmortem/375).
-    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false, depth: Int = 0, waiting: ThreadWaitingKind? = nil) -> some View {
+    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false, depth: Int = 0, kids: Int = 0, waiting: ThreadWaitingKind? = nil) -> some View {
         let key = ThreadListCellKey(
             thread: t, showProject: showProject, probe: probe, topProbed: probe && topProbed, inCard: inCard, laterUntil: laterUntil,
-            unread: unread, depth: depth, waiting: waiting, picked: path.first == t.id,
+            unread: unread, depth: depth, kids: kids, kidsFolded: kids > 0 && leadFolded(t.id), waiting: waiting, picked: path.first == t.id,
             picking: picking.map { $0.contains(t.id) }, layout: layout, later: later[t.id] != nil,
             split: split, showsGroups: showsGroups)
         let baseInsets = inCard ? Self.cardChatInsets : pageChatInsets
         let insets = EdgeInsets(top: baseInsets.top, leading: baseInsets.leading + CGFloat(min(depth, 3)) * 16, bottom: baseInsets.bottom, trailing: baseInsets.trailing)
         return ThreadListCell(key: key) {
-            rowContent(t, showProject: showProject, probe: probe, laterUntil: laterUntil, unread: unread, waiting: waiting)
+            rowContent(t, showProject: showProject, probe: probe, laterUntil: laterUntil, unread: unread, waiting: waiting, kids: kids)
         }
         .equatable()
         .listRowInsets(insets)
@@ -2647,11 +2668,18 @@ extension ThreadsView {
     }
 
     @ViewBuilder
-    private func rowContent(_ t: ChatThread, showProject: Bool, probe: Bool, laterUntil: Date?, unread: Bool, waiting: ThreadWaitingKind?) -> some View {
+    private func rowContent(_ t: ChatThread, showProject: Bool, probe: Bool, laterUntil: Date?, unread: Bool, waiting: ThreadWaitingKind?, kids: Int = 0) -> some View {
         let rowWaiting = waiting ?? app.waitingKind(for: t.id)
         pickOrLink(t.id) {
-            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id), working: app.isThreadWorking(t), waiting: rowWaiting)
-                .pullProbe(probe && !topProbed, scroll: searchCollapse) { pulled(to: $0) }
+            HStack(spacing: 8) {
+                ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id), working: app.isThreadWorking(t), waiting: rowWaiting)
+                if kids > 0 && picking == nil {
+                    LeadFoldToggle(kids: kids, folded: leadFolded(t.id)) {
+                        withAnimation(Motion.snappy) { leadFlips[t.id] = !leadFolded(t.id) }
+                    }
+                }
+            }
+            .pullProbe(probe && !topProbed, scroll: searchCollapse) { pulled(to: $0) }
         }
         .contextMenu {
             Button { rename.begin(t.id, title: t.title) } label: { Label("Rename", systemImage: "pencil") }
@@ -2947,6 +2975,38 @@ extension ThreadsView {
 
 }
 
+/// On a Lead's row: how many chats it holds, and a chevron that folds them
+/// under it or lets them out (the desktop sidebar's fold, lead_nest.go).
+/// Down while folded, up while open.
+private struct LeadFoldToggle: View {
+    let kids: Int
+    let folded: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            HStack(spacing: 4) {
+                Text(kids, format: .number)
+                    .font(.footnote.monospacedDigit())
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .rotationEffect(.degrees(folded ? 0 : 180))
+            }
+            .foregroundStyle(Theme.Text.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(folded ? Text("Show its threads") : Text("Hide its threads"))
+        .accessibilityIdentifier("threads.leadFold")
+    }
+}
+
 /// What a chat's row shows that is not read from the model (`ThreadsView.row`).
 private struct ThreadListCellKey: Equatable, Sendable {
     let thread: ChatThread
@@ -2957,6 +3017,9 @@ private struct ThreadListCellKey: Equatable, Sendable {
     let laterUntil: Date?
     let unread: Bool
     let depth: Int
+    /// How many chats nest under it (a Lead), and whether they are folded.
+    let kids: Int
+    let kidsFolded: Bool
     let waiting: ThreadWaitingKind?
     /// The open page is this chat.
     let picked: Bool

@@ -381,6 +381,10 @@ private fun SettingsRoot(
                 IosSection(
                     footer = "By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop.",
                 ) {
+                    IosRow(contentPadding = SettingsGrid.controlRowPadding) {
+                        T("Fold a Lead's Chats Under It", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+                        IosToggle(app.foldLeadThreads, { Haptics.selection(); app.setFoldLeadThreads(it) })
+                    }
                     IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
                         T("Show Lead child chats in Unread", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
                         IosToggle(app.showLeadChildrenInUnread, { Haptics.selection(); app.setShowLeadChildrenInUnread(it) })

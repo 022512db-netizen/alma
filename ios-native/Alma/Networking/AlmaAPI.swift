@@ -30,6 +30,9 @@ struct AppSettings: Sendable, Equatable {
     var projectThreadSort: ProjectThreadSort
     /// Include completed Lead child sessions in Unread lists and badges (default false).
     var showLeadChildrenInUnread: Bool
+    /// A Lead's chats start folded under it in the list (settings.ui.foldLeadThreads,
+    /// the desktop's switch).
+    var foldLeadThreads: Bool
     /// Settings → Notifications "Mute Lead child threads" (settings.ui.muteLeadChildNotifications,
     /// on unless set false): a Lead child's notifications are muted on the phone and the computer.
     var muteLeadChildNotifications: Bool
@@ -65,6 +68,7 @@ struct AppSettings: Sendable, Equatable {
         projectThreadOrder = threadOrder
         projectThreadSort = ProjectThreadSort(raw: json?["ui"]?["projectThreadSort"]?.string)
         showLeadChildrenInUnread = json?["ui"]?["showLeadChildrenInUnread"]?.bool ?? false
+        foldLeadThreads = json?["ui"]?["foldLeadThreads"]?.bool ?? false
         muteLeadChildNotifications = json?["ui"]?["muteLeadChildNotifications"]?.bool ?? true
         notifyLeadChildNeedsYou = json?["ui"]?["notifyLeadChildNeedsYou"]?.bool ?? true
         favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []

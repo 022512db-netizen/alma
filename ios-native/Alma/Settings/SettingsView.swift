@@ -308,6 +308,12 @@ struct SettingsView: View {
                         }
                     }
                     Section {
+                        Toggle("Fold a Lead's Chats Under It", isOn: Binding(
+                            get: { app.foldLeadThreads },
+                            set: { Haptics.selection(); app.setFoldLeadThreads($0) }
+                        ))
+                        .toggleStyle(.almaSwitch)
+                        .accessibilityIdentifier("settings.foldLeadThreads")
                         Toggle("Show Lead child chats in Unread", isOn: Binding(
                             get: { app.showLeadChildrenInUnread },
                             set: { Haptics.selection(); app.setShowLeadChildrenInUnread($0) }

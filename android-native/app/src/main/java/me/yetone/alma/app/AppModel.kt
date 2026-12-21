@@ -1571,6 +1571,15 @@ class AppModel {
         saveUISwitch("muteLeadChildNotifications", on)
     }
 
+    /** Whether a Lead's chats start folded under it in the chat list,
+     *  the desktop sidebar's switch (ui.foldLeadThreads). */
+    val foldLeadThreads: Boolean get() = settings.foldLeadThreads
+
+    fun setFoldLeadThreads(on: Boolean) {
+        settings = settings.copy(foldLeadThreads = on)
+        saveUISwitch("foldLeadThreads", on)
+    }
+
     fun setNotifyLeadChildNeedsYou(on: Boolean) {
         settings = settings.copy(notifyLeadChildNeedsYou = on)
         saveUISwitch("notifyLeadChildNeedsYou", on)

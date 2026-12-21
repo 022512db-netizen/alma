@@ -1798,3 +1798,6 @@
 "Add by chat ID…" = "按会话 ID 添加…";
 "Chat ID" = "会话 ID";
 "Bind" = "绑定";
+"Fold a Lead's Chats Under It" = "子会话默认收在主会话下";
+"Show its threads" = "展开子会话";
+"Hide its threads" = "收起子会话";

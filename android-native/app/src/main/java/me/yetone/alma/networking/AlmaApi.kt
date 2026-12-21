@@ -51,6 +51,8 @@ data class AppSettings(
     val projectThreadSort: ProjectThreadSort = ProjectThreadSort.Recent,
     /** Include completed Lead child sessions in Unread lists and badges (default false). */
     val showLeadChildrenInUnread: Boolean = false,
+    /** A Lead's chats start folded under it in the list (ui.foldLeadThreads, the desktop's switch). */
+    val foldLeadThreads: Boolean = false,
     /** Settings → Notifications "Mute Lead child threads" (ui.muteLeadChildNotifications, on unless set false). */
     val muteLeadChildNotifications: Boolean = true,
     /** "Still notify when a child needs me" (ui.notifyLeadChildNeedsYou, on unless set false). */
@@ -81,6 +83,7 @@ data class AppSettings(
                 .filterValues { it.isNotEmpty() },
             projectThreadSort = ProjectThreadSort.from(json?.get("ui")?.get("projectThreadSort")?.string),
             showLeadChildrenInUnread = json?.get("ui")?.get("showLeadChildrenInUnread")?.bool ?: false,
+            foldLeadThreads = json?.get("ui")?.get("foldLeadThreads")?.bool ?: false,
             muteLeadChildNotifications = json?.get("ui")?.get("muteLeadChildNotifications")?.bool ?: true,
             notifyLeadChildNeedsYou = json?.get("ui")?.get("notifyLeadChildNeedsYou")?.bool ?: true,
             companion = json?.get("chat")?.get("companionEnabled")?.bool ?: true,
