@@ -105,6 +105,7 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 	if opts.Attach {
 		fa6ReapOrphan(ctx, base, port)                                       // fa6_supervise.go: ours, left by a crash
 		if attach, isDaemon := fa6ClaimInfo(ctx, base, port, opts); attach { // fa6_claim.go: daemon, ours left by an update, or someone else's
+			fa6DropPathJob() // fa6_path.go: no server to start, no PATH to fix
 			return &Server{BaseURL: base, Port: port, Daemon: isDaemon, settled: true}, nil
 		}
 	}
@@ -119,6 +120,10 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 	l, err := resolveLaunch()
 	if err != nil {
 		return nil, err
+	}
+	if opts.EnvLater != nil {
+		opts.Env = append(opts.Env[:len(opts.Env):len(opts.Env)], opts.EnvLater()...)
+		opts.EnvLater = nil
 	}
 	s := &Server{BaseURL: base, Port: port, Owned: true}
 	exited, err := s.fa6Spawn(l, opts)

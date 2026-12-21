@@ -20,6 +20,11 @@ type Options struct {
 	DataDir string
 	// Env is added to the server's environment, after everything else.
 	Env []string
+	// EnvLater, when set, is called once a server is to be started, and
+	// what it returns is added after Env: a slow lookup (the keychain)
+	// runs while StartWith looks for a running server and the login
+	// shell's PATH, not before.
+	EnvLater func() []string
 	// Output takes the server's stdout and stderr (default: os.Stderr).
 	Output io.Writer
 	// OnSpawn is told of the server as soon as it is started, before it

@@ -68,3 +68,52 @@ func TestFa6ShellPathTimeout(t *testing.T) {
 		t.Fatalf("longer wait: PATH %q, timed out %v", got, fa6TimedOut.Load())
 	}
 }
+
+// PrewarmPath's lookup is the login shell's PATH, taken by whoever starts
+// the server; a launch that attaches drops it and its shell is stopped.
+func TestFa6PrewarmPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix shells")
+	}
+	if _, err := os.Stat("/bin/bash"); err != nil {
+		t.Skip("no bash")
+	}
+	home := t.TempDir()
+	if err := os.WriteFile(home+"/.bash_profile", []byte("export PATH=/fa6/warm/bin:$PATH\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("SHELL", "/bin/bash")
+	t.Setenv("ALMA_FA6_NO_FIXPATH", "")
+	PrewarmPath()
+	PrewarmPath() // one lookup, however often asked
+	j := fa6TakePathJob()
+	if j == nil || fa6TakePathJob() != nil {
+		t.Fatal("PrewarmPath left no single job")
+	}
+	<-j.done
+	if !strings.HasPrefix(j.path, "/fa6/warm/bin:") {
+		t.Fatalf("prewarmed PATH %q", j.path)
+	}
+
+	if err := os.WriteFile(home+"/.bash_profile", []byte("sleep 30\nexport PATH=/fa6/late/bin:$PATH\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	PrewarmPath()
+	fa6JobMu.Lock()
+	j = fa6Job
+	fa6JobMu.Unlock()
+	start := time.Now()
+	fa6DropPathJob()
+	select {
+	case <-j.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a dropped lookup kept its shell running")
+	}
+	if j.path != "" || time.Since(start) > 3*time.Second {
+		t.Fatalf("dropped lookup: PATH %q after %v", j.path, time.Since(start))
+	}
+	if fa6TakePathJob() != nil {
+		t.Fatal("a dropped lookup is still there to take")
+	}
+}

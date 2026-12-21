@@ -38,14 +38,12 @@ func fa6FixPath() {
 		return
 	}
 	fa6PathOnce.Do(func() {
-		start := time.Now()
-		shellPath := fa6ShellPath(10 * time.Second)
-		if shellPath == "" && fa6TimedOut.Load() {
-			// A profile can be slow only while the machine boots, the
-			// first shell warming the caches the second one reads: one
-			// longer wait still yields its PATH (T3Code #35033).
-			shellPath = fa6ShellPath(20 * time.Second)
+		j := fa6TakePathJob()
+		if j == nil {
+			j = fa6StartPathJob()
 		}
+		<-j.done
+		shellPath := j.path
 		before := os.Getenv("PATH")
 		merged := fa6MergePath(shellPath, before)
 		if runtime.GOOS == "darwin" && shellPath == "" {
@@ -54,14 +52,88 @@ func fa6FixPath() {
 		}
 		if merged != before {
 			os.Setenv("PATH", merged)
-			log.Printf("PATH from the login shell in %v: %s", time.Since(start).Round(time.Millisecond), merged)
+			log.Printf("PATH from the login shell in %v: %s", j.took.Round(time.Millisecond), merged)
 		}
 	})
+}
+
+// The login shell is the slowest step before the server can start (HQ's
+// native.log: 552ms to 1.43s), and it waited for the window to be built
+// and the keychain to answer. PrewarmPath starts it as the launch begins,
+// alongside them; fa6FixPath then takes its answer, and only then is PATH
+// changed, as before. A launch that attaches to a running server drops the
+// lookup (fa6DropPathJob) and its shell is stopped.
+type fa6PathJob struct {
+	done   chan struct{} // closed once path and took are set
+	path   string
+	took   time.Duration
+	cancel context.CancelFunc
+}
+
+var (
+	fa6JobMu sync.Mutex
+	fa6Job   *fa6PathJob // started by PrewarmPath, not yet taken
+)
+
+// PrewarmPath starts looking up the login shell's PATH for the server the
+// launch is about to start (darwin and linux; ALMA_FA6_NO_FIXPATH=1 skips
+// it).
+func PrewarmPath() {
+	if runtime.GOOS == "windows" || os.Getenv("ALMA_FA6_NO_FIXPATH") == "1" {
+		return
+	}
+	fa6JobMu.Lock()
+	defer fa6JobMu.Unlock()
+	if fa6Job == nil {
+		fa6Job = fa6StartPathJob()
+	}
+}
+
+func fa6StartPathJob() *fa6PathJob {
+	ctx, cancel := context.WithCancel(context.Background())
+	j := &fa6PathJob{done: make(chan struct{}), cancel: cancel}
+	go func() {
+		defer cancel()
+		start := time.Now()
+		p, timedOut := fa6ShellPathCtx(ctx, 10*time.Second)
+		if p == "" && timedOut {
+			// A profile can be slow only while the machine boots, the
+			// first shell warming the caches the second one reads: one
+			// longer wait still yields its PATH (T3Code #35033).
+			p, _ = fa6ShellPathCtx(ctx, 20*time.Second)
+		}
+		j.path, j.took = p, time.Since(start)
+		close(j.done)
+	}()
+	return j
+}
+
+func fa6TakePathJob() *fa6PathJob {
+	fa6JobMu.Lock()
+	defer fa6JobMu.Unlock()
+	j := fa6Job
+	fa6Job = nil
+	return j
+}
+
+// fa6DropPathJob stops a prewarmed lookup nobody will take.
+func fa6DropPathJob() {
+	if j := fa6TakePathJob(); j != nil {
+		j.cancel()
+	}
 }
 
 // fa6ShellPath is PATH in the environment of an interactive login shell,
 // or "".
 func fa6ShellPath(timeout time.Duration) string {
+	p, timedOut := fa6ShellPathCtx(context.Background(), timeout)
+	fa6TimedOut.Store(timedOut)
+	return p
+}
+
+// fa6ShellPathCtx is fa6ShellPath under parent, saying whether it ran out
+// of time.
+func fa6ShellPathCtx(parent context.Context, timeout time.Duration) (path string, timedOut bool) {
 	sh := os.Getenv("SHELL")
 	if sh == "" {
 		sh = "/bin/sh"
@@ -69,7 +141,7 @@ func fa6ShellPath(timeout time.Duration) string {
 			sh = "/bin/zsh"
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, sh, "-ilc", "printf '%s' '"+fa6EnvMark+"'; env; printf '%s' '"+fa6EnvMark+"'; exit")
 	// As shell-env: oh-my-zsh must not ask to update.
@@ -77,12 +149,14 @@ func fa6ShellPath(timeout time.Duration) string {
 	cmd.WaitDelay = time.Second // a shell that leaves a child holding stdout
 	fa6NoTerminal(cmd)
 	out, err := cmd.Output()
-	fa6TimedOut.Store(ctx.Err() == context.DeadlineExceeded)
+	timedOut = ctx.Err() == context.DeadlineExceeded && parent.Err() == nil
 	if err != nil && len(out) == 0 {
-		log.Printf("login shell %s: %v", sh, err)
-		return ""
+		if parent.Err() == nil {
+			log.Printf("login shell %s: %v", sh, err)
+		}
+		return "", timedOut
 	}
-	return fa6ParseShellPath(string(out))
+	return fa6ParseShellPath(string(out)), timedOut
 }
 
 // fa6ParseShellPath finds PATH between the marks of fa6ShellPath's output.

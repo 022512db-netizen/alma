@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -82,7 +83,9 @@ func main() {
 			Vibrancy:             app.VbMainVibrancy(),       // Mica on Windows 11 (vb_window.go)
 			Content:              ui.View(a.View),
 		}
-		a.Gd1ClientOnly(launchSettings())  // gd1_launch.go: no backend, no ports, no local database writes
+		if !a.Gd1ClientOnly(launchSettings()) { // gd1_launch.go: no backend, no ports, no local database writes
+			sidecar.PrewarmPath() // fa6_path.go: the login shell's PATH, looked up while the window is built
+		}
 		a.Gd1LaunchTheme(launchSettings()) // gd1_launch_theme.go: open in Alma's theme, not the system's
 		opts.BackgroundColor = a.WindowBackground()
 		opensLocal := a.Gd1OpensLocal()
@@ -114,10 +117,12 @@ func main() {
 		go sidecar.Fa6InstallCLI()
 		a.BackendDeadline() // bk_wait.go: no endless spinner
 		go func() {
+			env := sync.OnceValue(app.SafeStorageEnv) // ss_server_key.go: the secrets table's keychain key
+			go env()                                  // asked now, waited for only when the server starts
 			s, err := sidecar.StartWith(context.Background(), sidecar.Options{
 				Attach:          true,
 				Output:          app.Fa6LogOutput(),
-				Env:             app.SafeStorageEnv(), // ss_server_key.go: the secrets table's keychain key
+				EnvLater:        env,
 				AppVersion:      mygo.App.Version(),
 				KeychainService: sidecar.DetectKeychainService(),
 				OnSpawn:         func(s *sidecar.Server) { server.Store(s) },
