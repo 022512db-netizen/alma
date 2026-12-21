@@ -2053,7 +2053,7 @@
             "password": "密码（可选）",
             "proxyBypass": "跳过代理（可选）",
             "proxyBypassPlaceholder": "例如 *.corp.example, 100.64.0.0/10",
-            "proxyBypassHint": "用逗号分隔不走代理的域名、IP 或 CIDR。常见内网段（10/8、172.16/12、192.168/16、.local/.internal）先直连，连不上再走代理；本机与系统 NO_PROXY 始终直连。",
+            "proxyBypassHint": "用逗号分隔不走代理的域名、IP 或 CIDR。常见内网段（10/8、172.16/12、192.168/16、.local/.internal）代理开在本机时先走代理，否则先直连，连不上再换另一条；本机与系统 NO_PROXY 始终直连。",
             "networkParameters": "网络参数",
             "requestTimeout": "请求超时",
             "seconds": "秒",

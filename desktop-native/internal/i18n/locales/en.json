@@ -2054,7 +2054,7 @@
             "password": "Password (Optional)",
             "proxyBypass": "Bypass Proxy (Optional)",
             "proxyBypassPlaceholder": "e.g. *.corp.example, 100.64.0.0/10",
-            "proxyBypassHint": "Comma-separated domains, IPs, or CIDRs that connect directly. Private LAN addresses (10/8, 172.16/12, 192.168/16, .local/.internal) try a direct connection first and use the proxy if that fails; loopback and NO_PROXY always connect directly.",
+            "proxyBypassHint": "Comma-separated domains, IPs, or CIDRs that connect directly. Private LAN addresses (10/8, 172.16/12, 192.168/16, .local/.internal) go through a proxy on this computer first (else direct first) and switch if that fails; loopback and NO_PROXY always connect directly.",
             "networkParameters": "Network Parameters",
             "requestTimeout": "Request Timeout",
             "seconds": "seconds",

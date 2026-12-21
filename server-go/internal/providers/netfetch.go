@@ -355,7 +355,7 @@ func newTransport(key transportKey) *http.Transport {
 		t.DialContext = dialer.DialContext
 	}
 	if key.lan.Enabled {
-		t.DialContext = lanFallbackDial(t.DialContext, proxyDial(dialer, key.lan, pool), proxyHostPort(key.lan))
+		t.DialContext = lanFallbackDial(t.DialContext, proxyDial(dialer, key.lan, pool), proxyHostPort(key.lan), lanProxyFirst(key.lan))
 	}
 	return t
 }
@@ -372,55 +372,75 @@ func proxyDial(dialer *net.Dialer, p proxySettings, pool *x509.CertPool) func(ct
 	}
 }
 
-// lanDirectTimeout bounds the direct try of a LAN host that has a proxy
-// to fall back on: a server on the LAN answers in milliseconds.
+// lanDirectTimeout bounds the first try of a LAN host that has a second
+// route to fall back on: a server on the LAN answers in milliseconds.
 var lanDirectTimeout = 3 * time.Second
 
-// lanViaProxy remembers, for a while, the LAN addresses only the proxy
-// reached, so their next connections skip the direct try.
-var lanViaProxy struct {
+// lanSecond remembers, for a while, the LAN addresses only the second
+// route reached, so their next connections skip the first try.
+var lanSecond struct {
 	sync.Mutex
 	m map[string]time.Time
 }
 
 const lanViaProxyTTL = 10 * time.Minute
 
+// lanProxyFirst is whether a LAN host goes through the proxy before
+// direct: a proxy on this computer (Clash, Surge) routes LAN addresses
+// itself, so going through it is what the user set up; a proxy elsewhere
+// may not reach the LAN, so direct goes first (Discord: TheSiren).
+func lanProxyFirst(p proxySettings) bool {
+	h := strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(p.Host), "["), "]")
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
 // lanFallbackDial is the dial of a LAN host Alma bypasses its proxy for:
-// direct first, and through the proxy when that does not connect — a
-// company network reaches its own 10.x or .internal servers only through
-// the local proxy (Discord: TheSiren). Both failing reports the direct
-// error, as before.
-func lanFallbackDial(direct, viaProxy func(ctx context.Context, network, addr string) (net.Conn, error), proxy string) func(ctx context.Context, network, addr string) (net.Conn, error) {
+// one route first and the other when that does not connect — a company
+// network reaches its own 10.x or .internal servers only through the
+// local proxy (Discord: TheSiren), a LAN model server may sit outside a
+// remote proxy's reach. Both failing reports the direct error, as before.
+func lanFallbackDial(direct, viaProxy func(ctx context.Context, network, addr string) (net.Conn, error), proxy string, proxyFirst bool) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	first, second := direct, viaProxy
+	if proxyFirst {
+		first, second = viaProxy, direct
+	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		k := proxy + " " + addr
-		lanViaProxy.Lock()
-		at, ok := lanViaProxy.m[k]
-		lanViaProxy.Unlock()
+		lanSecond.Lock()
+		at, ok := lanSecond.m[k]
+		lanSecond.Unlock()
 		if ok && time.Since(at) < lanViaProxyTTL {
-			if c, err := viaProxy(ctx, network, addr); err == nil {
+			if c, err := second(ctx, network, addr); err == nil {
 				return c, nil
 			}
-			lanViaProxy.Lock()
-			delete(lanViaProxy.m, k)
-			lanViaProxy.Unlock()
+			lanSecond.Lock()
+			delete(lanSecond.m, k)
+			lanSecond.Unlock()
 		}
-		dctx, cancel := context.WithTimeout(ctx, lanDirectTimeout)
-		c, err := direct(dctx, network, addr)
+		fctx, cancel := context.WithTimeout(ctx, lanDirectTimeout)
+		c, err := first(fctx, network, addr)
 		cancel()
 		if err == nil || ctx.Err() != nil {
 			return c, err
 		}
-		pc, perr := viaProxy(ctx, network, addr)
-		if perr != nil {
+		sc, serr := second(ctx, network, addr)
+		if serr != nil {
+			if proxyFirst {
+				return nil, serr
+			}
 			return nil, err
 		}
-		lanViaProxy.Lock()
-		if lanViaProxy.m == nil {
-			lanViaProxy.m = map[string]time.Time{}
+		lanSecond.Lock()
+		if lanSecond.m == nil {
+			lanSecond.m = map[string]time.Time{}
 		}
-		lanViaProxy.m[k] = time.Now()
-		lanViaProxy.Unlock()
-		return pc, nil
+		lanSecond.m[k] = time.Now()
+		lanSecond.Unlock()
+		return sc, nil
 	}
 }
 
