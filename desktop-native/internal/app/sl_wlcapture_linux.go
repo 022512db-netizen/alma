@@ -8,9 +8,10 @@ package app
 // persistent Wayland socket + reusable memfd wl_shm buffer feeding
 // herdr.Z4RGBAFrame directly into the WebRTC H.264 encoder at 30-60 FPS.
 //
-// On compositors without zwlr_screencopy_manager_v1 (GNOME, KDE, X11) or when
+// On compositors without zwlr_screencopy_manager_v1 (GNOME, KDE) or when
 // ALMA_NO_LINUX_NATIVE_CAPTURE=1, slwlListSources returns nil, nil and
-// electron/screen-live.ts seamlessly keeps the existing screenshot pump.
+// electron/screen-live.ts seamlessly keeps the existing screenshot pump. An
+// X11 session has its own capture (sl_x11capture_linux.go).
 
 import (
 	"errors"
@@ -34,7 +35,7 @@ const (
 )
 
 func init() {
-	herdr.SlSetCapture(slwlStartCapture, slwlListSources, slwlMainDisplay)
+	herdr.SlSetCapture(slLinuxStartCapture, slLinuxListSources, slLinuxMainDisplay)
 }
 
 func slwlDisabled() bool {

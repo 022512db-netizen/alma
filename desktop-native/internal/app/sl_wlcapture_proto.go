@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"unsafe"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
 // Minimal Wayland wire protocol constants for wl_display, wl_registry, wl_shm,
@@ -219,8 +221,18 @@ func slwlBlitToRGBA(dst []byte, dstW, dstH int, src []byte, srcW, srcH, srcStrid
 	if !wlShmFormatSupported(format) {
 		return false
 	}
+	// In bands of rows on several cores: a 4K or 5K screen scaled on one
+	// core took most of each frame's time (Discord: bits).
+	herdr.Z4Bands(dstW, dstH, func(r0, r1 int) {
+		slwlBlitRows(dst, dstW, dstH, src, srcW, srcH, srcStride, format, yInvert, r0, r1)
+	})
+	return true
+}
+
+// slwlBlitRows is slwlBlitToRGBA for destination rows [r0,r1).
+func slwlBlitRows(dst []byte, dstW, dstH int, src []byte, srcW, srcH, srcStride int, format uint32, yInvert bool, r0, r1 int) {
 	if srcW == dstW && srcH == dstH {
-		for y := 0; y < dstH; y++ {
+		for y := r0; y < r1; y++ {
 			sy := y
 			if yInvert {
 				sy = srcH - 1 - y
@@ -243,13 +255,13 @@ func slwlBlitToRGBA(dst []byte, dstW, dstH int, src []byte, srcW, srcH, srcStrid
 				}
 			}
 		}
-		return true
+		return
 	}
 
 	// Fixed-point 16.16 bilinear scaling for crisp downscaling without allocations.
 	xScale := (uint64(srcW) << 16) / uint64(dstW)
 	yScale := (uint64(srcH) << 16) / uint64(dstH)
-	for dy := 0; dy < dstH; dy++ {
+	for dy := r0; dy < r1; dy++ {
 		syFP := uint64(dy)*yScale + (yScale >> 1)
 		if syFP > (1 << 15) {
 			syFP -= 1 << 15
@@ -308,7 +320,6 @@ func slwlBlitToRGBA(dst []byte, dstW, dstH int, src []byte, srcW, srcH, srcStrid
 			dRow[di+3] = 255
 		}
 	}
-	return true
 }
 
 // slwlSameBytes compares two equal-length buffers a 64-bit word at a time.

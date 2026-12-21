@@ -102,3 +102,31 @@ func TestSlwlBlitToRGBADownscale(t *testing.T) {
 		}
 	}
 }
+
+// TestSlwlBlitBandsMatchOneCore: the picture scaled in bands on several
+// cores is byte for byte the one scaled in one pass.
+func TestSlwlBlitBandsMatchOneCore(t *testing.T) {
+	const sw, sh, dw, dh = 1280, 720, 852, 480
+	src := make([]byte, sw*sh*4)
+	for i := range src {
+		src[i] = byte(i*7 + i/4093)
+	}
+	for _, f := range []uint32{wlShmFormatXRGB8888, wlShmFormatXBGR8888} {
+		for _, inv := range []bool{false, true} {
+			for _, size := range [][2]int{{dw, dh}, {sw, sh}} {
+				w, h := size[0], size[1]
+				banded := make([]byte, w*h*4)
+				if !slwlBlitToRGBA(banded, w, h, src, sw, sh, sw*4, f, inv) {
+					t.Fatalf("blit %dx%d failed", w, h)
+				}
+				one := make([]byte, w*h*4)
+				slwlBlitRows(one, w, h, src, sw, sh, sw*4, f, inv, 0, h)
+				for i := range one {
+					if one[i] != banded[i] {
+						t.Fatalf("format %x invert %v %dx%d: byte %d differs", f, inv, w, h, i)
+					}
+				}
+			}
+		}
+	}
+}
