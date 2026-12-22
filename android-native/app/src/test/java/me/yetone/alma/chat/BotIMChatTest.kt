@@ -5,6 +5,7 @@ import java.time.ZoneId
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.L10n
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -206,5 +207,50 @@ class BotIMChatTest {
         }
         assertEquals("Luna 正在思考", table.lookup("Luna is thinking"))
         assertEquals("Luna 正在思考…", table.lookup("Luna is thinking…"))
+    }
+
+    /**
+     * A bot's stock report as it reached a DM (X: @MindfulReturn): bold, a
+     * pipe table, lists and a stray closing tag the model wrote at the end.
+     * The bubble drew it as plain text, so every `**`, `|---|` and `</p>`
+     * showed; it now goes through the chat's Markdown renderer, which drops
+     * the tag.
+     */
+    private val stockReply = """
+        哥，**10:29 实时**数据（盘中，非收盘）：
+
+        | 股票 | 数量 | 成本价 | 现价 | 今日涨跌 | 市值 | 浮动盈亏 | 今日市值变动 |
+        |---|---|---|---|---|---|---|---|
+        | 300395 菲利华 | 2,200 | 66.32 | 65.48 | -0.67% | 144,056 | **-1,848（-1.27%）** | -968 |
+        | 603986 兆易创新 | 700 | 229.35 | 222.74 | -1.32% | 155,918 | **-4,627（-2.88%）** | -2,058 |
+
+        **汇总**
+        - 持仓市值 **461,102**，成本 **472,604**，浮动亏损 **-11,502（-2.43%）**
+        - 现金 **388,945.61**，净值 **850,047.61**
+
+        **看盘一句**：三只芯片/材料票全在阴跌。
+
+        </p>
+    """.trimIndent()
+
+    @Test fun aBotsMarkdownReplyReadsAsMarkdown() {
+        assertTrue(BotIMChat.readsAsMarkdown(stockReply))
+        assertTrue(BotIMChat.readsAsMarkdown("| a | b |\n|---|---|\n| 1 | 2 |"))
+        assertTrue(BotIMChat.readsAsMarkdown("看看：\n- 一\n- 二"))
+        assertTrue(BotIMChat.readsAsMarkdown("1. 先买\n2. 再卖"))
+        // A reply whose only markup is the stray tag still goes through the
+        // renderer, so the tag never shows.
+        assertTrue(BotIMChat.readsAsMarkdown("好的，明天见\n\n</p>"))
+        // Plain chat keeps the light bubble text (and its @mention chips).
+        assertFalse(BotIMChat.readsAsMarkdown("@Alma 这张图是不是太宽"))
+        assertFalse(BotIMChat.readsAsMarkdown("a<b 1 < 2 > 0, 3-4 天"))
+        assertFalse(BotIMChat.readsAsMarkdown("好的 -1.27% 就这样"))
+
+        val m = message("a", MessageRole.Assistant, listOf(text(0, stockReply)), at(2, 29), bot("trader", "盯盘"))
+        val row = BotIMChat.rows(listOf(m), zone)[0]
+        assertNotNull(row)
+        assertFalse(row!!.self)
+        assertTrue(row.text.endsWith("</p>"))
+        assertTrue(BotIMChat.readsAsMarkdown(row.text))
     }
 }

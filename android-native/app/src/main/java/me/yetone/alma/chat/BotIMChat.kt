@@ -81,6 +81,21 @@ object BotIMChat {
     private val stampFormat = DateTimeFormatter.ofPattern("HH:mm")
 
     /**
+     * A bot's reply that carries Markdown (bold, a table, a list, a code
+     * span, an HTML tag such as a stray `</p>`) draws through the chat's
+     * Markdown renderer, as in Alma's normal chat; plain words keep the
+     * light bubble text with its @mention chips. Same cue as desktop's
+     * botIMMarkdownRe and iOS's BotIMLayout.readsAsMarkdown
+     * (X: @MindfulReturn).
+     */
+    fun readsAsMarkdown(text: String): Boolean = markdownCue.containsMatchIn(text)
+
+    private val markdownCue = Regex(
+        """^\s*\|.*\|\s*$|`|\]\(|\*\*|__|~~|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>|^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)""",
+        RegexOption.MULTILINE,
+    )
+
+    /**
      * One row per message (null where the message draws nothing: a reply
      * that is only tool calls, a step start, a machine notice), so the list
      * keeps its message-for-item indexing.
@@ -247,7 +262,17 @@ private fun IMBubble(row: BotIMRow, group: Boolean) {
                 }
             }
         }
-        if (row.text.isNotEmpty()) {
+        if (!row.self && BotIMChat.readsAsMarkdown(row.text)) {
+            // The chat's renderer sets its body at 17sp; the bubble's words
+            // are 14sp, so scale the type (not the layout) to match.
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * 14f / 17f),
+                androidx.compose.material3.LocalContentColor provides ink,
+            ) {
+                me.yetone.alma.markdown.MarkdownText(row.text)
+            }
+        } else if (row.text.isNotEmpty()) {
             val skills = row.message.metadata.slashSelectedSkills
             val text = imText(row.text, skills, ink, row.self)
             androidx.compose.material3.Text(
