@@ -287,7 +287,8 @@ func (a *App) botIMApprovals(c *ui.Context, p *theme.Palette, ts *threadState) {
 	if len(list) == 0 {
 		return
 	}
-	ui.Column(c.Key("bot-im-approvals")).Shrink(0).Gap(9.75).Padding(0, 19.5, 9.75, 19.5).Children(func() {
+	el, er := a.botIMExtra(ts.id)
+	ui.Column(c.Key("bot-im-approvals")).Shrink(0).Gap(9.75).Padding(0, botIMPadX+er, 9.75, botIMPadX+el).Children(func() {
 		for _, r := range list {
 			ui.Column(c.Key(r.RequestID)).MaxWidth(468).MinWidth(300).Children(func() { a.msgApprovalCard(c, p, r) })
 		}
@@ -311,7 +312,8 @@ func (a *App) botIMList(c *ui.Context, p *theme.Palette, ts *threadState, msgs [
 	}
 	// The list's width from the last frame caps an image at the bubble's 72%
 	// (chatList keeps its rows' width the same way).
-	avail := a.bots.imW[ts.id]
+	el, er := a.botIMExtra(ts.id)
+	avail := a.bots.imW[ts.id] - el - er
 	list := ui.List(c, ls, len(rows), func(i int) {
 		r := &rows[i]
 		a.botIMRowView(c, p, ts, r, avail)
@@ -320,7 +322,19 @@ func (a *App) botIMList(c *ui.Context, p *theme.Palette, ts *threadState, msgs [
 		a.botsEnsureMaps()
 		a.bots.imW[ts.id] = w
 	}
-	list.FillWidth().Grow(1).Padding(9.75, 19.5, 13, 19.5)
+	list.FillWidth().Grow(1).Padding(9.75, botIMPadX+er, 13, botIMPadX+el)
+}
+
+// botIMPadX is the stream's side padding.
+const botIMPadX = 19.5
+
+// botIMExtra is what the stream adds to each side so it keeps to Settings →
+// Chat Width's centred column, as the chat list and the composer under it
+// do: on a wide window a bot DM's (Alma's main conversation among them)
+// bubbles ran from the window's left edge while the composer stood in the
+// middle (Discord: tangcuyu, testForCat).
+func (a *App) botIMExtra(threadID string) (el, er float32) {
+	return ccwExtra(a.bots.imW[threadID], a.ccwMaxW(), botIMPadX, botIMPadX)
 }
 
 // botIMLoadEarlier pages back as the stream reaches its top, as the chat
