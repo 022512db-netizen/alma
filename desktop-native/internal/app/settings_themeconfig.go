@@ -425,6 +425,22 @@ func (a *App) tcSet(kv ...any) {
 	a.tcInvalidateMain()
 }
 
+// tcShowMode puts the app in the appearance a theme was just picked for,
+// when it is in the other one: a dark theme picked while the app is light
+// (System on a light Windows, say) was saved and never seen, so the pick
+// looked like it did nothing (Discord: ekozhan). A pick for the appearance
+// on screen leaves general.theme alone, so System and Soft Dark stay.
+func (a *App) tcShowMode(dark, onScreenDark bool) {
+	if dark == onScreenDark {
+		return
+	}
+	mode := "light"
+	if dark {
+		mode = "dark"
+	}
+	a.sw.set("general.theme", mode)
+}
+
 func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := pageState[tcPageState](s, "themeConfig")
@@ -572,6 +588,7 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 									card := tcPluginCard(c.Key(t.ID), p, t, picked == t.ID)
 									if card.Clicked() {
 										a.tcApplyPlugin(cfg, t.ID, key == "dark")
+										a.tcShowMode(key == "dark", p.Dark)
 									}
 									if card.Hovered() && (key == "dark") == p.Dark {
 										a.tcLoadPluginTheme(t.ID) // its colors, before the dwell is up
@@ -620,6 +637,9 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 						v = picked
 					}
 					a.tcSet(a.tcPickKV(cfg, slot, v)...)
+					if picked != "" {
+						a.tcShowMode(mode == "dark", p.Dark)
+					}
 				}
 			})
 		}
