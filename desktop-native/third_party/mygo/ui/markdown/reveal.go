@@ -10,9 +10,11 @@ import (
 )
 
 // Reveal is how Stream shows text as it comes: rather than in the bursts
-// a network delivers, at an even pace that catches up with what came
-// within CatchUp, a unit at a time, each fading in, as the chat apps show
-// replies.
+// a network delivers, at an even pace, a unit at a time, each fading in,
+// as the chat apps show replies. What came shows over the time the stream
+// takes between bursts, CatchUp at least and a second at most, so that a
+// slow model's words flow on until the next burst rather than all showing
+// in a quarter of a second and then nothing until it.
 type Reveal struct {
 	// Unit is what shows at a time: a word by default.
 	Unit RevealUnit
@@ -71,7 +73,14 @@ type revealState struct {
 	carry     float64
 	last      time.Time
 	marks     []revealMark
-	fade      time.Duration
+
+	// arrived is when the stream last brought more text, gap how long it
+	// takes between bursts (a moving average), and rate the bytes a second
+	// shown until the next burst.
+	arrived time.Time
+	gap     time.Duration
+	rate    float64
+	fade    time.Duration
 
 	// observed tells that Observe heard the last frame.
 	observed bool
@@ -86,18 +95,41 @@ type revealMark struct {
 // step returns how much of src shows this frame, and whether more is to
 // come in.
 func (rs *revealState) step(c *ui.Context, src string, streaming bool, r *Reveal) (int, bool) {
+	return rs.stepAt(c.Now(), src, streaming, r)
+}
+
+// revealMaxGap is the longest a burst's text takes to show; a stream
+// quiet for longer (a tool running, the model thinking) is paused, and
+// the gap is not its pace.
+const revealMaxGap = time.Second
+
+func (rs *revealState) stepAt(now time.Time, src string, streaming bool, r *Reveal) (int, bool) {
 	if r == nil {
 		r = &DefaultReveal
 	}
-	now := c.Now()
 	// Text a stream left to reveal still comes in once it is done; other
 	// text a finished view is given shows at once, as does an edit.
 	edited := rs.shown > len(src) || !strings.HasPrefix(src, rs.src[:rs.shown])
 	pending := rs.revealing && rs.shown < len(rs.src) && !edited
+	burst := streaming && !edited && len(src) > len(rs.src)
 	rs.src = src
 	if !streaming && !pending || r.Unit == AtOnce || edited {
 		rs.shown, rs.last, rs.revealing = len(src), now, streaming
+		rs.arrived, rs.gap, rs.rate = time.Time{}, 0, 0
 		return rs.shown, false
+	}
+	if burst {
+		if !rs.arrived.IsZero() {
+			if g := now.Sub(rs.arrived); g <= revealMaxGap {
+				if rs.gap == 0 {
+					rs.gap = g
+				} else {
+					rs.gap = (rs.gap*2 + g) / 3
+				}
+			}
+		}
+		rs.arrived = now
+		rs.rate = 0 // set anew for what is waiting now
 	}
 	rs.revealing = true
 	target := len(src)
@@ -128,20 +160,45 @@ func (rs *revealState) step(c *ui.Context, src string, streaming bool, r *Reveal
 		catchUp = 250 * time.Millisecond
 	}
 	backlog := target - rs.shown
-	// As many bytes a second as show the backlog within catchUp, and at
-	// least a few hundred, so that a trickle does not crawl.
-	rate := max(float64(backlog)/catchUp.Seconds(), 240)
+	rate := rs.rate
+	if !streaming || rate == 0 {
+		// As many bytes a second as show the backlog by when the next
+		// burst is due: within catchUp for a fast stream, and at least a
+		// few hundred then, so that a trickle does not crawl; over the
+		// gap between bursts for a slow one, so that its words keep
+		// coming rather than all at once and then none. Done streaming,
+		// what is left shows within catchUp. The rate holds until the
+		// next burst: worked out again each frame from the backlog left,
+		// it would slow down as it went.
+		over := catchUp
+		if streaming && rs.gap > catchUp {
+			over = min(rs.gap, revealMaxGap)
+		}
+		rate = float64(backlog) / over.Seconds()
+		if over == catchUp {
+			rate = max(rate, 240)
+		}
+		if streaming {
+			rs.rate = rate
+		}
+	}
 	rs.carry += rate * dt.Seconds()
 	n := int(rs.carry)
 	if n == 0 {
 		return rs.shown, true
 	}
-	rs.carry -= float64(n)
 	next := min(rs.shown+n, target)
 	next = snap(src, next, target, r.Unit)
+	// What showed is charged, the rest of the word past the bytes due
+	// too: charged only n, a word a byte was due of came out whole each
+	// time, and the text ran several times the rate.
+	rs.carry -= float64(max(next-rs.shown, n))
 	if next > rs.shown {
 		rs.marks = append(rs.marks, revealMark{rs.shown, now})
 		rs.shown = next
+	}
+	if rs.shown >= target {
+		rs.carry = min(rs.carry, 0)
 	}
 	return rs.shown, rs.shown < len(src)
 }
