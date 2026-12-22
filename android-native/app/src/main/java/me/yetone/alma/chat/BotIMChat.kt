@@ -127,7 +127,7 @@ object BotIMChat {
             val files = files(m)
             // A voice note, or a reply read aloud, is a bubble even with no
             // words (Discord: October).
-            if (m.role == MessageRole.System || (text.isEmpty() && files.isEmpty() && m.metadata.voice == null)) {
+            if (m.role == MessageRole.System || hidden(m) || (text.isEmpty() && files.isEmpty() && m.metadata.voice == null)) {
                 out.add(null)
                 continue
             }
@@ -165,6 +165,15 @@ object BotIMChat {
         }
         return out
     }
+
+    /** What the chat list hides draws no bubble either, as on iOS
+     *  (BotIMLayout.draws) and desktop (botIMVisible): a compaction's summary
+     *  and indicator, a silent or repeated reply, and the Mac's reminder to
+     *  keep a promise (personalNudge), whose "[System: Your last message
+     *  told the user…" showed as the user's own bubble (Discord: junjie). */
+    fun hidden(m: ChatMessage): Boolean =
+        m.metadata.isCompactionSummary || m.metadata.isCompactionIndicator || m.isSilentReply || m.isHiddenRepeat ||
+            (m.role == MessageRole.User && m.metadata.raw["personalNudge"]?.bool == true)
 
     /** The words a bubble shows: text parts (and a completion's answer), with
      *  the model's tool-placeholder lines taken out. */

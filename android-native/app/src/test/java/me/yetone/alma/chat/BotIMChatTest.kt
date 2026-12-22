@@ -62,6 +62,25 @@ class BotIMChatTest {
         assertEquals("on it\n\ndone", BotIMChat.visibleText(m))
     }
 
+    // The Mac's reminder to keep a promise, a compaction's summary and
+    // indicator draw no bubble, as in the chat list: the nudge showed as the
+    // user's own "[System: Your last message told the user…" (Discord: junjie).
+    @Test fun machineRowsDrawNoBubble() {
+        fun flagged(id: String, role: MessageRole, t: String, key: String) =
+            ChatMessage(id, "t1", role, listOf(text(0, t)), MessageMetadata(JsonValue.of(key to true)), at(7, 0))
+        val rows = BotIMChat.rows(
+            listOf(
+                flagged("n", MessageRole.User, "[System: Your last message told the user you would do something. Do it now…]", "personalNudge"),
+                flagged("s", MessageRole.User, "Summary so far", "isCompactionSummary"),
+                flagged("i", MessageRole.Assistant, "---\n**Context Compacted**", "isCompactionIndicator"),
+                message("u", MessageRole.User, listOf(text(0, "hi")), at(7, 1)),
+            ),
+            zone,
+        )
+        assertEquals(listOf(null, null, null), rows.take(3))
+        assertNotNull(rows[3])
+    }
+
     @Test fun aMessageWithAPictureIsShownEvenWithNoWords() {
         val m = message("a", MessageRole.Assistant, listOf(image(0)), at(7, 0), bot("luna", "Luna"))
         assertEquals("", BotIMChat.visibleText(m))
