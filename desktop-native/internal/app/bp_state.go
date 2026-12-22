@@ -45,15 +45,20 @@ type bpTab struct {
 	remote   string // the computer its pages load through (rc_net.go), "" = this one
 	offs     []func()
 	loadSeq  int
-	loaded   string    // the URL last handed to LoadURL
-	failed   string    // the URL whose load failed, while its error page shows (bp_loaderr.go)
-	painted  bool      // a navigation of view committed: until then WebKit snapshots it solid white (bp_pip.go)
-	netErr   string    // a remote chat's tab couldn't reach its computer (rc_net.go)
-	seenAt   time.Time // a frame last showed view (bp_sleep.go)
-	audible  bool      // the page plays sound (bp_sleep.go keeps it)
-	slept    bool      // bp_sleep.go let its page go: the leaf, until it loads again
-	gone     time.Time // its page's process last died (bpPageGone)
-	dead     bool      // its view's process died twice in a row: kept, never reused
+	loaded   string // the URL last handed to LoadURL
+	failed   string // the URL whose load failed, while its error page shows (bp_loaderr.go)
+	// failErr is why the last load failed, nil while one runs and once a
+	// page is there: what goto answers (br_iab.go). committed is whether
+	// that load's page is there, wholly or in part.
+	failErr   *mygo.LoadError
+	committed bool
+	painted   bool      // a navigation of view committed: until then WebKit snapshots it solid white (bp_pip.go)
+	netErr    string    // a remote chat's tab couldn't reach its computer (rc_net.go)
+	seenAt    time.Time // a frame last showed view (bp_sleep.go)
+	audible   bool      // the page plays sound (bp_sleep.go keeps it)
+	slept     bool      // bp_sleep.go let its page go: the leaf, until it loads again
+	gone      time.Time // its page's process last died (bpPageGone)
+	dead      bool      // its view's process died twice in a row: kept, never reused
 }
 
 // bpWs is a WorkspaceBrowserState.
@@ -639,6 +644,7 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 			t.creating = false
 			if err != nil || v == nil {
 				t.loading = false
+				t.failErr = bpViewErr(u, err) // bp_loaderr.go
 				return
 			}
 			if w.find(t.id) == nil || t.envID != env {
@@ -671,10 +677,19 @@ func (a *App) bpLoad(t *bpTab, u string) {
 		u = f
 	}
 	t.loaded, t.loading, t.failed = u, true, ""
+	t.failErr, t.committed = nil, false
 	t.loadSeq++
 	seq := t.loadSeq
 	v := t.view
-	go func() { _ = v.Page().LoadURL(u) }()
+	go func() {
+		if err := v.Page().LoadURL(u); err != nil {
+			a.update(func() {
+				if t.view == v && t.loadSeq == seq {
+					t.loading, t.failErr = false, bpViewErr(u, err)
+				}
+			})
+		}
+	}()
 	time.AfterFunc(bpLoadWatchdog, func() {
 		a.update(func() {
 			if t.loadSeq == seq {
@@ -730,7 +745,7 @@ func (a *App) bpWire(w *bpWs, t *bpTab) {
 				}
 			})
 			if u != "" && u != "about:blank" {
-				a.update(func() { t.failed = "" })
+				a.update(func() { t.failed, t.committed = "", true })
 			}
 			refresh()
 		}),
@@ -739,7 +754,11 @@ func (a *App) bpWire(w *bpWs, t *bpTab) {
 			refresh()
 		}),
 		pg.OnDidFailLoad(func(e *mygo.LoadError) {
-			a.update(func() { t.loading = false; t.loadSeq++ })
+			a.update(func() {
+				t.loading = false
+				t.loadSeq++
+				t.failErr = bpLoadFailure(runtime.GOOS, e, t.committed) // bp_loaderr.go
+			})
 			v := t.view
 			go func() {
 				committed := v.Page().URL()
@@ -799,6 +818,7 @@ func (a *App) bpNavigate(w *bpWs, t *bpTab, u string) {
 		return
 	}
 	t.url, t.title = u, ""
+	t.failErr = nil
 	if t.view != nil {
 		a.bpLoad(t, u)
 	}

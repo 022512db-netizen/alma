@@ -55,6 +55,55 @@ func bpOwnErrorPage(goos string, e *mygo.LoadError, committed string) bool {
 	return true
 }
 
+// bpLoadFailure is e when it left no page, else nil: a load that broke off
+// after its page was there keeps it, and WebView2 also calls an HTTP error
+// (404) with a page of its own a failure, of an unknown kind (0). There
+// Edge's error page commits like any other, so only the kind tells.
+func bpLoadFailure(goos string, e *mygo.LoadError, committed bool) *mygo.LoadError {
+	if e == nil || (goos == "windows" && e.Code == 0) || (goos != "windows" && committed) {
+		return nil
+	}
+	return e
+}
+
+// bpViewErr is a load that never started: the web view could not be made,
+// or refused the address.
+func bpViewErr(u string, err error) *mygo.LoadError {
+	e := &mygo.LoadError{URL: u}
+	if err != nil {
+		e.Description = err.Error()
+	}
+	return e
+}
+
+// bpWebView2Errs says WebView2's COREWEBVIEW2_WEB_ERROR_STATUS in words;
+// it gives no description of its own.
+var bpWebView2Errs = map[int]string{
+	1: "The certificate is for another address.", 2: "The certificate has expired.", 3: "The client certificate has errors.",
+	4: "The certificate was revoked.", 5: "The certificate is invalid.", 6: "The server is unreachable.", 7: "The connection timed out.",
+	8: "The server's answer is not valid HTTP.", 9: "The connection was aborted.", 10: "The connection was reset.",
+	11: "The internet connection was lost.", 12: "Could not connect to the server.", 13: "The host name could not be found.",
+	15: "The redirect failed.", 17: "The server asks to sign in.", 18: "The proxy asks to sign in.",
+}
+
+// bpLoadFailureText says a failed load to the agent that asked for it
+// (alma iab goto): the reason, and the address that failed, which a
+// redirect can make another than the one asked for.
+func bpLoadFailureText(goos string, e *mygo.LoadError) string {
+	why := strings.TrimSpace(e.Description)
+	if goos == "windows" && bpWebView2Errs[e.Code] != "" {
+		why = bpWebView2Errs[e.Code]
+	}
+	s := "The page failed to load"
+	if e.URL != "" {
+		s += " (" + e.URL + ")"
+	}
+	if why != "" {
+		s += ": " + why
+	}
+	return s
+}
+
 // bpLoadErrHTML is the error page: what failed, why, and a Try Again that
 // loads the address afresh (a reload would load this page again).
 func bpLoadErrHTML(e *mygo.LoadError) string {

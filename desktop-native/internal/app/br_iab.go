@@ -38,6 +38,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -639,6 +640,24 @@ func (a *App) brIabInfo(b brIabTarget) map[string]any {
 	}
 }
 
+// brIabAddress is the address goto was given as one the page can load:
+// "example.com" and "localhost:3000" get a scheme as in the address bar
+// (mygo took them as paths of the app's own pages, or as a scheme, and the
+// page stayed blank), a path is a local file.
+func brIabAddress(u string) string {
+	u = strings.TrimSpace(u)
+	l := strings.ToLower(u)
+	for _, s := range []string{"data:", "blob:", "file:", "about:", "javascript:"} {
+		if strings.HasPrefix(l, s) {
+			return u
+		}
+	}
+	if strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//") {
+		return (&url.URL{Scheme: "file", Path: u}).String()
+	}
+	return bpAddress(strings.TrimPrefix(u, "//"))
+}
+
 // brIabNavigate is IabManager.navigate: the agent never loads over the
 // user's page or into another environment; it gets its own tab (opened
 // behind the user's reading tab, or parked when the workspace is off
@@ -647,6 +666,7 @@ func (a *App) brIabNavigate(ws, u, env string) (int, any) {
 	if strings.TrimSpace(u) == "" {
 		return brIabErr(500, errors.New("url is required"))
 	}
+	u = brIabAddress(u)
 	var (
 		t      *bpTab
 		envErr error
@@ -720,8 +740,21 @@ func (a *App) brIabNavigate(ws, u, env string) (int, any) {
 	var b brIabTarget
 	fakeLoaded := false
 	for {
-		ready, gone := false, false
+		ready, gone, failed := false, false, ""
 		a.brIabPeek(func() {
+			// A page that could not be opened is an error, as Electron's
+			// loadURL threw: "Navigated:" with no title read as a success
+			// (Discord: fan).
+			if !t.loading && !t.creating {
+				if t.failErr != nil {
+					failed = bpLoadFailureText(runtime.GOOS, t.failErr) // bp_loaderr.go
+					return
+				}
+				if t.netErr != "" {
+					failed = "The page failed to load: " + t.netErr // rc_net.go
+					return
+				}
+			}
 			found := false
 			for _, x := range a.brIabBound() {
 				if x.tab == t {
@@ -734,6 +767,9 @@ func (a *App) brIabNavigate(ws, u, env string) (int, any) {
 			}
 			ready = t.view == nil || (!t.loading && !t.creating)
 		})
+		if failed != "" {
+			return brIabErr(500, errors.New(failed))
+		}
 		if b.page != nil && t.view == nil && !fakeLoaded {
 			fakeLoaded = true
 			_ = b.page.LoadURL(u)
