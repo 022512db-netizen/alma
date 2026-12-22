@@ -1892,11 +1892,10 @@ struct ThreadsView: View {
                     if !isCollapsed {
                         // The recent five, then "Show all", as on the desktop.
                         // A search lists every match.
-                        let nested = foldLeads(filter.isEmpty ? sections.nestedGroups[g.id] ?? ThreadGrouping.nested(threads) : ThreadGrouping.nested(threads))
+                        let nested = ThreadGrouping.gatherThreadGroups(foldLeads(filter.isEmpty ? sections.nestedGroups[g.id] ?? ThreadGrouping.nested(threads) : ThreadGrouping.nested(threads)))
                         let folded = ThreadGrouping.folded(nested.map(\.thread), revealed: searching || revealed.contains(g.id), openId: path.first)
-                        let depthById = Dictionary(nested.map { ($0.thread.id, $0.depth) }, uniquingKeysWith: { a, _ in a })
                         let kidsById = Self.kidsById(nested)
-                        ForEach(folded.shown) { t in row(t, showProject: false, inCard: true, depth: depthById[t.id] ?? 0, kids: kidsById[t.id] ?? 0) }
+                        ForEach(groupedRows(nested, shown: folded.shown)) { r in groupedRow(r, showProject: false, inCard: true, kidsById: kidsById) }
                         if let hidden = folded.hidden, !searching {
                             moreRow(g.id, hidden: hidden, revealed: revealed.contains(g.id))
                         }
@@ -1928,9 +1927,12 @@ struct ThreadsView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
-            let nested = foldLeads(sections.nestedShown)
-            let firstNestedId = nested.first?.thread.id
-            ForEach(nested) { item in row(item.thread, showProject: true, probe: item.thread.id == firstId, depth: item.depth, kids: item.kids, topSeparator: item.thread.id != firstNestedId) }
+            let nested = ThreadGrouping.gatherThreadGroups(foldLeads(sections.nestedShown))
+            let rows = groupedRows(nested, shown: nil)
+            let firstRowId = rows.first?.id
+            // The pull probe sits on the first chat, as before groups.
+            let probeId = firstId == nil ? nil : rows.lazy.compactMap(\.threadId).first
+            ForEach(rows) { r in groupedRow(r, showProject: true, inCard: false, kidsById: [:], probeId: probeId, topSeparator: r.id != firstRowId) }
         }
         if app.threadsLoaded, backgroundCount > 0 {
             sessionsEntry(count: backgroundCount)
@@ -1979,11 +1981,10 @@ struct ThreadsView: View {
                 if !isCollapsed {
                     // The first twenty, then "Show all", as the desktop's
                     // sections do. A search lists every match.
-                    let nested = foldLeads(ThreadGrouping.nested(sec.threads))
+                    let nested = ThreadGrouping.gatherThreadGroups(foldLeads(ThreadGrouping.nested(sec.threads)))
                     let folded = ThreadGrouping.folded(nested.map(\.thread), revealed: searching || revealed.contains(key), openId: path.first, limit: ThreadGrouping.gtdLimit)
-                    let depthById = Dictionary(nested.map { ($0.thread.id, $0.depth) }, uniquingKeysWith: { a, _ in a })
                     let kidsById = Self.kidsById(nested)
-                    ForEach(folded.shown) { t in row(t, showProject: true, inCard: true, depth: depthById[t.id] ?? 0, kids: kidsById[t.id] ?? 0) }
+                    ForEach(groupedRows(nested, shown: folded.shown)) { r in groupedRow(r, showProject: true, inCard: true, kidsById: kidsById) }
                     if let hidden = folded.hidden, !searching {
                         moreRow(key, hidden: hidden, revealed: revealed.contains(key))
                     }
@@ -2954,6 +2955,67 @@ extension ThreadsView {
         .listRowInsets(EdgeInsets(top: 0, leading: Self.cardChatInsets.leading, bottom: 0, trailing: Self.cardChatInsets.trailing))
         .listRowSeparator(.hidden)
         .listRowBackground(Theme.Surface.card)
+    }
+
+    /// nested's rows with the computer's thread groups (ThreadGroupRows.swift),
+    /// cut to shown when the list folds to its recent few.
+    fileprivate func groupedRows(_ nested: [ThreadGrouping.NestedThread], shown: [ChatThread]?) -> [ThreadGrouping.GroupedRow] {
+        let items: [ThreadGrouping.NestedThread]
+        if let shown {
+            let ids = Set(shown.map(\.id))
+            items = nested.filter { ids.contains($0.id) }
+        } else {
+            items = nested
+        }
+        return ThreadGrouping.threadGroupRows(items, counts: ThreadGrouping.threadGroupCounts(nested),
+                                              isCollapsed: { collapsed.contains(ThreadGrouping.threadGroupKey($0)) && !searching },
+                                              openId: path.first)
+    }
+
+    @ViewBuilder
+    fileprivate func groupedRow(_ r: ThreadGrouping.GroupedRow, showProject: Bool, inCard: Bool, kidsById: [String: Int], probeId: String? = nil, topSeparator: Bool = true) -> some View {
+        switch r {
+        case let .header(g, count, isCollapsed):
+            threadGroupRow(g, count: count, collapsed: isCollapsed, inCard: inCard)
+        case let .thread(n, indent):
+            row(n.thread, showProject: showProject, probe: n.id == probeId, inCard: inCard, depth: n.depth + indent,
+                kids: inCard ? kidsById[n.id] ?? 0 : n.kids, topSeparator: topSeparator)
+        }
+    }
+
+    /// A thread group's heading in a list: its name and count, tapped to
+    /// fold its chats (the desktop sidebar's group row).
+    fileprivate func threadGroupRow(_ g: ThreadGroup, count: Int, collapsed isCollapsed: Bool, inCard: Bool) -> some View {
+        let key = ThreadGrouping.threadGroupKey(g.id)
+        return Button { setCollapsed(key, !isCollapsed) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: isCollapsed ? "folder" : "folder.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .frame(width: 18)
+                Text(g.name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(count, format: .number)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Theme.Text.tertiary)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                    .frame(width: 14)
+            }
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableRow)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+        .listRowInsets(inCard ? Self.cardChatInsets : pageChatInsets)
+        .listRowSeparator(.hidden)
+        .listRowBackground(rowBackground(id: key, inCard: inCard, highlightCardWhenPicked: false, picked: false))
     }
 
     fileprivate func moreRow(_ id: String, hidden: Int, revealed: Bool) -> some View {

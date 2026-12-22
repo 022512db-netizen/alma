@@ -258,6 +258,11 @@ struct DevThreadsSurface: View {
             var meta: [String: JSONValue] = [:]
             if let status { meta["gtdStatus"] = .string(status) }
             if !labels.isEmpty { meta["labelIds"] = .array(labels.map { .string($0) }) }
+            // ALMA_DEV_THREADS_GROUPS=1: two thread groups made on the Mac.
+            if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_GROUPS"] == "1",
+               let g = ["c2": "Release 1.70", "c6": "Release 1.70", "c4": "Travel", "c9": "Travel"][id] {
+                meta["threadGroup"] = ["id": .string(g), "name": .string(g)]
+            }
             if !meta.isEmpty { o["metadata"] = .object(meta) }
             return .object(o)
         }

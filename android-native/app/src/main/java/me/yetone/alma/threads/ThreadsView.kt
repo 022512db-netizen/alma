@@ -72,7 +72,9 @@ import me.yetone.alma.app.RouteBadge
 import me.yetone.alma.artifacts.ScreenLiveModel
 import me.yetone.alma.artifacts.ScreenLiveView
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import me.yetone.alma.app.recentChats
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ChatView
@@ -620,6 +622,13 @@ fun ThreadsView(app: AppModel) {
         Defaults.setStringList("threads.collapsedProjects", collapsed.sorted())
     }
 
+    /** [nested] (gathered) as rows with the computer's thread groups,
+     *  cut to [shown] (a card's recent ones) when given (Discord: Daniel). */
+    fun groupedRows(nested: List<ThreadGrouping.NestedThread>, shown: List<ChatThread>?): List<GroupedRow> {
+        val items = if (shown == null) nested else shown.mapTo(HashSet()) { it.id }.let { ids -> nested.filter { it.thread.id in ids } }
+        return threadGroupRows(items, threadGroupCounts(nested), { collapsed.contains(threadGroupKey(it)) && !searching }, openIdNow)
+    }
+
     fun setAllCollapsed(ids: List<String>, on: Boolean) {
         Haptics.selection()
         collapsed = if (on) collapsed + ids else collapsed - ids.toSet()
@@ -984,10 +993,9 @@ fun ThreadsView(app: AppModel) {
                                             }
                                         }
                                         if (!folded) {
-                                            val nested = nestedGtd[sec.id] ?: foldLeads(ThreadGrouping.nested(sec.threads))
+                                            val nested = gatherThreadGroups(nestedGtd[sec.id] ?: foldLeads(ThreadGrouping.nested(sec.threads)))
                                             val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || key in revealed, openIdNow, ThreadGrouping.GTD_LIMIT)
-                                            val depthById = nested.associate { it.thread.id to it.depth }
-                                            cardRows(key, shown, true, actions, depthById = depthById, kidsById = nested.kidsById())
+                                            cardGroupedRows(key, groupedRows(nested, shown), true, actions, nested.kidsById(), ::setCollapsed)
                                             if (hidden != null && !searching) moreRow(key, hidden, key in revealed) { toggleRevealed(key) }
                                         }
                                         cardEnd(key)
@@ -1055,10 +1063,9 @@ fun ThreadsView(app: AppModel) {
                                         if (!folded) {
                                             // The recent five, then "Show all", as on the desktop.
                                             // A search lists every match.
-                                            val nested = (if (filter == 0) nestedGroups[g.id] else null) ?: foldLeads(ThreadGrouping.nested(threads))
+                                            val nested = gatherThreadGroups((if (filter == 0) nestedGroups[g.id] else null) ?: foldLeads(ThreadGrouping.nested(threads)))
                                             val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || g.id in revealed, openIdNow)
-                                            val depthById = nested.associate { it.thread.id to it.depth }
-                                            cardRows(g.id, shown, false, actions, depthById = depthById, kidsById = nested.kidsById())
+                                            cardGroupedRows(g.id, groupedRows(nested, shown), false, actions, nested.kidsById(), ::setCollapsed)
                                             if (hidden != null && !searching) moreRow(g.id, hidden, g.id in revealed) { toggleRevealed(g.id) }
                                             if (threads.isEmpty() && filter != 0) filterEmptyRow(g.id) { setProjectFilter(g.id, 0) }
                                         }
@@ -1075,11 +1082,17 @@ fun ThreadsView(app: AppModel) {
                                     }
                                 }
                                 else -> {
-                                    val nested = nestedFiltered
-                                    val firstId = nested.firstOrNull()?.thread?.id
-                                    items(nested, key = { it.thread.id }, contentType = { "row" }) { item ->
+                                    val rows = groupedRows(gatherThreadGroups(nestedFiltered), null)
+                                    val firstKey = rows.firstOrNull()?.key
+                                    items(rows, key = { it.key }, contentType = { if (it is GroupedRow.Header) "group" else "row" }) { r ->
                                         Box(Modifier.animateItem()) {
-                                            ThreadListRow(item.thread, app.workspace(item.thread)?.displayName, inCard = false, first = item.thread.id == firstId, actions, depth = item.depth, kids = item.kids)
+                                            when (r) {
+                                                is GroupedRow.Header -> ThreadGroupRow(r, inCard = false, first = r.key == firstKey) { setCollapsed(r.key, !r.collapsed) }
+                                                is GroupedRow.Thread -> {
+                                                    val item = r.item
+                                                    ThreadListRow(item.thread, app.workspace(item.thread)?.displayName, inCard = false, first = r.key == firstKey, actions, depth = item.depth + r.indent, kids = item.kids)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1610,6 +1623,56 @@ private fun LazyListScope.cardRows(
         Box(Modifier.then(if (unread) Modifier.animateItem() else Modifier).padding(horizontal = gutter).background(Theme.Surface.card)) {
             ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions, unread, depth = depthById[t.id] ?: 0, kids = kidsById[t.id] ?: 0)
         }
+    }
+}
+
+/** A card's chats with the computer's thread groups among them: a group's
+ *  heading, then its chats one step in (Discord: Daniel). */
+private fun LazyListScope.cardGroupedRows(
+    id: String,
+    rows: List<GroupedRow>,
+    showProject: Boolean,
+    actions: RowActions,
+    kidsById: Map<String, Int>,
+    setCollapsed: (String, Boolean) -> Unit,
+) {
+    items(rows, key = { "card-$id-${it.key}" }, contentType = { if (it is GroupedRow.Header) "card-group" else "card-row" }) { r ->
+        Box(Modifier.padding(horizontal = gutter).background(Theme.Surface.card)) {
+            when (r) {
+                is GroupedRow.Header -> ThreadGroupRow(r, inCard = true, first = false) { setCollapsed(r.key, !r.collapsed) }
+                is GroupedRow.Thread -> {
+                    val t = r.item.thread
+                    ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions, depth = r.item.depth + r.indent, kids = kidsById[t.id] ?: 0)
+                }
+            }
+        }
+    }
+}
+
+/** A thread group's heading in a list: its name and count, tapped to fold
+ *  its chats (the desktop sidebar's group row). */
+@Composable
+private fun ThreadGroupRow(r: GroupedRow.Header, inCard: Boolean, first: Boolean, toggle: () -> Unit) {
+    val start: Dp = if (inCard) gutter + iconColumn + iconSpacing else gutter
+    val sidebar = LocalInSidebar.current && !inCard
+    val angle by animateFloatAsState(if (r.collapsed) 0f else 90f, Motion.snappy(), label = "disclosure")
+    Box(if (sidebar) Modifier else Modifier.background(if (inCard) Theme.Surface.card else Theme.Surface.background)) {
+        Row(
+            Modifier.fillMaxWidth().pressableRow(onClick = toggle)
+                .semantics { heading(); stateDescription = if (r.collapsed) "Collapsed" else "Expanded" }
+                .padding(start = start, end = gutter, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
+                Sym(if (r.collapsed) "folder" else "folder.fill", IosFont.subheadline, Theme.Text.secondary)
+            }
+            Box(Modifier.weight(1f)) { T(r.group.name, IosFont.subheadline.medium, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            T(java.text.NumberFormat.getIntegerInstance().format(r.count), IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary)
+            Box(Modifier.width(14.dp).rotate(angle), contentAlignment = Alignment.Center) {
+                Sym("chevron.right", IosFont.caption.semibold, Theme.Text.tertiary)
+            }
+        }
+        if (!first && !sidebar) ListSeparator(Modifier.padding(start = start, end = gutter).align(Alignment.TopStart))
     }
 }
 
