@@ -2147,6 +2147,25 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		steps := awaitSteps(result)
 		compaction.endCall(steps)
 		limits.endCall(steps)
+		// continuationBase is what a continuation call (steering, the Gemini
+		// retry, a nudge) sends again: the last step's request as it went
+		// out plus that step's output. A mid-turn compaction replaces the
+		// history only in the step requests, so current plus every response
+		// would send the history from before the compaction again, and
+		// compact it a second time (Discord: iamguantik).
+		continuationBase := func() []ai.ModelMessage {
+			stepMu.Lock()
+			stepInput := t.latestStepInput
+			stepMu.Unlock()
+			if len(steps) > 0 && stepInput != nil && steps[len(steps)-1].Response.Messages != nil {
+				return append(append([]ai.ModelMessage{}, stepInput...), steps[len(steps)-1].Response.Messages...)
+			}
+			var resp []ai.ModelMessage
+			if end := result.End(); end != nil {
+				resp = end.ResponseMessages
+			}
+			return append(append([]ai.ModelMessage{}, current...), resp...)
+		}
 
 		// Steering: fold the user's mid-turn messages in, continue in a new bubble.
 		// A steer sent after a model switch is not folded: the turn ends and
@@ -2166,9 +2185,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				if acpHost != nil {
 					current = append(append([]ai.ModelMessage{}, current...), steers...)
 				} else {
-					end := result.End()
-					next := append(append([]ai.ModelMessage{}, current...), end.ResponseMessages...)
-					current = append(next, steers...)
+					current = append(continuationBase(), steers...)
 				}
 				t.setBubbleID(f.storageID, f.uiMessageID)
 				t.setInsertOptions(f.insert)
@@ -2213,9 +2230,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					// steeredPrompt for ACP: the agent keeps its own history.
 					current = append(append([]ai.ModelMessage{}, current...), steers...)
 				} else {
-					end := result.End()
-					next := append(append([]ai.ModelMessage{}, current...), end.ResponseMessages...)
-					current = append(next, steers...)
+					current = append(continuationBase(), steers...)
 				}
 				if sr.MessageStorageID != "" {
 					t.setBubbleID(sr.MessageStorageID, sr.UIMessageID)
@@ -2284,7 +2299,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				log.Printf("[AttemptCompletion] Gemini stopped mid-task, starting recovery #%d", n)
 				if end := result.End(); end != nil {
 					resp := end.ResponseMessages
-					current = append(append(append([]ai.ModelMessage{}, current...), resp...), attemptCompletionReminderMessage())
+					current = append(continuationBase(), attemptCompletionReminderMessage())
 					log.Printf("[AttemptCompletion] Retrying with %d messages (added %d response messages + 1 reminder)", len(current), len(resp))
 					t.setCaptured(nil, false)
 					seed = t.sameBubbleSeed()
@@ -2350,16 +2365,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			case last.FinishReason == "length":
 				nudge = "Your previous message reached the output length limit and was cut off. Continue from exactly where you left off; do not repeat any text you already wrote."
 			}
-			stepMu.Lock()
-			stepInput := t.latestStepInput
-			stepMu.Unlock()
-			var base []ai.ModelMessage
-			if stepInput != nil && last.Response.Messages != nil {
-				base = append(append([]ai.ModelMessage{}, stepInput...), last.Response.Messages...)
-			} else {
-				base = append(append([]ai.ModelMessage{}, current...), result.End().ResponseMessages...)
-			}
-			current = append(base, ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "<system-reminder>" + nudge + "</system-reminder>"}}})
+			current = append(continuationBase(), ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "<system-reminder>" + nudge + "</system-reminder>"}}})
 			t.setCaptured(nil, false)
 			seed = t.sameBubbleSeed()
 			log.Printf("[turns] turn %s: auto-continue %d/%d (finish %s)", p.TurnID, autoContinues, maxAutoCont, last.FinishReason)
