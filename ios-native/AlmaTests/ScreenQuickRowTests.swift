@@ -16,6 +16,12 @@ final class ScreenQuickRowTests: XCTestCase {
         XCTAssertEqual(Array(browser.prefix(2)), ["cmd+[", "cmd+]"], "back and forward first")
         XCTAssertTrue(ScreenQuickKeys.groups(.terminal, windows: false).flatMap { $0 }.map(\.key).contains("ctrl+c"))
         XCTAssertTrue(ScreenQuickKeys.groups(.other, windows: false).flatMap { $0 }.map(\.key).contains("cmd+z"))
+        // A Mac's Mission Control opens as the app, and Spotlight turns the
+        // picture to the screen's top, where it opens (Discord: jym).
+        let mac = ScreenQuickKeys.groups(.other, windows: false).flatMap { $0 }
+        XCTAssertTrue(mac.contains { $0.key == "missioncontrol" })
+        XCTAssertEqual(mac.first { $0.key == "cmd+space" }?.showsTop, true)
+        XCTAssertFalse(ScreenQuickKeys.groups(.other, windows: true).flatMap { $0 }.contains { $0.key == "missioncontrol" || $0.showsTop })
         // A Windows computer has no ⌘[ for back: its browser gets the everyday keys.
         XCTAssertEqual(ScreenQuickKeys.groups(.browser, windows: true), ScreenQuickKeys.groups(.other, windows: true))
     }

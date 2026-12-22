@@ -44,6 +44,9 @@ struct ScreenQuickKey: Identifiable, Equatable {
     var symbol: String?
     var text: String?
     let label: String
+    /// Sent, it shows what opens at the screen's top (Spotlight), so the
+    /// picture over the keyboard turns to the top (Discord: jym).
+    var showsTop = false
     var id: String { key }
 }
 
@@ -121,8 +124,11 @@ enum ScreenQuickKeys {
                 ]
             case .other:
                 return [
-                    [ScreenQuickKey(key: "cmd+space", symbol: "magnifyingglass", label: String(localized: "Spotlight")),
-                     ScreenQuickKey(key: "ctrl+up", symbol: "rectangle.3.group", label: String(localized: "Mission Control"))],
+                    [ScreenQuickKey(key: "cmd+space", symbol: "magnifyingglass", label: String(localized: "Spotlight"), showsTop: platform == .mac),
+                     // A Mac opens it as the app it is (RemoteControl.
+                     // systemApps), as the laptop deck's key: a synthetic ⌃↑
+                     // often reached nothing (Discord: jym).
+                     ScreenQuickKey(key: platform == .mac ? "missioncontrol" : "ctrl+up", symbol: "rectangle.3.group", label: String(localized: "Mission Control"))],
                     [ScreenQuickKey(key: "cmd+z", symbol: "arrow.uturn.backward", label: String(localized: "Undo")),
                      ScreenQuickKey(key: "cmd+shift+z", symbol: "arrow.uturn.forward", label: String(localized: "Redo"))],
                 ]
@@ -296,7 +302,7 @@ struct ScreenQuickRow<Field: View>: View {
     // MARK: Keys
 
     private func key(_ k: ScreenQuickKey) -> some View {
-        ScreenBarKey(live: live, key: k.key, style: ScreenQuickStyle()) {
+        ScreenBarKey(live: live, key: k.key, style: ScreenQuickStyle(), then: k.showsTop ? { live.keyboardShowsBottom = false } : nil) {
             Group {
                 if let s = k.symbol { Image(systemName: s) } else { Text(k.text ?? "") }
             }

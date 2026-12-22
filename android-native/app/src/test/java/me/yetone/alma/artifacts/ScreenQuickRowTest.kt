@@ -21,6 +21,13 @@ class ScreenQuickRowTest {
         assertEquals("back and forward first", listOf("cmd+[", "cmd+]"), browser.take(2))
         assertTrue(ScreenQuickKeys.groups(ScreenQuickContext.Terminal, windows = false).flatten().any { it.key == "ctrl+c" })
         assertTrue(ScreenQuickKeys.groups(ScreenQuickContext.Other, windows = false).flatten().any { it.key == "cmd+z" })
+        // A Mac's Mission Control opens as the app, and Spotlight turns the
+        // picture to the screen's top, where it opens (Discord: jym).
+        val mac = ScreenQuickKeys.groups(ScreenQuickContext.Other, windows = false).flatten()
+        assertTrue(mac.any { it.key == "missioncontrol" })
+        assertTrue(mac.single { it.key == "cmd+space" }.showsTop)
+        val win = ScreenQuickKeys.groups(ScreenQuickContext.Other, windows = true).flatten()
+        assertTrue(win.none { it.key == "missioncontrol" || it.showsTop })
         // A Windows computer has no ⌘[ for back: its browser gets the everyday keys.
         assertEquals(
             ScreenQuickKeys.groups(ScreenQuickContext.Other, windows = true),

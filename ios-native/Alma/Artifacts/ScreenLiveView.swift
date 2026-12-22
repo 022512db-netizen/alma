@@ -1478,6 +1478,8 @@ struct ScreenBarKey<Label: View, Style: ButtonStyle>: View {
     let live: ScreenLiveModel
     let key: String
     let style: Style
+    /// After a tap sent it (the quick row's Spotlight shows the screen's top).
+    var then: (() -> Void)? = nil
     @ViewBuilder let label: () -> Label
 
     @State private var repeater = ScreenKeyRepeater()
@@ -1487,6 +1489,7 @@ struct ScreenBarKey<Label: View, Style: ButtonStyle>: View {
             guard repeater.takeTap() else { return }
             Haptics.selection()
             live.key(key)
+            then?()
         } label: { label() }
         .buttonStyle(ScreenRepeatStyle(base: style) { on in
             guard ScreenKeyRepeater.repeats(key) else { return }

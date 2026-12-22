@@ -105,7 +105,15 @@ enum class ScreenQuickContext {
 
 /** One key of the row: a combo sent as the computer's key, drawn as a
  *  symbol or a few letters. */
-data class ScreenQuickKey(val key: String, val symbol: String? = null, val text: String? = null, val label: String)
+data class ScreenQuickKey(
+    val key: String,
+    val symbol: String? = null,
+    val text: String? = null,
+    val label: String,
+    /** Sent, it shows what opens at the screen's top (Spotlight), so the
+     *  picture over the keyboard turns to the top (Discord: jym). */
+    val showsTop: Boolean = false,
+)
 
 object ScreenQuickKeys {
     /** The keys for the app in front, in groups that each make one glass
@@ -200,8 +208,11 @@ object ScreenQuickKeys {
                     )
                     ScreenQuickContext.Other -> listOf(
                         listOf(
-                            ScreenQuickKey("cmd+space", symbol = "magnifyingglass", label = "Spotlight"),
-                            ScreenQuickKey("ctrl+up", symbol = "rectangle.3.group", label = "Mission Control"),
+                            ScreenQuickKey("cmd+space", symbol = "magnifyingglass", label = "Spotlight", showsTop = platform == ScreenShortcutPlatform.Mac),
+                            // A Mac opens it as the app it is (RemoteControl.
+                            // systemApps), as the laptop deck's key: a synthetic
+                            // ⌃↑ often reached nothing (Discord: jym).
+                            ScreenQuickKey(if (platform == ScreenShortcutPlatform.Mac) "missioncontrol" else "ctrl+up", symbol = "rectangle.3.group", label = "Mission Control"),
                         ),
                         listOf(
                             ScreenQuickKey("cmd+z", symbol = "arrow.uturn.backward", label = "Undo"),
@@ -406,7 +417,7 @@ private fun quickGroups(live: ScreenLiveModel): List<List<ScreenQuickKey>> {
 @Composable
 private fun QuickKey(live: ScreenLiveModel, k: ScreenQuickKey) {
     Box(
-        Modifier.screenKey(live, k.key, scale = 0.94f)
+        Modifier.screenKey(live, k.key, scale = 0.94f, then = if (k.showsTop) ({ live.keyboardShowsBottom = false }) else null)
             .height(ScreenQuick.HEIGHT)
             .defaultMinSize(minWidth = ScreenQuick.KEY)
             .padding(horizontal = if ((k.text?.length ?: 0) > 2) 6.dp else 0.dp)

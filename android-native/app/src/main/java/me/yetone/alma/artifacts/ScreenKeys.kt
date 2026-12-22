@@ -499,6 +499,8 @@ internal fun Modifier.screenKey(
     key: String,
     scale: Float = 0.96f,
     dim: Float = 0.85f,
+    /** After a tap sent it (the quick row's Spotlight shows the screen's top). */
+    then: (() -> Unit)? = null,
 ): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -532,5 +534,6 @@ internal fun Modifier.screenKey(
             }
             Haptics.selection()
             live.key(key)
+            then?.invoke()
         }
 }
