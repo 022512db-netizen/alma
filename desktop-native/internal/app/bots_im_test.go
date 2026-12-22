@@ -666,3 +666,31 @@ func TestBotDMVoiceCapsule(t *testing.T) {
 		}
 	}
 }
+
+// TestBotIMHidesMachineRows: what the chat list hides draws no bubble in the
+// stream either — Alma's reminder to keep a promise (a personalNudge user
+// message, which showed as "[System: Your last message told the user you
+// would do something…" in the user's bubble: Discord: junjie), a
+// compaction's summary and indicator, a system notice.
+func TestBotIMHidesMachineRows(t *testing.T) {
+	at := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	text := func(s string) map[string]any { return map[string]any{"type": "text", "text": s, "state": "done"} }
+	flag := func(k string) api.Meta {
+		return api.Meta{Extra: map[string]json.RawMessage{k: json.RawMessage("true")}}
+	}
+	nudge := botIMMsgAt(t, "n", "user", at, text("[System: Your last message told the user you would do something. Do it now…]"))
+	nudge.Metadata = flag("personalNudge")
+	sum := botIMMsgAt(t, "s", "user", at, text("Summary of the conversation so far"))
+	sum.Metadata = flag("isCompactionSummary")
+	ind := botIMMsgAt(t, "i", "assistant", at, text("---\n**Context Compacted**"))
+	ind.Metadata = flag("isCompactionIndicator")
+	sys := botIMMsgAt(t, "y", "system", at, text("a notice"))
+	for _, m := range []api.Message{nudge, sum, ind, sys} {
+		if botIMVisible(&m) {
+			t.Errorf("%s (%s) draws a bubble", m.ID, m.Message.Parts[0].Text)
+		}
+	}
+	if u := botIMMsgAt(t, "u", "user", at, text("hi")); !botIMVisible(&u) {
+		t.Error("the user's own message draws no bubble")
+	}
+}

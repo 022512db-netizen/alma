@@ -133,8 +133,16 @@ type botIMRow struct {
 }
 
 // botIMVisible reports whether a message has anything the stream shows: text
-// with words, or a file. A tool-only or reasoning-only message draws no row.
+// with words, or a file. A tool-only or reasoning-only message draws no row,
+// and neither does what the chat list hides (msgRow): a system notice, a
+// compaction's summary or indicator, Alma's reminder to keep a promise
+// (personalNudge, whose "[System: Your last message told the user…" showed
+// as the user's bubble: Discord: junjie), a silent reply, a repeated one.
 func botIMVisible(m *api.Message) bool {
+	if m.Role() == "system" || msgMetaBool(m, "isCompactionSummary") || msgMetaBool(m, "isCompactionIndicator") ||
+		m.Role() == "user" && msgMetaBool(m, "personalNudge") || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m) {
+		return false
+	}
 	if _, ok := m.Voice(); ok {
 		return true // a voice note, or a reply read aloud
 	}
