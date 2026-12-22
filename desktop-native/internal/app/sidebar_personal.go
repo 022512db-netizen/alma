@@ -358,10 +358,15 @@ func sbMascotRing(p *theme.Palette, active, hovered bool) ui.Color {
 // sbMascotSize is her disc on the card: two lines of a row's title.
 const sbMascotSize = 2 * textSm * lhSm * 1.05
 
-// sbMascot draws her: smooth 30fps while working, smiling, hovered, or
-// finishing a blink/glance; occasional blinks/glances for mascotIdleSleep
-// after focus or activity; then true 0 FPS (no Painter.After timer) when
-// unfocused or idle so Metal can pause and trim drawables (Discord: Shovelry).
+// sbMascot draws her: smooth 30fps while working, smiling, or finishing a
+// blink; occasional blinks for mascotIdleSleep after focus, the pointer or
+// activity; then true 0 FPS (no Painter.After timer) when unfocused or idle
+// so Metal can pause and trim drawables (Discord: Shovelry). The pointer on
+// her wakes her blinks, no more: the sway it began moved her less than a
+// pixel at 30 frames a second for as long as it rested there. Whether she
+// is smiling is read at each frame: read when the view was built, the
+// smile after a turn never ended for frames that only paint, and she drew
+// 30 a second until something rebuilt the view (Discord: ACAne0320).
 // Held still under ReduceMotion.
 func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working, hovered bool, size float32) {
 	if !mascotLoad() {
@@ -380,16 +385,20 @@ func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working, hovered bool, s
 	m.setWorking(working, now)
 	still := c.Preferences().ReduceMotion
 	focused := c.WindowFocused()
-	active := working || hovered || m.activeMood(now)
-	if active || (focused && !m.wasFocused) {
+	if working || hovered || (focused && !m.wasFocused) {
 		m.wakeAt = now
 	}
 	m.wasFocused = focused
-	m.setSway(active)
 	disc := mascotDisc(p)
 	ui.Box(c.Key("sbMascot")).Size(size, size).Shrink(0).PassThrough().Draw(func(pt *ui.Painter, r ui.Rect) {
 		pnow := pt.Now()
-		awake := active || (focused && pnow.Sub(m.wakeAt) < mascotIdleSleep)
+		// in thought, or smiling at a turn's end: she moves on her own
+		active := working || m.activeMood(pnow)
+		if active {
+			m.wakeAt = pnow
+		}
+		m.setSway(active)
+		awake := active || hovered || (focused && pnow.Sub(m.wakeAt) < mascotIdleSleep)
 		m.setDormant(!awake, pnow)
 		if !still {
 			m.advance(pnow)

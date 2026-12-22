@@ -3,6 +3,7 @@ package app
 import (
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -160,14 +161,14 @@ func TestMascotIdleSettlesWithoutSway(t *testing.T) {
 	if !m.settled() {
 		t.Fatalf("dormant mascot did not settle: blink=%v yaw=%+v open=%+v", m.blinkPhase, m.yaw, m.open)
 	}
-	if m.gazeX != 0 || m.gazeY != 0 || m.open.t != 1 {
-		t.Fatalf("dormant mascot not neutral: gaze=(%.2f,%.2f) open.t=%.2f", m.gazeX, m.gazeY, m.open.t)
+	if m.eyeX.t != 0 || m.eyeY.t != 0 || m.open.t != 1 {
+		t.Fatalf("dormant mascot not neutral: eyes=(%.2f,%.2f) open.t=%.2f", m.eyeX.t, m.eyeY.t, m.open.t)
 	}
-	// Long after nextBlink/nextGaze deadlines, dormant mascot remains settled (0 FPS).
+	// Long after the nextBlink deadline, dormant mascot remains settled (0 FPS).
 	cur = cur.Add(30 * time.Second)
 	m.advance(cur)
 	if !m.settled() {
-		t.Fatalf("dormant mascot woke spontaneously after 30s: blink=%v gaze=(%.2f,%.2f)", m.blinkPhase, m.gazeX, m.gazeY)
+		t.Fatalf("dormant mascot woke spontaneously after 30s: blink=%v", m.blinkPhase)
 	}
 
 	// Full sbMascot view check: unfocused idle and focused idle past
@@ -201,5 +202,61 @@ func TestMascotIdleSettlesWithoutSway(t *testing.T) {
 	tt.Advance(30 * time.Second)
 	if got := a.sb.pers.mascot.last; !got.Equal(lastIdle) || tt.FramePending() {
 		t.Fatalf("focused idle sbMascot past mascotIdleSleep woke during 30s (last %v -> %v, pending=%v), want true 0 FPS", lastIdle, got, tt.FramePending())
+	}
+}
+
+// TestMascotDrawsOnlyWhatShows (Discord: ACAne0320): her window drew 30
+// frames a second for motion under half a pixel. The smile after a turn
+// ends with no rebuild of the view, the pointer resting on her draws only
+// her blinks, and awake at rest she draws her blinks, not glances.
+func TestMascotDrawsOnlyWhatShows(t *testing.T) {
+	a, _ := liveApp()
+	a.sidebarShown = true
+	working, hovered := true, false
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.sbMascot(c, a.palette(c), working, hovered, sbMascotSize)
+	}, 100, 100)
+	// frames she draws in d: each advances her clock.
+	drawn := func(d time.Duration) int {
+		n := 0
+		last := a.sb.pers.mascot.last
+		for range int(d / (10 * time.Millisecond)) {
+			tt.Advance(10 * time.Millisecond)
+			if l := a.sb.pers.mascot.last; !l.Equal(last) {
+				n, last = n+1, l
+			}
+		}
+		return n
+	}
+	tt.SetFocused(false)
+	tt.Frame()
+	if n := drawn(time.Second); n < 20 {
+		t.Fatalf("working: %d frames in 1s, want her thinking at 30", n)
+	}
+	// The turn ends: one rebuild, then frames that only paint.
+	working = false
+	tt.Frame()
+	tt.Advance(6 * time.Second)
+	if tt.FramePending() {
+		t.Fatal("6s after a turn ended she still draws: the smile never ended")
+	}
+	if n := drawn(10 * time.Second); n != 0 {
+		t.Fatalf("unfocused, at rest: %d frames in 10s, want none", n)
+	}
+
+	// The pointer on her, the window focused: blinks, a few frames each.
+	hovered = true
+	tt.SetFocused(true)
+	tt.Frame()
+	n := drawn(10 * time.Second)
+	if n > 90 {
+		t.Fatalf("pointer on her: %d frames in 10s, want her blinks' alone (was 300)", n)
+	}
+	if n == 0 {
+		t.Fatal("pointer on her: no blink in 10s")
+	}
+	m := a.sb.pers.mascot
+	if math.Abs(m.eyeX.v) > 0.01 || math.Abs(m.yaw.v) > 0.01 {
+		t.Fatalf("at rest she glanced: eyeX %.3f yaw %.3f", m.eyeX.v, m.yaw.v)
 	}
 }

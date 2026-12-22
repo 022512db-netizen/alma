@@ -341,6 +341,11 @@ func botMoodPose(mood botMood, shape int, t float32, still bool) botPose {
 		ps.r = circlePose(botSleepR)
 		ps.alpha = 0.8
 		if !still {
+			// A few slow breaths as it falls asleep, then it lies still,
+			// back where the bob began: a bot switched off stays off for
+			// days, and a bob without end kept the window drawing 30 frames
+			// a second for it all that while (Discord: ACAne0320).
+			t = min(t, botSleepBob)
 			ps.cy = 0.06*botBlobR + float32(math.Sin(float64(t)*2*math.Pi/1.8))*0.14*botBlobR
 		}
 	default:
@@ -548,6 +553,10 @@ func drawBotEyes(pt *ui.Painter, path *ui.Path, si, ei int, gx, gy float32, ox, 
 	}
 }
 
+// botSleepBob is how long a sleeping bot's dot bobs: three of its 1.8s
+// breaths, ending where the first began.
+const botSleepBob = 5.4
+
 // botBlinkCycle is how often an idle face blinks, per bot, and for how long.
 func botBlinkCycle(seed string) (cycle, dur time.Duration) {
 	return time.Duration(4200+botAvatarHash(seed)%2400) * time.Millisecond, 150 * time.Millisecond
@@ -641,7 +650,7 @@ func botAvatarLiveSpec(c *ui.Context, p *theme.Palette, spec botAvatarSpec, body
 				pt.AnimationFrame()
 			case mood == botMoodThinking:
 				pt.AnimationFrameRate(30)
-			case mood == botMoodSleep:
+			case mood == botMoodSleep && now.Sub(an.since).Seconds() < botSleepBob:
 				pt.AnimationFrameRate(30)
 			case mood == botMoodError && now.Sub(an.since) < 600*time.Millisecond:
 				pt.AnimationFrame()

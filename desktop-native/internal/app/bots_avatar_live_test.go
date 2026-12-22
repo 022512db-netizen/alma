@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestBotProfilesFollowTheShapes(t *testing.T) {
@@ -117,3 +119,29 @@ func TestBotGazeLooksTowardThePointer(t *testing.T) {
 
 func sec(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
 func botTestTime() time.Time      { return time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC) }
+
+// TestBotSleepLiesStill (Discord: ACAne0320): a bot switched off bobs a few
+// breaths as it falls asleep, then draws no more frames.
+func TestBotSleepLiesStill(t *testing.T) {
+	a, _ := liveApp()
+	name := "sleepy"
+	tt := ui.NewTester(func(c *ui.Context) {
+		botAvatarLive(c, a.palette(c), nil, "", name, 16, botMoodSleep, "sleep-test", false)
+	}, 40, 40)
+	tt.Frame()
+	tt.Advance(sec(2))
+	if !tt.FramePending() {
+		t.Fatal("falling asleep: no bob")
+	}
+	tt.Advance(sec(botSleepBob))
+	if tt.FramePending() {
+		t.Fatal("asleep past its breaths: still drawing")
+	}
+	tt.Advance(sec(20))
+	if tt.FramePending() {
+		t.Fatal("asleep: drawing again")
+	}
+	if p := botMoodPose(botMoodSleep, 0, 100, false); p.cy != botMoodPose(botMoodSleep, 0, botSleepBob, false).cy {
+		t.Fatal("asleep it does not lie where its breaths ended")
+	}
+}

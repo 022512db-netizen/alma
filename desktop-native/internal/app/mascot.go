@@ -3,8 +3,8 @@ package app
 // Alma herself on the sidebar's Alma card: the line-art character the
 // phones show (ios-native/Mascot, a WebGL page there), drawn here from the
 // same layers: her portrait without eyes, each eye as white, iris and lid,
-// and a mouth stroked live. She breathes, blinks (now and then twice),
-// glances about and tilts her head; while her conversation is working she
+// and a mouth stroked live. She breathes and blinks (now and then twice);
+// while her conversation is working she
 // looks up in thought, her head rocking, and when a turn ends she smiles for a moment
 // (Discord: Alex).
 //
@@ -115,14 +115,13 @@ type mascotState struct {
 	yaw, pitch, roll        mascotSpring
 	eyeX, eyeY, open, smile mascotSpring
 	nextBlink, blinkPhase   float64
-	double     bool
-	gazeX, gazeY, nextGaze float64
-	working    bool
-	sway       bool // continuous gentle idle sway only while actively working/hovered
-	dormant    bool // true when unfocused or idle past mascotIdleSleep: no new blinks/glances
-	wasFocused bool
-	wakeAt     time.Time
-	happyUntil float64
+	double                  bool
+	working                 bool
+	sway                    bool // a gentle sway while she thinks or smiles
+	dormant                 bool // true when unfocused or idle past mascotIdleSleep: no new blinks
+	wasFocused              bool
+	wakeAt                  time.Time
+	happyUntil              float64
 }
 
 func newMascotState(now time.Time) *mascotState {
@@ -131,7 +130,7 @@ func newMascotState(now time.Time) *mascotState {
 		yaw: newMascotSpring(0, 0.55, 1), pitch: newMascotSpring(0, 0.55, 1), roll: newMascotSpring(0, 0.7, 1),
 		eyeX: newMascotSpring(0, 0.12, 1), eyeY: newMascotSpring(0, 0.12, 1),
 		open: newMascotSpring(1, 0.06, 1), smile: newMascotSpring(0, 0.25, 1),
-		nextBlink: 1.5, blinkPhase: -1, nextGaze: 2,
+		nextBlink: 1.5, blinkPhase: -1,
 	}
 }
 
@@ -146,7 +145,7 @@ func (m *mascotState) setWorking(on bool, now time.Time) {
 
 func (m *mascotState) setSway(on bool) { m.sway = on }
 
-// setDormant pauses spontaneous blinks and glances (Discord: Shovelry) so the
+// setDormant pauses spontaneous blinks (Discord: Shovelry) so the
 // mascot settles cleanly to neutral and stops scheduling Painter.After wakes.
 func (m *mascotState) setDormant(on bool, now time.Time) {
 	if m.dormant == on {
@@ -158,9 +157,6 @@ func (m *mascotState) setDormant(on bool, now time.Time) {
 		m.last = now
 		if m.nextBlink <= t {
 			m.nextBlink = t + 1.5 + m.rng.Float64()*2.5
-		}
-		if m.nextGaze <= t {
-			m.nextGaze = t + 2.0 + m.rng.Float64()*3.0
 		}
 	}
 }
@@ -188,18 +184,12 @@ func (m *mascotState) advance(now time.Time) {
 	}
 	t := now.Sub(m.t0).Seconds()
 	mood := m.mood(t)
-	if m.dormant && mood == mascotIdle {
-		m.gazeX, m.gazeY = 0, 0
-	} else if t > m.nextGaze {
-		if m.rng.Float64() < 0.45 {
-			m.gazeX, m.gazeY = (m.rng.Float64()*2-1)*0.7, (m.rng.Float64()*2-1)*0.35
-			m.nextGaze = t + 0.9 + m.rng.Float64()*1.2
-		} else {
-			m.gazeX, m.gazeY = 0, 0
-			m.nextGaze = t + 2 + m.rng.Float64()*3
-		}
-	}
-	gx, gy, roll, smile := m.gazeX, m.gazeY, 0.0, 0.0
+	// No glances at rest: on the sidebar's disc a glance moves her eyes
+	// and head less than half a pixel, yet kept the window drawing 30
+	// frames a second for most of the time she was awake, and the system
+	// composites the whole window for each (Discord: ACAne0320). She
+	// blinks; that shows.
+	gx, gy, roll, smile := 0.0, 0.0, 0.0, 0.0
 	switch mood {
 	case mascotThink:
 		// up and away in thought, her head rocking gently as she works it
@@ -272,10 +262,10 @@ func (m *mascotState) settled() bool {
 }
 
 // untilNext is how long until she next does something on her own: a
-// blink, a glance, or the end of a smile.
+// blink or the end of a smile.
 func (m *mascotState) untilNext(now time.Time) time.Duration {
 	t := now.Sub(m.t0).Seconds()
-	next := min(m.nextBlink, m.nextGaze)
+	next := m.nextBlink
 	if m.happyUntil > t {
 		next = min(next, m.happyUntil)
 	}
