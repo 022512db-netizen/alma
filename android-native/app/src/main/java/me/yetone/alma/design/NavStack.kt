@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -196,7 +197,15 @@ fun NavStack(
     val outerLayerActive = LocalLayerActive.current
     val transitioning by remember { derivedStateOf { progress.value < 0.999f } }
     CompositionLocalProvider(LocalNav provides path) {
-        BoxWithConstraints(modifier.fillMaxSize().background(background)) {
+        // Clipped to the stack, as UIKit's navigation controller clips its
+        // transition. The page under a sliding one shifts a third of the
+        // stack's width to the leading side; in a split view's page column
+        // (a tablet, an unfolded Galaxy Z Fold 7) that third was drawn over
+        // the list beside it, Alma's conversation with its composer and cards
+        // across the sidebar while an agent chat opened over it slid away
+        // (X: @jimlee0824v2). A stack that fills the window loses nothing:
+        // what it cuts was off screen.
+        BoxWithConstraints(modifier.fillMaxSize().clipToBounds().background(background)) {
             val width = with(LocalDensity.current) { maxWidth.toPx() }
             val dark = LocalDark.current
             val edge = Theme.Palette.border
