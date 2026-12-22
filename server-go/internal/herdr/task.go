@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 	"github.com/yetone/alma/server-go/internal/worktreedir"
@@ -1337,6 +1338,14 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		target := name
 		if target == "" {
 			target = pane
+		}
+		// So the thread it begins is named for this pane, with other Codex
+		// panes in the folder: on Windows no process says which is whose,
+		// and a Codex started there (a lead's thread, a handoff) stayed
+		// "no new Codex session" for good (X: @lingran7031). Herdr Core's
+		// finder knows its terminals by address.
+		if agent == "codex" {
+			herdrtranscript.NoteCodexPrompt(fromCoreID(pane), text, float64(time.Now().UnixMilli()))
 		}
 		if err := h.prompt(target, pane, text, true); err != nil {
 			h.dropBlank(pane, err)

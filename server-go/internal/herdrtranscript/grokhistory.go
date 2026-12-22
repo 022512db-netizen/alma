@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -376,12 +377,30 @@ func readdirNames(dir string) ([]string, error) {
 // in cwd, for a pane whose Grok doesn't report its session to herdr. Those
 // last written before since (ms) are left out.
 func GrokSessionIn(cwd string, since float64, sessions string, win bool) (string, bool) {
+	for _, c := range GrokSessionsIn(cwd, sessions, win) {
+		if c.Written >= since {
+			return c.ID, true
+		}
+	}
+	return "", false
+}
+
+// GrokSessionCandidate is one of Grok's sessions in a folder, with when its
+// chat_history.jsonl was last written (ms).
+type GrokSessionCandidate struct {
+	ID      string
+	Written float64
+}
+
+// GrokSessionsIn is grokSessionsIn: Grok's sessions in cwd, the most
+// recently written first.
+func GrokSessionsIn(cwd, sessions string, win bool) []GrokSessionCandidate {
 	if cwd == "" {
-		return "", false
+		return nil
 	}
 	projects, err := readdirNames(sessions)
 	if err != nil {
-		return "", false
+		return nil
 	}
 	realCwd := ""
 	if !win {
@@ -389,7 +408,7 @@ func GrokSessionIn(cwd string, since float64, sessions string, win bool) (string
 			realCwd = r
 		}
 	}
-	best, bestT, found := "", 0.0, false
+	var out []GrokSessionCandidate
 	for _, p := range projects {
 		dir, ok := grokDecodeDir(p)
 		if !ok || dir == "" {
@@ -410,12 +429,37 @@ func GrokSessionIn(cwd string, since float64, sessions string, win bool) (string
 			if err != nil {
 				continue
 			}
-			if t := mtimeMs(fi); t >= since && (!found || t > bestT) {
-				best, bestT, found = id, t, true
-			}
+			out = append(out, GrokSessionCandidate{ID: id, Written: mtimeMs(fi)})
 		}
 	}
-	return best, found
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Written > out[j].Written })
+	return out
+}
+
+// GrokSessionsFor is grokSessionsFor: GrokSessionsIn on this OS, looked up
+// again at most every two seconds per folder.
+func GrokSessionsFor(cwd, sessions string, now float64) []GrokSessionCandidate {
+	if cwd == "" {
+		return nil
+	}
+	key := sessions + "\x00" + cwd
+	grokMu.Lock()
+	known, ok := grokListed.get(key)
+	grokMu.Unlock()
+	if ok && now-known.at < 2000 {
+		return known.list
+	}
+	list := GrokSessionsIn(cwd, sessions, runtime.GOOS == "windows")
+	grokMu.Lock()
+	grokListed.set(key, grokList{at: now, list: list})
+	grokListed.trim()
+	grokMu.Unlock()
+	return list
+}
+
+type grokList struct {
+	at   float64
+	list []GrokSessionCandidate
 }
 
 // GrokSessionTitle returns the session_summary recorded in a Grok Build
@@ -497,6 +541,7 @@ var (
 	grokStamps jsMapCache[string]       // each session's files as last read, by copy
 	grokSeen   jsMapCache[*copyWritten] // what each copy has, by file
 	grokInDir  jsMapCache[grokFound]    // grokSessionFor's lookups
+	grokListed jsMapCache[grokList]     // grokSessionsFor's lookups
 )
 
 type grokFound struct {

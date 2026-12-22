@@ -473,3 +473,160 @@ func TestCodexSessionFinderLeftThreadStillWrittenComesBack(t *testing.T) {
 		t.Fatal("still noted as left")
 	}
 }
+
+// A working Codex pane no process speaks for (Windows) whose thread began
+// before this server first saw the pane (Alma restarted under it) gets the
+// thread it is writing; another pane waiting in the folder, an idle pane, or
+// a Codex Alma itself just started on a prompt do not (X: @lingran7031).
+func TestCodexSessionFinderWorkingPaneGetsOlderThreadWithoutProcesses(t *testing.T) {
+	home := t.TempDir()
+	now := float64(time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC).UnixMilli())
+	began := time.UnixMilli(int64(now - 35*60_000)).UTC()
+	dir := filepath.Join(home, ".codex", "sessions", began.Format("2006"), began.Format("01"), began.Format("02"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cwd := `D:\AI work\ANSI`
+	p := filepath.Join(dir, "rollout-"+began.Format("2006-01-02T15-04-05")+"-old-1.jsonl")
+	meta := `{"timestamp":"` + began.Format(time.RFC3339Nano) + `","type":"session_meta","payload":{"id":"old-1","cwd":"D:\\AI work\\ANSI","timestamp":"` + began.Format(time.RFC3339Nano) + `","originator":"codex-tui"}}` + "\n"
+	if err := os.WriteFile(p, []byte(meta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	touch := func(at float64) {
+		m := time.UnixMilli(int64(at))
+		if err := os.Chtimes(p, m, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finder := func(clock *float64) *CodexSessionFinder {
+		return NewCodexSessionFinder(CodexSessionFinderDeps{
+			Home:      home,
+			Now:       func() float64 { return *clock },
+			Processes: func() ([]CodexProcess, error) { return nil, nil },
+			Threads:   func() ([]CodexThread, error) { return nil, nil },
+			Zone:      time.UTC,
+		})
+	}
+	working := CodexPane{PaneID: "hct3s", Agent: "codex", Cwd: cwd, Status: "working"}
+
+	t.Run("working alone", func(t *testing.T) {
+		clock := now
+		f := finder(&clock)
+		touch(clock)
+		got := f.Find([]CodexPane{working}, nil, nil, nil)
+		if len(got) != 1 || got[0].PaneID != "hct3s" || got[0].SessionID != "old-1" {
+			t.Fatalf("Find = %+v, want old-1 for hct3s", got)
+		}
+	})
+	t.Run("not written since", func(t *testing.T) {
+		clock := now
+		f := finder(&clock)
+		touch(clock - 120_000)
+		if got := f.Find([]CodexPane{working}, nil, nil, nil); len(got) != 0 {
+			t.Fatalf("Find = %+v, want none for a thread not written since", got)
+		}
+	})
+	t.Run("idle", func(t *testing.T) {
+		clock := now
+		f := finder(&clock)
+		touch(clock)
+		idle := working
+		idle.Status = "idle"
+		if got := f.Find([]CodexPane{idle}, nil, nil, nil); len(got) != 0 {
+			t.Fatalf("Find = %+v, want none for an idle pane", got)
+		}
+	})
+	t.Run("folder-mate waiting", func(t *testing.T) {
+		clock := now
+		f := finder(&clock)
+		touch(clock)
+		mate := CodexPane{PaneID: "hct3t", Agent: "codex", Cwd: cwd, Status: "working"}
+		if got := f.Find([]CodexPane{working, mate}, nil, nil, nil); len(got) != 0 {
+			t.Fatalf("Find = %+v, want none with a folder-mate waiting", got)
+		}
+	})
+	t.Run("named folder-mate", func(t *testing.T) {
+		clock := now
+		f := finder(&clock)
+		touch(clock)
+		mate := CodexPane{PaneID: "hct3t", Agent: "codex", Cwd: cwd, Status: "working", Session: &CodexPaneSession{Agent: "codex", Value: "other"}}
+		got := f.Find([]CodexPane{working, mate}, nil, nil, nil)
+		if len(got) != 1 || got[0].SessionID != "old-1" {
+			t.Fatalf("Find = %+v, want old-1 (the folder-mate has its own)", got)
+		}
+	})
+	t.Run("claimed", func(t *testing.T) {
+		clock := now
+		f := finder(&clock)
+		touch(clock)
+		mate := CodexPane{PaneID: "hct3t", Agent: "codex", Cwd: cwd, Status: "working", Session: &CodexPaneSession{Agent: "codex", Value: "old-1"}}
+		if got := f.Find([]CodexPane{working, mate}, nil, nil, nil); len(got) != 0 {
+			t.Fatalf("Find = %+v, want none: another pane shows old-1", got)
+		}
+	})
+	t.Run("Alma started it", func(t *testing.T) {
+		defer ForgetCodexPrompts()
+		clock := now
+		f := finder(&clock)
+		touch(clock)
+		NoteCodexPrompt("hct3s", "Fix the login race", clock)
+		if got := f.Find([]CodexPane{working}, nil, nil, nil); len(got) != 0 {
+			t.Fatalf("Find = %+v, want none: Alma started this Codex on a new thread", got)
+		}
+	})
+}
+
+// What Alma typed into a new Codex pane names its thread among several begun
+// in one folder with no processes to tell them apart (Windows): the
+// handoff's and a lead thread's Codex (X: @lingran7031).
+func TestCodexSessionFinderToldPromptWithoutProcesses(t *testing.T) {
+	defer ForgetCodexPrompts()
+	home := t.TempDir()
+	now := float64(time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC).UnixMilli())
+	cwd := `D:\AI work\ANSI`
+	write := func(id, ask string, at float64) {
+		ts := time.UnixMilli(int64(at)).UTC()
+		dir := filepath.Join(home, ".codex", "sessions", ts.Format("2006"), ts.Format("01"), ts.Format("02"))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(dir, "rollout-"+ts.Format("2006-01-02T15-04-05")+"-"+id+".jsonl")
+		body := `{"timestamp":"` + ts.Format(time.RFC3339Nano) + `","type":"session_meta","payload":{"id":"` + id + `","cwd":"D:\\AI work\\ANSI","timestamp":"` + ts.Format(time.RFC3339Nano) + `","originator":"codex-tui"}}` + "\n" +
+			`{"timestamp":"` + ts.Format(time.RFC3339Nano) + `","type":"event_msg","payload":{"type":"user_message","message":` + strconv.Quote(ask) + `}}` + "\n"
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m := time.UnixMilli(int64(at))
+		if err := os.Chtimes(p, m, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock := now
+	f := NewCodexSessionFinder(CodexSessionFinderDeps{
+		Home:      home,
+		Now:       func() float64 { return clock },
+		Processes: func() ([]CodexProcess, error) { return nil, nil },
+		Threads:   func() ([]CodexThread, error) { return nil, nil },
+		Zone:      time.UTC,
+	})
+	a := CodexPane{PaneID: "hct3s", Agent: "codex", Cwd: cwd, Status: "working"}
+	b := CodexPane{PaneID: "hct3t", Agent: "codex", Cwd: cwd, Status: "working"}
+	if got := f.Find([]CodexPane{a, b}, nil, nil, nil); len(got) != 0 {
+		t.Fatalf("Find = %+v before any thread", got)
+	}
+	NoteCodexPrompt("hct3s", "This conversation continues one handed off from 「直接放置可冲断」", clock)
+	NoteCodexPrompt("hct3t", "只读监听现场网关与 PLC", clock)
+	clock += 5_000
+	write("thread-b", "只读监听现场网关与 PLC", clock-2_000)
+	write("thread-a", "This conversation continues one handed off from 「直接放置可冲断」", clock-1_000)
+	got := f.Find([]CodexPane{a, b}, nil, nil, nil)
+	want := map[string]string{"hct3s": "thread-a", "hct3t": "thread-b"}
+	if len(got) != 2 {
+		t.Fatalf("Find = %+v, want %v", got, want)
+	}
+	for _, n := range got {
+		if want[n.PaneID] != n.SessionID {
+			t.Fatalf("Find = %+v, want %v", got, want)
+		}
+	}
+}

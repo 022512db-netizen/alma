@@ -275,12 +275,17 @@ export function grokSessionDir(id: string, sessions = grokSessionsDir()): string
  * its folder had before it.
  */
 export function grokSessionIn(cwd: string, since = 0, sessions = grokSessionsDir(), platform: NodeJS.Platform = process.platform): string | null {
-    if (!cwd) return null;
+    return grokSessionsIn(cwd, sessions, platform).find(c => c.written >= since)?.id ?? null;
+}
+
+/** Grok's sessions in `cwd`, the most recently written first. */
+export function grokSessionsIn(cwd: string, sessions = grokSessionsDir(), platform: NodeJS.Platform = process.platform): { id: string; written: number }[] {
+    if (!cwd) return [];
     let projects: string[];
     try {
         projects = fs.readdirSync(sessions);
     } catch {
-        return null;
+        return [];
     }
     let realCwd = '';
     try {
@@ -288,7 +293,7 @@ export function grokSessionIn(cwd: string, since = 0, sessions = grokSessionsDir
     } catch {
         /* missing or remote path */
     }
-    let best: { id: string; t: number } | null = null;
+    const out: { id: string; written: number }[] = [];
     for (const p of projects) {
         const dir = decodeDir(p);
         if (!dir || (!grokSameDir(dir, cwd, platform) && (!realCwd || !grokSameDir(dir, realCwd, platform)))) continue;
@@ -306,10 +311,10 @@ export function grokSessionIn(cwd: string, since = 0, sessions = grokSessionsDir
             } catch {
                 continue;
             }
-            if (t >= since && (!best || t > best.t)) best = { id, t };
+            out.push({ id, written: t });
         }
     }
-    return best?.id ?? null;
+    return out.sort((a, b) => b.written - a.written);
 }
 
 /** The session_summary recorded in a Grok Build session's summary.json, or null when absent. */
@@ -415,6 +420,20 @@ export function grokHistoryCopyDir(id: string, src: string, dir = grokCopiesDir(
 }
 
 const inDir = new Map<string, { at: number; id: string | null }>();
+
+const listed = new Map<string, { at: number; list: { id: string; written: number }[] }>();
+
+/** `grokSessionsIn`, looked up again at most every two seconds per folder. */
+export function grokSessionsFor(cwd: string, sessions = grokSessionsDir(), now = Date.now()): { id: string; written: number }[] {
+    if (!cwd) return [];
+    const key = `${sessions}\0${cwd}`;
+    const known = listed.get(key);
+    if (known && now - known.at < 2_000) return known.list;
+    const list = grokSessionsIn(cwd, sessions);
+    listed.set(key, { at: now, list });
+    if (listed.size > 64) listed.delete(listed.keys().next().value as string);
+    return list;
+}
 
 /** `grokSessionIn`, looked up again at most every two seconds per folder. */
 export function grokSessionFor(cwd: string, since = 0, sessions = grokSessionsDir(), now = Date.now()): string | null {

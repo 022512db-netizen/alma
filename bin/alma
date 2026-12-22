@@ -697,6 +697,31 @@ function exportThreadMarkdown(thread, full) {
     return out;
 }
 
+// Text a Windows PowerShell pipe turned to ASCII: every character past
+// 7-bit became '?', so a CJK word is a run of them and nothing non-ASCII is
+// left (an ASCII text with ??? in it may go as an argument instead).
+function looksAsciiMangled(text) {
+    return !/[^\x00-\x7f]/.test(text) && /\?{3,}/.test(text);
+}
+
+// `--file -`: the text on stdin, refused when a Windows PowerShell pipe
+// took its non-ASCII away. PowerShell pipes text to a program in ASCII
+// unless $OutputEncoding says otherwise: a Chinese brief arrived as ?????,
+// and the thread got that (X: @lingran7031).
+function pipedText(platform = process.platform) {
+    const text = _fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, '');
+    if (platform === 'win32' && looksAsciiMangled(text)) {
+        console.error(
+            "Error: the text on stdin lost its non-ASCII characters (they came as '?'): Windows PowerShell pipes ASCII by default.\n" +
+                'Make the pipe UTF-8 first, in the same command:\n' +
+                "$OutputEncoding = [Text.UTF8Encoding]::new($false)\n@'\n…\n'@ | alma lead spawn \"<title>\" --file -\n" +
+                '(or give the text as a quoted argument, which keeps it).',
+        );
+        process.exit(1);
+    }
+    return text;
+}
+
 function truncate(str, len = 60) {
     if (!str) return '';
     return str.length > len ? str.slice(0, len - 1) + '…' : str;
@@ -7671,7 +7696,7 @@ Without --squad: the squad for this folder, or the only one.`;
         const textArg = () => {
             const file = flag('--file');
             if (file !== undefined) {
-                if (file === '-') return _fs.readFileSync(0, 'utf8');
+                if (file === '-') return pipedText();
                 const resolved = _path.isAbsolute(file) ? file : _path.resolve(process.cwd(), file);
                 try {
                     return _fs.readFileSync(resolved, 'utf8');
@@ -8000,8 +8025,9 @@ Without --squad: the squad for this folder, or the only one.`;
         const q = o => new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))).toString();
         const bodyText = () => {
             const file = flag('--file');
-            if (file !== undefined) return file === '-' ? _fs.readFileSync(0, 'utf8') : _fs.readFileSync(file, 'utf8');
-            return null;
+            if (file === undefined) return null;
+            if (file !== '-') return _fs.readFileSync(file, 'utf8');
+            return pipedText();
         };
         const ago = ms => {
             const s = Math.max(0, Math.round((Date.now() - ms) / 1000));

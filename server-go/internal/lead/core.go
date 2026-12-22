@@ -468,6 +468,9 @@ func bashRefusal(command string, depth int, ps bool) string {
 	if depth > 4 {
 		return "too deeply nested"
 	}
+	if ps {
+		command = stripUTF8Encoding(command)
+	}
 	s := scan(stripHeredocs(command, ps), ps)
 	if s.backtick {
 		return "backticks are not allowed in a lead; use $( … )"
@@ -505,6 +508,28 @@ func bashRefusal(command string, depth int, ps bool) string {
 		}
 	}
 	return ""
+}
+
+// psUTF8Statement is PS_UTF8_STATEMENT: a PowerShell statement that sets
+// the pipe's (or console's) text encoding to UTF-8, a whole statement
+// between ; or newlines.
+var psUTF8Statement = regexp.MustCompile(`(?i)(^|[;\n])[ \t]*(?:(?:\$OutputEncoding|\[(?:System\.)?Console\]::(?:Output|Input)Encoding)[ \t]*=[ \t]*)+` +
+	`(?:\[(?:System\.)?Text\.UTF8Encoding\]::new\([ \t]*(?:\$(?:false|true))?[ \t]*\)|\[(?:System\.)?Text\.Encoding\]::UTF8|New-Object[ \t]+(?:System\.)?Text\.UTF8Encoding(?:[ \t]+\$(?:false|true))?)` +
+	`[ \t\r]*(;|\n|$)`)
+
+// stripUTF8Encoding is stripUtf8Encoding: a PowerShell command without
+// the statements that make its pipe UTF-8. Windows PowerShell pipes text
+// to a program (`@'…'@ | alma lead spawn "t" --file -`) in ASCII unless
+// $OutputEncoding says otherwise, and every Chinese character of a brief
+// reached the thread as '?'; the lead's own fix was refused (X: @lingran7031).
+func stripUTF8Encoding(command string) string {
+	for {
+		next := psUTF8Statement.ReplaceAllString(command, "${1}${2}")
+		if next == command {
+			return command
+		}
+		command = next
+	}
 }
 
 // BashDenial is leadBashDenial.

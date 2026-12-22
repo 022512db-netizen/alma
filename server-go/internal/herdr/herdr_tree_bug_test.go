@@ -1,8 +1,10 @@
 package herdr
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -395,5 +397,85 @@ func TestChatStreamDetectsInodeReplacementAndPathMove(t *testing.T) {
 		if n.PaneID == "hc:main" {
 			t.Fatalf("main Codex stole child rollout: %+v", n)
 		}
+	}
+}
+
+// A Grok lead and the Grok thread it starts share a folder (its worktree):
+// the lead keeps the session it had, the thread gets the one it begins, and
+// neither chat says Alma can't tell which Grok session it is (X: @lingran7031).
+func TestPaneSourcesGrokLeadAndThreadInOneFolder(t *testing.T) {
+	home := t.TempDir()
+	cwd := "/work/extreme-bandicoot"
+	if runtime.GOOS == "windows" {
+		cwd = `D:\workspaces\alma\extreme-bandicoot`
+	}
+	proj := filepath.Join(home, ".grok", "sessions", url.QueryEscape(cwd))
+	write := func(id string, at float64) {
+		d := filepath.Join(proj, id)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(d, "chat_history.jsonl")
+		if err := os.WriteFile(f, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m := time.UnixMilli(int64(at))
+		if err := os.Chtimes(f, m, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const s1 = "11111111-1111-4111-8111-111111111111"
+	const s2 = "22222222-2222-4222-8222-222222222222"
+	now := 1_000_000_000.0
+	lead := obj("pane_id", "hc:lead", "agent", "grok", "cwd", cwd)
+	rev := obj("pane_id", "hc:rev", "agent", "grok", "cwd", cwd)
+	rawSnap := obj("panes", []any{lead})
+	src := NewPaneSources(PaneSourcesOptions{
+		Home:        home,
+		Sleep:       NewHerdrSleep("", nil),
+		Getenv:      func(string) string { return "" },
+		RawSnapshot: func() *jsonx.Object { return rawSnap },
+		Now:         func() float64 { return now },
+	})
+	session := func(id string, p *jsonx.Object) any {
+		got := src.Extras(id, p)
+		if got == nil {
+			return nil
+		}
+		return routeField(got, "agent_session", "value")
+	}
+	// The lead, alone, has its session.
+	now += 100_000
+	if got := session("hc:lead", lead); got != nil {
+		t.Fatalf("lead before Grok wrote: %v", got)
+	}
+	write(s1, now+1_000)
+	now += 3_000
+	if got := session("hc:lead", lead); got != s1 {
+		t.Fatalf("lead alone = %v, want %s", got, s1)
+	}
+	// It starts a Grok thread in its folder; the lead goes on writing.
+	now += 100_000
+	rawSnap = obj("panes", []any{lead, rev})
+	write(s1, now-500)
+	if got := session("hc:lead", lead); got != s1 {
+		t.Fatalf("lead with a Grok thread beside it = %v, want %s", got, s1)
+	}
+	if got := session("hc:rev", rev); got != nil {
+		t.Fatalf("thread before its Grok wrote = %v, want none (not the lead's)", got)
+	}
+	// The thread's Grok begins its own session.
+	write(s2, now+1_000)
+	now += 3_000
+	if got := session("hc:rev", rev); got != s2 {
+		t.Fatalf("thread = %v, want %s", got, s2)
+	}
+	write(s1, now)
+	now += 3_000
+	if got := session("hc:lead", lead); got != s1 {
+		t.Fatalf("lead after the thread began = %v, want %s", got, s1)
+	}
+	if got := session("hc:rev", rev); got != s2 {
+		t.Fatalf("thread after the lead wrote = %v, want %s", got, s2)
 	}
 }

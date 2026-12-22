@@ -483,6 +483,16 @@ const LeadSkill = "---\n" +
 	"   EOF\n" +
 	"   ```\n" +
 	"\n" +
+	"   In Windows PowerShell, pipe a here-string, with a UTF-8 pipe first, or\n" +
+	"   every non-ASCII character of it reaches the thread as `?`:\n" +
+	"\n" +
+	"   ```powershell\n" +
+	"   $OutputEncoding = [Text.UTF8Encoding]::new($false)\n" +
+	"   @'\n" +
+	"   …the whole brief…\n" +
+	"   '@ | alma lead spawn --agent codex \"Fix the login race\" --file -\n" +
+	"   ```\n" +
+	"\n" +
 	"   Coding work goes to a coding agent in an existing project workspace\n" +
 	"   (`--workspace <name|id>`, optionally with `--cwd` for a subfolder or git\n" +
 	"   worktree; default `--cwd` is this conversation's project folder, and git\n" +

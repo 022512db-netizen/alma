@@ -85,6 +85,8 @@ type PaneSources struct {
 	opencode, grok *herdrtranscript.OpencodeTabStarts
 	ocClaimsMu     sync.Mutex
 	ocClaims       map[string]opencodeClaim
+	grokClaimsMu   sync.Mutex
+	grokClaims     map[string]opencodeClaim
 	extras         *PaneExtras
 }
 
@@ -197,6 +199,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 			id, _ := herdrtranscript.GrokSessionFor(cwd, since, dir, o.Now())
 			return id
 		},
+		GrokResolve:       s.resolveGrokSession,
 		RemoteGrokSession: o.RemoteGrokSession,
 		SharedFolderAgent: s.hasSharedFolderAgent,
 		TurnTitle:       s.Turns.Get,
@@ -430,6 +433,141 @@ func (s *PaneSources) resolveOpencodeSession(paneID, cwd, title string, since fl
 	s.ocClaims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: best.ID}
 	return best.ID
 }
+// resolveGrokSession matches a local Grok Build pane (whose Grok reports no
+// session to herdr) to its session in its folder, as resolveOpencodeSession
+// does OpenCode's. A lead and the Grok thread it starts work in one folder
+// (its worktree), and two Grok panes in a folder used to give neither a
+// session: the lead's chat said Alma can't tell which Grok session it is
+// while its terminal showed the whole conversation (X: @lingran7031).
+//  1. Alone in its folder, a pane follows the newest unclaimed session
+//     written since its Grok began (a /new too).
+//  2. A pane that has one keeps it when another Grok opens in its folder.
+//  3. A pane without one, in a shared folder, takes the newest unclaimed
+//     session written since it began when no other pane without one could
+//     have written it.
+func (s *PaneSources) resolveGrokSession(paneID, cwd string, since float64) string {
+	if cwd == "" {
+		return ""
+	}
+	dir := herdrtranscript.GrokSessionsDir(herdrtranscript.GrokHome(s.o.Getenv("GROK_HOME"), s.o.Home))
+	wantKey := herdrtranscript.SamePath(cwd)
+	snap := s.rawOrCurrentSnapshot()
+	type grokPeer struct {
+		id      string
+		rawSess string
+	}
+	var peers []grokPeer
+	liveSameAgent := map[string]string{}
+	authTaken := map[string]bool{}
+	if snap != nil {
+		for _, v := range asAnyList(ccGet(snap, "panes")) {
+			p := objOf(v)
+			if p == nil {
+				continue
+			}
+			pid, _ := p.Val("pane_id").(string)
+			if pid == "" || s.RemoteAddress(pid) != "" {
+				continue
+			}
+			rawSess, _ := routeField(p, "agent_session", "value").(string)
+			if pid != paneID && rawSess != "" {
+				authTaken[rawSess] = true
+			}
+			if a, _ := p.Val("agent").(string); a != "grok" {
+				continue
+			}
+			f, _ := paneFolderOf(p).(string)
+			fk := herdrtranscript.SamePath(f)
+			liveSameAgent[pid] = fk
+			if pid != paneID && f != "" && fk == wantKey {
+				peers = append(peers, grokPeer{id: pid, rawSess: rawSess})
+			}
+		}
+	}
+
+	s.grokClaimsMu.Lock()
+	defer s.grokClaimsMu.Unlock()
+	if s.grokClaims == nil {
+		s.grokClaims = map[string]opencodeClaim{}
+	}
+	if snap != nil {
+		for pid, cl := range s.grokClaims {
+			if fk, alive := liveSameAgent[pid]; !alive || fk != cl.cwdKey {
+				delete(s.grokClaims, pid)
+			}
+		}
+	}
+	taken := map[string]bool{}
+	for sid := range authTaken {
+		taken[sid] = true
+	}
+	for pid, cl := range s.grokClaims {
+		if pid != paneID && cl.sessionID != "" {
+			taken[cl.sessionID] = true
+		}
+	}
+	prev := s.grokClaims[paneID]
+	if prev.cwdKey != wantKey {
+		prev = opencodeClaim{}
+	}
+	now := s.o.Now()
+	cands := herdrtranscript.GrokSessionsFor(cwd, dir, now)
+	keep := func() bool {
+		if prev.sessionID == "" || authTaken[prev.sessionID] {
+			return false
+		}
+		if len(cands) == 0 {
+			return true
+		}
+		for _, c := range cands {
+			if c.ID == prev.sessionID {
+				return true
+			}
+		}
+		return false
+	}
+	var best *herdrtranscript.GrokSessionCandidate
+	for i := range cands {
+		if !taken[cands[i].ID] && cands[i].Written >= since {
+			best = &cands[i]
+			break
+		}
+	}
+
+	// 1. Alone in the folder.
+	if len(peers) == 0 {
+		if best != nil {
+			s.grokClaims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: best.ID}
+			return best.ID
+		}
+		if keep() {
+			return prev.sessionID
+		}
+		return ""
+	}
+	// 2. Shared, and this pane has its session.
+	if keep() {
+		return prev.sessionID
+	}
+	// 3. Shared, unsettled.
+	if best == nil {
+		return ""
+	}
+	for _, peer := range peers {
+		if peer.rawSess != "" {
+			continue
+		}
+		if cl, ok := s.grokClaims[peer.id]; ok && cl.cwdKey == wantKey && cl.sessionID != "" {
+			continue
+		}
+		if best.Written >= s.grok.Since(peer.id, "grok", now) {
+			return ""
+		}
+	}
+	s.grokClaims[paneID] = opencodeClaim{cwdKey: wantKey, sessionID: best.ID}
+	return best.ID
+}
+
 // PaneSession is paneSession: the pane in the snapshot last sent, nil for
 // none.
 func (s *PaneSources) PaneSession(paneID string) *jsonx.Object {

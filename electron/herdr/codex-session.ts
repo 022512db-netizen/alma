@@ -473,6 +473,38 @@ export class CodexSessionFinder {
             give(paneId, list[0].id);
         }
 
+        // A working Codex no process speaks for (Windows, where none is read)
+        // gets the one thread of its folder that began before the pane was
+        // first seen and is being written now. A Codex already running when
+        // this server first looked (Alma restarted or updated under it), or
+        // one whose fence a misread screen moved, began its thread before
+        // that fence, so the fits above never see it, and its chat said "no
+        // new Codex session in this folder" while it worked on (X:
+        // @lingran7031). Another pane waiting in the folder, or the thread
+        // wanted by two, keeps it unsaid.
+        const working: { paneId: string; list: Rollout[] }[] = [];
+        for (const p of waiting) {
+            if (given.has(p.pane_id) || own.has(p.pane_id) || !(p.agent_status === 'working' || p.agent_status === 'blocked')) continue;
+            if (waiting.some(q => q.pane_id !== p.pane_id && !given.has(q.pane_id) && q.cwd === p.cwd)) continue;
+            const s = startOf(p);
+            const t0 = told.get(p.pane_id);
+            if (t0 && t0.at >= s - LEAD_MS) continue; // Alma started this Codex: its thread is a new one
+            const list: Rollout[] = [];
+            let fresh = false;
+            for (const r of this.written(s, t)) {
+                if (!r.tui || r.cwd !== p.cwd || claimed.has(r.id)) continue;
+                if (r.started >= s - LEAD_MS) fresh = true; // one begun since: the fits' to give, not this
+                else if ((r.written ?? 0) >= s && (r.written ?? 0) >= t - FRESH_MS) list.push(r);
+            }
+            if (!fresh) working.push({ paneId: p.pane_id, list });
+        }
+        for (const o of working) {
+            if (o.list.length !== 1) continue;
+            const r = o.list[0];
+            if (working.some(x => x.paneId !== o.paneId && x.list.some(y => y.id === r.id)) || claimed.has(r.id)) continue;
+            give(o.paneId, r.id);
+        }
+
         // Why each pane still has no thread, for its empty chat to say.
         for (const p of waiting) {
             if (given.has(p.pane_id) || !p.cwd) {

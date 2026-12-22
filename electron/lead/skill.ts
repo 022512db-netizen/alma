@@ -49,6 +49,16 @@ in Alma, \`$HERDR_PANE_ID\` / \`$HC_TERMINAL_ID\` in herdr).
    EOF
    \`\`\`
 
+   In Windows PowerShell, pipe a here-string, with a UTF-8 pipe first, or
+   every non-ASCII character of it reaches the thread as \`?\`:
+
+   \`\`\`powershell
+   $OutputEncoding = [Text.UTF8Encoding]::new($false)
+   @'
+   …the whole brief…
+   '@ | alma lead spawn --agent codex "Fix the login race" --file -
+   \`\`\`
+
    Coding work goes to a coding agent in an existing project workspace
    (\`--workspace <name|id>\`, optionally with \`--cwd\` for a subfolder or git
    worktree; default \`--cwd\` is this conversation's project folder, and git

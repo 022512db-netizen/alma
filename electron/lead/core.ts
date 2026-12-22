@@ -300,12 +300,35 @@ function commandOf(segment: string): { prog: string; args: string } {
 }
 
 /**
+ * A PowerShell statement that sets the pipe's (or console's) text encoding
+ * to UTF-8, a whole statement between ; or newlines.
+ */
+const PS_UTF8_STATEMENT =
+    /(^|[;\n])[ \t]*(?:(?:\$OutputEncoding|\[(?:System\.)?Console\]::(?:Output|Input)Encoding)[ \t]*=[ \t]*)+(?:\[(?:System\.)?Text\.UTF8Encoding\]::new\([ \t]*(?:\$(?:false|true))?[ \t]*\)|\[(?:System\.)?Text\.Encoding\]::UTF8|New-Object[ \t]+(?:System\.)?Text\.UTF8Encoding(?:[ \t]+\$(?:false|true))?)[ \t\r]*(;|\n|$)/gi;
+
+/**
+ * A PowerShell command without the statements that make its pipe UTF-8.
+ * Windows PowerShell pipes text to a program (`@'…'@ | alma lead spawn "t"
+ * --file -`) in ASCII unless $OutputEncoding says otherwise, and every
+ * Chinese character of a brief reached the thread as '?'; the lead's own
+ * fix was refused (X: @lingran7031).
+ */
+export function stripUtf8Encoding(command: string): string {
+    for (;;) {
+        const next = command.replace(PS_UTF8_STATEMENT, '$1$2');
+        if (next === command) return command;
+        command = next;
+    }
+}
+
+/**
  * Whether a lead may run this Bash command (a PowerShell one with `ps`):
  * null when it may, else why not. A lead directs; its threads do the work
  * (docs/lead.md, "Lead mode").
  */
 export function leadBashRefusal(command: string, depth = 0, ps = false): string | null {
     if (depth > 4) return 'too deeply nested';
+    if (ps) command = stripUtf8Encoding(command);
     const s = scan(stripHeredocs(command, ps), ps);
     if (s.backtick) return 'backticks are not allowed in a lead; use $( … )';
     if (s.writes) return 'a lead does not write files (no > redirection)';

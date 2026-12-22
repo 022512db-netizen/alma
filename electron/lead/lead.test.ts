@@ -816,6 +816,13 @@ describe('lead mode hook', () => {
         expect(ps('alma lead read (Remove-Item a)')).toContain('`Remove-Item`');
         expect(ps('alma lead read @(Get-Content ids.txt)')).toBeNull();
         expect(ps('alma lead spawn "Fix it (all of it)" "Read the docx (Sunfull EMS) and fix it"')).toBeNull();
+        // A UTF-8 pipe first, so a Chinese brief is not sent as '?' (X: @lingran7031).
+        expect(ps("$OutputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)\n@'\n修复登录页；别动 > 配置\n'@ | alma lead spawn --agent codex \"修复\" --file -")).toBeNull();
+        expect(ps('$OutputEncoding = [System.Text.Encoding]::UTF8; Get-Content brief.md | alma lead send "#1" --file -')).toBeNull();
+        expect(ps('[Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false\r\nalma lead status')).toBeNull();
+        expect(ps('$OutputEncoding = [Text.UTF8Encoding]::new(); Remove-Item a')).toContain('`Remove-Item`');
+        expect(ps('$OutputEncoding = (Remove-Item a)')).toContain('is not available');
+        expect(ps('$x = [Text.UTF8Encoding]::new($false); alma lead status')).toContain('is not available');
         // Not PowerShell: a here-string is no heredoc to bash.
         expect(leadHookRefusal(grok('run_terminal_command', { command: "@'\nDon't > touch\n'@ | alma lead spawn \"t\" --file -" }), 'darwin')).toContain('Refused');
         // Codex on Windows, as an argv.

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -632,9 +633,17 @@ func TestTaskWslCodexNoDaemonAndCoreStartError(t *testing.T) {
 		t.Fatalf("expected no host --no-daemon on WSL pane, got args=%s", js(wslArgs.Val("args")))
 	}
 
+	herdrtranscript.ForgetCodexPrompts()
+	defer herdrtranscript.ForgetCodexPrompts()
 	localArgs, _, gotLocal := runStart("hc:t1", nil)
 	if gotLocal.Val("error") != nil {
 		t.Fatalf("unexpected error on local codex start: %s", js(gotLocal))
+	}
+	// Its first message is noted for the pane, so the thread it begins is
+	// its own with other Codex panes in the folder and no process to say
+	// whose is whose, as on Windows (X: @lingran7031).
+	if !herdrtranscript.CodexPromptNoted("t1") {
+		t.Fatal("a Codex task start did not note its first message for the session finder")
 	}
 	if js(localArgs.Val("args")) != `["--no-daemon"]` {
 		t.Fatalf("expected --no-daemon on local pane, got %s", js(localArgs.Val("args")))

@@ -36,7 +36,7 @@ import { agyPastSessions, claudePastSessions, codexPastSessions, isPastId, pastC
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piReportSeq, piSessionReport, piSessionTitle, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
 import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionsFor, opencodeTitleMatches } from './opencode-history';
-import { grokHistoryCopy, grokSessionFor, grokSessionTitle } from './grok-history';
+import { grokHistoryCopy, grokSessionTitle, grokSessionsFor } from './grok-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, agySessionTitle, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
 import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './workspace-dirs';
@@ -789,6 +789,7 @@ export class HerdrService {
     private readonly opencodeStarts = new OpencodeTabStarts();
     private readonly opencodeClaims = new Map<string, { cwdKey: string; sessionId: string }>();
     private readonly grokStarts = new OpencodeTabStarts(Date.now(), 15_000, 2_000, 'grok');
+    private readonly grokClaims = new Map<string, { cwdKey: string; sessionId: string }>();
     private sessionRepairTriedAt = 0;
     private seenOnlineState = false;
     private wasOnline = false;
@@ -940,9 +941,7 @@ export class HerdrService {
                     const grokCwd = ((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '';
                     grok = grokAddr
                         ? (this.core?.remoteGrokSession(grokAddr, grokCwd, grokSince) ?? null)
-                        : !this.hasSharedFolderAgent(id, 'grok', grokCwd)
-                          ? grokSessionFor(grokCwd, grokSince)
-                          : null;
+                        : this.resolveGrokSession(id, grokCwd, grokSince);
                 }
             }
             // agy's question (its ask_question tool) is in its transcript
@@ -1122,21 +1121,6 @@ export class HerdrService {
         await this.repairCoreSession();
     }
 
-    /** Whether another local pane of the same agent shares `cwd` in the current snapshot. */
-    private hasSharedFolderAgent(paneId: string, agent: string, cwd: string): boolean {
-        if (!cwd) return false;
-        const snap = (this.hub.rawSnapshot() ?? this.hub.currentSnapshot()) as { panes?: PaneSession[] } | null;
-        if (!snap?.panes) return false;
-        const key = samePath(cwd);
-        return snap.panes.some(
-            p =>
-                p.pane_id !== paneId &&
-                p.agent === agent &&
-                !this.remoteAddress(p.pane_id) &&
-                samePath(p.foreground_cwd || p.cwd || '') === key
-        );
-    }
-
     /**
      * Matches an OpenCode pane to its session without cross-talk when several
      * local OpenCode panes share a folder:
@@ -1225,6 +1209,76 @@ export class HerdrService {
         this.opencodeClaims.set(paneId, { cwdKey: wantKey, sessionId: best.id });
         return best.id;
     }
+    /**
+     * Matches a local Grok Build pane (whose Grok reports no session to
+     * herdr) to its session in its folder, as resolveOpencodeSession does
+     * OpenCode's. A lead and the Grok thread it starts work in one folder
+     * (its worktree), and two Grok panes in a folder used to give neither a
+     * session: the lead's chat said Alma can't tell which Grok session it is
+     * while its terminal showed the whole conversation (X: @lingran7031).
+     * 1. Alone in its folder, a pane follows the newest unclaimed session
+     *    written since its Grok began (a /new too).
+     * 2. A pane that has one keeps it when another Grok opens in its folder.
+     * 3. A pane without one, in a shared folder, takes the newest unclaimed
+     *    session written since it began when no other pane without one could
+     *    have written it.
+     */
+    private resolveGrokSession(paneId: string, cwd: string, since: number): string | null {
+        if (!cwd) return null;
+        const wantKey = samePath(cwd);
+        const snap = (this.hub.rawSnapshot() ?? this.hub.currentSnapshot()) as { panes?: PaneSession[] } | null;
+        const peers: { id: string; rawSess: string }[] = [];
+        const liveSameAgent = new Map<string, string>();
+        const authTaken = new Set<string>();
+        if (snap?.panes) {
+            for (const p of snap.panes) {
+                if (!p.pane_id || this.remoteAddress(p.pane_id)) continue;
+                const rawSess = p.agent_session?.value ?? '';
+                if (p.pane_id !== paneId && rawSess) authTaken.add(rawSess);
+                if (p.agent !== 'grok') continue;
+                const f = p.foreground_cwd || p.cwd || '';
+                const fk = samePath(f);
+                liveSameAgent.set(p.pane_id, fk);
+                if (p.pane_id !== paneId && f && fk === wantKey) peers.push({ id: p.pane_id, rawSess });
+            }
+            for (const [pid, cl] of this.grokClaims) {
+                const fk = liveSameAgent.get(pid);
+                if (fk === undefined || fk !== cl.cwdKey) this.grokClaims.delete(pid);
+            }
+        }
+        const taken = new Set<string>(authTaken);
+        for (const [pid, cl] of this.grokClaims) {
+            if (pid !== paneId && cl.sessionId) taken.add(cl.sessionId);
+        }
+        const rawPrev = this.grokClaims.get(paneId);
+        const prev = rawPrev && rawPrev.cwdKey === wantKey ? rawPrev : undefined;
+        const now = Date.now();
+        const cands = grokSessionsFor(cwd, undefined, now);
+        const keep = () => !!prev?.sessionId && !authTaken.has(prev.sessionId) && (cands.length === 0 || cands.some(c => c.id === prev.sessionId));
+        const best = cands.find(c => !taken.has(c.id) && c.written >= since);
+
+        // 1. Alone in the folder.
+        if (peers.length === 0) {
+            if (best) {
+                this.grokClaims.set(paneId, { cwdKey: wantKey, sessionId: best.id });
+                return best.id;
+            }
+            return keep() ? prev!.sessionId : null;
+        }
+        // 2. Shared, and this pane has its session.
+        if (keep()) return prev!.sessionId;
+        // 3. Shared, unsettled.
+        if (!best) return null;
+        for (const peer of peers) {
+            if (peer.rawSess) continue;
+            const cl = this.grokClaims.get(peer.id);
+            if (cl && cl.cwdKey === wantKey && cl.sessionId) continue;
+            if (best.written >= this.grokStarts.since(peer.id, 'grok', now)) return null;
+        }
+        this.grokClaims.set(paneId, { cwdKey: wantKey, sessionId: best.id });
+        return best.id;
+    }
+
     /** Settings → General → New workspaces open in the herdr TUI, off unless it says so (or can't be read). */
     tuiFirst(): boolean {
         try {

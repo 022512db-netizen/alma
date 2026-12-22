@@ -183,6 +183,13 @@ func ForgetCodexPrompts() {
 	toldMu.Unlock()
 }
 
+// CodexPromptNoted is whether NoteCodexPrompt holds a first message for
+// the pane, for tests.
+func CodexPromptNoted(paneID string) bool {
+	_, ok := toldOf(paneID)
+	return ok
+}
+
 func toldOf(paneID string) (toldAsk, bool) {
 	toldMu.Lock()
 	defer toldMu.Unlock()
@@ -800,6 +807,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		}
 		give(ft.paneID, ft.list[0].ID)
 	}
+	f.matchWorking(waiting, own, claimed, given, startOf, give, t)
 
 	for _, p := range waiting {
 		if given[p.PaneID] || p.Cwd == "" {
@@ -830,6 +838,83 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		f.why.set(p.PaneID, miss)
 	}
 	return append(switched, out...)
+}
+
+// matchWorking gives a working Codex pane no process speaks for (Windows,
+// where none is read) the one thread of its folder that began before the
+// pane was first seen and is being written now. A Codex already running
+// when this server first looked (Alma restarted or updated under it), or
+// one whose fence a misread screen moved, began its thread before that
+// fence, so the fits above never see it, and its chat said "no new Codex
+// session in this folder" while it worked on (X: @lingran7031). Another
+// pane waiting in the folder, or the thread wanted by two, keeps it unsaid.
+func (f *CodexSessionFinder) matchWorking(
+	waiting []CodexPane,
+	own *omap[CodexProcess],
+	claimed, given map[string]bool,
+	startOf func(CodexPane) float64,
+	give func(string, string),
+	t float64,
+) {
+	type option struct {
+		paneID string
+		list   []Rollout
+	}
+	var options []option
+	for _, p := range waiting {
+		if given[p.PaneID] || own.has(p.PaneID) || !busyStatus(p.Status) {
+			continue
+		}
+		rival := false
+		for _, q := range waiting {
+			if q.PaneID != p.PaneID && !given[q.PaneID] && q.Cwd == p.Cwd {
+				rival = true
+				break
+			}
+		}
+		if rival {
+			continue
+		}
+		s := startOf(p)
+		if told, ok := toldOf(p.PaneID); ok && told.at >= s-codexLeadMs {
+			continue // Alma started this Codex: its thread is a new one
+		}
+		var list []Rollout
+		fresh := false
+		for _, r := range f.written(s, t) {
+			if !r.TUI || r.Cwd != p.Cwd || claimed[r.ID] {
+				continue
+			}
+			if r.Started >= s-codexLeadMs {
+				fresh = true // one begun since: the fits' to give, not this
+			} else if r.Written >= s && r.Written >= t-codexFreshMs {
+				list = append(list, r)
+			}
+		}
+		if fresh {
+			continue
+		}
+		options = append(options, option{p.PaneID, list})
+	}
+	for _, o := range options {
+		if len(o.list) != 1 {
+			continue
+		}
+		r := o.list[0]
+		elsewhere := false
+		for _, other := range options {
+			if other.paneID == o.paneID {
+				continue
+			}
+			for _, x := range other.list {
+				elsewhere = elsewhere || x.ID == r.ID
+			}
+		}
+		if elsewhere || claimed[r.ID] {
+			continue
+		}
+		give(o.paneID, r.ID)
+	}
 }
 
 func registrySet(registry []CodexThread) map[string]bool {

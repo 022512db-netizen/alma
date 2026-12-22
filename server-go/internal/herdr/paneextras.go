@@ -43,12 +43,14 @@ type PaneExtras struct {
 	SubagentsRunning func(paneID string, p *jsonx.Object, session any) bool
 	// OpencodeSince and GrokSince are opencodeStarts.since and
 	// grokStarts.since; OpencodeSession and GrokSession opencodeSessionFor
-	// and grokSessionFor ("" for none).
+	// and grokSessionFor ("" for none); GrokResolve resolveGrokSession, a
+	// local Grok pane's session with the claims that keep folder-mates apart.
 	OpencodeSince     func(paneID string, agent any) float64
 	OpencodeSession   func(cwd string, since float64) string
 	OpencodeResolve   func(paneID, cwd, title string, since float64) string
 	GrokSince         func(paneID string, agent any) float64
 	GrokSession       func(cwd string, since float64) string
+	GrokResolve       func(paneID, cwd string, since float64) string
 	RemoteGrokSession func(paneID, cwd string, since float64) string
 	SharedFolderAgent func(paneID, agent, cwd string) bool
 	// TurnTitle is paneTurns.get (session nil for none); SessionTitle is
@@ -165,7 +167,9 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	grok := ""
 	if agentStr == "grok" {
 		if !remote() {
-			if !jsonx.Truthy(value()) && x.GrokSession != nil {
+			if !jsonx.Truthy(value()) && x.GrokResolve != nil {
+				grok = x.GrokResolve(id, folder(), grokSince)
+			} else if !jsonx.Truthy(value()) && x.GrokSession != nil {
 				if f := folder(); x.SharedFolderAgent == nil || !x.SharedFolderAgent(id, "grok", f) {
 					grok = x.GrokSession(f, grokSince)
 				}
