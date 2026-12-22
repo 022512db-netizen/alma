@@ -818,3 +818,39 @@ func TestBotRoomIMBubbleWidth(t *testing.T) {
 		}
 	}
 }
+
+// The capsule names the step a bot's turn is on: the running command, the
+// file it reads; nothing while it thinks or writes (Discord: fan).
+func TestBotTypingStep(t *testing.T) {
+	a := New()
+	t.Cleanup(a.Close)
+	ts := a.state("th_typing_step")
+	base := time.Date(2026, 12, 22, 21, 0, 0, 0, time.UTC)
+	set := func(parts ...map[string]any) {
+		ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: "th_typing_step"}}
+		ts.data.Messages = []api.Message{
+			botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "hi"}),
+			botIMMsgAt(t, "a1", "assistant", base.Add(time.Second), parts...),
+		}
+	}
+	set(map[string]any{"type": "reasoning", "text": "x"},
+		map[string]any{"type": "tool-Bash", "toolCallId": "t1", "state": "input-available",
+			"input": map[string]any{"command": "git   status"}})
+	if got := a.botTypingStep(ts); !strings.Contains(got, "git status") || !strings.HasPrefix(got, "Running") {
+		t.Fatalf("bash: %q", got)
+	}
+	set(map[string]any{"type": "tool-Read", "toolCallId": "t2", "state": "input-available",
+		"input": map[string]any{"file_path": "/a/b/c/main.go"}}, map[string]any{"type": "step-start"})
+	if got := a.botTypingStep(ts); !strings.Contains(got, "main.go") {
+		t.Fatalf("read: %q", got)
+	}
+	set(map[string]any{"type": "tool-Read", "toolCallId": "t2", "state": "output-available",
+		"input": map[string]any{"file_path": "main.go"}}, map[string]any{"type": "text", "text": "done"})
+	if got := a.botTypingStep(ts); got != "" {
+		t.Fatalf("writing: %q", got)
+	}
+	ts.data.Messages = ts.data.Messages[:1]
+	if got := a.botTypingStep(ts); got != "" {
+		t.Fatalf("no reply yet: %q", got)
+	}
+}

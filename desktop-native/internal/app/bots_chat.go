@@ -73,8 +73,12 @@ func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) 
 	}
 	row.Children(func() {
 		botAvatar(c.Key("av"), p, cur.Avatar, colorHex, seed, 18, true)
-		ui.Text(c, i18n.T("bots.thinking", "{{name}} is thinking", "name", cur.Name)).
-			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
+		label := i18n.T("bots.thinking", "{{name}} is thinking", "name", cur.Name)
+		if step := a.botTypingStep(ts); step != "" && *pick == 0 {
+			label = cur.Name + " · " + step
+		}
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+			MaxLines(1).Ellipsis("…").MaxWidth(420).Shrink(1).MinWidth(0).Unselectable()
 		botSpeakingClock(c, p, ts.id)
 		p3ClockSpinner(c)
 		if len(peers) > 1 {
@@ -83,6 +87,46 @@ func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) 
 			})
 		}
 	})
+}
+
+// botTypingStep is the step the turn is on, for the capsule: the live tool
+// call's verb and object ("Running git status", "Exploring main.go"), ""
+// while the bot thinks or writes. A bot DM's stream draws no tool rows, so
+// through a long run the capsule only ever said "is thinking" and nobody
+// could tell how far the bot had got (Discord: fan).
+func (a *App) botTypingStep(ts *threadState) string {
+	if ts == nil || ts.data == nil {
+		return ""
+	}
+	msgs := ts.data.Messages
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := &msgs[i]
+		switch m.Role() {
+		case "user":
+			return ""
+		case "assistant":
+		default:
+			continue
+		}
+		parts := m.Message.Parts
+		for j := len(parts) - 1; j >= 0; j-- {
+			pt := &parts[j]
+			if pt.Type == "step-start" {
+				continue
+			}
+			if !pt.IsTool() {
+				return ""
+			}
+			ph := msgPhase{kind: msgPhaseKind(pt), items: []int{j}}
+			verb, rest := msgPhaseLabelHeld(m, &ph, true, 0, a.msgHeld)
+			if obj := strings.Join(strings.Fields(msgRowHeld(pt, a.msgHeld(pt)).object), " "); obj != "" {
+				rest = obj
+			}
+			return strings.TrimSpace(verb + " " + rest)
+		}
+		return ""
+	}
+	return ""
 }
 
 // botCapsulePickKey keeps the capsule's pick per thread and speaker, so it
