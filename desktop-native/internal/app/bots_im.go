@@ -316,7 +316,7 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 					})
 				}
 			}
-			col := ui.Column(c.Key("im-body")).Shrink(1).MinWidth(0).MaxWidthPercent(botIMMaxPct)
+			col := ui.Column(c.Key("im-body")).Shrink(1).MinWidth(0).MaxWidthPercent(botIMBodyPct(r))
 			col.Children(func() {
 				if r.head && !r.s.self && !r.dm && r.s.name != "" {
 					ui.Text(c, r.s.name).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
@@ -364,7 +364,7 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 	// An image's widest, inside the bubble's padding and the avatar's column.
 	imgMaxW := float32(botIMImgMaxW)
 	if avail > 0 {
-		inner := avail*botIMMaxPct/100 - 24 // the bubble's padding
+		inner := avail*botIMBodyPct(r)/100 - 24 // the bubble's padding
 		if !r.s.self {
 			inner -= botIMAvatar + botIMAvatarGap
 		}
@@ -415,6 +415,27 @@ func botIMShowsText(s string) bool {
 // end of a reply is HTML the chat list's Markdown drops, and plain text
 // drew it as typed (X: @MindfulReturn).
 var botIMMarkdownRe = regexp.MustCompile(`(?m)^\s*\|.*\|\s*$|` + "`" + `|\]\(|\*\*|__|~~|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>|^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)`)
+
+// botIMTableRe: a Markdown table's delimiter row, "|---|:--:|".
+var botIMTableRe = regexp.MustCompile(`(?m)^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$`)
+
+// botIMBodyPct is how wide a message's bubble may grow, in percent of the
+// stream: 72, as a messenger's, but a bot's reply that carries a table
+// takes the chat column, as Alma's chat gives a table, so a report's
+// columns fit instead of being cut at the bubble's edge — an eight-column
+// stock table showed its last column as "-96" (X: @MindfulReturn).
+func botIMBodyPct(r *botIMRow) float32 {
+	if r.s.self {
+		return botIMMaxPct
+	}
+	for i := range r.msg.Message.Parts {
+		pt := &r.msg.Message.Parts[i]
+		if pt.Type == "text" && botIMTableRe.MatchString(pt.Text) {
+			return 100
+		}
+	}
+	return botIMMaxPct
+}
 
 type botIMMd struct {
 	base *markdown.Theme

@@ -574,5 +574,20 @@ func TestBotDMMarkdownReply(t *testing.T) {
 		if !tt.HasText("股票") || !tt.HasText("688008 澜起科技") {
 			t.Errorf("dark=%v: the table's cells are not cells of their own: %q", dark, texts)
 		}
+		// The whole table fits its bubble: a sideways wheel over it moves
+		// nothing. Before, the bubble stopped at 72%, the table scrolled
+		// inside it and its last column showed cut to "-96".
+		head, ok := tt.Find("股票")
+		if !ok {
+			t.Fatalf("dark=%v: the table's header is not drawn", dark)
+		}
+		for _, dx := range []float32{240, -240} {
+			tt.Wheel(head.X+head.W/2, head.Y+head.H/2, dx, 0)
+			botIMPump(tt)
+			if r, ok := tt.Find("股票"); !ok || r.X != head.X {
+				t.Errorf("dark=%v: the table scrolls sideways in its bubble (%v → %v): its columns are cut", dark, head, r)
+				break
+			}
+		}
 	}
 }
