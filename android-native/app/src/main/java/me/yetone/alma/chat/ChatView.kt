@@ -1199,10 +1199,12 @@ fun ChatView(
             LaunchedEffect(lastSent) { if (lastSent.isNotEmpty()) model.fetchTurns() }
             // The mark being read changes as the page scrolls: read in its own scope.
             Scoped {
-                val railCurrent = rememberTurnRailCurrent(
-                    listState, railMarks,
-                    rowOf = { id -> messages.indexOfFirst { it.id == id }.takeIf { it >= 0 } },
-                )
+                // A message's row by its id, built once per list: the rail
+                // looks one up for each mark on every scroll frame, and a
+                // search through the messages for each made that grow with
+                // the square of a long chat (agents: railRow).
+                val rowsById = remember(messages) { HashMap<String, Int>(messages.size * 2).apply { messages.forEachIndexed { i, m -> putIfAbsent(m.id, i) } } }
+                val railCurrent = rememberTurnRailCurrent(listState, railMarks, rowOf = { id -> rowsById[id] })
                 TurnRail(railMarks, railCurrent, Modifier.padding(top = topPad).bottomInset(bottomPad)) { id ->
                     if (model.isListed(id)) model.jump(id, flash = false)
                     // Not held yet: earlier pages are read until it is.
