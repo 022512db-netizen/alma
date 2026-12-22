@@ -14,8 +14,8 @@ import (
 
 // git status looks at every file of a work tree. The desktop and the phones
 // ask for every agent's folder every 20 s, so a Mac with thirty agents on
-// thirty worktrees looked at 300,000 files a round, about half a core all
-// day, nearly always to hear what it heard before. Its answer can change
+// thirty worktrees looked at 300,000 files a round, about half a core while
+// they asked, nearly always to hear what it heard before. Its answer can change
 // only when the work tree does, or the index, or the commit HEAD is at: the
 // first is watched (fswatch.Quiet), the other two are a few files' times.
 
