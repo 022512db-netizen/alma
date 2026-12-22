@@ -93,16 +93,68 @@ export function skillStaysOut(name: string, dir: string): boolean {
 }
 
 /**
+ * Where a path really is: its links resolved as far as it exists (a file not made yet is under its folder's real
+ * place, a link to nothing where it points).
+ */
+export function realPlace(p: string, depth = 0): string {
+    try {
+        return fs.realpathSync(p);
+    } catch {
+        // not there (yet)
+    }
+    try {
+        if (depth < 16 && fs.lstatSync(p).isSymbolicLink()) return realPlace(path.resolve(path.dirname(p), fs.readlinkSync(p)), depth + 1);
+    } catch {
+        // not a link either
+    }
+    const parent = path.dirname(p);
+    return parent === p ? p : path.join(realPlace(parent, depth), path.basename(p));
+}
+
+function within(p: string, dir: string): boolean {
+    return p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+}
+
+/**
+ * The skill written into dir would land, through a link, in a folder it stays out of (out, their real places):
+ * the agent's skills folder is ~/.agents/skills under another name (one links to the other), or its copy of the
+ * skill is a link to the one in ~/.agents/skills. Alma's swarm went there that way, and agy's /swarm was Alma's
+ * again (X: @InkCoalW).
+ */
+export function skillLandsOut(name: string, dir: string, out: readonly string[]): boolean {
+    if (out.length === 0) return false;
+    const real = realPlace(path.join(dir, name));
+    return out.some(o => within(real, o));
+}
+
+/** skillDir is a link to a copy Alma wrote (MARKER), or to nothing: the link goes, what it pointed at stays. */
+function unlinkManagedLink(skillDir: string): boolean {
+    try {
+        if (!fs.lstatSync(skillDir).isSymbolicLink()) return false;
+        const file = path.join(skillDir, 'SKILL.md');
+        if (fs.existsSync(skillDir) && !(fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(MARKER))) return false;
+        fs.unlinkSync(skillDir);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Writes a skill Alma keeps (its text carries MARKER) into each folder; a copy without the marker is the user's
- * and stays. Where the skill stays out (skillStaysOut), the copy Alma wrote before goes.
+ * and stays. Where the skill stays out (skillStaysOut), the copy Alma wrote before goes, and a folder that is that
+ * one through a link (skillLandsOut) gets none: an agent whose skills folder is ~/.agents/skills goes without it,
+ * since agy reads that folder too. An agent's link to Alma's copy there gives way to a copy of its own.
  */
 export function installManagedSkill(name: string, text: string, dirs = agentSkillDirs()): string[] {
     const written: string[] = [];
+    const out = dirs.filter(d => skillStaysOut(name, d)).map(realPlace);
     for (const dir of dirs) {
         if (skillStaysOut(name, dir)) {
             removeManagedSkill(name, [dir]);
             continue;
         }
+        if (skillLandsOut(name, dir, out) && !unlinkManagedLink(path.join(dir, name))) continue;
         const file = path.join(dir, name, 'SKILL.md');
         try {
             const cur = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
@@ -171,6 +223,12 @@ export function removeManagedSkill(name: string, dirs = agentSkillDirs()): strin
         const file = path.join(skillDir, 'SKILL.md');
         try {
             if (!fs.existsSync(file) || !fs.readFileSync(file, 'utf8').includes(MARKER)) continue;
+            // A link to Alma's copy elsewhere: the link goes, the copy is that folder's to keep or take away.
+            if (fs.lstatSync(skillDir).isSymbolicLink()) {
+                fs.unlinkSync(skillDir);
+                removed.push(file);
+                continue;
+            }
             fs.rmSync(file);
             removed.push(file);
             if (fs.readdirSync(skillDir).length === 0) fs.rmdirSync(skillDir);

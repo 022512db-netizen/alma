@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -90,14 +91,109 @@ func SkillStaysOut(name, dir string) bool {
 	return name == SwarmSkillName && filepath.Base(dir) == "skills" && filepath.Base(filepath.Dir(dir)) == ".agents"
 }
 
+// RealPlace is send-skill.ts realPlace: where a path really is, its links
+// resolved as far as it exists (a file not made yet is under its folder's
+// real place, a link to nothing where it points).
+func RealPlace(p string) string { return realPlace(p, 0) }
+
+func realPlace(p string, depth int) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		if a, err := filepath.Abs(r); err == nil {
+			return a
+		}
+		return r
+	}
+	if fi, err := os.Lstat(p); err == nil && depth < 16 && fi.Mode()&fs.ModeSymlink != 0 {
+		if t, err := os.Readlink(p); err == nil {
+			if !filepath.IsAbs(t) {
+				t = filepath.Join(filepath.Dir(p), t)
+			}
+			return realPlace(t, depth+1)
+		}
+	}
+	parent := filepath.Dir(p)
+	if parent == p {
+		return p
+	}
+	return filepath.Join(realPlace(parent, depth), filepath.Base(p))
+}
+
+func placeWithin(p, dir string) bool {
+	if p == dir {
+		return true
+	}
+	if !strings.HasSuffix(dir, string(filepath.Separator)) {
+		dir += string(filepath.Separator)
+	}
+	return strings.HasPrefix(p, dir)
+}
+
+// SkillLandsOut is send-skill.ts skillLandsOut: the skill written into dir
+// would land, through a link, in a folder it stays out of (out, their real
+// places): the agent's skills folder is ~/.agents/skills under another name
+// (one links to the other), or its copy of the skill is a link to the one in
+// ~/.agents/skills. Alma's swarm went there that way, and agy's /swarm was
+// Alma's again (X: @InkCoalW).
+func SkillLandsOut(name, dir string, out []string) bool {
+	if len(out) == 0 {
+		return false
+	}
+	place := RealPlace(filepath.Join(dir, name))
+	for _, o := range out {
+		if placeWithin(place, o) {
+			return true
+		}
+	}
+	return false
+}
+
+// stayOutPlaces: the real places of the dirs name stays out of.
+func stayOutPlaces(name string, dirs []string) []string {
+	var out []string
+	for _, d := range dirs {
+		if SkillStaysOut(name, d) {
+			out = append(out, RealPlace(d))
+		}
+	}
+	return out
+}
+
+// managedLink: skillDir is a link to a copy Alma wrote (Marker), or to
+// nothing.
+func managedLink(skillDir string) bool {
+	fi, err := os.Lstat(skillDir)
+	if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		return false
+	}
+	if _, err := os.Stat(skillDir); err != nil {
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	b, err := os.ReadFile(filepath.Join(skillDir, "SKILL.md"))
+	return err == nil && bytes.Contains(b, []byte(Marker))
+}
+
+// unlinkManagedLink is send-skill.ts unlinkManagedLink: the link goes, what
+// it pointed at stays.
+func unlinkManagedLink(skillDir string) bool {
+	return managedLink(skillDir) && os.Remove(skillDir) == nil
+}
+
 // InstallManagedSkill is installManagedSkill: writes text where it is
 // missing or out of date and returns the files written. Where the skill
-// stays out (SkillStaysOut), the copy Alma wrote before goes.
+// stays out (SkillStaysOut), the copy Alma wrote before goes, and a folder
+// that is that one through a link (SkillLandsOut) gets none: an agent whose
+// skills folder is ~/.agents/skills goes without it, since agy reads that
+// folder too. An agent's link to Alma's copy there gives way to a copy of
+// its own.
 func InstallManagedSkill(name, text string, dirs []string) []string {
 	var written []string
+	out := stayOutPlaces(name, dirs)
 	for _, dir := range dirs {
 		if SkillStaysOut(name, dir) {
 			RemoveManagedSkill(name, []string{dir})
+			continue
+		}
+		if SkillLandsOut(name, dir, out) && !unlinkManagedLink(filepath.Join(dir, name)) {
 			continue
 		}
 		file, ok := skillWrite(dir, name, text)
@@ -176,9 +272,16 @@ func InstallBootSkills(home string, env func(string) string, off []string) []str
 // BootSkillsPending lists the files InstallBootSkills would write.
 func BootSkillsPending(home string, env func(string) string, off []string) []string {
 	var out []string
-	for _, dir := range AgentSkillDirs(home, env) {
+	dirs := AgentSkillDirs(home, env)
+	for _, dir := range dirs {
 		for _, s := range bootSkills() {
 			if SkillStaysOut(s[0], dir) || skillOff(s[0], off) {
+				continue
+			}
+			if SkillLandsOut(s[0], dir, stayOutPlaces(s[0], dirs)) {
+				if managedLink(filepath.Join(dir, s[0])) {
+					out = append(out, filepath.Join(dir, s[0], "SKILL.md"))
+				}
 				continue
 			}
 			if f, ok := skillWrite(dir, s[0], s[1]); ok {
@@ -233,6 +336,14 @@ func RemoveManagedSkill(name string, dirs []string) []string {
 		cur, err := os.ReadFile(file)
 		if err != nil || !bytes.Contains(cur, []byte(Marker)) {
 			continue // missing, unreadable or the user's own
+		}
+		// A link to Alma's copy elsewhere: the link goes, the copy is that
+		// folder's to keep or take away.
+		if fi, err := os.Lstat(skillDir); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			if os.Remove(skillDir) == nil {
+				removed = append(removed, file)
+			}
+			continue
 		}
 		if os.Remove(file) != nil {
 			continue // a folder we may not write: left as it is

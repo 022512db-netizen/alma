@@ -16,7 +16,11 @@ installs the `swarm` skill (`alma-swarm` in each agent's skills folder,
 
 The skill stays out of `~/.agents/skills` (`skillStaysOut`): Antigravity CLI
 reads that folder too, and with Alma's `swarm` there beside its own `/swarm`
-it ran one or the other. An agy chat's `/swarm` is agy's own.
+it ran one or the other. An agy chat's `/swarm` is agy's own. That holds
+through links too (`skillLandsOut`): an agent's skills folder that is
+`~/.agents/skills` under another name gets no swarm (that agent goes without
+Alma's, so agy keeps its own), and an agent's `alma-swarm` that is a link to
+Alma's copy there is replaced by a copy of its own.
 
 ## Pieces
 

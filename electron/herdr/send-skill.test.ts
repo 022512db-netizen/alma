@@ -46,6 +46,87 @@ describe('send skill', () => {
         expect(installSendSkill(dirs)).toContain(path.join(h, '.agents', 'skills', SEND_SKILL_NAME, 'SKILL.md'));
     });
 
+    // An agent folder that is ~/.agents/skills through a link (X: @InkCoalW).
+    const linked = () => {
+        const h = home();
+        for (const d of ['.claude', '.agents', path.join('.pi', 'agent')]) fs.mkdirSync(path.join(h, d), { recursive: true });
+        const agentsSkills = path.join(h, '.agents', 'skills');
+        return { h, agentsSkills, agentsSwarm: path.join(agentsSkills, 'alma-swarm', 'SKILL.md'), claude: path.join(h, '.claude', 'skills', 'alma-swarm', 'SKILL.md') };
+    };
+    const text = `swarm\n${MARKER}\n`;
+
+    it("keeps Alma's swarm out of ~/.agents/skills when pi's skills folder is a link to it", () => {
+        const { h, agentsSkills, agentsSwarm, claude } = linked();
+        fs.mkdirSync(path.dirname(agentsSwarm), { recursive: true });
+        fs.writeFileSync(agentsSwarm, `old\n${MARKER}\n`);
+        fs.symlinkSync(agentsSkills, path.join(h, '.pi', 'agent', 'skills'));
+        const dirs = agentSkillDirs(h, {});
+        expect(installManagedSkill('alma-swarm', text, dirs)).toEqual([claude]);
+        expect(fs.existsSync(agentsSwarm)).toBe(false);
+        // The other skills still reach pi through it.
+        installSendSkill(dirs);
+        expect(fs.readFileSync(path.join(h, '.pi', 'agent', 'skills', SEND_SKILL_NAME, 'SKILL.md'), 'utf8')).toBe(SEND_SKILL);
+    });
+
+    it("keeps Alma's swarm out of ~/.agents/skills when it is Claude Code's skills folder under another name", () => {
+        for (const agentsIsLink of [false, true]) {
+            const { h, agentsSkills, agentsSwarm } = linked();
+            const claudeSkills = path.join(h, '.claude', 'skills');
+            if (agentsIsLink) {
+                fs.mkdirSync(claudeSkills);
+                fs.symlinkSync(claudeSkills, agentsSkills);
+            } else {
+                fs.mkdirSync(agentsSkills);
+                fs.symlinkSync(agentsSkills, claudeSkills);
+            }
+            const dirs = agentSkillDirs(h, {});
+            expect(installManagedSkill('alma-swarm', text, dirs)).toEqual([path.join(h, '.pi', 'agent', 'skills', 'alma-swarm', 'SKILL.md')]);
+            expect(fs.existsSync(agentsSwarm)).toBe(false);
+            expect(installManagedSkill('alma-swarm', text, dirs)).toEqual([]);
+        }
+    });
+
+    it("gives Claude Code a copy of its own when its swarm is a link to Alma's copy in ~/.agents/skills", () => {
+        const { h, agentsSwarm, claude } = linked();
+        fs.mkdirSync(path.dirname(agentsSwarm), { recursive: true });
+        fs.writeFileSync(agentsSwarm, `old\n${MARKER}\n`);
+        fs.mkdirSync(path.join(h, '.claude', 'skills'));
+        fs.symlinkSync(path.dirname(agentsSwarm), path.dirname(claude));
+        // pi's is a link to where that copy was: nothing there now, it gets one too.
+        fs.mkdirSync(path.join(h, '.pi', 'agent', 'skills'));
+        const pi = path.join(h, '.pi', 'agent', 'skills', 'alma-swarm', 'SKILL.md');
+        fs.symlinkSync(path.dirname(agentsSwarm), path.dirname(pi));
+        const dirs = agentSkillDirs(h, {});
+        expect(installManagedSkill('alma-swarm', text, dirs)).toEqual([claude, pi]);
+        expect(fs.existsSync(agentsSwarm)).toBe(false);
+        for (const f of [claude, pi]) {
+            expect(fs.lstatSync(path.dirname(f)).isSymbolicLink()).toBe(false);
+            expect(fs.readFileSync(f, 'utf8')).toBe(text);
+        }
+    });
+
+    it("leaves a link of the user's own into ~/.agents/skills alone", () => {
+        const { h, agentsSwarm, claude } = linked();
+        fs.mkdirSync(path.dirname(agentsSwarm), { recursive: true });
+        fs.writeFileSync(agentsSwarm, 'my swarm\n');
+        fs.mkdirSync(path.join(h, '.claude', 'skills'));
+        fs.symlinkSync(path.dirname(agentsSwarm), path.dirname(claude));
+        installManagedSkill('alma-swarm', text, agentSkillDirs(h, {}));
+        expect(fs.readFileSync(agentsSwarm, 'utf8')).toBe('my swarm\n');
+        expect(fs.lstatSync(path.dirname(claude)).isSymbolicLink()).toBe(true);
+    });
+
+    it("takes away only the link when ~/.agents/skills' swarm is a link to Claude Code's", () => {
+        const { h, agentsSkills, claude } = linked();
+        const dirs = agentSkillDirs(h, {});
+        expect(installManagedSkill('alma-swarm', text, dirs)).toContain(claude);
+        fs.mkdirSync(agentsSkills);
+        fs.symlinkSync(path.dirname(claude), path.join(agentsSkills, 'alma-swarm'));
+        installManagedSkill('alma-swarm', text, dirs);
+        expect(fs.existsSync(path.join(agentsSkills, 'alma-swarm'))).toBe(false);
+        expect(fs.readFileSync(claude, 'utf8')).toBe(text);
+    });
+
     it('is written, kept up to date, and left alone once the user changed it', () => {
         const h = home();
         fs.mkdirSync(path.join(h, '.claude'));
