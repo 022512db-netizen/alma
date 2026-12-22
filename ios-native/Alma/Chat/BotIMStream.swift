@@ -108,7 +108,9 @@ enum BotIMLayout {
         // not something the user said: the "[System: The app was restarted…"
         // text drew as the user's own bubble in a bot DM (yetone, 12-22).
         if m.isRecoveryInjected { return false }
-        return m.imHasContent
+        // A reply that only ran `alma herdr new|send|card` still draws, as
+        // the chat's card (yetone, 12-22).
+        return m.imHasContent || !m.imHerdrChats.isEmpty
     }
 
     /// The clock a pause is marked with, in the reader's own format.
@@ -192,6 +194,15 @@ extension ChatMessage {
         // A voice note, or a reply read aloud, is a bubble even with no words
         // (Discord: October).
         !imText.isEmpty || parts.contains { $0.kind == .file } || metadata.voice != nil
+    }
+
+    /// The herdr chats a bot's reply handed work to or pointed at: the line
+    /// `alma herdr new|send|card` prints is in a tool output, which these
+    /// threads never draw, so the card under the bubble is all that says
+    /// which chat "this one" is — as in the chat list (yetone, 12-22: the
+    /// main conversation, now Alma's DM, lost them).
+    var imHerdrChats: [HerdrChatMade] {
+        role == .assistant ? HerdrChatMade.find(in: parts) : []
     }
 }
 
@@ -335,9 +346,18 @@ struct BotIMRow: View {
                     .foregroundStyle(Theme.Text.secondary)
                     .lineLimit(1)
             }
-            bubble
-                .contentShape(.contextMenuPreview, shape)
-                .contextMenu { menu }
+            if message.imHasContent {
+                bubble
+                    .contentShape(.contextMenuPreview, shape)
+                    .contextMenu { menu }
+            }
+            // The herdr chats the reply handed work to, at the bubble's
+            // width (the card keeps 40pt clear at its trailing edge).
+            ForEach(message.imHerdrChats) { chat in
+                PersonalHerdrCard(made: chat)
+                    .frame(width: maxBubble.map { $0 + 40 })
+                    .padding(.top, 3)
+            }
             // The emoji put on it, under the bubble; a tap takes one off.
             ReactionChips(message: message, alignment: info.side == .mine ? .trailing : .leading)
                 .fixedSize()

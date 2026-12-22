@@ -33,6 +33,7 @@ const (
 	botIMImgMaxW   = 300 // an image's widest, before the bubble's 72%
 	botIMImgMaxH   = 280
 	botIMImgR      = 12
+	botIMHerdrMinW = 280 // a herdr card's narrowest under a short bubble
 )
 
 // botIMMaxPct is a bubble's widest share of the list.
@@ -146,6 +147,33 @@ func botIMVisible(m *api.Message) bool {
 		m.Role() == "user" && msgMetaBool(m, "personalNudge") || recoveryInjected(m) || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m) {
 		return false
 	}
+	return botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0
+}
+
+// botIMHerdrChats is the herdr chats a bot's reply carries cards for: the
+// ones its tool calls opened, continued or showed (`alma herdr new|send|card`
+// print the card line), and the one a report is about. The stream draws no
+// tool rows, so these cards are the only way to them; a reply whose tool
+// call opened a chat and said nothing else still shows, as its cards.
+func botIMHerdrChats(m *api.Message) []n3aHerdrChat {
+	if m.Role() != "assistant" {
+		return nil
+	}
+	return n3aMessageChats(m)
+}
+
+// botIMHerdrW is the herdr cards' narrowest: a card's own width under a
+// bubble as short as "ok", inside the body's share of the stream.
+func botIMHerdrW(r *botIMRow, avail float32) float32 {
+	if avail <= 0 {
+		return botIMHerdrMinW
+	}
+	return min(botIMHerdrMinW, avail*botIMBodyPct(r)/100)
+}
+
+// botIMHasBubble: the message has something for a bubble — words, a file, a
+// voice capsule.
+func botIMHasBubble(m *api.Message) bool {
 	if _, ok := m.Voice(); ok {
 		return true // a voice note, or a reply read aloud
 	}
@@ -359,12 +387,27 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				}
 			}
 			col := ui.Column(c.Key("im-body")).Shrink(1).MinWidth(0).MaxWidthPercent(botIMBodyPct(r))
+			herdrChats := !r.s.self && len(botIMHerdrChats(r.msg)) > 0
+			if herdrChats {
+				col.AlignItems(ui.Start) // the cards' width doesn't stretch a short bubble
+			}
 			col.Children(func() {
 				if r.head && !r.s.self && !r.dm && r.s.name != "" {
 					ui.Text(c, r.s.name).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 						MaxLines(1).Ellipsis("…").Margin(0, 0, 3, 0).Unselectable()
 				}
-				a.botIMBubble(c, p, ts, r, avail)
+				if botIMHasBubble(r.msg) {
+					a.botIMBubble(c, p, ts, r, avail)
+				}
+				// The herdr chats the reply handed work to or points at: their
+				// cards under its bubble, as Alma's chat list puts them under the
+				// reply (n3a_herdrcards.go). The stream hides the tool rows that
+				// print them, so without this the main conversation (Alma's DM)
+				// named a chat no one could open (yetone, 12-22: hc:t1fx).
+				if herdrChats {
+					ui.Column(c.Key("im-herdr")).MinWidth(botIMHerdrW(r, avail)).
+						Children(func() { a.n3aHerdrCards(c, p, r.msg) })
+				}
 				a.n3aReactionChips(c, p, r.msg, r.s.self) // n3a_reactions.go
 			})
 			if !r.s.self {

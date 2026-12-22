@@ -53,6 +53,43 @@ class BotIMChatTest {
         assertNull(rows[0])
     }
 
+    /** The main conversation is Alma's DM, drawn as this transcript, which
+     *  never draws tool output — where `alma herdr new|send|card` print the
+     *  chat's line. Each reply carries its chats as cards: words and cards,
+     *  or the cards alone; the user's own message never makes one
+     *  (yetone, 12-22: hc:t1fx and hc:t1fy showed no card). */
+    @Test fun herdrChatsReachTheDMAsCards() {
+        fun bash(i: Int, stdout: String) = Part(
+            index = i, kind = PartKind.Tool, toolName = "Bash", toolCallId = "c$i", state = "output-available",
+            output = JsonValue.of("stdout" to stdout, "stderr" to "", "exitCode" to 0),
+        )
+        val rows = BotIMChat.rows(
+            listOf(
+                message("u1", MessageRole.User, listOf(text(0, "这个是不是不应该显示？ ✅ Herdr chat started: hc:u0 [claude] in \"alma\"")), at(20, 34)),
+                message("b1", MessageRole.Assistant, listOf(
+                    bash(0, "The agent is working on it there.\n✅ Herdr chat started: hc:t1fx [claude] in \"alma\"\n"),
+                    text(1, "我已开 chat 去修了。"),
+                ), at(20, 34, 10)),
+                message("b2", MessageRole.Assistant, listOf(
+                    bash(0, "✅ Herdr chat continued: hc:t8n [claude] in \"alma\"\n"),
+                    bash(1, "✅ Herdr chat: hc:t1fx [claude] in \"alma\" — 重启注入\n✅ Herdr chat: hc:t1fy [claude] in \"alma\" — 白屏\n"),
+                    text(2, "补了卡片。"),
+                ), at(20, 37)),
+                message("b3", MessageRole.Assistant, listOf(bash(0, "✅ Herdr chat started: hc:t9a [codex] in \"alma\"\n")), at(20, 40)),
+                message("b4", MessageRole.Assistant, listOf(bash(0, "ok\n")), at(20, 41)),
+            ),
+            zone,
+        )
+        assertEquals(listOf("u1", "b1", "b2", "b3", null), rows.map { it?.message?.id })
+        assertEquals(emptyList<String>(), rows[0]!!.chats.map { it.paneID })
+        assertEquals(listOf("hc:t1fx"), rows[1]!!.chats.map { it.paneID })
+        assertEquals(false, rows[1]!!.chats[0].reused)
+        assertEquals(listOf("hc:t8n", "hc:t1fx", "hc:t1fy"), rows[2]!!.chats.map { it.paneID })
+        assertEquals(listOf(false, true, true), rows[2]!!.chats.map { it.shown })
+        assertEquals(listOf("hc:t9a"), rows[3]!!.chats.map { it.paneID })
+        assertEquals("", rows[3]!!.text)
+    }
+
     @Test fun reasonsAndToolsNeverReachTheBubble() {
         val m = message(
             "a", MessageRole.Assistant,

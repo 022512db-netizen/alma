@@ -60,6 +60,8 @@ import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.personal.BotAuthorMeta
 import me.yetone.alma.personal.BotAvatarCircle
+import me.yetone.alma.personal.HerdrChatMade
+import me.yetone.alma.personal.PersonalHerdrCard
 import me.yetone.alma.support.RemoteImage
 
 /** One message of the messenger stream. */
@@ -71,6 +73,11 @@ data class BotIMRow(
     val files: List<Part>,
     /** The reader's own message: right-aligned, accent fill, no avatar. */
     val self: Boolean,
+    /** The herdr chats a bot's reply handed work to or pointed at, drawn as
+     *  cards under the bubble: the line `alma herdr new|send|card` prints is
+     *  in a tool output, which these threads never draw (yetone, 12-22: the
+     *  main conversation, now Alma's DM, lost them). */
+    val chats: List<HerdrChatMade> = emptyList(),
     /** The bot that wrote it, for the avatar and the name row. */
     val author: BotAuthorMeta?,
     /** The first of its run: it carries the avatar and the name. */
@@ -125,9 +132,11 @@ object BotIMChat {
         for (m in messages) {
             val text = visibleText(m)
             val files = files(m)
+            val chats = if (m.role == MessageRole.Assistant) HerdrChatMade.find(m.parts) else emptyList()
             // A voice note, or a reply read aloud, is a bubble even with no
-            // words (Discord: October).
-            if (m.role == MessageRole.System || hidden(m) || (text.isEmpty() && files.isEmpty() && m.metadata.voice == null)) {
+            // words (Discord: October); a reply that only ran `alma herdr`
+            // draws as its cards.
+            if (m.role == MessageRole.System || hidden(m) || (text.isEmpty() && files.isEmpty() && m.metadata.voice == null && chats.isEmpty())) {
                 out.add(null)
                 continue
             }
@@ -146,6 +155,7 @@ object BotIMChat {
                     text = text,
                     files = files,
                     self = m.role == MessageRole.User,
+                    chats = chats,
                     author = if (m.role == MessageRole.Assistant) BotAuthorMeta.from(m.metadata.raw["botAuthor"]) else null,
                     head = !same,
                     tail = true,
@@ -259,7 +269,9 @@ fun BotIMRowView(row: BotIMRow, group: Boolean) {
                     Spacer(Modifier.width(8.dp))
                 }
                 Column(
-                    Modifier.widthIn(max = bubbleMax),
+                    // A herdr card keeps 40dp clear at its end; the room lets
+                    // it show at the bubble's width.
+                    Modifier.widthIn(max = if (row.chats.isEmpty()) bubbleMax else bubbleMax + 40.dp),
                     horizontalAlignment = if (row.self) Alignment.End else Alignment.Start,
                 ) {
                     val author = row.author
@@ -272,7 +284,10 @@ fun BotIMRowView(row: BotIMRow, group: Boolean) {
                             maxLines = 1,
                         )
                     }
-                    IMBubble(row, group, Modifier.contextMenuAnchor(anchor).longPressMenu { menu = true })
+                    if (row.text.isNotEmpty() || row.files.isNotEmpty() || message.metadata.voice != null) {
+                        IMBubble(row, group, Modifier.widthIn(max = bubbleMax).contextMenuAnchor(anchor).longPressMenu { menu = true })
+                    }
+                    row.chats.forEach { Box(Modifier.padding(top = 6.dp)) { PersonalHerdrCard(it) } }
                     // The emoji put on it, under the bubble; a tap takes one off.
                     if (message.metadata.reactions.isNotEmpty()) {
                         Box(Modifier.padding(top = 4.dp)) { ReactionChips(message) }
