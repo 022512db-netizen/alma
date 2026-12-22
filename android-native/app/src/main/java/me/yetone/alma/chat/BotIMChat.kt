@@ -125,7 +125,9 @@ object BotIMChat {
         for (m in messages) {
             val text = visibleText(m)
             val files = files(m)
-            if (m.role == MessageRole.System || (text.isEmpty() && files.isEmpty())) {
+            // A voice note, or a reply read aloud, is a bubble even with no
+            // words (Discord: October).
+            if (m.role == MessageRole.System || (text.isEmpty() && files.isEmpty() && m.metadata.voice == null)) {
                 out.add(null)
                 continue
             }
@@ -358,6 +360,7 @@ private fun IMBubble(row: BotIMRow, group: Boolean, modifier: Modifier = Modifie
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         row.message.metadata.replyTo?.let { IMQuote(it, row.self) }
+        row.message.metadata.voice?.let { VoiceCapsule(it, ink, fill) }
         row.files.forEach { p ->
             androidx.compose.runtime.key(p.id) {
                 if ((p.mediaType ?: "").startsWith("image/")) {

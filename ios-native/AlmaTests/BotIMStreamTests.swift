@@ -156,6 +156,20 @@ final class BotIMStreamTests: XCTestCase {
         XCTAssertEqual(rows[0].author?.botId, "dev")
     }
 
+    /// A voice note a bot sent with no words is a bubble of its own, holding
+    /// its capsule (Discord: October).
+    func testVoiceOnlyMessageDrawsARow() {
+        let voice: JSONValue = ["url": "/api/gallery/cache/attachment-v1.m4a", "mediaType": "audio/mp4",
+                                "durationMs": 4000]
+        let msgs = [
+            message("v1", 0, botId: "dev", parts: [], extra: ["voice": voice]),
+            message("t1", 5, botId: "dev", parts: [["type": "tool-Bash", "toolCallId": "c1", "state": "output-available"]]),
+        ]
+        XCTAssertNotNil(msgs[0].metadata.voice)
+        let rows = BotIMLayout.rows(for: msgs, kind: .dm)
+        XCTAssertEqual(rows.map(\.messageId), ["v1"])
+    }
+
     /// A bot's 1:1 has no faces to say which side a bubble is on: its own
     /// bubbles tighten the right corner instead of the left.
     func testCornersBySideAndKind() {

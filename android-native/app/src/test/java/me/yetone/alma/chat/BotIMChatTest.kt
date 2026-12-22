@@ -69,6 +69,15 @@ class BotIMChatTest {
         assertNotNull(BotIMChat.rows(listOf(m), zone)[0])
     }
 
+    // A voice note a bot sent with no words is a bubble of its own, holding
+    // its capsule (Discord: October).
+    @Test fun aVoiceNoteIsShownEvenWithNoWords() {
+        val voice = JsonValue.of("url" to "/api/gallery/cache/attachment-v1.m4a", "mediaType" to "audio/mp4", "durationMs" to 4000)
+        val m = ChatMessage("v", "t1", MessageRole.Assistant, emptyList(), MessageMetadata(JsonValue.of("voice" to voice)), at(7, 0))
+        assertNotNull(m.metadata.voice)
+        assertNotNull(BotIMChat.rows(listOf(m), zone)[0])
+    }
+
     @Test fun oneSendersMessagesWithinTwoMinutesAreOneRun() {
         val luna = bot("luna", "Luna")
         val rows = BotIMChat.rows(

@@ -185,7 +185,9 @@ extension ChatMessage {
 
     /// Something to show in a messenger: words, a picture or a file.
     var imHasContent: Bool {
-        !imText.isEmpty || parts.contains { $0.kind == .file }
+        // A voice note, or a reply read aloud, is a bubble even with no words
+        // (Discord: October).
+        !imText.isEmpty || parts.contains { $0.kind == .file } || metadata.voice != nil
     }
 }
 
@@ -345,6 +347,11 @@ struct BotIMRow: View {
             if let reply = message.metadata.replyTo {
                 BotIMQuote(reply: reply, mine: info.side == .mine, name: quoteName(reply))
                     .frame(maxWidth: maxContent, alignment: .leading)
+            }
+            if let voice = message.metadata.voice {
+                VoiceCapsule(voice: voice,
+                             tint: info.side == .mine ? ink : .primary,
+                             onTint: info.side == .mine ? fill : Color(uiColor: .systemBackground))
             }
             ForEach(images) { part in
                 RemoteImage(url: part.url ?? "", maxHeight: 260)
