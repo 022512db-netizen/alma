@@ -30,6 +30,10 @@ type Terminal struct {
 	// reply gathers what the library writes while it answers a clipboard
 	// read, which WritePTY then gets at once.
 	reply *[]byte
+	// images tells that the Kitty graphics protocol takes images, and
+	// gfx turns the Sixel and iTerm2 images that come into its own.
+	images bool
+	gfx    graphics
 }
 
 // ClipboardRead is a program's request to read the clipboard.
@@ -225,6 +229,28 @@ func (t *Terminal) Free() {
 
 // Write processes output of the program.
 func (t *Terminal) Write(p []byte) {
+	if !t.images {
+		if t.gfx.st != gGround {
+			t.gfx.reset()
+		}
+		t.write(p)
+		return
+	}
+	t.gfx.write(p, t.screen, t.write)
+}
+
+// screen is the size of the screen and of a cell images are laid out by.
+func (t *Terminal) screen() screen {
+	if t.effects.Size != nil {
+		if c, r, w, h := t.effects.Size(); c > 0 && r > 0 && w > 0 && h > 0 {
+			return screen{c, r, w, h}
+		}
+	}
+	c, r := t.Size()
+	return screen{c, r, 8, 16}
+}
+
+func (t *Terminal) write(p []byte) {
 	if len(p) > 0 {
 		// A read that was deferred but whose refusal never came, as of a
 		// library of another version, is stale.
@@ -260,7 +286,10 @@ func (t *Terminal) Cursor() (x, y int) {
 }
 
 // Reset resets the terminal fully (RIS).
-func (t *Terminal) Reset() { call(fnTerminalReset, t.h) }
+func (t *Terminal) Reset() {
+	t.gfx.reset()
+	call(fnTerminalReset, t.h)
+}
 
 // SetColors sets the default colors, which programs may change: the
 // foreground, the background, the cursor's (nil for the text's) and the
@@ -796,10 +825,14 @@ func makeCallbacks() {
 	})
 	cbDeviceAttributes = newCallback(func(_, id, out uintptr) uintptr {
 		// As Ghostty answers: a VT220 with ANSI colors (DA1), of type 1
-		// and version 10 (DA2).
+		// and version 10 (DA2); with Sixel graphics (4) too, while images are taken.
 		da := (*deviceAttributes)(mem(out))
 		*da = deviceAttributes{conformance: 62, numFeatures: 1, deviceType: 1, firmware: 10}
 		da.features[0] = 22
+		if t := terminalOf(id); t != nil && t.images {
+			da.features[1] = 4
+			da.numFeatures = 2
+		}
 		return 1
 	})
 	cbDesktopNotification = newCallback(func(_, id, req uintptr) uintptr {

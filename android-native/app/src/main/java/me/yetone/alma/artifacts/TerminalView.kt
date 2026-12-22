@@ -770,14 +770,15 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
     }
 
     private val client = object : TerminalSessionClient {
-        override fun onTextChanged(changedSession: TerminalSession?) {}
-        override fun onTitleChanged(changedSession: TerminalSession?) {}
-        override fun onSessionFinished(finishedSession: TerminalSession?) {}
-        override fun onCopyTextToClipboard(session: TerminalSession?, text: String?) {}
+        override fun onTextChanged(changedSession: TerminalSession) {}
+        override fun onTitleChanged(changedSession: TerminalSession) {}
+        override fun onSessionFinished(finishedSession: TerminalSession) {}
+        override fun onCopyTextToClipboard(session: TerminalSession, text: String?) {}
         override fun onPasteTextFromClipboard(session: TerminalSession?) {}
-        override fun onBell(session: TerminalSession?) {}
-        override fun onColorsChanged(session: TerminalSession?) {}
+        override fun onBell(session: TerminalSession) {}
+        override fun onColorsChanged(session: TerminalSession) {}
         override fun onTerminalCursorStateChange(state: Boolean) {}
+        override fun setTerminalShellPid(session: TerminalSession, pid: Int) {}
         override fun getTerminalCursorStyle(): Int? = TerminalEmulator.TERMINAL_CURSOR_STYLE_BLOCK
         override fun logError(tag: String?, message: String?) {}
         override fun logWarn(tag: String?, message: String?) {}
@@ -788,7 +789,15 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         override fun logStackTrace(tag: String?, e: Exception?) {}
     }
 
-    val emulator = TerminalEmulator(output, cols, rows, 2000, client)
+    /** Images (Sixel, iTerm2) are cut into cells of this many pixels: a
+     *  picture as wide as N cells of text takes N columns. */
+    private val cellPxW get() = max(1, cellW.roundToInt())
+    private val cellPxH get() = max(1, cellH.roundToInt())
+
+    val emulator = TerminalEmulator(output, cols, rows, cellPxW, cellPxH, 2000, client)
+    private val bitmapSrc = Rect()
+    private val bitmapDst = android.graphics.RectF()
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     // Scrolling: x pans a grid wider than the view; y below zero is the
     // scrollback (whole rows), above zero pans a grid taller than the view.
@@ -819,7 +828,7 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         this.rows = rows
         // Not a reset: the modes the Mac's program set (cursor keys, alt
         // screen) stay; the PTY already got the real resize from the server.
-        emulator.resize(cols, rows)
+        emulator.resize(cols, rows, cellPxW, cellPxH)
         clampScroll()
         invalidate()
     }
@@ -888,6 +897,8 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         cellW = max(1f, textPaint.measureText("W").roundToInt().toFloat())
         cellH = max(1f, ceil(fm.descent - fm.ascent + fm.leading))
         ascent = ceil(-fm.ascent)
+        // Same grid: resize only takes the cell's pixels for later images.
+        emulator.resize(cols, rows, cellPxW, cellPxH)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -990,6 +1001,7 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         val row = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(ext))
         val line = row.mText
         val used = row.spaceUsed
+        val hasBitmaps = row.mHasTerminalBitmap
         var runStyle = 0L
         var runCursor = false
         var runSelected = false
@@ -1016,11 +1028,21 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
             val ch = line[index]
             val high = Character.isHighSurrogate(ch) && index + 1 < used
             val charCount = if (high) 2 else 1
+            val style = row.getStyle(column)
+            if (hasBitmaps && TextStyle.isTerminalBitmap(style)) {
+                // A cell of an image (Sixel, iTerm2): its slice of the
+                // picture, not the placeholder character under it.
+                if (runStartCol >= 0) drawRun(canvas, line, runStartIndex, index - runStartIndex, runStartCol, column - runStartCol, runMeasured, y, runStyle, runCursor, runSelected)
+                runStartCol = -1
+                drawBitmapCell(canvas, style, column, y, selX1 >= 0 && column in selX1..selX2)
+                column += 1
+                index += charCount
+                continue
+            }
             val cp = if (high) Character.toCodePoint(ch, line[index + 1]) else ch.code
             val w = max(1, WcWidth.width(cp))
             val insideCursor = blockCursor && (cursorX == column || (w == 2 && cursorX == column + 1))
             val insideSelection = selX1 >= 0 && column in selX1..selX2
-            val style = row.getStyle(column)
             val measured = textPaint.measureText(line, index, charCount)
             val mismatch = abs(measured / cellW - w) > 0.01f
             if (runStartCol < 0 || style != runStyle || insideCursor != runCursor || insideSelection != runSelected || mismatch || runMismatch) {
@@ -1038,6 +1060,21 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         }
         if (runStartCol >= 0) {
             drawRun(canvas, line, runStartIndex, min(index, used) - runStartIndex, runStartCol, cols - runStartCol, runMeasured, y, runStyle, runCursor, runSelected)
+        }
+    }
+
+    private fun drawBitmapCell(canvas: Canvas, style: Long, col: Int, y: Float, selected: Boolean) {
+        val image = emulator.screen.getTerminalBitmap(style) ?: return
+        val bitmap = image.bitmap ?: return
+        val x = TextStyle.getTerminalBitmapX(style)
+        val iy = TextStyle.getTerminalBitmapY(style)
+        bitmapSrc.set(x * image.cellWidth, iy * image.cellHeight, (x + 1) * image.cellWidth, (iy + 1) * image.cellHeight)
+        val left = col * cellW
+        bitmapDst.set(left, y, left + cellW, y + cellH)
+        canvas.drawBitmap(bitmap, bitmapSrc, bitmapDst, bitmapPaint)
+        if (selected) {
+            fillPaint.color = (0x80000000.toInt()) or (scheme.selectionColors().first and 0xffffff)
+            canvas.drawRect(bitmapDst, fillPaint)
         }
     }
 

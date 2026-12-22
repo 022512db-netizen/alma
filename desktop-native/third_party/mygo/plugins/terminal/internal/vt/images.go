@@ -51,6 +51,8 @@ const (
 // protocol may take, zero refusing them (and deleting those there are).
 func (t *Terminal) SetImageLimit(bytes uint64) {
 	t.set(optKittyImageLimit, unsafe.Pointer(&bytes))
+	// Sixel and iTerm2 images come in as Kitty's (see graphics).
+	t.images = bytes > 0
 }
 
 // Image is an image of the Kitty graphics protocol.

@@ -148,7 +148,12 @@ dependencies {
 
     // Live Browser / Screen video (artifacts/BrowserRTC.kt) and the Terminal tab's emulator.
     implementation("io.getstream:stream-webrtc-android:1.3.10")
-    implementation("com.github.termux.termux-app:terminal-emulator:v0.118.1")
+    // A master commit: bitmaps, Sixel (DCS q) and iTerm2 images (OSC 1337)
+    // came after the last release, v0.118.1 (termux-app 3b270134a5). JitPack's
+    // module metadata for it names an .aar it never published; the release
+    // variant's is there, by its classifier (its one dependency below).
+    implementation("com.github.termux.termux-app:terminal-emulator:5dbc6ec29f:release@aar")
+    implementation("androidx.annotation:annotation:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
