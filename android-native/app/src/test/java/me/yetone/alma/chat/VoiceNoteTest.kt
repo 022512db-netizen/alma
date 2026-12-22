@@ -198,6 +198,20 @@ class VoiceNoteTest {
         assertEquals(HoldToTalk.Outcome.Edit, HoldToTalk.outcome(HoldToTalk.Aim.EditButton, 1200))
     }
 
+    // A hold that said nothing brings up the field's Paste when the
+    // clipboard has text: the long press was likely after Paste (Discord:
+    // Blues). Keyboard down, holding the empty field only ever talked.
+    @Test fun aSilentHoldOffersPaste() {
+        assertTrue(HoldToTalk.PASTE_HOLD_MS > HoldToTalk.MINIMUM_HOLD_MS)
+        val src = java.io.File("src/main/java/me/yetone/alma/chat/ComposerView.kt").readText()
+        val tooShort = src.substringAfter("HoldToTalk.Outcome.TooShort ->").substringBefore("}")
+        assertTrue(tooShort, "offerPaste()" in tooShort)
+        assertTrue("if (heldMs < HoldToTalk.PASTE_HOLD_MS) offerPaste()" in src)
+        val offer = src.substringAfter("fun offerPaste()").substringBefore("fun endHold()")
+        assertTrue("clipboardHasText(clip)" in offer)
+        assertTrue("text.isNotEmpty()" in offer)
+    }
+
     @Test fun aimFollowsTheFinger() {
         val cancel = Rect(0f, 0f, 100f, 44f)
         val edit = Rect(110f, 0f, 210f, 44f)

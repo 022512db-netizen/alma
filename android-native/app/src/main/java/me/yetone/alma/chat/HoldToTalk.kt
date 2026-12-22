@@ -81,11 +81,14 @@ import me.yetone.alma.personal.personalGlass
  * listening and recording; sliding up [CANCEL_DISTANCE_DP] or onto the
  * card's Cancel and letting go drops it, onto Edit puts the words in the
  * field, anywhere else sends them as a voice message. A hold shorter than
- * [MINIMUM_HOLD_MS] was a slip and does nothing.
+ * [MINIMUM_HOLD_MS] was a slip and says nothing; with text on the
+ * clipboard it, or a hold under [PASTE_HOLD_MS] that heard nothing, brings
+ * up the field's Paste instead, the long press that was likely meant.
  */
 object HoldToTalk {
     const val HOLD_AFTER_MS = 250L
     const val MINIMUM_HOLD_MS = 500L
+    const val PASTE_HOLD_MS = 1_500L
     const val CANCEL_DISTANCE_DP = 60
     /** Coyote time for button aims on lift-off (120ms, matching iOS). */
     const val AIM_COYOTE_MS = 120L

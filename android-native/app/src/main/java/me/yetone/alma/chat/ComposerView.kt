@@ -6,6 +6,7 @@
 package me.yetone.alma.chat
 
 import me.yetone.alma.design.sysFont
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import me.yetone.alma.design.windowRect
 import me.yetone.alma.design.iosBottomSafeArea
@@ -255,6 +256,10 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     var wasGenerating by remember(model.threadId) { mutableStateOf(model.isGenerating) }
     // Where the field's words are, for a send's flight to leave from.
     val wordsOrigin = remember { me.yetone.alma.design.SendFlightOrigin() }
+    // The field in its view's coordinates, for the Paste menu a hold that
+    // said nothing brings up (offerPaste).
+    val fieldInRoot = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var pasteOffered by remember { mutableStateOf(0) }
     val reduceMotion = me.yetone.alma.design.LocalReduceMotion.current
 
     // `/` and `@` (see ComposerPickers.kt)
@@ -917,11 +922,36 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         }
     }
 
+    // A hold let go with nothing said, text on the clipboard: the field's
+    // own long press was meant, so its Paste comes up over the field.
+    // Holding the empty field only ever talked, and with the keyboard down
+    // nothing could be pasted there (Discord: Blues).
+    fun offerPaste() {
+        if (text.isNotEmpty() || fieldInRoot[0].isEmpty) return
+        val clip = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        if (!clipboardHasText(clip)) return
+        systemToolbar.showMenu(fieldInRoot[0], null, {
+            val pasted = runCatching { clip?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull()
+            if (!pasted.isNullOrEmpty()) {
+                text = pasted
+                refocus += 1
+            }
+        }, null, null)
+        pasteOffered += 1
+    }
+    // Not taken, it goes by itself: the field has no selection to drop it.
+    LaunchedEffect(pasteOffered) {
+        if (pasteOffered == 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(4_000)
+        if (hold == null) systemToolbar.hide()
+    }
+
     fun endHold() {
         if (hold != HoldPhase.Recording) return
         val finalAim = holdAimCoyote.resolve(holdAim)
         holdAimCoyote.reset()
-        val outcome = HoldToTalk.outcome(finalAim, android.os.SystemClock.uptimeMillis() - holdStartedAt)
+        val heldMs = android.os.SystemClock.uptimeMillis() - holdStartedAt
+        val outcome = HoldToTalk.outcome(finalAim, heldMs)
         holdAim = HoldToTalk.Aim.None
         // Couldn't listen (no model, no recognizer): say why, briefly.
         (dictation.state as? me.yetone.alma.artifacts.Dictation.State.Failed)?.let { f ->
@@ -939,8 +969,13 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                     val rec = dictation.takeRecording()
                     if (hold != HoldPhase.Sending) { rec?.file?.delete(); return@launch }
                     hold = null
-                    // Nothing heard, nothing sent.
-                    if (words.isEmpty()) { rec?.file?.delete(); return@launch }
+                    // Nothing heard, nothing sent; a short one may have
+                    // been after Paste.
+                    if (words.isEmpty()) {
+                        rec?.file?.delete()
+                        if (heldMs < HoldToTalk.PASTE_HOLD_MS) offerPaste()
+                        return@launch
+                    }
                     // A voice message is the words alone; said after typed
                     // words or with attachments, it all goes as text.
                     val voiceOnly = text.isBlank() && attachments.isEmpty()
@@ -970,10 +1005,11 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                 dictation.cancel()
                 hold = null
             }
-            // A slip: nothing happens.
+            // A slip: nothing is said (Paste, if that was what was meant).
             HoldToTalk.Outcome.TooShort -> {
                 dictation.cancel()
                 hold = null
+                offerPaste()
             }
         }
     }
@@ -1440,7 +1476,10 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                     modifier = Modifier.fillMaxWidth().padding(end = trailingAccessoryDp)
                         .alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester)
                         .contentReceiver(imageReceiver)
-                        .onGloballyPositioned { wordsOrigin.rect = it.windowRect() }
+                        .onGloballyPositioned {
+                            wordsOrigin.rect = it.windowRect()
+                            fieldInRoot[0] = it.boundsInRoot()
+                        }
                         .onFocusChanged {
                         // A tap in the conversation clears the focus; the
                         // `/` or `@` list goes with it.
