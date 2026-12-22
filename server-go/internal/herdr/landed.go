@@ -77,13 +77,13 @@ func landedBase(ctx context.Context, run gitRun, cwd string) string {
 // landedOf is landedOf: nil when cwd isn't a repository with a remote
 // default branch.
 func landedOf(ctx context.Context, run gitRun, cwd string) *herdrLanded {
-	l, _, _ := landedRead(ctx, run, cwd)
+	l, _, _ := landedRead(ctx, run, cwd, landedChanges)
 	return l
 }
 
 // landedRead is landedOf, with what it read from refs and when each change
 // was last written (landedTimes).
-func landedRead(ctx context.Context, run gitRun, cwd string) (*herdrLanded, landedRefs, []int64) {
+func landedRead(ctx context.Context, run gitRun, cwd string, changesOf landedChangesOf) (*herdrLanded, landedRefs, []int64) {
 	// The top folder comes on the same run: git status names paths from it.
 	out, err := run(ctx, []string{"rev-parse", "--abbrev-ref", "HEAD", "--show-toplevel"}, cwd)
 	if err != nil {
@@ -102,7 +102,7 @@ func landedRead(ctx context.Context, run gitRun, cwd string) (*herdrLanded, land
 	if base == "" {
 		return nil, landedRefs{}, nil
 	}
-	changes, times, ok := landedChanges(ctx, run, cwd, top)
+	changes, times, ok := changesOf(ctx, run, cwd, top)
 	if !ok {
 		return nil, landedRefs{}, nil
 	}
@@ -116,6 +116,9 @@ func landedRead(ctx context.Context, run gitRun, cwd string) (*herdrLanded, land
 	r := landedRefs{branch: branch, base: base, ahead: ahead, top: top}
 	return landedFrom(r, changes), r, times
 }
+
+// landedChangesOf is landedChanges, or landedQuiet's of.
+type landedChangesOf func(ctx context.Context, run gitRun, cwd, top string) (int, []int64, bool)
 
 // landedChanges is how many changes git status lists in cwd, and when each
 // was last written (landedTimes; nil without the top folder).
@@ -155,7 +158,8 @@ func landedFrom(r landedRefs, changes int) *herdrLanded {
 }
 
 // lookup is landedOf, with what it read from refs kept while they stand
-// (gitRefsStamp): then only git status runs.
+// (gitRefsStamp): then only git status runs, and not even that while the
+// work tree is still (landedQuiet).
 func (c *landedCache) lookup(ctx context.Context, cwd string) *herdrLanded {
 	l, _ := c.lookupTimes(ctx, cwd)
 	return l
@@ -165,18 +169,18 @@ func (c *landedCache) lookup(ctx context.Context, cwd string) *herdrLanded {
 func (c *landedCache) lookupTimes(ctx context.Context, cwd string) (*herdrLanded, []int64) {
 	gitDir, stamp, ok := gitRefsStamp(cwd, refsNow())
 	if !ok {
-		l, _, times := landedRead(ctx, c.run, cwd)
+		l, _, times := landedRead(ctx, c.run, cwd, c.quiet.of)
 		return l, times
 	}
 	if r, ok := c.refs.get(cwd, gitDir, stamp, c.nowMS()); ok {
-		changes, times, ok := landedChanges(ctx, c.run, cwd, r.top)
+		changes, times, ok := c.quiet.of(ctx, c.run, cwd, r.top)
 		if !ok {
 			return nil, nil
 		}
 		return landedFrom(r, changes), times
 	}
 	at := c.nowMS()
-	l, r, times := landedRead(ctx, c.run, cwd)
+	l, r, times := landedRead(ctx, c.run, cwd, c.quiet.of)
 	if l == nil {
 		c.refs.forget(cwd)
 		return nil, nil
@@ -224,7 +228,8 @@ type landedCache struct {
 	cache map[string]*landedEntry
 	slots chan struct{}
 
-	refs refsMemo[landedRefs]
+	refs  refsMemo[landedRefs]
+	quiet landedQuiet
 
 	run   gitRun       // tests
 	nowMS func() int64 // tests

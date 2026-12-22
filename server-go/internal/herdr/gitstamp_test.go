@@ -61,6 +61,7 @@ func TestLandedKeepsRefs(t *testing.T) {
 	g := &countedGit{}
 	var now int64
 	c := &landedCache{run: g.run, nowMS: func() int64 { return now }}
+	c.quiet.off = true // landed_quiet_test.go
 	ask := func(step, cwd string, onlyStatus bool) *herdrLanded {
 		t.Helper()
 		now += landedTTL

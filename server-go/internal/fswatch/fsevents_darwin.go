@@ -123,11 +123,14 @@ type fseContext struct {
 // fseStream collects the paths FSEvents names under root, relative to it,
 // and pokes wakeW so the tree's kqueue loop takes them.
 type fseStream struct {
-	root   string // as FSEvents names it
-	wakeW  int
+	root    string // as FSEvents names it
+	wakeW   int
 	stream  uintptr
 	started bool
 	ctx     fseContext
+	// touch, when set, is told of each path instead (Quiet); all when
+	// changes were dropped or the path isn't under root.
+	touch func(rel string, all bool)
 
 	mu  sync.Mutex
 	rel []string
@@ -148,6 +151,22 @@ func fseEvents(stream, info, n, paths, flags, ids uintptr) uintptr {
 		return 0
 	}
 	ps, fs := ptrOf(paths), ptrOf(flags)
+	if s.touch != nil {
+		for i := uintptr(0); i < n; i++ {
+			f := *(*uint32)(unsafe.Add(fs, i*4))
+			if f&fseHistoryDone != 0 {
+				continue
+			}
+			p := *(*uintptr)(unsafe.Add(ps, i*unsafe.Sizeof(uintptr(0))))
+			if p == 0 || f&(fseMustScanSubDirs|fseUserDropped|fseKernelDropped|fseEventIdsWrapped) != 0 {
+				s.touch("", true)
+				continue
+			}
+			rel, ok := strings.CutPrefix(cString(ptrOf(p)), s.root+"/")
+			s.touch(strings.TrimSuffix(rel, "/"), !ok)
+		}
+		return 0
+	}
 	s.mu.Lock()
 	for i := uintptr(0); i < n; i++ {
 		f := *(*uint32)(unsafe.Add(fs, i*4))
@@ -211,10 +230,19 @@ func canonicalPath(path string) string {
 
 // startFSEvents streams the changes under root from now on.
 func startFSEvents(root string, wakeW int) (*fseStream, error) {
+	return startStream(&fseStream{wakeW: wakeW}, root, fseLatency, fseNoDefer|fseFileEvents)
+}
+
+// openFSEvents streams the changes under root to touch.
+func openFSEvents(root string, latency float64, flags uint32, touch func(rel string, all bool)) (*fseStream, error) {
+	return startStream(&fseStream{touch: touch}, root, latency, flags)
+}
+
+func startStream(s *fseStream, root string, latency float64, flags uint32) (*fseStream, error) {
 	if err := loadFSEvents(); err != nil {
 		return nil, err
 	}
-	s := &fseStream{root: canonicalPath(root), wakeW: wakeW}
+	s.root = canonicalPath(root)
 	path := append([]byte(s.root), 0)
 	cfPath := cfStringCreate(0, &path[0], fseUTF8)
 	runtime.KeepAlive(path)
@@ -234,7 +262,7 @@ func startFSEvents(root string, wakeW int) (*fseStream, error) {
 	fseStreams.m[s.ctx.info] = s
 	fseStreams.Unlock()
 	// kFSEventStreamEventIdSinceNow: the tree has just been scanned.
-	s.stream = fseStreamCreate(0, fseCallback, &s.ctx, cfPaths, ^uint64(0), fseLatency, fseNoDefer|fseFileEvents)
+	s.stream = fseStreamCreate(0, fseCallback, &s.ctx, cfPaths, ^uint64(0), latency, flags)
 	cfRelease(cfPaths)
 	cfRelease(cfPath)
 	if s.stream == 0 {
