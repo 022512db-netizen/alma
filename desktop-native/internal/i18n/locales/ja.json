@@ -2878,6 +2878,7 @@
             },
             "marketplaceSkills": "マーケットプレイススキル",
             "projectSkills": "プロジェクトスキル",
+            "codingAgents": "コーディングエージェントにも",
             "viewContent": "内容を表示",
             "deleteConfirmTitle": "スキルを削除",
             "deleteConfirmDesc": "\"{{name}}\"を削除してもよろしいですか？この操作は取り消せません。",

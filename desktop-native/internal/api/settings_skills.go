@@ -22,6 +22,9 @@ type SKSkill struct {
 	Source      string `json:"source"`
 	Enabled     bool   `json:"enabled"`
 	SortOrder   int    `json:"sortOrder"`
+	// Agents: a built-in skill copied into the coding agents' skills
+	// folders (Settings → Skills, Discord: royce).
+	Agents bool `json:"agents,omitempty"`
 	// Descriptions holds the SKILL.md's description-zh / description-ja.
 	Descriptions map[string]string `json:"descriptions,omitempty"`
 }
@@ -75,6 +78,15 @@ func (c *Client) SKGet(ctx context.Context, id string) (SKSkill, error) {
 func (c *Client) SKSetEnabled(ctx context.Context, id string, enabled bool) (SKSkill, error) {
 	var out SKSkill
 	err := c.do(ctx, http.MethodPut, "/api/skills/"+url.PathEscape(id), map[string]any{"enabled": enabled}, &out)
+	return out, err
+}
+
+// SKSetAgents is PUT /api/skills/:id {agents}: a built-in skill copied
+// into the coding agents' skills folders, or Alma's copies taken back.
+func (c *Client) SKSetAgents(ctx context.Context, id string, on bool) (SKSkill, error) {
+	var out SKSkill
+	err := c.do(ctx, http.MethodPut, "/api/skills/"+url.PathEscape(id), map[string]any{"agents": on}, &out)
+	out.localize()
 	return out, err
 }
 

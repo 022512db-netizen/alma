@@ -2924,6 +2924,7 @@
             },
             "marketplaceSkills": "应用商店技能",
             "projectSkills": "项目技能",
+            "codingAgents": "装到编码 agent",
             "viewContent": "查看内容",
             "deleteConfirmTitle": "删除技能",
             "deleteConfirmDesc": "确定要删除 \"{{name}}\" 吗？此操作无法撤销。",

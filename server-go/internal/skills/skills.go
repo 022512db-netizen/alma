@@ -171,6 +171,9 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, raw []byte, ove
 			return errDefer
 		}
 	}
+	if av, ok := b.Get("agents"); ok {
+		return s.updateAgents(w, r, db, av)
+	}
 	ev, hasE := b.Get("enabled")
 	sv, hasS := b.Get("sortOrder")
 	if !hasE && !hasS {
@@ -461,6 +464,7 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 	if s.bundledDir != "" {
 		bundled = scanDir(s.bundledDir, "bundled")
 	}
+	refreshAgentCopies(bundled, agentDirs(home)) // agentcopy.go (Discord: royce)
 	personal := scanDir(filepath.Join(home, ".config", "alma", "skills"), "personal")
 	var claudeCode, codex, agents, marketplace []*jsonx.Object
 	if !off["claudeCode"] {
@@ -476,6 +480,9 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 			agents = append(agents, scanDir(d, "agents")...)
 		}
 	}
+	// Alma's copies of its built-in skills (agentcopy.go) are not skills of
+	// their own: the built-in skill stands for them.
+	claudeCode, codex, agents = dropAlmaCopies(claudeCode), dropAlmaCopies(codex), dropAlmaCopies(agents)
 	if !off["claudePlugins"] {
 		marketplace = scanMarketplace(filepath.Join(home, ".claude", "plugins"))
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/skills"
 )
 
 // tsTemplate evaluates `export const name = `…`;` in a TypeScript file:
@@ -494,5 +495,32 @@ func TestAgentSkillsOffOneByOne(t *testing.T) {
 	}
 	if p := BootSkillsPending(h, env, nil); len(p) != 2 {
 		t.Fatalf("pending with all on: %v", p)
+	}
+}
+
+// skills (Settings → Skills, a built-in skill for the coding agents)
+// spells out Marker and AgentSkillDirs, as it cannot import herdr.
+func TestAgentCopyMirrorsHerdr(t *testing.T) {
+	if skills.AgentMarker != Marker {
+		t.Fatal("skills.AgentMarker differs from Marker")
+	}
+	h := t.TempDir()
+	for _, d := range []string{".claude", ".codex", ".agents", ".pi/agent", ".omp/agent", "cc"} {
+		if err := os.MkdirAll(filepath.Join(h, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, env := range []func(string) string{
+		func(string) string { return "" },
+		func(k string) string {
+			if k == "CLAUDE_CONFIG_DIR" {
+				return filepath.Join(h, "cc")
+			}
+			return ""
+		},
+	} {
+		if a, b := skills.AgentSkillDirs(h, env), AgentSkillDirs(h, env); !reflect.DeepEqual(a, b) {
+			t.Fatalf("skills %v, herdr %v", a, b)
+		}
 	}
 }

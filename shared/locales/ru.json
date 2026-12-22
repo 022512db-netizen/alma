@@ -2927,6 +2927,7 @@
             },
             "marketplaceSkills": "Скиллы из каталога",
             "projectSkills": "Скиллы проекта",
+            "codingAgents": "Для агентов",
             "viewContent": "Посмотреть содержимое",
             "deleteConfirmTitle": "Удалить скилл",
             "deleteConfirmDesc": "Точно удалить «{{name}}»? Это действие нельзя отменить.",

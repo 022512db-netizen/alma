@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -123,6 +124,62 @@ func (a *App) skToggle(st *skState, id string, on bool) {
 		a.update(func() {
 			if err != nil {
 				// toast.error, then re-sync the list.
+				a.showError(err.Error())
+				a.skLoad(st)
+				return
+			}
+			skReplace(st, sk)
+		})
+	}()
+}
+
+// skAgentsOffered: a built-in skill can go to the coding agents, all but
+// the four Settings → General already gives them as alma-* skills.
+func skAgentsOffered(sk api.SKSkill) bool {
+	if sk.Source != "bundled" {
+		return false
+	}
+	switch filepath.Base(sk.Path) {
+	case "send-file", "lead", "legion", "computer-use", ".", "":
+		return false
+	}
+	return true
+}
+
+// skAgentsCheck is the card's "Coding agents" check, text-xs muted beside
+// the path chip. It reports whether it was toggled.
+func skAgentsCheck(c *ui.Context, p *theme.Palette, on bool) bool {
+	label := g4T("settings.skills.codingAgents", "Coding agents")
+	row := ui.ButtonBase(c.Key("sk-agents")).Height(sgTinyBtn).Padding(0, sgTinyPad).Radius(sgCodeRadius).Gap(6).AlignItems(ui.Center).Label(label).Shrink(0)
+	if row.Hovered() {
+		row.Background(rowHover(p))
+	}
+	row.Transition(colorFade(hoverDuration))
+	row.Children(func() {
+		box := ui.Box(c).Size(12, 12).Radius(3).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+		if on {
+			box.Background(p.Primary).Border(1, p.Primary)
+		} else {
+			box.Border(1, p.Foreground.Alpha(0.5))
+			if p.Dark {
+				box.Background(p.Input.Alpha(0.3))
+			}
+		}
+		box.Transition(colorFade(hoverDuration))
+		mcCheckMark(c, box, siCheck, 10, p.PrimaryForeground, on)
+		g4Text(c, label, textXs, 13, 500, p.MutedForeground)
+	})
+	return row.Clicked()
+}
+
+// skSetAgents copies the built-in skill into the coding agents' skills
+// folders, or takes Alma's copies back (Discord: royce).
+func (a *App) skSetAgents(st *skState, id string, on bool) {
+	client, ctx := a.client, a.ctx
+	go func() {
+		sk, err := client.SKSetAgents(ctx, id, on)
+		a.update(func() {
+			if err != nil {
 				a.showError(err.Error())
 				a.skLoad(st)
 				return
@@ -403,6 +460,9 @@ func (a *App) skCard(c *ui.Context, p *theme.Palette, st *skState, sk api.SKSkil
 					}
 				}
 				ui.Row(c).Gap(sgChipGap).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+					if skAgentsOffered(sk) && skAgentsCheck(c, p, sk.Agents) {
+						a.skSetAgents(st, sk.ID, !sk.Agents)
+					}
 					g4PathChip(c, p, sk.Path, 240)
 					if sk.Source == "personal" {
 						d := ui.ButtonBase(c.Key("sk-trash")).Size(sgTinyBtn, sgTinyBtn).Radius(sgCodeRadius).Center().Label(T("common.delete", "Delete")).Shrink(0)

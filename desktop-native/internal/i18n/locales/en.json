@@ -2925,6 +2925,7 @@
             },
             "marketplaceSkills": "Marketplace Skills",
             "projectSkills": "Project Skills",
+            "codingAgents": "Coding agents",
             "viewContent": "View Content",
             "deleteConfirmTitle": "Delete Skill",
             "deleteConfirmDesc": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
