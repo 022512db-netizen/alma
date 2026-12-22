@@ -61,3 +61,31 @@ func TestBotRoutineThreadSpeaksAsBot(t *testing.T) {
 		t.Fatal("unknown bot resolved")
 	}
 }
+
+// A bot's DM whose prompt Node builds (a plugin with hooks kept the send in
+// Node) speaks as the bot too: the prompt bridge asks threadBotPrompt
+// (Discord: 命定之诗).
+func TestThreadBotPromptForNodeBuiltPrompt(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openBotsServerTestDB(t)
+	reg := bots.NewRegistry(func() *sql.DB { return db }, dir)
+	s := &Server{cfg: Config{DataDir: dir}, db: db, Bots: bots.NewOrchestrator(reg)}
+	if _, err := reg.EnsureDefaultBot(ctx, "th_main"); err != nil {
+		t.Fatal(err)
+	}
+	bot, err := reg.CreateBot(ctx, bots.CreateBotInput{Name: "Poet", Slug: "poet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	poet, ok := s.routineBot(ctx, "poet")
+	if !ok || poet.DMThreadID == "" {
+		t.Fatalf("no DM thread: %+v", poet)
+	}
+	soul, mem, id := s.threadBotPrompt(ctx, poet.DMThreadID)
+	if soul != bot.SoulPath || mem == "" || !strings.Contains(id, "You are Poet") {
+		t.Fatalf("DM prompt is not the bot's: %q %q %q", soul, mem, id)
+	}
+	if soul, mem, id := s.threadBotPrompt(ctx, "th_main"); soul != "" || mem != "" || id != "" {
+		t.Fatalf("default agent's thread got a bot: %q %q %q", soul, mem, id)
+	}
+}

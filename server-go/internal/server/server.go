@@ -3227,7 +3227,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turnprompt.BridgePath && s.fromNode(r) {
 		s.openDB()
-		(&turnprompt.Bridge{DB: s.DB}).ServeHTTP(w, r)
+		(&turnprompt.Bridge{DB: s.DB, Bot: s.threadBotPrompt}).ServeHTTP(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == mood.BridgePath && s.fromNode(r) {

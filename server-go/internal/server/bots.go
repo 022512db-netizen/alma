@@ -635,6 +635,21 @@ func (s *Server) botPromptOverrides(ctx context.Context, threadID string, e turn
 	return out
 }
 
+// threadBotPrompt is the thread's own bot's SOUL.md, memory folder and
+// identity prompt for a prompt Node builds (turnprompt.Bridge.Bot); all ""
+// for the default Alma agent.
+func (s *Server) threadBotPrompt(ctx context.Context, threadID string) (string, string, string) {
+	if s.Bots == nil {
+		return "", "", ""
+	}
+	bot, _ := s.resolveTurnBot(ctx, threadID, "", "")
+	if bot == nil || bot.IsDefault {
+		return "", "", ""
+	}
+	mem := s.Bots.Registry.MemoryDir(bot)
+	return bot.SoulPath, mem, botIdentityPrompt(bot, mem)
+}
+
 // botIdentityPrompt tells a bot who it is and where its own memory and
 // routines are: they are its alone, never the default Alma agent's.
 func botIdentityPrompt(bot *bots.BotProfile, memDir string) string {

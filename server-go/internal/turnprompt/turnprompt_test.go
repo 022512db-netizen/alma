@@ -2,6 +2,7 @@ package turnprompt
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -352,5 +353,46 @@ func TestIsolatedBlindReviewMode(t *testing.T) {
 		if strings.Contains(acpOut.SystemPrompt, bad) {
 			t.Fatalf("isolated ACP leaked %q", bad)
 		}
+	}
+}
+
+// A bot's DM whose send stayed in Node (a plugin with hooks is on) asked for
+// the prompt with no bot in it and answered as Alma, with Alma's SOUL.md and
+// memory. The bridge now finds the thread's bot itself (Discord: 命定之诗).
+func TestBridgeFindsTheThreadsBot(t *testing.T) {
+	db := routetest.DB(t, schema)
+	var got persona.Request
+	asked := ""
+	b := &Bridge{DB: func() *sql.DB { return db }, Home: func() string { return t.TempDir() },
+		Persona: func(r persona.Request) (*persona.Context, error) {
+			got = r
+			return &persona.Context{OwnerName: "Ann"}, nil
+		},
+		Bot: func(_ context.Context, threadID string) (string, string, string) {
+			asked = threadID
+			if threadID != "dm" {
+				return "", "", ""
+			}
+			return "/bots/mia/SOUL.md", "/bots/mia/memory", "You are Mia, one of the owner's bots."
+		}}
+	serve := func(body string) string {
+		w := httptest.NewRecorder()
+		b.ServeHTTP(w, httptest.NewRequest(http.MethodPost, BridgePath, strings.NewReader(body)))
+		return w.Body.String()
+	}
+	out := serve(`{"threadId":"dm","nowMs":1}`)
+	if asked != "dm" || got.SoulPath != "/bots/mia/SOUL.md" || got.MemoryDir != "/bots/mia/memory" || !strings.Contains(out, "You are Mia, one of the owner") {
+		t.Fatalf("bot thread: asked %q persona %+v\n%.300s", asked, got, out)
+	}
+	// Alma's own thread: nothing changes.
+	got = persona.Request{}
+	if out = serve(`{"threadId":"plain","nowMs":1}`); got.SoulPath != "" || got.MemoryDir != "" || strings.Contains(out, "Mia") {
+		t.Fatalf("plain thread: %+v", got)
+	}
+	// A request that already names its bot (Go's own sends) is left as it is.
+	asked = ""
+	serve(`{"threadId":"dm","nowMs":1,"soulPath":"/x/SOUL.md","botIdentityPrompt":"You are X."}`)
+	if asked != "" || got.SoulPath != "/x/SOUL.md" {
+		t.Fatalf("named bot asked again: %q %+v", asked, got)
 	}
 }

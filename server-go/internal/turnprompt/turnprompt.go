@@ -10,6 +10,7 @@
 package turnprompt
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -459,6 +460,11 @@ type Bridge struct {
 	Home func() string // for mood; os.Getenv("HOME") when nil
 	// Persona reads the persona files (persona.Load when nil).
 	Persona func(persona.Request) (*persona.Context, error)
+	// Bot is the thread's own bot (not the default Alma agent): its SOUL.md,
+	// its memory folder and its identity prompt; all "" for Alma. A send Go
+	// entered names them in the request; one left in Node (a plugin with
+	// hooks is on) did not, and a bot's DM answered as Alma (Discord: 命定之诗).
+	Bot func(ctx context.Context, threadID string) (soulPath, memoryDir, identity string)
 }
 
 func ymd(t time.Time) string {
@@ -583,6 +589,9 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if b.Bot != nil && req.ThreadID != "" && !req.Isolated && req.SoulPath == "" && req.MemoryDir == "" && req.BotIdentityPrompt == "" {
+		req.SoulPath, req.MemoryDir, req.BotIdentityPrompt = b.Bot(r.Context(), req.ThreadID)
+	}
 	f, err := b.Gather(req)
 	if err != nil {
 		_ = json.NewEncoder(w).Encode(map[string]string{"fallback": err.Error()})
