@@ -170,10 +170,12 @@ object BotIMChat {
      *  (BotIMLayout.draws) and desktop (botIMVisible): a compaction's summary
      *  and indicator, a silent or repeated reply, and the Mac's reminder to
      *  keep a promise (personalNudge), whose "[System: Your last message
-     *  told the user…" showed as the user's own bubble (Discord: junjie). */
+     *  told the user…" showed as the user's own bubble (Discord: junjie), and
+     *  startup recovery's envelope (RecoveryMessage.kt), whose "[System: The
+     *  app was restarted…" did the same (yetone, 12-22). */
     fun hidden(m: ChatMessage): Boolean =
         m.metadata.isCompactionSummary || m.metadata.isCompactionIndicator || m.isSilentReply || m.isHiddenRepeat ||
-            (m.role == MessageRole.User && m.metadata.raw["personalNudge"]?.bool == true)
+            (m.role == MessageRole.User && m.metadata.raw["personalNudge"]?.bool == true) || m.isRecoveryInjected
 
     /** The words a bubble shows: text parts (and a completion's answer), with
      *  the model's tool-placeholder lines taken out. */

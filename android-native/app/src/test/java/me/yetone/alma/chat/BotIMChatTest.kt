@@ -81,6 +81,26 @@ class BotIMChatTest {
         assertNotNull(rows[3])
     }
 
+    // Startup recovery's envelope drew as the user's own bubble in a bot DM
+    // (yetone, 12-22): marked rows and old unmarked ones both hide; the user
+    // quoting it still draws.
+    @Test fun recoveryEnvelopeDrawsNoBubble() {
+        val envelope = "[System: The app was restarted while you were in the middle of a task. Your previous generation was interrupted.\n\nPlease review what you were doing and continue where you left off.]"
+        val rows = BotIMChat.rows(
+            listOf(
+                ChatMessage(
+                    "r", "t1", MessageRole.User, listOf(text(0, envelope)),
+                    MessageMetadata(JsonValue.of("source" to "recovery", "automated" to true, "isRecoveryInjected" to true)), at(7, 0),
+                ),
+                message("o", MessageRole.User, listOf(text(0, "[System: The app was restarted mid-task. 1 interrupted subagent(s) were resumed]")), at(7, 0)),
+                message("q", MessageRole.User, listOf(text(0, "why did I see [System: The app was restarted mid-task")), at(7, 1)),
+            ),
+            zone,
+        )
+        assertEquals(listOf(null, null), rows.take(2))
+        assertNotNull(rows[2])
+    }
+
     @Test fun aMessageWithAPictureIsShownEvenWithNoWords() {
         val m = message("a", MessageRole.Assistant, listOf(image(0)), at(7, 0), bot("luna", "Luna"))
         assertEquals("", BotIMChat.visibleText(m))

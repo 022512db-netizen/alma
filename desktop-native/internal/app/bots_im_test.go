@@ -685,13 +685,21 @@ func TestBotIMHidesMachineRows(t *testing.T) {
 	ind := botIMMsgAt(t, "i", "assistant", at, text("---\n**Context Compacted**"))
 	ind.Metadata = flag("isCompactionIndicator")
 	sys := botIMMsgAt(t, "y", "system", at, text("a notice"))
-	for _, m := range []api.Message{nudge, sum, ind, sys} {
+	// Startup recovery's envelope drew as the user's bubble in a bot DM
+	// (yetone, 12-22): the marked row, and an old one known by its text.
+	rec := botIMMsgAt(t, "r", "user", at, text(recoveryEnvelope))
+	rec.Metadata = api.Meta{Extra: map[string]json.RawMessage{"source": json.RawMessage(`"recovery"`), "isRecoveryInjected": json.RawMessage("true")}}
+	old := botIMMsgAt(t, "o", "user", at, text("[System: The app was restarted mid-task. 1 interrupted subagent(s) were resumed]"))
+	for _, m := range []api.Message{nudge, sum, ind, sys, rec, old} {
 		if botIMVisible(&m) {
 			t.Errorf("%s (%s) draws a bubble", m.ID, m.Message.Parts[0].Text)
 		}
 	}
 	if u := botIMMsgAt(t, "u", "user", at, text("hi")); !botIMVisible(&u) {
 		t.Error("the user's own message draws no bubble")
+	}
+	if q := botIMMsgAt(t, "q", "user", at, text("why did I see [System: The app was restarted mid-task")); !botIMVisible(&q) {
+		t.Error("the user quoting the envelope draws no bubble")
 	}
 }
 

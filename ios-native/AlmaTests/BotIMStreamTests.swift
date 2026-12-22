@@ -145,6 +145,23 @@ final class BotIMStreamTests: XCTestCase {
         XCTAssertFalse(rows[0].groupTail)
     }
 
+    /// Startup recovery's envelope is the model's, not the user's: in a bot
+    /// DM its "[System: The app was restarted…" drew as the user's own
+    /// bubble (yetone, 12-22). Marked rows and old unmarked ones both hide;
+    /// the user quoting it still draws.
+    func testRecoveryEnvelopeDrawsNoBubble() {
+        let envelope = "[System: The app was restarted while you were in the middle of a task. Your previous generation was interrupted.\n\nPlease review what you were doing and continue where you left off.]"
+        let rows = BotIMLayout.rows(for: [
+            message("u1", 0, role: "user", text: "hi"),
+            message("r1", 10, role: "user", text: envelope,
+                    extra: ["source": "recovery", "automated": true, "isRecoveryInjected": true]),
+            message("r2", 20, role: "user", text: "[System: The app was restarted mid-task. 1 interrupted subagent(s) were resumed]"),
+            message("q1", 30, role: "user", text: "why did I see [System: The app was restarted mid-task"),
+            message("a1", 40, botId: "designer", text: "Hey!"),
+        ], kind: .dm)
+        XCTAssertEqual(rows.map(\.messageId), ["u1", "q1", "a1"])
+    }
+
     /// A picture and nothing else is a bubble; a room draws it with the face.
     func testImageOnlyMessageDrawsARow() {
         let rows = BotIMLayout.rows(for: [
