@@ -126,10 +126,6 @@ func (a *App) botIMQuote(c *ui.Context, p *theme.Palette, ts *threadState, r *bo
 		body = i18n.T("chat.reply.noText", "Attachment or tool output")
 	}
 	bar, who, txt, bg, hov := p.Primary.Alpha(.7), p.Primary, p.MutedForeground, p.Foreground.Alpha(.05), p.Foreground.Alpha(.09)
-	if r.s.self {
-		f := p.PrimaryForeground
-		bar, who, txt, bg, hov = f.Alpha(.7), f, f.Alpha(.78), f.Alpha(.12), f.Alpha(.18)
-	}
 	listed := indexOf(ts.data.Messages, rt.MessageID) >= 0
 	var frame ui.Element
 	if listed {

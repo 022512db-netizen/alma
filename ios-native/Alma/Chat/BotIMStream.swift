@@ -244,8 +244,11 @@ struct BotIMRow: View {
         MessageText.parse(MessageText.stripToolPlaceholderLines(message.plainText), skills: message.metadata.slashSelectedSkills)
     }
 
-    private var ink: Color { info.side == .mine ? Theme.Palette.primaryForeground : Theme.Text.primary }
-    private var fill: Color { info.side == .mine ? Theme.accent : Theme.Surface.card }
+    /// The reader's own bubble is the chat's user bubble (Theme.Bubble), not
+    /// the accent: in dark mode that is a near-white, and a long message
+    /// glared beside the stream's dark bubbles (yetone, 2026-12-22).
+    private var ink: Color { info.side == .mine ? Theme.Bubble.userText : Theme.Text.primary }
+    private var fill: Color { info.side == .mine ? Theme.Bubble.user : Theme.Surface.card }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -394,7 +397,7 @@ struct BotIMRow: View {
                     .environment(\.dynamicTypeSize, .xSmall)
                     .frame(maxWidth: maxContent, alignment: .leading)
             } else if !parsed.plain.isEmpty {
-                Text(BotIMLayout.attributed(parsed.segments, highlight: info.side == .mine ? ink : Theme.accent))
+                Text(BotIMLayout.attributed(parsed.segments, highlight: Theme.accent))
                     .font(.system(size: Self.fontSize))
                     .foregroundStyle(ink)
                     .lineSpacing(Self.lineSpacing)
@@ -427,7 +430,7 @@ private struct BotIMQuote: View {
 
     var body: some View {
         let listed = thread?.isListed(reply.messageId) ?? false
-        let ink = mine ? Theme.Palette.primaryForeground : Theme.accent
+        let ink = Theme.accent
         Button {
             Haptics.selection()
             thread?.jump(to: reply.messageId)
@@ -440,7 +443,7 @@ private struct BotIMQuote: View {
                     }
                     Text(reply.excerpt.isEmpty ? String(localized: "Attachment") : reply.excerpt)
                         .font(.caption)
-                        .foregroundStyle(mine ? Theme.Palette.primaryForeground.opacity(0.78) : Theme.Text.secondary)
+                        .foregroundStyle(Theme.Text.secondary)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
@@ -449,7 +452,7 @@ private struct BotIMQuote: View {
             .padding(.vertical, 5)
             .padding(.leading, 6)
             .padding(.trailing, 10)
-            .background(mine ? Theme.Palette.primaryForeground.opacity(0.14) : Theme.Text.primary.opacity(0.06),
+            .background(Theme.Text.primary.opacity(0.06),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .opacity(listed ? 1 : 0.75)
         }

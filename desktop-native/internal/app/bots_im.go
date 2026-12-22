@@ -439,17 +439,17 @@ func botIMSeed(s botIMSender) string {
 	return s.name
 }
 
-// botIMBubble is a message's bubble: its text and its images or files, in a
-// light gray pill for a bot and the accent for the user.
+// botIMBubble is a message's bubble: its text and its images or files, in
+// the card with its hairline for a bot and in Alma's chat's own user card
+// for the user.
 func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *botIMRow, avail float32) {
-	bg, fg := p.Muted.Alpha(.45), p.Foreground
-	if !p.Dark && !r.s.self {
-		// The light canvas is already a pale gray: a muted bubble vanishes
-		// on it, so a received bubble is the white card with its hairline.
-		bg = p.Card
-	}
+	bg, fg := p.Card, p.Foreground
 	if r.s.self {
-		bg, fg = botIMSelfBg(p), p.PrimaryForeground
+		// The user's turn as Alma's chat draws it (mz_user.go), not the
+		// accent: in a dark theme that is a near-white #c6c8ce, and a long
+		// message glared beside the stream's dark bubbles (yetone,
+		// 2026-12-22).
+		bg, fg = p.ChatUserBg, w3UserFg(p)
 	}
 	rad := [4]float32{botIMBubbleR, botIMBubbleR, botIMBubbleR, botIMBubbleR}
 	if r.tail {
@@ -466,7 +466,11 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 	// Product Manager sat in a bubble three times as wide as "了" from aaa
 	// (yetone, 2026-12-22).
 	bubble.AlignSelf(botIMBubbleAlign(r.s.self)).MaxWidthPercent(100)
-	if !p.Dark && !r.s.self {
+	if r.s.self {
+		w3Bubble(bubble, p) // w3_retro.go, as the chat's user card
+	} else {
+		// A bot's card keeps its hairline: in a dark theme the user's card
+		// is the same step above the canvas, and the edge tells them apart.
 		bubble.Border(1, p.Border.Alpha(.5))
 	}
 	bubble.Selectable()
@@ -519,18 +523,6 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 			}
 		}
 	})
-}
-
-// botIMSelfBg is the user's own bubble. In a dark theme the accent is a
-// near-white #c6c8ce, and a long message of the user's glared beside the
-// stream's dark bubbles (yetone, 2026-12-22): there it is the accent a
-// fifth of the way into the canvas, a soft silver its dark ink still reads
-// on at 7:1.
-func botIMSelfBg(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return p.Primary.Mix(p.Background, .2)
-	}
-	return p.Primary
 }
 
 // botIMBubbleAlign is where a bubble sits in its body column: at the
@@ -633,9 +625,6 @@ func (a *App) botIMText(c *ui.Context, p *theme.Palette, text string, fg ui.Colo
 // calls.
 func botIMSpans(text string, p *theme.Palette, self bool) []ui.Span {
 	col, tint := p.Primary, p.Primary.Alpha(.1)
-	if self {
-		col, tint = p.PrimaryForeground, p.PrimaryForeground.Alpha(.18)
-	}
 	var spans []ui.Span
 	rest := text
 	for {
@@ -680,9 +669,6 @@ func (a *App) botIMFile(c *ui.Context, p *theme.Palette, pt *api.Part, fg ui.Col
 		name = "Unknown file"
 	}
 	chip, meta := p.Background.Alpha(.55), p.MutedForeground
-	if self {
-		chip, meta = p.PrimaryForeground.Alpha(.2), p.PrimaryForeground.Alpha(.85)
-	}
 	// A click opens it, a drag takes it out, as the chat list's file card
 	// (msgFilePart); a data: file has the Download button. Before, the chip
 	// did nothing (Discord: fan).

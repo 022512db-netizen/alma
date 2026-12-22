@@ -71,7 +71,7 @@ data class BotIMRow(
     val text: String,
     /** The pictures and files the bubble carries. */
     val files: List<Part>,
-    /** The reader's own message: right-aligned, accent fill, no avatar. */
+    /** The reader's own message: right-aligned, the chat's user bubble, no avatar. */
     val self: Boolean,
     /** The herdr chats a bot's reply handed work to or pointed at, drawn as
      *  cards under the bubble: the line `alma herdr new|send|card` prints is
@@ -349,9 +349,9 @@ private fun IMQuote(reply: ReplyTo, self: Boolean) {
     val thread = LocalThread.current
     val listed = thread?.isListed(reply.messageId) == true
     val name = quoteName(reply)
-    val ink = if (self) Theme.Palette.primaryForeground else Theme.accent
-    val body = if (self) Theme.Palette.primaryForeground.copy(alpha = 0.78f) else Theme.Text.secondary
-    val fill = if (self) Theme.Palette.primaryForeground.copy(alpha = 0.14f) else Theme.Text.primary.copy(alpha = 0.06f)
+    val ink = Theme.accent
+    val body = Theme.Text.secondary
+    val fill = Theme.Text.primary.copy(alpha = 0.06f)
     Row(
         Modifier
             .alpha(if (listed) 1f else 0.75f)
@@ -371,8 +371,11 @@ private fun IMQuote(reply: ReplyTo, self: Boolean) {
 
 @Composable
 private fun IMBubble(row: BotIMRow, group: Boolean, modifier: Modifier = Modifier) {
-    val fill = if (row.self) Theme.accent else Theme.Surface.card
-    val ink = if (row.self) Theme.Palette.primaryForeground else Theme.Text.primary
+    // The reader's own bubble is the chat's user bubble (Theme.Bubble), not
+    // the accent: in dark mode that is a near-white, and a long message
+    // glared beside the stream's dark bubbles (yetone, 2026-12-22).
+    val fill = if (row.self) Theme.Bubble.user else Theme.Surface.card
+    val ink = if (row.self) Theme.Bubble.userText else Theme.Text.primary
     // A room's others tighten the corner towards their avatar (bottom left);
     // a DM, with no avatar, tightens the other side. Once per run.
     val shape = RoundedCornerShape(
@@ -422,8 +425,8 @@ private fun IMBubble(row: BotIMRow, group: Boolean, modifier: Modifier = Modifie
 @Composable
 private fun imText(text: String, skills: Set<String>, ink: Color, self: Boolean): AnnotatedString {
     val parsed = remember(text, skills) { MessageText.cached(text, skills) }
-    val accent = if (self) ink else Theme.accent
-    val wash = if (self) Color.Transparent else Theme.accent.copy(alpha = 0.12f)
+    val accent = Theme.accent
+    val wash = Theme.accent.copy(alpha = 0.12f)
     return remember(parsed, accent, wash) {
         buildAnnotatedString {
             for (seg in parsed.segments) {
