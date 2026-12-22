@@ -135,6 +135,11 @@ type searchOpts struct {
 	// or with botID "" the default agent's (no botId).
 	botScoped bool
 	botID     string
+	// project is the turn's project (project.go): its memories rank first,
+	// another project's lower, and both are labelled.
+	project memProject
+	// onlyProject keeps to one project's memories (an id or a name).
+	onlyProject string
 }
 
 // memoryBotID is the bot a memory belongs to: metadata.botId, "" for the
@@ -267,8 +272,13 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		return nil, &errDimMismatch{stored: len(stored) / 4, query: len(vec)}
 	}
 	fetch := o.limit
-	if o.botScoped && fetch > 0 {
-		// Other agents' memories are dropped below: look further.
+	var ranker *projectRanker
+	if o.project.id != "" || o.onlyProject != "" {
+		ranker = &projectRanker{q: tx, byThrd: map[string]memProject{}, current: o.project}
+	}
+	if (o.botScoped || ranker != nil) && fetch > 0 {
+		// Other agents' memories are dropped below, or other projects'
+		// ranked down: look further.
 		fetch *= 4
 	}
 	hits, cacheOK := searchCachedEmbeddings(db, tx, vec, o.threshold, fetch)
@@ -314,6 +324,7 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		return nil, err
 	}
 	results := make([]*jsonx.Object, 0, len(all))
+	ranks := map[*jsonx.Object]float64{}
 	for _, r := range all {
 		m := r.(*jsonx.Object)
 		if o.threadID != "" {
@@ -349,12 +360,32 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 				continue
 			}
 		}
+		var p memProject
+		if ranker != nil {
+			p = ranker.of(m)
+			if o.onlyProject != "" && p.id != o.onlyProject && !strings.EqualFold(p.name, o.onlyProject) {
+				continue
+			}
+		}
 		out := m.Clone()
-		out.Set("score", scores[m.Val("id").(string)])
+		score := scores[m.Val("id").(string)]
+		out.Set("score", score)
+		if ranker != nil && o.project.id != "" && p.id != "" {
+			out.Set("projectName", p.name)
+			out.Set("projectSame", p.id == o.project.id)
+			out.Set("currentProject", o.project.name)
+			ranks[out] = score + ranker.adjust(p)
+		}
 		results = append(results, out)
 	}
+	rank := func(m *jsonx.Object) float64 {
+		if v, ok := ranks[m]; ok {
+			return v
+		}
+		return m.Val("score").(float64)
+	}
 	slices.SortStableFunc(results, func(a, b *jsonx.Object) int {
-		x, y := a.Val("score").(float64), b.Val("score").(float64)
+		x, y := rank(a), rank(b)
 		switch {
 		case y > x:
 			return 1
@@ -363,7 +394,7 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		}
 		return 0
 	})
-	if o.botScoped && o.limit > 0 && int64(len(results)) > o.limit {
+	if (o.botScoped || ranker != nil) && o.limit > 0 && int64(len(results)) > o.limit {
 		results = results[:o.limit]
 	}
 	now := dbrow.Now()
@@ -423,6 +454,18 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, body []byte, ov
 		opts.botScoped, opts.botID = true, strings.TrimSpace(b)
 		if opts.botID == "alma" {
 			opts.botID = ""
+		}
+	}
+	// `alma memory search` from a turn: rank by that thread's project;
+	// --project keeps to one project.
+	if t, isStr := in.Val("contextThreadId").(string); isStr && t != "" {
+		opts.project, _ = threadProject(db, t) // none on an error: ranked as before
+	}
+	if p, isStr := in.Val("projectId").(string); isStr {
+		opts.onlyProject = strings.TrimSpace(p)
+		// A worktree's id stands for its parent's project.
+		if wp, err := workspaceProject(db, opts.onlyProject); err == nil && wp.id != "" {
+			opts.onlyProject = wp.id
 		}
 	}
 	probe, err := s.Embed(ctx, nil)

@@ -1310,8 +1310,9 @@ Usage:
   alma skill create <name> --file <f|->  Install a personal skill from a full SKILL.md (frontmatter required)
 
   alma memory list                     List all memories
-  alma memory search <query>           Search memories
-  alma memory add <content>            Add a new memory
+  alma memory search <query> [--project <id|name>]
+                                       Search memories (this project's first; --project: only that project's)
+  alma memory add <content>            Add a new memory (tied to this thread's project)
   alma memory delete <id>              Delete a memory
   alma memory stats                    Memory statistics
 
@@ -3896,19 +3897,32 @@ Environment:
         }
 
         if (subcmd === 'search') {
-            const query = args.slice(2).join(' ');
-            if (!query) {
-                console.error('Usage: alma memory search <query>');
+            const rest = args.slice(2);
+            let project;
+            const pi = rest.indexOf('--project');
+            if (pi >= 0) {
+                project = rest[pi + 1];
+                rest.splice(pi, 2);
+            }
+            const query = rest.join(' ');
+            if (!query || (pi >= 0 && !project)) {
+                console.error('Usage: alma memory search <query> [--project <id|name>]');
                 process.exit(1);
             }
             // An agent's turn searches only its own memories: a bot's never
             // shows the default agent's, and the default agent's never shows a bot's.
-            const response = await api('POST', '/api/memories/search', process.env.ALMA_BOT_ID ? { query, botId: process.env.ALMA_BOT_ID } : { query });
+            const body = process.env.ALMA_BOT_ID ? { query, botId: process.env.ALMA_BOT_ID } : { query };
+            // This thread's project ranks first, another project's is marked
+            // (Discord: SongRenShuo: two repos of one product mixed up).
+            if (process.env.ALMA_THREAD_ID) body.contextThreadId = process.env.ALMA_THREAD_ID;
+            if (project) body.projectId = project;
+            const response = await api('POST', '/api/memories/search', body);
             const results = Array.isArray(response) ? response : response?.results || [];
             if (results.length > 0) {
                 for (const m of results) {
                     const score = m.score != null ? ` (${(m.score * 100).toFixed(0)}%)` : '';
-                    console.log(`${m.id}  ${truncate(m.content || m.text || '', 60)}${score}`);
+                    const where = m.projectName ? (m.projectSame ? '  [this project]' : `  [from project: ${m.projectName}]`) : '';
+                    console.log(`${m.id}  ${truncate(m.content || m.text || '', 60)}${score}${where}`);
                 }
             } else {
                 console.log('No matching memories.');
@@ -3922,7 +3936,8 @@ Environment:
                 console.error('Usage: alma memory add <content>');
                 process.exit(1);
             }
-            const mem = await api('POST', '/api/memories', { content });
+            // Tied to this thread, so it belongs to the thread's project.
+            const mem = await api('POST', '/api/memories', process.env.ALMA_THREAD_ID ? { content, threadId: process.env.ALMA_THREAD_ID } : { content });
             console.log(`✅ Memory added: ${mem.id || '(ok)'}`);
             return;
         }

@@ -197,6 +197,9 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	if req.UserID != "" {
 		opts.userIDs = linkedUserIDs(req.UserID)
 	}
+	if opts.project, err = threadProject(db, req.ThreadID); err != nil {
+		opts.project = memProject{} // ranked as before, not a failed turn
+	}
 	if s.ThreadBot != nil {
 		opts.botScoped = true
 		if req.ThreadID != "" {
@@ -343,9 +346,13 @@ func formatMemoriesForContext(results []any) (string, bool) {
 			dur = " (temporary)"
 		}
 		tc := memoryTemporalContext(&sleepMemory{metadata: meta, createdAt: m.Val("createdAt")})
-		lines[i] = strconv.Itoa(i+1) + ". " + content + tags + dur + " " + tc
+		lines[i] = strconv.Itoa(i+1) + ". " + content + tags + dur + projectLabel(m) + " " + tc
 	}
-	return "## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n" + memoryTimeRules + "\n\n" +
+	rules := memoryTimeRules
+	if pr := projectRule(results); pr != "" {
+		rules += "\n\n" + pr
+	}
+	return "## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n" + rules + "\n\n" +
 		strings.Join(lines, "\n") +
 		"\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as \"(temporary)\" may be outdated - use them with appropriate caution and consider their creation time.\n\n" +
 		"NOTE: This is only the small subset of memories auto-retrieved for the current message — NOT your complete memory, and it may be missing something relevant. Don't rely on it alone: if you need something not covered here, don't assume it doesn't exist — run `alma memory search \"<query>\"` / `alma memory grep \"<keyword>\"` to recall more, and see the \"Your Retrievable Context\" section in your instructions for the other context stores you can search.", true
