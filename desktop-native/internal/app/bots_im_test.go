@@ -694,3 +694,31 @@ func TestBotIMHidesMachineRows(t *testing.T) {
 		t.Error("the user's own message draws no bubble")
 	}
 }
+
+// TestBotIMFileOpens: a file in a bubble opens as the chat list's file card
+// does — a gallery file previews on a click (its tooltip says so), a data:
+// file has the Download button. Before, the chip did nothing (Discord: fan).
+func TestBotIMFileOpens(t *testing.T) {
+	a, ts, _, _ := botRoomFixture(t)
+	t.Cleanup(a.Close)
+	ts.data.Messages = append(ts.data.Messages, botMeta(botIMMsgAt(t, "b6", "assistant", time.Date(2026, 12, 21, 18, 0, 0, 0, time.UTC),
+		map[string]any{"type": "text", "text": "文件在这"},
+		map[string]any{"type": "file", "mediaType": "application/pdf", "url": "/api/gallery/cache/attachment-brief.pdf", "filename": "brief.pdf"}),
+		botAuthorMeta("alma", "alma", "Alma", "#d97757")))
+	tt := botIMTester(t, a, ts, false, false, 900)
+	botIMPump(tt)
+	if _, ok := tt.Find("Download file"); !ok {
+		t.Error("the data: file has no Download button")
+	}
+	r, ok := tt.Find("brief.pdf")
+	if !ok {
+		t.Fatal("the gallery file draws no chip")
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	for i := 0; i < 12; i++ {
+		tt.Advance(100 * time.Millisecond)
+	}
+	if _, ok := tt.Find("Preview in sidebar"); !ok {
+		t.Error("hovering the gallery file shows no Preview in sidebar: the chip is not a button")
+	}
+}

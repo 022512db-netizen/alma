@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -597,7 +598,15 @@ func (a *App) botIMFile(c *ui.Context, p *theme.Palette, pt *api.Part, fg ui.Col
 	if self {
 		chip, meta = p.PrimaryForeground.Alpha(.2), p.PrimaryForeground.Alpha(.85)
 	}
-	ui.Row(c.Key("im-file")).Gap(8).AlignItems(ui.Center).Children(func() {
+	// A click opens it, a drag takes it out, as the chat list's file card
+	// (msgFilePart); a data: file has the Download button. Before, the chip
+	// did nothing (Discord: fan).
+	row := ui.Row(c.Key("im-file")).Gap(8).AlignItems(ui.Center)
+	if w4IsGalleryAttachment(pt.URL) {
+		a.w4AttachmentCard(pt.URL, row) // w4_open.go
+		a.ux59DragAttachment(row, pt.URL)
+	}
+	row.Children(func() {
 		ui.Box(c.Key("ic")).Padding(5.5).Radius(radiusSm).Background(chip).Children(func() {
 			ui.Icon(c, msgFileIcon(msgFileKind(name))).Size(15, 15).TextColor(meta)
 		})
@@ -607,5 +616,24 @@ func (a *App) botIMFile(c *ui.Context, p *theme.Palette, pt *api.Part, fg ui.Col
 				ui.Text(c, m).FontSize(textXs).LineHeight(lhXs).TextColor(meta).MaxLines(1).Ellipsis("…")
 			}
 		})
+		if strings.HasPrefix(pt.URL, "data:") {
+			// fa1DataDownload's button, in the bubble's ink.
+			label := i18n.T("chat.downloadFile", "Download file")
+			b := ui.ButtonBase(c.Key("dl")).Padding(3.25).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).
+				Label(label).Tooltip(label).Shrink(0)
+			ink := meta
+			if b.Hovered() {
+				b.Background(chip)
+				ink = fg
+			}
+			b.Transition(colorFade(hoverDuration))
+			ink = fadeColor(b, fgKey{}, ink, hoverDuration)
+			b.Children(func() { ui.Icon(c, apIDownload).Size(16, 16).TextColor(ink) })
+			if b.Clicked() {
+				if data, err := msgFetchImage(a.ctx, a.client, pt.URL, ""); err == nil {
+					a.cvTeamLightboxDownload(&cvTeamLbImg{filename: name}, data)
+				}
+			}
+		}
 	})
 }
