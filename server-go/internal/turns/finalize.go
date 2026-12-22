@@ -37,9 +37,11 @@ import (
 	"log"
 	"math"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -666,7 +668,16 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 		}
 		tps, tpsVal = f, f
 	} else if out != nil && streaming != nil && *streaming != 0 && *streaming > 0 {
-		f, err := strconv.ParseFloat(jsToFixed(out.(float64)/(*streaming/1000), 2), 64)
+		// No step timings: the window from the first token to the end, less
+		// the time tools ran in it. A tool-heavy turn read 1.5 tok/s, its
+		// Bash and Read runs counted as the model writing (Discord: xinmm).
+		window := *streaming
+		if first != nil && last != nil {
+			if busy := toolBusyMs(o.ToolTimingTracker, *o.FirstTokenAtMs, *o.LastStreamAtMs); busy > 0 && window-busy >= 250 {
+				window -= busy
+			}
+		}
+		f, err := strconv.ParseFloat(jsToFixed(out.(float64)/(window/1000), 2), 64)
 		if err != nil {
 			return nil, errFinalizeDecline
 		}
@@ -791,16 +802,21 @@ func mathRound(x float64) float64 {
 }
 
 // stepsOutputTiming is turnTokensPerSecond's sums (electron/turnSpeed.ts):
-// every step's output tokens and the time the model spent answering them
-// (performance.responseTimeMs), steps without both skipped. totalUsage is the
-// last step's only, so it over the whole turn read far too low (Discord: G).
+// every step's output tokens and the time the model spent writing them,
+// steps without both skipped. totalUsage is the last step's only, so it over
+// the whole turn read far too low (Discord: G). A step's time is its decode
+// window, from its first output to its end: the wait for the first token
+// (prefill, queue) is not output speed and pulled a short answer far down
+// (Discord: xinmm). A step whose output came in one burst keeps its whole
+// response time, or a gateway that buffers read thousands of tok/s.
 func stepsOutputTiming(raw json.RawMessage) (tokens, ms float64) {
 	var steps []struct {
 		Usage *struct {
 			OutputTokens *float64 `json:"outputTokens"`
 		} `json:"usage"`
 		Performance *struct {
-			ResponseTimeMs *float64 `json:"responseTimeMs"`
+			ResponseTimeMs      *float64 `json:"responseTimeMs"`
+			TimeToFirstOutputMs *float64 `json:"timeToFirstOutputMs"`
 		} `json:"performance"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &steps) != nil {
@@ -815,9 +831,39 @@ func stepsOutputTiming(raw json.RawMessage) (tokens, ms float64) {
 			continue
 		}
 		tokens += out
-		ms += rt
+		ms += ai.DecodeWindowMs(rt, s.Performance.TimeToFirstOutputMs)
 	}
 	return tokens, ms
+}
+
+// toolBusyMs is how much of [first, last] (epoch ms) a tool was running: the
+// union of the tools' runs, so parallel calls count once.
+func toolBusyMs(tt nodebridge.TurnToolTiming, first, last float64) float64 {
+	type span struct{ a, b float64 }
+	var spans []span
+	for id, start := range tt.StartTimestamps {
+		d, ok := tt.Durations[id]
+		if !ok || !(d > 0) || math.IsNaN(start) || math.IsInf(start, 0) {
+			continue
+		}
+		a, b := max(start, first), min(start+d, last)
+		if b > a {
+			spans = append(spans, span{a, b})
+		}
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].a < spans[j].a })
+	var busy, end float64
+	end = math.Inf(-1)
+	for _, sp := range spans {
+		if sp.a > end {
+			busy += sp.b - sp.a
+			end = sp.b
+		} else if sp.b > end {
+			busy += sp.b - end
+			end = sp.b
+		}
+	}
+	return busy
 }
 
 // stepsPeakTokensPerSecond returns the highest per-step 1s sliding-window peak

@@ -1024,7 +1024,7 @@ func languageModelStreamParts(ctx context.Context, in iter.Seq[provider.StreamPa
 				ms := float64(now().Sub(callStart).Microseconds()) / 1000
 				perf := &Performance{ResponseTimeMs: ms, TimeToFirstOutputMs: ttfo,
 					EffectiveOutputTokensPerSecond: tokensPerSecond(u.OutputTokens, ms),
-					PeakOutputTokensPerSecond:      peak.Peak(u.OutputTokens, ms)}
+					PeakOutputTokensPerSecond:      peak.Peak(u.OutputTokens, DecodeWindowMs(ms, ttfo))}
 				p := StreamPart{Type: "model-call-end", Usage: &u, ProviderMetadata: c.ProviderMetadata, Performance: perf}
 				if c.FinishReason != nil {
 					p.FinishReason = c.FinishReason.Unified

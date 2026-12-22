@@ -61,7 +61,28 @@ func (p *peakSpeedTracker) Add(ms float64, delta string) {
 	}
 }
 
-func (p *peakSpeedTracker) Peak(outputTokens *int, responseTimeMs float64) *float64 {
+// minDecodeWindowMs is the shortest decode window taken as one: output that
+// came in a shorter burst (a gateway that buffers, a tool call sent whole)
+// is timed over the whole response instead.
+const minDecodeWindowMs = 250.0
+
+// DecodeWindowMs is a model call's time spent writing its output: the
+// response time less the wait for the first output (prefill, queue), or the
+// whole response time when the call has no first-output time or wrote it all
+// in one burst. Output speed is taken over it (Discord: xinmm).
+func DecodeWindowMs(responseTimeMs float64, timeToFirstOutputMs *float64) float64 {
+	if timeToFirstOutputMs != nil {
+		if d := responseTimeMs - *timeToFirstOutputMs; d >= minDecodeWindowMs && !math.IsNaN(d) && !math.IsInf(d, 0) {
+			return d
+		}
+	}
+	return responseTimeMs
+}
+
+// Peak is the busiest second's share of the step's output. It is never below
+// the step's average over its decode window (decodeMs): the wait for the
+// first token is not counted in either.
+func (p *peakSpeedTracker) Peak(outputTokens *int, decodeMs float64) *float64 {
 	if !p.hasFirst || p.lastMs-p.firstMs < peakSpeedWindowMs ||
 		p.totalWeight <= 0 || p.maxWinWeight <= 0 ||
 		outputTokens == nil || *outputTokens <= 0 {
@@ -69,8 +90,8 @@ func (p *peakSpeedTracker) Peak(outputTokens *int, responseTimeMs float64) *floa
 	}
 	out := float64(*outputTokens)
 	peak := (p.maxWinWeight / p.totalWeight) * out
-	if responseTimeMs > 0 {
-		if avg := out / (responseTimeMs / 1000); peak < avg {
+	if decodeMs > 0 {
+		if avg := out / (decodeMs / 1000); peak < avg {
 			peak = avg
 		}
 	}

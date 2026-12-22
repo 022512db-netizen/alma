@@ -54,7 +54,7 @@ func TestPeakSpeedTrackerShortAndClamped(t *testing.T) {
 
 	// Clamped to at least step average if responseTimeMs makes avg higher than window ratio.
 	var slow peakSpeedTracker
-	slow.Add(0, strings.Repeat("a", 40))   // weight 10
+	slow.Add(0, strings.Repeat("a", 40))    // weight 10
 	slow.Add(1200, strings.Repeat("a", 40)) // weight 10, half-open window evicts t=0 -> maxWin=10, ratio=0.5
 	// outputTokens=100 -> raw peak = 50, responseTimeMs=1200 -> stepAvg = 83.33 -> clamped to 83.33.
 	got := slow.Peak(new(100), 1200)
@@ -68,5 +68,19 @@ func TestPeakSpeedTrackerShortAndClamped(t *testing.T) {
 	}
 	if got := slow.Peak(new(0), 1200); got != nil {
 		t.Fatalf("zero outputTokens peak = %v, want nil", *got)
+	}
+}
+
+// Speed is over the decode window: the wait for the first output comes off,
+// unless the output came in one burst (Discord: xinmm).
+func TestDecodeWindowMs(t *testing.T) {
+	if got := DecodeWindowMs(5000, new(2000.0)); got != 3000 {
+		t.Fatalf("decode = %v, want 3000", got)
+	}
+	if got := DecodeWindowMs(900, new(880.0)); got != 900 {
+		t.Fatalf("burst = %v, want the whole 900", got)
+	}
+	if got := DecodeWindowMs(1200, nil); got != 1200 {
+		t.Fatalf("no first output = %v, want 1200", got)
 	}
 }

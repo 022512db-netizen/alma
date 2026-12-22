@@ -937,7 +937,7 @@ import { listImportableProfiles as listBrowserProfiles, listHistory as listBrows
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
 import { getAssistantResponseText, getFinalResponseText, getRoutineCardParts, hasExecutedToolWork, routineReplyParts, hasUserVisibleAssistantOutput, isToolSelectionPayloadText } from './assistantOutput';
-import { StepPeakSpeedTracker, turnPeakTokensPerSecond, turnTokensPerSecond } from './turnSpeed';
+import { StepPeakSpeedTracker, toolBusyMs, turnPeakTokensPerSecond, turnTokensPerSecond } from './turnSpeed';
 import { buildAnalysisInputText } from './analysis-input';
 import { repairUIMessageChunks } from './uiMessageChunkRepair';
 import { bunUnsupportedReason, resolveBunPath } from './bunPath';
@@ -31097,7 +31097,9 @@ ${memoryList}`;
         const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
         const overallDurationMs = lastStreamTimestamp != null ? lastStreamTimestamp - generationRequestedAt : undefined;
         const streamingDurationMs = firstTokenTimestamp != null && lastStreamTimestamp != null ? lastStreamTimestamp - firstTokenTimestamp : overallDurationMs;
-        const tokensPerSecond = turnTokensPerSecond(allSteps, { outputTokens: totalUsage?.outputTokens, streamingDurationMs });
+        const toolRuns = [...toolTimingTracker.startTimes].map(([id, start]) => ({ start, durationMs: toolTimingTracker.durations.get(id) ?? 0 }));
+        const toolBusy = firstTokenTimestamp != null && lastStreamTimestamp != null ? toolBusyMs(toolRuns, firstTokenTimestamp, lastStreamTimestamp) : 0;
+        const tokensPerSecond = turnTokensPerSecond(allSteps, { outputTokens: totalUsage?.outputTokens, streamingDurationMs, toolBusyMs: toolBusy });
         const peakTokensPerSecond = turnPeakTokensPerSecond(allSteps, outcomePeakTokensPerSecond, tokensPerSecond);
 
         // Read message ONCE, then fix reasoning state + stuck tool state in a single pass.
