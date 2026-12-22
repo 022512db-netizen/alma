@@ -13,6 +13,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/driver"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
@@ -254,7 +255,7 @@ func TestAlmaEnqueueMessageAndHTTPRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var gotPrompt string
+	var gotPrompt, gotSession string
 	var almaEvents []string
 	var mu sync.Mutex
 	svc := &Service{
@@ -262,6 +263,7 @@ func TestAlmaEnqueueMessageAndHTTPRoutes(t *testing.T) {
 		Generate: func(ctx context.Context, system, prompt string) (string, string, error) {
 			mu.Lock()
 			gotPrompt = prompt
+			gotSession = llmsession.From(ctx)
 			mu.Unlock()
 			return `{"en":"Read server.go and run Go tests","zh":"阅读 server.go 并运行 Go 测试","ja":"server.goを読みGoテストを実行","ru":"Прочитать server.go и запустить тесты Go"}`, "test:mini", nil
 		},
@@ -283,6 +285,10 @@ func TestAlmaEnqueueMessageAndHTTPRoutes(t *testing.T) {
 	}
 	if !strings.Contains(gotPrompt, "server.go") || !strings.Contains(gotPrompt, "Need to inspect routes") {
 		t.Fatalf("prompt missing expected context: %s", gotPrompt)
+	}
+	// The call names its chat, for a gateway to file it there (Discord: xinmm).
+	if gotSession != "th1" {
+		t.Fatalf("summary call session = %q, want th1", gotSession)
 	}
 	mu.Unlock()
 

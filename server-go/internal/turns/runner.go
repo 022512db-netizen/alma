@@ -45,6 +45,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/hermes"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/snapshots"
@@ -746,7 +747,10 @@ func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim 
 	if nodebridge.TurnBeginInGo() {
 		stampGenerationRequested(&p, time.Now())
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	// Side calls the turn makes on the tool model (Bash analysis, ToolSearch)
+	// name its chat as x-session-id, as the turn's own requests do; a gateway
+	// listed them under no session (Discord: xinmm).
+	ctx, cancel := context.WithCancel(llmsession.With(context.Background(), p.ThreadID))
 	t := &turn{r: r, p: &p, ctx: ctx, cancel: cancel, storageID: p.MessageStorageID, uiMessageID: p.UIMessageID, thinkingDisabled: p.ThinkingDisabled || (p.Retry != nil && p.Retry.ThinkingDisabled),
 		modelOutputs: map[string]*provider.ToolResultOutput{}, approvals: map[string]*jsjson.Object{},
 		toolStartTS: map[string]float64{}, toolStart: map[string]time.Time{}, toolDur: map[string]float64{},

@@ -33,6 +33,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -554,7 +555,9 @@ func (s *Service) runJob(job GroupInput) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), generateTimeout)
+	// The summary is a call of the chat whose steps it names (Discord: xinmm:
+	// Magpie listed it under no session at each turn's end).
+	ctx, cancel := context.WithTimeout(llmsession.With(context.Background(), job.ThreadID), generateTimeout)
 	defer cancel()
 	prompt := BuildPrompt(job)
 	raw, model, err := s.Generate(ctx, SystemPrompt, prompt)
