@@ -98,8 +98,9 @@ class AgentSubagentModel(val paneID: String, val toolID: String) {
             val json = r.json
             val code = json?.get("error")?.get("code")?.string
             if (code != null) {
-                // An older Claude Code keeps no file per subagent.
-                if (items.isEmpty()) phase = if (code == "subagent_not_found") Phase.Missing else Phase.Failed(code)
+                // An older Claude Code keeps no file per subagent; a closed
+                // pane has no session to look in. Its result still shows.
+                if (items.isEmpty()) phase = if (code == "subagent_not_found" || code == "pane_not_found") Phase.Missing else Phase.Failed(code)
                 return
             }
             val page = HerdrChatPage.from(json?.get("page"))
@@ -122,11 +123,14 @@ class AgentSubagentModel(val paneID: String, val toolID: String) {
 @Composable
 fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Unit) {
     val app = LocalApp.current
-    val model = remember(paneID, tool.id) { AgentSubagentModel(paneID, tool.id) }
+    // The computer the pane is on, as on iOS: the one on screen was asked,
+    // and an agent on another computer said pane_not_found (Discord: deepdream).
+    val computer = LocalHerdrComputer.current
+    val model = remember(paneID, tool.id, computer) { AgentSubagentModel(paneID, tool.id) }
     val running = !tool.done && !model.finished
 
     LaunchedEffect(model) {
-        val backend = app?.backend ?: return@LaunchedEffect
+        val backend = app?.backend(computer) ?: return@LaunchedEffect
         model.run(backend)
     }
 
@@ -171,7 +175,7 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
                     val liveThoughtID = remember(model.items, running) { if (running && model.items.lastOrNull()?.kind == HerdrChatItem.Kind.Thinking) model.items.lastOrNull()?.id else null }
                     val subagentScope = rememberCoroutineScope()
                     LaunchedEffect(groups.size, running, paneID, tool.id) {
-                        val backend = app?.backend ?: return@LaunchedEffect
+                        val backend = app?.backend(computer) ?: return@LaunchedEffect
                         me.yetone.alma.chat.ToolGroupSummaryStore.resolveHerdr(
                             backend = backend,
                             paneId = paneID,
