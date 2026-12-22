@@ -117,14 +117,14 @@ struct TitleCapsule<Meta: View>: View {
 
     /// The title and, under it, the meta tokens; `inner` free above and
     /// below, so the type never reaches the glass's rim.
-    private func lines(_ titleFont: Font, gap: CGFloat, meta showsMeta: Bool) -> some View {
+    private func lines(_ titleStyle: Font.TextStyle, gap: CGFloat, meta showsMeta: Bool) -> some View {
         VStack(spacing: gap) {
             HStack(spacing: 3) {
                 if marquee {
-                    MarqueeText(text: title, font: titleFont.weight(.semibold))
+                    MarqueeText(text: title, style: titleStyle)
                 } else {
                     Text(title)
-                        .font(titleFont.weight(.semibold))
+                        .font(Font.system(titleStyle).weight(.semibold))
                         .lineLimit(1)
                 }
                 if chevron {

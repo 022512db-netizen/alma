@@ -130,6 +130,20 @@ struct DevThreadsSurface: View {
                     ]]]
                 if env["ALMA_DEV_THREADS_SUBAGENT"] == "1", let task = ChatMessage(task) { rows.append(task) }
                 app.threadModel(for: id).devSeed(thread: thread, messages: rows, generating: false)
+                // ALMA_DEV_THREADS_RETITLE=a|b|…: the open chat takes these
+                // titles one by one, 1.5s apart, round and round (a title
+                // the Mac names while the chat is open; empty: untitled).
+                if let titles = env["ALMA_DEV_THREADS_RETITLE"]?.components(separatedBy: "|"), !titles.isEmpty {
+                    let model = app.threadModel(for: id)
+                    Task { @MainActor in
+                        var i = 0
+                        while true {
+                            try? await Task.sleep(for: .milliseconds(1500))
+                            model.applyTitle(titles[i % titles.count])
+                            i += 1
+                        }
+                    }
+                }
                 // ALMA_DEV_CONTEXT=<percent>: models to pick from (Opus,
                 // thinking high) and the context that full, for the tools row.
                 if let fill = env["ALMA_DEV_CONTEXT"].flatMap(Double.init) {
