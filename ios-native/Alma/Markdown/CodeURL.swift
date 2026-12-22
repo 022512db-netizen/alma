@@ -210,6 +210,11 @@ enum ThreadLink {
     /// in the page's own toolbar and in the message's long-press menu
     /// (Discord: EC).
     static func web(_ url: URL) -> OpenURLAction.Result {
+        // A file on the computer opens in the file preview (Discord: TheSiren).
+        if let path = FileLink.path(url) {
+            MainActor.assumeIsolated { FileLink.open(path) }
+            return .handled
+        }
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil else { return .systemAction }
         MainActor.assumeIsolated { InAppBrowser.open(url) }
         return .handled

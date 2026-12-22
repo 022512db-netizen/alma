@@ -48,6 +48,11 @@ struct ChatFilePart: View {
         return ["mp4", "m4v", "mov"].contains(ext)
     }
 
+    /// A file name the phone plays as video.
+    static func isVideoName(_ name: String) -> Bool {
+        ["mp4", "m4v", "mov"].contains((name as NSString).pathExtension.lowercased())
+    }
+
     private static func mediaExtension(_ type: String?) -> String? {
         switch (type ?? "").lowercased() {
         case "video/mp4": "mp4"
@@ -68,14 +73,14 @@ struct ChatFilePart: View {
 }
 
 /// A video in the chat: a quiet card with a play button; a tap brings the
-/// clip over and plays it right there, with the system's controls (and its
-/// full-screen button).
+/// clip over and plays it on a page of its own, full screen, with the
+/// system's controls (FullScreenVideo). It played inside the bubble, where
+/// SwiftUI's player has no full-screen button (Discord: TheSiren).
 struct ChatVideoCard: View {
     let url: String
     let name: String
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrComputer) private var computer
-    @State private var player: AVPlayer?
     @State private var aspect: CGFloat = 16 / 9
     @State private var loading = false
     @State private var failure: String?
@@ -88,56 +93,50 @@ struct ChatVideoCard: View {
 
     var body: some View {
         ZStack {
-            if let player {
-                VideoPlayer(player: player)
-                    .accessibilityIdentifier("chat.video.player")
-            } else {
-                Button(action: play) {
-                    ZStack {
-                        Theme.Surface.code
-                        Circle()
-                            .fill(.regularMaterial)
-                            .frame(width: 52, height: 52)
-                            .overlay {
-                                if loading {
-                                    Spinner(size: .small)
-                                } else {
-                                    Image(systemName: failure == nil ? "play.fill" : "arrow.clockwise")
-                                        .font(.system(size: 20, weight: .semibold))
-                                        .foregroundStyle(Theme.Text.primary)
-                                        .offset(x: failure == nil ? 2 : 0)
-                                }
+            Button(action: play) {
+                ZStack {
+                    Theme.Surface.code
+                    Circle()
+                        .fill(.regularMaterial)
+                        .frame(width: 52, height: 52)
+                        .overlay {
+                            if loading {
+                                Spinner(size: .small)
+                            } else {
+                                Image(systemName: failure == nil ? "play.fill" : "arrow.clockwise")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundStyle(Theme.Text.primary)
+                                    .offset(x: failure == nil ? 2 : 0)
                             }
-                    }
-                    .overlay(alignment: .bottomLeading) {
-                        Text(failure ?? name)
-                            .font(.caption2)
-                            .foregroundStyle(Theme.Text.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .padding(.horizontal, 10)
-                            .padding(.bottom, 8)
-                    }
-                    .contentShape(shape)
+                        }
                 }
-                .buttonStyle(.pressable)
-                .disabled(loading)
-                // On the button itself (not a wrapper around it), so it reads
-                // and is found as one button.
-                .accessibilityLabel(Text(name))
-                .accessibilityValue(Text(failure ?? (loading ? String(localized: "Loading…") : "")))
-                .accessibilityHint(Text("Plays the video"))
-                .accessibilityIdentifier("chat.video")
+                .overlay(alignment: .bottomLeading) {
+                    Text(failure ?? name)
+                        .font(.caption2)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 8)
+                }
+                .contentShape(shape)
             }
+            .buttonStyle(.pressable)
+            .disabled(loading)
+            // On the button itself (not a wrapper around it), so it reads
+            // and is found as one button.
+            .accessibilityLabel(Text(name))
+            .accessibilityValue(Text(failure ?? (loading ? String(localized: "Loading…") : "")))
+            .accessibilityHint(Text("Plays the video"))
+            .accessibilityIdentifier("chat.video")
         }
         .aspectRatio(aspect, contentMode: .fit)
         .frame(maxWidth: 300, maxHeight: 380)
         .clipShape(shape)
-        .onDisappear { player?.pause() }
     }
 
     private func play() {
-        guard player == nil, !loading else { return }
+        guard !loading else { return }
         Haptics.selection()
         if let copy = Self.copies[url], FileManager.default.fileExists(atPath: copy.path) {
             start(copy)
@@ -171,14 +170,9 @@ struct ChatVideoCard: View {
     }
 
     private func start(_ file: URL) {
-        Task {
-            if let shape = await Self.aspect(of: file) { aspect = shape }
-            // Sound even with the ring switch off, as the system's players do.
-            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-            let p = AVPlayer(url: file)
-            player = p
-            p.play()
-        }
+        FullScreenVideo.present(file)
+        // The card takes the clip's shape for the next look at it.
+        Task { if let shape = await Self.aspect(of: file) { aspect = shape } }
     }
 
     /// The clip's width over its height, as it is shown (rotation applied).

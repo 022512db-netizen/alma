@@ -3,8 +3,8 @@ import XCTest
 /// A reply that sent a video and a PDF (`alma send video|file`: file parts
 /// whose url is the Mac's gallery cache) shows both. The reply used to drop
 /// every file part that wasn't a picture, so the video never showed on the
-/// phone at all (yetone, 2026-12-21). The video plays in the chat once
-/// tapped; the PDF opens in the file preview. With DESIGN_SHOTS_DIR set,
+/// phone at all (yetone, 2026-12-21). A tap plays the video full screen,
+/// on a page of its own (Discord: TheSiren); the PDF opens in the file preview. With DESIGN_SHOTS_DIR set,
 /// screenshots go there.
 final class ChatFilePartsUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
@@ -32,14 +32,16 @@ final class ChatFilePartsUITests: XCTestCase {
         XCTAssertTrue(file.label.contains("dev-report.pdf"), "the file card is \(file.label.debugDescription)")
         shot("chat-file-parts")
 
-        // A tap brings the clip over and plays it in place.
+        // A tap brings the clip over and plays it full screen.
         video.tap()
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: video)
-        wait(for: [gone], timeout: 20)
-        XCTAssertTrue(app.otherElements["chat.video.player"].waitForExistence(timeout: 5)
-                      || app.descendants(matching: .any)["chat.video.player"].exists, "no player after the tap")
+        let player = app.descendants(matching: .any)["chat.video.fullscreen"]
+        XCTAssertTrue(player.waitForExistence(timeout: 20), "no full-screen player after the tap")
         sleep(1)
         shot("chat-file-parts-playing")
+        // Its own close button takes it away, back to the chat.
+        let close = app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Done', 'Close video'}")).firstMatch
+        if close.waitForExistence(timeout: 3) { close.tap() } else { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(video.waitForExistence(timeout: 10), "the chat did not come back")
 
         // The PDF opens in the file preview.
         file.tap()
