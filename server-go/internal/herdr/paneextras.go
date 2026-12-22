@@ -24,6 +24,9 @@ type PaneExtras struct {
 	CoreIds *HerdrCoreIds // nil without herdr-core
 	// HeldPi is heldPi.get: the session a pi or omp holds open.
 	HeldPi func(paneID string) (session string, ok bool)
+	// ClaudeAttached is the session a local Claude whose agent_session is
+	// session shows after /resume opened a background job ("" for that one).
+	ClaudeAttached func(session, cwd string) string
 	// AsksPerson, PiAsksOnScreen, AgyBoxOnScreen and PiRunsByTranscript
 	// are the methods of those names; Agy is agy.get; AgyTurnOf is
 	// agyTurnOf (session nil for none).
@@ -113,6 +116,17 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		heldSession = obj("source", "alma:held", "agent", agent, "kind", "id", "value", held)
 		pane = pane.Clone()
 		pane.Set("agent_session", heldSession)
+	}
+	// A Claude whose /resume opened a job running in the background shows
+	// that job's session; herdr still names the one before /resume.
+	if agentStr == "claude" && x.ClaudeAttached != nil && (x.RemoteAddress == nil || x.RemoteAddress(id) == "") {
+		if was, _ := routeField(pane, "agent_session", "value").(string); was != "" {
+			cwd, _ := paneFolderOf(pane).(string)
+			if shown := x.ClaudeAttached(was, cwd); shown != "" && shown != was {
+				pane = pane.Clone()
+				pane.Set("agent_session", obj("source", "alma:attached", "agent", agent, "kind", "id", "value", shown))
+			}
+		}
 	}
 	// A chat just woken keeps its session and title until its agent reports them.
 	if carried := x.Asleep.Carry(id, pane, !herdrtranscript.IsPiAgent(agentStr) || isHeld, -1); carried != nil {

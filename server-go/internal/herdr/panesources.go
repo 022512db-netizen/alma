@@ -79,6 +79,7 @@ type PaneSources struct {
 	Readers *PaneReaders
 	Turns   *PaneTurnTitles
 	Held    *HeldPi
+	Attach  *herdrtranscript.ClaudeAttached
 	Active  *LastActive
 	Agy     *herdrtranscript.AgySessions
 	opencode, grok *herdrtranscript.OpencodeTabStarts
@@ -157,9 +158,11 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 	born := o.Now()
 	s.opencode = herdrtranscript.NewOpencodeTabStarts(born, 15_000, 2_000, "opencode")
 	s.grok = herdrtranscript.NewOpencodeTabStarts(born, 15_000, 2_000, "grok")
+	s.Attach = &herdrtranscript.ClaudeAttached{Home: o.Home, EnvDir: o.Getenv("CLAUDE_CONFIG_DIR")}
 	s.extras = &PaneExtras{
-		Asleep:  o.Sleep,
-		CoreIds: o.CoreIds,
+		Asleep:         o.Sleep,
+		CoreIds:        o.CoreIds,
+		ClaudeAttached: s.Attach.Session,
 		HeldPi: func(id string) (string, bool) {
 			h, ok := s.Held.Get(id)
 			return h.ID, ok
