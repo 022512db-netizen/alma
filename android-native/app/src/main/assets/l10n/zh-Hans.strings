@@ -954,6 +954,10 @@
 "Exploring" = "正在探索";
 "Fetched" = "抓取";
 "Fold older turns into a summary" = "将较早的轮次折叠为摘要";
+"Plugins" = "插件";
+"Running %@ on your computer…" = "正在电脑上运行 %@…";
+"Ran %@ on your computer" = "已在电脑上运行 %@";
+"Couldn't run the command" = "命令没能运行";
 "Food" = "饮食";
 "for %@" = "%@";
 "Fri" = "周五";

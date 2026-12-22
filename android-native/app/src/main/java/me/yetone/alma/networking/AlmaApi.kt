@@ -9,6 +9,7 @@ import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.CompactResult
 import me.yetone.alma.chat.ContextUsage
 import me.yetone.alma.chat.ModelInfo
+import me.yetone.alma.chat.PluginCommandInfo
 import me.yetone.alma.chat.PromptInfo
 import me.yetone.alma.chat.ReferenceCandidate
 import me.yetone.alma.chat.ReferenceKindInfo
@@ -454,6 +455,15 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         check(backend.get("/api/skills" + query("workspacePath" to workspacePath))).json?.get("skills")?.array.orEmpty().mapNotNull { SkillInfo.from(it) }
 
     suspend fun prompts(): List<PromptInfo> = check(backend.get("/api/prompts")).json?.array.orEmpty().mapNotNull { PromptInfo.from(it) }
+
+    /** The commands the computer's plugins registered, as the desktop's `/` lists them. */
+    suspend fun pluginCommands(): List<PluginCommandInfo> =
+        check(backend.get("/api/plugins/commands")).json?.array.orEmpty().mapNotNull { PluginCommandInfo.from(it) }
+
+    /** Runs one on the computer and answers when it has ended. */
+    suspend fun runPluginCommand(id: String) {
+        check(backend.post("/api/plugins/execute-command", JsonValue.of("commandId" to id)))
+    }
 
     suspend fun referenceKinds(): List<ReferenceKindInfo> =
         check(backend.get("/api/refs/kinds")).json?.get("kinds")?.array.orEmpty().mapNotNull { ReferenceKindInfo.from(it) }.sortedBy { it.order }

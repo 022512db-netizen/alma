@@ -24,6 +24,19 @@ data class PromptInfo(val id: String, val name: String, val content: String) {
     }
 }
 
+/** A command one of the computer's plugins registered. It runs there. */
+data class PluginCommandInfo(val id: String, val title: String, val description: String) {
+    val name: String get() = title.ifEmpty { id }
+    val subtitle: String? get() = description.ifEmpty { title }.ifEmpty { null }
+
+    companion object {
+        fun from(j: JsonValue?): PluginCommandInfo? {
+            val id = j?.get("id")?.string?.ifEmpty { null } ?: return null
+            return PluginCommandInfo(id, j["title"]?.string ?: "", j["description"]?.string ?: "")
+        }
+    }
+}
+
 /** One kind of object a message can point at, with the scope its search covers. */
 data class ReferenceKindInfo(
     val kind: String,

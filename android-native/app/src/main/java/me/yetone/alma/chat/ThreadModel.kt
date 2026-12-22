@@ -449,6 +449,45 @@ class ThreadModel private constructor(
         }
     }
 
+    sealed class PluginNotice {
+        data class Running(val name: String) : PluginNotice()
+        data class Done(val name: String) : PluginNotice()
+        data class Failed(val message: String) : PluginNotice()
+    }
+    /** Status strip for a plugin's command picked from `/`; clears itself a few seconds after it ends. */
+    var pluginNotice by mutableStateOf<PluginNotice?>(null); private set
+    private var pluginClear: Job? = null
+
+    suspend fun runPluginCommand(command: PluginCommandInfo) {
+        val api = liveApi
+        if (api == null) {
+            updatePluginNotice(PluginNotice.Failed("Not connected to your computer."))
+            return
+        }
+        updatePluginNotice(PluginNotice.Running(command.name))
+        try {
+            api.runPluginCommand(command.id)
+            updatePluginNotice(PluginNotice.Done(command.name))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // One that asks something on the computer waits for its answer
+            // there, longer than the request does: it has not failed.
+            if (e is RelayError.Timeout || e is java.net.SocketTimeoutException) updatePluginNotice(null)
+            else updatePluginNotice(PluginNotice.Failed("${command.name}: ${me.yetone.alma.support.ErrorText.of(e, "Couldn't run the command")}"))
+        }
+    }
+
+    private fun updatePluginNotice(n: PluginNotice?) {
+        pluginNotice = n
+        pluginClear?.cancel()
+        if (n == null || n is PluginNotice.Running) return
+        pluginClear = app.scope.launch {
+            delay(4000)
+            pluginNotice = null
+        }
+    }
+
     sealed class DedupeNotice {
         data object Running : DedupeNotice()
         data class Removed(val count: Int) : DedupeNotice()

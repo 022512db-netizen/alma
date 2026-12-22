@@ -276,6 +276,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     var tokens by remember { mutableStateOf<List<ComposerReferenceToken>>(emptyList()) }
     var skills by remember { mutableStateOf<List<SkillInfo>?>(null) }
     var prompts by remember { mutableStateOf<List<PromptInfo>?>(null) }
+    var plugins by remember { mutableStateOf<List<PluginCommandInfo>?>(null) }
     var kinds by remember { mutableStateOf<List<ReferenceKindInfo>>(emptyList()) }
     var results by remember { mutableStateOf<List<ReferenceCandidate>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
@@ -1037,14 +1038,16 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     // MARK: `/` and `@`
 
     fun loadCatalog() {
-        if (!(skills == null || prompts == null) || catalogTask != null) return
+        if (!(skills == null || prompts == null || plugins == null) || catalogTask != null) return
         val api = app.api ?: return
         val path = app.workspaces.firstOrNull { it.id == model.workspaceId }?.path
         catalogTask = scope.launch {
             val s = async { runCatching { api.skills(path) }.getOrNull() }
             val p = async { runCatching { api.prompts() }.getOrNull() }
+            val c = async { runCatching { api.pluginCommands() }.getOrNull() }
             skills = s.await()?.filter { it.enabled } ?: emptyList()
             prompts = p.await() ?: emptyList()
+            plugins = c.await() ?: emptyList()
             catalogTask = null
         }
     }
@@ -1153,6 +1156,15 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         replaceRun(prompt.content)
         trigger = null
         primaryAction()
+    }
+
+    // A plugin's command runs on the computer; what is typed stays, as on the desktop.
+    fun pickPlugin(command: PluginCommandInfo) {
+        Haptics.impact(Haptics.Impact.Light)
+        replaceRun("")
+        text = text.trim(' ', '\t')
+        trigger = null
+        app.scope.launch { model.runPluginCommand(command) }
     }
 
     fun runCompact() {
@@ -1363,6 +1375,12 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
             if (dedupe != null) last = dedupe
             last?.let { DedupeStrip(it) }
         }
+        val plugin = model.pluginNotice
+        AnimatedVisibility(plugin != null, enter = enterBottom, exit = exitBottom) {
+            var last by remember { mutableStateOf(plugin) }
+            if (plugin != null) last = plugin
+            last?.let { PluginStrip(it) }
+        }
         for (q in model.queued) key(q.id) {
             QueuedStrip(q.text.ifEmpty { "Attachment" }, sendNow = {
                 Haptics.impact(Haptics.Impact.Light)
@@ -1377,8 +1395,8 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
             val q = (tr as? ComposerTrigger.Slash)?.query ?: ""
             Box(Modifier.padding(top = 6.dp)) {
                 SlashMenu(
-                    q, skills, prompts, model.skillIds.toSet(), model.messages.size > 1,
-                    onSkill = ::pickSkill, onPrompt = ::pickPrompt, onCompact = ::runCompact,
+                    q, skills, prompts, plugins, model.skillIds.toSet(), model.messages.size > 1,
+                    onSkill = ::pickSkill, onPrompt = ::pickPrompt, onPlugin = ::pickPlugin, onCompact = ::runCompact,
                 )
             }
         }

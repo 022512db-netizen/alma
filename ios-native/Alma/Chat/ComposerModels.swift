@@ -32,6 +32,23 @@ struct PromptInfo: Identifiable, Sendable, Hashable {
     }
 }
 
+/// A command one of the computer's plugins registered. It runs there.
+struct PluginCommandInfo: Identifiable, Sendable, Hashable {
+    let id: String
+    let title: String
+    let description: String
+
+    init?(_ json: JSONValue) {
+        guard let id = json["id"]?.string, !id.isEmpty else { return nil }
+        self.id = id
+        title = json["title"]?.string ?? ""
+        description = json["description"]?.string ?? ""
+    }
+
+    var name: String { title.isEmpty ? id : title }
+    var subtitle: String? { [description, title].first { !$0.isEmpty } }
+}
+
 /// One kind of object a message can point at, with the scope its search
 /// covers (this thread, the project, or everything).
 struct ReferenceKindInfo: Identifiable, Sendable, Hashable {

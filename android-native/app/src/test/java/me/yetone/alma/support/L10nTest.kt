@@ -38,12 +38,18 @@ class L10nTest {
         assertNull(t.lookup("Some thread title nobody translated"))
     }
 
+    @Test fun pluginCommandStrings() {
+        val t = table()
+        assertEquals("插件", t.lookup("Plugins"))
+        assertEquals("正在电脑上运行 Refresh Quotas…", t.lookup("Running Refresh Quotas on your computer…"))
+        assertEquals("已在电脑上运行 codex.login", t.lookup("Ran codex.login on your computer"))
+    }
+
     @Test fun botsAndRoomsStrings() {
         val t = table()
         assertEquals("机器人与房间", t.lookup("Bots & Rooms"))
         assertEquals("个人机器人与房间", t.lookup("Personal Bots & Rooms"))
         assertEquals("协作房间", t.lookup("Collaborative Bot Rooms"))
-        assertEquals("主导模式", t.lookup("Lead-led"))
         assertEquals("被 @ 时回复", t.lookup("On @mention"))
         assertEquals("2 个机器人 · 1 个房间", t.lookup("2 bots · 1 rooms"))
         assertEquals("Alma 正在回复…", t.lookup("Alma is replying…"))

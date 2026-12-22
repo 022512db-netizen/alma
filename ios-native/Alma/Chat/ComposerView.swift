@@ -111,6 +111,7 @@ struct ComposerView: View {
     @State private var tokens: [ComposerReferenceToken] = []
     @State private var skills: [SkillInfo]?
     @State private var prompts: [PromptInfo]?
+    @State private var plugins: [PluginCommandInfo]?
     @State private var kinds: [ReferenceKindInfo] = []
     @State private var results: [ReferenceCandidate] = []
     @State private var searching = false
@@ -403,6 +404,10 @@ struct ComposerView: View {
             DedupeStrip(state: dedupe)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+        if let plugin = model.pluginNotice {
+            PluginStrip(state: plugin)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
         ForEach(model.queued) { q in
             QueuedStrip(text: q.text.isEmpty ? String(localized: "Attachment") : q.text, sendNow: {
                 Haptics.impact(.light)
@@ -415,8 +420,8 @@ struct ComposerView: View {
         }
         switch trigger {
         case .slash(let query, _):
-            SlashMenu(query: query, skills: skills, prompts: prompts, selectedSkillIds: Set(model.skillIds), canCompact: model.tail.count > 1,
-                      onSkill: pickSkill, onPrompt: pickPrompt, onCompact: runCompact)
+            SlashMenu(query: query, skills: skills, prompts: prompts, plugins: plugins, selectedSkillIds: Set(model.skillIds), canCompact: model.tail.count > 1,
+                      onSkill: pickSkill, onPrompt: pickPrompt, onPlugin: pickPlugin, onCompact: runCompact)
                 .padding(.top, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         case .at(let query, _):
@@ -711,6 +716,7 @@ struct ComposerView: View {
         let trigger: ComposerTrigger?
         let compaction: ThreadModel.Compaction?
         let dedupeNotice: ThreadModel.DedupeNotice?
+        let pluginNotice: ThreadModel.PluginNotice?
         let recording: Bool
         let hasHoldNote: Bool
     }
@@ -722,6 +728,7 @@ struct ComposerView: View {
             trigger: trigger,
             compaction: model.compaction,
             dedupeNotice: model.dedupeNotice,
+            pluginNotice: model.pluginNotice,
             recording: hold == .recording,
             hasHoldNote: holdNote != nil
         )
@@ -1671,13 +1678,15 @@ struct ComposerView: View {
     }
 
     private func loadCatalog() {
-        guard skills == nil || prompts == nil, catalogTask == nil, let api = app.api else { return }
+        guard skills == nil || prompts == nil || plugins == nil, catalogTask == nil, let api = app.api else { return }
         let path = app.workspaces.first { $0.id == model.workspaceId }?.path
         catalogTask = Task {
             async let s = api.skills(workspacePath: path)
             async let p = api.prompts()
+            async let c = api.pluginCommands()
             skills = (try? await s)?.filter(\.enabled) ?? []
             prompts = (try? await p) ?? []
+            plugins = (try? await c) ?? []
             catalogTask = nil
         }
     }
@@ -1727,6 +1736,15 @@ struct ComposerView: View {
         replaceRun(with: prompt.content)
         trigger = nil
         primaryAction()
+    }
+
+    /// A plugin's command runs on the computer; what is typed stays, as on the desktop.
+    private func pickPlugin(_ command: PluginCommandInfo) {
+        Haptics.impact(.light)
+        replaceRun(with: "")
+        setText(text.trimmingCharacters(in: .whitespaces))
+        trigger = nil
+        Task { await model.runPluginCommand(command) }
     }
 
     private func runCompact() {

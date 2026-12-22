@@ -465,6 +465,17 @@ final class AlmaAPI: Sendable {
         return (r.json?.array ?? []).compactMap(PromptInfo.init)
     }
 
+    /// The commands the computer's plugins registered, as the desktop's `/` lists them.
+    func pluginCommands() async throws -> [PluginCommandInfo] {
+        let r = try check(await backend.get("/api/plugins/commands"))
+        return (r.json?.array ?? []).compactMap(PluginCommandInfo.init)
+    }
+
+    /// Runs one on the computer and answers when it has ended.
+    func runPluginCommand(_ id: String) async throws {
+        _ = try check(await backend.post("/api/plugins/execute-command", json: ["commandId": .string(id)]))
+    }
+
     func referenceKinds() async throws -> [ReferenceKindInfo] {
         let r = try check(await backend.get("/api/refs/kinds"))
         return (r.json?["kinds"]?.array ?? []).compactMap(ReferenceKindInfo.init).sorted { $0.order < $1.order }

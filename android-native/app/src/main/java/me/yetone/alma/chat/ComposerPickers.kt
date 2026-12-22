@@ -269,10 +269,12 @@ fun SlashMenu(
     query: String,
     skills: List<SkillInfo>?,
     prompts: List<PromptInfo>?,
+    plugins: List<PluginCommandInfo>?,
     selectedSkillIds: Set<String>,
     canCompact: Boolean,
     onSkill: (SkillInfo) -> Unit,
     onPrompt: (PromptInfo) -> Unit,
+    onPlugin: (PluginCommandInfo) -> Unit,
     onCompact: () -> Unit,
 ) {
     val q = query.lowercase()
@@ -289,9 +291,10 @@ fun SlashMenu(
     }
     val matchedSkills = (skills ?: emptyList()).map { it to score(it.name, it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
     val matchedPrompts = (prompts ?: emptyList()).map { it to score(it.name, it.content) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
+    val matchedPlugins = (plugins ?: emptyList()).map { it to score(it.id, it.title + "\n" + it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
     val showCompact = canCompact && "compact".startsWith(q)
-    val loading = skills == null || prompts == null
-    val isEmpty = !showCompact && matchedSkills.isEmpty() && matchedPrompts.isEmpty()
+    val loading = skills == null || prompts == null || plugins == null
+    val isEmpty = !showCompact && matchedSkills.isEmpty() && matchedPrompts.isEmpty() && matchedPlugins.isEmpty()
 
     PickerPanel(300.dp) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
@@ -302,6 +305,10 @@ fun SlashMenu(
             if (matchedPrompts.isNotEmpty()) {
                 PickerSectionHeader("Prompts")
                 matchedPrompts.forEach { p -> PickerRow("text.quote", p.name, p.content) { onPrompt(p) } }
+            }
+            if (matchedPlugins.isNotEmpty()) {
+                PickerSectionHeader("Plugins")
+                matchedPlugins.forEach { c -> PickerRow("puzzlepiece.extension", "/${c.id}", c.subtitle) { onPlugin(c) } }
             }
             if (matchedSkills.isNotEmpty()) {
                 PickerSectionHeader("Skills")
@@ -426,6 +433,32 @@ fun CompactionStrip(state: ThreadModel.Compaction) {
             Sym(symbol, IosFont.caption.semibold, if (state is ThreadModel.Compaction.Failed) Theme.Text.destructive else Theme.accent)
         }
         T(text, IosFont.caption, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1)
+    }
+}
+
+@Composable
+fun PluginStrip(state: ThreadModel.PluginNotice) {
+    val failed = state is ThreadModel.PluginNotice.Failed
+    val text = when (state) {
+        is ThreadModel.PluginNotice.Running -> "Running ${state.name} on your computer…"
+        is ThreadModel.PluginNotice.Done -> "Ran ${state.name} on your computer"
+        is ThreadModel.PluginNotice.Failed -> state.message
+    }
+    Row(
+        Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Theme.Surface.code)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (state is ThreadModel.PluginNotice.Running) {
+            Spinner(SpinnerSize.small)
+        } else {
+            Sym(if (failed) "exclamationmark.triangle" else "checkmark", IosFont.caption.semibold, if (failed) Theme.Text.destructive else Theme.accent)
+        }
+        T(text, IosFont.caption, Theme.Text.secondary, Modifier.weight(1f), maxLines = if (failed) 3 else 1)
     }
 }
 

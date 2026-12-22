@@ -299,10 +299,12 @@ struct SlashMenu: View {
     let query: String
     let skills: [SkillInfo]?
     let prompts: [PromptInfo]?
+    let plugins: [PluginCommandInfo]?
     let selectedSkillIds: Set<String>
     let canCompact: Bool
     let onSkill: (SkillInfo) -> Void
     let onPrompt: (PromptInfo) -> Void
+    let onPlugin: (PluginCommandInfo) -> Void
     let onCompact: () -> Void
 
     private var q: String { query.lowercased() }
@@ -329,9 +331,15 @@ struct SlashMenu: View {
             .sorted { $0.1 < $1.1 }
             .map(\.0)
     }
+    private var matchedPlugins: [PluginCommandInfo] {
+        (plugins ?? []).map { ($0, score(name: $0.id, body: $0.title + "\n" + $0.description)) }
+            .filter { $0.1 < 3 }
+            .sorted { $0.1 < $1.1 }
+            .map(\.0)
+    }
     private var showCompact: Bool { canCompact && "compact".hasPrefix(q) }
-    private var loading: Bool { skills == nil || prompts == nil }
-    private var isEmpty: Bool { !showCompact && matchedSkills.isEmpty && matchedPrompts.isEmpty }
+    private var loading: Bool { skills == nil || prompts == nil || plugins == nil }
+    private var isEmpty: Bool { !showCompact && matchedSkills.isEmpty && matchedPrompts.isEmpty && matchedPlugins.isEmpty }
 
     var body: some View {
         PickerPanel(maxHeight: 300) {
@@ -345,6 +353,12 @@ struct SlashMenu: View {
                         PickerSectionHeader(title: String(localized: "Prompts"))
                         ForEach(matchedPrompts) { p in
                             PickerRow(symbol: "text.quote", title: p.name, subtitle: p.content) { onPrompt(p) }
+                        }
+                    }
+                    if !matchedPlugins.isEmpty {
+                        PickerSectionHeader(title: String(localized: "Plugins"))
+                        ForEach(matchedPlugins) { c in
+                            PickerRow(symbol: "puzzlepiece.extension", title: "/" + c.id, subtitle: c.subtitle) { onPlugin(c) }
                         }
                     }
                     if !matchedSkills.isEmpty {
@@ -502,6 +516,37 @@ struct CompactionStrip: View {
                     .foregroundStyle({ if case .failed = state { Theme.Text.destructive } else { Theme.accent } }())
             }
             Text(text).font(.caption).foregroundStyle(Theme.Text.secondary).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.top, 6)
+    }
+}
+
+struct PluginStrip: View {
+    let state: ThreadModel.PluginNotice
+
+    private var failed: Bool { if case .failed = state { true } else { false } }
+    private var text: String {
+        switch state {
+        case .running(let name): String(localized: "Running \(name) on your computer…")
+        case .done(let name): String(localized: "Ran \(name) on your computer")
+        case .failed(let why): why
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if case .running = state {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: failed ? "exclamationmark.triangle" : "checkmark").font(.caption.weight(.semibold))
+                    .foregroundStyle(failed ? Theme.Text.destructive : Theme.accent)
+            }
+            Text(text).font(.caption).foregroundStyle(Theme.Text.secondary).lineLimit(failed ? 3 : 1)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)

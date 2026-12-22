@@ -431,6 +431,45 @@ final class ThreadModel {
         }
     }
 
+    enum PluginNotice: Equatable {
+        case running(String)
+        case done(String)
+        case failed(String)
+    }
+    /// Status strip for a plugin's command picked from `/`; clears itself a few seconds after it ends.
+    private(set) var pluginNotice: PluginNotice?
+    private var pluginClear: Task<Void, Never>?
+
+    func runPluginCommand(_ command: PluginCommandInfo) async {
+        guard let api = self.api else {
+            setPluginNotice(.failed(RelayError.notConnected.localizedDescription))
+            return
+        }
+        setPluginNotice(.running(command.name))
+        do {
+            try await api.runPluginCommand(command.id)
+            setPluginNotice(.done(command.name))
+        } catch {
+            // One that asks something on the computer waits for its answer
+            // there, longer than the request does: it has not failed.
+            if case RelayError.timeout = error { setPluginNotice(nil); return }
+            if (error as? URLError)?.code == .timedOut { setPluginNotice(nil); return }
+            setPluginNotice(.failed("\(command.name): \(error.localizedDescription)"))
+        }
+    }
+
+    private func setPluginNotice(_ n: PluginNotice?) {
+        pluginNotice = n
+        pluginClear?.cancel()
+        guard let n else { return }
+        if case .running = n { return }
+        pluginClear = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            self?.pluginNotice = nil
+        }
+    }
+
     enum DedupeNotice: Equatable {
         case running
         case removed(Int)
