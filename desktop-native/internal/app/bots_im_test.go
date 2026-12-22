@@ -236,7 +236,9 @@ func TestBotRoomIMStream(t *testing.T) {
 		// Nothing of a turn's machinery shows.
 		for _, bad := range []string{"WIDTH_THE_USER_WANTS", "TOOL_COMMAND_TEXT", "TOOL_OUTPUT_TEXT",
 			"TOOL_ONLY_THOUGHT", "TOOL_ONLY_PATH", "TOOL_ONLY_OUTPUT", "Thought", "Thinking...", "Bash", "Read"} {
-			if strings.Contains(joined, bad) {
+			// The bubbles' hover toolbar (bots_im_actions.go) has a Read
+			// aloud; a Read tool card would show "Read" on its own.
+			if strings.Contains(strings.ReplaceAll(joined, i18n.T("chat.messageMenu.readAloud", "Read aloud"), ""), bad) {
 				t.Errorf("dark=%v: %q reached the stream: %q", dark, bad, texts)
 			}
 		}

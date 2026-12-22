@@ -305,7 +305,11 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 		if r.s.self {
 			row.Justify(ui.End)
 		}
+		hovered := row.Hovered()
 		row.Children(func() {
+			if r.s.self {
+				a.botIMActions(c, p, ts, r, hovered) // bots_im_actions.go: on the bubble's outer side
+			}
 			if !r.s.self && !r.dm {
 				// A sender's bubbles share one left edge: the avatar stands in
 				// its column on the group's head only.
@@ -323,7 +327,11 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 						MaxLines(1).Ellipsis("…").Margin(0, 0, 3, 0).Unselectable()
 				}
 				a.botIMBubble(c, p, ts, r, avail)
+				a.n3aReactionChips(c, p, r.msg, r.s.self) // n3a_reactions.go
 			})
+			if !r.s.self {
+				a.botIMActions(c, p, ts, r, hovered)
+			}
 		})
 	})
 }
@@ -361,6 +369,9 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 	if !p.Dark && !r.s.self {
 		bubble.Border(1, p.Border.Alpha(.5))
 	}
+	bubble.Selectable()
+	a.botIMMenu(c, bubble, ts, r.msg)         // bots_im_actions.go
+	a.n3aFlashRow(c, p, ts, bubble, r.msg.ID) // a quote's jump lands here
 	// An image's widest, inside the bubble's padding and the avatar's column.
 	imgMaxW := float32(botIMImgMaxW)
 	if avail > 0 {
@@ -373,6 +384,7 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 		}
 	}
 	bubble.Children(func() {
+		a.botIMQuote(c, p, ts, r) // bots_im_actions.go: what a reply answers
 		for i := range r.msg.Message.Parts {
 			pt := &r.msg.Message.Parts[i]
 			switch {
@@ -380,11 +392,14 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 				if !botIMShowsText(pt.Text) {
 					continue
 				}
-				if !r.s.self && botIMMarkdownRe.MatchString(pt.Text) {
-					a.botIMMarkdownText(c, p, pt.Text)
+				// A reply's "\n\n" at its end drew two blank lines at the
+				// bubble's foot.
+				txt := strings.TrimSpace(pt.Text)
+				if !r.s.self && botIMMarkdownRe.MatchString(txt) {
+					a.botIMMarkdownText(c, p, txt)
 					continue
 				}
-				a.botIMText(c, p, pt.Text, fg, r.s.self)
+				a.botIMText(c, p, txt, fg, r.s.self)
 			case pt.Type == "file":
 				if pt.URL == "" {
 					continue
@@ -471,7 +486,7 @@ func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, text string) {
 		th.Text = p.Foreground
 		m.o.Theme = &th
 	}
-	ui.Column(c.Key("im-md")).MinWidth(0).Shrink(1).Selectable().Children(func() {
+	ui.Column(c.Key("im-md")).MinWidth(0).Shrink(1).Children(func() {
 		markdown.View(c, strings.TrimSpace(text), &m.o)
 	})
 }
