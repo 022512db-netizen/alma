@@ -21,14 +21,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -52,8 +51,12 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrain
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -211,23 +214,17 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
         currentMarks.getOrNull(j)?.let { currentJump(it.id) }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // The box's size, read where the rail is drawn and laid out rather
+    // than composed: the composer riding the keyboard resizes the rail on
+    // every frame, and a BoxWithConstraints composed all of it again on
+    // each of those. The width (the card's) only moves on rotation; the
+    // height is composed only while a finger holds the rail.
+    val boxW = remember { mutableIntStateOf(0) }
+    val boxH = remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize().onSizeChanged { boxW.intValue = it.width; boxH.intValue = it.height }) {
         val density = LocalDensity.current
-        // Mid-rotation the box can be empty or unbounded.
-        val w = with(density) { maxWidth.toPx() }.let { if (it.isFinite()) it.coerceAtLeast(0f) else 0f }
-        val h = with(density) { maxHeight.toPx() }.let { if (it.isFinite()) it.coerceAtLeast(0f) else 0f }
+        val w = boxW.intValue.toFloat()
         val n = marks.size
-        // A tick every 15dp, centred in the reading area, closer together
-        // when there are more than fit; clear of the scroll-to-end arrow.
-        val room = max(h - with(density) { 160.dp.toPx() }, with(density) { 40.dp.toPx() })
-        val step = min(with(density) { Gap.toPx() }, room / max(n - 1, 1))
-        val span = step * (n - 1)
-        val railTop = (h - span) / 2
-        fun tickY(i: Int) = railTop + i * step
-        fun index(y: Float): Int {
-            val at = (y - railTop) / step
-            return if (step <= 0f || !at.isFinite() || n < 1) 0 else at.coerceIn(0f, (n - 1).toFloat()).roundToInt()
-        }
 
         // The lit tick glides from one message to the next.
         val lit = pick ?: current
@@ -242,6 +239,11 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
         val resting = pick == null && fingerY == null && n > RestTicks
         val restStart = if (resting) min(((current ?: (n - 1)) / RestTicks) * RestTicks, n - RestTicks) else 0
         Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val geo = RailGeometry(h, n, this)
+            val step = geo.step
+            fun tickY(i: Int) = geo.tickY(i)
             val tick = Tick.toPx()
             val litTick = LitTick.toPx()
             val swell = Swell.toPx()
@@ -295,7 +297,14 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
         val shown = lastPick[0].coerceIn(0, max(n - 1, 0))
         val cardH = with(density) { CardHeight.toPx() }
         val slidePx = with(density) { 12.dp.roundToPx() }
-        val cy = max(min(max(tickY(shown), cardH / 2 + with(density) { 14.dp.toPx() }), h - cardH / 2 - with(density) { 8.dp.toPx() }), 0f)
+        // Let go, the card fades out where it was.
+        val lastCy = remember { FloatArray(1) }
+        if (pick != null) {
+            val h = boxH.intValue.toFloat()
+            val tickY = RailGeometry(h, n, density).tickY(shown)
+            lastCy[0] = max(min(max(tickY, cardH / 2 + with(density) { 14.dp.toPx() }), h - cardH / 2 - with(density) { 8.dp.toPx() }), 0f)
+        }
+        val cy = lastCy[0]
         val cardY by animateFloatAsState(cy, if (reduceMotion || pick == null) snap() else tween(180, easing = Motion.move), label = "rail-card")
         val cardW = min(with(density) { 320.dp.toPx() }, w - with(density) { (16.dp + Edge + LitTick + Swell + 22.dp).toPx() }).coerceAtLeast(0f)
         val right = w - with(density) { (Edge + LitTick + Swell + 14.dp).toPx() }
@@ -362,20 +371,29 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
         // little below the last tick scrolled the conversation instead
         // (Discord: Been). The scroll-to-end arrow is over it, and keeps
         // its own taps.
-        val touchW = with(density) { TouchWidth.toPx() }
-        val touchTop = max(railTop - with(density) { 44.dp.toPx() }, 0f)
-        val touchBottom = max(min(railTop + span + with(density) { 44.dp.toPx() }, h), touchTop + span)
-        val touchH = max(touchBottom - touchTop, 0f)
+        // Where the strip was last laid out, for the finger on it.
+        val laidOut = remember { FloatArray(2) }
         val now = current ?: (n - 1)
-        fun follow(at: Float) {
+        fun follow(y: Float) {
+            val at = laidOut[1] + y
             fingerY = at
-            val i = index(at)
+            val i = RailGeometry(laidOut[0], n, density).index(at)
             if (i != pick) pick = i
         }
         Box(
             Modifier
-                .offset { androidx.compose.ui.unit.IntOffset((w - touchW).roundToInt(), touchTop.roundToInt()) }
-                .size(TouchWidth, with(density) { touchH.toDp() })
+                .layout { measurable, constraints ->
+                    val bw = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+                    val h = if (constraints.hasBoundedHeight) constraints.maxHeight.toFloat() else 0f
+                    val geo = RailGeometry(h, n, this)
+                    val touchTop = max(geo.railTop - 44.dp.toPx(), 0f)
+                    val touchBottom = max(min(geo.railTop + geo.span + 44.dp.toPx(), h), touchTop + geo.span)
+                    val touchH = max(touchBottom - touchTop, 0f)
+                    laidOut[0] = h
+                    laidOut[1] = touchTop
+                    val p = measurable.measure(constraints.constrain(Constraints.fixed(TouchWidth.roundToPx(), touchH.toDp().roundToPx())))
+                    layout(p.width, p.height) { p.place((bw - TouchWidth.toPx()).roundToInt(), touchTop.roundToInt()) }
+                }
                 .semantics {
                     contentDescription = L10n.tr("Your Messages")
                     stateDescription = "${now + 1} / $n"
@@ -386,8 +404,8 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
                 }
                 .railGrip(
                     slop = with(density) { 10.dp.toPx() },
-                    onGrab = { y -> follow(touchTop + y) },
-                    onMove = { y -> follow(touchTop + y) },
+                    onGrab = { y -> follow(y) },
+                    onMove = { y -> follow(y) },
                     onRelease = { lifted ->
                         val at = pick
                         fingerY = null
@@ -397,6 +415,31 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
                     },
                 ),
         )
+    }
+}
+
+/**
+ * Where the ticks sit in a rail [h] pixels tall: one every 15dp, centred in
+ * the reading area, closer together when there are more than fit; clear of
+ * the scroll-to-end arrow.
+ */
+private class RailGeometry(h: Float, private val n: Int, density: androidx.compose.ui.unit.Density) {
+    val step: Float
+    val span: Float
+    val railTop: Float
+
+    init {
+        val room = with(density) { max(h - 160.dp.toPx(), 40.dp.toPx()) }
+        step = min(with(density) { Gap.toPx() }, room / max(n - 1, 1))
+        span = step * (n - 1)
+        railTop = (h - span) / 2
+    }
+
+    fun tickY(i: Int) = railTop + i * step
+
+    fun index(y: Float): Int {
+        val at = (y - railTop) / step
+        return if (step <= 0f || !at.isFinite() || n < 1) 0 else at.coerceIn(0f, (n - 1).toFloat()).roundToInt()
     }
 }
 
