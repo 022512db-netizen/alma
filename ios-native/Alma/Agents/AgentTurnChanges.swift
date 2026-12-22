@@ -224,13 +224,51 @@ struct AgentTurnChangesSheet: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder private func diff(_ change: AgentTurnChanges.Change, path: String) -> some View {
-        let rows = LineDiff.rows(LineDiff.diff(change.old, change.new))
-        DiffView(rows: Array(rows.prefix(Self.rowCap)), path: path, old: change.old, new: change.new)
-        if rows.count > Self.rowCap {
-            Text("\(rows.count - Self.rowCap) more lines")
-                .font(.caption)
-                .foregroundStyle(Theme.Text.tertiary)
+    private func diff(_ change: AgentTurnChanges.Change, path: String) -> some View {
+        TurnChangeDiff(change: change, path: path, rowCap: Self.rowCap)
+    }
+}
+
+/// One change's diff, worked out off the main thread: diffed in the
+/// sheet's body, a big edit held the main thread on every redraw while the
+/// sheet was open (Discord: tuantuantrader).
+private struct TurnChangeDiff: View {
+    let change: AgentTurnChanges.Change
+    let path: String
+    let rowCap: Int
+    @State private var rows: (key: Int, rows: [LineDiff.Row], total: Int)?
+
+    private var key: Int {
+        var h = Hasher()
+        h.combine(change.old); h.combine(change.new)
+        return h.finalize()
+    }
+
+    var body: some View {
+        let key = key
+        Group {
+            if let rows, rows.key == key {
+                DiffView(rows: rows.rows, path: path, old: change.old, new: change.new)
+                if rows.total > rowCap {
+                    Text("\(rows.total - rowCap) more lines")
+                        .font(.caption)
+                        .foregroundStyle(Theme.Text.tertiary)
+                }
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+        }
+        .task(id: key) {
+            if rows?.key == key { return }
+            let old = change.old, new = change.new, cap = rowCap
+            let out = await Task.detached(priority: .userInitiated) { () -> ([LineDiff.Row], Int) in
+                let all = LineDiff.rows(LineDiff.diff(old, new))
+                return (Array(all.prefix(cap)), all.count)
+            }.value
+            guard !Task.isCancelled else { return }
+            rows = (key, out.0, out.1)
         }
     }
 }

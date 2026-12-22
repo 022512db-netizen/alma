@@ -3,6 +3,7 @@
 // write shows all lines as added; an edit diffs old string against new.
 
 import SwiftUI
+import UIKit
 
 struct FileChangesView: View {
     let ws: WorkspaceModel
@@ -136,6 +137,29 @@ struct DiffView: View {
         return CGFloat(max(2, String(maxNo + firstLine - 1).count)) * 8 + 10
     }
 
+    /// The widest line's width, worked out from the text (the font is
+    /// monospaced) rather than measured by the lazy stack: measured, it
+    /// changed as rows of other widths scrolled in, the box laid itself out
+    /// again every frame, and with lines of many widths the app hung and was
+    /// killed (Discord: tuantuantrader).
+    private var contentWidth: CGFloat {
+        let ui = UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular)
+        let em = ui.pointSize, advance = ("0" as NSString).size(withAttributes: [.font: ui]).width
+        var widest: CGFloat = 0
+        for row in rows {
+            guard case .line(let l) = row else { continue }
+            var w: CGFloat = 0
+            var n = 0
+            for u in l.text.unicodeScalars {
+                w += u == "\t" ? advance * 4 : u.isASCII ? advance : em
+                n += 1
+                if n > Self.lineCap + 2 { break }
+            }
+            widest = max(widest, w)
+        }
+        return (gutterWidth * 2 + 18 + 12 + widest + 8).rounded(.up)
+    }
+
     var body: some View {
         let gutter = gutterWidth
         let key = colorKey
@@ -148,8 +172,7 @@ struct DiffView: View {
                     }
                 }
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(minWidth: width, alignment: .leading)
+            .frame(width: max(width, contentWidth), alignment: .leading)
         }
         // At least as wide as the box: the screen's width overflowed a box
         // in an iPad's narrower detail column.
@@ -170,6 +193,8 @@ struct DiffView: View {
                 .frame(width: 18)
                 .foregroundStyle(l.op == .insert ? Diff.addedText : l.op == .delete ? Diff.removedText : Color.clear)
             code(l, key: key)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.trailing, 12)
         }
         .font(Self.font)
@@ -177,12 +202,25 @@ struct DiffView: View {
         .padding(.vertical, 1.5)
         // Every row as wide as the box at least: a short diff's fills
         // stopped at its longest line.
-        .frame(minWidth: width, maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(l.op == .insert ? Diff.addedFill : l.op == .delete ? Diff.removedFill : Color.clear)
     }
 
+    /// A line drawn only this far: one line of a minified bundle or a
+    /// data file ran to hundreds of thousands of characters, laid out and
+    /// drawn as a single run far wider than any screen.
+    private static let lineCap = 1_000
+
+    private static func clipped(_ text: String) -> String? {
+        guard text.utf16.count > lineCap else { return nil }
+        return String(text.prefix(lineCap)) + " …"
+    }
+
     @ViewBuilder private func code(_ l: LineDiff.Line, key: Int) -> some View {
-        if let c = colored(l, key: key) {
+        if let short = Self.clipped(l.text) {
+            Text(short)
+                .foregroundStyle(Theme.Text.primary)
+        } else if let c = colored(l, key: key) {
             Text(c)
         } else {
             // A colour, not .primary: under the row's .tertiary a
@@ -254,7 +292,7 @@ struct DiffView: View {
         .foregroundStyle(.tertiary)
         .padding(.vertical, 5)
         .padding(.leading, gutter * 2 + 18)
-        .frame(minWidth: width, maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Surface.separator.opacity(0.25))
     }
 }

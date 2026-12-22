@@ -571,6 +571,22 @@ enum DevHerdrFixture {
             let content = (1...80).map { "// line \($0) of the deployment notes" }.joined(separator: "\n")
             items.insert(["id": "c0e3", "kind": "tool", "time": iso(810), "tool": ["id": "e3", "name": "Write", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/DEPLOY.md", "content": .string(content)]]], at: 3)
         }
+        // ALMA_DEV_HERDR_LONGDIFF=wide: an Edit of a Swift file, lines of
+        // every width up to far past the screen, changed here and there —
+        // the diff that hung the changes sheet (Discord: tuantuantrader).
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONGDIFF"] == "wide" {
+            func source(_ edited: Bool) -> String {
+                (1...360).map { n -> String in
+                    let pad = String(repeating: "x", count: (n * 37) % 190)
+                    // One line of a minified bundle: hundreds of thousands of
+                    // characters with no break.
+                    if n == 4 { return "let bundle = \"" + String(repeating: edited ? "y" : "x", count: 400_000) + "\"" }
+                    let body = "    let value\(n) = compute(\(n), \"\(pad)\")"
+                    return edited && n % 9 == 0 ? body + " // edited" : body
+                }.joined(separator: "\n")
+            }
+            items.insert(["id": "c0e4", "kind": "tool", "time": iso(810), "tool": ["id": "e4", "name": "Edit", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/Wide.swift", "old_string": .string(source(false)), "new_string": .string(source(true))]]], at: 3)
+        }
         // ALMA_DEV_HERDR_READIMG=1: the agent reads a wide screenshot, its
         // picture under the Read row (a tool's result_images).
         if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_READIMG"] == "1" {

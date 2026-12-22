@@ -77,3 +77,37 @@ final class HerdrChangesStickyUITests: XCTestCase {
         XCTAssertLessThan(name.frame.minY - bar.maxY, 40, "the name is not pinned under the bar")
     }
 }
+
+/// Opening a file in a turn's changes sheet hung the app and killed it a
+/// few seconds later when the diff's lines were of many widths, some far
+/// past the screen (Discord: tuantuantrader). The sheet must still scroll
+/// and close.
+final class HerdrChangesWideDiffUITests: XCTestCase {
+    func testWideDiffOpensAndTheSheetStillCloses() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p1", "ALMA_DEV_HERDR_LONGDIFF": "wide"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Raise the deployment target to iOS 17."].firstMatch.waitForExistence(timeout: 30))
+        let changes = app.buttons.matching(NSPredicate(format: "label IN {'Changes', '改动'}")).firstMatch
+        XCTAssertTrue(changes.waitForExistence(timeout: 5))
+        changes.tap()
+        let name = app.staticTexts["Wide.swift"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'let value9 = compute(9'")).firstMatch.waitForExistence(timeout: 10), "the diff never showed")
+        let drag = { (from: CGFloat, to: CGFloat) in
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)))
+        }
+        drag(0.9, 0.3)
+        drag(0.85, 0.3)
+        drag(0.85, 0.3)
+        sleep(5)
+        XCTAssertEqual(app.state, .runningForeground, "the app died with the diff open")
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10), "the sheet did not close")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+}
