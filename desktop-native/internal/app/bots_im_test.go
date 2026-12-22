@@ -507,3 +507,72 @@ func TestBotIMMarkdownAndSilence(t *testing.T) {
 		}
 	}
 }
+
+// botIMStockReply is the bot DM reply @MindfulReturn's screenshot showed as
+// typed: bold runs against CJK punctuation, a pipe table, two lists under
+// bold labels, and a model's stray "</p>" on a line of its own at the end.
+const botIMStockReply = "哥，**10:29 实时**数据（盘中，非收盘）：\n\n" +
+	"| 股票 | 数量 | 成本价 | 现价 | 今日涨跌 | 市值 | 浮动盈亏 | 今日市值变动 |\n" +
+	"|---|---|---|---|---|---|---|---|\n" +
+	"| 300395 菲利华 | 2,200 | 66.32 | 65.48 | -0.67% | 144,056 | **-1,848（-1.27%）** | -968 |\n" +
+	"| 603986 兆易创新 | 700 | 229.35 | 222.74 | -1.32% | 155,918 | **-4,627（-2.88%）** | -2,093 |\n" +
+	"| 688008 澜起科技 | 1,100 | 151.05 | 146.48 | -0.62% | 161,128 | **-5,027（-3.03%）** | -1,012 |\n\n" +
+	"**汇总**\n" +
+	"- 持仓市值 **461,102**，成本 **472,604**，浮动亏损 **-11,502（-2.43%）**\n" +
+	"- 现金 **388,945.61**，净值 **850,047.61**\n" +
+	"- 相对本金 100 万：**-14.99%**，距 110 万目标 **249,952.39**\n\n" +
+	"**今早两笔卖出的实际盈亏**（已实现，含手续费）：\n" +
+	"- 盐湖股份 6700 股 23.81 买 → 23.82 卖：**-124.47**（基本平进平出，手续费吃掉）\n" +
+	"- 合计已实现 **-5,057.28**\n\n" +
+	"**看盘一句**：三只芯片/材料票全在阴跌，留着子弹等 10:32 的确认轮看会不会换到更强的票。\n\n" +
+	"</p>"
+
+// TestBotDMMarkdownReply: a bot DM's reply in Markdown renders as the chat
+// list renders it — bold without its asterisks, the table as a table, the
+// lists as lists — and the stray "</p>" a model closed it with is HTML that
+// draws nothing, as in any other chat. Before, the IM bubble drew all of it
+// as typed (X: @MindfulReturn). ALMA_E2E_SHOTS keeps bot-dm-markdown-*.png.
+func TestBotDMMarkdownReply(t *testing.T) {
+	if !botIMMarkdownRe.MatchString("好的，明天见\n\n</p>") {
+		t.Error("a reply whose only markup is a stray </p> reads as plain text")
+	}
+	if botIMMarkdownRe.MatchString("@Alma 这张图是不是太宽 a<b 1 < 2 > 0") {
+		t.Error("plain words with a mention and comparisons read as Markdown")
+	}
+	dm := "th_bot_dm_md"
+	for _, dark := range []bool{false, true} {
+		a := New()
+		a.botsEnsureMaps()
+		a.bots.bots = []api.BotProfile{{ID: "trader", Slug: "trader", Name: "盯盘", Color: "#60a5fa",
+			DmThreadID: &dm, Enabled: true}}
+		t.Cleanup(a.Close)
+		base := time.Date(2026, 12, 22, 10, 29, 0, 0, time.UTC)
+		ts := a.state(dm)
+		ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: dm, Title: "盯盘"}}
+		ts.data.Messages = []api.Message{
+			botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "现在怎么样"}),
+			// A DM reply carries no botAuthor: the thread's bot wrote it.
+			botIMMsgAt(t, "b1", "assistant", base.Add(20*time.Second), map[string]any{"type": "text", "text": botIMStockReply}),
+		}
+		tt := botIMTester(t, a, ts, dark, false, 1100)
+		botIMPump(tt)
+		botIMShot(t, tt, map[bool]string{false: "bot-dm-markdown-light.png", true: "bot-dm-markdown-dark.png"}[dark])
+
+		texts := tt.Texts()
+		joined := strings.Join(texts, "\n")
+		for _, bad := range []string{"**", "| 股票", "|---", "</p>", "<p", "- 持仓", "- 现金"} {
+			if strings.Contains(joined, bad) {
+				t.Errorf("dark=%v: raw Markdown %q shows: %q", dark, bad, texts)
+			}
+		}
+		// Table cells are texts of their own; bold and list text keep their words.
+		for _, want := range []string{"股票", "今日市值变动", "300395 菲利华", "-1,848（-1.27%）", "汇总", "持仓市值", "461,102", "看盘一句", "现在怎么样"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("dark=%v: %q missing: %q", dark, want, texts)
+			}
+		}
+		if !tt.HasText("股票") || !tt.HasText("688008 澜起科技") {
+			t.Errorf("dark=%v: the table's cells are not cells of their own: %q", dark, texts)
+		}
+	}
+}

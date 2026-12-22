@@ -408,10 +408,13 @@ func botIMShowsText(s string) bool {
 }
 
 // botIMMarkdownRe: a bot's text written in Markdown — a table, code, a link,
-// bold, a heading, a list or a quote. Such a bubble renders it, as Alma's
-// own replies do; before, a member's table showed as '| a | b |' runs and
-// its `code` and [links](…) as typed (Discord: xssuper).
-var botIMMarkdownRe = regexp.MustCompile(`(?m)^\s*\|.*\|\s*$|` + "`" + `|\]\(|\*\*|__|^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)`)
+// bold, strikethrough, a heading, a list, a quote or an HTML tag. Such a
+// bubble renders it, as Alma's own replies do; before, a member's table
+// showed as '| a | b |' runs and its `code` and [links](…) as typed
+// (Discord: xssuper). An HTML tag counts too: a model's stray "</p>" at the
+// end of a reply is HTML the chat list's Markdown drops, and plain text
+// drew it as typed (X: @MindfulReturn).
+var botIMMarkdownRe = regexp.MustCompile(`(?m)^\s*\|.*\|\s*$|` + "`" + `|\]\(|\*\*|__|~~|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>|^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)`)
 
 type botIMMd struct {
 	base *markdown.Theme
