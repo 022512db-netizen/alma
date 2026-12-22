@@ -28,8 +28,7 @@ struct SettingsView: View {
     @AppStorage(ScreenLiveModel.fitSizeKey) private var screenFitSize = ScreenFitSize.balanced.rawValue
     @AppStorage(ScreenLiveModel.fitPhoneErrorKey) private var screenFitPhoneError: String?
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
-    @AppStorage(VisualEffects.key) private var visualEffects = VisualEffects.defaultOn
-    @AppStorage(ChatWater.key) private var chatWater = ChatWater.defaultOn
+    @Bindable private var effects = EffectsPrefs.shared
     @AppStorage(TextSize.defaultsKey) private var textSize = TextSize.standard.rawValue
     @AppStorage(RoutePreference.defaultsKey) private var routePreference: RoutePreference = .automatic
     @AppStorage(LocalRouteNotice.key) private var localRouteNotice = true
@@ -347,13 +346,13 @@ struct SettingsView: View {
                         ForEach(TextSize.allCases) { Text($0.title).tag($0.rawValue) }
                     }
                     .accessibilityIdentifier("settings.textSize")
-                    Toggle("Visual effects", isOn: $visualEffects)
+                    Toggle("Visual effects", isOn: $effects.visualEffects)
                         .toggleStyle(.almaSwitch)
                         .accessibilityIdentifier("settings.chatWater")
                     // The water alone (Design/Effects.swift: ChatWater).
-                    Toggle("Chat water", isOn: $chatWater)
+                    Toggle("Chat water", isOn: $effects.chatWater)
                         .toggleStyle(.almaSwitch)
-                        .disabled(!visualEffects)
+                        .disabled(!effects.visualEffects)
                         .accessibilityIdentifier("settings.chatWaterOnly")
                 }
                 Section {

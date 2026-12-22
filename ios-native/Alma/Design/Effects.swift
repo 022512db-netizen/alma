@@ -25,11 +25,10 @@ enum VisualEffects {
 @propertyWrapper
 struct PlainEffects: DynamicProperty {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(VisualEffects.key) private var on = VisualEffects.defaultOn
 
     init() {}
 
-    var wrappedValue: Bool { reduceMotion || !on }
+    @MainActor var wrappedValue: Bool { reduceMotion || !EffectsPrefs.shared.visualEffects }
 }
 
 /// Settings → Appearance → Chat water: the chat's water alone (the send
@@ -47,9 +46,38 @@ enum ChatWater {
 @propertyWrapper
 struct StillWater: DynamicProperty {
     @PlainEffects private var plain
-    @AppStorage(ChatWater.key) private var water = ChatWater.defaultOn
 
     init() {}
 
-    var wrappedValue: Bool { plain || !water }
+    @MainActor var wrappedValue: Bool { plain || !EffectsPrefs.shared.chatWater }
+}
+
+/// The two switches above, read from UserDefaults once and then kept in
+/// memory. `@AppStorage` reads UserDefaults on every access, and each
+/// message row, the composer and the chat page read these in their bodies:
+/// opening a chat writes its read mark first, and a read right after a
+/// write is slow, about a third of the chat page's first body (PM-390).
+/// Settings writes through here, so every reader still updates at once.
+@MainActor @Observable
+final class EffectsPrefs {
+    static let shared = EffectsPrefs()
+
+    var visualEffects: Bool {
+        didSet { if visualEffects != oldValue { defaults.set(visualEffects, forKey: VisualEffects.key) } }
+    }
+    var chatWater: Bool {
+        didSet { if chatWater != oldValue { defaults.set(chatWater, forKey: ChatWater.key) } }
+    }
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        // bool(forKey:) also reads a launch argument's "NO" (UI tests).
+        func read(_ key: String, _ fallback: Bool) -> Bool {
+            defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)
+        }
+        visualEffects = read(VisualEffects.key, VisualEffects.defaultOn)
+        chatWater = read(ChatWater.key, ChatWater.defaultOn)
+    }
 }
