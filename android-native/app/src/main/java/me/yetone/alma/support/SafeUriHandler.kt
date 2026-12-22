@@ -34,12 +34,16 @@ object LinkTargets {
  */
 class SafeUriHandler(
     private val context: Context,
+    /** A link to a file on the computer (a path, `file://`), opened in
+     *  the app: true when it was (Discord: TheSiren). */
+    private val fileLink: (String) -> Boolean = { false },
     /** The app's own link, opened in place: true when it was. */
     private val inApp: (String) -> Boolean = { false },
 ) : UriHandler {
     override fun openUri(uri: String) {
         val target = LinkTargets.target(uri)
         if (target == null) {
+            if (fileLink(uri.trim())) return
             Log.view.info("link not opened: ${uri.take(200)}")
             return
         }

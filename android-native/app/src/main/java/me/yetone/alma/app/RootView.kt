@@ -67,6 +67,8 @@ fun RootView(app: AppModel) {
             // Above ThreadsView's per-computer key, so a computer picked in
             // Settings switches under it and Settings stays where it was.
             if (pairing != null && app.settingsOpen) me.yetone.alma.settings.SettingsView(app) { app.settingsOpen = false }
+            // A video full screen, or a file read in the app (chat/FileViewer.kt).
+            me.yetone.alma.chat.FileViewerHost()
             Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
                 ReconnectingNote(app)
                 LocalRouteNote(app)

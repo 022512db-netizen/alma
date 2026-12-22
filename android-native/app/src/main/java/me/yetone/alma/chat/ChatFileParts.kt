@@ -11,8 +11,6 @@ package me.yetone.alma.chat
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.widget.MediaController
-import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -41,7 +39,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -230,7 +227,7 @@ fun ChatFileCard(url: String, name: String, mediaType: String) {
             error = null
             scope.launch {
                 try {
-                    HerdrSent.open(context, ChatFileParts.fetch(context, app, computer, url, name))
+                    FileViewer.show(context, ChatFileParts.fetch(context, app, computer, url, name))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -247,8 +244,8 @@ fun ChatFileCard(url: String, name: String, mediaType: String) {
 
 /**
  * A video in the chat: a quiet card with a play button. A tap brings the
- * clip over and plays it right there, at its own shape, with the system's
- * controls (tap the picture for them).
+ * clip over and plays it full screen on a page of its own (FileViewer); it
+ * played inside the bubble, too small to watch (Discord: TheSiren).
  */
 @Composable
 fun ChatVideoCard(url: String, name: String) {
@@ -256,17 +253,16 @@ fun ChatVideoCard(url: String, name: String) {
     val computer = LocalHerdrComputer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var source by remember(url) { mutableStateOf<Uri?>(null) }
     var aspect by remember(url) { mutableFloatStateOf(16f / 9f) }
     var loading by remember(url) { mutableStateOf(false) }
     var failure by remember(url) { mutableStateOf<String?>(null) }
     val shape = RoundedCornerShape(14.dp)
 
     fun play() {
-        if (source != null || loading) return
+        if (loading) return
         Haptics.selection()
         if (ChatFileParts.streamsDirectly(url)) {
-            source = Uri.parse(url)
+            FileViewer.video(name, Uri.parse(url))
             return
         }
         loading = true
@@ -274,8 +270,8 @@ fun ChatVideoCard(url: String, name: String) {
         scope.launch {
             try {
                 val file = ChatFileParts.fetch(context, app, computer, url, name)
+                FileViewer.video(name, Uri.fromFile(file))
                 ChatFileParts.aspect(file)?.let { aspect = it }
-                source = Uri.fromFile(file)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -294,60 +290,32 @@ fun ChatVideoCard(url: String, name: String) {
             .background(Theme.Surface.code),
         contentAlignment = Alignment.Center,
     ) {
-        val playing = source
-        if (playing != null) {
-            AndroidView(
-                factory = { ctx ->
-                    VideoView(ctx).apply {
-                        val controls = MediaController(ctx)
-                        controls.setAnchorView(this)
-                        setMediaController(controls)
-                        setOnPreparedListener { mp ->
-                            // A stream's shape is known only once it opens.
-                            if (mp.videoWidth > 0 && mp.videoHeight > 0 && playing.scheme != "file") {
-                                aspect = mp.videoWidth.toFloat() / mp.videoHeight
-                            }
-                            start()
-                        }
-                        setOnErrorListener { _, _, _ ->
-                            source = null
-                            failure = "Couldn't play this video"
-                            true
-                        }
-                        setVideoURI(playing)
-                    }
-                },
-                onRelease = { it.stopPlayback() },
-                modifier = Modifier.fillMaxSize().testTag("chat.video.player"),
-            )
-        } else {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .testTag("chat.video")
+                .semantics {
+                    contentDescription = name
+                    stateDescription = failure ?: if (loading) "Loading…" else ""
+                }
+                .pressable(enabled = !loading) { play() },
+            contentAlignment = Alignment.Center,
+        ) {
             Box(
-                Modifier
-                    .fillMaxSize()
-                    .testTag("chat.video")
-                    .semantics {
-                        contentDescription = name
-                        stateDescription = failure ?: if (loading) "Loading…" else ""
-                    }
-                    .pressable(enabled = !loading) { play() },
+                Modifier.size(52.dp).clip(CircleShape).background(Theme.Surface.background.copy(alpha = 0.92f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier.size(52.dp).clip(CircleShape).background(Theme.Surface.background.copy(alpha = 0.92f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (loading) Spinner(SpinnerSize.small)
-                    else Sym(
-                        if (failure == null) "play.fill" else "arrow.clockwise", 20.dp, Theme.Text.primary,
-                        Modifier.offset(x = if (failure == null) 2.dp else 0.dp),
-                    )
-                }
-                T(
-                    failure ?: name, IosFont.caption2, Theme.Text.secondary,
-                    Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
-                    maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+                if (loading) Spinner(SpinnerSize.small)
+                else Sym(
+                    if (failure == null) "play.fill" else "arrow.clockwise", 20.dp, Theme.Text.primary,
+                    Modifier.offset(x = if (failure == null) 2.dp else 0.dp),
                 )
             }
+            T(
+                failure ?: name, IosFont.caption2, Theme.Text.secondary,
+                Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+            )
         }
     }
 }

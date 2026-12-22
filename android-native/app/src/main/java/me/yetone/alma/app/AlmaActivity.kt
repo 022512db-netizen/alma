@@ -164,7 +164,9 @@ class AlmaActivity : ComponentActivity() {
             // back as a chat to land on, the only page over the list, and
             // Back went to the list (Discord: Been).
             val uris = remember {
-                me.yetone.alma.support.SafeUriHandler(this) { link ->
+                me.yetone.alma.support.SafeUriHandler(this, fileLink = { link ->
+                    me.yetone.alma.chat.FileViewer.linkPath(link)?.let { me.yetone.alma.chat.FileViewer.openLink(this, app, it); true } ?: false
+                }) { link ->
                     // A reply's compose link: its chat, the words in its composer.
                     me.yetone.alma.support.ComposeLink.parse(link)?.let {
                         me.yetone.alma.support.Haptics.impact(me.yetone.alma.support.Haptics.Impact.Light)
