@@ -149,6 +149,9 @@ final class AppModel {
     @ObservationIgnored var threadCacheForTesting: ThreadCache?
     /// Tests: a tap on the side switch over the chat list (pickSide).
     var devSideRequest: SidebarSide?
+    /// Tests: a phone's tabs and herdr stack, as a tap on the bar or a row
+    /// changes them (PM-393).
+    @ObservationIgnored weak var devPhoneTabs: PhoneTabsNav?
     #endif
 
     /// A pairing link that arrived from outside the app, awaiting confirmation.

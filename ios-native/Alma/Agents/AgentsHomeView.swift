@@ -166,6 +166,7 @@ extension EnvironmentValues {
     @Entry var agentsListCovered = false
 }
 
+@MainActor
 private final class AgentsFrozenState {
     var snapshot: HerdrSnapshot = .empty
     var urgent: [HerdrPane] = []
@@ -176,7 +177,39 @@ private final class AgentsFrozenState {
     private(set) var liveAt = Date.distantPast
     /// The list as last built, handed back while held.
     var kept: AnyView?
-    func live(covered: Bool) -> Bool {
+    /// Nothing the kept list read live has changed since it was built
+    /// (PM-393): a tab switch hands it back as it is, and the catch-up
+    /// after one has nothing to do.
+    var fresh = false
+    /// What the kept list was drawn from (AgentsHomeView.drawnFrom).
+    var drawn: [AnyHashable?] = []
+    /// The last render handed back `kept`, reading nothing live: only
+    /// `noteChange` redraws it then.
+    var untracked = false
+    private var wasActive: Bool?
+    private var active = false
+    private var covered = false
+    var redraw: (() -> Void)?
+
+    /// Whether the page went on or off screen since the last render.
+    func flipped(active: Bool, covered: Bool) -> Bool {
+        defer { wasActive = active; self.active = active; self.covered = covered }
+        return wasActive.map { $0 != active } ?? false
+    }
+
+    /// Which build the kept list is: an older one's watch is still armed
+    /// for what only it read.
+    var build = 0
+
+    /// Something the list read live, in its build `n`, changed.
+    func noteChange(_ n: Int) {
+        guard n == build else { return }
+        BodyStats.agentsListChanged += 1
+        fresh = false
+        if active, !covered, untracked, Date.now >= liveAt { redraw?() }
+    }
+
+    func live(covered: Bool, cameBack: Bool = false) -> Bool {
         if covered {
             wasCovered = seeded
             return !seeded
@@ -185,8 +218,14 @@ private final class AgentsFrozenState {
             wasCovered = false
             liveAt = .now + 0.45
         }
+        // Back on its tab: the list as it was, at once; any catching up
+        // once the switch has drawn (PM-393).
+        if cameBack, seeded, kept != nil { liveAt = max(liveAt, .now + 0.45) }
         return Date.now >= liveAt
     }
+    /// `swarmNest`, worked out once a render: nine parts of the list asked
+    /// for it, each walking every tab (PM-393).
+    var nest: [String: String] = [:]
     /// What every row asks of the whole snapshot, worked out once a render
     /// (PM-376): a row reading the snoozed panes or Needs You itself scanned
     /// and sorted every pane, per row and again in its swipe and menu, so a
@@ -395,22 +434,128 @@ struct AgentsHomeView: View {
         // read herdr's live state all through, so every change of it built
         // the whole list again under the open chat (PM-382). Handing back
         // what was built reads nothing live.
-        let hold = isActive && !frozen.live(covered: covered)
+        let flip = frozen.flipped(active: isActive, covered: covered)
+        // Read on every pass, kept list or not: SwiftUI then still runs
+        // this body when one of them changes while the list is held, and a
+        // pass asked for by anything else leaves the kept list good.
+        let drawn = drawnFrom
         let page: AnyView = {
-            if hold, let kept = frozen.kept { return kept }
-            let page = AnyView(fullPage(active: isActive && !hold))
+            // Off to the other tab: the list isn't on screen, so it is
+            // kept as it was, and caught up once back. Built again as it
+            // went (and once more as the tab bar settled), each switch
+            // stalled the tap for the whole list (PM-393).
+            if !isActive, let kept = frozen.kept {
+                if frozen.drawn != drawn { frozen.fresh = false }
+                frozen.untracked = true
+                return kept
+            }
+            let hold = isActive && !frozen.live(covered: covered, cameBack: flip)
+            if hold, let kept = frozen.kept {
+                // Something of the list's own changed while held (a fold
+                // tapped, the computer picked): the catch-up builds it.
+                if frozen.drawn != drawn { frozen.fresh = false }
+                frozen.untracked = true
+                return kept
+            }
+            let live = isActive && !hold
+            // On screen and asked again with nothing changed (SwiftUI's
+            // second pass after a switch, any UserDefaults write): the list
+            // stands, and its watch, still armed, redraws it.
+            if live, frozen.fresh, frozen.drawn == drawn, let kept = frozen.kept {
+                frozen.untracked = true
+                return kept
+            }
+            let page: AnyView
+            frozen.build += 1
+            if live { BodyStats.agentsListLive += 1 } else { BodyStats.agentsListIdle += 1 }
+            if live {
+                // What the list reads live, watched for the kept list's
+                // sake; the body's own watch still sees the same reads.
+                // Told at once, in the change's own transaction: a turn
+                // later the list would move without the animation the
+                // change was made with (a section folding).
+                page = withObservationTracking { AnyView(fullPage(active: true)) } onChange: { [frozen, n = frozen.build] in
+                    if Thread.isMainThread {
+                        MainActor.assumeIsolated { frozen.noteChange(n) }
+                    } else {
+                        Task { @MainActor in frozen.noteChange(n) }
+                    }
+                }
+            } else {
+                page = AnyView(fullPage(active: false))
+            }
+            frozen.fresh = live
+            frozen.untracked = false
+            frozen.drawn = drawn
             frozen.kept = page
             return page
         }()
+        let _ = frozen.redraw = { [tick = $seedTick] in tick.wrappedValue &+= 1 }
         page
-            // Back from the chat, the list catches up once the page has
-            // gone: catching up as it starts sliding back took the swipe's
-            // frames.
-            .task(id: covered) {
+            // Back from the chat or on its tab again, the list catches up
+            // once the page has gone: catching up as it starts sliding back
+            // took the swipe's frames. Nothing changed, nothing to do.
+            .task(id: [covered, isActive]) {
                 let wait = frozen.liveAt.timeIntervalSinceNow
-                guard !covered, wait > 0, (try? await Task.sleep(for: .seconds(wait))) != nil else { return }
+                guard isActive, !covered, wait > 0, (try? await Task.sleep(for: .seconds(wait))) != nil else { return }
+                if !frozen.fresh { seedTick &+= 1 }
+            }
+            // Seed the frozen snapshot once when pre-warmed off-screen so the very
+            // first Alma -> herdr switch already has real rows laid out at 0ms.
+            .task {
+                guard !isActive, !frozen.seeded, let a = fleet else { return }
+                let s = a.snapshot
+                let mine = a.needsYou.filter { pane in current(s).map { $0.id == pane.workspaceID } ?? true }
+                let l = later
+                frozen.snapshot = s
+                frozen.urgent = mine.filter { l[$0.tabID] == nil }
+                frozen.seeded = true
                 seedTick &+= 1
             }
+            // Outside the kept list: its tasks keep what they were built
+            // with, and this one has to stop as the page goes off screen.
+            .task(id: isActive && !covered) {
+                guard isActive && !covered else { return }
+                // Cancelled (the page went off to the side), the sleep ends at
+                // once: setting the clock then built the whole list again on
+                // every switch away (PM-376).
+                while (try? await Task.sleep(for: .seconds(30))) != nil {
+                    clock = .now
+                }
+            }
+    }
+
+    /// What the list is drawn from besides the models it reads (observation
+    /// watches those): its settings, its own state and what it is handed.
+    /// The kept list is good for as long as these are what it was built
+    /// with. A pass alone says nothing: a switch or a pushed page runs the
+    /// body two or three times with none of them changed, and counting each
+    /// as a change built the list again every time (PM-393). New state the
+    /// list draws from goes here too.
+    private var drawnFrom: [AnyHashable?] {
+        let settings: [AnyHashable?] = [
+            selected, chatSort, spaceSort, byWorkspace, workspaceStyle, computerFilter, game,
+            needsYouFolded, workingFolded, settledFolded, yesterdayFolded, weekFolded, earlierFolded,
+            pinnedFolded, laterFolded, snoozedFolded,
+            pinnedRaw, pinnedWorkspacesRaw, laterRaw, foldedParentsRaw, migrateClosed,
+        ]
+        let shown: [AnyHashable?] = [
+            needsYouAll, trayGone, scrollTarget, searchFocus, contentHits, contentSearching, query, clock,
+            pin?.tab, pin?.working, kidsOpen, starting, startError, archiveError, worktreeError, toast?.id,
+            sideSearchShown, sideSearchFocused, editMode.isEditing, headingGone, rail,
+            headerWidth, listCellX, listContentX, legionSquads,
+        ]
+        let sheets: [AnyHashable?] = [
+            renaming?.id, closing?.id, renamingSpace?.id, closingSpace?.id, foldersOf?.id, worktreeOf?.id,
+            merging?.id, snoozing?.id, handOff, handOffShown, creatingWorkspace, simulatorsShown, gamesShown,
+            simulator, desktop.map(ObjectIdentifier.init),
+        ]
+        let handed: [AnyHashable?] = [
+            ObjectIdentifier(app), workspaceID, embeddedInPhoneHost, showToolbar, inTabs, onBack != nil,
+            sidePick != nil, sideSettings != nil, sideAddMac != nil, chatHeaderInPage, reduceMotion,
+            sidebarSelection?.wrappedValue, MacScope.active("agents.workspace"),
+        ]
+        return settings + shown + sheets + handed
     }
 
     @ViewBuilder
@@ -436,6 +581,7 @@ struct AgentsHomeView: View {
             return u
         }()
         let _ = frozen.index(snapshot, at: clock, needsYou: active ? agents?.needsYou ?? [] : nil)
+        let _ = frozen.nest = workOutSwarmNest(snapshot)
         let hits = AgentSearch.terms(query).isEmpty ? nil : searchHits(snapshot, urgent: urgent)
         scrollingList(agents: agents, snapshot: snapshot, urgent: urgent, later: later, hits: hits)
         // A long press opens a row's menu, so dragging waits for Reorder.
@@ -449,7 +595,10 @@ struct AgentsHomeView: View {
         .animation(Motion.snappy, value: spaceSort)
         .animation(Motion.snappy, value: byWorkspace)
         .onChange(of: sidebarSelection?.wrappedValue, initial: true) { _, route in
-            pin = route.flatMap { pinned(route: $0, snapshot: snapshot, urgent: urgent) }
+            // Only when it differs: a tuple set to what it was, nil on
+            // every phone, still counts as a change and built the list twice.
+            let now = route.flatMap { pinned(route: $0, snapshot: snapshot, urgent: urgent) }
+            if now?.tab != pin?.tab || now?.working != pin?.working { pin = now }
         }
         // A pin whose tab the snapshot lacks is only left out of Pinned
         // (pinnedTabs), never dropped: Herdr Core shows no tab until its
@@ -480,27 +629,6 @@ struct AgentsHomeView: View {
             // answering, or not listed, keeps its chats put off.
             let kept = laterUntil.filter { $0.value > .now && (snap.tab($0.key) != nil || !agents.isLive($0.key)) }
             if kept != laterUntil { laterUntil = kept }
-        }
-        // Seed the frozen snapshot once when pre-warmed off-screen so the very
-        // first Alma -> herdr switch already has real rows laid out at 0ms.
-        .task {
-            guard !isActive, !frozen.seeded, let a = fleet else { return }
-            let s = a.snapshot
-            let mine = a.needsYou.filter { pane in current(s).map { $0.id == pane.workspaceID } ?? true }
-            let l = later
-            frozen.snapshot = s
-            frozen.urgent = mine.filter { l[$0.tabID] == nil }
-            frozen.seeded = true
-            seedTick &+= 1
-        }
-        .task(id: isActive && !covered) {
-            guard isActive && !covered else { return }
-            // Cancelled (the page went off to the side), the sleep ends at
-            // once: setting the clock then built the whole list again on
-            // every switch away (PM-376).
-            while (try? await Task.sleep(for: .seconds(30))) != nil {
-                clock = .now
-            }
         }
         .sensoryFeedback(trigger: active ? (agents?.needsYou ?? []).map(\.id) : []) { old, new in
             guard active else { return nil }
@@ -536,7 +664,7 @@ struct AgentsHomeView: View {
                     // Where the chats' list has its Settings and new chat.
                     ToolbarItem(placement: .bottomBar) {
                         HStack(spacing: 4) {
-                            if let sideSettings { SidebarSettingsButton(settings: sideSettings) }
+                            if let sideSettings { SidebarSettingsButton(settings: sideSettings.run) }
                             Menu { moreItems(snapshot, agents) } label: {
                                 Image(systemName: "ellipsis")
                                     .frame(width: 36, height: 36)
@@ -1312,7 +1440,10 @@ struct AgentsHomeView: View {
     /// Each swarm worker's or child terminal's tab to its coordinator's/parent's,
     /// for those listed under their lead's row: only when neither was put off
     /// until later and the lead's workspace is visible in the current filter.
-    private func swarmNest(_ snapshot: HerdrSnapshot) -> [String: String] {
+    /// Which chat each nested chat sits under, as worked out for this render.
+    private func swarmNest(_ snapshot: HerdrSnapshot) -> [String: String] { frozen.nest }
+
+    private func workOutSwarmNest(_ snapshot: HerdrSnapshot) -> [String: String] {
         guard let under = fleet?.swarmUnder(in: snapshot), !under.isEmpty else { return [:] }
         let later = later
         let spaces = Set(shown(snapshot).map(\.id))
@@ -2145,7 +2276,7 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func titleMenu(_ snapshot: HerdrSnapshot) -> some View {
         if asSide {
-            MacSwitcherItems { sideAddMac?() }
+            MacSwitcherItems { sideAddMac?.run() }
             if menuShown(snapshot) {
                 Divider()
                 spaceMenu(snapshot)

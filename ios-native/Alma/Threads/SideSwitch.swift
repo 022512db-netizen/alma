@@ -16,8 +16,19 @@ extension EnvironmentValues {
     @Entry var sidebarSidePick: ((SidebarSide) -> Void)? = nil
     /// …and opens Settings, and pairs one more computer, as the chats' foot
     /// and title do: herdr's list keeps them where the chats have them.
-    @Entry var sidebarSettings: (() -> Void)? = nil
-    @Entry var sidebarAddMac: (() -> Void)? = nil
+    @Entry var sidebarSettings: SidebarAction? = nil
+    @Entry var sidebarAddMac: SidebarAction? = nil
+}
+
+/// An action handed down the environment that counts as the same one each
+/// time it is set: a bare closure there is never equal to the last, so
+/// every pass of the environment (three a tab switch) ran herdr's whole
+/// list again (PM-393). What it does only sets state that outlives it.
+struct SidebarAction: Equatable {
+    let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+    func callAsFunction() { run() }
+    static func == (_: SidebarAction, _: SidebarAction) -> Bool { true }
 }
 
 /// A phone's search field over the list, shown by pulling the list down

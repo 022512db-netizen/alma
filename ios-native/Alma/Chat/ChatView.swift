@@ -13,6 +13,11 @@ enum BodyStats {
     static var personalHome = 0
     static var agentPane = 0
     static var agentsHome = 0
+    /// herdr's list built live, built off screen, and the times its kept
+    /// copy went stale (PM-393).
+    static var agentsListLive = 0
+    static var agentsListIdle = 0
+    static var agentsListChanged = 0
 }
 
 struct ChatView: View {

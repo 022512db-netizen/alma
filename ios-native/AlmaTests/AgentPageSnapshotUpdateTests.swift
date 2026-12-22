@@ -110,8 +110,14 @@ final class AgentPageSnapshotUpdateTests: XCTestCase {
     /// The agents list under an open agent chat: off screen, it has nothing
     /// to show for herdr's changes until the chat is closed.
     func testOtherAgentsChangingDoesNotRedoTheListUnderTheChat() throws {
+        // A phone that uses herdr, said here: on a simulator never used
+        // before there is no herdr tab, and the chat has nowhere to open.
+        let keys = ["home.personal", "threads.layout", PhoneUse.key]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer { for (k, v) in zip(keys, saved) { UserDefaults.standard.set(v, forKey: k) } }
         UserDefaults.standard.set(false, forKey: "home.personal")
-        defer { UserDefaults.standard.removeObject(forKey: "home.personal") }
+        UserDefaults.standard.set("recents", forKey: "threads.layout")
+        UserDefaults.standard.set(PhoneUse.both.rawValue, forKey: PhoneUse.key)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let app = AppModel()
         app.devSeedThreads((0..<50).map { i in

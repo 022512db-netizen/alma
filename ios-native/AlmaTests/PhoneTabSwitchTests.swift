@@ -1,0 +1,116 @@
+import SwiftUI
+import UIKit
+import XCTest
+@testable import Alma
+
+/// PM-393: on a phone, switching between the Alma and herdr tabs hands
+/// herdr's list back as it was instead of building all of it again each
+/// way, and the list still catches up with what changed while it was away.
+@MainActor
+final class PhoneTabSwitchTests: XCTestCase {
+    private func settle(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+
+    /// A phone on both sides, 100 chats and 120 herdr tabs.
+    private func withPhone(_ body: @MainActor (PhoneTabsNav, AgentsModel, UIWindow) throws -> Void) throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let keys = ["home.personal", "threads.layout", PhoneUse.key, "agents.sortChats", "agents.groupByWorkspace"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer { for (k, v) in zip(keys, saved) { UserDefaults.standard.set(v, forKey: k) } }
+        UserDefaults.standard.set(false, forKey: "home.personal")
+        UserDefaults.standard.set("recents", forKey: "threads.layout")
+        UserDefaults.standard.set(PhoneUse.both.rawValue, forKey: PhoneUse.key)
+        let app = AppModel()
+        app.devSeedThreads((0..<100).map { i in
+            let at = Date(timeIntervalSince1970: 1_800_000_000 - Double(i) * 60).ISO8601Format()
+            return ChatThread(.object(["id": .string("t\(i)"), "title": .string("Chat \(i)"),
+                                       "createdAt": .string(at), "updatedAt": .string(at)]))!
+        }, workspaces: [], labels: [])
+        let snap = DuoSideSwitchCostTests.bigSnapshot(tabs: 120)
+        let backend = FakeHerdrBackend(reachable: true, snapshot: snap)
+        app.useBackendForTesting(backend)
+        let agents = AgentsModel(backend: backend)
+        app.devUseAgents(agents, snapshot: snap)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ThreadsView().environment(app))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        // Let go of, not only hidden: a list left alive counts its builds too.
+        defer { window.isHidden = true; window.rootViewController = nil }
+        settle(1.5)
+        try body(XCTUnwrap(app.devPhoneTabs, "the phone's tabs"), agents, window)
+    }
+
+    func testSwitchingTabsKeepsHerdrsListAndItCatchesUp() throws {
+        try withPhone { tabs, agents, window in
+        @MainActor func show(_ side: SidebarSide) { tabs.side = side; settle(0.05); window.layoutIfNeeded(); settle(0.7) }
+        show(.herdr); show(.alma)
+
+        let idle = BodyStats.agentsListIdle, live = BodyStats.agentsListLive, changed = BodyStats.agentsListChanged
+        for _ in 0..<4 { show(.herdr); show(.alma) }
+        XCTAssertEqual(BodyStats.agentsListIdle - idle, 0, "leaving herdr's tab built its list again")
+        XCTAssertLessThanOrEqual(BodyStats.agentsListLive - live, BodyStats.agentsListChanged - changed + 1,
+                                 "coming back to herdr's tab built its list with nothing changed")
+
+        // On screen, a write to a setting that isn't the list's own.
+        show(.herdr)
+        let still = BodyStats.agentsListLive, moved = BodyStats.agentsListChanged
+        for i in 0..<4 { UserDefaults.standard.set(i, forKey: "test.phoneTabs.unrelated"); settle(0.2) }
+        UserDefaults.standard.removeObject(forKey: "test.phoneTabs.unrelated")
+        settle(0.2)
+        XCTAssertLessThanOrEqual(BodyStats.agentsListLive - still, BodyStats.agentsListChanged - moved + 1,
+                                 "an unrelated setting built the list on screen again")
+        // …and one that is, and herdr itself, still show at once.
+        UserDefaults.standard.set(true, forKey: "agents.groupByWorkspace")
+        settle(0.3)
+        XCTAssertGreaterThan(BodyStats.agentsListLive, still, "a setting changed on screen didn't show")
+        let grouped = BodyStats.agentsListLive
+        agents.devShow(DuoSideSwitchCostTests.bigSnapshot(tabs: 122))
+        settle(0.3)
+        XCTAssertGreaterThan(BodyStats.agentsListLive, grouped, "herdr's change didn't show on screen")
+        show(.alma)
+
+        // Changed while on Alma's tab: shown as it was, then caught up.
+        agents.devShow(DuoSideSwitchCostTests.bigSnapshot(tabs: 121))
+        settle(0.3)
+        let before = BodyStats.agentsListLive
+        show(.herdr)
+        settle(0.5)
+        XCTAssertGreaterThan(BodyStats.agentsListLive, before, "herdr's list didn't catch up after the switch")
+
+        // So is one of the list's own settings, which no model watches.
+        show(.alma)
+        UserDefaults.standard.set(AgentSort.allCases.first { $0 != .herdr }!.rawValue, forKey: "agents.sortChats")
+        settle(0.3)
+        let sorted = BodyStats.agentsListLive
+        show(.herdr)
+        settle(0.5)
+        XCTAssertGreaterThan(BodyStats.agentsListLive, sorted, "a setting changed on Alma's tab left herdr's list as it was")
+        }
+    }
+
+    /// Opening an agent's chat and going back changes nothing in the list
+    /// under it: it isn't built again, as it slides back or once it has.
+    func testOpeningAnAgentKeepsHerdrsList() throws {
+        try withPhone { tabs, agents, window in
+        @MainActor func go(_ path: [String]) { tabs.herdrPath = path; settle(0.05); window.layoutIfNeeded(); settle(0.8) }
+        tabs.side = .herdr
+        settle(1)
+        go([AgentRoute.pane("p0")]); go([])
+
+        let idle = BodyStats.agentsListIdle, live = BodyStats.agentsListLive, changed = BodyStats.agentsListChanged
+        for i in 0..<4 { go([AgentRoute.pane("p\(i * 3)")]); go([]) }
+        XCTAssertEqual(BodyStats.agentsListIdle - idle, 0)
+        XCTAssertLessThanOrEqual(BodyStats.agentsListLive - live, BodyStats.agentsListChanged - changed + 1,
+                                 "going back from an agent's chat built the list with nothing changed")
+
+        // Changed under the chat: caught up once back.
+        go([AgentRoute.pane("p0")])
+        agents.devShow(DuoSideSwitchCostTests.bigSnapshot(tabs: 121))
+        settle(0.3)
+        let before = BodyStats.agentsListLive
+        go([])
+        settle(0.3)
+        XCTAssertGreaterThan(BodyStats.agentsListLive, before, "herdr's list didn't catch up after the chat")
+        }
+    }
+}

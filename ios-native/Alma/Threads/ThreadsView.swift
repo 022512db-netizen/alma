@@ -53,11 +53,22 @@ struct ThreadsView: View {
     }
     /// The computer's desktop, a tap away rather than inside an agent pane.
     @State private var desktop: ScreenLiveModel?
-    /// The phone's tab on show (SideTabs): Alma's stack or herdr's.
-    @State private var phoneSide: SidebarSide = ThreadsView.keptShown == .herdr ? .herdr : .alma
+    /// The phone's tab on show (SideTabs) and herdr's own stack, held out
+    /// of this view's state: this body builds Alma's whole chat list, and
+    /// each tab switch or agent page pushed ran it again (PM-393). Read in
+    /// SideTabs and PhoneHerdrStack only.
+    @State private var phoneTabs = PhoneTabsNav(side: ThreadsView.keptShown == .herdr ? .herdr : .alma)
+    /// The phone's tab on show: Alma's stack or herdr's.
+    private var phoneSide: SidebarSide {
+        get { phoneTabs.side }
+        nonmutating set { phoneTabs.side = newValue }
+    }
     /// A phone's herdr tab: its own stack over herdr's list, as each tab of
     /// the system's tab bar has.
-    @State private var herdrPath: [String] = []
+    private var herdrPath: [String] {
+        get { phoneTabs.herdrPath }
+        nonmutating set { phoneTabs.herdrPath = newValue }
+    }
     /// The computer, opened from the tab bar's Remote Desktop.
     @State private var tabDesktop: ScreenLiveModel?
     /// True once the off-screen herdr list has mounted (either pre-warmed after
@@ -930,8 +941,8 @@ struct ThreadsView: View {
                 .environment(\.agentsListCovered, path.last != id)
                 .environment(\.chatHeaderInPage, headerInPage)
                 .environment(\.sidebarSidePick, sidebarLike && id == AgentRoute.home ? { pickSide($0) } : nil)
-                .environment(\.sidebarSettings, sidebarLike ? { showSettings = true } : nil)
-                .environment(\.sidebarAddMac, sidebarLike ? { addingMac = true } : nil)
+                .environment(\.sidebarSettings, sidebarLike ? SidebarAction { showSettings = true } : nil)
+                .environment(\.sidebarAddMac, sidebarLike ? SidebarAction { addingMac = true } : nil)
         } else {
             ChatView(model: app.threadModel(for: id))
                 .environment(\.chatHeaderInPage, headerInPage)
@@ -1033,7 +1044,7 @@ struct ThreadsView: View {
                 // A phone: Alma's stack and herdr's, each its own tab. The
                 // bar shows over the lists only: Alma's conversation and
                 // every page pushed over a list have their own foot.
-                SideTabs(side: $phoneSide, alma: !herdrOnly, herdr: herdrShown, screen: openTabDesktop) {
+                SideTabs(side: $phoneTabs.side, alma: !herdrOnly, herdr: herdrShown, screen: openTabDesktop) {
                     NavigationStack(path: $path) {
                         rootPage
                             .navigationDestination(for: String.self) { id in page(id) }
@@ -1064,6 +1075,7 @@ struct ThreadsView: View {
             app.devSideRequest = nil
             pickSide(s)
         }
+        .onAppear { app.devPhoneTabs = phoneTabs }
         #endif
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A notification or a menu opens its page while the list is showing.
@@ -1132,10 +1144,6 @@ struct ThreadsView: View {
                 page = now[home...].last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
             }
             if let page, page != lastAgentPage { lastAgentPage = page }
-        }
-        .onChange(of: herdrPath) { _, now in
-            let page = now.last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
-            if page != lastAgentPage { lastAgentPage = page }
         }
         #if DEBUG && targetEnvironment(simulator)
         // ALMA_DEV_AGENTS: start on the herdr list (screenshot runs), or on
@@ -1233,27 +1241,9 @@ struct ThreadsView: View {
     /// A phone's herdr tab: herdr's list, laid out as the chats' (the
     /// computer's name on top), with its pages pushed over it.
     private var herdrStack: some View {
-        NavigationStack(path: $herdrPath) {
-            AgentsHomeView(isActive: phoneSide == .herdr, inTabs: true,
-                           onBack: personalHomeShown && !herdrOnly ? { phoneSide = .alma; path = [] } : nil)
-                .environment(\.sidebarSettings, { showSettings = true })
-                .environment(\.sidebarAddMac, { addingMac = true })
-                .environment(\.chatHeaderInPage, headerInPage)
-                .environment(\.agentsListCovered, !herdrPath.isEmpty)
-                .navigationDestination(for: String.self) { id in herdrPage(id) }
-        }
-        .toolbar(herdrPath.isEmpty ? .visible : .hidden, for: .tabBar)
-    }
-
-    @ViewBuilder
-    private func herdrPage(_ id: String) -> some View {
-        if AgentRoute.isAgentPage(id) {
-            AgentRoute.page(for: id)
-                .environment(\.agentsListCovered, herdrPath.last != id)
-                .environment(\.chatHeaderInPage, headerInPage)
-        } else {
-            page(id)
-        }
+        PhoneHerdrStack(nav: phoneTabs, headerInPage: headerInPage, lastPageKey: MacScope.active("launch.lastAgentPage"),
+                        onBack: personalHomeShown && !herdrOnly ? { [phoneTabs, path = $path] in phoneTabs.side = .alma; path.wrappedValue = [] } : nil,
+                        settings: { showSettings = true }, addMac: { addingMac = true }) { id in page(id) }
     }
 
     @ViewBuilder
