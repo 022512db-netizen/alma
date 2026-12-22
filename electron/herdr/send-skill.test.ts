@@ -4,6 +4,7 @@ import path from 'path';
 import { describe, expect, it } from 'vitest';
 import {
     agentSkillDirs,
+    agentSkillsOff,
     agentSkillsOn,
     autoResumeUsageLimitOn,
     herdrEnabledOn,
@@ -68,6 +69,13 @@ describe('send skill', () => {
         expect(agentSkillsOn({ general: {} })).toBe(true);
         expect(agentSkillsOn({ general: { installAgentSkills: true } })).toBe(true);
         expect(agentSkillsOn({ general: { installAgentSkills: false } })).toBe(false);
+    });
+
+    it('turns skills off one by one (Discord: royce)', () => {
+        expect(agentSkillsOff({})).toEqual([]);
+        expect(agentSkillsOff(undefined)).toEqual([]);
+        expect(agentSkillsOff({ general: { agentSkillsOff: 'alma-swarm' } })).toEqual([]);
+        expect(agentSkillsOff({ general: { agentSkillsOff: ['alma-computer-use', 'nope', 3, 'alma-legion'] } })).toEqual(['alma-legion', 'alma-computer-use']);
     });
 
     it('Use Herdr is on unless Settings → General turned it off (Discord: OverStep)', () => {

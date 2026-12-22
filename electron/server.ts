@@ -178,7 +178,7 @@ import {
     syncAgentSkills,
     type HerdrAgentAlert,
 } from './herdr';
-import { agentSkillsOn, autoResumeUsageLimitOn, herdrEnabledOn, newWorkspacesOnTui as herdrNewWorkspacesOnTui, recapsOn as herdrRecapsOn } from './herdr/send-skill';
+import { agentSkillsOff, agentSkillsOn, autoResumeUsageLimitOn, herdrEnabledOn, newWorkspacesOnTui as herdrNewWorkspacesOnTui, recapsOn as herdrRecapsOn } from './herdr/send-skill';
 import { skipPermissionsOn } from './herdr/task';
 import { RECAP_SYSTEM as HERDR_RECAP_SYSTEM } from './herdr/recap';
 import { REPLIES_SYSTEM as HERDR_REPLIES_SYSTEM, repliesOn as herdrRepliesOn } from './herdr/replies';
@@ -9660,6 +9660,7 @@ export class APIServer {
                 ),
             // Settings → General: Alma's skills in the coding agents' folders (send-skill.ts).
             agentSkills: () => agentSkillsOn(parseStoredSettings(databaseService.getSettings())),
+            agentSkillsOff: () => agentSkillsOff(parseStoredSettings(databaseService.getSettings())),
             // Settings → General → "Start Claude Code and Codex without permission prompts", for the agents the server starts too.
             skipPermissions: () => skipPermissionsOn(parseStoredSettings(databaseService.getSettings())),
             // Settings → General → Use Herdr: off, Herdr Core is not started with Alma.
@@ -19357,10 +19358,11 @@ Write it in the same language as the user's message (or the agent's reply if the
 
         // Settings → General: Alma's skills for coding agents turned on or off — written or taken away now, not at the next start.
         const skillsOn = agentSkillsOn(mergedSettings);
-        if (agentSkillsOn(existingData) !== skillsOn) {
+        const skillsOff = agentSkillsOff(mergedSettings);
+        if (agentSkillsOn(existingData) !== skillsOn || agentSkillsOff(existingData).join() !== skillsOff.join()) {
             setTimeout(() => {
                 try {
-                    syncAgentSkills(skillsOn);
+                    syncAgentSkills(skillsOn, undefined, skillsOff);
                 } catch (err) {
                     console.warn('[herdr] agent skills:', err);
                 }

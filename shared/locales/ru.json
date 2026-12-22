@@ -1518,6 +1518,13 @@
             "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "Спрашивать каждый раз",
             "installAgentSkills": "Установить скиллы Alma для агентов программирования",
+            "agentSkill": {
+                "sendFile": "Отправка файлов и виджетов в чат",
+                "swarm": "Swarm",
+                "lead": "Координация",
+                "legion": "Legion",
+                "computerUse": "Управление компьютером"
+            },
             "herdrRecaps": "Показывать сводку чата агента при возвращении к нему",
             "autoSwitchSidebar": "Автопереключение боковой панели между Alma и Herdr",
             "syncSidebarHost": "Синхронизировать выбор компьютера между Alma и Herdr",

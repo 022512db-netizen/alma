@@ -134,7 +134,7 @@ func TestSettingsActivityOpenNoSave(t *testing.T) {
 func TestSettingsCmdFFromTextField(t *testing.T) {
 	sAdvOpen = map[string]bool{"general": true}
 	t.Cleanup(func() { sAdvOpen = map[string]bool{} })
-	sh := newSettingsHarness(t, "general", 2800)
+	sh := newSettingsHarness(t, "general", 3400)
 	sh.frames(20)
 	r, ok := sh.tt.Find("Resize") // the Title instructions box's grip
 	if !ok {

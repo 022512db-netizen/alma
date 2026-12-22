@@ -1514,6 +1514,13 @@
             "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "Ask every time",
             "installAgentSkills": "Install Alma's skills for coding agents",
+            "agentSkill": {
+                "sendFile": "Send files and widgets to the chat",
+                "swarm": "Swarm",
+                "lead": "Lead",
+                "legion": "Legion",
+                "computerUse": "Computer use"
+            },
             "herdrRecaps": "Recap an agent chat when you come back to it",
             "autoSwitchSidebar": "Auto-switch sidebar between Alma and Herdr",
             "syncSidebarHost": "Sync computer switch between Alma and Herdr",

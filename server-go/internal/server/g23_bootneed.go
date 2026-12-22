@@ -46,6 +46,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -536,6 +537,18 @@ func agentSkillsStored(ctx context.Context, db *sql.DB) bool {
 	return storedSettingOn(ctx, db, herdr.AgentSkillsOn)
 }
 
+// agentSkillsOffStored is the agentSkillsOff option: the skills turned off
+// one by one (herdr.AgentSkillsOff of the stored settings); none when the
+// row can't be read.
+func agentSkillsOffStored(ctx context.Context, db *sql.DB) []string {
+	var off []string
+	storedSettingOn(ctx, db, func(o *jsonx.Object) bool {
+		off = herdr.AgentSkillsOff(o)
+		return true
+	})
+	return off
+}
+
 // herdrEnabledStored is the herdrEnabled option, herdrEnabledOn of the
 // stored settings, on in the same cases.
 func herdrEnabledStored(ctx context.Context, db *sql.DB) bool {
@@ -580,7 +593,7 @@ func (s *Server) herdrSkillsNeed(ctx context.Context, db *sql.DB) string {
 	if !agentSkillsStored(ctx, db) {
 		return ""
 	}
-	if len(herdr.BootSkillsPending(home, s.nodeGetenv)) > 0 {
+	if len(herdr.BootSkillsPending(home, s.nodeGetenv, agentSkillsOffStored(ctx, db))) > 0 {
 		return "herdr skills to install"
 	}
 	return ""
@@ -597,7 +610,7 @@ func (s *Server) installHerdrSkills(ctx context.Context, db *sql.DB) {
 	if home == "" || !agentSkillsStored(ctx, db) {
 		return
 	}
-	for _, f := range herdrSyncSkills(true, home, s.nodeGetenv) { // G149: pi's extension too
+	for _, f := range herdrSyncSkills(true, agentSkillsOffStored(ctx, db), home, s.nodeGetenv) { // G149: pi's extension too
 		log.Printf("[GoLazy] herdr skill written: %s", f)
 	}
 }
@@ -608,7 +621,8 @@ func (s *Server) installHerdrSkills(ctx context.Context, db *sql.DB) {
 // kill switch set Node does it: it is woken and handed the write.
 func (s *Server) herdrSkillsWritten(previous, current *jsonx.Object) {
 	on := herdr.AgentSkillsOn(current)
-	if herdr.AgentSkillsOn(previous) == on {
+	off := herdr.AgentSkillsOff(current)
+	if herdr.AgentSkillsOn(previous) == on && slices.Equal(herdr.AgentSkillsOff(previous), off) {
 		return
 	}
 	if os.Getenv(herdrSkillsKill) == "1" {
@@ -632,7 +646,7 @@ func (s *Server) herdrSkillsWritten(previous, current *jsonx.Object) {
 	if home == "" {
 		return
 	}
-	for _, f := range herdrSyncSkills(on, home, s.nodeGetenv) {
+	for _, f := range herdrSyncSkills(on, off, home, s.nodeGetenv) {
 		if on {
 			log.Printf("[GoLazy] herdr skill written: %s", f)
 		} else {

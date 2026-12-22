@@ -206,8 +206,8 @@ func TestInstallBootSkills(t *testing.T) {
 	if err := os.WriteFile(agy, []byte("old\n"+Marker+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pending := BootSkillsPending(home, env)
-	written := InstallBootSkills(home, env)
+	pending := BootSkillsPending(home, env, nil)
+	written := InstallBootSkills(home, env, nil)
 	if len(written) != 17 || len(pending) != 17 {
 		t.Fatalf("written %d %v, pending %d %v; want 17", len(written), written, len(pending), pending)
 	}
@@ -241,10 +241,10 @@ func TestInstallBootSkills(t *testing.T) {
 	if b, _ := os.ReadFile(old); string(b) != SendSkill {
 		t.Fatal("the old managed copy was not replaced")
 	}
-	if again := InstallBootSkills(home, env); len(again) != 0 {
+	if again := InstallBootSkills(home, env, nil); len(again) != 0 {
 		t.Fatalf("a second boot wrote %v", again)
 	}
-	if p := BootSkillsPending(home, env); len(p) != 0 {
+	if p := BootSkillsPending(home, env, nil); len(p) != 0 {
 		t.Fatalf("pending after install: %v", p)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".codex")); err == nil {
@@ -325,7 +325,7 @@ func TestSyncAgentSkills(t *testing.T) {
 	}
 
 	// on: the skills where they are missing; the user's own stays.
-	on := SyncAgentSkills(true, dirs)
+	on := SyncAgentSkills(true, nil, dirs)
 	wantOn := []string{
 		claude,
 		filepath.Join(dirs[0], SwarmSkillName, "SKILL.md"),
@@ -347,7 +347,7 @@ func TestSyncAgentSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 	// off: Alma's copies go, empty skill folders with them.
-	off := SyncAgentSkills(false, dirs)
+	off := SyncAgentSkills(false, nil, dirs)
 	wantOff := []string{claude, filepath.Join(dirs[0], SwarmSkillName, "SKILL.md"), filepath.Join(dirs[0], LeadSkillName, "SKILL.md"), filepath.Join(dirs[1], LeadSkillName, "SKILL.md"), filepath.Join(dirs[0], LegionSkillName, "SKILL.md"), filepath.Join(dirs[1], LegionSkillName, "SKILL.md")}
 	if !reflect.DeepEqual(off, wantOff) {
 		t.Fatalf("off: %v, want %v", off, wantOff)
@@ -363,7 +363,7 @@ func TestSyncAgentSkills(t *testing.T) {
 	if fi, err := os.Stat(blocked); err != nil || !fi.IsDir() {
 		t.Fatal("the folder in the file's place was touched")
 	}
-	if got := SyncAgentSkills(false, dirs); len(got) != 0 {
+	if got := SyncAgentSkills(false, nil, dirs); len(got) != 0 {
 		t.Fatalf("off again: %v", got)
 	}
 }
@@ -434,20 +434,65 @@ func TestComputerUseSkill(t *testing.T) {
 	dirs := AgentSkillDirs(h, func(string) string { return "" })
 	file := filepath.Join(h, ".claude", "skills", ComputerUseSkillName, "SKILL.md")
 	cuSkill(t, false)
-	SyncAgentSkills(true, dirs)
+	SyncAgentSkills(true, nil, dirs)
 	if _, err := os.Stat(file); err == nil {
 		t.Fatal("written where Alma's helper does not run")
 	}
 	cuSkill(t, true)
-	SyncAgentSkills(true, dirs)
+	SyncAgentSkills(true, nil, dirs)
 	if b, _ := os.ReadFile(file); string(b) != ComputerUseSkill {
 		t.Fatal("not written on a Mac")
 	}
-	if p := BootSkillsPending(h, func(string) string { return "" }); len(p) != 0 {
+	if p := BootSkillsPending(h, func(string) string { return "" }, nil); len(p) != 0 {
 		t.Fatal("pending after install:", p)
 	}
-	SyncAgentSkills(false, dirs)
+	SyncAgentSkills(false, nil, dirs)
 	if _, err := os.Stat(file); err == nil {
 		t.Fatal("left after turning the skills off")
+	}
+}
+
+// A skill turned off on its own (general.agentSkillsOff) is not installed
+// and Alma's copy of it goes; the others stay (Discord: royce).
+func TestAgentSkillsOffOneByOne(t *testing.T) {
+	cuSkill(t, true)
+	set, err := jsonx.Parse([]byte(`{"general":{"agentSkillsOff":["alma-legion","nope",3,"alma-computer-use"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	so, _ := jsonx.AsObject(set)
+	off := AgentSkillsOff(so)
+	if strings.Join(off, ",") != "alma-legion,alma-computer-use" {
+		t.Fatalf("off %v", off)
+	}
+	if AgentSkillsOff(nil) != nil {
+		t.Fatal("nil settings")
+	}
+	h := t.TempDir()
+	if err := os.Mkdir(filepath.Join(h, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := func(string) string { return "" }
+	dirs := AgentSkillDirs(h, env)
+	SyncAgentSkills(true, nil, dirs)
+	has := func(name string) bool {
+		_, err := os.Stat(filepath.Join(dirs[0], name, "SKILL.md"))
+		return err == nil
+	}
+	if !has(LegionSkillName) || !has(ComputerUseSkillName) {
+		t.Fatal("all on: not all installed")
+	}
+	SyncAgentSkills(true, off, dirs)
+	if has(LegionSkillName) || has(ComputerUseSkillName) {
+		t.Fatal("turned-off skills stayed")
+	}
+	if !has(SendSkillName) || !has(SwarmSkillName) || !has(LeadSkillName) {
+		t.Fatal("the others went")
+	}
+	if p := BootSkillsPending(h, env, off); len(p) != 0 {
+		t.Fatalf("pending with them off: %v", p)
+	}
+	if p := BootSkillsPending(h, env, nil); len(p) != 2 {
+		t.Fatalf("pending with all on: %v", p)
 	}
 }

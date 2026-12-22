@@ -1513,6 +1513,13 @@
             "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "每次询问",
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
+            "agentSkill": {
+                "sendFile": "发文件和小组件到对话",
+                "swarm": "Swarm",
+                "lead": "统筹",
+                "legion": "军团",
+                "computerUse": "操作电脑（computer use）"
+            },
             "herdrRecaps": "回到智能体对话时生成回顾",
             "autoSwitchSidebar": "点击跨侧会话时自动切换 Alma / Herdr 侧边栏",
             "syncSidebarHost": "在 Alma 与 Herdr 之间同步切换电脑",

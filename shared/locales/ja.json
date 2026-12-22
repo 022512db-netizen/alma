@@ -1615,6 +1615,13 @@
             "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "毎回確認",
             "installAgentSkills": "コーディングエージェントに Alma のスキルを入れる",
+            "agentSkill": {
+                "sendFile": "ファイルとウィジェットをチャットに送る",
+                "swarm": "Swarm",
+                "lead": "リード",
+                "legion": "レギオン",
+                "computerUse": "コンピューター操作"
+            },
             "herdrRecaps": "エージェントのチャットに戻ったときに振り返りを表示",
             "autoSwitchSidebar": "Alma と Herdr のサイドバーを自動切替",
             "syncSidebarHost": "Alma と Herdr でコンピュータ切替を同期",

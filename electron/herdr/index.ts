@@ -486,6 +486,8 @@ export interface HerdrOptions {
     defaultAgent?: () => TaskAgent;
     /** Settings → General: Alma writes its skills into the coding agents' folders (send-skill.ts) unless this says no. */
     agentSkills?: () => boolean;
+    /** Settings → General: the skills turned off one by one (send-skill.ts agentSkillsOff). */
+    agentSkillsOff?: () => string[];
     /** Settings → General: agents the server starts skip permission prompts (task.ts withSkipPermissions). */
     skipPermissions?: () => boolean;
     /** Resolves and optionally schedules background step-group summaries for Herdr chats. */
@@ -5380,20 +5382,27 @@ export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): Tas
 /**
  * Writes Alma's skills (alma-send-file, alma-swarm) into the coding agents'
  * skills folders, or with `on` false takes away the copies Alma wrote; a
- * copy the user made their own stays either way.
+ * copy the user made their own stays either way. A skill in `off` (turned
+ * off on its own, send-skill.ts agentSkillsOff) is taken away too.
  */
-export function syncAgentSkills(on: boolean, dirs?: string[]): string[] {
+export function syncAgentSkills(on: boolean, dirs?: string[], off: readonly string[] = []): string[] {
     // pi/omp's extension that shows replies as they are written (pi-live.ts), with the skills' setting; not when a test names the folders.
     const pi = dirs ? [] : syncPiLiveExtensions(on);
-    const done = syncSkills(on, dirs ?? agentSkillDirs());
+    const done = syncSkills(on, dirs ?? agentSkillDirs(), off);
     return [...done, ...pi];
 }
 
-function syncSkills(on: boolean, dirs: string[]): string[] {
+function syncSkills(on: boolean, dirs: string[], off: readonly string[]): string[] {
     // alma-computer-use only where Alma's helper runs (macOS).
     const cu = process.platform === 'darwin';
-    if (on) return [...installSendSkill(dirs), ...installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL, dirs), ...installManagedSkill(LEAD_SKILL_NAME, LEAD_SKILL, dirs), ...installManagedSkill(LEGION_SKILL_NAME, LEGION_SKILL, dirs), ...(cu ? installManagedSkill(CU_SKILL_NAME, CU_SKILL, dirs) : [])];
-    return [...removeManagedSkill(SEND_SKILL_NAME, dirs), ...removeManagedSkill(SWARM_SKILL_NAME, dirs), ...removeManagedSkill(LEAD_SKILL_NAME, dirs), ...removeManagedSkill(LEGION_SKILL_NAME, dirs), ...removeManagedSkill(CU_SKILL_NAME, dirs)];
+    const skills: [string, () => string[]][] = [
+        [SEND_SKILL_NAME, () => installSendSkill(dirs)],
+        [SWARM_SKILL_NAME, () => installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL, dirs)],
+        [LEAD_SKILL_NAME, () => installManagedSkill(LEAD_SKILL_NAME, LEAD_SKILL, dirs)],
+        [LEGION_SKILL_NAME, () => installManagedSkill(LEGION_SKILL_NAME, LEGION_SKILL, dirs)],
+        [CU_SKILL_NAME, () => (cu ? installManagedSkill(CU_SKILL_NAME, CU_SKILL, dirs) : [])],
+    ];
+    return skills.flatMap(([name, install]) => (on && !off.includes(name) ? install() : on && name === CU_SKILL_NAME && !cu ? [] : removeManagedSkill(name, dirs)));
 }
 
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
@@ -5407,12 +5416,14 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     // send-skill.ts: agents in herdr panes learn `alma send file`, unless the user turned it off.
     setTimeout(() => {
         let on = true;
+        let off: string[] = [];
         try {
             on = options.agentSkills?.() ?? true;
+            off = options.agentSkillsOff?.() ?? [];
         } catch (err) {
             console.warn('[herdr] agent skills setting:', err instanceof Error ? err.message : err);
         }
-        if (on) syncAgentSkills(true);
+        if (on) syncAgentSkills(true, undefined, off);
     }, 0);
     const prs = new HerdrPRs();
     const landed = new HerdrLandedCache();

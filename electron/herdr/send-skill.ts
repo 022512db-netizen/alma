@@ -153,6 +153,16 @@ export function agentSkillsOn(settings: unknown): boolean {
     return general?.installAgentSkills !== false;
 }
 
+/** The skills Alma installs for coding agents, in Settings' order. */
+export const AGENT_SKILL_NAMES = ['alma-send-file', 'alma-swarm', 'alma-lead', 'alma-legion', 'alma-computer-use'] as const;
+
+/** Settings → General: the skills turned off one by one (general.agentSkillsOff, their names); not installed, and Alma's copies go (Discord: royce). */
+export function agentSkillsOff(settings: unknown): string[] {
+    const list = (settings as { general?: { agentSkillsOff?: unknown } } | null | undefined)?.general?.agentSkillsOff;
+    if (!Array.isArray(list)) return [];
+    return AGENT_SKILL_NAMES.filter(n => list.includes(n));
+}
+
 /** Takes away the copies Alma wrote (MARKER) from each folder; the user's own copies stay. Returns the files removed. */
 export function removeManagedSkill(name: string, dirs = agentSkillDirs()): string[] {
     const removed: string[] = [];

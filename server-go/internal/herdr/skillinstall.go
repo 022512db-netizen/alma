@@ -121,22 +121,64 @@ func bootSkills() [][2]string {
 	return s
 }
 
-// InstallBootSkills installs both skills into AgentSkillDirs(home, env).
-func InstallBootSkills(home string, env func(string) string) []string {
+// AgentSkillNames are the skills Alma installs for coding agents, in
+// Settings' order (send-skill.ts AGENT_SKILL_NAMES).
+var AgentSkillNames = []string{SendSkillName, SwarmSkillName, LeadSkillName, LegionSkillName, ComputerUseSkillName}
+
+// AgentSkillsOff is send-skill.ts agentSkillsOff: the skills turned off one
+// by one under Settings → General → "Install Alma's skills for coding
+// agents" (general.agentSkillsOff, their names). A skill there is not
+// installed, and Alma's copy of it goes (Discord: royce).
+func AgentSkillsOff(settings *jsonx.Object) []string {
+	if settings == nil {
+		return nil
+	}
+	gv, _ := settings.Get("general")
+	g, ok := jsonx.AsObject(gv)
+	if !ok {
+		return nil
+	}
+	v, _ := g.Get("agentSkillsOff")
+	list, _ := v.([]any)
+	var out []string
+	for _, n := range AgentSkillNames {
+		for _, x := range list {
+			if x == n {
+				out = append(out, n)
+				break
+			}
+		}
+	}
+	return out
+}
+
+func skillOff(name string, off []string) bool {
+	for _, n := range off {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// InstallBootSkills installs the skills not in off into AgentSkillDirs(home, env).
+func InstallBootSkills(home string, env func(string) string, off []string) []string {
 	dirs := AgentSkillDirs(home, env)
 	var out []string
 	for _, s := range bootSkills() {
-		out = append(out, InstallManagedSkill(s[0], s[1], dirs)...)
+		if !skillOff(s[0], off) {
+			out = append(out, InstallManagedSkill(s[0], s[1], dirs)...)
+		}
 	}
 	return out
 }
 
 // BootSkillsPending lists the files InstallBootSkills would write.
-func BootSkillsPending(home string, env func(string) string) []string {
+func BootSkillsPending(home string, env func(string) string, off []string) []string {
 	var out []string
 	for _, dir := range AgentSkillDirs(home, env) {
 		for _, s := range bootSkills() {
-			if SkillStaysOut(s[0], dir) {
+			if SkillStaysOut(s[0], dir) || skillOff(s[0], off) {
 				continue
 			}
 			if f, ok := skillWrite(dir, s[0], s[1]); ok {
@@ -204,12 +246,12 @@ func RemoveManagedSkill(name string, dirs []string) []string {
 }
 
 // SyncAgentSkills is index.ts syncAgentSkills: on installs the skills
-// (installSendSkill, then alma-swarm, then alma-lead), off removes Alma's
-// copies of them.
-func SyncAgentSkills(on bool, dirs []string) []string {
+// (installSendSkill, then alma-swarm, then alma-lead) but those in off,
+// whose copies go; off removes Alma's copies of them all.
+func SyncAgentSkills(on bool, off []string, dirs []string) []string {
 	var out []string
 	for _, sk := range bootSkills() {
-		if on {
+		if on && !skillOff(sk[0], off) {
 			out = append(out, InstallManagedSkill(sk[0], sk[1], dirs)...)
 		} else {
 			out = append(out, RemoveManagedSkill(sk[0], dirs)...)

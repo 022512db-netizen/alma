@@ -62,7 +62,7 @@ func TestG149HerdrSkills(t *testing.T) {
 	if b, _ := os.ReadFile(ompExt); string(b) != herdrtranscript.PiLiveExtension {
 		t.Fatal("not Alma's omp extension")
 	}
-	if got := herdrSyncSkills(true, home, s.nodeGetenv); len(got) != 0 {
+	if got := herdrSyncSkills(true, nil, home, s.nodeGetenv); len(got) != 0 {
 		t.Fatal("current, written again:", got)
 	}
 
@@ -99,13 +99,14 @@ func TestG149HerdrSkillsNodeSource(t *testing.T) {
 	}
 	s := string(src)
 	gate := strings.Index(s, "if (process.env.ALMA_GO_HERDR === '1') {\n        goHerdrOptions = options;\n        return;\n    }")
-	sync := strings.Index(s, "if (on) syncAgentSkills(true);")
+	sync := strings.Index(s, "if (on) syncAgentSkills(true, undefined, off);")
 	if gate < 0 || sync < 0 || gate > sync {
 		t.Fatal("index.ts: the gate and the boot sync moved", gate, sync)
 	}
 	for _, want := range []string{
 		"const pi = dirs ? [] : syncPiLiveExtensions(on);",
 		"on = options.agentSkills?.() ?? true;",
+		"off = options.agentSkillsOff?.() ?? [];",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("index.ts lost %q", want)
