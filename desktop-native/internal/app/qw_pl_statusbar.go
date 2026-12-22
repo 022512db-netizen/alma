@@ -116,7 +116,7 @@ func qwPlItemHere(thread, current, routed string, panes []string) bool {
 
 // qwPlStatusItem is StatusBarItem: px-1.5 py-0.5 text-muted-foreground/60
 // hover:text-muted-foreground transition-colors whitespace-nowrap
-// cursor-default, with a side="top" max-w-xs whitespace-pre-wrap text-xs
+// cursor-default (a pointer and a hover fill when it has a command), with a side="top" max-w-xs whitespace-pre-wrap text-xs
 // tooltip.
 func (a *App) qwPlStatusItem(c *ui.Context, p *theme.Palette, it qwPlStatusItem) {
 	span := ui.Box(c.Key(it.ID)).Padding(1.625, 4.875)
@@ -124,8 +124,17 @@ func (a *App) qwPlStatusItem(c *ui.Context, p *theme.Palette, it qwPlStatusItem)
 	if span.Hovered() {
 		fg = p.MutedForeground
 	}
-	if it.Command != "" && span.Clicked() {
-		a.qwPlExecuteCommand(it.PluginID, it.Command)
+	if it.Command != "" {
+		// An item with a command is a button: it reads as one (pointer, a
+		// hover fill), where plain text left plugin authors thinking a
+		// click could not be wired up (Discord: fan).
+		span.Cursor(ui.CursorPointer).Radius(radiusMd)
+		if span.Hovered() {
+			span.Background(p.Muted)
+		}
+		if span.Clicked() {
+			a.qwPlExecuteCommand(it.PluginID, it.Command)
+		}
 	}
 	span.Children(func() {
 		tx := ui.Text(c, it.Text).FontSize(11).LineHeight(1.5).NoWrap()
