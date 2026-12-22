@@ -228,3 +228,21 @@ func TestLeadLinksAlmaChat(t *testing.T) {
 		t.Errorf("opened %q, want new/notes.txt", s.files.selected)
 	}
 }
+
+// An agent names `proj/notes.md` from inside proj: the first folder is
+// the workspace's own name, so proj/proj/notes.md is not where it is;
+// it is read from proj's parent (Discord: Steven). A folder that was
+// renamed since stays in the list and finds nothing.
+func TestLeadLinksFindFromParentName(t *testing.T) {
+	root := t.TempDir()
+	proj := filepath.Join(root, "第六卷")
+	notes := leadLinksWrite(t, filepath.Join(proj, "第六部分草稿.md"))
+	dirs := []string{filepath.Join(root, "旧名字"), proj}
+	abs, tried := fileLinkFind("第六卷/第六部分草稿.md", dirs, "")
+	if abs != notes {
+		t.Fatalf("got %q tried %q, want %q", abs, tried, notes)
+	}
+	if abs, _ := fileLinkFind("别的/第六部分草稿.md", dirs, ""); abs != "" {
+		t.Errorf("a folder name no dir has found %q", abs)
+	}
+}

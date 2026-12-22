@@ -205,6 +205,26 @@ func fileLinkFind(p string, dirs []string, home string) (abs string, tried []str
 			return x, tried
 		}
 	}
+	// An agent may name a file from the folder above its own:
+	// `proj/notes.md` from inside proj. Each dir whose name p starts with
+	// reads p from that dir's parent, so proj/proj/notes.md, which is not
+	// there, is not the only place looked (Discord: Steven).
+	first, rest, ok := strings.Cut(filepath.ToSlash(p), "/")
+	if ok && first != "" && first != "." && first != ".." && rest != "" {
+		for _, d := range dirs {
+			dd := filepath.Clean(d)
+			if filepath.Base(dd) != first || filepath.Dir(dd) == dd {
+				continue
+			}
+			x := hdcResolvePath(rest, dd, home)
+			if x == "" {
+				continue
+			}
+			if hdcIsFile(x) {
+				return x, append(tried, x)
+			}
+		}
+	}
 	return "", tried
 }
 
