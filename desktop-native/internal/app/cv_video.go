@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	cvVidMaxW = 480
+	cvVidMaxW = 720
 	// cvVidKeep is how long a player scrolled out of the chat keeps its
 	// page (paused) before it lets go.
 	cvVidKeep = 60 * time.Second
@@ -120,7 +120,7 @@ video{display:block;width:100%;height:100%;object-fit:contain}
 const m = document.getElementById('m');
 m.addEventListener('loadedmetadata', () => { document.title = 'ap:vid:' + m.videoWidth + ':' + m.videoHeight; });
 m.addEventListener('error', () => { document.title = 'ap:err:Could not load video'; });
-` + cvVidPlayJS + `
+` + cvVidPlayJS + cvVidFullJS + `
 </script></body></html>`
 }
 
@@ -178,7 +178,12 @@ func (a *App) cvInlineVideo(c *ui.Context, p *theme.Palette, key, u string, maxW
 			v.err = "Could not load video"
 		} else {
 			v.web = a.apWebGet(ps, "vid|"+key)
-			v.web.onMsg = v.msg
+			web := v.web
+			v.web.onMsg = func(m string) {
+				if !a.cvVidFullMsg(web, m) {
+					v.msg(m)
+				}
+			}
 			v.web.loadURL(srv.pageURL(cvVidDoc(v.src)), time.Now())
 		}
 	}
@@ -198,6 +203,9 @@ func (a *App) cvInlineVideo(c *ui.Context, p *theme.Palette, key, u string, maxW
 			})
 			return
 		}
+		if a.apS().fullWeb == v.web { // full screen: cvVidFullscreen draws it
+			return
+		}
 		v.web.build(c, ui.Hex("#000000"))
 	})
 }
@@ -207,8 +215,8 @@ func (a *App) cvInlineVideo(c *ui.Context, p *theme.Palette, key, u string, maxW
 func (a *App) cvVidSweep() {
 	ps := a.apS()
 	for k, v := range ps.vids {
-		if v.drawn {
-			v.drawn = false
+		if v.drawn || (v.web != nil && v.web == ps.fullWeb) {
+			v.drawn, v.seen = false, time.Now()
 			continue
 		}
 		if v.web != nil && !v.paused {

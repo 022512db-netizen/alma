@@ -173,6 +173,7 @@ func (a *App) View(c *ui.Context) {
 		a.bpOverlays(c, p) // bp_iab.go, bp_pip.go
 		a.gwcOverlay(c, p) // window capture, under its own toasts (gwcap_view.go)
 		a.apFullscreen(c, p)
+		a.cvVidFullscreen(c) // cv_vidfull.go
 		if !a.gwcHideChrome() {
 			a.toastReminderCards(c, p)
 			if a.rc.parent != nil {

@@ -140,7 +140,11 @@ func (a *App) apPrevLoad(ps *apState, s *artState, pv *apPrev, dark bool, bg str
 		}
 		w := a.apWebGet(ps, "file|"+pv.key)
 		pv.web = w
-		w.onMsg = func(m string) { a.apPrevMsg(pv, m) }
+		w.onMsg = func(m string) {
+			if !a.cvVidFullMsg(w, m) {
+				a.apPrevMsg(pv, m)
+			}
+		}
 		var doc string
 		file := srv.fileURL(src)
 		switch pv.kind {
@@ -548,7 +552,7 @@ video{max-width:100%;max-height:100%}
 ` + cvVidPlayBtn + `
 <script>
 const m = document.getElementById('m');
-m.addEventListener('error', () => { document.title = 'ap:err:Could not load video'; });` + apMediaPost + cvVidPlayJS + `
+m.addEventListener('error', () => { document.title = 'ap:err:Could not load video'; });` + apMediaPost + cvVidPlayJS + cvVidFullJS + `
 </script></body></html>`
 }
 
@@ -647,8 +651,10 @@ func (a *App) apMediaView(c *ui.Context, p *theme.Palette, pv *apPrev, video boo
 		bg = ui.Hex("#000000")
 	}
 	ui.Column(c.Key("ap-media")).Grow(1).FillWidth().MinHeight(0).Background(bg).Children(func() {
-		ui.Box(c.Key("view")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-			w.build(c, bg)
+		ui.Box(c.Key("view")).Grow(1).FillWidth().MinHeight(0).Background(bg).Children(func() {
+			if a.apS().fullWeb != w { // full screen: cvVidFullscreen draws it
+				w.build(c, bg)
+			}
 		})
 		// flex items-center gap-2 p-3 bg-background/90 border-t border-border
 		ui.Row(c.Key("ctl")).Shrink(0).FillWidth().Padding(9.75).Gap(6.5).AlignItems(ui.Center).

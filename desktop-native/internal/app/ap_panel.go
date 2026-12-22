@@ -64,6 +64,9 @@ type apState struct {
 	pv      *apPrev // the Files tab's open preview (ap_preview.go)
 	pvDrawn bool    // a frame built it (apPrevSweep)
 	vids    map[string]*cvVid // the chat's inline videos (cv_video.go)
+
+	fullWeb  *apWeb // a video page full screen over the window (cv_vidfull.go)
+	fullKept bool   // the window was full screen before it
 }
 
 // apViewState is a renderer's zoom and pan.
