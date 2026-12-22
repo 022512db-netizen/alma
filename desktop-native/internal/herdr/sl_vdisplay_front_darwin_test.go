@@ -123,6 +123,7 @@ type fakeFront struct {
 	t        time.Time
 	online   func(at time.Duration) bool
 	bounds   func(at time.Duration) slCGRect
+	where    func(at time.Duration) (slCGRect, bool)
 	trusted  func(at time.Duration) bool
 	wins     []slVDWindow
 	asked    int
@@ -138,9 +139,14 @@ type fakeFront struct {
 func (f *fakeFront) env() slVDFrontEnv {
 	f.start = f.t
 	at := func() time.Duration { return f.t.Sub(f.start) }
+	var where func(uint32) (slCGRect, bool)
+	if f.where != nil {
+		where = func(uint32) (slCGRect, bool) { return f.where(at()) }
+	}
 	return slVDFrontEnv{
 		online:  func(uint32) bool { return f.online(at()) },
 		bounds:  func(uint32) slCGRect { return f.bounds(at()) },
+		where:   where,
 		trusted: func() bool { return f.trusted(at()) },
 		ask:     func() { f.asked++ },
 		from:    func() slCGRect { return f.from },
@@ -269,5 +275,93 @@ func TestSlVDBringFrontLeavesADisplayNoLongerShowing(t *testing.T) {
 	slVDBringFrontWith(d, f.env())
 	if f.moves != 0 {
 		t.Fatalf("moved %v onto a display no longer showing", f.moved)
+	}
+}
+
+// yetone, 2026-12-22 20:36: turned from landscape to portrait, the phone
+// saw white, a sliver of a window at its right edge. On a Mac with no
+// screen of its own the old phone display was the main one, the new one
+// was made beside it (the helper said 1170,0), and once the old one went
+// macOS moved the new one to 0,0: the window went where the helper had
+// said, off the display. The display's place now is read afresh.
+func TestSlVDBringFrontGoesByWhereTheDisplayIsNow(t *testing.T) {
+	slVDAsked = sync.Once{}
+	d := SlVirtualDisplayInfo{ID: 107, X: 1170, Y: 0, Width: 1200, Height: 1892, Scale: 2}
+	now := slCGRect{0, 0, 1200, 1892}
+	f := &fakeFront{
+		t:       time.Unix(0, 0),
+		online:  func(time.Duration) bool { return true },
+		bounds:  func(time.Duration) slCGRect { return slCGRect{1170, 0, 1200, 1892} }, // this process: stale
+		where:   func(time.Duration) (slCGRect, bool) { return now, true },
+		trusted: func(time.Duration) bool { return true },
+		wins:    []slVDWindow{{pid: 4, id: 40, bounds: slCGRect{1170, 30, 1200, 1779}}}, // where it went before
+	}
+	slVDBringFrontWith(d, f.env())
+	if got := f.moved[4][40]; got != slVDFill(now) {
+		t.Fatalf("moved %v, want window 40 filling %v (%s)", f.moved, now, f.lastLine)
+	}
+	if f.t.Sub(f.start) > time.Second {
+		t.Fatalf("took %v: no wait for this process to agree with the helper", f.t.Sub(f.start))
+	}
+
+	// The arrangement still changing when first read: the place it settles
+	// on is the one used.
+	slVDAsked = sync.Once{}
+	f = &fakeFront{
+		t:      time.Unix(0, 0),
+		online: func(time.Duration) bool { return true },
+		bounds: func(time.Duration) slCGRect { return slCGRect{1170, 0, 1200, 1892} },
+		where: func(at time.Duration) (slCGRect, bool) {
+			if at < 100*time.Millisecond {
+				return slCGRect{1170, 0, 1200, 1892}, true
+			}
+			return now, true
+		},
+		trusted: func(time.Duration) bool { return true },
+		wins:    []slVDWindow{{pid: 4, id: 40, bounds: slCGRect{0, 0, 800, 600}}},
+	}
+	slVDBringFrontWith(d, f.env())
+	if got := f.moved[4][40]; got != slVDFill(now) || f.moves != 1 {
+		t.Fatalf("%d moves, %v, want one filling %v (%s)", f.moves, f.moved, now, f.lastLine)
+	}
+
+	// A window filling the display where it is now stays.
+	slVDAsked = sync.Once{}
+	f = &fakeFront{
+		t:       time.Unix(0, 0),
+		online:  func(time.Duration) bool { return true },
+		bounds:  func(time.Duration) slCGRect { return slCGRect{1170, 0, 1200, 1892} },
+		where:   func(time.Duration) (slCGRect, bool) { return now, true },
+		trusted: func(time.Duration) bool { return true },
+		wins:    []slVDWindow{{pid: 4, id: 40, bounds: slVDFill(now)}},
+	}
+	slVDBringFrontWith(d, f.env())
+	if f.moves != 0 {
+		t.Fatalf("moved %v, the window filled the display already", f.moved)
+	}
+}
+
+// The display moved while Alma waited for Accessibility: the window goes
+// where it is once the grant comes.
+func TestSlVDBringFrontLooksAgainAfterAccessibility(t *testing.T) {
+	slVDAsked = sync.Once{}
+	d := SlVirtualDisplayInfo{ID: 9, X: 1170, Y: 0, Width: 1200, Height: 1892}
+	now := slCGRect{0, 0, 1200, 1892}
+	f := &fakeFront{
+		t:      time.Unix(0, 0),
+		online: func(time.Duration) bool { return true },
+		bounds: func(time.Duration) slCGRect { return now },
+		where: func(at time.Duration) (slCGRect, bool) {
+			if at < 5*time.Second {
+				return slCGRect{1170, 0, 1200, 1892}, true
+			}
+			return now, true
+		},
+		trusted: func(at time.Duration) bool { return at >= 10*time.Second },
+		wins:    []slVDWindow{{pid: 4, id: 40, bounds: slCGRect{0, 0, 800, 600}}},
+	}
+	slVDBringFrontWith(d, f.env())
+	if got := f.moved[4][40]; got != slVDFill(now) {
+		t.Fatalf("moved %v, want filling %v (%s)", f.moved, now, f.lastLine)
 	}
 }

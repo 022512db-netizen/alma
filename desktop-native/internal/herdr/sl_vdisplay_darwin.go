@@ -818,6 +818,19 @@ func slVDLook() (slVDSeen, bool) {
 	return seen, true
 }
 
+// slVDWhere is where display id is now, as WindowServer has it (slVDLook).
+func slVDWhere(id uint32) (slCGRect, bool) {
+	seen, ok := slVDLook()
+	if !ok {
+		return slCGRect{}, false
+	}
+	s, ok := seen.at(id)
+	if !ok {
+		return slCGRect{}, false
+	}
+	return slCGRect{s.X, s.Y, s.W, s.H}, true
+}
+
 func (d *slVDisplay) info() SlVirtualDisplayInfo {
 	b := slVD.bounds(d.id)
 	return SlVirtualDisplayInfo{ID: d.id, X: b.X, Y: b.Y, Width: b.W, Height: b.H, Scale: 2}
@@ -1078,10 +1091,10 @@ func slVDRealSize(w slVDWindow) bool {
 	return w.bounds.W >= 320 && w.bounds.H >= 240
 }
 
-// SlVDBringFront makes display d (as the helper that made it reports it)
-// hold a window filling it under its menu bar, as a Mac's own screen
-// shows the app in use (slVDFrontToMove): the one on it already, fitted
-// if it doesn't fill it, else one from display from (the phone's display
+// SlVDBringFront makes display d (where it is now, slVDWhere, else where
+// the helper that made it reports it) hold a window filling it under its
+// menu bar, as a Mac's own screen shows the app in use (slVDFrontToMove):
+// the one on it already, fitted if it doesn't fill it, else one from display from (the phone's display
 // at the shape before, 0 when none), else the Mac's frontmost. A new
 // display is empty, and the phone it was made for would see only the
 // wallpaper (Discord: emmm). keep, when set, says whether d is still the
@@ -1113,6 +1126,7 @@ func SlVDBringFront(d SlVirtualDisplayInfo, from uint32, keep func() bool) {
 	slVDBringFrontWith(d, slVDFrontEnv{
 		online:  SlVDOnline,
 		bounds:  func(id uint32) slCGRect { return slVD.bounds(id) },
+		where:   slVDWhere,
 		from:    fromAt,
 		keep:    keep,
 		trusted: func() bool { return slVD.axTrusted() },
@@ -1137,8 +1151,9 @@ var SlVDAskAccessibility func()
 type slVDFrontEnv struct {
 	online  func(id uint32) bool
 	bounds  func(id uint32) slCGRect
-	from    func() slCGRect // the display before (nil, or empty when gone)
-	keep    func() bool     // still the phone's display (nil: yes)
+	where   func(id uint32) (slCGRect, bool) // as a new process sees it (nil: not to be had)
+	from    func() slCGRect                  // the display before (nil, or empty when gone)
+	keep    func() bool                      // still the phone's display (nil: yes)
 	trusted func() bool
 	ask     func()
 	windows func() []slVDWindow
@@ -1168,17 +1183,53 @@ func slVDBringFrontWith(d SlVirtualDisplayInfo, e slVDFrontEnv) {
 		}
 		e.sleep(100 * time.Millisecond)
 	}
-	// The display is where the helper put it. This process may still see
-	// it where macOS first placed it, before the helper moved it beside the
-	// main display: wait for the two to agree, else go by the helper's.
+	// Where the display is now, as a new process sees it (slVDLook). The
+	// helper's answer is where the display was when it was made, and that
+	// goes stale: on a Mac with no screen of its own the phone's display
+	// at the shape before is the main one, the new one is put beside it,
+	// and once the old one goes macOS moves the new one to 0,0. Going by
+	// the helper's place then pushed the window off the display, and the
+	// phone, turned from landscape to portrait, saw it all white but for a
+	// sliver of the window at its right edge (yetone, 2026-12-22 20:36).
+	// Read twice until it holds: the arrangement may still be changing.
+	look := func() (slCGRect, bool) {
+		if e.where == nil {
+			return slCGRect{}, false
+		}
+		r, ok := e.where(d.ID)
+		if !ok || r.W <= 0 || r.H <= 0 {
+			return slCGRect{}, false
+		}
+		for i := 0; i < slVDLookTries; i++ {
+			e.sleep(slVDLookGap)
+			again, ok := e.where(d.ID)
+			if !ok || again.W <= 0 || again.H <= 0 || again == r {
+				break
+			}
+			r = again
+		}
+		return r, true
+	}
 	to := slCGRect{d.X, d.Y, d.Width, d.Height}
 	if to.W <= 0 || to.H <= 0 {
 		to = e.bounds(d.ID)
 	}
-	for e.bounds(d.ID) != to && !e.now().After(end) {
-		e.sleep(100 * time.Millisecond)
+	if r, ok := look(); ok {
+		if r != to {
+			e.logf("[screen-live] phone display %d: at %v now, not at %v where its helper put it", d.ID, r, to)
+		}
+		to = r
+	} else {
+		// No look to be had: this process may still see the display where
+		// macOS first placed it, before the helper moved it beside the main
+		// display: wait for the two to agree, else go by the helper's.
+		for e.bounds(d.ID) != to && !e.now().After(end) {
+			e.sleep(100 * time.Millisecond)
+		}
 	}
+	waited := false // for Accessibility: the display may have moved meanwhile
 	if !e.trusted() {
+		waited = true
 		e.logf("[screen-live] phone display %d: Alma has no Accessibility permission, asking for it; the front window moves onto the display once it is granted", d.ID)
 		slVDAsked.Do(e.ask)
 		for until := e.now().Add(slVDAXWait); !e.trusted(); e.sleep(time.Second) {
@@ -1194,6 +1245,11 @@ func slVDBringFrontWith(d SlVirtualDisplayInfo, e slVDFrontEnv) {
 		}
 		if !e.online(d.ID) || (e.keep != nil && !e.keep()) {
 			return // gone, or another display took over: its own call fills that one
+		}
+		if try > 0 || waited {
+			if r, ok := look(); ok {
+				to = r
+			}
 		}
 		var from slCGRect
 		if e.from != nil {
@@ -1213,6 +1269,13 @@ func slVDBringFrontWith(d SlVirtualDisplayInfo, e slVDFrontEnv) {
 
 // slVDSettle bounds SlVDBringFront's wait for a new display.
 const slVDSettle = 4 * time.Second
+
+// slVDLookTries and slVDLookGap: how often, and how far apart, the
+// display's place is read again until two reads agree.
+const (
+	slVDLookTries = 10
+	slVDLookGap   = 150 * time.Millisecond
+)
 
 // slVDFrontToMove picks, from windows front to back (the window list's
 // order), the one SlVDBringFront makes fill the display at to: the
