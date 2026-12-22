@@ -99,6 +99,7 @@ type mobileRelayState struct {
 	status *api.MobileRelayStatus
 
 	tokenInput, customRelayInput string
+	customKeyInput               string // a self-hosted relay's registration key
 	showManualToken              bool
 	showCustomRelay              bool
 	busy                         bool
@@ -251,9 +252,13 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 		if !customValid {
 			return
 		}
-		a.mobileRelayPost(st, "enable", map[string]any{"serverUrl": customURL}, func(ok bool) {
+		body := map[string]any{"serverUrl": customURL}
+		if key := strings.TrimSpace(st.customKeyInput); key != "" {
+			body["relayToken"] = key
+		}
+		a.mobileRelayPost(st, "enable", body, func(ok bool) {
 			if ok {
-				st.customRelayInput, st.showCustomRelay = "", false
+				st.customRelayInput, st.customKeyInput, st.showCustomRelay = "", "", false
 			}
 		})
 	}
@@ -555,6 +560,43 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 						ui.RichText(c.Key("icon"), ui.Span{Text: "￼", ObjectWidth: 12.625, ObjectHeight: 9.5, ObjectDescent: 1.5})
 					})
 				})
+			// The registration key the hint asks for. The account box, the
+			// other place a token goes, is not shown for a self-hosted relay
+			// with no token yet, so without this row there was nowhere to
+			// paste it (Discord: _hyvex_a).
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+				ph := T("settings.mobileRelay.registrationKeyPlaceholder", "Registration key (optional)")
+				if usingCustom && status.HasToken {
+					ph = "••••••••••••••••"
+				}
+				in := g5Input(c.Key("mr-custom-key"), p, &st.customKeyInput, ph).Grow(1).Font(theme.FontMono).FontSize(textXs).Password().Disabled(st.busy)
+				key := strings.TrimSpace(st.customKeyInput)
+				// With a new address, Use this relay takes the key along;
+				// on the relay already in use, Save sets it alone.
+				if customURL != "" || !usingCustom {
+					if in.Submitted() {
+						useCustom()
+					}
+					return
+				}
+				save := func() {
+					if key == "" || st.busy {
+						return
+					}
+					a.mobileRelayPost(st, "token", map[string]any{"relayToken": key}, func(ok bool) {
+						if ok {
+							st.customKeyInput = ""
+						}
+					})
+				}
+				if in.Submitted() {
+					save()
+				}
+				if g5Button(c.Key("mr-custom-key-save"), p, g5Btn{v: g5Outline, sm: true, disabled: st.busy || key == ""},
+					T("settings.mobileRelay.saveToken", "Save")).Clicked() {
+					save()
+				}
+			})
 		})
 	}
 	// pairingLink: the connect link with Copy and Regenerate.

@@ -2195,6 +2195,7 @@
             "tokenSaved": "Saved",
             "tokenHint": "The shared relay is free for all Alma users but needs your account token. Sign in, copy the token, and paste it here.",
             "tokenPlaceholder": "Paste your relay token",
+            "registrationKeyPlaceholder": "Registration key (optional)",
             "saveToken": "Save",
             "getToken": "Get a token from your Alma account",
             "tokenRequired": "The relay needs a valid account token. Sign in to reconnect.",

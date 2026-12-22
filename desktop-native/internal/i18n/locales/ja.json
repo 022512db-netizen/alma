@@ -2156,6 +2156,7 @@
             "tokenSaved": "保存済み",
             "tokenHint": "共有リレーは全 Alma ユーザーが無料で使えますが、アカウントトークンが必要です。サインインしてトークンをコピーし、ここに貼り付けてください。",
             "tokenPlaceholder": "リレートークンを貼り付け",
+            "registrationKeyPlaceholder": "登録キー（任意）",
             "saveToken": "保存",
             "getToken": "Alma アカウントからトークンを取得",
             "tokenRequired": "リレーに有効なアカウントトークンがありません。サインインし直すと再接続できます。",

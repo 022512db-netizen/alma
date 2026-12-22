@@ -2194,6 +2194,7 @@
             "tokenSaved": "已保存",
             "tokenHint": "共享中继对所有 Alma 用户免费，但需要你的账号令牌。登录后复制令牌，粘贴到这里。",
             "tokenPlaceholder": "粘贴你的中继令牌",
+            "registrationKeyPlaceholder": "注册密钥（可选）",
             "saveToken": "保存",
             "getToken": "从你的 Alma 账号获取令牌",
             "tokenRequired": "中继缺少有效的账号令牌，重新登录后即可连接。",
