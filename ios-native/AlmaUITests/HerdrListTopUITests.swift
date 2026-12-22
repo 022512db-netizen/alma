@@ -59,7 +59,7 @@ final class HerdrListTopUITests: XCTestCase {
         ]
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let side = app.buttons["side.herdr"].firstMatch
+        let side = app.tabBars.buttons["herdr"].firstMatch
         XCTAssertTrue(side.waitForExistence(timeout: 30), "no Alma | herdr switch")
         sleep(2)
         side.tap()

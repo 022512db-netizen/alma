@@ -112,7 +112,7 @@ final class HerdrWorkspaceCardsShotsUITests: XCTestCase {
             show.tap()
             sleep(1)
         }
-        let herdr = app.buttons.matching(NSPredicate(format: "label == %@", "Agents")).allElementsBoundByIndex.first { $0.isHittable }
+        let herdr = (app.sideTab("herdr").exists ? app.sideTab("herdr") : nil) ?? app.buttons.matching(NSPredicate(format: "label == %@", "Agents")).allElementsBoundByIndex.first { $0.isHittable }
         try XCTUnwrap(herdr, "no herdr button in the list's bar").tap()
         func cards(_ e: XCUIElement) -> XCUIElementQuery { e.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'agentsWorkspaceCard-'")) }
         XCTAssertTrue(cards(app).firstMatch.waitForExistence(timeout: 30), "no workspace cards")

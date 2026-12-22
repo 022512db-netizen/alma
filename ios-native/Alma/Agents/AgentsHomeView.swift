@@ -228,6 +228,12 @@ struct AgentsHomeView: View {
     /// Whether this embedded view owns the bottom toolbar (prevents duplicate
     /// bottom bar items during interactive drag between Alma and herdr).
     var showToolbar: Bool = true
+    /// A phone's herdr tab (SideTabs): laid out as the chats' list, its
+    /// tools up in the header, as the tab bar holds the foot.
+    var inTabs: Bool = false
+    /// The header's Back in herdr's tab: to Alma's home, the tab bar's
+    /// other side. Nil: no Back (herdr's tab is the phone's only one).
+    var onBack: (() -> Void)? = nil
     @AppEnvironment private var app
     @State private var frozen = AgentsFrozenState()
     @State private var seedTick = 0
@@ -358,7 +364,7 @@ struct AgentsHomeView: View {
     /// computer's name on top, the switch, the search field once the list
     /// is pulled down, Settings and More at the foot on the left, a new tab
     /// on the right.
-    private var asSide: Bool { embeddedInPhoneHost || (sidePick != nil && workspaceID == nil && sidebarSelection == nil) }
+    private var asSide: Bool { embeddedInPhoneHost || inTabs || (sidePick != nil && workspaceID == nil && sidebarSelection == nil) }
     @State private var sideSearchShown = false
     @State private var searchCollapse = BandCollapse(room: ThreadsView.searchRoom)
     @FocusState private var sideSearchFocused: Bool
@@ -526,7 +532,7 @@ struct AgentsHomeView: View {
                     ToolbarItem(placement: embeddedInPhoneHost && headerInPage ? .bottomBar : .confirmationAction) {
                         Button("Done") { withAnimation(Motion.snappy) { editMode = .inactive } }
                     }
-                } else if asSide {
+                } else if asSide, !inTabs {
                     // Where the chats' list has its Settings and new chat.
                     ToolbarItem(placement: .bottomBar) {
                         HStack(spacing: 4) {
@@ -552,12 +558,24 @@ struct AgentsHomeView: View {
                             .task { await fleet?.loadAgents() }
                     }
                 } else {
+                    if inTabs, let sideSettings {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { sideSettings() } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+                                .accessibilityLabel("Settings")
+                                .accessibilityIdentifier("threadsSettings")
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         // The indexes and the rarer action live here, out of the
                         // way of the conversations.
                         Menu("More", systemImage: "ellipsis") { moreItems(snapshot, agents) }
+                            .accessibilityIdentifier("herdrMore")
                     }
-                    ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot).task { await fleet?.loadAgents() } }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        newTabButton(snapshot)
+                            .accessibilityIdentifier("herdrNewTab")
+                            .task { await fleet?.loadAgents() }
+                    }
                 }
             }
         }
@@ -2060,16 +2078,27 @@ struct AgentsHomeView: View {
     /// title with its spaces, then More and New Tab, as round glass.
     private func pageHeader(_ snapshot: HerdrSnapshot, _ agents: AgentFleet?) -> some View {
         HStack(spacing: 8) {
-            PageHeaderBack()
+            if !inTabs {
+                PageHeaderBack()
+            } else if let onBack {
+                Button {
+                    Haptics.selection()
+                    onBack()
+                } label: {
+                    Image(systemName: "chevron.left").pageHeaderCircle()
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Back")
+            }
             // Back, the gaps and More and New Tab's capsule on the right.
             RouteTitleMenu(title: asSide ? deviceTitle : title(snapshot), menuShown: asSide || menuShown(snapshot), mark: asSide ? nil : "HerdrMark",
                            subtitle: linkNote(agents, snapshot),
-                           maxWidth: headerWidth > 0 ? max(100, headerWidth - 44 - 4 - 8 - 8 - (asSide ? 0 : 2 * 44 + 4)) : nil) {
+                           maxWidth: headerWidth > 0 ? max(100, headerWidth - (inTabs && onBack == nil ? 0 : 44 + 4) - 8 - 8 - (asSide && !inTabs ? 0 : (inTabs ? 3 : 2) * 44 + 4)) : nil) {
                 titleMenu(snapshot)
             }
-            .padding(.leading, 4)
+            .padding(.leading, inTabs && onBack == nil ? 0 : 4)
             Spacer(minLength: 8)
-            if asSide, !editMode.isEditing {
+            if asSide, !inTabs, !editMode.isEditing {
                 // More and New Tab are at the foot, as the chats' are.
                 EmptyView()
             } else if editMode.isEditing {
@@ -2085,6 +2114,16 @@ struct AgentsHomeView: View {
                 .buttonStyle(.pressable)
             } else {
                 PageHeaderGroup {
+                    if inTabs, let sideSettings {
+                        Button {
+                            Haptics.selection()
+                            sideSettings()
+                        } label: {
+                            Label { Text("Settings") } icon: { Image(systemName: "gearshape").desktopUpdateDot() }
+                        }
+                        .pageHeaderGlyph()
+                        .accessibilityIdentifier("threadsSettings")
+                    }
                     Menu("More", systemImage: "ellipsis") { moreItems(snapshot, agents) }
                         .pageHeaderGlyph()
                         .accessibilityLabel("More")

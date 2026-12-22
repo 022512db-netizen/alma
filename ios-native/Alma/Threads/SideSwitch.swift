@@ -267,38 +267,6 @@ struct SideSwitch: View {
     }
 }
 
-/// Settings and the list's layout at the foot of a phone's list, on the
-/// left, as the desktop sidebar's footer has them.
-struct SidebarFootTools: View {
-    @Binding var layout: ThreadsLayout
-    let settings: () -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            SidebarSettingsButton(settings: settings)
-            Menu {
-                Picker("Layout", selection: $layout) {
-                    ForEach(ThreadsLayout.allCases, id: \.self) { l in
-                        Label(l.label, systemImage: l.symbol).tag(l)
-                    }
-                }
-                if layout != .recents {
-                    Divider()
-                    ChatSortPicker(layout: layout)
-                }
-            } label: {
-                Image(systemName: layout.symbol)
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Layout")
-            .accessibilityValue(layout.label)
-            .accessibilityIdentifier("threadsLayoutMenu")
-        }
-        .font(.system(size: 17, weight: .medium))
-    }
-}
-
 extension ThreadsLayout {
     var symbol: String {
         switch self {

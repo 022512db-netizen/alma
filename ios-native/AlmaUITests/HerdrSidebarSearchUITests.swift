@@ -65,7 +65,7 @@ final class HerdrSidebarSearchUITests: XCTestCase {
                 show.tap()
                 sleep(1)
             }
-            let herdr = app.buttons.matching(NSPredicate(format: "label == %@", "Agents")).allElementsBoundByIndex.first { $0.isHittable }
+            let herdr = (app.sideTab("herdr").exists ? app.sideTab("herdr") : nil) ?? app.buttons.matching(NSPredicate(format: "label == %@", "Agents")).allElementsBoundByIndex.first { $0.isHittable }
             try XCTUnwrap(herdr, "\(name): no herdr button in the list's bar").tap()
         }
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 30), "\(name): no search field")

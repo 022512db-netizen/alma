@@ -53,10 +53,13 @@ struct ThreadsView: View {
     }
     /// The computer's desktop, a tap away rather than inside an agent pane.
     @State private var desktop: ScreenLiveModel?
-    /// Which side of the phone's unified sidebar host is visible (Alma chats vs
-    /// herdr agents). Kept in one view so switching never pushes/pops or tears
-    /// down either list.
+    /// The phone's tab on show (SideTabs): Alma's stack or herdr's.
     @State private var phoneSide: SidebarSide = ThreadsView.keptShown == .herdr ? .herdr : .alma
+    /// A phone's herdr tab: its own stack over herdr's list, as each tab of
+    /// the system's tab bar has.
+    @State private var herdrPath: [String] = []
+    /// The computer, opened from the tab bar's Remote Desktop.
+    @State private var tabDesktop: ScreenLiveModel?
     /// True once the off-screen herdr list has mounted (either pre-warmed after
     /// first idle frame or immediately on first switch/drag).
     @State private var herdrWarmed = ThreadsView.keptShown == .herdr
@@ -66,13 +69,6 @@ struct ThreadsView: View {
     /// frames, half a second with a few hundred chats (PM-376). Nil until
     /// the list first shows: then it starts as the side does.
     @State private var duoHerdrLive: Bool?
-    /// Live finger-drag progress (0 = Alma, 1 = herdr) while dragging `SideSwitch`.
-    /// Where a drag on the side switch has the pages, read only by
-    /// `SidePager`: written on every frame of the drag, it re-ran this whole
-    /// view (the list, its grouping, the agents page) each frame.
-    @State private var sideDrag = SideDrag()
-    /// A drag on the side switch is under way (flips at its start and end).
-    @State private var sideDragging = false
     /// The bar stands along the right edge (iPhone Duo's outer display).
     @State private var rail = false
     /// How far the rail's safe area reaches into the list from the right.
@@ -104,18 +100,41 @@ struct ThreadsView: View {
         // Already open (the reply's notification, tapped after waiting on
         // the chat with the phone locked): stay where it is, the way back
         // with it. Made the one page over home, Back skipped the list.
-        if let kept = Self.stack(path, landingOn: id) {
+        // On a phone, the tab on show first, then the other one.
+        if sidebarLike, phoneSide == .herdr || herdrOnly, let kept = Self.stack(herdrPath, landingOn: id) {
+            if herdrPath != kept { herdrPath = kept }
+            return
+        }
+        if let kept = Self.stack(path, landingOn: id), !(sidebarLike && herdrOnly) {
+            if sidebarLike { phoneSide = .alma }
             if path != kept { path = kept }
+            return
+        }
+        if sidebarLike, let kept = Self.stack(herdrPath, landingOn: id) {
+            phoneSide = .herdr
+            if herdrPath != kept { herdrPath = kept }
             return
         }
         // Opened from a page (a card in Alma's conversation): over that
         // page, so Back returns to it.
         if push {
-            if path.last != id { path.append(id) }
+            if sidebarLike, phoneSide == .herdr {
+                if herdrPath.last != id { herdrPath.append(id) }
+            } else if path.last != id {
+                path.append(id)
+            }
+            return
+        }
+        // Use herdr only: herdr's tab is the phone's one stack.
+        if sidebarLike, herdrOnly {
+            phoneSide = .herdr
+            let target = id == AgentRoute.home ? [] : [id]
+            if herdrPath != target { herdrPath = target }
             return
         }
         // The personal conversation is home itself, not a page over it.
         if personalHomeShown, id == PersonalThread.stored(for: app.pairing?.id) {
+            phoneSide = .alma
             if !path.isEmpty { path = [] }
             return
         }
@@ -128,10 +147,8 @@ struct ThreadsView: View {
         // the switch over the list opens it.
         if id == AgentRoute.home {
             if sidebarLike {
-                herdrWarmed = true
                 phoneSide = .herdr
-                let base = personalHomeShown ? [PersonalRoute.threads] : []
-                if path != base { path = base }
+                if !herdrPath.isEmpty { herdrPath = [] }
             } else {
                 path = Self.agentsPath(path, overList: personalHomeShown)
             }
@@ -140,6 +157,15 @@ struct ThreadsView: View {
         // An agent's notification opens it over the agents list.
         // The agents' indexes, opened from the agents page's menu, too.
         let overAgents = id.hasPrefix(AgentRoute.panePrefix) || id.hasPrefix(AgentRoute.creatingPrefix) || id == AgentRoute.spaces || id == AgentRoute.allAgents || id == AgentRoute.boards || id == AgentRoute.legion || id == AgentRoute.archived || id.hasPrefix(AgentRoute.archivedPrefix)
+        // A phone: over herdr's list, in its own tab.
+        if sidebarLike {
+            if overAgents {
+                phoneSide = .herdr
+                if herdrPath != [id] { herdrPath = [id] }
+                return
+            }
+            phoneSide = .alma
+        }
         let target = overAgents ? [AgentRoute.home, id] : overList(id)
         if path != target { path = target }
     }
@@ -167,16 +193,17 @@ struct ThreadsView: View {
         showSettings = false
         switch p.action {
         case .newChat:
+            if sidebarLike { phoneSide = .alma }
             path = [app.newDraftThread()]
             app.composerIntent = p
         case .personalChat, .voiceChat, .send:
+            if sidebarLike { phoneSide = .alma }
             openPersonal()
             app.composerIntent = p
         case .agents:
             if sidebarLike {
-                herdrWarmed = true
                 phoneSide = .herdr
-                path = personalHomeShown ? [PersonalRoute.threads] : []
+                herdrPath = []
             } else {
                 path = Self.agentsPath(path, overList: personalHomeShown)
             }
@@ -374,10 +401,46 @@ struct ThreadsView: View {
             }
             .padding(.leading, 4)
             Spacer(minLength: 8)
+            // Settings, the layout and a new chat, as herdr's tab has its
+            // More and New Tab: the foot is the tab bar's.
+            PageHeaderGroup {
+                settingsButton.pageHeaderGlyph()
+                layoutMenu.pageHeaderGlyph()
+                composeMenu.pageHeaderGlyph()
+            }
         }
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.top, 2)
         .padding(.bottom, 8)
+    }
+
+    private var settingsButton: some View {
+        Button {
+            Haptics.selection()
+            showSettings = true
+        } label: {
+            Label { Text("Settings") } icon: { Image(systemName: "gearshape").desktopUpdateDot() }
+        }
+        .accessibilityIdentifier("threadsSettings")
+    }
+
+    /// Recents, Projects or GTD, and the order of the two that sort.
+    private var layoutMenu: some View {
+        Menu {
+            Picker("Layout", selection: layoutSelection) {
+                ForEach(ThreadsLayout.allCases, id: \.self) { l in
+                    Label(l.label, systemImage: l.symbol).tag(l)
+                }
+            }
+            if layout != .recents {
+                Divider()
+                ChatSortPicker(layout: layout)
+            }
+        } label: {
+            Label("Layout", systemImage: layout.symbol)
+        }
+        .accessibilityValue(layout.label)
+        .accessibilityIdentifier("threadsLayoutMenu")
     }
 
     private func headerButton(_ label: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
@@ -416,39 +479,15 @@ struct ThreadsView: View {
     /// The computer whose chats these are.
     private var deviceTitle: String { app.switcherTitle ?? app.pairing?.title ?? "Alma" }
 
-    /// Alma | herdr | Remote Desktop, over the list.
-    private var sideSwitch: some View {
-        SideSwitch(
-            side: phoneSide,
-            herdr: herdrShown,
-            alma: !herdrOnly,
-            onDragProgress: { progress in
-                if let progress {
-                    if !herdrWarmed { herdrWarmed = true }
-                    if !sideDragging { sideDragging = true }
-                    sideDrag.progress = progress
-                } else {
-                    withAnimation(Motion.snappy) {
-                        sideDrag.progress = nil
-                        sideDragging = false
-                    }
-                }
-            }
-        ) { pickSide($0) }
-    }
-
-    /// Goes to a side of the switch: on a phone, slides smoothly between the
-    /// kept-alive Alma and herdr lists without pushing/popping or tearing down
-    /// either list; on standalone herdr routes, updates `path` as before.
+    /// Goes to a side: on a phone, its tab (SideTabs); on a Duo, an iPad,
+    /// the agents' list in the list's place, or the chats back.
     private func pickSide(_ side: SidebarSide) {
         switch side {
         case .screen:
-            guard app.status.isOnline else { return }
-            desktop = ScreenLiveModel(app: app)
+            openTabDesktop()
         case .herdr:
-            if sidebarLike, path.last != AgentRoute.home {
-                herdrWarmed = true
-                withAnimation(Motion.snappy) { phoneSide = .herdr }
+            if sidebarLike {
+                phoneSide = .herdr
                 return
             }
             var t = Transaction()
@@ -456,11 +495,10 @@ struct ThreadsView: View {
             withTransaction(t) { path = Self.agentsPath(path, overList: personalHomeShown) }
         case .alma:
             if herdrOnly { return }
-            if sidebarLike, path.last != AgentRoute.home {
-                withAnimation(Motion.snappy) { phoneSide = .alma }
+            if sidebarLike {
+                phoneSide = .alma
                 return
             }
-            phoneSide = .alma
             var t = Transaction()
             t.disablesAnimations = true
             withTransaction(t) {
@@ -471,6 +509,13 @@ struct ThreadsView: View {
                 }
             }
         }
+    }
+
+    /// The tab bar's Remote Desktop: the computer, over whichever tab.
+    private func openTabDesktop() {
+        guard app.status.isOnline else { return }
+        Haptics.selection()
+        tabDesktop = ScreenLiveModel(app: app)
     }
 
     /// Projects a new chat can be started in: root, durable workspaces.
@@ -921,11 +966,20 @@ struct ThreadsView: View {
     var body: some View {
         Group {
             if Self.folds {
-                DuoHome(list: duoList, detail: detailColumn,
-                        open: inAgents ? path.count > 1 : !path.isEmpty,
-                        deep: path.count > (inAgents ? 2 : 1),
-                        onPop: closePage, onState: { duo = $0 })
-                    .ignoresSafeArea()
+                // The tabs down the outer display's rail; opened out, the
+                // list's own Agents and Chats buttons, as an iPad's. The
+                // home is built in the tab on show only: one DuoHome, its
+                // side read off `path`.
+                // One DuoHome, under the side picked; the other tab holds an
+                // empty stack (an empty page would drop its tab).
+                SideTabs(side: duoSide, alma: !herdrOnly || !inAgents, herdr: herdrShown, screen: openTabDesktop) {
+                    ZStack { if !inAgents { duoHome } }
+                } herdrPage: {
+                    ZStack { if inAgents { duoHome } }
+                }
+                .computerCover(item: $tabDesktop) { desktop in
+                    ComputerSheet(live: desktop) { tabDesktop = nil }
+                }
             } else if split {
                 NavigationSplitView(columnVisibility: columnsShown) {
                     Group {
@@ -976,14 +1030,28 @@ struct ThreadsView: View {
                 // of a panel over it.
                 .navigationSplitViewStyle(.balanced)
             } else {
-                NavigationStack(path: $path) {
-                    rootPage
-                        .navigationDestination(for: String.self) { page($0) }
-                        // The chat list over her conversation comes in from
-                        // the left, where its button is (Discord: 顺子).
-                        .background(LeadingPush(firstIsLeading: { [personalHomeShown, path = $path] in
-                            personalHomeShown && path.wrappedValue.first == PersonalRoute.threads
-                        }).frame(width: 0, height: 0))
+                // A phone: Alma's stack and herdr's, each its own tab. The
+                // bar shows over the lists only: Alma's conversation and
+                // every page pushed over a list have their own foot.
+                SideTabs(side: $phoneSide, alma: !herdrOnly, herdr: herdrShown, screen: openTabDesktop) {
+                    NavigationStack(path: $path) {
+                        rootPage
+                            .navigationDestination(for: String.self) { id in page(id) }
+                            // The chat list over her conversation comes in from
+                            // the left, where its button is (Discord: 顺子).
+                            .background(LeadingPush(firstIsLeading: { [personalHomeShown, path = $path] in
+                                personalHomeShown && path.wrappedValue.first == PersonalRoute.threads
+                            }).frame(width: 0, height: 0))
+                    }
+                    // The tabs only over the list: her conversation and an
+                    // open chat have their composer at the foot. Set on the
+                    // stack, as a root page's own setting doesn't take.
+                    .toolbar(path == (personalHomeShown ? [PersonalRoute.threads] : []) ? .visible : .hidden, for: .tabBar)
+                } herdrPage: {
+                    herdrStack
+                }
+                .computerCover(item: $tabDesktop) { desktop in
+                    ComputerSheet(live: desktop) { tabDesktop = nil }
                 }
             }
         }
@@ -1001,7 +1069,7 @@ struct ThreadsView: View {
         // A notification or a menu opens its page while the list is showing.
         // On a Duo the list can be off screen (an opened-out Duo held
         // upright hides it), and its own watch for these isn't running.
-        .onChange(of: app.requestedThreadId) { _, _ in if (usesSplit && inAgents) || Self.folds { openRequestedThread() } }
+        .onChange(of: app.requestedThreadId) { _, _ in if (usesSplit && inAgents) || Self.folds || sidebarLike { openRequestedThread() } }
         // A shortcut's page; on a cold launch the intent ran before this.
         .task { openPendingIntent() }
         .onChange(of: app.pendingIntent) { _, _ in openPendingIntent() }
@@ -1023,9 +1091,9 @@ struct ThreadsView: View {
                 return
             }
             if sidebarLike {
-                herdrWarmed = true
                 phoneSide = .herdr
-                path = (personalHomeShown ? [PersonalRoute.threads] : []) + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
+                if personalHomeShown { path = [PersonalRoute.threads] }
+                herdrPath = lastAgentPage.isEmpty ? [] : [lastAgentPage]
             } else {
                 path = [AgentRoute.home] + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
             }
@@ -1037,9 +1105,7 @@ struct ThreadsView: View {
             if shown == .alma, sidebarLike, phoneSide == .herdr { phoneSide = .alma }
             guard herdrOnly else { return }
             if sidebarLike {
-                herdrWarmed = true
                 phoneSide = .herdr
-                if path.first == PersonalRoute.threads { path.removeFirst() }
             } else if path.isEmpty {
                 path = [AgentRoute.home]
             }
@@ -1064,16 +1130,23 @@ struct ThreadsView: View {
             var page: String?
             if let home = now.firstIndex(of: AgentRoute.home) {
                 page = now[home...].last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
-            } else if sidebarLike, phoneSide == .herdr {
-                page = now.last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
             }
             if let page, page != lastAgentPage { lastAgentPage = page }
+        }
+        .onChange(of: herdrPath) { _, now in
+            let page = now.last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
+            if page != lastAgentPage { lastAgentPage = page }
         }
         #if DEBUG && targetEnvironment(simulator)
         // ALMA_DEV_AGENTS: start on the herdr list (screenshot runs), or on
         // a pane over it when set to its `herdr:<pane>` id.
         .task {
             guard let v = ProcessInfo.processInfo.environment["ALMA_DEV_AGENTS"] else { return }
+            if sidebarLike {
+                phoneSide = .herdr
+                herdrPath = v.hasPrefix(AgentRoute.panePrefix) ? [v] : []
+                return
+            }
             path = [AgentRoute.home] + (v.hasPrefix(AgentRoute.panePrefix) ? [v] : [])
         }
         #endif
@@ -1118,6 +1191,58 @@ struct ThreadsView: View {
     /// Two columns (an iPad, a Duo): the list stays home and the personal
     /// conversation is its first row, so it is never out of reach.
     private var personalEntryShown: Bool { personalHome && usesSplit }
+
+    /// A Duo's home, in whichever tab is on show.
+    private var duoHome: some View {
+        DuoHome(list: duoList, detail: detailColumn,
+                open: inAgents ? path.count > 1 : !path.isEmpty,
+                deep: path.count > (inAgents ? 2 : 1),
+                onPop: closePage, onState: { duo = $0 })
+            .ignoresSafeArea()
+            // Opened out, the list keeps its own way to the agents.
+            .toolbar(split ? .hidden : .visible, for: .tabBar)
+    }
+
+    /// A Duo's tab: the side its list column shows.
+    private var duoSide: Binding<SidebarSide> {
+        Binding(get: { inAgents ? .herdr : .alma }, set: { side in
+            switch side {
+            case .herdr: if !inAgents { path = [AgentRoute.home] }
+            case .alma: if inAgents, !herdrOnly { path = [] }
+            case .screen: openTabDesktop()
+            }
+        })
+    }
+
+    /// The tab bar on a Duo's rail (held shut): it is the way between the
+    /// sides, and the list's bar leaves its Agents and Chats buttons out.
+    private var duoTabs: Bool { Self.folds && !split }
+
+    /// A phone's herdr tab: herdr's list, laid out as the chats' (the
+    /// computer's name on top), with its pages pushed over it.
+    private var herdrStack: some View {
+        NavigationStack(path: $herdrPath) {
+            AgentsHomeView(isActive: phoneSide == .herdr, inTabs: true,
+                           onBack: personalHomeShown && !herdrOnly ? { phoneSide = .alma; path = [] } : nil)
+                .environment(\.sidebarSettings, { showSettings = true })
+                .environment(\.sidebarAddMac, { addingMac = true })
+                .environment(\.chatHeaderInPage, headerInPage)
+                .environment(\.agentsListCovered, !herdrPath.isEmpty)
+                .navigationDestination(for: String.self) { id in herdrPage(id) }
+        }
+        .toolbar(herdrPath.isEmpty ? .visible : .hidden, for: .tabBar)
+    }
+
+    @ViewBuilder
+    private func herdrPage(_ id: String) -> some View {
+        if AgentRoute.isAgentPage(id) {
+            AgentRoute.page(for: id)
+                .environment(\.agentsListCovered, herdrPath.last != id)
+                .environment(\.chatHeaderInPage, headerInPage)
+        } else {
+            page(id)
+        }
+    }
 
     @ViewBuilder
     private var rootPage: some View {
@@ -1184,7 +1309,24 @@ struct ThreadsView: View {
     /// other built the whole agents page on the tap that opened it, and the
     /// whole chat list (its avatars, its badges) on the tap back: a frozen
     /// beat each way, then a cut.
-    private var duoList: some View {
+    @ViewBuilder private var duoList: some View {
+        if duoTabs {
+            // Under the rail's tabs each tab holds its own list alone: the
+            // other one kept alive beside it stood its bar's buttons in
+            // the rail too, herdr's More and New Tab over the chats.
+            if inAgents {
+                agentsColumn(active: true)
+            } else {
+                NavigationStack { threadList }
+                    .background { ThreadCacheWarmer() }
+                    .onGeometryChange(for: Bool.self) { $0.size.width < 330 } action: { shownListNarrow = $0 }
+            }
+        } else {
+            pagedDuoList
+        }
+    }
+
+    private var pagedDuoList: some View {
         DuoSidePager(side: inAgents ? .herdr : .alma, herdrShown: herdrWarmed || inAgents) {
             NavigationStack { threadList }
         } herdr: {
@@ -1338,9 +1480,11 @@ struct ThreadsView: View {
                 .background { if Self.folds { Theme.Surface.grouped.ignoresSafeArea() } }
                 .navigationDestination(for: String.self) { _ in EmptyView() }
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { path = [] } label: { Label("Chats", systemImage: "chevron.backward") }
-                            .labelStyle(.titleAndIcon)
+                    if !duoTabs {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { path = [] } label: { Label("Chats", systemImage: "chevron.backward") }
+                                .labelStyle(.titleAndIcon)
+                        }
                     }
                 }
         }
@@ -1409,41 +1553,11 @@ struct ThreadsView: View {
     }
 
     private var threadList: some View {
-        Group {
-            if sidebarLike {
-                SidePager(drag: sideDrag, side: phoneSide, herdrShown: herdrWarmed || phoneSide == .herdr || sideDragging) {
-                    almaListBody
-                } herdr: {
-                    // Its closures are made fresh each pass: unkeyed, every
-                    // run of this view built all of herdr's rows again (PM-376).
-                    let active = phoneSide == .herdr || sideDragging
-                    Stable(key: [AnyHashable(active), AnyHashable(phoneSide == .herdr), AnyHashable(headerInPage)]) {
-                        AgentsHomeView(embeddedInPhoneHost: true, isActive: active, showToolbar: phoneSide == .herdr)
-                            .environment(\.sidebarSidePick, { pickSide($0) })
-                            .environment(\.sidebarSettings, { showSettings = true })
-                            .environment(\.sidebarAddMac, { addingMac = true })
-                            .environment(\.chatHeaderInPage, headerInPage)
-                    }
-                    .equatable()
-                    // An agent's chat pushed over it holds the list (PM-382).
-                    .environment(\.agentsListCovered, personalHomeShown ? path.last != PersonalRoute.threads : !path.isEmpty)
-                }
-                // Pre-warm the off-screen herdr list once after the chats list
-                // settles so even the very first Alma -> herdr switch is instant.
-                .task(id: herdrShown) {
-                    guard herdrShown, !herdrWarmed else { return }
-                    try? await Task.sleep(for: .milliseconds(350))
-                    guard !Task.isCancelled else { return }
-                    herdrWarmed = true
-                }
-            } else {
-                almaListBody
-            }
-        }
+        almaListBody
         // In an iPad's sidebar the system's glass panel is the background.
         .background {
             if !split {
-                (sidebarLike && phoneSide == .herdr ? Theme.Surface.background : (personalHomeShown ? Theme.Personal.page : Theme.Surface.background)).ignoresSafeArea()
+                (personalHomeShown ? Theme.Personal.page : Theme.Surface.background).ignoresSafeArea()
             }
             // A Duo's list paints its own sidebar tone, as lody's does: no
             // system material behind it to go black in the book posture.
@@ -1552,14 +1666,17 @@ struct ThreadsView: View {
                 // a "desktopcomputer" over a "display" read as one icon twice.
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
-                    Button {
-                        Haptics.selection()
-                        desktop = ScreenLiveModel(app: app)
-                    } label: {
-                        Image(systemName: "display")
+                    // Down the rail the computer is the tab bar's Remote Desktop.
+                    if !duoTabs {
+                        Button {
+                            Haptics.selection()
+                            desktop = ScreenLiveModel(app: app)
+                        } label: {
+                            Image(systemName: "display")
+                        }
+                        .accessibilityLabel("Control Computer")
+                        .disabled(!app.status.isOnline)
                     }
-                    .accessibilityLabel("Control Computer")
-                    .disabled(!app.status.isOnline)
                 }
             } else if split, !narrowBar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -1592,7 +1709,14 @@ struct ThreadsView: View {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
             }
-            if herdrShown, !sidebarLike {
+            if sidebarLike, !headerInPage {
+                // A phone whose home is the list: its bar has what the
+                // header over Alma's home has (listHeader).
+                ToolbarItem(placement: .topBarLeading) { settingsButton.labelStyle(.iconOnly) }
+                ToolbarItem(placement: .topBarTrailing) { layoutMenu.labelStyle(.iconOnly) }
+                ToolbarItem(placement: .topBarTrailing) { composeMenu }
+            }
+            if herdrShown, !sidebarLike, !duoTabs {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { path = Self.agentsPath(path, overList: personalHomeShown) } label: {
                         // The herdr ram (herdr.dev logo), cut to a circle.
@@ -1615,7 +1739,6 @@ struct ThreadsView: View {
         // …and a hidden bar takes the edge swipe back with it: keep it.
         .background { if headerInPage { EdgeSwipeBack().frame(width: 0, height: 0) } }
         .modifier(BottomBarSearch(on: bottomBar && !sidebarLike, query: $query, compose: composeMenu))
-        .modifier(SidebarFoot(on: sidebarLike && phoneSide == .alma, layout: layoutSelection, compose: composeMenu) { showSettings = true })
         .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { t in
             ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
                 Button(choice.title) { setLater(t, choice.date) }
@@ -1666,16 +1789,17 @@ struct ThreadsView: View {
             VStack(spacing: 0) {
                 if headerInPage { listHeader }
                 if sidebarLike {
-                    HStack(spacing: 8) {
-                        sideSwitch
-                        if phoneSide == .alma && layout == .projects && projects.count > 1 && !app.threads.isEmpty {
+                    // Alma | herdr | Remote Desktop are the tab bar's (SideTabs).
+                    if layout == .projects && projects.count > 1 && !app.threads.isEmpty {
+                        HStack(spacing: 8) {
                             projectScopeMenu(segment: nil)
+                            Spacer(minLength: 0)
                         }
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .padding(.top, 2)
+                        .padding(.bottom, 6)
                     }
-                    .padding(.horizontal, Theme.Spacing.gutter)
-                    .padding(.top, 2)
-                    .padding(.bottom, 6)
-                    if phoneSide == .alma && layout == .projects && !app.settings.spaces.isEmpty && !searching && !app.threads.isEmpty {
+                    if layout == .projects && !app.settings.spaces.isEmpty && !searching && !app.threads.isEmpty {
                         spaceStrip
                             .transition(.opacity)
                     }
@@ -1736,7 +1860,7 @@ struct ThreadsView: View {
             // header: it fills the status bar strip too, or the edge
             // effect showed there, scrolled, as a lighter block above it
             // (Discord: Been, "上滑之后…明显的区块分隔").
-            .background(sidebarLike && phoneSide == .herdr ? Theme.Surface.background : bandFill, ignoresSafeAreaEdges: split ? [] : rail ? [.top, .trailing] : headerInPage ? [.top] : [])
+            .background(bandFill, ignoresSafeAreaEdges: split ? [] : rail ? [.top, .trailing] : headerInPage ? [.top] : [])
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
         .sheet(item: Binding(get: { app.pendingShare }, set: { if $0 == nil { app.pendingShare = nil } })) { p in
@@ -3680,31 +3804,6 @@ private struct HerdrBlockedDot: View {
     var body: some View {
         if app.anyAgentBlocked {
             Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
-        }
-    }
-}
-
-/// A phone's foot, as the desktop sidebar's: Settings and the layout on
-/// the left, a new chat on the right (SideSwitch.swift).
-private struct SidebarFoot<Compose: View>: ViewModifier {
-    let on: Bool
-    let layout: Binding<ThreadsLayout>
-    let compose: Compose
-    let settings: () -> Void
-
-    func body(content: Content) -> some View {
-        if on {
-            content.toolbar {
-                ToolbarItem(placement: .bottomBar) { SidebarFootTools(layout: layout, settings: settings) }
-                if #available(iOS 26.0, *) {
-                    ToolbarSpacer(.flexible, placement: .bottomBar)
-                } else {
-                    ToolbarItem(placement: .bottomBar) { Spacer() }
-                }
-                ToolbarItem(placement: .bottomBar) { compose }
-            }
-        } else {
-            content
         }
     }
 }

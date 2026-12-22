@@ -39,8 +39,9 @@ final class DuoHerdrSwitchUITests: XCTestCase {
         app.launch()
         // herdr's own title is an "Agents" menu too: the chat list's
         // button is the one in its top bar, found once while it is alone.
-        let agents = app.buttons["Agents"].firstMatch
-        let chats = app.buttons["Chats"].firstMatch
+        // The rail's tabs (SideTabs): herdr and Alma.
+        let agents = app.sideTab("herdr")
+        let chats = app.sideTab("Alma")
         let empty = app.staticTexts["No chats yet"].firstMatch
         XCTAssertTrue(agents.waitForExistence(timeout: 30), "no Agents button on the chat list")
         // The agents list is built off screen once the chats settle.
@@ -64,7 +65,6 @@ final class DuoHerdrSwitchUITests: XCTestCase {
             XCTAssertTrue(empty.waitForExistence(timeout: 5), "the chat list didn't come back (round \(round))")
             sleep(1)
             XCTAssertTrue(empty.isHittable, "the chat list isn't back on show (round \(round))")
-            XCTAssertFalse(chats.isHittable, "herdr's Chats button is still live over the chat list (round \(round))")
             shot("duo-switch-\(round)-chats")
         }
     }

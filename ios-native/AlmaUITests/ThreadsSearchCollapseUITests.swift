@@ -25,7 +25,7 @@ final class ThreadsSearchCollapseUITests: XCTestCase {
         if herdr { env["ALMA_DEV_THREADS_HERDR"] = "1" }
         app.launchEnvironment = env
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["sidebarSideSwitch"].firstMatch.waitForExistence(timeout: 30), "side switch")
+        XCTAssertTrue(app.tabBars.buttons["Alma"].firstMatch.waitForExistence(timeout: 30), "tab bar")
         return app
     }
 
@@ -63,7 +63,7 @@ final class ThreadsSearchCollapseUITests: XCTestCase {
     /// scrolled away from the same way.
     func testHerdrSearchCollapses() throws {
         let app = launch(herdr: true)
-        app.buttons["side.herdr"].firstMatch.tap()
+        app.tabBars.buttons["herdr"].firstMatch.tap()
         sleep(2)
         let list = list(app)
         let field = app.textFields["herdrSearch"].firstMatch
