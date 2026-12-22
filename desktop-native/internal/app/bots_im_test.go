@@ -631,3 +631,38 @@ func TestBotDMApprovalCard(t *testing.T) {
 		t.Fatalf("an answered approval keeps its card: %q", tt.Texts())
 	}
 }
+
+// TestBotDMVoiceCapsule: a bot's reply read aloud, and a voice note it sent
+// with no text at all, show their capsules in the DM's bubbles (Discord:
+// October).
+func TestBotDMVoiceCapsule(t *testing.T) {
+	dm := "th_bot_dm_voice"
+	a := New()
+	a.botsEnsureMaps()
+	a.bots.bots = []api.BotProfile{{ID: "designer", Slug: "designer", Name: "Designer", Color: "#c084fc",
+		DmThreadID: &dm, Enabled: true}}
+	t.Cleanup(a.Close)
+	base := time.Date(2026, 12, 22, 2, 25, 0, 0, time.UTC)
+	ts := a.state(dm)
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: dm, Title: "Designer"}}
+	ts.data.Messages = []api.Message{
+		botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "发个语音"}),
+		vcWithVoice(botIMMsgAt(t, "b1", "assistant", base.Add(4*time.Second),
+			map[string]any{"type": "text", "text": "好的，听这个"}), "/api/gallery/cache/attachment-b1.m4a", 4000),
+		vcWithVoice(botIMMsgAt(t, "b2", "assistant", base.Add(9*time.Second)), "/api/gallery/cache/attachment-b2.m4a", 7000),
+	}
+	tt := botIMTester(t, a, ts, false, false, 520)
+	botIMPump(tt)
+	botIMShot(t, tt, "bot-dm-voice.png")
+	if !tt.HasText("好的，听这个") {
+		t.Fatalf("the reply's text is missing: %q", tt.Texts())
+	}
+	if n := len(tt.FindAll("Play")); n != 2 {
+		t.Fatalf("%d voice capsules in the DM, want 2 (a voice-only note is a row too): %q", n, tt.Texts())
+	}
+	for _, d := range []string{"0:04", "0:07"} {
+		if !tt.HasText(d) {
+			t.Errorf("capsule %s missing: %q", d, tt.Texts())
+		}
+	}
+}

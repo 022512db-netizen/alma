@@ -135,6 +135,9 @@ type botIMRow struct {
 // botIMVisible reports whether a message has anything the stream shows: text
 // with words, or a file. A tool-only or reasoning-only message draws no row.
 func botIMVisible(m *api.Message) bool {
+	if _, ok := m.Voice(); ok {
+		return true // a voice note, or a reply read aloud
+	}
 	for i := range m.Message.Parts {
 		pt := &m.Message.Parts[i]
 		switch {
@@ -409,6 +412,12 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 	}
 	bubble.Children(func() {
 		a.botIMQuote(c, p, ts, r) // bots_im_actions.go: what a reply answers
+		// A voice note, or a bot's reply the server read aloud: its capsule
+		// at the top of the bubble, as Alma's chat puts it above the text
+		// (Discord: October — bot voice replies vanished with the bubbles).
+		if v, ok := r.msg.Voice(); ok {
+			ui.Row(c.Key("vc")).Children(func() { a.vcCapsule(c, p, r.msg, v, r.s.self) })
+		}
 		for i := range r.msg.Message.Parts {
 			pt := &r.msg.Message.Parts[i]
 			switch {
