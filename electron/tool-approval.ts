@@ -330,6 +330,10 @@ function shouldSkipApprovalForChannelSource(input: ToolApprovalRequestInput): bo
         source === 'discord' ||
         source === 'feishu' ||
         source === 'lark' ||
+        source === 'dingtalk' ||
+        // WeChat: nobody is at a desktop dialog either; a pending approval
+        // left the chat waiting for hours (Discord: fan).
+        source === 'weixin' ||
         source === 'cron' ||
         source === 'heartbeat' ||
         // Personal-agent runs: nobody is at a dialog; their own rules gate them
@@ -367,7 +371,7 @@ function shouldSkipApprovalForThread(threadId?: string): boolean {
             return false;
         }
 
-        return anyMapping.platform === 'telegram' || anyMapping.platform === 'discord' || anyMapping.platform === 'feishu' || anyMapping.platform === 'lark';
+        return ['telegram', 'discord', 'feishu', 'lark', 'dingtalk', 'weixin'].includes(anyMapping.platform);
     } catch (error) {
         console.warn('[ToolApproval] Failed to inspect thread-channel mapping:', error);
         return false;

@@ -121,6 +121,7 @@ describe('approvalWithoutAsking', () => {
     it('approves under global auto-approve and for subagent or channel runs', () => {
         expect(approvalWithoutAsking({ ...input, metadata: { ...input.metadata, isSubagent: true } })).toMatchObject({ approved: true });
         expect(approvalWithoutAsking({ ...input, metadata: { ...input.metadata, source: 'discord' } })).toMatchObject({ approved: true });
+        expect(approvalWithoutAsking({ ...input, metadata: { ...input.metadata, source: 'weixin' } })).toMatchObject({ approved: true });
         mocks.settings.mockReturnValue({ settingsData: JSON.stringify({ security: { autoApproveToolRequests: true } }) });
         expect(approvalWithoutAsking(input)).toMatchObject({ approved: true, action: 'allow_once' });
     });

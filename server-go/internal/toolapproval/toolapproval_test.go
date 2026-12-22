@@ -448,7 +448,7 @@ func TestSkips(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO channel_mappings (thread_id, platform, external_chat_id, external_user_id, is_active) VALUES ('tg','telegram','c','u',1), ('old','discord','c','u',0), ('act','slack','c','u',1), ('act','discord','c','u',0)`)
+	exec(`INSERT INTO channel_mappings (thread_id, platform, external_chat_id, external_user_id, is_active) VALUES ('tg','telegram','c','u',1), ('old','discord','c','u',0), ('act','slack','c','u',1), ('act','discord','c','u',0), ('wx','weixin','c','u',1)`)
 	exec(`INSERT INTO chat_threads VALUES ('cron','x',NULL,NULL,'{"isCron":1}'), ('titled','⏰ Cron: daily',NULL,NULL,NULL), ('bad','⏰ Cron: daily','{',NULL,NULL), ('plain','hi',NULL,NULL,'{}')`)
 	skipped := func(s string) bool {
 		ch := ask(t, d, context.Background(), s)
@@ -463,6 +463,8 @@ func TestSkips(t *testing.T) {
 	}
 	for s, want := range map[string]bool{
 		`{"source":"bash","threadId":"tg"}`:                             true,
+		`{"source":"bash","threadId":"wx"}`:                             true, // Discord: fan
+		`{"source":"bash","metadata":{"source":"weixin"}}`:              true,
 		`{"source":"bash","threadId":"old"}`:                            true,
 		`{"source":"bash","threadId":"act"}`:                            false, // the active mapping decides
 		`{"source":"bash","threadId":"cron"}`:                           true,
