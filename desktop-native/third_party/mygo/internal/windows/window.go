@@ -4,6 +4,7 @@ package windows
 
 import (
 	"errors"
+	"log"
 	"math"
 	"time"
 	"unsafe"
@@ -480,6 +481,7 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		if loword(wp) == waInactive {
 			w.h.Blurred()
 		} else {
+			w.unstickHidden()
 			if len(w.webViews) > 0 && !w.hidden && w.state != sizeMinimized {
 				w.reconcileEmbedded()
 			}
@@ -597,6 +599,7 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 // sized lays the window out after it changed size or state (a WM_SIZE kind),
 // and tells the app.
 func (w *window) sized(kind uintptr) {
+	w.unstickHidden()
 	w.resizeWebView()
 	if w.surface != nil {
 		// What the window grew by shows the content's background, not
@@ -642,6 +645,21 @@ func (w *window) sized(kind uintptr) {
 		w.reconcileEmbedded()
 	}
 	w.h.Resized()
+}
+
+// unstickHidden clears hidden on a window Windows shows: hidden follows
+// WM_SHOWWINDOW and SetWindowPos's hide and show, and once it stayed set on
+// a window on screen its web views stayed hidden too, a white panel whose
+// page read visibilityState "hidden" while Alma was in front, and neither
+// reopening it nor maximizing brought it back until a restart (Discord:
+// Ray). Activation and a size change come when the window is on screen,
+// never in the middle of a hide, so only that direction is taken here.
+func (w *window) unstickHidden() {
+	if !w.hidden || len(w.webViews) == 0 || !w.IsVisible() {
+		return
+	}
+	w.hidden = false
+	log.Printf("[mygo] window shown with its web views still hidden; showing them")
 }
 
 // maximizeInWorkArea keeps a maximized window in the work area of its
