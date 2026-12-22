@@ -906,6 +906,9 @@ func (h *serverBotHost) StartBotTurn(ctx context.Context, opts bots.StartBotTurn
 	if model == "" {
 		return fmt.Errorf("no model configured")
 	}
+	if db := h.s.DB(); db != nil {
+		model = qualifyBotModel(ctx, db, model)
+	}
 	// Remember active bot for this thread before launching the turn so
 	// idleGenerating, InsertTurnAssistant, and Bash env all resolve it immediately.
 	h.s.turnBots.set(opts.ThreadID, opts.BotID, opts.RoomThreadID)
@@ -1370,4 +1373,31 @@ func (s *Server) searchBotMemories(ctx context.Context, bot *bots.BotProfile, q 
 		out = append(out, bots.MemoryHit{Source: "memory", ID: h.ID, Content: h.Content, Score: h.Score})
 	}
 	return out
+}
+
+// qualifyBotModel is model as "providerId:modelId". The desktop bot editor
+// saved a model's bare id, so an Ollama tag "deepseek-v4.1-flash:1214"
+// went out as provider "deepseek-v4.1-flash", model "1214", and every room
+// turn of that bot failed "Provider not found or disabled" (Discord: Pin).
+// A model whose prefix is no provider is looked up by its whole id among
+// the enabled providers' models (one with a real key first); unknown, it
+// stays as it was.
+func qualifyBotModel(ctx context.Context, db *sql.DB, model string) string {
+	pid, _, ok := strings.Cut(model, ":")
+	if ok && pid != "" {
+		var one int
+		if err := db.QueryRowContext(ctx, `SELECT 1 FROM providers WHERE id = ?`, pid).Scan(&one); err != sql.ErrNoRows {
+			return model
+		}
+	}
+	var id string
+	err := db.QueryRowContext(ctx, `SELECT id FROM providers
+		WHERE enabled = 1 AND (models LIKE ? OR available_models LIKE ?)
+		ORDER BY (api_key != '' AND api_key != 'dummy') DESC LIMIT 1`,
+		`%"`+model+`"%`, `%"`+model+`"%`).Scan(&id)
+	if err != nil || id == "" {
+		return model
+	}
+	log.Printf("[Bots] model %q has no provider; running it as %s:%s", model, id, model)
+	return id + ":" + model
 }

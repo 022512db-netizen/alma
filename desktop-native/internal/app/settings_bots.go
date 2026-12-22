@@ -160,8 +160,12 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 		if lbl == "" {
 			lbl = m.ID
 		}
-		modelOpts = append(modelOpts, selOpt{value: m.ID, label: lbl})
+		// "providerId:modelId", as every model setting: a bare id read its
+		// first ":" as the provider's end, so an Ollama tag
+		// "deepseek-v4.1-flash:1214" named no provider (Discord: Pin).
+		modelOpts = append(modelOpts, selOpt{value: m.ProviderID + ":" + m.ID, label: lbl})
 	}
+	st.editModel = botsQualifyModel(a.models, st.editModel)
 
 	page.Children(func() {
 		// Status / feedback banner
@@ -1115,4 +1119,30 @@ func botTaskStatusLabel(status string) string {
 	default:
 		return status
 	}
+}
+
+// botsQualifyModel is a bot model saved by its bare id (before the editor
+// saved "providerId:modelId") as the one model it names, so the picker
+// shows it and the next save stores it whole; else model as it is.
+func botsQualifyModel(models []api.Model, model string) string {
+	if model == "" {
+		return model
+	}
+	var hit string
+	for _, m := range models {
+		full := m.ProviderID + ":" + m.ID
+		if full == model {
+			return model
+		}
+		if m.ID == model {
+			if hit != "" {
+				return model // more than one provider has it
+			}
+			hit = full
+		}
+	}
+	if hit != "" {
+		return hit
+	}
+	return model
 }
