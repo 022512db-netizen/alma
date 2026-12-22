@@ -10,6 +10,22 @@
 package me.yetone.alma.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.design.MenuItem
+import me.yetone.alma.design.contextMenuAnchor
+import me.yetone.alma.design.rememberContextMenuAnchor
+import me.yetone.alma.design.semibold
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -188,12 +204,25 @@ object BotIMChat {
  *  of a bot's DM (no avatar, no name, the tail corner on the other side). */
 @Composable
 fun BotIMRowView(row: BotIMRow, group: Boolean) {
+    val thread = LocalThread.current
+    val message = row.message
+    // A bubble that can be answered: in a thread, and already on the Mac.
+    val actionable = thread != null && !message.isOptimistic
+    var menu by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
     Column(Modifier.fillMaxWidth().padding(top = row.gap.dp)) {
         row.stamp?.let { stamp ->
             Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
                 T(stamp, IosFont.caption2, Theme.Text.tertiary, maxLines = 1)
             }
         }
+        // A swipe to the left replies to the bubble, as in the chat.
+        SwipeToReply(
+            enabled = actionable && thread?.editing == null,
+            onReply = { thread?.beginReply(message, row.text) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter)) {
             val bubbleMax = maxWidth * 0.72f
             Row(
@@ -230,15 +259,90 @@ fun BotIMRowView(row: BotIMRow, group: Boolean) {
                             maxLines = 1,
                         )
                     }
-                    IMBubble(row, group)
+                    IMBubble(row, group, Modifier.contextMenuAnchor(anchor).longPressMenu { menu = true })
+                    // The emoji put on it, under the bubble; a tap takes one off.
+                    if (message.metadata.reactions.isNotEmpty()) {
+                        Box(Modifier.padding(top = 4.dp)) { ReactionChips(message) }
+                    }
                 }
             }
+        }
+        }
+    }
+    if (menu) {
+        // The bubble's long press: when it was sent, the emoji row, Reply and
+        // Quote…, then Copy, Select Text and Share. Before, it did nothing.
+        val items = buildList {
+            if (!message.isOptimistic) add(MenuItem(me.yetone.alma.personal.ReplyTime.label(message.createdAt), header = true))
+            if (actionable) {
+                add(MenuItem("Reply", "arrowshape.turn.up.left") {
+                    Haptics.selection()
+                    thread?.beginReply(message, row.text)
+                })
+                if (row.text.isNotEmpty()) add(quoteMenuItem { selecting = true })
+                add(MenuItem.Divider)
+            }
+            addAll(MessageMenu(row.text) { selecting = true })
+        }
+        MessageContextMenu(
+            items, alignEnd = row.self, anchor = anchor, onDismiss = { menu = false },
+            header = if (actionable) { d -> ReactionPalette(message, d) } else null,
+        ) {
+            MessagePreview(row.text, user = row.self)
+        }
+    }
+    if (selecting) {
+        SelectTextSheet(
+            row.text,
+            onQuote = if (actionable) { s -> thread?.beginReply(message, s) } else null,
+        ) { selecting = false }
+    }
+}
+
+/** Who wrote the message a reply quotes: nobody named for your own words
+ *  (the bar marks the quote), else the bot that wrote it — its author, or
+ *  the bot whose 1:1 this is. */
+@Composable
+private fun quoteName(reply: ReplyTo): String? {
+    if (reply.role == MessageRole.User) return null
+    val thread = LocalThread.current
+    val original = thread?.messages?.firstOrNull { it.id == reply.messageId }
+    BotAuthorMeta.from(original?.metadata?.raw?.get("botAuthor"))?.name?.takeIf { it.isNotEmpty() }?.let { return it }
+    val app = LocalApp.current
+    thread?.threadId?.let { id -> app?.bots?.dmBot(id)?.name?.takeIf { it.isNotEmpty() }?.let { return it } }
+    return "Alma"
+}
+
+/** The message a reply answers, at the top of the reply's bubble: a bar,
+ *  who wrote it and two lines of it. A tap scrolls to the original and
+ *  flashes it; once it is gone from the list it is just a quote. */
+@Composable
+private fun IMQuote(reply: ReplyTo, self: Boolean) {
+    val thread = LocalThread.current
+    val listed = thread?.isListed(reply.messageId) == true
+    val name = quoteName(reply)
+    val ink = if (self) Theme.Palette.primaryForeground else Theme.accent
+    val body = if (self) Theme.Palette.primaryForeground.copy(alpha = 0.78f) else Theme.Text.secondary
+    val fill = if (self) Theme.Palette.primaryForeground.copy(alpha = 0.14f) else Theme.Text.primary.copy(alpha = 0.06f)
+    Row(
+        Modifier
+            .alpha(if (listed) 1f else 0.75f)
+            .clip(RoundedCornerShape(8.dp))
+            .background(fill)
+            .clickable(enabled = listed) { Haptics.selection(); thread?.jump(reply.messageId) }
+            .height(IntrinsicSize.Min)
+            .semantics { contentDescription = "Reply to ${name ?: "your message"}: ${reply.excerpt}" },
+    ) {
+        Box(Modifier.padding(vertical = 5.dp).padding(start = 6.dp).width(3.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(ink.copy(alpha = 0.7f)))
+        Column(Modifier.padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            if (name != null) T(name, IosFont.caption.semibold, ink, maxLines = 1)
+            T(reply.excerpt.ifEmpty { "Attachment" }, IosFont.caption, body, maxLines = 2)
         }
     }
 }
 
 @Composable
-private fun IMBubble(row: BotIMRow, group: Boolean) {
+private fun IMBubble(row: BotIMRow, group: Boolean, modifier: Modifier = Modifier) {
     val fill = if (row.self) Theme.accent else Theme.Surface.card
     val ink = if (row.self) Theme.Palette.primaryForeground else Theme.Text.primary
     // A room's others tighten the corner towards their avatar (bottom left);
@@ -250,9 +354,10 @@ private fun IMBubble(row: BotIMRow, group: Boolean) {
         bottomEnd = if (!group && !row.self && row.tail) 4.dp else 14.dp,
     )
     Column(
-        Modifier.clip(shape).background(fill).padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier.clip(shape).background(fill).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        row.message.metadata.replyTo?.let { IMQuote(it, row.self) }
         row.files.forEach { p ->
             androidx.compose.runtime.key(p.id) {
                 if ((p.mediaType ?: "").startsWith("image/")) {

@@ -253,4 +253,13 @@ class BotIMChatTest {
         assertTrue(row.text.endsWith("</p>"))
         assertTrue(BotIMChat.readsAsMarkdown(row.text))
     }
+
+    /** A reply ending in blank lines draws none: the bubble is as tall as
+     *  its words (desktop drew two blank lines, yetone 2026-12-22), and the
+     *  menu's Copy and Reply take the words alone. */
+    @Test fun aReplysTrailingBlankLinesNeverReachTheBubble() {
+        val m = message("a", MessageRole.Assistant, listOf(text(0, "Hey! It's past 1am — can't sleep? 😪\n\n")), at(1, 25), bot("designer", "Designer"))
+        val row = BotIMChat.rows(listOf(m), zone).single()
+        assertEquals("Hey! It's past 1am — can't sleep? 😪", row!!.text)
+    }
 }

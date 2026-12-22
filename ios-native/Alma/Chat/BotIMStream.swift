@@ -193,6 +193,10 @@ extension ChatMessage {
 struct BotIMRow: View {
     let info: BotIMLayout.Row
     let message: ChatMessage
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
+    @Environment(AppModel.self) private var app: AppModel?
+    /// The Select Text sheet, from the long-press menu's Select Text or Quote….
+    @State private var selecting = false
 
     /// The transcript's width, to cap a bubble at 72% of it. Measured in a
     /// background so it never takes part in the cell's own sizing.
@@ -249,6 +253,10 @@ struct BotIMRow: View {
             }
             .padding(.top, info.stamp == nil ? info.gap : 0)
         }
+        // A swipe to the left replies to the bubble, as in the chat.
+        .swipeToReply(enabled: actionable && thread?.editing == nil) {
+            thread?.beginReply(message, text: message.imText)
+        }
         .padding(.horizontal, Theme.Spacing.gutter)
         .frame(maxWidth: .infinity)
         .background {
@@ -258,7 +266,44 @@ struct BotIMRow: View {
                     .onChange(of: proxy.size.width) { _, w in column = w }
             }
         }
-        .contextMenu { MessageMenu(text: message.imText) }
+        .sheet(isPresented: $selecting) {
+            let text = message.imText
+            SelectTextSheet(text: text, onQuote: actionable ? { (s: QuotedSelection) -> Void in
+                thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(text).string, at: s.range)
+            } : nil)
+        }
+    }
+
+    /// A bubble that can be answered: in a thread, and already on the Mac.
+    private var actionable: Bool { thread != nil && !message.isOptimistic }
+
+    /// The bubble's long press: when it was sent, the emoji row, Reply and
+    /// Quote…, then Copy, Select Text and Share. Before, it held Copy alone.
+    @ViewBuilder
+    private var menu: some View {
+        if !message.isOptimistic { Text(ReplyTime.label(message.createdAt)) }
+        if let thread, actionable {
+            ReactionPalette(message: message, thread: thread)
+            ReplyMenuItem(thread: thread, message: message, text: message.imText)
+            if !message.imText.isEmpty { QuoteMenuItem { selecting = true } }
+            Divider()
+        }
+        MessageMenu(text: message.imText) { selecting = true }
+    }
+
+    /// Who wrote the message a reply quotes: nobody named for your own
+    /// words (the bar marks the quote), else the bot that wrote it — its
+    /// author, or the bot whose 1:1 this is.
+    private func quoteName(_ reply: ReplyTo) -> String? {
+        guard reply.role != .user else { return nil }
+        if let original = thread?.messages.first(where: { $0.id == reply.messageId }),
+           let author = BotAuthorMeta(original.metadata.raw["botAuthor"]), !author.name.isEmpty {
+            return author.name
+        }
+        if let id = thread?.threadId, let bot = app?.bots.bots.first(where: { $0.dmThreadId == id }) {
+            return bot.name
+        }
+        return "Alma"
     }
 
     /// The room's face beside the group's first bubble, and a gap the width
@@ -277,7 +322,7 @@ struct BotIMRow: View {
 
     @ViewBuilder
     private var bubbleColumn: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: info.side == .mine ? .trailing : .leading, spacing: 3) {
             if info.kind == .room, info.groupHead, let author = info.author, !author.name.isEmpty {
                 Text(author.name)
                     .font(.system(size: 12, weight: .medium))
@@ -285,11 +330,22 @@ struct BotIMRow: View {
                     .lineLimit(1)
             }
             bubble
+                .contentShape(.contextMenuPreview, shape)
+                .contextMenu { menu }
+            // The emoji put on it, under the bubble; a tap takes one off.
+            ReactionChips(message: message, alignment: info.side == .mine ? .trailing : .leading)
+                .fixedSize()
+                .padding(.top, 2)
         }
     }
 
     private var bubble: some View {
-        VStack(alignment: info.side == .mine ? .trailing : .leading, spacing: 6) {
+        // Words start at the left in either bubble, under a reply's quote too.
+        VStack(alignment: .leading, spacing: 6) {
+            if let reply = message.metadata.replyTo {
+                BotIMQuote(reply: reply, mine: info.side == .mine, name: quoteName(reply))
+                    .frame(maxWidth: maxContent, alignment: .leading)
+            }
             ForEach(images) { part in
                 RemoteImage(url: part.url ?? "", maxHeight: 260)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -326,6 +382,50 @@ struct BotIMRow: View {
         return UnevenRoundedRectangle(topLeadingRadius: c.topLeading, bottomLeadingRadius: c.bottomLeading,
                                       bottomTrailingRadius: c.bottomTrailing, topTrailingRadius: c.topTrailing,
                                       style: .continuous)
+    }
+}
+
+/// The message a reply answers, at the top of the reply's bubble: a bar,
+/// who wrote it and two lines of it. A tap scrolls to the original and
+/// flashes it; once it is gone from the list it is just a quote.
+private struct BotIMQuote: View {
+    let reply: ReplyTo
+    let mine: Bool
+    let name: String?
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
+
+    var body: some View {
+        let listed = thread?.isListed(reply.messageId) ?? false
+        let ink = mine ? Theme.Palette.primaryForeground : Theme.accent
+        Button {
+            Haptics.selection()
+            thread?.jump(to: reply.messageId)
+        } label: {
+            HStack(spacing: 8) {
+                Capsule().fill(ink.opacity(0.7)).frame(width: 3)
+                VStack(alignment: .leading, spacing: 1) {
+                    if let name {
+                        Text(name).font(.caption.weight(.semibold)).foregroundStyle(ink).lineLimit(1)
+                    }
+                    Text(reply.excerpt.isEmpty ? String(localized: "Attachment") : reply.excerpt)
+                        .font(.caption)
+                        .foregroundStyle(mine ? Theme.Palette.primaryForeground.opacity(0.78) : Theme.Text.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 5)
+            .padding(.leading, 6)
+            .padding(.trailing, 10)
+            .background(mine ? Theme.Palette.primaryForeground.opacity(0.14) : Theme.Text.primary.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .opacity(listed ? 1 : 0.75)
+        }
+        .buttonStyle(.plain)
+        .disabled(!listed)
+        .accessibilityLabel("Reply to \(name ?? String(localized: "your message")): \(reply.excerpt)")
+        .accessibilityHint(listed ? "Shows the original message" : "")
     }
 }
 

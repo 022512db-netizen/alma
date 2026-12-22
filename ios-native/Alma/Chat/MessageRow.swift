@@ -1564,7 +1564,7 @@ extension MessageRow {
 }
 
 /// "Reply" in a message's long-press menu: the composer quotes it.
-private struct ReplyMenuItem: View {
+struct ReplyMenuItem: View {
     let thread: ThreadModel
     let message: ChatMessage
     let text: String
@@ -1578,7 +1578,7 @@ private struct ReplyMenuItem: View {
 
 /// "Quote…": pick a passage of the message to reply with (the Select Text
 /// sheet, whose Quote action fills the composer's reply).
-private struct QuoteMenuItem: View {
+struct QuoteMenuItem: View {
     let open: () -> Void
     var body: some View {
         Button(action: open) { Label("Quote…", systemImage: "text.quote") }

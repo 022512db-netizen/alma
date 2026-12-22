@@ -1747,7 +1747,7 @@ private fun ReplyQuote(reply: ReplyTo) {
 
 /** The emoji on a message, each a capsule; tapping one takes it off. */
 @Composable
-private fun ReactionChips(message: ChatMessage) {
+internal fun ReactionChips(message: ChatMessage) {
     val reactions = message.metadata.reactions
     if (reactions.isEmpty()) return
     val thread = LocalThread.current
@@ -1775,7 +1775,7 @@ private fun ReactionChips(message: ChatMessage) {
 
 /** The quick emoji row at the top of a message's long-press menu. */
 @Composable
-private fun ReactionPalette(message: ChatMessage, dismiss: () -> Unit) {
+internal fun ReactionPalette(message: ChatMessage, dismiss: () -> Unit) {
     val thread = LocalThread.current ?: return
     val app = LocalApp.current ?: return
     val active = message.metadata.reactions.map { it.emoji }.toSet()
@@ -1835,7 +1835,7 @@ internal fun copyToClipboard(context: Context, text: String) {
 
 /** "Quote…": pick a passage of the message to reply with (the Select Text
  *  sheet, whose Quote action fills the composer's reply). */
-private fun quoteMenuItem(open: () -> Unit) = MenuItem("Quote…", "text.quote") { open() }
+internal fun quoteMenuItem(open: () -> Unit) = MenuItem("Quote…", "text.quote") { open() }
 
 /** "Delete" at the bottom of a message's long-press menu, as on the Mac. */
 private fun deleteMenuItems(ask: () -> Unit) = listOf(MenuItem.Divider, MenuItem("Delete", "trash", destructive = true) { ask() })

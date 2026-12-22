@@ -19,7 +19,8 @@ final class BotIMStreamTests: XCTestCase {
         text: String = "hello",
         day: Int = 21,
         hour: Int = 15,
-        parts: [JSONValue]? = nil
+        parts: [JSONValue]? = nil,
+        extra: [String: JSONValue] = [:]
     ) -> ChatMessage {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone.current
@@ -33,6 +34,7 @@ final class BotIMStreamTests: XCTestCase {
         let at = cal.date(from: comps)!
         var meta: [String: JSONValue] = [:]
         if let botId { meta["botAuthor"] = ["botId": .string(botId), "slug": .string(botId), "name": .string(botName ?? botId)] }
+        meta.merge(extra) { _, new in new }
         let payload: [String: JSONValue] = [
             "id": .string(id),
             "threadId": .string("th_room"),
@@ -297,6 +299,46 @@ final class BotIMStreamTests: XCTestCase {
             window.layoutIfNeeded()
             let img = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
             try? img.pngData()?.write(to: URL(fileURLWithPath: "\(dir)/bot-dm-markdown-\(style == .dark ? "dark" : "light").png"))
+            window.isHidden = true
+        }
+    }
+
+    /// A reply in a bot DM carries the message it answers at the top of its
+    /// bubble, and a bubble with emoji on it shows them under it:
+    /// /tmp/bot-im-md/bot-dm-actions-{light,dark}.png on the simulator's host.
+    func testReplyQuoteAndReactionsShots() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let dir = "/tmp/bot-im-md"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let msgs = [
+            message("b1", 0, botId: "designer", botName: "Designer", text: "Hey! It's past 1am — can't sleep? 😪\n\n",
+                    extra: ["reactions": [["emoji": "❤️", "reactedAt": "2026-12-21T15:00:10Z"]]]),
+            message("u1", 30, role: "user", text: "keep going",
+                    extra: ["replyTo": ["messageId": "b1", "threadId": "th_room", "role": "assistant", "excerpt": "Hey! It's past 1am — can't sleep? 😪"]]),
+        ]
+        XCTAssertEqual(msgs[1].metadata.replyTo?.messageId, "b1")
+        XCTAssertEqual(msgs[0].metadata.reactions.map(\.emoji), ["❤️"])
+        XCTAssertEqual(msgs[0].imText, "Hey! It's past 1am — can't sleep? 😪")
+        let rows = BotIMLayout.rows(for: msgs, kind: .dm)
+        XCTAssertEqual(rows.count, 2)
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let window = UIWindow(windowScene: scene)
+            window.overrideUserInterfaceStyle = style
+            window.frame = CGRect(x: 0, y: 0, width: 430, height: 400)
+            window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+                ForEach(Array(zip(rows, msgs)), id: \.0.messageId) { row, m in
+                    BotIMRow(info: row, message: m)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.Personal.page))
+            window.makeKeyAndVisible()
+            RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+            window.layoutIfNeeded()
+            let img = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            try? img.pngData()?.write(to: URL(fileURLWithPath: "\(dir)/bot-dm-actions-\(style == .dark ? "dark" : "light").png"))
             window.isHidden = true
         }
     }
