@@ -240,7 +240,9 @@ export interface LeadServiceOptions {
 }
 
 export class LeadService {
-    private store: Store = { version: 2, leads: {}, handoffs: [] };
+    private stored: Store = { version: 2, leads: {}, handoffs: [] };
+    /** leads.json as last read or written here (syncFile). */
+    private fileAt = '';
     /** Lead mode notes waiting for a herdr chat to be idle (ref → text). */
     private pendingNotes = new Map<string, string>();
     private hooksInstalled = false;
@@ -274,17 +276,83 @@ export class LeadService {
 
     // ── Store ────────────────────────────────────────────────────────
 
-    private load(): void {
+    // Leads.json is read once and written whole on each change; a second
+    // server on the same data folder (bot@telestargate: 23001 and 23002
+    // after an update) wrote leads this one never saw, and its next save
+    // dropped them. So a leads.json changed since it was last read or
+    // written here is read again first, and what it has that this one has
+    // not — leads, their threads, handoffs — is added (never taken back:
+    // service.go syncFile).
+    private get store(): Store {
+        this.syncFile();
+        return this.stored;
+    }
+
+    private fileStamp(): string {
         try {
-            const raw = JSON.parse(fs.readFileSync(this.options.file, 'utf8')) as Partial<Store>;
-            if (raw && typeof raw === 'object' && raw.leads && typeof raw.leads === 'object') {
-                this.store = { version: 2, leads: raw.leads, handoffs: Array.isArray(raw.handoffs) ? raw.handoffs : [] };
-                // Version 1 marked every lead active, herdr chats included, before a herdr chat had lead mode.
-                if ((raw.version as number) !== 2) for (const l of Object.values(this.store.leads)) if (l.ref.startsWith('herdr:')) l.active = false;
-            }
+            const st = fs.statSync(this.options.file);
+            return `${st.mtimeMs}:${st.size}`;
+        } catch {
+            return '';
+        }
+    }
+
+    private readStore(): Store | null {
+        const raw = JSON.parse(fs.readFileSync(this.options.file, 'utf8')) as Partial<Store>;
+        if (!raw || typeof raw !== 'object' || !raw.leads || typeof raw.leads !== 'object') return null;
+        const store: Store = { version: 2, leads: raw.leads, handoffs: Array.isArray(raw.handoffs) ? raw.handoffs : [] };
+        // Version 1 marked every lead active, herdr chats included, before a herdr chat had lead mode.
+        if ((raw.version as number) !== 2) for (const l of Object.values(store.leads)) if (l.ref.startsWith('herdr:')) l.active = false;
+        return store;
+    }
+
+    private load(): void {
+        this.fileAt = this.fileStamp();
+        try {
+            const store = this.readStore();
+            if (store) this.stored = store;
         } catch (err) {
             if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') console.warn('[lead] load:', err instanceof Error ? err.message : err);
         }
+    }
+
+    private syncFile(): void {
+        if (!this.options.file) return;
+        const at = this.fileStamp();
+        if (!at || at === this.fileAt) return;
+        this.fileAt = at;
+        let file: Store | null = null;
+        try {
+            file = this.readStore();
+        } catch {
+            return;
+        }
+        if (!file) return;
+        const mine = this.stored;
+        let added = 0;
+        for (const [k, l] of Object.entries(file.leads)) {
+            const have = mine.leads[k];
+            if (!have) {
+                mine.leads[k] = l;
+                added++;
+                continue;
+            }
+            const known = new Set(have.children.map((c) => c.ref));
+            for (const c of l.children ?? []) {
+                if (!known.has(c.ref)) {
+                    have.children.push(c);
+                    added++;
+                }
+            }
+        }
+        const seen = new Set(mine.handoffs.map((h) => `${h.from}\u0000${h.to}\u0000${h.at}`));
+        for (const h of file.handoffs) {
+            if (!seen.has(`${h.from}\u0000${h.to}\u0000${h.at}`)) {
+                mine.handoffs.push(h);
+                added++;
+            }
+        }
+        if (added > 0) console.log(`[lead] leads.json was changed by another process: ${added} new entries read`);
     }
 
     private save(): void {
@@ -293,6 +361,7 @@ export class LeadService {
             const tmp = `${this.options.file}.${process.pid}.tmp`;
             fs.writeFileSync(tmp, JSON.stringify(this.store, null, 1));
             fs.renameSync(tmp, this.options.file);
+            this.fileAt = this.fileStamp(); // its own write is not a change from elsewhere
         } catch (err) {
             console.warn('[lead] save:', err instanceof Error ? err.message : err);
         }
@@ -818,6 +887,9 @@ export class LeadService {
                 ...(where ? { cwd: where } : {}),
                 ...(workspace ? { workspace } : {}),
                 ...(sameComputer && leadDesc.workspaceId ? { caller_workspace: leadDesc.workspaceId } : {}),
+                // Its lead's child in Herdr Core: the snapshot says whose it is, so a Mac viewing
+                // this computer nests it too, without this computer's leads.json (bot@telestargate).
+                ...(sameComputer && leadP.kind === 'herdr' ? { parent_pane: leadP.pane } : {}),
                 ...(newWorkspace ? { new_workspace: true } : {}),
                 ...(args ? { args } : {}),
             },

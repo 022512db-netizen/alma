@@ -1546,6 +1546,7 @@ export class HerdrService {
                 (method === 'ping' && (backend === 'hc' || (!on.herdr && on.core)));
             if (toCore) return this.core.call(method, p, timeoutMs);
         }
+        delete p.parent_pane; // Herdr Core's alone
         const out = this.client.call(method, p, timeoutMs);
         return method === 'agent.prompt' ? out.then(r => this.promptWent(r, String(p.text ?? ''), timeoutMs)) : out;
     }
@@ -5328,6 +5329,7 @@ async function startHerdrTask(
             ...(b.new_workspace === true || b.newWorkspace === true ? { newWorkspace: true } : {}),
             ...(str(b.caller_workspace) ?? str(b.callerWorkspace) ? { callerWorkspace: str(b.caller_workspace) ?? str(b.callerWorkspace) } : {}),
             ...(str(b.caller_pane) ?? str(b.callerPane) ? { callerPane: str(b.caller_pane) ?? str(b.callerPane) } : {}),
+            ...(str(b.parent_pane) ? { parentPane: str(b.parent_pane)!.replace(/^herdr:/, '') } : {}),
         }
     );
     const thread = str(b.thread_id);

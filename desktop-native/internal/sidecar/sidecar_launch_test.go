@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The test binary doubles as a fake alma-server (ALMA_SERVER_CMD points
@@ -51,7 +52,17 @@ func fakeServer() {
 		}
 	}
 	fmt.Printf("[alma-server] Go server on http://127.0.0.1:%d; Node on 127.0.0.1:1\n", port+off)
+	// SIDECAR_FAKE_HEALTHY_AFTER: listening, but not answering healthy
+	// until then (a daemon waiting on the keychain).
+	healthyAt := time.Now()
+	if d, err := time.ParseDuration(os.Getenv("SIDECAR_FAKE_HEALTHY_AFTER")); err == nil {
+		healthyAt = healthyAt.Add(d)
+	}
 	http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
+		if time.Now().Before(healthyAt) {
+			http.Error(w, "starting", http.StatusServiceUnavailable)
+			return
+		}
 		payload := map[string]any{
 			"status":  "ok",
 			"dataDir": os.Getenv("ALMA_DATA_DIR"),

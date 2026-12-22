@@ -44,7 +44,7 @@ func (s *Service) Links(ctx context.Context, q *jsonx.Object) (*jsonx.Object, er
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
+	s.lock()
 	l := s.leads[ref]
 	var ledBy *leadRec
 	for _, k := range s.order {
@@ -119,7 +119,7 @@ func (s *Service) Links(ctx context.Context, q *jsonx.Object) (*jsonx.Object, er
 // for remoteAgentsTTL; ok is false when that computer did not answer with a
 // valid {installed: ...} payload.
 func (s *Service) fetchRemoteAgents(ctx context.Context, computerID string, timeout time.Duration) (*remoteAgentsCache, bool) {
-	s.mu.Lock()
+	s.lock()
 	if c := s.remoteAgents[computerID]; c != nil && s.now()-c.at < remoteAgentsTTL {
 		s.mu.Unlock()
 		return c, true
@@ -155,7 +155,7 @@ func (s *Service) fetchRemoteAgents(ctx context.Context, computerID string, time
 	} else {
 		return nil, false
 	}
-	s.mu.Lock()
+	s.lock()
 	s.remoteAgents[computerID] = rec
 	s.mu.Unlock()
 	return rec, true
@@ -290,7 +290,7 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		note = slice16(jsonx.TrimJS(n), 8000)
 	}
 	d := s.describeRef(ctx, fromP)
-	s.mu.Lock()
+	s.lock()
 	var fromComputer *Computer
 	if fromP.Kind == "herdr" && fromP.ComputerID != "" {
 		fromComputer = s.computerLabel(fromP.ComputerID)
@@ -362,7 +362,7 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		if status >= 400 {
 			return nil, errf(status, "%s", orHTTP(errorOf(body), status))
 		}
-		s.mu.Lock()
+		s.lock()
 		s.live[toRef] = &liveRec{State: "starting", Updated: s.now()}
 		s.mu.Unlock()
 	} else {
@@ -406,12 +406,12 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 			return nil, err
 		}
 		toRef = HerdrRef(pane, toCompID)
-		s.mu.Lock()
+		s.lock()
 		s.freshAt[toRef] = s.now()
 		s.live[toRef] = &liveRec{State: "starting", Updated: s.now()}
 		s.mu.Unlock()
 	}
-	s.mu.Lock()
+	s.lock()
 	at := s.now()
 	s.handoffs = append(s.handoffs, &handoffRec{From: fromRef, To: toRef, Agent: agent, FromAgent: fromAgent, Computer: computer,
 		Title: title, FromTitle: fromTitle, Note: clip(note, 500), At: at})

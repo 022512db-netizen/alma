@@ -298,6 +298,8 @@ type hdsState struct {
 	recapWant, recapRead bool
 	// Who works for whom in each host's swarms (hds_swarms.go).
 	swarms map[string]*hdsSwarmHost
+	// Another computer's own leads, by host (hds_remote_leads.go).
+	leadHosts map[string]*hdsLeadHost
 
 	// Finding a chat in a long list (hds_timeline.go, hds_scrub.go):
 	// the settled chats' time sections fold each (Today's is settledFolded);

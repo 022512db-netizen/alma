@@ -89,8 +89,8 @@ func TestG155LeadAllNodeSource(t *testing.T) {
 	lead, routes, server := read("lead/lead.ts"), read("lead/routes.ts"), read("server.ts")
 	for _, want := range []string{
 		"        const leads = Object.values(this.store.leads)\n            .filter(l => l.active || l.children.some(c => !c.archived))",
-		"            if (raw && typeof raw === 'object' && raw.leads && typeof raw.leads === 'object') {\n                this.store = { version: 2, leads: raw.leads, handoffs: Array.isArray(raw.handoffs) ? raw.handoffs : [] };",
-		"if ((raw.version as number) !== 2) for (const l of Object.values(this.store.leads)) if (l.ref.startsWith('herdr:')) l.active = false;",
+		"        if (!raw || typeof raw !== 'object' || !raw.leads || typeof raw.leads !== 'object') return null;\n        const store: Store = { version: 2, leads: raw.leads, handoffs: Array.isArray(raw.handoffs) ? raw.handoffs : [] };",
+		"if ((raw.version as number) !== 2) for (const l of Object.values(store.leads)) if (l.ref.startsWith('herdr:')) l.active = false;",
 	} {
 		if !strings.Contains(lead, want) {
 			t.Errorf("lead.ts lost %q", want)

@@ -53,7 +53,7 @@ func (s *Service) liveState(ref, def string) string {
 // remotePanes is another computer's herdr chats by pane; nil when they
 // could not be read. Cached for a few seconds.
 func (s *Service) remotePanes(ctx context.Context, computerID string) map[string]remoteChat {
-	s.mu.Lock()
+	s.lock()
 	if c := s.remote[computerID]; c != nil && s.now()-c.at < remoteChatTTL {
 		s.mu.Unlock()
 		return c.chats
@@ -93,7 +93,7 @@ func (s *Service) remotePanes(ctx context.Context, computerID string) map[string
 			}
 		}
 	}
-	s.mu.Lock()
+	s.lock()
 	s.remote[computerID] = &remoteCache{at: s.now(), chats: chats}
 	s.mu.Unlock()
 	return chats
@@ -165,7 +165,7 @@ func (s *Service) WakeThread(threadID string, running bool) {
 		return
 	}
 	ref := AlmaRef(threadID)
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	found := false
 	for _, k := range s.order {
@@ -234,7 +234,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 	settled := settledState != ""
 	h := s.host()
 	if p.Kind == "alma" {
-		s.mu.Lock()
+		s.lock()
 		prev := s.live[ref]
 		s.mu.Unlock()
 		var st *AlmaStatus
@@ -257,7 +257,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 			st = h.AlmaStatus(ctx, p.ThreadID)
 		}
 		if st == nil {
-			s.mu.Lock()
+			s.lock()
 			s.setLive(ref, "missing", nil, "")
 			s.mu.Unlock()
 			return
@@ -267,12 +267,12 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 			w, err := h.WaitsOnUser(ctx, p.ThreadID)
 			waits = err == nil && w
 		}
-		s.mu.Lock()
+		s.lock()
 		s.setLive(ref, almaState(st.State, waits, st.Answered, false), st.Reply, "")
 		s.mu.Unlock()
 		return
 	}
-	s.mu.Lock()
+	s.lock()
 	prev := s.live[ref]
 	fresh := s.now()-s.freshAt[ref] < freshMs
 	s.mu.Unlock()
@@ -285,7 +285,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 	// Seen at work: the ask has landed, so its next stop is real.
 	landed := func(status string) {
 		if fresh && (status == "working" || status == "blocked") {
-			s.mu.Lock()
+			s.lock()
 			delete(s.freshAt, ref)
 			s.mu.Unlock()
 		}
@@ -297,7 +297,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 			if prev != nil {
 				state = prev.State
 			}
-			s.mu.Lock()
+			s.lock()
 			s.setLive(ref, state, nil, "")
 			s.mu.Unlock()
 			return
@@ -316,7 +316,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 				reply = lastAssistant(body)
 			}
 		}
-		s.mu.Lock()
+		s.lock()
 		s.setLive(ref, state, reply, chat.title)
 		s.mu.Unlock()
 		return
@@ -340,7 +340,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 			reply = r
 		}
 	}
-	s.mu.Lock()
+	s.lock()
 	s.setLive(ref, state, reply, title)
 	s.mu.Unlock()
 }
@@ -349,7 +349,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 // Settled historical threads are skipped on the fast tick (and never polled on
 // inactive/stale leads) to avoid unbounded polling overhead.
 func (s *Service) Sweep(ctx context.Context) {
-	s.mu.Lock()
+	s.lock()
 	if s.ticking {
 		s.mu.Unlock()
 		return
@@ -408,7 +408,7 @@ func (s *Service) Sweep(ctx context.Context) {
 	}
 	s.mu.Unlock()
 	defer func() {
-		s.mu.Lock()
+		s.lock()
 		s.ticking = false
 		s.mu.Unlock()
 	}()
@@ -446,7 +446,7 @@ func (s *Service) Sweep(ctx context.Context) {
 				hp = &herdrPane{agent: pane.Agent, status: pane.threadStatus()}
 			}
 			state := herdrState(hp, true, false)
-			s.mu.Lock()
+			s.lock()
 			before := s.live[it.c.Ref]
 			prevState := s.knownState(it.c)
 			if before == nil && state == prevState && (title == "" || title == it.c.Title || it.c.Origin == "spawn") {
@@ -498,18 +498,18 @@ func (s *Service) Sweep(ctx context.Context) {
 	for _, it := range pollItems {
 		rs, done := refreshed[it.c.Ref]
 		if !done {
-			s.mu.Lock()
+			s.lock()
 			before := s.live[it.c.Ref]
 			delete(s.woken, it.c.Ref)
 			s.mu.Unlock()
 			s.refreshOne(ctx, it.c.Ref, it.p, panes, true, it.settledState)
-			s.mu.Lock()
+			s.lock()
 			s.lastPolled[it.c.Ref] = s.now()
 			s.mu.Unlock()
 			rs = &refSnap{before: before}
 			refreshed[it.c.Ref] = rs
 		}
-		s.mu.Lock()
+		s.lock()
 		now := s.live[it.c.Ref]
 		if now != nil {
 			if now.Title != "" && now.Title != it.c.Title && it.c.Origin != "spawn" {
@@ -528,7 +528,7 @@ func (s *Service) Sweep(ctx context.Context) {
 		s.changed(ref)
 	}
 	s.deliverReports(ctx)
-	s.mu.Lock()
+	s.lock()
 	s.syncHerdrLeadMode()
 	notes := len(s.pendingNotes.keys) > 0
 	s.mu.Unlock()
@@ -591,11 +591,11 @@ func (s *Service) anyWorking(l *leadRec) bool {
 
 func (s *Service) deliverReports(ctx context.Context) {
 	dirty := false
-	s.mu.Lock()
+	s.lock()
 	keys := append([]string(nil), s.pendOrder...)
 	s.mu.Unlock()
 	for _, leadRef := range keys {
-		s.mu.Lock()
+		s.lock()
 		pend := s.pending[leadRef]
 		if pend == nil {
 			s.mu.Unlock()
@@ -649,7 +649,7 @@ func (s *Service) deliverReports(ctx context.Context) {
 		text := reportText(items, remaining)
 		s.mu.Unlock()
 		if s.tellLead(ctx, leadRef, text) {
-			s.mu.Lock()
+			s.lock()
 			if l := s.leads[leadRef]; l != nil {
 				l.Updated = s.now()
 			}
@@ -659,7 +659,7 @@ func (s *Service) deliverReports(ctx context.Context) {
 		}
 	}
 	if dirty {
-		s.mu.Lock()
+		s.lock()
 		s.save()
 		s.mu.Unlock()
 	}
@@ -742,7 +742,7 @@ func (s *Service) views(ctx context.Context, kids []*childRec) []any {
 
 // Wait waits for threads to stop (all, or any).
 func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
-	s.mu.Lock()
+	s.lock()
 	l, err := s.leadFor(b, "children")
 	if err != nil {
 		s.mu.Unlock()
@@ -787,7 +787,7 @@ func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 				s.refreshOne(ctx, c.Ref, p, nil, false, "")
 			}
 		}
-		s.mu.Lock()
+		s.lock()
 		done, fresh := 0, false
 		for _, c := range kids {
 			if isStopped(s.liveState(c.Ref, "starting")) {
@@ -805,7 +805,7 @@ func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		}
 		first = false
 		if float64(s.now()) >= deadline {
-			s.mu.Lock()
+			s.lock()
 			defer s.mu.Unlock()
 			return result(s.views(ctx, kids), true), nil
 		}
@@ -813,7 +813,7 @@ func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 			return nil, err
 		}
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	// What wait returned is told: no report of it follows.
 	pend := s.pending[l.Ref]
@@ -851,7 +851,7 @@ func (s *Service) Read(ctx context.Context, q *jsonx.Object) (*jsonx.Object, err
 	raw := trimmed(q.Val("child"))
 	var ref string
 	if childNum.MatchString(raw) {
-		s.mu.Lock()
+		s.lock()
 		l, err := s.leadFor(q, "child")
 		var c *childRec
 		if err == nil {
@@ -878,7 +878,7 @@ func (s *Service) Read(ctx context.Context, q *jsonx.Object) (*jsonx.Object, err
 		return nil, errf(404, "no conversation for that reference")
 	}
 	s.refreshOne(ctx, ref, p, nil, false, "")
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	d := s.describe(ctx, p)
 	title := d.title

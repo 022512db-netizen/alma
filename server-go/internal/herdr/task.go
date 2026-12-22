@@ -748,6 +748,12 @@ type taskRequest struct {
 	// a stray workspace.
 	callerWorkspace string
 	callerPane      string
+	// parentPane is the Herdr Core pane the new chat is started for (a
+	// lead's thread: its lead's pane). Herdr Core records it as the new
+	// terminal's parent, so every client's agents list files the chat
+	// under it from the snapshot's parent_pane_id alone, a remote one
+	// included (bot@telestargate). "" or a pane outside Herdr Core: none.
+	parentPane string
 	// asleep is openAsleep's noAgent: a tab with only a shell, no folder
 	// check and nothing remembered as opened (its deps have no isDir or
 	// opened).
@@ -1266,6 +1272,9 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		if cwd != nil && *cwd != "" {
 			p.Set("cwd", hereDir(*cwd))
 		}
+		if isCoreID(ws.id) && isCoreID(req.parentPane) {
+			p.Set(CoreParentParam, req.parentPane)
+		}
 		made, _, err := h.call("tab.create", p, 0)
 		if err != nil {
 			return nil, err
@@ -1285,6 +1294,9 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		p.Set("label", label)
 		p.Set("cwd", hereDir(c))
 		p.Set("focus", false)
+		if isCoreID(req.parentPane) {
+			p.Set(CoreParentParam, req.parentPane) // the old herdr never sees it (toBackend)
+		}
 		made, _, err := h.call("workspace.create", p, 0)
 		if err != nil {
 			return nil, err

@@ -65,6 +65,10 @@ type fa6DaemonController struct {
 	restart        func(ctx context.Context) error
 	upgradeTimeout time.Duration
 	bootTimeout    time.Duration
+	// slowTimeout: how long a daemon that is still on its way up (running
+	// under launchd/systemd, or listening as --daemon) is waited for in
+	// all, past upgradeTimeout / bootTimeout (fa6AwaitDaemon).
+	slowTimeout time.Duration
 }
 
 var fa6Daemon = fa6DaemonController{
@@ -75,6 +79,7 @@ var fa6Daemon = fa6DaemonController{
 	restart:        daemon.Restart,
 	upgradeTimeout: 20 * time.Second,
 	bootTimeout:    15 * time.Second,
+	slowTimeout:    3 * time.Minute,
 }
 
 // What already holds the port when the app starts (X: DgdOahd58462: after
@@ -141,11 +146,11 @@ func fa6ClaimInfo(ctx context.Context, base string, port int, opts Options) (att
 	cmd := fa6Command(pid)
 	if !healthy && strings.Contains(cmd, "--daemon") {
 		log.Printf("backend: background daemon %d on port %d is still starting; waiting for it", pid, port)
-		wctx, cancel := context.WithTimeout(ctx, fa6Daemon.bootTimeout)
-		_, ok := WaitDaemonHealthy(wctx, base, "")
-		cancel()
-		if ok {
+		if _, ok := fa6AwaitDaemon(ctx, base, port, "", fa6Daemon.bootTimeout); ok {
 			return true, true
+		}
+		if fa6DaemonComing(port) {
+			return true, true // fa6AwaitDaemon: never a second server on its data
 		}
 	}
 	if fa6Ours(pid, cmd, port) && !fa6OwnerRuns(port, pid) {
@@ -249,14 +254,81 @@ func fa6MaybeUpgradeDaemon(ctx context.Context, base string, port int, h HealthI
 	if timeout <= 0 {
 		timeout = 20 * time.Second
 	}
-	wctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	if upgraded, ok := WaitDaemonHealthy(wctx, base, wantVer); ok {
+	if upgraded, ok := fa6AwaitDaemon(ctx, base, port, wantVer, timeout); ok {
 		log.Printf("backend: background daemon upgraded on port %d (version %q)", port, upgraded.Version)
 		return upgraded, true
 	}
-	log.Printf("backend: background daemon did not answer healthy after upgrade within %v", timeout)
-	return ProbeHealth(ctx, base)
+	if h, ok := ProbeHealth(ctx, base); ok {
+		return h, true
+	}
+	if fa6DaemonComing(port) {
+		// Still not answering, but there: it is this data folder's server,
+		// and the app's client keeps trying it. A second server would share
+		// its database, leads.json and bots (fa6AwaitDaemon).
+		log.Printf("backend: background daemon on port %d is still not answering; attaching to it anyway", port)
+		return HealthInfo{Daemon: true}, true
+	}
+	log.Printf("backend: background daemon did not come back after upgrade")
+	return HealthInfo{}, false
+}
+
+// After an update the daemon is restarted, and a restart can be slow: the
+// old one closes its bots and database first, the new one may wait on the
+// keychain. 0.4.2950 gave it 20 seconds and then started a server of its
+// own on 23002 with the same data folder (bot@telestargate): `alma lead`
+// talked to 23001's, the window to 23002's, each with its own leads.json
+// in memory, and both polled the Telegram bot (getUpdates Conflict). So a
+// daemon on its way up is waited for as long as it is — up to slowTimeout
+// — and a daemon still there after that is attached to all the same; only
+// one that went away leaves the app to start its own server.
+
+// fa6AwaitDaemon waits for the daemon on base to answer (wantVer, as
+// WaitDaemonHealthy): for first, then for as long as it is still coming
+// (fa6DaemonComing), up to slowTimeout in all.
+func fa6AwaitDaemon(ctx context.Context, base string, port int, wantVer string, first time.Duration) (HealthInfo, bool) {
+	start := time.Now()
+	wctx, cancel := context.WithTimeout(ctx, first)
+	h, ok := WaitDaemonHealthy(wctx, base, wantVer)
+	cancel()
+	if ok {
+		return h, true
+	}
+	slow := fa6Daemon.slowTimeout
+	if slow <= first {
+		return HealthInfo{}, false
+	}
+	logged := false
+	for time.Since(start) < slow && ctx.Err() == nil && fa6DaemonComing(port) {
+		if !logged {
+			log.Printf("backend: background daemon on port %d is slow to answer (over %v); still waiting for it", port, first)
+			logged = true
+		}
+		wctx, cancel := context.WithTimeout(ctx, min(fa6DaemonPoll, slow-time.Since(start)))
+		h, ok := WaitDaemonHealthy(wctx, base, wantVer)
+		cancel()
+		if ok {
+			log.Printf("backend: background daemon on port %d answered after %v", port, time.Since(start).Round(time.Second))
+			return h, true
+		}
+	}
+	return HealthInfo{}, false
+}
+
+// fa6DaemonPoll is how often fa6AwaitDaemon looks whether the daemon is
+// still coming.
+var fa6DaemonPoll = 2 * time.Second
+
+// fa6DaemonComing reports whether the managed daemon is on its way up: the
+// service manager has it running, or port's listener is a --daemon server.
+func fa6DaemonComing(port int) bool {
+	if info := fa6Daemon.status(); info.Installed && info.Running && (info.PID <= 0 || fa6Alive(info.PID)) &&
+		(info.Port == port || (info.Port == 0 && port == DefaultPort)) {
+		return true
+	}
+	if pid := fa6ListenerPid(port); pid > 0 && pid != os.Getpid() {
+		return strings.Contains(fa6Command(pid), "--daemon")
+	}
+	return false
 }
 
 // fa6StartInstalledDaemon starts an already-installed background daemon if
@@ -281,10 +353,10 @@ func fa6StartInstalledDaemon(ctx context.Context, base string, port int, opts Op
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
-	wctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	_, ok := WaitDaemonHealthy(wctx, base, "")
-	return ok
+	if _, ok := fa6AwaitDaemon(ctx, base, port, "", timeout); ok {
+		return true
+	}
+	return fa6DaemonComing(port) // fa6AwaitDaemon: never a second server on its data
 }
 
 // fa6BundlePrefix is this app's bundled server directory with a trailing

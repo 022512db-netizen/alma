@@ -230,6 +230,7 @@ func hdsLegionTeams(ops map[string]api.LegionOp, hostID string) []hdsSwarmTeam {
 	}
 	return out
 }
+
 // hdsLeadPane is a herdr ref's computer and pane: herdr:<pane> is this
 // computer's, herdr:<computerId>/<pane> another's. An Alma ref has none.
 func hdsLeadPane(ref string) (host, pane string) {
@@ -319,6 +320,7 @@ func hdsParentUnder(snap herdr.Snapshot) map[string]string {
 // member's, and child terminal's rows marked Under its parent/coordinator tab.
 func (a *App) hdsConversations(sel hdsSel, act *herdr.ActivityState, pid string) []herdr.Conversation {
 	a.hdsPollSwarms(sel)
+	a.hdsPollLeads(sel)
 	list := a.hds.convs.get(sel, act, pid)
 	var teams []hdsSwarmTeam
 	if sel.Host != nil {
@@ -328,6 +330,7 @@ func (a *App) hdsConversations(sel hdsSel, act *herdr.ActivityState, pid string)
 		lh := a.leadHub()
 		teams = append(teams, hdsLeadTeams(lh.all, sel.Host.ID)...)
 		teams = append(teams, hdsLegionTeams(lh.legionOps, sel.Host.ID)...)
+		teams = append(teams, a.hdsRemoteLeadTeamsOf(sel)...)
 	}
 	var under map[string]string
 	if len(teams) > 0 {

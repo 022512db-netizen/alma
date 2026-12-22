@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log"
 	"math"
 	"os"
 	"regexp"
@@ -488,17 +489,55 @@ func (s *CoreSource) runFreeingPtys(params *jsonx.Object, failed error) (any, er
 	return nil, ptyExhaustedError(err)
 }
 
+// CoreParentParam is tab.create's and workspace.create's Herdr Core pane
+// (hc:t3) the new tab's shell is started for: its terminal's parent.
+const CoreParentParam = "parent_pane"
+
 // openShell is openShell: a shell in a new tab of a space, put in the
 // window the way Herdr.app would; on `machine` when given.
 func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
-	labels := obj(SpaceLabel, spaceID)
-	if machine != "" {
-		r, err := s.client.Call("terminal.run", obj("argv", []any{}, "cwd", cwd, "keep", true, "labels", labels, "on", machine), 30*time.Second)
-		if err != nil {
-			return "", err
+	return s.openShellFor(spaceID, cwd, machine, "")
+}
+
+// openShellFor is openShell with parent (a Herdr Core pane on this machine,
+// "" for none) as the new terminal's parent: the snapshot then carries it as
+// parent_pane_id, and every client nests the tab under the parent's row, a
+// client viewing this computer from another one too. The child outlives its
+// parent and types no notes into it: a lead's thread is the lead's to follow
+// (lead.Service), and stopping the lead's agent must not end its threads.
+// A parent Herdr Core does not know any more (it ended, a different core)
+// opens the shell without one.
+func (s *CoreSource) openShellFor(spaceID, cwd, machine, parent string) (string, error) {
+	if parent != "" && machine == "" {
+		addr, err := s.openShellParams(spaceID, cwd, func(p *jsonx.Object) {
+			p.Set("parent", fromCoreID(parent))
+			p.Set("outlive_parent", true)
+			p.Set("no_notify", true)
+		})
+		if err == nil || IsPtyExhausted(err) {
+			return addr, err
 		}
-		return runAddress(r), nil
+		log.Printf("[herdr-core] open a shell under %s: %v; opening it without a parent", parent, err)
 	}
+	if machine != "" {
+		return s.openShellOn(spaceID, cwd, machine)
+	}
+	return s.openShellParams(spaceID, cwd, nil)
+}
+
+func (s *CoreSource) openShellOn(spaceID, cwd, machine string) (string, error) {
+	labels := obj(SpaceLabel, spaceID)
+	r, err := s.client.Call("terminal.run", obj("argv", []any{}, "cwd", cwd, "keep", true, "labels", labels, "on", machine), 30*time.Second)
+	if err != nil {
+		return "", err
+	}
+	return runAddress(r), nil
+}
+
+// openShellParams opens a local (or WSL) shell; more adds to terminal.run's
+// params.
+func (s *CoreSource) openShellParams(spaceID, cwd string, more func(*jsonx.Object)) (string, error) {
+	labels := obj(SpaceLabel, spaceID)
 	var run any
 	if s.opts.Windows {
 		if distro, posix, ok := wslGuestFolder(cwd); ok {
@@ -509,6 +548,7 @@ func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
 					Message: "WSL distro " + distro + " is not reachable via Herdr Core (make sure hc is installed in WSL)",
 				}
 			}
+			// No parent here: the shell is in WSL's core, the parent in this one.
 			r, err := s.client.Call("terminal.run", obj("argv", []any{}, "cwd", posix, "keep", true, "labels", labels, "on", on), 30*time.Second)
 			if err != nil {
 				s.mu.Lock()
@@ -522,6 +562,9 @@ func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
 	if run == nil {
 		s.runBeforeLocalShell()
 		params := obj("argv", []any{}, "cwd", cwd, "keep", true, "labels", labels)
+		if more != nil {
+			more(params)
+		}
 		r, err := s.client.Call("terminal.run", params, 15*time.Second)
 		if IsPtyExhausted(err) {
 			r, err = s.runFreeingPtys(params, err)
@@ -755,7 +798,7 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 					cwd = s.home
 				}
 			}
-			address, err = s.openShell(spaceID, cwd, "")
+			address, err = s.openShellFor(spaceID, cwd, "", paramStr(p, CoreParentParam))
 		}
 		if err != nil {
 			return nil, err
@@ -774,7 +817,7 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		}); err != nil {
 			return nil, err
 		}
-		address, err := s.openShell(id, cwd, "")
+		address, err := s.openShellFor(id, cwd, "", paramStr(p, CoreParentParam))
 		if err != nil {
 			return nil, err
 		}

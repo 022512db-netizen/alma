@@ -238,6 +238,7 @@ func (r *CallRouter) toBackend(method string, params any, timeout time.Duration)
 			return r.Core.Call(method, p, timeout)
 		}
 	}
+	p.Delete(CoreParentParam) // Herdr Core's alone
 	out, err := r.Old(method, p, timeout)
 	if err != nil || method != "agent.prompt" {
 		return out, err

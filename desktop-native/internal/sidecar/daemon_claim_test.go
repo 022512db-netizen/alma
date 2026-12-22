@@ -338,3 +338,142 @@ func TestFa6StartInstalledDaemonRefreshesAndAttaches(t *testing.T) {
 		t.Fatalf("health after start = (%+v, %v)", h, ok)
 	}
 }
+
+// After an update the daemon restarts, and its restart can outlast
+// upgradeTimeout (it waited on the keychain: bot@telestargate, 0.4.2950).
+// The app waited 20 seconds, then started a server of its own on the next
+// port with the same data folder — two servers, two leads.json in memory,
+// two Telegram pollers. A daemon still on its way up is waited for.
+func TestFa6ClaimWaitsForSlowUpgradedDaemon(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no listener lookup on Windows")
+	}
+	exe := fa6Fake(t)
+	fa6Bundle(t, filepath.Dir(exe)+string(filepath.Separator))
+	port := freePort(t)
+	oldProc, oldDone := fa6Stray(t, exe, port, "ALMA_DAEMON=1", "SIDECAR_FAKE_VERSION=0.4.2949", "SIDECAR_FAKE_EXEC=/old/Alma.app/alma-server")
+
+	var newPid atomic.Int64
+	var newDone <-chan struct{}
+	stubFa6Daemon(t, fa6DaemonController{
+		supported: func() bool { return true },
+		status: func() daemon.Info {
+			pid := int(newPid.Load())
+			return daemon.Info{Supported: true, Installed: true, Program: "/old/Alma.app/alma-server", Port: port, Running: pid > 0, PID: pid}
+		},
+		buildSpec: func(p int, appVersion, keychainService string) (daemon.Spec, error) {
+			return daemon.Spec{Program: exe, Port: p, Env: map[string]string{"ALMA_VERSION": appVersion}}, nil
+		},
+		install: func(spec daemon.Spec) error {
+			_ = oldProc.Process.Kill()
+			<-oldDone
+			WaitPortFree(port, 3*time.Second)
+			var p *exec.Cmd
+			p, newDone = fa6Stray(t, exe, port, "ALMA_DAEMON=1", "SIDECAR_FAKE_VERSION=0.4.2950", "SIDECAR_FAKE_EXEC="+exe, "SIDECAR_FAKE_HEALTHY_AFTER=4s")
+			newPid.Store(int64(p.Process.Pid))
+			return nil
+		},
+		restart:        func(context.Context) error { return nil },
+		upgradeTimeout: 1 * time.Second,
+		bootTimeout:    1 * time.Second,
+		slowTimeout:    20 * time.Second,
+	})
+	oldPoll := fa6DaemonPoll
+	fa6DaemonPoll = 200 * time.Millisecond
+	t.Cleanup(func() { fa6DaemonPoll = oldPoll })
+
+	s := fa6StartBound(t, 25*time.Second, Options{
+		Port:       port,
+		Attach:     true,
+		AppVersion: "0.4.2950",
+		Env:        []string{"SIDECAR_FAKE_SERVER=1"},
+	})
+	if s.Owned || !s.Daemon || s.Port != port {
+		t.Fatalf("expected the upgraded daemon attached on %d, got %+v (a second server on the same data folder)", port, s)
+	}
+	if got := fa6PidOf(t, s); got != strconv.FormatInt(newPid.Load(), 10) {
+		t.Fatalf("attached pid = %s, want the daemon's %d", got, newPid.Load())
+	}
+	if fa6Held(port + 1) {
+		t.Fatalf("something listens on %d too", port+1)
+	}
+	if fa6Gone(newDone, 200*time.Millisecond) {
+		t.Fatal("the daemon exited")
+	}
+}
+
+// A daemon that is there but never answers within slowTimeout is still
+// this data folder's server: attached to, never doubled.
+func TestFa6ClaimAttachesToStuckDaemonRatherThanDoubling(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no listener lookup on Windows")
+	}
+	exe := fa6Fake(t)
+	fa6Bundle(t, filepath.Dir(exe)+string(filepath.Separator))
+	port := freePort(t)
+	oldProc, oldDone := fa6Stray(t, exe, port, "ALMA_DAEMON=1", "SIDECAR_FAKE_VERSION=0.4.2949", "SIDECAR_FAKE_EXEC=/old/Alma.app/alma-server")
+	var newPid atomic.Int64
+	stubFa6Daemon(t, fa6DaemonController{
+		supported: func() bool { return true },
+		status: func() daemon.Info {
+			pid := int(newPid.Load())
+			return daemon.Info{Supported: true, Installed: true, Program: "/old/Alma.app/alma-server", Port: port, Running: pid > 0, PID: pid}
+		},
+		buildSpec: func(p int, appVersion, keychainService string) (daemon.Spec, error) {
+			return daemon.Spec{Program: exe, Port: p, Env: map[string]string{"ALMA_VERSION": appVersion}}, nil
+		},
+		install: func(spec daemon.Spec) error {
+			_ = oldProc.Process.Kill()
+			<-oldDone
+			WaitPortFree(port, 3*time.Second)
+			p, _ := fa6Stray(t, exe, port, "ALMA_DAEMON=1", "SIDECAR_FAKE_VERSION=0.4.2950", "SIDECAR_FAKE_HEALTHY_AFTER=1h")
+			newPid.Store(int64(p.Process.Pid))
+			return nil
+		},
+		restart:        func(context.Context) error { return nil },
+		upgradeTimeout: 500 * time.Millisecond,
+		bootTimeout:    500 * time.Millisecond,
+		slowTimeout:    2 * time.Second,
+	})
+	oldPoll := fa6DaemonPoll
+	fa6DaemonPoll = 200 * time.Millisecond
+	t.Cleanup(func() { fa6DaemonPoll = oldPoll })
+
+	s := fa6StartBound(t, 15*time.Second, Options{Port: port, Attach: true, AppVersion: "0.4.2950", Env: []string{"SIDECAR_FAKE_SERVER=1"}})
+	if s.Owned || !s.Daemon || s.Port != port {
+		t.Fatalf("expected to attach to the daemon on %d, got %+v", port, s)
+	}
+}
+
+// A daemon that went away after the update leaves the app to start its own.
+func TestFa6ClaimStartsOwnWhenUpgradedDaemonIsGone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no listener lookup on Windows")
+	}
+	exe := fa6Fake(t)
+	fa6Bundle(t, filepath.Dir(exe)+string(filepath.Separator))
+	port := freePort(t)
+	oldProc, oldDone := fa6Stray(t, exe, port, "ALMA_DAEMON=1", "SIDECAR_FAKE_VERSION=0.4.2949", "SIDECAR_FAKE_EXEC=/old/Alma.app/alma-server")
+	stubFa6Daemon(t, fa6DaemonController{
+		supported: func() bool { return true },
+		status: func() daemon.Info {
+			return daemon.Info{Supported: true, Installed: true, Program: "/old/Alma.app/alma-server", Port: port}
+		},
+		buildSpec: func(p int, appVersion, keychainService string) (daemon.Spec, error) {
+			return daemon.Spec{Program: exe, Port: p, Env: map[string]string{"ALMA_VERSION": appVersion}}, nil
+		},
+		install: func(spec daemon.Spec) error {
+			_ = oldProc.Process.Kill()
+			<-oldDone
+			return nil // and it never comes back
+		},
+		restart:        func(context.Context) error { return nil },
+		upgradeTimeout: 500 * time.Millisecond,
+		bootTimeout:    500 * time.Millisecond,
+		slowTimeout:    5 * time.Second,
+	})
+	s := fa6StartBound(t, 15*time.Second, Options{Port: port, Attach: true, AppVersion: "0.4.2950", Env: []string{"SIDECAR_FAKE_SERVER=1"}})
+	if !s.Owned || s.Daemon {
+		t.Fatalf("expected a server of the app's own, got %+v", s)
+	}
+}

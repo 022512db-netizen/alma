@@ -307,7 +307,7 @@ func TestCoreCallMirrorsNode(t *testing.T) {
 		"const held = live.filter(t => (own !== null ? t.address === own && !t.labels?.[TAB_LABEL] : t.labels?.[TAB_LABEL] === want));",
 		"const far = (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels, on: machine }, 30_000)) as CoreTerminal;",
 		"await this.options.beforeLocalShell?.();",
-		"run = (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels }, 15_000)) as CoreTerminal;",
+		"run = (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels, ...more }, 15_000)) as CoreTerminal;",
 		".call('machine.add', { name: `wsl-${distro.toLowerCase().replace(/[^\\w-]+/g, '-')}`, via }, 60_000)",
 		".call('terminal.kill', { terminal: a }, 15_000)",
 		"if (err instanceof HerdrRpcError && err.code === 'not_found' && (/terminal/i.test(err.message) || /^(pane|agent)\\./.test(method)))",

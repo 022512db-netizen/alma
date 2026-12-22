@@ -127,6 +127,11 @@ export interface TaskRequest {
     callerWorkspace?: string;
     /** Calling Herdr pane id, used to resolve caller's workspace from snapshot when callerWorkspace is omitted. */
     callerPane?: string;
+    /**
+     * The Herdr Core pane the chat is started for (a lead's thread: its lead's pane): the new
+     * terminal's parent, so every client's agents list nests it from parent_pane_id alone.
+     */
+    parentPane?: string;
     /** Open the tab with only a shell: a chat brought back asleep starts its agent when woken (index.ts openAsleep). */
     noAgent?: boolean;
 }
@@ -788,11 +793,18 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
         cwd = req.cwd ? trimSlash(req.cwd) : ws.folder;
         const params: Record<string, unknown> = { workspace_id: ws.workspace_id, focus: false };
         if (cwd) params.cwd = here(cwd);
+        if (isCoreId(ws.workspace_id) && isCoreId(req.parentPane)) params.parent_pane = req.parentPane;
         pane = firstPaneId(await deps.call('tab.create', params));
     } else {
         cwd = trimSlash(req.cwd!);
         label = req.workspace || baseLabel(cwd);
-        const made = await deps.call('workspace.create', { label, cwd: here(cwd), focus: false });
+        const made = await deps.call('workspace.create', {
+            label,
+            cwd: here(cwd),
+            focus: false,
+            // The old herdr never sees it (toBackend).
+            ...(isCoreId(req.parentPane) ? { parent_pane: req.parentPane } : {}),
+        });
         pane = firstPaneId(made);
         workspaceId = ((made as { workspace?: { workspace_id?: string } })?.workspace?.workspace_id as string) ?? '';
     }

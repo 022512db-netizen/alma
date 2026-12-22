@@ -409,6 +409,8 @@ type Service struct {
 	remote       map[string]*remoteCache
 	remoteAgents map[string]*remoteAgentsCache
 	stopTick     chan struct{}
+	// fileAt is leads.json as last read or written here (syncFile).
+	fileAt fileStamp
 }
 
 // New loads the store.
@@ -453,25 +455,123 @@ func computerFrom(v any) *Computer {
 }
 
 func (s *Service) load() {
+	st := statFile(s.o.File)
 	b, err := os.ReadFile(s.o.File)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			log.Printf("[lead] load: %v", err)
 		}
+		s.fileAt = st
 		return
 	}
+	s.fileAt = st
+	parseStore(b, s)
+}
+
+// fileStamp is a file's identity as far as a change goes.
+type fileStamp struct {
+	mod  time.Time
+	size int64
+	ok   bool
+}
+
+func statFile(path string) fileStamp {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return fileStamp{}
+	}
+	return fileStamp{fi.ModTime(), fi.Size(), true}
+}
+
+// Leads.json is read once, at start, and written whole on each change. A
+// second server on the same data folder (0.4.2950's update started one on
+// 23002 beside the daemon on 23001: bot@telestargate) wrote leads this one
+// never saw — `alma lead` talked to one, the window to the other — and its
+// next save dropped them. So before the state is used, a leads.json that
+// changed since it was last read or written here is read again, and what
+// it has that this one has not — leads, their threads, handoffs — is added.
+// Added only: what this one changed itself (a thread's state, say) is
+// never taken back by an older copy.
+
+// lock takes s.mu, with leads.json's changes from elsewhere in.
+func (s *Service) lock() {
+	s.mu.Lock()
+	s.syncFile()
+}
+
+// syncFile merges leads.json when another process changed it; s.mu held.
+func (s *Service) syncFile() {
+	if s.o.File == "" {
+		return
+	}
+	st := statFile(s.o.File)
+	if st == s.fileAt || !st.ok {
+		return
+	}
+	b, err := os.ReadFile(s.o.File)
+	if err != nil {
+		return
+	}
+	s.fileAt = st
+	var in Service
+	in.leads = map[string]*leadRec{}
+	if !parseStore(b, &in) {
+		return
+	}
+	added := 0
+	for _, k := range in.order {
+		l := in.leads[k]
+		have := s.leads[k]
+		if have == nil {
+			s.order = append(s.order, k)
+			s.leads[k] = l
+			added++
+			continue
+		}
+		known := make(map[string]bool, len(have.Children))
+		for _, c := range have.Children {
+			known[c.Ref] = true
+		}
+		for _, c := range l.Children {
+			if !known[c.Ref] {
+				have.Children = append(have.Children, c)
+				added++
+			}
+		}
+	}
+	type hkey struct {
+		from, to string
+		at       int64
+	}
+	seen := make(map[hkey]bool, len(s.handoffs))
+	for _, h := range s.handoffs {
+		seen[hkey{h.From, h.To, h.At}] = true
+	}
+	for _, h := range in.handoffs {
+		if !seen[hkey{h.From, h.To, h.At}] {
+			s.handoffs = append(s.handoffs, h)
+			added++
+		}
+	}
+	if added > 0 {
+		log.Printf("[lead] leads.json was changed by another process: %d new entries read", added)
+	}
+}
+
+// parseStore reads leads.json into s's order, leads and handoffs.
+func parseStore(b []byte, s *Service) bool {
 	v, err := jsonx.Parse(b)
 	if err != nil {
 		log.Printf("[lead] load: %v", err)
-		return
+		return false
 	}
 	raw, ok := v.(*jsonx.Object)
 	if !ok {
-		return
+		return false
 	}
 	leads, ok := raw.Val("leads").(*jsonx.Object)
 	if !ok {
-		return
+		return false
 	}
 	v1 := num(raw.Val("version")) != 2
 	for _, k := range leads.Keys() {
@@ -512,6 +612,7 @@ func (s *Service) load() {
 			FromAgent: str(ho.Val("fromAgent")), Computer: computerFrom(ho.Val("computer")), Title: str(ho.Val("title")),
 			FromTitle: str(ho.Val("fromTitle")), Note: str(ho.Val("note")), At: int64(num(ho.Val("at")))})
 	}
+	return true
 }
 
 func (c *childRec) json() *jsonx.Object {
@@ -582,7 +683,11 @@ func (s *Service) save() {
 		if err := os.WriteFile(tmp, jsonx.MarshalIndent(s.storeJSON(), " "), 0o644); err != nil {
 			return err
 		}
-		return os.Rename(tmp, s.o.File)
+		if err := os.Rename(tmp, s.o.File); err != nil {
+			return err
+		}
+		s.fileAt = statFile(s.o.File) // its own write is not a change from elsewhere
+		return nil
 	}()
 	if err != nil {
 		log.Printf("[lead] save: %v", err)
@@ -596,7 +701,7 @@ func (s *Service) changed(refs ...string) {
 
 // Start begins the sweeps (idempotent).
 func (s *Service) Start() {
-	s.mu.Lock()
+	s.lock()
 	if s.stopTick != nil {
 		s.mu.Unlock()
 		return
@@ -625,7 +730,7 @@ func (s *Service) Start() {
 
 // Stop ends the sweeps.
 func (s *Service) Stop() {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	if s.stopTick != nil {
 		close(s.stopTick)
@@ -644,7 +749,7 @@ func (s *Service) ref(v any, what string) (string, *Ref, error) {
 }
 
 func (s *Service) computers(ctx context.Context) []ComputerState {
-	s.mu.Lock()
+	s.lock()
 	if s.compSet && s.now()-s.compAt < computersTTL {
 		list := s.compList
 		s.mu.Unlock()
@@ -652,7 +757,7 @@ func (s *Service) computers(ctx context.Context) []ComputerState {
 	}
 	s.mu.Unlock()
 	list, err := s.host().Computers(ctx)
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	if err != nil {
 		return s.compList
@@ -795,7 +900,7 @@ func (s *Service) describeRef(ctx context.Context, p *Ref) desc {
 	if p.Kind == "herdr" && p.ComputerID != "" {
 		s.remotePanes(ctx, p.ComputerID)
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	return s.describe(ctx, p)
 }
@@ -847,7 +952,7 @@ func (s *Service) info(ctx context.Context, l *leadRec) *jsonx.Object {
 // IsLeadThread is whether an Alma chat is in lead mode (its turns get the
 // lead's tools and instructions).
 func (s *Service) IsLeadThread(threadID string) bool {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	l := s.leads[AlmaRef(threadID)]
 	return l != nil && l.Active
@@ -856,7 +961,7 @@ func (s *Service) IsLeadThread(threadID string) bool {
 // AlmaChildren returns all direct Alma child thread IDs belonging to an Alma
 // lead (including lead-panel-archived children), for status cascade and nesting.
 func (s *Service) AlmaChildren(leadThreadID string) []string {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	l := s.leads[AlmaRef(leadThreadID)]
 	if l == nil {
@@ -874,7 +979,7 @@ func (s *Service) AlmaChildren(leadThreadID string) []string {
 // AllAlmaPairs returns every [leadThreadID, childThreadID] Alma pair recorded
 // in leads.json, used to backfill metadata.leadParentId into SQLite on startup.
 func (s *Service) AllAlmaPairs() [][2]string {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	var out [][2]string
 	for _, k := range s.order {
@@ -898,7 +1003,7 @@ func (s *Service) IsAlmaChild(threadID string) bool {
 	if threadID == "" {
 		return false
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	target := AlmaRef(threadID)
 	for _, k := range s.order {
@@ -924,7 +1029,7 @@ func (s *Service) IsChild(ref string) bool {
 	if target == "" {
 		return false
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	for _, k := range s.order {
 		l := s.leads[k]
@@ -964,7 +1069,7 @@ func canonicalRef(ref string) string {
 // ContextFor is the lead's standing instructions for its next turn; false
 // for a chat that does not lead.
 func (s *Service) ContextFor(threadID string) (string, bool) {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	l := s.leads[AlmaRef(threadID)]
 	if l == nil || !l.Active {
@@ -1004,7 +1109,7 @@ func (s *Service) StartLead(ctx context.Context, b *jsonx.Object) (*jsonx.Object
 	if p.Kind == "herdr" && p.ComputerID != "" {
 		return nil, errf(400, "a chat on another computer is put in lead mode by that computer's Alma")
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	title := ""
 	if t, ok := b.Val("title").(string); ok {
@@ -1032,7 +1137,7 @@ func (s *Service) StopLead(ctx context.Context, b *jsonx.Object) (*jsonx.Object,
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	l := s.leads[ref]
 	if l == nil {
@@ -1128,7 +1233,7 @@ func (s *Service) herdrLeadModeChanged(ref string, on, self bool) {
 // deliverNotes is one delivery at a time: a sweep during startLead's send
 // must not type the note twice.
 func (s *Service) deliverNotes(ctx context.Context) {
-	s.mu.Lock()
+	s.lock()
 	if ch := s.notesDone; ch != nil {
 		s.mu.Unlock()
 		select {
@@ -1142,13 +1247,13 @@ func (s *Service) deliverNotes(ctx context.Context) {
 	keys := append([]string(nil), s.pendingNotes.keys...)
 	s.mu.Unlock()
 	defer func() {
-		s.mu.Lock()
+		s.lock()
 		s.notesDone = nil
 		s.mu.Unlock()
 		close(ch)
 	}()
 	for _, ref := range keys {
-		s.mu.Lock()
+		s.lock()
 		text, ok := s.pendingNotes.get(ref)
 		if ok && s.leads[ref] == nil {
 			s.pendingNotes.del(ref)
@@ -1159,7 +1264,7 @@ func (s *Service) deliverNotes(ctx context.Context) {
 			continue
 		}
 		if s.tellLead(ctx, ref, text) {
-			s.mu.Lock()
+			s.lock()
 			if cur, ok := s.pendingNotes.get(ref); ok && cur == text {
 				s.pendingNotes.del(ref)
 			}
@@ -1175,7 +1280,7 @@ func (s *Service) Gate(pane string, payload any) string {
 	if pane == "" {
 		return ""
 	}
-	s.mu.Lock()
+	s.lock()
 	l := s.leads[HerdrRef(pane, "")]
 	on := l != nil && l.Active
 	s.mu.Unlock()
@@ -1191,7 +1296,7 @@ func (s *Service) SetGoal(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	l := s.ensureLead(ctx, ref, p, "")
 	l.Goal = ""
@@ -1206,7 +1311,7 @@ func (s *Service) SetGoal(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 
 // All is every lead that leads or has threads, latest first.
 func (s *Service) All(ctx context.Context) *jsonx.Object {
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	var ls []*leadRec
 	for _, k := range s.order {
@@ -1474,7 +1579,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if brief == "" {
 		return nil, errf(400, "brief required")
 	}
-	s.mu.Lock()
+	s.lock()
 	l := s.ensureLead(ctx, leadRef, leadP, "")
 	s.mu.Unlock()
 	computer, err := s.findComputer(ctx, b.Val("computer"))
@@ -1503,7 +1608,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if isolated && agent != "alma" {
 		return nil, errf(400, "--isolated is only supported for Alma chats (--agent alma)")
 	}
-	s.mu.Lock()
+	s.lock()
 	text := childBrief(str(s.info(ctx, l).Val("title")), leadRef, title, brief, nextN(l), isolated)
 	s.mu.Unlock()
 	model := trimmed(b.Val("model"))
@@ -1553,7 +1658,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 			return nil, err
 		}
 		ref := AlmaRef(threadID)
-		s.mu.Lock()
+		s.lock()
 		child, err := s.addChild(l, &childRec{Ref: ref, Agent: agent, Title: title, Origin: "spawn", Brief: brief, Isolated: isolated}, "")
 		if err != nil {
 			s.mu.Unlock()
@@ -1566,7 +1671,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 			from = leadP.ThreadID
 		}
 		status, body := s.host().SendAlma(ctx, threadID, text, from, model, effort)
-		s.mu.Lock()
+		s.lock()
 		defer s.mu.Unlock()
 		if status >= 400 {
 			msg := orHTTP(errorOf(body), status)
@@ -1604,6 +1709,14 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if sameComputer && leadDesc.workspaceID != "" {
 		body.Set("caller_workspace", leadDesc.workspaceID)
 	}
+	// A herdr lead's thread on its own computer starts as its lead's
+	// child in Herdr Core: the snapshot then says whose it is, so the
+	// agents list nests it under the lead even where this computer's
+	// leads.json is not read, as on a Mac viewing this one
+	// (bot@telestargate).
+	if sameComputer && leadP.Kind == "herdr" && leadP.Pane != "" {
+		body.Set("parent_pane", leadP.Pane)
+	}
 	if newWorkspace {
 		body.Set("new_workspace", true)
 	}
@@ -1622,7 +1735,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		return nil, err
 	}
 	ref := HerdrRef(pane, toCompID)
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	child, err := s.addChild(l, &childRec{Ref: ref, Agent: agent, Computer: computer, Title: title, Origin: "spawn", Brief: brief}, "")
 	if err != nil {
@@ -1725,7 +1838,7 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 	if explicitEffort == "" {
 		explicitEffort = trimmed(b.Val("reasoningEffort"))
 	}
-	s.mu.Lock()
+	s.lock()
 	l, err := s.leadFor(b, "child")
 	if err != nil {
 		s.mu.Unlock()
@@ -1777,7 +1890,7 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		if status >= 400 {
 			return nil, errf(status, "%s", orHTTP(errorOf(body), status))
 		}
-		s.mu.Lock()
+		s.lock()
 		working()
 		l.Updated = s.now()
 		s.save()
@@ -1845,7 +1958,7 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 			return nil, errf(502, "%s", err.Error())
 		}
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	s.freshAt[c.Ref] = s.now()
 	working()
@@ -1871,7 +1984,7 @@ func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, e
 		return nil, errf(400, "a lead cannot lead itself")
 	}
 	d := s.describeRef(ctx, p)
-	s.mu.Lock()
+	s.lock()
 	l := s.ensureLead(ctx, leadRef, leadP, "")
 	var computer *Computer
 	if p.Kind == "herdr" && p.ComputerID != "" {
@@ -1879,7 +1992,7 @@ func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, e
 	}
 	s.mu.Unlock()
 	s.refreshOne(ctx, ref, p, nil, false, "")
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	state := "idle"
 	if lv := s.live[ref]; lv != nil {
@@ -1901,7 +2014,7 @@ func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, e
 		if linker, ok := s.host().(ChildLinker); ok {
 			s.mu.Unlock()
 			linker.LinkLeadChild(ctx, p.ThreadID, leadP.ThreadID)
-			s.mu.Lock()
+			s.lock()
 		}
 	}
 	s.changed(leadRef, ref)
@@ -1910,7 +2023,7 @@ func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, e
 
 // Archive hides (or brings back) a thread.
 func (s *Service) Archive(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
-	s.mu.Lock()
+	s.lock()
 	l, err := s.leadFor(b, "child")
 	if err != nil {
 		s.mu.Unlock()
@@ -1936,7 +2049,7 @@ func (s *Service) Archive(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 			ar.ArchiveLeadChild(ctx, p.ThreadID, leadRef, archived)
 		}
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	s.changed(leadRef, childRef)
 	return s.view(ctx, c), nil
@@ -1952,7 +2065,7 @@ func (s *Service) Status(ctx context.Context, q *jsonx.Object) (*jsonx.Object, e
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
+	s.lock()
 	defer s.mu.Unlock()
 	l := s.leads[ref]
 	if l == nil {
