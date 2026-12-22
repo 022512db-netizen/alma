@@ -40,6 +40,7 @@ func TestG245Parker(t *testing.T) {
 	mirror := &tasks.Mirror{}
 	s := &Server{Child: nodechild.New(nodechild.Config{Lazy: true, Logf: t.Logf}), db: db, Bridge: b, Threads: th,
 		Registry: router.New(""), taskMirror: mirror, Capture: &capturehost.Service{}}
+	s.early.Store(true)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s.parkCtx.Store(&ctx)
@@ -111,6 +112,15 @@ func TestG245Parker(t *testing.T) {
 		t.Fatalf("boot need: parked %v hold %q", parked, hold)
 	}
 	bootNeed = ""
+
+	// A launch that left a startup step to Node: no Go route serves while
+	// Node is parked, so it stays up (Discord: watsonldac).
+	s.early.Store(false)
+	s.earlyWhy = "step left: x"
+	if parked, hold := s.parkCheck(ctx, later()); parked || hold != "startup steps left to Node (step left: x)" {
+		t.Fatalf("early off: parked %v hold %q", parked, hold)
+	}
+	s.early.Store(true)
 
 	// The power feed is not use: unused, so parked.
 	s.parkUse("proxy POST /api/native-power")
@@ -204,5 +214,29 @@ func TestG245ParkWindowCap(t *testing.T) {
 		if got := parkWindowAfter(parks); got != want {
 			t.Fatalf("after %d parks: %s, want %s", parks, got, want)
 		}
+	}
+}
+
+// TestG245ParkedReadyWakes: a Go route's wait on a parked Node (early
+// serving off) wakes it instead of waiting 30 s for nothing and answering
+// 503 until Alma quits (Discord: watsonldac).
+func TestG245ParkedReadyWakes(t *testing.T) {
+	s := &Server{Child: nodechild.New(nodechild.Config{Lazy: true, Logf: t.Logf})}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	// Never woken: a wait during the launch does not wake Node.
+	_ = s.goReady(ctx)
+	if !s.Child.Idle() {
+		t.Fatal("a wait before any park woke Node")
+	}
+	s.need("boot: startup steps left to Node")
+	if !s.Child.Park("test") || !s.Child.Idle() {
+		t.Fatal("not parked")
+	}
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel2()
+	_ = s.goReady(ctx2)
+	if s.Child.Idle() {
+		t.Fatal("a Go route's wait left the parked Node asleep")
 	}
 }

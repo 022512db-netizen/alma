@@ -163,6 +163,17 @@ func (s *Server) parkHold(ctx context.Context) string {
 	if s.Capture.NodeOwned() {
 		return "the capture host is Node's"
 	}
+	// A launch that left a startup step to Node serves no route before
+	// Node is ready (goReady): a park there left every Go route waiting
+	// 30 s for a Node nothing woke, then answering 503 "Alma server is
+	// starting", until Alma was quit (Discord: watsonldac).
+	if !s.early.Load() {
+		hold := "startup steps left to Node"
+		if s.earlyWhy != "" {
+			hold += " (" + s.earlyWhy + ")"
+		}
+		return hold
+	}
 	return parkBootNeed(s, ctx)
 }
 

@@ -97,6 +97,11 @@ func (s *Server) goReady(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+	if s.lazy() && s.Child.Idle() && s.Child.Parks() > 0 {
+		// A parked Node with early serving off: the wait is for a Node
+		// only a wake brings back (Discord: watsonldac).
+		s.need("ready: Node parked, startup steps left to it")
+	}
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
