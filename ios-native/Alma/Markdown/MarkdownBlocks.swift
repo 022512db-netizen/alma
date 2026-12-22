@@ -811,6 +811,7 @@ struct CodeBlockView: View {
     let source: String
     var streaming = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var copied = false
     @State private var copiedAt: Date?
     @State private var copyTask: Task<Void, Never>?
@@ -871,7 +872,7 @@ struct CodeBlockView: View {
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    ScrollsIfWide {
+                    ScrollsIfWide(least: WideBound.code(p.code, typeSize: typeSize)) {
                         // Its full height: in a horizontal ScrollView the text was
                         // proposed too little and lost its last line to "…".
                         HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
@@ -894,14 +895,97 @@ struct CodeBlockView: View {
 /// the row was laid out again: tables and code blocks showed empty while
 /// the paragraphs round them read fine (yetone/alma-releases#953). Most
 /// fit the column, and those are drawn as they are.
+///
+/// `least`, a width the content cannot be drawn narrower than, skips the
+/// trial when it is wider than any window: ViewThatFits laid the content
+/// out once to find it too wide and again inside the ScrollView, two view
+/// trees for one block, ~10 ms of a wide reply's row on its way on screen.
 struct ScrollsIfWide<Content: View>: View {
+    var least: CGFloat = 0
     @ViewBuilder let content: Content
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            content
+        if least > WideBound.widestWindow {
             ScrollView(.horizontal, showsIndicators: false) { content }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                content
+                ScrollView(.horizontal, showsIndicators: false) { content }
+            }
         }
+    }
+}
+
+/// Lower bounds on how wide a block is drawn, from its text alone, for
+/// ScrollsIfWide. Each errs narrow: what it cannot be sure of counts as
+/// nothing, so a block it calls wider than the window always is.
+@MainActor enum WideBound {
+    /// The widest window the app has: no column is wider.
+    static var widestWindow: CGFloat {
+        let w = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).map(\.bounds.width).max() ?? 0
+        return w > 0 ? w : .infinity
+    }
+
+    private static var advances: [CGFloat: CGFloat] = [:]
+    /// One column of the monospaced system font at `size`.
+    private static func monoAdvance(_ size: CGFloat) -> CGFloat {
+        if let a = advances[size] { return a }
+        let a = ("0" as NSString).size(withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: size, weight: .regular)]).width
+        advances[size] = a
+        return a
+    }
+
+    /// A code block: its longest line in printable ASCII columns of the
+    /// code font (Font.code, callout monospaced), and the 12 pt padding
+    /// either side. Tabs and anything outside ASCII count as nothing.
+    static func code(_ code: String, typeSize: DynamicTypeSize) -> CGFloat {
+        var longest = 0, columns = 0
+        for u in code.utf8 {
+            if u == 0x0A { longest = max(longest, columns); columns = 0 }
+            else if u >= 0x20 && u < 0x7F { columns += 1 }
+        }
+        longest = max(longest, columns)
+        guard longest > 0 else { return 0 }
+        let size = UIFont.preferredFont(forTextStyle: .callout, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))).pointSize
+        return CGFloat(longest) * monoAdvance(size) * 0.97 + 24
+    }
+
+    /// A table (as Markdown): each column at least its 72 pt cell, or its
+    /// widest cell's text and the 12 pt padding either side. A cell with a
+    /// link, an image, math or HTML counts as empty; a table with an escape
+    /// (`\|` splits no cell) is not measured.
+    static func table(_ markdown: String, typeSize: DynamicTypeSize) -> CGFloat {
+        guard !markdown.contains("\\") else { return 0 }
+        let size = round(typeSize.markdownBody * 15 / 17)
+        let body = UIFont.systemFont(ofSize: size)
+        let code = UIFont.monospacedSystemFont(ofSize: size * 0.9, weight: .regular)
+        var widths: [CGFloat] = []
+        var columns: Int?
+        for line in markdown.split(separator: "\n") {
+            var row = line.trimmingCharacters(in: .whitespaces)
+            guard row.hasPrefix("|") else { continue }
+            row.removeFirst()
+            if row.hasSuffix("|") { row.removeLast() }
+            let cells = row.split(separator: "|", omittingEmptySubsequences: false)
+            if cells.allSatisfy({ $0.allSatisfy { "-: ".contains($0) } }) { continue }
+            // The header row sets the columns; a body row's extra cells are dropped.
+            let count = columns ?? cells.count
+            columns = count
+            for (i, raw) in cells.prefix(count).enumerated() {
+                let cell = raw.trimmingCharacters(in: .whitespaces)
+                var w: CGFloat = 0
+                if !cell.contains(where: { "$<[!&".contains($0) }) {
+                    for (j, piece) in cell.split(separator: "`", omittingEmptySubsequences: false).enumerated() {
+                        let text = j % 2 == 1 ? String(piece) : String(piece.filter { !"*_~".contains($0) })
+                        w += (text as NSString).size(withAttributes: [.font: j % 2 == 1 ? code : body]).width
+                    }
+                }
+                let col = max(72, w.isFinite ? w * 0.95 + 24 : 0)
+                if i < widths.count { widths[i] = max(widths[i], col) } else { widths.append(col) }
+            }
+        }
+        return widths.reduce(0, +)
     }
 }
 

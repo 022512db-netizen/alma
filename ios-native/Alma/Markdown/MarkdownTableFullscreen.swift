@@ -542,11 +542,12 @@ struct MarkdownTableBlockView: View {
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrComputer) private var herdrComputer
     @Environment(\.openOnComputer) private var openOnComputer
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let barHeight: CGFloat = 32
 
     var body: some View {
-        ScrollsIfWide {
+        ScrollsIfWide(least: WideBound.table(content.renderMarkdown(), typeSize: typeSize)) {
             label
                 .markdownTableBorderStyle(.init(.insideHorizontalBorders, color: Theme.Surface.separator))
                 .markdownTableBackgroundStyle(.clear)
