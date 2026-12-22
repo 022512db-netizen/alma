@@ -868,7 +868,7 @@ func (h leadHerdr) Panes() []lead.Pane {
 		if cwd == "" {
 			cwd = wsFolder[str("workspace_id")]
 		}
-		out = append(out, lead.Pane{ID: str("pane_id"), WorkspaceID: str("workspace_id"), Agent: str("agent"), AgentStatus: str("agent_status"), TurnTitle: str("turn_title"), Cwd: cwd})
+		out = append(out, lead.Pane{ID: str("pane_id"), WorkspaceID: str("workspace_id"), Agent: str("agent"), AgentStatus: str("agent_status"), TurnTitle: str("turn_title"), Cwd: cwd, BlockedKind: str("blocked_kind")})
 	}
 	return out
 }

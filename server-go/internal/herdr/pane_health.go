@@ -806,6 +806,50 @@ func CodexScreenShowsNewSession(screen string) bool {
 	return false
 }
 
+// sleepNoticeMark and sleepNoticeEnd open and close sleepNoticeText.
+const (
+	sleepNoticeMark = "[Alma] Asleep:"
+	sleepNoticeEnd  = "alma herdr sleep'"
+)
+
+// ScreenShowsAsleep is whether screen ends at Alma's sleep notice: the
+// notice (wrapped over any number of rows) and then only the shell's
+// prompt, at most two rows of it. Such a pane is a chat Alma put to sleep,
+// not an agent that crashed, even where the resume command its agent
+// printed on quitting sits above the notice (Discord: lzyleo.).
+func ScreenShowsAsleep(screen string) bool {
+	if screen == "" {
+		return false
+	}
+	clean := stripHealthAnsi(screen)
+	at := strings.LastIndex(clean, sleepNoticeMark)
+	if at < 0 || !looksLikeAnyShellPrompt(clean) {
+		return false
+	}
+	// Rows wrap the notice anywhere, so its end is found in the rows
+	// joined; the rows after the one it ends on are the prompt.
+	rows := strings.Split(clean[at:], "\n")
+	joined := ""
+	end := -1
+	for i, r := range rows {
+		joined += strings.TrimRight(r, " \t\r")
+		if strings.Contains(joined, sleepNoticeEnd) {
+			end = i
+			break
+		}
+	}
+	if end < 0 {
+		return false
+	}
+	after := 0
+	for _, r := range rows[end+1:] {
+		if strings.TrimSpace(r) != "" {
+			after++
+		}
+	}
+	return after >= 1 && after <= 2
+}
+
 // ParseScreenDisconnected detects when an agent has disconnected or exited to
 // a bare shell prompt and printed a reconnect/resume command (e.g., Codex's
 // "Disconnected from this task. Any running work continues. To reconnect, run:

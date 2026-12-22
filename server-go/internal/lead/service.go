@@ -125,6 +125,19 @@ type AlmaStatus struct {
 // Pane is a herdr chat in the snapshot; "" fields are null.
 type Pane struct {
 	ID, WorkspaceID, Agent, AgentStatus, TurnTitle, Cwd string
+	// BlockedKind is why a blocked pane is blocked ("disconnected", …).
+	BlockedKind string
+}
+
+// threadStatus is the pane's status as its thread's: an agent that quit
+// to a shell (disconnected) has stopped, it does not need the user, so a
+// finished thread whose agent went away is not reported again
+// (Discord: lzyleo.).
+func (p *Pane) threadStatus() string {
+	if p.AgentStatus == "blocked" && p.BlockedKind == "disconnected" {
+		return "idle"
+	}
+	return p.AgentStatus
 }
 
 // ComputerState is another computer as computers.ts lists it.

@@ -63,6 +63,9 @@ type PaneExtras struct {
 	RemoteAddress func(paneID string) string
 	// PaneHealth reports abnormal states (usage limit, disconnected agent).
 	PaneHealth func(paneID string, p *jsonx.Object) (*UsageLimitInfo, *DisconnectedInfo)
+	// AsleepScreen is PaneReaders.AsleepScreen: whether the pane's screen
+	// ends at Alma's sleep notice.
+	AsleepScreen func(paneID string) (info *DisconnectedInfo, asleep, known bool)
 	// StaleBlocked reports when a "blocked" pane's screen is a bare shell prompt.
 	StaleBlocked func(paneID string, p *jsonx.Object) bool
 	// ObserveUsageLimit auto-arms a scheduled resume when a pane hits a usage limit.
@@ -99,8 +102,37 @@ func paneFolderOf(p *jsonx.Object) any {
 func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	// A sleeping chat shows its agent and session as they were.
 	overlay, woke := x.Asleep.Overlay(id, raw)
+	if woke && x.AsleepScreen != nil && raw.Val("agent_status") != "working" {
+		// herdr names an agent again, but a screen that still ends at the
+		// sleep notice says it is a stale report, not a wake; until the
+		// screen is read the chat stays asleep (Discord: lzyleo.).
+		_, asleep, known := x.AsleepScreen(id)
+		if !known && x.PaneHealth != nil {
+			x.PaneHealth(id, raw) // reads the screen
+			_, asleep, known = x.AsleepScreen(id)
+		}
+		if asleep || !known {
+			if ov := x.Asleep.AsleepOverlay(id); ov != nil {
+				overlay, woke = ov, false
+			}
+		}
+	}
 	if woke {
 		x.Asleep.Wake(id, -1)
+	}
+	if overlay == nil && !woke && x.AsleepScreen != nil && raw.Val("agent_status") != "working" {
+		// Asleep on screen with no entry for it: filed again, so it shows
+		// sleeping and wakes into its session.
+		if info, asleep, _ := x.AsleepScreen(id); asleep && info != nil {
+			if a, _ := routeField(raw, "agent").(string); a == "" || a == info.Agent {
+				if x.Asleep.Adopt(id, info.Agent, info.SessionID, paneFolderOf(raw), -1) {
+					overlay, _ = x.Asleep.Overlay(id, raw)
+					if overlay == nil {
+						overlay = x.Asleep.AsleepOverlay(id)
+					}
+				}
+			}
+		}
 	}
 	pane := raw
 	if overlay != nil {

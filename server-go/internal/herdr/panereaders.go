@@ -104,6 +104,10 @@ type paneHealthSeen struct {
 	trMtime       float64
 	trSize        int64
 	trLimit       *UsageLimitInfo
+	// asleep: the screen ends at Alma's sleep notice; asleepInfo is the
+	// resume command its agent printed above it (nil for none).
+	asleep     bool
+	asleepInfo *DisconnectedInfo
 }
 
 // piGoalSeen is an omp or pi pane's goal mode as its transcript last said,
@@ -909,6 +913,7 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 		if h := r.health[id]; h != nil && (h.limit != nil || h.disc != nil || h.bareShell || h.hasScreen) {
 			h.limit, h.disc, h.trLimit, h.bareShell = nil, nil, nil, false
 			h.hasScreen, h.screenText, h.screenAgent, h.screenSess = false, "", "", ""
+			h.asleep, h.asleepInfo = false, nil
 		}
 		r.mu.Unlock()
 		return nil, nil
@@ -991,6 +996,13 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 			}
 			nowT := time.UnixMilli(int64(r.now()))
 			disc := ParseScreenDisconnected(text)
+			// A chat Alma put to sleep: the resume command above the
+			// notice is its agent quitting, not a disconnect.
+			asleep := ScreenShowsAsleep(text)
+			var asleepInfo *DisconnectedInfo
+			if asleep {
+				asleepInfo, disc = disc, nil
+			}
 			var lim *UsageLimitInfo
 			if disc == nil && agent != "" {
 				lim = ParseScreenUsageLimit(text, nowT)
@@ -1003,8 +1015,9 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 				cur = &paneHealthSeen{}
 				r.health[id] = cur
 			}
-			changed := !cur.limit.Equal(lim) || !cur.disc.Equal(disc) || cur.bareShell != bareShell
+			changed := !cur.limit.Equal(lim) || !cur.disc.Equal(disc) || cur.bareShell != bareShell || cur.asleep != asleep || !cur.asleepInfo.Equal(asleepInfo)
 			cur.limit, cur.disc, cur.bareShell = lim, disc, bareShell
+			cur.asleep, cur.asleepInfo = asleep, asleepInfo
 			cur.hasScreen, cur.screenText, cur.screenAgent, cur.screenSess = true, text, agent, sessVal
 			notifyCodexNew := false
 			if codexNew {
@@ -1032,6 +1045,24 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 		return trLimit, nil
 	}
 	return screenLimit, nil
+}
+
+// AsleepScreen is what the pane's last screen read says of Alma's sleep
+// notice: asleep when the screen ends at it, with the agent and session the
+// resume command above it names (nil when none shows). known is false while
+// there is no read since the pane last showed as asleep; true, and not
+// asleep, where screens are not read at all.
+func (r *PaneReaders) AsleepScreen(id string) (info *DisconnectedInfo, asleep, known bool) {
+	if r == nil || !r.EnableHealth || r.Call == nil || id == "" {
+		return nil, false, true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h := r.health[id]
+	if h == nil || !h.hasScreen {
+		return nil, false, false
+	}
+	return h.asleepInfo, h.asleep, true
 }
 
 // StaleBlocked reports whether a pane herdr/hc still marks "blocked" is

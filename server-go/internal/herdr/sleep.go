@@ -120,6 +120,8 @@ type HerdrSleep struct {
 	stamp     string
 	checkedAt float64
 	woken     map[string]*sleepWoken
+	// wokeAt is when each chat last woke; Carry's woken may be gone sooner.
+	wokeAt map[string]float64
 	// Now is Date.now.
 	Now func() float64
 }
@@ -128,7 +130,7 @@ type HerdrSleep struct {
 // Alma server on this herdr: each reads it again when another changed it.
 // `legacy` files (one per data folder, before) are taken in once.
 func NewHerdrSleep(file string, legacy []string) *HerdrSleep {
-	s := &HerdrSleep{file: file, panes: newPaneMap(), woken: map[string]*sleepWoken{}, Now: sleepNowMS}
+	s := &HerdrSleep{file: file, panes: newPaneMap(), woken: map[string]*sleepWoken{}, wokeAt: map[string]float64{}, Now: sleepNowMS}
 	s.reload()
 	took := false
 	for _, old := range legacy {
@@ -284,6 +286,10 @@ func (s *HerdrSleep) Wake(paneID string, now float64) {
 		as, _ := p.Val("agent_session").(*jsonx.Object)
 		s.woken[paneID] = &sleepWoken{agent: p.Val("agent"), agentSession: cloneObj(as), terminalTitle: p.Val("terminal_title"), at: now}
 	}
+	if s.wokeAt == nil {
+		s.wokeAt = map[string]float64{}
+	}
+	s.wokeAt[paneID] = now
 	s.remove(paneID)
 }
 
@@ -366,6 +372,65 @@ func (s *HerdrSleep) Overlay(paneID string, pane *jsonx.Object) (overlay *jsonx.
 	if jsonx.Truthy(routeField(pane, "agent")) {
 		return nil, p.Val("asleep") == true
 	}
+	return sleepingOverlay(p), false
+}
+
+// AsleepOverlay is Overlay for a pane herdr still names an agent in while
+// its screen shows it asleep: nil when it has no entry.
+func (s *HerdrSleep) AsleepOverlay(paneID string) *jsonx.Object {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh(false)
+	if p := s.panes.get(paneID); p != nil {
+		return sleepingOverlay(p)
+	}
+	return nil
+}
+
+// Adopt files a pane whose screen ends at the sleep notice but which has
+// no entry (lost to a restart or a stale agent report) as asleep again, so
+// it shows sleeping and wakes into its session instead of passing for a
+// disconnect (Discord: lzyleo.). Not for a chat woken a short while ago,
+// whose screen may still show the notice. False when it did nothing.
+func (s *HerdrSleep) Adopt(paneID, agent, sessionID string, cwd any, now float64) bool {
+	if paneID == "" || agent == "" || sessionID == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if now < 0 {
+		now = s.Now()
+	}
+	if at, ok := s.wokeAt[paneID]; ok {
+		if now-at < WokenCarryMS {
+			return false
+		}
+		delete(s.wokeAt, paneID)
+	}
+	s.refresh(true)
+	if s.panes.has(paneID) {
+		return false
+	}
+	e := jsonx.NewObject()
+	e.Set("pane_id", paneID)
+	e.Set("agent", agent)
+	e.Set("agent_session", obj("agent", agent, "kind", "id", "value", sessionID))
+	e.Set("args", []any{})
+	if c, ok := cwd.(string); ok && c != "" {
+		e.Set("cwd", c)
+	} else {
+		e.Set("cwd", nil)
+	}
+	e.Set("terminal_title", nil)
+	e.Set("slept_at", now)
+	e.Set("asleep", true)
+	s.panes.set(paneID, e)
+	s.save()
+	return true
+}
+
+// sleepingOverlay is what a sleeping entry shows over its pane.
+func sleepingOverlay(p *jsonx.Object) *jsonx.Object {
 	as, _ := p.Val("agent_session").(*jsonx.Object)
 	o := jsonx.NewObject()
 	o.Set("agent", p.Val("agent"))
@@ -375,7 +440,7 @@ func (s *HerdrSleep) Overlay(paneID string, pane *jsonx.Object) (overlay *jsonx.
 	if t := p.Val("terminal_title"); jsonx.Truthy(t) {
 		o.Set("terminal_title_stripped", t)
 	}
-	return o, false
+	return o
 }
 
 // refresh reads the file again when another process wrote it. Reads look

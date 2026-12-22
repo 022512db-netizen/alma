@@ -329,7 +329,7 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 	var hp *herdrPane
 	status, title := "", ""
 	if pane != nil {
-		status, title = pane.AgentStatus, pane.TurnTitle
+		status, title = pane.threadStatus(), pane.TurnTitle
 		landed(status)
 		hp = &herdrPane{agent: pane.Agent, status: status}
 	}
@@ -433,7 +433,7 @@ func (s *Service) Sweep(ctx context.Context) {
 	if len(localSettled) > 0 && panes != nil {
 		for _, it := range localSettled {
 			pane := panes[it.p.Pane]
-			if pane != nil && (pane.AgentStatus == "working" || pane.AgentStatus == "blocked") {
+			if pane != nil && (pane.threadStatus() == "working" || pane.threadStatus() == "blocked") {
 				it.settledState = ""
 				pollItems = append(pollItems, it)
 				activeRefs[it.c.Ref] = true
@@ -443,7 +443,7 @@ func (s *Service) Sweep(ctx context.Context) {
 			title := ""
 			if pane != nil {
 				title = pane.TurnTitle
-				hp = &herdrPane{agent: pane.Agent, status: pane.AgentStatus}
+				hp = &herdrPane{agent: pane.Agent, status: pane.threadStatus()}
 			}
 			state := herdrState(hp, true, false)
 			s.mu.Lock()

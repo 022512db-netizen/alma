@@ -2099,3 +2099,17 @@ func TestLeadSendAndHandoffEffort(t *testing.T) {
 		t.Fatalf("expected handoff invalid effort error, got %v", err)
 	}
 }
+
+// A done Codex thread whose agent quit to a shell (disconnected) reads as
+// stopped, not as needing the user, so it is not reported again
+// (Discord: lzyleo.).
+func TestDisconnectedPaneIsNotNeedsYou(t *testing.T) {
+	p := &Pane{Agent: "codex", AgentStatus: "blocked", BlockedKind: "disconnected"}
+	if got := herdrState(&herdrPane{agent: p.Agent, status: p.threadStatus()}, true, false); got != "idle" {
+		t.Fatalf("disconnected pane: %q, want idle", got)
+	}
+	ask := &Pane{Agent: "codex", AgentStatus: "blocked", BlockedKind: "permission"}
+	if got := herdrState(&herdrPane{agent: ask.Agent, status: ask.threadStatus()}, true, false); got != "needs_you" {
+		t.Fatalf("a permission prompt: %q, want needs_you", got)
+	}
+}
