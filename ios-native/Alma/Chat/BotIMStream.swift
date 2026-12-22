@@ -134,6 +134,21 @@ enum BotIMLayout {
         return c
     }
 
+    /// Whether a bot's words are written in Markdown — a table, code, a
+    /// link, bold, strikethrough, a heading, a list, a quote or an HTML tag
+    /// — and so draw as the chat draws a reply rather than as typed. Before,
+    /// a bot DM's report showed its `**`, its `| a | b |` table rows, its
+    /// `- ` lines and the stray `</p>` a model closed it with, all as text
+    /// (X: @MindfulReturn). The desktop's rule (bots_im.go botIMMarkdownRe).
+    static func readsAsMarkdown(_ text: String) -> Bool {
+        let range = NSRange(text.startIndex..., in: text)
+        return markdownCue.firstMatch(in: text, range: range) != nil
+    }
+
+    private static let markdownCue = try! NSRegularExpression(
+        pattern: #"^\s*\|.*\|\s*$|`|\]\(|\*\*|__|~~|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>|^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)"#,
+        options: [.anchorsMatchLines])
+
     /// The bubble's words: mentions inline in the highlight colour, no chips
     /// and no block of their own.
     static func attributed(_ segments: [MessageText.Segment], highlight: Color) -> AttributedString {
@@ -284,7 +299,14 @@ struct BotIMRow: View {
                 ChatFilePart(part: part)
                     .frame(maxWidth: maxContent, alignment: info.side == .mine ? .trailing : .leading)
             }
-            if !parsed.plain.isEmpty {
+            if info.side == .theirs, BotIMLayout.readsAsMarkdown(message.imText) {
+                // A bot's reply in Markdown reads as the chat reads it: bold,
+                // tables and lists drawn, its HTML dropped, at the bubble's
+                // 14pt (.xSmall is the 14pt body, TextSize.swift).
+                MarkdownText(text: message.imText)
+                    .environment(\.dynamicTypeSize, .xSmall)
+                    .frame(maxWidth: maxContent, alignment: .leading)
+            } else if !parsed.plain.isEmpty {
                 Text(BotIMLayout.attributed(parsed.segments, highlight: info.side == .mine ? ink : Theme.accent))
                     .font(.system(size: Self.fontSize))
                     .foregroundStyle(ink)

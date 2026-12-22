@@ -1,3 +1,5 @@
+import SwiftUI
+import UIKit
 import XCTest
 @testable import Alma
 
@@ -215,5 +217,87 @@ final class BotIMStreamTests: XCTestCase {
         // Alma's own conversation stays an Alma chat.
         XCTAssertNil(model.imKind(for: "th_main"))
         XCTAssertNil(model.imKind(for: "th_plain"))
+    }
+    /// The bot DM reply @MindfulReturn's screenshot showed as typed: bold
+    /// runs against CJK punctuation, a pipe table, lists under bold labels
+    /// and a model's stray `</p>` at the end.
+    static let stockReply = """
+    哥，**10:29 实时**数据（盘中，非收盘）：
+
+    | 股票 | 数量 | 成本价 | 现价 | 今日涨跌 | 市值 | 浮动盈亏 | 今日市值变动 |
+    |---|---|---|---|---|---|---|---|
+    | 300395 菲利华 | 2,200 | 66.32 | 65.48 | -0.67% | 144,056 | **-1,848（-1.27%）** | -968 |
+    | 603986 兆易创新 | 700 | 229.35 | 222.74 | -1.32% | 155,918 | **-4,627（-2.88%）** | -2,093 |
+    | 688008 澜起科技 | 1,100 | 151.05 | 146.48 | -0.62% | 161,128 | **-5,027（-3.03%）** | -1,012 |
+
+    **汇总**
+    - 持仓市值 **461,102**，成本 **472,604**，浮动亏损 **-11,502（-2.43%）**
+    - 现金 **388,945.61**，净值 **850,047.61**
+    - 相对本金 100 万：**-14.99%**，距 110 万目标 **249,952.39**
+
+    **今早两笔卖出的实际盈亏**（已实现，含手续费）：
+    - 盐湖股份 6700 股 23.81 买 → 23.82 卖：**-124.47**（基本平进平出，手续费吃掉）
+    - 合计已实现 **-5,057.28**
+
+    **看盘一句**：三只芯片/材料票全在阴跌，留着子弹等 10:32 的确认轮看会不会换到更强的票。
+
+    </p>
+    """
+
+    /// A bot's Markdown reply draws as Markdown in its bubble, and the
+    /// stray `</p>` is HTML the Markdown drops; plain words with a mention
+    /// keep the inline accent path (X: @MindfulReturn).
+    func testBotMarkdownReplyReadsAsMarkdown() {
+        XCTAssertTrue(BotIMLayout.readsAsMarkdown(Self.stockReply))
+        XCTAssertTrue(BotIMLayout.readsAsMarkdown("| a | b |\n|---|---|\n| 1 | 2 |"))
+        XCTAssertTrue(BotIMLayout.readsAsMarkdown("- one\n- two"))
+        XCTAssertTrue(BotIMLayout.readsAsMarkdown("好的，明天见\n\n</p>"))
+        XCTAssertFalse(BotIMLayout.readsAsMarkdown("@Alma 这张图是不是太宽"))
+        XCTAssertFalse(BotIMLayout.readsAsMarkdown("a<b 1 < 2 > 0, 3-4 天"))
+
+        // The reply reaches the bubble whole, its "</p>" included: the
+        // Markdown renderer (InlineHTML) is what drops it.
+        let m = message("b1", 0, text: Self.stockReply)
+        XCTAssertTrue(m.imText.hasSuffix("</p>"))
+        let rewritten = InlineHTML.rewrite("</p>")
+        XCTAssertEqual(rewritten.trimmingCharacters(in: .whitespacesAndNewlines), "")
+        let rows = BotIMLayout.rows(for: [m], kind: .dm)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.side, .theirs)
+    }
+
+    /// Screenshots of that reply in a bot DM bubble, light and dark, for the
+    /// eye: /tmp/bot-im-md/bot-dm-markdown-{light,dark}.png on the host the
+    /// simulator runs on.
+    func testBotMarkdownReplyShots() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let dir = "/tmp/bot-im-md"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let msgs = [
+            message("u1", 0, role: "user", text: "现在怎么样"),
+            message("b1", 20, text: Self.stockReply),
+        ]
+        let rows = BotIMLayout.rows(for: msgs, kind: .dm)
+        XCTAssertEqual(rows.count, 2)
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let window = UIWindow(windowScene: scene)
+            window.overrideUserInterfaceStyle = style
+            window.frame = CGRect(x: 0, y: 0, width: 430, height: 1100)
+            window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+                ForEach(Array(zip(rows, msgs)), id: \.0.messageId) { row, m in
+                    BotIMRow(info: row, message: m)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.Personal.page))
+            window.makeKeyAndVisible()
+            RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+            window.layoutIfNeeded()
+            let img = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            try? img.pngData()?.write(to: URL(fileURLWithPath: "\(dir)/bot-dm-markdown-\(style == .dark ? "dark" : "light").png"))
+            window.isHidden = true
+        }
     }
 }
