@@ -941,7 +941,10 @@ struct ThreadsView: View {
                             // again) per touch, and with herdr's list the
                             // edge moved a few times a second.
                             if #available(iOS 26, *) {
-                                listColumn.live = true
+                                if !listColumn.live {
+                                    listColumn.live = true
+                                    listColumn.hold.inset = listColumn.hold.leading
+                                }
                                 listColumn.apply(w / max(width, 1))
                             } else {
                                 dragListWidth = w
@@ -949,6 +952,7 @@ struct ThreadsView: View {
                         } commit: { w in
                             if listColumn.live {
                                 listColumn.live = false
+                                listColumn.hold.inset = nil
                                 shownListNarrow = w < 330
                             }
                             if w == 0 { listColumn.animateNext = true }
@@ -966,7 +970,7 @@ struct ThreadsView: View {
                         if !listColumn.live { shownListNarrow = narrow }
                     }
                 } detail: {
-                    detailColumn
+                    HeldDetail(hold: listColumn.hold) { detailColumn }
                 }
                 // The list stays beside the page, in portrait too, instead
                 // of a panel over it.
@@ -3450,6 +3454,9 @@ final class SplitColumnWidth {
     /// A finger is moving the edge: the width goes on here frame by frame
     /// and reaches the view's state only when it lifts.
     var live = false
+    /// The page beside the list keeps its leading inset while `live` (see
+    /// `HeldDetail`).
+    let hold = ColumnHold()
 
     func apply(_ fraction: CGFloat) {
         self.fraction = fraction
@@ -3465,6 +3472,37 @@ final class SplitColumnWidth {
         } else {
             UIView.performWithoutAnimation(set)
         }
+    }
+}
+
+@Observable
+final class ColumnHold {
+    /// The page's leading inset, kept while a finger moves the list's edge.
+    var inset: CGFloat?
+    /// The page's leading inset as it is now: where a hold starts from.
+    @ObservationIgnored var leading: CGFloat = 0
+}
+
+/// The page beside the list. The split lays it out across the whole
+/// window and tells it where the list ends only through its leading
+/// safe-area inset, so moving the list's edge changed that inset on every
+/// frame. Everything in the page that reads its place (the title, the
+/// composer, the rows) wrote it back each time and the chat page was built
+/// again about once a frame: on a device the edge fell behind the finger.
+/// While a finger is on the edge the page keeps the inset it had (the
+/// list slides over it, or uncovers its background), and it's laid out at
+/// the new one once, when the finger lifts. Only this view reads `hold`.
+private struct HeldDetail<Content: View>: View {
+    let hold: ColumnHold
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let inset = hold.inset
+        content
+            .safeAreaPadding(.leading, inset ?? 0)
+            .ignoresSafeArea(.container, edges: inset == nil ? [] : .leading)
+            .background(Theme.Surface.background.ignoresSafeArea())
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.leading } action: { hold.leading = $0 }
     }
 }
 

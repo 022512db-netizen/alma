@@ -5793,8 +5793,7 @@ struct RailProbe: UIViewRepresentable {
     /// on frame 0 before `Probe` attaches; `Probe` still owns live updates.
     @MainActor
     static var windowHasRail: Bool {
-        guard let window = activeWindow else { return false }
-        let insets = window.safeAreaInsets
+        guard let insets = windowInsets else { return false }
         #if DEBUG
         if ProcessInfo.processInfo.environment["ALMA_DEV_RAIL"] != nil {
             return insets.right > 40
@@ -5807,11 +5806,27 @@ struct RailProbe: UIViewRepresentable {
     /// `onGeometryChange` delivers the pane's exact width.
     @MainActor
     static var fallbackRailTitleRoom: CGFloat {
-        guard let window = activeWindow else { return 280 }
-        let usable = window.bounds.width - window.safeAreaInsets.right
+        guard let window = activeWindow, let insets = windowInsets else { return 280 }
+        let usable = window.bounds.width - insets.right
         guard usable > 0 else { return 280 }
         return min(320, max(160, usable - 48))
     }
+
+    /// The window's safe area as a probe last read it. These are read
+    /// while SwiftUI builds a page (a `@State` seed, a body), and asking the
+    /// window then makes it ask the page's hosting controller whether the
+    /// status bar is hidden: SwiftUI re-enters the graph it's updating, and
+    /// a page that came up inside a layout (the iPad's chat column) spun in
+    /// an AttributeGraph cycle and never drew. The window is read directly
+    /// only before any probe has (a phone's first page); an iPad never
+    /// stands its bar down the right edge and doesn't read it at all.
+    @MainActor
+    private static var windowInsets: UIEdgeInsets? {
+        if let seen { return seen }
+        if UIDevice.current.userInterfaceIdiom == .pad { return nil }
+        return activeWindow?.safeAreaInsets
+    }
+    @MainActor fileprivate static var seen: UIEdgeInsets?
 
     @MainActor
     private static var activeWindow: UIWindow? {
@@ -5862,6 +5877,7 @@ struct RailProbe: UIViewRepresentable {
                 }
             }
             let insets = window.safeAreaInsets
+            if window.isKeyWindow || RailProbe.seen == nil { RailProbe.seen = insets }
             // Only a view whose right edge runs up to the rail stands beside
             // it. An open Duo keeps the rail on the window's far right, so
             // the list column on the left is a plain sidebar: it keeps the
