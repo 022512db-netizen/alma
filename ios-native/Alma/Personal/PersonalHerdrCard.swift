@@ -109,51 +109,50 @@ struct HerdrCardFace: View {
             guard !gone else { return }
             open()
         } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    SwiftUI.Group {
-                        if let kind {
-                            Image(kind.image).renderingMode(.template).resizable().scaledToFit().frame(width: 11, height: 11)
-                        } else {
-                            Image(systemName: "terminal").font(.system(size: 10, weight: .bold))
-                        }
-                    }
-                    // The ink disc flips to near-white in dark mode, so the mark
-                    // takes the paired on-primary ink, not a fixed white.
-                    .foregroundStyle(Theme.Personal.onPrimary)
-                    .frame(width: 20, height: 20)
-                    .background(Theme.Personal.primary, in: Circle())
-                    Text(gone ? "Herdr · Closed" : made.shown ? "Herdr · Chat" : made.reused ? "Herdr · Continued" : "Herdr · New chat")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.Personal.muted)
-                    Spacer(minLength: 0)
-                    if !gone {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.Personal.muted)
+            // The title and one line under it, as on the Mac: a turn that
+            // opened several chats lists them, where a tile each for the
+            // workspace and the status took half a screen a card (Discord: ɴᴇᴋᴏ).
+            HStack(spacing: 10) {
+                SwiftUI.Group {
+                    if let kind {
+                        Image(kind.image).renderingMode(.template).resizable().scaledToFit().frame(width: 15, height: 15)
+                    } else {
+                        Image(systemName: "terminal").font(.system(size: 12, weight: .bold))
                     }
                 }
-                Text(headline)
-                    .font(.system(size: 16.5, weight: .semibold))
-                    .foregroundStyle(Theme.Personal.ink)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 7)
-                    .padding(.bottom, 11)
-                let workspace = tile("Workspace", made.workspace, detail: HerdrChatMade.folder(cwd: pane?.cwd, workspace: made.workspace))
-                let state = tile("Status", gone ? String(localized: "Closed") : String(localized: String.LocalizationValue(status.label)), dot: gone ? nil : status)
-                TileRow { workspace; state }
-                // The tiles fill the row's height to match each other; the
-                // row takes only the taller one's. Without this the chat's
-                // hold (the newest exchange is offered the reading area)
-                // stretched the card most of a screen tall, blank below.
-                .fixedSize(horizontal: false, vertical: true)
+                // The ink disc flips to near-white in dark mode, so the mark
+                // takes the paired on-primary ink, not a fixed white.
+                .foregroundStyle(Theme.Personal.onPrimary)
+                .frame(width: 28, height: 28)
+                .background(Theme.Personal.primary, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headline)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.Personal.ink)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 5) {
+                        if !gone, status != .idle, status != .unknown {
+                            Circle().fill(status.color).frame(width: 6, height: 6)
+                        }
+                        Text(verbatim: detail(status))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Theme.Personal.muted)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !gone {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.Personal.muted)
+                }
             }
-            .padding(13)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .personalGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), .regular, shadow: false)
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .personalGlass(RoundedRectangle(cornerRadius: 16, style: .continuous), .regular, shadow: false)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .opacity(gone ? 0.6 : 1)
         }
         .buttonStyle(.pressable)
@@ -177,75 +176,11 @@ struct HerdrCardFace: View {
         return pane == nil && !gone || pane?.agentStatus == .working ? String(localized: "\(who) is on it") : who
     }
 
-    private func tile(_ key: LocalizedStringKey, _ value: String, detail: String? = nil, dot: AgentStatus? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(key)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.Personal.muted)
-            HStack(spacing: 5) {
-                if let dot, dot != .idle, dot != .unknown {
-                    Circle().fill(dot.color).frame(width: 7, height: 7)
-                }
-                Text(value)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.Personal.ink)
-                    .lineLimit(2)
-            }
-            if let detail {
-                Label(detail, systemImage: "folder")
-                    .labelStyle(FolderLabel())
-                    .lineLimit(2)
-            }
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .personalChip(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
-private struct FolderLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            configuration.icon.font(.system(size: 10))
-            configuration.title.font(.system(size: 12))
-        }
-        .foregroundStyle(Theme.Personal.muted)
-    }
-}
-
-/// Two equal columns while each tile reads whole in half the row; stacked
-/// when a long name would otherwise break or be cut.
-private struct TileRow: Layout {
-    var spacing: CGFloat = 8
-
-    private func column(_ width: CGFloat?, _ subviews: Subviews) -> CGFloat? {
-        guard let width, !subviews.isEmpty else { return nil }
-        let col = (width - spacing * CGFloat(subviews.count - 1)) / CGFloat(subviews.count)
-        return subviews.allSatisfy { $0.sizeThatFits(.unspecified).width <= col + 0.5 } ? col : nil
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +) + spacing * CGFloat(max(subviews.count - 1, 0))
-        if let col = column(width, subviews) {
-            return CGSize(width: width, height: subviews.map { $0.sizeThatFits(ProposedViewSize(width: col, height: nil)).height }.max() ?? 0)
-        }
-        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
-        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(subviews.count - 1, 0)))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        if let col = column(bounds.width, subviews) {
-            for (i, v) in subviews.enumerated() {
-                v.place(at: CGPoint(x: bounds.minX + CGFloat(i) * (col + spacing), y: bounds.minY), proposal: ProposedViewSize(width: col, height: bounds.height))
-            }
-            return
-        }
-        var y = bounds.minY
-        for v in subviews {
-            let h = v.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
-            v.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: h))
-            y += h + spacing
-        }
+    /// "Working · alma · alma-wt-chip": how the chat is doing, its
+    /// workspace, and the folder when the workspace's name doesn't say it.
+    private func detail(_ status: AgentStatus) -> String {
+        let state = gone ? String(localized: "Closed") : status == .unknown ? "Herdr" : String(localized: String.LocalizationValue(status.label))
+        return ([state, made.workspace] + [HerdrChatMade.folder(cwd: pane?.cwd, workspace: made.workspace)].compactMap { $0 })
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }

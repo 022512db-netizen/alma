@@ -48,8 +48,8 @@ final class PersonalCardHeightTests: XCTestCase {
         let natural = try height(of: card, offered: 0)
         let held = try height(of: card, offered: 1600)
         print("CARDH herdr natural=\(natural) held=\(held)")
-        XCTAssertGreaterThan(natural, 60)
-        XCTAssertLessThan(natural, 220)
+        XCTAssertGreaterThan(natural, 40)
+        XCTAssertLessThan(natural, 90)
         XCTAssertEqual(held, natural, accuracy: 1)
     }
 

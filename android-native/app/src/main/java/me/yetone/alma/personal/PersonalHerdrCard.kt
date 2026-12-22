@@ -19,14 +19,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.yetone.alma.agents.AgentGlyph
 import me.yetone.alma.agents.AgentKind
 import me.yetone.alma.agents.AgentRoute
 import me.yetone.alma.agents.AgentStatus
+import me.yetone.alma.agents.HerdrPane
 import me.yetone.alma.agents.color
 import me.yetone.alma.agents.isPastePlaceholder
 import me.yetone.alma.app.LocalApp
@@ -34,6 +33,7 @@ import me.yetone.alma.chat.Part
 import me.yetone.alma.chat.PartKind
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.L10n
 import me.yetone.alma.support.JsonValue
 
 /** [shown]: only shown (`alma herdr card`), nothing was sent to it. */
@@ -92,6 +92,17 @@ fun PersonalHerdrCard(made: HerdrChatMade) {
     // herdr is answering and the chat isn't in it: its tab was closed, even
     // when it was herdr's last (AgentsModel.chatGone).
     val gone = agents?.chatGone(made.paneID) == true
+    val tabName = pane?.let { agents?.snapshot?.tab(it.tabID) }?.takeIf { it.isNamed }?.label
+    HerdrCardFace(made, pane, gone, tabName) {
+        Haptics.impact(Haptics.Impact.Light)
+        app.open(AgentRoute.pane(made.paneID), push = true)
+    }
+}
+
+/** The card itself. [tabName]: the name the chat's tab was given (`alma herdr
+ *  new --title`), null for a tab nobody named. */
+@Composable
+internal fun HerdrCardFace(made: HerdrChatMade, pane: HerdrPane?, gone: Boolean, tabName: String? = null, open: () -> Unit = {}) {
     val status = pane?.agentStatus ?: AgentStatus.Unknown
     val kindLabel = if (gone) "Herdr · Closed" else if (made.shown) "Herdr · Chat" else if (made.reused) "Herdr · Continued" else "Herdr · New chat"
     // What the chat is on: the name its tab was given (`alma herdr new
@@ -100,97 +111,50 @@ fun PersonalHerdrCard(made: HerdrChatMade) {
     // it works: a pane with no title of its own otherwise said so long after
     // it had finished). A paste placeholder is never a name.
     val who = AgentKind.of(made.agent)?.title ?: made.agent
-    val tabName = pane?.let { agents?.snapshot?.tab(it.tabID) }?.takeIf { it.isNamed }?.label?.trim()
-    val headline = tabName?.takeUnless { isPastePlaceholder(it) }
+    val headline = tabName?.trim()?.takeUnless { it.isEmpty() || isPastePlaceholder(it) }
         ?: pane?.label?.takeIf { it.isNotEmpty() && !isPastePlaceholder(it) }
         ?: pane?.turnTitle?.takeIf { it.isNotEmpty() }
         ?: pane?.title?.takeIf { it.isNotEmpty() }
         ?: if ((pane == null && !gone) || status == AgentStatus.Working) "$who is on it" else who
     val statusText = if (gone) "Closed" else status.label
 
-    fun open() {
-        Haptics.impact(Haptics.Impact.Light)
-        app.open(AgentRoute.pane(made.paneID), push = true)
-    }
+    // "Working · alma · alma-wt-chip": how the chat is doing, its workspace,
+    // and the folder when the workspace's name doesn't say it.
+    val state = if (gone) L10n.tr("Closed") else if (status == AgentStatus.Unknown) "Herdr" else L10n.tr(status.label)
+    val detail = listOfNotNull(state, made.workspace, HerdrChatMade.folder(pane?.cwd, made.workspace)).filter { it.isNotEmpty() }.joinToString(" · ")
 
+    // The title and one line under it, as on the Mac: a turn that opened
+    // several chats lists them, where a tile each for the workspace and the
+    // status took half a screen a card (Discord: ɴᴇᴋᴏ).
     Box(Modifier.fillMaxWidth().padding(end = 40.dp)) {
-        Column(
+        Row(
             Modifier.fillMaxWidth()
                 .alpha(if (gone) 0.6f else 1f)
-                .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Regular, shadow = false)
+                .personalGlass(RoundedCornerShape(16.dp), GlassWeight.Regular, shadow = false)
                 .pressable(enabled = !gone) { open() }
                 .clearAndSetSemantics {
                     contentDescription = "$kindLabel. $headline. Workspace, ${made.workspace}. Status, $statusText."
                     if (!gone) onClick("Opens the chat in herdr") { open(); true }
                 }
-                .padding(13.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // The ink disc flips to near-white in dark mode, so the mark
-                // takes the paired on-primary ink, not a fixed white.
-                Box(Modifier.size(20.dp).background(Theme.Personal.primary, CircleShape), contentAlignment = Alignment.Center) {
-                    AgentGlyph(pane?.agent ?: made.agent, Theme.Personal.onPrimary, 11.dp)
+            // The ink disc flips to near-white in dark mode, so the mark
+            // takes the paired on-primary ink, not a fixed white.
+            Box(Modifier.size(28.dp).background(Theme.Personal.primary, CircleShape), contentAlignment = Alignment.Center) {
+                AgentGlyph(pane?.agent ?: made.agent, Theme.Personal.onPrimary, 15.dp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                T(headline, sysFont(15, FontWeight.SemiBold), Theme.Personal.ink, maxLines = 2)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (!gone && status != AgentStatus.Idle && status != AgentStatus.Unknown) {
+                        Box(Modifier.size(6.dp).background(status.color, CircleShape))
+                    }
+                    T(detail, sysFont(12).copy(fontSize = 12.5.sp), Theme.Personal.muted, maxLines = 1)
                 }
-                T(kindLabel, sysFont(13), Theme.Personal.muted, Modifier.weight(1f), maxLines = 1)
-                if (!gone) Sym("chevron.right", 12.dp, Theme.Personal.muted)
             }
-            T(
-                headline, sysFont(16, FontWeight.SemiBold).copy(fontSize = 16.5.sp), Theme.Personal.ink,
-                Modifier.padding(top = 7.dp, bottom = 11.dp), maxLines = 2,
-            )
-            TileRow {
-                Tile("Workspace", made.workspace, detail = HerdrChatMade.folder(pane?.cwd, made.workspace))
-                Tile("Status", statusText, dot = if (gone) null else status)
-            }
-        }
-    }
-}
-
-/**
- * Two equal columns while each tile reads whole in half the row; stacked
- * when a long name would otherwise break or be cut.
- */
-@Composable
-private fun TileRow(content: @Composable () -> Unit) {
-    Layout(content) { measurables, constraints ->
-        val gap = 8.dp.roundToPx()
-        val width = constraints.maxWidth
-        val n = measurables.size.coerceAtLeast(1)
-        val col = (width - gap * (n - 1)) / n
-        if (measurables.all { it.maxIntrinsicWidth(Constraints.Infinity) <= col }) {
-            val h = measurables.maxOf { it.maxIntrinsicHeight(col) }
-            val placeables = measurables.map { it.measure(Constraints.fixed(col, h)) }
-            layout(width, h) { placeables.forEachIndexed { i, p -> p.place(i * (col + gap), 0) } }
-        } else {
-            val placeables = measurables.map { it.measure(Constraints.fixed(width, it.maxIntrinsicHeight(width))) }
-            layout(width, placeables.sumOf { it.height } + gap * (placeables.size - 1)) {
-                var y = 0
-                placeables.forEach { it.place(0, y); y += it.height + gap }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Tile(key: String, value: String, detail: String? = null, dot: AgentStatus? = null) {
-    Column(
-        Modifier
-            .personalChip(RoundedCornerShape(12.dp))
-            .padding(horizontal = 11.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        T(key, sysFont(12), Theme.Personal.muted, maxLines = 1)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (dot != null && dot != AgentStatus.Idle && dot != AgentStatus.Unknown) {
-                Box(Modifier.size(7.dp).background(dot.color, CircleShape))
-            }
-            T(value, sysFont(15, FontWeight.SemiBold), Theme.Personal.ink, maxLines = 2)
-        }
-        detail?.let {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Sym("folder", 10.dp, Theme.Personal.muted, Modifier.padding(top = 1.dp))
-                T(it, sysFont(12), Theme.Personal.muted, maxLines = 2)
-            }
+            if (!gone) Sym("chevron.right", 12.dp, Theme.Personal.muted)
         }
     }
 }
