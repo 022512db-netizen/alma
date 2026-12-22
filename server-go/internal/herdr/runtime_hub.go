@@ -288,7 +288,14 @@ func (r *Runtime) localPaneCwds() []any {
 		if r.Router.remoteAddress(id) != "" {
 			continue
 		}
-		out = append(out, obj("pane", p.Val("pane_id"), "cwd", p.Val("cwd")))
+		o := obj("pane", p.Val("pane_id"), "cwd", p.Val("cwd"))
+		// When the chat last moved, as Node's localPaneCwds gives it: GET
+		// /api/herdr/landed counts a shared folder's uncommitted changes
+		// only on the chats that ran when they were written.
+		if active := jsonx.ToNumber(p.Val("last_active")); active > 0 {
+			o.Set("active", active)
+		}
+		out = append(out, o)
 	}
 	return out
 }

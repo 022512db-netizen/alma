@@ -212,7 +212,8 @@ func TestRuntimeHubMirrorsNode(t *testing.T) {
 		"start: () => svc.ensureOnline(),",
 		"if (this.hub.isOnline() || (await this.hub.check())) return true;\n        if (!this.setup?.binary()) return false;\n        if (!(await this.setup.start())) return false;\n        return this.waitOnline();",
 		"return { ...st, ...(agents.length ? { agents } : {}), installable: this.agentSetup.installable() };",
-		"return (snap?.panes ?? []).filter(p => p.cwd && !this.remoteAddress(p.pane_id)).map(p => ({ pane: p.pane_id, cwd: p.cwd as string }));",
+		".filter(p => p.cwd && !this.remoteAddress(p.pane_id))\n            .map(p => {",
+		"const active = this.lastActiveMinute(p.pane_id);",
 		"return this.remoteAddress(paneId) ? null : this.cwdOf(paneId);",
 		"for (let i = 0; i < 30; i++) {\n            if (await this.hub.check()) return true;\n            await new Promise(r => setTimeout(r, 500));",
 	} {

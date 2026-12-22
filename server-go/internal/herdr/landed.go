@@ -77,51 +77,70 @@ func landedBase(ctx context.Context, run gitRun, cwd string) string {
 // landedOf is landedOf: nil when cwd isn't a repository with a remote
 // default branch.
 func landedOf(ctx context.Context, run gitRun, cwd string) *herdrLanded {
-	out, err := run(ctx, []string{"rev-parse", "--abbrev-ref", "HEAD"}, cwd)
+	l, _, _ := landedRead(ctx, run, cwd)
+	return l
+}
+
+// landedRead is landedOf, with what it read from refs and when each change
+// was last written (landedTimes).
+func landedRead(ctx context.Context, run gitRun, cwd string) (*herdrLanded, landedRefs, []int64) {
+	// The top folder comes on the same run: git status names paths from it.
+	out, err := run(ctx, []string{"rev-parse", "--abbrev-ref", "HEAD", "--show-toplevel"}, cwd)
 	if err != nil {
-		return nil
+		return nil, landedRefs{}, nil
 	}
-	branch := strings.TrimSpace(out)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	branch := strings.TrimSpace(lines[0])
 	if branch == "HEAD" {
 		branch = ""
 	}
+	top := ""
+	if len(lines) > 1 {
+		top = strings.TrimSpace(lines[1])
+	}
 	base := landedBase(ctx, run, cwd)
 	if base == "" {
-		return nil
+		return nil, landedRefs{}, nil
 	}
-	changes, ok := landedChanges(ctx, run, cwd)
+	changes, times, ok := landedChanges(ctx, run, cwd, top)
 	if !ok {
-		return nil
+		return nil, landedRefs{}, nil
 	}
 	ahead := 0
 	if out, err := run(ctx, []string{"rev-list", "--count", base + "..HEAD"}, cwd); err == nil {
 		ahead, _ = strconv.Atoi(strings.TrimSpace(out))
 	}
-	if ahead > 0 && mergesToNothing(ctx, run, cwd, base) {
+	if ahead > 0 && (mergesToNothing(ctx, run, cwd, base) || landsByContent(ctx, run, cwd, base)) {
 		ahead = 0
 	}
-	return landedFrom(landedRefs{branch: branch, base: base, ahead: ahead}, changes)
+	r := landedRefs{branch: branch, base: base, ahead: ahead, top: top}
+	return landedFrom(r, changes), r, times
 }
 
-// landedChanges is how many changes git status lists in cwd.
-func landedChanges(ctx context.Context, run gitRun, cwd string) (int, bool) {
+// landedChanges is how many changes git status lists in cwd, and when each
+// was last written (landedTimes; nil without the top folder).
+func landedChanges(ctx context.Context, run gitRun, cwd, top string) (int, []int64, bool) {
 	status, err := run(ctx, []string{"status", "--porcelain"}, cwd)
 	if err != nil {
-		return 0, false
+		return 0, nil, false
 	}
-	changes := 0
+	var paths []string
 	for _, l := range strings.Split(status, "\n") {
 		if strings.TrimSpace(l) != "" {
-			changes++
+			paths = append(paths, l)
 		}
 	}
-	return changes, true
+	if top == "" {
+		return len(paths), nil, true
+	}
+	return len(paths), landedTimes(top, paths), true
 }
 
 // landedRefs is what landedOf reads from refs: all but the changes.
 type landedRefs struct {
 	branch, base string
 	ahead        int
+	top          string // the work tree's top folder, "" when git didn't say
 }
 
 func landedFrom(r landedRefs, changes int) *herdrLanded {
@@ -138,31 +157,38 @@ func landedFrom(r landedRefs, changes int) *herdrLanded {
 // lookup is landedOf, with what it read from refs kept while they stand
 // (gitRefsStamp): then only git status runs.
 func (c *landedCache) lookup(ctx context.Context, cwd string) *herdrLanded {
+	l, _ := c.lookupTimes(ctx, cwd)
+	return l
+}
+
+// lookupTimes is lookup, with when each change was last written.
+func (c *landedCache) lookupTimes(ctx context.Context, cwd string) (*herdrLanded, []int64) {
 	gitDir, stamp, ok := gitRefsStamp(cwd, refsNow())
 	if !ok {
-		return landedOf(ctx, c.run, cwd)
+		l, _, times := landedRead(ctx, c.run, cwd)
+		return l, times
 	}
 	if r, ok := c.refs.get(cwd, gitDir, stamp, c.nowMS()); ok {
-		changes, ok := landedChanges(ctx, c.run, cwd)
+		changes, times, ok := landedChanges(ctx, c.run, cwd, r.top)
 		if !ok {
-			return nil
+			return nil, nil
 		}
-		return landedFrom(r, changes)
+		return landedFrom(r, changes), times
 	}
 	at := c.nowMS()
-	l := landedOf(ctx, c.run, cwd)
+	l, r, times := landedRead(ctx, c.run, cwd)
 	if l == nil {
 		c.refs.forget(cwd)
-		return nil
+		return nil, nil
 	}
 	if !c.refs.verified(cwd, gitDir) {
 		out, err := c.run(ctx, []string{"rev-parse", "--absolute-git-dir"}, cwd)
 		if err != nil || !gitDirIs(out, gitDir) {
-			return l // git looks elsewhere than findGitDir: ask it each time
+			return l, times // git looks elsewhere than findGitDir: ask it each time
 		}
 	}
-	c.refs.put(cwd, gitDir, stamp, at, landedRefs{branch: l.branch, base: l.base, ahead: l.ahead})
-	return l
+	c.refs.put(cwd, gitDir, stamp, at, r)
+	return l, times
 }
 
 // mergesToNothing is mergesToNothing: merging HEAD into base leaves base's
@@ -186,6 +212,7 @@ const (
 type landedEntry struct {
 	at    int64
 	value *herdrLanded
+	times []int64       // when each of value's changes was last written (landedTimes)
 	done  chan struct{} // set while a lookup runs
 }
 
@@ -197,7 +224,7 @@ type landedCache struct {
 	cache map[string]*landedEntry
 	slots chan struct{}
 
-	refs  refsMemo[landedRefs]
+	refs refsMemo[landedRefs]
 
 	run   gitRun       // tests
 	nowMS func() int64 // tests
@@ -217,6 +244,12 @@ func (c *landedCache) init() {
 }
 
 func (c *landedCache) forFolder(ctx context.Context, cwd string) *herdrLanded {
+	v, _ := c.forFolderTimes(ctx, cwd)
+	return v
+}
+
+// forFolderTimes is forFolder, with when each change was last written.
+func (c *landedCache) forFolderTimes(ctx context.Context, cwd string) (*herdrLanded, []int64) {
 	c.init()
 	c.mu.Lock()
 	hit := c.cache[cwd]
@@ -225,31 +258,31 @@ func (c *landedCache) forFolder(ctx context.Context, cwd string) *herdrLanded {
 		c.mu.Unlock()
 		<-done
 		c.mu.Lock()
-		v := c.cache[cwd].value
+		got := c.cache[cwd]
 		c.mu.Unlock()
-		return v
+		return got.value, got.times
 	}
 	if hit != nil && c.nowMS()-hit.at < landedTTL {
 		c.mu.Unlock()
-		return hit.value
+		return hit.value, hit.times
 	}
 	e := &landedEntry{done: make(chan struct{})}
 	if hit != nil {
-		e.at, e.value = hit.at, hit.value
+		e.at, e.value, e.times = hit.at, hit.value, hit.times
 	}
 	c.cache[cwd] = e
 	c.mu.Unlock()
 
 	c.slots <- struct{}{}
-	v := c.lookup(ctx, cwd)
+	v, times := c.lookupTimes(ctx, cwd)
 	<-c.slots
 	c.mu.Lock()
 	now := c.nowMS()
-	c.cache[cwd] = &landedEntry{at: now, value: v}
+	c.cache[cwd] = &landedEntry{at: now, value: v, times: times}
 	c.trimLocked(now)
 	c.mu.Unlock()
 	close(e.done)
-	return v
+	return v, times
 }
 
 func (c *landedCache) trimLocked(now int64) {
@@ -282,8 +315,19 @@ func (c *landedCache) trimLocked(now int64) {
 
 // forPanes is forPanes: each pane's folder's state, by pane id.
 func (c *landedCache) forPanes(ctx context.Context, panes []paneCwd) *jsonx.Object {
+	list := make([]landedPane, len(panes))
+	for i, p := range panes {
+		list[i] = landedPane{pane: p.pane, cwd: p.cwd}
+	}
+	return c.forLandedPanes(ctx, list)
+}
+
+// forLandedPanes is forPanes with each chat's time (landedPane): a folder's
+// uncommitted changes count only on the chats that could have made them
+// (landedOwn).
+func (c *landedCache) forLandedPanes(ctx context.Context, panes []landedPane) *jsonx.Object {
 	var order []string
-	byCwd := map[string][]string{}
+	byCwd := map[string][]landedPane{}
 	for _, p := range panes {
 		if p.cwd == "" {
 			continue
@@ -291,15 +335,16 @@ func (c *landedCache) forPanes(ctx context.Context, panes []paneCwd) *jsonx.Obje
 		if _, ok := byCwd[p.cwd]; !ok {
 			order = append(order, p.cwd)
 		}
-		byCwd[p.cwd] = append(byCwd[p.cwd], p.pane)
+		byCwd[p.cwd] = append(byCwd[p.cwd], p)
 	}
 	found := make([]*herdrLanded, len(order))
+	times := make([][]int64, len(order))
 	var wg sync.WaitGroup
 	for i, cwd := range order {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			found[i] = c.forFolder(ctx, cwd)
+			found[i], times[i] = c.forFolderTimes(ctx, cwd)
 		}()
 	}
 	wg.Wait()
@@ -308,8 +353,8 @@ func (c *landedCache) forPanes(ctx context.Context, panes []paneCwd) *jsonx.Obje
 		if found[i] == nil {
 			continue
 		}
-		for _, id := range byCwd[cwd] {
-			out.Set(id, found[i].object())
+		for _, p := range byCwd[cwd] {
+			out.Set(p.pane, landedOwn(found[i], times[i], p).object())
 		}
 	}
 	return out
@@ -322,7 +367,7 @@ func (s *Service) getLanded(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		return httpx.ErrDefer
 	}
 	list, _ := o.Val("panes").([]any)
-	panes := make([]paneCwd, 0, len(list))
+	panes := make([]landedPane, 0, len(list))
 	for _, v := range list {
 		p, ok := jsonx.AsObject(v)
 		if !ok {
@@ -333,10 +378,13 @@ func (s *Service) getLanded(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		if !ok1 || !ok2 {
 			return httpx.ErrDefer
 		}
-		panes = append(panes, paneCwd{pane, cwd})
+		// since and active come from an Alma that knows them (localPaneCwds).
+		since, _ := p.Val("since").(float64)
+		active, _ := p.Val("active").(float64)
+		panes = append(panes, landedPane{pane: pane, cwd: cwd, since: int64(since), active: int64(active)})
 	}
 	res := jsonx.NewObject()
-	res.Set("landed", s.landed.forPanes(h.ctx, panes))
+	res.Set("landed", s.landed.forLandedPanes(h.ctx, panes))
 	httpx.JSON(w, r, http.StatusOK, res)
 	return nil
 }

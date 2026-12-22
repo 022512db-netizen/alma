@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HerdrLandedCache, landedOf } from './landed';
+import { HerdrLandedCache, landedOf, landedOwn, landedTimes } from './landed';
 
 const git = (cwd: string, ...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -75,6 +75,73 @@ describe('landedOf', () => {
         expect(await landedOf(clone)).toMatchObject({ state: 'ahead', ahead: 1, branch: 'main' });
         git(clone, 'push', '-q', 'origin', 'main');
         expect(await landedOf(clone)).toMatchObject({ state: 'landed', ahead: 0 });
+    });
+});
+
+describe('landed after main moved on', () => {
+    it('reads a squashed or rebased branch whose lines main changed since as landed', async () => {
+        const write = (dir: string, name: string, body: string) => fs.writeFileSync(path.join(dir, name), body);
+        git(clone, 'pull', '-q', '--ff-only');
+        const sq = path.join(root, 'sq');
+        git(clone, 'worktree', 'add', '-q', '-b', 'sq', sq, 'origin/main');
+        write(sq, 'm.txt', 'first line here\nsecond line changed by sq\nthird line here\n');
+        git(sq, 'add', '.');
+        git(sq, 'commit', '-q', '-m', 'sq one');
+        write(sq, 'n.txt', 'a new file from sq\n');
+        git(sq, 'add', '.');
+        git(sq, 'commit', '-q', '-m', 'sq two');
+        git(clone, 'merge', '-q', '--squash', 'sq');
+        git(clone, 'commit', '-q', '-m', 'sq (squashed)');
+        write(clone, 'm.txt', 'first line here\nsecond line reworded on main\nthird line here\n');
+        write(clone, 'n.txt', 'a new file from sq, edited on main\n');
+        git(clone, 'commit', '-q', '-am', 'reword');
+        git(clone, 'push', '-q', 'origin', 'main');
+        expect(await landedOf(sq)).toMatchObject({ state: 'landed', ahead: 0 });
+
+        const own = path.join(root, 'own');
+        git(clone, 'worktree', 'add', '-q', '-b', 'own', own, 'origin/main');
+        write(own, 'e.txt', 'never merged anywhere\nanother line not on main\n');
+        git(own, 'add', '.');
+        git(own, 'commit', '-q', '-m', 'own');
+        write(clone, 'e.txt', 'never merged anywhere\n');
+        git(clone, 'add', '.');
+        git(clone, 'commit', '-q', '-m', 'half of own');
+        git(clone, 'push', '-q', 'origin', 'main');
+        expect(await landedOf(own)).toMatchObject({ state: 'ahead', ahead: 1 });
+    });
+});
+
+describe('landedOwn', () => {
+    const min = 60_000;
+    const dirty = { state: 'dirty' as const, branch: 'main', base: 'origin/main', ahead: 0, changes: 3 };
+    const times = [100 * min, 200 * min, 0];
+    it('counts a shared folder\'s changes only on the chats that ran when they were written', () => {
+        expect(landedOwn(dirty, times, { pane: 'p', cwd: '/a' })).toBe(dirty);
+        expect(landedOwn(dirty, times, { pane: 'p', cwd: '/a', since: 90 * min, active: 110 * min })).toMatchObject({ state: 'dirty', changes: 2 });
+        expect(landedOwn(dirty, times, { pane: 'p', cwd: '/a', since: 300 * min, active: 310 * min })).toMatchObject({ state: 'dirty', changes: 1 });
+        expect(landedOwn(dirty, times, { pane: 'p', cwd: '/a', since: 201 * min })).toMatchObject({ changes: 2 });
+        expect(landedOwn(dirty, [100 * min, 200 * min, 210 * min], { pane: 'p', cwd: '/a', since: 300 * min })).toMatchObject({ state: 'landed', changes: 0 });
+        expect(landedOwn({ ...dirty, changes: 1, ahead: 2 }, [100 * min], { pane: 'p', cwd: '/a', since: 300 * min })).toMatchObject({ state: 'ahead', ahead: 2 });
+        expect(landedOwn(dirty, times.slice(0, 2), { pane: 'p', cwd: '/a', since: 300 * min })).toBe(dirty);
+    });
+
+    it('times each change by its file, a deleted one by its folder', () => {
+        const top = fs.mkdtempSync(path.join(os.tmpdir(), 'landed-times-'));
+        fs.mkdirSync(path.join(top, 'dir'));
+        fs.writeFileSync(path.join(top, 'dir', 'a b.txt'), '');
+        fs.writeFileSync(path.join(top, 'new.txt'), '');
+        fs.writeFileSync(path.join(top, 'é.txt'), '');
+        const old = new Date(Date.now() - 3600_000);
+        const older = new Date(old.getTime() - 3600_000);
+        fs.utimesSync(path.join(top, 'dir'), old, old);
+        fs.utimesSync(path.join(top, 'é.txt'), older, older);
+        const got = landedTimes(top, [' M "dir/a b.txt"', 'R  old.txt -> new.txt', ' D dir/gone.txt', '?? "\\303\\251.txt"', 'x']);
+        expect(got[0]).toBeGreaterThan(0);
+        expect(got[1]).toBeGreaterThan(0);
+        expect(Math.abs(got[2] - old.getTime())).toBeLessThan(1000);
+        expect(Math.abs(got[3] - older.getTime())).toBeLessThan(1000);
+        expect(got[4]).toBe(0);
+        fs.rmSync(top, { recursive: true, force: true });
     });
 });
 

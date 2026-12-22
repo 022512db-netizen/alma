@@ -635,6 +635,8 @@ export class HerdrService {
     private chatText = new ChatTextIndex();
     /** Each pane's session file's last write, and when that was looked up (lastActiveMinute). */
     private writtenAt = new Map<string, { at: number; checked: number; key: string }>();
+    /** When each pane's session began (sessionStart), by pane, for the session it had. */
+    private startedAt = new Map<string, { key: string; at: number | undefined }>();
     /** Chat and screen streams open on each pane: someone has it in view. */
     private viewers = new Map<string, number>();
     /** Desktop terminal views open on each pane (a screen stream that sized it). */
@@ -3313,10 +3315,48 @@ export class HerdrService {
         return this.core.client.call(method, params, timeoutMs);
     }
 
-    /** Every pane on this machine with its folder; another computer's panes are left out. */
-    localPaneCwds(): { pane: string; cwd: string }[] {
+    /**
+     * Every pane on this machine with its folder; another computer's panes
+     * are left out. since and active are when its chat began and last moved
+     * (ms), when known: GET /api/herdr/landed counts a shared folder's
+     * uncommitted changes only on the chats that could have made them.
+     */
+    localPaneCwds(): { pane: string; cwd: string; since?: number; active?: number }[] {
         const snap = this.hub.currentSnapshot() as { panes?: PaneSession[] } | null;
-        return (snap?.panes ?? []).filter(p => p.cwd && !this.remoteAddress(p.pane_id)).map(p => ({ pane: p.pane_id, cwd: p.cwd as string }));
+        return (snap?.panes ?? [])
+            .filter(p => p.cwd && !this.remoteAddress(p.pane_id))
+            .map(p => {
+                const since = this.sessionStart(p.pane_id);
+                const active = this.lastActiveMinute(p.pane_id);
+                return { pane: p.pane_id, cwd: p.cwd as string, ...(since ? { since } : {}), ...(active ? { active } : {}) };
+            });
+    }
+
+    /**
+     * When the chat in a pane began: its session file's birth, for the
+     * agents whose file is their own (not a copy Alma made of it). Looked up
+     * once a session.
+     */
+    private sessionStart(paneId: string): number | undefined {
+        const s = this.paneSession(paneId)?.agent_session;
+        const key = s?.value ? `${s.agent ?? ''}:${s.value}` : '';
+        if (!key) return undefined;
+        const hit = this.startedAt.get(paneId);
+        if (hit && hit.key === key) return hit.at;
+        let at: number | undefined;
+        if (s?.agent === 'claude' || s?.agent === 'codex' || isPiAgent(s?.agent)) {
+            const found = this.transcriptFor(paneId);
+            if (!('error' in found)) {
+                try {
+                    const st = fs.statSync(found.transcript.path);
+                    if (st.birthtimeMs > 0 && st.birthtimeMs <= st.mtimeMs) at = Math.floor(st.birthtimeMs);
+                } catch {
+                    // Gone since: no time.
+                }
+            }
+        }
+        this.startedAt.set(paneId, { key, at });
+        return at;
     }
 
     /** The folders each workspace's logo is looked for in: its configured folder, else its panes'. */
@@ -3461,6 +3501,7 @@ export class HerdrService {
         for (const [id, at] of this.typedAt) if (!ids.has(id) || now - at > TYPED_QUIT_MS) this.typedAt.delete(id);
         if (panes.length) this.pruneSleep(ids);
         for (const id of this.writtenAt.keys()) if (!ids.has(id)) this.writtenAt.delete(id);
+        for (const id of this.startedAt.keys()) if (!ids.has(id)) this.startedAt.delete(id);
         if (this.archive.forgetSessions(open)) this.archiveChanged();
     }
 
