@@ -120,12 +120,32 @@ actor ShareableContentCache {
             if let did = id, let found = c.displays.first(where: { $0.displayID == did }) { return found }
             return id == nil ? c.displays.first : nil
         }
-        if let d = pick(try await fresh(maxAge: displayTTL)) { return d }
+        if let d = pick(try await fresh(maxAge: displayTTL)), !moved(d) { return d }
         // Asked-for display missing from the cached list: it may be new.
+        // Or it moved since the list was made: a stream made from the old
+        // SCDisplay goes on showing the place it was (white).
         invalidate()
         let c = try await fresh(maxAge: displayTTL)
-        if let d = pick(c) ?? c.displays.first { return d }
+        if let d = pick(c) ?? c.displays.first { settle(d); return d }
         throw CUError.internalError("No shareable display available")
+    }
+
+    /// Where each display was when a fresh list still put it elsewhere:
+    /// the list is not made again for that place (no enumeration a frame
+    /// on a Mac whose two views of a display never agree).
+    private var settled: [CGDirectDisplayID: CGRect] = [:]
+
+    /// Whether `d` is no longer where the list says: on a Mac with no
+    /// screen of its own, removing the phone's old display moves the new
+    /// one from beside it to (0, 0), and it becomes the main display.
+    private func moved(_ d: SCDisplay) -> Bool {
+        let now = CGDisplayBounds(d.displayID)
+        return !now.isEmpty && now != d.frame && settled[d.displayID] != now
+    }
+
+    private func settle(_ d: SCDisplay) {
+        let now = CGDisplayBounds(d.displayID)
+        if now != d.frame { settled[d.displayID] = now } else { settled[d.displayID] = nil }
     }
 
     /// The display and, from the same list, the windows `exclude` (the
@@ -144,6 +164,12 @@ actor ShareableContentCache {
             invalidate()
             c = try await fresh(maxAge: displayTTL)
             found = windows(c)
+        }
+        if let did = id, let d = c.displays.first(where: { $0.displayID == did }), moved(d) {
+            invalidate()
+            c = try await fresh(maxAge: displayTTL)
+            found = windows(c)
+            if let d = c.displays.first(where: { $0.displayID == did }) { settle(d) }
         }
         guard let found else {
             throw CUError.internalError("The privacy screen can't be left out of the capture")
@@ -372,7 +398,10 @@ enum Capture {
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
 
         let id = display.displayID
-        if ProcessInfo.processInfo.environment["ALMA_CU_NO_LIVE_STREAM"] != "1", !StreamTruth.shared.broken(id) {
+        // The main display's stream shows it: one found wrong while it was
+        // beside the main one (the phone's new display) streams again once
+        // it is the main one.
+        if ProcessInfo.processInfo.environment["ALMA_CU_NO_LIVE_STREAM"] != "1", id == CGMainDisplayID() || !StreamTruth.shared.broken(id) {
             if let liveImg = await LiveDisplayStream.shared.grab(
                 display: display, excluding: excluded, width: targetW, height: targetH, showsCursor: showsCursor
             ) {
@@ -512,6 +541,12 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
         /// The privacy screen's windows left out: a change is a new
         /// stream, so no picture from before it is handed out.
         let excluded: [CGWindowID]
+        /// Where the display is, and whether it is the main one: a stream
+        /// made before the display moved goes on showing where it was, a
+        /// white picture with only the cursor on it (the phone's display
+        /// on a Mac with no screen of its own, once its old one is gone).
+        let frame: CGRect
+        let main: Bool
     }
 
     private let lock = NSLock()
@@ -579,7 +614,8 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
 
     func grab(display: SCDisplay, excluding excluded: [SCWindow] = [], width: Int, height: Int, showsCursor: Bool) async -> CGImage? {
         let key = Key(displayID: display.displayID, width: width, height: height, showsCursor: showsCursor,
-                      excluded: excluded.map(\.windowID).sorted())
+                      excluded: excluded.map(\.windowID).sorted(),
+                      frame: CGDisplayBounds(display.displayID), main: display.displayID == CGMainDisplayID())
         switch beginGrab(key) {
         case .hit(let img):
             return img
