@@ -156,6 +156,9 @@ type Runtime struct {
 	// Transcripts is transcriptFor; Images is the chats' image store.
 	Transcripts *PaneTranscripts
 	Images      *herdrtranscript.ImageStore
+	// sessionStarts is when each pane's session began (sessionStart), by
+	// pane: {key, at} for the session it had.
+	sessionStarts sync.Map
 	// TurnTitles is the tool model's titles (nil without one); Turns
 	// names the panes' turns with them.
 	TurnTitles *TurnTitles

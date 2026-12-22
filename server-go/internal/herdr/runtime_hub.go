@@ -10,8 +10,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -279,6 +281,7 @@ func (r *Runtime) whyOffline() any {
 // localPaneCwds is localPaneCwds: this computer's panes with a folder.
 func (r *Runtime) localPaneCwds() []any {
 	out := []any{}
+	seen := map[string]bool{}
 	for _, v := range asAnyList(ccGet(r.snapshot(), "panes")) {
 		p := objOf(v)
 		if p == nil || !jsonx.Truthy(p.Val("cwd")) {
@@ -295,9 +298,47 @@ func (r *Runtime) localPaneCwds() []any {
 		if active := jsonx.ToNumber(p.Val("last_active")); active > 0 {
 			o.Set("active", active)
 		}
+		if since := r.sessionStart(id, p); since > 0 {
+			o.Set("since", since)
+		}
 		out = append(out, o)
+		seen[id] = true
 	}
+	r.sessionStarts.Range(func(k, _ any) bool {
+		if !seen[k.(string)] {
+			r.sessionStarts.Delete(k)
+		}
+		return true
+	})
 	return out
+}
+
+// sessionStart is sessionStart: when the chat in a pane began, its
+// session file's birth, for the agents whose file is their own (Claude
+// Code, Codex, pi; not a copy Alma made). Looked up once a session.
+func (r *Runtime) sessionStart(id string, p *jsonx.Object) float64 {
+	s, _ := sessionOf(p)
+	if s.value == "" || r.Transcripts == nil {
+		return 0
+	}
+	key := s.agent + ":" + s.value
+	type start struct {
+		key string
+		at  float64
+	}
+	if v, ok := r.sessionStarts.Load(id); ok && v.(start).key == key {
+		return v.(start).at
+	}
+	at := 0.0
+	if s.agent == "claude" || s.agent == "codex" || herdrtranscript.IsPiAgent(s.agent) {
+		f := r.Transcripts.For(id)
+		if f.Code != "" || f.Path == "" {
+			return 0 // no file yet: looked for again next time
+		}
+		at = math.Floor(herdrtranscript.FileBirthMs(f.Path))
+	}
+	r.sessionStarts.Store(id, start{key, at})
+	return at
 }
 
 // SetupState is setupState(): Herdr Core's setup with the agents being
