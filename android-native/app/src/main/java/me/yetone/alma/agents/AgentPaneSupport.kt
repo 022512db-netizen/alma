@@ -333,12 +333,23 @@ internal object AgentComposerDrafts {
 
 // MARK: - Alma busy
 
+/** The busy sprite sheet (768×384), decoded once for the process.
+ *  `imageResource` decodes again for every new composition of its call
+ *  site, so every agent chat opened while its agent worked decoded the PNG
+ *  on the main thread (PM-392). */
+internal object AlmaBusySheet {
+    @Volatile private var sheet: ImageBitmap? = null
+    fun get(res: android.content.res.Resources): ImageBitmap =
+        sheet ?: ImageBitmap.imageResource(res, R.drawable.alma_busy).also { sheet = it }
+}
+
 /** Alma at her laptop, typing away: 32 frames of a 4-second loop, laid
  *  out 8 by 4 on one sheet. Still on the first frame with visual effects
  *  off or under Remove animations. */
 @Composable
 fun AlmaBusy(side: Dp = 24.dp, modifier: Modifier = Modifier) {
-    val sheet = ImageBitmap.imageResource(R.drawable.alma_busy)
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
+    val sheet = remember { AlmaBusySheet.get(res) }
     val still = me.yetone.alma.design.plainEffects
     var frame by remember { mutableIntStateOf(0) }
     LaunchedEffect(still) {
