@@ -215,6 +215,47 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 	})
 }
 
+// cvMetaLook is the meta's sizes. In the title strip its words sit on the
+// breadcrumb's line and each icon is a tool's (tbToolIcon in a tbToolW
+// box, the same hover): the centred band's 11pt words and 10pt icons
+// were smaller than the tools at the strip's end and rode above the
+// title's line (Discord: WuSix).
+type cvMetaLook struct {
+	strip   bool
+	fs, lh  float32
+	icon    float32
+	iconTop float32 // the icon's nudge down to the words' line
+}
+
+func (a *App) cvMetaLook() cvMetaLook {
+	if a.tbStripOn() {
+		return cvMetaLook{strip: true, fs: textSm, lh: cvCrumbFs * cvCrumbLH / textSm, icon: tbToolIcon}
+	}
+	return cvMetaLook{fs: textXs, lh: lhXs, icon: 10, iconTop: 1.5}
+}
+
+// button styles b, one of the meta's buttons, and gives its colour: in
+// the strip a tool's box, padded when it holds words.
+func (l cvMetaLook) button(b ui.Element, p *theme.Palette, words bool) ui.Color {
+	fg := z6rCrumbFg(p.MutedForeground, 0.8) // z6: #fff under retro
+	if l.strip {
+		b.Height(tbToolW).Radius(radiusMd).Justify(ui.Center)
+		if words {
+			b.Padding(0, 6)
+		} else {
+			b.Width(tbToolW)
+		}
+		if b.Hovered() {
+			b.Background(p.Muted.Alpha(0.7))
+		}
+		b.Transition(colorFade(hoverDuration))
+	}
+	if b.Hovered() {
+		fg = p.Foreground
+	}
+	return fadeColor(b, fgKey{}, fg, hoverDuration)
+}
+
 // cvMeta is ThreadMetaSummary: incognito eye, message count, workspace
 // and the session Outputs button.
 func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *threadState) {
@@ -228,8 +269,12 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 		}
 	}
 	ws := a.cvThreadWorkspace()
+	l := a.cvMetaLook()
 	row := ui.Row(c.Key("cv-meta")).Height(cvMetaH).AlignItems(ui.Center).Gap(4.875)
-	if !a.tbStripOn() {
+	if l.strip {
+		// The buttons' boxes hold their own room, as the tools' do.
+		row.Height(tbToolW).Gap(tbToolGap)
+	} else {
 		row.Width(cvMetaW).Clip().Justify(ui.Center) // centred in the title band
 	}
 	// The breadcrumb names the project already: the workspace button keeps
@@ -257,7 +302,7 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 		if n == 1 {
 			unit = i18n.T("chat.messageOne", "message")
 		}
-		ui.Text(c, fmt.Sprintf("%d %s", n, unit)).FontSize(textXs).LineHeight(lhXs).
+		ui.Text(c, fmt.Sprintf("%d %s", n, unit)).FontSize(l.fs).LineHeight(l.lh).
 			TextColor(p.MutedForeground).Shrink(0)
 		if ws == nil {
 			return
@@ -267,7 +312,13 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 			name = filepath.Base(ws.Path)
 		}
 		dot := func() {
-			ui.Text(c, "·").FontSize(textXs).LineHeight(lhXs).TextColor(z6rCrumbFg(p.MutedForeground, 0.5)).Shrink(0)
+			d := ui.Text(c, "·").FontSize(l.fs).LineHeight(l.lh).TextColor(z6rCrumbFg(p.MutedForeground, 0.5)).Shrink(0)
+			if l.strip {
+				d.Margin(0, 3)
+			}
+		}
+		icon := func(svg *ui.SVG, fg ui.Color) {
+			ui.Icon(c, svg).Size(l.icon, l.icon).TextColor(fg).Margin(l.iconTop, 0, 0, 0)
 		}
 		remote := a.cvWorkspaceIsRemote(ws)
 		if name != "" && name != "Default" {
@@ -283,9 +334,9 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 					dot()
 					ui.Row(c).Gap(3.25).AlignItems(ui.Center).Tooltip(title).Shrink(1).Children(func() {
 						if ws.IsWorktree {
-							ui.Icon(c, cviGitBranch).Size(10, 10).TextColor(p.Primary.Alpha(0.8)).Margin(1.5, 0, 0, 0)
+							icon(cviGitBranch, p.Primary.Alpha(0.8))
 						}
-						ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(z6rCrumbFg(p.MutedForeground, 0.8)).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
+						ui.Text(c, name).FontSize(l.fs).LineHeight(l.lh).TextColor(z6rCrumbFg(p.MutedForeground, 0.8)).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
 					})
 				} else if ws.Path != "" {
 					dot()
@@ -294,19 +345,15 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 			} else {
 				dot()
 				b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).Label(title).Tooltip(title).Shrink(1)
-				fg := z6rCrumbFg(p.MutedForeground, 0.8) // z6: #fff under retro
-				if b.Hovered() {
-					fg = p.Foreground
-				}
-				fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+				fg := l.button(b, p, !crumbed)
 				b.Children(func() {
 					if ws.IsWorktree {
-						ui.Icon(c, cviGitBranch).Size(10, 10).TextColor(p.Primary.Alpha(0.8)).Margin(1.5, 0, 0, 0)
+						icon(cviGitBranch, p.Primary.Alpha(0.8))
 					} else {
-						ui.Icon(c, cviFolderOpen).Size(10, 10).TextColor(fg).Margin(1.5, 0, 0, 0)
+						icon(cviFolderOpen, fg)
 					}
 					if !crumbed {
-						ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
+						ui.Text(c, name).FontSize(l.fs).LineHeight(l.lh).TextColor(fg).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
 					}
 				})
 				if b.Clicked() && ws.Path != "" && mygo.App.IsReady() {
@@ -319,14 +366,10 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 		if !remote && ws.IsSession && ws.Path != "" {
 			dot()
 			b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).Label(i18n.T("workspace.outputs.label", "Outputs")).Shrink(0)
-			fg := z6rCrumbFg(p.MutedForeground, 0.8) // z6: #fff under retro
-			if b.Hovered() {
-				fg = p.Foreground
-			}
-			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+			fg := l.button(b, p, true)
 			b.Children(func() {
-				ui.Icon(c, cviPackage).Size(10, 10).TextColor(fg).Margin(1.5, 0, 0, 0)
-				ui.Text(c, i18n.T("workspace.outputs.label", "Outputs")).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
+				icon(cviPackage, fg)
+				ui.Text(c, i18n.T("workspace.outputs.label", "Outputs")).FontSize(l.fs).LineHeight(l.lh).TextColor(fg)
 			})
 			a.cv.outTip.hover(c, b.Hovered(), 0)
 			a.cvTooltip(c, p, &a.cv.outTip, b, "cv-out-tip", 0, func() {

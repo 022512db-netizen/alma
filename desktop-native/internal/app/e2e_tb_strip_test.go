@@ -12,8 +12,11 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // TestE2ETbStrip shoots a project thread at 1800x900 with the dock closed,
@@ -43,8 +46,34 @@ func TestE2ETbStrip(t *testing.T) {
 	tt.Move(900, 500)
 	tt.Advance(900 * time.Millisecond)
 	p1Shot(t, a, p, tt, "tb-closed")
-	if _, ok := tt.Find("Go modules"); !ok {
+	var title ui.Rect // the breadcrumb's, not the sidebar row's
+	for _, r := range tt.FindAll("Go modules") {
+		if r.Y < cvTitleH && (title.H == 0 || r.Y < title.Y) {
+			title = r
+		}
+	}
+	if title.H == 0 {
 		t.Error("the breadcrumb does not show the title")
+	}
+	// The meta's words sit on the title's line, its buttons are the
+	// tools' size (Discord: WuSix: they were smaller and rode higher).
+	for _, s := range tt.Texts() {
+		if !strings.HasSuffix(s, " messages") {
+			continue
+		}
+		if r, ok := tt.Find(s); ok && title.H > 0 {
+			if d := (r.Y + r.H/2) - (title.Y + title.H/2); math.Abs(float64(d)) > 1 {
+				t.Errorf("%q is %vpt off the title's line", s, d)
+			}
+		}
+	}
+	for _, s := range tt.Texts() {
+		if !strings.HasPrefix(s, "Run an action") && !strings.HasPrefix(s, "Open in ") {
+			continue
+		}
+		if r, ok := tt.Find(s); ok && (r.H != tbToolW || r.W != tbToolW) {
+			t.Errorf("%q is %vx%v, not a tool's %v", s, r.W, r.H, tbToolW)
+		}
 	}
 	if len(tbStripRects) < len(a.artS().tabs())+1 {
 		t.Errorf("strip tools: %d buttons for %d tabs", len(tbStripRects), len(a.artS().tabs()))

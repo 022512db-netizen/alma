@@ -328,14 +328,11 @@ func (a *App) ux35Crumb(c *ui.Context, p *theme.Palette, path string) {
 		tip += "  " + kbLabel(v)
 	}
 	b := ui.ButtonBase(c.Key("cv-run-action")).AlignItems(ui.Center).Label(tip).Tooltip(tip).Shrink(0)
-	fg := z6rCrumbFg(p.MutedForeground, 0.8)
-	if b.Hovered() {
-		fg = p.Foreground
-	}
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	l := a.cvMetaLook() // chatview_title.go: a tool's box in the title strip
+	fg := l.button(b, p, false)
 	b.Menu(func(m *ui.Menu) { a.ux35Menu(m, path) })
 	b.Children(func() {
-		ui.Icon(c, piPlay).Size(10, 10).TextColor(fg).Margin(1.5, 0, 0, 0) // as the folder and package icons
+		ui.Icon(c, piPlay).Size(l.icon, l.icon).TextColor(fg).Margin(l.iconTop, 0, 0, 0) // as the folder and package icons
 	})
 }
 

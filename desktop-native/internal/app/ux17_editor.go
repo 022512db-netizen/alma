@@ -275,11 +275,12 @@ func (a *App) ux17EditorCrumb(c *ui.Context, p *theme.Palette, path string) {
 		tip += "  " + kbLabel(v)
 	}
 	b := ui.ButtonBase(c.Key("cv-open-editor")).AlignItems(ui.Center).Label(tip).Tooltip(tip).Shrink(0)
-	fg := z6rCrumbFg(p.MutedForeground, 0.8)
-	if b.Hovered() {
-		fg = p.Foreground
+	l := a.cvMetaLook() // chatview_title.go: a tool's box in the title strip
+	fg := l.button(b, p, false)
+	size, top := l.icon, l.iconTop
+	if !l.strip {
+		size, top = 11, 1
 	}
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	// Right-click picks another editor, which becomes the one ⌘O opens
 	// (T3Code's Open in menu).
 	b.ContextMenu(func(m *ui.Menu) {
@@ -293,7 +294,7 @@ func (a *App) ux17EditorCrumb(c *ui.Context, p *theme.Palette, path string) {
 		}
 	})
 	b.Children(func() {
-		ui.Icon(c, luCode).Size(11, 11).TextColor(fg).Margin(1, 0, 0, 0)
+		ui.Icon(c, luCode).Size(size, size).TextColor(fg).Margin(top, 0, 0, 0)
 	})
 	if b.Clicked() {
 		if err := edOpen(id, path); err != nil {
