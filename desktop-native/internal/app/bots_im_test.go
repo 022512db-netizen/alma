@@ -462,3 +462,48 @@ func TestBotIMRows(t *testing.T) {
 		t.Errorf("both separators read %q", rows[5].sep)
 	}
 }
+
+// TestBotIMMarkdownAndSilence: a member's reply written in Markdown renders
+// as Markdown in its bubble — a table as a table, code and links without
+// their marks — and a member that answered "(no output)" draws no row, as
+// the chat list hides it. Before, a Researcher's table showed as '| a | b |'
+// runs and a Designer's bubble read "(no output)" (Discord: xssuper).
+func TestBotIMMarkdownAndSilence(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a, ts, _, _ := botRoomFixture(t)
+		at := time.Date(2026, 12, 21, 18, 0, 0, 0, time.UTC)
+		ts.data.Messages = append(ts.data.Messages,
+			botMeta(botIMMsgAt(t, "s1", "assistant", at,
+				map[string]any{"type": "text", "text": "(no output)"}), botAuthorMeta("designer", "designer", "Designer", "#c084fc")),
+			botMeta(botIMMsgAt(t, "m1", "assistant", at.Add(time.Second),
+				map[string]any{"type": "text", "text": "查了下 [官方 scope](https://example.com/scopes)，要 `vehicle_cmds`：\n\n| Scope | 作用 |\n|---|---|\n| openid | 登录 |\n| vehicle_cmds | 控车 |"}),
+				botAuthorMeta("researcher", "researcher", "Researcher", "#60a5fa")),
+		)
+		rows := a.botIMRows(ts, ts.data.Messages)
+		for _, r := range rows {
+			if r.msg.ID == "s1" {
+				t.Fatal("the (no output) reply drew a row")
+			}
+		}
+		tt := botIMTester(t, a, ts, dark, false, 1400)
+		botIMPump(tt)
+		joined := strings.Join(tt.Texts(), "\n")
+		if strings.Contains(joined, "no output") {
+			t.Errorf("dark=%v: (no output) shows: %q", dark, joined)
+		}
+		for _, bad := range []string{"| Scope", "|---", "`vehicle_cmds`", "](https://"} {
+			if strings.Contains(joined, bad) {
+				t.Errorf("dark=%v: raw Markdown %q shows: %q", dark, bad, joined)
+			}
+		}
+		for _, want := range []string{"Scope", "作用", "openid", "控车", "vehicle_cmds", "官方 scope"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("dark=%v: %q missing: %q", dark, want, joined)
+			}
+		}
+		// Plain words with a mention keep the inline accent path.
+		if !tt.HasText("@Alma 这张图是不是太宽") {
+			t.Errorf("dark=%v: the mention bubble changed: %q", dark, joined)
+		}
+	}
+}

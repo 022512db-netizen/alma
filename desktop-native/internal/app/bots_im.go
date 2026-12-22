@@ -7,12 +7,14 @@ package app
 // list (chatview_list.go).
 
 import (
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -136,7 +138,7 @@ func botIMVisible(m *api.Message) bool {
 	for i := range m.Message.Parts {
 		pt := &m.Message.Parts[i]
 		switch {
-		case pt.Type == "text" && strings.TrimSpace(pt.Text) != "":
+		case pt.Type == "text" && botIMShowsText(pt.Text):
 			return true
 		case pt.Type == "file" && pt.URL != "":
 			return true
@@ -375,7 +377,11 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 			pt := &r.msg.Message.Parts[i]
 			switch {
 			case pt.Type == "text":
-				if strings.TrimSpace(pt.Text) == "" {
+				if !botIMShowsText(pt.Text) {
+					continue
+				}
+				if !r.s.self && botIMMarkdownRe.MatchString(pt.Text) {
+					a.botIMMarkdownText(c, p, pt.Text)
 					continue
 				}
 				a.botIMText(c, p, pt.Text, fg, r.s.self)
@@ -391,6 +397,58 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 				a.botIMFile(c, p, pt, fg, r.s.self)
 			}
 		}
+	})
+}
+
+// botIMShowsText: a text part the stream shows — words, and not the "(no
+// output)" a member who had nothing to add answers with, which the chat
+// list hides too (n4IsSilentReply) (Discord: xssuper).
+func botIMShowsText(s string) bool {
+	return strings.TrimSpace(s) != "" && !n4IsWholeNoOutputSentinel(s)
+}
+
+// botIMMarkdownRe: a bot's text written in Markdown — a table, code, a link,
+// bold, a heading, a list or a quote. Such a bubble renders it, as Alma's
+// own replies do; before, a member's table showed as '| a | b |' runs and
+// its `code` and [links](…) as typed (Discord: xssuper).
+var botIMMarkdownRe = regexp.MustCompile(`(?m)^\s*\|.*\|\s*$|` + "`" + `|\]\(|\*\*|__|^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)`)
+
+type botIMMd struct {
+	base *markdown.Theme
+	fg   ui.Color
+	o    markdown.Options
+}
+
+var botIMMds = map[*App]*botIMMd{}
+
+// botIMMarkdownText is a bot's Markdown text in its bubble: Alma's prose,
+// at the bubble's 14px and 1.5, tables scrolling inside the bubble.
+func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, text string) {
+	s := a.msgMarkdown(p)
+	m := botIMMds[a]
+	if m == nil {
+		m = &botIMMd{}
+		botIMMds[a] = m
+	}
+	if m.base != s.prose.Theme || m.fg != p.Foreground {
+		m.base, m.fg = s.prose.Theme, p.Foreground
+		m.o = markdown.Options{}
+		msgCopyOptions(&m.o, &s.prose)
+		m.o.LinkIcon, m.o.LinkLabel, m.o.InlineEmoji = s.prose.LinkIcon, s.prose.LinkLabel, msgInlineEmoji
+		m.o.Reveal = nil // a bubble lands whole
+		th := *s.prose.Theme
+		k := th.FontSize / botIMTextSize
+		th.BlockSpacing *= k
+		th.ListPadding *= k
+		th.ListItemPadding *= k
+		th.NestedListIndent *= k
+		th.NestedListSpacing *= k
+		th.FontSize, th.LineHeight = botIMTextSize, botIMTextLH
+		th.Text = p.Foreground
+		m.o.Theme = &th
+	}
+	ui.Column(c.Key("im-md")).MinWidth(0).Shrink(1).Selectable().Children(func() {
+		markdown.View(c, strings.TrimSpace(text), &m.o)
 	})
 }
 
