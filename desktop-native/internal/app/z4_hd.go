@@ -121,13 +121,13 @@ func (ss *k3LiveSess) z4Capture(p brIabPage) (image.Image, []byte, error) {
 }
 
 // z4Shot captures p at scale (as the screen shows it for 0). A page on
-// macOS comes as pixels: WebKit's snapshot copied out, where the PNG cost
+// macOS (and Linux, at screen scale) comes as pixels: WebKit's snapshot copied out, where the PNG cost
 // a TIFF and a PNG encode on the main thread and a decode here, frame
 // after frame, which left the phone's browser stuttering and the Mac's
 // window with it (Discord: EC).
 func z4Shot(p brIabPage, scale float64) (image.Image, []byte, error) {
 	v, ok := p.(brIabView)
-	if ok && runtime.GOOS == "darwin" {
+	if ok && (runtime.GOOS == "darwin" || runtime.GOOS == "linux") {
 		img, err := v.v.CapturePageImage(scale)
 		if err != nil {
 			return nil, nil, err

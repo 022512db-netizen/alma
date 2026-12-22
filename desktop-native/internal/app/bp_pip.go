@@ -8,7 +8,6 @@ package app
 // item switcher fade in on hover only.
 
 import (
-	"bytes"
 	"encoding/base64"
 	"image"
 	_ "image/png" // CapturePage's frames
@@ -282,12 +281,13 @@ func (a *App) bpPipPoll(seq int) {
 			return
 		}
 		go func() {
-			png, err := v.CapturePage()
+			// Pixels where the platform hands them over (macOS, Linux):
+			// a PNG encoded on the main thread every frame stalled the
+			// whole app on Linux while the panel was up (Discord: tangcuyu).
+			m, err := v.CapturePageImage(0)
 			var img ui.ImageSource
-			if err == nil && len(png) > 0 {
-				if m, _, derr := image.Decode(bytes.NewReader(png)); derr == nil && !bpPipBlankFrame(m) {
-					img = ui.NewBitmap(m)
-				}
+			if err == nil && m != nil && !bpPipBlankFrame(m) {
+				img = ui.NewBitmap(m)
 			}
 			done(img, nil)
 		}()

@@ -526,6 +526,12 @@ var (
 
 	cairoSurfaceWriteToPNGStream func(surface ptr, write ptr, closure ptr) int32
 	cairoSurfaceDestroy          func(s ptr)
+	cairoSurfaceFlush            func(s ptr)
+	cairoImageSurfaceGetData     func(s ptr) unsafe.Pointer
+	cairoImageSurfaceGetFormat   func(s ptr) int32
+	cairoImageSurfaceGetWidth    func(s ptr) int32
+	cairoImageSurfaceGetHeight   func(s ptr) int32
+	cairoImageSurfaceGetStride   func(s ptr) int32
 
 	appIndicatorNew              func(id, icon *byte, category int32) ptr
 	appIndicatorSetStatus        func(ind ptr, status int32)
@@ -849,6 +855,12 @@ func load() error {
 	mustBind(t, &gtkRecentManagerHasItem, "gtk_recent_manager_has_item")
 	mustBind(libCairo, &cairoSurfaceWriteToPNGStream, "cairo_surface_write_to_png_stream")
 	mustBind(libCairo, &cairoSurfaceDestroy, "cairo_surface_destroy")
+	mustBind(libCairo, &cairoSurfaceFlush, "cairo_surface_flush")
+	mustBind(libCairo, &cairoImageSurfaceGetData, "cairo_image_surface_get_data")
+	mustBind(libCairo, &cairoImageSurfaceGetFormat, "cairo_image_surface_get_format")
+	mustBind(libCairo, &cairoImageSurfaceGetWidth, "cairo_image_surface_get_width")
+	mustBind(libCairo, &cairoImageSurfaceGetHeight, "cairo_image_surface_get_height")
+	mustBind(libCairo, &cairoImageSurfaceGetStride, "cairo_image_surface_get_stride")
 
 	if libIndicator != 0 {
 		bind(libIndicator, &appIndicatorNew, "app_indicator_new")
