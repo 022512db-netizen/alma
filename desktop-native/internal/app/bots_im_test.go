@@ -730,3 +730,91 @@ func TestBotIMFileOpens(t *testing.T) {
 		t.Error("hovering the gallery file shows no Preview in sidebar: the chip is not a button")
 	}
 }
+
+// botIMBubbleWidth is the width, in device pixels, of the bubble around the
+// text r (in points, at scale k): the run of non-canvas pixels on r's middle
+// line.
+func botIMBubbleWidth(img *image.RGBA, r ui.Rect, k float32, bg color.RGBA) int {
+	y := int((r.Y + r.H/2) * k)
+	at := func(x int) color.RGBA { return img.RGBAAt(x, y) }
+	l := int(r.X*k) - 1
+	for l > 0 && at(l) != bg {
+		l--
+	}
+	rt := int((r.X+r.W)*k) + 1
+	for rt < img.Bounds().Dx()-1 && at(rt) != bg {
+		rt++
+	}
+	return rt - l - 1
+}
+
+// TestBotRoomIMBubbleWidth: one-character replies get bubbles of one width,
+// whoever sent them and whether or not the bubble heads its group. A group's
+// first bubble used to stretch to the sender's name, so "了" from Product
+// Manager sat in a bubble far wider than "笑" from aaa (yetone, 2026-12-22).
+func TestBotRoomIMBubbleWidth(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := New()
+		a.botsEnsureMaps()
+		const thread = "th_room_width"
+		a.bots.rooms = []api.BotRoom{{ThreadID: thread, Title: "Room", Mode: "group"}}
+		t.Cleanup(a.Close)
+		ts := a.state(thread)
+		ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: thread, Title: "Room"}}
+		base := time.Date(2026, 12, 22, 20, 0, 0, 0, time.UTC)
+		pm := botAuthorMeta("product-manager", "product-manager", "Product Manager", "#60a5fa")
+		say := []struct {
+			id, text string
+			by       api.Meta
+		}{
+			{"m1", "爻", botAuthorMeta("aaa", "aaa", "aaa", "#f97316")},
+			{"m2", "光", botAuthorMeta("ccc", "ccc", "ccc", "#94a3b8")},
+			{"m3", "笑", botAuthorMeta("designer", "designer", "Designer", "#c084fc")},
+			{"m4", "了", pm},
+			{"m5", "姐", pm}, // the same group: no name line over it
+		}
+		long := strings.Repeat("一个很长的回复会在气泡里换行，", 12)
+		ts.data.Messages = []api.Message{botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "一个字一个字地说"})}
+		for i, s := range say {
+			ts.data.Messages = append(ts.data.Messages, botMeta(botIMMsgAt(t, s.id, "assistant", base.Add(time.Duration(i+1)*time.Second),
+				map[string]any{"type": "text", "text": s.text}), s.by))
+		}
+		ts.data.Messages = append(ts.data.Messages, botMeta(botIMMsgAt(t, "m6", "assistant", base.Add(time.Minute),
+			map[string]any{"type": "text", "text": long}), botAuthorMeta("aaa", "aaa", "aaa", "#f97316")))
+		tt := botIMTester(t, a, ts, dark, false, 760)
+		botIMPump(tt)
+		botIMShot(t, tt, map[bool]string{false: "room-width-light.png", true: "room-width-dark.png"}[dark])
+		img := tt.Image()
+		var bg color.RGBA
+		if r, ok := tt.Find("爻"); ok {
+			bg = img.RGBAAt(img.Bounds().Dx()-8, int((r.Y+r.H/2)*2))
+		}
+		name, ok := tt.Find("Product Manager")
+		if !ok {
+			t.Fatalf("dark=%v: no Product Manager name line: %q", dark, tt.Texts())
+		}
+		widths := map[string]int{}
+		for _, s := range say {
+			r, ok := tt.Find(s.text)
+			if !ok {
+				t.Fatalf("dark=%v: %q missing: %q", dark, s.text, tt.Texts())
+			}
+			widths[s.text] = botIMBubbleWidth(img, r, 2, bg)
+		}
+		want := widths["爻"]
+		if float32(want) >= name.W*2 {
+			t.Errorf("dark=%v: a one-character bubble is %dpx, not narrower than the name %q (%.0fpt)", dark, want, "Product Manager", name.W)
+		}
+		// A long reply still wraps inside the bubble's 72%.
+		if r, ok := tt.Find(long); !ok {
+			t.Errorf("dark=%v: the long reply is missing: %q", dark, tt.Texts())
+		} else if r.W > 760*botIMMaxPct/100 || r.H < 2*botIMTextSize*botIMTextLH {
+			t.Errorf("dark=%v: the long reply is %.0fx%.0f, want wrapped inside %d%% of 760", dark, r.W, r.H, botIMMaxPct)
+		}
+		for _, s := range say {
+			if d := widths[s.text] - want; d < -2 || d > 2 {
+				t.Errorf("dark=%v: %q's bubble is %dpx, %q's %dpx; all: %v", dark, s.text, widths[s.text], "爻", want, widths)
+			}
+		}
+	}
+}

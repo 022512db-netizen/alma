@@ -404,6 +404,11 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 	}
 	bubble := ui.Column(c.Key("im-bubble")).Padding(8, 12).Gap(6).Radius(rad[0], rad[1], rad[2], rad[3]).
 		Background(bg).Clip()
+	// The bubble hugs its own content. Stretched across the body column, a
+	// group's first bubble took the sender's name line's width, so "了" from
+	// Product Manager sat in a bubble three times as wide as "了" from aaa
+	// (yetone, 2026-12-22).
+	bubble.AlignSelf(botIMBubbleAlign(r.s.self)).MaxWidthPercent(100)
 	if !p.Dark && !r.s.self {
 		bubble.Border(1, p.Border.Alpha(.5))
 	}
@@ -457,6 +462,15 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 			}
 		}
 	})
+}
+
+// botIMBubbleAlign is where a bubble sits in its body column: at the
+// avatar's side for a bot, at the right edge for the user.
+func botIMBubbleAlign(self bool) ui.Align {
+	if self {
+		return ui.End
+	}
+	return ui.Start
 }
 
 // botIMShowsText: a text part the stream shows — words, and not the "(no
