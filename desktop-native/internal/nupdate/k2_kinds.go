@@ -127,12 +127,13 @@ func (up *Update) k2Install(ctx context.Context, progress func(done, total int64
 	}
 	u := up.u
 	c := u.Config
-	parent := filepath.Dir(c.Target)
+	parent := u.k2WorkParent(up.k2Kind)
 	cleanStale(parent, filepath.Base(c.Target), u.hd1StagedDir())
 	work, err := os.MkdirTemp(parent, "."+filepath.Base(c.Target)+".update-")
 	if err != nil {
 		return fmt.Errorf("nupdate: %w", err)
 	}
+	hideDir(work)
 	ok := false
 	defer func() {
 		if !ok {
@@ -195,6 +196,22 @@ func (up *Update) k2Install(ctx context.Context, progress func(done, total int64
 	}
 	ok = true
 	return nil
+}
+
+// k2WorkParent is where an update's work folder goes. An installer does
+// not swap folders, so it need not sit on the install's volume: it waits
+// in the updater's cache (%LOCALAPPDATA%\alma-native-updater), where a
+// .Alma.update-N folder no longer shows up beside the install, in a folder
+// of the user's own (Discord: 小布haly). An AppImage is renamed over the old
+// file, so its work folder stays beside it.
+func (u *Updater) k2WorkParent(kind string) string {
+	c := u.Config
+	if kind == K2KindNSIS && u.CacheDir != "" {
+		if err := os.MkdirAll(u.CacheDir, 0o755); err == nil {
+			return u.CacheDir
+		}
+	}
+	return filepath.Dir(c.Target)
 }
 
 // k2KeepBase copies the verified installer into the cache dir: the base of

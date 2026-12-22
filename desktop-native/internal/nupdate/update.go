@@ -238,6 +238,7 @@ func (up *Update) Install(ctx context.Context, progress func(done, total int64))
 	if err != nil {
 		return fmt.Errorf("nupdate: %w", err)
 	}
+	hideDir(work)
 	if admin {
 		if err := ad1Stage(work); err != nil {
 			os.RemoveAll(work)

@@ -35,6 +35,9 @@ func (u *Updater) CleanLeftovers() {
 	if root, err := ad1WorkRoot(); err == nil && root != "" {
 		dirs = append(dirs, root)
 	}
+	if u.CacheDir != "" {
+		dirs = append(dirs, u.CacheDir) // k2WorkParent: an installer's work folder
+	}
 	prefixes := []string{"." + filepath.Base(c.Target) + ".update-", ".alma-package.update-"}
 	for _, d := range dirs {
 		removeOld(d, prefixes, leftoverAge, keep)
