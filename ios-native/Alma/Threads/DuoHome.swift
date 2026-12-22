@@ -215,8 +215,24 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
         primary.viewControllers.count > 1 && !deep
     }
 
+    /// The tab bar (Alma | herdr | Remote Desktop) is a rail down the
+    /// right edge held shut and opened out on its side, and stays. Opened
+    /// out upright the system lays it across the bottom, floating over the
+    /// page's composer (photo, 2026-12-23 03:33): hidden there, the list's
+    /// own buttons are the way between the sides (ThreadsView.duoTabs).
+    private func syncTabBar() {
+        guard view.window != nil, let tabs = tabBarController else { return }
+        let hide = layout == .tall
+        if #available(iOS 18, *) {
+            if tabs.isTabBarHidden != hide { tabs.setTabBarHidden(hide, animated: false) }
+        } else if tabs.tabBar.isHidden != hide {
+            tabs.tabBar.isHidden = hide
+        }
+    }
+
     private func report(sidebarShown: Bool? = nil) {
         guard isViewLoaded else { return }
+        syncTabBar()
         let state = DuoState(layout: layout, collapsed: !folded && split.isCollapsed,
                              sidebarShown: sidebarShown ?? (split.displayMode != .secondaryOnly))
         guard state != reported else { return }

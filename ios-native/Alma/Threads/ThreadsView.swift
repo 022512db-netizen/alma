@@ -972,10 +972,10 @@ struct ThreadsView: View {
                 // side read off `path`.
                 // One DuoHome, under the side picked; the other tab holds an
                 // empty stack (an empty page would drop its tab).
-                SideTabs(side: duoSide, alma: !herdrOnly || !inAgents, herdr: herdrShown, screen: openTabDesktop) {
-                    ZStack { if !inAgents { duoHome } }
+                SideTabs(side: duoSide, alma: !herdrOnly || !duoHerdrTab, herdr: herdrShown, screen: openTabDesktop) {
+                    ZStack { if !duoHerdrTab { duoHome } }
                 } herdrPage: {
-                    ZStack { if inAgents { duoHome } }
+                    ZStack { if duoHerdrTab { duoHome } }
                 }
                 .computerCover(item: $tabDesktop) { desktop in
                     ComputerSheet(live: desktop) { tabDesktop = nil }
@@ -1199,13 +1199,14 @@ struct ThreadsView: View {
                 deep: path.count > (inAgents ? 2 : 1),
                 onPop: closePage, onState: { duo = $0 })
             .ignoresSafeArea()
-            // Opened out, the list keeps its own way to the agents.
-            .toolbar(split ? .hidden : .visible, for: .tabBar)
+            // The tab bar's own showing is DuoHomeController's: SwiftUI's
+            // `.toolbar(_, for: .tabBar)` here never reached it (the bar
+            // stayed up over an opened-out Duo's page).
     }
 
     /// A Duo's tab: the side its list column shows.
     private var duoSide: Binding<SidebarSide> {
-        Binding(get: { inAgents ? .herdr : .alma }, set: { side in
+        Binding(get: { duoHerdrTab ? .herdr : .alma }, set: { side in
             switch side {
             case .herdr: if !inAgents { path = [AgentRoute.home] }
             case .alma: if inAgents, !herdrOnly { path = [] }
@@ -1214,9 +1215,20 @@ struct ThreadsView: View {
         })
     }
 
-    /// The tab bar on a Duo's rail (held shut): it is the way between the
-    /// sides, and the list's bar leaves its Agents and Chats buttons out.
-    private var duoTabs: Bool { Self.folds && !split }
+    /// The tab bar on a Duo's rail: held shut, and opened out on its side
+    /// (the rail down the right edge). It is the way between the sides
+    /// there, and the bars leave their herdr, Chats and Control Computer
+    /// buttons out, which said each thing twice beside it (photo,
+    /// 2026-12-23 03:32). Opened out upright the system lays it across the
+    /// bottom, over the page's composer, so there it is hidden
+    /// (DuoHomeController) and those buttons are back.
+    private var duoTabs: Bool { Self.folds && duo.layout != .tall }
+    /// The herdr tab holds the Duo's home. Without the tabs (opened out
+    /// upright) one home stays in the Alma tab and its list slides between
+    /// the sides (DuoSidePager): moved to the herdr tab, a fresh split came
+    /// up with its overlaid list put away, so the list's herdr button left
+    /// the list it was tapped in for an empty page.
+    private var duoHerdrTab: Bool { inAgents && duoTabs }
 
     /// A phone's herdr tab: herdr's list, laid out as the chats' (the
     /// computer's name on top), with its pages pushed over it.
@@ -1433,14 +1445,17 @@ struct ThreadsView: View {
             }
             if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    Haptics.selection()
-                    desktop = ScreenLiveModel(app: app)
-                } label: {
-                    Image(systemName: "display")
+                // Down the rail the computer is the tab bar's Remote Desktop.
+                if !duoTabs {
+                    Button {
+                        Haptics.selection()
+                        desktop = ScreenLiveModel(app: app)
+                    } label: {
+                        Image(systemName: "display")
+                    }
+                    .accessibilityLabel("Control Computer")
+                    .disabled(!app.status.isOnline)
                 }
-                .accessibilityLabel("Control Computer")
-                .disabled(!app.status.isOnline)
                 Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                     .accessibilityLabel("Settings")
             }
