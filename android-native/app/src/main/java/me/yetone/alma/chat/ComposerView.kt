@@ -87,6 +87,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -227,7 +228,9 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     var text by remember { mutableStateOf("") }
     // TextFieldState backing BasicTextField so Modifier.contentReceiver
     // accepts keyboard/clipboard image paste directly into attachments.
-    val fieldState = rememberTextFieldState(text)
+    // Starts empty like `text`; passing `text` here read it on every
+    // composition, so each key typed recomposed the whole composer.
+    val fieldState = rememberTextFieldState("")
     var lastEmittedText by remember { mutableStateOf("") }
     var attachments by remember { mutableStateOf<List<ComposerAttachment>>(emptyList()) }
     // "+" toggles its menu: a second tap on it closes it (X: @iamforu_).
@@ -280,7 +283,13 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     var catalogTask by remember { mutableStateOf<Job?>(null) }
     var kindsTask by remember { mutableStateOf<Job?>(null) }
 
-    val canSend = text.trim().isNotEmpty() || attachments.isNotEmpty()
+    // What the body needs of the text: whether it's empty, blank or has
+    // words. Read as the text itself, every key typed redid the whole
+    // composer (its tools row, menus and field) to come out the same.
+    val textEmpty by remember { derivedStateOf { text.isEmpty() } }
+    val textBlank by remember { derivedStateOf { text.isBlank() } }
+    val textTyped by remember { derivedStateOf { text.trim().isNotEmpty() } }
+    val canSend = textTyped || attachments.isNotEmpty()
     val currentModel = app.models.firstOrNull { it.id == (model.thread?.model ?: app.selectedModel) }
     val hasVision = currentModel?.vision ?: true
     // Where this thread's unsent text is kept; a new chat has none until its row exists.
@@ -365,7 +374,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     // Speech ready before the field is held.
     LaunchedEffect(Unit) { me.yetone.alma.artifacts.Dictation.prewarm() }
     // Cleared field: what is typed next is typed.
-    LaunchedEffect(text.isBlank()) { if (text.isBlank()) heldWords = false }
+    LaunchedEffect(textBlank) { if (textBlank) heldWords = false }
     // Holding the empty field talks in every conversation, keyboard up or
     // not, as on iOS: only Alma's own had it, so a thread's empty field had
     // no way to talk and its long press brought up Autofill (Discord:
@@ -398,9 +407,9 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     // Words typed: the field's long press is the text's, and talking is
     // the mic at the field's end (iOS's micShown).
     val micInField = hold == null && !tapDictating && !handsFree && model.editing == null &&
-        text.isNotEmpty()
+        !textEmpty
     val showOptimize = hold == null && !tapDictating && !handsFree &&
-        (text.isNotBlank() || promptOptimizer.isOptimizing)
+        (!textBlank || promptOptimizer.isOptimizing)
     val showOptimizeUndo = hold == null && !tapDictating && !handsFree && promptOptimizer.canUndo
     val trailingAccessoryDp = (if (showOptimize) 30.dp else 0.dp) +
         (if (showOptimizeUndo) 30.dp else 0.dp)
@@ -561,10 +570,13 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         }
     }
 
-    LaunchedEffect(text) {
-        if (text != lastEmittedText && fieldState.text.toString() != text) {
-            lastEmittedText = text
-            fieldState.setTextAndPlaceCursorAtEnd(text)
+    // Watched, not read in the body (see textEmpty).
+    LaunchedEffect(fieldState) {
+        snapshotFlow { text }.collect { t ->
+            if (t != lastEmittedText && fieldState.text.toString() != t) {
+                lastEmittedText = t
+                fieldState.setTextAndPlaceCursorAtEnd(t)
+            }
         }
     }
     LaunchedEffect(fieldState) {
@@ -1219,15 +1231,23 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     // the list before it leaves the page.
     BackHandler(enabled = trigger != null) { closeTrigger() }
 
-    var lastSeenText by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(text) {
-        val previous = lastSeenText
-        lastSeenText = text
-        if (previous == null || previous == text) return@LaunchedEffect
-        textChanged(text)
-        promptOptimizer.syncDraft(text)
+    // The text this composer opened with, as LaunchedEffect(text)'s first
+    // run took it: a draft restored after that still counts as typed.
+    var lastSeenText by remember { mutableStateOf<String?>(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { text }) }
+    val onTyped by rememberUpdatedState { t: String ->
+        textChanged(t)
+        promptOptimizer.syncDraft(t)
         // Text being edited is the old message, not the draft.
-        if (model.editing == null && draftKey != null) ComposerDrafts.save(model.pairingId, draftKey, ComposerReferences.materialize(text, tokens))
+        if (model.editing == null && draftKey != null) ComposerDrafts.save(model.pairingId, draftKey, ComposerReferences.materialize(t, tokens))
+    }
+    // Watched, not read in the body (see textEmpty).
+    LaunchedEffect(Unit) {
+        snapshotFlow { text }.collect { t ->
+            val previous = lastSeenText
+            lastSeenText = t
+            if (previous == null || previous == t) return@collect
+            onTyped(t)
+        }
     }
     LaunchedEffect(attachments.map { it.id }) {
         val key = draftKey ?: return@LaunchedEffect
@@ -1461,7 +1481,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                     },
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (text.isEmpty() && hold == null) {
+                if (textEmpty && hold == null) {
                     T(
                         if (model.editing != null) "Edit message" else if (model.leading) me.yetone.alma.lead.LeadL.placeholder else if (holdOnField) HoldToTalk.Words.placeholder else "Message Alma",
                         IosFont.message, Sys.tertiaryLabel, maxLines = 1,
@@ -1517,7 +1537,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                 // not (iOS's FocusedFieldHold); with words in it, the text
                 // owns its touches — a long press selects, never talks
                 // (Discord: tangcuyu), and the mic at its end talks then.
-                if ((hold != null && holdByZone) || (hold == null && holdOnField && text.isEmpty())) {
+                if ((hold != null && holdByZone) || (hold == null && holdOnField && textEmpty)) {
                     Box(
                         Modifier.matchParentSize().holdToTalkZone(
                             onTap = {
