@@ -2343,15 +2343,73 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
         case 'Skill':
             s = str('skill');
             break;
+        case 'TodoWrite':
+        case 'todo_write':
+        case 'todowrite':
+        case 'update_plan':
+        case 'update_steps':
+            s = planSummary(input.todos ?? input.plan ?? input.steps);
+            break;
+        case 'AskUserQuestion':
+        case 'ask_user_question': {
+            const q = Array.isArray(input.questions) ? (input.questions[0] as { question?: unknown } | undefined)?.question : undefined;
+            s = typeof q === 'string' ? q : '';
+            break;
+        }
+        case 'TaskStop':
+        case 'TaskOutput':
+        case 'KillShell':
+        case 'BashOutput':
+            // agy's ids carry the conversation first: `<conversation>/task-64`.
+            s = (str('task_id') || str('shell_id') || str('bash_id')).split('/').pop() ?? '';
+            break;
+        case 'SendMessage':
+            s = str('summary') || str('message');
+            break;
+        case 'invoke_subagent':
+            s = str('Role') || str('Prompt');
+            break;
+        case 'schedule':
+            s = str('Prompt');
+            break;
         default:
             // `title`: omp's eval names its cell; `i`: the intent omp gives
             // every call, last, as a line about it when nothing else says.
-            for (const k of ['description', 'title', 'command', 'query', 'url', 'path', 'file_path', 'pattern', 'name', 'prompt', 'i']) {
+            for (const k of ['description', 'title', 'command', 'query', 'url', 'path', 'file_path', 'pattern', 'name', 'prompt', 'message', 'question', 'action', 'i']) {
                 s = str(k);
                 if (s) break;
             }
+            // Codex's code-mode calls are a script: the prompt or query in it.
+            if (!s) s = scriptArg(str('input'));
     }
     return truncate(s.split(/\s+/).filter(Boolean).join(' '), 160);
+}
+
+/** A plan's line: the step under way, else how many are done (`2/5`). */
+function planSummary(list: unknown): string {
+    if (!Array.isArray(list) || !list.length) return '';
+    let done = 0;
+    for (const raw of list) {
+        const t = (raw ?? {}) as Record<string, unknown>;
+        const text = [t.content, t.step, t.title].find(v => typeof v === 'string' && v.trim()) as string | undefined;
+        if (t.status === 'in_progress' && text) return text;
+        if (t.status === 'completed') done++;
+    }
+    return `${done}/${list.length}`;
+}
+
+const SCRIPT_ARG = /\b(?:prompt|query|description|url|path)[ \t]*:[ \t]*(?:"((?:[^"\\\n\r]|\\[^\n\r])*)"|'([^'\\\n\r]*)'|`([^`\\$]*)`)/;
+
+/** The first `prompt: "…"` (or query, url, path; '…' and `…` too) a script passes. */
+function scriptArg(code: string): string {
+    const m = code ? SCRIPT_ARG.exec(code) : null;
+    if (!m) return '';
+    if (m[1] === undefined) return m[2] ?? m[3] ?? '';
+    try {
+        return JSON.parse(`"${m[1]}"`) as string;
+    } catch {
+        return m[1];
+    }
 }
 
 function trimInput(input: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
@@ -2898,20 +2956,42 @@ export function agyTool(name: string, rawArgs: Record<string, unknown>): { name:
             return {
                 name: 'Read',
                 input: {
-                    file_path: a.AbsolutePath ?? a.TargetFile ?? a.path,
+                    file_path: a.Path ?? a.AbsolutePath ?? a.TargetFile ?? a.path,
                     offset: a.StartLine,
                     limit: typeof a.StartLine === 'number' && typeof a.EndLine === 'number' ? a.EndLine - a.StartLine + 1 : undefined,
                 },
             };
         case 'write_to_file':
-            return { name: 'Write', input: { file_path: a.TargetFile, content: a.CodeContent } };
+        case 'write_file':
+            return { name: 'Write', input: { file_path: a.Path ?? a.TargetFile, content: a.Content ?? a.CodeContent } };
         case 'replace_file_content':
-        case 'edit_file':
-            return { name: 'Edit', input: { file_path: a.TargetFile, old_string: a.TargetContent ?? '', new_string: a.ReplacementContent ?? '' } };
+        case 'edit_file': {
+            // agy 2: one change as Path/Target/Replacement, several as Edits.
+            const file = a.Path ?? a.TargetFile;
+            if (Array.isArray(a.Edits)) {
+                const edits = (a.Edits as Record<string, unknown>[]).map(c => ({ old_string: c?.Target ?? '', new_string: c?.Replacement ?? '' }));
+                return { name: 'MultiEdit', input: { file_path: file, edits } };
+            }
+            return { name: 'Edit', input: { file_path: file, old_string: a.Target ?? a.TargetContent ?? '', new_string: a.Replacement ?? a.ReplacementContent ?? '' } };
+        }
         case 'multi_replace_file_content': {
             const chunks = Array.isArray(a.ReplacementChunks) ? (a.ReplacementChunks as Record<string, unknown>[]) : [];
             const edits = chunks.map(c => ({ old_string: c?.TargetContent ?? '', new_string: c?.ReplacementContent ?? '' }));
             return { name: 'MultiEdit', input: { file_path: a.TargetFile, edits } };
+        }
+        case 'manage_task':
+            // A background task stopped or looked at, as Claude Code's own.
+            if (a.Action === 'kill' || a.Action === 'kill_all') return { name: 'TaskStop', input: { task_id: a.TaskId } };
+            if (a.Action === 'status') return { name: 'TaskOutput', input: { task_id: a.TaskId } };
+            return { name: 'manage_task', input: { action: a.Action, task_id: a.TaskId } };
+        case 'send_message':
+            return { name: 'SendMessage', input: { to: a.Recipient, message: a.Message } };
+        case 'call_mcp_tool': {
+            const args = a.Arguments && typeof a.Arguments === 'object' && !Array.isArray(a.Arguments) ? (a.Arguments as Record<string, unknown>) : {};
+            if (typeof a.ServerName === 'string' && a.ServerName && typeof a.ToolName === 'string' && a.ToolName) {
+                return { name: `mcp__${a.ServerName}__${a.ToolName}`, input: args };
+            }
+            return { name, input: a };
         }
         case 'search_web':
             return { name: 'WebSearch', input: { query: a.query ?? a.Query } };
@@ -2934,8 +3014,12 @@ export function agyTool(name: string, rawArgs: Record<string, unknown>): { name:
                 }));
             return { name: AGY_ASK, input: { questions } };
         }
-        default:
+        default: {
+            // An MCP tool agy calls directly: `mcp_<server>_<tool>`.
+            const m = /^mcp_([^_]+)_([\s\S]+)$/.exec(name);
+            if (m && !name.startsWith('mcp__')) return { name: `mcp__${m[1]}__${m[2]}`, input: a };
             return { name: name || 'tool', input: a };
+        }
     }
 }
 

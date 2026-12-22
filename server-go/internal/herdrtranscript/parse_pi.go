@@ -148,7 +148,7 @@ func (t *Transcript) parsePi(src *span, tools map[string]*Item) []*Item {
 				}
 				input = trimInput(next)
 				item.Tool.set("input", input)
-				if !truthy(item.Tool.vals["summary"]) {
+				if s, _ := item.Tool.vals["summary"].(string); s == "" {
 					if s := ToolSummary(item.Tool.name(), input); s != "" {
 						item.Tool.set("summary", s)
 					}

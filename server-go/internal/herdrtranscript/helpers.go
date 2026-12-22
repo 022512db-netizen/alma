@@ -176,16 +176,97 @@ func ToolSummary(name string, input any) string {
 		s = str("description")
 	case "Skill":
 		s = str("skill")
+	case "TodoWrite", "todo_write", "todowrite", "update_plan", "update_steps":
+		s = planSummary(coalesce(get(input, "todos"), get(input, "plan"), get(input, "steps")))
+	case "AskUserQuestion", "ask_user_question":
+		if list, ok := get(input, "questions").([]any); ok && len(list) > 0 {
+			s, _ = get(list[0], "question").(string)
+		}
+	case "TaskStop", "TaskOutput", "KillShell", "BashOutput":
+		// agy's ids carry the conversation first: `<conversation>/task-64`.
+		if s = str("task_id"); s == "" {
+			if s = str("shell_id"); s == "" {
+				s = str("bash_id")
+			}
+		}
+		s = s[strings.LastIndex(s, "/")+1:]
+	case "SendMessage":
+		if s = str("summary"); s == "" {
+			s = str("message")
+		}
+	case "invoke_subagent":
+		if s = str("Role"); s == "" {
+			s = str("Prompt")
+		}
+	case "schedule":
+		s = str("Prompt")
 	default:
 		// `title`: omp's eval names its cell; `i`: the intent omp gives
 		// every call, last, as a line about it when nothing else says.
-		for _, k := range []string{"description", "title", "command", "query", "url", "path", "file_path", "pattern", "name", "prompt", "i"} {
+		for _, k := range []string{"description", "title", "command", "query", "url", "path", "file_path", "pattern", "name", "prompt", "message", "question", "action", "i"} {
 			if s = str(k); s != "" {
 				break
 			}
 		}
+		// Codex's code-mode calls are a script: the prompt or query in it.
+		if s == "" {
+			s = scriptArg(str("input"))
+		}
 	}
 	return truncate(collapse(s), 160)
+}
+
+// planSummary is a plan's line: the step under way, else how many are
+// done (`2/5`).
+func planSummary(v any) string {
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 {
+		return ""
+	}
+	done := 0
+	for _, t := range list {
+		text := ""
+		for _, k := range []string{"content", "step", "title"} {
+			if x, ok := get(t, k).(string); ok && strings.TrimFunc(x, jsonx.IsJSSpace) != "" {
+				text = x
+				break
+			}
+		}
+		if is(t, "status", "in_progress") && text != "" {
+			return text
+		}
+		if is(t, "status", "completed") {
+			done++
+		}
+	}
+	return strconv.Itoa(done) + "/" + strconv.Itoa(len(list))
+}
+
+var reScriptArg = regexp.MustCompile(`\b(?:prompt|query|description|url|path)[ \t]*:[ \t]*(?:"((?:[^"\\\n\r]|\\[^\n\r])*)"|'([^'\\\n\r]*)'|` + "`" + `([^` + "`" + `\\$]*)` + "`" + `)`)
+
+// scriptArg is the first `prompt: "…"` (or query, url, path; '…' and
+// backquoted too) a script passes.
+func scriptArg(code string) string {
+	if code == "" {
+		return ""
+	}
+	m := reScriptArg.FindStringSubmatchIndex(code)
+	if m == nil {
+		return ""
+	}
+	if m[2] < 0 {
+		if m[4] >= 0 {
+			return code[m[4]:m[5]]
+		}
+		return code[m[6]:m[7]]
+	}
+	m1 := code[m[2]:m[3]]
+	if v, ok := parseJSONString(`"` + m1 + `"`); ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return m1
 }
 
 // summaryOrUndef is `toolSummary(...) || undefined`.

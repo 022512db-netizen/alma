@@ -689,6 +689,186 @@
    }
   },
   {
+   "name": "summary/6",
+   "op": "summary",
+   "tool": "TaskStop",
+   "input": {
+    "task_id": "conv/task-64"
+   }
+  },
+  {
+   "name": "summary/7",
+   "op": "summary",
+   "tool": "KillShell",
+   "input": {
+    "shell_id": "bus9"
+   }
+  },
+  {
+   "name": "summary/8",
+   "op": "summary",
+   "tool": "SendMessage",
+   "input": {
+    "to": "a",
+    "summary": "Skip it",
+    "message": "long"
+   }
+  },
+  {
+   "name": "summary/9",
+   "op": "summary",
+   "tool": "SendMessage",
+   "input": {
+    "to": "a",
+    "message": "hi\nthere"
+   }
+  },
+  {
+   "name": "summary/10",
+   "op": "summary",
+   "tool": "update_steps",
+   "input": {
+    "steps": [
+     {
+      "status": "completed",
+      "title": "A"
+     },
+     {
+      "status": "in_progress",
+      "title": "B"
+     }
+    ]
+   }
+  },
+  {
+   "name": "summary/11",
+   "op": "summary",
+   "tool": "TodoWrite",
+   "input": {
+    "todos": [
+     {
+      "status": "completed",
+      "content": "A"
+     },
+     "x",
+     null,
+     {
+      "status": "pending",
+      "content": "C"
+     }
+    ]
+   }
+  },
+  {
+   "name": "summary/12",
+   "op": "summary",
+   "tool": "update_plan",
+   "input": {
+    "plan": [
+     {
+      "status": "in_progress",
+      "step": "  "
+     }
+    ]
+   }
+  },
+  {
+   "name": "summary/13",
+   "op": "summary",
+   "tool": "AskUserQuestion",
+   "input": {
+    "questions": [
+     {
+      "question": "Which one?"
+     }
+    ]
+   }
+  },
+  {
+   "name": "summary/14",
+   "op": "summary",
+   "tool": "AskUserQuestion",
+   "input": {
+    "questions": [
+     "x"
+    ]
+   }
+  },
+  {
+   "name": "summary/15",
+   "op": "summary",
+   "tool": "invoke_subagent",
+   "input": {
+    "Role": "Runner",
+    "Prompt": "do it"
+   }
+  },
+  {
+   "name": "summary/16",
+   "op": "summary",
+   "tool": "schedule",
+   "input": {
+    "CronExpression": "*/30 * * * *",
+    "Prompt": "tick"
+   }
+  },
+  {
+   "name": "summary/17",
+   "op": "summary",
+   "tool": "mcp__magpie__magpie-browser__browser",
+   "input": {
+    "action": "tabs"
+   }
+  },
+  {
+   "name": "summary/18",
+   "op": "summary",
+   "tool": "image_gen__imagegen",
+   "input": {
+    "input": "// @exec\nawait tools.image_gen__imagegen({prompt: \"a \\\"red\\\" fox\\nnight\", size: 1})"
+   }
+  },
+  {
+   "name": "summary/19",
+   "op": "summary",
+   "tool": "exec",
+   "input": {
+    "input": "x({path : \"bad \\q\"})"
+   }
+  },
+  {
+   "name": "summary/20",
+   "op": "summary",
+   "tool": "exec",
+   "input": {
+    "input": "nothing here"
+   }
+  },
+  {
+   "name": "summary/21",
+   "op": "summary",
+   "tool": "image_gen__imagegen",
+   "input": {
+    "input": "tools.image_gen__imagegen({referenced_image_paths:[],prompt:`Produce ONE\n\nphoto`})"
+   }
+  },
+  {
+   "name": "summary/22",
+   "op": "summary",
+   "tool": "exec",
+   "input": {
+    "input": "go({query: 'cats'})"
+   }
+  },
+  {
+   "name": "summary/23",
+   "op": "summary",
+   "tool": "exec",
+   "input": {
+    "input": "go({prompt: `a ${x}`})"
+   }
+  },
+  {
    "name": "images",
    "op": "images"
   },
@@ -1261,6 +1441,113 @@
     "b": "2",
     "1": "3"
    }
+  },
+  {
+   "name": "agy/tool/11",
+   "op": "agyTool",
+   "tool": "read_file",
+   "args": {
+    "Path": "\"/c/SKILL.md\"",
+    "StartLine": "1",
+    "EndLine": "100"
+   }
+  },
+  {
+   "name": "agy/tool/12",
+   "op": "agyTool",
+   "tool": "write_file",
+   "args": {
+    "Path": "\"/c/notes.txt\"",
+    "Content": "\"hi\"",
+    "Overwrite": "true"
+   }
+  },
+  {
+   "name": "agy/tool/13",
+   "op": "agyTool",
+   "tool": "edit_file",
+   "args": {
+    "Path": "\"/c/a.go\"",
+    "Target": "\"a\"",
+    "Replacement": "\"b\""
+   }
+  },
+  {
+   "name": "agy/tool/14",
+   "op": "agyTool",
+   "tool": "edit_file",
+   "args": {
+    "Path": "\"/c/a.go\"",
+    "Edits": "[{\"Target\":\"a\",\"Replacement\":\"b\"},{\"Replacement\":\"d\"}]"
+   }
+  },
+  {
+   "name": "agy/tool/15",
+   "op": "agyTool",
+   "tool": "manage_task",
+   "args": {
+    "Action": "\"kill\"",
+    "TaskId": "\"conv/task-64\""
+   }
+  },
+  {
+   "name": "agy/tool/16",
+   "op": "agyTool",
+   "tool": "manage_task",
+   "args": {
+    "Action": "\"status\"",
+    "TaskId": "\"conv/task-60\""
+   }
+  },
+  {
+   "name": "agy/tool/17",
+   "op": "agyTool",
+   "tool": "manage_task",
+   "args": {
+    "Action": "\"list\""
+   }
+  },
+  {
+   "name": "agy/tool/18",
+   "op": "agyTool",
+   "tool": "send_message",
+   "args": {
+    "Message": "\"done\"",
+    "Recipient": "\"a7f5\""
+   }
+  },
+  {
+   "name": "agy/tool/19",
+   "op": "agyTool",
+   "tool": "call_mcp_tool",
+   "args": {
+    "Arguments": "{\"action\":\"tabs\"}",
+    "ServerName": "\"magpie\"",
+    "ToolName": "\"magpie-browser__browser\""
+   }
+  },
+  {
+   "name": "agy/tool/20",
+   "op": "agyTool",
+   "tool": "call_mcp_tool",
+   "args": {
+    "Arguments": "[1]",
+    "ServerName": "\"magpie\""
+   }
+  },
+  {
+   "name": "agy/tool/21",
+   "op": "agyTool",
+   "tool": "mcp_magpie_magpie-memory__memory_search",
+   "args": {
+    "query": "\"x\""
+   }
+  },
+  {
+   "name": "agy/tool/22",
+   "op": "agyTool",
+   "tool": "mcp__a__b",
+   "args": {}
   },
   {
    "name": "agy/answers/0",

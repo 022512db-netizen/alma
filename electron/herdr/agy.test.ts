@@ -388,8 +388,32 @@ describe('agy transcripts', () => {
             old_string: 'a',
             new_string: 'b',
         });
+        // agy 2 names the file Path on read_file, write_file and edit_file.
+        expect(agyTool('read_file', { Path: q('/w/SKILL.md'), StartLine: '1', EndLine: '100' })).toEqual({
+            name: 'Read',
+            input: { file_path: '/w/SKILL.md', offset: 1, limit: 100 },
+        });
+        expect(agyTool('write_file', { Path: q('/w/n.txt'), Content: q('hi'), Overwrite: 'true' })).toEqual({
+            name: 'Write',
+            input: { file_path: '/w/n.txt', content: 'hi' },
+        });
+        expect(agyTool('edit_file', { Path: q('/w/a.go'), Target: q('a'), Replacement: q('b') })).toEqual({
+            name: 'Edit',
+            input: { file_path: '/w/a.go', old_string: 'a', new_string: 'b' },
+        });
+        expect(agyTool('edit_file', { Path: q('/w/a.go'), Edits: JSON.stringify([{ Target: 'a', Replacement: 'b' }]) })).toEqual({
+            name: 'MultiEdit',
+            input: { file_path: '/w/a.go', edits: [{ old_string: 'a', new_string: 'b' }] },
+        });
         expect(agyTool('search_web', { query: q('herdr') })).toEqual({ name: 'WebSearch', input: { query: 'herdr' } });
-        expect(agyTool('manage_task', { Action: q('status'), toolAction: q('Checking') })).toEqual({ name: 'manage_task', input: { Action: 'status' } });
+        expect(agyTool('manage_task', { Action: q('kill'), TaskId: q('c/task-64'), toolAction: q('Stopping') })).toEqual({ name: 'TaskStop', input: { task_id: 'c/task-64' } });
+        expect(agyTool('manage_task', { Action: q('list') })).toEqual({ name: 'manage_task', input: { action: 'list' } });
+        expect(agyTool('send_message', { Recipient: q('a7'), Message: q('done') })).toEqual({ name: 'SendMessage', input: { to: 'a7', message: 'done' } });
+        expect(agyTool('call_mcp_tool', { ServerName: q('magpie'), ToolName: q('magpie-browser__browser'), Arguments: '{"action":"tabs"}' })).toEqual({
+            name: 'mcp__magpie__magpie-browser__browser',
+            input: { action: 'tabs' },
+        });
+        expect(agyTool('mcp_magpie_magpie-memory__memory_search', { query: q('x') }).name).toBe('mcp__magpie__magpie-memory__memory_search');
         // A value agy cut short is no JSON: a string without its quotes.
         expect(agyTool('run_command', { CommandLine: '"echo hello\n<truncated 9 bytes>' }).input.command).toBe('echo hello\n<truncated 9 bytes>');
     });

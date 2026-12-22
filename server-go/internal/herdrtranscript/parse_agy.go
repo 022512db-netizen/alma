@@ -1003,11 +1003,20 @@ func AgyTool(name string, rawArgs any) (string, *jsonx.Object) {
 		if ok1 && ok2 {
 			limit = end - start + 1
 		}
-		return "Read", obj("file_path", coalesce(av("AbsolutePath"), av("TargetFile"), av("path")), "offset", av("StartLine"), "limit", limit)
-	case "write_to_file":
-		return "Write", obj("file_path", av("TargetFile"), "content", av("CodeContent"))
+		return "Read", obj("file_path", coalesce(av("Path"), av("AbsolutePath"), av("TargetFile"), av("path")), "offset", av("StartLine"), "limit", limit)
+	case "write_to_file", "write_file":
+		return "Write", obj("file_path", coalesce(av("Path"), av("TargetFile")), "content", coalesce(av("Content"), av("CodeContent")))
 	case "replace_file_content", "edit_file":
-		return "Edit", obj("file_path", av("TargetFile"), "old_string", coalesce(av("TargetContent"), ""), "new_string", coalesce(av("ReplacementContent"), ""))
+		// agy 2: one change as Path/Target/Replacement, several as Edits.
+		file := coalesce(av("Path"), av("TargetFile"))
+		if list, ok := av("Edits").([]any); ok {
+			edits := make([]any, len(list))
+			for i, c := range list {
+				edits[i] = obj("old_string", coalesce(getU(c, "Target"), ""), "new_string", coalesce(getU(c, "Replacement"), ""))
+			}
+			return "MultiEdit", obj("file_path", file, "edits", edits)
+		}
+		return "Edit", obj("file_path", file, "old_string", coalesce(av("Target"), av("TargetContent"), ""), "new_string", coalesce(av("Replacement"), av("ReplacementContent"), ""))
 	case "multi_replace_file_content":
 		chunks, _ := av("ReplacementChunks").([]any)
 		edits := make([]any, len(chunks))
@@ -1015,6 +1024,28 @@ func AgyTool(name string, rawArgs any) (string, *jsonx.Object) {
 			edits[i] = obj("old_string", coalesce(getU(c, "TargetContent"), ""), "new_string", coalesce(getU(c, "ReplacementContent"), ""))
 		}
 		return "MultiEdit", obj("file_path", av("TargetFile"), "edits", edits)
+	case "manage_task":
+		// A background task stopped or looked at, as Claude Code's own.
+		switch av("Action") {
+		case "kill", "kill_all":
+			return "TaskStop", obj("task_id", av("TaskId"))
+		case "status":
+			return "TaskOutput", obj("task_id", av("TaskId"))
+		}
+		return "manage_task", obj("action", av("Action"), "task_id", av("TaskId"))
+	case "send_message":
+		return "SendMessage", obj("to", av("Recipient"), "message", av("Message"))
+	case "call_mcp_tool":
+		args, ok := av("Arguments").(*jsonx.Object)
+		if !ok || args == nil {
+			args = jsonx.NewObject()
+		}
+		server, _ := av("ServerName").(string)
+		tool, _ := av("ToolName").(string)
+		if server != "" && tool != "" {
+			return "mcp__" + server + "__" + tool, args
+		}
+		return name, a
 	case "search_web":
 		return "WebSearch", obj("query", coalesce(av("query"), av("Query")))
 	case "read_url_content":
@@ -1046,11 +1077,17 @@ func AgyTool(name string, rawArgs any) (string, *jsonx.Object) {
 		}
 		return agyAsk, obj("questions", questions)
 	}
+	// An MCP tool agy calls directly: `mcp_<server>_<tool>`.
+	if m := reAgyMCP.FindStringSubmatch(name); m != nil && !strings.HasPrefix(name, "mcp__") {
+		return "mcp__" + m[1] + "__" + m[2], a
+	}
 	if name == "" {
 		name = "tool"
 	}
 	return name, a
 }
+
+var reAgyMCP = regexp.MustCompile(`(?s)^mcp_([^_]+)_(.+)$`)
 
 // AgyAnswers is agyAnswers: agy's answers ("A1: …", "A2: User Skipped")
 // in the words Claude Code answers with, which the clients read the
