@@ -1,0 +1,15 @@
+{
+    "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+    "name": "alma-status",
+    "main": "src/worker.mjs",
+    "compatibility_date": "2026-06-01",
+    "workers_dev": false,
+    "routes": [{ "pattern": "status.alma.now", "custom_domain": true }],
+    // Every minute: probe each service, record the run in StatusStore.
+    "triggers": { "crons": ["* * * * *"] },
+    "durable_objects": {
+        "bindings": [{ "name": "STORE", "class_name": "StatusStore" }]
+    },
+    "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StatusStore"] }],
+    "observability": { "enabled": true }
+}

@@ -1,0 +1,14 @@
+{
+    "name": "alma-status",
+    "private": true,
+    "description": "status.alma.now — checks Alma's relay, TURN, updates, website and accounts every minute",
+    "type": "module",
+    "scripts": {
+        "test": "node --test test/*.test.mjs",
+        "dev": "npx wrangler@4 dev --test-scheduled",
+        "deploy": "npx wrangler@4 deploy"
+    },
+    "engines": {
+        "node": ">=20"
+    }
+}
