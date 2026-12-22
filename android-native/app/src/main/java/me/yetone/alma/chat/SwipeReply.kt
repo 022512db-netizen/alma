@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -300,6 +301,8 @@ fun SwipeToReply(
     val scope = rememberCoroutineScope()
 
     val offsetDp = remember { Animatable(0f) }
+    val pulled by remember { derivedStateOf { offsetDp.value < 0f } }
+    val badgeShown by remember { derivedStateOf { offsetDp.value < -0.5f } }
     val state = remember { SwipeReplyState() }
     var armed by remember { mutableStateOf(false) }
     var touchYDp by remember { mutableStateOf<Float?>(null) }
@@ -424,28 +427,29 @@ fun SwipeToReply(
             }
             .then(gestureModifier),
     ) {
-        val curOffsetDp = offsetDp.value
-        if (curOffsetDp < -0.5f) {
-            val progress = SwipeReplyMetrics.progress(curOffsetDp)
-            val insetDp = SwipeReplyMetrics.badgeCenterInset(curOffsetDp, progress)
-            val cyDp = SwipeReplyMetrics.badgeCenterY(touchYDp, contentHeightDp)
+        // The pull is read where it is drawn: read here, every frame of a
+        // drag composed the row and the message in it again.
+        if (badgeShown) {
             val halfDp = SwipeReplyMetrics.BADGE_SIZE_DP / 2f
             SwipeReplyBadge(
-                progress = progress,
+                progress = { SwipeReplyMetrics.progress(offsetDp.value) },
                 armed = armed,
                 reduceMotion = reduceMotion,
                 modifier = Modifier
                     .align(AbsoluteAlignment.TopRight)
                     .graphicsLayer {
+                        val o = offsetDp.value
+                        val insetDp = SwipeReplyMetrics.badgeCenterInset(o, SwipeReplyMetrics.progress(o))
+                        val cyDp = SwipeReplyMetrics.badgeCenterY(touchYDp, contentHeightDp)
                         translationX = (halfDp - insetDp) * density.density
                         translationY = (cyDp - halfDp) * density.density
                     },
             )
         }
         Box(
-            if (curOffsetDp < 0f) {
+            if (pulled) {
                 Modifier.graphicsLayer {
-                    translationX = curOffsetDp * density.density
+                    translationX = offsetDp.value * density.density
                 }
             } else {
                 Modifier
@@ -460,7 +464,7 @@ fun SwipeToReply(
 
 @Composable
 private fun SwipeReplyBadge(
-    progress: Float,
+    progress: () -> Float,
     armed: Boolean,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
@@ -481,20 +485,17 @@ private fun SwipeReplyBadge(
         label = "swipe-reply-fg",
     )
     val edge = if (armed) Color.Transparent else Theme.Personal.glassEdge
-    val scale = if (reduceMotion) 1f else {
-        val base = 0.55f + 0.45f * progress.coerceIn(0f, 1f)
-        base * popBoost
-    }
-    val alpha = SwipeReplyMetrics.badgeAlpha(progress)
 
     Box(
         modifier
             .clearAndSetSemantics {}
             .size(SwipeReplyMetrics.BADGE_SIZE_DP.dp)
             .graphicsLayer {
+                val p = progress()
+                val scale = if (reduceMotion) 1f else (0.55f + 0.45f * p.coerceIn(0f, 1f)) * popBoost
                 scaleX = scale
                 scaleY = scale
-                this.alpha = alpha
+                alpha = SwipeReplyMetrics.badgeAlpha(p)
             }
             .clip(CircleShape)
             .background(bg)
