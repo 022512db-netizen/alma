@@ -11,6 +11,31 @@ struct RevealMarkdown: View {
     let text: String
     /// The reply is still being written.
     var streaming = false
+    var fromStart = true
+
+    init(text: String, streaming: Bool = false, fromStart: Bool = true) {
+        self.text = text
+        self.streaming = streaming
+        self.fromStart = fromStart
+    }
+
+    var body: some View {
+        Reveal(text: text, streaming: streaming, fromStart: fromStart) { shown, live, tail in
+            MarkdownText(text: shown, streaming: live, tail: tail)
+        }
+    }
+}
+
+/// The pace of RevealMarkdown for any text view: `content` draws the part
+/// shown so far (`live` while it is still being written or revealed) with
+/// its last `tail` characters fading in (StreamTail). The thinking a reply
+/// streams flows in through it too: DeepSeek sends it in bursts of a few
+/// characters at uneven gaps, which popped in as they came.
+struct Reveal<Content: View>: View {
+    let text: String
+    /// The text is still being written.
+    var streaming = false
+    let content: (_ shown: String, _ live: Bool, _ tail: Double) -> Content
 
     /// Visual effects off (or Reduce Motion): the text as it comes, no fade.
     @PlainEffects private var plain
@@ -23,32 +48,15 @@ struct RevealMarkdown: View {
     /// display's rate, re-laying the whole reply, for as long as it streamed).
     @State private var idle = false
 
-    static let catchUp = 0.38
-    static let minRate = 240.0
-    static let tail = 24.0
-    static let settle = 0.3
-
-    /// Where the reveal stood at `at`, and how fast it goes from there.
-    struct Pace: Equatable {
-        var shown: Double
-        var at: Date
-        var rate: Double
-        var total: Double
-
-        func shown(at t: Date) -> Double { min(total, shown + max(0, t.timeIntervalSince(at)) * rate) }
-        var doneAt: Date { at.addingTimeInterval(rate > 0 ? max(0, total - shown) / rate : 0) }
-
-        /// A reveal of `total` characters from `shown`, at `t`.
-        static func from(_ shown: Double, total: Double, at t: Date) -> Pace {
-            Pace(shown: shown, at: t, rate: max(RevealMarkdown.minRate, (total - shown) / RevealMarkdown.catchUp), total: total)
-        }
-    }
+    typealias Pace = RevealPace
 
     /// `fromStart`: the reply just arrived and all of it flows in; else
     /// what is there shows and only what comes after flows.
-    init(text: String, streaming: Bool = false, fromStart: Bool = true) {
+    init(text: String, streaming: Bool = false, fromStart: Bool = true,
+         @ViewBuilder content: @escaping (_ shown: String, _ live: Bool, _ tail: Double) -> Content) {
         self.text = text
         self.streaming = streaming
+        self.content = content
         let count = text.count
         let n = Double(count)
         _charCount = State(initialValue: count)
@@ -66,16 +74,9 @@ struct RevealMarkdown: View {
         return end == text.endIndex ? text : String(text[..<end])
     }
 
-    /// How many characters are still fading in at `t`: a full tail while
-    /// the reply is written or revealed, closing over `settle` once done.
-    static func tail(_ pace: Pace, streaming: Bool, at t: Date) -> Double {
-        if streaming || t < pace.doneAt { return tail }
-        return tail * max(0, 1 - t.timeIntervalSince(pace.doneAt) / settle)
-    }
-
     var body: some View {
         if plain {
-            MarkdownText(text: text, streaming: streaming)
+            content(text, streaming, 0)
         } else {
             // StreamPacer.holding (the user types, or the main thread is
             // loaded): the reply shows as it stands, no clock, no fade.
@@ -95,8 +96,8 @@ struct RevealMarkdown: View {
                         cachedUTF8: utf8Count
                     )
                 }
-                MarkdownText(text: shown, streaming: streaming || !settled,
-                             tail: settled || hold ? 0 : Self.tail(pace, streaming: streaming, at: ctx.date))
+                content(shown, streaming || !settled,
+                        settled || hold ? 0 : RevealMarkdown.tail(pace, streaming: streaming, at: ctx.date))
             }
             .onChange(of: text) { _, new in
                 let now = Date.now
@@ -115,11 +116,43 @@ struct RevealMarkdown: View {
                     if !Task.isCancelled { idle = true }
                     return
                 }
-                let wait = pace.doneAt.timeIntervalSinceNow + Self.settle
+                let wait = pace.doneAt.timeIntervalSinceNow + RevealMarkdown.settle
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 if !Task.isCancelled { settled = true }
             }
         }
+    }
+}
+
+extension RevealMarkdown {
+    static let catchUp = 0.38
+    static let minRate = 240.0
+    static let tail = 24.0
+    static let settle = 0.3
+
+    typealias Pace = RevealPace
+
+    /// How many characters are still fading in at `t`: a full tail while
+    /// the reply is written or revealed, closing over `settle` once done.
+    static func tail(_ pace: Pace, streaming: Bool, at t: Date) -> Double {
+        if streaming || t < pace.doneAt { return tail }
+        return tail * max(0, 1 - t.timeIntervalSince(pace.doneAt) / settle)
+    }
+}
+
+/// Where the reveal stood at `at`, and how fast it goes from there.
+struct RevealPace: Equatable {
+    var shown: Double
+    var at: Date
+    var rate: Double
+    var total: Double
+
+    func shown(at t: Date) -> Double { min(total, shown + max(0, t.timeIntervalSince(at)) * rate) }
+    var doneAt: Date { at.addingTimeInterval(rate > 0 ? max(0, total - shown) / rate : 0) }
+
+    /// A reveal of `total` characters from `shown`, at `t`.
+    static func from(_ shown: Double, total: Double, at t: Date) -> RevealPace {
+        RevealPace(shown: shown, at: t, rate: max(RevealMarkdown.minRate, (total - shown) / RevealMarkdown.catchUp), total: total)
     }
 }
 

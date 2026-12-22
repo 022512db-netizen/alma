@@ -46,6 +46,12 @@ struct DevDesignSurface: View {
             model = m
             // ALMA_DEV_DESIGN_STREAM=1: the running reply keeps streaming
             // words for a minute, as real message_delta events, 50 a second.
+            // ALMA_DEV_DESIGN_THINK=1: the running reply thinks and calls
+            // tools the way DeepSeek streams them: thinking in uneven
+            // bursts of a few characters, a tool call, more thinking.
+            if generating, env["ALMA_DEV_DESIGN_THINK"] != nil {
+                Task { @MainActor in await Self.playThinking(m) }
+            }
             if generating, env["ALMA_DEV_DESIGN_STREAM"] != nil {
                 DevMainThreadMeter.start()
                 // ALMA_DEV_DESIGN_TYPE=1: someone types from 20 s to 40 s in.
@@ -69,6 +75,51 @@ struct DevDesignSurface: View {
                     }
                 }
             }
+        }
+    }
+
+    private static let thinking = [
+        "Searching apparently only covers current data? Let me look at the chats logs directory ~/.config/alma/chats to see the private chat logs. That might be the richest source for reflections and events, and the diary directory too.",
+        "There's a diary directory. Let me look. That might be the richest source for reflections and events. Also a \"personal\" directory, which may hold notes from earlier in the year, so list both before reading anything in full.",
+        "Only 419KB of log with this person. Let me grep for personal things: family, health, feelings, thoughts, the words that come up when someone is tired or happy, and read the days around them rather than the whole file.",
+        "Interesting — this same request has been sent in multiple threads and apparently a letter was already written in a different run. It would be reasonable to write independently but with the same memories, so the two letters agree on the facts.",
+    ]
+
+    /// Plays thinking and tool calls into a1 as message_delta events.
+    @MainActor private static func playThinking(_ m: ThreadModel) async {
+        try? await Task.sleep(for: .seconds(2))
+        var seq = 0.0
+        var index = 0
+        var rng = SystemRandomNumberGenerator()
+        func send(_ deltas: [JSONValue]) {
+            let stamped: [JSONValue] = deltas.map { d in
+                seq += 1
+                var o = d.object ?? [:]
+                o["seq"] = .number(seq)
+                return .object(o)
+            }
+            m.handle(.local("message_delta", ["messageId": "a1", "threadId": "design", "deltas": .array(stamped)]))
+        }
+        for round in 0..<40 {
+            let text = thinking[round % thinking.count]
+            send([["type": "part_add", "part": ["type": "reasoning", "text": "", "state": "streaming"]]])
+            let r = index
+            index += 1
+            var rest = Substring(text)
+            while !rest.isEmpty {
+                let n = Int.random(in: 2...9, using: &rng)
+                send([["type": "text_append", "partIndex": .number(Double(r)), "text": .string(String(rest.prefix(n)))]])
+                rest = rest.dropFirst(n)
+                try? await Task.sleep(for: .milliseconds(Int.random(in: 15...90, using: &rng)))
+            }
+            send([["type": "text_done", "partIndex": .number(Double(r))]])
+            let call = "dt\(round)"
+            send([["type": "part_add", "part": ["type": "tool-Bash", "toolCallId": .string(call), "state": "input-available",
+                                                 "input": ["command": "ls ~/.config/alma/chats | head", "description": "List private chat logs"]]]])
+            index += 1
+            try? await Task.sleep(for: .milliseconds(500))
+            send([["type": "tool_output_set", "toolCallId": .string(call), "state": "output-available", "output": "ok"]])
+            try? await Task.sleep(for: .milliseconds(200))
         }
     }
 
@@ -181,7 +232,9 @@ struct DevDesignSurface: View {
             ["id": "u1", "threadId": "design", "createdAt": iso(84), "message": ["role": "user", "parts": [
                 ["type": "text", "text": "The archive has failed on CI since then. Find out why, fix it, and run the unit tests."],
             ]]],
-            ["id": "a1", "threadId": "design", "createdAt": iso(80), "message": ["role": "assistant", "parts": [
+            ProcessInfo.processInfo.environment["ALMA_DEV_DESIGN_THINK"] != nil
+            ? ["id": "a1", "threadId": "design", "createdAt": iso(80), "message": ["role": "assistant", "parts": []]]
+            : ["id": "a1", "threadId": "design", "createdAt": iso(80), "message": ["role": "assistant", "parts": [
                 ["type": "tool-Bash", "toolCallId": "b1", "state": "output-available",
                  "input": ["command": "gh run view --log-failed | tail -40"], "output": "ld: framework 'SQLite' not found for architecture arm64"],
                 ["type": "tool-Read", "toolCallId": "r1", "state": "output-available",

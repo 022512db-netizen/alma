@@ -150,6 +150,45 @@ private struct ChatMessageCellHost: View {
         .environment(env.lightbox)
         .background { ReplyFlash(on: payload.flashed, impactToken: payload.impactToken) }
         .hoverEffectDisabled()
+        .modifier(CellTopAnchored())
+    }
+}
+
+/// A cell's content always laid out at its own height, from the top.
+///
+/// A reply that wraps onto a new line grows before its cell does: for a
+/// frame SwiftUI lays the taller content out in the cell's old height, and
+/// the stack squeezed a one-line label (a step's 已思考) to nothing, so
+/// everything under it jumped up a line over it and back down the next
+/// frame — every line of a streaming reply shook (yetone, 12-23). Here the
+/// content keeps its height and that frame's extra line hangs below the
+/// cell instead, where the next frame's taller cell takes it in.
+struct CellTopAnchored: ViewModifier {
+    func body(content: Content) -> some View {
+        TopAnchoredLayout { content }
+    }
+}
+
+struct TopAnchoredLayout: Layout {
+    /// A height to measure at: none given, or the fitting extremes.
+    nonisolated static func measures(_ height: CGFloat?) -> Bool {
+        guard let height else { return true }
+        return height <= 0 || height >= 1e6 || !height.isFinite
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews.reduce(CGSize.zero) { size, sub in
+            let s = sub.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+            return CGSize(width: max(size.width, s.width), height: max(size.height, s.height))
+        }
+        let height = Self.measures(proposal.height) ? ideal.height : proposal.height!
+        return CGSize(width: proposal.width ?? ideal.width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for sub in subviews {
+            sub.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
     }
 }
 
@@ -364,6 +403,12 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var heldUserSendKey: String?
     private var pendingHoldAfterSend = false
 
+    // Follow glide: a reply growing under a page that follows it scrolls
+    // up to its new end over a few frames instead of in one jump.
+    private var glideLink: CADisplayLink?
+    private var glideLastTime: CFTimeInterval = 0
+    private var glideVelocity: CGFloat = 0
+
     // Width-change place retention (Duo fold / iPad sidebar)
     private var resizeAnchor = ResizeAnchor()
     private var widthRound = 0
@@ -522,6 +567,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     }
 
     func teardown() {
+        stopGlide()
         if panAttachedToTouchRipples {
             collectionView?.panGestureRecognizer.removeTarget(self, action: #selector(handlePanForTouchRipples(_:)))
             panAttachedToTouchRipples = false
@@ -890,7 +936,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             if itemsChanged, prependAnchor == nil, follow, !isUserDragging, hasInitiallyPositioned {
                 collectionView.layoutIfNeeded()
                 updateHoldInsetIfNeeded()
-                pinToActiveTarget(animated: false)
+                // The same messages with a row more: a long reply going on
+                // into its next row (LongText), which glides like any line.
+                followActiveTarget(glide: prevRows.count == self.rows.count && !switchedThread)
             }
         }
 
@@ -986,6 +1034,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 .environment(env.model.workspace)
                 .environment(env.lightbox)
                 .hoverEffectDisabled()
+                .modifier(CellTopAnchored())
         }
         .margins(.all, 0)
     }
@@ -1137,10 +1186,11 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         let boundsH = collectionView.bounds.height
         let topInset = collectionView.adjustedContentInset.top
         let bottomInset = collectionView.adjustedContentInset.bottom
-        let geometryChanged = abs(contentH - lastContentHeight) > 0.5
-            || abs(boundsH - lastBoundsHeight) > 0.5
+        let frameChanged = abs(boundsH - lastBoundsHeight) > 0.5
             || abs(topInset - lastAdjustedTop) > 0.5
             || abs(bottomInset - lastAdjustedBottom) > 0.5
+        let contentGrew = contentH > lastContentHeight + 0.5
+        let geometryChanged = abs(contentH - lastContentHeight) > 0.5 || frameChanged
 
         lastContentHeight = contentH
         lastBoundsHeight = boundsH
@@ -1174,7 +1224,12 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 updateHoldInsetIfNeeded()
             }
             if follow && !isUserDragging && !collectionView.isDragging && !collectionView.isDecelerating && hasInitiallyPositioned {
-                pinToActiveTarget(animated: false)
+                // Only the content grew (the window, insets and keyboard
+                // held still): a reply being written. Each line it wraps
+                // onto moved the whole page up a line in one frame, so a
+                // reply streaming in shook line by line (yetone, 12-23);
+                // the page glides to the new end instead.
+                followActiveTarget(glide: contentGrew && !frameChanged)
             } else if !isUserDragging && !collectionView.isDragging && !collectionView.isDecelerating {
                 let minY = minOffsetY
                 let maxY = maxOffsetY
@@ -1221,17 +1276,112 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         }
     }
 
+    /// Brings a following page to where it rests: a glide when only the
+    /// reply grew by a little, at once otherwise.
+    private func followActiveTarget(glide: Bool) {
+        if glide, let target = activeTargetY(), Self.shouldGlide(
+            from: collectionView.contentOffset.y, to: target,
+            viewport: collectionView.bounds.height, reduceMotion: UIAccessibility.isReduceMotionEnabled) {
+            startGlide()
+        } else {
+            pinToActiveTarget(animated: false)
+        }
+    }
+
     private func pinToActiveTarget(animated: Bool) {
-        guard !items.isEmpty else { return }
+        stopGlide()
+        guard let target = activeTargetY() else { return }
+        setOffsetSafely(target, animated: animated)
+    }
+
+    /// Where a following page rests: the held bubble at the top, or the end.
+    private func activeTargetY() -> CGFloat? {
+        guard !items.isEmpty else { return nil }
         if holdTail, pinToBubble, holdExtraInset > 0,
            let sendKey = heldUserSendKey ?? rows.last(where: { $0.message.role == .user })?.id,
            let ip = dataSource.indexPath(for: .message(sendKey)),
            let attrs = collectionView.layoutAttributesForItem(at: ip) {
-            let targetY = min(maxOffsetY, max(minOffsetY, attrs.frame.minY - collectionView.adjustedContentInset.top - 8))
-            setOffsetSafely(targetY, animated: animated)
+            return min(maxOffsetY, max(minOffsetY, attrs.frame.minY - collectionView.adjustedContentInset.top - 8))
+        }
+        return maxOffsetY
+    }
+
+    // MARK: - Follow Glide
+
+    /// The glide is a critically damped spring toward the end: it leaves
+    /// from rest, so a line (or a tool row) starts to move gently instead
+    /// of leaping its first frame, and a line arriving mid-glide only
+    /// steepens it — the speed never jumps. A line closes in about a fifth
+    /// of a second (~95% after 4.7/ω), well inside the next line's arrival,
+    /// so a steady reply reads as a steady drift.
+    nonisolated static let glideOmega: CGFloat = 25
+    /// Growth past this share of the window jumps: a long block landing at
+    /// once would otherwise slide by for a noticeable time.
+    nonisolated static let glideMaxShare: CGFloat = 0.5
+
+    nonisolated static func shouldGlide(from y: CGFloat, to target: CGFloat, viewport: CGFloat, reduceMotion: Bool) -> Bool {
+        let d = target - y
+        return !reduceMotion && d > 0.5 && d <= viewport * glideMaxShare
+    }
+
+    /// Where the glide is, and how fast it goes, `dt` seconds on from `y`
+    /// moving at `v` (the spring's exact solution, so any frame time holds).
+    nonisolated static func glideStep(from y: CGFloat, velocity v: CGFloat, to target: CGFloat, dt: CFTimeInterval) -> (y: CGFloat, v: CGFloat) {
+        let x0 = y - target
+        if abs(x0) < 0.5, abs(v) < 8 { return (target, 0) }
+        let w = glideOmega
+        let t = CGFloat(max(0, dt))
+        let e = CGFloat(exp(-Double(w * t)))
+        let c = v + w * x0
+        let x = (x0 + c * t) * e
+        let nv = (v - w * c * t) * e
+        // Never past the end.
+        if x > 0 { return (target, 0) }
+        return (target + x, nv)
+    }
+
+    private func startGlide() {
+        guard glideLink == nil else { return }
+        let link = CADisplayLink(target: GlideTarget(self), selector: #selector(GlideTarget.tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        glideLastTime = CACurrentMediaTime()
+        glideVelocity = 0
+        link.add(to: .main, forMode: .common)
+        glideLink = link
+    }
+
+    private func stopGlide() {
+        glideLink?.invalidate()
+        glideLink = nil
+    }
+
+    fileprivate func glideTick(_ link: CADisplayLink) {
+        guard isViewLoaded, follow, !isUserDragging, !collectionView.isDragging, !collectionView.isDecelerating,
+              let target = activeTargetY() else {
+            stopGlide()
             return
         }
-        setOffsetSafely(maxOffsetY, animated: animated)
+        let now = link.targetTimestamp
+        let dt = min(0.05, now - glideLastTime)
+        glideLastTime = now
+        let y = collectionView.contentOffset.y
+        // Never back up: a target above the page (it shrank) is the layout
+        // pass's to settle.
+        guard target > y else {
+            stopGlide()
+            return
+        }
+        let step = Self.glideStep(from: y, velocity: glideVelocity, to: target, dt: dt)
+        glideVelocity = step.v
+        let next = min(maxOffsetY, max(minOffsetY, step.y))
+        // Set directly: setOffsetSafely skips moves under half a point,
+        // and the last steps of a glide are that small, so through it the
+        // page would stall a few points short of the end.
+        isProgrammaticScroll = true
+        collectionView.contentOffset.y = next
+        lastObservedOffsetY = next
+        isProgrammaticScroll = false
+        if next >= target { stopGlide() }
     }
 
     private func setOffsetSafely(_ y: CGFloat, animated: Bool) {
@@ -1380,6 +1530,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     }
 
     func handleThreadSwitched() {
+        stopGlide()
         hasInitiallyPositioned = false
         userInteracted = false
         interactionGen &+= 1
@@ -1455,6 +1606,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     // MARK: - UIScrollViewDelegate
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        stopGlide()
         isProgrammaticScroll = false
         isUserDragging = true
         userInteracted = true
@@ -1469,7 +1621,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let y = scrollView.contentOffset.y
         let dist = maxOffsetY - y
-        let near = dist <= Self.bottomSlack
+        // Gliding to the end is at the end: the jump-to-latest button must
+        // not flash in while a burst of text scrolls by.
+        let near = dist <= Self.bottomSlack || glideLink != nil
         setAtBottom(near)
 
         if !isProgrammaticScroll && !isAdjustingLayout {
@@ -1601,5 +1755,19 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 }
             }
         }
+    }
+}
+
+/// CADisplayLink holds its target strongly: the glide's link points here,
+/// not at the controller, so a page closed mid-glide is not kept alive.
+@MainActor
+private final class GlideTarget: NSObject {
+    weak var owner: ChatCollectionViewController?
+    init(_ owner: ChatCollectionViewController) { self.owner = owner }
+
+    // The link runs on the main run loop.
+    @objc func tick(_ link: CADisplayLink) {
+        guard let owner else { link.invalidate(); return }
+        owner.glideTick(link)
     }
 }

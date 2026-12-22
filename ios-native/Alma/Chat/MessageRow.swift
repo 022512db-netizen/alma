@@ -2029,12 +2029,16 @@ struct ReasoningRow: View {
             .buttonStyle(.plain)
             .zIndex(1)
             if expanded {
-                Text(Self.joined(parts.map(\.text)))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 12)
-                    .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
-                    .textSelection(.enabled)
+                // Flows in at an even pace, as in the activity rail.
+                Reveal(text: Self.joined(parts.map(\.text)), streaming: streaming, fromStart: false) { shown, _, tail in
+                    Text(shown)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .modifier(StreamTail(tail: tail))
+                }
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
+                .textSelection(.enabled)
             }
         }
     }
