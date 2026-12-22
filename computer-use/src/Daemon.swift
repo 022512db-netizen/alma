@@ -1931,6 +1931,9 @@ final class Daemon {
             //                          use v* OCR refs or intent command.
             //   "no_wakeup_budget"   → caller didn't ask us to wait; retry with
             //                          wakeup_seconds>0 if AX matters.
+            //   "other_space"        → the window is on another Space (native
+            //                          full screen) and macOS gives no AX tree
+            //                          there; the window still exists.
             "ax_status": snap.axStatus,
             "wakeup_attempts": snap.wakeupAttempts,
             "wakeup_duration_ms": snap.wakeupDurationMs,
@@ -1945,6 +1948,7 @@ final class Daemon {
                 "bounds": snap.windowBounds.map {
                     ["x": $0.origin.x, "y": $0.origin.y, "w": $0.size.width, "h": $0.size.height]
                 } as Any?,
+                "on_current_space": snap.windowOnCurrentSpace,
             ] as [String: Any?],
             "elements": snap.elements.map { $0.toDict() },
         ]

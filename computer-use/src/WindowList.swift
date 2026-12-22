@@ -139,7 +139,21 @@ enum WindowList {
     }
 
     static func windows(for pid: pid_t) -> [Entry] {
-        let opts: CGWindowListOption = [.excludeDesktopElements, .optionOnScreenOnly]
+        return windows(for: pid, opts: [.excludeDesktopElements, .optionOnScreenOnly])
+    }
+
+    /// `pid`'s normal windows (layer 0) that are not on screen now and are
+    /// not minimised: those on another Space, a window in native full screen
+    /// above all (it has a Space of its own). kAXWindowsAttribute leaves
+    /// them out, and so does every on-screen-only list (flydreamu2).
+    static func otherSpaceWindows(for pid: pid_t) -> [Entry] {
+        let onScreen = Set(windows(for: pid).map(\.id))
+        return windows(for: pid, opts: [.excludeDesktopElements, .optionAll]).filter {
+            $0.layer == 0 && !onScreen.contains($0.id) && $0.bounds.width >= 100 && $0.bounds.height >= 100
+        }
+    }
+
+    private static func windows(for pid: pid_t, opts: CGWindowListOption) -> [Entry] {
         guard let arr = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else {
             return []
         }

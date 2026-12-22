@@ -123,12 +123,26 @@ enum AXBridge {
         let bounds: CGRect
         let minimized: Bool
         let focused: Bool
+        /// False for a window on another Space (native full screen): its AX
+        /// tree reads, but a screenshot or a pointer click cannot reach it.
+        var onCurrentSpace: Bool = true
     }
 
     static func windows(of app: NSRunningApplication, timeout: Float? = nil) throws -> [WindowInfo] {
         let appEl = AXUIElementCreateApplication(app.processIdentifier)
         if let timeout { AXUIElementSetMessagingTimeout(appEl, timeout) }
-        let windows = (try copyAttr(appEl, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+        var windows = (try copyAttr(appEl, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+        // A hidden app's windows are off screen too, and all in the list.
+        let offSpace = app.isHidden ? [] : WindowList.otherSpaceWindows(for: app.processIdentifier)
+        if !offSpace.isEmpty {
+            let known = Set(windows.map { win -> CGWindowID in
+                var wid: CGWindowID = 0
+                _ = _AXUIElementGetWindow(win, &wid)
+                return wid
+            })
+            windows += remoteWindows(pid: app.processIdentifier, ids: Set(offSpace.map(\.id)).subtracting(known))
+        }
+        let offSpaceIds = Set(offSpace.map(\.id))
         var focusedRaw: CFTypeRef?
         let fwErr = AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &focusedRaw)
         let focusedWin: AXUIElement? = (fwErr == .success) ? (focusedRaw as! AXUIElement) : nil
@@ -146,9 +160,41 @@ enum AXBridge {
                 title: title,
                 bounds: CGRect(origin: pos, size: size),
                 minimized: minimized,
-                focused: focused
+                focused: focused,
+                onCurrentSpace: minimized || !offSpaceIds.contains(wid)
             )
         }
+    }
+
+    /// The AX windows of `pid` whose CGWindowIDs are `ids`, found without
+    /// kAXWindowsAttribute: that lists only the windows on the current Space,
+    /// so an app in native full screen (a Space of its own) read as having
+    /// no window at all. An app's AX elements are addressed by a remote
+    /// token (pid, 0, "coco", element id); windows have small element ids,
+    /// so walking them finds the rest, the way window switchers do. Capped
+    /// in time: an id past the last window costs one round trip each.
+    static func remoteWindows(pid: pid_t, ids: Set<CGWindowID>) -> [AXUIElement] {
+        guard !ids.isEmpty else { return [] }
+        var token = Data(count: 20)
+        token.replaceSubrange(0..<4, with: withUnsafeBytes(of: Int32(pid)) { Data($0) })
+        token.replaceSubrange(4..<8, with: withUnsafeBytes(of: Int32(0)) { Data($0) })
+        token.replaceSubrange(8..<12, with: withUnsafeBytes(of: Int32(0x636f_636f)) { Data($0) })
+        var found: [AXUIElement] = []
+        var left = ids
+        let deadline = Date().addingTimeInterval(0.3)
+        for elementId: UInt64 in 0..<1000 {
+            if left.isEmpty || Date() > deadline { break }
+            token.replaceSubrange(12..<20, with: withUnsafeBytes(of: elementId) { Data($0) })
+            guard let el = _AXUIElementCreateWithRemoteToken(token as CFData)?.takeRetainedValue() else { continue }
+            AXUIElementSetMessagingTimeout(el, 0.1)
+            var wid: CGWindowID = 0
+            guard _AXUIElementGetWindow(el, &wid) == .success, left.contains(wid),
+                  ((try? copyAttr(el, kAXRoleAttribute)) as? String) == kAXWindowRole
+            else { continue }
+            left.remove(wid)
+            found.append(el)
+        }
+        return found
     }
 
     // MARK: - Snapshot
@@ -201,6 +247,8 @@ enum AXBridge {
         let windowId: CGWindowID?
         let windowTitle: String?
         let windowBounds: CGRect?
+        /// False when the window is on another Space (native full screen).
+        var windowOnCurrentSpace: Bool = true
         let elements: [SerializedElement]
         /// Number of walk attempts performed. 1 = populated on first try,
         /// ≥2 = had to wait for AX tree to wake up on an Electron/CEF app.
@@ -250,18 +298,21 @@ enum AXBridge {
         var targetId: CGWindowID?
         var targetTitle: String?
         var targetBounds: CGRect?
+        var targetOnSpace = true
         var attempts = 0
         var waitedNs: UInt64 = 0
 
         func doWalk() {
             out.removeAll(keepingCapacity: true)
-            targetId = nil; targetTitle = nil; targetBounds = nil
+            targetId = nil; targetTitle = nil; targetBounds = nil; targetOnSpace = true
             let wins = (try? windows(of: app)) ?? []
             if !wins.isEmpty {
                 let target: WindowInfo = {
                     if let wid = windowId, let m = wins.first(where: { $0.id == wid }) { return m }
-                    return wins.first(where: { $0.focused }) ?? wins[0]
+                    return wins.first(where: { $0.focused })
+                        ?? wins.first(where: { $0.onCurrentSpace && !$0.minimized }) ?? wins[0]
                 }()
+                targetOnSpace = target.onCurrentSpace
                 targetId = target.id
                 targetTitle = target.title
                 targetBounds = target.bounds
@@ -274,6 +325,11 @@ enum AXBridge {
                 targetId = wlist.id
                 targetTitle = wlist.title
                 targetBounds = wlist.bounds
+            } else if let off = WindowList.otherSpaceWindows(for: app.processIdentifier).first {
+                targetId = off.id
+                targetTitle = off.title
+                targetBounds = off.bounds
+                targetOnSpace = false
             }
         }
 
@@ -313,6 +369,10 @@ enum AXBridge {
         let axStatus: String = {
             if !empty && !startedEmpty { return "populated" }
             if !empty && startedEmpty { return "woke_up" }
+            // Say why, so an agent does not take it for "no window":
+            // the window is on another Space (native full screen), and
+            // macOS gives no AX tree to read there.
+            if !targetOnSpace { return "other_space" }
             if wakeupSeconds > 0 { return "empty_after_wakeup" }
             return "no_wakeup_budget"
         }()
@@ -323,6 +383,7 @@ enum AXBridge {
             windowId: targetId,
             windowTitle: targetTitle,
             windowBounds: targetBounds,
+            windowOnCurrentSpace: targetOnSpace,
             elements: out,
             wakeupAttempts: attempts,
             wakeupDurationMs: Int(waitedNs / 1_000_000),
@@ -1122,6 +1183,10 @@ enum AXBridge {
         }
     }
 }
+
+// HIServices SPI: the AX element a remote token names (AXBridge.remoteWindows).
+@_silgen_name("_AXUIElementCreateWithRemoteToken")
+func _AXUIElementCreateWithRemoteToken(_ data: CFData) -> Unmanaged<AXUIElement>?
 
 // Private CoreGraphics SPI present since 10.0; provides the CGWindowID for
 // an AXUIElement window so we can cross-reference with ScreenCaptureKit / CGWindowList.
