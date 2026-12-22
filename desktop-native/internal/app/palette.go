@@ -94,7 +94,8 @@ const (
 type palThreadResult struct {
 	id, title, snippet string
 	matches            int
-	project            string // threadProject, filled in when the row is built
+	at                 time.Time // last updated
+	project            string    // threadProject, filled in when the row is built
 }
 
 // palRow is one cmdk item.
@@ -465,7 +466,7 @@ func (a *App) paletteFetch(q string) {
 				out := make([]palThreadResult, 0, len(res))
 				for i := range res {
 					r := &res[i]
-					out = append(out, palThreadResult{id: r.ID, title: a.persTitle(r.ID, r.Title), snippet: buildSnippet(r, q), matches: r.MatchCount})
+					out = append(out, palThreadResult{id: r.ID, title: a.persTitle(r.ID, r.Title), snippet: buildSnippet(r, q), matches: r.MatchCount, at: sbParseTime(r.UpdatedAt)})
 				}
 				a.pal.results, a.pal.searchFailed = out, false
 			} else if ctx.Err() == nil {
@@ -1162,6 +1163,9 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 			}
 			if t.matches > 0 {
 				ui.Textf(c, "%d matches", t.matches).FontSize(10).LineHeight(1.0 / 0.7).TextColor(muted.Alpha(0.6)).Shrink(0)
+			}
+			if ago := sbShortAgo(t.at, time.Now()); ago != "" { // tells chats of one name apart (Discord: ɴᴇᴋᴏ)
+				ui.Text(c, ago).FontSize(10).LineHeight(1.0 / 0.7).TextColor(muted.Alpha(0.6)).Shrink(0).MinWidth(22).TextAlign(ui.End)
 			}
 			if a.current != "" && t.id != a.current {
 				b := ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: muted, hoverBg: p.Muted.Alpha(0.5)}.

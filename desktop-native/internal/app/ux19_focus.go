@@ -65,7 +65,9 @@ func (a *App) ux19FocusRegion(d int) {
 		}
 		if t := a.sbThread(rows[at]); t != nil {
 			a.f6.sideReq = t.ID
-			a.threadList.ScrollIntoView(at + a.sb.simpleLead)
+			if row := a.sbSimpleAt(t.ID); row >= 0 {
+				a.threadList.ScrollIntoView(row)
+			}
 		}
 	case f6Content:
 		a.chatComposerFocus()

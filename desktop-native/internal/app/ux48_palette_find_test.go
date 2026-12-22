@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -43,5 +44,32 @@ func TestUx48PaletteMatchOpensFind(t *testing.T) {
 	frames(2)
 	if a.find.open {
 		t.Fatal("a title match opened find")
+	}
+}
+
+// A found conversation says how long ago it was used, so two of one name
+// can be told apart (Discord: ɴᴇᴋᴏ).
+func TestPaletteThreadRowsShowTheirAge(t *testing.T) {
+	a, _ := findSeed(4)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Frame()
+	a.openPalette()
+	tt.Frame()
+	a.pal.query = "Deploy notes"
+	now := time.Now()
+	a.pal.results = []palThreadResult{
+		{id: "x1", title: "Deploy notes", at: now.Add(-3*24*time.Hour - time.Hour)},
+		{id: "x2", title: "Deploy notes", matches: 2, at: now.Add(-2*time.Hour - time.Minute)},
+		{id: "x3", title: "Deploy notes"}, // no time known: none shown
+	}
+	for i := 0; i < 4; i++ {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	got := strings.Join(tt.Texts(), "|")
+	for _, want := range []string{"3d", "2 matches|2h"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in the palette: %s", want, got)
+		}
 	}
 }

@@ -116,3 +116,55 @@ func TestUx20RevealCurrent(t *testing.T) {
 		t.Fatalf("t60 at %d, the list shows %d–%d", at, first, last)
 	}
 }
+
+// A click on a thread in view leaves the Simple list where it is, with a
+// folded group above: its hidden members were counted as rows, and the
+// list went that many rows down (Discord: ɴᴇᴋᴏ).
+func TestUx20RevealPastFoldedGroup(t *testing.T) {
+	a, _ := liveApp()
+	a.sidebarShown = true
+	grp := &sbThreadGroup{ID: "grp_b", Name: "Branches"}
+	a.sb.collapsedGroups = map[string]bool{"grp_b": true}
+	now := time.Now().UTC()
+	for i := 2; i <= 120; i++ {
+		th := makeGroupedThread("t"+strconv.Itoa(i), "Thread "+strconv.Itoa(i), nil)
+		if i <= 50 {
+			th = makeGroupedThread(th.ID, th.Title, grp)
+		}
+		th.UpdatedAt = now.Add(-time.Duration(i) * time.Minute).Format(time.RFC3339)
+		a.threads = append(a.threads, th)
+	}
+	tt := ui.NewTester(a.View, 1300, 800)
+	frames := func() {
+		for i := 0; i < 6; i++ {
+			tt.Advance(100 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	frames()
+	first, last := a.threadList.Visible()
+	at := a.sbSimpleAt("t53")
+	if at < first || at >= last {
+		t.Fatalf("t53 at %d, the list shows %d–%d", at, first, last)
+	}
+	was, _, _ := a.threadList.Metrics()
+	tt.Click("Thread 53")
+	frames()
+	if a.current != "t53" {
+		t.Fatalf("the click opened %q", a.current)
+	}
+	if off, _, _ := a.threadList.Metrics(); off != was {
+		t.Fatalf("the list went from %v to %v under a click on a row in view", was, off)
+	}
+
+	// A thread out of view is still brought into it.
+	a.navigate("t110")
+	frames()
+	first, last = a.threadList.Visible()
+	if at := a.sbSimpleAt("t110"); at < first || at > last {
+		t.Fatalf("t110 at %d, the list shows %d–%d", at, first, last)
+	}
+	if at := a.sbSimpleAt("t20"); at != -1 {
+		t.Fatalf("a folded group's member has row %d", at)
+	}
+}

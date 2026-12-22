@@ -182,7 +182,6 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		lead = 1
 	}
 	a.sb.simpleLead = lead
-	a.ux20RevealCurrent(rows)
 	ui.Column(c).Grow(1).Padding(6.5).Children(func() {
 		if a.selectMode && !collapsed {
 			a.selectBar(c, p, vis)
@@ -199,6 +198,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 			clear(items[len(items):cap(items)])
 		}
 		a.sb.simpleItems = items
+		a.ux20RevealCurrent()
 		count := len(rows)
 		if len(items) > 0 {
 			count = len(items)

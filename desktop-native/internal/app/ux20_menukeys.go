@@ -93,15 +93,40 @@ func (a *App) ux20MenuClosed() {
 // ux20RevealCurrent scrolls the thread list to the open thread when it
 // changes, however it was opened — search, the palette, ⌘⇧] — as little
 // as shows its row, as T3Code's sidebar follows a picked search result.
-func (a *App) ux20RevealCurrent(rows []int) {
+// It runs once the frame's rows are known (sb.simpleItems, sb.mo.shown).
+func (a *App) ux20RevealCurrent() {
 	if a.current == "" || a.current == a.sb.revealed {
 		return
 	}
-	for j, ti := range rows {
-		if t := a.sbThread(ti); t != nil && t.ID == a.current {
-			a.sb.revealed = a.current
-			a.threadList.ScrollIntoView(j + a.sb.simpleLead)
-			return
+	if at := a.sbSimpleAt(a.current); at >= 0 {
+		a.sb.revealed = a.current
+		a.threadList.ScrollIntoView(at)
+	}
+}
+
+// sbSimpleAt is where the Simple list draws the thread's row, -1 when it
+// doesn't. The list's rows aren't the threads': a folded group hides its
+// members and adds a header, a lead's agents and herdr sessions have rows
+// of their own. Counting threads instead scrolled the list to some other
+// row on every click (Discord: ɴᴇᴋᴏ).
+func (a *App) sbSimpleAt(id string) int {
+	s := &a.sb
+	if len(s.simpleItems) > 0 {
+		for i := range s.simpleItems {
+			it := &s.simpleItems[i]
+			if it.isGroup || it.lgKind != lgFlatThread {
+				continue
+			}
+			if t := a.sbThread(it.rowIdx); t != nil && t.ID == id {
+				return i + s.simpleLead
+			}
+		}
+		return -1
+	}
+	for i, ti := range s.mo.shown {
+		if t := a.sbThread(ti); t != nil && t.ID == id {
+			return i + s.simpleLead
 		}
 	}
+	return -1
 }
