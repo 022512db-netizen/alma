@@ -449,7 +449,7 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 		bg = p.Card
 	}
 	if r.s.self {
-		bg, fg = p.Primary, p.PrimaryForeground
+		bg, fg = botIMSelfBg(p), p.PrimaryForeground
 	}
 	rad := [4]float32{botIMBubbleR, botIMBubbleR, botIMBubbleR, botIMBubbleR}
 	if r.tail {
@@ -519,6 +519,18 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 			}
 		}
 	})
+}
+
+// botIMSelfBg is the user's own bubble. In a dark theme the accent is a
+// near-white #c6c8ce, and a long message of the user's glared beside the
+// stream's dark bubbles (yetone, 2026-12-22): there it is the accent a
+// fifth of the way into the canvas, a soft silver its dark ink still reads
+// on at 7:1.
+func botIMSelfBg(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return p.Primary.Mix(p.Background, .2)
+	}
+	return p.Primary
 }
 
 // botIMBubbleAlign is where a bubble sits in its body column: at the
