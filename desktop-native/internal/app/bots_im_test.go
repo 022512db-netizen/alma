@@ -593,3 +593,41 @@ func TestBotDMMarkdownReply(t *testing.T) {
 		}
 	}
 }
+
+// TestBotDMApprovalCard: a bot's tool that waits for permission shows its
+// card under the DM's stream, though the stream draws no tool rows, and the
+// card's answers work there (Discord: ekozhan).
+func TestBotDMApprovalCard(t *testing.T) {
+	dm := "th_bot_dm_appr"
+	a := New()
+	a.botsEnsureMaps()
+	a.bots.bots = []api.BotProfile{{ID: "designer", Slug: "designer", Name: "Designer", Color: "#c084fc",
+		DmThreadID: &dm, Enabled: true}}
+	t.Cleanup(a.Close)
+	base := time.Date(2026, 12, 22, 14, 26, 0, 0, time.UTC)
+	ts := a.state(dm)
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: dm, Title: "Designer"}}
+	ts.data.Messages = []api.Message{
+		botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "看下桌面"}),
+		botIMMsgAt(t, "b1", "assistant", base.Add(3*time.Second),
+			map[string]any{"type": "tool-Bash", "toolCallId": "tc-dm", "state": "approval-requested",
+				"input": map[string]any{"command": "ls ~/Desktop"}}),
+	}
+	s := a.msgPending()
+	s.approvals = []api.ApprovalRequest{
+		{RequestID: "req-dm", ThreadID: dm, Metadata: map[string]any{"toolCallId": "tc-dm"}},
+		{RequestID: "req-other", ThreadID: "another", Metadata: map[string]any{"toolCallId": "tc-x"}},
+	}
+	tt := botIMTester(t, a, ts, false, false, 620)
+	botIMPump(tt)
+	botIMShot(t, tt, "bot-dm-approval.png")
+	deny := "Tool permission required"
+	if n := len(tt.FindAll(deny)); n != 1 {
+		t.Fatalf("%d approval cards in the DM, want 1: %q", n, tt.Texts())
+	}
+	s.approvals = nil
+	botIMPump(tt)
+	if tt.HasText(deny) {
+		t.Fatalf("an answered approval keeps its card: %q", tt.Texts())
+	}
+}

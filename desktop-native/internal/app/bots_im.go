@@ -225,6 +225,30 @@ func (a *App) botIMChat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go
 	pane.Children(func() {
 		a.botIMList(c, p, ts, msgs)
+		a.botIMApprovals(c, p, ts)
+	})
+}
+
+// botIMApprovals is every approval this thread waits on, under the stream.
+// The stream draws no tool rows, so the card a tool row would carry in
+// Alma's chat — and msgPendingFooter leaves to it — has nowhere else to go:
+// without it a bot DM said it needed permission and offered no way to give
+// it (Discord: ekozhan).
+func (a *App) botIMApprovals(c *ui.Context, p *theme.Palette, ts *threadState) {
+	s := a.msgPending()
+	var list []*api.ApprovalRequest
+	for i := range s.approvals {
+		if r := &s.approvals[i]; r.ThreadID == ts.id {
+			list = append(list, r)
+		}
+	}
+	if len(list) == 0 {
+		return
+	}
+	ui.Column(c.Key("bot-im-approvals")).Shrink(0).Gap(9.75).Padding(0, 19.5, 9.75, 19.5).Children(func() {
+		for _, r := range list {
+			ui.Column(c.Key(r.RequestID)).MaxWidth(468).MinWidth(300).Children(func() { a.msgApprovalCard(c, p, r) })
+		}
 	})
 }
 
