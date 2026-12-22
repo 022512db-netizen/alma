@@ -51,6 +51,7 @@ type artTermSession struct {
 	blinkFrom  time.Time
 	mouseBtn   int // the button a mouse report holds, -1 none
 	rows       map[*vtLine]*artTermRow
+	bitmaps    map[uint32]*ui.Bitmap // the images' (artTermSession.drawImages)
 	frame      uint32
 	cacheKey   string
 	lastChange uint32

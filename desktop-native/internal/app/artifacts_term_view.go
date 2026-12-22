@@ -130,6 +130,15 @@ type artTermRow struct {
 	ver  uint32
 	seen uint32
 	runs []artTermRun
+	imgs []artTermImgRun
+}
+
+// artTermImgRun is cells of a row showing one image's parts side by
+// side: n of them from col, the first its part ix, iy.
+type artTermImgRun struct {
+	col, n int
+	id     uint32
+	ix, iy int
 }
 
 // artTermSel is a selection in absolute lines; b is where the drag is.
@@ -298,6 +307,7 @@ func (ss *artTermSession) draw(p *ui.Painter, r ui.Rect, m *artTermMetrics, th *
 	}
 	ss.frame++
 	cw, ch := m.cw, m.ch
+	vt.SetCellSize(cw, ch, p.Scale())
 	rows := min(vt.rows, int(r.H/ch)+1)
 	var rowBuf [256]*artTermRow
 	cache := rowBuf[:0]
@@ -316,6 +326,7 @@ func (ss *artTermSession) draw(p *ui.Painter, r ui.Rect, m *artTermMetrics, th *
 				}
 			}
 		}
+		ss.drawImages(p, r, cache, m)
 		if !ss.sel.empty() {
 			l0, c0, l1, c1 := ss.sel.ordered()
 			vtop := vt.ViewTop()
@@ -365,6 +376,50 @@ func (ss *artTermSession) draw(p *ui.Painter, r ui.Rect, m *artTermMetrics, th *
 		for l, rw := range ss.rows {
 			if rw.seen != ss.frame {
 				delete(ss.rows, l)
+			}
+		}
+	}
+}
+
+// drawImages draws the parts of images the rows' cells show
+// (artifacts_term_img.go), each part the piece of its picture under its
+// cells, scaled with them.
+func (ss *artTermSession) drawImages(p *ui.Painter, r ui.Rect, rows []*artTermRow, m *artTermMetrics) {
+	vt := ss.vt
+	for y, rw := range rows {
+		for _, ir := range rw.imgs {
+			im := vt.Image(ir.id)
+			if im == nil {
+				continue
+			}
+			bm := ss.bitmaps[ir.id]
+			if bm == nil {
+				if ss.bitmaps == nil {
+					ss.bitmaps = map[uint32]*ui.Bitmap{}
+				}
+				bm = ui.NewBitmap(im.img)
+				ss.bitmaps[ir.id] = bm
+			}
+			// The part in the image's own cells, cut to its picture.
+			x0, x1 := float32(ir.ix)*im.cw, min(float32(ir.ix+ir.n)*im.cw, im.dispW)
+			y0, y1 := float32(ir.iy)*im.ch, min(float32(ir.iy+1)*im.ch, im.dispH)
+			if x1 <= x0 || y1 <= y0 {
+				continue
+			}
+			b := im.img.Bounds()
+			sx, sy := float32(b.Dx())/im.dispW, float32(b.Dy())/im.dispH
+			kx, ky := m.cw/im.cw, m.ch/im.ch
+			p.ImageRegion(bm,
+				ui.Rect{X: x0 * sx, Y: y0 * sy, W: (x1 - x0) * sx, H: (y1 - y0) * sy},
+				ui.Rect{X: r.X + float32(ir.col)*m.cw, Y: r.Y + float32(y)*m.ch, W: (x1 - x0) * kx, H: (y1 - y0) * ky},
+				ui.ImageOptions{})
+		}
+	}
+	// Bitmaps of images the emulator dropped go.
+	if len(ss.bitmaps) > 8 {
+		for id := range ss.bitmaps {
+			if vt.Image(id) == nil {
+				delete(ss.bitmaps, id)
 			}
 		}
 	}
@@ -481,6 +536,20 @@ func (ss *artTermSession) row(l *vtLine, m *artTermMetrics, th *artTermTheme) *a
 	}
 	rw.ver, rw.seen = l.Ver, ss.frame
 	rw.runs = rw.runs[:0]
+	rw.imgs = rw.imgs[:0]
+	for x := range l.Cells {
+		cl := &l.Cells[x]
+		if cl.Img == 0 {
+			continue
+		}
+		if k := len(rw.imgs) - 1; k >= 0 {
+			if ir := &rw.imgs[k]; ir.id == cl.Img && ir.col+ir.n == x && ir.iy == int(cl.IY) && ir.ix+ir.n == int(cl.IX) {
+				ir.n++
+				continue
+			}
+		}
+		rw.imgs = append(rw.imgs, artTermImgRun{col: x, n: 1, id: cl.Img, ix: int(cl.IX), iy: int(cl.IY)})
+	}
 	var text []rune
 	var cols []int
 	flush := func(ru *artTermRun, bold, italic, invisible bool) {

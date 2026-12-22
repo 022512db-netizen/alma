@@ -45,6 +45,10 @@ type vtCell struct {
 	W      uint8
 	At     uint16
 	Fg, Bg vtColor
+	// Img is the image (vtTerm.Image) the cell shows a part of, the part
+	// at column IX and row IY of its cells; 0 for none.
+	Img    uint32
+	IX, IY uint16
 }
 
 // vtStyle is the pen: what printed and erased cells take.
@@ -91,7 +95,7 @@ func (l *vtLine) text(from, to int) string {
 
 func (l *vtLine) blank() bool {
 	for _, c := range l.Cells {
-		if c.R != 0 || c.Bg != 0 || c.At&vtInverse != 0 {
+		if c.R != 0 || c.Bg != 0 || c.At&vtInverse != 0 || c.Img != 0 {
 			return false
 		}
 	}
@@ -127,6 +131,11 @@ const (
 	vtOSCEsc
 	vtDCS
 	vtDCSEsc
+	vtDCSParam // a DCS's parameters, before its final byte
+	vtSixelState
+	vtSixelEscState
+	vtAPC
+	vtAPCEsc
 )
 
 // vtMaxScrollback is xterm.js's default scrollback.
@@ -187,6 +196,21 @@ type vtTerm struct {
 	changed uint32
 	// bell rang since the view last looked.
 	bell bool
+
+	// images (artifacts_term_img.go): the cell's size the view gives, in
+	// points, and the screen's pixels to a point; the images the cells
+	// show, and those Kitty keeps by its ids; the image coming.
+	cellW, cellH, pxScale float32
+	imgs                  map[uint32]*vtImage
+	imgSeq                uint32
+	imgOrder              []uint32
+	imgBytes              int
+	kittyIDs              map[int]uint32
+	kittyPend             *vtKittyCmd
+	six                   *vtSixel
+	itermPart             *vtITermFile
+	apc                   []byte
+	dcsInter              bool
 }
 
 func newVT(cols, rows int) *vtTerm {
@@ -242,18 +266,28 @@ func (t *vtTerm) Write(b []byte) {
 			t.utfN = 0
 			t.rune(utf8.RuneError)
 		}
-		if c >= 0xc0 && c < 0xf8 && t.state != vtOSC && t.state != vtDCS {
+		if c >= 0xc0 && c < 0xf8 && !t.inString() {
 			t.utf[0] = c
 			t.utfN = 1
 			continue
 		}
-		if c >= 0x80 && t.state != vtOSC && t.state != vtDCS {
+		if c >= 0x80 && !t.inString() {
 			t.rune(utf8.RuneError)
 			continue
 		}
 		t.byte(c)
 	}
 	t.changed++
+}
+
+// inString reports whether the parser is in a string (OSC, DCS, APC),
+// whose bytes are not text.
+func (t *vtTerm) inString() bool {
+	switch t.state {
+	case vtOSC, vtDCS, vtDCSParam, vtSixelState, vtAPC:
+		return true
+	}
+	return false
 }
 
 func vtUTFLen(c byte) int {
@@ -289,9 +323,25 @@ func (t *vtTerm) byte(c byte) {
 				t.state = vtOSCEsc
 			}
 			return
-		case vtDCS, vtDCSEsc:
+		case vtDCS, vtDCSEsc, vtDCSParam:
 			if c == 0x1b {
 				t.state = vtDCSEsc
+			} else if c == 0x18 || c == 0x1a {
+				t.state = vtGround
+			}
+			return
+		case vtSixelState, vtSixelEscState:
+			if c == 0x1b {
+				t.state = vtSixelEscState
+			} else if c == 0x18 || c == 0x1a {
+				t.six, t.state = nil, vtGround
+			}
+			return
+		case vtAPC, vtAPCEsc:
+			if c == 0x1b {
+				t.state = vtAPCEsc
+			} else if c == 0x18 || c == 0x1a {
+				t.state = vtGround
 			}
 			return
 		}
@@ -317,7 +367,9 @@ func (t *vtTerm) byte(c byte) {
 	case vtCSI:
 		t.csiByte(c)
 	case vtOSC:
-		t.osc = append(t.osc, c)
+		if len(t.osc) < vtImageMaxData*4/3+64 {
+			t.osc = append(t.osc, c)
+		}
 	case vtOSCEsc:
 		t.oscDone(false)
 		t.state = vtGround
@@ -330,6 +382,41 @@ func (t *vtTerm) byte(c byte) {
 			t.state = vtGround
 		} else {
 			t.state = vtDCS
+		}
+	case vtDCSParam:
+		switch {
+		case c >= 0x20 && c <= 0x2f:
+			t.dcsInter = true
+		case c >= 0x40 && c <= 0x7e:
+			// DCS P1;P2;P3 q: a Sixel image.
+			if c == 'q' && !t.dcsInter {
+				t.six, t.state = newVTSixel(), vtSixelState
+			} else {
+				t.state = vtDCS
+			}
+		}
+	case vtSixelState:
+		if t.six != nil {
+			t.six.put(c)
+		}
+	case vtSixelEscState:
+		// ST ends the image, as does any other sequence some programs end
+		// it with.
+		t.state = vtGround
+		t.endSixel()
+		if c != '\\' {
+			t.esc(c)
+		}
+	case vtAPC:
+		if len(t.apc) < 1<<20 {
+			t.apc = append(t.apc, c)
+		}
+	case vtAPCEsc:
+		t.state = vtGround
+		if c == '\\' {
+			t.apcDone()
+		} else {
+			t.esc(c)
 		}
 	}
 }
@@ -371,7 +458,11 @@ func (t *vtTerm) esc(c byte) {
 	case ']':
 		t.state = vtOSC
 		t.osc = t.osc[:0]
-	case 'P', '_', '^', 'X':
+	case 'P':
+		t.state, t.dcsInter = vtDCSParam, false
+	case '_':
+		t.state, t.apc = vtAPC, t.apc[:0]
+	case '^', 'X':
 		t.state = vtDCS
 	case '(', ')', '*', '+', '#', '%', ' ':
 		t.escInter = c
@@ -422,7 +513,7 @@ func (t *vtTerm) escDesignate(c byte) {
 
 func (t *vtTerm) reset() {
 	cols, rows := t.cols, t.rows
-	*t = vtTerm{cols: cols, rows: rows, autowrap: true, cursorShown: true, sb: t.sb[:0], evicted: t.evicted + len(t.sb), changed: t.changed + 1, reply: t.reply, colorOf: t.colorOf}
+	*t = vtTerm{cols: cols, rows: rows, autowrap: true, cursorShown: true, sb: t.sb[:0], evicted: t.evicted + len(t.sb), changed: t.changed + 1, reply: t.reply, colorOf: t.colorOf, cellW: t.cellW, cellH: t.cellH, pxScale: t.pxScale}
 	t.main = t.newBuffer()
 	t.alt = t.newBuffer()
 	t.buf = t.main
@@ -431,6 +522,9 @@ func (t *vtTerm) reset() {
 
 func (t *vtTerm) oscDone(bel bool) {
 	s := string(t.osc)
+	if t.osc1337(s) {
+		return
+	}
 	if len(s) > 2 && (s[:2] == "0;" || s[:2] == "2;") {
 		t.title = s[2:]
 	}
@@ -598,7 +692,8 @@ func (t *vtTerm) csi(f byte) {
 				}
 			}
 		case 'c':
-			t.reply = append(t.reply, "\x1b[?1;2c"...)
+			// 4: Sixel, which programs look for before they send it.
+			t.reply = append(t.reply, "\x1b[?1;2;4c"...)
 		case 'd':
 			t.cup(t.p(0, 1)-1, b.cx)
 			if t.origin {
@@ -640,6 +735,19 @@ func (t *vtTerm) csi(f byte) {
 				t.reply = append(t.reply, ';')
 				t.reply = strconv.AppendInt(t.reply, int64(min(b.cx, t.cols-1)+1), 10)
 				t.reply = append(t.reply, 'R')
+			}
+		case 't':
+			// The sizes image programs (chafa, timg, yazi) size their
+			// pictures by: the text area's (14) and a cell's (16) in
+			// pixels, the grid's (18).
+			cw, ch := t.cellPx()
+			switch t.p0(0, 0) {
+			case 14:
+				t.reply = fmt.Appendf(t.reply, "\x1b[4;%d;%dt", int(ch*float32(t.rows)+0.5), int(cw*float32(t.cols)+0.5))
+			case 16:
+				t.reply = fmt.Appendf(t.reply, "\x1b[6;%d;%dt", int(ch+0.5), int(cw+0.5))
+			case 18:
+				t.reply = fmt.Appendf(t.reply, "\x1b[8;%d;%dt", t.rows, t.cols)
 			}
 		case 'r':
 			top, bot := t.p(0, 1)-1, t.p(1, t.rows)-1
@@ -1454,10 +1562,20 @@ func (t *vtTerm) reflowMain(oldCols int) {
 			}
 			// The last row: drop trailing blanks.
 			n := len(cs)
-			for n > 0 && cs[n-1].R == 0 && cs[n-1].Bg == 0 && cs[n-1].At == 0 && cs[n-1].W == 1 {
+			for n > 0 && cs[n-1].R == 0 && cs[n-1].Bg == 0 && cs[n-1].At == 0 && cs[n-1].W == 1 && cs[n-1].Img == 0 {
 				n--
 			}
 			cells = append(cells, cs[:n]...)
+		}
+		// A row of an image is cut at the width, not wrapped: its parts
+		// wrapped would draw it in pieces down the screen.
+		if i == j && len(cells) > t.cols {
+			for x := range cells {
+				if cells[x].Img != 0 {
+					cells = cells[:t.cols]
+					break
+				}
+			}
 		}
 		start := len(out)
 		for len(cells) > 0 || len(out) == start {

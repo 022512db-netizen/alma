@@ -238,7 +238,7 @@ func TestVTModesAndReplies(t *testing.T) {
 		t.Fatal("modes off")
 	}
 	vt.Write([]byte("ab\x1b[6n\x1b[c"))
-	if got := string(vt.reply); got != "\x1b[1;3R\x1b[?1;2c" {
+	if got := string(vt.reply); got != "\x1b[1;3R\x1b[?1;2;4c" {
 		t.Fatalf("reply %q", got)
 	}
 	// OSC titles end at BEL or ST and print nothing.
