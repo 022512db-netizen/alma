@@ -1599,7 +1599,7 @@
             "nameRequired": "名前は必須です",
             "nameFormatError": "名前には英数字、ハイフン、アンダースコアのみ使用できます",
             "content": "内容",
-            "contentPlaceholder": "プロンプトの内容を入力...",
+            "contentPlaceholder": "例：{{ブランチ名}} ブランチを片付けて",
             "contentRequired": "内容は必須です",
             "noPrompts": "プロンプトがありません",
             "addFirst": "最初のプロンプトを追加して始めましょう"

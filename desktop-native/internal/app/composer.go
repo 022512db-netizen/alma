@@ -299,8 +299,8 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			a.ux30Track(key, text, ta.Focused()) // ux30_redirect.go: the typing guard
 		}
 		if a.cmp.caret >= 0 && a.cmp.caretKey == key {
-			ta.SetTextSelection(a.cmp.caret, a.cmp.caret)
-			a.cmp.caret = -1
+			ta.SetTextSelection(a.cmp.caret, max(a.cmp.caret, a.cmp.caretEnd))
+			a.cmp.caret, a.cmp.caretEnd = -1, 0
 		}
 		if r := a.cmpTokenRanges(text, p); len(r) > 0 {
 			ta.TextRanges(r...)

@@ -72,3 +72,27 @@ func TestCmpSlashPromptFillsComposer(t *testing.T) {
 		t.Fatalf("built-in pick = %q, sent %q", got, sent)
 	}
 }
+
+// A prompt with a {{blank}} in it comes in with the first blank selected,
+// so what is typed next fills it in (Discord: IceCodeNew: "/cleanhouse
+// {{ branch name }}").
+func TestCmpSlashPromptSelectsItsBlank(t *testing.T) {
+	a := New()
+	no := func(string) bool { t.Fatal("a prompt was sent"); return true }
+	pr := cmpSlashItem{kind: cmpSlashPrompt, id: "p", name: "cleanhouse", content: "清理 {{ 分支名 }} 分支，再删掉 {{目录}}"}
+	got, at := a.cmpSlashPick("", pr, "先看一下 /clean", len("先看一下 /clean"), no)
+	s, e, ok := cmpPromptSlotAt(pr, got, at)
+	if r := []rune(got); !ok || string(r[s:e]) != "{{ 分支名 }}" {
+		t.Fatalf("%q: slot %d…%d %v", got, s, e, ok)
+	}
+	a.cmpPromptSlot(pr, got, at)
+	if a.cmp.caret != s || a.cmp.caretEnd != e {
+		t.Fatalf("selection %d…%d, want %d…%d", a.cmp.caret, a.cmp.caretEnd, s, e)
+	}
+	// No blank, or not a prompt: only the caret.
+	for _, it := range []cmpSlashItem{{kind: cmpSlashPrompt, content: "Translate:"}, {kind: cmpSlashSkill, content: "{{x}}"}} {
+		if _, _, ok := cmpPromptSlotAt(it, "Translate: {{x}} ", 17); ok {
+			t.Fatalf("%+v selected a blank", it)
+		}
+	}
+}

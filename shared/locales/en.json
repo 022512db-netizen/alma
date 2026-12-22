@@ -1498,7 +1498,7 @@
             "nameRequired": "Name is required",
             "nameFormatError": "Name can only contain letters, numbers, hyphens, and underscores",
             "content": "Content",
-            "contentPlaceholder": "Enter the prompt content...",
+            "contentPlaceholder": "e.g. Clean up the {{branch}} branch",
             "contentRequired": "Content is required",
             "noPrompts": "No prompts yet",
             "addFirst": "Add your first prompt to get started"

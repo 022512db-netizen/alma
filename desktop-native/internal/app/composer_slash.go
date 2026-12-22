@@ -251,6 +251,7 @@ func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bo
 		k.SetText(t)
 		a.draft[key] = t
 		a.cmp.caret, a.cmp.caretKey = at, key
+		a.cmpPromptSlot(it, t, at)
 	case k.Key == ui.KeyEscape:
 		s.dismissed = true
 	default:
@@ -295,6 +296,36 @@ func cmpSlashSplit(text string, caret int) (head, tail string) {
 		b = len(text)
 	}
 	return text[:b], text[b:]
+}
+
+// cmpSlotRe is a blank in a prompt's text to fill in when it is used:
+// "清理 {{branch name}} 分支".
+var cmpSlotRe = regexp.MustCompile(`\{\{[^{}\n]{1,80}\}\}`)
+
+// cmpPromptSlot selects the first {{blank}} of the prompt just picked into
+// text (it ends before rune at), so typing fills it in (Discord:
+// IceCodeNew).
+func (a *App) cmpPromptSlot(it cmpSlashItem, text string, at int) {
+	if s, e, ok := cmpPromptSlotAt(it, text, at); ok {
+		a.cmp.caret, a.cmp.caretEnd = s, e
+	}
+}
+
+func cmpPromptSlotAt(it cmpSlashItem, text string, at int) (int, int, bool) {
+	body := strings.TrimSpace(it.content)
+	if it.kind != cmpSlashPrompt || body == "" || !cmpSlotRe.MatchString(body) {
+		return 0, 0, false
+	}
+	head, _ := cmpSlashSplit(text, at)
+	i := strings.LastIndex(head, body)
+	if i < 0 {
+		return 0, 0, false
+	}
+	m := cmpSlotRe.FindStringIndex(head[i:])
+	if m == nil {
+		return 0, 0, false
+	}
+	return utf8.RuneCountInString(head[:i+m[0]]), utf8.RuneCountInString(head[:i+m[1]]), true
 }
 
 // cmpSlashJoinTail puts the text that followed the caret back after a
@@ -533,6 +564,7 @@ func (a *App) cmpSlashRow(c *ui.Context, p *theme.Palette, s *cmpSlashState, i i
 		*text = t
 		a.draft[key] = t
 		a.cmp.caret, a.cmp.caretKey = at, key
+		a.cmpPromptSlot(it, t, at)
 	}
 	return hovered
 }

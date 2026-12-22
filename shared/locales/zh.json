@@ -1497,7 +1497,7 @@
             "nameRequired": "名称为必填项",
             "nameFormatError": "名称只能包含字母、数字、连字符和下划线",
             "content": "内容",
-            "contentPlaceholder": "输入提示内容...",
+            "contentPlaceholder": "例如：清理 {{分支名}} 分支",
             "contentRequired": "内容为必填项",
             "noPrompts": "暂无提示",
             "addFirst": "添加您的第一个提示以开始使用"

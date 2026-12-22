@@ -153,6 +153,7 @@ type cmpState struct {
 	tokRanges []ui.TextRange
 	caret     int
 	caretKey  string
+	caretEnd  int // past caret: select caret…caretEnd (a prompt's {{slot}})
 	refFocus  *string // the composer a "Reference this" insert focuses
 
 	sxEdit sxCmpEdit // the textarea's height around an edit (sx_composer.go)
