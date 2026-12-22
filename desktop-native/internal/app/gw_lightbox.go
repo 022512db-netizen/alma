@@ -40,6 +40,11 @@ type gwLb struct {
 
 	scale, x, y float32
 	panning     bool
+	// panMoved: the press on the image area moved it, so letting go is
+	// no click on the backdrop. imgW, imgH: the picture's size as drawn
+	// last frame, at scale 1, to tell the backdrop from the picture.
+	panMoved   bool
+	imgW, imgH float32
 
 	copied  bool
 	copyGen int
@@ -47,6 +52,9 @@ type gwLb struct {
 
 	annotate bool
 	anno     *gwAnno
+	// annoDirect: opened straight into Annotate & Edit, so Esc there
+	// closes the viewer rather than leaving a lightbox never asked for.
+	annoDirect bool
 
 	// fromGallery: opened from the Gallery window, so it pages with it.
 	fromGallery bool
@@ -80,6 +88,7 @@ func (a *App) gwOpenLightboxFull(images []api.GwImage, index, total int, hasMore
 	lb.busy, lb.loadingMore, lb.pendingAdvance = false, false, false
 	a.gwLbGo(min(max(index, 0), len(images)-1))
 	lb.annotate = annotate
+	lb.annoDirect = annotate
 	if annotate {
 		lb.anno = nil
 	}
@@ -110,6 +119,10 @@ func (a *App) gwOpenLightboxFull(images []api.GwImage, index, total int, hasMore
 	})
 }
 
+// gwLbClose closes the viewer from its own controls (×, the backdrop,
+// Esc): a test, with no window, counts the calls instead.
+var gwLbClose = (*App).gwCloseLightbox
+
 func (a *App) gwCloseLightbox() {
 	if lb := &a.gw().lb; lb.win != nil {
 		lb.win.Close()
@@ -122,6 +135,7 @@ func (a *App) gwLbGo(i int) {
 	lb := &a.gw().lb
 	if i != lb.idx {
 		lb.annotate = false
+		lb.annoDirect = false
 		lb.anno = nil
 	}
 	lb.idx = i
@@ -247,7 +261,7 @@ func (a *App) gwLightboxView(c *ui.Context) {
 		return
 	}
 	if root.OverlayShortcut(0, ui.KeyEscape) {
-		a.gwCloseLightbox()
+		gwLbClose(a)
 	}
 	if root.OverlayShortcut(0, ui.KeyLeft) {
 		a.gwLbPrev()
@@ -285,6 +299,7 @@ func (a *App) gwLightboxView(c *ui.Context) {
 				annoLabel, annoTitle := gwLbAnnoLabels(a.hdcLbChat(cur))
 				if canAnnotate && gwLbTextButton(c.Key("gw-lb-anno"), gwiWand2, annoLabel, annoTitle) {
 					lb.annotate = true
+					lb.annoDirect = false
 					lb.anno = nil
 				}
 				icon := gwiCopy
@@ -297,9 +312,13 @@ func (a *App) gwLightboxView(c *ui.Context) {
 				if gwLbIcon(c.Key("gw-lb-dl"), i18n.T("chat.imageMenu.saveImage", "Save Image"), gwiDownload, 29.25, 13) && pic != nil && pic.data != nil {
 					a.gwLbDownload(cur, pic.data)
 				}
-				if mac {
-					if gwLbIcon(c.Key("gw-lb-close"), i18n.T("common.close", "Close"), gwiX, 29.25, 13) {
-						a.gwCloseLightbox()
+				// A close button where the window has no controls of its own:
+				// on a Mac (the traffic lights are hidden), in a browser tab
+				// (the web UI, where the viewer fills the page) and under a
+				// tiling window manager (Discord: yuancjun).
+				if mac || gwmHideWindowControls() {
+					if gwLbIcon(c.Key("gw-lb-close"), i18n.T("common.closeEsc", "Close (Esc)"), gwiX, 29.25, 13) {
+						gwLbClose(a)
 					}
 				} else {
 					a.gwControls(c, p, lb.win, true)
@@ -350,11 +369,25 @@ func (a *App) gwLbArea(c *ui.Context, pic *gwPic, loadErr string) {
 	})
 	dx, dy, pressed := area.Dragged()
 	if pressed {
+		if !lb.panning {
+			lb.panMoved = false
+		}
 		lb.panning = true
 		lb.x += dx
 		lb.y += dy
+		if dx != 0 || dy != 0 {
+			lb.panMoved = true
+		}
 	} else {
 		lb.panning = false
+	}
+	// A click (a tap) on the dark around the picture closes the viewer,
+	// as a lightbox's backdrop does: on a phone's browser there is no Esc
+	// (Discord: yuancjun). One on the picture, or one that ended a pan,
+	// does not.
+	px, py, over := area.PointerPosition()
+	if area.Clicked() && !lb.panMoved && over && !gwLbOnPicture(ab, lb, px, py) {
+		gwLbClose(a)
 	}
 	if area.DoubleClicked() {
 		if lb.scale > 1 {
@@ -363,6 +396,7 @@ func (a *App) gwLbArea(c *ui.Context, pic *gwPic, loadErr string) {
 			lb.scale = 2
 		}
 	}
+	lb.imgW, lb.imgH = 0, 0
 	area.Children(func() {
 		switch {
 		case loadErr != "":
@@ -374,6 +408,7 @@ func (a *App) gwLbArea(c *ui.Context, pic *gwPic, loadErr string) {
 			maxW, maxH := ab.W-26-120, ab.H-26
 			if pic.w > 0 && pic.h > 0 && maxW > 0 && maxH > 0 {
 				s := min(1, maxW/pic.w, maxH/pic.h)
+				lb.imgW, lb.imgH = pic.w*s, pic.h*s
 				img := ui.Image(c, pic.src).Size(pic.w*s, pic.h*s).Fit(ui.Contain).Radius(8.125).TransformOrigin(0.5, 0.5)
 				cur := ui.CursorGrab
 				if lb.panning {
@@ -407,6 +442,19 @@ func (a *App) gwLbArea(c *ui.Context, pic *gwPic, loadErr string) {
 			})
 		}
 	})
+}
+
+// gwLbOnPicture tells whether (x, y), in the image area's box ab, falls
+// on the picture as it is drawn: centred, moved by the pan and grown by
+// the zoom. With no picture drawn (loading, failed) all of it is
+// backdrop.
+func gwLbOnPicture(ab ui.Rect, lb *gwLb, x, y float32) bool {
+	if lb.imgW <= 0 || lb.imgH <= 0 {
+		return false
+	}
+	hw, hh := lb.imgW*lb.scale/2, lb.imgH*lb.scale/2
+	cx, cy := ab.W/2+lb.x, ab.H/2+lb.y
+	return x >= cx-hw && x <= cx+hw && y >= cy-hh && y <= cy+hh
 }
 
 // gwLbIcon is Button size="icon" variant="ghost" text-white/70

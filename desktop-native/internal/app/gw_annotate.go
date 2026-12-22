@@ -249,6 +249,10 @@ func (a *App) gwAnnotateView(c *ui.Context, p *theme.Palette, lb *gwLb, cur *api
 	if root.OverlayShortcut(0, ui.KeyEscape) {
 		if an.sel != 0 {
 			an.sel = 0
+		} else if lb.annoDirect {
+			// Opened straight into Annotate & Edit: Esc closes, one step.
+			gwLbClose(a)
+			return
 		} else {
 			lb.annotate = false
 			lb.anno = nil
