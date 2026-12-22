@@ -74,7 +74,11 @@ func (a *App) cgReveal() *cgRevealState {
 	defer cgRevealMu.Unlock()
 	st := cgRevealStates[a]
 	if st == nil {
-		st = &cgRevealState{hidden: frRevealBootAuto()}
+		// A remote chat (rc_host.go) draws into a window already shown:
+		// the launch gate runs on this computer's App only, so its chat
+		// sat at opacity 0 for frRevealBootGrace and then faded in — a
+		// blank window on every first switch to another computer.
+		st = &cgRevealState{hidden: a.rc.parent == nil && frRevealBootAuto()}
 		if st.hidden {
 			st.boot = time.Now()
 		}

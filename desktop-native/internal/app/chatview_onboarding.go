@@ -682,6 +682,10 @@ func (a *App) cvOnbMain(c *ui.Context, o *cvOnboarding) {
 // the Christmas music.
 func (a *App) cvAppOverlays(c *ui.Context, p *theme.Palette) {
 	if a.rc.parent != nil { // updates, onboarding: this computer's (rc_host.go)
+		// This computer's launch gate, while another computer's chat
+		// shows from launch: its own window reveals at once when the
+		// user switches back, not after frRevealBootGrace.
+		a.rc.parent.cvOnboardingGate()
 		a.cvMainCover(c, p)
 		// The parent's View doesn't run while a remote chat shows, so its
 		// Software Update dialog draws here, over the remote chat.
