@@ -162,7 +162,7 @@ import {
     withoutExcludedContextImages,
 } from './contextImages';
 import { MobileRelayClient, generateConnectCode, importedRelay } from './mobile-relay-client';
-import { LanDirectServer } from './lan-direct-server';
+import { LanDirectServer, manualTailnetHosts } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService, registerMobilePushGoBridge } from './mobile-push';
 import {
@@ -43712,6 +43712,14 @@ ${result.logs}
             firewallDeclinedPath: path.join(userDataPath, 'lan-firewall-tailnet-declined'),
             // The Go server in front takes its bridge secret as a phone's proof.
             phoneProof: GO_BRIDGE_SECRET || undefined,
+            tailnet: () => {
+                try {
+                    const row = databaseService.getSettings();
+                    return manualTailnetHosts(row?.settingsData ? JSON.parse(row.settingsData)?.network?.tailnetAddress : undefined);
+                } catch {
+                    return [];
+                }
+            },
         });
         this.lanDirect = lanDirect;
         lanDirect.start().catch(error => {

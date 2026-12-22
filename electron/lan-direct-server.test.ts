@@ -10,6 +10,7 @@ import { E2ESession } from '../shared/lib/relayE2E/session';
 import {
     LanDirectServer,
     lanHosts,
+    manualTailnetHosts,
     resetStaleRuleUpgradeForTests,
     tailnetHosts,
     ufwEnabled,
@@ -240,6 +241,17 @@ describe('tailnetHosts', () => {
         expect(tailnetHosts(ifs)).toEqual(['100.101.7.3', '100.64.0.1']);
         expect(lanHosts('mac', ifs)).toEqual(['mac.local', '192.168.1.9']);
         expect(tailnetHosts({ en0: [v4('192.168.1.9')] })).toEqual([]);
+    });
+});
+
+describe('manualTailnetHosts', () => {
+    it('reads the typed tailnet addresses as the Go server does (Discord: Wakkana)', () => {
+        expect(manualTailnetHosts(undefined)).toEqual([]);
+        expect(manualTailnetHosts('')).toEqual([]);
+        expect(manualTailnetHosts(' 100.88.1.2 ,mac.tail12ab.ts.net.  ')).toEqual(['100.88.1.2', 'mac.tail12ab.ts.net']);
+        expect(manualTailnetHosts('100.88.1.2，100.88.1.3;100.88.1.2\n')).toEqual(['100.88.1.2', '100.88.1.3']);
+        expect(manualTailnetHosts('http://100.88.1.2 100.88.1.2:23001')).toEqual([]);
+        expect(manualTailnetHosts('fd7a:115c:a1e0::1 [100.88.1.4]')).toEqual(['100.88.1.4']);
     });
 });
 

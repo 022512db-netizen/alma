@@ -707,6 +707,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				a.n1DeviceNameField(c, p, status.AutoDeviceName) // n1: 62685f9c
 				a.screenRelockRow(c, p)                          // screen_relock_setting.go
 				a.keepAwakeForPhonesRow(c, p)                    // ux22_awake.go
+				a.mrTailnetAddrField(c, p)                       // mr_tailnet_addr.go
 				relayServer()
 				if status.Enabled && link != "" {
 					pairingLink(link)

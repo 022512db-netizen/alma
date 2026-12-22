@@ -97,6 +97,23 @@ export function tailnetHosts(networkInterfaces: Interfaces = os.networkInterface
     return hosts;
 }
 
+/**
+ * `network.tailnetAddress`: the addresses this computer's tailnet reaches it
+ * at, typed by hand, comma or space apart. A tailnet the system can't see
+ * needs them: Tailscale run in user space by a proxy app (Loon, Surge) has no
+ * 100.64.0.0/10 adapter to find (Discord: Wakkana). An IP or a name, never a
+ * URL, a port or an IPv6 address.
+ */
+export function manualTailnetHosts(raw: unknown): string[] {
+    if (typeof raw !== 'string') return [];
+    const hosts: string[] = [];
+    for (let f of raw.split(/[,;，\s]+/)) {
+        f = f.replace(/^\[+|\]+$/g, '').replace(/\.$/, '');
+        if (f && /^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(f) && !hosts.includes(f)) hosts.push(f);
+    }
+    return hosts;
+}
+
 export type LinuxFirewall = 'ufw' | 'firewalld';
 
 /** `ENABLED=yes` in ufw.conf: the file is world-readable, `ufw status` needs root. */
@@ -309,8 +326,12 @@ export class LanDirectServer {
     /** Where a declined tailnet rule upgrade is remembered (upgradeStaleWindowsRule). */
     private firewallDeclinedPath: string | undefined;
 
-    constructor(opts: { code: string; localPort: number; firewallDeclinedPath?: string; phoneProof?: string }) {
+    /** The tailnet addresses typed in Settings (manualTailnetHosts), offered ahead of the adapters'. */
+    private typedTailnet: (() => string[]) | undefined;
+
+    constructor(opts: { code: string; localPort: number; firewallDeclinedPath?: string; phoneProof?: string; tailnet?: () => string[] }) {
         this.code = opts.code;
+        this.typedTailnet = opts.tailnet;
         this.phoneProof = opts.phoneProof;
         this.localPort = opts.localPort;
         this.firewallDeclinedPath = opts.firewallDeclinedPath;
@@ -327,7 +348,8 @@ export class LanDirectServer {
 
     candidates(): LanCandidates | null {
         if (this.listeningPort === null) return null;
-        const tailnet = tailnetHosts();
+        const tailnet = [...(this.typedTailnet?.() ?? [])];
+        for (const host of tailnetHosts()) if (!tailnet.includes(host)) tailnet.push(host);
         return tailnet.length ? { port: this.listeningPort, hosts: lanHosts(), tailnet } : { port: this.listeningPort, hosts: lanHosts() };
     }
 

@@ -191,6 +191,46 @@ func tailnetHostsOf(adapters []lanAdapter) []string {
 	return hosts
 }
 
+// tailnetTyped is one address of network.tailnetAddress: an IP or a name
+// (mac.tail1234.ts.net), never a URL, a port or an IPv6 address.
+var tailnetTyped = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+
+// ManualTailnetHosts is network.tailnetAddress: the addresses this
+// computer's tailnet reaches it at, typed by hand, comma or space apart. A
+// tailnet the system can't see needs them: Tailscale run in user space by a
+// proxy app (Loon, Surge) has no 100.64.0.0/10 adapter to find (Discord:
+// Wakkana).
+func ManualTailnetHosts(st *jsonx.Object) []string {
+	if st == nil {
+		return nil
+	}
+	nv, _ := st.Get("network")
+	n, ok := jsonx.AsObject(nv)
+	if !ok {
+		return nil
+	}
+	raw, _ := n.Val("tailnetAddress").(string)
+	var out []string
+	for _, f := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '，' }) {
+		f = strings.TrimSuffix(strings.Trim(f, "[]"), ".")
+		if f != "" && tailnetTyped.MatchString(f) && !containsStr(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// mergeHosts is a then b's addresses not already in a.
+func mergeHosts(a, b []string) []string {
+	out := append([]string{}, a...)
+	for _, s := range b {
+		if !containsStr(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func containsStr(list []string, s string) bool {
 	for _, v := range list {
 		if v == s {
@@ -308,6 +348,9 @@ type LanDirectConfig struct {
 	Log  *Logger
 	// DeclinedPath is where a declined tailnet rule upgrade is remembered.
 	DeclinedPath string
+	// Tailnet is the tailnet addresses typed in Settings
+	// (network.tailnetAddress), offered ahead of the adapters' (nil: none).
+	Tailnet func() []string
 }
 
 // LanDirect is LanDirectServer.
@@ -368,7 +411,11 @@ func (l *LanDirect) Candidates() *jsonx.Object {
 	o := jsonx.NewRecord(4)
 	o.Set("port", float64(port))
 	o.Set("hosts", strSlice(lanHostsOf(lanHostname(), adapters)))
-	if tn := tailnetHostsOf(adapters); len(tn) > 0 {
+	var manual []string
+	if l.cfg.Tailnet != nil {
+		manual = l.cfg.Tailnet()
+	}
+	if tn := mergeHosts(manual, tailnetHostsOf(adapters)); len(tn) > 0 {
 		o.Set("tailnet", strSlice(tn))
 	}
 	l.mu.Lock()

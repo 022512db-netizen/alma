@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +102,13 @@ func TestSyncerAppliesAndRunsLanDirect(t *testing.T) {
 	s.Sync(ctx)
 	if rt.Main() != main || s.current() != lan || reads != 2 {
 		t.Fatal("a repeated sync restarted something")
+	}
+	// A Tailscale address typed in Settings is offered at once, with no
+	// restart (Discord: Wakkana).
+	stored = `{"mobileRelay":{"enabled":true,"serverUrl":"http://127.0.0.1:1","connectCode":"c1"},"network":{"tailnetAddress":"100.88.1.2"}}`
+	s.Sync(ctx)
+	if rt.Main() != main || s.current() != lan || !strings.Contains(lan.CandidatesJSON(), `"tailnet":["100.88.1.2","100.101.7.3"]`) {
+		t.Fatalf("typed tailnet: %s", lan.CandidatesJSON())
 	}
 	// A rename re-registers.
 	name = "Mac 2"

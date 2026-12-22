@@ -49,6 +49,30 @@ func TestLanHostsMatchesNode(t *testing.T) {
 	eq(tailnetHostsOf([]lanAdapter{ad("en0", "192.168.1.9")}))
 }
 
+// network.tailnetAddress: a tailnet run in user space by a proxy app has no
+// adapter to find, so its address is typed (Discord: Wakkana).
+func TestManualTailnetHosts(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                                    "",
+		"100.88.1.2":                          "100.88.1.2",
+		" 100.88.1.2 ,mac.tail12ab.ts.net.  ": "100.88.1.2,mac.tail12ab.ts.net",
+		"100.88.1.2，100.88.1.3;100.88.1.2\n":  "100.88.1.2,100.88.1.3",
+		"http://100.88.1.2 100.88.1.2:23001":  "",
+		"fd7a:115c:a1e0::1 [100.88.1.4]":      "100.88.1.4",
+	} {
+		st := jsonx.NewRecord(1)
+		n := jsonx.NewRecord(1)
+		n.Set("tailnetAddress", raw)
+		st.Set("network", n)
+		if got := strings.Join(ManualTailnetHosts(st), ","); got != want {
+			t.Fatalf("%q: got %q want %q", raw, got, want)
+		}
+	}
+	if ManualTailnetHosts(nil) != nil || ManualTailnetHosts(jsonx.NewRecord(0)) != nil {
+		t.Fatal("unset")
+	}
+}
+
 func TestUfwEnabled(t *testing.T) {
 	for conf, want := range map[string]bool{
 		"# comment\nENABLED=yes\nLOGLEVEL=low\n": true,
@@ -248,6 +272,12 @@ func TestLanDirectTunnel(t *testing.T) {
 	if got := l.CandidatesJSON(); got != wantLAN {
 		t.Fatalf("candidates %s", got)
 	}
+	// Addresses typed in Settings come first, the adapters' after, once each.
+	l.cfg.Tailnet = func() []string { return []string{"100.88.1.2", "100.101.7.3"} }
+	if got, want := l.CandidatesJSON(), `{"port":`+ps+`,"hosts":["mac.local","192.168.1.9"],"tailnet":["100.88.1.2","100.101.7.3"]}`; got != want {
+		t.Fatalf("typed tailnet %s", got)
+	}
+	l.cfg.Tailnet = nil
 
 	// Plain HTTP: an empty 404; another upgrade path: the socket is dropped.
 	res, err := http.Get("http://127.0.0.1:" + ps + "/")

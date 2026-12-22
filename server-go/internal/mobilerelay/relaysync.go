@@ -12,6 +12,7 @@ import (
 	"math"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -82,6 +83,7 @@ type Syncer struct {
 	key     string
 	lan     *LanDirect
 	closed  bool
+	typed   atomic.Pointer[[]string] // ManualTailnetHosts of the last sync
 }
 
 // NewSyncer makes a Syncer and points the runtime's LAN answers at it.
@@ -116,6 +118,8 @@ func (s *Syncer) Sync(ctx context.Context) {
 	if s.cfg.now != nil {
 		now = s.cfg.now()
 	}
+	typed := ManualTailnetHosts(st)
+	s.typed.Store(&typed)
 	deviceName := ""
 	if s.cfg.DeviceName != nil {
 		deviceName = s.cfg.DeviceName(st)
@@ -132,6 +136,7 @@ func (s *Syncer) Sync(ctx context.Context) {
 		lan := NewLanDirect(LanDirectConfig{
 			Code: code, LocalAddr: s.cfg.LocalAddr, Host: s.cfg.Relay.host,
 			Log: &s.cfg.Relay.log, DeclinedPath: s.cfg.DeclinedPath,
+			Tailnet: s.manualTailnet,
 		})
 		if err := lan.Start(); err != nil {
 			log.Printf("[LanDirect] Failed to start: %v", err)
@@ -140,6 +145,15 @@ func (s *Syncer) Sync(ctx context.Context) {
 		}
 	}
 	s.cfg.Relay.Apply(cfg)
+}
+
+// manualTailnet is network.tailnetAddress as of the last sync: a settings
+// write syncs, so an address typed in Settings is offered without a restart.
+func (s *Syncer) manualTailnet() []string {
+	if p := s.typed.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 func (s *Syncer) current() *LanDirect {
