@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/cronops"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 )
 
 // RoomLine is one visible message in a room, oldest first in RoomLog.
@@ -269,6 +270,9 @@ func (o *Orchestrator) roomGateNext(ctx context.Context, host RoomHost, room *Bo
 	if lapped {
 		prompt += "\n\nThe teammates have already gone round once since the owner last spoke. Wake only if the owner set a task in turns and a step of it is still not posted; otherwise do not wake."
 	}
+	// The verdict is a call of the room's chat: without its id Magpie listed
+	// every triage as a session of its own, "未提供会话标识" (Discord: xinmm).
+	ctx = llmsession.With(ctx, room.ThreadID)
 	tctx, cancel := context.WithTimeout(ctx, roomTriageTimeout)
 	t := parseRoomTriage(host.SmallText(tctx, roomTriageSystem, prompt, ""))
 	cancel()

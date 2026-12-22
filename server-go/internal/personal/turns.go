@@ -23,6 +23,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 )
 
 const (
@@ -1346,6 +1347,7 @@ func (a *Agent) SideReplyTo(ctx context.Context, text, context_ string) (SideRep
 	}
 	system, prompt := SideReplyPrompt(text, context_)
 	main := a.MainThreadID(ctx)
+	ctx = llmsession.With(ctx, main)
 	mainModel := ""
 	if main != "" {
 		mainModel = a.host.ThreadModel(ctx, main)
@@ -1887,6 +1889,7 @@ func (a *Agent) maybeFollowUp(ctx context.Context, data *jsonx.Object) (bool, er
 	if main == "" || sv(data, "threadId") != main || sv(data, "source") != "" || id == "" || recent {
 		return false, nil
 	}
+	ctx = llmsession.With(ctx, main)
 	text := a.host.MessageText(ctx, id)
 	if text == "" {
 		return false, nil
@@ -2111,6 +2114,7 @@ func (a *Agent) OnRoutineEnd(ctx context.Context, job *jsonx.Object, cronRunID s
 func (a *Agent) digestRoutineLocked(ctx context.Context, run, payload *jsonx.Object, name, res string) {
 	run.Set("viaAgent", true)
 	host, ended := a.host, run.Val("completedAt")
+	ctx = llmsession.With(ctx, a.mainThreadIDLocked(ctx))
 	a.mu.Unlock()
 	mems := host.RelatedMemories(ctx, RoutineDigestMemoryQuery(name, res))
 	system, prompt := BuildRoutineDigestPrompt(name, sv(payload, "agentTurn"), res, UserProfile(), mems)

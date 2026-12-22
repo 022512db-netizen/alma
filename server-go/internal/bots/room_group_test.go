@@ -241,6 +241,13 @@ func TestRoomGateRules(t *testing.T) {
 	if ok, _ := gate([]RoomLine{human, mine, desLine("d", "Looks good to me.")}); ok {
 		t.Fatal("bot-only wake without a verdict should stay quiet")
 	}
+	// The triage call names the room's chat, so a gateway files it there
+	// (Discord: xinmm: Magpie showed it as "未提供会话标识").
+	g.host.mu.Lock()
+	if g.host.smallSession != g.room.ThreadID || g.room.ThreadID == "" {
+		t.Fatalf("triage session = %q, want the room %q", g.host.smallSession, g.room.ThreadID)
+	}
+	g.host.mu.Unlock()
 	// Named by a peer: wakes without asking the model.
 	g.host.mu.Lock()
 	before := g.host.smallCalls

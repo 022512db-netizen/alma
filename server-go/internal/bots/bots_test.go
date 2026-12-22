@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -304,8 +305,9 @@ type fakeHost struct {
 	smallReply   string
 	smallCalls   int
 	smallPrompt  string
-	smallByModel map[string]string // replies when SmallText names a model
-	smallModels  []string          // the model each SmallText call named
+	smallSession string
+	smallByModel map[string]string                 // replies when SmallText names a model
+	smallModels  []string                          // the model each SmallText call named
 	smallFn      func(prompt, model string) string // overrides both when set
 	generating   bool
 	stops        int
@@ -426,10 +428,11 @@ func (f *fakeHost) HideMessage(_ context.Context, id, reason string) {
 	f.hidden[id] = reason
 	f.mu.Unlock()
 }
-func (f *fakeHost) SmallText(_ context.Context, _, prompt, model string) string {
+func (f *fakeHost) SmallText(ctx context.Context, _, prompt, model string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.smallCalls++
+	f.smallSession = llmsession.From(ctx)
 	f.smallPrompt = prompt
 	f.smallModels = append(f.smallModels, model)
 	if f.smallFn != nil {
