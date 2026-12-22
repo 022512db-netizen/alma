@@ -470,6 +470,37 @@ func TestScanDirGroups(t *testing.T) {
 	}
 }
 
+// Magpie's skill router (one skill, magpie-skills, its skills in .skills,
+// linked) lists as the skills it routes to, each under its own name, so
+// /acpx finds acpx and not /skills:magpie-skills (Discord: Blues).
+func TestScanDirSkillRouter(t *testing.T) {
+	root, lib := t.TempDir(), t.TempDir()
+	write(t, root, "magpie-skills", md("magpie-skills", "The user's skills", "", "router"))
+	write(t, root, "plain", md("plain", "plain", "", "x"))
+	acpx := write(t, lib, "acpx", md("acpx", "headless ACP", "", "acpx body"))
+	write(t, filepath.Join(root, "magpie-skills", ".skills"), "weather", md("weather", "w", "", "w"))
+	if err := os.Symlink(acpx, filepath.Join(root, "magpie-skills", ".skills", "acpx")); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	var got []string
+	for _, o := range scanDir(root, "codex") {
+		got = append(got, o.Val("name").(string)+"@"+filepath.Base(o.Val("path").(string)))
+	}
+	if want := "acpx@acpx,weather@weather,plain@plain"; strings.Join(got, ",") != want {
+		t.Fatalf("scanDir = %v, want %s", got, want)
+	}
+	// A skill whose .skills folder holds none stays itself.
+	os.RemoveAll(filepath.Join(root, "magpie-skills", ".skills"))
+	os.MkdirAll(filepath.Join(root, "magpie-skills", ".skills"), 0o755)
+	got = got[:0]
+	for _, o := range scanDir(root, "codex") {
+		got = append(got, o.Val("name").(string))
+	}
+	if want := "magpie-skills,plain"; strings.Join(got, ",") != want {
+		t.Fatalf("empty router: %v", got)
+	}
+}
+
 // G23: while Node is idle the effect's index half is done here and taken
 // out of what reaches Node; not idle, it all goes to Node.
 func TestIdleIndex(t *testing.T) {

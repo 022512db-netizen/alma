@@ -447,6 +447,15 @@ class SkillsManager {
                         continue;
                     }
 
+                    // A router skill (Magpie's magpie-skills) lists the user's
+                    // skills, kept in its .skills folder: they are listed under
+                    // their own names in its place (Discord: Blues).
+                    const routed = await this.scanSkillsDirectory(path.join(skillDir, '.skills'), source, SkillsManager.SKILL_GROUP_DEPTH);
+                    if (routed.length > 0) {
+                        skills.push(...routed);
+                        continue;
+                    }
+
                     const skill: FileSystemSkill = {
                         id: this.generateSkillId(skillDir),
                         name: parsed.metadata.name,

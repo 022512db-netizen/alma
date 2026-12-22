@@ -161,9 +161,22 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 		if md.meta == nil {
 			continue
 		}
+		if routed := scanRouted(skillDir, source); len(routed) > 0 {
+			out = append(out, routed...)
+			continue
+		}
 		out = append(out, fsSkill(skillDir, source, md.full, jsonx.DeepClone(md.meta).(*jsonx.Object), md.body))
 	}
 	return out
+}
+
+// scanRouted is the skills a router skill points to, each under its own
+// name: Magpie's skill router is one skill (magpie-skills) whose SKILL.md
+// lists the user's skills, kept in its .skills folder. Listed as the router,
+// a skill typed as /name in the composer came up as /skills:magpie-skills
+// (Discord: Blues); its skills are listed in its place instead.
+func scanRouted(skillDir, source string) []*jsonx.Object {
+	return scanDirDepth(filepath.Join(skillDir, ".skills"), source, skillGroupDepth)
 }
 
 // skillMd is a SKILL.md read and parsed: meta nil for one that doesn't
