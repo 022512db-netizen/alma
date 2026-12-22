@@ -31,7 +31,12 @@ struct ToolGroupSummaryText: Sendable, Equatable {
         self.ru = ru
     }
 
-    func localized(preferred: [String] = Bundle.main.preferredLocalizations + Locale.preferredLanguages) -> String {
+    /// Read once (PM-391): `summary(for:)` runs in message rows' bodies, and
+    /// `Locale.preferredLanguages` reads the preferences on every call. The
+    /// app restarts when the language changes.
+    static let preferredLanguages: [String] = Bundle.main.preferredLocalizations + Locale.preferredLanguages
+
+    func localized(preferred: [String] = ToolGroupSummaryText.preferredLanguages) -> String {
         for raw in preferred {
             let lang = raw.lowercased()
             if lang.hasPrefix("zh"), !zh.isEmpty { return zh }

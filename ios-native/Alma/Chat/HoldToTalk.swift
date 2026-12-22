@@ -364,7 +364,10 @@ struct FocusedFieldHold: UIViewRepresentable {
 /// The words of hold-to-talk, in Chinese when the phone is (the app has no
 /// string catalog yet; these follow WeChat's wording).
 enum HoldToTalkWords {
-    static var zh: Bool { Locale.preferredLanguages.first?.hasPrefix("zh") == true }
+    /// Read once: the composer's placeholder asks for it in every body, and
+    /// `Locale.preferredLanguages` reads the preferences each time (PM-391).
+    /// Changing the language restarts the app, so it can't go stale.
+    static let zh: Bool = Locale.preferredLanguages.first?.hasPrefix("zh") == true
     static var placeholder: String { zh ? "按住 说话" : "Hold to talk" }
     static var release: String { zh ? "松开 发送" : "Release to send" }
     static var releaseToCancel: String { zh ? "松开 取消" : "Release to cancel" }

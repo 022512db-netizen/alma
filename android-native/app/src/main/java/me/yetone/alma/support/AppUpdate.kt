@@ -103,6 +103,27 @@ object ReleaseTags {
             ?.let { AppUpdate.Release(it.second.first, it.first) }
     }
 
+    /**
+     * The release's compile profile (`Alma-X.dm`, published next to
+     * `Alma-X.apk` from the same build), or null for anything but a release APK.
+     * Installed with the APK, it has the phone compile Alma's hot code at
+     * install; without it a fresh install runs interpreted until the phone
+     * compiles it while idle and charging, and Alma updates more often than
+     * that (PM-391).
+     */
+    fun profileUrl(apkUrl: String): String? =
+        apkUrl.takeIf { PAGE_APK.matches(it) }?.let { it.dropLast(4) + ".dm" }
+
+    /** A dex-metadata file is a zip; anything else (an error page) is not one. */
+    fun looksLikeProfile(head: ByteArray, size: Long): Boolean =
+        size in 64..PROFILE_MAX && head.size >= 4 &&
+            head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() && head[2] == 3.toByte() && head[3] == 4.toByte()
+
+    const val PROFILE_MAX = 4L * 1024 * 1024
+
+    /** The published profile is ART's Android 12+ format; older phones would refuse it. */
+    const val PROFILE_MIN_SDK = 31
+
     private val PAGE_APK = Regex("""https://github\.com/yetone/alma-releases/releases/download/(android-v[0-9.]+)/[A-Za-z0-9._-]+\.apk""")
 
     /** A published release out of a `releases/tags/{tag}` response: the APK asset, else the release page. */
@@ -204,6 +225,7 @@ object AppUpdate {
 
     private val dir: File get() = File(Platform.context.filesDir, "update")
     private fun apkFile(r: Release) = File(dir, "Alma-${r.version}.apk")
+    private fun profileFile(r: Release) = File(dir, "Alma-${r.version}.dm")
 
     private fun stored(): Release? {
         val j = Defaults.json(FOUND) ?: return null
@@ -390,6 +412,40 @@ object AppUpdate {
     }
 
     private fun fetch(r: Release) {
+        fetchApk(r)
+        // The profile is an extra: without it the update installs as before.
+        runCatching { fetchProfile(r) }.onFailure { Log.app.info("update ${r.version} · no compile profile · ${it.message}") }
+    }
+
+    private fun fetchProfile(r: Release) {
+        if (Build.VERSION.SDK_INT < ReleaseTags.PROFILE_MIN_SDK) return
+        val dest = profileFile(r)
+        if (dest.exists()) return
+        val url = ReleaseTags.profileUrl(r.url) ?: return
+        val part = File(dir, dest.name + ".part")
+        val req = Request.Builder().url(url).header("User-Agent", "Alma-Android/$current").build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            val body = resp.body ?: throw IOException("empty")
+            if (body.contentLength() > ReleaseTags.PROFILE_MAX) throw IOException("too big")
+            val out = java.io.ByteArrayOutputStream()
+            body.byteStream().use { i ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = i.read(buf); if (n < 0) break
+                    out.write(buf, 0, n)
+                    if (out.size() > ReleaseTags.PROFILE_MAX) throw IOException("too big")
+                }
+            }
+            val bytes = out.toByteArray()
+            if (!ReleaseTags.looksLikeProfile(bytes.copyOf(minOf(4, bytes.size)), bytes.size.toLong())) throw IOException("not a profile")
+            part.writeBytes(bytes)
+        }
+        if (!part.renameTo(dest)) throw IOException("rename failed")
+        Log.app.info("update ${r.version} · compile profile ${dest.length()} bytes")
+    }
+
+    private fun fetchApk(r: Release) {
         val dest = apkFile(r)
         if (dest.exists()) return
         dir.deleteRecursively(); dir.mkdirs()
@@ -517,7 +573,7 @@ object AppUpdate {
         promptSeen = false
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { session = commit(file) }
+                withContext(Dispatchers.IO) { session = commit(r, file) }
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
                 Log.app.info("update session failed · ${e.message}")
@@ -578,12 +634,14 @@ object AppUpdate {
         if (Platform.context.packageManager.canRequestPackageInstalls()) install(r)
     }
 
-    private fun commit(file: File): Int {
+    private fun commit(r: Release, file: File): Int {
         val ctx = Platform.context
         val installer = ctx.packageManager.packageInstaller
+        // With the APK's profile the phone compiles at install (PM-391).
+        val profile = profileFile(r).takeIf { Build.VERSION.SDK_INT >= ReleaseTags.PROFILE_MIN_SDK && it.isFile }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(ctx.packageName)
-            setSize(file.length())
+            setSize(file.length() + (profile?.length() ?: 0))
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
@@ -592,6 +650,12 @@ object AppUpdate {
                 file.inputStream().use { it.copyTo(o, 256 * 1024) }
                 s.fsync(o)
             }
+            if (profile != null) runCatching {
+                s.openWrite("base.dm", 0, profile.length()).use { o ->
+                    profile.inputStream().use { it.copyTo(o) }
+                    s.fsync(o)
+                }
+            }.onFailure { Log.app.info("update · profile not added · ${it.message}") }
             Defaults.set(UPDATED_FROM, current)
             val intent = Intent(ctx, UpdateReceiver::class.java).setAction(STATUS)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)

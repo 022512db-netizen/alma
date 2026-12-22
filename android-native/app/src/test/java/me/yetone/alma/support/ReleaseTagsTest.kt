@@ -74,4 +74,22 @@ class ReleaseTagsTest {
         assertNull(ReleaseTags.releaseFromPage(page, "9.10"))
         assertNull(ReleaseTags.releaseFromPage("<html></html>", "9.06"))
     }
+
+    // PM-391: the compile profile sits next to the release APK.
+    @Test fun profileIsTheApkWithDm() {
+        assertEquals(
+            "https://github.com/yetone/alma-releases/releases/download/android-v9.43/Alma-9.43.dm",
+            ReleaseTags.profileUrl("https://github.com/yetone/alma-releases/releases/download/android-v9.43/Alma-9.43.apk"),
+        )
+        assertNull(ReleaseTags.profileUrl("https://github.com/yetone/alma-releases/releases/tag/android-v9.43"))
+        assertNull(ReleaseTags.profileUrl("https://example.com/Alma-9.43.apk"))
+    }
+
+    @Test fun onlyAZipCountsAsAProfile() {
+        val zip = byteArrayOf(0x50, 0x4B, 3, 4)
+        assertTrue(ReleaseTags.looksLikeProfile(zip, 8_000))
+        assertFalse(ReleaseTags.looksLikeProfile("<htm".toByteArray(), 8_000))
+        assertFalse(ReleaseTags.looksLikeProfile(zip, 10))
+        assertFalse(ReleaseTags.looksLikeProfile(zip, ReleaseTags.PROFILE_MAX + 1))
+    }
 }
