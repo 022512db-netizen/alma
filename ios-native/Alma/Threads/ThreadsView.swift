@@ -2771,10 +2771,13 @@ extension ThreadsView {
                 Toggle(isOn: Binding(get: { scope.contains(ws.id) }, set: { _ in toggleProjectScope(ws.id) })) {
                     Text(ws.displayName)
                 }
+                // Several projects ticked in one go: the menu stays (Discord: jym).
+                .menuActionDismissBehavior(.disabled)
             }
             Toggle(isOn: Binding(get: { scope.contains(ThreadGrouping.uncategorized) }, set: { _ in toggleProjectScope(ThreadGrouping.uncategorized) })) {
                 Text("No project")
             }
+            .menuActionDismissBehavior(.disabled)
             Divider()
             ChatSortPicker(layout: .projects)
         } label: {

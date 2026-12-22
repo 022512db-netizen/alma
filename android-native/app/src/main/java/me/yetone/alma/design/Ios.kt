@@ -747,6 +747,8 @@ class MenuItem(
     val header: Boolean = false,
     /** `Label(_, image:)`: a custom mark in the symbol's place, drawn in the row's colour. */
     val icon: (@Composable (Color) -> Unit)? = null,
+    /** A tick among several (`.menuActionDismissBehavior(.disabled)`): the menu stays to take the next. */
+    val keepOpen: Boolean = false,
     val action: () -> Unit = {},
 ) {
     companion object {
@@ -967,7 +969,7 @@ private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit, h
                                 else -> Sys.label
                             }
                             MenuRow(item, color, leading = leading, checksOnly = checksOnly, trailing = if (item.children != null) "chevron.right" else null) {
-                                if (item.children != null) open = item else { onDismiss(); item.action() }
+                                if (item.children != null) open = item else if (item.keepOpen) item.action() else { onDismiss(); item.action() }
                             }
                         }
                     }

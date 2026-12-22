@@ -779,8 +779,9 @@ fun ThreadsView(app: AppModel) {
                 projectScope = emptySet(); Defaults.set("threads.projectScope", "")
                 spaceId = ""; Defaults.set("threads.space", "")
             }, MenuItem.Divider) +
-                projects.map { ws -> MenuItem(ws.displayName, checked = ws.id in projectScope) { toggle(ws.id) } } +
-                MenuItem("No project", checked = ThreadGrouping.UNCATEGORIZED in projectScope) { toggle(ThreadGrouping.UNCATEGORIZED) },
+                // Several projects ticked in one go: the menu stays open (Discord: jym).
+                projects.map { ws -> MenuItem(ws.displayName, checked = ws.id in projectScope, keepOpen = true) { toggle(ws.id) } } +
+                MenuItem("No project", checked = ThreadGrouping.UNCATEGORIZED in projectScope, keepOpen = true) { toggle(ThreadGrouping.UNCATEGORIZED) },
             offset = DpOffset(0.dp, 24.dp), alignment = Alignment.TopEnd)
     }
 
