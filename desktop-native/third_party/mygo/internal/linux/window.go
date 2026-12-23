@@ -1232,6 +1232,7 @@ func (w *window) CallAsyncFunction(body string, cb func(string, error)) {
 		}
 		s := takeStr(jscValueToString(v))
 		gObjectUnref(v)
+		guardJSSignals()
 		cb(s, nil)
 	})
 	webkitWebViewCallAsyncJavascriptFunction(w.web, unsafe.StringData(body), len(body), 0, nil, nil, 0, cbAsyncReady, id)
@@ -1875,7 +1876,9 @@ func initWindowCallbacks() {
 	})
 	cbScriptMessage = purego.NewCallback(func(ucm, result, data ptr) {
 		if w := b().window(data); w != nil {
-			w.h.Message(takeStr(jscValueToString(webkitJavascriptResultGetJSValue(result))))
+			msg := takeStr(jscValueToString(webkitJavascriptResultGetJSValue(result)))
+			guardJSSignals()
+			w.h.Message(msg)
 		}
 	})
 	cbLoadChanged = purego.NewCallback(func(web ptr, event int32, data ptr) {
@@ -1885,6 +1888,7 @@ func initWindowCallbacks() {
 		}
 		switch event {
 		case 0: // WEBKIT_LOAD_STARTED
+			guardSignals()
 			w.h.NavigationStarted(w.URL())
 		case 2: // WEBKIT_LOAD_COMMITTED
 			w.h.NavigationCommitted(w.URL())
