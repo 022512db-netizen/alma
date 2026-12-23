@@ -166,8 +166,13 @@ type BotRoom struct {
 	Members             []BotRoomMember `json:"members"`
 	Goal                *BotGoal        `json:"goal,omitempty"`
 	Runtime             struct {
-		SpeakingBotID       *string  `json:"speakingBotId,omitempty"`
-		QueuedBotIDs        []string `json:"queuedBotIds"`
+		SpeakingBotID *string  `json:"speakingBotId,omitempty"`
+		QueuedBotIDs  []string `json:"queuedBotIds"`
+		// ThinkingBotIDs: every member thinking now, longest first (the
+		// members think at once). nil from a server before concurrent
+		// rooms, which only has SpeakingBotID.
+		ThinkingBotIDs      []string `json:"thinkingBotIds"`
+		SpeakingBotIDs      []string `json:"speakingBotIds"`
 		ConsecutiveBotTurns int      `json:"consecutiveBotTurns"`
 	} `json:"runtime"`
 }

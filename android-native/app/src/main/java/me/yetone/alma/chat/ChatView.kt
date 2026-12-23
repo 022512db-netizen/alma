@@ -1192,7 +1192,7 @@ fun ChatView(
                 model,
                 openSubagents = { showSubagents = true },
                 Modifier.align(Alignment.BottomStart).bottomInset(bottomPad).padding(start = 16.dp, bottom = 8.dp),
-                showsWorking = app.bots.speakingBot(model.threadId) == null,
+                showsWorking = app.bots.speakingBot(model.threadId) == null && botRoom == null,
             )
 
             BranchingCapsule(model, Modifier.align(Alignment.BottomCenter).bottomInset(bottomPad).padding(bottom = 8.dp))
@@ -1367,16 +1367,20 @@ fun ChatView(
                         }
                     }
                     // One speaking capsule for every bot thread, room or DM:
-                    // who is thinking, for how long, and how many bots wait
-                    // behind it. The room's member chips keep only the pulse.
-                    val speakingBot = if (model.isGenerating) app.bots.speakingBot(model.threadId) else null
-                    if (speakingBot != null) {
-                        val queued = remember(botRoom, speakingBot.botId) { botRoom?.queuedAuthors(speakingBot.botId).orEmpty() }
+                    // who is thinking and for how long — in a room every
+                    // member thinking now, since they think at once. The
+                    // room's member chips keep only the pulse.
+                    val speakers = when {
+                        !model.isGenerating -> emptyList()
+                        botRoom != null -> app.bots.thinkingBots(model.threadId)
+                        else -> listOfNotNull(app.bots.speakingBot(model.threadId))
+                    }
+                    if (speakers.isNotEmpty()) {
                         Box(
                             Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter, vertical = 4.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            me.yetone.alma.personal.BotSpeakingCapsule(speakingBot, turnStartedAt(model.messages), queued = queued)
+                            me.yetone.alma.personal.BotSpeakingCapsule(speakers, turnStartedAt(model.messages))
                         }
                     }
                     // A background run of Alma's waiting on Allow / Deny (Discord: fan).

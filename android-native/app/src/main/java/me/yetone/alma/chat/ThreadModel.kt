@@ -894,7 +894,10 @@ class ThreadModel private constructor(
         val replyTo = if (replacing == null) replyTo else replyTo ?: editing?.replyTo
         editing = null
         val optimisticId = if (replacing == null) resendOf ?: "optimistic-${System.currentTimeMillis()}" else null
-        val steer = isGenerating && replacing == null
+        // Not a steer in a bot room: its members think at once, there is no
+        // one turn to join, and every one of them reads the message.
+        val roomBusy = isGenerating && app.bots.room(threadId) != null
+        val steer = isGenerating && replacing == null && !roomBusy
         // A new turn: whatever held the queue was about the one before.
         if (!steer) holdQueue = false
         if (optimisticId != null) {
@@ -921,7 +924,7 @@ class ThreadModel private constructor(
             // An edit has no bubble of its own: its words go back into the
             // field, still as the edit, instead of being gone.
             if (replacing != null && editing == null) editing = EditTarget(replacing, text, replyTo)
-            if (!steer) setGeneratingLive(false)
+            if (!steer && !roomBusy) setGeneratingLive(false)
             lastError = reason
         }
         if (!ensureCreated()) {

@@ -349,14 +349,19 @@ data class BotRoom(
     val pauseReason: String?,
     val members: List<BotRoomMember>,
     val activeGoal: BotGoal?,
-    /** The bots waiting their turn behind the one now speaking. */
+    /** The bots waiting their turn behind the one now speaking, from a Mac
+     *  whose rooms took turns. */
     val queuedBotIds: List<String> = emptyList(),
+    /** Every member thinking now, longest first (`runtime.thinkingBotIds`):
+     *  a room's members think at once. null from a Mac before that, which
+     *  only says who is speaking. */
+    val thinkingBotIds: List<String>? = null,
 ) {
-    /** The bots queued behind [speakingBotId], named as the speaking
-     *  capsule shows them: the room's members, in queue order. */
-    fun queuedAuthors(speakingBotId: String): List<BotAuthorMeta> =
-        queuedBotIds.filter { it != speakingBotId }.mapNotNull { id ->
-            members.firstOrNull { it.botId == id }?.let {
+    /** [ids] as the room's members, each once, in that order; a bot that is
+     *  no longer a member is dropped. */
+    fun authors(ids: List<String>): List<BotAuthorMeta> =
+        ids.distinct().mapNotNull { id ->
+            members.firstOrNull { it.botId == id || it.slug == id }?.let {
                 BotAuthorMeta(it.botId, it.slug, it.name, it.avatar, it.color)
             }
         }
@@ -379,6 +384,8 @@ data class BotRoom(
                 activeGoal = BotGoal.from(j["goal"] ?: j["activeGoal"]),
                 queuedBotIds = (j["runtime"]?.get("queuedBotIds") ?: j["queuedBotIds"])?.array.orEmpty()
                     .mapNotNull { it.string?.takeIf { id -> id.isNotEmpty() } },
+                thinkingBotIds = j["runtime"]?.get("thinkingBotIds")?.array
+                    ?.mapNotNull { it.string?.takeIf { id -> id.isNotEmpty() } },
             )
         }
     }

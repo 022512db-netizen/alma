@@ -97,35 +97,41 @@ struct BotAuthorHeader: View {
 }
 
 /// Who is speaking in a bot thread, in one capsule over the composer: a bot
-/// room and a bot DM say it the same way — the speaker's face, its name, the
-/// turn's timer and a spinner. A room with more bots queued behind the
-/// speaker carries a "+N" on the right; a tap cycles which of them it shows,
-/// so the thread still has one status entry per running turn.
+/// room and a bot DM say it the same way — the speakers' faces, who they
+/// are, the turn's timer and a spinner. A room's members think at once, so
+/// it names them the way a group chat says who is typing: "A is thinking",
+/// "A and B are thinking", "A and 3 more are thinking", up to three faces
+/// stacked.
 struct BotSpeakingCapsule: View {
     @Environment(\.colorScheme) private var scheme
-    /// The bot speaking now.
-    let author: BotAuthorMeta
-    /// The bots waiting their turn behind it (a room's runtime queue).
-    var queued: [BotAuthorMeta] = []
+    /// Who is thinking, longest first; never empty.
+    let speakers: [BotAuthorMeta]
     /// When the running turn began: the last message you sent.
     var startedAt: Date?
-    /// Which of `[author] + queued` the capsule shows; back to the speaker
-    /// as soon as another bot takes over.
-    @State private var pick = 0
 
-    private var speakers: [BotAuthorMeta] { [author] + queued }
-
-    private var shown: BotAuthorMeta {
-        let list = speakers
-        return list[min(max(pick, 0), list.count - 1)]
+    private var label: Text {
+        switch speakers.count {
+        case 1: Text("\(speakers[0].name) is thinking")
+        case 2: Text("\(speakers[0].name) and \(speakers[1].name) are thinking")
+        default: Text("\(speakers[0].name) and \(speakers.count - 1) more are thinking")
+        }
     }
 
     var body: some View {
-        let tint = botReadableTint(shown.color, dark: scheme == .dark)
+        let lead = speakers[0]
+        let tint = botReadableTint(lead.color, dark: scheme == .dark)
         HStack(spacing: 6) {
-            BotAvatarCircle(avatar: shown.avatar, fallback: shown.slug.isEmpty ? shown.name : shown.slug,
-                            colorHex: shown.color, size: 19, speaking: true)
-            Text("\(shown.name) is thinking")
+            HStack(spacing: -7) {
+                ForEach(Array(speakers.prefix(3).enumerated()), id: \.element.botId) { i, who in
+                    BotAvatarCircle(avatar: who.avatar, fallback: who.slug.isEmpty ? who.name : who.slug,
+                                    colorHex: who.color, size: 19, speaking: true)
+                        // Ringed in the capsule's fill so the faces stay apart.
+                        .padding(speakers.count > 1 ? 1.5 : 0)
+                        .background(speakers.count > 1 ? Theme.Surface.cell : .clear, in: Circle())
+                        .zIndex(Double(3 - i))
+                }
+            }
+            label
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
@@ -140,28 +146,12 @@ struct BotSpeakingCapsule: View {
             ProgressView()
                 .controlSize(.mini)
                 .tint(tint)
-            if !queued.isEmpty {
-                Button {
-                    Haptics.selection()
-                    withAnimation(Motion.snappy) { pick = (min(pick, speakers.count - 1) + 1) % speakers.count }
-                } label: {
-                    Text(verbatim: "+\(queued.count)")
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Theme.Text.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Theme.Surface.code, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(queued.count == 1 ? "Show the bot waiting to speak" : "Show the bots waiting to speak")
-            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(Theme.Surface.cell, in: Capsule())
         .overlay(Capsule().strokeBorder(tint.opacity(0.35), lineWidth: 0.75))
-        .onChange(of: author.botId) { _, _ in pick = 0 }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -197,8 +187,10 @@ struct BotRoomBannerView: View {
     @State private var busy = false
     @State private var errorText: String?
 
-    private var speakingBotId: String? {
-        app.bots.speakingBot(for: room.threadId)?.botId
+    /// Every member thinking now: they think at once, and each one's chip
+    /// carries the pulse.
+    private var thinkingIds: Set<String> {
+        Set(app.bots.thinkingBots(in: room.threadId).map(\.botId))
     }
 
     var body: some View {
@@ -269,8 +261,9 @@ struct BotRoomBannerView: View {
             // Member chips row
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
+                    let thinking = thinkingIds
                     ForEach(room.members) { member in
-                        let isSpeaking = speakingBotId == member.botId
+                        let isSpeaking = thinking.contains(member.botId)
                         let tint = botReadableTint(member.color, dark: scheme == .dark)
                         HStack(spacing: 5) {
                             BotAvatarCircle(avatar: member.avatar, fallback: member.slug, colorHex: member.color, size: 18, mood: botMemberMood(room: room, member: member, speaking: isSpeaking))

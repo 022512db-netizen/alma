@@ -900,8 +900,11 @@ final class ThreadModel {
         let optimisticId = replacing == nil ? (resendOf ?? "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))") : nil
         // Sent while a reply is streaming: it joins that turn at the next
         // step (as on the Mac) rather than waiting or racing a second turn.
-        // An edit branches the tree, so it is never a steer.
-        let steer = isGenerating && replacing == nil
+        // An edit branches the tree, so it is never a steer. Nor is a bot
+        // room's message: its members think at once, there is no one turn
+        // to join, and every one of them reads it.
+        let roomBusy = isGenerating && app.bots.room(for: threadId) != nil
+        let steer = isGenerating && replacing == nil && !roomBusy
         // A new turn: whatever held the queue was about the one before.
         if !steer { holdQueue = false }
         if let optimisticId {
@@ -936,8 +939,9 @@ final class ThreadModel {
             if let replacing, editing == nil {
                 editing = EditTarget(id: replacing, text: text, replyTo: replyTo)
             }
-            // A failed steer leaves the running reply running.
-            if !steer { isGenerating = false }
+            // A failed steer leaves the running reply running, as a failed
+            // send leaves a room's members thinking.
+            if !steer, !roomBusy { isGenerating = false }
             lastError = reason
         }
         guard await ensureCreated() else {

@@ -16,6 +16,11 @@ final class BotsModel {
     private(set) var groupMemberships: [BotGroupMembership] = []
     private(set) var channelBindings: [BotChannelBinding] = []
     private(set) var speakingByThread: [String: BotAuthorMeta] = [:]
+    /// Each room's members thinking now, as the newest room_state_changed
+    /// said, and when: they light up at once, and a refresh that began
+    /// before it cannot put back an older set.
+    private(set) var thinkingByRoom: [String: [String]] = [:]
+    private var thinkingAt: [String: Date] = [:]
     private(set) var supported = true
     private(set) var loaded = false
     private(set) var lastError: String?
@@ -64,16 +69,28 @@ final class BotsModel {
         return nil
     }
 
-    /// The bots waiting their turn behind `speaking` in a room, for the
-    /// speaking capsule's "+N": members only, in queue order, never the
-    /// speaker itself.
-    func queuedSpeakers(room: BotRoom?, behind speaking: BotAuthorMeta) -> [BotAuthorMeta] {
-        guard let room else { return [] }
-        var seen: Set<String> = [speaking.botId]
-        return room.queuedBotIds.compactMap { id in
+    /// Who in a room is thinking now, longest first: what the newest
+    /// room_state_changed said, else the room as last read, else the one bot
+    /// a Mac from before concurrent rooms says is speaking. Members only,
+    /// each once.
+    func thinkingBots(in threadId: String) -> [BotAuthorMeta] {
+        guard let room = room(for: threadId) else { return [] }
+        let ids = thinkingByRoom[threadId] ?? room.thinkingBotIds
+            ?? speakingByThread[threadId].map { [$0.botId] } ?? []
+        var seen: Set<String> = []
+        return ids.compactMap { id in
             guard seen.insert(id).inserted else { return nil }
             return room.members.first { $0.botId == id || $0.slug == id }?.author
         }
+    }
+
+    /// A room's change, as the Mac sends it: who is thinking comes with it.
+    func handleRoomChanged(_ data: JSONValue) {
+        guard let id = data["threadId"]?.string, !id.isEmpty,
+              let list = data["thinkingBotIds"]?.array else { return }
+        let ids = list.compactMap(\.string).filter { !$0.isEmpty }
+        if thinkingByRoom[id] != ids { thinkingByRoom[id] = ids }
+        thinkingAt[id] = Date()
     }
 
     func handleThreadGenerating(threadId: String, isGenerating: Bool, data: JSONValue) {
@@ -82,6 +99,11 @@ final class BotsModel {
         // read the map (the chat list's bot cards among them).
         if !isGenerating {
             if speakingByThread[threadId] != nil { speakingByThread.removeValue(forKey: threadId) }
+            // A room stops generating when none of its members thinks.
+            if room(for: threadId) != nil {
+                if thinkingByRoom[threadId] != [] { thinkingByRoom[threadId] = [] }
+                thinkingAt[threadId] = Date()
+            }
             return
         }
         if let author = BotAuthorMeta(data["botAuthor"]) {
@@ -112,6 +134,7 @@ final class BotsModel {
 
     func refresh(_ api: AlmaAPI?) async {
         guard let api else { return }
+        let started = Date()
         do {
             guard let overview = try await api.botsOverview() else {
                 supported = false
@@ -126,6 +149,11 @@ final class BotsModel {
             templates = overview.templates
             proposals = overview.proposals
             rooms = fetchedRooms
+            // The rooms as read are newer than an event they began after.
+            for (id, at) in thinkingAt where at < started {
+                thinkingAt.removeValue(forKey: id)
+                thinkingByRoom.removeValue(forKey: id)
+            }
             groupTargets = fetchedGroups.targets
             groupMemberships = fetchedGroups.memberships
             channelBindings = fetchedGroups.bindings
@@ -149,6 +177,8 @@ final class BotsModel {
         groupMemberships = []
         channelBindings = []
         speakingByThread = [:]
+        thinkingByRoom = [:]
+        thinkingAt = [:]
         loaded = false
         lastError = nil
     }

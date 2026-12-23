@@ -2394,7 +2394,10 @@ class AppModel {
                     val on = e.data["isGenerating"]?.bool ?: false
                     val was = id in generatingIds
                     PushCenter.noteGenerating(this, id, was, on, e.data["reason"]?.string)
-                    if (!on) newReplies.generatingOff(id, was, visibleThread?.threadId)
+                    // A room's round that ended with no one posting ends with
+                    // reason "reset": nothing new to read there.
+                    val quietRoom = e.data["reason"]?.string == "reset" && bots.room(id) != null
+                    if (!on && !quietRoom) newReplies.generatingOff(id, was, visibleThread?.threadId)
                     generatingIds = if (on) generatingIds + id else generatingIds - id
                     if (on && id in failedReplies) failedReplies = failedReplies - id
                     if (!on && id in subagentWorkingIds) scope.launch { settleLiveSubagents(id) }
@@ -2483,7 +2486,10 @@ class AppModel {
             }
             // A run started, moved on, finished or is waiting: the chips refetch.
             "personal_state_changed" -> personalRuns.changed(api)
-            "bot_state_changed", "room_state_changed" -> bots.scheduleRefresh(api)
+            "bot_state_changed", "room_state_changed" -> {
+                if (e.type == "room_state_changed") bots.handleRoomChanged(e.data)
+                bots.scheduleRefresh(api)
+            }
             // A card moved, a chat it follows changed, a board was added: refetch.
             "board_changed" -> boards.changed(e.data["boardId"]?.string, api)
             // Read on another device: not a new reply here any more.

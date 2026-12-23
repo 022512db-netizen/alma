@@ -8120,6 +8120,8 @@
     "bots": {
         "responding": "{{name}} 正在回复…",
         "thinking": "{{name}} 正在思考",
+        "thinkingTwo": "{{a}} 和 {{b}} 正在思考",
+        "thinkingMore": "{{a}} 和其他 {{n}} 位正在思考",
         "errOpenDM": "无法打开机器人私聊：{{error}}",
         "sidebar": {
             "title": "机器人与房间",

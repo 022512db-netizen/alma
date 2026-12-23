@@ -1429,6 +1429,10 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         // toast would just be a duplicate ping. A desktop thread a chat
         // follows by /continue stays the app's: only the chat's turns skip.
         if (isChannelSource(source) || channelMappingService.getAnyMappingByThreadId(threadId)) return;
+        // A bot room member's hidden lane: its draft is not a reply of its
+        // own; what passes the room's gate is notified from the room.
+        const laneMeta = databaseService.getThreadById(threadId)?.metadata as Record<string, unknown> | null | undefined;
+        if (laneMeta && typeof laneMeta === 'object' && laneMeta.botLane) return;
 
         const PREVIEW_MAX = 110;
         const clamp = (s: string) => (s.length > PREVIEW_MAX ? s.slice(0, PREVIEW_MAX).trimEnd() + '…' : s);

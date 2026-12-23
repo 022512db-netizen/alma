@@ -193,56 +193,71 @@ fun BotAuthorHeader(author: BotAuthorMeta, modifier: Modifier = Modifier, mood: 
 }
 
 /// The one status line for a running bot turn, above the composer in a bot
-/// room and in a bot DM alike: whose turn it is, for how long, and — when
-/// other bots wait behind it — a "+N" count that cycles the capsule through
-/// them on a tap. Never more than one capsule on screen.
+/// room and in a bot DM alike: who is thinking and for how long. A room's
+/// members think at once, so it names them the way a group chat says who is
+/// typing — "A is thinking", "A and B are thinking", "A and 3 more are
+/// thinking" — with up to three faces stacked. Never more than one capsule
+/// on screen.
 @Composable
 fun BotSpeakingCapsule(
-    speaking: BotAuthorMeta,
+    speakers: List<BotAuthorMeta>,
     startedAt: Instant?,
     modifier: Modifier = Modifier,
-    queued: List<BotAuthorMeta> = emptyList(),
 ) {
-    // The speaker first, then whoever waits behind it. The pick drops back to
-    // the speaker as soon as another bot takes the turn.
-    val others = remember(speaking.botId, queued) { queued.filter { it.botId != speaking.botId } }
-    var pick by remember(speaking.botId) { mutableStateOf(0) }
-    val author = if (pick == 0) speaking else others.getOrNull(pick - 1) ?: speaking
-    val tint = botReadableTint(author.color)
+    val lead = speakers.firstOrNull() ?: return
+    val tint = botReadableTint(lead.color)
+    val label = when (speakers.size) {
+        1 -> "${lead.name} is thinking"
+        2 -> "${lead.name} and ${speakers[1].name} are thinking"
+        else -> "${lead.name} and ${speakers.size - 1} more are thinking"
+    }
     Row(
         modifier
             .clip(CircleShape)
             .background(Theme.Surface.card)
             .border(0.75.dp, tint.copy(alpha = 0.35f), CircleShape)
-            .then(
-                if (others.isEmpty()) Modifier
-                else Modifier.pressable {
-                    Haptics.selection()
-                    pick = (pick + 1) % (others.size + 1)
-                },
-            )
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BotAvatarCircle(
-            avatar = author.avatar,
-            colorHex = author.color,
-            size = 18.dp,
-            seed = author.slug.ifEmpty { author.name },
-            speaking = true,
-        )
-        T("${author.name} is thinking", IosFont.caption.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
-        startedAt?.let { ElapsedText(it, IosFont.caption, Theme.Text.secondary) }
-        Spinner(SpinnerSize.mini, tint)
-        if (others.isNotEmpty()) {
-            Box(
-                Modifier.clip(CircleShape).background(tint.copy(alpha = 0.16f)).padding(horizontal = 5.dp, vertical = 1.dp),
-            ) {
-                T("+${others.size}", sysFont(10, FontWeight.SemiBold), tint, maxLines = 1)
+        val faces = speakers.take(3)
+        if (faces.size == 1) {
+            BotAvatarCircle(
+                avatar = lead.avatar,
+                colorHex = lead.color,
+                size = 18.dp,
+                seed = lead.slug.ifEmpty { lead.name },
+                speaking = true,
+            )
+        } else {
+            // Each face overlaps the one before by a third, ringed in the
+            // capsule's fill so the edges stay apart; the first on top.
+            Box(Modifier.size(width = (18 + 12 * (faces.size - 1) + 3).dp, height = 21.dp)) {
+                faces.asReversed().forEachIndexed { r, who ->
+                    val i = faces.size - 1 - r
+                    Box(
+                        Modifier
+                            .offset(x = (12 * i).dp)
+                            .size(21.dp)
+                            .clip(CircleShape)
+                            .background(Theme.Surface.card),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BotAvatarCircle(
+                            avatar = who.avatar,
+                            colorHex = who.color,
+                            size = 18.dp,
+                            seed = who.slug.ifEmpty { who.name },
+                            speaking = true,
+                        )
+                    }
+                }
             }
         }
+        T(label, IosFont.caption.copy(fontWeight = FontWeight.Medium), Theme.Text.primary, maxLines = 1)
+        startedAt?.let { ElapsedText(it, IosFont.caption, Theme.Text.secondary) }
+        Spinner(SpinnerSize.mini, tint)
     }
 }
 
@@ -275,7 +290,8 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
     var errorText by remember { mutableStateOf<String?>(null) }
     // Who is speaking: the chip carries a pulsing dot, and the capsule above
     // the composer carries the turn's name and timer.
-    val speakingBotId = app.bots.speakingBot(room.threadId)?.botId
+    // Every member thinking now: they think at once, and each chip pulses.
+    val thinkingIds = app.bots.thinkingBots(room.threadId).map { it.botId }.toSet()
 
     fun runAction(block: suspend () -> Unit) {
         val api = app.api ?: return
@@ -314,7 +330,7 @@ fun BotRoomBannerView(app: AppModel, room: BotRoom, modifier: Modifier = Modifie
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 room.members.forEach { m ->
-                    val isSpeaking = m.botId == speakingBotId
+                    val isSpeaking = m.botId in thinkingIds
                     val tint = botReadableTint(m.color)
                     Row(
                         Modifier

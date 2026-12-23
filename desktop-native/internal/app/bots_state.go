@@ -26,7 +26,13 @@ type botsState struct {
 	dirty    bool
 	loadedAt time.Time
 
-	speaking          map[string]*api.BotAuthorMeta // threadId -> currently generating bot
+	speaking map[string]*api.BotAuthorMeta // threadId -> currently generating bot
+	// thinking is each room's members thinking now, as the newest
+	// room_state_changed said (thinkingAt: when), so they light up at
+	// once and a reread that started before it cannot put back an older
+	// set.
+	thinking          map[string][]string
+	thinkingAt        map[string]time.Time
 	goalCollapsed     map[string]bool
 	roomMemberAddOpen string
 
@@ -44,6 +50,10 @@ type botsState struct {
 func (a *App) botsEnsureMaps() {
 	if a.bots.speaking == nil {
 		a.bots.speaking = map[string]*api.BotAuthorMeta{}
+	}
+	if a.bots.thinking == nil {
+		a.bots.thinking = map[string][]string{}
+		a.bots.thinkingAt = map[string]time.Time{}
 	}
 	if a.bots.goalCollapsed == nil {
 		a.bots.goalCollapsed = map[string]bool{}
@@ -64,6 +74,7 @@ func (a *App) botsRefresh() {
 	}
 	a.bots.loading = true
 	a.bots.dirty = false
+	started := time.Now()
 	go func() {
 		botsRes, botsErr := client.ListBots(a.ctx, true)
 		rooms, roomsErr := client.ListRooms(a.ctx)
@@ -81,6 +92,13 @@ func (a *App) botsRefresh() {
 			if roomsErr == nil {
 				a.bots.rooms = rooms
 				a.sbTouch()
+				// The reread is newer than an event it started after.
+				for id, at := range a.bots.thinkingAt {
+					if at.Before(started) {
+						delete(a.bots.thinking, id)
+						delete(a.bots.thinkingAt, id)
+					}
+				}
 			}
 			if templates != nil {
 				a.bots.templates = templates
@@ -89,6 +107,11 @@ func (a *App) botsRefresh() {
 				a.bots.groupTargets = groupsRes.Targets
 				a.bots.groupMemberships = groupsRes.Memberships
 				a.bots.channelBindings = groupsRes.Bindings
+			}
+			// A change came in while this was being read: read again, or
+			// the room keeps what it looked like before it.
+			if a.bots.dirty {
+				a.botsRefresh()
 			}
 		})
 	}()
@@ -112,6 +135,14 @@ func (a *App) botsOnEvent(ev api.Event) {
 	a.botsEnsureMaps()
 	switch ev.Type {
 	case "bot_state_changed", "room_state_changed":
+		var d struct {
+			ThreadID       string    `json:"threadId"`
+			ThinkingBotIDs *[]string `json:"thinkingBotIds"`
+		}
+		if ev.Type == "room_state_changed" && json.Unmarshal(ev.Data, &d) == nil && d.ThreadID != "" && d.ThinkingBotIDs != nil {
+			a.bots.thinking[d.ThreadID] = *d.ThinkingBotIDs
+			a.bots.thinkingAt[d.ThreadID] = time.Now()
+		}
 		a.bots.dirty = true
 		a.botsRefresh()
 		if st, ok := a.sw.pages["bots"].(*botsSettingsState); ok {
@@ -128,6 +159,11 @@ func (a *App) botsOnEvent(ev api.Event) {
 				a.bots.speaking[d.ID] = d.BotAuthor
 			} else if !d.IsGenerating {
 				delete(a.bots.speaking, d.ID)
+				// A room stops generating when no member thinks any more.
+				if a.botRoomFor(d.ID) != nil {
+					a.bots.thinking[d.ID] = nil
+					a.bots.thinkingAt[d.ID] = time.Now()
+				}
 			}
 		}
 	}

@@ -2384,7 +2384,10 @@ final class AppModel {
                 generatingSeenAt[id] = Date()
                 if failedReplies.contains(id) { failedReplies.remove(id) }
             } else {
-                if was { noteReplyEnded(id) }
+                // A room's round that ended with no one posting ends with
+                // reason "reset": nothing new to read there.
+                let quietRoom = e.data["reason"]?.string == "reset" && bots.room(for: id) != nil
+                if was, !quietRoom { noteReplyEnded(id) }
                 if was { generatingIds.remove(id) }
                 if subagentWorkingIds.contains(id) {
                     Task { await settleLiveSubagents(threadId: id) }
@@ -2464,6 +2467,7 @@ final class AppModel {
             personalRuns.changed(api: api)
             personalTick &+= 1
         case "bot_state_changed", "room_state_changed":
+            if e.type == "room_state_changed" { bots.handleRoomChanged(e.data) }
             bots.scheduleRefresh(api)
         case "thread_read":
             // Read on another device: not a new reply here any more.

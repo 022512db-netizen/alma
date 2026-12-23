@@ -27,6 +27,11 @@ class BotsModel(private val scope: CoroutineScope) {
     var groupMemberships by mutableStateOf<List<BotGroupMembership>>(emptyList()); private set
     var channelBindings by mutableStateOf<List<BotChannelBinding>>(emptyList()); private set
     var speakingByThread by mutableStateOf<Map<String, BotAuthorMeta>>(emptyMap()); private set
+    /** Each room's members thinking now, as the newest room_state_changed
+     *  said, and when: they light up at once, and a refresh that began
+     *  before it cannot put back an older set. */
+    var thinkingByRoom by mutableStateOf<Map<String, List<String>>>(emptyMap()); private set
+    private val thinkingAt = HashMap<String, Long>()
     var supported by mutableStateOf(true); private set
     var loaded by mutableStateOf(false); private set
     var lastError by mutableStateOf<String?>(null); private set
@@ -52,9 +57,33 @@ class BotsModel(private val scope: CoroutineScope) {
 
     fun speakingBot(threadId: String): BotAuthorMeta? = speakingByThread[threadId]
 
+    /** Who in a room is thinking now, longest first: what the newest
+     *  room_state_changed said, else the room as last read, else the one bot
+     *  a Mac from before concurrent rooms says is speaking. */
+    fun thinkingBots(threadId: String): List<BotAuthorMeta> {
+        val room = room(threadId) ?: return emptyList()
+        val ids = thinkingByRoom[threadId] ?: room.thinkingBotIds
+            ?: listOfNotNull(speakingByThread[threadId]?.botId)
+        return room.authors(ids)
+    }
+
+    /** A room's change, as the Mac sends it: who is thinking comes with it. */
+    fun handleRoomChanged(data: JsonValue) {
+        val id = data["threadId"]?.string?.takeIf { it.isNotEmpty() } ?: return
+        val list = data["thinkingBotIds"]?.array ?: return
+        val ids = list.mapNotNull { it.string?.takeIf { s -> s.isNotEmpty() } }
+        if (thinkingByRoom[id] != ids) thinkingByRoom = thinkingByRoom + (id to ids)
+        thinkingAt[id] = System.nanoTime()
+    }
+
     fun handleThreadGenerating(threadId: String, isGenerating: Boolean, data: JsonValue) {
         if (!isGenerating) {
             if (threadId in speakingByThread) speakingByThread = speakingByThread - threadId
+            // A room stops generating when none of its members thinks.
+            if (room(threadId) != null) {
+                if (thinkingByRoom[threadId] != emptyList<String>()) thinkingByRoom = thinkingByRoom + (threadId to emptyList())
+                thinkingAt[threadId] = System.nanoTime()
+            }
             return
         }
         val author = BotAuthorMeta.from(data["botAuthor"])
@@ -84,6 +113,7 @@ class BotsModel(private val scope: CoroutineScope) {
 
     suspend fun refresh(api: AlmaApi?) {
         api ?: return
+        val started = System.nanoTime()
         try {
             val overview = api.botsOverview()
             if (overview == null) {
@@ -101,6 +131,12 @@ class BotsModel(private val scope: CoroutineScope) {
             templates = overview.templates
             proposals = overview.proposals
             rooms = fetchedRooms
+            // The rooms as read are newer than an event they began after.
+            val older = thinkingAt.filterValues { it < started }.keys
+            if (older.isNotEmpty()) {
+                older.forEach { thinkingAt.remove(it) }
+                thinkingByRoom = thinkingByRoom - older
+            }
             groupTargets = fetchedGroups.targets
             groupMemberships = fetchedGroups.memberships
             channelBindings = fetchedGroups.bindings
@@ -111,6 +147,12 @@ class BotsModel(private val scope: CoroutineScope) {
         } catch (e: Throwable) {
             lastError = e.message ?: "Failed to load bots"
         }
+    }
+
+    /** Tests: rooms as a refresh would have read them. */
+    internal fun devSeed(rooms: List<BotRoom>) {
+        this.rooms = rooms
+        loaded = true
     }
 
     fun clear() {
@@ -124,6 +166,8 @@ class BotsModel(private val scope: CoroutineScope) {
         groupMemberships = emptyList()
         channelBindings = emptyList()
         speakingByThread = emptyMap()
+        thinkingByRoom = emptyMap()
+        thinkingAt.clear()
         details.clear()
         loaded = false
         lastError = null

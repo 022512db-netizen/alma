@@ -262,6 +262,12 @@ struct ChatView: View {
     /// A lead chat: Lead mode on, or a new lead not yet sent.
     /// The server's word once it has answered; till then the draft's.
     private var isLead: Bool { !personalChat && (lead.links.map { $0.lead?.active == true } ?? model.startsLead) }
+    /// Who the speaking capsule names: in a room, every member thinking now
+    /// (they think at once); in a bot DM, its bot.
+    private var botSpeakers: [BotAuthorMeta] {
+        if app.bots.room(for: model.threadId) != nil { return app.bots.thinkingBots(in: model.threadId) }
+        return app.bots.speakingBot(for: model.threadId).map { [$0] } ?? []
+    }
 
     private var leadMode: Binding<Bool> {
         Binding(get: { isLead }, set: { on in
@@ -555,7 +561,7 @@ struct ChatView: View {
             // (the speaking capsule over the composer, with the pulse on its
             // room chip): the "Working 0:10" capsule beside it would say the
             // same thing, and count the same turn, a second time.
-            let botSpeaking = app.bots.speakingBot(for: model.threadId) != nil
+            let botSpeaking = app.bots.speakingBot(for: model.threadId) != nil || app.bots.room(for: model.threadId) != nil
             TurnStatusCapsules(model: model, hidesWorking: botSpeaking) { showSubagents = true }
                 .padding(.leading, 16)
                 .padding(.bottom, inBand ? 0 : 8)
@@ -855,10 +861,9 @@ struct ChatView: View {
                 // carry the pulse, and the turn's own timer capsule stays
                 // hidden while a bot speaks (TurnStatusCapsules.hidesWorking),
                 // so there is one status entry and one clock on screen.
-                if model.isGenerating, let speaking = app.bots.speakingBot(for: model.threadId) {
+                if model.isGenerating, !botSpeakers.isEmpty {
                     BotSpeakingCapsule(
-                        author: speaking,
-                        queued: app.bots.queuedSpeakers(room: app.bots.room(for: model.threadId), behind: speaking),
+                        speakers: botSpeakers,
                         startedAt: TurnStatusCapsules.turnStart(model.messages)
                     )
                     .transition(.opacity)

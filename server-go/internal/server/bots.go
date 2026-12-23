@@ -492,6 +492,15 @@ func (s *Server) resolveTurnBot(ctx context.Context, threadID, explicitBotID, ex
 		return nil, explicitRoomID
 	}
 	roomID := explicitRoomID
+	// A room member's hidden lane: the bot is thinking about that room.
+	if bid, rid := s.Bots.LaneOf(threadID); bid != "" {
+		if roomID == "" {
+			roomID = rid
+		}
+		if b, _ := s.Bots.Registry.GetBot(ctx, bid); b != nil {
+			return b, roomID
+		}
+	}
 	if roomID == "" && s.Bots.IsRoom(ctx, threadID) {
 		roomID = threadID
 	}
@@ -518,6 +527,16 @@ func (s *Server) resolveTurnBot(ctx context.Context, threadID, explicitBotID, ex
 		if db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&mdRaw) == nil && mdRaw.Valid && mdRaw.String != "" {
 			if v, err := jsonx.Parse([]byte(mdRaw.String)); err == nil {
 				if md, ok := jsonx.AsObject(v); ok && md != nil {
+					if ln, ok := jsonx.AsObject(md.Val("botLane")); ok && ln != nil {
+						if rid, _ := ln.Val("roomThreadId").(string); rid != "" && roomID == "" {
+							roomID = rid
+						}
+						if bid, _ := ln.Val("botId").(string); bid != "" {
+							if b, _ := s.Bots.Registry.GetBot(ctx, bid); b != nil {
+								return b, roomID
+							}
+						}
+					}
 					if pr, ok := jsonx.AsObject(md.Val("personalRun")); ok && pr != nil {
 						if bid, _ := pr.Val("botId").(string); bid != "" {
 							if rid, _ := pr.Val("roomThreadId").(string); rid != "" && roomID == "" {
@@ -744,7 +763,22 @@ func (s *Server) handleBotRoomSend(msg []byte) bool {
 			Regenerate          json.RawMessage `json:"regenerate"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(msg, &f) != nil || f.Type != "generate_response" || f.Data.ThreadID == "" {
+	if json.Unmarshal(msg, &f) != nil || f.Data.ThreadID == "" {
+		return false
+	}
+	if f.Type == "stop_generation" {
+		// Stop in a room stops every member thinking in its lane; the frame
+		// still goes on, for a turn on the room thread itself and the reset.
+		if s.Bots.IsRoom(context.Background(), f.Data.ThreadID) {
+			if n := s.Bots.StopRoom(f.Data.ThreadID); n > 0 {
+				log.Printf("[Room] stop in %s: stopped %d thinking bot(s)", f.Data.ThreadID, n)
+			}
+		}
+		return false
+	}
+	// A client that sees the room generating sends as a steer: in a room
+	// there is no one turn to steer, so it is a new message like any other.
+	if f.Type != "generate_response" && f.Type != "steer_generation" {
 		return false
 	}
 	// Only intercept plain human sends (not bot-room/team-bot/retry/edit/regen).
@@ -822,6 +856,22 @@ func (s *Server) handleBotRoomSend(msg []byte) bool {
 		}
 	}()
 	return true
+}
+
+// isRoomLane reports whether threadID is a room member's hidden lane.
+func (s *Server) isRoomLane(ctx context.Context, threadID string) bool {
+	if s.Bots == nil || threadID == "" {
+		return false
+	}
+	if bid, _ := s.Bots.LaneOf(threadID); bid != "" {
+		return true
+	}
+	db := s.DB()
+	if db == nil {
+		return false
+	}
+	var one int
+	return db.QueryRowContext(ctx, `SELECT 1 FROM "chat_threads" WHERE "id" = ? AND json_valid("metadata") AND json_extract("metadata", '$.botLane.roomThreadId') IS NOT NULL`, threadID).Scan(&one) == nil
 }
 
 // ── serverBotHost: bots.RoomHost implementation ─────────────────────────
@@ -925,7 +975,18 @@ func (h *serverBotHost) StartBotTurn(ctx context.Context, opts bots.StartBotTurn
 	data := jsonx.NewObject()
 	data.Set("threadId", opts.ThreadID)
 	data.Set("model", model)
-	data.Set("userMessage", nil)
+	if opts.UserText != "" {
+		// A room lane is shown the room's new messages as its user message.
+		part := jsonx.NewObject()
+		part.Set("type", "text")
+		part.Set("text", opts.UserText)
+		um := jsonx.NewObject()
+		um.Set("role", "user")
+		um.Set("parts", []any{part})
+		data.Set("userMessage", um)
+	} else {
+		data.Set("userMessage", nil)
+	}
 	data.Set("source", opts.Source)
 	data.Set("botId", opts.BotID)
 	if opts.RoomThreadID != "" {
@@ -1121,7 +1182,7 @@ func (h *serverBotHost) RoomLog(ctx context.Context, threadID string, limit int)
 		return nil
 	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT "id", "message", "metadata" FROM "chat_messages"
+		SELECT rowid, "id", "message", "metadata", "created_at" FROM "chat_messages"
 		WHERE "thread_id" = ?
 		ORDER BY rowid DESC LIMIT ?`, threadID, limit)
 	if err != nil {
@@ -1130,9 +1191,10 @@ func (h *serverBotHost) RoomLog(ctx context.Context, threadID string, limit int)
 	defer rows.Close()
 	var out []bots.RoomLine
 	for rows.Next() {
+		var seq int64
 		var id string
-		var msgRaw, mdRaw sql.NullString
-		if rows.Scan(&id, &msgRaw, &mdRaw) != nil {
+		var msgRaw, mdRaw, createdRaw sql.NullString
+		if rows.Scan(&seq, &id, &msgRaw, &mdRaw, &createdRaw) != nil {
 			continue
 		}
 		mv, err := jsonx.Parse([]byte(msgRaw.String))
@@ -1156,7 +1218,12 @@ func (h *serverBotHost) RoomLog(ctx context.Context, threadID string, limit int)
 		if jsonx.Truthy(md.Val("personalDuplicateOf")) {
 			continue
 		}
-		line := bots.RoomLine{ID: id, Kind: "human", Text: text}
+		line := bots.RoomLine{ID: id, Kind: "human", Text: text, Seq: seq}
+		if createdRaw.Valid {
+			if t, err := time.Parse(time.RFC3339Nano, createdRaw.String); err == nil {
+				line.At = t
+			}
+		}
 		if role, _ := mo.Val("role").(string); role == "assistant" {
 			line.Kind = "bot"
 			if src, _ := md.Val("source").(string); src == "room-system" {
@@ -1178,6 +1245,68 @@ func (h *serverBotHost) RoomLog(ctx context.Context, threadID string, limit int)
 		out[i], out[j] = out[j], out[i]
 	}
 	return out
+}
+
+// RoomLanes is each member's hidden lane thread in a room.
+func (h *serverBotHost) RoomLanes(ctx context.Context, roomThreadID string) map[string]string {
+	h.s.openDB()
+	db := h.s.DB()
+	out := map[string]string{}
+	if db == nil || roomThreadID == "" {
+		return out
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT "id", json_extract("metadata", '$.botLane.botId') FROM "chat_threads"
+		WHERE json_valid("metadata") AND json_extract("metadata", '$.botLane.roomThreadId') = ?
+		ORDER BY "created_at" ASC`, roomThreadID)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var bot sql.NullString
+		if rows.Scan(&id, &bot) == nil && bot.String != "" {
+			out[bot.String] = id // the newest lane wins
+		}
+	}
+	return out
+}
+
+// CreateRoomLane makes a member's hidden lane thread: a teamChannel thread
+// (no list, no sidebar, no auto-title) marked botLane.
+func (h *serverBotHost) CreateRoomLane(ctx context.Context, roomThreadID, botID, title, model string) (string, error) {
+	meta := jsonx.NewObject()
+	meta.Set("teamChannel", true)
+	lane := jsonx.NewObject()
+	lane.Set("botId", botID)
+	lane.Set("roomThreadId", roomThreadID)
+	meta.Set("botLane", lane)
+	h.s.openDB()
+	if db := h.s.DB(); db != nil {
+		var ws sql.NullString
+		if db.QueryRowContext(ctx, `SELECT "workspace_id" FROM "chat_threads" WHERE "id" = ?`, roomThreadID).Scan(&ws) == nil && ws.String != "" {
+			meta.Set("projectId", ws.String)
+		}
+	}
+	return h.s.createThreadForBots(ctx, title, model, meta)
+}
+
+func (h *serverBotHost) ThreadMessageCount(ctx context.Context, threadID string) int {
+	h.s.openDB()
+	db := h.s.DB()
+	if db == nil {
+		return 0
+	}
+	var n int
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM "chat_messages" WHERE "thread_id" = ?`, threadID).Scan(&n)
+	return n
+}
+
+// NotifyRoomReply tells the owner's phones a bot replied in a room (its
+// lane's own turn end is kept quiet).
+func (h *serverBotHost) NotifyRoomReply(ctx context.Context, roomThreadID, messageID string) {
+	h.s.replyNotify(roomThreadID, messageID, "")
 }
 
 func (h *serverBotHost) RepeatOf(ctx context.Context, threadID, messageID string) string {

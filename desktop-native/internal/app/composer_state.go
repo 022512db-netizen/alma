@@ -1001,6 +1001,13 @@ func (a *App) cmpSubmit(key, text string) bool {
 	atts = a.cmpTakeReadyAtts(key, true)
 	text = a.asInject(text, atts) // hidden <appshot> blocks (as_composer.go)
 	a.n3aReplyTake(key)           // n3a_state.go: the pending reply rides this turn
+	// A bot room has no one turn to steer or wait behind: its members
+	// think at once and every one of them reads a new message, so it goes
+	// straight out (server-go/internal/bots/room_lanes.go).
+	if key != "" && a.botRoomFor(key) != nil {
+		a.cmpSend(key, "generate_response", text, atts, nil)
+		return true
+	}
 	// c2: QuickChat steers the running turn; elsewhere the follow-up
 	// setting picks, and ⌘↩ does the other
 	if key != "" && a.generating[key] && a.cmpFollowUpSteers() {

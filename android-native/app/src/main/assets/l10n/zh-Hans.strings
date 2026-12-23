@@ -1723,6 +1723,9 @@
 "Open 1:1 Chat with %@" = "打开与 %@ 的私聊";
 "%@ is thinking…" = "%@ 正在思考…";
 "%@ is thinking" = "%@ 正在思考";
+/* "more" first: the table takes the first key that matches, and "%@ and %@" matches it too. */
+"%@ and %lld more are thinking" = "%1$@ 和其他 %2$lld 位正在思考";
+"%@ and %@ are thinking" = "%1$@ 和 %2$@ 正在思考";
 "%lld/%lld turns" = "%1$lld/%2$lld 轮";
 "Active Goal" = "当前目标";
 "Description" = "描述";

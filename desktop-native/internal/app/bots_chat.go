@@ -43,50 +43,111 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 // elapsed time and the working spinner, in one pill. It is the turn's only
 // timer — a room's member chips carry a pulse and nothing else.
 //
-// A room with bots queued behind the speaker adds "+N" on the right; a click
-// cycles the capsule through them, and a new speaker starts over at itself.
+// A room's members think at once, so its capsule names all of them, the way
+// a group chat says who is typing: "A is thinking", "A and B are thinking",
+// "A and 3 more are thinking", with up to three avatars stacked.
 func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 	if ts == nil || !a.generating[ts.id] {
 		return
 	}
-	ba := a.bots.speaking[ts.id]
-	if ba == nil || ba.Name == "" {
+	var who []api.BotAuthorMeta
+	if room := a.botRoomFor(ts.id); room != nil {
+		for _, id := range a.botRoomThinking(room) {
+			if ba, ok := a.botCapsuleAuthor(room, id); ok {
+				who = append(who, ba)
+			}
+		}
+	} else if ba := a.bots.speaking[ts.id]; ba != nil && ba.Name != "" {
+		who = []api.BotAuthorMeta{*ba}
+	}
+	if len(who) == 0 {
 		return
 	}
-	peers := a.botCapsulePeers(ts.id, ba)
 	// AlignSelf(Start): the pill hugs its words instead of spanning the
 	// composer column, the way the phone's capsule does.
+	fill := p.Muted.Alpha(.45)
 	row := ui.Row(c.Key("bot-typing-"+ts.id)).AlignSelf(ui.Start).Margin(0, 0, 6.5, 0).Padding(4, 9.75).Gap(6.5).AlignItems(ui.Center).
-		Radius(radiusMd).Background(p.Muted.Alpha(.45)).Border(1, p.Border.Alpha(.5))
-	pick := ui.Local(row, botCapsulePickKey{thread: ts.id, speaker: ba.BotID}, func() int { return 0 })
-	if *pick < 0 || *pick >= len(peers) {
-		*pick = 0
-	}
-	cur := peers[*pick]
-	colorHex := ""
-	if cur.Color != nil {
-		colorHex = *cur.Color
-	}
-	seed := cur.Slug
-	if seed == "" {
-		seed = cur.Name
-	}
+		Radius(radiusMd).Background(fill).Border(1, p.Border.Alpha(.5))
 	row.Children(func() {
-		botAvatar(c.Key("av"), p, cur.Avatar, colorHex, seed, 18, true)
-		label := i18n.T("bots.thinking", "{{name}} is thinking", "name", cur.Name)
-		if step := a.botTypingStep(ts); step != "" && *pick == 0 {
-			label = cur.Name + " · " + step
+		botCapsuleAvatars(c, p, who, fill.Over(p.Background))
+		label := botThinkingLine(who)
+		if step := a.botTypingStep(ts); step != "" && len(who) == 1 {
+			label = who[0].Name + " · " + step
 		}
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 			MaxLines(1).Ellipsis("…").MaxWidth(420).Shrink(1).MinWidth(0).Unselectable()
 		botSpeakingClock(c, p, ts.id)
 		p3ClockSpinner(c)
-		if len(peers) > 1 {
-			a.botCapsuleMore(c, p, fmt.Sprintf("+%d", len(peers)-1), func() {
-				*pick = (*pick + 1) % len(peers)
+	})
+}
+
+// botThinkingLine is who is thinking, as a group chat says who is typing.
+func botThinkingLine(who []api.BotAuthorMeta) string {
+	switch len(who) {
+	case 0:
+		return ""
+	case 1:
+		return i18n.T("bots.thinking", "{{name}} is thinking", "name", who[0].Name)
+	case 2:
+		return i18n.T("bots.thinkingTwo", "{{a}} and {{b}} are thinking", "a", who[0].Name, "b", who[1].Name)
+	}
+	return i18n.T("bots.thinkingMore", "{{a}} and {{n}} more are thinking", "a", who[0].Name, "n", len(who)-1)
+}
+
+// botCapsuleAvatars is the capsule's faces: the first three thinkers, each
+// overlapping the one before by a third, ringed in the capsule's fill so the
+// edges stay apart.
+func botCapsuleAvatars(c *ui.Context, p *theme.Palette, who []api.BotAuthorMeta, ring ui.Color) {
+	const size, step, rim = 18, 12, 1.5
+	n := min(len(who), 3)
+	if n == 1 {
+		botCapsuleFace(c.Key("av"), p, who[0], size)
+		return
+	}
+	w := float32(size + step*(n-1))
+	ui.Box(c.Key("avs")).Size(w, size).Shrink(0).Children(func() {
+		for i := n - 1; i >= 0; i-- {
+			ui.Box(c.Key(fmt.Sprintf("av-%d", i))).Absolute().Left(float32(step*i)-rim).Top(-rim).
+				Size(size+2*rim, size+2*rim).Radius(999).Background(ring).
+				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				botCapsuleFace(c.Key(peerBotID(who[i])), p, who[i], size)
 			})
 		}
 	})
+}
+
+func botCapsuleFace(c *ui.Context, p *theme.Palette, ba api.BotAuthorMeta, size float32) {
+	colorHex := ""
+	if ba.Color != nil {
+		colorHex = *ba.Color
+	}
+	seed := ba.Slug
+	if seed == "" {
+		seed = ba.Name
+	}
+	botAvatar(c, p, ba.Avatar, colorHex, seed, size, true)
+}
+
+// botRoomThinking is who in a room is thinking now, longest first: what the
+// newest room_state_changed said, else the room as last read, else the one
+// speaker a server from before concurrent rooms names.
+func (a *App) botRoomThinking(room *api.BotRoom) []string {
+	if room == nil {
+		return nil
+	}
+	if ids, ok := a.bots.thinking[room.ThreadID]; ok {
+		return ids
+	}
+	if room.Runtime.ThinkingBotIDs != nil {
+		return room.Runtime.ThinkingBotIDs
+	}
+	if ba := a.bots.speaking[room.ThreadID]; ba != nil && ba.BotID != "" {
+		return []string{ba.BotID}
+	}
+	if room.Runtime.SpeakingBotID != nil && *room.Runtime.SpeakingBotID != "" {
+		return []string{*room.Runtime.SpeakingBotID}
+	}
+	return nil
 }
 
 // botTypingStep is the step the turn is on, for the capsule: the live tool
@@ -129,48 +190,6 @@ func (a *App) botTypingStep(ts *threadState) string {
 	return ""
 }
 
-// botCapsulePickKey keeps the capsule's pick per thread and speaker, so it
-// goes back to the speaker when the floor changes.
-type botCapsulePickKey struct{ thread, speaker string }
-
-// botCapsuleMore is the capsule's "+N": the count of bots waiting behind the
-// speaker, which a click cycles through.
-func (a *App) botCapsuleMore(c *ui.Context, p *theme.Palette, label string, onClick func()) {
-	b := ui.ButtonBase(c.Key("more")).Padding(1, 5.5).Radius(999).Shrink(0).AlignItems(ui.Center)
-	fg := p.MutedForeground
-	if b.Hovered() {
-		b.Background(p.Foreground.Alpha(.08))
-		fg = p.Foreground
-	}
-	if b.Clicked() {
-		onClick()
-	}
-	b.Children(func() {
-		ui.Text(c, label).FontSize(10).LineHeight(1.3).FontFeatures("tnum").TextColor(fg).Unselectable()
-	})
-}
-
-// botCapsulePeers is who the capsule can show: the bot speaking now, then the
-// room's queue behind it (none in a DM, which has one bot).
-func (a *App) botCapsulePeers(threadID string, speaker *api.BotAuthorMeta) []api.BotAuthorMeta {
-	peers := []api.BotAuthorMeta{*speaker}
-	room := a.botRoomFor(threadID)
-	if room == nil {
-		return peers
-	}
-	seen := map[string]bool{peerBotID(*speaker): true}
-	for _, id := range room.Runtime.QueuedBotIDs {
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		if ba, ok := a.botCapsuleAuthor(room, id); ok {
-			peers = append(peers, ba)
-		}
-	}
-	return peers
-}
-
 // peerBotID is the bot a BotAuthorMeta names.
 func peerBotID(ba api.BotAuthorMeta) string {
 	if ba.BotID != "" {
@@ -207,12 +226,10 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 	}
 	a.botsEnsureMaps()
 	T := i18n.T
-	speakingID := ""
-	if room.Runtime.SpeakingBotID != nil {
-		speakingID = *room.Runtime.SpeakingBotID
-	}
-	if ba := a.bots.speaking[ts.id]; ba != nil && ba.BotID != "" {
-		speakingID = ba.BotID
+	// Every member thinking now lights up: they think at once.
+	thinking := map[string]bool{}
+	for _, id := range a.botRoomThinking(room) {
+		thinking[id] = true
 	}
 
 	ui.Column(c.Key("room-banner-"+room.ThreadID)).Shrink(0).Margin(0, 13, 6.5, 13).Padding(8.5, 11).Gap(6.5).
@@ -223,7 +240,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 			ui.Row(c).AlignItems(ui.Center).Gap(5.5).Wrap().Grow(1).MinWidth(0).Children(func() {
 				for _, m := range room.Members {
 					col := botReadableAccent(botAccentColor(m.Color, ui.Hex(botAvatarDefaultColor)), p)
-					isSpeaking := speakingID == m.BotID
+					isSpeaking := thinking[m.BotID]
 					bg := p.Muted.Alpha(.45)
 					border := p.Border.Alpha(.6)
 					if isSpeaking {

@@ -22,6 +22,11 @@ func (s *Server) turnEndFanout(threadID string) {
 		s.turnBots.clear(threadID)
 	}
 	s.openDB()
+	if s.isRoomLane(context.Background(), threadID) {
+		// A room member's hidden lane: its draft is not a chat of its own.
+		// What passes reaches the room, and the room is what the rest reads.
+		return
+	}
 	gap := func(part, why string) {
 		log.Printf("[threads] thread %s: turn-end %s not run (%s; Node's while idle)", threadID, part, why)
 	}

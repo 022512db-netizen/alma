@@ -310,8 +310,12 @@ struct BotRoom: Identifiable, Equatable, Sendable {
     var maxConsecutiveTurns: Int
     var consecutiveBotTurns: Int
     /// The bots waiting their turn behind the one speaking now
-    /// (`runtime.queuedBotIds`).
+    /// (`runtime.queuedBotIds`), from a Mac whose rooms took turns.
     var queuedBotIds: [String]
+    /// Every member thinking now, longest first (`runtime.thinkingBotIds`):
+    /// a room's members think at once. nil from a Mac before that, which
+    /// only says who is speaking.
+    var thinkingBotIds: [String]?
     var budgetUsd: Double?
     var spentUsd: Double
     var paused: Bool
@@ -330,6 +334,7 @@ struct BotRoom: Identifiable, Equatable, Sendable {
         maxConsecutiveTurns = j["maxConsecutiveTurns"]?.int ?? 8
         consecutiveBotTurns = j["runtime"]?["consecutiveBotTurns"]?.int ?? j["consecutiveBotTurns"]?.int ?? 0
         queuedBotIds = (j["runtime"]?["queuedBotIds"]?.array ?? []).compactMap(\.string).filter { !$0.isEmpty }
+        thinkingBotIds = j["runtime"]?["thinkingBotIds"]?.array.map { $0.compactMap(\.string).filter { !$0.isEmpty } }
         budgetUsd = j["budgetUsd"]?.double
         spentUsd = j["spentUsd"]?.double ?? 0
         paused = j["paused"]?.bool ?? false

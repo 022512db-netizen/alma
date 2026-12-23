@@ -2220,6 +2220,9 @@
 "%@ is thinking…" = "%@ 正在思考…";
 /* The capsule over the composer while a bot speaks in a bot room or bot DM (BotSpeakingCapsule). */
 "%@ is thinking" = "%@ 正在思考";
+/* The same capsule when a room's members think at once: two, or the first and how many more. */
+"%@ and %@ are thinking" = "%1$@ 和 %2$@ 正在思考";
+"%@ and %lld more are thinking" = "%1$@ 和其他 %2$lld 位正在思考";
 "%lld/%lld turns" = "%1$lld/%2$lld 轮";
 "Active Goal" = "当前目标";
 "Description" = "描述";

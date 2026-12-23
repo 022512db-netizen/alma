@@ -21,6 +21,11 @@ func (s *Server) replyNotify(threadID, messageID, overview string) {
 	if s.Threads == nil {
 		return
 	}
+	if s.isRoomLane(context.Background(), threadID) {
+		// A room member's draft: the reply that passes the room's gate is
+		// notified from the room (NotifyRoomReply).
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), replyNotifyWait)
 		defer cancel()

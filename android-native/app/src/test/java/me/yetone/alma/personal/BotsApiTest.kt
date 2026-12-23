@@ -138,6 +138,43 @@ class BotsApiTest {
         assertEquals("Ship v2", room.activeGoal?.title)
         assertEquals("Merged", room.activeGoal?.tasks?.first()?.resultSummary)
         assertEquals("Use native UI", room.activeGoal?.decisions?.first()?.text)
+        // A Mac from before concurrent rooms says nothing of who is thinking.
+        assertNull(room.thinkingBotIds)
+    }
+
+    @Test fun thinkingBotsAreEveryMemberThinkingNow() {
+        val room = BotRoom.from(
+            json(
+                """
+                {
+                  "threadId": "th_room_7",
+                  "title": "All",
+                  "members": [
+                    {"botId": "alma", "slug": "alma", "name": "Alma"},
+                    {"botId": "bot_dev", "slug": "dev", "name": "Dev"},
+                    {"botId": "bot_pm", "slug": "pm", "name": "PM"}
+                  ],
+                  "runtime": {"thinkingBotIds": ["bot_dev", "alma", "bot_gone"]}
+                }
+                """.trimIndent(),
+            ),
+        )!!
+        // Read from the room; a bot that left is not named.
+        assertEquals(listOf("bot_dev", "alma"), room.thinkingBotIds?.take(2))
+        val model = BotsModel(CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        model.devSeed(listOf(room))
+        assertEquals(listOf("Dev", "Alma"), model.thinkingBots("th_room_7").map { it.name })
+
+        // The newest room_state_changed says who, before any refetch.
+        model.handleRoomChanged(json("""{"threadId":"th_room_7","thinkingBotIds":["bot_pm","bot_dev","alma"]}"""))
+        assertEquals(listOf("PM", "Dev", "Alma"), model.thinkingBots("th_room_7").map { it.name })
+        // An event without the list (an older Mac) leaves it as it was.
+        model.handleRoomChanged(json("""{"threadId":"th_room_7"}"""))
+        assertEquals(3, model.thinkingBots("th_room_7").size)
+
+        // The room stops generating: no one is thinking.
+        model.handleThreadGenerating("th_room_7", false, json("""{"id":"th_room_7","isGenerating":false,"reason":"reset"}"""))
+        assertEquals(emptyList<String>(), model.thinkingBots("th_room_7").map { it.name })
     }
 
     @Test fun tracksAndClearsSpeakingBotFromThreadGeneratingEvents() {

@@ -243,29 +243,38 @@ final class BotIMStreamTests: XCTestCase {
         XCTAssertEqual(continued, BotIMLayout.Corners())
     }
 
-    /// The capsule's queue: members behind the speaker, in order, never the
-    /// speaker itself and never someone twice.
-    func testQueuedSpeakersComeFromTheRoomMembers() {
+    /// A room's members think at once: the capsule and the chips name every
+    /// one thinking, members only and each once, from the newest event over
+    /// the room as last read, and nobody once the room stops generating.
+    func testThinkingBotsAreEveryMemberThinkingNow() {
         let room = BotRoom(json(#"""
         {
           "threadId": "th_room_42",
           "members": [
-            {"botId": "alma", "slug": "alma", "name": "Alma", "color": "#6366f1", "role": "lead"},
-            {"botId": "bot_dev", "slug": "dev", "name": "Dev", "avatar": "🛠️", "color": "#10b981", "role": "member"}
+            {"botId": "alma", "slug": "alma", "name": "Alma", "color": "#6366f1", "role": "member"},
+            {"botId": "bot_dev", "slug": "dev", "name": "Dev", "avatar": "🛠️", "color": "#10b981", "role": "member"},
+            {"botId": "bot_pm", "slug": "pm", "name": "PM", "role": "member"}
           ],
-          "runtime": {"speakingBotId": "bot_dev", "queuedBotIds": ["alma", "bot_dev", "alma", "ghost"]}
+          "runtime": {"thinkingBotIds": ["bot_dev"]}
         }
         """#))!
-        XCTAssertEqual(room.queuedBotIds, ["alma", "bot_dev", "alma", "ghost"])
+        XCTAssertEqual(room.thinkingBotIds, ["bot_dev"])
+        XCTAssertNil(BotRoom(json(#"{"threadId": "th_old", "members": []}"#))!.thinkingBotIds)
 
         let model = BotsModel()
-        let speaking = BotAuthorMeta(botId: "bot_dev", slug: "dev", name: "Dev", avatar: "🛠️", color: "#10b981")
-        let queued = model.queuedSpeakers(room: room, behind: speaking)
-        // The speaker is never in its own queue, "alma" appears once, and a
-        // bot that is no longer a member is dropped.
-        XCTAssertEqual(queued.map(\.botId), ["alma"])
-        XCTAssertEqual(queued.first?.name, "Alma")
-        XCTAssertTrue(model.queuedSpeakers(room: nil, behind: speaking).isEmpty)
+        model.devSeed([], rooms: [room])
+        // The room as read.
+        XCTAssertEqual(model.thinkingBots(in: "th_room_42").map(\.botId), ["bot_dev"])
+        // The newest event wins, a bot no longer a member is dropped, and
+        // nobody is named twice.
+        model.handleRoomChanged(json(#"{"threadId": "th_room_42", "thinkingBotIds": ["bot_pm", "ghost", "alma", "bot_pm"]}"#))
+        XCTAssertEqual(model.thinkingBots(in: "th_room_42").map(\.botId), ["bot_pm", "alma"])
+        XCTAssertEqual(model.thinkingBots(in: "th_room_42").last?.name, "Alma")
+        // The room stops generating: nobody thinks.
+        model.handleThreadGenerating(threadId: "th_room_42", isGenerating: false, data: json(#"{"id": "th_room_42", "isGenerating": false}"#))
+        XCTAssertTrue(model.thinkingBots(in: "th_room_42").isEmpty)
+        // Not a room: no one.
+        XCTAssertTrue(model.thinkingBots(in: "th_dm").isEmpty)
     }
 
     /// Only a room and a bot's own chat draw as a messenger: not Alma's

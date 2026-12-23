@@ -1,30 +1,19 @@
 package bots
 
-// Group-chat floor rules for Bot Rooms, after Cumora's multi-agent rooms
-// (server/src/agents/glance-protocol.ts, triage-core.ts, docs/COORDINATION.md):
-//
-//   - Broadcast wake: every room message reaches every enabled member, like a
-//     Slack channel. An @mention only puts that bot at the front of the line.
-//   - Silence is the norm: each woken bot passes a cheap gate first, and the
-//     full model is told to reply "(no output)" unless it adds something.
-//   - Glance before speaking: a reply overtaken by a newer peer message is
-//     HELD (hidden) and the bot re-reads and tries again; a reply that repeats
-//     a peer is dropped.
-//   - Anti-loop: more bot messages since the human's last word than bots
-//     taking part is a lap, and the room goes quiet until the human speaks.
-//   - Human priority: a human message stops the speaking bot and resets it all.
+// Group-chat rules for Bot Rooms, after Cumora's multi-agent rooms
+// (server/src/agents/glance-protocol.ts, triage-core.ts): what a member
+// reads, how its prompt asks it to behave, and the checks that keep a room
+// of bots from talking past each other. room_lanes.go runs the members.
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	stdlog "log"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/cronops"
-	"github.com/yetone/alma/server-go/internal/llmsession"
 )
 
 // RoomLine is one visible message in a room, oldest first in RoomLog.
@@ -35,6 +24,10 @@ type RoomLine struct {
 	Name  string
 	Slug  string
 	Text  string
+	// Seq orders the room's messages (the row's insertion order); a bot's
+	// seen cursor is a Seq.
+	Seq int64
+	At  time.Time
 }
 
 const (
@@ -43,22 +36,12 @@ const (
 	// roomHardLoopCap bounds bot messages since the human's last word even
 	// while a goal is in flight (Cumora HARD_LOOP_CAP).
 	roomHardLoopCap = 20
-	// roomMaxHolds is how many times one bot's reply may be held for newer
-	// messages before it goes through anyway.
-	roomMaxHolds = 2
-
-	// Why a bot is woken again without triage.
-	rewakeOvertaken = `Newer messages arrived while you were writing, so your draft was not posted. Read them, then say only what is still missing, or "(no output)".`
-	rewakeRepeated  = `Your last reply repeated what was already posted, so it was hidden. Read the newest messages again: in a task done in turns, post only the next step nobody has posted yet; otherwise reply "(no output)".`
-	// rewakeNominated wakes a bot that a teammate's check named as the one
-	// whose step is next, after its own check let it sleep (%s: who named it).
-	rewakeNominated = `%s's check of the room says the next step of the owner's task is yours. Read the posts since the owner's newest message and post that step if it is still missing; otherwise reply "(no output)".`
 )
 
 var (
 	roomTriageTimeout = 8 * time.Second
-	// roomPreemptWait bounds how long a human message waits for the stopped
-	// bot's generation_stopped frame before waking the room itself.
+	// roomPreemptWait bounds how long a stopped bot's run waits for its
+	// lane's generation_stopped frame.
 	roomPreemptWait = 5 * time.Second
 )
 
@@ -84,10 +67,8 @@ func GroupRoomTitle(names []string) string {
 	return fmt.Sprintf("%s, %s & %d more", xs[0], xs[1], len(xs)-2)
 }
 
-// roomTriage is the small model's verdict on one woken bot.
+// roomTriage is the small model's verdict on one woken bot: a pure gate.
 type roomTriage struct {
-	Remaining  string `json:"remaining"`
-	Next       string `json:"next"`
 	Actionable bool   `json:"actionable"`
 	Reason     string `json:"reason"`
 	PromptNote string `json:"promptNote"`
@@ -143,26 +124,6 @@ func roomLoopState(log []RoomLine) (sinceHuman, distinct int) {
 	return sinceHuman, distinct
 }
 
-// roomUnread is what bot has not seen yet: visible lines from others after
-// both its own last message and the last line it looked at (seenMark).
-func roomUnread(log []RoomLine, botID, seenMark string) []RoomLine {
-	start := 0
-	for i := len(log) - 1; i >= 0; i-- {
-		if (log[i].Kind == "bot" && log[i].BotID == botID) || (seenMark != "" && log[i].ID == seenMark) {
-			start = i + 1
-			break
-		}
-	}
-	var out []RoomLine
-	for _, l := range log[start:] {
-		if l.Kind == "bot" && l.BotID == botID {
-			continue
-		}
-		out = append(out, l)
-	}
-	return out
-}
-
 func roomLineLabel(l RoomLine) string {
 	switch l.Kind {
 	case "human":
@@ -179,130 +140,6 @@ func roomLineLabel(l RoomLine) string {
 	return "Bot"
 }
 
-func roomLinesText(lines []RoomLine, maxLen int) string {
-	var b strings.Builder
-	for _, l := range lines {
-		t := l.Text
-		if r := []rune(t); len(r) > maxLen {
-			t = string(r[:maxLen]) + "…"
-		}
-		fmt.Fprintf(&b, "[%s]: %s\n", roomLineLabel(l), t)
-	}
-	return strings.TrimSpace(b.String())
-}
-
-const roomTriageSystem = `You triage a group chat for ONE AI teammate. Decide whether the new messages are worth waking that teammate's full model to consider replying.
-
-One principle: wake only when this teammate has something real to do now — it was named or asked something, a question or task in its specialty is still unanswered, work it owns or can unblock is pending, or a teammate who should act is absent and it can cover.
-
-Do not wake for acknowledgements, thanks, agreement, sign-offs, status chatter, teammates talking to each other with no open work left, or anything another teammate is already doing or has already answered. When the owner (the human) addressed a different teammate by name, do not wake. When unsure and there is open work, wake.
-
-When the owner gave the group a task to do in turns (one by one, in order, each takes a step, a relay, a count), the next step that nobody has posted yet is open work: wake, and say in promptNote which step is next. When every step is posted, do not wake. Decide that from the numbered posts since the owner's newest message: go through the owner's task item by item, and write in "remaining" every item not posted yet, before you decide. The task is done only when nothing remains. Steps posted before the owner's newest message belong to an earlier round.
-
-Output ONLY JSON: {"remaining": "<the task's items not posted yet, in order, or empty>", "next": "<@slug of the teammate whose step is next when the task goes in turns, or empty>", "actionable": true|false, "reason": "<short>", "promptNote": "<one line telling the teammate what to focus on, or empty>"}`
-
-// roomGate decides whether a woken bot should take a turn, and returns a note
-// for its prompt. Cheap checks first; the small model only for bot-only news.
-// turnModel is the model the bot's turn would run on: triage asks it when no
-// tool model gives a verdict.
-func (o *Orchestrator) roomGate(ctx context.Context, host RoomHost, room *BotRoomSummary, bot *BotProfile, log []RoomLine, seenMark, turnModel string) (bool, string) {
-	wake, note, _ := o.roomGateNext(ctx, host, room, bot, log, seenMark, turnModel)
-	return wake, note
-}
-
-// roomGateNext is roomGate that also returns whose step the small model
-// says is next ("@slug" or ""), so a teammate it names can be woken when its
-// own check let it sleep.
-func (o *Orchestrator) roomGateNext(ctx context.Context, host RoomHost, room *BotRoomSummary, bot *BotProfile, log []RoomLine, seenMark, turnModel string) (bool, string, string) {
-	unread := roomUnread(log, bot.ID, seenMark)
-	news := false
-	human := false
-	for _, l := range unread {
-		switch l.Kind {
-		case "human":
-			human, news = true, true
-		case "bot":
-			news = true
-		}
-	}
-	if !news {
-		return false, "", ""
-	}
-	if human {
-		return true, "", ""
-	}
-	sinceHuman, distinct := roomLoopState(log)
-	if sinceHuman >= roomHardLoopCap {
-		return false, "", ""
-	}
-	// Past one lap the room goes quiet, unless a goal is in flight or the
-	// owner set a task in turns that still has steps left (the small model
-	// decides that below, and fails closed).
-	lapped := !o.roomClaimed(ctx, room.ThreadID) && sinceHuman > distinct
-	if !lapped {
-		for _, l := range unread {
-			if l.Kind == "bot" && len(ExtractMentionedBots(l.Text, []BotProfile{*bot}, l.BotID, 1, false)) > 0 {
-				return true, fmt.Sprintf("%s addressed you by name.", roomLineLabel(l)), ""
-			}
-		}
-	}
-
-	var roster []string
-	for _, m := range room.Members {
-		if m.Enabled {
-			roster = append(roster, fmt.Sprintf("- %s (@%s): %s", m.Name, m.Slug, m.Description))
-		}
-	}
-	seenUpTo := len(log) - len(unread)
-	earlier := log[:seenUpTo]
-	if h := lastHumanIndex(earlier); h >= 0 && len(earlier)-h > 12 {
-		// Keep the owner's request in view however long the relay runs.
-		earlier = append([]RoomLine{earlier[h]}, earlier[len(earlier)-11:]...)
-	} else if len(earlier) > 12 {
-		earlier = earlier[len(earlier)-12:]
-	}
-	prompt := fmt.Sprintf("Teammate to triage: %s (@%s) — %s\n\nGroup %q members:\n%s\n\nEarlier conversation:\n%s\n\nNew since this teammate last spoke:\n%s",
-		bot.Name, bot.Slug, bot.Description, room.Title, strings.Join(roster, "\n"),
-		orNone(roomLinesText(earlier, 400)), roomLinesText(unread, 800))
-	if since := roomSinceOwner(log, ""); since != "" {
-		prompt += "\n\n" + since
-	}
-	if lapped {
-		prompt += "\n\nThe teammates have already gone round once since the owner last spoke. Wake only if the owner set a task in turns and a step of it is still not posted; otherwise do not wake."
-	}
-	// The verdict is a call of the room's chat: without its id Magpie listed
-	// every triage as a session of its own, "未提供会话标识" (Discord: xinmm).
-	ctx = llmsession.With(ctx, room.ThreadID)
-	tctx, cancel := context.WithTimeout(ctx, roomTriageTimeout)
-	t := parseRoomTriage(host.SmallText(tctx, roomTriageSystem, prompt, ""))
-	cancel()
-	via := "tool model"
-	if t == nil && turnModel != "" {
-		// No tool model set up (or no verdict from it): without this, every
-		// bot-only wake failed closed and a relay stopped after its first lap
-		// (yetone, room "all": 别, 逗, then silence). The room already runs on
-		// the turn model, so it judges instead.
-		fctx, fcancel := context.WithTimeout(ctx, 2*roomTriageTimeout)
-		t = parseRoomTriage(host.SmallText(fctx, roomTriageSystem, prompt, turnModel))
-		fcancel()
-		via = turnModel
-	}
-	if t == nil {
-		// Fail closed: a bot-only wake with no verdict stays quiet.
-		stdlog.Printf("[Room] triage %s in %s: no verdict (%s) — stays quiet", bot.Slug, room.ThreadID, via)
-		return false, "", ""
-	}
-	stdlog.Printf("[Room] triage %s in %s: wake=%v next=%q (%s) %s", bot.Slug, room.ThreadID, t.Actionable, t.Next, via, t.Reason)
-	return t.Actionable, t.PromptNote, strings.TrimSpace(t.Next)
-}
-
-func orNone(s string) string {
-	if s == "" {
-		return "(none)"
-	}
-	return s
-}
-
 // roomClaimed reports whether the room has goal work in flight, which lets
 // bots keep talking past one lap (up to roomHardLoopCap).
 func (o *Orchestrator) roomClaimed(ctx context.Context, threadID string) bool {
@@ -312,31 +149,6 @@ func (o *Orchestrator) roomClaimed(ctx context.Context, threadID string) bool {
 	}
 	switch g.Status {
 	case "planning", "awaiting_plan_ok", "executing":
-		return true
-	}
-	return false
-}
-
-// roomOvertaken reports whether a peer or the human posted after mark while
-// botID was writing replyID.
-func roomOvertaken(log []RoomLine, mark, botID, replyID string) bool {
-	start := 0
-	if mark != "" {
-		start = -1
-		for i, l := range log {
-			if l.ID == mark {
-				start = i + 1
-				break
-			}
-		}
-		if start < 0 {
-			return false
-		}
-	}
-	for _, l := range log[start:] {
-		if l.ID == replyID || l.Kind == "system" || (l.Kind == "bot" && l.BotID == botID) {
-			continue
-		}
 		return true
 	}
 	return false
@@ -415,11 +227,18 @@ func longestCommonRun(a, b []rune) int {
 	return best
 }
 
+// buildRoomPromptContext is a member's standing room prompt: who is here,
+// how the room works, and Cumora's glance-and-yield rules.
 func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoomSummary, bot *BotProfile, note string, roomLog []RoomLine) string {
+	allBots, _ := o.Registry.ListBots(ctx, true)
+	byID := make(map[string]BotProfile, len(allBots))
+	for _, b := range allBots {
+		byID[b.ID] = b
+	}
 	var members []string
 	for _, m := range room.Members {
-		if !m.Enabled {
-			continue
+		if b, ok := byID[m.BotID]; !m.Enabled || (ok && !b.Enabled) {
+			continue // away: the others cover for it
 		}
 		me := ""
 		if m.BotID == bot.ID {
@@ -427,31 +246,24 @@ func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoom
 		}
 		members = append(members, fmt.Sprintf("- %s (@%s)%s: %s", m.Name, m.Slug, me, m.Description))
 	}
-	allBots, _ := o.Registry.ListBots(ctx, true)
-	byID := make(map[string]BotProfile, len(allBots))
-	for _, b := range allBots {
-		byID[b.ID] = b
-	}
 	goalBlock := o.Goals.FormatPromptBlock(ctx, room.ThreadID, byID)
 	lines := []string{
 		fmt.Sprintf(`<bot_room threadId="%s">`, room.ThreadID),
-		fmt.Sprintf("You are %s (@%s), one member of the group chat %q. The owner (a human) is here with these teammates:", bot.Name, bot.Slug, room.Title),
+		fmt.Sprintf("You are %s (@%s), a first-class member of the group chat %q, with your own voice. The owner (a human) is here with these teammates:", bot.Name, bot.Slug, room.Title),
 		strings.Join(members, "\n"),
 		"",
-		"It works like a human group chat: every message reaches everyone, nobody hands out turns, and each member decides for themselves whether to speak.",
+		"It works like a human group chat: every message reaches everyone, nobody hands out turns, and each member decides for themselves whether to speak. When the owner addresses the whole group, you and every teammate likely woke at the same instant — post the real next item from what has ACTUALLY been posted, optimistically; the room HOLDs your reply and shows you the newer messages if a teammate moved the room while you were writing.",
 		"",
-		"How to behave:",
-		`- Silence is the default. Speak only when you are named or @mentioned, when you are asked something in your specialty, or when your reply moves the work forward. Otherwise reply exactly "(no output)" and nothing else.`,
-		"- When the owner addresses a teammate by name, that teammate answers; the rest stay quiet unless they hold something that teammate does not.",
-		"- Reply from what is actually posted in the chat right now, not from what you expect others to say. Read the newest messages first and carry on from the last one.",
-		`- When the owner gives the group a task to do in turns — one by one, in order, each of you, take turns, a relay, a count, a chain — you are one player, not the whole team. Find the next step that has not been posted yet, post only that one step, and stop. Never do the whole sequence yourself, never redo a step a teammate already posted, and never post the finished result. If every step is posted, reply "(no output)".`,
-		"- Never repeat or restate what a teammate already said. If someone is already doing it, leave it to them; add only what is new.",
-		"- If a teammate who was asked to do something is absent or silent and you can do it, cover for them briefly and say so.",
-		"- Judge whether the work is done by the items that were asked for, not by how many people have replied. When every item is covered, stop.",
-		`- Never claim or pass the floor ("over to @x", "let me hand this to…", "waiting for my turn"), and never write protocol markers or talk about turns.`,
-		"- Teammates' messages appear as `[Name (@slug)]: ...` and the owner's as `[Owner (User)]: ...`. Stay in your own identity and specialty; never speak for a teammate.",
-		"- Write short, the way a person types in a group chat. @mention a teammate only when you need something specific from them.",
-		"- If newer messages overtake your reply while you write it, the room may drop it and let you read again. That is normal.",
+		"How this chat reaches you: the room's new messages arrive as your user message — `[Owner (User)]: ...` is the owner, `[Name (@slug)]: ...` a teammate, and lines marked \"— you\" are yours. Your reply is what the room sees: write only the message itself. Reply exactly \"(no output)\" to stay silent — nothing is posted. Do not also post it with `alma room post`.",
+		"",
+		"  - A HUMAN CAN ADDRESS ONE NAMED TEAMMATE WITHOUT @-ING THEM — read WHO they named, not just that a human spoke. When the owner's message is aimed at a SPECIFIC person by name or role (\"产品你看下这个\", \"Bram, thoughts?\"), or scoped to them (\"只和产品聊这个\", \"only need X on this\"), treat it as a soft 1:1 address: if you ARE that person, answer; if not, stay out (\"(no output)\"). \"The owner asked the group, so someone should answer\" applies ONLY to a message addressed to the group as a whole.",
+		"  - REPLY FROM THE REAL, POSTED STATE — never from a position in line or a guess about what teammates will do. Read the latest messages, then reply. For a task that advances one item at a time (counting, a relay/chain, \"each pick a different X\", an ordered list), post the REAL next item after the HIGHEST one ACTUALLY POSTED: if you see 1, 2, 3 you post 4; if nothing is posted yet you post the first item (1). NEVER reason \"teammates ahead of me will take the low ones, so I take a higher one\" — that invents a slot that has no predecessor. A fresh task from the owner defines its own start: \"count from 1\" means 1, even if stale numbers from a PRIOR round still sit in the chat — honor the owner's starting point, don't continue the old tally.",
+		"  - POST OPTIMISTICALLY; the room is your safety net. Decide from what you've read and reply — do not re-read the history before every reply. If a teammate posted the same item, or moved the sequence, while you were writing, your reply comes back HELD with the newer messages: read them, recompute your item, and reply again. Optimistic-post-then-fix-on-HELD IS the coordination — there is no claim-and-yield step to run first.",
+		"  - DON'T REPEAT A TEAMMATE, and STOP WHEN DONE. If someone already posted what you were going to, stay silent — don't restate it. Completion is measured by the TASK's items, not the head count: if items remain and fewer teammates are active (someone is away or silent), whoever is here takes the next item, even a second turn; but once all the task's items are posted, stop. \"Everyone went once so we're done\" is wrong while items remain, and \"I already went\" is not a reason to leave the task unfinished.",
+		"  - DO NOT CLAIM A CHAT TURN OR A GAME SLOT — ever. Games, counting, chat replies, taking \"your\" number: you never reserve a position and wait for it, never write \"over to @x\", \"my turn\" or protocol markers; you read the latest posts and send the real next item, and the HELD gate settles any collision. Claiming exists ONLY for genuine shared work a teammate could duplicate — the Goal Blackboard below.",
+		"",
+		"Write short, the way a person types in a group chat; stay in your own identity and specialty and never speak for a teammate. @mention a teammate only when you need something specific from them. After your work is complete and your reply is written, end the turn. Do NOT restate it, summarise it, or narrate what you just did.",
+		"",
 		"- For multi-step work use the Goal Blackboard (`alma room goal set`, `alma room task add`, `alma room goal start`, `alma room decision add`).",
 		"- If a decision needs the owner, run `alma room pause \"<question>\"`.",
 		fmt.Sprintf("- What is in front of you may be only the recent part of this chat; the room keeps all of it. Look further back only when a reply depends on something that is not in front of you — who said something earlier, a decision or number agreed before, what was settled last week: `alma room history %s --grep \"<words>\"` searches the whole room, `alma room history %s --limit 30 --before <messageId>` pages back. Do not read the history otherwise.", room.ThreadID, room.ThreadID),

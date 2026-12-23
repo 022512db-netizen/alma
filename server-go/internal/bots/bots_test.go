@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -313,14 +314,58 @@ type fakeHost struct {
 	stops        int
 	hidden       map[string]string
 	log          []RoomLine
+	seq          int64
+
+	// Room lanes: each member's hidden thread. A turn started in one runs
+	// turnFn on its own goroutine and ends with the frame the thread
+	// pipeline would broadcast; with no turnFn it waits for finishLane.
+	orch      *Orchestrator
+	lanes     map[string][2]string // lane → {room, bot}
+	laneStops map[string]chan struct{}
+	laneTexts map[string][]string // every user message a lane was given
+	turnFn    func(opts StartBotTurnOpts, stop <-chan struct{}) (text, errText string)
+	laneStopN int
+	notified  []string
+
+	// Every broadcast, under its own lock: the orchestrator may broadcast
+	// while a test holds mu.
+	evMu   sync.Mutex
+	events []fakeEvent
+}
+
+type fakeEvent struct {
+	typ  string
+	data any
+}
+
+// roomGenerating is every thread_generating sent for threadID.
+func (f *fakeHost) roomGenerating(threadID string) []map[string]any {
+	f.evMu.Lock()
+	defer f.evMu.Unlock()
+	var out []map[string]any
+	for _, e := range f.events {
+		if m, ok := e.data.(map[string]any); ok && e.typ == "thread_generating" && m["id"] == threadID {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func (f *fakeHost) clearEvents() {
+	f.evMu.Lock()
+	f.events = nil
+	f.evMu.Unlock()
 }
 
 // human appends a human message to the fake room log.
-func (f *fakeHost) human(text string) {
+func (f *fakeHost) human(text string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.msgSeq++
-	f.log = append(f.log, RoomLine{ID: "h_" + strconv.Itoa(f.msgSeq), Kind: "human", Text: text})
+	f.seq++
+	id := "h_" + strconv.Itoa(f.msgSeq)
+	f.log = append(f.log, RoomLine{ID: id, Kind: "human", Text: text, Seq: f.seq, At: time.Now()})
+	return id
 }
 
 // say records a finished bot turn's reply under id, as the thread would.
@@ -331,7 +376,8 @@ func (f *fakeHost) say(id, botID, slug, text string) {
 		f.msgTexts = map[string]string{}
 	}
 	f.msgTexts[id] = text
-	f.log = append(f.log, RoomLine{ID: id, Kind: "bot", BotID: botID, Name: slug, Slug: slug, Text: text})
+	f.seq++
+	f.log = append(f.log, RoomLine{ID: id, Kind: "bot", BotID: botID, Name: slug, Slug: slug, Text: text, Seq: f.seq, At: time.Now()})
 }
 
 type postedMsg struct {
@@ -350,8 +396,12 @@ func (f *fakeHost) CreateRoomThread(ctx context.Context, title, _, _ string) (st
 	return id, err
 }
 
-func (f *fakeHost) RenameThread(_ context.Context, _, _ string)    {}
-func (f *fakeHost) DeleteThread(_ context.Context, _ string)       {}
+func (f *fakeHost) RenameThread(_ context.Context, _, _ string) {}
+func (f *fakeHost) DeleteThread(_ context.Context, id string) {
+	f.mu.Lock()
+	delete(f.lanes, id)
+	f.mu.Unlock()
+}
 func (f *fakeHost) ThreadModel(_ context.Context, _ string) string { return "p:m" }
 func (f *fakeHost) DefaultModel(_ context.Context) string          { return "p:m" }
 func (f *fakeHost) IsGenerating(_ string) bool {
@@ -359,17 +409,141 @@ func (f *fakeHost) IsGenerating(_ string) bool {
 	defer f.mu.Unlock()
 	return f.generating
 }
-func (f *fakeHost) StopGeneration(_ string) {
+func (f *fakeHost) StopGeneration(threadID string) {
 	f.mu.Lock()
-	f.stops++
-	f.generating = false
+	stop, lane := f.laneStops[threadID]
+	if lane {
+		delete(f.laneStops, threadID)
+		close(stop)
+		f.laneStopN++
+	} else {
+		f.stops++
+		f.generating = false
+	}
+	orch := f.orch
 	f.mu.Unlock()
+	if lane && orch != nil {
+		frame, _ := json.Marshal(map[string]any{"type": "generation_stopped", "data": map[string]any{"threadId": threadID}})
+		orch.ObserveThreadEvent(frame)
+	}
 }
 func (f *fakeHost) StartBotTurn(_ context.Context, opts StartBotTurnOpts) error {
 	f.mu.Lock()
+	_, lane := f.lanes[opts.ThreadID]
+	if lane {
+		if _, busy := f.laneStops[opts.ThreadID]; busy {
+			f.mu.Unlock()
+			return fmt.Errorf("thread %s is busy", opts.ThreadID)
+		}
+		if f.laneStops == nil {
+			f.laneStops = map[string]chan struct{}{}
+		}
+		if f.laneTexts == nil {
+			f.laneTexts = map[string][]string{}
+		}
+		f.laneStops[opts.ThreadID] = make(chan struct{})
+		f.laneTexts[opts.ThreadID] = append(f.laneTexts[opts.ThreadID], opts.UserText)
+	}
 	f.startedTurns = append(f.startedTurns, opts)
+	fn := f.turnFn
+	stop := f.laneStops[opts.ThreadID]
 	f.mu.Unlock()
+	if lane && fn != nil {
+		go func() {
+			text, errText := fn(opts, stop)
+			f.endLane(opts.ThreadID, stop, text, errText)
+		}()
+	}
 	return nil
+}
+
+// finishLane ends the turn running in botID's lane in room with text.
+func (f *fakeHost) finishLane(room, botID, text string) bool {
+	f.mu.Lock()
+	lane := ""
+	for id, rb := range f.lanes {
+		if rb[0] == room && rb[1] == botID {
+			lane = id
+		}
+	}
+	stop := f.laneStops[lane]
+	f.mu.Unlock()
+	if stop == nil {
+		return false
+	}
+	f.endLane(lane, stop, text, "")
+	return true
+}
+
+// endLane is the lane thread's end of turn, unless it was stopped.
+func (f *fakeHost) endLane(lane string, stop chan struct{}, text, errText string) {
+	f.mu.Lock()
+	if f.laneStops[lane] != stop {
+		f.mu.Unlock()
+		return // stopped: generation_stopped went out instead
+	}
+	delete(f.laneStops, lane)
+	f.msgSeq++
+	id := "lane_msg_" + strconv.Itoa(f.msgSeq)
+	if f.msgTexts == nil {
+		f.msgTexts = map[string]string{}
+	}
+	f.msgTexts[id] = text
+	orch := f.orch
+	f.mu.Unlock()
+	typ := "generation_completed"
+	data := map[string]any{"threadId": lane, "assistantMessageId": id, "model": "p:m", "usage": map[string]any{"inputTokens": 100, "outputTokens": 50}}
+	if errText != "" {
+		typ, data = "generation_error", map[string]any{"threadId": lane, "error": errText}
+	}
+	frame, _ := json.Marshal(map[string]any{"type": typ, "data": data})
+	if orch != nil {
+		orch.ObserveThreadEvent(frame)
+	}
+}
+
+// laneOf is botID's lane thread in room ("" before its first turn).
+func (f *fakeHost) laneOf(room, botID string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, rb := range f.lanes {
+		if rb[0] == room && rb[1] == botID {
+			return id
+		}
+	}
+	return ""
+}
+
+func (f *fakeHost) RoomLanes(_ context.Context, room string) map[string]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]string{}
+	for id, rb := range f.lanes {
+		if rb[0] == room {
+			out[rb[1]] = id
+		}
+	}
+	return out
+}
+
+func (f *fakeHost) CreateRoomLane(_ context.Context, room, botID, _, _ string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.lanes == nil {
+		f.lanes = map[string][2]string{}
+	}
+	f.msgSeq++
+	id := "lane_" + strconv.Itoa(f.msgSeq)
+	f.lanes[id] = [2]string{room, botID}
+	return id, nil
+}
+
+func (f *fakeHost) ThreadMessageCount(_ context.Context, _ string) int { return 0 }
+
+func (f *fakeHost) NotifyRoomReply(_ context.Context, _, messageID string) {
+	f.mu.Lock()
+	f.notified = append(f.notified, messageID)
+	f.mu.Unlock()
 }
 
 func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, author *BotAuthorMeta, _ map[string]any, source string) string {
@@ -394,7 +568,8 @@ func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, aut
 	if author != nil {
 		slug = author.Slug
 	}
-	f.log = append(f.log, RoomLine{ID: id, Kind: kind, BotID: bid, Name: slug, Slug: slug, Text: text})
+	f.seq++
+	f.log = append(f.log, RoomLine{ID: id, Kind: kind, BotID: bid, Name: slug, Slug: slug, Text: text, Seq: f.seq, At: time.Now()})
 	return id
 }
 
@@ -446,7 +621,11 @@ func (f *fakeHost) SmallText(ctx context.Context, _, prompt, model string) strin
 func (f *fakeHost) CostOf(_ context.Context, _ string, _ map[string]any) float64 {
 	return f.nextCost
 }
-func (f *fakeHost) Broadcast(_ context.Context, _ string, _ any) {}
+func (f *fakeHost) Broadcast(_ context.Context, typ string, data any) {
+	f.evMu.Lock()
+	f.events = append(f.events, fakeEvent{typ, data})
+	f.evMu.Unlock()
+}
 func (f *fakeHost) DispatchTask(_ context.Context, in DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
 	f.mu.Lock()
 	f.dispatched = append(f.dispatched, in)
@@ -504,61 +683,56 @@ func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing
 		t.Fatalf("new room mode = %q, want group", room.Mode)
 	}
 
-	// 1. User message without @mention -> every member is woken; the first
-	// in the roster (Alma) looks first.
+	// 1. A human message wakes every member at once: each thinks in a lane
+	// of its own, so all three turns are running before any of them ends.
+	fastRoomTiming(t, orch)
+	host.mu.Lock()
+	host.orch = orch
+	release := make(chan struct{})
+	host.turnFn = func(opts StartBotTurnOpts, stop <-chan struct{}) (string, string) {
+		select {
+		case <-release:
+		case <-stop:
+			return "", ""
+		}
+		return "Plan from " + opts.BotID, ""
+	}
+	host.mu.Unlock()
 	host.human("Let's plan the launch.")
 	if err := orch.OnUserMessage(ctx, room.ThreadID, "Let's plan the launch."); err != nil {
 		t.Fatal(err)
 	}
-	waitForCondition(t, time.Second, func() bool {
+	waitForCondition(t, 2*time.Second, func() bool {
 		host.mu.Lock()
 		defer host.mu.Unlock()
-		return len(host.startedTurns) == 1
+		return len(host.startedTurns) == 3
 	})
 	host.mu.Lock()
-	if host.startedTurns[0].BotID != DefaultBotID {
-		t.Fatalf("expected lead Alma turn, got %+v", host.startedTurns)
+	lanes := map[string]bool{}
+	for _, st := range host.startedTurns {
+		if st.ThreadID == room.ThreadID || st.RoomThreadID != room.ThreadID {
+			t.Fatalf("turn ran on %s for room %s, want a lane of the room", st.ThreadID, st.RoomThreadID)
+		}
+		lanes[st.ThreadID] = true
 	}
 	host.mu.Unlock()
-
-	// 2. Alma finishes turn mentioning @designer -> designer looks next.
-	host.say("m1", DefaultBotID, "alma", "@designer please sketch the hero section.")
-	frame1, _ := json.Marshal(map[string]any{
-		"type": "generation_completed",
-		"data": map[string]any{
-			"threadId":           room.ThreadID,
-			"assistantMessageId": "m1",
-			"model":              "p:m",
-			"usage":              map[string]any{"inputTokens": 100, "outputTokens": 50},
-		},
-	})
-	orch.ObserveThreadEvent(frame1)
-	waitForCondition(t, time.Second, func() bool {
-		host.mu.Lock()
-		defer host.mu.Unlock()
-		return len(host.startedTurns) == 2
-	})
-	host.mu.Lock()
-	if host.startedTurns[1].BotID != des.ID {
-		t.Fatalf("expected chained designer turn, got %+v", host.startedTurns)
+	if len(lanes) != 3 {
+		t.Fatalf("turns shared lanes: %v", lanes)
 	}
-	host.mu.Unlock()
+	if rt, _ := orch.GetRoom(ctx, room.ThreadID); rt == nil || len(rt.Runtime.ThinkingBotIDs) != 3 {
+		t.Fatalf("runtime = %+v, want three thinking", rt.Runtime)
+	}
 
-	// 3. Designer finishes -> cost hits 0.50 == budget -> auto-paused!
-	host.say("m2", des.ID, des.Slug, "@developer ready for implementation.")
-	frame2, _ := json.Marshal(map[string]any{
-		"type": "generation_completed",
-		"data": map[string]any{
-			"threadId":           room.ThreadID,
-			"assistantMessageId": "m2",
-			"model":              "p:m",
-			"usage":              map[string]any{"inputTokens": 100, "outputTokens": 50},
-		},
-	})
-	orch.ObserveThreadEvent(frame2)
-	waitForCondition(t, time.Second, func() bool {
+	// 2-3. They finish; each turn costs 0.25 and the 0.50 budget is spent
+	// by the second reply: the room pauses, and the rest is stopped.
+	close(release)
+	waitForCondition(t, 2*time.Second, func() bool {
 		updated, err := orch.GetRoom(ctx, room.ThreadID)
 		return err == nil && updated != nil && updated.Paused
+	})
+	waitForCondition(t, 2*time.Second, func() bool {
+		r, _ := orch.GetRoom(ctx, room.ThreadID)
+		return r != nil && len(r.Runtime.ThinkingBotIDs) == 0
 	})
 
 	// 4. Goal DAG parallel dispatch + completion cascade.

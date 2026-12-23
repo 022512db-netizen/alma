@@ -136,9 +136,8 @@ func botRoomFixture(t *testing.T) (*App, *threadState, string, string) {
 			{BotID: "product-manager", Slug: "product-manager", Name: "Product Manager", Color: "#60a5fa", Role: "member", Enabled: true},
 		},
 	}}
-	speaking := "designer"
-	a.bots.rooms[0].Runtime.SpeakingBotID = &speaking
-	a.bots.rooms[0].Runtime.QueuedBotIDs = []string{"alma", "product-manager"}
+	// The three think at once, Designer the longest.
+	a.bots.rooms[0].Runtime.ThinkingBotIDs = []string{"designer", "alma", "product-manager"}
 	a.generating[thread] = true
 	a.bots.speaking[thread] = &api.BotAuthorMeta{BotID: "designer", Slug: "designer", Name: "Designer", Color: ptr("#c084fc")}
 	ux50Since[thread] = time.Now().Add(-95 * time.Second)
@@ -217,12 +216,13 @@ func TestBotRoomIMStream(t *testing.T) {
 
 		texts := tt.Texts()
 		joined := strings.Join(texts, "\n")
-		// The capsule: "<name> is thinking" and the turn's clock, once.
-		if want := i18n.T("bots.thinking", "", "name", "Designer"); !tt.HasText(want) {
+		// The capsule: everyone thinking, as a group chat says who is
+		// typing, and the turn's clock, once.
+		if want := i18n.T("bots.thinkingMore", "", "a", "Designer", "n", 2); !tt.HasText(want) {
 			t.Errorf("dark=%v: capsule missing %q: %q", dark, want, texts)
 		}
-		if n := tt.FindAll("+2"); len(n) != 1 {
-			t.Errorf("dark=%v: %d +N buttons, want 1: %q", dark, len(n), texts)
+		if n := tt.FindAll("+2"); len(n) != 0 {
+			t.Errorf("dark=%v: a +N queue button is back: %q", dark, texts)
 		}
 		clocks := 0
 		for _, s := range texts {
@@ -350,36 +350,21 @@ func TestBotDMIMStream(t *testing.T) {
 	}
 }
 
-// TestBotCapsuleCyclesQueue: a room with bots waiting behind the speaker puts
-// "+N" on the capsule, and a click walks the capsule through them.
-func TestBotCapsuleCyclesQueue(t *testing.T) {
-	a, ts, _, thread := botRoomFixture(t)
+// TestBotCapsuleNamesEveryThinker: a room whose members think at once names
+// them all in one capsule with one timer, and has no queue to cycle.
+func TestBotCapsuleNamesEveryThinker(t *testing.T) {
+	a, ts, _, _ := botRoomFixture(t)
 	tt := botIMTester(t, a, ts, false, false, 420)
 	botIMPump(tt)
 
-	want := func(name string) string { return i18n.T("bots.thinking", "", "name", name) }
-	if !tt.HasText(want("Designer")) {
-		t.Fatalf("capsule starts on the speaker: %q", tt.Texts())
+	// Three members think at once: the capsule names the longest one and
+	// counts the rest, the way a group chat says who is typing.
+	if want := i18n.T("bots.thinkingMore", "", "a", "Designer", "n", 2); !tt.HasText(want) {
+		t.Fatalf("capsule does not name the thinkers %q: %q", want, tt.Texts())
 	}
-	if !tt.HasText("+2") {
-		t.Fatalf("no +N on the capsule: %q", tt.Texts())
-	}
-	for _, name := range []string{"Alma", "Product Manager"} {
-		if err := tt.Click("+2"); err != nil {
-			t.Fatalf("click +N: %v", err)
-		}
-		botIMPump(tt)
-		if !tt.HasText(want(name)) {
-			t.Fatalf("capsule did not cycle to %s: %q", name, tt.Texts())
-		}
-	}
-	// A full lap comes back to the speaker.
-	if err := tt.Click("+2"); err != nil {
-		t.Fatalf("click +N: %v", err)
-	}
-	botIMPump(tt)
-	if !tt.HasText(want("Designer")) {
-		t.Fatalf("capsule did not come back to the speaker: %q", tt.Texts())
+	// Nobody waits behind anybody, so there is nothing to cycle through.
+	if tt.HasText("+2") {
+		t.Fatalf("capsule still carries a +N: %q", tt.Texts())
 	}
 	// One timer in the capsule, none on the chips (no room banner here).
 	clock := regexp.MustCompile(`^\d+:\d\d$`)
@@ -392,7 +377,6 @@ func TestBotCapsuleCyclesQueue(t *testing.T) {
 	if clocks != 1 {
 		t.Errorf("%d timers on screen, want 1 (%q)", clocks, tt.Texts())
 	}
-	_ = thread
 }
 
 // TestBotIMThreadKind: the IM stream takes bot rooms and bot DMs, and leaves
