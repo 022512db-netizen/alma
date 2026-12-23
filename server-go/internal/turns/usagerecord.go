@@ -18,9 +18,11 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -67,8 +69,7 @@ func orZero(v *float64) float64 {
 func jsISO(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 
 // writeUsageRecord is saveUsageRecord for the turn's assistant row.
-func writeUsageRecord(ctx context.Context, db *sql.DB, threadID, providerID, modelID string, o *nodebridge.TurnOutcome, u *turnUsage, now time.Time) error {
-	msgID := o.MessageStorageID
+func writeUsageRecord(ctx context.Context, db *sql.DB, threadID, providerID, modelID, msgID string, u *turnUsage, cacheWrite *float64, now time.Time) error {
 	// updatedMessage?.timestamp || new Date().toISOString()
 	var ts sql.NullString
 	if err := db.QueryRowContext(ctx, `SELECT timestamp FROM chat_messages WHERE id = ?`, msgID).Scan(&ts); err != nil && err != sql.ErrNoRows {
@@ -103,29 +104,108 @@ func writeUsageRecord(ctx context.Context, db *sql.DB, threadID, providerID, mod
 		cached_input_tokens = excluded.cached_input_tokens, cache_write_input_tokens = excluded.cache_write_input_tokens,
 		reasoning_tokens = excluded.reasoning_tokens, total_tokens = excluded.total_tokens`,
 		"usage_"+msgID, msgID, threadID, model, provider, date,
-		in, out, orZero(u.InputTokenDetails.CacheReadTokens), orZero(o.CacheWriteInputTokens),
+		in, out, orZero(u.InputTokenDetails.CacheReadTokens), orZero(cacheWrite),
 		orZero(u.OutputTokenDetails.ReasoningTokens), total, stamp, jsISO(now))
 	return err
 }
 
-// finishUsageRecord writes the usage row after /turn/finish ran finalize.
-func (t *turn) finishUsageRecord(o *nodebridge.TurnOutcome, resp *nodebridge.TurnFinishResponse, err error) {
-	if o == nil || !o.UsageRecordByGo || err != nil || resp == nil || resp.Aborted {
-		return
+// turnSpend is what a turn's model calls used: every finished step's usage,
+// kept across its continuations (steering, a retry in the stream, a nudge).
+// The outcome's totalUsage is the last step's only, the size of the context
+// the reply ended with; written as the turn's row, a reply that ran forty
+// tools counted one of its forty-one requests, and the Usage page read a
+// tenth of what the gateway had billed (Discord: xiaoyumuxi; postmortem/413).
+type turnSpend struct {
+	steps                                            int
+	in, out, cacheRead, cacheWrite, reasoning, total float64
+}
+
+// addSpend counts a finished step.
+func (t *turn) addSpend(s *ai.StepResult) {
+	n := func(p *int) float64 {
+		if p == nil {
+			return 0
+		}
+		return float64(*p)
 	}
-	u, owed := usageRecordOwed(o)
-	if !owed {
+	u := s.Usage
+	in, out := n(u.InputTokens), n(u.OutputTokens)
+	total := in + out
+	if u.TotalTokens != nil {
+		total = n(u.TotalTokens)
+	}
+	if total <= 0 {
+		return // the provider told nothing
+	}
+	cacheWrite := n(u.InputTokenDetails.CacheWriteTokens)
+	if cacheWrite == 0 {
+		cacheWrite = orZero(cacheWriteTokens(s.ProviderMetadata))
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.spend.steps++
+	t.spend.in += in
+	t.spend.out += out
+	t.spend.cacheRead += n(u.InputTokenDetails.CacheReadTokens)
+	t.spend.cacheWrite += cacheWrite
+	t.spend.reasoning += n(u.OutputTokenDetails.ReasoningTokens)
+	t.spend.total += total
+}
+
+// usage is the spend in the row's fields.
+func (s turnSpend) usage() *turnUsage {
+	u := &turnUsage{InputTokens: &s.in, OutputTokens: &s.out, TotalTokens: &s.total}
+	u.InputTokenDetails.CacheReadTokens = &s.cacheRead
+	u.OutputTokenDetails.ReasoningTokens = &s.reasoning
+	return u
+}
+
+// finishUsageRecord writes what the turn used after /turn/finish ran
+// finalize: on its reply's row, or, for a turn that was stopped, failed or
+// goes on in another attempt, as spend of its own (aux_usage_records).
+func (t *turn) finishUsageRecord(o *nodebridge.TurnOutcome, resp *nodebridge.TurnFinishResponse, err error) {
+	if !usageRecordInGo() || t.r.DB == nil {
 		return
 	}
 	db := t.r.DB()
 	if db == nil {
 		return
 	}
+	t.mu.Lock()
+	spend := t.spend
+	t.spend = turnSpend{}
+	t.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 	defer cancel()
-	if werr := writeUsageRecord(ctx, db, t.p.ThreadID, t.p.ProviderID, t.p.ModelID, o, u, time.Now()); werr != nil {
-		log.Printf("[PostGen] usage record for %s failed: %v", o.MessageStorageID, werr)
+	if o != nil && o.UsageRecordByGo && err == nil && resp != nil && !resp.Aborted {
+		if u, owed := usageRecordOwed(o); owed {
+			cacheWrite := o.CacheWriteInputTokens
+			if spend.steps > 0 {
+				u, cacheWrite = spend.usage(), &spend.cacheWrite
+			}
+			werr := writeUsageRecord(ctx, db, t.p.ThreadID, t.p.ProviderID, t.p.ModelID, o.MessageStorageID, u, cacheWrite, time.Now())
+			if werr == nil {
+				log.Printf("[turn-finish] thread %s: usage record %s written in Go", t.p.ThreadID, o.MessageStorageID)
+				return
+			}
+			log.Printf("[PostGen] usage record for %s failed: %v", o.MessageStorageID, werr)
+		}
+	}
+	if spend.steps == 0 {
 		return
 	}
-	log.Printf("[turn-finish] thread %s: usage record %s written in Go", t.p.ThreadID, o.MessageStorageID)
+	if werr := writeTurnSpend(ctx, db, t.p.ThreadID, t.p.ProviderID, t.p.ModelID, spend, time.Now()); werr != nil {
+		log.Printf("[PostGen] usage of the cut-short turn %s failed: %v", t.p.TurnID, werr)
+	}
+}
+
+// writeTurnSpend keeps the spend of a turn that ended with no reply's row.
+func writeTurnSpend(ctx context.Context, db *sql.DB, threadID, providerID, modelID string, s turnSpend, now time.Time) error {
+	ts := jsISO(now)
+	_, err := db.ExecContext(ctx, `INSERT INTO aux_usage_records (id, purpose, model, provider_id, thread_id, date,
+		input_tokens, output_tokens, cached_input_tokens, cache_write_input_tokens, reasoning_tokens, total_tokens, timestamp, created_at)
+		VALUES (?, 'turn', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"aux_"+strconv.FormatInt(now.UnixMilli(), 36)+"_"+auxRandBase36(8), providerID+":"+modelID, providerID, threadID, ts[:10],
+		s.in, s.out, s.cacheRead, s.cacheWrite, s.reasoning, s.total, ts, ts)
+	return err
 }

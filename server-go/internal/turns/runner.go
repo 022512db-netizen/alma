@@ -1149,6 +1149,8 @@ type turn struct {
 	// localRetry (localretry.go): the retry the finish decided on, run by
 	// continueLocal before the turn leaves the runner.
 	localRetry *localRetryPlan
+	// spend: what the turn's model calls used so far (usagerecord.go; mu).
+	spend turnSpend
 	// retakenBy: the turn that took over the generation as this one's next
 	// attempt (a stop of this turn is that turn's).
 	retakenBy string
@@ -1835,6 +1837,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			OnRetry:        onRetry,
 			OnError:        t.onStreamError,
 			OnStepFinish: func(s *ai.StepResult) {
+				t.addSpend(s)
 				if acpTrace != nil {
 					t.recordACPFinalTraceStep(acpTrace, s)
 				} else {

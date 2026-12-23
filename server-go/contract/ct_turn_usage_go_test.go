@@ -16,8 +16,8 @@ import (
 // go-bridge(turn-finish): a Go turn's usage_records row is Go's own
 // (internal/turns/usagerecord.go). finalizeTurn's deferred saveUsageRecord
 // is skipped for it, and the row must be byte-identical in node, go and
-// go-proxy mode and with ALMA_NODE_USAGE_RECORD=1; a stopped turn writes
-// none. The golden is recorded in node mode. The server log proves Go wrote:
+// go-proxy mode and with ALMA_NODE_USAGE_RECORD=1, but for a turn of several
+// requests, whose counts Go sums; a stopped turn writes none. The golden is recorded in node mode. The server log proves Go wrote:
 // "[turn-finish] thread T: usage record R written in Go".
 
 func turnUsageInGo() bool { return b24Turns() && os.Getenv("ALMA_NODE_USAGE_RECORD") != "1" }
@@ -96,6 +96,16 @@ func TestCtTurnUsageGo(t *testing.T) {
 		r.rowLabel(id)
 		r.line("finished tool turn")
 		record(id)
+		if turnUsageInGo() {
+			// Go counts both requests, 150+200 and 9+11 (postmortem/413);
+			// Node, which recorded the golden, the last one only.
+			i := len(r.lines) - 2
+			want := "  usage in=350 out=20 cached=0 cacheWrite=0 reasoning=0 total=370 "
+			if !strings.HasPrefix(r.lines[i], want) {
+				t.Errorf("tool turn: %s\nwant %s…", r.lines[i], want)
+			}
+			r.lines[i] = strings.NewReplacer("in=350", "in=200", "out=20", "out=11", "total=370", "total=211").Replace(r.lines[i])
+		}
 		done = append(done, tid)
 	}
 
