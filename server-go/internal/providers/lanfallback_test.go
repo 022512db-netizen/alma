@@ -109,3 +109,112 @@ func TestLANProxyFirstForLocalProxy(t *testing.T) {
 	}
 	c.Close()
 }
+
+// A local proxy says yes to CONNECT before it dials (Clash, Surge), so a
+// LAN server it cannot reach closes without a byte: the request goes again
+// by the direct route, body and all, and the next ones start there
+// (Discord: panda, "Post …: EOF").
+func TestLANProxyThatOnlyClosesGoesDirect(t *testing.T) {
+	for _, scheme := range []string{"http", "https"} {
+		t.Run(scheme, func(t *testing.T) {
+			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				io.WriteString(w, "got "+string(b))
+			})
+			up := httptest.NewUnstartedServer(h)
+			if scheme == "https" {
+				up.StartTLS()
+			} else {
+				up.Start()
+			}
+			defer up.Close()
+			const proxy = "127.0.0.1:7890"
+			var direct, viaProxy int
+			directUp, proxyUp := true, false
+			toServer := func(ctx context.Context) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "tcp", up.Listener.Addr().String())
+			}
+			tr := baseTransport()
+			tr.DisableKeepAlives = true
+			if scheme == "https" {
+				tr.TLSClientConfig = up.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+				tr.TLSClientConfig.ServerName = "example.com"
+			}
+			tr.DialContext = lanFallbackDial(func(ctx context.Context, _, _ string) (net.Conn, error) {
+				direct++
+				if !directUp {
+					return nil, errors.New("direct failed")
+				}
+				return toServer(ctx)
+			}, func(ctx context.Context, _, _ string) (net.Conn, error) {
+				viaProxy++
+				if proxyUp {
+					return toServer(ctx)
+				}
+				a, b := net.Pipe()
+				go func() { // reads what comes and hangs up
+					b.Read(make([]byte, 4096))
+					b.Close()
+				}()
+				return a, nil
+			}, proxy, true)
+			rt := lanRetry{Transport: tr, proxy: proxy}
+			post := func(url string, plain bool) (string, error) {
+				var body io.Reader = strings.NewReader("hello")
+				if plain { // no GetBody
+					body = io.MultiReader(body)
+				}
+				req, _ := http.NewRequest(http.MethodPost, url, body)
+				res, err := (&http.Client{Transport: rt}).Do(req)
+				if err != nil {
+					return "", err
+				}
+				defer res.Body.Close()
+				b, _ := io.ReadAll(res.Body)
+				return string(b), nil
+			}
+
+			url := scheme + "://10.9.8.7/v1/chat/completions"
+			if got, err := post(url, false); err != nil || got != "got hello" || viaProxy != 1 || direct != 1 {
+				t.Fatalf("first: %q %v, proxy %d, direct %d", got, err, viaProxy, direct)
+			}
+			if got, err := post(url, false); err != nil || got != "got hello" || viaProxy != 1 || direct != 2 {
+				t.Fatalf("remembered: %q %v, proxy %d, direct %d", got, err, viaProxy, direct)
+			}
+			// Direct stopped working and the proxy came back.
+			directUp, proxyUp = false, true
+			if got, err := post(url, false); err != nil || got != "got hello" || viaProxy != 2 {
+				t.Fatalf("back on the proxy: %q %v, proxy %d", got, err, viaProxy)
+			}
+			// Another host, a body that cannot be asked for again.
+			directUp, proxyUp = true, false
+			if got, err := post(scheme+"://10.9.8.6:8443/v1", true); err != nil || got != "got hello" {
+				t.Fatalf("streamed body: %q %v", got, err)
+			}
+			// Neither works: one more try, then the error.
+			directUp = false
+			n := viaProxy
+			if got, err := post(scheme+"://10.9.8.5/v1", false); err == nil || viaProxy > n+2 {
+				t.Fatalf("both down: %q %v, proxy %d more", got, err, viaProxy-n)
+			}
+		})
+	}
+}
+
+// Only a local proxy's LAN route gets the retry.
+func TestTransportForLANRetry(t *testing.T) {
+	p := proxySettings{Enabled: true, Type: "http", Host: "127.0.0.1", Port: 7890}
+	if tr, err := transportFor(netSettings{LANFallback: p}, false); err != nil {
+		t.Fatal(err)
+	} else if _, ok := tr.(lanRetry); !ok {
+		t.Fatalf("local proxy: %T", tr)
+	}
+	p.Host = "10.0.0.2"
+	for name, s := range map[string]netSettings{"remote proxy": {LANFallback: p}, "proxied host": {Proxy: p}, "none": {}} {
+		if tr, err := transportFor(s, false); err != nil {
+			t.Fatal(err)
+		} else if _, ok := tr.(*http.Transport); !ok {
+			t.Fatalf("%s: %T", name, tr)
+		}
+	}
+}

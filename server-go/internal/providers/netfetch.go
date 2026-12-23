@@ -297,7 +297,7 @@ func baseTransport() *http.Transport {
 
 // transportFor is getDispatcher: the proxy if one is set up, else an IPv4
 // pin, else the custom CA, else plain. loopback targets use plain.
-func transportFor(s netSettings, loopback bool) (*http.Transport, error) {
+func transportFor(s netSettings, loopback bool) (http.RoundTripper, error) {
 	key := transportKey{}
 	if !loopback {
 		p := s.Proxy
@@ -327,11 +327,14 @@ func transportFor(s netSettings, loopback bool) (*http.Transport, error) {
 	if transports.m == nil {
 		transports.m = map[transportKey]*http.Transport{}
 	}
-	if t := transports.m[key]; t != nil {
-		return t, nil
+	t := transports.m[key]
+	if t == nil {
+		t = newTransport(key)
+		transports.m[key] = t
 	}
-	t := newTransport(key)
-	transports.m[key] = t
+	if key.lan.Enabled && lanProxyFirst(key.lan) {
+		return lanRetry{Transport: t, proxy: proxyHostPort(key.lan)}, nil
+	}
 	return t, nil
 }
 
@@ -403,23 +406,25 @@ func lanProxyFirst(p proxySettings) bool {
 // network reaches its own 10.x or .internal servers only through the
 // local proxy (Discord: TheSiren), a LAN model server may sit outside a
 // remote proxy's reach. Both failing reports the direct error, as before.
+// A local proxy that connects and then only closes is lanRetry's.
 func lanFallbackDial(direct, viaProxy func(ctx context.Context, network, addr string) (net.Conn, error), proxy string, proxyFirst bool) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	first, second := direct, viaProxy
 	if proxyFirst {
 		first, second = viaProxy, direct
 	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		k := proxy + " " + addr
-		lanSecond.Lock()
-		at, ok := lanSecond.m[k]
-		lanSecond.Unlock()
-		if ok && time.Since(at) < lanViaProxyTTL {
-			if c, err := second(ctx, network, addr); err == nil {
+		k := lanKey(proxy, addr)
+		if lanOnSecond(k) {
+			sctx, cancel := ctx, context.CancelFunc(func() {})
+			if proxyFirst { // the second is direct: a LAN server answers at once
+				sctx, cancel = context.WithTimeout(ctx, lanDirectTimeout)
+			}
+			c, err := second(sctx, network, addr)
+			cancel()
+			if err == nil {
 				return c, nil
 			}
-			lanSecond.Lock()
-			delete(lanSecond.m, k)
-			lanSecond.Unlock()
+			lanForget(k)
 		}
 		fctx, cancel := context.WithTimeout(ctx, lanDirectTimeout)
 		c, err := first(fctx, network, addr)
@@ -434,12 +439,7 @@ func lanFallbackDial(direct, viaProxy func(ctx context.Context, network, addr st
 			}
 			return nil, err
 		}
-		lanSecond.Lock()
-		if lanSecond.m == nil {
-			lanSecond.m = map[string]time.Time{}
-		}
-		lanSecond.m[k] = time.Now()
-		lanSecond.Unlock()
+		lanRemember(k)
 		return sc, nil
 	}
 }
