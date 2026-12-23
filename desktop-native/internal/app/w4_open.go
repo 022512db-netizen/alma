@@ -80,7 +80,7 @@ func w4IsGalleryAttachment(u string) bool {
 // path, open it in the sidebar preview, else hand the URL to the system.
 func (a *App) w4OpenAttachment(u string) {
 	c := a.client
-	full := u
+	full := c.Own(u)
 	if strings.HasPrefix(full, "/") && c != nil {
 		full = c.Base + full
 	}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -45,7 +46,8 @@ var loopbackAPI = regexp.MustCompile(`(?i)^https?://(?:localhost|127\.0\.0\.1|\[
 // Own is the address of u for this client. A remote server names its own
 // files (an uploaded image, a gallery-cache file) as http://localhost:port/api/…,
 // which on this computer is this computer's server, or nothing: they go
-// through the tunnel to that server instead.
+// through the tunnel to that server instead. A browser is as far away: the
+// page may be open by a LAN address, on a phone, where localhost is nothing.
 func (c *Client) Own(u string) string {
 	if c == nil {
 		return u
@@ -53,13 +55,16 @@ func (c *Client) Own(u string) string {
 	if strings.HasPrefix(u, "/api/") {
 		return c.Base + u
 	}
-	if c.Remote && !strings.HasPrefix(u, c.Base+"/") { // the tunnel itself may be on loopback (a relay here)
+	if (c.Remote || inBrowser) && !strings.HasPrefix(u, c.Base+"/") { // the tunnel itself may be on loopback (a relay here)
 		if m := loopbackAPI.FindStringSubmatch(u); m != nil {
 			return c.Base + m[1]
 		}
 	}
 	return u
 }
+
+// inBrowser: this is the Web UI, whose server is the page's own origin.
+var inBrowser = runtime.GOOS == "js"
 
 func (e *Error) Error() string { return fmt.Sprintf("alma api %d: %s", e.Status, e.Message) }
 

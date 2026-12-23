@@ -46,6 +46,8 @@ type surface struct {
 	// copied tells that a key copying went to the content, which the copy
 	// event that follows does not repeat.
 	copied bool
+	// copying: a copy event is being handled.
+	copying bool
 
 	// downX and downY place the last press, where a context menu opens.
 	downX, downY float64
@@ -195,6 +197,7 @@ func (s *surface) listen() {
 		if isTouch(e) || s.touch.Has(touchID(e)) {
 			x, y := s.point(e)
 			s.touchSend(s.touch.End(touchID(e), x, y, time.Now(), false), s.mods(e), uint32(e.Get("timeStamp").Float()))
+			s.drawNow()
 			if s.touch.Coasting() {
 				s.scheduleTouchCoast()
 			}
@@ -206,6 +209,7 @@ func (s *surface) listen() {
 		}
 		x, y := s.point(e)
 		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: x, Y: y, Button: buttonOf(button), Mods: s.mods(e)})
+		s.drawNow()
 	})
 	s.on(c, "pointercancel", true, func(e js.Value) {
 		if isTouch(e) || s.touch.Has(touchID(e)) {
@@ -360,7 +364,12 @@ func (s *surface) listen() {
 		s.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
 		s.w.h.Blurred()
 	})
-	s.on(in, "keydown", false, func(e js.Value) { s.key(e, true) })
+	s.on(in, "keydown", false, func(e js.Value) {
+		s.key(e, true)
+		if e.Get("key").String() == "Enter" {
+			s.drawNow()
+		}
+	})
 	s.on(in, "keyup", false, func(e js.Value) { s.key(e, false) })
 	s.on(in, "beforeinput", false, func(e js.Value) {
 		switch e.Get("inputType").String() {
@@ -429,6 +438,9 @@ const lineHeight = 16
 // the text, which the clipboard event carries to the system's clipboard.
 func (s *surface) copy(e js.Value, cmd string) {
 	e.Call("preventDefault")
+	copying := s.copying
+	s.copying = true
+	defer func() { s.copying = copying }()
 	if !s.copied {
 		s.send(platform.SurfaceEvent{Kind: platform.SurfaceCommand, Text: cmd})
 	}
@@ -448,6 +460,35 @@ func (s *surface) copy(e js.Value, cmd string) {
 			}
 		}
 	}
+}
+
+// execCopy has the browser copy, which fires a copy event that takes the
+// text kept (copy). It takes a selection to do so: a space in the
+// textarea, which otherwise holds nothing. Browsers allow it while the
+// user acts, as in the frame a click is handled in.
+func (s *surface) execCopy() {
+	if s.closed || s.copying || s.composing {
+		return // the copy event under way gives the text itself
+	}
+	s.focus()
+	s.input.Set("value", " ")
+	s.input.Call("setSelectionRange", 0, 1)
+	s.copied = true
+	js.Global().Get("document").Call("execCommand", "copy")
+	s.copied = false
+	s.input.Set("value", "")
+}
+
+// drawNow draws the frame a click asked for within the browser's event,
+// where execCopy needs it: Safari copies only while it handles the click,
+// and content answers one in the frame that follows. With a
+// navigator.clipboard nothing needs that.
+func (s *surface) drawNow() {
+	if !s.pending || !js.Global().Get("navigator").Get("clipboard").IsUndefined() {
+		return
+	}
+	js.Global().Call("cancelAnimationFrame", s.request)
+	s.drawFrame()
 }
 
 func isTouch(e js.Value) bool { return e.Get("pointerType").String() == "touch" }

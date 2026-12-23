@@ -808,7 +808,7 @@ func (a *App) srcSourceRow(c *ui.Context, p *theme.Palette, key string, s *srcSo
 	if row.Clicked() {
 		a.srcToggleMenu(key)
 	}
-	full := s.url
+	full := a.client.Own(s.url)
 	if strings.HasPrefix(full, "/") && a.client != nil {
 		full = a.client.Base + full
 	}

@@ -83,7 +83,7 @@ func msgFetchImage(ctx context.Context, client *api.Client, u, ws string) ([]byt
 				path = p
 			}
 		}
-		if client != nil && client.Remote { // the chat's computer reads it (rc_files.go)
+		if client != nil && (client.Remote || webBuild) { // the chat's computer reads it (rc_files.go)
 			if !rcIsAbs(path) {
 				if ws == "" {
 					return nil, os.ErrNotExist

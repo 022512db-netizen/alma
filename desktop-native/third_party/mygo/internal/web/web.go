@@ -374,7 +374,31 @@ func (c clipboard) WriteText(text string) {
 	if cb := js.Global().Get("navigator").Get("clipboard"); !cb.IsUndefined() {
 		p := cb.Call("writeText", text)
 		p.Call("catch", js.Global().Get("Function").New("")) // without the user acting
+		return
 	}
+	// A page of plain HTTP on another computer's address has no
+	// navigator.clipboard: it copies as pages did before there was one.
+	if s := c.b.copySurface(); s != nil && text != "" {
+		s.execCopy()
+	}
+}
+
+// copySurface is the surface that has a copy event: the focused window's,
+// or the last one's.
+func (b *Backend) copySurface() *surface {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var s *surface
+	for _, w := range b.windows {
+		if w.s == nil || w.closed {
+			continue
+		}
+		s = w.s
+		if w.focused {
+			break
+		}
+	}
+	return s
 }
 
 func (c clipboard) ReadData(formats []transfer.Format) (transfer.Data, error) {
