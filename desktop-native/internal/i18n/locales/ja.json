@@ -902,6 +902,7 @@
             "locationProject": "プロジェクト",
             "locationTemp": "一時",
             "locationGlobal": "グローバル",
+            "filesChanged_other": "{{count}} 件のファイルを変更",
             "reviewInSidebar": "サイドバーでプレビュー",
             "openInApp": "デフォルトアプリで開く"
         },

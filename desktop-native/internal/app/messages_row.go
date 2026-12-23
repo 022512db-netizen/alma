@@ -507,7 +507,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			a.msgAssistantAfter(c, p, ts, m, streaming)
 			a.srcMessageSources(c, p, m, streaming) // src_sources.go
 			if !streaming && len(d.resources) > 0 {
-				a.w5Resources(c, p, d.resources) // w5_resources.go
+				a.w5Resources(c, p, m.ID, d) // w5_resources.go
 			}
 			// n3a_herdrcards.go: 43f548c6
 			a.n3aHerdrCards(c, p, m)
@@ -605,6 +605,7 @@ type msgResource struct {
 	path, title, desc string
 	typ, target       string // w5: the explicit resource's type and target
 	derived           bool   // w5: from a Write/Edit part (a path toAbsolutePath joins)
+	edited            bool   // derived: an Edit changed it, not only a Write
 }
 
 // msgResourceKinds is fileResourceKind.ts's EXTENSION_TABLE, in order.

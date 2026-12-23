@@ -71,6 +71,15 @@ func (h *hdcChanges) diff(path, oldS, newS string) {
 	}
 }
 
+// write records a file written whole.
+func (h *hdcChanges) write(path, s string) {
+	f := h.file(path)
+	if s != "" {
+		f.add += strings.Count(strings.TrimSuffix(s, "\n"), "\n") + 1
+		f.changes = append(f.changes, hdcChange{"", s})
+	}
+}
+
 // add records a tool call; calls that change nothing, or failed, are not.
 func (h *hdcChanges) add(t *herdr.ToolCall) {
 	if t == nil || t.IsError {
@@ -109,11 +118,7 @@ func (h *hdcChanges) add(t *herdr.ToolCall) {
 			return
 		}
 		s, _ := hdcStr(in["content"])
-		f := h.file(path)
-		if s != "" {
-			f.add += strings.Count(strings.TrimSuffix(s, "\n"), "\n") + 1
-			f.changes = append(f.changes, hdcChange{"", s})
-		}
+		h.write(path, s)
 	case "apply_patch":
 		for _, v := range in {
 			if s, ok := v.(string); ok && strings.Contains(s, "*** Begin Patch") {

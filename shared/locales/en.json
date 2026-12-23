@@ -947,6 +947,8 @@
             "locationProject": "Project",
             "locationTemp": "Temp",
             "locationGlobal": "Global",
+            "filesChanged_one": "{{count}} file changed",
+            "filesChanged_other": "{{count}} files changed",
             "reviewInSidebar": "Preview in sidebar",
             "openInApp": "Open in default app"
         },

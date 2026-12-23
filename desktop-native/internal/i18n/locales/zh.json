@@ -946,6 +946,7 @@
             "locationProject": "项目",
             "locationTemp": "临时",
             "locationGlobal": "全局",
+            "filesChanged_other": "{{count}} 个文件已更改",
             "reviewInSidebar": "在 Artifact 侧边栏预览",
             "openInApp": "用默认应用打开"
         },

@@ -75,7 +75,7 @@ func w5ResKey(p string) string {
 // workspace, what cannot show dropped, one card a file.
 func w5ResList(rs []msgResource, ws string) []msgResource {
 	list := make([]msgResource, 0, len(rs))
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for _, r := range rs {
 		if r.typ == "website" {
 			list = append(list, r)
@@ -95,29 +95,38 @@ func w5ResList(rs []msgResource, ws string) []msgResource {
 			abs = r.path
 		}
 		r.path = abs
-		if k := w5ResKey(abs); seen[k] {
+		k := w5ResKey(abs)
+		if i, ok := seen[k]; ok {
+			list[i].edited = list[i].edited || r.edited
 			continue
-		} else {
-			seen[k] = true
 		}
+		seen[k] = len(list)
 		list = append(list, r)
 	}
 	return list
 }
 
-// w5Resources is EndResourceCards: the reply's cards in as many columns
-// as fit at w5ResColMin each. The columns are counted from the width, not
-// the cards: a lone card keeps a column's width instead of stretching
-// across the chat with its arrow stranded at the far edge.
-func (a *App) w5Resources(c *ui.Context, p *theme.Palette, rs []msgResource) {
+// w5Resources is what a reply leaves after it: what it made as cards, the
+// files it changed as a list (w5_changes.go).
+func (a *App) w5Resources(c *ui.Context, p *theme.Palette, id string, d *msgDerived) {
 	ws := ""
 	if w := a.cvThreadWorkspace(); w != nil {
 		ws = w.Path
 	}
-	list := w5ResList(rs, ws)
-	if len(list) == 0 {
-		return
+	cards, changed := w5ResSplit(w5ResList(d.resources, ws))
+	if len(cards) > 0 {
+		a.w5ResCards(c, p, cards, ws)
 	}
+	if len(changed) > 0 {
+		a.w5ChangedList(c, p, id, w5ChangedFiles(changed, d.changed.files, ws), ws)
+	}
+}
+
+// w5ResCards is EndResourceCards: the reply's cards in as many columns
+// as fit at w5ResColMin each. The columns are counted from the width, not
+// the cards: a lone card keeps a column's width instead of stretching
+// across the chat with its arrow stranded at the far edge.
+func (a *App) w5ResCards(c *ui.Context, p *theme.Palette, list []msgResource, ws string) {
 	grid := ui.Column(c.Key("w5res")).Margin(16.3, 0, 0, 0).Gap(w5ResGap).AlignSelf(ui.Stretch)
 	cols := w5ResCols(grid.Bounds().W)
 	grid.Children(func() {
@@ -214,14 +223,18 @@ func (a *App) w5CardShell(c *ui.Context, p *theme.Palette, icon func(), title, t
 	}
 }
 
-// w5FileCard is FileResourceCard.
-func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws string) {
-	path := r.path
-	title := r.title
-	if title == "" {
-		title = msgBasename(path)
-	}
-	kind := msgFileKind(path)
+// w5FileActs is what a file's card, or its row in the list of changes,
+// can do with the file.
+type w5FileActs struct {
+	rel         string // under the workspace, "" when it isn't
+	inWs, isDir bool
+	open        func() // a click on the card
+	arrow       func() // its arrow, nil when the click does the same
+	arrowLabel  string
+	menu        func(m *ui.Menu)
+}
+
+func (a *App) w5FileActsOf(c *ui.Context, path, ws string) w5FileActs {
 	s := a.artS()
 	rel, inWs := c1ArtRelPath(path, ws)
 	inTreeDir := inWs && rel == ""
@@ -237,33 +250,6 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 	}
 	localDir := !inTreeDir && !inTreeFile && !a.artWorkspaceIsRemote(s) && fileLinkIsDir(path)
 	isDir := inTreeDir || localDir
-	sub := r.desc
-	if ext := strings.ToUpper(msgExt(path)); sub == "" && ext != "" {
-		switch kind {
-		case "artifactDocument", "document", "pdf":
-			sub = i18n.T("chat.endResource.documentFileType", "Document · {{extension}}", "extension", ext)
-		case "spreadsheet":
-			sub = i18n.T("chat.endResource.spreadsheetFileType", "Spreadsheet · {{extension}}", "extension", ext)
-		case "presentation":
-			sub = i18n.T("chat.endResource.presentationFileType", "Slides · {{extension}}", "extension", ext)
-		case "image":
-			sub = i18n.T("chat.endResource.imageFileType", "Image · {{extension}}", "extension", ext)
-		case "folder":
-			sub = i18n.T("chat.endResource.archiveFileType", "Archive · {{extension}}", "extension", ext)
-		}
-	}
-	if sub == "" {
-		if i := strings.LastIndexAny(path, "/\\"); i > 0 {
-			sub = path[:i]
-		}
-	}
-	loc := msgLocation(path)
-	if loc == "" || loc == "global" {
-		// classifyResourceLocation: temp, then project, then global.
-		if inWs {
-			loc = "project"
-		}
-	}
 	openExternally := func() {
 		if mygo.App.IsReady() {
 			_ = a.rcOpenPath(path) // rc_files.go
@@ -309,8 +295,71 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 			onArrow = openExternally
 		}
 	}
+	return w5FileActs{rel: rel, inWs: inWs, isDir: isDir, open: onOpen, arrow: onArrow, arrowLabel: arrowLabel, menu: func(mn *ui.Menu) {
+		if canReview && mn.Item(i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar")).Chosen() {
+			openInSidebar()
+		}
+		if webFileUI {
+			if !isDir && mn.Item(webDownloadLabel()).Chosen() {
+				downloadFile()
+			}
+		} else {
+			if mn.Item(i18n.T("chat.endResource.openInApp", "Open in default app")).Chosen() {
+				openExternally()
+			}
+			reveal := i18n.T("chat.endResource.revealInFolder", "Show in Finder")
+			if runtime.GOOS != "darwin" {
+				reveal = i18n.T("chat.endResource.revealInExplorer", "Show in File Explorer")
+			}
+			if mn.Item(reveal).Chosen() && mygo.App.IsReady() {
+				a.rcReveal(path)
+			}
+		}
+		mn.Separator()
+		if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {
+			c.WriteClipboard(path)
+		}
+	}}
+}
+
+// w5FileCard is FileResourceCard.
+func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws string) {
+	path := r.path
+	title := r.title
+	if title == "" {
+		title = msgBasename(path)
+	}
+	kind := msgFileKind(path)
+	act := a.w5FileActsOf(c, path, ws)
+	sub := r.desc
+	if ext := strings.ToUpper(msgExt(path)); sub == "" && ext != "" {
+		switch kind {
+		case "artifactDocument", "document", "pdf":
+			sub = i18n.T("chat.endResource.documentFileType", "Document · {{extension}}", "extension", ext)
+		case "spreadsheet":
+			sub = i18n.T("chat.endResource.spreadsheetFileType", "Spreadsheet · {{extension}}", "extension", ext)
+		case "presentation":
+			sub = i18n.T("chat.endResource.presentationFileType", "Slides · {{extension}}", "extension", ext)
+		case "image":
+			sub = i18n.T("chat.endResource.imageFileType", "Image · {{extension}}", "extension", ext)
+		case "folder":
+			sub = i18n.T("chat.endResource.archiveFileType", "Archive · {{extension}}", "extension", ext)
+		}
+	}
+	if sub == "" {
+		if i := strings.LastIndexAny(path, "/\\"); i > 0 {
+			sub = path[:i]
+		}
+	}
+	loc := msgLocation(path)
+	if loc == "" || loc == "global" {
+		// classifyResourceLocation: temp, then project, then global.
+		if act.inWs {
+			loc = "project"
+		}
+	}
 	iconKind := kind
-	if isDir && !artIsBundleExt(path) {
+	if act.isDir && !artIsBundleExt(path) {
 		iconKind = "folder"
 	}
 	var badge func()
@@ -322,32 +371,8 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 		tip = title
 	}
 	a.w5CardShell(c, p, func() { ui.Image(c, msgFileIcon(iconKind)).Size(18, 18) }, title, tip, badge, sub,
-		i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title), onOpen, onArrow,
-		arrowLabel, func(mn *ui.Menu) {
-			if canReview && mn.Item(i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar")).Chosen() {
-				openInSidebar()
-			}
-			if webFileUI {
-				if !isDir && mn.Item(webDownloadLabel()).Chosen() {
-					downloadFile()
-				}
-			} else {
-				if mn.Item(i18n.T("chat.endResource.openInApp", "Open in default app")).Chosen() {
-					openExternally()
-				}
-				reveal := i18n.T("chat.endResource.revealInFolder", "Show in Finder")
-				if runtime.GOOS != "darwin" {
-					reveal = i18n.T("chat.endResource.revealInExplorer", "Show in File Explorer")
-				}
-				if mn.Item(reveal).Chosen() && mygo.App.IsReady() {
-					a.rcReveal(path)
-				}
-			}
-			mn.Separator()
-			if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {
-				c.WriteClipboard(path)
-			}
-		})
+		i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title), act.open, act.arrow,
+		act.arrowLabel, act.menu)
 }
 
 // w5InOutputs is the Outputs tab's name for the file at abs, "" when the

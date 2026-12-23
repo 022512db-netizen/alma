@@ -949,6 +949,10 @@
             "locationProject": "Проект",
             "locationTemp": "Временное",
             "locationGlobal": "Глобальное",
+            "filesChanged_one": "Изменён {{count}} файл",
+            "filesChanged_few": "Изменено {{count}} файла",
+            "filesChanged_many": "Изменено {{count}} файлов",
+            "filesChanged_other": "Изменено {{count}} файла",
             "reviewInSidebar": "Предпросмотр в боковой панели",
             "openInApp": "Открыть в приложении по умолчанию"
         },

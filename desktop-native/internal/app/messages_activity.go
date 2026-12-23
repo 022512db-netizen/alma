@@ -45,6 +45,7 @@ type msgDerived struct {
 	sig       string
 	groups    []msgGroup
 	resources []msgResource
+	changed   hdcChanges // the lines Write and Edit changed, by the path in resources
 	workedFor string
 	fold      *turnFold // turnfold.go, made when first asked
 }
@@ -231,6 +232,7 @@ func (a *App) msgDerive(m *api.Message, streaming bool) *msgDerived {
 		}
 		var in, out struct {
 			FilePath string `json:"file_path"`
+			Path     string `json:"path"` // the hashline Edit's
 		}
 		_ = json.Unmarshal(pt.Input, &in)
 		_ = json.Unmarshal(pt.Output, &out)
@@ -238,14 +240,26 @@ func (a *App) msgDerive(m *api.Message, streaming bool) *msgDerived {
 		if path == "" {
 			path = in.FilePath
 		}
+		if path == "" {
+			path = in.Path
+		}
 		if path == "" { // w5: relative paths join the workspace at render (w5ResAbs)
 			continue
 		}
+		edit := pt.Type == "tool-Edit"
+		if !streaming { // shown once the reply is done (w5_changes.go)
+			d.w5Change(pt, path)
+		}
 		if seen[path] {
+			for j := range d.resources {
+				if r := &d.resources[j]; edit && r.derived && r.path == path {
+					r.edited = true
+				}
+			}
 			continue
 		}
 		seen[path] = true
-		d.resources = append(d.resources, msgResource{path: path, derived: true})
+		d.resources = append(d.resources, msgResource{path: path, derived: true, edited: edit})
 	}
 	s.derived[m.ID] = d
 	return d
