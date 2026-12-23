@@ -36,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"golang.org/x/text/collate"
@@ -55,16 +56,31 @@ type RouteFunc func(ctx context.Context, body []byte) ([]byte, error)
 
 // Register adds the /api/discord/* routes Go answers.
 func (rt *Runtime) Register(r *router.Registry) {
-	r.Handle(http.MethodGet, "/api/discord/servers", Group, false, rt.routeServers)
-	r.Handle(http.MethodPost, "/api/discord/channels/:channelId/send", Group, true, rt.routeSend)
-	r.Handle(http.MethodPost, "/api/discord/channels/:channelId/send-photo", Group, true, rt.routeSendPhoto)
-	r.Handle(http.MethodPost, "/api/discord/channels/:channelId/send-file", Group, true, rt.routeSendFile)
-	r.Handle(http.MethodPost, "/api/discord/channels/:channelId/sticker", Group, true, rt.routeSticker)
-	r.Handle(http.MethodPost, "/api/discord/dm", Group, true, rt.routeDM)
-	r.Handle(http.MethodDelete, "/api/discord/channels/:channelId/messages/:messageId", Group, false, rt.routeDelete)
-	r.Handle(http.MethodGet, "/api/discord/channels/:channelId/messages", Group, false, rt.routeMessages)
-	r.Handle(http.MethodGet, "/api/discord/stickers", Group, false, rt.routeStickers)
-	r.Handle(http.MethodPost, "/api/discord/reaction", Group, true, rt.routeReaction)
+	r.Handle(http.MethodGet, "/api/discord/servers", Group, false, rt.owning(rt.routeServers))
+	r.Handle(http.MethodPost, "/api/discord/channels/:channelId/send", Group, true, rt.owning(rt.routeSend))
+	r.Handle(http.MethodPost, "/api/discord/channels/:channelId/send-photo", Group, true, rt.owning(rt.routeSendPhoto))
+	r.Handle(http.MethodPost, "/api/discord/channels/:channelId/send-file", Group, true, rt.owning(rt.routeSendFile))
+	r.Handle(http.MethodPost, "/api/discord/channels/:channelId/sticker", Group, true, rt.owning(rt.routeSticker))
+	r.Handle(http.MethodPost, "/api/discord/dm", Group, true, rt.owning(rt.routeDM))
+	r.Handle(http.MethodDelete, "/api/discord/channels/:channelId/messages/:messageId", Group, false, rt.owning(rt.routeDelete))
+	r.Handle(http.MethodGet, "/api/discord/channels/:channelId/messages", Group, false, rt.owning(rt.routeMessages))
+	r.Handle(http.MethodGet, "/api/discord/stickers", Group, false, rt.owning(rt.routeStickers))
+	r.Handle(http.MethodPost, "/api/discord/reaction", Group, true, rt.owning(rt.routeReaction))
+}
+
+// owning is h, except that a request h hands to Node is answered here
+// while the bot is Go's: Node has no bot then, and its answer to anything
+// would be "Discord bot not active" about a bot that is online.
+func (rt *Runtime) owning(h router.Handler) router.Handler {
+	return func(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+		err := h(w, r, body, over)
+		if !errors.Is(err, httpx.ErrDefer) || rt.owned.Load() == nil {
+			return err
+		}
+		rt.cfg.Logf("[discord] %s %s: a request or an answer this server cannot read", r.Method, r.URL.Path)
+		httpx.JSON(w, r, http.StatusInternalServerError, errObj("Alma could not read this Discord request or Discord's answer to it"))
+		return nil
+	}
 }
 
 var errDefer = httpx.ErrDefer
@@ -305,6 +321,26 @@ type callErr struct {
 
 func (e *callErr) Error() string { return e.msg }
 
+// settle is err with nothing left to Node while the bot is Go's: Node has
+// no bot to make the request again with.
+func (c *routeCall) settle(err error) error {
+	var ce *callErr
+	if c.rt.owned.Load() == nil || !errors.As(err, &ce) || !ce.deferred {
+		return err
+	}
+	msg := ce.msg
+	if msg == "" {
+		msg = "Error: an answer from Discord that Alma cannot read"
+	}
+	return &callErr{msg: msg}
+}
+
+// unreadable is whether Go would read the JSON raw otherwise than Node. With
+// the bot Go's there is no other reading: half a character is U+FFFD.
+func (c *routeCall) unreadable(raw []byte) bool {
+	return c.rt.owned.Load() == nil && hasLoneSurrogate(raw)
+}
+
 func isDeferred(err error) bool {
 	var ce *callErr
 	return errors.As(err, &ce) && ce.deferred
@@ -330,6 +366,11 @@ type wireBody struct {
 // request is REST.request through this package's buckets: a 5xx after the
 // retries is HTTPError, a 4xx DiscordAPIError (a 401 clears the token).
 func (c *routeCall) request(method, route, query string, b wireBody) (*restResult, error) {
+	res, err := c.requestOnce(method, route, query, b)
+	return res, c.settle(err)
+}
+
+func (c *routeCall) requestOnce(method, route, query string, b wireBody) (*restResult, error) {
 	var headers [][2]string
 	var body []byte
 	if b.json != nil {
@@ -395,7 +436,7 @@ func discordAPIError(res *restResult) error {
 		return &callErr{msg: jsErrString("DiscordAPIError[undefined]", "No Description")}
 	}
 	v, err := jsonx.Parse(res.body)
-	if err != nil || hasSurrogateEscape(res.body) {
+	if err != nil || hasLoneSurrogate(res.body) {
 		return &callErr{deferred: true}
 	}
 	o, ok := jsonx.AsObject(v)
@@ -415,7 +456,9 @@ func discordAPIError(res *restResult) error {
 	var msg string
 	if o.Has("code") {
 		if authbase.Truthy(o.Val("errors")) {
-			return &callErr{deferred: true} // flattenDiscordError
+			// flattenDiscordError
+			m, _ := o.Val("message").(string)
+			return &callErr{msg: jsErrString("DiscordAPIError["+codeStr+"]", m), deferred: true}
 		}
 		m := o.Val("message")
 		if authbase.Truthy(m) {
@@ -470,11 +513,11 @@ func (c *routeCall) getJSON(method, route, query string, b wireBody) ([]byte, an
 		return nil, nil, err
 	}
 	if !isJSONResponse(res) {
-		return nil, nil, &callErr{msg: "Error: the response was not JSON", deferred: method == http.MethodGet}
+		return nil, nil, c.settle(&callErr{msg: "Error: the response was not JSON", deferred: method == http.MethodGet})
 	}
 	v, perr := jsonx.Parse(res.body)
 	if perr != nil {
-		return nil, nil, &callErr{msg: "SyntaxError: " + perr.Error(), deferred: method == http.MethodGet}
+		return nil, nil, c.settle(&callErr{msg: "SyntaxError: " + perr.Error(), deferred: method == http.MethodGet})
 	}
 	return res.body, v, nil
 }
@@ -700,20 +743,37 @@ func normalizeLinefeeds(s string) string {
 // answer otherwise, or a string Go would read differently).
 func body(r *http.Request, b []byte, over bool) (*jsonx.Object, bool) {
 	in, ok := httpx.JSONBody(r, b, over)
-	if !ok || hasSurrogateEscape(b) {
+	if !ok || hasLoneSurrogate(b) {
 		return nil, false
 	}
 	return in, true
 }
 
-func hasSurrogateEscape(b []byte) bool {
-	for i := 0; i+3 < len(b); i++ {
-		if b[i] == '\\' && b[i+1] == 'u' && (b[i+2] == 'd' || b[i+2] == 'D') {
-			switch b[i+3] {
-			case '8', '9', 'a', 'b', 'c', 'd', 'e', 'f', 'A', 'B', 'C', 'D', 'E', 'F':
-				return true
-			}
+// hasLoneSurrogate is whether the JSON b has a \uXXXX escape of half a
+// character, which jsonx reads as U+FFFD and Node keeps. An emoji written
+// as \ud83d\ude00 is a pair: both read it the same.
+func hasLoneSurrogate(b []byte) bool {
+	unit := func(i int) (rune, bool) {
+		if i+6 > len(b) || b[i] != '\\' || b[i+1] != 'u' {
+			return 0, false
 		}
+		n, err := strconv.ParseUint(string(b[i+2:i+6]), 16, 16)
+		return rune(n), err == nil
+	}
+	for i := 0; i < len(b); i++ {
+		if b[i] != '\\' {
+			continue
+		}
+		r, ok := unit(i)
+		if !ok || !utf16.IsSurrogate(r) {
+			i++ // the escaped character, a backslash too
+			continue
+		}
+		low, _ := unit(i + 6)
+		if utf16.DecodeRune(r, low) == utf8.RuneError {
+			return true
+		}
+		i += 11
 	}
 	return false
 }
@@ -1349,7 +1409,7 @@ func (rt *Runtime) routeMessages(w http.ResponseWriter, r *http.Request, _ []byt
 		return empty()
 	}
 	list, ok := v.([]any)
-	if !ok || hasSurrogateEscape(raw) {
+	if !ok || c.unreadable(raw) {
 		return errDefer
 	}
 	type row struct {
@@ -1538,7 +1598,7 @@ func (c *routeCall) oauthGuilds() ([]string, error) {
 		return nil, err
 	}
 	list, ok := v.([]any)
-	if !ok || hasSurrogateEscape(raw) {
+	if !ok || c.unreadable(raw) {
 		return nil, errDefer
 	}
 	var ids []string
@@ -1578,7 +1638,7 @@ func (c *routeCall) fetchGuild(id string, shardID bool) (*fetchedGuild, error) {
 	}
 	o, ok := jsonx.AsObject(v)
 	// An unavailable guild skips _patch; data.channels fills its cache.
-	if !ok || o.Val("id") != id || hasSurrogateEscape(raw) || authbase.Truthy(field(o, "unavailable")) || o.Has("channels") {
+	if !ok || o.Val("id") != id || c.unreadable(raw) || authbase.Truthy(field(o, "unavailable")) || o.Has("channels") {
 		return nil, errDefer
 	}
 	c.add(map[string]any{"t": "guild", "data": json.RawMessage(raw), "shardId": shardID})
@@ -1676,7 +1736,7 @@ func (rt *Runtime) routeServers(w http.ResponseWriter, r *http.Request, _ []byte
 				continue // logged, the guild left out
 			}
 			list, ok := v.([]any)
-			if !ok || hasSurrogateEscape(raw) {
+			if !ok || c.unreadable(raw) {
 				return errDefer
 			}
 			seen := map[string]bool{}
@@ -1823,7 +1883,7 @@ func (rt *Runtime) routeStickers(w http.ResponseWriter, r *http.Request, _ []byt
 			return answer() // the first failure ends the listing
 		}
 		list, ok := v.([]any)
-		if !ok || hasSurrogateEscape(raw) {
+		if !ok || c.unreadable(raw) {
 			return errDefer
 		}
 		seen := map[string]bool{}
