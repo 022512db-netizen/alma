@@ -64,7 +64,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.compositeOver
@@ -1516,8 +1515,10 @@ private fun PersonalEntryRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Her place in the card; [AlmaFigure] draws her over it.
-        Box(Modifier.size(52.dp).onGloballyPositioned { c -> slot.at = c.boundsInWindow().topLeft })
+        // Her place in the card; [AlmaFigure] draws her over it. The place
+        // itself, not its bounds: those are cut to the list, so past the
+        // list's top edge they stayed there while the card went on.
+        Box(Modifier.size(52.dp).onGloballyPositioned { c -> slot.at = c.positionInWindow() })
         DisposableEffect(slot) { onDispose { slot.at = null } }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             T("Alma", IosFont.title3.semibold.copy(letterSpacing = (-0.3).sp), Theme.Personal.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2250,7 +2251,7 @@ private class AlmaSlot {
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.AlmaFigure(slot: AlmaSlot, model: me.yetone.alma.chat.ThreadModel?, open: () -> Unit) {
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    Box(Modifier.matchParentSize().clipToBounds().onGloballyPositioned { origin = it.boundsInWindow().topLeft }) {
+    Box(Modifier.matchParentSize().clipToBounds().onGloballyPositioned { origin = it.positionInWindow() }) {
         val at = slot.at ?: return@Box
         Box(
             Modifier.offset { androidx.compose.ui.unit.IntOffset((at.x - origin.x).toInt(), (at.y - origin.y).toInt()) }
