@@ -629,6 +629,9 @@ type TurnToolRequest struct {
 	// Gated (G178): Go already ran the personal agent's ack and gate for
 	// this call, so Node's wrapToolExecute skips them.
 	Gated bool `json:"gated,omitempty"`
+	// BashEnv, for a Bash call, is what the command carries besides Node's
+	// own environment: which bot runs it, and its turn token.
+	BashEnv map[string]string `json:"bashEnv,omitempty"`
 }
 
 // TurnPersonalGate is the tool context the personal gate reads besides

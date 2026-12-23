@@ -1184,6 +1184,11 @@ func New(cfg Config) *Server {
 					return ok
 				}
 			}
+			tr.BotBashEnv = func(threadID string) map[string]string {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				return s.botBashEnv(ctx, threadID)
+			}
 			tr.RetryAttempt = s.entered.retake // G7 (d) step 5
 			tr.LocalRetry = s.idleRetry        // G25
 			ths.TaskByToolCall = s.taskByToolCall

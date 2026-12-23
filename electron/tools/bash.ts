@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand, type StreamCallback } from './shellManager';
 import { clipOutputForModel } from './outputBudget';
 import { getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
+import { bashCallEnv } from './bashCallEnv';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { analyzeBashCommand, askOnlyForHighRisk, quickLocalAnalysis, skipsCardForRisk } from './bash-analyzer';
 import { databaseService } from '../database-sqlite';
@@ -304,7 +305,7 @@ export const bashTool = tagNativeTool(
             const resumeThreadId = isSubagentExecution ? undefined : context?.threadId;
 
             if (run_in_background) {
-                const snapshot = await startBackgroundCommand(command, description, explicitTimeout, resumeThreadId);
+                const snapshot = await startBackgroundCommand(command, description, explicitTimeout, resumeThreadId, bashCallEnv());
                 return {
                     bash_id: snapshot.id,
                     command: snapshot.command,
@@ -352,7 +353,7 @@ export const bashTool = tagNativeTool(
                 : undefined;
 
             try {
-                const envExtra: Record<string, string> = {};
+                const envExtra: Record<string, string> = { ...bashCallEnv() };
                 if (context?.threadId) {
                     envExtra.ALMA_THREAD_ID = context.threadId;
                     // Expose the in-flight assistant message + this tool call so

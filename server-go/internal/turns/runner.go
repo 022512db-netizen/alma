@@ -140,6 +140,9 @@ type Runner struct {
 	// Prepare (G7c, turnprep.Check) compares Go's build of the request
 	// with turn_run's (one that names a prepareId) and adopts what agrees.
 	Prepare func(p *nodebridge.TurnPrepareResponse)
+	// BotBashEnv is what a command of threadID's turn carries to say which
+	// bot runs it (ALMA_BOT_ID, ALMA_TURN_TOKEN, ALMA_ROOM_ID); botbashenv.go.
+	BotBashEnv func(threadID string) map[string]string
 	// RetryAttempt (G7 (d) step 5) is told, before Go's retry shell asks
 	// Node for the next attempt of a send Go entered, the counts that
 	// attempt goes on from: its prepare is the entered send's again.
@@ -688,6 +691,9 @@ func (r *Runner) Run(raw json.RawMessage) {
 	if err == nil && r.Prepare != nil && p.GoPrepare != nil && p.GoPrepare.ID != "" {
 		// G7c: Go's own build of the request, compared and adopted.
 		r.Prepare(&p)
+	}
+	if err == nil {
+		r.addBotBashEnv(&p)
 	}
 	r.start(&p, err)
 }
@@ -3130,7 +3136,7 @@ func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) 
 		in = json.RawMessage("{}")
 	}
 	msgs, _ := json.Marshal(opts.Messages)
-	resp, err := t.bridge().TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview(), Gated: gated})
+	resp, err := t.bridge().TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview(), Gated: gated, BashEnv: t.nodeBashEnv(name)})
 	if err != nil {
 		return nil, err
 	}

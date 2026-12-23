@@ -495,7 +495,9 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	}
 	if q.Native != nil && bashBlockInGo() { // G28a: Bash runs in Go, not on Node's tool shell
 		var why string
-		if q.Native.Bash, why = s.goBashBlock(ctx, db, threadID); q.Native.Bash == nil {
+		q.Native.Bash, why = s.goBashBlock(ctx, db, threadID)
+		s.injectBotBashEnv(ctx, threadID, q.Native.Bash)
+		if q.Native.Bash == nil {
 			log.Printf("[GoBash] thread %s: Node's Bash block (%s)", threadID, why)
 		}
 	}

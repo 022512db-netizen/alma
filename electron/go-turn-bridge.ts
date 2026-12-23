@@ -82,6 +82,7 @@ import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-ar
 import { sendsNativeToolResultImages } from './context-compactor';
 import { generationId, isGoGid } from './generation-registry';
 import { runInLlmSession } from './llm-session';
+import { withBashCallEnv } from './tools/bashCallEnv';
 import { promoteForegroundTasks } from './tools/foregroundTaskPromotion';
 import { getTask } from './tools/taskManager';
 
@@ -1857,7 +1858,7 @@ export class GoTurnBridge {
         if (gated) this.host.personalGated?.(toolCallId, true);
         try {
             const output = await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => {
-                const result = tool.execute(input, { toolCallId, messages, abortSignal, context: undefined });
+                const result = withBashCallEnv(body.bashEnv, () => tool.execute(input, { toolCallId, messages, abortSignal, context: undefined }));
                 if (isAsyncIterable(result)) {
                     // Streaming tool: preliminary results, the last one is final.
                     let last: unknown;

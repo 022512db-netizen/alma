@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -687,14 +688,23 @@ func (s *Server) threadBot(ctx context.Context, threadID string) (string, bool, 
 	return id, room != "", true
 }
 
-// injectBotBashEnv mints a turn-scoped anti-spoofing token and injects
-// ALMA_BOT_ID, ALMA_TURN_TOKEN, and (when in a room) ALMA_ROOM_ID into Bash env.
+// injectBotBashEnv puts botBashEnv into a Bash block's env.
 func (s *Server) injectBotBashEnv(ctx context.Context, threadID string, b *nodebridge.TurnNativeBash) {
 	if s.Bots == nil || b == nil {
 		return
 	}
 	if b.Env == nil {
 		b.Env = map[string]string{}
+	}
+	delete(b.Env, "ALMA_ROOM_ID")
+	maps.Copy(b.Env, s.botBashEnv(ctx, threadID))
+}
+
+// botBashEnv mints a turn-scoped anti-spoofing token and gives the
+// ALMA_BOT_ID, ALMA_TURN_TOKEN and (in a room) ALMA_ROOM_ID that carry it.
+func (s *Server) botBashEnv(ctx context.Context, threadID string) map[string]string {
+	if s.Bots == nil {
+		return nil
 	}
 	bot, roomID := s.resolveTurnBot(ctx, threadID, "", "")
 	botID := bots.DefaultBotID
@@ -706,13 +716,11 @@ func (s *Server) injectBotBashEnv(ctx context.Context, threadID string, b *nodeb
 		ThreadID:     threadID,
 		RoomThreadID: roomID,
 	})
-	b.Env["ALMA_BOT_ID"] = botID
-	b.Env["ALMA_TURN_TOKEN"] = tok
+	env := map[string]string{"ALMA_BOT_ID": botID, "ALMA_TURN_TOKEN": tok}
 	if roomID != "" {
-		b.Env["ALMA_ROOM_ID"] = roomID
-	} else {
-		delete(b.Env, "ALMA_ROOM_ID")
+		env["ALMA_ROOM_ID"] = roomID
 	}
+	return env
 }
 
 // handleBotRoomSend intercepts a human user's generate_response on a Bot Room

@@ -5,6 +5,7 @@ import type { AdoptedTurn, PreparedTurnRequest, StreamTurnOutcome, TurnAttempt, 
 import { isTokenLimitError, toPublicGenerationError } from './generation-error';
 import { generationId } from './generation-registry';
 import { estimateTokensFromText } from './token-counter';
+import { bashCallEnv } from './tools/bashCallEnv';
 import {
     GoTurnBridge,
     type GoRetryHost,
@@ -239,6 +240,21 @@ describe('GoTurnBridge', () => {
         expect(h.bridge.size).toBe(0);
         expect((await h.bridge.finish({ turnId: body.turnId, outcome: {} })).status).toBe(404);
         expect((await h.bridge.tool({ turnId: body.turnId, toolCallId: 'x', toolName: 'Echo', input: {} })).status).toBe(404);
+    });
+
+    it('gives a Bash call what Go says about its bot, for that call only', async () => {
+        const h = makeHarness({
+            tools: { Bash: tool({ description: 'b', inputSchema: z.object({}), execute: async () => (await Promise.resolve(), { env: bashCallEnv() }) }) } as any,
+        });
+        const { turnId } = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const call = async (bashEnv?: unknown) =>
+            ((await h.bridge.tool({ turnId, toolCallId: 'c1', toolName: 'Bash', input: {}, bashEnv })).body as any).output.env;
+        const nova = { ALMA_BOT_ID: 'nova', ALMA_TURN_TOKEN: 'tok-n' };
+        const mira = { ALMA_BOT_ID: 'mira', ALMA_TURN_TOKEN: 'tok-m', ALMA_ROOM_ID: 'r1' };
+        // Two calls at once under one id (some models number their calls).
+        expect(await Promise.all([call(nova), call(mira)])).toEqual([nova, mira]);
+        expect(await call()).toEqual({});
+        expect(await call(['x'])).toEqual({});
     });
 
     it('never sends credentials', async () => {

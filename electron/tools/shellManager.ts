@@ -957,9 +957,10 @@ export async function startBackgroundCommand(
     command: string,
     description?: string,
     timeoutMs?: number,
-    originThreadId?: string
+    originThreadId?: string,
+    extraEnv?: Record<string, string>
 ): Promise<BackgroundShellSnapshot> {
-    const spawnPlan = buildShellSpawn(command);
+    const spawnPlan = buildShellSpawn(command, extraEnv);
 
     const child = spawn(spawnPlan.file, spawnPlan.args, {
         cwd: spawnPlan.cwd,
