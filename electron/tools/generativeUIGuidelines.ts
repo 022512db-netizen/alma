@@ -165,6 +165,8 @@ All auto-adapt to light/dark mode. For custom colors in HTML, use CSS variables.
 ### sendPrompt(text)
 A global function that sends a message to chat as if the user typed it. Use it when the user's next step benefits from the AI thinking. Handle filtering, sorting, toggling, and calculations in JS instead.
 
+**Never build a sign-in form.** A widget cannot sign the user in anywhere, and whatever it sends becomes a chat message in plain text (values from password fields are blanked out). Don't ask for passwords, verification codes, API keys or card numbers in a widget or in the chat. When a site needs the user's account, open its sign-in page in Alma's browser (\`alma iab goto <url>\`, see the browser skill): the user sees it over the chat, on the phone too, types there themselves, and tells you when it is done.
+
 ### openLink(url)
 A global function that opens a URL in the user's default browser. Use it for external links that should leave the app.
 

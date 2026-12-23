@@ -428,8 +428,25 @@ function reportSize() {
 }
 var _ro = new ResizeObserver(reportSize);
 // Bridge: sendPrompt — sends a message to chat as if the user typed it
+// What is typed in a password field stays on the page: a sent prompt is a chat
+// message, kept in its history and read by the model (Discord: fan).
+var _pw = [];
+document.addEventListener('input', function(e) {
+  var f = e.target;
+  if (!f || (f.type !== 'password' && _pw.indexOf(f) < 0)) return;
+  if (_pw.indexOf(f) < 0) _pw.push(f);
+  f._typed = f.value;
+}, true);
+function _noSecrets(text) {
+  if (typeof text !== 'string') return text;
+  var dots = Array(7).join(String.fromCharCode(8226));
+  _pw.concat([].slice.call(document.querySelectorAll('input[type=password]'))).forEach(function(f) {
+    [f.value, f._typed].forEach(function(v) { if (v) text = text.split(v).join(dots); });
+  });
+  return text;
+}
 window.sendPrompt = function(text) {
-  window.parent.postMessage({ type: 'send-prompt', text: text }, '*');
+  window.parent.postMessage({ type: 'send-prompt', text: _noSecrets(text) }, '*');
 };
 // Bridge: openLink — opens a URL in the default browser
 window.openLink = function(url) {

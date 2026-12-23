@@ -22,6 +22,8 @@ Three engines, in priority order:
 
 **A login the sidebar browser doesn't have is not by itself a reason to switch.** First check whether the page is already logged in (the sidebar browser keeps its cookies across sessions). If not, the user can import their Chrome/Edge/Arc cookies with the key button in the Preview toolbar (see "Reuse a browser login" below), or log in right there in the sidebar. Fall back to Chrome Relay only if that is not possible or the user prefers it.
 
+**The user types their own password.** Open the sign-in page with `alma iab goto <url>`, say which account it needs, and wait: the page is over the chat on the desktop and on the phone, and they fill it in there (codes and captchas too). Never ask for a password or a code in the chat, and never draw a form for one in a widget: both would put it in the chat history. When they say it is done, read the page and go on.
+
 ## In-App Browser (iab — Preview panel)
 
 The in-app browser is the Electron `<webview>` in Alma's artifact Preview panel, driven directly via the Chrome DevTools Protocol. The user can watch (and take over) the same page. There is normally one Preview panel open; if more than one, pass `--workspace <id>` (get ids from `alma iab status`).
@@ -332,9 +334,7 @@ pinchtab click e1              # Now use new refs
 # Start with a named profile — cookies/sessions persist
 pinchtab --profile myapp nav https://app.example.com/login
 pinchtab snap -i
-pinchtab fill e1 "user@example.com"
-pinchtab fill e2 "password123"
-pinchtab click e3
+# Sign in once (a password the user types: use the In-App Browser)
 
 # Next time, the profile remembers the login
 pinchtab --profile myapp nav https://app.example.com/dashboard
