@@ -19,6 +19,7 @@ type sbMenuState struct {
 	footer   bool // GTD's Batch Actions button: no summarize item
 	key      bool // opened from the keyboard: focus goes back to the row (ux20_menukeys.go)
 	inst     any  // the GTD list item it opened on: a thread shows in several sections
+	brief    bool // on the herdr side, a Legion's chat (legion_gone.go)
 }
 
 // sbWsMenuState is an open project-header context menu.
@@ -209,6 +210,10 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				}
 				a.ux20SubKeys(b, key, open)
 			}
+			if m.brief {
+				a.lgBriefMenuItems(c, p, t, item, close) // legion_gone.go
+				return
+			}
 			if gtd && a.selectMode && a.selected[t.ID] {
 				a.sbBatchMenuItems(c, p, item, sub, close)
 				return
@@ -364,12 +369,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			del := sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("sidebar.contextMenu.delete", "Delete"), p.Destructive, nil).Margin(0)
 			a.ux20MenuItemFocus(del, "del", &first)
 			if del.Clicked() && open {
-				if sbDelConfirmOn() { // sb_delskip.go
-					s.delID, s.delSkip = t.ID, false
-				} else {
-					a.sbDeleteRow(t.ID) // "Don't ask again" was ticked: straight to Recently Deleted
-				}
-				s.menu, s.subOpen = nil, "" // the confirm takes the focus
+				a.sbMenuDelete(t.ID)
 			}
 		})
 		subPanel := ui.Element{}
@@ -397,6 +397,17 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 		a.ux20MenuArrows(panel, subPanel, open)
 	})
 	return true
+}
+
+// sbMenuDelete is the menu's Delete.
+func (a *App) sbMenuDelete(id string) {
+	s := &a.sb
+	if sbDelConfirmOn() { // sb_delskip.go
+		s.delID, s.delSkip = id, false
+	} else {
+		a.sbDeleteRow(id) // "Don't ask again" was ticked: straight to Recently Deleted
+	}
+	s.menu, s.subOpen = nil, "" // the confirm takes the focus
 }
 
 // sbSubMenu is the open submenu: Set Status, Set Labels, or which pinned

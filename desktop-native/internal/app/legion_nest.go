@@ -301,7 +301,7 @@ func (a *App) lgAgentHasActive(ag lgNestAgent, activeHost, activePane string) bo
 func (a *App) lgNestTreeFor(leadRef string, rowIdxByID map[string]int) *lgNestTree {
 	h := a.leadHub()
 	op, ok := h.legionOps[leadRef]
-	if !ok {
+	if !ok || a.lgCommanderGone(leadRef) { // legion_gone.go
 		return nil
 	}
 	// Gather child summaries from live links (if open), else GET /api/lead/all,
@@ -409,6 +409,8 @@ func (a *App) lgNestTreeFor(leadRef string, rowIdxByID map[string]int) *lgNestTr
 				} else {
 					continue
 				}
+			} else if a.lgThreadGone(subID) {
+				continue
 			}
 			seenSession[subRef] = true
 			claimed[subID] = true
@@ -462,6 +464,8 @@ func (a *App) lgNestTreeFor(leadRef string, rowIdxByID map[string]int) *lgNestTr
 					// Thread is archived, filtered, or deleted from current view.
 					continue
 				}
+			} else if a.lgThreadGone(tid) {
+				continue
 			}
 			if tt := a.lgThreadTitle(tid); tt != "" {
 				title = tt
@@ -1319,6 +1323,7 @@ func (a *App) hdsLegionAlmaRow(c *ui.Context, p *theme.Palette, s lgNestSession)
 		a.hdsHoldCurrentSideForCrossOpen(false)
 		a.navigate(s.ThreadID)
 	}
+	a.lgThreadMenuOn(b, s.ThreadID)
 }
 
 // hdsLegionAlmaCmdHeader renders a collapsible Commander row in Herdr's sidebar
@@ -1372,6 +1377,7 @@ func (a *App) hdsLegionAlmaCmdHeader(c *ui.Context, p *theme.Palette, tree *lgNe
 	if b.Clicked() && !toggled {
 		a.leadOpen(tree.LeadOpen)
 	}
+	a.lgThreadMenuOn(b, strings.TrimPrefix(tree.LeadRef, "alma:"))
 	return b, toggled
 }
 

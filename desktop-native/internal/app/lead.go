@@ -90,7 +90,8 @@ type leadHub struct {
 	allVer    int                     // counts the answers, for the sidebar's nesting (lead_nest.go)
 	allAt     time.Time
 	allBusy   bool
-	allDirty  bool // lead_changed arrived while a LeadAll fetch was in flight
+	allDirty  bool                 // lead_changed arrived while a LeadAll fetch was in flight
+	goneAsked map[string]time.Time // chats the server was asked about, zero once it has them (legion_gone.go)
 	// unsupported: the server has no /api/lead (an older Alma); asked
 	// again after a while.
 	unsupportedAt time.Time
