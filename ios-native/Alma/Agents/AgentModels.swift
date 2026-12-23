@@ -1076,8 +1076,12 @@ struct HerdrAgentSettings: Equatable, Sendable {
     /// names until a reply or /model, /effort says. An older Mac sends none.
     var startModel: String?
     var startEffort: String?
+    /// How many tokens of the conversation the model last read, and the
+    /// window they are out of where the agent says it.
+    var contextTokens: Int?
+    var contextWindow: Int?
 
-    init(model: String? = nil, effort: String? = nil, aliases: [String: String] = [:], configured: [String] = [], defaultModel: String? = nil, startModel: String? = nil, startEffort: String? = nil) {
+    init(model: String? = nil, effort: String? = nil, aliases: [String: String] = [:], configured: [String] = [], defaultModel: String? = nil, startModel: String? = nil, startEffort: String? = nil, contextTokens: Int? = nil, contextWindow: Int? = nil) {
         self.model = model
         self.effort = effort
         self.aliases = aliases
@@ -1085,6 +1089,8 @@ struct HerdrAgentSettings: Equatable, Sendable {
         self.defaultModel = defaultModel
         self.startModel = startModel
         self.startEffort = startEffort
+        self.contextTokens = contextTokens
+        self.contextWindow = contextWindow
     }
 
     init(_ j: JSONValue?) {
@@ -1103,6 +1109,8 @@ struct HerdrAgentSettings: Equatable, Sendable {
         defaultModel = text(models?["default"])
         startModel = text(models?["start"])
         startEffort = text(models?["effort"])?.lowercased()
+        contextTokens = j?["contextTokens"]?.int.flatMap { $0 > 0 ? $0 : nil }
+        contextWindow = j?["contextWindow"]?.int.flatMap { $0 > 0 ? $0 : nil }
     }
 
     /// The aliases Claude Code's `/model` takes.

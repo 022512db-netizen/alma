@@ -58,17 +58,16 @@ final class ComposerStaysPutUITests: XCTestCase {
         let input = app.textViews.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 30), "no agent composer")
         let attach = app.buttons["Attach"].firstMatch
-        // Claude Code's model and level are the brain by +, as a new chat has them.
         let model = app.buttons["agentPicker"].firstMatch
         XCTAssertTrue(attach.waitForExistence(timeout: 10), "no +")
-        XCTAssertTrue(model.waitForExistence(timeout: 10), "no brain menu")
+        XCTAssertTrue(model.waitForExistence(timeout: 10), "no model button")
         input.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         input.empty(keeping: ["Message"])
-        check(app, "agent", input: input, buttons: [("+", attach)], drafts: [
+        check(app, "agent", input: input, buttons: [("+", attach), ("model", model)], drafts: [
             ("one-line", "Run the tests"),
-            ("past-one-line", "Run the tests on the sim"),
-            ("four-lines", "Run the tests on the sim again, then archive the app for TestFlight and tell me why"),
+            ("past-one-line", "Run the unit tests again, then archive the app"),
+            ("four-lines", "Run the unit tests again, then archive the app for TestFlight, and tell me which of them failed and why, one by one"),
         ])
     }
 

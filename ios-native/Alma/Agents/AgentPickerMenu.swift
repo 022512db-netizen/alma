@@ -1,183 +1,90 @@
 import SwiftUI
 
-/// A chat's model and thinking level behind the brain button to the right
-/// of +: a new chat's, picked for its start (WorktreeCreatingView), and a
-/// running Claude Code chat's, switched with `/model` and `/effort`
-/// (AgentComposer); one menu, whichever it is. The checks sit on what
-/// runs: a pick, else what the agent starts on with no flags. A short list
-/// is the menu's own rows; a long one (pi and omp list hundreds, by
-/// provider) opens the searchable sheet. `extra` adds a running chat's own
-/// rows (Compact context).
-struct AgentPickerMenu<Extra: View>: View {
+/// A chat's model, by name in the composer's row: a new chat's, picked for
+/// its start (WorktreeCreatingView), and a running one's, switched with
+/// `/model` (AgentComposer). The check sits on what runs: a pick, else what
+/// the agent starts on with no flags. A short list is the button's own
+/// menu; a long one (pi and omp list hundreds, by provider) opens the
+/// searchable sheet.
+struct AgentModelButton: View {
     let state: AgentPickerState
-    /// What `extra` shows, for a running chat its permission mode: the
-    /// menu redraws only when this or `state` changes (see PickerMenu).
-    var extraKey: AnyHashable = 0
     var onModel: (_ model: String?, _ custom: Bool) -> Void
-    var onEffort: (_ level: String?) -> Void
-    @ViewBuilder var extra: () -> Extra
     @State private var choosingModel = false
     @State private var typing = false
     @State private var typed = ""
-    @State private var actions = PickerActions()
+    @State private var open = false
+    @State private var pressed = false
 
-    var body: some View {
-        // Rows built on an earlier redraw call what the composer passes now.
-        let _ = actions.set(onModel: onModel, onEffort: onEffort)
-        PickerMenu(state: state, extraKey: extraKey, actions: actions,
-                   choosingModel: $choosingModel, typing: $typing, typed: $typed, extra: extra)
-            .equatable()
-            .accessibilityLabel("Model and effort")
-            .accessibilityValue(state.efforts.isEmpty ? state.modelName : "\(state.modelName) · \(state.effortName)")
-            .accessibilityIdentifier("agentPicker")
-            .sheet(isPresented: $choosingModel) {
-                AgentModelSheet(state: state, onModel: onModel)
-            }
-            .alert("Custom model", isPresented: $typing) {
-                TextField("Model ID", text: $typed)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("Use") { onModel(HerdrAgentSettings.customModel(typed), true) }
-                    .disabled(HerdrAgentSettings.customModel(typed).map(AgentLaunch.validModel) != true)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                if let note = state.customNote { Text(note) }
-            }
-            #if DEBUG
-            .onAppear {
-                if ProcessInfo.processInfo.environment["ALMA_DEV_LAUNCH_MODELS"] != nil { choosingModel = true }
-            }
-            #endif
-    }
-}
-
-/// The callbacks the menu's rows call, kept up to date by AgentPickerMenu
-/// without redrawing the menu.
-private final class PickerActions {
-    var onModel: (_ model: String?, _ custom: Bool) -> Void = { _, _ in }
-    var onEffort: (_ level: String?) -> Void = { _ in }
-
-    func set(onModel: @escaping (_ model: String?, _ custom: Bool) -> Void, onEffort: @escaping (_ level: String?) -> Void) {
-        self.onModel = onModel
-        self.onEffort = onEffort
-    }
-}
-
-/// The menu itself, redrawn only when what it shows changes. An agent at
-/// work redraws its composer several times a second, and each redraw of a
-/// Menu's content rebuilds the open menu: scrolled down a long one (the
-/// keyboard up leaves it little room), it jumped back to its top.
-private struct PickerMenu<Extra: View>: View, Equatable {
-    let state: AgentPickerState
-    let extraKey: AnyHashable
-    let actions: PickerActions
-    @Binding var choosingModel: Bool
-    @Binding var typing: Bool
-    @Binding var typed: String
-    let extra: () -> Extra
-
-    nonisolated static func == (a: Self, b: Self) -> Bool {
-        MainActor.assumeIsolated { a.state == b.state && a.extraKey == b.extraKey && a.actions === b.actions }
-    }
-
-    /// The models fit in the menu: a short list in one group.
+    /// The models fit in a menu: a short list in one group.
     private var inline: Bool {
         state.launch.models.count <= 10 && state.launch.sections.count <= 1
     }
 
+    private var modelID: String? { state.model ?? state.unlisted }
+
     var body: some View {
-        Menu {
-            if state.showsModel {
-                Section("Model") {
-                    if inline { modelRows } else {
-                        Button { choosingModel = true } label: {
-                            Label(state.modelName, systemImage: "cpu")
-                        }
-                    }
+        if state.showsModel {
+            button
+                .sheet(isPresented: $choosingModel) {
+                    AgentModelSheet(state: state, onModel: onModel)
                 }
-            }
-            if !state.efforts.isEmpty {
-                Section("Effort") {
-                    ForEach(state.efforts, id: \.self) { level in
-                        toggle(AgentLaunch.effortName(level), on: state.effort == level) { actions.onEffort(level) }
-                    }
+                .alert("Custom model", isPresented: $typing) {
+                    TextField("Model ID", text: $typed)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("Use") { onModel(HerdrAgentSettings.customModel(typed), true) }
+                        .disabled(HerdrAgentSettings.customModel(typed).map(AgentLaunch.validModel) != true)
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    if let note = state.customNote { Text(note) }
                 }
-            }
-            extra()
-            if state.stale {
-                Section { Text("Update Alma on the computer to see which is in use") }
-            }
-        } label: {
-            Image(systemName: "brain")
-                .font(.body.weight(.medium))
-                .foregroundStyle(Theme.Text.primary)
-                .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
-                .contentShape(Circle())
+                .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+                .layoutValue(key: ComposerBarLayout.Flexible.self, value: true)
+                #if DEBUG
+                .onAppear {
+                    if ProcessInfo.processInfo.environment["ALMA_DEV_LAUNCH_MODELS"] != nil { choosingModel = true }
+                }
+                #endif
         }
-        .menuOrder(.fixed)
-        .floatingChrome(Circle())
-        .buttonStyle(.pressable)
     }
 
     @ViewBuilder
-    private var modelRows: some View {
+    private var button: some View {
+        if inline {
+            ComposerModelFace(modelID: modelID, title: state.modelName)
+                .opacity(pressed ? 0.7 : 1)
+                .accessibilityHidden(true)
+                .overlay {
+                    AttachMenuButton(label: String(localized: "Model, \(state.modelName)"), identifier: "agentPicker",
+                                     items: { rows }, open: $open, pressed: $pressed)
+                }
+        } else {
+            ComposerModelButton(modelID: modelID, title: state.modelName, identifier: "agentPicker") { choosingModel = true }
+        }
+    }
+
+    private var rows: [AttachMenuItem] {
+        var rows: [AttachMenuItem] = []
         // A model in use that the list doesn't hold stays where it can be seen.
         if let m = state.unlisted {
-            toggle(HerdrAgentSettings.displayName(m), on: true) {}
+            rows.append(AttachMenuItem(title: HerdrAgentSettings.displayName(m), checked: true))
         }
         // Only a computer too old to name its default keeps the row.
         if state.offersDefault {
-            toggle(state.defaultModelRow, on: state.model == nil && state.unlisted == nil) { actions.onModel(nil, false) }
+            rows.append(AttachMenuItem(title: state.defaultModelRow, checked: state.model == nil && state.unlisted == nil) { onModel(nil, false) })
         }
-        ForEach(state.launch.models) { m in
-            toggle(m.name, on: m.id == state.model) { actions.onModel(m.id, false) }
+        for m in state.launch.models {
+            rows.append(AttachMenuItem(title: m.name, checked: m.id == state.model) { onModel(m.id, false) })
         }
-        Button("Custom model…") {
+        rows.append(AttachMenuItem(title: String(localized: "Custom model…")) {
             typed = ""
             typing = true
+        })
+        if state.stale {
+            rows.append(AttachMenuItem(title: String(localized: "Update Alma on the computer to see which is in use"),
+                                       disabled: true, startsGroup: true))
         }
-    }
-
-    /// Toggles, not buttons with a Label on the chosen one: a menu keeps
-    /// one checkmark column for toggles, so every name starts at the same
-    /// edge whether it is chosen or not.
-    private func toggle(_ name: String, on: Bool, _ action: @escaping () -> Void) -> some View {
-        Toggle(name, isOn: Binding(get: { on }, set: { _ in action() }))
-    }
-}
-
-extension AgentPickerMenu where Extra == EmptyView {
-    init(state: AgentPickerState, onModel: @escaping (_ model: String?, _ custom: Bool) -> Void, onEffort: @escaping (_ level: String?) -> Void) {
-        self.init(state: state, onModel: onModel, onEffort: onEffort, extra: { EmptyView() })
-    }
-}
-
-/// A new chat's brain button: the picks are kept for its start.
-struct AgentLaunchMenu: View {
-    let picker: AgentLaunchPicker
-
-    var body: some View {
-        AgentPickerMenu(state: picker.state, extraKey: picker.effectivePermissionMode, onModel: { model, custom in
-            Haptics.selection()
-            picker.choose(model: model, custom: custom)
-        }, onEffort: { level in
-            Haptics.selection()
-            picker.choose(effort: level)
-        }) {
-            if picker.supportsPermissionMode {
-                Section("Permission mode") {
-                    let cur = picker.effectivePermissionMode
-                    Toggle("Ask every time", isOn: Binding(get: { cur == "ask" }, set: { _ in
-                        Haptics.selection()
-                        picker.choose(permissionMode: "ask")
-                    }))
-                    Toggle("Full access", isOn: Binding(get: { cur == "bypass" }, set: { _ in
-                        Haptics.selection()
-                        picker.choose(permissionMode: "bypass")
-                    }))
-                }
-            }
-        }
+        return rows
     }
 }
 

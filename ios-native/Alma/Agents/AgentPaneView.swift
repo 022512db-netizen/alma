@@ -4361,7 +4361,7 @@ private struct AgentComposer: View {
     @State private var micHeld = false
     @State private var restored = false
     /// Claude Code's (or, in an agy chat, agy's) models and levels as the
-    /// computer lists them, for the brain menu; nil until it answers, or on
+    /// computer lists them, for the model button; nil until it answers, or on
     /// one too old to.
     @State private var claudeLaunch: AgentLaunch?
     /// The agent's slash commands, read once "/" is typed.
@@ -4549,62 +4549,16 @@ private struct AgentComposer: View {
                     .padding(.vertical, 6)
                 }
             }
-            // One row at every length: + and the brain stay on the left,
-            // send on the right, and a longer draft only makes the field
-            // taller. A draft past one line used to take the whole width
-            // with the buttons on a row under it, so they jumped from the
-            // side to below and back as the words crossed the line
-            // (X: @Alex540545947).
-            ComposerRowLayout {
-                Menu {
-                    Button("Photos & Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
-                    Button("Take Photo", systemImage: "camera") { takingPhoto = true }
-                    Button("Files", systemImage: "folder") { choosingFiles = true }
-                    if onGoalLoop != nil || agents.scheduledSendSupported { Divider() }
-                    if let onGoalLoop {
-                        Button("Goal or loop…", systemImage: GoalGlyph.goal) { onGoalLoop() }
-                    }
-                    if agents.scheduledSendSupported {
-                        // The field's words, sent by the computer at a set time.
-                        Button("Schedule a Send…", systemImage: "clock") { scheduling = true }
-                            .disabled(offline || editing.wrappedValue != nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Theme.Text.primary)
-                        .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
-                        .contentShape(Circle())
-                }
-                .floatingChrome(Circle())
-                .buttonStyle(.pressable)
-                .accessibilityLabel("Attach")
-                if let picker = modelPicker {
-                    AgentPickerMenu(state: picker, extraKey: permissionKey, onModel: switchModel, onEffort: switchEffort) {
-                        permissionSection
-                        Section {
-                            Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
-                        }
-                    }
-                    .task(id: (pane.agent ?? "") + "\u{0}" + (pane.cwd ?? "")) {
-                        if let kind = AgentPickerState.switchKind(pane.agent), let got = await agents.launchOptions(kind, cwd: pane.cwd) { claudeLaunch = got }
-                    }
-                } else if !quickCommands.isEmpty || pane.canSetPermission {
-                    quickMenu
-                }
+            AgentComposerCard(onTap: { draftFocus += 1 }) {
                 if dictation.state != .idle {
                     // Speaking: the words gather here, then go into the
                     // field to read over and send.
                     DictationPill(dictation: dictation, onSend: { words in
                         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         text = typed.isEmpty ? words : typed + " " + words
-                    }, sendSymbol: "checkmark", sendLabel: "Use these words")
-                    .floatingChrome(Capsule(), interactive: false)
+                    }, sendSymbol: "checkmark", sendLabel: "Use these words", plain: true)
+                    .frame(minHeight: 36)
                     .transition(.opacity)
-                    // It takes the field's slot: as a button it was given its
-                    // ideal width, the whole transcript on one line, and long
-                    // words pushed cancel and done off the screen.
-                    .layoutValue(key: ComposerFieldKey.self, value: true)
                 } else {
                     AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
                                        onReturn: { if canSend { submit() } },
@@ -4617,16 +4571,13 @@ private struct AgentComposer: View {
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
-                        .padding(.leading, 14)
-                        .padding(.trailing, 14 + agentOptimizeTrailingWidth)
-                        .padding(.vertical, 11)
-                        // One line is as tall as the round buttons beside it.
-                        .frame(minHeight: ComposerRowLayout.control)
+                        .padding(.leading, 12)
+                        .padding(.trailing, 12 + agentOptimizeTrailingWidth)
+                        .padding(.vertical, 7)
+                        .frame(minHeight: 36)
                         .overlay(alignment: .bottomTrailing) { agentOptimizeAccessories }
                         // The padding around the text takes a tap too, as the
-                        // chat's composer does: only the text view did, and
-                        // the capsule's lowest 11pt, on BottomLine beside a
-                        // sidebar, put no cursor anywhere.
+                        // chat's composer does: only the text view did.
                         .background {
                             Color.clear
                                 .contentShape(Rectangle())
@@ -4634,47 +4585,56 @@ private struct AgentComposer: View {
                         }
                         // A quick swipe up or down brings back what was sent (ComposerHistory).
                         .background(HistorySwipe(enabled: attachments.isEmpty, onSwipe: recallHistory))
-                        // Half the row's height: one line is a capsule, the buttons' shape drawn long.
-                        .floatingChrome(RoundedRectangle(cornerRadius: ComposerRowLayout.control / 2, style: .continuous), interactive: false)
-                        .layoutValue(key: ComposerFieldKey.self, value: true)
                 }
-                if showsMic {
-                    Button(action: startDictation) {
-                        Image(systemName: "mic.fill")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Theme.Palette.primaryForeground)
-                            .frame(width: ComposerRowLayout.glassLabel, height: ComposerRowLayout.glassLabel)
-                    }
-                    .glassButton(.circle, tint: Theme.accent)
-                    .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
-                    // Tap: talk until done is pressed. Hold: talk while
-                    // held, and letting go puts the words in the field.
-                    .overlay {
-                        HoldToTalkZone(onTap: startDictation,
-                                       onHoldBegan: holdMic,
-                                       onMove: { _ in },
-                                       onRelease: releaseMic,
-                                       onInterrupted: { releaseMic(.cancel) })
-                    }
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    .accessibilityLabel("Dictate")
-                    .accessibilityIdentifier("agentComposerMic")
-                } else if dictation.state == .idle {
-                    Button(action: submit) {
-                        Image(systemName: "arrow.up")
-                            .font(.body.weight(.bold))
-                            .foregroundStyle(canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
-                            .frame(width: ComposerRowLayout.glassLabel, height: ComposerRowLayout.glassLabel)
-                            .symbolEffect(.pulse, isActive: sending)
-                    }
-                    .glassButton(.circle, tint: canSend ? Theme.accent : nil)
-                    .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
-                    .disabled(!canSend)
-                    .animation(Motion.snappy, value: canSend)
-                    .accessibilityLabel("Send")
+                AgentAttachButton {
+                    [AttachMenuItem(title: String(localized: "Photos & Videos"), image: "photo.on.rectangle") { choosingPhotos = true },
+                     AttachMenuItem(title: String(localized: "Take Photo"), image: "camera") { takingPhoto = true },
+                     AttachMenuItem(title: String(localized: "Files"), image: "folder") { choosingFiles = true }]
                 }
+                if !moreItems.isEmpty { AgentMoreButton { moreItems } }
+                if let picker = modelPicker {
+                    if !picker.efforts.isEmpty { AgentEffortButton(state: picker) { switchEffort($0) } }
+                    AgentModelButton(state: picker, onModel: switchModel)
+                } else if chat?.settings.model != nil || quickCommands.contains("model") {
+                    AgentOwnModelButton(model: chat?.settings.model,
+                                        onSwitch: quickCommands.contains("model") ? { pick("/model") } : nil)
+                }
+                if let settings = chat?.settings {
+                    AgentContextButton(settings: settings, onCompact: canCompact ? { pick("/compact") } : nil)
+                }
+                ZStack {
+                    if showsMic {
+                        Button(action: startDictation) {
+                            Image(systemName: "mic.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.Personal.onPrimary)
+                                .frame(width: ComposerTools.sendSize, height: ComposerTools.sendSize)
+                                .background(Theme.Personal.primary, in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.pressable)
+                        // Tap: talk until done is pressed. Hold: talk while
+                        // held, and letting go puts the words in the field.
+                        .overlay {
+                            HoldToTalkZone(onTap: startDictation,
+                                           onHoldBegan: holdMic,
+                                           onMove: { _ in },
+                                           onRelease: releaseMic,
+                                           onInterrupted: { releaseMic(.cancel) })
+                        }
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        .accessibilityLabel("Dictate")
+                        .accessibilityIdentifier("agentComposerMic")
+                    } else if dictation.state == .idle {
+                        AgentSendButton(canSend: canSend, sending: sending, action: submit)
+                            .animation(Motion.snappy, value: canSend)
+                    }
+                }
+                .frame(width: ComposerTools.sendSize, height: ComposerTools.sendSize)
             }
-            .padding(.horizontal, Theme.Spacing.gutter)
+            .task(id: (pane.agent ?? "") + "\u{0}" + (pane.cwd ?? "")) {
+                if let kind = AgentPickerState.switchKind(pane.agent), let got = await agents.launchOptions(kind, cwd: pane.cwd) { claudeLaunch = got }
+            }
             .animation(Motion.snappy, value: dictation.state == .idle)
             .animation(Motion.snappy, value: showsMic)
         }
@@ -5106,7 +5066,7 @@ private struct AgentComposer: View {
                         Image(systemName: "arrow.uturn.backward")
                             .font(.system(size: 15, weight: .regular))
                             .foregroundStyle(Theme.Text.secondary)
-                            .frame(width: 30, height: ComposerRowLayout.control)
+                            .frame(width: 30, height: 36)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -5146,7 +5106,7 @@ private struct AgentComposer: View {
                                     .foregroundStyle(Theme.Text.secondary)
                             }
                         }
-                        .frame(width: 30, height: ComposerRowLayout.control)
+                        .frame(width: 30, height: 36)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -5229,63 +5189,47 @@ private struct AgentComposer: View {
     }
 
     /// The agent's own /model and /compact, when it has them: what the
-    /// brain menu holds for an agent other than Claude Code (Discord: -。-).
+    /// model button and More offer for an agent other than Claude Code (Discord: -。-).
     private var quickCommands: [String] {
         let names = Set(AgentCommand.builtIn(pane.agent).map(\.name))
         return ["model", "compact"].filter(names.contains)
     }
 
-    /// Switch model (the agent's own picker, which shows as its question)
-    /// and Compact context, a tap away.
-    /// What permissionSection shows, so the brain menu redraws when it changes.
-    private var permissionKey: [String?] {
-        [pane.id, pane.canSetPermission ? pane.effectivePermissionMode : "-", agents.restarts[pane.id]?.running == true ? "busy" : nil]
+    private var canCompact: Bool { modelPicker != nil || quickCommands.contains("compact") }
+
+    /// What More holds: what the chat can do beyond a message.
+    private var moreItems: [AttachMenuItem] {
+        var rows: [AttachMenuItem] = []
+        if let onGoalLoop {
+            rows.append(AttachMenuItem(title: String(localized: "Goal or loop…"), image: GoalGlyph.goal, action: onGoalLoop))
+        }
+        if agents.scheduledSendSupported {
+            // The field's words, sent by the computer at a set time.
+            let blank = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            rows.append(AttachMenuItem(title: String(localized: "Schedule a Send…"), image: "clock",
+                                       disabled: offline || editing.wrappedValue != nil || blank) { scheduling = true })
+        }
+        if canCompact {
+            rows.append(AttachMenuItem(title: String(localized: "Compact context"), image: "rectangle.compress.vertical") { pick("/compact") })
+        }
+        return rows + permissionItems
     }
 
-    @ViewBuilder
-    private var permissionSection: some View {
-        if pane.canSetPermission {
-            let cur = pane.effectivePermissionMode ?? "ask"
-            let busy = agents.restarts[pane.id]?.running == true
-            Section("Permission mode") {
-                if cur == "auto" {
-                    Toggle("Auto mode", isOn: .constant(true))
-                        .disabled(true)
-                }
-                Toggle("Ask every time", isOn: Binding(get: { cur == "ask" }, set: { _ in
-                    Haptics.impact(.medium)
-                    agents.setPermissionMode(pane, mode: "ask")
-                }))
-                .disabled(busy)
-                Toggle("Full access", isOn: Binding(get: { cur == "bypass" }, set: { _ in
-                    Haptics.impact(.medium)
-                    agents.setPermissionMode(pane, mode: "bypass")
-                }))
-                .disabled(busy)
-            }
+    private var permissionItems: [AttachMenuItem] {
+        guard pane.canSetPermission else { return [] }
+        let cur = pane.effectivePermissionMode ?? "ask"
+        let busy = agents.restarts[pane.id]?.running == true
+        func set(_ mode: String) {
+            Haptics.impact(.medium)
+            agents.setPermissionMode(pane, mode: mode)
         }
-    }
-
-    private var quickMenu: some View {
-        Menu {
-            if quickCommands.contains("model") {
-                Button("Switch model…", systemImage: "cpu") { pick("/model") }
-            }
-            if quickCommands.contains("compact") {
-                Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
-            }
-            permissionSection
-        } label: {
-            Image(systemName: "brain")
-                .font(.body.weight(.medium))
-                .foregroundStyle(Theme.Text.primary)
-                .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
-                .contentShape(Circle())
-        }
-        .menuOrder(.fixed)
-        .floatingChrome(Circle())
-        .buttonStyle(.pressable)
-        .accessibilityLabel("Model and context")
+        var rows: [AttachMenuItem] = []
+        if cur == "auto" { rows.append(AttachMenuItem(title: String(localized: "Auto mode"), disabled: true, checked: true)) }
+        rows.append(AttachMenuItem(title: String(localized: "Ask every time"), disabled: busy, checked: cur == "ask") { set("ask") })
+        rows.append(AttachMenuItem(title: String(localized: "Full access"), disabled: busy, checked: cur == "bypass") { set("bypass") })
+        rows[0].startsGroup = true
+        rows[0].groupTitle = String(localized: "Permission mode")
+        return rows
     }
 
     /// Sends a command without touching what is being typed.
@@ -5832,92 +5776,6 @@ private extension View {
         }
     }
 }
-
-/// Marks the composer's text field among the row's views.
-struct ComposerFieldKey: LayoutValueKey {
-    static let defaultValue = false
-}
-
-/// The composer's row: the buttons, the field between them, the send
-/// button last, on one row at every length of the draft. A longer draft
-/// makes the field taller and nothing else moves: the buttons stay where
-/// they were, on the field's lowest line (iMessage's rule), so the eye
-/// finds + and send in the same place whatever has been typed.
-///
-/// One rule for the row: every round button is `control` across, a
-/// line of the field is `control` tall, `spacing` lies between any two
-/// neighbours. The buttons are centred on the field's one-line height
-/// measured from the bottom: on one line that is the row's middle (at a
-/// large text size too, where a line is taller than a button), and a
-/// field that grows upward leaves them on its last line.
-struct ComposerRowLayout: Layout {
-    /// The round buttons' diameter and one line of the field's height:
-    /// the sidebar's search field (ListSearch) is as tall, so the two
-    /// share a centre line on an iPad.
-    static let control: CGFloat = 44
-    /// What a glass circle's label takes: the glass pads it by
-    /// `GlassButton.inset` on each side to `control`.
-    static let glassLabel = control - 2 * GlassButton.inset
-    static let spacing: CGFloat = 8
-
-    var spacing: CGFloat = Self.spacing
-
-    private func split(_ subviews: Subviews) -> (lead: [LayoutSubview], field: LayoutSubview?, trail: [LayoutSubview]) {
-        let all = Array(subviews)
-        guard let i = all.firstIndex(where: { $0[ComposerFieldKey.self] }) else { return (all, nil, []) }
-        return (Array(all[..<i]), all[i], Array(all[(i + 1)...]))
-    }
-
-    private func sizes(_ views: [LayoutSubview]) -> [CGSize] { views.map { $0.sizeThatFits(.unspecified) } }
-
-    private func rowWidth(_ sizes: [CGSize]) -> CGFloat {
-        sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(sizes.count - 1, 0))
-    }
-
-    /// The field's width: the row less the buttons on either side.
-    private func fieldWidth(_ width: CGFloat, _ buttons: [CGSize]) -> CGFloat {
-        max(width - rowWidth(buttons) - (buttons.isEmpty ? 0 : spacing), 0)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 320
-        let (lead, field, trail) = split(subviews)
-        let buttons = sizes(lead) + sizes(trail)
-        let buttonsHeight = buttons.map(\.height).max() ?? 0
-        guard let field else { return CGSize(width: width, height: buttonsHeight) }
-        let h = field.sizeThatFits(ProposedViewSize(width: fieldWidth(width, buttons), height: nil)).height
-        return CGSize(width: width, height: max(h, buttonsHeight))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (lead, field, trail) = split(subviews)
-        let leadSizes = sizes(lead), trailSizes = sizes(trail)
-        let buttonsHeight = (leadSizes + trailSizes).map(\.height).max() ?? 0
-        let w = fieldWidth(bounds.width, leadSizes + trailSizes)
-        // One line of the field: offered no height it keeps its least, a
-        // line (AgentComposerField) in its padding and minimum height.
-        let oneLine = field.map { f in
-            min(f.sizeThatFits(ProposedViewSize(width: w, height: 0)).height,
-                f.sizeThatFits(ProposedViewSize(width: w, height: nil)).height)
-        } ?? 0
-        let mid = bounds.maxY - max(buttonsHeight, oneLine) / 2
-        var x = bounds.minX
-        for (view, size) in zip(lead, leadSizes) {
-            view.place(at: CGPoint(x: x, y: mid), anchor: .leading, proposal: ProposedViewSize(size))
-            x += size.width + spacing
-        }
-        var right = bounds.maxX
-        for (view, size) in zip(trail, trailSizes).reversed() {
-            right -= size.width
-            view.place(at: CGPoint(x: right, y: mid), anchor: .leading, proposal: ProposedViewSize(size))
-            right -= spacing
-        }
-        guard let field else { return }
-        let h = field.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
-        field.place(at: CGPoint(x: x, y: bounds.maxY), anchor: .bottomLeading, proposal: ProposedViewSize(width: w, height: h))
-    }
-}
-
 
 /// What Ship sends, and what its chevron offers besides: the steps that
 /// take a finished change out of the working tree, asked of the agent in

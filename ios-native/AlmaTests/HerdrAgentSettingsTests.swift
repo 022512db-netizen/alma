@@ -158,4 +158,19 @@ final class HerdrAgentSettingsTests: XCTestCase {
         XCTAssertEqual(other.unlisted, "Gemini 9")
         XCTAssertEqual(other.efforts, AgentPickerState.agyEfforts)
     }
+
+    /// The context in use shows beside the model; the window's size only
+    /// where the computer knows it (Discord: 许浩然).
+    func testContextInUse() {
+        let s = HerdrAgentSettings(["contextTokens": 48200, "contextWindow": 258400])
+        XCTAssertEqual(s.contextTokens, 48200)
+        XCTAssertEqual(s.contextWindow, 258400)
+        let none = HerdrAgentSettings(["contextTokens": 0, "contextWindow": -1])
+        XCTAssertNil(none.contextTokens, "a chat with no reply yet has nothing to say")
+        XCTAssertNil(none.contextWindow)
+        XCTAssertNil(HerdrAgentSettings(["model": "opus"]).contextTokens, "an older computer sends none")
+        XCTAssertEqual(ContextUsage.brief(940), "940")
+        XCTAssertEqual(ContextUsage.brief(48200), "48K")
+        XCTAssertEqual(ContextUsage.brief(1_240_000), "1.2M")
+    }
 }

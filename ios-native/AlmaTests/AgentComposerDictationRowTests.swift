@@ -5,21 +5,22 @@ import XCTest
 
 /// Long dictated words must leave the pill's cancel and done buttons on the
 /// screen (X: @Neil5173): the pill sat in the composer's row as a button,
-/// which is given its ideal width — the whole transcript on one line.
+/// which is given its ideal width — the whole transcript on one line. It
+/// has the card's field's place, which is the width there is.
 @MainActor
 final class AgentComposerDictationRowTests: XCTestCase {
     private final class Box { var doneMaxX: CGFloat = 0 }
 
     private struct Row: View {
         let box: Box
-        let asField: Bool
         let words = String(repeating: "帮我把这个页面的标题改成深色模式下也能看清，然后再检查一遍 ", count: 6)
 
         var body: some View {
-            ComposerRowLayout {
-                Color.gray.frame(width: 44, height: 44)
+            ComposerBarLayout(card: true) {
                 pill
-                    .layoutValue(key: ComposerFieldKey.self, value: asField)
+                Color.gray.frame(width: 32, height: 32)
+                    .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+                Color.gray.frame(width: 38, height: 38)
             }
             .padding(.horizontal, 16)
         }
@@ -35,11 +36,11 @@ final class AgentComposerDictationRowTests: XCTestCase {
         }
     }
 
-    private func doneMaxX(asField: Bool) throws -> (CGFloat, CGFloat) {
+    private func doneMaxX() throws -> (CGFloat, CGFloat) {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         let box = Box()
-        window.rootViewController = UIHostingController(rootView: Row(box: box, asField: asField))
+        window.rootViewController = UIHostingController(rootView: Row(box: box))
         window.makeKeyAndVisible()
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         defer { window.isHidden = true }
@@ -47,14 +48,8 @@ final class AgentComposerDictationRowTests: XCTestCase {
     }
 
     func testLongWordsKeepTheButtonsOnScreen() throws {
-        let (x, width) = try doneMaxX(asField: true)
+        let (x, width) = try doneMaxX()
         XCTAssertGreaterThan(x, 0)
         XCTAssertLessThanOrEqual(x, width, "done is off the screen")
-    }
-
-    /// The bug itself: laid out as a button, the pill runs off the screen.
-    func testAsAButtonThePillOverflows() throws {
-        let (x, width) = try doneMaxX(asField: false)
-        XCTAssertGreaterThan(x, width)
     }
 }

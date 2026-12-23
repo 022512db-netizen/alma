@@ -28,4 +28,14 @@ struct ContextUsage: Equatable, Sendable {
         if n >= 1000 { return String(format: "%.1fK", Double(n) / 1e3) }
         return "\(n)"
     }
+
+    /// The figure on its own in a composer's tools row: "48K", "1.2M".
+    static func brief(_ n: Int) -> String {
+        if n >= 999_500 {
+            let m = String(format: "%.1f", Double(n) / 1e6)
+            return (m.hasSuffix(".0") ? String(m.dropLast(2)) : m) + "M"
+        }
+        if n >= 1000 { return "\(Int((Double(n) / 1e3).rounded()))K" }
+        return "\(n)"
+    }
 }

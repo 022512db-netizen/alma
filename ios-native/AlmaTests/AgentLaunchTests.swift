@@ -188,7 +188,7 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(p.state.defaultModelRow, String(localized: "Default · \("Opus")"))
         XCTAssertEqual(p.state.defaultEffortRow, String(localized: "Default · \(L("High"))"))
         XCTAssertFalse(p.state.modelSet, "the agent's own default stays quiet")
-        XCTAssertEqual(p.state.model, "opus", "the brain menu checks what runs, not a Default row")
+        XCTAssertEqual(p.state.model, "opus", "the model menu checks what runs, not a Default row")
         XCTAssertEqual(p.state.effort, "high")
         XCTAssertFalse(p.state.offersDefault)
         XCTAssertNil(p.state.unlisted)

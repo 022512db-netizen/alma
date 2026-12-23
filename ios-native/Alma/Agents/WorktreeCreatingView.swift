@@ -655,6 +655,20 @@ struct WorktreeCreatingView: View {
         await creations.upload(c, image: nil, data: data, mimeType: mime, name: url.lastPathComponent)
     }
 
+    private func permissionItems(_ picker: AgentLaunchPicker) -> [AttachMenuItem] {
+        let cur = picker.effectivePermissionMode
+        func row(_ title: String, _ mode: String) -> AttachMenuItem {
+            AttachMenuItem(title: title, checked: cur == mode) {
+                Haptics.selection()
+                picker.choose(permissionMode: mode)
+            }
+        }
+        var rows = [row(String(localized: "Ask every time"), "ask"), row(String(localized: "Full access"), "bypass")]
+        rows[0].startsGroup = true
+        rows[0].groupTitle = String(localized: "Permission mode")
+        return rows
+    }
+
     @ViewBuilder
     private func composerBar(_ c: WorktreeCreation) -> some View {
         @Bindable var bindable = c
@@ -733,34 +747,7 @@ struct WorktreeCreatingView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.horizontal, Theme.Spacing.gutter)
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                if c.canUpload {
-                    let full = c.attachments.count >= WorktreeCreation.maxAttachments
-                    Menu {
-                        Button("Photos & Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
-                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                            Button("Take Photo", systemImage: "camera") { takingPhoto = true }
-                        }
-                        Button("Files", systemImage: "folder") { choosingFiles = true }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(full ? Theme.Text.secondary : Theme.Text.primary)
-                            .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
-                            .contentShape(Circle())
-                    }
-                    .floatingChrome(Circle())
-                    .buttonStyle(.pressable)
-                    .disabled(full)
-                    .accessibilityLabel("Attach")
-                }
-                // The model and level the agent starts on, until the first
-                // message goes: the brain by +, as a running chat has it.
-                if c.pendingPrompt == nil, let picker = c.picker, picker.shown {
-                    AgentLaunchMenu(picker: picker)
-                        .transition(.opacity)
-                }
-
+            AgentComposerCard(onTap: { focusRequest += 1 }) {
                 AgentComposerField(
                     text: $bindable.draft,
                     placeholder: placeholder,
@@ -780,30 +767,42 @@ struct WorktreeCreatingView: View {
                         }
                     }
                 )
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-                .frame(minHeight: ComposerRowLayout.control)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .frame(minHeight: 36)
                 .background {
                     Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture { focusRequest += 1 }
                 }
-                .floatingChrome(RoundedRectangle(cornerRadius: ComposerRowLayout.control / 2, style: .continuous), interactive: false)
-
-                Button(action: submit) {
-                    Image(systemName: "arrow.up")
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
-                        .frame(width: ComposerRowLayout.glassLabel, height: ComposerRowLayout.glassLabel)
-                        .symbolEffect(.pulse, isActive: c.busy)
+                if c.canUpload {
+                    AgentAttachButton(disabled: c.attachments.count >= WorktreeCreation.maxAttachments) {
+                        var rows = [AttachMenuItem(title: String(localized: "Photos & Videos"), image: "photo.on.rectangle") { choosingPhotos = true }]
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            rows.append(AttachMenuItem(title: String(localized: "Take Photo"), image: "camera") { takingPhoto = true })
+                        }
+                        rows.append(AttachMenuItem(title: String(localized: "Files"), image: "folder") { choosingFiles = true })
+                        return rows
+                    }
                 }
-                .glassButton(.circle, tint: canSend ? Theme.accent : nil)
-                .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
-                .disabled(!canSend)
-                .animation(Motion.snappy, value: canSend)
-                .accessibilityLabel("Send")
+                // The permission mode, level and model the agent starts on,
+                // until the first message goes, where a running chat has them.
+                if c.pendingPrompt == nil, let picker = c.picker, picker.shown {
+                    if picker.supportsPermissionMode { AgentMoreButton { permissionItems(picker) } }
+                    if !picker.state.efforts.isEmpty {
+                        AgentEffortButton(state: picker.state) { level in
+                            Haptics.selection()
+                            picker.choose(effort: level)
+                        }
+                    }
+                    AgentModelButton(state: picker.state) { model, custom in
+                        Haptics.selection()
+                        picker.choose(model: model, custom: custom)
+                    }
+                }
+                AgentSendButton(canSend: canSend, sending: c.busy, action: submit)
+                    .animation(Motion.snappy, value: canSend)
             }
-            .padding(.horizontal, Theme.Spacing.gutter)
         }
         .padding(.top, 8)
         .padding(.bottom, 8)

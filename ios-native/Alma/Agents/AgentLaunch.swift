@@ -462,7 +462,7 @@ final class AgentLaunchPicker {
     /// The levels the picked model takes; empty hides the level picker.
     var efforts: [String] { launch?.efforts(for: pick.model) ?? [] }
 
-    /// What the brain menu and the sheet show and check. With nothing
+    /// What the model and effort buttons and the sheet show and check. With nothing
     /// picked the agent starts on its own default, checked as the model and
     /// level that is (`current`), so the menu names what runs, never
     /// "Default"; only a computer too old to say keeps a Default row.
@@ -545,7 +545,7 @@ final class AgentLaunchPicker {
     }
 }
 
-/// What the brain menu (AgentPickerMenu) shows and checks, in a
+/// What the model and effort buttons show and check, in a
 /// new chat (AgentLaunchPicker.state, remembered for its start) and in a
 /// running Claude Code chat (`running`, sent as `/model` and `/effort`):
 /// one list, one look, whichever it is.

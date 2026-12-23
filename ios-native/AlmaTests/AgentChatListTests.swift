@@ -193,6 +193,67 @@ final class AgentChatListTests: XCTestCase {
         XCTAssertFalse(list.follow)
     }
 
+    /// A message sent, and the agent goes straight to a tool: the sent row
+    /// gives way to the transcript's, the calls come one by one into one
+    /// row that grows, folds and is closed by the answer. The page was blank
+    /// here until the conversation was opened again (Discord: tuantuantrader).
+    func testRowsStayOnScreenAsASentMessageIsAnsweredWithTools() throws {
+        func item(_ id: String, _ kind: String, _ more: [String: JSONValue]) -> HerdrChatItem {
+            HerdrChatItem(.object(["id": .string(id), "kind": .string(kind)].merging(more) { _, b in b }))!
+        }
+        func tool(_ id: String, done: Bool, lines: Int = 0) -> HerdrChatItem {
+            var t: [String: JSONValue] = ["id": .string("t-" + id), "name": "Bash", "done": .bool(done), "input": ["command": "swift test"]]
+            if lines > 0 { t["result"] = .string((1...lines).map { "line \($0) of the output" }.joined(separator: "\n")) }
+            return item(id, "tool", ["tool": .object(t)])
+        }
+        // From the end, with the keyboard up as after sending, and from
+        // part way up, where the send takes the reader back down.
+        for (name, up) in [("at the end", false), ("reading further up", true)] {
+            let (stage, list, window) = try host(Self.content(0..<200))
+            let base = (0..<200).map { Self.item($0) }
+            stage.bottom = 456
+            settle(0.3)
+            if up {
+                XCTAssertTrue(stage.handle.scroll(to: "m60", fraction: 0.3, animated: false))
+                settle(0.1)
+            }
+            func check(_ at: String) {
+                // Every frame for a while, not only once it has settled.
+                for frame in 0..<8 {
+                    window.layoutIfNeeded()
+                    XCTAssertFalse(shown(list).isEmpty, "\(name): blank, \(at), frame \(frame)")
+                    settle(0.016)
+                }
+            }
+            for turn in 0..<4 {
+                let sent = "s\(turn)", calls = (0..<6).map { "c\(turn)-\($0)" }
+                var said = stage.content.live.flatMap(\.items)
+                if turn == 0 { XCTAssertEqual(said, base) }
+                stage.content.sending = [item("out-" + sent, "user", ["text": "Run the tests again"])]
+                stage.sendSeq += 1
+                check("turn \(turn) sent")
+                // The transcript has it, and the first call at once.
+                said.append(item(sent, "user", ["text": "Run the tests again"]))
+                let before = said
+                stage.content.sending = []
+                stage.content.live = AgentChatGroup.grouping(before + [tool(calls[0], done: false)])
+                check("turn \(turn) the first call")
+                for n in 1..<calls.count {
+                    let run = calls[..<n].map { tool($0, done: true, lines: 40) } + [tool(calls[n], done: false)]
+                    stage.content.live = AgentChatGroup.grouping(before + run)
+                    if n == 3 { stage.bottom = turn % 2 == 0 ? 120 : 456 }
+                    check("turn \(turn) call \(n + 1)")
+                }
+                let run = calls.map { tool($0, done: true, lines: 40) }
+                stage.content.live = AgentChatGroup.grouping(before + run + [item("a\(turn)", "assistant", ["text": "All green."])])
+                check("turn \(turn) answered")
+            }
+            settle(1.2)
+            XCTAssertEqual(shown(list).last, "a3", "\(name): the answer is not on the screen")
+            XCTAssertLessThan(abs(endGap(list)), 1, name)
+        }
+    }
+
     /// While reading further up, neither the keyboard nor a reply moves the page.
     func testTheReadersPlaceHoldsUnderTheKeyboardAndReplies() throws {
         let (stage, list, window) = try host(Self.content(0..<200))

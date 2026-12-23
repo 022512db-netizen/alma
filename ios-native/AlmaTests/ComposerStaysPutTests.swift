@@ -4,9 +4,10 @@ import XCTest
 @testable import Alma
 
 /// The composer's buttons stay where they are whatever the draft's length
-/// (X: @Alex540545947): + and the brain on the left, send on the right,
-/// on the field's last line. Only the field grows taller. A draft past
-/// one line used to move them to a row under the field, and back again.
+/// (X: @Alex540545947): + on the left and send on the right, on a pill's
+/// last line or in a card's row under the field. Only the field grows
+/// taller. A draft past one line used to move them to a row under the
+/// field, and back again.
 @MainActor
 final class ComposerStaysPutTests: XCTestCase {
     private final class Frames {
@@ -40,25 +41,6 @@ final class ComposerStaysPutTests: XCTestCase {
             .padding(.vertical, 11)
             .frame(minHeight: 44)
             .modifier(Probe(set: set))
-    }
-
-    /// The herdr agent's row: +, the brain, the field, send.
-    private struct AgentRow: View {
-        let text: String
-        let frames: Frames
-        var body: some View {
-            VStack {
-                Spacer()
-                ComposerRowLayout {
-                    ComposerStaysPutTests.button { frames.plus = $0 }
-                    ComposerStaysPutTests.button { frames.brain = $0 }
-                    ComposerStaysPutTests.field(text) { frames.field = $0 }
-                        .layoutValue(key: ComposerFieldKey.self, value: true)
-                    ComposerStaysPutTests.button { frames.send = $0 }
-                }
-                .padding(.horizontal, 16)
-            }
-        }
     }
 
     /// Alma's own chat: the pill, + on the left, send on the right.
@@ -96,7 +78,7 @@ final class ComposerStaysPutTests: XCTestCase {
         }
     }
 
-    private func assertStaysPut(_ all: [(String, Frames)], brain: Bool, file: StaticString = #filePath, line: UInt = #line) {
+    private func assertStaysPut(_ all: [(String, Frames)], file: StaticString = #filePath, line: UInt = #line) {
         let rest = all[0].1
         XCTAssertGreaterThan(rest.field.width, 0, "not laid out", file: file, line: line)
         for (text, f) in all {
@@ -108,10 +90,6 @@ final class ComposerStaysPutTests: XCTestCase {
             XCTAssertEqual(f.field.maxY, f.send.maxY, accuracy: 0.5, "\(name): the buttons are not on the field's last line", file: file, line: line)
             XCTAssertLessThanOrEqual(f.plus.maxX, f.field.minX, "\(name): + is not beside the field", file: file, line: line)
             XCTAssertGreaterThanOrEqual(f.send.minX, f.field.maxX, "\(name): send is not beside the field", file: file, line: line)
-            if brain {
-                XCTAssertEqual(f.brain.minX, rest.brain.minX, accuracy: 0.5, "\(name): the brain moved sideways", file: file, line: line)
-                XCTAssertEqual(f.brain.maxY, rest.brain.maxY, accuracy: 0.5, "\(name): the brain moved up or down", file: file, line: line)
-            }
         }
         XCTAssertGreaterThan(all[3].1.field.height, all[1].1.field.height + 40, "four lines did not make the field taller", file: file, line: line)
     }
@@ -120,13 +98,14 @@ final class ComposerStaysPutTests: XCTestCase {
     /// brain (a glyph and a label, the glyph alone when short of room),
     /// the model, then send.
     private struct CardRow: View {
+        var text = ""
         let model: String
         let frames: Frames
         var body: some View {
             VStack {
                 Spacer()
                 ComposerBarLayout(card: true) {
-                    ComposerStaysPutTests.field("") { frames.field = $0 }
+                    ComposerStaysPutTests.field(text) { frames.field = $0 }
                     ComposerStaysPutTests.button { frames.plus = $0 }
                         .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
                     ComposerStaysPutTests.button { _ in }
@@ -172,11 +151,24 @@ final class ComposerStaysPutTests: XCTestCase {
         }
     }
 
-    func testAgentRowKeepsItsButtonsAtEveryLength() throws {
-        assertStaysPut(try frames { AgentRow(text: $0, frames: $1) }, brain: true)
+    /// An agent's composer is a card at every length: the field grows
+    /// upward and its row stays where it was.
+    func testCardKeepsItsRowAtEveryLength() throws {
+        let all = try frames { CardRow(text: $0, model: "Opus 5.5", frames: $1) }
+        let rest = all[0].1
+        XCTAssertGreaterThan(rest.field.width, 0, "not laid out")
+        for (text, f) in all {
+            let name = text.isEmpty ? "empty" : "\"\(text.prefix(12))…\""
+            for (what, now, then) in [("+", f.plus, rest.plus), ("effort", f.brain, rest.brain), ("the model", f.model, rest.model), ("send", f.send, rest.send)] {
+                XCTAssertEqual(now.minX, then.minX, accuracy: 0.5, "\(name): \(what) moved sideways")
+                XCTAssertEqual(now.maxY, then.maxY, accuracy: 0.5, "\(name): \(what) moved up or down")
+            }
+            XCTAssertLessThanOrEqual(f.field.maxY, f.plus.minY + 0.5, "\(name): the field runs into the row")
+        }
+        XCTAssertGreaterThan(all[3].1.field.height, all[1].1.field.height + 40, "four lines did not make the field taller")
     }
 
     func testPillKeepsItsButtonsAtEveryLength() throws {
-        assertStaysPut(try frames { PillRow(text: $0, frames: $1) }, brain: false)
+        assertStaysPut(try frames { PillRow(text: $0, frames: $1) })
     }
 }

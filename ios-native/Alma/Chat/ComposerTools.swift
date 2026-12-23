@@ -11,7 +11,7 @@ enum ComposerTools {
 }
 
 /// A tools-row button's face: a glyph or a short label, ink at rest.
-private struct ToolFace<Content: View>: View {
+struct ToolFace<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -47,10 +47,14 @@ struct ComposerMoreButton: View {
 /// How hard the model thinks: the level in use, a menu of the model's levels.
 struct ComposerEffortButton: View {
     let levels: [String]
-    let selection: String
+    /// The level checked; nil: none picked, and `unset` is what to call it.
+    let selection: String?
+    var unset = String(localized: "Default")
     @Binding var open: Bool
     let onSelect: (String) -> Void
     @State private var pressed = false
+
+    private var level: String { selection.map(ModelPickerView.label) ?? unset }
 
     var body: some View {
         // Short of room (a long model name beside it), the glyph alone;
@@ -59,7 +63,7 @@ struct ComposerEffortButton: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 5) {
                     Image(systemName: "brain").font(.system(size: 13, weight: .medium))
-                    Text(ModelPickerView.label(selection))
+                    Text(level)
                 }
                 Image(systemName: "brain").font(.system(size: 13, weight: .medium))
             }
@@ -67,7 +71,7 @@ struct ComposerEffortButton: View {
         .opacity(pressed ? 0.7 : 1)
         .accessibilityHidden(true)
         .overlay {
-            AttachMenuButton(label: String(localized: "Reasoning effort, \(ModelPickerView.label(selection))"),
+            AttachMenuButton(label: String(localized: "Reasoning effort, \(level)"),
                              identifier: "composerEffort",
                              items: { [levels, selection, onSelect] in
                                  levels.reversed().map { level in
@@ -94,6 +98,7 @@ struct ComposerModelButton: View {
     let modelID: String?
     let title: String
     var detail: String? = nil
+    var identifier = "composerModel"
     let action: () -> Void
 
     var body: some View {
@@ -101,27 +106,38 @@ struct ComposerModelButton: View {
             Haptics.selection()
             action()
         } label: {
-            ToolFace {
-                ModelMark(modelID: modelID)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
-                        .lineLimit(detail == nil ? 2 : 1)
-                        .truncationMode(.middle)
-                    if let detail {
-                        Text(detail)
-                            .font(.caption2)
-                            .foregroundStyle(Theme.Personal.ink.opacity(0.45))
-                            .truncationMode(.middle)
-                    }
-                }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(Theme.Personal.ink.opacity(0.4))
-            }
+            ComposerModelFace(modelID: modelID, title: title, detail: detail)
         }
         .buttonStyle(PressableStyle(scale: 0.97, dim: 0.7))
         .accessibilityLabel(String(localized: "Model, \([title, detail].compactMap { $0 }.joined(separator: ", "))"))
-        .accessibilityIdentifier("composerModel")
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// The model button's face, for a sheet's button and a menu's alike.
+struct ComposerModelFace: View {
+    let modelID: String?
+    let title: String
+    var detail: String? = nil
+
+    var body: some View {
+        ToolFace {
+            ModelMark(modelID: modelID)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .lineLimit(detail == nil ? 2 : 1)
+                    .truncationMode(.middle)
+                if let detail {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundStyle(Theme.Personal.ink.opacity(0.45))
+                        .truncationMode(.middle)
+                }
+            }
+            Image(systemName: "chevron.down")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(Theme.Personal.ink.opacity(0.4))
+        }
     }
 }
 
@@ -129,6 +145,8 @@ struct ComposerModelButton: View {
 /// the window nears its end (as on the desktop). A tap says the numbers.
 struct ComposerContextRing: View {
     let usage: ContextUsage
+    /// Compacts the conversation, offered under the numbers.
+    var onCompact: (() -> Void)? = nil
     @State private var showsDetail = false
 
     private var tint: Color {
@@ -163,12 +181,21 @@ struct ComposerContextRing: View {
         }
         .buttonStyle(.plain)
         .popover(isPresented: $showsDetail) {
-            Text("Context: \(ContextUsage.tokens(usage.totalTokens)) / \(ContextUsage.tokens(usage.contextWindow)) tokens (\(usage.shown)%)")
-                .font(.footnote)
-                .monospacedDigit()
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .presentationCompactAdaptation(.popover)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Context: \(ContextUsage.tokens(usage.totalTokens)) / \(ContextUsage.tokens(usage.contextWindow)) tokens (\(usage.shown)%)")
+                    .monospacedDigit()
+                if let onCompact {
+                    Button("Compact context") {
+                        showsDetail = false
+                        onCompact()
+                    }
+                    .fontWeight(.medium)
+                }
+            }
+            .font(.footnote)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .presentationCompactAdaptation(.popover)
         }
         .accessibilityLabel(String(localized: "Context \(usage.shown)% full"))
         .accessibilityIdentifier("composerContext")

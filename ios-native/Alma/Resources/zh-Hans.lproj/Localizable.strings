@@ -1841,6 +1841,7 @@
 "Model, %@" = "模型，%@";
 "Context %lld%% full" = "上下文已用 %lld%%";
 "Context: %@ / %@ tokens (%lld%%)" = "上下文：%1$@ / %2$@ tokens（%3$lld%%）";
+"Context: %@ tokens" = "上下文：%@ tokens";
 
 /* A message's menu: a new chat that starts from it (desktop: chat.createBranch). */
 "Branch" = "创建分支";
@@ -2288,6 +2289,7 @@
 "Wake Now" = "现在唤醒";
 "Cancel Snooze" = "取消暂缓";
 "Switch Model" = "换模型继续";
+"Switch model…" = "切换模型…";
 "Same as computer" = "跟随电脑";
 "Alma and herdr" = "Alma 和 herdr";
 "Alma only" = "仅 Alma";

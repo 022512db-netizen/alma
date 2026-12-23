@@ -1,6 +1,6 @@
 import XCTest
 
-/// The brain button by + in an agent chat: a new chat's (picked for its
+/// The model button in an agent chat: a new chat's (picked for its
 /// start) and a running Claude Code chat's (sent as /model and /effort),
 /// one menu, checked on the model and level that run. Written to
 /// DESIGN_SHOTS_DIR.
@@ -21,12 +21,12 @@ final class AgentPickerMenuShotsUITests: XCTestCase {
     }
 
     private func openMenu(_ app: XCUIApplication, _ name: String) {
-        let brain = app.buttons["agentPicker"].firstMatch
-        XCTAssertTrue(brain.waitForExistence(timeout: 30), "\(name): no brain by +")
+        let picker = app.buttons["agentPicker"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 30), "\(name): no model button")
         XCTAssertFalse(app.buttons["launchModel"].exists, "\(name): the chips are gone")
         sleep(1)
         save("\(name)-1-composer")
-        brain.tap()
+        picker.tap()
         sleep(1)
         save("\(name)-2-menu")
         // The model and level that run are checked, never a Default row.

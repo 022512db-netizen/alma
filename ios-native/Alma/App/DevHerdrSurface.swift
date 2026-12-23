@@ -1420,7 +1420,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             if let pane { map = map.filter { $0.key == pane } }
             json = ["ongoing": .object(map), "now": .number(Date.now.timeIntervalSince1970 * 1000)]
         } else if path.hasPrefix("/api/herdr/models") {
-            // A new chat's model and level (AgentLaunchMenu), as a current
+            // A new chat's model and level (AgentModelButton), as a current
             // Mac lists Claude Code's, starting on Opus at high with no
             // flags; ALMA_DEV_HERDR_LAUNCH=none: an older Mac, models only,
             // so no pickers.
@@ -1506,7 +1506,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // What Claude Code runs on (the composer's model and level chips);
             // ALMA_DEV_HERDR_LAUNCH=none: an older Mac, which says nothing.
             if ["p1", "p3", "p4", "p6", "p8"].contains(pane), ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LAUNCH"] != "none" {
-                out["settings"] = ["model": "claude-opus-5-5", "effort": "high", "models": ["aliases": [:], "configured": [], "start": "opus", "effort": "high"]]
+                out["settings"] = ["model": "claude-opus-5-5", "effort": "high", "models": ["aliases": [:], "configured": [], "start": "opus", "effort": "high"],
+                                   "contextTokens": 48200]
             }
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
