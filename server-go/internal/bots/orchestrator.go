@@ -344,28 +344,45 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 		r.ActiveGoalID = &v
 	}
 
+	// The roster is read to the end and its rows closed before any bot is
+	// looked up. Looking each bot up with the rows still open needs a second
+	// connection while holding the first; every member of a room reads its
+	// room at once, so a room of four or more took every connection in the
+	// pool (store.Open: 4) and waited forever for one more, and the whole
+	// server stopped answering (0.4.3004, six-member room).
+	type memberRow struct{ botID, role, joinedAt string }
+	var roster []memberRow
 	mrows, err := db.QueryContext(ctx, `SELECT bot_id, role, joined_at FROM bot_room_members WHERE room_thread_id = ? ORDER BY joined_at ASC, rowid ASC`, threadID)
 	if err != nil {
 		return nil, err
 	}
-	defer mrows.Close()
-	r.Members = []BotRoomMemberView{}
 	for mrows.Next() {
-		var botID, role, joinedAt string
-		if err := mrows.Scan(&botID, &role, &joinedAt); err != nil {
+		var m memberRow
+		if err := mrows.Scan(&m.botID, &m.role, &m.joinedAt); err != nil {
+			mrows.Close()
 			return nil, err
 		}
-		bot, _ := o.Registry.GetBot(ctx, botID)
+		roster = append(roster, m)
+	}
+	err = mrows.Err()
+	mrows.Close()
+	if err != nil {
+		return nil, err
+	}
+	r.Members = []BotRoomMemberView{}
+	for _, m := range roster {
+		bot, _ := o.Registry.GetBot(ctx, m.botID)
 		if bot == nil {
 			continue
 		}
+		role := m.role
 		if !validRoles[role] {
 			role = "member"
 		}
 		r.Members = append(r.Members, BotRoomMemberView{
 			BotID: bot.ID, Slug: bot.Slug, Name: bot.Name, Avatar: bot.Avatar,
 			Color: bot.Color, Description: bot.Description, Role: role,
-			Enabled: bot.Enabled, JoinedAt: joinedAt,
+			Enabled: bot.Enabled, JoinedAt: m.joinedAt,
 		})
 	}
 	r.Goal, _ = o.Goals.GetActiveGoal(ctx, threadID)

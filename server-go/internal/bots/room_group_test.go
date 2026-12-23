@@ -1138,3 +1138,84 @@ func TestRoomErrorClass(t *testing.T) {
 		}
 	}
 }
+
+// A member's turn is paid for whether it posts or not. Members who all stay
+// silent still spend the room's budget, and the room pauses once it is spent
+// instead of waiting for a post that never comes. The budget used to be
+// checked only after a post, so a room whose replies were held, dropped or
+// silent ran on past it (under load the launch-room test lost that race).
+func TestRoomSilentTurnsSpendTheBudget(t *testing.T) {
+	g := newGroupFixture(t)
+	budget := 0.5
+	if _, err := g.orch.UpdateRoom(g.ctx, g.room.ThreadID, UpdateRoomInput{BudgetUsd: &budget}); err != nil {
+		t.Fatal(err)
+	}
+	g.host.mu.Lock()
+	g.host.nextCost = 0.25
+	g.host.turnFn = func(StartBotTurnOpts, <-chan struct{}) (string, string) { return "(no output)", "" }
+	g.host.mu.Unlock()
+
+	g.owner(t, "大家好")
+	waitForCondition(t, 5*time.Second, func() bool {
+		r, _ := g.orch.GetRoom(g.ctx, g.room.ThreadID)
+		return r != nil && r.Paused
+	})
+	if !roomsIdle(g.orch, 5*time.Second) {
+		t.Fatal("members still thinking after the room paused")
+	}
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	notices := 0
+	for _, p := range g.host.posted {
+		if p.source == "room-system" && strings.Contains(p.text, "Room budget") {
+			notices++
+		} else if p.source != "room-system" {
+			t.Fatalf("a silent member posted %q", p.text)
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("budget notices = %d, want exactly one", notices)
+	}
+}
+
+// Every member of a room reads the room at the same moment, so no read on
+// that path may hold one connection while it waits for another: a room of
+// four or more members took all of store.Open's four connections, each
+// holding one and waiting for a second, and every request in the server
+// waited behind them (0.4.3004, a six-member room froze the whole server).
+// With a pool of one connection such a read hangs on its own, every time.
+func TestGetRoomReadsOnOneConnection(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.db.SetMaxOpenConns(1)
+	done := make(chan *BotRoomSummary, 1)
+	go func() {
+		r, _ := g.orch.GetRoom(g.ctx, g.room.ThreadID)
+		done <- r
+	}()
+	select {
+	case r := <-done:
+		if r == nil || len(r.Members) != 3 {
+			t.Fatalf("GetRoom = %+v, want the room with its three members", r)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("GetRoom needs a second connection while holding the first")
+	}
+}
+
+// The whole round, every member thinking at once, runs on a single
+// connection too: a path that needs two connections at a time deadlocks the
+// pool as soon as enough members are on it together.
+func TestRoomRoundRunsOnOneConnection(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.db.SetMaxOpenConns(1)
+	g.host.mu.Lock()
+	g.host.turnFn = func(StartBotTurnOpts, <-chan struct{}) (string, string) {
+		return "(no output)", ""
+	}
+	g.host.mu.Unlock()
+	g.owner(t, "大家好")
+	g.waitTurns(t, 3)
+	if !roomsIdle(g.orch, 10*time.Second) {
+		t.Fatal("the round never finished on one connection")
+	}
+}

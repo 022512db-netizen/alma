@@ -698,6 +698,9 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 		ThreadID: lane, Model: turnModel, BotID: bot.ID, RoomThreadID: r.room,
 		Source: "bot-room", EphemeralContext: eph, UserText: delta,
 	})
+	// Every turn is paid for, posted or not (held, dropped, silent, failed),
+	// so the budget is checked whenever a lane finishes, not only after a post.
+	defer o.roomBudgetSpent(context.WithoutCancel(ctx), host, r.room)
 	for {
 		o.recordLaneSpend(ctx, host, room, bot, out)
 		if out.cancelled || ctx.Err() != nil {
@@ -711,6 +714,9 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 		o.pacer.onOk()
 		follow := o.commitLane(ctx, host, r, room, bot, out.text)
 		if follow == "" {
+			return
+		}
+		if _, stop := o.roomBudgetSpent(context.WithoutCancel(ctx), host, r.room); stop {
 			return
 		}
 		// HELD: think again against the room as it is now.
@@ -1065,24 +1071,48 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 // afterRoomPost is what follows a bot's message in a room: the budget,
 // goal tasks it unblocked, and everyone else reading it.
 func (o *Orchestrator) afterRoomPost(ctx context.Context, host RoomHost, roomID, botID string) {
-	fresh, _ := o.GetRoom(ctx, roomID)
-	if fresh == nil || fresh.Paused {
+	fresh, stop := o.roomBudgetSpent(ctx, host, roomID)
+	if fresh == nil || stop {
 		o.emitRoomChanged(ctx, roomID)
-		return
-	}
-	if fresh.BudgetUsd != nil && fresh.SpentUsd >= *fresh.BudgetUsd {
-		p := true
-		reason := fmt.Sprintf("Room budget ($%.2f) reached", *fresh.BudgetUsd)
-		_, _ = o.UpdateRoom(ctx, roomID, UpdateRoomInput{Paused: &p, PauseReason: &reason})
-		host.PostRoomMessage(ctx, roomID,
-			fmt.Sprintf("Room budget ($%.2f) reached — paused until you raise it or continue.", *fresh.BudgetUsd),
-			nil, map[string]any{"type": "report", "status": "skipped", "title": "Room Budget"}, "room-system",
-		)
 		return
 	}
 	o.DispatchReadyGoalTasks(ctx, roomID)
 	o.wakeRoomBots(ctx, fresh, botID, nil)
 	o.emitRoomChanged(ctx, roomID)
+}
+
+// roomBudgetSpent reads the room and pauses it once its spend has reached
+// its budget, saying so in the room; stop is true for a paused room. It holds
+// the room's commit lock, so two bots finishing at once pause it and post
+// the notice once, and no draft passes the gate between the check and the
+// pause (pausing cancels every bot of the room).
+func (o *Orchestrator) roomBudgetSpent(ctx context.Context, host RoomHost, roomID string) (*BotRoomSummary, bool) {
+	o.mu.Lock()
+	st := o.rooms[roomID]
+	o.mu.Unlock()
+	if st != nil {
+		st.commit.Lock()
+		defer st.commit.Unlock()
+	}
+	fresh, _ := o.GetRoom(ctx, roomID)
+	if fresh == nil {
+		return nil, true
+	}
+	if fresh.Paused {
+		return fresh, true
+	}
+	if fresh.BudgetUsd == nil || fresh.SpentUsd < *fresh.BudgetUsd {
+		return fresh, false
+	}
+	p := true
+	reason := fmt.Sprintf("Room budget ($%.2f) reached", *fresh.BudgetUsd)
+	_, _ = o.UpdateRoom(ctx, roomID, UpdateRoomInput{Paused: &p, PauseReason: &reason})
+	stdlog.Printf("[Room] %s: budget $%.2f reached ($%.4f spent), paused", roomID, *fresh.BudgetUsd, fresh.SpentUsd)
+	host.PostRoomMessage(ctx, roomID,
+		fmt.Sprintf("Room budget ($%.2f) reached — paused until you raise it or continue.", *fresh.BudgetUsd),
+		nil, map[string]any{"type": "report", "status": "skipped", "title": "Room Budget"}, "room-system",
+	)
+	return fresh, true
 }
 
 // roomRepeatOf is the teammate post text repeats: the newest teammate post
