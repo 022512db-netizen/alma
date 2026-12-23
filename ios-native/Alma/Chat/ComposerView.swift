@@ -494,6 +494,7 @@ struct ComposerView: View {
                         return true
                     },
                     onDictate: startTapDictation,
+                    pieces: { ComposerMarks.chatPieces($0, tokens: tokens, skills: Set((skills ?? []).map(\.name))) },
                     onPastePayloads: handlePastedImages
                 )
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }

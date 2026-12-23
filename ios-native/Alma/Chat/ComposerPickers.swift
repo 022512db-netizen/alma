@@ -148,6 +148,16 @@ enum ComposerReferences {
         return (plain, tokens)
     }
 
+    /// Where the reference `label` whose `@` is at `at` ends, when there is
+    /// one, as `materialize` reads it.
+    static func end(of label: String, at: String.Index, in text: String) -> String.Index? {
+        if at > text.startIndex, !boundaryBefore(text[text.index(before: at)]) { return nil }
+        let rest = text[text.index(after: at)...]
+        guard rest.hasPrefix(label) else { return nil }
+        let end = rest.index(rest.startIndex, offsetBy: label.count)
+        return end == text.endIndex || boundaryAfter(text[end]) ? end : nil
+    }
+
     private static func boundaryBefore(_ c: Character) -> Bool {
         c.isWhitespace || (c.isPunctuation && c != "@" && c != "[") || c == "(" || c == "\""
     }

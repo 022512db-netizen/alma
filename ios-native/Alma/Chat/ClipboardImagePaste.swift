@@ -243,6 +243,8 @@ struct ChatComposerField: UIViewRepresentable {
     var onEscape: (() -> Bool)? = nil
     /// VoiceOver custom action for Dictate.
     var onDictate: (() -> Void)? = nil
+    /// The picked references and skills in the text, drawn as badges.
+    var pieces: (String) -> [ComposerMarks.Mark] = { _ in [] }
     var onPastePayloads: ([PastedImage]) -> Void
 
     func makeUIView(context: Context) -> PastingTextView {
@@ -261,6 +263,7 @@ struct ChatComposerField: UIViewRepresentable {
         view.accessibilityLabel = accessibilityLabel
         view.onPastePayloads = onPastePayloads
         view.onEscape = onEscape
+        view.marks.pieces = pieces
         view.text = text
         applyCustomActions(to: view)
         return view
@@ -290,6 +293,8 @@ struct ChatComposerField: UIViewRepresentable {
             view.undoManager?.removeAllActions()
             view.invalidateIntrinsicContentSize()
         }
+        view.marks.pieces = pieces
+        view.marks.refresh()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
@@ -340,6 +345,10 @@ struct ChatComposerField: UIViewRepresentable {
             view.hardwareReturn = false
             onReturn()
             return false
+        }
+
+        func textViewDidChangeSelection(_ view: UITextView) {
+            (view as? PastingTextView)?.marks.caretMoved()
         }
 
         func textViewDidChange(_ view: UITextView) {

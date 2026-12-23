@@ -4567,7 +4567,11 @@ private struct AgentComposer: View {
                                            slashClosed = true
                                            return true
                                        },
-                                       onEndEditing: { if listShown { slashClosed = true } }) { images in
+                                       onEndEditing: { if listShown { slashClosed = true } },
+                                       pieces: { draft in
+                                           ComposerMarks.agentPieces(draft, commands: commands ?? AgentCommand.builtIn(pane.agent),
+                                                                     sigil: AgentCommand.mentionSigil(pane.agent), mentions: mentions ?? [])
+                                       }) { images in
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }

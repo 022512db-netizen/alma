@@ -20,6 +20,8 @@ struct AgentComposerField: UIViewRepresentable {
     var onEscape: (() -> Bool)? = nil
     /// The cursor left the field (a tap outside put the keyboard away).
     var onEndEditing: (() -> Void)? = nil
+    /// The commands and mentions in the text, drawn as badges.
+    var pieces: (String) -> [ComposerMarks.Mark] = { _ in [] }
     var onPasteImages: ([UIImage]) -> Void
 
     func makeUIView(context: Context) -> PastingTextView {
@@ -46,6 +48,7 @@ struct AgentComposerField: UIViewRepresentable {
         view.onPasteImages = onPasteImages
         view.onEscape = onEscape
         view.placeholder.text = placeholder
+        view.marks.pieces = pieces
         view.text = text
         return view
     }
@@ -74,6 +77,8 @@ struct AgentComposerField: UIViewRepresentable {
             view.updatePlaceholder()
             view.invalidateIntrinsicContentSize()
         }
+        view.marks.pieces = pieces
+        view.marks.refresh()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
@@ -116,7 +121,12 @@ struct AgentComposerField: UIViewRepresentable {
         func textViewDidChange(_ view: UITextView) {
             parent.text = view.text
             (view as? PastingTextView)?.updatePlaceholder()
+            (view as? PastingTextView)?.marks.refresh()
             view.invalidateIntrinsicContentSize()
+        }
+
+        func textViewDidChangeSelection(_ view: UITextView) {
+            (view as? PastingTextView)?.marks.caretMoved()
         }
     }
 }
@@ -135,6 +145,8 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
     /// composed: the newline it is about to type is a send instead. While
     /// an input method composes, Return commits the word, not a newline.
     var hardwareReturn = false
+    /// Links, commands and mentions drawn as one piece each.
+    private(set) lazy var marks = ComposerMarksPainter(self)
 
     private var acceptsImages: Bool { onPastePayloads != nil || onPasteImages != nil }
 
@@ -171,6 +183,7 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
         ])
         pasteDelegate = self
         updatePasteConfiguration()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PastingTextView, _) in view.marks.draw() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -202,6 +215,7 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
+        defer { marks.draw() }
         let needed = sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
         let scrolls = needed > bounds.height + 0.5
         guard isScrollEnabled != scrolls else { return }
@@ -216,6 +230,10 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
 
     override var text: String! {
         didSet { updatePlaceholder() }
+    }
+
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        marks.caret(super.caretRect(for: position), at: position)
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {

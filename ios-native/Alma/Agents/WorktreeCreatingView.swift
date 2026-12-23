@@ -759,6 +759,10 @@ struct WorktreeCreatingView: View {
                         return true
                     },
                     onEndEditing: { if listShown { slashClosed = true } },
+                    pieces: {
+                        ComposerMarks.agentPieces($0, commands: AgentCommand.builtIn(agentRaw) + (c.ownCommands ?? []),
+                                                  sigil: mentionSigil, mentions: c.mentions ?? [])
+                    },
                     onPasteImages: { images in
                         guard c.canUpload else { return }
                         let room = max(0, WorktreeCreation.maxAttachments - c.attachments.count)

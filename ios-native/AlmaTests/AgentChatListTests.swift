@@ -231,6 +231,7 @@ final class AgentChatListTests: XCTestCase {
                 if turn == 0 { XCTAssertEqual(said, base) }
                 stage.content.sending = [item("out-" + sent, "user", ["text": "Run the tests again"])]
                 stage.sendSeq += 1
+                stage.handle.scrollToEnd() // as the conversation does (AgentPaneView.followToEnd)
                 check("turn \(turn) sent")
                 // The transcript has it, and the first call at once.
                 said.append(item(sent, "user", ["text": "Run the tests again"]))
