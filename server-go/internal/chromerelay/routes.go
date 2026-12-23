@@ -194,14 +194,7 @@ func (h *Hub) createTab(w http.ResponseWriter, r *http.Request, body []byte, ove
 	if !ok {
 		return httpx.ErrDefer
 	}
-	params := jsonx.NewObject()
-	if url := field(b, "url"); truthy(url) {
-		params.Set("url", url)
-	}
-	tab, err := h.Request("tabs.create", params)
-	if err == nil {
-		tab, err = h.settleTab(tab)
-	}
+	tab, err := h.openTab(field(b, "url"), field(b, "active") == true)
 	if err != nil {
 		return fail(w, r, 500, err, "Failed to create tab")
 	}
@@ -229,6 +222,39 @@ func (h *Hub) closeTab(w http.ResponseWriter, r *http.Request, body []byte, over
 	}
 	sendJSON(w, r, http.StatusOK, res)
 	return nil
+}
+
+// openTab is createTab: a new tab, behind the one the person is looking at
+// unless front asks for it. The extension takes a missing `active` for true,
+// so it is always said.
+func (h *Hub) openTab(url any, front bool) (any, error) {
+	params := jsonx.NewObject()
+	if truthy(url) {
+		params.Set("url", url)
+	}
+	params.Set("active", front)
+	tab, err := h.Request("tabs.create", params)
+	if err != nil {
+		return nil, err
+	}
+	if !front {
+		if o, ok := jsonx.AsObject(tab); ok {
+			if id, ok := field(o, "id").(float64); ok {
+				h.actInFront(id)
+			}
+		}
+	}
+	return h.settleTab(tab)
+}
+
+// actInFront makes a tab behave as the one in front, wherever it is: Chrome
+// lets a page behind others draw no frames, so what it loads on scroll or on
+// a frame never comes, and drops the keys sent to it. It lasts until the
+// debugger lets the tab go. A page that can't be debugged stays as it is.
+func (h *Hub) actInFront(tabID any) {
+	p := jsonx.NewObject()
+	p.Set("enabled", true)
+	_, _ = h.cdp(tabID, "Emulation.setFocusEmulationEnabled", p)
 }
 
 // settleTab is the rest of createTab: a tab with an id waits for its url

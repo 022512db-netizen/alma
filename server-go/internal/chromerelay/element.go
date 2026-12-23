@@ -669,6 +669,7 @@ func (h *Hub) Type(tabID, selector, text, pressEnter any) (*jsonx.Object, error)
 	case truthy(get(focusEval, "isContentEditable")):
 		p := jsonx.NewObject()
 		setDef(p, "text", text)
+		h.actInFront(tabID)
 		if _, err := h.cdp(tabID, "Input.insertText", p); err != nil {
 			return failed(err)
 		}
@@ -695,6 +696,7 @@ func (h *Hub) Type(tabID, selector, text, pressEnter any) (*jsonx.Object, error)
 	}
 
 	if truthy(pressEnter) {
+		h.actInFront(tabID)
 		for _, typ := range []string{"keyDown", "keyUp"} {
 			p := jsonx.NewObject()
 			p.Set("type", typ)
@@ -702,6 +704,9 @@ func (h *Hub) Type(tabID, selector, text, pressEnter any) (*jsonx.Object, error)
 			p.Set("code", "Enter")
 			p.Set("windowsVirtualKeyCode", 13.0)
 			p.Set("nativeVirtualKeyCode", 13.0)
+			if typ == "keyDown" {
+				p.Set("text", "\r") // without it no keypress follows, and a form is not sent
+			}
 			if _, err := h.cdp(tabID, "Input.dispatchKeyEvent", p); err != nil {
 				return failed(err)
 			}

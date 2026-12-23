@@ -95,33 +95,39 @@ navigate empty -> 200 {"title":"Navigated","url":null}
   > tabs.navigate {}
 navigate urlencoded -> 200 {"title":"Navigated","url":"https://ct.example/f"}
 create -> 200 {"active":true,"id":7,"title":"Created","url":"https://ct.example/new"}
-  > tabs.create {"url":"https://ct.example/new"}
+  > tabs.create {"active":false,"url":"https://ct.example/new"}
+  > cdp.send {"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true},"tabId":7}
   > tabs.list {}
 create no url -> 200 {"active":true,"id":7,"title":"Created","url":"https://ct.example/new"}
-  > tabs.create {}
+  > tabs.create {"active":false}
+  > cdp.send {"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true},"tabId":7}
   > tabs.list {}
 create  -> 200 
-  > tabs.create {}
+  > tabs.create {"active":false}
 create "result":null -> 200 null
-  > tabs.create {}
+  > tabs.create {"active":false}
 create "result":"tab" -> 200 "tab"
-  > tabs.create {}
+  > tabs.create {"active":false}
 create "result":{"url":"x"} -> 200 {"url":"x"}
-  > tabs.create {}
+  > tabs.create {"active":false}
 create "result":{"id":1,"url":"u","title":"t","extra":[1]} -> 200 {"id":1,"url":"https://ct.example/one","title":"One","extra":[1]}
-  > tabs.create {}
+  > tabs.create {"active":false}
+  > cdp.send {"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true},"tabId":1}
   > tabs.list {}
 create "error":"no tab" -> 500 {"error":"no tab"}
-  > tabs.create {}
+  > tabs.create {"active":false}
 create newtab -> 200 {"id":7,"url":"chrome://newtab/","title":"New","active":true}
 create list not array -> 200 {"id":7,"url":"","title":"","active":true}
-  > tabs.create {}
+  > tabs.create {"active":false}
+  > cdp.send {"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true},"tabId":7}
   > tabs.list {}
 create list null -> 200 {"id":7,"url":"","title":"","active":true}
-  > tabs.create {}
+  > tabs.create {"active":false}
+  > cdp.send {"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true},"tabId":7}
   > tabs.list {}
 create list fails -> 200 {"id":7,"url":"","title":"","active":true}
-  > tabs.create {}
+  > tabs.create {"active":false}
+  > cdp.send {"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true},"tabId":7}
   > tabs.list {}
 screenshot file 89504e470d0a1a0a63742d72656c61792d73686f74 <nil> in tmpdir=true
 screenshot -> 200 {"path":"<TMP>/alma-screenshot-<MS>.png","url":"https://ct.example/one","title":"One","width":800,"height":600}
@@ -334,4 +340,4 @@ replaced extension closed 1005
 status replaced -> 200 {"connected":true,"attachedTabs":[],"extensionPath":"<EXTDIR>"}
 status gone -> 200 {"connected":false,"attachedTabs":[],"extensionPath":"<EXTDIR>"}
 tabs gone -> 500 {"error":"Chrome extension is not connected"}
-lines 333
+lines 339

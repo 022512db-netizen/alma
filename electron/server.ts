@@ -6695,7 +6695,7 @@ export class APIServer {
         });
         this.app.post('/api/chrome-relay/tabs/create', async (req, res) => {
             try {
-                const tab = await chromeRelayManager.createTab(req.body?.url);
+                const tab = await chromeRelayManager.createTab(req.body?.url, req.body?.active === true);
                 res.json(tab);
             } catch (error: any) {
                 res.status(500).json({ error: error.message || 'Failed to create tab' });

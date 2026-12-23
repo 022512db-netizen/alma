@@ -59,7 +59,8 @@ type enter -> 200 {"success":true,"target":{"tag":"input","visible":true,"editab
   > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:67eead4ae818","returnByValue":true},"tabId":1}
   > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:216a34286753","returnByValue":true},"tabId":1}
   > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:318cbc806a08","returnByValue":true},"tabId":1}
-  > cdp.send {"method":"Input.dispatchKeyEvent","params":{"code":"Enter","key":"Enter","nativeVirtualKeyCode":13,"type":"keyDown","windowsVirtualKeyCode":13},"tabId":1}
+  > cdp.send {"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true},"tabId":1}
+  > cdp.send {"method":"Input.dispatchKeyEvent","params":{"code":"Enter","key":"Enter","nativeVirtualKeyCode":13,"text":"\r","type":"keyDown","windowsVirtualKeyCode":13},"tabId":1}
   > cdp.send {"method":"Input.dispatchKeyEvent","params":{"code":"Enter","key":"Enter","nativeVirtualKeyCode":13,"type":"keyUp","windowsVirtualKeyCode":13},"tabId":1}
   > cdp.send {"method":"Runtime.evaluate","params":{"expression":"sha:ab92d7298ac4","returnByValue":true},"tabId":1}
 type ref -> 200 {"success":true,"target":{"tag":"input","visible":true,"editable":true,"name":"q"},"value":"abc-hi","note":"The field now reads \"abc-hi\" — the text was appended to existing content rather than replacing it."}

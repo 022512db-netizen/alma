@@ -138,14 +138,7 @@ func (h *Hub) runTool(ctx context.Context, name string, in *jsonx.Object) (*json
 func (h *Hub) navigateTool(tabID, url any) (*jsonx.Object, error) {
 	o := jsonx.NewObject()
 	if isUndef(tabID) {
-		params := jsonx.NewObject()
-		if truthy(url) {
-			params.Set("url", url)
-		}
-		tab, err := h.Request("tabs.create", params)
-		if err == nil {
-			tab, err = h.settleTab(tab)
-		}
+		tab, err := h.openTab(url, false)
 		if err != nil {
 			return nil, err
 		}

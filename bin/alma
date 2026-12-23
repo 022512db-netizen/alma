@@ -1457,7 +1457,7 @@ Usage:
 
   alma browser status                   Chrome Relay connection status
   alma browser tabs                     List open Chrome tabs
-  alma browser open [url]               Open a new tab (optionally with URL)
+  alma browser open [url] [--front]     Open a new tab, behind the current one unless --front
   alma browser goto <tabId> <url>       Navigate tab to URL
   alma browser click <tabId> <selector> Click element by CSS selector
   alma browser type <tabId> <sel> <text> [--enter]  Type into input field
@@ -13932,12 +13932,12 @@ Options:
 
   alma browser status                   Connection status
   alma browser tabs                     List open tabs
-  alma browser open [url]               Open new tab
+  alma browser open [url] [--front]     Open new tab, behind the current one unless --front
   alma browser close <tabId>            Close tab
   alma browser goto <tabId> <url>       Navigate tab to URL
   alma browser click <tabId> <selector> Click element
   alma browser type <tabId> <sel> <text> [--enter]  Type text
-  alma browser screenshot [tabId]       Take screenshot
+  alma browser screenshot [tabId]       Take screenshot (without tabId: the tab in front)
   alma browser read <tabId>             Read page as markdown
   alma browser read-dom <tabId>         List interactive elements
   alma browser eval <tabId> <code>      Run JavaScript
@@ -13969,8 +13969,9 @@ Options:
         }
 
         if (subcmd === 'open') {
-            const url = args[2];
-            const data = await api('POST', '/api/chrome-relay/tabs/create', url ? { url } : {});
+            const url = args.slice(2).find((x) => !x.startsWith('--'));
+            const active = args.includes('--front');
+            const data = await api('POST', '/api/chrome-relay/tabs/create', { ...(url ? { url } : {}), active });
             console.log(`Tab created: [${data.id}] ${data.title || ''}`);
             if (data.url) console.log(`  ${data.url}`);
             return;

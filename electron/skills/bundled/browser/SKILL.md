@@ -358,7 +358,7 @@ pinchtab action --batch '[{"kind":"fill","ref":"e1","value":"user@example.com"},
 
 ## Chrome Relay (Last Resort — User's Real Browser)
 
-Use only for tabs the user already has open in Chrome, an explicit request to use their Chrome, or a login the In-App Browser lacks and cannot get. It drives the user's own Chrome window, which interrupts them, so say why before you switch.
+Use only for tabs the user already has open in Chrome, an explicit request to use their Chrome, or a login the In-App Browser lacks and cannot get. It works in the user's own Chrome window, so say why before you switch. New tabs open behind the one they are looking at; `--front` brings one forward, only when they asked to see it.
 
 ```bash
 # Check connection
@@ -374,11 +374,11 @@ alma browser read <tabId>
 alma browser click <tabId> <cssSelector>
 alma browser type <tabId> <cssSelector> "text" [--enter]
 alma browser eval <tabId> "javascript code"
-alma browser screenshot [tabId]
+alma browser screenshot <tabId>         # Without a tabId: the tab the user is looking at
 alma browser read-dom <tabId>          # List interactive elements
 alma browser scroll <tabId> <up|down> [amount]
 alma browser goto <tabId> <url>
-alma browser open [url]                # New tab
+alma browser open [url] [--front]      # New tab in the background
 alma browser back <tabId>
 alma browser forward <tabId>
 ```

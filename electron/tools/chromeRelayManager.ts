@@ -627,8 +627,10 @@ export class ChromeRelayManager {
         return this.sendRequest('tabs.list');
     }
 
-    async createTab(url?: string): Promise<ChromeTab> {
-        const tab: ChromeTab = await this.sendRequest('tabs.create', url ? { url } : {});
+    /** A new tab, behind the one the person is looking at unless `front` asks for it. */
+    async createTab(url?: string, front = false): Promise<ChromeTab> {
+        const tab: ChromeTab = await this.sendRequest('tabs.create', { ...(url ? { url } : {}), active: front });
+        if (!front && typeof tab?.id === 'number') await this.actInFront(tab.id);
         // chrome.tabs.create answers before the navigation commits, so url and
         // title are empty at that moment. Reporting those empties as the
         // result is the same "success with no content" problem: the caller
@@ -638,6 +640,15 @@ export class ChromeRelayManager {
             if (settled) return { ...tab, url: settled.url || tab.url, title: settled.title || tab.title };
         }
         return tab;
+    }
+
+    /**
+     * Make a tab behave as the one in front, wherever it is: a page behind
+     * others draws no frames (nothing lazy loads) and drops the keys sent to
+     * it. A page that can't be debugged stays as it is.
+     */
+    private async actInFront(tabId: number): Promise<void> {
+        await this.sendCDP(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
     }
 
     /** Poll a tab's url/title until it stops being empty (or we run out of patience). */
@@ -1069,6 +1080,7 @@ export class ChromeRelayManager {
                 // For contenteditable elements (React apps like Twitter/X):
                 // Use CDP Input.insertText which triggers proper input events
                 // that React's synthetic event system can pick up
+                await this.actInFront(tabId);
                 await this.sendCDP(tabId, 'Input.insertText', { text });
             } else if (refObjectId) {
                 // Ref path: write through the resolved node. Re-querying by
@@ -1116,13 +1128,16 @@ export class ChromeRelayManager {
             }
 
             if (pressEnter) {
-                // Send Enter key via CDP Input.dispatchKeyEvent
+                // Send Enter key via CDP Input.dispatchKeyEvent. Without its
+                // text no keypress follows, and a form is not sent.
+                await this.actInFront(tabId);
                 await this.sendCDP(tabId, 'Input.dispatchKeyEvent', {
                     type: 'keyDown',
                     key: 'Enter',
                     code: 'Enter',
                     windowsVirtualKeyCode: 13,
                     nativeVirtualKeyCode: 13,
+                    text: '\r',
                 });
                 await this.sendCDP(tabId, 'Input.dispatchKeyEvent', {
                     type: 'keyUp',

@@ -122,7 +122,7 @@ func TestRunTool(t *testing.T) {
 	}
 	joined := strings.Join(reqs, "\n")
 	for _, w := range []string{
-		`treq_ tabs.create {"url":"https://b.example/"}`,
+		`treq_ tabs.create {"url":"https://b.example/","active":false}`,
 		`treq_ cdp.send {"tabId":1,"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, -500)","returnByValue":true}}`,
 		`treq_ cdp.send {"tabId":1,"method":"Runtime.evaluate","params":{"expression":"history.back()","returnByValue":true}}`,
 		`treq_ cdp.send {"tabId":1,"method":"Runtime.evaluate","params":{"expression":"history.forward()","returnByValue":true}}`,
