@@ -25,4 +25,11 @@ class ChatRailMarksTest {
         assertEquals(listOf("u8", "u9"), TurnRailMark.merged(marks("u8", "u9"), marks("o1", "o2")).map { it.id })
         assertEquals(listOf("u8", "u9"), TurnRailMark.merged(marks("u8", "u9"), null).map { it.id })
     }
+
+    /** Over a keyboard the resting page of ticks is as long as the area. */
+    @Test fun theRestingTicksFitTheAreaOverAKeyboard() {
+        assertEquals(RestTicks, restingTicks(700f))
+        for (height in 80..320 step 20) assertTrue((restingTicks(height.toFloat()) - 1) * 15 <= height)
+        assertEquals(RestTicks, restingTicks(0f))
+    }
 }

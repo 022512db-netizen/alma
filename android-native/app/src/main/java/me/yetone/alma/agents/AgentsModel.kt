@@ -2262,6 +2262,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     /** When the computer began saying, of a chat with messages on screen,
      *  that it has none (CHAT_MISS_GRACE_MS); 0 while it hasn't. */
     private var missSince = 0L
+    /** The session [items] were last read from: [session] moves on before
+     *  the next one's rows arrive. */
+    private var shownSession: String? = null
     internal var missGraceMs: Long = CHAT_MISS_GRACE_MS
     internal var retryBaseMs: Long = 1_000L
     internal var retryMaxMs: Long = 5_000L
@@ -2556,6 +2559,18 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             // Start over from the page, the older ones a scroll up.
             val gap = items.isNotEmpty() && end > 0 && page.start > end
             val replaced = mustReplace || items.isEmpty() || gap || shrank
+            // The session on screen read back with nothing in it: its file is
+            // being written over (an agent compacting its context). Taken at
+            // once, the whole conversation went, and the page was blank until
+            // the next read. Asked again shortly; what stays empty is empty.
+            if (replaced && page.items.isEmpty() && items.isNotEmpty() && session != null && session == shownSession) {
+                val now = System.currentTimeMillis()
+                if (missSince == 0L) missSince = now
+                if (chatKeepsThrough("empty_page", missSince, now, missGraceMs)) {
+                    mustReplace = true
+                    return LoadOutcome.MISSED
+                }
+            }
             if (replaced) {
                 replace(page.items)
                 if (gap) appendCount += 1
@@ -2576,6 +2591,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 if (items.size != before) appendCount += 1
                 end = maxOf(end, page.end)
             }
+            shownSession = session
             applyQueued(HerdrQueuedMessage.list(json?.get("queued")))
             val parsedTodos = AgentPlan.parse(json?.get("todos"))
             hasServerTodos = parsedTodos != null

@@ -26,6 +26,8 @@ import java.util.concurrent.atomic.AtomicReference
  * 3. `since=end` resume deltas must never overwrite the full page in AgentCache.
  * 4. `read_failed` / `pane_not_found` must not arm `missSince`, and healthy
  *    stream frames must clear `missSince`.
+ * 5. The same session read back empty (its file being written over) must not
+ *    empty the chat unless it stays empty.
  */
 class AgentChatClearRegressionTest {
     private class FakeSocket : BackendSocket {
@@ -138,6 +140,62 @@ class AgentChatClearRegressionTest {
             assertEquals(listOf("m1", "m2"), model.items.map { it.id })
             assertEquals(AgentChatModel.Phase.Ready, model.phase)
             assertFalse("since=" in backend.paths[2])
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    /** The file is written over between two reads: a shorter `end` with no
+     *  rows, then the conversation again. */
+    @Test fun sameSessionReadEmptyForAMomentKeepsTheChat() = runBlocking {
+        val state = AtomicReference("full")
+        val rows = listOf("m1" to "one", "m2" to "two")
+        val backend = ScriptedBackend { path ->
+            when {
+                state.get() == "empty" -> pageResp("s1", 0, 0, emptyList())
+                "since=" in path -> pageResp("s1", 100, 100, emptyList())
+                state.get() == "back" -> pageResp("s1", 0, 80, rows + ("m3" to "three"))
+                else -> pageResp("s1", 0, 100, rows)
+            }
+        }
+        val model = AgentChatModel("p1")
+        val job = launch { model.run(backend) }
+        try {
+            waitUntil { model.items.size == 2 && backend.sockets.isNotEmpty() }
+            state.set("empty")
+            val asked = backend.paths.size
+            backend.dropSockets()
+            val until = System.currentTimeMillis() + 1_500
+            while (System.currentTimeMillis() < until) {
+                assertEquals(listOf("m1", "m2"), model.items.map { it.id })
+                delay(20)
+            }
+            assertTrue(backend.paths.size > asked)
+            state.set("back")
+            waitUntil(10_000L) { model.items.size == 3 }
+            assertEquals(listOf("m1", "m2", "m3"), model.items.map { it.id })
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test fun sessionThatStaysEmptyIsShownEmpty() = runBlocking {
+        val empty = AtomicReference(false)
+        val backend = ScriptedBackend { path ->
+            when {
+                empty.get() -> pageResp("s1", 0, 0, emptyList())
+                "since=" in path -> pageResp("s1", 100, 100, emptyList())
+                else -> pageResp("s1", 0, 100, listOf("m1" to "one"))
+            }
+        }
+        val model = AgentChatModel("p1").apply { missGraceMs = 200L; retryBaseMs = 50L }
+        val job = launch { model.run(backend) }
+        try {
+            waitUntil { model.items.size == 1 && backend.sockets.isNotEmpty() }
+            empty.set(true)
+            backend.dropSockets()
+            waitUntil(10_000L) { model.items.isEmpty() }
+            assertTrue(model.items.isEmpty())
         } finally {
             job.cancelAndJoin()
         }

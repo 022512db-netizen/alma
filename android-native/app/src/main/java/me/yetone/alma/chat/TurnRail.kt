@@ -177,7 +177,13 @@ private val CardHeight = 112.dp
  *  being read; the whole rail, packed close, only while held. Hundreds of
  *  them at rest made a long grey bar down the edge (Discord: tangcuyu).
  *  iOS: TurnRail.restTicks. */
-private const val RestTicks = 21
+internal const val RestTicks = 21
+
+/** Fewer where they don't fit: over a keyboard the page's two ends were cut
+ *  off, and with them the lit tick at the end of the chat. In dp.
+ *  iOS: TurnRail.restingTicks(fitting:). */
+internal fun restingTicks(height: Float, gap: Float = 15f): Int =
+    if (height <= 0f) RestTicks else min(RestTicks, max(3, ((height - 16f) / gap).toInt() + 1))
 private val Radius = 18.dp
 
 /** The turn rail over a conversation, when it has two messages sent or more. */
@@ -237,7 +243,6 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
         val lastFinger = lastFingerBox[0]
         val ink = Theme.Text.primary
         val resting = pick == null && fingerY == null && n > RestTicks
-        val restStart = if (resting) min(((current ?: (n - 1)) / RestTicks) * RestTicks, n - RestTicks) else 0
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -251,14 +256,16 @@ private fun TurnRailBody(marks: List<TurnRailMark>, current: Int?, jump: (String
             val edge = Edge.toPx()
             val thick = if (step < 5.dp.toPx()) 1.5.dp.toPx() else 2.dp.toPx()
             if (resting) {
-                // A page of RestTicks around the one being read, at the
-                // usual spacing; its ends fade where the chat goes on.
+                // A page of ticks around the one being read, at the usual
+                // spacing; its ends fade where the chat goes on.
                 val gap = Gap.toPx()
-                val top = (h - gap * (RestTicks - 1)) / 2
-                for (k in 0 until RestTicks) {
+                val cap = restingTicks(h.toDp().value, Gap.value)
+                val restStart = min(((current ?: (n - 1)) / cap) * cap, n - cap)
+                val top = (h - gap * (cap - 1)) / 2
+                for (k in 0 until cap) {
                     val i = restStart + k
-                    val fromTop = if (restStart > 0) k else RestTicks
-                    val fromBottom = if (restStart + RestTicks < n) RestTicks - 1 - k else RestTicks
+                    val fromTop = if (restStart > 0) k else cap
+                    val fromBottom = if (restStart + cap < n) cap - 1 - k else cap
                     val fade = min(1f, (min(fromTop, fromBottom) + 1) / 4f)
                     val on = (1f - abs(i - litAt)).coerceIn(0f, 1f)
                     val width = tick + (litTick - tick) * on

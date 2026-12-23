@@ -1290,6 +1290,13 @@ private fun AgentChatView(
                 Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }
+            // Read, and nothing in it: a page with no rows says so. With
+            // turns known or the agent at work, its rows are on their way.
+            phase is AgentChatModel.Phase.Ready && model.items.isEmpty() && model.sending.isEmpty() ->
+                Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) {
+                    if (showsWorking || !model.turns.isNullOrEmpty()) Spinner()
+                    else ContentUnavailable("No conversation yet", "bubble.left.and.text.bubble.right", "Send ${pane.agentName} a message to start.")
+                }
             else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalHerdrSendPrompt provides sendPrompt, LocalOpenHerdrSubagent provides openSubagentById, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null, LocalHerdrResend provides resendActions, LocalHerdrBranch provides branchActions) {
                 AgentTranscript(
                     app, model, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
@@ -1618,7 +1625,10 @@ private fun AgentTranscript(
     // the keyboard the moment the reader scrolled to look something up.
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start) following = false
+            if (it is DragInteraction.Start) {
+                following = false
+                find.fromEnd = false
+            }
         }
     }
     LaunchedEffect(list) {
@@ -1763,7 +1773,8 @@ private fun AgentTranscript(
             find.index = minOf(find.index, hits.size - 1)
             return
         }
-        find.index = if (atBottom) hits.size - 1 else 0
+        find.fromEnd = find.fromEnd || atBottom
+        find.index = if (find.fromEnd) hits.size - 1 else 0
         find.reveal += 1
     }
     // Find moved to another match (not more letters typed on the same
@@ -1834,6 +1845,7 @@ private fun AgentTranscript(
      *  match reads earlier messages while there are any. */
     fun findStep(d: Int) {
         if (find.loading) return
+        find.fromEnd = false
         if (d < 0 && (find.index == 0 || find.hits.isEmpty()) && model.hasOlder) {
             findOlder()
             return

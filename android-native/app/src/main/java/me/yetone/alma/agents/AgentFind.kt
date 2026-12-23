@@ -262,6 +262,10 @@ class AgentFindState {
     /** Bumped to scroll the current match into view. */
     var reveal by mutableIntStateOf(0)
     var loading by mutableStateOf(false)
+    /** The query was started with the chat read at its end. Its first
+     *  letters scroll to a match further up; the reader didn't, so the next
+     *  letter still starts at the latest one. */
+    var fromEnd = false
     val cache = AgentFind.ShownCache()
     /** The current match's pop, its progress 0..1 (AgentFind.popScale):
      *  run once each time find moves to another match. */
@@ -283,6 +287,7 @@ class AgentFindState {
         open = false
         hits = emptyList()
         loading = false
+        fromEnd = false
     }
 
     fun step(d: Int) = stepper?.invoke(d)
