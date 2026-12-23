@@ -509,13 +509,9 @@ func (a *App) srcResRight() (float32, bool) {
 	}
 	// right = (isMac || windowControlsHidden ? 4 : 116), the box's pr-2 on
 	// top; clear of the crew pill with an 8px gap when the two would meet.
-	right := float32(116)
-	if gwmBareCorner() {
-		right = 4
-	}
-	rr := right + 8
+	rr := a.titleCornerRight(4) + 8
 	if d := a.crew.cache[a.current]; d != nil && len(d.missions) > 0 && a.crew.pillW > 0 {
-		pl, pr := cvCrewPillRight()+a.crew.pillW, cvCrewPillRight()
+		pl, pr := a.cvCrewPillRight()+a.crew.pillW, a.cvCrewPillRight()
 		if rr < pl+8 && rr+22.75 > pr-8 {
 			rr = pl + 8 + 8
 		}

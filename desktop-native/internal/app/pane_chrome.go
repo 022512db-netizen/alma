@@ -28,6 +28,7 @@ type paneChromeState struct {
 	sideNow    float32 // sum of flanking horizontal side panel widths now
 	sideTarget float32 // sum of flanking horizontal side panel widths once settled
 	sideRest   float32 // sideTarget when all side panels were last settled
+	rightNow   float32 // the panels right of main (Lead, artifact, dock) now
 	mainNow    float32 // max(0, winW - sideNow)
 	mainTarget float32 // max(0, winW - sideTarget)
 	animating  bool    // true while any flanking side panel is mid-slide (not user-dragged)
@@ -77,6 +78,7 @@ func (a *App) paneChromeBegin(c *ui.Context) {
 	pc.winW = winW
 	pc.sideNow = sideNow
 	pc.sideTarget = sideTarget
+	pc.rightNow = leadCur + apCur + dockCur
 	pc.mainNow = max(0, winW-sideNow)
 	pc.mainTarget = max(0, winW-sideTarget)
 	pc.resizing = resizing

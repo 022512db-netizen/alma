@@ -19,13 +19,14 @@ import (
 )
 
 const (
-	cvCrumbFs   = 13  // the breadcrumb's size, as a message's text
-	cvCrumbLH   = 1.4 // its line height
-	cvCrumbProj = 220 // the project part's max width
-	cvCrumbMinW = 120 // what the title keeps before tools fold into "…"
-	tbToolW     = 24  // a tool button's box
-	tbToolIcon  = 14  // its icon
-	tbToolGap   = 2
+	cvCrumbFs    = 13  // the breadcrumb's size, as a message's text
+	cvCrumbLH    = 1.4 // its line height
+	cvCrumbProj  = 220 // the project part's max width
+	cvCrumbMinW  = 120 // what the breadcrumb keeps before tools fold into "…"
+	cvCrumbTitle = 48  // the title's part of it, before the project truncates
+	tbToolW      = 24  // a tool button's box
+	tbToolIcon   = 14  // its icon
+	tbToolGap    = 2
 )
 
 type tbStripOpKey struct{}
@@ -77,9 +78,10 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 		row.MarginStart(6.5)
 	}
 	rowR := row.Bounds()
-	rowW := rowR.W
+	rowW, laid := rowR.W, rowR.H > 0 // a pane dragged over the row leaves it no width at all
 	row.Children(func() {
-		a.cvCrumb(c, p, t)
+		sliver := laid && rowW < cvCrumbTitle+8+tbToolW // beside a panel dragged this wide: the title alone
+		a.cvCrumb(c, p, t, !laid || rowW >= cvCrumbTitle+8+tbToolW+48, sliver)
 		ui.Box(c).Grow(1).MinWidth(0)
 		// Alma's own conversation has Chat | Today in the middle
 		// (cvTitleCenter): its meta and tools stay right of it, the meta
@@ -87,17 +89,25 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 		// left out altogether, so the conversation most people chat in
 		// had no Outputs, Changes, Files, Terminal or Browser buttons.
 		avail := float32(-1) // what the meta and the tools may take; -1 is no limit
-		if sw := a.td.switchR; a.tdPersonal() && rowW > 0 && sw.W > 0 {
+		if sw := a.td.switchR; a.tdPersonal() && laid && sw.W > 0 {
 			avail = max(0, rowR.X+rowW-(sw.X+sw.W)-16)
 		}
 		metaW := float32(0)
-		if avail < 0 || a.td.metaW+8+13+2*tbToolW <= avail {
+		if avail < 0 {
+			fit := float32(-1)
+			if laid {
+				fit = rowW - cvCrumbMinW - 2*8
+				if !a.artS().open {
+					fit -= 8 + tbToolW // "…"
+				}
+				fit = max(0, fit)
+			}
+			metaW = a.tbMeta(c, p, t, ts, fit)
+		} else if a.td.metaW+8+13+2*tbToolW <= avail {
 			meta := ui.Row(c.Key("tb-meta")).Shrink(0).AlignItems(ui.Center)
 			meta.Children(func() { a.cvMeta(c, p, t != nil && t.IsIncognito, ts) })
 			metaW = meta.Bounds().W
-			if a.tdPersonal() {
-				a.td.metaW = metaW
-			}
+			a.td.metaW = metaW
 		}
 		// What the meta and the title's least leave for the tools; past
 		// that they fold into "…".
@@ -106,22 +116,97 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 		// shown in full they ran on under the window's own buttons
 		// (Discord: Taichi94).
 		room := float32(-1)
-		if rowW > 0 {
+		if laid {
 			room = max(0, rowW-cvCrumbMinW-metaW-3*8)
 		}
 		if avail >= 0 {
 			room = max(0, min(room, avail-metaW-8))
 		}
+		if sliver && !a.artS().open {
+			tbStripRects = nil
+			return
+		}
 		a.tbTools(c, p, room)
 	})
+}
+
+// tbMetaState is what the strip's meta takes, and how much of it shows.
+type tbMetaState struct {
+	key    string  // the conversation and workspace the widths are for
+	frames int     // built since key changed; its bounds are the last frame's
+	last   int     // the level it was last built at
+	level  int     // the level that shows
+	leanW  float32 // its width without the count
+}
+
+const (
+	tbMetaFull = iota
+	tbMetaLean // no "N messages"
+	tbMetaNone
+)
+
+// tbMeta is the meta in the strip, as much of it as fits in room (less
+// than 0: not known yet): a narrow row loses the message count, then the
+// rest. It never shrank, so beside a wide panel it lay over the
+// breadcrumb (Discord: saber_er_48191). It returns the width it takes.
+func (a *App) tbMeta(c *ui.Context, p *theme.Palette, t *api.Thread, ts *threadState, room float32) float32 {
+	m := &a.cv.stripMeta
+	key := a.current + "\x00" + a.sidebarMode
+	if ws := a.cvThreadWorkspace(); ws != nil {
+		key += "\x00" + ws.Path + "\x00" + ws.Name
+	}
+	if key != m.key {
+		m.key, m.frames, m.leanW = key, 0, 0
+	}
+	countW := a.cvMetaCountW(c, ts)
+	if m.leanW > 0 && room >= 0 {
+		level := tbMetaNone
+		switch {
+		case m.leanW+countW <= room:
+			level = tbMetaFull
+		case m.leanW <= room:
+			level = tbMetaLean
+		}
+		if level != m.level {
+			m.level = level
+			c.Invalidate()
+		}
+	}
+	if m.level == tbMetaNone && m.leanW > 0 {
+		return 0
+	}
+	row := ui.Row(c.Key("tb-meta")).Shrink(0).AlignItems(ui.Center)
+	if m.level == tbMetaNone { // another conversation's: measure it first
+		row.Opacity(0).PassThrough()
+	}
+	a.cv.metaLean = m.level != tbMetaFull
+	row.Children(func() { a.cvMeta(c, p, t != nil && t.IsIncognito, ts) })
+	a.cv.metaLean = false
+	w := row.Bounds().W
+	switch {
+	case m.frames == 0:
+		c.Invalidate() // its width is there next frame
+	case !a.mrMetaSettling():
+		lean := w
+		if m.last == tbMetaFull {
+			lean -= countW
+		}
+		if lean = max(1, lean); lean != m.leanW {
+			m.leanW = lean
+			c.Invalidate()
+		}
+	}
+	m.last = m.level
+	m.frames++
+	return w
 }
 
 // tbStripEnd is the room the row's end leaves for the window buttons
 // (Windows, Linux), the crew pill and the Outputs & Sources button, all
 // placed absolutely in the row.
 func (a *App) tbStripEnd() float32 {
-	end := float32(116) // the window buttons
-	if gwmBareCorner() || a.artS().open {
+	end := a.titleCornerRight(16) // the window buttons
+	if a.artS().open {
 		end = 16
 	}
 	if r := a.cvCrewReserve(); r > 0 {
@@ -134,18 +219,20 @@ func (a *App) tbStripEnd() float32 {
 }
 
 // cvCrumb is the breadcrumb: the project (muted, a link to it in the
-// Projects sidebar) and the thread's title, which truncates first.
-func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread) {
+// Projects sidebar) and the thread's title, which truncates first, down to
+// cvCrumbTitle; then the project does. A row with no room for a readable project goes
+// without it (proj); in a sliver the title gives way altogether.
+func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliver bool) {
 	if t == nil {
 		return
 	}
 	pers := a.persThread(t.ID)
 	row := ui.Row(c.Key("cv-crumb")).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6)
 	row.Children(func() {
-		if ws := a.threadProjectWS(t.ID); ws != nil && !pers {
+		if ws := a.threadProjectWS(t.ID); ws != nil && !pers && proj {
 			name := sbWsName(ws)
 			label := sbShowInProjectLabel()
-			b := ui.ButtonBase(c.Key("cv-crumb-proj")).Shrink(0).MaxWidth(cvCrumbProj).Label(name).Description(label).
+			b := ui.ButtonBase(c.Key("cv-crumb-proj")).Shrink(1).MinWidth(0).MaxWidth(cvCrumbProj).Label(name).Description(label).
 				Padding(1, 4).Margin(0, -4, 0, -4).Radius(radiusSm).AlignItems(ui.Center)
 			fg := p.MutedForeground
 			if b.Hovered() {
@@ -155,7 +242,7 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread) {
 			b.Transition(colorFade(hoverDuration))
 			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 			b.Children(func() {
-				a.gwcRedact(ui.Text(c, name).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).TextColor(fg).MaxLines(1).Ellipsis("…"), fg, gwcBar)
+				a.gwcRedact(ui.Text(c, name).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0), fg, gwcBar)
 			})
 			mrTipBase(c, b, "cv-crumb-proj", .5, 0, 0, -slide, func(tip ui.Element) {
 				tbTipLook(c, p, tip, b, label, "")
@@ -174,8 +261,14 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		if title == "New Chat" || title == "" {
 			title = i18n.T("chat.newChat", "New Chat")
 		}
-		tt := ui.Text(c.Key("cv-crumb-title"), m1TitleText(c, t.ID, title)).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).
-			TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+		text := m1TitleText(c, t.ID, title)
+		least := float32(0)
+		if !sliver {
+			natural, _ := c.MeasureText(0, ui.Span{Text: text, Size: cvCrumbFs, Weight: 500})
+			least = min(cvCrumbTitle, natural)
+		}
+		tt := ui.Text(c.Key("cv-crumb-title"), text).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).
+			TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1000).MinWidth(least)
 		m1TitleDecorate(c, p, tt, t.ID, title, true, false) // m1_title.go: the pulse while it thinks, the caret
 		a.gwcRedact(tt, p.Foreground, gwcBar)
 	})

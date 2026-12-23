@@ -105,6 +105,13 @@ func (a *App) mrMetaDip(c *ui.Context, row ui.Element, n int, incognito bool, ws
 	return shown.n, shown.incognito, shown.ws
 }
 
+// mrMetaSettling is whether the meta still shows, or fades from, the last
+// conversation's summary.
+func (a *App) mrMetaSettling() bool {
+	s := mrMetaStates[a]
+	return s != nil && s.phase != mrMetaIdle
+}
+
 // mrMetaBlur is the blur that goes with opacity v: 0 at 1, .8px at .68.
 func mrMetaBlur(v float32) float32 {
 	return max(0, 2.5*(1-v))

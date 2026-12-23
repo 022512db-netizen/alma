@@ -256,9 +256,8 @@ func (l cvMetaLook) button(b ui.Element, p *theme.Palette, words bool) ui.Color 
 	return fadeColor(b, fgKey{}, fg, hoverDuration)
 }
 
-// cvMeta is ThreadMetaSummary: incognito eye, message count, workspace
-// and the session Outputs button.
-func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *threadState) {
+// cvMetaCount is the messages the meta counts.
+func cvMetaCount(ts *threadState) int {
 	n := 0
 	if ts != nil && ts.data != nil {
 		n = len(ts.data.Messages) + ts.lt.earlier // lt_window.go: the whole path
@@ -268,6 +267,30 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 			}
 		}
 	}
+	return n
+}
+
+func cvMetaCountText(n int) string {
+	unit := i18n.T("chat.messages", "messages")
+	if n == 1 {
+		unit = i18n.T("chat.messageOne", "message")
+	}
+	return fmt.Sprintf("%d %s", n, unit)
+}
+
+// cvMetaCountW is the room the count takes in the title strip's meta,
+// with the dot after it.
+func (a *App) cvMetaCountW(c *ui.Context, ts *threadState) float32 {
+	l := a.cvMetaLook()
+	w, _ := c.MeasureText(0, ui.Span{Text: cvMetaCountText(cvMetaCount(ts)), Size: l.fs})
+	d, _ := c.MeasureText(0, ui.Span{Text: "·", Size: l.fs})
+	return w + d + 2*3 + 2*tbToolGap
+}
+
+// cvMeta is ThreadMetaSummary: incognito eye, message count, workspace
+// and the session Outputs button.
+func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *threadState) {
+	n := cvMetaCount(ts)
 	ws := a.cvThreadWorkspace()
 	l := a.cvMetaLook()
 	row := ui.Row(c.Key("cv-meta")).Height(cvMetaH).AlignItems(ui.Center).Gap(4.875)
@@ -298,12 +321,11 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 					FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)
 			})
 		}
-		unit := i18n.T("chat.messages", "messages")
-		if n == 1 {
-			unit = i18n.T("chat.messageOne", "message")
+		sep := !a.cv.metaLean // a dot goes before the next part
+		if sep {
+			ui.Text(c, cvMetaCountText(n)).FontSize(l.fs).LineHeight(l.lh).
+				TextColor(p.MutedForeground).Shrink(0)
 		}
-		ui.Text(c, fmt.Sprintf("%d %s", n, unit)).FontSize(l.fs).LineHeight(l.lh).
-			TextColor(p.MutedForeground).Shrink(0)
 		if ws == nil {
 			return
 		}
@@ -312,6 +334,10 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 			name = filepath.Base(ws.Path)
 		}
 		dot := func() {
+			if !sep {
+				sep = true
+				return
+			}
 			d := ui.Text(c, "·").FontSize(l.fs).LineHeight(l.lh).TextColor(z6rCrumbFg(p.MutedForeground, 0.5)).Shrink(0)
 			if l.strip {
 				d.Margin(0, 3)

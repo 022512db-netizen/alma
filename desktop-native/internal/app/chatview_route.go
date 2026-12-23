@@ -28,6 +28,8 @@ type cvState struct {
 
 	ws        map[string]*cvWorkspace // workspace id -> fetched workspace
 	metaKey   string                  // ThreadMetaSummary's identity
+	metaLean  bool                    // cvMeta leaves the message count out (tbMeta)
+	stripMeta tbMetaState             // the meta in the title strip (tb_strip.go)
 	metaSince time.Time               // when it last changed (the settle)
 
 	gaugeOpen, gaugeShown, gaugeBusy bool

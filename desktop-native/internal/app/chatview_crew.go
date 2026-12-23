@@ -970,11 +970,21 @@ func (a *App) cvCrewJumpTick(c *ui.Context) {
 // window controls: TitleBar.tsx's bareCorner), else right-[116px] clear of
 // the window controls — both from the Electron pane's right edge, which
 // sits cvCrewPaneInset in from the native title row's.
-func cvCrewPillRight() float32 {
+func (a *App) cvCrewPillRight() float32 {
+	return a.titleCornerRight(45.5) + cvCrewPaneInset
+}
+
+// titleCornerRight is how far in from the title row's right end a control
+// sits: bare beside a bare corner, else clear of the window controls'
+// 116. Those are at the window's edge, so a panel right of main (Lead,
+// artifact, dock) has them over itself: held clear of them all the same,
+// the row's controls stood in its middle, over the breadcrumb and the
+// meta (Discord: saber_er_48191).
+func (a *App) titleCornerRight(bare float32) float32 {
 	if gwmBareCorner() {
-		return 45.5 + cvCrewPaneInset
+		return bare
 	}
-	return 116 + cvCrewPaneInset
+	return max(bare, 116-a.pc.rightNow)
 }
 
 const cvCrewPaneInset = 7.5
@@ -995,7 +1005,7 @@ func (a *App) cvCrewReserve() float32 {
 	if a.current == "" || d == nil || len(d.missions) == 0 {
 		return 0
 	}
-	return a.crew.pillW + cvCrewPillRight() + 8
+	return a.crew.pillW + a.cvCrewPillRight() + 8
 }
 
 func cvCrewGreen(p *theme.Palette) ui.Color {
@@ -1108,7 +1118,7 @@ func (a *App) cvCrewPill(c *ui.Context, p *theme.Palette) {
 	}
 	a.cvCrewLoadWidth()
 	label := i18n.T("chat.crew.title", "Crew")
-	b := ui.ButtonBase(c.Key("cv-crew-pill")).Absolute().Top(titleLineTop(cvCrewPillH)).Right(cvCrewPillRight()).Height(cvCrewPillH).
+	b := ui.ButtonBase(c.Key("cv-crew-pill")).Absolute().Top(titleLineTop(cvCrewPillH)).Right(a.cvCrewPillRight()).Height(cvCrewPillH).
 		Padding(0, 8.125).Gap(4.875).AlignItems(ui.Center).Radius(cvCrewPillH/2).Label(label).
 		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))
 	// Button variant="outline": in dark its dark:bg-input/30 and

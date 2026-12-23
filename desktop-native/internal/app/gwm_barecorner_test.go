@@ -17,7 +17,7 @@ func TestGwmBareCornerTilingWM(t *testing.T) {
 	if !gwmBareCorner() {
 		t.Fatal("hidden controls: corner should be bare")
 	}
-	if got := cvCrewPillRight(); got != 45.5+cvCrewPaneInset {
+	if got := (&App{}).cvCrewPillRight(); got != 45.5+cvCrewPaneInset {
 		t.Fatalf("crew pill right = %v, want %v", got, 45.5+cvCrewPaneInset)
 	}
 
@@ -26,7 +26,7 @@ func TestGwmBareCornerTilingWM(t *testing.T) {
 		if gwmBareCorner() {
 			t.Fatal("drawn controls: corner should not be bare")
 		}
-		if got := cvCrewPillRight(); got != 116+cvCrewPaneInset {
+		if got := (&App{}).cvCrewPillRight(); got != 116+cvCrewPaneInset {
 			t.Fatalf("crew pill right = %v, want %v", got, 116+cvCrewPaneInset)
 		}
 	}
