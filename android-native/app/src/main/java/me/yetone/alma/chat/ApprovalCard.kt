@@ -1,5 +1,5 @@
 // A tool call waiting on the user's OK (a Bash command, say), answered from
-// the phone: Deny, Always Allow, Allow. Shown under the step that asked,
+// the phone: Deny, Allow in Chat, Allow. Shown under the step that asked,
 // while the server still holds the request; afterwards the step's own row
 // says what happened. Port of Chat/ApprovalCard.swift.
 
@@ -77,7 +77,7 @@ fun ApprovalCard(request: PendingApproval) {
         request.description?.takeIf { it.isNotEmpty() }?.let { T(it, IosFont.footnote, Sys.secondaryLabel) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ApprovalButton("Deny", filled = false, picked = chosenAction == "deny", reduceMotion = reduceMotion, enabled = !sending) { answer("deny", false) }
-            ApprovalButton("Always Allow", filled = false, picked = chosenAction == "allow_always", reduceMotion = reduceMotion, enabled = !sending) { answer("allow_always", false) }
+            ApprovalButton("Allow in Chat", filled = false, picked = chosenAction == "allow_always", reduceMotion = reduceMotion, enabled = !sending) { answer("allow_always", false) }
             ApprovalButton("Allow", filled = true, picked = chosenAction == "allow_once", reduceMotion = reduceMotion, enabled = !sending) { answer("allow_once", true) }
         }
         T(

@@ -1,5 +1,5 @@
 // A tool call waiting on the user's OK (a Bash command, say), answered
-// from the phone: Deny, Always Allow, Allow. Shown under the step that
+// from the phone: Deny, Allow in Chat, Allow. Shown under the step that
 // asked, while the server still holds the request; afterwards the step's
 // own row says what happened.
 
@@ -45,7 +45,7 @@ struct ApprovalCard: View {
             }
             HStack(spacing: 8) {
                 button("Deny", action: "deny", filled: false)
-                button("Always Allow", action: "allow_always", filled: false)
+                button("Allow in Chat", action: "allow_always", filled: false)
                 button("Allow", action: "allow_once", filled: true)
             }
             .disabled(sending)
