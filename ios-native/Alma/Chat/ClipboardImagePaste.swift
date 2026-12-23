@@ -265,6 +265,7 @@ struct ChatComposerField: UIViewRepresentable {
         view.onEscape = onEscape
         view.marks.pieces = pieces
         view.text = text
+        context.coordinator.attach(view)
         applyCustomActions(to: view)
         return view
     }
@@ -283,17 +284,8 @@ struct ChatComposerField: UIViewRepresentable {
                 if view.window != nil { view.becomeFirstResponder() }
             }
         }
-        let externalChange = text != context.coordinator.lastBoundText
-        context.coordinator.lastBoundText = text
-        if view.text != text, (view.markedTextRange == nil || externalChange) {
-            view.text = text
-            // Typing undo recorded against the old text must not outlive it:
-            // undone after the text was replaced in code, it edits ranges past
-            // the end and aborts in NSTextStorage.
-            view.undoManager?.removeAllActions()
-            view.invalidateIntrinsicContentSize()
-        }
         view.marks.pieces = pieces
+        context.coordinator.update(text)
         view.marks.refresh()
     }
 
@@ -324,12 +316,36 @@ struct ChatComposerField: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ChatComposerField
         var focusRequest: Int
-        var lastBoundText: String
+        private var lastBoundText: String
+        private var boundTextChanged = false
+        private var typedText: TypedText?
 
         init(parent: ChatComposerField) {
             self.parent = parent
             self.focusRequest = parent.focusRequest
             self.lastBoundText = parent.text
+        }
+
+        func attach(_ view: PastingTextView) {
+            typedText = TypedText(
+                binding: { [weak self] in self?.parent.$text },
+                shown: { [weak view] in view?.text },
+                write: { [weak self, weak view] text, last in
+                    guard let self, let view, view.markedTextRange == nil || last || boundTextChanged else { return }
+                    view.text = text
+                    // Typing undo recorded against the old text must not outlive it:
+                    // undone after the text was replaced in code, it edits ranges past
+                    // the end and aborts in NSTextStorage.
+                    view.undoManager?.removeAllActions()
+                    view.invalidateIntrinsicContentSize()
+                    view.marks.refresh()
+                })
+        }
+
+        func update(_ text: String) {
+            boundTextChanged = text != lastBoundText
+            lastBoundText = text
+            typedText?.update(text)
         }
 
         func textViewDidBeginEditing(_ view: UITextView) {
@@ -352,10 +368,7 @@ struct ChatComposerField: UIViewRepresentable {
         }
 
         func textViewDidChange(_ view: UITextView) {
-            let latest = view.text ?? ""
-            if parent.text != latest {
-                parent.text = latest
-            }
+            typedText?.type(view.text ?? "")
             view.invalidateIntrinsicContentSize()
         }
     }

@@ -50,6 +50,7 @@ struct AgentComposerField: UIViewRepresentable {
         view.placeholder.text = placeholder
         view.marks.pieces = pieces
         view.text = text
+        context.coordinator.attach(view)
         return view
     }
 
@@ -65,19 +66,8 @@ struct AgentComposerField: UIViewRepresentable {
         }
         view.placeholder.text = placeholder
         view.updatePlaceholder()
-        let externalChange = text != context.coordinator.lastBoundText
-        context.coordinator.lastBoundText = text
-        if view.text != text, (view.markedTextRange == nil || externalChange) {
-            view.text = text
-            // Typing undo recorded against the old text must not outlive it:
-            // undone after the text was set here (cleared after a send), it
-            // edits ranges past the end and aborts in NSTextStorage
-            // (TestFlight crash, iPad 26.7, the shortcut bar's Undo).
-            view.undoManager?.removeAllActions()
-            view.updatePlaceholder()
-            view.invalidateIntrinsicContentSize()
-        }
         view.marks.pieces = pieces
+        context.coordinator.update(text)
         view.marks.refresh()
     }
 
@@ -98,11 +88,38 @@ struct AgentComposerField: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: AgentComposerField
         var focusRequest: Int
-        var lastBoundText: String
+        private var lastBoundText: String
+        private var boundTextChanged = false
+        private var typedText: TypedText?
+
         init(parent: AgentComposerField) {
             self.parent = parent
             focusRequest = parent.focusRequest
             lastBoundText = parent.text
+        }
+
+        func attach(_ view: PastingTextView) {
+            typedText = TypedText(
+                binding: { [weak self] in self?.parent.$text },
+                shown: { [weak view] in view?.text },
+                write: { [weak self, weak view] text, last in
+                    guard let self, let view, view.markedTextRange == nil || last || boundTextChanged else { return }
+                    view.text = text
+                    // Typing undo recorded against the old text must not outlive it:
+                    // undone after the text was set here (cleared after a send), it
+                    // edits ranges past the end and aborts in NSTextStorage
+                    // (TestFlight crash, iPad 26.7, the shortcut bar's Undo).
+                    view.undoManager?.removeAllActions()
+                    view.updatePlaceholder()
+                    view.invalidateIntrinsicContentSize()
+                    view.marks.refresh()
+                })
+        }
+
+        func update(_ text: String) {
+            boundTextChanged = text != lastBoundText
+            lastBoundText = text
+            typedText?.update(text)
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -119,7 +136,7 @@ struct AgentComposerField: UIViewRepresentable {
         }
 
         func textViewDidChange(_ view: UITextView) {
-            parent.text = view.text
+            typedText?.type(view.text ?? "")
             (view as? PastingTextView)?.updatePlaceholder()
             (view as? PastingTextView)?.marks.refresh()
             view.invalidateIntrinsicContentSize()

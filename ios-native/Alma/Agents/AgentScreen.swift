@@ -2917,17 +2917,14 @@ struct PaneKeyField: UIViewRepresentable {
         field.accessibilityIdentifier = "agentScreen.keys"
         field.delegate = context.coordinator
         field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        context.coordinator.attach(field)
         return field
     }
 
     func updateUIView(_ field: Field, context: Context) {
         context.coordinator.parent = self
         field.onKeys = onKeys
-        // Never while composing: that would throw the IME's candidate away.
-        if field.markedTextRange == nil, field.text != text {
-            field.text = text
-            field.undoManager?.removeAllActions()
-        }
+        context.coordinator.typedText?.update(text)
         if focused != field.isFirstResponder {
             let want = focused
             DispatchQueue.main.async {
@@ -2981,8 +2978,21 @@ struct PaneKeyField: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextFieldDelegate {
         var parent: PaneKeyField
+        private(set) var typedText: TypedText?
 
         init(parent: PaneKeyField) { self.parent = parent }
+
+        func attach(_ field: Field) {
+            typedText = TypedText(
+                binding: { [weak self] in self?.parent.$text },
+                shown: { [weak field] in field.map { $0.text ?? "" } },
+                write: { [weak field] text, _ in
+                    // Never while composing: that would throw the IME's candidate away.
+                    guard let field, field.markedTextRange == nil else { return }
+                    field.text = text
+                    field.undoManager?.removeAllActions()
+                })
+        }
 
         @objc func changed(_ field: UITextField) {
             if let marked = field.markedTextRange {
@@ -2992,7 +3002,7 @@ struct PaneKeyField: UIViewRepresentable {
             parent.onPreedit("")
             let t = field.text ?? ""
             guard parent.text != t else { return }
-            parent.text = t
+            typedText?.type(t)
             parent.onText()
         }
 
