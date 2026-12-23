@@ -24,6 +24,10 @@ const screenLayoutEvery = 8
 // show the echo without waiting for a tick.
 var NudgeDelaysMS = []int{20, 70, 160}
 
+// nudgeGap is the least time between two nudged reads while input keeps
+// coming: 40 screens a second.
+const nudgeGap = 25 * time.Millisecond
+
 // ResizeNudgeDelaysMS: after a resize, the screen is read again this soon
 // (ms): the program redraws once it hears of it.
 var ResizeNudgeDelaysMS = []int{40, 150, 400}
@@ -83,7 +87,8 @@ type ScreenStream struct {
 	lastCursor string
 	again      bool // a nudge came while a read was out
 	nudges     []*time.Timer
-	cols, rows float64 // 0: not known
+	nudgeAt    time.Time // when the first of nudges is due
+	cols, rows float64   // 0: not known
 	tick       int
 	sizeDue    bool // read the size with the next read
 	busy       bool
@@ -142,22 +147,35 @@ func (s *ScreenStream) Stop() {
 
 // Nudge: input just went to the pane; read it a few times soon (delays in
 // ms; nil is NudgeDelaysMS), so what was typed shows in tens of
-// milliseconds rather than at the next tick.
+// milliseconds rather than at the next tick. A read that is already due
+// stands: a touchpad's scroll sends input every 8 to 16 ms, and with each
+// one putting the read off again the screen moved only with the ticks,
+// under 4 times a second (Discord: xiaoyumuxi).
 func (s *ScreenStream) Nudge(delays []int) {
 	if delays == nil {
 		delays = NudgeDelaysMS
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped {
+	if s.stopped || len(delays) == 0 {
 		return
 	}
-	for _, t := range s.nudges {
+	now := time.Now()
+	var kept []*time.Timer
+	var after time.Duration // the new reads come no sooner
+	for i, t := range s.nudges {
+		if i == 0 && s.nudgeAt.After(now) {
+			kept, after = append(kept, t), s.nudgeAt.Sub(now)+nudgeGap
+			continue
+		}
 		t.Stop()
 	}
-	s.nudges = nil
+	s.nudges = kept
+	if kept == nil {
+		s.nudgeAt = now.Add(time.Duration(delays[0]) * time.Millisecond)
+	}
 	for _, ms := range delays {
-		s.nudges = append(s.nudges, time.AfterFunc(time.Duration(ms)*time.Millisecond, func() {
+		s.nudges = append(s.nudges, time.AfterFunc(max(time.Duration(ms)*time.Millisecond, after), func() {
 			s.mu.Lock()
 			if s.busy {
 				s.again = true

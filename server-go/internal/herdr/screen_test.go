@@ -276,6 +276,40 @@ func TestScreenStreamNudge(t *testing.T) {
 	}
 }
 
+// Input that keeps coming (a touchpad's scroll) doesn't put the read off:
+// the screen is read all along, and once more after the last of it
+// (Discord: xiaoyumuxi).
+func TestScreenStreamNudgedWithoutPause(t *testing.T) {
+	var mu sync.Mutex
+	reads, input, seen := 0, 0, 0
+	s := NewScreenStream(func(m string, _ any, _ time.Duration) (any, error) {
+		if m == "pane.layout" {
+			return nil, errors.New("no layout")
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		reads++
+		seen = input
+		return scrParse(`{"read":{"text":"x"}}`), nil
+	}, "w1:p1", func(*jsonx.Object) bool { return true }, func(string) {}, time.Minute)
+	defer s.Stop()
+	start := time.Now()
+	for time.Since(start) < 600*time.Millisecond {
+		mu.Lock()
+		input++
+		mu.Unlock()
+		s.Nudge(nil)
+		time.Sleep(8 * time.Millisecond)
+	}
+	mu.Lock()
+	during := reads
+	mu.Unlock()
+	if during < 8 || during > 26 {
+		t.Fatalf("%d reads in 600 ms of input, want one about every 25 ms", during)
+	}
+	scrUntil(t, "a read after the last input", func() bool { mu.Lock(); defer mu.Unlock(); return seen == input && reads > during })
+}
+
 func TestScreenSizeRequest(t *testing.T) {
 	c, r, typing, ok := ScreenSizeRequest(`{"type":"size","cols":132,"rows":41}`)
 	if c != 132 || r != 41 || typing || !ok {
