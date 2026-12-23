@@ -9,10 +9,11 @@
 // platform's sanctioned way to finish that work; it stops itself when no
 // conversation is generating any more, or after a hard cap.
 //
-// Its notification follows the turn: the conversation's name, "Replying…"
-// or what it waits on you for, and on Android 16 it asks to be a Live
-// Update, a chip in the status bar (LiveUpdate; Discord: fan). While it
-// replies, Stop on it stops that reply, as the composer's Stop does; once
+// Its notification follows the turn: the conversation's name, the step the
+// reply is on (ReplyStep) or what it waits on you for, and on Android 16 it
+// asks to be a Live Update, a chip in the status bar (LiveUpdate; Discord:
+// fan). While it replies, Stop on it stops that reply, as the composer's
+// Stop does; once
 // no turn is under way it says Done for a moment, then goes (a "reply
 // finished" push ends the turn too when the socket is frozen in the
 // background).
@@ -37,6 +38,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import me.yetone.alma.R
@@ -44,7 +46,10 @@ import me.yetone.alma.support.L10n
 import me.yetone.alma.support.Log
 
 /** What the reply notification says: the conversation that matters, and what it waits on you for. */
-internal data class ReplyLive(val threadId: String?, val title: String, val waiting: Waiting?, val mac: String?, val done: Boolean = false) {
+internal data class ReplyLive(
+    val threadId: String?, val title: String, val waiting: Waiting?, val mac: String?,
+    val done: Boolean = false, val step: ReplyStep? = null,
+) {
     enum class Waiting { Approval, Question }
 
     companion object {
@@ -62,7 +67,8 @@ internal data class ReplyLive(val threadId: String?, val title: String, val wait
             val asked = (approval?.threadId ?: question?.threadId)?.takeIf { id -> app.threads.any { it.id == id } }
             val id = asked ?: ids.firstOrNull { id -> app.threads.any { it.id == id } } ?: ids.first()
             val title = app.threads.firstOrNull { it.id == id }?.title?.trim()?.takeIf { it.isNotEmpty() } ?: "Alma"
-            return ReplyLive(id, title, waiting, app.pairing?.pushKey)
+            val step = if (waiting == null) app.openThreadModel(id)?.let { ReplyStep.of(it.messages) } else null
+            return ReplyLive(id, title, waiting, app.pairing?.pushKey, step = step)
         }
     }
 }
@@ -109,6 +115,9 @@ class ReplyKeepAlive : Service() {
         private const val MAX_MS = 30L * 60 * 1000
         /** How often a turn that still looks under way is checked with the server. */
         private const val RECHECK_MS = 45_000L
+        /** Steps follow each other faster than a chip can be read, and the
+         *  system drops a notification updated many times a second. */
+        private const val STEP_MS = 1_000L
         /** How long the chip says Done once the reply is written (Discord: fan). */
         private const val DONE_MS = 3_500L
 
@@ -128,8 +137,16 @@ class ReplyKeepAlive : Service() {
             app.scope.launch {
                 // ALMA_DEV_KEEPALIVE=1 holds it on, to test without a real turn.
                 val pinned = me.yetone.alma.support.DevFlags.env("ALMA_DEV_KEEPALIVE") == "1"
-                snapshotFlow { ReplyLive.of(app, pinned) }.distinctUntilChanged().collect { s ->
+                var saidAt = 0L
+                snapshotFlow { ReplyLive.of(app, pinned) }.distinctUntilChanged().collectLatest { s ->
                     val was = current
+                    if (s != null && was != null && running && s == was.copy(step = s.step)) {
+                        // Only the step moved on: say it no more than once a
+                        // second, and then the one it is on by then.
+                        val early = saidAt + STEP_MS - android.os.SystemClock.elapsedRealtime()
+                        if (early > 0) kotlinx.coroutines.delay(early)
+                    }
+                    saidAt = android.os.SystemClock.elapsedRealtime()
                     current = s
                     wanted = s != null
                     finishing?.let { main.removeCallbacks(it) }
@@ -193,7 +210,7 @@ class ReplyKeepAlive : Service() {
             val text = if (s.done) L10n.tr("Done") else when (s.waiting) {
                 ReplyLive.Waiting.Approval -> L10n.tr("Waiting for approval")
                 ReplyLive.Waiting.Question -> L10n.tr("Needs your input")
-                null -> L10n.tr("Replying…")
+                null -> s.step?.line() ?: L10n.tr("Replying…")
             }
             val b = NotificationCompat.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_alma)
@@ -215,11 +232,11 @@ class ReplyKeepAlive : Service() {
                     }
                 }
             val chip = when {
-                s.done -> "Done"
-                s.waiting != null -> "Needs you"
-                else -> "Replying"
+                s.done -> L10n.tr("Done")
+                s.waiting != null -> L10n.tr("Needs you")
+                else -> s.step?.chip() ?: L10n.tr("Replying")
             }
-            return LiveUpdate.request(b, L10n.tr(chip)).build()
+            return LiveUpdate.request(b, chip).build()
         }
 
         private fun stop(c: Context) {
