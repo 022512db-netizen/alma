@@ -318,6 +318,7 @@ type hdtScreenState struct {
 	historyAtEnd   bool   // the user scrolled the history to its bottom since
 	loadingHistory bool
 	keepFromBottom float32 // < 0: none
+	overTop        float32 // the scroll past the top (< 0) while the history is read
 	pinned         bool
 	scrollY        float32
 	scrollX        float32
@@ -511,19 +512,33 @@ func (a *App) hdtLoadHistory(st *hdtScreenState) {
 		text, ok, full := b.ReadHistory(ctx, id, shown, lines)
 		cancel()
 		a.update(func() {
-			st.loadingHistory = false
-			if !ok {
-				return
-			}
-			if st.history != nil && len(text) <= len(*st.history) {
-				st.historyFull = false // no more came back
-				return
-			}
-			st.keepFromBottom = st.contentH - st.scrollY
-			st.history = &text
-			st.historyLines, st.historyFull, st.historyVer, st.historyAtEnd = lines, full, ver, false
+			st.historyRead(text, ok, full, lines, ver)
 		})
 	}()
+}
+
+// historyRead takes what a read of lines lines gave, the screen at ver as
+// it began.
+func (st *hdtScreenState) historyRead(text string, ok, full bool, lines int, ver uint64) {
+	st.loadingHistory = false
+	over := st.overTop
+	st.overTop = 0
+	if !ok {
+		return
+	}
+	if st.history != nil && len(text) <= len(*st.history) {
+		st.historyFull = false // no more came back
+		return
+	}
+	// What was scrolled during the read counts: the view sat at the top
+	// through it, a flick's worth lost (Discord: xiaoyumuxi). At most a page
+	// of it, so the lines it left stay in sight.
+	st.keepFromBottom = st.contentH - st.scrollY - max(over, -0.8*st.viewH)
+	if over < 0 {
+		st.pinned = false
+	}
+	st.history = &text
+	st.historyLines, st.historyFull, st.historyVer, st.historyAtEnd = lines, full, ver, false
 }
 
 func (a *App) hdtSetSize(v float32) {
@@ -1117,11 +1132,16 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 			st.pinned = true
 			return true
 		}
-		st.scrollY = hdtClamp(st.scrollY+ev.DY, 0, st.maxY)
+		to := st.scrollY + st.overTop + ev.DY
+		st.scrollY = hdtClamp(to, 0, st.maxY)
 		st.scrollX = hdtClamp(st.scrollX+ev.DX, 0, st.maxX)
 		st.scrolled()
 		if st.scrollY <= 0 && ev.DY < 0 {
 			a.hdtLoadHistory(st)
+		}
+		st.overTop = 0
+		if st.loadingHistory {
+			st.overTop = min(0, to)
 		}
 		return true
 	}
@@ -1404,12 +1424,18 @@ const hdtWheelLines = 3
 
 // hdtWheelDY turns a scroll event's DY into the DIPs the view scrolls and
 // the wheel's DIPs toward reports to the app (herdr.WheelNotchPx each): a
-// touchpad's as they come, a mouse's notch three lines and three reports.
+// touchpad's as they come and a report for each line of them, as the dock's
+// terminal does (one for every 40 DIPs was less than half the way the
+// fingers went; Discord: xiaoyumuxi), a mouse's notch three lines and three
+// reports.
 // A notch is 40 DIPs on macOS, 100 on Windows (its default 3 lines) and
 // 53 on Linux, as mygo's terminal reads them.
 func hdtWheelDY(ev ui.InputEvent, lineH float32, goos string) (view, notch float32) {
+	if lineH <= 0 {
+		lineH = 17
+	}
 	if ev.Precise || ev.DY == 0 {
-		return ev.DY, ev.DY
+		return ev.DY, ev.DY / lineH * herdr.WheelNotchPx
 	}
 	per := float32(40)
 	switch goos {
@@ -1419,9 +1445,6 @@ func hdtWheelDY(ev ui.InputEvent, lineH float32, goos string) (view, notch float
 		per = 53
 	}
 	lines := ev.DY / per * hdtWheelLines
-	if lineH <= 0 {
-		lineH = 17
-	}
 	return lines * lineH, lines * herdr.WheelNotchPx
 }
 
