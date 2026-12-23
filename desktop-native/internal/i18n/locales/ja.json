@@ -1283,6 +1283,11 @@
             "behavior": "動作",
             "system": "システム"
         },
+        "generalClient": {
+            "noRow": "このパソコンにはまだ保存された設定がありません",
+            "runLocally": "このパソコンで Alma を動かす",
+            "runLocallyDesc": "再起動すると、このパソコン自身のチャット、エージェント、すべての設定が使えます"
+        },
         "generalShort": {
             "toolModel": "タイトル、メモリ、アクティビティの要約などのバックグラウンド処理に使用",
             "visionModel": "画像を扱えないモデルのために画像を説明します",

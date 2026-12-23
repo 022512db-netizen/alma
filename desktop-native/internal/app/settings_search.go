@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -81,6 +82,17 @@ func (a *App) settingsNavList(c *ui.Context, p *theme.Palette) {
 
 func (a *App) settingsNavRows(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
+	if a.swClientOnly() { // six sections: nothing to group or fold
+		for _, id := range gd1ClientTabs {
+			if t, ok := settingsTabByID(id); ok {
+				if id == "about" {
+					ui.Box(c.Key("about-gap")).Height(sgStep10)
+				}
+				a.settingsNavRow(c, p, t)
+			}
+		}
+		return
+	}
 	if !s.foldInit {
 		s.foldInit = true
 		s.foldOpen = artPrefBool(settingsFoldPref, false)
@@ -137,6 +149,7 @@ func (a *App) settingsNavRows(c *ui.Context, p *theme.Palette) {
 			a.settingsNavRow(c, p, t)
 		}
 	}
+	a.swMineRows(c, p) // rc_settings_pick.go
 }
 
 type navFoldChevKey struct{}
@@ -333,7 +346,7 @@ func deepAnchor(it paletteDeepItem) string {
 func (a *App) settingsIndex() []settingsHit {
 	var out []settingsHit
 	add := func(h settingsHit, kw ...string) {
-		if !a.swTabShown(h.tab) {
+		if !a.swTabShown(h.tab) && !a.swMineTab(h.tab) || !a.swAnchorShown(h.tab, h.anchor) {
 			return
 		}
 		pageName := ""
@@ -454,6 +467,10 @@ func (a *App) settingsSearchKeys(c *ui.Context) {
 // another is one click away, and Esc or the box's × ends the search.
 func (a *App) settingsJump(h settingsHit) {
 	s := &a.sw
+	if a.swMineTab(h.tab) {
+		a.swSwitchTo(herdr.LocalHostID, h.tab, h.anchor) // rc_settings_pick.go
+		return
+	}
 	s.tab, a.settingsTab = h.tab, h.tab
 	a.settingsAnchor = h.anchor
 	if h.provider != "" {

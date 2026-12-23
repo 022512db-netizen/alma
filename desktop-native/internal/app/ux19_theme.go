@@ -137,7 +137,8 @@ func (a *App) ux19CloseThemes(keep bool) {
 // ux19Save stores name as the theme of the mode the picker showed, as
 // picking its card in Settings does, leaving a plugin theme.
 func (a *App) ux19Save(name string) {
-	if a.settingsTree == nil {
+	tree := a.localTree()
+	if tree == nil {
 		return
 	}
 	slot := "lightTheme"
@@ -148,18 +149,18 @@ func (a *App) ux19Save(name string) {
 	if name != "" {
 		v = name
 	}
-	cfg, _ := a.settingsTree["themeConfig"].(map[string]any)
+	cfg, _ := tree["themeConfig"].(map[string]any)
 	kv := a.tcPickKV(cfg, slot, v)
 	patch := map[string]any{}
 	for i := 0; i+1 < len(kv); i += 2 {
-		src := a.settingsTree
+		src := tree
 		if len(patch) > 0 {
 			src = patch
 		}
 		patch = nestedUpdate(src, []string{"themeConfig", kv[i].(string)}, kv[i+1])
 	}
 	for k, x := range patch {
-		a.settingsTree[k] = x
+		a.localTreeSet(k, x)
 		if a.sw.local != nil { // an open Settings window shows it too
 			a.sw.local[k] = deepCopy(x)
 		}
@@ -169,12 +170,12 @@ func (a *App) ux19Save(name string) {
 	}
 	a.tcStore().gen++
 	a.syncSendThemePreview(name)
-	c := a.client
-	if c == nil {
+	write := a.settingsWrite(patch)
+	if write == nil {
 		return
 	}
 	go func() {
-		if err := c.UpdateSettings(a.ctx, patch); err != nil {
+		if err := write(); err != nil {
 			a.update(func() { a.showError(err.Error()) })
 		}
 	}()

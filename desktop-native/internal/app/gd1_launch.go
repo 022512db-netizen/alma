@@ -39,6 +39,7 @@ type gd1State struct {
 	settings   *string // the settings JSON read before the window, for the first launch
 	lastNoted  string  // lastNotedWindow
 	saves      chan map[string]any
+	writes     gd1Writes // the settings row's, client-only (gd1_client_settings.go)
 
 	// Tests swap these.
 	openFn     func(id string) bool // rcOpenHostWait
@@ -65,9 +66,11 @@ var (
 		b, _ := mygo.Clipboard.ReadFormat(transfer.Text)
 		return string(b)
 	}
-	// gd1ReadDirect and gd1PatchDirect are remoteLaunchStore.ts.
+	// gd1ReadDirect and gd1PatchDirect are remoteLaunchStore.ts;
+	// gd1MergeDirect is gd1_client_settings.go.
 	gd1ReadDirect  = func() string { return gd1StoreFn().readJSON() }
 	gd1PatchDirect = func(patch map[string]any) bool { return gd1StoreFn().patch(patch) }
+	gd1MergeDirect = func(patch map[string]any) (bool, error) { return gd1StoreFn().merge(patch) }
 	// gd1Argv is process.argv.
 	gd1Argv = func() []string { return os.Args }
 	// gd1Locale is app.getLocale().

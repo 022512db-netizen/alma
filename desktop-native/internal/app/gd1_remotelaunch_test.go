@@ -190,6 +190,35 @@ db.close();`
 		t.Fatal("second patch failed")
 	}
 	gd1Eq(t, gd1RemoteLaunchFromJSON(s.readJSON()), gd1RemoteLaunch{OpenOnLaunch: gd1OpenAsk, LastWindow: "local"})
+
+	// merge is PUT /api/settings' deepMerge: objects key by key, the rest
+	// replaced, what the patch doesn't name left alone.
+	patch := map[string]any{
+		"general": map[string]any{"theme": "dark"},
+		"ui":      map[string]any{"fontSize": 16, "sections": map[string]any{"a": true}},
+		"zeta":    []any{"中", nil},
+	}
+	if ok, err := s.merge(patch); !ok || err != nil {
+		t.Fatalf("merge: %v %v", ok, err)
+	}
+	if ok, err := s.merge(map[string]any{"ui": map[string]any{"sections": map[string]any{"b": false}}}); !ok || err != nil {
+		t.Fatalf("second merge: %v %v", ok, err)
+	}
+	want = `{"general":{"language":"ja","theme":"dark"},"remoteLaunch":{"openOnLaunch":"ask","clientOnly":false,"lastHostId":null,"lastWindow":"local"},"zeta":["中",null],"ui":{"fontSize":16,"sections":{"a":true,"b":false}}}`
+	if js := s.readJSON(); js != want {
+		t.Fatalf("after merge %q", js)
+	}
+	// Without a row there is nothing to merge into, and none is made.
+	_ = os.Remove(db)
+	if ok, err := s.merge(patch); ok || err != nil {
+		t.Fatalf("merge without a database: %v %v", ok, err)
+	}
+	if out, err := exec.Command(nodeBin, "-e", mk, entry, db, "{broken").CombinedOutput(); err != nil {
+		t.Fatalf("create: %v %s", err, out)
+	}
+	if ok, err := s.merge(patch); ok || err == nil {
+		t.Fatalf("merged into a row that can't be read: %v %v", ok, err)
+	}
 }
 
 // TestGd1RunLocallyOpensLocal: a client-only computer that was in a host

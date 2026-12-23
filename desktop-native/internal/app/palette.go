@@ -320,6 +320,8 @@ func (a *App) settingAt(path string) any {
 	rest, more := path, true
 	if a.settingsTree == nil && a.launchUI != nil && strings.HasPrefix(path, "ui.") {
 		cur, rest = a.launchUI, path[len("ui."):] // uiLocal
+	} else if a.settingsTree == nil && a.launchTree != nil && strings.HasPrefix(path, "keybindings") {
+		cur = a.launchTree // this computer's keys, a client-only one's too
 	}
 	// strings.Cut, not Split: this is read many times a frame.
 	for more {
@@ -372,7 +374,8 @@ func nestedUpdate(tree map[string]any, keys []string, v any) map[string]any {
 }
 
 func (a *App) paletteToggle(it *paletteToggleItem) {
-	if a.settingsTree == nil {
+	tree := a.localTree()
+	if tree == nil {
 		return
 	}
 	cur := a.settingAt(it.path)
@@ -389,19 +392,19 @@ func (a *App) paletteToggle(it *paletteToggleItem) {
 	} else {
 		v = !truthy(cur)
 	}
-	patch := nestedUpdate(a.settingsTree, strings.Split(it.path, "."), v)
+	patch := nestedUpdate(tree, strings.Split(it.path, "."), v)
 	for k, x := range patch {
-		a.settingsTree[k] = x
+		a.localTreeSet(k, x)
 	}
 	if it.path == "general.theme" {
 		a.themeSetting, _ = v.(string)
 	}
-	c := a.client
-	if c == nil {
+	write := a.settingsWrite(patch)
+	if write == nil {
 		return
 	}
 	go func() {
-		if err := c.UpdateSettings(a.ctx, patch); err != nil {
+		if err := write(); err != nil {
 			a.update(func() { a.showError(err.Error()) })
 		}
 	}()

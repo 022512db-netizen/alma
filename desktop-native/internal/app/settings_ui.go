@@ -78,13 +78,23 @@ func uiSState(s *settingsWindow) *uiSPage { return pageState[uiSPage](s, "ui") }
 // loadFonts fetches the system font list once per window; the comboboxes
 // are disabled while it loads.
 func (a *App) uiSLoadFonts(st *uiSPage) {
-	if st.fontsAsked || a.client == nil {
+	if st.fontsAsked || a.client == nil && !a.swClientOnly() {
 		return
 	}
 	st.fontsAsked, st.fontsLoading = true, true
 	client := a.client
 	go func() {
-		fonts, err := client.UISSystemFonts(a.ctx)
+		var fonts []string
+		var err error
+		if client != nil {
+			fonts, err = client.UISSystemFonts(a.ctx)
+		} else {
+			for _, f := range ui.FontFamilies() {
+				if !f.Registered {
+					fonts = append(fonts, f.Name)
+				}
+			}
+		}
 		a.update(func() {
 			st.fontsLoading = false
 			if err == nil {

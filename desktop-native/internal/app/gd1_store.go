@@ -27,7 +27,10 @@ import (
 
 // gd1Script is readSettingsJsonDirect ("read": the JSON or nothing) and
 // patchRemoteLaunchDirect ("patch": 1 when an existing row was patched,
-// else 0) of remoteLaunchStore.ts, with patchRemoteLaunchJson.
+// else 0) of remoteLaunchStore.ts, with patchRemoteLaunchJson; "merge" is
+// patch for the settings as a whole (gd1_client_settings.go), merged as
+// PUT /api/settings merges them, and read from stdin: it can hold the
+// proxy's password, and every process can list another's arguments.
 const gd1Script = `const fs = require('fs');
 const { createRequire } = require('module');
 const [mode, dbPath, base, patchArg] = process.argv.slice(1);
@@ -47,9 +50,18 @@ try {
     try {
       const parsed = JSON.parse(row.settings_data);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) data = parsed;
-    } catch {}
+    } catch (e) {
+      if (mode === 'merge') throw e; // never a row of the patch alone
+    }
+    const obj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    const merge = (to, from) => {
+      const out = { ...to };
+      for (const k of Object.keys(from)) out[k] = obj(from[k]) && obj(out[k]) ? merge(out[k], from[k]) : from[k];
+      return out;
+    };
     const current = data.remoteLaunch && typeof data.remoteLaunch === 'object' && !Array.isArray(data.remoteLaunch) ? data.remoteLaunch : {};
-    data.remoteLaunch = { ...current, ...JSON.parse(patchArg) };
+    if (mode === 'merge') data = merge(data, JSON.parse(fs.readFileSync(0, 'utf8')));
+    else data.remoteLaunch = { ...current, ...JSON.parse(patchArg) };
     db.prepare("UPDATE app_settings SET settings_data = ?, updated_at = ? WHERE id = 'default'").run(JSON.stringify(data), new Date().toISOString());
     process.stdout.write('1');
   }
@@ -83,10 +95,13 @@ func (s *gd1Store) run(mode, patch string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	args := []string{"-e", gd1Script, mode, s.dbPath, n.Require}
-	if patch != "" {
+	if patch != "" && mode != "merge" {
 		args = append(args, patch)
 	}
 	cmd := exec.CommandContext(ctx, n.Name, args...)
+	if mode == "merge" {
+		cmd.Stdin = strings.NewReader(patch)
+	}
 	cmd.Env = append(append(os.Environ(), n.Env...), "ELECTRON_RUN_AS_NODE=1")
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
@@ -125,4 +140,18 @@ func (s *gd1Store) patch(patch map[string]any) bool {
 		return false
 	}
 	return out == "1"
+}
+
+// merge writes patch into the settings row, reporting whether there is one.
+func (s *gd1Store) merge(patch map[string]any) (bool, error) {
+	b, err := json.Marshal(patch)
+	if err != nil {
+		return false, err
+	}
+	out, err := s.run("merge", string(b))
+	if err != nil {
+		log.Printf("[RemoteLaunch] Could not save settings: %v", err)
+		return false, err
+	}
+	return out == "1", nil
 }

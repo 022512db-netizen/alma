@@ -14,6 +14,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -23,15 +24,20 @@ import (
 var rcSettingsTabs = map[string]bool{
 	"general": true, "providers": true, "agents": true, "channels": true,
 	"git": true, "chat": true, "imageGen": true, "prompts": true,
+	"workspace": true, "rtkSavings": true,
 	"memory": true, "mcp": true, "skills": true, "plugins": true,
 	"hooks": true, "cron": true, "people": true, "websearch": true,
 	"secrets": true, "personal": true, "bots": true, "permissions": true, "usage": true,
 }
 
 // swTabShown is settingsTabShown for a's Settings window: on a remote
-// chat, only rcSettingsTabs.
+// chat, only rcSettingsTabs; on a computer that is only a client, only
+// gd1ClientTabs.
 func (a *App) swTabShown(id string) bool {
 	if a.rc.parent != nil && !rcSettingsTabs[id] && id != "about" {
+		return false
+	}
+	if a.swClientOnly() && !slices.Contains(gd1ClientTabs, id) {
 		return false
 	}
 	return settingsTabShown(id)
@@ -43,7 +49,7 @@ func (a *App) swTree() map[string]any {
 	if a.rc.parent != nil {
 		return a.rc.settings
 	}
-	return a.settingsTree
+	return a.localTree()
 }
 
 // rcSettingsTab is the section a remote chat's Settings opens on, or

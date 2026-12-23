@@ -341,6 +341,11 @@ func TestSettingsSidebarMoreOpensForItsSection(t *testing.T) {
 		sh.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	}
 	sh.frames(5)
+	if sh.a.sw.tab != "network" {
+		t.Fatalf("the hit opened tab %q", sh.a.sw.tab)
+	}
+	sh.a.sw.search = "" // the results stay after a hit is opened: end the search
+	sh.frames(5)
 	if sh.a.sw.tab != "network" || !sh.a.sw.foldOpen || !sh.navHas("Network") {
 		t.Fatalf("tab %q, More open %v: %q", sh.a.sw.tab, sh.a.sw.foldOpen, sh.tt.Texts())
 	}

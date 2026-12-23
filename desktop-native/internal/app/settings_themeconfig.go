@@ -500,68 +500,70 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 			})
 		}
 
-		// Custom Themes
-		sCard(c.Key("tc-custom"), p, func() {
-			a.tcCardHeader(c, p, siTcPalette, T("settings.themeConfig.customThemes", "Custom Themes"),
-				T("settings.themeConfig.customThemesDesc", ""), func() {
-					ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
-						if tcButton(c.Key("create-ai"), p, tcBtnOutlineSm, siTcSparkles, T("settings.themeConfig.createWithAI", "Create with AI"), false).Clicked() {
-							a.tcCreateWithAI()
-						}
-						if tcButton(c.Key("create"), p, tcBtnPrimarySm, siTcPlus, T("settings.themeConfig.createTheme", "Create Theme"), false).Clicked() {
-							st.ed.open(nil)
-							st.edOpen = true
-						}
-					})
-				})
-			if len(d.customs) == 0 {
-				ui.Column(c).Padding(sgEmptyPadY, sgCardPadX).Gap(sgFieldY).AlignItems(ui.Center).Radius(sgRadius).Border(sgRule, p.Border).BorderStyle(ui.BorderDashed).Children(func() {
-					ui.Text(c, T("settings.themeConfig.noCustomThemes", "No custom themes yet. Click 'Create Theme' to get started.")).
-						FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth()
-					if tcButton(c.Key("empty-create-ai"), p, tcBtnOutlineSm, siTcSparkles, T("settings.themeConfig.createWithAI", "Create with AI"), false).Clicked() {
-						a.tcCreateWithAI()
-					}
-				})
-				return
-			}
-			ui.Column(c).Gap(sgStackY).Children(func() {
-				sec := func(key string, icon *ui.SVG, title string, list []api.CustomTheme, cur string) {
-					if len(list) == 0 {
-						return
-					}
-					ui.Column(c.Key(key)).Children(func() {
-						tcSectionTitle(c, p, icon, title, sgFieldY)
-						ui.Grid(c).Columns(3).Gap(sgSwatchGap).Children(func() {
-							for _, t := range list {
-								act, h := a.tcCustomCard(c.Key(t.ID), p, t, cur == "custom:"+t.Name)
-								if h && (t.Type == "light") != p.Dark {
-									hovered("custom:" + t.Name)
-								}
-								switch act {
-								case 1:
-									slot := "darkTheme"
-									if t.Type == "light" {
-										slot = "lightTheme"
-									}
-									a.tcSet(a.tcPickKV(cfg, slot, "custom:"+t.Name)...)
-								case 2:
-									tt := t
-									st.ed.open(&tt)
-									st.ed.style = a.tcStyleOf("custom:" + tt.Name)
-									st.ed.styleOpen = st.ed.style != (tcStyle{})
-									st.edOpen = true
-								case 3:
-									st.delTheme = t
-									st.delOpen = true
-								}
+		// Custom Themes, which the backend keeps
+		if !a.swClientOnly() {
+			sCard(c.Key("tc-custom"), p, func() {
+				a.tcCardHeader(c, p, siTcPalette, T("settings.themeConfig.customThemes", "Custom Themes"),
+					T("settings.themeConfig.customThemesDesc", ""), func() {
+						ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
+							if tcButton(c.Key("create-ai"), p, tcBtnOutlineSm, siTcSparkles, T("settings.themeConfig.createWithAI", "Create with AI"), false).Clicked() {
+								a.tcCreateWithAI()
+							}
+							if tcButton(c.Key("create"), p, tcBtnPrimarySm, siTcPlus, T("settings.themeConfig.createTheme", "Create Theme"), false).Clicked() {
+								st.ed.open(nil)
+								st.edOpen = true
 							}
 						})
 					})
+				if len(d.customs) == 0 {
+					ui.Column(c).Padding(sgEmptyPadY, sgCardPadX).Gap(sgFieldY).AlignItems(ui.Center).Radius(sgRadius).Border(sgRule, p.Border).BorderStyle(ui.BorderDashed).Children(func() {
+						ui.Text(c, T("settings.themeConfig.noCustomThemes", "No custom themes yet. Click 'Create Theme' to get started.")).
+							FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth()
+						if tcButton(c.Key("empty-create-ai"), p, tcBtnOutlineSm, siTcSparkles, T("settings.themeConfig.createWithAI", "Create with AI"), false).Clicked() {
+							a.tcCreateWithAI()
+						}
+					})
+					return
 				}
-				sec("dark", siTcMoon, T("settings.themeConfig.customDarkThemes", "Custom Dark Themes"), customDark, curDark)
-				sec("light", siTcSun, T("settings.themeConfig.customLightThemes", "Custom Light Themes"), customLight, curLight)
+				ui.Column(c).Gap(sgStackY).Children(func() {
+					sec := func(key string, icon *ui.SVG, title string, list []api.CustomTheme, cur string) {
+						if len(list) == 0 {
+							return
+						}
+						ui.Column(c.Key(key)).Children(func() {
+							tcSectionTitle(c, p, icon, title, sgFieldY)
+							ui.Grid(c).Columns(3).Gap(sgSwatchGap).Children(func() {
+								for _, t := range list {
+									act, h := a.tcCustomCard(c.Key(t.ID), p, t, cur == "custom:"+t.Name)
+									if h && (t.Type == "light") != p.Dark {
+										hovered("custom:" + t.Name)
+									}
+									switch act {
+									case 1:
+										slot := "darkTheme"
+										if t.Type == "light" {
+											slot = "lightTheme"
+										}
+										a.tcSet(a.tcPickKV(cfg, slot, "custom:"+t.Name)...)
+									case 2:
+										tt := t
+										st.ed.open(&tt)
+										st.ed.style = a.tcStyleOf("custom:" + tt.Name)
+										st.ed.styleOpen = st.ed.style != (tcStyle{})
+										st.edOpen = true
+									case 3:
+										st.delTheme = t
+										st.delOpen = true
+									}
+								}
+							})
+						})
+					}
+					sec("dark", siTcMoon, T("settings.themeConfig.customDarkThemes", "Custom Dark Themes"), customDark, curDark)
+					sec("light", siTcSun, T("settings.themeConfig.customLightThemes", "Custom Light Themes"), customLight, curLight)
+				})
 			})
-		})
+		}
 
 		// Plugin Themes
 		if d.plugins != nil && (len(d.plugins.DarkThemes) > 0 || len(d.plugins.LightThemes) > 0) {

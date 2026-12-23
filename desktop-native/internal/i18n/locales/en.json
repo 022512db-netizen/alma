@@ -1178,6 +1178,11 @@
             "behavior": "Behavior",
             "system": "System"
         },
+        "generalClient": {
+            "noRow": "No settings are saved on this computer yet",
+            "runLocally": "Run Alma on this computer",
+            "runLocallyDesc": "Restarts Alma with its own chats, agents and all of its settings"
+        },
         "generalShort": {
             "toolModel": "For titles, memory, activity summaries and other background tasks",
             "visionModel": "Describes images for models that can't see them",

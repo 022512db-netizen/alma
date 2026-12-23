@@ -319,7 +319,7 @@ func (a *App) rcKid(id string) *App {
 	k.post = r.post
 	k.themeSetting = r.themeSetting
 	k.settingsTree = r.settingsTree
-	k.launchTC, k.launchUI = r.launchTC, r.launchUI
+	k.launchTree, k.launchTC, k.launchUI = r.launchTree, r.launchTC, r.launchUI
 	k.sidebarMode = r.sidebarMode
 	k.sidebarShown = r.sidebarShown
 	k.sidebarWidth = r.sidebarWidth
@@ -360,7 +360,7 @@ func (a *App) rcSync() {
 		p := a.rc.parent
 		a.themeSetting = p.themeSetting
 		a.settingsTree = p.settingsTree
-		a.launchTC, a.launchUI = p.launchTC, p.launchUI
+		a.launchTree, a.launchTC, a.launchUI = p.launchTree, p.launchTC, p.launchUI
 		a.sidebarMode = p.sidebarMode
 		// One window, one sidebar width: Alma on another computer and
 		// herdr on this one share it, so switching sides doesn't jump

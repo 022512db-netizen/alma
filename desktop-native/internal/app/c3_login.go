@@ -49,10 +49,11 @@ func (a *App) c3LoginSync(force bool) {
 
 // c3LoginApply makes general.autoStart say open.
 func (a *App) c3LoginApply(open bool) {
-	if a.settingsTree == nil {
+	tree := a.localTree()
+	if tree == nil {
 		return
 	}
-	g, _ := a.settingsTree["general"].(map[string]any)
+	g, _ := tree["general"].(map[string]any)
 	if truthy(g["autoStart"]) == open {
 		return
 	}
@@ -61,7 +62,7 @@ func (a *App) c3LoginApply(open bool) {
 		next[k] = v
 	}
 	next["autoStart"] = open
-	a.settingsTree["general"] = next
+	a.localTreeSet("general", next)
 	// An open settings window without edits shows it at once.
 	if a.sw.local != nil && !a.sw.dirty() {
 		a.sw.set("general.autoStart", open)
@@ -69,7 +70,7 @@ func (a *App) c3LoginApply(open bool) {
 			sg["autoStart"] = open
 		}
 	}
-	if cl := a.client; cl != nil {
-		go func() { _ = cl.UpdateSettings(a.ctx, map[string]any{"general": next}) }()
+	if write := a.settingsWrite(map[string]any{"general": next}); write != nil {
+		go func() { _ = write() }()
 	}
 }

@@ -256,6 +256,9 @@ func (a *App) settingsRestoreDefaults(c *ui.Context, p *theme.Palette, tab strin
 	if !hasRestoreDefaults(tab) || a.pageAtDefaults(tab) {
 		return
 	}
+	if a.swClientOnly() && (tab == "general" || tab == "network") {
+		return // it would reset what these pages leave out there
+	}
 	label := i18n.T("settings.reset.restoreDefaults", "Restore defaults")
 	b := ui.ButtonBase(c.Key("restore-defaults")).Size(22.75, 22.75).Shrink(0).Radius(radiusMd).
 		Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)

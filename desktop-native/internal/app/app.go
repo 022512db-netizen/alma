@@ -241,6 +241,7 @@ type App struct {
 	f6             f6State        // F6 between the window's parts, ux19_focus.go
 	menus          menusState     // menus_more.go, menus_sys.go
 	settingsTree   map[string]any // the decoded settings, for the palette's toggles
+	launchTree     map[string]any // the settings row read before the backend answered; all there is client-only (gd1_client_settings.go)
 	launchTC       map[string]any // themeConfig read before the backend answered (gd1_launch_theme.go)
 	launchUI       map[string]any // ui, likewise (uiLocal)
 	settingsTab    string
@@ -675,12 +676,12 @@ func (a *App) setSidebarMode(mode string) {
 		p.setSidebarMode(mode)
 		return
 	}
-	c := a.client
-	if c == nil {
+	write := a.settingsWrite(map[string]any{"ui": map[string]any{"sidebarMode": mode}})
+	if write == nil {
 		return
 	}
 	go func() {
-		if err := c.UpdateSettings(a.ctx, map[string]any{"ui": map[string]any{"sidebarMode": mode}}); err != nil {
+		if err := write(); err != nil {
 			a.update(func() { a.showToast(err.Error()) })
 		}
 	}()

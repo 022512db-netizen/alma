@@ -8,6 +8,8 @@ package app
 // shows.
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -89,7 +91,10 @@ func (a *App) swHostPick(c *ui.Context, p *theme.Palette) {
 }
 
 // swSwitchHost opens the computer id's Settings in place of a's.
-func (a *App) swSwitchHost(id string) {
+func (a *App) swSwitchHost(id string) { a.swSwitchTo(id, a.sw.tab, "") }
+
+// swSwitchTo is swSwitchHost for a section and a card of it.
+func (a *App) swSwitchTo(id, tab, anchor string) {
 	if id == a.rcHostID() {
 		return
 	}
@@ -100,18 +105,43 @@ func (a *App) swSwitchHost(id string) {
 			return // not remembered any more, or the list not read yet
 		}
 	}
-	tab := a.sw.tab
 	if t.rcRemote() && !rcSettingsTabs[tab] {
-		tab = "general" // a section of this computer's app only
+		tab, anchor = "general", "" // a section of this computer's app only
 	}
 	old := a.sw.win
 	if t.sw.win != nil || old == nil {
-		t.showSettings(tab, "") // already open: brought forward
+		t.showSettings(tab, anchor) // already open: brought forward
 		if old != nil {
 			old.Close()
 		}
 		return
 	}
 	t.sw.replaces = old // closed once the new window is up, in its place
-	t.showSettings(tab, "")
+	t.showSettings(tab, anchor)
+}
+
+// swMineTabs are this computer's own sections, which a remote chat's
+// Settings lists last, under this computer's name: its window, theme and
+// keys are not the other computer's, so they were missing from its
+// Settings without a word on where they are (Discord: Kayphoon).
+var swMineTabs = []string{"ui", "themeConfig", "keybindings", "whisper", "network"}
+
+// swMineTab reports whether a remote chat's Settings lists id as this
+// computer's.
+func (a *App) swMineTab(id string) bool {
+	return a.rcRemote() && slices.Contains(swMineTabs, id) && a.rcRoot().swTabShown(id)
+}
+
+// swMineRows is that part of the list; a row opens this computer's
+// Settings on its section, in the window's place.
+func (a *App) swMineRows(c *ui.Context, p *theme.Palette) {
+	if !slices.ContainsFunc(swMineTabs, a.swMineTab) {
+		return
+	}
+	settingsNavHeading(c.Key("mine"), p, hdsHostName(nil))
+	for _, id := range swMineTabs {
+		if t, ok := settingsTabByID(id); ok && a.swMineTab(id) {
+			a.settingsNavRow(c, p, t)
+		}
+	}
 }

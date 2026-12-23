@@ -18,21 +18,20 @@ func (a *App) Gd1LaunchTheme(settingsJSON string) {
 		General struct {
 			Theme string `json:"theme"`
 		} `json:"general"`
-		ThemeConfig map[string]any `json:"themeConfig"`
-		UI          map[string]any `json:"ui"`
 	}
-	if json.Unmarshal([]byte(settingsJSON), &s) != nil {
+	var tree map[string]any
+	if json.Unmarshal([]byte(settingsJSON), &s) != nil || json.Unmarshal([]byte(settingsJSON), &tree) != nil || tree == nil {
 		return
 	}
+	w7NormalizeTree(tree)
 	switch s.General.Theme {
 	case "dark", themeSoftDark, "light", "system":
 		a.themeSetting = s.General.Theme
 	}
 	// The color theme too, so a window in Dracula doesn't open in One Dark
-	// and turn a moment later.
-	a.launchTC = s.ThemeConfig
-	// And the text size, fonts and the rest of the interface's settings.
-	a.launchUI = s.UI
+	// and turn a moment later. And the text size, fonts and the rest of the
+	// interface's settings.
+	a.gd1TakeTree(tree)
 }
 
 // The theme.Light and theme.Dark backgrounds.

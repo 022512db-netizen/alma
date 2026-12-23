@@ -47,6 +47,10 @@ var generalAdvancedAnchors = map[string]bool{
 }
 
 func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
+	if a.swClientOnly() {
+		a.settingsGeneralClient(c, p) // gd1_client_settings.go
+		return
+	}
 	s := &a.sw
 	s.loadProviders(a)
 	mac := runtime.GOOS == "darwin"
@@ -122,40 +126,11 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				T("settings.generalShort.autoResumeUsageLimit", "Automatically snooze rate-limited chats and send Continue when the limit resets"), false)
 			s.toggleRow(c, p, "settings-general-quick-chat", "general.quickChatHideOnBlur",
 				T("settings.quickChat.hideOnBlur", "Hide quick chat on blur"), "", false)
-			delLabel := T("settings.general.confirmThreadDelete", "Ask before deleting a chat") // sb_delskip.go
-			a2Mark(c, p, "settings-general-confirm-delete", sRow(c.Key("confirm-delete"), p, delLabel, "", func() {
-				if sSwitch(c, p, delLabel, sbDelConfirmOn()) {
-					sbDelConfirmSet(!sbDelConfirmOn())
-				}
-			}))
-			if s.on("general.herdrEnabled") { // hds_closeskip.go
-				closeLabel := T("settings.general.confirmHerdrTabClose", "Ask before closing an agent tab")
-				a2Mark(c, p, "settings-general-confirm-tab-close", sRow(c.Key("confirm-tab-close"), p, closeLabel, "", func() {
-					if sSwitch(c, p, closeLabel, hdsCloseConfirmOn()) {
-						hdsCloseConfirmSet(!hdsCloseConfirmOn())
-					}
-				}))
-			}
-			if mac && !a.rcRemote() { // this computer's ⌘Q
-				label := T("settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit")
-				a2Mark(c, p, "settings-general-confirm-quit", sRow(c.Key("confirm-quit"), p, label, "", func() {
-					if sSwitch(c, p, label, a.qhOn()) {
-						a.qhSet(!a.qhOn())
-					}
-				}))
-			}
+			a.generalConfirmRows(c, p, s.on("general.herdrEnabled"))
 		})
 
 		sGroup(c.Key("system"), p, T("settings.generalGroups.system", "System"), func() {
-			// a2: getCurrentLanguage(), the live language. The words are
-			// this computer's, on a remote computer's page too.
-			lang := i18n.Language()
-			a2Mark(c, p, "settings-general-language", sRow(c.Key("language"), p, T("settings.language", "Language"), "", func() {
-				if v, ok := s.rowSelect(c, p, "language", lang, uiLanguages); ok {
-					a.setUILanguage(v)
-					a.invalidateAll()
-				}
-			}))
+			a.generalLanguageRow(c, p)
 			s.toggleRow(c, p, "settings-general-startup", "general.autoStart",
 				T("settings.startup.autoStart", "Launch at login"), "", false)
 			a.settingsDaemonRow(c, p) // settings_daemon.go: persistent launchd/systemd background daemon
@@ -176,19 +151,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 						s.set("general.translateTo", v)
 					}
 				}}))
-			a2Mark(c, p, "settings-general-app-icon", sRow(c.Key("app-icon"), p, T("settings.appIcon.title", "App Icon"), "", func() {
-				for _, ic := range []struct{ key, label string }{
-					{"default", T("settings.generalUi.iconDefault", "Default")},
-					{"alt1", T("settings.generalUi.iconAlt", "Alternative")},
-				} {
-					if appIconChoice(c.Key("icon-"+ic.key), p, ic.key, ic.label, s.str("general.appIcon") == ic.key) {
-						s.set("general.appIcon", ic.key)
-						if !a.rcRemote() {
-							setAppIcon(ic.key)
-						}
-					}
-				}
-			}))
+			a.generalAppIconRow(c, p)
 			if runtime.GOOS == "windows" { // the Bash tool's shell
 				shells := []selOpt{
 					{"auto", T("settings.windowsShell.auto", "Auto")},
@@ -257,14 +220,78 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 					a.invalidateAll()
 				}
 			}))
-			logs := T("settings.general.logs", "Logs")
-			a2Mark(c, p, "settings-general-logs", sRow(c.Key("logs"), p, logs, "", func() {
-				if sButton(c.Key("open-logs"), p, btnOutlineSm, T("settings.general.openLogFolder", "Open Log Folder"), false).Shrink(0).Clicked() {
-					fa6OpenLogs() // fa6_logs.go
-				}
-			}))
+			a.generalLogsRow(c, p)
 		})
 	})
+}
+
+// generalConfirmRows are the switches of the questions the app asks before
+// it closes something; agents adds the agent tabs'.
+func (a *App) generalConfirmRows(c *ui.Context, p *theme.Palette, agents bool) {
+	T := i18n.T
+	delLabel := T("settings.general.confirmThreadDelete", "Ask before deleting a chat") // sb_delskip.go
+	a2Mark(c, p, "settings-general-confirm-delete", sRow(c.Key("confirm-delete"), p, delLabel, "", func() {
+		if sSwitch(c, p, delLabel, sbDelConfirmOn()) {
+			sbDelConfirmSet(!sbDelConfirmOn())
+		}
+	}))
+	if agents { // hds_closeskip.go
+		closeLabel := T("settings.general.confirmHerdrTabClose", "Ask before closing an agent tab")
+		a2Mark(c, p, "settings-general-confirm-tab-close", sRow(c.Key("confirm-tab-close"), p, closeLabel, "", func() {
+			if sSwitch(c, p, closeLabel, hdsCloseConfirmOn()) {
+				hdsCloseConfirmSet(!hdsCloseConfirmOn())
+			}
+		}))
+	}
+	if runtime.GOOS == "darwin" && !a.rcRemote() { // this computer's ⌘Q
+		label := T("settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit")
+		a2Mark(c, p, "settings-general-confirm-quit", sRow(c.Key("confirm-quit"), p, label, "", func() {
+			if sSwitch(c, p, label, a.qhOn()) {
+				a.qhSet(!a.qhOn())
+			}
+		}))
+	}
+}
+
+// generalLanguageRow is the language of the app's words.
+func (a *App) generalLanguageRow(c *ui.Context, p *theme.Palette) {
+	s, T := &a.sw, i18n.T
+	// a2: getCurrentLanguage(), the live language. The words are
+	// this computer's, on a remote computer's page too.
+	lang := i18n.Language()
+	a2Mark(c, p, "settings-general-language", sRow(c.Key("language"), p, T("settings.language", "Language"), "", func() {
+		if v, ok := s.rowSelect(c, p, "language", lang, uiLanguages); ok {
+			a.setUILanguage(v)
+			a.invalidateAll()
+		}
+	}))
+}
+
+func (a *App) generalAppIconRow(c *ui.Context, p *theme.Palette) {
+	s, T := &a.sw, i18n.T
+	a2Mark(c, p, "settings-general-app-icon", sRow(c.Key("app-icon"), p, T("settings.appIcon.title", "App Icon"), "", func() {
+		for _, ic := range []struct{ key, label string }{
+			{"default", T("settings.generalUi.iconDefault", "Default")},
+			{"alt1", T("settings.generalUi.iconAlt", "Alternative")},
+		} {
+			if appIconChoice(c.Key("icon-"+ic.key), p, ic.key, ic.label, s.str("general.appIcon") == ic.key) {
+				s.set("general.appIcon", ic.key)
+				if !a.rcRemote() {
+					setAppIcon(ic.key)
+				}
+			}
+		}
+	}))
+}
+
+func (a *App) generalLogsRow(c *ui.Context, p *theme.Palette) {
+	T := i18n.T
+	logs := T("settings.general.logs", "Logs")
+	a2Mark(c, p, "settings-general-logs", sRow(c.Key("logs"), p, logs, "", func() {
+		if sButton(c.Key("open-logs"), p, btnOutlineSm, T("settings.general.openLogFolder", "Open Log Folder"), false).Shrink(0).Clicked() {
+			fa6OpenLogs() // fa6_logs.go
+		}
+	}))
 }
 
 // generalCodingAgent is the Coding Agent rows: the default agent (with the

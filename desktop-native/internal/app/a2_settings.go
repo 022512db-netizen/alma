@@ -105,6 +105,10 @@ func (a *App) a2SettingsUnavailable(c *ui.Context, p *theme.Palette) {
 			a.a2SettingsLoadError(c, p, a.backendErr)
 			return
 		}
+		if a.swClientOnly() && !a.settingsLoading { // no row: no backend will bring one
+			a.a2SettingsLoadError(c, p, gd1NoRowText())
+			return
+		}
 		a2Loading(c, p)
 		return
 	}
@@ -145,6 +149,8 @@ func (a *App) a2SettingsLoadError(c *ui.Context, p *theme.Palette, detail string
 			if sButton(c.Key("settings-load-retry"), p, btnOutline, i18n.T("settings.retryLoad", "Retry"), false).Shrink(0).Clicked() {
 				if a.client == nil && a.backendErr != "" {
 					mygo.App.Relaunch()
+				} else if a.swClientOnly() {
+					a.gd1Reload() // gd1_client_settings.go
 				} else {
 					a.ensureSettingsLoaded(true)
 				}
@@ -367,17 +373,22 @@ var a2NoAlert bool
 // {...settings.general, theme}}) right away, beside the window's draft.
 // The saved tree takes the theme too, so the next echo keeps it.
 func (a *App) a2PutTheme(value string) {
-	if a.client == nil || a.settingsTree == nil {
+	tree := a.localTree()
+	if tree == nil {
 		return
 	}
 	g := map[string]any{}
-	if cur, ok := a.settingsTree["general"].(map[string]any); ok {
+	if cur, ok := tree["general"].(map[string]any); ok {
 		for k, v := range cur {
 			g[k] = v
 		}
 	}
 	g["theme"] = value
-	a.settingsTree["general"] = g
+	write := a.settingsWrite(map[string]any{"general": g})
+	if write == nil {
+		return
+	}
+	a.localTreeSet("general", g)
 	if s := &a.sw; s.saved != nil { // written here, so autosave leaves it
 		sg, _ := s.saved["general"].(map[string]any)
 		if sg == nil {
@@ -386,9 +397,8 @@ func (a *App) a2PutTheme(value string) {
 		}
 		sg["theme"] = value
 	}
-	client, body := a.client, map[string]any{"general": deepCopy(g)}
 	go func() {
-		if err := client.UpdateSettings(a.ctx, body); err != nil {
+		if err := write(); err != nil {
 			a.update(func() { a.showToast(err.Error()) })
 		}
 	}()

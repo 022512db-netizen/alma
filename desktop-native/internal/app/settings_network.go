@@ -88,6 +88,11 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 			})
 		})
 
+		if a.swClientOnly() { // the rest is the backend's
+			a.netSRoutesCard(c, p)
+			return
+		}
+
 		// Prefer IPv4
 		sCard(c.Key("ipv4"), p, func() {
 			sH3(c, p, T("settings.network.preferIpv4", "Prefer IPv4"), 0)
@@ -146,33 +151,39 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 			})
 		})
 
-		// Remote computers: the roads a remote computer's tunnel may take
-		// (fx_remoteroutes.go). The last road left on can't be switched off.
-		a2Card("settings-network-remote-routes", c.Key("routes"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.network.remoteRoutes", "Remote computers"), 0)
-			sStack(c, sgFieldY, func() {
-				keys := []string{"lan", "tailnet", "relay"}
-				on := map[string]bool{}
-				n := 0
-				for _, k := range keys {
-					v, ok := s.get(fxRoutesPath + k).(bool)
-					on[k] = !ok || v
-					if on[k] {
-						n++
-					}
+		a.netSRoutesCard(c, p)
+	})
+}
+
+// netSRoutesCard is Remote computers: the roads a remote computer's tunnel
+// may take (fx_remoteroutes.go). The last road left on can't be switched
+// off.
+func (a *App) netSRoutesCard(c *ui.Context, p *theme.Palette) {
+	s, T := &a.sw, i18n.T
+	a2Card("settings-network-remote-routes", c.Key("routes"), p, func() { // a2_anchor.go
+		sH3(c, p, T("settings.network.remoteRoutes", "Remote computers"), 0)
+		sStack(c, sgFieldY, func() {
+			keys := []string{"lan", "tailnet", "relay"}
+			on := map[string]bool{}
+			n := 0
+			for _, k := range keys {
+				v, ok := s.get(fxRoutesPath + k).(bool)
+				on[k] = !ok || v
+				if on[k] {
+					n++
 				}
-				labels := map[string]string{
-					"lan":     T("settings.network.remoteRoutesLan", "Local network"),
-					"tailnet": T("settings.network.remoteRoutesTailnet", "Tailscale"),
-					"relay":   T("settings.network.remoteRoutesRelay", "Encrypted relay"),
+			}
+			labels := map[string]string{
+				"lan":     T("settings.network.remoteRoutesLan", "Local network"),
+				"tailnet": T("settings.network.remoteRoutesTailnet", "Tailscale"),
+				"relay":   T("settings.network.remoteRoutesRelay", "Encrypted relay"),
+			}
+			for _, k := range keys {
+				locked := on[k] && n == 1
+				if sCheckbox(c.Key("route-"+k), p, labels[k], on[k], locked) && !locked {
+					s.set(fxRoutesPath+k, !on[k])
 				}
-				for _, k := range keys {
-					locked := on[k] && n == 1
-					if sCheckbox(c.Key("route-"+k), p, labels[k], on[k], locked) && !locked {
-						s.set(fxRoutesPath+k, !on[k])
-					}
-				}
-			})
+			}
 		})
 	})
 }
@@ -245,6 +256,9 @@ func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSTest, pref
 				label = T("settings.network.testingProxy", "Testing...")
 			}
 			off := st.testing || (!system && (s.str(prefix+".host") == "" || s.num(prefix+".port") == 0))
+			if a.swClientOnly() {
+				return // the backend makes the test
+			}
 			if sButton(c.Key("test-"+prefix), p, btnOutlineSm, label, off).Clicked() && !off {
 				a.netSTestProxy(st, prefix)
 			}

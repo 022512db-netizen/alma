@@ -1176,6 +1176,11 @@
             "behavior": "行为",
             "system": "系统"
         },
+        "generalClient": {
+            "noRow": "这台电脑上还没有保存过设置",
+            "runLocally": "在这台电脑上运行 Alma",
+            "runLocallyDesc": "重启后，这台电脑有自己的对话、agent 和全部设置"
+        },
         "generalShort": {
             "toolModel": "用于标题、记忆、活动总结等后台任务",
             "visionModel": "为看不到图片的模型描述图片",

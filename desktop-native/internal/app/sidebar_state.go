@@ -441,27 +441,21 @@ func (a *App) sbSaveUI(kv map[string]any) {
 // is open.
 func (a *App) sbSaveLocalUI(kv map[string]any) {
 	u := map[string]any{}
-	if a.settingsTree != nil {
-		if cur, ok := a.settingsTree["ui"].(map[string]any); ok {
-			for k, v := range cur {
-				u[k] = v
-			}
-		} else {
-			a.settingsTree["ui"] = u
+	if cur, ok := a.localTree()["ui"].(map[string]any); ok {
+		for k, v := range cur {
+			u[k] = v
 		}
 	}
 	for k, v := range kv {
 		u[k] = v
 	}
-	if a.settingsTree != nil {
-		a.settingsTree["ui"] = u
-	}
-	c := a.client
-	if c == nil {
+	a.localTreeSet("ui", u)
+	write := a.settingsWrite(map[string]any{"ui": u})
+	if write == nil {
 		return
 	}
 	go func() {
-		if err := c.UpdateSettings(a.ctx, map[string]any{"ui": u}); err != nil {
+		if err := write(); err != nil {
 			a.update(func() { a.showError(err.Error()) })
 		}
 	}()

@@ -230,17 +230,18 @@ func (a *App) setUILanguage(v string) {
 // putLanguage writes general.language to this computer's backend at once,
 // as a2PutTheme writes the theme, its own settings window kept in step.
 func (a *App) putLanguage(v string) {
-	if a.settingsTree == nil {
+	tree := a.localTree()
+	if tree == nil {
 		return // not loaded: the cached language (x1_locale.go) still holds
 	}
 	g := map[string]any{}
-	if cur, ok := a.settingsTree["general"].(map[string]any); ok {
+	if cur, ok := tree["general"].(map[string]any); ok {
 		for k, x := range cur {
 			g[k] = x
 		}
 	}
 	g["language"] = v
-	a.settingsTree["general"] = g
+	a.localTreeSet("general", g)
 	if s := &a.sw; s.saved != nil {
 		sg, _ := s.saved["general"].(map[string]any)
 		if sg == nil {
@@ -252,13 +253,12 @@ func (a *App) putLanguage(v string) {
 			s.set("general.language", v)
 		}
 	}
-	client := a.client
-	if client == nil {
+	write := a.settingsWrite(map[string]any{"general": g})
+	if write == nil {
 		return
 	}
-	body := map[string]any{"general": deepCopy(g)}
 	go func() {
-		if err := client.UpdateSettings(a.ctx, body); err != nil {
+		if err := write(); err != nil {
 			log.Printf("settings: language: %v", err)
 		}
 	}()

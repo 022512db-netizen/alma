@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -518,11 +519,11 @@ func (a *App) saveSettings() {
 	}
 	s.saving = true
 	s.failed = nil
-	client := a.client
+	write := a.settingsWrite(patch)
 	go func() {
 		var err error
-		if client != nil {
-			err = client.UpdateSettings(a.ctx, patch)
+		if write != nil {
+			err = write()
 		}
 		a.update(func() {
 			s.saving = false
@@ -578,10 +579,16 @@ func (a *App) applySettings(tree map[string]any) {
 		a.rcAdoptSettings(tree)
 		return
 	}
-	a.settingsTree, _ = deepCopy(tree).(map[string]any)
-	a.sw.base = reflect.ValueOf(a.settingsTree).Pointer()
-	a.sbApplySettings(a.settingsTree)
-	a.a2OnSettings(a.settingsTree) // a2_update.go
+	next, _ := deepCopy(tree).(map[string]any)
+	a.sw.base = reflect.ValueOf(next).Pointer()
+	if a.swClientOnly() { // gd1_client_settings.go: no backend, the row is all
+		a.gd1TakeTree(next)
+		a.gd1ApplyNetwork()
+	} else {
+		a.settingsTree = next
+	}
+	a.sbApplySettings(next)
+	a.a2OnSettings(next) // a2_update.go
 	if b, err := json.Marshal(tree["general"]); err == nil {
 		var g struct {
 			Theme    string `json:"theme"`
@@ -786,6 +793,10 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 		}
 	})
 	if b.Clicked() {
+		if a.swMineTab(t.id) {
+			a.swSwitchTo(herdr.LocalHostID, t.id, "") // rc_settings_pick.go
+			return
+		}
 		if t.id != s.tab {
 			a.provSortAfresh(t.id) // settings_providers_models.go
 		}
