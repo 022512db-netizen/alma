@@ -185,7 +185,29 @@ final class AlmaAPI: Sendable {
     }
 
     func settings() async throws -> AppSettings {
-        AppSettings(try check(await backend.get("/api/settings")).json)
+        try await settingsRead.get(self, "/api/settings") { AppSettings($0) }
+    }
+    private let settingsRead = Revalidated<AppSettings>()
+
+    /// An answer asked for on every return to the app and every reconnect,
+    /// kept with its ETag: one that hasn't changed comes back as an empty
+    /// 304, not over the network and through the parser again.
+    private final class Revalidated<T: Sendable>: Sendable {
+        private let held = OSAllocatedUnfairLock<(etag: String, value: T)?>(initialState: nil)
+
+        func get(_ api: AlmaAPI, _ path: String, _ decode: (JSONValue?) -> T) async throws -> T {
+            let held = held.withLock { $0 }
+            let r = try await api.backend.request("GET", path, headers: held.map { ["If-None-Match": $0.etag] } ?? [:], body: nil)
+            if r.status == 304, let held { return held.value }
+            let value = decode(try api.check(r).json)
+            let etag = AlmaAPI.etag(r)
+            self.held.withLock { $0 = etag.map { (etag: $0, value: value) } }
+            return value
+        }
+    }
+
+    private static func etag(_ r: HTTPResponse) -> String? {
+        r.headers.first { $0.key.caseInsensitiveCompare("etag") == .orderedSame }?.value
     }
 
     func setProjectThreadSort(_ mode: ProjectThreadSort) async throws -> AppSettings {
@@ -205,9 +227,9 @@ final class AlmaAPI: Sendable {
     }
 
     func models() async throws -> [ModelInfo] {
-        let r = try check(await backend.get("/api/models"))
-        return (r.json?["data"]?.array ?? []).compactMap(ModelInfo.init)
+        try await modelsRead.get(self, "/api/models") { ($0?["data"]?.array ?? []).compactMap(ModelInfo.init) }
     }
+    private let modelsRead = Revalidated<[ModelInfo]>()
 
     /// The whole list is megabytes on a long history, and it is read again
     /// on every reconnect and return to the app: through the relay on a
@@ -218,18 +240,48 @@ final class AlmaAPI: Sendable {
     /// long history went from 270 KB to 70 KB through the relay, read again
     /// in full whenever any chat changed, and the chat being opened waited
     /// behind it on a poor network (Discord: tangcuyu). A chat takes its
-    /// path from its own fetch.
-    static let threadListPath = "/api/threads?fields=list"
+    /// path from its own fetch. `delta=1`: when some chats changed, the
+    /// server may send only those (`ThreadListing.with`; postmortem/419),
+    /// 2 KB instead of 100.
+    static let threadListPath = "/api/threads?fields=list&delta=1"
     func threads() async throws -> [ChatThread] {
-        let held = threadList.withLock { $0 }
-        let r = try await backend.request("GET", Self.threadListPath, headers: held.map { ["If-None-Match": $0.etag] } ?? [:], body: nil)
-        if r.status == 304, let held { return held.threads }
-        let threads = (try check(r).json?.array ?? []).compactMap(ChatThread.init)
-        let etag = r.headers.first { $0.key.caseInsensitiveCompare("etag") == .orderedSame }?.value
-        threadList.withLock { $0 = etag.map { (etag: $0, threads: threads) } }
-        return threads
+        var held = listing
+        if held == nil, let copy = diskListing.withLock({ $0 }) { held = await copy.value }
+        let r = try await backend.request("GET", Self.threadListPath, headers: held?.etag.map { ["If-None-Match": $0] } ?? [:], body: nil)
+        if r.status == 304, let held {
+            keep(held)
+            return held.threads
+        }
+        let json = try check(r).json
+        let etag = Self.etag(r)
+        let next: ThreadListing
+        if json?.array != nil {
+            next = ThreadListing(json, etag: etag)
+        } else if let json, let changed = held?.with(json, etag: etag) {
+            next = changed
+        } else {
+            // Not a difference from the list held here: the whole one.
+            let whole = try check(await backend.request("GET", Self.threadListPath, headers: [:], body: nil))
+            next = ThreadListing(whole.json, etag: Self.etag(whole))
+        }
+        keep(next)
+        return next.threads
     }
-    private let threadList = OSAllocatedUnfairLock<(etag: String, threads: [ChatThread])?>(initialState: nil)
+
+    /// The last list the computer sent, for the disk copy.
+    var listing: ThreadListing? { threadList.withLock { $0 } }
+    private let threadList = OSAllocatedUnfairLock<ThreadListing?>(initialState: nil)
+
+    /// The disk copy being read, for the first fetch of a cold start: it
+    /// waits for the few milliseconds that takes and asks for what changed
+    /// since, not for all of it.
+    func startFrom(_ copy: Task<ThreadListing?, Never>) { diskListing.withLock { $0 = copy } }
+    private let diskListing = OSAllocatedUnfairLock<Task<ThreadListing?, Never>?>(initialState: nil)
+
+    private func keep(_ l: ThreadListing) {
+        threadList.withLock { $0 = l }
+        diskListing.withLock { $0 = nil }
+    }
 
     /// Worktrees are included so threads in them can be folded into their
     /// root project (the desktop sidebar does the same).

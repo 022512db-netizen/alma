@@ -135,6 +135,31 @@ enum JSONValue: Sendable, Equatable, Hashable {
     var text: String { String(decoding: encoded(), as: UTF8.self) }
     var prettyText: String { String(decoding: encoded(pretty: true), as: UTF8.self) }
 
+    /// This object without the fields that say nothing: null, an empty list
+    /// or object, and the `flags` that are false. A chat's row has 22 fields
+    /// and says something in six or seven of them, two thousand rows at a
+    /// time.
+    func saying(flags: Set<String>) -> JSONValue {
+        guard case .object(let o) = self else { return self }
+        let says: (String, JSONValue) -> Bool = { key, v in
+            switch v {
+            case .null: false
+            case .bool(let b): b || !flags.contains(key)
+            case .array(let a): !a.isEmpty
+            case .object(let o): !o.isEmpty
+            default: true
+            }
+        }
+        var n = 0
+        for (k, v) in o where says(k, v) { n += 1 }
+        if n == o.count { return self }
+        // Sized for what stays: `filter` keeps the storage of all of it.
+        var out: [String: JSONValue] = [:]
+        out.reserveCapacity(n)
+        for (k, v) in o where says(k, v) { out[k] = v }
+        return .object(out)
+    }
+
     /// Shallow merge for objects; other values are replaced.
     func merging(_ other: JSONValue) -> JSONValue {
         guard case .object(var a) = self, case .object(let b) = other else { return other }

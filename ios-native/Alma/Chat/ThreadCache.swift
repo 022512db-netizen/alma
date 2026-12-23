@@ -27,30 +27,131 @@ struct ThreadCache: Sendable {
     // MARK: The list
 
     struct List: Sendable {
+        /// To show, none of them generating.
         var threads: [ChatThread]
         var workspaces: [Workspace]
+        /// The same as the computer sent it, when the copy knows its ETag.
+        var listing: ThreadListing?
     }
 
     func list() -> List? {
-        guard let j = read("list.json") else { return nil }
+        guard let j = read(Self.listFile) else { return nil }
         let threads = (j["threads"]?.array ?? []).compactMap(ChatThread.init)
         let workspaces = (j["workspaces"]?.array ?? []).compactMap(Workspace.init)
         guard !threads.isEmpty else { return nil }
-        return List(threads: threads, workspaces: workspaces)
+        guard let etag = j["etag"]?.string else { return List(threads: threads, workspaces: workspaces, listing: nil) }
+        let generating = Set((j["generating"]?.array ?? []).compactMap(\.string))
+        var listing = ThreadListing(etag: etag, threads: generating.isEmpty ? threads : threads.map { t in
+            guard generating.contains(t.id) else { return t }
+            var t = t
+            t.isGenerating = true
+            return t
+        })
+        // The changes since, in order. One cut short by a crash, or left
+        // from another list, ends it: what came before still stands.
+        let changes = (try? Data(contentsOf: dir.appendingPathComponent(Self.changesFile))) ?? Data()
+        var read = changes.startIndex
+        while read < changes.endIndex, let end = changes[read...].firstIndex(of: 0x0A) {
+            guard let c = JSONValue.parse(Data(changes[read..<end])), let change = c["change"],
+                  let next = listing.with(change, etag: c["etag"]?.string) else { break }
+            listing = next
+            read = end + 1
+        }
+        if read == changes.endIndex, let etag = listing.etag {
+            let dir = dir
+            Self.io.async {
+                guard Self.lastList?.dir != dir else { return }
+                Self.lastList = LastList(dir: dir, etag: etag, workspaces: workspaces, changes: changes.count)
+            }
+        }
+        return List(threads: listing.threads.map { t in
+            guard t.isGenerating else { return t }
+            var t = t
+            t.isGenerating = false
+            return t
+        }, workspaces: workspaces, listing: listing)
     }
 
-    func save(threads: [ChatThread], workspaces: [Workspace]) {
-        let dir = dir
+    /// Keeps `listing` as the computer sent it: with its ETag, the next cold
+    /// start asks for what changed since instead of all of it.
+    func save(listing: ThreadListing, workspaces: [Workspace]) {
+        let me = self
         Self.io.async {
-            let value: JSONValue = .object([
-                "threads": .array(threads.map(\.cacheJSON)),
-                "workspaces": .array(workspaces.map(\.cacheJSON)),
-            ])
-            let data = value.encoded()
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try? data.write(to: dir.appendingPathComponent("list.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            // Every return to the app comes here, most with the list that is
+            // already on disk or a chat or two away from it: writing it all
+            // again was most of what the app did then.
+            let file = me.dir.appendingPathComponent(Self.listFile)
+            let last = Self.lastList.flatMap { l in
+                l.dir == me.dir && l.workspaces == workspaces && FileManager.default.fileExists(atPath: file.path) ? l : nil
+            }
+            if let last, last.etag == listing.etag { return }
+            Self.lastList = nil
+            let size: Int
+            if let last, let added = me.addChange(to: last, listing) {
+                size = added
+            } else {
+                guard me.writeList(listing, workspaces: workspaces) else { return }
+                size = 0
+            }
+            if let etag = listing.etag { Self.lastList = LastList(dir: me.dir, etag: etag, workspaces: workspaces, changes: size) }
         }
     }
+
+    /// The changes' size with `listing`'s added; nil when it isn't one
+    /// change away from `last`, or it is time for the whole list again.
+    private func addChange(to last: LastList, _ listing: ThreadListing) -> Int? {
+        guard let etag = listing.etag, let change = listing.change, change["base"]?.string == last.etag else { return nil }
+        var line = JSONValue.object(["etag": .string(etag), "change": change]).encoded()
+        line.append(0x0A)
+        let size = last.changes + line.count
+        guard size <= Self.changesLimit else { return nil }
+        let file = dir.appendingPathComponent(Self.changesFile)
+        do {
+            if last.changes == 0 {
+                try line.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } else {
+                let h = try FileHandle(forWritingTo: file)
+                defer { try? h.close() }
+                try h.seekToEnd()
+                try h.write(contentsOf: line)
+            }
+            return size
+        } catch { return nil }
+    }
+
+    private func writeList(_ listing: ThreadListing, workspaces: [Workspace]) -> Bool {
+        var value: [String: JSONValue] = [
+            "threads": .array(listing.threads.map { $0.cacheJSON.saying(flags: ChatThread.flags) }),
+            "workspaces": .array(workspaces.map(\.cacheJSON)),
+            "generating": .array(listing.threads.filter(\.isGenerating).map { .string($0.id) }),
+        ]
+        if let etag = listing.etag { value["etag"] = .string(etag) }
+        let data = JSONValue.object(value).encoded()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // First, so none is ever read on top of a list it isn't from.
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent(Self.changesFile))
+        do {
+            try data.write(to: dir.appendingPathComponent(Self.listFile), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
+        } catch { return false }
+    }
+
+    private static let listFile = "list.json"
+    /// What changed since `list.json` was written, a line each: the
+    /// server's own difference, about 1 KB a chat, instead of the whole
+    /// list again. Past the limit the list is written anew.
+    private static let changesFile = "list-changes.jsonl"
+    private static let changesLimit = 48 << 10
+
+    private struct LastList {
+        var dir: URL
+        var etag: String
+        var workspaces: [Workspace]
+        var changes: Int
+    }
+
+    /// What is on disk, the changes included. Only touched on `io`.
+    nonisolated(unsafe) private static var lastList: LastList?
 
     // MARK: One conversation
 
@@ -183,6 +284,7 @@ struct ThreadCache: Sendable {
     }
 
     private static let io = DispatchQueue(label: "me.yetone.alma.thread-cache", qos: .utility)
+    static func flushForTesting() { io.sync {} }
 
     private func read(_ name: String) -> JSONValue? {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)) else { return nil }

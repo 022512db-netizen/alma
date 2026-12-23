@@ -37,6 +37,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var activePath: [String]
     var createdAt: Date
     var updatedAt: Date
+    /// The row as the server sent it, without the fields that say nothing
+    /// (`JSONValue.saying`): every reader takes a missing one the same way.
     var raw: JSONValue
     /// A chat Alma started for a background task (a dispatched run, a
     /// herdr follow-up): `metadata.personalRun` on the server. The list
@@ -66,6 +68,10 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// Lead child threads under their main conversation and cascade done/archived.
     private(set) var leadParentId: String?
 
+    /// The row's switches that are off when they are missing. Not
+    /// `fastMode`: its false is the person's choice, its null is none.
+    static let flags: Set<String> = ["isGenerating", "isFavorited", "isFavoritePinned", "isIncognito", "enableArtifacts"]
+
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }
         self.id = id
@@ -83,7 +89,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         activePath = json["metadata"]?["activePath"]?.array?.compactMap(\.string) ?? []
         createdAt = Date.fromISO(json["createdAt"]?.string) ?? Date()
         updatedAt = Date.fromISO(json["updatedAt"]?.string) ?? createdAt
-        raw = json
+        raw = json.saying(flags: Self.flags)
         isBackgroundRun = !(json["metadata"]?["personalRun"]?.isNull ?? true)
         botDmId = json["metadata"]?["botDm"]?["botId"]?.string
         let status = json["metadata"]?["gtdStatus"]?.string ?? ""
@@ -111,6 +117,62 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     mutating func apply(_ json: JSONValue) {
         guard let next = ChatThread(json) else { return }
         self = next
+    }
+}
+
+/// The chat list as the server sent it, in its order, with the ETag it had:
+/// what the next fetch asks with, and what a difference applies to
+/// (server-go/internal/threadshttp/listdelta.go). The list on screen is
+/// edited as events come in and can't stand in for it.
+struct ThreadListing: Sendable {
+    let etag: String?
+    let threads: [ChatThread]
+    /// The difference it was made with from the list before it, when that
+    /// was small, for the disk copy to add (`ThreadCache.save`).
+    let change: JSONValue?
+    /// Rows of the largest difference worth keeping as `change`.
+    private static let smallChange = 32
+
+    init(etag: String?, threads: [ChatThread], change: JSONValue? = nil) {
+        self.etag = etag
+        self.threads = threads
+        self.change = change
+    }
+
+    /// With no ETag when a row is not a chat: a difference counts rows.
+    init(_ json: JSONValue?, etag: String?) {
+        let rows = json?.array
+        threads = (rows ?? []).compactMap(ChatThread.init)
+        self.etag = threads.count == rows?.count ? etag : nil
+        change = nil
+    }
+
+    /// This list with the server's difference applied: its rows at `gone`
+    /// dropped, each of `rows` put at its index. Nil when `delta` is not a
+    /// difference from this list.
+    func with(_ delta: JSONValue, etag: String?) -> ThreadListing? {
+        guard let base = delta["base"]?.string, base == self.etag,
+              let count = delta["count"]?.int, count >= 0 else { return nil }
+        let gone = delta["gone"]?.array ?? []
+        let rows = delta["rows"]?.array ?? []
+        var out: [ChatThread] = []
+        out.reserveCapacity(threads.count + rows.count)
+        var g = 0
+        var r = 0
+        func put() -> Bool {
+            while r < rows.count, rows[r][0]?.int == out.count {
+                guard let t = rows[r][1].flatMap(ChatThread.init) else { return false }
+                out.append(t)
+                r += 1
+            }
+            return true
+        }
+        for i in threads.indices {
+            guard put() else { return nil }
+            if g < gone.count, gone[g].int == i { g += 1 } else { out.append(threads[i]) }
+        }
+        guard put(), g == gone.count, r == rows.count, out.count == count else { return nil }
+        return ThreadListing(etag: etag, threads: out, change: rows.count <= Self.smallChange ? delta : nil)
     }
 }
 

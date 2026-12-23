@@ -46,6 +46,6 @@ final class ThreadListETagTests: XCTestCase {
         XCTAssertEqual(backend.sent.last, "W/\"1\"")
         // tangcuyu (Discord): without each chat's active path, as the
         // desktop sidebar asks, the list is a quarter of the bytes.
-        XCTAssertEqual(Set(backend.paths), ["/api/threads?fields=list"])
+        XCTAssertEqual(Set(backend.paths), ["/api/threads?fields=list&delta=1"])
     }
 }

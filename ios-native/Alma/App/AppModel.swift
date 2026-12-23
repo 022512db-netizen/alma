@@ -523,12 +523,14 @@ final class AppModel {
         // every cold start.
         if !threadsLoaded, threads.isEmpty, let cache = threadCache {
             let mac = pairing.id
+            let copy = Task.detached(priority: .userInitiated) { () -> ThreadCache.List? in
+                guard var l = cache.list() else { return nil }
+                l.threads.sort { $0.updatedAt > $1.updatedAt }
+                return l
+            }
+            api.startFrom(Task.detached(priority: .userInitiated) { await copy.value?.listing })
             Task { [weak self] in
-                let cached = await Task.detached(priority: .userInitiated) { () -> ThreadCache.List? in
-                    guard var l = cache.list() else { return nil }
-                    l.threads.sort { $0.updatedAt > $1.updatedAt }
-                    return l
-                }.value
+                let cached = await copy.value
                 guard let self, let cached, self.pairing?.id == mac, !self.threadsLoaded, self.threads.isEmpty else { return }
                 self.threads = cached.threads
                 if self.workspaces.isEmpty { self.workspaces = cached.workspaces }
@@ -851,7 +853,7 @@ final class AppModel {
             threadsLoaded = true
             loadUnseenReplies()
             takeDeliveredReplies()
-            threadCache?.save(threads: self.threads, workspaces: self.workspaces)
+            if let sent = api.listing { threadCache?.save(listing: sent, workspaces: self.workspaces) }
             if selectedModel == nil || !models.contains(where: { $0.id == selectedModel }) {
                 selectedModel = settings.defaultModel ?? models.first?.id
             }
@@ -1251,7 +1253,7 @@ final class AppModel {
         if let w = try? await w, self.api === api, workspacesFetchSeq == wSeq { workspaces = w }
         if let l = try? await l, self.api === api, threadsFetchSeq == tSeq { threadLabels = l }
         if t != nil, self.api === api, threadsFetchSeq == tSeq {
-            threadCache?.save(threads: threads, workspaces: workspaces)
+            if let sent = api.listing { threadCache?.save(listing: sent, workspaces: workspaces) }
             loadUnseenReplies()
         }
         if let s = try? await s, self.api === api, settingsFetchSeq == sSeq { adoptSettings(s) }

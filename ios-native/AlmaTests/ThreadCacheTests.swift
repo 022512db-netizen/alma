@@ -85,9 +85,166 @@ final class ThreadCacheTests: XCTestCase {
         XCTAssertEqual(back.messages.last?.role, .assistant)
         XCTAssertFalse(back.messages.contains { $0.isOptimistic })
 
-        cache.save(threads: [thread], workspaces: [])
+        cache.save(listing: ThreadListing(etag: nil, threads: [thread]), workspaces: [])
         try await settle { cache.list() != nil }
         XCTAssertEqual(cache.list()?.threads.map(\.id), [tid])
+    }
+
+    private func row(_ json: String) throws -> ChatThread { try XCTUnwrap(ChatThread(XCTUnwrap(JSONValue.parse(json)))) }
+
+    func testAColdStartAsksForWhatChangedSinceTheCopy() async throws {
+        let cache = ThreadCache(dir: dir)
+        let sent = ThreadListing(etag: "one", threads: [
+            try row(#"{"id":"t1","title":"One","isGenerating":true}"#),
+            try row(#"{"id":"t2","title":"Two","isGenerating":false}"#),
+        ])
+        cache.save(listing: sent, workspaces: [])
+        try await settle { cache.list() != nil }
+        let back = try XCTUnwrap(cache.list())
+        // Shown as over, held as the computer said it: a turn that is still
+        // running is not in the difference.
+        XCTAssertFalse(back.threads.contains { $0.isGenerating })
+        let held = try XCTUnwrap(back.listing)
+        XCTAssertEqual(held.etag, "one")
+        XCTAssertEqual(held.threads.map(\.isGenerating), [true, false])
+
+        let backend = OneAnswer(#"{"delta":1,"base":"one","count":2,"gone":[1],"rows":[[0,{"id":"t2","title":"Renamed"}]]}"#)
+        let api = AlmaAPI(backend: backend)
+        api.startFrom(Task { cache.list()?.listing })
+        let now = try await api.threads()
+        XCTAssertEqual(now.map(\.title), ["Renamed", "One"])
+        XCTAssertTrue(now[1].isGenerating)
+        XCTAssertEqual(backend.asked, ["one"])
+    }
+
+    func testTheCopyIsWrittenOnlyWhenTheListChanged() async throws {
+        let cache = ThreadCache(dir: dir)
+        let file = dir.appendingPathComponent("list.json")
+        let threads = [try row(#"{"id":"t1","title":"One"}"#)]
+        cache.save(listing: ThreadListing(etag: "a", threads: threads), workspaces: [])
+        try await settle { cache.list() != nil }
+        let old = Date(timeIntervalSince1970: 1_000)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+        cache.save(listing: ThreadListing(etag: "a", threads: threads), workspaces: [])
+        ThreadCache.flushForTesting()
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date, old)
+        cache.save(listing: ThreadListing(etag: "b", threads: threads), workspaces: [])
+        ThreadCache.flushForTesting()
+        XCTAssertEqual(cache.list()?.listing?.etag, "b")
+        // The system may empty the caches folder under a living app.
+        try FileManager.default.removeItem(at: file)
+        cache.save(listing: ThreadListing(etag: "b", threads: threads), workspaces: [])
+        ThreadCache.flushForTesting()
+        XCTAssertEqual(cache.list()?.listing?.etag, "b")
+    }
+
+    private func change(_ from: String, _ title: String, generating: Bool = false) throws -> JSONValue {
+        try XCTUnwrap(JSONValue.parse(#"{"delta":1,"base":"\#(from)","count":2,"gone":[0],"rows":[[0,{"id":"t1","title":"\#(title)","isGenerating":\#(generating)}]]}"#))
+    }
+
+    func testAChangedChatIsAddedToTheCopyNotTheListWrittenAgain() async throws {
+        let cache = ThreadCache(dir: dir)
+        let file = dir.appendingPathComponent("list.json"), changes = dir.appendingPathComponent("list-changes.jsonl")
+        let old = Date(timeIntervalSince1970: 1_000)
+        func written() throws -> Date? { try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date }
+        var l = ThreadListing(etag: "0", threads: [try row(#"{"id":"t1","title":"One"}"#), try row(#"{"id":"t2","title":"Two"}"#)])
+        cache.save(listing: l, workspaces: [])
+        ThreadCache.flushForTesting()
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+        for i in 1...3 {
+            l = try XCTUnwrap(l.with(try change("\(i - 1)", #"Title \#(i)\n中文"#, generating: i == 3), etag: "\(i)"))
+            cache.save(listing: l, workspaces: [])
+        }
+        ThreadCache.flushForTesting()
+        XCTAssertEqual(try written(), old)
+        let back = try XCTUnwrap(cache.list())
+        XCTAssertEqual(back.threads.map(\.title), ["Title 3\n中文", "Two"])
+        XCTAssertFalse(back.threads.contains { $0.isGenerating })
+        let held = try XCTUnwrap(back.listing)
+        XCTAssertTrue(held.threads[0].isGenerating)
+        XCTAssertEqual(held.etag, "3")
+
+        // Half a line, as after a crash: what came before it stands, and
+        // the next list is written whole, not added after it.
+        let whole = try Data(contentsOf: changes)
+        let other = ThreadCache(dir: dir.appendingPathComponent("other"))
+        try FileManager.default.createDirectory(at: other.dir, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: file, to: other.dir.appendingPathComponent("list.json"))
+        try whole.dropLast(1).write(to: other.dir.appendingPathComponent("list-changes.jsonl"))
+        let cut = try XCTUnwrap(other.list()?.listing)
+        XCTAssertEqual(cut.etag, "2")
+        other.save(listing: try XCTUnwrap(cut.with(try change("2", "Again"), etag: "5")), workspaces: [])
+        ThreadCache.flushForTesting()
+        XCTAssertEqual(other.list()?.listing?.etag, "5")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: other.dir.appendingPathComponent("list-changes.jsonl").path))
+
+        // As after a restart: the copy read is what the next change is added to.
+        _ = cache.list()
+        cache.save(listing: held, workspaces: [])
+        cache.save(listing: try XCTUnwrap(held.with(try change("3", "Four"), etag: "4")), workspaces: [])
+        ThreadCache.flushForTesting()
+        XCTAssertEqual(try written(), old)
+        XCTAssertEqual(cache.list()?.threads.first?.title, "Four")
+
+        // A list that did not come from the last one: all of it.
+        cache.save(listing: ThreadListing(etag: "9", threads: l.threads), workspaces: [])
+        ThreadCache.flushForTesting()
+        XCTAssertNotEqual(try written(), old)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: changes.path))
+        XCTAssertEqual(cache.list()?.listing?.etag, "9")
+    }
+
+    func testManyChangesMakeAWholeListAgain() throws {
+        let cache = ThreadCache(dir: dir)
+        let changes = dir.appendingPathComponent("list-changes.jsonl")
+        var l = ThreadListing(etag: "0", threads: [try row(#"{"id":"t1","title":"One"}"#), try row(#"{"id":"t2","title":"Two"}"#)])
+        cache.save(listing: l, workspaces: [])
+        for i in 1...900 {
+            l = try XCTUnwrap(l.with(try change("\(i - 1)", "Title \(i)"), etag: "\(i)"))
+            cache.save(listing: l, workspaces: [])
+            guard i % 100 == 0 else { continue }
+            ThreadCache.flushForTesting()
+            XCTAssertLessThanOrEqual((try? Data(contentsOf: changes).count) ?? 0, 48 << 10)
+            XCTAssertEqual(cache.list()?.listing?.etag, "\(i)")
+            XCTAssertEqual(cache.list()?.threads.first?.title, "Title \(i)")
+        }
+    }
+
+    func testTheRowLosesNothingButTheEmptyFields() async throws {
+        let json = #"{"id":"t1","title":"","model":"p:m","tools":null,"workspaceId":null,"isGenerating":false,"isFavorited":true,"isFavoritePinned":true,"favoritePinnedOrder":0,"sidebarPinSlot":2,"enableArtifacts":false,"fastMode":false,"skillIds":[],"metadata":{"gtdStatus":"done","readAt":1766000000000,"labelIds":["l1"],"personalRun":null},"createdAt":"2026-11-25T08:00:00Z","updatedAt":"2026-11-25T09:00:00Z"}"#
+        let t = try row(json)
+        XCTAssertNil(t.raw["tools"])
+        XCTAssertNil(t.raw["isGenerating"])
+        XCTAssertEqual(t.raw["metadata"], JSONValue.parse(json)?["metadata"])
+        let cache = ThreadCache(dir: dir)
+        cache.save(listing: ThreadListing(etag: "a", threads: [t]), workspaces: [])
+        ThreadCache.flushForTesting()
+        let back = try XCTUnwrap(cache.list()?.threads.first)
+        XCTAssertEqual(back, t)
+        XCTAssertEqual(back.fastMode, false)
+        XCTAssertEqual(back.sidebarPinSlot, 2)
+        XCTAssertTrue(back.isFavoritePinned)
+        XCTAssertEqual(back.readAt, t.readAt)
+        XCTAssertFalse(back.isBackgroundRun)
+    }
+
+    private final class OneAnswer: Backend, @unchecked Sendable {
+        let body: String
+        private let lock = NSLock()
+        private var _asked: [String?] = []
+        var asked: [String?] { lock.withLock { _asked } }
+        init(_ body: String) { self.body = body }
+        var displayName: String { "fake" }
+        var isEncrypted: Bool { true }
+        func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+            lock.withLock { _asked.append(headers["If-None-Match"]) }
+            return HTTPResponse(status: 200, headers: ["ETag": "two"], body: Data(self.body.utf8))
+        }
+        func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
+            throw RelayError.notConnected
+        }
+        func socket(path: String) async throws -> any BackendSocket { throw RelayError.notConnected }
+        func shutdown() async {}
     }
 
     func testPageOpensOnTheCopyAndTheMacSettlesIt() async throws {
