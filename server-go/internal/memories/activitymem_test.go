@@ -1,6 +1,7 @@
 package memories
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -124,5 +125,53 @@ func TestSynthesisKeepsOrigin(t *testing.T) {
 		if meta.Val("activitySource") != want[0] || meta.Val("botId") != want[1] {
 			t.Errorf("%s: %s", raw, jsonx.MarshalString(meta))
 		}
+	}
+}
+
+// An MCP server as the memory knows nothing of what screen activity taught:
+// that comes beside its own answer, and nothing else of Alma's does.
+func TestActivityMemoriesBesideMCP(t *testing.T) {
+	h := &g343Host{tools: []string{`{"name":"recall"}`}, res: `{"structuredContent":{"memories":[{"id":"m1","content":"likes tea"}]}}`}
+	e := g343Setup(t, h)
+	add := func(body string) {
+		t.Helper()
+		routetest.Obj(t, e.reg, "POST", "/api/memories", body, 201)
+	}
+	add(`{"content":"the owner likes oolong tea"}`)
+	last := func() g343Event {
+		t.Helper()
+		ev := g343Events(t, e.run(t, `{"message":"qqqq","threadId":"t1"}`))
+		if len(ev) != 3 || !g343Same(ev[1].RetrievedMemories, ev[2].Result.UsedMemories) {
+			t.Fatalf("%+v", ev)
+		}
+		return ev[2]
+	}
+	calls := len(e.f.calls)
+	if got := last(); len(got.Result.UsedMemories) != 1 || len(e.f.calls) != calls {
+		t.Fatalf("with no activity memory: %+v, embeddings %d", got, len(e.f.calls)-calls)
+	}
+	for i := range 4 {
+		add(fmt.Sprintf(`{"content":"act%d",%s}`, i, activityMeta))
+	}
+	got := last().Result
+	// maxRetrievedMemories is 3: half of it, rounded up, beside the server's.
+	if len(got.UsedMemories) != 3 || got.UsedMemories[0].Content != "likes tea" ||
+		!strings.HasPrefix(got.Context, "## Relevant Memories\nThe following are memories from magpie") ||
+		!strings.Contains(got.Context, "\n\n## Memories from Screen Activity\nAlma itself keeps these, apart from magpie") ||
+		!strings.Contains(got.Context, "(from screen activity)") || strings.Contains(got.Context, "oolong") {
+		t.Fatalf("on: %+v", got)
+	}
+	if len(e.rewrites) != 0 {
+		t.Fatalf("rewritten: %v", e.rewrites)
+	}
+	// The server's failure takes nothing from them.
+	h.err = errors.New("gone")
+	if got := last().Result; len(got.UsedMemories) != 2 || !strings.HasPrefix(got.Context, "## Memories from Screen Activity\n") {
+		t.Fatalf("server gone: %+v", got)
+	}
+	h.err = nil
+	e.settings(t, `{"memory":{"source":"mcp","mcpServer":"magpie","maxRetrievedMemories":3,"activityInChats":false}}`)
+	if got := last().Result; len(got.UsedMemories) != 1 || strings.Contains(got.Context, "Screen Activity") {
+		t.Fatalf("off: %+v", got)
 	}
 }

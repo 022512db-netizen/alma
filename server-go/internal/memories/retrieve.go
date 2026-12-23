@@ -187,24 +187,9 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 		progress("ready", "No embedding model", []Memory{}, "noEmbeddingModel", true)
 		return none, nil
 	}
-	opts, ok := parseSearchOpts(obj(
-		"limit", memSetting(db, "maxRetrievedMemories", 5.0),
-		"threshold", memSetting(db, "similarityThreshold", 0.1),
-	))
+	opts, ok := s.turnSearchOpts(ctx, db, req)
 	if !ok {
 		return none, errDefer
-	}
-	if req.UserID != "" {
-		opts.userIDs = linkedUserIDs(req.UserID)
-	}
-	if opts.project, err = threadProject(db, req.ThreadID); err != nil {
-		opts.project = memProject{} // ranked as before, not a failed turn
-	}
-	if s.ThreadBot != nil {
-		opts.botScoped = true
-		if req.ThreadID != "" {
-			opts.botID, _ = s.ThreadBot(ctx, req.ThreadID)
-		}
 	}
 	opts.skipActivity = !activityInChats(db)
 	failed := func(reason string) (retrieval, error) {
@@ -281,15 +266,35 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 		return none, errDefer
 	}
 	log.Printf("Retrieved %d relevant memories for context", len(results))
-	used := make([]Memory, len(results))
-	for i, r := range results {
-		m := r.(*jsonx.Object)
-		id, _ := m.Val("id").(string)
-		content, _ := m.Val("content").(string)
-		used[i] = Memory{ID: id, Content: content}
-	}
+	used := memoriesOf(results)
 	progress("ready", "Memories retrieved", used)
 	return retrieval{context: text, used: used}, nil
+}
+
+// turnSearchOpts is whose memories a turn's search looks through, and how
+// many it takes.
+func (s *Service) turnSearchOpts(ctx context.Context, db *sql.DB, req retrieveRequest) (searchOpts, bool) {
+	opts, ok := parseSearchOpts(obj(
+		"limit", memSetting(db, "maxRetrievedMemories", 5.0),
+		"threshold", memSetting(db, "similarityThreshold", 0.1),
+	))
+	if !ok {
+		return opts, false
+	}
+	if req.UserID != "" {
+		opts.userIDs = linkedUserIDs(req.UserID)
+	}
+	var err error
+	if opts.project, err = threadProject(db, req.ThreadID); err != nil {
+		opts.project = memProject{} // ranked as before, not a failed turn
+	}
+	if s.ThreadBot != nil {
+		opts.botScoped = true
+		if req.ThreadID != "" {
+			opts.botID, _ = s.ThreadBot(ctx, req.ThreadID)
+		}
+	}
+	return opts, true
 }
 
 // Related is what memory holds about query, searched as a turn's retrieval
@@ -306,6 +311,17 @@ func (s *Service) Related(ctx context.Context, query string) (memories []string,
 		memories = append(memories, m.Content)
 	}
 	return memories, true
+}
+
+func memoriesOf(results []any) []Memory {
+	used := make([]Memory, len(results))
+	for i, r := range results {
+		m := r.(*jsonx.Object)
+		id, _ := m.Val("id").(string)
+		content, _ := m.Val("content").(string)
+		used[i] = Memory{ID: id, Content: content}
+	}
+	return used
 }
 
 // formatMemoriesForContext is memory-service.ts formatMemoriesForContext;

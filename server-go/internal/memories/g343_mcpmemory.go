@@ -257,6 +257,7 @@ func (s *Service) retrieveMCP(ctx context.Context, db *sql.DB, req retrieveReque
 		}
 	}
 	progress("retrieving", "Retrieving memories...", nil)
+	beside := s.activityBeside(ctx, db, req, server)
 	found, err := func() ([]Memory, error) {
 		if tool == nil {
 			return nil, fmt.Errorf("%s is not connected or has no memory search tool", server)
@@ -280,15 +281,25 @@ func (s *Service) retrieveMCP(ctx context.Context, db *sql.DB, req retrieveReque
 	}
 	if err != nil {
 		log.Printf("[Memory] MCP memory search on %s failed: %v", server, err)
-		progress("ready", "Memory retrieval failed", []Memory{}, "error", err.Error())
-		return none, nil
+		act := beside()
+		progress("ready", "Memory retrieval failed", act.used, "error", err.Error())
+		return act, nil
+	}
+	act := beside()
+	text := formatMCPMemories(server, found)
+	if act.context != "" {
+		if text != "" {
+			text += "\n\n"
+		}
+		text += act.context
+		found = append(found, act.used...)
 	}
 	msg := "No memories found"
 	if len(found) > 0 {
 		msg = "Memories retrieved"
 	}
 	progress("ready", msg, found)
-	return retrieval{context: formatMCPMemories(server, found), used: found}, nil
+	return retrieval{context: text, used: found}, nil
 }
 
 // mcpMemoryCall is the search's call, raced against its timeout.

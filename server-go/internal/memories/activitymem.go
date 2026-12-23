@@ -9,11 +9,15 @@ package memories
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/store"
 )
 
 // activitySource is metadata.activitySource of the analyzer's memories.
@@ -62,6 +66,92 @@ func fromActivity(meta any) bool {
 // chats" (on unless turned off).
 func activityInChats(db *sql.DB) bool {
 	return jsonx.Truthy(memSetting(db, "activityInChats", true))
+}
+
+// activityBesideWait is how long a turn waits for activityBeside once the MCP
+// server's own search has answered.
+const activityBesideWait = 2 * time.Second
+
+// activityBeside starts looking for what screen activity taught, for a turn
+// whose memory is an MCP server: Alma keeps those itself and the server knows
+// nothing of them, so choosing it used to put them out of every chat (Discord:
+// jym). The result is asked for once the server has answered.
+func (s *Service) activityBeside(ctx context.Context, db *sql.DB, req retrieveRequest, server string) func() retrieval {
+	none := retrieval{used: []Memory{}}
+	nothing := func() retrieval { return none }
+	if !activityInChats(db) {
+		return nothing
+	}
+	var one int
+	if err := db.QueryRowContext(ctx, `SELECT 1 FROM "memories" WHERE `+activityWhere+` LIMIT 1`).Scan(&one); err != nil {
+		return nothing
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	ch := make(chan retrieval, 1)
+	go func() {
+		found, err := s.activitySearch(ctx, db, req, server)
+		if err != nil {
+			log.Printf("[Memory] Screen activity memories left out: %v", err)
+			found = none
+		}
+		ch <- found
+	}()
+	return func() retrieval {
+		defer cancel()
+		timer := time.NewTimer(activityBesideWait)
+		defer timer.Stop()
+		select {
+		case found := <-ch:
+			return found
+		case <-timer.C:
+			log.Printf("[Memory] Screen activity memories left out: no answer in time")
+		case <-ctx.Done():
+		}
+		return none
+	}
+}
+
+func (s *Service) activitySearch(ctx context.Context, db *sql.DB, req retrieveRequest, server string) (retrieval, error) {
+	none := retrieval{used: []Memory{}}
+	opts, ok := s.turnSearchOpts(ctx, db, req)
+	if !ok {
+		return none, errors.New("the memory settings can't be read")
+	}
+	opts.onlyActivity = true
+	// They come on top of the server's own.
+	opts.limit = max((opts.limit+1)/2, 1)
+	emb, err := s.embed(ctx, req.Message)
+	switch {
+	case err != nil:
+		return none, err
+	case emb.NoProvider:
+		return none, errors.New("no embedding model")
+	case emb.Failed:
+		return none, errors.New(emb.Text)
+	}
+	vec, ok := queryVector(emb.JSON)
+	if !ok || len(vec) != emb.Dims {
+		return none, errors.New("the embedding can't be read")
+	}
+	var results []any
+	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
+		return store.WithScanCache(tx, func() (err error) {
+			results, err = searchTx(db, tx, vec, opts)
+			return err
+		})
+	}); err != nil || len(results) == 0 {
+		return none, err
+	}
+	text, ok := formatMemoriesForContext(results)
+	if !ok {
+		return none, errors.New("a memory's metadata can't be read")
+	}
+	_, rest, _ := strings.Cut(text, ":\n\n")
+	return retrieval{
+		context: "## Memories from Screen Activity\nAlma itself keeps these, apart from " + server +
+			": what it learned from the user's screen activity, relevant to their message:\n\n" + rest,
+		used: memoriesOf(results),
+	}, nil
 }
 
 // activityLabel marks the analyzer's memories in a turn's context.

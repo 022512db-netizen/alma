@@ -112,3 +112,69 @@ func TestMemoryActivityApart(t *testing.T) {
 		t.Fatalf("a DELETE went out: %v", reqs)
 	}
 }
+
+// With an MCP server as the memory, screen activity's memories are still
+// Alma's own: their switch and their list stay, and Clear All can only clear
+// them (Discord: jym).
+func TestMemoryActivityBesideMCP(t *testing.T) {
+	var mu sync.Mutex
+	var reqs []string
+	a, ch := newUnloadedSettingsApp(t, "memory", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		reqs = append(reqs, r.Method+" "+r.URL.String()+" "+string(body))
+		switch {
+		case r.URL.Path == "/api/settings":
+			io.WriteString(w, `{"memory":{"enabled":true,"autoRetrieve":true,"source":"mcp","mcpServer":"magpie"}}`)
+		case r.URL.Path == "/api/memories/clear":
+			io.WriteString(w, `{"deleted":2}`)
+		case r.URL.Path == "/api/memories/stats":
+			io.WriteString(w, `{"total":3,"bySource":{"auto":3},"byThread":{},"activity":2}`)
+		case r.URL.Path == "/api/memories" && r.URL.Query().Get("from") == "activity":
+			io.WriteString(w, `{"items":[{"id":"m1","content":"edits main.go","metadata":{"source":"auto","activitySource":"activity_session"},"createdAt":"2026-12-23T00:00:00Z"}],"total":1}`)
+		case r.URL.Path == "/api/memories":
+			io.WriteString(w, `{"items":[{"id":"m2","content":"likes tea","metadata":{"source":"auto"},"createdAt":"2026-12-23T00:00:00Z"}],"total":1}`)
+		default:
+			io.WriteString(w, `{}`)
+		}
+	})
+	tt := ui.NewTester(a.SettingsView, 980, 1600)
+	asked := func(want string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, r := range reqs {
+			if strings.HasPrefix(r, want) {
+				return true
+			}
+		}
+		return false
+	}
+	wait := func(done func() bool) {
+		t.Helper()
+		pumpSettingsFrames(t, tt, ch, 5*time.Second, done)
+	}
+	const sw = "Include Memories from Screen Activity"
+	wait(func() bool { return tt.HasText("edits main.go") && tt.HasText(sw) })
+	if tt.HasText("likes tea") || tt.HasText("Other") || tt.HasText("Embedding Model") {
+		t.Fatalf("the built-in memory shows: %v", tt.Texts())
+	}
+	rfSave(t, tt, "memory-activity-mcp")
+	if err := tt.Click(sw); err != nil {
+		t.Fatal(err)
+	}
+	wait(func() bool { return !a.sw.on("memory.activityInChats") })
+	if err := tt.Click("Clear All"); err != nil {
+		t.Fatal(err)
+	}
+	st := pageState[memState](&a.sw, "memory")
+	wait(func() bool { return st.clearDlg })
+	// Even with the filter gone, only screen activity's are cleared.
+	st.from = ""
+	a.memClearAll(st)
+	wait(func() bool { return asked(`POST /api/memories/clear {"from":"activity"}`) })
+	if asked("DELETE /api/memories") {
+		t.Fatal("cleared everything")
+	}
+}

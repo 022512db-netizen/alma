@@ -142,6 +142,8 @@ type searchOpts struct {
 	onlyProject string
 	// skipActivity leaves out what screen activity taught (activitymem.go).
 	skipActivity bool
+	// onlyActivity keeps to it (activityBeside).
+	onlyActivity bool
 }
 
 // memoryBotID is the bot a memory belongs to: metadata.botId, "" for the
@@ -285,13 +287,28 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 	}
 	// As many more as could be left out, so the rest still fill the limit.
 	want := fetch
-	var left map[string]bool
-	if o.skipActivity {
-		if left, err = activityMemoryIDs(tx); err != nil {
+	var drop func(scored) bool
+	if o.onlyActivity {
+		only, err := activityMemoryIDs(tx)
+		if err != nil {
+			return nil, err
+		}
+		if len(only) == 0 {
+			return []any{}, nil
+		}
+		// Any of the rest may come before them.
+		fetch = math.MaxInt64
+		drop = func(h scored) bool { return !only[h.id] }
+	} else if o.skipActivity {
+		left, err := activityMemoryIDs(tx)
+		if err != nil {
 			return nil, err
 		}
 		if fetch > 0 {
 			fetch += int64(len(left))
+		}
+		if len(left) > 0 {
+			drop = func(h scored) bool { return left[h.id] }
 		}
 	}
 	hits, cacheOK := searchCachedEmbeddings(db, tx, vec, o.threshold, fetch)
@@ -321,8 +338,8 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 			return nil, err
 		}
 	}
-	if len(left) > 0 {
-		hits = slices.DeleteFunc(slices.Clone(hits), func(h scored) bool { return left[h.id] })
+	if drop != nil {
+		hits = slices.DeleteFunc(slices.Clone(hits), drop)
 		if want > 0 && int64(len(hits)) > want {
 			hits = hits[:want]
 		}

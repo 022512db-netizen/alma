@@ -111,6 +111,7 @@ export interface MemorySearchOptions {
     userId?: string; // Filter by user namespace (for per-user memory isolation)
     userIds?: string[]; // Multiple user IDs for same person across platforms
     skipActivity?: boolean; // Leave out what the screen activity analyzer taught
+    onlyActivity?: boolean; // Keep to it
 }
 
 /**
@@ -803,6 +804,11 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
         }
     }
 
+    /** Whether screen activity taught anything. */
+    hasActivityMemories(): boolean {
+        return this.sqlite?.prepare(`SELECT 1 FROM memories WHERE ${ACTIVITY_WHERE} LIMIT 1`).get() !== undefined;
+    }
+
     // Search memories by semantic similarity
     async searchMemories(queryEmbedding: number[], options?: MemorySearchOptions): Promise<MemoryWithScore[]> {
         if (!this.db || !this.sqlite) {
@@ -819,7 +825,11 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
         const embeddingJson = JSON.stringify(queryEmbedding);
 
         // Query using vec_distance_cosine for similarity
-        const skip = options?.skipActivity ? `AND memory_id NOT IN (SELECT id FROM memories WHERE ${ACTIVITY_WHERE})` : '';
+        const skip = options?.onlyActivity
+            ? `AND memory_id IN (SELECT id FROM memories WHERE ${ACTIVITY_WHERE})`
+            : options?.skipActivity
+              ? `AND memory_id NOT IN (SELECT id FROM memories WHERE ${ACTIVITY_WHERE})`
+              : '';
         const vectorResults = this.sqlite
             .prepare(
                 `

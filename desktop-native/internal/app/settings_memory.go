@@ -46,6 +46,7 @@ type memState struct {
 	total      int
 	page       int
 	from       string // the list's filter: "", api.MemoryFromActivity or api.MemoryFromOther
+	fromMCP    bool   // from was set by an MCP server being the source
 	stats      *api.MemoryStats
 	loaded     bool // !initialLoading
 	refreshing bool
@@ -407,6 +408,10 @@ func (a *App) memClearAll(st *memState) {
 		return
 	}
 	from := st.from
+	if a.sw.str("memory.source") == "mcp" {
+		// The only ones the page shows then: never the hidden rest.
+		from = api.MemoryFromActivity
+	}
 	go func() {
 		err := client.MemoryClear(a.ctx, from)
 		a.update(func() {
@@ -565,6 +570,23 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 		// An MCP server as the memory: Alma's own retrieval tuning,
 		// summarization, sleep and models don't apply (Discord: xinmm).
 		mcp := s.str("memory.source") == "mcp"
+		// What screen activity taught stays Alma's whatever the source is, and
+		// is all of its own list that is left then (Discord: jym).
+		if own := mcp && st.memHasActivity(); own && st.from != api.MemoryFromActivity {
+			st.fromMCP = true
+			a.memSetFrom(st, api.MemoryFromActivity)
+		} else if !mcp && st.fromMCP {
+			st.fromMCP = false
+			a.memSetFrom(st, "")
+		}
+		activityRow := func() {
+			if st.memHasActivity() || !s.on("memory.activityInChats") {
+				on := s.on("memory.activityInChats")
+				if sCheckbox(c.Key("activity"), p, T("settings.memory.activityInChats", "Include Memories from Screen Activity"), on, false) {
+					s.set("memory.activityInChats", !on)
+				}
+			}
+		}
 		// Retrieval.
 		sCard(c, p, func() {
 			sH3(c, p, T("settings.memory.retrieval", "Memory Retrieval"), 0)
@@ -575,16 +597,12 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 				}
 				ui.Column(c).Gap(sgCardGap).Margin(0, 0, 0, sgIndentX).Children(func() {
 					if mcp {
+						activityRow()
 						memMaxRow(c, p, s)
 						return
 					}
 					memCheckRow(c, p, s, "memory.queryRewriting", T("settings.memory.queryRewriting", "Query Rewriting"), T("settings.memory.queryRewritingDesc", ""))
-					if st.memHasActivity() || !s.on("memory.activityInChats") {
-						on := s.on("memory.activityInChats")
-						if sCheckbox(c.Key("activity"), p, T("settings.memory.activityInChats", "Include Memories from Screen Activity"), on, false) {
-							s.set("memory.activityInChats", !on)
-						}
-					}
+					activityRow()
 					memMaxRow(c, p, s)
 					ui.Column(c.Key("sim")).Children(func() {
 						v := memNum(s.get("memory.similarityThreshold"), 0.1)
@@ -602,6 +620,9 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 			})
 		})
 		if mcp {
+			if st.memHasActivity() {
+				a.memListCard(c, p, st, true)
+			}
 			return
 		}
 		// Summarization.
@@ -626,7 +647,7 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 		}
 		a.memAddCard(c, p, st)
 		a.memSearchCard(c, p, st)
-		a.memListCard(c, p, st)
+		a.memListCard(c, p, st, false)
 	})
 
 	// Embedding model change confirmation.
@@ -942,12 +963,18 @@ func memDurabilityChip(c *ui.Context, p *theme.Palette, durability, label string
 	return chip
 }
 
-func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState) {
+// memListCard is the memories; activityOnly is what's left of them beside an
+// MCP server's own: those from screen activity.
+func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState, activityOnly bool) {
 	T := i18n.T
 	muted := p.MutedForeground
 	sCard(c, p, func() {
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-			sH3(c, p, T("settings.memory.memoryList", "Memory List"), 0)
+			title := T("settings.memory.memoryList", "Memory List")
+			if activityOnly {
+				title = T("settings.memory.activityList", "Screen Activity Memories")
+			}
+			sH3(c, p, title, 0)
 			ui.Row(c).Gap(sgIconX).Children(func() {
 				r := memButton(c.Key("refresh"), p, memBtnOutline, memBtnSm, siMemRefreshCw, 0, st.refreshing, "", st.refreshing)
 				r.Label("Refresh")
@@ -960,7 +987,7 @@ func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState) {
 				}
 			})
 		})
-		if st.memHasActivity() {
+		if st.memHasActivity() && !activityOnly {
 			ui.Row(c).Children(func() {
 				if v, ok := sSegmented(c, p, "memory-from", st.from, []selOpt{
 					{"", T("settings.memory.fromAll", "All")},

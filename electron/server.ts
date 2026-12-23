@@ -26478,6 +26478,40 @@ English only. Match the storage format. No quotes around output.`,
         }
     }
 
+    // What screen activity taught, for a turn whose memory is an MCP server:
+    // Alma keeps those itself (Discord: jym). Mirrors activityBeside in
+    // server-go/internal/memories/activitymem.go; never throws.
+    private async activityBeside(
+        server: string,
+        userMessage: string
+    ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
+        const none = { context: '', usedMemories: [] as Array<{ id: string; content: string }> };
+        const settings = this.getMemorySettings();
+        try {
+            if (!settings.activityInChats || !memoryService.hasActivityMemories()) return none;
+            const provider = this.getEmbeddingProvider();
+            if (!provider) return none;
+            const embedding = await memoryService.generateEmbedding(userMessage, provider);
+            const found = await memoryService.searchMemories(embedding, {
+                limit: Math.max(Math.ceil(settings.maxRetrievedMemories / 2), 1),
+                threshold: settings.similarityThreshold,
+                onlyActivity: true,
+            });
+            if (!found.length) return none;
+            const text = formatMemoriesForContext(found);
+            return {
+                context:
+                    `## Memories from Screen Activity\nAlma itself keeps these, apart from ${server}` +
+                    `: what it learned from the user's screen activity, relevant to their message:\n\n` +
+                    text.slice(text.indexOf(':\n\n') + 3),
+                usedMemories: found.map(m => ({ id: m.id, content: m.content })),
+            };
+        } catch (error) {
+            console.warn('[Memory] Screen activity memories left out:', error);
+            return none;
+        }
+    }
+
     // The memories of the MCP server chosen as the memory source, searched
     // with the user's message (electron/mcpMemory.ts, Discord: xinmm).
     private async retrieveMcpMemories(
@@ -26491,16 +26525,19 @@ English only. Match the storage format. No quotes around output.`,
         const memorySettings = this.getMemorySettings();
         if (!memorySettings.enabled || !memorySettings.autoRetrieve) return none;
         onProgress?.({ stage: 'retrieving', message: 'Retrieving memories...' });
+        const beside = this.activityBeside(server, userMessage);
         try {
             const found = await mcpMemorySearch(server, userMessage, memorySettings.maxRetrievedMemories);
             if (found === null) throw new Error(`${server} is not connected or has no memory search tool`);
-            const usedMemories = found.map(m => ({ id: m.id, content: m.content }));
+            const activity = await beside;
+            const usedMemories = [...found.map(m => ({ id: m.id, content: m.content })), ...activity.usedMemories];
             onProgress?.({ stage: 'ready', message: usedMemories.length ? 'Memories retrieved' : 'No memories found', retrievedMemories: usedMemories });
-            return { context: formatMcpMemories(server, found), usedMemories };
+            return { context: [formatMcpMemories(server, found), activity.context].filter(Boolean).join('\n\n'), usedMemories };
         } catch (error) {
             console.error(`[Memory] MCP memory search on ${server} failed:`, error);
-            onProgress?.({ stage: 'ready', message: 'Memory retrieval failed', retrievedMemories: [], error: error instanceof Error ? error.message : String(error) });
-            return none;
+            const activity = await beside;
+            onProgress?.({ stage: 'ready', message: 'Memory retrieval failed', retrievedMemories: activity.usedMemories, error: error instanceof Error ? error.message : String(error) });
+            return activity;
         }
     }
 
