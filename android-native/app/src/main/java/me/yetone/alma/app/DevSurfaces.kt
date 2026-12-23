@@ -221,6 +221,7 @@ private fun DevMermaidChat() {
  *  ALMA_DEV_MODEL=<providerId:id> the one in use (X: @iamforu_). */
 @Composable
 private fun DevChatSurface(app: AppModel) {
+    val id = remember { devChatThreadId() }
     val model = remember {
         fun m(s: String) = me.yetone.alma.support.JsonValue.parse(s)
         val base = listOfNotNull(
@@ -236,9 +237,9 @@ private fun DevChatSurface(app: AppModel) {
             "openrouter/kimi-k2.6" to "Kimi K2.6",
             "auto/gemini-4-neon" to "Gemini 4 Neon · routing group",
             "auto/gpt-6.3-astra" to "GPT-6.3 Astra · routing group",
-        ).map { (id, name) ->
+        ).map { (mid, name) ->
             me.yetone.alma.support.JsonValue.of(
-                "providerId" to "magpie", "providerName" to "Magpie", "id" to id, "name" to name,
+                "providerId" to "magpie", "providerName" to "Magpie", "id" to mid, "name" to name,
                 "capabilities" to mapOf("reasoning" to true, "vision" to true),
             )
         }
@@ -248,11 +249,11 @@ private fun DevChatSurface(app: AppModel) {
         val title = DevFlags.env("ALMA_DEV_CHAT_TITLE") ?: "Why is Friday's TestFlight build missing from App Store Connect again"
         val now = java.time.Instant.now()
         val thread = me.yetone.alma.chat.ChatThread.from(me.yetone.alma.support.JsonValue.of(
-            "id" to "c2", "title" to title, "createdAt" to now.minusSeconds(1800).toString(), "updatedAt" to now.toString(),
+            "id" to id, "title" to title, "createdAt" to now.minusSeconds(1800).toString(), "updatedAt" to now.toString(),
             "model" to inUse, "reasoningEffort" to "high",
         ))!!
         fun row(i: Int, role: String, text: String) = me.yetone.alma.chat.ChatMessage.from(me.yetone.alma.support.JsonValue.of(
-            "id" to "m$i", "threadId" to "c2", "createdAt" to now.minusSeconds(1800L - i * 60).toString(),
+            "id" to "m$i", "threadId" to id, "createdAt" to now.minusSeconds(1800L - i * 60).toString(),
             "message" to mapOf("role" to role, "parts" to listOf(mapOf("type" to "text", "text" to text))),
         ))!!
         val rows = (0 until 6).flatMap { i ->
@@ -262,10 +263,11 @@ private fun DevChatSurface(app: AppModel) {
             )
         }
         val fill = DevFlags.env("ALMA_DEV_CONTEXT")?.toDoubleOrNull()
-        app.threadModel("c2").also {
+        app.threadModel(id).also {
             it.devSeed(thread, rows + devFileReply(now), fill?.let { f -> me.yetone.alma.chat.ContextUsage(f, (f * 2000).toInt(), 200_000) })
         }
     }
+    DevChatPlay(app)
     me.yetone.alma.chat.ChatView(app, model)
 }
 

@@ -224,9 +224,10 @@ object BotIMChat {
 // MARK: - The stream
 
 /** One message of a bot room (`group`: others carry an avatar and a name) or
- *  of a bot's DM (no avatar, no name, the tail corner on the other side). */
+ *  of a bot's DM (no avatar, no name, the tail corner on the other side).
+ *  [live]: the bot is still writing it. */
 @Composable
-fun BotIMRowView(row: BotIMRow, group: Boolean) {
+fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
     val thread = LocalThread.current
     val message = row.message
     // A bubble that can be answered: in a thread, and already on the Mac.
@@ -285,7 +286,7 @@ fun BotIMRowView(row: BotIMRow, group: Boolean) {
                         )
                     }
                     if (row.text.isNotEmpty() || row.files.isNotEmpty() || message.metadata.voice != null) {
-                        IMBubble(row, group, Modifier.widthIn(max = bubbleMax).contextMenuAnchor(anchor).longPressMenu { menu = true })
+                        IMBubble(row, group, live, Modifier.widthIn(max = bubbleMax).contextMenuAnchor(anchor).longPressMenu { menu = true })
                     }
                     row.chats.forEach { Box(Modifier.padding(top = 6.dp)) { PersonalHerdrCard(it) } }
                     // The emoji put on it, under the bubble; a tap takes one off.
@@ -370,7 +371,15 @@ private fun IMQuote(reply: ReplyTo, self: Boolean) {
 }
 
 @Composable
-private fun IMBubble(row: BotIMRow, group: Boolean, modifier: Modifier = Modifier) {
+private fun IMBubble(row: BotIMRow, group: Boolean, live: Boolean, modifier: Modifier = Modifier) {
+    // A bot's words are written out as they come and the bubble grows with
+    // them, instead of a block dropped in whole after the wait (PacedText.kt;
+    // Discord: fan). It never shows empty: the first letter is there at once.
+    val id = row.message.id
+    val shown = if (row.self || row.text.isEmpty()) row.text else {
+        rememberPacedText("$id/im", row.text, live, reply = id, watchedIn = id)
+            .ifEmpty { row.text.substring(0, row.text.offsetByCodePoints(0, 1)) }
+    }
     // The reader's own bubble is the chat's user bubble (Theme.Bubble), not
     // the accent: in dark mode that is a near-white, and a long message
     // glared beside the stream's dark bubbles (yetone, 2026-12-22).
@@ -407,11 +416,11 @@ private fun IMBubble(row: BotIMRow, group: Boolean, modifier: Modifier = Modifie
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * 14f / 17f),
                 androidx.compose.material3.LocalContentColor provides ink,
             ) {
-                me.yetone.alma.markdown.MarkdownText(row.text)
+                me.yetone.alma.markdown.MarkdownText(shown, live || shown.length < row.text.length)
             }
         } else if (row.text.isNotEmpty()) {
             val skills = row.message.metadata.slashSelectedSkills
-            val text = imText(row.text, skills, ink, row.self)
+            val text = imText(shown, skills, ink, row.self)
             androidx.compose.material3.Text(
                 text,
                 color = ink,

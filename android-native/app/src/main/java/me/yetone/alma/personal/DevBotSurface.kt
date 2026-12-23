@@ -53,7 +53,7 @@ internal fun DevBotSurface(app: AppModel) {
 }
 
 /** A computer that knows two bots, their routines and their memory. */
-private class DevBotBackend : Backend {
+internal class DevBotBackend : Backend {
     override val displayName = "Studio"
     override val isEncrypted = false
 

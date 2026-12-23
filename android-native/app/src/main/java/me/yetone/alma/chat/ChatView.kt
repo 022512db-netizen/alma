@@ -511,9 +511,10 @@ fun ChatView(
     // A reply that lands after "Thinking…" is written out, even when it
     // comes whole (PacedText.kt).
     val awaitId = model.threadId
-    DisposableEffect(hasThinking, awaitId) {
-        if (hasThinking) TextPace.await(awaitId)
-        onDispose { if (hasThinking) TextPace.stopAwaiting(awaitId) }
+    val awaiting = hasThinking || (imChat && model.isGenerating && messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })
+    DisposableEffect(awaiting, awaitId) {
+        if (awaiting) TextPace.await(awaitId)
+        onDispose { if (awaiting) TextPace.stopAwaiting(awaitId) }
     }
     val hasError = model.lastError != null
     val hasStoppedSteers = model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating
@@ -784,6 +785,13 @@ fun ChatView(
     // Never under a finger: a pin mid-drag fights the reader. Observed via
     // snapshotFlow so streaming ticks never recompose ChatView.
     PinOnTick({ model.streamTick }, listState, { follow && !memo.dragging }, ::pinIndex)
+    // The words are still being written out after the last of them arrived.
+    // A pin gliding there is left to land and is aimed again, not cut off.
+    PinOnTick({ TextPace.steps }, listState, {
+        val gliding = memo.pinJob?.isActive == true
+        if (gliding) memo.pinAgain = true
+        follow && !memo.dragging && !gliding
+    }, ::pinIndex)
 
     // Re-runs the landing once the page has a loaded conversation.
     val landingKey = "${app.landOnAnswerThreadId == model.threadId}-${model.loaded}-${messages.isEmpty()}"
@@ -1068,7 +1076,14 @@ fun ChatView(
                         if (imChat) {
                             // A message with nothing to say in a room (tool
                             // calls only) draws no row at all.
-                            if (imRow != null) BotIMRowView(imRow, group = botRoom != null)
+                            val written = m.role == MessageRole.Assistant && !m.isPostedWhole
+                            val live = isLast && model.isGenerating && written
+                            // Watched as in MessageBody, from before it has
+                            // words: a bot often works first and then hands
+                            // its whole answer over with the turn's end.
+                            remember(m.id) { if (isLast && written && TextPace.awaited(model.threadId)) TextPace.watch(m.id) }
+                            LaunchedEffect(m.id, live) { if (live) TextPace.watch(m.id) }
+                            if (imRow != null) BotIMRowView(imRow, group = botRoom != null, live = live)
                         } else {
                             val rowGenerating = (isLast || (m.metadata.versionCount ?: 1) > 1) && model.isGenerating
                             androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.markdown.LocalLongReplyRows provides if (longRows.getOrNull(i) != null) tailMemo[m] else null) {

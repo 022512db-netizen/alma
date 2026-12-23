@@ -56,6 +56,17 @@ object TextPace {
     @Synchronized fun reached(key: String): Int? = reached[key]
     @Synchronized fun reach(key: String, n: Int) { reached[key] = n }
 
+    /**
+     * Moves with every step of any reveal on screen. The words go on being
+     * written out after the last of them arrived, so a list that follows
+     * its end follows this as well as the stream: with the stream alone the
+     * last lines of a reply that came at once ended under the composer.
+     */
+    var steps by mutableIntStateOf(0)
+        private set
+
+    fun stepped() { steps += 1 }
+
     // Replies whose first words have been felt: one soft tap a reply, not
     // one per paragraph between its tool calls.
     private val felt = object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
@@ -124,6 +135,7 @@ fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? =
             shown = pacer.next(shown, latest.length, (now - last) / 1e9)
             last = now
             TextPace.reach(key, shown)
+            TextPace.stepped()
         }
     }
     return if (shown >= text.length) text else text.substring(0, TextPace.safeCut(text, shown))
