@@ -1043,10 +1043,13 @@ type AgentExits struct {
 	goneSince    map[string]float64
 	missingSince map[string]float64
 	stamp        string
+	// ran: the panes whose agent was seen running since Alma started, not
+	// only remembered on disk from before.
+	ran map[string]bool
 }
 
 func NewAgentExits(file string) *AgentExits {
-	x := &AgentExits{file: file, seen: newPaneMap(), goneSince: map[string]float64{}, missingSince: map[string]float64{}}
+	x := &AgentExits{file: file, seen: newPaneMap(), goneSince: map[string]float64{}, missingSince: map[string]float64{}, ran: map[string]bool{}}
 	for _, e := range readSeen(file) {
 		x.seen.set(e.id, e.agent)
 	}
@@ -1057,6 +1060,42 @@ func (x *AgentExits) Get(paneID string) *jsonx.Object {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	return x.seen.get(paneID)
+}
+
+// IDs is every pane whose agent is remembered.
+func (x *AgentExits) IDs() []string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return append([]string(nil), x.seen.order...)
+}
+
+// Gone is whether a remembered agent had already quit when its pane was last
+// looked at.
+func (x *AgentExits) Gone(paneID string) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	_, ok := x.goneSince[paneID]
+	return ok
+}
+
+// Ran is whether a pane's agent was seen running since Alma started.
+func (x *AgentExits) Ran(paneID string) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.ran[paneID]
+}
+
+// Forget drops a pane's agent.
+func (x *AgentExits) Forget(paneID string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.seen.get(paneID) == nil {
+		return
+	}
+	x.seen.delete(paneID)
+	delete(x.goneSince, paneID)
+	delete(x.missingSince, paneID)
+	x.save()
 }
 
 // SetLaunch is the launch of a running agent, read once per session.
@@ -1150,6 +1189,7 @@ func (x *AgentExits) Observe(panes []*jsonx.Object, now float64, skip func(paneI
 			if agent == "" || !jsonx.Truthy(value) {
 				continue
 			}
+			x.ran[key] = true
 			prev := x.seen.get(key)
 			same := false
 			if prev != nil {
@@ -1243,20 +1283,7 @@ func (x *AgentExits) Observe(panes []*jsonx.Object, now float64, skip func(paneI
 		sw, swok := s.Get("workspace_id")
 		v, vok = or(pw, pwok, sw, swok)
 		setIfDefined(e, "workspace_id", v, vok)
-		e.Set("agent", s.Val("agent"))
-		as, _ := s.Val("agent_session").(*jsonx.Object)
-		e.Set("agent_session", cloneObj(as))
-		if a, ok := s.Get("args"); ok && a != nil {
-			e.Set("args", a)
-		} else {
-			e.Set("args", []any{})
-		}
-		c, cok := s.Get("cwd")
-		setIfDefined(e, "cwd", c, cok)
-		t, tok := s.Get("terminal_title")
-		setIfDefined(e, "terminal_title", t, tok)
-		e.Set("slept_at", now)
-		e.Set("asleep", true)
+		exitedAgent(e, s, now)
 		exited = append(exited, e)
 		x.seen.delete(key)
 		delete(x.goneSince, key)
@@ -1266,6 +1293,25 @@ func (x *AgentExits) Observe(panes []*jsonx.Object, now float64, skip func(paneI
 		x.save()
 	}
 	return exited, needLaunch
+}
+
+// exitedAgent fills a sleeping pane's entry with the agent it ran (s, as
+// AgentExits remembers it).
+func exitedAgent(e, s *jsonx.Object, now float64) {
+	e.Set("agent", s.Val("agent"))
+	as, _ := s.Val("agent_session").(*jsonx.Object)
+	e.Set("agent_session", cloneObj(as))
+	if a, ok := s.Get("args"); ok && a != nil {
+		e.Set("args", a)
+	} else {
+		e.Set("args", []any{})
+	}
+	c, cok := s.Get("cwd")
+	setIfDefined(e, "cwd", c, cok)
+	t, tok := s.Get("terminal_title")
+	setIfDefined(e, "terminal_title", t, tok)
+	e.Set("slept_at", now)
+	e.Set("asleep", true)
 }
 
 func (x *AgentExits) save() {

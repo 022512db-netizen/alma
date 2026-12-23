@@ -27,9 +27,11 @@ type PaneUse struct {
 	PruneWritten   func(ids map[string]bool)
 	ArchiveChanged func()
 
-	mu            sync.Mutex
-	lastUsed      map[string]float64
-	typedAt       map[string]float64
+	mu       sync.Mutex
+	lastUsed map[string]float64
+	typedAt  map[string]float64
+	// keyedAt is typedAt without the terminal views that closed.
+	keyedAt       map[string]float64
 	terminalViews map[string]int
 	viewers       map[string]int
 	closing       map[string]bool
@@ -48,7 +50,7 @@ func (u *PaneUse) now() float64 {
 
 func (u *PaneUse) init() {
 	if u.lastUsed == nil {
-		u.lastUsed, u.typedAt = map[string]float64{}, map[string]float64{}
+		u.lastUsed, u.typedAt, u.keyedAt = map[string]float64{}, map[string]float64{}, map[string]float64{}
 		u.terminalViews, u.viewers = map[string]int{}, map[string]int{}
 		u.closing = map[string]bool{}
 		u.agentSeen = map[string]string{}
@@ -92,9 +94,20 @@ func (u *PaneUse) Typed(paneID any) {
 		now := u.now()
 		u.mu.Lock()
 		u.init()
-		u.typedAt[id] = now
+		u.typedAt[id], u.keyedAt[id] = now, now
 		u.mu.Unlock()
 	}
+}
+
+// TypedInto is whether the person typed into a pane in the last TypedQuitMS:
+// what quit there then is theirs. An open terminal view alone says nothing
+// about that: a restart of the computer or of Herdr Core ends the agent
+// under it, and the view closes with it.
+func (u *PaneUse) TypedInto(paneID string, now float64) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	at, ok := u.keyedAt[paneID]
+	return ok && now-at <= TypedQuitMS
 }
 
 // release is the closer viewingTerminal and viewing hand back: once only.
@@ -127,7 +140,12 @@ func (u *PaneUse) ViewingTerminal(paneID string) func() {
 	views := u.terminalViews
 	u.mu.Unlock()
 	// A quit typed just before the view closed still counts (typedAt).
-	return u.release(views, paneID, func() { u.Typed(paneID) })
+	return u.release(views, paneID, func() {
+		now := u.now()
+		u.mu.Lock()
+		u.typedAt[paneID] = now
+		u.mu.Unlock()
+	})
 }
 
 // AtTerminal is atTerminal: the person is at a pane's terminal (its view
@@ -238,6 +256,11 @@ func (u *PaneUse) NoteUse(snapshot any) {
 	for id, at := range u.typedAt {
 		if !ids[id] || now-at > TypedQuitMS {
 			delete(u.typedAt, id)
+		}
+	}
+	for id, at := range u.keyedAt {
+		if now-at > TypedQuitMS {
+			delete(u.keyedAt, id)
 		}
 	}
 	u.mu.Unlock()

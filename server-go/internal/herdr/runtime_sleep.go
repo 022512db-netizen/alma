@@ -20,7 +20,7 @@ func (r *Runtime) newSleepSweep() *SleepSweep {
 	if r.o.Session == "" {
 		exitsFile = filepath.Join(r.o.DataDir, "agents-seen.json")
 	}
-	return &SleepSweep{
+	w := &SleepSweep{
 		Calls:       r.Calls,
 		Exits:       NewAgentExits(exitsFile),
 		SpawnedFile: filepath.Join(r.o.DataDir, "spawned-chats.json"),
@@ -36,6 +36,7 @@ func (r *Runtime) newSleepSweep() *SleepSweep {
 		Closing:    r.Use.Closing,
 		Restarting: r.Restarting,
 		AtTerminal: func(id string) bool { return r.Use.AtTerminal(id, r.o.Now()) },
+		TypedInto:  func(id string) bool { return r.Use.TypedInto(id, r.o.Now()) },
 		// Quitting the agent would cancel the question it asked, or end its
 		// loop or stall its goal.
 		WaitsOnAnswer: r.PaneWaitsOnAnswer,
@@ -45,8 +46,13 @@ func (r *Runtime) newSleepSweep() *SleepSweep {
 			_, err := r.archivePane(id, "auto")
 			return err
 		},
-		Ptys: PtyUsage,
+		Ptys:         PtyUsage,
+		AfterRestart: true,
 	}
+	if r.CoreSource != nil {
+		w.Lost, w.Reopen = r.CoreSource.LostTerminals, r.CoreSource.ReopenTerminal
+	}
+	return w
 }
 
 // startSleep is the two intervals (ALMA_HERDR_SLEEP=0 turns them off);

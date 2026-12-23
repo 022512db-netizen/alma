@@ -52,7 +52,25 @@ type SleepSweep struct {
 	// (ptyroom.go). Nil: neither.
 	Archive func(paneID string) error
 	Ptys    func() (used, max int, ok bool)
-	Warnf   func(format string, args ...any)
+	// Lost is the terminals that ended though nobody closed them, and Reopen
+	// starts a shell in the place of one (corelost.go): the exit check opens
+	// them again with their chats asleep (sleeplost.go). Nil: neither.
+	Lost   func() ([]LostPane, error)
+	Reopen func(paneID, cwd string) (pane, tab, workspace string, err error)
+	// TypedInto: the person typed into its terminal just now, so an agent
+	// that quit there was told to. An open terminal view alone (AtTerminal,
+	// asked when this is nil) says nothing of that: a restart took the agent
+	// under it, and its chat was forgotten.
+	TypedInto func(paneID string) bool
+	// AfterRestart: chats whose agent a restart took are put asleep with
+	// sleeping and reaping off too, where they were left as bare shells.
+	AfterRestart bool
+	Warnf        func(format string, args ...any)
+
+	// live, gone and reopened are reopenLost's, held by checking.
+	live     map[string]livePane
+	gone     map[string]*gonePane
+	reopened map[string]float64
 
 	mu sync.Mutex
 	// freeMu: one FreePtys at a time (the sweep's and a new tab's).
@@ -81,6 +99,13 @@ const SleepBusyRetryMS = 10 * 60_000
 func yes(f func() bool) bool { return f == nil || f() }
 
 func has(f func(string) bool, id string) bool { return f != nil && f(id) }
+
+func (w *SleepSweep) typedInto(id string) bool {
+	if w.TypedInto != nil {
+		return w.TypedInto(id)
+	}
+	return has(w.AtTerminal, id)
+}
 
 func (w *SleepSweep) warnf(format string, args ...any) {
 	if w.Warnf != nil {
@@ -508,7 +533,8 @@ func (w *SleepSweep) NoteExits() int {
 		return 0
 	}
 	prefs := w.prefs()
-	if !prefs.SleepEnabled && !prefs.ReapEnabled {
+	off := !prefs.SleepEnabled && !prefs.ReapEnabled
+	if off && !w.AfterRestart {
 		return 0
 	}
 	if !w.begin(&w.checking) {
@@ -533,7 +559,7 @@ func (w *SleepSweep) NoteExits() int {
 			id := str(v)
 			return c.Asleep.Has(id) || c.SleepOp(id) || c.Waking(id) || has(w.Closing, id) || has(w.Restarting, id)
 		},
-		func(v any) bool { return has(w.AtTerminal, str(v)) },
+		func(v any) bool { return w.typedInto(str(v)) },
 	)
 	for _, n := range needLaunch {
 		seen := w.Exits.Get(n.PaneID)
@@ -547,17 +573,21 @@ func (w *SleepSweep) NoteExits() int {
 		flags, cwd := LaunchOf(c.agentDeps(), n.PaneID, agent)
 		w.Exits.SetLaunch(n.PaneID, str(n.Session), flags, cwd)
 	}
-	if len(exited) == 0 {
-		return 0
-	}
+	n := w.reopenLost(panes)
 	for _, e := range exited {
 		id := str(e.Val("pane_id"))
+		if off && w.Exits.Ran(id) {
+			continue // it quit while Alma watched: with sleeping off, a shell is left
+		}
+		n++
 		if c.Asleep.Has(id) {
 			continue
 		}
 		c.Asleep.Add(e)
 		c.logf("[herdr] %s's %s quit by itself; asleep on %s", id, jsonx.ToString(e.Val("agent")), jsonx.ToString(routeField(e, "agent_session", "value")))
 	}
-	c.kick()
-	return len(exited)
+	if n > 0 {
+		c.kick()
+	}
+	return n
 }
