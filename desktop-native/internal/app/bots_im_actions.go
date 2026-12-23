@@ -54,7 +54,7 @@ func (a *App) botIMActions(c *ui.Context, p *theme.Palette, ts *threadState, r *
 // a bot's reply in its own DM. In a room the next reply is whoever takes the
 // floor, not the bot that wrote this one.
 func (a *App) botIMRegenerates(threadID string, m *api.Message) bool {
-	return m.Role() == "assistant" && a.botDMFor(threadID) != nil
+	return m.Role() == "assistant" && a.botDMFor(threadID) != nil && !a.botDMChatView() // the chat view's toolbar has its own
 }
 
 // botIMRegenItem is the message menu's Regenerate in a bot's DM, whose

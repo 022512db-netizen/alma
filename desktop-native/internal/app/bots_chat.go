@@ -497,6 +497,9 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					if m.Item(T("bots.sidebar.newRoomWith", "New room with @{{slug}}", "slug", bot.Slug)).Chosen() {
 						a.botsNewRoomOpen("bots", bot.ID)
 					}
+					if view, _ := a.botDMViewLabel(); m.Item(view).Chosen() { // bots_dm_view.go
+						a.botDMSetChatView(!a.botDMChatView())
+					}
 					if !bot.IsDefault {
 						m.Separator()
 						if m.Item(T("settings.bots.deleteBotMenu", "Delete Bot…")).Chosen() {

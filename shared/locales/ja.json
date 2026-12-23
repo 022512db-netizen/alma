@@ -1950,6 +1950,7 @@
             "sidebarSwitcherTrack": "サイドバー切り替えの背景",
             "sidebarMergeAgents": "Alma のサイドバーに Herdr のエージェントを表示",
             "foldLeadThreads": "リードのチャットを折りたたんでおく",
+            "botDMChatView": "ボットの DM を通常のチャット表示にする",
             "projectRecentLimit": "プロジェクトごとの最近のチャット数",
             "largeWindowCorners": "大きな角丸ウィンドウ（26px）",
             "showEditDiffPreview": "編集Diffプレビューを表示",
@@ -8050,7 +8051,9 @@
             "botsWithNew": "ボット（新着 {{count}}）",
             "rooms": "ルーム",
             "newRoom": "新しいルーム",
-            "newRoomWith": "@{{slug}} と新しいルーム"
+            "newRoomWith": "@{{slug}} と新しいルーム",
+            "viewBubbles": "DM を吹き出しで表示",
+            "viewChat": "DM を通常のチャット表示にする"
         },
         "room": {
             "roleLead": "リード",

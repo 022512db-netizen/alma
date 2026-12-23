@@ -40,12 +40,12 @@ const (
 const botIMMaxPct = 72
 
 // botIMThread reports whether the thread reads as an IM chat: a bot room's
-// thread, or a bot's 1:1 DM.
+// thread, or a bot's 1:1 DM unless DMs use the chat view (bots_dm_view.go).
 func (a *App) botIMThread(threadID string) bool {
 	if threadID == "" {
 		return false
 	}
-	return a.botRoomFor(threadID) != nil || a.botDMFor(threadID) != nil
+	return a.botRoomFor(threadID) != nil || a.botDMFor(threadID) != nil && !a.botDMChatView()
 }
 
 // chatOrBotIM is the thread's messages: the IM stream in a bot room or a bot

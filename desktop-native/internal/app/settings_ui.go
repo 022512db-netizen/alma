@@ -346,6 +346,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				switchRow("settings-ui-merge-agents", hdsMergePath, T("settings.ui.sidebarMergeAgents", "Herdr Agents in Alma's Sidebar"), "")
 			}
 			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold a Lead's Chats Under It"), "")
+			switchRow("settings-ui-bot-dm-view", botDMChatViewPath, T("settings.ui.botDMChatView", "Bot DMs in the Chat View"), "")
 			if n1LargeCornersOffered() { // n1_wincorners.go
 				switchRow("settings-ui-large-corners", "ui.largeWindowCorners", T("settings.ui.largeWindowCorners", "Large Window Corners (26px)"), "")
 			}

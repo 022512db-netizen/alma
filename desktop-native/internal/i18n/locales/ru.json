@@ -1996,6 +1996,7 @@
             "sidebarSwitcherTrack": "Фон переключателя боковой панели",
             "sidebarMergeAgents": "Агенты Herdr в боковой панели Alma",
             "foldLeadThreads": "Складывать беседы лида под ним",
+            "botDMChatView": "Личные чаты с ботами в обычном виде",
             "projectRecentLimit": "Недавних бесед на проект",
             "largeWindowCorners": "Крупные скругления окна (26px)",
             "showEditDiffPreview": "Показывать предпросмотр правок",
@@ -8189,7 +8190,9 @@
             "botsWithNew": "Боты (новых: {{count}})",
             "rooms": "Комнаты",
             "newRoom": "Новая комната",
-            "newRoomWith": "Новая комната с @{{slug}}"
+            "newRoomWith": "Новая комната с @{{slug}}",
+            "viewBubbles": "Показывать личные чаты пузырями",
+            "viewChat": "Показывать личные чаты в обычном виде"
         },
         "room": {
             "roleLead": "Ведущий",

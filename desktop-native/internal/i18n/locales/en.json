@@ -1990,6 +1990,7 @@
             "sidebarSwitcherTrack": "Sidebar Switcher Background",
             "sidebarMergeAgents": "Herdr Agents in Alma's Sidebar",
             "foldLeadThreads": "Fold a Lead's Chats Under It",
+            "botDMChatView": "Bot DMs in the Chat View",
             "projectRecentLimit": "Recent Chats per Project",
             "largeWindowCorners": "Large Window Corners (26px)",
             "showEditDiffPreview": "Show Edit Diff Preview",
@@ -8124,7 +8125,9 @@
             "botsWithNew": "Bots ({{count}} new)",
             "rooms": "Rooms",
             "newRoom": "New room",
-            "newRoomWith": "New room with @{{slug}}"
+            "newRoomWith": "New room with @{{slug}}",
+            "viewBubbles": "Show DMs as Bubbles",
+            "viewChat": "Show DMs in the Chat View"
         },
         "room": {
             "roleLead": "Lead",

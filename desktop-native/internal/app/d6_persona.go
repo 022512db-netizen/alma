@@ -350,6 +350,12 @@ func (a *App) persMenuItems(c *ui.Context, p *theme.Palette, t *api.Thread, item
 	if len(a.sb.pers.past) > 0 {
 		sub("ppast", artGIHistory, i18n.T("settings.personal.past", "Past chats"))
 	}
+	if a.botDMFor(t.ID) != nil { // bots_dm_view.go
+		if view, icon := a.botDMViewLabel(); item("pview", icon, p.Foreground, view, p.Foreground) {
+			a.botDMSetChatView(!a.botDMChatView())
+			close()
+		}
+	}
 	menuSeparator(c, p)
 }
 
