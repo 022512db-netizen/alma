@@ -1498,14 +1498,15 @@ func (a *Agent) Inbound(ctx context.Context, m InboundMessage) (*jsonx.Object, *
 	broke := OverBudget(a.spentTodayLocked(), s.DailyBudgetUsd)
 
 	key := InboundKey(msg)
-	known := sv(a.st.routes, key)
-	if known != "" && !host.ThreadExists(ctx, known) {
-		known = ""
-	}
+	known := a.routedToLocked(ctx, msg, key)
 	var cands []TriageCandidate
-	for _, c := range host.RecentThreads(ctx) {
-		if s.ThreadID == "" || c.ID != s.ThreadID {
-			cands = append(cands, c)
+	if msg.Source == "notification" {
+		cands = a.appThreadsLocked(ctx, msg)
+	} else {
+		for _, c := range host.RecentThreads(ctx) {
+			if s.ThreadID == "" || c.ID != s.ThreadID {
+				cands = append(cands, c)
+			}
 		}
 	}
 	if known != "" {
@@ -1540,11 +1541,16 @@ func (a *Agent) Inbound(ctx context.Context, m InboundMessage) (*jsonx.Object, *
 		system, prompt := BuildTriagePrompt(msg, cands, s.Routing.AutoHandle, UserProfile(), mems)
 		out := host.SmallText(ctx, system, prompt, "")
 		a.mu.Lock()
+		if known == "" { // one that came in meanwhile may have opened it
+			known = a.routedToLocked(ctx, msg, key)
+		}
 		if d, parsed = ParseTriage(out, cands, s.Routing.AutoHandle); !parsed {
 			d = FallbackTriage(msg)
 		}
 	}
-	if d.Action == "new_thread" && known != "" {
+	// A source stays in its conversation: triage picks one only for a
+	// source that has none yet.
+	if known != "" && (d.Action == "new_thread" || d.Action == "existing_thread") {
 		d.Action = "existing_thread"
 		d.ThreadID = known
 	}
@@ -1662,6 +1668,57 @@ func (a *Agent) Inbound(ctx context.Context, m InboundMessage) (*jsonx.Object, *
 	}
 	a.changedLocked()
 	return run.Clone(), decisionJS(d, parsed), nil
+}
+
+// routedToLocked is the conversation messages with this key go to, "" for
+// none (or one that is gone). A notification's is always one opened for
+// notifications: triage used to be able to put one into any recent chat of
+// the user's, and the chat was then remembered as that source's (Discord:
+// tangcuyu).
+func (a *Agent) routedToLocked(ctx context.Context, m InboundMessage, key string) string {
+	id := sv(a.st.routes, key)
+	if id == "" || !a.host.ThreadExists(ctx, id) {
+		return ""
+	}
+	if m.Source == "notification" {
+		if md := a.host.ThreadMetadata(ctx, id); md == nil || !jsonx.Truthy(md.Val("personalRun")) {
+			return ""
+		}
+	}
+	return id
+}
+
+// appThreadsMax is how many of an app's conversations triage chooses from.
+const appThreadsMax = 12
+
+// appThreadsLocked lists the conversations the same app's notifications
+// opened, the newest first: what triage may continue for a notification
+// whose own source (the app and its title) has none yet.
+func (a *Agent) appThreadsLocked(ctx context.Context, m InboundMessage) []TriageCandidate {
+	app, _, _ := strings.Cut(m.ThreadKey, ":")
+	if app == "" {
+		return nil
+	}
+	prefix := m.Source + ":" + app
+	keys := a.st.routes.Keys()
+	seen := map[string]bool{}
+	var out []TriageCandidate
+	for i := len(keys) - 1; i >= 0 && len(out) < appThreadsMax; i-- {
+		if keys[i] != prefix && !strings.HasPrefix(keys[i], prefix+":") {
+			continue
+		}
+		id := a.routedToLocked(ctx, m, keys[i])
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		title := "Untitled"
+		if md := a.host.ThreadMetadata(ctx, id); md != nil && md.Val("title") != nil {
+			title = jsonx.ToString(md.Val("title"))
+		}
+		out = append(out, TriageCandidate{ID: id, Title: title})
+	}
+	return out
 }
 
 // NotificationBatch is one app's new Mac notifications, from the watcher.

@@ -33,6 +33,7 @@ type fakeHost struct {
 	broadcasts int
 	synced     int
 	small      string
+	recent     []TriageCandidate
 	busy       bool
 	nextID     int
 	voices     []string
@@ -132,6 +133,9 @@ func (h *fakeHost) AckMessage(_ context.Context, id, emoji string) bool {
 	return true
 }
 func (h *fakeHost) RecentThreads(context.Context) []TriageCandidate {
+	if h.recent != nil {
+		return h.recent
+	}
 	return []TriageCandidate{{ID: "other", Title: "Other"}}
 }
 func (h *fakeHost) StateChanged(*jsonx.Object) {

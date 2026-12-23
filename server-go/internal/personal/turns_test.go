@@ -211,6 +211,78 @@ func TestInboundRoute(t *testing.T) {
 	}
 }
 
+// A notification's source keeps one conversation of its own: triage can't
+// put it in a chat of the user's, or in another source's once it has one
+// (Discord: tangcuyu).
+func TestNotificationsKeepTheirSource(t *testing.T) {
+	const on = `"settings":{"threadId":"main","routing":{"autoHandle":true,"notifications":true}}`
+	send := func(a *Agent, key, title string) string {
+		t.Helper()
+		_, _, err := a.Inbound(context.Background(), InboundMessage{Source: "notification", From: "Chat", Subject: title, ThreadKey: key, Text: "do it"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return sv(a.st.routes, "notification:"+key)
+	}
+	pick := func(id string) string {
+		return `{"action":"existing_thread","threadId":"` + id + `","interrupt":false,"summary":"s","reason":"r"}`
+	}
+
+	a, h, _ := newTurnAgent(t, `{`+on+`}`)
+	h.recent = []TriageCandidate{{ID: "mine", Title: "My chat"}}
+	h.threads["mine"] = true
+	h.small = pick("mine")
+	amy := send(a, "com.chat:amy", "Amy")
+	if amy == "mine" || !strings.HasPrefix(amy, "bg") {
+		t.Fatalf("a notification went to the user's own chat: %q", amy)
+	}
+	bob := send(a, "com.chat:bob", "Bob")
+	if bob == amy || bob == "mine" {
+		t.Fatalf("bob %q, amy %q", bob, amy)
+	}
+	// Bob's stay with Bob even when triage names Amy's.
+	h.small = pick(amy)
+	if got := send(a, "com.chat:bob", "Bob"); got != bob {
+		t.Fatalf("bob moved to %q", got)
+	}
+	// A source without one may go on in one its app opened, not another app's.
+	if got := send(a, "com.chat:carol", "Carol"); got != amy {
+		t.Fatalf("carol %q, want amy's %q", got, amy)
+	}
+	if got := send(a, "com.other:x", "X"); got == amy || got == bob {
+		t.Fatalf("another app went to %q", got)
+	}
+
+	// A route kept from before, into the user's chat, isn't followed.
+	a, h, _ = newTurnAgent(t, `{`+on+`,"routes":{"notification:com.chat:amy":"mine"}}`)
+	h.threads["mine"] = true
+	h.small = pick("mine")
+	if got := send(a, "com.chat:amy", "Amy"); got == "mine" {
+		t.Fatal("an old route into the user's chat was followed")
+	}
+}
+
+// Other sources may still go on in a recent chat, and stay there after.
+func TestInboundStaysWhereItWent(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","routing":{"autoHandle":true}}}`)
+	h.recent = []TriageCandidate{{ID: "one", Title: "One"}, {ID: "two", Title: "Two"}}
+	h.threads["one"], h.threads["two"] = true, true
+	for _, id := range []string{"one", "two"} {
+		h.small = `{"action":"existing_thread","threadId":"` + id + `","summary":"s"}`
+		if _, _, err := a.Inbound(context.Background(), InboundMessage{Source: "email", From: "amy@x.co", Subject: "Trip", Text: "hi"}); err != nil {
+			t.Fatal(err)
+		}
+		a.mu.Lock()
+		got := sv(a.st.routes, InboundKey(InboundMessage{Source: "email", From: "amy@x.co", Subject: "Trip"}))
+		a.mu.Unlock()
+		if got != "one" {
+			t.Fatalf("picked %s, routed to %q", id, got)
+		}
+	}
+}
+
 func TestCronObserver(t *testing.T) {
 	a, _, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true}}`)
 	ctx := context.Background()
