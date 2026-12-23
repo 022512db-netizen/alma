@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.yetone.alma.personal.openBotDM
 import me.yetone.alma.personal.personalOverview
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.agents.AgentRoute
@@ -482,6 +483,17 @@ fun ThreadsView(app: AppModel) {
     val projects = ThreadGrouping.ordered(app.projectWorkspaces, app.projectOrder, { it.id }, { it.displayName })
     val searching = query.isNotBlank()
     val workspacesNow = app.workspaces
+    // Bots and Rooms on top of the list (BotsSidebar.kt): their chats are
+    // there, so the list under them leaves those out. Read through a derived
+    // state: a room at work changes its rooms often, and that alone must not
+    // run the page again (postmortem/414).
+    val hubIds by remember(app) {
+        derivedStateOf {
+            val b = app.bots
+            if (BotsSidebar.shows(b.supported, b.loaded, b.bots)) BotsSidebar.cardThreadIds(b.bots, b.rooms) else null
+        }
+    }
+    val botsShown = !searching && hubIds != null
     // A picked workspace's projects still on this computer (none left keeps
     // the list to nothing, as the desktop does), else the menu's.
     val scopeNow = if (searching) emptySet() else currentSpace?.let { sp ->
@@ -510,6 +522,7 @@ fun ThreadsView(app: AppModel) {
             threadSort = app.projectThreadSort,
             projectsSort = ChatSortPrefs.projects(app),
             gtdSort = ChatSortPrefs.gtd,
+            hubIds = if (botsShown) hubIds.orEmpty() else emptySet(),
         ),
         pace,
     )
@@ -675,6 +688,45 @@ fun ThreadsView(app: AppModel) {
             pick = { id ->
                 Haptics.selection()
                 picking = picking?.let { if (id in it) it - id else it + id } ?: setOf(id)
+            },
+        )
+    }
+    // Bots and Rooms on top of the list.
+    var botsRaw by remember { mutableStateOf(Defaults.string(BotsSidebar.KEY) ?: "") }
+    var botsSheet by remember { mutableStateOf<BotsSheet?>(null) }
+    var botsError by remember { mutableStateOf<String?>(null) }
+    val hubScope = rememberCoroutineScope()
+    val hubActions = remember(app, wide, personalId) {
+        fun request(id: String) { app.requestedThreadId = id }
+        fun open(id: String) { if (wide) path.set(listOf(id)) else if (path.ids.lastOrNull() != id) path.push(id) }
+        fun attempt(work: suspend () -> String) {
+            hubScope.launch {
+                try { request(work()) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Throwable) { botsError = e.message ?: "" }
+            }
+        }
+        BotsHubActions(
+            openBot = { bot ->
+                Haptics.selection()
+                val dm = bot.dmThreadId
+                // Alma's is her own conversation, wherever it stands here.
+                val alma = if (bot.isDefault) personalId ?: dm else null
+                when {
+                    alma != null -> request(alma)
+                    dm != null -> open(dm)
+                    // No 1:1 chat yet: the computer makes one.
+                    else -> app.api?.let { api -> attempt { api.openBotDM(bot.id).also { app.bots.refresh(api) } } }
+                }
+            },
+            openThread = { id -> Haptics.selection(); open(id) },
+            newChat = { bot -> attempt { me.yetone.alma.personal.BotNewChat.start(app, bot) } },
+            newRoom = { bot -> botsSheet = BotsSheet(newRoom = true, withBot = bot?.id) },
+            manage = { botsSheet = BotsSheet(newRoom = false) },
+            setOpen = { g, on ->
+                Haptics.selection()
+                botsRaw = BotsSidebar.setting(g, on, botsRaw)
+                Defaults.set(BotsSidebar.KEY, botsRaw)
             },
         )
     }
@@ -898,6 +950,11 @@ fun ThreadsView(app: AppModel) {
                         ) {
                             if (personalEntryShown && !searching) {
                                 personalEntry(app, showsGroups, almaSlot, personalId) { route -> path.set(listOf(route)) }
+                            }
+                            if (botsShown) {
+                                val hubBots = BotsSidebar.shownBots(app.bots.bots, hidingAlma = personalEntryShown)
+                                botsHub(app, hubBots, app.bots.rooms, botsRaw, app.bots.pendingProposals.size, hubActions)
+                                if (!showsGroups && needsYou.isEmpty() && replies.isEmpty() && filtered.isNotEmpty()) hubChatsTitle()
                             }
                             if (shape.loaded && needsYou.isNotEmpty()) needsYouSection(needsYou, showsGroups, actions, hasEarlier = replies.isEmpty() && filtered.isNotEmpty())
                             if (shape.loaded && replies.isNotEmpty()) newRepliesSection(replies, showsGroups, actions)
@@ -1282,6 +1339,12 @@ fun ThreadsView(app: AppModel) {
         MoreFoldersSheet(ws.displayName, ws.folders, onDismiss = { foldersOf = null }) { app.setProjectFolders(ws.id, it) }
     }
     desktop?.let { d -> ComputerSheet(d) { desktop = null } }
+    botsSheet?.let { s ->
+        me.yetone.alma.personal.BotsDirectorySheet(app, newRoom = s.newRoom, withBot = s.withBot) { botsSheet = null }
+    }
+    botsError?.let { msg ->
+        IosAlert("Couldn't open the chat", msg, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { botsError = null })
+    }
     // Text or files shared from another app: the chat picked opens, and its
     // composer takes them (ShareTarget.kt).
     app.pendingShare?.let { share ->
@@ -1847,6 +1910,9 @@ internal fun ThreadListRow(
 }
 
 /** A group card's title row: a glyph, the name, how many chats it holds, and a disclosure. */
+/** The bots' pages over the list: the directory, or New Room alone. */
+private data class BotsSheet(val newRoom: Boolean, val withBot: String? = null)
+
 @Composable
 fun GroupHeader(title: String, symbol: String, tint: Color, count: Int?, collapsed: Boolean?) {
     val angle by animateFloatAsState(if (collapsed == true) 0f else 90f, Motion.snappy(), label = "disclosure")
@@ -2160,7 +2226,7 @@ private fun Panel(
 }
 
 /** The row open beside the list, highlighted in it (null on a phone). */
-private val LocalSidebarSelection = staticCompositionLocalOf<String?> { null }
+internal val LocalSidebarSelection = staticCompositionLocalOf<String?> { null }
 /** The list stands in an iPad-style sidebar panel. */
 private val LocalInSidebar = staticCompositionLocalOf { false }
 

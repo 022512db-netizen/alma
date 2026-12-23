@@ -57,6 +57,13 @@ class ListShapeTest {
 
     private fun ids(l: List<ChatThread>) = l.map { it.id }
 
+    /** A bot's chat and a room stand on top of the list, never in it too. */
+    @Test fun botsAndRoomsOnTopLeaveTheList() {
+        val l = live(listOf(chat("a"), chat("dm"), chat("room"), chat("b")))
+        assertEquals(listOf("a", "b"), ids(ListShape.of(l, pick().copy(hubIds = setOf("dm", "room"))).filtered))
+        assertEquals(4, ListShape.of(l, pick()).filtered.size)
+    }
+
     @Test fun theMainListLeavesOutWhatHasItsOwnPlace() {
         val threads = listOf(
             chat("home"), chat("a", project = "w1"), chat("old", status = "archived"), chat("run", run = true),

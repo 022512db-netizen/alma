@@ -91,6 +91,8 @@ internal class ListShape private constructor(
         val threadSort: ProjectThreadSort,
         val projectsSort: ChatSort?,
         val gtdSort: ChatSort,
+        /** The bots' and rooms' chats, when they stand on top (BotsSidebar.kt). */
+        val hubIds: Set<String> = emptySet(),
     )
 
     companion object {
@@ -133,7 +135,7 @@ internal class ListShape private constructor(
             // rest, and a search still finds it (Discord: Shrimp).
             val keepsArchived = gtdLayout || searching
             val filtered = threads.filter { t ->
-                t.id != pick.hiddenId && (keepsArchived || !t.isArchived) &&
+                t.id != pick.hiddenId && t.id !in pick.hubIds && (keepsArchived || !t.isArchived) &&
                     NewReplies.onMainList(
                         t, live.unseen, searching,
                         keepsReplies = pick.layout != ThreadsLayout.Recents,

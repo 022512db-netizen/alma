@@ -812,7 +812,13 @@ private object BotsNavPage {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BotsDirectorySheet(app: AppModel, onDismiss: () -> Unit) {
+fun BotsDirectorySheet(
+    app: AppModel,
+    /** New Room alone, [withBot] in it already, with no directory under it. */
+    newRoom: Boolean = false,
+    withBot: String? = null,
+    onDismiss: () -> Unit,
+) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val path = rememberNavPath()
@@ -830,7 +836,17 @@ fun BotsDirectorySheet(app: AppModel, onDismiss: () -> Unit) {
                     path,
                     background = Theme.Surface.grouped,
                     root = {
-                        BotsDirectoryRoot(
+                        if (newRoom) CreateRoomPage(
+                            app = app,
+                            onBack = ::dismiss,
+                            onCreated = { tid ->
+                                dismiss()
+                                app.requestedPush = true
+                                app.requestedThreadId = tid
+                            },
+                            withBot = withBot,
+                            closes = true,
+                        ) else BotsDirectoryRoot(
                             app = app,
                             onDismiss = ::dismiss,
                             onPush = { path.push(it) },
@@ -1929,13 +1945,21 @@ private fun CreateBotPage(app: AppModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun CreateRoomPage(app: AppModel, onBack: () -> Unit, onCreated: (String) -> Unit) {
+private fun CreateRoomPage(
+    app: AppModel,
+    onBack: () -> Unit,
+    onCreated: (String) -> Unit,
+    /** A bot in it from the start. */
+    withBot: String? = null,
+    /** On its own in the sheet: closes it, rather than going back. */
+    closes: Boolean = false,
+) {
     val scope = rememberCoroutineScope()
     // A room is a group chat, as in any messenger: a name, which may be
     // left blank, and who is in it; you are always in it.
     var title by remember { mutableStateOf("") }
     val enabledBots = remember(app.bots.bots) { app.bots.bots.filter { it.enabled } }
-    var picked by remember { mutableStateOf(listOf<String>()) } // bot ids, in the order picked
+    var picked by remember { mutableStateOf(listOfNotNull(withBot)) } // bot ids, in the order picked
     val pickedIds = picked.filter { id -> enabledBots.any { it.id == id } }
     val autoTitle = (botGroupRoomTitle(pickedIds.mapNotNull { id -> enabledBots.firstOrNull { it.id == id }?.name }))
     var busy by remember { mutableStateOf(false) }
@@ -1976,7 +2000,7 @@ private fun CreateRoomPage(app: AppModel, onBack: () -> Unit, onCreated: (String
         NavBar(
             title = { NavTitle("New Bot Room") },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
-            leading = { NavCircleButton("chevron.left", "Back") { onBack() } },
+            leading = { NavCircleButton(if (closes) "xmark" else "chevron.left", if (closes) "Close" else "Back") { onBack() } },
             trailing = {
                 NavTextButton("Create", prominent = true, enabled = !busy && pickedIds.isNotEmpty()) {
                     val api = app.api ?: return@NavTextButton

@@ -53,7 +53,7 @@ internal fun DevBotSurface(app: AppModel) {
 }
 
 /** A computer that knows two bots, their routines and their memory. */
-internal class DevBotBackend : Backend {
+internal class DevBotBackend(private val rooms: List<Any> = emptyList()) : Backend {
     override val displayName = "Studio"
     override val isEncrypted = false
 
@@ -119,7 +119,7 @@ internal class DevBotBackend : Backend {
         val sent = body?.let { JsonValue.parse(it.toString(Charsets.UTF_8)) }
         return when {
             p == "/api/bots" -> ok(mapOf("bots" to listOf(bot("alma"), bot("writer")), "proposals" to emptyList<Any>(), "templates" to emptyList<Any>()))
-            p == "/api/rooms" -> ok(mapOf("rooms" to emptyList<Any>()))
+            p == "/api/rooms" -> ok(mapOf("rooms" to rooms))
             p == "/api/groups/targets" -> ok(mapOf("targets" to emptyList<Any>(), "memberships" to emptyList<Any>()))
             p.startsWith("/api/bots/") -> {
                 val rest = p.removePrefix("/api/bots/").split('/')

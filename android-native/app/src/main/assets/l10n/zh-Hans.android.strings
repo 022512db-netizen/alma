@@ -499,3 +499,12 @@
 "%d waiting" = "%d 个等你";
 "%d working" = "%d 个在工作";
 "Press back again to exit" = "再按一次返回键退出";
+"Bots" = "机器人";
+"Bots (%lld new)" = "机器人（%lld 个新提案）";
+"Rooms" = "房间";
+"New Room" = "新建房间";
+"New Room with @%@" = "和 @%@ 新建房间";
+"Manage" = "管理";
+"Manage Bots" = "管理机器人";
+"1 bot" = "1 个机器人";
+"%lld bots" = "%lld 个机器人";
