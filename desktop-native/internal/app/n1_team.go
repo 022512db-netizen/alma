@@ -105,6 +105,7 @@ func (a *App) n1TeamModelCombo(c *ui.Context, p *theme.Palette, st *n1TeamModelS
 			pk.search, pk.hi, pk.focused = "", 0, false
 		}
 	}
+	a.modelTip(c, p, trig, "team", picked, pk.open) // model_tip.go
 	a.chModelPopover(c, p, pk, trig, opts, effective, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"),
 		func(v string) {
 			if v == agInherit {

@@ -549,6 +549,7 @@ func (a *App) agModelSelector(c *ui.Context, p *theme.Palette, st *agState, sel 
 				pk.search, pk.hi, pk.focused = "", 0, false
 			}
 		}
+		a.modelTip(c, p, trig, "agent", picked, pk.open) // model_tip.go
 		a.chModelPopover(c, p, pk, trig, opts, effective, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"),
 			func(v string) {
 				if v == agInherit {

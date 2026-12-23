@@ -925,6 +925,12 @@ func (a *App) agentModelSelect(c *ui.Context, p *theme.Palette, key string, pk *
 		opts = append(opts, chModelOpt{value: s, label: s, providerName: typed})
 	}
 	display := def
+	var picked *chModelOpt
+	for i := range opts {
+		if value != "" && opts[i].value == value {
+			picked = &opts[i]
+		}
+	}
 	if value != "" {
 		display = value
 		for _, m := range models {
@@ -956,6 +962,7 @@ func (a *App) agentModelSelect(c *ui.Context, p *theme.Palette, key string, pk *
 			pk.search, pk.hi, pk.focused = "", 0, false
 		}
 	}
+	a.modelTip(c, p, trig, key, picked, pk.open) // model_tip.go
 	a.chModelPopover(c, p, pk, trig, opts, value, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"), choose)
 }
 
