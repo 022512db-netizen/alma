@@ -401,7 +401,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
     /// Sent, and not yet drawn: these move in when their cell is made.
     private var entering: Set<String> = []
     private var sendSeq: Int?
-    private let boxes = NSMapTable<UICollectionViewCell, AgentRowBox>.weakToStrongObjects()
+    let boxes = NSMapTable<UICollectionViewCell, AgentRowBox>.weakToStrongObjects()
     private let rippleBox = SendRippleBox()
     private let folds = RowFolds()
 
@@ -566,7 +566,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
 
     private func makeLayout() -> UICollectionViewCompositionalLayout {
         UICollectionViewCompositionalLayout { [weak self] _, environment in
-            let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(88))
+            let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(ChatListCollectionView.rowEstimate))
             let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
             let section = NSCollectionLayoutSection(group: group)
             section.interGroupSpacing = Self.rowSpacing
@@ -865,8 +865,14 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
     private func positionInitially() {
         guard isViewLoaded, !hasPositioned, !ids.isEmpty, collectionView.bounds.height > 0 else { return }
         hasPositioned = true
-        guard follow, let ip = indexPath(of: ids[ids.count - 1]) else { return }
-        bring(ip, .bottom)
+        guard follow else { return }
+        // None of it is the reader scrolling, nor for a pass in the middle
+        // to put right: pinToEnd does, once the page stands there.
+        let nested = isAdjustingLayout
+        isAdjustingLayout = true
+        defer { isAdjustingLayout = nested }
+        collectionView.startAtEnd()
+        lastOffsetY = collectionView.contentOffset.y
         pinToEnd()
     }
 
@@ -927,7 +933,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         if !isMoving, hasPositioned, landing == nil {
             if follow {
                 let y = collectionView.contentOffset.y
-                let glides = !frameChanged && ChatCollectionViewController.shouldGlide(
+                let glides = !frameChanged && hasAppeared && ChatCollectionViewController.shouldGlide(
                     from: y, to: maxOffsetY, viewport: boundsHeight, reduceMotion: UIAccessibility.isReduceMotionEnabled)
                 if glides, glideLink != nil {
                     // Under way: it reads where the end is at every frame.

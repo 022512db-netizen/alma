@@ -33,17 +33,20 @@ final class RowsAheadTests: XCTestCase {
         model.devSeed(thread: thread, messages: try (0..<count).map { try message($0, changed[$0]) }, generating: generating)
     }
 
-    private func open(generating: Bool = false) async throws -> (ThreadModel, ChatCollectionViewController, ChatListCollectionView) {
+    private func open(count: Int = 200, generating: Bool = false, changed: [Int: String] = [:], wait: Double = 2.5) async throws -> (ThreadModel, ChatCollectionViewController, ChatListCollectionView) {
         let app = AppModel()
         Self.apps.append(app)
         let model = app.threadModel(for: "rows-ahead")
-        try seed(model, generating: generating)
+        try seed(model, count: count, generating: generating, changed: changed)
+        // Read before: an unread reply opens at its start, not at the end.
+        ReadMarks.markSeen(model)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: NavigationStack { ChatView(model: model) }.environment(app))
         window.makeKeyAndVisible()
         self.window = window
-        try await Task.sleep(for: .seconds(2.5))
+        window.layoutIfNeeded()
+        if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
         let cv = try XCTUnwrap(Self.list(in: window))
         var next: UIResponder? = cv
         while let r = next, !(r is ChatCollectionViewController) { next = r.next }
@@ -67,6 +70,129 @@ final class RowsAheadTests: XCTestCase {
     private func scroll(_ cv: UICollectionView, by dy: CGFloat) {
         cv.setContentOffset(CGPoint(x: 0, y: max(-cv.adjustedContentInset.top, cv.contentOffset.y + dy)), animated: false)
         cv.layoutIfNeeded()
+    }
+
+    private func endGap(_ cv: UICollectionView) -> CGFloat {
+        max(-cv.adjustedContentInset.top, cv.contentSize.height + cv.adjustedContentInset.bottom - cv.bounds.height) - cv.contentOffset.y
+    }
+
+    /// Opening a chat makes the rows at its end and no others: the first
+    /// page of its oldest ones used to be made too, and scrolled away from
+    /// (postmortem/420).
+    func testOpeningMakesTheRowsShownAndNoOthers() async throws {
+        let (_, vc, cv) = try await open(wait: 0)
+        XCTAssertEqual(cv.indexPathsForVisibleItems.map(\.item).max(), 199)
+        XCTAssertLessThan(abs(endGap(cv)), 1)
+        XCTAssertGreaterThan(cv.visibleCells.count, 1)
+        // A row just out of sight may be made: its height was not known.
+        XCTAssertLessThanOrEqual(vc.cellBoxes.count, cv.visibleCells.count + 1)
+    }
+
+    /// Rows far shorter than the layout takes them for: the page is full
+    /// and at its end all the same, in the first frame.
+    func testAChatOfOneWordRowsOpensFullAndAtItsEnd() async throws {
+        let words = Dictionary(uniqueKeysWithValues: (0..<60).map { ($0, "ok") })
+        let (_, _, cv) = try await open(count: 60, changed: words, wait: 0)
+        XCTAssertLessThan(abs(endGap(cv)), 1)
+        let top = try XCTUnwrap(cv.visibleCells.map(\.frame.minY).min())
+        XCTAssertLessThan(top, cv.contentOffset.y + cv.adjustedContentInset.top + 1)
+    }
+
+    /// Its rows take their real heights once the page is up, and UIKit
+    /// moves the page as they do: still at its end, and it follows what
+    /// comes. It used to take that for the reader scrolling up.
+    func testAChatJustOpenedStaysAtItsEndAndFollows() async throws {
+        for changed in [[:], Dictionary(uniqueKeysWithValues: (0..<200).map { ($0, "ok") })] {
+            let (model, vc, cv) = try await open(changed: changed, wait: 1.2)
+            XCTAssertTrue(vc.follow)
+            XCTAssertLessThan(abs(endGap(cv)), 1)
+            model.handle(try XCTUnwrap(ThreadEvent(.object(["type": .string("message_added"), "data": .object([
+                "id": .string("new"), "message": .object(["role": .string("assistant"), "parts": .array([.object([
+                    "type": .string("text"), "text": .string("ok then"), "state": .string("done")])])])])]))))
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(cv.indexPathsForVisibleItems.map(\.item).max(), 200)
+            XCTAssertTrue(vc.follow)
+            XCTAssertLessThan(abs(endGap(cv)), 1)
+            window?.isHidden = true
+            window?.rootViewController = nil
+        }
+    }
+
+    /// The same, opened from the list as a reader does: the first chat of a
+    /// launch stopped following in the middle of being put at its end, and
+    /// stood 249 pt short of it, with the ↓ showing (postmortem/420).
+    func testAChatOpenedFromTheListIsAtItsEndAndFollows() async throws {
+        let kept = UserDefaults.standard.object(forKey: "home.personal")
+        defer { UserDefaults.standard.set(kept, forKey: "home.personal") }
+        for home in [true, false] {
+            UserDefaults.standard.set(home, forKey: "home.personal")
+            let app = AppModel()
+            Self.apps.append(app)
+            let thread = try XCTUnwrap(ChatThread(["id": "rows-ahead", "title": "Rows", "createdAt": "2026-12-20T10:00:00.000Z",
+                                                   "updatedAt": "2026-12-20T10:00:00.000Z"]))
+            app.devSeedThreads([thread], workspaces: [], labels: [])
+            let model = app.threadModel(for: "rows-ahead")
+            var said: [Int: String] = [:]
+            for i in 0..<20 { said[i] = i % 2 == 0 ? "Question \(i): why does the archive fail on CI?" : Self.answer(i) }
+            try seed(model, count: 20, changed: said)
+            ReadMarks.markSeen(model)
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: ThreadsView().environment(app))
+            window.makeKeyAndVisible()
+            self.window = window
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .seconds(1.2))
+            app.requestedThreadId = "rows-ahead"
+            var opened: (ChatCollectionViewController, ChatListCollectionView)?
+            for _ in 0..<100 where opened == nil {
+                try await Task.sleep(for: .milliseconds(100))
+                opened = Self.chats(in: window).first { $0.1.numberOfSections > 0 && $0.1.numberOfItems(inSection: 0) >= 20 }
+            }
+            let (vc, cv) = try XCTUnwrap(opened, "no chat opened, home \(home)")
+            // At rest: at its end for half a second on end, on a busy Mac too.
+            var gaps: [Int] = []
+            for _ in 0..<50 where gaps.count < 10 || gaps.suffix(5).contains(where: { $0 != 0 }) {
+                try await Task.sleep(for: .milliseconds(100))
+                gaps.append(Int(endGap(cv).rounded()))
+            }
+            XCTAssertTrue(vc.follow, "home \(home): \(gaps)")
+            XCTAssertLessThan(abs(endGap(cv)), 1, "home \(home): \(gaps)")
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+    }
+
+    private static func answer(_ i: Int) -> String {
+        """
+        Answer \(i). The archive fails because `vendor/Frameworks` only has the old slice, so the linker picks the wrong one.
+
+        1. **Rebuild** for every slice.
+        2. **Check deps** with `otool -L`.
+
+        ```swift
+        let url = URL(fileURLWithPath: "/tmp/build-\(i)")
+        ```
+
+        After that the build on CI should pass again.
+        """
+    }
+
+    private static func chats(in view: UIView) -> [(ChatCollectionViewController, ChatListCollectionView)] {
+        var found = view.subviews.flatMap { chats(in: $0) }
+        if let cv = view as? ChatListCollectionView {
+            var next: UIResponder? = cv
+            while let r = next, !(r is ChatCollectionViewController) { next = r.next }
+            if let vc = next as? ChatCollectionViewController { found.append((vc, cv)) }
+        }
+        return found
+    }
+
+    /// Fewer rows than a page: from the top.
+    func testAShortChatSitsAtTheTop() async throws {
+        let (_, _, cv) = try await open(count: 3, changed: [0: "ok", 1: "ok", 2: "ok"], wait: 0)
+        XCTAssertEqual(cv.visibleCells.count, 3)
+        XCTAssertEqual(cv.contentOffset.y, -cv.adjustedContentInset.top, accuracy: 1)
     }
 
     /// The screen above a chat just opened waits built, and the cells that

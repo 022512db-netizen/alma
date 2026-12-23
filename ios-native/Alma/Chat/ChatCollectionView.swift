@@ -276,6 +276,11 @@ final class ChatCollectionController {
 /// identify the chat transcript scroller and run synchronous bottom-pinning
 /// / out-of-bounds clamping inside the same layout pass.
 final class ChatListCollectionView: UICollectionView {
+    /// What a row is taken to be high until it is made. Too low, and more
+    /// rows are made for a page than fit on it, which then stand above it
+    /// unseen (postmortem/420); too high only means another pass.
+    static let rowEstimate: CGFloat = 240
+
     var onLayoutPass: (() -> Void)?
     var onWidthWillChange: ((CGFloat, CGFloat) -> Void)?
     private var lastLaidOutWidth: CGFloat = 0
@@ -295,6 +300,25 @@ final class ChatListCollectionView: UICollectionView {
         }
         super.layoutSubviews()
         onLayoutPass?()
+    }
+
+    /// Puts a page being opened at its end before any row is made: the layout
+    /// is asked where that is. `scrollToItem` lays the list out where it
+    /// stands first: a chat being opened stands at its top, and made a page of
+    /// its oldest rows only to scroll away from them (postmortem/420).
+    func startAtEnd() {
+        let section = numberOfSections - 1
+        guard section >= 0, numberOfItems(inSection: section) > 0,
+              // Has the layout take in the rows there are now.
+              layoutAttributesForItem(at: IndexPath(item: numberOfItems(inSection: section) - 1, section: section)) != nil else { return }
+        let height = collectionViewLayout.collectionViewContentSize.height
+        contentOffset.y = max(-adjustedContentInset.top, height + adjustedContentInset.bottom - bounds.height)
+        layoutIfNeeded()
+        // Over a conversation that was longer, UIKit is on its way back from
+        // beyond the end, to where it took the end to be by the estimates.
+        // This stops it. Only after the pass: before it, the page is taken to
+        // where UIKit was going, and stays there.
+        setContentOffset(contentOffset, animated: false)
     }
 }
 
@@ -401,6 +425,10 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var hasInitiallyPositioned = false
     private var isProgrammaticScroll = false
     private var isAdjustingLayout = false
+    /// Being put at its end as it opens (positionInitiallyAtBottom).
+    private var isOpening = false
+    /// On screen, its slide in over.
+    private var hasAppeared = false
     private var lastObservedOffsetY: CGFloat = 0
     private var lastContentHeight: CGFloat = 0
     private var lastBoundsHeight: CGFloat = 0
@@ -442,7 +470,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
     // Stable per-cell observable payload hosts so streaming deltas mutate in place
     // without recreating UIHostingConfiguration on every delta.
-    private let cellBoxes = NSMapTable<UICollectionViewCell, CellPayloadBox>.weakToStrongObjects()
+    let cellBoxes = NSMapTable<UICollectionViewCell, CellPayloadBox>.weakToStrongObjects()
     private let sendRippleBox = SendRippleBox()
     private var cellFooterPayloads: [ObjectIdentifier: ChatFooterPayload] = [:]
     private var lastNonStreamingMutationTick: Int = -1
@@ -531,11 +559,13 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        hasAppeared = true
         shownAgain()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        hasAppeared = false
         letGoOfRowsAhead()
     }
 
@@ -602,9 +632,18 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         guard !hasInitiallyPositioned, !rows.isEmpty, !items.isEmpty, collectionView.bounds.height > 0 else { return }
         hasInitiallyPositioned = true
         guard follow && !isUserDragging && !userInteracted else { return }
-        let lastIP = IndexPath(item: items.count - 1, section: 0)
-        _ = safeScrollToItem(lastIP, at: .bottom, animated: false)
-        setOffsetSafely(maxOffsetY, animated: false)
+        // Rows take their heights in the middle of this, and the page follows
+        // them: one move inside another, which ends the inner one's
+        // `isProgrammaticScroll` for the outer one too.
+        isOpening = true
+        defer { isOpening = false }
+        collectionView.startAtEnd()
+        // At the end still, once the rows there have their real heights.
+        for _ in 0..<8 {
+            collectionView.layoutIfNeeded()
+            guard abs(maxOffsetY - collectionView.contentOffset.y) > 0.5 else { break }
+            setOffsetSafely(maxOffsetY, animated: false)
+        }
     }
 
     func teardown() {
@@ -626,9 +665,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         let config = UICollectionViewCompositionalLayoutConfiguration()
         config.scrollDirection = .vertical
         return UICollectionViewCompositionalLayout(sectionProvider: { [weak self] _, env in
-            let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(88))
+            let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(ChatListCollectionView.rowEstimate))
             let item = NSCollectionLayoutItem(layoutSize: itemSize)
-            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(88))
+            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(ChatListCollectionView.rowEstimate))
             let group = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item])
             let section = NSCollectionLayoutSection(group: group)
             section.interGroupSpacing = Theme.Spacing.messageGap
@@ -1313,6 +1352,19 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         return max(0, collectionView.bounds.height - collectionView.adjustedContentInset.top - baseBottom)
     }
 
+    /// The page has another size than at the last pass, or is taking one:
+    /// UIKit moves the offset itself as rows get their real heights, which
+    /// is not the reader scrolling. Taken for it, a chat stopped following
+    /// as it opened, and stood short of its end (postmortem/420).
+    private var isFitting: Bool {
+        if isOpening || isAdjustingLayout || collectionView.isLayingOut { return true }
+        let inset = collectionView.adjustedContentInset
+        return abs(collectionView.contentSize.height - lastContentHeight) > 0.5
+            || abs(collectionView.bounds.height - lastBoundsHeight) > 0.5
+            || abs(inset.top - lastAdjustedTop) > 0.5
+            || abs(inset.bottom - lastAdjustedBottom) > 0.5
+    }
+
     private func handleLayoutPass() {
         guard !isAdjustingLayout else { return }
         isAdjustingLayout = true
@@ -1413,9 +1465,10 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     }
 
     /// Brings a following page to where it rests: a glide when only the
-    /// reply grew by a little, at once otherwise.
+    /// reply grew by a little, at once otherwise. A page still sliding in
+    /// is at its end already: its rows only take their heights.
     private func followActiveTarget(glide: Bool) {
-        if glide, let target = activeTargetY(), Self.shouldGlide(
+        if glide, hasAppeared, let target = activeTargetY(), Self.shouldGlide(
             from: collectionView.contentOffset.y, to: target,
             viewport: collectionView.bounds.height, reduceMotion: UIAccessibility.isReduceMotionEnabled) {
             startGlide()
@@ -1764,7 +1817,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         let near = dist <= Self.bottomSlack || glideLink != nil
         setAtBottom(near)
 
-        if !isProgrammaticScroll && !isAdjustingLayout {
+        if !isProgrammaticScroll && !isFitting {
             let movedUp = y < lastObservedOffsetY - 1
             if movedUp && dist > Self.atVeryEndSlack {
                 pinToBubble = false
@@ -1778,7 +1831,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         lastObservedOffsetY = y
         updateAnswerProbeScrollTop()
         reportVisibleRailRows()
-        ahead.moved(to: y, scrolled: !isProgrammaticScroll && !isAdjustingLayout)
+        ahead.moved(to: y, scrolled: !isProgrammaticScroll && !isFitting)
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {

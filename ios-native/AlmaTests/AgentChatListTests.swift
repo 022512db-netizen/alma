@@ -151,6 +151,22 @@ final class AgentChatListTests: XCTestCase {
         XCTAssertTrue(list.atBottom)
     }
 
+    /// The rows at the end are made and no others (postmortem/420).
+    func testOpeningMakesTheRowsShownAndNoOthers() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let stage = Stage()
+        stage.content = Self.content(0..<300)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Page(stage: stage))
+        window.makeKeyAndVisible()
+        windows.append(window)
+        window.layoutIfNeeded()
+        let list = try XCTUnwrap(stage.handle.list)
+        XCTAssertEqual(shown(list).last, "m299")
+        XCTAssertLessThan(abs(endGap(list)), 1)
+        XCTAssertLessThanOrEqual(list.boxes.count, list.collectionView.visibleCells.count + 1)
+    }
+
     /// The keyboard up and down, in one step and frame by frame as it moves,
     /// at the end of a long chat and part way up it, while the agent writes.
     func testRowsStayOnScreenAsTheKeyboardMoves() throws {
@@ -598,7 +614,10 @@ final class AgentChatListTests: XCTestCase {
         settle(0.1)
         XCTAssertTrue(old.allSatisfy { row in !list.ahead.rows.values.contains { $0 === row } })
         settle(1.5)
+        // A shorter conversation than the last: UIKit's own way back from
+        // beyond the end must not carry it off (postmortem/420).
         XCTAssertEqual(shown(list).last, "m189")
+        XCTAssertTrue(list.follow)
         expectNoBareCells(list, "another pane")
     }
 
