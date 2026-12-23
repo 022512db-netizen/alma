@@ -3491,9 +3491,20 @@ struct AgentWorkingIndicator: View {
         } else if plain {
             canvas(2.0 / 7 * Self.period)
         } else {
-            // 25 fps, the desktop's clock: nine fills a frame.
-            TimelineView(.animation(minimumInterval: 1.0 / 25)) { context in
-                canvas(context.date.timeIntervalSinceReferenceDate)
+            FrameLoop(clip: Self.clip(size))
+                .foregroundStyle(Theme.Text.secondary)
+                .accessibilityElement()
+                .accessibilityLabel("Working")
+        }
+    }
+
+    /// One pass on the desktop's clock, 25 frames a second.
+    static func clip(_ size: CGFloat) -> FrameLoop.Clip {
+        let count = Int(period * 25)
+        return .init(name: "working", side: size, count: count, period: period) { cg, i in
+            for (rect, light) in dots(in: size, Double(i) / Double(count)) {
+                cg.setFillColor(gray: 0, alpha: light)
+                cg.fillEllipse(in: rect)
             }
         }
     }
@@ -3518,20 +3529,26 @@ struct AgentWorkingIndicator: View {
         }
     }
 
+    /// The nine dots at phase `ph` in a box `side` wide, and how lit each is:
+    /// dots of a sixth of the box on a pitch of three eighths.
+    nonisolated private static func dots(in side: CGFloat, _ ph: Double) -> [(CGRect, Double)] {
+        let dot = side / 6, pitch = side * 3 / 8
+        let at = (side - 2 * pitch - dot) / 2
+        return levels(ph).enumerated().map { i, v in
+            let d = dot * (1 + 0.2 * v)
+            let cx = at + CGFloat(i % 3) * pitch + dot / 2
+            let cy = at + CGFloat(i / 3) * pitch + dot / 2
+            return (CGRect(x: cx - d / 2, y: cy - d / 2, width: d, height: d), 0.2 + 0.8 * v)
+        }
+    }
+
     private static func draw(_ ctx: inout GraphicsContext, _ box: CGSize, _ t: Double) {
-        let ph = t.truncatingRemainder(dividingBy: period) / period
-        // Dots of a sixth of the box on a pitch of three eighths.
-        let dot = box.width / 6, pitch = box.width * 3 / 8
-        let x0 = (box.width - 2 * pitch - dot) / 2, y0 = (box.height - 2 * pitch - dot) / 2
         // The ink is looked up once a frame: a dynamic colour makes a new
         // trait collection each time, nine a frame for every row at work.
         let ink = ctx.resolve(.color(Theme.Text.secondary))
-        for (i, v) in levels(ph).enumerated() {
-            let d = dot * (1 + 0.2 * v)
-            let cx = x0 + CGFloat(i % 3) * pitch + dot / 2
-            let cy = y0 + CGFloat(i / 3) * pitch + dot / 2
-            ctx.opacity = 0.2 + 0.8 * v
-            ctx.fill(Path(ellipseIn: CGRect(x: cx - d / 2, y: cy - d / 2, width: d, height: d)), with: ink)
+        for (rect, light) in dots(in: box.width, t.truncatingRemainder(dividingBy: period) / period) {
+            ctx.opacity = light
+            ctx.fill(Path(ellipseIn: rect), with: ink)
         }
     }
 }

@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// The system's spoked activity indicator, drawn by SwiftUI. A layer effect
-/// can't draw a UIKit view: a ProgressView under the send ripple showed as
-/// a yellow "no entry" sign (the user: "这个好诡异啊，这到底是什么东西？").
+/// The system's spoked activity indicator, quicker and in the text's colour.
+/// A UIKit view (`FrameLoop`), so never under a layer effect, which can't
+/// draw one: a ProgressView under the send ripple showed as a yellow "no
+/// entry" sign (the user: "这个好诡异啊，这到底是什么东西？"). The ripple is on
+/// the lines of text alone (`sendRippleLeaf`).
 struct Spinner: View {
     enum Size { case mini, small }
 
@@ -14,31 +16,29 @@ struct Spinner: View {
     private static let spokes = 8
 
     var body: some View {
-        let side: CGFloat = size == .mini ? 13 : 17
-        TimelineView(.periodic(from: .now, by: Self.period / Double(Self.spokes))) { context in
-            let head = Int(context.date.timeIntervalSinceReferenceDate / Self.period * Double(Self.spokes)) % Self.spokes
-            // One drawing the size of its frame. Eight capsules, each offset
-            // and then rotated, lost their right-hand spokes when the spinner
-            // stood at a row's trailing edge (a running tool call): SwiftUI
-            // took them to lie outside the transcript and skipped them (the
-            // user: "裁边了").
-            Canvas { gc, size in
-                let shading = GraphicsContext.Shading.style(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
-                let w = side * 0.1, h = side * 0.29
-                let spoke = Path(roundedRect: CGRect(x: -w / 2, y: -side * 0.355 - h / 2, width: w, height: h), cornerRadius: w / 2)
-                for i in 0..<Self.spokes {
-                    var c = gc
-                    c.translateBy(x: size.width / 2, y: size.height / 2)
-                    c.rotate(by: .degrees(Double(i) * 360 / Double(Self.spokes)))
-                    c.opacity = max(0.25, 1 - Double((head - i + Self.spokes) % Self.spokes) * 0.12)
-                    c.fill(spoke, with: shading)
-                }
+        FrameLoop(clip: Self.clip(size == .mini ? 13 : 17))
+            .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+            .accessibilityElement()
+            .accessibilityLabel(Text("Loading…"))
+            .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    /// A turn, one frame a spoke.
+    private static func clip(_ side: CGFloat) -> FrameLoop.Clip {
+        .init(name: "spinner", side: side, count: spokes, period: period) { cg, head in
+            let w = side * 0.1, h = side * 0.29
+            let spoke = CGPath(roundedRect: CGRect(x: -w / 2, y: -side * 0.355 - h / 2, width: w, height: h),
+                               cornerWidth: w / 2, cornerHeight: w / 2, transform: nil)
+            for i in 0..<spokes {
+                cg.saveGState()
+                cg.translateBy(x: side / 2, y: side / 2)
+                cg.rotate(by: CGFloat(i) * 2 * .pi / CGFloat(spokes))
+                cg.setFillColor(gray: 0, alpha: max(0.25, 1 - Double((head - i + spokes) % spokes) * 0.12))
+                cg.addPath(spoke)
+                cg.fillPath()
+                cg.restoreGState()
             }
-            .frame(width: side, height: side)
         }
-        .accessibilityElement()
-        .accessibilityLabel(Text("Loading…"))
-        .accessibilityAddTraits(.updatesFrequently)
     }
 }
 
