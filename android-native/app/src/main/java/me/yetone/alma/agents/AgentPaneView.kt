@@ -127,6 +127,7 @@ import me.yetone.alma.support.JsonValue
 import androidx.compose.ui.layout.layoutId
 import me.yetone.alma.chat.ComposerBarLayout
 import me.yetone.alma.chat.ComposerHistory
+import me.yetone.alma.chat.ComposerMarks
 import me.yetone.alma.chat.ComposerMoreButton
 import me.yetone.alma.chat.ComposerTools
 import me.yetone.alma.chat.aboveTools
@@ -3956,6 +3957,7 @@ private fun AgentComposer(
                             // Inside the padding: the words' own box.
                             .onGloballyPositioned { wordsOrigin.rect = it.windowRect() },
                         focusRequest = focusRequest + draftFocus,
+                        pieces = { ComposerMarks.agentPieces(it, commands ?: AgentCommand.builtIn(pane.agent), mentionSigil, mentions.orEmpty()) },
                         onReturn = { if (canSend) submit() },
                         onEscape = {
                             if (listShown) {

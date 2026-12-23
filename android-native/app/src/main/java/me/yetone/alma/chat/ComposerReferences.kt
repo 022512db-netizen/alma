@@ -87,6 +87,13 @@ object ComposerReferences {
         else -> false
     }
 
+    /** Whether the `@` at `i` starts the reference `label`, as `materialize` reads it. */
+    fun labelAt(text: String, i: Int, label: String): Boolean {
+        if (i > 0 && !boundaryBefore(text[i - 1])) return false
+        val end = i + 1 + label.length
+        return end <= text.length && text.regionMatches(i + 1, label, 0, label.length) && (end == text.length || boundaryAfter(text[end]))
+    }
+
     private fun boundaryBefore(c: Char): Boolean =
         c.isWhitespace() || (isPunctuation(c) && c != '@' && c != '[') || c == '(' || c == '"'
 

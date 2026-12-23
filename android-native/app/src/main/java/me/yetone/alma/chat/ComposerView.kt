@@ -1509,6 +1509,9 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                     HoldToTalkStrip(dictation, holdStartedAt, holdAim.cancels, Modifier.fillMaxWidth())
                 }
                 CompositionLocalProvider(LocalTextToolbar provides holdToolbar) {
+                // Links, picked skills and picked mentions each drawn as one piece.
+                val skillNames = remember(skills) { skills.orEmpty().mapTo(HashSet()) { it.name } }
+                val marks = rememberComposerMarks(fieldState) { ComposerMarks.chatPieces(it, tokens, skillNames) }
                 BasicTextField(
                     state = fieldState,
                     modifier = Modifier.fillMaxWidth().padding(end = trailingAccessoryDp)
@@ -1549,6 +1552,10 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                     textStyle = IosFont.message.copy(color = Theme.Personal.ink),
                     cursorBrush = SolidColor(Theme.accent),
                     lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
+                    outputTransformation = marks.transformation,
+                    onTextLayout = marks.onLayout,
+                    scrollState = marks.scroll,
+                    decorator = marks.decorator(Theme.Personal.ink),
                 )
                 }
                 // The empty field is the hold-to-talk button, keyboard up or

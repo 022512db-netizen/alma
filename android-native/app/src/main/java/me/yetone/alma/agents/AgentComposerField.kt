@@ -40,6 +40,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import me.yetone.alma.chat.ComposerMarks
+import me.yetone.alma.chat.decorator
+import me.yetone.alma.chat.rememberComposerMarks
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
@@ -66,6 +69,8 @@ fun AgentComposerField(
     onEscape: (() -> Boolean)? = null,
     /** The cursor left the field (a tap outside put the keyboard away). */
     onFocusLost: (() -> Unit)? = null,
+    /** The commands and mentions in the text, drawn as badges. */
+    pieces: (String) -> List<ComposerMarks.Mark> = { emptyList() },
     onPasteImages: (List<Bitmap>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -132,8 +137,12 @@ fun AgentComposerField(
     }
 
     val style = IosFont.body.copy(color = Theme.Text.primary)
+    val marks = rememberComposerMarks(state, pieces)
     BasicTextField(
         state = state,
+        outputTransformation = marks.transformation,
+        onTextLayout = marks.onLayout,
+        scrollState = marks.scroll,
         inputTransformation = ctrlChord,
         modifier = modifier.fillMaxWidth().focusRequester(focus).contentReceiver(receiver)
             .onFocusChanged {
@@ -169,7 +178,7 @@ fun AgentComposerField(
         ),
         // Past the cap the text scrolls inside the field.
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = maxLines),
-        decorator = { inner ->
+        decorator = marks.decorator(Theme.Text.primary) { inner ->
             Box {
                 if (state.text.isEmpty()) {
                     T(placeholder, IosFont.body, Sys.tertiaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)

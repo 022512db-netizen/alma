@@ -77,6 +77,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.layout.layoutId
 import me.yetone.alma.chat.ComposerBarLayout
+import me.yetone.alma.chat.ComposerMarks
 import me.yetone.alma.chat.ComposerMoreButton
 import me.yetone.alma.chat.aboveTools
 import me.yetone.alma.support.ErrorText
@@ -920,6 +921,7 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                     placeholder = placeholder,
                     modifier = Modifier.fillMaxWidth().agentCardField(),
                     focusRequest = focusRequest,
+                    pieces = { ComposerMarks.agentPieces(it, AgentCommand.builtIn(t.agent?.raw) + t.ownCommands.orEmpty(), mentionSigil, t.mentions.orEmpty()) },
                     onReturn = submit,
                     onEscape = {
                         if (!listShown) false else { slashClosed = true; true }
