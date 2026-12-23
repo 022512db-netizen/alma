@@ -1281,6 +1281,7 @@ fun IosSheet(
     ) {
         val column = this
         DialogBarGlyphs(dark)
+        KeyboardAsLeft()
         // The sheet is its own window: glass here must not sample the page
         // under it (dark buttons came out lifted to (55,61,72) against iOS's
         // (42,47,57) from the chat behind showing through). Without a blur
@@ -1390,6 +1391,7 @@ fun FullScreenCover(visible: Boolean, onDismiss: () -> Unit, darkTop: Boolean = 
         BackHandler(onBack = onDismiss)
         val dark = LocalDark.current
         DialogBarGlyphs(dark || darkTop, dark || darkBottom)
+        KeyboardAsLeft()
         // Its own window, like a sheet: no blurring of the page underneath.
         CompositionLocalProvider(LocalHaze provides null) { Box(Modifier.fillMaxSize()) { content() } }
     }

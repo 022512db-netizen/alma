@@ -49,6 +49,7 @@ fun RootView(app: AppModel) {
         LocalContentColor provides Theme.Text.primary,
         LocalApp provides app,
     ) {
+        KeyboardAsLeft()
         Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
             val pairing = app.pairing
             val dev = remember { devSurface() }

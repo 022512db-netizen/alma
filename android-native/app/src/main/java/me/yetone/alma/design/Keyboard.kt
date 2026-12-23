@@ -13,9 +13,15 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -24,6 +30,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationControlListenerCompat
@@ -147,4 +154,47 @@ fun Modifier.interactiveKeyboardDismiss(): Modifier {
                 }
             }
         }
+}
+
+/**
+ * Whether a keyboard was put away by hand when its window is left. A field
+ * keeps its focus under a keyboard closed with Back, and Compose shows the
+ * keyboard for a focused field each time its window comes back to the
+ * front, so every return to Alma opened it again (Discord: fan).
+ */
+internal class KeyboardPutAway {
+    private var up = false
+    private var shutAt: Long? = null
+
+    /** One look at the window; true: it was just left with the keyboard put
+     *  away, so the field must let go of its focus. */
+    fun step(imeUp: Boolean, windowFocused: Boolean, nowMs: Long): Boolean {
+        if (imeUp) shutAt = null
+        else if (up && windowFocused) shutAt = nowMs
+        up = imeUp
+        if (windowFocused) return false
+        val at = shutAt ?: return false
+        shutAt = null
+        // The system may take the keyboard down itself a moment before the
+        // window goes (a swipe home): that one comes back with the window.
+        return nowMs - at >= SYSTEM_MS
+    }
+
+    companion object { const val SYSTEM_MS = 400L }
+}
+
+/** Alma comes back with the keyboard as it was left: up if it was up, away
+ *  if it was put away. Once in each window that holds text fields. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun KeyboardAsLeft() {
+    val focus = LocalFocusManager.current
+    val window = LocalWindowInfo.current
+    val imeUp by rememberUpdatedState(WindowInsets.isImeVisible)
+    LaunchedEffect(window, focus) {
+        val state = KeyboardPutAway()
+        snapshotFlow { imeUp to window.isWindowFocused }.collect { (ime, focused) ->
+            if (state.step(ime, focused, android.os.SystemClock.uptimeMillis())) focus.clearFocus()
+        }
+    }
 }
