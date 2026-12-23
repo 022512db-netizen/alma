@@ -3,7 +3,6 @@
 // state, 90 days of bars and the recent incidents.
 
 import { DurableObject } from 'cloudflare:workers';
-import { connect } from 'cloudflare:sockets';
 import { SERVICES, checkAll } from './checks.mjs';
 import { advance, dayKey, lastDays, summarize, toPublicJSON, HISTORY_DAYS } from './model.mjs';
 import { pickLang, renderMain, renderPage } from './page.mjs';
@@ -110,7 +109,7 @@ export default {
     async scheduled(controller, env, ctx) {
         const results = await checkAll({
             fetch: (u, init) => fetch(u, init),
-            connect,
+            turnKey: { id: env.TURN_KEY_ID, token: env.TURN_KEY_API_TOKEN },
             now: () => Date.now(),
             sleep: ms => new Promise(r => setTimeout(r, ms)),
         });

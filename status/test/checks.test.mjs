@@ -133,53 +133,50 @@ test('a slow answer is degraded', async () => {
     assert.equal(r.checks[0].note, 'slow');
 });
 
-/** A socket like cloudflare:sockets' that answers with `reply(request)`. */
-function fakeSocket(reply) {
-    let answer;
-    const ready = new Promise(r => (answer = r));
-    return {
-        writable: new WritableStream({ write: chunk => answer(reply(chunk)) }),
-        readable: new ReadableStream({
-            async pull(c) {
-                const bytes = await ready;
-                if (bytes) c.enqueue(bytes);
-                c.close();
-            },
-        }),
-        close() {},
-    };
-}
+const TURN_KEY = { id: 'key0123', token: 'tok-secret' };
+const MINT = 'https://rtc.live.cloudflare.com/v1/turn/keys/key0123/credentials/generate-ice-servers';
+const ICE = {
+    iceServers: [
+        { urls: ['stun:stun.cloudflare.com:3478'] },
+        { urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'turns:turn.cloudflare.com:443?transport=tcp'], username: 'u', credential: 'c' },
+    ],
+};
 
-test('turn: a STUN success answer with our transaction id is ok', async () => {
-    const connect = () =>
-        fakeSocket(req => {
-            const res = new Uint8Array(32);
-            const v = new DataView(res.buffer);
-            v.setUint16(0, 0x0101);
-            v.setUint16(2, 12);
-            v.setUint32(4, 0x2112a442);
-            res.set(req.slice(8, 20), 8);
-            return res;
-        });
-    const r = await checkService(svc('turn'), ctx(fakeFetch({}), { connect }));
+test('turn: minting credentials with the relay key that come back with TURN servers is ok', async () => {
+    let sent;
+    const fetch = fakeFetch({
+        [MINT]: init => {
+            sent = init;
+            return Response.json(ICE, { status: 201 });
+        },
+    });
+    const r = await checkService(svc('turn'), ctx(fetch, { turnKey: TURN_KEY }));
     assert.equal(r.state, OK, JSON.stringify(r));
+    assert.equal(sent.method, 'POST');
+    assert.equal(sent.headers.authorization, 'Bearer tok-secret');
+    assert.match(sent.headers['user-agent'], /alma-status/);
+    assert.equal(JSON.parse(sent.body).ttl, 300);
 });
 
-test('turn: a closed connection is down', async () => {
-    const connect = () => fakeSocket(() => null);
-    const r = await checkService(svc('turn'), ctx(fakeFetch({}), { connect }));
+test('turn: a refused key is down, and the note does not carry the token', async () => {
+    const fetch = fakeFetch({ [MINT]: () => new Response('{"error":"unauthorized"}', { status: 401 }) });
+    const r = await checkService(svc('turn'), ctx(fetch, { turnKey: TURN_KEY }));
     assert.equal(r.state, DOWN);
-    assert.match(r.checks[0].note, /closed/);
+    assert.equal(r.checks[0].note, 'HTTP 401');
+    assert.doesNotMatch(JSON.stringify(r), /tok-secret/);
 });
 
-test('turn: a wrong transaction id is not an answer', async () => {
-    const connect = () =>
-        fakeSocket(() => {
-            const res = new Uint8Array(20);
-            new DataView(res.buffer).setUint16(0, 0x0101);
-            new DataView(res.buffer).setUint32(4, 0x2112a442);
-            return res;
-        });
-    const r = await checkService(svc('turn'), ctx(fakeFetch({}), { connect }));
+test('turn: an answer with only STUN servers is down', async () => {
+    const fetch = fakeFetch({ [MINT]: () => Response.json({ iceServers: [ICE.iceServers[0]] }) });
+    const r = await checkService(svc('turn'), ctx(fetch, { turnKey: TURN_KEY }));
     assert.equal(r.state, DOWN);
+    assert.match(r.checks[0].note, /no TURN servers/);
+});
+
+test('turn: no key configured is down without a request', async () => {
+    const fetch = fakeFetch({});
+    const r = await checkService(svc('turn'), ctx(fetch));
+    assert.equal(r.state, DOWN);
+    assert.equal(r.checks[0].note, 'no TURN key');
+    assert.equal(fetch.seen.length, 0);
 });

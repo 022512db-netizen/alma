@@ -1,7 +1,7 @@
 // What status.alma.now watches, and how each probe decides ok / degraded / down.
 //
-// Everything here is plain JS with its I/O passed in (fetch, connect), so the
-// probes run the same under `node --test` as in the Worker.
+// Everything here is plain JS with its I/O passed in (fetch, now, sleep), so
+// the probes run the same under `node --test` as in the Worker.
 
 export const OK = 0;
 export const DEGRADED = 1;
@@ -15,6 +15,7 @@ const SLOW_MS = 5_000;
 // Worker in front of it.
 const RELAY_PROBE_CODE = 'alma-status-probe-0001';
 const FEEDS = ['latest-mac.yml', 'latest.yml', 'latest-linux.yml', 'latest-linux-arm64.yml'];
+const TURN_KEYS_API = 'https://rtc.live.cloudflare.com/v1/turn/keys/';
 
 export const SERVICES = [
     {
@@ -48,7 +49,7 @@ export const SERVICES = [
         // the screen still works without it, so for the page's headline losing
         // it counts as a degradation, while its own row says what it is.
         weight: DEGRADED,
-        checks: [{ id: 'stun', run: ctx => stunTCP(ctx, '104.194.93.45', 3478) }],
+        checks: [{ id: 'credentials', run: ctx => turnCredentials(ctx) }],
     },
     {
         id: 'updates',
@@ -97,7 +98,7 @@ async function http(ctx, url, judge, init = {}) {
         res = await ctx.fetch(url, {
             ...init,
             redirect: 'manual',
-            headers: { 'user-agent': 'alma-status (+https://status.alma.now)', 'cache-control': 'no-cache' },
+            headers: { 'user-agent': 'alma-status (+https://status.alma.now)', 'cache-control': 'no-cache', ...init.headers },
             signal: AbortSignal.timeout(TIMEOUT_MS),
         });
     } catch (err) {
@@ -174,52 +175,35 @@ export function parseFeed(text) {
     return { version, url, size };
 }
 
-/** A STUN Binding request over TCP; a coturn that answers it is up. */
-async function stunTCP(ctx, hostname, port) {
-    const started = ctx.now();
-    const txn = crypto.getRandomValues(new Uint8Array(12));
-    const req = new Uint8Array(20);
-    const view = new DataView(req.buffer);
-    view.setUint16(0, 0x0001);
-    view.setUint16(2, 0);
-    view.setUint32(4, 0x2112a442);
-    req.set(txn, 8);
-
-    let socket;
-    const timer = new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('timed out'), { name: 'TimeoutError' })), TIMEOUT_MS));
-    try {
-        socket = ctx.connect({ hostname, port });
-        const exchange = (async () => {
-            const writer = socket.writable.getWriter();
-            await writer.write(req);
-            writer.releaseLock();
-            const reader = socket.readable.getReader();
-            let buf = new Uint8Array(0);
-            while (buf.length < 20) {
-                const { value, done } = await reader.read();
-                if (done) throw new Error('closed before answering');
-                const next = new Uint8Array(buf.length + value.length);
-                next.set(buf);
-                next.set(value, buf.length);
-                buf = next;
+/**
+ * The relay's TURN is Cloudflare's managed service (Cloudflare Realtime): for
+ * each live view the relay mints short-lived credentials with its TURN key.
+ * Minting a set with the same key, as the relay does, shows the key still
+ * works and the service hands out TURN servers.
+ */
+function turnCredentials(ctx) {
+    const key = ctx.turnKey;
+    if (!key?.id || !key?.token) return Promise.resolve(fail(DOWN, 'no TURN key'));
+    return http(
+        ctx,
+        `${TURN_KEYS_API}${encodeURIComponent(key.id)}/credentials/generate-ice-servers`,
+        async res => {
+            if (!res.ok) {
+                await res.body?.cancel();
+                return fail(DOWN, `HTTP ${res.status}`);
             }
-            reader.releaseLock();
-            return buf;
-        })();
-        const buf = await Promise.race([exchange, timer]);
-        const res = new DataView(buf.buffer, buf.byteOffset);
-        const sameTxn = txn.every((b, i) => buf[8 + i] === b);
-        if (res.getUint16(0) !== 0x0101 || res.getUint32(4) !== 0x2112a442 || !sameTxn) {
-            return { state: DOWN, ms: ctx.now() - started, note: 'not a STUN answer' };
-        }
-        return { state: OK, ms: ctx.now() - started };
-    } catch (err) {
-        return { state: DOWN, ms: ctx.now() - started, note: errNote(err) };
-    } finally {
-        try {
-            socket?.close();
-        } catch {}
-    }
+            const body = await res.json().catch(() => null);
+            const relays = (Array.isArray(body?.iceServers) ? body.iceServers : []).filter(
+                s => s?.username && s?.credential && [].concat(s.urls || []).some(u => /^turns?:/.test(u)),
+            );
+            return relays.length ? { state: OK } : fail(DOWN, 'no TURN servers in the answer');
+        },
+        {
+            method: 'POST',
+            headers: { authorization: `Bearer ${key.token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ ttl: 300, customIdentifier: 'alma-status' }),
+        },
+    );
 }
 
 /**

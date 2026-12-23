@@ -16,7 +16,7 @@
     //   RELAY_TOKEN_SECRET  shared with the Alma account service; desktops need an Alma account token
     //   APNS_KEY < AuthKey_XXXX.p8, APNS_KEY_ID, APNS_TEAM_ID   phone notifications
     //   FCM_SERVICE_ACCOUNT < firebase-adminsdk.json   Android notifications (project alma-1ea26)
-    //   TURN_SECRET         coturn static-auth-secret on the VPS
+    //   TURN_KEY_ID, TURN_KEY_API_TOKEN   Cloudflare Realtime TURN key "alma-relay" (dashboard → Realtime → TURN Server)
     "vars": {
         // Multi-region DO placement: each desktop lands in its nearest macro-region
         // (apac, enam, wnam, weur) with 1-hop same-region routing, parallel cross-region
@@ -38,7 +38,10 @@
         "FLOW_BODY_WINDOW_KB": "16384",
         "RELAY_TOKEN_MESSAGE": "Sign in with your Alma account to use this relay",
         "APNS_TOPIC": "me.yetone.alma",
-        "TURN_URLS": "stun:104.194.93.45:3478,turn:104.194.93.45:3478?transport=udp,turn:104.194.93.45:3478?transport=tcp"
+        // TURN for the live views is Cloudflare's managed service: the relay mints
+        // short-lived credentials with the key above. (The coturn VPS it replaced,
+        // 104.194.93.45, went dark on 2026-12-22.)
+        "TURN_PROVIDER": "cloudflare"
     },
     "observability": { "enabled": true }
 }

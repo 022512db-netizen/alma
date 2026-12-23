@@ -7,7 +7,7 @@ import { duration, percent, pickLang, renderPage, renderMain } from '../src/page
 const now = Date.parse('2026-12-22T15:00:00Z');
 const runs = SERVICES.map(s => ({ svc: s.id, state: s.id === 'turn' ? DOWN : OK, ts: now - 20_000, ms: 90, checks: [] }));
 const days = SERVICES.map(s => ({ svc: s.id, day: '2026-12-22', n: 900 }));
-const incidents = [{ id: 7, svc: 'turn', state: DOWN, start: now - 125 * 60_000, end: null, note: 'stun: timed out' }];
+const incidents = [{ id: 7, svc: 'turn', state: DOWN, start: now - 125 * 60_000, end: null, note: 'credentials: HTTP 503' }];
 const sum = summarize({ services: SERVICES, runs, days, incidents, now });
 
 test('pickLang: query beats header, zh header gives zh, else en', () => {
@@ -41,7 +41,7 @@ test('zh page: headline, rows, ongoing incident, local network probe', () => {
     assert.equal((html.match(/<li class="svc"/g) || []).length, SERVICES.length);
     assert.equal((html.match(/<i class=/g) || []).length, SERVICES.length * 90);
     // Internal probe notes stay in the JSON, not on the page.
-    assert.doesNotMatch(html, /stun: timed out/);
+    assert.doesNotMatch(html, /credentials: HTTP 503/);
 });
 
 test('en page and the refresh fragment', () => {

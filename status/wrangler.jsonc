@@ -11,5 +11,7 @@
         "bindings": [{ "name": "STORE", "class_name": "StatusStore" }]
     },
     "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StatusStore"] }],
+    // Secrets (wrangler secret put): TURN_KEY_ID, TURN_KEY_API_TOKEN, the same
+    // Cloudflare Realtime TURN key the relay mints live-view credentials with.
     "observability": { "enabled": true }
 }
