@@ -792,7 +792,7 @@ func (a *App) cmpReloadLists() {
 	if a.cmp.listsLoading {
 		return
 	}
-	a.cmp.listsAt = time.Time{}
+	a.cmp.listsAt, a.cmp.listsBy = time.Time{}, nil
 	a.cmpLoadLists()
 }
 

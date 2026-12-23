@@ -78,7 +78,8 @@ type cmpState struct {
 	prompts      []api.Prompt
 	listsLoading bool
 	listsAt      time.Time
-	listsWs      string // the project path skillList was read from
+	listsWs      string                 // the project path skillList was read from
+	listsBy      map[string]cmpWsSkills // the skills of each project read so far, by its path
 
 	compacting map[string]bool
 	held       map[string]string // ux24_upload.go: sends waiting on uploads
@@ -394,16 +395,30 @@ func (a *App) cmpLoadLists() { a.cmpLoadListsWithin(5 * time.Second) }
 // a round of requests and a rebuild every few seconds.
 const cmpListsIdle = time.Minute
 
-// cmpLoadListsWithin fetches the lists when they are older than fresh (or
-// were read for another project), redrawing only if they changed.
+// cmpWsSkills is one project's skills, and when they were read.
+type cmpWsSkills struct {
+	skills []api.SKSkill
+	at     time.Time
+}
+
+// cmpLoadListsWithin fetches the lists when they are older than fresh,
+// redrawing only if they changed. The skills are kept per project: two
+// composers can show at once (a side chat, split panes), and with one list
+// between them, each asking for its own project's, every answer sent the
+// other off to fetch again, so an open Tools & Skills card changed its list
+// without end (Discord: Sen).
 func (a *App) cmpLoadListsWithin(fresh time.Duration) {
 	s := &a.cmp
 	ws := a.cmpSkillsWorkspacePath()
+	if ws != s.listsWs {
+		if had, ok := s.listsBy[ws]; ok {
+			s.listsWs, s.skillList, s.listsAt = ws, had.skills, had.at
+		}
+	}
 	if s.listsLoading || a.client == nil || (ws == s.listsWs && time.Since(s.listsAt) < fresh) {
 		return
 	}
 	s.listsLoading = true
-	s.listsWs = ws
 	cl := a.client
 	go func() {
 		ms, errM := cl.MCList(a.ctx)
@@ -420,8 +435,11 @@ func (a *App) cmpLoadListsWithin(fresh time.Duration) {
 			if errM == nil && !reflect.DeepEqual(s.mcpServers, ms) {
 				s.mcpServers, changed = ms, true
 			}
-			if errS == nil && !reflect.DeepEqual(s.skillList, sk) {
-				s.skillList, changed = sk, true
+			had, read := s.listsBy[ws]
+			if errS != nil {
+				sk = had.skills
+			} else if !read || !reflect.DeepEqual(had.skills, sk) {
+				changed = true
 			}
 			if errP == nil && !reflect.DeepEqual(s.prompts, pr) {
 				s.prompts, changed = pr, true
@@ -432,7 +450,11 @@ func (a *App) cmpLoadListsWithin(fresh time.Duration) {
 			// listsAt also tells the slash menu to filter again
 			// (composer_slash.go), at the next build, which only a
 			// change asks for.
-			s.listsAt = time.Now()
+			if s.listsBy == nil {
+				s.listsBy = map[string]cmpWsSkills{}
+			}
+			s.listsBy[ws] = cmpWsSkills{skills: sk, at: time.Now()}
+			s.listsWs, s.skillList, s.listsAt = ws, sk, s.listsBy[ws].at
 			return changed
 		})
 	}()
@@ -451,7 +473,11 @@ func (a *App) cmpEnabledMCP() []string {
 // cmpSkillsWorkspacePath is the path of the project the open composer
 // sends to ("" when none, or not known yet).
 func (a *App) cmpSkillsWorkspacePath() string {
-	id := a.cmpWsSelection(a.current).id
+	key := a.current
+	if pid, ok := ux34DraftParent(key); ok {
+		key = pid // a side chat not sent yet branches off its thread, project included
+	}
+	id := a.cmpWsSelection(key).id
 	if id == "" {
 		return ""
 	}
