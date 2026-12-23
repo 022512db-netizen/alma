@@ -3306,6 +3306,16 @@ private fun AgentComposer(
     val wordsOrigin = remember { SendFlightOrigin() }
     val reduceMotion = LocalReduceMotion.current
     var error by remember { mutableStateOf<String?>(null) }
+    // The error that says the agent waits on the person: gone once it
+    // doesn't, or it stayed in red until the next send, long after the
+    // question was answered (Discord: xiaoyumuxi).
+    var blockedError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pane.agentStatus) {
+        if (pane.agentStatus != AgentStatus.Blocked && blockedError != null) {
+            if (error == blockedError) error = null
+            blockedError = null
+        }
+    }
     val promptOptimizer = remember(pane.id) { me.yetone.alma.chat.PromptOptimizer() }
     DisposableEffect(promptOptimizer) {
         onDispose { promptOptimizer.cancel(clearUndo = false) }
@@ -3608,7 +3618,9 @@ private fun AgentComposer(
                         // and where to answer; the question comes up over
                         // the field.
                         onBlocked()
-                        HerdrSendOutcome.NotSent("${pane.agentName} is waiting for you to confirm an action. Answer it above first.")
+                        val reason = "${pane.agentName} is waiting for you to confirm an action. Answer it above first."
+                        blockedError = reason
+                        HerdrSendOutcome.NotSent(reason)
                     } else {
                         HerdrSendOutcome.of(e)
                     }

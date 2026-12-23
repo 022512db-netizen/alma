@@ -4344,6 +4344,10 @@ private struct AgentComposer: View {
     /// The words just sent, in case the keyboard types them back.
     @State private var justSent: SentEcho?
     @State private var error: String?
+    /// The error that says the agent waits on the person: gone once it
+    /// doesn't, or it stayed in red until the next send, long after the
+    /// question was answered (Discord: xiaoyumuxi).
+    @State private var blockedError: String?
     /// A quiet word after a send whose link dropped under it: delivered, or
     /// possibly delivered. Never in red, and the field stays empty.
     @State private var notice: String?
@@ -4744,6 +4748,11 @@ private struct AgentComposer: View {
             guard let words = done.text, !words.isEmpty else { return }
             text = words
             draftFocus += 1
+        }
+        .onChange(of: pane.agentStatus) { _, status in
+            guard status != .blocked, let said = blockedError else { return }
+            if error == said { error = nil }
+            blockedError = nil
         }
         .onChange(of: command) { _, command in
             if let command { pick(command.text) }
@@ -5304,7 +5313,9 @@ private struct AgentComposer: View {
                 // herdr's "t13 is blocked (permission)": who waits, and where
                 // to answer; the question comes up over the field.
                 onBlocked()
-                outcome = .notSent(String(localized: "\(pane.agentName) is waiting for you to confirm an action. Answer it above first."))
+                let reason = String(localized: "\(pane.agentName) is waiting for you to confirm an action. Answer it above first.")
+                blockedError = reason
+                outcome = .notSent(reason)
             } catch {
                 outcome = .of(error)
             }

@@ -47,6 +47,10 @@ type hdcDraft struct {
 
 	sending bool
 	err     string
+	// askErr: the err that says the agent waits on the person
+	// (hdcBlockedError), and the pane's status when it was said; clearAsk
+	// takes it away once the agent has its answer.
+	askErr, askStatus string
 	// interrupt: ⌘Enter while the agent works — stop it, then send,
 	// rather than queue behind the running turn.
 	interrupt bool
@@ -295,7 +299,7 @@ func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(st
 		a.showToast(i18n.T("herdr.dock.stillSending", "The last message is still being sent. Send this one when it's through."))
 		return
 	}
-	d.sending, d.err = true, ""
+	d.sending, d.err, d.askErr = true, "", ""
 	a.poCancel("herdr:"+ps.key, true)
 	interrupt := d.interrupt
 	d.interrupt = false
@@ -305,6 +309,9 @@ func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(st
 		d.sending = false
 		if err != nil {
 			d.err = err.Error()
+			if herdr.AgentBlocked(err) {
+				d.askErr, d.askStatus = d.err, ps.sel.Pane.AgentStatus
+			}
 			if d.text == "" && len(d.atts) == 0 {
 				d.text, d.atts, d.caret = text, atts, utf8.RuneCountInString(text)
 			}
@@ -379,6 +386,24 @@ func (a *App) hdcBlockedError(ps *hdcPaneSt, err error) error {
 	ae := &herdr.ChatAgentError{Code: "agent_blocked"}
 	ae.Msg = i18n.T("herdr.composer.blocked", "{{name}} is waiting for you to confirm an action. Answer it above first.", "name", ps.sel.Pane.AgentName())
 	return ae
+}
+
+// clearAsk drops "… is waiting for you to confirm an action" once the
+// agent no longer is: it stayed in red over the box until the next send,
+// long after the question was answered (Discord: xiaoyumuxi). The pane may
+// read as blocked only a moment after herdr refused the message, so the
+// line goes on a change away from the status it was said at.
+func (d *hdcDraft) clearAsk(status string) {
+	switch {
+	case d.askErr == "" || status == d.askStatus:
+	case status == "blocked":
+		d.askStatus = status
+	default:
+		if d.err == d.askErr { // else another error has taken its place
+			d.err = ""
+		}
+		d.askErr = ""
+	}
 }
 
 // hdcCanSend: nothing still uploading, and something to send.
@@ -596,6 +621,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				}
 			})
 		}
+		d.clearAsk(ps.sel.Pane.AgentStatus)
 		if d.err != "" {
 			ui.Text(c.Key("err"), d.err).FontSize(12).TextColor(p.Destructive).Padding(0, 3.25).TextAlign(ui.Start).FillWidth()
 		}
