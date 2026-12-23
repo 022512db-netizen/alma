@@ -53,9 +53,16 @@ struct ComposerEffortButton: View {
     @State private var pressed = false
 
     var body: some View {
+        // Short of room (a long model name beside it), the glyph alone;
+        // the menu still says the level (ComposerBarLayout.Yields).
         ToolFace {
-            Image(systemName: "brain").font(.system(size: 13, weight: .medium))
-            Text(ModelPickerView.label(selection))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5) {
+                    Image(systemName: "brain").font(.system(size: 13, weight: .medium))
+                    Text(ModelPickerView.label(selection))
+                }
+                Image(systemName: "brain").font(.system(size: 13, weight: .medium))
+            }
         }
         .opacity(pressed ? 0.7 : 1)
         .accessibilityHidden(true)
@@ -75,12 +82,14 @@ struct ComposerEffortButton: View {
     }
 }
 
-/// The model in use; a tap opens the picker. Its whole name, as the
-/// picker's row says it: the name, and under it where it comes from or,
-/// for a name its provider lists twice, its id (`ModelPickerView.rowText`).
-/// A name too long for the row takes a line of its own above it
-/// (`ComposerBarLayout.OwnLine`) rather than end in an ellipsis: a
-/// router's long names read alike cut short (X: @iamforu_).
+/// The model in use; a tap opens the picker. It stays in the tools row:
+/// a name too long for it wraps to a second line, after effort has given
+/// up its words (`ComposerBarLayout.Flexible`), and only past that ends in
+/// an ellipsis in the middle, so a router's long names keep both ends (X:
+/// @iamforu_). Under the name only what tells two of one name apart (the
+/// id, `detail`); where a model comes from is the picker's to say — a
+/// "routing group" under the name, on a line of its own above the row,
+/// read as a stray.
 struct ComposerModelButton: View {
     let modelID: String?
     let title: String
@@ -95,7 +104,9 @@ struct ComposerModelButton: View {
             ToolFace {
                 ModelMark(modelID: modelID)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).truncationMode(.middle)
+                    Text(title)
+                        .lineLimit(detail == nil ? 2 : 1)
+                        .truncationMode(.middle)
                     if let detail {
                         Text(detail)
                             .font(.caption2)

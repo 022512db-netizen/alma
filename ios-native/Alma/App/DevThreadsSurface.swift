@@ -161,7 +161,9 @@ struct DevThreadsSurface: View {
                                            ("openrouter/anthropic/claude-sonnet-4.5", "anthropic/claude-sonnet-4.5"),
                                            ("deepseek/deepseek-v4-flash", "DeepSeek V4 Flash · DeepSeek"),
                                            ("siliconflow/deepseek-v4-flash", "DeepSeek V4 Flash · SiliconFlow (Pro, long context)"),
-                                           ("moonshot/kimi-k2.6", "Kimi K2.6"), ("openrouter/kimi-k2.6", "Kimi K2.6")] {
+                                           ("moonshot/kimi-k2.6", "Kimi K2.6"), ("openrouter/kimi-k2.6", "Kimi K2.6"),
+                                           ("auto/gemini-4-neon", "Gemini 4 Neon · routing group"),
+                                           ("auto/gpt-6.3-astra", "GPT-6.3 Astra · routing group")] {
                             models.append(["providerId": "magpie", "providerName": "Magpie", "id": .string(id), "name": .string(name),
                                            "capabilities": ["reasoning": true, "vision": true]])
                         }

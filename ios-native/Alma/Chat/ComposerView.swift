@@ -237,13 +237,17 @@ struct ComposerView: View {
                 if let id = model.thread?.id { Task { await app.setThreadEffort(id, to: level) } } else { model.applyEffort(level) }
             }
             .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+            .layoutValue(key: ComposerBarLayout.Yields.self, value: true)
         }
-        let named = currentModel.map { ModelPickerView.rowText($0, shared: ModelPickerView.sharedNames(app.models)) }
-        ComposerModelButton(modelID: modelID, title: named?.title ?? String(localized: "Model"), detail: named?.detail) {
+        let shared = ModelPickerView.sharedNames(app.models)
+        let named = currentModel.map { ModelPickerView.rowText($0, shared: shared) }
+        // Under the name only what tells it from another of that name.
+        let twin = named.map { n in app.models.lazy.filter { ModelPickerView.rowText($0, shared: shared).title == n.title }.prefix(2).count > 1 } ?? false
+        ComposerModelButton(modelID: modelID, title: named?.title ?? String(localized: "Model"), detail: twin ? named?.detail : nil) {
             showModelPicker = true
         }
         .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
-        .layoutValue(key: ComposerBarLayout.OwnLine.self, value: true)
+        .layoutValue(key: ComposerBarLayout.Flexible.self, value: true)
         if let usage = model.contextUsage, model.tail.count > 0 {
             ComposerContextRing(usage: usage)
         }

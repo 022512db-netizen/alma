@@ -116,8 +116,9 @@ final class ComposerStaysPutTests: XCTestCase {
         XCTAssertGreaterThan(all[3].1.field.height, all[1].1.field.height + 40, "four lines did not make the field taller", file: file, line: line)
     }
 
-    /// A conversation's card: the field, and under it +, More and the
-    /// brain, the model, then send.
+    /// A conversation's card: the field, and under it +, More, the
+    /// brain (a glyph and a label, the glyph alone when short of room),
+    /// the model, then send.
     private struct CardRow: View {
         let model: String
         let frames: Frames
@@ -130,11 +131,16 @@ final class ComposerStaysPutTests: XCTestCase {
                         .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
                     ComposerStaysPutTests.button { _ in }
                         .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
-                    ComposerStaysPutTests.button { frames.brain = $0 }
+                    ViewThatFits(in: .horizontal) {
+                        Color.gray.frame(width: 90, height: 44)
+                        Color.gray.frame(width: 44, height: 44)
+                    }
+                    .modifier(Probe { frames.brain = $0 })
+                    .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
+                    .layoutValue(key: ComposerBarLayout.Yields.self, value: true)
+                    Text(model).font(.footnote).lineLimit(2).truncationMode(.middle).modifier(Probe { frames.model = $0 })
                         .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
-                    Text(model).font(.footnote).lineLimit(1).modifier(Probe { frames.model = $0 })
-                        .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
-                        .layoutValue(key: ComposerBarLayout.OwnLine.self, value: true)
+                        .layoutValue(key: ComposerBarLayout.Flexible.self, value: true)
                     ComposerStaysPutTests.button { frames.send = $0 }
                 }
                 .padding(.horizontal, 16)
@@ -142,27 +148,28 @@ final class ComposerStaysPutTests: XCTestCase {
         }
     }
 
-    /// X (@iamforu_): a router's long model name was cut short in the
-    /// card's row. One that fits stays in the row; one that doesn't takes a
-    /// line of its own above it, whole, and the row keeps its buttons.
-    func testLongModelNameTakesItsOwnLineWhole() throws {
+    /// The model stays in the card's row at every length of its name. A
+    /// router's long name (X: @iamforu_) took a line of its own between
+    /// the field and the row, which read as a stray (the owner, 12-22):
+    /// now the brain gives up its label, and the name wraps in the row.
+    func testModelStaysInTheRowAtEveryLength() throws {
         let short = Frames()
         try layout(CardRow(model: "Claude Opus 5.5", frames: short))
         XCTAssertGreaterThan(short.model.width, 0, "not laid out")
-        XCTAssertEqual(short.model.midY, short.send.midY, accuracy: 0.5, "a short name left the row")
-        XCTAssertGreaterThanOrEqual(short.model.minX, short.brain.maxX)
+        XCTAssertEqual(short.brain.width, 90, accuracy: 0.5, "the brain gave up its label with room to spare")
 
         let long = Frames()
-        let name = "deepseek-ai/DeepSeek-V3.2-Exp · SiliconFlow"
-        try layout(CardRow(model: name, frames: long))
-        let whole = (name as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .footnote)]).width
-        XCTAssertLessThan(long.send.minX - long.brain.maxX, whole, "the row had room for it after all")
-        XCTAssertGreaterThanOrEqual(long.model.width + 0.5, whole, "the name was cut short")
-        XCTAssertLessThanOrEqual(long.model.maxY, long.plus.minY + 0.5, "the name is not above the row")
-        XCTAssertGreaterThanOrEqual(long.model.minY, long.field.maxY - 0.5, "the name runs into the field")
-        XCTAssertEqual(long.plus.maxY, long.send.maxY, accuracy: 0.5, "the row lost its line")
-        XCTAssertEqual(long.plus.minX, short.plus.minX, accuracy: 0.5)
-        XCTAssertEqual(long.send.minX, short.send.minX, accuracy: 0.5)
+        try layout(CardRow(model: "deepseek-ai/DeepSeek-V3.2-Exp-Preview-Long-Context", frames: long))
+        XCTAssertEqual(long.brain.width, 44, accuracy: 0.5, "the brain kept its label beside a long name")
+        for (name, f) in [("short", short), ("long", long)] {
+            XCTAssertGreaterThanOrEqual(f.model.minY, f.field.maxY - 0.5, "\(name): the name runs into the field")
+            XCTAssertEqual(f.model.maxY, f.send.maxY, accuracy: 0.5, "\(name): the name left the row")
+            XCTAssertGreaterThanOrEqual(f.model.minX, f.brain.maxX, "\(name): the name overlaps the brain")
+            XCTAssertLessThanOrEqual(f.model.maxX, f.send.minX + 0.5, "\(name): the name runs into send")
+            XCTAssertEqual(f.plus.maxY, f.send.maxY, accuracy: 0.5, "\(name): the row lost its line")
+            XCTAssertEqual(f.plus.minX, short.plus.minX, accuracy: 0.5)
+            XCTAssertEqual(f.send.minX, short.send.minX, accuracy: 0.5)
+        }
     }
 
     func testAgentRowKeepsItsButtonsAtEveryLength() throws {
