@@ -42,6 +42,17 @@ func TestBotRoutineThreadSpeaksAsBot(t *testing.T) {
 	if id, mem := s.memoryThreadBot(ctx, "th_routine"); id != des.ID || mem != bp.MemoryDir {
 		t.Fatalf("memoryThreadBot = %q %q", id, mem)
 	}
+	// So is a chat branched from the bot's DM (metadata.botChat).
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES ('th_branch', 'b', ?, 1, 1)`,
+		`{"branchOf":"th_dm","botChat":{"botId":"`+des.ID+`"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if bp := s.botPromptOverrides(ctx, "th_branch", turnprep.EnteredSend{}); bp.SoulPath != des.SoulPath || !strings.Contains(bp.IdentityPrompt, "Designer") {
+		t.Fatalf("a branch of the bot's DM did not speak as the bot: %+v", bp)
+	}
+	if a := s.botAuthorForThread(ctx, "th_branch"); a == nil || a.Val("botId") != des.ID {
+		t.Fatalf("a branch's reply is authored by %v", a)
+	}
 	// The default agent's routine thread stays the default agent's.
 	if _, err := db.Exec(`INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES ('th_alma_cron', 'r', '{"isCron":true}', 1, 1)`); err != nil {
 		t.Fatal(err)

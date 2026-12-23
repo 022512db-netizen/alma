@@ -236,8 +236,8 @@ func SearchMessages(ctx context.Context, db *sql.DB, keyword string, o MessageSe
 			}
 			return nil, err
 		}
-		cond := `(json_extract(t.metadata, '$.botDm.botId') = ? OR json_extract(t.metadata, '$.botRoutine.botId') = ? OR json_extract(t.metadata, '$.personalRun.botId') = ?`
-		scopeArgs = append(scopeArgs, botID, botID, botID)
+		cond := `(json_extract(t.metadata, '$.botDm.botId') = ? OR json_extract(t.metadata, '$.botRoutine.botId') = ? OR json_extract(t.metadata, '$.botChat.botId') = ? OR json_extract(t.metadata, '$.personalRun.botId') = ?`
+		scopeArgs = append(scopeArgs, botID, botID, botID, botID)
 		if dm.Valid && dm.String != "" {
 			cond += ` OR t.id = ?`
 			scopeArgs = append(scopeArgs, dm.String)

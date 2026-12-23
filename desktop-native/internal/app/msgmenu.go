@@ -312,7 +312,8 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 				a.mentionMessage(m)
 				close()
 			}
-			a.a1MsgRefsItem(c, p, ts, m, fg, hover, close) // a1_main.go
+			a.a1MsgRefsItem(c, p, ts, m, fg, hover, close)  // a1_main.go
+			a.botIMRegenItem(c, p, ts, m, fg, hover, close) // bots_im_actions.go: a bot's DM
 			branchLabel, branchFg, branchIcon := i18n.T("chat.messageMenu.createBranch", "Create Branch"), fg, luGitBranch
 			switch {
 			case flash == "branch":
@@ -329,7 +330,9 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			}
 			a.msgMenuTraceRollback(c, p, ts, m, fg, hover, close) // messages_trace.go
 			ui.Box(c).Height(1).Margin(3.25, 0).Background(p.Border)
-			if m.Role() == "assistant" && !a.generating[ts.id] {
+			// Not in a bot room: there several replies to one message are
+			// several bots' answers.
+			if m.Role() == "assistant" && !a.generating[ts.id] && a.botRoomFor(ts.id) == nil {
 				if a.msgMenuItem(c, p, "dedupe-replies", luLayers, i18n.T("chat.dedupeReplies.menu", "Remove duplicate replies"), fg, hover, true, nil).Clicked() {
 					a.dedupeReplies(ts.id, m.ID)
 					close()

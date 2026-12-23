@@ -273,6 +273,46 @@ func TestB22BranchKeepsTheSourcesTurns(t *testing.T) {
 	}
 }
 
+// TestB22BranchKeepsBot: a branch of a bot's DM, of its routine's run or of
+// such a branch is a chat with that bot, in the ordinary chat view (Discord:
+// Taichi94). Alma's own DM and a plain chat branch as before.
+func TestB22BranchKeepsBot(t *testing.T) {
+	for _, c := range []struct{ name, meta, row, want string }{
+		{"dm", `,"botDm":{"botId":"b1","slug":"designer"}`, "", `{"botId":"b1"}`},
+		{"routine run", `,"isCron":true,"botRoutine":{"botId":"b1"}`, "", `{"botId":"b1"}`},
+		{"a branch", `,"branchOf":"dm","botChat":{"botId":"b1"}`, "", `{"botId":"b1"}`},
+		{"dm without the mark", "", `('b2', 't', 0)`, `{"botId":"b2"}`},
+		{"alma's dm", "", `('alma', 't', 1)`, ""},
+		{"plain chat", "", `('b2', 'dm2', 0)`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			db, reg, _ := setupB22(t, &fakeNode{})
+			settled(t, db)
+			exec(t, db, `UPDATE chat_threads SET metadata = replace(metadata, '"_activePathRebuilt":true', '"_activePathRebuilt":true`+c.meta+`') WHERE id = 't'`)
+			if c.row != "" {
+				exec(t, db, `CREATE TABLE bots (id TEXT PRIMARY KEY, dm_thread_id TEXT, is_default INTEGER NOT NULL)`)
+				exec(t, db, `INSERT INTO bots VALUES `+c.row)
+			}
+			b := routetest.Obj(t, reg, "POST", "/api/threads/t/branch", `{"targetMessageId":"a"}`, 201)
+			meta := b.Val("metadata").(*jsonx.Object)
+			got := ""
+			if v := meta.Val("botChat"); v != nil {
+				got = string(jsonx.Marshal(v))
+			}
+			if got != c.want {
+				t.Errorf("botChat = %q, want %q", got, c.want)
+			}
+			// Its marks as a DM or a run stay behind: the branch is an
+			// ordinary chat, which auto-archive may take.
+			for _, k := range []string{"botDm", "botRoutine", "isCron"} {
+				if meta.Val(k) != nil {
+					t.Errorf("the branch carries %s", k)
+				}
+			}
+		})
+	}
+}
+
 func TestB22BranchDefersWithoutNode(t *testing.T) {
 	db, reg, log := setupB22(t, nil)
 	settled(t, db)

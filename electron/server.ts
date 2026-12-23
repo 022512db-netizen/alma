@@ -17141,9 +17141,21 @@ Write it in the same language as the user's message (or the agent's reply if the
                 sourceThread.metadata.threadGroup.name.trim()
                     ? { id: sourceThread.metadata.threadGroup.id.trim(), name: sourceThread.metadata.threadGroup.name.trim() }
                     : undefined;
+            // A bot's DM or routine run branches into a chat with that bot,
+            // not with Alma (Discord: Taichi94).
+            const srcMeta = (sourceThread.metadata ?? {}) as Record<string, { botId?: unknown } | undefined>;
+            const srcBot = [srcMeta.botDm, srcMeta.botRoutine, srcMeta.botChat]
+                .map(b => b?.botId)
+                .find((id): id is string => typeof id === 'string' && id !== '');
             databaseService.updateThread(
                 newThread.id,
-                { metadata: { branchOf: sourceThreadId, ...(srcGroup ? { threadGroup: srcGroup } : {}) } },
+                {
+                    metadata: {
+                        branchOf: sourceThreadId,
+                        ...(srcGroup ? { threadGroup: srcGroup } : {}),
+                        ...(srcBot ? { botChat: { botId: srcBot } } : {}),
+                    },
+                },
                 { skipUpdatedAt: true },
             );
             // ...and its reasoning level and Fast mode: a side chat asks

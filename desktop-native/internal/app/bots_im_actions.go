@@ -1,10 +1,11 @@
 package app
 
 // What a bubble of the IM stream (bots_im.go) does: a small toolbar beside
-// it on hover — React, Reply, Copy, and Read aloud on a bot's — the same
-// actions on a right click, the quote a reply carries at the bubble's top,
-// and the reactions under it. Before, a bubble did nothing at all: no way to
-// reply to one message, or to copy a reply without dragging over it.
+// it on hover — React, Reply, Copy, Read aloud on a bot's, and the chat
+// list's More menu — Reply and Copy on a right click, the quote a reply
+// carries at the bubble's top, and the reactions under it. Before, a bubble
+// did nothing at all: no way to reply to one message, or to copy a reply
+// without dragging over it.
 
 import (
 	"strings"
@@ -22,12 +23,12 @@ import (
 const botIMActionBtn = 26
 
 // botIMActions is the hover toolbar beside a bubble, bottom-aligned with it:
-// shown while the pointer is over the row, or while its emoji picker is
-// open. It keeps its width while hidden, so the bubble never moves.
+// shown while the pointer is over the row, or while its emoji picker or its
+// More menu is open. It keeps its width while hidden, so the bubble never moves.
 func (a *App) botIMActions(c *ui.Context, p *theme.Palette, ts *threadState, r *botIMRow, hovered bool) {
 	m := r.msg
 	row := ui.Row(c.Key("im-acts")).Height(botIMActionBtn).Gap(1).AlignItems(ui.Center).AlignSelf(ui.End).Shrink(0)
-	toolbarFade(row, hovered || a.n3aPickerOpen(m.ID))
+	toolbarFade(row, hovered || a.n3aPickerOpen(m.ID) || a.msgMenu == m.ID)
 	row.Children(func() {
 		btn := ghostIcon{w: botIMActionBtn, radius: radiusMd, icon: 9.8, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(.5)}
 		a.n3aReactButton(c, p, m, btn)      // n3a_reactions.go
@@ -36,7 +37,36 @@ func (a *App) botIMActions(c *ui.Context, p *theme.Palette, ts *threadState, r *
 		if !r.s.self {
 			a.msgReadAloud(c, p, btn, m) // messages_speak.go
 		}
+		// The chat list's own menu: copy as Markdown or plain text, branch,
+		// trace or rollback, delete (Discord: Taichi94).
+		more := btn.build(c, p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
+		if more.Clicked() {
+			a.msgMenu = m.ID
+		}
+		a.messageMenu(c, p, ts, m, more) // msgmenu.go
+		if a.botIMRegenerates(ts.id, m) {
+			a.versionNav(c, p, ts, m)
+		}
 	})
+}
+
+// botIMRegenerates reports whether a message of the stream takes Regenerate:
+// a bot's reply in its own DM. In a room the next reply is whoever takes the
+// floor, not the bot that wrote this one.
+func (a *App) botIMRegenerates(threadID string, m *api.Message) bool {
+	return m.Role() == "assistant" && a.botDMFor(threadID) != nil
+}
+
+// botIMRegenItem is the message menu's Regenerate in a bot's DM, whose
+// toolbar has no button for it.
+func (a *App) botIMRegenItem(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, fg, hover ui.Color, close func()) {
+	if !a.botIMRegenerates(ts.id, m) || a.pickModel() == "" {
+		return
+	}
+	if a.msgMenuItem(c, p, "regenerate", luRotateCcw, a1RegenLabel(false), fg, hover, true, nil).Clicked() {
+		a.regenerate(ts.id, m.ID)
+		close()
+	}
 }
 
 // botIMCopy is the toolbar's Copy (w4CopyButton), without the blank lines

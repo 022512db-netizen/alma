@@ -1177,6 +1177,29 @@ func branchTitle(srcTitle string, anchor *jsonx.Object) (string, bool) {
 	return title, true
 }
 
+// branchBot is the bot a branch of srcID goes on with, "" for Alma: the one
+// whose DM, routine run or branch the source is. Before, a bot's DM branched
+// into a chat Alma answered (Discord: Taichi94). Not a room's: there several
+// bots speak.
+func branchBot(tx *sql.Tx, srcID string, meta any) string {
+	if md, ok := jsonx.AsObject(meta); ok && md != nil {
+		for _, key := range []string{"botDm", "botRoutine", "botChat"} {
+			if o, ok := jsonx.AsObject(md.Val(key)); ok && o != nil {
+				if id, _ := o.Val("botId").(string); id != "" {
+					return id
+				}
+			}
+		}
+	}
+	// A DM from before metadata.botDm: the bot's row names it. No bots
+	// table yet reads as no bot.
+	var id string
+	if tx.QueryRow(`SELECT "id" FROM "bots" WHERE "dm_thread_id" = ? AND "is_default" = 0 LIMIT 1`, srcID).Scan(&id) != nil {
+		return ""
+	}
+	return id
+}
+
 func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	in, ok := jsonBody(r, body, over)
 	if !ok {
@@ -1349,6 +1372,11 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 					}
 				}
 			}
+		}
+		if botID := branchBot(tx, srcID, src.Val("metadata")); botID != "" {
+			o := jsonx.NewObject()
+			o.Set("botId", botID)
+			meta.Set("botChat", o)
 		}
 		if firstUser == 0 {
 			meta.Set("chronology", chron)

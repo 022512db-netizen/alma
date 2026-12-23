@@ -140,7 +140,8 @@ func TestSearchMessagesSkips(t *testing.T) {
 }
 
 // TestSearchMessagesBot: --bot is the bot's own chats: its DM, its
-// routine/background runs and its rooms — not the rest.
+// routine/background runs, its rooms and the chats branched from them — not
+// the rest.
 func TestSearchMessagesBot(t *testing.T) {
 	db, add := msgSearchDB(t)
 	exec(t, db, `CREATE TABLE bots (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, dm_thread_id TEXT)`)
@@ -152,8 +153,9 @@ func TestSearchMessagesBot(t *testing.T) {
 	thread(t, db, "room", "Room", "{}")
 	thread(t, db, "room2", "Room 2", "{}")
 	thread(t, db, "run", "Run", `{"botRoutine":{"botId":"b1"}}`)
+	thread(t, db, "branch", "Branch", `{"branchOf":"dm","botChat":{"botId":"b1"}}`)
 	thread(t, db, "main", "Main", "{}")
-	for _, id := range []string{"dm", "dm2", "room", "room2", "run", "main"} {
+	for _, id := range []string{"dm", "dm2", "room", "room2", "run", "branch", "main"} {
 		add(id, id, "user", "the launch plan", ts, "")
 	}
 	ctx := context.Background()
@@ -167,12 +169,12 @@ func TestSearchMessagesBot(t *testing.T) {
 			threads = append(threads, h.ThreadID)
 		}
 		got := strings.Join(threads, ",")
-		for _, want := range []string{"dm", "room", "run"} {
+		for _, want := range []string{"dm", "room", "run", "branch"} {
 			if !strings.Contains(","+got+",", ","+want+",") {
 				t.Fatalf("%s: %s lacks %s", who, got, want)
 			}
 		}
-		if len(threads) != 3 {
+		if len(threads) != 4 {
 			t.Fatalf("%s: %s", who, got)
 		}
 	}

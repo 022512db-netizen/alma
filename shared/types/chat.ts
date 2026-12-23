@@ -297,6 +297,8 @@ export interface ChatThreadMetadata {
      * nest it under its source.
      */
     branchOf?: string;
+    /** The bot this chat is with: one branched from that bot's DM. */
+    botChat?: { botId: string };
     /**
      * The Alma lead thread that spawned or attached this child thread.
      * Persisted on the thread itself so sidebar nesting and parent→child

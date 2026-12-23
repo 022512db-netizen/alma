@@ -528,8 +528,9 @@ func (s *Server) resolveTurnBot(ctx context.Context, threadID, explicitBotID, ex
 						}
 					}
 					// botDm: the bot's DM; botRoutine: a run of one of the
-					// bot's routines (cron), which speaks as that bot.
-					for _, key := range []string{"botDm", "botRoutine"} {
+					// bot's routines (cron), which speaks as that bot; botChat:
+					// a chat branched from either.
+					for _, key := range []string{"botDm", "botRoutine", "botChat"} {
 						if dm, ok := jsonx.AsObject(md.Val(key)); ok && dm != nil {
 							if bid, _ := dm.Val("botId").(string); bid != "" {
 								if b, _ := s.Bots.Registry.GetBot(ctx, bid); b != nil {

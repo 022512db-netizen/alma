@@ -2,9 +2,12 @@ package app
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -129,5 +132,93 @@ func TestBotIMBubbleActions(t *testing.T) {
 		if p := a.n3aS().pending[ts.id]; p == nil || p.MessageID != "b1" {
 			t.Errorf("dark=%v: the menu's Reply left %+v, want b1", dark, p)
 		}
+	}
+}
+
+// TestBotIMMoreMenu: a bubble's More opens the chat list's own menu — copy
+// as Markdown or plain text, branch, delete — and, on a bot's reply in its
+// DM, Regenerate; the toolbar stays while the menu is open (Discord:
+// Taichi94, whose bot chats offered only Reply and Copy).
+func TestBotIMMoreMenu(t *testing.T) {
+	at := time.Date(2026, 12, 23, 1, 25, 0, 0, time.UTC)
+	words, mine := "Three layouts, the second one reads best.", "which layout reads best?"
+	regen := a1RegenLabel(false)
+	branch := i18n.T("chat.messageMenu.createBranch", "Create Branch")
+	dedupe := i18n.T("chat.dedupeReplies.menu", "Remove duplicate replies")
+	open := func(a *App, ts *threadState, tt *ui.Tester, id, text string) {
+		t.Helper()
+		r, ok := tt.Find(text)
+		if !ok {
+			t.Fatalf("bubble %q missing: %q", text, tt.Texts())
+		}
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		botIMPump(tt)
+		// Every row keeps its (unseen) toolbar: the More beside this bubble.
+		more, off := ui.Rect{}, float32(math.MaxFloat32)
+		for _, b := range tt.FindAll(i18n.T("chat.messageMenu.more", "More")) {
+			if d := float32(math.Abs(float64(b.Y + b.H/2 - r.Y - r.H/2))); d < off {
+				more, off = b, d
+			}
+		}
+		if more.W == 0 {
+			t.Fatalf("no More beside %q", text)
+		}
+		tt.ClickAt(more.X+more.W/2, more.Y+more.H/2)
+		botIMPump(tt)
+		if a.msgMenu != id {
+			t.Fatalf("More opened %q's menu, want %q", a.msgMenu, id)
+		}
+	}
+	for _, dark := range []bool{false, true} {
+		a, ts := botIMDMFixture(t,
+			botIMMsgAt(t, "u1", "user", at, map[string]any{"type": "text", "text": mine}),
+			botIMMsgAt(t, "b1", "assistant", at.Add(time.Minute), map[string]any{"type": "text", "text": words}),
+		)
+		a.models = []api.Model{{ID: "m", ProviderID: "p", Name: "m"}}
+		a.defaultModel = "p:m"
+		tt := botIMTester(t, a, ts, dark, false, 640)
+		botIMPump(tt)
+
+		open(a, ts, tt, "b1", words)
+		// The pointer leaves for the menu: it stays, and its toolbar too.
+		tt.Move(2, 2)
+		botIMPump(tt)
+		for _, want := range []string{
+			i18n.T("chat.messageMenu.copyAsMarkdown", "Copy as Markdown"),
+			i18n.T("chat.messageMenu.copyAsPlainText", "Copy as Plain Text"),
+			branch, regen, dedupe,
+		} {
+			if !tt.HasText(want) {
+				t.Errorf("dark=%v: the menu lacks %q: %q", dark, want, tt.Texts())
+			}
+		}
+		botIMShot(t, tt, map[bool]string{false: "bot-im-more-light.png", true: "bot-im-more-dark.png"}[dark])
+		a.msgMenu = ""
+		botIMPump(tt)
+
+		// Your own message: the same menu without Regenerate.
+		open(a, ts, tt, "u1", mine)
+		if !tt.HasText(branch) || tt.HasText(regen) {
+			t.Errorf("dark=%v: your message's menu: %q", dark, tt.Texts())
+		}
+		a.msgMenu = ""
+		botIMPump(tt)
+	}
+
+	// A room: whoever takes the floor answers next, and two replies to one
+	// message are two bots' answers.
+	a, ts := botIMDMFixture(t,
+		botIMMsgAt(t, "u1", "user", at, map[string]any{"type": "text", "text": mine}),
+		botIMMsgAt(t, "b1", "assistant", at.Add(time.Minute), map[string]any{"type": "text", "text": words}),
+	)
+	a.models = []api.Model{{ID: "m", ProviderID: "p", Name: "m"}}
+	a.defaultModel = "p:m"
+	a.bots.bots[0].DmThreadID = nil
+	a.bots.rooms = []api.BotRoom{{ThreadID: ts.id, Title: "Design"}}
+	tt := botIMTester(t, a, ts, false, false, 640)
+	botIMPump(tt)
+	open(a, ts, tt, "b1", words)
+	if !tt.HasText(branch) || tt.HasText(regen) || tt.HasText(dedupe) {
+		t.Errorf("a room's menu: %q", tt.Texts())
 	}
 }
