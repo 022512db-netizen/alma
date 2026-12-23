@@ -1140,10 +1140,10 @@ func (s *Sleep) similarity(ctx context.Context, runID, userID string, settings *
 		return float64(len(rows)), 0, 0, nil
 	}
 	type cluster struct {
-		root   string
-		ids    []string
-		seen   map[string]bool
-		maxSim float64
+		root  string
+		ids   []string
+		seen  map[string]bool
+		pairs []simPair
 	}
 	var order []*cluster
 	byRoot := map[string]*cluster{}
@@ -1161,59 +1161,95 @@ func (s *Sleep) similarity(ctx context.Context, runID, userID string, settings *
 				c.ids = append(c.ids, id)
 			}
 		}
-		if p.sim > c.maxSim {
-			c.maxSim = p.sim
-		}
+		c.pairs = append(c.pairs, p)
 	}
 	threshold := jsonx.ToNumber(settings.Val("similarityMergeThreshold"))
-	for _, c := range order {
-		if s.isAborted() {
-			break
+	llm := func(mems []*sleepMemory) error {
+		if len(mems) < 2 || !jsonx.Truthy(settings.Val("llmEnabled")) {
+			return nil
 		}
-		var mems []*sleepMemory
-		for _, id := range c.ids {
+		n, err := s.layer3Batches(ctx, mems, runID, jsonx.ToNumber(settings.Val("llmBatchSize")))
+		archivedLLM += n
+		return err
+	}
+	live := func(ids []string) (mems []*sleepMemory) {
+		for _, id := range ids {
 			if m := memMap[id]; m != nil {
 				mems = append(mems, m)
 			}
 		}
+		return mems
+	}
+	for _, c := range order {
+		if s.isAborted() {
+			break
+		}
+		mems := live(c.ids)
 		if len(mems) < 2 {
 			continue
 		}
 		if len(mems) > maxClusterSize {
-			log.Printf("[MemorySleep] Skipping oversized cluster (size=%d, root=%s); raise similarity thresholds if this happens repeatedly", len(mems), c.root)
+			// So many memories in one cluster means the bound says little
+			// here, and neither does the merge threshold: only the
+			// closest groups are looked at, and the model decides on each.
+			var pairs []simPair
+			for _, p := range c.pairs {
+				if memMap[p.a] != nil && memMap[p.b] != nil {
+					pairs = append(pairs, p)
+				}
+			}
+			groups, bound := splitCluster(pairs, maxClusterSize)
+			log.Printf("[MemorySleep] Cluster of %d split into %d groups at similarity %.3f (root=%s)", len(mems), len(groups), bound, c.root)
+			for _, ids := range groups {
+				if s.isAborted() {
+					break
+				}
+				if err := llm(live(ids)); err != nil {
+					return 0, 0, 0, err
+				}
+			}
 			continue
 		}
-		if c.maxSim >= threshold && !requiresTemporalMediation(mems) {
-			n, err := s.archiveCluster(ctx, mems, "similarity_merge", runID)
+		// Memories tied to a moment are the model's to judge, however close.
+		dup := map[[2]string]bool{}
+		for _, p := range c.pairs {
+			if p.sim >= threshold {
+				dup[[2]string{p.a, p.b}], dup[[2]string{p.b, p.a}] = true, true
+			}
+		}
+		if len(dup) > 0 && !requiresTemporalMediation(mems) {
+			ranked, err := sortByRank(mems, false)
 			if err != nil {
 				return 0, 0, 0, err
 			}
-			archivedSim += n
-		} else if jsonx.Truthy(settings.Val("llmEnabled")) {
-			n, err := s.layer3Batches(ctx, mems, runID, jsonx.ToNumber(settings.Val("llmBatchSize")))
-			if err != nil {
-				return 0, 0, 0, err
+			merges, rest := nearDuplicates(mems, ranked, func(a, b string) bool { return dup[[2]string{a, b}] })
+			for _, d := range merges {
+				n, err := s.archiveInto(ctx, d.keep, d.losers, "similarity_merge", runID)
+				if err != nil {
+					return 0, 0, 0, err
+				}
+				archivedSim += n
 			}
-			archivedLLM += n
+			mems = rest
+		}
+		if err := llm(mems); err != nil {
+			return 0, 0, 0, err
 		}
 	}
 	return float64(len(rows)), archivedSim, archivedLLM, nil
 }
 
-func (s *Sleep) archiveCluster(ctx context.Context, cluster []*sleepMemory, reason, runID string) (float64, error) {
-	sorted, err := sortByRank(cluster, false)
-	if err != nil {
-		return 0, err
-	}
-	survivor := sorted[0].id
+// archiveInto moves losers to the archive, merged into keep.
+func (s *Sleep) archiveInto(ctx context.Context, keep *sleepMemory, losers []*sleepMemory, reason, runID string) (float64, error) {
+	survivor := keep.id
 	if s.isDry() {
-		for _, m := range sorted[1:] {
+		for _, m := range losers {
 			s.propose(proposal(m.id, m.content, reason, &survivor))
 		}
-		return float64(len(sorted) - 1), nil
+		return float64(len(losers)), nil
 	}
-	ids := make([]string, 0, len(sorted)-1)
-	for _, m := range sorted[1:] {
+	ids := make([]string, 0, len(losers))
+	for _, m := range losers {
 		ids = append(ids, m.id)
 	}
 	return s.archive(ctx, ids, reason, runID, &survivor)

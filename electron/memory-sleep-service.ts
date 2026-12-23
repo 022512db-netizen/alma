@@ -9,7 +9,8 @@
 //     - temporary memories past TTL or expiresAt
 //   Layer 2: vector self-similarity (no LLM)
 //     - cluster pairs with cosine >= MERGE_THRESHOLD
-//     - keep the survivor (importance/access/recency), archive the rest
+//     - keep the survivor (importance/access/recency), archive the ones
+//       that are near-duplicates of the survivor itself
 //   Layer 3: LLM merge for borderline clusters
 //     - cosine in [LLM_LOW, LLM_HIGH]
 //     - small batched prompt to the memory tool model decides keep/merge/drop
@@ -34,10 +35,12 @@ import {
     buildSynthesisMetadata,
     cosineSimilarity,
     localDateKey,
+    nearDuplicates,
     parseDailyTime,
     parseMergeResponse,
     pickRepresentative,
     shouldBackOff,
+    splitCluster,
     survivorRank,
 } from './memory-sleep-helpers';
 import type { Memory, MemoryArchiveReason, MemorySleepRun } from './database-schema';
@@ -223,8 +226,8 @@ export class MemorySleepService {
     // result of a transitive chain through a generic concept (e.g. "User"
     // appears in every memory) rather than real semantic redundancy.
     // Archiving 100 memories against 1 survivor would lose far too much
-    // information. We log + skip; subsequent sleeps with tighter pairs
-    // will still merge the truly-redundant subsets.
+    // information. Such a cluster is split into its closest groups
+    // (splitCluster) and the LLM decides on each of them.
     private static readonly MAX_CLUSTER_SIZE = 50;
 
     private scheduleTick(): void {
@@ -622,21 +625,21 @@ export class MemorySleepService {
             return { examined: rows.length, archivedSimilarity: 0, archivedLlm: 0 };
         }
 
-        // Group memory ids by their cluster root, and remember the max sim
-        // observed inside each cluster.
+        // Group memory ids by their cluster root, with the pairs that joined
+        // each cluster.
         const clusterMap = new Map<string, Set<string>>();
-        const clusterMaxSim = new Map<string, number>();
+        const clusterPairs = new Map<string, typeof pairs>();
         for (const p of pairs) {
             const root = find(p.a);
             let set = clusterMap.get(root);
             if (!set) {
                 set = new Set();
                 clusterMap.set(root, set);
+                clusterPairs.set(root, []);
             }
             set.add(p.a);
             set.add(p.b);
-            const cur = clusterMaxSim.get(root) ?? 0;
-            if (p.sim > cur) clusterMaxSim.set(root, p.sim);
+            clusterPairs.get(root)!.push(p);
         }
 
         let archivedSimilarity = 0;
@@ -644,32 +647,51 @@ export class MemorySleepService {
 
         for (const [root, ids] of clusterMap) {
             if (this.aborted) break;
-            const memsInCluster = [...ids].map(id => memMap.get(id)).filter((m): m is Memory => !!m);
+            const live = (list: Iterable<string>) => [...list].map(id => memMap.get(id)).filter((m): m is Memory => !!m);
+            const memsInCluster = live(ids);
             if (memsInCluster.length < 2) continue;
+            const joinedBy = clusterPairs.get(root) ?? [];
 
-            // Hub defense: refuse to operate on a runaway cluster. Don't
-            // partially process — that would still let a transitive chain
-            // collapse a wide swath of unrelated memories. Skip entirely
-            // and surface the situation in the log.
+            // Hub defense: never treat a runaway cluster as one. So many
+            // memories in one cluster means the bound says little here, and
+            // neither does the merge threshold: only the closest groups are
+            // looked at, and the LLM decides on each.
             if (memsInCluster.length > MemorySleepService.MAX_CLUSTER_SIZE) {
-                console.warn(
-                    `[MemorySleep] Skipping oversized cluster (size=${memsInCluster.length}, root=${root}); raise similarity thresholds if this happens repeatedly`
+                const { groups, bound } = splitCluster(
+                    joinedBy.filter(p => memMap.has(p.a) && memMap.has(p.b)),
+                    MemorySleepService.MAX_CLUSTER_SIZE
                 );
+                console.log(
+                    `[MemorySleep] Cluster of ${memsInCluster.length} split into ${groups.length} groups at similarity ${bound.toFixed(3)} (root=${root})`
+                );
+                if (!settings.llmEnabled) continue;
+                for (const group of groups) {
+                    if (this.aborted) break;
+                    archivedLlm += await this.runLayer3Batches(live(group), runId, settings.llmBatchSize);
+                }
                 continue;
             }
 
-            const maxSim = clusterMaxSim.get(root) ?? 0;
-
-            if (maxSim >= settings.similarityMergeThreshold && !requiresTemporalMediation(memsInCluster)) {
-                // Layer 2: pure threshold — pick survivor, archive the rest.
-                archivedSimilarity += this.archiveCluster(memsInCluster, 'similarity_merge', runId);
-            } else if (settings.llmEnabled) {
+            // Layer 2: pure threshold — a memory goes to the archive only for
+            // one it is itself a near-duplicate of. A cluster with memories
+            // tied to a moment is the LLM's to judge, however close they are.
+            const dups = new Set<string>();
+            for (const p of joinedBy) {
+                if (p.sim >= settings.similarityMergeThreshold) dups.add(`${p.a}\n${p.b}`).add(`${p.b}\n${p.a}`);
+            }
+            const { merges, rest } = requiresTemporalMediation(memsInCluster)
+                ? { merges: [], rest: memsInCluster }
+                : nearDuplicates(memsInCluster, (a, b) => dups.has(`${a}\n${b}`));
+            for (const { keep, losers } of merges) {
+                archivedSimilarity += this.archiveInto(keep, losers, 'similarity_merge', runId);
+            }
+            if (settings.llmEnabled && rest.length >= 2) {
                 // Layer 3: LLM mediation. Bigger clusters get split into
                 // sequential batches so a single huge cluster (e.g. 100
                 // identity rows) gets folded in one cycle instead of leaking
                 // a tail into the next sleep. Cross-batch deduplication
                 // happens naturally on subsequent runs.
-                archivedLlm += await this.runLayer3Batches(memsInCluster, runId, settings.llmBatchSize);
+                archivedLlm += await this.runLayer3Batches(rest, runId, settings.llmBatchSize);
             }
         }
 
@@ -695,10 +717,7 @@ export class MemorySleepService {
         return archived;
     }
 
-    private archiveCluster(cluster: Memory[], reason: MemoryArchiveReason, runId: string): number {
-        const sorted = [...cluster].sort((a, b) => survivorRank(b) - survivorRank(a));
-        const survivor = sorted[0];
-        const losers = sorted.slice(1);
+    private archiveInto(survivor: Memory, losers: Memory[], reason: MemoryArchiveReason, runId: string): number {
         if (this.dryRunReport) {
             for (const m of losers) {
                 this.dryRunReport.archiveProposed.push({ id: m.id, content: m.content, reason, mergedInto: survivor.id });

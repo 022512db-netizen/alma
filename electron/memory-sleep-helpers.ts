@@ -151,3 +151,71 @@ export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
     if (na === 0 || nb === 0) return 0;
     return dot / Math.sqrt(na * nb);
 }
+
+// Picks what a cluster may merge without the model. The cluster is joined
+// at the LLM's low bound, so two of its members can be near-identical while
+// the rest only share a subject: a memory is dropped only for one it is
+// itself a near-duplicate of, never because others in the cluster are.
+// `rest` is what stays, in the cluster's own order. Same rules as
+// nearDuplicates in server-go/internal/memories/sleephelpers.go.
+export function nearDuplicates<T extends Memory>(
+    cluster: T[],
+    isDup: (a: string, b: string) => boolean
+): { merges: Array<{ keep: T; losers: T[] }>; rest: T[] } {
+    const ranked = [...cluster].sort((a, b) => survivorRank(b) - survivorRank(a));
+    const gone = new Set<string>();
+    const merges: Array<{ keep: T; losers: T[] }> = [];
+    ranked.forEach((keep, i) => {
+        if (gone.has(keep.id)) return;
+        const losers = ranked.slice(i + 1).filter(m => !gone.has(m.id) && isDup(keep.id, m.id));
+        if (losers.length === 0) return;
+        for (const m of losers) gone.add(m.id);
+        merges.push({ keep, losers });
+    });
+    return { merges, rest: cluster.filter(m => !gone.has(m.id)) };
+}
+
+// Breaks up a cluster of more than `limit` memories. How close two unrelated
+// memories score depends on the embedding model: with multilingual-e5-small
+// every pair of a Chinese memory store is above 0.7, so the default bound
+// joins the whole store into one cluster (Discord: SongRenShuo). The closest
+// pairs are joined first, down to the pair that would make a group larger
+// than `limit`; `bound` is the lowest similarity that joined any.
+export function splitCluster(pairs: Array<{ a: string; b: string; sim: number }>, limit: number): { groups: string[][]; bound: number } {
+    const sorted = [...pairs].sort((x, y) => y.sim - x.sim);
+    const parent = new Map<string, string>();
+    const size = new Map<string, number>();
+    const find = (x: string): string => {
+        if (!parent.has(x)) {
+            parent.set(x, x);
+            size.set(x, 1);
+        }
+        while (parent.get(x) !== x) {
+            parent.set(x, parent.get(parent.get(x)!)!);
+            x = parent.get(x)!;
+        }
+        return x;
+    };
+    const joined = new Set<string>();
+    let bound = 0;
+    for (const p of sorted) {
+        const ra = find(p.a);
+        const rb = find(p.b);
+        if (ra !== rb) {
+            const total = size.get(ra)! + size.get(rb)!;
+            if (total > limit) break;
+            parent.set(ra, rb);
+            size.set(rb, total);
+        }
+        bound = p.sim;
+        joined.add(p.a).add(p.b);
+    }
+    const groups = new Map<string, string[]>();
+    for (const id of joined) {
+        const root = find(id);
+        const g = groups.get(root);
+        if (g) g.push(id);
+        else groups.set(root, [id]);
+    }
+    return { groups: [...groups.values()], bound };
+}

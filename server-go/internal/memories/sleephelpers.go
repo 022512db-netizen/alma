@@ -479,3 +479,97 @@ func cosineSimilarity(a, b []float32) float64 {
 	}
 	return dot / math.Sqrt(na*nb)
 }
+
+// nearDuplicate is one near-duplicate merge: losers are archived into keep.
+type nearDuplicate struct {
+	keep   *sleepMemory
+	losers []*sleepMemory
+}
+
+// nearDuplicates picks what a cluster may merge without the model. The
+// cluster is joined at the LLM's low bound, so two of its members can be
+// near-identical while the rest only share a subject: a memory is dropped
+// only for one it is itself a near-duplicate of (dup), never because
+// others in the cluster are. ranked is best first; rest is what stays,
+// in the cluster's own order.
+func nearDuplicates(cluster, ranked []*sleepMemory, dup func(a, b string) bool) (merges []nearDuplicate, rest []*sleepMemory) {
+	gone := map[string]bool{}
+	for i, keep := range ranked {
+		if gone[keep.id] {
+			continue
+		}
+		d := nearDuplicate{keep: keep}
+		for _, m := range ranked[i+1:] {
+			if !gone[m.id] && dup(keep.id, m.id) {
+				d.losers = append(d.losers, m)
+			}
+		}
+		if len(d.losers) == 0 {
+			continue
+		}
+		for _, m := range d.losers {
+			gone[m.id] = true
+		}
+		merges = append(merges, d)
+	}
+	for _, m := range cluster {
+		if !gone[m.id] {
+			rest = append(rest, m)
+		}
+	}
+	return merges, rest
+}
+
+// splitCluster breaks up a cluster of more than limit memories. How close
+// two unrelated memories score depends on the embedding model: with
+// multilingual-e5-small every pair of a Chinese memory store is above
+// 0.7, so the default bound joins the whole store into one cluster
+// (Discord: SongRenShuo). The closest pairs are joined first, down to the
+// pair that would make a group larger than limit; what is joined by then
+// are the groups, and bound is the lowest similarity that joined any.
+func splitCluster(pairs []simPair, limit int) (groups [][]string, bound float64) {
+	sorted := append([]simPair(nil), pairs...)
+	sort.SliceStable(sorted, func(a, b int) bool { return sorted[a].sim > sorted[b].sim })
+	parent, size := map[string]string{}, map[string]int{}
+	find := func(x string) string {
+		if _, ok := parent[x]; !ok {
+			parent[x], size[x] = x, 1
+		}
+		for parent[x] != x {
+			parent[x] = parent[parent[x]]
+			x = parent[x]
+		}
+		return x
+	}
+	var order []string
+	seen := map[string]bool{}
+	for _, p := range sorted {
+		ra, rb := find(p.a), find(p.b)
+		if ra != rb {
+			if size[ra]+size[rb] > limit {
+				break
+			}
+			parent[ra] = rb
+			size[rb] += size[ra]
+		}
+		bound = p.sim
+		for _, id := range []string{p.a, p.b} {
+			if !seen[id] {
+				seen[id] = true
+				order = append(order, id)
+			}
+		}
+	}
+	at := map[string]int{}
+	for _, id := range order {
+		root := find(id)
+		g, ok := at[root]
+		if !ok {
+			g = len(groups)
+			at[root] = g
+			groups = append(groups, nil)
+		}
+		groups[g] = append(groups[g], id)
+	}
+	return groups, bound
+}

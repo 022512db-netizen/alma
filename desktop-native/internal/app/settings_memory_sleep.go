@@ -656,7 +656,7 @@ func (a *App) memSleepAdvanced(c *ui.Context, p *theme.Palette, st *memState, sl
 			a.memSleepSet("llmEnabled", !llm)
 		}
 		if llm {
-			slider("llmMergeLow", "settings.memory.sleep.llmLowLabel", "settings.memory.sleep.llmLowDesc", 0.75, 0.7, 0.95)
+			slider("llmMergeLow", "settings.memory.sleep.llmLowLabel", "settings.memory.sleep.llmLowDesc", 0.75, 0.7, 0.99)
 			a.memNumberRow(c, p, "batch", &s.batch, sleep, "llmBatchSize", 20, 2, 50,
 				T("settings.memory.sleep.llmBatchSize", "LLM batch size (memories per call)"), T("settings.memory.sleep.llmBatchSizeDesc", ""))
 		}

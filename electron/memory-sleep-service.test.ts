@@ -3,11 +3,13 @@ import {
     buildSynthesisMetadata,
     cosineSimilarity,
     localDateKey,
+    nearDuplicates,
     normalizeMemoryContent,
     parseDailyTime,
     parseMergeResponse,
     pickRepresentative,
     shouldBackOff,
+    splitCluster,
     survivorRank,
 } from './memory-sleep-helpers';
 import type { Memory, MemoryMetadata } from './database-schema';
@@ -282,5 +284,46 @@ describe('parseMergeResponse', () => {
     it('handles missing fields gracefully', () => {
         expect(parseMergeResponse('{}', cluster)).toEqual({ deleteIds: [], synthesize: [] });
         expect(parseMergeResponse('{"delete":null}', cluster)).toEqual({ deleteIds: [], synthesize: [] });
+    });
+});
+
+// Same cases as server-go/internal/memories/sleep_similarity_test.go.
+describe('nearDuplicates', () => {
+    const near =
+        (...pairs: string[]) =>
+        (a: string, b: string) =>
+            pairs.includes(`${a}${b}`) || pairs.includes(`${b}${a}`);
+    const a = makeMemory({ id: 'a', meta: { importance: 1 } });
+    const b = makeMemory({ id: 'b', meta: { importance: 0.5 } });
+    const c = makeMemory({ id: 'c', meta: { importance: 0.1 } });
+
+    it('archives only what is close to the survivor itself', () => {
+        const out = nearDuplicates([c, b, a], near('ab'));
+        expect(out.merges.map(m => [m.keep.id, m.losers.map(l => l.id)])).toEqual([['a', ['b']]]);
+        expect(out.rest.map(m => m.id)).toEqual(['c', 'a']);
+    });
+
+    it('does not chain through a memory it archived', () => {
+        const out = nearDuplicates([a, b, c], near('ab', 'bc'));
+        expect(out.merges.map(m => [m.keep.id, m.losers.map(l => l.id)])).toEqual([['a', ['b']]]);
+        expect(out.rest.map(m => m.id)).toEqual(['a', 'c']);
+    });
+});
+
+describe('splitCluster', () => {
+    it('joins the closest pairs until a group would pass the limit', () => {
+        const pair = (x: string, y: string, sim: number) => ({ a: x, b: y, sim });
+        const out = splitCluster(
+            [pair('a', 'b', 0.9), pair('b', 'c', 0.97), pair('d', 'e', 0.96), pair('c', 'd', 0.89), pair('a', 'c', 0.91), pair('e', 'f', 0.8)],
+            3
+        );
+        expect(out).toEqual({
+            groups: [
+                ['b', 'c', 'a'],
+                ['d', 'e'],
+            ],
+            bound: 0.9,
+        });
+        expect(splitCluster([pair('a', 'b', 1)], 1).groups).toEqual([]);
     });
 });
