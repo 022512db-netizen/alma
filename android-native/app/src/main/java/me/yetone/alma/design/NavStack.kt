@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -105,6 +107,11 @@ fun NavStack(
     var shown by remember { mutableStateOf(path.ids) }
     val progress = remember { Animatable(1f) } // top layer: 0 = off screen trailing, 1 = in place
     var popping by remember { mutableStateOf(false) }
+    // The page just pushed, composed off screen and not yet sliding, and how
+    // much of what it holds is laid out ([LocalArrival]).
+    var arriving by remember { mutableStateOf<String?>(null) }
+    var arrived by remember { mutableFloatStateOf(1f) }
+    var waiting by remember { mutableStateOf(false) }
     // Which back gesture owns `progress`. A drag from the left is the content
     // swipe's and, once the system claims it, the system back's too: both
     // popped, two pages at once, and the list was left half on screen over
@@ -112,22 +119,79 @@ fun NavStack(
     // other lets go without popping.
     val backOwner = remember { java.util.concurrent.atomic.AtomicInteger() }
 
+    // A page pushed is composed in the very frame its tap is answered in, off
+    // screen, and its slide starts on the next one. Taken up by the effect
+    // below instead, it was composed a frame later, and the slide then waited
+    // out one more (postmortem/424).
+    val asked = path.ids
+    // Unobserved: read and then written, it had this composed over again
+    // on the next frame, and the page with it.
+    val held = Snapshot.withoutReadObservation { shown }
+    if (!path.cut && !(Snapshot.withoutReadObservation { popping } && asked.size == held.size)) {
+        pushed(held, asked)?.let {
+            shown = it
+            arriving = it.last()
+            arrived = 0f
+            waiting = true
+        }
+    }
+
     LaunchedEffect(path.ids) {
         val target = path.ids
         if (path.cut) {
             path.cut = false
+            waiting = false
+            arriving = null
+            arrived = 1f
             shown = target
             progress.snapTo(1f)
             popping = false
             return@LaunchedEffect
         }
-        when {
-            target.size > shown.size && target.take(shown.size) == shown -> {
-                shown = target
-                progress.snapTo(0f)
-                awaitComposedOffScreen()
-                progress.animateTo(1f, iosSpring(0.35, 1.0))
+        if (waiting && arriving != target.lastOrNull()) {
+            // Gone again before it began to slide.
+            progress.snapTo(0f)
+            waiting = false
+            arriving = null
+            arrived = 1f
+        }
+        if (waiting) {
+            // Off screen, composed and drawn. The spring's clock starts on
+            // the next frame: in the frame of the page's composition it
+            // counted that too, and the slide began a third of the way in
+            // (postmortem/377). UIKit lays a pushed controller out before
+            // animating too.
+            progress.snapTo(0f)
+            waiting = false
+            try {
+                coroutineScope {
+                    // The rows from the slide's second frame on: its first
+                    // has what the page's effects bring to lay out.
+                    val rows = launch {
+                        var before = withFrameNanos { it }
+                        while (arrived < 1f) {
+                            val now = withFrameNanos { it }
+                            arrived = arrivedAfter(arrived, now - before)
+                            before = now
+                        }
+                    }
+                    progress.animateTo(1f, iosSpring(0.35, 1.0))
+                    rows.cancel()
+                }
+            } finally {
+                // Unless another page was pushed over it on its way in.
+                if (!waiting) {
+                    arrived = 1f
+                    arriving = null
+                }
             }
+            // One page in place of another: the old one drops out from
+            // under it once covered.
+            shown = target
+            popping = false
+            return@LaunchedEffect
+        }
+        when {
             target.size < shown.size && shown.take(target.size) == target && !popping -> {
                 // Programmatic pop: slide the top out, then drop it.
                 if (target.size == shown.size - 1) {
@@ -135,19 +199,6 @@ fun NavStack(
                 }
                 shown = target
                 progress.snapTo(1f)
-            }
-            // One page in place of another at the same depth (a chat
-            // opened from the Chats page over Alma's home): the new page
-            // slides in over the old one, as a push does, and the old one
-            // drops out from under it once covered. Swapped outright it
-            // was a cut.
-            target.isNotEmpty() && target.size == shown.size && !popping &&
-                target.dropLast(1) == shown.dropLast(1) && target.last() !in shown -> {
-                shown = shown + target.last()
-                progress.snapTo(0f)
-                awaitComposedOffScreen()
-                progress.animateTo(1f, iosSpring(0.35, 1.0))
-                shown = target
             }
             else -> {
                 shown = target
@@ -195,7 +246,7 @@ fun NavStack(
 
     val outerHaze = LocalHaze.current
     val outerLayerActive = LocalLayerActive.current
-    val transitioning by remember { derivedStateOf { progress.value < 0.999f } }
+    val transitioning by remember { derivedStateOf { waiting || progress.value < 0.999f } }
     CompositionLocalProvider(LocalNav provides path) {
         // Clipped to the stack, as UIKit's navigation controller clips its
         // transition. The page under a sliding one shifts a third of the
@@ -244,7 +295,7 @@ fun NavStack(
                             // drawWithContent so NavStack never recomposes pages during
                             // pushes, pops, or 1:1 swipe-back drags.
                             .graphicsLayer {
-                                val p = progress.value
+                                val p = if (waiting) 0f else progress.value
                                 // The page under the top one shows only while
                                 // the top one slides: at rest the opaque top
                                 // covers it, and drawing it anyway (its list,
@@ -261,7 +312,7 @@ fun NavStack(
                                 when {
                                     i == top && top > 0 && !dark -> Modifier.drawWithContent {
                                         drawContent()
-                                        if (progress.value < 1f) {
+                                        if (waiting || progress.value < 1f) {
                                             drawRect(
                                                 edge,
                                                 topLeft = androidx.compose.ui.geometry.Offset(if (side < 0f) size.width - 1f else 0f, 0f),
@@ -271,7 +322,7 @@ fun NavStack(
                                     }
                                     i == top - 1 -> Modifier.drawWithContent {
                                         drawContent()
-                                        val p = progress.value
+                                        val p = if (waiting) 0f else progress.value
                                         if (p > 0f) drawRect(Color.Black.copy(alpha = 0.1f * p))
                                     }
                                     else -> Modifier
@@ -283,13 +334,14 @@ fun NavStack(
                         // chat's composer glass drew the Recents list sliding
                         // under it (its rows read through around the + button).
                         // Sheets that turned glass off (null) keep it off.
+                        val arrivedHere = if (id == null) LocalArrival.current else remember { Arrival { if (arriving == id) arrived else 1f } }
                         if (outerHaze == null) {
-                            CompositionLocalProvider(LocalLayerActive provides layerActive) {
+                            CompositionLocalProvider(LocalLayerActive provides layerActive, LocalArrival provides arrivedHere) {
                                 if (id == null) root() else page(id)
                             }
                         } else {
                             val own = remember { dev.chrisbanes.haze.HazeState() }
-                            CompositionLocalProvider(LocalHaze provides own, LocalLayerActive provides layerActive) {
+                            CompositionLocalProvider(LocalHaze provides own, LocalLayerActive provides layerActive, LocalArrival provides arrivedHere) {
                                 if (id == null) root() else page(id)
                             }
                         }
@@ -301,20 +353,15 @@ fun NavStack(
 }
 
 /**
- * Waits out the frame that composes and first draws a page just pushed
- * (off screen, at progress 0) before its slide starts. The spring's clock
- * starts on the frame it is called in: started at once, it shared that
- * frame with the new page's composition (a chat, its list and composer:
- * tens of ms), and the next frame drew the slide already a third of the
- * way in, so every tap that opened a page hitched before it moved
- * (postmortem/377). UIKit lays a pushed controller out before animating
- * too.
+ * The layers to draw when the path goes from [shown] to [asked] and that
+ * slides a page in; null for any other change. One page in place of another
+ * at the same depth (a chat opened from the Chats page over Alma's home)
+ * slides in over the old one, as a push does; swapped outright it was a cut.
  */
-private suspend fun awaitComposedOffScreen() {
-    // The next frame recomposes with the page in it; the one after starts
-    // once that frame is done.
-    withFrameNanos { }
-    withFrameNanos { }
+internal fun pushed(shown: List<String>, asked: List<String>): List<String>? = when {
+    asked.size > shown.size && asked.take(shown.size) == shown -> asked
+    asked.isNotEmpty() && asked.size == shown.size && asked.dropLast(1) == shown.dropLast(1) && asked.last() !in shown -> shown + asked.last()
+    else -> null
 }
 
 /**

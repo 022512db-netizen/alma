@@ -63,6 +63,13 @@ class ListTapCostTest {
         else -> s.javaClass.simpleName
     }
 
+    /** Whether a list's rows are the chat list's: the chat opened has none
+     *  here, and gets its list's few a frame after its page (postmortem/424). */
+    private fun ofTheChatList(provider: Any): Boolean {
+        val list = (provider as? State<*>)?.value?.let { field(it, "state") } as? androidx.compose.foundation.lazy.LazyListState
+        return list == null || list.layoutInfo.totalItemsCount > 20
+    }
+
     private fun scopeName(r: Any): String = field(r, "block")?.javaClass?.name?.substringAfterLast('.') ?: "?"
     private val who = HashMap<String, Int>()
     private var passes = 0
@@ -110,7 +117,7 @@ class ListTapCostTest {
                         for ((r, set) in invalidationMap) {
                             val n = scopeName(r); who[n] = (who[n] ?: 0) + 1
                             distinct[r] = true
-                            if (set.any { name(it).contains("LazyListItemProvider") }) lazyScopes[r] = true
+                            if (set.any { name(it).contains("LazyListItemProvider") && ofTheChatList(it) }) lazyScopes[r] = true
                             for (s in set) { val k = name(s); why[k] = (why[k] ?: 0) + 1 }
                         }
                     }

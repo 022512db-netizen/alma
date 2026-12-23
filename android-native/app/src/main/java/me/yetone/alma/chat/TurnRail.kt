@@ -88,11 +88,26 @@ import kotlin.math.roundToInt
 /** A message the reader sent, as the rail's card shows it: on one line. */
 data class TurnRailMark(val id: String, val text: String) {
     companion object {
-        private val whitespaceRe = Regex("\\s+")
-
         fun of(id: String, text: String): TurnRailMark {
-            val line = text.split(whitespaceRe).filter { it.isNotEmpty() }.joinToString(" ")
-            return TurnRailMark(id, if (line.isEmpty()) L10n.tr("Attachment") else line.take(400))
+            val line = firstLine(text, 400)
+            return TurnRailMark(id, line.ifEmpty { L10n.tr("Attachment") })
+        }
+
+        /** The first [max] characters of [text] with every run of white space
+         *  one space, and none before the first word. Read only that far:
+         *  every message sent was split whole each time its chat opened, a
+         *  pasted log to its last line (postmortem/424). */
+        internal fun firstLine(text: String, max: Int): String {
+            val out = StringBuilder(minOf(text.length, max))
+            var gap = false
+            for (c in text) {
+                if (c.isWhitespace()) { gap = out.isNotEmpty(); continue }
+                if (gap) { gap = false; out.append(' ') }
+                if (out.length >= max) break
+                out.append(c)
+                if (out.length >= max) break
+            }
+            return out.toString()
         }
 
         /** A long thread's rail: [loaded], the marks of the messages held

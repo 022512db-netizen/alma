@@ -26,6 +26,14 @@ class ChatRailMarksTest {
         assertEquals(listOf("u8", "u9"), TurnRailMark.merged(marks("u8", "u9"), null).map { it.id })
     }
 
+    /** As the whole message split at its white space and cut to length was. */
+    @Test fun aMarksLineIsTheMessagesFirstWords() {
+        fun whole(text: String, max: Int) = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ").take(max)
+        for (text in listOf("", "  \n ", "one", "  one\n\n two\tthree  ", "一段 中文\r\n第二行", "a b c d e f g h", "abcdefgh ij", "abcdefg  hij", "ab ".repeat(40)))
+            for (max in listOf(1, 7, 8, 9, 400)) assertEquals("\"$text\" to $max", whole(text, max), TurnRailMark.firstLine(text, max))
+        assertEquals("Attachment", TurnRailMark.of("u1", " \n").text)
+    }
+
     /** Over a keyboard the resting page of ticks is as long as the area. */
     @Test fun theRestingTicksFitTheAreaOverAKeyboard() {
         assertEquals(RestTicks, restingTicks(700f))

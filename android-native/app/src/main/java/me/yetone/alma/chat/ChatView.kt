@@ -527,6 +527,7 @@ fun ChatView(
     val slackPx = with(density) { bottomSlack.toPx() }
 
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
+    val arrival = LocalArrival.current
     // Measure the newest exchange directly from visible LazyColumn items only
     // while `holdTail` is active (short-circuits without reading layoutInfo
     // at rest so normal scrolling never invalidates ChatView).
@@ -1055,13 +1056,16 @@ fun ChatView(
                     // A tap anywhere in the conversation puts the keyboard away.
                     // Keyed on nothing: keyed on the keyboard, the detector was
                     // torn down and rebuilt as it came up, under a finger already down.
-                    .pointerInput(Unit) { detectTapGestures { if (imeNow) focusManager.clearFocus() } },
+                    .pointerInput(Unit) { detectTapGestures { if (imeNow) focusManager.clearFocus() } }
+                    .arrivesFromEnd(),
                 state = listState,
                 contentPadding = remember(topPad, bottomPad) { me.yetone.alma.agents.InsetPadding(0.dp, topPad + 8.dp) { bottomPad() + 8.dp } },
                 // A messenger bubble carries its own room above it (4dp
                 // inside a run, 16dp between), so the list adds none.
                 verticalArrangement = Arrangement.spacedBy(if (imChat) 0.dp else Theme.Spacing.messageGap),
             ) {
+                // The page's first frame is its bars; the rows come with the slide.
+                if (!arrival.begun) return@LazyColumn
                 val lastIdx = messages.lastIndex
                 val messageItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int) -> Unit = { i ->
                     val m = messages[i]

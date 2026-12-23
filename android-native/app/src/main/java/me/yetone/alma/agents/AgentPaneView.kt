@@ -1543,6 +1543,7 @@ private fun AgentTranscript(
     endArrow: AgentEndArrow = remember { AgentEndArrow() },
 ) {
     val list = rememberLazyListState()
+    val arrival = LocalArrival.current
     val computer = LocalHerdrComputer.current
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
@@ -1927,10 +1928,12 @@ private fun AgentTranscript(
                         onBlur()
                     }
                 }
-            },
+            }.arrivesFromEnd(),
             contentPadding = remember(top, inset) { InsetPadding(Theme.Spacing.gutter, top + 12.dp) { inset() + 11.dp } },
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // The page's first frame is its bars; the rows come with the slide.
+            if (!arrival.begun) return@LazyColumn
             if (model.hasOlder) {
                 item("older", contentType = "older") {
                     Box(
