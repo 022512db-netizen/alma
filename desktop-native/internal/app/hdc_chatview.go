@@ -67,8 +67,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	st := s.store.State()
 	showScreen := func() { a.hdcSetPaneMode(sel, ps, "screen", false) }
 
-	// Claude Code keeps /status, /cost and /help out of the transcript: the
-	// chat shows such a command itself, until the transcript has it.
+	// Claude Code keeps /status, /cost and /help out of the transcript, agy
+	// all its panels (/skills, /usage): the chat shows such a command itself,
+	// until the transcript has it.
 	if k := pane.ID + "\x00" + pane.SessionID; ps.effects["echo-session"] == nil || ps.effects["echo-session"].dep != k {
 		ps.echoes = nil
 		ps.effects["echo-session"] = &hdcEffect{dep: k}
@@ -846,11 +847,18 @@ func hdcSameStatusLine(a, b *herdr.StatusLine) bool {
 	return a.Text == b.Text && a.Live == b.Live && (a.ElapsedMs >= 0) == (b.ElapsedMs >= 0)
 }
 
-// hdcEchoIfUnrecorded shows a Claude Code command that keeps out of the
-// transcript (/status, /cost…) unless it shows up there in a moment.
+// hdcEchoIfUnrecorded shows a command that keeps out of the transcript
+// (Claude Code's /status and /cost, agy's /skills…) unless it shows up there
+// in a moment, with what agy drew for it on its screen (hdc_agypanel.go).
 func (a *App) hdcEchoIfUnrecorded(s *hdcState, ps *hdcPaneSt, message string) {
+	if ps.panelStop != nil {
+		ps.panelStop() // the panel after this is the next command's
+		ps.panelStop = nil
+	}
+	ps.echoSeq++
+	seq := ps.echoSeq
 	pane := ps.sel.Pane
-	name := pane.ClaudeLocalCommand(message)
+	name := pane.LocalCommand(message)
 	if name == "" {
 		return
 	}
@@ -877,7 +885,15 @@ func (a *App) hdcEchoIfUnrecorded(s *hdcState, ps *hdcPaneSt, message string) {
 			if p := ps.sel.Pane; now.Generation != st.Generation || p.ID+"\x00"+p.SessionID != session {
 				return
 			}
+			agy := pane.AgyLocalCommand(message) != ""
+			if agy && hdcAgyTookTurn(pane.AgentStatus, ps.sel.Pane.AgentStatus, st.Items, now.Items) {
+				return
+			}
 			ps.echoes = append(ps.echoes, echo)
+			// Unless another was sent meanwhile: the panel is that one's.
+			if agy && ps.echoSeq == seq {
+				a.hdcAgyPanelWatch(ps, echo.ID, session)
+			}
 		})
 	})
 }

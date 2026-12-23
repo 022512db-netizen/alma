@@ -182,6 +182,8 @@ type hdcPaneSt struct {
 	streamedAt map[string]time.Time
 
 	echoes          []herdr.LocalCommandEcho
+	echoSeq         int    // counts the composer's sends (hdcEchoIfUnrecorded)
+	panelStop       func() // hdc_agypanel.go: ends the watch on agy's panel
 	suggestion      string
 	replies         []string // hdc_replies.go: what the finished turn suggests sending next
 	statusLine      *herdr.StatusLine

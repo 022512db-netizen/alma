@@ -45,3 +45,7 @@ left out, and rules wider than 80 columns are cut to 80.
   "↑/↓ Navigate · enter Confirm"; the status line at the bottom, no input
   box. herdr-core refused the first message with "t30 is blocked
   (permission)" (Discord: HuanCheng Bai, 2026-12-21).
+- `report-2026-12-23-skills-panel`: modelled on the 2026-12-23 report's
+  screenshot (X: @_Orion0o), not captured: agy's `/skills` panel under the
+  input box, no footer. The transcript has nothing of it, and the chat
+  showed nothing at all.

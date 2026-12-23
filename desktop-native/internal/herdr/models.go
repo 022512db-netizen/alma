@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1025,6 +1026,8 @@ type LocalCommandEcho struct {
 	AfterID     string // "" when the chat was empty
 	CountAtSend int
 	Time        time.Time
+	// Output is what the agent showed for it on its screen (AgyPanel).
+	Output string
 }
 
 // CommandCount is commandCount.
@@ -1074,9 +1077,11 @@ func WithCommandEchoes(items []ChatItem, queued []QueuedMessage, echoes []LocalC
 		for at < len(out) && out[at].OnTerminal {
 			at++
 		}
-		out = append(out, ChatItem{})
-		copy(out[at+1:], out[at:])
-		out[at] = item
+		put := []ChatItem{item}
+		if e.Output != "" {
+			put = append(put, ChatItem{ID: e.ID + ":output", Kind: KindNotice, Text: e.Output, Command: "output", OnTerminal: true, Time: e.Time})
+		}
+		out = slices.Insert(out, at, put...)
 	}
 	return out
 }
