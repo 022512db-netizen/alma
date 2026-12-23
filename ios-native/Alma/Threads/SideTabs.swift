@@ -72,22 +72,27 @@ struct PhoneSideTabs<Alma: View, Herdr: View>: View {
     @Bindable var nav: PhoneTabsNav
     let alma: Bool
     let herdr: Bool
+    /// The computer has yet to say whether it has herdr. A page asked for
+    /// there meanwhile has its tab: without it the app stayed on Alma's
+    /// home, and the page an agent's notification opens was lost (PM-423).
+    let herdrUnknown: Bool
     let screen: () -> Void
     let almaPage: Alma
     let herdrPage: Herdr
 
-    init(nav: PhoneTabsNav, alma: Bool, herdr: Bool, screen: @escaping () -> Void,
+    init(nav: PhoneTabsNav, alma: Bool, herdr: Bool, herdrUnknown: Bool, screen: @escaping () -> Void,
          @ViewBuilder almaPage: () -> Alma, @ViewBuilder herdrPage: () -> Herdr) {
         self.nav = nav
         self.alma = alma
         self.herdr = herdr
+        self.herdrUnknown = herdrUnknown
         self.screen = screen
         self.almaPage = almaPage()
         self.herdrPage = herdrPage()
     }
 
     var body: some View {
-        SideTabs(side: $nav.side, alma: alma, herdr: herdr, screen: screen) { almaPage } herdrPage: { herdrPage }
+        SideTabs(side: $nav.side, alma: alma, herdr: herdr || herdrUnknown && nav.side == .herdr, screen: screen) { almaPage } herdrPage: { herdrPage }
     }
 }
 

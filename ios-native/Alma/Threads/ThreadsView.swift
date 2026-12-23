@@ -1071,7 +1071,7 @@ struct ThreadsView: View {
                 // A phone: Alma's stack and herdr's, each its own tab. The
                 // bar shows over the lists only: Alma's conversation and
                 // every page pushed over a list have their own foot.
-                PhoneSideTabs(nav: phoneTabs, alma: !herdrOnly, herdr: herdrShown, screen: openTabDesktop) {
+                PhoneSideTabs(nav: phoneTabs, alma: !herdrOnly, herdr: herdrShown, herdrUnknown: shownLive == nil, screen: openTabDesktop) {
                     NavigationStack(path: $path) {
                         rootPage
                             .navigationDestination(for: String.self) { id in page(id) }
@@ -1113,7 +1113,10 @@ struct ThreadsView: View {
         .task { openPendingIntent() }
         .onChange(of: app.pendingIntent) { _, _ in openPendingIntent() }
         .onChange(of: app.composeLink) { _, _ in openComposeLink() }
-        .task { if Self.folds { openRequestedThread() } }
+        // On a phone set to herdr only Alma's side, which watches for these
+        // too, isn't there: its agents' notifications opened herdr's list and
+        // no further (PM-423).
+        .task { if Self.folds || sidebarLike { openRequestedThread() } }
         // Set to open on herdr, a cold launch goes straight to the agent
         // that was open last, over herdr's list (back leads there); set to
         // Chats, on the chat list over Alma's conversation.
@@ -1139,9 +1142,11 @@ struct ThreadsView: View {
         }
         // Use herdr only, set on the computer (or once its settings arrive):
         // herdr's list is home; Alma's conversation and list are not shown.
-        // Alma only: back to her side.
-        .task(id: shown) {
-            if shown == .alma, sidebarLike, phoneSide == .herdr { phoneSide = .alma }
+        // Alma only: back to her side. Only once the computer has said so:
+        // an agent's page asked for at launch (its notification) waits for
+        // the answer on herdr's side (PM-423).
+        .task(id: [shown, shownLive]) {
+            if shownLive == .alma, sidebarLike, phoneSide == .herdr { phoneSide = .alma }
             guard herdrOnly else { return }
             if sidebarLike {
                 phoneSide = .herdr
