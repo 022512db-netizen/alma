@@ -288,7 +288,7 @@ func TestSbStatusHeightMatchesLayout(t *testing.T) {
 	if len(rows) != 5 {
 		t.Fatalf("rows: %+v", rows)
 	}
-	h := sbStatusHeight(rows)
+	h := sbStatusHeight(rows, [sbStKinds]bool{})
 	if want := float32(sbStPadBot + sbStHdrH + 2*sbStHdrUnder + 5*mgNavSubH); h != want {
 		t.Fatalf("height %v, want %v", h, want)
 	}
@@ -373,5 +373,59 @@ func TestSbStatusOpenedStaysListed(t *testing.T) {
 	sbStatusFrames(tt)
 	if _, ok := tt.Find("Running"); ok {
 		t.Fatalf("a run started in the open chat listed it; texts: %q", tt.Texts())
+	}
+}
+
+// A long group folds to its header with a count, and stays folded in the
+// next session (Discord: 毛丁).
+func TestSbStatusFold(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	a, tt := sbStatusApp(t)
+	base := map[string]int{}
+	for _, k := range []string{"Chat 5", "Chat 6"} {
+		base[k] = len(tt.FindAll(k))
+	}
+	a.generating["c5"], a.generating["c6"] = true, true
+	a.sbTouch()
+	sbStatusFrames(tt)
+	rows := a.sbStatusRows()
+	if len(rows) != 2 || len(tt.FindAll("Chat 5")) != 2*base["Chat 5"] {
+		t.Fatalf("rows = %+v, texts %q", rows, tt.Texts())
+	}
+	rfSave(t, tt, "status-open")
+	open := sbStatusHeight(rows, a.sbStatusFolds())
+
+	if err := tt.Click("Running"); err != nil {
+		t.Fatal(err)
+	}
+	sbStatusFrames(tt)
+	for k, n := range base {
+		if got := len(tt.FindAll(k)); got != n {
+			t.Errorf("%s shows %d times folded, want %d", k, got, n)
+		}
+	}
+	if _, ok := tt.Find("2"); !ok {
+		t.Errorf("no count on the folded header: %q", tt.Texts())
+	}
+	folded := sbStatusHeight(rows, a.sbStatusFolds())
+	if folded >= open || folded <= 0 {
+		t.Errorf("height folded %v, open %v", folded, open)
+	}
+	rfSave(t, tt, "status-folded")
+
+	b := &App{}
+	if f := b.sbStatusFolds(); !f[sbStRunning] || f[sbStNeeds] || f[sbStUnread] {
+		t.Errorf("the next session has folds %v", f)
+	}
+
+	if err := tt.Click("Running"); err != nil {
+		t.Fatal(err)
+	}
+	sbStatusFrames(tt)
+	if got := len(tt.FindAll("Chat 6")); got != 2*base["Chat 6"] {
+		t.Errorf("Chat 6 shows %d times after unfolding", got)
+	}
+	if f := (&App{}).sbStatusFolds(); f != [sbStKinds]bool{} {
+		t.Errorf("folds left behind: %v", f)
 	}
 }

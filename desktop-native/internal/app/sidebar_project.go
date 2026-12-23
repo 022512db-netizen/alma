@@ -125,6 +125,7 @@ type sbProjState struct {
 	statusH      float32         // sb_status.go: the status group's measured height
 	statusLast   []sbStatusRow   // and its rows, kept while it glides shut
 	statusListed map[string]bool // the chats the group lists: one opened from it stays
+	statusFold   sbStatusFold    // its parts folded away
 }
 
 // sbParseISOFast parses the common UTC ISO-8601 / SQLite timestamps

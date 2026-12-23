@@ -1,6 +1,9 @@
 package app
 
 import (
+	"strconv"
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -20,6 +23,7 @@ const (
 	sbStNeeds = iota
 	sbStRunning
 	sbStUnread
+	sbStKinds // how many
 )
 
 // sbStUnreadMax caps the unread part: it is a glance at what just came
@@ -135,7 +139,8 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 	// late, and the Running rows' spinners only repaint, so with no
 	// rebuild after a row came in the group stayed clipped at its old
 	// height, the third chat cut in half (Discord: ndemonctur).
-	s.statusH = sbStatusHeight(rows)
+	folds := a.sbStatusFolds()
+	s.statusH = sbStatusHeight(rows, folds)
 	target := s.statusH
 	if len(live) == 0 {
 		target = 0
@@ -152,22 +157,25 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 		inner := ui.Column(c.Key("sbStatusInner")).Shrink(0).Padding(0, 0, sbStPadBot, 0)
 		inner.Children(func() {
 			section := func(kind int, title string) {
-				first := true
+				n := 0
 				for _, r := range rows {
-					if r.kind != kind {
-						continue
+					if r.kind == kind {
+						n++
 					}
-					if first {
-						hdr := ui.Row(c.Key("hdr" + title)).Height(sbStHdrH).PaddingX(8).AlignItems(ui.Center)
-						if rows[0].kind != kind {
-							hdr.Height(sbStHdrUnder).Padding(6, 8, 0, 8) // a part under another: a breath between the two
-						}
-						hdr.Children(func() {
-							sbSectionTitle(c, p, title)
-						})
-						first = false
+				}
+				if n == 0 {
+					return
+				}
+				if a.sbStatusHead(c, p, kind, title, n, rows[0].kind != kind, folds[kind]) {
+					a.sbStatusFoldToggle(kind)
+				}
+				if folds[kind] {
+					return
+				}
+				for _, r := range rows {
+					if r.kind == kind {
+						a.sbStatusRow(c, p, r)
 					}
-					a.sbStatusRow(c, p, r)
 				}
 			}
 			section(sbStNeeds, i18n.T("sidebar.status.needsYou", "Needs you"))
@@ -185,8 +193,8 @@ const (
 )
 
 // sbStatusHeight is how tall the group's rows draw: each part's title,
-// its rows, and the padding under them.
-func sbStatusHeight(rows []sbStatusRow) float32 {
+// its rows unless it is folded, and the padding under them.
+func sbStatusHeight(rows []sbStatusRow, folds [sbStKinds]bool) float32 {
 	if len(rows) == 0 {
 		return 0
 	}
@@ -199,9 +207,75 @@ func sbStatusHeight(rows []sbStatusRow) float32 {
 				h += sbStHdrUnder
 			}
 		}
-		h += mgNavSubH
+		if !folds[r.kind] {
+			h += mgNavSubH
+		}
 	}
 	return h
+}
+
+// sbStatusFold is which parts are folded, remembered over a restart: many
+// chats at work at once pushed the projects off the screen (Discord: 毛丁).
+type sbStatusFold struct {
+	read bool
+	on   [sbStKinds]bool
+}
+
+var sbStatusFoldKeys = [sbStKinds]string{
+	sbStNeeds:   "alma.sidebar.status.needsFolded",
+	sbStRunning: "alma.sidebar.status.runningFolded",
+	sbStUnread:  "alma.sidebar.status.unreadFolded",
+}
+
+func (a *App) sbStatusFolds() [sbStKinds]bool {
+	f := &a.sb.proj.statusFold
+	if !f.read {
+		f.read = true
+		for k, key := range sbStatusFoldKeys {
+			var v string
+			f.on[k] = artPrefGet(key, &v) && v == "1"
+		}
+	}
+	return f.on
+}
+
+func (a *App) sbStatusFoldToggle(kind int) {
+	f := &a.sb.proj.statusFold
+	f.on[kind] = !f.on[kind]
+	hdsPrefFlag(sbStatusFoldKeys[kind], f.on[kind])
+}
+
+// sbStatusHead is a part's title: a click folds the part. Folded, it says
+// how many chats it holds; the chevron shows then and under the pointer, as
+// on Herdr's Working (hdsFoldHead).
+func (a *App) sbStatusHead(c *ui.Context, p *theme.Palette, kind int, title string, n int, under, folded bool) bool {
+	hdr := ui.ButtonBase(c.Key("hdr" + title)).FillWidth().Height(sbStHdrH).PaddingX(8).Gap(6).AlignItems(ui.Center).Label(title)
+	if under {
+		hdr.Height(sbStHdrUnder).Padding(6, 8, 0, 8) // a part under another: a breath between the two
+	}
+	hov := hdr.Hovered()
+	hdr.Children(func() {
+		sbSectionTitle(c, p, title)
+		if folded {
+			ui.Text(c, strconv.Itoa(n)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
+		}
+		ui.Box(c).Grow(1)
+		rot, o := float32(0), float32(0)
+		if folded {
+			rot = -90
+		}
+		if hov || folded || hdr.FocusVisible() {
+			o = 1
+		}
+		ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
+		if rot = ic.AnimateWith(hdsChevronKey{}, rot, sbPinChevDur, twEaseOut); rot != 0 {
+			ic.Rotate(rot)
+		}
+		if o = ic.AnimateWith(hdsDimKey{}, o, 150*time.Millisecond, twEaseOut); o < 1 {
+			ic.Opacity(o)
+		}
+	})
+	return hdr.Clicked()
 }
 
 // sbStatusRow is one chat of the group: its state, title and project, as
