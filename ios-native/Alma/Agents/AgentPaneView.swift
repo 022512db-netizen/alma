@@ -1299,10 +1299,11 @@ private struct AgentChatView: View {
     @State private var findQuery = ""
     @State private var findHits: [AgentFindHit] = []
     @State private var findIndex = 0
-    /// The query was started with the chat read at its end. Its first
-    /// letters scroll to a match further up; the reader didn't, so the next
-    /// letter still starts at the latest one.
-    @State private var findFromEnd = false
+    /// Whether a new query starts at the latest match: nil until the next
+    /// query asks where the reader is. Find's own scrolls (a query's first
+    /// letters, a step) also move the chat to its end or away from it; the
+    /// reader didn't, so they don't count.
+    @State private var findFromEnd: Bool?
     @State private var findFocus = 0
     /// Bumped to scroll the current match into view.
     @State private var findReveal = 0
@@ -2395,7 +2396,7 @@ private struct AgentChatView: View {
                 onAtBottomChanged: { if atBottom != $0 { atBottom = $0 } },
                 onDragBegan: {
                     cancelRailJump()
-                    findFromEnd = false
+                    if findFromEnd != nil { findFromEnd = nil }
                 },
                 onViewportChanged: { railReading.resize($0, marks: marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId) },
                 onRailReport: { railReading.report($0, top: $1, marks: marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId) }
@@ -2514,6 +2515,7 @@ private struct AgentChatView: View {
     /// To the end, and staying there as the agent writes.
     private func followToEnd() {
         cancelRailJump()
+        if findFromEnd != nil { findFromEnd = nil }
         following = true
         list.scrollToEnd()
     }
@@ -2699,7 +2701,7 @@ private struct AgentChatView: View {
             findFocus += 1
             return
         }
-        findFromEnd = false
+        findFromEnd = nil
         withAnimation(Motion.snappy) { finding = true }
     }
 
@@ -2735,8 +2737,9 @@ private struct AgentChatView: View {
             findIndex = min(findIndex, findHits.count - 1)
             return
         }
-        findFromEnd = findFromEnd || atBottom
-        findIndex = findFromEnd ? findHits.count - 1 : 0
+        let fromEnd = findFromEnd ?? atBottom
+        findFromEnd = fromEnd
+        findIndex = fromEnd ? findHits.count - 1 : 0
         findReveal += 1
     }
 
@@ -2752,6 +2755,7 @@ private struct AgentChatView: View {
         }
         guard !findHits.isEmpty else { return }
         findIndex = ((findIndex + d) % findHits.count + findHits.count) % findHits.count
+        findFromEnd = findIndex == findHits.count - 1
         findReveal += 1
     }
 
