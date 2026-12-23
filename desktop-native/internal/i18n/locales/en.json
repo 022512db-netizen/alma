@@ -8147,6 +8147,10 @@
         "thinkingTwo": "{{a}} and {{b}} are thinking",
         "thinkingMore": "{{a}} and {{n}} more are thinking",
         "errOpenDM": "Couldn't open bot DM: {{error}}",
+        "newChat": {
+            "command": "Start over with this bot in a new chat; this one is archived",
+            "failed": "Couldn't start a new chat: {{error}}"
+        },
         "sidebar": {
             "title": "Bots & Rooms",
             "titleWithNew": "Bots & Rooms ({{count}} new)",

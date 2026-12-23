@@ -956,6 +956,12 @@ func (a *App) cmpSubmit(key, text string) bool {
 		a.ux34Open(key, q) // ux34_side_chat.go
 		return true
 	}
+	if rest, ok := cmpNewCommand(text); ok {
+		if bot := a.botDMFor(key); bot != nil {
+			a.botNewChat(bot.ID, rest) // bots_new_chat.go
+			return true
+		}
+	}
 	if key != "" && cmpForkCommand(text) && !a.cmpCmdOwned(key, "fork") {
 		a.cmpFork(key) // composer_fork_cmd.go
 		return true

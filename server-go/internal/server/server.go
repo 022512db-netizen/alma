@@ -314,6 +314,7 @@ type Server struct {
 	analysis           *toolanalysis.Bridge      // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 	titles             *threadshttp.Service      // go-bridge(title): threadshttp.TitleSchedulePath
 	botThreads         *threadshttp.Service      // initBots: reviveBotDM
+	botNewChatMu       sync.Mutex                // newBotChat: one at a time
 	afterTurn          *afterturn.Service        // G5c: a Go turn's after-turn pipelines
 	toolGroupSummaries *toolgroupsummary.Service // persisted human-readable step summaries (Alma + Herdr)
 	slugs              *threadshttp.Service      // turn begin S1: threadshttp.SlugPath

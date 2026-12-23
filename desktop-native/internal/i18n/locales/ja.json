@@ -8071,6 +8071,10 @@
     "bots": {
         "responding": "{{name}} が応答中…",
         "errOpenDM": "ボット DM を開けませんでした：{{error}}",
+        "newChat": {
+            "command": "このボットと新しいチャットを始めます。今のチャットはアーカイブされます",
+            "failed": "新しいチャットを始められませんでした：{{error}}"
+        },
         "sidebar": {
             "title": "ボット＆ルーム",
             "titleWithNew": "ボット＆ルーム（新着 {{count}}）",

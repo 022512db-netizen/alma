@@ -105,6 +105,9 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 		EnsureDMThread: func(ctx context.Context, bot *bots.BotProfile) (string, error) {
 			return s.ensureBotDMThread(ctx, bot)
 		},
+		MainThreadID:  s.mainThreadForBots,
+		NewDMThread:   s.newBotChat,
+		PastDMThreads: s.pastBotChats,
 		ConsultBot: func(ctx context.Context, target *bots.BotProfile, question, callerLabel string) (string, error) {
 			return s.consultBot(ctx, gen, target, question, callerLabel)
 		},
@@ -175,6 +178,14 @@ func (s *Server) routineThreadBot(ctx context.Context, threadID string) string {
 	return id
 }
 
+// mainThreadForBots is Alma's main conversation, "" when there is none.
+func (s *Server) mainThreadForBots(ctx context.Context) string {
+	if s.Personal == nil {
+		return ""
+	}
+	return s.Personal.MainThreadID(ctx)
+}
+
 // attachPersonalBotsHook wires personal.Agent.OnRunFinished to cascade Bot Room
 // Goal Blackboard task DAGs whenever a dispatched goal task finishes.
 func (s *Server) attachPersonalBotsHook(a *personal.Agent) {
@@ -223,6 +234,16 @@ func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (s
 	db := s.DB()
 	if db == nil {
 		return "", fmt.Errorf("database unavailable")
+	}
+	if bot.IsDefault {
+		// Alma's bot is Alma: its chat is her main conversation, also after
+		// that moved on to another (New chat on her card), when the one
+		// kept here was left behind.
+		if mainID := s.mainThreadForBots(ctx); mainID != "" && (bot.DmThreadID == nil || *bot.DmThreadID != mainID) {
+			if b, err := s.Bots.Registry.EnsureDefaultBot(ctx, mainID); err == nil && b != nil {
+				bot = b
+			}
+		}
 	}
 	if bot.DmThreadID != nil && *bot.DmThreadID != "" {
 		var one int

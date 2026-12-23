@@ -796,6 +796,13 @@ func TestRoutesAndTurnTokenAntiSpoofing(t *testing.T) {
 			_, _ = reg.UpdateBot(ctx, bot.ID, UpdateBotInput{DmThreadID: &tid})
 			return tid, nil
 		},
+		MainThreadID: func(context.Context) string { return "th_main2" },
+		NewDMThread: func(context.Context, *BotProfile) (string, string, bool, error) {
+			return "dm_new", "dm_old", true, nil
+		},
+		PastDMThreads: func(context.Context, *BotProfile) ([]any, error) {
+			return []any{map[string]any{"threadId": "dm_old"}}, nil
+		},
 		ConsultBot: func(_ context.Context, target *BotProfile, question, _ string) (string, error) {
 			return "Answer from " + target.Slug + ": " + question, nil
 		},
@@ -853,6 +860,26 @@ func TestRoutesAndTurnTokenAntiSpoofing(t *testing.T) {
 	})
 	if rec.Code != 403 {
 		t.Fatalf("expected 403 when alma edits designer SOUL, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Starting over is the user's to do, not a turn's -> 403!
+	rec = doReq("POST", "/api/bots/"+desID+"/dm/new", map[string]any{}, map[string]string{
+		"X-Alma-Turn-Token": almaTok,
+	})
+	if rec.Code != 403 {
+		t.Fatalf("expected 403 when a turn starts a bot's chat over, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq("POST", "/api/bots/"+desID+"/dm/new", map[string]any{}, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"threadId":"dm_new"`) || !strings.Contains(rec.Body.String(), `"previousThreadId":"dm_old"`) {
+		t.Fatalf("new chat: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq("GET", "/api/bots/"+desID+"/dm/past", nil, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"threadId":"dm_old"`) {
+		t.Fatalf("past chats: %d %s", rec.Code, rec.Body.String())
+	}
+	// The default bot's chat is Alma's main conversation, wherever that is now.
+	if rec = doReq("GET", "/api/bots", nil, nil); !strings.Contains(rec.Body.String(), `"dmThreadId":"th_main2"`) {
+		t.Fatalf("the default bot stayed in the chat left behind: %s", rec.Body.String())
 	}
 
 	// Designer editing its OWN SOUL with valid token -> 200!

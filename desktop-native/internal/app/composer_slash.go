@@ -157,6 +157,11 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 			(search == "" || strings.Contains("side", lower) || strings.Contains("btw", lower) || strings.Contains(strings.ToLower(sd), lower)) {
 			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "side", name: "side", label: "/side", desc: sd})
 		}
+		// bots_new_chat.go
+		if nd := i18n.T("bots.newChat.command", "Start over with this bot in a new chat; this one is archived"); a.botDMFor(key) != nil &&
+			(search == "" || strings.Contains("new", lower) || strings.Contains(strings.ToLower(nd), lower)) {
+			s.items = append(s.items, cmpSlashItem{kind: cmpSlashBuiltIn, id: "new", name: "new", label: "/new", desc: nd})
+		}
 		// composer_fork_cmd.go
 		if fd := i18n.T("chat.forkCommand.description", "Fork this chat into a new one from its latest message"); !a.cmpCmdOwned(key, "fork") &&
 			(search == "" || strings.Contains("fork", lower) || strings.Contains(strings.ToLower(fd), lower)) {

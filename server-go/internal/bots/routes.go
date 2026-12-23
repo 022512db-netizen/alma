@@ -17,8 +17,17 @@ const Group = "bots"
 // RoutesDeps wires HTTP handlers to Orchestrator, DM creation, consultation,
 // group target discovery, and async delegation.
 type RoutesDeps struct {
-	Orchestrator     *Orchestrator
-	EnsureDMThread   func(ctx context.Context, bot *BotProfile) (string, error)
+	Orchestrator   *Orchestrator
+	EnsureDMThread func(ctx context.Context, bot *BotProfile) (string, error)
+	// MainThreadID is Alma's main conversation: the default bot's chat.
+	MainThreadID func(ctx context.Context) string
+	// NewDMThread puts a fresh chat in the place of the bot's current one,
+	// which is archived (prev); created is false when that one is still
+	// empty and stays.
+	NewDMThread func(ctx context.Context, bot *BotProfile) (threadID, prev string, created bool, err error)
+	// PastDMThreads is the bot's chats before the current one, newest
+	// first, each {threadId, until, title}.
+	PastDMThreads    func(ctx context.Context, bot *BotProfile) ([]any, error)
 	ConsultBot       func(ctx context.Context, target *BotProfile, question, callerLabel string) (string, error)
 	ListGroupTargets func(ctx context.Context) []GroupTargetView
 	AskBot           func(ctx context.Context, req AskBotRequest) (*DispatchedRunInfo, error)
@@ -161,6 +170,11 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 	reg.Handle("GET", "/api/bots", Group, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 		q := r.URL.Query()
 		includeDisabled := q.Get("all") == "1" || q.Get("includeDisabled") == "true"
+		if deps.MainThreadID != nil {
+			if id := deps.MainThreadID(r.Context()); id != "" {
+				_, _ = bots.EnsureDefaultBot(r.Context(), id)
+			}
+		}
 		list, err := bots.ListBots(r.Context(), includeDisabled)
 		if err != nil {
 			return writeErr(w, r, err)
@@ -387,6 +401,53 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 			bot = fresh
 		}
 		httpx.JSON(w, r, http.StatusOK, map[string]any{"bot": bot, "threadId": tid})
+		return nil
+	})
+
+	reg.Handle("POST", "/api/bots/:id/dm/new", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		if err := deps.requireUserAction(r, parseMap(body)); err != nil {
+			return writeErr(w, r, err)
+		}
+		bot, err := bots.GetBot(r.Context(), router.Param(r, "id"))
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		if bot == nil {
+			return writeErr(w, r, berr(404, "Bot not found"))
+		}
+		if deps.NewDMThread == nil {
+			return writeErr(w, r, berr(503, "DM thread creation unavailable"))
+		}
+		tid, prev, created, err := deps.NewDMThread(r.Context(), bot)
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		if fresh, _ := bots.GetBot(r.Context(), bot.ID); fresh != nil {
+			bot = fresh
+		}
+		out := map[string]any{"bot": bot, "threadId": tid, "created": created}
+		if prev != "" {
+			out["previousThreadId"] = prev
+		}
+		httpx.JSON(w, r, http.StatusOK, out)
+		return nil
+	})
+
+	reg.Handle("GET", "/api/bots/:id/dm/past", Group, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+		bot, err := bots.GetBot(r.Context(), router.Param(r, "id"))
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		if bot == nil {
+			return writeErr(w, r, berr(404, "Bot not found"))
+		}
+		past := []any{}
+		if deps.PastDMThreads != nil {
+			if past, err = deps.PastDMThreads(r.Context(), bot); err != nil {
+				return writeErr(w, r, err)
+			}
+		}
+		httpx.JSON(w, r, http.StatusOK, map[string]any{"threads": past})
 		return nil
 	})
 

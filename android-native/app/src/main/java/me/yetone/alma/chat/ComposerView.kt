@@ -146,6 +146,8 @@ import me.yetone.alma.design.MenuItem
 import me.yetone.alma.support.L10n
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.personal.BotNewChat
+import me.yetone.alma.personal.BotProfile
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
@@ -242,6 +244,8 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     var desktop by remember { mutableStateOf<me.yetone.alma.artifacts.ScreenLiveModel?>(null) }
     var showCamera by remember { mutableStateOf(false) }
     var attachError by remember { mutableStateOf<String?>(null) }
+    var startingNewChat by remember { mutableStateOf(false) }
+    var newChatError by remember { mutableStateOf<String?>(null) }
     val promptOptimizer = remember(model.threadId) { PromptOptimizer() }
     DisposableEffect(promptOptimizer) {
         onDispose { promptOptimizer.cancel(clearUndo = false) }
@@ -677,6 +681,31 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         }
     }
 
+    // What was typed after /new goes along to the new chat's field. It
+    // leaves this one only once the new chat is there.
+    fun startNewChat(bot: BotProfile, draft: String) {
+        if (startingNewChat) return
+        startingNewChat = true
+        Haptics.impact(Haptics.Impact.Light)
+        app.scope.launch {
+            try {
+                val tid = BotNewChat.start(app, bot, draft)
+                text = ""
+                tokens = emptyList()
+                if (draftKey != null) {
+                    ComposerDrafts.save(model.pairingId, draftKey, "")
+                    ComposerDrafts.flush()
+                }
+                // Alma's own page follows her new conversation by itself.
+                if (!(bot.isDefault && personalChat)) app.open(tid)
+            } catch (e: Exception) {
+                newChatError = e.message ?: "Request failed"
+            } finally {
+                startingNewChat = false
+            }
+        }
+    }
+
     fun primaryAction(voice: VoiceSend? = null, spoken: Boolean = false, byKey: Boolean = false) {
         if (model.isGenerating && !(text.trim().isNotEmpty() || attachments.isNotEmpty())) {
             if (!stopGuard.beginStop(model.isGenerating)) return
@@ -693,6 +722,11 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         if (!byKey && !spoken && stopGuard.isTapGuarded(model.isGenerating)) return
         if (!(text.trim().isNotEmpty() || attachments.isNotEmpty())) return
         val t = ComposerReferences.materialize(text.trim(), tokens)
+        if (voice == null && model.editing == null && attachments.isEmpty()) {
+            val rest = BotNewChat.command(t)
+            val bot = if (rest != null) app.bots.dmBot(model.threadId) else null
+            if (rest != null && bot != null) return startNewChat(bot, rest)
+        }
         val files = attachments.map { FileAttachment(it.mediaType, it.dataURL, it.filename) }
         val wasEditing = model.editing != null
         // Typed words fly to their bubble; the send claims the flight for
@@ -1175,6 +1209,13 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         app.scope.launch { model.compact() }
     }
 
+    fun runNew() {
+        val bot = app.bots.dmBot(model.threadId) ?: return
+        replaceRun("")
+        trigger = null
+        startNewChat(bot, ComposerReferences.materialize(text.trim(), tokens))
+    }
+
     fun pickKind(kind: ReferenceKindInfo) {
         Haptics.selection()
         replaceRun("@${kind.kind}:")
@@ -1399,7 +1440,9 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
             Box(Modifier.padding(top = 6.dp)) {
                 SlashMenu(
                     q, skills, prompts, plugins, model.skillIds.toSet(), model.messages.size > 1,
+                    canNew = app.bots.dmBot(model.threadId) != null,
                     onSkill = ::pickSkill, onPrompt = ::pickPrompt, onPlugin = ::pickPlugin, onCompact = ::runCompact,
+                    onNew = ::runNew,
                 )
             }
         }
@@ -1820,6 +1863,15 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
             showCamera = false
             if (bmp != null) addImage { AttachmentImage.jpeg(bmp) }
         }
+    }
+
+    newChatError?.let { msg ->
+        IosAlert(
+            title = "Couldn't start a new chat",
+            message = msg,
+            buttons = listOf(AlertButton("OK", AlertButton.Role.Cancel)),
+            onDismiss = { newChatError = null },
+        )
     }
 
     attachError?.let { msg ->

@@ -272,10 +272,13 @@ fun SlashMenu(
     plugins: List<PluginCommandInfo>?,
     selectedSkillIds: Set<String>,
     canCompact: Boolean,
+    /** In a bot's 1:1 chat: /new starts it over (BotNewChat). */
+    canNew: Boolean,
     onSkill: (SkillInfo) -> Unit,
     onPrompt: (PromptInfo) -> Unit,
     onPlugin: (PluginCommandInfo) -> Unit,
     onCompact: () -> Unit,
+    onNew: () -> Unit,
 ) {
     val q = query.lowercase()
     // 0 = name prefix, 1 = name substring, 2 = body only, 3 = no match — the
@@ -293,13 +296,17 @@ fun SlashMenu(
     val matchedPrompts = (prompts ?: emptyList()).map { it to score(it.name, it.content) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
     val matchedPlugins = (plugins ?: emptyList()).map { it to score(it.id, it.title + "\n" + it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
     val showCompact = canCompact && "compact".startsWith(q)
+    val showNew = canNew && "new".startsWith(q)
     val loading = skills == null || prompts == null || plugins == null
-    val isEmpty = !showCompact && matchedSkills.isEmpty() && matchedPrompts.isEmpty() && matchedPlugins.isEmpty()
+    val isEmpty = !showCompact && !showNew && matchedSkills.isEmpty() && matchedPrompts.isEmpty() && matchedPlugins.isEmpty()
 
     PickerPanel(300.dp) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
+            if (showNew || showCompact) PickerSectionHeader("Commands")
+            if (showNew) {
+                PickerRow("square.and.pencil", "/new", "Start over with this bot in a new chat; this one is archived", action = onNew)
+            }
             if (showCompact) {
-                PickerSectionHeader("Commands")
                 PickerRow("rectangle.compress.vertical", "/compact", "Fold older turns into a summary", action = onCompact)
             }
             if (matchedPrompts.isNotEmpty()) {

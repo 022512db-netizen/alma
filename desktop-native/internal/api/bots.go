@@ -262,6 +262,19 @@ func (c *Client) OpenBotDM(ctx context.Context, id string) (string, error) {
 	return out.ThreadID, nil
 }
 
+// NewBotDM puts a fresh chat in the place of the bot's current one, which
+// goes to Archived (POST /api/bots/:id/dm/new). When the current one is
+// still empty it stays, and its id comes back.
+func (c *Client) NewBotDM(ctx context.Context, id string) (string, error) {
+	var out struct {
+		ThreadID string `json:"threadId"`
+	}
+	if err := c.do(ctx, "POST", "/api/bots/"+url.PathEscape(id)+"/dm/new", map[string]any{}, &out); err != nil {
+		return "", err
+	}
+	return out.ThreadID, nil
+}
+
 func (c *Client) DecideBotProposal(ctx context.Context, id, decision string) error {
 	return c.do(ctx, "POST", "/api/bots/proposals/"+url.PathEscape(id), map[string]any{"decision": decision}, nil)
 }

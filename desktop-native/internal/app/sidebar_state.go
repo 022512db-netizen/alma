@@ -589,6 +589,7 @@ type sbMeta struct {
 	personalRunDispatch bool
 	snoozedUntil        time.Time
 	snoozeReason        string
+	BotDm               string // the bot whose chat it is or was (bots_new_chat.go)
 }
 
 var (
@@ -629,6 +630,7 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		PersonalRun     json.RawMessage `json:"personalRun"`
 		SnoozedUntil    string          `json:"snoozedUntil"`
 		SnoozeReason    string          `json:"snoozeReason"`
+		BotDm           json.RawMessage `json:"botDm"`
 	}
 	err := json.Unmarshal(t.Metadata, &raw)
 	m = sbMeta{
@@ -655,6 +657,13 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 			m.isCronTruthy = v != 0
 		default:
 			m.isCronTruthy = true
+		}
+		if len(raw.BotDm) > 0 {
+			var dm struct {
+				BotID string `json:"botId"`
+			}
+			_ = json.Unmarshal(raw.BotDm, &dm)
+			m.BotDm = dm.BotID
 		}
 		if tc := bytes.TrimSpace(raw.TeamChannel); len(tc) > 0 && !bytes.Equal(tc, jsonNullBytes) && !bytes.Equal(tc, jsonFalseBytes) {
 			m.hasTeamChannel = true

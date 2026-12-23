@@ -464,6 +464,12 @@ suspend fun AlmaApi.openBotDM(id: String): String {
     return j?.get("threadId")?.string?.takeIf { it.isNotEmpty() } ?: throw ApiError(500, "Missing DM threadId")
 }
 
+/** The bot's new chat in the place of its current one (BotNewChat). */
+suspend fun AlmaApi.newBotDM(id: String): String {
+    val j = check(backend.post("/api/bots/${encodeSeg(id)}/dm/new", JsonValue.Obj(emptyMap()))).json
+    return j?.get("threadId")?.string?.takeIf { it.isNotEmpty() } ?: throw ApiError(500, "Missing DM threadId")
+}
+
 suspend fun AlmaApi.decideBotProposal(id: String, approve: Boolean) {
     check(backend.post("/api/bots/proposals/${encodeSeg(id)}", JsonValue.of("decision" to if (approve) "approve" else "deny")))
 }

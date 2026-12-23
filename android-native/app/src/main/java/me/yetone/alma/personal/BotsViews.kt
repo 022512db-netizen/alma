@@ -970,6 +970,20 @@ private fun BotsDirectoryRoot(
         }
     }
 
+    fun newChat(bot: BotProfile) {
+        busy = true
+        errorText = null
+        scope.launch {
+            try {
+                onOpenThread(BotNewChat.start(app, bot))
+            } catch (e: Throwable) {
+                errorText = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun decideProposal(id: String, approve: Boolean) {
         val api = app.api ?: return
         busy = true
@@ -1045,11 +1059,14 @@ private fun BotsDirectoryRoot(
             ) {
                 app.bots.bots.forEach { bot ->
                     BotDirectoryRow(
+                        app = app,
                         bot = bot,
                         mood = app.botMood(bot),
                         busy = busy,
                         onOpen = { onPush(BotsNavPage.BOT_PREFIX + bot.id) },
                         onOpenDM = { openDM(bot) },
+                        onNewChat = { newChat(bot) },
+                        onPastChat = onOpenThread,
                         onDelete = { pendingDelete = bot },
                     )
                 }
@@ -1150,14 +1167,29 @@ internal const val BOT_DELETE_MESSAGE = "It leaves its rooms and group chats. It
  */
 @Composable
 private fun BotDirectoryRow(
+    app: AppModel,
     bot: BotProfile,
     mood: BotMood,
     busy: Boolean,
     onOpen: () -> Unit,
     onOpenDM: () -> Unit,
+    onNewChat: () -> Unit,
+    onPastChat: (String) -> Unit,
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    // Looked up as the menu opens. The default bot's are Alma's own past
+    // conversations.
+    var past by remember(bot.id) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    LaunchedEffect(menu) {
+        if (!menu) return@LaunchedEffect
+        past = if (bot.isDefault) {
+            runCatching { app.api?.personalPast() }.getOrNull()?.take(BotNewChat.PAST_MAX)
+                ?.map { it.threadId to it.title.ifEmpty { "New Chat" } } ?: past
+        } else {
+            BotNewChat.past(bot, app.threads).map { it.id to BotNewChat.title(it.title, bot) }
+        }
+    }
     val anchor = rememberContextMenuAnchor()
     Box(Modifier.contextMenuAnchor(anchor)) {
         SwipeRow(
@@ -1177,6 +1209,10 @@ private fun BotDirectoryRow(
         }
         IosContextMenu(menu, { menu = false }, listOfNotNull(
             MenuItem("Open 1:1 Chat", "bubble.left", enabled = !busy && bot.enabled) { onOpenDM() },
+            MenuItem("New Chat", "square.and.pencil", enabled = !busy && bot.enabled) { onNewChat() },
+            if (past.isNotEmpty()) MenuItem("Past Chats", "clock.arrow.circlepath", children = past.map { (id, title) ->
+                MenuItem(title, "bubble.left") { onPastChat(id) }
+            }) else null,
             if (!bot.isDefault) MenuItem("Delete Bot", "trash", destructive = true) { onDelete() } else null,
         ), anchor, previewBackground = LocalSectionFill.current ?: Theme.Surface.cell) {
             BotDirectoryRowContent(bot, mood, busy, Modifier, onOpen = {}, onOpenDM = {}, onLongClick = null, separator = false)

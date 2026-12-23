@@ -8123,6 +8123,10 @@
         "thinkingTwo": "{{a}} 和 {{b}} 正在思考",
         "thinkingMore": "{{a}} 和其他 {{n}} 位正在思考",
         "errOpenDM": "无法打开机器人私聊：{{error}}",
+        "newChat": {
+            "command": "和这个机器人开始一段新对话，当前这段归档",
+            "failed": "无法开始新对话：{{error}}"
+        },
         "sidebar": {
             "title": "机器人与房间",
             "titleWithNew": "机器人与房间（{{count}} 个新提案）",

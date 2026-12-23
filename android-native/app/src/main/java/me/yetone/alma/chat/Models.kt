@@ -40,6 +40,9 @@ data class ChatThread(
      *  list asks for every chat on each render. */
     val isBackgroundRun: Boolean = raw["metadata"]?.get("personalRun")?.isNull == false
 
+    /** The bot this is (or was) the 1:1 chat of (`metadata.botDm`). */
+    val botDmId: String? = raw["metadata"]?.get("botDm")?.get("botId")?.string
+
     /** The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox, todo,
      *  in_progress, done or archived. Inbox when unset. */
     val gtdStatus: String = raw["metadata"]?.get("gtdStatus")?.string?.ifEmpty { null } ?: "inbox"

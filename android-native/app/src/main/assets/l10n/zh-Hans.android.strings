@@ -429,6 +429,9 @@
 "Send Right Away" = "选中即发送";
 "Hold Send, slide up to a phrase and let go to put it in the message." = "按住发送按钮，往上滑到某个短句，松手就填进输入框。";
 "Past Chats" = "过往对话";
+"Couldn't start a new chat" = "无法开始新对话";
+"Start over with this bot in a new chat; this one is archived" = "和这个机器人开始一段新对话，当前这段归档";
+"Update Alma on your computer to start a new chat with a bot." = "更新电脑上的 Alma 后才能和机器人开始新对话。";
 "Chat Order" = "对话顺序";
 /* X: @iamforu_ — Settings → Providers */
 "Providers" = "提供商";

@@ -508,6 +508,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Chosen() {
 						a.openBotDM(bot.ID)
 					}
+					a.botChatsMenu(m, &bot) // bots_new_chat.go
 					if m.Item(T("settings.bots.editBotMenu", "Edit Bot…")).Chosen() {
 						a.botsOpenEditor(bot.ID)
 					}

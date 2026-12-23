@@ -25,6 +25,7 @@ type botsState struct {
 	loading  bool
 	dirty    bool
 	loadedAt time.Time
+	newChat  bool // a new chat is being made (bots_new_chat.go)
 
 	speaking map[string]*api.BotAuthorMeta // threadId -> currently generating bot
 	// thinking is each room's members thinking now, as the newest
