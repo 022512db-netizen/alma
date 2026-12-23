@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -469,6 +470,11 @@ func parsePiPendingSubagents(lines []string, fallbackMS float64) []PendingSubage
 
 // ---- agy ----
 
+// agyIdle: agy's own word that an agent stopped without a message from it:
+// canceled by the user, or gone idle with or without a report. The name is
+// the agent's id, in quotes or among other words.
+var agyIdle = regexp.MustCompile(`Subagent ([^\n]{1,200}?) (?:has been explicitly cancell?ed|has gone idle|went idle)`)
+
 type agyPendingCall struct {
 	name      string
 	recipient string
@@ -532,6 +538,10 @@ func parseAgyPendingSubagents(lines []string, fallbackMS float64) []PendingSubag
 		order = nil
 	}
 
+	// The agent that launched this session wrote its first message: a report
+	// to it ends the work, nothing is waited for.
+	parent := ""
+
 	var waiting []agyPendingCall
 	for i, item := range parsed {
 		if !keep[i] {
@@ -548,11 +558,14 @@ func parseAgyPendingSubagents(lines []string, fallbackMS float64) []PendingSubag
 				args := get(c, "args")
 				pc := agyPendingCall{name: name}
 				switch name {
+				// Each argument is JSON text (agyArg): a recipient read with
+				// its quotes was an agent no message ever answered for, and
+				// the chat said Working for half an hour (Discord: eon lee).
 				case "send_message":
-					pc.recipient, _ = get(args, "Recipient").(string)
+					pc.recipient, _ = agyArg(get(args, "Recipient")).(string)
 				case "manage_subagents":
-					pc.action, _ = get(args, "Action").(string)
-					if list, ok := get(args, "ConversationIds").([]any); ok {
+					pc.action, _ = agyArg(get(args, "Action")).(string)
+					if list, ok := agyArg(get(args, "ConversationIds")).([]any); ok {
 						for _, x := range list {
 							if s, ok := x.(string); ok && s != "" {
 								pc.killIDs = append(pc.killIDs, s)
@@ -578,7 +591,7 @@ func parseAgyPendingSubagents(lines []string, fallbackMS float64) []PendingSubag
 					upsert(cid, at)
 				}
 			case "send_message":
-				if pc.recipient != "" {
+				if pc.recipient != parent {
 					upsert(pc.recipient, at)
 				}
 			case "manage_subagents":
@@ -601,6 +614,16 @@ func parseAgyPendingSubagents(lines []string, fallbackMS float64) []PendingSubag
 			}
 			for _, m := range agyMessage.FindAllStringSubmatch(content, -1) {
 				remove(m[2])
+				if item.step == 0 && m[2] != "system" {
+					parent = m[2]
+				}
+			}
+			for _, m := range agyIdle.FindAllStringSubmatch(content, -1) {
+				for _, id := range slices.Clone(order) {
+					if strings.Contains(m[1], id) {
+						remove(id)
+					}
+				}
 			}
 		}
 	}

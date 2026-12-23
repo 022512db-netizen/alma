@@ -135,6 +135,34 @@ describe('subagents-active', () => {
         expect(parsePendingSubagents('codex', [...lines, closeLine], T0)).toHaveLength(0);
     });
 
+    // agy's arguments are JSON text, and an agent can stop without a message of
+    // its own (Discord: eon lee — "Working" for 30 minutes after the end).
+    it('lets go of an agy agent that answered, was killed, was canceled or went idle', () => {
+        let step = 0;
+        const line = (o: Record<string, unknown>) => JSON.stringify({ step_index: step++, created_at: new Date(T0).toISOString(), ...o });
+        const call = (name: string, args: Record<string, string>, content: string) => [
+            line({ type: 'PLANNER_RESPONSE', tool_calls: [{ name, args }] }),
+            line({ type: 'GENERIC', status: 'DONE', content }),
+        ];
+        const says = (sender: string, content: string) =>
+            line({ type: 'SYSTEM_MESSAGE', content: `[Message] timestamp=2026-12-23T12:00:00Z sender=${sender} priority=LOW content=${content}` });
+        const ids = (l: string[]) => parsePendingSubagents('agy', l, T0).map(p => p.agentId);
+
+        const report = [says('a7f5', 'Run it'), ...call('send_message', { Recipient: '"a7f5"' }, 'Message sent')];
+        expect(ids(report)).toEqual([]);
+        const lines = [...report, ...call('send_message', { Recipient: '"8d5e"' }, 'Message sent')];
+        expect(ids(lines)).toEqual(['8d5e']);
+        for (const end of [
+            [says('8d5e', 'Done')],
+            call('manage_subagents', { Action: '"kill"', ConversationIds: '["8d5e"]' }, 'ok'),
+            call('manage_subagents', { Action: '"kill_all"' }, 'ok'),
+            [says('system', 'Subagent "8d5e" has been explicitly canceled by the user and will be idle until you send a message to it directly.')],
+            [says('system', 'Subagent 8d5e has gone idle. This was the most recent response: Done')],
+            [says('system', 'Subagent Researcher (8d5e) went idle without reporting anything back.')],
+        ]) expect(ids([...lines, ...end])).toEqual([]);
+        expect(ids([...lines, says('system', 'Subagent 77aa has gone idle.')])).toEqual(['8d5e']);
+    });
+
     it('checks agyDirs and codexHomes child transcripts for done state', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sub-active-dirs-'));
         try {

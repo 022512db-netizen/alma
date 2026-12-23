@@ -10,7 +10,7 @@
 import fs from 'fs';
 import path from 'path';
 import { findAgyTranscript } from './agy-session';
-import { validSessionId } from './transcript';
+import { agyArg, validSessionId } from './transcript';
 
 export interface PendingSubagent {
     kind: 'claude_bg' | 'claude_teammate' | 'pi' | 'agy' | 'codex';
@@ -306,6 +306,10 @@ function extractAgyConversationId(content: string): string {
     return RE_AGY_CONV_JSON.exec(content)?.[1] ?? RE_AGY_CONV_TEXT.exec(content)?.[1] ?? '';
 }
 
+// agy's own word that an agent stopped without a message from it: canceled
+// by the user, or gone idle with or without a report.
+const RE_AGY_IDLE = /Subagent ([^\n]{1,200}?) (?:has been explicitly cancell?ed|has gone idle|went idle)/g;
+
 function parseAgyPendingSubagents(lines: string[], fallbackMs: number): PendingSubagent[] {
     const parsed: { step: number; obj: Record<string, any> }[] = [];
     for (const raw of lines) {
@@ -328,6 +332,9 @@ function parseAgyPendingSubagents(lines: string[], fallbackMs: number): PendingS
         else byId.set(id, { kind: 'agy', agentId: id, launchedAtMs: at });
     };
 
+    // The agent that launched this session wrote its first message: a report
+    // to it ends the work, nothing is waited for.
+    let parent = '';
     let waiting: { name: string; recipient: string; action: string; killIds: string[] }[] = [];
     for (let i = 0; i < parsed.length; i++) {
         if (!keep[i]) continue;
@@ -340,12 +347,16 @@ function parseAgyPendingSubagents(lines: string[], fallbackMs: number): PendingS
                 const name = typeof c?.name === 'string' ? c.name : '';
                 const args = c?.args && typeof c.args === 'object' ? c.args : {};
                 const pc = { name, recipient: '', action: '', killIds: [] as string[] };
-                if (name === 'send_message' && typeof args.Recipient === 'string') {
-                    pc.recipient = args.Recipient;
+                // Each argument is JSON text (agyArg), a string with quotes of
+                // its own (Discord: eon lee).
+                const str = (v: unknown) => (typeof v === 'string' ? v : '');
+                if (name === 'send_message') {
+                    pc.recipient = str(agyArg(args.Recipient));
                 } else if (name === 'manage_subagents') {
-                    pc.action = typeof args.Action === 'string' ? args.Action : '';
-                    if (Array.isArray(args.ConversationIds)) {
-                        pc.killIds = args.ConversationIds.filter((x: unknown): x is string => typeof x === 'string' && !!x);
+                    pc.action = str(agyArg(args.Action));
+                    const ids = agyArg(args.ConversationIds);
+                    if (Array.isArray(ids)) {
+                        pc.killIds = ids.filter((x: unknown): x is string => typeof x === 'string' && !!x);
                     }
                 }
                 waiting.push(pc);
@@ -357,7 +368,7 @@ function parseAgyPendingSubagents(lines: string[], fallbackMs: number): PendingS
             if (pc.name === 'invoke_subagent') {
                 const cid = extractAgyConversationId(content);
                 if (cid) upsert(cid, at);
-            } else if (pc.name === 'send_message' && pc.recipient) {
+            } else if (pc.name === 'send_message' && pc.recipient !== parent) {
                 upsert(pc.recipient, at);
             } else if (pc.name === 'manage_subagents') {
                 if (pc.action === 'kill_all') byId.clear();
@@ -370,7 +381,13 @@ function parseAgyPendingSubagents(lines: string[], fallbackMs: number): PendingS
             }
             RE_AGY_MESSAGE.lastIndex = 0;
             let m: RegExpExecArray | null;
-            while ((m = RE_AGY_MESSAGE.exec(e.content))) byId.delete(m[2]);
+            while ((m = RE_AGY_MESSAGE.exec(e.content))) {
+                byId.delete(m[2]);
+                if (parsed[i].step === 0 && m[2] !== 'system') parent = m[2];
+            }
+            for (const [, name] of e.content.matchAll(RE_AGY_IDLE)) {
+                for (const id of [...byId.keys()]) if (name.includes(id)) byId.delete(id);
+            }
         }
     }
     return [...byId.values()];

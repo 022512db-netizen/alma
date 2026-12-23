@@ -2925,7 +2925,7 @@ function agyResult(raw: string): string {
 }
 
 /** agy writes each argument as JSON text: `"\"ls\""`, `"false"`, `"100"`. */
-function agyArg(v: unknown): unknown {
+export function agyArg(v: unknown): unknown {
     if (typeof v !== 'string') return v;
     try {
         return JSON.parse(v);

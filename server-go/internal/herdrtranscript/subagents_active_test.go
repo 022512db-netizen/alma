@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -262,6 +263,63 @@ func TestAgyPendingSubagentsLifecycle(t *testing.T) {
 	if got := ParsePendingSubagents(Agy, rewound, nowMS); len(got) != 0 {
 		t.Fatalf("rewind did not drop rolled-back agy subagent: %+v", got)
 	}
+}
+
+// agy writes each argument as JSON text, so a string has quotes of its own:
+// an agent written to is the one that answers, and one killed is gone
+// (Discord: eon lee — a finished session said Working for up to 30 minutes).
+func TestAgyPendingSubagentsQuotedArgs(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	nowMS := float64(now.UnixMilli())
+	ts := now.Format(time.RFC3339Nano)
+	step := 0
+	line := func(m map[string]any) string {
+		step++
+		m["step_index"], m["created_at"] = step, ts
+		return jsLine(m)
+	}
+	call := func(name string, args map[string]any, result string) []string {
+		return []string{
+			line(map[string]any{"type": "PLANNER_RESPONSE", "tool_calls": []any{map[string]any{"name": name, "args": args}}}),
+			line(map[string]any{"type": "GENERIC", "status": "DONE", "content": result}),
+		}
+	}
+	says := func(id string) string {
+		return line(map[string]any{"type": "SYSTEM_MESSAGE", "content": "[Message] timestamp=" + ts + " sender=" + id + " content=Done"})
+	}
+	check := func(when string, lines []string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, p := range ParsePendingSubagents(Agy, lines, nowMS) {
+			got = append(got, p.AgentID)
+		}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("%s: pending %q, want %q", when, got, want)
+		}
+	}
+	lines := append(call("invoke_subagent", nil, `{"conversationId":"8d5e"}`), says("8d5e"))
+	check("answered", lines)
+	lines = append(lines, call("send_message", map[string]any{"Recipient": `"8d5e"`, "Message": `"more"`}, "Message sent")...)
+	check("written to", lines, "8d5e")
+	check("answered again", append(lines[:len(lines):len(lines)], says("8d5e")))
+	check("killed", append(lines[:len(lines):len(lines)], call("manage_subagents", map[string]any{"Action": `"kill"`, "ConversationIds": `["8d5e"]`}, "ok")...))
+	// Stopped without a message of its own: agy's notices, sender=system.
+	for _, notice := range []string{
+		`Subagent "8d5e" has been explicitly canceled by the user and will be idle until you send a message to it directly.`,
+		`Subagent 8d5e has gone idle. This was the subagent's most recent response: Done`,
+		`Subagent Researcher (8d5e) went idle without reporting anything back. Check its work, or send it a message at that id asking it to report back.`,
+	} {
+		check(notice, append(lines[:len(lines):len(lines)], line(map[string]any{
+			"type": "SYSTEM_MESSAGE", "content": "[Message] timestamp=" + ts + " sender=system priority=MESSAGE_PRIORITY_LOW content=" + notice})))
+	}
+	check("another one idle", append(lines[:len(lines):len(lines)], line(map[string]any{
+		"type": "SYSTEM_MESSAGE", "content": "[Message] timestamp=" + ts + " sender=system priority=MESSAGE_PRIORITY_LOW content=Subagent 77aa has gone idle."})), "8d5e")
+	check("all killed", append(lines[:len(lines):len(lines)], call("manage_subagents", map[string]any{"Action": `"kill_all"`}, "ok")...))
+
+	// In an agent's own session, the report to the one that launched it.
+	step = -1
+	own := append([]string{says("a7f5")}, call("send_message", map[string]any{"Recipient": `"a7f5"`}, "Message sent")...)
+	check("reported to its parent", own)
 }
 
 func TestCodexPendingSubagentsLifecycle(t *testing.T) {
