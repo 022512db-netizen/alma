@@ -210,6 +210,8 @@ type Service struct {
 	// agent opened by the Go ACP host and the slash commands it gave (a
 	// JSON array); ok false leaves the request to Node.
 	ACPCommands func(ctx context.Context, db *sql.DB, threadID, providerID string, provider *jsonx.Object) (cmds any, ok bool)
+
+	sent sentLists // the last chat lists sent to clients that take a difference
 }
 
 var threadsTable = &dbrow.Table{Name: "chat_threads", Cols: []dbrow.Col{
@@ -558,6 +560,10 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	})
 	if err != nil {
 		return err
+	}
+	if q["delta"] == "1" {
+		s.sendList(w, r, out)
+		return nil
 	}
 	httpx.JSON(w, r, 200, out)
 	return nil

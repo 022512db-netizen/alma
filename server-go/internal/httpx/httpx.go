@@ -30,10 +30,21 @@ const BodyLimit = 50 * 1024 * 1024
 
 // JSON sends v as res.json does (status, then JSON.stringify of v).
 func JSON(w http.ResponseWriter, r *http.Request, status int, v any) {
-	b := jsonBufs.Get().(*bytes.Buffer)
-	b.Reset()
+	b := Buffer()
 	jsonx.MarshalTo(b, v)
 	Send(w, r, status, "application/json; charset=utf-8", b.Bytes())
+	PutBuffer(b)
+}
+
+// Buffer is an empty buffer from the ones responses are built in; give it
+// back with PutBuffer once its bytes are sent.
+func Buffer() *bytes.Buffer {
+	b := jsonBufs.Get().(*bytes.Buffer)
+	b.Reset()
+	return b
+}
+
+func PutBuffer(b *bytes.Buffer) {
 	if b.Cap() <= 8<<20 {
 		jsonBufs.Put(b)
 	}
@@ -70,7 +81,18 @@ func Send(w http.ResponseWriter, r *http.Request, status int, contentType string
 		w.WriteHeader(status)
 		return
 	}
-	etag := ETag(body)
+	send(w, r, status, contentType, ETag(body), body)
+}
+
+// SendTagged is Send for a body whose ETag is worked out already, or is
+// not of these bytes.
+func SendTagged(w http.ResponseWriter, r *http.Request, status int, contentType, etag string, body []byte) {
+	Common(w.Header())
+	send(w, r, status, contentType, etag, body)
+}
+
+func send(w http.ResponseWriter, r *http.Request, status int, contentType, etag string, body []byte) {
+	h := w.Header()
 	h.Set("ETag", etag)
 	if Fresh(r, status, etag) {
 		w.WriteHeader(http.StatusNotModified)
