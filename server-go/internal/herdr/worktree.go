@@ -700,6 +700,9 @@ func windowsPathOfMsys(p string) string {
 type gitSeen struct {
 	at   float64
 	repo *bool
+	// main: the repository's own folder when this one is in a worktree of
+	// it, "" otherwise.
+	main string
 }
 
 // GitRepoCache is GitRepoCache: whether folders are in a git repository,
@@ -732,6 +735,13 @@ func NewGitRepoCache(onChange func(), exec func() MachineExec, ttlMs float64, no
 // (another machine's is asked once at a time, the old answer standing
 // meanwhile).
 func (c *GitRepoCache) IsRepo(cwd, machine string) bool {
+	repo, _ := c.Look(cwd, machine)
+	return repo
+}
+
+// Look is IsRepo with the main folder of the repository cwd is a worktree
+// of ("" for the main folder itself).
+func (c *GitRepoCache) Look(cwd, machine string) (repo bool, main string) {
 	key := machine + "\x00" + cwd
 	now := c.now()
 	c.mu.Lock()
@@ -747,40 +757,44 @@ func (c *GitRepoCache) IsRepo(cwd, machine string) bool {
 		}
 		if now-s.at < ttl {
 			c.mu.Unlock()
-			return was
+			return was, s.main
 		}
 	}
 	if machine == "" {
 		c.mu.Unlock()
-		repo := hasGitUp(cwd)
+		repo, main := hasGitUp(cwd), worktreeMainUp(cwd)
 		c.mu.Lock()
-		c.seen[key] = gitSeen{at: now, repo: &repo}
+		c.seen[key] = gitSeen{at: now, repo: &repo, main: main}
 		c.mu.Unlock()
-		return repo
+		return repo, main
 	}
 	exec := c.exec()
 	if exec == nil {
 		c.mu.Unlock()
-		return was
+		return was, s.main
 	}
 	var keep *bool
 	if had {
 		keep = s.repo
 	}
-	c.seen[key] = gitSeen{at: now, repo: keep}
+	c.seen[key] = gitSeen{at: now, repo: keep, main: s.main}
 	goFn := c.goFn
 	c.mu.Unlock()
 	ask := func() {
-		r, err := exec(machine, "git -C "+machineShq(cwd)+" rev-parse --is-inside-work-tree", 10)
+		r, err := exec(machine, "git -C "+machineShq(cwd)+" rev-parse --is-inside-work-tree --git-dir", 10)
 		if err != nil {
 			return
 		}
-		repo := r.Code == 0 && jsonx.TrimJS(string(r.Stdout)) == "true"
+		in, gitDir, _ := strings.Cut(jsonx.TrimJS(string(r.Stdout)), "\n")
+		repo, main := r.Code == 0 && jsonx.TrimJS(in) == "true", ""
+		if repo {
+			main = mainOfGitDir(gitDir)
+		}
 		c.mu.Lock()
-		before := c.seen[key].repo
-		c.seen[key] = gitSeen{at: c.now(), repo: &repo}
+		before := c.seen[key]
+		c.seen[key] = gitSeen{at: c.now(), repo: &repo, main: main}
 		c.mu.Unlock()
-		if (before == nil || *before != repo) && c.onChange != nil {
+		if (before.repo == nil || *before.repo != repo || before.main != main) && c.onChange != nil {
 			c.onChange()
 		}
 	}
@@ -789,7 +803,7 @@ func (c *GitRepoCache) IsRepo(cwd, machine string) bool {
 	} else {
 		go ask()
 	}
-	return was
+	return was, s.main
 }
 
 // hasGitUp is hasGitUp: a .git (folder or file) in cwd or a folder above it.

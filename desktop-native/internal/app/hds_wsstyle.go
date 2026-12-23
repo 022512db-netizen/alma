@@ -290,6 +290,7 @@ func hdsPopTick(c *ui.Context, p *theme.Palette, key, label string, on bool) ui.
 
 // hdsSortSpaces is the spaces in the chosen order; ties keep herdr's.
 // Pinned workspaces always lead in pin order, regardless of sort mode.
+// Worktrees come right after their repository's own space.
 // A space's status is its most pressing agent's, as on iOS.
 func hdsSortSpaces(snap herdr.Snapshot, by string, pinned ...string) []herdr.Workspace {
 	out := append([]herdr.Workspace(nil), snap.Workspaces...)
@@ -344,8 +345,9 @@ func hdsSortSpaces(snap herdr.Snapshot, by string, pinned ...string) []herdr.Wor
 			}
 			return ri >= 0 && rj < 0
 		})
+		return herdr.NestWorktrees(out, func(w herdr.Workspace) bool { return wsRank(w) >= 0 })
 	}
-	return out
+	return herdr.NestWorktrees(out, nil)
 }
 
 // hdsNameLess orders names as Finder does: case aside, digit runs by value.

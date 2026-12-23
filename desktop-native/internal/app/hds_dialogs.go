@@ -215,8 +215,14 @@ func (a *App) hdsCloseDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hds
 		desc = i18n.T("herdr.close.workspaceDescription", "Every tab in this workspace closes, and their agents quit.")
 		action = i18n.T("herdr.close.workspaceAction", "Close workspace")
 	}
+	title := i18n.T("herdr.close.title", "Close {{name}}?", "name", name)
+	if pd.kind == "closeWorktree" {
+		title = i18n.T("herdr.worktree.removeTitle", "Remove the worktree {{name}}?", "name", pd.ws.Title())
+		desc = i18n.T("herdr.worktree.removeDescription", "Its folder is deleted, with the files git ignores in it (such as .env), and the workspace closes. The branch stays.")
+		action = i18n.T("herdr.worktree.remove", "Remove worktree")
+	}
 	cancel := func() { s.pending = nil }
-	g3AlertDialog(c, p, "hds-close", &s.closePres, open, cancel, i18n.T("herdr.close.title", "Close {{name}}?", "name", name), desc, func() {
+	g3AlertDialog(c, p, "hds-close", &s.closePres, open, cancel, title, desc, func() {
 		if pd.kind == "closeTab" {
 			ui.Row(c).Grow(1).AlignSelf(ui.Center).Children(func() {
 				if sCheckbox(c, p, i18n.T("sidebar.deleteConfirm.dontAskAgain", "Don't ask again"), s.closeSkip, false) {
@@ -247,9 +253,15 @@ func (a *App) hdsClose(sel hdsSel, pd hdsPending) {
 	shown := a.hds.shownPane
 	go func() {
 		var err error
-		if pd.kind == "closeWorkspace" {
+		switch pd.kind {
+		case "closeWorktree":
+			if err = st.RemoveWorktree(a.ctx, pd.ws); err != nil {
+				a.hdsFail("herdr.worktree.removeFailed", "Couldn't remove the worktree: {{error}}", hdsWorktreeWhy(err))
+				return
+			}
+		case "closeWorkspace":
 			err = st.CloseWorkspace(a.ctx, pd.ws)
-		} else {
+		default:
 			err = st.CloseTab(a.ctx, pd.tab)
 		}
 		if err != nil {
@@ -261,7 +273,7 @@ func (a *App) hdsClose(sel hdsSel, pd hdsPending) {
 				return
 			}
 			pane := sel.State.Snapshot.FindPane(shown)
-			if pane != nil && (pane.TabID == pd.tab.ID || pd.ws.Has(pane.WorkspaceID) && pd.kind == "closeWorkspace") {
+			if pane != nil && (pane.TabID == pd.tab.ID || pd.ws.Has(pane.WorkspaceID) && pd.kind != "closeTab") {
 				a.navigate("/agents")
 			}
 		})
@@ -300,6 +312,34 @@ func hdsRecentFolders(snap herdr.Snapshot) []string {
 		out = out[:8]
 	}
 	return out
+}
+
+// hdsEnterSpace shows a workspace just made, by its first shell pane: a
+// chat agent on its new chat page, which starts it there on the first send
+// (hds_launch.go), any other started already, or the shell itself.
+func (a *App) hdsEnterSpace(host string, st *herdr.Store, pane string, agent herdr.AgentKind, cwd, permMode string) {
+	chat := herdr.AgentHasChat(string(agent))
+	snap := st.State().Snapshot
+	var ws *herdr.Workspace
+	if p := snap.FindPane(pane); p != nil {
+		ws = snap.FindWorkspace(p.WorkspaceID)
+		if ws != nil && ws.Folder != "" {
+			cwd = ws.Folder
+		} else if p.Cwd != "" {
+			cwd = p.Cwd
+		}
+	}
+	if !chat || ws == nil {
+		if chat {
+			go st.StartAgentWithPerm(agent, pane, permMode)
+		}
+		a.hdsOpenNewPane(host, pane)
+		return
+	}
+	cr := &hdsCreating{id: hdsCreatingID(), host: host, store: st, ws: *ws, agent: agent, cwd: cwd, lazy: true, pane: pane}
+	cr.draft = &hdcDraft{caret: -1, hov: -1, focus: true}
+	a.hds.creating = cr
+	a.navigate(herdr.PaneRoute(host, cr.id))
 }
 
 // hdsNewWorkspaceDialog is NewWorkspaceDialog: max-w-[480px]; a folder, a
@@ -352,28 +392,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 				if agent == "" || pane == "" {
 					return
 				}
-				snap := st.State().Snapshot
-				var ws *herdr.Workspace
-				cwd := folder
-				if p := snap.FindPane(pane); p != nil {
-					ws = snap.FindWorkspace(p.WorkspaceID)
-					if ws != nil && ws.Folder != "" {
-						cwd = ws.Folder
-					} else if p.Cwd != "" {
-						cwd = p.Cwd
-					}
-				}
-				if !chat || ws == nil {
-					if chat {
-						go st.StartAgentWithPerm(agent, pane, permMode)
-					}
-					a.hdsOpenNewPane(host, pane)
-					return
-				}
-				cr := &hdsCreating{id: hdsCreatingID(), host: host, store: st, ws: *ws, agent: agent, cwd: cwd, lazy: true, pane: pane}
-				cr.draft = &hdcDraft{caret: -1, hov: -1, focus: true}
-				a.hds.creating = cr
-				a.navigate(herdr.PaneRoute(host, cr.id))
+				a.hdsEnterSpace(host, st, pane, agent, folder, permMode)
 			})
 		}()
 	}

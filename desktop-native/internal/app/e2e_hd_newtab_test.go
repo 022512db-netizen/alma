@@ -40,6 +40,14 @@ type hdNewTabHost struct {
 	// makes one; wtFail fails the next such ask with it.
 	wtDelay time.Duration
 	wtFail  string
+	// wts is GET /api/herdr/worktrees' answer; with it w1 is the
+	// repository's main folder and w2 one of its worktrees. gone is the
+	// workspaces whose worktree was removed (wtNo refuses that), made the
+	// label of the workspace created.
+	wts  []any
+	wtNo string
+	gone []string
+	made string
 	// models is GET /api/herdr/models' answer by agent (hds_launch.go).
 	models map[string]any
 }
@@ -54,6 +62,20 @@ func (h *hdNewTabHost) snapshot() map[string]any {
 		s["panes"] = append(s["panes"].([]any), map[string]any{"pane_id": "p9", "tab_id": "t9", "workspace_id": "w1",
 			"cwd": "/Users/me/code/alma", "agent": nil, "agent_status": "unknown", "terminal_title_stripped": "zsh"})
 		s["workspaces"].([]any)[0].(map[string]any)["tab_count"] = 4
+	}
+	if h.wts != nil {
+		ws := s["workspaces"].([]any)
+		main, linked := ws[0].(map[string]any), ws[1].(map[string]any)
+		main["folder"] = "/Users/me/code/alma"
+		linked["label"], linked["git_repo"] = "feature/login", true
+		linked["folder"], linked["worktree_of"] = "/Users/me/alma/worktrees/alma/feature-login", "/Users/me/code/alma"
+		if h.made != "" {
+			s["workspaces"] = append(ws, map[string]any{"workspace_id": "w9", "label": h.made, "tab_count": 1, "git_repo": true,
+				"folder": "/Users/me/alma/worktrees/alma/calm-heron", "worktree_of": "/Users/me/code/alma"})
+			s["tabs"] = append(s["tabs"].([]any), map[string]any{"tab_id": "t9", "workspace_id": "w9", "number": 1, "label": ""})
+			s["panes"] = append(s["panes"].([]any), map[string]any{"pane_id": "p9", "tab_id": "t9", "workspace_id": "w9",
+				"cwd": "/Users/me/alma/worktrees/alma/calm-heron", "agent": nil, "agent_status": "unknown", "terminal_title_stripped": "zsh"})
+		}
 	}
 	if h.git {
 		w := s["workspaces"].([]any)[0].(map[string]any)
@@ -101,6 +123,25 @@ func hdNewTabFake(t *testing.T, h *hdNewTabHost) string {
 			js(w, m)
 		case strings.HasSuffix(r.URL.Path, "/commands"):
 			js(w, map[string]any{"commands": []any{}})
+		case strings.HasSuffix(r.URL.Path, "/worktrees"):
+			js(w, map[string]any{"worktrees": h.wts})
+		case strings.HasSuffix(r.URL.Path, "/worktrees/remove"):
+			var body struct {
+				Workspace string `json:"workspace"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			h.mu.Lock()
+			no := h.wtNo
+			if no == "" {
+				h.gone = append(h.gone, body.Workspace)
+			}
+			h.mu.Unlock()
+			if no != "" {
+				w.WriteHeader(http.StatusConflict)
+				js(w, map[string]any{"error": map[string]any{"code": no, "message": "refused: " + no}})
+				return
+			}
+			js(w, map[string]any{"ok": true})
 		case strings.HasSuffix(r.URL.Path, "/worktree-settings"):
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -180,6 +221,22 @@ func hdNewTabFake(t *testing.T, h *hdNewTabHost) string {
 						_ = c.Write(context.Background(), websocket.MessageText, b)
 					}
 				}()
+			case "workspace.create":
+				h.mu.Lock()
+				h.made, _ = body.Params["label"].(string)
+				if h.made == "" {
+					h.made = "calm-heron"
+				}
+				b, _ := json.Marshal(map[string]any{"type": "snapshot", "snapshot": h.snapshot()})
+				conns := make([]*websocket.Conn, 0, len(h.conns))
+				for c := range h.conns {
+					conns = append(conns, c)
+				}
+				h.mu.Unlock()
+				for _, c := range conns {
+					_ = c.Write(context.Background(), websocket.MessageText, b)
+				}
+				js(w, map[string]any{"result": map[string]any{"workspace": map[string]any{"workspace_id": "w9"}, "root_pane": map[string]any{"pane_id": "p9"}}})
 			case "pane.read":
 				js(w, map[string]any{"result": map[string]any{"read": map[string]any{"text": screen(id), "cursor": cursor}}})
 			case "pane.layout":

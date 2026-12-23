@@ -6939,7 +6939,8 @@
             "pinFailed": "无法更改置顶：{{error}}",
             "pinWorkspaceFailed": "无法更改置顶工作区：{{error}}",
             "moveFailed": "无法移动：{{error}}",
-            "worktree": "Worktree…"
+            "worktree": "Worktree…",
+            "removeWorktree": "移除 Worktree…"
         },
         "worktree": {
             "toggle": "Worktree",
@@ -6970,6 +6971,20 @@
                 "open": "正在打开标签页",
                 "agent": "正在启动 {{name}}",
                 "send": "正在发送消息"
+            },
+            "new": "新建 Worktree",
+            "isOpen": "已打开",
+            "openFailed": "无法打开 Worktree：{{error}}",
+            "remove": "移除 Worktree",
+            "removeTitle": "移除 Worktree“{{name}}”？",
+            "removeDescription": "它的文件夹会被删除，包括其中被 git 忽略的文件（例如 .env），工作区也会关闭。分支会保留。",
+            "removeFailed": "无法移除 Worktree：{{error}}",
+            "refused": {
+                "busy": "还有智能体在里面工作",
+                "inUse": "另一个工作区在里面开着对话或终端",
+                "dirty": "里面有未提交的改动",
+                "detached": "里面有不属于任何分支的提交",
+                "locked": "它已被锁定（git worktree unlock）"
             }
         },
         "launch": {

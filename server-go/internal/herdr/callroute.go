@@ -458,8 +458,16 @@ func (r *CallRouter) WorkspaceExtras(workspaceID string, panes []any) *jsonx.Obj
 	if dirs := r.Dirs.Get(workspaceID); len(dirs) > 0 {
 		more.Set("extra_dirs", strs(dirs))
 	}
-	if cwd, machine, ok := r.workspaceFolderIn(workspaceID, panes); ok && r.Repos.IsRepo(cwd, machine) {
+	repo, main := false, ""
+	cwd, machine, ok := r.workspaceFolderIn(workspaceID, panes)
+	if ok {
+		repo, main = r.Repos.Look(cwd, machine)
+	}
+	if repo {
 		more.Set("git_repo", true)
+		if main != "" {
+			more.Set("worktree_of", main)
+		}
 		if s, kept := r.Worktrees.Get(workspaceID, cwd); kept {
 			more.Set("worktree_setting", s.Object())
 		} else {
@@ -579,9 +587,17 @@ func (r *CallRouter) withWorktree(method string, params *jsonx.Object, ask any, 
 	if err != nil {
 		return nil, worktreeRPCError(err)
 	}
+	// name: "branch": a workspace for the worktree itself (the menu's New
+	// worktree), named by its branch; its chats all work in it.
+	byBranch := false
+	if a := objOf(ask); a != nil && method == "workspace.create" {
+		byBranch = a.Val("name") == "branch"
+	}
 	q := params.Clone()
 	q.Set("cwd", made.Cwd)
-	if method == "workspace.create" {
+	if byBranch {
+		q.Set("label", made.Branch)
+	} else if method == "workspace.create" {
 		if l, ok := strAt(params, "label"); !ok || jsonx.TrimJS(l) == "" {
 			if label := hostBasename(trailingSepRe.ReplaceAllString(cwd, "")); label != "" {
 				q.Set("label", label)
@@ -597,7 +613,7 @@ func (r *CallRouter) withWorktree(method string, params *jsonx.Object, ask any, 
 	if method == "workspace.create" {
 		id = WorkspaceIDOf(res)
 	}
-	if id != "" {
+	if id != "" && !byBranch {
 		on := true
 		folder := keptFolder
 		if method == "workspace.create" {

@@ -6954,7 +6954,8 @@
             "pinFailed": "Couldn't change pinned chats: {{error}}",
             "pinWorkspaceFailed": "Couldn't change pinned workspaces: {{error}}",
             "moveFailed": "Couldn't move it: {{error}}",
-            "worktree": "Worktree…"
+            "worktree": "Worktree…",
+            "removeWorktree": "Remove worktree…"
         },
         "worktree": {
             "toggle": "Worktree",
@@ -6985,6 +6986,20 @@
                 "open": "Opening the tab",
                 "agent": "Starting {{name}}",
                 "send": "Sending message"
+            },
+            "new": "New worktree",
+            "isOpen": "Open",
+            "openFailed": "Couldn't open the worktree: {{error}}",
+            "remove": "Remove worktree",
+            "removeTitle": "Remove the worktree {{name}}?",
+            "removeDescription": "Its folder is deleted, with the files git ignores in it (such as .env), and the workspace closes. The branch stays.",
+            "removeFailed": "Couldn't remove the worktree: {{error}}",
+            "refused": {
+                "busy": "an agent is still working in it",
+                "inUse": "another workspace has a chat or terminal open in it",
+                "dirty": "it has changes that aren't committed",
+                "detached": "it has commits that are on no branch",
+                "locked": "it's locked (git worktree unlock)"
             }
         },
         "launch": {

@@ -73,6 +73,11 @@ type Workspace struct {
 	GitRepo bool
 	// Worktree is what the workspace remembers for its new chats.
 	Worktree WorktreeSetting
+	// WorktreeOf: the main folder of the repository its folder is a
+	// worktree of, "" when it's in none.
+	WorktreeOf string
+	// Nested: listed under that repository's own workspace (NestWorktrees).
+	Nested bool
 	// Machine: the other machine (`hc machine`) the workspace runs on;
 	// "" for this computer's.
 	Machine string
@@ -306,7 +311,7 @@ func ParseSnapshot(v any) Snapshot {
 				}
 			}
 		}
-		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, Folder: folder, TabCount: n, ExtraDirs: dirs, GitRepo: git, Worktree: WorktreeSetting{On: on, Base: base}, Machine: machine})
+		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, Folder: folder, TabCount: n, ExtraDirs: dirs, GitRepo: git, Worktree: WorktreeSetting{On: on, Base: base}, WorktreeOf: jstr(w, "worktree_of"), Machine: machine})
 	}
 	s.Workspaces = foldSpaces(s.Workspaces)
 	for _, t := range jlist(j["tabs"]) {

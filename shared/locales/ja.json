@@ -6890,7 +6890,8 @@
             "pinFailed": "ピン留めを変更できませんでした：{{error}}",
             "pinWorkspaceFailed": "ピン留めされたワークスペースを変更できませんでした：{{error}}",
             "moveFailed": "移動できませんでした：{{error}}",
-            "worktree": "ワークツリー…"
+            "worktree": "ワークツリー…",
+            "removeWorktree": "ワークツリーを削除…"
         },
         "worktree": {
             "toggle": "ワークツリー",
@@ -6921,6 +6922,20 @@
                 "open": "タブを開いています",
                 "agent": "{{name}} を起動中",
                 "send": "メッセージを送信中"
+            },
+            "new": "新しいワークツリー",
+            "isOpen": "開いています",
+            "openFailed": "ワークツリーを開けませんでした：{{error}}",
+            "remove": "ワークツリーを削除",
+            "removeTitle": "ワークツリー「{{name}}」を削除しますか？",
+            "removeDescription": "フォルダーは、git が無視するファイル（.env など）も含めて削除され、ワークスペースも閉じます。ブランチは残ります。",
+            "removeFailed": "ワークツリーを削除できませんでした：{{error}}",
+            "refused": {
+                "busy": "エージェントがまだ作業しています",
+                "inUse": "別のワークスペースがチャットまたはターミナルを開いています",
+                "dirty": "コミットされていない変更があります",
+                "detached": "どのブランチにもないコミットがあります",
+                "locked": "ロックされています（git worktree unlock）"
             }
         },
         "launch": {

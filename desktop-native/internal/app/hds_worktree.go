@@ -35,7 +35,16 @@ type hdsWorktreeDlg struct {
 	base string
 	busy bool
 	err  string
+	// The repository's worktrees, once its computer has said (seq: which
+	// showing of the dialog asked), and the one being opened: its folder,
+	// hdsWtNew for a new one.
+	seq     int
+	list    []herdr.Worktree
+	opening string
+	scroll  ui.ScrollState
 }
+
+const hdsWtNew = "+"
 
 // hdsWorktreeOn: new chats in ws open in a worktree.
 func hdsWorktreeOn(ws herdr.Workspace) bool { return ws.GitRepo && ws.Worktree.On }
@@ -82,8 +91,173 @@ func (a *App) hdsWorktreeRow(c *ui.Context, p *theme.Palette, sel hdsSel, ws her
 // hdsOpenWorktree opens ws's Worktree dialog.
 func (a *App) hdsOpenWorktree(ws herdr.Workspace) {
 	d := &a.hds.worktree
-	*d = hdsWorktreeDlg{open: true, pres: d.pres, ws: ws, on: ws.Worktree.On, base: ws.Worktree.Base}
+	*d = hdsWorktreeDlg{open: true, pres: d.pres, ws: ws, on: ws.Worktree.On, base: ws.Worktree.Base, seq: d.seq + 1}
+	st, seq := a.hdsSelected().Store, d.seq
+	if st == nil || ws.Machine != "" { // Herdr Core makes no workspace on another machine
+		return
+	}
+	go func() {
+		list, err := st.Worktrees(a.ctx, ws.ID)
+		if err != nil {
+			log.Printf("[herdr] worktrees of %s: %v", ws.ID, err)
+			return
+		}
+		a.update(func() {
+			if d.seq == seq {
+				d.list = list
+			}
+		})
+	}()
 }
+
+// hdsGoWorktree shows the worktree at w: its workspace when one is open in
+// it, else a new one there, ready for its first message. A nil w makes the
+// worktree first, from the dialog's base branch.
+func (a *App) hdsGoWorktree(sel hdsSel, w *herdr.Worktree) {
+	d := &a.hds.worktree
+	st := sel.Store
+	if st == nil || sel.Host == nil || d.busy || d.opening != "" {
+		return
+	}
+	if w != nil && w.Workspace != "" {
+		d.open = false
+		if ws := sel.State.Snapshot.SpaceOf(w.Workspace); ws != nil {
+			a.hdsPickProject(sel, ws.ID)
+		}
+		return
+	}
+	host, agent, seq := sel.Host.ID, a.hdsFallbackAgent(sel.State.Installed), d.seq
+	folder, base := sel.State.Snapshot.WorkspaceFolder(d.ws), d.base
+	label, path := "", ""
+	d.opening, d.err = hdsWtNew, ""
+	if w != nil {
+		path = w.Path
+		if label = w.Branch; label == "" {
+			label = w.Folder()
+		}
+		d.opening = path
+	}
+	go func() {
+		var (
+			pane string
+			err  error
+		)
+		if path != "" {
+			pane, err = st.NewWorkspace(a.ctx, label, path, "", nil)
+		} else {
+			pane, err = st.NewWorktreeWorkspace(a.ctx, folder, base)
+		}
+		a.update(func() {
+			here := d.seq == seq && d.open
+			if d.seq == seq {
+				d.opening = ""
+			}
+			switch {
+			case err != nil && here:
+				d.err = hdsErrText(err)
+			case err != nil:
+				a.pushToast(toastError, i18n.T("herdr.worktree.openFailed", "Couldn't open the worktree: {{error}}", "error", hdsErrText(err)), "")
+			case here:
+				d.open = false
+				if pane != "" {
+					if perm := hdsSavedPermMode(agent); agent != "" && !herdr.AgentHasChat(string(agent)) {
+						go st.StartAgentWithPerm(agent, pane, perm)
+					}
+					a.hdsEnterSpace(host, st, pane, agent, path, hdsSavedPermMode(agent))
+				}
+			}
+		})
+	}()
+}
+
+// hdsWorktreeWhy is why a worktree was left as it was, in the app's language.
+func hdsWorktreeWhy(err error) error {
+	var no *herdr.WorktreeRefused
+	if !errors.As(err, &no) {
+		return err
+	}
+	switch no.Code {
+	case "busy":
+		return errors.New(i18n.T("herdr.worktree.refused.busy", "an agent is still working in it"))
+	case "in_use":
+		return errors.New(i18n.T("herdr.worktree.refused.inUse", "another workspace has a chat or terminal open in it"))
+	case "dirty":
+		return errors.New(i18n.T("herdr.worktree.refused.dirty", "it has changes that aren't committed"))
+	case "detached":
+		return errors.New(i18n.T("herdr.worktree.refused.detached", "it has commits that are on no branch"))
+	case "locked":
+		return errors.New(i18n.T("herdr.worktree.refused.locked", "it's locked (git worktree unlock)"))
+	}
+	return err
+}
+
+// hdsWorktreeList is the repository's worktrees, each a click away, and a
+// new one under them.
+func (a *App) hdsWorktreeList(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	d := &a.hds.worktree
+	row := func(key, label string, body func()) bool {
+		b := ui.ButtonBase(c.Key(key)).FillWidth().Height(hdsWtRowH).Shrink(0).Radius(radiusSm).Padding(0, 6.5).Gap(9.75).Justify(ui.Start).AlignItems(ui.Center).Label(label)
+		if d.opening == "" && b.Hovered() {
+			b.Background(p.Muted)
+		}
+		b.Children(body)
+		return b.Clicked() && d.opening == ""
+	}
+	icon := func(ic *ui.SVG, key string) {
+		ui.Box(c.Key("ic")).Size(13, 13).Shrink(0).Children(func() {
+			if d.opening == key {
+				hdsWsSpin(c, p, 13)
+				return
+			}
+			ui.Icon(c, ic).Size(13, 13).TextColor(p.MutedForeground)
+		})
+	}
+	ui.Column(c.Key("worktrees")).Margin(0, -6.5).Children(func() {
+		sc := ui.Scroll(c.Key("list")).TrackScroll(&d.scroll).FillWidth().MaxHeight(hdsWtRowH * 6.5)
+		sc.Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
+				for i := range d.list {
+					w := &d.list[i]
+					name := w.Branch
+					if name == "" {
+						name = w.Folder()
+					}
+					if row("wt:"+w.Path, name, func() {
+						icon(hdciGitBranch, w.Path)
+						ui.Text(c, name).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+						ui.Spacer(c.Key("sp")).Grow(1)
+						if f := w.Folder(); f != name && f != name[strings.LastIndexByte(name, '/')+1:] {
+							ui.Text(c.Key("folder"), f).Shrink(2).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+						}
+						switch {
+						case w.Here:
+							ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
+						case w.Workspace != "":
+							ui.Box(c.Key("open")).Size(13, 13).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Tooltip(i18n.T("herdr.worktree.isOpen", "Open")).Children(func() {
+								ui.Box(c).Size(5, 5).Radius(2.5).Background(p.MutedForeground.Alpha(0.6))
+							})
+						}
+					}) {
+						if w.Here {
+							d.open = false
+						} else {
+							a.hdsGoWorktree(sel, w)
+						}
+					}
+				}
+			})
+		})
+		if row("wt-new", i18n.T("herdr.worktree.new", "New worktree"), func() {
+			icon(hdsIPlus, hdsWtNew)
+			ui.Text(c, i18n.T("herdr.worktree.new", "New worktree")).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+		}) {
+			a.hdsGoWorktree(sel, nil)
+		}
+	})
+}
+
+// hdsWtRowH is a worktree's row in the dialog.
+const hdsWtRowH = float32(28)
 
 func (a *App) hdsWorktreeDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	d := &a.hds.worktree
@@ -114,6 +288,10 @@ func (a *App) hdsWorktreeDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	msgDialog(c, p, "hds-worktree", &d.pres, d.open, cancel, 400, func() {
 		g4DlgHeader(c, p, d.ws.Title(), "")
 		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
+			if len(d.list) > 0 {
+				a.hdsWorktreeList(c, p, sel)
+				ui.Box(c.Key("line")).FillWidth().Height(1).Shrink(0).Background(p.Border)
+			}
 			row := ui.ButtonBase(c.Key("on")).FillWidth().Gap(9.75).AlignItems(ui.Center).Label(i18n.T("herdr.worktree.on", "New chats get their own worktree"))
 			row.Children(func() {
 				ui.Icon(c, hdciGitBranch).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)

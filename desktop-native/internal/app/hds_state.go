@@ -23,7 +23,7 @@ func (hdsPrefs) Set(key string, v any)        { artPrefSet(key, v) }
 
 // hdsPending is the rename or close the sidebar asks about.
 type hdsPending struct {
-	kind  string // renameTab, renameWorkspace, closeTab, closeWorkspace, mergePR, deleteChat, newGroup, renameGroup
+	kind  string // renameTab, renameWorkspace, closeTab, closeWorkspace, closeWorktree, mergePR, deleteChat, newGroup, renameGroup
 	tab   herdr.Tab
 	ws    herdr.Workspace
 	pr    hdsPR // mergePR: the PR, and the pane whose folder is on it

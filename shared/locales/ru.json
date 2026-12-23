@@ -6999,7 +6999,8 @@
             "pinFailed": "Не удалось изменить закреплённые чаты: {{error}}",
             "pinWorkspaceFailed": "Не удалось изменить закреплённые воркспейсы: {{error}}",
             "moveFailed": "Не удалось переместить: {{error}}",
-            "worktree": "Worktree…"
+            "worktree": "Worktree…",
+            "removeWorktree": "Удалить worktree…"
         },
         "worktree": {
             "toggle": "Worktree",
@@ -7030,6 +7031,20 @@
                 "open": "Открываю вкладку",
                 "agent": "Запускаю {{name}}",
                 "send": "Отправляю сообщение"
+            },
+            "new": "Новый worktree",
+            "isOpen": "Открыт",
+            "openFailed": "Не удалось открыть worktree: {{error}}",
+            "remove": "Удалить worktree",
+            "removeTitle": "Удалить worktree «{{name}}»?",
+            "removeDescription": "Его папка будет удалена вместе с файлами, которые игнорирует git (например, .env), а воркспейс закроется. Ветка останется.",
+            "removeFailed": "Не удалось удалить worktree: {{error}}",
+            "refused": {
+                "busy": "в нём ещё работает агент",
+                "inUse": "в нём открыт чат или терминал другого воркспейса",
+                "dirty": "в нём есть незакоммиченные изменения",
+                "detached": "в нём есть коммиты вне веток",
+                "locked": "он заблокирован (git worktree unlock)"
             }
         },
         "launch": {

@@ -721,6 +721,10 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 					a.hdsMuteWorkspace(sel.Store, ws, !muted)
 				}
 			}
+			if ws.WorktreeOf != "" && hdsPopItem(c, p, "remove-worktree", luTrash2, i18n.T("herdr.menu.removeWorktree", "Remove worktree…"), p.Destructive, false).Clicked() && s.moreMenu {
+				s.moreMenu = false
+				a.hdsAsk(&hdsPending{kind: "closeWorktree", ws: ws})
+			}
 			if hdsPopItem(c, p, "close", hdsIX, i18n.T("herdr.menu.closeWorkspace", "Close workspace…"), p.Destructive, false).Clicked() && s.moreMenu {
 				s.moreMenu = false
 				a.hdsAsk(&hdsPending{kind: "closeWorkspace", ws: ws})
@@ -862,13 +866,20 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			elseAgent := a.hdsFallbackAgent(sel.State.Installed)
 			elseTitle := hdsDefaultAgentTitle(elseAgent)
 			ui.Scroll(c.Key("elsewhere")).FillWidth().MaxHeight(156).Children(func() {
+				parent := false // as in hdsSpaces
 				for _, w := range a.hdsSortedSpaces(sel) {
+					if !w.Nested {
+						parent = w.ID != ws.ID
+					}
 					if w.ID == ws.ID {
 						continue
 					}
 					w := w
 					wTitle := hdsWsTitle(snap, sel.Host, &w)
 					b := ui.ButtonBase(c.Key("ws-"+w.ID)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(wTitle)
+					if w.Nested && parent {
+						b.PaddingStart(6.5 + hdsNestIn)
+					}
 					if b.Hovered() {
 						b.Background(p.Muted)
 					}
@@ -1261,6 +1272,10 @@ func hdsAnyEmptySpace(snap herdr.Snapshot) bool {
 	return false
 }
 
+// hdsNestIn is how far a worktree's space stands in under its
+// repository's own (herdr.NestWorktrees).
+const hdsNestIn = float32(12)
+
 // hdsSpaces is the rows grouped by workspace, each space under its name
 // (or, with one space chosen, without one).
 func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown []herdr.Conversation, activeTab string, first bool, now int64) {
@@ -1279,7 +1294,11 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 			}
 		}
 	}
+	parent := false // the last space of its own is drawn, so its worktrees go under it
 	for _, ws := range spaces {
+		if !ws.Nested {
+			parent = false
+		}
 		var items []herdr.Conversation
 		for _, cv := range shown {
 			wsID := homeWs[home(cv)]
@@ -1302,7 +1321,16 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 		}
 		first = false
 		ws := ws
-		ui.Column(c.Key("ws:" + ws.ID)).Shrink(0).Transition(a.hdsGroupMotion()).Children(func() {
+		nested := ws.Nested && parent
+		if !ws.Nested {
+			parent = true
+		}
+		col := ui.Column(c.Key("ws:" + ws.ID)).Shrink(0).Transition(a.hdsGroupMotion())
+		if nested {
+			top = 8
+			col.PaddingStart(hdsNestIn)
+		}
+		col.Children(func() {
 			wsPinned := sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, ws)
 			if project != nil {
 				ui.Box(c).Height(8).Shrink(0)
@@ -1314,6 +1342,9 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 						if wsPinned {
 							ui.Icon(c, sbIPinFill).Size(10, 10).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
 						}
+						if nested {
+							ui.Icon(c, hdciGitBranch).Size(10, 10).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+						}
 						ui.Text(c, hdsWsTitle(snap, sel.Host, &ws)).Shrink(1).MinWidth(0).FontSize(11.5).LineHeight(17.0 / 11.5).
 							TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 					})
@@ -1321,6 +1352,9 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 					head = ui.Row(c.Key("wshead:"+ws.ID)).Shrink(0).Gap(4).Padding(top, 8, 4, 8).AlignItems(ui.Center).Children(func() {
 						if wsPinned {
 							ui.Icon(c, sbIPinFill).Size(10, 10).Shrink(0).TextColor(p.MutedForeground)
+						}
+						if nested {
+							ui.Icon(c, hdciGitBranch).Size(10, 10).Shrink(0).TextColor(p.MutedForeground)
 						}
 						hdsGroupLabel(c, p, hdsWsTitle(snap, sel.Host, &ws), p.MutedForeground).Shrink(1).MinWidth(0)
 					})
@@ -1330,6 +1364,9 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 					head = ui.Row(c.Key("wshead:"+ws.ID)).Shrink(0).Gap(4).Padding(top-4, 8, 2, 8).AlignItems(ui.Center).Children(func() {
 						if wsPinned {
 							ui.Icon(c, sbIPinFill).Size(9.5, 9.5).Shrink(0).TextColor(p.MutedForeground.Alpha(0.75))
+						}
+						if nested {
+							ui.Icon(c, hdciGitBranch).Size(9.5, 9.5).Shrink(0).TextColor(p.MutedForeground.Alpha(0.75))
 						}
 						ui.Text(c, hdsWsTitle(snap, sel.Host, &ws)).Shrink(1).MinWidth(0).FontSize(mgTextLabel).LineHeight(1.43).
 							TextColor(p.MutedForeground.Alpha(0.75)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
@@ -2554,6 +2591,12 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				if sbMenuItem(c, p, "delete", luTrash2, p.Destructive, i18n.T("herdr.menu.delete", "Delete…"), p.Destructive, nil).Clicked() && open {
 					s.ctxMenu = nil
 					a.hdsAsk(&hdsPending{kind: "deleteChat", tab: *m.tab, pane: *m.del})
+				}
+			}
+			if m.ws != nil && m.ws.WorktreeOf != "" {
+				if sbMenuItem(c, p, "remove-worktree", luTrash2, p.Destructive, i18n.T("herdr.menu.removeWorktree", "Remove worktree…"), p.Destructive, nil).Clicked() && open {
+					s.ctxMenu = nil
+					a.hdsAsk(&hdsPending{kind: "closeWorktree", ws: *m.ws})
 				}
 			}
 			if sbMenuItem(c, p, "close", hdsIX, p.Destructive, closeL, p.Destructive, nil).Margin(0).Clicked() && open {
