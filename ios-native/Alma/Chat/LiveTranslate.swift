@@ -680,7 +680,7 @@ private struct LiveTranslating: ViewModifier {
         content
             .opacity(dimmed ? 0.55 : 1)
             .animation(.timingCurve(0.23, 1, 0.32, 1, duration: dimmed ? 0.25 : 0.15), value: dimmed)
-            .shimmer(active: shimmering)
+            .shimmer(active: shimmering, translucent: true)
     }
 }
 

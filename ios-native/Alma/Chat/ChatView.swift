@@ -1438,7 +1438,7 @@ struct ThinkingIndicator: View {
                 ThinkingOrb(size: 16)
                 Text("Thinking…")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Text.secondary)
                     .shimmer(active: true)
             }
             .padding(.vertical, 4)

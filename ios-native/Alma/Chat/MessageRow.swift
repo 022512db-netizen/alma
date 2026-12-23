@@ -2017,7 +2017,7 @@ struct ReasoningRow: View {
                 HStack(spacing: 6) {
                     Text(label)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.Text.secondary)
                         .shimmer(active: streaming)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
@@ -2534,51 +2534,6 @@ struct ToolDetailSheet: View {
             }
         }
     }
-}
-
-// MARK: - Shimmer
-
-/// A highlight that sweeps across the text, like the desktop's
-/// `.shimmer-text`. A shader lights the text's own pixels under a band that
-/// travels from fully off the leading edge to fully off the trailing one.
-/// The band used to be a gradient masked by `content`, a second copy of the
-/// text; whenever the two copies were laid out apart (a command changing
-/// under an ancestor's animation, a row resizing) the band lit the other
-/// copy's glyphs and the label showed a blurred double.
-private struct Shimmer: ViewModifier {
-    let active: Bool
-    /// Visual effects off (or Reduce Motion): the label stays as it is.
-    @PlainEffects private var plain
-    /// Seconds per sweep, the desktop's `shimmerTextSweep` period.
-    private static let period: Double = 2
-
-    func body(content: Content) -> some View {
-        if active && !plain {
-            // At 60: at 30 the band stepped ~7pt a frame and read as a
-            // stutter, but at the panel's 120 each tick re-ran the row's
-            // hosting graph inside the chat list's cell twice as often as
-            // the eye needs, beside the scroll it competes with (postmortem
-            // 331, 371).
-            TimelineView(.animation(minimumInterval: 1.0 / 60)) { timeline in
-                let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
-                content.visualEffect { view, proxy in
-                    let width = proxy.size.width
-                    let band = max(width * 0.4, 32)
-                    return view.colorEffect(ShaderLibrary.shimmerBand(
-                        .float(-band / 2 + phase * (width + band)),
-                        .float(band / 2),
-                        .color(Color.primary.opacity(0.75))
-                    ))
-                }
-            }
-        } else {
-            content
-        }
-    }
-}
-
-extension View {
-    func shimmer(active: Bool) -> some View { modifier(Shimmer(active: active)) }
 }
 
 /// The chips under a message, in a view of their own: they read the run
