@@ -57,7 +57,8 @@ func rewindActive(kind string) bool {
 
 // eachLine is eachLine: fn with every whole line of file from `from` on
 // and where it starts; answers where the first line not read yet starts.
-// A last line still being written is left out: it isn't whole yet.
+// A last line still being written is left out: it isn't whole yet. fn's
+// line is good only until it returns.
 func eachLine(file string, fn func(line []byte, at int64), from int64) (int64, error) {
 	f, err := os.Open(file)
 	if err != nil {
@@ -69,32 +70,39 @@ func eachLine(file string, fn func(line []byte, at int64), from int64) (int64, e
 		return 0, err
 	}
 	size := st.Size()
-	var carry []byte
-	base := from
+	if from >= size {
+		return from, nil
+	}
+	// One buffer for the whole read: a line begun is moved to its front, and
+	// it grows only for a line longer than it.
+	buf := make([]byte, min(int64(rewindChunk), size-from))
+	have, base := 0, from // buf[:have] is the line begun, at base
 	for pos := from; pos < size; {
-		n := min(int64(rewindChunk), size-pos)
-		chunk := make([]byte, n)
-		if _, err := f.ReadAt(chunk, pos); err != nil && !errors.Is(err, io.EOF) {
+		if have == len(buf) {
+			buf = append(buf, make([]byte, len(buf))...)
+		}
+		n := min(int64(len(buf)-have), size-pos)
+		k, err := f.ReadAt(buf[have:have+int(n)], pos)
+		if err != nil && !errors.Is(err, io.EOF) {
 			return 0, err
 		}
-		pos += n
-		buf := chunk
-		if len(carry) > 0 {
-			buf = append(carry, chunk...)
+		if k == 0 {
+			break // cut short meanwhile
 		}
-		start := 0
+		pos += int64(k)
+		read, start := buf[:have+k], 0
 		for {
-			nl := bytes.IndexByte(buf[start:], '\n')
+			nl := bytes.IndexByte(read[start:], '\n')
 			if nl < 0 {
 				break
 			}
 			nl += start
 			if nl > start {
-				fn(buf[start:nl], base+int64(start))
+				fn(read[start:nl], base+int64(start))
 			}
 			start = nl + 1
 		}
-		carry = append([]byte(nil), buf[start:]...)
+		have = copy(buf, read[start:])
 		base += int64(start)
 	}
 	return base, nil
@@ -198,6 +206,10 @@ func (c ChatTurn) JS() *jsonx.Object {
 const chatTurnText = 400
 
 type turnIndex struct {
+	// mu is held while the session is read, so its readers wait for one
+	// read, and those of other sessions for none.
+	mu        sync.Mutex
+	read      bool // once whole
 	size, end int64
 	turns     []ChatTurn
 	// branch is agy's: the branch read (AgyBranch); a rewind, in the file
@@ -229,19 +241,19 @@ func agyTurns(items []*herdrtranscript.Item) []ChatTurn {
 // agyChatTurns is chatTurns' agy branch. It reads the file whole only the
 // first time, or when the file shrank or was rewound: a weeks-long agy
 // session's file parsed anew for every message sent held the server up
-// each time (X: @Orz_C). Called with x.mu held.
-func (x *TurnIndexes) agyChatTurns(t *herdrtranscript.Transcript, size int64, known *turnIndex) ([]ChatTurn, error) {
+// each time (X: @Orz_C). Called with known.mu held.
+func agyChatTurns(t *herdrtranscript.Transcript, size int64, known *turnIndex) ([]ChatTurn, error) {
 	branch, err := t.AgyBranch()
 	if err != nil {
 		return nil, err
 	}
 	switch {
-	case known == nil || size < known.size || known.branch != branch:
+	case !known.read || size < known.size || known.branch != branch:
 		page, err := t.ReadBefore(-1, math.MaxInt)
 		if err != nil {
 			return nil, err
 		}
-		known = &turnIndex{size: size, end: page.End, turns: agyTurns(page.Items), branch: branch}
+		known.read, known.size, known.end, known.turns, known.branch = true, size, page.End, agyTurns(page.Items), branch
 	case size != known.size:
 		items, next, err := t.ReadFrom(known.end, map[string]*herdrtranscript.Item{})
 		if err != nil {
@@ -252,11 +264,8 @@ func (x *TurnIndexes) agyChatTurns(t *herdrtranscript.Transcript, size int64, kn
 		if next < size {
 			seen = -1
 		}
-		known = &turnIndex{size: seen, end: next, turns: append(slices.Clone(known.turns), agyTurns(items)...), branch: branch}
-	default:
-		return orNoTurns(known.turns), nil
+		known.size, known.end, known.turns = seen, next, append(slices.Clone(known.turns), agyTurns(items)...)
 	}
-	x.remember(t.Path, known)
 	return orNoTurns(known.turns), nil
 }
 
@@ -275,18 +284,26 @@ type TurnIndexes struct {
 	order []string
 }
 
-func (x *TurnIndexes) remember(file string, known *turnIndex) {
+// of is what is known of a session's messages, now the last used.
+func (x *TurnIndexes) of(file string) *turnIndex {
+	x.mu.Lock()
+	defer x.mu.Unlock()
 	if x.byKey == nil {
 		x.byKey = map[string]*turnIndex{}
 	}
+	known := x.byKey[file]
+	if known == nil {
+		known = &turnIndex{}
+		x.byKey[file] = known
+	}
 	x.order = slices.DeleteFunc(x.order, func(k string) bool { return k == file })
 	x.order = append(x.order, file)
-	x.byKey[file] = known
 	// A handful of sessions are open at a time; the oldest goes first.
 	if len(x.order) > 32 {
 		delete(x.byKey, x.order[0])
 		x.order = x.order[1:]
 	}
+	return known
 }
 
 // ChatTurns is chatTurns: every message the user
@@ -294,23 +311,26 @@ func (x *TurnIndexes) remember(file string, known *turnIndex) {
 // grows, so what was read is kept and only what came after it is read
 // again; a file that shrank (rewritten) is read anew.
 func (x *TurnIndexes) ChatTurns(t *herdrtranscript.Transcript) ([]ChatTurn, error) {
+	known := x.of(t.Path)
+	known.mu.Lock()
+	defer known.mu.Unlock()
 	st, err := os.Stat(t.Path)
 	if err != nil {
 		return nil, err
 	}
 	size := st.Size()
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	known := x.byKey[t.Path]
 	if t.Format == herdrtranscript.Agy {
-		return x.agyChatTurns(t, size, known)
+		return agyChatTurns(t, size, known)
 	}
-	if known == nil || size < known.size {
-		known = &turnIndex{}
-	}
-	if size != known.size {
-		turns := slices.Clone(known.turns)
+	if !known.read || size != known.size {
+		from, turns := known.end, slices.Clone(known.turns)
+		if size < known.size {
+			from, turns = 0, nil
+		}
 		end, err := eachLine(t.Path, func(line []byte, _ int64) {
+			if !t.MayHoldUser(line) {
+				return
+			}
 			items, err := t.Parse(line, nil)
 			if err != nil {
 				return
@@ -320,12 +340,11 @@ func (x *TurnIndexes) ChatTurns(t *herdrtranscript.Transcript) ([]ChatTurn, erro
 					turns = append(turns, clipTurn(it.ID, it.Text, it.Queued))
 				}
 			}
-		}, known.end)
+		}, from)
 		if err != nil {
 			return nil, err
 		}
-		known = &turnIndex{size: size, end: end, turns: turns}
-		x.remember(t.Path, known)
+		known.read, known.size, known.end, known.turns = true, size, end, turns
 	}
 	return orNoTurns(known.turns), nil
 }

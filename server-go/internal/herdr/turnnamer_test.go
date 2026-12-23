@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -421,6 +422,61 @@ func TestTurnNamerMirrorsNode(t *testing.T) {
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("index.ts no longer has %q", want)
+		}
+	}
+}
+
+// slowReader is a transcript whose reads are counted and held.
+type slowReader struct {
+	ttReader
+	enter func()
+	wait  chan struct{}
+}
+
+func (r *slowReader) ReadBefore(end int64, want int) (*herdrtranscript.Page, error) {
+	r.enter()
+	<-r.wait
+	return r.ttReader.ReadBefore(end, want)
+}
+
+// TestTurnNamerReadsFewAtOnce: the first snapshot after a start names every
+// pane, but only a couple of transcripts are read at a time (all at once,
+// 462 panes took 0.9 GB); a notification's title doesn't wait behind them.
+func TestTurnNamerReadsFewAtOnce(t *testing.T) {
+	const panes = 40
+	r := newTNRig(t, true, nil)
+	r.n.o.After = func(_ float64, f func()) func() { go f(); return func() {} }
+	entered, wait := make(chan struct{}, panes), make(chan struct{})
+	readers := map[string]*slowReader{}
+	var list []string
+	for i := range panes {
+		id := fmt.Sprintf("p%d", i)
+		// Nothing to name, so the model is left out of it.
+		readers[id] = &slowReader{enter: func() { entered <- struct{}{} }, wait: wait}
+		list = append(list, id+":claude:s"+id+":idle")
+	}
+	r.n.o.Transcript = func(id string) (TurnTailReader, string, bool, error) {
+		if id == "note" {
+			return &ttReader{}, "note", true, nil
+		}
+		return readers[id], "s" + id, true, nil
+	}
+	r.n.NameNewPanes(tnSnap(list...))
+	for range turnReadsAtOnce {
+		<-entered
+	}
+	select {
+	case <-entered:
+		t.Fatalf("more than %d transcripts read at once", turnReadsAtOnce)
+	case <-time.After(50 * time.Millisecond):
+	}
+	r.n.TurnTitle("note", 0) // would hang here
+	close(wait)
+	for range panes - turnReadsAtOnce {
+		select {
+		case <-entered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a pane was never read")
 		}
 	}
 }

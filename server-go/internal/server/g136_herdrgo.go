@@ -116,6 +116,9 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	// left to Node (a lone surrogate, a value of an unexpected type) is
 	// read here.
 	herdrtranscript.SetLenient(true)
+	if o.DataDir != "" {
+		herdrtranscript.KeepScansIn(filepath.Join(o.DataDir, "scans"))
+	}
 	svc := s.herdrSvc
 	svc.Runtime = rt
 	svc.RPC = rt.PhoneRPC()

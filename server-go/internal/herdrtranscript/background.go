@@ -253,7 +253,11 @@ func freshJobIndex() *jobIndex {
 // job with no search at all: looking back through the file for each one, a
 // 7 GB session with more notices than a cache holds kept the server busy
 // for good.
-var jobIndexes = newLineScans(freshJobIndex, indexJobLine)
+var jobIndexes = func() *lineScans[*jobIndex] {
+	c := newLineScans(freshJobIndex, indexJobLine)
+	c.keep = keepJobs
+	return c
+}()
 
 // maxJobIndexes is how many sessions' job indexes are kept (Node keeps
 // 32). Above the chats read round after round, so none is read again from

@@ -8,6 +8,8 @@ package herdr
 // the same calls in desktop-native/internal/app/hdc_filecards.go.
 
 import (
+	"bytes"
+	"maps"
 	"mime"
 	"net/http"
 	"net/url"
@@ -28,6 +30,9 @@ type sentState struct {
 }
 
 type sentScan struct {
+	// mu is held while the session is read: the first read of a long one
+	// takes a while, and no other session's cards wait for it.
+	mu    sync.Mutex
 	next  int64
 	tools map[string]*herdrtranscript.Item
 	sent  map[string]bool
@@ -102,20 +107,31 @@ func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	return nil
 }
 
+// of is what was read of a session file.
+func (s *sentState) of(file string) *sentScan {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.files == nil {
+		s.files = map[string]*sentScan{}
+	}
+	sc := s.files[file]
+	if sc == nil {
+		sc = &sentScan{}
+		s.files[file] = sc
+	}
+	return sc
+}
+
 // sentIn is every file the transcript's finished, successful shell calls
 // sent, reading only what was written since the last request.
 func (s *Service) sentIn(t *herdrtranscript.Transcript) (map[string]bool, error) {
-	s.sent.mu.Lock()
-	defer s.sent.mu.Unlock()
-	if s.sent.files == nil {
-		s.sent.files = map[string]*sentScan{}
-	}
-	sc := s.sent.files[t.Path]
+	sc := s.sent.of(t.Path)
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
 	if st, err := os.Stat(t.Path); err != nil {
 		return nil, err
-	} else if sc == nil || st.Size() < sc.next {
-		sc = &sentScan{tools: map[string]*herdrtranscript.Item{}, sent: map[string]bool{}}
-		s.sent.files[t.Path] = sc
+	} else if sc.sent == nil || st.Size() < sc.next {
+		sc.next, sc.tools, sc.sent = 0, map[string]*herdrtranscript.Item{}, map[string]bool{}
 	}
 	var head []*herdrtranscript.Item
 	if sc.next == 0 {
@@ -147,6 +163,12 @@ func (s *Service) sentIn(t *herdrtranscript.Transcript) (map[string]bool, error)
 	for _, it := range head {
 		add(it)
 	}
+	if t.Format == herdrtranscript.Claude {
+		if err := sc.readClaude(t, add); err != nil {
+			return nil, err
+		}
+		return maps.Clone(sc.sent), nil
+	}
 	// A stretch at a time: the first read of a long session (gigabytes of
 	// Claude Code lines) held the whole file, its items and every call in
 	// it at once.
@@ -161,7 +183,56 @@ func (s *Service) sentIn(t *herdrtranscript.Transcript) (map[string]bool, error)
 	}
 	sc.next = next
 	settle()
-	return sc.sent, nil
+	return maps.Clone(sc.sent), nil
+}
+
+var (
+	sendWord    = []byte("send")
+	toolUseWord = []byte(`"tool_use"`)
+)
+
+// readClaude reads what was added to a Claude Code session, parsing only
+// the lines that tell: a call whose command may send a file (SentFiles
+// wants "send" in it), and the results of the calls that do. All of a
+// session of gigabytes was parsed for its first card.
+func (sc *sentScan) readClaude(t *herdrtranscript.Transcript, add func(*herdrtranscript.Item)) error {
+	tells := func(line []byte) bool {
+		for id := range sc.tools {
+			if bytes.Contains(line, []byte(id)) {
+				return true
+			}
+		}
+		return bytes.Contains(line, toolUseWord) && bytes.Contains(line, sendWord)
+	}
+	var failed error
+	next, err := eachLine(t.Path, func(line []byte, _ int64) {
+		if failed != nil || !tells(line) {
+			return
+		}
+		items, err := t.Parse(line, sc.tools)
+		if err != nil {
+			failed = err
+			return
+		}
+		for _, it := range items {
+			add(it)
+		}
+		// Only a send whose result is still to come is waited for.
+		for id, it := range sc.tools {
+			if it.Tool == nil || it.Tool.Done() || len(SentFiles(it.Tool.Command())) == 0 {
+				add(it)
+				delete(sc.tools, id)
+			}
+		}
+	}, sc.next)
+	if err == nil {
+		err = failed
+	}
+	if err != nil {
+		return err
+	}
+	sc.next = next
+	return nil
 }
 
 func expandHome(p string) string {

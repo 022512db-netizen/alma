@@ -332,25 +332,36 @@ func RecentStart(f *os.File, sz int64, lookback float64) int64 {
 
 var (
 	userMark       = []byte(`"type":"user"`)
-	toolResultMark = []byte("tool_result")
-	claudeMarks    = [][]byte{[]byte("goal_status"), []byte("ScheduleWakeup"), []byte("Cron"), []byte("session_cron_carry")}
+	wakeupMark     = []byte("ScheduleWakeup")
+	cronMark       = []byte("Cron")
 	threadGoalMark = []byte("thread_goal")
 	modeChangeMark = []byte(`"mode_change"`)
 )
 
-// claudeWants is foldClaudeLine's own first test, on the line's bytes:
-// most lines are passed over unread.
+// claudeWants is foldClaudeLine's first test, on the line's bytes: most
+// lines are passed over unread. A session is searched whole once (GBs), so
+// the marks with a '_' are found in one pass by it, and each of the others
+// is looked for only when it would tell.
 func claudeWants(s *claudeState, b []byte) bool {
-	result := bytes.Contains(b, toolResultMark)
-	if result && len(s.pending) > 0 || !result && bytes.Contains(b, userMark) {
-		return true
-	}
-	for _, m := range claudeMarks {
-		if bytes.Contains(b, m) {
+	result := false
+	for i := 0; ; {
+		u := bytes.IndexByte(b[i:], '_')
+		if u < 0 {
+			break
+		}
+		u += i
+		i = u + 1
+		switch {
+		case u >= 4 && hasAt(b, u-4, "goal_status"), u >= 7 && hasAt(b, u-7, "session_cron_carry"):
 			return true
+		case !result && u >= 4 && hasAt(b, u-4, "tool_result"):
+			if len(s.pending) > 0 {
+				return true
+			}
+			result = true
 		}
 	}
-	return false
+	return !result && bytes.Contains(b, userMark) || bytes.Contains(b, cronMark) || bytes.Contains(b, wakeupMark)
 }
 
 // contentText is keep-going's textOf: a string, or its parts' texts
@@ -417,12 +428,9 @@ func sameStr(a *string, b string) bool { return a != nil && *a == b }
 // A cron job made: its id after the kind (JS \s is any white space).
 var reScheduled = regexp.MustCompile(`Scheduled (recurring job|one-shot task) ([^\s\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}(]+)`)
 
-// foldClaudeLine folds one Claude Code transcript line into the state.
+// foldClaudeLine folds one Claude Code transcript line that claudeWants
+// into the state.
 func foldClaudeLine(s *claudeState, raw []byte) {
-	prompt := bytes.Contains(raw, userMark) && !bytes.Contains(raw, toolResultMark)
-	if !prompt && !bytes.Contains(raw, claudeMarks[0]) && !bytes.Contains(raw, claudeMarks[1]) && !bytes.Contains(raw, claudeMarks[2]) && !bytes.Contains(raw, claudeMarks[3]) && !(len(s.pending) > 0 && bytes.Contains(raw, toolResultMark)) {
-		return
-	}
 	line, ok := parseJSON(raw)
 	if !ok {
 		return
@@ -972,6 +980,8 @@ func NewOngoingScan(now func() float64) *OngoingScan {
 		return 0
 	}
 	o.claude.startAt, o.codex.startAt, o.agy.startAt, o.pi.startAt = start, start, start, start
+	// Codex says its goal in a database, and agy rewinds a file in place.
+	o.claude.keep, o.pi.keep = keepClaude(now), keepPi(now)
 	return o
 }
 

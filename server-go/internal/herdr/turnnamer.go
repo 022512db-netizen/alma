@@ -37,11 +37,34 @@ type TurnNamerOptions struct {
 
 var turnNameRetryMS = []float64{3_000, 6_000, 12_000, 20_000}
 
+// turnReadsAtOnce is how many transcripts naming in the background reads at
+// a time. The first snapshot after a start names every agent pane at once,
+// and each read holds pages of parsed lines: 462 panes read together took
+// 0.5 to 1 GB for titles nothing waits on.
+const turnReadsAtOnce = 2
+
 // TurnNamer names panes' turns.
-type TurnNamer struct{ o TurnNamerOptions }
+type TurnNamer struct {
+	o TurnNamerOptions
+	// reads holds a place for each background read under way; those that
+	// wait for one get it in the order they asked.
+	reads chan struct{}
+}
 
 // NewTurnNamer is the service's naming, with o.
-func NewTurnNamer(o TurnNamerOptions) *TurnNamer { return &TurnNamer{o: o} }
+func NewTurnNamer(o TurnNamerOptions) *TurnNamer {
+	return &TurnNamer{o: o, reads: make(chan struct{}, turnReadsAtOnce)}
+}
+
+// latestTurn is ReadLatestTurn; in the background it waits its turn, and a
+// notification, which waits only so long for its title, reads right away.
+func (n *TurnNamer) latestTurn(t TurnTailReader, background bool) (*LatestTurn, error) {
+	if background {
+		n.reads <- struct{}{}
+		defer func() { <-n.reads }()
+	}
+	return ReadLatestTurn(t)
+}
 
 func (n *TurnNamer) after(ms float64, f func()) {
 	if n.o.After != nil {
@@ -156,7 +179,7 @@ func (n *TurnNamer) NamedTurnAsync(paneID string, timeoutMS float64, orAsk bool,
 	}
 	var turn *LatestTurn
 	if err == nil {
-		turn, err = ReadLatestTurn(t)
+		turn, err = n.latestTurn(t, math.IsInf(timeoutMS, 1))
 	}
 	if err != nil {
 		n.warn("[herdr] naming %s's turn failed: %v", paneID, err)

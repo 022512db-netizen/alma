@@ -15,8 +15,9 @@ import (
 // chunk at a time, while the caller makes do without it.
 
 const (
-	// lineChunk is CHUNK: how much a scan reads at a time.
-	lineChunk = 4 << 20
+	// lineChunk is how much a scan reads at a time. (CHUNK was 4 MB: a
+	// start's hundred-odd scans left that much garbage each.)
+	lineChunk = 1 << 20
 	// readAtOnce is READ_AT_ONCE: at most this much is read on the
 	// caller's own turn; more in the background.
 	readAtOnce = 8 << 20
@@ -38,6 +39,8 @@ type lineScan[S any] struct {
 	ready bool
 	// reading is closed when the read in the background is over.
 	reading chan struct{}
+	// saved is how far the scan was read when last written down (keepScan).
+	saved int64
 }
 
 // lineScans is a scan cache (the Map of line-scan.ts), its files in the
@@ -52,7 +55,18 @@ type lineScans[S any] struct {
 	// startAt is ScanOptions.startAt: where a new scan of a file this long
 	// begins (a line start, or mid-line).
 	startAt func(f *os.File, size int64) int64
+	// keep is how a scan outlives this process (nil: it doesn't).
+	keep *scanKeep[S]
 }
+
+// scanSlots are the reads in the background under way, across every file
+// and kind of scan: each chunk takes one, so that many files are read side
+// by side and the others wait for their next chunk. A start reads every
+// open session at once; unbounded, that was a core and a buffer for each.
+var scanSlots = make(chan struct{}, 4)
+
+// scanBuffers are the buffers scans read into.
+var scanBuffers = sync.Pool{New: func() any { return new([lineChunk]byte) }}
 
 func newLineScans[S any](fresh func() S, onLine func(S, []byte, int64)) *lineScans[S] {
 	return &lineScans[S]{m: map[string]*lineScan[S]{}, fresh: fresh, onLine: onLine}
@@ -153,11 +167,14 @@ func (c *lineScans[S]) scan(file string, use func(S)) bool {
 		return given(s)
 	}
 	if s == nil {
-		var from int64
-		if c.startAt != nil {
-			from = c.startAt(f, sz)
+		fresh := c.resume(f, file, sz)
+		if fresh == nil {
+			var from int64
+			if c.startAt != nil {
+				from = c.startAt(f, sz)
+			}
+			fresh = &lineScan[S]{offset: from, restAt: from, saved: from, midLine: from > 0, state: c.fresh()}
 		}
-		fresh := &lineScan[S]{offset: from, restAt: from, midLine: from > 0, state: c.fresh()}
 		c.mu.Lock()
 		if existing := c.m[file]; existing != nil {
 			s = existing
@@ -181,6 +198,7 @@ func (c *lineScans[S]) scan(file string, use func(S)) bool {
 		s.offset = from
 		s.rest = nil
 		s.restAt = from
+		s.saved = from
 		s.midLine = from > 0
 		s.state = c.fresh()
 		s.ready = false
@@ -189,7 +207,14 @@ func (c *lineScans[S]) scan(file string, use func(S)) bool {
 		c.readInBackground(file, s)
 		return given(s)
 	}
-	buf := make([]byte, min(lineChunk, max(sz-s.offset, 0)))
+	var buf []byte
+	if left := sz - s.offset; left > 64<<10 {
+		b := scanBuffers.Get().(*[lineChunk]byte)
+		defer scanBuffers.Put(b)
+		buf = b[:]
+	} else {
+		buf = make([]byte, max(left, 0)) // what a chat adds between looks
+	}
 	for s.offset < sz {
 		n, err := f.ReadAt(buf[:min(int64(len(buf)), sz-s.offset)], s.offset)
 		if n > 0 {
@@ -203,6 +228,7 @@ func (c *lineScans[S]) scan(file string, use func(S)) bool {
 		}
 	}
 	s.ready = true
+	c.keepScan(f, file, s, keepScanEvery, true)
 	return given(s)
 }
 
@@ -268,7 +294,6 @@ func (c *lineScans[S]) readInBackground(file string, s *lineScan[S]) {
 			return // the next read tries again from where this one stopped
 		}
 		defer f.Close()
-		buf := make([]byte, lineChunk)
 		for {
 			c.mu.Lock()
 			current := c.m[file] == s
@@ -295,10 +320,8 @@ func (c *lineScans[S]) readInBackground(file string, s *lineScan[S]) {
 			if offset >= sz {
 				break
 			}
-			n, err := f.ReadAt(buf[:min(lineChunk, sz-offset)], offset)
-			if n > 0 {
-				c.foldLocked(file, s, buf[:n], &skipped)
-			}
+			n, err := c.readChunk(f, file, s, offset, min(lineChunk, sz-offset), &skipped)
+			c.keepScan(f, file, s, keepScanMidway, false)
 			if err != nil && err != io.EOF {
 				return
 			}
@@ -309,7 +332,22 @@ func (c *lineScans[S]) readInBackground(file string, s *lineScan[S]) {
 		s.mu.Lock()
 		s.ready = true
 		s.mu.Unlock()
+		c.keepScan(f, file, s, keepScanEvery, false)
 	}()
+}
+
+// readChunk reads n bytes at offset and folds them into s, in one of
+// scanSlots.
+func (c *lineScans[S]) readChunk(f *os.File, file string, s *lineScan[S], offset, n int64, skipped *int) (int, error) {
+	scanSlots <- struct{}{}
+	defer func() { <-scanSlots }()
+	buf := scanBuffers.Get().(*[lineChunk]byte)
+	defer scanBuffers.Put(buf)
+	k, err := f.ReadAt(buf[:n], offset)
+	if k > 0 {
+		c.foldLocked(file, s, buf[:k], skipped)
+	}
+	return k, err
 }
 
 // fold hands the whole lines in chunk (read at the scan's offset) to onLine,
@@ -318,6 +356,7 @@ func (s *lineScan[S]) fold(chunk []byte, onLine func(S, []byte, int64)) {
 	base := s.offset
 	s.offset += int64(len(chunk))
 	start := 0
+	var spare []byte // of a line pieced together, for the next one begun
 	for {
 		nl := bytes.IndexByte(chunk[start:], '\n')
 		if nl < 0 {
@@ -327,6 +366,7 @@ func (s *lineScan[S]) fold(chunk []byte, onLine func(S, []byte, int64)) {
 		line, at := chunk[start:nl], base+int64(start)
 		if len(s.rest) > 0 {
 			line, at = append(s.rest, line...), s.restAt
+			spare = line[:0]
 		}
 		s.rest = nil
 		start = nl + 1
@@ -340,7 +380,7 @@ func (s *lineScan[S]) fold(chunk []byte, onLine func(S, []byte, int64)) {
 	}
 	if start < len(chunk) {
 		if len(s.rest) == 0 {
-			s.restAt = base + int64(start)
+			s.rest, s.restAt = spare, base+int64(start)
 		}
 		// A copy: the chunk's buffer is read into again.
 		s.rest = append(s.rest, chunk[start:]...)
