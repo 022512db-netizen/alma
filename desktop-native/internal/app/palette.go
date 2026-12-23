@@ -317,8 +317,12 @@ var paletteDefaults = map[string]any{
 
 func (a *App) settingAt(path string) any {
 	var cur any = a.settingsTree
+	rest, more := path, true
+	if a.settingsTree == nil && a.launchUI != nil && strings.HasPrefix(path, "ui.") {
+		cur, rest = a.launchUI, path[len("ui."):] // uiLocal
+	}
 	// strings.Cut, not Split: this is read many times a frame.
-	for rest, more := path, true; more; {
+	for more {
 		var k string
 		k, rest, more = strings.Cut(rest, ".")
 		m, ok := cur.(map[string]any)

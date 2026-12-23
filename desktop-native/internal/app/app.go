@@ -242,6 +242,7 @@ type App struct {
 	menus          menusState     // menus_more.go, menus_sys.go
 	settingsTree   map[string]any // the decoded settings, for the palette's toggles
 	launchTC       map[string]any // themeConfig read before the backend answered (gd1_launch_theme.go)
+	launchUI       map[string]any // ui, likewise (uiLocal)
 	settingsTab    string
 	settingsAnchor string
 

@@ -19,6 +19,7 @@ func (a *App) Gd1LaunchTheme(settingsJSON string) {
 			Theme string `json:"theme"`
 		} `json:"general"`
 		ThemeConfig map[string]any `json:"themeConfig"`
+		UI          map[string]any `json:"ui"`
 	}
 	if json.Unmarshal([]byte(settingsJSON), &s) != nil {
 		return
@@ -30,6 +31,8 @@ func (a *App) Gd1LaunchTheme(settingsJSON string) {
 	// The color theme too, so a window in Dracula doesn't open in One Dark
 	// and turn a moment later.
 	a.launchTC = s.ThemeConfig
+	// And the text size, fonts and the rest of the interface's settings.
+	a.launchUI = s.UI
 }
 
 // The theme.Light and theme.Dark backgrounds.

@@ -2230,7 +2230,7 @@ func (a *App) sbPluginBadge(c *ui.Context, p *theme.Palette) {
 // Settings → User Interface → Advanced (ui.projectRecentLimit), 5 unset
 // (Discord: Kayphoon).
 func (a *App) sbRecentN() int {
-	u, _ := a.settingsTree["ui"].(map[string]any)
+	u := a.uiLocal()
 	if v, ok := u["projectRecentLimit"].(float64); ok && v >= 1 {
 		return int(min(v, sbRecentMax))
 	}

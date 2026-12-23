@@ -20,7 +20,7 @@ func (a *App) ux25ToolOpen(rows map[string]bool, rowKey string, pt *api.Part) bo
 }
 
 func (a *App) ux25ToolExpandMode() string {
-	u, _ := a.settingsTree["ui"].(map[string]any)
+	u := a.uiLocal()
 	if s, _ := u["toolCardDefaultExpand"].(string); s != "" {
 		return s
 	}

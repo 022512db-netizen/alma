@@ -15,8 +15,19 @@ import (
 
 // uiSSetting reads ui.<key> from the saved settings.
 func (a *App) uiSSetting(key string) any {
+	return a.uiLocal()[key]
+}
+
+// uiLocal is this computer's settings.ui: the backend's, or while there is
+// none the row read at launch (Gd1LaunchTheme). A computer that is only a
+// client never has one, and drew everything at the default size, font and
+// colors whatever was set here (Discord: Kayphoon).
+func (a *App) uiLocal() map[string]any {
+	if a.settingsTree == nil {
+		return a.launchUI
+	}
 	m, _ := a.settingsTree["ui"].(map[string]any)
-	return m[key]
+	return m
 }
 
 // uiCodeFont returns the monospace font family for inline code and code blocks:
