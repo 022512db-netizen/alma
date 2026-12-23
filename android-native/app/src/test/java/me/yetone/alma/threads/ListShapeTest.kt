@@ -1,0 +1,224 @@
+package me.yetone.alma.threads
+
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import me.yetone.alma.chat.ChatThread
+import me.yetone.alma.chat.ThreadLabel
+import me.yetone.alma.chat.Workspace
+import me.yetone.alma.networking.ProjectThreadSort
+import me.yetone.alma.support.JsonValue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.time.Instant
+import kotlin.coroutines.EmptyCoroutineContext
+
+/** What the list shows, worked out off the main thread and handed over a
+ *  few times a second at most (postmortem/414). */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ListShapeTest {
+    private val start = Instant.ofEpochSecond(1_800_000_000)
+
+    private fun chat(
+        id: String, title: String = "Chat $id", project: String? = null, status: String? = null, lead: String? = null,
+        favorite: Boolean = false, pin: Int? = null, run: Boolean = false, generating: Boolean = false, labels: List<String> = emptyList(), age: Long = 0,
+    ) = ChatThread.from(JsonValue.of(
+        "id" to id, "title" to title, "workspaceId" to project, "isFavorited" to favorite, "isGenerating" to generating, "sidebarPinSlot" to pin,
+        "createdAt" to start.minusSeconds(age).toString(), "updatedAt" to start.minusSeconds(age).toString(),
+        "metadata" to JsonValue.of("gtdStatus" to status, "leadParentId" to lead, "personalRun" to (if (run) JsonValue.of("id" to "r") else null), "labelIds" to labels),
+    ))!!
+
+    private val projects = (0 until 5).mapNotNull { Workspace.from(JsonValue.of("id" to "w$it", "name" to "Project $it", "path" to "/p/$it")) }
+
+    private fun live(
+        threads: List<ChatThread>, loaded: Boolean = true, waiting: Set<String> = emptySet(), unseen: Map<String, Instant> = emptyMap(),
+        labels: List<ThreadLabel> = emptyList(), subagents: Set<String> = emptySet(), kids: Set<String> = emptySet(), leads: Set<String> = emptySet(),
+    ) = ListShape.Live(threads, loaded, projects, labels, waiting, unseen, subagents, emptySet(), leads, kids)
+
+    private fun pick(
+        layout: ThreadsLayout = ThreadsLayout.Recents, query: String = "", hidden: String? = null, favorites: Map<String, Boolean> = emptyMap(),
+        leadUnread: Boolean = false, scope: Set<String> = emptySet(), edits: Int = 0,
+    ) = ListShape.Pick(
+        "mac", edits, query, layout, hidden, favorites, leadUnread, scope, listOf("w3", "w1"), emptyMap(), ProjectThreadSort.entries.first(), null, ChatSort.entries.first(),
+    )
+
+    private fun ids(l: List<ChatThread>) = l.map { it.id }
+
+    @Test fun theMainListLeavesOutWhatHasItsOwnPlace() {
+        val threads = listOf(
+            chat("home"), chat("a", project = "w1"), chat("old", status = "archived"), chat("run", run = true),
+            chat("kept", run = true, favorite = true), chat("asks"), chat("new"), chat("kid", lead = "a"), chat("pinned", pin = 1),
+        )
+        val seen = mapOf("new" to start, "kid" to start)
+        val s = ListShape.of(live(threads, waiting = setOf("asks"), unseen = seen), pick(hidden = "home"))
+        assertEquals(listOf("asks"), ids(s.needsYou))
+        assertEquals("a Lead's chat stays out of New Replies", listOf("new"), ids(s.replies))
+        assertEquals(setOf("kid"), s.suppressedIds)
+        assertEquals(1, s.archivedCount)
+        assertEquals("a kept run is on the list", 1, s.backgroundCount)
+        assertTrue("home, archived, run and what waits on top are off it",
+            ids(s.filtered).none { it in setOf("home", "old", "run", "new") })
+        assertTrue(ids(s.filtered).containsAll(listOf("a", "kept", "kid")))
+        assertEquals(listOf("pinned"), ids(s.pinned))
+        assertTrue(s.anyProjectChat)
+        assertEquals("pinned leads what is read ahead", "pinned", s.warmIds.first())
+        assertEquals("asked for, it is a new reply too", setOf("new", "kid"),
+            ids(ListShape.of(live(threads, waiting = setOf("asks"), unseen = seen), pick(leadUnread = true)).replies).toSet())
+    }
+
+    @Test fun aSearchFindsEverythingByNameOrProject() {
+        val threads = listOf(chat("a", "Fix the parser", project = "w1"), chat("b", "Parser notes", status = "archived"), chat("c", "Else", run = true, project = "w2"))
+        val byName = ListShape.of(live(threads, waiting = setOf("a"), unseen = mapOf("b" to start)), pick(query = " parser "))
+        assertEquals(listOf("a", "b"), ids(byName.filtered))
+        assertEquals("nothing waits on top of a search", 0, byName.needsYou.size + byName.pinned.size + byName.backgroundCount + byName.archivedCount)
+        assertEquals(listOf("c"), ids(ListShape.of(live(threads), pick(query = "project 2")).filtered))
+    }
+
+    @Test fun projectsAndStatusesAreThoseOfTheGroupingItself() {
+        val threads = (0 until 60).map { i ->
+            chat("t$i", project = if (i % 4 == 0) null else "w${i % 5}", status = listOf(null, "todo", "archived", "done")[i % 4], favorite = i % 9 == 0,
+                lead = if (i % 10 == 7) "t${i - 1}" else null, labels = if (i % 6 == 0) listOf("l1") else emptyList(), age = i * 60L)
+        }
+        val labels = listOf(ThreadLabel("l1", "Label", "#fff", 0))
+        val stars = mapOf("t1" to true, "t9" to false)
+        fun starred(t: ChatThread) = stars[t.id] ?: t.isFavorited
+
+        val p = pick(ThreadsLayout.Projects, favorites = stars)
+        val s = ListShape.of(live(threads, labels = labels), p)
+        val on = threads.filter { !it.isArchived }
+        assertEquals(ids(on), ids(s.filtered))
+        assertEquals(ThreadGrouping.groups(on, projects, p.projectOrder, p.threadOrder, p.threadSort, null, ::starred), s.groups)
+        assertEquals(s.groups.associate { it.id to ThreadGrouping.nested(it.threads) }, s.nestedGroups)
+        assertEquals("only the projects picked", listOf("w1"), ListShape.of(live(threads), pick(ThreadsLayout.Projects, scope = setOf("w1"))).groups.map { it.id })
+        assertTrue("a layout not shown is not worked out", s.gtd.isEmpty() && s.nestedGtd.isEmpty())
+
+        val g = ListShape.of(live(threads, labels = labels, leads = setOf("t6")), pick(ThreadsLayout.Gtd, favorites = stars))
+        assertEquals("GTD lists the archived ones itself", 60 to 0, g.filtered.size to g.archivedCount)
+        assertEquals(ThreadGrouping.gtdSections(threads, labels, setOf("t6"), emptySet(), ChatSort.entries.first(), ::starred), g.gtd)
+        assertTrue(g.groups.isEmpty())
+    }
+
+    // MARK: When it is shown
+
+    private class Page(scope: TestScope, private val s: TestScope = scope) {
+        /** Below 0: nothing there yet. */
+        var live by mutableStateOf(0)
+        var shown = 0
+        val at = mutableListOf<Pair<Long, Int>>()
+        val pace = ListPace { s.currentTime }
+
+        init {
+            s.backgroundScope.launch {
+                pace.follow({ live }, { shown }, { a, b -> (a < 0) != (b < 0) }, EmptyCoroutineContext, { it }) { shown = it; at += s.currentTime to it }
+            }
+            s.runCurrent()
+        }
+
+        fun set(n: Int) { live = n; settle() }
+        fun cover(on: Boolean) { pace.cover(on); settle() }
+        fun after(ms: Long) { s.advanceTimeBy(ms); settle() }
+        fun settle() { Snapshot.sendApplyNotifications(); s.runCurrent() }
+    }
+
+    @Test fun theFirstChangeShowsAtOnceAndTheRestGather() = runTest {
+        val p = Page(this)
+        p.after(1_000)
+        p.set(1)
+        assertEquals(listOf(1_000L to 1), p.at)
+        repeat(10) { p.after(20); p.set(2 + it) }
+        assertEquals("ten changes in 200 ms wait", 1, p.at.size)
+        p.after(60)
+        assertEquals("then show as one, the last of them", listOf(1_000L to 1, 1_250L to 11), p.at)
+        p.after(5_000)
+        assertEquals("nothing changed, nothing is done", 2, p.at.size)
+    }
+
+    @Test fun underAPageItIsBroughtUpToDateEveryTwoSeconds() = runTest {
+        val p = Page(this)
+        p.after(1_000)
+        p.cover(true)
+        for (i in 1..120) { p.after(83); p.set(i) }
+        assertTrue("ten seconds of changes: ${p.at}", p.at.size in 4..6)
+        assertTrue("none during the page's slide", p.at.first().first >= 1_000 + ListPace.SLIDE_MS)
+    }
+
+    @Test fun backOnTheListItCatchesUpAfterTheSlide() = runTest {
+        val p = Page(this)
+        p.after(1_000)
+        p.cover(true)
+        p.after(600); p.set(1)
+        p.after(100); p.set(2)
+        assertEquals(1, p.shown)
+        p.after(100)
+        val back = testScheduler.currentTime
+        p.cover(false)
+        p.after(ListPace.SLIDE_MS - 10)
+        assertEquals("the slide keeps its frames", 1, p.shown)
+        p.after(20)
+        assertEquals("not the two seconds it had left", 2, p.shown)
+        assertTrue(p.at.last().first - back <= ListPace.SLIDE_MS + 10)
+    }
+
+    @Test fun noRowMovesUnderTheFinger() = runTest {
+        val p = Page(this)
+        val list = Scrolled().also { p.pace.list = it }
+        p.after(1_000)
+        list.moving = true; p.settle()
+        p.set(1)
+        p.after(600); p.set(2)
+        assertEquals("nothing while it scrolls", 0, p.at.size)
+        list.moving = false; p.settle()
+        assertEquals("all of it once it stops", listOf(1_600L to 2), p.at)
+
+        list.moving = true; p.settle()
+        val from = testScheduler.currentTime
+        for (i in 3..60) { p.after(100); p.set(i) }
+        val gaps = p.at.drop(1).map { it.first }.let { t -> t.zipWithNext { a, b -> b - a } }
+        assertTrue("a long scroll is brought up to date now and then: $gaps", gaps.isNotEmpty() && gaps.all { it in ListPace.SCROLL_MS..ListPace.SCROLL_MS + 400 })
+        assertTrue(p.at[1].first - from in ListPace.SCROLL_MS..ListPace.SCROLL_MS + 400)
+        p.set(-1)
+        assertEquals("another computer's list doesn't wait for it", -1, p.shown)
+    }
+
+    private class Scrolled : ScrollableState {
+        var moving by mutableStateOf(false)
+        override val isScrollInProgress get() = moving
+        override fun dispatchRawDelta(delta: Float) = 0f
+        override suspend fun scroll(scrollPriority: MutatePriority, block: suspend ScrollScope.() -> Unit) {}
+    }
+
+    @Test fun aListThatComesOrGoesWaitsForNothing() = runTest {
+        val p = Page(this)
+        p.after(1_000)
+        p.cover(true)
+        p.set(-1)
+        assertEquals("another computer's: during the slide too", listOf(1_000L to -1), p.at)
+        p.after(30); p.set(5)
+        assertEquals("and in the two seconds after a change", listOf(1_000L to -1, 1_030L to 5), p.at)
+    }
+
+    /** The page itself reads the shape. A read of `app.threads` there runs
+     *  all of it again for each message in any chat. */
+    @Test fun thePageNeverReadsTheChatsItself() {
+        val src = File("src/main/java/me/yetone/alma/threads/ThreadsView.kt").readText()
+        val page = src.substringAfter("fun ThreadsView(app: AppModel) {").substringBefore("\n}\n")
+        val reads = page.lines().filter { "app.threads" in it && !it.trim().startsWith("//") }
+        assertEquals("only the Select bar, while selecting: $reads", 1, reads.size)
+        assertTrue(reads.single().contains("it.id in picked"))
+        val home = File("src/main/java/me/yetone/alma/personal/PersonalHomeView.kt").readText()
+        assertTrue("home watches the list from an effect", "app.threads.map" !in home && "snapshotFlow { app.threads }" in home)
+    }
+}

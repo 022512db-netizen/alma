@@ -1,0 +1,277 @@
+// What the chat list shows, worked out from every chat: which are in it,
+// how they group and nest, what waits on top. One piece of work for each
+// change of the list, and with agents at work the list changes several
+// times a second, so it is done off the main thread, and the page is given
+// a new one at most a few times a second (postmortem/414).
+
+package me.yetone.alma.threads
+
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import me.yetone.alma.app.AppModel
+import me.yetone.alma.chat.ChatThread
+import me.yetone.alma.chat.ThreadLabel
+import me.yetone.alma.chat.Workspace
+import me.yetone.alma.networking.ProjectThreadSort
+import java.time.Instant
+import kotlin.coroutines.CoroutineContext
+
+@Immutable
+internal class ListShape private constructor(
+    val live: Live,
+    val pick: Pick,
+    val needsYou: List<ChatThread>,
+    val replies: List<ChatThread>,
+    /** Chats whose unread reply isn't shown (a Lead's, unless asked for). */
+    val suppressedIds: Set<String>,
+    val filtered: List<ChatThread>,
+    val groups: List<ThreadGrouping.Group>,
+    val gtd: List<ThreadGrouping.GtdSection>,
+    val pinned: List<ChatThread>,
+    /** Whether any chat is in a project, searched for or not. */
+    val anyProjectChat: Boolean,
+    /** The lists above with a Lead's chats under it, before any fold. */
+    val nested: List<ThreadGrouping.NestedThread>,
+    val nestedGroups: Map<String, List<ThreadGrouping.NestedThread>>,
+    val nestedGtd: Map<String, List<ThreadGrouping.NestedThread>>,
+    val backgroundCount: Int,
+    val archivedCount: Int,
+    /** The chats most likely opened next: pinned, then the newest. */
+    val warmIds: List<String>,
+) {
+    val loaded: Boolean get() = live.loaded
+    val hasChats: Boolean get() = live.threads.isNotEmpty()
+
+    /** What the computer sends. */
+    data class Live(
+        val threads: List<ChatThread>,
+        val loaded: Boolean,
+        val workspaces: List<Workspace>,
+        val labels: List<ThreadLabel>,
+        /** Chats with an approval or a question open. */
+        val waitingIds: Set<String>,
+        val unseen: Map<String, Instant>,
+        val subagentWorkingIds: Set<String>,
+        val workingLeadIds: Set<String>,
+        val activeLeadIds: Set<String>,
+        val leadChildIds: Set<String>,
+    )
+
+    /** What is chosen on this phone: shown in the frame it changes. */
+    data class Pick(
+        /** The computer whose chats these are. */
+        val pairingId: String?,
+        /** [AppModel.listEdits]: a chat deleted, renamed, filed… here. */
+        val edits: Int,
+        val query: String,
+        val layout: ThreadsLayout,
+        /** Alma's conversation, when it has its own row on top. */
+        val hiddenId: String?,
+        /** Stars still on their way to the computer. */
+        val favorites: Map<String, Boolean>,
+        val showLeadUnread: Boolean,
+        /** The projects shown; empty: all. */
+        val scope: Set<String>,
+        val projectOrder: List<String>,
+        val threadOrder: Map<String, List<String>>,
+        val threadSort: ProjectThreadSort,
+        val projectsSort: ChatSort?,
+        val gtdSort: ChatSort,
+    )
+
+    companion object {
+        fun live(app: AppModel): Live = Live(
+            threads = app.threads,
+            loaded = app.threadsLoaded,
+            workspaces = app.workspaces,
+            labels = app.threadLabels,
+            waitingIds = buildSet {
+                for (a in app.pendingApprovals) a.threadId?.let { if (it.isNotEmpty()) add(it) }
+                for (q in app.pendingQuestions) q.threadId?.let { if (it.isNotEmpty()) add(it) }
+            },
+            unseen = app.newReplies.unseen,
+            subagentWorkingIds = app.subagentWorkingIds,
+            workingLeadIds = app.workingLeadIds,
+            activeLeadIds = app.activeLeadIds,
+            leadChildIds = app.leadChildIds,
+        )
+
+        /** Reads nothing but its arguments: any thread may run it. */
+        fun of(live: Live, pick: Pick): ListShape {
+            val threads = live.threads
+            val q = pick.query.trim()
+            val searching = q.isNotEmpty()
+            val gtdLayout = pick.layout == ThreadsLayout.Gtd
+            fun favorited(t: ChatThread) = pick.favorites[t.id] ?: t.isFavorited
+
+            val needsYou = if (searching || live.waitingIds.isEmpty()) emptyList() else threads.filter { it.id in live.waitingIds }
+            val needsYouIds = needsYou.mapTo(HashSet()) { it.id }
+            val suppressed = if (pick.showLeadUnread) emptySet() else threads.mapNotNullTo(HashSet()) { t ->
+                if (t.id in live.leadChildIds || t.leadParentId != null) t.id else null
+            }
+            val working = live.subagentWorkingIds + live.workingLeadIds
+            val byWorkspace = live.workspaces.associateBy { it.id }
+
+            // Beside the list the personal conversation has its own row on top.
+            // A chat under New Replies is there, until it's read or runs again.
+            // An archived chat is off Chats and Projects, as on the desktop: GTD
+            // lists it under Archived, the Archived row at the foot opens the
+            // rest, and a search still finds it (Discord: Shrimp).
+            val keepsArchived = gtdLayout || searching
+            val filtered = threads.filter { t ->
+                t.id != pick.hiddenId && (keepsArchived || !t.isArchived) &&
+                    NewReplies.onMainList(
+                        t, live.unseen, searching,
+                        keepsReplies = pick.layout != ThreadsLayout.Recents,
+                        workingIds = working,
+                        needsYouIds = needsYouIds,
+                        suppressedIds = suppressed,
+                    ) &&
+                    // Chats Alma started in the background sit one row away (the
+                    // "Background sessions" row), unless the reader kept one; a
+                    // search finds them.
+                    if (searching) {
+                        t.displayTitle.contains(q, ignoreCase = true) ||
+                            (ThreadGrouping.project(t, live.workspaces)?.displayName?.contains(q, ignoreCase = true) ?: false)
+                    } else !BackgroundSessions.tucked(t, favorited(t))
+            }
+            // Starred chats lead their own project (568790d2), counting a star
+            // still on its way.
+            val groups = if (pick.layout != ThreadsLayout.Projects) emptyList() else
+                ThreadGrouping.groups(filtered, live.workspaces, pick.projectOrder, pick.threadOrder, pick.threadSort, pick.projectsSort, ::favorited)
+                    .filter { pick.scope.isEmpty() || it.id in pick.scope }
+            // The desktop's GTD sidebar: Favorites, then statuses, then labels.
+            val gtd = if (!gtdLayout) emptyList() else
+                ThreadGrouping.gtdSections(filtered, live.labels, live.activeLeadIds, live.subagentWorkingIds, pick.gtdSort, ::favorited)
+
+            return ListShape(
+                live, pick,
+                needsYou = needsYou,
+                replies = NewReplies.section(threads, live.unseen, searching, working, excludeIds = needsYouIds + suppressed),
+                suppressedIds = suppressed,
+                filtered = filtered,
+                groups = groups,
+                gtd = gtd,
+                pinned = if (searching) emptyList() else ThreadGrouping.pinned(threads),
+                // Decided from every chat, not the search results: a search that
+                // narrowed to none would switch the list's style under the typing
+                // (iOS 86d34421; there it rebuilt the search field and dropped a
+                // pinyin composition).
+                anyProjectChat = threads.any { t -> t.workspaceId?.let { it in byWorkspace } ?: false },
+                nested = ThreadGrouping.nested(filtered),
+                nestedGroups = groups.associate { it.id to ThreadGrouping.nested(it.threads) },
+                nestedGtd = gtd.associate { it.id to ThreadGrouping.nested(it.threads) },
+                // What the rows at the foot of the list open.
+                backgroundCount = if (searching) 0 else threads.count { BackgroundSessions.tucked(it, favorited(it)) },
+                archivedCount = if (searching || gtdLayout) 0 else threads.count { it.isArchived },
+                warmIds = (threads.filter { it.sidebarPinSlot != null }.take(4) + threads.take(8)).map { it.id }.distinct(),
+            )
+        }
+    }
+}
+
+/**
+ * When the page is given what changed. The first change after a quiet
+ * moment is shown at once; those that follow gather, for [ON_SCREEN_MS]
+ * while the list is on screen, for [COVERED_MS] while a page covers it. A
+ * page's slide over the list, or off it, gets its frames to itself, and so
+ * does the list while it scrolls (up to [SCROLL_MS]): no row changes place
+ * under the finger.
+ */
+internal class ListPace(private val now: () -> Long = SystemClock::uptimeMillis) {
+    var covered by mutableStateOf(false); private set
+    /** The list on screen. */
+    var list by mutableStateOf<ScrollableState?>(null)
+    private var turnedAt = Long.MIN_VALUE / 2
+
+    fun cover(on: Boolean) {
+        if (covered == on) return
+        covered = on
+        turnedAt = now()
+    }
+
+    /**
+     * Follows [live], working out each change on [on] and handing it to
+     * [show]. [shown] is what the page has now; [urgent] says a change can't
+     * wait: a list where there was none, another computer's.
+     */
+    suspend fun <L, S> follow(
+        live: () -> L,
+        shown: () -> L,
+        urgent: (L, L) -> Boolean,
+        on: CoroutineContext,
+        work: (L) -> S,
+        show: (S) -> Unit,
+    ) {
+        fun cantWait() = urgent(shown(), live())
+        snapshotFlow(live).collect { first ->
+            if (first == shown()) return@collect
+            if (!cantWait()) calm(::cantWait)
+            // Read again: more may have come meanwhile.
+            val latest = live()
+            if (latest != shown()) show(withContext(on) { work(latest) })
+            val wasCovered = covered
+            withTimeoutOrNull(if (wasCovered) COVERED_MS else ON_SCREEN_MS) {
+                snapshotFlow { cantWait() || (wasCovered && !covered) }.first { it }
+            }
+        }
+    }
+
+    /** Waits for a slide or a scroll under way to end. */
+    private suspend fun calm(cantWait: () -> Boolean) {
+        val since = now()
+        while (true) {
+            val slide = turnedAt + SLIDE_MS - now()
+            val moving = !covered && list?.isScrollInProgress == true
+            val left = maxOf(slide, if (moving) since + SCROLL_MS - now() else 0)
+            if (left <= 0) return
+            val turned = covered
+            val woken = withTimeoutOrNull(left) {
+                snapshotFlow { cantWait() || covered != turned || (slide <= 0 && list?.isScrollInProgress != true) }.first { it }
+            }
+            if (woken != null && cantWait()) return
+        }
+    }
+
+    companion object {
+        const val ON_SCREEN_MS = 250L
+        const val COVERED_MS = 2_000L
+        const val SCROLL_MS = 1_500L
+        /** A page's slide (NavStack: a 0.35 s spring) and a little more. */
+        const val SLIDE_MS = 450L
+    }
+}
+
+@Composable
+internal fun rememberListShape(app: AppModel, pick: ListShape.Pick, pace: ListPace): ListShape {
+    // A choice made here is worked out in place, so the page never shows a
+    // frame of the old one: a chat swiped away would snap back.
+    val shape = remember(app, pick) {
+        mutableStateOf(Snapshot.withoutReadObservation { ListShape.of(ListShape.live(app), pick) })
+    }
+    LaunchedEffect(shape, pace) {
+        pace.follow(
+            live = { ListShape.live(app) },
+            shown = { shape.value.live },
+            urgent = { old, new -> old.loaded != new.loaded || old.threads.isEmpty() != new.threads.isEmpty() },
+            on = Dispatchers.Default,
+            work = { ListShape.of(it, pick) },
+            show = { shape.value = it },
+        )
+    }
+    return shape.value
+}

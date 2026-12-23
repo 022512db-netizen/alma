@@ -253,13 +253,17 @@ fun PersonalHomeView(
     // Missing from a list is not proof it was deleted: a refresh that
     // started before it was created comes back without it. resolve() asks
     // the computer about this one thread first.
-    val ids = app.threads.map { it.id }
-    val lastIds = remember { arrayOf<List<String>>(emptyList()) }
-    LaunchedEffect(ids) {
-        val old = lastIds[0]
-        lastIds[0] = ids
-        val id = threadId ?: return@LaunchedEffect
-        if (app.threadsLoaded && PersonalThread.leftList(id, old, ids)) resolve()
+    // Watched here, not read by the page: the list changes many times a
+    // second with agents at work, and each change built the whole page again
+    // (postmortem/414).
+    LaunchedEffect(app) {
+        var last = app.threads
+        snapshotFlow { app.threads }.collect { now ->
+            val before = last
+            last = now
+            val id = threadId ?: return@collect
+            if (before !== now && app.threadsLoaded && PersonalThread.leftList(id, before.map { it.id }, now.map { it.id })) resolve()
+        }
     }
     // A launcher shortcut or widget wants Alma's conversation: off Routines
     // and the runs sheet, onto the chat.

@@ -177,6 +177,17 @@ class AppModel {
     /** The computer's boards (docs/board.md). */
     val boards = me.yetone.alma.agents.BoardStore(scope)
     var threadsLoaded by mutableStateOf(false); private set
+    /** Bumped by a change made to the list on this phone (a chat deleted,
+     *  renamed, filed elsewhere, marked read): the list shows it in the same
+     *  frame, where what the computer sends gathers a moment first
+     *  (ListShape). */
+    var listEdits by mutableIntStateOf(0); private set
+
+    /** "Mark as Read" on a row of the list. */
+    fun markReadHere(id: String) {
+        newReplies.markSeen(id)
+        listEdits++
+    }
     /** This computer's chats as the phone last saw them (see ThreadCache). */
     private val threadCache: me.yetone.alma.chat.ThreadCache? get() = me.yetone.alma.chat.ThreadCache.forPairing(pairing?.id)
     var workspaces by mutableStateOf<List<Workspace>>(emptyList()); private set
@@ -1731,7 +1742,7 @@ class AppModel {
         if (noProject && workspaceId == null && t.workspaceId != null &&
             runCatching { api.updateThread(t.id, JsonValue.Obj(mapOf("workspaceId" to JsonValue.Null, "skipUpdatedAt" to JsonValue.Bool(true)))) }.isSuccess
         ) t = t.copy(workspaceId = null)
-        if (pairingId == pairing?.id) upsert(t)
+        if (pairingId == pairing?.id) { upsert(t); listEdits++ }
         return t
     }
 
@@ -1741,6 +1752,7 @@ class AppModel {
         val previousModel = threadModels[id]
         threadsFetchSeq++
         threads = threads.filter { it.id != id }
+        listEdits++
         threadModels.remove(id)
         warm.removeIf { it.threadId == id }
         runCatching { api.deleteThread(id) }
@@ -1788,7 +1800,7 @@ class AppModel {
         val t = api.restoreThread(id)
         if (pairingId != pairing?.id) return
         trash = trash?.filter { it.id != id }
-        if (t != null) upsert(t) else refreshThreads()
+        if (t != null) { upsert(t); listEdits++ } else refreshThreads()
     }
 
     /** Deleted for good. Gone already (purged elsewhere, or its 30 days
@@ -1816,6 +1828,7 @@ class AppModel {
         val oldTitle = threads.firstOrNull { it.id == id }?.title
         threadsFetchSeq++
         patchThread(id) { it.copy(title = name) }
+        listEdits++
         threadModels[id]?.applyTitle(name)
         runCatching { api.updateThread(id, JsonValue.of("title" to name, "skipUpdatedAt" to true)) }
             .onFailure { err ->
@@ -1851,6 +1864,7 @@ class AppModel {
         }
         applyLocalMetadataPatch(id, wireMeta, clearCascade = true)
         applyLocalLeadStatusCascade(id, prev, status)
+        listEdits++
         threadsFetchSeq++
         runCatching { api.updateThread(id, JsonValue.of("metadata" to wireMeta, "skipUpdatedAt" to true)) }
             .onFailure { err ->
@@ -1971,6 +1985,7 @@ class AppModel {
      *  A draft whose row isn't made yet keeps it for the row. */
     suspend fun setThreadProject(id: String, workspaceId: String?) {
         patchThread(id) { it.copy(workspaceId = workspaceId) }
+        listEdits++
         threadModels[id]?.applyProject(workspaceId)
         if (id.startsWith("draft-")) return
         val api = api ?: return

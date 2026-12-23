@@ -163,16 +163,6 @@ fun ThreadsView(app: AppModel) {
         me.yetone.alma.personal.PersonalThread.store(id, app.pairing?.id)
         fetchedPersonal = id
     }
-    // The newest chats' copies, decoded ahead in the background: opening
-    // one then shows it at once without reading a file in the tap's frame
-    // (postmortem/378).
-    val warmIds = remember(app.threads) {
-        (app.threads.filter { it.sidebarPinSlot != null }.take(4) + app.threads.take(8)).map { it.id }.distinct()
-    }
-    LaunchedEffect(pairingId, warmIds) {
-        kotlinx.coroutines.delay(800)
-        me.yetone.alma.chat.ThreadCache.forPairing(pairingId)?.prewarm(warmIds)
-    }
     var query by remember { mutableStateOf("") }
     var searchFocused by remember { mutableStateOf(false) }
     // The split view's list can be put away, for a foldable held upright or
@@ -491,100 +481,55 @@ fun ThreadsView(app: AppModel) {
 
     val projects = ThreadGrouping.ordered(app.projectWorkspaces, app.projectOrder, { it.id }, { it.displayName })
     val searching = query.isNotBlank()
-    // Each of these walks every chat: worked out once per change of what
-    // they read, never per row or on every recomposition of the page (with
-    // hundreds of background sessions every tap on the list stalled on iOS).
-    val threadsNow = app.threads
     val workspacesNow = app.workspaces
-    val orderNow = app.projectOrder
-    val favoritesNow = app.pendingFavorites
-    val unseenNow = app.newReplies.unseen
-    val subagentWorkingNow = app.subagentWorkingIds
-    val workingLeadsNow = app.workingLeadIds
-    val extraWorkingIds = remember(subagentWorkingNow, workingLeadsNow) { subagentWorkingNow + workingLeadsNow }
-    val approvalsNow = app.pendingApprovals
-    val questionsNow = app.pendingQuestions
-    val showLeadUnreadNow = app.showLeadChildrenInUnread
-    val leadChildIdsNow = app.leadChildIds
-    val needsYou = remember(threadsNow, approvalsNow, questionsNow, searching) {
-        if (searching) emptyList() else app.needsYouThreads
-    }
-    val needsYouIds = remember(needsYou) { needsYou.mapTo(HashSet()) { it.id } }
-    val suppressedLeadIds = remember(threadsNow, showLeadUnreadNow, leadChildIdsNow) {
-        if (showLeadUnreadNow) emptySet()
-        else threadsNow.mapNotNullTo(HashSet()) { t -> if (t.id in leadChildIdsNow || t.leadParentId != null) t.id else null }
-    }
-    val filtered = remember(threadsNow, workspacesNow, favoritesNow, query, personalEntryShown, personalId, unseenNow, layout, extraWorkingIds, needsYouIds, suppressedLeadIds) {
-        val q = query.trim()
-        // Beside the list the personal conversation has its own row on top.
-        val all = if (personalEntryShown && personalId != null) threadsNow.filter { it.id != personalId } else threadsNow
-        // A chat under New Replies is there, until it's read or runs again.
-        // An archived chat is off Chats and Projects, as on the desktop: GTD
-        // lists it under Archived, the Archived row at the foot opens the
-        // rest, and a search still finds it (Discord: Shrimp).
-        val keepsArchived = layout == ThreadsLayout.Gtd || q.isNotEmpty()
-        val base = all.filter {
-            NewReplies.onMainList(
-                it, unseenNow, q.isNotEmpty(),
-                keepsReplies = layout != ThreadsLayout.Recents,
-                workingIds = extraWorkingIds,
-                needsYouIds = needsYouIds,
-                suppressedIds = suppressedLeadIds,
-            ) && (keepsArchived || !it.isArchived)
-        }
-        // Chats Alma started in the background sit one row away (the
-        // "Background sessions" row), unless the reader kept one; a search
-        // finds them.
-        if (q.isEmpty()) base.filter { !BackgroundSessions.tucked(it, app.isFavorited(it)) } else base.filter { t ->
-            t.displayTitle.contains(q, ignoreCase = true) || (app.workspace(t)?.displayName?.contains(q, ignoreCase = true) ?: false)
-        }
-    }
-    // What the "Background sessions" row at the foot of the list opens.
-    val backgroundCount = remember(threadsNow, favoritesNow, searching) {
-        if (searching) 0 else threadsNow.count { BackgroundSessions.tucked(it, app.isFavorited(it)) }
-    }
-    // What the "Archived" row at the foot of the list opens (outside GTD).
-    val archivedCount = remember(threadsNow, searching, layout) {
-        if (searching || layout == ThreadsLayout.Gtd) 0 else threadsNow.count { it.isArchived }
-    }
-    // Starred chats lead their own project (568790d2), counting a star still on its way.
     // A picked workspace's projects still on this computer (none left keeps
     // the list to nothing, as the desktop does), else the menu's.
     val scopeNow = if (searching) emptySet() else currentSpace?.let { sp ->
         val known = workspacesNow.mapTo(HashSet()) { it.id } + ThreadGrouping.UNCATEGORIZED
         sp.projects.filter { it in known }.toSet().ifEmpty { setOf("\u0000none") }
     } ?: projectScope
-    val threadOrderNow = app.settings.projectThreadOrder
-    val threadSortNow = app.projectThreadSort
-    val projectsSort = ChatSortPrefs.projects(app)
-    val gtdSort = ChatSortPrefs.gtd
-    val groups = remember(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow, projectsSort, scopeNow) {
-        ThreadGrouping.groups(filtered, workspacesNow, orderNow, threadOrderNow, threadSortNow, projectsSort) { app.isFavorited(it) }
-            .filter { scopeNow.isEmpty() || it.id in scopeNow }
+    // Everything that walks every chat. Never read `app.threads` in this
+    // page: with agents at work it changes many times a second, and each
+    // change ran the whole page again, under an open chat too
+    // (postmortem/414).
+    val pace = remember { ListPace() }
+    SideEffect { pace.cover(listCovered || (!wide && phoneSide == SidebarSide.Herdr && !draggingSide)) }
+    val shape = rememberListShape(
+        app,
+        ListShape.Pick(
+            pairingId = pairingId,
+            edits = app.listEdits,
+            query = query,
+            layout = layout,
+            hiddenId = if (personalEntryShown) personalId else null,
+            favorites = app.pendingFavorites,
+            showLeadUnread = app.showLeadChildrenInUnread,
+            scope = scopeNow,
+            projectOrder = app.projectOrder,
+            threadOrder = app.settings.projectThreadOrder,
+            threadSort = app.projectThreadSort,
+            projectsSort = ChatSortPrefs.projects(app),
+            gtdSort = ChatSortPrefs.gtd,
+        ),
+        pace,
+    )
+    // The newest chats' copies, decoded ahead in the background: opening
+    // one then shows it at once without reading a file in the tap's frame
+    // (postmortem/378).
+    LaunchedEffect(pairingId, shape.warmIds) {
+        kotlinx.coroutines.delay(800)
+        me.yetone.alma.chat.ThreadCache.forPairing(pairingId)?.prewarm(shape.warmIds)
     }
-    val pinned = remember(threadsNow, searching) { if (searching) emptyList() else ThreadGrouping.pinned(threadsNow) }
-    // Decided from every chat, not the search results: a search that
-    // narrowed to none would switch the list's style under the typing
-    // (iOS 86d34421; there it rebuilt the search field and dropped a
-    // pinyin composition).
-    val anyProjectChat = remember(threadsNow, workspacesNow) {
-        val known = workspacesNow.mapTo(HashSet()) { it.id }
-        threadsNow.any { t -> t.workspaceId?.let { it in known } ?: false }
-    }
-    val labelsNow = app.threadLabels
-    // The desktop's GTD sidebar: Favorites, then statuses, then labels.
-    val activeLeadsNow = app.activeLeadIds
-    val gtd = remember(layout, filtered, labelsNow, app.threads, activeLeadsNow, subagentWorkingNow, gtdSort) {
-        if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow, activeLeadsNow, subagentWorkingNow, gtdSort) { app.isFavorited(it) } else emptyList()
-    }
-    val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && (anyProjectChat || scopeNow.isNotEmpty()))
-    // Replies that ended while their chat was closed, newest on top.
-    // Nested once per change of the list, not per recomposition: the list
-    // reads `path.ids`, so every push and pop ran these over every chat
-    // again before the page could move (postmortem/374).
-    val nestedAll = remember(filtered) { ThreadGrouping.nested(filtered) }
-    val nestedGroupsAll = remember(groups) { groups.associate { it.id to ThreadGrouping.nested(it.threads) } }
-    val nestedGtdAll = remember(gtd) { gtd.associate { it.id to ThreadGrouping.nested(it.threads) } }
+    // Replies that ended while their chat was closed are newest on top.
+    val needsYou = shape.needsYou
+    val replies = shape.replies
+    val filtered = shape.filtered
+    val groups = shape.groups
+    val gtd = shape.gtd
+    val pinned = shape.pinned
+    val backgroundCount = shape.backgroundCount
+    val archivedCount = shape.archivedCount
+    val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && (shape.anyProjectChat || scopeNow.isNotEmpty()))
     // A Lead's chats folded under it, as the desktop sidebar's: the
     // computer's switch is the default, a Lead's chevron flips that one
     // (Discord: jym). A search lists every match.
@@ -598,12 +543,9 @@ fun ThreadsView(app: AppModel) {
     val openIdNow = if (wide) path.ids.firstOrNull() else null
     fun foldLeads(items: List<ThreadGrouping.NestedThread>) =
         if (searching) items.map { if (it.kids > 0) it.copy(kids = 0) else it } else ThreadGrouping.foldLeads(items, leadFold::folded, openIdNow)
-    val nestedFiltered = remember(nestedAll, leadFlips, foldLeadDefault, openIdNow, searching) { foldLeads(nestedAll) }
-    val nestedGroups = remember(nestedGroupsAll, leadFlips, foldLeadDefault, openIdNow, searching) { nestedGroupsAll.mapValues { foldLeads(it.value) } }
-    val nestedGtd = remember(nestedGtdAll, leadFlips, foldLeadDefault, openIdNow, searching) { nestedGtdAll.mapValues { foldLeads(it.value) } }
-    val replies = remember(threadsNow, unseenNow, searching, extraWorkingIds, needsYouIds, suppressedLeadIds) {
-        NewReplies.section(threadsNow, unseenNow, searching, extraWorkingIds, excludeIds = needsYouIds + suppressedLeadIds)
-    }
+    val nestedFiltered = remember(shape, leadFlips, foldLeadDefault, openIdNow) { foldLeads(shape.nested) }
+    val nestedGroups = remember(shape, leadFlips, foldLeadDefault, openIdNow) { shape.nestedGroups.mapValues { foldLeads(it.value) } }
+    val nestedGtd = remember(shape, leadFlips, foldLeadDefault, openIdNow) { shape.nestedGtd.mapValues { foldLeads(it.value) } }
     fun isFolded(g: ThreadGrouping.Group) = collapsed.contains(g.id) && !searching
 
     fun setProjectFilter(id: String, f: Int) {
@@ -818,7 +760,7 @@ fun ThreadsView(app: AppModel) {
                                     }
                                 },
                             ) { pickSide(it) }
-                            if (phoneSide == SidebarSide.Alma && layout == ThreadsLayout.Projects && projects.size > 1 && app.threads.isNotEmpty()) Box {
+                            if (phoneSide == SidebarSide.Alma && layout == ThreadsLayout.Projects && projects.size > 1 && shape.hasChats) Box {
                                 Box(Modifier.padding(start = 8.dp).size(31.dp).clip(CircleShape).pressable { Haptics.selection(); scopeMenu = true }
                                     .semantics { contentDescription = "Show Projects" }, contentAlignment = Alignment.Center) {
                                     Sym(if (projectScope.isEmpty()) "line.3.horizontal.decrease" else "line.3.horizontal.decrease.circle.fill",
@@ -857,7 +799,7 @@ fun ThreadsView(app: AppModel) {
                                 modifier = Modifier.padding(horizontal = gutter).padding(bottom = 6.dp), focusRequester = requester)
                         }
                     }
-                    if (sidebar && app.threads.isNotEmpty()) {
+                    if (sidebar && shape.hasChats) {
                         val scoping = projects.size > 1
                         Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.5.dp), verticalAlignment = Alignment.CenterVertically) {
                             SegmentedPicker(
@@ -938,7 +880,15 @@ fun ThreadsView(app: AppModel) {
                         }
                         // Scrolling the list lets go of the search field's keyboard.
                         val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-                        LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress && searchFocused) focusManager.clearFocus() }
+                        // Watched, not read here: read by the page it built the
+                        // whole list again in the frame a finger started it moving.
+                        LaunchedEffect(listState) {
+                            snapshotFlow { listState.isScrollInProgress }.collect { if (it && searchFocused) focusManager.clearFocus() }
+                        }
+                        DisposableEffect(listState) {
+                            pace.list = listState
+                            onDispose { pace.list = null }
+                        }
                         // Where Alma's row keeps her figure, in window pixels (null: scrolled away).
                         val almaSlot = remember { AlmaSlot() }
                         LazyColumn(
@@ -949,14 +899,14 @@ fun ThreadsView(app: AppModel) {
                             if (personalEntryShown && !searching) {
                                 personalEntry(app, showsGroups, almaSlot, personalId) { route -> path.set(listOf(route)) }
                             }
-                            if (app.threadsLoaded && needsYou.isNotEmpty()) needsYouSection(needsYou, showsGroups, actions, hasEarlier = replies.isEmpty() && filtered.isNotEmpty())
-                            if (app.threadsLoaded && replies.isNotEmpty()) newRepliesSection(replies, showsGroups, actions)
+                            if (shape.loaded && needsYou.isNotEmpty()) needsYouSection(needsYou, showsGroups, actions, hasEarlier = replies.isEmpty() && filtered.isNotEmpty())
+                            if (shape.loaded && replies.isNotEmpty()) newRepliesSection(replies, showsGroups, actions)
                             when {
-                                !app.threadsLoaded && app.threads.isEmpty() -> items(6) { ThreadRowSkeleton() }
+                                !shape.loaded && !shape.hasChats -> items(6) { ThreadRowSkeleton() }
                                 filtered.isEmpty() && needsYou.isEmpty() && replies.isEmpty() -> item {
                                     // Vacuously true guard: distinguish truly empty workspace
                                     // ("No chats yet") from an active filter hiding chats.
-                                    val filteredEmpty = query.isEmpty() && app.threads.isNotEmpty()
+                                    val filteredEmpty = query.isEmpty() && shape.hasChats
                                     ContentUnavailable(
                                         when {
                                             query.isNotEmpty() -> "No results"
@@ -1009,14 +959,12 @@ fun ThreadsView(app: AppModel) {
                                         cardRows("pinned", pinned, true, actions)
                                         cardEnd("pinned")
                                     }
-                                    val waitingIds = if (projectFilters.isEmpty()) emptySet() else
-                                        (app.pendingApprovals.mapNotNull { it.threadId } + app.pendingQuestions.mapNotNull { it.threadId }).toSet()
                                     groups.forEach { g ->
                                         val folded = isFolded(g)
                                         // The open chat stays, so reading it does not pull it away.
                                         val filter = if (g.isProject) projectFilters[g.id] ?: 0 else 0
                                         val threads = if (filter == 0) g.threads else g.threads.filter {
-                                            it.id == openIdNow || ProjectChatFilter.matches(filter, it, it.id in waitingIds, unseenNow.containsKey(it.id) && it.id !in suppressedLeadIds)
+                                            it.id == openIdNow || ProjectChatFilter.matches(filter, it, it.id in shape.live.waitingIds, it.id in shape.live.unseen && it.id !in shape.suppressedIds)
                                         }
                                         val headerSymbol = if (filter != 0) "line.3.horizontal.decrease.circle.fill" else if (g.isProject) "folder.fill" else "tray.fill"
                                         card(g.id) {
@@ -1097,17 +1045,17 @@ fun ThreadsView(app: AppModel) {
                                     }
                                 }
                             }
-                            if (app.threadsLoaded && backgroundCount > 0) {
+                            if (shape.loaded && backgroundCount > 0) {
                                 sessionsEntry(showsGroups, backgroundCount) {
                                     if (wide) path.set(listOf(BackgroundSessions.ROUTE)) else path.push(BackgroundSessions.ROUTE)
                                 }
                             }
-                            if (app.threadsLoaded && archivedCount > 0) {
+                            if (shape.loaded && archivedCount > 0) {
                                 footEntry("archived-entry", ArchivedThreads.ROUTE, "Archived", "archivebox", showsGroups, archivedCount, gapAbove = backgroundCount > 0) {
                                     if (wide) path.set(listOf(ArchivedThreads.ROUTE)) else path.push(ArchivedThreads.ROUTE)
                                 }
                             }
-                            if (app.threadsLoaded && !searching) {
+                            if (shape.loaded && !searching) {
                                 trashEntry(showsGroups, gapAbove = backgroundCount > 0 || archivedCount > 0) {
                                     if (wide) path.set(listOf(RecentlyDeleted.ROUTE)) else path.push(RecentlyDeleted.ROUTE)
                                 }
@@ -1447,7 +1395,7 @@ private fun LazyListScope.personalEntry(app: AppModel, inCard: Boolean, slot: Al
     item(key = "alma-entry-$home") {
         val picked = LocalSidebarSelection.current == home
         val model = personalId?.let { app.threadModel(it) }
-        val thread = if (personalId != null) app.threads.firstOrNull { it.id == personalId } else null
+        val thread by remember(app, personalId) { derivedStateOf { if (personalId != null) app.threads.firstOrNull { it.id == personalId } else null } }
         // Its edges are the column's edges. Among the Projects cards they
         // are the group cards': drawn as one of them (same edges, same
         // corner). On Recents they are the line the chats' text starts and
@@ -1811,7 +1759,7 @@ internal fun ThreadListRow(
     Box(Modifier.contextMenuAnchor(anchor)) {
         SwipeRow(
             leading = listOfNotNull(
-                if (unread) SwipeAction("Mark as Read", "checkmark.message", Theme.accent) { Haptics.selection(); app.newReplies.markSeen(t.id) } else null,
+                if (unread) SwipeAction("Mark as Read", "checkmark.message", Theme.accent) { Haptics.selection(); app.markReadHere(t.id) } else null,
                 SwipeAction(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star", Sys.orange) {
                     Haptics.selection(); app.scope.launch { app.toggleFavorite(t) }
                 },
@@ -1862,7 +1810,7 @@ internal fun ThreadListRow(
         }
         IosContextMenu(menu, { menu = false }, listOfNotNull(
             MenuItem("Rename", "pencil", enabled = app.status.isOnline) { a.rename(t) },
-            if (unread) MenuItem("Mark as Read", "checkmark.message") { app.newReplies.markSeen(t.id) } else null,
+            if (unread) MenuItem("Mark as Read", "checkmark.message") { app.markReadHere(t.id) } else null,
             MenuItem("Copy Reference", "at") { a.copyReference(t) },
             if (a.gtdLayout) MenuItem(
                 "Set Status",
