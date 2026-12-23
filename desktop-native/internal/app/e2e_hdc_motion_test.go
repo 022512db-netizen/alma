@@ -150,6 +150,7 @@ func (m *hdcMoE2E) send(t *testing.T, what string, v any, arrived func(herdr.Cha
 // change builds the frame showing what just changed; the frames it asks
 // for at once (a measuring frame, then the one showing) run at its time.
 func (m *hdcMoE2E) change() {
+	m.tt.Invalidate() // as a.update's Window.Update does
 	m.tt.Frame()
 	m.t0 = m.tt.Now()
 }
@@ -591,9 +592,13 @@ func TestE2EHdcMotionQueued(t *testing.T) {
 	m.send(t, "q2", map[string]any{"type": "queued", "queued": q("q1", "q2")}, n(2))
 	m.sample(30, t1, t2)
 	shot(t, m.tt, "motion-queued-2")
+	// The transcript fitted the pane until this message: the view goes
+	// along by what is now past the bottom, a few points, and no more.
+	stands := t1.before
+	stands.Y -= m.a.hdcSt().pane(hdcTestSelect(m.a)).scroll.MaxY
 	for i, at := range t1.at {
-		if t1.rects[i] != t1.before {
-			t.Errorf("queued added: the first moved at %v, %v→%v; want it standing", at, t1.before, t1.rects[i])
+		if d := t1.rects[i].Y - stands.Y; t1.rects[i].X != stands.X || d < -.5 || d > .5 {
+			t.Errorf("queued added: the first moved at %v, %v→%v; want it at %v", at, t1.before, t1.rects[i], stands)
 			break
 		}
 	}

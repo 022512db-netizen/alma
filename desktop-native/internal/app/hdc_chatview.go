@@ -320,7 +320,10 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// the frame after it the view is still at the end, and pinning it
 	// there stopped the glide, the first notch up doing nothing
 	// (X: @heyedisonwong).
-	atEnd := wasFollowing && !sc.Scrolling() && !sc.Wheeling(c) && sc.MaxY > 0 && sc.Y >= sc.MaxY-0.5 && time.Since(ps.openedAt) > hdcInPlaceHold
+	// A conversation that still fits (MaxY 0) is at its end too: a new
+	// chat's first long reply, coming in line by line, grew past the bottom
+	// with the view left at the top, and nothing after it was followed.
+	atEnd := wasFollowing && !sc.Scrolling() && !sc.Wheeling(c) && sc.Y >= sc.MaxY-0.5 && time.Since(ps.openedAt) > hdcInPlaceHold
 	if ps.following && ps.anchor == nil && !sc.Wheeling(c) && (viewH != ps.d2PinMaxY || !ps.d2Pinned || sig != ps.m2Sig || atEnd) {
 		sc.Y = math.MaxFloat32
 	}

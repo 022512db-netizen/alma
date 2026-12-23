@@ -199,6 +199,11 @@ func TestE2EHdcNewSession(t *testing.T) {
 	e.until(t, "the reply in the new session", func() bool { return tt.HasText("hello after new") && tt.HasText("pong 1") })
 	t.Log("after a message:", strings.Join(tt.Texts(), " | "))
 	shot(t, tt, "newsession-after-message")
+	// The chat fitted the window until this reply grew past it, line by
+	// line: the view goes along to its end.
+	if r, ok := tt.Find("pong 1"); !ok || r.Y < 0 || r.Y > 820 {
+		t.Fatalf("the first long reply's end is out of sight: %+v %v", r, ok)
+	}
 	send("second message")
 	e.until(t, "the second reply", func() bool { return tt.HasText("pong 3") })
 	e.idle(2 * time.Second)

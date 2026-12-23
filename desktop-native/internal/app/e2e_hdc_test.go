@@ -513,7 +513,16 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 
 func (e *hdcE2E) until(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	e.p.until(t, what, 20*time.Second, e.tt, cond)
+	// Not pump.until: the clock runs while it waits, as it does in the app
+	// — a reply that has arrived comes in line by line (the reveal), and
+	// with the clock still only its first line ever shows.
+	for end := time.Now().Add(20 * time.Second); !cond(); time.Sleep(8 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		e.drain()
+		e.tt.Advance(8 * time.Millisecond)
+	}
 	e.idle(900 * time.Millisecond)
 }
 
