@@ -136,7 +136,7 @@ func panesOf(t *testing.T, dir string) (snapshot any, files map[string]sweepFile
 
 // nameAll names every pane of snapshot as the first snapshot after a start
 // does, and returns once each has its title.
-func nameAll(t *testing.T, snapshot any, files map[string]sweepFile) *PaneTurnTitles {
+func nameAll(t *testing.T, snapshot any, files map[string]sweepFile, kept *TurnKeep) *PaneTurnTitles {
 	t.Helper()
 	turns := &PaneTurnTitles{}
 	var wg sync.WaitGroup
@@ -153,6 +153,7 @@ func nameAll(t *testing.T, snapshot any, files map[string]sweepFile) *PaneTurnTi
 		PaneTurns:  turns,
 		Redecorate: wg.Done,
 		Warn:       t.Logf,
+		Kept:       kept,
 	})
 	n.NameNewPanes(snapshot)
 	wg.Wait()
@@ -160,7 +161,8 @@ func nameAll(t *testing.T, snapshot any, files map[string]sweepFile) *PaneTurnTi
 }
 
 // TestStartNamingCost is the naming of every agent pane at a start:
-// HERDR_NAMING_DIR=<folder for the sessions>.
+// HERDR_NAMING_DIR=<folder for the sessions>; HERDR_NAMING_KEPT=<file> for
+// one that keeps the turns there, so the next run is the start after it.
 func TestStartNamingCost(t *testing.T) {
 	dir := os.Getenv("HERDR_NAMING_DIR")
 	if dir == "" {
@@ -181,7 +183,12 @@ func TestStartNamingCost(t *testing.T) {
 		defer pprof.StopCPUProfile()
 	}
 	t0, c0 := time.Now(), cpuNow()
-	nameAll(t, snapshot, files)
+	var kept *TurnKeep
+	if p := os.Getenv("HERDR_NAMING_KEPT"); p != "" {
+		kept = NewTurnKeep(p, nil)
+		defer kept.Save()
+	}
+	nameAll(t, snapshot, files, kept)
 	cpu, wall := cpuNow()-c0, time.Since(t0)
 	foot := footprintNow()
 	time.Sleep(6 * time.Second)

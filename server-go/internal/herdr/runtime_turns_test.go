@@ -26,30 +26,32 @@ func TestRuntimeNamesTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap := jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"working","cwd":"/w","agent_session":{"agent":"claude","kind":"id","value":"`+rtSession+`"}}]}`)
-	clock := newFakeClock()
-	timers := &runtimeTimers{}
 	var mu sync.Mutex
 	var asked []string
-	r := NewRuntime(RuntimeOptions{
-		DataDir: dir,
-		Old:     snapsClient(snap),
-		NoCore:  true,
-		Hub:     HerdrHubOptions{Present: func(s string) bool { return s == hereSock }, Home: home, Clock: clock},
-		SummarizeTurn: func(turn string, done func(string, error)) {
-			mu.Lock()
-			asked = append(asked, turn)
-			mu.Unlock()
-			done("Fix login bug", nil)
-		},
-		Now:             func() float64 { return 1_800_000_000_000 },
-		After:           timers.after,
-		Every:           timers.everyMs,
-		Getenv:          func(string) string { return "" },
-		Home:            home,
-		Lsof:            noLsof,
-		ClaudeProcesses: noClaudes,
-		Finders:         func(o SessionNamersOptions) SessionNamersOptions { return o },
-	})
+	run := func() (*Runtime, *fakeClock, *runtimeTimers) {
+		clock, timers := newFakeClock(), &runtimeTimers{}
+		return NewRuntime(RuntimeOptions{
+			DataDir: dir,
+			Old:     snapsClient(snap),
+			NoCore:  true,
+			Hub:     HerdrHubOptions{Present: func(s string) bool { return s == hereSock }, Home: home, Clock: clock},
+			SummarizeTurn: func(turn string, done func(string, error)) {
+				mu.Lock()
+				asked = append(asked, turn)
+				mu.Unlock()
+				done("Fix login bug", nil)
+			},
+			Now:             func() float64 { return 1_800_000_000_000 },
+			After:           timers.after,
+			Every:           timers.everyMs,
+			Getenv:          func(string) string { return "" },
+			Home:            home,
+			Lsof:            noLsof,
+			ClaudeProcesses: noClaudes,
+			Finders:         func(o SessionNamersOptions) SessionNamersOptions { return o },
+		}), clock, timers
+	}
+	r, clock, timers := run()
 	if r.TurnTitles == nil || r.Turns == nil {
 		t.Fatal("no turn naming with a tool model")
 	}
@@ -87,6 +89,40 @@ func TestRuntimeNamesTurns(t *testing.T) {
 	if raw, err := os.ReadFile(filepath.Join(dir, "turn-titles.json")); err != nil || !strings.Contains(string(raw), "Fix login bug") {
 		t.Fatalf("turn-titles.json %q %v", raw, err)
 	}
+
+	// The next run names it from what this one read, even with the titles
+	// lost: the transcript has other words now, which only a read tells.
+	r.Stop()
+	st, err := os.Stat(transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(transcript, []byte(strings.Replace(lines, "login", "sound", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(transcript, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "turn-titles.json")); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	had := len(asked)
+	mu.Unlock()
+	r, clock, timers = run()
+	r.Start()
+	defer r.Stop()
+	clock.Advance(2 * time.Second)
+	r.Listener.Wait()
+	for deadline := time.Now().Add(10 * time.Second); r.Sources.Turns.Get("w1:p1", rtSession) == "" && time.Now().Before(deadline); {
+		timers.fire(0)
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	if got := r.Sources.Turns.Get("w1:p1", rtSession); got != "Fix login bug" || len(asked) != had {
+		t.Fatalf("after a restart: tab title %q, asked %q", got, asked[had:])
+	}
+	mu.Unlock()
 
 	// Without a tool model nothing is named, and nothing breaks.
 	bare := NewRuntime(RuntimeOptions{DataDir: t.TempDir(), Old: snapsClient(nil), NoCore: true, Getenv: func(string) string { return "" }, Home: home, Lsof: noLsof, ClaudeProcesses: noClaudes})

@@ -26,6 +26,9 @@ type TurnNamerOptions struct {
 	Redecorate func()
 	// Activity is the Live Activity (nil: none).
 	Activity *LiveActivity
+	// Kept are the turns read before, across restarts (nil: every turn is
+	// read from its transcript).
+	Kept *TurnKeep
 	// IsWorking reports whether paneID is currently in working state, so an
 	// untitled pane whose transcript has not landed yet can retry naming.
 	IsWorking func(paneID string) bool
@@ -56,14 +59,39 @@ func NewTurnNamer(o TurnNamerOptions) *TurnNamer {
 	return &TurnNamer{o: o, reads: make(chan struct{}, turnReadsAtOnce)}
 }
 
-// latestTurn is ReadLatestTurn; in the background it waits its turn, and a
-// notification, which waits only so long for its title, reads right away.
-func (n *TurnNamer) latestTurn(t TurnTailReader, background bool) (*LatestTurn, error) {
+// latestTurn is the latest turn t tells and the file it is of (path "" when
+// it can't be kept): as read before while the file is the same, else read
+// now. A read in the background waits its turn; a notification, which waits
+// only so long for its title, reads right away.
+func (n *TurnNamer) latestTurn(t TurnTailReader, background bool) (keptTurn, turnSource, error) {
+	if n.o.Kept != nil {
+		if src, ok := turnSourceOf(t); ok {
+			if had, ok := n.o.Kept.get(src); ok {
+				return had, src, nil
+			}
+		}
+	}
 	if background {
 		n.reads <- struct{}{}
 		defer func() { <-n.reads }()
 	}
-	return ReadLatestTurn(t)
+	// What is written from here on isn't in the turn: the file as it is now.
+	var src turnSource
+	if n.o.Kept != nil {
+		src, _ = turnSourceOf(t)
+	}
+	turn, err := ReadLatestTurn(t)
+	if err != nil {
+		return keptTurn{}, turnSource{}, err
+	}
+	var read keptTurn
+	if turn != nil {
+		read = keptTurn{ID: turn.ID, Text: turn.Text, Ask: AskTitle(turn.Asked)}
+	}
+	if src.path != "" {
+		read = n.o.Kept.put(src, read)
+	}
+	return read, src, nil
 }
 
 func (n *TurnNamer) after(ms float64, f func()) {
@@ -177,19 +205,19 @@ func (n *TurnNamer) NamedTurnAsync(paneID string, timeoutMS float64, orAsk bool,
 		done("", "")
 		return
 	}
-	var turn *LatestTurn
+	var turn keptTurn
+	var src turnSource
 	if err == nil {
-		turn, err = n.latestTurn(t, math.IsInf(timeoutMS, 1))
+		turn, src, err = n.latestTurn(t, math.IsInf(timeoutMS, 1))
 	}
 	if err != nil {
 		n.warn("[herdr] naming %s's turn failed: %v", paneID, err)
 		done("", "")
 		return
 	}
-	finish := func(named string) {
-		title := named
-		if title == "" && orAsk && turn != nil {
-			title = AskTitle(turn.Asked)
+	finish := func(title string) {
+		if title == "" && orAsk {
+			title = turn.Ask
 		}
 		if title == "" {
 			done("", "")
@@ -197,9 +225,18 @@ func (n *TurnNamer) NamedTurnAsync(paneID string, timeoutMS float64, orAsk bool,
 		}
 		done(title, session)
 	}
-	if turn == nil {
+	if turn.ID == "" || turn.Title != "" {
+		finish(turn.Title)
+		return
+	}
+	if turn.Unnamed != 0 && n.o.Kept.day()-turn.Unnamed < unnamedDays {
 		finish("")
 		return
 	}
-	n.o.Titles.TitleOfAsync(session, turn.ID, turn.Text, timeoutMS, finish)
+	n.o.Titles.TitleOfAsync(session, turn.ID, turn.Text, timeoutMS, func(title string) {
+		if src.path != "" && (title != "" || n.o.Titles.Unusable(session, turn.ID)) {
+			n.o.Kept.named(src, turn.ID, title)
+		}
+		finish(title)
+	})
 }

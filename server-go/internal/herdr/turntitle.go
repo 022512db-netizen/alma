@@ -618,6 +618,9 @@ type TurnTitles struct {
 	queue     []*ttJob
 	running   int
 	saveTimer func()
+	// unusable are the turns the model answered with no usable title, this
+	// run.
+	unusable map[string]bool
 }
 
 // NewTurnTitles reads the titles kept in o.File.
@@ -628,7 +631,7 @@ func NewTurnTitles(o TurnTitlesOptions) *TurnTitles {
 	if o.Concurrency == 0 {
 		o.Concurrency = TurnTitleConcurrency
 	}
-	t := &TurnTitles{o: o, cache: map[string]string{}, pending: map[string]*ttEntry{}}
+	t := &TurnTitles{o: o, cache: map[string]string{}, pending: map[string]*ttEntry{}, unusable: map[string]bool{}}
 	if o.File != "" {
 		t.load()
 	}
@@ -705,6 +708,15 @@ func (t *TurnTitles) TitleOfAsync(session, id, text string, timeoutMS float64, d
 	t.start(start)
 }
 
+// Unusable is whether the model did answer for a turn, with no title that
+// can be used: asked again right away it would say much the same. It isn't
+// when the call failed or there is no tool model.
+func (t *TurnTitles) Unusable(session, id string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.unusable[session+"\x00"+id]
+}
+
 // TitleOf is TitleOfAsync, waiting for the answer.
 func (t *TurnTitles) TitleOf(session, id, text string, timeoutMS float64) string {
 	ch := make(chan string, 1)
@@ -765,12 +777,15 @@ func (t *TurnTitles) finish(job *ttJob, raw string, err error) {
 	entry := t.pending[job.key]
 	delete(t.pending, job.key)
 	if title != "" {
+		delete(t.unusable, job.key)
 		t.cacheSet(job.key, title)
 		for len(t.keys) > turnTitleCacheSize {
 			delete(t.cache, t.keys[0])
 			t.keys = t.keys[1:]
 		}
 		t.scheduleSaveLocked()
+	} else if err == nil && jsonx.TrimJS(raw) != "" {
+		t.unusable[job.key] = true
 	}
 	var waiters []func(string)
 	if entry != nil {

@@ -162,6 +162,8 @@ type Runtime struct {
 	// TurnTitles is the tool model's titles (nil without one); Turns
 	// names the panes' turns with them.
 	TurnTitles *TurnTitles
+	// keptTurns are the turns read before, across restarts (turnkeep.go).
+	keptTurns *TurnKeep
 	// Recaps are the chats' recaps (recap.go).
 	Recaps *Recaps
 	// Replies are the replies finished turns suggest (replies.go).
@@ -547,12 +549,16 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 			After:     r.o.After,
 		})
 	}
+	if r.TurnTitles != nil {
+		r.keptTurns = NewTurnKeep(filepath.Join(o.DataDir, "latest-turns.json"), r.o.After)
+	}
 	r.Turns = NewTurnNamer(TurnNamerOptions{
 		Titles:     r.TurnTitles,
 		Transcript: r.turnTranscript,
 		PaneTurns:  r.Sources.Turns,
 		Redecorate: r.Hub.Redecorate,
 		Activity:   r.Activity,
+		Kept:       r.keptTurns,
 		IsWorking: func(id string) bool {
 			p := r.PaneSession(id)
 			return p != nil && p.Val("agent_status") == "working"
@@ -846,6 +852,7 @@ func (r *Runtime) Stop() {
 	}
 	r.Hub.Stop()
 	r.Listener.Wait()
+	r.keptTurns.Save()
 }
 
 // snapshot is hub.currentSnapshot(), a nil any for none.
