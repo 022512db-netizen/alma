@@ -77,11 +77,21 @@ enum AgentRoute {
         } else if id.hasPrefix(creatingPrefix) {
             WorktreeCreatingView(id: String(id.dropFirst(creatingPrefix.count))).id(id)
         } else if id.hasPrefix(panePrefix) {
-            AgentPaneView(paneID: local(id, panePrefix)).id(id)
+            PanePage(paneID: local(id, panePrefix)).id(id)
         } else {
             AgentTabView(tabID: local(id, tabPrefix)).id(id)
         }
     }
+}
+
+/// A pane's page as the navigation stack makes it: a name and nothing else.
+/// The stack makes its pages anew with each change of its path, and a page
+/// whose `@State` starts from fresh objects never equals the one before, so
+/// going back ran the whole chat once more as it left (PM-409).
+private struct PanePage: View {
+    let paneID: String
+
+    var body: some View { AgentPaneView(paneID: paneID) }
 }
 
 extension EnvironmentValues {

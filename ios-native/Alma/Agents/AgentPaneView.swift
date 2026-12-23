@@ -26,8 +26,9 @@ struct AgentPaneView: View {
     /// The in-page header's row, measured: the title gets what the
     /// buttons leave.
     @State private var headerWidth: CGFloat = 0
-    /// The page's width, for the title in a Duo's top strip (`railTitle`).
-    @State private var pageWidth: CGFloat = 0
+    /// The page's width, for the title in a Duo's top strip (`railTitle`) and
+    /// for what folds under More.
+    @State private var pageWidth: CGFloat = RailProbe.likelyPageWidth
     let paneID: String
     // ALMA_DEV_HERDR_MODE=screen opens on the terminal (a dev hook).
     @State private var mode: Mode? = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_MODE"] == "screen" ? .screen : nil
@@ -169,7 +170,7 @@ struct AgentPaneView: View {
                         // message's long-press menu can open it on the
                         // computer instead, where its sign-ins and its
                         // localhost are, in a sheet to drive it from here.
-                        .environment(\.openOnComputer, { openOnComputer($0) })
+                        .environment(\.openOnComputer, OpenOnComputer(id: pane.id) { openOnComputer($0) })
                 case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize, rail: rail, selectRequest: screenSelect).id(pane.id).transition(.opacity)
                 }
             }
@@ -177,7 +178,9 @@ struct AgentPaneView: View {
             .modifier(RailTitleStrip(on: rail))
             .background(RailProbe(rail: $rail))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
-                if $0 > 0 { pageWidth = $0 }
+                guard $0 > 0 else { return }
+                RailProbe.lastPageWidth = $0
+                if pageWidth != $0 { pageWidth = $0 }
             }
             .navigationTitle(name(of: pane))
             .navigationBarTitleDisplayMode(.inline)
@@ -1027,7 +1030,6 @@ private struct AgentChatView: View {
     @State private var refused = false
     /// Where the header ends, on screen: a prompt card grows up to it.
     @State private var headerBottom: CGFloat?
-    @State private var viewport: CGFloat = 0
     /// Bumped by the composer on each send.
     @State private var sentCount = 0
     /// Messages sent while the agent was idle and not yet in the
@@ -1054,12 +1056,10 @@ private struct AgentChatView: View {
     @State private var following = true
     /// The rail of the reader's own messages at the right edge: where each
     /// sits, and the one being read.
-    @State private var railTracker = TurnRailTracker()
-    @State private var railCurrent: Int?
+    @State private var railReading = TurnRailReading()
     /// The rows (AgentChatList), and what the header, the composer and the
     /// keyboard take from them.
     @State private var list = AgentListHandle()
-    @State private var listSafeArea: EdgeInsets?
     /// Rows past the loaded history that have since gone into the lazy
     /// stack: see `transcript`.
     @State private var settledLive = 0
@@ -2387,7 +2387,6 @@ private struct AgentChatView: View {
                 ripple: ripple,
                 touchRipples: touchRipples,
                 stillWater: stillWater,
-                safeArea: listSafeArea,
                 railGrip: railGrip,
                 railHeld: railHeld,
                 showsIndicator: marks.count <= 1 || finding,
@@ -2398,8 +2397,8 @@ private struct AgentChatView: View {
                     cancelRailJump()
                     findFromEnd = false
                 },
-                onViewportChanged: { viewport = $0 },
-                onRailReport: { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
+                onViewportChanged: { railReading.resize($0, marks: marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId) },
+                onRailReport: { railReading.report($0, top: $1, marks: marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId) }
             )
             .ignoresSafeArea(.all)
             // What the header, the composer's band, the keyboard and a side
@@ -2408,7 +2407,7 @@ private struct AgentChatView: View {
             Color.clear
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-                .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { listSafeArea = $0 }
+                .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { list.safeArea = $0 }
         }
         // A sent message's wave runs up through the rows from the composer.
         .sendRippleHost(ripple)
@@ -2467,7 +2466,7 @@ private struct AgentChatView: View {
             .onChange(of: pane.id) { _, _ in
                 unseenBelow = 0
                 cancelRailJump()
-                railTracker.reset()
+                railReading.reset()
             }
             .onDisappear { cancelRailJump() }
             .onChange(of: following, initial: true) { _, now in model.readerAtEnd = now }
@@ -2487,10 +2486,9 @@ private struct AgentChatView: View {
                 findPopAt = Date()
             }
         return live
-            .onChange(of: atBottom) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
-            .onChange(of: viewport) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
-            .onChange(of: marksKey, initial: true) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
-            .turnRail(marks, current: railCurrent, hidden: finding, grip: railGrip, hold: { railHeld = $0 }) { railJump($0) }
+            .onChange(of: atBottom) { railReading.sync(marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId) }
+            .onChange(of: marksKey, initial: true) { railReading.sync(marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId) }
+            .turnRail(marks, reading: railReading, hidden: finding, grip: railGrip, hold: { railHeld = $0 }) { railJump($0) }
             // A message sent is a message the reader wants to see land,
             // wherever they were reading.
             .onChange(of: sentCount) { followToEnd() }
@@ -2576,16 +2574,6 @@ private struct AgentChatView: View {
         .accessibilityIdentifier("agent-end-arrow")
     }
 
-
-    private func syncRailCurrent(_ marks: [TurnRailMark], firstLoadedUserId: String?) {
-        let now = railTracker.current(marks: marks, viewport: viewport, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
-        if now != railCurrent { railCurrent = now }
-    }
-
-    private func railReport(_ id: String, _ top: CGFloat, _ marks: [TurnRailMark], firstLoadedUserId: String?) {
-        let now = railTracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
-        if now != railCurrent { railCurrent = now }
-    }
 
     /// Lands the message picked on the rail at the top of the reading area.
     /// One from before the pages read is loaded first in large pages and
@@ -5372,6 +5360,21 @@ struct RailProbe: UIViewRepresentable {
         return min(320, max(160, usable - 48))
     }
 
+    /// The width the last agent page had, on a phone before there was one the
+    /// window's: a page that starts out with the width it will have isn't made
+    /// again once it is measured (PM-409). Only the window's bounds are asked
+    /// for, never its insets (see `windowInsets`). An iPad's page is a column.
+    @MainActor
+    static var likelyPageWidth: CGFloat { likelyWidth(last: lastPageWidth) }
+    @MainActor static var lastPageWidth: CGFloat?
+    @MainActor
+    static func likelyWidth(last: CGFloat?) -> CGFloat {
+        guard let window = activeWindow?.bounds.width, window > 0 else { return 0 }
+        // Never more than the window's: the last page may have been sideways.
+        if let last { return min(last, window) }
+        return UIDevice.current.userInterfaceIdiom == .phone && !OrientationLock.isDuo ? window : 0
+    }
+
     /// The window's safe area as a probe last read it. These are read
     /// while SwiftUI builds a page (a `@State` seed, a body), and asking the
     /// window then makes it ask the page's hosting controller whether the
@@ -5389,7 +5392,7 @@ struct RailProbe: UIViewRepresentable {
     @MainActor fileprivate static var seen: UIEdgeInsets?
 
     @MainActor
-    private static var activeWindow: UIWindow? {
+    static var activeWindow: UIWindow? {
         let windows = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)

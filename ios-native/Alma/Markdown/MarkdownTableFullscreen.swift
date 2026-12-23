@@ -397,7 +397,7 @@ final class MarkdownTablePresenter {
     struct Context {
         var app: AppModel? = nil
         var herdrComputer: String? = nil
-        var openOnComputer: ((URL) -> Void)? = nil
+        var openOnComputer: OpenOnComputer? = nil
     }
 
     struct Item: Identifiable {

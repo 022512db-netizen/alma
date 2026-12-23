@@ -126,7 +126,7 @@ struct AgentRowEnvironment {
     var paneID: String
     var computer: String?
     var openURL: OpenURLAction
-    var openOnComputer: ((URL) -> Void)?
+    var openOnComputer: OpenOnComputer?
     var runs: CommandRuns
     var cites: [String: [Cite]]
     var turnUsers: [String: String]
@@ -149,7 +149,7 @@ struct AgentRowEnvironment {
             || flight !== other.flight
             || arrivals !== other.arrivals
             || computer != other.computer
-            || (openOnComputer == nil) != (other.openOnComputer == nil)
+            || openOnComputer != other.openOnComputer
             || runs != other.runs
             || cites != other.cites
             || turnUsers != other.turnUsers
@@ -316,7 +316,17 @@ private struct AgentRowEntrance: ViewModifier {
 /// What the page tells the list to do.
 @MainActor
 final class AgentListHandle {
-    fileprivate(set) weak var list: AgentChatListController?
+    fileprivate(set) weak var list: AgentChatListController? {
+        didSet { if list !== oldValue { list?.takeSafeArea(safeArea) } }
+    }
+
+    /// The page's whole safe area (header, composer band, keyboard, side
+    /// bars), nil until SwiftUI has measured it. Handed straight to the list:
+    /// through the page's state it came in three steps as a page opened, and
+    /// each ran the whole page and its composer again (PM-409).
+    var safeArea: EdgeInsets? {
+        didSet { if safeArea != oldValue { list?.takeSafeArea(safeArea) } }
+    }
 
     func stopFollowing() { list?.setFollow(false) }
     func scrollToEnd() { list?.scrollToEnd(animated: true) }
@@ -338,9 +348,6 @@ struct AgentChatList: UIViewControllerRepresentable {
     let ripple: SendRipple
     let touchRipples: TouchRipples
     let stillWater: Bool
-    /// The page's whole safe area (header, composer band, keyboard, side
-    /// bars), nil until SwiftUI has measured it.
-    let safeArea: EdgeInsets?
     let railGrip: TurnRailGrip
     let railHeld: Bool
     let showsIndicator: Bool
@@ -596,12 +603,6 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         stillWater = view.stillWater
         if waterChanged, isViewLoaded { syncWater() }
 
-        safeArea = view.safeArea
-        if isViewLoaded {
-            applyAdditionalSafeArea()
-            syncSides()
-        }
-
         let envChanged = env.map { view.env.differs(from: $0) } ?? true
         env = view.env
         let sent = sendSeq != nil && sendSeq != view.sendSeq
@@ -783,6 +784,13 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
     }
 
     // MARK: Insets
+
+    fileprivate func takeSafeArea(_ insets: EdgeInsets?) {
+        safeArea = insets
+        guard isViewLoaded else { return }
+        applyAdditionalSafeArea()
+        syncSides()
+    }
 
     private func applyAdditionalSafeArea() {
         guard let safeArea else { return }

@@ -17,6 +17,14 @@ enum ThreadsLayout: String, CaseIterable {
     }
 }
 
+/// A chat's page as the navigation stack makes it, for the reason `PanePage`
+/// has: the same chat is the same page, however often the stack makes it.
+private struct ThreadPage: View {
+    let model: ThreadModel
+
+    var body: some View { ChatView(model: model) }
+}
+
 struct ThreadsView: View {
     @AppEnvironment private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -962,7 +970,7 @@ struct ThreadsView: View {
                 .environment(\.sidebarSettings, sidebarLike ? SidebarAction { showSettings = true } : nil)
                 .environment(\.sidebarAddMac, sidebarLike ? SidebarAction { addingMac = true } : nil)
         } else {
-            ChatView(model: app.threadModel(for: id))
+            ThreadPage(model: app.threadModel(for: id))
                 .environment(\.chatHeaderInPage, headerInPage)
         }
     }

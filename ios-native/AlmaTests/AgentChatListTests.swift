@@ -46,7 +46,6 @@ final class AgentChatListTests: XCTestCase {
                 ripple: SendRipple(),
                 touchRipples: stage.water,
                 stillWater: true,
-                safeArea: EdgeInsets(top: 60, leading: 0, bottom: stage.bottom, trailing: 0),
                 railGrip: stage.grip,
                 railHeld: false,
                 showsIndicator: true,
@@ -56,6 +55,9 @@ final class AgentChatListTests: XCTestCase {
                 onDragBegan: {},
                 onViewportChanged: { _ in },
                 onRailReport: { stage.rail[$0] = $1 })
+                .onChange(of: stage.bottom, initial: true) {
+                    stage.handle.safeArea = EdgeInsets(top: 60, leading: 0, bottom: stage.bottom, trailing: 0)
+                }
                 .frame(width: stage.width, height: stage.height)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .ignoresSafeArea()

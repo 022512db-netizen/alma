@@ -34,7 +34,7 @@ struct ChatCellEnvironment {
     let model: ThreadModel
     let lightbox: Lightbox
     let personalChat: Bool
-    let openOnComputer: ((URL) -> Void)?
+    let openOnComputer: OpenOnComputer?
     let herdrComputer: String?
     let citeJumper: CiteJumper?
     let holdSettledActivity: Bool
@@ -228,7 +228,17 @@ struct ChatListHighlights: Equatable {
 /// invalidation so scroll mutations never re-render the chat tree.
 @MainActor
 final class ChatCollectionController {
-    weak var vc: ChatCollectionViewController?
+    weak var vc: ChatCollectionViewController? {
+        didSet { if vc !== oldValue { vc?.takeSafeArea(safeArea) } }
+    }
+
+    /// The page's whole safe area (bar, bands, keyboard, side bars), nil until
+    /// SwiftUI has measured it. Handed straight to the list: through the
+    /// page's state each step of it as a chat opened ran the whole page and
+    /// its composer again (PM-409).
+    var safeArea: EdgeInsets? {
+        didSet { if safeArea != oldValue { vc?.takeSafeArea(safeArea) } }
+    }
 
     var scrollView: UIScrollView? { vc?.collectionView }
     var userInteracted: Bool { vc?.userInteracted ?? false }
@@ -302,8 +312,6 @@ struct ChatCollectionView: UIViewControllerRepresentable {
     let unsent: Bool
     let stoppedSteerCount: Int
     let highlights: ChatListHighlights
-    let swiftUISafeArea: EdgeInsets
-    let sideInsets: ChatView.SideInsets
     let statusExtraBottomInset: CGFloat
     let railHeld: Bool
     let railGrip: TurnRailGrip
@@ -843,8 +851,6 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
     func apply(from view: ChatCollectionView) {
         let prevRows = self.rows
-        let prevSide = self.sideInsets
-        let prevSafeArea = self.swiftUISafeArea
         let prevStatusExtra = self.statusExtraBottomInset
         let prevStillWater = self.stillWater
         let prevThreadId = self.threadId
@@ -858,11 +864,6 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         self.highlights = view.highlights
         if sendRippleBox.value != view.highlights.sendRipple {
             sendRippleBox.value = view.highlights.sendRipple
-        }
-        self.swiftUISafeArea = view.swiftUISafeArea
-        self.sideInsets = view.sideInsets
-        if view.swiftUISafeArea != EdgeInsets() || view.sideInsets != ChatView.SideInsets() {
-            self.hasMeasuredSideInsets = true
         }
         self.statusExtraBottomInset = view.statusExtraBottomInset
         self.railHeld = view.railHeld
@@ -921,13 +922,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         view.railGrip.attach(collectionView)
         syncTouchRipplesAttachment(stillWaterChanged: prevStillWater != view.stillWater)
 
-        if prevSafeArea != view.swiftUISafeArea {
-            applyAdditionalSafeAreaInsets()
-        }
-        if prevSide != view.sideInsets || effectiveSideInsets != lastAppliedHorizontalSide {
-            lastAppliedHorizontalSide = effectiveSideInsets
-            collectionView.collectionViewLayout.invalidateLayout()
-        }
+        invalidateHorizontalLayoutIfNeeded()
         if prevStatusExtra != view.statusExtraBottomInset {
             syncBottomContentInset(animated: false)
         }
@@ -1263,6 +1258,16 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     }
 
     // MARK: - Safe Area & Insets
+
+    fileprivate func takeSafeArea(_ insets: EdgeInsets?) {
+        guard let insets else { return }
+        swiftUISafeArea = insets
+        sideInsets = ChatView.SideInsets(leading: insets.leading, trailing: insets.trailing)
+        if insets != EdgeInsets() { hasMeasuredSideInsets = true }
+        guard isViewLoaded else { return }
+        applyAdditionalSafeAreaInsets()
+        invalidateHorizontalLayoutIfNeeded()
+    }
 
     private func applyAdditionalSafeAreaInsets() {
         let current = view.safeAreaInsets

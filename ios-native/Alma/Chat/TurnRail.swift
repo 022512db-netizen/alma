@@ -19,6 +19,39 @@ struct TurnRailMark: Identifiable, Equatable {
     }
 }
 
+/// The message being read and what it is worked out from. The rail alone
+/// reads it: kept in the page's own state, each of the reader's messages that
+/// went by under a scroll, and the first measure of the reading area, ran the
+/// whole page and its composer again (PM-409).
+@MainActor
+@Observable
+final class TurnRailReading {
+    private(set) var current: Int?
+    @ObservationIgnored private let tracker = TurnRailTracker()
+    /// The height of the reading area.
+    @ObservationIgnored private(set) var viewport: CGFloat = 0
+
+    func sync(_ marks: [TurnRailMark], atEnd: Bool, firstLoadedId: String?) {
+        take(tracker.current(marks: marks, viewport: viewport, atEnd: atEnd, firstLoadedId: firstLoadedId))
+    }
+
+    func resize(_ height: CGFloat, marks: [TurnRailMark], atEnd: Bool, firstLoadedId: String?) {
+        guard abs(viewport - height) > 0.5 else { return }
+        viewport = height
+        sync(marks, atEnd: atEnd, firstLoadedId: firstLoadedId)
+    }
+
+    func report(_ id: String, top: CGFloat, marks: [TurnRailMark], atEnd: Bool, firstLoadedId: String?) {
+        take(tracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atEnd, firstLoadedId: firstLoadedId))
+    }
+
+    func reset() { tracker.reset() }
+
+    private func take(_ now: Int?) {
+        if now != current { current = now }
+    }
+}
+
 /// Where each sent message sits in the reading area, kept off the view's
 /// state: rows report on every scroll frame, and only a different message
 /// being read redraws anything.
@@ -513,8 +546,9 @@ final class TurnRailPress: UILongPressGestureRecognizer {}
 
 struct TurnRail: View {
     let marks: [TurnRailMark]
+    let reading: TurnRailReading
     /// The message being read.
-    let current: Int?
+    private var current: Int? { reading.current }
     /// The finger on the rail (true) and off it again: the conversation's
     /// own drag handling leaves a rail drag alone.
     var hold: (Bool) -> Void = { _ in }
@@ -952,12 +986,12 @@ extension View {
     /// The turn rail over a conversation, when it has two messages sent or
     /// more. The scroll view's own indicator gives way to it: both sat at the
     /// same edge, and a finger there could take the indicator for the rail.
-    func turnRail(_ marks: [TurnRailMark], current: Int?, hidden: Bool = false, grip: TurnRailGrip, hold: @escaping (Bool) -> Void = { _ in }, jump: @escaping (String) -> Void) -> some View {
+    func turnRail(_ marks: [TurnRailMark], reading: TurnRailReading, hidden: Bool = false, grip: TurnRailGrip, hold: @escaping (Bool) -> Void = { _ in }, jump: @escaping (String) -> Void) -> some View {
         let shown = marks.count > 1 && !hidden
         return scrollIndicators(shown ? .hidden : .automatic, axes: .vertical)
             .overlay {
                 if shown {
-                    TurnRail(marks: marks, current: current, hold: hold, grip: grip, jump: jump)
+                    TurnRail(marks: marks, reading: reading, hold: hold, grip: grip, jump: jump)
                         .coordinateSpace(.named("turnRail"))
                         .transition(.opacity)
                 }

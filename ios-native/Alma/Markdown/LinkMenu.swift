@@ -4,7 +4,24 @@ import UIKit
 extension EnvironmentValues {
     /// Opens a link in the paired computer's browser, where its sign-ins
     /// and its localhost are (an agent's chat); nil where there is none.
-    @Entry var openOnComputer: ((URL) -> Void)? = nil
+    @Entry var openOnComputer: OpenOnComputer? = nil
+}
+
+/// What `openOnComputer` holds. A bare closure can't be compared, so each pass
+/// of the page that set it was a new value, and ran the whole conversation and
+/// its composer again (PM-409). Two of the same `id` do the same thing.
+struct OpenOnComputer: Equatable {
+    let id: String
+    let open: (URL) -> Void
+
+    init(id: String, open: @escaping (URL) -> Void) {
+        self.id = id
+        self.open = open
+    }
+
+    func callAsFunction(_ url: URL) { open(url) }
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }
 
 /// A web page shown inside the app, full screen over whatever is on screen

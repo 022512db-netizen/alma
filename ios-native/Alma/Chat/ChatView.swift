@@ -37,16 +37,13 @@ struct ChatView: View {
     @State private var dragging = false
     /// Imperative bridge into the UIKit `UICollectionView` backing this chat.
     @State private var listController = ChatCollectionController()
-    /// Combined SwiftUI safe area (nav bar, topBand, bottomBand, keyboard, Duo rail).
-    @State private var swiftUISafeArea = EdgeInsets()
     /// A finger on the message rail (TurnRail).
     @State private var railHeld = false
     @State private var railGrip = TurnRailGrip()
     /// The rail of the reader's own messages at the right edge: where each
     /// sits, and the one being read.
-    @State private var railTracker = TurnRailTracker()
+    @State private var railReading = TurnRailReading()
     @State private var railMarksCache = TurnRailMarksCache()
-    @State private var railCurrent: Int?
     @State private var railRevealTask: Task<Void, Never>?
     /// The row a reply's quote jumped to, lit up for a moment.
     @State private var flashedRow: String?
@@ -87,14 +84,11 @@ struct ChatView: View {
     /// The floating browser thumbnail was closed for this turn.
     @State private var browserPIPDismissed = false
     @State private var lightbox = Lightbox()
-    @State private var viewport: CGFloat = 0
     /// Width of the chat pane, fed to the principal toolbar item: the
     /// navigation bar proposes an unbounded width to `.principal`, so a
     /// long title otherwise runs under the back / folder buttons.
-    @State private var paneWidth: CGFloat = 0
-    /// The page's own side insets (an iPhone Duo's rail, a phone held
-    /// sideways).
-    @State private var sideInsets = SideInsets()
+    @State private var paneWidth: CGFloat = ChatView.likelyPaneWidth
+    /// A page's side insets (an iPhone Duo's rail, a phone held sideways).
     struct SideInsets: Equatable { var leading: CGFloat = 0; var trailing: CGFloat = 0 }
     /// The wave the last send set off, from the composer's top (SendRipple).
     @State private var ripple = SendRipple()
@@ -112,7 +106,6 @@ struct ChatView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.personalChat) private var personalChat
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.chatHeaderInPage) private var chatHeaderInPage
     @Environment(\.openOnComputer) private var openOnComputer
     @Environment(\.herdrComputer) private var herdrComputer
@@ -152,44 +145,13 @@ struct ChatView: View {
     private var titleOnLeading: Bool { sizeClass == .compact }
     @ViewBuilder private var placedTitle: some View {
         if titleOnLeading {
-            // Still a leading item (it travels with the back button), but
-            // drawn in the middle of the bar: moved from where its slot
-            // starts by what centres it (Discord: Alex, "标题要居中显示").
             titleButton.fixedSize(horizontal: true, vertical: false)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
-                // An offset, not padding: the bar gives a leading item no
-                // more width than its own, and a wider one is dropped. Read
-                // the slot outside the offset, or it moves what it measures.
-                .offset(x: titleSlotX > 0 ? max(0, (paneWidth - titleWidth) / 2 - titleSlotX) : 0)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { titleSlotX = $0 }
+                .modifier(CentredInBar(paneWidth: paneWidth))
         } else { titleButton }
     }
-    @State private var titleWidth: CGFloat = 0
-    @State private var titleSlotX: CGFloat = 0
     @ViewBuilder private var backReplies: some View {
         let ids = otherUnseenReplyIDs
-        let n = ids.count
-        if n > 0 {
-            Button {
-                Haptics.selection()
-                if n == 1, let only = ids.first {
-                    app.markReplySeen(only)
-                    app.open(threadId: only)
-                } else {
-                    app.revealRepliesTick &+= 1
-                    dismiss()
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Circle().fill(Theme.accent).frame(width: 7, height: 7)
-                    Text(n > 99 ? "99+" : "\(n)")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.accent)
-                }
-            }
-            .accessibilityLabel(String(localized: "\(n) new replies"))
-        }
+        if !ids.isEmpty { NewRepliesButton(app: app, ids: ids) }
     }
 
     private var titleButton: some View {
@@ -316,7 +278,7 @@ struct ChatView: View {
     /// workspace's circles. The round glass of the list's header.
     private var pageHeader: some View {
         HStack(spacing: 8) {
-            headerCircle("Back", action: { dismiss() }) { Image(systemName: "chevron.left") }
+            HeaderBack()
             backReplies
             // Never fixed-size: the row's own width bounds the capsule. Sized
             // at its ideal it took `inPageTitleRoom`, which before the pane
@@ -327,10 +289,10 @@ struct ChatView: View {
             titleButton.layoutPriority(1)
             Spacer(minLength: 0)
             if model.hasSubagentCalls {
-                headerCircle("Subagents", action: { showSubagents = true }) { Image(systemName: "person.2") }
+                HeaderCircle(label: "Subagents", action: { showSubagents = true }) { Image(systemName: "person.2") }
             }
             if showsWorkspaceButton {
-                headerCircle("Workspace", action: { showWorkspace = true }) {
+                HeaderCircle(label: "Workspace", action: { showWorkspace = true }) {
                     Image(systemName: "folder")
                         .overlay(alignment: .topTrailing) {
                             if model.workspace.hasChanges {
@@ -343,22 +305,6 @@ struct ChatView: View {
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.top, 2)
         .padding(.bottom, 8)
-    }
-
-    private func headerCircle<Glyph: View>(_ label: LocalizedStringKey, action: @escaping () -> Void, @ViewBuilder glyph: () -> Glyph) -> some View {
-        Button {
-            Haptics.selection()
-            action()
-        } label: {
-            glyph()
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(Theme.Personal.ink)
-                .frame(width: 44, height: 44)
-                .personalGlass(Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.pressable)
-        .accessibilityLabel(label)
     }
 
     /// The capsule's room in `pageHeader`: the row less its gutters, the
@@ -375,6 +321,11 @@ struct ChatView: View {
     /// The circle buttons on the bar's trailing side: the workspace's, and
     /// the subagents' once the chat has delegated.
     private var trailingButtons: Int { (showsWorkspaceButton ? 1 : 0) + (model.hasSubagentCalls ? 1 : 0) }
+
+    /// The width this page will most likely have. One that starts out with it
+    /// isn't run again once it is measured (PM-409).
+    static var likelyPaneWidth: CGFloat { RailProbe.likelyWidth(last: lastPaneWidth) }
+    static var lastPaneWidth: CGFloat?
 
     /// How wide the title capsule may be. It sits centred, so it gets twice
     /// the room left on the busier side: the back button on one, the
@@ -675,8 +626,6 @@ struct ChatView: View {
                 unsent: model.unsentId != nil,
                 stoppedSteerCount: model.stoppedUnprocessedSteerCount,
                 highlights: highlights,
-                swiftUISafeArea: swiftUISafeArea,
-                sideInsets: sideInsets,
                 statusExtraBottomInset: model.isGenerating && !personalChat ? 44 : 0,
                 railHeld: railHeld,
                 railGrip: railGrip,
@@ -695,13 +644,14 @@ struct ChatView: View {
                     if dragging != now { dragging = now }
                 },
                 onViewportChanged: { v in
-                    if abs(viewport - v) > 0.5 { viewport = v }
+                    railReading.resize(v, marks: marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
                 },
                 onPaneWidthChanged: { w in
+                    Self.lastPaneWidth = w
                     if abs(paneWidth - w) > 0.5 { paneWidth = w }
                 },
                 onRailReport: { id, top in
-                    railReport(id, top, marks, firstLoadedUserId: firstLoadedUserId)
+                    railReading.report(id, top: top, marks: marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
                 }
             )
             }
@@ -714,9 +664,7 @@ struct ChatView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
                 .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets in
-                    swiftUISafeArea = insets
-                    let nextSide = SideInsets(leading: insets.leading, trailing: insets.trailing)
-                    if sideInsets != nextSide { sideInsets = nextSide }
+                    listController.safeArea = insets
                 }
         }
         .background(Theme.Personal.page.ignoresSafeArea())
@@ -744,7 +692,7 @@ struct ChatView: View {
                 }
             }
         }
-        .turnRail(marks, current: railCurrent, grip: railGrip, hold: { railHeld = $0 }) { id in
+        .turnRail(marks, reading: railReading, grip: railGrip, hold: { railHeld = $0 }) { id in
             railRevealTask?.cancel()
             railRevealTask = nil
             if model.isListed(id) {
@@ -757,8 +705,8 @@ struct ChatView: View {
         .task(id: personalChat || model.earlierCount == 0 ? "" : (model.tail.lastUserId ?? "-")) {
             if !personalChat { await model.fetchTurns() }
         }
-        .modifier(TurnRailSync(marksKey: marksKey, atBottom: atBottom, viewport: viewport) {
-            syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId)
+        .modifier(TurnRailSync(marksKey: marksKey, atBottom: atBottom) {
+            railReading.sync(marks, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
         } onLeave: {
             railRevealTask?.cancel()
             railRevealTask = nil
@@ -1137,7 +1085,7 @@ struct ChatView: View {
             // read now. Left as the one before, its reply stayed under New
             // Replies after it was read (Discord: Been).
             app.visibleThread = model
-            railTracker.reset()
+            railReading.reset()
             listController.onThreadSwitched()
             follow = true
             atBottom = true
@@ -1295,20 +1243,6 @@ struct HideKeyboardButton: View {
     }
 }
 
-/// The spinner says why it is spinning once the link is the reason: a
-/// page that waits on a tunnel still being dialled must not look hung.
-extension ChatView {
-    fileprivate func syncRailCurrent(_ marks: [TurnRailMark], firstLoadedUserId: String?) {
-        let now = railTracker.current(marks: marks, viewport: viewport, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
-        if now != railCurrent { railCurrent = now }
-    }
-
-    fileprivate func railReport(_ id: String, _ top: CGFloat, _ marks: [TurnRailMark], firstLoadedUserId: String?) {
-        let now = railTracker.report(id, top: top, marks: marks, viewport: viewport, atEnd: atBottom, firstLoadedId: firstLoadedUserId)
-        if now != railCurrent { railCurrent = now }
-    }
-}
-
 @MainActor
 private final class TurnRailMarksCache {
     struct Result {
@@ -1367,22 +1301,109 @@ private final class TurnRailMarksCache {
     }
 }
 
+/// The title drawn in the middle of the bar though it is a leading item (it
+/// travels with the back button): moved from where its slot starts by what
+/// centres it (Discord: Alex, "标题要居中显示").
+///
+/// The slot's place is read across the screen, so it changes with every frame
+/// of a push and of a back swipe. Kept here, that moves the title and nothing
+/// else; in the page's state it ran the whole page, its composer and its list
+/// again each time (PM-409).
+struct CentredInBar: ViewModifier {
+    let paneWidth: CGFloat
+    @State private var width: CGFloat = 0
+    @State private var slotX: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            // An offset, not padding: the bar gives a leading item no more
+            // width than its own, and a wider one is dropped. Read the slot
+            // outside the offset, or it moves what it measures.
+            .offset(x: slotX > 0 ? max(0, (paneWidth - width) / 2 - slotX) : 0)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { slotX = $0 }
+    }
+}
+
+/// The round glass of the header drawn in the page.
+private struct HeaderCircle<Glyph: View>: View {
+    let label: LocalizedStringKey
+    let action: () -> Void
+    @ViewBuilder let glyph: Glyph
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            glyph
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Theme.Personal.ink)
+                .frame(width: 44, height: 44)
+                .personalGlass(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Views of their own for `dismiss`: it is a new value as the page comes in
+/// and as it leaves, and whoever reads it runs again (PM-409).
+private struct HeaderBack: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        HeaderCircle(label: "Back", action: { dismiss() }) { Image(systemName: "chevron.left") }
+    }
+}
+
+/// How many other chats finished a reply, beside the back button.
+private struct NewRepliesButton: View {
+    /// Handed in: in the bar the environment can come late (EnvironmentTrapTests).
+    let app: AppModel
+    let ids: [String]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let n = ids.count
+        Button {
+            Haptics.selection()
+            if n == 1, let only = ids.first {
+                app.markReplySeen(only)
+                app.open(threadId: only)
+            } else {
+                app.revealRepliesTick &+= 1
+                dismiss()
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Circle().fill(Theme.accent).frame(width: 7, height: 7)
+                Text(n > 99 ? "99+" : "\(n)")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.accent)
+            }
+        }
+        .accessibilityLabel(String(localized: "\(n) new replies"))
+    }
+}
+
 private struct TurnRailSync: ViewModifier {
     let marksKey: TurnRailMarksKey
     let atBottom: Bool
-    let viewport: CGFloat
     let sync: () -> Void
     let onLeave: () -> Void
 
     func body(content: Content) -> some View {
         content
             .onChange(of: atBottom) { sync() }
-            .onChange(of: viewport) { sync() }
             .onChange(of: marksKey, initial: true) { sync() }
             .onDisappear { onLeave() }
     }
 }
 
+/// The spinner says why it is spinning once the link is the reason: a
+/// page that waits on a tunnel still being dialled must not look hung.
 private struct LoadingHint: View {
     let status: ConnectionStatus
 
