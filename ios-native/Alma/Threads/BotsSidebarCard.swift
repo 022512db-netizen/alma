@@ -1,24 +1,67 @@
-// Unified top hub card (Alma, Bots, Rooms), sleek layout tabs, and the
-// bottom search fade for the chat list. One serene surface with concentric
-// corners, quiet section headers, and soft borderless controls.
+// Alma, Bots and Rooms on top of the chat list, the layout tabs, and the
+// bottom search fade.
 
 import SwiftUI
 
-/// Visual tokens for the unified top hub card (Alma + Bots + Rooms).
-/// Shares `Theme.Surface.card` with Projects and GTD cards so switching
-/// layouts never shifts tone or horizontal geometry.
-enum BotsCardSurface {
-    static let cornerRadius: CGFloat = 22
-    static let rowHorizontalInset: CGFloat = 6
-    /// Mathematically concentric with `cornerRadius` (22 - 6 = 16).
-    static let innerCornerRadius: CGFloat = cornerRadius - rowHorizontalInset
-    static let contentPadding: CGFloat = 14
-    static let fill: Color = Theme.Surface.card
-    static let edge: Color = Theme.dynA(0x1c1c21, 0.045, 0xffffff, 0.055)
-    static let heroDivider: Color = Theme.Palette.line2.opacity(0.75)
-    static let sectionDivider: Color = Theme.Palette.line2.opacity(0.45)
-    static let actionFill: Color = Theme.dynA(0x1c1c21, 0.05, 0xffffff, 0.065)
-    static let roomBadgeFill: Color = Theme.dyn(0xe6e6ec, 0x2f2f36)
+/// Alma, Bots and Rooms on top of the chat list. They sit on the page as
+/// the chats under them do: the same left and right edges, the same title
+/// size and section headers, nothing drawn behind them. On a card of their
+/// own (a fill, an edge, big corners, pills and tiles inside) they looked
+/// stuck onto the page (yetone, "狗皮膏药似的").
+enum TopHubStyle {
+    /// How far a picked or pressed row's highlight reaches past its content.
+    static let highlightOutset: CGFloat = 8
+    static let highlightRadius: CGFloat = 10
+    /// The leading column: a bot's face or a room's #.
+    static let iconColumn: CGFloat = 26
+
+    /// The same mark a picked chat has.
+    static func highlight(_ opacity: Double) -> some View { TopHubHighlight(opacity: opacity) }
+
+    /// Among Projects' and GTD's cards a row is cut off at its section's
+    /// edge, so there the section is made wider by the outset. Before iOS 26
+    /// it can't be, and the highlight stops at the row's edge.
+    static var sectionsWiden: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return false
+    }
+}
+
+private struct TopHubHighlight: View {
+    let opacity: Double
+    @Environment(\.topHubHighlightOutset) private var outset
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: TopHubStyle.highlightRadius, style: .continuous)
+            .fill(OrientationLock.isDuo ? Theme.Surface.composer : Theme.Palette.pillHover)
+            .opacity(opacity)
+            .padding(.horizontal, -outset)
+    }
+}
+
+private struct TopHubHighlightOutsetKey: EnvironmentKey {
+    static let defaultValue = TopHubStyle.highlightOutset
+}
+
+extension EnvironmentValues {
+    var topHubHighlightOutset: CGFloat {
+        get { self[TopHubHighlightOutsetKey.self] }
+        set { self[TopHubHighlightOutsetKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// The hub's section among cards: its rows reach past the cards by the
+    /// highlight's outset, and hubPiece puts their content back in line.
+    @ViewBuilder
+    func topHubSection(trailingSafe: CGFloat) -> some View {
+        if #available(iOS 26.0, *) {
+            listSectionMargins(.leading, Theme.Spacing.gutter - TopHubStyle.highlightOutset)
+                .listSectionMargins(.trailing, Theme.Spacing.gutter + trailingSafe - TopHubStyle.highlightOutset)
+        } else {
+            self
+        }
+    }
 }
 
 /// Clean underline tab strip for Recents | Projects | GTD beside a page
@@ -107,9 +150,8 @@ struct LayoutTabBar: View {
     }
 }
 
-/// Quiet collapsible sub-section header inside the unified top hub card:
-/// small secondary title, count, animated disclosure chevron, and soft
-/// borderless pill controls on the trailing edge.
+/// The Bots or Rooms header: set as the list's own "Chats" header, with a
+/// count, the fold's chevron, and its action as a bare word or glyph.
 struct BotsSidebarHeader: View {
     let title: String
     /// Bots or rooms in this group, shown quietly beside the title.
@@ -118,10 +160,6 @@ struct BotsSidebarHeader: View {
     var badgeDot = false
     /// nil: nothing to fold (a header on its own).
     let open: Bool?
-    /// Divider style along the top edge (`hero` after Alma, `section` between
-    /// Bots and Rooms, `none` when first in the card).
-    enum DividerStyle { case none, hero, section }
-    var dividerAbove: DividerStyle = .none
     let toggle: () -> Void
     var newRoom: (() -> Void)? = nil
     var manage: (() -> Void)? = nil
@@ -132,11 +170,11 @@ struct BotsSidebarHeader: View {
                 HStack(spacing: 5) {
                     Text(title)
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.Text.secondary)
+                        .foregroundStyle(Theme.Text.tertiary)
                         .lineLimit(1)
                     if count > 0 {
                         Text(count, format: .number)
-                            .font(.caption.weight(.medium).monospacedDigit())
+                            .font(.footnote.monospacedDigit())
                             .foregroundStyle(Theme.Text.tertiary)
                     }
                     if badgeDot {
@@ -166,85 +204,38 @@ struct BotsSidebarHeader: View {
             if let newRoom {
                 Button(action: newRoom) {
                     Image(systemName: "plus")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .frame(width: 24, height: 24)
-                        .contentShape(Circle())
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(width: 44, height: 28, alignment: .trailing)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(SoftPillActionStyle(circle: true))
+                .buttonStyle(HubActionStyle())
                 .accessibilityLabel("New Room")
             }
             if let manage {
                 Button(action: manage) {
                     Text("Manage")
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 9)
-                        .frame(height: 24)
-                        .contentShape(Capsule())
+                        .font(.footnote)
+                        .frame(minWidth: 44, minHeight: 28, alignment: .trailing)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(SoftPillActionStyle(circle: false))
+                .buttonStyle(HubActionStyle())
             }
         }
-        .padding(.leading, BotsCardSurface.contentPadding)
-        .padding(.trailing, 12)
-        .padding(.top, dividerAbove == .none ? 9 : 8)
-        .padding(.bottom, open == true ? 4 : 8)
-        .overlay(alignment: .top) {
-            if dividerAbove != .none {
-                Rectangle()
-                    .fill(dividerAbove == .hero ? BotsCardSurface.heroDivider : BotsCardSurface.sectionDivider)
-                    .frame(height: 0.5)
-                    .padding(.horizontal, BotsCardSurface.contentPadding)
-            }
-        }
+        .padding(.top, 8)
+        .padding(.bottom, open == true ? 2 : 0)
     }
 }
 
-/// Borderless soft-tinted pill for card header actions (`+`, `Manage`):
-/// immediately legible as an interactive control without double-border clutter.
-private struct SoftPillActionStyle: ButtonStyle {
-    let circle: Bool
-
+/// A header's action (`+`, Manage): the word or glyph alone.
+private struct HubActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(configuration.isPressed ? Theme.Text.primary : Theme.Text.secondary)
-            .background {
-                if circle {
-                    Circle().fill(configuration.isPressed ? Theme.Palette.pillHover : BotsCardSurface.actionFill)
-                } else {
-                    Capsule().fill(configuration.isPressed ? Theme.Palette.pillHover : BotsCardSurface.actionFill)
-                }
-            }
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(.easeOut(duration: configuration.isPressed ? 0.06 : 0.16), value: configuration.isPressed)
     }
 }
 
-/// One list row's slice of the unified top hub card on the Recents page:
-/// rounded on top for the first slice, at the bottom for the last, seamless
-/// straight sides between so each row keeps its own tap target and context
-/// menu while reading as a single cohesive container.
-struct BotsCardSegment: View {
-    let top: Bool
-    let bottom: Bool
-
-    var body: some View {
-        GeometryReader { g in
-            let r = BotsCardSurface.cornerRadius
-            let over: CGFloat = top ? 0 : r + 2
-            let under: CGFloat = bottom ? 0 : r + 2
-            let shape = RoundedRectangle(cornerRadius: r, style: .continuous)
-            shape.fill(BotsCardSurface.fill)
-                .overlay { shape.strokeBorder(BotsCardSurface.edge, lineWidth: 0.5) }
-                .frame(width: g.size.width, height: g.size.height + over + under)
-                .offset(y: -over)
-        }
-        .clipped()
-        .accessibilityHidden(true)
-    }
-}
-
-/// One selectable row inside the unified top hub card: concentric 14pt
-/// inner pill on selection/press, 14pt aligned content column.
+/// A bot or a room: one line, sized as a chat's.
 struct BotsSidebarCardRow<Label: View>: View {
     var picked = false
     let action: () -> Void
@@ -253,13 +244,11 @@ struct BotsSidebarCardRow<Label: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) { label() }
-                .padding(.horizontal, BotsCardSurface.contentPadding - BotsCardSurface.rowHorizontalInset)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(BotsSidebarRowStyle(picked: picked))
-        .padding(.horizontal, BotsCardSurface.rowHorizontalInset)
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
@@ -269,40 +258,30 @@ private struct BotsSidebarRowStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background {
-                RoundedRectangle(cornerRadius: BotsCardSurface.innerCornerRadius, style: .continuous)
-                    .fill(Theme.Palette.pillHover)
-                    .opacity(picked ? 1 : configuration.isPressed ? 0.65 : 0)
-            }
+            .background { TopHubStyle.highlight(picked ? 1 : configuration.isPressed ? 0.65 : 0) }
             .animation(.easeOut(duration: configuration.isPressed ? 0.06 : 0.18), value: configuration.isPressed)
     }
 }
 
-/// Soft 26×26 rounded square channel badge for rooms — matches the exact
-/// footprint of `BotAvatarCircle(size: 26)` so bot and room rows align on
-/// one crisp vertical grid without repeating bare `#` text.
+/// A room's #, in the column the bots' faces stand in.
 struct RoomHashBadge: View {
     var body: some View {
         Image(systemName: "number")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Theme.Text.secondary)
-            .frame(width: 26, height: 26)
-            .background(BotsCardSurface.roomBadgeFill, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(Theme.Text.tertiary)
+            .frame(width: TopHubStyle.iconColumn, height: TopHubStyle.iconColumn)
             .accessibilityHidden(true)
     }
 }
 
-/// "main", set apart from the name as a quiet borderless micro-pill.
+/// "main", quiet beside the name.
 struct BotsSidebarTag: View {
     let text: LocalizedStringKey
 
     var body: some View {
         Text(text)
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(Theme.Text.secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(BotsCardSurface.roomBadgeFill, in: Capsule())
+            .font(.caption)
+            .foregroundStyle(Theme.Text.tertiary)
     }
 }
 
@@ -314,20 +293,15 @@ struct BotActivityDot: View {
     }
 }
 
-/// A room's members as compact overlapping faces, the first three shown,
-/// then +n, with cutout rings matching the unified card surface.
+/// A room's members, the first three faces side by side, then +n.
 struct BotsSidebarFaces: View {
     let members: [BotRoomMember]
 
     var body: some View {
         let shown = members.prefix(3)
         HStack(spacing: 4) {
-            HStack(spacing: -5) {
-                ForEach(shown) { m in
-                    BotAvatarCircle(avatar: m.avatar, fallback: m.slug, colorHex: m.color, size: 18)
-                        .padding(1.5)
-                        .background(BotsCardSurface.fill, in: Circle())
-                }
+            ForEach(shown) { m in
+                BotAvatarCircle(avatar: m.avatar, fallback: m.slug, colorHex: m.color, size: 18)
             }
             if members.count > shown.count {
                 Text(verbatim: "+\(members.count - shown.count)")

@@ -80,12 +80,102 @@ struct MascotView: UIViewRepresentable {
     /// Pauses the embedded WebGL loop while offscreen or occluded.
     var paused: Bool = false
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    /// Her row on top of the chat list: every rebuild of the row shows the
+    /// same loaded page. Switching the layout swaps the whole list, and a
+    /// page of the new row's own left her disc blank while it loaded.
+    var shared: Bool = false
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> MascotStage {
+        let page = shared ? MascotPage.row ?? MascotPage(still: still) : MascotPage(still: still)
+        if shared { MascotPage.row = page }
+        let stage = MascotStage(page: page)
+        stage.look = look
+        return stage
+    }
+
+    func updateUIView(_ stage: MascotStage, context: Context) { stage.look = look }
+
+    private var look: Look { Look(mood: mood, pulse: pulse, still: still, paused: paused) }
+
+    struct Look: Equatable {
+        var mood: MascotMood
+        var pulse: Int
+        var still: Bool
+        var paused: Bool
+    }
+}
+
+/// Where her page is shown. A web view can be in one place only: when two
+/// rows are up at once (the old list and the new one mid-swap) the one that
+/// came on screen last has it, and hands it on when it goes.
+final class MascotStage: UIView {
+    let page: MascotPage
+    var look: MascotView.Look? {
+        didSet { if look != oldValue, holdsPage { act() } }
+    }
+    var holdsPage: Bool { page.web.superview === self }
+
+    init(page: MascotPage) {
+        self.page = page
+        super.init(frame: .zero)
+        page.stages.add(self)
+        if page.web.superview == nil { take() }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            take()
+        } else if holdsPage {
+            page.stages.allObjects.first { $0 !== self && $0.window != nil }?.take()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if holdsPage { page.web.frame = bounds }
+    }
+
+    private func take() {
+        guard !holdsPage else { return }
+        addSubview(page.web)
+        page.web.frame = bounds
+        // Next turn: a row just made says idle first and her real mood as it
+        // appears, and she would drop her face for a moment in between.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, holdsPage else { return }
+            act()
+        }
+    }
+
+    private func act() {
+        guard let look else { return }
+        page.apply(mood: look.mood, pulse: look.pulse, still: look.still, paused: look.paused)
+    }
+}
+
+/// Her page, loaded once, and what it was last told.
+@MainActor final class MascotPage: NSObject, WKNavigationDelegate {
+    /// The chat list row's, alive as long as a row shows it.
+    fileprivate(set) static weak var row: MascotPage?
+
+    let web: MascotWebView
+    let stages = NSHashTable<MascotStage>.weakObjects()
+    private var mood: MascotMood?
+    private var pulse = 0
+    private var lastPulseAt: TimeInterval = 0
+    private static let pulseThrottle: TimeInterval = 0.14
+    private var still: Bool
+    private var paused = false
+
+    init(still: Bool) {
+        self.still = still
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(MascotFiles(), forURLScheme: MascotFiles.scheme)
-        let web = MascotWebView(frame: .zero, configuration: config)
+        web = MascotWebView(frame: .zero, configuration: config)
+        super.init()
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
@@ -94,72 +184,52 @@ struct MascotView: UIViewRepresentable {
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.isAccessibilityElement = true
         web.accessibilityLabel = "Alma"
+        web.navigationDelegate = self
         if let url = URL(string: "\(MascotFiles.scheme)://alma/index.html?embed&bust\(still ? "&still" : "")") {
             web.load(URLRequest(url: url))
         }
-        web.navigationDelegate = context.coordinator
-        context.coordinator.web = web
-        context.coordinator.still = still
-        context.coordinator.paused = paused
-        context.coordinator.apply(mood: mood, pulse: pulse)
-        return web
     }
 
-    func updateUIView(_ web: WKWebView, context: Context) {
-        context.coordinator.apply(mood: mood, pulse: pulse, still: still, paused: paused)
+    /// A mood sent while the page was still loading went to the blank
+    /// page before it (its window is replaced when the page commits), so
+    /// a face that has just appeared would show her ordinary self while
+    /// every other face of her on screen is sleepy. Say it again now.
+    /// Same for holding still: a reload keeps the URL it was first
+    /// built with, not the switch as it is now.
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        var js = "window.__still=\(still);window.alma&&window.alma.still(\(still));window.__paused=\(paused);window.alma&&window.alma.setPaused&&window.alma.setPaused(\(paused));"
+        if let mood { js += "window.__mood='\(mood.rawValue)';window.alma&&window.alma.setMood('\(mood.rawValue)')" }
+        webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
-    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
-        weak var web: WKWebView?
-        private var mood: MascotMood?
-        private var pulse = 0
-        private var lastPulseAt: TimeInterval = 0
-        private static let pulseThrottle: TimeInterval = 0.14
-        var still = false
-        var paused = false
+    /// iOS kills a web view's content process under memory pressure or
+    /// in the background; the view then keeps her last frame, frozen.
+    /// Load her again (didFinish sends the mood back).
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        webView.reload()
+    }
 
-        /// A mood sent while the page was still loading went to the blank
-        /// page before it (its window is replaced when the page commits), so
-        /// a face that has just appeared would show her ordinary self while
-        /// every other face of her on screen is sleepy. Say it again now.
-        /// Same for holding still: a reload keeps the URL it was first
-        /// built with, not the switch as it is now.
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            var js = "window.__still=\(still);window.alma&&window.alma.still(\(still));window.__paused=\(paused);window.alma&&window.alma.setPaused&&window.alma.setPaused(\(paused));"
-            if let mood { js += "window.__mood='\(mood.rawValue)';window.alma&&window.alma.setMood('\(mood.rawValue)')" }
-            webView.evaluateJavaScript(js, completionHandler: nil)
+    func apply(mood: MascotMood, pulse: Int, still: Bool, paused: Bool) {
+        if still != self.still {
+            self.still = still
+            web.evaluateJavaScript("window.__still=\(still);window.alma&&window.alma.still(\(still))", completionHandler: nil)
         }
-
-        /// iOS kills a web view's content process under memory pressure or
-        /// in the background; the view then keeps her last frame, frozen.
-        /// Load her again (didFinish sends the mood back).
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            webView.reload()
+        if paused != self.paused {
+            self.paused = paused
+            web.evaluateJavaScript("window.__paused=\(paused);window.alma&&window.alma.setPaused&&window.alma.setPaused(\(paused))", completionHandler: nil)
         }
-
-        func apply(mood: MascotMood, pulse: Int, still: Bool? = nil, paused: Bool? = nil) {
-            guard let web else { return }
-            if let still, still != self.still {
-                self.still = still
-                web.evaluateJavaScript("window.__still=\(still);window.alma&&window.alma.still(\(still))", completionHandler: nil)
-            }
-            if let paused, paused != self.paused {
-                self.paused = paused
-                web.evaluateJavaScript("window.__paused=\(paused);window.alma&&window.alma.setPaused&&window.alma.setPaused(\(paused))", completionHandler: nil)
-            }
-            if mood != self.mood {
-                self.mood = mood
-                // Kept on window too: the page may still be loading its art,
-                // and picks the mood up when it is ready.
-                web.evaluateJavaScript("window.__mood='\(mood.rawValue)';window.alma&&window.alma.setMood('\(mood.rawValue)')", completionHandler: nil)
-            }
-            if pulse != self.pulse {
-                self.pulse = pulse
-                let now = ProcessInfo.processInfo.systemUptime
-                if !self.paused, now - lastPulseAt >= Self.pulseThrottle {
-                    lastPulseAt = now
-                    web.evaluateJavaScript("window.alma&&window.alma.pulse()", completionHandler: nil)
-                }
+        if mood != self.mood {
+            self.mood = mood
+            // Kept on window too: the page may still be loading its art,
+            // and picks the mood up when it is ready.
+            web.evaluateJavaScript("window.__mood='\(mood.rawValue)';window.alma&&window.alma.setMood('\(mood.rawValue)')", completionHandler: nil)
+        }
+        if pulse != self.pulse {
+            self.pulse = pulse
+            let now = ProcessInfo.processInfo.systemUptime
+            if !self.paused, now - lastPulseAt >= Self.pulseThrottle {
+                lastPulseAt = now
+                web.evaluateJavaScript("window.alma&&window.alma.pulse()", completionHandler: nil)
             }
         }
     }
@@ -217,6 +287,8 @@ struct MascotBadge: View {
     /// 72 over her conversation; small in the list's Alma row, where she
     /// acts out the same conversation.
     var size: CGFloat = 96
+    /// The list's Alma row: her page outlives the row (MascotView.shared).
+    var keepsPage = false
     /// A double tap on her ("拍一拍"): she reacts, and this runs.
     var onPat: (() -> Void)?
     @AppEnvironment private var app
@@ -247,7 +319,7 @@ struct MascotBadge: View {
         // Big on the home page she gets air around her head (90/96 of the
         // disc, shoulders on its rim); a list-row avatar stays a close crop.
         let fig = size >= 56 ? size * 90 / 96 : size * 0.98
-        MascotView(mood: mood, pulse: model?.streamTick ?? 0, still: plain)
+        MascotView(mood: mood, pulse: model?.streamTick ?? 0, still: plain, shared: keepsPage)
             .frame(width: fig, height: fig)
             .offset(y: (size - fig) / 2 + size * 0.042)
             .frame(width: size, height: size)

@@ -435,9 +435,11 @@ struct ThreadsView: View {
         .accessibilityIdentifier("threadsSettings")
     }
 
-    /// Recents, Projects or GTD, and the order of the two that sort.
+    /// Recents, Projects or GTD, the order of the two that sort, and which
+    /// projects show. A filled folder says some projects are left out.
     private var layoutMenu: some View {
-        Menu {
+        let scoping = layout == .projects && projects.count > 1 && !app.threads.isEmpty
+        return Menu {
             Picker("Layout", selection: layoutSelection) {
                 ForEach(ThreadsLayout.allCases, id: \.self) { l in
                     Label(l.label, systemImage: l.symbol).tag(l)
@@ -446,9 +448,25 @@ struct ThreadsView: View {
             if layout != .recents {
                 Divider()
                 ChatSortPicker(layout: layout)
+                if scoping {
+                    // Not in a submenu: that closes at every tick, and
+                    // several are ticked in one go (Discord: jym).
+                    Divider()
+                    projectScopeItems
+                }
             }
         } label: {
-            Label("Layout", systemImage: layout.symbol)
+            // Both glyphs stay in it: with one swapped for the other the bar
+            // makes its button anew, and that closes the menu at the first
+            // tick. Not a Label: the bar takes one image out of it and the
+            // folder never fills.
+            let filtered = scoping && !projectScope.isEmpty
+            ZStack {
+                Image(systemName: layout.symbol).opacity(filtered ? 0 : 1)
+                Image(systemName: "folder.fill").opacity(filtered ? 1 : 0)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Layout"))
         }
         .accessibilityValue(layout.label)
         .accessibilityIdentifier("threadsLayoutMenu")
@@ -1796,15 +1814,8 @@ struct ThreadsView: View {
                 if headerInPage { listHeader }
                 if sidebarLike {
                     // Alma | herdr | Remote Desktop are the tab bar's (SideTabs).
-                    if layout == .projects && projects.count > 1 && !app.threads.isEmpty {
-                        HStack(spacing: 8) {
-                            projectScopeMenu(segment: nil)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, Theme.Spacing.gutter)
-                        .padding(.top, 2)
-                        .padding(.bottom, 6)
-                    }
+                    // The projects filter is in the layout menu: a row of its
+                    // own here pushed Bots and Rooms down on Projects only.
                     if layout == .projects && !app.settings.spaces.isEmpty && !searching && !app.threads.isEmpty {
                         spaceStrip
                             .transition(.opacity)
@@ -2430,10 +2441,9 @@ struct ThreadsView: View {
         withAnimation(Motion.snappy) { botsSectionsRaw = BotsSidebar.setting(g, open: open, in: botsSectionsRaw) }
     }
 
-    /// Unified top hub holding Alma (when beside a page), Bots, and Rooms in
-    /// one calm card instead of three stacked bordered boxes. Among Projects
-    /// and GTD it is one `Section`; on Recents each row renders its slice of
-    /// `BotsCardSegment` while keeping its own tap action and context menu.
+    /// Alma (when beside a page), Bots and Rooms on top of the list, on the
+    /// page itself in every layout (TopHubStyle). Among Projects' and GTD's
+    /// cards it is one `Section` with no card of its own.
     @ViewBuilder
     private func topHub(inCards: Bool) -> some View {
         let hasAlma = personalOnTop
@@ -2451,18 +2461,16 @@ struct ThreadsView: View {
 
         let pieces = Group {
             if hasAlma {
-                personalHubRow(inCards: inCards, bottom: !hasBots)
+                personalHubRow(inCards: inCards, last: !hasBots)
             }
             if hasBots {
-                let botsHeaderIsFirst = !hasAlma
                 let botsHeaderIsLast = shownBotsList.isEmpty && rooms.isEmpty
-                hubPiece(inCards: inCards, top: botsHeaderIsFirst, bottom: botsHeaderIsLast, gapAbove: 10, gapBelow: 14) {
+                hubPiece(inCards: inCards, first: !hasAlma, last: botsHeaderIsLast) {
                     BotsSidebarHeader(
                         title: botsTitle,
                         count: bots.count,
                         badgeDot: pending > 0,
                         open: bots.isEmpty ? nil : botsUnfolded,
-                        dividerAbove: hasAlma ? .hero : .none,
                         toggle: { setBotsOpen(.bots, !botsUnfolded) },
                         // Put + on Rooms when rooms exist; keep it on Bots when
                         // no rooms exist yet so creating the first room stays one tap away.
@@ -2471,51 +2479,45 @@ struct ThreadsView: View {
                     )
                     .pullProbe(!hasAlma, scroll: searchCollapse) { pulled(to: $0) }
                 }
-                ForEach(Array(shownBotsList.enumerated()), id: \.element.id) { i, bot in
-                    let last = i == shownBotsList.count - 1
-                    hubPiece(inCards: inCards, top: false, bottom: last && rooms.isEmpty, gapAbove: 0, gapBelow: 14) {
-                        botRow(bot)
-                            .padding(.top, i == 0 ? 2 : 0)
-                            .padding(.bottom, last ? 6 : 0)
-                    }
+                ForEach(shownBotsList) { bot in
+                    hubPiece(inCards: inCards, last: rooms.isEmpty && bot.id == shownBotsList.last?.id) { botRow(bot) }
                 }
                 if !rooms.isEmpty {
-                    hubPiece(inCards: inCards, top: false, bottom: shownRoomsList.isEmpty, gapAbove: 0, gapBelow: 14) {
+                    hubPiece(inCards: inCards, last: shownRoomsList.isEmpty) {
                         BotsSidebarHeader(
                             title: String(localized: "Rooms"),
                             count: rooms.count,
                             open: roomsUnfolded,
-                            dividerAbove: .section,
                             toggle: { setBotsOpen(.rooms, !roomsUnfolded) },
                             newRoom: canCreateRoom ? openNewRoom : nil
                         )
                     }
-                    ForEach(Array(shownRoomsList.enumerated()), id: \.element.id) { i, room in
-                        let last = i == shownRoomsList.count - 1
-                        hubPiece(inCards: inCards, top: false, bottom: last, gapAbove: 0, gapBelow: 14) {
-                            roomRow(room)
-                                .padding(.top, i == 0 ? 2 : 0)
-                                .padding(.bottom, last ? 6 : 0)
-                        }
+                    ForEach(shownRoomsList) { room in
+                        hubPiece(inCards: inCards, last: room.id == shownRoomsList.last?.id) { roomRow(room) }
                     }
                 }
             }
         }
         if inCards {
-            Section { pieces }
+            Section { pieces }.topHubSection(trailingSafe: rail ? railInset : 0)
         } else {
             pieces
         }
     }
 
-    private func hubPiece<C: View>(inCards: Bool, top: Bool, bottom: Bool, gapAbove: CGFloat, gapBelow: CGFloat,
+    private func hubPiece<C: View>(inCards: Bool, first: Bool = false, last: Bool = false,
                                    @ViewBuilder content: () -> C) -> some View {
         let side = pageChatInsets.leading
+        // Among the cards the list's top margin and the gap between
+        // sections give the top and bottom, and the section itself reaches
+        // past the cards for the picked row's highlight (topHubSection).
+        let reach = TopHubStyle.sectionsWiden ? TopHubStyle.highlightOutset : 0
         return content()
-            .background { if !inCards { BotsCardSegment(top: top, bottom: bottom) } }
-            .listRowInsets(inCards ? EdgeInsets() : EdgeInsets(top: top ? gapAbove : 0, leading: side, bottom: bottom ? gapBelow : 0, trailing: side))
+            .environment(\.topHubHighlightOutset, inCards ? reach : TopHubStyle.highlightOutset)
+            .listRowInsets(inCards ? EdgeInsets(top: 0, leading: reach, bottom: 0, trailing: reach)
+                           : EdgeInsets(top: first ? Self.firstCardGap : 0, leading: side, bottom: last ? 10 : 0, trailing: side))
             .listRowSeparator(.hidden)
-            .listRowBackground(inCards ? Theme.Surface.card : Color.clear)
+            .listRowBackground(Color.clear)
     }
 
     /// A row in a card opens its chat the way a chat row does: picked
@@ -2542,7 +2544,7 @@ struct ThreadsView: View {
         }) {
             BotAvatarCircle(avatar: bot.avatar, fallback: bot.slug, colorHex: bot.color, size: 26, mood: app.botMood(bot))
             Text(bot.name)
-                .font(.subheadline.weight(.medium))
+                .font(.callout.weight(.medium))
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
             if bot.isDefault { BotsSidebarTag(text: "main") }
@@ -2570,7 +2572,7 @@ struct ThreadsView: View {
         return BotsSidebarCardRow(picked: picked, action: { openFromCard(room.threadId) }) {
             RoomHashBadge()
             Text(room.title)
-                .font(.subheadline.weight(.medium))
+                .font(.callout.weight(.medium))
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
             Spacer(minLength: 8)
@@ -2632,6 +2634,9 @@ extension ThreadsView {
     fileprivate static let sidebarChatInsets = EdgeInsets(top: 9, leading: Theme.Spacing.gutter - sidebarMargin, bottom: 9,
                                                            trailing: Theme.Spacing.gutter - sidebarMargin)
     static let sidebarMargin: CGFloat = 8
+    /// From the layout switch to the card on top of the list, the same in
+    /// every layout: the card stays put when the list under it is swapped.
+    static let firstCardGap: CGFloat = 10
     /// A chat row's insets on the page or in the sidebar.
     fileprivate var pageChatInsets: EdgeInsets { split && !showsGroups ? Self.sidebarChatInsets : Self.chatInsets }
 
@@ -2669,17 +2674,16 @@ extension ThreadsView {
         }
     }
 
-    /// Alma's hero row at the top of the unified hub card.
+    /// Alma's row, first on the list.
     @ViewBuilder
-    fileprivate func personalHubRow(inCards: Bool, bottom: Bool) -> some View {
+    fileprivate func personalHubRow(inCards: Bool, last: Bool) -> some View {
         let id = PersonalThread.stored(for: app.pairing?.id)
         let picked = path.first == PersonalRoute.home
-        hubPiece(inCards: inCards, top: true, bottom: bottom, gapAbove: 10, gapBelow: 14) {
+        hubPiece(inCards: inCards, first: true, last: last) {
             rowLink(PersonalRoute.home) {
                 PersonalEntryRow(model: id.map { app.threadModel(for: $0) },
                                  thread: id.flatMap { id in app.threads.first { $0.id == id } },
                                  picked: picked,
-                                 solo: bottom,
                                  workingOverride: id.map { app.subagentWorkingIds.contains($0) || app.workingLeadIds.contains($0) } ?? false)
                     .pullProbe(true, scroll: searchCollapse) { pulled(to: $0) }
             }
@@ -2894,24 +2898,31 @@ extension ThreadsView {
     /// Under a group's chats: unfold the rest, or fold back to the recent five.
     /// Which projects the Projects layout shows: a tick per project, as
     /// the desktop sidebar's footer filter (Discord: EC).
+    @ViewBuilder
+    private var projectScopeItems: some View {
+        let scope = projectScope
+        Button { projectScopeRaw = ""; spaceRaw = "" } label: {
+            if scope.isEmpty && currentSpace == nil { Label("All Projects", systemImage: "checkmark") } else { Text("All Projects") }
+        }
+        Divider()
+        ForEach(projects) { ws in
+            Toggle(isOn: Binding(get: { scope.contains(ws.id) }, set: { _ in toggleProjectScope(ws.id) })) {
+                Text(ws.displayName)
+            }
+            // Several projects ticked in one go: the menu stays (Discord: jym).
+            .menuActionDismissBehavior(.disabled)
+        }
+        Toggle(isOn: Binding(get: { scope.contains(ThreadGrouping.uncategorized) }, set: { _ in toggleProjectScope(ThreadGrouping.uncategorized) })) {
+            Text("No project")
+        }
+        .menuActionDismissBehavior(.disabled)
+    }
+
+    /// The filter and the order, beside or inside the layout tabs.
     private func projectScopeMenu(segment: CGFloat?) -> some View {
         let scope = projectScope
         return Menu {
-            Button { projectScopeRaw = ""; spaceRaw = "" } label: {
-                if scope.isEmpty && currentSpace == nil { Label("All Projects", systemImage: "checkmark") } else { Text("All Projects") }
-            }
-            Divider()
-            ForEach(projects) { ws in
-                Toggle(isOn: Binding(get: { scope.contains(ws.id) }, set: { _ in toggleProjectScope(ws.id) })) {
-                    Text(ws.displayName)
-                }
-                // Several projects ticked in one go: the menu stays (Discord: jym).
-                .menuActionDismissBehavior(.disabled)
-            }
-            Toggle(isOn: Binding(get: { scope.contains(ThreadGrouping.uncategorized) }, set: { _ in toggleProjectScope(ThreadGrouping.uncategorized) })) {
-                Text("No project")
-            }
-            .menuActionDismissBehavior(.disabled)
+            projectScopeItems
             Divider()
             ChatSortPicker(layout: .projects)
         } label: {
@@ -3310,8 +3321,10 @@ private extension View {
         } else if grouped {
             listStyle(.insetGrouped).listSectionSpacing(GroupHeader.cardGap)
                 // The grouped style's own top inset would leave a header's
-                // worth of empty band under the layout switch.
-                .contentMargins(.top, 6, for: .scrollContent)
+                // worth of empty band under the layout switch. The same gap
+                // as Recents gives its first card: at 6 to its 10, the card
+                // on top moved up and down with every switch of the layout.
+                .contentMargins(.top, ThreadsView.firstCardGap, for: .scrollContent)
                 // …and its own side margins (20 on most phones) put the
                 // cards inside Recents' (the gutter): switching the layout
                 // moved every card sideways (Discord: yetone, "太可怕了").
@@ -4036,73 +4049,48 @@ enum PhoneUse: String, CaseIterable {
     static let shownKey = "launch.shown"
 }
 
-/// The list's Alma row: Alma herself, the same live figure as over her
-/// conversation and acting out the same conversation, then her name.
-/// Alma's card on top of the list: her face, her name, and one quiet line
-/// on what she is doing or when you last talked. The personal look's
-/// glass, raised off the list so she reads as the way in, not one chat
-/// among many.
+/// Alma's row on top of the list: the same live figure as over her
+/// conversation, acting out the same conversation, then her name and when
+/// you last talked, set as a chat's title and time.
 struct PersonalEntryRow: View {
     let model: ThreadModel?
     /// Her conversation's row, for when it last moved.
     var thread: ChatThread?
     /// Open beside the list.
     var picked = false
-    /// True when Alma is the only row inside the hub card (no Bots section
-    /// beneath her), so her bottom inset matches her top inset.
-    var solo = false
     /// Working override when a background subagent or Lead child is running.
     var workingOverride = false
 
     private var working: Bool { workingOverride || (model?.isGenerating ?? thread?.isGenerating ?? false) }
 
     var body: some View {
-        let highlight = RoundedRectangle(cornerRadius: BotsCardSurface.innerCornerRadius, style: .continuous)
         HStack(spacing: 12) {
-            MascotBadge(model: model, size: 46)
-                .overlay {
-                    Circle().strokeBorder(Theme.dynA(0x1c1c21, 0.08, 0xffffff, 0.10), lineWidth: 0.5)
-                }
+            MascotBadge(model: model, size: 40, keepsPage: true)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2.5) {
-                Text("Alma")
-                    .font(.callout.weight(.semibold))
-                    .tracking(-0.2)
-                    .foregroundStyle(Theme.Personal.ink)
-                    .lineLimit(1)
-                HStack(spacing: 5) {
-                    if working {
-                        BotActivityDot()
-                        Text("Working…")
-                            .foregroundStyle(Theme.Personal.teal)
-                    } else if let thread, thread.updatedAt.timeIntervalSinceNow < -1 {
-                        Text("Your assistant · \(thread.updatedAt.formatted(.relative(presentation: .named)))")
-                    } else {
-                        Text("Your assistant")
-                    }
-                }
-                .font(.footnote)
-                .foregroundStyle(Theme.Text.secondary)
+            Text("Alma")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
-            }
             Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.Text.tertiary)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, BotsCardSurface.contentPadding - BotsCardSurface.rowHorizontalInset)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            if picked {
-                highlight.fill(Theme.Palette.pillHover)
+            if working {
+                HStack(spacing: 5) {
+                    BotActivityDot()
+                    Text("Working…")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.Personal.teal)
+                }
+                .lineLimit(1)
+            } else if let thread, thread.updatedAt.timeIntervalSinceNow < -1 {
+                Text(thread.updatedAt, format: .relative(presentation: .named))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .lineLimit(1)
             }
         }
-        .padding(.horizontal, BotsCardSurface.rowHorizontalInset)
-        .padding(.top, 5)
-        .padding(.bottom, solo ? 5 : 4)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { TopHubStyle.highlight(picked ? 1 : 0) }
         .contentShape(Rectangle())
         .accessibilityAddTraits(picked ? .isSelected : [])
     }

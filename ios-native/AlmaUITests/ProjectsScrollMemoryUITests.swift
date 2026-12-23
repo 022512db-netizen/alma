@@ -15,11 +15,11 @@ final class ProjectsScrollMemoryUITests: XCTestCase {
         try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
     }
 
-    private func launch(_ lang: String, _ locale: String) -> XCUIApplication {
+    private func launch(_ lang: String, _ locale: String, many: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(lang))", "-AppleLocale", locale]
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1",
-                                 "ALMA_DEV_THREADS_LAYOUT": "projects", "ALMA_DEV_THREADS_MANY": "1"]
+                                 "ALMA_DEV_THREADS_LAYOUT": "projects", "ALMA_DEV_THREADS_MANY": many ? "1" : "0"]
         app.launch()
         return app
     }
@@ -132,6 +132,41 @@ final class ProjectsScrollMemoryUITests: XCTestCase {
         sleep(1)
         shot("projects-top-zh")
         zh.terminate()
+    }
+
+    /// A phone has no layout tabs: its projects filter is in the layout
+    /// menu, and nothing of it stands over the list (it pushed Bots and
+    /// Rooms down on Projects only).
+    func testPhoneFiltersFromTheLayoutMenu() throws {
+        let app = launch("en", "en_US", many: false)
+        XCTAssertTrue(app.staticTexts["website"].firstMatch.waitForExistence(timeout: 30))
+        let layout = app.buttons["threadsLayoutMenu"].firstMatch
+        try XCTSkipUnless(layout.exists, "the layout is on tabs here")
+        XCTAssertFalse(app.buttons["threadsProjectScope"].exists, "a filter row stands over the list")
+        layout.tap()
+        let all = app.buttons["All Projects"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 8), "no filter in the layout menu")
+        sleep(1)
+        shot("phone-layout-menu")
+        // Two in one go: the menu stays after a tick.
+        for name in ["alma", "No project"] {
+            app.buttons[name].firstMatch.tap()
+            sleep(1)
+            XCTAssertTrue(all.exists, "the menu closed at the tick on \(name)")
+        }
+        shot("phone-filter-ticked")
+        // Beside the menu, clear of the tab bar.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.6)).tap()
+        XCTAssertTrue(layout.waitForExistence(timeout: 8), "the menu did not close")
+        XCTAssertTrue(app.staticTexts["alma"].firstMatch.waitForExistence(timeout: 8), "a ticked project is gone")
+        XCTAssertTrue(app.staticTexts["No project"].firstMatch.exists, "a ticked group is gone")
+        XCTAssertFalse(app.staticTexts["website"].firstMatch.exists, "the project not ticked still shows")
+        shot("phone-filtered")
+        // Leave every project shown for the tests after this one.
+        layout.tap()
+        XCTAssertTrue(all.waitForExistence(timeout: 8))
+        all.tap()
+        XCTAssertTrue(app.staticTexts["website"].firstMatch.waitForExistence(timeout: 8), "All Projects brings it back")
     }
 
     /// Scrolled, the rows pass under the switch's band without a block of
