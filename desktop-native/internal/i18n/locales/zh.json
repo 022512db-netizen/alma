@@ -3399,6 +3399,17 @@
             "onboardingTitle": "与 Mac 配对",
             "onboardingDesc": "这台 iPhone 操控的是你 Mac 上运行的 Alma。配对一次即可，所有数据经中继端到端加密传输。"
         },
+        "magpieQuota": {
+            "monthly": "每月",
+            "unlimited": "不限",
+            "noData": "暂无数据",
+            "asOf": "截至 {{time}}",
+            "showAll": "显示全部（{{count}}）",
+            "unreachable": "Magpie 没有应答。打开它后再刷新。",
+            "tooOld": "这个 Magpie 版本太旧，还不能提供配额。更新后再刷新。",
+            "refused": "Magpie 不向这个密钥或这台电脑提供配额。",
+            "failed": "无法读取配额，请刷新重试。"
+        },
         "claudeSubscription": {
             "tomorrowAt": "明天 {{time}}",
             "failedStartAuth": "启动授权失败",

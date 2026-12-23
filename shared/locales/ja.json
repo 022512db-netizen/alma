@@ -3353,6 +3353,17 @@
             "onboardingTitle": "Mac とペアリング",
             "onboardingDesc": "この iPhone は Mac で動く Alma を操作します。一度ペアリングすれば、すべてリレー経由でエンドツーエンド暗号化されます。"
         },
+        "magpieQuota": {
+            "monthly": "毎月",
+            "unlimited": "無制限",
+            "noData": "データなし",
+            "asOf": "{{time}} 時点",
+            "showAll": "すべて表示（{{count}}）",
+            "unreachable": "Magpie が応答しません。起動してから更新してください。",
+            "tooOld": "この Magpie は古く、使用枠を取得できません。アップデートしてから更新してください。",
+            "refused": "Magpie はこのキーまたはこのコンピュータに使用枠を公開していません。",
+            "failed": "使用枠を読み込めませんでした。更新してもう一度お試しください。"
+        },
         "claudeSubscription": {
             "tomorrowAt": "明日 {{time}}",
             "failedStartAuth": "認可の開始に失敗",

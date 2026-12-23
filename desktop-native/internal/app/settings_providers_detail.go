@@ -143,6 +143,7 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 			a.ccQuotaBox(c, p, st, prov)
 		default:
 			a.provAPIKeyField(c, p, st, prov, d.id)
+			a.gwQuotaBox(c, p, st, prov)
 		}
 		a.provTypeFields(c, p, st, prov, d)
 		switch d.typ {
@@ -865,6 +866,7 @@ func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, pro
 			provVersionHint(c, p, prov.BaseURL)
 		})
 		a.provAPIKeyField(c, p, st, prov, "")
+		a.gwQuotaBox(c, p, st, prov)
 		format := prov.APIFormat
 		if format == "" {
 			format = "openai-chat"

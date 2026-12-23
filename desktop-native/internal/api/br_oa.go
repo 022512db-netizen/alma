@@ -183,3 +183,43 @@ func (c *Client) AgyUsage(ctx context.Context) ([]AgyUsageWindow, error) {
 	err := c.do(ctx, http.MethodGet, "/api/acp/agy-usage", nil, &out)
 	return out.Windows, err
 }
+
+// GatewayQuotaWindow is one allowance of a Magpie card: Used percent of it
+// is spent. Group names the models that share it, when a card has several;
+// Text is a row with no share to draw.
+type GatewayQuotaWindow struct {
+	Name      string  `json:"name"`
+	Group     string  `json:"group,omitempty"`
+	Used      float64 `json:"used"`
+	Display   string  `json:"display,omitempty"`
+	Text      string  `json:"text,omitempty"`
+	Unlimited bool    `json:"unlimited,omitempty"`
+	ResetsAt  string  `json:"resetsAt,omitempty"`
+}
+
+// GatewayQuotaCard is one account's or key's allowance in Magpie. AsOf is
+// set when the numbers are from then and not from the last read.
+type GatewayQuotaCard struct {
+	Name    string               `json:"name"`
+	Account string               `json:"account,omitempty"`
+	Plan    string               `json:"plan,omitempty"`
+	Balance string               `json:"balance,omitempty"`
+	AsOf    string               `json:"asOf,omitempty"`
+	Windows []GatewayQuotaWindow `json:"windows"`
+}
+
+// GatewayQuotas reads what a Magpie provider's gateway knows of its
+// accounts' allowances (Discord: lzyleo.); refresh has Magpie ask the
+// vendors again first. reason says why there are no cards.
+func (c *Client) GatewayQuotas(ctx context.Context, provider string, refresh bool) (cards []GatewayQuotaCard, reason string, err error) {
+	var out struct {
+		Cards  []GatewayQuotaCard `json:"cards"`
+		Reason string             `json:"reason"`
+	}
+	method, path := http.MethodGet, "/api/providers/"+url.PathEscape(provider)+"/gateway-quotas"
+	if refresh {
+		method, path = http.MethodPost, path+"/refresh"
+	}
+	err = c.do(ctx, method, path, nil, &out)
+	return out.Cards, out.Reason, err
+}

@@ -85,8 +85,9 @@ type provModelsErr struct{ msg, details string }
 
 // provState is the tab's state (pageState "providers").
 type provState struct {
-	agyQuota   agyQuotaState // agy_quota.go
-	ccQuota    ccQuotaState  // agy_quota.go
+	agyQuota   agyQuotaState            // agy_quota.go
+	ccQuota    ccQuotaState             // agy_quota.go
+	gwQuota    map[string]*gwQuotaState // magpie_quota.go, by provider
 	asked      bool
 	loaded     bool
 	loadSeq    int

@@ -3401,6 +3401,17 @@
             "onboardingTitle": "Pair with your Mac",
             "onboardingDesc": "This iPhone drives the Alma running on your Mac. Pair once; the relay carries everything end-to-end encrypted."
         },
+        "magpieQuota": {
+            "monthly": "Monthly",
+            "unlimited": "Unlimited",
+            "noData": "No data",
+            "asOf": "as of {{time}}",
+            "showAll": "Show all ({{count}})",
+            "unreachable": "Magpie isn't answering. Open it, then refresh.",
+            "tooOld": "This Magpie is too old to tell its quotas. Update it, then refresh.",
+            "refused": "Magpie doesn't tell its quotas to this key or computer.",
+            "failed": "Couldn't read the quotas. Refresh to try again."
+        },
         "claudeSubscription": {
             "tomorrowAt": "tomorrow, {{time}}",
             "failedStartAuth": "Failed to start authorization",

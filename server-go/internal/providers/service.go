@@ -106,6 +106,8 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/providers/:id/models/fetch", Group, false, s.FetchModels)
 	r.Handle(http.MethodPut, "/api/providers/:id/models", Group, true, s.PutModels)
 	r.Handle(http.MethodPost, "/api/providers/:id/test", Group, true, s.Test) // B43
+	r.Handle(http.MethodGet, "/api/providers/:id/gateway-quotas", Group, false, s.GatewayQuotas)
+	r.Handle(http.MethodPost, "/api/providers/:id/gateway-quotas/refresh", Group, false, s.GatewayQuotas)
 	s.registerPluginRoutes(r)
 	r.HandleWS("/ws/providers", Group, s.Channel)
 }
