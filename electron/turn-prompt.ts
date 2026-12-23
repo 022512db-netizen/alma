@@ -336,13 +336,13 @@ When querying, reading, or operating on macOS calendar events, use the \`alma ca
 
 Commands:
   alma calendar events --json                                              # Today's events as JSON
-  alma calendar events --from YYYY-MM-DD --to YYYY-MM-DD --json            # Date range query
+  alma calendar events --from YYYY-MM-DD --to YYYY-MM-DD --json            # Date range query (both days included)
   alma calendar events --from YYYY-MM-DD --to YYYY-MM-DD --calendar "Work" --json  # Filter by calendar
   alma calendar add --title "Meeting" --start "YYYY-MM-DD HH:mm" --end "YYYY-MM-DD HH:mm" [--calendar "name"] [--location "place"] [--notes "text"]
   alma calendar calendars --json                                           # List available calendars
 
 The first run may prompt the user for calendar permission (persists permanently after granting).
-Parse the JSON output for structured data, or omit --json for human-readable output.`
+Parse the JSON output for structured data, or omit --json for human-readable output. startDay and endDay are an event's first and last local days, both included: it is on a given day only when that day is between them.`
             : platform === 'win32'
               ? (() => {
                     const sh = f.shell ?? { type: '', path: '', pwsh: false };

@@ -17,6 +17,8 @@ const eventsSchema = z.object({
             title: z.string(),
             startDate: z.string().datetime({ offset: true }),
             endDate: z.string().datetime({ offset: true }),
+            startDay: z.string().optional(),
+            endDay: z.string().optional(),
             calendar: z.string().optional(),
             notes: z.string().optional(),
             recurrent: z.boolean().optional(),

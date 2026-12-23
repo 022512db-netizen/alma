@@ -2,7 +2,16 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHECK_IN_SCHEDULE, FOLLOWUP_SOURCE, FOLLOWUP_TEXT, PersonalAgent, type PersonalHost, type PersonalNoticeMeta } from './personalAgent';
+import {
+    CHECK_IN_PROMPT,
+    CHECK_IN_PROMPT_BEFORE,
+    CHECK_IN_SCHEDULE,
+    FOLLOWUP_SOURCE,
+    FOLLOWUP_TEXT,
+    PersonalAgent,
+    type PersonalHost,
+    type PersonalNoticeMeta,
+} from './personalAgent';
 import { pickReplyTarget, repeatedReply, type PathRow } from './replyTarget';
 import type { ChatMessageReplyTo, MessageReaction } from '../database-schema';
 import { ackReactions } from '../../shared/lib/messageReactions';
@@ -916,6 +925,15 @@ describe('PersonalAgent', () => {
         agent.attachCron(cron);
         expect(jobs).toHaveLength(1);
 
+        // The text of an older version is brought up to date; the user's own stays.
+        jobs[0].payload.systemEvent = CHECK_IN_PROMPT_BEFORE;
+        agent.syncCheckIn();
+        expect(jobs[0].payload).toMatchObject({ systemEvent: CHECK_IN_PROMPT, threadId: 'main', personalCheckIn: true });
+        expect(CHECK_IN_PROMPT_BEFORE).not.toBe(CHECK_IN_PROMPT);
+        jobs[0].payload.systemEvent = 'Only tell me about the weather.';
+        agent.syncCheckIn();
+        expect(jobs[0].payload.systemEvent).toBe('Only tell me about the weather.');
+
         agent.updateSettings({ proactive: false });
         expect(jobs).toHaveLength(0);
         agent.updateSettings({ proactive: true });
@@ -945,7 +963,7 @@ describe('PersonalAgent', () => {
                     return j;
                 });
             },
-            updateJob: (id: string, patch: { payload: { threadId: string } }) => {
+            updateJob: (id: string, patch: { payload: { threadId?: string; systemEvent?: string } }) => {
                 calls.push('update');
                 return later(() => {
                     const j = jobs.find(x => x.id === id)!;

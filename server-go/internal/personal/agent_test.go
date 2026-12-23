@@ -28,6 +28,8 @@ type fakeHost struct {
 	notices    []string
 	acks       []string
 	cron       []string
+	cronSteps  []*jsonx.Object
+	jobs       string // the answer to listJobs, when set
 	broadcasts int
 	synced     int
 	small      string
@@ -142,9 +144,14 @@ func (h *fakeHost) Cron(_ context.Context, step *jsonx.Object) (any, error) {
 	defer h.mu.Unlock()
 	op := sv(step, "op")
 	h.cron = append(h.cron, op)
+	h.cronSteps = append(h.cronSteps, step)
 	switch op {
 	case "listJobs":
 		h.synced++
+		if h.jobs != "" {
+			v, _ := jsonx.Parse([]byte(h.jobs))
+			return v, nil
+		}
 		v, _ := jsonx.Parse([]byte(`[{"id":"job1","enabled":true,"payload":{"personalCheckIn":true,"threadId":"main"}}]`))
 		return v, nil
 	case "addJob":

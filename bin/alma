@@ -13036,11 +13036,13 @@ Usage:
 
 Query options:
   --from YYYY-MM-DD               Start date (default: today)
-  --to YYYY-MM-DD                 End date (default: same as --from)
+  --to YYYY-MM-DD                 Last day, included (default: same as --from)
   --from-at ISO8601               Exact start instant (requires --to-at)
   --to-at ISO8601                 Exact exclusive end instant
   --calendar "name"               Filter by calendar name (repeatable)
-  --json                          Output as JSON
+  --json                          Output as JSON. Times carry the local offset;
+                                  startDay and endDay are the first and last
+                                  local days of an event, both included
 
 Add options:
   --title "Meeting"               Event title (required)

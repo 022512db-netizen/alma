@@ -2213,8 +2213,16 @@ func (a *Agent) syncCheckIn(ctx context.Context, s Settings, main string) error 
 				return err
 			}
 		}
-		if p, _ := jsonx.AsObject(keep.Val("payload")); sv(p, "threadId") != main {
-			if _, err := a.cron(ctx, "op", "updateJob", "id", keep.Val("id"), "patch", obj("payload", obj("threadId", main))); err != nil {
+		p, _ := jsonx.AsObject(keep.Val("payload"))
+		var patch []any
+		if sv(p, "threadId") != main {
+			patch = append(patch, "threadId", main)
+		}
+		if sv(p, "systemEvent") == checkInPromptBefore {
+			patch = append(patch, "systemEvent", CheckInPrompt)
+		}
+		if len(patch) > 0 {
+			if _, err := a.cron(ctx, "op", "updateJob", "id", keep.Val("id"), "patch", obj("payload", obj(patch...))); err != nil {
 				return err
 			}
 		}

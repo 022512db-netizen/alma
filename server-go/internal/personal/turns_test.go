@@ -370,6 +370,35 @@ func TestCheckInSync(t *testing.T) {
 	}
 }
 
+// A routine made by an older version gets today's words; one the user
+// rewrote keeps its own.
+func TestCheckInPromptBroughtUpToDate(t *testing.T) {
+	if checkInPromptBefore == CheckInPrompt || strings.Contains(checkInPromptBefore, "startDay") {
+		t.Fatal("the older prompt is not the older prompt")
+	}
+	for _, c := range []struct{ prompt, thread, want string }{
+		{checkInPromptBefore, "main", `{"systemEvent":` + jsonx.MarshalString(CheckInPrompt) + `}`},
+		{checkInPromptBefore, "other", `{"threadId":"main","systemEvent":` + jsonx.MarshalString(CheckInPrompt) + `}`},
+		{CheckInPrompt, "main", ""},
+		{"Only tell me about the weather.", "main", ""},
+		{"Only tell me about the weather.", "other", `{"threadId":"main"}`},
+	} {
+		a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","proactive":true}}`)
+		h.jobs = `[{"id":"job1","enabled":true,"payload":{"personalCheckIn":true,"threadId":"` + c.thread + `","systemEvent":` + jsonx.MarshalString(c.prompt) + `}}]`
+		a.AttachCron(context.Background())
+		got := ""
+		for _, s := range h.cronSteps {
+			if sv(s, "op") == "updateJob" {
+				p, _ := jsonx.AsObject(s.Val("patch"))
+				got += jsonx.MarshalString(p.Val("payload"))
+			}
+		}
+		if got != c.want {
+			t.Errorf("%.20q in %s: patch %s, want %s", c.prompt, c.thread, got, c.want)
+		}
+	}
+}
+
 func TestServeNode(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"settings":{"threadId":"main","dailyBudgetUsd":2}}`), 0o644); err != nil {

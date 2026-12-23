@@ -315,9 +315,11 @@ export interface PersonalHost {
     voiceReply?(threadId: string, assistantMessageId: string): void;
 }
 
+type CheckInPatch = { threadId?: string; systemEvent?: string };
+
 /** What the agent needs of the cron service to keep its check-in routine. */
 export interface CheckInCron {
-    listJobs(): { id: string; enabled: boolean; payload?: { personalCheckIn?: boolean; threadId?: string } }[];
+    listJobs(): { id: string; enabled: boolean; payload?: { personalCheckIn?: boolean; threadId?: string; systemEvent?: string } }[];
     addJob(opts: {
         name: string;
         scheduleType: 'cron';
@@ -327,7 +329,7 @@ export interface CheckInCron {
         enabled: boolean;
     }): { id: string };
     /** Payload fields given are merged into the job's. */
-    updateJob(id: string, patch: { payload: { threadId: string } }): unknown;
+    updateJob(id: string, patch: { payload: CheckInPatch }): unknown;
     removeJob(id: string): boolean;
 }
 
@@ -340,7 +342,7 @@ export type AsyncCheckInCron = { [K in keyof CheckInCron]: (...args: Parameters<
 type CheckInStep =
     | { op: 'listJobs' }
     | { op: 'addJob'; opts: Parameters<CheckInCron['addJob']>[0] }
-    | { op: 'updateJob'; id: string; patch: { payload: { threadId: string } } }
+    | { op: 'updateJob'; id: string; patch: { payload: CheckInPatch } }
     | { op: 'removeJob'; id: string };
 
 /** A follow-up turn that makes Alma keep a promise she just made. */
@@ -350,14 +352,21 @@ export const FOLLOWUP_TEXT =
 
 /** When Alma looks around and decides whether to text first. */
 export const CHECK_IN_SCHEDULE = '30 9,13,17,21 * * *';
+const CHECK_IN_CALENDAR =
+    "- their calendar, reminders or anything else you can check that matters today. A calendar event is today's only when today is between its startDay and endDay; a date range you ask for includes its last day.";
 export const CHECK_IN_PROMPT = [
     "Check in on the user the way a close friend who also handles things for them would. Look at what's going on before deciding:",
     '- the conversation above: anything you promised to follow up on, a plan or deadline they mentioned, something they were worried about;',
     '- `alma personal runs` for background work that finished, failed or is waiting for them;',
-    '- their calendar, reminders or anything else you can check that matters today.',
+    CHECK_IN_CALENDAR,
     'If there is something genuinely worth saying — a reminder at the right moment, a follow-up on what they told you, a heads-up, a result — text them about it in one or two short sentences, in the language you two use.',
     'Do not text if there is nothing specific to say, if you already texted them in the last few hours and they have not replied, or if it would just be a greeting or small talk. In that case reply exactly "(no output)".',
 ].join('\n');
+/** What a routine made before 0.4.2986 was given; one the user rewrote is theirs. */
+export const CHECK_IN_PROMPT_BEFORE = CHECK_IN_PROMPT.replace(
+    CHECK_IN_CALENDAR,
+    '- their calendar, reminders or anything else you can check that matters today.'
+);
 
 /** Next to the cron store; `devDataDir` is the dev-only ALMA_USER_DATA_DIR override. */
 export function personalStateDir(devDataDir?: string | null): string {
@@ -910,7 +919,10 @@ export class PersonalAgent implements PersonalAgentApi {
         const [keep, ...extra] = ours;
         for (const j of extra) yield { op: 'removeJob', id: j.id };
         if (keep) {
-            if (keep.payload?.threadId !== main) yield { op: 'updateJob', id: keep.id, patch: { payload: { threadId: main } } };
+            const patch: CheckInPatch = {};
+            if (keep.payload?.threadId !== main) patch.threadId = main;
+            if (keep.payload?.systemEvent === CHECK_IN_PROMPT_BEFORE) patch.systemEvent = CHECK_IN_PROMPT;
+            if (Object.keys(patch).length > 0) yield { op: 'updateJob', id: keep.id, patch: { payload: patch } };
             if (this.state.checkInJobId !== keep.id) {
                 this.state.checkInJobId = keep.id;
                 this.save();

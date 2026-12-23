@@ -82,11 +82,13 @@ func printUsage() {
 
     Query options:
       --from YYYY-MM-DD               Start date (default: today)
-      --to YYYY-MM-DD                 End date (default: same as --from)
+      --to YYYY-MM-DD                 Last day, included (default: same as --from)
       --from-at ISO8601               Exact start instant (requires --to-at)
       --to-at ISO8601                 Exact exclusive end instant
       --calendar "name"               Filter by calendar name (repeatable)
-      --json                          Output as JSON
+      --json                          Output as JSON. Times carry the local offset;
+                                      startDay and endDay are the first and last
+                                      local days of an event, both included
 
     Add options:
       --title "Meeting"               Event title (required)
@@ -133,12 +135,6 @@ func endOfDay(_ date: Date) -> Date {
     comps.day = 1
     comps.second = -1
     return Calendar.current.date(byAdding: comps, to: startOfDay(date))!
-}
-
-func isoString(_ date: Date) -> String {
-    let fmt = ISO8601DateFormatter()
-    fmt.formatOptions = [.withInternetDateTime]
-    return fmt.string(from: date)
 }
 
 // MARK: - Output Helpers
@@ -227,16 +223,18 @@ func queryEvents(store: EKEventStore, args: Args) {
         .sorted { $0.startDate < $1.startDate }
 
     if args.json {
-        printEventsJSON(events)
+        printEventsJSON(events, from: start, to: end)
     } else {
         printEventsHuman(events)
     }
 }
 
-func printEventsJSON(_ events: [EKEvent]) {
+func printEventsJSON(_ events: [EKEvent], from: Date, to: Date) {
+    let words = DayWords(timeZone: .current)
     let items: [[String: Any]] = events.prefix(2000).map { event in
-        var item: [String: Any] = ["title": event.title ?? "Untitled", "startDate": isoString(event.startDate),
-            "endDate": isoString(event.endDate), "isAllDay": event.isAllDay,
+        let span = words.span(start: event.startDate, end: event.endDate)
+        var item: [String: Any] = ["title": event.title ?? "Untitled", "startDate": words.instant(event.startDate),
+            "endDate": words.instant(event.endDate), "startDay": span.first, "endDay": span.last, "isAllDay": event.isAllDay,
             "recurrent": event.hasRecurrenceRules || event.occurrenceDate != event.startDate]
         if let value = event.eventIdentifier { item["identifier"] = value }
         if let value = event.location { item["location"] = value }
@@ -244,7 +242,9 @@ func printEventsJSON(_ events: [EKEvent]) {
         if let value = event.notes { item["notes"] = value }
         return item
     }
-    printJSON(["status": "ok", "count": items.count, "hasMore": events.count > items.count, "events": items])
+    let asked = words.span(start: from, end: to)
+    printJSON(["status": "ok", "count": items.count, "hasMore": events.count > items.count, "events": items,
+        "today": words.day(Date()), "fromDay": asked.first, "toDay": asked.last, "timeZone": words.timeZone.identifier])
 }
 
 func printEventsHuman(_ events: [EKEvent]) {
@@ -255,12 +255,12 @@ func printEventsHuman(_ events: [EKEvent]) {
 
     let timeFmt = DateFormatter()
     timeFmt.dateFormat = "HH:mm"
-    let dateFmt = DateFormatter()
-    dateFmt.dateFormat = "yyyy-MM-dd"
+    let words = DayWords(timeZone: .current)
 
     var currentDay = ""
     for event in events {
-        let day = dateFmt.string(from: event.startDate)
+        let span = words.span(start: event.startDate, end: event.endDate)
+        let day = span.first == span.last ? span.first : "\(span.first) to \(span.last)"
         if day != currentDay {
             if !currentDay.isEmpty { print("") }
             print("=== \(day) ===")
