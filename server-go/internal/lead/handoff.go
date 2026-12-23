@@ -353,6 +353,12 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		if projectID == "" {
 			projectID = d.projectID
 		}
+		if projectID == "" && d.cwd != "" && fromP.Kind == "herdr" && fromP.ComputerID == "" {
+			// The task's own folder, not the default workspace (Discord: 毛丁).
+			if fp, ok := s.host().(FolderProjector); ok {
+				projectID = fp.ProjectForFolder(ctx, d.cwd)
+			}
+		}
 		threadID, err := s.host().CreateThread(ctx, title, projectID, model, effort)
 		if err != nil {
 			return nil, err

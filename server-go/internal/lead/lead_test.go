@@ -402,7 +402,9 @@ func noSleep(context.Context, time.Duration) error { return nil }
 
 func (r *rig) open(o Options) *Service {
 	o.File = filepath.Join(r.dir, "leads.json")
-	o.Host = r.f
+	if o.Host == nil {
+		o.Host = r.f
+	}
 	o.Now = r.now.Load
 	o.Tick = time.Hour
 	o.Home = "/home/me"
@@ -634,6 +636,44 @@ func TestHandoffLinksBothEnds(t *testing.T) {
 	q.Set("etag", src.Val("etag"))
 	if got := js(must(r.svc.Links(r.ctx, q))); got != `{"unchanged":true}` {
 		t.Fatalf("same etag: %s", got)
+	}
+}
+
+// folderHost is a host that knows the projects of folders.
+type folderHost struct {
+	*fake
+	projects map[string]string
+	asked    []string
+}
+
+func (f *folderHost) ProjectForFolder(_ context.Context, folder string) string {
+	f.asked = append(f.asked, folder)
+	return f.projects[folder]
+}
+
+// A Herdr task handed off to Alma goes on in its folder's project, unless a
+// project is named; one from another computer has no folder here.
+func TestHandoffToAlmaKeepsTheFolder(t *testing.T) {
+	r := newRig(t)
+	r.f.panes = append(r.f.panes, Pane{ID: "w1:p5", Agent: "claude", AgentStatus: "idle", Cwd: "/code/app"})
+	fh := &folderHost{fake: r.f, projects: map[string]string{"/code/app": "p-app"}}
+	svc := r.open(Options{Host: fh})
+	project := func(body string) string {
+		t.Helper()
+		res := must(svc.Handoff(r.ctx, obj(t, body)))
+		return r.f.threads[strings.TrimPrefix(str(at(res, "target.ref")), "alma:")].projectID
+	}
+	if got := project(`{"from":"herdr:w1:p5","to":{"agent":"alma"},"note":"Finish it"}`); got != "p-app" {
+		t.Fatalf("project %q, want the folder's", got)
+	}
+	if got := project(`{"from":"herdr:w1:p5","to":{"agent":"alma","projectId":"other"},"note":"Finish it"}`); got != "other" {
+		t.Fatalf("project %q, want the one named", got)
+	}
+	if got := project(`{"from":"herdr:0123456789abcdef/w9:p1","to":{"agent":"alma"},"note":"Finish it"}`); got != "" {
+		t.Fatalf("project %q for a chat on another computer", got)
+	}
+	if len(fh.asked) != 1 {
+		t.Fatalf("asked %v", fh.asked)
 	}
 }
 

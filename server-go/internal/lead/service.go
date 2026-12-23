@@ -213,6 +213,13 @@ type LeadThreadCreator interface {
 	CreateLeadThread(ctx context.Context, title, projectID, model, effort, leadParentID string, preserveNoProject, isolated bool) (string, error)
 }
 
+// FolderProjector is an optional Host extension: the project for a folder on
+// this computer, "" when it has none. A Herdr task handed off to Alma goes on
+// in it.
+type FolderProjector interface {
+	ProjectForFolder(ctx context.Context, folder string) string
+}
+
 // AlmaStatusOpt is an optional Host extension that lets Lead omit reply
 // extraction (?reply=1) when a thread is already working or already settled
 // with a cached reply.

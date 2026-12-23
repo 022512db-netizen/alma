@@ -276,6 +276,18 @@ func (h *leadHost) Thread(ctx context.Context, id string) *lead.Thread {
 	return t
 }
 
+// ProjectForFolder is lead.FolderProjector.
+func (h *leadHost) ProjectForFolder(ctx context.Context, folder string) string {
+	if h.s.Workspaces == nil {
+		return ""
+	}
+	id, err := h.s.Workspaces.ProjectForFolder(ctx, folder)
+	if err != nil {
+		log.Printf("[lead] the project for %s: %v", folder, err)
+	}
+	return id
+}
+
 func (h *leadHost) CreateThread(ctx context.Context, title, projectID, model, effort string) (string, error) {
 	return h.CreateLeadThread(ctx, title, projectID, model, effort, "", false, false)
 }
