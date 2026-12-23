@@ -314,44 +314,13 @@ func (s *surface) listen() {
 		}
 		e.Call("preventDefault")
 		x, y := s.point(e)
-		list := e.Get("dataTransfer").Get("files")
-		names := make([]string, list.Length())
-		reads := make([]any, list.Length())
-		for i := range names {
-			f := list.Index(i)
-			names[i] = f.Get("name").String()
-			reads[i] = f.Call("arrayBuffer")
-		}
-		var done js.Func
-		done = js.FuncOf(func(_ js.Value, args []js.Value) any {
-			done.Release()
-			results := args[0]
-			s.w.b.sync(func() {
-				// Folders have no bytes to read: they are left out.
-				var kept []string
-				var data [][]byte
-				for i, name := range names {
-					r := results.Index(i)
-					if r.Get("status").String() != "fulfilled" {
-						continue
-					}
-					buf := js.Global().Get("Uint8Array").New(r.Get("value"))
-					b := make([]byte, buf.Length())
-					js.CopyBytesToGo(b, buf)
-					kept, data = append(kept, name), append(data, b)
-				}
-				if s.closed {
-					return
-				}
-				if len(kept) == 0 {
-					s.send(platform.SurfaceEvent{Kind: platform.FileDragLeave})
-					return
-				}
-				s.send(platform.SurfaceEvent{Kind: platform.FileDrop, X: x, Y: y, Files: drops.add(kept, data)})
-			})
-			return nil
+		s.readFiles(e.Get("dataTransfer").Get("files"), func(names []string, data [][]byte) {
+			if len(names) == 0 {
+				s.send(platform.SurfaceEvent{Kind: platform.FileDragLeave})
+				return
+			}
+			s.send(platform.SurfaceEvent{Kind: platform.FileDrop, X: x, Y: y, Files: drops.add(names, data)})
 		})
-		js.Global().Get("Promise").Call("allSettled", reads).Call("then", done)
 	})
 
 	s.on(in, "focus", true, func(js.Value) {
@@ -420,15 +389,82 @@ func (s *surface) listen() {
 				reps = append(reps, transfer.Bytes(transfer.Format(f), []byte(v)))
 			}
 		}
-		s.w.b.mu.Lock()
-		s.w.b.clip = data.Call("getData", "text/plain").String()
-		s.w.b.clipData = transfer.Data{}
-		if len(reps) > 0 {
-			s.w.b.clipData = transfer.New(transfer.NewItem(reps...))
+		text := data.Call("getData", "text/plain").String()
+		paste := func(items ...transfer.Item) {
+			if len(reps) > 0 {
+				items = append(items, transfer.NewItem(reps...))
+			}
+			s.w.b.mu.Lock()
+			s.w.b.clip, s.w.b.clipData = text, transfer.Data{}
+			if len(items) > 0 {
+				s.w.b.clipData = transfer.New(items...)
+			}
+			s.w.b.mu.Unlock()
+			s.send(platform.SurfaceEvent{Kind: platform.SurfaceCommand, Text: "paste"})
 		}
-		s.w.b.mu.Unlock()
-		s.send(platform.SurfaceEvent{Kind: platform.SurfaceCommand, Text: "paste"})
+		// An image copied (a screenshot) comes as a file and with no text,
+		// and so do files copied in a file manager: their bytes take a
+		// moment to read, and the paste waits for them.
+		list := data.Get("files")
+		if list.IsNull() || list.IsUndefined() || list.Length() == 0 {
+			paste()
+			return
+		}
+		mime := list.Index(0).Get("type").String()
+		s.readFiles(list, func(names []string, data [][]byte) {
+			if len(names) == 0 {
+				paste()
+				return
+			}
+			if len(names) == 1 && pastedImage(names[0], mime, text) {
+				paste(transfer.NewItem(transfer.Bytes(transfer.Format(mime), data[0])))
+				return
+			}
+			d, err := transfer.FileData(drops.add(names, data)...)
+			if err != nil {
+				paste()
+				return
+			}
+			paste(d.Items()...)
+		})
 	})
+}
+
+// readFiles reads the files of a FileList, and calls done on the main
+// thread with the names and bytes of those that could be read: folders
+// have no bytes, and are left out.
+func (s *surface) readFiles(list js.Value, done func(names []string, data [][]byte)) {
+	names := make([]string, list.Length())
+	reads := make([]any, list.Length())
+	for i := range names {
+		f := list.Index(i)
+		names[i] = f.Get("name").String()
+		reads[i] = f.Call("arrayBuffer")
+	}
+	var then js.Func
+	then = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		then.Release()
+		results := args[0]
+		s.w.b.sync(func() {
+			var kept []string
+			var data [][]byte
+			for i, name := range names {
+				r := results.Index(i)
+				if r.Get("status").String() != "fulfilled" {
+					continue
+				}
+				buf := js.Global().Get("Uint8Array").New(r.Get("value"))
+				b := make([]byte, buf.Length())
+				js.CopyBytesToGo(b, buf)
+				kept, data = append(kept, name), append(data, b)
+			}
+			if !s.closed {
+				done(kept, data)
+			}
+		})
+		return nil
+	})
+	js.Global().Get("Promise").Call("allSettled", reads).Call("then", then)
 }
 
 // lineHeight is how many DIPs a line of a wheel scrolls.

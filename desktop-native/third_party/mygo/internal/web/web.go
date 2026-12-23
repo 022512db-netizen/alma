@@ -455,7 +455,13 @@ func (clipboard) Flush() error                 { return nil }
 func (clipboard) Close()                       {}
 func (clipboard) ReadHTML() string             { return "" }
 func (clipboard) WriteHTML(string)             {}
-func (clipboard) ReadImage() []byte            { return nil }
+func (c clipboard) ReadImage() []byte {
+	c.b.mu.Lock()
+	d := c.b.clipData
+	c.b.mu.Unlock()
+	b, _ := d.Read(transfer.PNG)
+	return b
+}
 func (clipboard) WriteImage([]byte) error      { return errUnsupported }
 func (c clipboard) Clear()                     { c.WriteText("") }
 func (c clipboard) AvailableFormats() []string { return []string{"text/plain"} }
