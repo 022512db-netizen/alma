@@ -5897,7 +5897,9 @@
             "pickType": "タイプを選択",
             "viewAll": "すべての{{kind}}を表示 →",
             "back": "すべての種類に戻る",
-            "favorites": "お気に入り"
+            "favorites": "お気に入り",
+            "add": "{{name}} を追加して選択を続ける",
+            "drop": "{{name}} を外す"
         },
         "chip": {
             "copied": "参照をコピーしました",

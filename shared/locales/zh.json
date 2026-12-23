@@ -5974,7 +5974,9 @@
             "pickType": "选择一个类型",
             "viewAll": "查看全部{{kind}} →",
             "back": "返回全部类型",
-            "favorites": "收藏"
+            "favorites": "收藏",
+            "add": "加入 {{name}}，继续选",
+            "drop": "移出 {{name}}"
         },
         "chip": {
             "copied": "引用已复制",

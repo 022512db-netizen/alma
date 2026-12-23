@@ -5982,7 +5982,9 @@
             "pickType": "Pick a type",
             "viewAll": "View all {{kind}} →",
             "back": "Back to all types",
-            "favorites": "Favorites"
+            "favorites": "Favorites",
+            "add": "Add {{name}} and keep picking",
+            "drop": "Take {{name}} out"
         },
         "chip": {
             "copied": "Reference copied",

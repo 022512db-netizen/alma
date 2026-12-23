@@ -68,6 +68,7 @@ type cmpRefState struct {
 	caret     int  // the textarea's caret, in runes, as of this frame
 	focused   bool // and whether it has the focus
 	want      bool // refPickerOpen
+	multi     bool // several are being picked: composer_refs_multi.go
 	search    string
 	favs      bool
 
@@ -112,6 +113,7 @@ type cmpRefState struct {
 	scroll  bool
 	p       cmpHover
 	ptr     cmpPtrGate
+	picked  map[string]bool // by URI, the rows the draft already refers to
 }
 
 type cmpRefSig struct {
@@ -368,7 +370,7 @@ func (a *App) cmpRefWatch(key, text string, ta ui.Element) *cmpRefState {
 	s.caret = st
 	s.focused = ta.Focused()
 	if s.key != key {
-		s.key, s.text, s.want, s.search = key, text, false, ""
+		s.key, s.text, s.want, s.multi, s.search = key, text, false, false, ""
 		return s
 	}
 	if s.text == text {
@@ -383,7 +385,7 @@ func (a *App) cmpRefWatch(key, text string, ta ui.Element) *cmpRefState {
 	if ok {
 		s.search, s.want = q, true
 	} else if s.want {
-		s.want, s.search = false, ""
+		s.want, s.multi, s.search = false, false, ""
 	}
 	return s
 }
@@ -682,6 +684,19 @@ func (a *App) cmpRefKey(key string, k ui.TextKey) bool {
 			s.scroll = true
 		}
 	case k.Key == ui.KeyEnter:
+		stale := s.query != s.dq || s.loading
+		if s.multi && (n == 0 || stale) {
+			// Never a send with the "@query" still in it: nothing matching
+			// ends the picking, and rows on their way are waited for.
+			if !stale {
+				st, _ := k.Selection()
+				t, at := a.cmpRefDone(k.Text(), st)
+				k.SetText(t)
+				a.draft[key] = t
+				a.cmp.caret, a.cmp.caretKey = at, key
+			}
+			break
+		}
 		if n == 0 {
 			return false
 		}
@@ -692,17 +707,28 @@ func (a *App) cmpRefKey(key string, k ui.TextKey) bool {
 		// Stale candidates from an earlier query (debounce pending or request
 		// in flight) must never hijack Enter when typing an ordinary "@word".
 		// Synchronous kind suggestions (row.kind != nil) are always fresh.
-		if row.cand != nil && row.cand.Kind != cmpRefBotKind && (s.query != s.dq || s.loading) {
+		if row.cand != nil && row.cand.Kind != cmpRefBotKind && stale {
 			return false
 		}
 		st, _ := k.Selection()
-		t, at, ok := a.cmpRefActivate(key, row, k.Text(), st)
+		t, at, ok := "", 0, false
+		if row.cand != nil {
+			t, at, ok = a.cmpRefEnter(key, *row.cand, k.Text(), st, cmpRefMultiMods(k.Mods))
+		} else {
+			t, at, ok = a.cmpRefActivate(key, row, k.Text(), st)
+		}
 		if ok {
 			k.SetText(t)
 			a.draft[key] = t
 			a.cmp.caret, a.cmp.caretKey = at, key
 		}
 	case k.Key == ui.KeyEscape:
+		if st, _ := k.Selection(); s.multi {
+			t, at := a.cmpRefDone(k.Text(), st)
+			k.SetText(t)
+			a.draft[key] = t
+			a.cmp.caret, a.cmp.caretKey = at, key
+		}
 		s.want, s.search = false, ""
 	default:
 		return false
@@ -813,7 +839,7 @@ func (a *App) cmpRefInsertBot(slug, text string, caret int) (string, int, bool) 
 		ins = " " + ins
 	}
 	next := prefix + ins + strings.TrimLeft(text[b:], " ")
-	s.text, s.want, s.search = next, false, ""
+	s.text, s.want, s.multi, s.search = next, false, false, ""
 	return next, utf8.RuneCountInString(prefix + ins), true
 }
 
@@ -880,7 +906,7 @@ func (a *App) cmpRefInsertOpt(key string, c api.CmpRefCandidate, text string, ca
 		ins = " " + ins
 	}
 	next := prefix + ins + text[b:]
-	s.text, s.want, s.search = next, false, ""
+	s.text, s.want, s.multi, s.search = next, false, false, ""
 	return next, utf8.RuneCountInString(prefix + ins), true
 }
 
@@ -966,6 +992,7 @@ func (a *App) cmpRefPicker(c *ui.Context, p *theme.Palette, key string, ta ui.El
 	a.cmpRefDebounce(s)
 	a.cmpRefSearch(s, key, a.cmpRefWorkspace(key))
 	s.build()
+	a.cmpRefMarkPicked(s, key, *text)
 	opening := s.want && !s.p.pres.was
 	if !s.want && s.p.open {
 		s.favs = false
@@ -1130,8 +1157,12 @@ func (a *App) cmpRefPicker(c *ui.Context, p *theme.Palette, key string, ta ui.El
 			}
 		})
 	})
-	if s.want && !s.p.open {
-		s.want, s.search = false, "" // Escape or a press outside closed it
+	if s.want && !s.p.open { // Escape or a press outside closed it
+		if s.multi {
+			t, at := a.cmpRefDone(*text, s.caret)
+			set(t, at, true)
+		}
+		s.want, s.search = false, ""
 	}
 }
 
@@ -1268,9 +1299,9 @@ func (a *App) cmpRefObjRow(c *ui.Context, p *theme.Palette, s *cmpRefState, i in
 		return false
 	}
 	row, hovered := cmpRefRowBase(c, p, s, i, cd.Title)
-	del := false
+	del, box := false, false
 	row.Children(func() {
-		ui.Icon(c, cmpRefIcon(cd.Kind)).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
+		box = cmpRefCheck(c, p, *cd, s.picked[cd.URI], hovered || s.multi)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			ui.Text(c, cd.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 			if cd.Subtitle != "" {
@@ -1302,7 +1333,11 @@ func (a *App) cmpRefObjRow(c *ui.Context, p *theme.Palette, s *cmpRefState, i in
 			}
 		}
 	})
-	if row.Clicked() && !del {
+	switch clicked := row.Clicked(); {
+	case del:
+	case box, clicked && (s.multi || cmpRefMultiMods(row.ClickModifiers())):
+		set(a.cmpRefToggle(key, *cd, *text, s.caret))
+	case clicked:
 		set(a.cmpRefInsert(key, *cd, *text, s.caret))
 	}
 	return hovered
