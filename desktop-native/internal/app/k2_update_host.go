@@ -366,7 +366,7 @@ func (a *App) k2UpdInstall() {
 		log.Printf("update host: install asked with nothing downloaded (%s)", u.status)
 		return
 	}
-	a.updRestartLatest(false, func() { // upd_latest.go: into the newest
+	a.updRestartNow(func() { // upd_latest.go: into the staged one, at once
 		a.updSaveRestore()
 		k2UpdRelaunch()
 	})

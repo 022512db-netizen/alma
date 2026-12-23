@@ -479,7 +479,7 @@ func (a *App) updMaybeRestart() {
 			// upd_latest.go: into the newest. A look at the feed and a
 			// download take a while, so whether anything would be cut off
 			// is asked again just before.
-			a.updRestartLatest(true, func() {
+			a.updRestartLatest(func() {
 				ok, why := updCanRestart(a.updBusyNow())
 				if ok && updUsedUp(a.updPrefs(), time.Now()) {
 					ok, why = false, "today's automatic updates are used up"

@@ -1156,14 +1156,14 @@ func TestUpdMaxPerDayBlocksBackgroundDownloadsAndChecks(t *testing.T) {
 		t.Fatalf("updSupersedeAuto bypassed maxUpdatesPerDay: next=%v installs=%d", aboutUpd.next, dl.installs.Load())
 	}
 
-	// 4. updRestartLatest(true, ...) does not download a newer version when updUsedUp is true.
+	// 4. updRestartLatest(...) does not download a newer version when updUsedUp is true.
 	var relaunched atomic.Int32
-	a.updRestartLatest(true, func() { relaunched.Add(1) })
+	a.updRestartLatest(func() { relaunched.Add(1) })
 	updWaitFor(t, "auto restart past cap without supersede", drain, func() bool {
 		return relaunched.Load() == 1
 	})
 	if dl.installs.Load() != 0 {
-		t.Fatalf("updRestartLatest(auto=true) downloaded past cap: installs=%d", dl.installs.Load())
+		t.Fatalf("updRestartLatest downloaded past cap: installs=%d", dl.installs.Load())
 	}
 
 	// 5. updTick waits when settingsTree is still nil (startup before settings load).

@@ -230,11 +230,11 @@ func (a *App) updSaveRestore() {
 }
 
 // updRestartUser is "Restart Now" from the Software Update dialog or
-// Settings → About: look for a newer release, save the current view right
-// before quitting, and relaunch.
+// Settings → About: save the current view right before quitting, and
+// relaunch.
 func (a *App) updRestartUser() {
 	r := a.rcRoot()
-	r.updRestartLatest(false, func() { // upd_latest.go: into the newest
+	r.updRestartNow(func() { // upd_latest.go: into the staged one, at once
 		r.updSaveRestore()
 		lcNoteQuit("update-install:user-button", nil)
 		updManualRelaunch()

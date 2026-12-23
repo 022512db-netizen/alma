@@ -21,20 +21,22 @@ import (
 //     (nupdate/hd1_supersede.go). Until then the status stays
 //     update-downloaded with the staged version: the badge, the dialog, a
 //     quit and a restart all still install that one;
-//   - Restart to update (the dialog, the About page, `alma update
-//     install`, a paired phone) and the automatic restart look at the
-//     feed first, for at most updRestartCheck. Something newer than the
-//     staged update downloads first, its progress in the Software Update
-//     dialog, and the restart goes into it. A look that fails or takes too
-//     long restarts into the staged update as before, and so does a
-//     download that fails; Later calls the wait off and lets the download
-//     go on in the background. The automatic restart downloads only as
-//     the background check would.
+//   - the automatic restart looks at the feed first, for at most
+//     updRestartCheck. Something newer than the staged update downloads
+//     first, as the background check would, and the restart goes into it.
+//     A look that fails or takes too long restarts into the staged update,
+//     and so does a download that fails; Later in the Software Update
+//     dialog calls the wait off and lets the download go on;
+//   - Restart to update pressed by the user (the dialog, the About page,
+//     `alma update install`, a paired phone) restarts at once into the
+//     staged update. It used to look first too, and with a release every
+//     half hour the press was answered by another download nearly every
+//     time (Discord: 光明).
 
 // Seams for the tests.
 var (
-	// updRestartCheck bounds the restart's look at the feed: a slow
-	// network never holds the restart longer than this.
+	// updRestartCheck bounds the automatic restart's look at the feed: a
+	// slow network never holds the restart longer than this.
 	updRestartCheck = 5 * time.Second
 	updFeedCheck    = pkgCheck
 	updMetered      = nm1Metered
@@ -150,12 +152,23 @@ func (a *App) updSupersede(up *pkgUpdate, then func()) {
 	}()
 }
 
-// updRestartLatest is Restart to update with a staged update: a quick
-// look at the feed, then relaunch, into something newer when there is.
-// auto is the automatic restart, which downloads only as the background
-// check would, and not a version whose download just failed; a click
-// downloads what it finds. On the UI goroutine.
-func (a *App) updRestartLatest(auto bool, relaunch func()) {
+// updRestartNow is Restart to update pressed by the user: relaunch, into
+// the update that is staged. A newer one still downloading is left (nupdate
+// drops what stages after the quit was marked). On the UI goroutine.
+func (a *App) updRestartNow(relaunch func()) {
+	u := &aboutUpd
+	u.restarting, u.afterNext = true, nil
+	if u.next != nil {
+		log.Printf("updater: restarting into %s; %s is still downloading", u.version, u.next.Version)
+	}
+	relaunch()
+}
+
+// updRestartLatest is the automatic restart with a staged update: a quick
+// look at the feed, then relaunch, into something newer when there is. It
+// downloads only as the background check would, and not a version whose
+// download just failed. On the UI goroutine.
+func (a *App) updRestartLatest(relaunch func()) {
 	u := &aboutUpd
 	u.restarting = true
 	if u.next != nil {
@@ -173,10 +186,7 @@ func (a *App) updRestartLatest(auto bool, relaunch func()) {
 		cctx, cancel := context.WithTimeout(ctx, updRestartCheck)
 		up, err := updFeedCheck(cctx)
 		cancel()
-		may := err == nil && up != nil
-		if may && auto {
-			may = autoOn() && !updMetered()
-		}
+		may := err == nil && up != nil && autoOn() && !updMetered()
 		a.update(func() {
 			u.restartCheck = false
 			if !u.restarting {
@@ -185,7 +195,7 @@ func (a *App) updRestartLatest(auto bool, relaunch func()) {
 			if err != nil {
 				log.Printf("updater: restarting into %s without a fresh look at the feed: %v", u.version, err)
 			}
-			if may && auto && (up.Version == u.nextFailed || updUsedUp(a.updPrefs(), time.Now())) {
+			if may && (up.Version == u.nextFailed || updUsedUp(a.updPrefs(), time.Now())) {
 				may = false
 			}
 			if may && u.status == "update-downloaded" && u.next == nil && updNewer(up, u.version) {

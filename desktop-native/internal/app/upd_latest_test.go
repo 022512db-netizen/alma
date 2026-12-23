@@ -157,7 +157,7 @@ func TestUpdBackgroundSupersedeRespectsSettings(t *testing.T) {
 	}
 }
 
-// Restart to update looks at the feed first: something newer downloads,
+// The automatic restart looks at the feed first: something newer downloads,
 // its progress in the dialog, and the restart goes into it; a download
 // that fails restarts into the staged update.
 func TestUpdRestartDownloadsNewerFirst(t *testing.T) {
@@ -168,7 +168,7 @@ func TestUpdRestartDownloadsNewerFirst(t *testing.T) {
 		aboutUpd = aboutUpdate{status: "update-downloaded", version: "1.1.0", pending: &pkgUpdate{Version: "1.1.0"}}
 		u := &aboutUpd
 		relaunched, into := 0, ""
-		a.updRestartLatest(false, func() { relaunched++; into = u.version })
+		a.updRestartLatest(func() { relaunched++; into = u.version })
 		drain()
 		if relaunched != 0 || !u.restarting || u.next == nil || !updRestartWaiting(u) {
 			t.Fatalf("restarted before the newer download: %d %+v", relaunched, *u)
@@ -193,7 +193,7 @@ func TestUpdRestartWithoutNewer(t *testing.T) {
 	updFakeFeed(t, func() *pkgUpdate { return &pkgUpdate{Version: "1.1.0"} }, nil)
 	aboutUpd = aboutUpdate{status: "update-downloaded", version: "1.1.0"}
 	relaunched := 0
-	a.updRestartLatest(false, func() { relaunched++ })
+	a.updRestartLatest(func() { relaunched++ })
 	drain()
 	if relaunched != 1 || aboutUpd.next != nil {
 		t.Fatalf("relaunched %d, next %v", relaunched, aboutUpd.next)
@@ -209,7 +209,7 @@ func TestUpdRestartWithoutNewer(t *testing.T) {
 	aboutUpd = aboutUpdate{status: "update-downloaded", version: "1.1.0"}
 	relaunched = 0
 	start := time.Now()
-	a.updRestartLatest(false, func() { relaunched++ })
+	a.updRestartLatest(func() { relaunched++ })
 	for relaunched == 0 && time.Since(start) < 3*time.Second {
 		drain()
 	}
@@ -229,7 +229,7 @@ func TestUpdRestartLaterCallsOff(t *testing.T) {
 	updFakeFeed(t, func() *pkgUpdate { return dl.update("1.2.0") }, nil)
 	aboutUpd = aboutUpdate{status: "update-downloaded", version: "1.1.0"}
 	relaunched := 0
-	a.updRestartLatest(false, func() { relaunched++ })
+	a.updRestartLatest(func() { relaunched++ })
 	drain()
 	updCallOffRestart()
 	if aboutUpd.restarting {
@@ -242,7 +242,7 @@ func TestUpdRestartLaterCallsOff(t *testing.T) {
 	}
 }
 
-// Restart while a background download of something newer is under way
+// An automatic restart while a background download of something newer is under way
 // waits for it rather than starting another.
 func TestUpdRestartJoinsBackgroundDownload(t *testing.T) {
 	a, drain := updTestApp(t)
@@ -255,7 +255,7 @@ func TestUpdRestartJoinsBackgroundDownload(t *testing.T) {
 		t.Fatal("no background download")
 	}
 	relaunched, into := 0, ""
-	a.updRestartLatest(false, func() { relaunched++; into = aboutUpd.version })
+	a.updRestartLatest(func() { relaunched++; into = aboutUpd.version })
 	drain()
 	if relaunched != 0 || checks.Load() != 1 || dl.installs.Load() != 1 {
 		t.Fatalf("relaunched %d, checks %d, installs %d", relaunched, checks.Load(), dl.installs.Load())
@@ -277,7 +277,7 @@ func TestUpdAutoRestartRespectsSettings(t *testing.T) {
 	a.settingsTree = map[string]any{"general": map[string]any{"autoDownloadUpdates": false}}
 	aboutUpd = aboutUpdate{status: "update-downloaded", version: "1.1.0"}
 	relaunched := 0
-	a.updRestartLatest(true, func() { relaunched++ })
+	a.updRestartLatest(func() { relaunched++ })
 	drain()
 	if relaunched != 1 || dl.installs.Load() != 0 {
 		t.Fatalf("auto-download off: relaunched %d, installs %d", relaunched, dl.installs.Load())
@@ -286,25 +286,47 @@ func TestUpdAutoRestartRespectsSettings(t *testing.T) {
 	a.settingsTree = map[string]any{"general": map[string]any{}}
 	aboutUpd = aboutUpdate{status: "update-downloaded", version: "1.1.0", nextFailed: "1.2.0"}
 	relaunched = 0
-	a.updRestartLatest(true, func() { relaunched++ })
+	a.updRestartLatest(func() { relaunched++ })
 	drain()
 	if relaunched != 1 || dl.installs.Load() != 0 {
 		t.Fatalf("after a failed 1.2.0: relaunched %d, installs %d", relaunched, dl.installs.Load())
 	}
 
-	// A click downloads whatever the setting.
-	a.settingsTree = map[string]any{"general": map[string]any{"autoDownloadUpdates": false}}
+}
+
+// Restart Now pressed by the user restarts at once into the staged update
+// (Discord: 光明): it doesn't ask the feed, and a newer version, out or
+// already downloading, doesn't hold it.
+func TestUpdRestartNowGoesAtOnce(t *testing.T) {
+	a, drain := updTestApp(t)
+	dl := newUpdFakeDownload()
+	checks := updFakeFeed(t, func() *pkgUpdate { return dl.update("1.2.0") }, nil)
 	aboutUpd = aboutUpdate{status: "update-downloaded", version: "1.1.0"}
-	relaunched = 0
-	a.updRestartLatest(false, func() { relaunched++ })
+	relaunched := 0
+	a.updRestartNow(func() { relaunched++ })
+	if relaunched != 1 || !aboutUpd.restarting || updRestartWaiting(&aboutUpd) {
+		t.Fatalf("relaunched %d, %+v", relaunched, aboutUpd)
+	}
 	drain()
-	if relaunched != 0 || dl.installs.Load() != 1 {
-		t.Fatalf("click: relaunched %d, installs %d", relaunched, dl.installs.Load())
+	if checks.Load() != 0 || dl.installs.Load() != 0 || relaunched != 1 {
+		t.Fatalf("checks %d, installs %d, relaunched %d", checks.Load(), dl.installs.Load(), relaunched)
+	}
+
+	aboutUpd = aboutUpdate{status: "update-downloaded", version: "1.1.0"}
+	a.cvUpdaterCheck(func(bool) {})
+	drain()
+	if aboutUpd.next == nil {
+		t.Fatal("no background download")
+	}
+	relaunched = 0
+	a.updRestartNow(func() { relaunched++ })
+	if relaunched != 1 || aboutUpd.version != "1.1.0" {
+		t.Fatalf("while 1.2.0 downloads: relaunched %d into %s", relaunched, aboutUpd.version)
 	}
 	dl.release <- nil
 	drain()
 	if relaunched != 1 {
-		t.Fatalf("click: relaunched %d after the download", relaunched)
+		t.Fatalf("restarted again once 1.2.0 was down: %d", relaunched)
 	}
 }
 
