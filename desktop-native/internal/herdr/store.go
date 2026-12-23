@@ -1823,9 +1823,10 @@ func (s *Store) RenameWorkspace(ctx context.Context, ws Workspace, label string)
 // meant making the workspace again (Discord: INNOKSADK). A plain terminal
 // opens in its folder first and the workspace stays, as archiving or
 // deleting its last chat already does (electron/herdr/keep-workspace.ts).
-// Closing that terminal, or any tab with no agent in it, closes the
-// workspace: the terminal had come back as a new Tab 1 each time it was
-// closed (Discord: xiaoyumuxi).
+// Closing that terminal, or any tab with no agent in it, opens no other:
+// it had come back as a new Tab 1 each time it was closed (Discord:
+// xiaoyumuxi). The workspace then stays with no tabs, until it is closed
+// itself (keep_workspace; Discord: Ian).
 func (s *Store) CloseTab(ctx context.Context, t Tab) error {
 	snap := s.State().Snapshot
 	if keep := KeepWorkspaceParams(snap, t); keep != nil && TabRunsAgent(snap, t.ID) {
@@ -1833,7 +1834,7 @@ func (s *Store) CloseTab(ctx context.Context, t Tab) error {
 			log.Printf("herdr: keeping the workspace of tab %s: %v", t.ID, err)
 		}
 	}
-	_, err := s.RPC(ctx, "tab.close", map[string]any{"tab_id": t.ID})
+	_, err := s.RPC(ctx, "tab.close", map[string]any{"tab_id": t.ID, "keep_workspace": true})
 	return err
 }
 

@@ -1232,6 +1232,8 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			a.hdsSnoozedSection(c, p, sel, snoozed, project == nil, activeTab, nowMs)
 		}
 		return
+	case len(list) == 0 && s.byWorkspace && project == nil && hdsAnyEmptySpace(snap):
+		// Every workspace's last tab is closed: their names are the list.
 	case len(list) == 0:
 		hdsPlaceholder(c, p, i18n.T("herdr.sidebar.nothingHere", "No conversations here yet"), "", false, nil)
 		return
@@ -1247,6 +1249,16 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		return
 	}
 	a.hdsAttention(c, p, sel, project, shown, urgent, snoozed, activeTab, nowMs)
+}
+
+// hdsAnyEmptySpace is whether a workspace stayed with no tab in it.
+func hdsAnyEmptySpace(snap herdr.Snapshot) bool {
+	for _, ws := range snap.Workspaces {
+		if len(snap.SpaceTabs(ws)) == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // hdsSpaces is the rows grouped by workspace, each space under its name
@@ -1278,7 +1290,10 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 				items = append(items, cv)
 			}
 		}
-		if len(items) == 0 && !(project != nil && !s.unreadOnly) {
+		// A workspace whose last tab was closed keeps its name in the list
+		// by workspace, for a new tab or its menu (Discord: Ian).
+		empty := s.byWorkspace && len(snap.SpaceTabs(ws)) == 0
+		if len(items) == 0 && (s.unreadOnly || project == nil && !empty) {
 			continue
 		}
 		top := float32(14)

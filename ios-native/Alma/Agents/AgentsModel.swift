@@ -2152,13 +2152,15 @@ final class AgentsModel {
     /// there meant making the workspace again (Discord: INNOKSADK). A plain
     /// terminal opens in its folder first and the workspace stays, as
     /// archiving its last chat already does. Closing that terminal, or any
-    /// tab with no agent in it, closes the workspace: the terminal had come
-    /// back as a new Tab 1 each time it was closed (Discord: xiaoyumuxi).
+    /// tab with no agent in it, opens no other: it had come back as a new
+    /// Tab 1 each time it was closed (Discord: xiaoyumuxi). The workspace
+    /// then stays with no tabs, until it is closed itself (keep_workspace;
+    /// Discord: Ian).
     func close(_ tab: HerdrTab) async throws {
         if Self.tabRunsAgent(snapshot, tab.id), let keep = Self.keepWorkspaceParams(snapshot, tab) {
             _ = try? await rpc("tab.create", keep)
         }
-        try await rpc("tab.close", ["tab_id": .string(tab.id)])
+        try await rpc("tab.close", ["tab_id": .string(tab.id), "keep_workspace": true])
     }
 
     /// Whether an agent runs in a pane of tab `id`.

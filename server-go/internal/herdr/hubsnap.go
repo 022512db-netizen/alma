@@ -911,7 +911,7 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 			lo.Set("splits", []any{})
 			snap.Layouts = append(snap.Layouts, lo)
 		}
-		if wsPanes == 0 {
+		if wsPanes == 0 && !keptEmpty(space) {
 			continue
 		}
 		folder, firstCwd := resolveSpaceFolder(space, wsTerms, home)
@@ -945,6 +945,8 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 		// computer's.
 		if len(machines) == 1 && machine != "" {
 			w.Set("machine", machine)
+		} else if m, _ := keptMachine(space); wsPanes == 0 && m != "" {
+			w.Set("machine", m)
 		}
 		snap.Workspaces = append(snap.Workspaces, w)
 	}

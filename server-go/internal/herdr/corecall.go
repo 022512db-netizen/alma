@@ -402,6 +402,12 @@ func (s *CoreSource) tabCreateTarget(space *jsonx.Object) (far, farCwd string, i
 			ordered = append(ordered, t)
 		}
 	}
+	if firstLabeled == nil && len(ordered) == 0 {
+		// Emptied by its last tab's closing: no terminal says where it is.
+		if name, dir := keptMachine(space); name != "" {
+			return name, dir, true, dir
+		}
+	}
 	if firstLabeled != nil {
 		if name := MachineOf(addressOf(firstLabeled)); name != "" {
 			m := s.machineTarget(func(m *jsonx.Object) bool { return val(m, "name") == name })
@@ -899,18 +905,25 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		})
 
 	case "tab.close":
-		_, tab, err := s.findTab(paramStr(p, "tab_id"))
+		space, tab, err := s.findTab(paramStr(p, "tab_id"))
 		if err != nil {
 			return nil, err
 		}
 		tabID := val(tab, "id")
+		spaceID := val(space, "id")
+		var stay *jsonx.Object
+		if val(p, KeepWorkspaceParam) == true {
+			stay = s.keptSpace(space, terminalsIn(val(tab, "root"), nil))
+		}
 		err = s.closeTerminals(terminalsIn(val(tab, "root"), nil), func(spaces []any) []any {
 			var kept []any
+			listed := false
 			for _, v := range spaces {
 				sp := objOf(v)
 				if sp == nil {
 					continue
 				}
+				listed = listed || val(sp, "id") == spaceID
 				tabs, _ := val(sp, "tabs").([]any)
 				left := []any{}
 				for _, tv := range tabs {
@@ -919,9 +932,17 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 					}
 				}
 				sp.Set("tabs", left)
-				if len(left) > 0 {
+				if len(left) == 0 && stay != nil && val(sp, "id") == spaceID {
+					markKept(sp, stay)
+				} else if len(tabs) > 0 {
+					sp.Delete(KeptSpaceMark)
+				}
+				if len(left) > 0 || keptEmpty(sp) {
 					kept = append(kept, v)
 				}
+			}
+			if stay != nil && !listed {
+				kept = append(kept, stay)
 			}
 			if kept == nil {
 				kept = []any{}

@@ -1997,13 +1997,15 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  there meant making the workspace again (Discord: INNOKSADK). A plain
      *  terminal opens in its folder first and the workspace stays, as
      *  archiving its last chat already does. Closing that terminal, or any
-     *  tab with no agent in it, closes the workspace: the terminal had come
-     *  back as a new Tab 1 each time it was closed (Discord: xiaoyumuxi). */
+     *  tab with no agent in it, opens no other: it had come back as a new
+     *  Tab 1 each time it was closed (Discord: xiaoyumuxi). The workspace
+     *  then stays with no tabs, until it is closed itself (keep_workspace;
+     *  Discord: Ian). */
     suspend fun close(tab: HerdrTab) {
         keepWorkspaceParams(snapshot, tab)?.takeIf { tabRunsAgent(snapshot, tab.id) }?.let { keep ->
             try { rpc("tab.create", keep) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
         }
-        rpc("tab.close", mapOf("tab_id" to tab.id))
+        rpc("tab.close", mapOf("tab_id" to tab.id, "keep_workspace" to true))
     }
 
     /** Moves a tab to `offset` among its workspace's tabs. The offset
