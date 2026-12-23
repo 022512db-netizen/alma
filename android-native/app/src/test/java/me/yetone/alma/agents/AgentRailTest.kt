@@ -57,4 +57,17 @@ class AgentRailTest {
         val page = listOf(user("u2"))
         assertEquals(listOf("u1", "u2"), ids(turns("u1", "u2", "u2"), page, listOf(user("u2"))))
     }
+
+    /** A message's row is its own group's, or its place among those being
+     *  sent, one further down under "Load earlier messages". */
+    @Test fun aMessagesRowIsWhereTheListPutsIt() {
+        val step = HerdrChatItem("t1", HerdrChatItem.Kind.Thinking, "hm", emptyList(), null, false)
+        val groups = AgentChatGroup.grouping(listOf(user("u1"), step, reply("a1"), user("u2"), reply("a2")))
+        val sending = listOf(user("s1"), user("u2"))
+        val rows = AgentRail.rows(groups, sending, hasOlder = false)
+        assertEquals(listOf(0, 1, 2, 3, 4), listOf("u1", "t1", "a1", "u2", "a2").map { rows[it] })
+        assertEquals(5, rows["s1"])
+        assertEquals(null, rows["u0"])
+        assertEquals(listOf(1, 4, 6), listOf("u1", "u2", "s1").map { AgentRail.rows(groups, sending, hasOlder = true)[it] })
+    }
 }

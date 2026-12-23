@@ -42,8 +42,23 @@ import kotlin.coroutines.resumeWithException
  * answer came from sending it again (keyed, so the Mac ran it once).
  */
 class HttpResponse(val status: Int, val headers: Map<String, String>, val body: ByteArray, val interrupted: Boolean = false) {
-    val json: JsonValue? get() = JsonValue.parse(body)
+    /** Read once, however often it is asked for. */
+    val json: JsonValue? by lazy(LazyThreadSafetyMode.PUBLICATION) { JsonValue.parse(body) }
     val isOK: Boolean get() = status in 200..299
+
+    /**
+     * What [decode] makes of the body, worked out off the caller's thread
+     * when it's long: a chat list over a megabyte, or a page of messages,
+     * read on the main thread froze the slide or the scroll it came in
+     * during (postmortem/411).
+     */
+    suspend fun <T> read(decode: (JsonValue?) -> T): T =
+        if (body.size < READ_HERE_MAX) decode(json) else withContext(Dispatchers.Default) { decode(json) }
+
+    companion object {
+        /** Under this many bytes a body is read in less time than the hop to another thread takes. */
+        const val READ_HERE_MAX = 4_096
+    }
 }
 
 /**
@@ -70,7 +85,12 @@ interface Backend {
     suspend fun socket(path: String): BackendSocket
     suspend fun shutdown()
 
-    suspend fun get(path: String) = request("GET", path)
+    suspend fun get(path: String): HttpResponse {
+        val r = request("GET", path)
+        // Whoever asked reads it on the main thread, most often: a long one is read here first.
+        if (r.headers["content-type"]?.contains("json") == true) r.read { }
+        return r
+    }
     suspend fun post(path: String, json: JsonValue) = request("POST", path, mapOf("content-type" to "application/json"), json.encoded())
     /** A POST the Mac runs once however often it is sent (see [Idempotency]). */
     suspend fun post(path: String, json: JsonValue, idempotencyKey: String) =

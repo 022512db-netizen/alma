@@ -5,6 +5,16 @@ import me.yetone.alma.chat.TurnRailMark
 /** The rail's ticks for a herdr chat: every message sent in the session,
  *  not just those on the loaded page, merged as iOS does. */
 object AgentRail {
+    /** The list row of each message by id: its group's, or its place among
+     *  those being sent, after the row that loads earlier ones. */
+    fun rows(groups: List<AgentChatGroup>, sending: List<HerdrChatItem>, hasOlder: Boolean): Map<String, Int> {
+        val first = if (hasOlder) 1 else 0
+        val out = HashMap<String, Int>((groups.size + sending.size) * 2)
+        groups.forEachIndexed { i, g -> out.putIfAbsent(g.id, first + i) }
+        sending.forEachIndexed { i, s -> out.putIfAbsent(s.id, first + groups.size + i) }
+        return out
+    }
+
     /**
      * [turns] is the computer's list of the session's messages (null: not
      * known). A loaded message it doesn't list yet (it came after the list

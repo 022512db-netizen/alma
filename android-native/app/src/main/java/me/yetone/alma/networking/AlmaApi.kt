@@ -237,7 +237,7 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     suspend fun setShowLeadChildrenInUnread(on: Boolean): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("showLeadChildrenInUnread" to on)))).json)
 
-    suspend fun models(): List<ModelInfo> = check(backend.get("/api/models")).json?.get("data")?.array.orEmpty().mapNotNull { ModelInfo.from(it) }
+    suspend fun models(): List<ModelInfo> = check(backend.get("/api/models")).read { j -> j?.get("data")?.array.orEmpty().mapNotNull { ModelInfo.from(it) } }
 
     /** The whole list is megabytes on a long history, and it is read again
      *  on every reconnect and return to the app: through the relay on a
@@ -253,7 +253,7 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         val held = threadList
         val r = backend.request("GET", THREAD_LIST_PATH, held?.let { mapOf("If-None-Match" to it.first) } ?: emptyMap())
         if (r.status == 304 && held != null) return held.second
-        val threads = check(r).json?.array.orEmpty().mapNotNull { ChatThread.from(it) }
+        val threads = check(r).read { j -> j?.array.orEmpty().mapNotNull { ChatThread.from(it) } }
         val etag = r.headers.entries.firstOrNull { it.key.equals("etag", true) }?.value
         threadList = etag?.let { it to threads }
         return threads
@@ -306,9 +306,10 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun thread(id: String): Pair<ChatThread, List<ChatMessage>> {
         val r = check(backend.get("/api/threads/$id"))
-        val json = r.json
-        val t = ChatThread.from(json) ?: throw ApiError(r.status, "Bad thread payload")
-        return t to json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
+        return r.read { json ->
+            val t = ChatThread.from(json) ?: throw ApiError(r.status, "Bad thread payload")
+            t to json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
+        }
     }
 
     /** A window onto the thread's active path: its last [tail] messages,
@@ -322,10 +323,11 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         val q = if (before != null) query("before" to before, "limit" to limit.toString()) else query("tail" to (if (tail > 0) tail.toString() else null))
         paced(id)
         val r = check(backend.get("/api/threads/$id$q"))
-        val json = r.json
-        val t = ChatThread.from(json) ?: throw ApiError(r.status, "Bad thread payload")
-        val messages = json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
-        return ThreadPage(t, messages, json?.get("messagesOffset")?.int, json?.get("messagesTotal")?.int, r.body.size)
+        return r.read { json ->
+            val t = ChatThread.from(json) ?: throw ApiError(r.status, "Bad thread payload")
+            val messages = json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
+            ThreadPage(t, messages, json?.get("messagesOffset")?.int, json?.get("messagesTotal")?.int, r.body.size)
+        }
     }
 
     /** Every message the reader sent on the thread's active path, oldest
@@ -554,11 +556,13 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     }
 
     suspend fun subagentMessages(threadId: String): List<SubagentRow> =
-        check(backend.get("/api/threads/$threadId/subagent-messages")).json?.array.orEmpty().mapNotNull { row ->
-            val call = row["parentToolCallId"]?.string ?: return@mapNotNull null
-            val m = ChatMessage.from(row) ?: return@mapNotNull null
-            val taskId = row["metadata"]?.get("subagentTaskId")?.string ?: subagentTaskIdFromMessageId(m.id)
-            SubagentRow(call, taskId, m)
+        check(backend.get("/api/threads/$threadId/subagent-messages")).read { j ->
+            j?.array.orEmpty().mapNotNull { row ->
+                val call = row["parentToolCallId"]?.string ?: return@mapNotNull null
+                val m = ChatMessage.from(row) ?: return@mapNotNull null
+                val taskId = row["metadata"]?.get("subagentTaskId")?.string ?: subagentTaskIdFromMessageId(m.id)
+                SubagentRow(call, taskId, m)
+            }
         }
 
     suspend fun liveSubagents(threadId: String): List<SubagentRow> =

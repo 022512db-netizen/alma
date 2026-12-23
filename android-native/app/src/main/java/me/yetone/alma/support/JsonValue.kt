@@ -67,7 +67,10 @@ sealed class JsonValue {
         private val lenient = Json { isLenient = true; ignoreUnknownKeys = true }
         private val pretty = Json { prettyPrint = true }
 
-        fun parse(text: String): JsonValue? = try {
+        fun parse(text: String): JsonValue? = JsonReader(text).read() ?: parseLenient(text)
+
+        /** What isn't quite JSON (bare words, unquoted keys), and the measure [JsonReader] is tested against. */
+        internal fun parseLenient(text: String): JsonValue? = try {
             from(lenient.parseToJsonElement(text))
         } catch (_: Throwable) {
             null

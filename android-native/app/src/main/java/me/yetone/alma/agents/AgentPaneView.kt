@@ -1147,7 +1147,7 @@ private fun AgentChatView(
             for (id in watchedSubagents) {
                 val path = "/api/herdr/subagent?pane=${queryEncode(pane.id)}&tool=${queryEncode(id)}&limit=60"
                 val r = try { backend.get(path) } catch (e: CancellationException) { throw e } catch (_: Throwable) { continue }
-                val page = HerdrChatPage.from(r.json?.get("page")) ?: continue
+                val page = r.read { HerdrChatPage.from(it?.get("page")) } ?: continue
                 got += page.items.takeLast(40).mapNotNull { item -> item.tool?.takeIf { !it.done } }
             }
             if (got != subagentCalls) subagentCalls = got
@@ -1590,7 +1590,6 @@ private fun AgentTranscript(
         if (r == null || !HerdrRecaps.sameSession(model.session, r.session)) emptyMap()
         else HerdrRecaps.byGroup(groups, r.recaps)
     }
-    val groupsOf = model.items
     // Messages sent while the agent was idle and not yet in the transcript:
     // each starts the next turn (AgentChatGroup.turn).
     var turnOpeners by remember { mutableStateOf(emptySet<String>()) }
@@ -2007,20 +2006,12 @@ private fun AgentTranscript(
     /** The list row of a sent message: its own group, or its row among
      *  those being sent; null while it's on a page not loaded. Read from
      *  the model as it is now, for a jump that loads pages on the way. */
-    // By id: the rail asks for every mark's row on each frame of a scroll,
-    // and a search through the groups for each was most of a long chat's
-    // scroll frame (X: @Orz_C).
-    val groupRows = remember(groups) { HashMap<String, Int>(groups.size * 2).apply { groups.forEachIndexed { i, g -> put(g.id, i) } } }
-    fun railRow(id: String): Int? {
-        val older = if (model.hasOlder) 1 else 0
-        val now = model.items === groupsOf
-        val gs = if (now) groups else AgentChatGroup.grouping(model.items)
-        val g = if (now) groupRows[id] ?: -1 else gs.indexOfFirst { it.id == id }
-        if (g >= 0) return g + older
-        val s = model.sending.indexOfFirst { it.id == id }
-        return if (s >= 0) older + gs.size + s else null
-    }
-    val railCurrent = me.yetone.alma.chat.rememberTurnRailCurrent(list, railMarks, ::railRow)
+    fun railRow(id: String): Int? = AgentRail.rows(AgentChatGroup.grouping(model.items), model.sending, model.hasOlder)[id]
+    // The mark being read looks its rows up here, in the rows as they are
+    // composed: grouped anew for every mark, on every frame of a scroll, the
+    // transcript was a quarter of the main thread (X: @Orz_C, postmortem/411).
+    val composedRows = remember(groups, model.sending, model.hasOlder) { AgentRail.rows(groups, model.sending, model.hasOlder) }
+    val railCurrent = me.yetone.alma.chat.rememberTurnRailCurrent(list, railMarks, rowOf = { composedRows[it] })
     var railJumpJob by remember(model.paneID) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     me.yetone.alma.chat.TurnRail(
         if (find.open) emptyList() else railMarks,

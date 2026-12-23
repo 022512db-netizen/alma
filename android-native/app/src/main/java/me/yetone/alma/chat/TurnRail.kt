@@ -37,6 +37,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -128,11 +129,23 @@ fun rememberTurnRailCurrent(
     within: (String) -> Int = { 0 },
 ): Int? {
     val currentMarks by rememberUpdatedState(marks)
-    val currentRowOf by rememberUpdatedState(rowOf)
-    val currentWithin by rememberUpdatedState(within)
+    // Held by identity: two references to one local function are equal
+    // whatever each of them captured, so by equality the first one stayed,
+    // looking rows up in the chat as it was when it opened (postmortem/411).
+    val currentRowOf by remember { mutableStateOf(rowOf, referentialEqualityPolicy()) }.apply { value = rowOf }
+    val currentWithin by remember { mutableStateOf(within, referentialEqualityPolicy()) }.apply { value = within }
+    // Each mark's row, -1 without one: looked up when the marks or the rows
+    // change, never by a frame of a scroll, which only reads them.
+    val markRows by remember {
+        derivedStateOf(referentialEqualityPolicy()) {
+            val ms = currentMarks
+            val row = currentRowOf
+            ms to IntArray(ms.size) { row(ms[it].id) ?: -1 }
+        }
+    }
     val current by remember(list) {
         derivedStateOf {
-            val ms = currentMarks
+            val (ms, rows) = markRows
             val info = list.layoutInfo
             val visible = info.visibleItemsInfo
             if (ms.isEmpty() || visible.isEmpty()) return@derivedStateOf null
@@ -145,13 +158,14 @@ fun rememberTurnRailCurrent(
             // The first message with a row: those before it aren't loaded
             // (older pages of a herdr chat), so they're above what's read.
             var firstPlaced: Int? = null
-            for ((i, m) in ms.withIndex()) {
-                val row = currentRowOf(m.id) ?: continue
+            for (i in ms.indices) {
+                val row = rows[i]
+                if (row < 0) continue
                 if (firstPlaced == null) firstPlaced = i
                 val top = when {
                     row < first -> Int.MIN_VALUE
                     row > last -> Int.MAX_VALUE
-                    else -> (visible.firstOrNull { it.index == row }?.offset ?: continue) + currentWithin(m.id)
+                    else -> (visible.firstOrNull { it.index == row }?.offset ?: continue) + currentWithin(ms[i].id)
                 }
                 if (top <= line) found = i else break
             }

@@ -25,6 +25,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.DeliveryUnknown
+import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.networking.Idempotency
 import me.yetone.alma.networking.isLinkDrop
 import me.yetone.alma.relay.SocketMessage
@@ -2487,7 +2488,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             // nothing is skipped however long the link was down.
             val resume = allowSince && !mustReplace && items.isNotEmpty() && end > 0
             val r = backend.get(chatPath(since = if (resume) end else null))
-            val json = r.json
+            // A whole page is read off the main thread: opening a chat, its
+            // page slid in while a few hundred KB of JSON were parsed there.
+            val (json, page) = r.read { it to HerdrChatPage.from(it?.get("page")) }
             val code = json?.get("error")?.get("code")?.string
             if (code != null) {
                 // A chat with messages on screen keeps them through a miss
@@ -2523,7 +2526,6 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 phase = Phase.Unavailable(code)
                 return LoadOutcome.MISSED
             }
-            val page = HerdrChatPage.from(json?.get("page"))
             if (page == null) {
                 if (items.isEmpty()) phase = Phase.Failed("The computer answered with HTTP ${r.status}.")
                 return LoadOutcome.MISSED
@@ -2628,6 +2630,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
     }
 
+    /** A live event, with the messages it brings. */
+    private fun readEvent(text: String): Pair<JsonValue?, List<HerdrChatItem>> {
+        val j = JsonValue.parse(text)
+        return j to (if (j?.get("type")?.string == "items") j["items"]?.array.orEmpty().mapNotNull { HerdrChatItem.from(it) } else emptyList())
+    }
+
     private companion object {
         /** How long a sent message is shown before the transcript or the queue has it. */
         const val SENT_HOLD_MS = 20_000L
@@ -2675,7 +2683,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 val m = next.getOrNull() ?: return false
                 if (!coroutineContext.isActive) return false
                 val text = (m as? SocketMessage.Text)?.text ?: continue
-                val j = JsonValue.parse(text) ?: continue
+                val (j, fresh) = if (text.length < HttpResponse.READ_HERE_MAX) readEvent(text) else withContext(Dispatchers.Default) { readEvent(text) }
+                if (j == null) continue
                 when (j["type"]?.string) {
                     "tick" -> {
                         missSince = 0L
@@ -2689,7 +2698,6 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                     }
                     "items" -> {
                         missSince = 0L
-                        val fresh = (j["items"]?.array ?: emptyList()).mapNotNull { HerdrChatItem.from(it) }
                         val list = items.toMutableList()
                         for (item in fresh) upsert(list, item)
                         items = list
@@ -2745,8 +2753,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  rail to the loaded messages; a dropped link keeps what was known. */
     suspend fun loadTurns(backend: Backend) {
         val asked = session
-        val j = try {
-            backend.get("/api/herdr/chat/turns?pane=${queryEncode(paneID)}").json
+        val list = try {
+            backend.get("/api/herdr/chat/turns?pane=${queryEncode(paneID)}")
+                .read { j -> j?.get("turns")?.array?.mapNotNull { HerdrChatTurn.from(it) } }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -2754,7 +2763,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
         // Another session's list, read while the pane moved on.
         if (session != asked) return
-        turns = j?.get("turns")?.array?.mapNotNull { HerdrChatTurn.from(it) }
+        turns = list
     }
 
     suspend fun loadOlder(backend: Backend, limit: Int = 60) {
@@ -2763,7 +2772,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         val asked = generation
         try {
             val r = try { backend.get(chatPath(before = start, limit = limit)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-            val page = HerdrChatPage.from(r?.json?.get("page")) ?: return
+            val page = r?.read { HerdrChatPage.from(it?.get("page")) } ?: return
             // The pane moved to another session meanwhile: this page is the old one's.
             if (asked != generation) return
             // Each id once: a row twice in a lazy list's keys crashes it, and
@@ -2804,7 +2813,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             while (pages < maxPages && cursor > 0 && coroutineContext.isActive) {
                 pages += 1
                 val r = try { backend.get(chatPath(before = cursor, limit = 400)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-                val page = HerdrChatPage.from(r?.json?.get("page")) ?: break
+                val page = r?.read { HerdrChatPage.from(it?.get("page")) } ?: break
                 if (asked != generation) break
                 val fresh = page.items.filter { seen.add(it.id) }
                 if (fresh.isNotEmpty()) chunks.add(fresh)

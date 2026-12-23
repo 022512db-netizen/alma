@@ -1222,7 +1222,10 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         return accepted
     }
 
-    val acceptLatest = rememberUpdatedState(::accept)
+    // A lambda, not `::accept`: two references to a local function are equal
+    // whatever each captured, so the state would keep the first one (and its
+    // model's `hasVision`) for good.
+    val acceptLatest = rememberUpdatedState<(DragAndDropEvent) -> Boolean> { accept(it) }
     val dropTarget = remember {
         object : DragAndDropTarget {
             override fun onEntered(event: DragAndDropEvent) { dropTargeted = true }
