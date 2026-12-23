@@ -15,6 +15,9 @@ type TextBox struct {
 	Background Color
 	Ring       Color
 	Radius     float32
+	// Outset is the room the box takes on either side of its text, over
+	// the space there: the text itself does not move.
+	Outset float32
 	// Icon, when set, draws IconSize DIPs square in IconColor, centred
 	// vertically on the box and horizontally IconAt (0 to 1) across the
 	// first rune's advance.
@@ -68,7 +71,7 @@ func (ed *editor) paintBoxes(p *Painter, l *text.Layout, x, y float32, start, en
 		}
 		for _, r := range l.Selection(local(from), local(to)) {
 			line := boxLine(l, r)
-			box := Rect{x + r.X, y + line.Baseline - line.Ascent, r.W, line.Ascent + line.Descent}
+			box := Rect{x + r.X - b.Outset, y + line.Baseline - line.Ascent, r.W + 2*b.Outset, line.Ascent + line.Descent}
 			if b.Background.A > 0 {
 				p.Fill(box, b.Background, b.Radius)
 			}

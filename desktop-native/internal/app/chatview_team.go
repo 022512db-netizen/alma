@@ -120,7 +120,7 @@ type cvTeamState struct {
 	loadErr      string
 	generating   bool
 	pinned       bool
-	wheelLeft    bool // a mouse wheel notch up let go of the end (hdc_chatview.go)
+	wheelLeft    bool    // a mouse wheel notch up let go of the end (hdc_chatview.go)
 	restoreY     float32 // a remembered offset to apply once the channel lays out (-1: none)
 	scroll       ui.ScrollState
 	highlight    string
@@ -155,6 +155,7 @@ type cvTeamState struct {
 	composer     ui.Handle
 	focusNext    bool
 	caretTo      int
+	marks        cmpMarks
 	mentionHi    int
 	mentionStart int
 	mentionCaret int
@@ -2152,6 +2153,7 @@ func (a *App) cvTeamComposer(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 					ta.SetTextSelection(st.caretTo, st.caretTo)
 					st.caretTo = -1
 				}
+				st.marks.apply(c, ta, st.draft, p, textSm, "", nil) // links (cmp_marks.go)
 				ta.OnTextKey(func(k ui.TextKey) bool { return a.cvTeamComposerKey(st, k) })
 				ta.OnPaste(a.cvTeamPasteFn(st))
 				if len(st.cands) > 0 && ta.Shortcut(0, ui.KeyEscape) {

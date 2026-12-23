@@ -28,6 +28,7 @@ const cmpAuto = "__auto__"
 // Chat.tsx's per-thread session state and Main.tsx's local state.
 type cmpState struct {
 	ready bool
+	marks cmpMarks // the draft's links (cmp_marks.go)
 
 	// /api/models with capabilities (a.models only has the names).
 	models        []api.CmpModel
@@ -154,7 +155,7 @@ type cmpState struct {
 	tokRanges []ui.TextRange
 	caret     int
 	caretKey  string
-	caretEnd  int // past caret: select caret…caretEnd (a prompt's {{slot}})
+	caretEnd  int     // past caret: select caret…caretEnd (a prompt's {{slot}})
 	refFocus  *string // the composer a "Reference this" insert focuses
 
 	sxEdit sxCmpEdit // the textarea's height around an edit (sx_composer.go)

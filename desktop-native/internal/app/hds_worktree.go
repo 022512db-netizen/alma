@@ -869,6 +869,7 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 				ta.SetTextSelection(d.caret, d.caret)
 				d.caret = -1
 			}
+			d.hdcMarks(c, ta, p, builtins, mSigil) // cmp_marks.go
 			if d.focus {
 				ta.Focus()
 				d.focus = false

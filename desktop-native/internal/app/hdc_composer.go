@@ -69,7 +69,8 @@ type hdcDraft struct {
 	closedAt string
 	pop      cmpHover
 
-	caret int // set the caret here next frame; -1: leave it
+	marks cmpMarks // links and commands drawn as one piece (cmp_marks.go)
+	caret int      // set the caret here next frame; -1: leave it
 	focus bool
 
 	// cites: the passages Quote or Reply put over the text, in order
@@ -737,6 +738,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				ta.SetTextSelection(d.caret, d.caret)
 				d.caret = -1
 			}
+			d.hdcMarks(c, ta, p, builtins, mSigil) // cmp_marks.go
 			if d.focus {
 				ta.Focus()
 				d.focus = false

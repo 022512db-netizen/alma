@@ -311,6 +311,11 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		if b := a.tkChipBoxes(key, text, p); len(b) > 0 {
 			ta.TextBoxes(b...) // skill and reference chips (tk_chips.go)
 		}
+		var cmds func(string) [][2]int
+		if strings.HasPrefix(text, "/") {
+			cmds = a.tkSlashToken(key)
+		}
+		a.cmp.marks.apply(c, ta, text, p, textSm, key+"\x00"+itoa(a.tk.slashGen)+"\x00"+itoa(len(a.tk.plugins)), cmds) // links and a leading command (cmp_marks.go)
 		if !home && a.tkQuoteFocus() {
 			ta.Focus() // a new file quote focuses the textarea (tk_quote.go)
 		}
