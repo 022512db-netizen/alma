@@ -374,7 +374,7 @@ struct ThreadsView: View {
     private var composeMenu: some View {
         Menu {
             ForEach(projects) { ws in
-                Button { newChat(in: ws.id) } label: { Label(ws.displayName, systemImage: "folder") }
+                Button { newChat(in: ws.id) } label: { Label { Text(ws.displayName) } icon: { MenuGlyph.folder } }
             }
             Button { newChat(in: nil, noProject: true) } label: { Label("No project", systemImage: "tray") }
             Divider()
@@ -975,6 +975,7 @@ struct ThreadsView: View {
     }
 
     var body: some View {
+        let _ = BodyStats.threadsPage &+= 1
         Group {
             if Self.folds {
                 // The tabs down the outer display's rail; opened out, the
@@ -1044,7 +1045,7 @@ struct ThreadsView: View {
                 // A phone: Alma's stack and herdr's, each its own tab. The
                 // bar shows over the lists only: Alma's conversation and
                 // every page pushed over a list have their own foot.
-                SideTabs(side: $phoneTabs.side, alma: !herdrOnly, herdr: herdrShown, screen: openTabDesktop) {
+                PhoneSideTabs(nav: phoneTabs, alma: !herdrOnly, herdr: herdrShown, screen: openTabDesktop) {
                     NavigationStack(path: $path) {
                         rootPage
                             .navigationDestination(for: String.self) { id in page(id) }

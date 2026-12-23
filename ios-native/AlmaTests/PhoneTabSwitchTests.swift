@@ -88,6 +88,24 @@ final class PhoneTabSwitchTests: XCTestCase {
         }
     }
 
+    /// PM-394: the tab on show is read by the tab bar's own view. Read in
+    /// ThreadsView's body (making a binding to it there is enough), each
+    /// switch ran that body and built Alma's chat rows again.
+    func testSwitchingTabsDoesNotRunThePageUnderThem() throws {
+        try withPhone { tabs, _, window in
+        @MainActor func show(_ side: SidebarSide) { tabs.side = side; settle(0.05); window.layoutIfNeeded(); settle(0.7) }
+        show(.herdr); show(.alma)
+        let before = BodyStats.threadsPage
+        for _ in 0..<4 { show(.herdr); show(.alma) }
+        XCTAssertLessThanOrEqual(BodyStats.threadsPage - before, 1, "a tab switch ran ThreadsView's body")
+        tabs.side = .herdr
+        settle(0.5)
+        let opened = BodyStats.threadsPage
+        for i in 0..<4 { tabs.herdrPath = [AgentRoute.pane("p\(i * 3)")]; settle(0.8); tabs.herdrPath = []; settle(0.8) }
+        XCTAssertLessThanOrEqual(BodyStats.threadsPage - opened, 1, "opening an agent's chat ran ThreadsView's body")
+        }
+    }
+
     /// Opening an agent's chat and going back changes nothing in the list
     /// under it: it isn't built again, as it slides back or once it has.
     func testOpeningAnAgentKeepsHerdrsList() throws {

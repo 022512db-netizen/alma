@@ -2445,7 +2445,7 @@ struct AgentsHomeView: View {
                     ForEach(fleet?.startable ?? AgentKind.allCases) { agent in
                         Menu {
                             spacesByComputer(snapshot, title: "Start \(agent.title) in") { ws in
-                                Button(fleet?.many == true ? ws.title : (fleet?.workspaceTitle(ws, in: snapshot) ?? ws.title), systemImage: "folder") { start(agent, in: ws, snapshot: snapshot) }
+                                spaceButton(ws, snapshot) { start(agent, in: ws, snapshot: snapshot) }
                             }
                         } label: {
                             Label { Text(agent.title) } icon: { agent.menuIcon }
@@ -2455,7 +2455,7 @@ struct AgentsHomeView: View {
                 Section {
                     Menu {
                         spacesByComputer(snapshot, title: "Open Terminal in") { ws in
-                            Button(fleet?.many == true ? ws.title : (fleet?.workspaceTitle(ws, in: snapshot) ?? ws.title), systemImage: "folder") { start(nil, in: ws, snapshot: snapshot) }
+                            spaceButton(ws, snapshot) { start(nil, in: ws, snapshot: snapshot) }
                         }
                     } label: {
                         Label("Terminal", systemImage: "terminal")
@@ -2463,6 +2463,15 @@ struct AgentsHomeView: View {
                 }
             }
             .disabled(snapshot.workspaces.isEmpty)
+        }
+    }
+
+    /// One space in the New Tab menu, listed again under every agent.
+    private func spaceButton(_ ws: HerdrWorkspace, _ snapshot: HerdrSnapshot, start: @escaping () -> Void) -> some View {
+        Button(action: start) {
+            Label {
+                Text(fleet?.many == true ? ws.title : (fleet?.workspaceTitle(ws, in: snapshot) ?? ws.title))
+            } icon: { MenuGlyph.folder }
         }
     }
 
@@ -3531,12 +3540,15 @@ struct AgentWorkingIndicator: View {
         // Dots of a sixth of the box on a pitch of three eighths.
         let dot = box.width / 6, pitch = box.width * 3 / 8
         let x0 = (box.width - 2 * pitch - dot) / 2, y0 = (box.height - 2 * pitch - dot) / 2
+        // The ink is looked up once a frame: a dynamic colour makes a new
+        // trait collection each time, nine a frame for every row at work.
+        let ink = ctx.resolve(.color(Theme.Text.secondary))
         for (i, v) in levels(ph).enumerated() {
             let d = dot * (1 + 0.2 * v)
             let cx = x0 + CGFloat(i % 3) * pitch + dot / 2
             let cy = y0 + CGFloat(i / 3) * pitch + dot / 2
-            ctx.fill(Path(ellipseIn: CGRect(x: cx - d / 2, y: cy - d / 2, width: d, height: d)),
-                     with: .color(Theme.Text.secondary.opacity(0.2 + 0.8 * v)))
+            ctx.opacity = 0.2 + 0.8 * v
+            ctx.fill(Path(ellipseIn: CGRect(x: cx - d / 2, y: cy - d / 2, width: d, height: d)), with: ink)
         }
     }
 }

@@ -64,8 +64,35 @@ struct SideTabs<Alma: View, Herdr: View>: View {
     }
 }
 
+/// A phone's tabs. Takes the object, not a binding to its side: making a
+/// binding (`$tabs.side`, `Binding(get:set:)`) reads the value there and
+/// then, so one made in ThreadsView's body ran that body, and with it every
+/// chat row, on each switch (PM-394).
+struct PhoneSideTabs<Alma: View, Herdr: View>: View {
+    @Bindable var nav: PhoneTabsNav
+    let alma: Bool
+    let herdr: Bool
+    let screen: () -> Void
+    let almaPage: Alma
+    let herdrPage: Herdr
+
+    init(nav: PhoneTabsNav, alma: Bool, herdr: Bool, screen: @escaping () -> Void,
+         @ViewBuilder almaPage: () -> Alma, @ViewBuilder herdrPage: () -> Herdr) {
+        self.nav = nav
+        self.alma = alma
+        self.herdr = herdr
+        self.screen = screen
+        self.almaPage = almaPage()
+        self.herdrPage = herdrPage()
+    }
+
+    var body: some View {
+        SideTabs(side: $nav.side, alma: alma, herdr: herdr, screen: screen) { almaPage } herdrPage: { herdrPage }
+    }
+}
+
 /// A phone's tab on show and herdr's stack, outside ThreadsView's state:
-/// written there (a notification, a menu), read by SideTabs and
+/// written there (a notification, a menu), read by PhoneSideTabs and
 /// PhoneHerdrStack only, so switching tabs or pushing an agent's page runs
 /// neither ThreadsView's body nor Alma's chat list (PM-393).
 @MainActor @Observable

@@ -10,6 +10,7 @@ import UIKit
 @MainActor
 enum BodyStats {
     static var chatPage = 0
+    static var threadsPage = 0
     static var personalHome = 0
     static var agentPane = 0
     static var agentsHome = 0

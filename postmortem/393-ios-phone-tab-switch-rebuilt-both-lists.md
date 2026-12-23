@@ -29,6 +29,7 @@
 ## 修复
 
 - 新增 `PhoneTabsNav`（`@Observable`），保存手机当前的标签和 herdr 的导航栈。`ThreadsView` 只负责写入，不在 body 里读取。读取它的只有 `SideTabs` 和新的 `PhoneHerdrStack`，所以切标签、推页面都不会再让 `ThreadsView` 和 Alma 列表重跑。
+  - **更正（PM-394）**：这一条当时只对推页面成立。`ThreadsView` 的 body 里写了 `$phoneTabs.side`，创建绑定时就会读一次当前标签，所以切标签时它仍会重跑。PM-394 才修好。
 - `SideTabs` 在 init 时就把两个标签页构建好并保存下来，在自己的 body 里读 `side`，标签变化时只重跑它自己。
 - herdr 的导航栈、`agentsListCovered` 和标签栏的显隐都移进 `PhoneHerdrStack`。`lastAgentPage` 先记在内存里，App 进入后台时才写入 UserDefaults，启动时恢复上次页面的功能不变。
 - `AgentsHomeView`：
@@ -58,7 +59,9 @@
 | 切换标签 16 次，herdr 列表的整张重建 | 每次 1–2 遍 | 屏幕外 0 遍，屏幕上 2 遍（数据变化 1 次） |
 | 打开/返回 agent 对话 16 次，herdr 列表的整张重建 | 29 遍（只修 1–5 条时；数据变化 6 次） | 屏幕外 0 遍，屏幕上 2 遍（数据变化 1 次） |
 
-离每帧 8.3 ms 还有距离。标签切换剩下的样本里，22% 是反复查找标签栏的 herdr 图标，见 PM-394。
+离每帧 8.3 ms 还有距离。标签切换剩下的样本里，约 21% 是按名字查找图标，见 PM-394。
+
+**更正（PM-394）**：这里原先写的是"反复查找标签栏的 herdr 图标"，不对，查的是"新建标签页"菜单里每个工作区一个的文件夹图标。
 
 剩下的耗时主要是 UIKit 自己的标签切换（`UITabBarController` 把视图移进或移出 window，约占 300 个样本）和 Core Animation 提交。
 
