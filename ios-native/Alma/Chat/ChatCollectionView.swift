@@ -41,6 +41,13 @@ struct ChatCellEnvironment {
     /// A bot room or a bot's own chat: its rows are plain messenger bubbles
     /// (BotIMStream), not the agent chat's work log. Nil for every other chat.
     let botIM: BotIMKind?
+
+    /// Whether a row built in the other one has to be told of this one.
+    @MainActor
+    func differs(from other: Self) -> Bool {
+        model !== other.model || personalChat != other.personalChat || holdSettledActivity != other.holdSettledActivity
+            || herdrComputer != other.herdrComputer || botIM != other.botIM
+    }
 }
 
 /// Equatable snapshot of everything a message cell needs; constructed lazily
@@ -151,6 +158,9 @@ private struct ChatMessageCellHost: View {
         .background { ReplyFlash(on: payload.flashed, impactToken: payload.impactToken) }
         .hoverEffectDisabled()
         .modifier(CellTopAnchored())
+        // Its view goes on to show another row (BuiltRow.giveView), which
+        // starts afresh.
+        .id(payload.sendKey)
     }
 }
 
@@ -334,7 +344,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var messages: [ChatMessage] = []
     private var rows: [KeyedMessage] = []
     private var items: [ChatListItem] = []
-    private var appliedItems: [ChatListItem] = []
+    private(set) var appliedItems: [ChatListItem] = []
     private var sendKeyToIndex: [String: Int] = [:]
     private var messageIdToSendKey: [String: String] = [:]
     private var isGenerating = false
@@ -425,6 +435,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var cellFooterPayloads: [ObjectIdentifier: ChatFooterPayload] = [:]
     private var lastNonStreamingMutationTick: Int = -1
 
+    /// The next screen's rows, built while the page is still.
+    let ahead = RowsAhead()
+
     override func loadView() {
         let root = UIView()
         root.backgroundColor = UIColor(Theme.Personal.page)
@@ -455,6 +468,12 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         cv.onWidthWillChange = { [weak self] oldW, newW in self?.handleWidthChange(from: oldW, to: newW) }
         view.addSubview(cv)
         collectionView = cv
+        ahead.attach(to: view, list: cv)
+        ahead.step = { [weak self] in self?.buildAhead() ?? false }
+        for gone in [UIApplication.didReceiveMemoryWarningNotification, UIApplication.didEnterBackgroundNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(letGoOfRowsAhead), name: gone, object: nil)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(shownAgain), name: UIApplication.didBecomeActiveNotification, object: nil)
 
         // Tap anywhere in the conversation puts the keyboard away (only while visible).
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleBackgroundTap))
@@ -496,6 +515,16 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         invalidateHorizontalLayoutIfNeeded()
         updateAnswerProbeScrollTop()
         reportMetricsIfChanged()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        shownAgain()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        letGoOfRowsAhead()
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -568,6 +597,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
     func teardown() {
         stopGlide()
+        ahead.step = nil
+        ahead.letGoAll()
         if panAttachedToTouchRipples {
             collectionView?.panGestureRecognizer.removeTarget(self, action: #selector(handlePanForTouchRipples(_:)))
             panAttachedToTouchRipples = false
@@ -817,6 +848,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         self.env = view.env
         self.threadId = view.env.model.threadId
         self.messages = view.messages
+        if isGenerating, !view.isGenerating { ahead.wake(after: RowsAhead.settled) }
         self.isGenerating = view.isGenerating
         self.imKind = view.env.botIM
         self.highlights = view.highlights
@@ -918,6 +950,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 dataSource.apply(snap, animatingDifferences: false)
             }
             appliedItems = nextItems
+            ahead.wake(after: RowsAhead.settled)
 
             if let anchor = prependAnchor {
                 restorePrependAnchor(anchor)
@@ -984,6 +1017,120 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         gestureRecognizer === tapToHideKeyboard
     }
 
+    // MARK: - Rows Built Ahead (RowsAhead)
+
+    @objc private func letGoOfRowsAhead() {
+        ahead.letGoAll()
+    }
+
+    @objc private func shownAgain() {
+        ahead.wake(after: RowsAhead.settled)
+    }
+
+    /// Builds the nearest row of the next screen that is not there yet, and
+    /// lets go of those the page has left behind; whether one was built.
+    private func buildAhead() -> Bool {
+        guard isViewLoaded, view.window != nil, hasInitiallyPositioned, env != nil,
+              UIApplication.shared.applicationState == .active,
+              // finishUserScroll and the last scrolled frame wake it again.
+              !collectionView.isTracking, !collectionView.isDragging, !collectionView.isDecelerating, glideLink == nil,
+              // A page that follows the reply being written goes nowhere else.
+              !(follow && isGenerating) else { return false }
+        let bounds = collectionView.bounds
+        let shown = collectionView.indexPathsForVisibleItems.map(\.item).sorted()
+        guard let first = shown.first, let last = shown.last, last < appliedItems.count,
+              let width = collectionView.cellForItem(at: IndexPath(item: first, section: 0))?.bounds.width, width > 0 else { return false }
+        // At either end there is one way to go.
+        let down = first == 0 || ahead.down && !atBottom
+        guard let edge = collectionView.layoutAttributesForItem(at: IndexPath(item: down ? last : first, section: 0))?.frame else { return false }
+        var keep = Set(shown.map { appliedItems[$0] })
+        var far = down ? edge.maxY - bounds.maxY : bounds.minY - edge.minY
+        var i = down ? last + 1 : first - 1
+        var count = 0
+        var next: BuiltRow?
+        while appliedItems.indices.contains(i), far < bounds.height * RowsAhead.reach, count < RowsAhead.most {
+            let item = appliedItems[i]
+            i += down ? 1 : -1
+            guard let row = ahead.rows[item].flatMap({ isCurrent($0) ? $0 : nil }) ?? makeRow(item) else { continue }
+            keep.insert(item)
+            if row.content.superview !== ahead.room {
+                // New, or in a cell the page does not show: one the list
+                // made ahead, one it has left. Out of the window it would
+                // be drawn when it is shown.
+                next = row
+                break
+            }
+            far += row.height
+            count += 1
+        }
+        ahead.keep(only: keep)
+        guard let next else { return false }
+        ahead.add(next, width: width)
+        return true
+    }
+
+    private func isCurrent(_ row: BuiltRow) -> Bool {
+        guard let env else { return false }
+        switch row.item {
+        case .message(let sendKey):
+            guard let box = row.box as? CellPayloadBox else { return false }
+            return box.payload == payload(for: sendKey) && box.touchRipples === (stillWater ? nil : touchRipples) && !box.env.differs(from: env)
+        case .more:
+            return (row.box as? MoreCell)?.row == moreRow(row.item)
+        default:
+            return false
+        }
+    }
+
+    /// Nil for a row that is not built ahead: the page's own few, and a
+    /// reply being written.
+    private func makeRow(_ item: ChatListItem, from last: BuiltRow? = nil) -> BuiltRow? {
+        guard let env else { return nil }
+        switch item {
+        case .message(let sendKey):
+            guard let payload = payload(for: sendKey), !payload.generating else { return nil }
+            let box = CellPayloadBox(payload: payload, touchRipples: stillWater ? nil : touchRipples, env: env)
+            return BuiltRow(item: item, box: box, content: view(of: content(of: box), from: last))
+        case .more:
+            guard let row = moreRow(item) else { return nil }
+            return BuiltRow(item: item, box: MoreCell(row), content: view(of: content(of: row, item: item, env: env), from: last))
+        default:
+            return nil
+        }
+    }
+
+    private func view(of configuration: some UIContentConfiguration, from last: BuiltRow?) -> UIView & UIContentView {
+        guard let last, last.content.supports(configuration) else { return configuration.makeContentView() }
+        let view = last.giveView()
+        view.configuration = configuration
+        return view
+    }
+
+    /// The row built ahead for `item`, if nothing of it has changed since,
+    /// or a new one, which goes with its cell. Listed too: the list has
+    /// cells made ahead of its own (prefetching), whose rows are then not
+    /// built a second time. A new one takes the view of the row the cell
+    /// showed until now, as cells do, which is quicker than a new view.
+    private func rowToShow(_ item: ChatListItem, in cell: UICollectionViewCell) -> BuiltRow? {
+        if let row = ahead.rows[item], isCurrent(row) { return row }
+        ahead.letGo(item)
+        let last = builtRow(cell).flatMap { !$0.spent && $0.content.isDescendant(of: cell) ? $0 : nil }
+        guard let row = makeRow(item, from: last) else { return nil }
+        ahead.list(row)
+        return row
+    }
+
+    private func builtRow(_ cell: UICollectionViewCell) -> BuiltRow? {
+        (cell.contentConfiguration as? BuiltRowConfiguration)?.row
+    }
+
+    /// A cell about to be shown as it was may have lost its row in the
+    /// meantime, to another cell or to wait for the page.
+    private func takeBack(_ cell: UICollectionViewCell) {
+        guard let shown = cell.contentConfiguration as? BuiltRowConfiguration, !shown.row.content.isDescendant(of: cell) else { return }
+        cell.contentConfiguration = shown
+    }
+
     // MARK: - Cell Configuration
 
     private func configureMessageCell(_ cell: UICollectionViewCell, sendKey: String) {
@@ -996,34 +1143,55 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         // (the observed change lands on SwiftUI's next update), so in a long
         // thread a row took another's height and drew over its neighbours —
         // the body over the 已运行/已思考 steps (Discord: Taichi94).
-        if let box = cellBoxes.object(forKey: cell), cell.contentConfiguration != nil, box.payload.sendKey == payload.sendKey {
+        if let box = cellBoxes.object(forKey: cell), cell.contentConfiguration != nil, builtRow(cell)?.spent != true, box.payload.sendKey == payload.sendKey {
             if box.payload != payload { box.payload = payload }
             if box.touchRipples !== ripples { box.touchRipples = ripples }
-            if box.env.model !== env.model || box.env.personalChat != env.personalChat || box.env.holdSettledActivity != env.holdSettledActivity || box.env.herdrComputer != env.herdrComputer || box.env.botIM != env.botIM {
-                box.env = env
-            }
+            if box.env.differs(from: env) { box.env = env }
+            takeBack(cell)
             return
         }
         cell.backgroundConfiguration = .clear()
+        if let row = rowToShow(.message(sendKey), in: cell), let box = row.box as? CellPayloadBox {
+            cellBoxes.setObject(box, forKey: cell)
+            cell.contentConfiguration = BuiltRowConfiguration(row: row)
+            return
+        }
         let box = CellPayloadBox(payload: payload, touchRipples: ripples, env: env)
         cellBoxes.setObject(box, forKey: cell)
+        cell.contentConfiguration = content(of: box)
+    }
+
+    private func content(of box: CellPayloadBox) -> some UIContentConfiguration {
         let rippleBox = self.sendRippleBox
-        cell.contentConfiguration = UIHostingConfiguration {
+        return UIHostingConfiguration {
             ChatMessageCellHost(box: box, rippleBox: rippleBox)
         }
         .margins(.all, 0)
     }
 
-    /// A row of a long reply after the reply's own (LongText.rows).
-    private func configureMoreCell(_ cell: UICollectionViewCell, item: ChatListItem) {
+    private func moreRow(_ item: ChatListItem) -> LongReplyRow? {
         guard let env, case .more(let sendKey, let i) = item,
               let tail = longTails[sendKey], let more = LongText.rows(tail), i < more.count,
-              let idx = sendKeyToIndex[sendKey], idx < rows.count else { return }
-        let row = LongReplyRow(text: more[i], message: rows[idx].message, last: i == more.count - 1, personal: env.personalChat)
-        if let shown = moreCells.object(forKey: cell), shown.row == row, cell.contentConfiguration != nil { return }
-        moreCells.setObject(MoreCell(row), forKey: cell)
+              let idx = sendKeyToIndex[sendKey], idx < rows.count else { return nil }
+        return LongReplyRow(text: more[i], message: rows[idx].message, last: i == more.count - 1, personal: env.personalChat)
+    }
+
+    /// A row of a long reply after the reply's own (LongText.rows).
+    private func configureMoreCell(_ cell: UICollectionViewCell, item: ChatListItem) {
+        guard let env, let row = moreRow(item) else { return }
+        if let shown = moreCells.object(forKey: cell), shown.row == row, cell.contentConfiguration != nil, builtRow(cell)?.spent != true { return takeBack(cell) }
         cell.backgroundConfiguration = .clear()
-        cell.contentConfiguration = UIHostingConfiguration {
+        if let built = rowToShow(item, in: cell), let box = built.box as? MoreCell {
+            moreCells.setObject(box, forKey: cell)
+            cell.contentConfiguration = BuiltRowConfiguration(row: built)
+            return
+        }
+        moreCells.setObject(MoreCell(row), forKey: cell)
+        cell.contentConfiguration = content(of: row, item: item, env: env)
+    }
+
+    private func content(of row: LongReplyRow, item: ChatListItem, env: ChatCellEnvironment) -> some UIContentConfiguration {
+        UIHostingConfiguration {
             row
                 .equatable()
                 .environment(\.personalChat, env.personalChat)
@@ -1035,6 +1203,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                 .environment(env.lightbox)
                 .hoverEffectDisabled()
                 .modifier(CellTopAnchored())
+                .id(item)
         }
         .margins(.all, 0)
     }
@@ -1113,17 +1282,28 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
     private func reconfigureChangedVisibleCells() {
         for indexPath in collectionView.indexPathsForVisibleItems {
-            guard let item = dataSource.itemIdentifier(for: indexPath),
-                  let cell = collectionView.cellForItem(at: indexPath) else { continue }
-            switch item {
-            case .message(let sendKey):
-                configureMessageCell(cell, sendKey: sendKey)
-            case .more:
-                configureMoreCell(cell, item: item)
-            default:
-                configureChromeCell(cell, item: item)
-            }
+            guard let cell = collectionView.cellForItem(at: indexPath) else { continue }
+            reconfigure(cell, at: indexPath)
         }
+    }
+
+    private func reconfigure(_ cell: UICollectionViewCell, at indexPath: IndexPath) {
+        guard let item = dataSource.itemIdentifier(for: indexPath) else { return }
+        switch item {
+        case .message(let sendKey):
+            configureMessageCell(cell, sendKey: sendKey)
+        case .more:
+            configureMoreCell(cell, item: item)
+        default:
+            configureChromeCell(cell, item: item)
+        }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        // The list makes cells ahead of its own (prefetching), and a change
+        // reaches the visible ones only: this one's row may have changed
+        // since, or gone to wait for the page.
+        reconfigure(cell, at: indexPath)
     }
 
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
@@ -1429,6 +1609,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private func handleWidthChange(from oldWidth: CGFloat, to newWidth: CGFloat) {
         let now = Date()
         let startInteraction = interactionGen
+        ahead.letGoAll()
         widthRound += 1
         let round = widthRound
         let order = Dictionary(rows.enumerated().map { ($1.message.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -1531,6 +1712,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
     func handleThreadSwitched() {
         stopGlide()
+        ahead.reset()
         hasInitiallyPositioned = false
         userInteracted = false
         interactionGen &+= 1
@@ -1640,6 +1822,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         lastObservedOffsetY = y
         updateAnswerProbeScrollTop()
         reportVisibleRailRows()
+        ahead.moved(to: y, scrolled: !isProgrammaticScroll && !isAdjustingLayout)
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -1665,6 +1848,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     }
 
     private func finishUserScroll(_ scrollView: UIScrollView) {
+        ahead.moved(to: scrollView.contentOffset.y, scrolled: true)
         isUserDragging = false
         setDragging(false)
         if railHeld { return }

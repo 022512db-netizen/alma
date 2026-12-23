@@ -454,6 +454,8 @@ private struct SwipeReplyAnchor: UIViewRepresentable {
             var cur = view.superview
             var fallback: UIScrollView?
             while let v = cur {
+                // A row built ahead waits beside the list (RowsAhead).
+                if let room = v as? RowRoom { return room.list }
                 if let sv = v as? UIScrollView {
                     if sv.alwaysBounceVertical || !sv.alwaysBounceHorizontal {
                         return sv
