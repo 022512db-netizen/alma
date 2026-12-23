@@ -89,8 +89,22 @@ The last paragraph, after everything else, which is still being written.
         return IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
     }
 
+    /** Waits until the page last asked for is on the screen: two whole frames
+     *  (what [show] set is composed in the first or the second). Without it a
+     *  slow first draw looked like a page standing still. */
+    private fun drawn(a: Activity) = repeat(2) {
+        val committed = CountDownLatch(1)
+        a.runOnUiThread {
+            val v = a.window.decorView
+            v.viewTreeObserver.registerFrameCommitCallback { committed.countDown() }
+            v.invalidate()
+        }
+        assertTrue("no frame drawn", committed.await(10, TimeUnit.SECONDS))
+    }
+
     /** The page once it has stopped changing (code is coloured a little later). */
     private fun settled(a: Activity): IntArray {
+        drawn(a)
         Thread.sleep(150)
         var last = shot(a)
         repeat(30) {
@@ -100,6 +114,20 @@ The last paragraph, after everything else, which is still being written.
             last = next
         }
         throw AssertionError("the page never stood still")
+    }
+
+    /** Fails unless the two are the same to the pixel; says where they differ and keeps both pictures. */
+    private fun assertSame(a: Activity, what: String, stepped: IntArray, fresh: IntArray) {
+        val n = stepped.indices.count { stepped[it] != fresh[it] }
+        if (n == 0) return
+        val w = a.window.decorView.width
+        val rows = stepped.indices.filter { stepped[it] != fresh[it] }.map { it / w }
+        for ((name, px) in listOf("stepped" to stepped, "fresh" to fresh)) {
+            java.io.File(a.getExternalFilesDir(null), "look-$name.png").outputStream().use {
+                Bitmap.createBitmap(px, w, px.size / w, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        throw AssertionError("$n pixels differ $what, rows ${rows.min()}..${rows.max()}")
     }
 
     private fun inkOf(px: IntArray) = px.count { it != px[px.size - 1] }
@@ -137,7 +165,7 @@ The last paragraph, after everything else, which is still being written.
                     show(scenario, Page(++run, sample.substring(0, stop), true, dark))
                     val fresh = settled(activity)
                     assertTrue("nothing drawn at $stop", inkOf(fresh) > 200)
-                    assertEquals("pixels that differ at $stop, dark=$dark", 0, stepped.indices.count { stepped[it] != fresh[it] })
+                    assertSame(activity, "at $stop, dark=$dark", stepped, fresh)
                     assertTrue("the page did not change by $stop", before?.contentEquals(fresh) != true)
                     before = fresh
                     looked += 1
@@ -153,7 +181,7 @@ The last paragraph, after everything else, which is still being written.
                 show(scenario, Page(written, sample, false, dark))
                 val ended = settled(activity)
                 show(scenario, Page(++run, sample, false, dark))
-                assertEquals("pixels that differ once finished, dark=$dark", 0, settled(activity).let { h -> h.indices.count { h[it] != ended[it] } })
+                assertSame(activity, "once finished, dark=$dark", ended, settled(activity))
             }
             println("LOOK compared $looked stops")
         }
