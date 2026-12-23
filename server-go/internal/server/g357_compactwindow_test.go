@@ -20,6 +20,7 @@ CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT, type TEXT, models TEXT, 
  created_at TEXT, updated_at TEXT);
 INSERT INTO providers (id, name, type, acp_command, acp_args, models, available_models, api_key, enabled, created_at, updated_at) VALUES
  ('cc', 'C', 'acp', 'npx', '["-y","@zed-industries/claude-agent-acp"]', '[]', '[]', '', 1, 'c', 'u'),
+ ('set', 'S', 'acp', 'claude-code-acp', NULL, '[]', '[{"id":"opus","capabilityOverrides":{"contextWindow":900000}}]', '', 1, 'c', 'u'),
  ('cx', 'X', 'acp', 'codex-acp', NULL, '[]', '[]', '', 1, 'c', 'u'),
  ('up', 'U', 'ACP', 'claude-code-acp', NULL, '[]', '[]', '', 1, 'c', 'u'),
  ('oa', 'O', 'openai', NULL, NULL, '[]', '[]', '', 1, 'c', 'u'),
@@ -41,6 +42,7 @@ INSERT INTO providers (id, name, type, acp_command, acp_args, models, available_
 		{"cc", 1_000_000, 500000, false},
 		{"cc", 500000, 0, false}, // not under the window
 		{"cc", 0, 0, false},
+		{"set", 900_000, 0, false}, // the window set on the model is held, not settings.json's
 		{"cx", 1_000_000, 0, false},
 		{"up", 1_000_000, 0, false}, // type !== 'acp' is exact
 		{"oa", 1_000_000, 0, false},

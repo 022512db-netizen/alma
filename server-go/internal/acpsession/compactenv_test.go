@@ -1,6 +1,9 @@
 package acpsession
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 // The Context Window a user set on a Claude Code model reaches the agent as
 // CLAUDE_CODE_AUTO_COMPACT_WINDOW (Discord: xiaoyumuxi).
@@ -29,5 +32,63 @@ func TestClaudeCodeCompactEnv(t *testing.T) {
 	out := ClaudeCodeCompactEnv(in, true, 150000)
 	if get(out) != "150000" || out["ANTHROPIC_API_KEY"] != &key || len(in) != 1 {
 		t.Fatalf("merged %v, input %v", out, in)
+	}
+}
+
+// The window goes in the session's own settings too, which come after the
+// user's settings.json (Discord: xiaoyumuxi). The JSON is Node's
+// (acp-context-window.test.ts).
+func TestClaudeCodeSessionMeta(t *testing.T) {
+	for _, c := range []struct {
+		claude bool
+		window int
+		config string
+		want   string
+	}{
+		{true, 200000, "", `{"claudeCode":{"options":{"settings":{"autoCompactEnabled":true,"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"200000"}}}}}`},
+		{true, 200000, `{"availableModels":["opus"],"modelOverrides":{"opus":"x"},"other":1}`,
+			`{"claudeCode":{"options":{"settings":{"modelOverrides":{"opus":"x"},"availableModels":["opus"],"autoCompactEnabled":true,"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"200000"}}}}}`},
+		{true, 200000, "{", `{"claudeCode":{"options":{"settings":{"autoCompactEnabled":true,"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"200000"}}}}}`},
+		{true, 0, "", ""},
+		{false, 200000, "", ""},
+	} {
+		got := ""
+		if meta := ClaudeCodeSessionMeta(c.claude, c.window, c.config); meta != nil {
+			b, err := json.Marshal(meta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = string(b)
+		}
+		if got != c.want {
+			t.Errorf("%v %d %q:\n got %s\nwant %s", c.claude, c.window, c.config, got, c.want)
+		}
+	}
+}
+
+func TestProviderSettingsClaudeCodeWindow(t *testing.T) {
+	window := "200k"
+	meta := func(command string, env map[string]*string) string {
+		req := SpawnRequest{Command: command, Env: map[string]string{"CLAUDE_MODEL_CONFIG": `{"availableModels":["opus"]}`},
+			Config: SessionConfig{Command: command, APIProviderEnv: env}}
+		v, ok := ProviderSettings(req, ModelSpawnOptions{}).Session.Get("_meta")
+		if !ok {
+			return ""
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	env := map[string]*string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW": &window}
+	if got, want := meta("claude-code-acp", env), `{"claudeCode":{"options":{"settings":{"availableModels":["opus"],"autoCompactEnabled":true,"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"200000"}}}}}`; got != want {
+		t.Errorf("claude: %s\nwant %s", got, want)
+	}
+	if got := meta("claude-code-acp", nil); got != "" {
+		t.Errorf("no window set: %s", got)
+	}
+	if got := meta("codex-acp", env); got != "" {
+		t.Errorf("another agent: %s", got)
 	}
 }

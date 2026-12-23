@@ -178,3 +178,30 @@ export function withClaudeCodeCompactWindow<T extends Record<string, string | un
     if (typeof env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW === 'string') return env;
     return { ...(env ?? {}), CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(override) } as unknown as T;
 }
+
+/**
+ * The same window as session/new's `_meta.claudeCode.options.settings`, which
+ * the adapter hands to Claude Code as `--settings`. The variable alone loses:
+ * Claude Code writes the `env` block of the user's settings.json over the
+ * environment it was started with, so a CLAUDE_CODE_AUTO_COMPACT_WINDOW of
+ * 500K there (Magpie tunes it, or by hand) had a chat set to 200K run on to
+ * 251,943 tokens in one turn, and Alma's own /compact waits for the next
+ * prompt (Discord: xiaoyumuxi). `--settings` comes after the user's, the
+ * project's and the local file. Auto-compact switched off in those is on for
+ * this session: a window was set to be held.
+ *
+ * `modelConfig` is CLAUDE_MODEL_CONFIG: the adapter reads it only when no
+ * settings are given, so what it carries goes in with them.
+ */
+export function claudeCodeSessionMeta(isClaudeCode: boolean, window: number | undefined, modelConfig?: string): Record<string, unknown> | undefined {
+    if (!isClaudeCode || window === undefined) return undefined;
+    let model: Record<string, unknown> = {};
+    try {
+        const { modelOverrides, availableModels } = objectAt(JSON.parse(modelConfig || '{}'));
+        model = { ...(modelOverrides ? { modelOverrides } : {}), ...(availableModels ? { availableModels } : {}) };
+    } catch {
+        // Not JSON: the adapter would refuse it, and says so when no window is set.
+    }
+    const settings = { ...model, autoCompactEnabled: true, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(window) } };
+    return { claudeCode: { options: { settings } } };
+}

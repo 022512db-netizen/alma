@@ -4440,6 +4440,10 @@ export class APIServer {
     private acpCompactWindowFor(providerId: string, modelId: string, contextWindow: number): number | undefined {
         const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
         if (provider?.type !== 'acp' || !isClaudeCodeAcp(provider.acpCommand, provider.acpArgs)) return undefined;
+        // A window set on the model is the one the agent is given, over the
+        // user's own settings (claudeCodeSessionMeta), and it is contextWindow.
+        const own = ((provider.availableModels || []) as StoredProviderModel[]).find(m => m.id === modelId)?.capabilityOverrides?.contextWindow;
+        if (own) return undefined;
         const w = claudeCodeAutoCompactWindow(modelId);
         return w !== undefined && contextWindow > 0 && w < contextWindow ? w : undefined;
     }

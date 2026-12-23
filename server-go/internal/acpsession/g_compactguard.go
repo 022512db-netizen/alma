@@ -11,11 +11,12 @@ import (
 )
 
 // acp-compact-guard.ts. The Context Window a user sets on a Claude Code
-// model reaches the agent as CLAUDE_CODE_AUTO_COMPACT_WINDOW, which Claude
-// Code reads only from 2.1.304 on; the adapter's bundled 2.1.197 ignores
-// it, and a thread with 200K set grew to 305,922 tokens without compacting
-// (Discord: xiaoyumuxi). So once the agent's context has reached the set
-// window, the next prompt is preceded by /compact.
+// model reaches the agent as CLAUDE_CODE_AUTO_COMPACT_WINDOW and in its
+// session's settings (ClaudeCodeSessionMeta), and Claude Code compacts there
+// itself, within a turn too. A thread with 200K set still grew to 305,922
+// tokens without compacting (Discord: xiaoyumuxi), so Alma holds the line
+// as well: once the agent's context has reached the set window, the next
+// prompt is preceded by /compact.
 //
 // Other agents (Antigravity, Codex, DeepSeek Harness…) get no such
 // variable, and a window set on their model was never held: a thread read

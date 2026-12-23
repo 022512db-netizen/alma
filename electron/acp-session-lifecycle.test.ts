@@ -528,3 +528,22 @@ describe('after Alma compacts the thread (Discord: xiaoyumuxi)', () => {
         expect(await acpSessionManager.getOrCreateSession('cmp', 'codex', config())).toBe(fresh);
     });
 });
+
+// Discord: xiaoyumuxi — a window in the user's ~/.claude/settings.json beat
+// the one set on the model, handed over as a variable only.
+describe('the Context Window set on a Claude Code model', () => {
+    const lastSession = () => (vi.mocked(createACPProvider).mock.calls.at(-1)![0] as unknown as { session: { _meta?: unknown } }).session;
+    const apiProviderEnv = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' } as ACPSessionConfig['apiProviderEnv'];
+
+    it("is in its session's own settings", async () => {
+        await acpSessionManager.getOrCreateSession('win', 'claude', { ...config(), command: 'claude-code-acp', apiProviderEnv });
+        expect(lastSession()._meta).toMatchObject({ claudeCode: { options: { settings: { autoCompactEnabled: true, env: apiProviderEnv } } } });
+    });
+
+    it('is left out when none is set, and for another agent', async () => {
+        await acpSessionManager.getOrCreateSession('win2', 'claude', { ...config(), command: 'claude-code-acp' });
+        expect(lastSession()).not.toHaveProperty('_meta');
+        await acpSessionManager.getOrCreateSession('win3', 'codex', { ...config(), apiProviderEnv });
+        expect(lastSession()).not.toHaveProperty('_meta');
+    });
+});

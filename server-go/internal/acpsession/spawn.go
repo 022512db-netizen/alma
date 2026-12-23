@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 
 	"github.com/yetone/alma/server-go/ai/acp"
@@ -119,6 +120,15 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 			list[i] = d
 		}
 		session.Set("additionalDirectories", list)
+	}
+	// The window set on the model, over what the user's Claude Code settings say.
+	window, _ := CompactWindowOf(req.Config.APIProviderEnv)
+	modelConfig, ok := req.Env["CLAUDE_MODEL_CONFIG"]
+	if !ok {
+		modelConfig = os.Getenv("CLAUDE_MODEL_CONFIG")
+	}
+	if meta := ClaudeCodeSessionMeta(IsClaudeCodeAcp(req.Config.Command, req.Config.Args), window, modelConfig); meta != nil {
+		session.Set("_meta", meta)
 	}
 	return acp.Settings{
 		Command: req.Command, Args: req.Args, Env: req.Env,

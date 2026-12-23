@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/yetone/alma/server-go/internal/acphost"
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
@@ -47,6 +48,11 @@ func (s *Server) gaugeCompactWindow(ctx context.Context, db *sql.DB, providerID,
 		return 0, "ACP args that are not a list"
 	}
 	if !acpsession.IsClaudeCodeAcp(command, args) {
+		return 0, ""
+	}
+	// A window set on the model is the one the agent is given, over the
+	// user's own settings (ClaudeCodeSessionMeta), and it is contextWindow.
+	if acphost.UserContextWindow(row, modelID) != 0 {
 		return 0, ""
 	}
 	home := s.nodeHome()

@@ -1,17 +1,15 @@
 /**
  * The Context Window a user sets on a Claude Code model is handed to the
- * agent as CLAUDE_CODE_AUTO_COMPACT_WINDOW (acp-context-window.ts). Claude
- * Code reads that variable only from 2.1.304 on, and Alma runs the
- * adapter's bundled 2.1.197 unless the user's own `claude` is newer
- * (acp-claude-executable.ts). That bundled build ignores the variable and
- * compacts at the model's full window: with 200K set, a thread held
- * 305,922 tokens and never compacted (Discord: xiaoyumuxi).
+ * agent as CLAUDE_CODE_AUTO_COMPACT_WINDOW and in its session's settings
+ * (acp-context-window.ts), and Claude Code compacts there itself, within a
+ * turn too. A thread with 200K set still held 305,922 tokens and never
+ * compacted (Discord: xiaoyumuxi).
  *
  * So Alma holds the line too. When the agent's context (its last
  * `usage_update.used`) has reached the set window, the next prompt is
- * preceded by `/compact`, which every Claude Code build understands. A
- * build that honours the variable compacts before this point, so the two
- * do not compact twice.
+ * preceded by `/compact`, which every Claude Code build understands. Claude
+ * Code compacts before this point when it takes the window, so the two do
+ * not compact twice.
  *
  * Other agents (Antigravity, Codex, DeepSeek Harness…) get no such
  * variable, so a window set on their model was never held at all: a thread

@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/server-go/ai/jsjson"
 )
 
 // G357: claudeCodeAutoCompactWindow (acp-context-window.ts). Where Claude
@@ -83,4 +85,37 @@ func ClaudeCodeCompactEnv(env map[string]*string, isClaudeCode bool, override in
 	s := strconv.Itoa(override)
 	out["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = &s
 	return out
+}
+
+// ClaudeCodeSessionMeta is claudeCodeSessionMeta: the same window as
+// session/new's _meta.claudeCode.options.settings, which the adapter hands
+// to Claude Code as --settings. The variable alone loses: Claude Code
+// writes the env block of the user's settings.json over the environment it
+// was started with, so a CLAUDE_CODE_AUTO_COMPACT_WINDOW of 500K there
+// (Magpie tunes it, or by hand) had a chat set to 200K run on to 251,943
+// tokens in one turn, and Alma's own /compact waits for the next prompt
+// (Discord: xiaoyumuxi). --settings comes after the user's, the project's
+// and the local file. Auto-compact switched off in those is on for this
+// session: a window was set to be held.
+//
+// modelConfig is CLAUDE_MODEL_CONFIG: the adapter reads it only when no
+// settings are given, so what it carries goes in with them. window 0 (none
+// set) and another agent have no _meta.
+func ClaudeCodeSessionMeta(isClaudeCode bool, window int, modelConfig string) *jsjson.Object {
+	if !isClaudeCode || window <= 0 {
+		return nil
+	}
+	settings := jsjson.NewObject()
+	if v, err := jsjson.DecodeString(modelConfig); err == nil {
+		if o, ok := v.(*jsjson.Object); ok {
+			for _, k := range []string{"modelOverrides", "availableModels"} {
+				if v, ok := o.Get(k); ok && v != nil && v != false && v != "" && v != 0.0 {
+					settings.Set(k, v)
+				}
+			}
+		}
+	}
+	settings.Set("autoCompactEnabled", true)
+	settings.Set("env", jsjson.Obj("CLAUDE_CODE_AUTO_COMPACT_WINDOW", strconv.Itoa(window)))
+	return jsjson.Obj("claudeCode", jsjson.Obj("options", jsjson.Obj("settings", settings)))
 }

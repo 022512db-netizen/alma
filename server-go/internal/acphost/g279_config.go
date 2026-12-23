@@ -74,10 +74,10 @@ func or(a, b string) string {
 
 func ptr(s string) *string { return &s }
 
-// userContextWindow is the Context Window override the user set on the
+// UserContextWindow is the Context Window override the user set on the
 // provider's model (availableModels[].capabilityOverrides.contextWindow), 0
 // when none.
-func userContextWindow(provider *jsonx.Object, modelID string) int {
+func UserContextWindow(provider *jsonx.Object, modelID string) int {
 	models, _ := provider.Val("availableModels").([]any)
 	for _, m := range models {
 		mo, ok := jsonx.AsObject(m)
@@ -193,7 +193,7 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 		env = acpsession.AcpAgentKeyEnv(acpCommand, str(provider, "apiKey"))
 	}
 	env = acpsession.WithAcpUserEnv(env, provider.Val("acpEnv"))
-	compactWindow := userContextWindow(provider, modelID)
+	compactWindow := UserContextWindow(provider, modelID)
 	env = acpsession.ClaudeCodeCompactEnv(env, acpsession.IsClaudeCodeAcp(acpCommand, strList(provider.Val("acpArgs"))), compactWindow)
 
 	target := ""

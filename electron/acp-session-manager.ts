@@ -13,14 +13,14 @@ import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
 import { isAcpProgressTick } from './acp-progress-tick';
-import { acpContextWindowKey, isClaudeCodeAcp, reportedWindowFromSessionUpdate } from './acp-context-window';
+import { acpContextWindowKey, claudeCodeSessionMeta, isClaudeCodeAcp, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
 import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
 import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
 import { withReadableToolError } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
 import { installAcpSystemPrompt } from './acp-system-prompt';
-import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpUsedOf } from './acp-compact-guard';
+import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
 import { guardAcpModel, noteAcpSessionUpdate, softCancelAcpPrompt } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
@@ -196,6 +196,7 @@ export interface ACPSessionConfig {
         ANTHROPIC_DEFAULT_SONNET_MODEL?: string;
         ANTHROPIC_DEFAULT_HAIKU_MODEL?: string;
         CLAUDE_CODE_SUBAGENT_MODEL?: string;
+        CLAUDE_MODEL_CONFIG?: string; // the adapter's own (claudeCodeSessionMeta)
         // For Codex ACP (OpenAI-compatible):
         OPENAI_BASE_URL?: string;
         OPENAI_API_KEY?: string;
@@ -1192,6 +1193,13 @@ class ACPSessionManager {
         const launch = agentLaunch(config);
         const mcpServersConfig = convertMcpServersToACPFormat(config.mcpServers, { local: !launch.remote });
 
+        // The window set on the model, over what the user's Claude Code settings say.
+        const sessionMeta = claudeCodeSessionMeta(
+            isClaudeCodeAcp(config.agent?.command ?? config.command, config.agent?.args ?? config.args),
+            acpCompactWindowOf(config.apiProviderEnv),
+            config.apiProviderEnv?.CLAUDE_MODEL_CONFIG ?? process.env.CLAUDE_MODEL_CONFIG
+        );
+
         const providerOptions: Parameters<typeof createACPProvider>[0] = {
             command: launch.command,
             args: launch.args,
@@ -1202,6 +1210,7 @@ class ACPSessionManager {
                 mcpServers: mcpServersConfig as Parameters<typeof createACPProvider>[0]['session']['mcpServers'],
                 // A project's additional folders (ACP session/new additionalDirectories).
                 ...(config.additionalDirectories?.length ? { additionalDirectories: config.additionalDirectories } : {}),
+                ...(sessionMeta ? { _meta: sessionMeta } : {}),
             },
             // Advertise form-elicitation support so the agent (acp-extension-claude)
             // enables the AskUserQuestion tool and surfaces its questions to us as an

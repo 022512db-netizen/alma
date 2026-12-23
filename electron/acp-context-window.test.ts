@@ -29,6 +29,7 @@ import {
     acpContextWindowKey,
     claudeCodeAutoCompactWindow,
     claudeCodeConfiguredContextWindow,
+    claudeCodeSessionMeta,
     isClaudeCodeAcp,
     reportedWindowFromSessionUpdate,
     resolveAcpContextWindow,
@@ -218,5 +219,26 @@ describe('withClaudeCodeCompactWindow', () => {
         expect(withClaudeCodeCompactWindow(undefined, true, undefined)).toBeUndefined();
         expect(withClaudeCodeCompactWindow(undefined, false, 200000)).toBeUndefined();
         expect(withClaudeCodeCompactWindow({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300000' }, true, 200000)).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '300000' });
+    });
+});
+
+// …and in its session's own settings, which come after the user's
+// settings.json: a window in its `env` block beat the variable
+// (Discord: xiaoyumuxi). Go: TestClaudeCodeSessionMeta.
+describe('claudeCodeSessionMeta', () => {
+    const env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' };
+    it('holds the window, with what CLAUDE_MODEL_CONFIG carries', () => {
+        expect(claudeCodeSessionMeta(true, 200_000)).toEqual({ claudeCode: { options: { settings: { autoCompactEnabled: true, env } } } });
+        const config = JSON.stringify({ availableModels: ['opus'], modelOverrides: { opus: 'x' }, other: 1 });
+        expect(JSON.stringify(claudeCodeSessionMeta(true, 200_000, config))).toBe(
+            JSON.stringify({
+                claudeCode: { options: { settings: { modelOverrides: { opus: 'x' }, availableModels: ['opus'], autoCompactEnabled: true, env } } },
+            })
+        );
+        expect(claudeCodeSessionMeta(true, 200_000, '{')).toEqual({ claudeCode: { options: { settings: { autoCompactEnabled: true, env } } } });
+    });
+    it('is nothing without a window, or for another agent', () => {
+        expect(claudeCodeSessionMeta(true, undefined)).toBeUndefined();
+        expect(claudeCodeSessionMeta(false, 200_000)).toBeUndefined();
     });
 });
