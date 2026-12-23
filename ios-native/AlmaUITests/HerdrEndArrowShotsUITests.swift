@@ -32,14 +32,12 @@ final class HerdrEndArrowShotsUITests: XCTestCase {
         XCTAssertFalse(arrow.exists)
     }
 
-    /// At the end, the ↓ goes, whatever the page believed before its scroll
-    /// view was made (the geometry hook reports changes only), and on a page
-    /// that fits the screen: the end was measured against the frame less
-    /// its insets, so a page resting at its end read as above it and kept
-    /// the ↓ on (2026-12-18).
-    func testEndArrowGoesAtTheEndWithAStaleStart() throws {
+    /// At the end, the ↓ goes, on a page that fits the screen too: the end
+    /// was once measured against the frame less its insets, so a page
+    /// resting at its end read as above it and kept the ↓ on (2026-12-18).
+    func testEndArrowGoesAtTheEnd() throws {
         let app = XCUIApplication()
-        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p3", "ALMA_DEV_HERDR_STALE_END": "1"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p3"]
         app.launch()
         let ship = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ship'")).firstMatch
         XCTAssertTrue(ship.waitForExistence(timeout: 30))

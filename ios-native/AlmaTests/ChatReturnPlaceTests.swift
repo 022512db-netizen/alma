@@ -126,16 +126,7 @@ final class ChatReturnPlaceTests: XCTestCase {
         XCTAssertEqual(after, settled, accuracy: 20, "reading position must not snap back to bottom (\(maxY))")
     }
 
-    func testBlankWatchAndResizeAnchorHelpers() {
-        let watch = BlankWatch()
-        XCTAssertFalse(watch.anyShown)
-        watch.setVisibleTargets(["g10", "g11"])
-        XCTAssertTrue(watch.anyShown)
-        XCTAssertEqual(watch.lastAnchorID, "g10")
-        watch.setVisibleTargets([])
-        XCTAssertFalse(watch.anyShown)
-        XCTAssertEqual(watch.lastAnchorID, "g10", "last anchor survives for rebuild restore")
-
+    func testResizeAnchorHelpers() {
         var anchor = ResizeAnchor()
         anchor.headRows(["m12", "m10", "m11"], now: Date())
         let order = ["m10": 10, "m11": 11, "m12": 12]

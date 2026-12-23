@@ -7,6 +7,11 @@ struct AgentChatItemView: View, Equatable {
     let item: HerdrChatItem
 
     var body: some View {
+        content.environment(\.rowFoldKey, item.id)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch item.kind {
         case .user: UserBubble(item: item)
         case .assistant: AssistantText(id: item.id, text: item.text ?? "")
@@ -127,6 +132,7 @@ struct AgentChatGroupView: View, Equatable {
     var body: some View {
         if group.isSteps {
             AgentStepsGroup(items: group.items, prevTime: group.prevTime, span: group.span, held: held, liveThought: liveThought)
+                .environment(\.rowFoldKey, group.id)
         } else if group.items.count == 1 {
             AgentChatItemView(item: group.items[0]).equatable()
         } else {
@@ -271,7 +277,7 @@ private struct AgentStepsGroup: View {
     var span: TimeInterval? = nil
     var held = false
     var liveThought = false
-    @State private var open = false
+    @KeptFold("steps") private var open = false
     @State private var collapsedThoughts: Set<String> = []
 
     private var tools: [HerdrToolCall] { items.compactMap(\.tool) }
@@ -713,7 +719,7 @@ private struct UserBubble: View {
 /// line under the bubble, the whole of it a tap away.
 private struct BoardContextFold: View {
     let context: String
-    @State private var open = false
+    @KeptFold("board") private var open = false
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
@@ -817,7 +823,7 @@ struct AgentQueuedStack: View {
 
 private struct ThinkingView: View {
     let text: String
-    @State private var open = false
+    @KeptFold("thinking") private var open = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -986,7 +992,7 @@ private struct BackgroundEventCard: View {
     let time: Date?
     /// What the job ran and printed, from desktops that send it.
     let job: HerdrToolCall?
-    @State private var open = false
+    @KeptFold("job") private var open = false
 
     private var isAgentDetail: Bool {
         guard let job else { return false }
@@ -1189,12 +1195,12 @@ extension EnvironmentValues {
 private struct CommandCard: View {
     let command: SlashCommand
     let time: Date?
-    @State private var open: Bool
+    @KeptFold private var open: Bool
 
     init(command: SlashCommand, time: Date?, open: Bool = false) {
         self.command = command
         self.time = time
-        _open = State(initialValue: open)
+        _open = KeptFold(wrappedValue: open, "command")
     }
 
     @Environment(\.herdrSendPrompt) private var sendPrompt
@@ -1290,7 +1296,7 @@ private struct CommandRerunLine: View {
     let command: SlashCommand
     let run: Int
     let time: Date?
-    @State private var open = false
+    @KeptFold("rerun") private var open = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -1347,7 +1353,7 @@ private struct RecapView: View {
 /// tapped, as Claude Code's own view shows it.
 private struct TeammateView: View {
     let item: HerdrChatItem
-    @State private var open = false
+    @KeptFold("teammate") private var open = false
 
     private var text: String { (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
     private var preview: String {
@@ -1399,7 +1405,7 @@ struct AgentToolCard: View {
     let tool: HerdrToolCall
     @Environment(\.herdrPaneID) private var paneID
     @Environment(\.openHerdrSubagent) private var openSubagent
-    @State private var open = false
+    @KeptFold("tool") private var open = false
     @State private var showSubagent = false
 
     /// A subagent opens its own transcript rather than unfolding its prompt.

@@ -5,8 +5,8 @@ import XCTest
 /// 1. First load must reconcile against live/optimistic rows (never `prev: nil`).
 /// 2. Out-of-order concurrent fetches must be dropped by monotonic ticket seq.
 /// 3. Empty `slotId` must never truncate the message list.
-/// 4. `ScrollMemo` & `BlankWatch` must isolate generations across rebuilds and
-///    track stable `sendKey` (`r.id`) across optimistic→server replacement.
+/// 4. `ScrollMemo` must isolate generations across rebuilds and track stable
+///    `sendKey` (`r.id`) across optimistic→server replacement.
 @MainActor
 final class ChatClearRegressionTests: XCTestCase {
     private func msg(_ id: String, role: MessageRole = .assistant, text: String = "hi", meta: JSONValue = .object([:])) -> ChatMessage {
@@ -120,21 +120,5 @@ final class ChatClearRegressionTests: XCTestCase {
         memo.row("row-1", shown: true, generation: 1)
         XCTAssertFalse(memo.row("row-1", shown: false, generation: 0), "stale generation teardown must be ignored")
         XCTAssertEqual(memo.shown, ["row-1"])
-    }
-
-    func testBlankWatchGenerationIsolationOnReset() {
-        let watch = BlankWatch()
-        let g0 = watch.generation
-        watch.row("g1", shown: true, generation: g0)
-        XCTAssertEqual(watch.shown, ["g1"])
-
-        watch.reset()
-        let g1 = watch.generation
-        XCTAssertNotEqual(g0, g1)
-        XCTAssertTrue(watch.shown.isEmpty)
-
-        watch.row("g1", shown: true, generation: g1)
-        watch.row("g1", shown: false, generation: g0)
-        XCTAssertEqual(watch.shown, ["g1"], "old generation onDisappear must not remove new generation row")
     }
 }

@@ -10,8 +10,7 @@
 // busy test host disturbs far less than frame times.
 // ALMA_DEV_SCROLL_STRESS_DELAY=<seconds> waits that long before the run
 // (4 by default), e.g. for pages loaded with ALMA_DEV_LOAD_OLDER; the run
-// starts from the end wherever the chat was left, and lets go of what a
-// reader's drag lets go of (`began`: PrependHold's hold).
+// starts from the end wherever the chat was left.
 // ALMA_DEV_SCROLL_STRESS_LIST=1 runs it on the chat list instead, with no
 // chat opened.
 
@@ -27,8 +26,6 @@ final class ScrollStress: NSObject {
     private static var running: ScrollStress?
     /// The run is over (StreamStress may follow it).
     static var done = false
-    /// Posted as the run starts: it moves the page as a drag would.
-    static let began = Notification.Name("ScrollStressBegan")
 
     /// Starts once per launch, a few seconds after the chat has opened.
     static func startIfAsked() {
@@ -59,7 +56,6 @@ final class ScrollStress: NSObject {
             return
         }
         scroll = sv
-        NotificationCenter.default.post(name: Self.began, object: nil)
         sv.contentOffset.y = max(-sv.adjustedContentInset.top, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
         Log.view.info("scroll stress: content=\(Int(sv.contentSize.height)) speed=\(Self.speed)")
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))

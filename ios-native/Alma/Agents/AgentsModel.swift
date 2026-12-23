@@ -2393,6 +2393,9 @@ final class AgentChatModel {
     private var liveTooLong: Bool { items.count - olderCount - liveBase > Self.liveMax }
     /// The session the items are from, as the Mac said.
     private var session: String?
+    /// The session the rows on screen were read from: `session` moves on
+    /// first, and its rows come with the page after.
+    @ObservationIgnored private var shownSession: String?
     /// Bumped when the history starts over, so an older page asked for
     /// before it is dropped.
     private(set) var generation = 0
@@ -2787,6 +2790,15 @@ final class AgentChatModel {
             // Start over from the page, the older ones a scroll up.
             let gap = !items.isEmpty && end > 0 && page.start > end
             let replaced = mustReplace || items.isEmpty || gap || shrank
+            // The session on screen read back with nothing in it: its file is
+            // being written over (an agent compacting its context). Taken at
+            // once, the whole conversation went, and the page was blank until
+            // the next read. Asked again shortly; what stays empty is empty.
+            if replaced, page.items.isEmpty, !items.isEmpty, session != nil, session == shownSession,
+               Self.keepsThrough("empty_page", since: &missSince, now: Date(), grace: missGrace) {
+                mustReplace = true
+                return .missed
+            }
             if replaced {
                 replace(with: page.items)
                 if gap { appendCount += 1 }
@@ -2806,6 +2818,7 @@ final class AgentChatModel {
                 if items.count != before { appendCount += 1 }
                 end = max(end, page.end)
             }
+            shownSession = session
             setQueued(decoded.queued)
             hasServerTodos = decoded.hasServerTodos
             if decoded.hasServerTodos {

@@ -269,8 +269,12 @@ final class ChatListCollectionView: UICollectionView {
     var onLayoutPass: (() -> Void)?
     var onWidthWillChange: ((CGFloat, CGFloat) -> Void)?
     private var lastLaidOutWidth: CGFloat = 0
+    private(set) var isLayingOut = false
 
     override func layoutSubviews() {
+        let outer = isLayingOut
+        isLayingOut = true
+        defer { isLayingOut = outer }
         let w = bounds.width
         if w > 0, lastLaidOutWidth > 0, abs(w - lastLaidOutWidth) > 0.5 {
             let old = lastLaidOutWidth

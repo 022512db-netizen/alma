@@ -281,11 +281,13 @@ extension EnvironmentValues {
 
 extension View {
     /// The chat's scroll view: a finger sliding over it leaves a wake in the
-    /// water over its page. Pair with `TouchRippleProbe()` inside the scroll
-    /// content.
+    /// water over its page. The list listens to its own pan and stirs it.
     func touchRippleHost(_ ripples: TouchRipples) -> some View {
         environment(\.touchRipples, ripples)
             .overlay { TouchRippleSurface(ripples: ripples) }
+            #if DEBUG
+            .modifier(DevStrokes(ripples: ripples))
+            #endif
     }
 }
 
@@ -367,92 +369,23 @@ struct TouchRippleLeaf: ViewModifier {
     }()
 }
 
-/// Sits inside the scroll content and listens to the scroll view's own pan
-/// (an extra target on it: nothing to win or lose against the scroll).
-struct TouchRippleProbe: View {
-    @Environment(\.touchRipples) private var ripples
-    @StillWater private var plain
+#if DEBUG
+/// ALMA_DEV_TOUCH_RIPPLE=<seconds>: a finger sliding across the page, over
+/// and over.
+private struct DevStrokes: ViewModifier {
+    let ripples: TouchRipples
 
-    var body: some View {
-        if let ripples, !plain {
-            Probe(ripples: ripples)
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-
-    private struct Probe: UIViewRepresentable {
-        let ripples: TouchRipples
-        func makeUIView(context: Context) -> ProbeView {
-            let v = ProbeView()
-            v.isUserInteractionEnabled = false
-            v.ripples = ripples
-            return v
-        }
-        func updateUIView(_ v: ProbeView, context: Context) { v.ripples = ripples }
-        static func dismantleUIView(_ v: ProbeView, coordinator: ()) { v.detach() }
-    }
-
-    final class ProbeView: UIView {
-        weak var ripples: TouchRipples?
-        private weak var pan: UIPanGestureRecognizer?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            detach()
-            attach()
-        }
-
-        // As ScrollViewFinder: the scroll view may only be above it by the
-        // time it is laid out. The window may also have turned.
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            if pan == nil { attach() }
-            if let window { ripples?.cover(window.bounds.size) }
-        }
-
-        private func attach() {
-            guard let window else { return }
-            ripples?.cover(window.bounds.size)
-            #if DEBUG
-            TouchRipples.devLatest = ripples
-            #endif
-            var v = superview
-            while let s = v, !(s is UIScrollView) { v = s.superview }
-            guard let scroll = v as? UIScrollView else { return }
-            scroll.panGestureRecognizer.addTarget(self, action: #selector(moved(_:)))
-            pan = scroll.panGestureRecognizer
-            #if DEBUG
-            NSLog("TouchRipple: listening to %@", String(describing: type(of: scroll)))
-            if dev == nil, let beat = ProcessInfo.processInfo.environment["ALMA_DEV_TOUCH_RIPPLE"].flatMap(Double.init) {
-                dev = Timer.scheduledTimer(withTimeInterval: beat, repeats: true) { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        guard let self, let w = self.window else { return }
-                        self.ripples?.devStroke(across: w.bounds)
-                    }
-                }
+    func body(content: Content) -> some View {
+        content.task {
+            guard let beat = ProcessInfo.processInfo.environment["ALMA_DEV_TOUCH_RIPPLE"].flatMap(Double.init) else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(beat))
+                let scene = UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive } as? UIWindowScene
+                guard !Task.isCancelled, let window = scene?.keyWindow else { continue }
+                ripples.cover(window.bounds.size)
+                ripples.devStroke(across: window.bounds)
             }
-            #endif
-        }
-
-        #if DEBUG
-        private var dev: Timer?
-        isolated deinit { dev?.invalidate() }
-        #endif
-
-        func detach() {
-            pan?.removeTarget(self, action: #selector(moved(_:)))
-            pan = nil
-        }
-
-        @objc private func moved(_ g: UIPanGestureRecognizer) {
-            #if DEBUG
-            if g.state == .began { NSLog("TouchRipple: pan began") }
-            #endif
-            // The window may have turned without this view laying out again.
-            if g.state == .began, let window { ripples?.cover(window.bounds.size) }
-            ripples?.track(g)
         }
     }
 }
+#endif

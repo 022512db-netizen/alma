@@ -38,6 +38,18 @@ final class AgentKeyboardAfterScreenUITests: XCTestCase {
         button.tap()
     }
 
+    /// The view switch: in the bar where there's room, else under More (its
+    /// menu says "Show Screen"). A Duo's short bar puts More itself in the
+    /// system's overflow menu, so there it is pressed twice.
+    private func switchView(_ app: XCUIApplication, _ label: String) {
+        let item = app.buttons.matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
+        if !item.exists { press(app, "More") }
+        let nested = app.collectionViews.buttons["More"].firstMatch
+        if !item.waitForExistence(timeout: 2), nested.exists { nested.tap() }
+        if !item.waitForExistence(timeout: 5) { print("TREE\n\(app.debugDescription)") }
+        item.tap()
+    }
+
     func testComposerClearsKeyboardAfterTypingOnScreen() throws {
         let app = XCUIApplication()
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p3"]
@@ -53,14 +65,14 @@ final class AgentKeyboardAfterScreenUITests: XCTestCase {
         sleep(1)
         let before = report(app, "chat-only")
         shot("kb-1-chat")
-        press(app, "Show screen")
+        switchView(app, "Show screen")
         sleep(3)
         let keys = app.textFields["agentScreen.keys"]
         if !app.keyboards.firstMatch.exists { press(app, "Show keyboard"); sleep(1) }
         keys.typeText("ls")
         sleep(1)
         shot("kb-2-screen")
-        press(app, "Show chat")
+        switchView(app, "Show chat")
         sleep(3)
         shot("kb-3-back")
         app.textViews.firstMatch.tap()

@@ -131,20 +131,6 @@ struct TurnRailMarksKey: Equatable {
     }
 }
 
-extension View {
-    /// Reports a sent message's top to the rail, and `.nan` when its row
-    /// leaves the lazy stack; other rows report nothing.
-    @ViewBuilder
-    func turnRailProbe(_ id: String?, in space: String, report: @escaping (String, CGFloat) -> Void) -> some View {
-        if let id {
-            onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(space)).minY.rounded() } action: { report(id, $0) }
-                .onDisappear { report(id, .nan) }
-        } else {
-            self
-        }
-    }
-}
-
 /// How a finger takes hold of the rail: by resting a moment on the strip at
 /// its edge, as a scroll indicator is grabbed. The strip used to take every
 /// touch that landed on it, so a right thumb scrolling a long conversation
@@ -197,7 +183,7 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     /// The press, at a place in the rail's box.
     var onPress: ((UIGestureRecognizer.State, CGPoint) -> Void)?
 
-    /// The scroll view the rail is over (a `ScrollViewFinder` in its content).
+    /// The scroll view the rail is over (its list hands it over).
     func attach(_ s: UIScrollView) {
         if scroll !== s, pausedPan {
             restorePan()
@@ -313,7 +299,7 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
 
     private func resolvedScroll(for anchor: UIView, in window: UIWindow) -> UIScrollView? {
         if let scroll, scroll.window === window { return scroll }
-        // Fallback if SwiftUI recreated HostingScrollView before ScrollViewFinder ran.
+        // Not handed over yet, or of a list since replaced.
         let target = anchor.convert(anchor.bounds, to: window)
         var cursor: UIView? = anchor.superview
         for _ in 0..<5 {
@@ -547,7 +533,7 @@ struct TurnRail: View {
     @State private var grabbed: CGPoint = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let gap: CGFloat = 15
+    nonisolated private static let gap: CGFloat = 15
     private static let edge: CGFloat = 4
     private static let tick: CGFloat = 6
     private static let litTick: CGFloat = 11
@@ -645,7 +631,14 @@ struct TurnRail: View {
     /// packed close, only while held. Alma's own conversation runs to
     /// hundreds of messages, and packed into one column at rest its ticks
     /// made a long grey bar down the screen's edge (Discord: tangcuyu).
-    static let restTicks = 21
+    nonisolated static let restTicks = 21
+
+    /// Fewer where they don't fit: over a keyboard the page's two ends were
+    /// cut off, and with them the lit tick at the end of the conversation.
+    nonisolated static func restingTicks(fitting height: CGFloat) -> Int {
+        guard height.isFinite, height > 0 else { return restTicks }
+        return min(restTicks, max(3, Int((height - 16) / gap) + 1))
+    }
 
     @ViewBuilder
     private func ticks(_ rail: (top: CGFloat, step: CGFloat), _ size: CGSize) -> some View {
@@ -709,7 +702,7 @@ struct TurnRail: View {
     /// ends fade where the conversation goes on past them.
     private func restingTicks(_ size: CGSize) -> some View {
         let count = marks.count
-        let cap = Self.restTicks
+        let cap = Self.restingTicks(fitting: size.height)
         let lit = current ?? count - 1
         let start = min((lit / cap) * cap, count - cap)
         let top = (size.height - Self.gap * CGFloat(cap - 1)) / 2

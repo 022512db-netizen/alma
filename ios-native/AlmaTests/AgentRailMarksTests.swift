@@ -211,4 +211,15 @@ final class AgentRailSeekTests: XCTestCase {
         // 1 overlap + 8 pages of 400 (instead of 53 pages of 60).
         XCTAssertLessThanOrEqual(backend.requestedLimits.count, 10)
     }
+
+    /// Over a keyboard the resting page of ticks is as long as the area,
+    /// so the lit one at its end is on screen.
+    func testTheRestingTicksFitTheAreaOverAKeyboard() {
+        XCTAssertEqual(TurnRail.restingTicks(fitting: 700), TurnRail.restTicks)
+        for height in stride(from: 80.0, through: 320.0, by: 20.0) {
+            let ticks = TurnRail.restingTicks(fitting: height)
+            XCTAssertLessThanOrEqual(CGFloat(ticks - 1) * 15, height, "\(ticks) ticks in \(height) pt")
+        }
+        XCTAssertEqual(TurnRail.restingTicks(fitting: 0), TurnRail.restTicks)
+    }
 }

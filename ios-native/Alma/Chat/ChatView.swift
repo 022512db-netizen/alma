@@ -1609,14 +1609,14 @@ final class ScrollMemo {
     /// The rows on screen (iOS 18+), so a page that changes width can put
     /// the same row back at the top.
     var anchor = ResizeAnchor()
-    /// Rows showing any sliver on screen (iOS 18+, from `onRowShown`).
+    /// Rows showing any sliver on screen (iOS 18+).
     var shown: Set<String> = []
     /// Current scroll-view generation; teardown callbacks from older generations
     /// are ignored so they cannot remove newly visible rows from `shown`.
     var shownGeneration = 0
     /// Whether this ChatView is currently on screen.
     var onScreen = false
-    /// Rows reported visible by `onVisibleRows` (`scrollTargetLayout`).
+    /// Rows reported visible by the scroll target layout.
     var visibleTargets: Set<String> = []
     /// Underlying UIScrollView for a 1pt offset nudge when a lazy stack stalls.
     weak var scrollView: UIScrollView?

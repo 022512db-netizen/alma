@@ -25,16 +25,18 @@ final class HerdrFindUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "citeCard").firstMatch.waitForExistence(timeout: 30), "the chat loads")
         sleep(1)
 
-        // A phone's header keeps the view switch and More; Find and the
-        // apps wait under More, so the title keeps its room.
+        // A phone's header keeps More alone; Find, the view switch and the
+        // apps wait under it, so the title keeps its room.
         let more = app.buttons["More"]
-        XCTAssertTrue(more.waitForExistence(timeout: 5) && app.buttons["Show screen"].isHittable, "the view switch and More stand in the header")
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "More stands in the header")
+        XCTAssertFalse(app.buttons["Show screen"].exists, "the view switch is folded into More")
         XCTAssertFalse(app.buttons["agentApps"].exists, "Apps is folded into More")
         shot("herdr-find-0-bar")
         more.tap()
         let find = app.buttons["Find in Chat"]
         XCTAssertTrue(find.waitForExistence(timeout: 5), "Find in Chat is under More")
         XCTAssertTrue(app.buttons["Files"].exists, "and so are the apps")
+        XCTAssertTrue(app.buttons["Show Screen"].exists, "and the view switch")
         shot("herdr-find-0-more")
         find.tap()
 

@@ -13,7 +13,9 @@ final class HerdrScrollStabilityUITests: XCTestCase {
         defer { try? FileManager.default.removeItem(atPath: fixturePath) }
 
         let app = XCUIApplication()
-        app.launchArguments += ["-chat.water", "NO"]
+        // The split view shows herdr only where it was seen before or picked:
+        // on a new simulator the app stays on Alma's own list.
+        app.launchArguments += ["-chat.water", "NO", "-phone.use", "both"]
         app.launchEnvironment = [
             "ALMA_DEV_SCREEN": "herdr",
             "ALMA_DEV_NO_SAFE_MODE": "1",
@@ -25,7 +27,7 @@ final class HerdrScrollStabilityUITests: XCTestCase {
         ]
         app.launch()
 
-        let scroll = app.scrollViews.firstMatch
+        let scroll = app.collectionViews["agentChatList"]
         XCTAssertTrue(scroll.waitForExistence(timeout: 30), "no transcript scroll view")
 
         let rail = app.descendants(matching: .any).matching(identifier: "turnRail").firstMatch

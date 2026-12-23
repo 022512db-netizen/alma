@@ -980,12 +980,13 @@ private struct AgentChatView: View {
     @Environment(\.herdrComputer) private var computer
     @Environment(\.scenePhase) private var scenePhase
     @Environment(Lightbox.self) private var lightbox: Lightbox?
+    @Environment(\.openURL) private var openURL
+    @Environment(\.openOnComputer) private var openOnComputer
+    @StillWater private var stillWater
     let agents: AgentsModel
     let pane: HerdrPane
     @State private var model: AgentChatModel
-    // ALMA_DEV_HERDR_STALE_END=1 (DEBUG): starts out believing the page is
-    // above its end, as a rebuilt scroll view used to leave it.
-    @State private var atBottom = !AgentChatView.devStaleEnd
+    @State private var atBottom = true
     @State private var composerFocus = 0
     /// The question just answered from the banner, which goes at once: the
     /// agent moves on. It comes back if the agent still asks, with the next
@@ -1044,22 +1045,13 @@ private struct AgentChatView: View {
     /// sits, and the one being read.
     @State private var railTracker = TurnRailTracker()
     @State private var railCurrent: Int?
-    /// How far the end sits below the reading area, kept out of view state
-    /// so scrolling doesn't redraw the page every frame.
-    @State private var endGap = Gap()
-    /// Keeps the rows on screen where they are while "Load earlier" lands
-    /// a page above them.
-    @State private var prependHold = PrependHold()
+    /// The rows (AgentChatList), and what the header, the composer and the
+    /// keyboard take from them.
+    @State private var list = AgentListHandle()
+    @State private var listSafeArea: EdgeInsets?
     /// Rows past the loaded history that have since gone into the lazy
     /// stack: see `transcript`.
     @State private var settledLive = 0
-    /// Rows in the model and none on screen: the blank page a keyboard or a
-    /// resize can leave (BlankWatch). `pageGeneration` is the scroll view's
-    /// identity, which only its rebuild changes.
-    @State private var blankWatch = BlankWatch()
-    @State private var pageGeneration = 0
-    /// ALMA_DEV_BLANK_THROW's stand-in for a stack that realized no row.
-    @State private var devRowsOut = false
     /// Memoizes the 8 O(N) transcript passes (`turn`, `ends`, `held`, `marks`,
     /// `grouping`, `CommandRuns`, `HerdrQuote.cites`) so unrelated `body` updates
     /// (typing in composer, find bar, status line tick) don't re-scan `model.items`.
@@ -1230,23 +1222,6 @@ private struct AgentChatView: View {
             return res
         }
     }
-    final class Gap {
-        var value: CGFloat = 0
-        /// Where the top and end sit in the scroll view, to measure again
-        /// when the reading area changes and to catch upward scrolls from any
-        /// input (touch, trackpad, mouse wheel).
-        var topY: CGFloat = 0
-        var endY: CGFloat = 0
-        var hasFrame = false
-        var resizedUntil = Date.distantPast
-        /// The transcript's scroll view, to read the end off it directly.
-        weak var scrollView: UIScrollView?
-    }
-    #if DEBUG
-    static let devStaleEnd = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_STALE_END"] == "1"
-    #else
-    static let devStaleEnd = false
-    #endif
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
     /// The replies the finished turn suggests, by the turn they answer (readReplies).
@@ -1313,6 +1288,10 @@ private struct AgentChatView: View {
     @State private var findQuery = ""
     @State private var findHits: [AgentFindHit] = []
     @State private var findIndex = 0
+    /// The query was started with the chat read at its end. Its first
+    /// letters scroll to a match further up; the reader didn't, so the next
+    /// letter still starts at the latest one.
+    @State private var findFromEnd = false
     @State private var findFocus = 0
     /// Bumped to scroll the current match into view.
     @State private var findReveal = 0
@@ -1494,6 +1473,19 @@ private struct AgentChatView: View {
             case .failed(let message) where model.items.isEmpty && model.sending.isEmpty:
                 ContentUnavailableView("Couldn't load the chat", systemImage: "wifi.exclamationmark", description: Text(message))
                     .dismissesKeyboard()
+            // Read, and nothing in it: a page with no rows says so. With
+            // turns known or the agent at work, its rows are on their way.
+            case .ready where model.items.isEmpty && model.sending.isEmpty && failure == nil:
+                if turnWorking || model.turns?.isEmpty == false {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).dismissesKeyboard()
+                } else {
+                    ContentUnavailableView {
+                        Label("No conversation yet", systemImage: "bubble.left.and.text.bubble.right")
+                    } description: {
+                        Text("Send \(pane.agentName) a message to start.")
+                    }
+                    .dismissesKeyboard()
+                }
             default:
                 transcript
             }
@@ -1932,7 +1924,7 @@ private struct AgentChatView: View {
         let original = model.items.first { $0.id == messageID }?.text ?? ""
         let working = pane.agentStatus == .working
         resending = true
-        following = true
+        followToEnd()
         Task {
             defer { resending = false }
             let done: HerdrRewind.Done
@@ -1969,23 +1961,6 @@ private struct AgentChatView: View {
                 model.sent(shown)
                 sentCount += 1
             }
-        }
-    }
-
-    /// Where the new process starts: "Restarted · 18:32".
-    @ViewBuilder
-    private func restartLine(after group: AgentChatGroup) -> some View {
-        if let restart, restart.anchored, group.items.contains(where: { $0.id == restart.afterItemID }), let at = restart.finished {
-            HStack(spacing: 8) {
-                VStack { Divider() }
-                Label("Restarted · \(at.formatted(date: .omitted, time: .shortened))", systemImage: "arrow.clockwise")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Theme.Text.tertiary)
-                    .fixedSize()
-                VStack { Divider() }
-            }
-            .padding(.vertical, 2)
-            .transition(.opacity)
         }
     }
 
@@ -2303,24 +2278,21 @@ private struct AgentChatView: View {
         return [tool.name, tool.summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    /// All rows live directly inside one flat `LazyVStack` (matching Android's
-    /// single `LazyColumn`). `split` still separates loaded history from the
-    /// live tail for grouping/cache stability: the boundary stays put while the
-    /// reader is up in history, and advances in steps while following at the
-    /// end so `derivedCache` never re-groups thousands of old rows on each
-    /// append (X: @Orz_C).
-    private static let bottomSlack: CGFloat = 60
+    /// `split` separates loaded history from the live tail for grouping: the
+    /// boundary stays put while the reader is up in history, and advances in
+    /// steps while following at the end, so `derivedCache` never re-groups
+    /// thousands of old rows on each append (X: @Orz_C).
     private static let eagerKeep = 60
     private static let eagerMax = 240
 
-    /// At the end with a long run in the measured stack: all but the last
-    /// rows go into the lazy one. Never inside a run of steps: each stack
-    /// folds its own, so a cut there showed one run as two.
+    /// At the end with a long live run: all but the last rows join the
+    /// settled part. Never inside a run of steps: each part folds its own,
+    /// so a cut there showed one run as two.
     private func settleLongRun() {
         let items = model.items, older = model.olderCount
         let live = items.count - older
         if settledLive > live { settledLive = 0 }
-        guard following, !prependHold.isHolding, live - settledLive > Self.eagerMax else { return }
+        guard following, live - settledLive > Self.eagerMax else { return }
         var cut = items.startIndex + older + live - Self.eagerKeep
         let floor = items.startIndex + older + settledLive
         while cut > floor, items[cut].isStepOrThinking, items[cut - 1].isStepOrThinking { cut -= 1 }
@@ -2344,247 +2316,130 @@ private struct AgentChatView: View {
             openers: turnOpeners,
             paneID: model.paneID
         )
-        let ends = derived.ends
-        let held = derived.held
-        let liveThoughtID = derived.liveThoughtID
         let marks = derived.marks
         let firstLoadedUserId = derived.firstLoadedUserId
-        let firstOlderID = derived.olderGroups.first?.id
         let marksKey = TurnRailMarksKey(marks)
         let settledStepSig = derived.settledStepSig
-        // What BlankWatch counts as rows that should show.
-        let watchGen = pageGeneration
-        blankWatch.rows = derived.olderGroups.count + derived.liveGroups.count + model.sending.count
         renewActions()
-        return ScrollViewReader { proxy in
-            let scrollBase = ScrollView {
-                // One flat root LazyVStack owns loaded history, live rows, and
-                // pending sends (matching Android's single LazyColumn). Putting
-                // an eager VStack beside LazyVStack inside an outer VStack
-                // breaks iOS 27's visible-anchor height-estimation lock:
-                // realizing rows below a tall older reply expands every
-                // unmeasured row above it, snapping downward flicks back in a
-                // sawtooth loop and jumping visible text on live appends.
-                // Wrapping all 60-240 live rows inside one LazyVStack child
-                // also skews average estimated row height into huge content
-                // sizes, so every group stays a direct child.
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    if model.hasOlder {
-                        Button { loadOlder() } label: {
-                            if model.loadingOlder { ProgressView() } else { Text("Load earlier messages").font(.footnote) }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                    }
-                    ForEach(devRowsOut ? [] : derived.olderGroups) { group in
-                        // A leading step group can merge with trailing steps of
-                        // a newly prepended page and lose its id, so skip it as
-                        // a prepend anchor.
-                        entry(
-                            group,
-                            held: held,
-                            liveThoughtID: liveThoughtID,
-                            end: ends[group.id],
-                            marks: marks,
-                            firstLoadedUserId: firstLoadedUserId,
-                            holdPlace: !(group.isSteps && group.id == firstOlderID),
-                            generation: watchGen
-                        )
-                    }
-                    // Tool calls and thinking between two messages fold into one line.
-                    ForEach(devRowsOut ? [] : derived.liveGroups) { group in
-                        entry(
-                            group,
-                            held: held,
-                            liveThoughtID: liveThoughtID,
-                            end: ends[group.id],
-                            marks: marks,
-                            firstLoadedUserId: firstLoadedUserId,
-                            holdPlace: true,
-                            generation: watchGen
-                        )
-                    }
-                    ForEach(devRowsOut ? [] : model.sending) { item in
-                        AgentChatItemView(item: item).equatable().sendRippleRow()
-                            .turnRailProbe(item.id, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
-                            .onRowShown { [blankWatch] in blankWatch.row(item.id, shown: $0, generation: watchGen) }
-                            .onDisappear { [blankWatch] in blankWatch.row(item.id, shown: false, generation: watchGen) }
-                            .transition(.offset(y: 10).combined(with: .opacity))
-                            .alignmentGuide(.leading) { _ in 0 }
-                            .id(item.id)
-                    }
-                    if let failure {
-                        AgentFailureRow(failure: failure)
-                            .alignmentGuide(.leading) { _ in 0 }
-                            .transition(.opacity)
-                    }
-                }
-                .scrollTargetLayout()
-                // Only a send moves in. The real message takes the place of
-                // the one shown for it in the same frame: animating that swap
-                // faded one out and the other in and slid the chat about.
-                .animation(Motion.snappy, value: model.sendSeq)
-                .onChange(of: model.sending.map(\.id)) { old, new in
-                    turnOpeners.formIntersection(new)
-                    if !turnWorking { turnOpeners.formUnion(Set(new).subtracting(old)) }
-                }
-                .environment(\.commandRuns, derived.runs)
-                .environment(\.herdrCites, derived.cites)
-                .environment(\.herdrTurnUsers, derived.turnUsers)
-                .environment(\.herdrQuote, actions.onQuote)
-                .environment(\.herdrRewind, rewindable ? actions.onRewind : nil)
-                .environment(\.herdrEdit, rewindable ? actions.onEdit : nil)
-                .environment(\.herdrRetry, rewindable ? actions.onRetry : nil)
-                .environment(\.herdrBranch, branchable ? actions.onBranch : nil)
-                .environment(\.herdrBranching, branching)
-                .environment(\.citeJumper, actions.jumper)
-                .padding(.horizontal, Theme.Spacing.gutter)
-                .readableColumn()
-                .padding(.top, 12)
-                // The marker is the content's last pixel: one above the end
-                // padding made every pin to it pull the page back by that
-                // padding, against the anchor holding the true end.
-                .padding(.bottom, 11)
-                .overlay(alignment: .bottom) { Color.clear.frame(height: 1).id("bottom").background { TouchRippleProbe() } }
-                .background {
-                    ScrollViewFinder {
-                        prependHold.attach($0)
-                        railGrip.attach($0)
-                        blankWatch.attach($0)
-                        if endGap.scrollView !== $0 {
-                            endGap.scrollView = $0
-                            // A fresh scroll view reports no first value:
-                            // read it once it has laid out.
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(300))
-                                syncEnd()
-                            }
-                        }
-                    }
-                }
-                // iOS 17 fallback; iOS 18+ uses thresholded `onScrollGeometryChange` below.
-                .modifier(LegacyAgentEndGapModifier(
-                    endGap: endGap,
-                    viewport: viewport,
-                    bottomSlack: Self.bottomSlack,
-                    following: $following,
-                    atBottom: atBottom,
-                    prependHolding: prependHold.isHolding,
-                    onMeasureEnd: { measureEnd() },
-                    onCancelRailJump: {
-                        railJumpTask?.cancel()
-                        railJumpTask = nil
-                    }
-                ))
+        let restarted = restart.flatMap { $0.anchored && $0.finished != nil ? $0 : nil }
+        let query = finding ? findQuery.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let rows = AgentListContent(
+            paneID: model.paneID,
+            older: derived.olderGroups,
+            live: derived.liveGroups,
+            ends: derived.ends,
+            held: derived.held,
+            liveThoughtID: derived.liveThoughtID,
+            sending: model.sending,
+            hasOlder: model.hasOlder,
+            loadingOlder: model.loadingOlder,
+            failure: failure,
+            restartAfter: restarted?.afterItemID,
+            restartedAt: restarted?.finished,
+            markedRow: markedRow,
+            citeMark: citeMark,
+            flashedRow: flashedRow,
+            impactToken: impactToken,
+            find: query.isEmpty ? nil : AgentFindMark(query: query, current: nil),
+            findRow: query.isEmpty ? nil : currentFind?.item,
+            findCurrent: query.isEmpty ? nil : currentFind.map { AgentFindMark(query: query, current: $0, pop: findPop, popAt: findPopAt) }
+        )
+        let rowEnv = AgentRowEnvironment(
+            app: app,
+            lightbox: lightbox,
+            flight: model.flight,
+            arrivals: model.arrivals,
+            paneID: model.paneID,
+            computer: computer,
+            openURL: openURL,
+            openOnComputer: openOnComputer,
+            runs: derived.runs,
+            cites: derived.cites,
+            turnUsers: derived.turnUsers,
+            quote: actions.onQuote,
+            rewind: rewindable ? actions.onRewind : nil,
+            edit: rewindable ? actions.onEdit : nil,
+            retry: rewindable ? actions.onRetry : nil,
+            branch: branchable ? actions.onBranch : nil,
+            branching: branching,
+            jumper: actions.jumper,
+            openSubagent: actions.onOpenSubagent,
+            sendPrompt: actions.onSendPrompt
+        )
+        let page = ZStack(alignment: .bottom) {
+            AgentChatList(
+                handle: list,
+                content: rows,
+                env: rowEnv,
+                sendSeq: model.sendSeq,
+                ripple: ripple,
+                touchRipples: touchRipples,
+                stillWater: stillWater,
+                safeArea: listSafeArea,
+                railGrip: railGrip,
+                railHeld: railHeld,
+                showsIndicator: marks.count <= 1 || finding,
+                onLoadEarlier: { loadOlder() },
+                onFollowChanged: { if following != $0 { following = $0 } },
+                onAtBottomChanged: { if atBottom != $0 { atBottom = $0 } },
+                onDragBegan: {
+                    cancelRailJump()
+                    findFromEnd = false
+                },
+                onViewportChanged: { viewport = $0 },
+                onRailReport: { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
+            )
+            .ignoresSafeArea(.all)
+            // What the header, the composer's band, the keyboard and a side
+            // bar take from the list, which runs under them all. Not itself
+            // ignoring the safe area: that would read as none.
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { listSafeArea = $0 }
+        }
+        // A sent message's wave runs up through the rows from the composer.
+        .sendRippleHost(ripple)
+        .touchRippleHost(touchRipples)
+        .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
+        .onChange(of: model.sending.map(\.id)) { old, new in
+            turnOpeners.formIntersection(new)
+            if !turnWorking { turnOpeners.formUnion(Set(new).subtracting(old)) }
+        }
+        .task(id: settledStepSig) {
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            await model.resolveStepSummaries(agents.backend, groups: derived.olderGroups + derived.liveGroups, working: working)
+        }
+        #if DEBUG
+        .onAppear {
+            ScrollStress.startIfAsked()
+            DevPerf.items = { [model] in model.items.count }
+            StreamStress.startIfAsked()
+        }
+        .task {
+            // A row at the top, the rest running under the composer:
+            // ALMA_DEV_SCROLL_TO=<item id>.
+            guard let id = ProcessInfo.processInfo.environment["ALMA_DEV_SCROLL_TO"] else { return }
+            try? await Task.sleep(for: .seconds(5))
+            stopFollowing()
+            list.scroll(to: id, fraction: 0, animated: false)
+        }
+        .task {
+            // "Load earlier" for a simulator run: ALMA_DEV_LOAD_OLDER=1
+            // puts the first row on top, then loads; =N loads N pages,
+            // one after another.
+            guard let n = ProcessInfo.processInfo.environment["ALMA_DEV_LOAD_OLDER"].flatMap(Int.init), n > 0 else { return }
+            try? await Task.sleep(for: .seconds(5))
+            stopFollowing()
+            if let first = model.items.first?.id { list.scroll(to: first, fraction: 0, animated: false) }
+            for _ in 0..<n {
+                try? await Task.sleep(for: .seconds(3))
+                loadOlder()
             }
-            .modifier(AgentScrollEndGeometryModifier(
-                following: following,
-                bottomSlack: Self.bottomSlack
-            ) { old, now in
-                endGap.value = now.atVeryEnd ? 0 : (now.atBottom ? min(Self.bottomSlack, 16) : Self.bottomSlack + 1)
-                if atBottom != now.atBottom {
-                    atBottom = now.atBottom
-                }
-                if following, !now.atBottom, !prependHold.isHolding,
-                   old.followOffsetBucket != 0, now.followOffsetBucket < old.followOffsetBucket,
-                   (Date() >= endGap.resizedUntil || now.farAbove) {
-                    railJumpTask?.cancel()
-                    railJumpTask = nil
-                    following = false
-                }
-            })
-            .coordinateSpace(.named("agentChat"))
-            // The scroll view's own size is the reading area; the composer's
-            // inset is outside it.
-            // A short conversation sits at the top and doesn't move as the
-            // reading area settles, so its end is measured again from here.
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                if viewport > 0, abs(h - viewport) > 1 {
-                    endGap.resizedUntil = Date().addingTimeInterval(1.5)
-                }
-                viewport = h
-                measureEnd()
-            }
-            .chatScrollAnchor(following: following)
-            // A fresh identity lays the whole page out again from the bottom
-            // anchor; only BlankWatch's rebuild ever changes it.
-            .id(pageGeneration)
-            .onScrollMovement { [blankWatch] moving in
-                blankWatch.scrolling = moving
-                if !moving, !blankWatch.anyShown { blankWatch.check("scroll at rest") }
-                if !moving { syncEnd() }
-            }
-            .onVisibleRows { [blankWatch] ids in
-                blankWatch.setVisibleTargets(ids, generation: watchGen)
-            }
-            // Coming to rest resumes following only at the very end: within
-            // the arrow's slack, a short pull up was snapped straight back.
-            .onScrollDrag { dragging in
-                if dragging {
-                    railJumpTask?.cancel()
-                    railJumpTask = nil
-                    following = false
-                } else if !railHeld, railJumpTask == nil {
-                    following = endGap.value <= 2
-                }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            // A tap on the conversation puts the keyboard away, as in Alma's own chats.
-            .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
-            .chatScrollEdges(bottom: false)
-            .trackpadScrollable()
-            .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
-            // A sent message's wave runs up through the rows from the composer.
-            .sendRippleHost(ripple)
-            .touchRippleHost(touchRipples)
-            .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
-            .environment(\.herdrPaneID, model.paneID)
-            .environment(\.herdrArrivals, model.arrivals)
-            .environment(model.flight)
-            .environment(\.openHerdrSubagent, actions.onOpenSubagent)
-            .environment(\.herdrSendPrompt, actions.onSendPrompt)
-            .task(id: settledStepSig) {
-                try? await Task.sleep(for: .milliseconds(60))
-                guard !Task.isCancelled else { return }
-                await model.resolveStepSummaries(agents.backend, groups: derived.olderGroups + derived.liveGroups, working: working)
-            }
-            let scrollLive = scrollBase
-            #if DEBUG
-            .onAppear {
-                ScrollStress.startIfAsked()
-                DevPerf.items = { [model] in model.items.count }
-                StreamStress.startIfAsked()
-            }
-            .task {
-                // A row at the top, the rest running under the composer:
-                // ALMA_DEV_SCROLL_TO=<item id>.
-                guard let id = ProcessInfo.processInfo.environment["ALMA_DEV_SCROLL_TO"] else { return }
-                try? await Task.sleep(for: .seconds(5))
-                following = false
-                proxy.scrollTo(id, anchor: .top)
-            }
-            .task {
-                // "Load earlier" for a simulator run: ALMA_DEV_LOAD_OLDER=1
-                // puts the first row on top, then loads; =N loads N pages,
-                // one after another.
-                guard let n = ProcessInfo.processInfo.environment["ALMA_DEV_LOAD_OLDER"].flatMap(Int.init), n > 0 else { return }
-                try? await Task.sleep(for: .seconds(5))
-                following = false
-                if let first = model.items.first?.id { proxy.scrollTo(first, anchor: .top) }
-                for _ in 0..<n {
-                    try? await Task.sleep(for: .seconds(3))
-                    loadOlder()
-                }
-            }
-            #endif
-            // The chip row grows the band under the conversation; at the
-            // end, the last message rises over it rather than under it.
-            .onChange(of: ships || !replies.isEmpty) { _, shown in
-                guard shown, following else { return }
-                DispatchQueue.main.async {
-                    withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
-            }
+        }
+        #endif
+        let live = page
             .onChange(of: model.appendCount) { oldCount, newCount in
                 #if DEBUG
                 DevPerf.appends += 1
@@ -2593,89 +2448,43 @@ private struct AgentChatView: View {
                     unseenBelow += newCount - oldCount
                 }
                 settleLongRun()
-                // The scroll anchor keeps the end in view while following
-                // (iOS 18+); pinning as well made the two fight. Before
-                // that, a jump, not an animation: items stream in every
-                // second while the agent works.
-                if #unavailable(iOS 18), following { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-            // Back to the end: the anchor there takes over.
             .onChange(of: following) { _, now in
-                if now {
-                    prependHold.end()
-                    unseenBelow = 0
-                }
+                if now { unseenBelow = 0 }
             }
             .onChange(of: pane.id) { _, _ in
                 unseenBelow = 0
-                endGap.hasFrame = false
-                endGap.topY = 0
-                endGap.endY = 0
-                railJumpTask?.cancel()
-                railJumpTask = nil
+                cancelRailJump()
                 railTracker.reset()
-                blankWatch.reset()
-                pageGeneration = blankWatch.generation
             }
-            .onDisappear {
-                railJumpTask?.cancel()
-                railJumpTask = nil
-                blankWatch.onScreen = false
-                blankWatch.cancel()
-            }
-            .onAppear {
-                watchForBlank(proxy)
-                // Once the page has laid out, and again once the fresh
-                // fetch has had time to land with the same rows.
-                blankWatch.check("opened", after: 900)
-            }
-            // The keyboard coming up or going down, the reading area
-            // resized, the app back in front: each can leave the lazy stack
-            // with no row realized where the page now is.
-            .onChange(of: viewport) { blankWatch.check("resized") }
-            .onChange(of: keyboardDocked) {
-                blankWatch.check("keyboard", after: 600)
-                #if DEBUG
-                blankWatch.devThrow()
-                #endif
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { blankWatch.check("back to the app", after: 600) }
-            }
-            .onChange(of: model.items.count) { blankWatch.check("rows changed", restart: false) }
+            .onDisappear { cancelRailJump() }
             .onChange(of: following, initial: true) { _, now in model.readerAtEnd = now }
-            scrollLive
-            // The history started over: what was held is gone.
+            // The history started over.
             .onChange(of: model.olderCount) { old, now in
-                if now < old { prependHold.end(); settledLive = 0 }
+                if now < old { settledLive = 0 }
             }
             .onChange(of: citeJump) { _, jump in
                 guard let jump else { return }
-                self.jump(jump, proxy)
+                self.jump(jump)
             }
-            .onChange(of: findReveal) { revealFind(proxy) }
+            .onChange(of: findReveal) { revealFind() }
             .onChange(of: currentFindKey) { _, key in
                 // Another match, not more letters typed on the same one.
                 guard key != nil else { return }
                 findPop += 1
                 findPopAt = Date()
             }
+        return live
             .onChange(of: atBottom) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
             .onChange(of: viewport) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
             .onChange(of: marksKey, initial: true) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
-            .turnRail(marks, current: railCurrent, hidden: finding, grip: railGrip, hold: { railHeld = $0 }) { railJump($0, proxy) }
-            .onChange(of: sentCount) { _, _ in
-                // A message sent is a message the reader wants to see land,
-                // wherever they were reading.
-                railJumpTask?.cancel()
-                railJumpTask = nil
-                following = true
-                scrollToEnd(proxy)
-            }
+            .turnRail(marks, current: railCurrent, hidden: finding, grip: railGrip, hold: { railHeld = $0 }) { railJump($0) }
+            // A message sent is a message the reader wants to see land,
+            // wherever they were reading.
+            .onChange(of: sentCount) { followToEnd() }
+            .onChange(of: endTaps) { followToEnd() }
             .overlay(alignment: .bottomTrailing) {
-                // Only the arrow animates: on the whole scroll view this animated
-                // every row's layout each time the end came in or out of view.
-                // Beside it while a phone's keyboard is up, the button that
+                // Beside the ↓ while a phone's keyboard is up, the button that
                 // puts the keyboard away, as Alma's own chats have: an empty
                 // chat has nothing to tap or drag to let it go.
                 HStack(spacing: 8) {
@@ -2690,13 +2499,24 @@ private struct AgentChatView: View {
                 .animation(Motion.snappy, value: showsEndArrow)
                 .animation(Motion.snappy, value: showsHideKeyboard)
             }
-            .onChange(of: endTaps) {
-                railJumpTask?.cancel()
-                railJumpTask = nil
-                following = true
-                scrollToEnd(proxy)
-            }
-        }
+    }
+
+    /// To the end, and staying there as the agent writes.
+    private func followToEnd() {
+        cancelRailJump()
+        following = true
+        list.scrollToEnd()
+    }
+
+    /// The page stays where it is put, whatever comes in under it.
+    private func stopFollowing() {
+        following = false
+        list.stopFollowing()
+    }
+
+    private func cancelRailJump() {
+        railJumpTask?.cancel()
+        railJumpTask = nil
     }
 
     private var showsEndArrow: Bool { !atBottom && !model.items.isEmpty }
@@ -2758,41 +2578,26 @@ private struct AgentChatView: View {
     /// Lands the message picked on the rail at the top of the reading area.
     /// One from before the pages read is loaded first in large pages and
     /// committed once; a newer pick or manual drag cancels the seek in flight.
-    private func railJump(_ id: String, _ proxy: ScrollViewProxy) {
+    private func railJump(_ id: String) {
         railJumpTask?.cancel()
-        following = false
+        stopFollowing()
         let task = Task { @MainActor in
             let loadedPages = !model.has(id)
             if loadedPages {
-                prependHold.hold()
                 let loaded = await model.loadUntil(id, backend: agents.backend)
                 guard !Task.isCancelled, loaded else { return }
-                // Let the lazy stack commit the prepended rows before jumping.
-                try? await Task.sleep(for: .milliseconds(80))
+                // The list takes the new rows with the page's next update.
+                for _ in 0..<30 where !list.has(id) {
+                    try? await Task.sleep(for: .milliseconds(16))
+                }
             }
             guard !Task.isCancelled else { return }
-            // Off to another place: nothing on screen is to be kept still.
-            // A hold left from "Load earlier" moved the offset back by every
-            // row measured above on the way, against the scroll, and a
-            // scrub up the rail through a long history never came to rest.
-            prependHold.end()
-            // Animating a spring across hundreds of newly-prepended lazy rows
-            // stalls UIKit while estimating intermediate frames; jump directly
-            // when loading pages or jumping inside a large transcript.
-            let animate = !reduceMotion && !loadedPages && model.items.count <= 200
+            // Reduce Motion, or pages just loaded: there at once.
+            let animate = !reduceMotion && !loadedPages
+            guard list.scroll(to: id, fraction: 0, animated: animate) else { return }
             if animate {
-                withAnimation(Motion.settle) { proxy.scrollTo(id, anchor: .top) }
                 try? await Task.sleep(for: .milliseconds(350))
                 guard !Task.isCancelled else { return }
-                withAnimation(Motion.settle) { proxy.scrollTo(id, anchor: .top) }
-            } else {
-                proxy.scrollTo(id, anchor: .top)
-                for wait in [180, 350] {
-                    try? await Task.sleep(for: .milliseconds(wait))
-                    guard !Task.isCancelled else { return }
-                    proxy.scrollTo(id, anchor: .top)
-                    if railTracker.hasLaidOut(id) { break }
-                }
             }
             flashedRow = id
             impactToken += 1
@@ -2820,7 +2625,7 @@ private struct AgentChatView: View {
         actions.sendPrompt = { [agents, pane, model] text in
             // As the composer sends: shown at once, taken back only when it surely never went.
             let shown = model.send(text)
-            following = true
+            followToEnd()
             Task {
                 let outcome: HerdrSendOutcome
                 do {
@@ -2833,65 +2638,19 @@ private struct AgentChatView: View {
         }
     }
 
-    /// A group's place in the transcript: its row, the footer of a turn it
-    /// ends, a restart after it. One view, however many of those there are:
-    /// a lazy stack counts its rows by asking every element of its ForEach
-    /// how many views it makes, so an element of one to three had it walk
-    /// the whole history on every pass, and a long chat dropped frames all
-    /// the way up.
-    private func entry(_ group: AgentChatGroup, held: Set<String>, liveThoughtID: String?, end: AgentTurnEnd?, marks: [TurnRailMark], firstLoadedUserId: String?, holdPlace: Bool = false, generation: Int) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            row(group, held: held, liveThoughtID: liveThoughtID)
-                .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
-            if let end { AgentTurnFooter(end: end) }
-            restartLine(after: group)
-        }
-        .holdsPlace(prependHold, primary: false, when: holdPlace)
-        .onRowShown { [blankWatch] in blankWatch.row(group.id, shown: $0, generation: generation) }
-        .onDisappear { [blankWatch] in blankWatch.row(group.id, shown: false, generation: generation) }
-        // The row's left edge is its own, said outright. Asked of the stack,
-        // the stack asked each of its rows, and they theirs, down through
-        // every paragraph, list and code block: every pass over the stack
-        // measured every reply in it all over again, on each item the agent
-        // wrote and on each frame of a reply flowing in.
-        .alignmentGuide(.leading) { _ in 0 }
-        .id(group.id)
-    }
-
-    private func row(_ group: AgentChatGroup, held: Set<String>, liveThoughtID: String?) -> some View {
-        AgentChatGroupView(
-            group: group,
-            held: group.isSteps && held.contains(group.id),
-            liveThought: group.isSteps && liveThoughtID != nil && group.items.last?.id == liveThoughtID
-        )
-            .equatable()
-            .sendRippleRow()
-            .environment(\.citeMark, markedRow == group.id ? citeMark : nil)
-            .environment(\.agentFindMark, findMark(group.id))
-            .background {
-                if flashedRow == group.id {
-                    ImpactFrame(token: impactToken, cornerRadius: 16).padding(.horizontal, -10)
-                }
-            }
-    }
-
     /// A cite card's jump, as in Alma's own chats: up to the source, then
     /// its passage marked; a passage not found there lights the row.
-    private func jump(_ jump: AgentCiteJump, _ proxy: ScrollViewProxy) {
+    private func jump(_ jump: AgentCiteJump) {
         let id = jump.cite.messageId
-        following = false
-        prependHold.end()
+        stopFollowing()
         markedRow = nil
         citeMark = nil
         flashedRow = nil
         Task { @MainActor in
             // Reduce Motion: there at once, no glide past the rows between.
-            withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .center) }
-            // Rows the lazy stack only estimated are measured on the way:
-            // once more, where they really are.
+            list.scroll(to: id, fraction: 0.5, animated: !reduceMotion)
             try? await Task.sleep(for: .milliseconds(350))
             guard citeJump == jump else { return }
-            withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(id, anchor: .center) }
             if CiteMark.marks(jump.cite, inMarkdown: model.items.first { $0.id == id }?.text ?? "") {
                 markedRow = id
                 await CiteMark.play(jump.cite, current: { citeJump == jump }) { mark in
@@ -2927,14 +2686,6 @@ private struct AgentChatView: View {
 
     private var currentFind: AgentFindHit? { findHits.indices.contains(findIndex) ? findHits[findIndex] : nil }
 
-    /// The row's marks: every match while the bar has a query, and the
-    /// current match on its row.
-    private func findMark(_ row: String) -> AgentFindMark? {
-        guard finding, case let q = findQuery.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty else { return nil }
-        guard let current = currentFind, current.item == row else { return AgentFindMark(query: q, current: nil) }
-        return AgentFindMark(query: q, current: current, pop: findPop, popAt: findPopAt)
-    }
-
     /// Which match is current: its item, paragraph and place there, which
     /// more letters typed on it keep.
     private var currentFindKey: String? {
@@ -2948,6 +2699,7 @@ private struct AgentChatView: View {
             findFocus += 1
             return
         }
+        findFromEnd = false
         withAnimation(Motion.snappy) { finding = true }
     }
 
@@ -2983,7 +2735,8 @@ private struct AgentChatView: View {
             findIndex = min(findIndex, findHits.count - 1)
             return
         }
-        findIndex = atBottom ? findHits.count - 1 : 0
+        findFromEnd = findFromEnd || atBottom
+        findIndex = findFromEnd ? findHits.count - 1 : 0
         findReveal += 1
     }
 
@@ -2992,6 +2745,7 @@ private struct AgentChatView: View {
     /// until one holds a match.
     private func findStep(_ d: Int) {
         guard !findLoading else { return }
+        findFromEnd = false
         if d < 0, findIndex == 0 || findHits.isEmpty, model.hasOlder {
             findOlder()
             return
@@ -3005,8 +2759,7 @@ private struct AgentChatView: View {
         let backend = agents.backend
         let first = findHits.first
         findLoading = true
-        following = false
-        prependHold.hold()
+        stopFollowing()
         Task { @MainActor in
             for _ in 0..<20 {
                 let before = model.olderCount
@@ -3030,7 +2783,6 @@ private struct AgentChatView: View {
                     }
                     break
                 }
-                if !following { prependHold.hold() }
             }
             findLoading = false
         }
@@ -3039,103 +2791,18 @@ private struct AgentChatView: View {
     /// Scrolls the current match into view: the row's point as far down
     /// as the match is put as far down the screen, so a long reply shows
     /// the match rather than its middle.
-    private func revealFind(_ proxy: ScrollViewProxy) {
+    private func revealFind() {
         guard let hit = currentFind else { return }
-        following = false
-        let anchor = UnitPoint(x: 0.5, y: min(0.8, max(0.2, hit.depth)))
-        prependHold.end()
-        withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(hit.item, anchor: anchor) }
-        Task { @MainActor in
-            // Rows the lazy stack only estimated are measured on the way:
-            // once more, where they really are.
-            try? await Task.sleep(for: .milliseconds(350))
-            guard currentFind == hit else { return }
-            withAnimation(reduceMotion ? nil : Motion.settle) { proxy.scrollTo(hit.item, anchor: anchor) }
-        }
+        stopFollowing()
+        list.scroll(to: hit.item, fraction: min(0.8, max(0.2, hit.depth)), animated: !reduceMotion)
     }
 
-    /// Loads the page before the first row. Reading back (not following),
-    /// the rows on screen stay where they are: the hold moves the offset by
-    /// whatever lands above, in the same layout pass. Following, the end is
-    /// anchored and nothing on screen moves anyway.
+    /// Loads the page before the first row. The list keeps the rows on
+    /// screen where they are as it lands above them.
     private func loadOlder() {
         let backend = agents.backend
         guard model.hasOlder, !model.loadingOlder else { return }
-        if !following { prependHold.hold() }
         Task { await model.loadOlder(backend) }
-    }
-
-    /// Hands BlankWatch what it needs from this page; see BlankWatch.
-    private func watchForBlank(_ proxy: ScrollViewProxy) {
-        let watch = blankWatch
-        watch.onScreen = true
-        watch.following = { following }
-        watch.toEnd = { proxy.scrollTo("bottom", anchor: .bottom) }
-        watch.rebuild = {
-            let restore = following ? nil : watch.lastAnchorID
-            if restore == nil { following = true }
-            pageGeneration = watch.generation
-            if let restore {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(80))
-                    guard !following else { return }
-                    var t = Transaction()
-                    t.disablesAnimations = true
-                    withTransaction(t) { proxy.scrollTo(restore, anchor: .top) }
-                }
-            }
-        }
-        #if DEBUG
-        watch.devHide = { devRowsOut = $0 }
-        #endif
-        let paneID = model.paneID
-        watch.log = { [model] line in
-            Log.view.error("herdr chat \(paneID): \(line) items=\(model.items.count) sending=\(model.sending.count)")
-        }
-    }
-
-    private func measureEnd() {
-        if #available(iOS 18, *) { return }
-        endGap.value = endGap.endY - viewport
-        let near = endGap.value <= Self.bottomSlack
-        if near != atBottom {
-            atBottom = near
-            following = near
-        }
-    }
-
-    /// Where the end is, read off the scroll view itself, at rest. The
-    /// geometry hook reports changes only, so a fresh scroll view (BlankWatch's
-    /// rebuild, the transcript back after a reload) kept the old one's "above
-    /// the end", and the ↓ stayed at the end however far it was scrolled down.
-    /// And a fling's finger lifts short of the end, so `onScrollDrag` left it
-    /// not following: the rows the agent kept writing pushed the end away and
-    /// the ↓ came straight back. Resting at the very end follows again.
-    private func syncEnd() {
-        guard #available(iOS 18, *), let sv = endGap.scrollView, sv.window != nil, sv.bounds.height > 0 else { return }
-        let inset = sv.adjustedContentInset
-        let maxOffset = max(sv.contentSize.height + inset.bottom - sv.bounds.height, -inset.top)
-        let dist = maxOffset - sv.contentOffset.y
-        let near = dist <= Self.bottomSlack
-        endGap.value = dist <= 2 ? 0 : (near ? min(Self.bottomSlack, 16) : Self.bottomSlack + 1)
-        if atBottom != near { atBottom = near }
-        if dist <= 2, !following, !railHeld, railJumpTask == nil, !prependHold.isHolding, !sv.isTracking {
-            following = true
-        }
-    }
-
-    /// Pins the end, then again without animation while rows that just
-    /// appeared measured taller than estimated and the end slipped away.
-    /// The arrow's slack is no test here: short of the end is short.
-    private func scrollToEnd(_ proxy: ScrollViewProxy) {
-        withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
-            for _ in 0..<3 where following && endGap.value > 2 {
-                proxy.scrollTo("bottom", anchor: .bottom)
-                try? await Task.sleep(for: .milliseconds(120))
-            }
-        }
     }
 }
 
@@ -4509,78 +4176,10 @@ private struct AgentPromptBanner: View {
 
 // MARK: - Composer
 
-/// Text and photos for the agent.
 /// What's typed and attached in an agent's composer but not sent, per pane,
 /// so leaving the chat and coming back finds it there. The text is also
 /// kept across launches; attachments (already on the computer, or still
 /// going up) last while the app runs.
-private struct AgentScrollEndBucket: Equatable {
-    let atBottom: Bool
-    let atVeryEnd: Bool
-    let farAbove: Bool
-    let followOffsetBucket: Int
-}
-
-private struct AgentScrollEndGeometryModifier: ViewModifier {
-    let following: Bool
-    let bottomSlack: CGFloat
-    let onChange: (AgentScrollEndBucket, AgentScrollEndBucket) -> Void
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18, *) {
-            content.onScrollGeometryChange(for: AgentScrollEndBucket.self) { g in
-                let dist = g.endOffsetY - g.contentOffset.y
-                let atBottom = dist <= bottomSlack
-                let atVeryEnd = dist <= 2
-                let farAbove = g.containerSize.height > 0 && dist > bottomSlack * 3
-                let bucket = (following && !atBottom) ? Int((g.contentOffset.y / 8).rounded()) : 0
-                return AgentScrollEndBucket(
-                    atBottom: atBottom,
-                    atVeryEnd: atVeryEnd,
-                    farAbove: farAbove,
-                    followOffsetBucket: bucket
-                )
-            } action: { old, now in
-                onChange(old, now)
-            }
-        } else {
-            content
-        }
-    }
-}
-
-private struct LegacyAgentEndGapModifier: ViewModifier {
-    let endGap: AgentChatView.Gap
-    let viewport: CGFloat
-    let bottomSlack: CGFloat
-    @Binding var following: Bool
-    let atBottom: Bool
-    let prependHolding: Bool
-    let onMeasureEnd: () -> Void
-    let onCancelRailJump: () -> Void
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18, *) {
-            content
-        } else {
-            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("agentChat")) } action: { frame in
-                let prevTop = endGap.topY
-                let had = endGap.hasFrame
-                endGap.topY = frame.minY
-                endGap.endY = frame.maxY
-                endGap.hasFrame = true
-                onMeasureEnd()
-                let farAboveEnd = viewport > 0 && endGap.value > bottomSlack * 3
-                let pulledUp = had && frame.minY > prevTop + 1 && (Date() >= endGap.resizedUntil || farAboveEnd)
-                if following, !atBottom, pulledUp, !prependHolding {
-                    onCancelRailJump()
-                    following = false
-                }
-            }
-        }
-    }
-}
-
 @MainActor
 enum AgentComposerDrafts {
     /// Per paired computer (MacScope): herdr's pane ids are each computer's own.
@@ -4679,6 +4278,7 @@ struct ComposerCommand: Equatable {
     let text: String
 }
 
+/// Text and photos for the agent.
 private struct AgentComposer: View {
     let agents: AgentsModel
     let pane: HerdrPane

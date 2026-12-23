@@ -190,8 +190,8 @@ extension View {
     /// page colour only ever read as a flat wash next to the top's blur).
     /// Before 26.1 the rows fade into the page, over a short run. Without
     /// `page`, glass that thickens downward (`BottomGlassFade`), drawn by
-    /// us on 26.1+ too. (The chat turns the 26.1+ edge effect off
-    /// with `chatScrollEdges(bottom: false)`: the composer sits on the rows.)
+    /// us on 26.1+ too. (The chat's list hides the 26.1+ edge effect at its
+    /// bottom: the composer sits on the rows.)
     func bottomBand<Band: View>(page: Color? = nil, @ViewBuilder _ band: () -> Band) -> some View {
         modifier(BottomBand(page: page, band: band()))
     }
@@ -223,40 +223,6 @@ extension View {
     func onScrollMovement(_ action: @escaping (Bool) -> Void) -> some View {
         if #available(iOS 18, *) {
             self.onScrollPhaseChange { _, phase in action(phase != .idle) }
-        } else {
-            self
-        }
-    }
-
-    /// Reports the ids of the scroll targets on screen (rows of a
-    /// `scrollTargetLayout`). Nothing before iOS 18.
-    @ViewBuilder
-    func onVisibleRows(_ action: @escaping ([String]) -> Void) -> some View {
-        if #available(iOS 18, *) {
-            self.onScrollTargetVisibilityChange(idType: String.self, threshold: 0.05, action)
-        } else {
-            self
-        }
-    }
-
-    /// Reports this one row coming on screen or leaving it, for rows that
-    /// are not targets of a `scrollTargetLayout`. Same threshold as
-    /// `onVisibleRows`. Nothing before iOS 18.
-    @ViewBuilder
-    func onRowVisibility(_ action: @escaping (Bool) -> Void) -> some View {
-        if #available(iOS 18, *) {
-            self.onScrollVisibilityChange(threshold: 0.05, action)
-        } else {
-            self
-        }
-    }
-
-    /// Reports this row showing on screen by any sliver at all, or none of
-    /// it. Nothing before iOS 18.
-    @ViewBuilder
-    func onRowShown(_ action: @escaping (Bool) -> Void) -> some View {
-        if #available(iOS 18, *) {
-            self.onScrollVisibilityChange(threshold: 0.001, action)
         } else {
             self
         }
@@ -315,34 +281,6 @@ extension View {
     func onRestPastEnd(_ action: @escaping () -> Void) -> some View {
         if #available(iOS 18, *) {
             self.modifier(PastEndWatch(action: action))
-        } else {
-            self
-        }
-    }
-
-    /// A conversation scrolled with an iPad's trackpad: content slides
-    /// under a pointer that stays put, and every button in a row (each
-    /// folded "Ran N commands" line, a cite, a copy button) took the
-    /// pointer's automatic hover effect as it passed under it — a hit test
-    /// and a highlight animation per row per frame, so trackpad scrolling
-    /// stuttered where a finger's didn't (Discord: Ian). Rows answer the
-    /// pointer's click as before; they no longer light up as it passes.
-    func trackpadScrollable() -> some View {
-        hoverEffectDisabled()
-    }
-
-    /// The conversation: a soft edge at the top. The header is floating
-    /// glass (a title capsule and circle buttons), so the rows blur out
-    /// progressively under it, the way Amp's do, with no band behind it.
-    /// (A hard edge drew a full-width opaque strip behind the capsules.)
-    /// `bottom: false`: no edge effect under the composer at all; rows run
-    /// on under its glass, as in Messages.
-    @ViewBuilder
-    func chatScrollEdges(bottom: Bool = true) -> some View {
-        if #available(iOS 26, *) {
-            self.scrollEdgeEffectStyle(.soft, for: .top)
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
-                .scrollEdgeEffectHidden(!bottom, for: .bottom)
         } else {
             self
         }
@@ -518,8 +456,8 @@ private struct BottomBand<Band: View>: ViewModifier {
             if page != nil {
                 return AnyView(content.safeAreaBar(edge: .bottom, spacing: 0) { band })
             }
-            // Our own glass, not the system's edge effect (the scroll view
-            // hides that: `chatScrollEdges(bottom: false)`), which lifted
+            // Our own glass, not the system's edge effect (the chat's
+            // list hides that), which lifted
             // the dark page to a flat grey under the composer.
             return AnyView(content.safeAreaBar(edge: .bottom, spacing: 0) {
                 band.background(alignment: .top) {

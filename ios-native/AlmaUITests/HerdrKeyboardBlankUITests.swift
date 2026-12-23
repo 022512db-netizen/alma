@@ -2,10 +2,11 @@ import XCTest
 
 /// The agent chat never rests blank around the keyboard: its rows stay on
 /// screen as the keyboard comes up and goes down, again and again, at the
-/// end of a long chat and part way up it ("有些情况下还是会突然看不到消息列表，
+/// end of a long chat and part way up it ("手机在这种状态下，消息列表还是会消失",
+/// "有些情况下还是会突然看不到消息列表，
 /// 需要关一下键盘或者滑动一下才能够看到"). Judged from the screen's pixels,
-/// not the accessibility tree: a lazy stack that realized no row and one
-/// that realized rows it never drew look the same to the reader.
+/// not the accessibility tree: no row built and rows built but never drawn
+/// look the same to the reader.
 final class HerdrKeyboardBlankUITests: XCTestCase {
     private var dir: String? { ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] }
 
@@ -109,7 +110,7 @@ final class HerdrKeyboardBlankUITests: XCTestCase {
             print("KBBLANK \(tag) round=\(i) down=\(down.map { String(format: "%.2fs", $0) } ?? "BLANK")")
             if down == nil { blanks.append("\(tag) \(i) keyboard down") }
             if i % 3 == 2 {
-                app.scrollViews.firstMatch.swipeDown(velocity: .slow)
+                app.collectionViews["agentChatList"].swipeDown(velocity: .slow)
                 sleep(1)
             }
         }
@@ -129,21 +130,29 @@ final class HerdrKeyboardBlankUITests: XCTestCase {
         cycle(app, "offer")
     }
 
-    /// The simulator never goes blank by itself, so the page is thrown
-    /// where no row is laid out each time the keyboard moves (the state
-    /// the phone was seen in): the rows are back on their own within two
-    /// seconds, no finger, no keyboard. KB_CONTROL=1 turns the
-    /// watch off, and then the page must stay blank (the test fails).
-    func testThrownPageComesBack() {
-        var env = ["ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_HERDR_LONG": "300", "ALMA_DEV_BLANK_THROW": "1"]
-        if ProcessInfo.processInfo.environment["KB_CONTROL"] == "1" { env["ALMA_DEV_BLANK_WATCH_OFF"] = "1" }
-        let app = launch(env)
-        cycle(app, "thrown", settle: 2, limit: 0.1)
-    }
-
-    /// Thrown, and the nudge doing nothing: the rebuild brings the rows back.
-    func testThrownPageIsRebuilt() {
-        let app = launch(["ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_HERDR_LONG": "300", "ALMA_DEV_BLANK_THROW": "1", "ALMA_DEV_BLANK_STUCK": "1"])
-        cycle(app, "rebuilt", settle: 2, limit: 4.5)
+    /// The state it was reported in: the keyboard stays up, a message goes
+    /// out, the agent starts on it and answers. Read all the way through,
+    /// not only once things have settled.
+    func testRowsStayThroughSendsWithTheKeyboardUp() {
+        let app = launch(["ALMA_DEV_HERDR_OPEN": "p3", "ALMA_DEV_HERDR_ECHO": "1"])
+        keyboardUp(app)
+        sleep(1)
+        var blanks: [String] = []
+        for i in 0..<5 {
+            app.textViews.firstMatch.typeText("Status update \(i)?")
+            let send = app.buttons["Send"].firstMatch
+            guard send.waitForExistence(timeout: 5) else { return XCTFail("no Send button") }
+            send.tap()
+            let start = Date()
+            var n = 0
+            repeat {
+                let ink = ink(app, "send-\(i)-\(n)")
+                if ink < 0.004 { blanks.append("send \(i) at \(String(format: "%.2f", Date().timeIntervalSince(start)))s") }
+                n += 1
+            } while Date().timeIntervalSince(start) < 4
+            print("KBBLANK send round=\(i) shots=\(n)")
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Status update \(i)?")).firstMatch.exists, "message \(i) is not on the page")
+        }
+        XCTAssertTrue(blanks.isEmpty, "blank chat: \(blanks)")
     }
 }

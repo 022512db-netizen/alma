@@ -302,5 +302,77 @@ final class AgentChatClearRegressionTests: XCTestCase {
         let spamDelta = backend.requestedPaths.count - spamReqsBase
         XCTAssertLessThanOrEqual(spamDelta, 6, "expected repeated session_changed to back off")
     }
-}
 
+    /// The Mac reads the very session on screen back with nothing in it while
+    /// its file is written over (an agent compacting): the conversation stays
+    /// and is asked for again.
+    func testTheSameSessionReadEmptyForAMomentKeepsTheChat() async throws {
+        let backend = ScriptedBackend()
+        final class Box: @unchecked Sendable { var mode = "full"; var empties = 0 }
+        let state = Box()
+        backend.handler = { _ in
+            switch state.mode {
+            case "full":
+                return Self.pageResponse(session: "agy-1", start: 0, end: 100, items: [Self.item("m1", "one"), Self.item("m2", "two")])
+            case "empty":
+                state.empties += 1
+                return Self.pageResponse(session: "agy-1", start: 0, end: 0, items: [])
+            default:
+                return Self.pageResponse(session: "agy-1", start: 0, end: 40, items: [Self.item("m2", "two"), Self.item("m3", "three")])
+            }
+        }
+        let model = AgentChatModel(paneID: "p1")
+        model.retryBase = .milliseconds(20)
+        model.retryMax = .milliseconds(80)
+        runs.append(Task { await model.run(backend) })
+        await wait { model.items.count == 2 && !backend.sockets.isEmpty }
+
+        state.mode = "empty"
+        backend.sockets.last?.emit(.object(["type": "session_changed"]))
+        let limit = Date().addingTimeInterval(3)
+        while state.empties < 3, Date() < limit {
+            XCTAssertEqual(model.items.map(\.id), ["m1", "m2"], "an empty read of the same session emptied the chat")
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertGreaterThanOrEqual(state.empties, 3)
+        XCTAssertEqual(model.items.map(\.id), ["m1", "m2"])
+
+        state.mode = "after"
+        await wait { model.items.map(\.id) == ["m2", "m3"] }
+        XCTAssertEqual(model.items.map(\.id), ["m2", "m3"])
+    }
+
+    /// Past the grace the session is taken as empty, and another session's
+    /// empty page (/clear) is taken at once.
+    func testAnEmptySessionIsShownEmptyInTheEnd() async throws {
+        let backend = ScriptedBackend()
+        final class Box: @unchecked Sendable { var session = "s1"; var empty = false }
+        let state = Box()
+        backend.handler = { _ in
+            Self.pageResponse(session: state.session, start: 0, end: state.empty ? 0 : 100, items: state.empty ? [] : [Self.item("m1", "one")])
+        }
+        let model = AgentChatModel(paneID: "p1")
+        model.retryBase = .milliseconds(20)
+        model.retryMax = .milliseconds(80)
+        model.missGrace = 0.3
+        runs.append(Task { await model.run(backend) })
+        await wait { model.items.count == 1 && !backend.sockets.isEmpty }
+        state.empty = true
+        backend.sockets.last?.emit(.object(["type": "session_changed"]))
+        await wait { model.items.isEmpty }
+        XCTAssertTrue(model.items.isEmpty)
+        XCTAssertEqual(model.phase, .ready)
+
+        state.empty = false
+        backend.dropSockets()
+        await wait { model.items.count == 1 && !backend.sockets.isEmpty }
+        model.missGrace = 60
+        state.session = "s2"
+        state.empty = true
+        let from = Date()
+        backend.sockets.last?.emit(.object(["type": "session_changed"]))
+        await wait { model.items.isEmpty }
+        XCTAssertTrue(model.items.isEmpty)
+        XCTAssertLessThan(Date().timeIntervalSince(from), 4, "a new session's empty page is not a miss")
+    }
+}
