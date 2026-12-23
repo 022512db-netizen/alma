@@ -296,8 +296,59 @@ enum RemoteControl {
                 up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
             }
         }
+        let open = parsed.keyCode == CGKeyCode(kVK_Space) && parsed.flags == .maskCommand && !SystemHotKeys.takesCommandSpace
+            ? Self.openWindows() : nil
         post(down)
         post(up)
+        if let open { openSpotlight(unlessAnsweredSince: open, src) }
+    }
+
+    // MARK: - Spotlight
+
+    /// ⌘Space on a Mac whose Spotlight shortcut is off or moved: most often
+    /// a launcher (Raycast, Alfred) has ⌘Space, and it got the press just
+    /// now. With the launcher not running the press reached nothing, and the
+    /// phone's search key did nothing. A launcher shows its window or puts it
+    /// away; when neither happened, Spotlight opens by its own shortcut,
+    /// switched on for that press alone (opening Spotlight.app only brings it
+    /// forward, with no panel).
+    private static func openSpotlight(unlessAnsweredSince before: Set<CGWindowID>, _ src: CGEventSource) {
+        for _ in 0..<14 {
+            usleep(25_000)
+            if openWindows() != before { return }
+        }
+        guard let spot = SystemHotKeys.value(SystemHotKeys.spotlight), spot.keyCode != 0xFFFF,
+              let down = CGEvent(keyboardEventSource: src, virtualKey: spot.keyCode, keyDown: true),
+              let up = CGEvent(keyboardEventSource: src, virtualKey: spot.keyCode, keyDown: false)
+        else { return }
+        down.flags = spot.flags
+        up.flags = spot.flags
+        let off = !SystemHotKeys.enabled(SystemHotKeys.spotlight)
+        if off { SystemHotKeys.set(SystemHotKeys.spotlight, enabled: true) }
+        post(down)
+        post(up)
+        if off {
+            // The window server matches the press as it comes to it.
+            usleep(250_000)
+            SystemHotKeys.set(SystemHotKeys.spotlight, enabled: false)
+        }
+    }
+
+    /// The windows on screen big enough to be a launcher's, but for the
+    /// system's own (a notification, the pointer).
+    private static func openWindows() -> Set<CGWindowID> {
+        let me = Int(ProcessInfo.processInfo.processIdentifier)
+        let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        return Set(all.compactMap { w -> CGWindowID? in
+            guard let id = w[kCGWindowNumber as String] as? Int, (w[kCGWindowOwnerPID as String] as? Int) != me,
+                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
+                  let b = (w[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
+                  b.width >= 200, b.height >= 40,
+                  !["Window Server", "Dock", "Control Center", "Notification Center"]
+                      .contains(w[kCGWindowOwnerName as String] as? String ?? "")
+            else { return nil }
+            return CGWindowID(id)
+        })
     }
 
     /// One half of a key: down or up alone, for a key held as long as the
@@ -622,5 +673,47 @@ enum RemoteControl {
     private static func post(_ event: CGEvent) {
         event.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
         event.post(tap: .cghidEventTap)
+    }
+}
+
+/// The system's own shortcuts (System Settings › Keyboard Shortcuts), read
+/// and switched for this login session through the window server; what the
+/// user set stays as it is on disk.
+enum SystemHotKeys {
+    static let spotlight: Int32 = 64
+    /// "Select the previous / next input source", on ⌘Space on some Macs.
+    private static let inputSources: [Int32] = [60, 61]
+
+    private typealias IsEnabled = @convention(c) (Int32) -> Bool
+    private typealias SetEnabled = @convention(c) (Int32, Bool) -> Int32
+    private typealias GetValue = @convention(c) (Int32, UnsafeMutablePointer<UInt16>, UnsafeMutablePointer<UInt16>, UnsafeMutablePointer<UInt32>) -> Int32
+
+    private static func symbol<T>(_ name: String, as type: T.Type) -> T? {
+        guard let h = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY),
+              let s = dlsym(h, name) else { return nil }
+        return unsafeBitCast(s, to: type)
+    }
+
+    private static let isEnabled = symbol("CGSIsSymbolicHotKeyEnabled", as: IsEnabled.self)
+    private static let setEnabled = symbol("CGSSetSymbolicHotKeyEnabled", as: SetEnabled.self)
+    private static let getValue = symbol("CGSGetSymbolicHotKeyValue", as: GetValue.self)
+
+    static func enabled(_ id: Int32) -> Bool { isEnabled?(id) ?? false }
+
+    static func set(_ id: Int32, enabled: Bool) { _ = setEnabled?(id, enabled) }
+
+    static func value(_ id: Int32) -> (keyCode: CGKeyCode, flags: CGEventFlags)? {
+        var character: UInt16 = 0, code: UInt16 = 0, mods: UInt32 = 0
+        guard let getValue, setEnabled != nil, getValue(id, &character, &code, &mods) == 0 else { return nil }
+        return (code, CGEventFlags(rawValue: UInt64(mods)))
+    }
+
+    /// The system does something with ⌘Space itself: Spotlight, as a Mac
+    /// comes, or the input source.
+    static var takesCommandSpace: Bool {
+        ([spotlight] + inputSources).contains { id in
+            guard enabled(id), let v = value(id) else { return false }
+            return v.keyCode == CGKeyCode(kVK_Space) && v.flags == .maskCommand
+        }
     }
 }
