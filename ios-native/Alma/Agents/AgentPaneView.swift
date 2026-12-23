@@ -356,7 +356,7 @@ extension AgentPaneView {
                         .accessibilityIdentifier("agentFindOpen")
                 }
                 if toggles, !folded { viewSwitch(current).pageHeaderGlyph() }
-                tools(agents, pane, current, roomy: false, folded: folded, toggles: toggles).pageHeaderGlyph()
+                tools(agents, pane, current, roomy: false, folded: folded, toggles: toggles, inHeader: true)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
@@ -378,59 +378,70 @@ extension AgentPaneView {
     /// phone's bar they wait in More. Every one wears the text color, as More
     /// does: a few in the accent read as a second, unrelated set.
     @ViewBuilder
-    private func tools(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, roomy: Bool, folded: Bool = false, toggles: Bool = false) -> some View {
+    private func tools(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, roomy: Bool, folded: Bool = false, toggles: Bool = false, inHeader: Bool = false) -> some View {
         if roomy, current == .chat { findButton }
-        if !folded { appsButton(pane) }
+        if !folded {
+            if inHeader { appsButton(pane).pageHeaderGlyph() } else { appsButton(pane) }
+        }
         // The folder lives here rather than under the title, where it ran
         // under the buttons.
-        Menu("More", systemImage: "ellipsis") {
-            if folded {
-                // A phone's header: Find, the view switch and the apps
-                // wait here, so the title keeps its room (Discord: 许浩然).
-                if toggles {
-                    Button(current == .chat ? "Show Screen" : "Show Chat",
-                           systemImage: current == .chat ? "terminal" : "bubble.left.and.text.bubble.right") {
-                        Haptics.selection()
-                        withAnimation(Motion.snappy) { mode = current == .chat ? .screen : .chat }
-                    }
-                }
-                if current == .chat {
-                    Button("Find in Chat", systemImage: "magnifyingglass") { findInChat() }
-                        .accessibilityIdentifier("agentFindOpen")
-                }
-                Section(computerTitle) {
-                    ForEach(AgentApp.allCases.filter { !$0.needsFolder || pane.cwd != nil }, id: \.self) { picked in
-                        Button(picked.label, systemImage: picked.icon) { open(picked) }
-                    }
-                }
-            }
-            // The whole title, which the bar may have cut short.
-            Section(name(of: pane)) {
-                if current == .screen {
-                    Button("Select Text", systemImage: "character.cursor.ibeam") { screenSelect += 1 }
-                }
-                if let cwd = pane.cwd {
-                    Button("Copy Path", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.string = cwd
-                        Haptics.selection()
-                    }
-                }
-            }
-            if let pr = agents.prs[pane.id] {
-                PRMenuItems(target: PRTarget(pr: pr, pane: pane), agents: agents, merging: $merging)
-            }
-            Section {
-                Button(String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), systemImage: "arrowshape.turn.up.right") {
-                    handOffShown = true
-                }
-                .disabled(!agents.connected)
-                Toggle(isOn: leadMode) {
-                    Label(String(localized: "lead.mode", defaultValue: "Lead mode"), systemImage: "point.3.connected.trianglepath.dotted")
-                }
-                .disabled(!agents.connected)
-            }
+        BarMenu(label: String(localized: "More"), symbol: "ellipsis", inHeader: inHeader, system: roomy, tint: Theme.Text.primary, alone: folded) {
+            moreItems(agents, pane, current, folded: folded, toggles: toggles)
         }
         .tint(Theme.Text.primary)
+    }
+
+    private func moreItems(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, folded: Bool, toggles: Bool) -> [AttachMenuItem] {
+        var items: [AttachMenuItem] = []
+        /// A group under `title`, or under a line alone.
+        func group(_ title: String?, _ rows: [AttachMenuItem]) {
+            guard var first = rows.first else { return }
+            first.startsGroup = true
+            first.groupTitle = title
+            items.append(first)
+            items += rows.dropFirst()
+        }
+        if folded {
+            // A phone's header: Find, the view switch and the apps
+            // wait here, so the title keeps its room (Discord: 许浩然).
+            if toggles {
+                items.append(AttachMenuItem(title: current == .chat ? String(localized: "Show Screen") : String(localized: "Show Chat"),
+                                            image: current == .chat ? "terminal" : "bubble.left.and.text.bubble.right") {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { mode = current == .chat ? .screen : .chat }
+                })
+            }
+            if current == .chat {
+                items.append(AttachMenuItem(title: String(localized: "Find in Chat"), image: "magnifyingglass") { findInChat() })
+            }
+            group(computerTitle, AgentApp.allCases.filter { !$0.needsFolder || pane.cwd != nil }.map { picked in
+                AttachMenuItem(title: picked.label, image: picked.icon) { open(picked) }
+            })
+        }
+        // The whole title, which the bar may have cut short.
+        var titled: [AttachMenuItem] = []
+        if current == .screen {
+            titled.append(AttachMenuItem(title: String(localized: "Select Text"), image: "character.cursor.ibeam") { screenSelect += 1 })
+        }
+        if let cwd = pane.cwd {
+            titled.append(AttachMenuItem(title: String(localized: "Copy Path"), image: "doc.on.doc") {
+                UIPasteboard.general.string = cwd
+                Haptics.selection()
+            })
+        }
+        group(name(of: pane), titled)
+        if let pr = agents.prs[pane.id] {
+            let target = PRTarget(pr: pr, pane: pane)
+            items += PRMenuItems.rows(target, agents: agents, merge: { merging = target }, open: { _ = ThreadLink.open($0) })
+        }
+        let lead = leadMode
+        group(nil, [
+            AttachMenuItem(title: String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), image: "arrowshape.turn.up.right",
+                           disabled: !agents.connected) { handOffShown = true },
+            AttachMenuItem(title: String(localized: "lead.mode", defaultValue: "Lead mode"), image: "point.3.connected.trianglepath.dotted",
+                           disabled: !agents.connected, checked: lead.wrappedValue) { lead.wrappedValue.toggle() },
+        ])
+        return items
     }
 
     /// Lead mode (docs/lead.md, herdr chats): the agent is told, and its

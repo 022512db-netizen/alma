@@ -97,7 +97,8 @@ struct PRTarget: Identifiable {
     var id: String { "\(pane.id)#\(pr.number)" }
 }
 
-/// Open, Fix CI and Merge, for a row's context menu or a pane's More menu.
+/// Open, Fix CI and Merge, for a row's context menu; a pane's More menu
+/// takes the rows themselves.
 struct PRMenuItems: View {
     let target: PRTarget
     let agents: AgentsModel
@@ -105,31 +106,31 @@ struct PRMenuItems: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        MenuRows(items: Self.rows(target, agents: agents, merge: { merging = target }, open: { openURL($0) }))
+    }
+
+    static func rows(_ target: PRTarget, agents: AgentsModel,
+                     merge: @escaping () -> Void, open: @escaping (URL) -> Void) -> [AttachMenuItem] {
         let pr = target.pr
-        Section {
-            Button {
-                openURL(pr.url)
-            } label: {
-                Label("Open Pull Request #\(pr.number)", systemImage: "arrow.triangle.pull")
-                Text(pr.title)
-            }
-            if pr.failing, target.pane.agent != nil {
-                Button("Fix CI", systemImage: "wrench.and.screwdriver") {
-                    Haptics.selection()
-                    Task {
-                        do {
-                            try await agents.fixCI(pr, pane: target.pane)
-                            Haptics.notify(.success)
-                        } catch {
-                            Haptics.notify(.error)
-                        }
+        var rows = [AttachMenuItem(title: String(localized: "Open Pull Request #\(pr.number)"), image: "arrow.triangle.pull",
+                                   subtitle: pr.title, startsGroup: true) { open(pr.url) }]
+        if pr.failing, target.pane.agent != nil {
+            rows.append(AttachMenuItem(title: String(localized: "Fix CI"), image: "wrench.and.screwdriver") {
+                Haptics.selection()
+                Task {
+                    do {
+                        try await agents.fixCI(pr, pane: target.pane)
+                        Haptics.notify(.success)
+                    } catch {
+                        Haptics.notify(.error)
                     }
                 }
-            }
-            if pr.canMerge {
-                Button("Merge Pull Request…", systemImage: "arrow.triangle.merge") { merging = target }
-            }
+            })
         }
+        if pr.canMerge {
+            rows.append(AttachMenuItem(title: String(localized: "Merge Pull Request…"), image: "arrow.triangle.merge", action: merge))
+        }
+        return rows
     }
 }
 

@@ -12,11 +12,15 @@ struct BarMenu: View {
     var inHeader = false
     /// SwiftUI's own menu on a phone too.
     var system = false
+    /// The glyph's and the symbols' colour, where it is not the accent.
+    var tint = Theme.accent
+    /// Alone in its glass, which the bar draws a little tighter.
+    var alone = false
     let items: () -> [AttachMenuItem]
 
     var body: some View {
         if UIDevice.current.userInterfaceIdiom == .phone, !system {
-            LazyMenuButton(label: label, symbol: symbol, identifier: identifier, inHeader: inHeader, items: items)
+            LazyMenuButton(label: label, symbol: symbol, identifier: identifier, inHeader: inHeader, alone: alone, tint: UIColor(tint), items: items)
         } else if inHeader {
             menu.pageHeaderGlyph().accessibilityLabel(label)
         } else {
@@ -42,11 +46,11 @@ struct LazyMenuButton: UIViewRepresentable {
     let symbol: String
     var identifier: String? = nil
     var inHeader = false
+    var alone = false
+    /// What the glyph and the menu's symbols are tinted with.
+    let tint: UIColor
     /// Read as the menu opens, so the rows are the current ones.
     let items: () -> [AttachMenuItem]
-
-    /// What SwiftUI tints a bar's glyphs and a menu's symbols with.
-    fileprivate static let accent = UIColor(Theme.accent)
 
     func makeUIView(context: Context) -> Host {
         let b = Host(type: .system)
@@ -57,6 +61,7 @@ struct LazyMenuButton: UIViewRepresentable {
 
     func updateUIView(_ b: Host, context: Context) {
         b.items = items
+        b.symbolTint = tint
         if b.symbol != symbol {
             b.symbol = symbol
             b.setImage(UIImage(systemName: symbol, withConfiguration: inHeader
@@ -64,8 +69,8 @@ struct LazyMenuButton: UIViewRepresentable {
                 : UIImage.SymbolConfiguration(textStyle: .body, scale: .large)
                     .applying(UIImage.SymbolConfiguration(weight: .medium))), for: .normal)
         }
-        let tint = inHeader ? UIColor(Theme.Personal.ink) : Self.accent
-        if b.tintColor != tint { b.tintColor = tint }
+        let ink = inHeader ? UIColor(Theme.Personal.ink) : tint
+        if b.tintColor != ink { b.tintColor = ink }
         if b.accessibilityLabel != label { b.accessibilityLabel = label }
         if b.accessibilityIdentifier != identifier { b.accessibilityIdentifier = identifier }
         if b.isEnabled != context.environment.isEnabled { b.isEnabled = context.environment.isEnabled }
@@ -73,18 +78,19 @@ struct LazyMenuButton: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Host, context: Context) -> CGSize? {
         // The bar puts its own room around a button, by the glyph's width.
-        CGSize(width: inHeader ? 44 : (uiView.image(for: .normal)?.size.width ?? 24) + 14, height: 44)
+        CGSize(width: inHeader ? 44 : (uiView.image(for: .normal)?.size.width ?? 24) + (alone ? 12 : 14), height: 44)
     }
 
     final class Host: UIButton {
         var items: () -> [AttachMenuItem] = { [] }
         var symbol = ""
+        var symbolTint: UIColor?
 
         /// Whole before it opens. A deferred element opens the menu without
         /// its rows and swaps them in, seen as a flash halfway.
         override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                              configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-            menu = UIMenu(children: AttachMenuButton.MenuAnchor.elements(items(), tint: LazyMenuButton.accent))
+            menu = UIMenu(children: AttachMenuButton.MenuAnchor.elements(items(), tint: symbolTint))
             return super.contextMenuInteraction(interaction, configurationForMenuAtLocation: location)
         }
     }
