@@ -124,7 +124,12 @@ fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? =
     }
     val latest by rememberUpdatedState(text)
     val behind = shown < text.length
-    LaunchedEffect(key, behind) {
+    // Counted up when the words have caught up. More can come in between the
+    // step that wrote the last of them and the next frame: the page then
+    // never saw it caught up, [behind] stayed true, and with that alone the
+    // reply stood still from there on, past its end too.
+    var caughtUp by remember(key) { mutableIntStateOf(0) }
+    LaunchedEffect(key, behind, caughtUp) {
         if (!behind) return@LaunchedEffect
         val pacer = TextPace.Pacer()
         var last = System.nanoTime()
@@ -137,6 +142,7 @@ fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? =
             TextPace.reach(key, shown)
             TextPace.stepped()
         }
+        caughtUp += 1
     }
     return if (shown >= text.length) text else text.substring(0, TextPace.safeCut(text, shown))
 }
