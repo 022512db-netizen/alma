@@ -114,15 +114,17 @@ object TextPace {
  * first seen in a reply that was watched being written ([watchedIn]),
  * starts from nothing; one first seen finished, or with reduced motion, is
  * whole. The first words of [reply] land with a soft tap (Discord: fan).
+ * [onStep] is told of every step, and whether more is waiting.
  */
 @Composable
-fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? = null, watchedIn: String? = null): String {
+fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? = null, watchedIn: String? = null, onStep: ((more: Boolean) -> Unit)? = null): String {
     val reduce = LocalReduceMotion.current
     var shown by remember(key) {
         val fresh = live || (watchedIn != null && TextPace.watched(watchedIn))
         mutableIntStateOf(if (reduce) Int.MAX_VALUE else TextPace.reached(key) ?: if (fresh) 0 else Int.MAX_VALUE)
     }
     val latest by rememberUpdatedState(text)
+    val step by rememberUpdatedState(onStep)
     val behind = shown < text.length
     // Counted up when the words have caught up. More can come in between the
     // step that wrote the last of them and the next frame: the page then
@@ -141,6 +143,7 @@ fun rememberPacedText(key: String, text: String, live: Boolean, reply: String? =
             last = now
             TextPace.reach(key, shown)
             TextPace.stepped()
+            step?.invoke(shown < latest.length)
         }
         caughtUp += 1
     }

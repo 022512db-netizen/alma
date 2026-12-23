@@ -391,6 +391,12 @@ data class ChatMessage(
         if (isNoOutputNotice) return true
         if (!parts.all { it.kind == PartKind.Text || it.kind == PartKind.StepStart || it.kind == PartKind.Reasoning }) return false
         if (metadata.raw["endResources"]?.array.orEmpty().isNotEmpty()) return false
+        // Asked at every step of a reply being written: one whose first words
+        // are already something else is told by them, not by all of it.
+        if (streaming) {
+            val first = parts.firstOrNull { it.kind == PartKind.Text && it.text.isNotBlank() } ?: return false
+            if (!mayBeginNoOutputSentinel(first.text)) return false
+        }
         val text = parts.filter { it.kind == PartKind.Text }.joinToString("\n") { it.text }.trim()
         if (text.isEmpty()) return false
         return if (streaming) couldBecomeNoOutputSentinel(text) else isWholeNoOutputSentinel(text)
@@ -450,6 +456,20 @@ data class ChatMessage(
         private val noOutputLead = Regex("""^[\s"'`*_“”「」『』]*""")
         private val noOutputTrail = Regex("""^[\s"'`*_“”「」『』。.]*$""")
         private val noOutputStrayRest = Regex("""^[^()（）\n]{0,16}(?:[)）][\s"'`*_“”「」『』。.]*)?$""")
+
+        private const val NO_OUTPUT_LEAD = "\"'`*_“”「」『』"
+
+        /** A quick no: [raw]'s first word is no beginning of the sentinel's.
+         *  A yes is only a maybe ([couldBecomeNoOutputSentinel] says). */
+        internal fun mayBeginNoOutputSentinel(raw: String): Boolean {
+            var i = 0
+            while (i < raw.length && (raw[i].isWhitespace() || raw[i] in NO_OUTPUT_LEAD)) i++
+            if (i < raw.length && (raw[i] == '(' || raw[i] == '（')) {
+                i++
+                while (i < raw.length && raw[i].isWhitespace()) i++
+            }
+            return noOutputWordList.any { raw.regionMatches(i, it, 0, minOf(it.length, raw.length - i), ignoreCase = true) }
+        }
 
         /** Words streamed so far that may still end up as the whole sentinel ("（", "(no out"). */
         fun couldBecomeNoOutputSentinel(raw: String): Boolean {

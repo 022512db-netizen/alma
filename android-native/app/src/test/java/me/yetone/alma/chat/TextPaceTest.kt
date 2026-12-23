@@ -75,4 +75,26 @@ class TextPaceTest {
         TextPace.stopAwaiting("t-d")
         assertEquals(false, TextPace.awaited("t-d"))
     }
+
+    private fun append(part: Int) = MessageDelta.from(
+        me.yetone.alma.support.JsonValue.parse("""{"type":"text_append","seq":1,"partIndex":$part,"text":"x"}""")!!,
+    )!!
+
+    /** The message is handed over less often only while its words are being
+     *  written out, and only when words are all that is new. */
+    @Test fun onlyPacedWordsWaitLonger() {
+        val acc = DeltaAccumulator(ChatMessage.from(me.yetone.alma.support.JsonValue.parse(
+            """{"id":"m1","threadId":"t1","message":{"role":"assistant","parts":[{"type":"reasoning","text":"Hm","state":"done"},{"type":"text","text":"So","state":"streaming"}]}}""",
+        ))!!)
+        assertTrue(acc.onlyWords(listOf(append(1), append(1))))
+        assertEquals("thinking is not paced", false, acc.onlyWords(listOf(append(1), append(0))))
+        assertEquals("a part not there yet", false, acc.onlyWords(listOf(append(2))))
+        val paced = ThreadModel.coalesceMs(words = true, sinceReveal = 40)
+        val plain = ThreadModel.coalesceMs(words = false, sinceReveal = 40)
+        assertTrue(paced > plain)
+        assertEquals("nothing was written out lately", plain, ThreadModel.coalesceMs(words = true, sinceReveal = 5_000))
+        assertEquals("the clock went back", plain, ThreadModel.coalesceMs(words = true, sinceReveal = -5))
+        // A hand-over always comes before the backlog runs dry.
+        assertTrue(paced < TextPace.CATCH_UP_S * 1000 / 3)
+    }
 }

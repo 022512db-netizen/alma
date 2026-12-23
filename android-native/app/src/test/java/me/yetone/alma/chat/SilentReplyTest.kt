@@ -50,4 +50,20 @@ class SilentReplyTest {
             assertEquals("$name (streaming)", c["silentStreaming"]?.bool, m.isSilentReply(streaming = true))
         }
     }
+
+    /** The quick look at a reply's first word never says no to words that
+     *  may still become the sentinel, at any point of writing them. */
+    @Test
+    fun quickLookNeverMissesTheSentinel() {
+        val texts = cases["text"]!!.array!!.mapNotNull { it["text"]?.string } + listOf(
+            "  **(No Output)**", "（ 无输出 ）。", "“nothing to report”", "NOTHING TO REPORT.", "\u3000无内容", "(no output京)",
+        )
+        for (t in texts) for (n in 0..t.length) {
+            val s = t.take(n)
+            if (ChatMessage.couldBecomeNoOutputSentinel(s)) assertTrue("quick: $s", ChatMessage.mayBeginNoOutputSentinel(s))
+        }
+        for (t in listOf("Answer 0. 先说结论", "(see the log)", "**结论**：没有", "nobody knows", "1. first")) {
+            assertEquals("quick: $t", false, ChatMessage.mayBeginNoOutputSentinel(t))
+        }
+    }
 }

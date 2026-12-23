@@ -128,6 +128,20 @@ class ThreadModel private constructor(
     /** Active upstream retry status (HTTP 499/5xx/429/network backoff); null outside retries. */
     var retryStatus by mutableStateOf<RetryStatus?>(null); private set
     var streamTick by mutableIntStateOf(0); private set
+    private var lastRevealMs: Long = 0L
+
+    /**
+     * Another few words of the reply were written out on the page
+     * (PacedText.kt); [more] are waiting there. What came in since the last
+     * step is handed over in this one, so the page is composed once for
+     * both: on a timer of its own each hand-over was one more frame that
+     * composed the page. With nothing left to write the next batch goes
+     * straight on.
+     */
+    fun noteReveal(more: Boolean) {
+        lastRevealMs = if (more) System.currentTimeMillis() else 0L
+        flushPendingDeltas()
+    }
     var turnEndTick by mutableIntStateOf(0); private set
     var sendTick by mutableIntStateOf(0); private set
     /** A send's words on their way from the composer to their bubble. */
@@ -247,6 +261,17 @@ class ThreadModel private constructor(
         /** Deltas for a row never added, past which it is fetched (as [DeltaAccumulator.isStalled]). */
         const val EARLY_DELTAS_FETCH = 20
         private const val DELTA_COALESCE_MS = 33L
+        /** The same for words the page is writing out, which go with its next
+         *  step ([noteReveal]): only for when none comes, the row being off
+         *  the page. */
+        private const val PACED_COALESCE_MS = 150L
+        private const val PACED_WINDOW_MS = 250L
+
+        /** How long a batch may wait after the last hand-over: [words] says
+         *  it only adds words to the answer, [sinceReveal] how long ago the
+         *  page wrote some out with more to come. */
+        internal fun coalesceMs(words: Boolean, sinceReveal: Long): Long =
+            if (words && sinceReveal in 0 until PACED_WINDOW_MS) PACED_COALESCE_MS else DELTA_COALESCE_MS
         private val STRUCTURAL_DELTAS = setOf("part_add", "part_update", "text_done", "tool_output_set", "metadata_update")
 
         /** A new chat opens instantly; the server row is created behind it,
@@ -1560,7 +1585,8 @@ class ThreadModel private constructor(
                 if (acc.apply(deltas)) {
                     val now = System.currentTimeMillis()
                     val structural = deltas.any { it.type in STRUCTURAL_DELTAS }
-                    if (structural || now - lastDeltaFlushMs >= DELTA_COALESCE_MS) {
+                    val coalesce = coalesceMs(acc.onlyWords(deltas), now - lastRevealMs)
+                    if (structural || now - lastDeltaFlushMs >= coalesce) {
                         dirtyStreamingIds.remove(id)
                         if (dirtyStreamingIds.isNotEmpty()) flushPendingDeltas()
                         replace(acc.message)
@@ -1569,7 +1595,7 @@ class ThreadModel private constructor(
                     } else {
                         dirtyStreamingIds.add(id)
                         if (deltaFlushJob?.isActive != true) {
-                            val waitMs = (DELTA_COALESCE_MS - (now - lastDeltaFlushMs)).coerceAtLeast(1L)
+                            val waitMs = (coalesce - (now - lastDeltaFlushMs)).coerceAtLeast(1L)
                             deltaFlushJob = app.scope.launch {
                                 delay(waitMs)
                                 flushPendingDeltas()

@@ -1671,7 +1671,7 @@ private fun GroupView(
             // Her bubbles land whole by design; elsewhere a part that came
             // finished in a reply being watched is still written out.
             val watchedIn = if (LocalPersonalChat.current) null else message.id
-            val paced = rememberPacedText("${message.id}/${group.id}", text, live, reply = message.id, watchedIn = watchedIn)
+            val paced = rememberPacedText("${message.id}/${group.id}", text, live, reply = message.id, watchedIn = watchedIn, onStep = LocalThread.current?.let { t -> { more: Boolean -> t.noteReveal(more) } })
             androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
                 Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
             }

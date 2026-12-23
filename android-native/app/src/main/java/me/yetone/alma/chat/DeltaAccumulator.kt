@@ -84,6 +84,11 @@ class DeltaAccumulator(message: ChatMessage) {
         return changed
     }
 
+    /** Whether [deltas] only add words to the answer (not to its thinking, a tool or anything else). */
+    fun onlyWords(deltas: List<MessageDelta>): Boolean = deltas.all { d ->
+        d.type == "text_append" && parts.getOrNull(d.json["partIndex"]?.int ?: -1)?.kind == PartKind.Text
+    }
+
     private fun drainPending(): Boolean {
         var changed = false
         while (true) {

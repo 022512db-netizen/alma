@@ -1,0 +1,161 @@
+package me.yetone.alma.chat
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import me.yetone.alma.app.AlmaActivity
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.markdown.MarkdownText
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * A reply being written out keeps what stands from step to step
+ * (markdown/StreamedDoc.kt) and draws each block in a layer of its own. At
+ * any point of it the page has to look, to the pixel, like the same words
+ * shown fresh, and once finished like a reply read from history.
+ */
+class StreamedLookTest {
+    private val sample = """
+# A heading, 标题
+
+A paragraph with **bold**, *italic*, ~~struck~~, `code` and a [link](https://example.com). 中文和 English 混排，长到要换行，这样最后一行会一直变。
+
+- first item
+- second item with **bold** words
+    - nested one
+    - nested two, `inline`
+- [x] done
+- [ ] not done
+
+1. one
+2. two
+3. three
+
+> A quote with **bold** words,
+> over two lines.
+
+| Name | Value |
+| :--- | ---: |
+| alpha | 1 |
+| beta | 22 |
+
+---
+
+```kotlin
+fun main() {
+    println("hello")
+}
+```
+
+## Another heading
+
+The last paragraph, after everything else, which is still being written.
+""".trim()
+
+    private data class Page(val run: Int, val text: String, val streaming: Boolean, val dark: Boolean)
+
+    private var page by mutableStateOf(Page(0, "", true, false))
+
+    private fun shot(a: Activity): IntArray {
+        val w = a.window.decorView
+        val bmp = Bitmap.createBitmap(w.width, w.height, Bitmap.Config.ARGB_8888)
+        val got = CountDownLatch(1)
+        var result = -1
+        PixelCopy.request(a.window, bmp, { result = it; got.countDown() }, Handler(Looper.getMainLooper()))
+        assertTrue(got.await(5, TimeUnit.SECONDS))
+        assertEquals(PixelCopy.SUCCESS, result)
+        return IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
+    }
+
+    /** The page once it has stopped changing (code is coloured a little later). */
+    private fun settled(a: Activity): IntArray {
+        Thread.sleep(150)
+        var last = shot(a)
+        repeat(30) {
+            Thread.sleep(120)
+            val next = shot(a)
+            if (next.contentEquals(last)) return next
+            last = next
+        }
+        throw AssertionError("the page never stood still")
+    }
+
+    private fun inkOf(px: IntArray) = px.count { it != px[px.size - 1] }
+
+    private fun show(scenario: ActivityScenario<AlmaActivity>, p: Page) = scenario.onActivity { page = p }
+
+    @Test fun writtenInStepsLooksLikeShownWhole() {
+        ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
+            lateinit var activity: Activity
+            scenario.onActivity { a ->
+                activity = a
+                a.setContent {
+                    val p = page
+                    CompositionLocalProvider(LocalDark provides p.dark, LocalDensity provides Density(1.6f)) {
+                        Box(Modifier.fillMaxSize().background(if (p.dark) Color.Black else Color.White).padding(top = 60.dp, start = 16.dp, end = 16.dp)) {
+                            key(p.run) { MarkdownText(p.text, p.streaming) }
+                        }
+                    }
+                }
+            }
+            var run = 0
+            var looked = 0
+            var before: IntArray? = null
+            for (dark in listOf(false, true)) {
+                val written = ++run
+                val stops = (1..12).map { sample.length * it / 12 }
+                var at = 0
+                for (stop in stops) {
+                    while (at < stop) {
+                        at = minOf(stop, at + 9)
+                        show(scenario, Page(written, sample.substring(0, at), true, dark))
+                        Thread.sleep(20)
+                    }
+                    val stepped = settled(activity)
+                    show(scenario, Page(++run, sample.substring(0, stop), true, dark))
+                    val fresh = settled(activity)
+                    assertTrue("nothing drawn at $stop", inkOf(fresh) > 200)
+                    assertEquals("pixels that differ at $stop, dark=$dark", 0, stepped.indices.count { stepped[it] != fresh[it] })
+                    assertTrue("the page did not change by $stop", before?.contentEquals(fresh) != true)
+                    before = fresh
+                    looked += 1
+                    // Back to the one being written: from the start again, in steps.
+                    show(scenario, Page(written, sample.substring(0, minOf(9, stop)), true, dark))
+                    at = 9
+                }
+                while (at < sample.length) {
+                    at = minOf(sample.length, at + 9)
+                    show(scenario, Page(written, sample.substring(0, at), true, dark))
+                    Thread.sleep(20)
+                }
+                show(scenario, Page(written, sample, false, dark))
+                val ended = settled(activity)
+                show(scenario, Page(++run, sample, false, dark))
+                assertEquals("pixels that differ once finished, dark=$dark", 0, settled(activity).let { h -> h.indices.count { h[it] != ended[it] } })
+            }
+            println("LOOK compared $looked stops")
+        }
+    }
+}

@@ -72,8 +72,11 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.em
@@ -509,6 +512,9 @@ private object MdCache {
 
     fun blocks(text: String) = split.getOrPut(text) { MarkdownSplitter.split(text) }
     fun doc(text: String) = docs.getOrPut(text) { MarkdownParse.parse(text) }
+    /** The parse a reply ended with as it was written, for the rows that
+     *  show it from now on; [doc] when there is none. */
+    fun written(text: String, last: org.commonmark.node.Node?) = if (last == null) doc(text) else docs.getOrPut(text) { last }
     fun peekHighlighted(text: String, language: String, dark: Boolean) =
         code.get(Triple(text, language, dark))
     fun highlighted(text: String, language: String, dark: Boolean) =
@@ -549,8 +555,8 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
     val blocks = if (streaming) remember(text) { MarkdownSplitter.splitStreaming(text) } else MdCache.blocks(text)
     // MarkdownUI draws with its own default `.primary` (UIKit label: pure black /
     // white), not the app's foregroundStyle — measured (0,0,0) light, (255,255,255) dark.
-    CompositionLocalProvider(LocalContentColor provides Sys.label) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    CompositionLocalProvider(LocalContentColor provides Sys.label, LocalBeingWritten provides streaming) {
+    BlockColumn(layered = true, spacing = 10.dp) {
         blocks.forEach { block ->
             androidx.compose.runtime.key(block.id) {
                 val live = streaming && block.id == blocks.size - 1
@@ -564,7 +570,11 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
                         // chat/LiveTranslate.kt: its translation under it or
                         // in its place, in the chats that ask for it.
                         me.yetone.alma.chat.LiveProse(block.text, live, render = { md, muted -> LiveTranslationText(md, muted, selectable) }) {
-                            val doc = if (streaming) remember(block.text) { MarkdownParse.parse(block.text) } else MdCache.doc(block.text)
+                            // While it is written, what stands keeps its nodes from step to
+                            // step, and the last step's parse is the finished block's too:
+                            // the end of a reply lays nothing out again.
+                            val written = remember { StreamedDoc() }
+                            val doc = if (streaming) written.next(block.text) else MdCache.written(block.text, written.finish(block.text))
                             // Per block, not on the stack: one selection host per block keeps long replies cheap.
                             if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
                         }
@@ -736,10 +746,55 @@ private fun blockGap(prev: Node, next: Node): androidx.compose.ui.unit.Dp {
     }
 }
 
+/** Set over the blocks of a reply still being written out ([BlockColumn]). */
+private val LocalBeingWritten = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Marks a gap, which has nothing to draw and so takes no layer. */
+private val MdGap = Any()
+
+/**
+ * A Column of blocks. A reply is one row with one layer, so each step of
+ * writing it out drew every paragraph of it again for the few letters at its
+ * end. While it is being written each child of a [layered] column has a
+ * layer of its own, and only the one that grew is drawn again; a finished
+ * reply is back to one.
+ */
+@Composable
+private fun BlockColumn(layered: Boolean, spacing: Dp = 0.dp, content: @Composable () -> Unit) {
+    val layers = layered && LocalBeingWritten.current
+    androidx.compose.ui.layout.Layout(content, measurePolicy = remember(layers, spacing) { BlockColumnPolicy(layers, spacing) })
+}
+
+private class BlockColumnPolicy(private val layers: Boolean, private val spacing: Dp) : androidx.compose.ui.layout.MeasurePolicy {
+    override fun androidx.compose.ui.layout.MeasureScope.measure(
+        measurables: List<androidx.compose.ui.layout.Measurable>,
+        constraints: androidx.compose.ui.unit.Constraints,
+    ): androidx.compose.ui.layout.MeasureResult {
+        val gap = spacing.roundToPx()
+        var width = 0
+        var height = 0
+        val placeables = measurables.map { m ->
+            val left = if (constraints.hasBoundedHeight) (constraints.maxHeight - height).coerceAtLeast(0) else androidx.compose.ui.unit.Constraints.Infinity
+            m.measure(androidx.compose.ui.unit.Constraints(maxWidth = constraints.maxWidth, maxHeight = left)).also {
+                width = maxOf(width, it.width)
+                height += it.height + gap
+            }
+        }
+        if (placeables.isNotEmpty()) height -= gap
+        return layout(constraints.constrainWidth(width), constraints.constrainHeight(height)) {
+            var y = 0
+            placeables.forEachIndexed { i, p ->
+                if (layers && measurables[i].layoutId !== MdGap) p.placeRelativeWithLayer(0, y) else p.placeRelative(0, y)
+                y += p.height + gap
+            }
+        }
+    }
+}
+
 /** Block children with MarkdownUI's block spacing. */
 @Composable
 private fun MdChildren(parent: Node, ctx: MdCtx) {
-    Column {
+    BlockColumn(layered = ctx.depth == 0) {
         var prev: Node? = null
         var n = parent.firstChild
         while (n != null) {
@@ -747,7 +802,7 @@ private fun MdChildren(parent: Node, ctx: MdCtx) {
                 val gap = if (prev != null) blockGap(prev, n)
                     // First block: only the heading's own top padding.
                     else if (n is Heading) when (n.level) { 1 -> 4.dp; 2 -> 2.dp; else -> 0.dp } else 0.dp
-                if (gap > 0.dp) Spacer(Modifier.height(gap))
+                if (gap > 0.dp) Spacer(Modifier.layoutId(MdGap).height(gap))
                 MdBlock(n, ctx)
                 prev = n
             }
@@ -1002,14 +1057,14 @@ private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg:
 
 @Composable
 private fun MdList(list: Node, ordered: Boolean, start: Int, ctx: MdCtx) {
-    Column {
+    BlockColumn(layered = ctx.depth == 0) {
         var item = list.firstChild
         var i = 0
         while (item != null) {
             if (item is ListItem) {
                 // `.listItem { $0.label.markdownMargin(top: .em(0.25)) }`
                 // `.markdownMargin(top: .em(0.25))`; measured 4.1pt top-to-top.
-                if (i > 0) Spacer(Modifier.height(4.1.dp))
+                if (i > 0) Spacer(Modifier.layoutId(MdGap).height(4.1.dp))
                 MdListItem(item, ordered, start + i, ctx)
                 i++
             }
