@@ -4,9 +4,15 @@
 // "Thinking…" (src/components/ui/loading-orb.tsx). Same geometry, same
 // inline-size tuning (the 20px preset shown at 16), same monochrome ink:
 // dark dots on light, light dots on dark, nearer dots larger and darker.
-// Plain filled circles on a Canvas — no gradients, no blur, no shading.
+// Plain filled circles — no gradients, no blur, no shading.
+//
+// One pass of the loop is drawn once, off the main thread, onto one sheet,
+// and the render server steps through it. In a `TimelineView` each frame was
+// the app's, sixty a second for as long as a reply was being written, beside
+// the scroll and the page switches it competed with (postmortem 401).
 
 import SwiftUI
+import UIKit
 
 struct ThinkingOrb: View {
     /// Displayed size in points. The dots are tuned for 16 beside body text.
@@ -14,31 +20,153 @@ struct ThinkingOrb: View {
 
     @Environment(\.colorScheme) private var colorScheme
     /// Visual effects off (or Reduce Motion): one still frame.
-    @PlainEffects private var reduceMotion
-
-    private static let start = Date()
+    @PlainEffects private var plain
 
     var body: some View {
-        // At 60, as the dots move: smooth, and half the frames of a 120 Hz
-        // panel, while a reply thinks beside a list being scrolled
-        // (postmortem 331, 371).
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { context in
-            Canvas(opaque: false, rendersAsynchronously: false) { gc, canvasSize in
-                // Reduced motion: the same representative frame the desktop
-                // freezes on.
-                let t = reduceMotion ? 0.6 : context.date.timeIntervalSince(Self.start) * OrbSolving.speed
-                let scale = canvasSize.width / OrbSolving.canvas
-                gc.scaleBy(x: scale, y: scale)
-                for dot in OrbSolving.frame(at: t) {
-                    let grey = colorScheme == .dark ? 1 - dot.ink : dot.ink
-                    let rect = CGRect(x: dot.x - dot.r, y: dot.y - dot.r, width: dot.r * 2, height: dot.r * 2)
-                    gc.fill(Path(ellipseIn: rect), with: .color(Color(white: grey)))
-                }
-            }
+        OrbLoop(look: .init(side: size, dark: colorScheme == .dark), still: plain)
             .frame(width: size, height: size)
+            .opacity(0.8)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Plays the orb.
+struct OrbLoop: UIViewRepresentable {
+    struct Look: Hashable {
+        var side: CGFloat
+        var dark: Bool
+        var scale: CGFloat = 3
+    }
+
+    /// A pass at 60 a second, as the dots move, on a sheet of 20 by 20.
+    nonisolated static let count = 399
+    nonisolated static let columns = 20
+    nonisolated static let period = OrbSolving.loop / OrbSolving.speed
+
+    var look: Look
+    let still: Bool
+    @Environment(\.displayScale) private var scale
+
+    func makeUIView(context: Context) -> OrbView { OrbView() }
+    func updateUIView(_ view: OrbView, context: Context) {
+        var look = look
+        look.scale = max(scale, 1)
+        view.show(look, still: still)
+    }
+
+    /// Where a frame sits on the sheet.
+    nonisolated static func cell(_ frame: Int) -> CGRect {
+        let rows = (count + columns - 1) / columns
+        return CGRect(x: Double(frame % columns) / Double(columns), y: Double(frame / columns) / Double(rows),
+                      width: 1 / Double(columns), height: 1 / Double(rows))
+    }
+
+    nonisolated static func draw(_ look: Look, times: [Double], columns: Int) -> CGImage? {
+        let px = Int((look.side * look.scale).rounded()), rows = (times.count + columns - 1) / columns
+        guard px > 0, let ctx = CGContext(data: nil, width: px * columns, height: px * rows, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        // Top down, as the views count.
+        ctx.translateBy(x: 0, y: CGFloat(px * rows))
+        ctx.scaleBy(x: 1, y: -1)
+        let unit = CGFloat(px) / OrbSolving.canvas
+        for (i, t) in times.enumerated() {
+            ctx.saveGState()
+            ctx.translateBy(x: CGFloat(i % columns * px), y: CGFloat(i / columns * px))
+            ctx.scaleBy(x: unit, y: unit)
+            for dot in OrbSolving.frame(at: t) {
+                let grey = look.dark ? 1 - dot.ink : dot.ink
+                ctx.setFillColor(red: grey, green: grey, blue: grey, alpha: 1)
+                ctx.fillEllipse(in: CGRect(x: dot.x - dot.r, y: dot.y - dot.r, width: dot.r * 2, height: dot.r * 2))
+            }
+            ctx.restoreGState()
         }
-        .opacity(0.8)
-        .accessibilityHidden(true)
+        return ctx.makeImage()
+    }
+
+    @MainActor private static var sheets: [Look: Task<CGImage?, Never>] = [:]
+
+    /// The pass, drawn the first time it's asked for.
+    @MainActor static func sheet(_ look: Look) -> Task<CGImage?, Never> {
+        if let made = sheets[look] { return made }
+        let task = Task.detached(priority: .userInitiated) {
+            draw(look, times: (0..<count).map { Double($0) / Double(count) * OrbSolving.loop }, columns: columns)
+        }
+        sheets[look] = task
+        return task
+    }
+
+    final class OrbView: UIView {
+        static let key = "orb"
+        private var look: Look?
+        private var still = false
+        private var waiting: Task<Void, Never>?
+
+        func show(_ look: Look, still: Bool) {
+            guard look != self.look || still != self.still else { return }
+            self.look = look
+            self.still = still
+            isUserInteractionEnabled = false
+            sync()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            sync()
+        }
+
+        private func sync() {
+            waiting?.cancel()
+            waiting = nil
+            layer.removeAnimation(forKey: Self.key)
+            guard let look, window != nil else { return }
+            // One frame at once: the one Reduce Motion rests on, as on the
+            // desktop, or the clock's own until the sheet is there.
+            let into = Date.now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: OrbLoop.period)
+            set(OrbLoop.draw(look, times: [still ? 0.6 : into * OrbSolving.speed], columns: 1), CGRect(x: 0, y: 0, width: 1, height: 1), look.scale)
+            guard !still else { return }
+            waiting = Task { [weak self] in
+                guard let sheet = await OrbLoop.sheet(look).value, !Task.isCancelled else { return }
+                self?.play(sheet, look)
+            }
+        }
+
+        private func set(_ image: CGImage?, _ rect: CGRect, _ scale: CGFloat) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.contentsScale = scale
+            layer.contents = image
+            layer.contentsRect = rect
+            CATransaction.commit()
+        }
+
+        private func play(_ sheet: CGImage, _ look: Look) {
+            guard window != nil else { return }
+            set(sheet, OrbLoop.cell(0), look.scale)
+            let a = CAKeyframeAnimation(keyPath: "contentsRect")
+            a.values = (0..<OrbLoop.count).map { NSValue(cgRect: OrbLoop.cell($0)) }
+            a.calculationMode = .discrete
+            a.duration = OrbLoop.period
+            a.repeatCount = .infinity
+            let now = CACurrentMediaTime()
+            a.beginTime = layer.convertTime(now - Date.now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: OrbLoop.period), from: nil)
+            a.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            a.isRemovedOnCompletion = false
+            layer.add(a, forKey: Self.key)
+        }
+
+        #if DEBUG
+        var isPlaying: Bool { layer.animation(forKey: Self.key) != nil }
+        /// Rests on one frame of the sheet.
+        func hold(_ frame: Int) {
+            layer.removeAnimation(forKey: Self.key)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.contentsRect = OrbLoop.cell(frame)
+            CATransaction.commit()
+        }
+        #endif
     }
 }
 
@@ -50,6 +178,11 @@ enum OrbSolving {
     static let canvas: Double = 20
     /// Time multiplier from the 20px preset.
     static let speed: Double = 1.95
+    private static let step = 0.42, pause = 1.2
+    /// One scramble, its undoing and the rest after. The whole orb repeats
+    /// on it: it turns once and nods twice, within a tenth or so of the
+    /// library's 0.55 and 0.9 a unit, which never came back round together.
+    static let loop = 2 * Double(moveCount) * step + pause
 
     // 20px preset: dot counts scaled by sqrt(0.088), dot radii by 1.9.
     private static let latRings = 4
@@ -99,9 +232,8 @@ enum OrbSolving {
     /// How far each move has progressed at time `t`: scramble all fourteen in
     /// order, undo them in reverse, rest, repeat. Eased so each click lands.
     private static func progress(at t: Double) -> (amount: [Double], active: Int) {
-        let step = 0.42, pause = 1.2
         let n = Double(moveCount)
-        let total = 2 * n * step + pause
+        let total = loop
         // Wrap into [0, total) even for a negative t: the very first frame
         // can be drawn a hair before the clock's start date is captured.
         var e = t.truncatingRemainder(dividingBy: total)
@@ -158,8 +290,8 @@ enum OrbSolving {
     static func frame(at t: Double) -> [Dot] {
         let cx = canvas / 2, cy = canvas / 2
         let radius = canvas / 2 * 0.82
-        let yaw = t * 0.55
-        let tilt = 0.35 + 0.1 * sin(t * 0.9)
+        let yaw = t * 2 * .pi / loop
+        let tilt = 0.35 + 0.1 * sin(t * 4 * .pi / loop)
         let sy = sin(yaw), cyaw = cos(yaw), st = sin(tilt), ct = cos(tilt)
         let prog = progress(at: t)
         var dots: [Dot] = []
