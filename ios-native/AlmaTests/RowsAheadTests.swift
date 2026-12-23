@@ -96,7 +96,7 @@ final class RowsAheadTests: XCTestCase {
         scroll(cv, by: 60)
         try await Task.sleep(for: .seconds(1.5))
         let bottom = try XCTUnwrap(cv.indexPathsForVisibleItems.map(\.item).max())
-        let index = Dictionary(uniqueKeysWithValues: vc.appliedItems.enumerated().map { ($1, $0) })
+        let index = Dictionary(uniqueKeysWithValues: vc.appliedItems.enumerated().map { (AnyHashable($1), $0) })
         let ready = waiting(vc).compactMap { index[$0.item] }
         XCTAssertGreaterThan(ready.count, 1)
         XCTAssertGreaterThan(try XCTUnwrap(ready.min()), bottom)
@@ -144,7 +144,7 @@ final class RowsAheadTests: XCTestCase {
         let (model, vc, cv) = try await open()
         let top = try XCTUnwrap(cv.indexPathsForVisibleItems.map(\.item).min())
         guard case .message(let key) = vc.appliedItems[top - 1] else { return XCTFail("a message above") }
-        let old = try XCTUnwrap(vc.ahead.rows[.message(key)])
+        let old = try XCTUnwrap(vc.ahead.rows[ChatListItem.message(key)])
         let i = try XCTUnwrap(Int(key.drop { !$0.isNumber }))
         try seed(model, changed: [i: "Changed"])
         let height = old.height
@@ -199,7 +199,7 @@ final class RowsAheadTests: XCTestCase {
     /// it back when it is shown again.
     func testACellTakesItsRowBack() {
         let content = UIHostingConfiguration { Text("row") }.makeContentView()
-        let row = BuiltRow(item: .message("a"), box: NSObject(), content: content)
+        let row = BuiltRow(item: ChatListItem.message("a"), box: NSObject(), content: content)
         let a = UICollectionViewCell(frame: CGRect(x: 0, y: 0, width: 300, height: 50))
         let b = UICollectionViewCell(frame: a.frame)
         a.contentConfiguration = BuiltRowConfiguration(row: row)

@@ -24,6 +24,9 @@ extension EnvironmentValues {
 @MainActor
 final class HerdrArrivals {
     var at: [String: Date] = [:]
+
+    /// Whether a reply came in just now, and flows in as it is first drawn.
+    func isNew(_ id: String) -> Bool { at[id].map { Date.now.timeIntervalSince($0) < 3 } ?? false }
 }
 
 @MainActor

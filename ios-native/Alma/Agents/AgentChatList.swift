@@ -61,6 +61,8 @@ struct AgentListContent: Equatable {
     var ends: [String: AgentTurnEnd] = [:]
     var held: Set<String> = []
     var liveThoughtID: String?
+    /// The agent is at work: the last of the live rows is still written.
+    var working = false
     var sending: [HerdrChatItem] = []
     var hasOlder = false
     var loadingOlder = false
@@ -396,6 +398,11 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
     private let rippleBox = SendRippleBox()
     private let folds = RowFolds()
 
+    /// The next screen's rows, built while the page is still.
+    let ahead = RowsAhead()
+    /// Shown, and not on its way in or out: a page being pushed has enough to do.
+    private var hasAppeared = false
+
     private var onLoadEarlier: (() -> Void)?
     private var onFollowChanged: ((Bool) -> Void)?
     private var onAtBottomChanged: ((Bool) -> Void)?
@@ -490,10 +497,33 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
             cv.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
         }
 
+        ahead.attach(to: view, list: cv)
+        ahead.step = { [weak self] in self?.buildAhead() ?? false }
+        for gone in [UIApplication.didReceiveMemoryWarningNotification, UIApplication.didEnterBackgroundNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(letGoOfRowsAhead), name: gone, object: nil)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(shownAgain), name: UIApplication.didBecomeActiveNotification, object: nil)
+
         railGrip?.attach(cv)
         syncWater()
         applyAdditionalSafeArea()
         if !ids.isEmpty { applySnapshot(reload: true) }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        hasAppeared = true
+        shownAgain()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        hasAppeared = false
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        letGoOfRowsAhead()
     }
 
     override func viewWillLayoutSubviews() {
@@ -518,6 +548,8 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
 
     func teardown() {
         stopGlide()
+        ahead.step = nil
+        ahead.letGoAll()
         if panStirsWater {
             collectionView?.panGestureRecognizer.removeTarget(self, action: #selector(stirWater(_:)))
             panStirsWater = false
@@ -583,6 +615,9 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         let rows = next.rows()
         let nextIDs = rows.map(\.id)
         let old = ids
+        // What the rows out of sight are drawn from, or whether one of them
+        // is still written; the rest of a reply's growth is on the screen.
+        let changedElsewhere = old != nextIDs || content.working != next.working || content.find != next.find || content.findRow != next.findRow
         content = next
         if sent, !switched, !old.isEmpty {
             for item in next.sending where payloads[item.id] == nil { entering.insert(item.id) }
@@ -600,8 +635,10 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
             interactionGen &+= 1
             reportedTops = [:]
             isProgrammaticScroll = false
+            ahead.reset()
             setFollow(true)
         }
+        if changedElsewhere { ahead.wake(after: RowsAhead.settled) }
         guard isViewLoaded else {
             ids = nextIDs
             return
@@ -661,19 +698,74 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
     private func configure(_ cell: UICollectionViewCell, id: String) {
         guard let env, let payload = payloads[id] else { return }
         let ripples = stillWater ? nil : touchRipples
-        if let box = boxes.object(forKey: cell), box.payload.id == id, cell.contentConfiguration != nil {
+        if let box = boxes.object(forKey: cell), box.payload.id == id, cell.contentConfiguration != nil, RowsAhead.row(in: cell)?.spent != true {
             if box.payload != payload { box.payload = payload }
-            if env.differs(from: box.env) { box.env = env }
-            if box.touchRipples !== ripples { box.touchRipples = ripples }
+            hand(env, to: box)
+            RowsAhead.takeBack(cell)
+            return
+        }
+        cell.backgroundConfiguration = .clear()
+        if let row = ahead.rowToShow(id, in: cell, isCurrent: isCurrent, make: { makeRow(id, from: $0) }), let box = row.box as? AgentRowBox {
+            boxes.setObject(box, forKey: cell)
+            cell.contentConfiguration = BuiltRowConfiguration(row: row)
             return
         }
         let box = AgentRowBox(payload: payload, env: env, touchRipples: ripples, enters: entering.remove(id) != nil)
         boxes.setObject(box, forKey: cell)
-        cell.backgroundConfiguration = .clear()
-        cell.contentConfiguration = UIHostingConfiguration {
+        cell.contentConfiguration = configuration(of: box)
+    }
+
+    private func configuration(of box: AgentRowBox) -> some UIContentConfiguration {
+        UIHostingConfiguration {
             AgentRowHost(box: box, rippleBox: rippleBox, folds: folds) { [weak self] in self?.onLoadEarlier?() }
         }
         .margins(.all, 0)
+    }
+
+    private func hand(_ env: AgentRowEnvironment, to box: AgentRowBox) {
+        if env.differs(from: box.env) { box.env = env }
+        let ripples = stillWater ? nil : touchRipples
+        if box.touchRipples !== ripples { box.touchRipples = ripples }
+    }
+
+    // MARK: Rows built ahead (RowsAhead)
+
+    @objc private func letGoOfRowsAhead() { ahead.letGoAll() }
+
+    @objc private func shownAgain() { ahead.wake(after: RowsAhead.settled) }
+
+    /// Builds a row of the next screen; whether there was one to build.
+    private func buildAhead() -> Bool {
+        guard isViewLoaded, view.window != nil, hasAppeared, hasPositioned, env != nil,
+              UIApplication.shared.applicationState == .active,
+              // cameToRest and the last scrolled frame wake it again.
+              !collectionView.isTracking, !isMoving, glideLink == nil, landing == nil,
+              // A page that follows an agent at work goes nowhere else.
+              !(follow && content.working),
+              collectionView.numberOfItems(inSection: 0) == ids.count else { return false }
+        return ahead.buildNext(in: collectionView, items: ids.count, atBottom: atBottom) { self.ids[$0] } row: { i in
+            let id = self.ids[i]
+            return self.ahead.rows[id].flatMap { self.isCurrent($0) ? $0 : nil } ?? self.makeRow(id)
+        }
+    }
+
+    /// Whether a row built before can be shown: it says what it said. The
+    /// rest of what it reads it is handed, as a cell on screen is.
+    private func isCurrent(_ row: BuiltRow) -> Bool {
+        guard let env, let id = row.item as? String, let box = row.box as? AgentRowBox, box.payload == payloads[id] else { return false }
+        hand(env, to: box)
+        return true
+    }
+
+    /// Nil for a row that is not built ahead: the page's own few, one that
+    /// moves in once it is seen, and what the agent is writing.
+    private func makeRow(_ id: String, from last: BuiltRow? = nil) -> BuiltRow? {
+        guard let env, let payload = payloads[id], !entering.contains(id),
+              case .group(let group, held: false, liveThought: false, _, _) = payload.kind,
+              !(content.working && group.id == content.live.last?.id),
+              !group.items.contains(where: { env.arrivals.isNew($0.id) }) else { return nil }
+        let box = AgentRowBox(payload: payload, env: env, touchRipples: stillWater ? nil : touchRipples, enters: false)
+        return BuiltRow(item: id, box: box, content: BuiltRow.view(of: configuration(of: box), from: last))
     }
 
     private func updateVisibleCells() {
@@ -848,6 +940,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
             reportViewport()
             reportRail()
         }
+        if frameChanged { ahead.wake(after: RowsAhead.settled) }
         if changed || collectionView.visibleCells.isEmpty {
             DispatchQueue.main.async { [weak self] in self?.healIfBlank() }
         }
@@ -859,10 +952,14 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         guard isViewLoaded, view.window != nil, !ids.isEmpty, viewport > 40, !isMoving, glideLink == nil,
               Date().timeIntervalSince(lastHeal) > 1 else { return }
         collectionView.layoutIfNeeded()
+        // A cell on screen whose row is elsewhere is as blank as none.
+        let bare = collectionView.visibleCells.filter { RowsAhead.takeBack($0) }.count
+        if bare > 0 { Log.view.error("herdr chat \(self.content.paneID): \(bare) cells on screen without their rows; put back") }
         guard collectionView.indexPathsForVisibleItems.isEmpty else { return }
         lastHeal = Date()
         Log.view.error("herdr chat \(self.content.paneID): no row on screen rows=\(self.ids.count) offset=\(Int(self.collectionView.contentOffset.y)) content=\(Int(self.collectionView.contentSize.height)) bounds=\(Int(self.collectionView.bounds.height)) follow=\(self.follow); laying out again")
         hasPositioned = false
+        ahead.letGoAll()
         setFollow(true)
         applySnapshot(reload: true)
         view.setNeedsLayout()
@@ -1033,6 +1130,9 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         widthRound += 1
         let round = widthRound
         let gen = interactionGen
+        ahead.letGoAll()
+        // After the passes below.
+        ahead.wake(after: RowsAhead.settled + 0.2)
         collectionView.collectionViewLayout.invalidateLayout()
         Task { @MainActor [weak self] in
             for delay in [0, 30, 90, 180, 300] {
@@ -1084,6 +1184,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         }
         lastOffsetY = y
         reportRail()
+        ahead.moved(to: y, scrolled: !isProgrammaticScroll && !isAdjustingLayout)
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -1102,6 +1203,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         }
         reportRail()
         healIfBlank()
+        ahead.moved(to: scrollView.contentOffset.y, scrolled: false)
     }
 
     /// Resting at the very end follows again, however it got there; within
@@ -1113,6 +1215,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         // What changed under the finger is put right now that it is gone.
         collectionView.setNeedsLayout()
         healIfBlank()
+        ahead.moved(to: collectionView.contentOffset.y, scrolled: true)
     }
 
     // MARK: Telling the page

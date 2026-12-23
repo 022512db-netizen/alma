@@ -2341,6 +2341,7 @@ private struct AgentChatView: View {
             ends: derived.ends,
             held: derived.held,
             liveThoughtID: derived.liveThoughtID,
+            working: working,
             sending: model.sending,
             hasOlder: model.hasOlder,
             loadingOlder: model.loadingOlder,

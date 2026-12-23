@@ -1031,8 +1031,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         ahead.wake(after: RowsAhead.settled)
     }
 
-    /// Builds the nearest row of the next screen that is not there yet, and
-    /// lets go of those the page has left behind; whether one was built.
+    /// Builds a row of the next screen; whether there was one to build.
     private func buildAhead() -> Bool {
         guard isViewLoaded, view.window != nil, hasInitiallyPositioned, env != nil,
               UIApplication.shared.applicationState == .active,
@@ -1040,47 +1039,20 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
               !collectionView.isTracking, !collectionView.isDragging, !collectionView.isDecelerating, glideLink == nil,
               // A page that follows the reply being written goes nowhere else.
               !(follow && isGenerating) else { return false }
-        let bounds = collectionView.bounds
-        let shown = collectionView.indexPathsForVisibleItems.map(\.item).sorted()
-        guard let first = shown.first, let last = shown.last, last < appliedItems.count,
-              let width = collectionView.cellForItem(at: IndexPath(item: first, section: 0))?.bounds.width, width > 0 else { return false }
-        // At either end there is one way to go.
-        let down = first == 0 || ahead.down && !atBottom
-        guard let edge = collectionView.layoutAttributesForItem(at: IndexPath(item: down ? last : first, section: 0))?.frame else { return false }
-        var keep = Set(shown.map { appliedItems[$0] })
-        var far = down ? edge.maxY - bounds.maxY : bounds.minY - edge.minY
-        var i = down ? last + 1 : first - 1
-        var count = 0
-        var next: BuiltRow?
-        while appliedItems.indices.contains(i), far < bounds.height * RowsAhead.reach, count < RowsAhead.most {
-            let item = appliedItems[i]
-            i += down ? 1 : -1
-            guard let row = ahead.rows[item].flatMap({ isCurrent($0) ? $0 : nil }) ?? makeRow(item) else { continue }
-            keep.insert(item)
-            if row.content.superview !== ahead.room {
-                // New, or in a cell the page does not show: one the list
-                // made ahead, one it has left. Out of the window it would
-                // be drawn when it is shown.
-                next = row
-                break
-            }
-            far += row.height
-            count += 1
+        return ahead.buildNext(in: collectionView, items: appliedItems.count, atBottom: atBottom) { self.appliedItems[$0] } row: { i in
+            let item = self.appliedItems[i]
+            return self.ahead.rows[item].flatMap { self.isCurrent($0) ? $0 : nil } ?? self.makeRow(item)
         }
-        ahead.keep(only: keep)
-        guard let next else { return false }
-        ahead.add(next, width: width)
-        return true
     }
 
     private func isCurrent(_ row: BuiltRow) -> Bool {
-        guard let env else { return false }
-        switch row.item {
+        guard let env, let item = row.item as? ChatListItem else { return false }
+        switch item {
         case .message(let sendKey):
             guard let box = row.box as? CellPayloadBox else { return false }
             return box.payload == payload(for: sendKey) && box.touchRipples === (stillWater ? nil : touchRipples) && !box.env.differs(from: env)
         case .more:
-            return (row.box as? MoreCell)?.row == moreRow(row.item)
+            return (row.box as? MoreCell)?.row == moreRow(item)
         default:
             return false
         }
@@ -1094,45 +1066,17 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         case .message(let sendKey):
             guard let payload = payload(for: sendKey), !payload.generating else { return nil }
             let box = CellPayloadBox(payload: payload, touchRipples: stillWater ? nil : touchRipples, env: env)
-            return BuiltRow(item: item, box: box, content: view(of: content(of: box), from: last))
+            return BuiltRow(item: item, box: box, content: BuiltRow.view(of: content(of: box), from: last))
         case .more:
             guard let row = moreRow(item) else { return nil }
-            return BuiltRow(item: item, box: MoreCell(row), content: view(of: content(of: row, item: item, env: env), from: last))
+            return BuiltRow(item: item, box: MoreCell(row), content: BuiltRow.view(of: content(of: row, item: item, env: env), from: last))
         default:
             return nil
         }
     }
 
-    private func view(of configuration: some UIContentConfiguration, from last: BuiltRow?) -> UIView & UIContentView {
-        guard let last, last.content.supports(configuration) else { return configuration.makeContentView() }
-        let view = last.giveView()
-        view.configuration = configuration
-        return view
-    }
-
-    /// The row built ahead for `item`, if nothing of it has changed since,
-    /// or a new one, which goes with its cell. Listed too: the list has
-    /// cells made ahead of its own (prefetching), whose rows are then not
-    /// built a second time. A new one takes the view of the row the cell
-    /// showed until now, as cells do, which is quicker than a new view.
     private func rowToShow(_ item: ChatListItem, in cell: UICollectionViewCell) -> BuiltRow? {
-        if let row = ahead.rows[item], isCurrent(row) { return row }
-        ahead.letGo(item)
-        let last = builtRow(cell).flatMap { !$0.spent && $0.content.isDescendant(of: cell) ? $0 : nil }
-        guard let row = makeRow(item, from: last) else { return nil }
-        ahead.list(row)
-        return row
-    }
-
-    private func builtRow(_ cell: UICollectionViewCell) -> BuiltRow? {
-        (cell.contentConfiguration as? BuiltRowConfiguration)?.row
-    }
-
-    /// A cell about to be shown as it was may have lost its row in the
-    /// meantime, to another cell or to wait for the page.
-    private func takeBack(_ cell: UICollectionViewCell) {
-        guard let shown = cell.contentConfiguration as? BuiltRowConfiguration, !shown.row.content.isDescendant(of: cell) else { return }
-        cell.contentConfiguration = shown
+        ahead.rowToShow(item, in: cell, isCurrent: isCurrent) { makeRow(item, from: $0) }
     }
 
     // MARK: - Cell Configuration
@@ -1147,11 +1091,11 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         // (the observed change lands on SwiftUI's next update), so in a long
         // thread a row took another's height and drew over its neighbours —
         // the body over the 已运行/已思考 steps (Discord: Taichi94).
-        if let box = cellBoxes.object(forKey: cell), cell.contentConfiguration != nil, builtRow(cell)?.spent != true, box.payload.sendKey == payload.sendKey {
+        if let box = cellBoxes.object(forKey: cell), cell.contentConfiguration != nil, RowsAhead.row(in: cell)?.spent != true, box.payload.sendKey == payload.sendKey {
             if box.payload != payload { box.payload = payload }
             if box.touchRipples !== ripples { box.touchRipples = ripples }
             if box.env.differs(from: env) { box.env = env }
-            takeBack(cell)
+            RowsAhead.takeBack(cell)
             return
         }
         cell.backgroundConfiguration = .clear()
@@ -1183,7 +1127,10 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     /// A row of a long reply after the reply's own (LongText.rows).
     private func configureMoreCell(_ cell: UICollectionViewCell, item: ChatListItem) {
         guard let env, let row = moreRow(item) else { return }
-        if let shown = moreCells.object(forKey: cell), shown.row == row, cell.contentConfiguration != nil, builtRow(cell)?.spent != true { return takeBack(cell) }
+        if let shown = moreCells.object(forKey: cell), shown.row == row, cell.contentConfiguration != nil, RowsAhead.row(in: cell)?.spent != true {
+            RowsAhead.takeBack(cell)
+            return
+        }
         cell.backgroundConfiguration = .clear()
         if let built = rowToShow(item, in: cell), let box = built.box as? MoreCell {
             moreCells.setObject(box, forKey: cell)

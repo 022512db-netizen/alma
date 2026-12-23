@@ -432,4 +432,161 @@ final class AgentChatListTests: XCTestCase {
         let (_, list, _) = try host(Self.content(1..<3))
         XCTAssertEqual(try XCTUnwrap(y("m1", list)), list.collectionView.adjustedContentInset.top + 12, accuracy: 1)
     }
+
+    // MARK: Rows built ahead (RowsAhead)
+
+    private func waiting(_ list: AgentChatListController) -> [BuiltRow] {
+        list.ahead.rows.values.filter { $0.content.superview === list.ahead.room }
+    }
+
+    private func waitingIDs(_ list: AgentChatListController) -> Set<String> {
+        Set(waiting(list).compactMap { $0.item as? String })
+    }
+
+    private func scroll(_ list: AgentChatListController, by dy: CGFloat) {
+        let cv = list.collectionView!
+        cv.setContentOffset(CGPoint(x: 0, y: max(-cv.adjustedContentInset.top, cv.contentOffset.y + dy)), animated: false)
+        cv.layoutIfNeeded()
+    }
+
+    /// No cell on screen without its row, whichever way it got it.
+    private func expectNoBareCells(_ list: AgentChatListController, _ what: String, line: UInt = #line) {
+        XCTAssertFalse(shown(list).isEmpty, "blank: \(what)", line: line)
+        for cell in list.collectionView.visibleCells {
+            XCTAssertFalse(cell.contentView.subviews.isEmpty && cell.subviews.count < 2, "a bare cell: \(what)", line: line)
+            if let row = RowsAhead.row(in: cell) {
+                XCTAssertTrue(row.content.isDescendant(of: cell), "\(row.item) is blank: \(what)", line: line)
+            }
+        }
+    }
+
+    /// The screen above a conversation just opened waits built, and the
+    /// cells that scroll in show those very rows, as high as laid out.
+    func testTheNextScreenWaitsAndIsShownAsItIs() throws {
+        let (_, list, _) = try host(Self.content(0..<200))
+        settle(2)
+        let cv = list.collectionView!
+        let ready = waiting(list)
+        XCTAssertGreaterThan(ready.count, 1)
+        let heights = Dictionary(uniqueKeysWithValues: ready.map { ($0.item, $0.height) })
+        scroll(list, by: -cv.bounds.height * 0.8)
+        var found = 0
+        for cell in cv.visibleCells {
+            guard let row = RowsAhead.row(in: cell), let height = heights[row.item] else { continue }
+            XCTAssertTrue(ready.contains { $0 === row }, "\(row.item) was built again")
+            XCTAssertEqual(cell.bounds.height, height, accuracy: 1)
+            found += 1
+        }
+        XCTAssertGreaterThan(found, 1)
+        expectNoBareCells(list, "scrolled up")
+    }
+
+    /// Up and down again, with rests in which rows are built and without.
+    func testNoCellIsBareWithRowsWaiting() throws {
+        let (_, list, _) = try host(Self.content(0..<200))
+        settle(1)
+        let height = list.collectionView.bounds.height
+        for (step, dy) in [-0.8, -0.8, 0.5, -1.7, 0.9, 0.9, -0.4, -3, 2.5, 6].enumerated() {
+            scroll(list, by: height * dy)
+            expectNoBareCells(list, "step \(step)")
+            settle(step % 3 == 0 ? 0.02 : 0.6)
+            expectNoBareCells(list, "step \(step), at rest")
+        }
+        XCTAssertLessThan(list.ahead.rows.count, 45, "of 200 rows")
+    }
+
+    /// Steps kept open for their opener, a thought under way and the reply
+    /// being written are built as they are seen.
+    func testWhatIsStillWrittenIsNotBuiltAhead() throws {
+        var content = Self.content(0..<60)
+        content.working = true
+        content.live.append(AgentChatGroup(items: [Self.item(60)]))
+        let (stage, list, _) = try host(content)
+        settle(1.5)
+        // Followed: nothing at all.
+        XCTAssertTrue(waiting(list).isEmpty)
+        // Read further up, scrolling down: all but the last.
+        XCTAssertTrue(stage.handle.scroll(to: "m52", fraction: 0, animated: false))
+        settle(0.2)
+        scroll(list, by: 30)
+        settle(1.5)
+        XCTAssertFalse(waitingIDs(list).contains("m60"))
+        XCTAssertNil(list.ahead.rows["m60"])
+        stage.content.working = false
+        settle(1.5)
+        expectNoBareCells(list, "the reply ended")
+    }
+
+    func testAnotherPaneAndAMemoryWarningLetGoOfThem() throws {
+        let (stage, list, _) = try host(Self.content(0..<200))
+        settle(1.5)
+        XCTAssertFalse(waiting(list).isEmpty)
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
+        XCTAssertTrue(list.ahead.rows.isEmpty)
+        XCTAssertTrue(list.ahead.room.subviews.isEmpty)
+        expectNoBareCells(list, "a memory warning")
+        scroll(list, by: -300)
+        settle(1.5)
+        XCTAssertFalse(waiting(list).isEmpty)
+        // The same ids in another conversation: none of the first one's rows.
+        let old = waiting(list)
+        stage.content = Self.content(0..<190, pane: "q")
+        settle(0.1)
+        XCTAssertTrue(old.allSatisfy { row in !list.ahead.rows.values.contains { $0 === row } })
+        settle(1.5)
+        XCTAssertEqual(shown(list).last, "m189")
+        expectNoBareCells(list, "another pane")
+    }
+
+    /// Rows wait at the width of the page they were laid out for.
+    func testRowsWaitAtThePagesWidth() throws {
+        let (stage, list, _) = try host(Self.content(0..<200))
+        settle(1.5)
+        XCTAssertFalse(waiting(list).isEmpty)
+        stage.width = 340
+        settle(2)
+        let rows = waiting(list)
+        XCTAssertFalse(rows.isEmpty)
+        for row in rows { XCTAssertEqual(row.content.bounds.width, list.collectionView.bounds.width, accuracy: 0.5) }
+        expectNoBareCells(list, "narrower")
+    }
+
+    /// Another turn changes what every row reads, not what it says: the
+    /// waiting rows are handed it. One whose text changed is built again.
+    func testAWaitingRowIsKeptWhileItSaysTheSame() throws {
+        let (stage, list, _) = try host(Self.content(0..<200))
+        settle(1.5)
+        let before = Dictionary(uniqueKeysWithValues: waiting(list).compactMap { row in (row.item as? String).map { ($0, row) } })
+        XCTAssertGreaterThan(before.count, 1)
+        let changed = try XCTUnwrap(before.keys.sorted().first)
+        let i = try XCTUnwrap(stage.content.live.firstIndex { $0.id == changed })
+        stage.content.live[i] = AgentChatGroup(items: [HerdrChatItem(.object(["id": .string(changed), "kind": "assistant", "text": "Changed"]))!])
+        stage.content.live.append(AgentChatGroup(items: [Self.item(200)]))
+        settle(2)
+        let after = Dictionary(uniqueKeysWithValues: waiting(list).compactMap { row in (row.item as? String).map { ($0, row) } })
+        for (id, row) in after where id != changed && before[id] != nil {
+            XCTAssertTrue(before[id] === row, "\(id) was built again")
+        }
+        XCTAssertFalse(after[changed].map { $0 === before[changed] } ?? false)
+        XCTAssertTrue(stage.handle.scroll(to: changed, fraction: 0, animated: false))
+        settle(0.3)
+        let index = try XCTUnwrap(list.ids.firstIndex(of: changed))
+        let cell = try XCTUnwrap(list.collectionView.cellForItem(at: IndexPath(item: index, section: 0)))
+        XCTAssertLessThan(cell.bounds.height, 60)
+        expectNoBareCells(list, "a changed row")
+    }
+
+    /// Whatever takes a row out of a cell on screen, the cell gets it back.
+    func testABareCellIsGivenItsRowBack() throws {
+        let (_, list, _) = try host(Self.content(0..<200))
+        settle(1.5)
+        scroll(list, by: -list.collectionView.bounds.height * 0.8)
+        let cell = try XCTUnwrap(list.collectionView.visibleCells.first { RowsAhead.row(in: $0) != nil })
+        let row = try XCTUnwrap(RowsAhead.row(in: cell))
+        list.ahead.room.addSubview(row.content)
+        XCTAssertFalse(row.content.isDescendant(of: cell))
+        XCTAssertTrue(RowsAhead.takeBack(cell))
+        XCTAssertTrue(row.content.isDescendant(of: cell))
+        XCTAssertFalse(RowsAhead.takeBack(cell))
+    }
 }

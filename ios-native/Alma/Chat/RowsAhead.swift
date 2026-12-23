@@ -23,7 +23,7 @@ final class RowsAhead {
     static let settled: TimeInterval = 0.6
 
     /// Rows built: waiting here, or in a cell and gone with it.
-    private(set) var rows: [ChatListItem: BuiltRow] = [:]
+    private(set) var rows: [AnyHashable: BuiltRow] = [:]
     let room = RowRoom()
 
     /// Whether the page goes down. A chat opens at its end: up it is.
@@ -104,16 +104,81 @@ final class RowsAhead {
     }
 
     /// A row in a cell stays there and goes with it.
-    func letGo(_ item: ChatListItem) {
+    func letGo(_ item: AnyHashable) {
         guard let row = rows.removeValue(forKey: item) else { return }
         if row.content.superview === room { row.content.removeFromSuperview() }
     }
 
-    func keep(only items: Set<ChatListItem>) {
+    func keep(only items: Set<AnyHashable>) {
         for item in rows.keys where !items.contains(item) { letGo(item) }
     }
 
     func letGoAll() { keep(only: []) }
+
+    /// Builds the nearest row of the next screen that is not there yet, and
+    /// lets go of those the page has left behind; whether one was built.
+    /// `row` gives the row of an index, the one that waits if nothing of it
+    /// has changed or a new one, and nil for a row that is not built ahead.
+    func buildNext(in list: UICollectionView, items: Int, atBottom: Bool, item: (Int) -> AnyHashable, row: (Int) -> BuiltRow?) -> Bool {
+        let bounds = list.bounds
+        let shown = list.indexPathsForVisibleItems.map(\.item).sorted()
+        guard let first = shown.first, let last = shown.last, last < items,
+              let width = list.cellForItem(at: IndexPath(item: first, section: 0))?.bounds.width, width > 0 else { return false }
+        // At either end there is one way to go.
+        let down = first == 0 || self.down && !atBottom
+        guard let edge = list.layoutAttributesForItem(at: IndexPath(item: down ? last : first, section: 0))?.frame else { return false }
+        var keep = Set(shown.map(item))
+        var far = down ? edge.maxY - bounds.maxY : bounds.minY - edge.minY
+        var i = down ? last + 1 : first - 1
+        var count = 0
+        var next: BuiltRow?
+        while (0..<items).contains(i), far < bounds.height * Self.reach, count < Self.most {
+            let at = i
+            i += down ? 1 : -1
+            guard let row = row(at) else { continue }
+            keep.insert(row.item)
+            if row.content.superview !== room {
+                // New, or in a cell the page does not show: one the list
+                // made ahead, one it has left. Out of the window it would
+                // be drawn when it is shown.
+                next = row
+                break
+            }
+            far += row.height
+            count += 1
+        }
+        self.keep(only: keep)
+        guard let next else { return false }
+        add(next, width: width)
+        return true
+    }
+
+    /// The row built ahead for `item`, if nothing of it has changed since,
+    /// or a new one, which goes with its cell. Listed too: the list has
+    /// cells made ahead of its own (prefetching), whose rows are then not
+    /// built a second time. A new one takes the view of the row the cell
+    /// showed until now, as cells do, which is quicker than a new view.
+    func rowToShow(_ item: AnyHashable, in cell: UICollectionViewCell, isCurrent: (BuiltRow) -> Bool, make: (BuiltRow?) -> BuiltRow?) -> BuiltRow? {
+        if let row = rows[item], isCurrent(row) { return row }
+        letGo(item)
+        let last = Self.row(in: cell).flatMap { !$0.spent && $0.content.isDescendant(of: cell) ? $0 : nil }
+        guard let row = make(last) else { return nil }
+        list(row)
+        return row
+    }
+
+    static func row(in cell: UICollectionViewCell) -> BuiltRow? {
+        (cell.contentConfiguration as? BuiltRowConfiguration)?.row
+    }
+
+    /// A cell about to be shown as it was may have lost its row in the
+    /// meantime, to another cell or to wait for the page; whether it had.
+    @discardableResult
+    static func takeBack(_ cell: UICollectionViewCell) -> Bool {
+        guard let shown = cell.contentConfiguration as? BuiltRowConfiguration, !shown.row.content.isDescendant(of: cell) else { return false }
+        cell.contentConfiguration = shown
+        return true
+    }
 }
 
 /// Where rows wait: far beside the list, not in it, where every one of them
@@ -142,8 +207,9 @@ final class RowRoom: UIScrollView {
 /// A row of the conversation, built.
 @MainActor
 final class BuiltRow {
-    let item: ChatListItem
-    /// What its content reads (CellPayloadBox, MoreCell).
+    /// What the list knows it by (ChatListItem, an agent chat's row id).
+    let item: AnyHashable
+    /// What its content reads (CellPayloadBox, MoreCell, AgentRowBox).
     let box: AnyObject
     let content: UIView & UIContentView
     /// Its cell went on to show another row: it is not kept, so that a long
@@ -153,7 +219,7 @@ final class BuiltRow {
     private(set) var spent = false
     var height: CGFloat { content.bounds.height }
 
-    init(item: ChatListItem, box: AnyObject, content: UIView & UIContentView) {
+    init(item: AnyHashable, box: AnyObject, content: UIView & UIContentView) {
         self.item = item
         self.box = box
         self.content = content
@@ -163,6 +229,14 @@ final class BuiltRow {
         cellLeft?(self)
         spent = true
         return content
+    }
+
+    /// The view of `configuration`: the one of `last`, or a new one.
+    static func view(of configuration: some UIContentConfiguration, from last: BuiltRow?) -> UIView & UIContentView {
+        guard let last, last.content.supports(configuration) else { return configuration.makeContentView() }
+        let view = last.giveView()
+        view.configuration = configuration
+        return view
     }
 }
 

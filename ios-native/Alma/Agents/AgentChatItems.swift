@@ -511,7 +511,7 @@ private struct AssistantText: View {
             // A reply that just came in flows in, as Alma's own do; history
             // (and a row rebuilt later) is there at once.
             SwiftUI.Group {
-                if !id.isEmpty, let at = arrivals?.at[id], Date.now.timeIntervalSince(at) < 3 {
+                if !id.isEmpty, arrivals?.isNew(id) == true {
                     RevealMarkdown(text: text)
                 } else {
                     MarkdownText(text: text)
