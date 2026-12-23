@@ -1415,6 +1415,13 @@
             "permanentDesc": "Long-term memory that is unlikely to change (e.g., preferences, personal facts)",
             "temporaryDesc": "Short-term memory that may become outdated (e.g., current projects, ongoing tasks)",
             "accessedTimes": "Accessed {{count}} times",
+            "activityInChats": "Include Memories from Screen Activity",
+            "fromAll": "All",
+            "fromActivity": "Screen Activity",
+            "fromOther": "Other",
+            "clearActivityConfirm": "Delete every memory that came from screen activity? Your other memories stay. This action cannot be undone.",
+            "clearOtherConfirm": "Delete every memory that didn't come from screen activity? Those from screen activity stay. This action cannot be undone.",
+            "clearFailed": "Couldn't clear the memories",
             "fromChat": "From chat",
             "viewMessage": "View message",
             "sleep": {

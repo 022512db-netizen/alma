@@ -134,6 +134,8 @@ export function buildSynthesisMetadata(cluster: Memory[], representative: Memory
         importance: repMeta.importance,
         accessCount: maxAccess,
         originAnchors: validatedMemoryAnchors(cluster.flatMap(m => validatedMemoryAnchors((m.metadata as MemoryMetadata).originAnchors))),
+        ...(repMeta.botId ? { botId: repMeta.botId } : {}),
+        ...(repMeta.activitySource === 'activity_session' ? { activitySource: 'activity_session' } : {}),
     };
 }
 

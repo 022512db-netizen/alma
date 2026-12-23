@@ -1121,11 +1121,12 @@ func (s *Sleep) similarity(ctx context.Context, runID, userID string, settings *
 		return 0, 0, 0, err
 	}
 	// Each bot's memories are its own: never merge one into another
-	// agent's (metadata.botId; none = the default Alma agent's).
+	// agent's (metadata.botId; none = the default Alma agent's). Nor one
+	// screen activity taught into a conversation's.
 	kept := pairs[:0]
 	for _, p := range pairs {
 		ma, mb := memMap[p.a], memMap[p.b]
-		if ma != nil && mb != nil && sleepBotID(ma) != sleepBotID(mb) {
+		if ma != nil && mb != nil && (sleepBotID(ma) != sleepBotID(mb) || fromActivity(ma.metadata) != fromActivity(mb.metadata)) {
 			continue
 		}
 		kept = append(kept, p)

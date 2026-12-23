@@ -209,7 +209,7 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 					meta.Set("rationale", why)
 				}
 			}
-			meta.Set("activitySource", "activity_session")
+			meta.Set("activitySource", activitySource)
 			meta.Set("activitySessionId", sessionID)
 			skipped, reason, err := p.add(ctx, content, emb, vec, meta)
 			switch {

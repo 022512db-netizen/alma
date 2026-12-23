@@ -237,6 +237,15 @@ describe('buildSynthesisMetadata', () => {
         expect(buildSynthesisMetadata([m], m, 'temporary').durability).toBe('temporary');
         expect(buildSynthesisMetadata([m], m, 'permanent').durability).toBe('permanent');
     });
+
+    it('keeps whose the memory is and that screen activity taught it', () => {
+        const act = makeMemory({ meta: { activitySource: 'activity_session' } });
+        expect(buildSynthesisMetadata([act], act, 'permanent').activitySource).toBe('activity_session');
+        const bot = makeMemory({ meta: { botId: 'bot_d' } });
+        const meta = buildSynthesisMetadata([bot], bot, 'permanent');
+        expect(meta.botId).toBe('bot_d');
+        expect('activitySource' in meta).toBe(false);
+    });
 });
 
 describe('parseMergeResponse', () => {

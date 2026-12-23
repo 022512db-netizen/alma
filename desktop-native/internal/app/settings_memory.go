@@ -27,7 +27,8 @@ func init() {
 	settingsPages["memory"] = (*App).settingsMemory
 	// DEFAULT_SETTINGS.memory in settingsApiService.ts, plus ?? true.
 	for k, v := range map[string]any{"memory.enabled": true, "memory.autoSummarize": true, "memory.autoRetrieve": true,
-		"memory.maxRetrievedMemories": float64(5), "memory.similarityThreshold": 0.1, "memory.queryRewriting": true} {
+		"memory.maxRetrievedMemories": float64(5), "memory.similarityThreshold": 0.1, "memory.queryRewriting": true,
+		"memory.activityInChats": true} {
 		if _, ok := settingsDefaults[k]; !ok {
 			settingsDefaults[k] = v
 		}
@@ -44,6 +45,7 @@ type memState struct {
 	memories   []api.Memory
 	total      int
 	page       int
+	from       string // the list's filter: "", api.MemoryFromActivity or api.MemoryFromOther
 	stats      *api.MemoryStats
 	loaded     bool // !initialLoading
 	refreshing bool
@@ -223,9 +225,9 @@ func (a *App) memFetchList(st *memState, refresh bool, page int) {
 		st.refreshing = true
 	}
 	st.listSeq++
-	seq := st.listSeq
+	seq, from := st.listSeq, st.from
 	go func() {
-		items, total, err := client.MemoryList(a.ctx, memPageSize, page*memPageSize)
+		items, total, err := client.MemoryList(a.ctx, from, memPageSize, page*memPageSize)
 		var names map[string]string
 		if err == nil {
 			// Fetch only the threads referenced by the loaded memories.
@@ -269,10 +271,24 @@ func (a *App) memFetchStats(st *memState) {
 		a.update(func() {
 			if err == nil {
 				st.stats = s
+				if s.Activity == 0 && st.from != "" {
+					// The filter goes with the last of them.
+					a.memSetFrom(st, "")
+				}
 			}
 		})
 	}()
 }
+
+// memSetFrom filters the list by where the memories came from.
+func (a *App) memSetFrom(st *memState, from string) {
+	st.from, st.page = from, 0
+	a.memFetchList(st, false, 0)
+}
+
+// memHasActivity reports memories from screen activity: only then is there
+// anything to tell apart.
+func (st *memState) memHasActivity() bool { return st.stats != nil && st.stats.Activity > 0 }
 
 // memRefresh is fetchMemories() + fetchStats() at the current page.
 func (a *App) memRefresh(st *memState) {
@@ -390,13 +406,16 @@ func (a *App) memClearAll(st *memState) {
 	if client == nil {
 		return
 	}
+	from := st.from
 	go func() {
-		err := client.MemoryClear(a.ctx)
+		err := client.MemoryClear(a.ctx, from)
 		a.update(func() {
 			if err != nil {
 				log.Printf("Failed to clear memories: %v", err)
+				a.showError(i18n.T("settings.memory.clearFailed", "Couldn't clear the memories"))
 				return
 			}
+			st.page = 0
 			a.memRefresh(st)
 		})
 	}()
@@ -560,6 +579,12 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 						return
 					}
 					memCheckRow(c, p, s, "memory.queryRewriting", T("settings.memory.queryRewriting", "Query Rewriting"), T("settings.memory.queryRewritingDesc", ""))
+					if st.memHasActivity() || !s.on("memory.activityInChats") {
+						on := s.on("memory.activityInChats")
+						if sCheckbox(c.Key("activity"), p, T("settings.memory.activityInChats", "Include Memories from Screen Activity"), on, false) {
+							s.set("memory.activityInChats", !on)
+						}
+					}
 					memMaxRow(c, p, s)
 					ui.Column(c.Key("sim")).Children(func() {
 						v := memNum(s.get("memory.similarityThreshold"), 0.1)
@@ -619,8 +644,15 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 		})
 	// Clear all (window.confirm in the renderer).
 	cancelClear := func() { st.clearDlg = false }
+	clearText := T("settings.memory.clearAllConfirm", "")
+	switch st.from {
+	case api.MemoryFromActivity:
+		clearText = T("settings.memory.clearActivityConfirm", "")
+	case api.MemoryFromOther:
+		clearText = T("settings.memory.clearOtherConfirm", "")
+	}
 	g3AlertDialog(c, p, "memory-clear-dlg", &st.clearPres, st.clearDlg, cancelClear,
-		T("settings.memory.clearAll", "Clear All"), T("settings.memory.clearAllConfirm", ""), func() {
+		T("settings.memory.clearAll", "Clear All"), clearText, func() {
 			if g3AlertButton(c.Key("cancel"), p, false, T("common.cancel", "Cancel")).Clicked() {
 				cancelClear()
 			}
@@ -928,6 +960,17 @@ func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState) {
 				}
 			})
 		})
+		if st.memHasActivity() {
+			ui.Row(c).Children(func() {
+				if v, ok := sSegmented(c, p, "memory-from", st.from, []selOpt{
+					{"", T("settings.memory.fromAll", "All")},
+					{api.MemoryFromActivity, T("settings.memory.fromActivity", "Screen Activity")},
+					{api.MemoryFromOther, T("settings.memory.fromOther", "Other")},
+				}); ok {
+					a.memSetFrom(st, v)
+				}
+			})
+		}
 		switch {
 		case !st.loaded:
 			ui.Text(c, T("settings.memory.loading", "Loading memories...")).Padding(sgEmptyPadY, 0).TextAlign(ui.Center).FontSize(13).LineHeight(czDenLH()).TextColor(muted)
@@ -994,6 +1037,9 @@ func (a *App) memItem(c *ui.Context, p *theme.Palette, st *memState, m api.Memor
 			src := T("settings.memory.manual", "Manual")
 			if m.Metadata.Source == "auto" {
 				src = T("settings.memory.auto", "Auto")
+			}
+			if m.Metadata.ActivitySource != "" {
+				src = T("settings.memory.fromActivity", "Screen Activity")
 			}
 			ui.Box(c).Padding(sgChipPadY, sgIconX).Radius(4).Border(1, p.Border.Alpha(0.6)).Children(func() {
 				ui.Text(c, src).FontSize(textXs).LineHeight(lhXs).TextColor(muted)

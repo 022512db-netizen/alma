@@ -110,7 +110,19 @@ export interface MemorySearchOptions {
     tags?: string[]; // Filter by tags
     userId?: string; // Filter by user namespace (for per-user memory isolation)
     userIds?: string[]; // Multiple user IDs for same person across platforms
+    skipActivity?: boolean; // Leave out what the screen activity analyzer taught
 }
+
+/**
+ * Whether the screen activity analyzer wrote a memory (Discord: jym).
+ * Mirrors fromActivity in server-go/internal/memories/activitymem.go.
+ */
+export function isActivityMemory(metadata: unknown): boolean {
+    return (metadata as { activitySource?: unknown } | null | undefined)?.activitySource === 'activity_session';
+}
+
+// The same test on the stored JSON text.
+const ACTIVITY_WHERE = `ifnull(instr("metadata", '"activitySource":"activity_session"'), 0) > 0`;
 
 export interface AddMemoryOptions {
     threadId?: string;
@@ -807,6 +819,7 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
         const embeddingJson = JSON.stringify(queryEmbedding);
 
         // Query using vec_distance_cosine for similarity
+        const skip = options?.skipActivity ? `AND memory_id NOT IN (SELECT id FROM memories WHERE ${ACTIVITY_WHERE})` : '';
         const vectorResults = this.sqlite
             .prepare(
                 `
@@ -814,7 +827,7 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
                 memory_id,
                 1 - vec_distance_cosine(embedding, ?) as score
             FROM memory_embeddings
-            WHERE score >= ?
+            WHERE score >= ? ${skip}
             ORDER BY score DESC
             LIMIT ?
         `
@@ -1362,7 +1375,8 @@ export function formatMemoriesForContext(memories: MemoryWithScore[]): string {
         const meta = m.metadata as MemoryMetadata;
         const tags = meta.tags?.length ? ` [${meta.tags.join(', ')}]` : '';
         const durabilityTag = meta.durability === 'temporary' ? ' (temporary)' : '';
-        return `${i + 1}. ${m.content}${tags}${durabilityTag} ${memoryTemporalContext(m)}`;
+        const from = isActivityMemory(meta) ? ' (from screen activity)' : '';
+        return `${i + 1}. ${m.content}${tags}${durabilityTag}${from} ${memoryTemporalContext(m)}`;
     });
 
     return `## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n${MEMORY_TIME_RULES}\n\n${memoryTexts.join('\n')}\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as "(temporary)" may be outdated - use them with appropriate caution and consider their creation time.\n\nNOTE: This is only the small subset of memories auto-retrieved for the current message — NOT your complete memory, and it may be missing something relevant. Don't rely on it alone: if you need something not covered here, don't assume it doesn't exist — run \`alma memory search "<query>"\` / \`alma memory grep "<keyword>"\` to recall more, and see the "Your Retrievable Context" section in your instructions for the other context stores you can search.`;

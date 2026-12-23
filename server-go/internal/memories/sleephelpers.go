@@ -449,6 +449,14 @@ func buildSynthesisMetadata(cluster []*sleepMemory, rep *sleepMemory, durability
 		fa[i] = a.object()
 	}
 	out.Set("originAnchors", fa)
+	// Whose it is and where it came from outlive the merge: a cluster
+	// never mixes agents, or screen activity with conversations.
+	if id := repMeta.Val("botId"); jsonx.Truthy(id) {
+		out.Set("botId", id)
+	}
+	if fromActivity(repMeta) {
+		out.Set("activitySource", activitySource)
+	}
 	return out, hasImportance, nil
 }
 

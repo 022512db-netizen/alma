@@ -56,6 +56,7 @@ func (s *Service) registerWrites(r *router.Registry) {
 	r.Handle(http.MethodPut, "/api/memories/:id", Group, true, s.update)
 	r.Handle(http.MethodDelete, "/api/memories/:id", Group, false, s.deleteOne)
 	r.Handle(http.MethodDelete, "/api/memories", Group, false, s.clear)
+	r.Handle(http.MethodPost, "/api/memories/clear", Group, true, s.clearFrom)
 }
 
 // writeDB is db() plus the embedder; without it every write is Node's.

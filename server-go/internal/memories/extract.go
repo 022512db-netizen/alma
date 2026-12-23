@@ -461,11 +461,12 @@ func (r *memoryRun) embedVec(ctx context.Context, text string) (*nodebridge.Memo
 }
 
 // search is memoryService.searchMemories.
-func (r *memoryRun) search(ctx context.Context, vec []float32, limit int64, threshold float64) ([]*sleepMemory, error) {
+// skipActivity leaves out screen activity's memories.
+func (r *memoryRun) search(ctx context.Context, vec []float32, limit int64, threshold float64, skipActivity bool) ([]*sleepMemory, error) {
 	var results []any
 	err := writeTx(ctx, r.db, func(tx *sql.Tx) error {
 		return store.WithScanCache(tx, func() (err error) {
-			results, err = searchTx(r.db, tx, vec, searchOpts{limit: limit, threshold: threshold, userIDs: r.linked, botScoped: r.scoped, botID: r.botID})
+			results, err = searchTx(r.db, tx, vec, searchOpts{limit: limit, threshold: threshold, userIDs: r.linked, botScoped: r.scoped, botID: r.botID, skipActivity: skipActivity})
 			return err
 		})
 	})
@@ -523,7 +524,7 @@ func (r *memoryRun) deleteOp(ctx context.Context, op memoryOp) error {
 	if err != nil {
 		return err
 	}
-	candidates, err := r.search(ctx, vec, 10, 0)
+	candidates, err := r.search(ctx, vec, 10, 0, false)
 	if err != nil {
 		return err
 	}
@@ -700,7 +701,9 @@ func (r *memoryRun) addOp(ctx context.Context, op memoryOp, anchors []any) error
 	meta.Set("tags", []any{"conversation-summary"})
 	meta.Set("durability", op.durability)
 	meta.Set("originAnchors", anchors)
-	candidates, err := r.search(ctx, vec, 5, 0.3)
+	// With screen activity's memories kept out of chats, one of them must
+	// not stand in for what this chat learned.
+	candidates, err := r.search(ctx, vec, 5, 0.3, !activityInChats(r.db))
 	if err != nil {
 		return err
 	}
@@ -775,7 +778,7 @@ func (r *memoryRun) cleanup(ctx context.Context, conversation string) error {
 	if err != nil {
 		return err
 	}
-	related, err := r.search(ctx, vec, 20, 0.3)
+	related, err := r.search(ctx, vec, 20, 0.3, false)
 	if err != nil {
 		return err
 	}

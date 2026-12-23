@@ -19,7 +19,16 @@ type MemoryMeta struct {
 	Source      string  `json:"source,omitempty"`
 	AccessCount float64 `json:"accessCount,omitempty"`
 	Durability  string  `json:"durability,omitempty"`
+	// ActivitySource is set on what the screen activity analyzer taught.
+	ActivitySource string `json:"activitySource,omitempty"`
 }
+
+// MemoryFromActivity and MemoryFromOther pick the memories the screen
+// activity analyzer taught, or all the others ("" is every memory).
+const (
+	MemoryFromActivity = "activity"
+	MemoryFromOther    = "chat"
+)
 
 // Memory is one stored memory.
 type Memory struct {
@@ -38,6 +47,9 @@ type MemoryStats struct {
 	Total    float64            `json:"total"`
 	BySource map[string]float64 `json:"bySource"`
 	ByThread map[string]float64 `json:"byThread"`
+	// Activity counts the memories from screen activity; a server that
+	// can't tell them apart sends none.
+	Activity float64 `json:"activity"`
 }
 
 // MemoryThread is the id and title of a thread a memory came from.
@@ -191,9 +203,14 @@ func memErrText(status int, data []byte, fallback string) string {
 	return msg
 }
 
-// MemoryList is GET /api/memories (paginated, or the legacy flat array).
-func (c *Client) MemoryList(ctx context.Context, limit, offset int) ([]Memory, int, error) {
-	st, data, err := c.memRaw(ctx, http.MethodGet, fmt.Sprintf("/api/memories?limit=%d&offset=%d", limit, offset), nil)
+// MemoryList is GET /api/memories (paginated, or the legacy flat array);
+// from is MemoryFromActivity, MemoryFromOther or "".
+func (c *Client) MemoryList(ctx context.Context, from string, limit, offset int) ([]Memory, int, error) {
+	path := fmt.Sprintf("/api/memories?limit=%d&offset=%d", limit, offset)
+	if from != "" {
+		path += "&from=" + url.QueryEscape(from)
+	}
+	st, data, err := c.memRaw(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -276,8 +293,13 @@ func (c *Client) MemoryDelete(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/api/memories/"+url.PathEscape(id), nil, nil)
 }
 
-// MemoryClear is DELETE /api/memories.
-func (c *Client) MemoryClear(ctx context.Context) error {
+// MemoryClear is DELETE /api/memories, or with from POST
+// /api/memories/clear: a server too old to know from has no such route and
+// deletes nothing, where a query on the DELETE would have it delete all.
+func (c *Client) MemoryClear(ctx context.Context, from string) error {
+	if from != "" {
+		return c.do(ctx, http.MethodPost, "/api/memories/clear", map[string]any{"from": from}, nil)
+	}
 	return c.do(ctx, http.MethodDelete, "/api/memories", nil, nil)
 }
 

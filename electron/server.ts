@@ -26365,6 +26365,7 @@ Output ONLY the folder name, nothing else.`,
         maxRetrievedMemories: number;
         similarityThreshold: number;
         queryRewriting: boolean;
+        activityInChats: boolean;
     } {
         const defaults = {
             enabled: true,
@@ -26373,6 +26374,7 @@ Output ONLY the folder name, nothing else.`,
             maxRetrievedMemories: 5,
             similarityThreshold: 0.1,
             queryRewriting: true,
+            activityInChats: true,
         };
 
         try {
@@ -26387,6 +26389,7 @@ Output ONLY the folder name, nothing else.`,
                 maxRetrievedMemories: parsed.memory?.maxRetrievedMemories ?? defaults.maxRetrievedMemories,
                 similarityThreshold: parsed.memory?.similarityThreshold ?? defaults.similarityThreshold,
                 queryRewriting: parsed.memory?.queryRewriting ?? defaults.queryRewriting,
+                activityInChats: parsed.memory?.activityInChats ?? defaults.activityInChats,
             };
         } catch {
             return defaults;
@@ -26569,6 +26572,7 @@ English only. Match the storage format. No quotes around output.`,
                 limit: memorySettings.maxRetrievedMemories,
                 threshold: memorySettings.similarityThreshold,
                 userIds: linkedIds,
+                skipActivity: !memorySettings.activityInChats,
             });
 
             if (relevantMemories.length > 0) {

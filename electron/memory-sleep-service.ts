@@ -24,7 +24,7 @@
 //   - "manual": user can still trigger from settings (e.g. for debugging).
 
 import { generateText } from 'ai';
-import { memoryService } from './memory-service';
+import { isActivityMemory, memoryService } from './memory-service';
 import { MEMORY_TIME_RULES, memoryTemporalContext, requiresTemporalMediation } from './memory-chronology';
 import { databaseService } from './database-sqlite';
 import { getMemoryToolModel } from './tool-model';
@@ -612,6 +612,9 @@ export class MemorySleepService {
                     sim = cosineSimilarity(rows[i].embedding, rows[j].embedding);
                 }
                 if (sim < low) continue;
+                // What screen activity taught is never merged into a
+                // conversation's memory, nor the other way round.
+                if (isActivityMemory(memMap.get(rows[i].memoryId)?.metadata) !== isActivityMemory(memMap.get(rows[j].memoryId)?.metadata)) continue;
                 pairs.push({ a: rows[i].memoryId, b: rows[j].memoryId, sim });
                 union(rows[i].memoryId, rows[j].memoryId);
             }

@@ -140,6 +140,8 @@ type searchOpts struct {
 	project memProject
 	// onlyProject keeps to one project's memories (an id or a name).
 	onlyProject string
+	// skipActivity leaves out what screen activity taught (activitymem.go).
+	skipActivity bool
 }
 
 // memoryBotID is the bot a memory belongs to: metadata.botId, "" for the
@@ -281,6 +283,17 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		// ranked down: look further.
 		fetch *= 4
 	}
+	// As many more as could be left out, so the rest still fill the limit.
+	want := fetch
+	var left map[string]bool
+	if o.skipActivity {
+		if left, err = activityMemoryIDs(tx); err != nil {
+			return nil, err
+		}
+		if fetch > 0 {
+			fetch += int64(len(left))
+		}
+	}
 	hits, cacheOK := searchCachedEmbeddings(db, tx, vec, o.threshold, fetch)
 	if !cacheOK {
 		rows, err := tx.Query(`
@@ -306,6 +319,12 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, err
+		}
+	}
+	if len(left) > 0 {
+		hits = slices.DeleteFunc(slices.Clone(hits), func(h scored) bool { return left[h.id] })
+		if want > 0 && int64(len(hits)) > want {
+			hits = hits[:want]
 		}
 	}
 	if len(hits) == 0 {

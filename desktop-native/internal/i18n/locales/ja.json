@@ -1515,6 +1515,13 @@
             "permanentDesc": "変わりにくい長期記憶（好み、個人情報など）",
             "temporaryDesc": "古くなる可能性のある短期記憶（現在のプロジェクト、進行中のタスクなど）",
             "accessedTimes": "{{count}}回アクセス",
+            "activityInChats": "画面アクティビティのメモリーを含める",
+            "fromAll": "すべて",
+            "fromActivity": "画面アクティビティ",
+            "fromOther": "その他",
+            "clearActivityConfirm": "画面アクティビティから作られたメモリーをすべて削除しますか？ほかのメモリーは残ります。この操作は取り消せません。",
+            "clearOtherConfirm": "画面アクティビティ以外のメモリーをすべて削除しますか？画面アクティビティのメモリーは残ります。この操作は取り消せません。",
+            "clearFailed": "メモリーを削除できませんでした",
             "fromChat": "チャットから",
             "viewMessage": "メッセージを見る",
             "sleep": {

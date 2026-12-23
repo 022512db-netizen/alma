@@ -206,6 +206,7 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 			opts.botID, _ = s.ThreadBot(ctx, req.ThreadID)
 		}
 	}
+	opts.skipActivity = !activityInChats(db)
 	failed := func(reason string) (retrieval, error) {
 		progress("ready", "Memory retrieval failed", []Memory{}, "error", reason)
 		return none, nil
@@ -346,7 +347,7 @@ func formatMemoriesForContext(results []any) (string, bool) {
 			dur = " (temporary)"
 		}
 		tc := memoryTemporalContext(&sleepMemory{metadata: meta, createdAt: m.Val("createdAt")})
-		lines[i] = strconv.Itoa(i+1) + ". " + content + tags + dur + projectLabel(m) + " " + tc
+		lines[i] = strconv.Itoa(i+1) + ". " + content + tags + dur + activityLabel(meta) + projectLabel(m) + " " + tc
 	}
 	rules := memoryTimeRules
 	if pr := projectRule(results); pr != "" {

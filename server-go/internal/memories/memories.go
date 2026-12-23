@@ -228,17 +228,19 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		return httpx.ErrDefer
 	}
 	threadID, ok1 := qstr(q, "threadId")
+	from, ok4 := qstr(q, "from")
 	limit, hasLimit, ok2 := qint(q, "limit")
 	offset, hasOffset, ok3 := qint(q, "offset")
-	if !ok1 || !ok2 || !ok3 {
+	if !ok1 || !ok2 || !ok3 || !ok4 {
 		return httpx.ErrDefer
 	}
 	db, err := s.db(r.Context())
 	if err != nil {
 		return err
 	}
+	f := memFilter{threadID: threadID, from: from}
 	if !hasLimit && !hasOffset {
-		items, err := allMemories(db, threadID, 0, 0)
+		items, err := allMemories(db, f, 0, 0)
 		if err != nil {
 			return httpx.ErrDefer
 		}
@@ -248,11 +250,11 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	if limit == 0 {
 		limit = 20
 	}
-	items, err := allMemories(db, threadID, limit, offset)
+	items, err := allMemories(db, f, limit, offset)
 	if err != nil {
 		return httpx.ErrDefer
 	}
-	total, err := memoryCount(db, threadID)
+	total, err := memoryCount(db, f)
 	if err != nil {
 		return httpx.ErrDefer
 	}
@@ -268,13 +270,8 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 // allMemories is memoryService.getAllMemories: newest learned first (not
 // updatedAt, which every recall bumps), then id;
 // `limit || 100`, OFFSET only when truthy.
-func allMemories(db *sql.DB, threadID string, limit, offset int64) ([]any, error) {
-	rest := ``
-	var args []any
-	if threadID != "" {
-		rest += `WHERE "thread_id" = ? `
-		args = append(args, threadID)
-	}
+func allMemories(db *sql.DB, f memFilter, limit, offset int64) ([]any, error) {
+	rest, args := f.where()
 	rest += `ORDER BY "created_at" DESC, "id" DESC LIMIT ?`
 	if limit == 0 {
 		limit = 100
@@ -288,14 +285,10 @@ func allMemories(db *sql.DB, threadID string, limit, offset int64) ([]any, error
 }
 
 // memoryCount is memoryService.getMemoryCount.
-func memoryCount(db *sql.DB, threadID string) (float64, error) {
+func memoryCount(db *sql.DB, f memFilter) (float64, error) {
 	var n int64
-	var err error
-	if threadID != "" {
-		err = db.QueryRow(`SELECT count(*) FROM "memories" WHERE "thread_id" = ?`, threadID).Scan(&n)
-	} else {
-		err = db.QueryRow(`SELECT count(*) FROM "memories"`).Scan(&n)
-	}
+	where, args := f.where()
+	err := db.QueryRow(`SELECT count(*) FROM "memories" `+where, args...).Scan(&n)
 	return float64(n), err
 }
 
@@ -346,6 +339,7 @@ func Stats(db *sql.DB) (*jsonx.Object, error) {
 	}
 	bySource := jsonx.NewObject()
 	byThread := jsonx.NewObject()
+	activity := 0
 	inc := func(o *jsonx.Object, k string) {
 		n, _ := o.Val(k).(float64)
 		o.Set(k, n+1)
@@ -372,6 +366,9 @@ func Stats(db *sql.DB) (*jsonx.Object, error) {
 			return nil, httpx.ErrDefer // the prototype setter: not ported
 		}
 		inc(bySource, key)
+		if fromActivity(meta) {
+			activity++
+		}
 		// thread_id has TEXT affinity: a string or null (dbrow defers a blob).
 		if tid, _ := m.Val("threadId").(string); tid != "" {
 			if tid == "__proto__" {
@@ -384,6 +381,9 @@ func Stats(db *sql.DB) (*jsonx.Object, error) {
 	out.Set("total", float64(len(all)))
 	out.Set("bySource", bySource)
 	out.Set("byThread", byThread)
+	if activity > 0 {
+		out.Set("activity", float64(activity))
+	}
 	return out, nil
 }
 
