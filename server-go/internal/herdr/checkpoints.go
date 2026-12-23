@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/gitargs"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -87,7 +88,11 @@ type CheckpointGit func(ctx context.Context, args []string, cwd string, env []st
 func RunCheckpointGit(ctx context.Context, args []string, cwd string, env []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, checkpointGitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
+	run := args
+	if args[0] == "add" {
+		run = gitargs.Index(cwd, args...)
+	}
+	cmd := exec.CommandContext(ctx, "git", run...)
 	cmd.Dir = cwd
 	cmd.Env = append(append(os.Environ(), env...), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
 	worktreeProcAttr(cmd)

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/gitargs"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -349,7 +350,11 @@ func (g *git) status() (*jsonx.Object, error) {
 	if !repo {
 		return emptyStatus(false), nil
 	}
-	out, err := g.runTimeout(8*time.Second, "-c", "core.quotepath=false", "status", "--porcelain=v2", "--branch", "-u")
+	args := []string{"-c", "core.quotepath=false", "status", "--porcelain=v2", "--branch", "-u"}
+	if g.ssh == nil {
+		args = gitargs.Index(g.cwd, args...)
+	}
+	out, err := g.runTimeout(8*time.Second, args...)
 	if errors.Is(err, errSpawn) {
 		return nil, err
 	}

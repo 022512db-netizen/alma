@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/gitargs"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -56,6 +57,9 @@ type gitRun func(ctx context.Context, args []string, cwd string) (string, error)
 // landedGit is landed.ts's defaultRun: no optional locks, so a status never
 // holds the index lock an agent's commit wants.
 func landedGit(ctx context.Context, args []string, cwd string) (string, error) {
+	if len(args) > 0 && args[0] == "status" {
+		args = gitargs.Index(cwd, args...)
+	}
 	return execRun(ctx, "git", append([]string{"--no-optional-locks"}, args...), cwd)
 }
 
