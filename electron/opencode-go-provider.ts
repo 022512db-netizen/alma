@@ -5,6 +5,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
 import { randomUUID } from 'node:crypto';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
+import { withResponsesMessageType } from './responses-message-type';
 
 export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/inference/go/v1';
 export const OPENCODE_GO_USER_AGENT = 'Alma-Desktop/1.0';
@@ -230,7 +231,7 @@ export function createOpenCodeGoLanguageModel(options: {
         const openai = createOpenAI({
             apiKey: options.apiKey,
             baseURL,
-            fetch,
+            fetch: withResponsesMessageType(fetch),
         });
         return openai.responses(options.modelId);
     }

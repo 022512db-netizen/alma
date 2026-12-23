@@ -94,7 +94,10 @@ func convertToResponsesInput(prompt provider.Prompt, o responsesInputOptions) ([
 						input = append(input, itemReference(id))
 						break
 					}
-					msg := jsjson.Obj("role", "assistant", "content", []any{jsjson.Obj("type", "output_text", "text", p.Text)}, "id", oVal(po, "itemId"))
+					// The SDK leaves "type" out, which OpenAI takes; a gateway
+					// that checks the items (Command Code's DeepSeek) answers
+					// 400 "invalid input" without it (Discord: jsknine).
+					msg := jsjson.Obj("type", "message", "role", "assistant", "content", []any{jsjson.Obj("type", "output_text", "text", p.Text)}, "id", oVal(po, "itemId"))
 					if phase != nil {
 						msg.Set("phase", phase)
 					}

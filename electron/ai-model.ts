@@ -30,6 +30,7 @@ import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-o
 import { applyAuxReasoning, toolModelThinking } from './aux-reasoning';
 import { withThinkingDisabled } from './aux-thinking-off';
 import { providerForModel } from './provider-key-routes';
+import { withResponsesMessageType } from './responses-message-type';
 import { withSessionHeaders } from './custom-session-headers';
 
 // Every provider below talks to a model: LLM timeout and retries unless the
@@ -52,7 +53,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             const openai = createOpenAI({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: openaiNetworkFetch,
+                fetch: withResponsesMessageType(openaiNetworkFetch),
             });
             return openai(modelId);
         }
@@ -114,7 +115,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 // Responses API uses the /openai/v1 data plane and should NOT send api-version.
                 apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
                 useDeploymentBasedUrls: !provider.isResponseAPI,
-                fetch: openaiNetworkFetch,
+                fetch: withResponsesMessageType(openaiNetworkFetch),
             });
             return provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
         }
@@ -130,7 +131,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                     // Copilot's API; a test mock under ALMA_TEST_AUTH_BASE.
                     baseURL: provider.baseURL || authEndpoint('https://api.githubcopilot.com'),
                     headers: COPILOT_REQUEST_HEADERS,
-                    fetch: createCopilotFetch(openaiNetworkFetch, accountId),
+                    fetch: withResponsesMessageType(createCopilotFetch(openaiNetworkFetch, accountId)),
                 });
                 copilotSdkCache.set(cacheKey, copilot);
             }
@@ -435,7 +436,7 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
             const openai = createOpenAI({
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: wrapFetchWithProxy(sdkConfig.fetch),
+                fetch: withResponsesMessageType(wrapFetchWithProxy(sdkConfig.fetch)),
                 headers: sdkConfig.headers,
             });
             // Use Responses API if explicitly requested by the plugin

@@ -2,6 +2,7 @@ import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createOpenAI } from '@ai-sdk/openai';
 import type { LanguageModelV4, LanguageModelV4CallOptions } from '@ai-sdk/provider';
 import type { Provider } from './database-sqlite';
+import { withResponsesMessageType } from './responses-message-type';
 
 export interface DeepSeekLanguageModelOptions {
     provider: Provider;
@@ -321,7 +322,7 @@ export function createDeepSeekLanguageModel({ provider, modelId, fetch }: DeepSe
         const responses = createOpenAI({
             apiKey: provider.apiKey,
             baseURL: provider.baseURL || 'https://api.deepseek.com',
-            fetch: createDeepSeekResponsesFetch(fetch),
+            fetch: withResponsesMessageType(createDeepSeekResponsesFetch(fetch)),
         });
         return makeDeepSeekResponsesStateless(responses.responses(modelId));
     }

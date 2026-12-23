@@ -42,7 +42,7 @@ body data: [DONE]
 upstream POST /v1/responses
 upstream header Authorization: Bearer ct-key
 upstream header Content-Type: application/json
-upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"text":"first question","type":"input_text"}],"role":"user"},{"content":[{"text":"first answer","type":"output_text"}],"role":"assistant"},{"content":[{"text":"ct-b23 stream","type":"input_text"}],"role":"user"}],"model":"mock-b23-openai","stream":true}
+upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"text":"first question","type":"input_text"}],"role":"user"},{"content":[{"text":"first answer","type":"output_text"}],"role":"assistant","type":"message"},{"content":[{"text":"ct-b23 stream","type":"input_text"}],"role":"user"}],"model":"mock-b23-openai","stream":true}
 == openai non-stream
 status 200
 header Content-Type: application/json; charset=utf-8
@@ -53,7 +53,7 @@ body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"moc
 upstream POST /v1/responses
 upstream header Authorization: Bearer ct-key
 upstream header Content-Type: application/json
-upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"text":"first question","type":"input_text"}],"role":"user"},{"content":[{"text":"first answer","type":"output_text"}],"role":"assistant"},{"content":[{"text":"ct-b23 once","type":"input_text"}],"role":"user"}],"model":"mock-b23-openai"}
+upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"text":"first question","type":"input_text"}],"role":"user"},{"content":[{"text":"first answer","type":"output_text"}],"role":"assistant","type":"message"},{"content":[{"text":"ct-b23 once","type":"input_text"}],"role":"user"}],"model":"mock-b23-openai"}
 == anthropic stream
 status 200
 header Content-Type: text/plain; charset=utf-8
@@ -132,7 +132,7 @@ body data: [DONE]
 upstream POST /v1/responses
 upstream header Authorization: Bearer ct-key
 upstream header Content-Type: application/json
-upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"text":"first question","type":"input_text"}],"role":"user"},{"content":[{"text":"first answer","type":"output_text"}],"role":"assistant"},{"content":[{"text":"ct-b23 stream","type":"input_text"}],"role":"user"}],"model":"mock-b23-cr","stream":true}
+upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"text":"first question","type":"input_text"}],"role":"user"},{"content":[{"text":"first answer","type":"output_text"}],"role":"assistant","type":"message"},{"content":[{"text":"ct-b23 stream","type":"input_text"}],"role":"user"}],"model":"mock-b23-cr","stream":true}
 == custom openai-responses non-stream
 status 200
 header Content-Type: application/json; charset=utf-8
@@ -143,7 +143,7 @@ body {"id":"chatcmpl-<ms>","object":"chat.completion","created":<s>,"model":"moc
 upstream POST /v1/responses
 upstream header Authorization: Bearer ct-key
 upstream header Content-Type: application/json
-upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"text":"first question","type":"input_text"}],"role":"user"},{"content":[{"text":"first answer","type":"output_text"}],"role":"assistant"},{"content":[{"text":"ct-b23 once","type":"input_text"}],"role":"user"}],"model":"mock-b23-cr"}
+upstream body {"input":[{"content":"Be brief.","role":"system"},{"content":[{"text":"first question","type":"input_text"}],"role":"user"},{"content":[{"text":"first answer","type":"output_text"}],"role":"assistant","type":"message"},{"content":[{"text":"ct-b23 once","type":"input_text"}],"role":"user"}],"model":"mock-b23-cr"}
 == stream 0 is non-stream
 status 200
 header Content-Type: application/json; charset=utf-8

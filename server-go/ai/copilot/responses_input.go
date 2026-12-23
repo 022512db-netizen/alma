@@ -128,7 +128,8 @@ func convertResponsesInput(prompt provider.Prompt, systemMode string, store, has
 				itemID := nullish(optGet(p.ProviderOptions.Get("openai"), "itemId"))
 				switch p.Type {
 				case provider.PartText:
-					input = append(input, providerutils.ObjU("role", "assistant",
+					// "type" as in ai/openai's (the SDK leaves it out).
+					input = append(input, providerutils.ObjU("type", "message", "role", "assistant",
 						"content", []any{jsjson.Obj("type", "output_text", "text", p.Text)}, "id", itemID))
 				case provider.PartToolCall:
 					if p.ProviderExecuted != nil && *p.ProviderExecuted {

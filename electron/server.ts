@@ -30,6 +30,7 @@ import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
 import { isChannelSource, isSilentNotificationOnlyTurn } from './channels/silent-reply';
+import { withResponsesMessageType } from './responses-message-type';
 import { isStreamTerminationError } from './stream-termination';
 import { ANNOUNCED_NUDGE, announcedNextStep, MAX_ANNOUNCED_CONTINUES } from './announced-next-step';
 import { CompletionRecovery } from './completionRecovery';
@@ -14034,7 +14035,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 const openai = createOpenAI({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
-                    fetch: openaiNetworkFetch,
+                    fetch: withResponsesMessageType(openaiNetworkFetch),
                 });
                 // Use Responses API for gpt-5* models, Chat Completions API for others
                 if (openaiRequiresResponsesApi) {
@@ -14257,7 +14258,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
                     // Use deployment-based URLs: {baseURL}/openai/deployments/{modelId}{path}?api-version={apiVersion}
                     useDeploymentBasedUrls: !provider.isResponseAPI,
-                    fetch: azureTestFetch(openaiNetworkFetch),
+                    fetch: withResponsesMessageType(azureTestFetch(openaiNetworkFetch)),
                 });
                 model = provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
                 break;
@@ -14370,7 +14371,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const openai = createOpenAI({
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
-                        fetch: openaiNetworkFetch,
+                        fetch: withResponsesMessageType(openaiNetworkFetch),
                         headers: customHeadersObj,
                     });
                     model = openai.responses(modelId);

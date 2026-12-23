@@ -2,6 +2,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { resolveAihubmixOpenAIBaseURL } from '../shared/lib/aihubmix';
+import { withResponsesMessageType } from './responses-message-type';
 
 function removeOrphanedToolChoice(body: Record<string, unknown>): Record<string, unknown> {
     if (Array.isArray(body.tools) && body.tools.length === 0 && body.tool_choice) {
@@ -43,7 +44,7 @@ export function createAihubmixResponsesLanguageModel(options: {
         apiKey: options.apiKey,
         baseURL: resolveAihubmixOpenAIBaseURL(options.baseURL),
         headers: { 'APP-Code': 'OJQA1051' },
-        fetch: options.fetch,
+        fetch: withResponsesMessageType(options.fetch),
     });
     return openai.responses(options.modelId);
 }

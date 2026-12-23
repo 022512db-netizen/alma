@@ -122,6 +122,7 @@ export async function convertToOpenAIResponsesInput({
                     switch (part.type) {
                         case 'text': {
                             input.push({
+                                type: 'message',
                                 role: 'assistant',
                                 content: [{ type: 'output_text', text: part.text }],
                                 id: (part.providerOptions?.openai?.itemId as string) ?? undefined,
