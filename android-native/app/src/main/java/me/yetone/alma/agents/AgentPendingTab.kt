@@ -35,9 +35,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -74,7 +72,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.design.*
-import me.yetone.alma.personal.personalGlass
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.layout.layoutId
+import me.yetone.alma.chat.ComposerBarLayout
+import me.yetone.alma.chat.ComposerMoreButton
+import me.yetone.alma.chat.aboveTools
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import java.io.ByteArrayOutputStream
@@ -803,7 +807,7 @@ private suspend fun attachPendingFile(context: Context, t: PendingTab, uri: Uri)
 @Composable
 private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: Int, onRequestFocus: () -> Unit) {
     val context = LocalContext.current
-    var attachMenu by remember { mutableStateOf(false) }
+    val attachMenu = rememberMenuToggle()
     var takingPhoto by remember { mutableStateOf(false) }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PENDING_ATTACHMENTS)) { uris ->
         val room = (MAX_PENDING_ATTACHMENTS - t.attachments.size).coerceAtLeast(0)
@@ -908,23 +912,35 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        AgentComposerCard(onTap = onRequestFocus) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
+                AgentComposerField(
+                    text = t.draft,
+                    onTextChange = { t.draft = it },
+                    placeholder = placeholder,
+                    modifier = Modifier.fillMaxWidth().agentCardField(),
+                    focusRequest = focusRequest,
+                    onReturn = submit,
+                    onEscape = {
+                        if (!listShown) false else { slashClosed = true; true }
+                    },
+                    onFocusLost = { if (listShown) slashClosed = true },
+                    onPasteImages = { images ->
+                        if (!t.canUpload) return@AgentComposerField
+                        val room = (MAX_PENDING_ATTACHMENTS - t.attachments.size).coerceAtLeast(0)
+                        for (image in images.take(room)) {
+                            Haptics.selection()
+                            scope.launch { attachPendingBitmap(t, image) }
+                        }
+                    },
+                )
+            }
             if (t.canUpload) {
-                val full = t.attachments.size >= MAX_PENDING_ATTACHMENTS
-                Box {
-                    Box(
-                        Modifier.size(40.dp).personalGlass(CircleShape)
-                            .pressable(enabled = !full) { attachMenu = true }
-                            .semantics { contentDescription = "Attach" },
-                        contentAlignment = Alignment.Center,
-                    ) { Sym("plus", IosFont.body.medium, if (full) Theme.Text.secondary else Theme.Text.primary) }
+                Box(Modifier.layoutId(ComposerBarLayout.LEADING)) {
+                    AgentAttachButton(attachMenu, enabled = t.attachments.size < MAX_PENDING_ATTACHMENTS)
                     IosMenu(
-                        attachMenu,
-                        { attachMenu = false },
+                        attachMenu.open,
+                        attachMenu::dismiss,
                         buildList {
                             add(MenuItem("Photos & Videos", "photo.on.rectangle") {
                                 photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -934,8 +950,9 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                             }
                             add(MenuItem("Files", "folder") { files.launch(arrayOf("*/*")) })
                         },
-                        alignment = Alignment.BottomStart,
+                        offset = aboveTools, alignment = Alignment.BottomStart, focusable = false,
                     )
+                    BackHandler(enabled = attachMenu.open) { attachMenu.dismiss() }
                     FullScreenCover(takingPhoto, onDismiss = { takingPhoto = false }, darkTop = true) {
                         me.yetone.alma.chat.CameraPicker { bmp ->
                             takingPhoto = false
@@ -950,70 +967,33 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                     }
                 }
             }
-            // The model and level the agent starts on, until the first
-            // message goes: the brain by +, as a running chat has it.
-            t.launch?.let { launch ->
-                AnimatedVisibility(
-                    t.pendingPrompt == null && launch.available,
-                    enter = fadeIn(tween(150, easing = me.yetone.alma.design.Motion.enter)),
-                    exit = fadeOut(tween(100, easing = me.yetone.alma.design.Motion.enter)),
-                ) {
-                    val permExtra = if (launch.supportsPermissionMode) {
-                        val cur = launch.effectivePermissionMode
-                        listOf(
-                            MenuItem.Header("Permission mode"),
-                            MenuItem("Ask every time", checked = cur == "ask") {
-                                Haptics.selection()
-                                launch.choosePermissionMode("ask")
-                            },
-                            MenuItem("Full access", checked = cur == "bypass") {
-                                Haptics.selection()
-                                launch.choosePermissionMode("bypass")
-                            },
-                        )
-                    } else emptyList()
-                    AgentPickerMenu(launch, extra = permExtra)
+            // What the agent starts on, until the first message goes: the
+            // same row a running chat has.
+            val launch = t.launch?.takeIf { t.pendingPrompt == null && it.available }
+            if (launch != null) {
+                if (launch.supportsPermissionMode) {
+                    ComposerMoreButton(
+                        {
+                            val cur = launch.effectivePermissionMode
+                            listOf(
+                                MenuItem.Header("Permission mode"),
+                                MenuItem("Ask every time", checked = cur == "ask") {
+                                    Haptics.selection()
+                                    launch.choosePermissionMode("ask")
+                                },
+                                MenuItem("Full access", checked = cur == "bypass") {
+                                    Haptics.selection()
+                                    launch.choosePermissionMode("bypass")
+                                },
+                            )
+                        },
+                        Modifier.layoutId(ComposerBarLayout.LEADING),
+                    )
                 }
+                AgentEffortButton(launch, Modifier.layoutId(ComposerBarLayout.YIELDS))
+                AgentModelButton(launch, Modifier.layoutId(ComposerBarLayout.FLEXIBLE))
             }
-            AgentComposerField(
-                text = t.draft,
-                onTextChange = { t.draft = it },
-                placeholder = placeholder,
-                modifier = Modifier.weight(1f)
-                    .personalGlass(RoundedCornerShape(Theme.Radius.composer))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onRequestFocus() }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                focusRequest = focusRequest,
-                onReturn = submit,
-                onEscape = {
-                    if (!listShown) false else { slashClosed = true; true }
-                },
-                onFocusLost = { if (listShown) slashClosed = true },
-                onPasteImages = { images ->
-                    if (!t.canUpload) return@AgentComposerField
-                    val room = (MAX_PENDING_ATTACHMENTS - t.attachments.size).coerceAtLeast(0)
-                    for (image in images.take(room)) {
-                        Haptics.selection()
-                        scope.launch { attachPendingBitmap(t, image) }
-                    }
-                },
-            )
-            val pulse = if (busy) rememberInfiniteTransition(label = "wtSend")
-                .animateFloat(1f, 0.4f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a") else null
-            Box(
-                Modifier.size(40.dp)
-                    .then(if (canSend) Modifier.floatingChrome(CircleShape, tint = Theme.accent) else Modifier.personalGlass(CircleShape))
-                    .pressable(enabled = canSend) { submit() }
-                    .semantics { contentDescription = "Send" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Sym(
-                    "arrow.up",
-                    IosFont.body.bold,
-                    if (canSend) Theme.Palette.primaryForeground else Theme.Text.secondary,
-                    Modifier.alpha(pulse?.value ?: 1f),
-                )
-            }
+            AgentSendButton(canSend, busy, submit)
         }
     }
 }

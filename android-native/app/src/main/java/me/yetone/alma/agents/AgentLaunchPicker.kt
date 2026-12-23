@@ -1,5 +1,6 @@
-// The model and thinking level of an agent chat: a brain button right of
-// the composer's +, opening a menu. A new chat's pick is what the agent
+// The model and thinking level of an agent chat, and how full its context
+// is: buttons in the composer's tools row, the same as Alma's own chat has
+// (chat/ComposerTools.kt). A new chat's pick is what the agent
 // starts on, until the first message goes (AgentLaunch.kt); a running
 // Claude chat's sends `/model` or `/effort` (AgentSessionPick). The checks
 // sit on what runs: a pick, else what the agent starts on by itself, never
@@ -10,21 +11,24 @@
 
 package me.yetone.alma.agents
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import me.yetone.alma.chat.ComposerContextRing
+import me.yetone.alma.chat.ComposerEffortButton
+import me.yetone.alma.chat.ComposerModelButton
+import me.yetone.alma.chat.ContextUsage
+import me.yetone.alma.chat.ToolFace
+import me.yetone.alma.chat.aboveTools
 import me.yetone.alma.chat.effortLabel
 import me.yetone.alma.design.*
-import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
 
@@ -38,76 +42,52 @@ internal fun defaultLabel(runs: String?): String =
 /** The models fit in the menu: a short list in one group. */
 internal fun AgentLaunchCatalog.fitsInMenu(): Boolean = models.size <= 10 && sections().size <= 1
 
-/** The brain button, the size and glass of the + beside it, and its menu:
- *  Model, then Effort, then [extra] (a running chat's Compact context). */
+/** The model in use, in the composer's tools row as Alma's own chat has it.
+ *  A short list opens as a menu over it, a long one the sheet. */
 @Composable
-fun AgentPickerMenu(launch: AgentModelPicking, modifier: Modifier = Modifier, extra: List<MenuItem> = emptyList()) {
-    var open by remember { mutableStateOf(launch.devOpen == "menu") }
+fun AgentModelButton(launch: AgentModelPicking, modifier: Modifier = Modifier) {
+    val catalog = launch.catalog
+    if (!launch.canPickModel || catalog == null) return
+    val menu = rememberMenuToggle()
     var showSheet by remember { mutableStateOf(launch.devOpen == "sheet") }
+    LaunchedEffect(launch) { if (launch.devOpen == "menu") menu.toggle() }
     var typing by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
-    val catalog = launch.catalog
     val chooseModel: (String?, Boolean) -> Unit = { id, custom ->
         if (id != launch.checkedModel) Haptics.selection()
         launch.chooseModel(id, custom)
     }
+    val listed = catalog.fitsInMenu()
     Box(modifier) {
-        Box(
-            Modifier.size(40.dp).personalGlass(CircleShape)
-                .pressable { open = true }
-                .semantics { contentDescription = "Model and effort" }
-                .testTag("agentPicker"),
-            contentAlignment = Alignment.Center,
-        ) { Sym("brain", IosFont.body.medium, Theme.Text.primary) }
+        ComposerModelButton(
+            launch.checkedModel, launch.modelLabel ?: L10n.tr("Model"), null,
+            { if (listed) menu.toggle() else showSheet = true },
+            Modifier.testTag("agentPicker"),
+        )
         IosMenu(
-            open,
-            { open = false },
-            buildList {
-                if (launch.canPickModel && catalog != null) {
-                    add(MenuItem.Header("Model"))
-                    if (catalog.fitsInMenu()) {
-                        val picked = launch.checkedModel
-                        val checked = catalog.listed(picked)?.id
-                        // A model in use that the list doesn't hold stays where it can be seen.
-                        if (picked != null && checked == null) add(MenuItem(HerdrAgentSettings.displayName(picked), checked = true))
-                        // Only a computer too old to name its default keeps the row.
-                        if (launch.offersDefault) add(MenuItem(defaultLabel(launch.defaultModelName), checked = picked == null) { chooseModel(null, false) })
-                        catalog.models.forEach { m -> add(MenuItem(m.title, checked = m.id == checked) { chooseModel(m.id, false) }) }
-                        add(MenuItem("Custom model…") {
-                            typed = ""
-                            typing = true
-                        })
-                    } else {
-                        add(MenuItem(launch.modelLabel ?: L10n.tr("Default"), "cpu") { showSheet = true })
-                    }
-                }
-                if (launch.canPickEffort) {
-                    if (isNotEmpty()) add(MenuItem.Divider)
-                    add(MenuItem.Header("Effort"))
-                    val checked = launch.checkedEffort
-                    launch.efforts.forEach { level ->
-                        add(MenuItem(launchEffortLabel(level), checked = level == checked) {
-                            if (level != checked) Haptics.selection()
-                            launch.chooseEffort(level)
-                        })
-                    }
-                }
-                if (extra.isNotEmpty()) {
-                    if (isNotEmpty()) add(MenuItem.Divider)
-                    addAll(extra)
-                }
+            menu.open, menu::dismiss,
+            if (!menu.open) emptyList() else buildList {
+                val picked = launch.checkedModel
+                val checked = catalog.listed(picked)?.id
+                // A model in use that the list doesn't hold stays where it can be seen.
+                if (picked != null && checked == null) add(MenuItem(HerdrAgentSettings.displayName(picked), checked = true))
+                // Only a computer too old to name its default keeps the row.
+                if (launch.offersDefault) add(MenuItem(defaultLabel(launch.defaultModelName), checked = picked == null) { chooseModel(null, false) })
+                catalog.models.forEach { m -> add(MenuItem(m.title, checked = m.id == checked) { chooseModel(m.id, false) }) }
+                add(MenuItem("Custom model…") {
+                    typed = ""
+                    typing = true
+                })
                 if (launch.outdated) {
-                    if (isNotEmpty()) add(MenuItem.Divider)
+                    add(MenuItem.Divider)
                     add(MenuItem("Update Alma on the computer to see which is in use", enabled = false))
                 }
             },
-            // Over the button, as iOS opens it.
-            alignment = Alignment.BottomStart,
+            offset = aboveTools, alignment = Alignment.BottomStart, focusable = false,
         )
+        BackHandler(enabled = menu.open) { menu.dismiss() }
     }
-    if (showSheet && catalog != null) {
-        AgentModelSheet(launch, onDismiss = { showSheet = false })
-    }
+    if (showSheet) AgentModelSheet(launch, onDismiss = { showSheet = false })
     if (typing) {
         val id = HerdrAgentSettings.customModel(typed)?.takeIf { AgentLaunchCatalog.validModelId(it) }
         IosAlert(
@@ -115,11 +95,68 @@ fun AgentPickerMenu(launch: AgentModelPicking, modifier: Modifier = Modifier, ex
             message = launch.customNote,
             buttons = listOf(
                 AlertButton("Cancel", AlertButton.Role.Cancel),
-                AlertButton("Use") { if (id != null) chooseModel(id, catalog?.model(id) == null) },
+                AlertButton("Use") { if (id != null) chooseModel(id, catalog.model(id) == null) },
             ),
             onDismiss = { typing = false },
             field = AlertField("Model ID", typed, { typed = it }, autocap = false),
         )
+    }
+}
+
+/** A running chat's model: picked from Alma's list where the agent takes it
+ *  as a command, else its name, with the agent's own `/model` ([onSwitch])
+ *  a tap further, so a slip never sends a command. */
+@Composable
+fun AgentChatModelButton(pick: AgentSessionPick?, chat: AgentChatModel?, onSwitch: (() -> Unit)?, modifier: Modifier = Modifier) {
+    if (pick != null && pick.canPickModel && pick.catalog != null) {
+        AgentModelButton(pick, modifier)
+        return
+    }
+    val model = chat?.settings?.model
+    if (model == null && onSwitch == null) return
+    val menu = rememberMenuToggle()
+    Box(modifier) {
+        ComposerModelButton(model, model?.let { HerdrAgentSettings.displayName(it) } ?: L10n.tr("Model"), null, menu::toggle)
+        IosMenu(
+            menu.open, menu::dismiss,
+            listOfNotNull(model?.let { MenuItem.Header(it) }, onSwitch?.let { MenuItem("Switch model…", "cpu") { it() } }),
+            offset = aboveTools, alignment = Alignment.BottomStart, focusable = false,
+        )
+        BackHandler(enabled = menu.open) { menu.dismiss() }
+    }
+}
+
+/** How hard the agent thinks, where its model takes levels. */
+@Composable
+fun AgentEffortButton(launch: AgentModelPicking, modifier: Modifier = Modifier) {
+    if (!launch.canPickEffort) return
+    ComposerEffortButton(launch.efforts, launch.checkedEffort ?: launch.effortLevel, { launch.chooseEffort(it) }, modifier)
+}
+
+/** How much of the context the agent has in use, as of its latest reply: the
+ *  ring where the computer knows the window's size, else the count alone
+ *  (Claude's transcript never says the size, and a guess would be wrong for
+ *  a 1M session). A tap says the numbers and offers [onCompact]. */
+@Composable
+fun AgentContextButton(chat: AgentChatModel, onCompact: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val tokens = chat.settings.contextTokens ?: return
+    val window = chat.settings.contextWindow
+    val compact = listOfNotNull(onCompact?.let { MenuItem("Compact context", "rectangle.compress.vertical") { it() } })
+    if (window != null) {
+        ComposerContextRing(ContextUsage(tokens * 100.0 / window, tokens, window), modifier, compact)
+        return
+    }
+    val menu = rememberMenuToggle()
+    Box(modifier) {
+        ToolFace(Modifier, L10n.tr("Context: ${ContextUsage.tokens(tokens)} tokens"), menu::toggle) {
+            T(ContextUsage.brief(tokens), IosFont.caption.medium.copy(fontFeatureSettings = "tnum"), Theme.Personal.ink.copy(alpha = 0.6f), maxLines = 1)
+        }
+        IosMenu(
+            menu.open, menu::dismiss,
+            listOf(MenuItem.Header("Context: ${ContextUsage.tokens(tokens)} tokens")) + compact,
+            offset = aboveTools, alignment = Alignment.BottomEnd, width = 240.dp, focusable = false,
+        )
+        BackHandler(enabled = menu.open) { menu.dismiss() }
     }
 }
 

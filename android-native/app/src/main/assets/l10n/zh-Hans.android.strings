@@ -327,6 +327,7 @@
 "Reasoning effort, %@" = "推理强度，%@";
 "Model, %@" = "模型，%@";
 "Context %lld% full" = "上下文已用 %lld%";
+"Context: %@ tokens" = "上下文：%@ tokens";
 "Context: %@ / %@ tokens (%lld%)" = "上下文：%1$@ / %2$@ tokens（%3$lld%）";
 
 /* More → Games */

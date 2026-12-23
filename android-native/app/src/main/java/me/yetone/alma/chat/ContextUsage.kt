@@ -20,5 +20,12 @@ data class ContextUsage(val percent: Double, val totalTokens: Int, val contextWi
             n >= 1000 -> String.format(java.util.Locale.US, "%.1fK", n / 1e3)
             else -> "$n"
         }
+
+        /** The same in the room beside send: "48K", "1.2M". */
+        fun brief(n: Int): String = when {
+            n >= 999_500 -> String.format(java.util.Locale.US, "%.1fM", n / 1e6).replace(".0M", "M")
+            n >= 1000 -> "${kotlin.math.floor(n / 1e3 + 0.5).toInt()}K"
+            else -> "$n"
+        }
     }
 }

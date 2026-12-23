@@ -124,7 +124,12 @@ import me.yetone.alma.design.*
 import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
+import androidx.compose.ui.layout.layoutId
+import me.yetone.alma.chat.ComposerBarLayout
 import me.yetone.alma.chat.ComposerHistory
+import me.yetone.alma.chat.ComposerMoreButton
+import me.yetone.alma.chat.ComposerTools
+import me.yetone.alma.chat.aboveTools
 import me.yetone.alma.chat.historySwipe
 import me.yetone.alma.chat.ReplyStrip
 import me.yetone.alma.markdown.LinkedText
@@ -3316,9 +3321,8 @@ private fun AgentComposer(
     /** A quiet word after a send whose link dropped under it: delivered, or
      *  possibly delivered. Never in red, and the field stays empty. */
     var notice by remember { mutableStateOf<String?>(null) }
-    var attachMenu by remember { mutableStateOf(false) }
+    val attachMenu = rememberMenuToggle()
     var takingPhoto by remember { mutableStateOf(false) }
-    var settingsMenu by remember { mutableStateOf(false) }
     var draftFocus by remember { mutableIntStateOf(0) }
     /** The sheet for a send the chat makes by itself later (the thread's
      *  ScheduledSendSheet): open, and the field's words it was opened with,
@@ -3911,21 +3915,112 @@ private fun AgentComposer(
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box {
-                Box(
-                    Modifier.size(40.dp).composerGlass(CircleShape)
-                        .pressable { attachMenu = true }
-                        .semantics { contentDescription = "Attach" },
-                    contentAlignment = Alignment.Center,
-                ) { Sym("plus", IosFont.body.medium, Theme.Text.primary) }
+        val quick = AgentCommand.builtIn(pane.agent).map { it.name }
+        val compact: (() -> Unit)? = if (sessionPick != null || "compact" in quick) ({ pick("/compact") }) else null
+        AgentComposerCard(onTap = { if (dictationIdle) draftFocus += 1 }) {
+            // The field, or what is being said, across the card's top.
+            if (!dictationIdle) {
+                // Speaking: the words gather here, then go into the field to
+                // read over and send. The row under it stays as it was, the
+                // microphone under a holding finger with it.
+                DictationPill(
+                    dictation,
+                    onSend = { words ->
+                        val typed = text.trim()
+                        text = if (typed.isEmpty()) words else "$typed $words"
+                    },
+                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                    sendSymbol = "checkmark",
+                    sendLabel = "Use these words",
+                    plain = true,
+                )
+            } else {
+                val showOptimize = !offline && dictationIdle && !sending &&
+                    (text.isNotBlank() || promptOptimizer.isOptimizing)
+                val showOptimizeUndo = dictationIdle && !sending && promptOptimizer.canUndo
+                val trailingOptDp = (if (showOptimize) 30.dp else 0.dp) + (if (showOptimizeUndo) 30.dp else 0.dp)
+                Box(Modifier.fillMaxWidth().heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
+                    AgentComposerField(
+                        text = text,
+                        onTextChange = { text = it },
+                        placeholder = if (editing != null) "Edit message" else placeholder,
+                        modifier = Modifier.fillMaxWidth()
+                            .historySwipe { up ->
+                                if (attachments.isNotEmpty()) return@historySwipe
+                                val s = ComposerHistory.agents.step("${agents.pairingId.orEmpty()}/${pane.id}", older = up, text = text)
+                                    ?: return@historySwipe
+                                Haptics.selection()
+                                text = s
+                            }
+                            .agentCardField(end = trailingOptDp)
+                            // Inside the padding: the words' own box.
+                            .onGloballyPositioned { wordsOrigin.rect = it.windowRect() },
+                        focusRequest = focusRequest + draftFocus,
+                        onReturn = { if (canSend) submit() },
+                        onEscape = {
+                            if (listShown) {
+                                slashClosed = true
+                                true
+                            } else false
+                        },
+                        onFocusLost = { if (listShown) slashClosed = true },
+                    ) { images ->
+                        for (image in images.take(6)) scope.launch { attach(image) }
+                    }
+                    if (showOptimize || showOptimizeUndo) {
+                        Row(
+                            Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (showOptimizeUndo) {
+                                Box(
+                                    Modifier.size(30.dp, 24.dp)
+                                        .pressable {
+                                            Haptics.selection()
+                                            promptOptimizer.popUndo()?.let { (orig, _) -> text = orig }
+                                        }
+                                        .semantics { contentDescription = L10n.tr("Undo optimization") },
+                                    contentAlignment = Alignment.Center,
+                                ) { Sym("arrow.uturn.backward", sysFont(15), Theme.Personal.ink.copy(alpha = 0.55f)) }
+                            }
+                            if (showOptimize) {
+                                val running = promptOptimizer.isOptimizing
+                                Box(
+                                    Modifier.size(30.dp, 24.dp)
+                                        .pressable {
+                                            Haptics.impact(Haptics.Impact.Light)
+                                            error = null
+                                            val api = me.yetone.alma.networking.AlmaApi(agents.backend)
+                                            promptOptimizer.toggleOptimize(
+                                                scope = scope,
+                                                draft = text,
+                                                run = { prompt -> api.optimizePrompt(prompt, mode = "herdr") },
+                                                currentText = { text },
+                                                apply = { optimized, _ -> text = optimized },
+                                                onError = { msg -> error = msg },
+                                            )
+                                        }
+                                        .semantics {
+                                            contentDescription = L10n.tr(if (running) "Optimizing prompt… Tap to cancel" else "Optimize prompt")
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (running) {
+                                        me.yetone.alma.design.Spinner(me.yetone.alma.design.SpinnerSize.mini, Theme.Text.secondary)
+                                    } else {
+                                        Sym("sparkles", sysFont(15), Theme.Personal.ink.copy(alpha = 0.55f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Box(Modifier.layoutId(ComposerBarLayout.LEADING)) {
+                AgentAttachButton(attachMenu)
                 IosMenu(
-                    attachMenu,
-                    { attachMenu = false },
+                    attachMenu.open,
+                    attachMenu::dismiss,
                     listOf(
                         MenuItem("Photos & Videos", "photo.on.rectangle") {
                             photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -3934,16 +4029,10 @@ private fun AgentComposer(
                             if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) takingPhoto = true
                         },
                         MenuItem("Files", "folder") { files.launch(arrayOf("*/*")) },
-                    ) + listOfNotNull(
-                        onGoalLoop?.let { MenuItem("Goal or loop…", "target") { it() } },
-                        // The field's words, sent by the chat itself later.
-                        MenuItem("Schedule a Send…", "clock", enabled = !offline && editing == null && text.isNotBlank()) {
-                            scheduleWords = text.trim()
-                            scheduleShown = true
-                        },
                     ),
-                    alignment = Alignment.BottomStart,
+                    offset = aboveTools, alignment = Alignment.BottomStart, focusable = false,
                 )
+                BackHandler(enabled = attachMenu.open) { attachMenu.dismiss() }
                 // A photo taken here goes up as JPEG, as from the Alma chat's composer (Discord: closedai777).
                 FullScreenCover(takingPhoto, onDismiss = { takingPhoto = false }, darkTop = true) {
                     me.yetone.alma.chat.CameraPicker { bmp ->
@@ -3955,247 +4044,117 @@ private fun AgentComposer(
                     }
                 }
             }
-            val quick = AgentCommand.builtIn(pane.agent).map { it.name }.filter { it == "model" || it == "compact" }
-            val permItems = if (pane.canSetPermission) {
-                permissionSectionItems(pane, agents.restarts[pane.id]?.running == true) { mode ->
-                    Haptics.impact(Haptics.Impact.Medium)
-                    agents.setPermissionMode(pane, mode)
-                }
-            } else emptyList()
-            if (sessionPick != null) {
-                // Claude's model and level: the brain a new chat has, there
-                // from the start (Claude's own aliases until the computer
-                // lists its models), with compacting a tap away.
-                AgentPickerMenu(
-                    sessionPick,
-                    extra = permItems + (if (permItems.isNotEmpty()) listOf(MenuItem.Divider) else emptyList()) +
-                        MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") },
-                )
-            } else if (quick.isNotEmpty() || permItems.isNotEmpty()) {
-                // Another agent's own /model (its picker shows as its
-                // question) and /compact, a tap away (Discord: -。-).
-                Box {
-                    Box(
-                        Modifier.size(40.dp).composerGlass(CircleShape)
-                            .pressable { settingsMenu = true }
-                            .semantics { contentDescription = "Model and context" },
-                        contentAlignment = Alignment.Center,
-                    ) { Sym("brain", IosFont.body.medium, Theme.Text.primary) }
-                    IosMenu(
-                        settingsMenu,
-                        { settingsMenu = false },
-                        buildList {
-                            if ("model" in quick) add(MenuItem("Switch model…", "cpu") { pick("/model") })
-                            if ("compact" in quick) add(MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") })
-                            if (permItems.isNotEmpty()) {
-                                if (isNotEmpty()) add(MenuItem.Divider)
-                                addAll(permItems)
-                            }
-                        },
-                        alignment = Alignment.BottomStart,
-                    )
-                }
-            }
-            if (!dictationIdle) {
-                // Speaking: the words gather here, then go into the field to
-                // read over and send.
-                DictationPill(
-                    dictation,
-                    onSend = { words ->
-                        val typed = text.trim()
-                        text = if (typed.isEmpty()) words else "$typed $words"
-                    },
-                    modifier = Modifier.weight(1f).composerGlass(CircleShape),
-                    sendSymbol = "checkmark",
-                    sendLabel = "Use these words",
-                )
-            } else {
-            val showOptimize = !offline && dictationIdle && !sending &&
-                (text.isNotBlank() || promptOptimizer.isOptimizing)
-            val showOptimizeUndo = dictationIdle && !sending && promptOptimizer.canUndo
-            val trailingOptDp = (if (showOptimize) 30.dp else 0.dp) + (if (showOptimizeUndo) 30.dp else 0.dp)
-            Box(
-                Modifier.weight(1f)
-                    .composerGlass(RoundedCornerShape(Theme.Radius.composer)),
-            ) {
-                AgentComposerField(
-                    text = text,
-                    onTextChange = { text = it },
-                    placeholder = if (editing != null) "Edit message" else placeholder,
-                    modifier = Modifier.fillMaxWidth()
-                        .historySwipe { up ->
-                            if (attachments.isNotEmpty()) return@historySwipe
-                            val s = ComposerHistory.agents.step("${agents.pairingId.orEmpty()}/${pane.id}", older = up, text = text)
-                                ?: return@historySwipe
-                            Haptics.selection()
-                            text = s
-                        }
-                        .padding(start = 14.dp, end = 14.dp + trailingOptDp, top = 10.dp, bottom = 10.dp)
-                        // Inside the padding: the words' own box.
-                        .onGloballyPositioned { wordsOrigin.rect = it.windowRect() },
-                    focusRequest = focusRequest + draftFocus,
-                    onReturn = { if (canSend) submit() },
-                    onEscape = {
-                        if (listShown) {
-                            slashClosed = true
-                            true
-                        } else false
-                    },
-                    onFocusLost = { if (listShown) slashClosed = true },
-                ) { images ->
-                    for (image in images.take(6)) scope.launch { attach(image) }
-                }
-                if (showOptimize || showOptimizeUndo) {
-                    Row(
-                        Modifier.align(Alignment.BottomEnd).padding(end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (showOptimizeUndo) {
-                            Box(
-                                Modifier.size(30.dp, 40.dp)
-                                    .pressable {
-                                        Haptics.selection()
-                                        promptOptimizer.popUndo()?.let { (orig, _) -> text = orig }
-                                    }
-                                    .semantics { contentDescription = L10n.tr("Undo optimization") },
-                                contentAlignment = Alignment.Center,
-                            ) { Sym("arrow.uturn.backward", sysFont(15), Theme.Text.secondary) }
-                        }
-                        if (showOptimize) {
-                            val running = promptOptimizer.isOptimizing
-                            Box(
-                                Modifier.size(30.dp, 40.dp)
-                                    .pressable {
-                                        Haptics.impact(Haptics.Impact.Light)
-                                        error = null
-                                        val api = me.yetone.alma.networking.AlmaApi(agents.backend)
-                                        promptOptimizer.toggleOptimize(
-                                            scope = scope,
-                                            draft = text,
-                                            run = { prompt -> api.optimizePrompt(prompt, mode = "herdr") },
-                                            currentText = { text },
-                                            apply = { optimized, _ -> text = optimized },
-                                            onError = { msg -> error = msg },
-                                        )
-                                    }
-                                    .semantics {
-                                        contentDescription = L10n.tr(if (running) "Optimizing prompt… Tap to cancel" else "Optimize prompt")
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (running) {
-                                    me.yetone.alma.design.Spinner(me.yetone.alma.design.SpinnerSize.mini, Theme.Text.secondary)
-                                } else {
-                                    Sym("sparkles", sysFont(15), Theme.Text.secondary)
-                                }
-                            }
+            // What the chat itself does: goals, a send for later, what the
+            // agent may do without asking, compacting.
+            ComposerMoreButton(
+                {
+                    buildList {
+                        onGoalLoop?.let { add(MenuItem("Goal or loop…", "target") { it() }) }
+                        // The field's words, sent by the chat itself later.
+                        add(MenuItem("Schedule a Send…", "clock", enabled = !offline && editing == null && text.isNotBlank()) {
+                            scheduleWords = text.trim()
+                            scheduleShown = true
+                        })
+                        compact?.let { add(MenuItem("Compact context", "rectangle.compress.vertical") { it() }) }
+                        if (pane.canSetPermission) {
+                            add(MenuItem.Divider)
+                            addAll(permissionSectionItems(pane, agents.restarts[pane.id]?.running == true) { mode ->
+                                Haptics.impact(Haptics.Impact.Medium)
+                                agents.setPermissionMode(pane, mode)
+                            })
                         }
                     }
-                }
-            }
-            }
-            AnimatedVisibility(
-                showsMic,
-                enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.6f),
-                exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.6f),
-            ) {
-                // Tap: talk until done is pressed. Hold: talk while held,
-                // and letting go puts the words in the field.
-                Box(Modifier.size(40.dp).semantics { testTag = "agentComposerMic" }) {
-                    DictateButton(
-                        startDictation,
-                        Modifier.size(40.dp).floatingChrome(CircleShape, tint = Theme.accent),
-                        Theme.Palette.primaryForeground,
-                    )
-                    Box(
-                        Modifier.matchParentSize().holdToTalkZone(
-                            onTap = {
-                                Haptics.impact(Haptics.Impact.Light)
-                                micFocus.clearFocus()
-                                startDictation()
-                            },
-                            onBegin = {
-                                if (dictation.isActive || !Dictation.authorized()) {
-                                    // Asks for the microphone; the next hold talks.
-                                    if (!dictation.isActive) startDictation()
-                                    false
-                                } else {
-                                    Haptics.impact(Haptics.Impact.Medium)
+                },
+                Modifier.layoutId(ComposerBarLayout.LEADING),
+            )
+            // The model and level the chat runs on, there from the start
+            // (Claude's own aliases until the computer lists its models);
+            // another agent's own /model shows its picker as its question
+            // (Discord: -。-).
+            if (sessionPick != null) AgentEffortButton(sessionPick, Modifier.layoutId(ComposerBarLayout.YIELDS))
+            AgentChatModelButton(
+                sessionPick, chat,
+                if ("model" in quick) ({ pick("/model") }) else null,
+                Modifier.layoutId(ComposerBarLayout.FLEXIBLE),
+            )
+            if (chat != null) AgentContextButton(chat, compact)
+            // The microphone and send share one slot, so nothing beside
+            // them moves as one gives way to the other.
+            Box(Modifier.size(ComposerTools.sendSize)) {
+                androidx.compose.animation.AnimatedVisibility(
+                    showsMic,
+                    enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.6f),
+                    exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.6f),
+                ) {
+                    // Tap: talk until done is pressed. Hold: talk while held,
+                    // and letting go puts the words in the field.
+                    Box(Modifier.size(ComposerTools.sendSize).semantics { testTag = "agentComposerMic" }) {
+                        DictateButton(
+                            startDictation,
+                            Modifier.size(ComposerTools.sendSize).clip(CircleShape).background(Theme.Personal.primary),
+                            Theme.Personal.onPrimary,
+                        )
+                        Box(
+                            Modifier.matchParentSize().holdToTalkZone(
+                                onTap = {
+                                    Haptics.impact(Haptics.Impact.Light)
                                     micFocus.clearFocus()
-                                    micHeld = true
-                                    micCancels = false
-                                    micCoyote.reset()
-                                    dictation.start()
-                                    true
-                                }
-                            },
-                            onMove = { _, dy ->
-                                val nowCancels = dy <= -micCancelPx
-                                micCancels = nowCancels
-                                micCoyote.record(if (nowCancels) me.yetone.alma.chat.HoldToTalk.Aim.CancelButton else me.yetone.alma.chat.HoldToTalk.Aim.None)
-                            },
-                            onRelease = {
-                                if (micHeld) {
-                                    micHeld = false
-                                    val resolved = micCoyote.resolve(if (micCancels) me.yetone.alma.chat.HoldToTalk.Aim.CancelButton else me.yetone.alma.chat.HoldToTalk.Aim.None)
-                                    micCoyote.reset()
-                                    if (resolved == me.yetone.alma.chat.HoldToTalk.Aim.CancelButton) {
-                                        dictation.cancel()
+                                    startDictation()
+                                },
+                                onBegin = {
+                                    if (dictation.isActive || !Dictation.authorized()) {
+                                        // Asks for the microphone; the next hold talks.
+                                        if (!dictation.isActive) startDictation()
+                                        false
                                     } else {
-                                        scope.launch {
-                                            val words = dictation.finish()
-                                            if (words.isNotEmpty()) {
-                                                Haptics.impact(Haptics.Impact.Light)
-                                                val typed = text.trim()
-                                                text = if (typed.isEmpty()) words else "$typed $words"
+                                        Haptics.impact(Haptics.Impact.Medium)
+                                        micFocus.clearFocus()
+                                        micHeld = true
+                                        micCancels = false
+                                        micCoyote.reset()
+                                        dictation.start()
+                                        true
+                                    }
+                                },
+                                onMove = { _, dy ->
+                                    val nowCancels = dy <= -micCancelPx
+                                    micCancels = nowCancels
+                                    micCoyote.record(if (nowCancels) me.yetone.alma.chat.HoldToTalk.Aim.CancelButton else me.yetone.alma.chat.HoldToTalk.Aim.None)
+                                },
+                                onRelease = {
+                                    if (micHeld) {
+                                        micHeld = false
+                                        val resolved = micCoyote.resolve(if (micCancels) me.yetone.alma.chat.HoldToTalk.Aim.CancelButton else me.yetone.alma.chat.HoldToTalk.Aim.None)
+                                        micCoyote.reset()
+                                        if (resolved == me.yetone.alma.chat.HoldToTalk.Aim.CancelButton) {
+                                            dictation.cancel()
+                                        } else {
+                                            scope.launch {
+                                                val words = dictation.finish()
+                                                if (words.isNotEmpty()) {
+                                                    Haptics.impact(Haptics.Impact.Light)
+                                                    val typed = text.trim()
+                                                    text = if (typed.isEmpty()) words else "$typed $words"
+                                                }
                                             }
                                         }
                                     }
-                                }
-                            },
-                            onInterrupted = {
-                                if (micHeld) {
-                                    micHeld = false
-                                    dictation.cancel()
-                                }
-                            },
-                        ),
-                    )
+                                },
+                                onInterrupted = {
+                                    if (micHeld) {
+                                        micHeld = false
+                                        dictation.cancel()
+                                    }
+                                },
+                            ),
+                        )
+                    }
                 }
-            }
-            if (dictationIdle && !showsMic) {
-            // Only while sending: an infinite transition asks for a frame
-            // every vsync for as long as it exists, used or not.
-            val pulse = if (sending) rememberInfiniteTransition(label = "sending")
-                .animateFloat(1f, 0.4f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p") else null
-            Box(
-                Modifier.size(40.dp)
-                    .then(if (canSend) Modifier.floatingChrome(CircleShape, tint = Theme.accent) else Modifier.composerGlass(CircleShape))
-                    .pressable(enabled = canSend) { submit() }
-                    .semantics { contentDescription = "Send" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Sym(
-                    "arrow.up",
-                    IosFont.body.bold,
-                    if (canSend) Theme.Palette.primaryForeground else Theme.Text.secondary,
-                    Modifier.graphicsLayer { alpha = pulse?.value ?: 1f },
-                )
-            }
+                if (dictationIdle && !showsMic) AgentSendButton(canSend, sending) { submit() }
             }
         }
     }
 }
-
-/**
- * The composer's material, the one Alma's own composer wears (ComposerView's
- * `personalGlass`): a 24dp blur under a 66% (light) / 78% (dark) tint. The
- * light content glass (`floatingChrome`) blurs 3dp under 55% white, so the
- * transcript scrolled under the field stayed sharp and what was typed ran
- * into it (Discord: flyingcrp).
- */
-private fun Modifier.composerGlass(shape: androidx.compose.ui.graphics.Shape): Modifier =
-    personalGlass(shape)
 
 /** A prompt the agent gave back when stopped. Each is its own, so the
  *  same words stopped twice still land. A rewind's message [replace]s the

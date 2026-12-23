@@ -971,6 +971,11 @@ data class HerdrAgentSettings(
      *  ("opus"), and the level (`models.effort`); an older computer sends neither. */
     val start: String? = null,
     val startEffort: String? = null,
+    /** Tokens in the context as of the latest reply; null when nobody says
+     *  (an older computer, or right after compacting). */
+    val contextTokens: Int? = null,
+    /** How many the context holds, where the agent's transcript says (Codex). */
+    val contextWindow: Int? = null,
 ) {
     companion object {
         fun from(j: JsonValue?): HerdrAgentSettings {
@@ -983,6 +988,8 @@ data class HerdrAgentSettings(
                 defaultModel = config?.get("default")?.string,
                 start = text(config?.get("start")),
                 startEffort = text(config?.get("effort"))?.lowercase(),
+                contextTokens = j?.get("contextTokens")?.int?.takeIf { it > 0 },
+                contextWindow = j?.get("contextWindow")?.int?.takeIf { it > 0 },
             )
         }
 

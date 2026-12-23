@@ -195,7 +195,7 @@ internal object DevHerdrFixture {
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
             if (path.startsWith("/api/herdr/chat") && path.contains("pane=p3") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
                 // A Claude session the computer reads as Opus 5.5 at high.
-                val settings = JsonValue.of("model" to "claude-opus-5-5", "effort" to "high")
+                val settings = JsonValue.of("model" to "claude-opus-5-5", "effort" to "high", "contextTokens" to 48200)
                 return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("page" to railChat(), "session_id" to "dev-rail", "settings" to settings).encoded())
             }
             // The running chat's brain menu: Claude's list, as the computer answers it.

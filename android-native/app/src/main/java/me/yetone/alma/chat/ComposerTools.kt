@@ -50,11 +50,11 @@ object ComposerTools {
     val sendSize = 38.dp
 }
 
-private val toolInk @Composable get() = Theme.Personal.ink.copy(alpha = 0.75f)
+internal val toolInk @Composable get() = Theme.Personal.ink.copy(alpha = 0.75f)
 
 /** A tools-row button's face: a glyph or a short label, ink at rest. */
 @Composable
-private fun ToolFace(modifier: Modifier, label: String, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+internal fun ToolFace(modifier: Modifier, label: String, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
     Row(
         modifier.defaultMinSize(ComposerTools.size, ComposerTools.size)
             .pressable(scale = 0.97f, dim = 0.7f) { Haptics.selection(); onClick() }
@@ -66,7 +66,7 @@ private fun ToolFace(modifier: Modifier, label: String, onClick: () -> Unit, con
 }
 
 // The row sits at the bottom of the screen: its menus open above it.
-private val above = DpOffset(0.dp, (-40).dp)
+internal val aboveTools = DpOffset(0.dp, (-40).dp)
 
 /** More: what the conversation can do beyond a message, as the desktop's ⋯. */
 @Composable
@@ -76,26 +76,28 @@ fun ComposerMoreButton(items: () -> List<MenuItem>, modifier: Modifier = Modifie
         ToolFace(Modifier, L10n.tr("More"), menu::toggle) { Sym("ellipsis", 18.dp, toolInk) }
         // Built only while open: the chat's items read the thread, and read
         // here each frame of a reply they kept the composer redoing itself.
-        IosMenu(menu.open, menu::dismiss, if (menu.open) items() else emptyList(), offset = above, alignment = Alignment.BottomStart, focusable = false)
+        IosMenu(menu.open, menu::dismiss, if (menu.open) items() else emptyList(), offset = aboveTools, alignment = Alignment.BottomStart, focusable = false)
         // The menu leaves the keyboard its focus, so Back is ours to take:
         // without this it left the menu up and went back a page instead.
         BackHandler(enabled = menu.open) { menu.dismiss() }
     }
 }
 
-/** How hard the model thinks: the level in use, a menu of the model's levels. */
+/** How hard the model thinks: the level in use, a menu of the model's levels.
+ *  [selection] is null where nobody says which it is (an agent on an old computer). */
 @Composable
-fun ComposerEffortButton(levels: List<String>, selection: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+fun ComposerEffortButton(levels: List<String>, selection: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+    val name = selection?.let { effortLabel(it) } ?: L10n.tr("Default")
     val menu = rememberMenuToggle()
     Box(modifier) {
         // Short of room (a long model name beside it), the glyph alone; the
         // menu still says the level (ComposerBarLayout.YIELDS).
-        ToolFace(Modifier, L10n.tr("Reasoning effort, ${effortLabel(selection)}"), menu::toggle) {
+        ToolFace(Modifier, L10n.tr("Reasoning effort, $name"), menu::toggle) {
             FitsOrGlyph(
                 full = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Sym("brain", 14.dp, toolInk)
-                        T(effortLabel(selection), IosFont.footnote.medium, toolInk, maxLines = 1)
+                        T(name, IosFont.footnote.medium, toolInk, maxLines = 1)
                     }
                 },
                 glyph = { Sym("brain", 14.dp, toolInk) },
@@ -106,7 +108,7 @@ fun ComposerEffortButton(levels: List<String>, selection: String, onSelect: (Str
             levels.reversed().map { level ->
                 MenuItem(effortLabel(level), checked = level == selection) { Haptics.selection(); onSelect(level) }
             },
-            offset = above, alignment = Alignment.BottomStart, width = 200.dp, focusable = false,
+            offset = aboveTools, alignment = Alignment.BottomStart, width = 200.dp, focusable = false,
         )
         BackHandler(enabled = menu.open) { menu.dismiss() }
     }
@@ -145,9 +147,10 @@ fun ComposerModelButton(modelId: String?, title: String, detail: String?, onClic
 }
 
 /** How full the context window is: a ring, and the figure beside it once the
- *  window nears its end (as on the desktop). A tap says the numbers. */
+ *  window nears its end (as on the desktop). A tap says the numbers, then
+ *  [extra] (an agent's Compact context). */
 @Composable
-fun ComposerContextRing(usage: ContextUsage, modifier: Modifier = Modifier) {
+fun ComposerContextRing(usage: ContextUsage, modifier: Modifier = Modifier, extra: List<MenuItem> = emptyList()) {
     val menu = rememberMenuToggle()
     val tint = when {
         usage.percent >= 90 -> Sys.red
@@ -179,8 +182,9 @@ fun ComposerContextRing(usage: ContextUsage, modifier: Modifier = Modifier) {
                 MenuItem.Header(
                     "Context: ${ContextUsage.tokens(usage.totalTokens)} / ${ContextUsage.tokens(usage.contextWindow)} tokens (${usage.shown}%)",
                 ),
-            ),
-            offset = above, alignment = Alignment.BottomEnd, width = 240.dp, focusable = false,
+            ) + extra,
+            offset = aboveTools, alignment = Alignment.BottomEnd, width = 240.dp, focusable = false,
         )
+        BackHandler(enabled = menu.open) { menu.dismiss() }
     }
 }

@@ -1,5 +1,6 @@
 package me.yetone.alma.agents
 
+import me.yetone.alma.chat.ContextUsage
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -217,5 +218,25 @@ class HerdrAgentSettingsTest {
         assertEquals(AgentAgyModels.LEVELS, other.efforts)
         assertEquals("gemini-4-neon", AgentAgyModels.base("gemini-4-neon-xhigh"))
         assertEquals("orchestrator", AgentAgyModels.base("orchestrator"))
+    }
+
+    @Test fun theContextIsReadWhereTheComputerSaysIt() {
+        val full = settings("""{"model":"gpt-6-codex","contextTokens":22689,"contextWindow":272000}""")
+        assertEquals(22689, full.contextTokens)
+        assertEquals(272000, full.contextWindow)
+        // Claude's transcript names no window; right after compacting nobody knows the count.
+        val claudes = settings("""{"model":"claude-opus-5-5","contextTokens":48210}""")
+        assertEquals(48210, claudes.contextTokens)
+        assertNull(claudes.contextWindow)
+        assertNull(settings("""{"model":"claude-opus-5-5","contextTokens":null}""").contextTokens)
+        assertNull(settings("""{"contextTokens":0,"contextWindow":0}""").contextTokens)
+    }
+
+    @Test fun theCountBesideSendIsShort() {
+        assertEquals("812", ContextUsage.brief(812))
+        assertEquals("48K", ContextUsage.brief(48210))
+        assertEquals("999K", ContextUsage.brief(999_499))
+        assertEquals("1M", ContextUsage.brief(999_500))
+        assertEquals("1.2M", ContextUsage.brief(1_210_000))
     }
 }
