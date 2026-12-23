@@ -1,6 +1,7 @@
 package embedrun
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"runtime"
@@ -72,9 +73,12 @@ func parseNetIn(b []byte, alias bool) (*net, error) {
 	return n, nil
 }
 
-// run evaluates the graph on feeds and returns its outputs.
-func (n *net) run(feeds map[string]*tensor) (map[string]*tensor, error) {
+// run evaluates the graph on feeds and returns its outputs, or ctx's error
+// once that ends.
+func (n *net) run(ctx context.Context, feeds map[string]*tensor) (map[string]*tensor, error) {
 	defer runtime.KeepAlive(n) // its weights may be a mapping n's cleanup unmaps
+	m := mems.Get().(*mem)
+	defer mems.Put(m)
 	vals := make(map[string]*tensor, len(feeds)+64)
 	for k, v := range feeds {
 		vals[k] = v
@@ -93,6 +97,9 @@ func (n *net) run(feeds map[string]*tensor) (map[string]*tensor, error) {
 		return v, ok
 	}
 	for i, nd := range n.steps {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		in := make([]*tensor, len(nd.in))
 		for j, name := range nd.in {
 			v, ok := get(name)
@@ -101,18 +108,23 @@ func (n *net) run(feeds map[string]*tensor) (map[string]*tensor, error) {
 			}
 			in[j] = v
 		}
-		out, err := exec(nd, in)
+		out, err := exec(m, nd, in)
 		if err != nil {
 			return nil, err
 		}
 		for j, name := range nd.out {
 			if j < len(out) && name != "" {
 				vals[name] = out[j]
+				hold(out[j])
 			}
 		}
 		for _, name := range nd.in {
-			if n.lastUse[name] == i {
+			if n.lastUse[name] != i {
+				continue
+			}
+			if v, ok := vals[name]; ok {
 				delete(vals, name)
+				m.drop(v)
 			}
 		}
 	}

@@ -26,6 +26,7 @@ type tokenizer struct {
 	scores     []float64
 	outside    map[string]bool // added tokens that are not vocab pieces
 	maxPiece   int             // longest vocab piece, in code points
+	starts     []uint32        // by a piece's first two code points, the lengths there are (see startHash)
 	unkID      int
 	added      []string
 	addedSet   map[string]bool
@@ -79,12 +80,12 @@ type tokJSON struct {
 		} `json:"single"`
 	} `json:"post_processor"`
 	Model struct {
-		Type     string          `json:"type"`
-		UnkID    *int            `json:"unk_id"`
-		Vocab    json.RawMessage `json:"vocab"`
-		UnkToken *string         `json:"unk_token"`
-		Prefix   *string         `json:"continuing_subword_prefix"`
-		MaxChars *float64        `json:"max_input_chars_per_word"`
+		Type     string    `json:"type"`
+		UnkID    *int      `json:"unk_id"`
+		Vocab    vocabJSON `json:"vocab"`
+		UnkToken *string   `json:"unk_token"`
+		Prefix   *string   `json:"continuing_subword_prefix"`
+		MaxChars *float64  `json:"max_input_chars_per_word"`
 	} `json:"model"`
 }
 
@@ -95,6 +96,12 @@ type preTokJSON struct {
 }
 
 func loadTokenizer(path string, maxLen int) (*tokenizer, error) {
+	// Nothing of the file outlives the parse, so it is read where the
+	// kernel has it: the multilingual ones are 16 MB.
+	if b, unmap, err := mapFile(path); err == nil {
+		defer unmap()
+		return parseTokenizer(b, maxLen)
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -106,17 +113,16 @@ func loadTokenizer(path string, maxLen int) (*tokenizer, error) {
 // BPE model, another normalizer or pre-tokenizer) is an error, so a model
 // it would tokenize differently is never run.
 func parseTokenizer(b []byte, maxLen int) (*tokenizer, error) {
-	var j tokJSON
-	if err := json.Unmarshal(b, &j); err != nil {
+	j, err := readTokJSON(b)
+	if err != nil {
 		return nil, err
 	}
 	t := &tokenizer{ids: map[string]int{}, addedSet: map[string]bool{}, lstrip: map[string]bool{}, rstrip: map[string]bool{}, maxLen: maxLen}
-	var err error
 	switch j.Model.Type {
 	case "Unigram":
-		err = t.parseUnigram(&j)
+		err = t.parseUnigram(j)
 	case "WordPiece":
-		err = t.parseWordPiece(&j)
+		err = t.parseWordPiece(j)
 	default:
 		err = fmt.Errorf("embedrun: tokenizer model %q", j.Model.Type)
 	}
@@ -151,14 +157,16 @@ func (t *tokenizer) parseUnigram(j *tokJSON) error {
 	if j.Model.UnkID == nil {
 		return fmt.Errorf("embedrun: tokenizer model %q", j.Model.Type)
 	}
-	vocab, scores, err := unigramVocab(j.Model.Vocab)
+	vocab, scores, err := j.Model.Vocab.unigram()
 	if err != nil {
 		return err
 	}
 	t.unkID, t.scores = *j.Model.UnkID, scores
 	t.ids = make(map[string]int, len(vocab)+8)
+	t.starts = make([]uint32, 1<<startBits)
 	for i, s := range vocab {
 		t.ids[s] = i
+		t.noteStart(s)
 		t.maxPiece = max(t.maxPiece, utf8.RuneCountInString(s))
 	}
 	if t.unkID < 0 || t.unkID >= len(vocab) || len(vocab) == 0 {
@@ -243,13 +251,6 @@ func unigramVocab(raw []byte) ([]string, []float64, error) {
 		return nil, nil, bad
 	}
 	return slices.Clip(vocab), slices.Clip(scores), nil
-}
-
-// inVocab says whether piece is one of the vocab's pieces: a key of ids
-// not set apart as an added token from outside the vocab.
-func (t *tokenizer) inVocab(piece string) bool {
-	_, ok := t.ids[piece]
-	return ok && !t.outside[piece]
 }
 
 func (t *tokenizer) id(piece string) int {
@@ -341,70 +342,118 @@ func (t *tokenizer) normalize(s string) string {
 	return s
 }
 
+// latNode is a piece of the lattice pieces walks. Nodes are kept in the
+// order of their start, then of their length; next links the ones ending at
+// the same place in that order.
 type latNode struct {
-	id, pos, n int
-	score      float64
-	prev       int // index into the lattice, -1 for none
-	back       float64
+	id      int32
+	at, end int32 // code points
+	prev    int32 // the node before it on the best path, -1 for none
+	next    int32 // the next node with this end, -1 for none
+	score   float64
+	back    float64
+}
+
+// startHash picks the slot of t.starts for pieces that begin with a and b.
+func startHash(a, b rune) int {
+	return int((uint32(a)*0x9E3779B1 ^ uint32(b)*0x85EBCA6B) >> (32 - startBits))
+}
+
+const startBits = 13
+
+// noteStart records that the vocab has piece, for pieces.
+func (t *tokenizer) noteStart(piece string) {
+	a, w := utf8.DecodeRuneInString(piece)
+	b, _ := utf8.DecodeRuneInString(piece[w:])
+	if n := utf8.RuneCountInString(piece); n > 1 {
+		t.starts[startHash(a, b)] |= 1 << min(n, 31)
+	}
 }
 
 // pieces is the Viterbi segmentation of one pre-tokenized section.
 func (t *tokenizer) pieces(s string) []string {
-	chars := []rune(s)
-	L := len(chars)
-	nodes := []latNode{{id: -1, prev: -1}, {id: -1, pos: L, prev: -1}}
-	begin := make([][]int, L+1)
-	end := make([][]int, L+1)
-	begin[L] = append(begin[L], 1)
-	end[0] = append(end[0], 0)
-	insert := func(pos, n int, score float64, id int) {
-		nodes = append(nodes, latNode{id: id, pos: pos, n: n, score: score, prev: -1})
-		k := len(nodes) - 1
-		begin[pos] = append(begin[pos], k)
-		end[pos+n] = append(end[pos+n], k)
+	if !utf8.ValidString(s) {
+		s = string([]rune(s))
+	}
+	// off[i] is where code point i starts
+	off := make([]int32, 0, len(s)+1)
+	for i := range s {
+		off = append(off, int32(i))
+	}
+	L := len(off)
+	off = append(off, int32(len(s)))
+	nodes := make([]latNode, 1, 2*L+2)
+	nodes[0] = latNode{id: -1, prev: -1, next: -1}
+	// the first and the last node ending at each place
+	ends := make([][2]int32, L+1)
+	for i := range ends {
+		ends[i] = [2]int32{-1, -1}
+	}
+	ends[0] = [2]int32{0, 0}
+	best := func(pos int, score float64) (int32, float64) {
+		at, top := int32(-1), 0.0
+		for l := ends[pos][0]; l >= 0; l = nodes[l].next {
+			if sc := nodes[l].back + score; at < 0 || sc > top {
+				at, top = l, sc
+			}
+		}
+		return at, top
+	}
+	insert := func(pos, n int, score float64, id int) bool {
+		prev, back := best(pos, score)
+		if prev < 0 {
+			return false
+		}
+		k, e := int32(len(nodes)), pos+n
+		nodes = append(nodes, latNode{id: int32(id), at: int32(pos), end: int32(e), prev: prev, next: -1, score: score, back: back})
+		if last := ends[e][1]; last >= 0 {
+			nodes[last].next = k
+		} else {
+			ends[e][0] = k
+		}
+		ends[e][1] = k
+		return true
 	}
 	for pos := range L {
+		// n = 1 is always looked up; longer pieces only where the vocab has
+		// one of that length with these first two code points, or one whose
+		// start shares their slot
+		lens := uint32(1 << 1)
+		if pos+1 < L {
+			a, _ := utf8.DecodeRuneInString(s[off[pos]:])
+			b, _ := utf8.DecodeRuneInString(s[off[pos+1]:])
+			lens |= t.starts[startHash(a, b)]
+		}
 		single := false
 		for n := 1; n <= t.maxPiece && pos+n <= L; n++ {
-			piece := string(chars[pos : pos+n])
-			if !t.inVocab(piece) {
+			if lens>>min(n, 31) == 0 {
+				break
+			}
+			if lens>>min(n, 31)&1 == 0 {
 				continue
 			}
-			id := t.id(piece)
-			insert(pos, n, t.score(id), id)
+			piece := s[off[pos]:off[pos+n]]
+			id, ok := t.ids[piece]
+			if !ok || t.outside[piece] {
+				continue
+			}
+			if !insert(pos, n, t.score(id), id) {
+				return nil
+			}
 			if n == 1 {
 				single = true
 			}
 		}
-		if !single {
-			insert(pos, 1, t.scores[t.unkID], t.unkID)
-		}
-	}
-	for pos := 0; pos <= L; pos++ {
-		if len(begin[pos]) == 0 {
+		if !single && !insert(pos, 1, t.scores[t.unkID], t.unkID) {
 			return nil
 		}
-		for _, r := range begin[pos] {
-			best, bestScore := -1, 0.0
-			for _, l := range end[pos] {
-				sc := nodes[l].back + nodes[r].score
-				if best < 0 || sc > bestScore {
-					best, bestScore = l, sc
-				}
-			}
-			if best < 0 {
-				return nil
-			}
-			nodes[r].prev, nodes[r].back = best, bestScore
-		}
 	}
+	k, _ := best(L, 0)
 	var out []string
-	for k := nodes[1].prev; k >= 0 && nodes[k].prev >= 0; k = nodes[k].prev {
-		out = append(out, string(chars[nodes[k].pos:nodes[k].pos+nodes[k].n]))
+	for ; k > 0; k = nodes[k].prev {
+		out = append(out, s[off[nodes[k].at]:off[nodes[k].end]])
 	}
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
-	}
+	slices.Reverse(out)
 	return out
 }
 

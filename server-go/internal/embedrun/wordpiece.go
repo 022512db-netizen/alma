@@ -25,7 +25,7 @@ type wordPiece struct {
 func (t *tokenizer) parseWordPiece(j *tokJSON) error {
 	m := j.Model
 	var vocab map[string]int
-	if err := json.Unmarshal(m.Vocab, &vocab); err != nil || len(vocab) == 0 {
+	if err := json.Unmarshal(m.Vocab.raw, &vocab); err != nil || len(vocab) == 0 {
 		return fmt.Errorf("embedrun: WordPiece vocab")
 	}
 	if m.UnkToken == nil || m.Prefix == nil {

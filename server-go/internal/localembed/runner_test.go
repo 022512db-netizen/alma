@@ -2,10 +2,13 @@ package localembed
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -188,4 +191,105 @@ func TestRunnerEvicts(t *testing.T) {
 	if len(r.loaded) != 2 || r.loaded[e5] == nil || r.loaded["Xenova/b"] == nil {
 		t.Fatal(r.loaded)
 	}
+}
+
+// A text the loaded model has just embedded is answered from memory, also
+// to one that waited while it was embedded; the answer is the caller's own.
+func TestRunnerKeepsItsLatestAnswers(t *testing.T) {
+	t.Setenv("ALMA_NODE_LOCAL_EMBED", "")
+	cache := t.TempDir()
+	c := &clock{now: time.Unix(1e9, 0)}
+	r := c.runner(cache)
+	place(t, cache, e5)
+	ctx := context.Background()
+	embed := func(text string) []float32 {
+		t.Helper()
+		v, err := r.Embed(ctx, e5, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	first := embed("hello world")
+	want := slices.Clone(first)
+	clear(first)
+
+	gm := r.loaded[e5]
+	gm.run.Lock() // nothing can run now
+	c.now = c.now.Add(time.Minute)
+	if got := embed("hello world"); !slices.Equal(got, want) {
+		t.Fatal(got, want)
+	}
+	if !gm.last.Equal(c.now) {
+		t.Fatal("an answer from memory is a use of the model")
+	}
+	// One that waits for the run finds what that run left.
+	got := make(chan []float32)
+	go func() {
+		v, _ := r.Embed(ctx, e5, "later")
+		got <- v
+	}()
+	time.Sleep(20 * time.Millisecond)
+	mark := slices.Repeat([]float32{7}, 16)
+	gm.kept.put(sha256.Sum256([]byte("later")), mark)
+	gm.run.Unlock()
+	if v := <-got; !slices.Equal(v, mark) {
+		t.Fatal("embedded again after waiting", v)
+	}
+
+	// The oldest go first, and all of them with the model.
+	for i := range maxKept - 1 {
+		embed("t" + strconv.Itoa(i))
+	}
+	if k := &gm.kept; len(k.by) != maxKept || len(k.order) != maxKept ||
+		k.get(sha256.Sum256([]byte("hello world"))) != nil || k.get(sha256.Sum256([]byte("later"))) == nil {
+		t.Fatal(len(k.by), len(k.order))
+	}
+	if got := embed("hello world"); !slices.Equal(got, want) {
+		t.Fatal(got, want)
+	}
+	r.Release(e5)
+	embed("x")
+	if n := len(r.loaded[e5].kept.by); n != 1 {
+		t.Fatal(n)
+	}
+}
+
+// A run given up is neither an answer nor a failure of the model.
+func TestRunnerStopsWithItsContext(t *testing.T) {
+	t.Setenv("ALMA_NODE_LOCAL_EMBED", "")
+	cache := t.TempDir()
+	c := &clock{now: time.Unix(1e9, 0)}
+	r := c.runner(cache)
+	place(t, cache, e5)
+	if _, err := r.Embed(context.Background(), e5, "x"); err != nil {
+		t.Fatal(err)
+	}
+	var logged []string
+	r.Logf = func(f string, _ ...any) { logged = append(logged, f) }
+	for n := range 4 {
+		v, err := r.Embed(&endsAfter{Context: context.Background(), left: n}, e5, "hello")
+		if v != nil || !errors.Is(err, context.Canceled) || errors.Is(err, ErrNode) {
+			t.Fatal(n, v, err)
+		}
+	}
+	if len(logged) != 0 || len(r.loaded[e5].kept.by) != 1 {
+		t.Fatal(logged, len(r.loaded[e5].kept.by))
+	}
+	if _, err := r.Embed(context.Background(), e5, "hello"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// endsAfter is a context that ends after it has been asked left times.
+type endsAfter struct {
+	context.Context
+	left int
+}
+
+func (c *endsAfter) Err() error {
+	if c.left--; c.left < 0 {
+		return context.Canceled
+	}
+	return nil
 }

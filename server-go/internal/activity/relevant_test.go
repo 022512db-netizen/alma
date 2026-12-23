@@ -97,6 +97,15 @@ func TestRelevantContext(t *testing.T) {
 		t.Fatal(len(got), err)
 	}
 
+	// Nothing as young as a day, or no vector at all: not embedded.
+	asked = nil
+	if got, err := RelevantContext(ctx, db, now.Add(48*time.Hour), "q", embed); got != "" || err != nil || len(asked) != 0 {
+		t.Fatal(got, err, asked)
+	}
+	if got, err := RelevantContext(ctx, routetest.DB(t, `CREATE TABLE activity_ocr_frames (id TEXT, session_id TEXT, embedding BLOB, created_at INTEGER)`), now, "q", embed); got != "" || err != nil || len(asked) != 0 {
+		t.Fatal(got, err, asked)
+	}
+
 	// A blob bufferToFloat32 throws on: the search throws.
 	if _, err := db.Exec(`UPDATE activity_ocr_frames SET embedding = x'000000' WHERE id = 'b1'`); err != nil {
 		t.Fatal(err)

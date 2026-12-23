@@ -148,7 +148,8 @@ var relevantTimeout = 350 * time.Millisecond
 
 // goRelevant is prepareTurnRequest's relevance search in Go, run only while
 // Go has the model loaded (isModelLoaded: a turn never waits on a load),
-// cut off at 350ms. A Node that is up keeps the answer for the turn's own
+// cut off at 350ms: the search stops there too, as nobody is left to read
+// what it finds (postmortem/417). A Node that is up keeps the answer for the turn's own
 // prepareTurnRequest (G243's handoff), so both build the same context.
 // ok false: Node's (a row this port leaves to it).
 func (s *Server) goRelevant(ctx context.Context, db *sql.DB, input string) (string, bool) {
@@ -164,8 +165,10 @@ func (s *Server) goRelevant(ctx context.Context, db *sql.DB, input string) (stri
 		err error
 	}
 	done := make(chan answer, 1)
+	search, stop := context.WithCancel(context.WithoutCancel(ctx))
+	defer stop()
 	go func() {
-		rel, err := activity.RelevantContext(context.WithoutCancel(ctx), db, now(), input, func(ctx context.Context, text string) ([]float32, error) {
+		rel, err := activity.RelevantContext(search, db, now(), input, func(ctx context.Context, text string) ([]float32, error) {
 			return s.localEmbed.Embed(ctx, activity.EmbedModel, text)
 		})
 		done <- answer{rel, err}
@@ -184,6 +187,7 @@ func (s *Server) goRelevant(ctx context.Context, db *sql.DB, input string) (stri
 			rel = ""
 		}
 	case <-time.After(relevantTimeout):
+		log.Printf("[ActivityContext] relevance: nothing after %v, the turn goes on without it", relevantTimeout)
 	case <-ctx.Done():
 	}
 	if _, err := s.nodeRelevant(ctx, input, &rel); err != nil {

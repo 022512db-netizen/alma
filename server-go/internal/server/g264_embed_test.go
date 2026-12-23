@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -158,5 +159,42 @@ CREATE TABLE activity_ocr_frames (id TEXT PRIMARY KEY, snapshot_id TEXT NOT NULL
 	t.Setenv("ALMA_NODE_LOCAL_EMBED", "1")
 	if part, why := s.turnActivityPart(ctx, db, user); part != "\n\n## from Node" || why != "" || len(asked) != 3 || asked[2] != `{"op":"relevant","userInput":"fix the build"}` {
 		t.Fatalf("kill switch: %q %q %q", part, why, asked)
+	}
+}
+
+// A search the turn no longer waits for stops: it used to run to its end
+// for nobody (postmortem/417).
+func TestRelevantSearchStopsWithTheWait(t *testing.T) {
+	t.Setenv("ALMA_NODE_LOCAL_EMBED", "")
+	defer func(d time.Duration) { relevantTimeout = d }(relevantTimeout)
+	relevantTimeout = 20 * time.Millisecond
+	db := routetest.DB(t, `CREATE TABLE activity_ocr_frames (id TEXT, session_id TEXT, embedding BLOB, created_at INTEGER)`)
+	cache := t.TempDir()
+	g264Model(t, cache)
+	run := &localembed.Runner{CacheDir: cache, After: func(time.Duration, func()) {}}
+	ctx := context.Background()
+	if _, err := run.Embed(ctx, activity.EmbedModel, "x"); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Child: nodechild.New(nodechild.Config{Lazy: true}), localEmbed: run}
+	// The only connection is taken for good, so the search can end only by
+	// being told to.
+	db.SetMaxOpenConns(1)
+	held, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if rel, ok := s.goRelevant(ctx, db, "fix the build"); rel != "" || !ok {
+		t.Fatal(rel, ok)
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		buf := make([]byte, 1<<20)
+		if !strings.Contains(string(buf[:runtime.Stack(buf, true)]), "activity.RelevantContext") {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("still searching")
+		}
 	}
 }

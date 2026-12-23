@@ -1,7 +1,9 @@
 package embedrun
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -47,7 +49,7 @@ func TestTinyGraphMatchesOnnxRuntime(t *testing.T) {
 		for i := range ones {
 			ones[i] = 1
 		}
-		res, err := n.run(map[string]*tensor{
+		res, err := n.run(t.Context(), map[string]*tensor{
 			"input_ids":      {dt: dtInt64, shape: []int{1, L}, i: c.IDs},
 			"attention_mask": {dt: dtInt64, shape: []int{1, L}, i: ones},
 			"token_type_ids": {dt: dtInt64, shape: []int{1, L}, i: make([]int64, L)},
@@ -120,7 +122,7 @@ func TestLoadRejectsWhatItDoesNotReproduce(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.steps[len(n.steps)-1].op = "LayerNormalization"
-	if _, err := n.run(map[string]*tensor{
+	if _, err := n.run(t.Context(), map[string]*tensor{
 		"input_ids":      {dt: dtInt64, shape: []int{1, 2}, i: []int64{0, 2}},
 		"attention_mask": {dt: dtInt64, shape: []int{1, 2}, i: []int64{1, 1}},
 		"token_type_ids": {dt: dtInt64, shape: []int{1, 2}, i: []int64{0, 0}},
@@ -141,7 +143,7 @@ func TestOps(t *testing.T) {
 	if err != nil || !slices.Equal(s.shape, []int{2, 2}) || !slices.Equal(s.f, []float32{2, 0, 5, 3}) {
 		t.Errorf("slice back: %v %v %v", s, err, s.f)
 	}
-	g, err := gather(data, i64([]int{2}, -1, 0), 1)
+	g, err := gather(new(mem), data, i64([]int{2}, -1, 0), 1)
 	if err != nil || !slices.Equal(g.shape, []int{2, 2}) || !slices.Equal(g.f, []float32{2, 0, 5, 3}) {
 		t.Errorf("gather: %v %v", g, err)
 	}
@@ -152,11 +154,11 @@ func TestOps(t *testing.T) {
 	if _, err := reshape(data, i64([]int{2}, 4, -1), false); err == nil {
 		t.Error("reshape 6 to 4x?")
 	}
-	tr, err := transpose(data, nil)
+	tr, err := transpose(new(mem), data, nil)
 	if err != nil || !slices.Equal(tr.f, []float32{0, 3, 1, 4, 2, 5}) {
 		t.Errorf("transpose: %v %v", tr, err)
 	}
-	b, err := elementwise("Sub", f32([]int{2, 1}, 10, 20), f32([]int{3}, 1, 2, 3))
+	b, err := elementwise(new(mem), "Sub", f32([]int{2, 1}, 10, 20), f32([]int{3}, 1, 2, 3))
 	if err != nil || !slices.Equal(b.f, []float32{9, 8, 7, 19, 18, 17}) {
 		t.Errorf("broadcast: %v %v", b, err)
 	}
@@ -164,7 +166,7 @@ func TestOps(t *testing.T) {
 	if err != nil || !slices.Equal(rm.shape, []int{2}) || !slices.Equal(rm.f, []float32{1, 4}) {
 		t.Errorf("reduceMean: %v %v", rm, err)
 	}
-	q, err := dynQuant(f32([]int{4}, -1, 0, 0.5, 2))
+	q, err := dynQuant(new(mem), f32([]int{4}, -1, 0, 0.5, 2))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +174,7 @@ func TestOps(t *testing.T) {
 	if q[1].f[0] != float32(3.0/255) || q[2].b[0] != 85 || !slices.Equal(q[0].b, []byte{0, 85, 127, 255}) {
 		t.Errorf("dynQuant: %v %v %v", q[0].b, q[1].f, q[2].b)
 	}
-	mi, err := matMulInteger(&tensor{dt: dtUint8, shape: []int{1, 2}, b: []byte{3, 5}}, &tensor{dt: dtInt8, shape: []int{2, 2}, b: []byte{1, 0xff, 2, 4}},
+	mi, err := matMulInteger(new(mem), &tensor{dt: dtUint8, shape: []int{1, 2}, b: []byte{3, 5}}, &tensor{dt: dtInt8, shape: []int{2, 2}, b: []byte{1, 0xff, 2, 4}},
 		&tensor{dt: dtUint8, shape: []int{}, b: []byte{1}}, &tensor{dt: dtInt8, shape: []int{2}, b: []byte{0, 1}})
 	// (3-1)*1 + (5-1)*2 = 10; (3-1)*(-1-1) + (5-1)*(4-1) = 8
 	if err != nil || !slices.Equal(mi.n, []int32{10, 8}) {
@@ -297,5 +299,63 @@ func TestParseTensorCopiesRawBytes(t *testing.T) {
 	}
 	if ten.dt != dtInt64 || ten.b != nil || !slices.Equal(ten.i, []int64{0, 1, 1, 0}) {
 		t.Fatalf("dtBool parsed as dt=%d b=%v i=%v", ten.dt, ten.b, ten.i)
+	}
+}
+
+// tinyModel is the synthetic graph and tokenizer as one model.
+func tinyModel(t *testing.T) *Model {
+	t.Helper()
+	n, err := loadNet(filepath.Join("testdata", "tiny.onnx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := loadTokenizer(filepath.Join("testdata", "tinytok", "tokenizer.json"), 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := newModel(n, tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// countdown is a context that ends the nth time it is asked.
+type countdown struct {
+	context.Context
+	left int
+}
+
+func (c *countdown) Err() error {
+	if c.left--; c.left < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// A run stops between two steps once its context ends, and the model runs
+// the next text as if nothing had been cut short.
+func TestEmbedStopsWithItsContext(t *testing.T) {
+	m := tinyModel(t)
+	const text = "hello world"
+	want, err := m.Embed(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := &countdown{Context: context.Background(), left: 1 << 30}
+	if _, err := m.EmbedContext(steps, text); err != nil {
+		t.Fatal(err)
+	}
+	asked := 1<<30 - steps.left
+	if asked < 3 {
+		t.Fatalf("asked %d times", asked)
+	}
+	for n := range asked {
+		if v, err := m.EmbedContext(&countdown{Context: context.Background(), left: n}, text); !errors.Is(err, context.Canceled) || v != nil {
+			t.Fatalf("ended after %d: %v %v", n, v, err)
+		}
+		if v, err := m.Embed(text); err != nil || !slices.Equal(v, want) {
+			t.Fatalf("after one cut short at %d: %v %v", n, v, err)
+		}
 	}
 }

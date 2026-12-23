@@ -1,6 +1,7 @@
 package embedrun
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,6 +94,12 @@ func (m *Model) Tokens(text string) []int64 { return m.tok.encode(text) }
 // text: the hidden states averaged over the tokens, then L2-normalized,
 // rounded to float32 where transformers.js stores them.
 func (m *Model) Embed(text string) ([]float32, error) {
+	return m.EmbedContext(context.Background(), text)
+}
+
+// EmbedContext is Embed, given up between two steps of the graph once ctx
+// ends: a long text takes a good part of a second of every core.
+func (m *Model) EmbedContext(ctx context.Context, text string) ([]float32, error) {
 	ids := m.tok.encode(text)
 	L := len(ids)
 	ones := make([]int64, L)
@@ -106,7 +113,7 @@ func (m *Model) Embed(text string) ([]float32, error) {
 	if m.tt {
 		feeds["token_type_ids"] = &tensor{dt: dtInt64, shape: []int{1, L}, i: make([]int64, L)}
 	}
-	res, err := m.net.run(feeds)
+	res, err := m.net.run(ctx, feeds)
 	if err != nil {
 		return nil, err
 	}

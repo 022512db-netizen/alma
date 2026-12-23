@@ -62,11 +62,11 @@ func TestMappedNetAliasesWeights(t *testing.T) {
 			"token_type_ids": {dt: dtInt64, shape: []int{1, 4}, i: make([]int64, 4)},
 		}
 	}
-	a, err := mapped.run(feeds())
+	a, err := mapped.run(t.Context(), feeds())
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := copied.run(feeds())
+	c, err := copied.run(t.Context(), feeds())
 	if err != nil {
 		t.Fatal(err)
 	}

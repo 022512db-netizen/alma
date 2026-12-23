@@ -31,7 +31,7 @@ func normAxis(a int64, rank int) (int, error) {
 }
 
 // exec runs one node on its inputs (nil for an omitted optional input).
-func exec(n *node, in []*tensor) ([]*tensor, error) {
+func exec(m *mem, n *node, in []*tensor) ([]*tensor, error) {
 	need := func(k int) error {
 		if len(in) < k {
 			return fmt.Errorf("embedrun: %s needs %d inputs", n.op, k)
@@ -54,12 +54,12 @@ func exec(n *node, in []*tensor) ([]*tensor, error) {
 		if err := need(2); err != nil {
 			return nil, err
 		}
-		return one(elementwise(n.op, in[0], in[1]))
+		return one(elementwise(m, n.op, in[0], in[1]))
 	case "Sqrt", "Erf":
 		if err := need(1); err != nil {
 			return nil, err
 		}
-		return one(unary(n.op, in[0]))
+		return one(unary(m, n.op, in[0]))
 	case "Shape":
 		if err := need(1); err != nil {
 			return nil, err
@@ -86,7 +86,7 @@ func exec(n *node, in []*tensor) ([]*tensor, error) {
 		if err := need(2); err != nil {
 			return nil, err
 		}
-		return one(gather(in[0], in[1], n.attrInt("axis", 0)))
+		return one(gather(m, in[0], in[1], n.attrInt("axis", 0)))
 	case "DequantizeLinear":
 		if err := need(2); err != nil {
 			return nil, err
@@ -95,12 +95,12 @@ func exec(n *node, in []*tensor) ([]*tensor, error) {
 		if len(in) > 2 {
 			zp = in[2]
 		}
-		return one(dequantize(in[0], in[1], zp, n.attrInt("axis", 1)))
+		return one(dequantize(m, in[0], in[1], zp, n.attrInt("axis", 1)))
 	case "Cast":
 		if err := need(1); err != nil {
 			return nil, err
 		}
-		return one(cast(in[0], int(n.attrInt("to", 0))))
+		return one(cast(m, in[0], int(n.attrInt("to", 0))))
 	case "Slice":
 		if err := need(3); err != nil {
 			return nil, err
@@ -115,7 +115,7 @@ func exec(n *node, in []*tensor) ([]*tensor, error) {
 		if err := need(1); err != nil {
 			return nil, err
 		}
-		return dynQuant(in[0])
+		return dynQuant(m, in[0])
 	case "MatMulInteger":
 		if err := need(2); err != nil {
 			return nil, err
@@ -127,12 +127,12 @@ func exec(n *node, in []*tensor) ([]*tensor, error) {
 		if len(in) > 3 {
 			bz = in[3]
 		}
-		return one(matMulInteger(in[0], in[1], az, bz))
+		return one(matMulInteger(m, in[0], in[1], az, bz))
 	case "MatMul":
 		if err := need(2); err != nil {
 			return nil, err
 		}
-		return one(matMul(in[0], in[1]))
+		return one(matMul(m, in[0], in[1]))
 	case "Concat":
 		if err := need(len(in)); err != nil {
 			return nil, err
@@ -147,17 +147,17 @@ func exec(n *node, in []*tensor) ([]*tensor, error) {
 		if err := need(1); err != nil {
 			return nil, err
 		}
-		return one(transpose(in[0], n.attrInts("perm")))
+		return one(transpose(m, in[0], n.attrInts("perm")))
 	case "Softmax":
 		if err := need(1); err != nil {
 			return nil, err
 		}
-		return one(softmax(in[0], n.attrInt("axis", -1)))
+		return one(softmax(m, in[0], n.attrInt("axis", -1)))
 	}
 	return nil, fmt.Errorf("embedrun: unsupported op %s", n.op)
 }
 
-func elementwise(op string, a, b *tensor) (*tensor, error) {
+func elementwise(m *mem, op string, a, b *tensor) (*tensor, error) {
 	if a.dt != b.dt {
 		return nil, fmt.Errorf("embedrun: %s of types %d and %d", op, a.dt, b.dt)
 	}
@@ -165,33 +165,26 @@ func elementwise(op string, a, b *tensor) (*tensor, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &tensor{dt: a.dt, shape: shape}
 	switch a.dt {
 	case dtFloat:
-		out.f = make([]float32, numel(shape))
+		out := m.floats(shape)
 		x, y, z := a.f, b.f, out.f
-		var fn func(o, ia, ib int)
-		switch op {
-		case "Add":
-			fn = func(o, ia, ib int) { z[o] = x[ia] + y[ib] }
-		case "Sub":
-			fn = func(o, ia, ib int) { z[o] = x[ia] - y[ib] }
-		case "Mul":
-			fn = func(o, ia, ib int) { z[o] = x[ia] * y[ib] }
-		case "Div":
-			fn = func(o, ia, ib int) { z[o] = x[ia] / y[ib] }
-		case "Pow":
-			fn = func(o, ia, ib int) {
+		if op == "Pow" {
+			bcastIndex(shape, a.shape, b.shape, func(o, ia, ib int) {
 				if e := y[ib]; e == 2 {
 					z[o] = x[ia] * x[ia]
 				} else {
 					z[o] = float32(math.Pow(float64(x[ia]), float64(e)))
 				}
-			}
+			})
+			return out, nil
 		}
-		bcastIndex(shape, a.shape, b.shape, fn)
+		bcastRuns(shape, a.shape, b.shape, func(o, ia, ib, n, sa, sb int) {
+			arith(op, z[o:o+n], x[ia:], y[ib:], sa, sb)
+		})
+		return out, nil
 	case dtInt64:
-		out.i = make([]int64, numel(shape))
+		out := &tensor{dt: a.dt, shape: shape, i: make([]int64, numel(shape))}
 		x, y, z := a.i, b.i, out.i
 		var fn func(o, ia, ib int)
 		switch op {
@@ -211,23 +204,24 @@ func elementwise(op string, a, b *tensor) (*tensor, error) {
 			return nil, fmt.Errorf("embedrun: integer %s", op)
 		}
 		bcastIndex(shape, a.shape, b.shape, fn)
-	default:
-		return nil, fmt.Errorf("embedrun: %s of type %d", op, a.dt)
+		return out, nil
 	}
-	return out, nil
+	return nil, fmt.Errorf("embedrun: %s of type %d", op, a.dt)
 }
 
-func unary(op string, a *tensor) (*tensor, error) {
+func unary(m *mem, op string, a *tensor) (*tensor, error) {
 	if a.dt != dtFloat {
 		return nil, fmt.Errorf("embedrun: %s of type %d", op, a.dt)
 	}
-	out := &tensor{dt: dtFloat, shape: a.shape, f: make([]float32, len(a.f))}
-	for i, v := range a.f {
-		if op == "Sqrt" {
+	out := m.floats(a.shape)
+	if op == "Sqrt" {
+		for i, v := range a.f {
 			out.f[i] = float32(math.Sqrt(float64(v)))
-		} else {
-			out.f[i] = float32(math.Erf(float64(v)))
 		}
+		return out, nil
+	}
+	for i, v := range a.f {
+		out.f[i] = erf32(v)
 	}
 	return out, nil
 }
@@ -258,7 +252,7 @@ func unsqueeze(t *tensor, axes []int64) (*tensor, error) {
 	return t.view(shape), nil
 }
 
-func gather(data, idxT *tensor, axis64 int64) (*tensor, error) {
+func gather(m *mem, data, idxT *tensor, axis64 int64) (*tensor, error) {
 	axis, err := normAxis(axis64, len(data.shape))
 	if err != nil {
 		return nil, err
@@ -270,7 +264,8 @@ func gather(data, idxT *tensor, axis64 int64) (*tensor, error) {
 	dim := data.shape[axis]
 	outer, inner := numel(data.shape[:axis]), numel(data.shape[axis+1:])
 	shape := slices.Concat(data.shape[:axis], idxT.shape, data.shape[axis+1:])
-	pos := make([]int, 0, numel(shape))
+	out := m.like(data, shape)
+	at := 0
 	for o := range outer {
 		for _, k := range idx {
 			if k < 0 {
@@ -279,16 +274,14 @@ func gather(data, idxT *tensor, axis64 int64) (*tensor, error) {
 			if k < 0 || k >= int64(dim) {
 				return nil, fmt.Errorf("embedrun: Gather index %d out of range %d", k, dim)
 			}
-			base := (o*dim + int(k)) * inner
-			for j := range inner {
-				pos = append(pos, base+j)
-			}
+			out.copyRun(at, data, (o*dim+int(k))*inner, inner)
+			at += inner
 		}
 	}
-	return pick(data, pos, shape), nil
+	return out, nil
 }
 
-func dequantize(x, scale, zp *tensor, axis64 int64) (*tensor, error) {
+func dequantize(m *mem, x, scale, zp *tensor, axis64 int64) (*tensor, error) {
 	if (x.dt != dtUint8 && x.dt != dtInt8) || scale.dt != dtFloat {
 		return nil, fmt.Errorf("embedrun: DequantizeLinear of type %d", x.dt)
 	}
@@ -298,7 +291,7 @@ func dequantize(x, scale, zp *tensor, axis64 int64) (*tensor, error) {
 		}
 		return int32(t.b[i])
 	}
-	out := &tensor{dt: dtFloat, shape: x.shape, f: make([]float32, len(x.b))}
+	out := m.floats(x.shape)
 	per, inner := 1, 1
 	if len(scale.f) != 1 {
 		axis, err := normAxis(axis64, len(x.shape))
@@ -309,6 +302,25 @@ func dequantize(x, scale, zp *tensor, axis64 int64) (*tensor, error) {
 		if len(scale.f) != per {
 			return nil, fmt.Errorf("embedrun: DequantizeLinear scale of %d for axis %d", len(scale.f), per)
 		}
+	}
+	if per == 1 {
+		// one scale: 256 possible values
+		var z int32
+		if zp != nil {
+			z = val(zp, 0)
+		}
+		var tab [256]float32
+		for v := range tab {
+			q := int32(v)
+			if x.dt == dtInt8 {
+				q = int32(int8(v))
+			}
+			tab[v] = float32(q-z) * scale.f[0]
+		}
+		for i, v := range x.b {
+			out.f[i] = tab[v]
+		}
+		return out, nil
 	}
 	for i := range x.b {
 		c := 0
@@ -324,9 +336,14 @@ func dequantize(x, scale, zp *tensor, axis64 int64) (*tensor, error) {
 	return out, nil
 }
 
-func cast(t *tensor, to int) (*tensor, error) {
+func cast(m *mem, t *tensor, to int) (*tensor, error) {
 	if t.dt == to {
 		return t, nil
+	}
+	if t.dt == dtInt32 && to == dtFloat {
+		out := m.floats(t.shape)
+		floats(out.f, t.n)
+		return out, nil
 	}
 	n := t.size()
 	get := func(i int) float64 {
@@ -507,27 +524,29 @@ func reduceMean(t *tensor, axes []int64, keep bool) (*tensor, error) {
 
 // dynQuant is DynamicQuantizeLinear as onnxruntime computes it: the range
 // always holds 0, the zero point and each value round half to even.
-func dynQuant(t *tensor) ([]*tensor, error) {
+func dynQuant(m *mem, t *tensor) ([]*tensor, error) {
 	if t.dt != dtFloat {
 		return nil, fmt.Errorf("embedrun: DynamicQuantizeLinear of type %d", t.dt)
 	}
-	var lo, hi float32
-	for _, v := range t.f {
-		lo, hi = min(lo, v), max(hi, v)
-	}
+	lo, hi := valueRange(t.f)
 	scale := float32(1)
 	if hi != lo {
 		scale = float32((hi - lo) / 255)
 	}
 	zpf := float32(0 - float32(lo/scale))
 	zp := float32(math.RoundToEven(float64(min(max(zpf, 0), 255))))
-	q := make([]byte, len(t.f))
-	for i, v := range t.f {
+	out := m.bytes(dtUint8, t.shape)
+	x, q := t.f, out.b
+	if n := len(x) / 16; simd && n > 0 {
+		vquant16(&q[0], &x[0], scale, int32(zp), n)
+		x, q = x[n*16:], q[n*16:]
+	}
+	for i, v := range x {
 		x := float32(math.RoundToEven(float64(float32(v/scale)))) + zp
 		q[i] = byte(min(max(x, 0), 255))
 	}
 	return []*tensor{
-		{dt: dtUint8, shape: t.shape, b: q},
+		out,
 		{dt: dtFloat, shape: []int{}, f: []float32{scale}},
 		{dt: dtUint8, shape: []int{}, b: []byte{byte(zp)}},
 	}, nil
@@ -535,7 +554,7 @@ func dynQuant(t *tensor) ([]*tensor, error) {
 
 // matMulInteger is A (uint8 or int8, [..., M, K]) times a 2-D B ([K, N]),
 // each less its zero point, accumulated in int32.
-func matMulInteger(a, b, az, bz *tensor) (*tensor, error) {
+func matMulInteger(m *mem, a, b, az, bz *tensor) (*tensor, error) {
 	if (a.dt != dtUint8 && a.dt != dtInt8) || (b.dt != dtUint8 && b.dt != dtInt8) || len(b.shape) != 2 || len(a.shape) < 2 {
 		return nil, fmt.Errorf("embedrun: MatMulInteger of %v and %v", a.shape, b.shape)
 	}
@@ -564,43 +583,14 @@ func matMulInteger(a, b, az, bz *tensor) (*tensor, error) {
 			}
 		}
 	}
-	// B as int32 rows once per call would cost K*N; read it as bytes.
-	bs := b.dt == dtInt8
-	out := &tensor{dt: dtInt32, shape: append(slices.Clone(a.shape[:len(a.shape)-1]), N), n: make([]int32, M*N)}
-	parFor(M, 1, func(lo, hi int) {
-		for m := lo; m < hi; m++ {
-			acc := out.n[m*N : (m+1)*N]
-			var sumA int32
-			for k := range K {
-				x := val(a, m*K+k) - azp
-				if x == 0 {
-					continue
-				}
-				sumA += x
-				row := b.b[k*N : (k+1)*N]
-				if bs {
-					for j, v := range row {
-						acc[j] += x * int32(int8(v))
-					}
-				} else {
-					for j, v := range row {
-						acc[j] += x * int32(v)
-					}
-				}
-			}
-			if bz != nil {
-				for j := range acc {
-					acc[j] -= sumA * bzp[j]
-				}
-			}
-		}
-	})
+	out := m.int32s(append(slices.Clone(a.shape[:len(a.shape)-1]), N))
+	mulInt(a.b, b.b, a.dt == dtInt8, b.dt == dtInt8, azp, bzp, M, K, N, out.n)
 	return out, nil
 }
 
 // matMul is a float MatMul of two tensors of rank 2 or more whose batch
 // dims broadcast.
-func matMul(a, b *tensor) (*tensor, error) {
+func matMul(m *mem, a, b *tensor) (*tensor, error) {
 	if a.dt != dtFloat || b.dt != dtFloat || len(a.shape) < 2 || len(b.shape) < 2 {
 		return nil, fmt.Errorf("embedrun: MatMul of %v and %v", a.shape, b.shape)
 	}
@@ -616,21 +606,16 @@ func matMul(a, b *tensor) (*tensor, error) {
 	nb := numel(batch)
 	ia, ib := make([]int, nb), make([]int, nb)
 	bcastIndex(batch, a.shape[:ra-2], b.shape[:rb-2], func(o, x, y int) { ia[o], ib[o] = x, y })
-	out := &tensor{dt: dtFloat, shape: append(slices.Clone(batch), M, N), f: make([]float32, nb*M*N)}
-	parFor(nb*M, 4, func(lo, hi int) {
-		for r := lo; r < hi; r++ {
-			bi, m := r/M, r%M
-			arow := a.f[(ia[bi]*M+m)*K : (ia[bi]*M+m+1)*K]
-			bm := b.f[ib[bi]*K*N : (ib[bi]+1)*K*N]
-			acc := out.f[(bi*M+m)*N : (bi*M+m+1)*N]
-			for k, x := range arow {
-				if x == 0 {
-					continue
-				}
-				for j, y := range bm[k*N : (k+1)*N] {
-					acc[j] += x * y
-				}
-			}
+	out := m.floats(append(slices.Clone(batch), M, N))
+	// in fours of rows, which is what the kernel takes at once
+	blocks := (M + 3) / 4
+	parFor(nb*blocks, chunk(4*K*N), func(lo, hi int) {
+		for lo < hi {
+			bi, r := lo/blocks, lo%blocks
+			n := min(hi-lo, blocks-r)
+			mulFloat(a.f[ia[bi]*M*K:(ia[bi]+1)*M*K], b.f[ib[bi]*K*N:(ib[bi]+1)*K*N],
+				r*4, min((r+n)*4, M), K, N, out.f[bi*M*N:(bi+1)*M*N])
+			lo += n
 		}
 	})
 	return out, nil
@@ -710,7 +695,7 @@ func reshape(t, shapeT *tensor, allowZero bool) (*tensor, error) {
 	return t.view(shape), nil
 }
 
-func transpose(t *tensor, perm []int64) (*tensor, error) {
+func transpose(m *mem, t *tensor, perm []int64) (*tensor, error) {
 	r := len(t.shape)
 	p := make([]int, r)
 	if len(perm) == 0 {
@@ -734,52 +719,102 @@ func transpose(t *tensor, perm []int64) (*tensor, error) {
 		}
 		shape[i], ps[i] = t.shape[ax], src[ax]
 	}
-	n := numel(shape)
-	pos := make([]int, 0, n)
-	if n > 0 {
-		cnt := make([]int, r)
-		off := 0
-		for range n {
-			pos = append(pos, off)
-			for d := r - 1; d >= 0; d-- {
-				cnt[d]++
-				off += ps[d]
-				if cnt[d] < shape[d] {
-					break
-				}
-				off -= ps[d] * shape[d]
-				cnt[d] = 0
+	out := m.like(t, shape)
+	switch t.dt {
+	case dtFloat:
+		permute(out.f, t.f, shape, ps)
+	case dtUint8, dtInt8:
+		permute(out.b, t.b, shape, ps)
+	case dtInt32:
+		permute(out.n, t.n, shape, ps)
+	case dtInt64:
+		permute(out.i, t.i, shape, ps)
+	}
+	return out, nil
+}
+
+// permute fills dst, of the given shape, from src, where a step along dim d
+// is step[d] elements.
+func permute[T any](dst, src []T, shape, step []int) {
+	if len(dst) == 0 {
+		return
+	}
+	// the last dims that stay together are copied as one run
+	run, r := 1, len(shape)
+	for r > 0 && (shape[r-1] == 1 || step[r-1] == run) {
+		run *= shape[r-1]
+		r--
+	}
+	if r == 0 {
+		copy(dst, src)
+		return
+	}
+	last, st := shape[r-1], step[r-1]
+	cnt := make([]int, r)
+	off := 0
+	for o := 0; o < len(dst); {
+		if run == 1 {
+			row := dst[o : o+last]
+			for j := range row {
+				row[j] = src[off+j*st]
+			}
+			o += last
+		} else {
+			for j := range last {
+				copy(dst[o:o+run], src[off+j*st:])
+				o += run
 			}
 		}
+		for d := r - 2; d >= 0; d-- {
+			cnt[d]++
+			off += step[d]
+			if cnt[d] < shape[d] {
+				break
+			}
+			off -= step[d] * shape[d]
+			cnt[d] = 0
+		}
 	}
-	return pick(t, pos, shape), nil
 }
 
 // softmax normalizes over the last axis, the one axis these graphs use (for
 // it, opset 11 and 13 agree).
-func softmax(t *tensor, axis64 int64) (*tensor, error) {
+func softmax(m *mem, t *tensor, axis64 int64) (*tensor, error) {
 	axis, err := normAxis(axis64, len(t.shape))
 	if err != nil || t.dt != dtFloat || axis != len(t.shape)-1 {
 		return nil, fmt.Errorf("embedrun: Softmax over axis %d of %v", axis64, t.shape)
 	}
 	d := t.shape[axis]
-	out := &tensor{dt: dtFloat, shape: t.shape, f: make([]float32, len(t.f))}
+	out := m.floats(t.shape)
 	rows := len(t.f) / max(d, 1)
-	parFor(rows, 64, func(lo, hi int) {
+	parFor(rows, max(1, 1<<16/max(d, 1)), func(lo, hi int) {
 		for r := lo; r < hi; r++ {
 			x, y := t.f[r*d:(r+1)*d], out.f[r*d:(r+1)*d]
-			m := float32(math.Inf(-1))
-			for _, v := range x {
-				m = max(m, v)
+			exps(y, x, greatest(x))
+		}
+		// The values are summed in order; four rows at once, which do not
+		// wait for one another.
+		for r := lo; r < hi; r += 4 {
+			var s [4]float64
+			if r+4 <= hi {
+				y0, y1, y2, y3 := out.f[r*d:(r+1)*d], out.f[(r+1)*d:(r+2)*d], out.f[(r+2)*d:(r+3)*d], out.f[(r+3)*d:(r+4)*d]
+				var s0, s1, s2, s3 float64
+				for j, v := range y0 {
+					s0 += float64(v)
+					s1 += float64(y1[j])
+					s2 += float64(y2[j])
+					s3 += float64(y3[j])
+				}
+				s = [4]float64{s0, s1, s2, s3}
+			} else {
+				for i := r; i < hi; i++ {
+					for _, v := range out.f[i*d : (i+1)*d] {
+						s[i-r] += float64(v)
+					}
+				}
 			}
-			var s float64
-			for j, v := range x {
-				e := float32(math.Exp(float64(v - m)))
-				y[j] = e
-				s += float64(e)
-			}
-			for j := range y {
-				y[j] = float32(float64(y[j]) / s)
+			for i := r; i < min(r+4, hi); i++ {
+				quotient(out.f[i*d:(i+1)*d], s[i-r])
 			}
 		}
 	})

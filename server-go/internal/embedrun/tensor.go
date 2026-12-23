@@ -15,6 +15,7 @@ type tensor struct {
 	b     []byte
 	n     []int32
 	i     []int64
+	own   *store // the reusable buffer behind it, nil for one that is not
 }
 
 func numel(shape []int) int {
@@ -84,6 +85,20 @@ func pick(t *tensor, idx []int, shape []int) *tensor {
 		o.i = pickT(t.i, idx)
 	}
 	return o
+}
+
+// copyRun copies n elements of src, from its flat index at, to t's index o.
+func (t *tensor) copyRun(o int, src *tensor, at, n int) {
+	switch t.dt {
+	case dtFloat:
+		copy(t.f[o:o+n], src.f[at:at+n])
+	case dtUint8, dtInt8:
+		copy(t.b[o:o+n], src.b[at:at+n])
+	case dtInt32:
+		copy(t.n[o:o+n], src.n[at:at+n])
+	case dtInt64:
+		copy(t.i[o:o+n], src.i[at:at+n])
+	}
 }
 
 func strides(shape []int) []int {
@@ -156,6 +171,55 @@ func bcastIndex(out, a, b []int, fn func(o, ia, ib int)) {
 		}
 		// carry into the outer dims
 		for d := last - 1; d >= 0; d-- {
+			cnt[d]++
+			ia += sa[d]
+			ib += sb[d]
+			if cnt[d] < out[d] {
+				break
+			}
+			ia -= sa[d] * out[d]
+			ib -= sb[d] * out[d]
+			cnt[d] = 0
+		}
+	}
+}
+
+// bcastRuns is bcastIndex a run at a time: fn gets the flat index of a run
+// of n elements in out and in the two inputs, with sa and sb 1 where the
+// input runs along with out and 0 where one element of it repeats.
+func bcastRuns(out, a, b []int, fn func(o, ia, ib, n, sa, sb int)) {
+	n := numel(out)
+	if n == 0 {
+		return
+	}
+	sa, sb := bcastStrides(a, out), bcastStrides(b, out)
+	// the run is the last dims over which each input either runs or repeats
+	run, r, ra, rb := 1, len(out), -1, -1
+	for r > 0 {
+		d := out[r-1]
+		if d == 1 {
+			r--
+			continue
+		}
+		ka, kb := 0, 0
+		if sa[r-1] != 0 {
+			ka = 1
+		}
+		if sb[r-1] != 0 {
+			kb = 1
+		}
+		if ra >= 0 && (ka != ra || kb != rb) {
+			break
+		}
+		ra, rb = ka, kb
+		run *= d
+		r--
+	}
+	cnt := make([]int, r)
+	ia, ib := 0, 0
+	for o := 0; o < n; o += run {
+		fn(o, ia, ib, run, max(ra, 0), max(rb, 0))
+		for d := r - 1; d >= 0; d-- {
 			cnt[d]++
 			ia += sa[d]
 			ib += sb[d]

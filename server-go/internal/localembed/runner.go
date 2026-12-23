@@ -2,10 +2,12 @@ package localembed
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -69,6 +71,40 @@ type goModel struct {
 	m    *embedrun.Model
 	last time.Time
 	run  sync.Mutex
+	kept keptVectors
+}
+
+// keptVectors are a loaded model's latest answers by text: one message to
+// a room of bots is embedded once for each of them, all at the same time.
+// They go with the model.
+type keptVectors struct {
+	mu    sync.Mutex
+	by    map[[sha256.Size]byte][]float32
+	order [][sha256.Size]byte // oldest first
+}
+
+const maxKept = 64
+
+func (k *keptVectors) get(key [sha256.Size]byte) []float32 {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.by[key])
+}
+
+func (k *keptVectors) put(key [sha256.Size]byte, v []float32) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.by == nil {
+		k.by = map[[sha256.Size]byte][]float32{}
+	}
+	if k.by[key] == nil {
+		if len(k.order) == maxKept {
+			delete(k.by, k.order[0])
+			k.order = slices.Delete(k.order, 0, 1)
+		}
+		k.order = append(k.order, key)
+	}
+	k.by[key] = slices.Clone(v)
 }
 
 // fileStamp is a model file that failed to load: the same file is not read
@@ -101,7 +137,8 @@ func (r *Runner) logf(format string, args ...any) {
 }
 
 // Embed is generateEmbedding(text, model): the mean-pooled, normalized
-// vector. model is a catalog id or HF id; "" is the catalog's first.
+// vector. model is a catalog id or HF id; "" is the catalog's first. Once
+// ctx ends the run stops, with ctx's error.
 func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, error) {
 	hfID, ok := r.goHF(model)
 	if !ok {
@@ -114,16 +151,29 @@ func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, erro
 	if err != nil {
 		return nil, err
 	}
+	key := sha256.Sum256([]byte(text))
+	if v := gm.kept.get(key); v != nil {
+		r.touch(hfID)
+		return v, nil
+	}
 	gm.run.Lock()
 	defer gm.run.Unlock()
+	if v := gm.kept.get(key); v != nil { // embedded while this one waited
+		r.touch(hfID)
+		return v, nil
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	v, err := gm.m.Embed(text)
+	v, err := gm.m.EmbedContext(ctx, text)
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		r.logf("[LocalEmbedding] Go run of %s failed: %v", hfID, err)
 		return nil, nodeWhy("local model run failed")
 	}
+	gm.kept.put(key, v)
 	r.touch(hfID)
 	return v, nil
 }

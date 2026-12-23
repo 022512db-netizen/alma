@@ -48,6 +48,9 @@ func RelevantContext(ctx context.Context, db *sql.DB, now time.Time, userMessage
 	}
 	nowMs := float64(now.UnixMilli())
 	since := nowMs - relLookbackMs
+	if none, err := noFramesSince(ctx, db, since); err != nil || none {
+		return "", err // nothing to find: the message is not embedded
+	}
 	matches, err := relSearch(ctx, db, text, float64(max(relTopK*relOverFetch, 20)), since, embed)
 	if err != nil || len(matches) == 0 {
 		return "", err
@@ -144,6 +147,21 @@ type relMatch struct {
 	// The rest of the frame's row, as the driver reads it (G266's answer).
 	id               string
 	snapshotID, text any
+}
+
+// noFramesSince says that the search has nothing to look through: no frame
+// with a vector, or none as young as since.
+func noFramesSince(ctx context.Context, db *sql.DB, since float64) (bool, error) {
+	var created any
+	err := db.QueryRowContext(ctx, `SELECT created_at FROM activity_ocr_frames WHERE embedding IS NOT NULL ORDER BY created_at DESC LIMIT 1`).Scan(&created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	ts, ok := relNum(created)
+	return ok && ts < since, nil
 }
 
 // relSearch is ActivityEmbedder.search(query, limit, since) on its
