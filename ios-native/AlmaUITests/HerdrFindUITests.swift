@@ -27,7 +27,8 @@ final class HerdrFindUITests: XCTestCase {
 
         // A phone's header keeps More alone; Find, the view switch and the
         // apps wait under it, so the title keeps its room.
-        let more = app.buttons["More"]
+        // Not the composer's own More.
+        let more = app.navigationBars.buttons["More"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "More stands in the header")
         XCTAssertFalse(app.buttons["Show screen"].exists, "the view switch is folded into More")
         XCTAssertFalse(app.buttons["agentApps"].exists, "Apps is folded into More")
