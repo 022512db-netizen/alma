@@ -201,6 +201,7 @@ class AlmaActivity : ComponentActivity() {
                 androidx.compose.ui.platform.LocalUriHandler provides uris,
                 androidx.compose.ui.platform.LocalDensity provides scaledDensity,
             ) {
+                me.yetone.alma.markdown.MarkdownAhead.KeepLook()
                 MaterialTheme(colorScheme = scheme, typography = typography) {
                     // A tap dims what was tapped, as on iOS, instead of
                     // MaterialTheme's ripple flashing over the hit area.

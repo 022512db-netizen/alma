@@ -1012,6 +1012,15 @@ data class HerdrAgentSettings(
 
 @Immutable
 class HerdrChatPage(val items: List<HerdrChatItem>, val start: Long, val end: Long) {
+    /** Parses the last replies before they are shown; off the main thread. */
+    fun readAhead() {
+        runCatching {
+            me.yetone.alma.markdown.MarkdownAhead.replies(
+                items.asReversed().asSequence().filter { it.kind == HerdrChatItem.Kind.Assistant }.mapNotNull { it.text },
+            )
+        }
+    }
+
     companion object {
         fun from(j: JsonValue?): HerdrChatPage? {
             if (j == null) return null

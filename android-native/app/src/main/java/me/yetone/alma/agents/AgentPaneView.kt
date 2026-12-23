@@ -1266,7 +1266,7 @@ private fun AgentChatView(
         val insetDp = remember(density) { { with(density) { insetHeight.toDp() } } }
         when {
             phase is AgentChatModel.Phase.Loading && model.items.isEmpty() && model.sending.isEmpty() ->
-                Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) { Spinner() }
+                Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) { if (!model.opening) Spinner() }
             // A new chat's first message shows the moment it's sent, before
             // the agent has written a transcript.
             phase is AgentChatModel.Phase.Unavailable && model.items.isEmpty() && model.sending.isEmpty() ->
@@ -1642,6 +1642,13 @@ private fun AgentTranscript(
             if (scrolling && backward && gap > threshold && following) following = false
             if (!scrolling && !following) following = gap <= threshold
         }
+    }
+    // The first rows are laid out from the end, where the chat opens.
+    // Laid out from the top and then scrolled, a chat's first screen was
+    // composed and measured only to be replaced in the same frame
+    // (postmortem/422).
+    SideEffect {
+        if (following && groups.isNotEmpty() && list.layoutInfo.totalItemsCount == 0) list.requestScrollToItem(lastIndex, Int.MAX_VALUE / 2)
     }
     // The end stays in view while following, as rows arrive and grow. (The
     // keyboard's frames are pinned where the list is laid out, below.)

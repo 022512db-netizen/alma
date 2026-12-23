@@ -1845,6 +1845,7 @@ internal fun ThreadListRow(
             ) {
                 val picked = a.picking?.contains(t.id)
                 IosRow(
+                    if (picked == null) Modifier.beforeTap { app.ready(t.id) } else Modifier,
                     onClick = { if (picked != null) a.pick?.invoke(t.id) else a.open(t) },
                     onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true },
                     separator = false,

@@ -219,8 +219,29 @@ class AgentChatClearRegressionTest {
                 waitUntil { backend.paths.size >= 2 && backend.sockets.isNotEmpty() }
                 delay(150)
 
-                val reopened = AgentChatModel("p1", cache)
+                val reopened = AgentChatModel("p1", cache).also { it.restore() }
                 assertEquals(listOf("a", "b"), reopened.items.map { it.id })
+            } finally {
+                job.cancelAndJoin()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun aComputerThatCannotReadTheChatLeavesTheKeptPageUp() = runBlocking {
+        val dir = Files.createTempDirectory("agent-cache-kept").toFile()
+        try {
+            java.io.File(dir, AgentCache.chatFile("p1")).writeText(
+                """{"start": 0, "end": 2, "items": [{"id": "k1", "kind": "assistant", "text": "kept"}]}""",
+            )
+            val backend = ScriptedBackend { HttpResponse(200, emptyMap(), """{"error":{"code":"read_failed","message":"timed out"}}""".toByteArray()) }
+            val model = AgentChatModel("p1", AgentCache(dir))
+            val job = launch { model.run(backend) }
+            try {
+                waitUntil { model.items.isNotEmpty() }
+                delay(100)
+                assertEquals(listOf("k1"), model.items.map { it.id })
             } finally {
                 job.cancelAndJoin()
             }

@@ -289,7 +289,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     private val chats = HashMap<String, AgentChatModel>()
 
     fun chatModel(paneID: String): AgentChatModel =
-        chats.getOrPut(paneID) { AgentChatModel(paneID, cache) }
+        chats.getOrPut(paneID) { AgentChatModel(paneID, cache) }.also { it.takeKept() }
 
     // Restart
 
@@ -2329,13 +2329,29 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
 
     val hasOlder: Boolean get() = start > 0
 
-    init {
-        // Starts from the page last seen of this pane, if any, until the
-        // computer answers.
-        HerdrChatPage.from(cache?.chat(paneID))?.let { page ->
-            replace(page.items)
-            start = page.start
-        }
+    /** The page last seen of this pane, if any: what the chat starts from
+     *  until the computer answers. On its way from the disk until taken. */
+    private var kept by mutableStateOf(cache?.page(paneID))
+
+    /** Still reading what was kept: a moment too short for a spinner. */
+    val opening: Boolean get() = kept != null
+
+    /** Shows the kept page if it has been read. Main thread. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun takeKept() {
+        val k = kept ?: return
+        if (!k.isCompleted) return
+        kept = null
+        val page = k.getCompleted() ?: return
+        if (items.isNotEmpty() || phase !is Phase.Loading) return
+        replace(page.items)
+        start = page.start
+    }
+
+    /** [takeKept], once it has been read. */
+    suspend fun restore() {
+        kept?.await()
+        takeKept()
     }
 
     /** The model outlives its page, and a page built again starts its own
@@ -2351,6 +2367,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
         running = true
         missSince = 0L
+        CoroutineScope(coroutineContext).launch { restore() }
         try {
             var failStreak = 0
             var fastStreak = 0
@@ -2490,7 +2507,13 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             val r = backend.get(chatPath(since = if (resume) end else null))
             // A whole page is read off the main thread: opening a chat, its
             // page slid in while a few hundred KB of JSON were parsed there.
-            val (json, page) = r.read { it to HerdrChatPage.from(it?.get("page")) }
+            val (json, page) = r.read {
+                val page = HerdrChatPage.from(it?.get("page"))
+                if (!resume && r.body.size >= HttpResponse.READ_HERE_MAX) page?.readAhead()
+                it to page
+            }
+            // The answer goes over the kept page, never under it.
+            restore()
             val code = json?.get("error")?.get("code")?.string
             if (code != null) {
                 // A chat with messages on screen keeps them through a miss
@@ -2649,9 +2672,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         const val CHAT_SILENCE_LIMIT_MS = 30_000L
         const val CHAT_UNTICKED_SILENCE_LIMIT_MS = 90_000L
 
-        /** Here, not beside [normalized]: `init` matches the kept page's sent
-         *  messages through it, and an instance property declared below
-         *  `init` is still null then — every chat opened from its kept page
+        /** Here, not beside [normalized]: the kept page's sent messages were
+         *  matched through it in `init`, where an instance property declared
+         *  below was still null — every chat opened from its kept page
          *  crashed (X: @Orz_C). */
         val wsSplitRe = Regex("\\s+")
     }

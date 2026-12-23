@@ -204,11 +204,12 @@ private fun HubHeader(
 
 /** One line, sized as a chat's; the open chat's mark reaches past the text. */
 @Composable
-private fun HubRow(picked: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit) {
+private fun HubRow(picked: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, ready: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = hubGutter - hubReach)
             .clip(RoundedCornerShape(10.dp))
             .then(if (picked) Modifier.background(Sys.fill) else Modifier)
+            .then(if (ready != null) Modifier.beforeTap(ready) else Modifier)
             .pressableRow(onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = hubReach, vertical = 6.dp)
             .heightIn(min = 32.dp),
@@ -249,7 +250,7 @@ private fun HubBotRow(app: AppModel, bot: BotProfile, a: BotsHubActions) {
         }
     }
     val row: @Composable (Boolean, (() -> Unit)?) -> Unit = { marked, onLong ->
-        HubRow(marked, { a.openBot(bot) }, onLong) {
+        HubRow(marked, { a.openBot(bot) }, onLong, ready = bot.dmThreadId?.let { id -> { app.ready(id) } }) {
             BotAvatarCircle(avatar = bot.avatar, colorHex = bot.color, size = hubIcon, seed = bot.slug, mood = app.botMood(bot))
             HubTitle(bot.name, if (bot.isDefault) "Default" else null)
             if (working) HubActivityDot()
@@ -273,7 +274,7 @@ private fun HubBotRow(app: AppModel, bot: BotProfile, a: BotsHubActions) {
 @Composable
 private fun HubRoomRow(app: AppModel, room: BotRoom, a: BotsHubActions) {
     val selected = LocalSidebarSelection.current
-    HubRow(selected != null && selected == room.threadId, { a.openThread(room.threadId) }) {
+    HubRow(selected != null && selected == room.threadId, { a.openThread(room.threadId) }, ready = { app.ready(room.threadId) }) {
         Box(Modifier.size(hubIcon), contentAlignment = Alignment.Center) {
             T("#", IosFont.callout.copy(fontWeight = FontWeight.Medium, fontSize = 17.sp), Theme.Text.tertiary, maxLines = 1)
         }

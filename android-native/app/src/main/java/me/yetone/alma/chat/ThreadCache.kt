@@ -9,6 +9,7 @@
 package me.yetone.alma.chat
 
 import me.yetone.alma.support.Iso
+import me.yetone.alma.markdown.MarkdownAhead
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Platform
 import me.yetone.alma.support.saying
@@ -118,8 +119,19 @@ class ThreadCache(val dir: File) {
     suspend fun load(threadId: String): Conversation? {
         cached(threadId)?.let { return it }
         val d = kotlinx.coroutines.CompletableDeferred<Conversation?>()
-        io.execute { d.complete(runCatching { conversation(threadId) }.getOrNull()) }
+        io.execute {
+            val c = runCatching { conversation(threadId) }.getOrNull()
+            // Its last replies are parsed here too, not in the frame that shows them.
+            if (c != null) runCatching { MarkdownAhead.conversation(c.messages) }
+            d.complete(c)
+        }
         return d.await()
+    }
+
+    /** A finger rests on this conversation's row: the copy is read and its
+     *  last replies parsed before the tap lands (MarkdownAhead). */
+    fun ready(threadId: String) {
+        io.execute { runCatching { conversation(threadId)?.let { MarkdownAhead.conversation(it.messages) } } }
     }
 
     /** Reads these conversations into memory in the background, so

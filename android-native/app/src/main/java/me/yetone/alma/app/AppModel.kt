@@ -2160,6 +2160,19 @@ class AppModel {
         landOnAnswerThreadId = threadId
     }
 
+    /** A finger rests on the row that opens [route] (`design/BeforeTap.kt`):
+     *  what this phone keeps of the chat is read and parsed off the main
+     *  thread, and the tap finds it ready. Nothing is asked of the computer. */
+    fun ready(route: String) {
+        val panes = me.yetone.alma.agents.AgentRoute.PANE_PREFIX
+        if (route.startsWith(panes)) {
+            val (computer, pane) = me.yetone.alma.agents.HerdrScope.split(route.removePrefix(panes))
+            agents(computer)?.chatModel(pane)
+        } else if (!me.yetone.alma.agents.AgentRoute.isAgentPage(route)) {
+            threadCache?.ready(route)
+        }
+    }
+
     /** A tapped herdr alert: its chat opens, unless herdr has closed it
      *  since, as when Alma's turn ran `alma herdr close` on the chat it had
      *  finished, along with the workspace it opened. The page then said only

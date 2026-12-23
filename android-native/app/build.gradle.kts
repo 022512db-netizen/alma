@@ -1,6 +1,9 @@
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Properties
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 plugins {
     id("com.android.application")
@@ -24,6 +27,9 @@ val sherpaAar: File = file("libs/sherpa-onnx-static-link-onnxruntime-2.0.1.aar")
     part.renameTo(aar)
 }
 
+val mappedFonts = listOf("inter_regular.ttf", "inter_italic.ttf", "inter_medium.ttf", "inter_semibold.ttf", "inter_bold.ttf",
+    "jetbrainsmononerdfontmono_regular.ttf", "jetbrainsmononerdfontmono_bold.ttf")
+
 android {
     namespace = "me.yetone.alma"
     compileSdk = 36
@@ -33,8 +39,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Kept in step with the iOS app's MARKETING_VERSION.
-        versionCode = 633
-        versionName = "9.78"
+        versionCode = 634
+        versionName = "9.79"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -80,6 +86,41 @@ android {
     }
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/**")
+    }
+    // The faces every screen is set in, stored as they are: Android maps such
+    // a font from the APK. A deflated one it unpacks into the Java heap, and
+    // these seven kept 7 MB there (postmortem/422). The terminal's other faces
+    // stay deflated, for the download's sake.
+    androidResources { noCompress += mappedFonts }
+}
+
+// The resource shrinker deflates every file it writes, noCompress or not: the
+// fonts are stored again before the paths are shortened and the APK is built.
+tasks.matching { it.name == "convertShrunkResourcesToBinaryRelease" }.configureEach {
+    doLast {
+        val packed = outputs.files.asFileTree.files.filter { it.extension == "ap_" }
+        check(packed.isNotEmpty()) { "no resource package to store the fonts in" }
+        for (file in packed) {
+            val out = File(file.path + ".tmp")
+            var stored = 0
+            ZipFile(file).use { zip ->
+                ZipOutputStream(out.outputStream().buffered()).use { to ->
+                    for (e in zip.entries()) {
+                        val font = mappedFonts.any { e.name.endsWith("/$it") }
+                        if (font) stored++
+                        to.putNextEntry(ZipEntry(e.name).apply {
+                            time = e.time
+                            method = if (font) ZipEntry.STORED else e.method
+                            if (method == ZipEntry.STORED) { size = e.size; compressedSize = e.size; crc = e.crc }
+                        })
+                        zip.getInputStream(e).use { it.copyTo(to) }
+                        to.closeEntry()
+                    }
+                }
+            }
+            check(stored == mappedFonts.size) { "stored $stored of ${mappedFonts.size} fonts" }
+            check(file.delete() && out.renameTo(file)) { "could not replace $file" }
+        }
     }
 }
 

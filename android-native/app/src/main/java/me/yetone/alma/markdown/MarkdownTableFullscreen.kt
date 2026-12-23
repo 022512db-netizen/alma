@@ -400,87 +400,86 @@ internal fun MarkdownTableCard(table: TableBlock) {
             }
         }
         Hairline()
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val minTotalW = constraints.maxWidth
-            val rowEdges = remember(rows.size) { IntArray(rows.size) }
-            Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                Layout(
-                    content = {
-                        rows.forEachIndexed { r, row ->
-                            for (c in 0 until cols) {
-                                val cell = row.getOrNull(c)
-                                Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                    if (cell != null) {
-                                        val align = when (cell.alignment) {
-                                            TableCell.Alignment.CENTER -> TextAlign.Center
-                                            TableCell.Alignment.RIGHT -> TextAlign.End
-                                            else -> TextAlign.Start
-                                        }
-                                        MdInlineText(
-                                            cell,
-                                            sysFont(17).copy(
-                                                fontSize = 15.sp,
-                                                lineHeight = 20.sp,
-                                                fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                            ),
-                                            Modifier.fillMaxWidth(),
-                                            align,
-                                        )
-                                    }
+        val rowEdges = remember(rows.size) { IntArray(rows.size) }
+        Layout(
+            content = {
+                rows.forEachIndexed { r, row ->
+                    for (c in 0 until cols) {
+                        val cell = row.getOrNull(c)
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            if (cell != null) {
+                                val align = when (cell.alignment) {
+                                    TableCell.Alignment.CENTER -> TextAlign.Center
+                                    TableCell.Alignment.RIGHT -> TextAlign.End
+                                    else -> TextAlign.Start
                                 }
+                                MdInlineText(
+                                    cell,
+                                    sysFont(17).copy(
+                                        fontSize = 15.sp,
+                                        lineHeight = 20.sp,
+                                        fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    Modifier.fillMaxWidth(),
+                                    align,
+                                )
                             }
                         }
-                    },
-                    modifier = Modifier.drawWithContent {
-                        drawContent()
-                        // `.insideHorizontalBorders`
-                        for (i in 0 until rows.size - 1) {
-                            val y = rowEdges[i].toFloat()
-                            drawLine(sep, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                        }
-                    },
-                ) { measurables, _ ->
-                    val minW = 72.dp.roundToPx()
-                    val widths = IntArray(cols) { minW }
-                    measurables.forEachIndexed { i, m ->
-                        val c = i % cols
-                        widths[c] = maxOf(widths[c], m.maxIntrinsicWidth(Constraints.Infinity))
                     }
-                    val naturalW = widths.sum()
-                    if (naturalW in 1 until minTotalW) {
-                        val extra = minTotalW - naturalW
-                        val perCol = extra / cols
-                        val rem = extra % cols
-                        for (c in 0 until cols) {
-                            widths[c] += perCol + if (c < rem) 1 else 0
-                        }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).drawWithContent {
+                drawContent()
+                // `.insideHorizontalBorders`
+                for (i in 0 until rows.size - 1) {
+                    val y = rowEdges[i].toFloat()
+                    drawLine(sep, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                }
+            },
+        ) { measurables, constraints ->
+            // The width in sight: the scroll leaves it as the least the table may be.
+            // A BoxWithConstraints read it before, a composition of its own for
+            // every table in every row laid out (postmortem/422).
+            val minTotalW = constraints.minWidth
+            val minW = 72.dp.roundToPx()
+            val widths = IntArray(cols) { minW }
+            measurables.forEachIndexed { i, m ->
+                val c = i % cols
+                widths[c] = maxOf(widths[c], m.maxIntrinsicWidth(Constraints.Infinity))
+            }
+            val naturalW = widths.sum()
+            if (naturalW in 1 until minTotalW) {
+                val extra = minTotalW - naturalW
+                val perCol = extra / cols
+                val rem = extra % cols
+                for (c in 0 until cols) {
+                    widths[c] += perCol + if (c < rem) 1 else 0
+                }
+            }
+            val placeables = measurables.mapIndexed { i, m ->
+                m.measure(Constraints.fixedWidth(widths[i % cols]))
+            }
+            val heights = IntArray(rows.size)
+            placeables.forEachIndexed { i, p ->
+                val r = i / cols
+                heights[r] = maxOf(heights[r], p.height)
+            }
+            val totalW = maxOf(minTotalW, widths.sum())
+            val totalH = heights.sum()
+            var acc = 0
+            heights.forEachIndexed { r, h ->
+                acc += h
+                rowEdges[r] = acc
+            }
+            layout(totalW, totalH) {
+                var y = 0
+                for (r in rows.indices) {
+                    var x = 0
+                    for (c in 0 until cols) {
+                        placeables[r * cols + c].placeRelative(x, y)
+                        x += widths[c]
                     }
-                    val placeables = measurables.mapIndexed { i, m ->
-                        m.measure(Constraints.fixedWidth(widths[i % cols]))
-                    }
-                    val heights = IntArray(rows.size)
-                    placeables.forEachIndexed { i, p ->
-                        val r = i / cols
-                        heights[r] = maxOf(heights[r], p.height)
-                    }
-                    val totalW = maxOf(minTotalW, widths.sum())
-                    val totalH = heights.sum()
-                    var acc = 0
-                    heights.forEachIndexed { r, h ->
-                        acc += h
-                        rowEdges[r] = acc
-                    }
-                    layout(totalW, totalH) {
-                        var y = 0
-                        for (r in rows.indices) {
-                            var x = 0
-                            for (c in 0 until cols) {
-                                placeables[r * cols + c].placeRelative(x, y)
-                                x += widths[c]
-                            }
-                            y += heights[r]
-                        }
-                    }
+                    y += heights[r]
                 }
             }
         }

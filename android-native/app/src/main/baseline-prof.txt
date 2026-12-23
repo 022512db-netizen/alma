@@ -1,2 +1,28 @@
+# Alma's own code, compiled at install and laid out for start.
 HSPLme/yetone/alma/**;->**(**)**
 Lme/yetone/alma/**;
+# What draws it and feeds it. Left out, a phone interpreted these until it
+# had seen them run hot, days in: the first chats opened after every update
+# spent a fifth of their time there (postmortem/422). Methods only: their
+# classes are not loaded at start for being here.
+HLandroidx/activity/**;->**(**)**
+HLandroidx/collection/**;->**(**)**
+HLandroidx/compose/animation/**;->**(**)**
+HLandroidx/compose/foundation/**;->**(**)**
+HLandroidx/compose/material/ripple/**;->**(**)**
+HLandroidx/compose/material3/**;->**(**)**
+HLandroidx/compose/runtime/**;->**(**)**
+HLandroidx/compose/ui/**;->**(**)**
+HLandroidx/core/graphics/**;->**(**)**
+HLandroidx/core/view/**;->**(**)**
+HLandroidx/emoji2/**;->**(**)**
+HLandroidx/lifecycle/**;->**(**)**
+HLandroidx/savedstate/**;->**(**)**
+HLdev/chrisbanes/haze/**;->**(**)**
+HLkotlin/**;->**(**)**
+HLkotlinx/coroutines/**;->**(**)**
+HLkotlinx/serialization/**;->**(**)**
+HLokhttp3/**;->**(**)**
+HLokio/**;->**(**)**
+HLorg/commonmark/**;->**(**)**
+HLorg/java_websocket/**;->**(**)**

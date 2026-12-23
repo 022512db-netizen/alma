@@ -356,6 +356,8 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return r.read { json ->
             val t = ChatThread.from(json) ?: throw ApiError(r.status, "Bad thread payload")
             val messages = json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
+            // Off the main thread only for a page long enough to be read there.
+            if (before == null && r.body.size >= HttpResponse.READ_HERE_MAX) runCatching { me.yetone.alma.markdown.MarkdownAhead.conversation(messages) }
             ThreadPage(t, messages, json?.get("messagesOffset")?.int, json?.get("messagesTotal")?.int, r.body.size)
         }
     }

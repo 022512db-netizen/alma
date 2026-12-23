@@ -178,7 +178,7 @@ fun AllAgentsView() {
                     IosSection(header = title, modifier = Modifier.animateItem()) {
                         members.forEachIndexed { i, pane ->
                             key(pane.id) {
-                                IosRow(onClick = { nav?.push(AgentRoute.pane(pane.id)) }, separator = i < members.lastIndex) {
+                                IosRow(Modifier.beforeTap { app.ready(AgentRoute.pane(pane.id)) }, onClick = { nav?.push(AgentRoute.pane(pane.id)) }, separator = i < members.lastIndex) {
                                     AgentRow(snapshot, pane, fleet)
                                     Spacer(Modifier.width(8.dp))
                                     Disclosure()

@@ -1246,6 +1246,7 @@ fun AgentsHomeView(
                 read = agents?.isReadDone(tab) == true,
                 note = note(tab),
                 pr = pr?.pr,
+                ready = { app.ready(route) },
                 landed = agents?.landed(tab),
                 workingOverride = leadWorking,
                 goalLoop = goal?.first,
@@ -1367,6 +1368,7 @@ fun AgentsHomeView(
                                     .graphicsLayer { alpha = if (dimmed && paneRoute != openRoute) 0.55f else 1f },
                             ) {
                                 IosRow(
+                                    Modifier.beforeTap { app.ready(paneRoute) },
                                     onClick = { nav?.push(paneRoute) },
                                     separator = innerSep,
                                     separatorInset = margin,
@@ -1767,6 +1769,8 @@ internal fun TabListRow(
     read: Boolean,
     note: RowNote?,
     pr: HerdrPR?,
+    /** A finger rests on the row, about to open it. */
+    ready: () -> Unit = {},
     open: () -> Unit,
     rename: () -> Unit,
     close: () -> Unit,
@@ -1812,6 +1816,7 @@ internal fun TabListRow(
             // The page's own colour, so a swipe slides the row over its buttons.
             Box(Modifier.background(Theme.Surface.background)) {
                 IosRow(
+                    Modifier.beforeTap(ready),
                     onClick = open, onLongClick = { Haptics.impact(Haptics.Impact.Light); menu = true },
                     // iOS: a 68pt row, the separator 18.7pt above the next title's ink.
                     separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 14.7.dp, bottom = 15.3.dp),
@@ -2745,7 +2750,8 @@ fun AgentTabView(tabID: String) {
                 IosSection {
                     panes.forEachIndexed { i, pane ->
                         key(pane.id) {
-                            IosRow(onClick = { nav?.push(AgentRoute.pane(HerdrScope.scoped(pane.id, computer))) }, separator = i < panes.lastIndex) {
+                            val route = AgentRoute.pane(HerdrScope.scoped(pane.id, computer))
+                            IosRow(Modifier.beforeTap { app.ready(route) }, onClick = { nav?.push(route) }, separator = i < panes.lastIndex) {
                                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

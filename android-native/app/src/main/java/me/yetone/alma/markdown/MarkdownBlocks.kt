@@ -505,13 +505,14 @@ object CJKStrong {
 }
 
 /** Parses shared by every row that shows the same text (see support/Lru.kt). */
-private object MdCache {
+internal object MdCache {
     private val split = me.yetone.alma.support.Lru<String, List<MarkdownBlock>>(400)
     private val docs = me.yetone.alma.support.Lru<String, org.commonmark.node.Node>(1500)
     private val code = me.yetone.alma.support.Lru<Triple<String, String, Boolean>, androidx.compose.ui.text.AnnotatedString>(200)
 
     fun blocks(text: String) = split.getOrPut(text) { MarkdownSplitter.split(text) }
     fun doc(text: String) = docs.getOrPut(text) { MarkdownParse.parse(text) }
+    fun peekDoc(text: String): Node? = docs.get(text)
     /** The parse a reply ended with as it was written, for the rows that
      *  show it from now on; [doc] when there is none. */
     fun written(text: String, last: org.commonmark.node.Node?) = if (last == null) doc(text) else docs.getOrPut(text) { last }
@@ -668,7 +669,7 @@ fun MarkdownDocument(text: String, modifier: Modifier = Modifier, contentPadding
 
 private val textBase = 17f
 /** `.paragraph { … .lineSpacing(3) }` over `FontSize(17)`; see [trimLineSpacing]. */
-private val paragraphStyle: TextStyle get() = sysFont(17).copy(lineHeight = (textBase * 1.193f + 3f).sp)
+internal val paragraphStyle: TextStyle get() = sysFont(17).copy(lineHeight = (textBase * 1.193f + 3f).sp)
 
 /**
  * SwiftUI's `lineSpacing(3)` goes only between lines; a Compose line height
@@ -709,7 +710,7 @@ internal fun Modifier.fitLines(lineHeight: TextUnit, trim: Dp = 0.dp, text: FitT
     layout(p.width, target) { p.place(0, -(p.height - target) / 2) }
 }
 
-private fun headingStyle(level: Int): TextStyle = when (level) {
+internal fun headingStyle(level: Int): TextStyle = when (level) {
     1 -> sizeStyle(textBase * 1.35f).copy(fontWeight = FontWeight.SemiBold)
     2 -> sizeStyle(textBase * 1.2f).copy(fontWeight = FontWeight.SemiBold)
     3 -> sizeStyle(textBase * 1.05f).copy(fontWeight = FontWeight.SemiBold)
@@ -837,10 +838,7 @@ private fun MdBlock(node: Node, ctx: MdCtx) {
         }
         is BulletList -> MdList(node, ordered = false, start = 1, ctx)
         is OrderedList -> MdList(node, ordered = true, start = node.markerStartNumber ?: 1, ctx)
-        is FencedCodeBlock -> {
-            val fence = (node.fenceCharacter ?: "`").repeat(3)
-            CodeBlockView("$fence${node.info ?: ""}\n${node.literal.removeSuffix("\n")}\n$fence")
-        }
+        is FencedCodeBlock -> CodeBlockView(fenceText(node))
         is IndentedCodeBlock -> CodeBlockView("```\n${node.literal.removeSuffix("\n")}\n```")
         is ThematicBreak -> Hairline(Modifier.padding(vertical = 6.dp))
         is HtmlBlock -> MdHtmlBlock(node, ctx)
@@ -897,6 +895,17 @@ private fun MdParagraph(p: Paragraph) {
     val fit = remember { FitText() }
     MdInlineText(p, paragraphStyle, Modifier.trimLineSpacing(fit), fit = fit)
 }
+
+/** A fence inside a list or a quote, as [CodeBlockView] takes one. */
+internal fun fenceText(node: FencedCodeBlock): String {
+    val fence = (node.fenceCharacter ?: "`").repeat(3)
+    return "$fence${node.info ?: ""}\n${node.literal.removeSuffix("\n")}\n$fence"
+}
+
+/** A node's words in the faces they're drawn in, to be measured ahead of
+ *  time (MarkdownAhead): no colours of the page, no icons, no math. */
+internal fun measuredText(node: Node): AnnotatedString =
+    buildAnnotatedString { inlines(node, Color.Unspecified, Color.Unspecified) }.untrackedCjk()
 
 /** What `inlines` found that needs inline content: favicons and math. */
 private class InlineNeeds {
@@ -1172,7 +1181,7 @@ fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean =
     }
 }
 
-private fun parseFence(source: String): Pair<String, String> {
+internal fun parseFence(source: String): Pair<String, String> {
     val lines = source.split("\n").toMutableList()
     val first = lines.firstOrNull() ?: return "" to ""
     val lang = first.dropWhile { it == '`' || it == '~' || it == ' ' }.trim { it == ' ' || it == '\t' }

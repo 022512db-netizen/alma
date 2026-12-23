@@ -7,6 +7,8 @@ package me.yetone.alma.agents
 
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Platform
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -25,6 +27,20 @@ class AgentCache(val dir: File) {
 
     fun chat(pane: String): JsonValue? = read(chatFile(pane))
     fun save(chat: JsonValue, pane: String) = write(chat, chatFile(pane))
+
+    /** The page kept of a pane's chat, read and parsed on the cache's own
+     *  thread, after the writes queued before it, with its last replies
+     *  read ahead. On the main thread it was part of the frame that opens
+     *  the chat (postmortem/422). */
+    fun page(pane: String): Deferred<HerdrChatPage?> {
+        val d = CompletableDeferred<HerdrChatPage?>()
+        io.execute {
+            val page = runCatching { HerdrChatPage.from(chat(pane)) }.getOrNull()
+            page?.readAhead()
+            d.complete(page)
+        }
+        return d
+    }
 
     /** Chats of panes that are gone. */
     /** A forgotten computer's folder goes with it. */

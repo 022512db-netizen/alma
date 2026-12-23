@@ -1,7 +1,10 @@
 package me.yetone.alma.agents
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 
 /** Opening a herdr chat the phone has shown before starts from the page kept
@@ -25,7 +28,11 @@ class AgentChatCachedPageTest {
                 """.trimIndent(),
             )
             val model = AgentChatModel(pane, AgentCache(dir))
+            assertTrue("read off the thread that opens the chat", model.items.isEmpty())
+            assertTrue("and no spinner meanwhile", model.opening)
+            runBlocking { model.restore() }
             assertEquals(listOf("u1", "a1", "u2"), model.items.map { it.id })
+            assertFalse(model.opening)
         } finally {
             dir.deleteRecursively()
         }
