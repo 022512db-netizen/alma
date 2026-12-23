@@ -3,7 +3,7 @@ import { compareGoFinishState, compareGoHead, compareGoStepState, firstDifferenc
 
 describe('compareGoHead (G7a)', () => {
     afterEach(() => vi.restoreAllMocks());
-    const node = { systemPrompt: 'BASE+GUIDE\n\nREFS', dynamicContext: 'DYN' };
+    const node = { systemPrompt: 'BASE+GUIDE\n\nREFS', dynamicContext: 'DYN', once: ['CARDS'] };
 
     it('nothing asked of Go: no line', () => {
         const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -28,10 +28,11 @@ describe('compareGoHead (G7a)', () => {
     it('a mismatch names the side and the offset', () => {
         vi.spyOn(console, 'log').mockImplementation(() => {});
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        expect(compareGoHead('t', { result: { systemPrompt: 'BASE+GUIDE', dynamicContext: 'DYN!' } }, node)).toBe('mismatch');
+        expect(compareGoHead('t', { result: { systemPrompt: 'BASE+GUIDE', dynamicContext: 'DYN!', once: [] } }, node)).toBe('mismatch');
         expect(warn.mock.calls.map((c) => String(c[0]).split(':')[0])).toEqual([
             '[GoPrepare] mismatch system prompt, thread t',
             '[GoPrepare] mismatch dynamic context, thread t',
+            '[GoPrepare] mismatch once blocks, thread t',
         ]);
         expect(String(warn.mock.calls[0][0])).toContain('at 10 (go 10, node 16)');
     });

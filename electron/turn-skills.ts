@@ -39,7 +39,15 @@ export interface TurnSkillsRequest {
 
 export interface TurnSkills {
     skillIds: string[];
+    /** Appended to the system prompt. */
     prompt: string;
+    /**
+     * Auto mode: the picks' <available_skills>, for the turn's context
+     * (turnContext.ts). A thread's picks grow, and in the system prompt each
+     * new one had the whole history billed again (Discord: xinmm). '' for none,
+     * and for an ACP agent, whose prompt lists them.
+     */
+    picked: string;
     names: string[];
     alwaysInject: string[];
     requiredTools: string[];
@@ -114,7 +122,7 @@ function logTurnSkills(req: TurnSkillsRequest, r: TurnSkills): void {
     if (req.auto) console.log('[AutoSkillSelection] Accumulated skills for thread:', r.skillIds);
     if (r.alwaysInject.length > 0) console.log('[Skills] Always-inject skills:', r.alwaysInject.join(', '));
     if (req.forceNoTools) console.log('[Skills] Force-cleared all skills for image generation model');
-    if (r.prompt) console.log(`[Skills] ✨ Injected ${r.names.length} skill(s): ${r.names.join(', ')}`);
+    if (r.names.length > 0) console.log(`[Skills] ✨ Injected ${r.names.length} skill(s): ${r.names.join(', ')}`);
 }
 
 const GROUP_CHAT_SKILLS = ['telegram', 'send-file', 'web-search', 'web-fetch', 'selfie', 'image-gen'];
@@ -122,8 +130,9 @@ const GROUP_CHAT_SKILLS = ['telegram', 'send-file', 'web-search', 'web-fetch', '
 const ACP_SKILLS_TEXT = `\n\nThere is no Skill tool here. To use a skill from <available_skills>, read the SKILL.md file at the path listed for it and follow its instructions. Use exactly that file: do not search the disk for a skill by name, since other skills with the same name (e.g. under ~/.agents/skills) are different and do not apply.`;
 
 /**
- * Auto selection lists the tool model's picks in <available_skills>; the
- * other enabled skills follow with the first line of their description cut to
+ * Auto selection lists the tool model's picks in <available_skills> in the
+ * turn's context. The system prompt lists the always-inject ones and, the same
+ * whatever is picked, every other enabled skill with the first line of their description cut to
  * 90 characters (the full ones are what the router keeps out of the prompt), so
  * a skill the tool model missed can still be loaded through Skill (which runs any enabled skill in auto mode). Without
  * them a message that plainly called for a skill got only the three
@@ -133,7 +142,7 @@ const ACP_SKILLS_TEXT = `\n\nThere is no Skill tool here. To use a skill from <a
  * fan).
  */
 export const OTHER_SKILLS_INTRO =
-    'Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.';
+    'Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.';
 export const OTHER_SKILLS_INTRO_ACP =
     'Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it.';
 
@@ -204,12 +213,19 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     }
     if (req.forceNoTools) ids = [];
 
-    const out: TurnSkills = { skillIds: ids, prompt: '', names: [], alwaysInject: alwaysInjectSkills.map(s => s.name), requiredTools: [] };
+    const out: TurnSkills = { skillIds: ids, prompt: '', picked: '', names: [], alwaysInject: alwaysInjectSkills.map(s => s.name), requiredTools: [] };
     if (ids.length === 0) return out;
 
-    const skillsContext = skillsManager.buildSkillsContext(ids, { withPaths: req.acp });
-    if (skillsContext) {
-        out.prompt = `\n\n<available_skills>\n${skillsContext}\n</available_skills>${otherSkillsText(req, ids)}${req.acp ? ACP_SKILLS_TEXT : ''}`;
+    const listed = (l: string[]): string => {
+        const text = l.length > 0 ? skillsManager.buildSkillsContext(l, { withPaths: req.acp }) : '';
+        return text ? `<available_skills>\n${text}\n</available_skills>` : '';
+    };
+    const always = new Set(alwaysInjectSkills.map(s => s.id));
+    const inPrompt = req.auto && !req.acp ? [...always] : ids;
+    if (inPrompt !== ids) out.picked = listed(ids.filter(id => !always.has(id)));
+    const head = listed(inPrompt);
+    if (head || out.picked) {
+        out.prompt = `${head && `\n\n${head}`}${otherSkillsText(req, inPrompt)}${req.acp ? ACP_SKILLS_TEXT : ''}`;
         out.names = skillsManager.getSkillsForThread(ids).map(s => s.name);
     }
     const required = new Set(['Bash', 'Skill']);

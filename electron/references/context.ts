@@ -1,5 +1,7 @@
 /**
- * Builds the `<referenced_objects>` system-prompt block for a generation.
+ * Builds the `<referenced_objects>` block for a generation. It goes into the
+ * turn's context, in front of the user message (turnContext.ts); an ACP
+ * agent's goes into its system prompt.
  *
  * Principle: references are pointers. Each mentioned object gets ONE compact
  * card (kind, title, ≤600-char summary, concrete next steps). The model
@@ -151,6 +153,17 @@ export async function buildReferencedObjectsContext(
     }
     sections.push('</referenced_objects>');
     return sections.join('\n');
+}
+
+/**
+ * The block as the turn's context carries it: the rules, the same every time
+ * and so said once a thread, and the cards, which change with the messages.
+ */
+export function referenceContextBlocks(block: string): string[] {
+    const open = '<referenced_objects>\n';
+    const cut = block.indexOf('\n\n');
+    if (!block.startsWith(open) || cut < 0) return [block];
+    return [`<reference_rules>\n${block.slice(open.length, cut)}\n</reference_rules>`, open + block.slice(cut + 2)];
 }
 
 let goTurnRefs: { base: string; secret: string } | null = null;

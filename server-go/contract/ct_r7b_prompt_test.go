@@ -21,9 +21,9 @@ import (
 // configuration and a pinned thread; auto skills; @-mentions of a message
 // and a snippet): no channel, a telegram-group turn and a discord turn. For
 // each, the system prompt from the ToolSearch guide to the end of
-// <referenced_objects> (the guide, <available_skills>, the channel text,
-// <project_card>, <referenced_objects>) is the same in node and go modes
-// (contract/testdata/r7b-prompt.golden.txt, recorded in node mode).
+// <project_card> (the guide, <available_skills>, the channel text,
+// <project_card>) and what rides with the user messages (the picked skills,
+// the references) are the same in node and go modes (contract/testdata/r7b-prompt.golden.txt, recorded in node mode).
 func TestCtTurnPromptBody(t *testing.T) {
 	c := newClient(t)
 	ctSkillsCleanup(t, c)
@@ -152,21 +152,43 @@ func TestCtTurnPromptBody(t *testing.T) {
 		}
 		system = lastActive.ReplaceAllString(n.str(system), "last active <t>")
 		from := strings.Index(system, "\nTOOL DISCOVERY - ")
-		end := strings.Index(system, "</referenced_objects>")
+		end := strings.Index(system, "</project_card>")
 		if from < 0 || end < from {
-			t.Fatalf("%s: no guide or references (guide at %d, references end at %d)", label, from, end)
+			t.Fatalf("%s: no guide or project card (guide at %d, card end at %d)", label, from, end)
 		}
-		seg := system[from : end+len("</referenced_objects>")]
+		seg := system[from : end+len("</project_card>")]
+		if strings.Contains(system, "<referenced_objects>\n") {
+			t.Errorf("%s: references in the system prompt", label)
+		}
 		// The channel's directory part rides in the dynamic context.
 		groups := strings.Contains(string(req.Body), "TELEGRAM GROUPS")
 		lines = append(lines, label+" telegram groups in the request "+map[bool]string{true: "yes", false: "no"}[groups])
 		sum := sha256.Sum256([]byte(seg))
 		lines = append(lines, label+" segment "+hex.EncodeToString(sum[:8])+" length "+itoa(len(seg)))
-		for _, m := range []string{"<available_skills>\n", "</available_skills>", "<project_card ", "</project_card>", "<referenced_objects>\n"} {
+		for _, m := range []string{"<available_skills>\n", "</available_skills>", "<project_card ", "</project_card>"} {
 			lines = append(lines, "  "+strings.TrimSpace(m)+" +"+itoa(strings.Index(seg, m)))
 		}
 		for _, part := range strings.Split(seg, "\n") {
 			lines = append(lines, "  | "+part)
+		}
+		// The picks and the references ride with the user messages, each said
+		// again only once it changes.
+		k := 0
+		for _, s := range r7bStrings(req.JSON) {
+			if strings.Contains(s, "<project_card") {
+				continue
+			}
+			secs := r7bOnceRe.FindAllString(lastActive.ReplaceAllString(n.str(s), "last active <t>"), -1)
+			if len(secs) == 0 {
+				continue
+			}
+			k++
+			for _, sec := range secs {
+				lines = append(lines, label+" context "+itoa(k))
+				for _, part := range strings.Split(sec, "\n") {
+					lines = append(lines, "  | "+part)
+				}
+			}
 		}
 		if os.Getenv("R7B_DUMP") != "" {
 			t.Logf("%s segment:\n%s", label, seg)

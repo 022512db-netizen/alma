@@ -15,7 +15,7 @@ When you encounter a task you can't handle with your current skills, search for 
 
 Always search in this order:
 
-1. **Check <available_skills> first** — skills are already auto-selected and listed in your system prompt. If a matching skill exists there, just use the Skill tool directly. Do NOT search for skills you already have.
+1. **Check <available_skills> first** — skills are already auto-selected and listed there, in your system prompt or with the user's message. If a matching skill exists there, just use the Skill tool directly. Do NOT search for skills you already have.
 
 2. **Local second** — if nothing in <available_skills> fits, check all installed skills:
    ```bash

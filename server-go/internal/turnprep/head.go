@@ -13,8 +13,9 @@
 //	             + (skills.skillIds non-empty ? skills.prompt : "")
 //	             + channel.system
 //	             + (project != "" ? "\n\n" + project : "")
-//	             + (refs != "" ? "\n\n" + refs : "")
+//	             + (refs != "" && acp ? "\n\n" + refs : "")
 //	dynamicContext = prompt.dynamicContext + channel.dynamic + guide.clues
+//	once = [skills.picked, ...referenceContextBlocks(refs)], refs unless acp
 //
 // Go composes the same from its own answers (ComposeHead). Node tags both
 // frames with one prepareId; Go keeps the turn_prompt answer until the
@@ -27,6 +28,7 @@ package turnprep
 
 import (
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,13 +42,16 @@ func Enabled() bool {
 }
 
 // Head is the composed head of the system prompt and the dynamic context.
+// Once are the blocks that grow as the thread goes on, which the turn's
+// context carries only when the history does not (turnContext.ts).
 type Head struct {
 	SystemPrompt   string
 	DynamicContext string
+	Once           []string
 }
 
 // Answer is the head as it rides in a frame answer: {"result":
-// {"systemPrompt","dynamicContext"}} or {"fallback": why}.
+// {"systemPrompt","dynamicContext","once"}} or {"fallback": why}.
 func (h *Head) Answer(why string) *jsonx.Object {
 	o := jsonx.NewObject()
 	if h == nil {
@@ -56,8 +61,29 @@ func (h *Head) Answer(why string) *jsonx.Object {
 	r := jsonx.NewObject()
 	r.Set("systemPrompt", h.SystemPrompt)
 	r.Set("dynamicContext", h.DynamicContext)
+	r.Set("once", jsonStrings(h.Once))
 	o.Set("result", r)
 	return o
+}
+
+// jsonStrings is l as a JSON array ([] for none).
+func jsonStrings(l []string) []any {
+	out := make([]any, len(l))
+	for i, s := range l {
+		out[i] = s
+	}
+	return out
+}
+
+// referenceContextBlocks is references/context.ts's: the block's rules, the
+// same every time, and its cards, which change with the messages.
+func referenceContextBlocks(block string) []string {
+	const open = "<referenced_objects>\n"
+	rules, cards, ok := strings.Cut(block, "\n\n")
+	if !ok || !strings.HasPrefix(block, open) {
+		return []string{block}
+	}
+	return []string{"<reference_rules>\n" + strings.TrimPrefix(rules, open) + "\n</reference_rules>", open + cards}
 }
 
 // sectionResult is a section answer's result, or nil (absent, a fallback).
@@ -74,10 +100,12 @@ func sectionResult(sections *jsonx.Object, k string) (any, bool) {
 
 // ComposeHead assembles the head from Go's turn_prompt answer (prompt) and
 // the guide's answer (from turn_prompt, or from turn_tools when the tools are
-// framed). It returns nil and why when a section Node reads is absent or was
+// framed). acp: the turn is an ACP agent's, whose references stay in the
+// system prompt. It returns nil and why when a section Node reads is absent or was
 // a fallback in Go: Node then read that section its own way, which Go cannot
 // stand in for.
-func ComposeHead(prompt, guide *jsonx.Object) (*Head, string) {
+func ComposeHead(prompt, guide *jsonx.Object, acp bool) (*Head, string) {
+	var once []string
 	base, ok := sectionResult(prompt, "prompt")
 	bo, isObj := jsonx.AsObject(base)
 	if !ok || !isObj {
@@ -114,6 +142,9 @@ func ComposeHead(prompt, guide *jsonx.Object) (*Head, string) {
 			return nil, "skills"
 		}
 		sys += p
+		if picked, _ := sko.Val("picked").(string); picked != "" {
+			once = append(once, picked)
+		}
 	}
 	// channel: asked only for a channel source; absent means no channel text.
 	if prompt.Has("channel") {
@@ -137,11 +168,15 @@ func ComposeHead(prompt, guide *jsonx.Object) (*Head, string) {
 		if !ok || !isStr {
 			return nil, k
 		}
-		if s != "" {
+		switch {
+		case s == "":
+		case k == "refs" && !acp:
+			once = append(once, referenceContextBlocks(s)...)
+		default:
 			sys += "\n\n" + s
 		}
 	}
-	return &Head{SystemPrompt: sys, DynamicContext: dyn}, ""
+	return &Head{SystemPrompt: sys, DynamicContext: dyn, Once: once}, ""
 }
 
 // headsTTL bounds how long a turn_prompt answer waits for its turn_tools.
@@ -156,11 +191,13 @@ type Heads struct {
 
 type heldPrompt struct {
 	prompt *jsonx.Object
+	acp    bool
 	at     time.Time
 }
 
-// Put keeps prompt (Go's turn_prompt answer) for prepareID.
-func (h *Heads) Put(prepareID string, prompt *jsonx.Object) {
+// Put keeps prompt (Go's turn_prompt answer) and whether the turn is an ACP
+// agent's for prepareID.
+func (h *Heads) Put(prepareID string, prompt *jsonx.Object, acp bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := time.Now()
@@ -172,17 +209,17 @@ func (h *Heads) Put(prepareID string, prompt *jsonx.Object) {
 			delete(h.m, k)
 		}
 	}
-	h.m[prepareID] = heldPrompt{prompt: prompt, at: now}
+	h.m[prepareID] = heldPrompt{prompt: prompt, acp: acp, at: now}
 }
 
-// Take returns and forgets the answer kept for prepareID.
-func (h *Heads) Take(prepareID string) *jsonx.Object {
+// Take returns and forgets what Put kept for prepareID.
+func (h *Heads) Take(prepareID string) (prompt *jsonx.Object, acp bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	p, ok := h.m[prepareID]
 	if !ok {
-		return nil
+		return nil, false
 	}
 	delete(h.m, prepareID)
-	return p.prompt
+	return p.prompt, p.acp
 }

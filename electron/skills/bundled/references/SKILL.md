@@ -34,7 +34,7 @@ Let @[Researcher](alma://agent/researcher) follow @[核查规则](alma://prompt/
 write the result into @[Michels](alma://project/ws_3a).
 ```
 
-For every token in the current turn the system prompt contains a `<referenced_objects>` card with the kind, title, a short summary and concrete next steps. **The cards are deliberately short.** When you need the real thing — the file body, the prompt text, a thread transcript — resolve it:
+For every token in the current turn the prompt contains a card, in `<referenced_objects>`, with the kind, title, a short summary and concrete next steps. **The cards are deliberately short.** When you need the real thing — the file body, the prompt text, a thread transcript — resolve it:
 
 ```bash
 alma ref resolve alma://prompt/p_9f1            # card as JSON (title, summary, payload, actions)

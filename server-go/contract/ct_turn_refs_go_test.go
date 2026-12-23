@@ -73,7 +73,7 @@ func TestTurnRefs(t *testing.T) {
 	}
 	body = strings.NewReplacer(`\n`, "\n", `\"`, `"`, `<`, "<", `>`, ">", `&`, "&").Replace(body)
 	for _, want := range []string{
-		"<referenced_objects>\nHow to use references:\n",
+		"<reference_rules>\nHow to use references:\n",
 		"\nPinned for this project (always in scope",
 		"- @Src → alma://thread/" + srcID + " [thread]\n  title: " + title + "\n  " + model + "\n  2 messages (1 from the user), last active ",
 		`. Opens with: "seed ` + tag + `" Latest assistant reply: "Seed reply ` + tag + `" Workspace: ` + str(w["path"]) + " (local)\n  → alma thread messages " + srcID +

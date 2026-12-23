@@ -10,8 +10,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/mockllm"
 )
 
-// go-bridge(turnskills): an auto-selection turn lists the picked skill and
-// the always-inject skill in <available_skills> (Go's skills.ServeTurn in
+// go-bridge(turnskills): an auto-selection turn lists the
+// always-inject skill in the system prompt's <available_skills> and the picked
+// skill in one that goes with the user's message (Go's skills.ServeTurn in
 // go mode, the skillsManager in node mode); a disabled pick is left out,
 // and the next turn, whose analysis picks nothing, keeps the earlier pick.
 func TestTurnSkills(t *testing.T) {
@@ -58,9 +59,23 @@ func TestTurnSkills(t *testing.T) {
 	}
 	check := func(turn, p string) {
 		t.Helper()
-		ip, ia := strings.Index(p, `- "`+pick+`": Picked `+tag), strings.Index(p, `- "`+always+`": Always `+tag)
-		if !strings.Contains(p, "<available_skills>\n") || ip < 0 || ia < ip || strings.Contains(p, `- "`+off+`"`) {
-			t.Fatalf("%s: pick %d always %d; prompt %.4000s", turn, ip, ia, p)
+		// The system prompt lists the always-inject skill, and what is picked
+		// goes with the user's message, once.
+		var withPick, withAlways int
+		for _, sec := range r7bOnceRe.FindAllString(p, -1) {
+			ip, ia := strings.Contains(sec, `- "`+pick+`": Picked `+tag), strings.Contains(sec, `- "`+always+`": Always `+tag)
+			if ip && ia {
+				t.Fatalf("%s: the pick and the always-inject skill in one list: %s", turn, sec)
+			}
+			if ip {
+				withPick++
+			}
+			if ia {
+				withAlways++
+			}
+		}
+		if withPick != 1 || withAlways != 1 || strings.Contains(p, `- "`+off+`"`) {
+			t.Fatalf("%s: picks listed %d times, always-inject %d; prompt %.4000s", turn, withPick, withAlways, p)
 		}
 		if !strings.Contains(p, `"WebFetch"`) {
 			t.Errorf("%s: the always-inject skill's allowed tool is not offered", turn)

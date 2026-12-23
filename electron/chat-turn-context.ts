@@ -324,7 +324,7 @@ export interface PreparedTurnRequest {
      * (turnContext.ts placeTurnContexts + the save) to Go: the user message ids
      * and the fresh context it would have placed.
      */
-    turnContextsInGo?: { userIds: string[]; memory: string; dynamic: string; fileMemory: string };
+    turnContextsInGo?: { userIds: string[]; memory: string; dynamic: string; fileMemory: string; once: string[] };
     /**
      * go-bridge(turnmaxout), request build R2: prepare left maxOutputTokens
      * to Go's runner (turn-max-output-tokens.ts's inputs); maxOutputTokens is

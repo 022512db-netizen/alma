@@ -29,18 +29,18 @@ func TestContextsCheckBytes(t *testing.T) {
 		parseObj(t, `{"id":"u2","role":"user"}`),
 		parseObj(t, `{"id":"u3","role":"user","parts":[{"type":"text","text":"x"}]}`),
 	}
-	q := &Request{Head: &Head{DynamicContext: "dyn"}, FileMemory: fm, FileMemoryOK: true, MemoryContext: mc, MemoryContextOK: true,
+	q := &Request{Head: &Head{DynamicContext: "dyn", Once: []string{"<a>1</a>"}}, FileMemory: fm, FileMemoryOK: true, MemoryContext: mc, MemoryContextOK: true,
 		Tail: &nodebridge.TurnSystemTail{}, Messages: msgs}
 	p := &nodebridge.TurnPrepareResponse{GoPrepare: &nodebridge.TurnGoPrepare{}, TurnContexts: &nodebridge.TurnContextsWire{
-		UserIDs: []string{"u1", "u3"}, Memory: "m<1", Dynamic: "dyn", FileMemory: "\n\nFM"}}
+		UserIDs: []string{"u1", "u3"}, Memory: "m<1", Dynamic: "dyn", FileMemory: "\n\nFM", Once: []string{"<a>1</a>"}}}
 	o := checkContexts(q, p)
 	if !o.Agrees {
 		t.Fatalf("%+v", o)
 	}
-	if got, want := string(jsonx.Marshal(contextsObject(p.TurnContexts))), `{"userIds":["u1","u3"],"memory":"m<1","dynamic":"dyn","fileMemory":"\n\nFM"}`; got != want {
+	if got, want := string(jsonx.Marshal(contextsObject(p.TurnContexts))), `{"userIds":["u1","u3"],"memory":"m<1","dynamic":"dyn","fileMemory":"\n\nFM","once":["<a>1</a>"]}`; got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
-	p.TurnContexts = &nodebridge.TurnContextsWire{UserIDs: []string{"u1"}, Memory: "m<1", Dynamic: "dyn", FileMemory: "\n\nFM"}
+	p.TurnContexts = &nodebridge.TurnContextsWire{UserIDs: []string{"u1"}, Memory: "m<1", Dynamic: "dyn", FileMemory: "\n\nFM", Once: []string{"<a>1</a>"}}
 	if o := checkContexts(q, p); o.Agrees || o.Diff == "" {
 		t.Fatalf("a missing user id agreed: %+v", o)
 	}
@@ -54,13 +54,17 @@ func TestContextsCheckBytes(t *testing.T) {
 		t.Fatalf("activity part Node's: %+v", o)
 	}
 	q.ActivityWhy, q.ActivityExtra = "", "\n\n## Recent activity context"
-	p.TurnContexts = &nodebridge.TurnContextsWire{UserIDs: []string{"u1", "u3"}, Memory: "m<1", Dynamic: "dyn\n\n## Recent activity context", FileMemory: "\n\nFM"}
+	p.TurnContexts = &nodebridge.TurnContextsWire{UserIDs: []string{"u1", "u3"}, Memory: "m<1", Dynamic: "dyn\n\n## Recent activity context", FileMemory: "\n\nFM", Once: []string{"<a>1</a>"}}
 	if o := checkContexts(q, p); !o.Agrees || p.TurnContexts.Dynamic != "dyn\n\n## Recent activity context" {
 		t.Fatalf("activity part: %+v", o)
 	}
-	p.TurnContexts = &nodebridge.TurnContextsWire{UserIDs: []string{"u1", "u3"}, Memory: "m<1", Dynamic: "dyn", FileMemory: "\n\nFM"}
+	p.TurnContexts = &nodebridge.TurnContextsWire{UserIDs: []string{"u1", "u3"}, Memory: "m<1", Dynamic: "dyn", FileMemory: "\n\nFM", Once: []string{"<a>1</a>"}}
 	if o := checkContexts(q, p); o.Agrees || o.Diff == "" {
 		t.Fatalf("Node without the part agreed: %+v", o)
+	}
+	p.TurnContexts.Dynamic, p.TurnContexts.Once = "dyn\n\n## Recent activity context", nil
+	if o := checkContexts(q, p); o.Agrees || o.Diff == "" {
+		t.Fatalf("Node without the once block agreed: %+v", o)
 	}
 }
 

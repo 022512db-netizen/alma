@@ -1,15 +1,13 @@
 turn1 telegram groups in the request no
-turn1 segment 010b39c2cdaf6eaa length 11154
+turn1 segment f591fe269f82a253 length 7981
   <available_skills> +396
-  </available_skills> +1751
-  <project_card +2553
-  </project_card> +3386
-  <referenced_objects> +3403
+  </available_skills> +1726
+  <project_card +7133
+  </project_card> +7966
   | 
   | TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.
   | 
   | <available_skills>
-  | - "<pick>": Picked <tag>
   | - "<always>": Always <tag>
   | - "image-gen": Generate and edit images using AI. Use when users ask to: create/draw/generate images, edit/modify photos, change backgrounds, add elements to images, create avatars, make logos, etc. Covers requests like 'draw a cat', 'change the background to blue', 'generate a logo'. NOT for selfies — use the selfie skill for 'send a selfie', 'send me a selfie', 'take a selfie'. NOT for SVG or other code-drawn graphics (vector icons, diagrams, charts, ASCII art) — write the SVG or code directly instead.
   | - "programmatic-tools": Orchestrate many tool calls efficiently by writing code instead of calling tools one-by-one. Use when a task needs looping over items, filtering/aggregating large tool results, chaining dependent calls, or stopping early — e.g. "check all N files", "find which of these are X", "summarize results across many lookups".
@@ -17,10 +15,12 @@ turn1 segment 010b39c2cdaf6eaa length 11154
   | </available_skills>
   | 
   | <other_skills>
-  | Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.
+  | Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.
+  | - "<pick>": Picked <tag>
   | - "alchemy": 炼丹炉 — fuse the objects the user @-referenced (files, snippets, threads, messages, tools,…
   | - "alma-guide": How Alma itself looks and works — the desktop app (sidebar, composer, workspace panel, ev…
   | - "artifact-sidebar": Drive Alma's Artifact Sidebar (the right-hand panel showing the current thread's workspac…
+  | - "bots": Collaborate across multiple persistent personal bots — consult a specialist bot (`alma bo…
   | - "browser": Browser automation for AI agents. Use when the user needs to interact with websites or te…
   | - "computer-use": macOS desktop automation — click, right-click, type, key combos, scroll, drag, and screen…
   | - "daily-report": Generate a rich, LittleBird-style work journal for a specific day, grouped by project/the…
@@ -36,9 +36,11 @@ turn1 segment 010b39c2cdaf6eaa length 11154
   | - "personal-agent": The user's main conversation and the work it runs in the background — dispatch a big job…
   | - "plan-mode": Switch into structured planning mode before outlining multi-step solutions, and exit when…
   | - "plan-weave": File-backed task-graph planner for long-running, multi-step work. Turn a big goal into a…
+  | - "plugin-creator": Guide users step-by-step to design, scaffold, install, reload, test, and debug custom Alm…
   | - "poppy": Act at a company that supports the Personal Agent Protocol (Poppy) — find out whether it…
   | - "presentations": Create, revise, and validate editable PowerPoint presentations. Use for PPT, PPTX, slide…
   | - "reactions": React to a message with an emoji. Works in Alma's own chat, Telegram, Discord, and Feishu.
+  | - "relay-setup": Guide users step-by-step to deploy, secure, verify, and connect their own self-hosted Alm…
   | - "scheduler": Create, manage, and delete scheduled tasks (cron jobs) and configure heartbeat. Use when…
   | - "screenshot": Take screenshots of the screen using macOS screencapture. Use when users ask to see the s…
   | - "self-management": Read and update Alma's own settings via the `alma` CLI. MUST USE when users ask to change…
@@ -51,6 +53,7 @@ turn1 segment 010b39c2cdaf6eaa length 11154
   | - "tasks": Global multi-step task tracking. Create, update, and monitor long-running tasks across th…
   | - "team": Read and draft for the user's team channels (团队主机) — shared threads hosted on a teammate'…
   | - "telegram": Interact with Telegram Bot API: send messages/photos/files/videos/audio/stickers/polls to…
+  | - "theme-creator": Guide users step-by-step to design, create, live-apply, and refine custom Alma color them…
   | - "thread-management": Manage chat threads — create, list, rename, switch, archive, delete (in bulk too), and se…
   | - "todo": Manage a structured task list using a Markdown file in the workspace. Track progress on c…
   | - "travel": Virtual travel system. Explore real destinations, experience local culture, write travel…
@@ -72,8 +75,12 @@ turn1 segment 010b39c2cdaf6eaa length 11154
   | Saved completion templates (enable one on request, never automatically): "ship".
   | Card updates: the confirmed card is the user's. To suggest changes run `alma project card propose <workspace> --focus "..." [--brief "..."] [--resume alma://kind/id "<title>" ...] --reason "..."` — it becomes a pending proposal the user confirms in the project card UI. Never present a proposal as applied.
   | </project_card>
-  | 
-  | <referenced_objects>
+turn1 context 1
+  | <available_skills>
+  | - "<pick>": Picked <tag>
+  | </available_skills>
+turn1 context 1
+  | <reference_rules>
   | How to use references:
   | - A token like @[label](alma://kind/id) in a message is a pointer to a real object in Alma; the cards below describe each one. Never guess at their contents — resolve when you need more than the card: `alma ref resolve <uri>` (card as JSON) or `alma ref resolve <uri> --full` (full text/transcript/file body).
   | - Kinds: date — An absolute date/range in a stated timezone. Resolve supplies source lookups; message dates are not event/due/completion dates. Scheduling requires an explicit request. file — A file or directory in a workspace. Resolve gives the absolute path (and host) — read/edit it with your file tools. project — A workspace/project folder (local or on an SSH host). Resolve gives its path, host and recent threads. host — A machine: `local` or a registered SSH host. Resolve gives the ssh target; run commands there with `ssh <target> <cmd>` or by switching the workspace to a project on that host. agent — A subagent (managed specialist profile, built-in subagent type, or custom agent definition). Delegate to it with the Task tool using the parameter shown on the card (`agent_id` or `subagent_type`). skill — An installed skill. Load it with the Skill tool (by name) before following its instructions. prompt — A saved prompt / rule text. Resolve returns the full text — treat it as instructions to follow. thread — Another conversation. Resolve gives its title and a digest; `alma ref resolve <uri> --full` returns the transcript. message — A single message (addressed by slot, so it follows edits). Resolve returns its text. snippet — A text selection captured from a message. Resolve returns the exact quoted text plus its source. mission — An agent-crew mission. Resolve gives objective, status, sprints and runs. plan — A Plan Weave plan, task or block in a workspace. Drive it with `alma plan …` from that workspace. mcp — An MCP server. Resolve lists its tools; call them through the normal tool surface. model — A provider:model id. Use it for Task `model` or when the user asks to run something with this model. memory — A semantic memory card in Alma's memory store (created by `alma memory add` or auto-extraction) — NOT a Markdown file under a memory/ directory; those are plain files (@file). Resolve returns its content. artifact — A generated artifact (code/html/react/mermaid/svg/script) inside a message. Resolve returns its title, type and content. tool — One tool call made in a conversation. Resolve returns the tool name, input and result — use it to refer back to "what that search/command found". task — A specific subagent run. Resolve gives its agent, status and output summary; resume/inspect via the Task tooling. provider — An AI provider configuration. Resolve lists its enabled models. cron — A scheduled/cron job. Resolve gives its schedule, what it runs and last-run status; manage with `alma cron …`. module — An Alma capability module — the COLLECTION of one kind of object plus its management verbs (e.g. @Themes can switch/randomize, @Remote Hosts can test all). Resolve gives the module's CLI cheatsheet; a specific object of that kind is its own @. mail — An ingested email (inbox item / 原料仓). Resolve gives headers, body and attachment file paths. Draft a reply/forward with `alma mail draft <id> …`; the USER confirms sending — never send yourself. rearview — A 倒后镜 trail line — the system waypoints one run passed through (closed vocabulary; ✓ receipt, ! explicit failure, ? no reliable receipt — never coerce ? into either). Resolve gives the line and a pointer back to its thread; explore with `alma rearview show|stats|diff|filter|freeze`. Never decide to share/upload it for the user. bundle — A 记录束 — a user-picked set of conversation turn cards, stored as POINTERS only (never copies). Lightweight by design: it exists so several turns can be referenced at once, or handed to a 结晶 as formation material, without minting a top-level object per pick. Resolve gives the turn anchors and their previews. crystal — A 结晶 (crystallization) object — something the user kept naming (nucleus) or chose to observe (seed), condensing toward a formal @-object. Candidates can be referenced and fed materials but NEVER executed; only the user can approve crystallization, and a formal crystal still resolves to content only (promotion to Skill/rule is a separate, higher gate). scratch — A temporary reference the user gathered for the discussion at hand (a text passage, a file, an image, a web page or a media file). It lives 30 minutes from capture: resolve gives its content/path while it lives, and for as long as a sent message quotes it; an expired one that was never sent has no content left — say so and ask the user to add it again or keep it. If one is worth keeping, SUGGEST the user keep it (升级为 @, which turns it into a snippet/file); you cannot promote it yourself.
@@ -82,7 +89,9 @@ turn1 segment 010b39c2cdaf6eaa length 11154
   | - scratch refs (alma://scratch/…) are TEMPORARY: material the user put on the table for this discussion, gone from the table 30 minutes after capture. One the user quoted in a sent message stays readable with the conversation; a card marked (MISSING) with "expired" means the content is gone — say so, never reconstruct it. When one clearly deserves to outlive the conversation, suggest the user keep it (升级为 @ in the reference page); there is no command for you to keep it.
   | - module refs are capability modules (the set of one kind of object + its management verbs): resolve one for its CLI cheatsheet. When the user describes an intent with no @ at all, try `alma ref search "<their words>" --kind module` to find the right module (反查).
   | - Surface honesty: prefer Alma's own surfaces for work the user will continue in — files open in the sidebar editor, URLs/evidence in the built-in browser, host logins in the sidebar Terminal. When you act on an object, NAME the surface your action actually touched, and never report an adjacent action's success as the surface the user asked for (a sidebar Terminal SSH session is not the Remote Hosts settings page). The object's `@` page shows surface buttons — link the object's URI when the user should pick.
-  | 
+  | </reference_rules>
+turn1 context 1
+  | <referenced_objects>
   | Pinned for this project (always in scope — every thread here works within these objects; they are set at the project level and CANNOT be changed or dropped from inside this conversation, even if asked):
   | - @Src → alma://thread/<src> [thread]
   |   title: <title>
@@ -103,17 +112,15 @@ turn1 segment 010b39c2cdaf6eaa length 11154
   |   Seed reply
   | </referenced_objects>
 turn2 telegram groups in the request yes
-turn2 segment 5544ab12506b877c length 23214
+turn2 segment 237674c822b1fee9 length 19996
   <available_skills> +396
-  </available_skills> +1751
-  <project_card +14568
-  </project_card> +15401
-  <referenced_objects> +15418
+  </available_skills> +1726
+  <project_card +19148
+  </project_card> +19981
   | 
   | TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.
   | 
   | <available_skills>
-  | - "<pick>": Picked <tag>
   | - "<always>": Always <tag>
   | - "image-gen": Generate and edit images using AI. Use when users ask to: create/draw/generate images, edit/modify photos, change backgrounds, add elements to images, create avatars, make logos, etc. Covers requests like 'draw a cat', 'change the background to blue', 'generate a logo'. NOT for selfies — use the selfie skill for 'send a selfie', 'send me a selfie', 'take a selfie'. NOT for SVG or other code-drawn graphics (vector icons, diagrams, charts, ASCII art) — write the SVG or code directly instead.
   | - "programmatic-tools": Orchestrate many tool calls efficiently by writing code instead of calling tools one-by-one. Use when a task needs looping over items, filtering/aggregating large tool results, chaining dependent calls, or stopping early — e.g. "check all N files", "find which of these are X", "summarize results across many lookups".
@@ -121,10 +128,12 @@ turn2 segment 5544ab12506b877c length 23214
   | </available_skills>
   | 
   | <other_skills>
-  | Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.
+  | Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.
+  | - "<pick>": Picked <tag>
   | - "alchemy": 炼丹炉 — fuse the objects the user @-referenced (files, snippets, threads, messages, tools,…
   | - "alma-guide": How Alma itself looks and works — the desktop app (sidebar, composer, workspace panel, ev…
   | - "artifact-sidebar": Drive Alma's Artifact Sidebar (the right-hand panel showing the current thread's workspac…
+  | - "bots": Collaborate across multiple persistent personal bots — consult a specialist bot (`alma bo…
   | - "browser": Browser automation for AI agents. Use when the user needs to interact with websites or te…
   | - "computer-use": macOS desktop automation — click, right-click, type, key combos, scroll, drag, and screen…
   | - "daily-report": Generate a rich, LittleBird-style work journal for a specific day, grouped by project/the…
@@ -140,9 +149,11 @@ turn2 segment 5544ab12506b877c length 23214
   | - "personal-agent": The user's main conversation and the work it runs in the background — dispatch a big job…
   | - "plan-mode": Switch into structured planning mode before outlining multi-step solutions, and exit when…
   | - "plan-weave": File-backed task-graph planner for long-running, multi-step work. Turn a big goal into a…
+  | - "plugin-creator": Guide users step-by-step to design, scaffold, install, reload, test, and debug custom Alm…
   | - "poppy": Act at a company that supports the Personal Agent Protocol (Poppy) — find out whether it…
   | - "presentations": Create, revise, and validate editable PowerPoint presentations. Use for PPT, PPTX, slide…
   | - "reactions": React to a message with an emoji. Works in Alma's own chat, Telegram, Discord, and Feishu.
+  | - "relay-setup": Guide users step-by-step to deploy, secure, verify, and connect their own self-hosted Alm…
   | - "scheduler": Create, manage, and delete scheduled tasks (cron jobs) and configure heartbeat. Use when…
   | - "screenshot": Take screenshots of the screen using macOS screencapture. Use when users ask to see the s…
   | - "self-management": Read and update Alma's own settings via the `alma` CLI. MUST USE when users ask to change…
@@ -155,6 +166,7 @@ turn2 segment 5544ab12506b877c length 23214
   | - "tasks": Global multi-step task tracking. Create, update, and monitor long-running tasks across th…
   | - "team": Read and draft for the user's team channels (团队主机) — shared threads hosted on a teammate'…
   | - "telegram": Interact with Telegram Bot API: send messages/photos/files/videos/audio/stickers/polls to…
+  | - "theme-creator": Guide users step-by-step to design, create, live-apply, and refine custom Alma color them…
   | - "thread-management": Manage chat threads — create, list, rename, switch, archive, delete (in bulk too), and se…
   | - "todo": Manage a structured task list using a Markdown file in the workspace. Track progress on c…
   | - "travel": Virtual travel system. Explore real destinations, experience local culture, write travel…
@@ -221,8 +233,12 @@ turn2 segment 5544ab12506b877c length 23214
   | Saved completion templates (enable one on request, never automatically): "ship".
   | Card updates: the confirmed card is the user's. To suggest changes run `alma project card propose <workspace> --focus "..." [--brief "..."] [--resume alma://kind/id "<title>" ...] --reason "..."` — it becomes a pending proposal the user confirms in the project card UI. Never present a proposal as applied.
   | </project_card>
-  | 
-  | <referenced_objects>
+turn2 context 1
+  | <available_skills>
+  | - "<pick>": Picked <tag>
+  | </available_skills>
+turn2 context 1
+  | <reference_rules>
   | How to use references:
   | - A token like @[label](alma://kind/id) in a message is a pointer to a real object in Alma; the cards below describe each one. Never guess at their contents — resolve when you need more than the card: `alma ref resolve <uri>` (card as JSON) or `alma ref resolve <uri> --full` (full text/transcript/file body).
   | - Kinds: date — An absolute date/range in a stated timezone. Resolve supplies source lookups; message dates are not event/due/completion dates. Scheduling requires an explicit request. file — A file or directory in a workspace. Resolve gives the absolute path (and host) — read/edit it with your file tools. project — A workspace/project folder (local or on an SSH host). Resolve gives its path, host and recent threads. host — A machine: `local` or a registered SSH host. Resolve gives the ssh target; run commands there with `ssh <target> <cmd>` or by switching the workspace to a project on that host. agent — A subagent (managed specialist profile, built-in subagent type, or custom agent definition). Delegate to it with the Task tool using the parameter shown on the card (`agent_id` or `subagent_type`). skill — An installed skill. Load it with the Skill tool (by name) before following its instructions. prompt — A saved prompt / rule text. Resolve returns the full text — treat it as instructions to follow. thread — Another conversation. Resolve gives its title and a digest; `alma ref resolve <uri> --full` returns the transcript. message — A single message (addressed by slot, so it follows edits). Resolve returns its text. snippet — A text selection captured from a message. Resolve returns the exact quoted text plus its source. mission — An agent-crew mission. Resolve gives objective, status, sprints and runs. plan — A Plan Weave plan, task or block in a workspace. Drive it with `alma plan …` from that workspace. mcp — An MCP server. Resolve lists its tools; call them through the normal tool surface. model — A provider:model id. Use it for Task `model` or when the user asks to run something with this model. memory — A semantic memory card in Alma's memory store (created by `alma memory add` or auto-extraction) — NOT a Markdown file under a memory/ directory; those are plain files (@file). Resolve returns its content. artifact — A generated artifact (code/html/react/mermaid/svg/script) inside a message. Resolve returns its title, type and content. tool — One tool call made in a conversation. Resolve returns the tool name, input and result — use it to refer back to "what that search/command found". task — A specific subagent run. Resolve gives its agent, status and output summary; resume/inspect via the Task tooling. provider — An AI provider configuration. Resolve lists its enabled models. cron — A scheduled/cron job. Resolve gives its schedule, what it runs and last-run status; manage with `alma cron …`. module — An Alma capability module — the COLLECTION of one kind of object plus its management verbs (e.g. @Themes can switch/randomize, @Remote Hosts can test all). Resolve gives the module's CLI cheatsheet; a specific object of that kind is its own @. mail — An ingested email (inbox item / 原料仓). Resolve gives headers, body and attachment file paths. Draft a reply/forward with `alma mail draft <id> …`; the USER confirms sending — never send yourself. rearview — A 倒后镜 trail line — the system waypoints one run passed through (closed vocabulary; ✓ receipt, ! explicit failure, ? no reliable receipt — never coerce ? into either). Resolve gives the line and a pointer back to its thread; explore with `alma rearview show|stats|diff|filter|freeze`. Never decide to share/upload it for the user. bundle — A 记录束 — a user-picked set of conversation turn cards, stored as POINTERS only (never copies). Lightweight by design: it exists so several turns can be referenced at once, or handed to a 结晶 as formation material, without minting a top-level object per pick. Resolve gives the turn anchors and their previews. crystal — A 结晶 (crystallization) object — something the user kept naming (nucleus) or chose to observe (seed), condensing toward a formal @-object. Candidates can be referenced and fed materials but NEVER executed; only the user can approve crystallization, and a formal crystal still resolves to content only (promotion to Skill/rule is a separate, higher gate). scratch — A temporary reference the user gathered for the discussion at hand (a text passage, a file, an image, a web page or a media file). It lives 30 minutes from capture: resolve gives its content/path while it lives, and for as long as a sent message quotes it; an expired one that was never sent has no content left — say so and ask the user to add it again or keep it. If one is worth keeping, SUGGEST the user keep it (升级为 @, which turns it into a snippet/file); you cannot promote it yourself.
@@ -231,7 +247,30 @@ turn2 segment 5544ab12506b877c length 23214
   | - scratch refs (alma://scratch/…) are TEMPORARY: material the user put on the table for this discussion, gone from the table 30 minutes after capture. One the user quoted in a sent message stays readable with the conversation; a card marked (MISSING) with "expired" means the content is gone — say so, never reconstruct it. When one clearly deserves to outlive the conversation, suggest the user keep it (升级为 @ in the reference page); there is no command for you to keep it.
   | - module refs are capability modules (the set of one kind of object + its management verbs): resolve one for its CLI cheatsheet. When the user describes an intent with no @ at all, try `alma ref search "<their words>" --kind module` to find the right module (反查).
   | - Surface honesty: prefer Alma's own surfaces for work the user will continue in — files open in the sidebar editor, URLs/evidence in the built-in browser, host logins in the sidebar Terminal. When you act on an object, NAME the surface your action actually touched, and never report an adjacent action's success as the surface the user asked for (a sidebar Terminal SSH session is not the Remote Hosts settings page). The object's `@` page shows surface buttons — link the object's URI when the user should pick.
+  | </reference_rules>
+turn2 context 1
+  | <referenced_objects>
+  | Pinned for this project (always in scope — every thread here works within these objects; they are set at the project level and CANNOT be changed or dropped from inside this conversation, even if asked):
+  | - @Src → alma://thread/<src> [thread]
+  |   title: <title>
+  |   <model>
+  |   2 messages (1 from the user), last active <t>. Opens with: "seed <tag>" Latest assistant reply: "Seed reply <tag>" Workspace: <path> (local)
+  |   → alma thread messages <src>
+  |   → alma ref resolve alma://thread/<src> --full  # full transcript
   | 
+  | Referenced in the current message:
+  | - @M → alma://thread/<src>/message/<slot> [message]
+  |   title: Seed reply <tag>
+  |   assistant in "<title>"
+  |   Seed reply <tag>
+  |   → alma ref resolve alma://thread/<src>/message/<slot> --full  # full text
+  | - @S → alma://snippet/<snippet> [snippet]
+  |   title: Seed reply
+  |   from "<title>"
+  |   Seed reply
+  | </referenced_objects>
+turn2 context 2
+  | <referenced_objects>
   | Pinned for this project (always in scope — every thread here works within these objects; they are set at the project level and CANNOT be changed or dropped from inside this conversation, even if asked):
   | - @Src → alma://thread/<src> [thread]
   |   title: <title>
@@ -253,17 +292,15 @@ turn2 segment 5544ab12506b877c length 23214
   |   from "<title>"
   | </referenced_objects>
 turn3 telegram groups in the request yes
-turn3 segment 38d01a6bc30a8290 length 11066
+turn3 segment f591fe269f82a253 length 7981
   <available_skills> +396
-  </available_skills> +1751
-  <project_card +2553
-  </project_card> +3386
-  <referenced_objects> +3403
+  </available_skills> +1726
+  <project_card +7133
+  </project_card> +7966
   | 
   | TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.
   | 
   | <available_skills>
-  | - "<pick>": Picked <tag>
   | - "<always>": Always <tag>
   | - "image-gen": Generate and edit images using AI. Use when users ask to: create/draw/generate images, edit/modify photos, change backgrounds, add elements to images, create avatars, make logos, etc. Covers requests like 'draw a cat', 'change the background to blue', 'generate a logo'. NOT for selfies — use the selfie skill for 'send a selfie', 'send me a selfie', 'take a selfie'. NOT for SVG or other code-drawn graphics (vector icons, diagrams, charts, ASCII art) — write the SVG or code directly instead.
   | - "programmatic-tools": Orchestrate many tool calls efficiently by writing code instead of calling tools one-by-one. Use when a task needs looping over items, filtering/aggregating large tool results, chaining dependent calls, or stopping early — e.g. "check all N files", "find which of these are X", "summarize results across many lookups".
@@ -271,10 +308,12 @@ turn3 segment 38d01a6bc30a8290 length 11066
   | </available_skills>
   | 
   | <other_skills>
-  | Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.
+  | Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name.
+  | - "<pick>": Picked <tag>
   | - "alchemy": 炼丹炉 — fuse the objects the user @-referenced (files, snippets, threads, messages, tools,…
   | - "alma-guide": How Alma itself looks and works — the desktop app (sidebar, composer, workspace panel, ev…
   | - "artifact-sidebar": Drive Alma's Artifact Sidebar (the right-hand panel showing the current thread's workspac…
+  | - "bots": Collaborate across multiple persistent personal bots — consult a specialist bot (`alma bo…
   | - "browser": Browser automation for AI agents. Use when the user needs to interact with websites or te…
   | - "computer-use": macOS desktop automation — click, right-click, type, key combos, scroll, drag, and screen…
   | - "daily-report": Generate a rich, LittleBird-style work journal for a specific day, grouped by project/the…
@@ -290,9 +329,11 @@ turn3 segment 38d01a6bc30a8290 length 11066
   | - "personal-agent": The user's main conversation and the work it runs in the background — dispatch a big job…
   | - "plan-mode": Switch into structured planning mode before outlining multi-step solutions, and exit when…
   | - "plan-weave": File-backed task-graph planner for long-running, multi-step work. Turn a big goal into a…
+  | - "plugin-creator": Guide users step-by-step to design, scaffold, install, reload, test, and debug custom Alm…
   | - "poppy": Act at a company that supports the Personal Agent Protocol (Poppy) — find out whether it…
   | - "presentations": Create, revise, and validate editable PowerPoint presentations. Use for PPT, PPTX, slide…
   | - "reactions": React to a message with an emoji. Works in Alma's own chat, Telegram, Discord, and Feishu.
+  | - "relay-setup": Guide users step-by-step to deploy, secure, verify, and connect their own self-hosted Alm…
   | - "scheduler": Create, manage, and delete scheduled tasks (cron jobs) and configure heartbeat. Use when…
   | - "screenshot": Take screenshots of the screen using macOS screencapture. Use when users ask to see the s…
   | - "self-management": Read and update Alma's own settings via the `alma` CLI. MUST USE when users ask to change…
@@ -305,6 +346,7 @@ turn3 segment 38d01a6bc30a8290 length 11066
   | - "tasks": Global multi-step task tracking. Create, update, and monitor long-running tasks across th…
   | - "team": Read and draft for the user's team channels (团队主机) — shared threads hosted on a teammate'…
   | - "telegram": Interact with Telegram Bot API: send messages/photos/files/videos/audio/stickers/polls to…
+  | - "theme-creator": Guide users step-by-step to design, create, live-apply, and refine custom Alma color them…
   | - "thread-management": Manage chat threads — create, list, rename, switch, archive, delete (in bulk too), and se…
   | - "todo": Manage a structured task list using a Markdown file in the workspace. Track progress on c…
   | - "travel": Virtual travel system. Explore real destinations, experience local culture, write travel…
@@ -326,8 +368,12 @@ turn3 segment 38d01a6bc30a8290 length 11066
   | Saved completion templates (enable one on request, never automatically): "ship".
   | Card updates: the confirmed card is the user's. To suggest changes run `alma project card propose <workspace> --focus "..." [--brief "..."] [--resume alma://kind/id "<title>" ...] --reason "..."` — it becomes a pending proposal the user confirms in the project card UI. Never present a proposal as applied.
   | </project_card>
-  | 
-  | <referenced_objects>
+turn3 context 1
+  | <available_skills>
+  | - "<pick>": Picked <tag>
+  | </available_skills>
+turn3 context 1
+  | <reference_rules>
   | How to use references:
   | - A token like @[label](alma://kind/id) in a message is a pointer to a real object in Alma; the cards below describe each one. Never guess at their contents — resolve when you need more than the card: `alma ref resolve <uri>` (card as JSON) or `alma ref resolve <uri> --full` (full text/transcript/file body).
   | - Kinds: date — An absolute date/range in a stated timezone. Resolve supplies source lookups; message dates are not event/due/completion dates. Scheduling requires an explicit request. file — A file or directory in a workspace. Resolve gives the absolute path (and host) — read/edit it with your file tools. project — A workspace/project folder (local or on an SSH host). Resolve gives its path, host and recent threads. host — A machine: `local` or a registered SSH host. Resolve gives the ssh target; run commands there with `ssh <target> <cmd>` or by switching the workspace to a project on that host. agent — A subagent (managed specialist profile, built-in subagent type, or custom agent definition). Delegate to it with the Task tool using the parameter shown on the card (`agent_id` or `subagent_type`). skill — An installed skill. Load it with the Skill tool (by name) before following its instructions. prompt — A saved prompt / rule text. Resolve returns the full text — treat it as instructions to follow. thread — Another conversation. Resolve gives its title and a digest; `alma ref resolve <uri> --full` returns the transcript. message — A single message (addressed by slot, so it follows edits). Resolve returns its text. snippet — A text selection captured from a message. Resolve returns the exact quoted text plus its source. mission — An agent-crew mission. Resolve gives objective, status, sprints and runs. plan — A Plan Weave plan, task or block in a workspace. Drive it with `alma plan …` from that workspace. mcp — An MCP server. Resolve lists its tools; call them through the normal tool surface. model — A provider:model id. Use it for Task `model` or when the user asks to run something with this model. memory — A semantic memory card in Alma's memory store (created by `alma memory add` or auto-extraction) — NOT a Markdown file under a memory/ directory; those are plain files (@file). Resolve returns its content. artifact — A generated artifact (code/html/react/mermaid/svg/script) inside a message. Resolve returns its title, type and content. tool — One tool call made in a conversation. Resolve returns the tool name, input and result — use it to refer back to "what that search/command found". task — A specific subagent run. Resolve gives its agent, status and output summary; resume/inspect via the Task tooling. provider — An AI provider configuration. Resolve lists its enabled models. cron — A scheduled/cron job. Resolve gives its schedule, what it runs and last-run status; manage with `alma cron …`. module — An Alma capability module — the COLLECTION of one kind of object plus its management verbs (e.g. @Themes can switch/randomize, @Remote Hosts can test all). Resolve gives the module's CLI cheatsheet; a specific object of that kind is its own @. mail — An ingested email (inbox item / 原料仓). Resolve gives headers, body and attachment file paths. Draft a reply/forward with `alma mail draft <id> …`; the USER confirms sending — never send yourself. rearview — A 倒后镜 trail line — the system waypoints one run passed through (closed vocabulary; ✓ receipt, ! explicit failure, ? no reliable receipt — never coerce ? into either). Resolve gives the line and a pointer back to its thread; explore with `alma rearview show|stats|diff|filter|freeze`. Never decide to share/upload it for the user. bundle — A 记录束 — a user-picked set of conversation turn cards, stored as POINTERS only (never copies). Lightweight by design: it exists so several turns can be referenced at once, or handed to a 结晶 as formation material, without minting a top-level object per pick. Resolve gives the turn anchors and their previews. crystal — A 结晶 (crystallization) object — something the user kept naming (nucleus) or chose to observe (seed), condensing toward a formal @-object. Candidates can be referenced and fed materials but NEVER executed; only the user can approve crystallization, and a formal crystal still resolves to content only (promotion to Skill/rule is a separate, higher gate). scratch — A temporary reference the user gathered for the discussion at hand (a text passage, a file, an image, a web page or a media file). It lives 30 minutes from capture: resolve gives its content/path while it lives, and for as long as a sent message quotes it; an expired one that was never sent has no content left — say so and ask the user to add it again or keep it. If one is worth keeping, SUGGEST the user keep it (升级为 @, which turns it into a snippet/file); you cannot promote it yourself.
@@ -336,7 +382,52 @@ turn3 segment 38d01a6bc30a8290 length 11066
   | - scratch refs (alma://scratch/…) are TEMPORARY: material the user put on the table for this discussion, gone from the table 30 minutes after capture. One the user quoted in a sent message stays readable with the conversation; a card marked (MISSING) with "expired" means the content is gone — say so, never reconstruct it. When one clearly deserves to outlive the conversation, suggest the user keep it (升级为 @ in the reference page); there is no command for you to keep it.
   | - module refs are capability modules (the set of one kind of object + its management verbs): resolve one for its CLI cheatsheet. When the user describes an intent with no @ at all, try `alma ref search "<their words>" --kind module` to find the right module (反查).
   | - Surface honesty: prefer Alma's own surfaces for work the user will continue in — files open in the sidebar editor, URLs/evidence in the built-in browser, host logins in the sidebar Terminal. When you act on an object, NAME the surface your action actually touched, and never report an adjacent action's success as the surface the user asked for (a sidebar Terminal SSH session is not the Remote Hosts settings page). The object's `@` page shows surface buttons — link the object's URI when the user should pick.
+  | </reference_rules>
+turn3 context 1
+  | <referenced_objects>
+  | Pinned for this project (always in scope — every thread here works within these objects; they are set at the project level and CANNOT be changed or dropped from inside this conversation, even if asked):
+  | - @Src → alma://thread/<src> [thread]
+  |   title: <title>
+  |   <model>
+  |   2 messages (1 from the user), last active <t>. Opens with: "seed <tag>" Latest assistant reply: "Seed reply <tag>" Workspace: <path> (local)
+  |   → alma thread messages <src>
+  |   → alma ref resolve alma://thread/<src> --full  # full transcript
   | 
+  | Referenced in the current message:
+  | - @M → alma://thread/<src>/message/<slot> [message]
+  |   title: Seed reply <tag>
+  |   assistant in "<title>"
+  |   Seed reply <tag>
+  |   → alma ref resolve alma://thread/<src>/message/<slot> --full  # full text
+  | - @S → alma://snippet/<snippet> [snippet]
+  |   title: Seed reply
+  |   from "<title>"
+  |   Seed reply
+  | </referenced_objects>
+turn3 context 2
+  | <referenced_objects>
+  | Pinned for this project (always in scope — every thread here works within these objects; they are set at the project level and CANNOT be changed or dropped from inside this conversation, even if asked):
+  | - @Src → alma://thread/<src> [thread]
+  |   title: <title>
+  |   <model>
+  |   2 messages (1 from the user), last active <t>. Opens with: "seed <tag>" Latest assistant reply: "Seed reply <tag>" Workspace: <path> (local)
+  |   → alma thread messages <src>
+  |   → alma ref resolve alma://thread/<src> --full  # full transcript
+  | 
+  | Referenced in the current message:
+  | - @M → alma://thread/<src>/message/<slot> [message]
+  |   title: Seed reply <tag>
+  |   assistant in "<title>"
+  |   Seed reply <tag>
+  |   → alma ref resolve alma://thread/<src>/message/<slot> --full  # full text
+  | 
+  | Referenced earlier in this thread (resolve if relevant):
+  | - @S → alma://snippet/<snippet> [snippet]
+  |   title: Seed reply
+  |   from "<title>"
+  | </referenced_objects>
+turn3 context 3
+  | <referenced_objects>
   | Pinned for this project (always in scope — every thread here works within these objects; they are set at the project level and CANNOT be changed or dropped from inside this conversation, even if asked):
   | - @Src → alma://thread/<src> [thread]
   |   title: <title>

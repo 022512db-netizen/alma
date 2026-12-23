@@ -144,13 +144,13 @@ func TestCtTurnAnalyses(t *testing.T) {
 		} else {
 			line(label + "memory none")
 		}
-		if a := strings.Index(body, "<available_skills>\n"); a >= 0 {
-			sec := body[a:]
-			if e := strings.Index(sec, "</available_skills>"); e >= 0 {
-				sec = sec[:e]
-			}
+		// The always-inject ones in the system prompt, the picks with the
+		// message they were picked for.
+		secs := r7bOnceRe.FindAllString(body, -1)
+		for _, sec := range secs {
 			line(label + "skills " + string(mustJSON(sec)))
-		} else {
+		}
+		if len(secs) == 0 {
 			line(label + "skills none")
 		}
 	}
@@ -201,6 +201,10 @@ func r7bAnalysisBody(v any, n *b22Norm) any {
 	}
 	return v
 }
+
+// r7bOnceRe finds the skills lists (the always-inject ones in the system
+// prompt, the picks in a user message) and the references a request carries.
+var r7bOnceRe = regexp.MustCompile(`(?s)<available_skills>\n.*?\n</available_skills>|<reference_rules>\n.*?\n</reference_rules>|<referenced_objects>\n.*?\n</referenced_objects>`)
 
 // r7bStrings is every string in v, depth first.
 func r7bStrings(v any) []string {

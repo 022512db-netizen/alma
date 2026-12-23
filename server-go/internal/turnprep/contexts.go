@@ -80,6 +80,7 @@ func contextsObject(w *nodebridge.TurnContextsWire) *jsonx.Object {
 	o.Set("memory", w.Memory)
 	o.Set("dynamic", w.Dynamic)
 	o.Set("fileMemory", w.FileMemory)
+	o.Set("once", jsonStrings(w.Once))
 	return o
 }
 
@@ -113,7 +114,7 @@ func buildContexts(q *Request, p *nodebridge.TurnPrepareResponse) (*nodebridge.T
 	if q.Tail.Activity {
 		dynamic += q.ActivityExtra // G212: dynamicContext += the activity part
 	}
-	return &nodebridge.TurnContextsWire{UserIDs: ids, Memory: q.MemoryContext, Dynamic: dynamic, FileMemory: q.FileMemory}, ""
+	return &nodebridge.TurnContextsWire{UserIDs: ids, Memory: q.MemoryContext, Dynamic: dynamic, FileMemory: q.FileMemory, Once: q.Head.Once}, ""
 }
 
 func checkContexts(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {

@@ -76,9 +76,10 @@ func TestTurnSkillsAuto(t *testing.T) {
 		t.Fatalf("ids %v want %v", r.SkillIDs, want)
 	}
 	// herdr is held back: picked (the analysis said so) but not listed.
-	wantPrompt := "\n\n<available_skills>\n- \"beta\": Does beta\n- \"alpha\": Does alpha\n- \"telegram\": Does telegram\n- \"Presentations\": Does Presentations\n- \"always\": Does always\n</available_skills>"
-	if r.Prompt != wantPrompt || strings.Join(r.RequiredTools, ",") != "Bash,Skill,WebFetch" || strings.Join(r.AlwaysInject, ",") != "always" {
-		t.Fatalf("%q %v %v", r.Prompt, r.RequiredTools, r.AlwaysInject)
+	wantPrompt := "\n\n<available_skills>\n- \"always\": Does always\n</available_skills>\n\n<other_skills>\n"
+	wantPicked := "<available_skills>\n- \"beta\": Does beta\n- \"alpha\": Does alpha\n- \"telegram\": Does telegram\n- \"Presentations\": Does Presentations\n</available_skills>"
+	if !strings.HasPrefix(r.Prompt, wantPrompt) || r.Picked != wantPicked || strings.Join(r.RequiredTools, ",") != "Bash,Skill,WebFetch" || strings.Join(r.AlwaysInject, ",") != "always" {
+		t.Fatalf("%q %q %v %v", r.Prompt, r.Picked, r.RequiredTools, r.AlwaysInject)
 	}
 
 	// The project boundary, and ACP paths.
@@ -86,7 +87,7 @@ func TestTurnSkillsAuto(t *testing.T) {
 	req.ACP = true
 	r, _ = runTurn(t, e, req)
 	if strings.Join(r.SkillIDs, ",") != ids["alpha"]+","+ids["Presentations"]+","+ids["always"] ||
-		!strings.Contains(r.Prompt, `- "alpha": Does alpha (read: `+filepath.Join(e.personal(), "alpha", "SKILL.md")+")") || !strings.HasSuffix(r.Prompt, acpSkillsText) {
+		!strings.Contains(r.Prompt, `- "alpha": Does alpha (read: `+filepath.Join(e.personal(), "alpha", "SKILL.md")+")") || !strings.HasSuffix(r.Prompt, acpSkillsText) || r.Picked != "" {
 		t.Fatalf("%v %q", r.SkillIDs, r.Prompt)
 	}
 
@@ -260,21 +261,39 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	if strings.Join(r.SkillIDs, ",") != ids["beta"]+","+ids["always"] {
 		t.Fatalf("ids %v", r.SkillIDs)
 	}
-	head := "\n\n<available_skills>\n- \"beta\": Does beta\n- \"always\": Does always\n</available_skills>\n\n<other_skills>\n" + otherSkillsIntro + "\n"
+	if r.Picked != "<available_skills>\n- \"beta\": Does beta\n</available_skills>" {
+		t.Fatalf("picked %q", r.Picked)
+	}
+	head := "\n\n<available_skills>\n- \"always\": Does always\n</available_skills>\n\n<other_skills>\n" + otherSkillsIntro + "\n"
 	if !strings.HasPrefix(r.Prompt, head) || !strings.HasSuffix(r.Prompt, "\n</other_skills>") {
 		t.Fatalf("%q", r.Prompt)
 	}
 	other := strings.TrimPrefix(r.Prompt, head)
-	for _, n := range []string{"alpha", "telegram", "Presentations", "off"} {
+	for _, n := range []string{"alpha", "beta", "telegram", "Presentations", "off"} {
 		if !strings.Contains(other, `- "`+n+`"`) {
 			t.Fatalf("%s missing from %q", n, other)
 		}
 	}
-	for _, n := range []string{"beta", "always", "herdr"} {
+	for _, n := range []string{"always", "herdr"} {
 		if strings.Contains(other, `"`+n+`"`) {
 			t.Fatalf("%s listed twice or held back skill shown: %q", n, other)
 		}
 	}
+
+	// Another pick leaves the system prompt as it was: it is in front of the
+	// whole history, which a prefix cache bills again when it changes
+	// (Discord: xinmm).
+	prompt := r.Prompt
+	for _, picks := range [][]any{nil, {ids["beta"], ids["alpha"]}} {
+		req.AnalysisSkillIDs = picks
+		if r, _ = runTurn(t, e, req); r.Prompt != prompt {
+			t.Fatalf("picks %v changed the system prompt:\n%q\n%q", picks, r.Prompt, prompt)
+		}
+	}
+	if !strings.Contains(r.Picked, `"alpha": Does alpha`) {
+		t.Fatalf("picked %q", r.Picked)
+	}
+	req.AnalysisSkillIDs = []any{ids["beta"]}
 
 	// A chat that chose its skills lists only those.
 	req.Auto = false
@@ -282,6 +301,9 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	r, _ = runTurn(t, e, req)
 	if strings.Contains(r.Prompt, "<other_skills>") {
 		t.Fatalf("explicit selection: %q", r.Prompt)
+	}
+	if !strings.Contains(r.Prompt, `"alpha": Does alpha`) || r.Picked != "" {
+		t.Fatalf("explicit selection: %q, picked %q", r.Prompt, r.Picked)
 	}
 
 	// ACP has no Skill tool: it reads the listed path.
@@ -295,8 +317,8 @@ func TestTurnSkillsAutoListsTheOthers(t *testing.T) {
 	// (Discord: Lifesign — 100+ skills, even their names cost context).
 	req.ACP, req.HideOtherSkills = false, true
 	r, _ = runTurn(t, e, req)
-	if strings.Contains(r.Prompt, "<other_skills>") || !strings.Contains(r.Prompt, `"beta": Does beta`) {
-		t.Fatalf("hidden others: %q", r.Prompt)
+	if strings.Contains(r.Prompt, "<other_skills>") || !strings.Contains(r.Picked, `"beta": Does beta`) {
+		t.Fatalf("hidden others: %q, picked %q", r.Prompt, r.Picked)
 	}
 }
 

@@ -292,7 +292,7 @@ import { registerSupportRoutes } from './support/support-api';
 import { rearview, registerRearviewGoBridge } from './rearview';
 import { emailChannelManager } from './channels/email-manager';
 import { bareAddress, inboundEmailText } from './channels/email-quote';
-import { buildTurnReferencedObjectsContext, turnRefsGoBody, useGoTurnRefs } from './references/context';
+import { buildTurnReferencedObjectsContext, referenceContextBlocks, turnRefsGoBody, useGoTurnRefs } from './references/context';
 import { useGoTaskResolve } from './tools/taskResolve';
 import { backfillReferenceLinks, reindexAgentBodies, reindexObjectBodies, reindexSkillBodies } from './references/links';
 import { formatReferenceUri } from '../shared/lib/references/core';
@@ -2223,7 +2223,7 @@ const placeAndSaveTurnContexts = (
     threadId: string,
     modelMessages: ModelMessage[],
     userIds: string[],
-    fresh: { memory: string; dynamic: string; fileMemory: string }
+    fresh: { memory: string; dynamic: string; fileMemory: string; once: readonly string[] }
 ): void => {
     const placed = placeTurnContexts(modelMessages, userIds, databaseService.getTurnContexts(threadId), fresh);
     if (placed?.isNew) {
@@ -29437,6 +29437,10 @@ ${memoryList}`;
         let systemPrompt = basePrompt.systemPrompt;
         let dynamicContext = basePrompt.dynamicContext;
         const fileMemoryContext = basePrompt.fileMemoryContext;
+        // What grows as the thread goes on (the picked skills, the cards of the
+        // objects mentioned) stays out of the system prompt, which is in front
+        // of the whole history: once blocks of the dynamic context (turnContext.ts).
+        const onceContext: string[] = [];
         // Today's time clues: dynamic context, after the channel's (turn-guide.ts).
         let turnClues = '';
         const turnGuide = async (framed?: { result?: { prompt: string; clues?: string }; fallback?: string }) => {
@@ -29471,6 +29475,7 @@ ${memoryList}`;
 
         if (effectiveSkillIds.length > 0) {
             systemPrompt += turnSkillsResult.prompt;
+            if (turnSkillsResult.picked) onceContext.push(turnSkillsResult.picked);
         }
         const skillGate = { threadSkillIds, defaultSkillSelection, effectiveSkillIds };
         const skillRequiredTools = opts?.noTools || forceNoTools ? [] : [...new Set([...(effectiveSkillIds.length > 0 ? turnSkillsResult.requiredTools : []), ...cronMcpTools])];
@@ -29545,7 +29550,7 @@ ${memoryList}`;
         // References (双链): compact cards for every @-mentioned object on the
         // active path, plus the project's pinned references (workspace-level
         // scope every thread inherits). Empty string when the thread has
-        // neither, so the prompt (and its cache prefix) is untouched.
+        // neither.
         // Project card: the project's brief/focus/resume pointers, resident
         // collaborators (delegation preference), defaults and boundary — every
         // thread of the project carries it. Empty for cardless projects.
@@ -29570,7 +29575,8 @@ ${memoryList}`;
             };
             const referencedObjects = await buildTurnReferencedObjectsContext(threadId, turn.messages, pinnedRefs, goPrompt?.refs);
             if (referencedObjects) {
-                systemPrompt = `${systemPrompt}\n\n${referencedObjects}`;
+                if (provider?.type === 'acp') systemPrompt = `${systemPrompt}\n\n${referencedObjects}`;
+                else onceContext.push(...referenceContextBlocks(referencedObjects));
                 rearview.visit(`turn:${threadId}`, 'reference');
             }
         } catch (refErr) {
@@ -29578,7 +29584,7 @@ ${memoryList}`;
         }
 
         // G7a (shadow): Go's head of the system prompt against this one.
-        compareGoHead(threadId, goPrompt?.head ?? goTools?.head, { systemPrompt, dynamicContext });
+        compareGoHead(threadId, goPrompt?.head ?? goTools?.head, { systemPrompt, dynamicContext, once: onceContext });
 
         // Keep messages as-is (no longer injecting system messages into the array),
         // except `alma thread notify` notices: the model reads each as a
@@ -30559,13 +30565,13 @@ ${memoryList}`;
         // markers are Go's leaves the placement and the save to Go (it places
         // them before its markers, as here); applyDeferredTurnContexts runs
         // this block's work if Node ends up streaming the prepare itself.
-        const freshTurnContext = { memory: memoryContext || '', dynamic: dynamicContext || '', fileMemory: fileMemoryContext };
+        const freshTurnContext = { memory: memoryContext || '', dynamic: dynamicContext || '', fileMemory: fileMemoryContext, once: onceContext };
         const turnContextsInGo =
             attempt.goDriven === true &&
             GO_TURN_CONTEXTS &&
             GO_TURN_PROMPT_CACHE &&
             !((provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput) &&
-            [freshTurnContext.memory, freshTurnContext.dynamic, freshTurnContext.fileMemory, ...normalizedUserIds].every(
+            [freshTurnContext.memory, freshTurnContext.dynamic, freshTurnContext.fileMemory, ...onceContext, ...normalizedUserIds].every(
                 s => typeof s === 'string' && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s)
             );
         const deferredTurnContexts = turnContextsInGo ? { userIds: normalizedUserIds, ...freshTurnContext } : undefined;

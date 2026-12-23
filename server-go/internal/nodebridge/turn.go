@@ -2100,4 +2100,7 @@ type TurnContextsWire struct {
 	Memory     string   `json:"memory"`
 	Dynamic    string   `json:"dynamic"`
 	FileMemory string   `json:"fileMemory"`
+	// Once are the blocks the current message carries only when the history
+	// does not (turnContext.ts newOnceBlocks).
+	Once []string `json:"once"`
 }

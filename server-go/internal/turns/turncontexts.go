@@ -6,7 +6,7 @@ package turns
 // markers, as prepare placed them before its own. With
 // ALMA_GO_TURN_CONTEXTS=1 in Node's env a goDriven prepare whose markers are
 // Go's (and whose model is not a Gemini image model) sends `turnContexts`
-// ({userIds, memory, dynamic, fileMemory}: the user message ids and the
+// ({userIds, memory, dynamic, fileMemory, once}: the user message ids and the
 // fresh context) instead of placing them; a prepare Node ends up streaming
 // itself places them at streamTurn's start (applyDeferredTurnContexts).
 //
@@ -81,11 +81,32 @@ func applyTurnContext(m *ai.ModelMessage, c turnContext) {
 	m.Parts = append([]ai.ModelPart{ai.TextPart("[Context: " + c.dynamic + "]")}, m.Parts...)
 }
 
+// newOnceBlocks is turnContext.ts's: the once blocks (each "<tag>…</tag>")
+// the history does not already say, judged by the last block of the kind.
+func newOnceBlocks(once []string, earlier []turnContext) []string {
+	var out []string
+next:
+	for _, block := range once {
+		tag := block[:strings.IndexByte(block, '>')+1]
+		for i := len(earlier) - 1; i >= 0; i-- {
+			if !strings.Contains(earlier[i].dynamic, "\n\n"+tag) {
+				continue
+			}
+			if strings.Contains(earlier[i].dynamic, "\n\n"+block) {
+				continue next
+			}
+			break
+		}
+		out = append(out, block)
+	}
+	return out
+}
+
 // placeTurnContexts is turnContext.ts's: the saved contexts go into the
 // earlier user messages (paired by order when the counts match), the current
 // one gets its saved context or the fresh one minus what an earlier turn
-// already carries. ok=false: no user message or no id (Node's null).
-func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[string]turnContext, fresh turnContext, fileMemory string) (ctx turnContext, isNew, ok bool) {
+// already carries, plus the once blocks it does not. ok=false: no user message or no id (Node's null).
+func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[string]turnContext, fresh turnContext, fileMemory string, once []string) (ctx turnContext, isNew, ok bool) {
 	var users []int
 	for i := range msgs {
 		if msgs[i].Role == "user" {
@@ -126,6 +147,9 @@ func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[strin
 					break
 				}
 			}
+		}
+		for _, block := range newOnceBlocks(once, earlier) {
+			dynamic += "\n\n" + block
 		}
 		ctx = turnContext{memory: memory, dynamic: dynamic}
 		isNew = true
@@ -169,7 +193,7 @@ func (t *turn) placeTurnContextsInGo(msgs []ai.ModelMessage, in *nodebridge.Turn
 	if err != nil {
 		log.Printf("[turncontexts] go turn %s: reading the saved contexts failed: %v", p.TurnID, err)
 	}
-	placed, isNew, ok := placeTurnContexts(msgs, in.UserIDs, saved, turnContext{memory: in.Memory, dynamic: in.Dynamic}, in.FileMemory)
+	placed, isNew, ok := placeTurnContexts(msgs, in.UserIDs, saved, turnContext{memory: in.Memory, dynamic: in.Dynamic}, in.FileMemory, in.Once)
 	if ok && isNew && db != nil {
 		id := in.UserIDs[len(in.UserIDs)-1]
 		if _, err := db.ExecContext(t.ctx, `INSERT OR IGNORE INTO turn_contexts (message_id, thread_id, memory, dynamic, created_at) VALUES (?, ?, ?, ?, ?)`,

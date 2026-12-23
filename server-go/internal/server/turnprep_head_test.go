@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -24,7 +25,7 @@ func TestTurnPrepHeadFrames(t *testing.T) {
 	// The guide in turn_prompt: composed at once.
 	out := g7Obj(t, `{"prompt":{"result":{"systemPrompt":"B","dynamicContext":"D","fileMemoryContext":""}},"skills":{"result":{"skillIds":[],"prompt":""}},"guide":{"result":{"prompt":"+G"}},"project":{"result":""},"refs":{"result":"R"}}`)
 	s.turnPromptHead("t1", g7Obj(t, `{"prepareId":"gp1","guide":{}}`), out)
-	if got := string(jsonx.Marshal(out.Val("head"))); got != `{"result":{"systemPrompt":"B+G\n\nR","dynamicContext":"D"}}` {
+	if got := string(jsonx.Marshal(out.Val("head"))); got != `{"result":{"systemPrompt":"B+G","dynamicContext":"D","once":["R"]}}` {
 		t.Errorf("turn_prompt head: %s", got)
 	}
 	// The guide in turn_tools: the prompt answer waits, unchanged.
@@ -35,8 +36,16 @@ func TestTurnPrepHeadFrames(t *testing.T) {
 	}
 	tools := g7Obj(t, `{"catalog":{"result":{}},"guide":{"result":{"prompt":"+G"},"toolSearch":true}}`)
 	s.turnToolsHead(g7Obj(t, `{"threadId":"t1","prepareId":"gp2"}`), tools)
-	if got := string(jsonx.Marshal(tools.Val("head"))); got != `{"result":{"systemPrompt":"B+G+S\n\nP","dynamicContext":"D"}}` {
+	if got := string(jsonx.Marshal(tools.Val("head"))); got != `{"result":{"systemPrompt":"B+G+S\n\nP","dynamicContext":"D","once":[]}}` {
 		t.Errorf("turn_tools head: %s", got)
+	}
+	// An ACP agent's references stay in its prompt, also when the head waits.
+	out = g7Obj(t, strings.Replace(g7Prompt, `"refs":{"result":""}`, `"refs":{"result":"R"}`, 1))
+	s.turnPromptHead("t1", g7Obj(t, `{"prepareId":"gp4","skills":{"acp":true}}`), out)
+	tools = g7Obj(t, `{"catalog":{"result":{}},"guide":{"result":{"prompt":"+G"},"toolSearch":true}}`)
+	s.turnToolsHead(g7Obj(t, `{"threadId":"t1","prepareId":"gp4"}`), tools)
+	if got := string(jsonx.Marshal(tools.Val("head"))); got != `{"result":{"systemPrompt":"B+G+S\n\nP\n\nR","dynamicContext":"D","once":[]}}` {
+		t.Errorf("an ACP turn's head: %s", got)
 	}
 	// Taken once.
 	tools = g7Obj(t, `{"guide":{"result":{"prompt":"+G"}}}`)

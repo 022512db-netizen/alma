@@ -10,8 +10,8 @@
 /** A piece as Go answers it: {result} or {fallback: why}. */
 export type GoPreparePiece<T> = { result?: T; fallback?: string };
 
-/** G7a: the head of the system prompt and the dynamic context. */
-export type GoPrepareHead = { systemPrompt: string; dynamicContext: string };
+/** G7a: the head of the system prompt, the dynamic context and its once blocks (turnContext.ts). */
+export type GoPrepareHead = { systemPrompt: string; dynamicContext: string; once: string[] };
 
 /** Where two strings first differ, with a short excerpt of each side. */
 export function firstDifference(a: string, b: string): string {
@@ -29,7 +29,7 @@ export function firstDifference(a: string, b: string): string {
 export function compareGoHead(threadId: string, go: GoPreparePiece<GoPrepareHead> | undefined, node: GoPrepareHead): string | null {
     if (!go) return null;
     const r = go.result;
-    if (!r || typeof r.systemPrompt !== 'string' || typeof r.dynamicContext !== 'string') {
+    if (!r || typeof r.systemPrompt !== 'string' || typeof r.dynamicContext !== 'string' || !Array.isArray(r.once)) {
         console.log(`[GoPrepare] thread ${threadId}: head not composed in Go (${go.fallback ?? 'no result'})`);
         return go.fallback ?? 'no result';
     }
@@ -41,6 +41,11 @@ export function compareGoHead(threadId: string, go: GoPreparePiece<GoPrepareHead
     if (r.dynamicContext !== node.dynamicContext) {
         agrees = false;
         console.warn(`[GoPrepare] mismatch dynamic context, thread ${threadId}: ${firstDifference(r.dynamicContext, node.dynamicContext)}`);
+    }
+    const [goOnce, nodeOnce] = [JSON.stringify(r.once), JSON.stringify(node.once)];
+    if (goOnce !== nodeOnce) {
+        agrees = false;
+        console.warn(`[GoPrepare] mismatch once blocks, thread ${threadId}: ${firstDifference(goOnce, nodeOnce)}`);
     }
     if (agrees) console.log(`[GoPrepare] thread ${threadId}: head agrees with Go (${node.systemPrompt.length} chars)`);
     return agrees ? 'agrees' : 'mismatch';

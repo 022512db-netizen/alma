@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -77,6 +78,11 @@ type TurnResult struct {
 	SkillIDs []string `json:"skillIds"`
 	// Prompt is appended to the system prompt ("" for none).
 	Prompt string `json:"prompt"`
+	// Picked is auto mode's <available_skills> of the picks, for the turn's
+	// context: a thread's picks grow, and in the system prompt each new one
+	// had the whole history billed again (Discord: xinmm). "" for none, and
+	// for an ACP agent, whose prompt lists them.
+	Picked string `json:"picked"`
 	// Names are the injected skills, for the log.
 	Names []string `json:"names"`
 	// AlwaysInject are the always-inject skill names, for the log.
@@ -344,10 +350,12 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 	// pelican" with every skill cleared still listed it and let Skill load
 	// it (Discord: Lifesign).
 	off := !req.Auto && skillsChosenOff(req.ThreadSkillIDs, req.DefaultSkillSelection)
+	var always []string
 	for _, sk := range sorted {
 		if !off && isOffered(sk) && jsonx.Truthy(sk.Val("alwaysInject")) {
 			id, _ := sk.Val("id").(string)
 			ids = appendNew(ids, id)
+			always = appendNew(always, id)
 			n, _ := sk.Val("name").(string)
 			res.AlwaysInject = append(res.AlwaysInject, n)
 		}
@@ -363,21 +371,43 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		return res, nil
 	}
 
-	var lines []string
-	for _, id := range ids {
-		sk := s.byID[id]
-		if sk == nil || !isOffered(sk) {
-			continue
+	listed := func(l []string) string {
+		var lines []string
+		for _, id := range l {
+			if sk := s.byID[id]; sk != nil && isOffered(sk) {
+				lines = append(lines, skillLine(sk, req.ACP))
+			}
 		}
-		n, _ := sk.Val("name").(string)
-		lines = append(lines, skillLine(sk, req.ACP))
-		res.Names = append(res.Names, n)
+		if len(lines) == 0 {
+			return ""
+		}
+		return "<available_skills>\n" + strings.Join(lines, "\n") + "\n</available_skills>"
 	}
-	if len(lines) > 0 {
-		res.Prompt = "\n\n<available_skills>\n" + strings.Join(lines, "\n") + "\n</available_skills>"
-		res.Prompt += otherSkillsText(req, enabled, ids, isOffered)
+	inPrompt := ids
+	if req.Auto && !req.ACP {
+		inPrompt = always
+		var picks []string
+		for _, id := range ids {
+			if !slices.Contains(always, id) {
+				picks = append(picks, id)
+			}
+		}
+		res.Picked = listed(picks)
+	}
+	head := listed(inPrompt)
+	if head != "" || res.Picked != "" {
+		if head != "" {
+			res.Prompt = "\n\n" + head
+		}
+		res.Prompt += otherSkillsText(req, enabled, inPrompt, isOffered)
 		if req.ACP {
 			res.Prompt += acpSkillsText
+		}
+		for _, id := range ids {
+			if sk := s.byID[id]; sk != nil && isOffered(sk) {
+				n, _ := sk.Val("name").(string)
+				res.Names = append(res.Names, n)
+			}
 		}
 	}
 
@@ -419,13 +449,14 @@ func skillLine(sk *jsonx.Object, acp bool) string {
 }
 
 const (
-	otherSkillsIntro    = "Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name."
+	otherSkillsIntro    = "Also installed and enabled: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), load it with the Skill tool by name."
 	otherSkillsIntroACP = "Also installed and enabled, not picked for this message: whenever the task, or a step of it, needs one of these (also when the way you are trying does not work), read the SKILL.md at the path listed for it."
 )
 
 // otherSkillsText is turn-skills.ts's: under auto selection the enabled
-// skills the tool model did not pick follow <available_skills>, each with the
-// first line of its description cut to 90 characters, so one it missed can
+// skills the prompt's <available_skills> does not list (ids; all but the
+// always-inject ones, whatever is picked) follow it, each with the first line
+// of its description cut to 90 characters, so one the tool model missed can
 // still be loaded (Discord: Appl). Names alone did not say what a skill was
 // for, so a task that needed one halfway through never reached for it until
 // the user named it (Discord: fan).

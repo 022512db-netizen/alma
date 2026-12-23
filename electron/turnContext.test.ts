@@ -17,7 +17,7 @@ describe('applyTurnContext', () => {
 });
 
 describe('placeTurnContexts', () => {
-    const fresh = { memory: 'MEM2', dynamic: 'date2 FILE', fileMemory: 'FILE' };
+    const fresh = { memory: 'MEM2', dynamic: 'date2 FILE', fileMemory: 'FILE', once: [] };
 
     it('replays the saved context of earlier turns so the history stays byte-identical', () => {
         const saved = new Map<string, TurnContext>([['u1', { memory: 'MEM1', dynamic: 'date1' }]]);
@@ -47,5 +47,23 @@ describe('placeTurnContexts', () => {
         const messages = [user('one'), assistant('ok'), user('two')];
         placeTurnContexts(messages, ['u0', 'u1', 'u2'], saved, fresh);
         expect(messages[0]).toEqual(user('one'));
+    });
+
+    it('says a once block again only when it changes or the message that said it is gone', () => {
+        const [a, a2, r] = ['<a>\n1\n</a>', '<a>\n1\n2\n</a>', '<r>\nrules\n</r>'];
+        const saved = new Map<string, TurnContext>();
+        const ask = (id: string, earlier: string[], once: string[]): string => {
+            const messages = [...earlier.flatMap(() => [user('q'), assistant('ok')]), user('q')];
+            const placed = placeTurnContexts(messages, [...earlier, id], saved, { memory: '', dynamic: 'date', fileMemory: '', once });
+            saved.set(id, placed!.context);
+            return placed!.context.dynamic;
+        };
+        expect(ask('u1', [], [a, r])).toBe(`date\n\n${a}\n\n${r}`);
+        expect(ask('u2', ['u1'], [a, r])).toBe('date');
+        expect(ask('u3', ['u1', 'u2'], [a2, r])).toBe(`date\n\n${a2}`);
+        // Back to an older one: the newer one is what stands.
+        expect(ask('u4', ['u1', 'u2', 'u3'], [a, r])).toBe(`date\n\n${a}`);
+        // Compacted away: u1, which carried the rules, is gone.
+        expect(ask('u5', ['u4'], [a, r])).toBe(`date\n\n${r}`);
     });
 });

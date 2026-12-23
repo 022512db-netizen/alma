@@ -9,6 +9,12 @@
  * prefix ended at the previous user message, and after a long tool loop the
  * provider's lookback could not reach an earlier cache point, so a long thread
  * paid for its whole history again each turn (Discord: Margma).
+ *
+ * What grows as the thread goes on comes here too, as `once` blocks: the
+ * skills picked so far and the cards of the objects mentioned. In the system
+ * prompt each new one changed text that sits in front of the whole history,
+ * and a provider that caches by common prefix billed all of it again (Discord:
+ * xinmm).
  */
 import type { ModelMessage, UserModelMessage } from 'ai';
 
@@ -48,10 +54,27 @@ export function applyTurnContext(message: UserModelMessage, context: TurnContext
 }
 
 /**
+ * The `once` blocks (each `<tag>…</tag>`) the current turn adds: those the
+ * history does not already say. Only the last block of a kind counts, since a
+ * newer one replaces it. After a compaction dropped the message that carried
+ * a block, it comes back by itself.
+ */
+export function newOnceBlocks(once: readonly string[], earlier: readonly TurnContext[]): string[] {
+    return once.filter(block => {
+        const tag = block.slice(0, block.indexOf('>') + 1);
+        for (let i = earlier.length - 1; i >= 0; i--) {
+            if (earlier[i].dynamic.includes(`\n\n${tag}`)) return !earlier[i].dynamic.includes(`\n\n${block}`);
+        }
+        return true;
+    });
+}
+
+/**
  * Apply the saved contexts to the earlier user messages and decide the current
  * one: its saved context when it has one (a continuation or a retry), else the
  * fresh one, minus the file memory and retrieved memories when an earlier turn
- * in the history already carries the same text. Returns the current turn's
+ * in the history already carries the same text, plus the `once` blocks it does
+ * not carry yet. Returns the current turn's
  * context and whether it is new and should be saved.
  *
  * User UI messages and user model messages pair up by order; when their counts
@@ -61,7 +84,7 @@ export function placeTurnContexts(
     modelMessages: ModelMessage[],
     userMessageIds: string[],
     saved: ReadonlyMap<string, TurnContext>,
-    fresh: TurnContext & { fileMemory: string }
+    fresh: TurnContext & { fileMemory: string; once: readonly string[] }
 ): { context: TurnContext; isNew: boolean } | null {
     const userModelMessages = modelMessages.filter((m): m is UserModelMessage => m.role === 'user');
     const last = userModelMessages.at(-1);
@@ -88,6 +111,7 @@ export function placeTurnContexts(
             dynamic = dynamic.replace(fresh.fileMemory, '');
         }
         if (memory && earlier.some(c => c.memory === memory)) memory = '';
+        for (const block of newOnceBlocks(fresh.once, earlier)) dynamic += `\n\n${block}`;
         context = { memory, dynamic };
     }
     applyTurnContext(last, context);

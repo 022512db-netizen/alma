@@ -168,12 +168,14 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 			q.Native.Skills, q.Native.SkillsWhy = natSkills, natSkillsWhy // G7 part 4
 		}
 	})
+	sk, _ := jsonx.AsObject(in.Val("skills"))
+	acp := sk != nil && sk.Val("acp") == true
 	if !in.Has("guide") {
-		s.prepHeads.Put(id, out.Clone())
+		s.prepHeads.Put(id, out.Clone(), acp)
 		return
 	}
 	g, _ := jsonx.AsObject(out.Val("guide"))
-	h, why := turnprep.ComposeHead(out, g)
+	h, why := turnprep.ComposeHead(out, g, acp)
 	out.Set("head", h.Answer(why))
 	logHead(threadID, h, why)
 	s.keepHead(id, out, h, why)
@@ -188,14 +190,14 @@ func (s *Server) turnToolsHead(in, out *jsonx.Object) {
 	}
 	threadID, _ := in.Val("threadId").(string)
 	s.turnToolsRequest(id, in, out) // G7c
-	prompt := s.prepHeads.Take(id)
+	prompt, acp := s.prepHeads.Take(id)
 	if prompt == nil {
 		out.Set("head", (*turnprep.Head)(nil).Answer("no turn_prompt"))
 		logHead(threadID, nil, "no turn_prompt")
 		return
 	}
 	g, _ := jsonx.AsObject(out.Val("guide"))
-	h, why := turnprep.ComposeHead(prompt, g)
+	h, why := turnprep.ComposeHead(prompt, g, acp)
 	out.Set("head", h.Answer(why))
 	logHead(threadID, h, why)
 	s.keepHead(id, prompt, h, why)
