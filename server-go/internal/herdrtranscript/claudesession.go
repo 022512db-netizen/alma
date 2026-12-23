@@ -678,6 +678,12 @@ func FindPiTranscript(kind, value, home string) string {
 			}
 		}
 	}
+	// A folder of the user's own (`--session-dir`, PI_CODING_AGENT_DIR): the
+	// pi in it said where its file is.
+	if p := reportedPiFile(value, home); p != "" {
+		piFound.put(known, p)
+		return p
+	}
 	return ""
 }
 

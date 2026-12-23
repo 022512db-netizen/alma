@@ -254,6 +254,25 @@ func PruneDeadPiSessions(home string, now float64, alive func(pid float64) bool)
 	}
 }
 
+// reportedPiFile is the session file of pi session id, as the pi that has it
+// open reported it (alma-live.ts), when it is there; "" for none.
+func reportedPiFile(id, home string) string {
+	for _, name := range readDirNames(PiSessionsDir(home)) {
+		pid, err := strconv.ParseFloat(strings.TrimSuffix(name, ".json"), 64)
+		if err != nil || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		s := ReadPiPidSession(pid, PiPidSessionOpts{Home: home})
+		if s == nil || s.SessionID != id || !filepath.IsAbs(s.SessionFile) || !strings.HasSuffix(s.SessionFile, "_"+id+".jsonl") {
+			continue
+		}
+		if fi, err := os.Stat(s.SessionFile); err == nil && fi.Mode().IsRegular() {
+			return s.SessionFile
+		}
+	}
+	return ""
+}
+
 // PiExtensionsDir is piExtensionsDir: pi's extensions folder, when pi is installed.
 func PiExtensionsDir(home string) (string, bool) {
 	agent := filepath.Join(homeOr(home), ".pi", "agent")

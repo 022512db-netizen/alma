@@ -215,13 +215,56 @@ func fgArgv(t *jsonx.Object) []string {
 
 // piPidOf is piPidOf: a pi's own pid, under the shell on Windows.
 func (s *CoreSessions) piPidOf(t *jsonx.Object, agent string) (float64, []string, bool) {
-	if herdrtranscript.IsPiAgent(agent) && s.d.Windows && IsShellTerminal(t) {
-		if pid, argv, ok := s.d.Claude.AgentUnderShell(t); ok {
-			return float64(pid), argv, true
+	pid, _ := numAt(objOf(t.Val("foreground")), "pid")
+	argv, under := fgArgv(t), false
+	if !herdrtranscript.IsPiAgent(agent) {
+		return pid, argv, false
+	}
+	if s.d.Windows && IsShellTerminal(t) {
+		if p, a, ok := s.d.Claude.AgentUnderShell(t); ok {
+			pid, argv, under = float64(p), a, true
 		}
 	}
-	pid, _ := numAt(objOf(t.Val("foreground")), "pid")
-	return pid, fgArgv(t), false
+	if by := s.piReporter(t, pid); by != 0 {
+		pid = by
+	}
+	return pid, argv, under
+}
+
+// piReporterDepth is how far below what a terminal runs its pi may be: a
+// shell, a shim and a launcher, each starting the next.
+const piReporterDepth = 6
+
+// piReporter is the process that said which session it is in (alma-live.ts)
+// for the pi seen as pid in a terminal; 0 for none. It is pid itself, but a
+// pi started through a shim (`pi.exe` of bun or scoop on Windows, a version
+// manager's) is a process below it: the shim is what runs in front and is
+// named pi, while the pid reported is the one it started, so the report was
+// taken for another process's and the chat had no session (Discord: hans).
+func (s *CoreSessions) piReporter(t *jsonx.Object, pid float64) float64 {
+	if s.d.Claude == nil || MachineOf(addressOf(t)) != "" {
+		return 0
+	}
+	if pid != 0 && s.piPidSession(t, pid) != nil {
+		return pid
+	}
+	root := int(pid)
+	if root == 0 {
+		root = pidOrFg(t)
+	}
+	by, _ := labelOf(t, FoundByLabel)
+	labelled, _ := herdrtranscript.PiExtPidOf(by)
+	found, at := 0.0, 0.0
+	for _, p := range s.d.Claude.Under(root, piReporterDepth) {
+		below := float64(p)
+		if below == labelled {
+			return below
+		}
+		if r := s.piPidSession(t, below); r != nil && (found == 0 || r.At > at) {
+			found, at = below, r.At
+		}
+	}
+	return found
 }
 
 // SessionOf is sessionOf: the session the agent in t is in; nil for none.

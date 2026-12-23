@@ -703,6 +703,36 @@ func (c *CoreClaude) AgentUnderShell(t *jsonx.Object) (pid int, argv []string, o
 	return u.pid, u.argv, true
 }
 
+// Under is root and every process below it, nearest first, from the last
+// process list, at most levels down. On Windows, where a shim stays in front
+// of what it starts, the list is asked for again when it was read before root
+// started, or as it did: what root starts is not in it yet.
+func (c *CoreClaude) Under(root, levels int) []int {
+	if root == 0 {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if p, ok := c.procs.By[root]; c.Deps.Windows && (!ok || p.Start > c.processesAsked-10_000) {
+		c.refreshProcesses(false)
+	}
+	out := []int{root}
+	level := out
+	for ; len(level) > 0 && levels > 0; levels-- {
+		var next []int
+		for _, pid := range level {
+			for _, child := range c.children[pid] {
+				if child != pid {
+					next = append(next, child)
+				}
+			}
+		}
+		out = append(out, next...)
+		level = next
+	}
+	return out
+}
+
 // ProcessStart is processes.get(pid)?.start: when process pid started, from
 // the last process list.
 func (c *CoreClaude) ProcessStart(pid int) (float64, bool) {
