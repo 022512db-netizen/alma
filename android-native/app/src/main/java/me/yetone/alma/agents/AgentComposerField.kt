@@ -71,6 +71,8 @@ fun AgentComposerField(
     val context = LocalContext.current
     val state = rememberTextFieldState(text)
     val focus = remember { FocusRequester() }
+    // Read as it is now: the collector below outlives every change of it.
+    val currentText by rememberUpdatedState(text)
     val currentOnChange by rememberUpdatedState(onTextChange)
     val currentOnPaste by rememberUpdatedState(onPasteImages)
     val currentOnReturn by rememberUpdatedState(onReturn)
@@ -98,7 +100,7 @@ fun AgentComposerField(
         if (state.text.toString() != text) state.setTextAndPlaceCursorAtEnd(text)
     }
     LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.collect { if (it != text) currentOnChange(it) }
+        snapshotFlow { state.text.toString() }.collect { if (it != currentText) currentOnChange(it) }
     }
     LaunchedEffect(focusRequest) {
         if (lastFocusRequest != focusRequest) {
