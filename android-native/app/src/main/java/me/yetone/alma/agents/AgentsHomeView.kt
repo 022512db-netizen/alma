@@ -1190,17 +1190,27 @@ fun AgentsHomeView(
                     modifier = Modifier.padding(horizontal = HomeMargin).padding(bottom = 6.dp))
             }
         }
+        // Under the spaces: the boards and the legion, while the computer has
+        // some of each. On the cards' last line, else in a row of their own.
+        val boardCount = app.boards.knownCount ?: 0
+        val links = if (editing) emptyList() else listOfNotNull(
+            if (boardsShown && boardCount > 0) ListLink("Boards", "checklist", boardCount) { nav?.push(AgentRoute.BOARDS) } else null,
+            legionSquads?.takeIf { legionShown }?.let { ListLink(me.yetone.alma.legion.LegionL.title, "person.2", it) { nav?.push(AgentRoute.LEGION) } },
+        )
+        val linksOnCards = workspaceStyle == WorkspaceStyle.Cards && workspaceID == null && snapshot.workspaces.size > 1
+        val linkRow = links.isNotEmpty() && !linksOnCards && !searching
+
         // The workspace bar sits in a header, never a row, so the glass is
         // not clipped to a cell.
         item("header") {
             if (workspaceID == null && snapshot.workspaces.size > 1) {
-                Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = if (linkRow) 3.dp else if (linksOnCards && links.isNotEmpty() && !searching) HomeHeaderBottom - 7.dp else HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val muted = agents?.muted ?: emptySet()
                     val menu = workspaceMenu
                     val machineOf: (HerdrWorkspace) -> String? = { agents?.machine(it, snapshot) ?: it.machine }
                     when (workspaceStyle) {
                         WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, pinnedWorkspaces, menu, machineOf) { select(it) }
-                        WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted, pinnedWorkspaces, agents?.workspaceIcons ?: emptyMap(), machineOf), selected, menu) { select(it) }
+                        WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted, pinnedWorkspaces, agents?.workspaceIcons ?: emptyMap(), machineOf), selected, menu, if (searching) emptyList() else links) { select(it) }
                         WorkspaceStyle.Deck -> WorkspaceDeck(spaceFaces(snapshot, spaceSort, muted, pinnedWorkspaces, machineOf = machineOf), selected, menu) { select(it) }
                     }
                 }
@@ -1415,11 +1425,12 @@ fun AgentsHomeView(
             return@AgentListPage
         }
 
-        // The boards as a row, like Archived's: under the spaces while the
-        // computer has some, else at the very bottom, out of the way.
-        val boardCount = app.boards.knownCount ?: 0
-        if (boardsShown && !editing && boardCount > 0) item("boards") { BoardsLinkRow(boardCount, Modifier.animateItem()) }
-        if (legionShown && !editing) item("legion") { LegionLinkRow(legionSquads, Modifier.animateItem()) }
+        if (linkRow) item("links") {
+            Row(
+                Modifier.animateItem().padding(horizontal = HomeMargin).padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) { ListLinkTiles(links) }
+        }
 
         // Each computer's note about moving its old herdr chats into Herdr
         // Core, as at the top of the desktop's agents list.
@@ -1656,7 +1667,8 @@ fun AgentsHomeView(
             item("later-end") { Spacer(Modifier.height(18.dp)) }
         }
 
-        if (boardsShown && !editing && boardCount == 0) item("boards-end") { BoardsLinkRow(null, Modifier.animateItem()) }
+        // No boards yet: a row like Archived's at the very bottom, out of the way.
+        if (boardsShown && !editing && boardCount == 0) item("boards-end") { BoardsLinkRow(Modifier.animateItem()) }
 
         // The chats archived to free the computer, at the very bottom: with
         // one workspace showing, only that workspace's.
@@ -2309,6 +2321,7 @@ private fun WorkspaceCards(
     faces: List<SpaceFace>,
     selected: String,
     menu: (HerdrWorkspace) -> List<MenuItem>,
+    links: List<ListLink>,
     select: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -2383,17 +2396,27 @@ private fun WorkspaceCards(
         ) {
             rows(rest, Modifier.padding(top = 8.dp))
         }
-        if (faces.size > limit) {
-            T(
-                if (expanded) "Show less" else "${faces.size - limit} more",
-                IosFont.caption, fg.copy(alpha = .45f),
-                Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally).clip(CircleShape)
-                    .pressable {
-                        if (!expanded) head = folded.map { it.id }
-                        expanded = !expanded
-                    }.padding(horizontal = 12.dp, vertical = 4.dp),
-                maxLines = 1,
-            )
+        // The line under the cards: the links at its start and "N more" at
+        // its end, or "N more" alone in the middle.
+        if (faces.size > limit || links.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = if (links.isEmpty()) 8.dp else 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (links.isEmpty()) Arrangement.Center else Arrangement.spacedBy(8.dp),
+            ) {
+                ListLinkTiles(links)
+                if (links.isNotEmpty()) Spacer(Modifier.weight(1f))
+                if (faces.size > limit) T(
+                    if (expanded) "Show less" else "${faces.size - limit} more",
+                    IosFont.caption, fg.copy(alpha = .45f),
+                    Modifier.clip(CircleShape)
+                        .pressable {
+                            if (!expanded) head = folded.map { it.id }
+                            expanded = !expanded
+                        }.padding(horizontal = 12.dp, vertical = if (links.isEmpty()) 4.dp else 12.dp),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -2514,33 +2537,40 @@ fun RowScope.ListLinkRow(title: String, symbol: String, count: Int?) {
     }
 }
 
-/** The agents list's Boards row (X: @JonahFu): drawn as Archived's. */
+/** Another page the agents list opens: the boards, the legion. */
+private class ListLink(val title: String, val symbol: String, val count: Int, val open: () -> Unit)
+
+/** The links side by side, each a small card on one line. A row each, with a
+ *  tile and a full line to itself, took more of the page than two workspaces
+ *  do (iOS: ListLinkStrip). */
 @Composable
-private fun BoardsLinkRow(count: Int?, modifier: Modifier = Modifier) {
+private fun ListLinkTiles(links: List<ListLink>) {
+    for (l in links) {
+        // A finger's height, whatever the tile's.
+        Box(Modifier.pressable { Haptics.selection(); l.open() }.padding(vertical = 7.dp)) {
+            Row(
+                Modifier.height(32.dp).clip(RoundedCornerShape(10.dp)).background(SpaceRest.value).padding(horizontal = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Sym(l.symbol, 12.dp, Theme.Text.secondary)
+                T(l.title, IosFont.footnote.medium, Theme.Text.primary.copy(alpha = .78f), maxLines = 1)
+                T("${l.count}", IosFont.caption.copy(fontFeatureSettings = "tnum"), Theme.Text.primary.copy(alpha = .4f), maxLines = 1)
+            }
+        }
+    }
+}
+
+/** The agents list's Boards row while there are none yet: drawn as Archived's. */
+@Composable
+private fun BoardsLinkRow(modifier: Modifier = Modifier) {
     val nav = LocalNav.current
     Column(modifier) {
         IosRow(
             onClick = { nav?.push(AgentRoute.BOARDS) },
             separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 10.dp),
         ) {
-            ListLinkRow("Boards", "checklist", count)
-            Spacer(Modifier.width(8.dp))
-            Disclosure()
-        }
-        Spacer(Modifier.height(18.dp))
-    }
-}
-
-/** The agents list's Legion row, drawn as the Boards one. */
-@Composable
-private fun LegionLinkRow(count: Int?, modifier: Modifier = Modifier) {
-    val nav = LocalNav.current
-    Column(modifier) {
-        IosRow(
-            onClick = { nav?.push(AgentRoute.LEGION) },
-            separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 10.dp),
-        ) {
-            ListLinkRow(me.yetone.alma.legion.LegionL.title, "person.2", count)
+            ListLinkRow("Boards", "checklist", null)
             Spacer(Modifier.width(8.dp))
             Disclosure()
         }

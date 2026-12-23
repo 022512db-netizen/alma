@@ -146,6 +146,8 @@ struct WorkspaceCards<Menu: View>: View {
     @Binding var selected: String
     var inset: CGFloat = Theme.Spacing.gutter
     var placement: WorkspaceCardsPlacement = .header
+    /// The boards and the legion, on the line "N More" is on.
+    var links: [ListLink] = []
     @ViewBuilder var menu: (HerdrWorkspace) -> Menu
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
@@ -189,6 +191,19 @@ struct WorkspaceCards<Menu: View>: View {
         }
     }
 
+    /// The line under the cards: the links at its start and "N More" at
+    /// its end, or "N More" alone in the middle.
+    @ViewBuilder
+    private var footer: some View {
+        if faces.count > Self.limit || !links.isEmpty {
+            HStack(spacing: 6) {
+                ListLinkStrip(links: links)
+                more
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     @ViewBuilder
     private var more: some View {
         if faces.count > Self.limit {
@@ -199,8 +214,10 @@ struct WorkspaceCards<Menu: View>: View {
                 Text(expanded ? String(localized: "Show Less") : String(localized: "\(faces.count - Self.limit) More"))
                     .font(.footnote)
                     .foregroundStyle(Theme.Text.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+                    .lineLimit(1)
+                    .padding(.trailing, links.isEmpty ? 0 : 10)
+                    .frame(maxWidth: .infinity, alignment: links.isEmpty ? .center : .trailing)
+                    .modifier(MoreLine(beside: !links.isEmpty))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -213,7 +230,7 @@ struct WorkspaceCards<Menu: View>: View {
         let shown = shown
         return VStack(spacing: 6) {
             ForEach(rowStarts, id: \.self) { i in pair(shown, i) }
-            more
+            footer
         }
         .padding(.horizontal, inset)
         .padding(.vertical, 2)
@@ -236,7 +253,8 @@ struct WorkspaceCards<Menu: View>: View {
         .onChange(of: faces.filter(\.pinned).map(\.id)) { _, _ in
             head = []
         }
-        more
+        footer
+            .padding(.horizontal, inset)
             .modifier(CardRow(sidebar: sidebar))
             .modifier(DevToggle(toggle: toggle))
     }
@@ -408,6 +426,107 @@ private struct TileMenu<Menu: View, Preview: View>: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Another page the agents list opens: the boards, the legion.
+struct ListLink: Identifiable {
+    /// The page's route.
+    let id: String
+    let title: String
+    let systemImage: String
+    let count: Int
+    /// The page beside an iPad's sidebar is this one.
+    var on = false
+    let accessibilityID: String
+    let open: () -> Void
+}
+
+/// The links side by side, each a small card on one line. A row each, with
+/// a tile and a full line to itself, took more of the page than two
+/// workspaces do.
+struct ListLinkStrip: View {
+    let links: [ListLink]
+
+    var body: some View {
+        ForEach(links) { link in
+            Button {
+                Haptics.selection()
+                link.open()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: link.systemImage)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.Text.secondary)
+                    Text(link.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(link.on ? Theme.Text.primary : Theme.Text.primary.opacity(0.8))
+                    Text("\(link.count)")
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Text.tertiary)
+                }
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(height: ListLinkLine.tile)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(link.on ? Ink.lifted : Ink.rest))
+                .overlay {
+                    if link.on {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.Palette.border, lineWidth: Ink.hairline)
+                    }
+                }
+                .modifier(ListLinkLine())
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle(scale: 0.97, dim: 1))
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(link.on ? .isSelected : [])
+            .accessibilityIdentifier(link.accessibilityID)
+        }
+    }
+}
+
+/// The room around a link's tile, taps included: most of it below, so the
+/// tiles stand nearly as close to the cards as the cards to each other.
+private struct ListLinkLine: ViewModifier {
+    static let tile: CGFloat = 30
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, 3)
+            .padding(.bottom, 7)
+    }
+}
+
+/// "N More", on the tiles' line when it has some.
+private struct MoreLine: ViewModifier {
+    let beside: Bool
+
+    func body(content: Content) -> some View {
+        if beside {
+            content
+                .frame(height: ListLinkLine.tile)
+                .modifier(ListLinkLine())
+        } else {
+            content.padding(.vertical, 4)
+        }
+    }
+}
+
+/// The links as a row of their own, where no cards' line takes them.
+struct ListLinkStripRow: View {
+    let links: [ListLink]
+    let inset: CGFloat
+    let placement: WorkspaceCardsPlacement
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ListLinkStrip(links: links)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, inset)
+        .modifier(CardRow(sidebar: placement == .rows(sidebar: true)))
     }
 }
 

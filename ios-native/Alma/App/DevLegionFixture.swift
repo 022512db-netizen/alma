@@ -26,6 +26,10 @@ enum DevLegionFixture {
             switch (method, route) {
             case ("GET", "/api/legion/op"):
                 return (200, op())
+            case ("GET", "/api/legion/squads"):
+                return (200, ["squads": [["id": "s_web", "name": "Web", "cwd": "/Users/me/website", "slots": [["unitId": "u1"], ["unitId": "u2"]]]]])
+            case ("GET", "/api/legion/active"):
+                return (200, ["ops": []])
             case ("POST", "/api/legion/answer"):
                 if let ask = input?["ask"]?.string { answered.insert(ask) }
                 return (200, ["ok": true])

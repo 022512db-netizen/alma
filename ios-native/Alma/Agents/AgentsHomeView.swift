@@ -902,19 +902,19 @@ struct AgentsHomeView: View {
         // list starts right below. The section stays even when it has
         // nothing to show: a section coming or going in the same update
         // that closes or reorders a chat broke the list's batch update and
-        // crashed the app. While the computer has boards, their row is
-        // this section's own: a section of its own stood a whole section
-        // gap below the bar (X: @JonahFu).
+        // crashed the app. The boards and the legion are on the cards' last
+        // line, or in a row of this section's own: a section of their own
+        // stood a whole section gap below the bar (X: @JonahFu).
         let cardRows = cardsAsRows(snapshot)
+        let links = links
         Section {
             // Cards as rows of their own: the list slides them in and out
             // as the grid opens and closes (WorkspaceCardsPlacement).
             if cardRows {
-                workspaces(snapshot)
+                workspaces(snapshot, links: hits == nil ? links : [])
             }
-            if hits == nil {
-                boardsRow(top: true)
-                legionRow
+            if hits == nil, !cardsShown(snapshot), !links.isEmpty {
+                ListLinkStripRow(links: links, inset: boxGutter, placement: cardsPlacement)
             }
         } header: {
             if (workspaceID == nil && snapshot.workspaces.count > 1 && !cardRows) || heading {
@@ -928,7 +928,7 @@ struct AgentsHomeView: View {
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
                     if workspaceID == nil, snapshot.workspaces.count > 1, !cardRows {
-                        workspaces(snapshot)
+                        workspaces(snapshot, links: hits == nil ? links : [])
                     }
                 }
                 .textCase(nil)
@@ -2044,20 +2044,45 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// The boards as a row, like Archived's: right under the spaces while
-    /// the computer has some (in the bar's section, rows()), else at the
-    /// very bottom, out of the way.
+    /// The boards as a row at the very bottom, like Archived's, while the
+    /// computer has none yet; with some, they are among the links above.
     @ViewBuilder
-    private func boardsRow(top: Bool) -> some View {
-        let count = app.boards.knownCount ?? 0
-        if boardsShown, !editMode.isEditing, (count > 0) == top {
+    private var boardsEndRow: some View {
+        if boardsShown, !editMode.isEditing, (app.boards.knownCount ?? 0) == 0 {
             pick(AgentRoute.boards) {
-                ListLinkRow(title: String(localized: "Boards"), systemImage: "rectangle.split.3x1", count: count > 0 ? count : nil)
+                ListLinkRow(title: String(localized: "Boards"), systemImage: "rectangle.split.3x1", count: nil)
                     .padding(.horizontal, rowInset)
             }
             .listRowBackground(rowBackground(AgentRoute.boards))
             .listRowSeparator(.hidden)
             .accessibilityIdentifier("agentsBoards")
+        }
+    }
+
+    /// Under the spaces: the boards and the legion, while the computer has
+    /// some of each.
+    private var links: [ListLink] {
+        guard !editMode.isEditing else { return [] }
+        var out: [ListLink] = []
+        if boardsShown, let n = app.boards.knownCount, n > 0 {
+            out.append(link(AgentRoute.boards, String(localized: "Boards"), "rectangle.split.3x1", n, "agentsBoards"))
+        }
+        if legionShown, let n = legionSquads {
+            out.append(link(AgentRoute.legion, String(localized: "legion.home.title", defaultValue: "Legion"), "person.2", n, "agentsLegion"))
+        }
+        return out
+    }
+
+    private func link(_ route: String, _ title: String, _ systemImage: String, _ count: Int, _ id: String) -> ListLink {
+        ListLink(id: route, title: title, systemImage: systemImage, count: count, on: sidebarSelection?.wrappedValue == route, accessibilityID: id) {
+            // Beside an iPad's sidebar at once, as the rows' own (pick()).
+            guard let sidebarSelection else {
+                app.requestedThreadId = route
+                return
+            }
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { sidebarSelection.wrappedValue = route }
         }
     }
 
@@ -2071,23 +2096,10 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// The legion as a row, beside the boards'.
-    @ViewBuilder private var legionRow: some View {
-        if legionShown, !editMode.isEditing {
-            pick(AgentRoute.legion) {
-                ListLinkRow(title: String(localized: "legion.home.title", defaultValue: "Legion"), systemImage: "person.2", count: legionSquads)
-                    .padding(.horizontal, rowInset)
-            }
-            .listRowBackground(rowBackground(AgentRoute.legion))
-            .listRowSeparator(.hidden)
-            .accessibilityIdentifier("agentsLegion")
-        }
-    }
-
     /// The bottom one's section, which stays when it has nothing to show
     /// (see rows()).
     private var boardsEndSection: some View {
-        Section { boardsRow(top: false) }
+        Section { boardsEndRow }
             .listSectionSeparator(.hidden)
     }
 
@@ -2584,9 +2596,13 @@ struct AgentsHomeView: View {
 
     private func shown(_ snapshot: HerdrSnapshot) -> [HerdrWorkspace] { current(snapshot).map { [$0] } ?? snapshot.workspaces(sortedBy: spaceSort, pinned: pinnedWorkspaceIDs) }
 
+    private func cardsShown(_ snapshot: HerdrSnapshot) -> Bool {
+        workspaceStyle == .cards && workspaceID == nil && snapshot.workspaces.count > 1
+    }
+
     /// The workspace cards stand as the list's rows, not in its header.
     private func cardsAsRows(_ snapshot: HerdrSnapshot) -> Bool {
-        guard workspaceStyle == .cards, workspaceID == nil, snapshot.workspaces.count > 1 else { return false }
+        guard cardsShown(snapshot) else { return false }
         return WorkspaceCardsPlacement.preferred(sidebar: sidebarSelection != nil) != .header
     }
 
@@ -2600,16 +2616,16 @@ struct AgentsHomeView: View {
     }
 
     /// The workspaces above the list, as the user chose to see them
-    /// (More › Workspace Style).
+    /// (More › Workspace Style); `links` on the cards' last line.
     @ViewBuilder
-    private func workspaces(_ snapshot: HerdrSnapshot) -> some View {
+    private func workspaces(_ snapshot: HerdrSnapshot, links: [ListLink]) -> some View {
         let machine: (HerdrWorkspace) -> String? = { fleet?.machine(of: $0, in: snapshot) ?? $0.machine }
         let pinnedWs = pinnedWorkspaceIDs
         switch workspaceStyle {
         case .chips:
             WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], pinned: pinnedWs, inset: boxGutter, machine: machine) { workspaceMenu($0) }
         case .cards:
-            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, icons: fleet?.workspaceIcons ?? [:], machine: machine), selected: $selected, inset: boxGutter, placement: cardsAsRows(snapshot) ? cardsPlacement : .header) { workspaceMenu($0) }
+            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, icons: fleet?.workspaceIcons ?? [:], machine: machine), selected: $selected, inset: boxGutter, placement: cardsAsRows(snapshot) ? cardsPlacement : .header, links: links) { workspaceMenu($0) }
         case .deck:
             WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, machine: machine), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
         }

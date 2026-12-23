@@ -221,7 +221,10 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
     // MARK: Backend
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
-        if path.hasPrefix("/api/herdr") { return try await herdr.request(method, path, headers: headers, body: body) }
+        // ALMA_DEV_LEGION=1: a squad as well.
+        if path.hasPrefix("/api/herdr") || (path.hasPrefix("/api/legion/") && DevLegionFixture.enabled) {
+            return try await herdr.request(method, path, headers: headers, body: body)
+        }
         let ok = { (j: JSONValue) in HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: j.encoded()) }
         switch path.split(separator: "?").first.map(String.init) ?? path {
         case "/api/settings": return ok([:])

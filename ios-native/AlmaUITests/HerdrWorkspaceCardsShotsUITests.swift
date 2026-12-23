@@ -104,7 +104,7 @@ final class HerdrWorkspaceCardsShotsUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", "dark", "-agents.workspaceStyle", "cards"]
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "board", "ALMA_DEV_BOARD_REAL": "1", "ALMA_DEV_NO_SAFE_MODE": "1",
-                                 "ALMA_DEV_HERDR_MANY": "1", "ALMA_DEV_DUO": "1", "ALMA_DEV_BOARD_HOME": "chats"]
+                                 "ALMA_DEV_HERDR_MANY": "1", "ALMA_DEV_HERDR_SPACES": "1", "ALMA_DEV_LEGION": "1", "ALMA_DEV_DUO": "1", "ALMA_DEV_BOARD_HOME": "chats"]
         app.launch()
         let show = app.buttons["Show Sidebar"].firstMatch
         if show.waitForExistence(timeout: 20) {
@@ -131,6 +131,52 @@ final class HerdrWorkspaceCardsShotsUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(left, 12, "the cards run to the screen's edge: \(left)")
         XCTAssertEqual(left, textLeft, accuracy: 2, "the cards don't start where the rows do")
         app.terminate()
+    }
+
+    /// The boards and the legion are on the line "N More" is on, under the
+    /// cards: a full-width row each pushed the chats a third of a page down
+    /// (yetone: "太占据视觉空间了"). Each opens its own page, and "N More"
+    /// still opens the grid.
+    func testLinksShareTheLineWithMore() throws {
+        for style in ["cards", "chips"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", "dark", "-agents.workspaceStyle", style]
+            app.launchEnvironment = ["ALMA_DEV_SCREEN": "board", "ALMA_DEV_BOARD_HOME": "1", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                     "ALMA_DEV_HERDR_SPACES": "1", "ALMA_DEV_LEGION": "1"]
+            app.launch()
+            let boards = app.buttons["agentsBoards"].firstMatch, legion = app.buttons["agentsLegion"].firstMatch
+            XCTAssertTrue(boards.waitForExistence(timeout: 30), "no Boards")
+            XCTAssertTrue(legion.waitForExistence(timeout: 10), "no Legion")
+            sleep(2)
+            shot("links-\(style)")
+            print("LINKS \(style) boards \(boards.frame) legion \(legion.frame)")
+            XCTAssertEqual(boards.frame.midY, legion.frame.midY, accuracy: 1, "\(style): the links aren't side by side")
+            XCTAssertGreaterThanOrEqual(boards.frame.height, 40, "\(style): too small for a finger")
+            if style == "cards" {
+                let more = app.buttons["agentsWorkspaceCardsMore"].firstMatch
+                XCTAssertTrue(more.exists)
+                XCTAssertEqual(more.frame.midY, boards.frame.midY, accuracy: 2, "N More isn't on the links' line")
+                XCTAssertGreaterThanOrEqual(more.frame.minX, legion.frame.maxX)
+                let folded = boards.frame.midY
+                more.tap()
+                sleep(1)
+                shot("links-\(style)-open")
+                XCTAssertGreaterThan(boards.frame.midY, folded + 40, "N More didn't open the grid")
+                more.tap()
+                sleep(1)
+                XCTAssertEqual(boards.frame.midY, folded, accuracy: 1)
+            }
+            legion.tap()
+            XCTAssertTrue(app.navigationBars["Legion"].firstMatch.waitForExistence(timeout: 10) || app.staticTexts["Web"].firstMatch.exists, "Legion didn't open")
+            sleep(1)
+            shot("links-\(style)-legion")
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(boards.waitForExistence(timeout: 10))
+            sleep(1)
+            boards.tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Add a dark variant of the app icon'")).firstMatch.waitForExistence(timeout: 10), "Boards didn't open the board")
+            app.terminate()
+        }
     }
 
     /// The same as a deck: the chosen space on top, then a tap deals the next.

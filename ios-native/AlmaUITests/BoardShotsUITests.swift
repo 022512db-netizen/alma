@@ -224,18 +224,20 @@ final class BoardShotsUITests: XCTestCase {
         XCTAssertTrue(card(app, "Add a dark variant of the app icon").waitForExistence(timeout: 10), "Boards didn't open the board")
     }
 
-    /// The agents list itself offers Boards, as a row (X: @JonahFu):
-    /// under the spaces while the Mac has boards, at the bottom while it
-    /// has none yet.
+    /// The agents list itself offers Boards (X: @JonahFu): a small tile
+    /// under the spaces while the Mac has boards, a row at the bottom while
+    /// it has none yet.
     func testListEntry() throws {
         let app = launch(["ALMA_DEV_BOARD_HOME": "1"])
         XCTAssertTrue(card(app, "Fix the iOS archive").waitForExistence(timeout: 30))
-        let row = app.descendants(matching: .any)["agentsBoards"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "no Boards row on the agents list")
+        let row = app.buttons["agentsBoards"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "no Boards on the agents list")
         sleep(1)
         shot("agents-boards-row")
-        row.tap()
-        XCTAssertTrue(card(app, "Add a dark variant of the app icon").waitForExistence(timeout: 10), "the Boards row didn't open the board")
+        // The list reports a row's only button as the whole row, whose
+        // middle is empty: the tap goes on the tile, as a finger's does.
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 60, dy: 0)).tap()
+        XCTAssertTrue(card(app, "Add a dark variant of the app icon").waitForExistence(timeout: 10), "Boards didn't open the board")
     }
 
     func testListEntryWithNoBoardsYet() throws {
@@ -248,9 +250,8 @@ final class BoardShotsUITests: XCTestCase {
         shot("agents-boards-row-empty")
     }
 
-    /// The Boards row sits as far below the workspace bar as the list's
-    /// first header does without it, never a section's gap further down:
-    /// the middles line up (the row's frame takes in the cell's padding).
+    /// Boards sits right under the workspace bar, no further below it than
+    /// the list's first header does without it, never a section's gap down.
     func testListEntrySitsUnderTheBar() throws {
         func gap(_ name: String, _ env: [String: String], to target: (XCUIApplication) -> XCUIElement) -> CGFloat {
             let app = launch(env)
@@ -268,8 +269,9 @@ final class BoardShotsUITests: XCTestCase {
         let header = gap("agents-no-boards-row", ["ALMA_DEV_BOARD_HOME": "1", "ALMA_DEV_BOARD_OLD": "1"]) {
             $0.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Needs You'")).firstMatch
         }
-        let row = gap("agents-boards-row-gap", ["ALMA_DEV_BOARD_HOME": "1"]) { $0.descendants(matching: .any)["agentsBoards"].firstMatch }
-        XCTAssertLessThanOrEqual(abs(row - header), 6, "the Boards row's middle is \(row)pt under the bar, the first header's \(header)pt")
+        let row = gap("agents-boards-row-gap", ["ALMA_DEV_BOARD_HOME": "1"]) { $0.buttons["agentsBoards"].firstMatch }
+        XCTAssertGreaterThan(row, 15, "Boards runs into the bar")
+        XCTAssertLessThanOrEqual(row, header, "Boards' middle is \(row)pt under the bar, the first header's \(header)pt")
     }
 
     /// A Mac on an older Alma: no Boards in the menu, nor on the list.
