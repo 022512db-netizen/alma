@@ -1129,6 +1129,12 @@ type turn struct {
 	// localAbortReason (localbridge.go): a Node-less turn's watchdog reason,
 	// bt.abortReason.
 	localAbortReason string
+	// compaction (cutshort_compaction.go) is the running stream's mid-turn
+	// compaction, under mu.
+	compaction *midTurnCompaction
+	// earlierBubbles are the bubbles this turn wrote before storageID (a
+	// steer starts a new one), oldest first, under mu.
+	earlierBubbles []string
 	// localStopped (localstop.go): a user stop aborted this Node-less turn.
 	localStopped bool
 	// shellOpen (localbridge.go): a Node-less turn's call reached Node's
@@ -1600,6 +1606,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	recovery := newCompletionRecovery(p.HasCalledOtherToolsInSession)
 	// B6: prepareStep's mid-turn compaction (compaction.go).
 	compaction := t.newCompaction(sink, statelessKeys)
+	t.setCompaction(compaction) // a turn cut short keeps it too (cutshort_compaction.go)
 	// Run limits (runlimits.go): the turn's time and cost caps.
 	limits := t.runLimits()
 	t.startModel = t.threadModelNow()
@@ -3893,6 +3900,9 @@ func stampGenerationRequested(p *nodebridge.TurnPrepareResponse, now time.Time) 
 // ACP denial continuation) under t.mu and resets firstRow for the new row.
 func (t *turn) setBubbleID(storageID, uiID string) {
 	t.mu.Lock()
+	if t.storageID != "" && t.storageID != storageID {
+		t.earlierBubbles = append(t.earlierBubbles, t.storageID)
+	}
 	t.storageID, t.uiMessageID = storageID, uiID
 	if t.firstRow != nil {
 		if !t.firstRowClosed {

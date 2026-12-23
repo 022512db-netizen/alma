@@ -43,9 +43,11 @@ package turns
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -153,6 +155,12 @@ func localGap(t *turn, what string) {
 }
 
 func (t *turn) localTurnFinish(ctx context.Context, b localBridge, req nodebridge.TurnFinishRequest) *nodebridge.TurnFinishResponse {
+	resp := t.localTurnEnd(ctx, b, req)
+	t.keepCutShortCompaction(ctx, req, resp) // cutshort_compaction.go
+	return resp
+}
+
+func (t *turn) localTurnEnd(ctx context.Context, b localBridge, req nodebridge.TurnFinishRequest) *nodebridge.TurnFinishResponse {
 	b.dropPresend(req.Presend)
 	if req.ContextRejection > 0 {
 		t.recordRejectionLocal(req.ContextRejection)
@@ -329,7 +337,7 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 		}
 	}
 	if len(o.LiveCompaction) > 0 && string(o.LiveCompaction) != "null" && o.MessageStorageID != "" && captured == nil && !t.isAborted() {
-		t.persistLiveCompaction(ctx, o)
+		t.persistLiveCompaction(ctx, o.LiveCompaction, o.MessageStorageID, false)
 	}
 
 	u, uwhy := readUsageNums(o.TotalUsage)
@@ -701,9 +709,10 @@ func (t *turn) localEndState(req nodebridge.TurnEndStateRequest) *nodebridge.Tur
 // persistLiveCompaction is finalizeTurn's persistLiveCompactionAtTurnEnd
 // (threadshttp.PersistLiveCompaction): history is uiMessagesForCompaction's
 // ids, the turn's start the one Node's finalize reads.
-func (t *turn) persistLiveCompaction(ctx context.Context, o *nodebridge.TurnOutcome) {
+// cutShort: the turn was stopped or failed, and the thread may have gone on.
+func (t *turn) persistLiveCompaction(ctx context.Context, raw json.RawMessage, bubbleID string, cutShort bool) {
 	p := t.p
-	v, err := jsonx.Parse(o.LiveCompaction)
+	v, err := jsonx.Parse(raw)
 	live, ok := jsonx.AsObject(v)
 	if err != nil || !ok {
 		localGap(t, "the live compaction is not an object")
@@ -714,12 +723,11 @@ func (t *turn) persistLiveCompaction(ctx context.Context, o *nodebridge.TurnOutc
 		return
 	}
 	// uiMessagesForCompaction's ids as finish reads them: a pre-send
-	// compaction's survivors; a steering fold pushed the steers onto that
-	// array in Node, which Go does not track.
-	if t.steerFolded {
-		localGap(t, "the live compaction is not persisted (steers folded into its history)")
-		return
-	}
+	// compaction's survivors. The rows a steered turn added to them are read
+	// off the path, from its earlier bubbles on (livecompact.go).
+	t.mu.Lock()
+	earlier := slices.DeleteFunc(slices.Clone(t.earlierBubbles), func(id string) bool { return id == bubbleID })
+	t.mu.Unlock()
 	history := nodebridge.FinishStateFrom(p).UIMessageIDs
 	if t.presendUIIDs != nil {
 		history = t.presendUIIDs
@@ -729,8 +737,8 @@ func (t *turn) persistLiveCompaction(ctx context.Context, o *nodebridge.TurnOutc
 	orig, _ := live.Val("originalTokens").(float64)
 	comp, _ := live.Val("compactedTokens").(float64)
 	t.r.PersistLiveCompaction(ctx, LiveCompactionWrite{
-		ThreadID: p.ThreadID, BubbleID: o.MessageStorageID, Live: live, HistoryUIIDs: history,
-		TurnStartedAtMs: p.TurnStartedAtMs, Truncated: truncated,
+		ThreadID: p.ThreadID, BubbleID: bubbleID, EarlierBubbleIDs: earlier, Live: live, HistoryUIIDs: history,
+		TurnStartedAtMs: p.TurnStartedAtMs, Truncated: truncated, OnlyIfLast: cutShort,
 		Text: func(count int) string { return compactionIndicatorText(count, orig, comp, truncated) },
 	})
 }
@@ -739,10 +747,12 @@ func (t *turn) persistLiveCompaction(ctx context.Context, o *nodebridge.TurnOutc
 // fields, see there).
 type LiveCompactionWrite struct {
 	ThreadID, BubbleID string
+	EarlierBubbleIDs   []string // a steered turn's, oldest first
 	Live               *jsonx.Object
 	HistoryUIIDs       []string
 	TurnStartedAtMs    float64
 	Truncated          bool
+	OnlyIfLast         bool // the turn was cut short: only while the thread ends with it
 	Text               func(count int) string
 }
 

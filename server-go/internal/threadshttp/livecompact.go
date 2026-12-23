@@ -26,6 +26,9 @@ import (
 type LiveCompaction struct {
 	ThreadID string
 	BubbleID string
+	// EarlierBubbleIDs are the bubbles the turn wrote before a steer moved it
+	// on to BubbleID, oldest first.
+	EarlierBubbleIDs []string
 	// Live is LiveTurnCompaction: summary, originalTokens,
 	// compactedTokens, anchorToolCallId, keepFromStep.
 	Live *jsonx.Object
@@ -36,6 +39,10 @@ type LiveCompaction struct {
 	// text for the marked count (compactionIndicatorText).
 	Truncated bool
 	Text      func(count int) string
+	// OnlyIfLast writes nothing once the path goes on past the bubble: a
+	// stopped turn's thread may have its next message already, and the
+	// indicator, which goes at the path's end, would come after it.
+	OnlyIfLast bool
 }
 
 var errLiveNotPersisted = errors.New("not persisted")
@@ -48,12 +55,10 @@ func (s *Service) PersistLiveCompaction(ctx context.Context, in LiveCompaction, 
 		log.Printf("[AutoCompact] Failed to persist live-only compaction at turn end: %v", err)
 		return false
 	}
-	var marked []string
-	var indicatorID string
-	var keepFromPart, partCount int
+	var w liveWritten
 	err = writeTx(ctx, db, func(tx *sql.Tx) error {
 		var err error
-		marked, indicatorID, keepFromPart, partCount, err = liveCompactionTx(ctx, tx, in)
+		w, err = liveCompactionTx(ctx, tx, in)
 		return err
 	})
 	if err != nil {
@@ -62,7 +67,7 @@ func (s *Service) PersistLiveCompaction(ctx context.Context, in LiveCompaction, 
 		}
 		return false
 	}
-	for _, id := range marked {
+	for _, id := range w.marked {
 		// enrichMessageForBroadcast: tool parts (the bubble always has one)
 		// and rows with images are turnRowForBroadcast's.
 		row, ok := s.enrichedRow(ctx, db, id)
@@ -78,25 +83,86 @@ func (s *Service) PersistLiveCompaction(ctx context.Context, in LiveCompaction, 
 			log.Printf("[AutoCompact] thread %s: message_updated of %s: %v", in.ThreadID, id, err)
 		}
 	}
-	if push == nil || s.Reindex == nil || !s.cronPostIndexed(ctx, db, in.ThreadID, indicatorID, push) {
-		if _, err := s.threadsRT(ctx, "notice-added", "threadId", in.ThreadID, "messageId", indicatorID); err != nil {
-			log.Printf("[local-finish] thread %s: Node's index and broadcast of %s did not answer: %v", in.ThreadID, indicatorID, err)
+	if push == nil || s.Reindex == nil || !s.cronPostIndexed(ctx, db, in.ThreadID, w.indicatorID, push) {
+		if _, err := s.threadsRT(ctx, "notice-added", "threadId", in.ThreadID, "messageId", w.indicatorID); err != nil {
+			log.Printf("[local-finish] thread %s: Node's index and broadcast of %s did not answer: %v", in.ThreadID, w.indicatorID, err)
 		}
 	}
 	bubbleMarked := 0
-	if keepFromPart > 0 {
+	if w.keepFromPart > 0 {
 		bubbleMarked = 1
 	}
 	orig, _ := in.Live.Val("originalTokens").(float64)
 	comp, _ := in.Live.Val("compactedTokens").(float64)
 	log.Printf("[AutoCompact] Persisted live compaction at turn end: %d rows marked, bubble %s keeps parts from %d/%d. Tokens: %s -> %s",
-		len(marked)-bubbleMarked, in.BubbleID, keepFromPart, partCount, jsonx.FormatNumber(orig), jsonx.FormatNumber(comp))
+		len(w.marked)-bubbleMarked, w.bubbleID, w.keepFromPart, w.partCount, jsonx.FormatNumber(orig), jsonx.FormatNumber(comp))
 	return true
 }
 
-func liveCompactionTx(ctx context.Context, tx *sql.Tx, in LiveCompaction) (marked []string, indicatorID string, keepFromPart, partCount int, err error) {
+// liveWritten is what liveCompactionTx wrote: the rows it marked, the
+// indicator, and the bubble the kept tail starts in, from which of its parts.
+type liveWritten struct {
+	marked                  []string
+	indicatorID, bubbleID   string
+	keepFromPart, partCount int
+}
+
+// liveBubble is one of the turn's assistant rows: its step starts, and the
+// tool calls each step made.
+type liveBubble struct {
+	id         string
+	parts      int
+	stepStarts []int
+	callStep   map[string]int // tool call id -> the part its step starts at
+}
+
+// stepOf is the part the step that made this tool call starts at; -1: not
+// in this bubble.
+func (b *liveBubble) stepOf(toolCallID string) int {
+	if at, ok := b.callStep[toolCallID]; ok && toolCallID != "" {
+		return at
+	}
+	return -1
+}
+
+// readLiveBubble is nil for a row that isn't there.
+func readLiveBubble(tx *sql.Tx, id string) (*liveBubble, error) {
+	row, err := messagesTable.One(tx, `WHERE "id" = ?`, id)
+	if err != nil || row == nil {
+		return nil, err
+	}
+	b := &liveBubble{id: id, callStep: map[string]int{}}
+	msg, ok := jsonx.AsObject(row.Val("message"))
+	if !ok {
+		return b, nil
+	}
+	parts, ok := msg.Val("parts").([]any)
+	if !ok && jsonx.Truthy(msg.Val("parts")) {
+		return nil, errors.New("the bubble's parts are not an array")
+	}
+	b.parts = len(parts)
+	step := 0
+	for i, p := range parts {
+		o, _ := jsonx.AsObject(p)
+		if o == nil {
+			continue
+		}
+		if o.Val("type") == "step-start" {
+			step = i
+			b.stepStarts = append(b.stepStarts, i)
+		}
+		if call, ok := o.Val("toolCallId").(string); ok {
+			if _, seen := b.callStep[call]; !seen {
+				b.callStep[call] = step
+			}
+		}
+	}
+	return b, nil
+}
+
+func liveCompactionTx(ctx context.Context, tx *sql.Tx, in LiveCompaction) (w liveWritten, err error) {
 	live := in.Live
-	bubble, err := messagesTable.One(tx, `WHERE "id" = ?`, in.BubbleID)
+	bubble, err := readLiveBubble(tx, in.BubbleID)
 	if err != nil {
 		return
 	}
@@ -105,67 +171,45 @@ func liveCompactionTx(ctx context.Context, tx *sql.Tx, in LiveCompaction) (marke
 		err = errLiveNotPersisted
 		return
 	}
-	var parts []any
-	if msg, ok := jsonx.AsObject(bubble.Val("message")); ok {
-		switch p := msg.Val("parts").(type) {
-		case []any:
-			parts = p
-		case nil:
-		default:
-			if jsonx.Truthy(p) {
-				err = errors.New("the bubble's parts are not an array")
-				return
-			}
+	// A steered turn's steps go on in a new bubble after each steer; the
+	// kept tail may start in any of them (postmortem/412).
+	var turnBubbles []*liveBubble
+	for _, id := range in.EarlierBubbleIDs {
+		b, e := readLiveBubble(tx, id)
+		if e != nil {
+			err = e
+			return
+		}
+		if b != nil { // nil: steered before it had anything to keep
+			turnBubbles = append(turnBubbles, b)
 		}
 	}
-	partCount = len(parts)
-	partType := func(i int) string {
-		o, _ := jsonx.AsObject(parts[i])
-		if o == nil {
-			return ""
-		}
-		s, _ := o.Val("type").(string)
-		return s
-	}
-	var stepStarts []int
-	for i := range parts {
-		if partType(i) == "step-start" {
-			stepStarts = append(stepStarts, i)
-		}
-	}
+	turnBubbles = append(turnBubbles, bubble)
 	keepFromStep, _ := live.Val("keepFromStep").(float64)
-	stepBoundary := -1
-	if keepFromStep < float64(len(stepStarts)) && keepFromStep >= 0 && keepFromStep == float64(int(keepFromStep)) {
-		stepBoundary = stepStarts[int(keepFromStep)]
+	step := -1
+	if keepFromStep >= 0 && keepFromStep == float64(int(keepFromStep)) {
+		step = int(keepFromStep)
 	}
 	anchor, _ := live.Val("anchorToolCallId").(string)
-	toolAnchorPart := -1
-	if anchor != "" {
-		for i, p := range parts {
-			if o, _ := jsonx.AsObject(p); o != nil {
-				if id, ok := o.Val("toolCallId").(string); ok && id == anchor {
-					toolAnchorPart = i
-					break
-				}
+	keep, steps := -1, 0 // the index in turnBubbles of the one the tail starts in
+	keepFromPart := -1
+	for i, b := range turnBubbles {
+		steps += len(b.stepStarts)
+		if from := b.stepOf(anchor); from >= 0 && keep < 0 {
+			keep, keepFromPart = i, from
+		}
+		if step >= 0 && step < len(b.stepStarts) {
+			if at := b.stepStarts[step]; keep < 0 || (keep == i && at < keepFromPart) {
+				keep, keepFromPart = i, at
+			}
+			if from := b.stepOf(anchor); from >= 0 && from != b.stepStarts[step] {
+				log.Printf("[AutoCompact] Live compaction kept tail on bubble %s starts at step %s (part %d); its first tool call %s is at part %d; keeping from part %d",
+					b.id, jsonx.FormatNumber(keepFromStep), b.stepStarts[step], anchor, from, keepFromPart)
 			}
 		}
-		if toolAnchorPart >= 0 {
-			for toolAnchorPart > 0 && partType(toolAnchorPart) != "step-start" {
-				toolAnchorPart--
-			}
+		if step >= 0 {
+			step -= len(b.stepStarts) // counted over the whole turn
 		}
-	}
-	keepFromPart = -1
-	if toolAnchorPart >= 0 && stepBoundary >= 0 {
-		keepFromPart = min(toolAnchorPart, stepBoundary)
-		if toolAnchorPart != stepBoundary {
-			log.Printf("[AutoCompact] Live compaction kept tail on bubble %s starts at step %s (part %d); its first tool call %s is at part %d; keeping from part %d",
-				in.BubbleID, jsonx.FormatNumber(keepFromStep), stepBoundary, anchor, toolAnchorPart, keepFromPart)
-		}
-	} else if toolAnchorPart >= 0 {
-		keepFromPart = toolAnchorPart
-	} else {
-		keepFromPart = stepBoundary
 	}
 	if keepFromPart < 0 {
 		name := anchor
@@ -173,24 +217,41 @@ func liveCompactionTx(ctx context.Context, tx *sql.Tx, in LiveCompaction) (marke
 			name = "(none)"
 		}
 		log.Printf("[AutoCompact] Live compaction not persisted: kept-tail anchor %s is not in bubble %s and step %s is past its %d steps",
-			name, in.BubbleID, jsonx.FormatNumber(keepFromStep), len(stepStarts))
+			name, in.BubbleID, jsonx.FormatNumber(keepFromStep), steps)
 		err = errLiveNotPersisted
 		return
 	}
+	kept := turnBubbles[keep]
+	w.bubbleID, w.keepFromPart, w.partCount = kept.id, keepFromPart, kept.parts
 
 	thread, err := threadsTable.One(tx, `WHERE "id" = ?`, in.ThreadID)
 	if err != nil {
 		return
 	}
 	var activePath map[string]bool
+	folded := map[string]bool{} // this turn's rows before the kept bubble: its earlier bubbles and the steers between
 	if thread != nil {
 		if meta, _ := jsonx.AsObject(thread.Val("metadata")); meta != nil {
 			if ap, ok := meta.Val("activePath").([]any); ok {
 				activePath = make(map[string]bool, len(ap))
+				last := ""
+				inTurn := false
 				for _, v := range ap {
-					if s, ok := v.(string); ok {
-						activePath[s] = true
+					s, ok := v.(string)
+					if !ok {
+						continue
 					}
+					activePath[s] = true
+					last = s
+					inTurn = (inTurn || s == turnBubbles[0].id) && s != kept.id
+					if inTurn {
+						folded[s] = true
+					}
+				}
+				if in.OnlyIfLast && last != in.BubbleID {
+					log.Printf("[AutoCompact] Live compaction not persisted: thread %s went on past the stopped bubble %s", in.ThreadID, in.BubbleID)
+					err = errLiveNotPersisted
+					return
 				}
 			}
 		}
@@ -211,7 +272,7 @@ func liveCompactionTx(ctx context.Context, tx *sql.Tx, in LiveCompaction) (marke
 		}
 		id, _ := row.Val("id").(string)
 		meta, _ := jsonx.AsObject(row.Val("metadata"))
-		if id == in.BubbleID || (meta != nil && jsonx.Truthy(meta.Val("isCompacted"))) {
+		if id == kept.id || (meta != nil && jsonx.Truthy(meta.Val("isCompacted"))) {
 			continue
 		}
 		if activePath != nil && !activePath[id] {
@@ -224,23 +285,23 @@ func liveCompactionTx(ctx context.Context, tx *sql.Tx, in LiveCompaction) (marke
 		}
 		ms, ok := dateParseISO(created)
 		thisTurnIndicator := meta != nil && meta.Val("isCompactionIndicator") == true && ok && ms >= in.TurnStartedAtMs
-		if !history[uiID] && !thisTurnIndicator {
+		if !history[uiID] && !thisTurnIndicator && !folded[id] {
 			continue
 		}
-		marked = append(marked, id)
+		w.marked = append(w.marked, id)
 	}
 	if keepFromPart > 0 {
-		marked = append(marked, in.BubbleID)
+		w.marked = append(w.marked, kept.id)
 	}
 	// A lone surrogate in a row Go would rewrite is Node's to keep.
-	if bad, e := surrogateCols(tx, marked); e != nil || bad {
+	if bad, e := surrogateCols(tx, w.marked); e != nil || bad {
 		log.Printf("[local-finish] thread %s: gap: a compacted row holds a lone surrogate; the live compaction is not persisted", in.ThreadID)
 		err = errLiveNotPersisted
 		return
 	}
-	for _, id := range marked {
+	for _, id := range w.marked {
 		patch := jsonx.NewObject()
-		if id == in.BubbleID && keepFromPart > 0 {
+		if id == kept.id && keepFromPart > 0 {
 			patch.Set("compactedPartsBefore", keepFromPart)
 		} else {
 			patch.Set("isCompacted", true)
@@ -250,21 +311,21 @@ func liveCompactionTx(ctx context.Context, tx *sql.Tx, in LiveCompaction) (marke
 		}
 	}
 
-	idsAny := make([]any, len(marked))
-	for i, id := range marked {
+	idsAny := make([]any, len(w.marked))
+	for i, id := range w.marked {
 		idsAny[i] = id
 	}
 	uiID := "compaction-" + strconv.FormatInt(time.Now().UnixMilli(), 10)
 	part := jsonx.NewObject()
 	part.Set("type", "text")
-	part.Set("text", in.Text(len(marked)))
+	part.Set("text", in.Text(len(w.marked)))
 	msg := jsonx.NewObject()
 	msg.Set("id", uiID)
 	msg.Set("role", "assistant")
 	msg.Set("parts", []any{part})
 	meta := jsonx.NewObject()
 	meta.Set("isCompactionIndicator", true)
-	meta.Set("compactedMessageCount", len(marked))
+	meta.Set("compactedMessageCount", len(w.marked))
 	meta.Set("compactedMessageIds", idsAny)
 	meta.Set("compactionSummary", live.Val("summary"))
 	meta.Set("originalTokens", live.Val("originalTokens"))
@@ -277,14 +338,14 @@ func liveCompactionTx(ctx context.Context, tx *sql.Tx, in LiveCompaction) (marke
 	if through, ok := live.Val(compaction.ToolOutputsClearedKey).(string); ok && through != "" {
 		meta.Set(compaction.ToolOutputsClearedKey, through)
 	}
-	indicatorID = in.ThreadID + "--" + uiID
+	w.indicatorID = in.ThreadID + "--" + uiID
 	err = msgtree.InsertTx(ctx, tx, msgtree.Request{
 		ThreadID: in.ThreadID,
 		Row: msgtree.Row{
-			ID:       indicatorID,
+			ID:       w.indicatorID,
 			Message:  jsonx.MarshalString(msg),
 			Metadata: jsonx.MarshalString(meta),
-			SlotID:   indicatorID,
+			SlotID:   w.indicatorID,
 		},
 		AppendToActivePath: true,
 		ParentFromPath:     true,

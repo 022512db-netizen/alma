@@ -129,6 +129,23 @@ func TestPersistLiveCompaction(t *testing.T) {
 	if svc.PersistLiveCompaction(ctx, in2, push) || count("t2") != 0 || meta("t2--u1") != `{}` {
 		t.Errorf("no anchor wrote: %d %s", count("t2"), meta("t2--u1"))
 	}
+	// A stopped turn's thread that went on already: nothing.
+	thread(t, db, "t5", "T", `{"activePath":["t5--u1","t5--b","t5--u2"]}`)
+	for _, id := range []string{"u1", "b", "u2"} {
+		message(t, db, "t5--"+id, "t5", "t5--"+id, ts, ts)
+	}
+	exec(t, db, `UPDATE chat_messages SET message = '{"id":"b","role":"assistant","parts":[{"type":"step-start"},{"type":"tool-x","toolCallId":"c1"}]}' WHERE id = 't5--b'`)
+	in5 := in
+	in5.ThreadID, in5.BubbleID, in5.HistoryUIIDs, in5.OnlyIfLast = "t5", "t5--b", []string{"u1"}, true
+	in5.Live = liveObj(t, `{"summary":"S","originalTokens":9000,"compactedTokens":1000,"anchorToolCallId":"c1","keepFromStep":0}`)
+	if svc.PersistLiveCompaction(ctx, in5, push) || count("t5") != 0 || meta("t5--u1") != `{}` {
+		t.Errorf("a thread that went on: %d %s", count("t5"), meta("t5--u1"))
+	}
+	exec(t, db, `UPDATE chat_threads SET metadata = '{"activePath":["t5--u1","t5--b"]}' WHERE id = 't5'`)
+	if !svc.PersistLiveCompaction(ctx, in5, push) || count("t5") != 1 || meta("t5--u1") != `{"isCompacted":true}` || meta("t5--b") != `{}` {
+		t.Errorf("a stopped turn's: %d %s %s", count("t5"), meta("t5--u1"), meta("t5--b"))
+	}
+
 	thread(t, db, "t3", "T", `{"activePath":["t3--u1","t3--b"]}`)
 	message(t, db, "t3--u1", "t3", "t3--u1", ts, ts)
 	message(t, db, "t3--b", "t3", "t3--b", ts, ts)
@@ -139,5 +156,51 @@ func TestPersistLiveCompaction(t *testing.T) {
 	in3.Live = liveObj(t, `{"summary":"S","originalTokens":9000,"compactedTokens":1000,"anchorToolCallId":null,"keepFromStep":0}`)
 	if svc.PersistLiveCompaction(ctx, in3, push) || count("t3") != 0 || meta("t3--u1") != `{"x":"\ud800"}` {
 		t.Errorf("surrogate wrote: %d %s", count("t3"), meta("t3--u1"))
+	}
+}
+
+// A steered turn writes a bubble per steer. The kept tail may start in any
+// of them: the turn's bubbles and steers before it are the summary's, the
+// ones after it stay whole (postmortem/412).
+func TestPersistLiveCompactionOfASteeredTurn(t *testing.T) {
+	for name, c := range map[string]struct{ live, u1, a, s, b string }{
+		"kept from the last bubble": {`"anchorToolCallId":"c3","keepFromStep":3`,
+			`{"isCompacted":true}`, `{"isCompacted":true}`, `{"isCompacted":true}`, `{"compactedPartsBefore":2}`},
+		"kept from the first bubble, compacted before the steer": {`"anchorToolCallId":"c2","keepFromStep":1`,
+			`{"isCompacted":true}`, `{"compactedPartsBefore":2}`, `{}`, `{}`},
+		"no tool call in the tail: by the turn's steps": {`"anchorToolCallId":null,"keepFromStep":3`,
+			`{"isCompacted":true}`, `{"isCompacted":true}`, `{"isCompacted":true}`, `{"compactedPartsBefore":2}`},
+		"kept from the last bubble's start": {`"anchorToolCallId":null,"keepFromStep":2`,
+			`{"isCompacted":true}`, `{"isCompacted":true}`, `{"isCompacted":true}`, `{}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, _, svc := setupB26(t)
+			thread(t, db, "t", "T", `{"activePath":["t--u1","t--a","t--s","t--b"]}`)
+			for i, id := range []string{"u1", "a", "s", "b"} {
+				at := "2026-01-01T00:00:0" + strconv.Itoa(i+1) + ".000Z"
+				message(t, db, "t--"+id, "t", "t--"+id, at, at)
+			}
+			exec(t, db, `UPDATE chat_messages SET message = '{"id":"a","role":"assistant","parts":[{"type":"step-start"},{"type":"tool-x","toolCallId":"c1"},{"type":"step-start"},{"type":"tool-x","toolCallId":"c2"}]}' WHERE id = 't--a'`)
+			exec(t, db, `UPDATE chat_messages SET message = '{"id":"b","role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"x"},{"type":"step-start"},{"type":"tool-x","toolCallId":"c3"}]}' WHERE id = 't--b'`)
+			in := LiveCompaction{ThreadID: "t", BubbleID: "t--b", EarlierBubbleIDs: []string{"t--gone", "t--a"},
+				Live:         liveObj(t, `{"summary":"S","originalTokens":9000,"compactedTokens":1000,`+c.live+`}`),
+				HistoryUIIDs: []string{"u1"}, TurnStartedAtMs: 1767225601500,
+				Text: func(n int) string { return strconv.Itoa(n) }}
+			if !svc.PersistLiveCompaction(context.Background(), in, nil) {
+				t.Fatal("not persisted")
+			}
+			for id, want := range map[string]string{"u1": c.u1, "a": c.a, "s": c.s, "b": c.b} {
+				var m string
+				_ = db.QueryRow(`SELECT metadata FROM chat_messages WHERE id = ?`, "t--"+id).Scan(&m)
+				if m != want {
+					t.Errorf("%s: %s, want %s", id, m, want)
+				}
+			}
+			var ind string
+			_ = db.QueryRow(`SELECT metadata FROM chat_messages WHERE id LIKE 't--compaction-%'`).Scan(&ind)
+			if !strings.Contains(ind, `"liveTurnMessageId":"t--b"`) {
+				t.Errorf("indicator: %s", ind)
+			}
+		})
 	}
 }

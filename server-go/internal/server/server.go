@@ -1165,8 +1165,8 @@ func New(cfg Config) *Server {
 				push := func(ctx context.Context, typ string, data any) error {
 					return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
 				}
-				return ths.PersistLiveCompaction(ctx, threadshttp.LiveCompaction{ThreadID: w.ThreadID, BubbleID: w.BubbleID, Live: w.Live,
-					HistoryUIIDs: w.HistoryUIIDs, TurnStartedAtMs: w.TurnStartedAtMs, Truncated: w.Truncated, Text: w.Text}, push)
+				return ths.PersistLiveCompaction(ctx, threadshttp.LiveCompaction{ThreadID: w.ThreadID, BubbleID: w.BubbleID, EarlierBubbleIDs: w.EarlierBubbleIDs, Live: w.Live,
+					HistoryUIIDs: w.HistoryUIIDs, TurnStartedAtMs: w.TurnStartedAtMs, Truncated: w.Truncated, OnlyIfLast: w.OnlyIfLast, Text: w.Text}, push)
 			}
 			tr.EstimateContext = func(ctx context.Context, threadID, systemPrompt string) (float64, error) {
 				db := s.DB()

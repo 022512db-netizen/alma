@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -349,8 +350,8 @@ func TestLocalFinishGenDelete(t *testing.T) {
 // TestLocalFinishLiveCompaction: a successful Node-less turn with a
 // live-only compaction writes it (threadshttp.PersistLiveCompaction) with
 // the finish state's history ids and the turn's start; a pre-send
-// compaction's survivors replace them; a steering fold, a captured stream
-// error or no start time write nothing.
+// compaction's survivors replace them; a steered turn hands its earlier
+// bubbles over too; no start time writes nothing.
 func TestLocalFinishLiveCompaction(t *testing.T) {
 	live := json.RawMessage(`{"summary":"S","originalTokens":9000,"compactedTokens":1000,"compactedCount":2,"anchorToolCallId":"c1","keepFromStep":1}`)
 	run := func(set func(tr *turn)) []LiveCompactionWrite {
@@ -388,9 +389,12 @@ func TestLocalFinishLiveCompaction(t *testing.T) {
 	if got := run(func(tr *turn) { tr.presendUIIDs = []string{"a1"} }); len(got) != 1 || strings.Join(got[0].HistoryUIIDs, ",") != "a1" {
 		t.Fatalf("pre-send survivors: %+v", got)
 	}
+	if got := run(func(tr *turn) { tr.setBubbleID("th--a0", "a0"); tr.setBubbleID("th--a", "a"); tr.steerFolded = true }); len(got) != 1 ||
+		!slices.Equal(got[0].EarlierBubbleIDs, []string{"th--a0"}) || got[0].OnlyIfLast {
+		t.Fatalf("steered: %+v", got)
+	}
 	for name, set := range map[string]func(*turn){
-		"steers folded": func(tr *turn) { tr.steerFolded = true },
-		"no start":      func(tr *turn) { tr.p.TurnStartedAtMs = 0 },
+		"no start": func(tr *turn) { tr.p.TurnStartedAtMs = 0 },
 	} {
 		if got := run(set); len(got) != 0 {
 			t.Errorf("%s wrote", name)
