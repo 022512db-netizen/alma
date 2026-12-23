@@ -5,6 +5,8 @@ package fswatch
 import (
 	"strings"
 	"sync/atomic"
+
+	"golang.org/x/sys/unix"
 )
 
 // Quiet says whether anything under a folder may have changed: a caller
@@ -22,6 +24,10 @@ const quietLatency = 1.0
 
 // WatchQuiet watches root, but for its child folder skip ("" for none).
 func WatchQuiet(root, skip string) (*Quiet, error) {
+	var fs unix.Statfs_t
+	if err := unix.Statfs(root, &fs); err == nil && fs.Flags&unix.MNT_LOCAL == 0 {
+		return nil, ErrNotLocal
+	}
 	q := &Quiet{}
 	s, err := openFSEvents(root, quietLatency, fseNoDefer, func(rel string, all bool) {
 		if !all && skip != "" && (rel == skip || strings.HasPrefix(rel, skip+"/")) {

@@ -97,7 +97,8 @@ func TestLandedQuiet(t *testing.T) {
 	ask("no submodules", true, false)
 
 	// Files written within refsRacy aren't trusted.
-	refsNow = time.Now
+	before := time.Now() // stopped here: a loaded machine takes seconds over a commit
+	refsNow = func() time.Time { return before }
 	landedGitT(t, clone, "commit", "-q", "--allow-empty", "-m", "e")
 	ask("fresh", true, true)
 	ask("fresh again", true, true)
@@ -108,6 +109,11 @@ func TestLandedQuiet(t *testing.T) {
 		t.Fatal("closed while in use")
 	}
 	now += quietIdle.Milliseconds()
+	c.quiet.sweepIdle()
+	if w.closed.Load() {
+		t.Fatal("closed over a still tree")
+	}
+	w.seq.Add(1)
 	c.quiet.sweepIdle()
 	if !w.closed.Load() || len(c.quiet.m) != 0 || c.quiet.sweep != nil {
 		t.Fatalf("left watching: %v", c.quiet.m)

@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,10 +22,15 @@ import (
 
 const (
 	// quietMaxAge is how long an answer stands before git is asked again all
-	// the same: a global gitignore, or a write the watch can't see.
-	quietMaxAge = 10 * time.Minute
-	// quietIdle is how long the watches outlive the last question.
+	// the same, one work tree at a time (askAgain): a write the watch can't
+	// see.
+	quietMaxAge = time.Hour
+	// quietIdle is how long the watch of a tree that changes outlives the
+	// last question: each change wakes it, and git is to be asked anyway.
 	quietIdle = 3 * time.Minute
+	// quietKeep is how long a still tree's outlives it. That one costs
+	// nothing, and saves the git status when somebody looks at Alma again.
+	quietKeep = 24 * time.Hour
 	// quietMax is how many work trees are watched; the rest ask git.
 	quietMax = 96
 )
@@ -53,6 +59,7 @@ type landedQuiet struct {
 	m     map[string]*quietTree
 	sweep *time.Timer
 	off   bool // no watch on this system
+	again askAgain
 
 	open func(top string) (treeWatch, error) // tests
 	now  func() time.Time                    // tests
@@ -84,7 +91,8 @@ func (q *landedQuiet) of(ctx context.Context, run gitRun, cwd, top string) (int,
 	// Noted before git looks: what changes while it does counts as after.
 	seq := t.watch.Seq()
 	q.mu.Lock()
-	if t.kept && t.key == key && t.seq == seq && now.Sub(t.at) < quietMaxAge && !now.Before(t.at) {
+	if t.kept && t.key == key && t.seq == seq && !now.Before(t.at) &&
+		(now.Sub(t.at) < quietMaxAge || !q.again.turn(now.UnixMilli())) {
 		n, times := t.changes, t.times
 		q.mu.Unlock()
 		return n, times, true
@@ -117,6 +125,9 @@ func (q *landedQuiet) tree(top string, now time.Time) *quietTree {
 		open = openQuiet
 	}
 	w, err := open(top)
+	if errors.Is(err, fswatch.ErrNotLocal) {
+		return nil
+	}
 	if err != nil {
 		q.off = len(q.m) == 0
 		return nil
@@ -132,13 +143,15 @@ func (q *landedQuiet) tree(top string, now time.Time) *quietTree {
 	return t
 }
 
-// sweepIdle closes the watches nobody has asked about in a while.
+// sweepIdle closes the watches nobody has asked about in a while: soon where
+// something changed since, after quietKeep where all is still.
 func (q *landedQuiet) sweepIdle() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	now := q.clock()
 	for top, t := range q.m {
-		if now.Sub(t.asked) >= quietIdle {
+		idle := now.Sub(t.asked)
+		if idle >= quietKeep || (idle >= quietIdle && (!t.kept || t.seq != t.watch.Seq())) {
 			t.watch.Close()
 			delete(q.m, top)
 		}
@@ -153,8 +166,8 @@ func (q *landedQuiet) sweepIdle() {
 }
 
 // statusKey is a stamp of what git status reads outside the work tree's
-// files: the commit HEAD is at, the index, the repository's own ignores and
-// settings. "" when it can't tell: no git dir found, submodules (their
+// files: the commit HEAD is at, the index, the ignores and settings of the
+// repository and the user. "" when it can't tell: no git dir found, submodules (their
 // commits live in .git), reftable refs, or one of them written within
 // refsRacy.
 func statusKey(cwd, top string) string {
@@ -204,8 +217,31 @@ func statusKey(cwd, top string) string {
 	stat(filepath.Join(common, "info", "exclude"))
 	stat(filepath.Join(common, "config"))
 	stat(filepath.Join(gitDir, "config.worktree"))
+	for _, p := range userGitFiles() {
+		stat(p)
+	}
 	if fresh {
 		return ""
 	}
 	return b.String()
 }
+
+// userGitFiles are the user's git settings and the usual places of their
+// ignores.
+var userGitFiles = sync.OnceValue(func() []string {
+	var out []string
+	if p := os.Getenv("GIT_CONFIG_GLOBAL"); p != "" {
+		out = append(out, p)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return out
+	}
+	conf := os.Getenv("XDG_CONFIG_HOME")
+	if conf == "" {
+		conf = filepath.Join(home, ".config")
+	}
+	return append(out,
+		filepath.Join(home, ".gitconfig"), filepath.Join(home, ".gitignore"), filepath.Join(home, ".gitignore_global"),
+		filepath.Join(conf, "git", "config"), filepath.Join(conf, "git", "ignore"))
+})

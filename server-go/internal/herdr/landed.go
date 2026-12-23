@@ -106,6 +106,13 @@ func landedRead(ctx context.Context, run gitRun, cwd string, changesOf landedCha
 	if !ok {
 		return nil, landedRefs{}, nil
 	}
+	r := landedRefs{branch: branch, base: base, ahead: landedAhead(ctx, run, cwd, base), top: top}
+	return landedFrom(r, changes), r, times
+}
+
+// landedAhead is how many commits HEAD has that base lacks: 0 when what they
+// change is in base some other way.
+func landedAhead(ctx context.Context, run gitRun, cwd, base string) int {
 	ahead := 0
 	if out, err := run(ctx, []string{"rev-list", "--count", base + "..HEAD"}, cwd); err == nil {
 		ahead, _ = strconv.Atoi(strings.TrimSpace(out))
@@ -113,8 +120,7 @@ func landedRead(ctx context.Context, run gitRun, cwd string, changesOf landedCha
 	if ahead > 0 && (mergesToNothing(ctx, run, cwd, base) || landsByContent(ctx, run, cwd, base)) {
 		ahead = 0
 	}
-	r := landedRefs{branch: branch, base: base, ahead: ahead, top: top}
-	return landedFrom(r, changes), r, times
+	return ahead
 }
 
 // landedChangesOf is landedChanges, or landedQuiet's of.
@@ -144,6 +150,7 @@ type landedRefs struct {
 	branch, base string
 	ahead        int
 	top          string // the work tree's top folder, "" when git didn't say
+	from         gitCommits
 }
 
 func landedFrom(r landedRefs, changes int) *herdrLanded {
@@ -169,17 +176,36 @@ func (c *landedCache) lookup(ctx context.Context, cwd string) *herdrLanded {
 func (c *landedCache) lookupTimes(ctx context.Context, cwd string) (*herdrLanded, []int64) {
 	gitDir, stamp, ok := gitRefsStamp(cwd, refsNow())
 	if !ok {
+		if noBase(cwd) {
+			return nil, nil
+		}
 		l, _, times := landedRead(ctx, c.run, cwd, c.quiet.of)
 		return l, times
 	}
-	if r, ok := c.refs.get(cwd, gitDir, stamp, c.nowMS()); ok {
-		changes, times, ok := c.quiet.of(ctx, c.run, cwd, r.top)
+	at := c.nowMS()
+	kept, found := c.refs.get(cwd, gitDir, stamp, at)
+	var from gitCommits
+	if found != refsStand {
+		if noBase(cwd) {
+			c.refs.forget(cwd)
+			return nil, nil
+		}
+		// Before git looks: what moves meanwhile is seen the next time.
+		from = readGitCommits(cwd)
+	}
+	if found == refsMoved {
+		if r, ok := c.moved(ctx, cwd, kept, from); ok {
+			c.refs.move(cwd, gitDir, stamp, r)
+			kept, found = r, refsStand
+		}
+	}
+	if found == refsStand {
+		changes, times, ok := c.quiet.of(ctx, c.run, cwd, kept.top)
 		if !ok {
 			return nil, nil
 		}
-		return landedFrom(r, changes), times
+		return landedFrom(kept, changes), times
 	}
-	at := c.nowMS()
 	l, r, times := landedRead(ctx, c.run, cwd, c.quiet.of)
 	if l == nil {
 		c.refs.forget(cwd)
@@ -191,8 +217,30 @@ func (c *landedCache) lookupTimes(ctx context.Context, cwd string) (*herdrLanded
 			return l, times // git looks elsewhere than findGitDir: ask it each time
 		}
 	}
+	r.from = from
 	c.refs.put(cwd, gitDir, stamp, at, r)
 	return l, times
+}
+
+// moved is was, a folder's refs before some ref file changed, brought up to
+// date. A push to main moves origin/main for every worktree of the
+// repository: a branch that had landed needs no git of its own, only that
+// the new main holds the old one, asked once for all of them. false when git
+// has to be asked for everything.
+func (c *landedCache) moved(ctx context.Context, cwd string, was landedRefs, now gitCommits) (landedRefs, bool) {
+	if now.names == "" || was.from.names != now.names || was.from.extra != now.extra {
+		return landedRefs{}, false
+	}
+	r := was
+	r.from = now
+	still := was.from.head == now.head
+	switch {
+	case still && was.from.base == now.base:
+	case still && was.ahead == 0 && c.bases.holds(ctx, c.run, cwd, now.common, was.from.base, now.base):
+	default:
+		r.ahead = landedAhead(ctx, c.run, cwd, r.base)
+	}
+	return r, ctx.Err() == nil
 }
 
 // mergesToNothing is mergesToNothing: merging HEAD into base leaves base's
@@ -230,6 +278,7 @@ type landedCache struct {
 
 	refs  refsMemo[landedRefs]
 	quiet landedQuiet
+	bases baseMoves
 
 	run   gitRun       // tests
 	nowMS func() int64 // tests

@@ -10,6 +10,20 @@ import (
 // keep is KEEP_MS.
 const keep = 10 * time.Minute
 
+// keepStill is how long an answer stands while its folder's stamp does
+// (stamper): listing a big checkout's files and scaling its pictures again
+// every ten minutes found the same logo.
+const keepStill = 6 * time.Hour
+
+// stamper is Files that can say cheaply whether a folder is as it was.
+type stamper interface {
+	// RootStands is whether root is still the checkout cwd is in.
+	RootStands(cwd, root string) bool
+	// Stamp changes when files are added to the checkout at root or taken
+	// from it; "" when it can't tell.
+	Stamp(root string) string
+}
+
 // PaneSpace is a pane's folder: on this machine (Machine ""), or on
 // another of hc's.
 type PaneSpace struct {
@@ -26,9 +40,10 @@ type rootEntry struct {
 }
 
 type iconEntry struct {
-	at   time.Time
-	once sync.Once
-	icon *Icon
+	at    time.Time
+	stamp string
+	once  sync.Once
+	icon  *Icon
 }
 
 // Icons is HerdrProjectIcons: every workspace's logo, one look per folder,
@@ -60,7 +75,14 @@ func (c *Icons) root(files Files, machine, cwd string) (string, bool) {
 		c.rootOf = map[string]*rootEntry{}
 	}
 	e := c.rootOf[key]
-	if e == nil || c.now().Sub(e.at) >= keep {
+	if e != nil && c.now().Sub(e.at) >= keep {
+		st, ok := files.(stamper)
+		e.once.Do(func() {}) // looked for ten minutes ago: e.root is there to read
+		if !ok || c.now().Sub(e.at) >= keepStill || !e.ok || !st.RootStands(cwd, e.root) {
+			e = nil
+		}
+	}
+	if e == nil {
 		e = &rootEntry{at: c.now()}
 		c.rootOf[key] = e
 	}
@@ -76,8 +98,12 @@ func (c *Icons) icon(files Files, machine, root string) *Icon {
 		c.byRoot = map[string]*iconEntry{}
 	}
 	e := c.byRoot[key]
-	if e == nil || c.now().Sub(e.at) >= keep {
-		e = &iconEntry{at: c.now()}
+	stamp := ""
+	if st, ok := files.(stamper); ok && (e == nil || c.now().Sub(e.at) >= keep) {
+		stamp = st.Stamp(root)
+	}
+	if e == nil || (c.now().Sub(e.at) >= keep && (stamp == "" || stamp != e.stamp || c.now().Sub(e.at) >= keepStill)) {
+		e = &iconEntry{at: c.now(), stamp: stamp}
 		c.byRoot[key] = e
 	}
 	c.mu.Unlock()

@@ -79,6 +79,44 @@ func (l Local) Root(cwd string) (string, bool) {
 	return root, true
 }
 
+// RootStands is whether the first .git from cwd up is root's: git answers
+// with root then, as it did.
+func (l Local) RootStands(cwd, root string) bool {
+	for dir := filepath.Clean(cwd); ; {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return dir == root
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return false
+		}
+		dir = up
+	}
+}
+
+// Stamp is the times of the checkout's index and top folder.
+func (l Local) Stamp(root string) string {
+	gitDir := filepath.Join(root, ".git")
+	if b, err := os.ReadFile(gitDir); err == nil { // a worktree's
+		g, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+		if !ok {
+			return ""
+		}
+		if gitDir = filepath.FromSlash(g); !filepath.IsAbs(gitDir) {
+			gitDir = filepath.Join(root, gitDir)
+		}
+	}
+	index, err := os.Stat(filepath.Join(gitDir, "index"))
+	if err != nil {
+		return ""
+	}
+	top, err := os.Stat(root)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprint(index.ModTime().UnixNano(), " ", index.Size(), " ", top.ModTime().UnixNano())
+}
+
 func (l Local) Images(root string) ([]string, error) {
 	if listed, ok := l.git(root, append([]string{"ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}, imageGlobs...)...); ok {
 		var out []string

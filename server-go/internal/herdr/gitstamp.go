@@ -19,8 +19,28 @@ import (
 // git status (whether it has changes, which no ref tells).
 
 // refsMaxAge is how long an answer kept by refs stands before git is asked
-// again all the same.
-const refsMaxAge = 5 * 60_000 // ms
+// again all the same, one folder at a time (askAgain). It was five minutes:
+// whoever came back to Alma after that had git asked about every folder at
+// once.
+const refsMaxAge = 60 * 60_000 // ms
+
+// askAgain says when an answer that stands may be asked for again only
+// because it is old: one a minute, so that many of one age don't all go at
+// once. Until its turn comes the old answer is served.
+type askAgain struct {
+	last int64
+	any  bool
+}
+
+const askAgainEvery = 60_000 // ms
+
+func (a *askAgain) turn(now int64) bool {
+	if a.any && now >= a.last && now-a.last < askAgainEvery {
+		return false
+	}
+	a.last, a.any = now, true
+	return true
+}
 
 // refsRacy is how recent a ref file's change may be and still be trusted: a
 // file system that keeps times to the second (HFS+) shows two writes in one
@@ -180,28 +200,51 @@ func gitDirIs(out, gitDir string) bool {
 // refsMemo keeps, by folder, a value read from git refs, while the folder's
 // gitRefsStamp stays as it was (and refsMaxAge).
 type refsMemo[T any] struct {
-	mu sync.Mutex
-	m  map[string]refsKept[T]
+	mu    sync.Mutex
+	m     map[string]refsKept[T]
+	again askAgain
 }
 
 type refsKept[T any] struct {
 	gitDir, stamp string
-	at            int64
+	at            int64 // when git was asked for all of v
 	v             T
 }
 
+// refsFound is what refsMemo knows of a folder.
+type refsFound int
+
+const (
+	refsNone  refsFound = iota // nothing, or it's time to ask git again
+	refsMoved                  // the value from before a ref file changed
+	refsStand                  // the value, still so
+)
+
 const maxRefsMemo = 256
 
-// get is what was kept for cwd while its refs read stamp, if anything.
-func (r *refsMemo[T]) get(cwd, gitDir, stamp string, now int64) (T, bool) {
+// get is what was kept for cwd, and whether its refs still read stamp.
+func (r *refsMemo[T]) get(cwd, gitDir, stamp string, now int64) (T, refsFound) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	k, ok := r.m[cwd]
-	if !ok || k.gitDir != gitDir || k.stamp != stamp || now-k.at >= refsMaxAge || now < k.at {
+	if !ok || k.gitDir != gitDir || now < k.at || (now-k.at >= refsMaxAge && r.again.turn(now)) {
 		var zero T
-		return zero, false
+		return zero, refsNone
 	}
-	return k.v, true
+	if k.stamp != stamp {
+		return k.v, refsMoved
+	}
+	return k.v, refsStand
+}
+
+// move is put for a value worked out from the one kept before its refs moved.
+func (r *refsMemo[T]) move(cwd, gitDir, stamp string, v T) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if k, ok := r.m[cwd]; ok && k.gitDir == gitDir {
+		k.stamp, k.v = stamp, v
+		r.m[cwd] = k
+	}
 }
 
 // verified reports whether git has named gitDir as cwd's before.

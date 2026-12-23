@@ -177,12 +177,32 @@ func prTTL(p *herdrPR) int64 {
 	switch {
 	case p == nil:
 		return 120_000
+	case p.state == "MERGED":
+		return 60 * 60_000 // for good, but for its title
 	case p.state != "OPEN":
 		return 600_000
 	case p.checks == "pending":
 		return 30_000
 	}
 	return 60_000
+}
+
+const (
+	// prNoneTTL is prTTL of no PR for a branch nobody has committed to or
+	// pushed in prNoneAfter: with forty chats on forty old branches gh ran
+	// forty times every two minutes to hear that none has one.
+	prNoneTTL   = 15 * 60_000 // ms
+	prNoneAfter = 60 * 60_000 // ms
+)
+
+// ttlFor is prTTL, longer for a branch at rest without a PR.
+func (c *prCache) ttlFor(p *herdrPR, cwd, branch string, now int64) int64 {
+	if p == nil {
+		if at := branchTouched(cwd, branch); at > 0 && now-at >= prNoneAfter {
+			return prNoneTTL
+		}
+	}
+	return prTTL(p)
 }
 
 // runError is execFile's error as prs.ts reads it.
@@ -272,7 +292,7 @@ type prCache struct {
 	cache       map[string]*prEntry
 	ghDownUntil int64
 	slots       chan struct{}
-	branches    refsMemo[string]
+	branches    refsMemo[prBranch]
 
 	run   prRun        // tests
 	nowMS func() int64 // tests
@@ -294,6 +314,9 @@ func (c *prCache) init() {
 		c.slots = make(chan struct{}, c.limit)
 	})
 }
+
+// prBranch is branchOf's answer, and what the refs were called then.
+type prBranch struct{ branch, names string }
 
 type paneCwd struct{ pane, cwd string }
 
@@ -362,6 +385,11 @@ func (c *prCache) stillOn(ctx context.Context, cwd string, pr *herdrPR) bool {
 	if pr.state == "OPEN" || pr.head == "" {
 		return true
 	}
+	if gitDir, _, ok := findGitDir(cwd); ok && c.branches.verified(cwd, gitDir) {
+		if g := readGitCommits(cwd); g.head != "" {
+			return g.head == pr.head
+		}
+	}
 	out, err := c.run(ctx, "git", []string{"rev-parse", "HEAD"}, cwd)
 	if err != nil {
 		return true
@@ -386,7 +414,7 @@ func (c *prCache) lookupFolder(ctx context.Context, cwd string) *herdrPR {
 		return f.pr
 	}
 	now := c.nowMS()
-	if hit != nil && now-hit.at < prTTL(hit.pr) {
+	if hit != nil && (now-hit.at < prTTL(hit.pr) || now-hit.at < c.ttlFor(hit.pr, cwd, branch, now)) {
 		c.mu.Unlock()
 		return hit.pr
 	}
@@ -459,13 +487,22 @@ func (c *prCache) trimLocked(now int64, keep string) {
 func (c *prCache) branchOf(ctx context.Context, cwd string) string {
 	gitDir, stamp, ok := gitRefsStamp(cwd, refsNow())
 	if !ok {
+		if noRepository(cwd) {
+			return ""
+		}
 		branch, _ := c.branchOfGit(ctx, cwd)
 		return branch
 	}
-	if b, ok := c.branches.get(cwd, gitDir, stamp, c.nowMS()); ok {
-		return b
-	}
 	at := c.nowMS()
+	kept, found := c.branches.get(cwd, gitDir, stamp, at)
+	if found == refsStand {
+		return kept.branch
+	}
+	names := readGitCommits(cwd).names
+	if found == refsMoved && names != "" && names == kept.names {
+		c.branches.move(cwd, gitDir, stamp, kept) // a commit or a push: the branch is the one it was
+		return kept.branch
+	}
 	branch, repo := c.branchOfGit(ctx, cwd)
 	if !repo {
 		c.branches.forget(cwd)
@@ -477,7 +514,7 @@ func (c *prCache) branchOf(ctx context.Context, cwd string) string {
 			return branch
 		}
 	}
-	c.branches.put(cwd, gitDir, stamp, at, branch)
+	c.branches.put(cwd, gitDir, stamp, at, prBranch{branch, names})
 	return branch
 }
 

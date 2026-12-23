@@ -96,7 +96,7 @@ func TestLandedKeepsRefs(t *testing.T) {
 	}
 	ask("again", clone, true)
 	landedGitT(t, clone, "pack-refs", "--all")
-	ask("packed", clone, false)
+	ask("packed", clone, true)
 	ask("again", clone, true)
 
 	// A worktree (.git is a file) and a folder within it.
@@ -128,7 +128,8 @@ func TestLandedKeepsRefs(t *testing.T) {
 	ask("outside again", root, false)
 
 	// Refs written within refsRacy aren't trusted.
-	refsNow = time.Now
+	before := time.Now() // stopped here: a loaded machine takes seconds over a commit
+	refsNow = func() time.Time { return before }
 	landedGitT(t, clone, "commit", "-q", "--allow-empty", "-m", "e")
 	ask("fresh refs", clone, false)
 	ask("fresh refs again", clone, false)
