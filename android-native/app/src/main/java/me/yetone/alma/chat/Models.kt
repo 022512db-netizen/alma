@@ -7,6 +7,7 @@ package me.yetone.alma.chat
 import androidx.compose.runtime.Immutable
 import me.yetone.alma.support.Iso
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.saying
 import java.time.Instant
 
 @Immutable
@@ -30,6 +31,8 @@ data class ChatThread(
     val activePath: List<String>,
     val createdAt: Instant,
     val updatedAt: Instant,
+    /** The row as the server sent it, without the fields that say nothing
+     *  ([saying]): every reader takes a missing one the same way. */
     val raw: JsonValue,
 ) {
     val displayTitle: String get() = displayTitle(title)
@@ -74,6 +77,10 @@ data class ChatThread(
         /** The server only auto-names threads whose title is exactly this sentinel. */
         const val UNTITLED = "New Chat"
 
+        /** The row's switches that are off when they are missing. Not
+         *  `fastMode`: its false is the person's choice, its null is none. */
+        val FLAGS = setOf("isGenerating", "isFavorited", "isFavoritePinned", "isIncognito", "enableArtifacts")
+
         fun displayTitle(title: String): String {
             val t = title.trim()
             return if (t.isEmpty() || t == UNTITLED) "New chat" else t
@@ -98,8 +105,55 @@ data class ChatThread(
                 activePath = json["metadata"]?.get("activePath")?.array?.mapNotNull { it.string } ?: emptyList(),
                 createdAt = created,
                 updatedAt = Iso.parse(json["updatedAt"]?.string) ?: created,
-                raw = json,
+                raw = (json as JsonValue.Obj).saying(FLAGS),
             )
+        }
+    }
+}
+
+/**
+ * The chat list as the server sent it, in its order, with the ETag it had:
+ * what the next fetch asks with, and what a difference applies to
+ * (server-go/internal/threadshttp/listdelta.go). The list on screen is
+ * edited as events come in and can't stand in for it. [change]: the
+ * difference it was made with from the list before it, when that was small,
+ * for the disk copy to add ([ThreadCache.save]).
+ */
+class ThreadListing(val etag: String?, val threads: List<ChatThread>, val change: JsonValue? = null) {
+    /**
+     * This list with the server's difference applied: its rows at `gone`
+     * dropped, each of `rows` put at its index. Null when [delta] is not a
+     * difference from this list. Rows nobody touched stay the same objects.
+     */
+    fun with(delta: JsonValue, etag: String?): ThreadListing? {
+        val count = delta["count"]?.int ?: return null
+        if (delta["base"]?.string != this.etag || count < 0) return null
+        val gone = delta["gone"]?.array.orEmpty()
+        val rows = delta["rows"]?.array.orEmpty()
+        val out = ArrayList<ChatThread>(count)
+        var g = 0
+        var r = 0
+        fun put(): Boolean {
+            while (r < rows.size && rows[r][0]?.int == out.size) out.add(ChatThread.from(rows[r++][1]) ?: return false)
+            return true
+        }
+        for (i in threads.indices) {
+            if (!put()) return null
+            if (g < gone.size && gone[g].int == i) g++ else out.add(threads[i])
+        }
+        if (!put() || g != gone.size || r != rows.size || out.size != count) return null
+        return ThreadListing(etag, out, delta.takeIf { rows.size <= SMALL_CHANGE })
+    }
+
+    companion object {
+        /** Rows of the largest difference worth keeping as [change]. */
+        private const val SMALL_CHANGE = 32
+
+        /** With no ETag when a row is not a chat: a difference counts rows. */
+        fun from(json: JsonValue?, etag: String?): ThreadListing {
+            val rows = json?.array
+            val threads = rows.orEmpty().mapNotNull { ChatThread.from(it) }
+            return ThreadListing(etag.takeIf { threads.size == rows?.size }, threads)
         }
     }
 }

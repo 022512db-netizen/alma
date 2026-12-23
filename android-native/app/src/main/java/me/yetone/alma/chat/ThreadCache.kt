@@ -11,33 +11,86 @@ package me.yetone.alma.chat
 import me.yetone.alma.support.Iso
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Platform
+import me.yetone.alma.support.saying
 import java.io.File
 import java.util.concurrent.Executors
 
 class ThreadCache(val dir: File) {
-    data class Listing(val threads: List<ChatThread>, val workspaces: List<Workspace>)
+    /** [threads] to show, none of them generating; [listing]: the same as
+     *  the computer sent it, when the copy knows its ETag. */
+    data class Listing(val threads: List<ChatThread>, val workspaces: List<Workspace>, val listing: ThreadListing?)
 
     fun list(): Listing? {
         val j = read(LIST_FILE) ?: return null
         val threads = j["threads"]?.array.orEmpty().mapNotNull { ChatThread.from(it) }
         if (threads.isEmpty()) return null
-        return Listing(threads, j["workspaces"]?.array.orEmpty().mapNotNull { Workspace.from(it) })
+        val workspaces = j["workspaces"]?.array.orEmpty().mapNotNull { Workspace.from(it) }
+        val tag = j["etag"]?.string ?: return Listing(threads, workspaces, null)
+        val generating = j["generating"]?.array.orEmpty().mapNotNullTo(HashSet()) { it.string }
+        var listing = ThreadListing(tag, if (generating.isEmpty()) threads else threads.map { if (it.id in generating) it.copy(isGenerating = true) else it })
+        // The changes since, in order. One cut short by a crash, or left
+        // from another list, ends it: what came before still stands.
+        val path = File(dir, LIST_FILE).path
+        val changes = runCatching { File(dir, CHANGES_FILE).takeIf { it.exists() }?.readText() }.getOrNull().orEmpty()
+        var read = 0
+        while (read < changes.length) {
+            val end = changes.indexOf('\n', read)
+            if (end < 0) break
+            val c = JsonValue.parse(changes.substring(read, end)) ?: break
+            listing = c["change"]?.let { listing.with(it, c["etag"]?.string) } ?: break
+            read = end + 1
+        }
+        val etag = listing.etag
+        if (read == changes.length && etag != null) {
+            val last = LastList(path, etag, workspaces, changes.length)
+            io.execute { if (lastList?.path != path) lastList = last }
+        }
+        return Listing(listing.threads.map { if (it.isGenerating) it.copy(isGenerating = false) else it }, workspaces, listing)
     }
 
-    fun save(threads: List<ChatThread>, workspaces: List<Workspace>) {
-        // Snapshot lists on caller thread, then build & encode JSON off main thread.
-        val threadsSnap = threads.toList()
+    /** Keeps [listing] as the computer sent it: with its ETag, the next cold
+     *  start asks for what changed since instead of all of it. */
+    fun save(listing: ThreadListing, workspaces: List<Workspace>) {
         val workspacesSnap = workspaces.toList()
-        write(LIST_FILE) {
-            // The list's rows go without their active paths: a long chat's is
-            // thousands of ids, and the list is read on the main thread at
-            // launch. The open conversation's own copy keeps its path.
-            JsonValue.of(
-                "threads" to JsonValue.Arr(threadsSnap.map { it.cacheJSON(keepPath = false) }),
-                "workspaces" to JsonValue.Arr(workspacesSnap.map { it.cacheJSON }),
-            )
+        val key = File(dir, LIST_FILE).path
+        io.execute {
+            // Every return to the app comes here, most with the list that is
+            // already on disk or a chat or two away from it: writing it all
+            // again was most of what the app did then.
+            val last = lastList?.takeIf { it.path == key && it.workspaces == workspacesSnap && File(key).exists() }
+            if (last != null && last.etag == listing.etag) return@execute
+            lastList = null
+            val size = last?.let { addChange(it, listing) } ?: if (writeList(listing, workspacesSnap)) 0 else return@execute
+            listing.etag?.let { lastList = LastList(key, it, workspacesSnap, size) }
         }
     }
+
+    /** The changes' size with [listing]'s added; null when it isn't one
+     *  change away from [last], or it is time for the whole list again. */
+    private fun addChange(last: LastList, listing: ThreadListing): Int? {
+        val change = listing.change ?: return null
+        if (listing.etag == null || change["base"]?.string != last.etag) return null
+        val line = JsonValue.of("etag" to listing.etag, "change" to change).text + "\n"
+        val size = last.changes + line.length
+        if (size > CHANGES_LIMIT) return null
+        return runCatching { java.io.FileOutputStream(File(dir, CHANGES_FILE), true).use { it.write(line.toByteArray()) }; size }.getOrNull()
+    }
+
+    private fun writeList(listing: ThreadListing, workspaces: List<Workspace>): Boolean {
+        // First, so none is ever read on top of a list it isn't from.
+        File(dir, CHANGES_FILE).delete()
+        // The list's rows go without their active paths: a long chat's is
+        // thousands of ids, and the list is read on the main thread at
+        // launch. The open conversation's own copy keeps its path.
+        return writeNow(LIST_FILE, JsonValue.of(
+            "threads" to JsonValue.Arr(listing.threads.map { (it.cacheJSON(keepPath = false) as JsonValue.Obj).saying(ChatThread.FLAGS) }),
+            "workspaces" to JsonValue.Arr(workspaces.map { it.cacheJSON }),
+            "etag" to listing.etag,
+            "generating" to listing.threads.filter { it.isGenerating }.map { it.id },
+        )) != null
+    }
+
+    private class LastList(val path: String, val etag: String, val workspaces: List<Workspace>, val changes: Int)
 
     data class Conversation(val thread: ChatThread, val messages: List<ChatMessage>)
 
@@ -105,7 +158,7 @@ class ThreadCache(val dir: File) {
     /** A forgotten computer's folder goes with it. */
     fun clear() {
         Memory.removeUnder(dir)
-        io.execute { Memory.removeUnder(dir); dir.deleteRecursively() }
+        io.execute { Memory.removeUnder(dir); lastList = null; dir.deleteRecursively() }
     }
 
     /** Waits for the writes queued so far (tests). */
@@ -128,16 +181,20 @@ class ThreadCache(val dir: File) {
         io.execute {
             runCatching {
                 val j = build()
-                val data = j.encoded()
-                dir.mkdirs()
-                // Atomic: a half-written file must never be read back.
-                val tmp = File(dir, "$name.tmp")
-                tmp.writeBytes(data)
-                tmp.renameTo(File(dir, name))
-                onWritten?.invoke(j, data.size.toLong())
+                writeNow(name, j)?.let { onWritten?.invoke(j, it) }
             }
         }
     }
+
+    /** Its size in bytes; null when it could not be written. */
+    private fun writeNow(name: String, j: JsonValue): Long? = runCatching {
+        val data = j.encoded()
+        dir.mkdirs()
+        // Atomic: a half-written file must never be read back.
+        val tmp = File(dir, "$name.tmp")
+        tmp.writeBytes(data)
+        if (tmp.renameTo(File(dir, name))) data.size.toLong() else null
+    }.getOrNull()
 
     private fun decode(j: JsonValue): Conversation? {
         val t = ChatThread.from(j["thread"]) ?: return null
@@ -188,6 +245,14 @@ class ThreadCache(val dir: File) {
         /** Conversations kept; the least recently written go first. */
         const val THREAD_LIMIT = 40
         private const val LIST_FILE = "list.json"
+        /** What changed since [LIST_FILE] was written, a line each: the
+         *  server's own difference, about 1 KB a chat, instead of the
+         *  whole list again. Past the limit the list is written anew. */
+        private const val CHANGES_FILE = "list-changes.jsonl"
+        private const val CHANGES_LIMIT = 48 shl 10
+
+        /** What is on disk, the changes included. Only touched on [io]. */
+        private var lastList: LastList? = null
 
         private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "thread-cache").apply { isDaemon = true } }
 

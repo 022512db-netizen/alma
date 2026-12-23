@@ -35,6 +35,6 @@ class ThreadListFieldsTest {
         val threads = AlmaApi(backend).threads()
         assertEquals(listOf("t1"), threads.map { it.id })
         assertEquals(emptyList<String>(), threads[0].activePath)
-        assertEquals(listOf("GET /api/threads?fields=list"), backend.paths)
+        assertEquals(listOf("GET /api/threads?fields=list&delta=1"), backend.paths)
     }
 }

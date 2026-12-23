@@ -72,12 +72,26 @@ class JsonReaderTest {
                 both(t)
             }
             assertEquals(v, JsonValue.parse(v.text))
+            assertEquals(v.toElement().toString(), v.text)
             // Cut or changed anywhere, both still agree.
             val t = v.text
             both(t.substring(0, r.nextInt(t.length + 1)))
             val at = r.nextInt(t.length)
             both(t.replaceRange(at, at + 1, "\"\\{}[],:01e.-tn x".random(r).toString()))
         }
+    }
+
+    @Test
+    fun whatIsWrittenIsWhatTheLibraryWrites() {
+        val odd = (0..0x2ff).map { it.toChar() }.joinToString("") + "\u2028\u2029\ufeff\uffff 中文 😀 \ud83d x \ude00"
+        val v = JsonValue.Obj(linkedMapOf(
+            odd to JsonValue.Str(odd), "" to JsonValue.Str(""), "e" to JsonValue.Arr(emptyList()), "o" to JsonValue.Obj(emptyMap()), "n" to JsonValue.Null,
+            "d" to JsonValue.Arr(listOf(0.0, -0.0, 1.0, -7.0, 0.1, 1e14, 999999999999999.0, 1e15, 1.5e15, 1e300, -1e-7, 1766000000000.0, 1.0 / 3, Double.MIN_VALUE, Double.MAX_VALUE).map { JsonValue.Num(it) }),
+        ))
+        assertEquals(v.toElement().toString(), v.text)
+        assertEquals(v.toElement().toString().toByteArray().toList(), v.encoded().toList())
+        assertEquals("\"\"", JsonValue.Str("").text)
+        assertEquals("NaN", JsonValue.Num(Double.NaN).text)
     }
 
     @Test

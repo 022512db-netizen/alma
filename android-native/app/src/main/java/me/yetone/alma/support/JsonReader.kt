@@ -247,6 +247,31 @@ internal class JsonReader(private val s: String) {
     }
 }
 
+/**
+ * This object without the fields that say nothing: null, an empty list or
+ * object, and the [flags] that are false. A chat's row has 22 fields and
+ * says something in six or seven of them, two thousand rows at a time.
+ */
+internal fun JsonValue.Obj.saying(flags: Set<String>): JsonValue.Obj {
+    fun says(key: String, v: JsonValue) = when (v) {
+        JsonValue.Null -> false
+        is JsonValue.Bool -> v.value || key !in flags
+        is JsonValue.Arr -> v.value.isNotEmpty()
+        is JsonValue.Obj -> v.value.isNotEmpty()
+        else -> true
+    }
+    val n = value.entries.count { says(it.key, it.value) }
+    if (n == value.size) return this
+    if (n > SmallMap.MOST) return JsonValue.Obj(value.filter { says(it.key, it.value) })
+    val kv = arrayOfNulls<Any>(n * 2)
+    var k = 0
+    for ((key, v) in value) if (says(key, v)) {
+        kv[k++] = key
+        kv[k++] = v
+    }
+    return JsonValue.Obj(SmallMap(kv))
+}
+
 /** A few keys and their values side by side, in order: what most JSON
  *  objects are, in a quarter of a hash map's memory. */
 private class SmallMap(private val kv: Array<Any?>) : AbstractMap<String, JsonValue>() {

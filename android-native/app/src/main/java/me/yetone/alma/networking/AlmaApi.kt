@@ -15,6 +15,7 @@ import me.yetone.alma.chat.ReferenceCandidate
 import me.yetone.alma.chat.ReferenceKindInfo
 import me.yetone.alma.chat.SkillInfo
 import me.yetone.alma.chat.SubagentTaskStatus
+import me.yetone.alma.chat.ThreadListing
 import me.yetone.alma.chat.TurnRailMark
 import me.yetone.alma.chat.Workspace
 import me.yetone.alma.support.DiskCache
@@ -225,7 +226,8 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     suspend fun installDesktopUpdate(): String =
         backend.post("/api/update/install", JsonValue.Obj(emptyMap())).json?.get("status")?.string ?: "error"
 
-    suspend fun settings(): AppSettings = AppSettings.from(check(backend.get("/api/settings")).json)
+    suspend fun settings(): AppSettings = settingsRead.get("/api/settings") { AppSettings.from(it) }
+    private val settingsRead = Revalidated<AppSettings>()
 
     suspend fun setProjectThreadSort(mode: ProjectThreadSort): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("projectThreadSort" to mode.wire)))).json)
@@ -237,7 +239,28 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     suspend fun setShowLeadChildrenInUnread(on: Boolean): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("showLeadChildrenInUnread" to on)))).json)
 
-    suspend fun models(): List<ModelInfo> = check(backend.get("/api/models")).read { j -> j?.get("data")?.array.orEmpty().mapNotNull { ModelInfo.from(it) } }
+    suspend fun models(): List<ModelInfo> = modelsRead.get("/api/models") { j -> j?.get("data")?.array.orEmpty().mapNotNull { ModelInfo.from(it) } }
+    private val modelsRead = Revalidated<List<ModelInfo>>()
+
+    /**
+     * An answer asked for on every return to the app and every reconnect,
+     * kept with its ETag: one that hasn't changed comes back as an empty
+     * 304, not over the network and through the parser again.
+     */
+    private inner class Revalidated<T : Any> {
+        @Volatile private var held: Pair<String, T>? = null
+
+        suspend fun get(path: String, decode: (JsonValue?) -> T): T {
+            val held = held
+            val r = backend.request("GET", path, held?.let { mapOf("If-None-Match" to it.first) } ?: emptyMap())
+            if (r.status == 304 && held != null) return held.second
+            val v = check(r).read(decode)
+            this.held = etag(r)?.let { it to v }
+            return v
+        }
+    }
+
+    private fun etag(r: HttpResponse): String? = r.headers.entries.firstOrNull { it.key.equals("etag", true) }?.value
 
     /** The whole list is megabytes on a long history, and it is read again
      *  on every reconnect and return to the app: through the relay on a
@@ -248,17 +271,24 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
      *  long history went from 270 KB to 70 KB through the relay, read again
      *  in full whenever any chat changed, and the chat being opened waited
      *  behind it on a poor network (Discord: tangcuyu). A chat takes its
-     *  path from its own fetch; the list kept on disk never had it. */
+     *  path from its own fetch; the list kept on disk never had it.
+     *  `delta=1`: when some chats changed, the server may send only those
+     *  ([ThreadListing.with]; postmortem/419), 2 KB instead of 100. */
     suspend fun threads(): List<ChatThread> {
-        val held = threadList
-        val r = backend.request("GET", THREAD_LIST_PATH, held?.let { mapOf("If-None-Match" to it.first) } ?: emptyMap())
-        if (r.status == 304 && held != null) return held.second
-        val threads = check(r).read { j -> j?.array.orEmpty().mapNotNull { ChatThread.from(it) } }
-        val etag = r.headers.entries.firstOrNull { it.key.equals("etag", true) }?.value
-        threadList = etag?.let { it to threads }
-        return threads
+        val held = listing
+        val r = backend.request("GET", THREAD_LIST_PATH, held?.etag?.let { mapOf("If-None-Match" to it) } ?: emptyMap())
+        if (r.status == 304 && held != null) return held.threads
+        val etag = etag(r)
+        val next = check(r).read { j -> if (j?.array != null) ThreadListing.from(j, etag) else j?.let { held?.with(it, etag) } }
+            // Not a difference from the list held here: the whole one.
+            ?: check(backend.request("GET", THREAD_LIST_PATH)).let { w -> w.read { ThreadListing.from(it, etag(w)) } }
+        listing = next
+        return next.threads
     }
-    @Volatile private var threadList: Pair<String, List<ChatThread>>? = null
+
+    /** The last list the computer sent, for the disk copy; and the disk
+     *  copy, for the first fetch of a cold start. */
+    @Volatile var listing: ThreadListing? = null
 
     /** The GTD sidebar's thread labels, in their order. */
     suspend fun threadLabels(): List<me.yetone.alma.chat.ThreadLabel> =
@@ -657,7 +687,7 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         backend.put("/api/settings", JsonValue.Obj(mapOf("security" to JsonValue.Obj(mapOf("autoApproveToolRequests" to JsonValue.Bool(on)))))).isOK
 
     companion object {
-        const val THREAD_LIST_PATH = "/api/threads?fields=list"
+        const val THREAD_LIST_PATH = "/api/threads?fields=list&delta=1"
         private const val UNRESERVED = "-._~"
 
         /** `?a=1&b=2` from pairs, skipping nulls; strict percent-encoding. */

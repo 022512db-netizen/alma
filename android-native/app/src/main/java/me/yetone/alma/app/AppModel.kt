@@ -643,6 +643,7 @@ class AppModel {
         // The list as it was last time, until the computer's own answer.
         if (!threadsLoaded && threads.isEmpty()) {
             threadCache?.list()?.let { cached ->
+                api.listing = cached.listing
                 threads = cached.threads.sortedByDescending { it.updatedAt }
                 if (workspaces.isEmpty()) workspaces = cached.workspaces
             }
@@ -960,7 +961,7 @@ class AppModel {
             this.workspaces = w.await() ?: this.workspaces
             this.threadLabels = l.await() ?: this.threadLabels
             threadsLoaded = true
-            threadCache?.save(this.threads, this.workspaces)
+            api.listing?.let { threadCache?.save(it, this.workspaces) }
             newReplies.load()
             newReplies.applyReadAt(this.threads)
             if (selectedModel == null || models.none { it.id == selectedModel }) {
@@ -1444,7 +1445,7 @@ class AppModel {
             newReplies.applyReadAt(threads)
         }
         w.await()?.let { if (this.api === api && workspacesFetchSeq == wSeq) workspaces = it }
-        if (t != null && this.api === api && threadsFetchSeq == tSeq) threadCache?.save(threads, workspaces)
+        if (t != null && this.api === api && threadsFetchSeq == tSeq) api.listing?.let { threadCache?.save(it, workspaces) }
         s.await()?.let { if (this.api === api && settingsFetchSeq == sSeq) adoptSettings(it) }
         l.await()?.let { if (this.api === api && threadsFetchSeq == tSeq) threadLabels = it }
         bots.scheduleRefresh(api)

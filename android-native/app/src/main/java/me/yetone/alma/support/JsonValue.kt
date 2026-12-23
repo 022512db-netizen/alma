@@ -43,7 +43,7 @@ sealed class JsonValue {
     val isNull: Boolean get() = this is Null
 
     /** Compact JSON text, slashes unescaped (like `.withoutEscapingSlashes`). */
-    val text: String get() = toElement().toString()
+    val text: String get() = StringBuilder().also { write(it) }.toString()
     val prettyText: String get() = pretty.encodeToString(JsonElement.serializer(), sortKeys(toElement()))
     fun encoded(): ByteArray = text.toByteArray(Charsets.UTF_8)
 
@@ -52,6 +52,36 @@ sealed class JsonValue {
         val a = (this as? Obj)?.value ?: return other
         val b = (other as? Obj)?.value ?: return other
         return Obj(a + b)
+    }
+
+    /** The same text as [toElement]'s, written straight out: building that
+     *  second tree first was most of what saving a chat cost. */
+    private fun write(out: StringBuilder) {
+        when (this) {
+            Null -> out.append("null")
+            is Bool -> out.append(value)
+            is Num -> if (value == Math.rint(value) && Math.abs(value) < 1e15) out.append(value.toLong()) else out.append(value)
+            is Str -> quote(value, out)
+            is Arr -> {
+                out.append('[')
+                for (i in value.indices) {
+                    if (i > 0) out.append(',')
+                    value[i].write(out)
+                }
+                out.append(']')
+            }
+            is Obj -> {
+                out.append('{')
+                var first = true
+                for ((k, v) in value) {
+                    if (first) first = false else out.append(',')
+                    quote(k, out)
+                    out.append(':')
+                    v.write(out)
+                }
+                out.append('}')
+            }
+        }
     }
 
     fun toElement(): JsonElement = when (this) {
@@ -66,6 +96,30 @@ sealed class JsonValue {
     companion object {
         private val lenient = Json { isLenient = true; ignoreUnknownKeys = true }
         private val pretty = Json { prettyPrint = true }
+
+        private fun quote(s: String, out: StringBuilder) {
+            out.append('"')
+            var from = 0
+            for (i in s.indices) {
+                val c = s[i]
+                if (c >= ' ' && c != '"' && c != '\\') continue
+                out.append(s, from, i)
+                from = i + 1
+                when (c) {
+                    '"' -> out.append("\\\"")
+                    '\\' -> out.append("\\\\")
+                    '\n' -> out.append("\\n")
+                    '\t' -> out.append("\\t")
+                    '\r' -> out.append("\\r")
+                    '\b' -> out.append("\\b")
+                    '\u000c' -> out.append("\\f")
+                    else -> out.append("\\u00").append(HEX[c.code shr 4]).append(HEX[c.code and 15])
+                }
+            }
+            out.append(s, from, s.length).append('"')
+        }
+
+        private const val HEX = "0123456789abcdef"
 
         fun parse(text: String): JsonValue? = JsonReader(text).read() ?: parseLenient(text)
 
