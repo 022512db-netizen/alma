@@ -171,7 +171,7 @@ func (a *App) bpTabStrip(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) 
 			pfg := bzPlusHover(plus, p) // bz_tabs.go
 			plus.Transition(colorFade(hoverDuration))
 			if plus.Clicked() {
-				a.bpNewTab(w, "") // handleNewTab: the default environment
+				a.bpNewTabHere(w)
 			}
 			if plus.RightClicked() {
 				bb := plus.Bounds()

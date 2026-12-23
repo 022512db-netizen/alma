@@ -403,6 +403,34 @@ func (a *App) bpEnvByID(id string) (bpEnv, bool) {
 	return bpEnv{}, false
 }
 
+// bpEnvPick is an environment's name in the key button's menu: ticked on
+// the tab's own, and a click moves the tab there as the tab menu's
+// "Switch environment" does (a page opens again beside itself). The names
+// were plain text, and clicking one did nothing (Discord: qiuyu).
+func (a *App) bpEnvPick(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab, id, name string, dot ui.Color) {
+	cur := t.envID == id
+	bt := ui.ButtonBase(c.Key("pick")).Height(22.75).Grow(1).MinWidth(0).Gap(6.5).Padding(0, 3.25).Radius(radiusSm).
+		AlignItems(ui.Center).Label(name).Selected(cur)
+	if bt.Hovered() {
+		bt.Background(p.Muted)
+	} else {
+		bt.Background(ui.Color{}) // Selected paints the accent, dark under the name
+	}
+	if bt.Clicked() {
+		a.bpS().cookieOpen = false
+		if !cur {
+			a.bpOpenInEnv(w, t, id)
+		}
+	}
+	bt.Children(func() {
+		bpEnvDot(c, dot, 6.5)
+		ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).SingleLine().Grow(1).MinWidth(0)
+		if cur {
+			ui.Icon(c, bpICheck).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground)
+		}
+	})
+}
+
 // bpEnvSection is EnvironmentsSection: the environments with edit and
 // delete, and "New environment".
 func (a *App) bpEnvSection(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
@@ -411,11 +439,16 @@ func (a *App) bpEnvSection(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
 		ui.Text(c, i18n.T("artifactsUi.envSectionTitle", "Environments")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground)
 		ui.Text(c, i18n.T("artifactsUi.envSectionDesc", "Each environment keeps its own sign-ins, so one site can be open with different accounts.")).
 			FontSize(8.9375).LineHeight(1.4).TextColor(p.MutedForeground)
-		for _, e := range a.bpEnvs() {
+		envs := a.bpEnvs()
+		if len(envs) > 0 { // the way back, once there is somewhere to go
+			ui.Row(c.Key("bp-env-default")).FillWidth().Height(22.75).AlignItems(ui.Center).Children(func() {
+				a.bpEnvPick(c, p, w, t, "", i18n.T("artifactsUi.envDefault", "Default"), p.MutedForeground.Alpha(0.4))
+			})
+		}
+		for _, e := range envs {
 			e := e
-			ui.Row(c.Key("bp-env-" + e.ID)).FillWidth().Height(22.75).Gap(6.5).AlignItems(ui.Center).Children(func() {
-				bpEnvDot(c, ui.Hex(e.Color), 6.5)
-				ui.Text(c, e.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).SingleLine().Grow(1).MinWidth(0)
+			ui.Row(c.Key("bp-env-" + e.ID)).FillWidth().Height(22.75).Gap(3.25).AlignItems(ui.Center).Children(func() {
+				a.bpEnvPick(c, p, w, t, e.ID, e.Name, ui.Hex(e.Color))
 				if a.bpBtn(c, p, "edit", bpIPencil, i18n.T("artifactsUi.envEdit", "Edit"), true, false) {
 					cp := e
 					a.bpOpenEnvDialog(&cp)

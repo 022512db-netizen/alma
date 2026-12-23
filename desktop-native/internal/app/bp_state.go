@@ -321,6 +321,16 @@ func (a *App) bpOpenInEnv(w *bpWs, src *bpTab, envID string) {
 	w.active = t.id
 }
 
+// bpNewTabHere is the "+" button: a blank tab in the environment of the
+// tab in front, so one who switched to an account stays in it.
+func (a *App) bpNewTabHere(w *bpWs) {
+	env := ""
+	if t := w.activeTab(); t != nil {
+		env = t.envID
+	}
+	a.bpNewTab(w, env)
+}
+
 // bpNewTab appends a blank tab (in envID) and focuses the address bar.
 func (a *App) bpNewTab(w *bpWs, envID string) {
 	t := a.bpBlank(envID)

@@ -596,7 +596,7 @@ func (ss *k3LiveSess) handle(msg map[string]any) {
 					t := ss.a.bpOpenURL(w, u, "user")
 					ss.a.bpEnsureView(w, t)
 				} else {
-					ss.a.bpNewTab(w, "") // handleNewTab: the default environment
+					ss.a.bpNewTabHere(w)
 				}
 			}
 		})
