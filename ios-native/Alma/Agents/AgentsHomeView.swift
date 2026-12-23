@@ -149,11 +149,13 @@ extension AgentKind {
     /// `menuImage`, loaded once: a menu given the asset's name looks it up
     /// in the catalog each time its bar button is rebuilt, ~60 ms of
     /// each switch between Alma and herdr on a Duo (PM-376).
-    @MainActor var menuIcon: Image {
-        if let i = AgentMenuIcons.cache[menuImage] { return Image(uiImage: i) }
-        guard let i = UIImage(named: menuImage) else { return Image(menuImage) }
+    @MainActor var menuIcon: Image { menuUIImage.map { Image(uiImage: $0) } ?? Image(menuImage) }
+
+    @MainActor var menuUIImage: UIImage? {
+        if let i = AgentMenuIcons.cache[menuImage] { return i }
+        guard let i = UIImage(named: menuImage) else { return nil }
         AgentMenuIcons.cache[menuImage] = i
-        return Image(uiImage: i)
+        return i
     }
 }
 
@@ -665,7 +667,7 @@ struct AgentsHomeView: View {
                     ToolbarItem(placement: .bottomBar) {
                         HStack(spacing: 4) {
                             if let sideSettings { SidebarSettingsButton(settings: sideSettings.run) }
-                            Menu { moreItems(snapshot, agents) } label: {
+                            Menu { MenuRows(items: moreItems(snapshot, agents)) } label: {
                                 Image(systemName: "ellipsis")
                                     .frame(width: 36, height: 36)
                                     .contentShape(Rectangle())
@@ -681,8 +683,7 @@ struct AgentsHomeView: View {
                         ToolbarItem(placement: .bottomBar) { Spacer() }
                     }
                     ToolbarItem(placement: .bottomBar) {
-                        newTabButton(snapshot, glyph: "square.and.pencil")
-                            .accessibilityIdentifier("herdrNewTab")
+                        newTabButton(snapshot, glyph: "square.and.pencil", system: true)
                             .task { await fleet?.loadAgents() }
                     }
                 } else {
@@ -696,12 +697,10 @@ struct AgentsHomeView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         // The indexes and the rarer action live here, out of the
                         // way of the conversations.
-                        Menu("More", systemImage: "ellipsis") { moreItems(snapshot, agents) }
-                            .accessibilityIdentifier("herdrMore")
+                        moreButton(snapshot, agents)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         newTabButton(snapshot)
-                            .accessibilityIdentifier("herdrNewTab")
                             .task { await fleet?.loadAgents() }
                     }
                 }
@@ -1432,9 +1431,9 @@ struct AgentsHomeView: View {
         }
     }
 
-    private func pinWorkspaceButton(_ ws: HerdrWorkspace) -> some View {
+    private func pinItem(_ ws: HerdrWorkspace) -> AttachMenuItem {
         let on = isWorkspacePinned(ws)
-        return Button(on ? "Unpin" : "Pin", systemImage: on ? "pin.slash" : "pin") { setWorkspacePinned(ws, !on) }
+        return AttachMenuItem(title: on ? String(localized: "Unpin") : String(localized: "Pin"), image: on ? "pin.slash" : "pin") { setWorkspacePinned(ws, !on) }
     }
 
     /// Each swarm worker's or child terminal's tab to its coordinator's/parent's,
@@ -2037,12 +2036,11 @@ struct AgentsHomeView: View {
     }
 
     /// The kanban boards; a Mac whose Alma has none shows no entry.
-    @ViewBuilder private var boardsButton: some View {
-        if boardsShown {
-            let n = app.boards.knownCount ?? 0
-            Button(n == 0 ? String(localized: "Boards") : String(localized: "Boards · \(n)"), systemImage: "rectangle.split.3x1") {
-                app.requestedThreadId = AgentRoute.boards
-            }
+    private var boardsItem: AttachMenuItem? {
+        guard boardsShown else { return nil }
+        let n = app.boards.knownCount ?? 0
+        return AttachMenuItem(title: n == 0 ? String(localized: "Boards") : String(localized: "Boards · \(n)"), image: "rectangle.split.3x1") {
+            app.requestedThreadId = AgentRoute.boards
         }
     }
 
@@ -2066,11 +2064,10 @@ struct AgentsHomeView: View {
     /// The legion is offered while this computer has squads.
     private var legionShown: Bool { workspaceID == nil && (legionSquads ?? 0) > 0 }
 
-    @ViewBuilder private var legionButton: some View {
-        if legionShown {
-            Button(String(localized: "legion.home.title", defaultValue: "Legion"), systemImage: "person.2") {
-                app.requestedThreadId = AgentRoute.legion
-            }
+    private var legionItem: AttachMenuItem? {
+        guard legionShown else { return nil }
+        return AttachMenuItem(title: String(localized: "legion.home.title", defaultValue: "Legion"), image: "person.2") {
+            app.requestedThreadId = AgentRoute.legion
         }
     }
 
@@ -2109,14 +2106,12 @@ struct AgentsHomeView: View {
 
     /// Stops or restarts notifications from a space's agents; nothing on a
     /// Mac whose Alma can't.
-    @ViewBuilder
-    private func muteButton(_ ws: HerdrWorkspace) -> some View {
-        if let agents = fleet, let on = agents.spaceMuted(ws) {
-            Button(on ? "Unmute \(ws.title)" : "Mute \(ws.title)", systemImage: on ? "bell" : "bell.slash") {
-                Haptics.selection()
-                Task {
-                    do { try await agents.setMuted(ws, !on) } catch { Haptics.notify(.error) }
-                }
+    private func muteItem(_ ws: HerdrWorkspace) -> AttachMenuItem? {
+        guard let agents = fleet, let on = agents.spaceMuted(ws) else { return nil }
+        return AttachMenuItem(title: on ? String(localized: "Unmute \(ws.title)") : String(localized: "Mute \(ws.title)"), image: on ? "bell" : "bell.slash") {
+            Haptics.selection()
+            Task {
+                do { try await agents.setMuted(ws, !on) } catch { Haptics.notify(.error) }
             }
         }
     }
@@ -2124,23 +2119,24 @@ struct AgentsHomeView: View {
     /// A workspace's own items, as the desktop's right-click on its card:
     /// pin, rename, the folders it spans, its worktree, notifications, and
     /// close last, set apart.
-    @ViewBuilder
-    private func workspaceMenu(_ ws: HerdrWorkspace) -> some View {
+    private func workspaceItems(_ ws: HerdrWorkspace) -> [AttachMenuItem] {
         let live = fleet?.isLive(ws.id) == true
-        pinWorkspaceButton(ws)
+        var rows = [pinItem(ws)]
         if live {
-            Button("Rename…", systemImage: "pencil") { renamingSpace = ws }
-            Button("Folders…", systemImage: "folder.badge.gearshape") { foldersOf = ws }
+            rows.append(AttachMenuItem(title: String(localized: "Rename…"), image: "pencil") { renamingSpace = ws })
+            rows.append(AttachMenuItem(title: String(localized: "Folders…"), image: "folder.badge.gearshape") { foldersOf = ws })
             if ws.gitRepo {
-                Button("Worktree…", systemImage: "arrow.triangle.branch") { worktreeOf = ws }
+                rows.append(AttachMenuItem(title: String(localized: "Worktree…"), image: "arrow.triangle.branch") { worktreeOf = ws })
             }
         }
-        muteButton(ws)
+        if let mute = muteItem(ws) { rows.append(mute) }
         if live {
-            Divider()
-            Button("Close Workspace…", systemImage: "xmark", role: .destructive) { closingSpace = ws }
+            rows.append(AttachMenuItem(title: String(localized: "Close Workspace…"), image: "xmark", destructive: true, startsGroup: true) { closingSpace = ws })
         }
+        return rows
     }
+
+    private func workspaceMenu(_ ws: HerdrWorkspace) -> some View { MenuRows(items: workspaceItems(ws)) }
 
     /// The title: the space shown, else the computers listed, as the chat
     /// list's title names its computer (X: @Orz_C).
@@ -2255,12 +2251,8 @@ struct AgentsHomeView: View {
                         .pageHeaderGlyph()
                         .accessibilityIdentifier("threadsSettings")
                     }
-                    Menu("More", systemImage: "ellipsis") { moreItems(snapshot, agents) }
-                        .pageHeaderGlyph()
-                        .accessibilityLabel("More")
-                    newTabButton(snapshot)
-                        .pageHeaderGlyph()
-                        .accessibilityLabel("New Tab")
+                    moreButton(snapshot, agents, inHeader: true)
+                    newTabButton(snapshot, inHeader: true)
                         .task { await fleet?.loadAgents() }
                 }
             }
@@ -2349,129 +2341,123 @@ struct AgentsHomeView: View {
         }
     }
 
+    private func moreButton(_ snapshot: HerdrSnapshot, _ agents: AgentFleet?, inHeader: Bool = false) -> some View {
+        BarMenu(label: String(localized: "More"), symbol: "ellipsis", identifier: "herdrMore", inHeader: inHeader, system: rail) {
+            moreItems(snapshot, agents)
+        }
+    }
+
     /// The indexes and the rarer actions, out of the way of the
     /// conversations: the bar's More, or the in-page header's.
-    @ViewBuilder
-    private func moreItems(_ snapshot: HerdrSnapshot, _ agents: AgentFleet?) -> some View {
-        let archived = archivedEntry(snapshot)
+    private func moreItems(_ snapshot: HerdrSnapshot, _ agents: AgentFleet?) -> [AttachMenuItem] {
+        var rows: [AttachMenuItem] = []
         if workspaceID == nil, !snapshot.workspaces.isEmpty {
-            Button("All Spaces · \(snapshot.workspaces.count)", systemImage: "square.stack") { app.requestedThreadId = AgentRoute.spaces }
-            Button("All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)", systemImage: "sparkle") { app.requestedThreadId = AgentRoute.allAgents }
+            rows.append(AttachMenuItem(title: String(localized: "All Spaces · \(snapshot.workspaces.count)"), image: "square.stack") { app.requestedThreadId = AgentRoute.spaces })
+            rows.append(AttachMenuItem(title: String(localized: "All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)"), image: "sparkle") { app.requestedThreadId = AgentRoute.allAgents })
         }
         // Boards don't wait on herdr's workspaces.
-        boardsButton
-        legionButton
+        if let boardsItem { rows.append(boardsItem) }
+        if let legionItem { rows.append(legionItem) }
         // The list's own Archived row is at its very bottom,
         // past every chat: here it is a tap away.
-        if let archived {
-            Button("Archived · \(archived.count)", systemImage: "archivebox") { app.requestedThreadId = archived.route }
+        if let archived = archivedEntry(snapshot) {
+            rows.append(AttachMenuItem(title: String(localized: "Archived · \(archived.count)"), image: "archivebox") { app.requestedThreadId = archived.route })
         }
-        if (workspaceID == nil && !snapshot.workspaces.isEmpty) || boardsShown || legionShown || archived != nil { Divider() }
-        Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
-            .disabled(agents?.connected != true || agents?.herdrOnline == false)
-        if let ws = current(snapshot) { workspaceMenu(ws) }
+        rows.append(AttachMenuItem(title: String(localized: "New Workspace"), image: "folder.badge.plus",
+                                   disabled: agents?.connected != true || agents?.herdrOnline == false, startsGroup: true) { creatingWorkspace = true })
+        if let ws = current(snapshot) { rows += workspaceItems(ws) }
         // The computer's whole screen, beside its simulators: a
         // desktop app the agent works on (WeChat DevTools, say)
         // is seen here (Discord: fengweilin).
-        Button("Control Computer", systemImage: "display") {
+        rows.append(AttachMenuItem(title: String(localized: "Control Computer"), image: "display") {
             Haptics.selection()
             desktop = ScreenLiveModel(app: app, computer: agents?.primary?.scope)
-        }
-        Button("Simulators", systemImage: "iphone") { simulatorsShown = true }
+        })
+        rows.append(AttachMenuItem(title: String(localized: "Simulators"), image: "iphone") { simulatorsShown = true })
         // Every game in one place: the working bar's hint offers them
         // only while an agent works.
-        Menu(String(localized: "Games"), systemImage: "gamecontroller") {
-            ForEach(AgentGame.allCases, id: \.self) { g in
-                Button {
-                    game = g
-                    gamesShown = true
-                } label: {
-                    Label { Text(g.title) } icon: { Image(systemName: g.symbol) }
-                }
-                .accessibilityIdentifier("games.\(g.rawValue)")
+        rows.append(AttachMenuItem(title: String(localized: "Games"), image: "gamecontroller", children: AgentGame.allCases.map { g in
+            AttachMenuItem(title: String(localized: g.title), image: g.symbol) {
+                game = g
+                gamesShown = true
             }
-        }
-        Divider()
-        Button(byWorkspace ? "Group by Status" : "Group by Workspace", systemImage: byWorkspace ? "circle.dotted" : "square.stack") {
-            byWorkspace.toggle()
-        }
+        }))
+        rows.append(AttachMenuItem(title: byWorkspace ? String(localized: "Group by Status") : String(localized: "Group by Workspace"),
+                                   image: byWorkspace ? "circle.dotted" : "square.stack", startsGroup: true) { byWorkspace.toggle() })
         if workspaceID == nil, snapshot.workspaces.count > 1 {
-            Menu(String(localized: "Workspace Style"), systemImage: workspaceStyle.icon) {
-                Picker(String(localized: "Workspace Style"), selection: $workspaceStyle.animation(Motion.snappy)) {
-                    ForEach(WorkspaceStyle.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
+            rows.append(AttachMenuItem(title: String(localized: "Workspace Style"), image: workspaceStyle.icon, children: WorkspaceStyle.allCases.map { style in
+                AttachMenuItem(title: style.title, image: style.icon, checked: style == workspaceStyle) {
+                    withAnimation(Motion.snappy) { workspaceStyle = style }
                 }
-            }
+            }))
         }
         // Chats move within their workspace.
-        Button("Reorder Chats", systemImage: "line.3.horizontal") {
+        rows.append(AttachMenuItem(title: String(localized: "Reorder Chats"), image: "line.3.horizontal", disabled: snapshot.tabs.count < 2) {
             chatSort = .herdr
             byWorkspace = true
             withAnimation(Motion.snappy) { editMode = .active }
-        }
-        .disabled(snapshot.tabs.count < 2)
-        sortMenu(String(localized: "Sort Chats"), selection: $chatSort)
-        if workspaceID == nil { sortMenu(String(localized: "Sort Spaces"), selection: $spaceSort) }
+        })
+        rows.append(sortItem(String(localized: "Sort Chats"), selection: $chatSort))
+        if workspaceID == nil { rows.append(sortItem(String(localized: "Sort Spaces"), selection: $spaceSort)) }
+        return rows
     }
 
     /// New tab: a menu of the agents to start, in the shown workspace or
     /// one picked from them. A spinner while the Mac opens it.
     @ViewBuilder
-    private func newTabButton(_ snapshot: HerdrSnapshot, glyph: String = "plus") -> some View {
+    private func newTabButton(_ snapshot: HerdrSnapshot, glyph: String = "plus", inHeader: Bool = false, system: Bool = false) -> some View {
         if starting != nil {
             ProgressView()
-        } else if let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) {
-            Menu("New Tab", systemImage: glyph) {
-                Section(String(localized: "New Tab in \(ws.label)") + ((fleet?.machine(of: ws, in: snapshot) ?? ws.machine).map { " · \($0)" } ?? "")) {
-                    ForEach(fleet?.startable(in: ws.id) ?? AgentKind.allCases) { agent in
-                        Button { start(agent, in: ws, snapshot: snapshot) } label: { Label { Text(agent.title) } icon: { agent.menuIcon } }
-                    }
-                }
-                Section {
-                    Button("Terminal", systemImage: "terminal") { start(nil, in: ws, snapshot: snapshot) }
-                }
-                // In a git repository: each new chat in a worktree of its
-                // own, remembered for the workspace by its computer.
-                if ws.gitRepo {
-                    Section {
-                        Toggle(isOn: Binding(get: { ws.worktree.on }, set: { setWorktree(ws, on: $0) })) {
-                            Label("Worktree", systemImage: "arrow.triangle.branch")
-                        }
-                    }
-                }
-            }
+                .frame(width: inHeader ? 44 : nil, height: inHeader ? 44 : nil)
         } else {
-            Menu("New Tab", systemImage: glyph) {
-                Section("New Tab") {
-                    ForEach(fleet?.startable ?? AgentKind.allCases) { agent in
-                        Menu {
-                            spacesByComputer(snapshot, title: "Start \(agent.title) in") { ws in
-                                spaceButton(ws, snapshot) { start(agent, in: ws, snapshot: snapshot) }
-                            }
-                        } label: {
-                            Label { Text(agent.title) } icon: { agent.menuIcon }
-                        }
-                    }
-                }
-                Section {
-                    Menu {
-                        spacesByComputer(snapshot, title: "Open Terminal in") { ws in
-                            spaceButton(ws, snapshot) { start(nil, in: ws, snapshot: snapshot) }
-                        }
-                    } label: {
-                        Label("Terminal", systemImage: "terminal")
-                    }
-                }
+            BarMenu(label: String(localized: "New Tab"), symbol: glyph, identifier: "herdrNewTab", inHeader: inHeader, system: system || rail) {
+                newTabItems(snapshot)
             }
             .disabled(snapshot.workspaces.isEmpty)
         }
     }
 
-    /// One space in the New Tab menu, listed again under every agent.
-    private func spaceButton(_ ws: HerdrWorkspace, _ snapshot: HerdrSnapshot, start: @escaping () -> Void) -> some View {
-        Button(action: start) {
-            Label {
-                Text(fleet?.many == true ? ws.title : (fleet?.workspaceTitle(ws, in: snapshot) ?? ws.title))
-            } icon: { MenuGlyph.folder }
+    private func newTabItems(_ snapshot: HerdrSnapshot) -> [AttachMenuItem] {
+        guard let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) else {
+            var rows = (fleet?.startable ?? AgentKind.allCases).map { agent in
+                AttachMenuItem(title: agent.title, icon: agent.menuUIImage,
+                               children: spaceItems(snapshot, title: String(localized: "Start \(agent.title) in")) { start(agent, in: $0, snapshot: snapshot) })
+            }
+            if !rows.isEmpty { rows[0].groupTitle = String(localized: "New Tab") }
+            rows.append(AttachMenuItem(title: String(localized: "Terminal"), image: "terminal", startsGroup: true,
+                                       children: spaceItems(snapshot, title: String(localized: "Open Terminal in")) { start(nil, in: $0, snapshot: snapshot) }))
+            return rows
+        }
+        var rows = (fleet?.startable(in: ws.id) ?? AgentKind.allCases).map { agent in
+            AttachMenuItem(title: agent.title, icon: agent.menuUIImage) { start(agent, in: ws, snapshot: snapshot) }
+        }
+        if !rows.isEmpty {
+            rows[0].groupTitle = String(localized: "New Tab in \(ws.label)") + ((fleet?.machine(of: ws, in: snapshot) ?? ws.machine).map { " · \($0)" } ?? "")
+        }
+        rows.append(AttachMenuItem(title: String(localized: "Terminal"), image: "terminal", startsGroup: true) { start(nil, in: ws, snapshot: snapshot) })
+        // In a git repository: each new chat in a worktree of its
+        // own, remembered for the workspace by its computer.
+        if ws.gitRepo {
+            rows.append(AttachMenuItem(title: String(localized: "Worktree"), image: "arrow.triangle.branch", startsGroup: true, checked: ws.worktree.on) {
+                setWorktree(ws, on: !ws.worktree.on)
+            })
+        }
+        return rows
+    }
+
+    /// The spaces a new tab can go in: one section under the title, or with
+    /// several computers listed, a section per computer under its name
+    /// (an offline one's left out: nothing can start there).
+    private func spaceItems(_ snapshot: HerdrSnapshot, title: String, start: @escaping (HerdrWorkspace) -> Void) -> [AttachMenuItem] {
+        func section(_ title: String, _ spaces: [HerdrWorkspace], many: Bool) -> [AttachMenuItem] {
+            spaces.enumerated().map { i, ws in
+                AttachMenuItem(title: many ? ws.title : (fleet?.workspaceTitle(ws, in: snapshot) ?? ws.title), icon: MenuGlyph.folderImage,
+                               startsGroup: i == 0, groupTitle: i == 0 ? title : nil) { start(ws) }
+            }
+        }
+        guard let agents = fleet, agents.many else { return section(title, snapshot.workspaces, many: false) }
+        return agents.members.filter { $0.model.connected && $0.model.herdrOnline }.flatMap { m in
+            section(m.title, snapshot.workspaces.filter { HerdrScope.split($0.id).scope == m.scope }, many: true)
         }
     }
 
@@ -2481,23 +2467,6 @@ struct AgentsHomeView: View {
         Haptics.selection()
         Task {
             do { try await fleet.setWorktree(ws, on: on) } catch { worktreeError = error.localizedDescription }
-        }
-    }
-
-    /// The spaces a new tab can go in: one section under the title, or with
-    /// several computers listed, a section per computer under its name
-    /// (an offline one's left out: nothing can start there).
-    @ViewBuilder
-    private func spacesByComputer<Row: View>(_ snapshot: HerdrSnapshot, title: LocalizedStringKey, @ViewBuilder row: @escaping (HerdrWorkspace) -> Row) -> some View {
-        if let agents = fleet, agents.many {
-            ForEach(agents.members, id: \.id) { m in
-                let spaces = snapshot.workspaces.filter { HerdrScope.split($0.id).scope == m.scope }
-                if !spaces.isEmpty, m.model.connected, m.model.herdrOnline {
-                    Section(m.title) { ForEach(spaces) { row($0) } }
-                }
-            }
-        } else {
-            Section(title) { ForEach(snapshot.workspaces) { row($0) } }
         }
     }
 
@@ -2646,12 +2615,10 @@ struct AgentsHomeView: View {
         }
     }
 
-    private func sortMenu(_ title: String, selection: Binding<AgentSort>) -> some View {
-        Menu(title, systemImage: "arrow.up.arrow.down") {
-            Picker(title, selection: selection) {
-                ForEach(AgentSort.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
-            }
-        }
+    private func sortItem(_ title: String, selection: Binding<AgentSort>) -> AttachMenuItem {
+        AttachMenuItem(title: title, image: "arrow.up.arrow.down", children: AgentSort.allCases.map { sort in
+            AttachMenuItem(title: sort.title, image: sort.icon, checked: sort == selection.wrappedValue) { selection.wrappedValue = sort }
+        })
     }
 
     private func route(for tab: HerdrTab, in snapshot: HerdrSnapshot) -> String {

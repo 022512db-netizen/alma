@@ -7,5 +7,6 @@ import UIKit
 /// under every agent, 120 folders a tab switch (PM-394).
 @MainActor
 enum MenuGlyph {
-    static let folder = UIImage(systemName: "folder").map { Image(uiImage: $0) } ?? Image(systemName: "folder")
+    static let folderImage = UIImage(systemName: "folder")
+    static let folder = folderImage.map { Image(uiImage: $0) } ?? Image(systemName: "folder")
 }

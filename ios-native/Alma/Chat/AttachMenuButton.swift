@@ -1,14 +1,20 @@
 import SwiftUI
 import UIKit
 
-/// One row of a composer menu (+, More, the effort level).
+/// One row of a composer menu (+, More, the effort level), or of a bar's
+/// (LazyMenuButton).
 struct AttachMenuItem {
     var title: String
     var image: String?
+    /// A picture that is not a symbol, in place of `image`.
+    var icon: UIImage? = nil
     var subtitle: String? = nil
     var disabled = false
+    var destructive = false
     /// Starts a group of its own, under a line.
     var startsGroup = false
+    /// The words over the group it starts.
+    var groupTitle: String? = nil
     /// Ticked: the level in use, a mode that is on.
     var checked = false
     /// A submenu of these rows instead of an action.
@@ -123,28 +129,36 @@ struct AttachMenuButton: UIViewRepresentable {
 
         func rows() -> [UIMenuElement] { Self.elements(items()) }
 
-        static func elements(_ items: [AttachMenuItem]) -> [UIMenuElement] {
-            var groups: [[UIMenuElement]] = [[]]
+        /// `tint`: the symbols' colour, where it is not the menu's own.
+        static func elements(_ items: [AttachMenuItem], tint: UIColor? = nil) -> [UIMenuElement] {
+            var groups: [(title: String, rows: [UIMenuElement])] = [("", [])]
             for item in items {
-                if item.startsGroup, !(groups.last?.isEmpty ?? true) { groups.append([]) }
-                groups[groups.count - 1].append(element(item))
+                if item.startsGroup, !(groups.last?.rows.isEmpty ?? true) { groups.append(("", [])) }
+                if let title = item.groupTitle { groups[groups.count - 1].title = title }
+                groups[groups.count - 1].rows.append(element(item, tint: tint))
             }
-            if groups.count == 1 { return groups[0] }
-            return groups.map { UIMenu(options: .displayInline, children: $0) }
+            if groups.count == 1, groups[0].title.isEmpty { return groups[0].rows }
+            return groups.map { UIMenu(title: $0.title, options: .displayInline, children: $0.rows) }
         }
 
-        private static func element(_ item: AttachMenuItem) -> UIMenuElement {
-            let image = item.image.flatMap { UIImage(systemName: $0) }
+        private static func element(_ item: AttachMenuItem, tint: UIColor?) -> UIMenuElement {
+            let image = item.icon ?? item.image.flatMap { name in
+                let symbol = UIImage(systemName: name)
+                guard let tint, !item.destructive else { return symbol }
+                return symbol?.withTintColor(tint, renderingMode: .alwaysOriginal)
+            }
             if var children = item.children {
                 if item.disabled { children = children.map { var c = $0; c.disabled = true; return c } }
                 let menu = UIMenu(title: item.title, image: image,
                                   options: children.contains { $0.checked } ? .singleSelection : [],
-                                  children: elements(children))
+                                  children: elements(children, tint: tint))
                 menu.subtitle = item.subtitle
                 return menu
             }
+            var attributes: UIMenuElement.Attributes = item.disabled ? .disabled : []
+            if item.destructive { attributes.insert(.destructive) }
             let action = UIAction(title: item.title, image: image,
-                                  attributes: item.disabled ? .disabled : [],
+                                  attributes: attributes,
                                   state: item.checked ? .on : .off) { _ in item.action() }
             action.subtitle = item.subtitle
             return action
