@@ -192,3 +192,30 @@ func (c *Client) PersonalPast(ctx context.Context) ([]D6PastThread, error) {
 	}
 	return out.Threads, nil
 }
+
+// SoulGrowthTarget is how a companion's last look at itself went.
+type SoulGrowthTarget struct {
+	ID        string `json:"id"` // "alma", or a bot's id
+	Name      string `json:"name"`
+	LastRunAt string `json:"lastRunAt"`
+	Outcome   string `json:"outcome"` // added | nothing | failed
+	Trait     string `json:"trait"`   // the last line it wrote
+	TraitAt   string `json:"traitAt"` // its day
+	Error     string `json:"error"`
+}
+
+// SoulGrowth is GET /api/soul-growth/status (server-go/internal/soulgrow).
+type SoulGrowth struct {
+	Enabled   bool               `json:"enabled"`
+	EveryDays int                `json:"everyDays"`
+	Targets   []SoulGrowthTarget `json:"targets"`
+}
+
+// SoulGrowth is GET /api/soul-growth/status.
+func (c *Client) SoulGrowth(ctx context.Context) (*SoulGrowth, error) {
+	var out SoulGrowth
+	if err := c.do(ctx, "GET", "/api/soul-growth/status", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

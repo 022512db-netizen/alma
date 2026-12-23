@@ -86,16 +86,29 @@ func (a *App) d6OpenPersona(it d6PersonaItem) {
 }
 
 // d6PersonaCard is the Persona & memory card: one row per file, each
-// with Open. Only for this computer's server: a remote one's files are
-// not here.
-func (a *App) d6PersonaCard(c *ui.Context, p *theme.Palette) {
+// with Open, then whether SOUL.md grows by itself. A remote server's files
+// are not here to open; its growing is still its own setting.
+func (a *App) d6PersonaCard(c *ui.Context, p *theme.Palette, st *d6State, mounted bool) {
+	a.d6GrowthFetch(st, mounted)
+	files := len(d6PersonaItems)
 	if a.rcRemote() {
+		files = 0
+	}
+	n := files
+	if st.growth != nil {
+		n++
+	}
+	if n == 0 {
 		return
 	}
 	T := i18n.T
 	sCard(c.Key("d6-persona"), p, func() {
 		d6H3(c, p, T("settings.personal.persona", "Persona & memory"))
-		d6Divided(c, p, len(d6PersonaItems), func(i int, first bool) {
+		d6Divided(c, p, n, func(i int, first bool) {
+			if i == files {
+				a.d6GrowthRow(c, p, st, first)
+				return
+			}
 			it := d6PersonaItems[i]
 			row := ui.Row(c.Key("d6-persona-"+it.key)).AlignItems(ui.Center).Gap(sgRowGapX).Padding(sgFieldY, 0)
 			if !first {

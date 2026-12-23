@@ -301,6 +301,13 @@ func isUserRequest(row *jsonx.Object) bool {
 	return text != "" || len(parts) > 0
 }
 
+// IsUserRequest reports whether a message row is something the user wrote,
+// not a nudge, an approval or a system turn in the user's place.
+func IsUserRequest(row *jsonx.Object) bool { return isUserRequest(row) }
+
+// RowText is the text parts of a message row, joined and trimmed.
+func RowText(row *jsonx.Object) string { return rowText(row) }
+
 // LatestUserText is latestUserText: the user's latest words on path ("" for
 // none), ok=false where a row is not an object.
 func LatestUserText(path []any) (string, bool) {

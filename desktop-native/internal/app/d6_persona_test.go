@@ -27,6 +27,7 @@ type d6FakePersonal struct {
 	calls   []string
 	created int
 	used    map[string]bool // threads with a message
+	growth  string          // GET /api/soul-growth/status; "" for a server without it
 }
 
 func (f *d6FakePersonal) serve(t *testing.T) *httptest.Server {
@@ -45,6 +46,13 @@ func (f *d6FakePersonal) serve(t *testing.T) *httptest.Server {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/personal":
 			overview()
+		case "GET /api/soul-growth/status":
+			if f.growth == "" {
+				w.WriteHeader(http.StatusNotFound)
+				w.Write([]byte(`{"error":"Not found"}`))
+				return
+			}
+			w.Write([]byte(f.growth))
 		case "GET /api/personal/runs":
 			w.Write([]byte(`{"runs":[],"approvals":[]}`))
 		case "GET /api/personal/past":

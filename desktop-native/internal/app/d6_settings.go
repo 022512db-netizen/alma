@@ -49,6 +49,11 @@ type d6State struct {
 
 	deciding string // the approval id being decided
 
+	// How SOUL.md grows by itself (d6_growth.go); nil on a server without it.
+	growth   *api.SoulGrowth
+	growthIn bool
+	growthAt time.Time
+
 	// The runs list's filter (Discord DM: Been): quiet hides the runs that
 	// had nothing to report; runQ matches title, summary, error and kind.
 	runQuiet bool
@@ -373,7 +378,7 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 			a.d6PastList(c, p) // d6_persona.go
 		})
 
-		a.d6PersonaCard(c, p) // d6_persona.go
+		a.d6PersonaCard(c, p, st, mounted) // d6_persona.go
 
 		// Waiting for your OK.
 		if len(approvals) > 0 {

@@ -138,6 +138,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/skillspath"
 	"github.com/yetone/alma/server-go/internal/smallws"
+	"github.com/yetone/alma/server-go/internal/soulgrow"
 	"github.com/yetone/alma/server-go/internal/startup"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/subagentprompt"
@@ -221,6 +222,7 @@ type Server struct {
 	MemSleep  *memories.Sleep  // B76
 	Plugins   *plugins.Service // B94
 	Health    *health.Service
+	soulGrow  *soulgrow.Service
 	SettingsW *wshub.Channel
 	SmallWS   *smallws.Hubs // G9: /ws/memory, /ws/skills, /ws/mcp-resources, /ws/debug-sse (nil: Node's)
 	Threads   *threads.Service
@@ -2314,6 +2316,8 @@ func New(cfg Config) *Server {
 	}
 	memGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
 	s.MemSleep = &memories.Sleep{Gen: memGen, NodeMerge: s.Bridge.MemorySleepMerge, Event: s.memorySleepEvent} // B76
+	s.soulGrow = s.newSoulGrowth()
+	soulgrow.Register(r, s.soulGrow)
 	// go-bridge(memory-status): readiness answered in Go once Node's memory
 	// service said it initialized (ALMA_NODE_MEMORY_STATUS=1: always Node).
 	memRebuild := &memories.Rebuild{
@@ -2757,6 +2761,9 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.Registry.Enabled(memories.Group) && s.MemSleep != nil {
 		go s.MemSleep.RunScheduler(ctx, s.goReady)
+	}
+	if s.Registry.Enabled(soulgrow.Group) && s.soulGrow != nil {
+		go s.soulGrow.RunScheduler(ctx, s.goReady)
 	}
 	if s.trash != nil && s.Registry.Enabled(threadshttp.Group) {
 		go s.trash.RunAutoArchive(ctx, s.goReady, func(ctx context.Context) (float64, error) {
