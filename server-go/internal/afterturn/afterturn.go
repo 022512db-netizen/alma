@@ -31,6 +31,7 @@ import (
 	"errors"
 	"log"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/embeddings"
@@ -81,6 +82,10 @@ type Service struct {
 	Skills     SkillRegistry
 	WriteQuiet func(ctx context.Context, messageID string, patch *jsonx.Object) (bool, error)
 	Broadcast  func(ctx context.Context, typ string, data any) error
+	// SkillAnswersFile keeps how suggested skills were answered
+	// (skillquiet.go); "" suggests as if none ever was.
+	SkillAnswersFile string
+	answersMu        sync.Mutex
 }
 
 // SkillRegistry is what skill extraction reads from and writes to

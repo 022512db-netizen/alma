@@ -22,6 +22,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -42,6 +43,7 @@ func (s *Service) skill(threadID, messageID string) {
 	g := checkSkillGate(ctx, s.DB(), threadID)
 	switch {
 	case !g.pass:
+	case s.skillQuiet(ctx, s.DB(), threadID, time.Now()): // not wanted (skillquiet.go)
 	case g.why != "analysis" || s.Skills == nil || s.WriteQuiet == nil || s.Broadcast == nil || !SkillsInGo():
 		s.toNode(ctx, StepSkill, threadID, messageID, g.why)
 	default:

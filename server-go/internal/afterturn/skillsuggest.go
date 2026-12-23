@@ -90,6 +90,7 @@ func (s *Service) suggestion(w http.ResponseWriter, r *http.Request, raw []byte,
 		d.Set("dismissedAt", time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
 		patch.Set("extractedSkill", d)
 		s.store(ctx, id, patch)
+		s.skillAnswered(false, time.Now())
 		progress("skipped", "Skill suggestion dismissed", nil)
 		httpx.JSON(w, r, 200, map[string]any{"dismissed": true})
 		return nil
@@ -105,6 +106,7 @@ func (s *Service) suggestion(w http.ResponseWriter, r *http.Request, raw []byte,
 	}
 	patch.Set("extractedSkill", extracted.Clone())
 	s.store(ctx, id, patch)
+	s.skillAnswered(true, time.Now())
 	s.Skills.BroadcastRefreshed()
 	httpx.JSON(w, r, 200, extracted)
 	return nil

@@ -1078,6 +1078,8 @@ func New(cfg Config) *Server {
 		// G12: skill extraction (Skills is set with s.Skills below).
 		WriteQuiet: ths.UpdateMessageMetadataQuiet,
 		Broadcast:  s.Bridge.ThreadSync,
+
+		SkillAnswersFile: filepath.Join(s.cfg.DataDir, "skill-suggestions.json"),
 	}
 	// G5c: didReceive is Go's (nothing to run) only while Go reads the
 	// enabled-plugin set as empty (G1).
