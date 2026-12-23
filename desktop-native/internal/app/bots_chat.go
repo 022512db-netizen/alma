@@ -475,6 +475,21 @@ func (a *App) sbBotsUnderCard() bool {
 	return a.threadsReady
 }
 
+// sbBotsListed are the bots the Bots group lists. Alma's own row is left
+// out while her card is on top of the list: she showed twice, in her
+// picture and among the bots (Discord: Kayphoon). With the card off
+// (Settings → Chat) her row is the way to her.
+func (a *App) sbBotsListed() []api.BotProfile {
+	card := a.sbBotsUnderCard()
+	out := make([]api.BotProfile, 0, len(a.bots.bots))
+	for _, b := range a.bots.bots {
+		if b.Enabled && !(b.IsDefault && card) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 // sbBotsGroups is Bots and Rooms as two groups that fold on their own, as
 // a project does, each remembering it (settings.ui.botsSidebarSections):
 // eight bots fold away and the rooms stay in view (Discord: 一个喷嚏是思念).
@@ -492,13 +507,9 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 		if n := len(a.bots.proposals); n > 0 {
 			title = T("bots.sidebar.botsWithNew", "Bots ({{count}} new)", "count", n)
 		}
-		open := a.sbBotsHeader(c, p, "bots", title, true)
-		if open {
-			for _, b := range a.bots.bots {
-				if !b.Enabled {
-					continue
-				}
-				bot := b
+		bots := a.sbBotsListed()
+		if a.sbBotsHeader(c, p, "bots", title, true, len(bots) == 0) {
+			for _, bot := range bots {
 				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
 				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
 				if row.Clicked() {
@@ -537,7 +548,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 		if len(a.bots.rooms) == 0 {
 			return
 		}
-		if !a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false) {
+		if !a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false, false) {
 			return
 		}
 		for _, r := range a.bots.rooms {
@@ -561,9 +572,10 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 // sbBotsHeader draws a group's header, Manage after Bots', and reports
 // whether the group is open; a click folds or opens it. Under the pointer
 // a + shows before Manage (or at Rooms' end): New room, whose popover
-// drops from the header (bots_newroom.go).
-func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, manage bool) bool {
-	open := a.sbBotsOpen(key)
+// drops from the header (bots_newroom.go). A group with nothing to list
+// (empty) stays folded, and a click opens its settings.
+func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, manage, empty bool) bool {
+	open := !empty && a.sbBotsOpen(key)
 	// Laid out as a project's header (sbGroupHeader): a 30 row from the
 	// list's edge, the fold chevron where a project's folder is and the
 	// title at a project's name size, so Bots reads as one more group of
@@ -577,8 +589,12 @@ func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, m
 	row.Children(func() {
 		hdr := ui.ButtonBase(c.Key("sb-bots-toggle-" + key)).Height(mgRowH).AlignItems(ui.Center).Justify(ui.Start).Gap(7).Grow(1).MinWidth(0).Label(title)
 		if hdr.Clicked() {
-			open = !open
-			a.sbBotsSetOpen(key, open)
+			if empty {
+				a.showSettings("bots", "")
+			} else {
+				open = !open
+				a.sbBotsSetOpen(key, open)
+			}
 		}
 		hdr.Children(func() {
 			ui.Box(c).Size(18, 18).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {

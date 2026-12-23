@@ -131,6 +131,16 @@ func (a *App) botsHasExtras() bool {
 	return false
 }
 
+// botDefault is Alma among the bots, nil before they are read.
+func (a *App) botDefault() *api.BotProfile {
+	for i := range a.bots.bots {
+		if b := &a.bots.bots[i]; b.IsDefault && b.Enabled {
+			return b
+		}
+	}
+	return nil
+}
+
 // botsOnEvent handles multi-bot & room WebSocket broadcasts.
 func (a *App) botsOnEvent(ev api.Event) {
 	a.botsEnsureMaps()

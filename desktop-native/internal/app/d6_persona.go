@@ -356,6 +356,18 @@ func (a *App) persMenuItems(c *ui.Context, p *theme.Palette, t *api.Thread, item
 			close()
 		}
 	}
+	// What her row among the bots offers; it isn't drawn under her card
+	// (sbBotsListed).
+	if bot := a.botDefault(); bot != nil {
+		if item("pedit", luPencil, p.Foreground, i18n.T("settings.bots.editBotMenu", "Edit Bot…"), p.Foreground) {
+			a.botsOpenEditor(bot.ID)
+			close()
+		}
+		if item("proom", luHash, p.Foreground, i18n.T("bots.sidebar.newRoomWith", "New room with @{{slug}}", "slug", bot.Slug), p.Foreground) {
+			a.botsNewRoomOpen("bots", bot.ID)
+			close()
+		}
+	}
 	menuSeparator(c, p)
 }
 

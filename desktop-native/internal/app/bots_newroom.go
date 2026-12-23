@@ -51,7 +51,7 @@ func (a *App) botsNewRoomOpen(anchor, preselect string) {
 	}
 	// The popover drops from the header: open its group so the list it
 	// talks about is in view.
-	if anchor == "bots" && !a.sbBotsOpen("bots") {
+	if anchor == "bots" && len(a.sbBotsListed()) > 0 && !a.sbBotsOpen("bots") {
 		a.sbBotsSetOpen("bots", true)
 	}
 }

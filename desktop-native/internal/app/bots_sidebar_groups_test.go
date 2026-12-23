@@ -79,6 +79,9 @@ func TestSidebarBotsAndRoomsFoldApart(t *testing.T) {
 		if _, ok := tt.Find("Rooms"); !ok {
 			t.Fatalf("mode %q: no Rooms header", mode)
 		}
+		if tt.HasText("Main bot") {
+			t.Fatalf("mode %q: Alma is listed among the bots under her own card", mode)
+		}
 		tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
 		tt.Frame()
 		tt.Frame()
@@ -113,6 +116,68 @@ func TestSidebarBotsWithoutCardStayOnTop(t *testing.T) {
 		a.sidebarMode = mode
 		if a.sbBotsUnderCard() {
 			t.Fatalf("mode %q: under a card that is off", mode)
+		}
+	}
+}
+
+// Alma shows once: on her card, or among the bots when the card is off
+// (Settings → Chat) (Discord: Kayphoon). With no other bot the header
+// stays, folded, and a click opens the Bots settings; what her row's menu
+// offered is in the card's menu.
+func TestSidebarAlmaIsListedOnce(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	for _, mode := range []string{"", "project", "gtd"} {
+		for _, card := range []bool{true, false} {
+			a, _ := liveApp()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if strings.HasSuffix(r.URL.Path, "/threads") {
+					_ = json.NewEncoder(w).Encode(a.threads)
+					return
+				}
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			a.client = api.NewClient(srv.URL)
+			a.settingsTree = map[string]any{"ui": map[string]any{}, "chat": map[string]any{"sidebarAlmaCard": card}}
+			a.threads = append(a.threads, api.Thread{ID: "main", Title: "Morning plans", UpdatedAt: time.Now().UTC().Format(time.RFC3339)})
+			a.sidebarMode, a.sidebarShown = mode, true
+			a.sb.pers = sbPersonal{id: "main", asked: true}
+			a.bots.loaded = true
+			a.bots.bots = []api.BotProfile{{ID: "b0", Slug: "alma", Name: "Main bot", IsDefault: true, Enabled: true}}
+			a.bots.rooms = []api.BotRoom{{ThreadID: "r1", Title: "Design room"}}
+			a.sbTouch()
+			tt := ui.NewTester(a.View, 1200, 800)
+			for i := 0; i < 3; i++ {
+				tt.Frame()
+			}
+			if got := a.sbBotsUnderCard(); got != card {
+				t.Fatalf("mode %q: under the card = %v with the card set to %v", mode, got, card)
+			}
+			hdr, ok := tt.Find("Bots")
+			if !ok {
+				t.Fatalf("mode %q card %v: no Bots header", mode, card)
+			}
+			if card && a.botDefault() == nil {
+				t.Fatalf("mode %q: Alma's bot is gone from the card's menu", mode)
+			}
+			if tt.HasText("Main bot") == card {
+				t.Fatalf("mode %q: Alma's row drawn = %v with her card %v", mode, !card, card)
+			}
+			if !card {
+				srv.Close()
+				continue
+			}
+			tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
+			tt.Frame()
+			if a.sw.tab != "bots" {
+				t.Fatalf("mode %q: the empty group's header opened %q, want the Bots settings", mode, a.sw.tab)
+			}
+			if u, _ := a.settingsTree["ui"].(map[string]any); u[sbBotsUIKey] != nil {
+				t.Fatalf("mode %q: a click on an empty group saved a fold", mode)
+			}
+			srv.Close()
 		}
 	}
 }
