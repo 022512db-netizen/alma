@@ -362,7 +362,7 @@ export const CHECK_IN_PROMPT = [
     'If there is something genuinely worth saying — a reminder at the right moment, a follow-up on what they told you, a heads-up, a result — text them about it in one or two short sentences, in the language you two use.',
     'Do not text if there is nothing specific to say, if you already texted them in the last few hours and they have not replied, or if it would just be a greeting or small talk. In that case reply exactly "(no output)".',
 ].join('\n');
-/** What a routine made before 0.4.2986 was given; one the user rewrote is theirs. */
+/** What a routine made before 0.4.2987 was given; one the user rewrote is theirs. */
 export const CHECK_IN_PROMPT_BEFORE = CHECK_IN_PROMPT.replace(
     CHECK_IN_CALENDAR,
     '- their calendar, reminders or anything else you can check that matters today.'

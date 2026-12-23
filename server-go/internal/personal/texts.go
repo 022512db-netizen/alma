@@ -34,7 +34,7 @@ var CheckInPrompt = strings.Join([]string{
 }, "\n")
 
 // checkInPromptBefore is CHECK_IN_PROMPT_BEFORE: what a routine made before
-// 0.4.2986 was given; one the user rewrote is theirs.
+// 0.4.2987 was given; one the user rewrote is theirs.
 var checkInPromptBefore = strings.Replace(CheckInPrompt, checkInCalendar,
 	"- their calendar, reminders or anything else you can check that matters today.", 1)
 
