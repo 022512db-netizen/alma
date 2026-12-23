@@ -515,8 +515,12 @@ func (a *App) onTurnFinished(threadID string) {
 }
 
 func (a *App) finalizeThreadAccs(ts *threadState, countUnfinalized bool) {
+	// Deltas still held behind a missing one when the turn ends: the resync
+	// timer goes with the accumulators below, so read the thread again now.
+	holes := len(ts.early) > 0
 	for mid, acc := range ts.accs {
 		delete(ts.accs, mid)
+		holes = holes || acc.HasGap()
 		// Only rows still on the path: an accumulator for a message a
 		// slot replacement dropped (the regenerated-away version) must
 		// not live-write it back over its replacement.
@@ -530,6 +534,9 @@ func (a *App) finalizeThreadAccs(ts *threadState, countUnfinalized bool) {
 	}
 	clear(ts.early)
 	a.clearThreadGapResyncs(ts.id)
+	if holes {
+		a.refetchLive(ts.id)
+	}
 }
 
 func indexOf(ms []api.Message, id string) int {

@@ -164,3 +164,28 @@ func TestTurnFinishedAndGenerationErrorFinalizeStreamingParts(t *testing.T) {
 		})
 	}
 }
+
+// A reply whose last deltas sit behind a missing one is read again when the
+// turn ends: the resync timer is gone with its accumulator by then.
+func TestTurnFinishedWithADeltaGapReadsTheThreadAgain(t *testing.T) {
+	for _, gap := range []bool{false, true} {
+		a := New()
+		ts := a.state("t1") // not the open thread: a re-read is ts.stale
+		m := makeMsg(t, "m1", []api.Part{
+			{Type: "text", Text: "A", State: "streaming"},
+		}, map[string]any{"streamEpoch": "e1", "streamSeq": 1})
+		a.setMessages(ts, &api.ThreadWithMessages{Thread: api.Thread{ID: "t1"}, Messages: []api.Message{m}}, "seed")
+		a.generating["t1"] = true
+		seq := int64(2)
+		if gap {
+			seq = 3
+		}
+		a.onDeltas("t1", "m1", []api.Delta{
+			{Type: "text_append", Seq: seq, PartIndex: 0, Text: "C", StreamEpoch: "e1"},
+		})
+		a.handleEvent(api.Event{Type: "thread_generating", Data: json.RawMessage(`{"id":"t1","isGenerating":false}`)})
+		if ts.stale != gap {
+			t.Fatalf("gap=%v: thread read again = %v", gap, ts.stale)
+		}
+	}
+}
