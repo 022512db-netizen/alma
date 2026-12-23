@@ -106,7 +106,15 @@ func (t *turn) newCompaction(sink SSEDebugSink, statelessKeys []string) *midTurn
 		c.state.SuspendedAtTokens = turnprep.ThrashSuspendedAtFor(p.ThreadID)
 	}
 	if c.gate != nil && c.overhead != nil && c.summarize != nil {
-		c.apply = newCompactApply(p, t.r.Threads, func(m []ai.ModelMessage) []ai.ModelMessage {
+		ap := p
+		if c.nodeLess && (p.CompactionArchive == nil || p.CompactionArchive.Enabled && p.CompactionArchive.Root == "") {
+			// Nowhere to keep the archive: compact without one rather than
+			// let the context grow past the window.
+			q := *p
+			q.CompactionArchive = &nodebridge.CompactionArchive{}
+			ap = &q
+		}
+		c.apply = newCompactApply(ap, t.r.Threads, func(m []ai.ModelMessage) []ai.ModelMessage {
 			return stripUnpersistedResponseItemIDs(m, statelessKeys)
 		})
 		if c.apply != nil {

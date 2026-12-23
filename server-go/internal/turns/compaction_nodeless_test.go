@@ -117,6 +117,25 @@ func overWindowStep(n int) ai.PrepareStepOptions {
 	return ai.PrepareStepOptions{StepNumber: n, Steps: []*ai.StepResult{{Usage: ai.Usage{InputTokens: &in}}}}
 }
 
+// TestNodeLessCompactionWithoutArchive: a turn whose prepare names no place
+// for the archive still compacts; it only keeps no archive.
+func TestNodeLessCompactionWithoutArchive(t *testing.T) {
+	for name, a := range map[string]*nodebridge.CompactionArchive{"none": nil, "no root": {Enabled: true}} {
+		t.Run(name, func(t *testing.T) {
+			tt, b, _, _ := nodeLessCompactTurn(t, func(p *nodebridge.TurnPrepareResponse) { p.CompactionArchive = a })
+			c := tt.newCompaction(nil, nil)
+			if c.apply == nil {
+				t.Fatal("the turn has no apply")
+			}
+			c.startCall()
+			out, _ := c.step(tt.ctx, overWindowStep(3), longToolLoop(), []string{"Bash", "Grep"}, func() {})
+			if out == nil || b.compacts != 0 {
+				t.Fatalf("not compacted in Go (Node calls %d)", b.compacts)
+			}
+		})
+	}
+}
+
 // TestNodeLessCompactionOverheadMoved: Read was activated mid-turn, so the
 // fixed overhead moved and the step remembers it. The thread row takes it;
 // the frame no Node receives does not stop the compaction.

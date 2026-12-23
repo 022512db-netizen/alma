@@ -165,6 +165,19 @@ func TestG7dComposeFlags(t *testing.T) {
 	if c := run("openai", ""); c.P.CompactionArchive.Enabled {
 		t.Fatal("ALMA_COMPACTION_ARCHIVE=0")
 	}
+	// Windows has USERPROFILE and no HOME.
+	delete(env, "HOME")
+	delete(env, "ALMA_COMPACTION_ARCHIVE")
+	env["USERPROFILE"] = "/u"
+	if c := run("openai", ""); c.P.CompactionArchive != nil {
+		t.Fatal("USERPROFILE is not the home off Windows")
+	}
+	q.Native.GOOS = "windows"
+	if c := run("openai", ""); c.P.CompactionArchive == nil || !c.P.CompactionArchive.Enabled || c.P.CompactionArchive.Root != ArchiveRoot("/u") || !c.Owned["compactionArchive"] {
+		t.Fatalf("windows: %+v", c.P.CompactionArchive)
+	}
+	q.Native.GOOS = ""
+	env["HOME"], env["ALMA_COMPACTION_ARCHIVE"] = "/h", "0"
 
 	att.Set("modelId", "gemini-2.5-pro")
 	q.ThreadID, q.RetryKnown, q.SkillIDs, q.Memories = "t", true, []string{}, []any{}

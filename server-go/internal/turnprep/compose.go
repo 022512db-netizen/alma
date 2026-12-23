@@ -621,7 +621,13 @@ func composeFlags(q *Request, c *Composed) {
 		return
 	}
 	env := q.Native.Getenv
-	if home := env("HOME"); home != "" {
+	// os.homedir(): Windows has no HOME, and without the archive's root the
+	// turn could not compact mid-turn there (Discord: SongRenShuo).
+	homeKey := "HOME"
+	if q.Native.GOOS == "windows" {
+		homeKey = "USERPROFILE"
+	}
+	if home := env(homeKey); home != "" {
 		p.CompactionArchive = &nodebridge.CompactionArchive{Root: ArchiveRoot(home), Enabled: env("ALMA_COMPACTION_ARCHIVE") != "0"}
 		c.own("compactionArchive")
 	}
