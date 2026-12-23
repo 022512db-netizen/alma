@@ -1117,7 +1117,7 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 					}
 					idx := si
 					si++
-					it := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Padding(sgMenuItemPadY, sgMenuItemPadX).Gap(sgIconX).Radius(radiusSm).AlignItems(ui.Center).Label(r.opt.label)
+					it := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Padding(sgMenuItemPadY, sgMenuItemPadX).Gap(sgIconX).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Start).Label(r.opt.label)
 					if idx == pk.hi {
 						it.Background(hoverFill(p))
 					}
