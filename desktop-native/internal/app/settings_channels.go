@@ -1045,10 +1045,22 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 		}
 		pk.open = false
 	}
+	// As wide as a wide field or as the longest name, up to 440: a name cut
+	// off in the field isn't cut off here too. The id goes where it fits
+	// (the field's bubble says it, model_tip.go).
+	const rowChrome float32 = 13 + sgIconX + 2*sgMenuItemPadX + 2*sgTextY + 2
+	nameW, wide := map[*chModelOpt]float32{}, max(300, trig.Bounds().W)
+	for _, r := range rows {
+		if r.opt != nil {
+			w, _ := c.MeasureText(0, ui.Span{Text: r.opt.label, Size: textSm})
+			nameW[r.opt] = w
+			wide = max(wide, w+rowChrome+4)
+		}
+	}
+	wide = min(wide, 440)
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgMenuGap, 0, 0, 0)
-		// As wide as a wide field, so a long name isn't cut off here too.
-		popShadow(panel.Width(min(max(300, trig.Bounds().W), 440)).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
+		popShadow(panel.Width(wide).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {
@@ -1119,8 +1131,8 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 						}
 						ui.Icon(c, siChCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(op)
 						ui.Text(c, r.opt.label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
-						if r.opt.modelID == r.opt.label {
-							return // said once, with the row's whole width
+						if r.opt.modelID == r.opt.label || nameW[r.opt]+rowChrome+sgIconX+60 > wide {
+							return
 						}
 						ui.Text(c, r.opt.modelID).Font(theme.FontMono).FontSize(8.125).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(0.5)).
 							MaxLines(1).Ellipsis("…").Grow(1).TextAlign(ui.End)
