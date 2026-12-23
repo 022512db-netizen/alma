@@ -615,7 +615,7 @@ func TestStopRunsWithoutReporting(t *testing.T) {
 func TestMainThreadTextSendsToRuns(t *testing.T) {
 	for _, herdr := range []bool{true, false} {
 		got := MainThreadContextText(nil, herdr)
-		for _, want := range []string{"`alma personal send <run id> \"<message>\"`", "`alma personal stop <run id>`", "`alma personal stop --all`", "Never dispatch a new run to add to, ask about or stop one that exists."} {
+		for _, want := range []string{"`alma personal send <run id> \"<message>\"`", "`alma personal stop <run id>`", "`alma personal stop --all`", "do the whole job here, however long it is", "Never dispatch a new run to add to, ask about or stop one that exists."} {
 			if !strings.Contains(got, want) {
 				t.Fatal(herdr, want)
 			}

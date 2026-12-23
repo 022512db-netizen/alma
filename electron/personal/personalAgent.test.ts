@@ -119,6 +119,7 @@ describe('main conversation prompt', () => {
             expect(text).toContain('`alma personal send <run id> "<message>"`');
             expect(text).toContain('`alma personal stop <run id>`');
             expect(text).toContain('`alma personal stop --all`');
+            expect(text).toContain('do the whole job here, however long it is');
             expect(text).toContain('Never dispatch a new run to add to, ask about or stop one that exists.');
         }
     });
