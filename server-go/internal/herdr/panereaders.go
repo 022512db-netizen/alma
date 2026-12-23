@@ -592,7 +592,8 @@ func (r *PaneReaders) PiGoalGoesOn(id string, p *jsonx.Object) bool {
 		kind, _ = s.Val("kind").(string)
 	}
 	status, _ := p.Val("agent_status").(string)
-	if r.remote(id) || !herdrtranscript.IsPiAgent(agentOf(p)) || value == "" || kind == "" || (status != "idle" && status != "done") {
+	// A sleeping chat has no omp running to start another round.
+	if r.remote(id) || jsonx.Truthy(p.Val("sleeping")) || !herdrtranscript.IsPiAgent(agentOf(p)) || value == "" || kind == "" || (status != "idle" && status != "done") {
 		r.mu.Lock()
 		delete(r.piGoals, id)
 		r.mu.Unlock()

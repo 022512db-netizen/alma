@@ -1343,7 +1343,7 @@ func (c *CoreClaude) hasClaudeTranscript(id, cwd string, now float64) bool {
 	}
 	has := herdrtranscript.FindClaudeTranscript(id, cwd, c.Deps.Home, c.claudeDirs(), c.Deps.EnvDir) != ""
 	c.hasTr[id] = claudeHas{at: now, has: has}
-	if len(c.hasTr) > 500 {
+	if len(c.hasTr) > 8192 {
 		c.hasTr = map[string]claudeHas{}
 	}
 	return has

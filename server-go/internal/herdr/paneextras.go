@@ -25,8 +25,9 @@ type PaneExtras struct {
 	// HeldPi is heldPi.get: the session a pi or omp holds open.
 	HeldPi func(paneID string) (session string, ok bool)
 	// ClaudeAttached is the session a local Claude whose agent_session is
-	// session shows after /resume opened a background job ("" for that one).
-	ClaudeAttached func(session, cwd string) string
+	// session shows after /resume opened a background job ("" for that one);
+	// asleep says no Claude is running in the pane.
+	ClaudeAttached func(session, cwd string, asleep bool) string
 	// AsksPerson, PiAsksOnScreen, AgyBoxOnScreen and PiRunsByTranscript
 	// are the methods of those names; Agy is agy.get; AgyTurnOf is
 	// agyTurnOf (session nil for none).
@@ -156,7 +157,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if agentStr == "claude" && x.ClaudeAttached != nil && (x.RemoteAddress == nil || x.RemoteAddress(id) == "") {
 		if was, _ := routeField(pane, "agent_session", "value").(string); was != "" {
 			cwd, _ := paneFolderOf(pane).(string)
-			if shown := x.ClaudeAttached(was, cwd); shown != "" && shown != was {
+			if shown := x.ClaudeAttached(was, cwd, overlay != nil); shown != "" && shown != was {
 				pane = pane.Clone()
 				pane.Set("agent_session", obj("source", "alma:attached", "agent", agent, "kind", "id", "value", shown))
 			}
