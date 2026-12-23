@@ -86,6 +86,7 @@ func (a *App) msgPending() *msgPendState {
 		s.client, s.cancel = cl, cancel
 		s.approvals, s.questions = nil, nil
 		go cl.WatchHandoff(ctx, api.HandoffApprovalsWS, func() {
+			a.cgLoad(cl) // chat_grants.go
 			list, err := cl.HandoffApprovals(ctx)
 			if err == nil {
 				a.update(func() {
@@ -388,6 +389,9 @@ func (a *App) msgRespondApproval(r *api.ApprovalRequest, resp api.ApprovalRespon
 				a.pushToast(toastError, i18n.T("chat.toolPermission.respondFailed", "Couldn't send your decision"), err.Error())
 				return
 			}
+			if resp.Action == "allow_always" {
+				a.cgLoad(cl) // chat_grants.go
+			}
 			// Ensure settled if RPC finished faster than the hitstop window.
 			if tcid != "" {
 				if _, ok := s.optimistic[tcid]; !ok {
@@ -663,8 +667,9 @@ func msgRiskColor(p *theme.Palette, level string) ui.Color {
 }
 
 // msgAlwaysAllowLabel says what Always Allow covers: the grant is kept for
-// this chat (tool-approval.ts policy keys are thread-scoped), so a long
-// task is asked once, not at every step or after a restart.
+// this chat (toolapproval's policy keys are thread-scoped), so a long
+// task is asked once, not at every step or after a restart; the chat's menu
+// takes it back (chat_grants.go).
 func msgAlwaysAllowLabel(r *api.ApprovalRequest) string {
 	if r.ThreadID == "" {
 		return i18n.T("chat.toolPermission.alwaysAllow", "Always Allow")

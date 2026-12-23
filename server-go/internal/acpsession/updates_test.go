@@ -137,7 +137,7 @@ func TestPermissionApproval(t *testing.T) {
 	r := newUpdRig(t)
 	r.approval = Approval{Approved: true, Action: "allow_always"}
 	out, err := r.m.permission(context.Background(), r.s, r.h, toPlain(jobj(t, permParams)))
-	if err != nil || outcome(t, out) != `{"outcome":{"outcome":"selected","optionId":"o-always"}}` {
+	if err != nil || outcome(t, out) != `{"outcome":{"outcome":"selected","optionId":"o-once"}}` {
 		t.Fatalf("approve: %s %v", outcome(t, out), err)
 	}
 	a := r.approvals[0]
@@ -167,6 +167,27 @@ func TestPermissionApproval(t *testing.T) {
 	out, _ = r.m.permission(context.Background(), r.s, r.h, toPlain(jobj(t, `{"toolCall":{"toolCallId":"tc-2"},"options":[{"optionId":"r","kind":"reject_once"}]}`)))
 	if outcome(t, out) != `{"outcome":{"outcome":"cancelled"}}` || r.results[1].Output != "missing-allow-option" || r.approvals[0].Message != "ACP requested permission for tool: Unknown Tool" {
 		t.Fatalf("missing allow: %s %+v %q", outcome(t, out), r.results, r.approvals[0].Message)
+	}
+}
+
+// "Allow in This Chat" never picks the agent's own allow_always: Claude Code
+// and Codex save it for every chat (Discord: humorce).
+func TestAllowInThisChatStaysInThisChat(t *testing.T) {
+	for name, c := range map[string]struct{ options, want string }{
+		"claude bash":             {`[{"optionId":"allow-once","kind":"allow_once"},{"optionId":"allow-with-updates","kind":"allow_always"},{"optionId":"reject","kind":"reject_once"}]`, "allow-once"},
+		"claude leaves plan mode": {`[{"optionId":"exit-plan-bypass","kind":"allow_always"},{"optionId":"exit-plan-default","kind":"allow_once"},{"optionId":"reject","kind":"reject_once"}]`, "exit-plan-default"},
+		"codex command":           {`[{"optionId":"allow_once","kind":"allow_once"},{"optionId":"accept_execpolicy_amendment","kind":"allow_always"},{"optionId":"cancel","kind":"reject_once"}]`, "allow_once"},
+		"no once, a session":      {`[{"optionId":"accept_execpolicy_amendment","kind":"allow_always"},{"optionId":"allow_for_session","kind":"allow_always"},{"optionId":"cancel","kind":"reject_once"}]`, "allow_for_session"},
+		"only always":             {`[{"optionId":"always","kind":"allow_always"},{"optionId":"no","kind":"reject_once"}]`, "always"},
+	} {
+		for _, action := range []string{"allow_once", "allow_always"} {
+			r := newUpdRig(t)
+			r.approval = Approval{Approved: true, Action: action}
+			out, err := r.m.permission(context.Background(), r.s, r.h, toPlain(jobj(t, `{"toolCall":{"toolCallId":"tc","title":"Bash","kind":"execute"},"options":`+c.options+`}`)))
+			if want := `{"outcome":{"outcome":"selected","optionId":"` + c.want + `"}}`; err != nil || outcome(t, out) != want {
+				t.Errorf("%s, %s: got %s %v, want %s", name, action, outcome(t, out), err, want)
+			}
+		}
 	}
 }
 

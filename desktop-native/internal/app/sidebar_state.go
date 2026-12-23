@@ -25,6 +25,8 @@ type sbState struct {
 	fresh  map[string]bool // sb_fresh.go: chats made by a project's +, untouched so far
 	inited bool
 
+	toolGrants map[string]bool // chat_grants.go: chats with "Allow in This Chat" standing
+
 	// The thread lists' sliding selections (mg_glide.go), one a mode: the
 	// modes cross-fade, built together. glideIn is the one whose list is
 	// building its rows.

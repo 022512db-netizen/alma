@@ -329,6 +329,33 @@ func findOption(options []any, kinds ...string) map[string]any {
 	return nil
 }
 
+// sessionAllowOptions are the adapters' "allow always" answers that end with
+// the agent's session (codex-acp's option-ids.ts).
+var sessionAllowOptions = map[string]bool{"allow_for_session": true, "allow_session": true, "allow_permissions_session": true}
+
+// allowOption is the agent's option an approval answers with: its allow_once,
+// also when the user picked "Allow in This Chat". That scope is Alma's own
+// (toolapproval's grants, by thread), which answers the chat's next requests
+// without a card. The agent's allow_always is wider than the button says:
+// Claude Code writes it to the project's .claude/settings.local.json and
+// Codex to ~/.codex/rules, so every other chat stopped asking too, for good,
+// and Claude's exit from plan mode takes it as "bypass permissions"
+// (Discord: humorce). An agent with no allow_once gets a session-long
+// option, and only without one its allow_always.
+func allowOption(options []any) map[string]any {
+	if o := findOption(options, "allow_once"); o != nil {
+		return o
+	}
+	for _, o := range options {
+		if om, ok := o.(map[string]any); ok && om["kind"] == "allow_always" {
+			if id, _ := om["optionId"].(string); sessionAllowOptions[id] {
+				return om
+			}
+		}
+	}
+	return findOption(options, "allow_always")
+}
+
 func selected(optionID any, meta *jsjson.Object) *jsjson.Object {
 	o := jsjson.Obj("outcome", "selected", "optionId", optionID)
 	if meta != nil && meta.Len() > 0 {
@@ -423,11 +450,7 @@ func (m *Manager) permission(ctx context.Context, s *Session, h UpdateHooks, par
 	if err != nil {
 		return nil, err
 	}
-	prefer, fallback := "allow_once", "allow_always"
-	if ap.Action == "allow_always" {
-		prefer, fallback = fallback, prefer
-	}
-	allow := findOption(options, prefer, fallback)
+	allow := allowOption(options)
 	reject := findOption(options, "reject_once", "reject_always")
 	decision := &ApprovalDecision{Action: ap.Action, Reason: ap.DenyReason, DecidedAt: m.d.Now().UnixMilli()}
 	switch {

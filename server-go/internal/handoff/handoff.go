@@ -34,6 +34,7 @@ const Group = "handoff"
 const (
 	questionPath = "/api/handoff/user-questions" // HANDOFF_QUESTION_PATH
 	approvalPath = "/api/handoff/tool-approvals" // HANDOFF_APPROVAL_PATH
+	grantsPath   = approvalPath + "/grants"      // Go only
 )
 
 // Bridge runs one op in Node: "questions" or "approvals" (the pending
@@ -53,6 +54,10 @@ func Register(r *router.Registry, b Bridge, q *userquestion.Dispatcher, a *toola
 	r.Handle(http.MethodPost, questionPath, Group, true, s.question)
 	r.Handle(http.MethodGet, approvalPath, Group, false, s.list("approvals"))
 	r.Handle(http.MethodPost, approvalPath, Group, true, s.approval)
+	if a != nil {
+		r.Handle(http.MethodGet, grantsPath, Group, false, s.grants)
+		r.Handle(http.MethodDelete, grantsPath, Group, false, s.revoke)
+	}
 }
 
 type service struct {
@@ -215,4 +220,33 @@ func (s *service) approval(w http.ResponseWriter, r *http.Request, raw []byte, o
 		out.Set("reason", reason)
 	}
 	return s.send(w, r, "answer-approval", id, out)
+}
+
+// grants lists the chats whose "Allow in This Chat" still stands.
+func (s *service) grants(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	ids := []any{}
+	for _, id := range s.approvals.GrantedThreads() {
+		ids = append(ids, id)
+	}
+	o := jsonx.NewObject()
+	o.Set("threadIds", ids)
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+// revoke has ?threadId= ask before its tools again.
+func (s *service) revoke(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	id := r.URL.Query().Get("threadId")
+	if id == "" {
+		errJSON(w, r, 400, "threadId is required")
+		return nil
+	}
+	if err := s.approvals.Revoke(id); err != nil {
+		errJSON(w, r, 500, err.Error())
+		return nil
+	}
+	o := jsonx.NewObject()
+	o.Set("ok", true)
+	httpx.JSON(w, r, 200, o)
+	return nil
 }

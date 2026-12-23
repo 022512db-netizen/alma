@@ -106,6 +106,20 @@ func (c *Client) HandoffApprovals(ctx context.Context) ([]ApprovalRequest, error
 	return out, err
 }
 
+// ToolGrants lists the chats whose "Allow in This Chat" still stands.
+func (c *Client) ToolGrants(ctx context.Context) ([]string, error) {
+	var out struct {
+		ThreadIDs []string `json:"threadIds"`
+	}
+	err := c.do(ctx, "GET", "/api/handoff/tool-approvals/grants", nil, &out)
+	return out.ThreadIDs, err
+}
+
+// RevokeToolGrants has a chat ask before its tools again.
+func (c *Client) RevokeToolGrants(ctx context.Context, threadID string) error {
+	return c.do(ctx, "DELETE", "/api/handoff/tool-approvals/grants?threadId="+url.QueryEscape(threadID), nil, nil)
+}
+
 // RespondApproval answers one approval.
 func (c *Client) RespondApproval(ctx context.Context, requestID string, r ApprovalResponse) error {
 	return c.do(ctx, "POST", "/api/handoff/tool-approvals", map[string]any{"requestId": requestID, "response": r}, nil)

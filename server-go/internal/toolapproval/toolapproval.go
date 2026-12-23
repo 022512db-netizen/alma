@@ -16,9 +16,11 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"log"
+	"maps"
 	"math/big"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -565,6 +567,67 @@ func (d *Dispatcher) persistGrants(threadID string, keys []string) {
 			return
 		}
 	}
+}
+
+// grantThread is the thread a policy key belongs to ("" for a threadless one).
+func grantThread(key string) string {
+	_, rest, _ := strings.Cut(key, ":thread:")
+	id, _, _ := strings.Cut(rest, ":")
+	if id == "global" {
+		return ""
+	}
+	return id
+}
+
+// GrantedThreads are the threads whose "Allow in This Chat" still stands,
+// sorted: their menu offers to ask again.
+func (d *Dispatcher) GrantedThreads() []string {
+	set := map[string]bool{}
+	d.mu.Lock()
+	for k := range d.grants {
+		if id := grantThread(k); id != "" {
+			set[id] = true
+		}
+	}
+	d.mu.Unlock()
+	if d.DB != nil {
+		if db := d.DB(); db != nil {
+			// A database without the table (an older Node made it) keeps none.
+			if rows, err := db.Query(`SELECT DISTINCT thread_id FROM tool_approval_grants`); err == nil {
+				defer rows.Close()
+				for rows.Next() {
+					var id string
+					if rows.Scan(&id) == nil && id != "" {
+						set[id] = true
+					}
+				}
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(set))
+}
+
+// Revoke takes back a thread's "Allow in This Chat": its next tool asks
+// again. There was no way to (Discord: humorce).
+func (d *Dispatcher) Revoke(threadID string) error {
+	if threadID == "" {
+		return nil
+	}
+	if d.DB != nil {
+		if db := d.DB(); db != nil {
+			if _, err := db.Exec(`DELETE FROM tool_approval_grants WHERE thread_id = ?`, threadID); err != nil && !strings.Contains(err.Error(), "no such table") {
+				return err
+			}
+		}
+	}
+	d.mu.Lock()
+	for k := range d.grants {
+		if grantThread(k) == threadID {
+			delete(d.grants, k)
+		}
+	}
+	d.mu.Unlock()
+	return nil
 }
 
 // Request is requestToolApproval: it shows the card and waits for the

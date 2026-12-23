@@ -664,6 +664,7 @@
             "denyWithReason": "拒绝并说明原因",
             "submitDenyReason": "提交拒绝原因",
             "alwaysAllowChat": "在此对话中始终允许",
+            "revoked": "此对话会重新询问工具权限",
             "reasonRule": "这类命令可能删除或覆盖文件、改动代码仓库或安装软件。",
             "reasonUnchecked": "Alma 没能自动检查这条命令（未设置工具模型或检查失败），所以先问你。",
             "riskLow": "低风险",
@@ -4457,6 +4458,7 @@
         "contextMenu": {
             "rename": "重命名",
             "regenerateTitle": "重新生成标题",
+            "revokeTools": "撤回工具授权",
             "makePersonalMain": "设为 Alma 主对话",
             "copyId": "复制会话 ID",
             "archive": "归档",

@@ -105,6 +105,8 @@ interface ACPSessionUpdateNotification {
  * ACP Permission Option kind
  * @see https://agentclientprotocol.com/protocol/tool-calls#permission-options
  */
+/** The adapters' "allow always" answers that end with the agent's session (codex-acp). */
+const SESSION_ALLOW_OPTIONS = new Set(['allow_for_session', 'allow_session', 'allow_permissions_session']);
 type ACPPermissionOptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
 
 /**
@@ -906,9 +908,12 @@ class ACPSessionManager {
                             },
                         });
 
-                        const preferredAllowKind = approval.action === 'allow_always' ? 'allow_always' : 'allow_once';
-                        const fallbackAllowKind = preferredAllowKind === 'allow_always' ? 'allow_once' : 'allow_always';
-                        const allowOption = params.options.find(o => o.kind === preferredAllowKind) ?? params.options.find(o => o.kind === fallbackAllowKind);
+                        // "Allow in This Chat" is Alma's own grant, kept by thread: the agent's
+                        // allow_always is saved in its config for every chat (allowOption in
+                        // server-go/internal/acpsession/updates.go; Discord: humorce).
+                        const allowOption = params.options.find(o => o.kind === 'allow_once')
+                            ?? params.options.find(o => o.kind === 'allow_always' && SESSION_ALLOW_OPTIONS.has(o.optionId))
+                            ?? params.options.find(o => o.kind === 'allow_always');
                         const rejectOption = params.options.find(o => o.kind === 'reject_once') ?? params.options.find(o => o.kind === 'reject_always');
                         const approvalDecision = toPersistedApprovalDecision(approval);
 

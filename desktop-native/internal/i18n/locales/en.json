@@ -665,6 +665,7 @@
             "denyWithReason": "Deny With Reason",
             "submitDenyReason": "Submit Deny Reason",
             "alwaysAllowChat": "Allow in This Chat",
+            "revoked": "This chat asks before using tools again",
             "reasonRule": "Commands like this can delete or overwrite files, change the repository, or install software.",
             "reasonUnchecked": "Alma couldn't check this command (no tool model, or the check failed), so it asks first.",
             "riskLow": "Low risk",
@@ -4459,6 +4460,7 @@
         "contextMenu": {
             "rename": "Rename",
             "regenerateTitle": "Regenerate title",
+            "revokeTools": "Revoke Tool Access",
             "makePersonalMain": "Make Alma's main chat",
             "copyId": "Copy thread ID",
             "archive": "Archive",

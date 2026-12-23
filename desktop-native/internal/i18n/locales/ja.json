@@ -620,6 +620,7 @@
             "denyWithReason": "理由を付けて拒否",
             "submitDenyReason": "拒否理由を送信",
             "alwaysAllowChat": "このチャットでは常に許可",
+            "revoked": "このチャットは再びツールの許可を確認します",
             "reasonRule": "この種のコマンドは、ファイルの削除や上書き、リポジトリの変更、ソフトウェアのインストールを行う可能性があります。",
             "reasonUnchecked": "Alma はこのコマンドを自動でチェックできなかった（ツールモデル未設定、またはチェックの失敗）ため、先に確認しています。",
             "riskLow": "低リスク",
@@ -4417,6 +4418,7 @@
         "contextMenu": {
             "rename": "名前を変更",
             "regenerateTitle": "タイトルを再生成",
+            "revokeTools": "ツールの許可を取り消す",
             "makePersonalMain": "Alma のメイン会話にする",
             "copyId": "スレッド ID をコピー",
             "archive": "アーカイブ",

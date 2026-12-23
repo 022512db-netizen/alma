@@ -194,6 +194,28 @@ func TestApprovalsGo(t *testing.T) {
 	if res := <-done; res.Action != "deny_with_reason" || res.DenyReason == nil || *res.DenyReason != "no" {
 		t.Fatalf("%+v", res)
 	}
+	// "Allow in This Chat", listed and taken back.
+	a.Subscribe(func([]byte) {})
+	go func() {
+		v, _ := jsonx.Parse([]byte(`{"source":"bash","title":"T","message":"ls","threadId":"t 1","metadata":{"command":"ls"}}`))
+		o, _ := jsonx.AsObject(v)
+		done <- a.Request(context.Background(), toolapproval.InputFrom(o))
+	}()
+	for id = ""; id == ""; {
+		if p := a.Pending(); len(p) == 1 {
+			id = p[0].(*jsonx.Object).Val("requestId").(string)
+		}
+	}
+	routetest.Want(t, r, "POST", approvalPath, `{"requestId":"`+id+`","response":{"action":"allow_always"}}`, 200)
+	<-done
+	if got := jsonx.MarshalString(routetest.Obj(t, r, "GET", grantsPath, "", 200)); got != `{"threadIds":["t 1"]}` {
+		t.Fatalf("grants %s", got)
+	}
+	routetest.Obj(t, r, "DELETE", grantsPath, "", 400)
+	routetest.Obj(t, r, "DELETE", grantsPath+"?threadId=t%201", "", 200)
+	if got := jsonx.MarshalString(routetest.Obj(t, r, "GET", grantsPath, "", 200)); got != `{"threadIds":[]}` {
+		t.Fatalf("grants after revoking %s", got)
+	}
 	if called {
 		t.Fatal("an approval op reached Node")
 	}

@@ -41,6 +41,7 @@ func (a *App) sbOpenMenu(id string, x, y float32) {
 	a.sb.menu = &sbMenuState{threadID: id, x: x, y: y}
 	a.sb.subOpen = ""
 	a.armedDelete = ""
+	a.cgLoad(a.client) // one given on a phone or in another window
 }
 
 const (
@@ -243,6 +244,10 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			// rather than under More (Discord: lxcontract).
 			if !sbIsCron(t) && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
 				a.ux23RegenTitle(t.ID) // ux23_title.go
+				close()
+			}
+			if s.toolGrants[t.ID] && item("revoke-tools", luShieldCheck, p.Foreground, i18n.T("sidebar.contextMenu.revokeTools", "Revoke Tool Access"), p.Foreground) {
+				a.cgRevoke(t.ID) // chat_grants.go
 				close()
 			}
 			sub("copy", luCopy, i18n.T("sidebar.contextMenu.copy", "Copy")) // ux37_copy_thread.go

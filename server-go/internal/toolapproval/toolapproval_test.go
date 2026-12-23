@@ -291,6 +291,56 @@ func TestGrantsSurviveRestart(t *testing.T) {
 	}
 }
 
+// Revoke takes one thread's grants back, in memory and in the database, and
+// leaves the others' (Discord: humorce).
+func TestRevoke(t *testing.T) {
+	ask_(t)
+	db := testDB(t)
+	if _, err := db.Exec(`CREATE TABLE tool_approval_grants (policy_key TEXT PRIMARY KEY, thread_id TEXT NOT NULL, granted_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	in := func(thread string) string {
+		return `{"source":"bash","title":"x","message":"y","threadId":"` + thread + `","metadata":{"command":"ls :thread:t9:"}}`
+	}
+	d := &Dispatcher{DB: func() *sql.DB { return db }}
+	rec, _ := listen(d)
+	for _, id := range []string{"t2", "t1"} {
+		ch := ask(t, d, context.Background(), in(id))
+		d.Respond(shown(t, rec), obj(t, `{"action":"allow_always"}`))
+		wait(t, ch)
+	}
+	if got := strings.Join(d.GrantedThreads(), ","); got != "t1,t2" {
+		t.Fatalf("granted %s", got)
+	}
+	if err := d.Revoke("t1"); err != nil {
+		t.Fatal(err)
+	}
+	restarted := &Dispatcher{DB: d.DB}
+	rec2, _ := listen(restarted)
+	for name, x := range map[string]struct {
+		d   *Dispatcher
+		rec *recorder
+	}{"now": {d, rec}, "after a restart": {restarted, rec2}} {
+		if got := strings.Join(x.d.GrantedThreads(), ","); got != "t2" {
+			t.Fatalf("%s: granted %s", name, got)
+		}
+		if got := x.d.Request(context.Background(), InputFrom(obj(t, in("t2")))); !got.Approved {
+			t.Fatalf("%s: t2 lost its grant", name)
+		}
+		ch := ask(t, x.d, context.Background(), in("t1"))
+		x.d.Respond(shown(t, x.rec), false)
+		if got := wait(t, ch); got.Approved {
+			t.Fatalf("%s: t1 still allowed", name)
+		}
+	}
+	// No database, or one without the table: only memory to clear.
+	for _, bare := range []*Dispatcher{{}, {DB: func() *sql.DB { return testDB(t) }}} {
+		if err := bare.Revoke("t1"); err != nil || len(bare.GrantedThreads()) != 0 {
+			t.Fatalf("bare: %v %v", err, bare.GrantedThreads())
+		}
+	}
+}
+
 // Parallel run_script calls raise one card each at once; Always Allow on
 // one settles the others its grant covers, and only those.
 func TestGrantSettlesWaitingSiblings(t *testing.T) {
