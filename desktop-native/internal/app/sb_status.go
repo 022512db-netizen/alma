@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"time"
 
@@ -34,6 +35,12 @@ const sbStUnreadMax = 5
 type sbStatusRow struct {
 	t    api.Thread // a copy: the rows outlive a.threads while the group glides shut
 	kind int
+	// under is a chat drawn beneath the running one that started it; kids is
+	// how many such chats a row has, hidden how many of them it folds away.
+	under        bool
+	kids, hidden int
+	// host is the open chat, listed only to hold its chats (sbStatusNest).
+	host bool
 }
 
 type sbStatusHKey struct{}
@@ -88,34 +95,105 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		// (Discord: ndemonctur, 有正在执行的任务，但是不显示了). One that starts
 		// while open (a send there) still keeps out, so the list never
 		// shifts under the composer.
-		if t.ID == a.current && !listed[t.ID] || t.ID == a.sb.pers.id && a.persCardShown() { // Alma's own card shows its spinner
+		if t.ID == a.sb.pers.id && a.persCardShown() { // Alma's own card shows its spinner
+			continue
+		}
+		if t.ID == a.current && !listed[t.ID] {
+			if !needs[t.ID] {
+				r = append(r, sbStatusRow{t: *t, kind: sbStRunning, host: true})
+			}
 			continue
 		}
 		switch {
 		case needs[t.ID]:
-			n = append(n, sbStatusRow{*t, sbStNeeds})
+			n = append(n, sbStatusRow{t: *t, kind: sbStNeeds})
 		case a.sbThreadWorking(t.ID):
-			r = append(r, sbStatusRow{*t, sbStRunning})
+			r = append(r, sbStatusRow{t: *t, kind: sbStRunning})
 		case a.threadUnread(t.ID) && len(u) < sbStUnreadMax:
-			u = append(u, sbStatusRow{*t, sbStUnread})
+			u = append(u, sbStatusRow{t: *t, kind: sbStUnread})
 		}
 	}
-	rows := append(append(n, r...), u...)
-	if len(rows) != len(listed) || func() bool {
-		for _, x := range rows {
-			if !listed[x.t.ID] {
-				return true
-			}
+	rows := append(append(n, a.sbStatusNest(r)...), u...)
+	count, same := 0, true
+	for _, x := range rows {
+		if !x.host {
+			count++
+			same = same && listed[x.t.ID]
 		}
-		return false
-	}() {
-		m := make(map[string]bool, len(rows))
+	}
+	if !same || count != len(listed) {
+		m := make(map[string]bool, count)
 		for _, x := range rows {
-			m[x.t.ID] = true
+			if !x.host {
+				m[x.t.ID] = true
+			}
 		}
 		a.sb.proj.statusListed = m
 	}
 	return rows
+}
+
+// sbStatusNest puts the running chats another running one started under
+// it, as the tree below does: side by side, a chat that sent out many read
+// as so many unrelated chats (Discord: 毛丁). The fold is the tree's
+// (leadFolded). The open chat stays out of the group unless it has chats
+// there to hold.
+func (a *App) sbStatusNest(rows []sbStatusRow) []sbStatusRow {
+	if len(rows) == 0 || len(rows) == 1 && !rows[0].host {
+		return rows
+	}
+	at := make(map[string]int, len(rows))
+	for i := range rows {
+		at[rows[i].t.ID] = i
+	}
+	parents := a.leadNestParents(a.leadHub())
+	// top is the row a chat goes under: the highest of its leads here.
+	top := func(i int) int {
+		id, t, best := rows[i].t.ID, &rows[i].t, i
+		for range leadNestMax {
+			up := parents[id]
+			if up == "" {
+				up = sbLeadParentOf(t)
+			}
+			if up == "" || up == rows[i].t.ID {
+				break
+			}
+			if j, ok := at[up]; ok {
+				best = j
+			}
+			if id, t = up, a.threadByID(up); t == nil && parents[up] == "" {
+				break
+			}
+		}
+		return best
+	}
+	kids := map[int][]int{}
+	under := make([]bool, len(rows))
+	for i := range rows {
+		if j := top(i); j != i {
+			kids[j] = append(kids[j], i)
+			under[i] = true
+		}
+	}
+	out := make([]sbStatusRow, 0, len(rows))
+	for i, r := range rows {
+		ks := kids[i]
+		if under[i] || r.host && len(ks) == 0 {
+			continue
+		}
+		r.kids = len(ks)
+		if len(ks) > 0 && a.leadFolded(r.t.ID) { // the open one stays, as in the tree
+			ks = slices.DeleteFunc(slices.Clone(ks), func(k int) bool { return rows[k].t.ID != a.current })
+			r.hidden = r.kids - len(ks)
+		}
+		out = append(out, r)
+		for _, k := range ks {
+			x := rows[k]
+			x.under = true
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // sbStatusSection draws the group; it glides open and shut on its
@@ -160,7 +238,7 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 				n := 0
 				for _, r := range rows {
 					if r.kind == kind {
-						n++
+						n += 1 + r.hidden
 					}
 				}
 				if n == 0 {
@@ -284,6 +362,9 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 	t := &r.t
 	id := t.ID
 	row := ui.ButtonBase(c.Key("st" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(sbTitle(t))
+	if r.under {
+		row.MarginStart(leadNestIndent(1, 8))
+	}
 	hovered := row.Hovered()
 	active := a.current == id
 	sideActive := !active && a.ux34IsOpenSide(id)
@@ -301,7 +382,9 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 		fg = p.Foreground
 	}
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
+	foldClicked := false
 	row.Children(func() {
+		foldClicked = a.sbNestChevron(c, p, id, r.kids, fg)
 		ui.Box(c).Size(12, 12).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			switch r.kind {
 			case sbStNeeds:
@@ -321,7 +404,7 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 		a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).MaxLines(1).Ellipsis("…").Shrink(2).MinWidth(0).MaxWidth(90).
 			FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground), p.MutedForeground, gwcBar)
 	})
-	if row.Clicked() && !active {
+	if row.Clicked() && !foldClicked && !active {
 		a.ux21OpenRow(id)
 		// The group lists chats of every workspace: the footer's workspace
 		// follows to the one the chat is in, and the tree below opens on

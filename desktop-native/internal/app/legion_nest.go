@@ -1329,9 +1329,16 @@ func (a *App) hdsLegionAlmaRow(c *ui.Context, p *theme.Palette, s lgNestSession)
 // hdsLegionAlmaCmdHeader renders a collapsible Commander row in Herdr's sidebar
 // for an Alma-commanded Legion whose members run in Herdr.
 func (a *App) hdsLegionAlmaCmdHeader(c *ui.Context, p *theme.Palette, tree *lgNestTree, open bool, status herdr.AgentStatus, agentCount int) (el ui.Element, toggled bool) {
+	_, legion := a.leadHub().legionOps[tree.LeadRef]
 	tip := i18n.T("legion.nest.showAgents", "Show squad agents")
 	if open {
 		tip = i18n.T("legion.nest.hideAgents", "Hide squad agents")
+	}
+	if !legion { // a chat that started agents itself (hds_lead_nest.go)
+		tip = i18n.T("lead.showThreads", "Show its threads")
+		if open {
+			tip = i18n.T("lead.hideThreads", "Hide its threads")
+		}
 	}
 	b := ui.ButtonBase(c.Key("lgacmd:"+tree.LeadRef)).FillWidth().Shrink(0).Gap(w3Num(8, 7)).Radius(mgRowRadius).
 		Padding(0, 8).Height(w3Num(mgRowH, 32)).AlignItems(ui.Center).Label(tree.Title)
@@ -1363,7 +1370,9 @@ func (a *App) hdsLegionAlmaCmdHeader(c *ui.Context, p *theme.Palette, tree *lgNe
 		}
 		leadAgentMark(c, p, "alma", 13)
 		ui.Text(c, tree.Title).FontSize(textSm).LineHeight(lhSm).TextColor(fg).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		ui.Icon(c.Key("flag"), lgIFlag).Size(11, 11).TextColor(p.MutedForeground.Alpha(.65)).Shrink(0)
+		if legion {
+			ui.Icon(c.Key("flag"), lgIFlag).Size(11, 11).TextColor(p.MutedForeground.Alpha(.65)).Shrink(0)
+		}
 		switch status {
 		case herdr.StatusBlocked:
 			hdsStatusDot(c, p, herdr.StatusBlocked, "lgacmd:"+tree.LeadRef)

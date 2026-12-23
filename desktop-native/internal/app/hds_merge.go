@@ -187,11 +187,39 @@ func hdsMergeOrderWithLeads(list []herdr.Conversation, activeLeads map[string]bo
 // hdsMergeShown is the units the list draws: the first few, unless
 // opened to all, and the open agent's wherever it stands.
 func hdsMergeShown(units []hdsUnit, all bool, activeTab string) []hdsUnit {
-	if all || len(units) <= hdsMergeTray {
-		return units
+	shown, _ := hdsMergeShownBy(units, all, activeTab, nil)
+	return shown
+}
+
+// hdsMergeShownBy is hdsMergeShown where the units block names alike ("" is
+// none) are one row, folded: many agents of one chat must not take every
+// place of the short list. more is how many rows it leaves out unopened.
+func hdsMergeShownBy(units []hdsUnit, all bool, activeTab string, block func(hdsUnit) string) (shown []hdsUnit, more int) {
+	rows := 0
+	seen := map[string]bool{}
+	var rest []hdsUnit
+	for _, u := range units {
+		k := ""
+		if block != nil {
+			k = block(u)
+		}
+		if k == "" || !seen[k] {
+			rows++
+		}
+		if rows <= hdsMergeTray || k != "" && seen[k] {
+			shown = append(shown, u)
+			if k != "" {
+				seen[k] = true
+			}
+			continue
+		}
+		rest = append(rest, u)
 	}
-	shown := slices.Clip(units[:hdsMergeTray])
-	for _, u := range units[hdsMergeTray:] {
+	more = max(0, rows-hdsMergeTray)
+	if all || more == 0 {
+		return units, more
+	}
+	for _, u := range rest {
 		for _, cv := range u.rows() {
 			if activeTab != "" && cv.RowID() == activeTab {
 				shown = append(shown, u)
@@ -199,7 +227,7 @@ func hdsMergeShown(units []hdsUnit, all bool, activeTab string) []hdsUnit {
 			}
 		}
 	}
-	return shown
+	return shown, more
 }
 
 // hdsMergeUnits is the selected computer and its agents for the merged
@@ -236,7 +264,30 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
 		activeTab = herdr.ConversationRowID(snap, pane.ID)
 	}
-	shown := hdsMergeShown(units, m.all, activeTab)
+	almaOwners := a.hdsAlmaLegionOwners(snap, sel.Host.ID)
+	leads := a.hdsAlmaLeads(snap, sel.Host.ID) // hds_lead_nest.go
+	var leadUnits map[string][]hdsUnit
+	if len(leads) > 0 {
+		var plain []hdsUnit
+		for _, u := range units {
+			if almaOwners[u.Lead.Tab.ID] == nil {
+				plain = append(plain, u)
+			}
+		}
+		leadUnits = hdsLeadUnits(leads, plain)
+	}
+	leadOf := func(u hdsUnit) *hdsAlmaLead {
+		if ld := leads[u.Lead.Tab.ID]; ld != nil && almaOwners[u.Lead.Tab.ID] == nil && len(leadUnits[ld.id]) > 0 {
+			return ld
+		}
+		return nil
+	}
+	shown, more := hdsMergeShownBy(units, m.all, activeTab, func(u hdsUnit) string {
+		if ld := leadOf(u); ld != nil && a.hdsAlmaLeadFolded(ld.id) {
+			return ld.id
+		}
+		return ""
+	})
 	var rows []herdr.Conversation
 	for _, u := range shown {
 		rows = append(rows, u.rows()...)
@@ -263,11 +314,6 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 		hdsReveal(c, "mg-herdr-reveal", !m.folded, func(body ui.Element) {
 			body.Children(func() {
 				list := func() {
-					hostID := ""
-					if sel.Host != nil {
-						hostID = sel.Host.ID
-					}
-					almaOwners := a.hdsAlmaLegionOwners(snap, hostID)
 					var almaUnits map[string][]hdsUnit
 					if len(almaOwners) > 0 {
 						for _, u := range shown {
@@ -290,6 +336,20 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 							a.hdsRenderAlmaLegionBlock(c, p, sel, "mg", tree, almaUnits[tree.LeadRef], true, activeTab, now.UnixMilli(), false, false)
 							continue
 						}
+						if ld := leadOf(u); ld != nil {
+							if emittedAlma[ld.tree.LeadRef] {
+								continue
+							}
+							emittedAlma[ld.tree.LeadRef] = true
+							var us []hdsUnit
+							for _, x := range shown {
+								if leadOf(x) == ld {
+									us = append(us, x)
+								}
+							}
+							a.hdsRenderAlmaLeadBlock(c, p, sel, "mg", ld, leadUnits[ld.id], us, true, activeTab, now.UnixMilli(), false, false)
+							continue
+						}
 						space := ""
 						if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
 							space = w.Title()
@@ -301,15 +361,15 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 				}
 				col := ui.Column(c.Key("mg-herdr-rows")).Shrink(0).Padding(2, 0, 0, 0)
 				col.Children(func() {
-					if m.all && len(units) > hdsMergeTray {
+					if m.all && more > 0 {
 						ui.Scroll(c.Key("mg-herdr-scroll")).FillWidth().MaxHeight(hdsMergeMaxH).Children(func() {
 							ui.Column(c.Key("mg-herdr-in")).FillWidth().Children(list)
 						})
 					} else {
 						list()
 					}
-					if len(units) > hdsMergeTray {
-						label := i18n.T("herdr.chat.moreFiles", "{{count}} more", "count", strconv.Itoa(len(units)-hdsMergeTray))
+					if more > 0 {
+						label := i18n.T("herdr.chat.moreFiles", "{{count}} more", "count", strconv.Itoa(more))
 						if m.all {
 							label = i18n.T("sidebar.gtd.showLess", "Show less")
 						}

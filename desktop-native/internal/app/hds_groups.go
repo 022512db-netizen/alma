@@ -439,6 +439,17 @@ func (a *App) hdsRenderBlocks(c *ui.Context, p *theme.Palette, sel hdsSel, keyPr
 			}
 		}
 	}
+	leads := a.hdsAlmaLeads(snap, hostID) // hds_lead_nest.go
+	var leadUnits map[string][]hdsUnit
+	if len(leads) > 0 {
+		var plain []hdsUnit
+		for _, blk := range blocks {
+			if blk.Group == nil && almaOwners[blk.Units[0].Lead.Tab.ID] == nil {
+				plain = append(plain, blk.Units[0])
+			}
+		}
+		leadUnits = hdsLeadUnits(leads, plain)
+	}
 	emittedAlma := map[string]bool{}
 	for _, blk := range blocks {
 		blk := blk
@@ -450,6 +461,13 @@ func (a *App) hdsRenderBlocks(c *ui.Context, p *theme.Palette, sel hdsSel, keyPr
 				}
 				emittedAlma[tree.LeadRef] = true
 				a.hdsRenderAlmaLegionBlock(c, p, sel, keyPrefix, tree, almaUnits[tree.LeadRef], showProject, activeTab, now, dim, trackRowAt)
+				continue
+			}
+			if ld := leads[u.Lead.Tab.ID]; ld != nil && len(leadUnits[ld.id]) > 0 {
+				if !emittedAlma[ld.tree.LeadRef] {
+					emittedAlma[ld.tree.LeadRef] = true
+					a.hdsRenderAlmaLeadBlock(c, p, sel, keyPrefix, ld, leadUnits[ld.id], leadUnits[ld.id], showProject, activeTab, now, dim, trackRowAt)
+				}
 				continue
 			}
 			id := u.Lead.RowID()
