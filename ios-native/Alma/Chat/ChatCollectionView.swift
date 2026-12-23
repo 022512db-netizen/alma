@@ -1783,7 +1783,10 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                     self.setOffsetSafely(self.collectionView.contentOffset.y + delta, animated: false)
                 }
             }
-            self.setFollow(false)
+            // A short answer whose start shows with the page at its very end:
+            // the reader is at the end, and what comes next is followed. Left
+            // off, the next message came in under the foot, with no ↓ to it.
+            self.setFollow(self.maxOffsetY - self.collectionView.contentOffset.y <= Self.atVeryEndSlack)
             self.logLayout("landed")
         }
     }

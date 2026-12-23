@@ -163,6 +163,45 @@ final class RowsAheadTests: XCTestCase {
         }
     }
 
+    /// An unread answer opens at its start. A short one leaves the page at
+    /// its very end, which then follows what comes; a long one stays put.
+    func testAnUnreadAnswerIsFollowedFromOnlyIfItEndsOnScreen() async throws {
+        let kept = UserDefaults.standard.object(forKey: "chat.seenReplies")
+        defer { UserDefaults.standard.set(kept, forKey: "chat.seenReplies") }
+        for (said, follows) in [("All green now.", true), ((0..<12).map(Self.answer).joined(separator: "\n\n"), false)] {
+            let app = AppModel()
+            Self.apps.append(app)
+            let model = app.threadModel(for: "rows-ahead")
+            // Read up to the answer before the last one.
+            try seed(model, count: 38)
+            ReadMarks.markSeen(model)
+            try seed(model, count: 40, changed: [39: said])
+            XCTAssertTrue(ReadMarks.hasUnreadReply(model))
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: NavigationStack { ChatView(model: model) }.environment(app))
+            window.makeKeyAndVisible()
+            self.window = window
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .seconds(2))
+            let (vc, cv) = try XCTUnwrap(Self.chats(in: window).first)
+            let gap = endGap(cv), y = cv.contentOffset.y
+            XCTAssertEqual(vc.follow, follows, "gap \(gap)")
+            if follows { XCTAssertLessThan(abs(gap), 1) } else { XCTAssertGreaterThan(gap, 200) }
+            model.handle(try XCTUnwrap(ThreadEvent(.object(["type": .string("message_added"), "data": .object([
+                "id": .string("new"), "message": .object(["role": .string("assistant"), "parts": .array([.object([
+                    "type": .string("text"), "text": .string("And the archive is up."), "state": .string("done")])])])])]))))
+            try await Task.sleep(for: .seconds(1))
+            if follows {
+                XCTAssertLessThan(abs(endGap(cv)), 1, "the next message is out of sight")
+            } else {
+                XCTAssertEqual(cv.contentOffset.y, y, accuracy: 1, "the page left the answer being read")
+            }
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+    }
+
     private static func answer(_ i: Int) -> String {
         """
         Answer \(i). The archive fails because `vendor/Frameworks` only has the old slice, so the linker picks the wrong one.
