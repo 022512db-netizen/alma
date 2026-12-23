@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import me.yetone.alma.app.AlmaActivity
 import me.yetone.alma.design.LocalDark
+import kotlinx.coroutines.runBlocking
+import me.yetone.alma.markdown.Favicons
 import me.yetone.alma.markdown.MarkdownText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -148,6 +150,8 @@ The last paragraph, after everything else, which is still being written.
                     }
                 }
             }
+            // The link's site icon comes over the network and moves its line when it does (11,751 pixels at 181 letters): have it first.
+            runBlocking { Favicons.glyph("example.com") }
             var run = 0
             var looked = 0
             var before: IntArray? = null
