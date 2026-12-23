@@ -2565,11 +2565,18 @@ struct ThreadsView: View {
         .accessibilityValue(bot.isDefault ? Text("main") : Text(verbatim: ""))
         .contextMenu {
             if app.status.isOnline {
+                BotChatsMenu(bot: bot, almaPast: bot.isDefault ? personalPast : []) { botsError = $0 }
                 Button { newRoom = NewRoomRequest(botId: bot.id) } label: {
                     Label(String(format: String(localized: "New Room with @%@"), bot.slug), systemImage: "number")
                 }
             }
             Button { managingBots = true } label: { Label("Manage Bots", systemImage: "person.2") }
+        }
+        // Alma's past conversations, for her menu: her own card asks for
+        // them where it shows (personalEntry).
+        .task(id: bot.isDefault && app.status.isOnline ? dm : nil) {
+            guard bot.isDefault, app.status.isOnline, let api = app.api else { return }
+            if let list = try? await api.personalPast() { personalPast = list }
         }
     }
 

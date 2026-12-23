@@ -40,12 +40,17 @@ enum PersonalMain {
         do {
             let t = try await app.createThread(title: ChatThread.untitled)
             try await api.setPersonalMain(t.id)
-            PersonalThread.store(t.id, for: app.pairing?.id)
             Haptics.selection()
-            announce(t.id, app)
+            adopt(t.id, app)
         } catch {
             Haptics.notify(.error)
         }
+    }
+
+    /// The Mac made it hers: kept here too, and shown.
+    static func adopt(_ id: String, _ app: AppModel) {
+        PersonalThread.store(id, for: app.pairing?.id)
+        announce(id, app)
     }
 
     /// Her page shows it: told where it is, and opened from the list

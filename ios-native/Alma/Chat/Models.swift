@@ -43,6 +43,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// keeps these off the main page, one row away.
     /// Read once from `raw`: the list asks for every chat on each render.
     private(set) var isBackgroundRun: Bool
+    /// The bot this is (or was) the 1:1 chat of (metadata.botDm).
+    private(set) var botDmId: String?
     /// The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox,
     /// todo, in_progress, done or archived. Inbox when unset.
     private(set) var gtdStatus: String
@@ -83,6 +85,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         updatedAt = Date.fromISO(json["updatedAt"]?.string) ?? createdAt
         raw = json
         isBackgroundRun = !(json["metadata"]?["personalRun"]?.isNull ?? true)
+        botDmId = json["metadata"]?["botDm"]?["botId"]?.string
         let status = json["metadata"]?["gtdStatus"]?.string ?? ""
         gtdStatus = status.isEmpty ? "inbox" : status
         labelIds = json["metadata"]?["labelIds"]?.array?.compactMap(\.string) ?? []

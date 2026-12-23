@@ -312,10 +312,13 @@ struct SlashMenu: View {
     let plugins: [PluginCommandInfo]?
     let selectedSkillIds: Set<String>
     let canCompact: Bool
+    /// In a bot's 1:1 chat: /new starts it over (BotNewChat).
+    let canNew: Bool
     let onSkill: (SkillInfo) -> Void
     let onPrompt: (PromptInfo) -> Void
     let onPlugin: (PluginCommandInfo) -> Void
     let onCompact: () -> Void
+    let onNew: () -> Void
 
     private var q: String { query.lowercased() }
     /// 0 = name prefix, 1 = name substring, 2 = body only, 3 = no match — the
@@ -348,15 +351,21 @@ struct SlashMenu: View {
             .map(\.0)
     }
     private var showCompact: Bool { canCompact && "compact".hasPrefix(q) }
+    private var showNew: Bool { canNew && "new".hasPrefix(q) }
     private var loading: Bool { skills == nil || prompts == nil || plugins == nil }
-    private var isEmpty: Bool { !showCompact && matchedSkills.isEmpty && matchedPrompts.isEmpty && matchedPlugins.isEmpty }
+    private var isEmpty: Bool { !showCompact && !showNew && matchedSkills.isEmpty && matchedPrompts.isEmpty && matchedPlugins.isEmpty }
 
     var body: some View {
         PickerPanel(maxHeight: 300) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if showCompact {
+                    if showNew || showCompact {
                         PickerSectionHeader(title: String(localized: "Commands"))
+                    }
+                    if showNew {
+                        PickerRow(symbol: "square.and.pencil", title: "/new", subtitle: String(localized: "Start over with this bot in a new chat; this one is archived"), action: onNew)
+                    }
+                    if showCompact {
                         PickerRow(symbol: "rectangle.compress.vertical", title: "/compact", subtitle: String(localized: "Fold older turns into a summary"), action: onCompact)
                     }
                     if !matchedPrompts.isEmpty {

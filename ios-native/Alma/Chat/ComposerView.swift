@@ -40,6 +40,8 @@ struct ComposerView: View {
     /// instead of the chats list's switch or the settings menu (Discord: EC).
     @State private var desktop: ScreenLiveModel?
     @State private var attachError: String?
+    @State private var startingNewChat = false
+    @State private var newChatError: String?
     @State private var promptOptimizer = PromptOptimizer()
     @State private var dropTargeted = false
     /// Raised to ask the composer text view for the keyboard (`ChatComposerField`).
@@ -424,8 +426,8 @@ struct ComposerView: View {
         }
         switch trigger {
         case .slash(let query, _):
-            SlashMenu(query: query, skills: skills, prompts: prompts, plugins: plugins, selectedSkillIds: Set(model.skillIds), canCompact: model.tail.count > 1,
-                      onSkill: pickSkill, onPrompt: pickPrompt, onPlugin: pickPlugin, onCompact: runCompact)
+            SlashMenu(query: query, skills: skills, prompts: prompts, plugins: plugins, selectedSkillIds: Set(model.skillIds), canCompact: model.tail.count > 1, canNew: dmBot != nil,
+                      onSkill: pickSkill, onPrompt: pickPrompt, onPlugin: pickPlugin, onCompact: runCompact, onNew: runNew)
                 .padding(.top, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         case .at(let query, _):
@@ -829,6 +831,9 @@ struct ComposerView: View {
         .alert("Couldn't attach", isPresented: Binding(get: { attachError != nil }, set: { if !$0 { attachError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(attachError ?? "") }
+        .alert("Couldn't start a new chat", isPresented: Binding(get: { newChatError != nil }, set: { if !$0 { newChatError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(newChatError ?? "") }
         .alert(String(localized: "Couldn't optimize prompt"), isPresented: Binding(get: { promptOptimizer.errorMessage != nil }, set: { if !$0 { promptOptimizer.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(promptOptimizer.errorMessage ?? "") }
@@ -1242,6 +1247,9 @@ struct ComposerView: View {
         if !byKey && !spoken && stopGuard.isTapGuarded(isGenerating: model.isGenerating) { return }
         guard canSend else { return }
         let t = ComposerReferences.materialize(text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: tokens)
+        if voice == nil, model.editing == nil, attachments.isEmpty, let rest = BotNewChat.command(t), let bot = dmBot {
+            return startNewChat(bot, draft: rest)
+        }
         let files = attachments.map { (mediaType: $0.mediaType, dataURL: $0.dataURL, filename: $0.filename) }
         let wasEditing = model.editing != nil
         let reply = model.takeReply()
@@ -1758,6 +1766,41 @@ struct ComposerView: View {
         setText(text.trimmingCharacters(in: .whitespaces))
         trigger = nil
         Task { await model.compact() }
+    }
+
+    /// The bot whose 1:1 chat this is.
+    private var dmBot: BotProfile? {
+        let id = model.threadId
+        return app.bots.bots.first { $0.dmThreadId == id }
+    }
+
+    private func runNew() {
+        guard let bot = dmBot else { return }
+        replaceRun(with: "")
+        trigger = nil
+        startNewChat(bot, draft: ComposerReferences.materialize(text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: tokens))
+    }
+
+    /// What was typed after /new goes along to the new chat's field. It
+    /// leaves this one only once the new chat is there.
+    private func startNewChat(_ bot: BotProfile, draft: String) {
+        guard !startingNewChat else { return }
+        startingNewChat = true
+        Haptics.impact(.light)
+        Task {
+            defer { startingNewChat = false }
+            do {
+                try await BotNewChat.start(app, bot: bot, draft: draft)
+                setText("")
+                tokens = []
+                if let draftKey {
+                    ComposerDrafts.save(draftKey, "", mac: model.mac)
+                    ComposerDrafts.flush()
+                }
+            } catch {
+                newChatError = error.localizedDescription
+            }
+        }
     }
 
     private func pickKind(_ kind: ReferenceKindInfo) {
