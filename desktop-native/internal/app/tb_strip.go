@@ -201,7 +201,8 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 		return
 	}
 	artBadgeSeen(s)
-	a.ux34DockFrame() // ux34_side_chat.go
+	a.ux34DockFrame()    // ux34_side_chat.go
+	a.plpDockFrame(c, s) // plp_panel.go
 	tabs := s.tabs()
 	fit := len(tabs)
 	if room >= 0 {
@@ -288,6 +289,9 @@ func (a *App) tbMore(c *ui.Context, p *theme.Palette, s *artState, folded []artT
 		panel.Children(func() {
 			for _, t := range folded {
 				if item("tb-fold-"+t.id, t.title(), func(fg ui.Color) { a.artTabBody(c, p, s, t, false, fg) }) {
+					if _, plug := plpTabPanel(t.id); plug {
+						a.plpKeepTab(s)
+					}
 					a.artSetTab(t.id)
 					a.artUnfoldOnFiles(s, t.id)
 					a.artSetOpen(true)

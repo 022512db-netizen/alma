@@ -9298,11 +9298,12 @@ export class APIServer {
             if (typeof progressId !== 'string' || !progressId) return void res.status(400).json({ error: 'progressId is required' });
             res.json({ success: cancelPluginUIProgress(progressId) });
         });
-        // A status bar item's click: { pluginId, command }. Answers at once.
+        // A status bar item's or toolbar button's click: { pluginId, command,
+        // threadId? }. Answers at once.
         this.app.post('/api/plugins/statusbar/execute', (req, res) => {
-            const { pluginId, command } = req.body || {};
+            const { pluginId, command, threadId } = req.body || {};
             if (typeof command !== 'string' || !command) return void res.status(400).json({ error: 'command is required' });
-            void executeStatusBarCommand(String(pluginId || ''), command).catch(error => console.error('[StatusBar] execute failed:', error));
+            void executeStatusBarCommand(String(pluginId || ''), command, typeof threadId === 'string' && threadId ? threadId : undefined).catch(error => console.error('[StatusBar] execute failed:', error));
             res.json({ success: true });
         });
         // Routes with :id parameter must come after specific routes

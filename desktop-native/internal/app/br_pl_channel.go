@@ -66,6 +66,7 @@ type brPlChannel struct {
 	client *api.Client
 	shown  map[string]bool // request ids this channel put on screen (UI thread)
 	hellos int             // plugin_ui_hello frames seen (UI thread)
+	sock   *api.Socket     // set once it runs (brPlMu)
 }
 
 var (
@@ -113,6 +114,9 @@ func (a *App) brPlRun(ctx context.Context, ch *brPlChannel) {
 			// what this side shows so a request that ended while the socket
 			// was down does not linger.
 			sock.OnClose = func(error) { a.update(func() { brPlDismissAll(ch); a.f2PlClosed(ch) }) }
+			brPlMu.Lock()
+			ch.sock = sock
+			brPlMu.Unlock()
 			sock.Run(ctx)
 			return
 		}
@@ -176,9 +180,11 @@ func (a *App) brPlHandle(ctx context.Context, ch *brPlChannel, ev api.Event) {
 			items = append(items, qwPlStatusItem{
 				ID: it.ID, PluginID: it.PluginID, Text: it.Text, Tooltip: it.Tooltip,
 				Command: it.Command, Alignment: it.Alignment, Priority: it.Priority, Visible: it.Visible, ThreadID: it.ThreadID,
+				Icon: it.Icon, Button: it.Kind == "button",
 			})
 		}
 		qwPlSetStatusBar(p1PlBarFilter(items)) // p1: fixture plugins off non-plugin shots (p1_plbar.go)
+		a.plpRedraw()                          // the composers of the other windows
 	case "plugin_notification_show":
 		var d brPlNotificationShow
 		if json.Unmarshal(ev.Data, &d) != nil || d.Message == "" {
@@ -246,13 +252,14 @@ func (a *App) brPlHandle(ctx context.Context, ch *brPlChannel, ev api.Event) {
 		delete(ch.shown, d.RequestID)
 		qwPlDismiss(d.RequestID)
 	default:
-		a.f2PlHandle(ctx, ch, ev) // f2_pl.go: withProgress
+		a.f2PlHandle(ctx, ch, ev) // f2_pl.go: withProgress, panels
 	}
 }
 
 // brPlExecute is the status bar item's click: POST /api/plugins/statusbar/
 // execute, which answers at once (the command may open a modal and wait).
-func (a *App) brPlExecute(pluginID, command string) {
+// thread is the conversation it was clicked in.
+func (a *App) brPlExecute(pluginID, command, thread string) {
 	c := a.brPlClient()
 	if c == nil || command == "" {
 		return
@@ -260,6 +267,6 @@ func (a *App) brPlExecute(pluginID, command string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
 		defer cancel()
-		_ = c.BrPlStatusBarExecute(ctx, pluginID, command)
+		_ = c.BrPlStatusBarExecute(ctx, pluginID, command, thread)
 	}()
 }

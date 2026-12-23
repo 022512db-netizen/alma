@@ -101,7 +101,9 @@ Optional fields:
   - `await context.ui.showQuickPick([{ label, description?, detail?, value }], { title?, placeholder?, canSelectMany? })` → the picked `value`, or with `canSelectMany: true` an array of the checked values (`undefined` when cancelled)
   - `await context.ui.showConfirmDialog(message, { title?, confirmLabel?, cancelLabel? })`
   - `await context.ui.withProgress({ title, cancellable? }, async (progress, token) => ...)`
-  - `const item = context.ui.createStatusBarItem({ id, alignment: 'left' | 'right', priority? })` → set `item.text`, `item.tooltip`, `item.command = '<pluginId>.<cmdId>'`, call `item.show()`. The item is drawn **in the chat composer's tools row** (under the message box, beside the context gauge), and clicking it runs `item.command`.
+  - `const item = context.ui.createStatusBarItem({ id, alignment: 'left' | 'right', priority? })` → set `item.text`, `item.tooltip`, `item.command = '<pluginId>.<cmdId>'`, call `item.show()`. The item is drawn **in the chat composer's tools row** (under the message box, beside the context gauge), and clicking it runs `item.command`. `item.icon` takes SVG markup, drawn before the text.
+  - `context.ui.createToolbarButton({ id, icon, tooltip, onClick?: ({ threadId }) => ..., command?, priority? })` → an icon button in the same row, shown at once in every conversation. `icon` is SVG markup (`currentColor` follows the theme; an emoji or a file path throws). Returns `{ icon, tooltip, show(), hide(), dispose() }`.
+  - `context.ui.createPanel({ id, title, icon?, html? })` → the plugin's own page in a tab of the side dock: `{ title, icon, html, show(), hide(), toggle(), postMessage(msg), onMessage(handler), dispose() }`. In the page, `alma.postMessage(msg)` and `alma.onMessage(handler)` are the other end. See template B3.
   - `await context.ui.openExternal(url)`
   - `await context.ui.startOAuthFlow({ authUrl, callbackPort, callbackPath?, timeout?, corsOrigins? })`
   - `context.ui.theme.register({ name, displayName, type: 'dark' | 'light', colors, description? })`
@@ -223,6 +225,52 @@ export async function activate(context: any) {
     return { dispose() { cmd.dispose(); tool.dispose(); item.dispose(); } };
 }
 ```
+
+### B3. A Toolbar Button That Opens the Plugin's Own Panel
+For anything a quick pick can't show (a list to edit, a form, a dashboard), give the plugin a page of its own. No local web server and no browser window is needed.
+```ts
+const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>';
+const page = `
+<style>li { border-bottom: 1px solid var(--alma-border); padding: 6px 0; }</style>
+<input id="text" placeholder="New note">
+<ul id="list"></ul>
+<script>
+    const text = document.getElementById('text');
+    text.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || !text.value) return;
+        alma.postMessage({ type: 'add', text: text.value });
+        text.value = '';
+    });
+    alma.onMessage((notes) => {
+        document.getElementById('list').replaceChildren(...notes.map((note) => {
+            const li = document.createElement('li');
+            li.textContent = note;
+            return li;
+        }));
+    });
+    alma.postMessage({ type: 'ready' });
+</script>`;
+
+export async function activate(context: any) {
+    const panel = context.ui.createPanel({ id: 'notes', title: 'Notes', icon, html: page });
+    const sub = panel.onMessage(async (msg: any) => {
+        const notes = await context.storage.local.get('notes', []);
+        if (msg.type === 'add') {
+            notes.push(msg.text);
+            await context.storage.local.set('notes', notes);
+        }
+        panel.postMessage(notes);
+    });
+    const button = context.ui.createToolbarButton({ id: 'notes', icon, tooltip: 'Notes', onClick: () => panel.toggle() });
+    return { dispose() { sub.dispose(); button.dispose(); panel.dispose(); } };
+}
+```
+Rules for the page:
+- It asks the plugin for its state when it loads (`ready` above): it may load again, or be open in a second window.
+- It has no `localStorage`; the plugin keeps the state in `context.storage`.
+- Update it with `postMessage`. Setting `panel.html` loads the page again and loses what was typed. Keep the HTML small (Windows takes about 2 MB at most) and send large data as messages.
+- Use the theme's colours: `--alma-background`, `--alma-foreground`, `--alma-card`, `--alma-muted`, `--alma-muted-foreground`, `--alma-primary`, `--alma-primary-foreground`, `--alma-accent`, `--alma-border`, `--alma-destructive`.
+- The button and the panel show in a conversation in Alma Desktop, not on the new-chat page or on phones.
 
 ### C. Lifecycle Hook Plugin
 ```ts

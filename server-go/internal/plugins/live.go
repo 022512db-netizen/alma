@@ -253,6 +253,10 @@ func liveWhy(d *disk) []string {
 			w = "tools"
 		case l == "ui.createStatusBarItem":
 			w = "status bar"
+		case l == "ui.createToolbarButton":
+			w = "toolbar button"
+		case l == "ui.createPanel":
+			w = "panel"
 		case l == "ui.theme.register":
 			w = "theme"
 		case strings.HasPrefix(l, "ui."):

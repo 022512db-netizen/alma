@@ -18,11 +18,17 @@
  *   plugin_ui_dismiss          { requestId }
  *   plugin_progress_show       { progressId, pluginId, title, cancellable, message?, percent? }  (v2; start and every report)
  *   plugin_progress_end        { progressId }  (v2)
+ *   plugin_panels_update       { panels: PluginPanelState[] }  (panelManager.ts; every panel)
+ *   plugin_panel_show          { id, toggle? }
+ *   plugin_panel_hide          { id }
+ *   plugin_panel_message       { id, message }
  * Client → server: `{ type: 'plugin_ui_respond', data: { requestId, value } }`
  * (or POST /api/plugins/respond with the same body); a quick pick with
  * canSelectMany answers an array of the picked values.
  * `{ type: 'plugin_progress_cancel', data: { progressId } }` (or POST
  * /api/plugins/progress/cancel) sets a cancellable task's token.
+ * `{ type: 'plugin_panel_message', data: { id, message } }` is what a panel's
+ * page posted.
  */
 
 import { WebSocket } from 'ws';
@@ -39,6 +45,7 @@ const clients = new Set<WebSocket>();
 const helloProviders = new Set<() => PluginUIFrame[]>();
 let responder: ((requestId: string, value: unknown) => boolean) | null = null;
 let progressCanceller: ((progressId: string) => boolean) | null = null;
+let panelReceiver: ((id: string, message: unknown) => boolean) | null = null;
 
 /** True while at least one native client is connected. */
 export function hasPluginUIHost(): boolean {
@@ -77,6 +84,11 @@ export function setPluginUIProgressCanceller(fn: (progressId: string) => boolean
     progressCanceller = fn;
 }
 
+/** Where a message from a panel's page goes (set by panelManager.ts). */
+export function setPluginUIPanelReceiver(fn: (id: string, message: unknown) => boolean): void {
+    panelReceiver = fn;
+}
+
 export function cancelPluginUIProgress(progressId: string): boolean {
     return progressCanceller ? progressCanceller(progressId) : false;
 }
@@ -109,6 +121,8 @@ export function attachPluginUIHostSocket(ws: WebSocket): void {
                 respondPluginUI(msg.data.requestId, msg.data.value ?? null);
             } else if (msg?.type === 'plugin_progress_cancel' && typeof msg.data?.progressId === 'string') {
                 cancelPluginUIProgress(msg.data.progressId);
+            } else if (msg?.type === 'plugin_panel_message' && typeof msg.data?.id === 'string') {
+                panelReceiver?.(msg.data.id, msg.data.message ?? null);
             }
         } catch {
             // ignore malformed frames

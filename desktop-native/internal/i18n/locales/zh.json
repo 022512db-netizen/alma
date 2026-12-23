@@ -7670,7 +7670,8 @@
         "openConversation": "打开对话"
     },
     "plugins": {
-        "working": "处理中…"
+        "working": "处理中…",
+        "panelNeedsChat": "请先打开一个对话，{{title}} 会显示在旁边"
     },
     "streamdown": {
         "copyTable": "复制表格",

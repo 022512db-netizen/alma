@@ -22,6 +22,10 @@ interface UIAPI {
     // Status Bar
     createStatusBarItem(options: StatusBarItemOptions): StatusBarItem;
 
+    // Toolbar buttons and panels
+    createToolbarButton(options: ToolbarButtonOptions): ToolbarButton;
+    createPanel(options: PluginPanelOptions): PluginPanel;
+
     // Theme
     readonly theme: {
         current: Theme;
@@ -407,6 +411,7 @@ interface StatusBarItemOptions {
 
 interface StatusBarItem extends Disposable {
     text: string;
+    icon?: string;  // SVG markup, drawn before the text
     tooltip?: string;
     command?: string;
     show(): void;
@@ -478,6 +483,144 @@ events.on('chat.message.didReceive', (input) => {
 statusItem.text = 'Tokens: 0';
 statusItem.show();
 ```
+
+---
+
+## Toolbar Buttons
+
+Add an icon button to the composer's toolbar, beside Alma's own. It shows as soon as it is created, in every conversation (not on the new-chat page).
+
+```typescript
+interface ToolbarButtonOptions {
+    id: string;
+    icon: string;       // SVG markup; currentColor follows the theme
+    tooltip: string;    // What it does
+    onClick?: (event: { threadId?: string }) => unknown;
+    command?: string;   // Or a command to run; onClick wins when both are given
+    priority?: number;  // Higher comes first
+}
+
+interface ToolbarButton extends Disposable {
+    icon: string;
+    tooltip: string;
+    show(): void;
+    hide(): void;
+}
+```
+
+**Example: A Button That Counts Messages**
+
+```typescript
+const icon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <path d="M4 6h16M4 12h16M4 18h10"/>
+</svg>`;
+
+const button = ui.createToolbarButton({
+    id: 'count',
+    icon,
+    tooltip: 'Count messages',
+    onClick: async ({ threadId }) => {
+        if (!threadId) return;
+        const messages = await chat.getMessages(threadId);
+        ui.showNotification(`${messages.length} messages here`);
+    },
+});
+```
+
+The icon has to be SVG markup. An emoji, a file path or an icon's name throws an error.
+
+Toolbar buttons and panels need Alma Desktop 0.4.2985 or later.
+
+---
+
+## Panels
+
+A panel is a page of your own, in a tab of the dock beside the conversation. You write its HTML; it talks to your plugin through messages.
+
+```typescript
+interface PluginPanelOptions {
+    id: string;
+    title: string;  // The tab's name
+    icon?: string;  // SVG markup
+    html?: string;  // A full document, or a fragment that goes in the body
+}
+
+interface PluginPanel extends Disposable {
+    title: string;
+    icon?: string;
+    html: string;   // Setting it loads the page again
+    show(): void;
+    hide(): void;
+    toggle(): void; // Show it, or close it when it is the one on screen
+    postMessage(message: unknown): boolean;  // false when no app is connected
+    onMessage(handler: (message: any) => unknown): Disposable;
+}
+```
+
+In the page, `window.alma` is the other end:
+
+```typescript
+alma.postMessage(message: unknown): void;
+alma.onMessage(handler: (message: any) => void): { dispose(): void };
+```
+
+**Example: Notes Opened From a Button**
+
+```typescript
+const page = `
+<style>
+    li { border-bottom: 1px solid var(--alma-border); padding: 6px 0; }
+</style>
+<input id="text" placeholder="New note">
+<ul id="list"></ul>
+<script>
+    const text = document.getElementById('text');
+    const list = document.getElementById('list');
+    text.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || !text.value) return;
+        alma.postMessage({ type: 'add', text: text.value });
+        text.value = '';
+    });
+    alma.onMessage((notes) => {
+        list.replaceChildren(...notes.map((note) => {
+            const li = document.createElement('li');
+            li.textContent = note;
+            return li;
+        }));
+    });
+    alma.postMessage({ type: 'ready' });
+</script>`;
+
+const panel = ui.createPanel({ id: 'notes', title: 'Notes', icon, html: page });
+
+panel.onMessage(async (message) => {
+    const notes = await storage.local.get('notes', []);
+    if (message.type === 'add') {
+        notes.push(message.text);
+        await storage.local.set('notes', notes);
+    }
+    panel.postMessage(notes);
+});
+
+const button = ui.createToolbarButton({
+    id: 'notes',
+    icon,
+    tooltip: 'Notes',
+    onClick: () => panel.toggle(),
+});
+```
+
+**Good to know**
+
+- **Ask for state when the page loads**, as `ready` does above. The same panel can be open in two windows, and its page can load more than once. `panel.postMessage` reaches every page that is open.
+- **Keep state in the plugin.** The page has no `localStorage`; use `storage`.
+- **Update with messages.** Setting `html` loads the page again and loses what was typed in it. Keep the HTML small (on Windows a page can't be larger than about 2 MB) and send large data with `postMessage`.
+- **Messages are JSON.** Up to 1000 wait for a page that is still loading.
+- **Colours follow the theme** through CSS variables: `--alma-background`, `--alma-foreground`, `--alma-card`, `--alma-muted`, `--alma-muted-foreground`, `--alma-primary`, `--alma-primary-foreground`, `--alma-accent`, `--alma-border` and `--alma-destructive`. The page starts with Alma's background, text colour and font; your own styles win over them.
+- **Links open in the browser**, not in the panel.
+- **Fetch in the plugin, not in the page.** The page's origin is `null`, which most sites refuse.
+- A panel needs a conversation to sit beside. On the new-chat page, `show()` tells the user to open one first.
+- Panels show in Alma Desktop, not on phones.
 
 ---
 
@@ -557,7 +700,7 @@ const confirmed = await ui.showConfirmDialog('Continue?');
 if (!confirmed) return;
 ```
 
-### 4. Clean Up Status Items
+### 4. Clean Up What You Add
 
 ```typescript
 export async function activate(context) {

@@ -25,7 +25,7 @@ func init() {
 	p1PlBarFilter = func(items []qwPlStatusItem) []qwPlStatusItem {
 		out := items[:0:0]
 		for _, it := range items {
-			if it.PluginID != "br-sample" && it.PluginID != "f2-sample" {
+			if it.PluginID != "br-sample" && it.PluginID != "f2-sample" && it.PluginID != "plp-sample" {
 				out = append(out, it)
 			}
 		}

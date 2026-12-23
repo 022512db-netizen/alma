@@ -63,11 +63,17 @@ func (s *artState) tabs() []artTab {
 		}
 		out = append(out, t)
 	}
+	out = append(out, s.pluginTabs...) // plp_panel.go
 	s.tabList = out
 	return out
 }
 
-func (t artTab) title() string { return i18n.T(t.key, t.label) }
+func (t artTab) title() string {
+	if t.key == "" { // a plugin's name for its panel
+		return t.label
+	}
+	return i18n.T(t.key, t.label)
+}
 
 // artSidebarOccupied is sidebarOccupied: the main sidebar card plus its
 // 10px overhang (none under a retro theme), 0 while collapsed. It is the
@@ -218,6 +224,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 			s.contentAt = time.Time{}
 		}
 	}
+	a.plpDockFrame(c, s) // plp_panel.go
 	open := s.open && a.artOwner() != ""
 	winW, _ := c.Size()
 	effW := a.artEffectiveWidth(winW)
@@ -293,6 +300,10 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 				}
 				if s.tab == artTabSideChat { // needs no workspace (ux34_side_chat.go)
 					a.ux34DockTab(c, p, s)
+					return
+				}
+				if _, plug := plpTabPanel(s.tab); plug { // needs no workspace (plp_panel.go)
+					a.plpDockTab(c, p, s)
 					return
 				}
 				if !a.artReady() {
@@ -461,6 +472,9 @@ func (a *App) artTabWidths(c *ui.Context, s *artState) (full float32, compact []
 	key := c.Locale() + "|" + itoa(len(tabs))
 	for _, t := range tabs {
 		key += "|" + t.id
+		if t.key == "" {
+			key += "=" + t.label
+		}
 		if artBadgeFresh(s, t.id, artTabCount(s, t.id)) {
 			key += "|" + t.id
 		}
@@ -478,6 +492,9 @@ func (a *App) artTabWidths(c *ui.Context, s *artState) (full float32, compact []
 		}
 		lw, _ := c.MeasureText(0, ui.Span{Text: t.title(), Size: textXs, Weight: 500})
 		full += 8.125 + 11.375 + 4.875 + lw + badge + 8.125
+		if t.key == "" {
+			full += plpTabXW
+		}
 		if i > 0 {
 			full += artTabGap
 		}
@@ -790,7 +807,21 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 	mgPress(b, .97, b.Pressed() && !active)
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	b.Children(func() { a.artTabBody(c, p, s, t, s.compact, fg) })
+	shut := false
+	id, plug := plpTabPanel(t.id)
+	b.Children(func() {
+		a.artTabBody(c, p, s, t, s.compact, fg)
+		if plug && !s.compact {
+			shut = plpTabX(c, p, active || b.Hovered())
+		}
+	})
+	if plug {
+		a.plpTabMenu(b, t.id)
+		if shut || b.MiddleClicked() {
+			a.plpCloseTab(id)
+			return b
+		}
+	}
 	if b.Clicked() {
 		a.artSetTab(t.id)
 		a.artUnfoldOnFiles(s, t.id)

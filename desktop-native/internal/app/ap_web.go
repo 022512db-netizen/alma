@@ -30,6 +30,8 @@ type apWeb struct {
 	pending []func(*mygo.WebView)
 	applied map[string]string // eval keys → the script last run
 	onMsg   func(string)      // UI thread: what the page posts as "ap:" titles
+	onTitle func()            // UI thread: any title (plp_panel.go)
+	onLoad  func()            // UI thread: each page load
 	failed  bool
 
 	// the document built from content of this scheme
@@ -66,10 +68,21 @@ func (w *apWeb) create() {
 			a.update(func() {
 				w.loaded = true
 				clear(w.applied)
+				if w.onLoad != nil && !w.gone {
+					w.onLoad()
+				}
 			})
 		})
 		pg.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
 			e.PreventDefault()
+			if w.onTitle != nil {
+				a.update(func() {
+					if !w.gone {
+						w.onTitle()
+					}
+				})
+				return
+			}
 			if t, ok := strings.CutPrefix(e.Title, "ap:"); ok {
 				a.update(func() {
 					if w.onMsg != nil && !w.gone {

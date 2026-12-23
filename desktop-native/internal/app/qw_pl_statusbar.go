@@ -28,6 +28,8 @@ type qwPlStatusItem struct {
 	Priority  int
 	Visible   bool
 	ThreadID  string // the thread the plugin's hook was about when it set the text
+	Icon      string // SVG markup
+	Button    bool   // a toolbar button: the icon alone, with Tooltip as its name
 }
 
 var (
@@ -58,7 +60,9 @@ func qwPlSetStatusBar(items []qwPlStatusItem) {
 
 // qwPlExecuteCommand is window.pluginStatusBar.executeCommand.
 // POST /api/plugins/statusbar/execute (br_pl_channel.go).
-func (a *App) qwPlExecuteCommand(pluginID, command string) { a.brPlExecute(pluginID, command) }
+func (a *App) qwPlExecuteCommand(pluginID, command string) {
+	a.brPlExecute(pluginID, command, a.current) // a split pane builds with its own thread as current
+}
 
 // qwPlStatusBar is PluginStatusBarInline: flex items-center gap-1
 // text-[11px] select-none; nothing when there are no items.
@@ -67,7 +71,8 @@ func (a *App) qwPlExecuteCommand(pluginID, command string) { a.brPlExecute(plugi
 // hook last set it (thread.activated, a reply). Every split pane's composer
 // showed it, so both panes had the same tokens and cost (Discord:
 // tangcuyu). It shows beside the thread it is about, and in the routed
-// conversation when that thread is not on screen or it names none.
+// conversation when that thread is not on screen or it names none. A
+// toolbar button is about no thread, so every pane has it.
 func (a *App) qwPlStatusBar(c *ui.Context, p *theme.Palette) {
 	if len(qwPlItems) == 0 {
 		return
@@ -82,7 +87,7 @@ func (a *App) qwPlStatusBar(c *ui.Context, p *theme.Palette) {
 	}
 	var shown []qwPlStatusItem
 	for _, it := range qwPlItems {
-		if qwPlItemHere(it.ThreadID, a.current, routed, panes) {
+		if it.Button || qwPlItemHere(it.ThreadID, a.current, routed, panes) {
 			shown = append(shown, it)
 		}
 	}
@@ -91,6 +96,13 @@ func (a *App) qwPlStatusBar(c *ui.Context, p *theme.Palette) {
 	}
 	ui.Row(c.Key("qw-pl-status")).AlignItems(ui.Center).Gap(3.25).Children(func() {
 		for _, it := range shown {
+			if it.Button {
+				b := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground}.build(c.Key(it.ID), p, plpSVG(it.Icon), it.Tooltip)
+				if b.Clicked() {
+					a.qwPlExecuteCommand(it.PluginID, it.Command)
+				}
+				continue
+			}
 			a.qwPlStatusItem(c, p, it)
 		}
 	})
@@ -119,7 +131,7 @@ func qwPlItemHere(thread, current, routed string, panes []string) bool {
 // cursor-default (a pointer and a hover fill when it has a command), with a side="top" max-w-xs whitespace-pre-wrap text-xs
 // tooltip.
 func (a *App) qwPlStatusItem(c *ui.Context, p *theme.Palette, it qwPlStatusItem) {
-	span := ui.Box(c.Key(it.ID)).Padding(1.625, 4.875)
+	span := ui.Row(c.Key(it.ID)).AlignItems(ui.Center).Gap(3.25).Padding(1.625, 4.875)
 	fg := p.MutedForeground.Alpha(0.6)
 	if span.Hovered() {
 		fg = p.MutedForeground
@@ -137,6 +149,13 @@ func (a *App) qwPlStatusItem(c *ui.Context, p *theme.Palette, it qwPlStatusItem)
 		}
 	}
 	span.Children(func() {
+		if it.Icon != "" {
+			ic := ui.Icon(c, plpSVG(it.Icon)).Size(11.375, 11.375)
+			ic.TextColor(fadeColor(ic, "fg", fg, hoverDuration))
+			if it.Text == "" {
+				return
+			}
+		}
 		tx := ui.Text(c, it.Text).FontSize(11).LineHeight(1.5).NoWrap()
 		tx.TextColor(fadeColor(tx, "fg", fg, hoverDuration))
 	})

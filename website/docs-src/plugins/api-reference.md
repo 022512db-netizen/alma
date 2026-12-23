@@ -244,6 +244,8 @@ interface UIAPI {
     showConfirmDialog(message: string, options?: ConfirmOptions): Promise<boolean>;
     withProgress<T>(options: ProgressOptions, task: ProgressTask<T>): Promise<T>;
     createStatusBarItem(options: StatusBarItemOptions): StatusBarItem;
+    createToolbarButton(options: ToolbarButtonOptions): ToolbarButton;
+    createPanel(options: PluginPanelOptions): PluginPanel;
     readonly theme: {
         current: Theme;
         onChange: Event<Theme>;

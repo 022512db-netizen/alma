@@ -7755,7 +7755,8 @@
         "openConversation": "Открыть беседу"
     },
     "plugins": {
-        "working": "Обработка…"
+        "working": "Обработка…",
+        "panelNeedsChat": "Сначала откройте чат: «{{title}}» появится рядом"
     },
     "streamdown": {
         "copyTable": "Копировать таблицу",

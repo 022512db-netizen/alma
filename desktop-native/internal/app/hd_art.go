@@ -302,7 +302,9 @@ func (a *App) artHdBind(owner string) {
 			s.hdTrees = nil
 			a.artHdLoadTrees(s, ws.ID) // hd_workdir.go
 			s.pollAt = time.Time{}
-			if t := artSavedTab(ws.ID); t != "" && artHdTab(t) {
+			if _, plug := plpTabPanel(s.tab); plug && s.open {
+				// A plugin's panel on screen stays (plp_panel.go).
+			} else if t := artSavedTab(ws.ID); t != "" && artHdTab(t) {
 				if noAutoTerm && t == artTabTerminal {
 					a.artSetOpen(false)
 				} else {

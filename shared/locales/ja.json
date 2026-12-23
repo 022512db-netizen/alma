@@ -7621,7 +7621,8 @@
         "openConversation": "会話を開く"
     },
     "plugins": {
-        "working": "処理中…"
+        "working": "処理中…",
+        "panelNeedsChat": "先に会話を開いてください。{{title}} はその横に表示されます"
     },
     "streamdown": {
         "copyTable": "表をコピー",

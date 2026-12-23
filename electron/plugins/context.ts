@@ -8,7 +8,8 @@ import type { Disposable, PluginInfo, PluginPermission } from './types';
 import type { ToolResultSafetyMode } from '../tools/toolResultCleaner';
 import { pluginHooks, type HookName, type HookHandler } from './hooks';
 import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThemeInfo } from './themeManager';
-import { statusBarManager } from './statusBarManager';
+import { type PluginPanel, type PluginPanelOptions, pluginPanelManager } from './panelManager';
+import { statusBarManager, type ToolbarButton, type ToolbarButtonOptions } from './statusBarManager';
 import { createFileStorage } from './fileStorage';
 import { providerRegistry } from './providerRegistry';
 import { isRemoteSignInHost, offerCallback, offerLink } from './remoteSignIn';
@@ -190,7 +191,8 @@ function instrumentLiveness(context: PluginContext, pluginId: string): void {
     wrap(context.tools, 'register', 'tools.register', true);
     wrap(context.events, 'on', 'events.on', true);
     wrap(context.events, 'once', 'events.once', true);
-    wrap(context.ui, 'createStatusBarItem', 'ui.createStatusBarItem', true);
+    const alwaysLiveUI = ['createStatusBarItem', 'createToolbarButton', 'createPanel'];
+    for (const key of alwaysLiveUI) wrap(context.ui, key, `ui.${key}`, true);
     const themeApi = context.ui.theme as unknown as Record<string, unknown>;
     const register = themeApi.register;
     if (typeof register === 'function') {
@@ -211,7 +213,7 @@ function instrumentLiveness(context: PluginContext, pluginId: string): void {
         };
     }
     for (const key of Object.keys(context.ui)) {
-        if (key === 'theme' || key === 'createStatusBarItem') continue;
+        if (key === 'theme' || alwaysLiveUI.includes(key)) continue;
         wrap(context.ui, key, `ui.${key}`, false);
     }
 }
@@ -610,6 +612,8 @@ export type ProgressTask<T> = (progress: { report: (value: ProgressReport) => vo
 
 export interface StatusBarItem extends Disposable {
     text: string;
+    /** SVG markup drawn before the text; `currentColor` follows the theme. */
+    icon?: string;
     tooltip?: string;
     command?: string;
     show(): void;
@@ -1085,6 +1089,10 @@ export interface PluginContext {
         showConfirmDialog(message: string, options?: ConfirmOptions): Promise<boolean>;
         withProgress<T>(options: ProgressOptions, task: ProgressTask<T>): Promise<T>;
         createStatusBarItem(options: StatusBarItemOptions): StatusBarItem;
+        /** An icon button in the composer's toolbar. */
+        createToolbarButton(options: ToolbarButtonOptions): ToolbarButton;
+        /** The plugin's own page, in a tab of the side dock. */
+        createPanel(options: PluginPanelOptions): PluginPanel;
         openExternal(url: string): Promise<boolean>;
         /**
          * Start an OAuth flow with a local callback server.
@@ -1605,6 +1613,12 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
             },
             createStatusBarItem(statusBarOptions: StatusBarItemOptions): StatusBarItem {
                 return statusBarManager.createItem(plugin.id, statusBarOptions);
+            },
+            createToolbarButton(buttonOptions: ToolbarButtonOptions): ToolbarButton {
+                return statusBarManager.createButton(plugin.id, buttonOptions);
+            },
+            createPanel(panelOptions: PluginPanelOptions): PluginPanel {
+                return pluginPanelManager.createPanel(plugin.id, panelOptions);
             },
             async openExternal(url: string): Promise<boolean> {
                 logger.info(`openExternal called with URL: ${url}`);

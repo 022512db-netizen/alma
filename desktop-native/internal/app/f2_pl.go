@@ -32,11 +32,14 @@ const f2PlCommandsTTL = 5 * time.Second
 // old backend's status bar items go with it.
 func (a *App) f2PlReset() {
 	qwPlSetStatusBar(nil)
+	a.plpReset() // plp_panel.go
 }
 
 // f2PlClosed runs on the UI thread when ch's socket session ends: the
 // server died, restarted or was replaced. Its status bar items and its
 // progress toasts are cleared; the next hello re-sends what is still live.
+// The panels stay: that hello has the list, and the pages of those still in
+// it keep what is on them.
 func (a *App) f2PlClosed(ch *brPlChannel) {
 	brPlMu.Lock()
 	live := brPlChannels[a] == ch
@@ -89,6 +92,8 @@ func (a *App) f2PlHandle(ctx context.Context, ch *brPlChannel, ev api.Event) {
 			return
 		}
 		f2PlProgressEnd(ch, d.ProgressID)
+	default:
+		a.plpHandle(ev) // plp_panel.go: the plugins' own pages
 	}
 }
 

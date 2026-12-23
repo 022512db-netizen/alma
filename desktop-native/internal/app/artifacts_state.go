@@ -143,6 +143,9 @@ type artState struct {
 	// legionVisible: the chat is in an operation in progress
 	// (lg_battle.go lgDockFrame).
 	legionVisible bool
+	// pluginTabs are the open plugin panels' tabs, after the dock's own
+	// (plp_panel.go plpDockFrame).
+	pluginTabs []artTab
 	// sideChatHidden: hide Side chat tab in Herdr, Quick Chat, or inside a side chat.
 	sideChatHidden bool
 	side           ux34DockState // ux34_side_chat.go
@@ -364,7 +367,7 @@ func artKnownTab(id string) bool {
 }
 
 func artSaveTab(wsID, tab string) {
-	if wsID == "" {
+	if _, plug := plpTabPanel(tab); wsID == "" || plug { // a panel's tab is the plugin's to open
 		return
 	}
 	states := map[string]map[string]string{}

@@ -74,7 +74,7 @@ npm install alma-plugin-api
 | `tools` | Register AI tools |
 | `commands` | Register command palette commands |
 | `events` | Subscribe to lifecycle hooks |
-| `ui` | Notifications, dialogs, status bar |
+| `ui` | Notifications, dialogs, status bar, toolbar buttons, panels |
 | `chat` | Access threads and messages |
 | `providers` | Manage AI providers |
 | `workspace` | File system operations |

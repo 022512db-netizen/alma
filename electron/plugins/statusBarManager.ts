@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain } from '../headless/electron-shim';
-import { currentHookThread } from './hooks';
+import { currentHookThread, runForThread } from './hooks';
+import { requireSVG } from './icon';
 import type { Disposable } from './types';
 import { addPluginUIHelloProvider, sendToPluginUIHost } from './uiHost';
 
@@ -28,15 +29,42 @@ export interface StatusBarItemState {
      * beside that thread's conversation.
      */
     threadId?: string;
+    /** SVG markup drawn before the text. */
+    icon?: string;
+    /** 'button': a toolbar button, drawn as an icon with the composer's own. */
+    kind?: 'button';
 }
 
 export interface StatusBarItem {
     text: string;
+    /** SVG markup; `currentColor` follows the theme. */
+    icon?: string;
     tooltip?: string;
     command?: string;
     show(): void;
     hide(): void;
     dispose(): void;
+}
+
+export interface ToolbarButtonOptions {
+    id: string;
+    /** SVG markup; `currentColor` follows the theme. */
+    icon: string;
+    /** What it does: its tooltip and its accessible name. */
+    tooltip: string;
+    /** Called on a click, with the conversation it was clicked in. */
+    onClick?: (event: { threadId?: string }) => unknown;
+    /** Or a command to run. onClick wins when both are given. */
+    command?: string;
+    /** Higher comes first. */
+    priority?: number;
+}
+
+export interface ToolbarButton extends Disposable {
+    icon: string;
+    tooltip: string;
+    show(): void;
+    hide(): void;
 }
 
 // ============================================================================
@@ -46,6 +74,8 @@ export interface StatusBarItem {
 class StatusBarManager {
     private items: Map<string, StatusBarItemState> = new Map();
     private itemCounter = 0;
+    /** Toolbar buttons' onClick, by the command their item carries. */
+    private clicks: Map<string, (event: { threadId?: string }) => unknown> = new Map();
 
     /**
      * Create a new status bar item
@@ -74,6 +104,14 @@ class StatusBarManager {
             set text(value: string) {
                 state.text = value;
                 state.threadId = currentHookThread();
+                statusBarManager.broadcastUpdate();
+            },
+            get icon() {
+                return state.icon;
+            },
+            set icon(value: string | undefined) {
+                if (value) requireSVG('a status bar item', value);
+                state.icon = value;
                 statusBarManager.broadcastUpdate();
             },
             get tooltip() {
@@ -108,6 +146,67 @@ class StatusBarManager {
     }
 
     /**
+     * Create a toolbar button: an icon among the composer's own tools, shown
+     * at once (Discord: fan).
+     */
+    createButton(pluginId: string, options: ToolbarButtonOptions): ToolbarButton {
+        if (!options?.id || typeof options.id !== 'string') throw new Error('createToolbarButton needs an id');
+        requireSVG('createToolbarButton', options.icon);
+        const id = `${pluginId}:button:${options.id}`;
+        const click = `${id}#click`;
+        const state: StatusBarItemState = {
+            id,
+            pluginId,
+            text: '',
+            tooltip: options.tooltip,
+            icon: options.icon,
+            kind: 'button',
+            command: options.onClick ? click : options.command,
+            alignment: 'left',
+            priority: options.priority || 0,
+            visible: true,
+        };
+        if (options.onClick) this.clicks.set(click, options.onClick);
+        else this.clicks.delete(click);
+        this.items.set(id, state);
+        this.broadcastUpdate();
+
+        const update = (change: Partial<StatusBarItemState>) => {
+            Object.assign(state, change);
+            if (this.items.get(id) === state) this.broadcastUpdate();
+        };
+        return {
+            get icon() {
+                return state.icon ?? '';
+            },
+            set icon(value: string) {
+                requireSVG('a toolbar button', value);
+                update({ icon: value });
+            },
+            get tooltip() {
+                return state.tooltip ?? '';
+            },
+            set tooltip(value: string) {
+                update({ tooltip: value });
+            },
+            show: () => update({ visible: true }),
+            hide: () => update({ visible: false }),
+            dispose: () => {
+                // Not a later button that took its id.
+                if (this.items.get(id) !== state) return;
+                this.items.delete(id);
+                this.clicks.delete(click);
+                this.broadcastUpdate();
+            },
+        };
+    }
+
+    /** The onClick behind a command, if it is a toolbar button's. */
+    clickHandler(command: string): ((event: { threadId?: string }) => unknown) | undefined {
+        return this.clicks.get(command);
+    }
+
+    /**
      * Get all visible status bar items
      */
     getVisibleItems(): StatusBarItemState[] {
@@ -134,12 +233,15 @@ class StatusBarManager {
      * Remove all items for a plugin
      */
     removePluginItems(pluginId: string): void {
+        let removed = false;
         for (const [id, item] of this.items.entries()) {
             if (item.pluginId === pluginId) {
                 this.items.delete(id);
+                this.clicks.delete(`${id}#click`);
+                removed = true;
             }
         }
-        this.broadcastUpdate();
+        if (removed) this.broadcastUpdate();
     }
 
     /**
@@ -180,9 +282,17 @@ export function setStatusBarCommandExecutor(executor: (pluginId: string, command
 }
 
 /** Run a status bar item's command, as the renderer's click does (POST /api/plugins/statusbar/execute). */
-export async function executeStatusBarCommand(pluginId: string, command: string): Promise<boolean> {
-    if (!commandExecutor) return false;
-    await commandExecutor(pluginId, command);
+export async function executeStatusBarCommand(pluginId: string, command: string, threadId?: string): Promise<boolean> {
+    // Text the click sets is about the conversation it was clicked in.
+    const run = <T>(fn: () => T): T => (threadId ? runForThread(threadId, fn) : fn());
+    const click = statusBarManager.clickHandler(command);
+    if (click) {
+        await run(() => click({ threadId }));
+        return true;
+    }
+    const executor = commandExecutor;
+    if (!executor) return false;
+    await run(() => executor(pluginId, command));
     return true;
 }
 

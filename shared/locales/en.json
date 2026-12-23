@@ -7693,7 +7693,8 @@
         "openConversation": "Open conversation"
     },
     "plugins": {
-        "working": "Working…"
+        "working": "Working…",
+        "panelNeedsChat": "Open a conversation first: {{title}} shows beside it"
     },
     "streamdown": {
         "copyTable": "Copy table",

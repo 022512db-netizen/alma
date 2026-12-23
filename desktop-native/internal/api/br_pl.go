@@ -29,6 +29,21 @@ type BrPlStatusItem struct {
 	Visible   bool   `json:"visible"`
 	// ThreadID is the thread the hook that set the text was about.
 	ThreadID string `json:"threadId,omitempty"`
+	// Icon is SVG markup. Kind "button" is a toolbar button: the icon
+	// alone, named by Tooltip.
+	Icon string `json:"icon,omitempty"`
+	Kind string `json:"kind,omitempty"`
+}
+
+// BrPlPanel is PluginPanelState (electron/plugins/panelManager.ts): a
+// plugin's own page. Instance changes when the plugin makes the panel anew.
+type BrPlPanel struct {
+	ID       string `json:"id"`
+	PluginID string `json:"pluginId"`
+	Title    string `json:"title"`
+	Icon     string `json:"icon,omitempty"`
+	HTML     string `json:"html"`
+	Instance string `json:"instance"`
 }
 
 // BrPlCommand is one GET /api/plugins/commands entry.
@@ -89,7 +104,12 @@ func (c *Client) BrPlExecuteCommand(ctx context.Context, commandID string, args 
 	return out.Result, err
 }
 
-// BrPlStatusBarExecute is a status bar item's click.
-func (c *Client) BrPlStatusBarExecute(ctx context.Context, pluginID, command string) error {
-	return c.do(ctx, http.MethodPost, "/api/plugins/statusbar/execute", map[string]any{"pluginId": pluginID, "command": command}, nil)
+// BrPlStatusBarExecute is a status bar item's click, in the conversation
+// threadID ("" for none).
+func (c *Client) BrPlStatusBarExecute(ctx context.Context, pluginID, command, threadID string) error {
+	body := map[string]any{"pluginId": pluginID, "command": command}
+	if threadID != "" {
+		body["threadId"] = threadID
+	}
+	return c.do(ctx, http.MethodPost, "/api/plugins/statusbar/execute", body, nil)
 }

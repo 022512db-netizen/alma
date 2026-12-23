@@ -28,6 +28,7 @@ const pluginsWSPath = "/ws/plugins"
 var pluginsIdleHello = []string{
 	`{"type":"plugin_ui_hello","data":{"version":2}}`,
 	`{"type":"plugin_statusbar_update","data":{"items":[]}}`,
+	`{"type":"plugin_panels_update","data":{"panels":[]}}`,
 }
 
 // pluginsWSHandover waits for the Node host the client is handed to.

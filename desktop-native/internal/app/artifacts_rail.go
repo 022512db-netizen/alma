@@ -209,10 +209,14 @@ func (a *App) artRailButtonIn(c *ui.Context, p *theme.Palette, s *artState, t ar
 		if t.id == artTabSideChat {
 			s.keepTab = true
 		}
+		if _, plug := plpTabPanel(t.id); plug {
+			a.plpKeepTab(s)
+		}
 		a.artSetTab(t.id)
 		a.artUnfoldOnFiles(s, t.id)
 		a.artSetOpen(true)
 	}
+	a.plpTabMenu(b, t.id)
 	return b
 }
 

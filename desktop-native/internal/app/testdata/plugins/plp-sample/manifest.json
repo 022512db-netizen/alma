@@ -1,0 +1,11 @@
+{
+  "id": "plp-sample",
+  "name": "PLP Sample",
+  "version": "1.0.0",
+  "description": "Exercises a plugin's own UI: a toolbar button and a panel.",
+  "author": "e2e",
+  "main": "main.js",
+  "engines": { "alma": ">=0.0.1" },
+  "type": "ui",
+  "permissions": ["notifications"]
+}

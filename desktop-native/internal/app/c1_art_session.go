@@ -167,11 +167,17 @@ func (a *App) c1ArtResume(threadID, wsID string) {
 		return
 	}
 	s := a.artS()
+	_, plug := plpTabPanel(s.tab)
+	plug = plug && s.open // a plugin's panel on screen stays (plp_panel.go)
 	if !s.open {
 		a.artSetOpen(true)
 	}
 	if artKnownTab(rec.ActiveTab) {
-		s.tab = rec.ActiveTab
+		if plug {
+			a.plp.last, a.plp.opened = rec.ActiveTab, "" // what closing it goes back to
+		} else {
+			s.tab = rec.ActiveTab
+		}
 	}
 	if i := rec.ActiveBrowserTab; len(rec.BrowserTabs) > 0 && s.brw.url == "" {
 		if i < 0 || i >= len(rec.BrowserTabs) {

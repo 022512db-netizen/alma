@@ -18,6 +18,8 @@ import {
     PluginManifestSchema,
 } from './types';
 import { pluginHooks } from './hooks';
+import { pluginPanelManager } from './panelManager';
+import { statusBarManager } from './statusBarManager';
 import { resolveBunPath } from '../bunPath';
 import { createPluginContext, setPluginActivating, setPluginManifestThemes, type PluginContext, type Thread, type Message } from './context';
 import type { PluginThemeColors } from './themeManager';
@@ -722,6 +724,9 @@ export default _default;
             return true;
         } catch (error) {
             console.error(`[Plugins] Failed to activate plugin ${id}:`, error);
+            // Nothing answers what it had already put on screen.
+            statusBarManager.removePluginItems(id);
+            pluginPanelManager.removePluginPanels(id);
             plugin.status = 'error';
             plugin.error = error instanceof Error ? error.message : String(error);
             return false;
@@ -770,6 +775,11 @@ export default _default;
                 disposable.dispose();
             }
             this.pluginDisposables.delete(id);
+
+            // What it left on screen: a plugin that didn't dispose its status
+            // bar item kept it there, its command gone.
+            statusBarManager.removePluginItems(id);
+            pluginPanelManager.removePluginPanels(id);
 
             // Remove from active plugins
             this.activePlugins.delete(id);

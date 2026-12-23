@@ -15,6 +15,11 @@ export function currentHookThread(): string | undefined {
     return hookThread.getStore();
 }
 
+/** Run fn as about a thread, as a hook handler for it is: a click in its conversation. */
+export function runForThread<T>(threadId: string | undefined, fn: () => T): T {
+    return hookThread.run(threadId, fn);
+}
+
 // ============================================================================
 // Hook Input/Output Types
 // ============================================================================

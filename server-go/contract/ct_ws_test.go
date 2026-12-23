@@ -345,6 +345,8 @@ func TestWsPluginsHello(t *testing.T) {
 	assertShape(t, "hello", h, obj{"type": "plugin_ui_hello", "data": obj{"version": 2.0}})
 	sb := w.waitFor(0, 5*time.Second, "plugin_statusbar_update", isType("plugin_statusbar_update"))
 	assertShape(t, "statusbar", sb, obj{"type": "plugin_statusbar_update", "data": obj{"items": "array"}})
+	pn := w.waitFor(0, 5*time.Second, "plugin_panels_update", isType("plugin_panels_update"))
+	assertShape(t, "panels", pn, obj{"type": "plugin_panels_update", "data": obj{"panels": "array"}})
 	if msgs := w.since(0); msgs[0]["type"] != "plugin_ui_hello" {
 		t.Fatalf("first frame is not the hello: %v", msgs)
 	}

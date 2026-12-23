@@ -115,6 +115,7 @@ func (a *App) qwPaCreateRunner(app *api.QwPaApp) {
 	}
 	child := New()
 	child.sidebarShown = false
+	child.plp.off = true // it has no dock (plp_panel.go)
 	r := &qwPaRunner{main: a, child: child, id: app.ID, app: app, pics: map[string]*qwPaPic{}}
 	opts := mygo.WindowOptions{
 		Title:             c2PaRunnerTitle(app), // c2_pa.go: "emoji name - Alma"
