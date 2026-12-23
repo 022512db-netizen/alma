@@ -442,6 +442,10 @@ func (m *Model) newClient() *AISDKClient {
 	return c
 }
 
+// Inject takes a notification as if the agent had sent it, for what the
+// agent did and does not say itself.
+func (m *Model) Inject(notification *jsjson.Object) { m.dispatch(notification) }
+
 // dispatch is the client's session update handler: the observer, then the
 // running call's stream handler.
 func (m *Model) dispatch(notification *jsjson.Object) {

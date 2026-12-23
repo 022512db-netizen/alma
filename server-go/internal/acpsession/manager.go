@@ -102,6 +102,7 @@ type Session struct {
 	Config                    SessionConfig
 	AlmaThreadID, TurnFile    string
 	Guard                     *TurnGuard
+	agy                       *agySubagents // agy's own, set by Observe
 
 	mu                sync.Mutex
 	availableCommands []AvailableCommand

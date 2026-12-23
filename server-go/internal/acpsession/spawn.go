@@ -171,6 +171,9 @@ func (m *Manager) Wire(s *Session, h UpdateHooks) *acp.Model {
 		}
 		v, err := m.Prompt(ctx, s, sid, func() (any, error) { return run() })
 		o, _ := v.(*jsjson.Object)
+		if s.agy != nil {
+			s.agy.EndTurn(err == nil && o != nil && o.GetString("stopReason") != "cancelled")
+		}
 		return o, err
 	})
 	return model

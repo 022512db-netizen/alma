@@ -100,6 +100,18 @@ func (m *Manager) ToolParent(toolCallID string) string {
 	return m.track().parents[toolCallID]
 }
 
+// nest records call as one of the Task parent's, for an agent whose updates
+// don't say it (agysubagents.go).
+func (m *Manager) nest(call, parent string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.track()
+	if len(t.parents) > maxTracked {
+		t.parents = map[string]string{}
+	}
+	t.parents[call] = parent
+}
+
 // TaskSession is getAcpTaskSession.
 func (m *Manager) TaskSession(taskToolCallID string) string {
 	m.mu.Lock()
@@ -154,6 +166,9 @@ func (m *Manager) Observe(s *Session, model *acp.Model, h UpdateHooks) {
 	if h.HookContext == nil {
 		h.HookContext = func() (string, bool) { return "", false }
 	}
+	if IsAgyCommand(s.Config.Command) {
+		s.agy = newAgySubagents(model.Inject, m.nest)
+	}
 	model.SetSessionUpdateObserver(func(n *jsjson.Object) *jsjson.Object { return m.observeUpdate(s, h, n) })
 	model.SetElicitationHandler(func(ctx context.Context, _ string, params any) (any, error) {
 		return m.elicitation(ctx, s, h, params)
@@ -166,6 +181,9 @@ func (m *Manager) Observe(s *Session, model *acp.Model, h UpdateHooks) {
 func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *jsjson.Object {
 	plain := toPlain(n)
 	update, _ := plain["update"].(map[string]any)
+	if s.agy != nil && s.agy.fold(plain) {
+		return nil
+	}
 	changed := false
 	s.noteContextUsed(update) // for compacting at the set window (g_compactguard.go)
 	// The patched client.sessionUpdate: compaction status, then parentage.
