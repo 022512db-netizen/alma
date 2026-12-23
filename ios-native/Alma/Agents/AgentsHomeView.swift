@@ -3744,7 +3744,7 @@ private struct MigrateNote: View {
         let m = migration
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if m.running { ProgressView().controlSize(.mini) }
+                if m.running { SpinnerMark().font(.subheadline) }
                 Text(computer.map { "\($0) · \(m.title)" } ?? m.title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.Text.primary)

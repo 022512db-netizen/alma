@@ -1967,9 +1967,8 @@ private struct AgentPlanStepsList: View {
                 let label = (isActive && working && !(step.activeForm ?? "").isEmpty) ? (step.activeForm ?? step.text) : step.text
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if isActive && working {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .frame(width: 14, height: 14)
+                        SpinnerMark()
+                            .font(.footnote)
                     } else {
                         Image(systemName: isDone ? "checkmark.circle.fill" : isActive ? "circle.dotted.circle" : "circle")
                             .font(.footnote)

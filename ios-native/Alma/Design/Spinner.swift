@@ -41,3 +41,16 @@ struct Spinner: View {
         .accessibilityAddTraits(.updatesFrequently)
     }
 }
+
+/// A system spinner standing where a symbol of the row's font would, for rows
+/// set on the text's baseline. A bare ProgressView gives its top edge as its
+/// baseline, so in such a row it hung below the words and made the row taller
+/// (the user: "图标和右边的文字没有水平对齐"). A hidden circle holds the place;
+/// the spinner turns at its centre.
+struct SpinnerMark: View {
+    var body: some View {
+        Image(systemName: "circle")
+            .hidden()
+            .overlay { ProgressView().controlSize(.mini) }
+    }
+}
