@@ -5002,8 +5002,11 @@ Environment:
 
     // ── Soul ──────────────────────────────────────────────
     if (cmd === 'soul') {
-        // SOUL.md is global (in app data dir), not per-workspace
-        const almaDataDir = _path.join(_os.homedir(), '.config', 'alma');
+        // SOUL.md is global (in app data dir), not per-workspace. A bot's turn
+        // means the bot's own, at ~/.config/alma/bots/<id>/SOUL.md: a trait it
+        // grew used to land in Alma's.
+        const soulBot = process.env.ALMA_BOT_ID && process.env.ALMA_BOT_ID !== 'alma' && /^[\w-]+$/.test(process.env.ALMA_BOT_ID) ? process.env.ALMA_BOT_ID : '';
+        const almaDataDir = _path.join(_os.homedir(), '.config', 'alma', ...(soulBot ? ['bots', soulBot] : []));
         const soulPath = _path.join(almaDataDir, 'SOUL.md');
         const sub = args[1];
         if (!sub || sub === 'show') {
