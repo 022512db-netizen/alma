@@ -233,6 +233,8 @@ private fun DevChatSurface(app: AppModel) {
             "siliconflow/deepseek-v4-flash" to "DeepSeek V4 Flash · SiliconFlow (Pro, long context)",
             "moonshot/kimi-k2.6" to "Kimi K2.6",
             "openrouter/kimi-k2.6" to "Kimi K2.6",
+            "auto/gemini-4-neon" to "Gemini 4 Neon · routing group",
+            "auto/gpt-6.3-astra" to "GPT-6.3 Astra · routing group",
         ).map { (id, name) ->
             me.yetone.alma.support.JsonValue.of(
                 "providerId" to "magpie", "providerName" to "Magpie", "id" to id, "name" to name,

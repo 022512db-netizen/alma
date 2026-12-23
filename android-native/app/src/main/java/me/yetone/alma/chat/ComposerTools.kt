@@ -20,9 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.support.Haptics
@@ -86,9 +88,18 @@ fun ComposerMoreButton(items: () -> List<MenuItem>, modifier: Modifier = Modifie
 fun ComposerEffortButton(levels: List<String>, selection: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     val menu = rememberMenuToggle()
     Box(modifier) {
+        // Short of room (a long model name beside it), the glyph alone; the
+        // menu still says the level (ComposerBarLayout.YIELDS).
         ToolFace(Modifier, L10n.tr("Reasoning effort, ${effortLabel(selection)}"), menu::toggle) {
-            Sym("brain", 14.dp, toolInk)
-            T(effortLabel(selection), IosFont.footnote.medium, toolInk, maxLines = 1)
+            FitsOrGlyph(
+                full = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Sym("brain", 14.dp, toolInk)
+                        T(effortLabel(selection), IosFont.footnote.medium, toolInk, maxLines = 1)
+                    }
+                },
+                glyph = { Sym("brain", 14.dp, toolInk) },
+            )
         }
         IosMenu(
             menu.open, menu::dismiss,
@@ -101,18 +112,30 @@ fun ComposerEffortButton(levels: List<String>, selection: String, onSelect: (Str
     }
 }
 
-/** The model in use; a tap opens the picker. Its whole name, as the
- *  picker's row says it: the name, and under it where it comes from or, for
- *  a name its provider lists twice, its id (ModelRowText). A name too long
- *  for the row takes a line of its own above it (ComposerBarLayout.OWN_LINE)
- *  rather than end in an ellipsis: a router's long names read alike cut
- *  short (iOS ComposerModelButton; X: @iamforu_). */
+/** The full face where it fits, else the glyph alone (iOS ViewThatFits). */
+@Composable
+private fun FitsOrGlyph(full: @Composable () -> Unit, glyph: @Composable () -> Unit) {
+    Layout({ full(); glyph() }) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(Constraints()) }
+        val shown = placeables.firstOrNull { it.width <= constraints.maxWidth } ?: placeables.last()
+        layout(shown.width, shown.height) { shown.place(0, 0) }
+    }
+}
+
+/** The model in use; a tap opens the picker. It stays in the tools row: a
+ *  name too long for it wraps to a second line, after effort has given up
+ *  its words (ComposerBarLayout.FLEXIBLE), and only past that ends in an
+ *  ellipsis (X: @iamforu_). Under the name only what tells two of one name
+ *  apart (`detail`); where a model comes from is the picker's to say — a
+ *  "routing group" under the name, on a line of its own above the row, read
+ *  as a stray (iOS ComposerModelButton). */
 @Composable
 fun ComposerModelButton(modelId: String?, title: String, detail: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     ToolFace(modifier, L10n.tr("Model, ${listOfNotNull(title, detail).joinToString(", ")}"), onClick) {
         ModelMark(modelId)
         Column(Modifier.weight(1f, fill = false)) {
-            T(title, IosFont.footnote.medium, toolInk, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            if (detail == null) T(title, IosFont.footnote.medium, toolInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else T(title, IosFont.footnote.medium, toolInk, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             if (detail != null) {
                 T(detail, IosFont.caption2, Theme.Personal.ink.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             }

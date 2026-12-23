@@ -1702,11 +1702,19 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                         app.updateReasoningEffort(level)
                         val id = model.thread?.id
                         if (id != null) app.scope.launch { app.setThreadEffort(id, level) } else model.applyEffort(level)
-                    }, lead)
+                    }, Modifier.layoutId(ComposerBarLayout.YIELDS))
                 }
-                val named = remember(currentModel, app.models) { currentModel?.let { ModelRowText.of(it, ModelRowText.sharedNames(app.models)) } }
-                ComposerModelButton(modelId, named?.title ?: L10n.tr("Model"), named?.detail, { showModelPicker = true },
-                    Modifier.layoutId(ComposerBarLayout.OWN_LINE))
+                // Under the name only what tells it from another of that name.
+                val named = remember(currentModel, app.models) {
+                    currentModel?.let { m ->
+                        val shared = ModelRowText.sharedNames(app.models)
+                        val text = ModelRowText.of(m, shared)
+                        val twin = app.models.count { ModelRowText.of(it, shared).title == text.title } > 1
+                        text.title to (if (twin) text.detail else null)
+                    }
+                }
+                ComposerModelButton(modelId, named?.first ?: L10n.tr("Model"), named?.second, { showModelPicker = true },
+                    Modifier.layoutId(ComposerBarLayout.FLEXIBLE))
                 val usage = model.contextUsage
                 if (usage != null) ComposerContextRingIfMessages(model, usage)
             }
