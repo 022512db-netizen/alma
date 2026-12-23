@@ -12,8 +12,12 @@ import SwiftUI
 
 @MainActor @Observable
 final class SectionFolds {
-    /// Sections whose rows are see-through, still in the list for a frame.
+    /// Sections whose rows are see-through, from the tap that folds them
+    /// until the one that unfolds them.
     private var closing: Set<String> = []
+    /// Those of them whose rows have left the list. Nothing looks different
+    /// then, so nobody is told: telling would build the list once more.
+    @ObservationIgnored private var left: Set<String> = []
     /// Sections whose rows are in the list again, fading in.
     private var opening: Set<String> = []
     private var pending: [String: Task<Void, Never>] = [:]
@@ -23,19 +27,22 @@ final class SectionFolds {
     static let fadeIn = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)
 
     /// Whether the rows of `key` are see-through now.
-    func hidden(_ key: String) -> Bool { closing.contains(key) || opening.contains(key) }
+    func hidden(_ key: String) -> Bool { leaving(key) || opening.contains(key) }
+
+    private func leaving(_ key: String) -> Bool { closing.contains(key) && !left.contains(key) }
 
     /// Whether the header of `key` shows the section folded: it turns on the tap.
-    func looksFolded(_ key: String, _ folded: Bool) -> Bool { folded || closing.contains(key) }
+    func looksFolded(_ key: String, _ folded: Bool) -> Bool { folded || leaving(key) }
 
     func toggle(_ key: String, folded: Binding<Bool>) {
         pending.removeValue(forKey: key)?.cancel()
-        if closing.contains(key) {
+        if leaving(key), !folded.wrappedValue {
             // Tapped again before the rows left: they come straight back.
             withAnimation(Self.fadeIn) { _ = closing.remove(key) }
         } else if folded.wrappedValue {
             withAnimation(Self.move) {
                 opening.insert(key)
+                _ = closing.remove(key)
                 folded.wrappedValue = false
             }
             // They fade in while the space is still opening, once the
@@ -52,15 +59,19 @@ final class SectionFolds {
             t.disablesAnimations = true
             withTransaction(t) {
                 _ = opening.remove(key)
+                left.remove(key)
                 closing.insert(key)
             }
             pending[key] = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(16))
                 guard let self, !Task.isCancelled else { return }
-                withAnimation(Self.move) {
-                    folded.wrappedValue = true
-                    _ = closing.remove(key)
-                }
+                withAnimation(Self.move) { folded.wrappedValue = true }
+                // See-through until they are gone: shown again in the same
+                // motion, the rows leaving came back as a ghost under the
+                // sections sliding over them.
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                left.insert(key)
             }
         }
     }
