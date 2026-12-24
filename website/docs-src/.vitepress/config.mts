@@ -386,7 +386,7 @@ export default defineConfig({
     siteTitle: 'Alma',
 
     socialLinks: [
-      { icon: 'github', link: 'https://github.com/yetone/alma-releases' },
+      { icon: 'github', link: 'https://github.com/yetone/alma' },
       { icon: 'discord', link: 'https://discord.gg/h5brCvjVDM' },
     ],
 
