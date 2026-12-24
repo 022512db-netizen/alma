@@ -269,7 +269,9 @@ private fun DevChatSurface(app: AppModel) {
         }
     }
     DevChatPlay(app)
-    me.yetone.alma.chat.ChatView(app, model)
+    androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.personal.LocalPersonalChat provides (DevFlags.env("ALMA_DEV_CHAT_PLAY") == "her")) {
+        me.yetone.alma.chat.ChatView(app, model)
+    }
 }
 
 /**

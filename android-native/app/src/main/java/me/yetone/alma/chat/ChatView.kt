@@ -519,7 +519,7 @@ fun ChatView(
     // A reply that lands after "Thinking…" is written out, even when it
     // comes whole (PacedText.kt).
     val awaitId = model.threadId
-    val awaiting = hasThinking || (imChat && model.isGenerating && messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })
+    val awaiting = hasThinking || ((imChat || personalChat) && model.isGenerating && messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })
     DisposableEffect(awaiting, awaitId) {
         if (awaiting) TextPace.await(awaitId)
         onDispose { if (awaiting) TextPace.stopAwaiting(awaitId) }

@@ -109,6 +109,15 @@ object TextPace {
 
     @Synchronized fun feel(reply: String): Boolean = felt.put(reply, true) == null
 
+    // Bubbles that have come in, so one the list rebuilds (scrolled away and
+    // back) doesn't pop in and tap again.
+    private val landed = object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 64
+    }
+
+    /** Whether the bubble [key] comes in now: true the first time only. */
+    @Synchronized fun land(key: String): Boolean = landed.put(key, true) == null
+
     // Replies seen while they were being written. Over the relay or from a
     // cloud server the words and their "done" often come in one batch, or
     // the whole reply lands with the turn's end: a part that first shows up

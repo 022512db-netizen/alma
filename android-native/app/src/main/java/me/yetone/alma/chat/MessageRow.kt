@@ -1394,6 +1394,11 @@ private fun LongReplyEnd(message: ChatMessage, personal: Boolean) {
     }
 }
 
+/** Whether [text] is cut into rows of its own (LongText.rows): the rows
+ *  after the first are up already, so it isn't written out above them. */
+@Composable
+private fun inRows(text: String): Boolean = me.yetone.alma.markdown.LocalLongReplyRows.current == text
+
 /**
  * The words a finished reply ends with when they are too long for one row
  * ([me.yetone.alma.markdown.LongText.rows]): the chat list goes on with
@@ -1496,9 +1501,9 @@ private fun personalBubbleText(message: ChatMessage, group: Group): String? = wh
 
 /**
  * The messenger look: she texts, she doesn't show her work. Thinking and
- * tool calls never appear; a message appears whole once she has finished
- * it (the text before a tool call is finished when the call starts); until
- * the turn ends she murmurs by her badge.
+ * tool calls never appear; a message comes once she has finished it (the
+ * text before a tool call is finished when the call starts) and is written
+ * out in its bubble; until the turn ends she murmurs by her badge.
  */
 @Composable
 private fun PersonalBody(
@@ -1545,10 +1550,18 @@ private fun PersonalBody(
     }
     shown.forEach { g ->
         androidx.compose.runtime.key(g.id) {
-            // Each message arrives whole: it pops in from her side.
+            // Each message pops in from her side once she has finished it,
+            // and its words are written out in it (PacedText.kt). The last
+            // one is finished by the turn's end, so [streaming] is already
+            // false when it comes: going by that alone, the bubble most
+            // replies consist of was dropped in whole, without its tap
+            // (Discord: fan).
             // Not a widget: fading one in draws its WebView into an
             // offscreen layer, which crashes the app on Vulkan (see ChatView).
-            val appear = remember { Animatable(if (streaming && g !is Group.Widget) 0f else 1f) }
+            val appear = remember {
+                val fresh = g !is Group.Widget && (streaming || TextPace.watched(message.id)) && TextPace.land("${message.id}/${g.id}")
+                Animatable(if (fresh) 0f else 1f)
+            }
             LaunchedEffect(Unit) {
                 // A bubble she has just sent lands with a soft tap (Discord: fan).
                 if (appear.value < 1f) Haptics.impact(TextPace.LANDED)
@@ -1621,8 +1634,8 @@ internal val personalThinkingStep = Part(index = -1, kind = PartKind.Reasoning, 
 
 /**
  * The step at the foot of her conversation while it is generating,
- * whichever message is last. With her reply last, its live step (none while
- * she writes: the words come whole). With a message of the user's after it
+ * whichever message is last. With her reply last, its live step (the dots
+ * while she writes, up to the bubble). With a message of the user's after it
  * (queued, or sent into the running turn), or none of hers yet, the turn is
  * still hers to answer: the step her reply is on, else "Thinking".
  */
@@ -1639,16 +1652,19 @@ internal fun personalTailStep(messages: List<ChatMessage>, generating: Boolean):
 
 /**
  * The step a running turn of hers is on: her thinking, or the tool call
- * she is in. None while she writes (the words come whole), nor for what
- * already shows as its own card (a question, a widget, a step awaiting OK).
+ * she is in. The dots also while she writes: her words come once she has
+ * finished them, and without the dots the chat stood empty until they did
+ * (Discord: fan). None for what already shows as its own card (a question,
+ * a widget, a step awaiting OK).
  */
 internal fun personalLiveStep(parts: List<Part>): Part? {
     val p = parts.lastOrNull {
         (it.kind == PartKind.Text && it.text.isNotEmpty()) || it.kind == PartKind.Reasoning || it.kind == PartKind.Tool
-    } ?: return null
+    } ?: return personalThinkingStep
     return when {
         p.kind == PartKind.Reasoning -> p
-        p.kind == PartKind.Tool && !p.isQuestion && !p.isCompletion && p.widgetHTML == null && p.state != "approval-requested" -> p
+        p.kind == PartKind.Text || p.isCompletion -> personalThinkingStep
+        p.kind == PartKind.Tool && !p.isQuestion && p.widgetHTML == null && p.state != "approval-requested" -> p
         else -> null
     }
 }
@@ -1669,11 +1685,10 @@ private fun GroupView(
             ChristmasText(raw) { words ->
                 val text = MessageText.stripToolPlaceholderLines(words)
                 val live = streaming && group.p.state == "streaming"
-                // Her bubbles land whole by design; elsewhere a part that came
-                // finished in a reply being watched is still written out.
-                val watchedIn = if (LocalPersonalChat.current) null else message.id
+                // Her bubbles come in with a tap of their own (PersonalBody).
+                val reply = if (LocalPersonalChat.current) null else message.id
                 val clock = remember { WritingClock() }
-                val paced = rememberPacedText("${message.id}/${group.id}", text, live, reply = message.id, watchedIn = watchedIn, clock = clock, onStep = LocalThread.current?.let { t -> { more: Boolean -> t.noteReveal(more) } })
+                val paced = if (inRows(text)) text else rememberPacedText("${message.id}/${group.id}", text, live, reply = reply, watchedIn = message.id, clock = clock, onStep = LocalThread.current?.let { t -> { more: Boolean -> t.noteReveal(more) } })
                 androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true, LocalWritingClock provides clock.during(live || paced.length < text.length)) {
                     Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
                 }
@@ -1713,7 +1728,7 @@ private fun GroupView(
             ChristmasText(group.p.completionResult ?: "") { text ->
                 val live = streaming && group.p.state == "input-streaming"
                 val clock = remember { WritingClock() }
-                val paced = rememberPacedText("${message.id}/${group.id}", text, live, watchedIn = if (LocalPersonalChat.current) null else message.id, clock = clock)
+                val paced = if (inRows(text)) text else rememberPacedText("${message.id}/${group.id}", text, live, watchedIn = message.id, clock = clock)
                 androidx.compose.runtime.CompositionLocalProvider(LocalWritingClock provides clock.during(live || paced.length < text.length)) {
                     Box(Modifier.notesTextPress(text)) { MarkdownText(paced, live || paced.length < text.length) }
                 }

@@ -16,8 +16,8 @@ class PersonalLiveStepTest {
     private fun tool(i: Int, name: String, state: String? = "input-available") =
         Part(index = i, kind = PartKind.Tool, toolName = name, toolCallId = "c$i", state = state)
 
-    @Test fun nothingYet() {
-        assertNull(personalLiveStep(emptyList()))
+    @Test fun nothingYetIsThinking() {
+        assertEquals(personalThinkingStep, personalLiveStep(emptyList()))
     }
 
     @Test fun thinking() {
@@ -35,14 +35,16 @@ class PersonalLiveStepTest {
         assertEquals(t, personalLiveStep(listOf(text(0, "看看"), t, Part(index = 2, kind = PartKind.StepStart))))
     }
 
-    @Test fun noneWhileSheWrites() {
-        assertNull(personalLiveStep(listOf(tool(0, "Bash", "output-available"), text(1, "好了"))))
+    // Her words come once she has finished them: until then the dots stay,
+    // or the chat stands empty before the bubble (Discord: fan).
+    @Test fun theDotsStayWhileSheWrites() {
+        assertEquals(personalThinkingStep, personalLiveStep(listOf(tool(0, "Bash", "output-available"), text(1, "好了"))))
+        assertEquals(personalThinkingStep, personalLiveStep(listOf(tool(0, "AttemptCompletion"))))
     }
 
     @Test fun noneForWhatShowsAsItsOwnCard() {
         assertNull(personalLiveStep(listOf(tool(0, "AskUserQuestion"))))
         assertNull(personalLiveStep(listOf(tool(0, "Bash", "approval-requested"))))
-        assertNull(personalLiveStep(listOf(tool(0, "AttemptCompletion"))))
     }
 
     // The foot of the conversation (`personalTailStep`), whichever message is last.
@@ -60,8 +62,8 @@ class PersonalLiveStepTest {
         assertNull(personalTailStep(listOf(voice("u1"), msg("a1", MessageRole.Assistant, tool(0, "Task"))), generating = false))
     }
 
-    @Test fun noneWhileHerLastReplyIsBeingWritten() {
-        assertNull(personalTailStep(listOf(voice("u1"), msg("a1", MessageRole.Assistant, text(0, "好"))), generating = true))
+    @Test fun theDotsStayWhileHerLastReplyIsBeingWritten() {
+        assertEquals(personalThinkingStep, personalTailStep(listOf(voice("u1"), msg("a1", MessageRole.Assistant, text(0, "好"))), generating = true))
     }
 
     @Test fun aSecondMessageWhileSheWorksKeepsTheToolShowing() {

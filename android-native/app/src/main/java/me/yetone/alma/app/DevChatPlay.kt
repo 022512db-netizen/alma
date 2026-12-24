@@ -1,7 +1,8 @@
 // ALMA_DEV_CHAT_PLAY=1 (with ALMA_DEV_SCREEN=chat): the dev chat takes a turn
 // a few seconds after it opens, through the events a computer sends: it
 // thinks, searches, reads, runs a command, then its whole answer lands with
-// the turn's end, as over the relay. `dm` makes the chat a bot's DM;
+// the turn's end, as over the relay. `dm` makes the chat a bot's DM; `her`
+// makes it Alma's own conversation, her answer streaming in before the end;
 // `compact` compacts the conversation first, and nothing else. For
 // looking at the reply notification's steps and at how an answer appears.
 
@@ -17,6 +18,10 @@ import java.time.Instant
 
 /** The thread the dev chat shows: the dev computer's Writer when it plays a DM. */
 internal fun devChatThreadId(): String = if (DevFlags.env("ALMA_DEV_CHAT_PLAY") == "dm") "t-writer" else "c2"
+
+private const val ANSWER = "Two things changed. Gradle moved to 9.2, which drops the old variant API, so the signing step now reads its key from the new block.\n\n" +
+    "The tests pass with both. " +
+    "The archive step still stops on the SQLite framework: it has no slice for the new deployment target, and rebuilding it once fixes that for good. I can do it now if you like."
 
 @Composable
 internal fun DevChatPlay(app: AppModel) {
@@ -57,9 +62,13 @@ internal fun DevChatPlay(app: AppModel) {
         val worked = steps.map { tool(it.first, it.second, it.third, done = true) }
         row("message_updated", "pa", "assistant", worked)
         delay(3_000)
+        if (how == "her") for (n in 1..12) {
+            row("message_updated", "pa", "assistant", worked + mapOf("type" to "text", "state" to "streaming", "text" to ANSWER.take(n * 24)))
+            delay(250)
+        }
         row("message_updated", "pa", "assistant", worked + mapOf(
             "type" to "text", "state" to "done",
-            "text" to "Two things changed. Gradle moved to 9.2, which drops the old variant API, so the signing step now reads its key from the new block.\n\nThe tests pass with both. The archive step still stops on the SQLite framework: it has no slice for the new deployment target, and rebuilding it once fixes that for good. I can do it now if you like.",
+            "text" to ANSWER,
         ))
         send("thread_generating", "id" to id, "isGenerating" to false)
     }

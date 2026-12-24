@@ -1,6 +1,7 @@
 package me.yetone.alma.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,6 +79,13 @@ class TextPaceTest {
 
     // Discord: fan — over the relay a reply's words and its "done" came in
     // one batch, so the orb went away and the reply landed whole.
+    // Scrolled away and back, the bubble neither pops in nor taps again.
+    @Test fun aBubbleComesInOnce() {
+        assertTrue(TextPace.land("her-1/text-0"))
+        assertFalse(TextPace.land("her-1/text-0"))
+        assertTrue(TextPace.land("her-1/text-2"))
+    }
+
     @Test fun aReplyWatchedBeingWrittenStaysWatched() {
         assertEquals(false, TextPace.watched("m-watch"))
         TextPace.watch("m-watch")
