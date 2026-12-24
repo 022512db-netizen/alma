@@ -18,6 +18,7 @@ import me.yetone.alma.chat.PartKind
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.support.Lru
+import me.yetone.alma.support.readableEverywhere
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.Heading
@@ -123,6 +124,11 @@ object MarkdownAhead {
 
     private fun Look.measure(text: AnnotatedString, style: TextStyle) {
         if (text.isEmpty() || text.length > 4_000) return
-        MultiParagraphIntrinsics(text, style.copy(textDirection = TextDirection.Ltr), emptyList(), density, fonts).maxIntrinsicWidth
+        // The first text measured in the process makes a state of Compose's own
+        // (whether the emoji font has loaded). Made here, it must not be newer
+        // than a frame being composed on the main thread (postmortem/462).
+        readableEverywhere {
+            MultiParagraphIntrinsics(text, style.copy(textDirection = TextDirection.Ltr), emptyList(), density, fonts).maxIntrinsicWidth
+        }
     }
 }

@@ -35,7 +35,12 @@ fun <T> sharedStateListOf(): SnapshotStateList<T> = readableEverywhere { mutable
 
 fun <K, V> sharedStateMapOf(): SnapshotStateMap<K, V> = readableEverywhere { mutableStateMapOf() }
 
-private inline fun <T> readableEverywhere(crossinline make: () -> T): T {
+/**
+ * Runs [make] so that any state first made in it, by Alma or by Compose
+ * itself, can be read by a composition that began earlier on another thread.
+ * For work off the main thread that touches Compose (measuring text ahead).
+ */
+fun <T> readableEverywhere(make: () -> T): T {
     // Inside a composition (or any snapshot) Compose gives the state that
     // first value itself.
     if (Snapshot.isInSnapshot) return make()
