@@ -4862,8 +4862,11 @@ private struct AgentComposer: View, Equatable {
         // A photo taken here goes up as JPEG, as from the Alma chat's composer (Discord: closedai777).
         .fullScreenCover(isPresented: $takingPhoto) {
             CameraPicker { ui in
-                guard let ui, let data = AttachmentImage.jpeg(from: ui) else { return }
-                Task { await upload(ui, data, "image/jpeg") }
+                guard let ui else { return }
+                Task {
+                    guard let picture = await AgentPicture.taken(ui) else { return }
+                    await upload(picture.thumbnail, picture.data, picture.mimeType)
+                }
             }
             .ignoresSafeArea()
         }
@@ -4873,7 +4876,10 @@ private struct AgentComposer: View, Equatable {
             let words = ImageEditInstruction.draft(marks: result.marks, note: result.note)
             text = [text.trimmingCharacters(in: .whitespacesAndNewlines), words].filter { !$0.isEmpty }.joined(separator: "\n\n")
             draftFocus += 1
-            Task { await upload(UIImage(data: result.data), result.data, result.mediaType) }
+            Task {
+                let picture = await AgentPicture.ready(result.data, mimeType: result.mediaType)
+                await upload(picture.thumbnail, picture.data, picture.mimeType)
+            }
         }
         .onAppear {
             // Speech ready before the microphone is touched.
@@ -5119,28 +5125,21 @@ private struct AgentComposer: View, Equatable {
 
     private func attach(_ item: PhotosPickerItem) async {
         if VideoExport.isVideo(item) { return await attach(video: item) }
-        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
-        // HEIC from the library goes up as JPEG, which every agent can read.
-        let (body, mime): (Data, String) = item.supportedContentTypes.contains(.png)
-            ? (data, "image/png") : (image.jpegData(compressionQuality: 0.85) ?? data, "image/jpeg")
-        await upload(image, body, mime)
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let picture = await AgentPicture.photo(data, png: item.supportedContentTypes.contains(.png)) else { return }
+        await upload(picture.thumbnail, picture.data, picture.mimeType)
     }
 
-    /// A pasted image goes up as PNG, so a screenshot's text stays sharp;
-    /// only one too big for that goes as JPEG.
     private func attach(_ image: UIImage) async {
-        if let data = image.pngData(), data.count < 8_000_000 {
-            await upload(image, data, "image/png")
-        } else if let data = image.jpegData(compressionQuality: 0.85) {
-            await upload(image, data, "image/jpeg")
-        }
+        guard let picture = await AgentPicture.pasted(image) else { return }
+        await upload(picture.thumbnail, picture.data, picture.mimeType)
     }
 
     /// A file from Files goes up under its own name, which the agent sees.
     private func attach(file url: URL) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else {
+        guard let data = await pickedFile(url) else {
             error = String(localized: "Couldn't read \(url.lastPathComponent).")
             return
         }
@@ -5204,9 +5203,8 @@ private struct AgentComposer: View, Equatable {
         }
     }
 
-    private func upload(_ image: UIImage?, _ body: Data, _ mime: String, name: String? = nil) async {
-        let thumb = image.map { $0.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? $0 }
-        let attachment = Attachment(thumbnail: thumb, name: name)
+    private func upload(_ thumbnail: UIImage?, _ body: Data, _ mime: String, name: String? = nil) async {
+        let attachment = Attachment(thumbnail: thumbnail, name: name)
         attachments.append(attachment)
         Haptics.selection()
         do {

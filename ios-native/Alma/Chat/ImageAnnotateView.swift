@@ -248,6 +248,9 @@ struct ImageAnnotateView: View {
     /// Hands the marked-up image to a message being written instead of
     /// sending it: a mark alone is enough, the words can follow there.
     var drafting = false
+    /// The picture as sent, to paint the marks on when `image` is a smaller
+    /// copy still standing in for it.
+    var original: (@MainActor () async -> UIImage?)? = nil
 
     private enum Editing: Equatable {
         case region(UUID)
@@ -849,7 +852,8 @@ struct ImageAnnotateView: View {
             .map { ImageAnnotation.Result.Mark(index: $0.index, colorHex: $0.colorHex, label: $0.label.trimmingCharacters(in: .whitespaces)) }
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
-            let flat = await Task.detached(priority: .userInitiated) { ImageAnnotation.flatten(image, regions: regions) }.value
+            let exact = await original?() ?? image
+            let flat = await Task.detached(priority: .userInitiated) { ImageAnnotation.flatten(exact, regions: regions) }.value
             guard let flat else {
                 applying = false
                 failure = String(localized: "The image couldn't be rendered.")

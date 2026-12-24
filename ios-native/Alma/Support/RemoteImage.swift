@@ -10,7 +10,7 @@ import UIKit
 /// Mac screenshot decodes to 30 MB, and an agent's session holds dozens.
 /// Sixty of them at full size took a 3 GB iPhone past its memory limit
 /// with a few sessions open. The full picture is decoded only for the
-/// viewer (`fullImage`), which lets go of it when it closes.
+/// viewer (`pageImage`), which keeps the open page and its neighbours.
 @MainActor
 final class ImageCache {
     static let shared = ImageCache()
@@ -108,11 +108,64 @@ final class ImageCache {
         return outcome
     }
 
-    /// The picture as sent, for the full-screen viewer and saving. Not kept
-    /// decoded; its bytes come from the disk cache when the chat showed it.
-    func fullImage(for url: String, api: AlmaAPI?) async -> UIImage? {
-        guard let api, let data = try? await api.imageData(url: url) else { return nil }
-        return await Task.detached(priority: .userInitiated) { Self.decode(data, maxPixels: nil) }.value
+    /// A picture for the viewer's page: the pixels that `box` (the page, in
+    /// pixels) can show of it at `zoom`, not every pixel it was sent with.
+    /// `have`, a copy already in memory, saves the decode when it holds as
+    /// many; `bytes` fetches the picture as sent otherwise. Nil when there is
+    /// nothing to make it from.
+    nonisolated static func pageImage(box: CGSize, zoom: CGFloat = 1, have: UIImage? = nil, bytes: @Sendable () async -> Data?) async -> UIImage? {
+        if zoom == 1, let cg = have?.cgImage, have?.imageOrientation == .up {
+            let want = pagePixels(w: cg.width, h: cg.height, box: box, zoom: zoom)
+            let long = max(cg.width, cg.height)
+            // Larger than the page: the chat's copy, brought to its size.
+            // Not larger: the original may hold more, so it is asked for.
+            if long > want {
+                if long * 100 <= want * 102 { return have }
+                if let small = await Task.detached(priority: .userInitiated, operation: { shrink(cg, long: want) }).value { return small }
+            }
+        }
+        guard let data = await bytes() else { return nil }
+        return await Task.detached(priority: .userInitiated) { decode(data, box: box, zoom: zoom) }.value
+    }
+
+    /// The most pixels a viewer's picture holds: past a 48 MP photo, whose
+    /// 200 MB are all an iPad can use at full zoom.
+    nonisolated static let pagePixelLimit = 50_000_000
+
+    /// Longest side a w x h picture is decoded at to fill `box` at `zoom`:
+    /// never more than its own.
+    nonisolated static func pagePixels(w: Int, h: Int, box: CGSize, zoom: CGFloat) -> Int {
+        guard w > 0, h > 0, box.width > 0, box.height > 0 else { return max(w, h) }
+        let pw = Double(w), ph = Double(h)
+        let ratio = min(1, box.width * zoom / pw, box.height * zoom / ph, (Double(pagePixelLimit) / (pw * ph)).squareRoot())
+        return max(1, Int((max(pw, ph) * ratio).rounded(.up)))
+    }
+
+    /// The viewer's decode: `pagePixels` of the picture, off the main thread.
+    nonisolated static func decode(_ data: Data, box: CGSize, zoom: CGFloat) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { return nil }
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        var w = props?[kCGImagePropertyPixelWidth] as? Int ?? 0, h = props?[kCGImagePropertyPixelHeight] as? Int ?? 0
+        guard w > 0, h > 0 else { return decode(data, maxPixels: nil) }
+        // A photo taken upright is stored on its side.
+        if let turned = props?[kCGImagePropertyOrientation] as? Int, turned >= 5 { swap(&w, &h) }
+        return decode(data, maxPixels: pagePixels(w: w, h: h, box: box, zoom: zoom))
+    }
+
+    /// `image` drawn smaller, so its longest side is `long` pixels.
+    nonisolated static func shrink(_ image: CGImage, long: Int) -> UIImage? {
+        let ratio = Double(long) / Double(max(image.width, image.height))
+        let w = max(1, Int((Double(image.width) * ratio).rounded())), h = max(1, Int((Double(image.height) * ratio).rounded()))
+        let opaque = [CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        let info = CGBitmapInfo.byteOrder32Little.rawValue
+            | (opaque ? CGImageAlphaInfo.noneSkipFirst : .premultipliedFirst).rawValue
+        let space = image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info)
+        else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage().map { UIImage(cgImage: $0) }
     }
 
     /// The screen's longest side and the tallest chat image, in pixels.

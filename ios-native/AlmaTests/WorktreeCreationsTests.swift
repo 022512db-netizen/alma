@@ -338,7 +338,7 @@ final class WorktreeCreationsTests: XCTestCase {
         let c = try! XCTUnwrap(s.items[id])
         XCTAssertTrue(c.canUpload)
 
-        let up = Task { await s.upload(c, image: nil, data: Data([1, 2, 3]), mimeType: "application/pdf", name: "my spec.pdf") }
+        let up = Task { await s.upload(c, thumbnail: nil, data: Data([1, 2, 3]), mimeType: "application/pdf", name: "my spec.pdf") }
         for _ in 0..<100 where gate == nil { await Task.yield() }
         XCTAssertEqual(c.attachments.count, 1)
         XCTAssertFalse(c.canSend, "cannot send while an upload is in flight")
@@ -348,7 +348,7 @@ final class WorktreeCreationsTests: XCTestCase {
         await up.value
         XCTAssertTrue(c.canSend)
 
-        await s.upload(c, image: nil, data: Data([4]), mimeType: "application/octet-stream", name: "bad.bin")
+        await s.upload(c, thumbnail: nil, data: Data([4]), mimeType: "application/octet-stream", name: "bad.bin")
         XCTAssertEqual(c.attachments.count, 1)
         XCTAssertEqual(c.uploadError, "too large")
 

@@ -824,7 +824,7 @@ struct ComposerView: View {
             }
         }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { for url in urls { add(fileAt: url) } }
+            if case .success(let urls) = result { Task { for url in urls { await add(fileAt: url) } } }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { ui in if let ui { Task { await addImage { AttachmentImage.jpeg(from: ui) } } } }.ignoresSafeArea()
@@ -938,7 +938,7 @@ struct ComposerView: View {
             }
         }
         for url in DevFlags.attachFiles where attachments.isEmpty || !attachments.contains(where: { $0.filename == url.lastPathComponent }) {
-            add(fileAt: url)
+            await add(fileAt: url)
         }
         if attachments.isEmpty, !DevFlags.dropFiles.isEmpty {
             let providers: [NSItemProvider] = DevFlags.dropFiles.compactMap { url in
@@ -997,7 +997,8 @@ struct ComposerView: View {
                 let video = try await VideoExport.mp4(from: item, preset: preset)
                 defer { video.discard() }
                 guard video.bytes <= limit else { continue }
-                add(data: try Data(contentsOf: video.url), filename: video.name)
+                guard let data = await pickedFile(video.url) else { throw CocoaError(.fileReadUnknown) }
+                await add(data: data, filename: video.name)
                 return
             }
             attachError = String(localized: "This video is too long to send. Try a shorter clip.")
@@ -1006,17 +1007,17 @@ struct ComposerView: View {
         }
     }
 
-    private func add(fileAt url: URL) {
+    private func add(fileAt url: URL) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else {
+        guard let data = await pickedFile(url) else {
             attachError = String(localized: "\(url.lastPathComponent) couldn't be read.")
             return
         }
-        add(data: data, filename: url.lastPathComponent)
+        await add(data: data, filename: url.lastPathComponent)
     }
 
-    private func add(data: Data, filename: String) {
+    private func add(data: Data, filename: String) async {
         guard data.count <= Self.maxFileBytes else {
             attachError = String(localized: "\(filename) is larger than 20 MB.")
             return
@@ -1024,11 +1025,13 @@ struct ComposerView: View {
         let type = UTType(filenameExtension: (filename as NSString).pathExtension)
         let mime = type?.preferredMIMEType ?? (type?.conforms(to: .text) == true ? "text/plain" : "application/octet-stream")
         if mime.hasPrefix("image/"), AttachmentImage.isDecodable(data) {
-            Task { await addImage { AttachmentImage.jpeg(from: data) } }
+            await addImage { AttachmentImage.jpeg(from: data) }
             return
         }
+        // 20 MB of base64 is long enough to feel on the main thread.
+        let dataURL = await Task.detached(priority: .userInitiated) { "data:\(mime);base64," + data.base64EncodedString() }.value
         Haptics.selection()
-        attachments.append(ComposerAttachment(kind: .file(bytes: data.count), dataURL: "data:\(mime);base64," + data.base64EncodedString(), mediaType: mime, filename: filename))
+        attachments.append(ComposerAttachment(kind: .file(bytes: data.count), dataURL: dataURL, mediaType: mime, filename: filename))
     }
 
     /// Pastes clipboard images via the + menu (as well as keyboard/edit-menu
@@ -1122,7 +1125,7 @@ struct ComposerView: View {
                     attachError = String(localized: "\(filename) couldn't be read.")
                     return
                 }
-                add(data: data, filename: filename)
+                await add(data: data, filename: filename)
             }
         }
     }
@@ -1542,13 +1545,15 @@ struct ComposerView: View {
         if text.isEmpty, attachments.isEmpty { restoreDraft() }
         let p = share.payload
         if !p.text.isEmpty { setText(text.isEmpty ? p.text : text + "\n" + p.text) }
+        var files: [(data: Data, name: String)] = []
         for (i, f) in p.files.enumerated() {
             if let data = ShareInbox.data(of: i, in: p) {
-                add(data: data, filename: f.name)
+                files.append((data, f.name))
             } else {
                 attachError = String(localized: "\(f.name) couldn't be read.")
             }
         }
+        if !files.isEmpty { Task { [files] in for f in files { await add(data: f.data, filename: f.name) } } }
         ShareInbox.remove(p.id)
         requestFocus()
     }

@@ -47,6 +47,8 @@ struct RootView: View {
                 DevSwitchesSurface()
             } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "annotate" {
                 DevAnnotateSurface()
+            } else if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "viewer" {
+                DevViewerSurface()
             } else if app.pairing != nil, let link = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_LINK"].flatMap(URL.init(string:)) {
                 DevOpenLinkSurface(link: link)
             } else if app.pairing != nil, ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "computer" {

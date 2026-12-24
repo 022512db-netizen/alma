@@ -214,11 +214,10 @@ final class WorktreeCreations {
     }
 
     /// Uploads raw bytes to the workspace's computer for a lazy worktree chat.
-    func upload(_ c: WorktreeCreation, image: UIImage?, data: Data, mimeType: String, name: String? = nil) async {
+    func upload(_ c: WorktreeCreation, thumbnail: UIImage?, data: Data, mimeType: String, name: String? = nil) async {
         guard let uploader = c.uploadData, c.attachments.count < WorktreeCreation.maxAttachments else { return }
         c.uploadError = nil
-        let thumb = image.map { $0.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? $0 }
-        let attachment = WorktreeCreation.Attachment(thumbnail: thumb, name: name)
+        let attachment = WorktreeCreation.Attachment(thumbnail: thumbnail, name: name)
         c.attachments.append(attachment)
         Haptics.selection()
         do {
@@ -638,24 +637,20 @@ struct WorktreeCreatingView: View {
             await creations.uploadVideo(c, item: item)
             return
         }
-        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
-        let (body, mime): (Data, String) = item.supportedContentTypes.contains(.png)
-            ? (data, "image/png") : (image.jpegData(compressionQuality: 0.85) ?? data, "image/jpeg")
-        await creations.upload(c, image: image, data: body, mimeType: mime)
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let picture = await AgentPicture.photo(data, png: item.supportedContentTypes.contains(.png)) else { return }
+        await creations.upload(c, thumbnail: picture.thumbnail, data: picture.data, mimeType: picture.mimeType)
     }
 
     private func attachImage(_ c: WorktreeCreation, image: UIImage) async {
-        if let data = image.pngData(), data.count < 8_000_000 {
-            await creations.upload(c, image: image, data: data, mimeType: "image/png")
-        } else if let data = image.jpegData(compressionQuality: 0.85) {
-            await creations.upload(c, image: image, data: data, mimeType: "image/jpeg")
-        }
+        guard let picture = await AgentPicture.pasted(image) else { return }
+        await creations.upload(c, thumbnail: picture.thumbnail, data: picture.data, mimeType: picture.mimeType)
     }
 
     private func attachFile(_ c: WorktreeCreation, url: URL) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else {
+        guard let data = await pickedFile(url) else {
             c.uploadError = String(localized: "Couldn't read \(url.lastPathComponent).")
             return
         }
@@ -664,7 +659,7 @@ struct WorktreeCreatingView: View {
             return
         }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-        await creations.upload(c, image: nil, data: data, mimeType: mime, name: url.lastPathComponent)
+        await creations.upload(c, thumbnail: nil, data: data, mimeType: mime, name: url.lastPathComponent)
     }
 
     private func permissionItems(_ picker: AgentLaunchPicker) -> [AttachMenuItem] {
@@ -847,8 +842,11 @@ struct WorktreeCreatingView: View {
         }
         .fullScreenCover(isPresented: $takingPhoto) {
             CameraPicker { ui in
-                guard let ui, let data = AttachmentImage.jpeg(from: ui) else { return }
-                Task { await creations.upload(c, image: ui, data: data, mimeType: "image/jpeg") }
+                guard let ui else { return }
+                Task {
+                    guard let picture = await AgentPicture.taken(ui) else { return }
+                    await creations.upload(c, thumbnail: picture.thumbnail, data: picture.data, mimeType: picture.mimeType)
+                }
             }
             .ignoresSafeArea()
         }
