@@ -31,6 +31,21 @@ import (
 // PtyFreeMax is the most sleeping chats one call archives.
 const PtyFreeMax = 32
 
+// WindowsAsleepMax is how many sleeping chats keep their terminal on
+// Windows. ConPTY has no limit to run into, but a sleeping chat's shell
+// can't be put to rest there either (corerest.go is for Unix shells): each
+// holds a PowerShell and an OpenConsole, about 40 MB, and herdr-core starts
+// them all at once when it starts. 266 sleeping chats took 14 GB.
+const WindowsAsleepMax = 40
+
+// asleepMax is the limit on goos (0: none).
+func asleepMax(goos string) int {
+	if goos == "windows" {
+		return WindowsAsleepMax
+	}
+	return 0
+}
+
 // PtyReserve is how many of the computer's max ptys the sweep keeps free
 // for new chats, shells and other apps' terminals: a fifth, 96 at least
 // (102 of macOS's 511).
@@ -169,6 +184,24 @@ func (w *SleepSweep) FreePtys(need int, why string) int {
 		w.warnf("[herdr] %s: no sleeping chat can be archived to free a terminal", why)
 	}
 	return freed
+}
+
+// limitAsleep is the sweep's part where sleeping shells can't rest: archives
+// the sleeping chats over AsleepMax.
+func (w *SleepSweep) limitAsleep() {
+	if w.AsleepMax <= 0 {
+		return
+	}
+	n := 0
+	for _, e := range w.Calls.Asleep.List() {
+		id, _ := e.Val("pane_id").(string)
+		if jsonx.Truthy(e.Val("asleep")) && w.Calls.Router.remoteAddress(id) == "" {
+			n++
+		}
+	}
+	if n > w.AsleepMax {
+		w.FreePtys(n-w.AsleepMax, fmt.Sprintf("%d sleeping chats keep a shell each", n))
+	}
 }
 
 // makePtyRoom is the sweep's part: keeps PtyReserve ptys free.

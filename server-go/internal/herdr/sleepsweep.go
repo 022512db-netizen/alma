@@ -52,6 +52,9 @@ type SleepSweep struct {
 	// (ptyroom.go). Nil: neither.
 	Archive func(paneID string) error
 	Ptys    func() (used, max int, ok bool)
+	// AsleepMax is how many sleeping chats on this computer keep their
+	// terminal; the sweep archives those over it (ptyroom.go). 0: no limit.
+	AsleepMax int
 	// Lost is the terminals that ended though nobody closed them, and Reopen
 	// starts a shell in the place of one (corelost.go): the exit check opens
 	// them again with their chats asleep (sleeplost.go). Nil: neither.
@@ -315,6 +318,7 @@ func (w *SleepSweep) Sweep() int {
 	}
 	w.rest(snapshot, now, idle)
 	w.makePtyRoom()
+	w.limitAsleep()
 	return n
 }
 

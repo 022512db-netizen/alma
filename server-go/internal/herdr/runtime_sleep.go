@@ -47,6 +47,7 @@ func (r *Runtime) newSleepSweep() *SleepSweep {
 			return err
 		},
 		Ptys:         PtyUsage,
+		AsleepMax:    asleepMax(runtime.GOOS),
 		AfterRestart: true,
 	}
 	if r.CoreSource != nil {

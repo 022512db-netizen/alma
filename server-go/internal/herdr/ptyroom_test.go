@@ -150,6 +150,37 @@ func TestSweepKeepsPtysFree(t *testing.T) {
 	}
 }
 
+// Windows: no pty limit and no resting shells, so sleeping chats over the
+// limit are archived, oldest first, a batch a sweep (Discord: lwaay).
+func TestSweepLimitsSleepingShells(t *testing.T) {
+	if asleepMax("windows") != WindowsAsleepMax || asleepMax("darwin") != 0 || asleepMax("linux") != 0 {
+		t.Fatal("the limit is for Windows only")
+	}
+	w, archived, _ := ptySweep(t, 60) // and one alone in its workspace: 61
+	w.Ptys = func() (int, int, bool) { return 0, 0, false }
+	w.Sweep()
+	if len(*archived) != 0 {
+		t.Fatalf("archived without a limit: %v", *archived)
+	}
+	w.AsleepMax = 55
+	w.Sweep()
+	if got := strings.Join(*archived, ","); got != "hc:t2,hc:t4,hc:t5,hc:t6,hc:t7,hc:t8" {
+		t.Fatalf("archived %s", got)
+	}
+	*archived = nil
+	w.AsleepMax = 10
+	w.Sweep()
+	if len(*archived) != PtyFreeMax {
+		t.Fatalf("archived %d in one sweep, want %d", len(*archived), PtyFreeMax)
+	}
+	*archived = nil
+	w.AsleepMax = 61
+	w.Sweep()
+	if len(*archived) != 0 {
+		t.Fatalf("archived within the limit: %v", *archived)
+	}
+}
+
 func TestFreePtysWithoutAnySleepingChat(t *testing.T) {
 	w, archived, _ := ptySweep(t, 0)
 	if n := w.FreePtys(8, "test"); n != 0 || len(*archived) != 0 {
