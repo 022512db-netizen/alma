@@ -218,23 +218,15 @@ class LiveTranslateTest {
     }
 
     @Test
-    fun modelLineSaysWhichModelAndWhere() {
-        java.util.Locale.setDefault(java.util.Locale.US)
-        val info = LiveModelInfo.from(JsonValue.parse("""{"model":"p1:auto/deepseek-v4.1-flash","from":"toolModel","label":"magpie:auto/deepseek-v4.1-flash"}"""))
-        assertEquals("Using magpie:auto/deepseek-v4.1-flash, from the tool model", info.line)
-        assertEquals("Using p:m, from the live translation model", LiveModelInfo("p:m", "liveTranslation", null).line)
-        assertEquals("Using x, from the tool model (picked automatically)", LiveModelInfo("p:m", "toolModelAuto", "x").line)
-        assertEquals("No model to translate with: set a tool model", LiveModelInfo(null, null, null).line)
+    fun noModelIsSaid() {
+        assertFalse(LiveModelInfo.from(JsonValue.parse("""{"model":"p1:x","from":"toolModel","label":"magpie:x"}""")).missing)
+        assertTrue(LiveModelInfo.from(JsonValue.parse("""{"model":null}""")).missing)
+        assertTrue(LiveModelInfo.from(null).missing)
 
         // The Chinese UI: the same keys, through the app's string table.
         val t = me.yetone.alma.support.L10n.Table().apply {
             for (f in listOf("zh-Hans.strings", "zh-Hans.android.strings")) load(File("src/main/assets/l10n/$f").readText())
         }
-        val from = t.lookup("the tool model")!!
-        assertEquals("工具模型", from)
-        assertEquals("当前用：magpie:auto/deepseek-v4.1-flash（来自工具模型）", t.lookup("Using magpie:auto/deepseek-v4.1-flash, from $from"))
-        assertEquals("当前用：p:m（来自实时翻译模型设置）", t.lookup("Using p:m, from ${t.lookup("the live translation model")}"))
-        assertEquals("当前用：x（来自工具模型，自动选择）", t.lookup("Using x, from ${t.lookup("the tool model (picked automatically)")}"))
         assertEquals("没有可用的翻译模型：请先设置工具模型", t.lookup("No model to translate with: set a tool model"))
         assertEquals("源语言和目标语言相同，不会翻译", t.lookup("Source and target are the same language, so nothing is translated"))
     }

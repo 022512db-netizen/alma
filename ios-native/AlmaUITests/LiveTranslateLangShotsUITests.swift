@@ -74,22 +74,19 @@ final class LiveTranslateLangShotsUITests: XCTestCase {
         for _ in 0..<8 where !same.exists { app.swipeUp() }
         XCTAssertTrue(same.waitForExistence(timeout: 10), "no same-language note")
         XCTAssertTrue(same.label.contains("不会翻译"), same.label)
-        let model = app.staticTexts["settings.liveTranslate.model"]
-        XCTAssertTrue(model.waitForExistence(timeout: 15), "no model line")
-        XCTAssertTrue(model.label.hasPrefix("当前用："), model.label)
         sleep(1)
         shot("ios-lt-settings-same")
         app.terminate()
     }
 
-    /// Settings: the languages side by side and the model the Mac uses.
+    /// Settings: the languages side by side and the model they go to.
     func testSettingsModel() throws {
         XCUIDevice.shared.appearance = .dark
         let app = try launch(source: "auto", target: "zh-Hans", settings: true)
-        let model = app.staticTexts["settings.liveTranslate.model"]
+        let model = app.buttons["settings.model.translation"]
         for _ in 0..<8 where !model.exists { app.swipeUp() }
-        XCTAssertTrue(model.waitForExistence(timeout: 15), "no model line")
-        XCTAssertTrue(model.label.contains("当前用：") && model.label.contains("工具模型"), model.label)
+        XCTAssertTrue(model.waitForExistence(timeout: 15), "no model row")
+        XCTAssertTrue(model.label.contains("模型"), model.label)
         XCTAssertFalse(app.staticTexts["settings.liveTranslate.same"].exists)
         sleep(1)
         shot("ios-lt-settings-model")

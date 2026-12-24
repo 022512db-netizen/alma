@@ -1,0 +1,73 @@
+// Settings with a stand-in computer behind it, for screenshots and taps
+// (ALMA_DEV_SCREEN=settings; =toolmodel and =translationmodel open the page a
+// background model is picked on). ALMA_DEV_MODELS=agents: only agents, which
+// can't run one; =many: a provider with a few hundred models.
+package me.yetone.alma.app
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.BackendSocket
+import me.yetone.alma.networking.HttpResponse
+import me.yetone.alma.relay.RelayResponseHead
+import me.yetone.alma.relay.TunnelBody
+import me.yetone.alma.support.DevFlags
+import me.yetone.alma.support.JsonValue
+
+@Composable
+internal fun DevSettingsSurface(app: AppModel) {
+    remember {
+        val computer = DevSettingsComputer(DevFlags.env("ALMA_DEV_MODELS").orEmpty())
+        app.devUseBackend(computer)
+        me.yetone.alma.chat.LiveTranslator.attach(computer)
+    }
+    me.yetone.alma.settings.SettingsView(app) {}
+}
+
+/** Keeps the settings as the computer does: a PUT is merged in, group by
+ *  group, and answered with the whole. */
+private class DevSettingsComputer(private val mode: String) : Backend {
+    private val settings = mutableMapOf<String, Any?>(
+        "favoriteModels" to listOf("magpie:deepseek/deepseek-v4-flash"),
+        "liveTranslation" to mapOf("source" to "auto", "target" to "zh-Hans"),
+    )
+    override val displayName = "Mac mini"
+    override val isEncrypted = true
+
+    override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+        val answer: Any = when ("$method ${path.substringBefore('?')}") {
+            "GET /api/settings" -> settings
+            "PUT /api/settings" -> {
+                JsonValue.parse(body!!.decodeToString())!!.obj.orEmpty().forEach { (group, v) ->
+                    settings[group] = v.obj?.let { (settings[group] as? Map<*, *>).orEmpty() + it } ?: v
+                }
+                settings
+            }
+            "GET /api/models" -> mapOf("data" to models())
+            "GET /api/translate/live/model" -> mapOf("model" to "openai:gpt-5.5-mini", "from" to "toolModelAuto", "label" to "GPT-5.5 mini")
+            else -> return HttpResponse(404, emptyMap(), ByteArray(0))
+        }
+        return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.wrap(answer).encoded())
+    }
+
+    private fun models(): List<Map<String, String>> {
+        fun of(provider: String, name: String, type: String, vararg models: Pair<String, String>) =
+            models.map { (id, n) -> mapOf("providerId" to provider, "providerName" to name, "providerType" to type, "id" to id, "name" to n) }
+        val agents = of("claude", "Claude Code", "acp", "opus" to "Opus 5.6", "sonnet" to "Sonnet 5.6")
+        if (mode == "agents") return agents
+        val magpie = of(
+            "magpie", "Magpie", "custom",
+            "deepseek/deepseek-v4-flash" to "DeepSeek V4 Flash · DeepSeek",
+            "siliconflow/deepseek-v4-flash" to "DeepSeek V4 Flash · SiliconFlow (Pro, long context)",
+            "moonshot/kimi-k2.6" to "Kimi K2.6",
+        )
+        val many = if (mode == "many") of("router", "OpenRouter", "openrouter", *Array(400) { "lab-${it % 20}/model-$it" to "Model $it" }) else emptyList()
+        return agents + of("openai", "OpenAI", "openai", "gpt-5.5" to "GPT-5.5", "gpt-5.5-mini" to "GPT-5.5 mini") + magpie + many
+    }
+
+    override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> =
+        throw java.io.IOException("offline")
+
+    override suspend fun socket(path: String): BackendSocket = throw java.io.IOException("offline")
+    override suspend fun shutdown() {}
+}

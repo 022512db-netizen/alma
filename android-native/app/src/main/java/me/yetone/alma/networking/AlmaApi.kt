@@ -71,6 +71,11 @@ data class AppSettings(
     /** Settings → General → Features to show: the ids unchecked there
      *  (general.hiddenFeatures; settings/Features.kt). */
     val hiddenFeatures: List<String> = emptyList(),
+    /** Settings → General → Models → Tool Model (toolModel.model) and Live
+     *  translation's own (liveTranslation.model), null when none is set
+     *  (settings/BackgroundModel.kt). */
+    val toolModel: String? = null,
+    val translationModel: String? = null,
 ) {
     companion object {
         fun from(json: JsonValue?) = AppSettings(
@@ -96,6 +101,8 @@ data class AppSettings(
             almaEnabled = (json?.get("general")?.get("almaEnabled")?.bool ?: true) ||
                 json?.get("general")?.get("herdrEnabled")?.bool == false,
             hiddenFeatures = json?.get("general")?.get("hiddenFeatures")?.array?.mapNotNull { it.string } ?: emptyList(),
+            toolModel = json?.get("toolModel")?.get("model")?.string?.ifEmpty { null },
+            translationModel = json?.get("liveTranslation")?.get("model")?.string?.ifEmpty { null },
         )
     }
 }
@@ -242,6 +249,9 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun setHiddenFeatures(ids: List<String>): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("general" to JsonValue.of("hiddenFeatures" to ids)))).json)
+
+    suspend fun setBackgroundModel(kind: me.yetone.alma.settings.BackgroundModel, id: String?): AppSettings =
+        AppSettings.from(check(backend.put("/api/settings", kind.body(id))).json)
 
     suspend fun setShowLeadChildrenInUnread(on: Boolean): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("showLeadChildrenInUnread" to on)))).json)

@@ -595,6 +595,8 @@ data class ModelInfo(
     val fast: Boolean = false,
     /** Fast is on when the chat never chose (defaultServiceTier priority). */
     val fastByDefault: Boolean = false,
+    /** An ACP agent: it answers chats, but can't be a background model. */
+    val agent: Boolean = false,
 ) {
     val id: String get() = "$providerId:$modelId"
 
@@ -614,6 +616,7 @@ data class ModelInfo(
                 fast = caps?.get("serviceTiers")?.array?.any { it.string == "priority" } == true ||
                     (json["providerType"]?.string == "acp" && caps?.get("acpFastMode")?.bool == true),
                 fastByDefault = caps?.get("defaultServiceTier")?.string == "priority",
+                agent = json["providerType"]?.string == "acp",
             )
         }
     }

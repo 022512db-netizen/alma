@@ -486,6 +486,9 @@ fun NavBar(
      *  centre it sits in the middle of the room between the sides. A plain
      *  `navigationTitle` sits flush after the back button instead. */
     principal: Boolean = false,
+    /** In a sheet, whose page starts below the status bar and has consumed
+     *  its inset: the scroll edge is only as tall as the bar. */
+    inSheet: Boolean = false,
 ) {
     val bar = @Composable { m: Modifier ->
         Box(
@@ -516,7 +519,7 @@ fun NavBar(
     Box(modifier.fillMaxWidth()) {
         val d = androidx.compose.ui.platform.LocalDensity.current
         val barPx = with(d) {
-            androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(this) +
+            (if (inSheet) 0 else androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(this)) +
                 (LocalSheetToolbarInset.current + 54.dp).toPx()
         }
         val spill = with(d) { NAV_EDGE_SPILL.toPx() }

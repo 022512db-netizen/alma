@@ -226,23 +226,12 @@ data class LiveLang(val code: String, val name: String) {
 }
 
 /** The model the computer translates with, and which setting it comes from (GET /api/translate/live/model). */
-data class LiveModelInfo(val model: String?, val from: String?, val label: String?) {
-    /** "Using magpie:deepseek-v4-flash, from the tool model", as Settings says it. */
-    val line: String get() {
-        val tr = me.yetone.alma.support.L10n::tr
-        if (model.isNullOrEmpty()) return tr("No model to translate with: set a tool model")
-        val name = label?.ifEmpty { null } ?: model
-        val source = when (from) {
-            "liveTranslation" -> tr("the live translation model")
-            "toolModelAuto" -> tr("the tool model (picked automatically)")
-            else -> tr("the tool model")
-        }
-        // L10n matches the "Using %@, from %@" key against the whole line.
-        return tr("Using $name, from $source")
-    }
+data class LiveModelInfo(val model: String?, val from: String?) {
+    /** The computer has nothing to translate with. */
+    val missing: Boolean get() = model.isNullOrEmpty()
 
     companion object {
-        fun from(json: JsonValue?) = LiveModelInfo(json?.get("model")?.string, json?.get("from")?.string, json?.get("label")?.string)
+        fun from(json: JsonValue?) = LiveModelInfo(json?.get("model")?.string, json?.get("from")?.string)
     }
 }
 

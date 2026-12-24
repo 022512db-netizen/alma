@@ -174,32 +174,14 @@ struct LiveLang: Hashable, Sendable {
 struct LiveModelInfo: Equatable, Sendable {
     var model: String?
     var from: String?
-    var label: String?
-
-    init(model: String?, from: String?, label: String?) {
-        self.model = model
-        self.from = from
-        self.label = label
-    }
 
     init(_ json: JSONValue?) {
         model = json?["model"]?.string
         from = json?["from"]?.string
-        label = json?["label"]?.string
     }
 
-    /// "Using magpie:deepseek-v4-flash, from the tool model", as Settings says it.
-    var line: String {
-        guard let model, !model.isEmpty else { return String(localized: "No model to translate with: set a tool model") }
-        let name = label.flatMap { $0.isEmpty ? nil : $0 } ?? model
-        let source: String
-        switch from {
-        case "liveTranslation": source = String(localized: "the live translation model")
-        case "toolModelAuto": source = String(localized: "the tool model (picked automatically)")
-        default: source = String(localized: "the tool model")
-        }
-        return String(localized: "Using \(name), from \(source)")
-    }
+    /// No model is set, and the computer found none to pick.
+    var missing: Bool { (model ?? "").isEmpty }
 }
 
 /// One block's translation, observed on its own so a translation arriving

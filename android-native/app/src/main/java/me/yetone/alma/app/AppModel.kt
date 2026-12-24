@@ -1628,6 +1628,28 @@ class AppModel {
     private var featureEdits = 0
     private var featureSave: kotlinx.coroutines.Job? = null
 
+    /** Settings → Tool Model or Live translation → Model
+     *  (settings/BackgroundModel.kt); null: none set. Two picked in a row are
+     *  saved in that order, and only the last answer is read, or the first
+     *  would show the second's old model again. */
+    fun setBackgroundModel(kind: me.yetone.alma.settings.BackgroundModel, id: String?) {
+        settings = kind.put(settings, id)
+        settingsFresh = true
+        val edit = ++backgroundModelEdits
+        val api = api ?: return
+        val before = backgroundModelSave
+        backgroundModelSave = scope.launch {
+            before?.join()
+            if (this@AppModel.api !== api) return@launch
+            val updated = runCatching { api.setBackgroundModel(kind, id) }.getOrNull()
+            if (edit != backgroundModelEdits || this@AppModel.api !== api) return@launch
+            if (updated != null) adoptSettings(updated) else refreshSettings()
+            me.yetone.alma.chat.LiveTranslator.refreshModel()
+        }
+    }
+    private var backgroundModelEdits = 0
+    private var backgroundModelSave: kotlinx.coroutines.Job? = null
+
     private fun saveUISwitch(key: String, on: Boolean) {
         settingsFresh = true
         val api = api ?: return

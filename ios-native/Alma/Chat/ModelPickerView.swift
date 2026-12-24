@@ -29,20 +29,24 @@ struct ModelPickerView: View {
 
     struct EffortRoute: Hashable {}
 
-    /// Favorites first (as starred on the Mac), then providers A→Z. A starred
-    /// model also stays in its provider's section, like the Mac picker.
     private var grouped: [(key: String, title: String, models: [ModelInfo])] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let filtered = q.isEmpty ? app.models : app.models.filter { $0.name.lowercased().contains(q) || $0.modelId.lowercased().contains(q) || $0.providerName.lowercased().contains(q) }
-        let byId = Dictionary(filtered.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let favorites = app.settings.favoriteModels.compactMap { byId[$0] }
-        let dict = Dictionary(grouping: filtered, by: \.providerName)
-        let providers = dict.keys.sorted().map { (key: "provider:\($0)", title: $0, models: dict[$0]!) }
-        var groups = favorites.isEmpty ? providers : [(key: "favorites", title: String(localized: "Favorites"), models: favorites)] + providers
-        if q.isEmpty, let s = selected {
+        var groups = Self.groups(app.models, favorites: app.settings.favoriteModels, query: query)
+        if query.trimmingCharacters(in: .whitespaces).isEmpty, let s = selected {
             groups.insert((key: "current", title: String(localized: "Current"), models: [s]), at: 0)
         }
         return groups
+    }
+
+    /// Favorites first (as starred on the Mac), then providers A→Z. A starred
+    /// model also stays in its provider's section, like the Mac picker.
+    static func groups(_ models: [ModelInfo], favorites starred: [String], query: String) -> [(key: String, title: String, models: [ModelInfo])] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let filtered = q.isEmpty ? models : models.filter { $0.name.lowercased().contains(q) || $0.modelId.lowercased().contains(q) || $0.providerName.lowercased().contains(q) }
+        let byId = Dictionary(filtered.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let favorites = starred.compactMap { byId[$0] }
+        let dict = Dictionary(grouping: filtered, by: \.providerName)
+        let providers = dict.keys.sorted().map { (key: "provider:\($0)", title: $0, models: dict[$0]!) }
+        return favorites.isEmpty ? providers : [(key: "favorites", title: String(localized: "Favorites"), models: favorites)] + providers
     }
 
     private var currentId: String? { picked ?? threadModel ?? app.selectedModel }

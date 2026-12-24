@@ -311,6 +311,8 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
         NavBar(
             title = { NavTitle(title) },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             leading = {
                 if (isRoot) NavTextButton("Cancel") { o.onCancel() }
                 else NavCircleButton("chevron.left", "Back") { nav?.pop() }

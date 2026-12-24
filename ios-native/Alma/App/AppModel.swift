@@ -1447,6 +1447,27 @@ final class AppModel {
     @ObservationIgnored private var featureEdits = 0
     @ObservationIgnored private var featureSave: Task<Void, Never>?
 
+    /// The computer's tool or translation model (Settings/BackgroundModel.swift);
+    /// nil: none. Sent one after another; only the last answer is taken, or
+    /// an older one would put the row back.
+    func setBackgroundModel(_ m: BackgroundModel, _ id: String?) {
+        settings.setBackgroundModel(m, id)
+        settingsFresh = true
+        backgroundModelEdits += 1
+        guard let api else { return }
+        let edit = backgroundModelEdits, before = backgroundModelSave
+        backgroundModelSave = Task {
+            await before?.value
+            guard self.api === api else { return }
+            let updated = try? await api.setBackgroundModel(m, id)
+            guard edit == backgroundModelEdits, self.api === api else { return }
+            if let updated { adoptSettings(updated) } else { await refreshSettings() }
+            LiveTranslator.shared.refreshModel()
+        }
+    }
+    @ObservationIgnored private var backgroundModelEdits = 0
+    @ObservationIgnored private var backgroundModelSave: Task<Void, Never>?
+
     private func saveUISwitch(_ key: String, _ on: Bool) {
         settingsFresh = true
         guard let api else { return }

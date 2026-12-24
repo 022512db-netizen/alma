@@ -215,6 +215,8 @@ fun VoiceInputSettings() {
         NavBar(
             title = { NavTitle("Voice Input") },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             leading = { NavCircleButton("chevron.left", "Back") { nav?.pop() } },
         )
     }

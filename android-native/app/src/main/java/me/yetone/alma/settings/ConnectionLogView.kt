@@ -144,6 +144,8 @@ fun ConnectionLogView(app: AppModel) {
             },
             // The sheet already sits below the status bar.
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.background,
+            inSheet = true,
         )
     }
 }

@@ -55,6 +55,11 @@ struct AppSettings: Sendable, Equatable {
     /// Settings → General → Features to show: the ids unchecked there
     /// (general.hiddenFeatures; Settings/Features.swift).
     var hiddenFeatures: [String]
+    /// The model for titles, memory and the other background tasks, and the
+    /// one agents' replies are translated with, as "providerId:modelId"; nil:
+    /// none set (Settings/BackgroundModel.swift).
+    var toolModel: String?
+    var translationModel: String?
 
     init(_ json: JSONValue?) {
         defaultModel = json?["chat"]?["defaultModel"]?.string
@@ -81,6 +86,14 @@ struct AppSettings: Sendable, Equatable {
         herdrEnabled = json?["general"]?["herdrEnabled"]?.bool ?? true
         almaEnabled = (json?["general"]?["almaEnabled"]?.bool ?? true) || !herdrEnabled
         hiddenFeatures = json?["general"]?["hiddenFeatures"]?.array?.compactMap(\.string) ?? []
+        toolModel = json?[BackgroundModel.tool.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        translationModel = json?[BackgroundModel.translation.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    func backgroundModel(_ m: BackgroundModel) -> String? { m == .tool ? toolModel : translationModel }
+
+    mutating func setBackgroundModel(_ m: BackgroundModel, _ id: String?) {
+        if m == .tool { toolModel = id } else { translationModel = id }
     }
 }
 
@@ -223,6 +236,10 @@ final class AlmaAPI: Sendable {
     func setUISwitch(_ key: String, _ on: Bool) async throws -> AppSettings {
         let r = try check(await backend.put("/api/settings", json: .object(["ui": .object([key: .bool(on)])])))
         return AppSettings(r.json)
+    }
+
+    func setBackgroundModel(_ m: BackgroundModel, _ id: String?) async throws -> AppSettings {
+        AppSettings(try check(await backend.put("/api/settings", json: m.body(id))).json)
     }
 
     func setShowLeadChildrenInUnread(_ on: Bool) async throws -> AppSettings {

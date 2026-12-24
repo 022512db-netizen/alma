@@ -300,6 +300,7 @@ struct SettingsView: View {
                             LabeledContent("Providers", value: String(localized: "\(app.models.count) models"))
                         }
                         .accessibilityIdentifier("settings.providers")
+                        BackgroundModelRow(kind: .tool)
                     }
                     Section {
                         ChatSortPicker(layout: .projects, title: String(localized: "Projects"))
@@ -371,6 +372,7 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("settings.liveTranslate")
                     LiveLanguageRows()
+                    if app.pairing != nil { BackgroundModelRow(kind: .translation) }
                 } header: {
                     Text("Live translation")
                 } footer: {
@@ -696,7 +698,7 @@ private struct LiveLanguageRows: View {
     }
 }
 
-/// Why nothing is translated, or the model translations go to.
+/// Why nothing is translated.
 private struct LiveTranslateFooter: View {
     var body: some View {
         let lt = LiveTranslator.shared
@@ -706,9 +708,8 @@ private struct LiveTranslateFooter: View {
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("settings.liveTranslate.same")
             }
-            if let m = lt.model {
-                Text(m.line)
-                    .accessibilityIdentifier("settings.liveTranslate.model")
+            if let m = lt.model, m.missing {
+                Text("No model to translate with: set a tool model")
             }
         }
         .onAppear { lt.refreshModel() }

@@ -1133,6 +1133,8 @@ private fun BotsDirectoryRoot(
         NavBar(
             title = { NavTitle("Bots & Rooms") },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             leading = {
                 if (onDismiss == null && nav?.canPop == true) {
                     NavCircleButton("chevron.left", "Back") { nav.pop() }
@@ -1548,6 +1550,8 @@ private fun BotDetailPage(
         NavBar(
             title = { NavTitle(name) },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             leading = { NavCircleButton("chevron.left", "Back") { onBack() } },
         )
     }
@@ -1926,6 +1930,8 @@ private fun CreateBotPage(app: AppModel, onBack: () -> Unit) {
         NavBar(
             title = { NavTitle("New Bot") },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             leading = { NavCircleButton("chevron.left", "Back") { onBack() } },
         )
     }
@@ -1987,6 +1993,8 @@ private fun CreateRoomPage(
         NavBar(
             title = { NavTitle("New Bot Room") },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             leading = { NavCircleButton(if (closes) "xmark" else "chevron.left", if (closes) "Close" else "Back") { onBack() } },
             trailing = {
                 NavTextButton("Create", prominent = true, enabled = !busy && pickedIds.isNotEmpty()) {

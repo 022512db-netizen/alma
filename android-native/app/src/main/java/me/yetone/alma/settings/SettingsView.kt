@@ -76,6 +76,7 @@ private object SettingsPage {
     const val SKILLS = "skills"
     const val BOTS = "personal.bots"
     const val FEATURES = "features"
+    const val MODEL = "model."
 }
 
 
@@ -104,6 +105,8 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
             "scheme" -> path.push(SettingsPage.SCHEME)
             "connlog" -> path.push(SettingsPage.LOG)
             "features" -> path.push(SettingsPage.FEATURES)
+            "toolmodel" -> path.push(SettingsPage.MODEL + BackgroundModel.Tool.name)
+            "translationmodel" -> path.push(SettingsPage.MODEL + BackgroundModel.Translation.name)
         }
         if (DevFlags.env("ALMA_DEV_CONFIRM") == "forget") forgetting = app.pairing ?: app.pairings.firstOrNull()
     }
@@ -130,6 +133,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                 },
                 page = { id ->
                     if (id.startsWith(ProvidersStore.DETAIL)) ProviderDetail(app, providers, id.removePrefix(ProvidersStore.DETAIL))
+                    else if (id.startsWith(SettingsPage.MODEL)) BackgroundModelPicker(app, BackgroundModel.valueOf(id.removePrefix(SettingsPage.MODEL)))
                     else when (id) {
                         SettingsPage.APP_ICON -> AppIconPicker()
                         SettingsPage.FONT -> TerminalFontPicker()
@@ -399,7 +403,8 @@ private fun SettingsRoot(
                 Labeled("Quick Phrases", "", disclosure = true) { push(SettingsPage.PHRASES) }
                 Labeled("Skills", "", disclosure = true) { push(SettingsPage.SKILLS) }
                 if (app.api != null) Labeled("Features to Show", Feature.summary(app.settings.hiddenFeatures), Sys.secondaryLabel, disclosure = true) { push(SettingsPage.FEATURES) }
-                Labeled("Providers", "", separator = false, disclosure = true) { push(ProvidersStore.PAGE) }
+                Labeled("Providers", "", separator = app.api != null, disclosure = true) { push(ProvidersStore.PAGE) }
+                if (app.api != null) BackgroundModelRow(app, BackgroundModel.Tool) { push(SettingsPage.MODEL + it.name) }
             }
 
             IosSection(header = "Appearance") {
@@ -463,7 +468,7 @@ private fun SettingsRoot(
             }
 
             // chat/LiveTranslate.kt: agents' English replies, in Chinese as they stream.
-            LiveTranslateSection()
+            LiveTranslateSection(app) { push(SettingsPage.MODEL + it.name) }
 
             IosSection(
                 header = "Terminal",
@@ -529,6 +534,8 @@ private fun SettingsRoot(
         NavBar(
             title = { NavTitle("Settings") },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             trailing = { NavTextButton("Done") { dismiss() } },
         )
     }
@@ -641,14 +648,15 @@ private fun UpdateRow() {
 
 /**
  * Settings → Live translation (iOS: SettingsView's Live translation
- * section): the mode, the languages from → into, why nothing is translated
- * when they are the same, and the model the computer translates with.
+ * section): the mode, the languages from → into, the model the computer
+ * translates with, and why nothing is translated when the languages are the
+ * same.
  */
 @Composable
-internal fun LiveTranslateSection() {
+internal fun LiveTranslateSection(app: AppModel? = null, pick: (BackgroundModel) -> Unit = {}) {
     val lt = me.yetone.alma.chat.LiveTranslator
     LaunchedEffect(Unit) { lt.refreshModel() }
-    IosSection(header = "Live translation", footer = lt.model?.line) {
+    IosSection(header = "Live translation", footer = if (lt.model?.missing == true) "No model to translate with: set a tool model" else null) {
         Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
             SegmentedPicker(
                 me.yetone.alma.chat.LiveMode.entries.toList(), lt.mode,
@@ -658,7 +666,8 @@ internal fun LiveTranslateSection() {
         }
         ListSeparator(Modifier.padding(horizontal = SettingsGrid.cardPadX))
         LiveLangRow("Translate from", lt.source, me.yetone.alma.chat.LiveLang.sources, separator = true) { lt.setLanguages(it, lt.target) }
-        LiveLangRow("Translate into", lt.target, me.yetone.alma.chat.LiveLang.targets, separator = lt.same) { lt.setLanguages(lt.source, it) }
+        LiveLangRow("Translate into", lt.target, me.yetone.alma.chat.LiveLang.targets, separator = lt.same || app?.api != null) { lt.setLanguages(lt.source, it) }
+        if (app?.api != null) BackgroundModelRow(app, BackgroundModel.Translation, separator = lt.same, pick)
         if (lt.same) {
             IosRow(separator = false) {
                 T("Source and target are the same language, so nothing is translated", IosFont.footnote, Sys.red)
@@ -874,6 +883,8 @@ internal fun SettingsPageScaffold(title: String, trailing: @Composable RowScope.
         NavBar(
             title = { NavTitle(title) },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             leading = { NavCircleButton("chevron.left", "Back") { nav?.pop() } },
             trailing = trailing,
         )

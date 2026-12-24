@@ -109,21 +109,9 @@ fun ModelSheet(
     var query by remember { mutableStateOf("") }
     var onEffortPage by remember { mutableStateOf(startOnEffort) }
 
-    class Group(val key: String, val title: String, val models: List<ModelInfo>)
-
-    // Favorites first (as starred on the Mac), then providers A→Z. A starred
-    // model also stays in its provider's section, like the Mac picker.
-    val q = query.trim().lowercase()
-    val filtered = if (q.isEmpty()) models else models.filter {
-        it.name.lowercase().contains(q) || it.modelId.lowercase().contains(q) || it.providerName.lowercase().contains(q)
-    }
-    val byId = LinkedHashMap<String, ModelInfo>().apply { filtered.forEach { putIfAbsent(it.id, it) } }
-    val favs = favorites.mapNotNull { byId[it] }
-    val dict = filtered.groupBy { it.providerName }
-    val providers = dict.keys.sorted().map { Group("provider:$it", it, dict.getValue(it)) }
     val selected = models.firstOrNull { it.id == currentId }
-    val grouped = (if (q.isEmpty() && selected != null) listOf(Group("current", "Current", listOf(selected))) else emptyList()) +
-        (if (favs.isEmpty()) providers else listOf(Group("favorites", "Favorites", favs)) + providers)
+    val grouped = (if (query.isBlank() && selected != null) listOf(ModelGroup("current", "Current", listOf(selected))) else emptyList()) +
+        ModelGroup.of(models, favorites, query)
 
     // Names a provider lists for more than one model (one model from several
     // vendors in a router): those rows say which one they are.
@@ -266,6 +254,25 @@ private fun FastRow(on: Boolean, onChange: (Boolean) -> Unit) {
     ) {
         T(L10n.tr("Fast"), IosFont.body, Theme.Text.primary, Modifier.weight(1f))
         IosToggle(on, onChange)
+    }
+}
+
+/** A titled run of a model list (iOS ModelPickerView.groups). */
+internal class ModelGroup(val key: String, val title: String, val models: List<ModelInfo>) {
+    companion object {
+        /** Favorites first (as starred on the Mac), then providers A→Z. A starred
+         *  model also stays in its provider's section, like the Mac picker. */
+        fun of(models: List<ModelInfo>, favorites: List<String>, query: String): List<ModelGroup> {
+            val q = query.trim().lowercase()
+            val filtered = if (q.isEmpty()) models else models.filter {
+                it.name.lowercase().contains(q) || it.modelId.lowercase().contains(q) || it.providerName.lowercase().contains(q)
+            }
+            val byId = LinkedHashMap<String, ModelInfo>().apply { filtered.forEach { putIfAbsent(it.id, it) } }
+            val favs = favorites.mapNotNull { byId[it] }
+            val dict = filtered.groupBy { it.providerName }
+            val providers = dict.keys.sorted().map { ModelGroup("provider:$it", it, dict.getValue(it)) }
+            return if (favs.isEmpty()) providers else listOf(ModelGroup("favorites", "Favorites", favs)) + providers
+        }
     }
 }
 

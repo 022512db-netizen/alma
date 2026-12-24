@@ -517,6 +517,8 @@ struct ModelInfo: Identifiable, Sendable, Hashable {
     let fast: Bool
     /// Fast is on when the chat never chose (defaultServiceTier priority).
     let fastByDefault: Bool
+    /// An ACP agent rather than a provider's model.
+    let agent: Bool
     var id: String { "\(providerId):\(modelId)" }
 
     init?(_ json: JSONValue) {
@@ -530,7 +532,8 @@ struct ModelInfo: Identifiable, Sendable, Hashable {
         vision = caps?["vision"]?.bool ?? false
         reasoningLevels = caps?["reasoningLevels"]?.array?.compactMap(\.string) ?? []
         let tiers = caps?["serviceTiers"]?.array?.compactMap(\.string) ?? []
-        fast = tiers.contains("priority") || (json["providerType"]?.string == "acp" && caps?["acpFastMode"]?.bool == true)
+        agent = json["providerType"]?.string == "acp"
+        fast = tiers.contains("priority") || (agent && caps?["acpFastMode"]?.bool == true)
         fastByDefault = caps?["defaultServiceTier"]?.string == "priority"
     }
 

@@ -527,6 +527,8 @@ private fun BotRoutineEditorPage(app: AppModel, botId: String, routineId: String
         NavBar(
             title = { NavTitle(if (existing == null) L10n.tr("New Routine") else existing.name) },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             leading = { NavCircleButton("chevron.left", "Back") { onBack() } },
             trailing = {
                 NavTextButton("Save", prominent = true, enabled = problem == null && !busy && app.status.isOnline) { save() }
@@ -670,6 +672,8 @@ private fun BotMemoryEditorPage(app: AppModel, botId: String, onBack: () -> Unit
         NavBar(
             title = { NavTitle("MEMORY.md") },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             leading = { NavCircleButton("chevron.left", "Back") { onBack() } },
             trailing = {
                 NavTextButton("Save", prominent = true, enabled = text != saved && !busy && app.status.isOnline) {
@@ -730,6 +734,8 @@ private fun BotNotePage(app: AppModel, botId: String, date: String, onBack: () -
         NavBar(
             title = { NavTitle(noteDateLabel(date)) },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+            scrollEdge = Theme.Surface.grouped,
+            inSheet = true,
             leading = { NavCircleButton("chevron.left", "Back") { onBack() } },
         )
     }

@@ -143,14 +143,10 @@ final class LiveTranslateTests: XCTestCase {
         lt.release([c])
     }
 
-    func testModelLine() {
-        let own = LiveModelInfo(model: "p1:gpt-5-nano", from: "liveTranslation", label: "OpenAI:gpt-5-nano")
-        XCTAssertEqual(own.line, String(localized: "Using \("OpenAI:gpt-5-nano"), from \(String(localized: "the live translation model"))"))
-        XCTAssertTrue(own.line.contains("OpenAI:gpt-5-nano"))
-        let tool = LiveModelInfo(JSONValue.parse(#"{"model":"m:x","from":"toolModel","label":"magpie:x"}"#))
-        XCTAssertTrue(tool.line.contains("magpie:x"))
-        XCTAssertTrue(tool.line.contains(String(localized: "the tool model")))
-        XCTAssertEqual(LiveModelInfo(model: nil, from: nil, label: nil).line, String(localized: "No model to translate with: set a tool model"))
+    func testNoModelIsSaid() {
+        XCTAssertFalse(LiveModelInfo(JSONValue.parse(#"{"model":"m:x","from":"toolModel","label":"magpie:x"}"#)).missing)
+        XCTAssertTrue(LiveModelInfo(JSONValue.parse(#"{"model":null}"#)).missing)
+        XCTAssertTrue(LiveModelInfo(nil).missing)
     }
 
     /// A reply in two languages: only the block not already in the target is
