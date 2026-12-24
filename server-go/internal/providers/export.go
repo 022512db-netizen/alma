@@ -64,10 +64,20 @@ func NetFetchVia(ctx context.Context, db func() *sql.DB, resolve func(ctx contex
 // resolve (nil = direct). Inputs this port does not reproduce give
 // ErrUnportedFetch. The result carries the response headers.
 func NetRequest(ctx context.Context, db func() *sql.DB, resolve func(ctx context.Context, target string) (string, error), method, url string, headers []Header, body []byte) (*FetchResult, error) {
+	return netRequest(ctx, db, resolve, method, url, headers, body, false)
+}
+
+// NetRequestAbortable is NetRequest that ends when ctx does. NetRequest
+// goes on without its caller, as Node's networkFetch without a signal.
+func NetRequestAbortable(ctx context.Context, db func() *sql.DB, resolve func(ctx context.Context, target string) (string, error), method, url string, headers []Header, body []byte) (*FetchResult, error) {
+	return netRequest(ctx, db, resolve, method, url, headers, body, true)
+}
+
+func netRequest(ctx context.Context, db func() *sql.DB, resolve func(ctx context.Context, target string) (string, error), method, url string, headers []Header, body []byte, abortable bool) (*FetchResult, error) {
 	if resolve == nil {
 		resolve = func(context.Context, string) (string, error) { return "", nil }
 	}
-	res, err := (&netFetcher{DB: db, ResolveSystemProxy: resolve}).Do(ctx, method, url, headers, body)
+	res, err := (&netFetcher{DB: db, ResolveSystemProxy: resolve, Cancelable: abortable}).Do(ctx, method, url, headers, body)
 	if errors.Is(err, errUnported) || errors.Is(err, errSystemProxy) {
 		return nil, ErrUnportedFetch
 	}

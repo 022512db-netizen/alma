@@ -210,7 +210,7 @@ func (rt *Runtime) loop(ctx context.Context, p *poll, offset any) {
 	u := authbase.URL(APIBase + "bot" + p.token + "/getUpdates")
 	fetch := rt.cfg.Fetch
 	if p.owned {
-		fetch = rt.cfg.OwnedFetch
+		fetch = rt.cfg.PollFetch
 	}
 	for ctx.Err() == nil {
 		res, err := fetch(ctx, "net", "POST", u, []providers.Header{{Name: "Content-Type", Value: "application/json"}}, getUpdatesBody(jsonUndefinedToNull(offset)))

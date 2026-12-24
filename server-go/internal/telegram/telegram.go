@@ -78,6 +78,9 @@ type Config struct {
 	// G39), which has no Node poll to defer to: the system proxy resolved
 	// (providers.NetRequest). nil: Fetch.
 	OwnedFetch FetchFunc
+	// PollFetch is OwnedFetch for getUpdates alone, a request ctx can end:
+	// it is held open for 15 s, and a stop would wait for it. nil: OwnedFetch.
+	PollFetch FetchFunc
 }
 
 // Runtime holds the running polls.
@@ -103,6 +106,9 @@ func New(cfg Config) *Runtime {
 	}
 	if cfg.OwnedFetch == nil {
 		cfg.OwnedFetch = cfg.Fetch
+	}
+	if cfg.PollFetch == nil {
+		cfg.PollFetch = cfg.OwnedFetch
 	}
 	if cfg.Sleep == nil {
 		cfg.Sleep = sleepCtx

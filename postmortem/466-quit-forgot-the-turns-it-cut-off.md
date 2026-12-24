@@ -58,6 +58,18 @@ its own, with the time of the quit as `updated_at`. The two hours now count
 from the quit. A turn the user stopped is no longer in the list, so it stays
 stopped.
 
+## Why the quits were slow
+
+With a Telegram bot switched on, every quit took the whole three seconds
+("still stopping telegram after 3s"). Telegram holds a `getUpdates` request
+open for 15 seconds, and stopping the bot waits for its poll to end. The poll
+did cancel its context, but the request went through `providers.NetRequest`,
+which drops cancellation on purpose, as Node's `networkFetch` went on without
+its caller. The poll now uses `NetRequestAbortable`; sending a message still
+runs to its end. The real server with a stand-in Bot API that holds the
+request: 3 s to quit before, under 1 s after. Changing the Telegram settings
+restarts the bot the same way, and had waited 5 s for it.
+
 ## Not covered
 
 A crash or a forced kill runs none of this: such a turn is still found by its

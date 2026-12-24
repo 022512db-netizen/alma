@@ -1558,6 +1558,9 @@ func New(cfg Config) *Server {
 			}
 			return providers.NetRequest(ctx, s.DB, s.systemProxy, method, u, headers, body)
 		},
+		PollFetch: func(ctx context.Context, _, method, u string, headers []providers.Header, body []byte) (*providers.FetchResult, error) {
+			return providers.NetRequestAbortable(ctx, s.DB, s.systemProxy, method, u, headers, body)
+		},
 	})
 	s.Telegram.Register(r)
 	// The bot's brain (MessageBridge) runs here too unless ALMA_NODE_TELEGRAM=1
