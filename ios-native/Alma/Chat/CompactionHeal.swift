@@ -32,4 +32,21 @@ enum CompactionHeal {
         guard let ids = data["compacting"]?.array else { return nil }
         return ids.contains { $0.string == threadId }
     }
+
+    /// Keeps `ids`, the threads compacting now, up to date with one event:
+    /// what a chat opened in the middle of a compaction starts from. Its own
+    /// start event is long gone, and the snapshot only comes with a new
+    /// connection.
+    static func note(_ type: String, _ data: JSONValue, in ids: inout Set<String>) {
+        switch type {
+        case "generating_snapshot":
+            if let now = data["compacting"]?.array { ids = Set(now.compactMap(\.string)) }
+        case "context_compaction_started":
+            if let id = data["threadId"]?.string { ids.insert(id) }
+        case "context_compacted":
+            if let id = data["threadId"]?.string { ids.remove(id) }
+        default:
+            break
+        }
+    }
 }

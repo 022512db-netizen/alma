@@ -49,6 +49,22 @@ class CompactionHealTest {
         assertNull(CompactionHeal.snapshotSaysCompacting(legacy, "t1"))
     }
 
+    /** A chat opened mid-compaction knows it from events that went by before it (Discord: ɴᴇᴋᴏ). */
+    @Test fun theAppKeepsWhichChatsAreCompacting() {
+        var ids = emptySet<String>()
+        fun on(type: String, json: String) { ids = CompactionHeal.compactingAfter(ids, type, JsonValue.parse(json)!!) }
+        on("context_compaction_started", """{"threadId":"t1","messageCount":40}""")
+        on("message_delta", """{"threadId":"t1"}""")
+        assertEquals(setOf("t1"), ids)
+        on("context_compaction_started", """{"threadId":"t2"}""")
+        on("context_compacted", """{"threadId":"t1","success":false}""")
+        assertEquals(setOf("t2"), ids)
+        on("generating_snapshot", """{"ids":["t2"]}""")
+        assertEquals("an older computer says nothing", setOf("t2"), ids)
+        on("generating_snapshot", """{"ids":[],"compacting":["t3"]}""")
+        assertEquals(setOf("t3"), ids)
+    }
+
     @Test fun savedTokensNeverNegativeOrMissing() {
         assertEquals(0, CompactionHeal.savedTokens(msg("x", """{"isCompactionIndicator":true}""")))
         assertEquals(0, CompactionHeal.savedTokens(msg("x", """{"isCompactionIndicator":true,"originalTokens":1,"compactedTokens":5}""")))

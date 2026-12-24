@@ -1351,7 +1351,7 @@ private struct AssistantRow: View {
             // ones that draw nothing (a step start, a text part with no words
             // yet), and gating on no parts at all left a blank between the
             // orb and a reply that then landed whole (Discord: fan).
-            if streaming, groups.isEmpty, thread?.retryStatus == nil {
+            if streaming, groups.isEmpty, thread?.retryStatus == nil, thread?.compaction != .running {
                 ThinkingIndicator()
             }
             // A chat Alma handed work to in herdr (or showed) ends the turn

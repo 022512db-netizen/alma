@@ -24,6 +24,18 @@ internal object CompactionHeal {
         return messages.lastOrNull { it.metadata.isCompactionIndicator && it.id !in baseline }
     }
 
+    /**
+     * The threads compacting after event [type] with [data]: what a chat
+     * opened in the middle of a compaction starts from. Its own start event
+     * is long gone, and the snapshot only comes with a new connection.
+     */
+    fun compactingAfter(ids: Set<String>, type: String, data: JsonValue): Set<String> = when (type) {
+        "generating_snapshot" -> data["compacting"]?.array?.mapNotNull { it.string }?.toSet() ?: ids
+        "context_compaction_started" -> data["threadId"]?.string?.let { ids + it } ?: ids
+        "context_compacted" -> data["threadId"]?.string?.let { ids - it } ?: ids
+        else -> ids
+    }
+
     fun savedTokens(indicator: ChatMessage): Int {
         val o = indicator.metadata.originalTokens ?: return 0
         val c = indicator.metadata.compactedTokens ?: return 0

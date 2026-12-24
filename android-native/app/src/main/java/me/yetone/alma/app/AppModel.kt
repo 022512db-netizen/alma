@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.agents.AgentsModel
 import me.yetone.alma.artifacts.TerminalScheme
 import me.yetone.alma.chat.ChatThread
+import me.yetone.alma.chat.CompactionHeal
 import me.yetone.alma.chat.ContextUsage
 import me.yetone.alma.chat.ModelInfo
 import me.yetone.alma.chat.scheduledSend
@@ -554,6 +555,7 @@ class AppModel {
         trashUnsupported = false
         models = emptyList()
         generatingIds = emptySet()
+        compactingIds = emptySet()
         subagentWorkingIds = emptySet()
         activeLeadIds = emptySet()
         workingLeadIds = emptySet()
@@ -1675,7 +1677,12 @@ class AppModel {
 
     // Threads
 
-    fun threadModel(id: String): ThreadModel = threadModels.getOrPut(id) { ThreadModel(id, this) }
+    fun threadModel(id: String): ThreadModel = threadModels.getOrPut(id) {
+        ThreadModel(id, this).also { if (id in compactingIds) it.joinCompaction() }
+    }
+
+    /** Chats compacting right now, open here or not; see [CompactionHeal.compactingAfter]. */
+    private var compactingIds: Set<String> = emptySet()
 
     /** `noProject`: a chat in the "No project" group, which the computer's
      *  default project must not claim. */
@@ -2380,6 +2387,7 @@ class AppModel {
     // Events
 
     private fun handle(e: ThreadEvent) {
+        compactingIds = CompactionHeal.compactingAfter(compactingIds, e.type, e.data)
         when (e.type) {
             "sync_connected" -> {
                 syncConnectedGen += 1

@@ -109,6 +109,9 @@ final class AppModel {
     private(set) var models: [ModelInfo] = []
     private(set) var threads: [ChatThread] = []
     private(set) var generatingIds: Set<String> = []
+    /// Chats compacting right now, open here or not; see
+    /// `CompactionHeal.note(_:_:in:)`. No view reads it.
+    @ObservationIgnored private var compactingIds: Set<String> = []
     /// Alma thread IDs with an active background subagent run still streaming.
     private(set) var subagentWorkingIds: Set<String> = []
     /// Alma thread IDs currently actively leading (Lead mode on or working/needs-you children).
@@ -441,6 +444,7 @@ final class AppModel {
         threadsLoaded = false
         models = []
         generatingIds = []
+        compactingIds = []
         subagentWorkingIds = []
         activeLeadIds = []
         workingLeadIds = []
@@ -1502,8 +1506,10 @@ final class AppModel {
         if let m = threadModels[id] { return m }
         let m = ThreadModel(threadId: id, app: self)
         threadModels[id] = m
+        if compactingIds.contains(id) { m.joinCompaction() }
         return m
     }
+
 
     /// Opens a new chat before the server row exists; the id returned is
     /// what the navigation path carries.
@@ -2356,6 +2362,7 @@ final class AppModel {
     // MARK: Events
 
     private func handle(_ e: ThreadEvent) {
+        CompactionHeal.note(e.type, e.data, in: &compactingIds)
         switch e.type {
         case "sync_connected":
             syncConnectedGen &+= 1

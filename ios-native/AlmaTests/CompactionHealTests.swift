@@ -52,6 +52,34 @@ final class CompactionHealTests: XCTestCase {
         XCTAssertEqual(model.compaction, .running)
     }
 
+    /// A chat opened mid-compaction knows it from events that went by
+    /// before it (Discord: ɴᴇᴋᴏ).
+    func testTheAppKeepsWhichChatsAreCompacting() throws {
+        var ids: Set<String> = []
+        func on(_ type: String, _ json: String) throws {
+            CompactionHeal.note(type, try XCTUnwrap(.parse(json)), in: &ids)
+        }
+        try on("context_compaction_started", #"{"threadId":"t1","messageCount":40}"#)
+        try on("message_delta", #"{"threadId":"t1"}"#)
+        XCTAssertEqual(ids, ["t1"])
+        try on("context_compaction_started", #"{"threadId":"t2"}"#)
+        try on("context_compacted", #"{"threadId":"t1","success":false}"#)
+        XCTAssertEqual(ids, ["t2"])
+        try on("generating_snapshot", #"{"ids":["t2"]}"#)
+        XCTAssertEqual(ids, ["t2"], "an older computer says nothing")
+        try on("generating_snapshot", #"{"ids":[],"compacting":["t3"]}"#)
+        XCTAssertEqual(ids, ["t3"])
+    }
+
+    func testAPageOpenedMidCompactionShowsIt() {
+        let app = AppModel()
+        self.app = app
+        let model = ThreadModel(threadId: "t1", app: app)
+        XCTAssertNil(model.compaction)
+        model.joinCompaction()
+        XCTAssertEqual(model.compaction, .running)
+    }
+
     func testANewDividerEndsTheCompaction() {
         let old = message("compaction-1", #"{"isCompactionIndicator":true,"originalTokens":300,"compactedTokens":100}"#)
         let new = message("compaction-2", #"{"isCompactionIndicator":true,"originalTokens":250000,"compactedTokens":56900}"#)

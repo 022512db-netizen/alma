@@ -511,8 +511,11 @@ fun ChatView(
     val lastUserIdx = messages.indexOfLast { it.role == MessageRole.User }.let { if (it < 0) -1 else itemOf[it] }
     val hasPatTail = !pats?.tail.isNullOrEmpty()
     val hasLiveStep = personalChat && personalTailStep(messages, model.isGenerating) != null
+    // Compacting says so here, where the reply will come. A send's compaction
+    // runs before its turn counts as generating (Discord: ɴᴇᴋᴏ).
+    val compacting = model.compaction == ThreadModel.Compaction.Running
     // A messenger thread says whose turn it is in the capsule over the composer.
-    val hasThinking = !personalChat && !imChat && model.isGenerating && (model.retryStatus != null || messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })
+    val hasThinking = !personalChat && !imChat && (compacting || model.isGenerating && (model.retryStatus != null || messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole }))
     // A reply that lands after "Thinking…" is written out, even when it
     // comes whole (PacedText.kt).
     val awaitId = model.threadId
@@ -1138,7 +1141,7 @@ fun ChatView(
                             if (hasLiveStep) PersonalLiveStepRow(messages, model.isGenerating, Modifier.padding(horizontal = Theme.Spacing.gutter))
                             // The personal chat murmurs by her badge instead.
                             if (hasThinking) {
-                                ThinkingIndicator(retry = model.retryStatus, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter))
+                                ThinkingIndicator(retry = model.retryStatus, compacting = compacting, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter))
                             }
                             model.lastError?.let { err ->
                                 // A message that never left: change it or drop it, not only resend.
@@ -1601,11 +1604,12 @@ private fun EmptyThreadHint() {
 /**
  * While a reply has no parts yet (or while an upstream retry is in progress):
  * the desktop's thinking orb beside either a shimmering "Thinking…" or the
- * live amber retry countdown status.
+ * live amber retry countdown status. [compacting]: the context is being
+ * compacted, which is what the wait is for.
  */
 @Composable
-fun ThinkingIndicator(modifier: Modifier = Modifier, retry: RetryStatus? = null) {
-    if (retry != null) {
+fun ThinkingIndicator(modifier: Modifier = Modifier, retry: RetryStatus? = null, compacting: Boolean = false) {
+    if (retry != null && !compacting) {
         var nowMs by remember(retry) { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(retry) {
             while (nowMs < retry.retryAtMs) {
@@ -1625,13 +1629,15 @@ fun ThinkingIndicator(modifier: Modifier = Modifier, retry: RetryStatus? = null)
             T(label, IosFont.subheadline.medium, Theme.Personal.ochre, maxLines = 1)
         }
     } else {
+        val label = if (compacting) "Compacting the conversation…" else "Thinking…"
+        val spoken = if (compacting) L10n.tr(label) else "Thinking"
         Row(
-            modifier.padding(vertical = 4.dp).clearAndSetSemantics { contentDescription = "Thinking" },
+            modifier.padding(vertical = 4.dp).clearAndSetSemantics { contentDescription = spoken },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ThinkingOrb(16.dp)
-            T("Thinking…", IosFont.subheadline.medium, Sys.secondaryLabel, Modifier.shimmer(true))
+            T(label, IosFont.subheadline.medium, Sys.secondaryLabel, Modifier.shimmer(true), maxLines = 1)
         }
     }
 }

@@ -524,6 +524,12 @@ final class ThreadModel {
         setCompaction(.done(savedTokens: CompactionHeal.savedTokens(done)))
     }
 
+    /// This page opened on a chat already compacting: the start event went
+    /// by before it.
+    func joinCompaction() {
+        if compaction == nil { setCompaction(.running) }
+    }
+
     /// The server's connect-time `generating_snapshot`, which lists the
     /// threads still compacting.
     /// It also lists the threads generating right now: the one-shot

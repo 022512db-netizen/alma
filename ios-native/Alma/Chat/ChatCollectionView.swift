@@ -210,6 +210,7 @@ struct ChatFooterPayload: Equatable {
     let loadingEarlier: Bool
     let personalPatTailCount: Int
     let retryStatus: RetryStatus?
+    let compacting: Bool
     let lastError: String?
     let unsent: Bool
     let stoppedSteerCount: Int
@@ -336,6 +337,7 @@ struct ChatCollectionView: UIViewControllerRepresentable {
     let loadingEarlier: Bool
     let patDates: [Date]
     let retryStatus: RetryStatus?
+    let compacting: Bool
     let lastError: String?
     let unsent: Bool
     let stoppedSteerCount: Int
@@ -389,7 +391,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var messageIdToSendKey: [String: String] = [:]
     private var isGenerating = false
     private var highlights = ChatListHighlights(flashedRow: nil, impactRow: nil, impactToken: 0, markedRow: nil, citeMark: nil, sendRipple: SendRipple())
-    private var footer = ChatFooterPayload(loadingEarlier: false, personalPatTailCount: 0, retryStatus: nil, lastError: nil, unsent: false, stoppedSteerCount: 0, personalChat: false, botIM: nil)
+    private var footer = ChatFooterPayload(loadingEarlier: false, personalPatTailCount: 0, retryStatus: nil, compacting: false, lastError: nil, unsent: false, stoppedSteerCount: 0, personalChat: false, botIM: nil)
 
     // Cached per-conversation walks
     private var walkSignature: (threadId: String, count: Int, firstId: String?, lastId: String?, generating: Bool, personalChat: Bool, patDates: [Date])?
@@ -836,6 +838,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         personalChat: Bool,
         generating: Bool,
         retryStatus: RetryStatus?,
+        compacting: Bool,
         lastError: String?,
         stoppedSteerCount: Int
     ) -> [ChatListItem] {
@@ -853,8 +856,10 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         if pats.tail.count > 0 {
             out.append(.personalPatTail)
         }
-        if !personalChat, generating,
-           retryStatus != nil || messages.last?.role != .assistant || messages.last?.isPostedWhole == true {
+        // Compacting says so here, where the reply will come. A send's
+        // compaction runs before its turn counts as generating (Discord: ɴᴇᴋᴏ).
+        if !personalChat, compacting || generating
+            && (retryStatus != nil || messages.last?.role != .assistant || messages.last?.isPostedWhole == true) {
             out.append(.thinking)
         }
         if lastError != nil {
@@ -943,6 +948,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             loadingEarlier: view.loadingEarlier,
             personalPatTailCount: pats.tail.count,
             retryStatus: view.retryStatus,
+            compacting: view.compacting && view.env.botIM == nil,
             lastError: view.lastError,
             unsent: view.unsent,
             stoppedSteerCount: view.stoppedSteerCount,
@@ -955,6 +961,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             personalChat: view.env.personalChat,
             generating: view.isGenerating,
             retryStatus: view.retryStatus,
+            compacting: view.compacting && view.env.botIM == nil,
             lastError: view.lastError,
             stoppedSteerCount: view.stoppedSteerCount
         )
@@ -1244,7 +1251,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                     if footer.botIM != nil {
                         BotIMTypingBubble()
                     } else {
-                        ThinkingIndicator(retry: footer.retryStatus)
+                        ThinkingIndicator(retry: footer.retryStatus, compacting: footer.compacting)
                             .padding(.horizontal, Theme.Spacing.gutter)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

@@ -633,6 +633,7 @@ struct ChatView: View {
                 loadingEarlier: model.loadingEarlier,
                 patDates: personalChat ? PersonalPats.shared.dates(model.threadId) : [],
                 retryStatus: model.retryStatus,
+                compacting: model.compaction == .running,
                 lastError: model.lastError,
                 unsent: model.unsentId != nil,
                 stoppedSteerCount: model.stoppedUnprocessedSteerCount,
@@ -1445,12 +1446,14 @@ private struct EmptyThreadHint: View {
 
 /// While a reply has no parts yet (or while an upstream retry is in progress):
 /// the desktop's thinking orb beside either a shimmering "Thinking…" or the
-/// live amber retry countdown status.
+/// live amber retry countdown status. `compacting`: the context is being
+/// compacted, which is what the wait is for.
 struct ThinkingIndicator: View {
     var retry: RetryStatus? = nil
+    var compacting = false
 
     var body: some View {
-        if let retry {
+        if let retry, !compacting {
             TimelineView(.explicit(retry.countdownSchedule())) { ctx in
                 let label = retry.formattedLabel(now: ctx.date)
                 HStack(spacing: 8) {
@@ -1468,14 +1471,15 @@ struct ThinkingIndicator: View {
         } else {
             HStack(spacing: 8) {
                 ThinkingOrb(size: 16)
-                Text("Thinking…")
+                Text(compacting ? "Compacting the conversation…" : "Thinking…")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
                     .shimmer(active: true)
             }
             .padding(.vertical, 4)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Thinking")
+            .accessibilityLabel(compacting ? "Compacting the conversation…" : "Thinking")
         }
     }
 }

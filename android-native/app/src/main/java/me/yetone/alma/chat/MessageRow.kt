@@ -1295,7 +1295,8 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             // as the first words fade in, not cut.
             if (generating) {
                 androidx.compose.animation.AnimatedVisibility(
-                    streaming && groups.isEmpty() && !LocalPersonalChat.current && thread?.retryStatus == null,
+                    streaming && groups.isEmpty() && !LocalPersonalChat.current && thread?.retryStatus == null &&
+                        thread?.compaction != ThreadModel.Compaction.Running,
                     enter = fadeIn(tween(200, easing = me.yetone.alma.design.Motion.enter)),
                     exit = fadeOut(tween(150, easing = me.yetone.alma.design.Motion.enter)) +
                         androidx.compose.animation.shrinkVertically(tween(180, easing = me.yetone.alma.design.Motion.enter), shrinkTowards = Alignment.Top),

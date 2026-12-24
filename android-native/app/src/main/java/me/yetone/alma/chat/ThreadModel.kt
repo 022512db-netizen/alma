@@ -579,6 +579,11 @@ class ThreadModel private constructor(
         updateCompaction(Compaction.Done(CompactionHeal.savedTokens(done)))
     }
 
+    /** This page opened on a chat already compacting: the start event went by before it. */
+    fun joinCompaction() {
+        if (compaction == null) updateCompaction(Compaction.Running)
+    }
+
     /** The server's connect-time `generating_snapshot`, which lists the threads still compacting. */
     fun applyGeneratingSnapshot(data: JsonValue) {
         data["ids"]?.array?.let { ids ->

@@ -405,7 +405,10 @@ struct ComposerView: View {
             ReplyStrip(reply: reply) { cancelReply() }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
-        if let compaction = model.compaction {
+        // While it runs the conversation itself says so; the personal chat
+        // and a bot's have no such line.
+        if let compaction = model.compaction,
+           compaction != .running || personalChat || app.bots.imKind(for: model.threadId) != nil {
             CompactionStrip(state: compaction)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }

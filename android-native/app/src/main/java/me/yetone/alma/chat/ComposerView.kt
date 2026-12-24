@@ -1426,7 +1426,10 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
             if (replying != null) last = replying
             last?.let { ReplyStrip(it) { cancelReply() } }
         }
-        val compaction = model.compaction
+        // While it runs the conversation itself says so; the personal chat and
+        // a bot's have no such line.
+        val inChat = !LocalPersonalChat.current && app.bots.room(model.threadId) == null && app.bots.dmBot(model.threadId) == null
+        val compaction = model.compaction.takeUnless { inChat && it == ThreadModel.Compaction.Running }
         AnimatedVisibility(compaction != null, enter = enterBottom, exit = exitBottom) {
             var last by remember { mutableStateOf(compaction) }
             if (compaction != null) last = compaction
