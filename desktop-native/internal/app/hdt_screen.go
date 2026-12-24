@@ -841,24 +841,6 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 				ui.Text(c, st.composing).Font(theme.FontMono).FontSize(13).LineHeight(20.0 / 13).TextColor(p.Foreground).Underline()
 			})
 		}
-		if !st.focused && shown != "" {
-			btn := ui.ButtonBase(c).Absolute().Bottom(9.75).Left(0).Right(0).Margin(0, 0).Justify(ui.Center).PassThrough()
-			btn.Children(func() {
-				pill := ui.ButtonBase(c).Radius(999).Border(1, p.Border.Alpha(0.7)).Background(p.Background.Alpha(0.9)).Padding(3.25, 9.75).
-					Label(i18n.T("herdr.screen.clickToType", "Click to type in the terminal"))
-				fg := p.MutedForeground
-				if pill.Hovered() {
-					fg = p.Foreground
-				}
-				fg = fadeColor(pill, fgKey{}, fg, hoverDuration)
-				hdtShadowSm(pill).Children(func() {
-					ui.Text(c, i18n.T("herdr.screen.clickToType", "Click to type in the terminal")).FontSize(11.5).LineHeight(16.0 / 11.5).TextColor(fg)
-				})
-				if pill.Clicked() {
-					st.focusReq = true
-				}
-			})
-		}
 	})
 }
 

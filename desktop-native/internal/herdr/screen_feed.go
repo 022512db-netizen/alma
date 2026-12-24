@@ -317,6 +317,9 @@ func HistoryNext(n int) int {
 // lines asked for, so there may be more above them.
 func (b *Backend) ReadHistory(ctx context.Context, paneID string, shown, lines int) (text string, ok, full bool) {
 	count := func(s string) int { return len(strings.Split(s, "\n")) }
+	// got counts the blank rows at the screen's bottom too: left out, a
+	// full read looked like the end of the history.
+	got := 0
 	read := func(format string) (string, error) {
 		s, ok, err := b.ReadPane(ctx, paneID, "recent", format, lines)
 		if err != nil {
@@ -325,6 +328,7 @@ func (b *Backend) ReadHistory(ctx context.Context, paneID string, shown, lines i
 		if !ok {
 			return "", nil
 		}
+		got = max(got, count(s))
 		return TrimTrailingBlankLines(s), nil
 	}
 	text, err := read("ansi")
@@ -336,6 +340,5 @@ func (b *Backend) ReadHistory(ctx context.Context, paneID string, shown, lines i
 			return "", false, false
 		}
 	}
-	n := count(text)
-	return text, n > shown, n >= lines
+	return text, count(text) > shown, got >= lines
 }

@@ -44,8 +44,11 @@ type fakeCore struct {
 	drawing     string
 	attachDelay time.Duration
 	helloDelay  time.Duration
-	noFrame     bool
-	silent      bool
+	// window is how many bytes a watcher is sent before it must give
+	// credit for them; 0 sends the screen whole.
+	window  int
+	noFrame bool
+	silent  bool
 	// line answers a plain request line; false leaves it to the default.
 	line  func(conn net.Conn, req *jsonx.Object) bool
 	conns []net.Conn
@@ -151,6 +154,7 @@ func (f *fakeCore) serve(conn net.Conn) {
 	}
 	var buf []byte
 	framed := false
+	left, room := "", 0 // the part of the screen a watcher has no credit for yet
 	chunk := make([]byte, 64*1024)
 	for {
 		n, err := conn.Read(chunk)
@@ -188,6 +192,14 @@ func (f *fakeCore) serve(conn net.Conn) {
 		}
 		frames, rest := DecodeFrames(buf)
 		buf = append([]byte(nil), rest...)
+		send := func() {
+			for left != "" && room > 0 {
+				n := min(len(left), room, 1000)
+				part := left[:n]
+				left, room = left[n:], room-n
+				frame(7, FrameData, part)
+			}
+		}
 		for _, fr := range frames {
 			switch {
 			case fr.Channel == 0:
@@ -197,7 +209,7 @@ func (f *fakeCore) serve(conn net.Conn) {
 				f.mu.Lock()
 				f.calls = append(f.calls, fcCall{jsonx.ToString(req.Val("method")), params})
 				t, ok := f.terminals[jsonx.ToString(params.Val("terminal"))]
-				screen, paint, drawing, delay := f.screen, f.paint, f.drawing, f.attachDelay
+				screen, paint, drawing, delay, window := f.screen, f.paint, f.drawing, f.attachDelay, f.window
 				f.mu.Unlock()
 				id := jsonx.MarshalString(req.Val("id"))
 				if !ok {
@@ -208,7 +220,10 @@ func (f *fakeCore) serve(conn net.Conn) {
 				reply := func() {
 					frame(0, FrameData, `{"jsonrpc":"2.0","id":`+id+`,"result":{"channel":7,"terminal":`+t+`}}`)
 					// A watcher is sent the screen redrawn first.
-					if observe {
+					if observe && window > 0 {
+						left, room = screen, window
+						send()
+					} else if observe {
 						frame(7, FrameData, screen)
 					} else if paint != "" {
 						frame(7, FrameData, paint)
@@ -241,6 +256,8 @@ func (f *fakeCore) serve(conn net.Conn) {
 				f.mu.Lock()
 				f.credits = append(f.credits, int(binary.LittleEndian.Uint32(fr.Payload)))
 				f.mu.Unlock()
+				room += int(binary.LittleEndian.Uint32(fr.Payload))
+				send()
 			case fr.Type == FrameResize:
 				f.mu.Lock()
 				f.resizes = append(f.resizes, [2]int{int(binary.LittleEndian.Uint16(fr.Payload)), int(binary.LittleEndian.Uint16(fr.Payload[2:]))})
@@ -562,6 +579,24 @@ func TestCoreClientObserve(t *testing.T) {
 	f.with(func() { f.noFrame = true })
 	if _, err := c.Observe("t1", 0, time.Second); rpcCode(err) != "error: herdr-core would not frame" {
 		t.Errorf("no frames: %s", rpcCode(err))
+	}
+}
+
+// A history longer than the core's window comes whole: the core stops at the
+// window until the watcher gives credit, and a read that gave none came back
+// with the oldest lines only.
+func TestCoreClientObserveLongHistory(t *testing.T) {
+	f := newFakeCore(t)
+	long := strings.Repeat("\x1b[31mline\x1b[0m\r\n", 4000)
+	for _, end := range []string{"\x1b[?9001l", ""} {
+		f.with(func() {
+			f.terminals["t1"] = `{"address":"t1","cols":20,"rows":2}`
+			f.screen, f.window = long+end, 5000
+		})
+		r, err := f.client().Observe("t1", 4000, 10*time.Second)
+		if err != nil || r.Data != long+end {
+			t.Fatalf("marker %q: read %d of %d bytes, %v", end, len(r.Data), len(long+end), err)
+		}
 	}
 }
 

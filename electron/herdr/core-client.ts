@@ -134,6 +134,9 @@ const HEADER = 9;
 const PAINT_END = Buffer.from('\x1b[?9001');
 /** How long a redraw without that marker may run once it has started. */
 const PAINT_CAP_MS = 150;
+/** With history above it the redraw is many writes, sent as fast as the credit for them comes back. */
+const HISTORY_CAP_MS = 2_000;
+const HISTORY_QUIET_MS = 120;
 
 export function encodeFrame(channel: number, type: number, payload: Buffer): Buffer {
     const head = Buffer.alloc(HEADER);
@@ -321,6 +324,14 @@ export class HerdrCoreClient {
                         const before = seen;
                         screen.push(f.payload);
                         seen += f.payload.length;
+                        // The core sends 256 KB and then waits for credit:
+                        // without it a long history stopped there, its
+                        // newest lines missing.
+                        if (f.payload.length) {
+                            const credit = Buffer.alloc(4);
+                            credit.writeUInt32LE(f.payload.length, 0);
+                            conn.write(encodeFrame(channel, FRAME_CREDIT, credit));
+                        }
                         // herdr-core ends the redraw with a ?9001 mode report;
                         // what comes after it is the program drawing on, so
                         // stop there rather than wait for it to go quiet (a
@@ -336,8 +347,8 @@ export class HerdrCoreClient {
                         // Cores without the marker: the redraw is one write;
                         // whatever follows closely is the program drawing on.
                         if (quiet) clearTimeout(quiet);
-                        quiet = setTimeout(() => finish(null), 15);
-                        if (!cap) cap = setTimeout(() => finish(null), PAINT_CAP_MS);
+                        quiet = setTimeout(() => finish(null), history > 0 ? HISTORY_QUIET_MS : 15);
+                        if (!cap) cap = setTimeout(() => finish(null), history > 0 ? HISTORY_CAP_MS : PAINT_CAP_MS);
                     }
                 }
             });

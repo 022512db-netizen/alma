@@ -34,6 +34,10 @@ const (
 	// paintQuiet: a redraw without the marker is one write; what follows
 	// this closely is the program drawing on.
 	paintQuiet = 15 * time.Millisecond
+	// With history above it the redraw is many writes, sent as fast as the
+	// credit for them comes back.
+	historyCap   = 2 * time.Second
+	historyQuiet = 120 * time.Millisecond
 )
 
 // paintEnd is what herdr-core writes right after an attach's redraw (its
@@ -526,6 +530,13 @@ func attachFrame(c *CoreClient, terminal string, cols, rows, history int, observ
 	return EncodeFrame(0, FrameData, c.request(float64(1), "terminal.attach", p))
 }
 
+// creditFrame tells the core n bytes of channel were read, so it sends on.
+func creditFrame(channel float64, n int) []byte {
+	credit := make([]byte, 4)
+	binary.LittleEndian.PutUint32(credit, uint32(n))
+	return EncodeFrame(uint32(channel), FrameCredit, credit)
+}
+
 // attachReply reads a frame on channel 0: skip (not the attach's answer),
 // or the channel it gave and the terminal, or an error.
 func attachReply(f CoreFrame) (skip bool, channel float64, term *jsonx.Object, err error) {
@@ -576,6 +587,10 @@ func (c *CoreClient) Observe(terminal string, history int, timeout time.Duration
 	size := CoreScreenRead{Cols: 80, Rows: 24}
 	var screen []byte
 	pushed := 0
+	quietFor, capFor := paintQuiet, paintCap
+	if history > 0 {
+		quietFor, capFor = historyQuiet, historyCap
+	}
 	var quiet, capT <-chan time.Time
 	var quietTimer, capTimer *time.Timer
 	defer func() {
@@ -665,6 +680,11 @@ func (c *CoreClient) Observe(terminal string, history int, timeout time.Duration
 					before := len(screen)
 					screen = append(screen, f.Payload...)
 					pushed++
+					// The core sends 256 KB and then waits for credit: without
+					// it a long history stopped there, its newest lines missing.
+					if len(f.Payload) > 0 {
+						conn.Write(creditFrame(channel, len(f.Payload)))
+					}
 					// herdr-core ends the redraw with a ?9001 mode report;
 					// what comes after it is the program drawing on, so stop
 					// there rather than wait for it to go quiet.
@@ -681,10 +701,10 @@ func (c *CoreClient) Observe(terminal string, history int, timeout time.Duration
 					if quietTimer != nil {
 						quietTimer.Stop()
 					}
-					quietTimer = time.NewTimer(paintQuiet)
+					quietTimer = time.NewTimer(quietFor)
 					quiet = quietTimer.C
 					if capTimer == nil {
-						capTimer = time.NewTimer(paintCap)
+						capTimer = time.NewTimer(capFor)
 						capT = capTimer.C
 					}
 				}
@@ -934,9 +954,7 @@ func (c *CoreClient) Hold(terminal string, cols, rows int, onEnd func(error)) *C
 						return
 					}
 					if f.Type == FrameData && len(f.Payload) > 0 {
-						credit := make([]byte, 4)
-						binary.LittleEndian.PutUint32(credit, uint32(len(f.Payload)))
-						conn.Write(EncodeFrame(uint32(h.channel), FrameCredit, credit))
+						conn.Write(creditFrame(h.channel, len(f.Payload)))
 					}
 				}
 			}
