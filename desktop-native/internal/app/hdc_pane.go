@@ -388,7 +388,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 			}
 		}
 		addFixed(a.hdtSimulatorButton(c.Key("hdc-sim"), p, a.hdtPaneOf(sel)), -4.875)
-		if sel.Remote {
+		if sel.Remote && !a.hdsNoDisplay(sel.HostID) {
 			tip := i18n.T("herdr.remoteScreen.open", "See and control {{name}}'s screen", "name", sel.HostName)
 			b := ghostIcon{w: 26, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}.build(c.Key("hdc-remote"), p, hdciMonitor, tip)
 			b.Margin(0, -4.875, 0, 0)

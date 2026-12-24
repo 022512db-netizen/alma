@@ -175,7 +175,7 @@ struct AgentPaneView: View {
                         // message's long-press menu can open it on the
                         // computer instead, where its sign-ins and its
                         // localhost are, in a sheet to drive it from here.
-                        .environment(\.openOnComputer, OpenOnComputer(id: pane.id) { openOnComputer($0) })
+                        .environment(\.openOnComputer, app.hasScreen(on: computer) ? OpenOnComputer(id: pane.id) { openOnComputer($0) } : nil)
                 case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize, rail: rail, selectRequest: screenSelect).id(pane.id).transition(.opacity)
                 }
             }
@@ -552,7 +552,7 @@ extension AgentPaneView {
     /// leaves some out.
     private func shownApps(_ pane: HerdrPane) -> [AgentApp] {
         AgentApp.allCases.filter { a in
-            (!a.needsFolder || pane.cwd != nil) && (a.feature.map(app.settings.shows) ?? true)
+            (!a.needsFolder || pane.cwd != nil) && (a != .desktop || app.hasScreen(on: computer)) && (a.feature.map(app.settings.shows) ?? true)
         }
     }
 

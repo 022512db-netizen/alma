@@ -328,14 +328,16 @@ fun AgentPaneView(paneID: String) {
                                 }
                                 // A loopback address (localhost:3000) means nothing on
                                 // the phone: a tap opens it on the computer.
-                                val uris = remember(system, onComputer) {
+                                // A computer without a desktop has no browser to open it in.
+                                val screen = app.hasScreen(computer)
+                                val uris = remember(system, onComputer, screen) {
                                     object : androidx.compose.ui.platform.UriHandler {
                                         override fun openUri(uri: String) =
-                                            if (me.yetone.alma.markdown.CodeUrl.isLoopback(uri)) onComputer(uri) else system.openUri(uri)
+                                            if (screen && me.yetone.alma.markdown.CodeUrl.isLoopback(uri)) onComputer(uri) else system.openUri(uri)
                                     }
                                 }
                                 androidx.compose.runtime.CompositionLocalProvider(
-                                    me.yetone.alma.markdown.LocalOpenOnComputer provides onComputer,
+                                    me.yetone.alma.markdown.LocalOpenOnComputer provides onComputer.takeIf { screen },
                                     androidx.compose.ui.platform.LocalUriHandler provides uris,
                                 ) {
                                     AgentChatView(
@@ -436,7 +438,7 @@ fun AgentPaneView(paneID: String) {
                             }
                             if (app.settings.shows(Feature.Terminal)) add(MenuItem("Terminal", "terminal") { dockTo(AgentDockTab.Terminal) })
                         }
-                        add(MenuItem("Desktop", "display.menu") {
+                        if (app.hasScreen(computer)) add(MenuItem("Desktop", "display.menu") {
                             Haptics.selection()
                             desktopLink = null
                             desktop = ScreenLiveModel(app, computer)

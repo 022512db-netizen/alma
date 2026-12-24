@@ -565,6 +565,13 @@ final class AppModel {
         return peerAgents[computer]?.backend
     }
 
+    /// Whether the computer a page belongs to has a screen Remote Desktop
+    /// can show: a server said it has none.
+    func hasScreen(on computer: String? = nil) -> Bool {
+        guard let computer else { return pairing?.noDisplay != true }
+        return pairings.first { $0.id == computer }?.noDisplay != true
+    }
+
     /// The API client of the computer a page belongs to (nil for the active Mac).
     func api(on computer: String?) -> AlmaAPI? {
         guard let computer else { return api }
@@ -1144,13 +1151,16 @@ final class AppModel {
         guard let i = pairings.firstIndex(where: { $0.id == id }) else { return }
         let name = identity.name ?? pairings[i].name
         let deviceId = identity.deviceId ?? pairings[i].deviceId
-        if pairings[i].name != name || pairings[i].deviceId != deviceId {
-            PairingStore.setIdentity(name: name, deviceId: deviceId, for: id)
+        let noDisplay = identity.noDisplay
+        if pairings[i].name != name || pairings[i].deviceId != deviceId || pairings[i].noDisplay != noDisplay {
+            PairingStore.setIdentity(name: name, deviceId: deviceId, noDisplay: noDisplay, for: id)
             pairings[i].name = name
             pairings[i].deviceId = deviceId
+            pairings[i].noDisplay = noDisplay
             if pairing?.id == id {
                 pairing?.name = name
                 pairing?.deviceId = deviceId
+                pairing?.noDisplay = noDisplay
             }
         }
         foldSameComputers()

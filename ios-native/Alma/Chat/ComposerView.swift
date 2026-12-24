@@ -210,11 +210,13 @@ struct ComposerView: View {
         if Self.pasteboardHasFiles {
             items.append(AttachMenuItem(title: String(localized: "Paste File"), image: "doc.on.clipboard", action: pasteFiles))
         }
-        items.append(AttachMenuItem(title: String(localized: "Control Computer"), image: "display",
-                                    disabled: !app.status.isOnline, startsGroup: true) {
-            Haptics.selection()
-            desktop = ScreenLiveModel(app: app)
-        })
+        if app.hasScreen() {
+            items.append(AttachMenuItem(title: String(localized: "Control Computer"), image: "display",
+                                        disabled: !app.status.isOnline, startsGroup: true) {
+                Haptics.selection()
+                desktop = ScreenLiveModel(app: app)
+            })
+        }
         return items
     }
     /// More, effort and the model on the left after +, the context ring

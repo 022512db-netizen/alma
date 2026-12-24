@@ -159,6 +159,7 @@ type hdsState struct {
 	permSwitchedAsk                map[string]bool
 	hostAt, moreAt, newTabAt       ui.Rect
 	projects                       map[string]string // per host; "" = all
+	noDisplay                      map[string]bool   // per host: it said it has no desktop (hds_nodisplay.go)
 	unreadOnly                     bool
 	allHosts, allHostsRead         bool // All computers (hds_allhosts.go)
 	folded, foldedRead             bool
@@ -590,13 +591,24 @@ func (a *App) hdsSidePath(agents bool) string {
 // hdsScreenPath is Remote Desktop's side: the screen last shown, else the
 // selected computer's (this one's before any is chosen).
 func (a *App) hdsScreenPath() string {
-	if a.hds.lastScreen != "" {
-		return a.hds.lastScreen
+	if last := a.hds.lastScreen; last != "" {
+		if host, _, _ := hdsRouteOf(last); !a.hdsNoDisplay(host) {
+			return last
+		}
 	}
 	id := herdr.LocalHostID
 	if a.hds.reg != nil {
-		if sel := a.hds.reg.State().Selected; sel != "" {
-			id = sel
+		st := a.hds.reg.State()
+		if st.Selected != "" {
+			id = st.Selected
+		}
+		if a.hdsNoDisplay(id) { // a server: the first computer with a screen
+			for _, h := range st.Hosts {
+				if h.Remote && !a.hdsNoDisplay(h.ID) {
+					id = h.ID
+					break
+				}
+			}
 		}
 	}
 	return herdr.ScreenRoute(id)

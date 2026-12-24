@@ -838,7 +838,7 @@ fun AgentsHomeView(
         // The computer's whole screen, beside its simulators: a
         // desktop app the agent works on (WeChat DevTools, say)
         // is seen here, as on iOS (Discord: fengweilin).
-        add(MenuItem("Control Computer", "display.menu") {
+        if (app.hasScreen(agents?.primary?.scope)) add(MenuItem("Control Computer", "display.menu") {
             Haptics.selection()
             desktop = ScreenLiveModel(app, agents?.primary?.scope)
         })
@@ -1164,7 +1164,7 @@ fun AgentsHomeView(
         // as over the chat list (Discord: Alex). First and at the chats' 16,
         // so it stays put flipping between the two.
         if (!embeddedInPhoneHost && sidePick != null && workspaceID == null) item("side") {
-            me.yetone.alma.threads.SideSwitch(me.yetone.alma.threads.SidebarSide.Herdr, Modifier.padding(horizontal = 16.dp).padding(top = 2.dp, bottom = 4.dp)) { side ->
+            me.yetone.alma.threads.SideSwitch(me.yetone.alma.threads.SidebarSide.Herdr, Modifier.padding(horizontal = 16.dp).padding(top = 2.dp, bottom = 4.dp), desktop = app.hasScreen(agents?.primary?.scope)) { side ->
                 if (side == me.yetone.alma.threads.SidebarSide.Screen) {
                     if (app.status.isOnline) desktop = ScreenLiveModel(app, agents?.primary?.scope)
                 } else sidePick(side)

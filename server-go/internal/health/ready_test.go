@@ -36,3 +36,16 @@ func TestGetStartingBytes(t *testing.T) {
 		t.Fatalf("%d %q", w.Code, w.Body.String())
 	}
 }
+
+func TestGetSaysNoDisplay(t *testing.T) {
+	for _, headless := range []func() bool{nil, func() bool { return false }, func() bool { return true }} {
+		s := &Service{Headless: headless}
+		w := httptest.NewRecorder()
+		if err := s.Get(w, httptest.NewRequest(http.MethodGet, "/api/health", nil), nil, false); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := strings.Contains(w.Body.String(), `"display":false`), headless != nil && headless(); got != want {
+			t.Fatalf("display:false said %v, want %v: %s", got, want, w.Body.String())
+		}
+	}
+}

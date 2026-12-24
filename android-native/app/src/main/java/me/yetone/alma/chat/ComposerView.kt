@@ -1727,8 +1727,8 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                         add(MenuItem("Choose File", "folder") { filePicker.launch(arrayOf("*/*")) })
                         if (pasteable) add(MenuItem("Paste Image", "doc.on.clipboard", enabled = hasVision) { pasteImages() })
                         if (pasteableFiles) add(MenuItem("Paste File", "doc.on.clipboard") { pasteFiles() })
-                        add(MenuItem.Divider)
-                        add(MenuItem("Control Computer", "display.menu", enabled = app.status.isOnline) {
+                        if (app.hasScreen()) add(MenuItem.Divider)
+                        if (app.hasScreen()) add(MenuItem("Control Computer", "display.menu", enabled = app.status.isOnline) {
                             Haptics.selection()
                             desktop = me.yetone.alma.artifacts.ScreenLiveModel(app)
                         })

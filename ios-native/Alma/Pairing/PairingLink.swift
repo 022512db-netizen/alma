@@ -56,6 +56,9 @@ struct Pairing: Equatable, Sendable, Identifiable {
     /// The computer's own id, learned from /api/health (`deviceId`): the
     /// same computer reached two ways answers with the same one.
     var deviceId: String?
+    /// It has no desktop to show, as a server hasn't: Remote Desktop is
+    /// left out for it (Discord: Kayphoon). Also from /api/health.
+    var noDisplay = false
 
     /// What the phone calls this Mac: its name, else the host it dials.
     var title: String { name ?? link.host }
@@ -92,6 +95,7 @@ enum PairingStore {
         let pairedAt: Date
         var name: String?
         var deviceId: String?
+        var noDisplay: Bool?
     }
 
     private static let listKey = "pairings.v2"
@@ -115,7 +119,7 @@ enum PairingStore {
             guard let target = URL(string: row.target) else { return nil }
             let code = row.e2e ? (Keychain.get(codeKey(row.id)) ?? "") : ""
             if row.e2e && code.isEmpty { return nil }
-            return Pairing(id: row.id, link: PairingLink(target: target, e2e: row.e2e, code: code), pairedAt: row.pairedAt, name: row.name, deviceId: row.deviceId)
+            return Pairing(id: row.id, link: PairingLink(target: target, e2e: row.e2e, code: code), pairedAt: row.pairedAt, name: row.name, deviceId: row.deviceId, noDisplay: row.noDisplay ?? false)
         }
     }
 
@@ -135,17 +139,19 @@ enum PairingStore {
             Keychain.remove(codeKey(id))
         }
         let now = Date()
-        let row = Row(id: id, target: link.target.absoluteString, e2e: link.e2e, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId)
+        let row = Row(id: id, target: link.target.absoluteString, e2e: link.e2e, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId, noDisplay: existing?.noDisplay ?? false)
         if let i = all.firstIndex(where: { $0.id == id }) { all[i] = row } else { all.append(row) }
         write(all)
-        return Pairing(id: id, link: link, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId)
+        return Pairing(id: id, link: link, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId, noDisplay: existing?.noDisplay ?? false)
     }
 
-    static func setIdentity(name: String?, deviceId: String?, for id: String) {
+    static func setIdentity(name: String?, deviceId: String?, noDisplay: Bool, for id: String) {
         var all = rows()
-        guard let i = all.firstIndex(where: { $0.id == id }), all[i].name != name || all[i].deviceId != deviceId else { return }
+        guard let i = all.firstIndex(where: { $0.id == id }),
+              all[i].name != name || all[i].deviceId != deviceId || (all[i].noDisplay ?? false) != noDisplay else { return }
         all[i].name = name
         all[i].deviceId = deviceId
+        all[i].noDisplay = noDisplay
         write(all)
     }
 

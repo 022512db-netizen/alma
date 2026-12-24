@@ -12,6 +12,8 @@ struct SideTabs<Alma: View, Herdr: View>: View {
     @Binding var side: SidebarSide
     var alma = true
     var herdr = true
+    /// The computer has a screen to show (AppModel.hasScreen).
+    var desktop = true
     let screen: () -> Void
     /// The pages as built by the caller, kept as values: the bar's pick
     /// changing runs this body only, not the caller's (Alma's whole chat
@@ -23,11 +25,12 @@ struct SideTabs<Alma: View, Herdr: View>: View {
     /// over an empty page.
     @State private var shown: SidebarSide?
 
-    init(side: Binding<SidebarSide>, alma: Bool = true, herdr: Bool = true, screen: @escaping () -> Void,
+    init(side: Binding<SidebarSide>, alma: Bool = true, herdr: Bool = true, desktop: Bool = true, screen: @escaping () -> Void,
          @ViewBuilder almaPage: () -> Alma, @ViewBuilder herdrPage: () -> Herdr) {
         _side = side
         self.alma = alma
         self.herdr = herdr
+        self.desktop = desktop
         self.screen = screen
         self.almaPage = almaPage()
         self.herdrPage = herdrPage()
@@ -57,9 +60,11 @@ struct SideTabs<Alma: View, Herdr: View>: View {
                     .tabItem { Label { Text(verbatim: "herdr") } icon: { Image("HerdrMark") } }
                     .tag(SidebarSide.herdr)
             }
-            Color.clear
-                .tabItem { Label("Remote Desktop", systemImage: "display") }
-                .tag(SidebarSide.screen)
+            if desktop {
+                Color.clear
+                    .tabItem { Label("Remote Desktop", systemImage: "display") }
+                    .tag(SidebarSide.screen)
+            }
         }
     }
 }
@@ -76,23 +81,25 @@ struct PhoneSideTabs<Alma: View, Herdr: View>: View {
     /// there meanwhile has its tab: without it the app stayed on Alma's
     /// home, and the page an agent's notification opens was lost (PM-423).
     let herdrUnknown: Bool
+    let desktop: Bool
     let screen: () -> Void
     let almaPage: Alma
     let herdrPage: Herdr
 
-    init(nav: PhoneTabsNav, alma: Bool, herdr: Bool, herdrUnknown: Bool, screen: @escaping () -> Void,
+    init(nav: PhoneTabsNav, alma: Bool, herdr: Bool, herdrUnknown: Bool, desktop: Bool, screen: @escaping () -> Void,
          @ViewBuilder almaPage: () -> Alma, @ViewBuilder herdrPage: () -> Herdr) {
         self.nav = nav
         self.alma = alma
         self.herdr = herdr
         self.herdrUnknown = herdrUnknown
+        self.desktop = desktop
         self.screen = screen
         self.almaPage = almaPage()
         self.herdrPage = herdrPage()
     }
 
     var body: some View {
-        SideTabs(side: $nav.side, alma: alma, herdr: herdr || herdrUnknown && nav.side == .herdr, screen: screen) { almaPage } herdrPage: { herdrPage }
+        SideTabs(side: $nav.side, alma: alma, herdr: herdr || herdrUnknown && nav.side == .herdr, desktop: desktop, screen: screen) { almaPage } herdrPage: { herdrPage }
     }
 }
 

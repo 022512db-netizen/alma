@@ -14,23 +14,26 @@ enum PairingPresence: Equatable, Sendable {
 }
 
 /// What /api/health says about the computer behind a pairing: its name and
-/// its own id (`deviceId`, servers from 0.4.1540 on).
+/// its own id (`deviceId`, servers from 0.4.1540 on), and whether it has no
+/// desktop to show (`display: false`, a server nobody is signed in to).
 struct MacIdentity: Equatable, Sendable {
     var name: String?
     var deviceId: String?
+    var noDisplay: Bool
 
-    init(name: String?, deviceId: String?) {
+    init(name: String?, deviceId: String?, noDisplay: Bool = false) {
         self.name = Self.clean(name)
         self.deviceId = Self.clean(deviceId)
+        self.noDisplay = noDisplay
     }
 
     init(health json: JSONValue?) {
-        self.init(name: json?["name"]?.string, deviceId: json?["deviceId"]?.string)
+        self.init(name: json?["name"]?.string, deviceId: json?["deviceId"]?.string, noDisplay: json?["display"]?.bool == false)
     }
 
     init?(healthBody data: Data) {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        self.init(name: o["name"] as? String, deviceId: o["deviceId"] as? String)
+        self.init(name: o["name"] as? String, deviceId: o["deviceId"] as? String, noDisplay: o["display"] as? Bool == false)
     }
 
     private static func clean(_ s: String?) -> String? {

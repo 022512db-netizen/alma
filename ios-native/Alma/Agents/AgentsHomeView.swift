@@ -2352,7 +2352,7 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func sideSwitch(_ agents: AgentFleet?) -> some View {
         if let sidePick, workspaceID == nil {
-            SideSwitch(side: .herdr) { side in
+            SideSwitch(side: .herdr, desktop: app.hasScreen(on: agents?.primary?.scope)) { side in
                 if side == .screen {
                     guard app.status.isOnline else { return }
                     desktop = ScreenLiveModel(app: app, computer: agents?.primary?.scope)
@@ -2391,10 +2391,12 @@ struct AgentsHomeView: View {
         // The computer's whole screen, beside its simulators: a
         // desktop app the agent works on (WeChat DevTools, say)
         // is seen here (Discord: fengweilin).
-        rows.append(AttachMenuItem(title: String(localized: "Control Computer"), image: "display") {
-            Haptics.selection()
-            desktop = ScreenLiveModel(app: app, computer: agents?.primary?.scope)
-        })
+        if app.hasScreen(on: agents?.primary?.scope) {
+            rows.append(AttachMenuItem(title: String(localized: "Control Computer"), image: "display") {
+                Haptics.selection()
+                desktop = ScreenLiveModel(app: app, computer: agents?.primary?.scope)
+            })
+        }
         if app.settings.shows(.simulator) {
             rows.append(AttachMenuItem(title: String(localized: "Simulators"), image: "iphone") { simulatorsShown = true })
         }

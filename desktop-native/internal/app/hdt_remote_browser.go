@@ -34,7 +34,7 @@ func (a *App) hdtRemoteLinkItem(link string) (label string, run func(), ok bool)
 		return "", nil, false
 	}
 	sel := a.hdcSelection()
-	if sel == nil || !sel.Remote || sel.Store == nil || sel.Store.Backend == nil || a.hdt().linksHere[sel.HostID] {
+	if sel == nil || !sel.Remote || sel.Store == nil || sel.Store.Backend == nil || a.hdt().linksHere[sel.HostID] || a.hdsNoDisplay(sel.HostID) {
 		return "", nil, false
 	}
 	host := sel.HostName

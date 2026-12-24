@@ -55,6 +55,13 @@ enum class SidebarSide { Alma, Herdr, Screen }
 /** Set over herdr's list on a phone: picks the other side of the switch. */
 val LocalSidePick = compositionLocalOf<((SidebarSide) -> Unit)?> { null }
 
+/** The tabs there are; the side shown always has its own. */
+internal fun switchSides(side: SidebarSide, herdr: Boolean, alma: Boolean, desktop: Boolean): List<SidebarSide> = listOfNotNull(
+    SidebarSide.Alma.takeIf { alma || side == SidebarSide.Alma },
+    SidebarSide.Herdr.takeIf { herdr || side == SidebarSide.Herdr },
+    SidebarSide.Screen.takeIf { desktop },
+)
+
 /** Alma | herdr | Remote Desktop. The side shown stays picked. Supports both
  *  tap and 1:1 finger-tracking horizontal drag across segments, with an
  *  optional live Alma↔herdr progress callback (0f = Alma, 1f = herdr). */
@@ -65,12 +72,13 @@ fun SideSwitch(
     herdr: Boolean = true,
     /** Alma's side: off when the computer is set to Use herdr only. */
     alma: Boolean = true,
+    /** The computer has a screen to show (AppModel.hasScreen). */
+    desktop: Boolean = true,
     onDragProgress: ((Float?) -> Unit)? = null,
     pick: (SidebarSide) -> Unit,
 ) {
-    val sides = remember(herdr, alma, side) {
-        listOfNotNull(if (alma || side == SidebarSide.Alma) SidebarSide.Alma else null, if (herdr || side == SidebarSide.Herdr) SidebarSide.Herdr else null, SidebarSide.Screen)
-    }
+    val sides = remember(side, herdr, alma, desktop) { switchSides(side, herdr, alma, desktop) }
+    if (sides.size < 2) return // a server with no herdr: nothing to switch to
     val index = sides.indexOf(side).coerceAtLeast(0)
     val density = LocalDensity.current
     val insetPx = with(density) { 2.dp.toPx() }

@@ -41,5 +41,23 @@ final class PairingFoldTests: XCTestCase {
         XCTAssertEqual(MacIdentity(healthBody: Data(#"{"status":"ok","name":" 公司电脑 ","deviceId":"dev-1"}"#.utf8)), MacIdentity(name: "公司电脑", deviceId: "dev-1"))
         // An older server: no id.
         XCTAssertEqual(MacIdentity(healthBody: Data(#"{"status":"ok","name":"Mac"}"#.utf8)), MacIdentity(name: "Mac", deviceId: nil))
+        // A server nobody is signed in to has no desktop to show.
+        XCTAssertEqual(MacIdentity(healthBody: Data(#"{"status":"ok","name":"Box","display":false}"#.utf8))?.noDisplay, true)
+        XCTAssertEqual(MacIdentity(healthBody: Data(#"{"status":"ok","name":"Box","display":true}"#.utf8))?.noDisplay, false)
+    }
+
+    /// Kayphoon: Remote Desktop is left out for a server, from the first
+    /// frame of the next launch on; back once it has a desktop.
+    func testAServerIsRememberedAsHavingNoScreen() throws {
+        let link = PairingLink(target: URL(string: "http://192.0.2.7:23001")!, e2e: false, code: "")
+        let id = try PairingStore.save(link).id
+        defer { PairingStore.remove(id) }
+        func kept() -> Pairing? { PairingStore.loadAll().first { $0.id == id } }
+        XCTAssertEqual(kept()?.noDisplay, false)
+        PairingStore.setIdentity(name: "Box", deviceId: "dev-9", noDisplay: true, for: id)
+        XCTAssertEqual(kept()?.noDisplay, true)
+        XCTAssertEqual(try PairingStore.save(link).noDisplay, true)
+        PairingStore.setIdentity(name: "Box", deviceId: "dev-9", noDisplay: false, for: id)
+        XCTAssertEqual(kept()?.noDisplay, false)
     }
 }

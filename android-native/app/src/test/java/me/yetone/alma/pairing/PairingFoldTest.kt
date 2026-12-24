@@ -49,4 +49,13 @@ class PairingFoldTest {
         // An older server: no id.
         assertEquals(MacIdentity("Mac", null), MacIdentity.of(JsonValue.parse("""{"status":"ok","name":"Mac"}""")))
     }
+
+    /** Kayphoon (Discord): a server with no desktop has nothing for Remote Desktop to show. */
+    @Test fun aServerWithoutADesktopSaysSo() {
+        fun of(json: String) = MacIdentity.of(JsonValue.parse(json))!!.noDisplay
+        assertTrue(of("""{"status":"ok","display":false}"""))
+        // A computer with one, and a server too old to say, keep it.
+        assertFalse(of("""{"status":"ok","display":true}"""))
+        assertFalse(of("""{"status":"ok"}"""))
+    }
 }

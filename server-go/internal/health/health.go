@@ -55,6 +55,9 @@ type Service struct {
 	Version      string         // server version (ALMA_VERSION or bundle VERSION / server.mjs header)
 	BuildVersion string         // Go binary build version stamped via -ldflags -X main.buildVersion
 	ExecPath     string         // resolved executable path, for daemon upgrade detection
+	// Headless says this computer has no desktop to show (a server, a
+	// container); nil or false: it has one, or that isn't known yet.
+	Headless func() bool
 
 	deviceID string
 
@@ -87,6 +90,11 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	o.Set("name", s.name(r.Context()))
 	if id := s.DeviceID(); id != "" {
 		o.Set("deviceId", id)
+	}
+	if s.Headless != nil && s.Headless() {
+		// Remote Desktop has nothing to show: the desktop and the phones
+		// leave it out for this computer (Discord: Kayphoon).
+		o.Set("display", false)
 	}
 	if uid := os.Getuid(); uid >= 0 { // -1 on Windows
 		// Whose server this is: another user's desktop app on the same

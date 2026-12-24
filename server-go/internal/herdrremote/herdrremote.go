@@ -96,6 +96,7 @@ func (s *Service) ParseRemotePath(pathAndQuery string) (host, rest string, ok bo
 	}
 	allowed := herdrAPIRe.MatchString(decoded) ||
 		herdrWSRe.MatchString(decoded) ||
+		decoded == "/api/health" || // whether it has a desktop to show (desktop-native internal/herdr/display.go)
 		decoded == "/ws/screen" ||
 		decoded == "/ws/chrome" ||
 		simAPIRe.MatchString(decoded) ||

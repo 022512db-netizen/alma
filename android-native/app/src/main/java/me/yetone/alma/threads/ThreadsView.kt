@@ -625,7 +625,7 @@ fun ThreadsView(app: AppModel) {
     fun pickSide(side: SidebarSide) {
         val list = me.yetone.alma.personal.PersonalRoute.THREADS
         when (side) {
-            SidebarSide.Screen -> if (app.status.isOnline) desktop = ScreenLiveModel(app)
+            SidebarSide.Screen -> if (app.status.isOnline && app.hasScreen()) desktop = ScreenLiveModel(app)
             SidebarSide.Herdr -> {
                 if (!wide && path.ids.lastOrNull() != AgentRoute.HOME) {
                     herdrWarmed = true
@@ -807,6 +807,7 @@ fun ThreadsView(app: AppModel) {
                                 Modifier.weight(1f),
                                 herdr = herdrShown,
                                 alma = !herdrOnly,
+                                desktop = app.hasScreen(),
                                 onDragProgress = { p ->
                                     if (p != null) {
                                         if (!herdrWarmed) herdrWarmed = true
@@ -1246,7 +1247,7 @@ fun ThreadsView(app: AppModel) {
                             // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.
                             NavButtonGroup(spacing = if (tight) 0.dp else 8.4.dp) {
                                 NavGroupIcon("gearshape", contentDescription = "Settings", badge = updateDot, width = if (tight) 40.dp else 49.dp) { app.settingsOpen = true }
-                                ToolbarButton(width = if (tight) 40.dp else 52.6.dp, enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
+                                if (app.hasScreen()) ToolbarButton(width = if (tight) 40.dp else 52.6.dp, enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
                                     Haptics.selection()
                                     desktop = ScreenLiveModel(app)
                                 }) { tint ->

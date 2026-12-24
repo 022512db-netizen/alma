@@ -664,6 +664,10 @@ class AppModel {
     /** The backend of the computer a page belongs to. */
     fun backend(on: String?): Backend? = if (on == null) backend else peerAgents[on]?.backend
 
+    /** Whether the computer a page belongs to has a screen Remote Desktop can show: a server said it has none. */
+    fun hasScreen(on: String? = null): Boolean =
+        !((if (on == null) pairing else pairings.firstOrNull { it.id == on })?.noDisplay ?: false)
+
     /** The API client of the computer a page belongs to (null for the active computer). */
     fun api(on: String?): AlmaApi? {
         if (on == null) return api
@@ -1294,10 +1298,11 @@ class AppModel {
         if (i < 0) return
         val name = identity.name ?: pairings[i].name
         val deviceId = identity.deviceId ?: pairings[i].deviceId
-        if (pairings[i].name != name || pairings[i].deviceId != deviceId) {
-            PairingStore.setIdentity(name, deviceId, id)
-            pairings = pairings.toMutableList().also { it[i] = it[i].copy(name = name, deviceId = deviceId) }
-            if (pairing?.id == id) pairing = pairing?.copy(name = name, deviceId = deviceId)
+        val noDisplay = identity.noDisplay
+        if (pairings[i].name != name || pairings[i].deviceId != deviceId || pairings[i].noDisplay != noDisplay) {
+            PairingStore.setIdentity(name, deviceId, noDisplay, id)
+            pairings = pairings.toMutableList().also { it[i] = it[i].copy(name = name, deviceId = deviceId, noDisplay = noDisplay) }
+            if (pairing?.id == id) pairing = pairing?.copy(name = name, deviceId = deviceId, noDisplay = noDisplay)
         }
         for ((old, into) in PairingStore.duplicates(pairings, pairing?.id)) {
             val p = pairings.firstOrNull { it.id == old } ?: continue

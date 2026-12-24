@@ -472,6 +472,9 @@ func (a *App) remoteDesktopKey(c *ui.Context, host *herdr.Host, store *herdr.Sto
 	id := herdr.LocalHostID
 	if host != nil {
 		id = host.ID
+		if a.hdsNoDisplay(id) {
+			return false
+		}
 		if host.Remote {
 			if store == nil {
 				return false
@@ -495,6 +498,9 @@ func (a *App) hdsScreenNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		for i := range sel.Hosts.Hosts {
 			h := sel.Hosts.Hosts[i]
 			on := route == herdr.ScreenRoute(h.ID)
+			if !on && a.hdsNoDisplay(h.ID) {
+				continue // a server: nothing to see there
+			}
 			online := true
 			if h.Remote {
 				online = false

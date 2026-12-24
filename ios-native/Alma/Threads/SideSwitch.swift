@@ -108,6 +108,8 @@ struct SideSwitch: View {
     var herdr = true
     /// Alma's side: off when the computer is set to Use herdr only.
     var alma = true
+    /// The computer has a screen to show (AppModel.hasScreen).
+    var desktop = true
     /// Live drag progress between Alma (0) and herdr (1) while dragging; nil when idle.
     var onDragProgress: ((CGFloat?) -> Void)? = nil
     let pick: (SidebarSide) -> Void
@@ -146,7 +148,7 @@ struct SideSwitch: View {
     }
 
     private var sides: [SidebarSide] {
-        (alma || side == .alma ? [.alma] : []) + (herdr || side == .herdr ? [.herdr] : []) + [.screen]
+        (alma || side == .alma ? [.alma] : []) + (herdr || side == .herdr ? [.herdr] : []) + (desktop ? [.screen] : [])
     }
 
     private var activeIndex: Int {

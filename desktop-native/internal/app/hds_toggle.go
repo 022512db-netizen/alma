@@ -46,13 +46,14 @@ func hdsSideOf(route string) int {
 }
 
 // hdsHasOtherComputer says whether a computer other than this one is
-// remembered, whose screen the Remote Desktop side could show.
+// remembered, whose screen the Remote Desktop side could show: not a
+// server, which has none (hds_nodisplay.go).
 func (a *App) hdsHasOtherComputer() bool {
 	if a.hds.reg == nil {
 		return false
 	}
 	for _, h := range a.hds.reg.State().Hosts {
-		if h.Remote {
+		if h.Remote && !a.hdsNoDisplay(h.ID) {
 			return true
 		}
 	}

@@ -62,6 +62,7 @@ export function parseRemotePath(pathAndQuery: string): { host: string; rest: str
     const allowed =
         /^\/api\/herdr\/[^/]/.test(decoded) ||
         /^\/ws\/herdr(\/[a-z]+)?$/.test(decoded) ||
+        decoded === '/api/health' || // whether it has a desktop to show
         decoded === '/ws/screen' ||
         decoded === '/ws/chrome' ||
         /^\/api\/simulators(\/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})\/(boot|shutdown))?$/.test(decoded) ||

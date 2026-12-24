@@ -53,7 +53,15 @@ fun relayClientUri(origin: URI, scheme: String, rest: String): URI =
     URI(scheme, null, origin.host, origin.port, (origin.path ?: "").trimEnd('/') + rest, null, null)
 
 /** One Mac this phone is paired with. */
-data class Pairing(val id: String, val link: PairingLink, val pairedAt: Instant, val name: String? = null, val deviceId: String? = null) {
+data class Pairing(
+    val id: String,
+    val link: PairingLink,
+    val pairedAt: Instant,
+    val name: String? = null,
+    val deviceId: String? = null,
+    /** It has no desktop to show, as a server hasn't: Remote Desktop is left out for it (Discord: Kayphoon). */
+    val noDisplay: Boolean = false,
+) {
     val title: String get() = name ?: link.host
 
     /** Matches the `mac` field of a push notification (electron/mobile-identity.ts). */
@@ -94,14 +102,14 @@ data class Pairing(val id: String, val link: PairingLink, val pairedAt: Instant,
 
 /** The saved pairings and which one is on screen. */
 object PairingStore {
-    private data class Row(val id: String, val target: String, val e2e: Boolean, val pairedAt: Instant, val name: String?, val deviceId: String? = null) {
-        fun json() = JsonValue.of("id" to id, "target" to target, "e2e" to e2e, "pairedAt" to Iso.format(pairedAt), "name" to name, "deviceId" to deviceId)
+    private data class Row(val id: String, val target: String, val e2e: Boolean, val pairedAt: Instant, val name: String?, val deviceId: String? = null, val noDisplay: Boolean = false) {
+        fun json() = JsonValue.of("id" to id, "target" to target, "e2e" to e2e, "pairedAt" to Iso.format(pairedAt), "name" to name, "deviceId" to deviceId, "noDisplay" to noDisplay)
 
         companion object {
             fun from(j: JsonValue): Row? {
                 val id = j["id"]?.string ?: return null
                 val t = j["target"]?.string ?: return null
-                return Row(id, t, j["e2e"]?.bool ?: false, Iso.parse(j["pairedAt"]?.string) ?: Instant.now(), j["name"]?.string, j["deviceId"]?.string)
+                return Row(id, t, j["e2e"]?.bool ?: false, Iso.parse(j["pairedAt"]?.string) ?: Instant.now(), j["name"]?.string, j["deviceId"]?.string, j["noDisplay"]?.bool ?: false)
             }
         }
     }
@@ -123,7 +131,7 @@ object PairingStore {
         val target = try { URI(r.target) } catch (_: Throwable) { return@mapNotNull null }
         val code = if (r.e2e) Keychain.get(codeKey(r.id)) ?: "" else ""
         if (r.e2e && code.isEmpty()) return@mapNotNull null
-        Pairing(r.id, PairingLink(target, r.e2e, code), r.pairedAt, r.name, r.deviceId)
+        Pairing(r.id, PairingLink(target, r.e2e, code), r.pairedAt, r.name, r.deviceId, r.noDisplay)
     }
 
     var activeId: String?
@@ -136,18 +144,18 @@ object PairingStore {
         val id = existing?.id ?: UUID.randomUUID().toString().uppercase()
         if (link.e2e) Keychain.set(link.code, codeKey(id)) else Keychain.remove(codeKey(id))
         val now = Instant.now()
-        val row = Row(id, link.target.toString(), link.e2e, now, existing?.name, existing?.deviceId)
+        val row = Row(id, link.target.toString(), link.e2e, now, existing?.name, existing?.deviceId, existing?.noDisplay ?: false)
         val i = all.indexOfFirst { it.id == id }
         if (i >= 0) all[i] = row else all.add(row)
         write(all)
-        return Pairing(id, link, now, existing?.name, existing?.deviceId)
+        return Pairing(id, link, now, existing?.name, existing?.deviceId, existing?.noDisplay ?: false)
     }
 
-    fun setIdentity(name: String?, deviceId: String?, id: String) {
+    fun setIdentity(name: String?, deviceId: String?, noDisplay: Boolean, id: String) {
         val all = rows().toMutableList()
         val i = all.indexOfFirst { it.id == id }
-        if (i < 0 || (all[i].name == name && all[i].deviceId == deviceId)) return
-        all[i] = all[i].copy(name = name, deviceId = deviceId)
+        if (i < 0 || (all[i].name == name && all[i].deviceId == deviceId && all[i].noDisplay == noDisplay)) return
+        all[i] = all[i].copy(name = name, deviceId = deviceId, noDisplay = noDisplay)
         write(all)
     }
 

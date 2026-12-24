@@ -300,6 +300,9 @@ type State struct {
 	Connected bool
 	// Live: the snapshot came from the host, not from before a reconnect.
 	Live bool
+	// NoDisplay: the host has no desktop to show, a server nobody is signed
+	// in to; DisplayAsked once its Alma said (display.go).
+	NoDisplay, DisplayAsked bool
 	// Muted and MutedTabs are nil when the host's Alma can't mute.
 	Muted     map[string]bool
 	MutedTabs map[string]bool
@@ -505,6 +508,7 @@ func (s *Store) run(ctx context.Context) {
 		})
 	}
 	if s.State().Available != AvailYes || ctx.Err() != nil {
+		s.loadDisplay(ctx) // no herdr there, but Remote Desktop needs none
 		return
 	}
 	go s.loadMutes(ctx)
@@ -546,6 +550,7 @@ func (s *Store) listen(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
+	go s.loadDisplay(ctx)
 	c.SetReadLimit(64 << 20)
 	s.mu.Lock()
 	s.conn = c

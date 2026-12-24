@@ -1720,6 +1720,8 @@ func New(cfg Config) *Server {
 	s.su.host = &updatehost.Service{Idle: s.idleUpdateInfo, Self: s.selfUpdater, FromPhone: func(r *http.Request) bool { return mobilerelay.FromPhone(r, s.Secret) }}
 	s.su.host.Register(r)
 	s.Capture = &capturehost.Service{Node: s.Bridge.CaptureHost, NodeUp: func() bool { return s.Child.Addr() != "" }} // B98, G23
+	// G472, after Capture: it looks there.
+	s.Health.Headless = s.headless()
 	s.Capture.Register(r)
 	s.NativePower = &nativepower.Service{ // G23
 		Idle:      func() bool { return s.idleFor("NATIVEPOWER") },

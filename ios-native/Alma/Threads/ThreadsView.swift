@@ -550,7 +550,7 @@ struct ThreadsView: View {
 
     /// The tab bar's Remote Desktop: the computer, over whichever tab.
     private func openTabDesktop() {
-        guard app.status.isOnline else { return }
+        guard app.status.isOnline, app.hasScreen() else { return }
         Haptics.selection()
         tabDesktop = ScreenLiveModel(app: app)
     }
@@ -1010,7 +1010,7 @@ struct ThreadsView: View {
                 // side read off `path`.
                 // One DuoHome, under the side picked; the other tab holds an
                 // empty stack (an empty page would drop its tab).
-                SideTabs(side: duoSide, alma: !herdrOnly || !duoHerdrTab, herdr: herdrShown, screen: openTabDesktop) {
+                SideTabs(side: duoSide, alma: !herdrOnly || !duoHerdrTab, herdr: herdrShown, desktop: app.hasScreen(), screen: openTabDesktop) {
                     ZStack { if !duoHerdrTab { duoHome } }
                 } herdrPage: {
                     ZStack { if duoHerdrTab { duoHome } }
@@ -1071,7 +1071,7 @@ struct ThreadsView: View {
                 // A phone: Alma's stack and herdr's, each its own tab. The
                 // bar shows over the lists only: Alma's conversation and
                 // every page pushed over a list have their own foot.
-                PhoneSideTabs(nav: phoneTabs, alma: !herdrOnly, herdr: herdrShown, herdrUnknown: shownLive == nil, screen: openTabDesktop) {
+                PhoneSideTabs(nav: phoneTabs, alma: !herdrOnly, herdr: herdrShown, herdrUnknown: shownLive == nil, desktop: app.hasScreen(), screen: openTabDesktop) {
                     NavigationStack(path: $path) {
                         rootPage
                             .navigationDestination(for: String.self) { id in page(id) }
@@ -1083,8 +1083,9 @@ struct ThreadsView: View {
                     }
                     // The tabs only over the list: her conversation and an
                     // open chat have their composer at the foot. Set on the
-                    // stack, as a root page's own setting doesn't take.
-                    .toolbar(path == (personalHomeShown ? [PersonalRoute.threads] : []) ? .visible : .hidden, for: .tabBar)
+                    // stack, as a root page's own setting doesn't take. No
+                    // bar for Alma alone: a server with no herdr either.
+                    .toolbar(path == (personalHomeShown ? [PersonalRoute.threads] : []) && (herdrShown || app.hasScreen()) ? .visible : .hidden, for: .tabBar)
                 } herdrPage: {
                     herdrStack
                 }
@@ -1468,7 +1469,7 @@ struct ThreadsView: View {
             if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 // Down the rail the computer is the tab bar's Remote Desktop.
-                if !duoTabs {
+                if !duoTabs, app.hasScreen() {
                     Button {
                         Haptics.selection()
                         desktop = ScreenLiveModel(app: app)
@@ -1676,13 +1677,15 @@ struct ThreadsView: View {
                         } label: {
                             Label(app.switcherTitle ?? String(localized: "Devices"), systemImage: "desktopcomputer")
                         }
-                        Button {
-                            Haptics.selection()
-                            desktop = ScreenLiveModel(app: app)
-                        } label: {
-                            Label("Control Computer", systemImage: "display")
+                        if app.hasScreen() {
+                            Button {
+                                Haptics.selection()
+                                desktop = ScreenLiveModel(app: app)
+                            } label: {
+                                Label("Control Computer", systemImage: "display")
+                            }
+                            .disabled(!app.status.isOnline)
                         }
-                        .disabled(!app.status.isOnline)
                         Button {
                             if Self.folds { DuoHomeController.current?.toggleSidebar() } else { withAnimation(Motion.snappy) { columns = .detailOnly } }
                         } label: {
@@ -1704,7 +1707,7 @@ struct ThreadsView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                     // Down the rail the computer is the tab bar's Remote Desktop.
-                    if !duoTabs {
+                    if !duoTabs, app.hasScreen() {
                         Button {
                             Haptics.selection()
                             desktop = ScreenLiveModel(app: app)
@@ -1719,7 +1722,7 @@ struct ThreadsView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                 }
-                ToolbarItem(placement: .topBarLeading) { desktopButton }
+                if app.hasScreen() { ToolbarItem(placement: .topBarLeading) { desktopButton } }
                 // The sidebar's bar has no title to open it from.
                 ToolbarItem(placement: .topBarLeading) { deviceMenu }
             } else if !split, !sidebarLike {
@@ -1732,15 +1735,17 @@ struct ThreadsView: View {
                     Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                         .accessibilityLabel("Settings")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Haptics.selection()
-                        desktop = ScreenLiveModel(app: app)
-                    } label: {
-                        Image(systemName: "display")
+                if app.hasScreen() {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            Haptics.selection()
+                            desktop = ScreenLiveModel(app: app)
+                        } label: {
+                            Image(systemName: "display")
+                        }
+                        .accessibilityLabel("Control Computer")
+                        .disabled(!app.status.isOnline)
                     }
-                    .accessibilityLabel("Control Computer")
-                    .disabled(!app.status.isOnline)
                 }
                 if herdrShown, #available(iOS 26.0, *) {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
