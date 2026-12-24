@@ -394,6 +394,24 @@ func (a *App) hdcLeave() {
 	s.key = ""
 }
 
+// hdcLeaveAway leaves the agent chat opened last once the window shows
+// something else: an Alma chat, home, a board. Its stream stayed open there,
+// and the server went on reading for it (an agy chat's settings are looked
+// for in every log agy ever wrote, each two seconds; Discord: zkydoit).
+// Going back shows it at once from ux57Keep and catches up from there.
+func (a *App) hdcLeaveAway() {
+	if a.hdcSt().store == nil {
+		return
+	}
+	if r := a.cvRoute(); herdr.IsAgentsPath(r) && r != bdRoute && r != lgRoute {
+		return
+	}
+	if a.hdg().over != nil || hdcTestSelect != nil {
+		return
+	}
+	a.hdcLeave()
+}
+
 func hdcSleep(ctx context.Context, d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()

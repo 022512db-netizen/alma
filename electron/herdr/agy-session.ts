@@ -227,6 +227,17 @@ function agyLogNow(file: string, log: AgyLogState): string | null {
     return log.id;
 }
 
+/**
+ * Drops the logs gone from a folder just listed. Dropping them all at a
+ * count made a folder with more logs than that read again from the start at
+ * every look.
+ */
+function forgetAgyLogs(dir: string, names: string[]): void {
+    if (agyLogs.size <= names.length) return;
+    const here = new Set(names.map(n => path.join(dir, n)));
+    for (const file of agyLogs.keys()) if (path.dirname(file) === dir && !here.has(file)) agyLogs.delete(file);
+}
+
 /** The log's entry in `agyLogs`, made on the first look; null until its first line names its pid. */
 function agyLogOf(file: string): AgyLogState | null {
     const had = agyLogs.get(file);
@@ -284,7 +295,7 @@ export function agyLiveSettings(transcript: string): AgyLogSettings | null {
         out = { label: log.label, mode: log.mode };
         break;
     }
-    if (agyLogs.size > 2000) agyLogs.clear();
+    forgetAgyLogs(dir, names);
     return out;
 }
 
@@ -310,6 +321,7 @@ export function agyLookFromLogs(panes: Map<string, AgyProcess[]>, roots: string[
         } catch {
             continue;
         }
+        forgetAgyLogs(dir, names);
         for (const name of names) {
             const file = path.join(dir, name);
             const log = agyLogOf(file);
@@ -326,7 +338,6 @@ export function agyLookFromLogs(panes: Map<string, AgyProcess[]>, roots: string[
         const id = agyLogNow(file, agyLogs.get(file)!);
         if (id) out.conversations.set(pane, id);
     }
-    if (agyLogs.size > 2000) agyLogs.clear();
     return out;
 }
 

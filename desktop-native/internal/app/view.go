@@ -117,6 +117,7 @@ func (a *App) View(c *ui.Context) {
 	if a.rc.parent == nil {
 		a.updRestoreFrame() // upd_restore.go: post-update view/route restore
 	}
+	a.hdcLeaveAway() // hdc_state.go: an agent's chat is read only on its page
 	if a.rcView(c) { // another computer's chat shows (rc_host.go)
 		return
 	}

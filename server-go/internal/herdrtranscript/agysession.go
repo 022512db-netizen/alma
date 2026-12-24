@@ -357,12 +357,24 @@ var agyLogs = struct {
 // agyLogNow is agyLogNow: reads what was added to a log since the last
 // look, and gives the conversation it names now.
 func agyLogNow(file string, lg *agyLogState) string {
+	// A log that has not grown is not opened: nearly every one is of an agy
+	// long gone, and a chat asks about all of them every two seconds. (On
+	// Windows the size of a file still open may lag until it is opened.)
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(file); err != nil || fi.Size() <= lg.read {
+			return lg.id
+		}
+	}
 	f, err := os.Open(file)
 	if err != nil {
 		return lg.id
 	}
 	defer f.Close()
-	buf := make([]byte, 256*1024)
+	fi, err := f.Stat()
+	if err != nil || fi.Size() <= lg.read {
+		return lg.id
+	}
+	buf := make([]byte, min(256*1024, fi.Size()-lg.read))
 	for {
 		n, err := f.ReadAt(buf, lg.read)
 		if n <= 0 {
@@ -413,12 +425,14 @@ func AgyLookFromLogs(panes []AgyPaneProcs, roots []string) AgyLook {
 	}
 	var order []string
 	best := map[string]pick{}
+	looked := map[string][]os.DirEntry{}
 	for _, root := range roots {
 		dir := filepath.Join(root, "log")
 		ents, err := os.ReadDir(dir)
 		if err != nil {
 			continue
 		}
+		looked[dir] = ents
 		for _, e := range ents {
 			if !strings.HasSuffix(e.Name(), ".log") {
 				continue
@@ -448,10 +462,32 @@ func AgyLookFromLogs(panes []AgyPaneProcs, roots []string) AgyLook {
 			out.setConversation(pane, id)
 		}
 	}
-	if len(agyLogs.m) > 2000 {
-		agyLogs.m = map[string]*agyLogState{}
-	}
+	agyLogsForget(looked)
 	return out
+}
+
+// agyLogsForget drops the logs that are gone from the folders just listed
+// (agyLogs held locked). Dropping them all at a count made a folder with
+// more logs than that read again from the start at every look.
+func agyLogsForget(looked map[string][]os.DirEntry) {
+	n := 0
+	for _, ents := range looked {
+		n += len(ents)
+	}
+	if len(agyLogs.m) <= n {
+		return
+	}
+	here := make(map[string]bool, n)
+	for dir, ents := range looked {
+		for _, e := range ents {
+			here[filepath.Join(dir, e.Name())] = true
+		}
+	}
+	for file := range agyLogs.m {
+		if _, ok := looked[filepath.Dir(file)]; ok && !here[file] {
+			delete(agyLogs.m, file)
+		}
+	}
 }
 
 // agyLogOf is agyLogOf: the log's entry in agyLogs (held locked), made
@@ -514,9 +550,7 @@ func AgyLiveSettings(transcript string) *AgyLogSettings {
 		out = &AgyLogSettings{Label: lg.Label, Mode: lg.Mode}
 		break
 	}
-	if len(agyLogs.m) > 2000 {
-		agyLogs.m = map[string]*agyLogState{}
-	}
+	agyLogsForget(map[string][]os.DirEntry{dir: ents})
 	return out
 }
 
