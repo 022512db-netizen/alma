@@ -320,7 +320,12 @@ func (c *Client) ArtFetchBytes(ctx context.Context, u string, limit int64) ([]by
 		}
 		return nil, &Error{Status: resp.StatusCode, Message: msg}
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, limit))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err == nil && int64(len(b)) > limit {
+		// Cut off at the limit it would pass for the whole file.
+		return nil, &Error{Status: http.StatusRequestEntityTooLarge, Message: "The file is too large"}
+	}
+	return b, err
 }
 
 // ArtTouch creates an empty file, and its folders; created is false when

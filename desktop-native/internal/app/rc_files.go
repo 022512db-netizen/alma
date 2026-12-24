@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 
@@ -25,8 +24,10 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
-// rcFileMax is the most a remote file read or upload carries (the
-// server's attachment limit, and the tunnel's body cap).
+// rcFileMax is the most a remote file read into memory or sent in one
+// request carries (the server's attachment limit, and the tunnel's body
+// cap). A file fetched to be opened goes to the disk and has no such limit
+// (api.DownloadFile).
 const rcFileMax = 50 << 20
 
 // rcUploadMax is the most a file sent to a remote chat may be: one over
@@ -110,12 +111,6 @@ func rcBase(p string) string {
 func (a *App) rcLocalCopy(p string) (string, error) { return a.sideLocalCopy(a.rcSide(), p) }
 
 func (a *App) sideLocalCopy(sd rcSide, p string) (string, error) {
-	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
-	defer cancel()
-	b, err := a.sideReadFile(ctx, sd, p)
-	if err != nil {
-		return "", err
-	}
 	sum := sha256.Sum256([]byte(sd.host + "\x00" + p))
 	dir := filepath.Join(os.TempDir(), "alma-remote", hex.EncodeToString(sum[:8]))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -126,10 +121,17 @@ func (a *App) sideLocalCopy(sd rcSide, p string) (string, error) {
 		name = "file"
 	}
 	out := filepath.Join(dir, name)
-	if err := os.WriteFile(out, b, 0o600); err != nil {
-		return "", err
+	if !sd.remote {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return "", err
+		}
+		return out, os.WriteFile(out, b, 0o600)
 	}
-	return out, nil
+	if sd.cl == nil {
+		return "", os.ErrNotExist
+	}
+	return out, sd.cl.DownloadFile(a.ctx, rcAbsURL(sd.cl, p), out)
 }
 
 // rcOpenPath opens the file p in the system's app for it: a remote chat's
