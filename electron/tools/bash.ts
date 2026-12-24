@@ -85,10 +85,25 @@ export async function detectAndPersistPRFromOutput(stdout: string, stderr: strin
     }
 }
 
+/**
+ * The `timeout` in milliseconds. Models also write it in seconds (`60` for a
+ * minute), and a command ended after 60 ms had never started; nobody wants a
+ * limit under a second, so up to 600, the most in seconds, is seconds.
+ */
+export function bashTimeoutMs(timeout: number): number {
+    return timeout <= 600 ? timeout * 1000 : timeout;
+}
+
 const bashInputSchema = z.object({
     command: z.string().min(1),
     description: z.string().min(1),
-    timeout: z.number().int().positive().max(600_000).optional(),
+    timeout: z
+        .number()
+        .int()
+        .positive()
+        .max(600_000)
+        .optional()
+        .describe('In milliseconds, at most 600000 (10 minutes): 120000 is two minutes.'),
     run_in_background: coercedBoolean().optional().default(false),
 });
 
@@ -256,7 +271,7 @@ export const bashTool = tagNativeTool(
     tool({
         description:
             'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput. ' +
-            'A foreground command with an explicit `timeout` blocks for up to that long (max 600s) and comes back `timedOut: true` if it ' +
+            'A foreground command with an explicit `timeout` blocks for up to that long (`timeout` is in milliseconds, max 600000) and comes back `timedOut: true` if it ' +
             'overruns — so pass `timeout` when you want to keep a command in the foreground for that duration. ' +
             'With no `timeout` it gets a 120s deadline but is moved to a background shell if it is still running after 60s, and you then ' +
             'wait using BashOutput (default blocking read, bounded to 30s), not rapid polling or TaskOutput. Background shells (run_in_background) have NO default timeout — pass `timeout` only to bound them. ' +
@@ -268,7 +283,7 @@ export const bashTool = tagNativeTool(
             // because the work is long, so it gets no implicit deadline — the old
             // shared default marked every >120s background task timedOut/failed even
             // though it kept running to success (user report, 0.4.13 Windows).
-            const explicitTimeout = typeof timeout === 'number' && timeout > 0 ? timeout : undefined;
+            const explicitTimeout = typeof timeout === 'number' && timeout > 0 ? bashTimeoutMs(timeout) : undefined;
             const foregroundTimeout = explicitTimeout ?? DEFAULT_FOREGROUND_TIMEOUT_MS;
             // Get the tool call ID from options
             const toolCallId = (options as { toolCallId?: string })?.toolCallId || `bash-${Date.now()}`;

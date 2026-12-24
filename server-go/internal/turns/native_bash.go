@@ -1416,6 +1416,14 @@ func (t *turn) messageStorageID() string {
 	return t.storageID
 }
 
+// bashTimeoutMs is bash.ts's: a timeout of up to 600 was written in seconds.
+func bashTimeoutMs(timeout float64) float64 {
+	if timeout <= 600 {
+		return timeout * 1000
+	}
+	return timeout
+}
+
 // nativeBash is bash.ts execute. remote is set in a remote (ssh) workspace
 // (native_remote_bash.go): it builds the ssh spawn, and cfg is nil.
 func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.TurnNativeBash, root string, in *jsjson.Object, toolCallID string,
@@ -1432,7 +1440,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	var explicit float64
 	if v, ok := in.Get("timeout"); ok {
 		if n, ok := v.(float64); ok && n > 0 {
-			explicit = n
+			explicit = bashTimeoutMs(n)
 		}
 	}
 	// G222: a lead chat's own shell runs only `alma` and text filters

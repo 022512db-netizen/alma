@@ -83,9 +83,27 @@ func TestNativeBashGate(t *testing.T) {
 	}
 }
 
+// A model that writes the timeout in seconds (60 for a minute) gets seconds:
+// a command ended after 60 ms had never started (Discord: AlphaCat).
+func TestNativeBashTimeoutInSeconds(t *testing.T) {
+	for in, want := range map[float64]float64{1: 1000, 60: 60_000, 600: 600_000, 601: 601, 120_000: 120_000} {
+		if got := bashTimeoutMs(in); got != want {
+			t.Errorf("bashTimeoutMs(%v) = %v, want %v", in, got, want)
+		}
+	}
+	tr, _, _ := newBashTestTurn(t)
+	v, err := runNative(t, tr, "Bash", bashIn("command", "sleep 0.5; echo done", "description", "d", "timeout", float64(60)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := v.(*jsjson.Object).Get("exitCode"); c != float64(0) {
+		t.Fatalf("exitCode %v", c)
+	}
+}
+
 func TestNativeBashTimeoutAndAbort(t *testing.T) {
 	tr, _, _ := newBashTestTurn(t)
-	v, err := runNative(t, tr, "Bash", bashIn("command", "sleep 5", "description", "d", "timeout", float64(200)))
+	v, err := runNative(t, tr, "Bash", bashIn("command", "sleep 5", "description", "d", "timeout", float64(700)))
 	if err != nil {
 		t.Fatal(err)
 	}
