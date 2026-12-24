@@ -45,6 +45,11 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// keeps these off the main page, one row away.
     /// Read once from `raw`: the list asks for every chat on each render.
     private(set) var isBackgroundRun: Bool
+    /// No conversation of the person's, so in no list, search or count: the
+    /// hidden thread a bot room's member thinks in (`metadata.botLane`,
+    /// "Room lane · …"), or a team channel. `AppModel.threads` never holds
+    /// one (postmortem/450).
+    private(set) var isHidden: Bool
     /// The bot this is (or was) the 1:1 chat of (metadata.botDm).
     private(set) var botDmId: String?
     /// The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox,
@@ -91,6 +96,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         updatedAt = Date.fromISO(json["updatedAt"]?.string) ?? createdAt
         raw = json.saying(flags: Self.flags)
         isBackgroundRun = !(json["metadata"]?["personalRun"]?.isNull ?? true)
+        isHidden = !(json["metadata"]?["botLane"]?.isNull ?? true) || json["metadata"]?["teamChannel"]?.truthy == true
         botDmId = json["metadata"]?["botDm"]?["botId"]?.string
         let status = json["metadata"]?["gtdStatus"]?.string ?? ""
         gtdStatus = status.isEmpty ? "inbox" : status

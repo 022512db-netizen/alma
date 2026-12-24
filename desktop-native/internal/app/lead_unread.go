@@ -78,10 +78,12 @@ func (a *App) threadUnread(id string) bool {
 	return a.unread[id] && !a.suppressLeadChildUnread(id)
 }
 
-// hasAnyUnread reports whether any visible thread currently has an unread mark.
+// hasAnyUnread reports whether any visible thread currently has an unread
+// mark. One kept for a thread the list doesn't have (a room lane's, from
+// before the server hid them) is nothing to read, as in hdsAlmaUnread.
 func (a *App) hasAnyUnread() bool {
 	for id, on := range a.unread {
-		if on && !a.suppressLeadChildUnread(id) {
+		if on && (!a.threadsReady || a.threadByID(id) != nil) && !a.suppressLeadChildUnread(id) {
 			return true
 		}
 	}

@@ -17,7 +17,7 @@ func turnProjectDB(t *testing.T) *sql.DB {
 		cols[i] = `"` + c.col + `"`
 	}
 	return routetest.DB(t, `CREATE TABLE workspaces (`+strings.Join(cols, ", ")+`);
-CREATE TABLE chat_threads (id TEXT PRIMARY KEY, workspace_id TEXT)`)
+CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, workspace_id TEXT, metadata TEXT, updated_at TEXT)`)
 }
 
 func addWS(t *testing.T, db *sql.DB, id, name, path string, temp int, card, cfg any) {
@@ -40,7 +40,7 @@ func TestTurnProjectRender(t *testing.T) {
 	addWS(t, db, "w3", "Temp", "/p/t", 1, `{"brief":"b"}`, nil)
 	addWS(t, db, "w4", "Bare", "/p/b", 0, `not json`, ``)
 	addWS(t, db, "w5", "Null", "/p/n", 0, `null`, `null`)
-	db.Exec(`INSERT INTO chat_threads VALUES ('t1','w1'), ('t2','w2'), ('t3','w3'), ('t4','w4'), ('t5','w5'), ('t6',NULL), ('t7','gone')`)
+	db.Exec(`INSERT INTO chat_threads (id, workspace_id) VALUES ('t1','w1'), ('t2','w2'), ('t3','w3'), ('t4','w4'), ('t5','w5'), ('t6',NULL), ('t7','gone')`)
 
 	got, err := RenderProjectContext(ctx, db, "t1")
 	if err != nil {
@@ -77,15 +77,12 @@ func TestTurnProjectRender(t *testing.T) {
 
 	// What Node reads differently is Node's.
 	addWS(t, db, "w8", "S", "/p/s", 0, `{"brief":"\ud800"}`, nil)
-	db.Exec(`INSERT INTO chat_threads VALUES ('t8','w8')`)
+	db.Exec(`INSERT INTO chat_threads (id, workspace_id) VALUES ('t8','w8')`)
 	if _, err := RenderProjectContext(ctx, db, "t8"); err == nil {
 		t.Fatal("lone surrogate rendered in Go")
 	}
 
 	// Isolated blind-review threads suppress project card injection even when attached to a workspace.
-	if _, err := db.Exec(`ALTER TABLE chat_threads ADD COLUMN metadata TEXT`); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := db.Exec(`INSERT INTO chat_threads (id, workspace_id, metadata) VALUES ('t_iso', 'w1', '{"isolated":true}')`); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +94,7 @@ func TestTurnProjectRender(t *testing.T) {
 func TestTurnProjectBridge(t *testing.T) {
 	db := turnProjectDB(t)
 	addWS(t, db, "w1", "Alma", "/p", 0, `{"focus":"f"}`, nil)
-	db.Exec(`INSERT INTO chat_threads VALUES ('t1','w1')`)
+	db.Exec(`INSERT INTO chat_threads (id, workspace_id) VALUES ('t1','w1')`)
 	s := &Service{DB: func() *sql.DB { return db }}
 	w := httptest.NewRecorder()
 	s.ServeTurnProject(w, httptest.NewRequest(http.MethodPost, TurnProjectPath, strings.NewReader(`{"threadId":"t1"}`)))

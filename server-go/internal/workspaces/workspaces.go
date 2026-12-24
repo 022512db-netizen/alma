@@ -43,6 +43,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -377,6 +378,15 @@ func threadCount(ctx context.Context, q querier, id string) (int64, error) {
 	return n, err
 }
 
+// shownThreadCount is threadCount without the bot rooms' hidden lanes, for
+// the number a client shows; what a delete or a move must not lose counts
+// them all.
+func shownThreadCount(ctx context.Context, q querier, id string) (int64, error) {
+	var n int64
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM chat_threads WHERE workspace_id = ? AND `+botlane.NotLane(""), id).Scan(&n)
+	return n, err
+}
+
 func nowISO() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
 
 // generateID is databaseService.generateId(): Date.now() in base 36, then
@@ -573,7 +583,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	}
 	out := make([]any, 0, len(list))
 	for _, ws := range list {
-		n, err := threadCount(ctx, db, ws.ID())
+		n, err := shownThreadCount(ctx, db, ws.ID())
 		if err != nil {
 			return err
 		}
@@ -595,7 +605,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	if err != nil || ws == nil {
 		return err
 	}
-	n, err := threadCount(r.Context(), db, ws.ID())
+	n, err := shownThreadCount(r.Context(), db, ws.ID())
 	if err != nil {
 		return err
 	}

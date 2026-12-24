@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/recovery"
@@ -285,7 +286,7 @@ func SearchMessages(ctx context.Context, db *sql.DB, keyword string, o MessageSe
 		run := func(match string) error {
 			// A room member's hidden lane holds copies of the room and its
 			// drafts; the room itself is what is found.
-			where := append([]string{`messages_fts MATCH ?`, `COALESCE(t.is_incognito, 0) = 0`, `(NOT json_valid(t.metadata) OR json_extract(t.metadata, '$.botLane') IS NULL)`}, scopeSQL...)
+			where := append([]string{`messages_fts MATCH ?`, `COALESCE(t.is_incognito, 0) = 0`, botlane.NotLane("t.")}, scopeSQL...)
 			args := append([]any{match}, scopeArgs...)
 			// Rows whose text is not the user's to find (tool-only turns,
 			// recovery injections, room passes) are dropped after the

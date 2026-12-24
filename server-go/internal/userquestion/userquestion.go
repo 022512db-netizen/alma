@@ -91,6 +91,10 @@ type Dispatcher struct {
 	// NonInteractive is isNonInteractiveThread: automated threads (cron,
 	// the chat channels) have no one to answer.
 	NonInteractive func(threadID string) bool
+	// ShownThread is the thread a card is shown under, where that is not
+	// the thread that asked (a bot room member's hidden lane asks in its
+	// room). nil: the thread that asked.
+	ShownThread func(threadID string) string
 
 	mu        sync.Mutex
 	pending   map[string]*entry
@@ -209,7 +213,9 @@ func (d *Dispatcher) Request(ctx context.Context, in Input) Result {
 		req.Set("source", in.Source)
 	}
 	req.Set("questions", questions)
-	if in.ThreadID != nil {
+	if tid, ok := in.ThreadID.(string); ok && tid != "" && d.ShownThread != nil {
+		req.Set("threadId", d.ShownThread(tid))
+	} else if in.ThreadID != nil {
 		req.Set("threadId", in.ThreadID)
 	}
 	if in.Metadata != nil {

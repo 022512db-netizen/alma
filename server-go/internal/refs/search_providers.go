@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/fileagents"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -346,7 +347,7 @@ func (c *searchCtx) date() ([]candidate, error) {
 // ---- thread-scoped kinds ---------------------------------------------------
 
 func (c *searchCtx) thread() ([]candidate, error) {
-	rows, err := c.rows([]string{"chat_threads"}, `SELECT id, title, model, is_incognito, is_favorited, updated_at FROM chat_threads WHERE prompt_app_id IS NULL ORDER BY is_favorited DESC, is_favorite_pinned DESC, favorite_pinned_order DESC, updated_at DESC`)
+	rows, err := c.rows([]string{"chat_threads"}, `SELECT id, title, model, is_incognito, is_favorited, updated_at FROM chat_threads WHERE prompt_app_id IS NULL AND `+botlane.NotLane("")+` ORDER BY is_favorited DESC, is_favorite_pinned DESC, favorite_pinned_order DESC, updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}

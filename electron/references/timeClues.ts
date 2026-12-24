@@ -9,6 +9,7 @@ export type { TimeClueIndexResult, TimeClueParser } from './timeClueState';
 import { formatMessageUri, formatReferenceUri } from '../../shared/lib/references/core';
 import { naturalDateRange, type DateReferenceRange } from '../../shared/lib/references/dateRange';
 import { uiMessageText } from './messageText';
+import { notBotLaneSql } from '../bot-lane';
 import { acknowledgeTeamTimeClues, ignoreTeamTimeClue, readTeamTimeClues, type TeamIndexedTimeClue } from './teamTimeClues';
 
 export const TIME_CLUES_MIGRATION = `
@@ -221,7 +222,7 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
             `SELECT c.id,c.thread_id,c.clue,m.id AS message_id,m.slot_id,m.created_at,m.metadata,t.title,
       EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id) AS seen
       FROM message_time_clues c JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
-      WHERE t.is_incognito=0 AND c.ignored=0 AND (${coversRange} OR c.thread_id=?)
+      WHERE t.is_incognito=0 AND ${notBotLaneSql('t.')} AND c.ignored=0 AND (${coversRange} OR c.thread_id=?)
       AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)
       ORDER BY CASE WHEN ${coversRange} THEN 0 ELSE 1 END,c.date IS NULL,c.date,m.created_at,c.id LIMIT 51 OFFSET ?`
         )
@@ -251,7 +252,7 @@ export function readTimeClues(db: DatabaseService, range: DateReferenceRange, th
         .prepare(
             `SELECT COUNT(*) AS count FROM message_time_clues c
         JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
-        WHERE ${coversRange} AND ${coversDay} AND t.is_incognito=0 AND c.ignored=0
+        WHERE ${coversRange} AND ${coversDay} AND t.is_incognito=0 AND ${notBotLaneSql('t.')} AND c.ignored=0
         AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)
         AND NOT EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id)`
         )

@@ -510,7 +510,7 @@ func (a *App) sbFetchThreads() {
 			}
 			live := ts[:0:0]
 			for _, t := range ts {
-				if !a.goneThreads[t.ID] {
+				if !a.goneThreads[t.ID] && !neverListed(t) {
 					live = append(live, t)
 				}
 			}
@@ -577,6 +577,7 @@ type sbMeta struct {
 	ShowHiddenFiles bool           `json:"showHiddenFiles"` // artifacts_state.go
 
 	hasTeamChannel      bool
+	hasBotLane          bool // a bot room member's hidden thread
 	isCronTruthy        bool
 	hasPersonalRun      bool
 	personalRunFollowUp bool
@@ -621,6 +622,7 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		IsCron          any             `json:"isCron"`
 		ShowHiddenFiles bool            `json:"showHiddenFiles"`
 		TeamChannel     json.RawMessage `json:"teamChannel"`
+		BotLane         json.RawMessage `json:"botLane"`
 		PersonalRun     json.RawMessage `json:"personalRun"`
 		SnoozedUntil    string          `json:"snoozedUntil"`
 		SnoozeReason    string          `json:"snoozeReason"`
@@ -661,6 +663,9 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		}
 		if tc := bytes.TrimSpace(raw.TeamChannel); len(tc) > 0 && !bytes.Equal(tc, jsonNullBytes) && !bytes.Equal(tc, jsonFalseBytes) {
 			m.hasTeamChannel = true
+		}
+		if bl := bytes.TrimSpace(raw.BotLane); len(bl) > 0 && !bytes.Equal(bl, jsonNullBytes) {
+			m.hasBotLane = true
 		}
 		if prRaw := bytes.TrimSpace(raw.PersonalRun); len(prRaw) > 0 &&
 			!bytes.Equal(prRaw, jsonNullBytes) &&

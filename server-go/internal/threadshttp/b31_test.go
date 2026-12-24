@@ -17,6 +17,8 @@ func TestB31BatchDeleteIDs(t *testing.T) {
 	for _, r := range [][2]string{{"t1", `50%_off\ sale`}, {"t2", `50XYoff\ sale`}, {"t3", "other"}} {
 		exec(t, db, `INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES (?, ?, '2026-01-01', '2026-01-01')`, r[0], r[1])
 	}
+	// A bot room member's hidden thread the title would match too.
+	exec(t, db, `INSERT INTO chat_threads (id, title, created_at, updated_at, metadata) VALUES ('lane', '50%_off\ lane', '2026-01-01', '2026-01-01', '{"teamChannel":true,"botLane":{"botId":"alma","roomThreadId":"r1"}}')`)
 	body := func(s string) *jsonx.Object {
 		v, err := jsonx.Parse([]byte(s))
 		if err != nil {

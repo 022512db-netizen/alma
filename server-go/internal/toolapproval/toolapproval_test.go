@@ -800,3 +800,33 @@ func TestApproveWaiting(t *testing.T) {
 		t.Fatal("AutoApproveOn")
 	}
 }
+
+// A bot room member asks from its hidden lane: the card is its room's, the
+// grant and the waiting clock stay the lane's.
+func TestShownThread(t *testing.T) {
+	ask_(t)
+	d := &Dispatcher{ShownThread: func(id string) string { return strings.Replace(id, "lane1", "room1", 1) }}
+	rec, _ := listen(d)
+	in := strings.Replace(safeBashIn, `"t1"`, `"lane1"`, 1)
+	ch := ask(t, d, context.Background(), in)
+	id := shown(t, rec)
+	if p := jsonx.MarshalString(d.Pending()); !strings.Contains(p, `"threadId":"room1"`) || strings.Contains(p, "lane1") {
+		t.Fatalf("card %s", p)
+	}
+	if ev := rec.all()[0]; strings.Contains(ev, "lane1") {
+		t.Fatalf("event %s", ev)
+	}
+	if waiting, _ := d.WaitState("lane1"); !waiting {
+		t.Fatal("the lane's turn clock runs while its card waits")
+	}
+	d.Respond(id, obj(t, `{"action":"allow_always"}`))
+	wait(t, ch)
+	if got := d.Request(context.Background(), InputFrom(obj(t, in))); got.Action != "allow_always" {
+		t.Fatalf("the lane asks again: %+v", got)
+	}
+	ch = ask(t, d, context.Background(), strings.Replace(safeBashIn, `"t1"`, `"room1"`, 1))
+	d.Respond(shown(t, rec), false)
+	if got := wait(t, ch); got.Approved {
+		t.Fatal("the lane's grant covers the room")
+	}
+}

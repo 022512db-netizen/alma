@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -327,7 +328,7 @@ func (s *Service) readClues(r *http.Request, db *sql.DB, rng *dateRange, threadI
 	rows, err := db.QueryContext(ctx, `SELECT c.id,c.thread_id,c.clue,m.id AS message_id,m.slot_id,m.created_at,m.metadata,t.title,
       EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id) AS seen
       FROM message_time_clues c JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
-      WHERE t.is_incognito=0 AND c.ignored=0 AND (`+coversRange+` OR c.thread_id=?)
+      WHERE t.is_incognito=0 AND `+botlane.NotLane("t.")+` AND c.ignored=0 AND (`+coversRange+` OR c.thread_id=?)
       AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)
       ORDER BY CASE WHEN `+coversRange+` THEN 0 ELSE 1 END,c.date IS NULL,c.date,m.created_at,c.id LIMIT 51 OFFSET ?`,
 		day, rng.endDate, rng.startDate, threadID, rng.endDate, rng.startDate, offset)
@@ -385,7 +386,7 @@ func (s *Service) readClues(r *http.Request, db *sql.DB, rng *dateRange, threadI
 	var unread int64
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) AS count FROM message_time_clues c
         JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
-        WHERE `+coversRange+` AND `+coversDay+` AND t.is_incognito=0 AND c.ignored=0
+        WHERE `+coversRange+` AND `+coversDay+` AND t.is_incognito=0 AND `+botlane.NotLane("t.")+` AND c.ignored=0
         AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)
         AND NOT EXISTS(SELECT 1 FROM time_clue_seen s WHERE s.day=? AND s.clue_id=c.id)`,
 		rng.endDate, rng.startDate, day, day, day).Scan(&unread); err != nil {
@@ -557,7 +558,7 @@ func (s *Service) timeClueDays(w http.ResponseWriter, r *http.Request, _ []byte,
 		return rows.Err() == nil
 	}
 	if !read(`SELECT c.date,c.end_date FROM message_time_clues c JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
-             WHERE t.is_incognito=0 AND c.ignored=0 AND c.date<? AND COALESCE(c.end_date,c.date)>=?
+             WHERE t.is_incognito=0 AND ` + botlane.NotLane("t.") + ` AND c.ignored=0 AND c.date<? AND COALESCE(c.end_date,c.date)>=?
              AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)`) {
 		return errDefer
 	}

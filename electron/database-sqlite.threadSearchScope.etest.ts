@@ -43,6 +43,18 @@ describe('thread search source scope in actual SQLite', () => {
         expect(discovery.every(row => row.messages.length === 0)).toBe(true);
         expect(read).not.toHaveBeenCalled();
     });
+    it("never finds a bot room member's hidden thread, by title or by what it says (postmortem 450)", () => {
+        const chat = db.createThread('Lane fixture chat');
+        const lane = db.createThread('Lane fixture lane');
+        const word = db.createThread('Lane fixture word');
+        db.updateThread(lane.id, { metadata: { botLane: { botId: 'alma', roomThreadId: 'room' } } });
+        db.updateThread(word.id, { metadata: { note: '"botLane"' } });
+        for (const thread of [chat, lane, word])
+            db.addMessage(thread.id, { id: `lane-${thread.id}`, role: 'user', parts: [{ type: 'text', text: 'quarterly paragraph' }] });
+        const shown = [chat.id, word.id].sort();
+        for (const query of ['Lane fixture', 'quarterly paragraph', 'La'])
+            expect(db.searchThreads(query).map(row => row.id).sort()).toEqual(shown);
+    });
     it('rejects nonexistent project membership without corrupting the original source', () => {
         const thread = db.createThread('Orphan fixture');
         expect(() => db.updateThread(thread.id, { workspaceId: 'removed-project' })).toThrow('FOREIGN KEY');

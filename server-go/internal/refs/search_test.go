@@ -96,9 +96,11 @@ func searchService(t *testing.T) (*Service, func(path string) (int, string, erro
 	t.Helper()
 	s, g, db := testService(t)
 	for _, q := range []string{
-		`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, prompt_app_id TEXT, is_incognito INTEGER DEFAULT 0, is_favorited INTEGER DEFAULT 0, is_favorite_pinned INTEGER DEFAULT 0, favorite_pinned_order INTEGER, workspace_id TEXT, artifact_workspace_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, prompt_app_id TEXT, is_incognito INTEGER DEFAULT 0, is_favorited INTEGER DEFAULT 0, is_favorite_pinned INTEGER DEFAULT 0, favorite_pinned_order INTEGER, workspace_id TEXT, artifact_workspace_id TEXT, metadata TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`INSERT INTO chat_threads (id, title, model, is_favorited, created_at, updated_at) VALUES ('t1','Budget review','m1',0,'a','2026-01-03'),('t2','Budget notes',NULL,1,'a','2026-01-02'),('t3','Other',NULL,0,'a','2026-01-04')`,
 		`INSERT INTO chat_threads (id, title, is_incognito, created_at, updated_at) VALUES ('t4','Budget secret',1,'a','2026-01-05')`,
+		// A bot room member's hidden lane: no result of any search below.
+		`INSERT INTO chat_threads (id, title, metadata, is_favorited, created_at, updated_at) VALUES ('t5','Budget lane','{"botLane":{"botId":"alma","roomThreadId":"t1"}}',1,'a','2026-01-06')`,
 		`CREATE TABLE prompts (id TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT NOT NULL, sort_order INTEGER DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`INSERT INTO prompts VALUES ('p1','Budget prompt','Write the budget',0,'a','a')`,
 		`CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, models TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`,

@@ -41,6 +41,16 @@ sealed class JsonValue {
     val array: List<JsonValue>? get() = (this as? Arr)?.value
     val obj: Map<String, JsonValue>? get() = (this as? Obj)?.value
     val isNull: Boolean get() = this is Null
+    /** Whether JavaScript, and so the server, takes it as on: a missing,
+     *  null, false, 0 or "" one is off. */
+    val truthy: Boolean
+        get() = when (this) {
+            Null -> false
+            is Bool -> value
+            is Num -> value != 0.0 && !value.isNaN()
+            is Str -> value.isNotEmpty()
+            is Arr, is Obj -> true
+        }
 
     /** Compact JSON text, slashes unescaped (like `.withoutEscapingSlashes`). */
     val text: String get() = StringBuilder().also { write(it) }.toString()

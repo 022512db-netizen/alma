@@ -10,7 +10,7 @@
  * activePath (CLAUDE.md, postmortem/011).
  *
  * Left alone: favorited and pinned chats, one still generating, GTD To Do and
- * In Progress, Cron / prompt-app / team-channel threads (never in the list),
+ * In Progress, Cron / prompt-app / team-channel / room-lane threads (never in the list),
  * and one this pass archived before and someone brought back with nothing
  * new since (autoArchivedAt >= its last activity) — Unarchive must stick.
  *
@@ -21,6 +21,8 @@
  * sweep when it is in front; ALMA_GO_THREAD_AUTO_ARCHIVE=1 then keeps this one
  * idle.
  */
+
+import { isBotLaneThread } from './bot-lane';
 
 export const AUTO_ARCHIVE_SETTING = 'chat.autoArchiveInactiveDays';
 /** The choices Settings offers (0 = Off). Any positive number works from the CLI. */
@@ -104,7 +106,7 @@ export function autoArchivePatch(
     if (truthy(row.is_generating) || busy?.(row.id)) return null;
     if ((row.prompt_app_id != null && row.prompt_app_id !== '') || truthy(meta.isCron) || (row.title ?? '').startsWith('⏰ Cron:')) return null;
     // A bot's own chat stays: the sidebar's Bots group opens it (Discord: cheng).
-    if (truthy(meta.teamChannel) || truthy(meta.botDm)) return null;
+    if (truthy(meta.teamChannel) || isBotLaneThread({ metadata: meta }) || truthy(meta.botDm)) return null;
     const last = later(row.updated_at, row.last_message_at);
     if (last === '' || last >= cutoffIso) return null;
     // Archived here once and brought back with nothing new since: it stays.

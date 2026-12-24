@@ -644,7 +644,7 @@ class AppModel {
         if (!threadsLoaded && threads.isEmpty()) {
             threadCache?.list()?.let { cached ->
                 api.listing = cached.listing
-                threads = cached.threads.sortedByDescending { it.updatedAt }
+                threads = listed(cached.threads)
                 if (workspaces.isEmpty()) workspaces = cached.workspaces
             }
         }
@@ -957,7 +957,7 @@ class AppModel {
             loadPhoneProjectOrder()
             TerminalScheme.noteMacThemes(settings.darkTheme, settings.lightTheme)
             this.models = models
-            this.threads = threads.sortedByDescending { it.updatedAt }
+            this.threads = listed(threads)
             this.workspaces = w.await() ?: this.workspaces
             this.threadLabels = l.await() ?: this.threadLabels
             threadsLoaded = true
@@ -1440,7 +1440,7 @@ class AppModel {
         val t = runCatching { api.threads() }.getOrNull()
         if (this.api !== api) return
         if (t != null && threadsFetchSeq == tSeq) {
-            threads = t.sortedByDescending { it.updatedAt }
+            threads = listed(t)
             newReplies.load()
             newReplies.applyReadAt(threads)
         }
@@ -1493,7 +1493,7 @@ class AppModel {
     /** Tests and screenshots: a loaded chat list with no computer behind it
      *  (iOS devSeedThreads / devSeedUnseen). */
     fun devSeedThreads(threads: List<ChatThread>, workspaces: List<Workspace>, unseen: Map<String, java.time.Instant> = emptyMap()) {
-        this.threads = threads.sortedByDescending { it.updatedAt }
+        this.threads = listed(threads)
         this.workspaces = workspaces
         threadsLoaded = true
         status = ConnectionStatus.Online
@@ -2123,10 +2123,7 @@ class AppModel {
     }
 
     private fun upsert(t: ChatThread) {
-        val list = threads.toMutableList()
-        val i = list.indexOfFirst { it.id == t.id }
-        if (i >= 0) list[i] = t else list.add(0, t)
-        threads = list.sortedByDescending { it.updatedAt }
+        threads = withThread(threads, t)
         if (t.leadParentId != null) newReplies.pruneSuppressed()
     }
 
@@ -2509,7 +2506,7 @@ class AppModel {
             "thread_created", "thread_updated" -> {
                 val t = ChatThread.from(e.data)
                 // A herdr follow-up posts back to the main conversation: not listed (X: @khoilv).
-                if (t != null && !(e.type == "thread_created" && e.data["metadata"]?.get("teamChannel") != null) && !isHerdrFollowUp(e.data)) upsert(t)
+                if (t != null && !isHerdrFollowUp(e.data)) upsert(t)
                 // Restored on another device: out of Recently Deleted.
                 if (t != null && e.type == "thread_created" && trash?.any { it.id == t.id } == true) trash = trash?.filter { it.id != t.id }
             }
@@ -2581,6 +2578,24 @@ internal fun isHerdrFollowUp(thread: JsonValue): Boolean {
     if (run["herdrFollowUp"]?.bool == true) return true
     val title = thread["title"]?.string ?: return false
     return run["kind"]?.string == "dispatch" && (title == "herdr" || title.startsWith("herdr · "))
+}
+
+/** The server's list as [AppModel.threads] holds it: newest first, without the
+ *  threads that are no conversation ([ChatThread.isHidden]). The copy the next
+ *  difference applies to (`api.listing`) keeps every row. */
+internal fun listed(list: List<ChatThread>): List<ChatThread> =
+    list.filter { !it.isHidden }.sortedByDescending { it.updatedAt }
+
+/** [AppModel.threads] after a thread_created or thread_updated of [t]. A bot
+ *  room member's own thread, or a team channel, is never listed, and one that
+ *  got in goes; the same list when there is nothing to take out, so no view
+ *  is drawn again for it. */
+internal fun withThread(threads: List<ChatThread>, t: ChatThread): List<ChatThread> {
+    val i = threads.indexOfFirst { it.id == t.id }
+    if (t.isHidden) return if (i < 0) threads else threads.filter { it.id != t.id }
+    val list = threads.toMutableList()
+    if (i >= 0) list[i] = t else list.add(0, t)
+    return list.sortedByDescending { it.updatedAt }
 }
 
 /** The Lead child notification rule, as on the computer (server lead_mute.go). */

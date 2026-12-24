@@ -216,3 +216,22 @@ func TestServeNode(t *testing.T) {
 		t.Fatalf("%s", got)
 	}
 }
+
+// A bot room member asks from its hidden lane: the card is its room's, and
+// the lane's own stop still cancels it.
+func TestShownThread(t *testing.T) {
+	d := &Dispatcher{ShownThread: func(id string) string { return strings.Replace(id, "lane1", "room1", 1) }}
+	rec := listen(d)
+	ch := ask(d, context.Background(), strings.Replace(twoQs, `"t1"`, `"lane1"`, 1), t)
+	<-rec.shown
+	if p := jsonx.MarshalString(d.Pending()); !strings.Contains(p, `"threadId":"room1"`) || strings.Contains(p, "lane1") {
+		t.Fatalf("card %s", p)
+	}
+	if waiting, _ := d.WaitState("lane1"); !waiting {
+		t.Fatal("the lane's turn clock runs while its card waits")
+	}
+	d.CancelThread("lane1")
+	if res := <-ch; res.Action != "cancel" {
+		t.Fatalf("result %+v", res)
+	}
+}

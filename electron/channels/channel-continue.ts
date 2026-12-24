@@ -42,12 +42,12 @@ function truthy(v: unknown): boolean {
 
 /**
  * What keeps a thread out of the desktop list or marks it as the system's:
- * cron runs, team channels, personal-agent runs, lead children and archived threads.
+ * cron runs, team channels, room lanes, personal-agent runs, lead children and archived threads.
  */
 function hidden(title: string, meta: Record<string, unknown> | null): boolean {
     if (title.startsWith('⏰ Cron:')) return true;
     if (!meta) return false;
-    for (const k of ['isCron', 'cronFor', 'teamChannel', 'personalRun', 'leadParentId']) {
+    for (const k of ['isCron', 'cronFor', 'teamChannel', 'botLane', 'personalRun', 'leadParentId']) {
         if (truthy(meta[k])) return true;
     }
     return meta.gtdStatus === 'archived';

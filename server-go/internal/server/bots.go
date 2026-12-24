@@ -349,6 +349,9 @@ func (s *Server) createThreadForBots(ctx context.Context, title, model string, m
 	if err != nil {
 		return "", err
 	}
+	if meta != nil && meta.Val("botLane") != nil {
+		s.lanes.Add(id)
+	}
 	if row != nil && s.Threads != nil {
 		_ = s.Threads.Broadcast(ctx, "thread_created", json.RawMessage(jsonx.Marshal(row)), nil)
 	}
@@ -894,6 +897,23 @@ func (s *Server) isRoomLane(ctx context.Context, threadID string) bool {
 	}
 	var one int
 	return db.QueryRowContext(ctx, `SELECT 1 FROM "chat_threads" WHERE "id" = ? AND json_valid("metadata") AND json_extract("metadata", '$.botLane.roomThreadId') IS NOT NULL`, threadID).Scan(&one) == nil
+}
+
+// shownThread is the thread a card raised in threadID belongs to on screen:
+// a lane's question or approval is its room's, which the user can open.
+func (s *Server) shownThread(threadID string) string {
+	if !s.lanes.Has(threadID) {
+		return threadID
+	}
+	db := s.DB()
+	if db == nil {
+		return threadID
+	}
+	var room sql.NullString
+	if db.QueryRow(`SELECT json_extract("metadata", '$.botLane.roomThreadId') FROM "chat_threads" WHERE "id" = ? AND json_valid("metadata")`, threadID).Scan(&room) != nil || room.String == "" {
+		return threadID
+	}
+	return room.String
 }
 
 // ── serverBotHost: bots.RoomHost implementation ─────────────────────────

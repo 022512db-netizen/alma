@@ -168,7 +168,7 @@ func autoArchivePatch(c aaCandidate, cutoff, now string, busy func(string) bool)
 	if c.generating || (busy != nil && busy(c.id)) {
 		return nil
 	}
-	if c.promptApp || aaTruthy(meta["isCron"]) || strings.HasPrefix(c.title, "⏰ Cron:") || aaTruthy(meta["teamChannel"]) || aaTruthy(meta["botDm"]) {
+	if c.promptApp || aaTruthy(meta["isCron"]) || strings.HasPrefix(c.title, "⏰ Cron:") || aaTruthy(meta["teamChannel"]) || meta["botLane"] != nil || aaTruthy(meta["botDm"]) {
 		return nil
 	}
 	last := c.updatedAt

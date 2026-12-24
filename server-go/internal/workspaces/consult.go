@@ -37,6 +37,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -804,7 +805,7 @@ func (s *Service) generate(ctx context.Context, m provider.LanguageModel, timeou
 
 // recentThreads is getThreadsByWorkspaceId(id).slice(0, 10): [id, title].
 func recentThreads(ctx context.Context, db *sql.DB, id string) ([][2]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id, title FROM chat_threads WHERE workspace_id = ? ORDER BY updated_at DESC`, id)
+	rows, err := db.QueryContext(ctx, `SELECT id, title FROM chat_threads WHERE workspace_id = ? AND `+botlane.NotLane("")+` ORDER BY updated_at DESC`, id)
 	if err != nil {
 		return nil, errDefer
 	}

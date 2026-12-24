@@ -119,6 +119,9 @@ func (s *Server) createThreadGo(ctx context.Context, title, model string, meta *
 	if err != nil {
 		return "", false, nil // rolled back: Node writes it
 	}
+	if meta.Val("botLane") != nil {
+		s.lanes.Add(id) // before its thread_created: no client hears of it
+	}
 	if s.Threads != nil {
 		if err := s.Threads.Broadcast(ctx, "thread_created", row, nil); err != nil {
 			log.Printf("[Personal] thread_created: %v", err)

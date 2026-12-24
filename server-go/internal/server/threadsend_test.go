@@ -128,6 +128,7 @@ INSERT INTO chat_threads VALUES ('b', 'new:n1', '2026-01-03', NULL, '{"teamChann
 INSERT INTO chat_threads VALUES ('c', 'old:m2', '2026-01-02', NULL, '{}');
 INSERT INTO chat_threads VALUES ('d', 'x:y', '2026-01-04', 'app', NULL);
 INSERT INTO chat_threads VALUES ('e', 'z:z', '2026-01-05', NULL, NULL);
+INSERT INTO chat_threads VALUES ('f', 'lane:m', '2026-01-06', NULL, '{"botLane":{"botId":"alma","roomThreadId":"a"}}');
 `)
 	got, why := enabledModelStrings(ctx, db)
 	if why != "" || strings.Join(got, ",") != "new:n1,old:m1,old:m2" {

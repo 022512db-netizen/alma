@@ -9,6 +9,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { databaseService, type ReferenceSnippetRow } from '../database-sqlite';
 import type { ChatMessage, ChatThread, Workspace } from '../database-schema';
+import { isBotLaneThread } from '../bot-lane';
 import { skillsManager } from '../skills/skillsManager';
 import { getManagedAgentsSettings } from '../tools/managedAgents';
 import {
@@ -201,7 +202,9 @@ const dateProvider: ReferenceProvider = {
 const threadProvider: ReferenceProvider = {
     kind: 'thread',
     async search({ query, limit = 8, favoritesOnly }, ctx) {
-        const threads = databaseService.getAllThreads().filter(t => !t.isIncognito && t.id !== ctx.threadId && (!favoritesOnly || t.isFavorited));
+        const threads = databaseService
+            .getAllThreads()
+            .filter(t => !t.isIncognito && !isBotLaneThread(t) && t.id !== ctx.threadId && (!favoritesOnly || t.isFavorited));
         if (!query) {
             return threads.slice(0, limit).map(t => threadCandidate(t, 1));
         }
@@ -557,7 +560,10 @@ const projectProvider: ReferenceProvider = {
     async resolve(ref) {
         const ws = databaseService.getWorkspaceById(ref.id);
         if (!ws) return null;
-        const threads = databaseService.getThreadsByWorkspaceId(ws.id).slice(0, 5);
+        const threads = databaseService
+            .getThreadsByWorkspaceId(ws.id)
+            .filter(t => !isBotLaneThread(t))
+            .slice(0, 5);
         const host = hostLabel(ws);
         const name = ws.name || path.basename(ws.path);
         const plan = (() => {

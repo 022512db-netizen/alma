@@ -48,13 +48,13 @@ func HelpLine(l Lang) string {
 }
 
 // hidden is what keeps a thread out of the desktop list or marks it as
-// the system's: cron runs, team channels, personal-agent runs, lead
+// the system's: cron runs, team channels, room lanes, personal-agent runs, lead
 // children and archived threads.
 func hidden(title string, meta map[string]any) bool {
 	if strings.HasPrefix(title, "⏰ Cron:") {
 		return true
 	}
-	for _, k := range []string{"isCron", "cronFor", "teamChannel", "personalRun", "leadParentId"} {
+	for _, k := range []string{"isCron", "cronFor", "teamChannel", "botLane", "personalRun", "leadParentId"} {
 		if truthy(meta[k]) {
 			return true
 		}

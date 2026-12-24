@@ -112,6 +112,7 @@ func (d Decision) JSON() *jsonx.Object {
 type entry struct {
 	seq     uint64
 	request *jsonx.Object
+	thread  string // the thread that asked, which a grant is kept on
 	keys    []string
 	done    chan Decision
 	timer   *time.Timer
@@ -131,6 +132,10 @@ type Dispatcher struct {
 	// headless alma-server's only screen is the phone (Discord: dalek).
 	// nil: no phone.
 	Phones func() bool
+	// ShownThread is the thread a card is shown under, where that is not
+	// the thread that asked (a bot room member's hidden lane asks in its
+	// room). nil: the thread that asked.
+	ShownThread func(threadID string) string
 	// Notify pushes a card that was just raised to the paired phones (the
 	// phone's notification); it must not block. nil sends none.
 	Notify func(request *jsonx.Object)
@@ -660,7 +665,12 @@ func (d *Dispatcher) Request(ctx context.Context, in Input) Decision {
 		}
 	}
 
-	e := &entry{request: req, keys: keys, done: make(chan Decision, 1)}
+	tid, asked := in.threadID()
+	if asked && d.ShownThread != nil {
+		req.Set("threadId", d.ShownThread(tid))
+	}
+
+	e := &entry{request: req, thread: tid, keys: keys, done: make(chan Decision, 1)}
 	d.mu.Lock()
 	if d.pending == nil {
 		d.pending = map[string]*entry{}
@@ -684,7 +694,6 @@ func (d *Dispatcher) Request(ctx context.Context, in Input) Decision {
 		d.Notify(req)
 	}
 	// The thread's turn clocks stop while the card waits (WaitState).
-	tid, _ := in.threadID()
 	endWait := d.waits.Begin(tid)
 	defer endWait()
 	ev := jsonx.NewObject()
@@ -770,7 +779,7 @@ func (d *Dispatcher) Respond(requestID string, response any) bool {
 		if action != "allow_always" {
 			return
 		}
-		grantThread, _ = e.request.Val("threadId").(string)
+		grantThread = e.thread
 		grantKeys = e.keys
 		if d.grants == nil {
 			d.grants = map[string]bool{}

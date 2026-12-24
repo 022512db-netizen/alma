@@ -42,6 +42,7 @@ func TestG170RecentThreads(t *testing.T) {
 	add("fav", "", `{"activePath":["x"]}`, nil, 1, stamp(2))
 	add("cron", "Cron", `{"isCron":true}`, nil, 0, stamp(50))
 	add("run", "Run", `{"personalRun":{"id":"r"}}`, nil, 0, stamp(51))
+	add("lane", "Room lane", `{"botLane":{"botId":"alma","roomThreadId":"r"}}`, nil, 1, stamp(54))
 	add("chan", "Chan", nil, nil, 0, stamp(52))
 	add("oldchan", "Was a channel", `null`, nil, 0, stamp(40))
 	add("app", "App", `{}`, "p1", 0, stamp(53))

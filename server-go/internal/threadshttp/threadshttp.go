@@ -48,6 +48,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -508,7 +509,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		if len(list) > 30000 {
 			return httpx.ErrDefer // past SQLite's host-parameter limit: Node's 500
 		}
-		rows, err := threadsTable.AllRaw(db, `WHERE "id" IN (?`+strings.Repeat(", ?", len(list)-1)+`)`, list...)
+		rows, err := threadsTable.AllRaw(db, `WHERE "id" IN (?`+strings.Repeat(", ?", len(list)-1)+`) AND `+botlane.NotLane(""), list...)
 		if err != nil {
 			return httpx.ErrDefer
 		}
@@ -540,7 +541,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		out = []any{}
 		for _, v := range rows {
 			t := v.(*jsonx.Object)
-			if jsonx.Truthy(metaField(t, "teamChannel")) {
+			if jsonx.Truthy(metaField(t, "teamChannel")) || metaField(t, "botLane") != nil {
 				continue
 			}
 			if id, _ := t.Val("id").(string); mapped[id] {

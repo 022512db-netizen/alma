@@ -85,6 +85,10 @@ type Service struct {
 	// OnBroadcast sees each of Node's thread-sync broadcasts before it goes
 	// to the clients (the todo store reads todo_update); it must be quick.
 	OnBroadcast func(frame []byte)
+	// HiddenThread reports a thread no client shows (a bot room member's
+	// lane): its frames stop after OnBroadcast (hidden.go). It is asked for
+	// every frame, so it must not query; nil = none is hidden.
+	HiddenThread func(threadID string) bool
 	// OnTurnEnd is the turn-end fan-out (goal, recipes, crystal, brief) of
 	// a turn Go's hub announced while Node was idle, behind Node's gate in
 	// applyThreadSyncSideEffects: thread_generating isGenerating false, not
@@ -483,7 +487,7 @@ func (s *Service) onUpstream(msg []byte) bool {
 		if s.OnBroadcast != nil {
 			s.OnBroadcast(msg)
 		}
-		return false
+		return s.hiddenFrame(msg) // true: it goes no further (hidden.go)
 	}
 	var env envelope
 	if err := json.Unmarshal(msg, &env); err != nil {
@@ -592,7 +596,7 @@ func (s *Service) onUpstream(msg []byte) bool {
 		}
 		if !st.joined {
 			// B27: the client's first frame, its generating_snapshot, from Go's registry.
-			st.c.Send(s.snapshotFrame(env.ClientID, env.Payload))
+			st.c.Send(s.shownSnapshot(s.snapshotFrame(env.ClientID, env.Payload)))
 		} else {
 			st.c.Send([]byte(env.Payload))
 		}

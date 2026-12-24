@@ -1,6 +1,7 @@
 import type { DatabaseService } from '../database-sqlite';
 import type { DateReferenceRange } from '../../shared/lib/references/dateRange';
 import { scheduledDateSources, type ScheduledDateJob } from './scheduledDateSources';
+import { notBotLaneSql } from '../bot-lane';
 
 const dayMs = 86400000;
 
@@ -31,7 +32,7 @@ export function readTimeClueDays(db: DatabaseService, range: DateReferenceRange,
     const rows = sqlite
         .prepare(
             `SELECT c.date,c.end_date FROM message_time_clues c JOIN chat_messages m ON m.id=c.message_id JOIN chat_threads t ON t.id=c.thread_id
-             WHERE t.is_incognito=0 AND c.ignored=0 AND c.date<? AND COALESCE(c.end_date,c.date)>=?
+             WHERE t.is_incognito=0 AND ${notBotLaneSql('t.')} AND c.ignored=0 AND c.date<? AND COALESCE(c.end_date,c.date)>=?
              AND EXISTS(SELECT 1 FROM json_each(json_extract(t.metadata,'$.activePath')) p WHERE p.value=m.id)`
         )
         .all(range.endDate, range.startDate) as Array<{ date: string; end_date: string | null }>;

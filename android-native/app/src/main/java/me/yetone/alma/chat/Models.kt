@@ -43,6 +43,12 @@ data class ChatThread(
      *  list asks for every chat on each render. */
     val isBackgroundRun: Boolean = raw["metadata"]?.get("personalRun")?.isNull == false
 
+    /** No conversation of the person's, so in no list, search or count: the
+     *  hidden thread a bot room's member thinks in (`metadata.botLane`,
+     *  "Room lane · …"), or a team channel. `AppModel.threads` never holds
+     *  one (postmortem/450). */
+    val isHidden: Boolean = raw["metadata"]?.get("botLane")?.isNull == false || raw["metadata"]?.get("teamChannel")?.truthy == true
+
     /** The bot this is (or was) the 1:1 chat of (`metadata.botDm`). */
     val botDmId: String? = raw["metadata"]?.get("botDm")?.get("botId")?.string
 

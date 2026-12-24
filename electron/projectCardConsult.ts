@@ -22,6 +22,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { app as electronApp } from './headless/electron-shim';
 import { databaseService } from './database-sqlite';
+import { isBotLaneThread } from './bot-lane';
 import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
@@ -477,6 +478,7 @@ export function registerProjectCardConsultRoutes(app: Application): void {
 
         const recentTitles = databaseService
             .getThreadsByWorkspaceId(ws.id)
+            .filter(t => !isBotLaneThread(t))
             .slice(0, 10)
             .map(t => t.title)
             .filter((t): t is string => typeof t === 'string' && t.length > 0);

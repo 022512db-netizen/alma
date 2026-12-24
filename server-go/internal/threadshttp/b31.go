@@ -41,6 +41,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/msgtree"
@@ -88,10 +89,10 @@ func batchDeleteIDs(ctx context.Context, db *sql.DB, in *jsonx.Object) ([]string
 		)
 		if useThreadTitleFts(db, trimmed) {
 			rows, err = db.QueryContext(ctx,
-				`SELECT t.id FROM chat_threads_title_fts f JOIN chat_threads t ON t.rowid = f.rowid WHERE chat_threads_title_fts MATCH ? AND t.title LIKE ? ESCAPE '\'`,
+				`SELECT t.id FROM chat_threads_title_fts f JOIN chat_threads t ON t.rowid = f.rowid WHERE chat_threads_title_fts MATCH ? AND t.title LIKE ? ESCAPE '\' AND `+botlane.NotLane("t."),
 				quoteFtsTrigram(trimmed), likeArg)
 		} else {
-			rows, err = db.QueryContext(ctx, `SELECT id FROM chat_threads WHERE title LIKE ? ESCAPE '\'`, likeArg)
+			rows, err = db.QueryContext(ctx, `SELECT id FROM chat_threads WHERE title LIKE ? ESCAPE '\' AND `+botlane.NotLane(""), likeArg)
 		}
 		if err != nil {
 			return nil, false

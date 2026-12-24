@@ -51,6 +51,7 @@ import { normalizeReplyTo, replyOrCitesContextText, withNormalizedReplyTo } from
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
 import { prepareVoiceAudio } from './personal/voiceAudio';
 import { isHerdrFollowUpThread } from './personal/herdrFollowUp';
+import { isBotLaneThread, notBotLaneSql } from './bot-lane';
 import { stripMarkdownForSpeech } from './tts/sherpa/text-clean';
 import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent, type TeamPostForClues } from './references/teamTimeClues';
 import { matchesCronGenerationStop, type CronGenerationIdentity } from './cronGenerationOwnership';
@@ -10055,7 +10056,10 @@ Write it in the same language as the user's message (or the agent's reply if the
                 // only GLM) has no auto-detected tool model but still has a default.
                 const resolved = await resolveConsultModel(undefined, parseProjectConfig((ws as { projectConfig?: string | null }).projectConfig));
                 if (!resolved) return res.status(503).json({ error: 'No model available to draft — set a default chat model or a tool model in Settings.' });
-                const recentThreads = databaseService.getThreadsByWorkspaceId(ws.id).slice(0, 10);
+                const recentThreads = databaseService
+                    .getThreadsByWorkspaceId(ws.id)
+                    .filter(t => !isBotLaneThread(t))
+                    .slice(0, 10);
                 const { generateText } = await import('ai');
                 const result = await generateText({
                     model: resolved.model as never,
@@ -16530,7 +16534,9 @@ Write it in the same language as the user's message (or the agent's reply if the
             // bookkeeping in metadata (activePath…), which is most of the
             // payload and of the parse time. Other clients get full rows.
             const listOnly = req.query.fields === 'list';
-            const threads = (listOnly ? databaseService.getThreadListItems() : databaseService.getAllThreads()).filter(t => !t.metadata?.teamChannel);
+            const threads = (listOnly ? databaseService.getThreadListItems() : databaseService.getAllThreads()).filter(
+                t => !t.metadata?.teamChannel && !isBotLaneThread(t)
+            );
             const showExternal = req.query.showExternal === 'true';
             // `includeCron=true` (alma threads --cron): the cron-run threads
             // too, so a plugin can find their ids (Discord: Lutra.x).
@@ -17038,7 +17044,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 const sqlite = databaseService.getSqlite();
                 if (!sqlite) return { status: 500, body: { error: 'Database not available' } };
                 const escaped = titlePattern.trim().replace(/[\\%_]/g, ch => '\\' + ch);
-                const rows = sqlite.prepare(`SELECT id FROM chat_threads WHERE title LIKE ? ESCAPE '\\'`).all(`%${escaped}%`) as Array<{ id: string }>;
+                const rows = sqlite.prepare(`SELECT id FROM chat_threads WHERE title LIKE ? ESCAPE '\\' AND ${notBotLaneSql()}`).all(`%${escaped}%`) as Array<{ id: string }>;
                 for (const r of rows) ids.add(r.id);
             }
             if (ids.size === 0) {
@@ -36755,7 +36761,7 @@ ${memoryList}`;
             async () => {
                 const threads = databaseService
                     .getThreadListItems()
-                    .filter(t => (t.metadata as Record<string, unknown> | null | undefined)?.isolated !== true);
+                    .filter(t => (t.metadata as Record<string, unknown> | null | undefined)?.isolated !== true && !isBotLaneThread(t));
                 return threads.map(t => ({
                     id: t.id,
                     title: t.title ?? undefined,
@@ -39462,7 +39468,7 @@ ${memoryList}`;
             const defaultWorkspaceId = databaseService.getOrCreateDefaultWorkspace().id;
             const workspacesWithCounts = workspacesList.map(ws => ({
                 ...ws,
-                threadCount: databaseService.getThreadCountByWorkspaceId(ws.id),
+                threadCount: databaseService.getShownThreadCountByWorkspaceId(ws.id),
                 isDefault: ws.id === defaultWorkspaceId,
             }));
 
@@ -39485,7 +39491,7 @@ ${memoryList}`;
             }
 
             const countStart = Date.now();
-            const threadCount = databaseService.getThreadCountByWorkspaceId(workspace.id);
+            const threadCount = databaseService.getShownThreadCountByWorkspaceId(workspace.id);
             const countTime = Date.now() - countStart;
             const totalTime = Date.now() - startTime;
             console.log(`[getWorkspace] id=${id} dbTime=${dbTime}ms countTime=${countTime}ms totalTime=${totalTime}ms`);
@@ -44679,7 +44685,7 @@ ${result.logs}
                     .getThreadListItems()
                     .filter(t => {
                         const m = (t.metadata ?? {}) as Record<string, unknown>;
-                        return !m.isCron && !m.personalRun && !channelIds.has(t.id);
+                        return !m.isCron && !m.personalRun && !isBotLaneThread(t) && !channelIds.has(t.id);
                     })
                     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
                     .slice(0, 12)

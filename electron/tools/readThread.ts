@@ -1,6 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
+import { isBotLaneThread } from '../bot-lane';
 
 const readThreadInputSchema = z.object({
     thread_id: z.string().describe('The ID of the thread to read messages from. Use "list" to list all threads.'),
@@ -16,9 +17,9 @@ export const readThreadTool = tool({
     execute: async ({ thread_id, limit = 10 }) => {
         if (thread_id === 'list') {
             // List all threads
-            const threads = databaseService.getAllThreads();
+            const threads = (databaseService.getAllThreads() || []).filter(t => !isBotLaneThread(t));
             return {
-                threads: (threads || []).slice(0, 20).map(t => ({
+                threads: threads.slice(0, 20).map(t => ({
                     id: t.id,
                     title: t.title || 'Untitled',
                     model: t.model || '',

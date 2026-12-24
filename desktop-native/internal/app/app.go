@@ -529,7 +529,7 @@ func (a *App) fetchThreads() {
 			}
 			live := ts[:0:0]
 			for _, t := range ts {
-				if !a.goneThreads[t.ID] {
+				if !a.goneThreads[t.ID] && !neverListed(t) {
 					live = append(live, t)
 				}
 			}
@@ -999,6 +999,10 @@ func (a *App) mergeThreadMeta(t api.Thread) {
 		return
 	}
 	a.sbTouch()
+	if neverListed(t) {
+		a.threads = slices.DeleteFunc(a.threads, func(x api.Thread) bool { return x.ID == t.ID })
+		return
+	}
 	for i := range a.threads {
 		if a.threads[i].ID == t.ID {
 			newer := sbParseTime(t.UpdatedAt).After(sbParseTime(a.threads[i].UpdatedAt))
@@ -1083,8 +1087,8 @@ func threadListedBefore(x, y *api.Thread) bool {
 
 // hiddenFromThreadList mirrors origin src/lib/threadListVisibility.ts: the
 // threads GET /api/threads leaves out of the sidebar (cron/routine runs,
-// legacy '⏰ Cron:' titles, team channels, prompt-app threads, herdr
-// follow-ups). A
+// legacy '⏰ Cron:' titles, team channels, room lanes, prompt-app threads,
+// herdr follow-ups). A
 // thread_updated broadcast for one must not bring it into the list.
 func hiddenFromThreadList(t api.Thread) bool {
 	if t.PromptAppID != nil || strings.HasPrefix(t.Title, "⏰ Cron:") {
@@ -1094,12 +1098,24 @@ func hiddenFromThreadList(t api.Thread) bool {
 		return false
 	}
 	m := sbThreadMeta(&t)
-	if m.hasTeamChannel || m.isCronTruthy {
+	if m.hasTeamChannel || m.hasBotLane || m.isCronTruthy {
 		return true
 	}
 	// A herdr follow-up posts its result back to the main conversation, so
 	// it stays out of the list (X: @khoilv); older ones are told by title.
 	return m.personalRunFollowUp || m.personalRunDispatch && (t.Title == "herdr" || strings.HasPrefix(t.Title, "herdr · "))
+}
+
+// neverListed is the threads that must not be in a.threads at all, which
+// the sidebar, Recent Threads, Background, Unread and Restore all read: a
+// team channel, and the hidden thread a bot room's member thinks in
+// (metadata.botLane, "Room lane · …"; postmortem 450).
+func neverListed(t api.Thread) bool {
+	if len(t.Metadata) == 0 {
+		return false
+	}
+	m := sbThreadMeta(&t)
+	return m.hasTeamChannel || m.hasBotLane
 }
 
 func isTeamChannel(t api.Thread) bool {

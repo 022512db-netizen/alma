@@ -14,6 +14,7 @@ import (
 	"log"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/settings"
 )
@@ -261,6 +262,7 @@ func recentThreadModels(ctx context.Context, db *sql.DB, exclude string, limit i
 	rows, err := db.QueryContext(ctx, `SELECT model, MAX(updated_at) AS last_used FROM chat_threads
 		WHERE model IS NOT NULL AND model != '' AND id != ? AND prompt_app_id IS NULL
 		  AND COALESCE(CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.teamChannel') END, 0) != 1
+		  AND `+botlane.NotLane("")+`
 		GROUP BY model ORDER BY last_used DESC LIMIT ?`, exclude, limit)
 	if err != nil {
 		return nil, err

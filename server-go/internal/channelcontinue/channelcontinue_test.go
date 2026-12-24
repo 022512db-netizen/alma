@@ -65,6 +65,8 @@ func seed(t *testing.T) *sql.DB {
 	message(t, db, "cron", "cron-u", "2026-12-19T13:00:00.000Z", `{"role":"user","parts":[{"type":"text","text":"x"}]}`)
 	thread(t, db, "arch", "Old", "2026-12-19T14:00:00.000Z", `{"gtdStatus":"archived"}`)
 	message(t, db, "arch", "arch-u", "2026-12-19T14:00:00.000Z", `{"role":"user","parts":[{"type":"text","text":"x"}]}`)
+	thread(t, db, "lane", "Room lane", "2026-12-19T14:30:00.000Z", `{"botLane":{"botId":"alma","roomThreadId":"d1"}}`)
+	message(t, db, "lane", "lane-u", "2026-12-19T14:30:00.000Z", `{"role":"user","parts":[{"type":"text","text":"x"}]}`)
 	thread(t, db, "empty", "Empty", "2026-12-19T15:00:00.000Z", "{}")
 	thread(t, db, "incog", "Secret", "2026-12-19T16:00:00.000Z", "{}")
 	exec(t, db, `UPDATE chat_threads SET is_incognito = 1 WHERE id = 'incog'`)

@@ -278,6 +278,8 @@ export interface ChatThreadMetadata {
     isCron?: boolean;
     // A team channel's thread (electron/team/core.ts) — lives on the Team page, not in the thread list
     teamChannel?: boolean;
+    // A bot room member's hidden thread (server-go bots) — the room's machinery, in no list or search
+    botLane?: { botId: string; roomThreadId: string };
     // One of the organizer's own threads, shared with the team — stays in the sidebar
     teamShared?: boolean;
     // Per-thread worktree choice made at new-chat time. Overrides the

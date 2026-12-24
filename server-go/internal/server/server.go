@@ -41,6 +41,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/attachments"
 	"github.com/yetone/alma/server-go/internal/authbase"
 	"github.com/yetone/alma/server-go/internal/board"
+	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/bots"
 	"github.com/yetone/alma/server-go/internal/browserrelay"
 	"github.com/yetone/alma/server-go/internal/bun"
@@ -261,6 +262,7 @@ type Server struct {
 	Personal      *personal.Service               // the personal agent: state.json, its routes and turn hooks (B86)
 	Bots          *bots.Orchestrator              // multi-bot personal agents, Bot Rooms, Goal Blackboards, group memberships
 	turnBots      turnBotMap                      // active bot identity bound to an in-flight thread turn
+	lanes         botlane.Set                     // the bot rooms' hidden lane threads, which no client hears of
 	Webhooks      *webhooks.Service               // outside events that start the personal agent's work: /api/webhooks, /hooks/<name>
 	Refs          *refs.Service                   // references; the scratch tray's clock runs here (B21)
 	Workspaces    *workspaces.Service             // the turn's project card (go-bridge turnproject)
@@ -682,11 +684,12 @@ func New(cfg Config) *Server {
 		s.TeamHost.ThreadEvent(frame) // G283: the members, while Node is idle
 		s.idleThreadHookEvent(frame)  // file-based thread.created/deleted while Node is idle
 	}
+	s.Threads.HiddenThread = s.lanes.Has  // after OnBroadcast: the orchestrator above hears a lane, no client does
 	s.Threads.OnTurnEnd = s.turnEndFanout // G7d step 3: Node idle
 	// The AskUserQuestion dispatcher: every turn's question cards, the
 	// handoff routes and their WebSocket.
 	if r.Enabled(userquestion.Group) {
-		q := &userquestion.Dispatcher{NonInteractive: userquestion.NonInteractiveFromDB(s.DB)}
+		q := &userquestion.Dispatcher{NonInteractive: userquestion.NonInteractiveFromDB(s.DB), ShownThread: s.shownThread}
 		// The phone push for a card (firePhoneQuestionNotification); like
 		// Node's, this subscriber is always there.
 		q.Subscribe(func(ev []byte) {
@@ -699,7 +702,7 @@ func New(cfg Config) *Server {
 	// handoff routes and their WebSocket. ALMA_NODE_TOOL_APPROVAL=1 leaves
 	// them to Node.
 	if toolapproval.Enabled(r.Enabled(toolapproval.Group)) {
-		s.Approvals = &toolapproval.Dispatcher{DB: s.DB, Phones: s.phonesPaired, Notify: s.pushApproval}
+		s.Approvals = &toolapproval.Dispatcher{DB: s.DB, Phones: s.phonesPaired, Notify: s.pushApproval, ShownThread: s.shownThread}
 		if q := s.Questions; q != nil {
 			s.Approvals.OtherWaits = func(threadID string) bool {
 				waiting, _ := q.WaitState(threadID)
@@ -2536,6 +2539,11 @@ func (s *Server) openDB() {
 	if err != nil {
 		log.Printf("[alma-server] open database: %v (Go routes defer to Node)", err)
 		return
+	}
+	// Before the database is anyone's to use: a lane's first frame after a
+	// restart must already find it here.
+	if err := s.lanes.Load(context.Background(), db); err != nil {
+		log.Printf("[Bots] read the room lanes: %v", err)
 	}
 	s.db = db
 	go s.backfillLeadParentIds(context.Background(), db)

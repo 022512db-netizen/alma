@@ -47,6 +47,8 @@ function seed(): Db {
     message(db, 'd1', 'd1-a', '2026-12-19T09:01:00.000Z', 'assistant', '## Day one\n**Fushimi Inari** at dawn');
     thread(db, 'd2', '', '2026-12-18T10:00:00.000Z');
     message(db, 'd2', 'd2-u', '2026-12-18T09:00:00.000Z', 'user', 'hello there');
+    thread(db, 'lane', 'Room lane', '2026-12-19T14:30:00.000Z', '{"botLane":{"botId":"alma","roomThreadId":"d1"}}');
+    message(db, 'lane', 'lane-u', '2026-12-19T14:30:00.000Z', 'user', 'x');
     thread(db, 'tg', 'Telegram: me', '2026-12-19T12:00:00.000Z');
     message(db, 'tg', 'tg-u', '2026-12-19T12:00:00.000Z', 'user', 'hi');
     db.prepare("INSERT INTO channel_mappings (id, platform, external_chat_id, external_user_id, thread_id, is_active, created_at, updated_at) VALUES ('m', 'telegram', '42', '42', 'tg', 1, 'c', 'u')").run();

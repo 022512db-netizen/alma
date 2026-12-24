@@ -20,6 +20,10 @@ func TestHiddenFromThreadList(t *testing.T) {
 		{"cron false", api.Thread{ID: "c", Title: "Run", Metadata: json.RawMessage(`{"isCron":false}`)}, false},
 		{"legacy title", api.Thread{ID: "d", Title: "⏰ Cron: daily"}, true},
 		{"team channel", api.Thread{ID: "e", Metadata: json.RawMessage(`{"teamChannel":{"id":"x"}}`)}, true},
+		{"team channel off", api.Thread{ID: "e2", Metadata: json.RawMessage(`{"teamChannel":false}`)}, false},
+		{"room lane", api.Thread{ID: "e3", Title: "Room lane · Alma · Team", Metadata: json.RawMessage(laneMeta)}, true},
+		{"room lane, no team channel", api.Thread{ID: "e4", Metadata: json.RawMessage(`{"botLane":{"botId":"alma","roomThreadId":"r1"}}`)}, true},
+		{"room lane off", api.Thread{ID: "e5", Metadata: json.RawMessage(`{"botLane":null}`)}, false},
 		{"prompt app", api.Thread{ID: "f", PromptAppID: &pa}, true},
 		{"herdr follow-up", api.Thread{ID: "g", Title: "herdr · alma", Metadata: json.RawMessage(`{"personalRun":{"runId":"r","kind":"dispatch","herdrFollowUp":true}}`)}, true},
 		{"legacy herdr follow-up", api.Thread{ID: "h", Title: "herdr · alma", Metadata: json.RawMessage(`{"personalRun":{"runId":"r","kind":"dispatch"}}`)}, true},
@@ -29,6 +33,66 @@ func TestHiddenFromThreadList(t *testing.T) {
 	for _, c := range cases {
 		if got := hiddenFromThreadList(c.t); got != c.want {
 			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// laneMeta is what the server gives the hidden thread a bot room's member
+// thinks in.
+const laneMeta = `{"teamChannel":true,"botLane":{"botId":"alma","roomThreadId":"r1"}}`
+
+// A room lane's thread_created and thread_updated bring no row, and take out
+// one that got in; so it is in no list drawn from a.threads: the sidebar,
+// Recent Threads, Background, Archived, the unread dot (postmortem 450).
+func TestRoomLaneIsInNoList(t *testing.T) {
+	for _, meta := range []string{laneMeta, `{"teamChannel":true}`, `{"botLane":{"botId":"alma","roomThreadId":"r1"}}`} {
+		a := &App{goneThreads: map[string]bool{}, unread: map[string]bool{}, states: map[string]*threadState{}, generating: map[string]bool{}}
+		now := time.Now().UTC().Format(time.RFC3339)
+		chat := api.Thread{ID: "chat", Title: "Chat", UpdatedAt: now}
+		lane := api.Thread{ID: "lane", Title: "Room lane · Alma · Team", UpdatedAt: now, Metadata: json.RawMessage(meta)}
+		check := func(when string) {
+			t.Helper()
+			if len(a.threads) != 1 || a.threads[0].ID != "chat" {
+				t.Fatalf("%s: %s: list = %+v", meta, when, a.threads)
+			}
+			if got := a.visibleThreads(); len(got) != 1 {
+				t.Fatalf("%s: %s: visible = %+v", meta, when, got)
+			}
+			for _, r := range a.ux6RecentThreads() {
+				if r.id == "lane" {
+					t.Fatalf("%s: %s: in Recent Threads", meta, when)
+				}
+			}
+			if len(a.bgRunList()) != 0 || len(a.ux38List()) != 0 {
+				t.Fatalf("%s: %s: in Background or Archived", meta, when)
+			}
+		}
+		event := func(typ string, th api.Thread) {
+			t.Helper()
+			data, err := json.Marshal(th)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.handleEvent(api.Event{Type: typ, Data: data})
+		}
+		event("thread_created", chat)
+		event("thread_created", lane)
+		check("thread_created")
+		event("thread_updated", lane)
+		check("thread_updated")
+		// One a version before this let in.
+		a.threads = append(a.threads, lane)
+		event("thread_updated", lane)
+		check("a leaked row, updated")
+
+		a.threadsReady = true
+		a.unread["lane"] = true
+		if a.hasAnyUnread() {
+			t.Fatalf("%s: the unread dot is on for a lane", meta)
+		}
+		a.unread["chat"] = true
+		if !a.hasAnyUnread() {
+			t.Fatalf("%s: the unread dot is off for a chat", meta)
 		}
 	}
 }

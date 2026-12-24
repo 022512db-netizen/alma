@@ -23,6 +23,7 @@ import { TEAM_TIME_CLUES_MIGRATION } from './references/teamTimeClues';
 import type { MobilePushDevice } from './mobile-push';
 import { readPushPrefs, writePushPrefs } from './mobile-push-prefs';
 import { OPTIMISTIC_ROW_SQL } from './send-dedupe';
+import { BOT_LANE_IDS_SQL, notBotLaneSql } from './bot-lane';
 
 /** Raw row shapes for the reference tables (managed with prepared statements, not Drizzle). */
 export interface ReferenceLinkRow {
@@ -4050,6 +4051,7 @@ export class DatabaseService {
                     `SELECT model, MAX(updated_at) AS last_used FROM chat_threads
                      WHERE model IS NOT NULL AND model != '' AND id != ? AND prompt_app_id IS NULL
                        AND COALESCE(CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.teamChannel') END, 0) != 1
+                       AND ${notBotLaneSql()}
                      GROUP BY model ORDER BY last_used DESC LIMIT ?`
                 )
                 .all(excludeThreadId ?? '', limit) as Array<{ model: string }>;
@@ -8036,14 +8038,14 @@ export class DatabaseService {
             SELECT m.thread_id, m.message_id
             FROM messages_fts
             JOIN messages_fts_map m ON m.fts_rowid = messages_fts.rowid
-            WHERE messages_fts MATCH ?${scoped ? ' AND m.thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)' : ''}
+            WHERE messages_fts MATCH ? AND m.thread_id NOT IN (${BOT_LANE_IDS_SQL})${scoped ? ' AND m.thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)' : ''}
             ORDER BY messages_fts.rank
             LIMIT 1000
         `
             : `
             SELECT thread_id, message_id
             FROM messages_fts
-            WHERE messages_fts MATCH ?${scoped ? ' AND thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)' : ''}
+            WHERE messages_fts MATCH ? AND thread_id NOT IN (${BOT_LANE_IDS_SQL})${scoped ? ' AND thread_id IN (SELECT id FROM chat_threads WHERE workspace_id = ?)' : ''}
             ORDER BY rank
             LIMIT 1000
         `;
@@ -8074,7 +8076,7 @@ export class DatabaseService {
                           `
             SELECT t.id FROM chat_threads_title_fts f
             JOIN chat_threads t ON t.rowid = f.rowid
-            WHERE chat_threads_title_fts MATCH ? AND LOWER(t.title) LIKE ?${scoped ? ' AND t.workspace_id = ?' : ''}
+            WHERE chat_threads_title_fts MATCH ? AND LOWER(t.title) LIKE ? AND ${notBotLaneSql('t.')}${scoped ? ' AND t.workspace_id = ?' : ''}
             LIMIT 100
         `
                       )
@@ -8087,7 +8089,7 @@ export class DatabaseService {
                       .prepare(
                           `
             SELECT id FROM chat_threads
-            WHERE LOWER(title) LIKE ?${scoped ? ' AND workspace_id = ?' : ''}
+            WHERE LOWER(title) LIKE ? AND ${notBotLaneSql()}${scoped ? ' AND workspace_id = ?' : ''}
             LIMIT 100
         `
                       )
@@ -9400,6 +9402,15 @@ export class DatabaseService {
         const result = this.db.select().from(chatThreads).where(eq(chatThreads.workspaceId, workspaceId)).all();
 
         return result.length;
+    }
+
+    /** The project's threads as its row counts them: not a bot room's hidden ones (bot-lane.ts). */
+    getShownThreadCountByWorkspaceId(workspaceId: string): number {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const row = this.sqlite
+            .prepare(`SELECT count(*) AS n FROM chat_threads WHERE workspace_id = ? AND ${notBotLaneSql()}`)
+            .get(workspaceId) as { n: number };
+        return row.n;
     }
 
     /**

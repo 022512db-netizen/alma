@@ -102,6 +102,7 @@ describe('sweepInactiveThreads', () => {
             row('cronTitle', { title: '⏰ Cron: daily digest' }),
             row('app', { prompt_app_id: 'pa1' }),
             row('team', { meta: { teamChannel: { id: 'c1' } } }),
+            row('lane', { meta: { botLane: { botId: 'alma', roomThreadId: 'r1' } } }),
             row('badMeta', { metadata: '[1,2]' }),
         ]);
         const ids = sweepInactiveThreads(store, 7, NOW, { busy: id => id === 'busy' });

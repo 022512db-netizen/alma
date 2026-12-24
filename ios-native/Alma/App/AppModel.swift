@@ -316,6 +316,12 @@ final class AppModel {
         guard let title = thread["title"]?.string else { return false }
         return run["kind"]?.string == "dispatch" && (title == "herdr" || title.hasPrefix("herdr · "))
     }
+    /// The server's list as `threads` holds it: newest first, without the
+    /// threads that are no conversation (`ChatThread.isHidden`). The copy
+    /// the next difference applies to (`ThreadListing`) keeps every row.
+    nonisolated static func listed(_ list: [ChatThread]) -> [ChatThread] {
+        list.filter { !$0.isHidden }.sorted { $0.updatedAt > $1.updatedAt }
+    }
     /// How long an expected drop gets to come back before it is reported.
     static let expectedDropHold: Duration = .seconds(6)
     /// Any other drop: the Mac reconnecting to the relay, a phone network
@@ -532,7 +538,7 @@ final class AppModel {
             Task { [weak self] in
                 let cached = await copy.value
                 guard let self, let cached, self.pairing?.id == mac, !self.threadsLoaded, self.threads.isEmpty else { return }
-                self.threads = cached.threads
+                self.threads = Self.listed(cached.threads)
                 if self.workspaces.isEmpty { self.workspaces = cached.workspaces }
             }
         }
@@ -846,7 +852,7 @@ final class AppModel {
             loadPhoneProjectOrder()
             TerminalScheme.noteMacThemes(dark: settings.darkTheme, light: settings.lightTheme)
             self.models = models
-            self.threads = threads.sorted { $0.updatedAt > $1.updatedAt }
+            self.threads = Self.listed(threads)
             // Projects are decoration on the list; the list must not wait on them.
             self.workspaces = (try? await w) ?? self.workspaces
             self.threadLabels = (try? await l) ?? self.threadLabels
@@ -1249,7 +1255,7 @@ final class AppModel {
         async let l = api.threadLabels()
         let t = try? await api.threads()
         guard self.api === api else { return }
-        if let t, threadsFetchSeq == tSeq { threads = t.sorted { $0.updatedAt > $1.updatedAt } }
+        if let t, threadsFetchSeq == tSeq { threads = Self.listed(t) }
         if let w = try? await w, self.api === api, workspacesFetchSeq == wSeq { workspaces = w }
         if let l = try? await l, self.api === api, threadsFetchSeq == tSeq { threadLabels = l }
         if t != nil, self.api === api, threadsFetchSeq == tSeq {
@@ -1897,7 +1903,7 @@ final class AppModel {
     #if DEBUG
     /// Tests: a loaded list without a Mac.
     func seedThreadsForTesting(_ list: [ChatThread]) {
-        threads = list.sorted { $0.updatedAt > $1.updatedAt }
+        threads = Self.listed(list)
         threadsLoaded = true
         loadUnseenReplies()
     }
@@ -1906,6 +1912,12 @@ final class AppModel {
     #endif
 
     private func upsert(_ t: ChatThread) {
+        // A bot room member's own thread, or a team channel: never listed,
+        // and one that got in goes.
+        if t.isHidden {
+            if threads.contains(where: { $0.id == t.id }) { threads.removeAll { $0.id == t.id } }
+            return
+        }
         if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i] = t } else { threads.insert(t, at: 0) }
         threads.sort { $0.updatedAt > $1.updatedAt }
         if t.leadParentId != nil { pruneSuppressedLeadChildUnseen() }
@@ -2465,7 +2477,6 @@ final class AppModel {
             Task { await refreshActiveLeads() }
         case "thread_created", "thread_updated":
             if let t = ChatThread(e.data) {
-                if e.type == "thread_created" && (e.data["metadata"]?["teamChannel"] != nil) { break }
                 // A herdr follow-up posts back to the main conversation: not listed (X: @khoilv).
                 if Self.isHerdrFollowUp(e.data) { break }
                 upsert(t)
@@ -2719,7 +2730,7 @@ extension AppModel {
     /// Design mockups: agents from a stand-in Mac, no pairing.
     /// A fixed chat list with no Mac behind it (DevThreadsSurface).
     func devSeedThreads(_ threads: [ChatThread], workspaces: [Workspace], labels: [ThreadLabel] = []) {
-        self.threads = threads
+        self.threads = threads.filter { !$0.isHidden }
         self.workspaces = workspaces
         self.threadLabels = labels
         threadsLoaded = true

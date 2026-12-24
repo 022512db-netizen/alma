@@ -82,6 +82,17 @@ enum JSONValue: Sendable, Equatable, Hashable {
     var array: [JSONValue]? { if case .array(let a) = self { return a }; return nil }
     var object: [String: JSONValue]? { if case .object(let o) = self { return o }; return nil }
     var isNull: Bool { if case .null = self { return true }; return false }
+    /// Whether JavaScript, and so the server, takes it as on: a missing,
+    /// null, false, 0 or "" one is off.
+    var truthy: Bool {
+        switch self {
+        case .null: return false
+        case .bool(let b): return b
+        case .number(let n): return n != 0 && !n.isNaN
+        case .string(let s): return !s.isEmpty
+        case .array, .object: return true
+        }
+    }
 
     static func parse(_ data: Data) -> JSONValue? {
         if let any = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) { return JSONValue(any: any) }
