@@ -6686,6 +6686,7 @@
             "gone": "This chat's agent isn't running any more.",
             "doneBoth": "Rewound the conversation and the code. Your message is back in the box.",
             "doneChat": "Rewound the conversation. Your message is back in the box.",
+            "editGone": "The message you were changing isn't in the chat any more. Send again to send this as a new message.",
             "doneCode": "The code is back as it was. {{count}} files changed."
         },
         "swarm": {

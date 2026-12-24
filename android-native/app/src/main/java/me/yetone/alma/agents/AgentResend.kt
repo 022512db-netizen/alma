@@ -62,6 +62,14 @@ object HerdrResend {
     /** The rewind was refused while the agent still works. */
     fun busy(e: Throwable): Boolean = e is HerdrRewindError && e.code == "agent_busy"
 
+    /** Shown when the message an edit was to replace is [gone]. */
+    const val EDIT_GONE = "The message you were changing isn't in the chat any more. Send again to send this as a new message."
+
+    /** The host no longer has the message to go back to (an earlier try went
+     *  back but its answer was lost, or the agent is in another session):
+     *  asking again can only fail again. */
+    fun gone(e: Throwable): Boolean = e is HerdrRewindError && e.code == "message_not_found"
+
     /** agent.prompt's answer from an agent still starting. */
     fun notReady(e: Throwable): Boolean = e is AgentError && e.code == "agent_not_ready"
 

@@ -11,6 +11,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -69,6 +70,14 @@ func hdcCancelEdit(d *hdcDraft) {
 	d.caret, d.focus, d.err = utf8.RuneCountInString(d.text), true, ""
 }
 
+// hdcMessageGone: the host no longer has the message to go back to (an
+// earlier try went back but its answer was lost, or the agent is in another
+// session). Asking again can only fail again, so the edit ends.
+func hdcMessageGone(err error) bool {
+	var re *herdr.RewindError
+	return errors.As(err, &re) && re.Code == "message_not_found"
+}
+
 func hdcEditDone(d *hdcDraft) {
 	d.edit, d.editSaved, d.editAtts, d.editCites, d.editQuote = "", "", nil, nil, nil
 }
@@ -85,14 +94,21 @@ func (a *App) hdcSendEdit(ps *hdcPaneSt, d *hdcDraft, msg string, onSent func(st
 	d.text, d.atts, d.caret = "", nil, 0
 	a.hdcResend(ps, d, d.edit, msg, "", func(_ string, rewound bool, err error) {
 		if err != nil {
-			if rewound {
+			gone := hdcMessageGone(err)
+			if d.text == "" && len(d.atts) == 0 {
+				d.text, d.atts, d.caret = text, atts, utf8.RuneCountInString(text)
+				if gone && strings.TrimSpace(d.editSaved) != "" {
+					d.text = strings.TrimRight(text, "\n") + "\n\n" + d.editSaved
+				}
+			}
+			d.err = err.Error()
+			if gone {
+				d.err = i18n.T("herdr.rewind.editGone", "The message you were changing isn't in the chat any more. Send again to send this as a new message.")
+			}
+			if rewound || gone {
 				// The old message is gone; this one is only in the box now.
 				hdcEditDone(d)
 			}
-			if d.text == "" && len(d.atts) == 0 {
-				d.text, d.atts, d.caret = text, atts, utf8.RuneCountInString(text)
-			}
-			d.err = err.Error()
 			return
 		}
 		saved, savedAtts, cites, quote := d.editSaved, d.editAtts, d.editCites, d.editQuote

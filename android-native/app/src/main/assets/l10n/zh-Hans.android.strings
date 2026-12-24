@@ -243,6 +243,7 @@
 "The agent is working. Stop it, then rewind." = "Agent 正在工作，先停止它再回退。";
 "There's no snapshot of the code from then." = "没有那个时候的代码快照。";
 "That message isn't in the chat any more." = "这条消息已经不在对话里了。";
+"The message you were changing isn't in the chat any more. Send again to send this as a new message." = "你在改的那条消息已经不在对话里了。再点一次发送，就会作为新消息发出。";
 "This agent's chats can't be rewound." = "这个 Agent 的对话不能回退。";
 "This chat can't be rewound." = "这个对话不能回退。";
 "Couldn't reach the agent's terminal." = "连不上 Agent 的终端。";

@@ -845,6 +845,12 @@ private fun AgentChatView(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
+                    if (edited != null && HerdrResend.gone(e)) {
+                        // Nothing left to put it in place of: the words go
+                        // back to the field, to send as a new message.
+                        restoredPrompt = RestoredPrompt(edited, error = L10n.tr(HerdrResend.EDIT_GONE))
+                        return@launch
+                    }
                     // The message is still in the chat: an edit goes back
                     // to being one, its words in the field.
                     if (edited != null) editing = HerdrEdit(messageID, edited)

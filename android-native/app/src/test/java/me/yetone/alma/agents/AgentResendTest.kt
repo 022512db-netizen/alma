@@ -29,6 +29,12 @@ class AgentResendTest {
         assertFalse(HerdrResend.busy(HerdrRewindError(HerdrRewind.TOO_OLD)))
     }
 
+    @Test fun goneIsOnlyTheMissingMessage() {
+        assertTrue(HerdrResend.gone(HerdrRewindError("x", "message_not_found")))
+        assertFalse(HerdrResend.gone(HerdrRewindError("x", "agent_busy")))
+        assertFalse(HerdrResend.gone(IllegalStateException("message_not_found")))
+    }
+
     @Test fun notReadyIsTheAgentStarting() {
         assertTrue(HerdrResend.notReady(AgentError("agent is not ready", "agent_not_ready")))
         assertFalse(HerdrResend.notReady(AgentError("t13 is blocked (permission)", "agent_blocked")))
