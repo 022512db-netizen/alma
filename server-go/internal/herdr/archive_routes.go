@@ -134,9 +134,15 @@ func (s *Service) archiveChat(w http.ResponseWriter, r *http.Request, body []byt
 		s.runtimeOffline(w, r)
 		return nil
 	}
+	tab := routeField(s.Runtime.PaneSession(pane), "tab_id")
 	chat, err := s.Runtime.ArchivePane(pane)
 	if err != nil {
 		return runtimeFailed(w, r, err)
+	}
+	if s.Crew != nil {
+		if crew := s.Crew(pane); len(crew) > 0 {
+			s.Runtime.crews.Go(func() { s.Runtime.archiveCrew(jsonx.ToString(tab), crew) })
+		}
 	}
 	httpx.JSON(w, r, http.StatusOK, obj("chat", chat))
 	return nil

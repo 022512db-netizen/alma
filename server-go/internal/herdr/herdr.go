@@ -82,6 +82,9 @@ type Service struct {
 	// GroupsChanged tells Node's herdr service or the Go Runtime's hub the
 	// updated tab→group map (groups.go); nil leaves the groups routes to Node.
 	GroupsChanged GroupsChanged
+	// Crew ends the swarm the chat in pane coordinates and is its workers'
+	// panes, whose chats are archived after it; nil: archived alone.
+	Crew func(pane string) []string
 	// Transcript is a pane's session file (B83); nil leaves chat and
 	// subagent to Node.
 	Transcript TranscriptFor

@@ -133,6 +133,8 @@ type RuntimeOptions struct {
 
 // Runtime is the assembled service's running part.
 type Runtime struct {
+	crews sync.WaitGroup // the archives of swarms' workers under way (archive_crew.go)
+
 	panes paneIndex // PaneSession's lookup
 
 	Hub         *HerdrHub

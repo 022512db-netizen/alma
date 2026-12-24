@@ -1072,17 +1072,55 @@ func (s *Service) End(b *jsonx.Object) (*OK, error) {
 		return nil, err
 	}
 	if st.Done == nil {
-		s.append(st, You, "[done] Ended from the swarm panel.", "", "system")
-	}
-	if st.Done == nil {
-		seq := 0
-		if ps := s.posts[st.ID]; len(ps) > 0 {
-			seq = ps[len(ps)-1].Seq
-		}
-		st.Done = &Done{Seq: seq, At: isoOf(s.now()), Summary: "Ended from the swarm panel."}
-		s.save(st)
+		s.finish(st, "Ended from the swarm panel.")
 	}
 	return &OK{true}, nil
+}
+
+// finish marks st done, by the person. Call with s.mu held.
+func (s *Service) finish(st *State, why string) {
+	s.append(st, You, "[done] "+why, "", "system")
+	if st.Done != nil {
+		return
+	}
+	seq := 0
+	if ps := s.posts[st.ID]; len(ps) > 0 {
+		seq = ps[len(ps)-1].Seq
+	}
+	st.Done = &Done{Seq: seq, At: isoOf(s.now()), Summary: why}
+	s.save(st)
+}
+
+// Retire: the chat in pane was archived. A swarm it coordinates is over:
+// marked done, its workers out of it (a post naming one would otherwise
+// start it again). Returns the panes the workers were in, for their chats
+// to be archived too.
+func (s *Service) Retire(pane string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var panes []string
+	for _, id := range s.order {
+		st := s.swarms[id]
+		if c := st.Members.Get(Coordinator); pane == "" || c == nil || c.PaneID != pane {
+			continue
+		}
+		out := false
+		for _, m := range st.Members.Values() {
+			if m.Role == "coordinator" || m.Killed {
+				continue
+			}
+			m.Killed, out = true, true
+			if m.PaneID != "" {
+				panes = append(panes, m.PaneID)
+			}
+		}
+		if st.Done == nil {
+			s.finish(st, "The coordinator's chat was archived.")
+		} else if out {
+			s.save(st)
+		}
+	}
+	return panes
 }
 
 // ── For the apps ───────────────────────────────────────────────

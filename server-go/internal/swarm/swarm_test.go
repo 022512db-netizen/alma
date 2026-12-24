@@ -615,6 +615,43 @@ func TestWaitReturnsAtPostNamingCaller(t *testing.T) {
 	}
 }
 
+// Its coordinator archived, a swarm is done and a post starts no worker
+// again; another swarm goes on.
+func TestRetire(t *testing.T) {
+	r := newRig(t)
+	res := r.add("pane", "w1:p1", "name", "parser", "brief", "b")
+	r.add("pane", "w1:p1", "name", "docs", "brief", "b")
+	for _, p := range []string{"", "w1:p2", "w9:p9"} {
+		if got := r.svc.Retire(p); got != nil {
+			t.Fatalf("%q: %q", p, got)
+		}
+	}
+	if r.svc.List().Swarms[0].Done {
+		t.Fatal("done already")
+	}
+	if got := r.svc.Retire("w1:p1"); !reflect.DeepEqual(got, []string{"w1:p2", "w1:p3"}) {
+		t.Fatalf("%q", got)
+	}
+	l := r.svc.List().Swarms[0]
+	if l.ID != res.Swarm || !l.Done || len(l.Panes) != 1 {
+		t.Fatalf("%+v", l)
+	}
+	if got := r.svc.Retire("w1:p1"); got != nil {
+		t.Fatalf("again: %q", got)
+	}
+	r.herdr.mu.Lock()
+	r.herdr.panes = r.herdr.panes[:0]
+	r.herdr.mu.Unlock()
+	r.advance(120_000)
+	r.post("as", "you", "id", res.Swarm, "text", "@parser one more case")
+	r.herdr.resetStarts()
+	r.svc.Sweep()
+	flush()
+	if st := r.herdr.startsCopy(); len(st) != 0 {
+		t.Fatal(jsonx.MarshalString(st))
+	}
+}
+
 func TestRevivesStoppedWorker(t *testing.T) {
 	r := newRig(t)
 	r.add("pane", "w1:p1", "name", "parser", "brief", "own parser")

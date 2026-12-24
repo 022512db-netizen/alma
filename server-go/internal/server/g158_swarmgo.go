@@ -52,6 +52,7 @@ func (s *Server) swarmGoRegister(r *router.Registry) {
 		},
 	})
 	s.swarms.Register(r, herdr.Group)
+	s.herdrSvc.Crew = s.swarms.Retire
 }
 
 // swarmGoNodeEnv tells the Node child to leave swarms to Go.
