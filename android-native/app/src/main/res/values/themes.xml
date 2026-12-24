@@ -10,4 +10,10 @@
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
     </style>
     <style name="Theme.Alma.Starting" parent="Theme.Alma" />
+    <!-- A sheet or an alert draws its own entrance; the system's on top of it
+         holds the window to 60 Hz while it plays (HighRefresh.dialog). -->
+    <style name="WindowDrawsItsEntrance">
+        <item name="android:windowEnterAnimation">@null</item>
+        <item name="android:windowExitAnimation">@anim/window_exit</item>
+    </style>
 </resources>

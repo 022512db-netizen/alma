@@ -56,6 +56,11 @@ class AlmaActivity : ComponentActivity() {
         me.yetone.alma.support.HighRefresh.apply(this)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) me.yetone.alma.support.HighRefresh.focusLost(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DevFlags.load(intent)

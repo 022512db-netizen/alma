@@ -340,9 +340,23 @@ private fun Path.tailPath(size: Size, d: Float) {
     op(body, tail, androidx.compose.ui.graphics.PathOperation.Union)
 }
 
+/** A window of its own runs as fast as the page under it only if it asks
+ *  (HighRefresh). First thing in every Dialog, sheet and focusable Popup;
+ *  [DialogDim] and [DialogBarGlyphs] bring it along. */
+@Composable
+internal fun FullRateWindow() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        val dialog = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        if (dialog != null) me.yetone.alma.support.HighRefresh.dialog(dialog) else me.yetone.alma.support.HighRefresh.window(view)
+        onDispose {}
+    }
+}
+
 /** The window dim behind a Dialog: iOS alerts dim lightly, popovers not at all. */
 @Composable
 private fun DialogDim(amount: Float) {
+    FullRateWindow()
     val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
     SideEffect { window?.setDimAmount(amount) }
 }
@@ -356,6 +370,7 @@ private fun DialogDim(amount: Float) {
  *  The glyphs go by what lies under each bar; no scrim. */
 @Composable
 internal fun DialogBarGlyphs(darkTop: Boolean, darkBottom: Boolean = darkTop) {
+    FullRateWindow()
     val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
     SideEffect {
         window ?: return@SideEffect
@@ -839,6 +854,7 @@ fun IosMenu(
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = focusable, clippingEnabled = false),
     ) {
+        FullRateWindow()
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
         // The shadow margin is part of the popup's window, so a tap there

@@ -162,6 +162,7 @@ fun FileViewerHost() {
         onDismissRequest = { FileViewer.close() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        me.yetone.alma.design.FullRateWindow()
         BackHandler { FileViewer.close() }
         when (shown) {
             is FileViewer.Video -> VideoPage(shown)

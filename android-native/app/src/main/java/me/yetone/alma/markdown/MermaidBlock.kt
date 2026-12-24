@@ -187,6 +187,7 @@ private fun HeaderButton(symbol: String, tint: Color? = null, action: () -> Unit
 @Composable
 private fun MermaidFullView(code: String, dark: Boolean, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        me.yetone.alma.design.FullRateWindow()
         Box(Modifier.fillMaxSize().background(Theme.Surface.codeBlock)) {
             MermaidWebView(code, dark, full = true, Modifier.fillMaxSize().systemBarsPadding()) { _, _ -> }
             Box(
