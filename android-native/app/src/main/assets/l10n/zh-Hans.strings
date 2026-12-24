@@ -1415,6 +1415,7 @@
 "%lld couldn't be reached" = "%lld 台连接不上";
 "%lld couldn't update" = "%lld 台更新失败";
 "Remote Desktop" = "远程桌面";
+"Open" = "打开";
 "Continue" = "继续";
 "OK, go ahead" = "可以，就这么做";
 "Commit and push" = "提交并推送";
@@ -1820,3 +1821,27 @@
 "Tools" = "工具";
 "Goals & Loops" = "目标和循环";
 "Changes & Git" = "改动和 Git";
+
+/* The guide for Alma's browser extension, under a turn that needed the browser (Chat/BrowserGuideCard.swift) */
+"Let Alma use your browser" = "让 Alma 用你的浏览器";
+"Add its extension on your computer, once. Alma works in a tab group of its own and leaves your tabs alone." = "在电脑上装一次就好。Alma 只在自己的标签页组里操作，不会动你正在用的标签页。";
+"Your tab" = "你的标签页";
+"your browser" = "你的浏览器";
+"Open the extensions page" = "打开扩展程序页面";
+"Paste %@ into the address bar" = "把 %@ 粘贴到地址栏";
+"Turn on Developer mode, top right" = "打开右上角的「开发者模式」";
+"Drag the floating folder onto that page" = "把浮在屏幕下方的文件夹拖到那个页面上";
+"Get Chrome on your computer, or another browser built on it" = "先在电脑上装一个 Chrome 或同内核的浏览器";
+"Open in %@" = "在 %@ 中打开";
+"Copy and Open %@" = "复制并打开 %@";
+"Control the computer from here" = "在这里操作电脑屏幕";
+"Waiting for the extension…" = "正在等待扩展连接…";
+"Not Now" = "以后再说";
+"Connected to %@" = "已连接 %@";
+"The browser extension is connected now. Please go on." = "浏览器扩展已经连上了，请继续。";
+"Open %@ to go on" = "打开 %@ 就能继续";
+"Alma's extension is in it and connects by itself." = "里面已经装好 Alma 的扩展，打开后会自动连接。";
+"Add It Again" = "重新安装";
+"Reload the extension once" = "把扩展重新加载一次";
+"Press the reload button on Alma's card. After that it updates by itself." = "点一下 Alma 卡片上的重新加载按钮，以后它会自动更新。";
+"Open this chat in Alma on your computer: the steps and the folder are there." = "在电脑上打开 Alma 里的这个对话，那里有安装步骤和要拖的文件夹。";

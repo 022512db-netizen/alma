@@ -265,7 +265,7 @@ private fun DevChatSurface(app: AppModel) {
         }
         val fill = DevFlags.env("ALMA_DEV_CONTEXT")?.toDoubleOrNull()
         app.threadModel(id).also {
-            it.devSeed(thread, rows + devFileReply(now), fill?.let { f -> me.yetone.alma.chat.ContextUsage(f, (f * 2000).toInt(), 200_000) })
+            it.devSeed(thread, rows + devFileReply(now) + DevBrowserGuide.turn(app, id, now), fill?.let { f -> me.yetone.alma.chat.ContextUsage(f, (f * 2000).toInt(), 200_000) })
         }
     }
     DevChatPlay(app)

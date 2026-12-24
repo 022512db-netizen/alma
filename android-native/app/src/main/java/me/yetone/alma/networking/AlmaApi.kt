@@ -583,6 +583,17 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         check(backend.post("/api/skill-suggestions/$messageId", JsonValue.of("accept" to accept)))
     }
 
+    suspend fun browserExtensionStatus(): me.yetone.alma.chat.BrowserExtensionStatus =
+        me.yetone.alma.chat.BrowserExtensionStatus.from(check(backend.get("/api/chrome-relay/status")).json)
+
+    /** A button of the browser extension's guide, pressed on the computer:
+     *  "look" for its browsers, "extensions" to open the page with the
+     *  folder over it, "browser" to start one, "close" to put the folder away. */
+    suspend fun pressBrowserGuide(action: String, browser: String? = null): me.yetone.alma.chat.BrowserGuideAnswer {
+        val body = if (browser == null) JsonValue.of("action" to action) else JsonValue.of("action" to action, "browser" to browser)
+        return me.yetone.alma.chat.BrowserGuideAnswer.from(check(backend.post("/api/chrome-relay/guide", body)).json)
+    }
+
     private fun subagentTaskIdFromMessageId(messageId: String): String? {
         val base = messageId.substringAfterLast("--")
         if (!base.startsWith("subagent-")) return null

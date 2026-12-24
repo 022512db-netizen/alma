@@ -101,6 +101,12 @@ class ThreadModel private constructor(
     val shape: ChatShape by derivedStateOf(ChatShape) { ChatShape(messagesState, isGenerating) }
     /** The last message of [shape] with the words it has by now. */
     fun asWritten(m: ChatMessage): ChatMessage = messagesState.lastOrNull()?.takeIf { it.id == m.id } ?: m
+    /** The browser extension's guide under the last turn, while it needs one. */
+    private var browserGuide: BrowserGuideModel? = null
+    fun guideFor(want: BrowserGuide.Want): BrowserGuideModel {
+        browserGuide?.takeIf { it.messageId == want.messageId }?.let { it.need = want.need; return it }
+        return BrowserGuideModel(want) { liveApi }.also { browserGuide = it }
+    }
     private var subagentCacheValid = false
     private var cachedSubagentCalls: List<Part> = emptyList()
     /** Short-circuit check for UI chrome (cached so pure text streaming never scans all messages). */

@@ -526,7 +526,10 @@ fun ChatView(
     }
     val hasError = model.lastError != null
     val hasStoppedSteers = model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating
-    val hasFooter = hasPatTail || hasLiveStep || hasThinking || hasError || hasStoppedSteers
+    // The last turn needed the user's browser, and Alma's extension isn't in it.
+    val guideWant = remember(messages) { BrowserGuide.want(messages) }?.takeIf { it.messageId !in BrowserGuide.Closed.ids }
+    val browserGuide = remember(model, guideWant) { guideWant?.let(model::guideFor) }
+    val hasFooter = hasPatTail || hasLiveStep || hasThinking || hasError || hasStoppedSteers || browserGuide != null
     val bottomIndex = ChatListMath.bottomIndex(itemCount, hasFooter)
 
     val gapPx = with(density) { Theme.Spacing.messageGap.toPx() }
@@ -677,7 +680,10 @@ fun ChatView(
             delay(250)
             if (memo.dragging || memo.interactionGen != startInteraction) return@launch
             listState.scrollToItem(lastIdx, offset())
-            follow = false
+            // A short answer lands with the end in view: nothing is below it
+            // to jump to, and what grows there next (the browser guide's
+            // card) is kept in sight.
+            follow = !listState.canScrollForward
             delay(300)
             logLayout("landed")
         }
@@ -866,6 +872,17 @@ fun ChatView(
             withFrameNanos { }
             listState.animateScrollToItem(memo.bottomIndex)
         }
+    }
+
+    // The browser guide comes in under a finished reply, and grows by a step
+    // as it is used: a reader at the end keeps all of it in sight.
+    val guideHeight = remember(browserGuide?.messageId) { IntArray(1) }
+    fun followGuide(height: Int) {
+        val old = guideHeight[0]
+        guideHeight[0] = height
+        if (height <= old || !follow || memo.dragging) return
+        if (old == 0 || memo.pinJob?.isActive == true) pin(animated = true)
+        else listState.requestScrollToItem(pinIndex())
     }
 
     // A reader who scrolled away during the reply and comes back to the end
@@ -1157,6 +1174,12 @@ fun ChatView(
                                     count = model.stoppedUnprocessedSteerCount,
                                     send = { app.scope.launch { model.regenerateFromEnd() } },
                                     dismiss = { model.dismissStoppedSteerNotice() },
+                                )
+                            }
+                            browserGuide?.let {
+                                BrowserGuideCard(
+                                    it, model, { showScreenFull = true },
+                                    Modifier.onSizeChanged { size -> followGuide(size.height) }.padding(horizontal = Theme.Spacing.gutter),
                                 )
                             }
                         }
