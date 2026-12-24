@@ -141,11 +141,16 @@ object ImageCache {
         return deferred.await()
     }
 
+    /** What was sent. A photo waiting to be sent has it in its own address and
+     *  opens without a computer: its chip is far too small to stand in for it. */
+    private suspend fun bytes(url: String, api: AlmaApi?): ByteArray? =
+        if (url.startsWith("data:")) withContext(Dispatchers.Default) { java.util.Base64.getDecoder().decode(url.substringAfter(',')) }
+        else api?.imageData(url)
+
     /** The picture as sent, for the full-screen viewer and saving. Not kept decoded; its bytes come from the disk cache when the chat showed it. */
     suspend fun fullImage(url: String, api: AlmaApi?): Bitmap? {
-        if (api == null) return null
         return try {
-            val data = api.imageData(url)
+            val data = bytes(url, api) ?: return null
             withContext(Dispatchers.Default) { decode(data, null) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -162,7 +167,7 @@ object ImageCache {
      * upright fits it, and the viewer holds three pages.
      */
     suspend fun page(url: String, api: AlmaApi?, boxW: Int, boxH: Int, zoom: Float = 1f, have: Bitmap? = null): Bitmap? {
-        if (api == null || boxW <= 0 || boxH <= 0) return null
+        if (boxW <= 0 || boxH <= 0) return null
         if (have != null && fits(have.width, have.height, boxW, boxH) * zoom <= 1.02f) {
             // The chat's copy, larger than the page and smoothed as it is drawn:
             // at the page's own size it is as sharp as the screen.
@@ -172,7 +177,7 @@ object ImageCache {
             return withContext(Dispatchers.Default) { runCatching { onGpu(shrink(have, target, keep = true)) }.getOrNull() }
         }
         return try {
-            val data = api.imageData(url)
+            val data = bytes(url, api) ?: return null
             withContext(Dispatchers.Default) { decodePage(data, boxW, boxH, zoom, have) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

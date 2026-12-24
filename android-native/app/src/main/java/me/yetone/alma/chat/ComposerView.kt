@@ -187,7 +187,11 @@ class ComposerAttachment(
     val filename: String,
 ) {
     sealed class Kind {
-        class Image(val bitmap: Bitmap) : Kind()
+        /** [bitmap] is the small one the chip shows; null while it is being made.
+         *  What is sent, and what the viewer opens, is the data URL. */
+        class Image(bitmap: Bitmap?) : Kind() {
+            var bitmap by mutableStateOf(bitmap)
+        }
         class File(val bytes: Int) : Kind()
     }
     val id: String = UUID.randomUUID().toString()
@@ -470,7 +474,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         scope.launch {
             val encoded = withContext(Dispatchers.Default) {
                 val jpeg = runCatching { make() }.getOrNull() ?: return@withContext null
-                val preview = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return@withContext null
+                val preview = AttachmentImage.chip(jpeg) ?: return@withContext null
                 Triple(jpeg, "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP), preview)
             }
             if (encoded == null) {
@@ -478,14 +482,14 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                 return@launch
             }
             val (jpeg, dataURL, preview) = encoded
-            Log.view.debug("attached photo ${preview.width}×${preview.height} ${jpeg.size} bytes")
+            Log.view.debug("attached photo ${jpeg.size} bytes")
             Haptics.selection()
             val n = attachments.size + 1
             attachments = attachments + ComposerAttachment(ComposerAttachment.Kind.Image(preview), dataURL, "image/jpeg", "photo-$n.jpg")
         }
     }
 
-    fun addData(data: ByteArray, filename: String) {
+    suspend fun addData(data: ByteArray, filename: String) {
         if (data.size > MAX_FILE_BYTES) {
             attachError = "$filename is larger than 20 MB."
             return
@@ -495,11 +499,10 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
             addImage { AttachmentImage.jpeg(data) }
             return
         }
+        // 20 MB of base64 is long enough to feel on the main thread.
+        val dataURL = withContext(Dispatchers.Default) { "data:$mime;base64," + Base64.encodeToString(data, Base64.NO_WRAP) }
         Haptics.selection()
-        attachments = attachments + ComposerAttachment(
-            ComposerAttachment.Kind.File(data.size),
-            "data:$mime;base64," + Base64.encodeToString(data, Base64.NO_WRAP), mime, filename,
-        )
+        attachments = attachments + ComposerAttachment(ComposerAttachment.Kind.File(data.size), dataURL, mime, filename)
     }
 
     fun addFile(uri: Uri) {
@@ -1365,14 +1368,28 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
             tokens = tokens + refs
             text = plain + "\n" + text
         }
-        attachments = refill.files.map { f ->
-            val bytes = runCatching { Base64.decode(f.dataURL.substringAfter(','), Base64.DEFAULT) }.getOrNull()
-            val bitmap = if (f.mediaType.startsWith("image/") && bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
-            ComposerAttachment(
-                if (bitmap != null) ComposerAttachment.Kind.Image(bitmap) else ComposerAttachment.Kind.File(bytes?.size ?: 0),
-                f.dataURL, f.mediaType, f.filename,
-            )
-        } + attachments
+        // The files are back with the words; a photo's chip is drawn from its
+        // data off the main thread and lands in the chip already there.
+        val back = refill.files.map { f ->
+            val kind = if (f.mediaType.startsWith("image/")) ComposerAttachment.Kind.Image(null)
+            else ComposerAttachment.Kind.File(AttachmentImage.bytesIn(f.dataURL))
+            ComposerAttachment(kind, f.dataURL, f.mediaType, f.filename)
+        }
+        attachments = back + attachments
+        // Its own job: the next refill must not leave these chips empty.
+        scope.launch {
+            for (a in back) {
+                val kind = a.kind as? ComposerAttachment.Kind.Image ?: continue
+                val chip = withContext(Dispatchers.Default) {
+                    runCatching { AttachmentImage.chip(Base64.decode(a.dataURL.substringAfter(','), Base64.DEFAULT)) }.getOrNull()
+                }
+                if (chip != null) kind.bitmap = chip
+                else attachments = attachments.map {
+                    if (it !== a) it
+                    else ComposerAttachment(ComposerAttachment.Kind.File(AttachmentImage.bytesIn(a.dataURL)), a.dataURL, a.mediaType, a.filename)
+                }
+            }
+        }
         runCatching { focusRequester.requestFocus() }
     }
 
@@ -2053,13 +2070,17 @@ private fun AttachmentThumb(attachment: ComposerAttachment, lightbox: Lightbox?,
     Box {
         when (val k = attachment.kind) {
             // A picked photo opens full screen on a tap (Discord: watsonldac).
-            is ComposerAttachment.Kind.Image -> Image(
-                k.bitmap.asImageBitmap(), null,
-                Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))
-                    .then(if (lightbox != null) Modifier.pressable { lightbox.item = Lightbox.Item(image = k.bitmap, url = attachment.dataURL) } else Modifier)
-                    .testTag("composerAttachmentImage"),
-                contentScale = ContentScale.Crop,
-            )
+            is ComposerAttachment.Kind.Image -> {
+                val bitmap = k.bitmap
+                if (bitmap == null) Box(Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(Theme.Surface.code))
+                else Image(
+                    remember(bitmap) { bitmap.asImageBitmap() }, null,
+                    Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))
+                        .then(if (lightbox != null) Modifier.pressable { lightbox.item = Lightbox.Item(image = bitmap, url = attachment.dataURL) } else Modifier)
+                        .testTag("composerAttachmentImage"),
+                    contentScale = ContentScale.Crop,
+                )
+            }
             is ComposerAttachment.Kind.File -> Row(
                 Modifier.height(64.dp).widthIn(max = 200.dp)
                     .clip(RoundedCornerShape(10.dp)).background(Theme.Surface.code)
@@ -2111,6 +2132,32 @@ object AttachmentImage {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, o)
         return o.outWidth > 0 && o.outHeight > 0
+    }
+
+    /** How much a [w] x [h] picture is skipped as it is decoded for a chip
+     *  whose square has [side] pixels, filled by the picture's short side. */
+    fun chipSample(w: Int, h: Int, side: Int): Int {
+        var s = 1
+        while (min(w, h) / (s * 2) >= side) s *= 2
+        return s
+    }
+
+    /** The picture for an attachment's 64 dp chip. The whole photo stayed in
+     *  memory behind it: 7.3 MB for each one attached. */
+    fun chip(data: ByteArray): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, o)
+        if (o.outWidth <= 0 || o.outHeight <= 0) return null
+        val side = (64 * android.content.res.Resources.getSystem().displayMetrics.density).roundToInt()
+        val opts = BitmapFactory.Options().apply { inSampleSize = chipSample(o.outWidth, o.outHeight, side) }
+        return BitmapFactory.decodeByteArray(data, 0, data.size, opts)
+    }
+
+    /** The bytes a base64 data URL holds, counted without unpacking it. */
+    fun bytesIn(dataURL: String): Int {
+        val from = dataURL.indexOf(',') + 1
+        val pad = when { dataURL.endsWith("==") -> 2; dataURL.endsWith("=") -> 1; else -> 0 }
+        return ((dataURL.length - from) / 4 * 3 - pad).coerceAtLeast(0)
     }
 
     /**

@@ -175,6 +175,13 @@ class ImageViewerPagesTest {
     }
 
     /** The chat's copy, larger than the page: brought to the page's size, and left to the chat whole. */
+    @Test fun aPhotoNotSentYetOpensSharpWithNoComputer() = runBlocking<Unit> {
+        val url = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(png(1600, 1200))
+        val chip = bitmap(400, 300)
+        assertEquals(1080, me.yetone.alma.support.ImageCache.page(url, null, 1080, 2424, have = chip)?.width)
+        assertEquals(1600, me.yetone.alma.support.ImageCache.fullImage(url, null)?.width)
+    }
+
     @Test fun theChatsCopyIsBroughtToThePagesSize() = runBlocking<Unit> {
         val api = AlmaApi(Pictures({ 3096 to 2064 }))
         val chats = bitmap(1600, 1067)
