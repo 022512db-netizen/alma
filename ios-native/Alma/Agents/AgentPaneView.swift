@@ -169,7 +169,7 @@ struct AgentPaneView: View {
             Group {
                 switch current {
                 case .chat:
-                    AgentChatView(agents: agents, pane: pane, lead: lead, findRequest: findRequest, fileQuote: $fileQuote) { withAnimation(Motion.snappy) { mode = .screen } }
+                    AgentChatView(agents: agents, pane: pane, lead: lead, rail: rail, findRequest: findRequest, fileQuote: $fileQuote) { withAnimation(Motion.snappy) { mode = .screen } }
                         .id(pane.id).transition(.opacity)
                         // A tapped link opens in the phone's browser; the
                         // message's long-press menu can open it on the
@@ -1425,12 +1425,12 @@ private struct AgentChatView: View {
     /// 8pt under it): beside a sidebar (regular width), down to the
     /// sidebar's search field's line (BottomLine), so the composer's lower
     /// edge and the field's are level — on an iPad, 12pt lower than the
-    /// band's 8pt over the safe area. Not on the keyboard, nor on a phone
-    /// held upright, with no sidebar to meet.
-    private var bandSink: CGFloat {
-        guard sizeClass == .regular, !keyboardDocked else { return 0 }
-        return max(0, BottomLine.margin - BottomLine.gap(homeInset: BottomLine.homeInset, keyboard: false))
-    }
+    /// band's 8pt over the safe area; beside a Duo's rail, 18pt lower, level
+    /// with the foot of its tabs. Not on the keyboard, nor on a phone held
+    /// upright, with nothing beside it to meet.
+    private var bandSink: CGFloat { BottomLine.sink(sizeClass, rail: rail, keyboard: keyboardDocked) }
+    /// The page stands beside a Duo's rail (the page's RailProbe).
+    let rail: Bool
 
     /// Bumped by the page's Find in Chat.
     let findRequest: Int
@@ -1440,10 +1440,11 @@ private struct AgentChatView: View {
     /// Flips the page to the pane's screen.
     let showScreen: () -> Void
 
-    init(agents: AgentsModel, pane: HerdrPane, lead: LeadModel, findRequest: Int = 0, fileQuote: Binding<AgentFileQuote?> = .constant(nil), showScreen: @escaping () -> Void) {
+    init(agents: AgentsModel, pane: HerdrPane, lead: LeadModel, rail: Bool = false, findRequest: Int = 0, fileQuote: Binding<AgentFileQuote?> = .constant(nil), showScreen: @escaping () -> Void) {
         self.agents = agents
         self.pane = pane
         self.lead = lead
+        self.rail = rail
         self.findRequest = findRequest
         self._fileQuote = fileQuote
         self.showScreen = showScreen

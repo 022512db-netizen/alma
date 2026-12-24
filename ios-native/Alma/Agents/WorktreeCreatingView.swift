@@ -346,6 +346,12 @@ struct WorktreeCreatingView: View {
     @State private var choosingFiles = false
     @State private var picks: [PhotosPickerItem] = []
     @State private var slashClosed = false
+    /// The composer ends where the running chat's will (BottomLine), so it
+    /// stays put as the page gives way to it.
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var rail = OrientationLock.isDuo && RailProbe.windowHasRail
+    @State private var keyboardDocked = false
+    private var sink: CGFloat { BottomLine.sink(sizeClass, rail: rail, keyboard: keyboardDocked) }
     private var creations: WorktreeCreations { .shared }
 
     var body: some View {
@@ -506,6 +512,12 @@ struct WorktreeCreatingView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composerBar(c)
         }
+        // As the running chat's band sinks (AgentPaneView).
+        .safeAreaPadding(.bottom, sink > 0 ? max(0, BottomLine.homeInset - sink) : 0)
+        .ignoresSafeArea(.container, edges: sink > 0 ? .bottom : [])
+        .animation(Motion.snappy, value: sink)
+        .modifier(KeyboardDocked(docked: $keyboardDocked))
+        .background { if OrientationLock.isDuo { RailProbe(rail: $rail) } }
     }
 
     private func hintTitle(_ c: WorktreeCreation) -> some View {

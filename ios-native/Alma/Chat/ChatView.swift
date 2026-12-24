@@ -100,6 +100,9 @@ struct ChatView: View {
     /// A docked keyboard holds up the foot of the window (KeyboardDocked),
     /// the same answer the sidebar's search beside the chat gets.
     @State private var keyboardDocked = false
+    /// The chat stands beside a folded Duo's rail, whose tabs' foot the
+    /// composer ends level with (BottomLine).
+    @State private var rail = OrientationLock.isDuo && RailProbe.windowHasRail
     /// Whether this visit already asked `ReadMarks` about an unread reply.
     @State private var landingChecked = false
     @StillWater private var stillWater
@@ -462,7 +465,8 @@ struct ChatView: View {
     /// its 8pt. Beside a sidebar (regular width) it ends on the sidebar's
     /// search field's line instead (BottomLine), sunk into the band as
     /// that field is: an iPad's bar ends 16pt off the screen's edge in
-    /// both columns. Always from the window's inset, never a measured one.
+    /// both columns. Beside a Duo's rail that line is the foot of the
+    /// rail's tabs. Always from the window's inset, never a measured one.
     ///
     /// Whether the keyboard is up comes from the window's keyboard guide
     /// (KeyboardDocked), as the sidebar's search beside it asks: with a
@@ -476,7 +480,7 @@ struct ChatView: View {
     private var composerBottomGap: CGFloat {
         let keyboard = DevFlags.keyboardInset > 0 || devKeyboard > 0 || keyboardDocked
         let home = Self.windowBottomInset
-        let rest = sizeClass == .regular ? BottomLine.gap(homeInset: home, keyboard: false) : 0
+        let rest = BottomLine.applies(sizeClass, rail: rail) ? BottomLine.gap(homeInset: home, keyboard: false) : 0
         return !keyboard && home > 0 && home < 50 ? rest : 8
     }
 
@@ -918,6 +922,7 @@ struct ChatView: View {
         .safeAreaPadding(.bottom, composerBottomGap < 0 ? max(0, Self.windowBottomInset + composerBottomGap) : 0)
         .ignoresSafeArea(.container, edges: composerBottomGap < 0 ? .bottom : [])
         .modifier(KeyboardDocked(docked: $keyboardDocked))
+        .background { if OrientationLock.isDuo { RailProbe(rail: $rail) } }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .almaDevComposerFocus)) { note in
             guard DevFlags.fakeKeyboard > 0 else { return }

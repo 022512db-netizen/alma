@@ -81,6 +81,15 @@ struct DevBoardSurface: View {
                 real = true
                 // ALMA_DEV_BOARD_HOME=chats: the chat list with nothing open.
                 if env["ALMA_DEV_BOARD_HOME"] == "chats" { return }
+                // ALMA_DEV_BOARD_PANE=p1: that chat, in the app's own layout
+                // (on a Duo, beside the rail with its tabs).
+                if let pane = env["ALMA_DEV_BOARD_PANE"] {
+                    Task {
+                        try? await Task.sleep(for: .seconds(1))
+                        app.requestedThreadId = AgentRoute.pane(pane)
+                    }
+                    return
+                }
                 if env["ALMA_DEV_BOARD_HOME"] == "1" {
                     Task {
                         try? await Task.sleep(for: .seconds(1))

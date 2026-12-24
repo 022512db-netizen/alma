@@ -3869,9 +3869,26 @@ private struct HerdrBlockedDot: View {
 /// Over the home indicator's band a bar would float a full inset plus its
 /// margin above the edge, higher than the system's own bottom bars: it
 /// sinks part way into the band. On the keyboard it keeps its margin.
+/// A folded iPhone Duo stands the system's tab bar in the rail beside the
+/// composer, its foot on this same line (24pt off the edge, over a 34pt
+/// band): a composer there ends on it too.
 @MainActor
 enum BottomLine {
     static let margin: CGFloat = 8
+
+    /// Whether a composer has a neighbour to end level with: a sidebar's
+    /// search field (regular width), or the tabs down a Duo's rail (`rail`,
+    /// a RailProbe's answer). A phone held upright has neither.
+    static func applies(_ sizeClass: UserInterfaceSizeClass?, rail: Bool) -> Bool {
+        sizeClass == .regular || rail
+    }
+
+    /// How far a page sinks into the band for a composer that keeps its own
+    /// `margin` under it to end on the line; 0 where it stays put.
+    static func sink(_ sizeClass: UserInterfaceSizeClass?, rail: Bool, keyboard: Bool) -> CGFloat {
+        guard applies(sizeClass, rail: rail), !keyboard else { return 0 }
+        return max(0, margin - gap(homeInset: homeInset, keyboard: false))
+    }
 
     /// From the bar's lower edge down to the safe area's, in a window whose
     /// bottom inset (the home indicator, never the keyboard) is `homeInset`;
