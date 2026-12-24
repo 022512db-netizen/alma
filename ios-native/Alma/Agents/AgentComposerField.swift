@@ -74,7 +74,7 @@ struct AgentComposerField: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
         let width = proposal.width ?? 200
         let line = view.font?.lineHeight ?? 22
-        let fitting = view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let fitting = view.fit(width: width)
         // Past the cap, or the room offered (a keyboard up on a short
         // screen), the text scrolls inside the field: the view turns its
         // scrolling on from the height it ends up with (`layoutSubviews`).
@@ -166,6 +166,12 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
     var hardwareReturn = false
     /// Links, commands and mentions drawn as one piece each.
     private(set) lazy var marks = ComposerMarksPainter(self)
+    /// The height the text needs at each width asked about since it last
+    /// changed. UIKit keeps only the last answer, and a page asks about a few
+    /// widths in turn on every pass: a keyboard on its way up laid the same
+    /// words out again each time (PM-472).
+    private var fits: [CGFloat: CGFloat] = [:]
+    nonisolated(unsafe) private var edits: (any NSObjectProtocol)?
 
     private var acceptsImages: Bool { onPastePayloads != nil || onPasteImages != nil }
 
@@ -204,9 +210,27 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
         pasteDelegate = self
         updatePasteConfiguration()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PastingTextView, _) in view.marks.draw() }
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self]) { (view: PastingTextView, _) in view.fits = [:] }
+        // Typing, a paste, a word being composed, a badge's drawing: all of
+        // them go through the storage.
+        edits = NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: textStorage, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fits = [:] }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    deinit { edits.map(NotificationCenter.default.removeObserver) }
+
+    override var font: UIFont? { didSet { fits = [:] } }
+
+    /// The height all of the text needs at this width.
+    func fit(width: CGFloat) -> CGFloat {
+        if let known = fits[width] { return known }
+        let height = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        fits[width] = height
+        return height
+    }
 
     func updatePlaceholder() {
         placeholder.isHidden = !text.isEmpty || (placeholder.text?.isEmpty ?? true)
@@ -236,7 +260,7 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
         defer { marks.draw() }
-        let needed = sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
+        let needed = fit(width: bounds.width)
         let scrolls = needed > bounds.height + 0.5
         guard isScrollEnabled != scrolls else { return }
         isScrollEnabled = scrolls

@@ -292,7 +292,7 @@ struct ChatComposerField: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
         let width = proposal.width ?? 200
         let line = view.font?.lineHeight ?? 22
-        let fitting = view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let fitting = view.fit(width: width)
         var height = min(max(fitting, line), line * CGFloat(maxLines))
         if let offered = proposal.height, offered.isFinite { height = max(min(height, offered), line) }
         return CGSize(width: width, height: ceil(height))
