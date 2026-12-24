@@ -18,7 +18,9 @@ import { checkAgentAgainstBoundary } from './projectCard';
 import { toolHooksContext } from './tools/toolHooks';
 import { adoptTaskFields, getTask, type SubagentType } from './tools/taskManager';
 import { parseModelString } from './model-utils';
+import { databaseService } from './database-sqlite';
 import { getAIModelByProviderId } from './ai-model';
+import { explicitACPModel } from './tools/explicit-acp-model';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel, promoteForegroundRun } from './tools/agentExecutor';
 import { getSubagentExecutionInfo } from './tools/subagentContext';
 import { resolveManagedAgentProfile, subagentsEnabled } from './tools/managedAgents';
@@ -50,7 +52,11 @@ async function resolveInputs(input: Body, boundaryThreadId: string | undefined) 
     if (model && !fromCaller && model.trim() !== effectiveModel) {
         console.log(`[Task] Agent "${agent_id}" is pinned to "${effectiveModel}"; ignoring requested model "${model}"`);
     }
-    if (fromCaller && effectiveModel) {
+    if (
+        fromCaller &&
+        effectiveModel &&
+        !explicitACPModel(effectiveModel, id => databaseService.getProviderByIdFromDatabaseOnly(id))
+    ) {
         const parsed = parseModelString(effectiveModel);
         const resolved = parsed
             ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(error => {

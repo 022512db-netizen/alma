@@ -28,7 +28,8 @@ CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT, name TEXT, icon TEXT, r
  pr_base_branch TEXT, pinned_references TEXT, project_card TEXT, project_config TEXT, archived_at TEXT, additional_paths TEXT, created_at TEXT NOT NULL DEFAULT 'c', updated_at TEXT NOT NULL DEFAULT 'u');
 CREATE TABLE chat_threads (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, workspace_id TEXT, artifact_workspace_id TEXT, created_at TEXT NOT NULL DEFAULT 'c', updated_at TEXT NOT NULL DEFAULT 'u');
 INSERT INTO providers (id, name, type, enabled) VALUES ('oa', 'OpenAI', 'openai', 1), ('off', 'Off', 'openai', 0), ('cp', 'Copilot', 'copilot', 1),
- ('az', 'Azure', 'azure', 1), ('az2', 'Azure 2', 'azure', 1), ('cu', 'Custom', 'custom', 1), ('cuh', 'Custom H', 'custom', 1), ('odd', 'Odd', 'mystery', 1);
+ ('az', 'Azure', 'azure', 1), ('az2', 'Azure 2', 'azure', 1), ('cu', 'Custom', 'custom', 1), ('cuh', 'Custom H', 'custom', 1), ('odd', 'Odd', 'mystery', 1),
+ ('agy', 'Antigravity', 'acp', 1), ('agyoff', 'Off agent', 'acp', 0);
 UPDATE providers SET base_url = 'https://r.openai.azure.com' WHERE id = 'az2';
 UPDATE providers SET base_url = 'http://127.0.0.1:1/v1', available_models = '[{"id":"m"},{"id":"x","extraBody":"{}"}]' WHERE id = 'cu';
 UPDATE providers SET custom_headers = '{"A":"b"}' WHERE id = 'cuh';
@@ -109,6 +110,9 @@ func TestResolve(t *testing.T) {
 		{name: "plugin", in: Input{Model: "plugin:a:b:m"}, node: true},
 		{name: "copilot", in: Input{Model: "cp:m"}, node: true},
 		{name: "unknown type", in: Input{Model: "odd:m"}, node: true},
+		// An ACP provider's agent takes the whole task (Discord: watsonldac).
+		{name: "acp agent", in: Input{Model: "agy:gemini-helium"}, want: Result{Model: "agy:gemini-helium", FromCaller: true}},
+		{name: "acp agent switched off", in: Input{Model: "agyoff:gemini-helium"}, want: Result{}},
 		{name: "azure without base", in: Input{Model: "az:m"}, want: Result{}},
 		{name: "azure", in: Input{Model: "az2:m"}, want: Result{Model: "az2:m", FromCaller: true}},
 		{name: "custom", in: Input{Model: "cu:m"}, want: Result{Model: "cu:m", FromCaller: true}},

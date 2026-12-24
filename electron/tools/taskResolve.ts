@@ -3,6 +3,7 @@ import { checkAgentAgainstBoundary } from '../projectCard';
 import { databaseService } from '../database-sqlite';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
+import { explicitACPModel } from './explicit-acp-model';
 import { resolveManagedAgentProfile, subagentsEnabled } from './managedAgents';
 import { findBuiltinSubagent, findFileSubagent } from './fileSubagents';
 import { resolveTaskModel, type ManagedAgentProfile } from '../../shared/lib/managedAgents';
@@ -176,7 +177,12 @@ async function resolveTaskInputsLocally({ agent_id, subagent_type, model, thread
 
     // An explicitly requested model is checked here, so the task record and the executor
     // agree on which model runs: one that does not resolve is dropped for the conversation's.
-    if (fromCaller && effectiveModel) {
+    // An enabled ACP provider's is no language model but an agent that takes the whole task.
+    if (
+        fromCaller &&
+        effectiveModel &&
+        !explicitACPModel(effectiveModel, id => databaseService.getProviderByIdFromDatabaseOnly(id))
+    ) {
         const parsed = parseModelString(effectiveModel);
         const resolvedModel = parsed
             ? await getAIModelByProviderId(parsed.providerId, parsed.modelId).catch(error => {

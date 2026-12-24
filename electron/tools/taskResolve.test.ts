@@ -15,6 +15,13 @@ vi.mock('./managedAgents', () => ({
     resolveManagedAgentProfile: () => local.profile,
 }));
 vi.mock('../projectCard', () => ({ checkAgentAgainstBoundary: () => local.boundary }));
+vi.mock('../database-sqlite', () => ({
+    databaseService: {
+        getProviderByIdFromDatabaseOnly: (id: string) =>
+            id === 'agy' ? { type: 'acp', enabled: true } : id === 'agyoff' ? { type: 'acp', enabled: false } : null,
+        getSettings: () => null,
+    },
+}));
 vi.mock('../ai-model', () => ({ getAIModelByProviderId: async () => local.model }));
 
 import { resolveTaskInputs, useGoTaskResolve } from './taskResolve';
@@ -50,6 +57,14 @@ describe('resolveTaskInputs', () => {
             model: undefined,
             fromCaller: false,
         });
+    });
+
+    it('keeps an enabled ACP agent asked for by name (Discord: watsonldac)', async () => {
+        await expect(resolveTaskInputs({ model: 'agy:gemini-helium' })).resolves.toMatchObject({
+            model: 'agy:gemini-helium',
+            fromCaller: true,
+        });
+        await expect(resolveTaskInputs({ model: 'agyoff:gemini-helium' })).resolves.toMatchObject({ model: undefined, fromCaller: false });
     });
 
     it("throws Go's error text and sends the call's inputs", async () => {

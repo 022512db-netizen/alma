@@ -32,6 +32,15 @@ final class SubagentRowStateTests: XCTestCase {
         XCTAssertEqual(call("output-error", "null", error: "Interrupted (app restarted)").rowState(generating: false, task: nil, gone: false), .interrupted)
     }
 
+    /// The Task call answers fine while its agent failed (Discord: watsonldac).
+    func testAFailedAgentIsNotDone() {
+        let failed = call("output-available", #"{"status":"failed","taskId":"t1","error":"no model"}"#)
+        XCTAssertEqual(failed.rowState(generating: false, task: nil, gone: false), .failed)
+        XCTAssertEqual(failed.rowState(generating: true, task: nil, gone: false), .failed)
+        let stopped = call("output-available", #"{"status":"failed","taskId":"t1","error":"Generation stopped"}"#)
+        XCTAssertEqual(stopped.rowState(generating: false, task: nil, gone: false), .stopped)
+    }
+
     func testOnlyUnsettledBackgroundAgentsArePolled() {
         let other = call("output-available", #"{"status":"running","task_id":"t2"}"#)
         let calls = [background, call("output-available", #"{"result":"ok"}"#), other, background]

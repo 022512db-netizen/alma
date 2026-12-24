@@ -30,6 +30,15 @@ class SubagentRowStateTest {
         assertEquals(SubagentRowState.Interrupted, subagentRowState(call("output-error", JsonValue.Null, "Interrupted (app restarted)"), false, null, false))
     }
 
+    /** The Task call answers fine while its agent failed (Discord: watsonldac). */
+    @Test fun aFailedAgentIsNotDone() {
+        val failed = call("output-available", JsonValue.of("status" to "failed", "taskId" to "t1", "error" to "no model"))
+        assertEquals(SubagentRowState.Failed, subagentRowState(failed, false, null, false))
+        assertEquals(SubagentRowState.Failed, subagentRowState(failed, true, null, false))
+        val stopped = call("output-available", JsonValue.of("status" to "failed", "taskId" to "t1", "error" to "Generation stopped"))
+        assertEquals(SubagentRowState.Stopped, subagentRowState(stopped, false, null, false))
+    }
+
     @Test fun onlyUnsettledBackgroundAgentsArePolled() {
         val other = call("output-available", JsonValue.of("status" to "running", "task_id" to "t2"))
         val calls = listOf(background, foreground, other, background)

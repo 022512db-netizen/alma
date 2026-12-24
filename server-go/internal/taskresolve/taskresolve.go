@@ -330,6 +330,10 @@ func (r *Resolver) modelAvailable(ctx context.Context, model string) (bool, erro
 		return false, ErrNode
 	case typ == "custom":
 		return customModelOK(p, modelID)
+	case typ == "acp":
+		// Not a language model: an agent that takes the whole task
+		// (explicitACPModel, tools/explicit-acp-model.ts).
+		return true, nil
 	}
 	return false, ErrNode
 }

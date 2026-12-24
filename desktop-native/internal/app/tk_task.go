@@ -463,7 +463,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 						if agent != "" {
 							ui.Text(c, agent).FontSize(textXs).LineHeight(lhXs).TextColor(meta).NoWrap()
 						}
-						tkTaskBadge(c, p, pt.State, isStreaming, asyncRunning || liveRunning)
+						tkTaskBadge(c, p, tkTaskShownState(pt.State, info, live), isStreaming, asyncRunning || liveRunning)
 						if el := ux32TaskElapsed(c, key, startMs, isStreaming || asyncRunning || liveRunning, out.durationMs); el != "" {
 							ui.Text(c, el).FontSize(textXs).LineHeight(lhXs).TextColor(meta).NoWrap().FontFeatures("tnum")
 						}
@@ -587,6 +587,26 @@ func tkTaskErrorBox(c *ui.Context, p *theme.Palette, e string) {
 	ui.Scroll(c).FillWidth().MaxHeight(195).Radius(radiusMd).Border(1, p.Destructive.Alpha(.4)).Background(p.Destructive.Alpha(.1)).Children(func() {
 		ui.Text(c, e).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Padding(9.75).Selectable()
 	})
+}
+
+// tkTaskShownState is the state the badge speaks of. The Task call itself
+// went fine when its agent failed: the failure is in what it answered, and
+// the card said Completed over the agent's error (Discord: watsonldac).
+func tkTaskShownState(state string, info *tkTaskStatus, live *tkLive) string {
+	if state != "output-available" {
+		return state
+	}
+	status := ""
+	if info != nil {
+		status = info.status
+	}
+	if live != nil && live.task != nil {
+		status = live.task.Status
+	}
+	if status == "failed" {
+		return "output-error"
+	}
+	return state
 }
 
 // tkTaskBadge is getStatusBadge.

@@ -23,6 +23,30 @@ func TestTkTaskStatusInfoReadsCamelAndSnakeTaskID(t *testing.T) {
 	}
 }
 
+// A Task call answers fine while the agent it ran failed: the card says so
+// (Discord: watsonldac).
+func TestTkTaskShownStateReadsTheAgentsFailure(t *testing.T) {
+	info := func(s string) *tkTaskStatus { return tkTaskStatusInfo(json.RawMessage(s)) }
+	live := func(s string) *tkLive { return &tkLive{task: &api.TkTask{Status: s}} }
+	for _, tc := range []struct {
+		name, state string
+		info        *tkTaskStatus
+		live        *tkLive
+		want        string
+	}{
+		{"done", "output-available", info(`{"status":"completed","taskId":"t"}`), nil, "output-available"},
+		{"no status", "output-available", info(`{"result":"ok"}`), nil, "output-available"},
+		{"failed", "output-available", info(`{"status":"failed","taskId":"t","error":"no model"}`), nil, "output-error"},
+		{"failed later", "output-available", info(`{"status":"running","taskId":"t"}`), live("failed"), "output-error"},
+		{"resumed since", "output-available", info(`{"status":"failed","taskId":"t"}`), live("completed"), "output-available"},
+		{"still running", "input-available", info(`{"status":"failed","taskId":"t"}`), nil, "input-available"},
+	} {
+		if got := tkTaskShownState(tc.state, tc.info, tc.live); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestTkResumeErrorMessageIncludesServerDetail(t *testing.T) {
 	msg := tkResumeErrorMessage(&api.Error{Status: 409, Message: "Thread is currently generating. Stop it before resuming a subagent."})
 	if !strings.Contains(msg, "Thread is currently generating. Stop it before resuming a subagent.") {

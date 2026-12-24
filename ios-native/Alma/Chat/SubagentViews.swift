@@ -43,6 +43,9 @@ struct SubagentCall {
     /// at once, still running.
     var snapshotStatus: String? { part.output["status"]?.string }
     var finished: Bool { part.state == "output-available" || part.state == "output-error" }
+    /// The call itself, or the agent it ran: such a call answers fine, with
+    /// a "failed" status, and read as done (Discord: watsonldac).
+    var failed: Bool { part.state == "output-error" || snapshotStatus == "failed" }
 
     var result: String? {
         let r: String?
@@ -137,7 +140,8 @@ extension SubagentCall {
         if isBackground && taskId != nil { return gone ? .stopped : .running }
         if (isBackground || isAsyncLaunch) && generating { return .running }
         if interrupted { return .interrupted }
-        if part.state == "output-error" { return .failed }
+        if stopped { return .stopped }
+        if failed { return .failed }
         return finished ? .done : .stopped
     }
 }
@@ -307,7 +311,10 @@ struct SubagentDetailView: View {
             } else if call.interrupted {
                 Image(systemName: "pause.circle.fill")
                 Text("Interrupted")
-            } else if call.part.state == "output-error" || model?.task?.status == "failed" {
+            } else if call.stopped && (model?.task?.status ?? "failed") == "failed" {
+                Image(systemName: "stop.circle")
+                Text("Stopped")
+            } else if call.part.state == "output-error" || (model?.task?.status ?? call.snapshotStatus) == "failed" {
                 Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.Text.destructive)
                 Text("Failed")
             } else if call.finished {

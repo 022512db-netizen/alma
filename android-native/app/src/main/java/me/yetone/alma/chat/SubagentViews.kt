@@ -94,6 +94,12 @@ import me.yetone.alma.support.Haptics
 val SubagentCall.snapshotStatus: String? get() = part.output["status"]?.string
 val SubagentCall.finished: Boolean get() = part.state == "output-available" || part.state == "output-error"
 
+/**
+ * The call itself, or the agent it ran: such a call answers fine, with a
+ * "failed" status, and read as done (Discord: watsonldac).
+ */
+val SubagentCall.failed: Boolean get() = part.state == "output-error" || snapshotStatus == "failed"
+
 val SubagentCall.result: String?
     get() {
         val r: String? = part.output.string
@@ -189,7 +195,8 @@ fun subagentRowState(call: SubagentCall, generating: Boolean, task: SubagentTask
     if ((background || call.isAsyncLaunch) && generating) return SubagentRowState.Running
     return when {
         call.interrupted -> SubagentRowState.Interrupted
-        call.part.state == "output-error" -> SubagentRowState.Failed
+        call.stopped -> SubagentRowState.Stopped
+        call.failed -> SubagentRowState.Failed
         call.finished -> SubagentRowState.Done
         else -> SubagentRowState.Stopped
     }
@@ -387,7 +394,11 @@ private fun SubagentStatusLine(call: SubagentCall, running: Boolean, model: Suba
                 Sym("pause.circle.fill", style, color)
                 T("Interrupted", style, color)
             }
-            call.part.state == "output-error" || model?.task?.status == "failed" -> {
+            call.stopped && (model?.task?.status ?: "failed") == "failed" -> {
+                Sym("stop.circle", style, color)
+                T("Stopped", style, color)
+            }
+            call.part.state == "output-error" || (model?.task?.status ?: call.snapshotStatus) == "failed" -> {
                 Sym("xmark.circle.fill", style, Theme.Text.destructive)
                 T("Failed", style, color)
             }
