@@ -25,12 +25,7 @@ struct LeadDot: View {
                 Circle().strokeBorder(Theme.Text.primary, lineWidth: 1.5).frame(width: size + 1, height: size + 1)
             default:
                 if state == .working && !plain {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
-                        let v = Swarm.pulse(tl.date, phase)
-                        Circle()
-                            .fill(Theme.Text.primary.opacity(0.2 * (1 - v)))
-                            .frame(width: size + 6 * v, height: size + 6 * v)
-                    }
+                    HaloPulse(color: Theme.Text.primary, size: size, phase: phase)
                 }
                 Circle().fill(Self.color(state)).frame(width: size, height: size)
             }

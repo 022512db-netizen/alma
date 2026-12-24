@@ -184,10 +184,9 @@ final class RunView: UIView {
         a.keyTimes = [0, NSNumber(value: MarqueeText.pause / total), 1]
         a.calculationMode = .linear
         a.duration = total
-        a.repeatCount = .infinity
         // Kept when the app goes to the background, or the line would stand
         // still at its start on the way back.
-        a.isRemovedOnCompletion = false
+        a.endless(.ambientMove)
         strip.layer.add(a, forKey: Self.key)
     }
 

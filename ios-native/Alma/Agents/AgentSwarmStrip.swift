@@ -17,12 +17,7 @@ struct SwarmDot: View {
         let color = Swarm.stateColor(state)
         ZStack {
             if state == "working" && !plain {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
-                    let v = Swarm.pulse(tl.date, phase)
-                    Circle()
-                        .fill(color.opacity(0.2 * (1 - v)))
-                        .frame(width: size + 6 * v, height: size + 6 * v)
-                }
+                HaloPulse(color: color, size: size, phase: phase)
             }
             Circle().fill(color).frame(width: size, height: size)
         }

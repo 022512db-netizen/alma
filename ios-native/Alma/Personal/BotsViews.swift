@@ -159,16 +159,11 @@ struct BotSpeakingCapsule: View {
 /// the one status entry for a running bot-room turn.
 struct BotSpeakingDot: View {
     let tint: Color
-    @State private var pulsing = false
 
     var body: some View {
         ZStack {
             Circle().fill(Theme.Surface.background).frame(width: 9, height: 9)
-            Circle().fill(tint).frame(width: 6, height: 6)
-                .opacity(pulsing ? 1 : 0.35)
-        }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { pulsing = true }
+            BreathingDot(color: tint, size: 6, breathing: true, period: 0.6, phase: 0.6)
         }
         .accessibilityHidden(true)
     }

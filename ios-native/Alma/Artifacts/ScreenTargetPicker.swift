@@ -558,7 +558,6 @@ private struct ScreenCheckBadge: View {
 /// the Mac gathers its windows.
 private struct ScreenWindowSkeleton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -576,11 +575,7 @@ private struct ScreenWindowSkeleton: View {
             }
             .padding(.horizontal, 2)
         }
-        .opacity(dim ? 0.5 : 1)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
-        }
+        .breathing(!reduceMotion, low: 0.5, period: 0.9)
         .accessibilityHidden(true)
     }
 }

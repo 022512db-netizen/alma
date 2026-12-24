@@ -16,13 +16,15 @@ struct BreathingDot: UIViewRepresentable {
     var high: Float = 1
     /// Seconds from top to bottom; a breath is twice this.
     var period: Double = 0.9
+    /// Seconds into a breath at the start: 0 is the top, `period` the bottom.
+    var phase: Double = 0
 
     func makeUIView(context: Context) -> DotView { DotView() }
 
     func updateUIView(_ view: DotView, context: Context) {
         view.backgroundColor = UIColor(Color(color.resolve(in: context.environment)))
         view.layer.cornerRadius = size / 2
-        view.set(breathing: breathing, low: low, high: high, period: period)
+        view.set(breathing: breathing, low: low, high: high, period: period, phase: phase)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: DotView, context: Context) -> CGSize? {
@@ -34,14 +36,16 @@ struct BreathingDot: UIViewRepresentable {
         private var low: Float = 0.35
         private var high: Float = 1
         private var period: Double = 0.9
+        private var phase: Double = 0
         static let key = "breathe"
 
-        func set(breathing: Bool, low: Float, high: Float = 1, period: Double = 0.9) {
-            guard breathing != self.breathing || low != self.low || high != self.high || period != self.period else { return }
+        func set(breathing: Bool, low: Float, high: Float = 1, period: Double = 0.9, phase: Double = 0) {
+            guard breathing != self.breathing || low != self.low || high != self.high || period != self.period || phase != self.phase else { return }
             self.breathing = breathing
             self.low = low
             self.high = high
             self.period = period
+            self.phase = phase
             sync()
         }
 
@@ -58,9 +62,9 @@ struct BreathingDot: UIViewRepresentable {
             a.toValue = low
             a.duration = period
             a.autoreverses = true
-            a.repeatCount = .infinity
+            a.timeOffset = phase
             a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            a.isRemovedOnCompletion = false
+            a.endless(.ambientFade)
             layer.add(a, forKey: Self.key)
         }
 
@@ -137,9 +141,8 @@ struct PulseRing: UIViewRepresentable {
             let g = CAAnimationGroup()
             g.animations = [grow, fade]
             g.duration = duration
-            g.repeatCount = .infinity
             g.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            g.isRemovedOnCompletion = false
+            g.endless(.ambientFade)
             layer.add(g, forKey: Self.key)
         }
 

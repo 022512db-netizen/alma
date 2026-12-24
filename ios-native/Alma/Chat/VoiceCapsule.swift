@@ -340,17 +340,6 @@ struct VoiceWaveformView: View {
 struct VoiceSpinner: View {
     let color: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var on = false
 
-    var body: some View {
-        Circle()
-            .trim(from: 0.12, to: 0.88)
-            .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            .rotationEffect(.degrees(!reduceMotion && on ? 360 : 0))
-            .opacity(reduceMotion && on ? 0.4 : 1)
-            .animation(reduceMotion ? .easeInOut(duration: 0.8).repeatForever(autoreverses: true)
-                                    : .linear(duration: 0.8).repeatForever(autoreverses: false),
-                       value: on)
-            .onAppear { on = true }
-    }
+    var body: some View { RingSpinner(color: color, still: reduceMotion) }
 }

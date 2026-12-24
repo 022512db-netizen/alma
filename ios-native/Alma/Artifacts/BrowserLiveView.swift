@@ -62,7 +62,7 @@ struct BrowserLiveView: View {
             ZStack(alignment: .top) {
                 Theme.Surface.grouped.ignoresSafeArea()
                 content
-                if live.loading { LoadingHairline().frame(height: 2) }
+                if live.loading { SweepLine(color: Theme.accent).frame(height: 2) }
                 if editingAddress { recentPages }
             }
             // The computer's Chrome lays the page out at this room's size,
@@ -389,24 +389,6 @@ private struct BrowserFrameSurface: UIViewRepresentable {
 
     static func dismantleUIView(_ v: BrowserFrameCanvas, coordinator: ()) {
         // The model's canvas is weak; nothing to undo.
-    }
-}
-
-/// A thin sweeping line while the page loads.
-private struct LoadingHairline: View {
-    @State private var phase: CGFloat = -0.4
-
-    var body: some View {
-        GeometryReader { geo in
-            Capsule()
-                .fill(Theme.accent)
-                .frame(width: geo.size.width * 0.35)
-                .offset(x: geo.size.width * phase)
-                .onAppear {
-                    withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { phase = 1.05 }
-                }
-        }
-        .clipped()
     }
 }
 

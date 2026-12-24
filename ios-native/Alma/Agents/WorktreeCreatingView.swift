@@ -1040,25 +1040,16 @@ private struct StepTimeline: View {
 /// something takes the time it takes. Reduced motion: it breathes instead.
 private struct SweepBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let period = 1.2
 
     var body: some View {
-        TimelineView(.animation) { tl in
-            let t = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
-            Canvas { ctx, size in
-                let track = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2)
-                ctx.fill(track, with: .color(Theme.Text.primary.opacity(0.08)))
-                if reduceMotion {
-                    ctx.fill(track, with: .color(Theme.Text.primary.opacity(0.15 + 0.3 * (0.5 - 0.5 * cos(2 * .pi * t)))))
-                    return
-                }
-                let w = size.width / 3
-                let x = -w + (size.width + w) * t
-                let lo = max(0, x), hi = min(size.width, x + w)
-                guard hi > lo else { return }
-                ctx.fill(Path(roundedRect: CGRect(x: lo, y: 0, width: hi - lo, height: size.height), cornerRadius: size.height / 2),
-                         with: .color(Theme.Text.primary.opacity(0.5)))
+        ZStack {
+            Theme.Text.primary.opacity(0.08)
+            if reduceMotion {
+                Theme.Text.primary.opacity(0.45).breathing(low: 1 / 3, period: 0.6)
+            } else {
+                SweepLine(color: Theme.Text.primary.opacity(0.5), share: 1 / 3, from: -1 / 3, to: 1, period: 1.2)
             }
         }
+        .clipShape(Capsule())
     }
 }

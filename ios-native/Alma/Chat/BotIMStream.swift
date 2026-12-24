@@ -300,9 +300,10 @@ struct BotIMRow: View {
         .frame(maxWidth: .infinity)
         .background {
             GeometryReader { proxy in
+                let width = proxy.size.width
                 Color.clear
-                    .onAppear { column = proxy.size.width }
-                    .onChange(of: proxy.size.width) { _, w in column = w }
+                    .onAppear { column = width }
+                    .onChange(of: width) { _, w in column = w }
             }
         }
         .sheet(isPresented: $selecting) {
@@ -491,16 +492,13 @@ private struct BotIMQuote: View {
 /// shows it. The capsule over the composer already says who and how long.
 struct BotIMTypingBubble: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulsing = false
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(0..<3, id: \.self) { i in
-                Circle()
-                    .fill(Theme.Text.secondary)
-                    .frame(width: 6, height: 6)
-                    .opacity(pulsing ? 1 : 0.3)
-                    .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true).delay(Double(i) * 0.15), value: pulsing)
+                // Each a beat behind the one before it.
+                BreathingDot(color: Theme.Text.secondary.opacity(reduceMotion ? 0.3 : 1), size: 6, breathing: !reduceMotion,
+                             low: 0.3, period: 0.6, phase: 0.6 - Double(i) * 0.15)
             }
         }
         .padding(.horizontal, 12)
@@ -508,7 +506,6 @@ struct BotIMTypingBubble: View {
         .background(Theme.Surface.card, in: Capsule())
         .padding(.horizontal, Theme.Spacing.gutter)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear { if !reduceMotion { pulsing = true } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Thinking")
     }
