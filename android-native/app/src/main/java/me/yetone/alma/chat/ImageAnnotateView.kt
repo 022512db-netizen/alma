@@ -363,6 +363,9 @@ fun ImageAnnotateView(
     /** Hands the marked-up image to a message being written instead of
      *  sending it: a mark alone is enough, the words can follow there. */
     drafting: Boolean = false,
+    /** The picture with every pixel the export takes, where [image] may still
+     *  be the smaller one it was opened with. */
+    exact: suspend () -> Bitmap? = { null },
 ) {
     val regions = remember { mutableStateListOf<ImageAnnotation.Region>() }
     val undone = remember { mutableStateListOf<ImageAnnotation.Region>() }
@@ -461,7 +464,8 @@ fun ImageAnnotateView(
             .map { ImageAnnotation.Result.Mark(it.index, it.colorHex, it.label.trim(' ', '\t')) }
         val trimmedNote = note.trim()
         scope.launch {
-            val flat = withContext(Dispatchers.Default) { runCatching { ImageAnnotation.flatten(image, snapshot) }.getOrNull() }
+            val whole = exact() ?: image
+            val flat = withContext(Dispatchers.Default) { runCatching { ImageAnnotation.flatten(whole, snapshot) }.getOrNull() }
             if (flat == null) {
                 applying = false
                 failure = "The image couldn't be rendered."

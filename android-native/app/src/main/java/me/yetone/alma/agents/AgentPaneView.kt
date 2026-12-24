@@ -556,7 +556,7 @@ fun AgentPaneView(paneID: String) {
             )
             GoalLoopOverlay(agents, pane, goalSheet, { goalSheet = it }, goalEditor, { goalEditor = it })
             val item = lightbox.item
-            FullScreenCover(item != null, onDismiss = { lightbox.item = null }, darkTop = true) {
+            FullScreenCover(item != null, onDismiss = { lightbox.item = null }, darkTop = true, inPage = true) {
                 if (item != null) ImageLightboxView(
                     item, dismiss = { lightbox.item = null }, drafts = true,
                     // Annotate & Edit: the marked-up image and its notes go to the composer.

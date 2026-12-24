@@ -1505,10 +1505,15 @@ fun isRegularWidth(): Boolean {
 
 /** A full-screen cover: slides up over everything, back closes it.
  *  [darkTop]/[darkBottom]: the cover is black under that system bar (a
- *  photo, a camera), so its glyphs are light in either theme. */
+ *  photo, a camera), so its glyphs are light in either theme.
+ *  [inPage]: in the page's own window where that will do, as sheets are;
+ *  one with a video or a camera of its own keeps a window ([PageCover]). */
 @Composable
-fun FullScreenCover(visible: Boolean, onDismiss: () -> Unit, darkTop: Boolean = false, darkBottom: Boolean = darkTop, content: @Composable () -> Unit) {
+fun FullScreenCover(visible: Boolean, onDismiss: () -> Unit, darkTop: Boolean = false, darkBottom: Boolean = darkTop, inPage: Boolean = false, content: @Composable () -> Unit) {
     if (!visible) return
+    val view = androidx.compose.ui.platform.LocalView.current
+    val host = remember(view) { if (inPage && view.hasWindowFocus()) PageLayers.host(view) else null }
+    if (host != null) return PageCover(host, onDismiss, darkTop, darkBottom, content)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler(onBack = onDismiss)
         val dark = LocalDark.current

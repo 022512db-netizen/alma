@@ -492,12 +492,13 @@ internal fun MarkdownTableCard(table: TableBlock) {
 @Composable
 fun MarkdownTableFullscreenHost() {
     val item = MarkdownTablePresenter.active
-    FullScreenCover(visible = item != null, onDismiss = { MarkdownTablePresenter.dismiss() }) {
+    // Beside the cover, not in it: given back as it starts to go.
+    if (item != null) DisposableEffect(Unit) {
+        MarkdownTablePresenter.orientation.enter()
+        onDispose { MarkdownTablePresenter.orientation.exit() }
+    }
+    FullScreenCover(visible = item != null, onDismiss = { MarkdownTablePresenter.dismiss() }, inPage = true) {
         if (item != null) {
-            DisposableEffect(Unit) {
-                MarkdownTablePresenter.orientation.enter()
-                onDispose { MarkdownTablePresenter.orientation.exit() }
-            }
             CompositionLocalProvider(
                 LocalHerdrComputer provides item.herdrComputer,
                 LocalOpenOnComputer provides item.openOnComputer,

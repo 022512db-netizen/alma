@@ -104,6 +104,7 @@ class AlmaActivity : ComponentActivity() {
                 val bar = if (dark) SystemBarStyle.dark(AColor.TRANSPARENT)
                 else SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT)
                 enableEdgeToEdge(bar, bar)
+                me.yetone.alma.design.PageBars.page(window, dark)
                 window.decorView.setBackgroundColor(Theme.P.background.resolve(dark).toArgb())
                 onDispose {}
             }

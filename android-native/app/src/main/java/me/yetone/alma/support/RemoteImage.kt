@@ -52,6 +52,7 @@ import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.ApiError
+import kotlin.math.ceil
 
 /**
  * Main-thread image cache (Swift: `@MainActor final class ImageCache`).
@@ -153,6 +154,78 @@ object ImageCache {
         }
     }
 
+    /**
+     * A page of the full-screen viewer: the picture with the pixels a [boxW] x
+     * [boxH] page shows of it at [zoom] times its fitted size, never more than
+     * it has. [have] is what the page shows already; null when that will do.
+     * Not kept. A Mac screenshot is 30 MB as sent and 3 MB as a phone held
+     * upright fits it, and the viewer holds three pages.
+     */
+    suspend fun page(url: String, api: AlmaApi?, boxW: Int, boxH: Int, zoom: Float = 1f, have: Bitmap? = null): Bitmap? {
+        if (api == null || boxW <= 0 || boxH <= 0) return null
+        if (have != null && fits(have.width, have.height, boxW, boxH) * zoom <= 1.02f) {
+            // The chat's copy, larger than the page and smoothed as it is drawn:
+            // at the page's own size it is as sharp as the screen.
+            val long = maxOf(have.width, have.height)
+            val target = ceil(long * fits(have.width, have.height, boxW, boxH)).toInt()
+            if (zoom > 1f || have.config == Bitmap.Config.HARDWARE || target >= long * 0.98f) return null
+            return withContext(Dispatchers.Default) { runCatching { onGpu(shrink(have, target, keep = true)) }.getOrNull() }
+        }
+        return try {
+            val data = api.imageData(url)
+            withContext(Dispatchers.Default) { decodePage(data, boxW, boxH, zoom, have) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** How much a [w] x [h] picture grows to fit the box. */
+    private fun fits(w: Int, h: Int, boxW: Int, boxH: Int): Float =
+        if (w <= 0 || h <= 0) 1f else minOf(boxW / w.toFloat(), boxH / h.toFloat())
+
+    /** The most a canvas draws in one piece is 100 MB; past it Android throws. */
+    private const val PAGE_BYTES = 96L shl 20
+
+    /** What of a [w] x [h] picture is skipped as it is decoded for a page zoomed
+     *  in to [target] pixels on its longest side: nothing that would be seen,
+     *  but for a picture too big to be drawn at all. */
+    internal fun pageSample(w: Int, h: Int, target: Int): Int {
+        var s = 1
+        while (maxOf(w, h) / (s * 2) >= target || w.toLong() * h * 4 / (s.toLong() * s) > PAGE_BYTES) s *= 2
+        return s
+    }
+
+    internal fun decodePage(data: ByteArray, boxW: Int, boxH: Int, zoom: Float, have: Bitmap?): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0) return null
+        val long = maxOf(w, h)
+        if (have != null && long <= maxOf(have.width, have.height)) return null
+        val target = minOf(long, ceil(long * fits(w, h, boxW, boxH) * zoom).toInt().coerceAtLeast(1))
+        // One copy, the GPU's, put there from this thread rather than by the
+        // frame that first draws it; a plain one where the GPU won't have it.
+        if (zoom > 1f || target == long) {
+            val s = pageSample(w, h, target)
+            fun at(config: Bitmap.Config) = BitmapFactory.decodeByteArray(
+                data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = s; inPreferredConfig = config },
+            )
+            return runCatching { at(Bitmap.Config.HARDWARE) }.getOrNull() ?: at(Bitmap.Config.ARGB_8888)
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(long, target) }
+        val soft = shrink(BitmapFactory.decodeByteArray(data, 0, data.size, opts) ?: return null, target)
+        return onGpu(soft)
+    }
+
+    private fun onGpu(soft: Bitmap): Bitmap {
+        val hard = runCatching { soft.copy(Bitmap.Config.HARDWARE, false) }.getOrNull() ?: return soft
+        soft.recycle()
+        return hard
+    }
+
     /** Synchronous peek, so a re-composed row shows a cached image without a placeholder frame. */
     fun cached(url: String, scope: String? = null): Bitmap? {
         images.get(cacheKey(url, scope))?.let { return it }
@@ -204,10 +277,17 @@ object ImageCache {
         if (screen == null || w <= 0 || h <= 0) return BitmapFactory.decodeByteArray(data, 0, data.size)
         val target = chatPixels(w, h, DISPLAY_PIXELS, screen.first, screen.second)
         val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(maxOf(w, h), target) }
-        var bmp = BitmapFactory.decodeByteArray(data, 0, data.size, opts) ?: return null
+        val bmp = shrink(BitmapFactory.decodeByteArray(data, 0, data.size, opts) ?: return null, target)
+        bmp.setHasMipMap(true)
+        return bmp
+    }
+
+    /** Halved with filtering until its longest side is [target]; [keep]: [from] is someone else's too. */
+    private fun shrink(from: Bitmap, target: Int, keep: Boolean = false): Bitmap {
+        var bmp = from
         while (true) {
             val long = maxOf(bmp.width, bmp.height)
-            if (long <= target) break
+            if (long <= target) return bmp
             val f = maxOf(0.5, target.toDouble() / long)
             val next = Bitmap.createScaledBitmap(
                 bmp,
@@ -215,11 +295,9 @@ object ImageCache {
                 maxOf(1, Math.round(bmp.height * f).toInt()),
                 true,
             )
-            if (next !== bmp) bmp.recycle()
+            if (next !== bmp && !(keep && bmp === from)) bmp.recycle()
             bmp = next
         }
-        bmp.setHasMipMap(true)
-        return bmp
     }
 
     /** Let go of the chat's pictures when the system runs short. */

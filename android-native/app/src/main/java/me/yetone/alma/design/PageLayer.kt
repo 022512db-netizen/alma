@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
@@ -76,6 +77,8 @@ internal object PageLayers {
         return decor.findViewById(android.R.id.content)
     }
 
+    fun activity(view: View): Activity? = view.context.activity()
+
     private tailrec fun Context.activity(): Activity? = when (this) {
         is Activity -> this
         is ContextWrapper -> baseContext.activity()
@@ -111,10 +114,14 @@ internal class PageLayerView(
         ViewCompat.getRootWindowInsets(host)?.let { ViewCompat.dispatchApplyWindowInsets(this, it) }
     }
 
-    fun show() {
+    /** [fadeMs]: comes up over the page in that long, seen from its first frame on. */
+    fun show(fadeMs: Long = 0) {
         if (shown) return
         shown = true
-        alpha = 1f
+        if (fadeMs > 0) {
+            alpha = 0.25f
+            animate().alpha(1f).setDuration(fadeMs).setInterpolator(PathInterpolator(0.23f, 1f, 0.32f, 1f))
+        } else alpha = 1f
         if (modal) for (i in 0 until host.childCount) {
             val v = host.getChildAt(i)
             if (v === this) break
@@ -202,8 +209,12 @@ private class KeyboardShield(private val view: View) :
 
     override fun onApplyWindowInsets(v: View, insets: WindowInsetsCompat): WindowInsetsCompat {
         val bare = WindowInsetsCompat.Builder(insets)
-        if (Build.VERSION.SDK_INT >= 30) bare.setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE).setVisible(WindowInsetsCompat.Type.ime(), false)
-        else @Suppress("DEPRECATION") insets.systemWindowInsets.let { bare.setSystemWindowInsets(Insets.of(it.left, it.top, it.right, minOf(it.bottom, insets.stableInsets.bottom))) }
+        if (Build.VERSION.SDK_INT >= 30) {
+            bare.setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE).setVisible(WindowInsetsCompat.Type.ime(), false)
+            // A cover may put the status bar away: the page under it stays where it was.
+            val status = WindowInsetsCompat.Type.statusBars()
+            bare.setInsets(status, insets.getInsetsIgnoringVisibility(status)).setVisible(status, true)
+        } else @Suppress("DEPRECATION") insets.systemWindowInsets.let { bare.setSystemWindowInsets(Insets.of(it.left, it.top, it.right, minOf(it.bottom, insets.stableInsets.bottom))) }
         return ViewCompat.onApplyWindowInsets(v, bare.build())
     }
     override fun onPrepare(animation: WindowInsetsAnimationCompat) { moving++ }

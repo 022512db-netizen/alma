@@ -1245,7 +1245,7 @@ private fun CardSheet(
         }
     }
     val shown = lightbox.item
-    FullScreenCover(shown != null, onDismiss = { lightbox.item = null }, darkTop = true) {
+    FullScreenCover(shown != null, onDismiss = { lightbox.item = null }, darkTop = true, inPage = true) {
         if (shown != null) ImageLightboxView(shown, dismiss = { lightbox.item = null }, api = api)
     }
 }
