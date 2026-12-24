@@ -1147,6 +1147,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         let rippleBox = self.sendRippleBox
         return UIHostingConfiguration {
             ChatMessageCellHost(box: box, rippleBox: rippleBox)
+                .environment(\.pageRest, ahead.rest)
         }
         .margins(.all, 0)
     }
@@ -1179,6 +1180,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         UIHostingConfiguration {
             row
                 .equatable()
+                .environment(\.pageRest, ahead.rest)
                 .environment(\.personalChat, env.personalChat)
                 .environment(\.openOnComputer, env.openOnComputer)
                 .environment(\.herdrComputer, env.herdrComputer)

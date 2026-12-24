@@ -522,7 +522,7 @@ private struct AssistantText: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Markdown only copies a whole block; the sheet picks any part.
-        .contextMenu {
+        .contextMenu { Deferred {
             let turnUserID = id.isEmpty ? nil : turnUsers[id]
             let speakID = "hdc:\(id.isEmpty ? String(text.hashValue) : id)"
             let speaking = VoiceOut.shared.phase(of: speakID) != .idle
@@ -577,7 +577,7 @@ private struct AssistantText: View {
                     } label: { Label("Copy as Plain Text", systemImage: "doc.plaintext") }
                 }
             }
-        } preview: {
+        } } preview: {
             MessagePreview(text: text, user: false)
         }
         .sheet(isPresented: $selecting) { SelectTextSheet(text: text, onQuote: (id.isEmpty ? nil : quote).map { quote in { s in
@@ -637,7 +637,7 @@ private struct UserBubble: View {
                         // Hidden while the composer's words fly into it.
                         .sendFlightTarget(item.id)
                         .sendRippleLeaf()
-                        .contextMenu {
+                        .contextMenu { Deferred {
                             let plain = HerdrQuote.plainText(text)
                             if let quote, !item.id.hasPrefix("sending-") {
                                 if let reply = HerdrQuote.replyQuote(id: item.id, text: bodyText, paneID: paneID ?? "") {
@@ -691,7 +691,7 @@ private struct UserBubble: View {
                                     } label: { Label("Copy as Plain Text", systemImage: "doc.plaintext") }
                                 }
                             }
-                        } preview: {
+                        } } preview: {
                             MessagePreview(text: text, user: true)
                         }
                         .sheet(isPresented: $selecting) {
@@ -1811,8 +1811,9 @@ struct AgentTurnFooter: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(phase == .idle ? "Read Aloud" : "Stop Reading")
                 }
-                if let quote, let reply = HerdrQuote.replyQuote(id: end.id, text: end.text, paneID: paneID ?? "") {
+                if let quote, HerdrQuote.hasPlainText(end.text) {
                     Button {
+                        guard let reply = HerdrQuote.replyQuote(id: end.id, text: end.text, paneID: paneID ?? "") else { return }
                         Haptics.selection()
                         quote(reply)
                     } label: {

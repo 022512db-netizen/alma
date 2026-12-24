@@ -25,6 +25,8 @@ final class RowsAhead {
     /// Rows built: waiting here, or in a cell and gone with it.
     private(set) var rows: [AnyHashable: BuiltRow] = [:]
     let room = RowRoom()
+    /// What the rows left until the page is still.
+    let rest = PageRest()
 
     /// Whether the page goes down. A chat opens at its end: up it is.
     private(set) var down = false
@@ -39,6 +41,8 @@ final class RowsAhead {
     func attach(to page: UIView, list: UIScrollView) {
         room.list = list
         page.addSubview(room)
+        // Not `wake`: a row made with a table in it would put off the next.
+        rest.asked = { [weak self] in self?.comeBy(after: Self.still) }
     }
 
     /// The page moved to `y`: rows are built once it is still. Only a page
@@ -56,6 +60,10 @@ final class RowsAhead {
 
     func wake(after seconds: TimeInterval) {
         quietAt = max(quietAt, CACurrentMediaTime() + seconds)
+        comeBy(after: seconds)
+    }
+
+    private func comeBy(after seconds: TimeInterval) {
         guard !due else { return }
         due = true
         fire(after: seconds)
@@ -73,6 +81,13 @@ final class RowsAhead {
         if wait > 0.001 { return fire(after: wait) }
         // A frame between two rows, for whatever else is waiting.
         if step?() == true { return fire(after: 1.0 / 40) }
+        // The rows come first: the page may move on any moment. Not under a
+        // finger, which may be about to move it.
+        if !rest.isEmpty {
+            if room.list?.isTracking == true { return fire(after: 0.1) }
+            rest.next()
+            return fire(after: 1.0 / 40)
+        }
         due = false
     }
 

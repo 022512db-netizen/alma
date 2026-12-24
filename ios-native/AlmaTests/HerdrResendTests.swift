@@ -102,6 +102,16 @@ final class HerdrResendTests: XCTestCase {
         XCTAssertEqual(tu["a3"], "u2")
     }
 
+    /// Asked by every turn on the page without working the text out.
+    func testWhetherThereIsPlainTextToQuote() {
+        for t in ["", " \n", "Done.", "## Title", "- one\n- two", "> said", "**Bold** words", "_so_", "1. first", "3 files", "好的", "👍",
+                  "---", "***", "> ", "#", "```", "```swift\n```", "```swift\nlet x = 1\n```", "`x`", "``", "![shot](/tmp/a.png)", "- ![shot](/tmp/a.png)",
+                  "[a](b)", "> ```\n> ```", "---\nAfter a line", "\r\nAfter a line", "(see `x`)"] {
+            XCTAssertEqual(HerdrQuote.hasPlainText(t), !HerdrQuote.plainText(t).isEmpty, "\(t.debugDescription)")
+            XCTAssertEqual(HerdrQuote.hasPlainText(t), HerdrQuote.replyQuote(id: "a", text: t, paneID: "p") != nil, "\(t.debugDescription)")
+        }
+    }
+
     func testPlainTextAndUserCite() {
         XCTAssertEqual(HerdrQuote.plainText("## Title\n**Bold** and `code` with [link](https://example.com)"), "Title\nBold and code with link")
         let q = HerdrQuote.replyQuote(id: "a1", text: "**Done!** All tests pass.", paneID: "p1")

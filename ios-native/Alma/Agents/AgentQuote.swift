@@ -103,6 +103,15 @@ enum HerdrQuote {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Whether plainText leaves anything of it. Asked by every turn on the
+    /// page, so not by working it out: a letter with nothing before it but
+    /// the marks of a heading, a list or a quote always stays.
+    static func hasPlainText(_ markdown: String) -> Bool {
+        let first = markdown.unicodeScalars.first { !"#>*_- \n".unicodeScalars.contains($0) }
+        guard let first else { return !plainText(markdown).isEmpty }
+        return CharacterSet.letters.contains(first) || !plainText(markdown).isEmpty
+    }
+
     /// Whole-message Reply excerpt for the composer's cite card (as Alma's Reply does).
     static func replyQuote(id: String, text: String, paneID: String) -> AgentQuote? {
         let plain = plainText(text)

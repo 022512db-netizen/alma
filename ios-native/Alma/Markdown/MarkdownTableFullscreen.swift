@@ -547,10 +547,15 @@ struct MarkdownTableBlockView: View {
     private static let barHeight: CGFloat = 32
 
     var body: some View {
-        ScrollsIfWide(least: WideBound.table(content.renderMarkdown(), typeSize: typeSize)) {
-            label
-                .markdownTableBorderStyle(.init(.insideHorizontalBorders, color: Theme.Surface.separator))
-                .markdownTableBackgroundStyle(.clear)
+        let read = PlainTable.read(content.renderMarkdown(), typeSize: typeSize)
+        ScrollsIfWide(least: read.least) {
+            // A block with a link in it is not selectable to begin with
+            // (SelectableUnlessLinked).
+            if read.linked {
+                cells(read)
+            } else {
+                cells(read).modifier(SelectableOnceStill())
+            }
         }
         .padding(.top, Self.barHeight)
         .overlay(alignment: .top) {
@@ -581,6 +586,16 @@ struct MarkdownTableBlockView: View {
             RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous)
                 .strokeBorder(Theme.Surface.separator, lineWidth: 1)
         )
+    }
+
+    @ViewBuilder private func cells(_ read: PlainTable.Read) -> some View {
+        if let table = read.table {
+            PlainTableView(table: table)
+        } else {
+            label
+                .markdownTableBorderStyle(.init(.insideHorizontalBorders, color: Theme.Surface.separator))
+                .markdownTableBackgroundStyle(.clear)
+        }
     }
 
     private var expandButton: some View {

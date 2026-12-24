@@ -497,7 +497,7 @@ private struct UserRow: View {
             thread?.beginReply(message, text: parsed.plain)
         }
         .padding(.horizontal, Theme.Spacing.gutter)
-        .contextMenu {
+        .contextMenu { Deferred {
             // Alma's conversation shows no time beside each message, as in a
             // messenger: a long press says when it was sent (Discord: ian).
             if personal, !message.isOptimistic { Text(ReplyTime.label(message.createdAt)) }
@@ -542,7 +542,7 @@ private struct UserRow: View {
             } else if let thread, thread.unsentId == message.id {
                 DeleteMenuItem { thread.discardUnsent() }
             }
-        } preview: {
+        } } preview: {
             MessagePreview(text: parsed.plain, user: true)
         }
         .sheet(isPresented: $selecting) {
@@ -1115,7 +1115,7 @@ private struct AssistantRow: View {
             store.disappeared()
         }
         .contextMenu {
-            menu(text: nil)
+            Deferred { menu(text: nil) }
         } preview: {
             MessagePreview(text: workOnly ? workSummary : message.plainText, user: false)
         }
@@ -1218,7 +1218,7 @@ private struct AssistantRow: View {
                             accessory: g.id == speakerGroup ? AnyView(SpeakButton(id: message.id, text: message.plainText)) : nil))
                         if bubbles > 1, !workOnly, let words {
                             bubble
-                                .contextMenu { menu(text: words) } preview: { MessagePreview(text: words, user: false) }
+                                .contextMenu { Deferred { menu(text: words) } } preview: { MessagePreview(text: words, user: false) }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .swipeToReply(enabled: canSwipeBubble) {
                                     thread?.beginReply(message, text: words)

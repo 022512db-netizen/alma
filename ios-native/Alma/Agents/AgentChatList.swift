@@ -719,6 +719,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
     private func configuration(of box: AgentRowBox) -> some UIContentConfiguration {
         UIHostingConfiguration {
             AgentRowHost(box: box, rippleBox: rippleBox, folds: folds) { [weak self] in self?.onLoadEarlier?() }
+                .environment(\.pageRest, ahead.rest)
         }
         .margins(.all, 0)
     }
