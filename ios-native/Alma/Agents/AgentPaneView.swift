@@ -5592,8 +5592,41 @@ struct RailProbe: UIViewRepresentable {
     final class Probe: UIView {
         var report: (Bool) -> Void = { _ in }
 
+        /// The window's size, and the scene coming back on screen: a page
+        /// that kept its size through a Duo's fold is not laid out by it,
+        /// so nothing else would have it looked at.
+        private var windowSize: NSKeyValueObservation?
+        private var activation: NSObjectProtocol?
+        private var recheck: Task<Void, Never>?
+
+        private func follow(_ window: UIWindow?) {
+            windowSize = window?.layer.observe(\.bounds) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.checkOnceSettled() }
+            }
+            if let activation { NotificationCenter.default.removeObserver(activation) }
+            activation = window.flatMap(\.windowScene).map { scene in
+                NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: scene, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.checkOnceSettled() }
+                }
+            }
+            if window == nil { recheck?.cancel() }
+        }
+
+        /// Once the window's own layout is through, and again after the
+        /// fold's animation. One at a time, however often the size changes.
+        private func checkOnceSettled() {
+            recheck?.cancel()
+            recheck = Task { [weak self] in
+                for wait in [0.1, 0.6] {
+                    try? await Task.sleep(for: .seconds(wait))
+                    guard !Task.isCancelled, let self else { return }
+                    self.check()
+                }
+            }
+        }
+
         override func didMoveToWindow() {
-            super.didMoveToWindow(); check()
+            super.didMoveToWindow(); follow(window); check()
             #if DEBUG
             if window != nil { WindowFit.devStale(from: self) }
             #endif

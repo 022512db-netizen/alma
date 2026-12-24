@@ -1,41 +1,68 @@
 // A page never stands larger than the window it is on. On an iPhone Duo,
-// folding hands the window to the narrow outer display; a view controller's
-// view that was off the window at that moment (or missed the move) could
-// keep the inner display's size. The page then ran past the screen's right
-// edge, under the rail, and its foot (the composer, the working bar) sat
-// below the bottom with no way back short of a relaunch.
+// folding hands the window to the narrow outer display; a view that was off
+// the window at that moment (or missed the move) could keep the inner
+// display's size. The page then ran past the screen's right edge, under the
+// rail, and its foot (the composer, the working bar) sat below the bottom
+// with no way back short of a relaunch.
 //
 // Whoever notices (RailProbe, on every page with a rail) asks here once the
-// current layout pass is over; a controller's view larger than what holds
-// it is given its holder's bounds again, and the window lays out anew.
+// current layout pass is over, and again once the window has changed size
+// or come back on screen: a page that kept its old size is just the one no
+// layout pass reaches. Every view between the window and the page that is
+// larger than what holds it is given its holder's bounds again, a
+// controller's or one of UIKit's own containers (a split's column, a
+// navigation's transition view), and the window lays out anew.
 
 import UIKit
 
 @MainActor
 enum WindowFit {
-    private static var pending = false
+    private static let asking = NSHashTable<UIView>.weakObjects()
 
     static func heal(from view: UIView, in window: UIWindow) {
         #if DEBUG
         if ProcessInfo.processInfo.environment["ALMA_DEV_NO_FIT"] != nil { return }
         #endif
         guard oversized(view, in: window) || windowStale(window) else { return }
-        guard !pending else { return }
-        pending = true
+        let waiting = asking.count > 0
+        asking.add(view)
+        guard !waiting else { return }
         // After this pass: mid-rotation a view may be larger than its holder
         // for a moment, until the pass reaches it.
-        DispatchQueue.main.async { [weak view, weak window] in
-            pending = false
-            guard let view, let window, view.window === window else { return }
-            fix(from: view, in: window)
+        DispatchQueue.main.async {
+            let views = asking.allObjects
+            asking.removeAllObjects()
+            for view in views {
+                if let window = view.window { fix(from: view, in: window) }
+            }
         }
     }
 
-    /// The view is larger than the window: not where it lies (a page
-    /// sliding in starts off to the side), only its size.
+    /// The view, or on a Duo anything it stands in, is larger than the
+    /// window: not where it lies (a page sliding in starts off to the
+    /// side), only its size. The view alone doesn't tell all: it leaves the
+    /// rail out, so half a book's page (475 pt) on the outer display (466)
+    /// has it at 391.
     private static func oversized(_ view: UIView, in window: UIWindow) -> Bool {
-        let size = view.convert(view.bounds, to: window).size
-        return size.width > window.bounds.width + 1 || size.height > window.bounds.height + 1
+        let room = window.bounds.size
+        if larger(view.convert(view.bounds, to: window).size, than: room) { return true }
+        return OrientationLock.isDuo && holders(of: view, in: window).contains { larger($0.bounds.size, than: room) }
+    }
+
+    private static func larger(_ size: CGSize, than room: CGSize) -> Bool {
+        size.width > room.width + 1 || size.height > room.height + 1
+    }
+
+    /// The view and what it stands in, from the inside out, short of the
+    /// window. What a scroll view scrolls is left out: it may well be larger.
+    private static func holders(of view: UIView, in window: UIWindow) -> [UIView] {
+        var chain: [UIView] = []
+        var v: UIView? = view
+        while let current = v, current !== window {
+            if !(current.superview is UIScrollView) { chain.append(current) }
+            v = current.superview
+        }
+        return chain
     }
 
     private static func windowStale(_ window: UIWindow) -> Bool {
@@ -52,15 +79,10 @@ enum WindowFit {
         }
         if oversized(view, in: window) {
             // From the window down, so each holder is right before what it holds.
-            var chain: [UIView] = []
-            var v: UIView? = view
-            while let current = v, current !== window { chain.append(current); v = current.superview }
-            for current in chain.reversed() {
-                guard let holder = current.superview, current.next is UIViewController,
-                      !(holder is UIScrollView) else { continue }
-                let size = current.bounds.size, room = holder.bounds.size
-                guard size.width > room.width + 1 || size.height > room.height + 1 else { continue }
-                fixed.append("\(type(of: current.next!)) \(describe(size)) in \(describe(room))")
+            for current in holders(of: view, in: window).reversed() {
+                guard let holder = current.superview, larger(current.bounds.size, than: holder.bounds.size) else { continue }
+                let what: Any = (current.next as? UIViewController) ?? current
+                fixed.append("\(String(describing: type(of: what)).prefix(60)) \(describe(current.bounds.size)) in \(describe(holder.bounds.size))")
                 current.frame = holder.bounds
                 current.setNeedsLayout()
             }

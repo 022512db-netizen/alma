@@ -134,11 +134,14 @@ final class DuoHomeController: UIViewController, UISplitViewControllerDelegate, 
         #else
         let forcedBook = false
         #endif
-        if !forcedBook { DuoFoldHost.observeHinge(on: view) { [weak self] book in
-            guard let self, self.bookPosture != book else { return }
-            self.bookPosture = book
-            self.layoutColumns()
-        } }
+        if !forcedBook { DuoFoldHost.observeHinge(on: view) { [weak self] book in self?.hinge(book: book) } }
+    }
+
+    /// The hinge came to rest half open, or left it.
+    func hinge(book: Bool) {
+        guard bookPosture != book else { return }
+        bookPosture = book
+        layoutColumns()
     }
 
     override func viewDidAppear(_ animated: Bool) {
