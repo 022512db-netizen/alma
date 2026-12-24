@@ -425,6 +425,59 @@ final class BotIMStreamTests: XCTestCase {
         }
     }
 
+    /// With Chat water on, a finger's wake bends the words of a bot's plain
+    /// bubble as it does the main conversation's (X: @zzzjjyxx); the same
+    /// bubble in a row the water does not pass stays still. For the eye:
+    /// /tmp/bot-im-md/bot-im-wake-{0,1,2}.png on the simulator's host.
+    func testAWakeBendsAPlainBotBubble() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let dir = "/tmp/bot-im-md"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        // Off unless someone turns it on in Settings → Appearance.
+        let was = EffectsPrefs.shared.chatWater
+        EffectsPrefs.shared.chatWater = true
+        defer { EffectsPrefs.shared.chatWater = was }
+        let words = "明天上午十点前把周报发给我就行，重点写这周上线的两个功能和还没解决的问题，其他的可以简单带过，不用太长。"
+        let messages = (0..<6).map { message("b\($0)", Double($0) * 20, text: words) }
+        let rows = BotIMLayout.rows(for: messages, kind: .dm)
+        func moved(leaves: Bool) -> Bool {
+            let ripples = TouchRipples()
+            let window = UIWindow(windowScene: scene)
+            window.overrideUserInterfaceStyle = .light
+            window.frame = CGRect(x: 0, y: 0, width: 402, height: 780)
+            window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+                ForEach(Array(zip(rows, messages)), id: \.0.messageId) { row, m in BotIMRow(info: row, message: m) }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 60)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.Personal.page)
+            .environment(\.sendRippleLeaves, leaves)
+            .environment(\.touchRipples, ripples))
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            func shot() -> UIImage {
+                UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+            ripples.cover(window.bounds.size)
+            let still = shot()
+            if leaves { try? still.pngData()?.write(to: URL(fileURLWithPath: "\(dir)/bot-im-wake-0.png")) }
+            ripples.devStroke(across: window.bounds)
+            var bent = false
+            for i in 1...2 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+                XCTAssertNotNil(ripples.state.heights, "the finger left no wake")
+                let now = shot()
+                if leaves { try? now.pngData()?.write(to: URL(fileURLWithPath: "\(dir)/bot-im-wake-\(i).png")) }
+                bent = bent || now.pngData() != still.pngData()
+            }
+            return bent
+        }
+        XCTAssertFalse(moved(leaves: false), "the page moved without the water")
+        XCTAssertTrue(moved(leaves: true), "the wake passed the bubble by")
+    }
+
     /// A reply in a bot DM carries the message it answers at the top of its
     /// bubble, and a bubble with emoji on it shows them under it:
     /// /tmp/bot-im-md/bot-dm-actions-{light,dark}.png on the simulator's host.
