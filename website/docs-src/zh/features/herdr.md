@@ -1,11 +1,11 @@
 ---
 title: herdr 图形客户端
-description: Alma 是 macOS、Windows、Linux 和 iPhone 上的 herdr 图形客户端。每个 Claude Code、Codex 和 pi Agent 都显示为干净的对话，等你回应的排在最前。
+description: Alma 是 macOS、Windows、Linux、iPhone 和 Android 上的 herdr 图形客户端。每个 Claude Code、Codex 和 pi Agent 都显示为干净的对话，等你回应的排在最前。
 ---
 
 # herdr 图形客户端
 
-[herdr](https://herdr.dev) 是编程 Agent 运行的地方：Claude Code、Codex、pi 等在它的面板里运行，按工作区和标签页组织，关掉终端也不会停。Alma 是它的图形客户端，支持 **macOS、Windows、Linux 和 iPhone**。
+[herdr](https://herdr.dev) 是编程 Agent 运行的地方：Claude Code、Codex、pi 等在它的面板里运行，按工作区和标签页组织，关掉终端也不会停。Alma 是它的图形客户端，支持 **macOS、Windows、Linux、iPhone 和 Android**。
 
 Agent 照常在 herdr 里运行。Alma 连接你电脑上的 herdr 服务，把每个面板变成能读、能回复的界面。
 
@@ -31,7 +31,7 @@ Alma 还会读取登录 Shell 的环境变量，所以即使 Alma 是从程序�
 
 在侧边栏选一个面板，Alma 会把 Agent 的会话显示为对话，而不是终端：
 
-- 直接读取 **Claude Code**、**Codex** 和 **pi** 的会话记录，工具调用、子 Agent 和文件改动按顺序排好。
+- 直接读取 **Claude Code**、**Codex**、**pi**、**omp**、**Antigravity**（agy）、**OpenCode** 和 **Grok Build** 的会话记录，工具调用、子 Agent 和文件改动按顺序排好。其他 Agent 显示为实时终端。
 - 在输入框里输入即可回复。发送的内容会进入该面板里的 Agent，就像你在那里直接输入一样。
 - 随时切到**屏幕**视图查看真实终端。
 
@@ -58,9 +58,9 @@ herdr 有的，Alma 都有：
 
 一个 Alma 可以操控多台电脑上的 Agent。在**添加电脑…**中，粘贴另一台电脑上 Alma 的 **设置 › 远程访问** 里的配对链接即可。能直连时 Alma 走局域网，否则通过端到端加密的 Alma 中继连接。
 
-## 在 iPhone 上
+## 在 iPhone 和 Android 上
 
-iPhone 版（公测中，通过 [TestFlight](https://testflight.apple.com/join/rSzrhtBH) 安装）与电脑上的 Alma 配对后，同样的 Agent 都会跟过来：
+iPhone 版（公测中，通过 [TestFlight](https://testflight.apple.com/join/rSzrhtBH) 安装）和 [Android 版](https://alma.now/zh/#download)与电脑上的 Alma 配对后，同样的 Agent 都会跟过来：
 
 - 阅读并回复每个 Agent，也能启动新的。
 - Agent 需要你时收到推送通知。

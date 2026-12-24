@@ -1,6 +1,6 @@
 # Alma
 
-> Alma is the GUI client for herdr (https://herdr.dev), the runtime coding agents live on, on macOS, Windows, Linux and iPhone. It shows every Claude Code, Codex and pi agent running in herdr as a clean chat, puts the agents waiting on you first, and lets you answer from the desktop or the phone. Alma is also a desktop AI chat app for OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and any OpenAI-compatible API, with memory, tools, MCP and skills. Free download.
+> Alma is the GUI client for herdr (https://herdr.dev), the runtime coding agents live on, on macOS, Windows, Linux, iPhone and Android. It shows every Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode and Grok Build agent running in herdr as a clean chat, puts the agents waiting on you first, and lets you answer from the desktop or the phone. Alma is also a desktop AI chat app for OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and any OpenAI-compatible API, with memory, tools, MCP and skills. Free download.
 
 - Website: https://alma.now/ (Chinese: https://alma.now/zh/)
 - Source code (MIT): https://github.com/yetone/alma

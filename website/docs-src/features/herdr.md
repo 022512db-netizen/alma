@@ -1,11 +1,11 @@
 ---
 title: herdr GUI client
-description: Alma is a GUI client for herdr on macOS, Windows, Linux and iPhone. Every Claude Code, Codex and pi agent shows up as a clean chat; the ones that need you rise to the top.
+description: Alma is a GUI client for herdr on macOS, Windows, Linux, iPhone and Android. Every Claude Code, Codex and pi agent shows up as a clean chat; the ones that need you rise to the top.
 ---
 
 # herdr GUI client
 
-[herdr](https://herdr.dev) is the runtime your coding agents live on: Claude Code, Codex, pi and the rest run in its panes, in workspaces and tabs, and keep running when you close the terminal. Alma is a GUI client for it, on **macOS, Windows, Linux and iPhone**.
+[herdr](https://herdr.dev) is the runtime your coding agents live on: Claude Code, Codex, pi and the rest run in its panes, in workspaces and tabs, and keep running when you close the terminal. Alma is a GUI client for it, on **macOS, Windows, Linux, iPhone and Android**.
 
 Agents keep running in herdr exactly as before. Alma connects to the herdr server on your computer and shows every pane as something you can read and answer.
 
@@ -31,7 +31,7 @@ Alma also reads your login shell's environment, so a herdr started from a termin
 
 Pick a pane in the sidebar and Alma shows the agent's session as a conversation instead of a terminal:
 
-- **Claude Code**, **Codex** and **pi** transcripts are read directly, with tool calls, subagents and file changes laid out in order.
+- **Claude Code**, **Codex**, **pi**, **omp**, **Antigravity** (agy), **OpenCode** and **Grok Build** transcripts are read directly, with tool calls, subagents and file changes laid out in order. Any other agent shows as its live terminal.
 - Type in the composer to answer. What you send goes to the agent in its pane, as if you had typed it there.
 - Switch to the **screen** view any time to see the real terminal.
 
@@ -58,9 +58,9 @@ Everything herdr has, Alma has too:
 
 One Alma can drive the agents of several computers. In **Add computer…**, paste the pairing link from **Settings › Remote Access** in Alma on the other computer. Alma connects straight over the local network when it can, and through the end-to-end encrypted Alma relay otherwise.
 
-## On iPhone
+## On iPhone and Android
 
-The iPhone app (in beta, through [TestFlight](https://testflight.apple.com/join/rSzrhtBH)) pairs with Alma on your computer and brings the same agents with it:
+The iPhone app (in beta, through [TestFlight](https://testflight.apple.com/join/rSzrhtBH)) and the [Android app](https://alma.now/#download) pair with Alma on your computer and bring the same agents with them:
 
 - Read and answer every agent, and start new ones.
 - Get a push notification when an agent needs you.
