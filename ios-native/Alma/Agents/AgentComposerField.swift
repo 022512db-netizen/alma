@@ -149,6 +149,8 @@ struct AgentComposerField: UIViewRepresentable {
 }
 
 final class PastingTextView: UITextView, UITextPasteDelegate {
+    /// One was made this launch (FirstUse makes the first if no page has).
+    private(set) static var made = false
     var pasteboard: UIPasteboard = .general
     var onPastePayloads: (([PastedImage]) -> Void)? {
         didSet { updatePasteConfiguration() }
@@ -187,6 +189,7 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
+        Self.made = true
         placeholder.font = .preferredFont(forTextStyle: .body)
         placeholder.adjustsFontForContentSizeCategory = true
         placeholder.textColor = .placeholderText

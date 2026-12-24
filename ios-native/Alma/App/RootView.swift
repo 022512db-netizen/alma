@@ -102,6 +102,7 @@ struct RootView: View {
         // The launch phase may already be active when the scene's watch
         // starts; a hung main thread never gets this far either way.
         .onAppear { LaunchGuard.shared.sceneActive() }
+        .task { await FirstUse.ready() }
         .alert("Alma opened in safe mode", isPresented: Binding(get: { LaunchGuard.shared.alertPending }, set: { if !$0 { LaunchGuard.shared.alertPending = false } })) {
             Button("Keep Safe Mode", role: .cancel) {}
             Button("Open Normally") { LaunchGuard.shared.openNormally() }
