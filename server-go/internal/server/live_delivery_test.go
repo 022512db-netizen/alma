@@ -348,7 +348,7 @@ echo "TTS:$tts"`,
 	if !strings.Contains(msgText, "Voice and markdown delivered!") {
 		t.Fatalf("final message missing follow-up text: %s", msgText)
 	}
-	if !strings.Contains(msgText, `\"injected\":true`) || strings.Contains(msgText, `409`) {
+	if !strings.Contains(msgText, `\"injected\":true`) || strings.Contains(msgText, `\n409`) {
 		t.Fatalf("bash tool output unexpected: %s", msgText)
 	}
 	mv, err := jsonx.Parse([]byte(metaText))

@@ -36,9 +36,7 @@ func TestHistoryKeepsReferences(t *testing.T) {
 func TestQueuedEditToSideLeavesQueue(t *testing.T) {
 	a, _ := liveApp()
 	id := a.current
-	if a.cmp.queue == nil {
-		a.cmp.queue = map[string][]*cmpQueued{}
-	}
+	a.cmpInit() // or the side chat's composer does, over the queue set here
 	a.cmp.queue[id] = []*cmpQueued{{id: "q1", content: "first"}, {id: "q2", content: "second"}}
 	a.cmp.editID = "q1"
 	a.cmpCommitEdit(id, "q1", "/side what is this?")
