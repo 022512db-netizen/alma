@@ -2,6 +2,8 @@
 // (chatview_christmas.go): from 18:30 on Christmas Eve the computer asks the
 // model to begin its answer to a greeting with a marker. Where the marker
 // is, a stocking hangs; and while it is Christmas it snows over that chat.
+// A herdr agent isn't Alma's to ask for a marker: there, someone saying Merry
+// Christmas does it (hdc_xmas.go).
 
 package me.yetone.alma.chat
 
@@ -47,6 +49,7 @@ import java.time.ZoneId
 import kotlin.math.sin
 import kotlin.random.Random
 import me.yetone.alma.R
+import me.yetone.alma.agents.HerdrChatItem
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
@@ -126,6 +129,53 @@ object Christmas {
             return found
         }
     }
+
+    /** A Christmas greeting, in the languages Alma speaks and a few more: the
+     *  desktop's hdcXmasGreetRe. */
+    private val greeting = Regex(
+        """(?<![a-z0-9_])(merry|happy)\s+(christmas|xmas|x-mas)(?![a-z0-9_])|圣诞快乐|聖誕快樂|聖诞快乐|メリー\s*クリスマス|メリクリ|메리\s*크리스마스|feliz\s+navidad|joyeux\s+no[eë]l|frohe\s+weihnachten|buon\s+natale|feliz\s+natal|<!?--\s*christmas\s*-->|<span\s+christmas\s*/?>""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun greets(text: String): Boolean = greeting.containsMatchIn(text)
+
+    /** What a herdr chat has of Christmas: whether the person or the agent
+     *  said it, and the first reply from there on, which the stocking hangs
+     *  under. */
+    data class Greeting(val said: Boolean = false, val reply: String? = null)
+
+    /** Looks a herdr chat through again only when it changes, and then reads
+     *  only the words that are new: a long chat's agent writes all day. */
+    class GreetingScan {
+        private var items: List<HerdrChatItem>? = null
+        private var sending: List<HerdrChatItem> = emptyList()
+        private var greeting = Greeting()
+        private val read = HashMap<String, Pair<Int, Boolean>>()
+
+        fun find(items: List<HerdrChatItem>, sending: List<HerdrChatItem> = emptyList()): Greeting {
+            if (items === this.items && sending === this.sending) return greeting
+            this.items = items
+            this.sending = sending
+            greeting = look(items, sending)
+            return greeting
+        }
+
+        private fun look(items: List<HerdrChatItem>, sending: List<HerdrChatItem>): Greeting {
+            var said = false
+            for (item in items) {
+                if (item.kind != HerdrChatItem.Kind.User && item.kind != HerdrChatItem.Kind.Assistant) continue
+                val text = item.text ?: continue
+                if (!said) said = greets(item.id, text)
+                if (said && item.kind == HerdrChatItem.Kind.Assistant && text.isNotBlank()) return Greeting(true, item.id)
+            }
+            return Greeting(said || sending.any { greets(it.id, it.text ?: "") })
+        }
+
+        private fun greets(id: String, text: String): Boolean {
+            read[id]?.let { (length, found) -> if (length == text.length) return found }
+            return greets(text).also { read[id] = text.length to it }
+        }
+    }
 }
 
 /** A text part's words, with the stocking where its marker is. */
@@ -142,6 +192,14 @@ internal fun ChristmasText(text: String, words: @Composable (String) -> Unit) {
         if (said.isNotEmpty()) words(said)
         if (place == Christmas.Place.Below) ChristmasStocking()
     }
+}
+
+/** The stocking in a herdr chat, there while it is Christmas: a chat where
+ *  someone said it last year hangs none in July. */
+@Composable
+internal fun ChristmasGreetingStocking() {
+    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    if (state.isAtLeast(Lifecycle.State.STARTED) && Christmas.isOn()) ChristmasStocking()
 }
 
 /** The stocking, and the switch for the snow. */
@@ -193,14 +251,20 @@ internal fun ChristmasStocking() {
  *  takes no touches. */
 @Composable
 internal fun ChristmasSnow(model: ThreadModel) {
+    val scan = remember(model) { Christmas.Scan() }
+    // Not with each step of a reply's words, which looked through the whole
+    // chat again; the marker opens a reply, and those are in [ChatShape].
+    ChristmasSnow { scan.finds(model.shape.messages) }
+}
+
+/** [found]: whether the chat has something to snow for. */
+@Composable
+internal fun ChristmasSnow(found: () -> Boolean) {
     // Read so that coming back to the app looks at the clock again.
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val scan = remember(model) { Christmas.Scan() }
     val falls = state.isAtLeast(Lifecycle.State.STARTED) && Christmas.snow && !plainEffects && Christmas.isNear() &&
         // The messages first: read, they bring this back when a reply lands.
-        // Not with each step of its words, which looked through the whole
-        // chat again; the marker opens a reply, and those are in [ChatShape].
-        scan.finds(model.shape.messages) && Christmas.isOn()
+        found() && Christmas.isOn()
     AnimatedVisibility(falls, enter = fadeIn(tween(250, easing = Motion.enter)), exit = fadeOut(tween(160, easing = Motion.enter))) {
         Snowfall(LocalDark.current)
     }

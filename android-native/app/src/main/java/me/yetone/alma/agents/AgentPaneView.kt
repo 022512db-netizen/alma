@@ -5,6 +5,9 @@
 package me.yetone.alma.agents
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import me.yetone.alma.chat.Christmas
+import me.yetone.alma.chat.ChristmasGreetingStocking
+import me.yetone.alma.chat.ChristmasSnow
 import me.yetone.alma.chat.holdToTalkZone
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -724,6 +727,7 @@ private fun AgentChatView(
     showScreen: () -> Unit,
 ) {
     val model = remember(pane.id) { agents.chatModel(pane.id) }
+    val greetings = remember(model) { Christmas.GreetingScan() }
     val computer = LocalHerdrComputer.current
     // Leads (docs/lead.md): the threads this chat leads, who led it, where
     // it was handed off; asked of the computer the pane is on.
@@ -1317,6 +1321,7 @@ private fun AgentChatView(
                         composerFocus += 1
                     },
                     find = find,
+                    greetings = greetings,
                     onBlur = { runCatching { keyFocus.requestFocus() } },
                     endArrow = endArrow,
                 )
@@ -1509,6 +1514,8 @@ private fun AgentChatView(
             }
         }
 
+        ChristmasSnow { greetings.find(model.items, model.sending).said }
+
         // A send's words, on their way from the field to their bubble:
         // over the composer too, which they leave from.
         SendFlightLayer(model.flight, SendFlightBubble(14.dp, 10.dp, Theme.Radius.bubble, Theme.Bubble.user)) { words ->
@@ -1544,6 +1551,7 @@ private fun AgentTranscript(
     /** Quote a passage of an agent message (from Select Text). */
     onQuote: (AgentQuote) -> Unit = {},
     find: AgentFindState = remember { AgentFindState() },
+    greetings: Christmas.GreetingScan = remember(model) { Christmas.GreetingScan() },
     /** A tap on the conversation let go of the keyboard. */
     onBlur: () -> Unit = {},
     endArrow: AgentEndArrow = remember { AgentEndArrow() },
@@ -1597,6 +1605,8 @@ private fun AgentTranscript(
         if (r == null || !HerdrRecaps.sameSession(model.session, r.session)) emptyMap()
         else HerdrRecaps.byGroup(groups, r.recaps)
     }
+    // The reply the Christmas stocking hangs under (Christmas.kt).
+    val stockingRow = if (Christmas.isNear()) greetings.find(model.items, model.sending).reply else null
     // Messages sent while the agent was idle and not yet in the transcript:
     // each starts the next turn (AgentChatGroup.turn).
     var turnOpeners by remember { mutableStateOf(emptySet<String>()) }
@@ -1992,6 +2002,7 @@ private fun AgentTranscript(
                             )
                         }
                     }
+                    if (group.id == stockingRow) ChristmasGreetingStocking()
                     ends[group.id]?.let { AgentTurnFooter(it) }
                     recapRows[group.id]?.let { AgentChatItemView(it.asItem()) }
                     RestartLine(restart, group)

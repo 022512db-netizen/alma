@@ -3,6 +3,7 @@ package me.yetone.alma.chat
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import me.yetone.alma.agents.HerdrChatItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -68,5 +69,37 @@ class ChristmasTest {
         assertFalse(scan.finds(listOf(mine)))
         assertTrue(scan.finds(listOf(mine, hers)))
         assertTrue(scan.finds(listOf(mine)))
+    }
+
+    private fun item(id: String, kind: HerdrChatItem.Kind, text: String?) = HerdrChatItem(id, kind, text, emptyList(), null, false)
+    private fun user(id: String, text: String) = item(id, HerdrChatItem.Kind.User, text)
+    private fun agent(id: String, text: String) = item(id, HerdrChatItem.Kind.Assistant, text)
+
+    /** The desktop's table (hdc_xmas_test.go): the stocking hangs under the
+     *  first reply from the greeting on. */
+    @Test fun aGreetingInAHerdrChat() {
+        fun find(vararg items: HerdrChatItem) = Christmas.GreetingScan().find(items.toList())
+        val none = Christmas.Greeting()
+        assertEquals("none", none, find(user("1", "Hi"), agent("2", "Hello")))
+        assertEquals("the person", Christmas.Greeting(true, "2"), find(agent("0", "Hi"), user("1", "Merry Christmas!"), agent("2", "And to you")))
+        assertEquals("the agent", Christmas.Greeting(true, "2"), find(user("1", "Hi"), agent("2", "Hello — and merry  xmas 🎄"), agent("3", "More")))
+        assertEquals("chinese", Christmas.Greeting(true, "3"), find(user("1", "圣诞快乐"), item("2", HerdrChatItem.Kind.Tool, null), agent("3", "圣诞快乐！")))
+        assertEquals("among chinese words", Christmas.Greeting(true), find(user("1", "祝你Merry Christmas呀")))
+        assertEquals("japanese, no reply yet", Christmas.Greeting(true), find(user("1", "メリークリスマス")))
+        assertEquals("a blank reply", Christmas.Greeting(true, "3"), find(user("1", "圣诞快乐"), agent("2", " \n"), agent("3", "同乐")))
+        assertEquals("not a greeting", none, find(user("1", "summerry christmasy"), agent("2", "What?")))
+        assertEquals("only thought", none, find(user("1", "Hi"), item("2", HerdrChatItem.Kind.Thinking, "merry christmas"), agent("3", "Hello")))
+    }
+
+    /** Sent from the phone, it snows before the computer has the words; a
+     *  reply that grows into a greeting counts. */
+    @Test fun theHerdrScanKeepsUp() {
+        val scan = Christmas.GreetingScan()
+        val hi = listOf(user("1", "Hi"))
+        assertEquals(Christmas.Greeting(), scan.find(hi))
+        assertEquals(Christmas.Greeting(true), scan.find(hi, listOf(user("s", "圣诞快乐"))))
+        assertEquals(Christmas.Greeting(), scan.find(hi))
+        assertEquals(Christmas.Greeting(), scan.find(hi + agent("2", "Merry")))
+        assertEquals(Christmas.Greeting(true, "2"), scan.find(hi + agent("2", "Merry Christmas")))
     }
 }

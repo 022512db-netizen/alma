@@ -1,7 +1,8 @@
 // The Christmas egg, as on desktop (chatview_christmas.go): from 18:30 on
 // Christmas Eve the computer asks the model to begin its answer to a
 // greeting with a marker. Where the marker is, a stocking hangs; and while
-// it is Christmas it snows over that chat.
+// it is Christmas it snows over that chat. A herdr agent isn't Alma's to ask
+// for a marker: there, someone saying Merry Christmas does it (hdc_xmas.go).
 
 import SwiftUI
 import UIKit
@@ -80,6 +81,67 @@ enum Christmas {
             return found
         }
     }
+
+    // MARK: Herdr chats
+
+    /// A Christmas greeting, in the languages Alma speaks and a few more: the
+    /// desktop's hdcXmasGreetRe.
+    private static let greeting = try! NSRegularExpression(
+        pattern: #"(?<![a-z0-9_])(merry|happy)\s+(christmas|xmas|x-mas)(?![a-z0-9_])|圣诞快乐|聖誕快樂|聖诞快乐|メリー\s*クリスマス|メリクリ|메리\s*크리스마스|feliz\s+navidad|joyeux\s+no[eë]l|frohe\s+weihnachten|buon\s+natale|feliz\s+natal|<!?--\s*christmas\s*-->|<span\s+christmas\s*/?>"#,
+        options: .caseInsensitive)
+
+    static func greets(_ text: String) -> Bool {
+        greeting.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)) != nil
+    }
+
+    /// What a herdr chat has of Christmas: whether the person or the agent
+    /// said it, and the first reply from there on, which the stocking hangs
+    /// under.
+    struct Greeting: Equatable {
+        var said = false
+        var reply: String?
+    }
+
+    /// Looks a herdr chat through again only when it changes, and then reads
+    /// only the words that are new: a long chat's agent writes all day.
+    @MainActor
+    final class GreetingScan {
+        private var pane = ""
+        private var items: [HerdrChatItem] = []
+        private var sending: [HerdrChatItem] = []
+        private var greeting = Greeting()
+        private var read: [String: (length: Int, greets: Bool)] = [:]
+
+        func find(_ items: [HerdrChatItem], sending: [HerdrChatItem] = [], pane: String) -> Greeting {
+            if pane != self.pane {
+                read = [:]
+            } else if items == self.items, sending == self.sending {
+                return greeting
+            }
+            (self.pane, self.items, self.sending) = (pane, items, sending)
+            greeting = Greeting()
+            for item in items where take(item) { return greeting }
+            for item in sending where take(item) { break }
+            return greeting
+        }
+
+        /// True once there is nothing more to look for.
+        private func take(_ item: HerdrChatItem) -> Bool {
+            guard item.kind == .user || item.kind == .assistant, let text = item.text else { return false }
+            if !greeting.said { greeting.said = greets(item.id, text) }
+            guard greeting.said, item.kind == .assistant, !text.allSatisfy(\.isWhitespace) else { return false }
+            greeting.reply = item.id
+            return true
+        }
+
+        private func greets(_ id: String, _ text: String) -> Bool {
+            let length = text.utf8.count
+            if let known = read[id], known.length == length { return known.greets }
+            let found = Christmas.greets(text)
+            read[id] = (length, found)
+            return found
+        }
+    }
 }
 
 /// The stocking, and the switch for the snow.
@@ -136,7 +198,9 @@ private struct Snowflake: Shape {
 /// The snow over a chat with a stocking in it, while it is Christmas. It
 /// takes no touches.
 struct ChristmasSnow: View {
-    let model: ThreadModel
+    /// One of Alma's chats, or in a herdr one whether someone said it.
+    var model: ThreadModel?
+    var greeted = false
     @AppStorage(Christmas.snowKey) private var snow = true
     @PlainEffects private var plain
     /// Read, not asked: coming back to the app looks at the clock again, and
@@ -148,7 +212,7 @@ struct ChristmasSnow: View {
         _ = phase
         guard snow, !plain, Christmas.isNear() else { return false }
         // The messages first: read, they bring this back when a reply lands.
-        return scan.finds(model.messages, thread: model.threadId) && Christmas.isOn()
+        return (greeted || model.map { scan.finds($0.messages, thread: $0.threadId) } == true) && Christmas.isOn()
     }
 
     var body: some View {

@@ -32,6 +32,8 @@ struct AgentRowPayload: Equatable, Identifiable {
     var findMark: AgentFindMark?
     /// Set while the row is the one a jump landed on.
     var impact: Int?
+    /// The Christmas stocking hangs under it (Christmas.swift).
+    var stocking = false
 
     /// A message of the reader's own: what the rail marks.
     var isUserMessage: Bool {
@@ -70,6 +72,8 @@ struct AgentListContent: Equatable {
     /// The item the agent's process was started again after, and when.
     var restartAfter: String?
     var restartedAt: Date?
+    /// The reply the Christmas stocking hangs under.
+    var stockingRow: String?
     var markedRow: String?
     var citeMark: CiteMark?
     var flashedRow: String?
@@ -95,7 +99,8 @@ struct AgentListContent: Equatable {
                 kind: kind,
                 citeMark: markedRow == id ? citeMark : nil,
                 findMark: findRow == id ? findCurrent : find,
-                impact: flashedRow == id ? impactToken : nil))
+                impact: flashedRow == id ? impactToken : nil,
+                stocking: stockingRow == id))
         }
         for groups in [older, live] {
             for group in groups where !group.items.isEmpty {
@@ -259,6 +264,7 @@ private struct AgentRowContent: View {
                 AgentChatGroupView(group: group, held: held, liveThought: liveThought)
                     .equatable()
                     .background { impact }
+                if payload.stocking { ChristmasStocking() }
                 if let end { AgentTurnFooter(end: end) }
                 if let restarted { AgentRestartLine(at: restarted) }
             }

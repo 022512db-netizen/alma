@@ -1082,6 +1082,7 @@ private struct AgentChatView: View {
     /// `grouping`, `CommandRuns`, `HerdrQuote.cites`) so unrelated `body` updates
     /// (typing in composer, find bar, status line tick) don't re-scan `model.items`.
     @State private var derivedCache = TranscriptDerivedCache()
+    @State private var greetings = Christmas.GreetingScan()
     @State private var actions = TranscriptActions()
 
     /// What the rows call back with: a quote, a rewind, a cite's jump, a
@@ -1768,6 +1769,7 @@ private struct AgentChatView: View {
             .readableColumn()
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
+        .overlay { ChristmasSnow(greeted: greeting.said) }
         // A send's words fly from the composer to their bubble, over both.
         .overlay {
             SendFlightLayer(flight: model.flight, bubble: SendFlightBubble(inset: CGSize(width: 14, height: 10), radius: Theme.Radius.bubble, fill: Theme.Bubble.user)) { words in
@@ -2352,6 +2354,11 @@ private struct AgentChatView: View {
         settledLive = max(settledLive, cut - items.startIndex - older)
     }
 
+    /// Who said Merry Christmas here, while it is Christmas.
+    private var greeting: Christmas.Greeting {
+        Christmas.isOn() ? greetings.find(model.items, sending: model.sending, pane: model.paneID) : Christmas.Greeting()
+    }
+
     private var transcript: some View {
         #if DEBUG
         let t0 = CACurrentMediaTime()
@@ -2391,6 +2398,7 @@ private struct AgentChatView: View {
             failure: failure,
             restartAfter: restarted?.afterItemID,
             restartedAt: restarted?.finished,
+            stockingRow: greeting.reply,
             markedRow: markedRow,
             citeMark: citeMark,
             flashedRow: flashedRow,
