@@ -25,21 +25,21 @@ func sameReply(a, b *string) bool {
 // before; title "" is none. s.mu held.
 func (s *Service) setLive(ref, state string, lastReply *string, title string) {
 	prev := s.live[ref]
-	var reply *string
+	var reply, report *string
 	if lastReply != nil && *lastReply != "" {
-		r := clip(*lastReply, replyMax)
-		reply = &r
+		r, whole := clip(*lastReply, replyMax), clipEnds(*lastReply, reportMax)
+		reply, report = &r, &whole
 	} else if prev != nil {
-		reply = prev.LastReply
+		reply, report = prev.LastReply, prev.Report
 	}
-	if prev != nil && prev.State == state && sameReply(prev.LastReply, reply) && (title == "" || prev.Title == title) {
+	if prev != nil && prev.State == state && sameReply(prev.LastReply, reply) && sameReply(prev.Report, report) && (title == "" || prev.Title == title) {
 		return
 	}
 	updated := s.now()
 	if prev != nil && prev.State == state {
 		updated = prev.Updated
 	}
-	s.live[ref] = &liveRec{State: state, LastReply: reply, Updated: updated, Title: title}
+	s.live[ref] = &liveRec{State: state, LastReply: reply, Report: report, Updated: updated, Title: title}
 }
 
 // liveState is a thread's state as last seen this run, else def; s.mu held.
@@ -628,7 +628,9 @@ func (s *Service) deliverReports(ctx context.Context) {
 					comp = c.Computer.Label
 				}
 				var reply *string
-				if lr, ok := v.Val("lastReply").(string); ok {
+				if lv := s.live[c.Ref]; lv != nil && lv.Report != nil {
+					reply = lv.Report
+				} else if lr, ok := v.Val("lastReply").(string); ok {
 					reply = &lr
 				}
 				items = append(items, reportItem{n: c.N, title: str(v.Val("title")), agent: c.Agent, computer: comp, state: state, lastReply: reply})
@@ -740,6 +742,19 @@ func (s *Service) views(ctx context.Context, kids []*childRec) []any {
 	return out
 }
 
+// waitViews is views for the lead itself: a stopped thread's reply that the
+// cards cut short comes whole, as report.
+func (s *Service) waitViews(ctx context.Context, kids []*childRec) []any {
+	out := s.views(ctx, kids)
+	for i, c := range kids {
+		lv := s.live[c.Ref]
+		if lv != nil && isStopped(lv.State) && lv.Report != nil && !sameReply(lv.Report, lv.LastReply) {
+			out[i].(*jsonx.Object).Set("report", *lv.Report)
+		}
+	}
+	return out
+}
+
 // Wait waits for threads to stop (all, or any).
 func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
 	s.lock()
@@ -807,7 +822,7 @@ func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		if float64(s.now()) >= deadline {
 			s.lock()
 			defer s.mu.Unlock()
-			return result(s.views(ctx, kids), true), nil
+			return result(s.waitViews(ctx, kids), true), nil
 		}
 		if err := s.sleep(ctx, 2*time.Second); err != nil {
 			return nil, err
@@ -842,7 +857,7 @@ func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 	if dirty {
 		s.save()
 	}
-	return result(s.views(ctx, kids), false), nil
+	return result(s.waitViews(ctx, kids), false), nil
 }
 
 // Read is a conversation's latest lines, as text.

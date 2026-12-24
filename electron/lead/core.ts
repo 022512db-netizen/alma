@@ -362,6 +362,19 @@ export function leadBashDenial(why: string): string {
 
 // ── Texts ───────────────────────────────────────────────────────────
 
+/** A long text by its start and, twice as much, its end, where a report says what was checked and a chat what it asks. */
+export function clipEnds(s: string, n: number): string {
+    const t = s.trim();
+    if (t.length <= n) return t;
+    const mark = '\n[…]\n';
+    let head = Math.floor((n - mark.length) / 3);
+    let tail = t.length - (n - mark.length - head);
+    // Not through a character of two units.
+    if ((t.charCodeAt(head - 1) & 0xfc00) === 0xd800) head--;
+    if ((t.charCodeAt(tail) & 0xfc00) === 0xdc00) tail++;
+    return t.slice(0, head).trimEnd() + mark + t.slice(tail).trim();
+}
+
 export const clip = (s: string | null | undefined, n: number) => {
     const t = (s ?? '').trim();
     return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
@@ -387,20 +400,25 @@ const STATE_WORDS: Record<ChildState, string> = {
     missing: 'is gone (its chat was closed)',
 };
 
+/** How much of each thread's last reply goes in one report to the lead. */
+export function reportShare(threads: number): number {
+    return Math.max(1_200, Math.min(3_000, Math.floor(12_000 / Math.max(threads, 1))));
+}
+
 /** The message a lead gets when threads stop. */
 export function reportText(items: ReportItem[], remaining: number): string {
     const lines = [`<lead-report> ${items.length === 1 ? 'A thread' : `${items.length} threads`} of yours stopped.`];
     for (const it of items) {
         const where = it.agent === 'alma' ? 'Alma' : `${AGENT_LABELS[it.agent]}${it.computer ? ` on ${it.computer}` : ''}`;
         lines.push('', `#${it.n} "${it.title}" (${where}) ${STATE_WORDS[it.state]}.`);
-        if (it.lastReply) lines.push(`Its last reply:\n${clip(it.lastReply, 1500)}`);
+        if (it.lastReply) lines.push(`Its last reply:\n${clipEnds(it.lastReply, reportShare(items.length))}`);
     }
     lines.push(
         '',
         remaining > 0
             ? `${remaining} other thread${remaining === 1 ? ' is' : 's are'} still working.`
             : 'No other thread is working.',
-        'Decide what comes next: follow up (`alma lead send #n`), start more threads, read one in full (`alma lead read #n`), or tell the user where things stand. </lead-report>'
+        'Decide what comes next. A thread that says it is done without saying what it ran and what that showed goes back (`alma lead send #n`). Otherwise follow up, start more threads, read one in full (`alma lead read #n`), or tell the user where things stand: one digest of all the threads, in place of your last one; one line when nothing changed for them. </lead-report>'
     );
     return lines.join('\n');
 }
@@ -415,8 +433,8 @@ export function childBrief(input: { leadTitle: string; leadRef: string; title: s
             `You are an isolated blind-review thread (#${input.n}: "${input.title}"). ` +
                 'Work strictly from the prompt and materials provided in this conversation. ' +
                 'Do NOT look up past conversations, memories, user background, or external project context. ' +
-                'When finished, end with a concise report of your findings, reasoning, and any caveats — the coordinator reads your last reply. ' +
-                'If you need a decision only the user can make, ask it plainly and stop.',
+                'When finished, end with a concise report of your findings, your reasoning, what each finding rests on (the passage, the figure, the calculation), and any caveats — the coordinator reads your last reply. ' +
+                'If you need a decision only the user can make, end with the question, its options and what each one leads to, and stop.',
         ].join('\n');
     }
     return [
@@ -424,8 +442,8 @@ export function childBrief(input: { leadTitle: string; leadRef: string; title: s
         '',
         `---`,
         `You are thread #${input.n} ("${input.title}") of the lead "${input.leadTitle}" (${input.leadRef}). ` +
-            'Do this piece as scoped. When it is done, end with a short report: what you changed (files, branch, commits), how you checked it, and anything left open — the lead reads your last reply. ' +
-            'If you need a decision only the user can make, ask it plainly and stop.',
+            'Do this piece as scoped, and check it before you call it done. End with a short report — the lead reads your last reply: what you changed (files, branch, commits, pull request); what you checked, as each command or step you ran and what it showed; what you did not check, and why; anything left open. The lead sends back a report that does not say what was checked. ' +
+            'If you need a decision only the user can make, end with the question, its options and what each one leads to, and stop.',
     ].join('\n');
 }
 
@@ -517,7 +535,12 @@ How:
 - \`alma lead read #n [--limit 40]\`: a thread's conversation, when its last reply is not enough.
 - \`alma lead status\`: every thread and its state.
 - \`alma lead archive #n\`: hide a thread that is finished with.
-Run independent pieces in parallel (spawn them all, then wait). Check a thread's report before you tell the user it is done; send it back when it falls short. When a thread needs the user (a permission prompt or a question in its chat), tell the user which thread and what it asks. Keep your replies to the user short: what is running, what finished, what needs them.
+Run independent pieces in parallel (spawn them all, then wait). A piece is done when its report says what was run and what that showed, and that covers the brief; when it does not, send the thread back (\`alma lead send #n\`) before you tell the user it is done.
+What you tell the user is one digest of all the threads, complete on its own, in place of your last one — not a message per thread. Group it by who has to act, leave out empty groups, and use a short table when there are several threads:
+- Needs you: the thread, what it asks (a permission prompt or a question in its chat), and what each answer leads to ("yes: it merges and goes out").
+- Finished: what came of it, and what shows that it works.
+- Running: what is still being done.
+When nothing changed for the user, one line is enough.
 </lead-mode>`;
 }
 

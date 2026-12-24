@@ -563,6 +563,27 @@ func clip(s string, n int) string {
 	return t
 }
 
+// clipEnds is clipEnds(s, n): a long text by its start and, twice as much,
+// its end, where a report says what was checked and a chat what it asks.
+func clipEnds(s string, n int) string {
+	t := jsonx.TrimJS(s)
+	u := utf16.Encode([]rune(t))
+	if len(u) <= n {
+		return t
+	}
+	mark := "\n[…]\n"
+	head := (n - len16(mark)) / 3
+	tail := len(u) - (n - len16(mark) - head)
+	// Not through a character of two units.
+	if u[head-1]&0xfc00 == 0xd800 {
+		head--
+	}
+	if u[tail]&0xfc00 == 0xdc00 {
+		tail++
+	}
+	return trimEndJS(string(utf16.Decode(u[:head]))) + mark + jsonx.TrimJS(string(utf16.Decode(u[tail:])))
+}
+
 // reportItem is ReportItem.
 type reportItem struct {
 	n         int
@@ -586,6 +607,12 @@ var stateWords = map[string]string{
 
 func itoa(n int) string { return jsonx.FormatNumber(float64(n)) }
 
+// reportShare is how much of each thread's last reply goes in one report
+// to the lead.
+func reportShare(threads int) int {
+	return max(1_200, min(3_000, 12_000/max(threads, 1)))
+}
+
 // reportText is the message a lead gets when threads stop.
 func reportText(items []reportItem, remaining int) string {
 	head := "A thread"
@@ -603,7 +630,7 @@ func reportText(items []reportItem, remaining int) string {
 		}
 		lines = append(lines, "", "#"+itoa(it.n)+" \""+it.title+"\" ("+where+") "+stateWords[it.state]+".")
 		if it.lastReply != nil && *it.lastReply != "" {
-			lines = append(lines, "Its last reply:\n"+clip(*it.lastReply, 1500))
+			lines = append(lines, "Its last reply:\n"+clipEnds(*it.lastReply, reportShare(len(items))))
 		}
 	}
 	left := "No other thread is working."
@@ -615,7 +642,7 @@ func reportText(items []reportItem, remaining int) string {
 		left = itoa(remaining) + " other thread" + verb + " still working."
 	}
 	lines = append(lines, "", left,
-		"Decide what comes next: follow up (`alma lead send #n`), start more threads, read one in full (`alma lead read #n`), or tell the user where things stand. </lead-report>")
+		"Decide what comes next. A thread that says it is done without saying what it ran and what that showed goes back (`alma lead send #n`). Otherwise follow up, start more threads, read one in full (`alma lead read #n`), or tell the user where things stand: one digest of all the threads, in place of your last one; one line when nothing changed for them. </lead-report>")
 	return strings.Join(lines, "\n")
 }
 
@@ -631,8 +658,8 @@ func childBrief(leadTitle, leadRef, title, brief string, n int, isolated bool) s
 			"You are an isolated blind-review thread (#" + itoa(n) + ": \"" + title + "\"). " +
 				"Work strictly from the prompt and materials provided in this conversation. " +
 				"Do NOT look up past conversations, memories, user background, or external project context. " +
-				"When finished, end with a concise report of your findings, reasoning, and any caveats — the coordinator reads your last reply. " +
-				"If you need a decision only the user can make, ask it plainly and stop.",
+				"When finished, end with a concise report of your findings, your reasoning, what each finding rests on (the passage, the figure, the calculation), and any caveats — the coordinator reads your last reply. " +
+				"If you need a decision only the user can make, end with the question, its options and what each one leads to, and stop.",
 		}, "\n")
 	}
 	return strings.Join([]string{
@@ -640,8 +667,8 @@ func childBrief(leadTitle, leadRef, title, brief string, n int, isolated bool) s
 		"",
 		"---",
 		"You are thread #" + itoa(n) + " (\"" + title + "\") of the lead \"" + leadTitle + "\" (" + leadRef + "). " +
-			"Do this piece as scoped. When it is done, end with a short report: what you changed (files, branch, commits), how you checked it, and anything left open — the lead reads your last reply. " +
-			"If you need a decision only the user can make, ask it plainly and stop.",
+			"Do this piece as scoped, and check it before you call it done. End with a short report — the lead reads your last reply: what you changed (files, branch, commits, pull request); what you checked, as each command or step you ran and what it showed; what you did not check, and why; anything left open. The lead sends back a report that does not say what was checked. " +
+			"If you need a decision only the user can make, end with the question, its options and what each one leads to, and stop.",
 	}, "\n")
 }
 
@@ -796,7 +823,12 @@ func leadContext(ref, goal string, children []contextChild) string {
 		"- `alma lead read #n [--limit 40]`: a thread's conversation, when its last reply is not enough.\n" +
 		"- `alma lead status`: every thread and its state.\n" +
 		"- `alma lead archive #n`: hide a thread that is finished with.\n" +
-		"Run independent pieces in parallel (spawn them all, then wait). Check a thread's report before you tell the user it is done; send it back when it falls short. When a thread needs the user (a permission prompt or a question in its chat), tell the user which thread and what it asks. Keep your replies to the user short: what is running, what finished, what needs them.\n" +
+		"Run independent pieces in parallel (spawn them all, then wait). A piece is done when its report says what was run and what that showed, and that covers the brief; when it does not, send the thread back (`alma lead send #n`) before you tell the user it is done.\n" +
+		"What you tell the user is one digest of all the threads, complete on its own, in place of your last one — not a message per thread. Group it by who has to act, leave out empty groups, and use a short table when there are several threads:\n" +
+		"- Needs you: the thread, what it asks (a permission prompt or a question in its chat), and what each answer leads to (\"yes: it merges and goes out\").\n" +
+		"- Finished: what came of it, and what shows that it works.\n" +
+		"- Running: what is still being done.\n" +
+		"When nothing changed for the user, one line is enough.\n" +
 		"</lead-mode>"
 }
 

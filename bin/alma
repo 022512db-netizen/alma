@@ -8142,7 +8142,8 @@ Without --squad: the squad for this folder, or the only one.`;
             }
             for (const c of o.children) {
                 console.log(line(c));
-                if (c.lastReply && !['working', 'starting'].includes(c.state)) console.log(`  ${c.lastReply.replace(/\n/g, '\n  ')}`);
+                const said = c.report || c.lastReply;
+                if (said && !['working', 'starting'].includes(c.state)) console.log(`  ${said.replace(/\n/g, '\n  ')}`);
             }
             if (o.timedOut) {
                 console.log(`(timed out; still running: ${o.children.filter(c => ['working', 'starting'].includes(c.state)).map(c => `#${c.n}`).join(' ')})`);

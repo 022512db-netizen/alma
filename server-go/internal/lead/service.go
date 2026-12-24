@@ -262,6 +262,7 @@ const (
 	handoffsMax              = 2_000
 	childrenMax              = 60
 	replyMax                 = 600
+	reportMax                = 6_000
 	computersTTL             = 60_000
 	remoteChatTTL            = 3_000
 	remoteAgentsTTL          = 60_000
@@ -307,10 +308,12 @@ type handoffRec struct {
 }
 
 type liveRec struct {
-	State     string
-	LastReply *string
-	Updated   int64
-	Title     string
+	State string
+	// LastReply is what the cards show (replyMax); Report is the same reply
+	// for the lead (reportMax), which has to see how it ends.
+	LastReply, Report *string
+	Updated           int64
+	Title             string
 }
 
 type pendRec struct {
@@ -1877,7 +1880,7 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		lv := s.live[c.Ref]
 		next := &liveRec{State: "working", Updated: s.now()}
 		if lv != nil {
-			next.LastReply, next.Title = lv.LastReply, lv.Title
+			next.LastReply, next.Report, next.Title = lv.LastReply, lv.Report, lv.Title
 		}
 		s.live[c.Ref] = next
 	}

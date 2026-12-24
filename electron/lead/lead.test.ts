@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { almaState, herdrState, leadBashRefusal, leadContext, parseRef, remoteCwd, reportText } from './core';
+import { almaState, childBrief, clipEnds, herdrState, leadBashRefusal, leadContext, parseRef, remoteCwd, reportText } from './core';
 import { LeadError, LeadService, type LeadHost } from './lead';
 import { isLeadThread, leadBashGate, leadToolGate, setLeadThreadCheck } from './gate';
 import { LEAD_SKILL_BODY } from './skill';
@@ -76,6 +76,24 @@ describe('lead core', () => {
         });
         expect(c).toContain('Goal: Ship it');
         expect(c).toContain('#1 A — Alma, working');
+        // One digest by who has to act, and nothing is done without evidence.
+        for (const w of ['one digest of all the threads', '- Needs you:', '- Finished:', '- Running:', 'what was run and what that showed']) expect(c).toContain(w);
+        expect(r).toContain('without saying what it ran and what that showed goes back');
+        const b = childBrief({ leadTitle: 'L', leadRef: 'alma:l', title: 'T', brief: 'Do it.', n: 3 });
+        expect(b).toContain('what you checked, as each command or step you ran and what it showed');
+        expect(b).toContain('its options and what each one leads to');
+    });
+
+    it('keeps the end of a long report, where the checks are', () => {
+        const long = `Changed a.ts. ${'x'.repeat(8_000)} Checked: 42 passed.`;
+        const r = reportText([{ n: 2, title: 'Tests', agent: 'codex', computer: null, state: 'done', lastReply: long }], 0);
+        expect(r).toContain('Changed a.ts.');
+        expect(r).toContain('Checked: 42 passed.');
+        expect(r.length).toBeLessThan(4_000);
+        expect(clipEnds(' short ', 100)).toBe('short');
+        const cut = clipEnds('😀'.repeat(400), 100);
+        expect(cut.length).toBeLessThanOrEqual(100);
+        expect(encodeURIComponent(cut)).toContain('%F0%9F%98%80'); // throws on half a pair
     });
 
     it('keeps the two skill copies the same', () => {

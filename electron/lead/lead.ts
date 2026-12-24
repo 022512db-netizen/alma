@@ -16,6 +16,7 @@ import {
     almaState,
     childBrief,
     clip,
+    clipEnds,
     excerptSummary,
     handoffBrief,
     remoteCwd,
@@ -203,7 +204,10 @@ export interface LinkRef {
 
 interface Live {
     state: ChildState;
+    /** What the cards show (REPLY_MAX). */
     lastReply: string | null;
+    /** The same reply for the lead (REPORT_MAX), which has to see how it ends. */
+    report?: string | null;
     updatedAt: number;
     title?: string;
 }
@@ -218,6 +222,7 @@ const WAIT_MAX_MS = 280_000;
 const HANDOFFS_MAX = 2_000;
 const CHILDREN_MAX = 60;
 const REPLY_MAX = 600;
+const REPORT_MAX = 6_000;
 const REMOTE_AGENTS_TTL_MS = 60_000;
 const REMOTE_AGENTS_TIMEOUT_MS = 7_000;
 const REMOTE_AGENTS_OTHER_TIMEOUT_MS = 2_500;
@@ -1061,8 +1066,9 @@ export class LeadService {
     private setLive(ref: string, state: ChildState, lastReply: string | null | undefined, title?: string): void {
         const prev = this.live.get(ref);
         const reply = lastReply === undefined ? (prev?.lastReply ?? null) : lastReply ? clip(lastReply, REPLY_MAX) : (prev?.lastReply ?? null);
-        if (prev && prev.state === state && prev.lastReply === reply && (title === undefined || prev.title === title)) return;
-        this.live.set(ref, { state, lastReply: reply, updatedAt: prev?.state === state ? prev.updatedAt : this.now(), ...(title ? { title } : {}) });
+        const report = lastReply ? clipEnds(lastReply, REPORT_MAX) : (prev?.report ?? null);
+        if (prev && prev.state === state && prev.lastReply === reply && (prev.report ?? null) === report && (title === undefined || prev.title === title)) return;
+        this.live.set(ref, { state, lastReply: reply, report, updatedAt: prev?.state === state ? prev.updatedAt : this.now(), ...(title ? { title } : {}) });
     }
 
     private remoteChats = new Map<
@@ -1367,7 +1373,7 @@ export class LeadService {
                 .filter((c): c is ChildRec => !!c && !c.archived)
                 .map(c => {
                     const v = this.view(c);
-                    return { n: c.n, title: v.title, agent: c.agent, computer: c.computer?.label ?? null, state: v.state, lastReply: v.lastReply };
+                    return { n: c.n, title: v.title, agent: c.agent, computer: c.computer?.label ?? null, state: v.state, lastReply: this.live.get(c.ref)?.report ?? v.lastReply };
                 })
                 .filter(it => isStopped(it.state));
             if (!items.length) {
@@ -1417,7 +1423,14 @@ export class LeadService {
         }
     }
 
-    async wait(b: Record<string, unknown>): Promise<{ children: ChildView[]; timedOut: boolean }> {
+    /** A thread for the lead itself: a stopped one's reply that the cards cut short comes whole, as `report`. */
+    private waitView(c: ChildRec): ChildView & { report?: string } {
+        const v = this.view(c);
+        const report = this.live.get(c.ref)?.report;
+        return isStopped(v.state) && report && report !== v.lastReply ? { ...v, report } : v;
+    }
+
+    async wait(b: Record<string, unknown>): Promise<{ children: (ChildView & { report?: string })[]; timedOut: boolean }> {
         const l = this.leadFor(b, 'children');
         const asked = Array.isArray(b.children) ? b.children : [];
         const kids = asked.length
@@ -1441,7 +1454,7 @@ export class LeadService {
             }
             first = false;
             if (this.now() >= deadline) {
-                return { children: kids.map(c => this.view(c)), timedOut: true };
+                return { children: kids.map(c => this.waitView(c)), timedOut: true };
             }
             await new Promise(r => setTimeout(r, 2_000));
         }
@@ -1466,7 +1479,7 @@ export class LeadService {
         }
         if (pend && !pend.refs.size) this.pendingReports.delete(l.ref);
         if (dirty) this.save();
-        return { children: kids.map(c => this.view(c)), timedOut: false };
+        return { children: kids.map(c => this.waitView(c)), timedOut: false };
     }
 
     async read(q: Record<string, unknown>): Promise<{ ref: string; title: string; state: ChildState; text: string }> {

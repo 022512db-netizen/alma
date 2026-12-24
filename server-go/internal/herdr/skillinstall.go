@@ -670,11 +670,21 @@ const LeadSkill = "---\n" +
 	"3. **Run independent pieces at once**, then wait for them. In an Alma chat\n" +
 	"   give Bash `timeout: 600000` for `alma lead wait`; or end your turn —\n" +
 	"   threads that stop are reported to you in a `<lead-report>` message.\n" +
-	"4. **Check, don't trust.** Read each report; `alma lead read #n` when it is\n" +
-	"   thin; send the thread back (`alma lead send #n`) when it falls short.\n" +
-	"5. **Tell the user** what is running, what finished, and what needs them. A\n" +
-	"   thread that **needs you** waits on the user (a permission prompt or a\n" +
-	"   question in its chat): say which thread and what it asks.\n" +
+	"4. **Check, don't trust.** A report says what the thread ran and what that\n" +
+	"   showed. Read it against the brief (`alma lead read #n` when it is thin);\n" +
+	"   send the thread back (`alma lead send #n`) when the evidence is missing,\n" +
+	"   does not cover the brief, or does not hold up.\n" +
+	"5. **Tell the user in one digest** of all the threads, complete on its own,\n" +
+	"   in place of your last one — not a message per thread. Group it by who has\n" +
+	"   to act, leave out empty groups, and use a short table when there are\n" +
+	"   several threads:\n" +
+	"   - **Needs you**: the thread, what it asks (a permission prompt or a\n" +
+	"     question in its chat), and what each answer leads to (\"yes: it merges\n" +
+	"     and goes out\").\n" +
+	"   - **Finished**: what came of it, and what shows that it works.\n" +
+	"   - **Running**: what is still being done.\n" +
+	"\n" +
+	"   When nothing changed for the user, one line is enough.\n" +
 	"\n" +
 	"Do not do a thread's work yourself, and do not start a second thread for a\n" +
 	"piece one is already doing.\n" +

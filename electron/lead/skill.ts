@@ -83,11 +83,21 @@ in Alma, \`$HERDR_PANE_ID\` / \`$HC_TERMINAL_ID\` in herdr).
 3. **Run independent pieces at once**, then wait for them. In an Alma chat
    give Bash \`timeout: 600000\` for \`alma lead wait\`; or end your turn —
    threads that stop are reported to you in a \`<lead-report>\` message.
-4. **Check, don't trust.** Read each report; \`alma lead read #n\` when it is
-   thin; send the thread back (\`alma lead send #n\`) when it falls short.
-5. **Tell the user** what is running, what finished, and what needs them. A
-   thread that **needs you** waits on the user (a permission prompt or a
-   question in its chat): say which thread and what it asks.
+4. **Check, don't trust.** A report says what the thread ran and what that
+   showed. Read it against the brief (\`alma lead read #n\` when it is thin);
+   send the thread back (\`alma lead send #n\`) when the evidence is missing,
+   does not cover the brief, or does not hold up.
+5. **Tell the user in one digest** of all the threads, complete on its own,
+   in place of your last one — not a message per thread. Group it by who has
+   to act, leave out empty groups, and use a short table when there are
+   several threads:
+   - **Needs you**: the thread, what it asks (a permission prompt or a
+     question in its chat), and what each answer leads to ("yes: it merges
+     and goes out").
+   - **Finished**: what came of it, and what shows that it works.
+   - **Running**: what is still being done.
+
+   When nothing changed for the user, one line is enough.
 
 Do not do a thread's work yourself, and do not start a second thread for a
 piece one is already doing.

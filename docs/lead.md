@@ -18,6 +18,8 @@ self-hosted workers):
 | Context by reference | `alma lead read <thread>` reads any thread's latest messages on demand; a handoff brief names the source so the next agent can read more. |
 | Live cards | Every client shows a lead's threads as live cards (state, last reply), the chat a thread belongs to, and where a conversation was handed off. |
 | Report back | When a thread stops (done, needs the person, error) the lead is told, as a message, unless it was already waiting on it. |
+| Evidence | A thread's report says what it ran and what that showed; the lead sends back one that does not. |
+| One digest | The lead tells the person where all the threads stand in one message grouped by who has to act (needs you, finished, running), in place of its last one. |
 
 ## References
 
@@ -84,7 +86,7 @@ type LinkRef = { ref: string; agent: Agent; kind: 'alma' | 'herdr'; computer: Co
 | POST | `/api/lead/goal` | `{ref, goal}` | `LeadInfo` |
 | POST | `/api/lead/spawn` | `{lead, agent?, title, brief, computer?, cwd?, workspace?, projectId?, model?}` | `Child` (201). `agent` defaults to the user's coding agent when a folder is given, else `alma`. |
 | POST | `/api/lead/send` | `{child, text, lead?}` | `{ok:true, steered?:bool}`; 409 when the herdr chat is mid-turn. |
-| POST | `/api/lead/wait` | `{children: string[], any?: bool, timeoutMs?: number ≤ 280000, lead?}` | `{children: Child[], timedOut: bool}` — returns when all (or, with `any`, one) of them stopped. Marks the returned states reported. |
+| POST | `/api/lead/wait` | `{children: string[], any?: bool, timeoutMs?: number ≤ 280000, lead?}` | `{children: Child[], timedOut: bool}` — returns when all (or, with `any`, one) of them stopped. Marks the returned states reported. A stopped child whose reply is longer than `lastReply` also has `report` (≤ 6000 chars, its start and its end). |
 | GET | `/api/lead/read` | `child`, `limit?` (messages, default 20) | `{ref, title, state, text}` — plain text transcript excerpt, newest last. |
 | POST | `/api/lead/attach` | `{lead, child}` | `Child` (an existing thread joins the lead) |
 | POST | `/api/lead/archive` | `{lead, child, archived?: bool=true}` | `Child` (hidden from the cards; nothing is stopped) |
@@ -106,6 +108,17 @@ one message):
 
 - an Alma lead: a turn started with that message (`alma thread send`'s path, `fromThreadId` the thread), only while the lead is not mid-turn;
 - a herdr lead: typed into its chat once it is idle.
+
+A long reply goes in by its start and its end (up to 3000 chars, less when
+many threads stop at once): the end is where a report says what was checked
+and where a chat asks its question.
+
+What makes a piece done is in the prompts (`childBrief`, `leadContext`,
+`reportText`, the `lead` skill): the thread ends with what it changed, what
+it checked (each command or step and what it showed), what it did not check
+and why. The lead reads that against the brief and sends the thread back
+when it is missing. To the person it writes one digest, complete on its own;
+a question comes with what each answer leads to.
 
 ## CLI: `alma lead`
 

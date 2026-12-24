@@ -160,6 +160,39 @@ func TestReportAndContext(t *testing.T) {
 			t.Errorf("context lacks %q:\n%s", w, c)
 		}
 	}
+	// One digest by who has to act, and nothing is done without evidence.
+	b := childBrief("L", "alma:l", "T", "Do it.", 3, false)
+	for _, x := range []struct{ in, want string }{
+		{c, "one digest of all the threads"}, {c, "- Needs you:"}, {c, "- Finished:"}, {c, "- Running:"},
+		{c, "what was run and what that showed"},
+		{r, "without saying what it ran and what that showed goes back"},
+		{b, "what you checked, as each command or step you ran and what it showed"},
+		{b, "its options and what each one leads to"},
+	} {
+		if !strings.Contains(x.in, x.want) {
+			t.Errorf("lacks %q:\n%s", x.want, x.in)
+		}
+	}
+}
+
+func TestReportKeepsItsEnd(t *testing.T) {
+	long := "Changed a.ts. " + strings.Repeat("x", 8_000) + " Checked: 42 passed."
+	r := reportText([]reportItem{{n: 2, title: "Tests", agent: "codex", state: "done", lastReply: &long}}, 0)
+	for _, w := range []string{"Changed a.ts.", "Checked: 42 passed."} {
+		if !strings.Contains(r, w) {
+			t.Errorf("report lacks %q", w)
+		}
+	}
+	if len16(r) >= 4_000 {
+		t.Errorf("report is %d long", len16(r))
+	}
+	if got := clipEnds(" short ", 100); got != "short" {
+		t.Errorf("clipEnds = %q", got)
+	}
+	cut := clipEnds(strings.Repeat("😀", 400), 100)
+	if len16(cut) > 100 || strings.ContainsRune(cut, '\uFFFD') {
+		t.Errorf("clipEnds cut through a character: %q", cut)
+	}
 }
 
 // ── fake host ────────────────────────────────────────────────────
