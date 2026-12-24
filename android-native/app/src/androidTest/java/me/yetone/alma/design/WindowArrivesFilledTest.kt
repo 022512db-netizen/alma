@@ -55,12 +55,13 @@ class WindowArrivesFilledTest {
     }
 
     /** A window only where the page's own won't do: here, with a hardware keyboard (PageLayer.kt). */
-    @Test fun menu() {
+    @Test fun menu() = withKeyboard { arrives("menu", "Two") { IosMenu(true, {}, listOf(MenuItem("One") {}, MenuItem("Two") {})) } }
+    private fun withKeyboard(body: () -> Unit) {
         val c = rule.activity.resources.configuration
         val was = c.keyboard
         c.keyboard = android.content.res.Configuration.KEYBOARD_QWERTY
-        try { arrives("menu", "Two") { IosMenu(true, {}, listOf(MenuItem("One") {}, MenuItem("Two") {})) } } finally { c.keyboard = was }
+        try { body() } finally { c.keyboard = was }
     }
-    @Test fun alert() = arrives("alert", "Fine") { IosAlert("Title", "Message", listOf(AlertButton("Fine") {}), {}) }
-    @Test fun confirmation() = arrives("confirmation", "Fine") { IosConfirmationDialog("Title", "Message", listOf(AlertButton("Fine") {}), {}) }
+    @Test fun alert() = withKeyboard { arrives("alert", "Fine") { IosAlert("Title", "Message", listOf(AlertButton("Fine") {}), {}) } }
+    @Test fun confirmation() = withKeyboard { arrives("confirmation", "Fine") { IosConfirmationDialog("Title", "Message", listOf(AlertButton("Fine") {}), {}) } }
 }

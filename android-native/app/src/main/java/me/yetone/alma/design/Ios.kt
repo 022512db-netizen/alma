@@ -180,8 +180,8 @@ fun IosAlert(
     onDismiss: () -> Unit,
     field: AlertField? = null,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        DialogDim(0.2f)
+    // Its field needs the keyboard, and in the page's window that would lift the page too.
+    AskOver(0.2f, onDismiss, window = field != null) {
         val arriving = rememberArriving()
         AnimatedVisibility(
             arriving,
@@ -197,6 +197,8 @@ fun IosAlert(
                     .lift(30.dp, RoundedCornerShape(34.dp), ambientColor = Color.Black.copy(alpha = 0.2f))
                     .clip(RoundedCornerShape(34.dp))
                     .background(Theme.Palette.popover)
+                    // A tap on the words is not one beside the card.
+                    .pointerInput(Unit) { detectTapGestures {} }
                     .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp),
             ) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
@@ -244,8 +246,7 @@ fun IosConfirmationDialog(
     buttons: List<AlertButton>,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        DialogDim(0f)
+    AskOver(0f, onDismiss) {
         val arriving = rememberArriving()
         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.TopCenter) {
             AnimatedVisibility(
@@ -354,6 +355,43 @@ internal fun FullRateWindow() {
         val dialog = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         if (dialog != null) me.yetone.alma.support.HighRefresh.dialog(dialog) else me.yetone.alma.support.HighRefresh.window(view)
         onDispose {}
+    }
+}
+
+/**
+ * What an alert or a confirmation stands in: the page's own window where
+ * that will do (PageLayer, postmortem 445), else a Dialog, its place and
+ * its dim the same in both. A tap beside the card dismisses.
+ *
+ * Unlike a menu, which only a touch on the page can open, a question may
+ * come by itself while a sheet is up over the page: the page's window is
+ * then not the one in front, and a layer in it would be under the sheet.
+ */
+@Composable
+private fun AskOver(dim: Float, onDismiss: () -> Unit, window: Boolean = false, card: @Composable () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val host = remember(view) { if (window || !view.hasWindowFocus()) null else PageLayers.host(view) }
+    if (host == null) {
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            DialogDim(dim)
+            card()
+        }
+        return
+    }
+    // The page's own bars: a new layer hears of them only after its first frame.
+    val room = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+    PageLayer(host, true, onDismiss) {
+        val shade = androidx.compose.animation.core.rememberTransition(rememberArriving(), label = "ask")
+            .animateFloat({ tween(200, easing = Motion.enter) }, label = "ask-dim") { if (it) dim else 0f }
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.fillMaxSize()
+                    .drawBehind { if (dim > 0f) drawRect(Color.Black, alpha = shade.value) }
+                    .clickable(remember { MutableInteractionSource() }, null) { onDismiss() },
+            )
+            // Between the bars, as the Dialog's window: the card has no bars of its own to keep clear of.
+            Box(Modifier.fillMaxSize().padding(room).consumeWindowInsets(room), contentAlignment = Alignment.Center) { card() }
+        }
     }
 }
 

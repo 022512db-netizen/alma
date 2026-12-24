@@ -71,7 +71,7 @@ class WindowRateTest {
         c.keyboard = android.content.res.Configuration.KEYBOARD_QWERTY
         try { body() } finally { c.keyboard = was }
     }
-    @Test fun alert() = asks("alert") { IosAlert("Title", null, listOf(AlertButton("OK") {}), {}) }
-    @Test fun confirmation() = asks("confirmation") { IosConfirmationDialog("Title", null, listOf(AlertButton("OK") {}), {}) }
+    @Test fun alert() = withKeyboard { asks("alert") { IosAlert("Title", null, listOf(AlertButton("OK") {}), {}) } }
+    @Test fun confirmation() = withKeyboard { asks("confirmation") { IosConfirmationDialog("Title", null, listOf(AlertButton("OK") {}), {}) } }
     @Test fun cover() = asks("cover") { FullScreenCover(true, {}) { Box(Modifier.size(100.dp)) } }
 }
