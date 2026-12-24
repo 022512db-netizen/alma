@@ -7528,6 +7528,12 @@
             "resumeFailed": "无法继续：{{error}}",
             "cancelFailed": "无法取消暂缓：{{error}}",
             "snoozeFailed": "无法暂缓：{{error}}"
+        },
+        "widget": {
+            "thisComputer": "这台电脑",
+            "missing": "{{name}} 已不在{{computer}}上",
+            "tooBig": "{{name}} 超过 1 MB，无法在这里显示",
+            "failed": "无法从{{computer}}取得 {{name}}"
         }
     },
     "themePicker": {

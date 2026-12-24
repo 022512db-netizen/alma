@@ -7618,6 +7618,12 @@
             "resumeFailed": "Не удалось продолжить: {{error}}",
             "cancelFailed": "Не удалось отменить: {{error}}",
             "snoozeFailed": "Не удалось отложить: {{error}}"
+        },
+        "widget": {
+            "thisComputer": "этом компьютере",
+            "missing": "{{name}} больше нет на {{computer}}",
+            "tooBig": "{{name}} больше 1 МБ — слишком большой, чтобы показать здесь",
+            "failed": "Не удалось получить {{name}} с {{computer}}"
         }
     },
     "themePicker": {

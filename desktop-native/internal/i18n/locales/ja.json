@@ -7479,6 +7479,12 @@
             "resumeFailed": "再開できませんでした: {{error}}",
             "cancelFailed": "スヌーズを解除できませんでした: {{error}}",
             "snoozeFailed": "スヌーズできませんでした: {{error}}"
+        },
+        "widget": {
+            "thisComputer": "このコンピュータ",
+            "missing": "{{name}} は{{computer}}にもうありません",
+            "tooBig": "{{name}} は 1 MB を超えているため、ここには表示できません",
+            "failed": "{{computer}}から {{name}} を取得できませんでした"
         }
     },
     "themePicker": {

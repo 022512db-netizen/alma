@@ -85,6 +85,10 @@ var hdcE2EChatPage func(*http.Request) any
 // hdcE2EMux adds routes to the fake host.
 var hdcE2EMux func(*http.ServeMux)
 
+// hdcE2ESel, when set, edits the fixture pane's selection: another
+// computer's pane is the same fixture with Remote set.
+var hdcE2ESel func(*hdcSel)
+
 // hdcE2ERPC, when set, hears each RPC the fake herdr host is sent.
 var hdcE2ERPC func(method string, params map[string]any)
 
@@ -420,6 +424,9 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 			s := sels[e.cur]
 			if s == nil {
 				s = &hdcSel{HostID: "local", HostName: "This Mac", Backend: b, Pane: fx.pane(e.cur)}
+				if hdcE2ESel != nil {
+					hdcE2ESel(s)
+				}
 				sels[e.cur] = s
 			}
 			return s

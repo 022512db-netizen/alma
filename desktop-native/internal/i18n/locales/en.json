@@ -7552,6 +7552,12 @@
             "resumeFailed": "Couldn't resume: {{error}}",
             "cancelFailed": "Couldn't cancel snooze: {{error}}",
             "snoozeFailed": "Couldn't snooze: {{error}}"
+        },
+        "widget": {
+            "thisComputer": "this computer",
+            "missing": "{{name}} is no longer on {{computer}}",
+            "tooBig": "{{name}} is over 1 MB, too big to show here",
+            "failed": "Couldn't get {{name}} from {{computer}}"
         }
     },
     "themePicker": {

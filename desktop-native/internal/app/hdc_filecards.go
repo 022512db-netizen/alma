@@ -426,7 +426,9 @@ func (a *App) hdcSentCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, g []h
 		for _, s := range files {
 			abs := s.path
 			ps.sentFiles[abs] = true
-			if s.widget && !ps.sel.Remote && a.hdcWidget(c, p, ps, s) { // hdc_widget.go
+			if s.widget {
+				// Drawn from the pane's own computer, or a note saying why not.
+				a.hdcWidget(c, p, ps, s) // hdc_widget.go
 				continue
 			}
 			if msgFileKind(abs) == "image" {
