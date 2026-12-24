@@ -14,11 +14,16 @@ import (
 // Powered by Alma badge (git.poweredByAlma, off by default): PR
 // descriptions, issues and docs Alma writes end with it, commits with a
 // Powered-by trailer (turn-prompt.ts poweredByAlma, Discord: 周一凡).
+// git.leadFixCI (on by default) lets a lead send a thread whose pull
+// request fails CI back to fix it (server-go lead/pull.go).
 
 func init() {
 	settingsPages["git"] = (*App).settingsGit
 	if _, ok := settingsDefaults["git.poweredByAlma"]; !ok {
 		settingsDefaults["git.poweredByAlma"] = false
+	}
+	if _, ok := settingsDefaults["git.leadFixCI"]; !ok {
+		settingsDefaults["git.leadFixCI"] = true
 	}
 	if _, ok := settingsDefaults["git.snapshotIgnoreMode"]; !ok {
 		settingsDefaults["git.snapshotIgnoreMode"] = "exclude"
@@ -77,6 +82,11 @@ func (a *App) settingsGit(c *ui.Context, p *theme.Palette) {
 			s.toggleRow(c, p, "settings-git-powered-by", "git.poweredByAlma",
 				T("settings.git.poweredByAlma", "Powered by Alma badge"),
 				T("settings.git.poweredByAlmaDesc", "PR descriptions, issues and docs Alma writes end with a small badge"), false)
+		})
+		sGroup(c.Key("git-lead-fix-ci"), p, "", func() {
+			s.toggleRow(c, p, "settings-git-lead-fix-ci", "git.leadFixCI",
+				T("settings.git.leadFixCI", "Send failing CI back to the thread"),
+				T("settings.git.leadFixCIDesc", "In lead mode, a thread whose PR fails CI fixes it itself, and you are asked only after three tries"), false)
 		})
 	})
 }

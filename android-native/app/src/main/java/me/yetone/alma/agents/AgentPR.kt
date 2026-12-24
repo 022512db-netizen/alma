@@ -52,11 +52,14 @@ fun PRBadge(pr: HerdrPR, modifier: Modifier = Modifier) {
     )
 }
 
+/** Merged is done with: a quiet lavender, not the system purple, which
+ *  glared next to the titles in a list full of them. */
+val prMerged: Color
+    @Composable get() = if (LocalDark.current) Color(0.62f, 0.58f, 0.76f) else Color(0.47f, 0.42f, 0.64f)
+
 @Composable
 fun prTint(pr: HerdrPR): Color = when (pr.state) {
-    // Merged is done with: a quiet lavender, not the system purple, which
-    // glared next to the titles in a list full of them.
-    HerdrPR.State.Merged -> if (LocalDark.current) Color(0.62f, 0.58f, 0.76f) else Color(0.47f, 0.42f, 0.64f)
+    HerdrPR.State.Merged -> prMerged
     HerdrPR.State.Closed -> Sys.gray
     HerdrPR.State.Open -> when {
         pr.draft -> Sys.gray

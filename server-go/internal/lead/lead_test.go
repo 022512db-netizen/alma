@@ -154,7 +154,7 @@ func TestReportAndContext(t *testing.T) {
 			t.Errorf("report lacks %q:\n%s", w, r)
 		}
 	}
-	c := leadContext("alma:l", "Ship it", []contextChild{{n: 1, title: "A", agent: "alma", state: "working"}})
+	c := leadContext("alma:l", "Ship it", "", []contextChild{{n: 1, title: "A", agent: "alma", state: "working"}})
 	for _, w := range []string{"Goal: Ship it", "#1 A — Alma, working"} {
 		if !strings.Contains(c, w) {
 			t.Errorf("context lacks %q:\n%s", w, c)

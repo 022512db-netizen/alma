@@ -215,13 +215,17 @@ enum LeadThreadSort: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Lower sorts first in `running` mode: what needs the person, then
-    /// active threads, then errors, then finished / idle.
+    /// active threads, then errors, then what waits for review, then
+    /// finished / idle; what is on its way in or settled goes last.
     static func statusRank(_ state: LeadState) -> Int {
         switch state {
         case .needsYou: 0
         case .working, .starting: 1
         case .error: 2
-        case .idle, .done, .stopped, .missing: 3
+        case .review: 3
+        case .idle, .done, .stopped, .missing: 4
+        case .merging: 5
+        case .settled: 6
         }
     }
 
@@ -233,7 +237,7 @@ enum LeadThreadSort: String, CaseIterable, Identifiable, Sendable {
     static func comesBefore(_ a: LeadChild, _ b: LeadChild, by mode: Self) -> Bool {
         switch mode {
         case .running:
-            let ra = statusRank(a.state), rb = statusRank(b.state)
+            let ra = statusRank(a.stands), rb = statusRank(b.stands)
             if ra != rb { return ra < rb }
             if a.n != b.n { return a.n > b.n }
             if a.updatedAt != b.updatedAt { return a.updatedAt > b.updatedAt }
@@ -297,6 +301,9 @@ enum Lead {
         case .error: String(localized: "lead.state.error", defaultValue: "Error")
         case .stopped: String(localized: "lead.state.stopped", defaultValue: "Stopped")
         case .missing: String(localized: "lead.state.missing", defaultValue: "Gone")
+        case .review: String(localized: "lead.state.review", defaultValue: "In review")
+        case .merging: String(localized: "lead.state.merging", defaultValue: "Merging")
+        case .settled: String(localized: "lead.state.settled", defaultValue: "Settled")
         }
     }
 
@@ -315,10 +322,24 @@ enum Lead {
         String(localized: "lead.nNeedsYou", defaultValue: "\(n) needs you")
     }
 
+    static func inReview(_ n: Int) -> String {
+        String(localized: "lead.nReview", defaultValue: "\(n) in review")
+    }
+
+    /// A pull request whose CI the thread couldn't get to pass.
+    static let ciFailed = String(localized: "lead.ciFailed", defaultValue: "CI still fails")
+
+    /// After the strip's count: what needs the person, else, with nothing
+    /// at work, what waits for review.
+    static func waits(_ links: LeadLinks) -> (words: String, onPerson: Bool)? {
+        if links.needsYou > 0 { return (needsYou(links.needsYou), true) }
+        if links.working == 0, links.review > 0 { return (inReview(links.review), false) }
+        return nil
+    }
+
     /// The strip's words: `3 threads · 1 needs you`.
     static func summary(_ links: LeadLinks) -> String {
-        let n = links.shown.count, ask = links.needsYou
-        return ask > 0 ? "\(threads(n)) · \(needsYou(ask))" : threads(n)
+        ([threads(links.shown.count)] + [waits(links)?.words].compactMap { $0 }).joined(separator: " · ")
     }
 
     /// `3m`: how long ago, in the card's few characters.
@@ -336,7 +357,7 @@ enum Lead {
     static func meta(_ c: LeadChild, now: Date = .now) -> String {
         var parts = [agentTitle(c.agent)]
         if let computer = c.computer { parts.append(computer.label) }
-        parts.append(stateLabel(c.state))
+        parts.append(stateLabel(c.stands))
         let t = ago(c.updatedAt, now: now)
         if !t.isEmpty { parts.append(t) }
         return parts.joined(separator: " · ")

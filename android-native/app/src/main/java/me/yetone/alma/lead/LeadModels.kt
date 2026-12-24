@@ -117,7 +117,7 @@ class LeadLinksModel(val ref: String) {
 }
 
 /** How a thread's state reads: what its dot and label wear. */
-enum class LeadTone { NeedsYou, Working, Starting, Done, Quiet, Gone }
+enum class LeadTone { NeedsYou, Working, Starting, Review, Done, Merging, Settled, Quiet, Gone }
 
 /** Where a card or banner goes: a chat id for `AppModel.open` (an Alma
  *  thread id, or `herdr:<pane>`) and the computer it is on (a pairing's
@@ -130,11 +130,27 @@ object Lead {
         "working" -> LeadTone.Working
         "starting" -> LeadTone.Starting
         "done" -> LeadTone.Done
+        "review" -> LeadTone.Review
+        "merging" -> LeadTone.Merging
+        "settled" -> LeadTone.Settled
         "stopped", "missing" -> LeadTone.Gone
         else -> LeadTone.Quiet // idle, error
     }
 
-    fun needsYou(children: List<LeadChild>) = children.count { !it.archived && it.state == "needs_you" }
+    fun needsYou(children: List<LeadChild>) = children.count { !it.archived && it.stands == "needs_you" }
+
+    /** What follows the strip's count: the threads that wait on the person,
+     *  else, with nothing at work, the ones in review. */
+    data class Waits(val words: String, val onPerson: Boolean)
+
+    fun waits(children: List<LeadChild>): Waits? {
+        val shown = children.filter { !it.archived }
+        val n = needsYou(shown)
+        if (n > 0) return Waits(LeadL.needsYouCount(n), onPerson = true)
+        val review = shown.count { it.stands == "review" }
+        if (review == 0 || shown.any { it.stands == "working" || it.stands == "starting" }) return null
+        return Waits(LeadL.reviewCount(review), onPerson = false)
+    }
 
     /** Whether a chat shows the strip: a lead with a thread not archived,
      *  or in Lead mode (switched from a menu, something must show it took). */
@@ -143,9 +159,7 @@ object Lead {
     /** `3 threads · 1 needs you`. */
     fun counts(children: List<LeadChild>): String {
         val shown = children.filter { !it.archived }
-        val n = needsYou(shown)
-        val head = LeadL.threads(shown.size)
-        return if (n > 0) head + " · " + LeadL.needsYouCount(n) else head
+        return listOfNotNull(LeadL.threads(shown.size), waits(shown)?.words).joinToString(" · ")
     }
 
     /** `Claude Code · Mac mini · Working · 3m`; the computer only when it
@@ -153,7 +167,7 @@ object Lead {
     fun meta(c: LeadChild, now: Long = System.currentTimeMillis()): String = buildList {
         add(LeadL.agent(c.agent))
         c.computer?.label?.takeIf { it.isNotBlank() }?.let { add(it) }
-        add(LeadL.state(c.state))
+        add(LeadL.state(c.stands))
         if (c.updatedAt > 0) add(ago(c.updatedAt, now))
     }.joinToString(" · ")
 
@@ -211,7 +225,8 @@ object Lead {
 /** How a lead's threads are ordered in the strip and panel (Discord: CHENTUOYAN). */
 enum class LeadThreadSort(val raw: String) {
     /** Needs you first, then active (working / starting), then errors, then
-     *  finished; newest created first within each group. */
+     *  what waits for review, then finished, then what is on its way in or
+     *  settled; newest created first within each group. */
     Running("running"),
     /** Newest created first (descending `#n`). */
     Newest("newest"),
@@ -247,18 +262,22 @@ enum class LeadThreadSort(val raw: String) {
         fun of(raw: String?): LeadThreadSort = entries.firstOrNull { it.raw == raw } ?: Default
 
         /** Lower sorts first in [Running] mode: what needs the person, then
-         *  active threads, then errors, then finished / idle. */
+         *  active threads, then errors, then what waits for review, then
+         *  finished / idle; what is on its way in or settled goes last. */
         fun statusRank(state: String): Int = when (state) {
             "needs_you" -> 0
             "working", "starting" -> 1
             "error" -> 2
-            else -> 3
+            "review" -> 3
+            "merging" -> 5
+            "settled" -> 6
+            else -> 4
         }
 
         fun comparator(mode: LeadThreadSort): Comparator<LeadChild> = Comparator { a, b ->
             when (mode) {
                 Running -> {
-                    val r = statusRank(a.state).compareTo(statusRank(b.state))
+                    val r = statusRank(a.stands).compareTo(statusRank(b.stands))
                     if (r != 0) r
                     else b.n.compareTo(a.n).takeIf { it != 0 }
                         ?: b.updatedAt.compareTo(a.updatedAt).takeIf { it != 0 }
@@ -362,6 +381,9 @@ object LeadL {
 
     fun threads(n: Int) = p(if (n == 1) "1 thread" else "$n threads", "$n 条线程", "スレッド $n")
     fun needsYouCount(n: Int) = p("$n needs you", "$n 条等你", "$n 件あなた待ち")
+    fun reviewCount(n: Int) = p("$n in review", "$n 条待审", "$n 件レビュー待ち")
+    /** A pull request whose CI the thread couldn't get to pass. */
+    val ciFailed get() = p("CI still fails", "CI 仍未通过", "CI がまだ失敗しています")
     fun ledBy(t: String) = p("Led by $t", "由「$t」带领", "$t がリード")
     fun continuedFrom(t: String) = p("Continued from $t", "接续自「$t」", "$t から引き継ぎ")
     fun continuedIn(t: String, agent: String, computer: String?) =
@@ -391,6 +413,9 @@ object LeadL {
         "error" -> p("Error", "出错", "エラー")
         "stopped" -> p("Stopped", "已停止", "停止")
         "missing" -> p("Gone", "已关闭", "終了")
+        "review" -> p("In review", "待审", "レビュー待ち")
+        "merging" -> p("Merging", "合并中", "マージ中")
+        "settled" -> p("Settled", "已了结", "決着済み")
         else -> s
     }
 }

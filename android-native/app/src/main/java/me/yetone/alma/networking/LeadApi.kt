@@ -36,7 +36,28 @@ data class LeadChild(
     /** What it waits on the person for; null when it doesn't, or when the
      *  computer's Alma doesn't say. */
     val ask: LeadAsk? = null,
-)
+    /** review, merging, settled, ci_failed: where the work of a thread at
+     *  rest stands (docs/lead.md, Pull requests); null when the computer's
+     *  Alma doesn't say. */
+    val phase: String? = null,
+    /** The pull request of its branch. */
+    val pr: HerdrPR? = null,
+) {
+    private val restingPhase: String? get() = phase.takeIf { state == "done" || state == "idle" }
+
+    /** Its state as shown: at rest, where its work stands, when the server
+     *  knows; needs_you when its pull request's CI still fails after the
+     *  thread's own tries. */
+    val stands: String
+        get() = when (val p = restingPhase) {
+            "review", "merging", "settled" -> p
+            "ci_failed" -> "needs_you"
+            else -> state
+        }
+
+    /** Why it waits, when that is the CI. */
+    val ciFailed: Boolean get() = restingPhase == "ci_failed"
+}
 
 /** What a thread asks the person (docs/lead.md, The thread's ask). */
 data class LeadAsk(
@@ -186,6 +207,8 @@ object LeadJson {
             archived = j["archived"]?.bool ?: false,
             open = open(j["open"]),
             ask = ask(j["ask"]),
+            phase = j["phase"].str(),
+            pr = j["pr"]?.let(HerdrPR::from),
         )
     }
 

@@ -791,6 +791,8 @@ func leadSortTitle(mode leadThreadSort) string {
 	}
 }
 
+// leadSortStatusRank orders the states: what waits for the user, what runs,
+// what is to be looked at, and last what takes care of itself.
 func leadSortStatusRank(state string) int {
 	switch state {
 	case "needs_you":
@@ -799,10 +801,40 @@ func leadSortStatusRank(state string) int {
 		return 1
 	case "error":
 		return 2
-	default:
+	case "review":
 		return 3
+	case "merging":
+		return 5
+	case "settled":
+		return 6
+	default:
+		return 4
 	}
 }
+
+// leadStands is a thread's state as shown: a stopped one says where its
+// work stands (review, merging, settled) when the server knows, and one
+// whose pull request's CI it couldn't fix needs the user.
+func leadStands(ch *api.LeadChild) string {
+	if leadAtRest(ch.State) {
+		switch ch.Phase {
+		case "review", "merging", "settled":
+			return ch.Phase
+		}
+	}
+	return leadNeeds(ch.State, ch.Phase)
+}
+
+// leadNeeds is state, or needs_you for a stopped thread whose pull
+// request's CI still fails.
+func leadNeeds(state, phase string) string {
+	if leadAtRest(state) && phase == "ci_failed" {
+		return "needs_you"
+	}
+	return state
+}
+
+func leadAtRest(state string) bool { return state == "done" || state == "idle" }
 
 func leadSortCmp(a, b api.LeadChild, mode leadThreadSort) int {
 	switch mode {
@@ -849,7 +881,7 @@ func leadSortCmp(a, b api.LeadChild, mode leadThreadSort) int {
 		}
 		return strings.Compare(a.Ref, b.Ref)
 	default: // leadSortRunning
-		ra, rb := leadSortStatusRank(a.State), leadSortStatusRank(b.State)
+		ra, rb := leadSortStatusRank(leadStands(&a)), leadSortStatusRank(leadStands(&b))
 		if ra != rb {
 			if ra < rb {
 				return -1
@@ -916,18 +948,20 @@ func leadStripShown(l *api.LeadLinks) bool {
 }
 
 // leadCounts are the threads shown, by what they are doing.
-type leadCounts struct{ total, working, needsYou, done, stopped int }
+type leadCounts struct{ total, working, needsYou, review, done, stopped int }
 
 func leadCount(kids []api.LeadChild) leadCounts {
 	var n leadCounts
 	for _, ch := range kids {
 		n.total++
-		switch ch.State {
+		switch leadStands(&ch) {
 		case "working", "starting":
 			n.working++
 		case "needs_you":
 			n.needsYou++
-		case "done":
+		case "review":
+			n.review++
+		case "done", "merging", "settled":
 			n.done++
 		case "error", "stopped", "missing":
 			n.stopped++
@@ -947,6 +981,8 @@ func leadStripText(n leadCounts) (summary, needs string) {
 	switch {
 	case n.working > 0:
 		parts = append(parts, i18n.T("lead.nWorking", "{{count}} working", "count", strconv.Itoa(n.working)))
+	case n.review > 0:
+		parts = append(parts, i18n.T("lead.nReview", "{{count}} in review", "count", strconv.Itoa(n.review)))
 	case n.done == n.total && n.total > 0:
 		parts = append(parts, i18n.T("lead.allDone", "all done"))
 	case n.done > 0:
@@ -959,9 +995,11 @@ func leadStripText(n leadCounts) (summary, needs string) {
 }
 
 // leadDot is how a thread's state draws: its color's role, whether it
-// breathes, a check for done, a ring for a thread that went wrong.
+// breathes, a check for done, a ring for a thread that went wrong. In
+// review it is done's color without the check; settled, the check without
+// the color.
 type leadDot struct {
-	role    string // working | starting | primary | done | error | muted | faint
+	role    string // working | starting | primary | done | merging | error | muted | faint
 	breathe bool
 	check   bool
 	ring    bool
@@ -977,6 +1015,12 @@ func leadDotFor(state string) leadDot {
 		return leadDot{role: "primary"}
 	case "done":
 		return leadDot{role: "done", check: true}
+	case "review":
+		return leadDot{role: "done"}
+	case "merging":
+		return leadDot{role: "merging"}
+	case "settled":
+		return leadDot{role: "faint", check: true}
 	case "error":
 		return leadDot{role: "error", ring: true}
 	case "stopped", "missing":
@@ -1030,6 +1074,8 @@ func leadDotColor(p *theme.Palette, role string) ui.Color {
 		return leadNeedsColor(p)
 	case "done":
 		return leadDoneColor(p)
+	case "merging":
+		return hdsPRMerged(p)
 	case "error":
 		return leadErrorColor(p)
 	case "faint":
@@ -1049,6 +1095,12 @@ func leadStateLabel(state string) string {
 		return i18n.T("lead.state.needsYou", "Needs you")
 	case "done":
 		return i18n.T("lead.state.done", "Done")
+	case "review":
+		return i18n.T("lead.state.review", "In review")
+	case "merging":
+		return i18n.T("lead.state.merging", "Merging")
+	case "settled":
+		return i18n.T("lead.state.settled", "Settled")
 	case "idle":
 		return i18n.T("lead.state.idle", "Idle")
 	case "error":
@@ -1118,7 +1170,7 @@ func leadMeta(ch api.LeadChild, now time.Time) (before, state, after string) {
 		b = append(b, ch.Computer.Label)
 	}
 	before = strings.Join(b, " · ") + " · "
-	state = leadStateLabel(ch.State)
+	state = leadStateLabel(leadStands(&ch))
 	if t := leadAgo(now, ch.UpdatedAt); t != "" {
 		after = " · " + t
 	}

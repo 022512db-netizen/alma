@@ -523,7 +523,9 @@ func (s *Service) Sweep(ctx context.Context) {
 	for _, ref := range touched {
 		s.changed(ref)
 	}
+	s.followPulls()
 	s.deliverReports(ctx)
+	s.fixPulls(ctx)
 	s.lock()
 	s.syncHerdrLeadMode()
 	notes := len(s.pendingNotes.keys) > 0
@@ -538,6 +540,7 @@ func (s *Service) Sweep(ctx context.Context) {
 func (s *Service) judge(l *leadRec, c *childRec, state string) {
 	if !isStopped(state) {
 		c.ReportedState = ""
+		c.backToWork()
 		return
 	}
 	if finishedClass(state) == finishedClass(c.ReportedState) {
@@ -608,6 +611,10 @@ func (s *Service) deliverReports(ctx context.Context) {
 			s.mu.Unlock()
 			continue
 		}
+		if s.now()-pend.since < coalesceMs && s.pullsComing(l, pend) {
+			s.mu.Unlock()
+			continue
+		}
 		var items []reportItem
 		for _, r := range pend.refs {
 			for _, c := range l.Children {
@@ -629,7 +636,7 @@ func (s *Service) deliverReports(ctx context.Context) {
 				} else if lr, ok := v.Val("lastReply").(string); ok {
 					reply = &lr
 				}
-				items = append(items, reportItem{n: c.N, title: str(v.Val("title")), agent: c.Agent, computer: comp, state: state, lastReply: reply, asks: s.live[c.Ref].asks()})
+				items = append(items, reportItem{n: c.N, title: str(v.Val("title")), agent: c.Agent, computer: comp, state: state, lastReply: reply, asks: s.live[c.Ref].asks(), pull: s.pullReport(c)})
 				break
 			}
 		}

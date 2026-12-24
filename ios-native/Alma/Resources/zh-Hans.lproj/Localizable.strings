@@ -1685,10 +1685,15 @@
 "lead.state.error" = "出错";
 "lead.state.stopped" = "已停下";
 "lead.state.missing" = "已不在";
+"lead.state.review" = "待审";
+"lead.state.merging" = "合并中";
+"lead.state.settled" = "已了结";
+"lead.ciFailed" = "CI 仍未通过";
 "lead.untitled" = "未命名";
 "lead.thread.one" = "1 个线程";
 "lead.threads" = "%lld 个线程";
 "lead.nNeedsYou" = "%lld 个等你回复";
+"lead.nReview" = "%lld 个待审";
 "lead.ago.now" = "刚刚";
 "lead.ago.m" = "%lld 分钟";
 "lead.ago.h" = "%lld 小时";

@@ -82,11 +82,15 @@ enum LeadRef: Equatable, Sendable {
 
 enum LeadState: String, Sendable, CaseIterable {
     case starting, working, needsYou = "needs_you", done, idle, error, stopped, missing
+    /// Where the work of a thread at rest stands (its `phase`, docs/lead.md,
+    /// Pull requests); never a state of its own.
+    case review, merging, settled
 
     init(_ s: String?) { self = s.flatMap(LeadState.init(rawValue:)) ?? .idle }
 
     /// Still at it: the strip counts these as working.
     var isActive: Bool { self == .starting || self == .working }
+    var atRest: Bool { self == .done || self == .idle }
 }
 
 struct LeadChild: Identifiable, Equatable, Sendable {
@@ -106,6 +110,14 @@ struct LeadChild: Identifiable, Equatable, Sendable {
     let open: LeadOpen
     /// What it waits on the person for; nil from an Alma that doesn't say.
     let ask: LeadAsk?
+    /// The pull request of its branch.
+    let pr: HerdrPR?
+    /// Its state as shown: at rest, where its work stands, when the server
+    /// knows; waiting on the person when its pull request's CI still fails
+    /// after the thread's own tries.
+    let stands: LeadState
+    /// Why it waits, when that is the CI.
+    let ciFailed: Bool
 
     var isAlma: Bool { kind == "alma" }
 
@@ -126,6 +138,16 @@ struct LeadChild: Identifiable, Equatable, Sendable {
         archived = j["archived"]?.bool ?? false
         open = LeadOpen(j["open"], ref: ref)
         ask = LeadAsk(j["ask"])
+        pr = j["pr"].flatMap(HerdrPR.init)
+        let phase = state.atRest ? j["phase"]?.string : nil
+        ciFailed = phase == "ci_failed"
+        switch phase {
+        case "review": stands = .review
+        case "merging": stands = .merging
+        case "settled": stands = .settled
+        case "ci_failed": stands = .needsYou
+        default: stands = state
+        }
     }
 }
 
@@ -297,9 +319,10 @@ struct LeadLinks: Equatable, Sendable {
     /// The threads the cards show.
     var shown: [LeadChild] { children.filter { !$0.archived } }
     var archived: [LeadChild] { children.filter(\.archived) }
-    var needsYou: Int { shown.filter { $0.state == .needsYou }.count }
-    var working: Int { shown.filter { $0.state.isActive }.count }
-    var done: Int { shown.filter { $0.state == .done }.count }
+    var needsYou: Int { shown.filter { $0.stands == .needsYou }.count }
+    var working: Int { shown.filter { $0.stands.isActive }.count }
+    var review: Int { shown.filter { $0.stands == .review }.count }
+    var done: Int { shown.filter { [.done, .merging, .settled].contains($0.stands) }.count }
     /// Where the conversation went last.
     var latestHandoff: LeadLinkRef? { handoffTo.max { $0.at < $1.at } }
 }

@@ -12,6 +12,8 @@ import Foundation
 /// surface. ALMA_DEV_LEAD_ASK=question|approval|multi|screen|none: what that
 /// thread asks (question by default; none: it waits and doesn't say).
 /// ALMA_DEV_LEAD_OLD=1: an Alma that can't open a thread in the sheet.
+/// ALMA_DEV_LEAD_PULLS=1: threads at rest with pull requests, in every
+/// place their work can stand.
 enum DevLeadFixture {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var archived: Set<String> = ["alma:lead-c5"]
@@ -30,6 +32,7 @@ enum DevLeadFixture {
     static var switchesOn: Bool { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_SWITCH"] == "1" }
     static var askKind: String { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_ASK"] ?? "question" }
     static var isOld: Bool { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_OLD"] == "1" }
+    static var pulls: Bool { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_PULLS"] == "1" }
     static var opensNewLead: Bool { ProcessInfo.processInfo.environment["ALMA_DEV_LEAD_NEW"] == "1" }
 
     /// A computer of the user's that isn't paired with this phone.
@@ -63,7 +66,7 @@ enum DevLeadFixture {
                 return (200, info(ref: input?["ref"]?.string ?? ""))
             case ("GET", "/api/lead/detail") where !isOld:
                 guard let c = children().first(where: { $0["ref"]?.string == q("child") }) else { return (404, ["error": "No such thread"]) }
-                return (200, ["child": c, "says": .string(says(c)), "pr": c["n"]?.int == 1 ? pr : .null])
+                return (200, ["child": c, "says": .string(says(c)), "pr": c["pr"] ?? (c["n"]?.int == 1 ? pr : .null)])
             case ("POST", "/api/lead/answer") where !isOld:
                 guard let ask, input?["ask"] == ask["id"] else { return (409, ["error": "The thread asks something else now"]) }
                 answered = true
@@ -150,7 +153,31 @@ enum DevLeadFixture {
         """
     }
 
+    private static func pullChildren() -> [JSONValue] {
+        func child(_ n: Int, _ agent: String, _ title: String, _ state: String, _ phase: String?, _ ago: TimeInterval, _ number: Int?, _ checks: String?, _ reply: String) -> JSONValue {
+            var o: [String: JSONValue] = [
+                "ref": .string("herdr:p\(n)"), "n": .number(Double(n)), "agent": .string(agent), "kind": "herdr", "computer": .null, "title": .string(title),
+                "origin": "spawn", "state": .string(state), "lastReply": .string(reply), "updatedAt": now(ago), "archived": false, "open": ["pane": .string("p\(n)")]]
+            if let phase { o["phase"] = .string(phase) }
+            if let number {
+                o["pr"] = ["number": .number(Double(number)), "url": .string("https://github.com/acme/alma/pull/\(number)"), "title": .string(title),
+                           "state": phase == "settled" ? "MERGED" : "OPEN", "draft": false, "branch": "b", "base": "main",
+                           "checks": checks.map(JSONValue.string) ?? .null, "mergeable": "MERGEABLE", "review": .null]
+            }
+            return .object(o)
+        }
+        return [
+            child(1, "claude", "Fix the flaky upload test", "done", "ci_failed", 120, 412, "failure", "It passes alone but fails in the full suite."),
+            child(2, "codex", "Port the ledger tests to Go", "done", "review", 600, 414, "success", "All 42 ledger tests pass in Go."),
+            child(3, "claude", "Dark mode for the docs", "idle", "review", 1500, 415, "pending", "The docs follow the system's theme now."),
+            child(4, "pi", "Bump the dependencies", "done", "merging", 2400, 416, "success", "Set to merge once the last check passes."),
+            child(5, "claude", "Changelog screenshots", "done", nil, 3000, nil, nil, "The six screenshots are in docs/shots."),
+            child(6, "codex", "Drop the old importer", "done", "settled", 7200, 409, "success", "Merged; nothing uses it any more."),
+        ]
+    }
+
     private static func children() -> [JSONValue] {
+        if pulls { return pullChildren() }
         func child(_ n: Int, _ ref: String, _ agent: String, _ title: String, _ state: String, _ ago: TimeInterval,
                    computer: JSONValue = .null, reply: String?, open: JSONValue) -> JSONValue {
             ["ref": .string(ref), "n": .number(Double(n)), "agent": .string(agent), "kind": agent == "alma" ? "alma" : "herdr",

@@ -65,13 +65,7 @@ func (h *leadHost) AnswerChild(ctx context.Context, p *lead.Ref, a *lead.Ask, an
 }
 
 func (h *leadHost) ChildPR(ctx context.Context, p *lead.Ref) *jsonx.Object {
-	cwd := ""
-	switch {
-	case p.Kind == "alma":
-		if t := h.Thread(ctx, p.ThreadID); t != nil {
-			cwd = t.Cwd
-		}
-	case p.ComputerID != "":
+	if p.ComputerID != "" {
 		out, err := h.herdrCall(ctx, p, http.MethodGet, "prs", nil)
 		if err != nil {
 			return nil
@@ -82,19 +76,31 @@ func (h *leadHost) ChildPR(ctx context.Context, p *lead.Ref) *jsonx.Object {
 		}
 		pr, _ := jsonx.AsObject(prs.Val(p.Pane))
 		return pr
-	default:
-		if hd := h.Herdr(); hd != nil {
-			for _, pane := range hd.Panes() {
-				if pane.ID == p.Pane {
-					cwd = pane.Cwd
-				}
-			}
-		}
 	}
 	if h.s.herdrSvc == nil {
 		return nil
 	}
-	return h.s.herdrSvc.FolderPR(ctx, cwd)
+	return h.s.herdrSvc.FolderPR(ctx, h.folderOf(ctx, p))
+}
+
+// folderOf is the folder a thread on this computer works in; "" for none.
+func (h *leadHost) folderOf(ctx context.Context, p *lead.Ref) string {
+	switch {
+	case p.ComputerID != "":
+	case p.Kind == "alma":
+		if t := h.Thread(ctx, p.ThreadID); t != nil {
+			return t.Cwd
+		}
+	default:
+		if hd := h.Herdr(); hd != nil {
+			for _, pane := range hd.Panes() {
+				if pane.ID == p.Pane {
+					return pane.Cwd
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // herdrCall is /api/herdr/<path> where the pane is.

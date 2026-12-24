@@ -593,6 +593,7 @@ type reportItem struct {
 	state     string
 	lastReply *string
 	asks      string // what it waits for ("" = not known)
+	pull      string // its pull request, in a line ("" = none known)
 }
 
 var stateWords = map[string]string{
@@ -635,6 +636,9 @@ func reportText(items []reportItem, remaining int) string {
 		}
 		if it.asks != "" {
 			lines = append(lines, "It asks the user:\n"+clipEnds(it.asks, reportShare(len(items))))
+		}
+		if it.pull != "" {
+			lines = append(lines, it.pull)
 		}
 	}
 	left := "No other thread is working."
@@ -783,11 +787,12 @@ type contextChild struct {
 	state    string
 	archived bool
 	isolated bool
+	pull     string // its pull request, in a few words
 }
 
 // leadContext is the lead's standing instructions, given with each of its
-// turns.
-func leadContext(ref, goal string, children []contextChild) string {
+// turns; more is a line this server adds to the rules.
+func leadContext(ref, goal, more string, children []contextChild) string {
 	var roster []string
 	for _, c := range children {
 		if c.archived {
@@ -804,7 +809,11 @@ func leadContext(ref, goal string, children []contextChild) string {
 		if c.isolated {
 			iso = ", isolated"
 		}
-		roster = append(roster, "  #"+itoa(c.n)+" "+c.title+" — "+who+iso+", "+strings.Replace(c.state, "_", " ", 1))
+		pull := ""
+		if c.pull != "" {
+			pull = ", " + c.pull
+		}
+		roster = append(roster, "  #"+itoa(c.n)+" "+c.title+" — "+who+iso+", "+strings.Replace(c.state, "_", " ", 1)+pull)
 	}
 	list := "  (none yet)"
 	if len(roster) > 0 {
@@ -828,6 +837,7 @@ func leadContext(ref, goal string, children []contextChild) string {
 		"- `alma lead status`: every thread and its state.\n" +
 		"- `alma lead archive #n`: hide a thread that is finished with.\n" +
 		"Run independent pieces in parallel (spawn them all, then wait). A piece is done when its report says what was run and what that showed, and that covers the brief; when it does not, send the thread back (`alma lead send #n`) before you tell the user it is done.\n" +
+		more +
 		"What you tell the user is one digest of all the threads, complete on its own, in place of your last one — not a message per thread. Group it by who has to act, leave out empty groups, and use a short table when there are several threads:\n" +
 		"- Needs you: the thread, what it asks (a permission prompt or a question in its chat), and what each answer leads to (\"yes: it merges and goes out\").\n" +
 		"- Finished: what came of it, and what shows that it works.\n" +

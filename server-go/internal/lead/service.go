@@ -291,6 +291,11 @@ type childRec struct {
 	// LastState is the state last seen; ReportedState the state last
 	// handed to the lead ("" = armed: the next stop is told).
 	LastState, ReportedState string
+	// Pulls are the pull requests that are its own, Phase where its work
+	// stood when it stopped (pull.go).
+	Pulls []*pullRec
+	Phase string
+	watch *pullWatch
 }
 
 type leadRec struct {
@@ -413,6 +418,9 @@ type Service struct {
 	// answeredAt is when the user last answered a thread from the panel.
 	answeredAt   map[string]int64
 	prs          map[string]*prLook
+	seenAt       map[string]int64 // when a lead was last looked at (pull.go)
+	pullsBusy    bool
+	pullsWG      sync.WaitGroup
 	startedAt    int64
 	lastPolled   map[string]int64
 	woken        map[string]bool
@@ -439,6 +447,7 @@ func New(o Options) *Service {
 		freshAt:      map[string]int64{},
 		answeredAt:   map[string]int64{},
 		prs:          map[string]*prLook{},
+		seenAt:       map[string]int64{},
 		lastPolled:   map[string]int64{},
 		woken:        map[string]bool{},
 		pending:      map[string]*pendRec{},
@@ -612,7 +621,8 @@ func parseStore(b []byte, s *Service) bool {
 			l.Children = append(l.Children, &childRec{Ref: str(co.Val("ref")), Agent: str(co.Val("agent")), Computer: computerFrom(co.Val("computer")),
 				Title: str(co.Val("title")), Origin: str(co.Val("origin")), Brief: str(co.Val("brief")), N: int(num(co.Val("n"))),
 				Created: int64(num(co.Val("createdAt"))), Archived: co.Val("archived") == true, Isolated: co.Val("isolated") == true,
-				LastState: str(co.Val("lastState")), ReportedState: str(co.Val("reportedState"))})
+				LastState: str(co.Val("lastState")), ReportedState: str(co.Val("reportedState")),
+				Pulls: pullRecsFrom(co.Val("pulls")), Phase: str(co.Val("phase"))})
 		}
 		// Version 1 marked every lead active, herdr chats included, before a herdr chat had lead mode.
 		if v1 && strings.HasPrefix(l.Ref, "herdr:") {
@@ -650,6 +660,16 @@ func (c *childRec) json() *jsonx.Object {
 	}
 	o.Set("lastState", c.LastState)
 	o.Set("reportedState", c.ReportedState)
+	if len(c.Pulls) > 0 {
+		ps := make([]any, len(c.Pulls))
+		for i, r := range c.Pulls {
+			ps[i] = r.json()
+		}
+		o.Set("pulls", ps)
+	}
+	if c.Phase != "" {
+		o.Set("phase", c.Phase)
+	}
 	return o
 }
 
@@ -1088,6 +1108,10 @@ func canonicalRef(ref string) string {
 // ContextFor is the lead's standing instructions for its next turn; false
 // for a chat that does not lead.
 func (s *Service) ContextFor(threadID string) (string, bool) {
+	if !s.IsLeadThread(threadID) {
+		return "", false
+	}
+	rule := s.pullRule(context.Background()) // reads the settings: not under the lock
 	s.lock()
 	defer s.mu.Unlock()
 	l := s.leads[AlmaRef(threadID)]
@@ -1101,8 +1125,11 @@ func (s *Service) ContextFor(threadID string) (string, bool) {
 			comp = c.Computer.Label
 		}
 		kids[i] = contextChild{n: c.N, title: c.Title, agent: c.Agent, computer: comp, state: s.stateOr(c, "idle"), archived: c.Archived, isolated: c.Isolated}
+		if p := c.pullNow(); p != nil {
+			kids[i].pull = pullWords(p)
+		}
 	}
-	return leadContext(l.Ref, l.Goal, kids), true
+	return leadContext(l.Ref, l.Goal, rule, kids), true
 }
 
 // stateOr is a child's live state, else the last seen, else def; s.mu held.
@@ -1355,6 +1382,10 @@ func (s *Service) All(ctx context.Context) *jsonx.Object {
 			}
 			kids = append(kids, c)
 			total++
+			if s.phaseNow(c) == phaseCIFailed {
+				needs++
+				continue
+			}
 			switch s.stateOr(c, "idle") {
 			case "working", "starting":
 				working++
@@ -1387,6 +1418,9 @@ func (s *Service) All(ctx context.Context) *jsonx.Object {
 			it.Set("kind", kind)
 			it.Set("title", s.followTitle(ctx, c.Ref, c.Title))
 			it.Set("state", s.stateOr(c, "idle"))
+			if ph := s.phaseNow(c); ph != "" {
+				it.Set("phase", ph)
+			}
 			it.Set("open", openOf(c.Ref, c.Computer))
 			items[i] = it
 		}
@@ -1428,6 +1462,12 @@ func (s *Service) view(ctx context.Context, c *childRec) *jsonx.Object {
 	o.Set("lastReply", reply)
 	if lv != nil && lv.Ask != nil {
 		o.Set("ask", lv.Ask.json())
+	}
+	if ph := s.phaseNow(c); ph != "" {
+		o.Set("phase", ph)
+	}
+	if p := c.pullNow(); p != nil {
+		o.Set("pr", p.PR)
 	}
 	o.Set("updatedAt", updated)
 	o.Set("archived", c.Archived)
@@ -1852,6 +1892,12 @@ func (s *Service) startHerdr(ctx context.Context, computer *Computer, body *json
 
 // Send is a follow-up to a thread.
 func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
+	return s.send(ctx, b, true)
+}
+
+// send is Send; asked is whether the lead or the user sends it, not Alma
+// itself (fixPulls).
+func (s *Service) send(ctx context.Context, b *jsonx.Object, asked bool) (*jsonx.Object, error) {
 	text := trimmed(b.Val("text"))
 	if text == "" {
 		return nil, errf(400, "text required")
@@ -1889,6 +1935,13 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 	c.ReportedState = ""
 	s.mu.Unlock()
 	working := func() {
+		c.backToWork()
+		if asked {
+			// Told what to do about its CI, maybe: it may try again.
+			for _, r := range c.Pulls {
+				r.GaveUp, r.Told = false, false
+			}
+		}
 		lv := s.live[c.Ref]
 		next := &liveRec{State: "working", Updated: s.now()}
 		if lv != nil {

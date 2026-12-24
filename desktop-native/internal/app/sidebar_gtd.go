@@ -130,7 +130,7 @@ func (a *App) sbGtdActiveLeads() map[string]bool {
 			// Live links override stale h.all.Active unless children still run.
 			hasWorking := false
 			for _, ch := range r.links.Children {
-				if !ch.Archived && (ch.State == "working" || ch.State == "starting" || ch.State == "needs_you") {
+				if st := leadNeeds(ch.State, ch.Phase); !ch.Archived && (st == "working" || st == "starting" || st == "needs_you") {
 					hasWorking = true
 					break
 				}

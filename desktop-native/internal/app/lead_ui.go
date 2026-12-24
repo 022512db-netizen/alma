@@ -137,7 +137,7 @@ func (a *App) leadStripBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 					ui.Text(c, "+"+strconv.Itoa(len(live)-10)).FontSize(11).FontFeatures("tnum").TextColor(p.MutedForeground).Margin(0, 0, 0, 2)
 					break
 				}
-				leadDotView(c.Key("d"+ch.Ref), p, ch.State, 6.5, float64(i)*.17)
+				leadDotView(c.Key("d"+ch.Ref), p, leadStands(&ch), 6.5, float64(i)*.17)
 			}
 		})
 		ui.Text(c.Key("s"), summary).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
@@ -598,7 +598,7 @@ func leadCardStateBadge(c *ui.Context, p *theme.Palette, state, label string, ph
 	}
 }
 
-// leadMetaRow is agent · computer · state · 3m.
+// leadMetaRow is agent · computer · state #12 · 3m.
 func leadMetaRow(c *ui.Context, p *theme.Palette, ch api.LeadChild, now time.Time, phase float64) {
 	before, state, after := leadMeta(ch, now)
 	agentPart := strings.TrimSuffix(before, " · ")
@@ -606,7 +606,10 @@ func leadMetaRow(c *ui.Context, p *theme.Palette, ch api.LeadChild, now time.Tim
 	ui.Row(c.Key("meta")).Grow(1).MinWidth(0).Height(18).AlignItems(ui.Center).Gap(4.5).Children(func() {
 		ui.Text(c.Key("ag"), agentPart).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		ui.Text(c.Key("s1"), "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.55)).Shrink(0)
-		leadCardStateBadge(c, p, ch.State, state, phase)
+		leadCardStateBadge(c, p, leadStands(&ch), state, phase)
+		if ch.PR != nil && ch.PR.Number > 0 {
+			hdsPRBadge(c, p, leadPRHds(ch.PR))
+		}
 		if agoPart != "" {
 			ui.Text(c.Key("s2"), "·").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.55)).Shrink(0)
 			ui.Text(c.Key("tm"), agoPart).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.72)).SingleLine().Shrink(0)
@@ -615,12 +618,12 @@ func leadMetaRow(c *ui.Context, p *theme.Palette, ch api.LeadChild, now time.Tim
 }
 
 // leadCard is one thread: agent mark and title; agent · computer · state
-// · 3m; what it asks, else its last reply, in two lines. A click opens it
+// #12 · 3m; what it asks, else its last reply, in two lines. A click opens it
 // in the panel; ⋯ or a right click, its menu.
 func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadChild, now time.Time, phase float64, dim bool) {
 	wrap := ui.Box(c).FillWidth() // the caller keys it
 	hover := wrap.Hovered() || r.menu == ch.Ref
-	active := !dim && leadStateActive(ch.State)
+	active := !dim && leadStateActive(leadStands(&ch))
 	wrap.Children(func() {
 		b := ui.ButtonBase(c.Key("card")).FillWidth().Column().AlignItems(ui.Start).Padding(8.125, 9.75, 8.125, 9.75).Radius(10).Gap(3.25).Label(leadTitle(ch.Title))
 		if hover {
@@ -646,15 +649,18 @@ func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadC
 				if hover {
 					ui.Box(c.Key("slot")).Size(22, 18).Shrink(0) // where ⋯ sits
 				} else {
-					leadDotView(c.Key("dot"), p, ch.State, 6.5, phase)
+					leadDotView(c.Key("dot"), p, leadStands(&ch), 6.5, phase)
 				}
 			})
 			// Fixed 18px meta row height prevents vertical shift when a thread transitions working -> done.
 			ui.Row(c.Key("m")).FillWidth().Height(18).AlignItems(ui.Center).Padding(0, 0, 0, 20.5).Children(func() {
 				leadMetaRow(c, p, ch, now, phase)
 			})
-			// What it asks, while it waits; else its last reply.
+			// What it asks or needs, while it waits; else its last reply.
 			s := leadAskLine(r.leadAskOf(&ch))
+			if s == "" && leadCIFailed(&ch) {
+				s = leadCIFailedText()
+			}
 			if s != "" {
 				replyCol = p.Foreground.Alpha(.82)
 			} else if ch.LastReply != nil {
@@ -665,7 +671,7 @@ func (a *App) leadCard(c *ui.Context, p *theme.Palette, r *leadRef, ch api.LeadC
 					Padding(1.625, 0, 0, 20.5).TextAlign(ui.Start)
 			}
 		})
-		if railCol, ok := leadCardRailColor(p, ch.State); ok && !dim {
+		if railCol, ok := leadCardRailColor(p, leadStands(&ch)); ok && !dim {
 			ui.Box(c.Key("rail")).Absolute().Left(2).Top(9).Bottom(9).Width(2).Radius(1).Background(railCol).IgnoreInput(true)
 		}
 		if b.Clicked() {

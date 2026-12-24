@@ -116,6 +116,7 @@ type Service struct {
 	launches launchState     // POST /api/herdr/launch (launch.go)
 	prs      prCache         // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
 	landed   landedCache     // GET /api/herdr/landed (landed.go)
+	pulls    pullCache       // one pull request by its address, for a lead (pull.go)
 	sent     sentState       // GET /api/herdr/sent (sent.go)
 	icons    iconState       // GET /api/herdr/workspace-icons (workspace_icons.go)
 	custom   customIconState // PUT /api/herdr/workspace-icons (custom_icons.go)

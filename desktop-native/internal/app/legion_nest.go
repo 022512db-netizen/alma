@@ -327,13 +327,13 @@ func (a *App) lgNestTreeFor(leadRef string, rowIdxByID map[string]int) *lgNestTr
 			if ch.Archived {
 				continue
 			}
-			addKid(rawChild{ref: ch.Ref, agent: ch.Agent, title: ch.Title, state: ch.State, open: ch.Open})
+			addKid(rawChild{ref: ch.Ref, agent: ch.Agent, title: ch.Title, state: leadNeeds(ch.State, ch.Phase), open: ch.Open})
 		}
 	}
 	if sum, ok := h.all[leadRef]; ok {
 		if len(sum.ChildItems) > 0 {
 			for _, ci := range sum.ChildItems {
-				addKid(rawChild{ref: ci.Ref, agent: ci.Agent, title: ci.Title, state: ci.State, open: ci.Open})
+				addKid(rawChild{ref: ci.Ref, agent: ci.Agent, title: ci.Title, state: leadNeeds(ci.State, ci.Phase), open: ci.Open})
 			}
 		} else {
 			for _, cr := range sum.Children {

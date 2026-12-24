@@ -380,6 +380,7 @@ func (s *Service) Detail(ctx context.Context, q *jsonx.Object) (*jsonx.Object, e
 		s.mu.Unlock()
 		return nil, err
 	}
+	s.seenLead(l.Ref)
 	childRef := c.Ref
 	var says *string
 	stopped := false
@@ -403,7 +404,11 @@ func (s *Service) Detail(ctx context.Context, q *jsonx.Object) (*jsonx.Object, e
 	} else {
 		out.Set("says", nil)
 	}
-	out.Set("pr", s.prOf(childRef))
+	if p := c.pullNow(); p != nil {
+		out.Set("pr", p.PR)
+	} else {
+		out.Set("pr", s.prOf(childRef))
+	}
 	return out, nil
 }
 

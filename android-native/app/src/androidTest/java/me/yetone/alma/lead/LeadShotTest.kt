@@ -76,7 +76,7 @@ class LeadShotTest {
                      "computers":[{"id":"a1b2c3d4e5f60718","label":"MacBook Pro","state":"online"},{"id":"ffff000011112222","label":"Mac mini","state":"online"}],
                      "cwd":"/Users/me/src/site","projectId":null,"defaultAgent":"claude"}
                 """
-                path.startsWith("/api/lead/detail") -> """{"child":$asking,"says":${JsonValue.Str(SAYS).text},"pr":$PR}"""
+                path.startsWith("/api/lead/detail") -> """{"child":$asking,"says":${JsonValue.Str(SAYS).text},"pr":${JsonValue.parse(asking)?.get("pr")?.text ?: PR}}"""
                 path == "/api/lead/answer" -> {
                     answered = String(body!!)
                     """{"ref":"$P9","n":2,"agent":"claude","kind":"herdr","computer":{"id":"ffff000011112222","label":"Mac mini"},"title":"Redirects for old docs URLs",
@@ -196,6 +196,36 @@ class LeadShotTest {
         }
     }
 
+    /** Threads at rest say where their pull requests stand, and one whose CI
+     *  still fails waits on the person. */
+    @Test fun pullRequests() {
+        val reply = LeadJson.links(JsonValue.parse(pullsFixture(System.currentTimeMillis()))) as LeadLinksReply.Full
+        val model = LeadLinksModel("alma:t1").also { it.apply(reply.links) }
+        Computer.asking = JsonValue.parse(pullsFixture(System.currentTimeMillis()))!!["children"]!!.array!![0].text
+        val app = AppModel()
+        var dark by mutableStateOf(false)
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark, LocalApp provides app) {
+                ProvideGlass {
+                    Column(Modifier.fillMaxSize().background(Theme.Surface.background).statusBarsPadding()) {
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { LeadStrip(model.links!!) {} }
+                        LeadPanel(model, LeadApi(Computer), modeSwitch = true, onOpen = {}, Modifier.fillMaxWidth().weight(1f))
+                    }
+                }
+            }
+        }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            save("lead-pulls-$scheme")
+        }
+        rule.onNodeWithText("Fix the flaky upload test").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("leadPR")).fetchSemanticsNodes().isNotEmpty() }
+        for (scheme in listOf("light", "dark")) {
+            dark = scheme == "dark"
+            save("lead-pull-thread-$scheme")
+        }
+    }
+
     @Test fun handOff() {
         val app = AppModel()
         var dark by mutableStateOf(false)
@@ -234,6 +264,26 @@ private const val MULTI = """{"id":"m1","source":"question","title":"","detail":
 private const val APPROVAL = """{"id":"a1","source":"approval","title":"Allow Bash Command?","detail":"Publishes the redirect rules to the staging site.","code":"wrangler deploy --env staging --config infra/redirects.toml","danger":false,"questions":[
   {"header":"","question":"","multi":false,"custom":false,"options":[
     {"label":"Allow","description":"","kind":"allow_once"},{"label":"Allow in This Chat","description":"","kind":"allow_always"},{"label":"Deny","description":"","kind":"deny"}]}]}"""
+
+private fun pullsFixture(now: Long): String {
+    fun child(n: Int, agent: String, title: String, state: String, phase: String?, ago: Int, number: Int?, checks: String?, reply: String): String {
+        val pr = number?.let {
+            """{"number":$it,"url":"https://github.com/acme/alma/pull/$it","title":"$title","state":"${if (phase == "settled") "MERGED" else "OPEN"}","draft":false,"checks":${checks?.let { c -> "\"$c\"" }}}"""
+        }
+        return """{"ref":"herdr:p$n","n":$n,"agent":"$agent","kind":"herdr","computer":null,"title":"$title","origin":"spawn","state":"$state",
+            "phase":${phase?.let { "\"$it\"" }},"pr":$pr,"lastReply":"$reply","updatedAt":${now - ago * 1000L},"archived":false,"open":{"pane":"p$n"}}"""
+    }
+    val children = listOf(
+        child(1, "claude", "Fix the flaky upload test", "done", "ci_failed", 120, 412, "failure", "It passes alone but fails in the full suite."),
+        child(2, "codex", "Port the ledger tests to Go", "done", "review", 600, 414, "success", "All 42 ledger tests pass in Go."),
+        child(3, "claude", "Dark mode for the docs", "idle", "review", 1500, 415, "pending", "The docs follow the system's theme now."),
+        child(4, "pi", "Bump the dependencies", "done", "merging", 2400, 416, "success", "Set to merge once the last check passes."),
+        child(5, "claude", "Changelog screenshots", "done", null, 3000, null, null, "The six screenshots are in docs/shots."),
+        child(6, "codex", "Drop the old importer", "done", "settled", 7200, 409, "success", "Merged; nothing uses it any more."),
+    )
+    return """{"etag":"p1","ref":"alma:t1","lead":{"ref":"alma:t1","title":"Close the release","goal":"Get the open work for the next release merged.","active":true,
+        "createdAt":${now - 9_000_000},"open":{"threadId":"t1"}},"children":[${children.joinToString(",")}],"ledBy":null,"handoffFrom":null,"handoffTo":[]}"""
+}
 
 internal fun leadFixture(now: Long): String = """
 {"etag":"e7","ref":"alma:t1",

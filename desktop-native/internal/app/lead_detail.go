@@ -340,14 +340,20 @@ func (a *App) leadDetailBody(c *ui.Context, p *theme.Palette, r *leadRef, ch *ap
 		ui.Column(c.Key("col")).FillWidth().Padding(3.25, 16.25, 19.5, 16.25).Gap(13).Children(func() {
 			ui.Row(c.Key("who")).FillWidth().AlignItems(ui.Center).Gap(6.5).Children(func() {
 				leadAgentMark(c, p, ch.Agent, 14)
-				leadMetaRow(c, p, *ch, c.Now(), 0)
+				who := *ch
+				who.PR = nil // a row of its own, below
+				leadMetaRow(c, p, who, c.Now(), 0)
 			})
 			ask := r.leadAskOf(ch)
 			if ask != nil {
 				a.leadAskCard(c.Key("ask-"+ask.ID), p, r, ask)
 			}
-			if d != nil && d.PR != nil && d.PR.Number > 0 {
-				a.leadPRRow(c.Key("pr"), p, d.PR)
+			pr := ch.PR
+			if d != nil && d.PR != nil {
+				pr = d.PR
+			}
+			if pr != nil && pr.Number > 0 {
+				a.leadPRRow(c.Key("pr"), p, pr, leadCIFailed(ch))
 			}
 			says := ""
 			switch {
@@ -374,10 +380,24 @@ func (a *App) leadDetailBody(c *ui.Context, p *theme.Palette, r *leadRef, ch *ap
 	})
 }
 
+// leadCIFailed reports whether a stopped thread needs the user because its
+// pull request's CI still fails after it was sent back to fix it.
+func leadCIFailed(ch *api.LeadChild) bool {
+	return ch.Phase == "ci_failed" && leadAtRest(ch.State)
+}
+
+func leadCIFailedText() string { return i18n.T("lead.ciFailed", "CI still fails") }
+
+// leadPRHds is a thread's PR as the sidebar's rows have theirs.
+func leadPRHds(v *api.LeadPR) hdsPR {
+	return hdsPR{Number: v.Number, URL: v.URL, Title: v.Title, State: v.State, Draft: v.Draft, Branch: v.Branch, Base: v.Base, Checks: v.Checks, Mergeable: v.Mergeable}
+}
+
 // leadPRRow is the PR of the thread's branch: number, title, and what it
-// waits for in its number's tint; a click opens it.
-func (a *App) leadPRRow(c *ui.Context, p *theme.Palette, v *api.LeadPR) {
-	pr := hdsPR{Number: v.Number, URL: v.URL, Title: v.Title, State: v.State, Draft: v.Draft, Branch: v.Branch, Base: v.Base, Checks: v.Checks, Mergeable: v.Mergeable}
+// waits for in its number's tint; a click opens it. failed says that its
+// CI still fails.
+func (a *App) leadPRRow(c *ui.Context, p *theme.Palette, v *api.LeadPR, failed bool) {
+	pr := leadPRHds(v)
 	label := i18n.T("herdr.pr.open", "Open PR #{{number}}", "number", itoa(pr.Number))
 	b := ui.ButtonBase(c).FillWidth().MinHeight(32).Padding(6.5, 9.75).Radius(8).Gap(6.5).AlignItems(ui.Center).Label(label).Tooltip(label)
 	bd := p.Border
@@ -390,6 +410,9 @@ func (a *App) leadPRRow(c *ui.Context, p *theme.Palette, v *api.LeadPR) {
 		hdsPRBadge(c, p, pr)
 		ui.Text(c.Key("t"), pr.Title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
 			Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+		if failed {
+			ui.Text(c.Key("ci"), leadCIFailedText()).FontSize(textXs).LineHeight(lhXs).TextColor(leadErrorColor(p)).SingleLine().Shrink(0)
+		}
 	})
 	if b.Clicked() {
 		openExternalWeb(pr.URL)

@@ -396,6 +396,49 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(LeadThreadSort.running.sort(children).map(\.n), [6, 2, 8, 5, 3, 4, 10, 9, 7, 1])
     }
 
+    /// A thread at rest says where its work stands; one at work doesn't, and
+    /// one whose pull request's CI still fails waits on the person.
+    func testStands() throws {
+        func child(_ n: Int, _ state: String, _ phase: String?) throws -> LeadChild {
+            var o: [String: JSONValue] = ["ref": .string("herdr:p\(n)"), "n": .number(Double(n)), "agent": "claude", "state": .string(state),
+                "pr": ["number": 7, "url": "https://github.com/acme/app/pull/7", "state": "OPEN", "checks": "failure"]]
+            if let phase { o["phase"] = .string(phase) }
+            return try XCTUnwrap(LeadChild(.object(o)))
+        }
+        let cases: [(String, String?, LeadState, String, String)] = [
+            ("done", nil, .done, "Done", "已完成"),
+            ("done", "review", .review, "In review", "待审"),
+            ("idle", "merging", .merging, "Merging", "合并中"),
+            ("done", "settled", .settled, "Settled", "已了结"),
+            ("idle", "ci_failed", .needsYou, "Needs you", "等你回复"),
+            ("done", "of a newer Alma", .done, "Done", "已完成"),
+            ("working", "review", .working, "Working", "干活中"),
+            ("error", "ci_failed", .error, "Error", "出错"),
+        ]
+        for (state, phase, want, en, zh) in cases {
+            let c = try child(1, state, phase)
+            XCTAssertEqual(c.stands, want, "\(state)/\(phase ?? "-")")
+            XCTAssertEqual(c.ciFailed, want == .needsYou, "\(state)/\(phase ?? "-")")
+            XCTAssertEqual(Lead.meta(c), "Claude Code · " + w(en, zh))
+            XCTAssertEqual(c.pr?.number, 7)
+        }
+
+        func links(_ kids: [(String, String?)]) throws -> LeadLinks {
+            let rows: [JSONValue] = kids.enumerated().map { i, k in
+                var o: [String: JSONValue] = ["ref": .string("herdr:p\(i + 1)"), "n": .number(Double(i + 1)), "agent": "claude", "state": .string(k.0)]
+                if let phase = k.1 { o["phase"] = .string(phase) }
+                return .object(o)
+            }
+            return try XCTUnwrap(LeadLinks(["etag": "1", "ref": "alma:c1", "children": .array(rows)]))
+        }
+        let all = try links([("done", "settled"), ("done", "merging"), ("done", nil), ("idle", "review"), ("working", nil), ("done", "ci_failed")])
+        XCTAssertEqual([all.needsYou, all.working, all.review, all.done], [1, 1, 1, 3])
+        XCTAssertEqual(all.shown(sortedBy: .running).map(\.n), [6, 5, 4, 3, 2, 1])
+        XCTAssertEqual(Lead.summary(all), w("6 threads · 1 needs you", "6 个线程 · 1 个等你回复"))
+        XCTAssertEqual(Lead.summary(try links([("done", "review"), ("idle", "review"), ("done", nil)])), w("3 threads · 2 in review", "3 个线程 · 2 个待审"))
+        XCTAssertEqual(Lead.summary(try links([("done", "review"), ("working", nil)])), w("2 threads", "2 个线程"), "something is still at work")
+    }
+
     func testThreadSortNewestAndOldest() throws {
         let base = 1_765_000_000_000.0
         let children = try [

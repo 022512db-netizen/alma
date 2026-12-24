@@ -75,6 +75,24 @@ final class LeadThreadUITests: XCTestCase {
         XCTAssertTrue(card.waitForNonExistence(timeout: 10), "the sheet stayed")
     }
 
+    /// Threads at rest say where their pull requests stand; one whose CI
+    /// still fails is first, and says so opened too.
+    func testPullRequests() throws {
+        for (name, zh, dark) in [("light", false, false), ("dark", true, true)] {
+            let app = launch(sheet: "lead", ["ALMA_DEV_LEAD_PULLS": "1"], zh: zh, dark: dark)
+            let failed = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", zh ? "CI 仍未通过" : "CI still fails")).firstMatch
+            let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", zh ? "CI 仍未通过" : "CI still fails")).firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 20) || failed.exists, "the card doesn't say why it waits")
+            sleep(1)
+            shot("lead-pulls-\(name)")
+            (card.exists ? card : failed).tap()
+            XCTAssertTrue(app.buttons["leadPR"].firstMatch.waitForExistence(timeout: 10))
+            sleep(1)
+            shot("lead-pull-thread-\(name)")
+            app.terminate()
+        }
+    }
+
     func testLooks() throws {
         for (name, env, zh, dark) in [
             ("approval", ["ALMA_DEV_LEAD_ASK": "approval"], true, false),

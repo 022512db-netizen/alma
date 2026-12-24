@@ -176,7 +176,7 @@ struct LeadDetailPage: View {
                         LeadAgentMark(agent: child.agent, size: 14)
                         LeadMeta(child: child)
                         Spacer(minLength: 0)
-                        LeadDot(state: child.state, size: 6)
+                        LeadDot(state: child.stands, size: 6)
                     }
                     if let failure = page.failure {
                         Label(failure, systemImage: "exclamationmark.triangle.fill")
@@ -189,8 +189,8 @@ struct LeadDetailPage: View {
                             .id(ask.id)
                             .transition(.opacity)
                     }
-                    if let pr = page.detail?.pr {
-                        LeadPRRow(pr: pr) { openURL(pr.url) }
+                    if let pr = child.pr ?? page.detail?.pr {
+                        LeadPRRow(pr: pr, failed: child.ciFailed) { openURL(pr.url) }
                     }
                     if let says = page.detail?.says ?? child.lastReply {
                         MarkdownText(text: says)
@@ -282,16 +282,18 @@ struct LeadMeta: View {
     private func words(_ now: Date) -> AttributedString {
         var s = AttributedString(Lead.meta(child, now: now))
         s.foregroundColor = Theme.Text.secondary
-        if child.state == .needsYou, let r = s.range(of: Lead.stateLabel(.needsYou)) {
+        if child.stands == .needsYou, let r = s.range(of: Lead.stateLabel(.needsYou)) {
             s[r].foregroundColor = Theme.accent
         }
         return s
     }
 }
 
-/// The pull request of the thread's branch; a tap opens it.
+/// The pull request of the thread's branch; a tap opens it. `failed`: its
+/// CI is why the thread waits.
 private struct LeadPRRow: View {
     let pr: HerdrPR
+    let failed: Bool
     let open: () -> Void
 
     var body: some View {
@@ -309,6 +311,12 @@ private struct LeadPRRow: View {
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if failed {
+                    Text(Lead.ciFailed)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.Text.destructive)
+                        .fixedSize()
+                }
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)

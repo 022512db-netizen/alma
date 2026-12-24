@@ -350,6 +350,85 @@ func TestLeadDetailOlderServer(t *testing.T) {
 }
 
 // Pictures of each kind of ask, light and dark (ALMA_LEAD_SHOT_DIR).
+// The card has the pull request's number and why the thread waits; opened,
+// the pull request's row does.
+func TestLeadPullOnTheCard(t *testing.T) {
+	i18n.SetLanguage("en")
+	kid := leadPullKid("Fix the flaky upload test", 1, "done", "ci_failed", 213, "failure")
+	g := newLeadDetailRig(t, canvasPalette(theme.Light()), false, kid, leadDetailSays, kid["pr"])
+	g.frames(4)
+	for _, s := range []string{"Needs you", "#213", "CI still fails"} {
+		if !g.tt.HasText(s) {
+			t.Errorf("the card lacks %q: %v", s, g.tt.Texts())
+		}
+	}
+	g.open()
+	n := 0
+	for _, s := range g.tt.Texts() {
+		if s == "#213" {
+			n++
+		}
+	}
+	if n != 1 || !g.tt.HasText("CI still fails") {
+		t.Errorf("#213 is there %d times: %v", n, g.tt.Texts())
+	}
+}
+
+func leadPullKid(title string, n int, state, phase string, pr int, checks string) map[string]any {
+	kid := leadDetailKid(title, "claude", state, "It passes alone but fails in the full suite.", nil)
+	kid["n"], kid["ref"] = n, "herdr:w1:p"+itoa(n)
+	if phase != "" {
+		kid["phase"] = phase
+	}
+	if pr > 0 {
+		st := "OPEN"
+		if phase == "settled" {
+			st = "MERGED"
+		}
+		kid["pr"] = map[string]any{"number": pr, "url": "https://github.com/acme/app/pull/" + itoa(pr), "title": title, "state": st, "draft": false,
+			"branch": "b", "base": "main", "checks": checks, "mergeable": "MERGEABLE", "review": nil}
+	}
+	return kid
+}
+
+// TestLeadPullShots draws a list with every place a thread's work can stand.
+func TestLeadPullShots(t *testing.T) {
+	if os.Getenv("ALMA_LEAD_SHOT_DIR") == "" {
+		t.Skip("ALMA_LEAD_SHOT_DIR is not set")
+	}
+	defer i18n.SetLanguage("en")
+	for _, sc := range []struct {
+		name, lang string
+		pal        *theme.Palette
+		dark       bool
+	}{{"light", "en", canvasPalette(theme.Light()), false}, {"dark", "zh", canvasPalette(theme.Dark()), true}} {
+		t.Run(sc.name, func(t *testing.T) {
+			i18n.SetLanguage(sc.lang)
+			first := leadPullKid("Fix the flaky upload test", 1, "done", "ci_failed", 213, "failure")
+			g := newLeadDetailRig(t, sc.pal, sc.dark, first, leadDetailSays, first["pr"])
+			kids := []map[string]any{first,
+				leadPullKid("Release notes", 2, "working", "", 219, "pending"),
+				leadPullKid("Upload progress bar", 3, "done", "review", 214, "success"),
+				leadPullKid("Dark mode for the docs", 4, "idle", "review", 215, "pending"),
+				leadPullKid("Changelog screenshots", 5, "done", "", 0, ""),
+				leadPullKid("Bump dependencies", 6, "done", "merging", 216, "success"),
+				leadPullKid("Drop the old importer", 7, "done", "settled", 209, "success"),
+			}
+			b, _ := json.Marshal(kids)
+			var out []api.LeadChild
+			if err := json.Unmarshal(b, &out); err != nil {
+				t.Fatal(err)
+			}
+			g.r.links.Children = out
+			g.a.leadHub().setThreadSort(leadSortRunning)
+			g.frames(20)
+			g.shot("pull-list-" + sc.name)
+			g.open()
+			g.shot("pull-detail-" + sc.name)
+		})
+	}
+}
+
 func TestLeadDetailShots(t *testing.T) {
 	if os.Getenv("ALMA_LEAD_SHOT_DIR") == "" {
 		t.Skip("ALMA_LEAD_SHOT_DIR is not set")

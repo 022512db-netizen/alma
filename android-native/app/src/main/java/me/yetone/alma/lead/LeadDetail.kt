@@ -307,7 +307,7 @@ internal fun LeadDetailPage(model: LeadLinksModel, api: LeadApi, ref: String, on
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LeadAgentMark(child.agent, Theme.Palette.foreground)
                 LeadMeta(child, Modifier.weight(1f))
-                LeadDot(child.state)
+                LeadDot(child.stands)
             }
             // The last one stays while it fades.
             var failure by remember { mutableStateOf("") }
@@ -330,7 +330,7 @@ internal fun LeadDetailPage(model: LeadLinksModel, api: LeadApi, ref: String, on
                     LeadAskCard(a, page.sending) { answers, option -> send(answers, option, a) }
                 }
             }
-            page.detail?.pr?.let { pr -> LeadPRRow(pr, Modifier.padding(top = 16.dp)) { runCatching { uri.openUri(pr.url) } } }
+            (child.pr ?: page.detail?.pr)?.let { pr -> LeadPRRow(pr, child.ciFailed, Modifier.padding(top = 16.dp)) { runCatching { uri.openUri(pr.url) } } }
             (page.detail?.says ?: child.lastReply)?.let { says ->
                 Box(Modifier.padding(top = 16.dp)) { MarkdownText(says) }
             }
@@ -353,9 +353,10 @@ internal fun LeadDetailPage(model: LeadLinksModel, api: LeadApi, ref: String, on
 private fun Words(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) =
     BasicText(text, modifier, style = style.copy(color = color), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 
-/** The pull request of the thread's branch; a tap opens it. */
+/** The pull request of the thread's branch; a tap opens it. [failed]: its
+ *  CI is why the thread waits. */
 @Composable
-private fun LeadPRRow(pr: HerdrPR, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+private fun LeadPRRow(pr: HerdrPR, failed: Boolean, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     Row(
         modifier.fillMaxWidth().testTag("leadPR")
             .pressable(scale = 0.98f) { Haptics.selection(); onOpen() }
@@ -367,6 +368,7 @@ private fun LeadPRRow(pr: HerdrPR, modifier: Modifier = Modifier, onOpen: () -> 
         Sym("arrow.triangle.pull", IosFont.footnote, prTint(pr))
         PRBadge(pr)
         Words(pr.title, IosFont.subheadline, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        if (failed) Words(LeadL.ciFailed, IosFont.caption.medium, Theme.Text.destructive, maxLines = 1)
     }
 }
 

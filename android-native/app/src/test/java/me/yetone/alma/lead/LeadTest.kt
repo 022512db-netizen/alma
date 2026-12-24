@@ -239,6 +239,43 @@ class LeadTest {
         assertEquals(listOf(6, 2, 8, 5, 3, 4, 11, 10, 9, 7, 1), LeadThreadSort.Running.sort(children).map { it.n })
     }
 
+    /** A thread at rest says where its work stands; one at work doesn't, and
+     *  one whose pull request's CI still fails waits on the person. */
+    @Test fun stands() {
+        fun row(n: Int, state: String, phase: String?) = LeadJson.child(JsonValue.parse(
+            """{"ref":"herdr:p$n","n":$n,"agent":"claude","state":"$state",${phase?.let { "\"phase\":\"$it\"," } ?: ""}
+                "pr":{"number":7,"url":"https://github.com/acme/app/pull/7","state":"OPEN","checks":"failure"}}""",
+        ))!!
+        for ((state, phase, want, words) in listOf(
+            listOf("done", null, "done", "Done"),
+            listOf("done", "review", "review", "In review"),
+            listOf("idle", "merging", "merging", "Merging"),
+            listOf("done", "settled", "settled", "Settled"),
+            listOf("idle", "ci_failed", "needs_you", "Needs you"),
+            listOf("done", "of a newer Alma", "done", "Done"),
+            listOf("working", "review", "working", "Working"),
+            listOf("error", "ci_failed", "error", "Error"),
+        )) {
+            val c = row(1, state!!, phase)
+            assertEquals("$state/$phase", want, c.stands)
+            assertEquals("$state/$phase", want == "needs_you", c.ciFailed)
+            assertEquals("Claude Code · $words", Lead.meta(c, now))
+            assertEquals(7, c.pr?.number)
+        }
+        assertEquals(LeadTone.Review, Lead.tone("review"))
+        assertEquals(LeadTone.Merging, Lead.tone("merging"))
+        assertEquals(LeadTone.Settled, Lead.tone("settled"))
+
+        fun rows(vararg kids: Pair<String, String?>) = kids.mapIndexed { i, k -> row(i + 1, k.first, k.second) }
+        val all = rows("done" to "settled", "done" to "merging", "done" to null, "idle" to "review", "working" to null, "done" to "ci_failed")
+        assertEquals(listOf(6, 5, 4, 3, 2, 1), LeadThreadSort.Running.sort(all).map { it.n })
+        assertEquals("6 threads · 1 needs you", Lead.counts(all))
+        assertEquals("3 threads · 2 in review", Lead.counts(rows("done" to "review", "idle" to "review", "done" to null)))
+        // Something is still at work.
+        assertEquals("2 threads", Lead.counts(rows("done" to "review", "working" to null)))
+        assertNull(LeadJson.child(JsonValue.parse("""{"ref":"herdr:p1","state":"done","phase":null,"pr":null}"""))!!.pr)
+    }
+
     @Test fun threadSortNewestAndOldest() {
         val children = listOf(
             child("herdr:p2", 2, "done", now + 500),

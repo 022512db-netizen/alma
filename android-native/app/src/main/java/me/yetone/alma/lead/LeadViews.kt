@@ -73,6 +73,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.yetone.alma.agents.AgentGlyph
+import me.yetone.alma.agents.PRBadge
+import me.yetone.alma.agents.prMerged
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.design.BreathingDot
 import me.yetone.alma.design.Hairline
@@ -162,7 +164,8 @@ fun LeadAgentMark(agent: String, tint: Color, size: Dp = 14.dp) {
 }
 
 /** A thread's state as a dot: working breathes, needs-you in the primary
- *  colour, done a small check, the rest quiet. */
+ *  colour, done a small check, a fainter one once its work is in, the rest
+ *  quiet. */
 @Composable
 fun LeadDot(state: String, size: Dp = 7.dp) {
     // Visual effects off (or Remove animations): no breathing.
@@ -172,7 +175,11 @@ fun LeadDot(state: String, size: Dp = 7.dp) {
         LeadTone.NeedsYou -> BreathingDot(Theme.Palette.primary, size, breathing = false)
         LeadTone.Working -> BreathingDot(Theme.Palette.foreground, size, breathing = !reduce)
         LeadTone.Starting -> BreathingDot(muted, size, breathing = !reduce)
-        LeadTone.Done -> Box(Modifier.size(size + 4.dp), contentAlignment = Alignment.Center) { Sym("checkmark", size + 1.dp, muted) }
+        LeadTone.Review -> BreathingDot(muted, size, breathing = false)
+        LeadTone.Merging -> BreathingDot(prMerged, size, breathing = false)
+        LeadTone.Done, LeadTone.Settled -> Box(Modifier.size(size + 4.dp), contentAlignment = Alignment.Center) {
+            Sym("checkmark", size + 1.dp, if (Lead.tone(state) == LeadTone.Done) muted else muted.copy(alpha = 0.35f))
+        }
         LeadTone.Quiet -> BreathingDot(muted.copy(alpha = 0.55f), size, breathing = false)
         LeadTone.Gone -> BreathingDot(muted.copy(alpha = 0.3f), size, breathing = false)
     }
@@ -223,7 +230,7 @@ fun LeadBar(
 fun LeadStrip(links: LeadLinks, onOpen: () -> Unit) {
     val sort = LeadPrefs.sort
     val shown = remember(links.children, sort) { links.shown(sort) }
-    val needs = Lead.needsYou(shown)
+    val waits = Lead.waits(shown)
     val muted = Theme.Palette.mutedForeground
     Row(
         Modifier.fillMaxWidth().height(44.dp)
@@ -235,16 +242,16 @@ fun LeadStrip(links: LeadLinks, onOpen: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            shown.take(8).forEach { LeadDot(it.state) }
+            shown.take(8).forEach { LeadDot(it.stands) }
             if (shown.size > 8) T("+${shown.size - 8}", sysFont(11, FontWeight.Medium), muted)
             // Lead mode on, no thread started yet.
             if (shown.isEmpty()) Sym("arrow.triangle.branch", 13.dp, muted)
         }
         val text = buildAnnotatedString {
             withStyle(SpanStyle(color = Theme.Palette.foreground)) { append(if (shown.isEmpty()) LeadL.leadMode else LeadL.threads(shown.size)) }
-            if (needs > 0) {
+            if (waits != null) {
                 withStyle(SpanStyle(color = muted)) { append(" · ") }
-                withStyle(SpanStyle(color = Theme.Palette.primary, fontWeight = FontWeight.SemiBold)) { append(LeadL.needsYouCount(needs)) }
+                withStyle(if (waits.onPerson) SpanStyle(color = Theme.Palette.primary, fontWeight = FontWeight.SemiBold) else SpanStyle(color = muted)) { append(waits.words) }
             }
         }
         BasicText(text, Modifier.weight(1f), style = sysFont(13, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -427,10 +434,10 @@ private val leadWsRe = Regex("\\s+")
 @Composable
 internal fun LeadMeta(c: LeadChild, modifier: Modifier = Modifier) {
     val meta = Lead.meta(c)
-    val state = LeadL.state(c.state)
+    val state = LeadL.state(c.stands)
     val text = buildAnnotatedString {
         val i = meta.indexOf(state)
-        if (c.state == "needs_you" && i >= 0) {
+        if (c.stands == "needs_you" && i >= 0) {
             append(meta.substring(0, i))
             withStyle(SpanStyle(color = Theme.Palette.primary, fontWeight = FontWeight.SemiBold)) { append(state) }
             append(meta.substring(i + state.length))
@@ -439,8 +446,8 @@ internal fun LeadMeta(c: LeadChild, modifier: Modifier = Modifier) {
     BasicText(text, modifier, style = sysFont(12).copy(color = Theme.Palette.mutedForeground), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** One thread. [ask]: what it waits on the person for, shown in place of
- *  the last thing it said. */
+/** One thread, with its pull request. [ask]: what it waits on the person
+ *  for, shown in place of the last thing it said, as a CI that still fails is. */
 @Composable
 fun LeadCard(c: LeadChild, ask: LeadAsk?, onPick: () -> Unit, onOpen: () -> Unit, onArchive: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
@@ -455,14 +462,18 @@ fun LeadCard(c: LeadChild, ask: LeadAsk?, onPick: () -> Unit, onOpen: () -> Unit
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LeadAgentMark(c.agent, fg)
                 T(Lead.titleOf(c.title), sysFont(15, FontWeight.SemiBold), fg, maxLines = 1, modifier = Modifier.weight(1f))
-                LeadDot(c.state)
+                LeadDot(c.stands)
             }
-            LeadMeta(c, Modifier.padding(top = 3.dp))
-            val line = ask?.line ?: c.lastReply?.replace(leadWsRe, " ")?.trim()
+            Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LeadMeta(c, Modifier.weight(1f, fill = false))
+                c.pr?.let { PRBadge(it) }
+            }
+            val why = ask?.line ?: LeadL.ciFailed.takeIf { c.ciFailed }
+            val line = why ?: c.lastReply?.replace(leadWsRe, " ")?.trim()
             if (!line.isNullOrEmpty()) {
                 BasicText(
                     line, Modifier.padding(top = 4.dp),
-                    style = sysFont(13).copy(color = if (ask != null) fg.copy(alpha = 0.82f) else muted),
+                    style = sysFont(13).copy(color = if (why != null) fg.copy(alpha = 0.82f) else muted),
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }

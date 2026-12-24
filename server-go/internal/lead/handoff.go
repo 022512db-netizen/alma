@@ -69,6 +69,7 @@ func (s *Service) Links(ctx context.Context, q *jsonx.Object) (*jsonx.Object, er
 	body.Set("ref", ref)
 	start := false
 	if l != nil {
+		s.seenLead(ref)
 		body.Set("lead", s.info(ctx, l))
 		body.Set("children", s.views(ctx, l.Children))
 		for _, c := range l.Children {

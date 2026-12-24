@@ -43,7 +43,8 @@ instructions. Reports reach every lead, in lead mode or not.
   "version": 2,
   "leads": { "<leadRef>": { "ref": "", "title": "", "goal": "", "active": true, "createdAt": 0, "updatedAt": 0,
                              "children": [ { "ref": "", "n": 1, "agent": "claude", "computer": null, "title": "", "origin": "spawn",
-                                              "brief": "", "createdAt": 0, "archived": false, "lastState": "", "reportedState": "" } ] } },
+                                              "brief": "", "createdAt": 0, "archived": false, "lastState": "", "reportedState": "",
+                                              "phase": "review", "pulls": [ { "url": "", "state": "OPEN" } ] } ] } },
   "handoffs": [ { "from": "<ref>", "to": "<ref>", "agent": "claude", "computer": null, "title": "", "note": "", "at": 0 } ]
 }
 ```
@@ -70,6 +71,8 @@ type Child = {
   updatedAt: number;                           // ms, last state change
   archived: boolean; open: Open;
   ask?: Ask;                                   // needs_you: what it waits for ("Needs you"); absent when it can't be told
+  phase?: 'review' | 'merging' | 'settled' | 'ci_failed';  // where a stopped thread's work stands ("Pull requests"); absent when it isn't known
+  pr?: PR;                                     // its own pull request
 };
 type Ask = {
   id: string;                                  // names this question: an answer to another one is refused
@@ -90,7 +93,7 @@ type LinkRef = { ref: string; agent: Agent; kind: 'alma' | 'herdr'; computer: Co
 | Method | Path | Body / query | Answer |
 |---|---|---|---|
 | GET | `/api/lead/links` | `ref`, `etag?` | `{unchanged:true}` or `{etag, ref, lead: LeadInfo\|null, children: Child[], ledBy: LeadInfo\|null, handoffFrom: LinkRef\|null, handoffTo: LinkRef[]}` — everything a chat view shows. Poll every 2 s while the chat is open. `children` includes archived ones (clients hide them unless asked). |
-| GET | `/api/lead/all` | | `{leads: [{ref, title, goal, active, open, counts:{total, working, needs_you, done}}]}` |
+| GET | `/api/lead/all` | | `{leads: [{ref, title, goal, active, open, counts:{total, working, needs_you, done}}]}` — `needs_you` counts `ci_failed` threads too. |
 | POST | `/api/lead/start` | `{ref, goal?, title?, self?}` | `LeadInfo` (lead mode on, for an Alma chat or a herdr chat on this computer; 400 for one on another computer). A herdr chat is told (typed once it is idle) unless `self` (the chat switched itself, `alma lead start`). |
 | POST | `/api/lead/stop` | `{ref, self?}` | `LeadInfo` (lead mode off; its threads stay listed and keep reporting) |
 | POST | `/api/lead/gate` | header `x-lead-pane`, query `agent`, body: the agent's PreToolUse hook input | text: `allow`, or `deny` and the reason on the next lines. The herdr lead mode hook's question (below). |
@@ -99,7 +102,7 @@ type LinkRef = { ref: string; agent: Agent; kind: 'alma' | 'herdr'; computer: Co
 | POST | `/api/lead/send` | `{child, text, lead?}` | `{ok:true, steered?:bool}`; 409 when the herdr chat is mid-turn. |
 | POST | `/api/lead/wait` | `{children: string[], any?: bool, timeoutMs?: number ≤ 280000, lead?}` | `{children: Child[], timedOut: bool}` — returns when all (or, with `any`, one) of them stopped. Marks the returned states reported. A stopped child whose reply is longer than `lastReply` also has `report` (≤ 6000 chars, its start and its end). |
 | GET | `/api/lead/read` | `child`, `limit?` (messages, default 20) | `{ref, title, state, text}` — plain text transcript excerpt, newest last. |
-| GET | `/api/lead/detail` | `lead`, `child` | `{child: Child, says: string\|null, pr: PR\|null}` — a thread for the panel: its row, what it last said (≤ 6000 chars, its start and its end; its reply so far while it works) and the pull request of its branch. Poll every 2 s while it is open. `pr` is looked up in the background, so the first answer may not have it yet. |
+| GET | `/api/lead/detail` | `lead`, `child` | `{child: Child, says: string\|null, pr: PR\|null}` — a thread for the panel: its row, what it last said (≤ 6000 chars, its start and its end; its reply so far while it works) and its pull request, else the one of its branch. Poll every 2 s while it is open. `pr` is looked up in the background, so the first answer may not have it yet. |
 | POST | `/api/lead/answer` | `{lead?, child, ask: string, answers: {selected?: number[], text?: string}[]}` | `Child` — the user's answer to the thread's `ask`: one entry a question, `selected` its options from 1, `text` words of their own where `custom`. 400 for an answer the question can't take, 409 when it asks something else by now or nothing, 501 where the server can't answer threads. |
 | POST | `/api/lead/attach` | `{lead, child}` | `Child` (an existing thread joins the lead) |
 | POST | `/api/lead/archive` | `{lead, child, archived?: bool=true}` | `Child` (hidden from the cards; nothing is stopped) |
@@ -128,6 +131,36 @@ answers from the lead's panel without leaving it. The report to the lead and
 - `ask`, `detail` and `answer` are the Go server's (`server-go/internal/lead/ask.go`).
   The Node server has none of them; a client then shows the thread without
   the question, and Open.
+
+### Pull requests
+
+"Done" says that a thread stopped, not where its work is. A stopped thread
+says that too, in `phase`:
+
+- `review`: its pull request is open;
+- `merging`: and GitHub merges it once its checks pass (auto-merge is on);
+- `settled`: it was merged or closed, or the thread opened none and the
+  commits it named are in the default branch;
+- `ci_failed`: its CI fails and the thread could not fix it. Clients show and
+  count it as needing the user.
+
+A draft has no phase. A thread's pull requests are the ones it names in its
+messages: opened since the thread began, or the one its folder's branch has.
+One that several threads name belongs to the thread that opened it. They are
+looked up when a thread stops, every 20 s while someone looks at the lead,
+every minute while the lead is in use, else every 5 minutes, and never again
+once merged.
+
+A pull request whose CI fails goes back to its thread, with the failed run to
+read, once every check has finished and the lead has heard of the stop: up to
+3 times, and not again when the thread stops without a new run (it said why).
+Then the lead is told, and the thread is `ci_failed` until somebody sends it
+on or the checks pass. Only for a conversation in lead mode; a failure older
+than a day is left alone. Settings → Git (`git.leadFixCI`, on by default)
+switches it off.
+
+All of it is the Go server's (`server-go/internal/lead/pull.go`, looked up
+with `gh` and `git`); with the Node server a thread is just done.
 
 ### Report back
 

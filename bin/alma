@@ -8369,7 +8369,16 @@ Without --squad: the squad for this folder, or the only one.`;
                     grok: 'Grok Build',
                 }[c.agent] || c.agent
             }${c.computer ? ` on ${c.computer.label}` : ''}`;
-        const line = c => `#${c.n} ${c.title} — ${label(c)}${c.isolated ? ' [isolated]' : ''} · ${c.state.replace('_', ' ')} · ${ago(c.updatedAt)}  (${c.ref})${c.archived ? ' [archived]' : ''}`;
+        // Where a stopped thread's work stands: its pull request, or that its
+        // commits are in.
+        const stands = c => {
+            const p = c.pr;
+            if (!p) return c.phase === 'settled' ? ', merged' : '';
+            if (p.state !== 'OPEN') return `, PR #${p.number} ${p.state.toLowerCase()}`;
+            const ci = c.phase === 'ci_failed' ? 'CI still fails' : { failure: 'CI fails', pending: 'CI running', success: 'CI passed' }[p.checks];
+            return [`, PR #${p.number} ${p.draft ? 'draft' : 'open'}`, ci, c.phase === 'merging' && 'merges by itself'].filter(Boolean).join(', ');
+        };
+        const line = c => `#${c.n} ${c.title} — ${label(c)}${c.isolated ? ' [isolated]' : ''} · ${c.state.replace('_', ' ')}${stands(c)} · ${ago(c.updatedAt)}  (${c.ref})${c.archived ? ' [archived]' : ''}`;
         // What a thread that needs the user asks, for the lead to pass on.
         const asked = c => {
             const a = c.state === 'needs_you' ? c.ask : null;

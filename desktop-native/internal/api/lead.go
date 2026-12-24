@@ -43,6 +43,10 @@ type LeadChild struct {
 	// Ask is what it waits for the user for (needs_you); nil when the
 	// server can't tell, or is an older one.
 	Ask *LeadAsk `json:"ask,omitempty"`
+	// Phase is where a stopped thread's work stands: review | merging |
+	// settled | ci_failed; "" when it isn't known. PR is its pull request.
+	Phase string  `json:"phase,omitempty"`
+	PR    *LeadPR `json:"pr,omitempty"`
 }
 
 // LeadAsk is a thread's question, a tool it wants allowed, or the choice
@@ -154,6 +158,7 @@ type LeadSummaryChild struct {
 	Title string   `json:"title"`
 	State string   `json:"state"`
 	Open  LeadOpen `json:"open"`
+	Phase string   `json:"phase,omitempty"` // as LeadChild has it
 }
 
 // LeadSummary is one lead in GET /api/lead/all.

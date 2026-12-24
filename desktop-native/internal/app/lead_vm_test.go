@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -102,6 +103,8 @@ func TestLeadStripModel(t *testing.T) {
 		{leadCounts{total: 1, done: 1}, "1 thread · all done", ""},
 		{leadCounts{total: 3, done: 1, needsYou: 2}, "3 threads · 1 done", "2 needs you"},
 		{leadCounts{total: 2, stopped: 2}, "2 threads", ""},
+		{leadCounts{total: 3, review: 2, done: 1}, "3 threads · 2 in review", ""},
+		{leadCounts{total: 3, working: 1, review: 2}, "3 threads · 1 working", ""},
 	}
 	for _, tc := range cases {
 		s, nd := leadStripText(tc.n)
@@ -121,6 +124,9 @@ func TestLeadDots(t *testing.T) {
 		"stopped":   {role: "faint"},
 		"missing":   {role: "faint"},
 		"idle":      {role: "muted"},
+		"review":    {role: "done"},
+		"merging":   {role: "merging"},
+		"settled":   {role: "faint", check: true},
 	}
 	for state, d := range want {
 		if got := leadDotFor(state); got != d {
@@ -132,6 +138,57 @@ func TestLeadDots(t *testing.T) {
 		if (leadDotFor(state).role == "primary") != (state == "needs_you") {
 			t.Fatalf("%s in primary", state)
 		}
+	}
+}
+
+// A stopped thread says where its work stands; one at work doesn't, and one
+// whose pull request's CI still fails is counted, sorted and drawn as
+// waiting for the user.
+func TestLeadStands(t *testing.T) {
+	i18n.SetLanguage("en")
+	kid := func(ref, state, phase string) api.LeadChild {
+		ch := leadTestKid(ref, state, false)
+		ch.Phase = phase
+		return ch
+	}
+	for _, tc := range []struct{ state, phase, want, label string }{
+		{"done", "", "done", "Done"},
+		{"idle", "", "idle", "Idle"},
+		{"done", "review", "review", "In review"},
+		{"idle", "merging", "merging", "Merging"},
+		{"done", "settled", "settled", "Settled"},
+		{"idle", "ci_failed", "needs_you", "Needs you"},
+		{"done", "of a newer server", "done", "Done"},
+		{"working", "review", "working", "Working"},
+		{"needs_you", "review", "needs_you", "Needs you"},
+		{"error", "ci_failed", "error", "Error"},
+	} {
+		ch := kid("a", tc.state, tc.phase)
+		if got := leadStands(&ch); got != tc.want {
+			t.Errorf("%s/%s stands %q, want %q", tc.state, tc.phase, got, tc.want)
+		}
+		if _, s, _ := leadMeta(ch, time.Now()); s != tc.label {
+			t.Errorf("%s/%s says %q, want %q", tc.state, tc.phase, s, tc.label)
+		}
+		if leadCIFailed(&ch) != (tc.phase == "ci_failed" && tc.state != "error") {
+			t.Errorf("%s/%s: CI failed %v", tc.state, tc.phase, leadCIFailed(&ch))
+		}
+	}
+
+	kids := []api.LeadChild{
+		kid("settled", "done", "settled"), kid("merging", "done", "merging"), kid("done", "done", ""), kid("review", "idle", "review"),
+		kid("working", "working", ""), kid("ci", "done", "ci_failed"),
+	}
+	if n := leadCount(kids); n != (leadCounts{total: 6, working: 1, needsYou: 1, review: 1, done: 3}) {
+		t.Errorf("counts %+v", n)
+	}
+	leadSortInPlace(kids, leadSortRunning)
+	var got []string
+	for _, ch := range kids {
+		got = append(got, ch.Ref)
+	}
+	if s := strings.Join(got, " "); s != "ci working review done merging settled" {
+		t.Errorf("sorted %s", s)
 	}
 }
 

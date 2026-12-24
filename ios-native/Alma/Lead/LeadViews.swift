@@ -6,7 +6,8 @@
 
 import SwiftUI
 
-/// A thread's state: a dot (breathing while it works), a check once done.
+/// A thread's state: a dot (breathing while it works), a check once done,
+/// a fainter one once its work is in.
 struct LeadDot: View {
     let state: LeadState
     var size: CGFloat = 6.5
@@ -17,10 +18,10 @@ struct LeadDot: View {
     var body: some View {
         ZStack {
             switch state {
-            case .done:
+            case .done, .settled:
                 Image(systemName: "checkmark")
                     .font(.system(size: size + 1.5, weight: .bold))
-                    .foregroundStyle(Theme.Text.secondary)
+                    .foregroundStyle(Self.color(state))
             case .error:
                 Circle().strokeBorder(Theme.Text.primary, lineWidth: 1.5).frame(width: size + 1, height: size + 1)
             default:
@@ -38,8 +39,9 @@ struct LeadDot: View {
         switch s {
         case .working: Theme.Text.primary
         case .needsYou: Theme.accent
-        case .starting: Theme.Text.secondary
-        case .stopped, .missing: Theme.Text.secondary.opacity(0.35)
+        case .starting, .done, .review: Theme.Text.secondary
+        case .merging: PRBadge.merged
+        case .stopped, .missing, .settled: Theme.Text.secondary.opacity(0.35)
         default: Theme.Text.secondary.opacity(0.55)
         }
     }
@@ -76,11 +78,11 @@ struct LeadStrip: View {
 
     var body: some View {
         let shown = links.shown(sortedBy: sort)
-        let ask = links.needsYou
+        let waits = Lead.waits(links)
         HStack(spacing: 8) {
             HStack(spacing: -1) {
                 ForEach(Array(shown.prefix(8).enumerated()), id: \.element.ref) { i, c in
-                    LeadDot(state: c.state, size: 6, phase: Double(i) * 0.17)
+                    LeadDot(state: c.stands, size: 6, phase: Double(i) * 0.17)
                 }
                 if shown.count > 8 {
                     Text("+\(shown.count - 8)")
@@ -101,10 +103,10 @@ struct LeadStrip: View {
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
                 .contentTransition(.numericText())
-            if ask > 0 {
-                Text("· " + Lead.needsYou(ask))
+            if let waits {
+                Text("· " + waits.words)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(waits.onPerson ? Theme.accent : Theme.Text.secondary)
                     .lineLimit(1)
                     .transition(.opacity)
             }
@@ -124,7 +126,7 @@ struct LeadStrip: View {
             Haptics.selection()
             open()
         }
-        .animation(Lead.enter, value: ask)
+        .animation(Lead.enter, value: waits?.words)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(shown.isEmpty ? String(localized: "lead.mode", defaultValue: "Lead mode") : Lead.summary(links))
         .accessibilityAddTraits(.isButton)
@@ -406,13 +408,14 @@ struct LeadSheet: View {
     }
 }
 
-/// A thread: its agent and title; `agent · computer · state · 3m`; what it
-/// asks, else its last reply, in two lines.
+/// A thread: its agent and title; `agent · computer · state · 3m` and its
+/// pull request; why it waits, else its last reply, in two lines.
 struct LeadCard: View {
     let child: LeadChild
     var ask: LeadAsk?
 
     var body: some View {
+        let why = ask?.line ?? (child.ciFailed ? Lead.ciFailed : nil)
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             LeadAgentMark(agent: child.agent, size: 14)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
@@ -423,14 +426,17 @@ struct LeadCard: View {
                         .foregroundStyle(Theme.Text.primary)
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    LeadDot(state: child.state, size: 6)
+                    LeadDot(state: child.stands, size: 6)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 }
-                LeadMeta(child: child)
-                if let line = ask?.line ?? child.lastReply {
+                HStack(spacing: 6) {
+                    LeadMeta(child: child)
+                    if let pr = child.pr { PRBadge(pr: pr).fixedSize() }
+                }
+                if let line = why ?? child.lastReply {
                     Text(line)
                         .font(.footnote)
-                        .foregroundStyle(ask == nil ? Theme.Text.tertiary : Theme.Text.primary.opacity(0.82))
+                        .foregroundStyle(why == nil ? Theme.Text.tertiary : Theme.Text.primary.opacity(0.82))
                         .lineLimit(2)
                         .padding(.top, 1)
                 }
