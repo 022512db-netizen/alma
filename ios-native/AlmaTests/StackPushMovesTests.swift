@@ -108,6 +108,31 @@ final class StackPushMovesTests: XCTestCase {
         XCTAssertTrue(right(back.xs), "and out to the right: \(back.xs)")
     }
 
+    /// UIKit has no swipe back while its delegate says it has transitions
+    /// of its own to give: only the list may have it say so (postmortem 427).
+    func testTheSystemsSwipeBackIsLeftOnOverEveryPageButTheList() throws {
+        let animator = #selector(UINavigationControllerDelegate.navigationController(_:animationControllerFor:from:to:))
+        func offers() throws -> Bool {
+            let nav = try XCTUnwrap(stacks(window?.rootViewController).first)
+            return try XCTUnwrap(nav.delegate).responds(to: animator)
+        }
+        try start(personal: false)
+        _ = try opened("t1")
+        XCTAssertFalse(try offers(), "a chat over a list that is home")
+        window?.isHidden = true
+
+        try start(personal: true)
+        XCTAssertTrue(try offers(), "home: the list may come")
+        _ = try opened(PersonalRoute.threads)
+        XCTAssertTrue(try offers(), "the list: it may leave")
+        _ = try opened("t1")
+        XCTAssertFalse(try offers(), "a chat over the list")
+        _ = try move({ $0.topViewController }) { $0.popViewController(animated: true) }
+        XCTAssertTrue(try offers(), "the list again")
+        _ = try opened(PersonalRoute.trash)
+        XCTAssertFalse(try offers(), "a page with the system's bar")
+    }
+
     func testTheListOverHomeComesInFromTheLeftAndAChatOverItFromTheRight() throws {
         try start(personal: true)
         let list = try opened(PersonalRoute.threads)

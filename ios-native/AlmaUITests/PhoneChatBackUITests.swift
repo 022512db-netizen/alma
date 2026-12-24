@@ -97,6 +97,22 @@ final class PhoneChatBackUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    /// A page with the system's own bar, over Alma's conversation: the edge
+    /// swipe back takes it away (postmortem 427).
+    func testSwipeBackFromRecentlyDeleted() {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_PERSONAL": "1", "ALMA_DEV_THREADS_TRASH": "1"]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let bar = app.navigationBars["Recently Deleted"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30), "Recently Deleted isn't open")
+        sleep(1)
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "the swipe left it there")
+    }
+
     /// Words typed, the keyboard put away by a tap on the conversation,
     /// then Back (Ian: this way round was always fine).
     func testTapAwayThenBack() {

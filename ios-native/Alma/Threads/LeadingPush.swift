@@ -18,6 +18,12 @@ import UIKit
 /// tapped in the list was simply there, and so was the list (PM-426). Its
 /// own delegate is taught the list's transition instead (`Taught`), and
 /// does everything else as before.
+///
+/// It says so only while the list may be next to move. UIKit turns its own
+/// swipes back off for as long as the delegate has transitions to give,
+/// whatever it gives: a chat opened from a list that is home, and every page
+/// with the system's bar (Recently Deleted, Archived), could not be swiped
+/// away (PM-427).
 struct LeadingPush: UIViewRepresentable {
     /// The page at the stack's first level comes from the leading edge;
     /// read at the push, as the path has it then.
@@ -43,7 +49,10 @@ struct LeadingPush: UIViewRepresentable {
             var next: UIResponder? = self
             while let r = next, !(r is UINavigationController) { next = r.next }
             guard let nav = next as? UINavigationController else { return }
-            Front.install(on: nav).firstIsLeading = firstIsLeading
+            let front = Front.install(on: nav)
+            front.firstIsLeading = firstIsLeading
+            // A page on its way is seen to when it is there (didShow).
+            if nav.transitionCoordinator == nil { front.settle(nav) }
         }
     }
 
@@ -94,6 +103,14 @@ struct LeadingPush: UIViewRepresentable {
             // way out, the stack has already let go of the page.
             if let page = leadingPage, !nav.viewControllers.contains(where: { $0 === page }) { leadingPage = nil }
             standDown(nav)
+            settle(nav)
+        }
+
+        /// The list can come in over the root and leave from the top; with
+        /// any other page on top the stack's swipes back are UIKit's.
+        func settle(_ nav: UINavigationController) {
+            let top = nav.topViewController
+            Taught.offerSlides(nav.viewControllers.count < 2 || (top != nil && top === leadingPage), on: nav)
         }
 
         /// The list's own slide, or nil: SwiftUI's answer then.
@@ -161,6 +178,9 @@ struct LeadingPush: UIViewRepresentable {
     /// the right, as any page does.
     @MainActor private enum Taught {
         private static let prefix = "AlmaLeadingPush_"
+        /// On a taught delegate while it has the list's slide to give.
+        nonisolated(unsafe) private static var offers: UInt8 = 0
+        private typealias Responds = @convention(c) (AnyObject, Selector, Selector) -> Bool
         private typealias Show = @convention(c) (AnyObject, Selector, UINavigationController, UIViewController, Bool) -> Void
         private typealias Animator = @convention(c) (AnyObject, Selector, UINavigationController, Int, UIViewController, UIViewController) -> AnyObject?
         private typealias Interactor = @convention(c) (AnyObject, Selector, UINavigationController, AnyObject) -> AnyObject?
@@ -170,7 +190,19 @@ struct LeadingPush: UIViewRepresentable {
             let name = NSStringFromClass(own)
             guard !name.hasPrefix(prefix), let taught = objc_lookUpClass(prefix + name) ?? make(prefix + name, over: own) else { return }
             object_setClass(delegate, taught)
-            // UIKit asks once, when it is set, which methods a delegate has.
+            setAgain(delegate, on: nav)
+        }
+
+        /// Whether the delegate says it has transitions to give.
+        static func offerSlides(_ on: Bool, on nav: UINavigationController) {
+            guard let delegate = nav.delegate, let own = object_getClass(delegate), NSStringFromClass(own).hasPrefix(prefix),
+                  (objc_getAssociatedObject(delegate, &offers) != nil) != on else { return }
+            objc_setAssociatedObject(delegate, &offers, on ? NSNumber(value: true) : nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            setAgain(delegate, on: nav)
+        }
+
+        /// UIKit asks once, when it is set, which methods a delegate has.
+        private static func setAgain(_ delegate: UINavigationControllerDelegate, on nav: UINavigationController) {
             nav.delegate = nil
             nav.delegate = delegate
         }
@@ -210,6 +242,19 @@ struct LeadingPush: UIViewRepresentable {
                     return had.flatMap { unsafeBitCast($0, to: Interactor.self)(me, interactor, nav, by) }
                 } as @convention(block) @MainActor (AnyObject, UINavigationController, AnyObject) -> AnyObject?
             }
+            // The two above are there only while the list may move; else
+            // what SwiftUI's own class says.
+            let responds = #selector(NSObjectProtocol.responds(to:))
+            guard let asked = class_getInstanceMethod(own, responds) else { return nil }
+            let had = method_getImplementation(asked)
+            let already = [animator, interactor].filter { class_getInstanceMethod(own, $0) != nil }
+            let answer: @convention(block) (AnyObject, Selector) -> Bool = { me, sel in
+                if sel == animator || sel == interactor {
+                    return already.contains(sel) || objc_getAssociatedObject(me, &offers) != nil
+                }
+                return unsafeBitCast(had, to: Responds.self)(me, responds, sel)
+            }
+            class_addMethod(made, responds, imp_implementationWithBlock(answer), method_getTypeEncoding(asked))
             objc_registerClassPair(made)
             return made
         }
