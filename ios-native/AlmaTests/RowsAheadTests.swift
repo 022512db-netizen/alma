@@ -304,6 +304,21 @@ final class RowsAheadTests: XCTestCase {
         XCTAssertFalse(vc.ahead.room.subviews.isEmpty)
     }
 
+    /// The list takes the nearest row for a cell it makes ahead, and the
+    /// page wants that one back: the rows behind it are not built again.
+    func testTheRowsBehindOneTakenStay() async throws {
+        let (_, vc, _) = try await open()
+        let before = waiting(vc)
+        XCTAssertGreaterThan(before.count, 2)
+        func index(_ row: BuiltRow) -> Int { vc.appliedItems.firstIndex { AnyHashable($0) == row.item } ?? -1 }
+        let nearest = try XCTUnwrap(before.max { index($0) < index($1) })
+        nearest.content.removeFromSuperview()
+        vc.ahead.wake(after: 0)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(nearest.content.superview === vc.ahead.room)
+        for row in before { XCTAssertTrue(vc.ahead.rows[row.item] === row, "row \(index(row)) was built again") }
+    }
+
     /// A row that changed while it waited is not shown as it was.
     func testARowChangedWhileItWaitsIsBuiltAgain() async throws {
         let (model, vc, cv) = try await open()

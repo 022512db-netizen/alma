@@ -183,6 +183,18 @@ final class RowsAhead {
         while (0..<items).contains(i), far < bounds.height * Self.reach, count < Self.most {
             let at = i
             i += down ? 1 : -1
+            if next != nil {
+                // Those that wait farther on stay as they are. The list takes
+                // the nearest for a cell it makes ahead again and again, and
+                // each time the others were let go of and built anew.
+                let key = item(at)
+                if let row = rows[key] {
+                    keep.insert(key)
+                    far += row.height
+                }
+                count += 1
+                continue
+            }
             guard let row = row(at) else { continue }
             keep.insert(row.item)
             if row.content.superview !== room || !row.isWhole {
@@ -190,7 +202,6 @@ final class RowsAhead {
                 // made ahead, one it has left. Out of the window it would
                 // be drawn when it is shown.
                 next = row
-                break
             }
             far += row.height
             count += 1
