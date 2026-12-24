@@ -481,8 +481,11 @@ func (a *App) hdsRenderBlocks(c *ui.Context, p *theme.Palette, sel hdsSel, keyPr
 					s.rowAt[id] = r.Y
 				}
 			}
+			if a.hdsCullUnit(el, keyPrefix, sel, &u, activeTab) { // hds_cull.go: out of sight
+				continue
+			}
 			el.Children(func() {
-				a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, dim)
+				hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, dim) })
 			})
 			continue
 		}
@@ -585,9 +588,12 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 						s.rowAt[id] = r.Y
 					}
 				}
+				if a.hdsCullUnit(el, keyPrefix, sel, &u, activeTab) {
+					continue
+				}
 				el.Children(func() {
 					hdsKidLink(c, p, topReach, last)
-					a.hdsUnitRows(c, p, sel, u, space, memberShowProject, activeTab, now, dim)
+					hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, memberShowProject, activeTab, now, dim) })
 				})
 			}
 		}

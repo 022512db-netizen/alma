@@ -206,6 +206,7 @@ type hdsState struct {
 	// nav): barBottom is the chips' bottom in the list's content, with
 	// the bar this frame (barIn); the bar is gone once the list scrolled past it.
 	navScroll ui.ScrollState
+	cull      hdsCull // the rows out of sight (hds_cull.go)
 	barBottom float32
 	barIn     bool
 	barGone   bool

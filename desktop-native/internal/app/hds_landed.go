@@ -119,8 +119,8 @@ func (a *App) hdsLandedFor(sel hdsSel, cv herdr.Conversation) (hdsLanded, bool) 
 	if l, ok := h.byPane[cv.Pane.ID]; ok && cv.Pane.ID != "" {
 		return l, true
 	}
-	for _, p := range sel.State.Snapshot.Panes {
-		if p.TabID == cv.Tab.ID {
+	for i := range sel.State.Snapshot.Panes {
+		if p := &sel.State.Snapshot.Panes[i]; p.TabID == cv.Tab.ID {
 			if l, ok := h.byPane[p.ID]; ok {
 				return l, true
 			}

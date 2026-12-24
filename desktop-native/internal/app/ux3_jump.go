@@ -43,9 +43,10 @@ func (a *App) ux3Row(id string) int {
 // ux3Agent records a drawn agent row. An agent listed twice (Needs you and
 // its workspace) keeps the number it was first given.
 func (a *App) ux3Agent(host, pane string, merged bool) int {
-	for i, t := range a.ux3.next {
-		if t.Thread == "" && t.Host == host && t.Pane == pane {
-			return ux3Num(i + 1)
+	// Only the first nine have a number: the rest need no looking up.
+	for i, t := range a.ux3.next[:min(9, len(a.ux3.next))] {
+		if t.Thread == "" && t.Pane == pane && t.Host == host {
+			return i + 1
 		}
 	}
 	return a.ux3Add(ux3Target{Host: host, Pane: pane, Merged: merged})

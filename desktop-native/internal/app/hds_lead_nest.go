@@ -160,9 +160,12 @@ func (a *App) hdsRenderAlmaLeadBlock(c *ui.Context, p *theme.Palette, sel hdsSel
 				if i == 0 {
 					reach = above
 				}
+				if a.hdsCullUnit(el, key, sel, &u, activeTab) {
+					continue
+				}
 				el.Children(func() {
 					hdsKidLink(c, p, reach, i == len(visible)-1)
-					a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, dim)
+					hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, dim) })
 				})
 			}
 		}

@@ -162,16 +162,17 @@ func (a *App) hdsPRFor(sel hdsSel, tabID string) (hdsPR, herdr.Pane, bool) {
 		return hdsPR{}, herdr.Pane{}, false
 	}
 	var other *herdr.Pane
-	for i, p := range sel.State.Snapshot.Panes {
+	for i := range sel.State.Snapshot.Panes {
+		p := &sel.State.Snapshot.Panes[i] // no copies: every row looks
 		if p.TabID != tabID {
 			continue
 		}
-		if _, ok := h.byPane[p.ID]; ok {
+		if pr, ok := h.byPane[p.ID]; ok {
 			if p.Agent != "" {
-				return h.byPane[p.ID], p, true
+				return pr, *p, true
 			}
 			if other == nil {
-				other = &sel.State.Snapshot.Panes[i]
+				other = p
 			}
 		}
 	}

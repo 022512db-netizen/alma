@@ -1004,6 +1004,7 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		nav.TrackScroll(&s.navScroll)
 		nav.Children(func() {
 			in := ui.Column(c.Key("hds-nav-in")).FillWidth().Padding(0, 8, 10, 8)
+			a.hdsCullBegin(c, in)
 			in.Children(func() {
 				a.bdEntry(c, p, sel)
 				a.lgEntry(c, p, sel)
@@ -1014,6 +1015,7 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				}
 				a.hdsArchivedRow(c, p, sel)
 			})
+			a.hdsCullEnd()
 			s.navInY = in.LayoutBounds().Y
 			if s.barIn {
 				s.barBottom -= s.navInY // in the list's content
@@ -1721,9 +1723,13 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 					w.Translate(0, ty)
 				}
 			}
+			if a.hdsCullUnit(w, "sp", sel, &u, activeTab) { // hds_cull.go: out of sight
+				continue
+			}
 			w.Children(func() {
 				s.liftRows = canDrag
-				row := a.hdsUnitRows(c, p, sel, u, ws.Label, showProject, activeTab, now, false)
+				var row ui.Element
+				hdsUnitIn(c).Children(func() { row = a.hdsUnitRows(c, p, sel, u, ws.Label, showProject, activeTab, now, false) })
 				s.liftRows = false
 				if !canDrag {
 					return

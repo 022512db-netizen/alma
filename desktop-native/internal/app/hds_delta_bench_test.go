@@ -3,8 +3,10 @@ package app
 import (
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -34,6 +36,7 @@ func BenchmarkHdsListDelta(b *testing.B) {
 		i := tick % f.Working
 		ticks = append(ticks, []any{i, hdsWire[map[string]any](f.Pane(i, tick))})
 	}
+	b.Setenv("ALMA_NATIVE_PREFS", filepath.Join(b.TempDir(), "ui-prefs.json"))
 	store := herdr.NewStore(&herdr.Backend{HostID: herdr.LocalHostID})
 	act := herdr.NewActivity(store, nil)
 	a, _ := tlApp(40, 0)
@@ -44,7 +47,12 @@ func BenchmarkHdsListDelta(b *testing.B) {
 		ui.Column(c).Size(300, 900).Background(p.Sidebar).Children(func() { a.hdsNav(c, p, sel) })
 	}, 300, 900)
 	tt.SetRendering(false)
+	tt.SetAccessibility(false) // a tester has a screen reader on
 	tt.Frame()
+	if err := tt.Click("All"); err != nil { // every workspace's
+		b.Fatal(err)
+	}
+	tt.Advance(time.Second)
 	if _, ok := tt.Find("Refactor module 0"); !ok && len(tt.FindAll("Working…")) == 0 {
 		b.Fatal("the list shows none of the agents")
 	}

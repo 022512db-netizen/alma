@@ -585,15 +585,20 @@ func PaneDisplayName(p Pane) string {
 	return p.ID
 }
 
-var homeRe = regexp.MustCompile(`^/(?:Users|home)/[^/]+(/.*)?$`)
-
 // ShortCwd is the folder with the home folder as ~ ("" stays "").
 func ShortCwd(cwd string) string {
 	if cwd == "" {
 		return ""
 	}
-	if m := homeRe.FindStringSubmatch(cwd); m != nil {
-		return "~" + m[1]
+	// Plain code: the Agents list asks for every row it builds.
+	for _, homes := range [...]string{"/Users/", "/home/"} {
+		if rest, ok := strings.CutPrefix(cwd, homes); ok {
+			if i := strings.IndexByte(rest, '/'); i > 0 {
+				return "~" + rest[i:]
+			} else if i < 0 && rest != "" {
+				return "~"
+			}
+		}
 	}
 	if cwd == "/root" || strings.HasPrefix(cwd, "/root/") {
 		return "~" + cwd[len("/root"):]
