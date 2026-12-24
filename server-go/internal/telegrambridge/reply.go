@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/channelcontinue"
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -198,7 +199,7 @@ func (b *Bot) handleMessageDelta(threadID, messageID string, deltas []any) {
 					chat, mid := g.chatID, g.userMessageID
 					go b.setReaction(chat, mid, "⚡")
 				}
-				if early := jsonx.TrimJS(g.accumulatedText); early != "" {
+				if early := jsonx.TrimJS(g.accumulatedText); early != "" && !chanops.IsSilentReply(early) {
 					chat, topic := g.chatID, g.topicID
 					go func() { _, _ = b.sendMessage(chat, early, 0, topic) }()
 					g.earlySentText = early
@@ -338,7 +339,7 @@ func (b *Bot) completionFallback(threadID, assistantMessageID, source string) {
 				}
 			}
 		}
-		if text == "" {
+		if text == "" || chanops.IsSilentReply(text) {
 			return nil
 		}
 		if b.voiceDecision(true) != "false" {
@@ -365,7 +366,7 @@ func (b *Bot) completionFallback(threadID, assistantMessageID, source string) {
 func (b *Bot) completeGeneration(threadID string, g *gen, assistantMessageID string) {
 	b.mu.Lock()
 	responseText := jsonx.TrimJS(g.accumulatedText)
-	checkCommitment := !g.hadToolCalls && !g.isFollowup && responseText != ""
+	checkCommitment := !g.hadToolCalls && !g.isFollowup && responseText != "" && !chanops.IsSilentReply(responseText)
 	b.mu.Unlock()
 	hasCommitment := false
 	if checkCommitment {
@@ -410,7 +411,7 @@ func (b *Bot) completeGeneration(threadID string, g *gen, assistantMessageID str
 		b.mu.Lock()
 		acc := g.accumulatedText
 		b.mu.Unlock()
-		if jsonx.TrimJS(acc) != "" {
+		if jsonx.TrimJS(acc) != "" && !chanops.IsSilentReply(acc) {
 			_, _ = b.sendMessage(g.chatID, truncate(acc), 0, g.topicID)
 		}
 	}
@@ -527,6 +528,11 @@ func (b *Bot) deliverResponse(g *gen, threadID, assistantMessageID string) error
 		return nil
 	}
 	if jsonx.TrimJS(finalText) == "HEARTBEAT_OK" {
+		return nil
+	}
+	// NO_REPLY is Alma choosing not to speak; it went out as a message
+	// (Discord: doraemon).
+	if chanops.IsSilentReply(finalText) {
 		return nil
 	}
 	if t := sentStatusStrip.ReplaceAllString(strings.ToLower(jsonx.TrimJS(finalText)), ""); sentStatusRe.MatchString(t) {
@@ -773,7 +779,7 @@ func (b *Bot) handleGenerationError(threadID string, g *gen, rawError, model str
 	acc := g.accumulatedText
 	b.mu.Unlock()
 	text := "❌ " + friendly
-	if acc != "" {
+	if acc != "" && !chanops.IsSilentReply(acc) {
 		text = acc + "\n\n❌ " + friendly
 	}
 	_ = b.sendReply(g, text)
@@ -842,7 +848,9 @@ func (b *Bot) toolWaitRecovery(threadID string, g *gen) {
 					return nil
 				}
 			}
-			_, _ = b.sendMessage(g.chatID, truncate(recovered), 0, g.topicID)
+			if !chanops.IsSilentReply(recovered) {
+				_, _ = b.sendMessage(g.chatID, truncate(recovered), 0, g.topicID)
+			}
 			return nil
 		}
 		if b.mediaLocal(threadID, false) != nil || b.mediaGo(g.chatID, g.userID, g.topicID, threadID, false) != nil {
@@ -876,7 +884,7 @@ func (b *Bot) cleanupAllGenerations(reason string) {
 	var notes []note
 	for _, g := range gens {
 		text := "⚠️ " + reason
-		if t := jsonx.TrimJS(g.accumulatedText); t != "" {
+		if t := jsonx.TrimJS(g.accumulatedText); t != "" && !chanops.IsSilentReply(t) {
 			text = t + "\n\n⚠️ " + reason
 		}
 		notes = append(notes, note{g.chatID, g.topicID, text})

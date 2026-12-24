@@ -20,6 +20,7 @@ type g44Rig struct {
 	mu    sync.Mutex
 	calls []string
 	empty bool
+	said  []string // the text of each deliver
 }
 
 func (r *g44Rig) called() []string {
@@ -80,6 +81,9 @@ func newG44Rig(t *testing.T, settings string) *g44Rig {
 			call := str(body.Val("call"))
 			r.mu.Lock()
 			r.calls = append(r.calls, call)
+			if a, ok := jsonx.AsObject(body.Val("args")); ok && call == "deliver" {
+				r.said = append(r.said, str(a.Val("text")))
+			}
 			r.mu.Unlock()
 			var result any
 			switch call {

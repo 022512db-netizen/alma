@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -156,7 +157,7 @@ func (b *Bot) handleMessageDelta(threadID, messageID string, deltas []any) {
 		}
 		if strField(d, "type") == "part_add" && isToolPart(strField(get(d, "part"), "type")) && !g.hadToolCalls {
 			g.hadToolCalls = true
-			if early := jsonx.TrimJS(g.accumulatedText); early != "" {
+			if early := jsonx.TrimJS(g.accumulatedText); early != "" && !chanops.IsSilentReply(early) {
 				conv := g.conversationID
 				go b.recoverGo("early send", func() { b.sendText(conv, early) })
 				g.earlySentText = early
@@ -358,6 +359,10 @@ func (b *Bot) complete(g *gen, threadID, assistantID string) {
 
 	if early != "" {
 		finalText = stripSentPrefix(finalText, early)
+	}
+	// NO_REPLY is Alma choosing not to speak, not a message.
+	if chanops.IsSilentReply(finalText) {
+		finalText = ""
 	}
 	if finalText != "" {
 		for _, m := range textPathRe.FindAllStringSubmatch(finalText, -1) {

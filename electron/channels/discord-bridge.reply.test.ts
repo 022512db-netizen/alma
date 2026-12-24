@@ -53,6 +53,18 @@ describe('Discord final replies', () => {
         expect(bot.sendMessageParts).toHaveBeenCalledWith('c1', 'Here it is.', undefined);
     });
 
+    it('sends nothing for NO_REPLY, at the end or before a tool call', async () => {
+        const { bot, complete } = fixture();
+        mocks.messages.mockReturnValue(stored({ type: 'text', text: 'NO_REPLY' }));
+        await complete();
+        expect(bot.sendMessageParts).not.toHaveBeenCalled();
+
+        const next = fixture();
+        mocks.messages.mockReturnValue(stored({ type: 'text', text: 'NO_REPLY is the word it uses.' }));
+        await next.complete();
+        expect(next.bot.sendMessageParts).toHaveBeenCalledTimes(1);
+    });
+
     it('quotes the question when another turn overlapped in the same DM', async () => {
         const { bot, complete } = fixture({ overlapped: true });
         mocks.messages.mockReturnValue(stored({ type: 'tool-Bash' }, { type: 'text', text: 'Answer two.' }));

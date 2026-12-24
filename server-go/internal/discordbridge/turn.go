@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/bridgeidle"
 	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/channelcontinue"
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -344,7 +345,9 @@ func (b *Bot) startWatchdog(g *gen) {
 							return
 						}
 					}
-					_, _ = b.sendDedup(g.channelID, recovered, "")
+					if !chanops.IsSilentReply(recovered) {
+						_, _ = b.sendDedup(g.channelID, recovered, "")
+					}
 				}
 			}
 			return

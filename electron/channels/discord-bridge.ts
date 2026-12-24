@@ -19,6 +19,7 @@ import { channelMappingService, getWorkspaceIdForChannel } from './channel-mappi
 import { isAttachedThread, runContinueCommand, sourceIsPlatform } from './channel-continue';
 import { databaseService } from '../database-sqlite';
 import { squashWhitespace, stripSentPrefix } from './sent-text';
+import { isSilentReply } from './silent-reply';
 import {
     DeliveredMessageTracker,
     addBridgeDeltaText,
@@ -1279,7 +1280,7 @@ export class DiscordBridge {
                         this.bot?.setReaction(gen.channelId, gen.userMessageId, '⚡').catch(() => {});
                     }
                     const earlyText = gen.accumulatedText.trim();
-                    if (earlyText) {
+                    if (earlyText && !isSilentReply(earlyText)) {
                         this.sendMessageDedup(gen.channelId, earlyText, gen.overlapped ? gen.userMessageId : undefined).catch(() => {});
                         gen.earlySentText = earlyText;
                     }
@@ -1554,6 +1555,8 @@ export class DiscordBridge {
                 finalText = stripSentPrefix(finalText, gen.earlySentText);
             }
 
+            // NO_REPLY is Alma choosing not to speak, not a message.
+            if (isSilentReply(finalText)) return;
             if (!finalText) {
                 debugLog(`[DiscordBridge] handleGenerationCompleted EARLY RETURN: finalText is empty for thread ${data.threadId}`);
                 return;
@@ -1642,7 +1645,9 @@ export class DiscordBridge {
             debugLog('[DiscordBridge] handleGenerationCompleted error:', err);
             // Try to recover: first from accumulatedText, then from DB
             const fallbackText = gen.accumulatedText?.trim();
-            if (fallbackText) {
+            if (isSilentReply(fallbackText)) {
+                // Nothing to say.
+            } else if (fallbackText) {
                 await this.sendMessageDedup(gen.channelId, fallbackText).catch(() => {});
             } else {
                 // Last resort: read from DB (accumulatedText may be incomplete)
@@ -1652,7 +1657,7 @@ export class DiscordBridge {
                     if (lastAsst) {
                         const msg = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
                         const text = extractTopLevelText(msg);
-                        if (text) {
+                        if (text && !isSilentReply(text)) {
                             await this.sendMessageDedup(gen.channelId, text).catch(() => {});
                         }
                     }

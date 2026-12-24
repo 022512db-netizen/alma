@@ -55,6 +55,13 @@ describe('WeixinBridge: replies no WeChat message waits for', () => {
         expect(bot.sendReply).toHaveBeenCalledWith('wx-user', expect.objectContaining({ text: 'Recovered answer.' }));
     });
 
+    it('sends nothing for NO_REPLY', async () => {
+        const { bot, frame } = fixture();
+        mocks.messages.mockReturnValue([answer('a1', 'NO_REPLY')]);
+        await frame('generation_completed', { threadId: 't1', assistantMessageId: 'a1' });
+        expect(bot.sendReply.mock.calls.every(c => !(c as any[])[1]?.text)).toBe(true);
+    });
+
     it("leaves threads that aren't bound to WeChat alone", async () => {
         const { bot, frame } = fixture();
         mocks.messages.mockReturnValue([answer('a1', 'x')]);

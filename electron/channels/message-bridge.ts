@@ -131,6 +131,7 @@ import { databaseService } from '../database-sqlite';
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceSmart as decideVoiceReply } from './tts-utils';
 import { transcribeCloud } from '../speech';
+import { isSilentReply } from './silent-reply';
 import {
     DeliveredMessageTracker,
     addBridgeDeltaText,
@@ -1167,6 +1168,7 @@ export class MessageBridge {
                             this.recentlySentThreads.add(threadId);
                             setTimeout(() => this.recentlySentThreads.delete(threadId), 30_000);
                             const cleanedText = recovered;
+                            if (isSilentReply(cleanedText)) return;
                             if (cleanedText) {
                                 const truncated = truncateTelegramReply(cleanedText);
                                 await this.bot?.sendMessage(chatId, truncated, undefined, undefined, topicId).catch(() => {});
@@ -1980,7 +1982,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     }
                     // Send accumulated text so far as early feedback (e.g. "好的，让我看看")
                     const earlyText = gen.accumulatedText.trim();
-                    if (earlyText) {
+                    if (earlyText && !isSilentReply(earlyText)) {
                         this.bot?.sendMessage(gen.chatId, earlyText, undefined, undefined, gen.topicId).catch(() => {});
                         gen.earlySentText = earlyText;
                         // Keep accumulatedText in sync to avoid leading-char drops when later stripping earlySentText.
@@ -2168,7 +2170,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         // Uses a lightweight LLM call to intelligently detect commitments.
         const responseText = gen.accumulatedText?.trim() || '';
         let hasCommitment = false;
-        if (!gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0) {
+        if (!gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0 && !isSilentReply(responseText)) {
             hasCommitment = await this.detectCommitment(responseText);
             if (hasCommitment) {
                 debugLog('[MessageBridge] Commitment detected without tool calls, will inject follow-up. Text:', responseText.substring(0, 80));
@@ -2196,7 +2198,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         } catch (err) {
             debugLog('[MessageBridge] handleGenerationCompleted error:', err instanceof Error ? err.message : err);
             // If delivery timed out or failed, try to send a simple text fallback
-            if (gen.accumulatedText?.trim()) {
+            if (gen.accumulatedText?.trim() && !isSilentReply(gen.accumulatedText)) {
                 const fallbackText = truncateTelegramReply(gen.accumulatedText);
                 await this.bot?.sendMessage(gen.chatId, fallbackText, undefined, undefined, gen.topicId).catch(() => {});
             }
@@ -2466,6 +2468,12 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 debugLog('[MessageBridge] No remaining text after stripping early ack');
                 return;
             }
+            // NO_REPLY is Alma choosing not to speak; it went out as a message (Discord: doraemon).
+            if (isSilentReply(finalText)) {
+                debugLog('[MessageBridge] Silent reply, nothing sent');
+                return;
+            }
+
             // Suppress HEARTBEAT_OK that AI may accidentally output in normal chats
             if (finalText.trim() === 'HEARTBEAT_OK') {
                 debugLog('[MessageBridge] Suppressing HEARTBEAT_OK in normal chat');
@@ -2839,7 +2847,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         const shortError = cleanedError.length > 150 ? cleanedError.substring(0, 150) + '...' : cleanedError;
         const modelTag = errorModel !== 'unknown' ? ` [model: ${errorModel}]` : '';
         const friendlyMsg = shortError ? `出了点问题${modelTag}：${shortError}` : `出了点未知问题${modelTag}`;
-        const text = gen.accumulatedText ? `${gen.accumulatedText}\n\n❌ ${friendlyMsg}` : `❌ ${friendlyMsg}`;
+        const text = gen.accumulatedText && !isSilentReply(gen.accumulatedText) ? `${gen.accumulatedText}\n\n❌ ${friendlyMsg}` : `❌ ${friendlyMsg}`;
 
         await this.sendReply(gen, text).catch(() => {});
 
@@ -3012,7 +3020,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             gen.stopTyping?.();
             if (gen.generationTimer) clearInterval(gen.generationTimer);
             // Send partial text if available, otherwise send error
-            const text = gen.accumulatedText?.trim() ? `${gen.accumulatedText.trim()}\n\n⚠️ ${reason}` : `⚠️ ${reason}`;
+            const text = gen.accumulatedText?.trim() && !isSilentReply(gen.accumulatedText) ? `${gen.accumulatedText.trim()}\n\n⚠️ ${reason}` : `⚠️ ${reason}`;
             this.bot?.sendMessage(gen.chatId, text, undefined, undefined, gen.topicId).catch(() => {});
             this.activeGenerations.delete(threadId);
         }

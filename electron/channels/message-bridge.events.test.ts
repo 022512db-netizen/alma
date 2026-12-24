@@ -86,6 +86,18 @@ describe('Telegram bridge event ownership and recovery', () => {
         bridge['handleWsMessage']({ type: 'message_delta', data: { threadId: 'owned', messageId: 'a1', deltas: [{ type: 'part_add', part: { type: 'tool-Bash' } }] } });
         expect(bot.sendMessage).toHaveBeenCalledWith(-100123, 'Short answer from the mock.', undefined, undefined, undefined);
     });
+    it('sends nothing for NO_REPLY', async () => {
+        const { bridge, generation } = fixture();
+        const send = vi.fn(async () => {});
+        Object.assign(bridge, { bot: { sendMessage: vi.fn(async () => {}) }, sendReply: send });
+        const deliver = (accumulatedText: string) => bridge['deliverResponse']({ ...generation, accumulatedText } as never, 'owned');
+        await deliver('NO_REPLY');
+        await deliver('**NO_REPLY**');
+        expect(send).not.toHaveBeenCalled();
+        await deliver('NO_REPLY is the word it uses.');
+        expect(send).toHaveBeenCalledTimes(1);
+    });
+
     it('does not delete a live thread when another thread in the same chat completes', async () => {
         const { bridge, generation } = fixture();
         mocks.sqlite.mockReturnValue({ prepare: () => ({ get: () => ({ external_chat_id: '-100123' }) }) });

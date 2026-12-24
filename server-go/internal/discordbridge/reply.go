@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/channelcontinue"
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -168,7 +169,7 @@ func (b *Bot) handleMessageDelta(threadID, messageID string, deltas []any) {
 					ch, mid := g.channelID, g.userMessageID
 					go func() { _, _ = b.botCall("setReaction", ch, mid, "⚡") }()
 				}
-				if early := jsonx.TrimJS(g.accumulatedText); early != "" {
+				if early := jsonx.TrimJS(g.accumulatedText); early != "" && !chanops.IsSilentReply(early) {
 					replyTo := ""
 					if g.overlapped {
 						replyTo = g.userMessageID
@@ -267,7 +268,7 @@ func (b *Bot) completionFallback(threadID, assistantMessageID, source string) {
 			}
 		}
 	}
-	if text != "" {
+	if text != "" && !chanops.IsSilentReply(text) {
 		_, _ = b.sendDedup(channelID, text, "")
 	}
 	if b.fallbackImage(channelID, userID, msg) {
@@ -355,7 +356,7 @@ func (b *Bot) completeGeneration(threadID string, g *gen, assistantMessageID str
 	followup, hadTools := g.isCommitmentFollowup, g.hadToolCalls
 	b.mu.Unlock()
 	hasCommitment := false
-	if !followup && responseText != "" {
+	if !followup && responseText != "" && !chanops.IsSilentReply(responseText) {
 		if !(hadTools && b.substantiveToolCall(threadID, assistantMessageID)) {
 			hasCommitment = b.commitment(responseText)
 		}
@@ -372,10 +373,12 @@ func (b *Bot) completeGeneration(threadID string, g *gen, assistantMessageID str
 		b.mu.Lock()
 		acc := jsonx.TrimJS(g.accumulatedText)
 		b.mu.Unlock()
-		if acc != "" {
+		if chanops.IsSilentReply(acc) {
+			// Nothing to say.
+		} else if acc != "" {
 			_, _ = b.sendDedup(g.channelID, acc, "")
 		} else if _, msg, err := b.assistantMessage(threadID, assistantMessageID); err == nil && msg != nil {
-			if t := textOf(msg); t != "" {
+			if t := textOf(msg); t != "" && !chanops.IsSilentReply(t) {
 				_, _ = b.sendDedup(g.channelID, t, "")
 			}
 		}
@@ -483,7 +486,8 @@ func (b *Bot) deliverFor(g *gen, threadID, assistantMessageID string) error {
 	if early != "" {
 		finalText = stripSentPrefix(finalText, early)
 	}
-	if finalText == "" {
+	// NO_REPLY is Alma choosing not to speak, not a message.
+	if finalText == "" || chanops.IsSilentReply(finalText) {
 		return nil
 	}
 

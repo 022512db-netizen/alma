@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/bridgeidle"
 	"github.com/yetone/alma/server-go/internal/chanbind"
 	"github.com/yetone/alma/server-go/internal/channelcontinue"
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -458,7 +459,9 @@ func (b *Bot) watchdogRecover(g *gen, acc string) {
 					return
 				}
 			}
-			_, _ = b.sendMessage(g.chatID, truncate(recovered), 0, g.topicID)
+			if !chanops.IsSilentReply(recovered) {
+				_, _ = b.sendMessage(g.chatID, truncate(recovered), 0, g.topicID)
+			}
 			return
 		}
 	}

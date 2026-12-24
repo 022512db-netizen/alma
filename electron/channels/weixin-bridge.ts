@@ -17,6 +17,7 @@ import { channelMappingService, getWorkspaceIdForChannel } from './channel-mappi
 import { isAttachedThread, runContinueCommand, sourceIsPlatform } from './channel-continue';
 import { databaseService } from '../database-sqlite';
 import { squashWhitespace, stripSentPrefix } from './sent-text';
+import { isSilentReply } from './silent-reply';
 import { addBridgeDeltaText, addBridgeFrameText, findTopLevelAssistantRow, isSubagentRow, subagentEventThreadId, toBridgeMessageDelta } from './bridgeEvents';
 import { goWeixinBrain } from './go-brain-wire';
 
@@ -934,7 +935,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                     gen.hadToolCalls = true;
                     // Send accumulated text so far as early feedback
                     const earlyText = gen.accumulatedText.trim();
-                    if (earlyText && this.bot) {
+                    if (earlyText && !isSilentReply(earlyText) && this.bot) {
                         this.bot.sendTextMessage(gen.conversationId, earlyText).catch(() => {});
                         gen.earlySentText = earlyText;
                         debugLog('[WeixinBridge] Sent early acknowledgment:', earlyText.substring(0, 80));
@@ -1095,6 +1096,8 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
 
         // Strip early-sent text to avoid sending it twice
         if (gen.earlySentText) finalText = stripSentPrefix(finalText, gen.earlySentText);
+        // NO_REPLY is Alma choosing not to speak, not a message.
+        if (isSilentReply(finalText)) finalText = '';
 
         // Extract absolute file paths from text reply, send as files, and strip from text
         if (finalText) {
