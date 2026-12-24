@@ -302,7 +302,6 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 	}
 	now := c.Now()
 	s.accW = hdsAccWidthGroups(c, now.UnixMilli(), rows)
-	s.snip = hdsSnip{}
 	s.inMerge = true
 	defer func() { s.inMerge = false }()
 	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute) // the times move on

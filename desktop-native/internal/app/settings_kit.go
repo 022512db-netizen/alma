@@ -210,7 +210,7 @@ type switchThumbKey struct{}
 func sSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
 	b := ui.ButtonBase(c).Label(label).Shrink(0)
 	switchIn(c, p, b, on)
-	return b.Clicked()
+	return b.Clicked() || sTakeEnter()
 }
 
 // switchIn sizes b and draws the one switch into it: Magpie's under the
@@ -347,6 +347,12 @@ type selectState struct {
 	pres presence
 	h    float32
 	spin bool // a Loader2 before the value (the Appshots hotkey select)
+
+	// The keyboard's row while the command palette has the list open
+	// (palette_settings.go): nav is the arrows pressed since the last
+	// frame, take Enter, reveal a row to scroll to.
+	keyed, take, reveal bool
+	hi, nav             int
 }
 
 func (s *settingsWindow) anySelectOpen() bool {
@@ -356,6 +362,28 @@ func (s *settingsWindow) anySelectOpen() bool {
 		}
 	}
 	return false
+}
+
+// keys moves the keyboard's row by the arrows pressed, and answers it: -1
+// while the list was opened with the pointer and no arrow came since.
+func (st *selectState) keys(n int) int {
+	if !st.open || n == 0 {
+		st.keyed, st.nav = false, 0
+		return -1
+	}
+	if st.nav != 0 {
+		if st.keyed {
+			st.hi += st.nav
+		} else {
+			st.keyed, st.hi = true, 0
+		}
+		st.nav, st.reveal = 0, true
+	}
+	if !st.keyed {
+		return -1
+	}
+	st.hi = min(max(st.hi, 0), n-1)
+	return st.hi
 }
 
 func (s *settingsWindow) selState(id string) *selectState {
@@ -418,14 +446,29 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 		mcChevron(c, ch, st.open)
 	})
 	if trig.Clicked() {
-		st.open = !st.open
+		st.open, st.keyed = !st.open, false
+	}
+	if sTakeEnter() {
+		st.open, st.keyed, st.reveal, st.hi = true, true, true, 0
+		for i, o := range opts {
+			if o.value == value {
+				st.hi = i
+			}
+		}
 	}
 	picked, ok := "", false
+	hi := st.keys(len(opts))
+	if st.take && st.open && hi >= 0 {
+		picked, ok = opts[hi].value, true
+		st.open = false
+	}
+	st.take = false
 	shown := mpSelectShown(&st.pres, st.open) // mp_settings.go: Radix Select closes at once
 	if !shown {
 		return picked, ok
 	}
 	open := st.open
+	sPopUp(open)
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		// sideOffset 4 plus data-[side=bottom]:translate-y-1.
 		panel.Margin(sgMenuOffset, 0, 0, 0)
@@ -452,8 +495,12 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 					}
 					// Magpie's .row-menu: the row under the pointer is --pill;
 					// the chosen one says so by its check alone.
-					if it.Hovered() {
+					if it.Hovered() || i == hi {
 						it.Background(rowMenuHover(p))
+					}
+					if i == hi && st.reveal {
+						it.ScrollIntoView()
+						st.reveal = false
 					}
 					it.Transition(colorFade(hoverDuration))
 					it.Children(func() {
@@ -517,6 +564,9 @@ func sRow(c *ui.Context, p *theme.Palette, title, desc string, control func()) u
 
 // sRowOf draws spec as a row of the group being drawn.
 func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
+	if sCap != nil {
+		return sCap.row(c, spec) // settings_capture.go
+	}
 	sgRowRule(c, p)
 	row := ui.Column(c).Padding(sgRowPadY, sgCardPadX).Gap(sgStackY).Radius(sgRadius).Justify(ui.Center).MinHeight(sgRowH)
 	return row.Children(func() {
@@ -567,6 +617,9 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 // sBlock is free-form content as one row of the group being drawn: the
 // row's padding and hairline, without the title / control split.
 func sBlock(c *ui.Context, p *theme.Palette, fn func()) ui.Element {
+	if sCap != nil {
+		return ui.Box(c).Hidden(true)
+	}
 	sgRowRule(c, p)
 	return ui.Column(c).Padding(sgCardPadY, sgCardPadX).Gap(sgStackY).Children(fn)
 }
@@ -606,6 +659,10 @@ func sAdvanced(c *ui.Context, p *theme.Palette, id string, anchors map[string]bo
 // sFold is sAdvanced under another label; it starts open when defOpen
 // until it is clicked.
 func sFold(c *ui.Context, p *theme.Palette, id, label string, anchors map[string]bool, defOpen bool, fn func()) {
+	if sCap != nil { // folded or not, its rows are read
+		ui.Box(c.Key("advanced-" + id)).Children(fn)
+		return
+	}
 	if a2Anc.reveal && anchors[a2Anc.id] {
 		sAdvOpen[id] = true
 	}

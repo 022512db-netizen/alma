@@ -202,11 +202,7 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 			search.MarginStart(split)
 		}
 		if search.Clicked() {
-			if r := a.rcRoot(); r.hds.reg != nil && r.hdsSidebarOn() {
-				r.hdsOpenSearch() // the herdr chat list's own search (hds_search.go)
-			} else {
-				a.openPalette()
-			}
+			a.openPalette() // both sides' chats, the settings and the actions
 		}
 		a.sbNewButton(c, p)
 	})

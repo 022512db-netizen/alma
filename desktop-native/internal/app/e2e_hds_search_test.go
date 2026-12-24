@@ -3,55 +3,82 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// TestE2EHdsSearch: the herdr chat list's search field narrows the list
-// to the chats that match, says so when none does, and Esc empties it,
-// then closes it.
+// palE2ERows is the panel's rows as "heading/title".
+func palE2ERows(a *App) []string {
+	var out []string
+	for _, g := range a.pal.groups {
+		for _, r := range g.rows {
+			if r.kind == palAgent {
+				out = append(out, g.heading+"/"+r.agent.title)
+			} else {
+				out = append(out, g.heading+"/"+r.value)
+			}
+		}
+	}
+	return out
+}
+
+// TestE2EHdsSearch: on the herdr side the sidebar's search is the panel
+// Alma's side has. It leads with the agents' chats, says so when nothing is
+// found, opens the chat picked, and Esc closes it.
 func TestE2EHdsSearch(t *testing.T) {
+	hdcE2EOverlay = func(a *App, c *ui.Context, p *theme.Palette) { a.commandPalette(c, p) }
+	t.Cleanup(func() { hdcE2EOverlay = nil })
 	e := hdcE2ESetup(t, true)
 	tt := e.tt
 	e.until(t, "chat list", func() bool { return tt.HasText("review") })
-	before := len(tt.FindAll("review")) + len(tt.FindAll("claude"))
-	t.Logf("texts: %v (%d)", tt.Texts(), before)
+	if !e.a.palHerdrSide() {
+		t.Fatal("not on the herdr side")
+	}
 
-	e.a.hdsOpenSearch()
-	e.idle(400 * time.Millisecond)
-	if !tt.HasText("Search chats") {
-		t.Fatalf("no search field; texts: %v", tt.Texts())
-	}
-	tt.Type("revi")
+	e.a.openPalette()
 	e.idle(600 * time.Millisecond)
-	shot(t, tt, "hds-search-found")
-	if !e.a.hds.searchOpen || e.a.hds.search != "revi" {
-		t.Fatalf("query = %q open=%v", e.a.hds.search, e.a.hds.searchOpen)
+	shot(t, tt, "hds-search-empty")
+	if rows := palE2ERows(e.a); len(rows) == 0 || !strings.HasPrefix(rows[0], "Recent Agent Chats/") {
+		t.Fatalf("the empty panel does not lead with recent agent chats: %v", rows)
 	}
-	if tt.HasText("No matching chats") {
-		t.Fatalf("revi found nothing; texts: %v", tt.Texts())
+
+	tt.Type("revi")
+	e.idle(900 * time.Millisecond)
+	shot(t, tt, "hds-search-found")
+	rows := palE2ERows(e.a)
+	if len(rows) == 0 || !strings.HasPrefix(rows[0], "Agent Chats/") {
+		t.Fatalf("revi: %v", rows)
+	}
+	if e.a.pal.sel != e.a.pal.order[0] {
+		t.Fatalf("selected %q, want the first row %q", e.a.pal.sel, e.a.pal.order[0])
 	}
 
 	tt.Type("zzz")
-	e.idle(600 * time.Millisecond)
+	e.idle(900 * time.Millisecond)
 	shot(t, tt, "hds-search-none")
-	if !tt.HasText("No matching chats") {
-		t.Fatalf("no empty state; texts: %v", tt.Texts())
+	if rows := palE2ERows(e.a); len(rows) != 0 || !tt.HasText(palT().noResults) {
+		t.Fatalf("revizzz: %v, texts %v", rows, tt.Texts())
 	}
 
 	tt.Key(0, ui.KeyEscape)
+	e.idle(300 * time.Millisecond)
+	if e.a.pal.open {
+		t.Fatal("Esc did not close the panel")
+	}
+
+	e.a.openPalette()
+	e.idle(300 * time.Millisecond)
+	tt.Type("revi")
 	e.idle(400 * time.Millisecond)
-	if e.a.hds.search != "" || !e.a.hds.searchOpen {
-		t.Fatalf("first Esc: query %q open %v, want empty and open", e.a.hds.search, e.a.hds.searchOpen)
-	}
-	if tt.HasText("No matching chats") {
-		t.Fatal("the full list did not come back")
-	}
-	tt.Key(0, ui.KeyEscape)
-	e.idle(600 * time.Millisecond)
-	if e.a.hds.searchOpen || tt.HasText("Search chats") {
-		t.Fatal("second Esc did not close the field")
+	want := e.a.pal.rows[e.a.pal.sel].agent
+	tt.Key(0, ui.KeyEnter)
+	// The harness puts its own chat back on the next post.
+	if route := herdr.PaneRoute(want.host, want.pane); e.a.pal.open || e.a.cvRoute() != route {
+		t.Fatalf("Enter opened %q, want %q (open %v)", e.a.cvRoute(), route, e.a.pal.open)
 	}
 }

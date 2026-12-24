@@ -72,7 +72,7 @@ func (a *App) hdsCullBegin(c *ui.Context, in ui.Element) {
 	retro := w3On()
 	// A search's rows, a row being dragged and a jump on its way build all,
 	// and so does a screen reader's list.
-	cu.on = h > 0 && !sc.Scrolling() && s.drag == nil && retro == cu.retro && a.hdsSearching() == "" && !c.Accessible()
+	cu.on = h > 0 && !sc.Scrolling() && s.drag == nil && retro == cu.retro && !c.Accessible()
 	cu.retro, cu.y0 = retro, in.LayoutBounds().Y
 	top := min(sc.Y, sc.MaxY)
 	cu.lo, cu.hi = top-hdsCullMargin, top+h+hdsCullMargin

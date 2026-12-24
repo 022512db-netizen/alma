@@ -379,5 +379,14 @@ func sSegmentedTips(c *ui.Context, p *theme.Palette, id, value string, opts []se
 		}
 	})
 	pill.end(c, row)
+	if sTakeEnter() && len(opts) > 0 { // Enter in the palette: the next one
+		i := 0
+		for j, o := range opts {
+			if o.value == value {
+				i = (j + 1) % len(opts)
+			}
+		}
+		picked, ok = opts[i].value, true
+	}
 	return picked, ok
 }

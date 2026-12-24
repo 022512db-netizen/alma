@@ -62,7 +62,7 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 		}
 		ui.Icon(c, siUiChevronsUpDown).Size(12, 12).Shrink(0).TextColor(fg).Opacity(0.7)
 	})
-	if trig.Clicked() && !disabled {
+	if (trig.Clicked() || sTakeEnter()) && !disabled {
 		cb.open = !cb.open
 		if cb.open {
 			cb.search, cb.lastQ, cb.hi, cb.focused = "", "", -1, false
@@ -139,6 +139,7 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 	open := cb.open
 	keyed := cb.keyed
 	cb.keyed = false
+	sPopUp(cb.open)
 	ui.PopoverBase(c, trig, &vis, func(panel ui.Element) {
 		popShadow(panel.Margin(sgStep4, 0, 0, 0).Width(pw).Radius(radiusMd).Clip().
 			Background(p.Popover).Border(1, p.Border), p)

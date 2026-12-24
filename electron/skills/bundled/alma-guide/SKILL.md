@@ -70,7 +70,11 @@ Order of trust when answering:
   (Cmd/Ctrl+D), **Files** (Cmd/Ctrl+P finds a file), and **Browser**;
   Cmd/Ctrl+Alt+F lets it fill the window. Cmd/Ctrl+Shift+G switches or
   creates a branch, Cmd/Ctrl+O opens the project in your editor.
-- **Command palette**: Cmd/Ctrl+K — most actions are there by name.
+- **Command palette**: Cmd/Ctrl+K, or **Search** at the top of the sidebar on
+  both the Alma and the Herdr side. One box finds actions, chats (Alma's and
+  the agents', by title and by what was said in them) and settings. A setting
+  can be changed right there: a switch, a list of options, a model, a theme;
+  Cmd/Ctrl+Enter opens its page instead.
 - **Quick Chat**: Cmd/Ctrl+Shift+Space from anywhere, a small floating chat.
 - **Search threads**: Cmd/Ctrl+F.
 

@@ -158,10 +158,7 @@ type hdsState struct {
 	projects                       map[string]string // per host; "" = all
 	unreadOnly                     bool
 	allHosts, allHostsRead         bool // All computers (hds_allhosts.go)
-	// The chat list's search field (hds_search.go).
-	search                  string
-	searchOpen, searchFocus bool
-	folded, foldedRead      bool
+	folded, foldedRead             bool
 	// The attention layout (hds_attention.go): byWorkspace is the old
 	// grouping instead; the Working and Settled sections fold; pinTab is
 	// the open conversation, kept in pinSec while it stays open.
@@ -322,9 +319,6 @@ type hdsState struct {
 	navInY float32
 	land   *hdsLand
 	scrub  hdsScrub
-	// What the chats' own words matched (hds_contentsearch.go).
-	hits hdsHits
-	snip hdsSnip
 	// The pill's way down when nothing waits on you: the newest finished
 	// chat not opened since, and when it moved (hdsTrayPill).
 	trayDoneID   string

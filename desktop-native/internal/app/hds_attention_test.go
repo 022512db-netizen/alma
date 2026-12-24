@@ -293,12 +293,6 @@ func TestHdsSwarmWorkersUnderCoordinator(t *testing.T) {
 	if hdsUnitIDs(hdsUnits(pinned)) != "c[w1 w2 w2/p w3]" || hdsRowIDs(rest) != "x o1" {
 		t.Fatalf("pinned %q rest %q", hdsUnitIDs(hdsUnits(pinned)), hdsRowIDs(rest))
 	}
-
-	// A search that finds a worker shows it under its coordinator.
-	found := hdsWithLeads(rows, []herdr.Conversation{rows[3], rows[2]})
-	if got := hdsUnitIDs(hdsUnits(found)); got != "c[w2] x" {
-		t.Fatalf("found %q", got)
-	}
 }
 
 // Who works for whom, from GET /api/herdr/swarms and the snapshot: a

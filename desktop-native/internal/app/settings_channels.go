@@ -1058,6 +1058,7 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 		}
 	}
 	wide = min(wide, 440)
+	sPopUp(pk.open)
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgMenuGap, 0, 0, 0)
 		popShadow(panel.Width(wide).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)

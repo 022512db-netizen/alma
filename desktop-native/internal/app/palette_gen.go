@@ -141,7 +141,7 @@ func paletteTextLoad() paletteTexts {
 		removeRecent:   i18n.T("commandPalette.removeRecent", "Remove from history"),
 		actions:        i18n.T("commandPalette.group.actions", "Actions"),
 		quickActions:   i18n.T("commandPalette.group.quickActions", "Quick Actions"),
-		settings:       i18n.T("commandPalette.group.settings", "Settings Pages"),
+		settings:       i18n.T("navigation.settings", "Settings"),
 		projectFiles:   i18n.T("commandPalette.group.projectFiles", "Project Files"),
 		threads:        i18n.T("commandPalette.group.threads", "Threads"),
 		openBeside:     i18n.T("commandPalette.openBeside", "Open beside"),

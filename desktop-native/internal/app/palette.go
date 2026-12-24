@@ -89,6 +89,8 @@ const (
 	palThread
 	palFileRow
 	palPlugin
+	palAgent   // palette_agents.go
+	palSetting // palette_settings.go
 )
 
 type palThreadResult struct {
@@ -110,6 +112,8 @@ type palRow struct {
 	thread *palThreadResult
 	file   *palFile
 	plug   *api.TkPluginCommand
+	agent  *palAgentHit
+	hit    *settingsHit
 }
 
 type palGroup struct {
@@ -125,6 +129,7 @@ type paletteState struct {
 	query      string
 	prevQuery  string
 	sel        string // the selected item's value
+	touched    bool   // sel was picked by hand: rows arriving above leave it
 	scroll     bool   // scroll the selection into view this frame
 	order      []string
 	groupOf    map[string]int
@@ -145,6 +150,8 @@ type paletteState struct {
 	searching     bool
 	searchFailed  bool // ux_palfail.go: the conversation search errored
 	lastHovered   string
+	agentAsk      palAgentAsk // palette_agents.go
+	set           palSettings // palette_settings.go
 
 	// The project files group (palette_files.go).
 	files     []api.PalFileNode
@@ -161,9 +168,9 @@ type paletteState struct {
 
 // palGroupsKey is everything paletteGroups reads.
 type palGroupsKey struct {
-	query, lang, current string
-	gen                  int
-	loaded, retro        bool
+	query, lang, current  string
+	gen, agents, settings int
+	loaded, retro         bool
 }
 
 type (
@@ -188,7 +195,8 @@ func (a *App) closePalette() {
 	s.open = false
 	s.query, s.prevQuery, s.sel = "", "", ""
 	s.pending, s.debounced = "", ""
-	s.results, s.searching = nil, false
+	s.results, s.searching, s.touched = nil, false, false
+	s.agentAsk = palAgentAsk{}
 	s.seq++
 	if s.cancel != nil {
 		s.cancel()
@@ -378,7 +386,11 @@ func (a *App) paletteToggle(it *paletteToggleItem) {
 	if tree == nil {
 		return
 	}
+	inline := a.pal.set.borrowed && a.sw.local != nil // palette_settings.go
 	cur := a.settingAt(it.path)
+	if inline && it.cycle == nil {
+		cur = a.sw.on(it.path)
+	}
 	var v any
 	if it.cycle != nil {
 		s, _ := cur.(string)
@@ -391,6 +403,14 @@ func (a *App) paletteToggle(it *paletteToggleItem) {
 		v = it.cycle[(i+1)%len(it.cycle)]
 	} else {
 		v = !truthy(cur)
+	}
+	if inline {
+		if sv, ok := v.(string); ok && it.path == "general.theme" {
+			a.palPutTheme(sv)
+		} else { // written with whatever else changed (palSettingsSave)
+			a.sw.set(it.path, v)
+		}
+		return
 	}
 	patch := nestedUpdate(tree, strings.Split(it.path, "."), v)
 	for k, x := range patch {
@@ -450,6 +470,14 @@ func (a *App) paletteFetch(q string) {
 		s.cancel = nil
 	}
 	s.seq++
+	id := s.seq
+	base := a.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithCancel(base)
+	s.cancel = cancel
+	a.palAskAgents(ctx, q, id)
 	if q == "" {
 		s.results, s.searching, s.searchFailed = nil, false, false
 		s.gen++
@@ -459,10 +487,7 @@ func (a *App) paletteFetch(q string) {
 	if cl == nil {
 		return
 	}
-	id := s.seq
 	s.searching = true
-	ctx, cancel := context.WithCancel(a.ctx)
-	s.cancel = cancel
 	go func() {
 		res, err := cl.SearchThreads(ctx, q)
 		a.update(func() {
@@ -480,7 +505,6 @@ func (a *App) paletteFetch(q string) {
 				a.pal.results, a.pal.searchFailed = nil, true
 			}
 			a.pal.searching = false
-			a.pal.cancel = nil
 			a.pal.gen++
 		})
 	}()
@@ -542,7 +566,7 @@ outer:
 func (a *App) paletteGroups(retro bool) []palGroup {
 	s := &a.pal
 	palLocalize()
-	key := palGroupsKey{query: s.query, lang: palLang, current: a.current, gen: s.gen, loaded: a.settingsTree != nil, retro: retro}
+	key := palGroupsKey{query: s.query, lang: palLang, current: a.current, gen: s.gen, agents: a.palAgentCount(), settings: a.palSettingsN(), loaded: a.settingsTree != nil, retro: retro}
 	if s.groups != nil && key == s.groupsKey {
 		return s.groups
 	}
@@ -582,8 +606,17 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 			groups = append(groups, palGroup{heading, rows})
 		}
 	}
+	herdrSide := a.palHerdrSide()
+	agents, agentsSaid := a.palAgentRows(search) // palette_agents.go
+	if herdrSide {
+		add(palAgentsHeading(), agents)
+	}
 	if !hasQuery {
-		add(ux6RecentHeading(), a.ux6RecentRows())
+		if herdrSide {
+			add(palRecentAgentsHeading(), a.palRecentAgents())
+		} else {
+			add(ux6RecentHeading(), a.ux6RecentRows())
+		}
 		var rows []palRow
 		for _, q := range s.recent {
 			v := "recent:" + q
@@ -623,8 +656,15 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		add(tx.quickActions, toggles)
 	} else {
 		rows := toggles
+		named := map[string]bool{} // settings a toggle stands for
+		for _, r := range toggles {
+			named[palToggleAnchor[r.tog.path]] = true
+		}
 		for i := range paletteDeep {
 			it := &paletteDeep[i]
+			if at := deepAnchor(*it); at != "" && named[at] {
+				continue
+			}
 			if sc := palHit(it.id, it.tr, it.kw, search); sc >= 0 {
 				rows = append(rows, palRow{value: it.id, kind: palDeep, deep: it})
 				setSc = append(setSc, sc)
@@ -638,7 +678,8 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 				setSc = append(setSc, sc)
 			}
 		}
-		add(tx.settings, palRanked(rows, setSc))
+		more, moreSc := a.palSettingRows(search, rows) // palette_settings.go
+		add(tx.settings, palRanked(append(rows, more...), append(setSc, moreSc...)))
 	}
 	// CommandSeparators render only with an empty search, and the files
 	// and threads groups only with one, so no separator ever shows.
@@ -667,6 +708,10 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		}
 		add(tx.threads, rows)
 	}
+	if !herdrSide {
+		add(palAgentsHeading(), agents)
+	}
+	add(palAgentsSaidHeading(), agentsSaid)
 	return groups
 }
 
@@ -683,7 +728,7 @@ func (a *App) paletteMove(delta int) {
 		}
 	}
 	i = max(0, min(len(s.order)-1, i+delta))
-	s.sel, s.scroll = s.order[i], true
+	s.sel, s.scroll, s.touched = s.order[i], true, true
 }
 
 func (a *App) paletteTo(i int) {
@@ -694,7 +739,7 @@ func (a *App) paletteTo(i int) {
 	if i < 0 {
 		i = len(s.order) - 1
 	}
-	s.sel, s.scroll = s.order[i], true
+	s.sel, s.scroll, s.touched = s.order[i], true, true
 }
 
 // paletteGroupMove is Alt+arrow: the first item of the next or previous
@@ -708,7 +753,7 @@ func (a *App) paletteGroupMove(dir int) {
 	for i, v := range s.order {
 		gi := s.groupOf[v]
 		if dir > 0 && gi > g {
-			s.sel, s.scroll = s.order[i], true
+			s.sel, s.scroll, s.touched = s.order[i], true, true
 			return
 		}
 	}
@@ -725,7 +770,7 @@ func (a *App) paletteGroupMove(dir int) {
 		}
 		for _, v := range s.order {
 			if s.groupOf[v] == target {
-				s.sel, s.scroll = v, true
+				s.sel, s.scroll, s.touched = v, true, true
 				return
 			}
 		}
@@ -739,15 +784,17 @@ func (a *App) paletteSelect(r palRow, beside bool) {
 	case palRecent:
 		s.query = r.recent
 	case palToggle:
+		if _, anchor := palSettingAt(r); beside && anchor != "" {
+			a.palSettingOpen(r)
+			return
+		}
 		a.paletteToggle(r.tog)
 	case palAction:
 		rememberQuery(s.query)
 		a.closePalette()
 		a.paletteAction(r.act)
-	case palDeep:
-		rememberQuery(s.query)
-		a.closePalette()
-		a.openSettingsTab(r.deep.tab, deepAnchor(*r.deep)) // settings_search.go
+	case palDeep, palSetting:
+		a.palSettingSelect(r, beside) // palette_settings.go
 	case palNav:
 		rememberQuery(s.query)
 		a.closePalette()
@@ -765,6 +812,11 @@ func (a *App) paletteSelect(r palRow, beside bool) {
 			// Stub: the workspace dock is the artifacts-panel area's.
 			a.showToast(r.file.name + " opens in the Electron build for now")
 		}
+	case palAgent:
+		q := s.query
+		rememberQuery(q)
+		a.closePalette()
+		a.palOpenAgent(r.agent, q)
 	case palThread:
 		id := r.thread.id
 		if beside && a.current != "" && id != a.current {
@@ -875,8 +927,12 @@ func (a *App) commandPalette(c *ui.Context, p *theme.Palette) {
 	s := &a.pal
 	if !s.open {
 		s.was = false
+		a.palSettingsRest() // palette_settings.go
 		return
 	}
+	defer a.palLists()()
+	sPops, s.set.over = 0, false
+	menu, tab := a.palMenu() != nil, a.sw.tab
 	entering := !s.was
 	s.was = true
 	if entering {
@@ -897,10 +953,10 @@ func (a *App) commandPalette(c *ui.Context, p *theme.Palette) {
 		first = s.order[0]
 	}
 	if s.query != s.prevQuery || entering {
-		s.sel = first
+		s.sel, s.touched = first, false
 		s.prevQuery = s.query
-	} else if _, ok := s.rows[s.sel]; !ok {
-		s.sel = first
+	} else if _, ok := s.rows[s.sel]; !ok || !s.touched {
+		s.sel = first // rows that came late lead when nothing was picked
 	}
 
 	ww, wh := c.Size()
@@ -915,7 +971,9 @@ func (a *App) commandPalette(c *ui.Context, p *theme.Palette) {
 		if v < 1 && !frPalFrostRamp {
 			root.Opacity(v)
 		}
-		if root.OverlayShortcut(0, ui.KeyEscape) || a.ux15PaletteToggle(root) { // ⌘K toggles it (ux15_keys.go)
+		if esc := root.OverlayShortcut(0, ui.KeyEscape); esc && menu {
+			a.palMenuKey(ui.TextKey{Key: ui.KeyEscape})
+		} else if esc || a.ux15PaletteToggle(root) { // ⌘K toggles it (ux15_keys.go)
 			a.closePalette()
 		}
 		// While the container is translucent it is a backdrop root: the
@@ -924,9 +982,8 @@ func (a *App) commandPalette(c *ui.Context, p *theme.Palette) {
 		root.Children(func() {
 			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 			frPalFrost(back, v, settled, 2, ui.RGBA(0, 0, 0, 0.4)) // fr_palette.go
-			if back.Clicked() {
-				a.closePalette()
-			}
+			a.palBackdrop(back)
+			a.palSettingsRead(c, p, groups)
 			panel := ui.Column(c).Absolute().Left((ww-pw)/2).Top(wh*0.15).Width(pw).Radius(palRadius).Clip().
 				Border(1, frPalAlpha(ui.RGBA(255, 255, 255, 0.2), v)).Shadow(0, 25, 50, -12, frPalAlpha(ui.RGBA(0, 0, 0, 0.25), v)). // fr_palette.go
 				TransformOrigin(0.5, 0.5)
@@ -960,6 +1017,8 @@ func (a *App) commandPalette(c *ui.Context, p *theme.Palette) {
 		})
 	})
 	s.scroll = false
+	a.palPops(c)
+	a.palSettingsSave(c, tab)
 }
 
 func (a *App) paletteInput(c *ui.Context, p *theme.Palette) {
@@ -980,9 +1039,15 @@ func (a *App) paletteInput(c *ui.Context, p *theme.Palette) {
 				in.Focus()
 				s.focused = true
 			}
+		} else if s.set.refocus {
+			in.Focus()
 		}
+		s.set.refocus = false
 		in.OnTextKey(func(k ui.TextKey) bool {
 			ctrl := k.Mods == ui.Ctrl
+			if a.palMenuKey(k) {
+				return true
+			}
 			switch {
 			case k.Key == ui.KeyEscape:
 				a.closePalette()
@@ -1024,7 +1089,7 @@ func (a *App) paletteList(c *ui.Context, p *theme.Palette, groups []palGroup) {
 		if len(s.order) == 0 {
 			// CommandEmpty: py-8 px-4 text-center text-sm.
 			ui.Row(c).Padding(26, 13).Justify(ui.Center).AlignItems(ui.Center).Gap(6.5).Children(func() {
-				if s.searching {
+				if s.searching || s.agentAsk.left > 0 {
 					ui.Spinner(c).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					ui.Text(c, palT().searching).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				} else if s.searchFailed {
@@ -1058,8 +1123,10 @@ func (a *App) paletteList(c *ui.Context, p *theme.Palette, groups []palGroup) {
 func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected bool, selBg ui.Color, last, scrollSelf bool) {
 	s := &a.pal
 	h := float32(palItemH)
-	if r.kind == palThread && r.thread.snippet != "" {
+	if r.kind == palThread && r.thread.snippet != "" || r.kind == palAgent && r.agent.sub != "" {
 		h = palThreadH
+	} else if s.query != "" && (r.kind == palToggle || r.kind == palDeep || r.kind == palNav || r.kind == palSetting) {
+		h = palSetH // palette_settings.go
 	}
 	row := ui.Row(c.Key(r.value)).Height(h).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Radius(radiusSm)
 	if !last {
@@ -1069,7 +1136,7 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 	// cmdk selects on pointermove, not on a list scrolling under a still
 	// pointer.
 	if hovered && s.ptrMoved && !selected {
-		s.sel, selected = r.value, true
+		s.sel, s.touched, selected = r.value, true, true
 	}
 	if selected {
 		row.Background(selBg)
@@ -1116,7 +1183,11 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 				a.kbKeycap(c, p, id)
 			}
 			cur := a.settingAt(it.path)
+			if a.sw.local != nil && s.set.borrowed && it.cycle == nil {
+				cur = a.sw.on(it.path)
+			}
 			switch {
+			case it.cycle != nil && s.query != "": // the cards below say it (palThemeCards)
 			case it.cycle != nil:
 				sv, _ := cur.(string)
 				l := sv
@@ -1128,15 +1199,16 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 				}
 				ui.Text(c, l).FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(0.7)).
 					Padding(1.625, 4.875).Radius(radiusXs).Background(p.Muted.Alpha(0.5)).Shrink(0)
-			case truthy(cur):
-				ui.Icon(c, piToggleRight).Size(iconSize, iconSize).TextColor(p.Primary).Shrink(0)
 			default:
-				ui.Icon(c, piToggleLeft).Size(iconSize, iconSize).TextColor(muted.Alpha(0.5)).Shrink(0)
+				if sSwitch(c.Key("switch"), p, it.tr, truthy(cur)) {
+					besideClicked = true
+					a.paletteToggle(it)
+				}
 			}
 		case palDeep:
-			ui.Icon(c, piSettings).Size(iconSize, iconSize).TextColor(muted).Shrink(0)
-			label(r.deep.tr)
-			ui.Text(c, r.deep.tabTr).FontSize(10).LineHeight(1.0 / 0.7).TextColor(muted.Alpha(0.6)).Shrink(0)
+			besideClicked = a.palSettingRow(c, p, r, r.deep.tr) // palette_settings.go
+		case palSetting:
+			besideClicked = a.palSettingRow(c, p, r, r.hit.title)
 		case palNav:
 			ui.Icon(c, r.nav.icon).Size(iconSize, iconSize).TextColor(muted).Shrink(0)
 			label(r.nav.tr)
@@ -1153,27 +1225,22 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 				MaxLines(1).Ellipsis("…").Shrink(0).MaxWidthPercent(60)
 			ui.Text(c, f.dir).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textXs).LineHeight(lhXs).
 				TextColor(muted.Alpha(0.7)).MaxLines(1).Ellipsis("…")
+		case palAgent:
+			a.palAgentRowView(c, p, r.agent, selected)
 		case palThread:
 			t := r.thread
 			ui.Icon(c, piMessageSquare).Size(iconSize, iconSize).TextColor(muted).Shrink(0)
 			ui.Column(c).Grow(1).Shrink(1).Children(func() {
 				ui.Text(c, t.title).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 				if t.snippet != "" {
-					ui.Text(c, oneLine(t.snippet)).TextAlign(ui.Start).FontSize(textXs).LineHeight(lhXs).TextColor(muted).MaxLines(1).Ellipsis("…")
+					palSnippet(c, p, t.snippet, strings.TrimSpace(s.query)) // palette_agents.go
 				}
 			})
-			if t.project != "" {
-				ui.Row(c).Shrink(0).MaxWidth(140).Gap(3.25).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, apIFolder).Size(11.375, 11.375).TextColor(muted.Alpha(0.7)).Shrink(0)
-					ui.Text(c, t.project).FontSize(textXs).LineHeight(lhXs).TextColor(muted).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-				})
-			}
+			palFrom(c, p, t.project)
 			if t.matches > 0 {
 				ui.Textf(c, "%d matches", t.matches).FontSize(10).LineHeight(1.0 / 0.7).TextColor(muted.Alpha(0.6)).Shrink(0)
 			}
-			if ago := sbShortAgo(t.at, time.Now()); ago != "" { // tells chats of one name apart (Discord: ɴᴇᴋᴏ)
-				ui.Text(c, ago).FontSize(10).LineHeight(1.0 / 0.7).TextColor(muted.Alpha(0.6)).Shrink(0).MinWidth(22).TextAlign(ui.End)
-			}
+			palAgo(c, p, t.at)
 			if a.current != "" && t.id != a.current {
 				b := ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: muted, hoverBg: p.Muted.Alpha(0.5)}.
 					build(c, p, piColumns2, palT().openBeside)
@@ -1185,6 +1252,8 @@ func (a *App) paletteRow(c *ui.Context, p *theme.Palette, r palRow, selected boo
 			}
 		}
 	})
+	s.set.over = s.set.over || besideClicked || row.Hovered()
+	a.palSettingBelow(c, p, r)
 	if clicked && !besideClicked && a.pal.open {
 		a.paletteSelect(r, false)
 	}

@@ -320,36 +320,6 @@ func hdsTabsOf(rows, some []herdr.Conversation) []herdr.Conversation {
 	return out
 }
 
-// hdsWithLeads is found with the lead of each found row listed under another
-// tab's (a swarm's worker: its coordinator) put in before it, so a search
-// that finds a worker shows it under its coordinator.
-func hdsWithLeads(scope, found []herdr.Conversation) []herdr.Conversation {
-	home := hdsHomes(scope)
-	in := map[string]bool{}
-	for _, cv := range found {
-		in[cv.RowID()] = true
-	}
-	lead := map[string]herdr.Conversation{}
-	for _, cv := range scope {
-		if hdsIsLead(cv) {
-			if _, ok := lead[cv.Tab.ID]; !ok {
-				lead[cv.Tab.ID] = cv
-			}
-		}
-	}
-	var out []herdr.Conversation
-	for _, cv := range found {
-		if h := home(cv); h != cv.Tab.ID {
-			if l, ok := lead[h]; ok && !in[l.RowID()] {
-				in[l.RowID()] = true
-				out = append(out, l)
-			}
-		}
-		out = append(out, cv)
-	}
-	return out
-}
-
 // hdsKidDone is whether a child is an agent another started (a swarm's
 // worker, a lead's thread, a helper `hc run --bg` started) that has
 // finished: not at work, not asking, and not the chat on screen. Finished

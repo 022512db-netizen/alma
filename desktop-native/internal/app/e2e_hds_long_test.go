@@ -182,11 +182,11 @@ func hdsLongE2E(t *testing.T, dark bool, scheme string) {
 		sel := a.hdsSelected()
 		ui.Column(c).Width(280).FillHeight().Background(pal.Sidebar).Children(func() {
 			a.hdsHeader(c, pal, sel)
-			a.hdsSearchField(c, pal)
 			a.hdsNav(c, pal, sel)
 		})
 		ui.Box(c).Width(1).FillHeight().Background(pal.Border)
 		ui.Box(c).Grow(1).FillHeight()
+		a.commandPalette(c, pal)
 	})
 	tt.SetDark(dark)
 	a.post = func(fn func()) { p.post(func() { fn(); tt.Frame() }) }
@@ -304,12 +304,23 @@ func hdsLongE2E(t *testing.T, dark bool, scheme string) {
 
 	// Back to all projects; search: "migration" by name, then by content.
 	a.hdsSetProject(herdr.LocalHostID, "")
-	a.hdsOpenSearch()
-	a.hds.search = "migration"
-	hdtSettle(p, tt, 1200*time.Millisecond)
+	a.openPalette()
+	a.pal.query = "migration"
+	tt.Frame()
+	tt.Advance(palDebounce + 16*time.Millisecond) // the typing pause, on the window's clock
+	p.until(t, "the computers' answer", 30*time.Second, tt, func() bool {
+		return a.pal.agentAsk.q == "migration" && a.pal.agentAsk.left == 0
+	})
+	hdtSettle(p, tt, 200*time.Millisecond)
 	away()
-	if !tt.HasText("Approve the schema migration") || !tt.HasText("Move prefs to SQLite") || !tt.HasText("First pass at the Go server") {
-		t.Fatalf("content hits missing: %q", tt.Texts())
+	// By name first; what was only said has the last group, its words shown.
+	rows := strings.Join(palE2ERows(a), "\n")
+	i, j, k := strings.Index(rows, "\nAgent Chats/Approve the schema migration"), strings.Index(rows, "In Agent Chats/Move prefs to SQLite"), strings.Index(rows, "In Agent Chats/First pass at the Go server")
+	if strings.HasPrefix(rows, "Agent Chats/Approve") {
+		i = 0
+	}
+	if i < 0 || j < i || k < i {
+		t.Fatalf("migration found:\n%s", rows)
 	}
 	shot(t, tt, "hds-long-search-"+scheme)
 }

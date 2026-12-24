@@ -556,7 +556,7 @@ func (a *App) modelSelector(c *ui.Context, p *theme.Palette, st *modelPick, visi
 				})
 				ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgIconX).TextColor(p.Foreground).Opacity(0.5)
 			})
-			if trig.Clicked() {
+			if trig.Clicked() || sTakeEnter() {
 				st.open = !st.open
 				if st.open {
 					st.search, st.hi, st.focused = "", 0, false
@@ -709,6 +709,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 		st.open = false
 	}
 
+	sPopUp(st.open)
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgTight, 0, 0, 0)
 		popShadow(panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)

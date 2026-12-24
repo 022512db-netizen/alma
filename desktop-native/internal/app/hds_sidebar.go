@@ -173,7 +173,6 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 		if sel.Reg != nil && screenSide {
 			a.hdsScreenNav(c, p, sel) // Remote Desktop's own side: the computers
 		} else if sel.Reg != nil {
-			a.hdsSearchField(c, p) // hds_search.go
 			a.hdsNav(c, p, sel)
 		}
 		if !collapsed {
@@ -1013,7 +1012,7 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			in.Children(func() {
 				a.bdEntry(c, p, sel)
 				a.lgEntry(c, p, sel)
-				if a.hdsAllHostsOn(sel) && a.hdsSearching() == "" {
+				if a.hdsAllHostsOn(sel) {
 					a.hdsAllList(c, p, sel) // hds_allhosts.go
 				} else {
 					a.hdsList(c, p, sel)
@@ -1045,7 +1044,7 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if s.nyIn {
 		trayEnd = s.nyBottom
 	}
-	tray := a.hdsSearching() == "" && s.navScroll.Y > trayEnd
+	tray := s.navScroll.Y > trayEnd
 	if tray != s.trayGone {
 		s.trayGone = tray
 		c.Invalidate()
@@ -1201,15 +1200,6 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		s.accW = hdsAccWidthGroups(c, nowMs, pinned, list)
 	} else {
 		s.accW = parts.acc.of(hdsDayKeyOf(now), func() float32 { return hdsAccWidthGroups(c, nowMs, pinned, list) })
-	}
-	if q := a.hdsSearching(); q != "" {
-		all := a.hdsConversations(sel, &act, pid)
-		var pins []herdr.Conversation
-		if sel.Host != nil {
-			pins, all = hdsSplitPinned(a.hdsPinnedTabs(sel.Host.ID), all)
-		}
-		a.hdsFound(c, p, sel, q, pins, all, project == nil, activeTab, nowMs) // hds_search.go
-		return
 	}
 	a.hdsMigrateNote(c, p, sel) // the old herdr's chats can move into Herdr Core
 	if len(pinned) > 0 {
@@ -1861,21 +1851,14 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64, fold *hdsRowFold, dim bool) ui.Element {
 	s := &a.hds
 	task := herdr.LatestTask(cv.Pane, cv.Title)
-	// A search found it by what it said: the words around the match stand
-	// in for the subtitle.
-	snip := s.snip
-	if snip.text != "" {
-		task = snip.text
-	}
 	status := hdsRowStatus(cv)
 	if status != herdr.StatusBlocked && status != herdr.StatusWorking && sel.Host != nil && cv.Pane.Agent != "" && !cv.Pane.Sleeping && a.hdsLeadHasWorkingChild(sel.Host.ID, cv.Pane.ID) {
 		status = herdr.StatusWorking
 	}
 	// Magpie's .nav-sub rows are one line: what the agent is on goes in
-	// the tooltip, and only a search's snippet (what it found) or a retro
-	// look keeps a second line.
+	// the tooltip, and only a retro look keeps a second line.
 	var tip []string
-	if task != "" && snip.text == "" && !w3On() {
+	if task != "" && !w3On() {
 		tip = append(tip, task)
 		task = ""
 	}
@@ -2043,9 +2026,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				lit = a.sbLamp(c, p, b, t, "hds:"+cv.RowID(), ink, active || s.drag != nil || s.ctxMenu != nil) // sidebar_lamp.go: Magpie's nav lamp, as Alma's rows
 				lit.lightAll(sbInk{m, hdsAgentMarkInk(p)}, sbInk{bell, p.Foreground.Alpha(0.3)})                // a lit row's mark is the grey one (muted: !active)
 			}
-			if snip.text != "" {
-				dimEl(hdsSnippetText(c, p, snip))
-			} else if task != "" {
+			if task != "" {
 				dimEl(ui.Text(c, task).FontSize(11.5).LineHeight(15.0 / 11.5).TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…"))
 			}
 			if inSplit {

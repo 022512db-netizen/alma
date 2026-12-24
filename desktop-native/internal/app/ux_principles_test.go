@@ -297,24 +297,6 @@ func TestVacuouslyTrueGuards(t *testing.T) {
 	if uxNonEmptyAll([]int{2, 3}, func(x int) bool { return x%2 == 0 }) {
 		t.Fatal("slice with failing element should return false")
 	}
-
-	// Herdr content search: while in-flight (want == key && got != key),
-	// hdsContentSearching must be true so the sidebar shows Searching… rather
-	// than vacuously claiming "No matching chats".
-	a := &App{}
-	sel := hdsSel{
-		Host:  &herdr.Host{ID: "mac1"},
-		Store: &herdr.Store{},
-	}
-	a.hds.hits.want = "mac1\x00hello"
-	a.hds.hits.got = ""
-	if !a.hdsContentSearching(sel, "hello") {
-		t.Fatal("expected hdsContentSearching=true while remote search is in flight")
-	}
-	a.hds.hits.got = "mac1\x00hello"
-	if a.hdsContentSearching(sel, "hello") {
-		t.Fatal("expected hdsContentSearching=false once computer answered")
-	}
 }
 
 func TestWave2DesktopUXPrinciples(t *testing.T) {

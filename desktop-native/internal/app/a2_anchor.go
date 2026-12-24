@@ -51,6 +51,10 @@ func a2Card(id string, c *ui.Context, p *theme.Palette, fn func()) ui.Element {
 // a2Mark scrolls el into view the frame its anchor arrives and highlights
 // it for 2s.
 func a2Mark(c *ui.Context, p *theme.Palette, id string, el ui.Element) ui.Element {
+	if sCap != nil { // settings_capture.go: the page is read, not drawn
+		sCap.mark(id, el)
+		return el
+	}
 	if id == "" || a2Anc.id != id {
 		return el
 	}
