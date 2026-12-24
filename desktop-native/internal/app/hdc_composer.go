@@ -488,7 +488,7 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 	// session and delivers the message once ready (Discord: Taichi94).
 	if ps.sel != nil && ps.sel.Pane.Disconnected != nil && ps.sel.Pane.CanRestart() {
 		d.text, d.atts, d.cites, d.quote, d.caret, d.interrupt = "", nil, nil, nil, 0, false
-		hdcPrefDel(hdcDraftKey(ps.key))
+		artPrefDel(hdcDraftKey(ps.key))
 		a.hdcRestartAgent(ps.sel, msg)
 		return
 	}
@@ -816,7 +816,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		if d.text != "" {
 			artPrefSet(hdcDraftKey(ps.key), d.text)
 		} else {
-			hdcPrefDel(hdcDraftKey(ps.key))
+			artPrefDel(hdcDraftKey(ps.key))
 		}
 	}
 }

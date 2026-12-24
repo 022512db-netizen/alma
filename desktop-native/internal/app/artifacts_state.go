@@ -8,6 +8,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -271,7 +272,7 @@ func artPrefGet(key string, out any) bool {
 	return ok && json.Unmarshal(raw, out) == nil
 }
 
-// artPrefSet stores key and writes the file in the background.
+// artPrefSet stores key; the file follows (local_store.go).
 func artPrefSet(key string, v any) {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -279,24 +280,46 @@ func artPrefSet(key string, v any) {
 	}
 	artPrefsMu.Lock()
 	artPrefsLoad()[key] = b
-	all, _ := json.Marshal(artPrefsData)
 	artPrefsMu.Unlock()
-	if webPrefWrite("ui-prefs.json", all) {
+	artPrefsChanged()
+}
+
+// artPrefDel is localStorage.removeItem.
+func artPrefDel(key string) {
+	artPrefsMu.Lock()
+	m := artPrefsLoad()
+	_, ok := m[key]
+	delete(m, key)
+	artPrefsMu.Unlock()
+	if ok {
+		artPrefsChanged()
+	}
+}
+
+// artPrefsChanged has the prefs written after a change.
+func artPrefsChanged() {
+	if webBuild { // a tab can close any time, and has no file
+		artPrefsMu.Lock()
+		all, _ := json.Marshal(artPrefsData)
+		artPrefsMu.Unlock()
+		webPrefWrite("ui-prefs.json", all)
 		return
 	}
 	p := artPrefsPath()
-	if p == "" {
-		return
-	}
-	go func() {
+	localFiles.later(p, func() []byte {
 		artPrefsMu.Lock()
-		defer artPrefsMu.Unlock()
-		if artPrefsPath() != p {
-			return // the prefs moved on (a finished test's temp file)
+		if artPrefsData == nil || artPrefsFrom != p {
+			artPrefsMu.Unlock()
+			return nil // the prefs moved on (a finished test's temp file)
 		}
-		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		_ = os.WriteFile(p, all, 0o644)
-	}()
+		m := maps.Clone(artPrefsData) // a value is replaced, never changed
+		artPrefsMu.Unlock()
+		all, err := json.Marshal(m)
+		if err != nil {
+			return nil
+		}
+		return all
+	})
 }
 
 func artPrefBool(key string, def bool) bool {

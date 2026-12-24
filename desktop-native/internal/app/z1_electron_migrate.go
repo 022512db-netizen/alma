@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -25,6 +27,11 @@ import (
 // Z1MigrateElectron runs before the first window and is idempotent: the
 // window state converts only from Electron's format, and the
 // localStorage import runs once, recorded by a marker file.
+//
+// Electron's localStorage database held every site opened in Alma's browser
+// too, and until 0.4.3013 the import took them all: thousands of a site's
+// keys, megabytes written again with every setting that changed (postmortem
+// 434). z1DropSiteKeys takes them out of what an earlier version imported.
 
 // z1ElectronUserData is Electron's app.getPath('userData') of the "alma"
 // package; tests point it elsewhere.
@@ -56,7 +63,7 @@ var z1MarkerPath = func() string {
 }
 
 // z1LSMaxValue skips values larger than this (caches, drafts of whole
-// documents): ui-prefs.json is rewritten whole on every change.
+// documents): ui-prefs.json is rewritten whole when something changes.
 const z1LSMaxValue = 64 << 10
 
 // Z1AppImageExitAfterInstall reports whether electron-updater's
@@ -85,13 +92,33 @@ func Z1MigrateElectron() {
 	if marker == "" {
 		return
 	}
-	if _, err := os.Stat(marker); err == nil {
+	ldb := filepath.Join(old, "Local Storage", "leveldb")
+	if b, err := os.ReadFile(marker); err == nil {
+		if strings.TrimSpace(string(b)) == "1" { // imported with the sites' keys
+			z1Background(func() {
+				z1DropSiteKeys(ldb)
+				_ = os.WriteFile(marker, []byte(z1MarkerDone), 0o644)
+			})
+		}
 		return
 	}
-	z1ImportLocalStorage(filepath.Join(old, "Local Storage", "leveldb"))
+	z1ImportLocalStorage(ldb)
 	z1RemoveUpdaterCache()
 	_ = os.MkdirAll(filepath.Dir(marker), 0o755)
-	_ = os.WriteFile(marker, []byte("1\n"), 0o644)
+	_ = os.WriteFile(marker, []byte(z1MarkerDone), 0o644)
+}
+
+// z1MarkerDone is what the marker says once only Alma's own keys are in the
+// native stores; an import that took the sites' keys too wrote "1".
+const z1MarkerDone = "2\n"
+
+// z1Background runs fn once the start is over; tests run it at once.
+var z1Background = func(fn func()) { time.AfterFunc(5*time.Second, fn) }
+
+// z1OwnOrigin is whether origin is Alma's own page: the packaged app's
+// (file://) or its dev server's, rather than a site open in its browser.
+func z1OwnOrigin(origin string) bool {
+	return strings.HasPrefix(origin, "file://") || origin == "http://localhost:5173"
 }
 
 func z1SameDir(a, b string) bool {
@@ -171,9 +198,10 @@ func z1CopyIfAbsent(src, dst string) {
 	_ = os.WriteFile(dst, b, 0o644)
 }
 
-// z1LSReadAll reads every live localStorage key of the leveldb at dir,
-// preferring the packaged app's file:// origin over a dev server's.
-func z1LSReadAll(dir string) map[string]string {
+// z1LSReadAll reads every live localStorage key of the leveldb at dir whose
+// origin passes from (nil: any), preferring the packaged app's file:// origin
+// over the others.
+func z1LSReadAll(dir string, from func(origin string) bool) map[string]string {
 	files, _ := os.ReadDir(dir)
 	type ent struct {
 		c3LSEntry
@@ -189,6 +217,9 @@ func z1LSReadAll(dir string) map[string]string {
 			return
 		}
 		origin, enc, raw := string(userKey[1:i]), userKey[i+1], userKey[i+2:]
+		if from != nil && !from(origin) {
+			return
+		}
 		var key string
 		switch enc {
 		case 1:
@@ -248,20 +279,85 @@ func z1LSReadAll(dir string) map[string]string {
 	return out
 }
 
+// z1LSImported is what the import takes of ls.
+func z1LSImported(ls map[string]string) map[string]string {
+	for k, v := range ls {
+		if len(v) > z1LSMaxValue || strings.HasPrefix(k, "META:") {
+			delete(ls, k)
+		}
+	}
+	return ls
+}
+
+// z1PrefValue is localStorage's string v as ui-prefs.json holds it: JSON as
+// such, another string as a JSON string.
+func z1PrefValue(v string) json.RawMessage {
+	if json.Valid([]byte(v)) {
+		return json.RawMessage(v)
+	}
+	b, _ := json.Marshal(v)
+	return b
+}
+
+// z1DropSiteKeys takes the sites' keys an earlier import brought in out of
+// the native stores: those Alma's own pages never had and whose value is
+// still the site's, as the old database, which stays as it is, proves. What
+// it can't prove stays.
+func z1DropSiteKeys(dir string) {
+	sites := z1LSImported(z1LSReadAll(dir, nil)) // as that import read them
+	for k := range z1LSReadAll(dir, z1OwnOrigin) {
+		delete(sites, k)
+	}
+	if len(sites) == 0 {
+		return
+	}
+	same := func(a, b json.RawMessage) bool { // as the file writes them: no spaces, < escaped
+		x, errA := json.Marshal(a)
+		y, errB := json.Marshal(b)
+		return errA == nil && errB == nil && bytes.Equal(x, y)
+	}
+	artPrefsMu.Lock()
+	kept := map[string]json.RawMessage{} // a new map: one made small keeps its size
+	held := artPrefsLoad()
+	n := len(held)
+	for k, raw := range held {
+		if v, ok := sites[k]; !ok || !same(raw, z1PrefValue(v)) {
+			kept[k] = raw
+		}
+	}
+	artPrefsData = kept
+	n -= len(kept)
+	artPrefsMu.Unlock()
+	if n > 0 {
+		artPrefsChanged()
+	}
+	cvLocalGet("") // loads
+	cvLocal.mu.Lock()
+	own := map[string]string{}
+	for k, held := range cvLocal.m {
+		if v, ok := sites[k]; !ok || held != v {
+			own[k] = held
+		}
+	}
+	m := len(cvLocal.m) - len(own)
+	cvLocal.m = own
+	cvLocal.mu.Unlock()
+	if m > 0 {
+		cvLocalChanged()
+	}
+	LocalFlush() // before the marker says it is done
+	log.Printf("localStorage import: took %d and %d keys of sites back out", n, m)
+}
+
 // z1ImportLocalStorage merges the Electron localStorage into the native
 // stores that stand in for it, never over a key the native app has set:
 // ui-prefs.json (artPrefs: JSON values as such, other strings as JSON
 // strings), native-local-storage.json (cvLocal), native-ui-local.json
 // (pmLocal), and the files of the debug panel and the crew panel.
 func z1ImportLocalStorage(dir string) {
-	ls := z1LSReadAll(dir)
+	ls := z1LSImported(z1LSReadAll(dir, z1OwnOrigin))
 	if len(ls) == 0 {
 		return
-	}
-	for k, v := range ls {
-		if len(v) > z1LSMaxValue || strings.HasPrefix(k, "META:") {
-			delete(ls, k)
-		}
 	}
 	// ui-prefs.json
 	artPrefsMu.Lock()
@@ -271,12 +367,7 @@ func z1ImportLocalStorage(dir string) {
 		if _, ok := prefs[k]; ok {
 			continue
 		}
-		if json.Valid([]byte(v)) {
-			prefs[k] = json.RawMessage(v)
-		} else {
-			b, _ := json.Marshal(v)
-			prefs[k] = b
-		}
+		prefs[k] = z1PrefValue(v)
 		n++
 	}
 	if p := artPrefsPath(); p != "" && n > 0 {

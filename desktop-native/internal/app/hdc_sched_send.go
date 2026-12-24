@@ -128,7 +128,7 @@ func (a *App) hdcSsSchedule(ps *hdcPaneSt, text string, at time.Time, fromDraft 
 			ps.ssLocal(s)
 			if d := a.hdcSt().draft(key); fromDraft && d.text == draft && !d.sending && d.edit == "" {
 				d.text, d.atts, d.cites, d.quote, d.caret = "", nil, nil, nil, 0
-				hdcPrefDel(hdcDraftKey(key))
+				artPrefDel(hdcDraftKey(key))
 			}
 		})
 	}()

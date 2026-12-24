@@ -1,11 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"unicode/utf16"
 
@@ -134,6 +137,97 @@ func TestZ1MigrateElectron(t *testing.T) {
 	Z1MigrateElectron()
 	if b, _ := os.ReadFile(filepath.Join(native, "window-state.json")); string(b) != `{"main":{"x":1,"y":2,"width":800,"height":600}}` {
 		t.Fatalf("native state replaced: %s", b)
+	}
+}
+
+// z1SitesDB is a localStorage database with Alma's keys and those of sites
+// opened in its browser.
+func z1SitesDB(t *testing.T, old string) (dir string) {
+	dir = filepath.Join(old, "Local Storage", "leveldb")
+	c3Must(t, os.MkdirAll(dir, 0o755))
+	key := func(origin, k string) []byte { return []byte("_" + origin + "\x00\x01" + k) }
+	val := func(v string) []byte { return append([]byte{1}, v...) }
+	c3Must(t, os.WriteFile(filepath.Join(dir, "000007.log"), c3TestLog(c3TestBatch(10,
+		c3TestOp{key: key("file://", "alma.unreadThreadIds"), val: val(`["t1"]`)},
+		c3TestOp{key: key("file://", "theme"), val: val("dark")},
+		c3TestOp{key: key("http://localhost:5173", "i18nextLng"), val: val("ja")},
+		c3TestOp{key: key("https://www.example.com", "theme"), val: val("site-theme")},
+		c3TestOp{key: key("https://www.example.com", "nav-v1"), val: val(`{ "items": [1, 2], "html": "<b>&" }`)},
+		c3TestOp{key: key("https://www.example.com", "visits"), val: val("not json")},
+		c3TestOp{key: key("http://localhost:3000", "app"), val: val("7")},
+		c3TestOp{key: key("https://www.example.com", "shared"), val: val("1")},
+	)), 0o644))
+	return dir
+}
+
+// The sites open in Electron Alma's browser kept their localStorage in the
+// same database: none of it is the app's.
+func TestZ1ImportLeavesSitesOut(t *testing.T) {
+	old, _, _ := z1Sandbox(t, false)
+	z1SitesDB(t, old)
+	Z1MigrateElectron()
+	artPrefsMu.Lock()
+	got := len(artPrefsLoad())
+	artPrefsMu.Unlock()
+	var theme, lng string
+	if artPrefGet("theme", &theme); theme != "dark" {
+		t.Errorf("theme %q", theme)
+	}
+	if artPrefGet("i18nextLng", &lng); lng != "ja" {
+		t.Errorf("i18nextLng %q", lng)
+	}
+	if got != 3 || len(cvLocal.m) != 3 {
+		t.Errorf("imported %d prefs and %d keys, want Alma's 3", got, len(cvLocal.m))
+	}
+}
+
+// What an earlier version imported from them goes, once, and nothing else:
+// not a key Alma's page had as well, nor one the app has written since.
+func TestZ1DropsSiteKeysImportedBefore(t *testing.T) {
+	old, _, _ := z1Sandbox(t, false)
+	dir := z1SitesDB(t, old)
+	was := z1Background
+	z1Background = func(fn func()) { fn() }
+	t.Cleanup(func() { z1Background = was })
+	before, err := os.ReadFile(filepath.Join(dir, "000007.log"))
+	c3Must(t, err)
+	// The stores as that import left them, and used since.
+	for k, v := range z1LSImported(z1LSReadAll(dir, nil)) {
+		artPrefSet(k, z1PrefValue(v))
+		cvLocalSet(k, v)
+	}
+	artPrefSet("shared", 2)
+	cvLocalSet("shared", "2")
+	artPrefSet("alma.newChat.draft", "hi")
+	c3Must(t, os.WriteFile(z1MarkerPath(), []byte("1\n"), 0o644))
+
+	Z1MigrateElectron()
+
+	want := []string{"alma.newChat.draft", "alma.unreadThreadIds", "i18nextLng", "shared", "theme"}
+	// As after a restart: both read from their files.
+	artPrefsMu.Lock()
+	artPrefsData = nil
+	got := slices.Sorted(maps.Keys(artPrefsLoad()))
+	artPrefsMu.Unlock()
+	if !slices.Equal(got, want) {
+		t.Errorf("prefs hold %v, want %v", got, want)
+	}
+	cvLocal.loaded = false
+	cvLocalGet("")
+	if got := slices.Sorted(maps.Keys(cvLocal.m)); !slices.Equal(got, want[1:]) {
+		t.Errorf("the local store holds %v, want %v", got, want[1:])
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, "000007.log")); !bytes.Equal(before, after) {
+		t.Error("the old database was changed")
+	}
+	if b, _ := os.ReadFile(z1MarkerPath()); string(b) != z1MarkerDone {
+		t.Errorf("marker %q", b)
+	}
+	// Once: a key of that name set from now on stays.
+	artPrefSet("nav-v1", json.RawMessage(`{"items":[1,2]}`))
+	Z1MigrateElectron()
+	if raw := (json.RawMessage)(nil); !artPrefGet("nav-v1", &raw) {
+		t.Error("cleaned twice")
 	}
 }
 

@@ -283,6 +283,7 @@ func updRestartsOn(now time.Time) int {
 
 func updCountRestart(now time.Time) {
 	cvLocalSet(updRestartsKey, updDay(now)+" "+strconv.Itoa(updRestartsOn(now)+1))
+	LocalFlush() // counted before the restart it counts
 }
 
 // updUsedUp reports whether today's automatic restarts are used up.

@@ -18,8 +18,6 @@ package app
 import (
 	"bytes"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -630,15 +628,10 @@ func cvSplitLocalDel(keys ...string) {
 	for _, k := range keys {
 		delete(cvLocal.m, k)
 	}
-	if n == len(cvLocal.m) {
-		cvLocal.mu.Unlock()
-		return
-	}
-	b, err := json.Marshal(cvLocal.m)
+	n -= len(cvLocal.m)
 	cvLocal.mu.Unlock()
-	if p := cvLocalPath(); p != "" && err == nil {
-		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		_ = os.WriteFile(p, b, 0o644)
+	if n > 0 {
+		cvLocalChanged()
 	}
 }
 

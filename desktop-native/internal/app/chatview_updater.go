@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -118,28 +119,38 @@ func cvLocalSet(key, value string) {
 	cvLocalGet(key) // loads
 	cvLocal.mu.Lock()
 	cvLocal.m[key] = value
-	b, err := json.Marshal(cvLocal.m)
 	cvLocal.mu.Unlock()
-	if p := cvLocalPath(); p != "" && err == nil {
-		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		_ = os.WriteFile(p, b, 0o644)
-	}
+	cvLocalChanged()
 }
 
 func cvLocalDel(key string) {
 	cvLocalGet(key) // loads
 	cvLocal.mu.Lock()
-	if _, ok := cvLocal.m[key]; !ok {
-		cvLocal.mu.Unlock()
-		return
-	}
+	_, ok := cvLocal.m[key]
 	delete(cvLocal.m, key)
-	b, err := json.Marshal(cvLocal.m)
 	cvLocal.mu.Unlock()
-	if p := cvLocalPath(); p != "" && err == nil {
-		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		_ = os.WriteFile(p, b, 0o644)
+	if ok {
+		cvLocalChanged()
 	}
+}
+
+// cvLocalChanged has the file written after a change (local_store.go).
+func cvLocalChanged() {
+	p := cvLocalPath()
+	localFiles.later(p, func() []byte {
+		cvLocal.mu.Lock()
+		if !cvLocal.loaded || cvLocal.from != p {
+			cvLocal.mu.Unlock()
+			return nil // the store moved on (a finished test's temp file)
+		}
+		m := maps.Clone(cvLocal.m)
+		cvLocal.mu.Unlock()
+		b, err := json.Marshal(m)
+		if err != nil {
+			return nil
+		}
+		return b
+	})
 }
 
 // ---- updateBadgeSkip.ts ----

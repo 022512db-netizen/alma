@@ -143,8 +143,10 @@ func main() {
 		}()
 	})
 	mygo.App.OnQuit(func() {
-		app.Gb1Flush() // gb1_posthog.go: send what is queued, ≤2s
+		app.LocalFlush() // local_store.go: the last moment's drafts and settings, before any wait
+		app.Gb1Flush()   // gb1_posthog.go: send what is queued, ≤2s
 		a.Close()
+		app.LocalFlush() // and what closing changed
 		if s := server.Load(); s != nil && s.Owned {
 			s.Stop()
 		}

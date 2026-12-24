@@ -348,7 +348,7 @@ func (a *App) hdcDisconnectedBar(c *ui.Context, p *theme.Palette, s *hdcState, p
 							thenPrompt = hdQuoteSend(d.quote, thenPrompt)
 						}
 						d.text, d.atts, d.cites, d.quote, d.caret = "", nil, nil, nil, 0
-						hdcPrefDel(hdcDraftKey(ps.key))
+						artPrefDel(hdcDraftKey(ps.key))
 					}
 					a.hdcRestartAgent(sel, thenPrompt)
 				}

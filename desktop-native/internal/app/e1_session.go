@@ -7,12 +7,6 @@ package app
 // earlier build kept under alma:c4-browser-sessions is folded in once and
 // the old key dropped.
 
-import (
-	"encoding/json"
-	"os"
-	"path/filepath"
-)
-
 // e1C4ReadSessions is c4ReadSessions over the dock's records.
 func e1C4ReadSessions() map[string]c4Session {
 	e1C4Migrate()
@@ -98,28 +92,5 @@ func e1C4Migrate() {
 	if changed {
 		artPrefSet(c1ArtSessionsKey, c1ArtCapSessions(m, c1ArtMaxSessions))
 	}
-	e1PrefDel(c4SessionsKey)
-}
-
-// e1PrefDel removes key from the prefs file.
-func e1PrefDel(key string) {
-	artPrefsMu.Lock()
-	prefs := artPrefsLoad()
-	if _, ok := prefs[key]; !ok {
-		artPrefsMu.Unlock()
-		return
-	}
-	delete(prefs, key)
-	all, _ := json.Marshal(artPrefsData)
-	artPrefsMu.Unlock()
-	p := artPrefsPath()
-	if p == "" {
-		return
-	}
-	go func() {
-		artPrefsMu.Lock()
-		defer artPrefsMu.Unlock()
-		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		_ = os.WriteFile(p, all, 0o644)
-	}()
+	artPrefDel(c4SessionsKey)
 }

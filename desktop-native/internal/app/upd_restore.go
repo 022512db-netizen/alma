@@ -227,6 +227,7 @@ func (a *App) updSaveRestore() {
 		return
 	}
 	cvLocalSet(updRestoreKey, string(b))
+	LocalFlush() // the app is about to quit
 }
 
 // updRestartUser is "Restart Now" from the Software Update dialog or
@@ -277,6 +278,7 @@ func updTakeRestore() (*updRestoreSnapshot, bool) {
 		return nil, false
 	}
 	cvLocalDel(updRestoreKey)
+	LocalFlush() // once, even when what it opens brings the app down
 	return updParseRestore(raw)
 }
 
