@@ -1,8 +1,10 @@
 package telegrambridge
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -84,13 +86,17 @@ func TestG39bGroupBranch(t *testing.T) {
 		return len(rig.external) == 2
 	})
 	rig.mu.Lock()
-	if m := rig.external[0]; m.Reason != "owner_mention" || !m.IsGroup || m.ChatTitle != "Club" || m.FromName != "Amy" || m.MessageID != 2 {
+	external := slices.Clone(rig.external)
+	rig.mu.Unlock()
+	// Each notice is sent on its own goroutine: a busy machine may deliver
+	// them the other way round.
+	slices.SortFunc(external, func(a, b ExternalMsg) int { return cmp.Compare(a.MessageID, b.MessageID) })
+	if m := external[0]; m.Reason != "owner_mention" || !m.IsGroup || m.ChatTitle != "Club" || m.FromName != "Amy" || m.MessageID != 2 {
 		t.Fatalf("mention %+v", m)
 	}
-	if m := rig.external[1]; m.Reason != "owner_reply" || m.Text != "agreed" {
+	if m := external[1]; m.Reason != "owner_reply" || m.Text != "agreed" {
 		t.Fatalf("reply %+v", m)
 	}
-	rig.mu.Unlock()
 
 	// An ignored user is kept in the history only; an expired entry is not
 	// ignored.
