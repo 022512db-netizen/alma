@@ -153,7 +153,9 @@ func applyGatewayLimits(stored []any, items []any, apiFormats bool) []any {
 // removed or changed in Magpie left its models in Alma's list, and each had
 // to be switched off by hand (Discord: xiaoyumuxi). A model added by hand
 // stays, and an empty list proves nothing (Magpie starting, or not signed
-// in), so it drops nothing.
+// in), so it drops nothing. Nor does a short list, right after a start, say a
+// model is gone for good, and what the user set on one (its context window)
+// went with it: a model with settings of its own stays (Discord: Blues).
 func dropGoneMagpieModels(stored []any, items []any) []any {
 	listed := map[string]bool{}
 	for _, it := range items {
@@ -169,7 +171,7 @@ func dropGoneMagpieModels(stored []any, items []any) []any {
 	next := make([]any, 0, len(stored))
 	for _, m := range stored {
 		if model, ok := jsonx.AsObject(m); ok && model.Val("isManual") != true {
-			if id, ok := model.Val("id").(string); ok && !listed[id] {
+			if id, ok := model.Val("id").(string); ok && !listed[id] && !hasOwnSettings(model) {
 				continue
 			}
 		}
@@ -179,6 +181,22 @@ func dropGoneMagpieModels(stored []any, items []any) []any {
 		return nil
 	}
 	return next
+}
+
+// hasOwnSettings is hasOwnSettings: the user set something on this model
+// itself, which a fetch never does.
+func hasOwnSettings(model *jsonx.Object) bool {
+	for _, k := range []string{"capabilityOverrides", "providerOptions", "customHeaders", "extraBody", "imageGenerationMode"} {
+		v := model.Val(k)
+		if o, ok := jsonx.AsObject(v); ok {
+			if o.Len() > 0 {
+				return true
+			}
+		} else if jsonx.Truthy(v) {
+			return true
+		}
+	}
+	return false
 }
 
 // gatewayModelsURLs is gatewayModelsUrls: the /models URLs to try.

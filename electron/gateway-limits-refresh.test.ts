@@ -123,6 +123,17 @@ describe('dropGoneMagpieModels', () => {
         expect(dropGoneMagpieModels(stored, [])).toBeNull();
         expect(dropGoneMagpieModels(stored, [{ id: 'm1' }, { id: 'gone' }])).toBeNull();
     });
+
+    it('keeps a model with settings of its own when the list is short (Discord: Blues)', () => {
+        const own = [
+            { id: 'm1', name: 'M1' },
+            { id: 'window', name: 'Window', capabilityOverrides: { contextWindow: 400_000 } },
+            { id: 'body', name: 'Body', extraBody: { a: 1 } },
+            { id: 'image', name: 'Image', imageGenerationMode: 'images' },
+            { id: 'empty', name: 'Empty', capabilityOverrides: {} },
+        ] as StoredProviderModel[];
+        expect(dropGoneMagpieModels(own, [{ id: 'm1' }])?.map(m => m.id)).toEqual(['m1', 'window', 'body', 'image']);
+    });
 });
 
 describe('applyGatewayLimits duplicate IDs (Magpie chat + image)', () => {

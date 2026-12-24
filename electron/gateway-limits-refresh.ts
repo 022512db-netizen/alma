@@ -97,7 +97,10 @@ export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown
  * one is still there. A provider removed or changed in Magpie left its models
  * in Alma's list, and each had to be switched off by hand (Discord:
  * xiaoyumuxi). A model added by hand stays, and an empty list proves nothing
- * (Magpie starting, or not signed in), so it drops nothing.
+ * (Magpie starting, or not signed in), so it drops nothing. Nor does a short
+ * list, right after a start, say a model is gone for good, and what the user
+ * set on one (its context window) went with it: a model with settings of its
+ * own stays (Discord: Blues).
  */
 export function dropGoneMagpieModels(stored: StoredProviderModel[], items: unknown[]): StoredProviderModel[] | null {
     const listed = new Set<string>();
@@ -106,8 +109,19 @@ export function dropGoneMagpieModels(stored: StoredProviderModel[], items: unkno
         if (typeof id === 'string') listed.add(id);
     }
     if (listed.size === 0) return null;
-    const next = stored.filter(m => !m || m.isManual === true || typeof m.id !== 'string' || listed.has(m.id));
+    const next = stored.filter(
+        m => !m || m.isManual === true || typeof m.id !== 'string' || listed.has(m.id) || hasOwnSettings(m)
+    );
     return next.length === stored.length || next.length === 0 ? null : next;
+}
+
+/** The user set something on this model itself, which a fetch never does. */
+function hasOwnSettings(model: StoredProviderModel): boolean {
+    const m = model as unknown as Record<string, unknown>;
+    return ['capabilityOverrides', 'providerOptions', 'customHeaders', 'extraBody', 'imageGenerationMode'].some(key => {
+        const value = m[key];
+        return value && typeof value === 'object' ? Object.keys(value).length > 0 : Boolean(value);
+    });
 }
 
 type ProviderRow = {

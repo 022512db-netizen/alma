@@ -235,6 +235,32 @@ func TestGatewayLimitsMagpieDropsGoneModels(t *testing.T) {
 	}
 }
 
+// A list Magpie answers while some of its providers are still starting is
+// short, not empty: a model the user set something on keeps it (Discord:
+// Blues, whose context window was back at its old size after a restart).
+func TestGatewayLimitsShortMagpieListKeepsOwnSettings(t *testing.T) {
+	r := newRig(t)
+	r.up.handle = func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"data":[{"id":"m1"}]}`))
+	}
+	kept := `{"id":"window","name":"Window","capabilityOverrides":{"contextWindow":400000}},` +
+		`{"id":"options","name":"Options","providerOptions":{"a":{"b":1}}},` +
+		`{"id":"headers","name":"Headers","customHeaders":{"x-a":"1"}},` +
+		`{"id":"body","name":"Body","extraBody":{"a":1}},` +
+		`{"id":"image","name":"Image","imageGenerationMode":"images"}`
+	r.insert(t, map[string]any{"id": "magpie", "type": "custom", "baseURL": r.url + "/gw",
+		"availableModels": `[{"id":"m1","name":"M1"},` + kept + `,{"id":"plain","name":"Plain"},{"id":"empty","name":"Empty","capabilityOverrides":{},"extraBody":null}]`})
+	(&GatewayLimits{Service: r.svc}).refresh(context.Background(), true)
+	var got string
+	if err := r.db.QueryRow(`select available_models from providers where id = 'magpie'`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := `[{"id":"m1","name":"M1"},` + kept + `]`; got != want {
+		t.Fatalf("magpie models %s, want %s", got, want)
+	}
+}
+
 // Magpie with X-Magpie-Drawers lists a dual-mode chat+image model twice (chat
 // first, kind: "image" second); keep the first item's limits and apiFormat.
 func TestApplyGatewayLimitsKeepsFirstDuplicateID(t *testing.T) {
