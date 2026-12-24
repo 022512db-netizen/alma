@@ -244,6 +244,36 @@ function cases(): Case[] {
         }
     }
 
+    // Providers whose SDK reads the options under a key of its own.
+    const ownKeyed: Record<string, Prov> = {
+        'custom-chat': P['custom-chat'],
+        'custom-chat-openai-name': db('custom', { name: 'openai' }),
+        'custom-responses': P['custom-responses'],
+        'custom-google': P['custom-google'],
+        'custom-anthropic': P['custom-anthropic'],
+        'custom-noname': P['custom-noname'],
+        moonshot: db('moonshot'),
+        volcengine: P.volcengine,
+        'zai-coding-plan': db('zai-coding-plan'),
+        ollama: db('ollama'),
+        'kimi-coding-plan': P['kimi-coding-plan'],
+        'plugin-compatible': P['plugin-compatible'],
+    };
+    const ownUsers: unknown[] = [
+        { thinking: { type: 'disabled' }, enable_thinking: false, store: false },
+        { openai: { enable_thinking: false, store: false, reasoningSummary: 'auto' } },
+        { My: { thinking_budget: 1 }, volcengine: { a: 1 }, 'zai-coding-plan': { b: 2 } },
+        { openai: { x: 1, y: 1 }, My: { y: 2 }, moonshot: { y: 3 } },
+    ];
+    for (const [i, user] of ownUsers.entries()) {
+        for (const [p, prov] of Object.entries(ownKeyed)) {
+            add(`user-own-${i}-${p}`, req(prov, 'gpt-5.2', 'xhigh', { userProviderOptions: user }));
+        }
+        for (const model of ['gpt-5.2', 'glm-5', 'kimi-k2', 'gemini-3-pro-preview']) {
+            add(`user-own-${i}-opencode-go-${model}`, req(P['opencode-go-stored'], model, 'xhigh', { userProviderOptions: user }));
+        }
+    }
+
     // What Go hands back to Node.
     add('fallback-nonascii-model', req(P.openai, 'gpt-5.2-ü', 'default'), true);
     add('fallback-user-string', req(P.openai, 'gpt-5.2', 'default', { userProviderOptions: 'abc' }), true);

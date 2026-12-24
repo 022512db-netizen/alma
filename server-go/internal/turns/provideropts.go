@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -469,6 +470,50 @@ func poLog(msg string, userOptions bool) *jsjson.Object {
 
 var poKnownProviderKeys = map[string]bool{"openai": true, "anthropic": true, "google": true, "openrouter": true, "deepseek": true, "azure": true}
 
+// poResponsesOnly are options only the Responses API has. On a
+// chat-completions body they are unknown fields, which strict gateways answer
+// with a 400; a user who wants one there has the model's Extra Body.
+var poResponsesOnly = map[string]bool{"store": true, "include": true, "reasoningSummary": true, "promptCacheKey": true, "contextManagement": true}
+
+func poChatOptions(o *jsjson.Object) *jsjson.Object {
+	out := jsjson.NewObject()
+	for _, k := range o.Keys() {
+		if !poResponsesOnly[k] {
+			v, _ := o.Get(k)
+			out.Set(k, v)
+		}
+	}
+	return out
+}
+
+// poOwnKey is the options key of a provider served by the OpenAI-compatible
+// SDK (the name it is created with), "" for the others.
+func poOwnKey(req *TurnProviderOptionsRequest, sdk, ptype, ocgFormat string) string {
+	if req.IsPluginProvider {
+		if sdk == "openai-compatible" {
+			return "plugin-" + req.ProviderID
+		}
+		return ""
+	}
+	switch ptype {
+	case "custom":
+		if req.Provider.APIFormat == "anthropic" || req.Provider.Name == nil {
+			return ""
+		}
+		first, _, _ := strings.Cut(*req.Provider.Name, ".")
+		if key := jsTrim(first); key != "__proto__" {
+			return key
+		}
+	case "moonshot", "volcengine", "zai-coding-plan", "ollama":
+		return ptype
+	case "opencode-go":
+		if ocgFormat == "openai-chat" {
+			return ptype
+		}
+	}
+	return ""
+}
+
 // ComputeProviderOptions is computeTurnProviderOptions.
 func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, error) {
 	modelID := req.ModelID
@@ -749,7 +794,14 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 			}
 			return nil
 		}
-		nested := false
+		// The key this provider's own SDK instance reads its options under.
+		ownKey := poOwnKey(req, sdk, ptype, ocgFormat)
+		userObject := func(key string) *jsjson.Object {
+			v, _ := user.Get(key)
+			o, _ := v.(*jsjson.Object)
+			return o
+		}
+		nested := ownKey != "" && userObject(ownKey) != nil
 		for _, k := range user.Keys() {
 			if poKnownProviderKeys[k] {
 				nested = true
@@ -760,23 +812,55 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 			if err := perKey(); err != nil {
 				return nil, err
 			}
+			// `{"openai": {...}}` on a provider whose SDK reads another key.
+			if o := userObject("openai"); o != nil && ownKey != "" && ownKey != "openai" {
+				if err := poMerge(po, ownKey, poChatOptions(o)); err != nil {
+					return nil, err
+				}
+				if own := userObject(ownKey); own != nil {
+					if err := poMerge(po, ownKey, own); err != nil {
+						return nil, err
+					}
+				}
+			}
 			logs = append(logs, poLog("[ProviderOptions] Merged user-configured options (nested format) for model "+modelID+":", true))
 		} else {
 			target := sdk
 			if target == "" {
 				target = ptype
 			}
-			if target == "custom" {
+			switch target {
+			case "custom":
 				target = "openai"
 				if customAnthropic {
 					target = "anthropic"
 				}
+			case "kimi-coding-plan":
+				target = "anthropic"
+			case "opencode-go":
+				target = ocgFormat
+				if ocgFormat == "openai-responses" {
+					target = "openai"
+				}
 			}
+			var targets []string
 			if poKnownProviderKeys[target] {
+				targets = append(targets, target)
 				if err := poMerge(po, target, user); err != nil {
 					return nil, err
 				}
-				logs = append(logs, poLog(`[ProviderOptions] Auto-wrapped user options into "`+target+`" for model `+modelID+":", true))
+			}
+			// An OpenAI-compatible SDK reads its options under the name it was
+			// created with, never under "openai": {"thinking": …} on a custom
+			// provider never reached the request (Discord: 小布haly).
+			if ownKey != "" && !slices.Contains(targets, ownKey) {
+				targets = append(targets, ownKey)
+				if err := poMerge(po, ownKey, poChatOptions(user)); err != nil {
+					return nil, err
+				}
+			}
+			if len(targets) > 0 {
+				logs = append(logs, poLog(`[ProviderOptions] Auto-wrapped user options into "`+strings.Join(targets, `" and "`)+`" for model `+modelID+":", true))
 			} else {
 				if err := perKey(); err != nil {
 					return nil, err

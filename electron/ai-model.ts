@@ -32,6 +32,7 @@ import { withThinkingDisabled } from './aux-thinking-off';
 import { providerForModel } from './provider-key-routes';
 import { withResponsesMessageType } from './responses-message-type';
 import { withSessionHeaders } from './custom-session-headers';
+import { withModelExtraBody, withModelHeaders } from './model-overrides';
 
 // Every provider below talks to a model: LLM timeout and retries unless the
 // call names its own (withLLMRequestDefaults).
@@ -270,13 +271,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             }
             // Per-model headers override the provider-level ones key-by-key.
             const modelEntry = provider.availableModels?.find(m => m.id === modelId);
-            if (modelEntry?.customHeaders) {
-                try {
-                    customHeadersObj = { ...customHeadersObj, ...JSON.parse(modelEntry.customHeaders) };
-                } catch (e) {
-                    console.error('Failed to parse per-model custom headers:', e);
-                }
-            }
+            customHeadersObj = withModelHeaders(modelEntry?.customHeaders, customHeadersObj);
             // An explicitly configured User-Agent is AUTHORITATIVE: the SDK
             // appends "ai-sdk/openai-compatible/x.y.z" even to a user-provided
             // value, and some upstreams 403 on that identifier
@@ -286,28 +281,8 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             const customUserAgent = pickCustomUserAgent(customHeadersObj);
             // Per-model extra body fields (e.g. {"chat_template_kwargs": {"enable_thinking": false}})
             // merged into every JSON request body; the model-configured value wins.
-            let extraBodyObj: Record<string, unknown> | undefined;
-            if (modelEntry?.extraBody) {
-                try {
-                    extraBodyObj = JSON.parse(modelEntry.extraBody);
-                } catch (e) {
-                    console.error('Failed to parse per-model extra body:', e);
-                }
-            }
             const baseFetch: typeof fetch = (input, init) => openaiNetworkFetch(input, forceCustomUserAgent(init, customUserAgent));
-            const sendFetch: typeof fetch = extraBodyObj
-                ? async (input, init) => {
-                      if (init?.body && typeof init.body === 'string') {
-                          try {
-                              const bodyObj = JSON.parse(init.body);
-                              return baseFetch(input, { ...init, body: JSON.stringify({ ...bodyObj, ...extraBodyObj }) });
-                          } catch {
-                              /* non-JSON body — send as-is */
-                          }
-                      }
-                      return baseFetch(input, init);
-                  }
-                : baseFetch;
+            const sendFetch = withModelExtraBody(modelEntry?.extraBody, baseFetch);
             // Custom fetch wrapper to convert max_tokens to max_completion_tokens if needed
             const customFetch: typeof fetch = provider.useMaxCompletionTokens
                 ? async (input, init) => {

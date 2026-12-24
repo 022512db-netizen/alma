@@ -475,9 +475,13 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 			}
 			break
 		}
-		headers := withSessionHeaders(parseCustomHeaders(customHeaders.String), base, p.ThreadID)
+		// The model's own headers and Extra Body, as the settings page promises
+		// ("merged into every request body for this model"): chat turns sent
+		// neither, only the utility calls did (Discord: 小布haly).
+		entry, _ := rawModelEntry(p.ModelID, availableModels.String)
+		headers := withSessionHeaders(modelHeaders(entry, parseCustomHeaders(customHeaders.String)), base, p.ThreadID)
 		sdkH, hErr := sdkHeaders(headers)
-		fetch := fetch
+		fetch := withModelExtraBody(entry, fetch)
 		if hErr != nil {
 			// #7: the SDK's getHeaders throws Headers' TypeError inside
 			// doStream, before any fetch (ALMA_NODE_CUSTOM_HEADERS=1 keeps

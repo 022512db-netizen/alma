@@ -152,6 +152,41 @@ export async function buildTurnProviderOptions(req: TurnProviderOptionsRequest):
     return out;
 }
 
+/**
+ * Options only the Responses API has. On a chat-completions body they are
+ * unknown fields, which strict gateways answer with a 400; a user who wants
+ * one there has the model's Extra Body.
+ */
+const RESPONSES_ONLY_OPTIONS = ['store', 'include', 'reasoningSummary', 'promptCacheKey', 'contextManagement'];
+
+function withoutResponsesOnlyOptions(options: Record<string, any>): Record<string, any> {
+    return Object.fromEntries(Object.entries(options).filter(([key]) => !RESPONSES_ONLY_OPTIONS.includes(key)));
+}
+
+function isOptionsObject(value: unknown): value is Record<string, any> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The options key of a provider served by @ai-sdk/openai-compatible (its `name`), else null. */
+function getUserOptionsOwnKey(req: TurnProviderOptionsRequest, provider: TurnProviderOptionsRequest['provider']): string | null {
+    if (req.isPluginProvider) return req.pluginSdkType === 'openai-compatible' ? `plugin-${req.providerId}` : null;
+    switch (provider?.type) {
+        case 'custom': {
+            const key = provider.apiFormat === 'anthropic' ? null : getOpenAICompatibleOptionsKey(provider.name);
+            return key === '__proto__' ? null : key;
+        }
+        case 'moonshot':
+        case 'volcengine':
+        case 'zai-coding-plan':
+        case 'ollama':
+            return provider.type;
+        case 'opencode-go':
+            return getOpenCodeGoModelApiFormat(req.modelId, provider.availableModels as any) === 'openai-chat' ? 'opencode-go' : null;
+        default:
+            return null;
+    }
+}
+
 /** Node's own computation (moved verbatim from prepareTurnRequest). */
 export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): TurnProviderOptions {
     const { threadId, providerId, modelId, isPluginProvider, modelSupportsReasoning, modelSupportsImageOutput } = req;
@@ -450,7 +485,10 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
     if (userOptions && Object.keys(userOptions).length > 0) {
         // Known provider keys that indicate user is using nested format
         const knownProviderKeys = ['openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'azure'];
-        const hasProviderKey = Object.keys(userOptions).some(key => knownProviderKeys.includes(key));
+        // The key this provider's own SDK instance reads its options under.
+        const ownKey = getUserOptionsOwnKey(req, provider);
+        const hasProviderKey =
+            Object.keys(userOptions).some(key => knownProviderKeys.includes(key)) || (ownKey !== null && isOptionsObject(userOptions[ownKey]));
 
         if (hasProviderKey) {
             // User already using nested format like {"openai": {"store": false}}
@@ -464,19 +502,51 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
                     providerOptions[key] = value;
                 }
             }
+            // `{"openai": {...}}` on a provider whose SDK reads another key.
+            if (ownKey !== null && ownKey !== 'openai' && isOptionsObject(userOptions.openai)) {
+                providerOptions[ownKey] = {
+                    ...(providerOptions[ownKey] || {}),
+                    ...withoutResponsesOnlyOptions(userOptions.openai),
+                    ...(isOptionsObject(userOptions[ownKey]) ? userOptions[ownKey] : {}),
+                };
+            }
             logs.push({ msg: `[ProviderOptions] Merged user-configured options (nested format) for model ${modelId}:`, userOptions: true });
         } else {
             // User using flat format like {"store": false}
             // Auto-wrap into the appropriate provider key based on provider type
             const providerKey = pluginSdkType || provider?.type;
-            // custom providers use the openai-compatible API, except the Anthropic format
-            const targetKey = providerKey === 'custom' ? (isCustomAnthropicFormat ? 'anthropic' : 'openai') : providerKey;
+            let targetKey: string | undefined = providerKey;
+            if (providerKey === 'custom') {
+                targetKey = isCustomAnthropicFormat ? 'anthropic' : 'openai';
+            } else if (providerKey === 'kimi-coding-plan') {
+                targetKey = 'anthropic';
+            } else if (providerKey === 'opencode-go') {
+                const format = getOpenCodeGoModelApiFormat(modelId, provider?.availableModels as any);
+                targetKey = format === 'openai-responses' ? 'openai' : format;
+            }
+            const targets: string[] = [];
             if (targetKey && knownProviderKeys.includes(targetKey)) {
+                targets.push(targetKey);
                 providerOptions[targetKey] = {
                     ...(providerOptions[targetKey] || {}),
                     ...userOptions,
                 };
-                logs.push({ msg: `[ProviderOptions] Auto-wrapped user options into "${targetKey}" for model ${modelId}:`, userOptions: true });
+            }
+            // An OpenAI-compatible SDK reads its options under the name it was
+            // created with, never under `openai`: `{"thinking": …}` on a custom
+            // provider never reached the request (Discord: 小布haly).
+            if (ownKey !== null && !targets.includes(ownKey)) {
+                targets.push(ownKey);
+                providerOptions[ownKey] = {
+                    ...(providerOptions[ownKey] || {}),
+                    ...withoutResponsesOnlyOptions(userOptions),
+                };
+            }
+            if (targets.length > 0) {
+                logs.push({
+                    msg: `[ProviderOptions] Auto-wrapped user options into ${targets.map(t => `"${t}"`).join(' and ')} for model ${modelId}:`,
+                    userOptions: true,
+                });
             } else {
                 // Unknown provider type, merge at top level as fallback
                 for (const [key, value] of Object.entries(userOptions)) {

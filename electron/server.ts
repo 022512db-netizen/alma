@@ -24,6 +24,7 @@ import {
 } from './retry-status';
 import './ws-proxy-patch';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
+import { withModelExtraBody, withModelHeaders } from './model-overrides';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
 import { titleLanguageHint } from './title-language';
 import { unquoteTitle } from './title-quotes';
@@ -14365,6 +14366,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                         console.error('Failed to parse custom headers:', e);
                     }
                 }
+                // The model's own headers and Extra Body, as its options page
+                // promises (Discord: 小布haly).
+                const modelEntry = provider.availableModels?.find(m => m.id === modelId);
+                customHeadersObj = withModelHeaders(modelEntry?.customHeaders, customHeadersObj);
+                const modelFetch = withModelExtraBody(modelEntry?.extraBody, openaiNetworkFetch);
                 // The chat's id where Command Code (or a {{sessionId}} header) asks for one (Discord: cgyy).
                 customHeadersObj = withSessionHeaders(customHeadersObj, provider.baseURL, options?.threadId);
                 // Determine API format: use apiFormat if set, fallback to isResponseAPI for backwards compatibility;
@@ -14376,7 +14382,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const anthropic = createAnthropic({
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL || undefined,
-                        fetch: openaiNetworkFetch,
+                        fetch: modelFetch,
                         headers: customHeadersObj,
                     });
                     model = anthropic(modelId);
@@ -14385,7 +14391,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const openai = createOpenAI({
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
-                        fetch: withResponsesMessageType(openaiNetworkFetch),
+                        fetch: withResponsesMessageType(modelFetch),
                         headers: customHeadersObj,
                     });
                     model = openai.responses(modelId);
@@ -14401,7 +14407,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                                       if ('max_tokens' in bodyObj) {
                                           bodyObj.max_completion_tokens = bodyObj.max_tokens;
                                           delete bodyObj.max_tokens;
-                                          return openaiNetworkFetch(input, {
+                                          return modelFetch(input, {
                                               ...init,
                                               body: JSON.stringify(bodyObj),
                                               headers: { ...init?.headers, ...customHeadersObj },
@@ -14411,9 +14417,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                                       // If parsing fails, proceed with original body
                                   }
                               }
-                              return openaiNetworkFetch(input, init);
+                              return modelFetch(input, init);
                           }
-                        : openaiNetworkFetch;
+                        : modelFetch;
 
                     // Use OpenAI-compatible for better third-party service support.
                     // includeUsage: without stream_options.include_usage a stream that
@@ -20206,9 +20212,8 @@ Write it in the same language as the user's message (or the agent's reply if the
         // go-bridge(turns) #7: a non-integer http(s) proxy port fails the same
         // way in Go (goTurnProxyPortBlocks); socks5 stays here.
         if (goTurnProxyPortBlocks(getNetworkSettings().proxy)) return 'b5:proxy-port';
-        // B5: a model's customHeaders / extraBody are not applied to chat turns
-        // (getAIModel ignores them; only ai-model.ts utility calls and image
-        // generation read them), so they no longer keep a turn in Node.
+        // B5: a model's customHeaders / extraBody are applied by Go too
+        // (modelHeaders, withModelExtraBody), so they don't keep a turn in Node.
         // B6: Gemini's AttemptCompletion reminder / retry / stopWhen are ported.
         // B6: provider-native context management only skips prepareStep's
         // client summarizer (Go skips it too); the providerOptions reach the

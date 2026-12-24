@@ -36,15 +36,7 @@ func rawCustomModel(db *sql.DB, providerID, modelID, name, apiKey, base, provide
 	if err != nil {
 		return nil, err
 	}
-	headers := parseCustomHeaders(providerHeaders)
-	if entry != nil {
-		if raw, ok := entry.Val("customHeaders").(string); ok && raw != "" {
-			if v, err := jsonx.Parse([]byte(raw)); err == nil {
-				headers = spreadEntries(headers, spreadOf(v))
-			}
-		}
-	}
-	headers = withSessionHeaders(headers, base, "")
+	headers := withSessionHeaders(modelHeaders(entry, parseCustomHeaders(providerHeaders)), base, "")
 	ua := ""
 	for _, e := range headers {
 		if s, ok := e.value.(string); ok && asciiLower(e.name) == "user-agent" && jsonx.TrimJS(s) != "" {
@@ -52,16 +44,6 @@ func rawCustomModel(db *sql.DB, providerID, modelID, name, apiKey, base, provide
 			break
 		}
 	}
-	var extra []headerEntry
-	hasExtra := false
-	if entry != nil {
-		if raw, ok := entry.Val("extraBody").(string); ok && raw != "" {
-			if v, err := jsonx.Parse([]byte(raw)); err == nil && jsonx.Truthy(v) {
-				extra, hasExtra = spreadOf(v), true
-			}
-		}
-	}
-
 	sdkH, hErr := sdkHeaders(headers)
 	f := fetch
 	if hErr != nil {
@@ -74,15 +56,7 @@ func rawCustomModel(db *sql.DB, providerID, modelID, name, apiKey, base, provide
 			return next(req)
 		}
 	}
-	if hasExtra {
-		f = rawBodyRewrite(f, func(o *jsonx.Object) *jsonx.Object {
-			out := o.Clone()
-			for _, e := range extra {
-				out.Set(e.name, bodyValue(e.value))
-			}
-			return out
-		})
-	}
+	f = withModelExtraBody(entry, f)
 	if useMaxCompletion {
 		f = rawBodyRewrite(f, func(o *jsonx.Object) *jsonx.Object {
 			if !o.Has("max_tokens") {
@@ -98,6 +72,42 @@ func rawCustomModel(db *sql.DB, providerID, modelID, name, apiKey, base, provide
 	}
 	f = rawStreamUsageFallback(CacheControlFallback(f))
 	return openaicompat.New(openaicompat.Settings{Name: name, BaseURL: base, APIKey: apiKey, Fetch: f, Headers: sdkH, IncludeUsage: true}).ChatModel(modelID), nil
+}
+
+// modelHeaders is a model's own customHeaders spread over its provider's.
+func modelHeaders(entry *jsonx.Object, headers []headerEntry) []headerEntry {
+	if entry == nil {
+		return headers
+	}
+	if raw, ok := entry.Val("customHeaders").(string); ok && raw != "" {
+		if v, err := jsonx.Parse([]byte(raw)); err == nil {
+			return spreadEntries(headers, spreadOf(v))
+		}
+	}
+	return headers
+}
+
+// withModelExtraBody merges a model's extraBody into each JSON body sent.
+func withModelExtraBody(entry *jsonx.Object, next providerutils.FetchFunc) providerutils.FetchFunc {
+	if entry == nil {
+		return next
+	}
+	raw, ok := entry.Val("extraBody").(string)
+	if !ok || raw == "" {
+		return next
+	}
+	v, err := jsonx.Parse([]byte(raw))
+	if err != nil || !jsonx.Truthy(v) {
+		return next
+	}
+	extra := spreadOf(v)
+	return rawBodyRewrite(next, func(o *jsonx.Object) *jsonx.Object {
+		out := o.Clone()
+		for _, e := range extra {
+			out.Set(e.name, bodyValue(e.value))
+		}
+		return out
+	})
 }
 
 // rawModelEntry is provider.availableModels?.find(m => m.id === modelId).
