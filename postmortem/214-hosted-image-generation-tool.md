@@ -46,7 +46,7 @@ tool set 里声明这个工具——它是上游服务端启用的——于是 A
    `{ image_url, mime_type, bytes }`。格式靠 base64 magic 嗅探（而不是信工具名），
    512 字符长度下限，避免把某个碰巧叫 `data` 的短字段当图片。
 3. 渲染端 `extractToolImagePayload` / `ToolResultImage` 学会 URL 形态的图片，
-   复用 81b2e2e2 已有的"工具卡下常驻图片 + lightbox"机制。
+   复用 4becce3a 已有的"工具卡下常驻图片 + lightbox"机制。
 4. 顺手对齐 vendored SDK 与官方实现：`partial_image` 的 `tool-result` 补上
    `preliminary: true`，否则 SDK 会把渐进预览当成最终结果，最后一帧预览会永久留在消息里。
 

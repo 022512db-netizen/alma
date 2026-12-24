@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-27 13:02 | 修复：尊重网关自有推理级别与限制 | `28502bd1` |
-| 2026-09-28 03:42 | 修复：后台任务恢复会话时保留线程推理级别 | `711c6dc4` |
+| 2026-09-27 13:02 | 修复：尊重网关自有推理级别与限制 | `9a51106d` |
+| 2026-09-28 03:42 | 修复：后台任务恢复会话时保留线程推理级别 | `12462eed` |
 
 ## 根因分析
 
@@ -156,8 +156,8 @@ export function resolveReasoningEffort(input: {
 
 | Commit | 描述 |
 |--------|------|
-| `28502bd1` | fix(providers): honor a gateway's own reasoning levels and limits |
-| `711c6dc4` | fix(chat): turns resumed after a background task keep the thread's thinking level |
+| `9a51106d` | fix(providers): honor a gateway's own reasoning levels and limits |
+| `12462eed` | fix(chat): turns resumed after a background task keep the thread's thinking level |
 
 ## 用户影响
 

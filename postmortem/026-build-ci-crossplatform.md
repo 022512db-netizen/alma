@@ -32,16 +32,16 @@
 | 2025-12-01 15:11 | `ac6705b` 发现 Playwright 被打包进主 bundle 导致体积过大，将其外部化 |
 | 2025-12-03 12:58 | `50633c1` 发现 `pnpm publish` 命令错误执行了 npm 内置命令而非脚本 |
 | 2025-12-03 13:26 | `8285521` 发现 CI 构建 job 缺少 contents write 权限导致无法上传 artifacts |
-| 2025-12-04 03:13 | `8bd99f0` 发现浅克隆导致 changelog 生成时 commit 列表为空 |
-| 2025-12-04 22:37 | `d78e842` 尝试添加平台特定 sqlite-vec 包作为直接依赖解决跨平台问题 |
-| 2025-12-04 22:40 | `9aa45e5` 回滚上述修复，发现方案不可行 |
-| 2025-12-04 23:01 | `cda6217` 重新应用修复 |
-| 2025-12-05 00:32 | `f18695b` 发现真正根因是 pnpm 缓存跨架构污染，添加架构到缓存 key |
-| 2025-12-05 00:33 | `1ad69d5` 再次回滚 sqlite-vec 平台包修复，确认缓存污染是根因 |
+| 2025-12-04 03:13 | `e7b14c2` 发现浅克隆导致 changelog 生成时 commit 列表为空 |
+| 2025-12-04 22:37 | `8bb7685` 尝试添加平台特定 sqlite-vec 包作为直接依赖解决跨平台问题 |
+| 2025-12-04 22:40 | `c1831c0` 回滚上述修复，发现方案不可行 |
+| 2025-12-04 23:01 | `aeabf66` 重新应用修复 |
+| 2025-12-05 00:32 | `3676d75` 发现真正根因是 pnpm 缓存跨架构污染，添加架构到缓存 key |
+| 2025-12-05 00:33 | `2d6d030` 再次回滚 sqlite-vec 平台包修复，确认缓存污染是根因 |
 | 2025-12-05 00:52 | `2046997` 发现 electron-builder.yml 中硬编码架构列表导致产物覆盖 |
-| 2025-12-05 01:41 | `b857260` 实现 macOS 双架构 latest-mac.yml 合并逻辑 |
-| 2025-12-07 17:35 | `10e9b5f` 发现生产环境 devTools 未禁用，添加安全配置 |
-| 2025-12-07 19:36 | `b40b385` 发现 Sentry DSN 在打包应用中无法读取，改用构建时注入 |
+| 2025-12-05 01:41 | `6efb44c` 实现 macOS 双架构 latest-mac.yml 合并逻辑 |
+| 2025-12-07 17:35 | `430d054` 发现生产环境 devTools 未禁用，添加安全配置 |
+| 2025-12-07 19:36 | `a4be3d3` 发现 Sentry DSN 在打包应用中无法读取，改用构建时注入 |
 
 ## 根因分析
 
@@ -97,7 +97,7 @@ mac:
 ```
 
 ```yaml
-# release.yml (b857260)
+# release.yml (6efb44c)
 # 分别下载到不同目录
 - name: Download macOS arm64 artifacts
   uses: actions/download-artifact@v4
@@ -157,7 +157,7 @@ mac:
       ${{ runner.os }}-pnpm-store-
 ```
 
-**修复方案** (`f18695b`)：
+**修复方案** (`3676d75`)：
 
 ```yaml
 # 添加架构到缓存 key
@@ -199,7 +199,7 @@ jobs:
       contents: write  # electron-builder 创建 release 和上传 artifacts 所需
 ```
 
-**根本原因 3.3 - 浅克隆导致 changelog 生成失败** (`8bd99f0`)：
+**根本原因 3.3 - 浅克隆导致 changelog 生成失败** (`e7b14c2`)：
 
 ```yaml
 # 修复前 - 默认浅克隆
@@ -237,7 +237,7 @@ fi
 const SENTRY_DSN = process.env.SENTRY_DSN;  // 打包后始终为 undefined
 ```
 
-**修复方案** (`b40b385`)：
+**修复方案** (`a4be3d3`)：
 
 ```typescript
 // electron.vite.config.ts - 构建时注入
@@ -271,7 +271,7 @@ const mainWindow = new BrowserWindow({
 });
 ```
 
-**修复方案** (`10e9b5f`)：
+**修复方案** (`430d054`)：
 
 ```typescript
 // 修复后 - 生产环境禁用 devTools

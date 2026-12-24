@@ -24,8 +24,8 @@ TTS（文本转语音）测试功能出现两个关键配置错误，导致用�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 02-21 23:31 | 修复未定义的 settingsService 引用错误 | `871d573e` |
-| 02-22 04:18 | 修复TTS测试超时问题，从30秒增加到120秒 | `7bcb19a8` |
+| 02-21 23:31 | 修复未定义的 settingsService 引用错误 | `0e1c01c8` |
+| 02-22 04:18 | 修复TTS测试超时问题，从30秒增加到120秒 | `bef88f08` |
 
 ## 根因分析
 
@@ -79,8 +79,8 @@ execSync(`${python} ${script} --text ${JSON.stringify(text)} --voice ${voiceId} 
 
 | Commit | 描述 |
 |--------|------|
-| `871d573e` | 修复 TTS 测试端点中未定义的 settingsService 引用错误 |
-| `7bcb19a8` | 将 TTS 测试超时从 30 秒增加到 120 秒 |
+| `0e1c01c8` | 修复 TTS 测试端点中未定义的 settingsService 引用错误 |
+| `bef88f08` | 将 TTS 测试超时从 30 秒增加到 120 秒 |
 
 ## 用户影响
 

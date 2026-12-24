@@ -1,6 +1,6 @@
 # Alma Cross-Platform Performance Baseline (PR-0, Before Any Optimization)
 
-- **Baseline Commit**: `639fe6a95` (`origin/main`, `0.4.1733`, 2026-12-07)
+- **Baseline Commit**: `9f231f7bb` (`origin/main`, `0.4.1733`, 2026-12-07)
 - **Measurement Host**: `my.local` — Apple M4 Pro, 14 cores, 64 GB RAM (`darwin/arm64`)
   - *Routing note*: `windows-pc` (WSL2) unreachable; `mac1` (loadavg 547) and `mac2` (loadavg 380) saturated with queued test suites; isolated sequential benchmarks ran on `my.local` (loadavg ~14–15, 46% free RAM).
 - **Toolchains**: Go `1.25.7`, Node `v22.22.0` (`better-sqlite3` SQLite `3.50.2`), Temurin JDK 17 / Gradle JVM, Apple Swift `6.2.3` (`-O` Release).
@@ -209,7 +209,7 @@ All numbers below were measured on `my.local` (Apple M4 Pro, 14c/64GB) and `mac1
 
 ## 7. Wave-4 Optimization Results (Measured `Before → After` on Same Host & Harness)
 
-All numbers below were measured on `my.local` (Apple M4 Pro, 14c/64GB) after syncing to `65caa215f` (`0.4.1796`, pure-Go default turns G24–G27).
+All numbers below were measured on `my.local` (Apple M4 Pro, 14c/64GB) after syncing to `1973dd7ae` (`0.4.1796`, pure-Go default turns G24–G27).
 
 | Platform | ID | Optimization | Before (Measured) | After (Measured) | Measured Speedup / RAM / Disk Win |
 |---|---|---|---:|---:|---:|
@@ -235,7 +235,7 @@ All numbers below were measured on `my.local` (Apple M4 Pro, 14c/64GB) after syn
 
 ## 8. Wave-5 Optimization Results (Measured `Before → After` on Same Host & Harness)
 
-All numbers below were measured on `my.local` (Apple M4 Pro, 14c/64GB) after syncing to `0aaee6325` (`0.4.1823`, where Wave-4 `G6` was already verified live in production on the user's 994 MB DB: `fts_map_v1=1`, `ocr_fts_trigram=1`, `40.1 MB` freelist).
+All numbers below were measured on `my.local` (Apple M4 Pro, 14c/64GB) after syncing to `351f49006` (`0.4.1823`, where Wave-4 `G6` was already verified live in production on the user's 994 MB DB: `fts_map_v1=1`, `ocr_fts_trigram=1`, `40.1 MB` freelist).
 
 | Platform | ID | Optimization | Before (Measured) | After (Measured) | Measured Speedup / RAM / Disk Win |
 |---|---|---|---:|---:|---:|
@@ -352,7 +352,7 @@ All numbers below were measured on `my.local` (Apple M4 Pro, 14c/64GB) after syn
 | **Go + Node + Desktop Relay** | E2E tunnel window, queues & flate | Raise `ResponseWindow` max `4 MiB → 16 MiB` (matching `relay.alma.now` `v1.9.0`), O(1) head-pointer log/upload queues (`window.go`, `relay-response-window.ts`, `mobile-relay-client.ts`, `relay-e2e-responder.ts`); pool `flate.Reader` (`flate.Resetter`) + `bytes.Buffer` + `utf8.ValidString` fast path (`relaye2e/frames.go`, `remote_e2e.go`) | Go `inflateRaw` (30 KB JSON): **13,836 ns/op** (`121.3 KB`, `21 allocs`); Node `ResponseWindow` 100k @512: **11.18 ms** | Go `inflateRaw`: **6,485 ns/op** (`33.0 KB`, `3 allocs`); Node `ResponseWindow`: **5.99 ms** | **4×** high-RTT BDP ceiling; **2.13×** inflate (**-72.8%** bytes, **7×** fewer allocs); **1.87×** ack queue |
 | **Node + Go OCR** | PII redaction | Reuse precompiled built-in `PATTERNS` (`lastIndex = 0`) instead of `new RegExp(...)` per call + bounded 256-entry custom-rule cache (`piiRedactor.ts`, `recorder/pii.go`) | Node 1 KB no custom rules: **4.00 µs**; +4 custom rules: **5.48 µs** | **2.43 µs** / **5.05 µs** | **1.65×** / **1.09×** (plus avoids Go `regexp.Compile` per frame on custom rules) |
 | **Desktop Native** | Sidebar & editor find | Fast byte-level `sbParseChronology` (fallback to `json.Unmarshal` on escapes/edge cases, `sidebar_project.go`) + cached compiled `*regexp.Regexp` on `editor.finder` (`mygo/ui/editor/find.go`) | `json.Unmarshal` chronology: **700.1 ns/op** | `sbParseChronology`: **235.4 ns/op** | **2.97×** faster chronology extract; eliminates regex recompile per match in Replace All |
-| **Android + iOS** | `HerdrSnapshot` + `MessageText` | Android: `by lazy(PUBLICATION)` O(1) lookup maps (`tabsByWorkspace`, `panesByTab`, `panesByWorkspace`, `tabById`, `paneById`, `workspaceById`, `needsYou`, `anyBlocked`, `knowsTimes`) matching iOS `4c5fde1ce` (`AgentModels.kt`); iOS: add O(1) `workspace` index (`AgentModels.swift`) + `OSAllocatedUnfairLock` cache for dynamic `<tag>` regexes (`MessageText.swift`) | O(T × P) linear scans on Android Agents view | O(1) map lookups (Android + iOS parity) | Eliminates quadratic recomposition scans |
+| **Android + iOS** | `HerdrSnapshot` + `MessageText` | Android: `by lazy(PUBLICATION)` O(1) lookup maps (`tabsByWorkspace`, `panesByTab`, `panesByWorkspace`, `tabById`, `paneById`, `workspaceById`, `needsYou`, `anyBlocked`, `knowsTimes`) matching iOS `ef84a230f` (`AgentModels.kt`); iOS: add O(1) `workspace` index (`AgentModels.swift`) + `OSAllocatedUnfairLock` cache for dynamic `<tag>` regexes (`MessageText.swift`) | O(T × P) linear scans on Android Agents view | O(1) map lookups (Android + iOS parity) | Eliminates quadratic recomposition scans |
 
 ### Wave-8 Rollback Knobs
 - `ALMA_EAGER_MODELCAPS_PARSE=1`: restores eager `jsonx.Parse` / `JSON.parse` of all `model_capabilities_cache` rows on boot (Go & Node).

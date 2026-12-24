@@ -70,7 +70,7 @@ func offerGate(threadID, name string, nodeHas, nodeOffered bool, gate func() (bo
 	return nodeOffered, ""
 }
 
-// herdrOfferGate is the gate server.ts sets for a gated skill (b4dc5e6bf):
+// herdrOfferGate is the gate server.ts sets for a gated skill (be1ff6b0b):
 // herdrAvailable, which is off with Settings → General → Use Herdr off
 // (herdrWanted), and for the herdr skill also Settings → Coding Agent not
 // set to Built-in (builtinCoderChosen).

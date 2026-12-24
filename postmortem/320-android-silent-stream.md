@@ -8,25 +8,25 @@
 | **严重级别** | P2 - 中等 (功能回归/可靠性问题) |
 | **影响范围** | Android 客户端中使用 Herdr Chat 实时流式会话的用户；尤其是 Mac 端已读到超过当前流位置，并通过 `tick` 消息上报 `end` 的场景 |
 | **发生时间** | 2026-11-04 02:13 ~ 2026-11-04 02:14 (+0800) |
-| **持续时间** | 约 1 分钟 12 秒（`8b632da2` 进入代码库到 `d9c1fd54` 回滚完成） |
+| **持续时间** | 约 1 分钟 12 秒（`3d5e98e4` 进入代码库到 `da1c7ae0` 回滚完成） |
 | **修复 Commits** | 2 个（1 个引入修复，1 个回滚） |
 
 ## 事故描述
 
 该事故发生在 Android 客户端 Herdr Chat 的实时消息流处理模块中。`AgentChatModel.follow()` 负责通过 `/ws/herdr/chat` 接收实时消息，并在出现静默流、会话漂移、Mac 端已经读到更远位置等情况时触发重载，以保证用户看到最新的消息。
 
-在 2026-11-04 02:13，提交 `8b632da2` 试图将 iOS 端的静默流修复 `a5f3c6de` 移植到 Android。但 Android 端此前已经通过 `69a7ba77` 实现了基于 `withTimeoutOrNull(CHAT_SILENCE_LIMIT_MS)` 的静默超时逻辑。新提交没有在原有逻辑上叠加，而是完整替换成了基于看门狗协程的实现，并且在重构消息读取逻辑时，丢失了原有 `tick` 分支中对 `end` 字段的追赶检查。
+在 2026-11-04 02:13，提交 `3d5e98e4` 试图将 iOS 端的静默流修复 `1172f33f` 移植到 Android。但 Android 端此前已经通过 `214bb9b2` 实现了基于 `withTimeoutOrNull(CHAT_SILENCE_LIMIT_MS)` 的静默超时逻辑。新提交没有在原有逻辑上叠加，而是完整替换成了基于看门狗协程的实现，并且在重构消息读取逻辑时，丢失了原有 `tick` 分支中对 `end` 字段的追赶检查。
 
 这导致一个严重功能回归：当 Mac 端通过 `tick` 消息告知 Android 端“我已经读到了比当前流更远的位置”时，Android 端不再立即返回 `false` 触发历史重载。如果流仍然每 10 秒正常 `tick`，看门狗会一直更新“最近听到消息的时间”，因此不会触发静默超时。结果是用户可能长时间停留在旧会话内容上，无法看到已经产生的新消息。
 
-提交 `d9c1fd54` 在同一分钟内识别并回滚了该修复，使 `AgentsModel.kt` 恢复到 `69a7ba77` 的版本（即 1.84 发布版本）。最终代码没有携带该回归，但暴露了移植流程和代码审查中的问题。
+提交 `da1c7ae0` 在同一分钟内识别并回滚了该修复，使 `AgentsModel.kt` 恢复到 `214bb9b2` 的版本（即 1.84 发布版本）。最终代码没有携带该回归，但暴露了移植流程和代码审查中的问题。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-04 02:13 | 提交 Android 静默流修复，移植 iOS `a5f3c6de`，但覆盖了已有 `69a7ba77` 实现，并丢失 `tick` 的 `end` 追赶检查 | `8b632da2` |
-| 2026-11-04 02:14 | 识别到重复移植和功能回归，执行回滚，恢复到 1.84 版本 | `d9c1fd54` |
+| 2026-11-04 02:13 | 提交 Android 静默流修复，移植 iOS `1172f33f`，但覆盖了已有 `214bb9b2` 实现，并丢失 `tick` 的 `end` 追赶检查 | `3d5e98e4` |
+| 2026-11-04 02:14 | 识别到重复移植和功能回归，执行回滚，恢复到 1.84 版本 | `da1c7ae0` |
 
 ## 根因分析
 
@@ -34,15 +34,15 @@
 
 该事故由两个相互关联的问题组成：一是开发者在移植 iOS 修复时没有确认 Android 端已经存在同类修复；二是在重构消息读取逻辑时，没有保留原有 `tick` 分支的 `end` 追赶检查。
 
-### 问题 1: 未检查 Android 当前代码已存在 `69a7ba77` 的静默流修复
+### 问题 1: 未检查 Android 当前代码已存在 `214bb9b2` 的静默流修复
 
 **文件**: `android-native/app/src/main/java/me/yetone/alma/agents/AgentsModel.kt`
 
 **问题**：  
-`8b632da2` 的提交信息为 `Port of a5f3c6de`，意图将 iOS 端的静默流修复移植到 Android。但是 Android 端 `follow()` 函数已经通过 `withTimeoutOrNull(CHAT_SILENCE_LIMIT_MS)` 实现了静默超时逻辑。新提交没有复用该实现，而是引入了一套基于 `System.nanoTime()` 和看门狗协程的新实现，导致同一份静默流处理逻辑出现两个版本。
+`3d5e98e4` 的提交信息为 `Port of 1172f33f`，意图将 iOS 端的静默流修复移植到 Android。但是 Android 端 `follow()` 函数已经通过 `withTimeoutOrNull(CHAT_SILENCE_LIMIT_MS)` 实现了静默超时逻辑。新提交没有复用该实现，而是引入了一套基于 `System.nanoTime()` 和看门狗协程的新实现，导致同一份静默流处理逻辑出现两个版本。
 
 ```kotlin
-// 问题代码（8b632da2 之前，Android 已有实现）
+// 问题代码（3d5e98e4 之前，Android 已有实现）
 import kotlinx.coroutines.withTimeoutOrNull
 ...
     private companion object {
@@ -60,7 +60,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 ```
 
 ```kotlin
-// 8b632da2 引入的新实现
+// 3d5e98e4 引入的新实现
 import kotlinx.coroutines.delay
 ...
 private const val SILENCE_LIMIT_NS = 30_000_000_000L
@@ -71,7 +71,7 @@ private const val SILENCE_LIMIT_NS = 30_000_000_000L
 ```
 
 **修复**：  
-`d9c1fd54` 回滚了 `8b632da2`，恢复 `withTimeoutOrNull` 和 `CHAT_SILENCE_LIMIT_MS` 的原有实现。
+`da1c7ae0` 回滚了 `3d5e98e4`，恢复 `withTimeoutOrNull` 和 `CHAT_SILENCE_LIMIT_MS` 的原有实现。
 
 ### 问题 2: 丢失 `tick` 分支的 `end` 追赶检查
 
@@ -83,7 +83,7 @@ private const val SILENCE_LIMIT_NS = 30_000_000_000L
 1. 设置 `ticks = true`，表示 Mac 端已经开始发送心跳 `tick`；
 2. 解析 `end` 字段；如果 `end` 大于当前流已经处理到的位置，立即返回 `false`，触发上层重载历史，以便追赶上 Mac 已经读到的位置。
 
-`8b632da2` 将消息读取抽到新的 `read()` 函数，但只通过 `heard(type == "tick")` 标记 `ticks`，没有保留 `end` 的比较逻辑。
+`3d5e98e4` 将消息读取抽到新的 `read()` 函数，但只通过 `heard(type == "tick")` 标记 `ticks`，没有保留 `end` 的比较逻辑。
 
 ```kotlin
 // 问题代码：原有的 tick 分支（回滚后恢复）
@@ -99,7 +99,7 @@ when (j["type"]?.string) {
 ```
 
 ```kotlin
-// 8b632da2 引入的新读取逻辑：tick 分支丢失 end 检查
+// 3d5e98e4 引入的新读取逻辑：tick 分支丢失 end 检查
 val type = j["type"]?.string
 heard(type == "tick")
 when (type) {
@@ -111,10 +111,10 @@ when (type) {
 如果 Mac 端已经读到更远位置，并且 `tick` 仍然正常发送，新逻辑会持续更新 `heard`，看门狗永远不会触发静默超时，同时 `end > current end` 的立即重载也不会发生。用户可能长时间停留在旧会话内容上。
 
 **修复**：  
-`d9c1fd54` 回滚 `8b632da2`，恢复 `tick` 分支对 `end` 字段的完整检查。
+`da1c7ae0` 回滚 `3d5e98e4`，恢复 `tick` 分支对 `end` 字段的完整检查。
 
 ```kotlin
-// 修复代码（d9c1fd54 回滚后恢复）
+// 修复代码（da1c7ae0 回滚后恢复）
 import kotlinx.coroutines.withTimeoutOrNull
 ...
     private companion object {
@@ -133,7 +133,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 | 问题 | 根因 |
 |------|------|
-| `8b632da2` | 错误地重复移植 iOS 修复，覆盖了 Android 已有的 `69a7ba77` 实现 |
+| `3d5e98e4` | 错误地重复移植 iOS 修复，覆盖了 Android 已有的 `214bb9b2` 实现 |
 | 消息处理重构 | 读取逻辑抽取到 `read()` 时，丢失 `tick` 分支及其 `end` 追赶检查 |
 | 缺乏审查 | 未识别出 port 目标分支已经存在同类修复，也未发现删除关键 `when` 分支 |
 
@@ -141,8 +141,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 | Commit | 描述 |
 |--------|------|
-| `8b632da2` | fix(android): herdr chat drops a silent stream and catches up — 引入对 iOS `a5f3c6de` 的移植，但由于重复实现和丢失 `tick-end` 检查，引入回归 |
-| `d9c1fd54` | revert(android): keep 69a7ba77's silent-stream fix, not a second copy — 回滚 `8b632da2`，恢复 1.84 版本中 `69a7ba77` 的正确实现 |
+| `3d5e98e4` | fix(android): herdr chat drops a silent stream and catches up — 引入对 iOS `1172f33f` 的移植，但由于重复实现和丢失 `tick-end` 检查，引入回归 |
+| `da1c7ae0` | revert(android): keep 214bb9b2's silent-stream fix, not a second copy — 回滚 `3d5e98e4`，恢复 1.84 版本中 `214bb9b2` 的正确实现 |
 
 ## 用户影响
 
@@ -157,13 +157,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 ### 1. 跨平台移植提交前必须检查目标分支已有实现
 
-该事故的直接原因是未确认 Android 端已经通过 `69a7ba77` 实现了同一静默流修复。在移植平台特定修复时，应先在目标平台代码历史中搜索相关关键词。
+该事故的直接原因是未确认 Android 端已经通过 `214bb9b2` 实现了同一静默流修复。在移植平台特定修复时，应先在目标平台代码历史中搜索相关关键词。
 
 **行动项**：建立跨平台 fix 映射表，在提交 `Port of ...` 前通过 `git log -S` 搜索目标代码库是否已经包含相似修复。
 
 ### 2. 重构消息处理逻辑时不得丢失业务分支
 
-`8b632da2` 在把消息读取从 `follow()` 抽到 `read()` 时，只保留了 `items` 分支，但丢失了 `tick` 分支中 `end` 字段的追赶检查。这种“重构中遗忘业务分支”的情况，在事件驱动消息处理中极其危险。
+`3d5e98e4` 在把消息读取从 `follow()` 抽到 `read()` 时，只保留了 `items` 分支，但丢失了 `tick` 分支中 `end` 字段的追赶检查。这种“重构中遗忘业务分支”的情况，在事件驱动消息处理中极其危险。
 
 **行动项**：在 Code Review 检查清单中加入“消息类型分支完整性”项，要求对删除或省略的 `when` 分支提供明确说明。
 
@@ -177,7 +177,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 ### 短期
 
-- [ ] 核对 `AgentsModel.kt` 当前 `follow()` 与 `69a7ba77` 版本一致，补充 `tick-end` 场景回归测试
+- [ ] 核对 `AgentsModel.kt` 当前 `follow()` 与 `214bb9b2` 版本一致，补充 `tick-end` 场景回归测试
 - [ ] 在 CI 或 Code Review 中对包含 `Port of` 的提交增加确认步骤，检查目标分支是否已有相关修复
 - [ ] 为消息读取逻辑中的每个 `when` 分支添加单元测试，覆盖 `tick`、`items` 和异常路径
 
@@ -190,5 +190,5 @@ import kotlinx.coroutines.withTimeoutOrNull
 ## 相关文档
 
 - `android-native/app/src/main/java/me/yetone/alma/agents/AgentsModel.kt` - Android Herdr Chat 会话模型，静默流与 `tick-end` 逻辑
-- `a5f3c6de` - iOS 端对应修复，作为本次 `8b632da2` 的 Port 源
-- `69a7ba77` - Android 端已有的静默流修复，`d9c1fd54` 回滚后恢复的目标版本
+- `1172f33f` - iOS 端对应修复，作为本次 `3d5e98e4` 的 Port 源
+- `214bb9b2` - Android 端已有的静默流修复，`da1c7ae0` 回滚后恢复的目标版本

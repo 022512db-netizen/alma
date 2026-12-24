@@ -31,12 +31,12 @@ Appshots 功能首轮上线后，用户在“快捷键截图 → 飞入输入框
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-23 17:38 | fix(appshots): hide AX-XML from user, sync animation handoff | `3cc51104` |
-| 2026-05-24 02:40 | feat(appshots): instant shutter, smooth single-pass fly, persistent chip icon | `e1b24648` |
-| 2026-05-24 21:52 | feat(appshots): refined bell-tail shutter sound + chip timing fix | `470030ba` |
-| 2026-05-24 21:57 | fix(appshots): land on attachment chip + focus composer on arrival | `2cf02f0d` |
-| 2026-05-24 22:05 | fix(appshots): predict future composer.top by anchoring mode | `c6f631da` |
-| 2026-05-24 22:09 | fix(appshots): follow the user's Space instead of swapping them to alma's | `36de3f08` |
+| 2026-05-23 17:38 | fix(appshots): hide AX-XML from user, sync animation handoff | `f491cbcd` |
+| 2026-05-24 02:40 | feat(appshots): instant shutter, smooth single-pass fly, persistent chip icon | `242ca7e1` |
+| 2026-05-24 21:52 | feat(appshots): refined bell-tail shutter sound + chip timing fix | `4e175bdd` |
+| 2026-05-24 21:57 | fix(appshots): land on attachment chip + focus composer on arrival | `17d19cde` |
+| 2026-05-24 22:05 | fix(appshots): predict future composer.top by anchoring mode | `0ab38fad` |
+| 2026-05-24 22:09 | fix(appshots): follow the user's Space instead of swapping them to alma's | `c29ed9c0` |
 
 ## 根因分析
 
@@ -568,12 +568,12 @@ textAreaRef.current?.focus();
 
 | Commit | 描述 |
 |--------|------|
-| `3cc51104` | fix(appshots): hide AX-XML from user, sync animation handoff |
-| `e1b24648` | feat(appshots): instant shutter, smooth single-pass fly, persistent chip icon |
-| `2cf02f0d` | fix(appshots): land on attachment chip + focus composer on arrival |
-| `c6f631da` | fix(appshots): predict future composer.top by anchoring mode |
-| `36de3f08` | fix(appshots): follow the user's Space instead of swapping them to alma's |
-| `470030ba` | feat(appshots): refined bell-tail shutter sound + chip timing fix |
+| `f491cbcd` | fix(appshots): hide AX-XML from user, sync animation handoff |
+| `242ca7e1` | feat(appshots): instant shutter, smooth single-pass fly, persistent chip icon |
+| `17d19cde` | fix(appshots): land on attachment chip + focus composer on arrival |
+| `0ab38fad` | fix(appshots): predict future composer.top by anchoring mode |
+| `c29ed9c0` | fix(appshots): follow the user's Space instead of swapping them to alma's |
+| `4e175bdd` | feat(appshots): refined bell-tail shutter sound + chip timing fix |
 
 ## 用户影响
 

@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-20 23:38:33 | 修复 toast 操作后焦点未留在编辑器的问题 | `9ee66203` |
-| 2026-09-20 23:38:52 | 修复临时引用被已发送消息 @ 后仍然在 30 分钟后内容被清空的问题 | `ce657f18` |
+| 2026-09-20 23:38:33 | 修复 toast 操作后焦点未留在编辑器的问题 | `82d95de2` |
+| 2026-09-20 23:38:52 | 修复临时引用被已发送消息 @ 后仍然在 30 分钟后内容被清空的问题 | `b3af3f27` |
 
 ## 根因分析
 
@@ -246,8 +246,8 @@ onClick: event => {
 
 | Commit | 描述 |
 |--------|------|
-| `ce657f18` | fix(references): a temporary reference quoted in a sent message keeps its content past expiry |
-| `9ee66203` | fix(references): 「加入当前提问」 from the toast leaves the caret in the composer |
+| `b3af3f27` | fix(references): a temporary reference quoted in a sent message keeps its content past expiry |
+| `82d95de2` | fix(references): 「加入当前提问」 from the toast leaves the caret in the composer |
 
 ## 用户影响
 

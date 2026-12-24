@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-03 15:00 | 修复 iOS 端展示：使用 transcript 中的结构化问题内容代替终端屏幕解析结果 | `f21578b6` |
-| 2026-11-03 15:16 | 修复 herdr 状态推断：未答复的 `AskUserQuestion` 应被识别为 `blocked` | `db762c19` |
+| 2026-11-03 15:00 | 修复 iOS 端展示：使用 transcript 中的结构化问题内容代替终端屏幕解析结果 | `3de3fb83` |
+| 2026-11-03 15:16 | 修复 herdr 状态推断：未答复的 `AskUserQuestion` 应被识别为 `blocked` | `aa521a50` |
 
 ## 根因分析
 
@@ -407,8 +407,8 @@ func aligned(with calls: [HerdrToolCall]) -> PendingPrompt {
 
 | Commit | 日期 | 描述 |
 |--------|------|------|
-| `f21578b6` | 2026-11-03 15:00 | fix(ios): 用 transcript 中的结构化问题内容代替终端屏幕解析，修复问题横幅乱码 |
-| `db762c19` | 2026-11-03 15:16 | fix(herdr): 未答复的 `AskUserQuestion` 现在会被识别为阻塞状态，使手机端展示并推送问题 |
+| `3de3fb83` | 2026-11-03 15:00 | fix(ios): 用 transcript 中的结构化问题内容代替终端屏幕解析，修复问题横幅乱码 |
+| `aa521a50` | 2026-11-03 15:16 | fix(herdr): 未答复的 `AskUserQuestion` 现在会被识别为阻塞状态，使手机端展示并推送问题 |
 
 ## 用户影响
 

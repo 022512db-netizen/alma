@@ -25,8 +25,8 @@ iPad 原生客户端存在两类相互独立的界面适配缺陷。
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-30 01:12:48 | fix(ios): iPad — Control Computer and the workspace fill the screen | `7e6a7468` |
-| 2026-10-30 01:12:52 | fix(ios): iPad — the sidebar stays put when a chat is picked, and is the system's glass | `c54895a5` |
+| 2026-10-30 01:12:48 | fix(ios): iPad — Control Computer and the workspace fill the screen | `5ace5303` |
+| 2026-10-30 01:12:52 | fix(ios): iPad — the sidebar stays put when a chat is picked, and is the system's glass | `852a7d51` |
 
 ## 根因分析
 
@@ -262,8 +262,8 @@ func threadsListStyle(grouped: Bool, sidebar: Bool) -> some View {
 
 | Commit | 描述 |
 |--------|------|
-| `7e6a7468` | fix(ios): iPad — Control Computer and the workspace fill the screen |
-| `c54895a5` | fix(ios): iPad — the sidebar stays put when a chat is picked, and is the system's glass |
+| `5ace5303` | fix(ios): iPad — Control Computer and the workspace fill the screen |
+| `852a7d51` | fix(ios): iPad — the sidebar stays put when a chat is picked, and is the system's glass |
 
 ## 用户影响
 

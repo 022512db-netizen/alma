@@ -11,7 +11,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
-// hdsUnitsRef is hdsUnits as it was before it was made cheap (9df533d4d):
+// hdsUnitsRef is hdsUnits as it was before it was made cheap (a61d4f89e):
 // the faster one has to give back the same units.
 func hdsUnitsRef(rows []herdr.Conversation) []hdsUnit {
 	led0 := map[string]bool{}

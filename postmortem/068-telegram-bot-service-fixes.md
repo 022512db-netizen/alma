@@ -25,7 +25,7 @@ Telegram机器人服务出现多个功能故障问题：
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 02-12 23:00 | 修复巡逻静默窗口配置，添加AI模型验证 | `6fadee55` |
+| 02-12 23:00 | 修复巡逻静默窗口配置，添加AI模型验证 | `f804bf4a` |
 | 02-12 23:29 | 修复模块导入错误 | `42976033` |
 
 ## 根因分析
@@ -98,7 +98,7 @@ quietMinutes: 2,
 | Commit | 描述 |
 |--------|------|
 | `42976033` | 修复 analyzeContextEmotion 从错误模块导入 getAIModelByProviderId |
-| `6fadee55` | 减少巡逻静默窗口至2分钟，在 isDirectedAtBot 中验证AI模型 |
+| `f804bf4a` | 减少巡逻静默窗口至2分钟，在 isDirectedAtBot 中验证AI模型 |
 
 ## 用户影响
 

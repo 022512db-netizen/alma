@@ -21,11 +21,11 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-08 00:48 | fix(notifications): polish toast — silky entrance, button-label CTA, tighter card | `f1c1899a` |
-| 2026-05-08 01:00 | fix(notifications): synchronise CSS + native entrance, shorter card | `c1a84ef1` |
-| 2026-05-08 01:04 | fix(notifications): trigger CSS entrance from inline JS, add visible motion | `ce91f6ef` |
-| 2026-05-08 01:12 | fix(notifications): drive entrance + exit animations from native side | `4dcda1fe` |
-| 2026-05-08 15:33 | fix(notifications): kill first-toast empty-window flash + suppress text selection | `85843eb5` |
+| 2026-05-08 00:48 | fix(notifications): polish toast — silky entrance, button-label CTA, tighter card | `81f57634` |
+| 2026-05-08 01:00 | fix(notifications): synchronise CSS + native entrance, shorter card | `c05c0fba` |
+| 2026-05-08 01:04 | fix(notifications): trigger CSS entrance from inline JS, add visible motion | `0c315b96` |
+| 2026-05-08 01:12 | fix(notifications): drive entrance + exit animations from native side | `d6a27dfa` |
+| 2026-05-08 15:33 | fix(notifications): kill first-toast empty-window flash + suppress text selection | `be38ab5e` |
 
 ## 根因分析
 
@@ -541,11 +541,11 @@ const PANEL_HEIGHT = 180;
 
 | Commit | 描述 |
 |--------|------|
-| `f1c1899a` | fix(notifications): polish toast — silky entrance, button-label CTA, tighter card |
-| `c1a84ef1` | fix(notifications): synchronise CSS + native entrance, shorter card |
-| `ce91f6ef` | fix(notifications): trigger CSS entrance from inline JS, add visible motion |
-| `4dcda1fe` | fix(notifications): drive entrance + exit animations from native side |
-| `85843eb5` | fix(notifications): kill first-toast empty-window flash + suppress text selection |
+| `81f57634` | fix(notifications): polish toast — silky entrance, button-label CTA, tighter card |
+| `c05c0fba` | fix(notifications): synchronise CSS + native entrance, shorter card |
+| `0c315b96` | fix(notifications): trigger CSS entrance from inline JS, add visible motion |
+| `d6a27dfa` | fix(notifications): drive entrance + exit animations from native side |
+| `be38ab5e` | fix(notifications): kill first-toast empty-window flash + suppress text selection |
 
 ## 用户影响
 

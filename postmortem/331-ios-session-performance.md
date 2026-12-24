@@ -25,8 +25,8 @@ iOS 原生 Alma 在两类场景下出现明显性能问题：
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-04 23:06:37 +0800 | 发布聊天列表卡顿修复：将 ForEach 内的重复过滤/首项查找改为每次渲染计算一次；`isBackgroundRun` 改为解码时读取一次；新增 2000 条聊天渲染性能测试 | `98466a4c` |
-| 2026-11-04 23:31:08 +0800 | 发布待机发热修复：限制 TimelineView 帧率、用 Core Animation 实现呼吸点、将可变状态读取隔离到子视图、缓存 runs 图标、停止无观察者时的轮询 | `83bbb5d1` |
+| 2026-11-04 23:06:37 +0800 | 发布聊天列表卡顿修复：将 ForEach 内的重复过滤/首项查找改为每次渲染计算一次；`isBackgroundRun` 改为解码时读取一次；新增 2000 条聊天渲染性能测试 | `3cbb2f0d` |
+| 2026-11-04 23:31:08 +0800 | 发布待机发热修复：限制 TimelineView 帧率、用 Core Animation 实现呼吸点、将可变状态读取隔离到子视图、缓存 runs 图标、停止无观察者时的轮询 | `dd326835` |
 
 ## 根因分析
 
@@ -385,8 +385,8 @@ again = false
 
 | Commit | 描述 |
 |--------|------|
-| `98466a4c` | `fix(ios): the chat list no longer stalls on every tap with many background sessions`：将 `filtered.first`、分组、后台会话计数从 ForEach 内重复计算改为每次渲染计算一次；`isBackgroundRun` 从计算属性改为 init 时解析一次；新增 `ThreadListRenderTests`，2000 条聊天渲染耗时从 3.7s 降至 0.19s |
-| `83bbb5d1` | `fix(ios): stop the phone running hot while Alma sits idle`：限制 TimelineView 帧率，用 Core Animation 替换 SwiftUI repeatForever 状态点，隔离高频状态读取到子视图，缓存 runs 图标，修复无 watcher 时后台轮询，限制 Alma 脸部动画频率与回读 |
+| `3cbb2f0d` | `fix(ios): the chat list no longer stalls on every tap with many background sessions`：将 `filtered.first`、分组、后台会话计数从 ForEach 内重复计算改为每次渲染计算一次；`isBackgroundRun` 从计算属性改为 init 时解析一次；新增 `ThreadListRenderTests`，2000 条聊天渲染耗时从 3.7s 降至 0.19s |
+| `dd326835` | `fix(ios): stop the phone running hot while Alma sits idle`：限制 TimelineView 帧率，用 Core Animation 替换 SwiftUI repeatForever 状态点，隔离高频状态读取到子视图，缓存 runs 图标，修复无 watcher 时后台轮询，限制 Alma 脸部动画频率与回读 |
 
 ## 用户影响
 

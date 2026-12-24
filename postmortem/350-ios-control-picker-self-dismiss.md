@@ -34,11 +34,11 @@ ThreadsView / AgentPaneView
 
 历次修复每次只堵住其中一个触发源：
 
-- d1fa1f57f：Duo 上的选择窗；
+- 3456b37b5：Duo 上的选择窗；
 - PageSheet 的 `heldWide`；
-- 0c9016b0e：方向；
-- de5be7ab5：玻璃按钮吞点击；
-- a0ad8a451：加日志。
+- f324c3ae8：方向；
+- fe3ee1839：玻璃按钮吞点击；
+- 7204c9bab：加日志。
 
 触发源不只一个，而且真机和模拟器的布局时序不同，所以它总会以新的形式复发。
 

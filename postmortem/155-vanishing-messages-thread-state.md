@@ -18,18 +18,18 @@
 1. **首轮消失**：在主页面发送新聊天 → thinking 指示器跑完 → 完整的助手回复在 UI 上消失，直到手动刷新（Cmd+R）后才重新出现。数据库检查发现消息始终完整，问题仅出在渲染层。
 2. **二轮灭史**：在同一线程发送第二条用户消息后，第一轮的用户消息和助手回复从界面上被彻底删除，只剩新发送的消息。此前历史上的 PM-120、new-chat 闪烁等问题均属同一根源。
 
-该问题的根源在于多个状态来源（组件 state、SWR 缓存、deltaAccumulator、activePathRef、乐观插入、服务端 DB）之间缺乏统一的合并规则，任意一次 ad-hoc 同步都可能用一份陈旧的快照完全覆盖当前活跃的消息列表，从而造成渲染层数据丢失。随着 2026-07-17 的生成缓存同步逻辑（`ba6de015`）被部署，该问题由偶发变为每日必现。
+该问题的根源在于多个状态来源（组件 state、SWR 缓存、deltaAccumulator、activePathRef、乐观插入、服务端 DB）之间缺乏统一的合并规则，任意一次 ad-hoc 同步都可能用一份陈旧的快照完全覆盖当前活跃的消息列表，从而造成渲染层数据丢失。随着 2026-07-17 的生成缓存同步逻辑（`0333eb8c`）被部署，该问题由偶发变为每日必现。
 
 ## 时间线
 
 | 时间 | 事件 | 关联 Commit |
 |------|------|--------|
-| 2025-12-19 | 引入 “swrThread → setCurrentThread 整体替换”的同步 effect（大图线程加载优化），覆盖模式诞生 | `6848ab66` |
-| 2026-05-05 | 新聊天握手预热只含乐观用户消息的快照；此后流式消息只进组件 state，从不回写线程 cache，造成冻结快照 | `3a7b5620` |
-| 2026-07-17 上午 | 部署 ThreadGenerationCacheSync 的 isGenerating 标志补丁，每次生成结束均触发 swrThread 对象身份变更，导致每一轮都扣动扳机 | `ba6de015` |
-| 2026-07-17 20:28 | 针对首轮消息消失的紧急个案修复 | `7bf5f5b5` |
-| 2026-07-17 20:46 | 引入线程状态账本（Thread State Ledger）作为唯一合并规则，从根本上终结消失消息 bug 家族 | `6b0a1b90` |
-| 2026-07-17 22:48 | 添加永久防护：CI 强制运行测试、VanishGuard 遥测、开发规范文档，杜绝同类回归 | `47ffb231` |
+| 2025-12-19 | 引入 “swrThread → setCurrentThread 整体替换”的同步 effect（大图线程加载优化），覆盖模式诞生 | `bf2cda90` |
+| 2026-05-05 | 新聊天握手预热只含乐观用户消息的快照；此后流式消息只进组件 state，从不回写线程 cache，造成冻结快照 | `c1ef3b1c` |
+| 2026-07-17 上午 | 部署 ThreadGenerationCacheSync 的 isGenerating 标志补丁，每次生成结束均触发 swrThread 对象身份变更，导致每一轮都扣动扳机 | `0333eb8c` |
+| 2026-07-17 20:28 | 针对首轮消息消失的紧急个案修复 | `9ac64005` |
+| 2026-07-17 20:46 | 引入线程状态账本（Thread State Ledger）作为唯一合并规则，从根本上终结消失消息 bug 家族 | `3b635908` |
+| 2026-07-17 22:48 | 添加永久防护：CI 强制运行测试、VanishGuard 遥测、开发规范文档，杜绝同类回归 | `2fa3a05f` |
 | 2026-07-20 | 生产环境再次偶发：切换 thread 后只剩首条 User，继续提交时新 User 替换旧 User；确认旧修复没有覆盖 `prev=null` 的 route-entry cache，也没有覆盖服务端 Retry 的持久化中间态 | `v0.0.882` |
 
 ## 2026-07-20 复发：为什么“根治”后仍然出现
@@ -70,7 +70,7 @@
 **问题**：`useEffect` 中监听 `swrThread` 的变化，当 SWR 对象身份改变时（无论是真实 fetch 还是缓存补丁），直接执行 `setCurrentThread(nextThread)` 和 `setActivePath(...)`，将组件状态整体替换为可能缺少流式消息的缓存快照。
 
 ```typescript
-// 原问题代码（简化自 7bf5f5b5 修复前的逻辑）
+// 原问题代码（简化自 9ac64005 修复前的逻辑）
 useEffect(() => {
     if (!swrThread) return;
     // 直接整体替换 —— 若 swrThread 是陈旧缓存，流式消息会丢失
@@ -82,12 +82,12 @@ useEffect(() => {
 }, [swrThread]);
 ```
 
-**触发链**：新聊天握手时缓存预热了一份只含乐观用户消息的快照（`3a7b5620`），后续流式消息只更新组件 state，从不回写缓存。当生成结束时，`ThreadGenerationCacheSync` 给缓存打一个 `isGenerating` 标志的补丁，导致 `swrThread` 对象身份改变，effect 被重新执行，出现覆盖。
+**触发链**：新聊天握手时缓存预热了一份只含乐观用户消息的快照（`c1ef3b1c`），后续流式消息只更新组件 state，从不回写缓存。当生成结束时，`ThreadGenerationCacheSync` 给缓存打一个 `isGenerating` 标志的补丁，导致 `swrThread` 对象身份改变，effect 被重新执行，出现覆盖。
 
-**修复**：在 `7bf5f5b5` 中，当快照与当前线程 ID 相同时，不再简单覆盖，而是通过 `deltaAccumulator` 找出被快照遗漏的活跃消息，并重新合并回去。
+**修复**：在 `9ac64005` 中，当快照与当前线程 ID 相同时，不再简单覆盖，而是通过 `deltaAccumulator` 找出被快照遗漏的活跃消息，并重新合并回去。
 
 ```typescript
-// 修复代码（7bf5f5b5）
+// 修复代码（9ac64005）
 setCurrentThread(prev => {
     let merged = nextThread;
     if (prev && nextThread && prev.id === nextThread.id) {
@@ -110,16 +110,16 @@ setCurrentThread(prev => {
 
 **文件**: `src/components/ChatLayout.tsx`, 新引入 `src/lib/threadStateLedger.ts`
 
-**问题**：`7bf5f5b5` 的个案修复依赖 `deltaAccumulator` 作为保护，但如果垃圾回收时机（如 `generation_completed` 清空 accumulator）或其他同步点在 accumulator 之前拿到快照，仍会再次出现丢失。更严重的是第二类症状（二轮灭史）没有被覆盖——当第二轮提交新用户消息时，缓存的乐观插入逻辑会复活第一轮的乐观占位符并吞掉真实消息。
+**问题**：`9ac64005` 的个案修复依赖 `deltaAccumulator` 作为保护，但如果垃圾回收时机（如 `generation_completed` 清空 accumulator）或其他同步点在 accumulator 之前拿到快照，仍会再次出现丢失。更严重的是第二类症状（二轮灭史）没有被覆盖——当第二轮提交新用户消息时，缓存的乐观插入逻辑会复活第一轮的乐观占位符并吞掉真实消息。
 
-**修复**：在 `6b0a1b90` 中引入了 `threadStateLedger.ts`，为线程状态迁移设定唯一规则：
+**修复**：在 `3b635908` 中引入了 `threadStateLedger.ts`，为线程状态迁移设定唯一规则：
 
 > **不变量：快照要删除一条消息必须出示凭证** —— 该消息 ID 已被 tombstone（明确删除 / 回滚），或快照来自一次**发起时间晚于该消息最后活写入**的真实服务端 fetch（权威排除，例如版本切换）。其余情况一律只增不删。**缓存来源的对象（预热 / flag 补丁 / 切走回写）只允许合并元数据，禁止触碰消息数组。**
 
 核心实现代码：
 
 ```typescript
-// src/lib/threadStateLedger.ts (6b0a1b90 新增)
+// src/lib/threadStateLedger.ts (3b635908 新增)
 export function reconcileSnapshot(
     prev: ChatThreadWithMessages | null,
     snapshot: ChatThreadWithMessages,
@@ -152,7 +152,7 @@ export function reconcileSnapshot(
 ChatLayout 中使用账本代替之前的整体替换和个案合并：
 
 ```typescript
-// 新的 swrThread effect 逻辑（6b0a1b90）
+// 新的 swrThread effect 逻辑（3b635908）
 const fetchStamp = (swrThread as FetchStampedThread).__fetchRequestedAt;
 const isGenuineFetch = typeof fetchStamp === 'number' && fetchStamp !== lastAppliedFetchStampRef.current;
 setCurrentThread(prev => {
@@ -171,7 +171,7 @@ setCurrentThread(prev => {
 
 **问题**：在覆盖发生时，`activePath` 被同步设置为快照的消息 ID 列表。如果快照丢失了流式消息，则该消息 ID 不在路径中，后续所有 WebSocket 的 `message_updated` / `delta` 事件会被守卫直接丢弃，消息永远无法恢复，形成不可自愈状态。
 
-**修复**：`6b0a1b90` 同时修正了 `activePath` 的更新逻辑，切换为基于合并后的消息列表派生，而不是直接使用快照或事件中的路径。
+**修复**：`3b635908` 同时修正了 `activePath` 的更新逻辑，切换为基于合并后的消息列表派生，而不是直接使用快照或事件中的路径。
 
 ```typescript
 // 不再直接覆盖，而是基于合并结果派生
@@ -184,13 +184,13 @@ setActivePath((merged?.messages ?? []).map(m => m.id));
 
 **问题**：CI 从未运行单元测试，导致多次修复在引入新问题的同时，老问题回归畅通无阻进入主分支。开发者也未收到任何告警。
 
-**修复**：在 `47ffb231` 中加入了：
+**修复**：在 `2fa3a05f` 中加入了：
 
 - **CI 测试**：`.github/workflows/tests.yml`，每个 push/PR 执行全量 vitest，线程状态账本的测试 `threadStateLedger.test.ts` 覆盖了所有历史事故模式。
 - **VanishGuard 自愈 + 遥测**：在 ChatLayout 中加入守卫 effect，任何状态迁移无凭证丢失近期活跃消息时，自动恢复并上报 PostHog 事件 `thread_messages_vanish_guard_triggered`。
 
 ```typescript
-// ChatLayout.tsx VanishGuard（47ffb231 添加）
+// ChatLayout.tsx VanishGuard（2fa3a05f 添加）
 const lost = findIllegitimatelyLostMessages(vanishGuardPrevRef.current, currentThread);
 if (lost.length > 0) {
     console.error('[VanishGuard]', ...);
@@ -212,9 +212,9 @@ if (lost.length > 0) {
 
 | Commit | 描述 |
 |--------|------|
-| `7bf5f5b5` | 紧急修复：首轮消息消失，通过 deltaAccumulator 保护合并丢失的 live 消息；并修复隐藏窗口下动画卡死问题 |
-| `6b0a1b90` | 彻底修复：引入 Thread State Ledger，建立以凭证为基础的合并规则，终结所有同类消息丢失问题；增加单元测试和 CDP 回归脚本 |
-| `47ffb231` | 永久防护：添加 CI 强制测试，VanishGuard 自愈 + PostHog 遥测，CLAUDE.md 开发规范，修正旧测试用例和 vitest 配置 |
+| `9ac64005` | 紧急修复：首轮消息消失，通过 deltaAccumulator 保护合并丢失的 live 消息；并修复隐藏窗口下动画卡死问题 |
+| `3b635908` | 彻底修复：引入 Thread State Ledger，建立以凭证为基础的合并规则，终结所有同类消息丢失问题；增加单元测试和 CDP 回归脚本 |
+| `2fa3a05f` | 永久防护：添加 CI 强制测试，VanishGuard 自愈 + PostHog 遥测，CLAUDE.md 开发规范，修正旧测试用例和 vitest 配置 |
 
 ## 用户影响
 
@@ -273,7 +273,7 @@ VanishGuard 作为最后一道防线，能在未来的新回归发生时自动�
 - `src/lib/threadStateLedger.test.ts` - 覆盖所有历史事故模式的单元测试
 - `src/components/ChatLayout.tsx` - 主聊天界面，状态同步和 VanishGuard 所在地
 - `src/pages/Main.tsx` - 新聊天提交动画超时修复
-- `postmortem/011-thread-state-snapshot-clobber.md` - 同家族 PM-011 的事故分析（在 `47ffb231` 中添加）
+- `postmortem/011-thread-state-snapshot-clobber.md` - 同家族 PM-011 的事故分析（在 `2fa3a05f` 中添加）
 - `scripts/e2e-chat-stream-regression.mjs` - CDP 回归测试脚本
 - `.github/workflows/tests.yml` - 新增 CI 测试工作流
 - `CLAUDE.md` - 开发者/ AI 会话强制规则

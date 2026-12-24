@@ -27,17 +27,17 @@ Skills 自动选择功能存在一系列从初始化到 OOM 崩溃的问题：
 
 | 日期 | 时间 | 问题 | Commit |
 |------|------|------|--------|
-| 12-31 | 11:25 | Skills 未初始化 | `03bb3b4` |
-| 12-31 | 11:51 | null skillIds 未处理 | `28080f7` |
-| 12-31 | 11:57 | Skill ID 模糊匹配 | `2e439ad` |
-| 12-31 | 13:36 | 持久化和显示 | `12cddf3` |
-| 12-31 | 14:08 | 重新解析工具 | `a683dfd` |
-| 01-03 | 03:33 | **OOM 崩溃修复** | `a1f9d29` |
-| 01-03 | 03:58 | CRLF 行尾 | `600df1a` |
+| 12-31 | 11:25 | Skills 未初始化 | `9bd0bbd` |
+| 12-31 | 11:51 | null skillIds 未处理 | `39e5063` |
+| 12-31 | 11:57 | Skill ID 模糊匹配 | `6f27733` |
+| 12-31 | 13:36 | 持久化和显示 | `94da69f` |
+| 12-31 | 14:08 | 重新解析工具 | `187bb70` |
+| 01-03 | 03:33 | **OOM 崩溃修复** | `cf13f2b` |
+| 01-03 | 03:58 | CRLF 行尾 | `66c697b` |
 
 ## 根因分析
 
-### 问题 1: Skills 未初始化 (`03bb3b4`)
+### 问题 1: Skills 未初始化 (`9bd0bbd`)
 
 **问题**：自动选择尝试从 `skillsManager.getEnabledSkills()` 获取 skills，但未验证 skills 是否已加载。
 
@@ -60,7 +60,7 @@ const useAutoSkillSelection = threadSkillIds === AUTO_SKILL_SELECTION ||
     (threadSkillIds === undefined && defaultSkillSelection === 'auto');
 ```
 
-### 问题 2: null skillIds 未处理 (`28080f7`)
+### 问题 2: null skillIds 未处理 (`39e5063`)
 
 **问题**：数据库对新线程存储 `skillIds` 为 `null`，但条件检查只检查 `undefined`。
 
@@ -76,7 +76,7 @@ const useAutoSkillSelection = threadSkillIds === AUTO_SKILL_SELECTION ||
     ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
 ```
 
-### 问题 3: Skill ID 模糊匹配 (`2e439ad`)
+### 问题 3: Skill ID 模糊匹配 (`6f27733`)
 
 **问题**：AI 模型返回的 skill ID 可能与内部格式不完全匹配。例如 AI 返回 `"algorithmic-art"` 而实际 ID 是 `"document-skills:algorithmic-art"`。
 
@@ -97,7 +97,7 @@ for (const skill of skills) {
 }
 ```
 
-### 问题 4: 未持久化/显示 (`12cddf3`)
+### 问题 4: 未持久化/显示 (`94da69f`)
 
 **问题**：
 1. Skills 只在 `useAutoSkillSelection` 为 true 时保存到消息元数据
@@ -115,7 +115,7 @@ if (importantMetadata.some(key => message.metadata?.[key])) {
 }
 ```
 
-### 问题 5: 内置工具未解析 (`a683dfd`)
+### 问题 5: 内置工具未解析 (`187bb70`)
 
 **问题**：当 skills 被自动选择时，系统注入内置工具到 `effectiveToolKeys`。但 `selectedTools` 在此注入之前就已经解析了，导致 LLM 无法访问这些工具。
 
@@ -128,7 +128,7 @@ console.log('[Skills] Re-resolved selectedTools after injecting built-in tools:'
     Object.keys(selectedTools || {}));
 ```
 
-### 问题 6: OOM 崩溃 (`a1f9d29`) - **严重**
+### 问题 6: OOM 崩溃 (`cf13f2b`) - **严重**
 
 **问题**：Skill 累积逻辑需要读取消息元数据中的 `autoSelectedSkills`。为此调用 `getMessagesByThreadId()` 加载**完整消息内容**，包括 base64 编码的图片。对于包含多个图片消息的线程，这可能轻易消耗数 GB 内存。
 
@@ -149,7 +149,7 @@ getMessageMetadataByThreadId(threadId: string): Array<{ id: string; metadata: an
 }
 ```
 
-### 问题 7: CRLF 行尾 (`600df1a`)
+### 问题 7: CRLF 行尾 (`66c697b`)
 
 **问题**：SKILL.md 解析器使用 `\n` 行尾的正则匹配 YAML frontmatter。Windows Git 默认将 LF 转换为 CRLF（`autocrlf = true`），导致从 GitHub 克隆的 skills 在 Windows 上无法识别。
 

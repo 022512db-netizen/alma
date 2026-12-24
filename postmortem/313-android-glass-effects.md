@@ -26,10 +26,10 @@ Android 原生端的玻璃效果在多个场景下未正确对齐 iOS 26 的视�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-03 06:53 | fix(android): light glass lets the page through as iOS 26's does | `5b6287e6` |
-| 2026-11-03 07:52 | fix(android): light glass casts iOS 26's wide, low shadow | `4a922078` |
-| 2026-11-03 07:58 | fix(android): a pushed page's glass blurs only that page | `7d4107da` |
-| 2026-11-03 11:31 | fix(android): chat bar's hard edge sits where iOS's does and hides what scrolls under it | `1e9e2cb2` |
+| 2026-11-03 06:53 | fix(android): light glass lets the page through as iOS 26's does | `35e671e9` |
+| 2026-11-03 07:52 | fix(android): light glass casts iOS 26's wide, low shadow | `40374900` |
+| 2026-11-03 07:58 | fix(android): a pushed page's glass blurs only that page | `e5a14553` |
+| 2026-11-03 11:31 | fix(android): chat bar's hard edge sits where iOS's does and hides what scrolls under it | `68676e6e` |
 
 ## 根因分析
 
@@ -37,7 +37,7 @@ Android 原生端的玻璃效果在多个场景下未正确对齐 iOS 26 的视�
 
 **文件**: `android-native/app/src/main/java/me/yetone/alma/design/Motion.kt`
 
-**Commit**: `5b6287e6`
+**Commit**: `35e671e9`
 
 **问题**：
 
@@ -67,7 +67,7 @@ blurRadius = if (dark) 22.dp else 3.dp,
 
 **文件**: `android-native/app/src/main/java/me/yetone/alma/design/Motion.kt`, `android-native/app/src/main/java/me/yetone/alma/threads/ThreadsView.kt`
 
-**Commit**: `4a922078`
+**Commit**: `40374900`
 
 **问题**：
 
@@ -118,7 +118,7 @@ canvas.restore()
 
 **文件**: `android-native/app/src/main/java/me/yetone/alma/design/NavStack.kt`
 
-**Commit**: `7d4107da`
+**Commit**: `e5a14553`
 
 **问题**：
 
@@ -155,7 +155,7 @@ CompositionLocalProvider(LocalNav provides path) {
 
 **文件**: `android-native/app/src/main/java/me/yetone/alma/design/Ios.kt`, `android-native/app/src/main/java/me/yetone/alma/design/Motion.kt`
 
-**Commit**: `1e9e2cb2`
+**Commit**: `68676e6e`
 
 **问题**：
 
@@ -193,10 +193,10 @@ tints = listOf(HazeTint(tint ?: base.copy(alpha = if (dark) (if (toolbar) 0.82f 
 
 | Commit | 描述 |
 |--------|------|
-| `5b6287e6` | fix(android): light glass lets the page through as iOS 26's does |
-| `4a922078` | fix(android): light glass casts iOS 26's wide, low shadow |
-| `7d4107da` | fix(android): a pushed page's glass blurs only that page |
-| `1e9e2cb2` | fix(android): chat bar's hard edge sits where iOS's does and hides what scrolls under it |
+| `35e671e9` | fix(android): light glass lets the page through as iOS 26's does |
+| `40374900` | fix(android): light glass casts iOS 26's wide, low shadow |
+| `e5a14553` | fix(android): a pushed page's glass blurs only that page |
+| `68676e6e` | fix(android): chat bar's hard edge sits where iOS's does and hides what scrolls under it |
 
 ## 用户影响
 

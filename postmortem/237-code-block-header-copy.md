@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-15 16:03 | 统一代码块表面：头部使用 hairline 分隔线而非灰色补丁；无语言代码块不再渲染头部栏 | `c0efe397` |
-| 2026-09-15 16:18 | 修复无语言代码块复制按钮遮挡长行代码的问题：改为 hover/focus 显示，并绘制代码背景兜底 | `c16c7be1` |
+| 2026-09-15 16:03 | 统一代码块表面：头部使用 hairline 分隔线而非灰色补丁；无语言代码块不再渲染头部栏 | `4aeb1143` |
+| 2026-09-15 16:18 | 修复无语言代码块复制按钮遮挡长行代码的问题：改为 hover/focus 显示，并绘制代码背景兜底 | `5050fdc7` |
 
 ## 根因分析
 
@@ -192,8 +192,8 @@ className={cn('group/code relative my-4 w-full overflow-hidden rounded-xl border
 
 | Commit | 描述 |
 |--------|------|
-| `c0efe397` | fix(markdown): flat code block header — one surface with a hairline, no header at all for language-less fences |
-| `c16c7be1` | fix(markdown): language-less code block copy button no longer sits on top of long lines — hover-revealed, painted on the code background |
+| `4aeb1143` | fix(markdown): flat code block header — one surface with a hairline, no header at all for language-less fences |
+| `5050fdc7` | fix(markdown): language-less code block copy button no longer sits on top of long lines — hover-revealed, painted on the code background |
 
 ## 用户影响
 

@@ -19,16 +19,16 @@
 
 与此同时，浮动 artifact rail 的隐藏仅通过 animated opacity 实现，虽然视觉上透明，但组件仍以 `z-40` 常驻在 DOM 中。当退场动画被中断或卡住时，其图标会穿透已经打开的 dock 标签条，形成 ghost 残影。
 
-第一次提交（`9923489a`）将锚点限制为 dock 右缘 160px 内的按钮控制簇，并让浮动 rail 在隐藏 340ms 后真正从 DOM 卸载。但用户随后仍遇到按钮与 dock 标签重叠的问题：按钮位置由多套 DOM 测量公式驱动，focus 切换、宽度变化、header 新增元素都会让测量值过期，逐点打补丁无法根治。
+第一次提交（`d5a7160a`）将锚点限制为 dock 右缘 160px 内的按钮控制簇，并让浮动 rail 在隐藏 340ms 后真正从 DOM 卸载。但用户随后仍遇到按钮与 dock 标签重叠的问题：按钮位置由多套 DOM 测量公式驱动，focus 切换、宽度变化、header 新增元素都会让测量值过期，逐点打补丁无法根治。
 
-第二次提交（`bdbd40d5`）进行了结构性修复：dock header 新增专用 flex 插槽 `[data-dock-header-slot]`，按钮在 dock 打开时通过 portal 进入该插槽，作为真实 flex 子节点参与布局，因此无论在何种宽度、focus 状态或主题下，都不可能再覆盖标签页或关闭按钮。
+第二次提交（`ea2134b2`）进行了结构性修复：dock header 新增专用 flex 插槽 `[data-dock-header-slot]`，按钮在 dock 打开时通过 portal 进入该插槽，作为真实 flex 子节点参与布局，因此无论在何种宽度、focus 状态或主题下，都不可能再覆盖标签页或关闭按钮。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-27 16:53 | 第一次修复：限制 dock header 停靠锚点为右缘 160px 控制簇；浮动 artifact rail 在隐藏 340ms 后真正卸载 | `9923489a` |
-| 2026-08-27 19:08 | 第二次修复：dock header 提供专用 flex 插槽，输出按钮 portal 入槽；删除整套测量/避让公式 | `bdbd40d5` |
+| 2026-08-27 16:53 | 第一次修复：限制 dock header 停靠锚点为右缘 160px 控制簇；浮动 artifact rail 在隐藏 340ms 后真正卸载 | `d5a7160a` |
+| 2026-08-27 19:08 | 第二次修复：dock header 提供专用 flex 插槽，输出按钮 portal 入槽；删除整套测量/避让公式 | `ea2134b2` |
 
 ## 根因分析
 
@@ -270,8 +270,8 @@ let rightPx = (isWin98Theme ? (isMac ? 66 : 116) : isMac ? 4 : 116) + panelReser
 
 | Commit | 描述 |
 |--------|------|
-| `9923489a` | fix(top-strip): 将 dock header 停靠锚点限制为右缘 160px 控制簇；浮动 artifact rail 在隐藏 340ms 后真正卸载 |
-| `bdbd40d5` | fix(top-strip): dock header 提供专用 `[data-dock-header-slot]` flex 插槽，输出按钮 portal 入槽；移除整套测量/避让机制 |
+| `d5a7160a` | fix(top-strip): 将 dock header 停靠锚点限制为右缘 160px 控制簇；浮动 artifact rail 在隐藏 340ms 后真正卸载 |
+| `ea2134b2` | fix(top-strip): dock header 提供专用 `[data-dock-header-slot]` flex 插槽，输出按钮 portal 入槽；移除整套测量/避让机制 |
 
 ## 用户影响
 

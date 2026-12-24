@@ -23,7 +23,7 @@ data class FileNode(
         /**
          * A Windows Alma sends `src\app\main.ts`: [find] steps into a folder
          * on "/", so a folder two levels down was never found and showed as
-         * empty (X: @LinChristi58144; iOS since 9f8c6c036).
+         * empty (X: @LinChristi58144; iOS since 772b9f6d3).
          */
         fun slashed(path: String): String = path.replace('\\', '/')
 

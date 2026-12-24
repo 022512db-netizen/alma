@@ -25,8 +25,8 @@ Android 原生版标注工具在多个细节上与 iOS 版本不对齐，主要�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-03 01:54:54 | 修复标注调色板选中颜色环被填充色覆盖；`ALMA_DEV_ANNOTATE` 可像 iOS 一样打开标注编辑器 | `1352edb9` |
-| 2026-11-03 01:58:32 | 将 Draw 工具图标从 Lucide `LineSquiggle` 替换为手写实现的 iOS `scribble` 字形 | `18dff7a9` |
+| 2026-11-03 01:54:54 | 修复标注调色板选中颜色环被填充色覆盖；`ALMA_DEV_ANNOTATE` 可像 iOS 一样打开标注编辑器 | `51b22b39` |
+| 2026-11-03 01:58:32 | 将 Draw 工具图标从 Lucide `LineSquiggle` 替换为手写实现的 iOS `scribble` 字形 | `f341ba15` |
 
 ## 根因分析
 
@@ -160,8 +160,8 @@ when (screen) {
 
 | Commit | 描述 |
 |--------|------|
-| `1352edb9` | 修复标注调色板选中颜色环显示：外层 Box 扩大至 28dp，选中环填充外层；`ALMA_DEV_ANNOTATE` 打开标注编辑器，行为对齐 iOS |
-| `18dff7a9` | 将 Android 标注 Draw 工具图标从 Lucide `LineSquiggle` 替换为手写实现的 iOS `scribble` 字形 |
+| `51b22b39` | 修复标注调色板选中颜色环显示：外层 Box 扩大至 28dp，选中环填充外层；`ALMA_DEV_ANNOTATE` 打开标注编辑器，行为对齐 iOS |
+| `f341ba15` | 将 Android 标注 Draw 工具图标从 Lucide `LineSquiggle` 替换为手写实现的 iOS `scribble` 字形 |
 
 ## 用户影响
 

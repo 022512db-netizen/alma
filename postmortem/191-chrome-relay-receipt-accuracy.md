@@ -30,8 +30,8 @@ Chrome Relay 工具的返回值（收据/receipt）过于简略，多数工具�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-08 02:10 | **主要修复**：全面重构收据，使 Click、Type、ReadDom、Eval、Navigate 返回真实、可验证的结果 | `54ff6f17` |
-| 2026-08-08 02:14 | 锁定诚实收据合约：添加 fixture 页面和 9 个集成测试，用页面自身点击日志验证工具返回值 | `af1a017c` |
+| 2026-08-08 02:10 | **主要修复**：全面重构收据，使 Click、Type、ReadDom、Eval、Navigate 返回真实、可验证的结果 | `08b01a30` |
+| 2026-08-08 02:14 | 锁定诚实收据合约：添加 fixture 页面和 9 个集成测试，用页面自身点击日志验证工具返回值 | `a3a74c5b` |
 
 ## 根因分析
 
@@ -194,8 +194,8 @@ Navigate 等待导航完成并读取真实 URL 和标题；Click 底层操作传
 
 | Commit | 描述 |
 |--------|------|
-| `54ff6f17` | fix(chrome-relay): 使收据报告真实发生的事件，全面增强 Click/Type/ReadDom/Eval/Navigate 的返回信息，修复隐藏元素点击、只读输入假成功、Promise 不等待等问题 |
-| `af1a017c` | test(chrome-relay): 锁定诚实收据契约，通过 fixture 页面记录每次点击，9 个测试用例对照页面日志验证工具返回值，确保收据可证伪 |
+| `08b01a30` | fix(chrome-relay): 使收据报告真实发生的事件，全面增强 Click/Type/ReadDom/Eval/Navigate 的返回信息，修复隐藏元素点击、只读输入假成功、Promise 不等待等问题 |
+| `a3a74c5b` | test(chrome-relay): 锁定诚实收据契约，通过 fixture 页面记录每次点击，9 个测试用例对照页面日志验证工具返回值，确保收据可证伪 |
 
 ## 用户影响
 

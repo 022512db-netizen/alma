@@ -33,14 +33,14 @@ alma image generate --model 'openrouter:google/gemini-3.1-flash-image' "a cat"
 4. **插件图像模型在 provider 设置中被禁用后仍出现在选模型列表**。
 5. **Auto / recommended 逻辑过时且严重偏向 Gemini**：没有 Google provider 时可能直接失败，配置不可用时也可能静默回退到自动选择。
 
-其中第 1、2、3 点共同导致了本事故的核心表现：**用户设置的有效性完全依赖 Agent 是否能“自觉”不传 `--model`，而不是由代码强制执行**。第一个修复提交 `e4379b44` 通过改写文档、修正列表输出和增加 stderr 警告解决了“信任/提示”层面的问题；第二个修复提交 `8dd2bea9` 则加入了真正的代码级约束：当 Agent 传入的 `--model` 与用户配置冲突时，CLI 会读取当前线程中用户最近一条消息，判断用户是否真的点名要求某个模型；如果没有，则直接丢弃该 `--model`，强制执行已配置模型。
+其中第 1、2、3 点共同导致了本事故的核心表现：**用户设置的有效性完全依赖 Agent 是否能“自觉”不传 `--model`，而不是由代码强制执行**。第一个修复提交 `14b8f6fa` 通过改写文档、修正列表输出和增加 stderr 警告解决了“信任/提示”层面的问题；第二个修复提交 `6f5fccfa` 则加入了真正的代码级约束：当 Agent 传入的 `--model` 与用户配置冲突时，CLI 会读取当前线程中用户最近一条消息，判断用户是否真的点名要求某个模型；如果没有，则直接丢弃该 `--model`，强制执行已配置模型。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-10 17:32 | 修复技能文档、`alma image models` 输出、显式 `--model` 告警、插件模型过滤与 auto 回退 | `e4379b44` |
-| 2026-09-10 19:24 | 加入真正的强制逻辑：当 `--model` 与配置冲突且用户消息未点名模型时，丢弃 `--model` 并使用配置模型；同时明确静默回退 | `8dd2bea9` |
+| 2026-09-10 17:32 | 修复技能文档、`alma image models` 输出、显式 `--model` 告警、插件模型过滤与 auto 回退 | `14b8f6fa` |
+| 2026-09-10 19:24 | 加入真正的强制逻辑：当 `--model` 与配置冲突且用户消息未点名模型时，丢弃 `--model` 并使用配置模型；同时明确静默回退 | `6f5fccfa` |
 
 ## 根因分析
 
@@ -50,7 +50,7 @@ alma image generate --model 'openrouter:google/gemini-3.1-flash-image' "a cat"
 
 **问题**：SKILL.md 是 Agent 执行图像生成任务时的直接依据。旧版文档描述命令会“auto-selects the best available **Gemini** image model, but you can override it”，并把 `--model` 作为并列示例展示。这种表述让 Agent 形成了“显式传入模型更可靠”的策略，从而主动传入 `--model`。这是 `alma-releases#65` 中用户配置被覆盖的直接诱导因素。
 
-**修复**：`e4379b44` 重写了 SKILL.md，明确配置模型是权威默认值；`--model` 仅在用户明确点名某个模型、或要求比较多个模型时才应传入。文档还明确列出了不应作为传参依据的坏理由，例如“list showed a better one”“the first entry is Google”。`8dd2bea9` 进一步在文档中说明：如果 Agent 自愿传入 `--model`，CLI 会直接丢弃，而不是服从。
+**修复**：`14b8f6fa` 重写了 SKILL.md，明确配置模型是权威默认值；`--model` 仅在用户明确点名某个模型、或要求比较多个模型时才应传入。文档还明确列出了不应作为传参依据的坏理由，例如“list showed a better one”“the first entry is Google”。`6f5fccfa` 进一步在文档中说明：如果 Agent 自愿传入 `--model`，CLI 会直接丢弃，而不是服从。
 
 ```markdown
 // 旧表述（概念摘录，来自 commit message 与 diff 上下文）
@@ -58,7 +58,7 @@ alma image generate --model 'openrouter:google/gemini-3.1-flash-image' "a cat"
 //  but you can override it"
 // 同时将 --model 作为并列示例展示，诱导 Agent 认为显式传入更好
 
-// 新表述（e4379b44 重写，8dd2bea9 补充）
+// 新表述（14b8f6fa 重写，6f5fccfa 补充）
 // The configured model is authoritative.
 // --model belongs only to a request that names a model (or asks to compare several).
 // Bad reasons — "the list showed a better one", "the first entry is Google" — are non-reasons.
@@ -71,7 +71,7 @@ alma image generate --model 'openrouter:google/gemini-3.1-flash-image' "a cat"
 **问题**：模型列表命令 `alma image models` 中，`*` 被用来标记 `result.best`，即自动选择结果。即使用户已在设置中配置了 `imageGen.model`，该列表仍然突出显示自动选择项，而不是用户实际生效的配置默认值。同时，结束提示语是“use `alma image generate --model <model-id> "prompt"` to force a model”，再次鼓励 Agent 主动传 `--model`。
 
 ```javascript
-// 问题代码（e4379b44 之前）
+// 问题代码（14b8f6fa 之前）
 for (const model of models) {
     const mark = model.value === result.best ? '*' : ' ';
     console.log(`${mark} ${model.label || model.value}`);
@@ -83,7 +83,7 @@ console.error('\nTip: use `alma image generate --model <model-id> "prompt"` to f
 **修复**：先读取 `/api/settings` 中的 `imageGen.model`，将其作为 `effectiveDefault`；`*` 现在标记的是“省略 `--model` 时真正会运行的模型”。提示语也改为相反方向：不要传 `--model`，除非用户点名了模型或要求比较多个模型。
 
 ```javascript
-// 修复代码（e4379b44）
+// 修复代码（14b8f6fa）
 let configuredDefault = '';
 try {
     const settings = await api('GET', '/api/settings');
@@ -109,10 +109,10 @@ console.error('\nDo NOT pass --model unless the user named a model or asked to c
 
 **文件**: `bin/alma`
 
-**问题**：这是本事故最核心的代码缺陷。在 `e4379b44` 之前，CLI 只有在用户没有显式传 `--model` 时才会采用 `imageGen.model`。一旦 Agent 或用户传入 `--model`，该参数就会无条件胜出，并且覆盖完全是静默的。提交 `e4379b44` 第一次修复时增加了 stderr 警告，使覆盖在工具卡片中可见，但这仍然只是“建议”，Agent 仍然可以传 `--model`，用户配置仍然会被覆盖。
+**问题**：这是本事故最核心的代码缺陷。在 `14b8f6fa` 之前，CLI 只有在用户没有显式传 `--model` 时才会采用 `imageGen.model`。一旦 Agent 或用户传入 `--model`，该参数就会无条件胜出，并且覆盖完全是静默的。提交 `14b8f6fa` 第一次修复时增加了 stderr 警告，使覆盖在工具卡片中可见，但这仍然只是“建议”，Agent 仍然可以传 `--model`，用户配置仍然会被覆盖。
 
 ```javascript
-// 问题代码（e4379b44 之前）
+// 问题代码（14b8f6fa 之前）
 if (!modelOverride) {
     const configured = ((settings && settings.imageGen && settings.imageGen.model) || '').replace(/^models\//, '');
     if (configured) {
@@ -126,7 +126,7 @@ if (!modelOverride) {
 **修复（第一提交，仅警告）**：
 
 ```javascript
-// e4379b44 增加可见性，但仍未强制执行
+// 14b8f6fa 增加可见性，但仍未强制执行
 if (!modelFromConfig && modelOverride && configuredModel && modelOverride !== configuredModel) {
     console.error(`⚠️ --model ${modelOverride} overrides the configured image model (${configuredModel}).`);
     console.error('   Only pass --model when the user named a model; otherwise omit it and the configured default is used.');
@@ -135,10 +135,10 @@ if (!modelFromConfig && modelOverride && configuredModel && modelOverride !== co
 
 **修复（第二提交，真正强制执行）**：
 
-`8dd2bea9` 引入了关键约束。由于 skill 运行本质上是 Bash 调用，能够证明用户要求使用特定模型的证据只存在于对话中，而不是 `argv` 中。CLI 通过已经注入 tool Bash 的 `ALMA_THREAD_ID` 读取当前线程中用户最后一次消息，判断用户是否真的点名了某个模型，或者表达了讨论/比较模型的意图。如果用户消息没有提到模型，Agent 主动传入的 `--model` 会被丢弃，改为使用配置模型。
+`6f5fccfa` 引入了关键约束。由于 skill 运行本质上是 Bash 调用，能够证明用户要求使用特定模型的证据只存在于对话中，而不是 `argv` 中。CLI 通过已经注入 tool Bash 的 `ALMA_THREAD_ID` 读取当前线程中用户最后一次消息，判断用户是否真的点名了某个模型，或者表达了讨论/比较模型的意图。如果用户消息没有提到模型，Agent 主动传入的 `--model` 会被丢弃，改为使用配置模型。
 
 ```javascript
-// 8dd2bea9 加入的强制执行逻辑
+// 6f5fccfa 加入的强制执行逻辑
 const MODEL_TOKEN_STOPWORDS = new Set([
     'image', 'images', 'img', 'model', 'models', 'preview',
     'latest', 'stable', 'beta', 'exp', 'gen', 'generate',
@@ -229,7 +229,7 @@ if (!modelFromConfig && modelOverride && configuredModel && modelOverride !== co
 **问题**：`getImageModels` 的插件 provider 部分原先仅检查 `info.isAuthenticated`，然后列出插件暴露的所有 `imageOutput` 模型。这导致用户在 provider 设置中禁用某些插件模型后，这些模型仍出现在 Image Generation 的模型选择器中。这与 `/api/models` 的授权过滤逻辑不一致，也造成用户可能选择已经禁用的模型。
 
 ```typescript
-// 问题代码（e4379b44 之前）
+// 问题代码（14b8f6fa 之前）
 const pluginProviders = await providerRegistry.getAllProvidersInfo();
 for (const info of pluginProviders) {
     if (!info.isAuthenticated) continue;
@@ -242,7 +242,7 @@ for (const info of pluginProviders) {
 **修复**：与 `getPluginProviderEnabledModels` 取交集，并补齐 `authType !== 'none'` 的检查，使插件模型过滤逻辑与 `/api/models` 的授权门槛保持一致。
 
 ```typescript
-// 修复代码（e4379b44）
+// 修复代码（14b8f6fa）
 const pluginProviders = await providerRegistry.getAllProvidersInfo();
 for (const info of pluginProviders) {
     if (!info.isAuthenticated && info.authType !== 'none') continue;
@@ -260,10 +260,10 @@ for (const info of pluginProviders) {
 
 **问题**：当用户没有配置模型、且 CLI 未收到 `--model` 时，旧的 auto 路径几乎完全围绕 Google Gemini 设计。对于没有启用 Google provider 的用户，auto 无法工作，甚至可能直接硬失败。设置界面中“Auto (recommended)”和“picks the best available”的文案也断言了一个已经不再成立的“vendor-specific best”。
 
-**修复**：`e4379b44` 将 auto 路径重新接到 `/api/image/models` 返回的模型列表上，使用同一份 settings picker 展示的列表。当 `result.best` 不可用时，回退到列表中的第一个可用模型。`pickBestImageModel` 也改为返回第一个可用模型，而不是某个硬编码的 vendor 偏好。
+**修复**：`14b8f6fa` 将 auto 路径重新接到 `/api/image/models` 返回的模型列表上，使用同一份 settings picker 展示的列表。当 `result.best` 不可用时，回退到列表中的第一个可用模型。`pickBestImageModel` 也改为返回第一个可用模型，而不是某个硬编码的 vendor 偏好。
 
 ```javascript
-// 修复代码（e4379b44 新增）
+// 修复代码（14b8f6fa 新增）
 if (!modelOverride) {
     try {
         const listed = await api('GET', '/api/image/models');
@@ -287,7 +287,7 @@ if (!modelOverride) {
 **问题**：当配置的插件模型格式错误、或配置的 provider 已不存在/被禁用时，旧代码会静默将 `modelOverride` 清空并回退到自动 Google 路径。用户不知道自己的配置没有生效，也不知道发生了回退。这本质上与“静默覆盖用户配置”是同一类问题。
 
 ```javascript
-// 问题代码（8dd2bea9 之前）
+// 问题代码（6f5fccfa 之前）
 } else if (modelFromConfig) {
     modelOverride = ''; // malformed configured value — fall back to auto Google
 }
@@ -300,7 +300,7 @@ if (!modelOverride) {
 **修复**：在发生回退时，输出明确的 stderr 警告，指出哪个模型没有存活、为什么回退，以及回退到了自动选择。
 
 ```javascript
-// 修复代码（8dd2bea9）
+// 修复代码（6f5fccfa）
 } else if (modelFromConfig) {
     console.error(
         `⚠️ Configured image model ${modelOverride} is malformed (expected plugin:<pluginId>:<providerId>:<modelId>) — falling back to an automatic pick.`
@@ -320,8 +320,8 @@ if (!modelOverride) {
 
 | Commit | 描述 |
 |--------|------|
-| `e4379b44` | fix(image-gen): stop the skill talking the agent out of the user's model — 重写 SKILL.md，修正 `alma image models` 的 `*` 标记和提示语，增加显式 `--model` 冲突告警，修复插件模型过滤和 auto 回退 |
-| `8dd2bea9` | fix(image-gen): enforce the configured image model, don't just ask nicely — 读取 `ALMA_THREAD_ID` 对应的用户最近消息，判断 `--model` 是否由用户真实点名；若未点名则在冲突时丢弃 `--model` 并强制执行配置模型；同时让静默回退可见 |
+| `14b8f6fa` | fix(image-gen): stop the skill talking the agent out of the user's model — 重写 SKILL.md，修正 `alma image models` 的 `*` 标记和提示语，增加显式 `--model` 冲突告警，修复插件模型过滤和 auto 回退 |
+| `6f5fccfa` | fix(image-gen): enforce the configured image model, don't just ask nicely — 读取 `ALMA_THREAD_ID` 对应的用户最近消息，判断 `--model` 是否由用户真实点名；若未点名则在冲突时丢弃 `--model` 并强制执行配置模型；同时让静默回退可见 |
 
 ## 用户影响
 
@@ -356,7 +356,7 @@ if (!modelOverride) {
 
 ### 4. 通过对话上下文判断用户意图时，必须设计 fail-open 保护
 
-`8dd2bea9` 通过 `ALMA_THREAD_ID` 读取用户最近消息，判断 `--model` 是否真的来自用户请求。这种推断必须 fail-open：当没有线程上下文、读取失败、或没有用户消息时，不能贸然丢弃用户的显式参数。否则可能把合法的人工 CLI 操作误判为 Agent 的自愿覆盖。
+`6f5fccfa` 通过 `ALMA_THREAD_ID` 读取用户最近消息，判断 `--model` 是否真的来自用户请求。这种推断必须 fail-open：当没有线程上下文、读取失败、或没有用户消息时，不能贸然丢弃用户的显式参数。否则可能把合法的人工 CLI 操作误判为 Agent 的自愿覆盖。
 
 **行动项**: 为所有基于 AI 意图推断的强制逻辑定义 fail-open/fail-closed 策略，并补齐对应测试。
 

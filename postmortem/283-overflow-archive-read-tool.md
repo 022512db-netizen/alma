@@ -30,8 +30,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-06 22:54 | fix(tools): a fetched page shows in the iOS tool sheet, and Read opens an overflow archive in a remote workspace (Discord: Margma); iOS 1.60 | `f065d485` |
-| 2026-10-06 23:21 | fix(tools): Read is callable whenever an overflow archive pointer is in context (Discord: Margma) | `961cb2d6` |
+| 2026-10-06 22:54 | fix(tools): a fetched page shows in the iOS tool sheet, and Read opens an overflow archive in a remote workspace (Discord: Margma); iOS 1.60 | `c170781a` |
+| 2026-10-06 23:21 | fix(tools): Read is callable whenever an overflow archive pointer is in context (Discord: Margma) | `18a0ae3b` |
 
 ## 根因分析
 
@@ -230,8 +230,8 @@ ScrollView(.horizontal, showsIndicators: false) {
 
 | Commit | 描述 |
 |--------|------|
-| `f065d485` | fix(tools): a fetched page shows in the iOS tool sheet, and Read opens an overflow archive in a remote workspace (Discord: Margma); iOS 1.60 |
-| `961cb2d6` | fix(tools): Read is callable whenever an overflow archive pointer is in context (Discord: Margma) |
+| `c170781a` | fix(tools): a fetched page shows in the iOS tool sheet, and Read opens an overflow archive in a remote workspace (Discord: Margma); iOS 1.60 |
+| `18a0ae3b` | fix(tools): Read is callable whenever an overflow archive pointer is in context (Discord: Margma) |
 
 ## 用户影响
 
@@ -267,8 +267,8 @@ iOS 的 `Text` 在遇到超宽单行内容时会触发 Core Animation 绘制失�
 
 ### 短期
 
-- [ ] 为 Read 在远程工作区中读取本地溢出归档添加集成测试（已随 `f065d485` 添加 `readOverflowArchive.test.ts`，需纳入 CI）。
-- [ ] 为 `mentionsOverflowArchive` 覆盖 Unix、Windows 路径及用户文本忽略场景添加单元测试（已随 `961cb2d6` 添加）。
+- [ ] 为 Read 在远程工作区中读取本地溢出归档添加集成测试（已随 `c170781a` 添加 `readOverflowArchive.test.ts`，需纳入 CI）。
+- [ ] 为 `mentionsOverflowArchive` 覆盖 Unix、Windows 路径及用户文本忽略场景添加单元测试（已随 `18a0ae3b` 添加）。
 - [ ] 审查 iOS `ToolDetailSheet` 中其他可能使用 pretty JSON 单行输出的路径。
 - [ ] 添加日志或遥测，记录远程工作区中 Read 尝试读取非工作区路径的情况。
 

@@ -32,9 +32,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-27 17:20:19 | fix(dock): compact icon-only tabs when narrow; focus mode no longer pushes the × off-screen | `0cc9494b` |
-| 2026-08-27 17:38:53 | fix(dock): manual sizing always leaves a chat column; focus-mode leftovers cleaned up | `a3cb7345` |
-| 2026-08-27 21:29:11 | fix(dock): focus mode respects the sidebar card's 10px overhang — no more covering the sidebar | `c9c0d162` |
+| 2026-08-27 17:20:19 | fix(dock): compact icon-only tabs when narrow; focus mode no longer pushes the × off-screen | `1259c82b` |
+| 2026-08-27 17:38:53 | fix(dock): manual sizing always leaves a chat column; focus-mode leftovers cleaned up | `29adc3ce` |
+| 2026-08-27 21:29:11 | fix(dock): focus mode respects the sidebar card's 10px overhang — no more covering the sidebar | `9a06bc95` |
 
 ## 根因分析
 
@@ -62,7 +62,7 @@
 **问题**：进入 focus mode 时，`resolveDockWidth` 会忽略用户存储的 `dockWidth` 并渲染为全宽。但 `Layout` 的 `dockFlush` 判断只比较用户存储宽度，因此 focus mode 下 `dockFlush` 依旧为 `false`，10px content gutter 被保留。整行 flex 内容超出窗口 10px，dock 头部的 × 关闭按钮被推出右边缘。
 
 ```typescript
-// 问题代码（0cc9494b 前）
+// 问题代码（1259c82b 前）
 const { isOpen: dockOpen, width: dockWidth } = useArtifactWorkspaceContext();
 
 const [layoutWinWidth, setLayoutWinWidth] = useState(() => window.innerWidth);
@@ -76,7 +76,7 @@ const dockFlush = dockOpen && !sidebarCollapsed && dockWidth >= layoutWinWidth -
 ```
 
 ```typescript
-// 修复代码（0cc9494b）
+// 修复代码（1259c82b）
 const { isOpen: dockOpen, width: dockWidth, isFocusMode: dockFocusMode } = useArtifactWorkspaceContext();
 
 // Focus mode renders the dock at the FULL available width regardless of the
@@ -87,7 +87,7 @@ const { isOpen: dockOpen, width: dockWidth, isFocusMode: dockFocusMode } = useAr
 const dockFlush = dockOpen && (dockFocusMode || (!sidebarCollapsed && dockWidth >= layoutWinWidth - sidebarWidth - 12));
 ```
 
-**后续演进**：`a3cb7345` 引入 `dockManualMaxWidth` 后，手动拖拽不再可能达到 flush 状态，因此条件收敛为 `dockOpen && dockFocusMode`；`c9c0d162` 最终发现 10px 并不是装饰性 gutter，彻底删除了 `dockFlush`，让内容行永远从侧边栏卡片真实右边缘开始。
+**后续演进**：`29adc3ce` 引入 `dockManualMaxWidth` 后，手动拖拽不再可能达到 flush 状态，因此条件收敛为 `dockOpen && dockFocusMode`；`9a06bc95` 最终发现 10px 并不是装饰性 gutter，彻底删除了 `dockFlush`，让内容行永远从侧边栏卡片真实右边缘开始。
 
 ---
 
@@ -102,7 +102,7 @@ const dockFlush = dockOpen && (dockFocusMode || (!sidebarCollapsed && dockWidth 
 - 在 collapsed 侧边栏下，一个布局下存储的宽度在另一个布局下会覆盖 collapsed chrome。
 
 ```typescript
-// 拖拽路径：问题代码（a3cb7345 前）
+// 拖拽路径：问题代码（29adc3ce 前）
 useEffect(() => {
     if (!isResizing) return;
 
@@ -116,7 +116,7 @@ useEffect(() => {
 ```
 
 ```typescript
-// 渲染路径：问题代码（a3cb7345 前）
+// 渲染路径：问题代码（29adc3ce 前）
 const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth;
 const availableWidth = Math.max(0, windowWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
 const effectiveWidth = resolveDockWidth({ isFocusMode, width, availableWidth });
@@ -125,7 +125,7 @@ const effectiveWidth = resolveDockWidth({ isFocusMode, width, availableWidth });
 **修复**：抽出纯函数 `dockManualMaxWidth`，拖拽与渲染共享同一个 clamp。该函数保证手动 sizing 永远保留至少 360px 对话列；完全覆盖内容区的行为只属于 focus mode。
 
 ```typescript
-// 拖拽路径：修复代码（a3cb7345）
+// 拖拽路径：修复代码（29adc3ce）
 useEffect(() => {
     if (!isResizing) return;
 
@@ -145,7 +145,7 @@ useEffect(() => {
 ```
 
 ```typescript
-// 渲染路径：修复代码（a3cb7345）
+// 渲染路径：修复代码（29adc3ce）
 const effectiveWidth = resolveDockWidth({
     isFocusMode,
     width,
@@ -170,14 +170,14 @@ const effectiveWidth = resolveDockWidth({
 **问题**：专注模式会用全宽 preview 覆盖对话列，preview 自带浮动 composer。但 `ConversationTimeline` 仍停留在旧对话列位置，视觉上浮在主侧边栏上方，指向一个已经不可见的对话列。
 
 ```typescript
-// 问题代码（a3cb7345 前）
+// 问题代码（29adc3ce 前）
 if (turns.length === 0 || !activeTurn) {
     return null;
 }
 ```
 
 ```typescript
-// 修复代码（a3cb7345）
+// 修复代码（29adc3ce）
 // Focus mode covers the whole chat column with the preview (which brings
 // its own floating composer) — a timeline left floating there lands on top
 // of the main SIDEBAR instead (user screenshot). Hide it for the duration.
@@ -197,7 +197,7 @@ if (turns.length === 0 || !activeTurn || (dockOpen && dockFocusMode)) {
 **问题**：标签按钮始终显示 label，且没有 `whitespace-nowrap`。当 dock 宽度不足时，中文/日文/韩文标签会在 flex 容器中换行，形成单字竖列，标签栏高度异常且难以点击。
 
 ```tsx
-// 问题代码（0cc9494b 前）
+// 问题代码（1259c82b 前）
 <div
     className="flex items-center gap-0.5 overflow-x-auto min-w-0 flex-1 py-2"
     style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
@@ -226,7 +226,7 @@ if (turns.length === 0 || !activeTurn || (dockOpen && dockFocusMode)) {
 **修复**：新增 invisible full-label probe，用 `ResizeObserver` 测量“带标签的完整宽度”，当放不下时切换为 icon-only compact 模式，label 进入 tooltip；并加入 24px hysteresis 防止边界抖动。
 
 ```tsx
-// 修复代码（0cc9494b）
+// 修复代码（1259c82b）
 const tabStripRef = useRef<HTMLDivElement>(null);
 const tabMeasureRef = useRef<HTMLDivElement>(null);
 const [compactTabs, setCompactTabs] = useState(false);
@@ -277,7 +277,7 @@ useLayoutEffect(() => {
 **问题**：整个 tab strip 被设置为 `WebkitAppRegion: 'no-drag'`。Electron 中该区域无法拖动窗口。标签与 × 之间的空白区域本应继承标题栏的 drag 能力，但因为整个 strip 都 no-drag，用户无法通过空白区域拖动窗口。
 
 ```tsx
-// 问题代码（a3cb7345 前）
+// 问题代码（29adc3ce 前）
 <div
     ref={tabStripRef}
     className="relative flex items-center gap-0.5 overflow-x-auto min-w-0 flex-1 py-2"
@@ -290,7 +290,7 @@ useLayoutEffect(() => {
 **修复**：外层 `flex-1` 不设置 `app-region` 覆盖，继承标题栏的 drag 区域；只有内层 content-sized tab row 才显式 `no-drag`。这样空白区域可以拖动窗口，标签和关闭按钮仍可点击。
 
 ```tsx
-// 修复代码（a3cb7345）
+// 修复代码（29adc3ce）
 {/* Outer flex-1 carries NO app-region override, so the empty
     run between the last tab and the × inherits the bar's
     drag region. Only the inner, content-sized tab row opts out. */}
@@ -320,7 +320,7 @@ useLayoutEffect(() => {
 此前为了“flush”而移除 10px，实际上让内容行从卡片内部 10px 处开始，导致 focus mode 全宽 dock 覆盖侧边栏右侧 10px。用户在 DevTools 中测量到：layer 宽度 231px，卡片 `m-2.5 + width 231px`，视觉右边缘为 241px。
 
 ```tsx
-// 问题代码（c9c0d162 前，Layout.tsx）
+// 问题代码（9a06bc95 前，Layout.tsx）
 const { isOpen: dockOpen, isFocusMode: dockFocusMode } = useArtifactWorkspaceContext();
 
 // focus mode 下 dockFlush 为 true，marginLeft 不再 +10
@@ -335,7 +335,7 @@ style={{
 ```
 
 ```tsx
-// 问题代码（c9c0d162 前，ArtifactSidebar.tsx）
+// 问题代码（9a06bc95 前，ArtifactSidebar.tsx）
 const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth;
 const availableWidth = Math.max(0, windowWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
 
@@ -348,7 +348,7 @@ const isFlushMax = isFocusMode || (
 **修复**：内容行永远从侧边栏卡片真实右边缘开始；dock 通过将自身宽度设为 full row 来实现 flush，而不是删除 10px。侧边栏占用宽度统一计为 `width + 10`（win98 方形无 margin 侧边栏除外）。
 
 ```tsx
-// 修复代码（c9c0d162，Layout.tsx）
+// 修复代码（9a06bc95，Layout.tsx）
 // The 10px is NOT a decorative gutter: the sidebar CARD renders m-2.5
 // INSIDE a layer that is only `sidebarWidth` wide, so the card's visual
 // right edge sits at sidebarWidth + 10.

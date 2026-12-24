@@ -24,15 +24,15 @@ OAuth 认证流程和 MCP (Model Context Protocol) 服务器连接存在多个�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 01-07 14:35 | 修复 MCP 传输回退 | `f445ea7` |
-| 01-07 19:00 | 修复 OAuth 端口释放 | `849ba2b` |
-| 01-08 18:41 | （错误尝试）清除 OAuth 错误 | `b5ad3c8` |
-| 01-08 18:43 | 回滚上一个提交 | `00c0455` |
-| 01-08 18:51 | **最终修复**：防止重复 resolve | `ca6a62e` |
+| 01-07 14:35 | 修复 MCP 传输回退 | `90bc33e` |
+| 01-07 19:00 | 修复 OAuth 端口释放 | `e887d7d` |
+| 01-08 18:41 | （错误尝试）清除 OAuth 错误 | `7807646` |
+| 01-08 18:43 | 回滚上一个提交 | `4b0ccc1` |
+| 01-08 18:51 | **最终修复**：防止重复 resolve | `c058b74` |
 
 ## 根因分析
 
-### Bug 1: MCP 传输回退逻辑错误 (`f445ea7`)
+### Bug 1: MCP 传输回退逻辑错误 (`90bc33e`)
 
 **文件**: `electron/mcp-client.ts`
 
@@ -83,7 +83,7 @@ async connectRemoteServer(url: string) {
 }
 ```
 
-### Bug 2: OAuth 端口未正确释放 (`849ba2b`)
+### Bug 2: OAuth 端口未正确释放 (`e887d7d`)
 
 **文件**: `electron/plugins/context.ts`
 
@@ -114,7 +114,7 @@ const cleanup = () => {
 };
 ```
 
-### Bug 3: OAuth 重复 resolve (`ca6a62e`)
+### Bug 3: OAuth 重复 resolve (`c058b74`)
 
 **文件**: `electron/plugins/context.ts`
 
@@ -165,7 +165,7 @@ return new Promise((resolve, reject) => {
 });
 ```
 
-### Bug 4: 错误的修复尝试 (`b5ad3c8`, `00c0455`)
+### Bug 4: 错误的修复尝试 (`7807646`, `4b0ccc1`)
 
 第一次尝试修复是在新 OAuth 流程开始时清除之前的错误状态：
 
@@ -293,11 +293,11 @@ function createSingleResolver<T>() {
 
 | Commit | 描述 |
 |--------|------|
-| `f445ea7` | 在 try-catch 内进行实际连接 |
-| `849ba2b` | 追踪并销毁 socket 连接 |
-| `b5ad3c8` | （回滚）清除 OAuth 错误 |
-| `00c0455` | 回滚上一个提交 |
-| `ca6a62e` | **safeResolve 防止重复 resolve** |
+| `90bc33e` | 在 try-catch 内进行实际连接 |
+| `e887d7d` | 追踪并销毁 socket 连接 |
+| `7807646` | （回滚）清除 OAuth 错误 |
+| `4b0ccc1` | 回滚上一个提交 |
+| `c058b74` | **safeResolve 防止重复 resolve** |
 
 ## 用户影响
 
@@ -329,7 +329,7 @@ function createSingleResolver<T>() {
 
 ### 4. 修复根因而非症状
 
-commit `b5ad3c8` 试图通过清除错误状态来修复问题，但这只是掩盖症状。正确的修复是解决根本的竞态条件。
+commit `7807646` 试图通过清除错误状态来修复问题，但这只是掩盖症状。正确的修复是解决根本的竞态条件。
 
 **行动项**: 在修复 bug 时，确保理解并解决根本原因。
 

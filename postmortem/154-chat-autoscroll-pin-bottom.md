@@ -26,14 +26,14 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 07-17 11:01 | 修复新聊天用户消息闪烁 | `95e6423f` |
-| 07-17 22:53 | 修复 Footer 增长时打字指示器不可见 | `ea7e3eb1` |
-| 07-17 23:07 | 修复预绘制阶段的底部固定，消除跳动 | `2e0a4cf6` |
-| 07-18 00:52 | 修复同步阈值判断，解决浅窗口下指示器超出阈值后不固定 | `86cfa25d` |
-| 07-18 01:10 | 修复视口收缩导致的底部漏出，并增加逐帧纠正器 | `0a59af86` |
-| 07-18 01:16 | 引入用户意图门控，防止向上滚动时被拽回 | `f9405e6e` |
-| 07-18 01:48 | 修复滚动/滚轮监听器丢失（拖回根因） | `997900bb` |
-| 07-18 14:36 | 防止 Virtuoso 重复触发 ref 导致的渲染循环 | `46031b1f` |
+| 07-17 11:01 | 修复新聊天用户消息闪烁 | `dea5d944` |
+| 07-17 22:53 | 修复 Footer 增长时打字指示器不可见 | `9e6e7bc0` |
+| 07-17 23:07 | 修复预绘制阶段的底部固定，消除跳动 | `07bc4e3a` |
+| 07-18 00:52 | 修复同步阈值判断，解决浅窗口下指示器超出阈值后不固定 | `8fa3476a` |
+| 07-18 01:10 | 修复视口收缩导致的底部漏出，并增加逐帧纠正器 | `19311ab6` |
+| 07-18 01:16 | 引入用户意图门控，防止向上滚动时被拽回 | `342a6c48` |
+| 07-18 01:48 | 修复滚动/滚轮监听器丢失（拖回根因） | `74c4061a` |
+| 07-18 14:36 | 防止 Virtuoso 重复触发 ref 导致的渲染循环 | `77a8151e` |
 
 ## 根因分析
 
@@ -55,7 +55,7 @@ const Footer = useCallback(
 **修复**：通过 ResizeObserver 监听 Footer 元素的挂载和增长，当检测到高度增加时，主动将滚动容器滚到底部。为避免使用 `scrollToIndex(LAST)` 忽略 Footer 区域，直接设置 `scrollTop = scrollHeight`。
 
 ```typescript
-// 修复代码 (ea7e3eb1)
+// 修复代码 (9e6e7bc0)
 const footerHeightRef = useRef(0);
 const footerObserverRef = useRef<ResizeObserver | null>(null);
 // ...
@@ -80,12 +80,12 @@ const handleFooterRef = useCallback((node) => {
 
 **文件**: `src/components/VirtualizedMessageList.tsx`
 
-**问题**：Commit `ea7e3eb1` 直接观察 Footer 本身的 DOM 节点，但 Virtuoso 将 Footer 折叠到可滚动高度中是异步的，其内部测量循环会导致 ResizeObserver 在真正撑开 scrollHeight 前就停止触发，于是指示器仍然先绘制在视口下方，然后“跳”入。
+**问题**：Commit `9e6e7bc0` 直接观察 Footer 本身的 DOM 节点，但 Virtuoso 将 Footer 折叠到可滚动高度中是异步的，其内部测量循环会导致 ResizeObserver 在真正撑开 scrollHeight 前就停止触发，于是指示器仍然先绘制在视口下方，然后“跳”入。
 
 **修复**：改为观察真正构成可滚动高度的 DOM 节点——`virtuoso-item-list` 及其兄弟节点（footer-container），在它们的高度总和增长时触发固定。ResizeObserver 的回调在布局之后、绘制之前执行，因此固定在同一帧内完成，用户不会看到任何跳动。
 
 ```typescript
-// 修复代码 (2e0a4cf6)
+// 修复代码 (07bc4e3a)
 const attach = () => {
     const itemList = scroller.querySelector('[data-testid="virtuoso-item-list"]');
     if (!itemList) return false;
@@ -118,7 +118,7 @@ const attach = () => {
 **修复**：不依赖异步的 `isAtBottom`，而是在 ResizeObserver 中**同步计算增长前的视口间隙**。若间隙 ≤ 阈值（120px），即认为用户在底部附近，执行固定。这样既能保证无论增长多大都能固定，又不会劫持已向上滚动的用户。
 
 ```typescript
-// 修复代码 (86cfa25d)
+// 修复代码 (8fa3476a)
 const observer = new ResizeObserver(() => {
     const height = totalHeight();
     const contentGrowth = height - contentHeightRef.current;
@@ -141,7 +141,7 @@ const observer = new ResizeObserver(() => {
 **修复**：同样观察滚动容器本身 (`scroller`) 的尺寸变化，将 `clientHeight` 的缩小量（`clientShrink`）计入有效增长，一并决定是否固定。
 
 ```typescript
-// 修复代码 (0a59af86)
+// 修复代码 (19311ab6)
 let prevClientHeight = scroller.clientHeight;
 const observer = new ResizeObserver(() => {
     const height = totalHeight();
@@ -170,7 +170,7 @@ observer.observe(scroller);  // 同时观察滚动容器
 **修复**：引入 **`pinDisengagedRef`** 标志。任何向上的滚轮手势、滚动条拖拽均立即使能该标志，暂停所有自动固定逻辑。只有当用户**主动滚回底部**（滚轮向下滚动到达底部，或点击“滚到底部”按钮）时，才重新启用固定。
 
 ```typescript
-// 修复代码 (f9405e6e)
+// 修复代码 (342a6c48)
 const pinDisengagedRef = useRef(false);
 
 const onWheelIntent = (e: WheelEvent) => {
@@ -192,7 +192,7 @@ if (pinDisengagedRef.current) return;
 **修复**：在 `handleScrollerRef` 中触发 `scrollerEpoch` 状态更新，使监听 effect 的依赖项变化后重新执行。同时增加 `lastDownwardIntentAtRef` 时间戳，确保只有最近由用户主动向下的滚动才能重新启用固定，防止程序化的拉回行为被误认为用户意图。
 
 ```typescript
-// 修复代码 (997900bb)
+// 修复代码 (74c4061a)
 const handleScrollerRef = useCallback((el: HTMLElement | Window | null) => {
     scrollerElRef.current = el;
     observeScrollerContent(el instanceof Window ? null : el);
@@ -209,12 +209,12 @@ useEffect(() => {
 
 **文件**: `src/components/VirtualizedMessageList.tsx`
 
-**问题**：Commit `997900bb` 引入的 `scrollerEpoch` 状态在每次 ref 回调时都递增，但 Virtuoso 可能以**同一个元素**多次调用 scrollerRef。这导致 `setState→render→scrollerRef→setState` 的无限循环，使列表渲染饥饿，新线程显示空白行，用户消息重新生成时出现空白闪烁。
+**问题**：Commit `74c4061a` 引入的 `scrollerEpoch` 状态在每次 ref 回调时都递增，但 Virtuoso 可能以**同一个元素**多次调用 scrollerRef。这导致 `setState→render→scrollerRef→setState` 的无限循环，使列表渲染饥饿，新线程显示空白行，用户消息重新生成时出现空白闪烁。
 
 **修复**：在 `handleScrollerRef` 中添加守卫，仅在 ref 值确实改变时才触发 epoch 更新。
 
 ```typescript
-// 修复代码 (46031b1f)
+// 修复代码 (77a8151e)
 const handleScrollerRef = useCallback((el) => {
     if (scrollerElRef.current === el) return; // 相同节点忽略
     scrollerElRef.current = el;
@@ -250,14 +250,14 @@ initialItemCount={messages.length === 1 ? 1 : undefined}
 
 | Commit | 描述 |
 |--------|------|
-| `ea7e3eb1` | 首次让 Footer 增长时触发滚动固定，解决打字指示器不可见 |
-| `2e0a4cf6` | 将观察目标从 Footer 自身改为可滚动内容节点，消除首帧跳变 |
-| `86cfa25d` | 去除异步阈值信号，改用同步间隙计算，解决深 Footer 栈固定失效 |
-| `0a59af86` | 增加视口收缩的补偿，并加入逐帧底部纠正器 |
-| `f9405e6e` | 实现用户滚轮意图检测，防止向上滚动时被拽回 |
-| `997900bb` | 修复滚动/滚轮监听器因 ref 为 null 而丢失，彻底解决拖回问题 |
-| `46031b1f` | 避免 Virtuoso 重复调用 ref 导致的渲染循环，修复列表空白与闪烁 |
-| `95e6423f` | 修复新对话用户消息因缓存覆盖和虚拟列表重挂载导致的闪烁 |
+| `9e6e7bc0` | 首次让 Footer 增长时触发滚动固定，解决打字指示器不可见 |
+| `07bc4e3a` | 将观察目标从 Footer 自身改为可滚动内容节点，消除首帧跳变 |
+| `8fa3476a` | 去除异步阈值信号，改用同步间隙计算，解决深 Footer 栈固定失效 |
+| `19311ab6` | 增加视口收缩的补偿，并加入逐帧底部纠正器 |
+| `342a6c48` | 实现用户滚轮意图检测，防止向上滚动时被拽回 |
+| `74c4061a` | 修复滚动/滚轮监听器因 ref 为 null 而丢失，彻底解决拖回问题 |
+| `77a8151e` | 避免 Virtuoso 重复调用 ref 导致的渲染循环，修复列表空白与闪烁 |
+| `dea5d944` | 修复新对话用户消息因缓存覆盖和虚拟列表重挂载导致的闪烁 |
 
 ## 用户影响
 

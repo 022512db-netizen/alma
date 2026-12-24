@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-05 21:39 | 修复主对话编码工作未交给 herdr 的问题，增加 Bash 运行时拦截 | `20874fde` |
-| 2026-11-05 21:42 | 修复被打断 turn 的回答引用中途消息的问题 | `b4a1235b` |
+| 2026-11-05 21:39 | 修复主对话编码工作未交给 herdr 的问题，增加 Bash 运行时拦截 | `421dc20d` |
+| 2026-11-05 21:42 | 修复被打断 turn 的回答引用中途消息的问题 | `e114896a` |
 
 ## 根因分析
 
@@ -165,8 +165,8 @@ export function codingWorkBlockText(command: string, kind: 'build' | 'git' | 're
 
 | Commit | 描述 |
 |--------|------|
-| `20874fde` | fix(personal): hand coding work to herdr, block builds/git writes/releases in the main conversation |
-| `b4a1235b` | fix(personal): the interrupted turn's answer quotes its own message, not one sent mid-turn |
+| `421dc20d` | fix(personal): hand coding work to herdr, block builds/git writes/releases in the main conversation |
+| `e114896a` | fix(personal): the interrupted turn's answer quotes its own message, not one sent mid-turn |
 
 ## 用户影响
 

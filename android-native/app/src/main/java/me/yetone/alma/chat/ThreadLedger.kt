@@ -299,7 +299,7 @@ class ThreadLedger {
  * the id changes when the server's row takes the placeholder's place, and a
  * row keyed by it is composed again from scratch. On the desktop that played
  * the sent bubble's float-in a second time, again and again; in herdr's chat
- * here it faded the sent row out and its echo in (bd528836d).
+ * here it faded the sent row out and its echo in (ebec0e8a7).
  */
 val ChatMessage.sendKey: String get() = metadata.optimisticId ?: id
 

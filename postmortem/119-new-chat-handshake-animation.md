@@ -28,10 +28,10 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-05 02:14 | 首次实现新建聊天握手动画协同：预热线程缓存、用户消息预渲染、浮动 Artifact Bar 动画、Chat 侧 sheen 接续 | `3a7b5620` |
-| 2026-05-05 02:41 | 修复 sheen 未稳定触发：恢复预览 sheen，并调整 slot-set 检查顺序 | `e360e2d2` |
-| 2026-05-05 02:49 | 修复预览 sheen 实际不可见：移除 0.45s 延迟，让动画在预览存活窗口内播放 | `5f8b03fb` |
-| 2026-05-05 03:19 | 综合协调修复：补充问题说明、稳定线程切换注释与依赖语义，收敛动画接力策略 | `1a731cef` |
+| 2026-05-05 02:14 | 首次实现新建聊天握手动画协同：预热线程缓存、用户消息预渲染、浮动 Artifact Bar 动画、Chat 侧 sheen 接续 | `c1ef3b1c` |
+| 2026-05-05 02:41 | 修复 sheen 未稳定触发：恢复预览 sheen，并调整 slot-set 检查顺序 | `8ba26ee9` |
+| 2026-05-05 02:49 | 修复预览 sheen 实际不可见：移除 0.45s 延迟，让动画在预览存活窗口内播放 | `a14eae4a` |
+| 2026-05-05 03:19 | 综合协调修复：补充问题说明、稳定线程切换注释与依赖语义，收敛动画接力策略 | `278a1557` |
 
 ## 根因分析
 
@@ -455,10 +455,10 @@ await mutate(
 
 | Commit | 描述 |
 |--------|------|
-| `3a7b5620` | feat(chat): coordinate composer slide + user-message sheen on new-chat handshake |
-| `e360e2d2` | fix(chat): restore preview sheen + slot-set check ordering |
-| `5f8b03fb` | fix(chat): drop the 0.45s delay on preview sheen so it actually plays |
-| `1a731cef` | fix(chat): coordinate user-message animations on new-chat handshake |
+| `c1ef3b1c` | feat(chat): coordinate composer slide + user-message sheen on new-chat handshake |
+| `8ba26ee9` | fix(chat): restore preview sheen + slot-set check ordering |
+| `a14eae4a` | fix(chat): drop the 0.45s delay on preview sheen so it actually plays |
+| `278a1557` | fix(chat): coordinate user-message animations on new-chat handshake |
 
 ## 用户影响
 

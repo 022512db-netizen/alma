@@ -36,7 +36,7 @@
 
 ## 根因分析
 
-### 核心问题 1: 系统主题模式检测 (`c6a3eec`)
+### 核心问题 1: 系统主题模式检测 (`401c734`)
 
 **文件**: 7 个组件文件
 
@@ -61,7 +61,7 @@ const isDark = effectiveTheme === 'dark'; // 正确解析系统偏好
 - ScriptRenderer.tsx
 - TerminalContainer.tsx
 
-### 核心问题 2: Base46 浅色主题颜色映射 (`a4c9106`)
+### 核心问题 2: Base46 浅色主题颜色映射 (`7cb20e9`)
 
 **文件**: `src/themes/base46/mapping.ts`
 
@@ -88,7 +88,7 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
 }
 ```
 
-### 核心问题 3: 文本对比度不足 (`45a3271`, `bb23dc2`)
+### 核心问题 3: 文本对比度不足 (`08df707`, `4e51688`)
 
 **问题**：`--muted-foreground` 映射到 `grey_fg`，与 `one_bg3`（静音背景）对比度不足。在某些主题（如 Catppuccin）中，文本几乎不可见。
 
@@ -101,7 +101,7 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
 '--muted-foreground': `${base_30.white}99`,
 ```
 
-### 核心问题 4: 边框可见性 (`f9ba0b7`, `0cd004a`, `e8e788d`)
+### 核心问题 4: 边框可见性 (`91f4710`, `e7ccc32`, `ddad283`)
 
 **问题**：边框颜色使用 `line`（仅 7% 对比度），输入框和侧边栏胶囊几乎不可见。
 
@@ -117,7 +117,7 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
 '--border': `${base_30.white}20`,
 ```
 
-### 核心问题 5: 浅色主题悬停状态 (`b24f24d`)
+### 核心问题 5: 浅色主题悬停状态 (`d787bf8`)
 
 **问题**：浅色主题使用 `green` 作为 `--accent`（悬停背景），过于鲜艳，与 Alma 的设计语言不一致。
 
@@ -130,7 +130,7 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
 '--accent': base_30.black2, // 类似 #EAEAEB 的柔和浅灰
 ```
 
-### 核心问题 6: 主题编辑器 UI (`8ed2a14`, `d108fa9`)
+### 核心问题 6: 主题编辑器 UI (`6b188a4`, `f62adea`)
 
 **问题 1**：对话框布局导致保存按钮被推到屏幕外。
 
@@ -154,7 +154,7 @@ const generateInternalName = (display: string): string => {
 };
 ```
 
-### 核心问题 7: 自定义主题选择状态 (`0aa759c`, `f6290e0`, `20684dc`)
+### 核心问题 7: 自定义主题选择状态 (`a4fef32`, `03e49a8`, `35ca2ee`)
 
 **问题**：
 1. 使用自定义主题时，"Default" 仍显示为选中
@@ -190,12 +190,12 @@ useEffect(() => {
 
 | Commit | 描述 |
 |--------|------|
-| `c6a3eec` | 使用 effectiveTheme |
-| `a4c9106` | 修复浅色主题颜色映射 |
-| `45a3271` / `bb23dc2` | 改善文本对比度 |
-| `f9ba0b7` / `0cd004a` / `e8e788d` | 改善边框可见性 |
-| `8ed2a14` | 修复对话框布局 |
-| `f6290e0` | 加载后重新应用主题 |
+| `401c734` | 使用 effectiveTheme |
+| `7cb20e9` | 修复浅色主题颜色映射 |
+| `08df707` / `4e51688` | 改善文本对比度 |
+| `91f4710` / `e7ccc32` / `ddad283` | 改善边框可见性 |
+| `6b188a4` | 修复对话框布局 |
+| `03e49a8` | 加载后重新应用主题 |
 
 ## 用户影响
 

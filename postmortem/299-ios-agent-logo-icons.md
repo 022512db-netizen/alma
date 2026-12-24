@@ -27,8 +27,8 @@ iOS 原生 Alma 的 Agent 视觉标识存在两类明显问题：
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-31 23:53:23 +0800 | 修复 Codex 和 Pi 徽标为真实官方 Logo，替换手绘 SVG | `8c56a717` |
-| 2026-11-01 00:02:33 +0800 | 新增菜单专用 `*Menu` 图像资源，并以 original 渲染模式替换菜单/Picker 中的图标使用 | `b3d4fa71` |
+| 2026-10-31 23:53:23 +0800 | 修复 Codex 和 Pi 徽标为真实官方 Logo，替换手绘 SVG | `6fdfb860` |
+| 2026-11-01 00:02:33 +0800 | 新增菜单专用 `*Menu` 图像资源，并以 original 渲染模式替换菜单/Picker 中的图标使用 | `028e3638` |
 
 ## 根因分析
 
@@ -184,8 +184,8 @@ var menuImage: String { image + "Menu" }
 
 | Commit | 描述 |
 |--------|------|
-| `8c56a717` | fix(ios): Codex and pi marks are their real logos, not drawings of them |
-| `b3d4fa71` | fix(ios): agent menus show each logo in its own colours at symbol size, not a big blue blob |
+| `6fdfb860` | fix(ios): Codex and pi marks are their real logos, not drawings of them |
+| `028e3638` | fix(ios): agent menus show each logo in its own colours at symbol size, not a big blue blob |
 
 ## 用户影响
 

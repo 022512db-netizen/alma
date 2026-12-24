@@ -22,14 +22,14 @@ iOS 1.47 版本中，用户首次使用听写功能时，应用会调用 `SFSpee
 3. 已经完成语音权限授权的用户影响较小；
 4. 听写功能在受影响版本中完全不可用。
 
-该问题在 1.48 版本中通过提交 `136f8144` 修复，并通过提交 `c630aba0` 将 `MARKETING_VERSION` 从 1.47 提升至 1.48 发布。
+该问题在 1.48 版本中通过提交 `16b46f91` 修复，并通过提交 `875c14a0` 将 `MARKETING_VERSION` 从 1.47 提升至 1.48 发布。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-03 16:00:10 | 提交听写权限崩溃修复：`authorize()` 改为 `nonisolated`，权限回调标记 `@Sendable` | `136f8144` |
-| 2026-10-03 16:00:12 | 将 `MARKETING_VERSION` 从 1.47 提升至 1.48，发布听写崩溃修复与 Mac 共享剪贴板功能 | `c630aba0` |
+| 2026-10-03 16:00:10 | 提交听写权限崩溃修复：`authorize()` 改为 `nonisolated`，权限回调标记 `@Sendable` | `16b46f91` |
+| 2026-10-03 16:00:12 | 将 `MARKETING_VERSION` 从 1.47 提升至 1.48，发布听写崩溃修复与 Mac 共享剪贴板功能 | `875c14a0` |
 
 ## 根因分析
 
@@ -78,14 +78,14 @@ nonisolated private static func authorize() async -> Bool {
 }
 ```
 
-提交 `c630aba0` 本身未引入新的根因，它属于修复交付链路的一部分：将 `MARKETING_VERSION` 提升至 1.48，确保崩溃修复随正式版本发布并具备可追溯性。
+提交 `875c14a0` 本身未引入新的根因，它属于修复交付链路的一部分：将 `MARKETING_VERSION` 提升至 1.48，确保崩溃修复随正式版本发布并具备可追溯性。
 
 ## 修复事故的 Commits
 
 | Commit | 描述 |
 |--------|------|
-| `136f8144` | fix(ios): 修复听写权限弹窗引起的崩溃；将 `authorize()` 改为 `nonisolated`，权限回调标记 `@Sendable` |
-| `c630aba0` | chore(ios): 将 `MARKETING_VERSION` 从 1.47 提升至 1.48，发布听写崩溃修复和 Mac 共享剪贴板功能 |
+| `16b46f91` | fix(ios): 修复听写权限弹窗引起的崩溃；将 `authorize()` 改为 `nonisolated`，权限回调标记 `@Sendable` |
+| `875c14a0` | chore(ios): 将 `MARKETING_VERSION` 从 1.47 提升至 1.48，发布听写崩溃修复和 Mac 共享剪贴板功能 |
 
 ## 用户影响
 
@@ -112,7 +112,7 @@ nonisolated private static func authorize() async -> Bool {
 
 ### 3. 关键崩溃修复应与版本发布紧密绑定
 
-提交 `c630aba0` 在修复提交后立即提升 `MARKETING_VERSION`，确保修复可以随明确版本号发布。关键缺陷修复不应只停留在代码提交，还需要及时进入可分发版本。
+提交 `875c14a0` 在修复提交后立即提升 `MARKETING_VERSION`，确保修复可以随明确版本号发布。关键缺陷修复不应只停留在代码提交，还需要及时进入可分发版本。
 
 **行动项**: 将 `MARKETING_VERSION` 提升纳入关键崩溃修复和 hot-fix 发布流程模板。
 

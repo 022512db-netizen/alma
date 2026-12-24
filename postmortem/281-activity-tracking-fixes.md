@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-04 22:17 | 修复活动面板卡片高度：卡片自适应内容，消除高大空盒 | `e51360fb` |
-| 2026-10-05 10:30 | 修复活动追踪器浏览器标签读取：使用长驻后台 helper 替代每 12 秒一次的 osascript，消除 Dock 图标闪烁 | `191950e8` |
+| 2026-10-04 22:17 | 修复活动面板卡片高度：卡片自适应内容，消除高大空盒 | `60aca37b` |
+| 2026-10-05 10:30 | 修复活动追踪器浏览器标签读取：使用长驻后台 helper 替代每 12 秒一次的 osascript，消除 Dock 图标闪烁 | `c81e4c63` |
 
 ## 根因分析
 
@@ -182,8 +182,8 @@ style={{ top: DECK_PEEK - depth * 6, left: depth * 12, right: depth * 12, height
 
 | Commit | 描述 |
 |--------|------|
-| `191950e8` | fix(activity-recorder): read the browser tab through one background helper instead of an osascript every 12 seconds (Discord #bug-report: Han_tiv, 0.4.161 / macOS 27.2 — with the recorder on and Chrome in front, an Alma icon flashes in the Dock about every 12 seconds; launchservicesd logs a CHECKIN as com.yetone.alma for each recorder-spawned osascript) |
-| `e51360fb` | fix(activity): deck cards fit their content, no tall empty boxes |
+| `c81e4c63` | fix(activity-recorder): read the browser tab through one background helper instead of an osascript every 12 seconds (Discord #bug-report: Han_tiv, 0.4.161 / macOS 27.2 — with the recorder on and Chrome in front, an Alma icon flashes in the Dock about every 12 seconds; launchservicesd logs a CHECKIN as com.yetone.alma for each recorder-spawned osascript) |
+| `60aca37b` | fix(activity): deck cards fit their content, no tall empty boxes |
 
 ## 用户影响
 

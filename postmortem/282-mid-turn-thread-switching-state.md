@@ -24,8 +24,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-06 10:46 | fix(model): a model picked for a turn survives switching threads mid-turn (Discord #bug-report: Hileb — switching back to a conversation showed the old model in the picker, and the next send silently used it) | `c896d908` |
-| 2026-10-06 13:12 | fix(scroll): a thread re-entered mid-turn opens at the bottom, not stuck near the top (Discord #bug-report: Hileb) | `3fae9b3f` |
+| 2026-10-06 10:46 | fix(model): a model picked for a turn survives switching threads mid-turn (Discord #bug-report: Hileb — switching back to a conversation showed the old model in the picker, and the next send silently used it) | `fbbfa7c8` |
+| 2026-10-06 13:12 | fix(scroll): a thread re-entered mid-turn opens at the bottom, not stuck near the top (Discord #bug-report: Hileb) | `fa2ce953` |
 
 注：上表按实际提交时间排序。
 
@@ -159,8 +159,8 @@ void mutate(
 
 | Commit | 描述 |
 |--------|------|
-| `c896d908` | fix(model): a model picked for a turn survives switching threads mid-turn (Discord #bug-report: Hileb — switching back to a conversation showed the old model in the picker, and the next send silently used it) |
-| `3fae9b3f` | fix(scroll): a thread re-entered mid-turn opens at the bottom, not stuck near the top (Discord #bug-report: Hileb) |
+| `fbbfa7c8` | fix(model): a model picked for a turn survives switching threads mid-turn (Discord #bug-report: Hileb — switching back to a conversation showed the old model in the picker, and the next send silently used it) |
+| `fa2ce953` | fix(scroll): a thread re-entered mid-turn opens at the bottom, not stuck near the top (Discord #bug-report: Hileb) |
 
 ## 用户影响
 

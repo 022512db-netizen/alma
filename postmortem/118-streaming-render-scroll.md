@@ -26,8 +26,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-30 22:08:37 +0800 | 修复 assistant 流式尾部渲染，增加平滑流式内容与 flushing 状态传递 | `ffd451ed` |
-| 2026-04-30 22:20:36 +0800 | 修复流式期间滚动拉扯，增加自动跟随保护窗口与用户输入暂停机制 | `ec4d4551` |
+| 2026-04-30 22:08:37 +0800 | 修复 assistant 流式尾部渲染，增加平滑流式内容与 flushing 状态传递 | `f7129f39` |
+| 2026-04-30 22:20:36 +0800 | 修复流式期间滚动拉扯，增加自动跟随保护窗口与用户输入暂停机制 | `e1a85d68` |
 
 ## 根因分析
 
@@ -578,8 +578,8 @@ if (isAutoFollowScroll && isAtBottomRef.current) {
 
 | Commit | 描述 |
 |--------|------|
-| `ffd451ed` | fix assistant streaming tail rendering |
-| `ec4d4551` | fix streaming scroll tugging |
+| `f7129f39` | fix assistant streaming tail rendering |
+| `e1a85d68` | fix streaming scroll tugging |
 
 ## 用户影响
 

@@ -33,8 +33,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-01 07:13 | fix(projects): card consult and drafting work with a single GLM model | `fd51d24c` |
-| 2026-10-01 07:13 | fix(projects): "where to continue" pointers show the thread's name, not alma:// | `c1edbf82` |
+| 2026-10-01 07:13 | fix(projects): card consult and drafting work with a single GLM model | `0e60ef06` |
+| 2026-10-01 07:13 | fix(projects): "where to continue" pointers show the thread's name, not alma:// | `aeeac09f` |
 
 ## 根因分析
 
@@ -347,8 +347,8 @@ Agent 提示语法也更新为支持 `<title>`：
 
 | Commit | 描述 |
 |--------|------|
-| `fd51d24c` | fix(projects): card consult and drafting work with a single GLM model |
-| `c1edbf82` | fix(projects): "where to continue" pointers show the thread's name, not alma:// |
+| `0e60ef06` | fix(projects): card consult and drafting work with a single GLM model |
+| `aeeac09f` | fix(projects): "where to continue" pointers show the thread's name, not alma:// |
 
 ## 用户影响
 

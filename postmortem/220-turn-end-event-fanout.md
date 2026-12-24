@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-10 17:17:36 | fix(crystal): stop the turn-end clerk from backfilling whole conversations | `8a4c180a` |
-| 2026-09-10 18:43:26 | fix(server): one turn end, one fan-out | `944ea1e2` |
+| 2026-09-10 17:17:36 | fix(crystal): stop the turn-end clerk from backfilling whole conversations | `d1e9d4f7` |
+| 2026-09-10 18:43:26 | fix(server): one turn end, one fan-out | `bbe62a82` |
 
 ## 根因分析
 
@@ -154,8 +154,8 @@ const hasExpectedTool = acceptedTools.some(tool => selectedTools.includes(tool a
 
 | Commit | 描述 |
 |--------|------|
-| `8a4c180a` | fix(crystal): stop the turn-end clerk from backfilling whole conversations |
-| `944ea1e2` | fix(server): one turn end, one fan-out |
+| `d1e9d4f7` | fix(crystal): stop the turn-end clerk from backfilling whole conversations |
+| `bbe62a82` | fix(server): one turn end, one fan-out |
 
 ## 用户影响
 

@@ -60,7 +60,7 @@ func lower(s string) string {
 	return string(b)
 }
 
-// b4dc5e6bf: Use Herdr off takes both gated skills off; Coding Agent set
+// be1ff6b0b: Use Herdr off takes both gated skills off; Coding Agent set
 // to Built-in takes the herdr skill off (board stays with herdrAvailable).
 func TestHerdrOfferGateSettings(t *testing.T) {
 	old := herdrGate

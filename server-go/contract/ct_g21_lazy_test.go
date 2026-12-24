@@ -289,7 +289,7 @@ func TestCtG21WorkspacesLazy(t *testing.T) {
 	c := newClient(t)
 	// Node's startup initializeDefaultWorkspace has made the row by the time
 	// its route lists; a lazy Node never ran it, so Go makes the row before
-	// the first list (da7971352) and that list already holds it.
+	// the first list (41babbea0) and that list already holds it.
 	defaults := func(rows []any) int {
 		n := 0
 		for _, v := range rows {

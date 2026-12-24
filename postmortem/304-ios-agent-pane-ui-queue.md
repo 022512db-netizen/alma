@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-01 23:45:48 | 修复“已回答问题立即离开，下一个排队问题顶替”的队列行为 | `77f247a9` |
-| 2026-11-01 23:54:31 | 修复代理面板工具栏按钮文本色不一致问题 | `e53a355b` |
+| 2026-11-01 23:45:48 | 修复“已回答问题立即离开，下一个排队问题顶替”的队列行为 | `16ab1189` |
+| 2026-11-01 23:54:31 | 修复代理面板工具栏按钮文本色不一致问题 | `475f1709` |
 
 ## 根因分析
 
@@ -207,8 +207,8 @@ private func watchAnswered() async {
 
 | Commit | 描述 |
 |--------|------|
-| `77f247a9` | fix(ios): an answered question leaves at once, and the next one in line takes its place |
-| `e53a355b` | fix(ios): the agent pane's bar buttons all wear the text color |
+| `16ab1189` | fix(ios): an answered question leaves at once, and the next one in line takes its place |
+| `475f1709` | fix(ios): the agent pane's bar buttons all wear the text color |
 
 ## 用户影响
 

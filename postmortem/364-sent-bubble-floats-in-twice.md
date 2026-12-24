@@ -28,12 +28,12 @@
 
 | 时间 | 平台 | 修复 | 后来 |
 |------|------|------|------|
-| 2025-12-07 | Electron | `96b7f926c`：`ChatMessageCard` 改按 `slotId` 作 key | 只修了 React key，“首次渲染 + 4 秒”的推断没动 |
+| 2025-12-07 | Electron | `390be2ced`：`ChatMessageCard` 改按 `slotId` 作 key | 只修了 React key，“首次渲染 + 4 秒”的推断没动 |
 | 2026-05-05 | Electron | PM-119：新建聊天握手时 optimistic → real 换行导致 remount，floatIn + sheen 重播 | 同一类问题换了一条路径 |
-| 2026-05-06 | Electron | `36dddac43`：恢复会话、切线程时流式渲染重播 | 同上 |
+| 2026-05-06 | Electron | `0bb3e96f5`：恢复会话、切线程时流式渲染重播 | 同上 |
 | 2026-11 | 原生桌面端 | Go 重写时照搬了推断规则，按 `m.ID` 记，Electron 的 slotId 修复没带过来 | 问题回到原生端 |
-| 2026-12-03 | iOS / Android herdr | `bd528836d`：发出的行换成真实行时不再动画 | 同一类问题，换了平台 |
-| 2026-12-05 | 原生桌面端 | `0ac4c642d`（0.4.1609）：服务器行按 `optimisticId` 或“同线程、同 depth”找回乐观气泡的动画 | 能用，但仍然是在渲染时推断，下一条新路径还会漏 |
+| 2026-12-03 | iOS / Android herdr | `ebec0e8a7`：发出的行换成真实行时不再动画 | 同一类问题，换了平台 |
+| 2026-12-05 | 原生桌面端 | `7436c23b0`（0.4.1609）：服务器行按 `optimisticId` 或“同线程、同 depth”找回乐观气泡的动画 | 能用，但仍然是在渲染时推断，下一条新路径还会漏 |
 
 此外，CI 从来没有跑过 `desktop-native` 的 Go 测试，所以就算写了测试，回归也拦不住。
 
@@ -71,7 +71,7 @@
 ## 移动端按同一规则检查（2026-12-05）
 
 - **现状**：iOS 和 Android 聊天里的用户气泡都没有入场动画，乐观行换成服务器行时也不做过渡；iOS 发送的水波由 `ripple.id` 计数器触发，属于事件驱动。所以今天看不到“浮入两次”。
-- **违反规则 1 的地方**：两端的聊天列表都按原始 id 作行身份。iOS 是 `ForEach(model.messages)` 加 `.id(m.id)`，Android 是 `items(head, key = { it.id })` 和尾部的 `key(m.id)`。换行时整行会被销毁重建，行内的 `@State`、`remember`、测得的高度、滚动锚点都会归零。以后只要给行加上任何出现动画或行内状态，这个 bug 就会以新形式回来。Android herdr 的 `animateItem` 在 `bd528836d` 里已经因此出过一次事。
+- **违反规则 1 的地方**：两端的聊天列表都按原始 id 作行身份。iOS 是 `ForEach(model.messages)` 加 `.id(m.id)`，Android 是 `items(head, key = { it.id })` 和尾部的 `key(m.id)`。换行时整行会被销毁重建，行内的 `@State`、`remember`、测得的高度、滚动锚点都会归零。以后只要给行加上任何出现动画或行内状态，这个 bug 就会以新形式回来。Android herdr 的 `animateItem` 在 `ebec0e8a7` 里已经因此出过一次事。
 - **修复**：
   - iOS 新增 `ChatMessage.sendKey` 和 `RowKeys.keyed`/`RowKeys.key(of:in:)`（`Chat/ThreadLedger.swift`）。聊天的两个 `ForEach` 和 `.id` 改用行 key，所有按消息 id 的 `scrollTo`（pin、宽度变化保位、加载更早、跳转）都先映射成行 key。
   - Android 新增 `ChatMessage.sendKey` 和 `RowKeys.of`（`chat/ThreadLedger.kt`）。`LazyColumn` 的 key 和尾部的 `key()` 改用行 key；滚动按 index 进行，不受影响。

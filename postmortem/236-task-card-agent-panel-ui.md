@@ -28,8 +28,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-15 14:07:51 | fix(task-card): flat result block, card radius, no duplicated final text | `827e989f` |
-| 2026-09-15 14:13:44 | fix(ui): glide subagent card and pinned section toggles, pad crew missions | `b296b7e0` |
+| 2026-09-15 14:07:51 | fix(task-card): flat result block, card radius, no duplicated final text | `529d8dd9` |
+| 2026-09-15 14:13:44 | fix(ui): glide subagent card and pinned section toggles, pad crew missions | `c2bc1a0d` |
 
 ## 根因分析
 
@@ -276,8 +276,8 @@ const handleOpenChange = useCallback(
 
 | Commit | 描述 |
 |--------|------|
-| `b296b7e0` | fix(ui): glide subagent card and pinned section toggles, pad crew missions |
-| `827e989f` | fix(task-card): flat result block, card radius, no duplicated final text |
+| `c2bc1a0d` | fix(ui): glide subagent card and pinned section toggles, pad crew missions |
+| `529d8dd9` | fix(task-card): flat result block, card radius, no duplicated final text |
 
 ## 用户影响
 

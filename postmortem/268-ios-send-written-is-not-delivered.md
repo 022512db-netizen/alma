@@ -8,7 +8,7 @@
 | **严重级别** | P1 - 严重（发出的消息静默丢失，页面只剩气泡和打字点） |
 | **影响范围** | iOS 原生端（`ios-native/`）通过 relay 连接的所有用户，尤其是回前台/切网后的第一条消息 |
 | **发生时间** | 2026-09-21 05:xx 用户在 TestFlight 1.8 上继续报告「实机测试，仍然不渲染 message」 |
-| **修复 Commits** | 1a5e68e6 |
+| **修复 Commits** | 8584ff9e |
 | **前序** | PM-266（两台桌面端争抢配对）、PM-267（隧道活性 + 即时气泡） |
 
 ## 现象
@@ -52,7 +52,7 @@ UI：气泡在、打字点在、`isGenerating` 卡 true，直到重连后的 res
    无法排除其它路径，且修法零成本。
 5. 真机没有任何日志出口：os_log 需要连 Mac 开 Console。1.8 的判断全靠猜。
 
-## 修复（1a5e68e6，TestFlight 1.9）
+## 修复（8584ff9e，TestFlight 1.9）
 
 `ios-native/Alma/Chat/ThreadModel.swift`
 - 发送写入后进 `unacked[optimisticId]`；服务端 `message_added` 带回同一 `metadata.optimisticId`

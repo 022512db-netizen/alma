@@ -36,7 +36,7 @@ or the customer's upstream Gemini session was reproduced.
 
 ## Verification and remaining limits
 
-Final source: fix/discord-five-20260914, isolated from v0.4.40 (b7992b5288).
+Final source: fix/discord-five-20260914, isolated from v0.4.40 (033e4d95c7).
 Full unit suite: 1558 passed / 13 skipped; native Electron/SQLite: 97 passed;
 both TypeScript configurations and complete build passed. Strict lint of all
 changed source/tests passed. Whole-source strict lint remains red in 14

@@ -31,8 +31,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-12 14:00 | 首次修复：在无代理场景初始化 IPv4 DNS lookup，尝试修复 Telegram fetch 失败问题 | `d175a2e2` |
-| 2026-04-12 15:07 | 二次修复：改用 undici Agent 的 `connect.lookup` 强制 IPv4，移除对不受支持的 `fetch dns` 参数依赖，并同步修复 SDK 包装 fetch 路径 | `7916e6c2` |
+| 2026-04-12 14:00 | 首次修复：在无代理场景初始化 IPv4 DNS lookup，尝试修复 Telegram fetch 失败问题 | `8b3b1e83` |
+| 2026-04-12 15:07 | 二次修复：改用 undici Agent 的 `connect.lookup` 强制 IPv4，移除对不受支持的 `fetch dns` 参数依赖，并同步修复 SDK 包装 fetch 路径 | `296adb73` |
 
 ## 根因分析
 
@@ -344,8 +344,8 @@ preferIpv4?: boolean;
 
 | Commit | 描述 |
 |--------|------|
-| `d175a2e2` | fix: initialize IPv4 DNS lookup without proxy to fix Telegram fetch failures (#279) |
-| `7916e6c2` | fix: use undici Agent for IPv4 preference instead of unsupported dns fetch option |
+| `8b3b1e83` | fix: initialize IPv4 DNS lookup without proxy to fix Telegram fetch failures (#279) |
+| `296adb73` | fix: use undici Agent for IPv4 preference instead of unsupported dns fetch option |
 
 ## 用户影响
 

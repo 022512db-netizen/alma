@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-06 14:25 | 修复 Mac 屏幕随捏合放大时仍保持 letterbox 窄条的问题；引入可增长 viewport，发布 1.56 | `4594d625` |
-| 2026-10-06 15:55 | 修复 1.56 中放大后远端 Mac 屏幕顶部菜单栏被隐藏且无法拖回的问题；将 frame 对齐改为 topLeading，发布 1.57 | `49b67cba` |
+| 2026-10-06 14:25 | 修复 Mac 屏幕随捏合放大时仍保持 letterbox 窄条的问题；引入可增长 viewport，发布 1.56 | `0ae3eb2b` |
+| 2026-10-06 15:55 | 修复 1.56 中放大后远端 Mac 屏幕顶部菜单栏被隐藏且无法拖回的问题；将 frame 对齐改为 topLeading，发布 1.57 | `a092f71c` |
 
 ## 根因分析
 
@@ -249,8 +249,8 @@ PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: v
 
 | Commit | 描述 |
 |--------|------|
-| `4594d625` | 修复 Mac 屏幕随捏合放大时仍保持 letterbox 窄条的问题；引入可增长 viewport，发布 1.56 |
-| `49b67cba` | 修复 1.56 中放大后远端 Mac 屏幕顶部菜单栏被隐藏且无法拖回的问题；将 frame 对齐改为 topLeading，发布 1.57 |
+| `0ae3eb2b` | 修复 Mac 屏幕随捏合放大时仍保持 letterbox 窄条的问题；引入可增长 viewport，发布 1.56 |
+| `a092f71c` | 修复 1.56 中放大后远端 Mac 屏幕顶部菜单栏被隐藏且无法拖回的问题；将 frame 对齐改为 topLeading，发布 1.57 |
 
 ## 用户影响
 

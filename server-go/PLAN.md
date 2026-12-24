@@ -1182,7 +1182,7 @@ Admit the remaining kind:'node' reasons, in order, each only once Go is
 Node-faithful. A reason that needs more than this stage stays, with its
 cause written down.
 
-1. Header case (done, 8a250903). `providerutils.CombineHeaders` drops an
+1. Header case (done, 2ea8d776). `providerutils.CombineHeaders` drops an
    earlier key that differs only in case (JS normalizeHeaders: last write
    wins). Every provider's `headers()` merges `Settings.Headers` through it.
 2. Provider types. dbModel mirrors server.ts getAIModel per type, with the
@@ -1242,9 +1242,9 @@ cause written down.
 
 ## B6 result
 
-Commits: 8a250903 (header case), e67d9873 (design), f2038deb (provider
-types + Gemini), 0eb40936 (compaction, native context, large catalog),
-940754d1 (PDF/DOCX), plus this result.
+Commits: 2ea8d776 (header case), 497ccc9e (design), 0d2b7e88 (provider
+types + Gemini), c66a3874 (compaction, native context, large catalog),
+76425e38 (PDF/DOCX), plus this result.
 
 1. Header case. Every provider's `headers()` merges through
    `providerutils.CombineHeaders`, which follows JS normalizeHeaders: the
@@ -1579,7 +1579,7 @@ tool parts are the same in each.
 
 ## B7 result
 
-Commits: 2bd73ef6 (design), plus this result.
+Commits: 877cf8bc (design), plus this result.
 
 1. Admission. classifyTurn no longer returns `mcp-tools`. classifyPrepared
    accepts tools tagged `MCP_TOOL_META` (getMCPToolSet,
@@ -1949,22 +1949,22 @@ open.
 Every B10 design item is done. The default is still off (`ALMA_GO_TURNS=1`
 opts in).
 
-1. Plugin tools (c1cb7b7c). They are tagged `Symbol.for('alma.pluginTool')`
+1. Plugin tools (058e93bc). They are tagged `Symbol.for('alma.pluginTool')`
    (PLUGIN_TOOL_META) and run through `/__alma_go/turn/tool`, inside the same
    hooks wrapper a Node turn uses. `goTurnToolBlocker` (go-turn-bridge.ts)
    admits them, and the `plugin-tools` reason is gone.
-2. azure (e7f366b3). `ALMA_TEST_AZURE_HTTP=1` is a test-only hook: host
+2. azure (6f0b2392). `ALMA_TEST_AZURE_HTTP=1` is a test-only hook: host
    `ct-mock-<port>.openai.azure.com` is sent to 127.0.0.1:<port> in both
    servers. `b6:azure` is gone. The contract test covers the deployment
    chat URL with api-version and api-key, and the Responses form.
-3. DeepSeek Responses models (164b45a4). The port is
+3. DeepSeek Responses models (0b4843c8). The port is
    `internal/turns/deepseekresponses.go`:
    - input reorder;
    - reasoning_text → reasoning_summary_text in SSE and JSON;
    - the effort, `store:false` and `systemMessageMode:'system'` wrapper.
    The unit tests are ported from deepseek-language-model.test.ts, and
    mockllm gained `Reply.ReasoningText`. `b6:deepseek-responses` is gone.
-4. System proxy (6fb99aad).
+4. System proxy (80c26881).
    - Node: `POST /__alma_go/turn/resolve-proxy {url}` → `{uri|null}`, answered
      by `resolveSystemProxyFor` (network.ts). That is the dispatcher's own
      per-host cache (30 s) and resolveSystemProxy.
@@ -2038,7 +2038,7 @@ Default-on readiness checklist (B10):
 
 Classify every route group Go does not serve yet, then port the "port
 now" ones (largest first, one group per commit), then the clearest
-"port with bridge" ones. Counts are the routes still in Node at ad8500c2
+"port with bridge" ones. Counts are the routes still in Node at a424cc45
 (ROUTES.md inventory vs `Registry.Routes()`): 477 of 733.
 
 Verdicts:
@@ -2140,13 +2140,13 @@ All 9 "port now" routes are in Go, one group per commit. No
 
 | group | routes now in Go | commit |
 |---|---|---|
-| email | 5: GET /api/email/accounts, GET /api/email/inbox, GET /api/email/inbox/:id, PUT /api/email/inbox/:id/status, PUT /api/email/inbox/:id/draft | 61cf9d94 |
-| search | 1: GET /api/search/threads (İ/Σ lowercasing defers to Node; CJK queries are segmented in Go since the jieba port, see "jieba in Go") | 3afe8d38 |
-| channels | 1: GET /api/channels/:platform | 73f7eaf3 |
-| ptc | 1: GET /api/ptc/stats (Node's load-time fallbacks defer) | 3f0557c8 |
-| test-workspace-route | 1: GET /api/test-workspace-route | fa7c12e7 |
+| email | 5: GET /api/email/accounts, GET /api/email/inbox, GET /api/email/inbox/:id, PUT /api/email/inbox/:id/status, PUT /api/email/inbox/:id/draft | a048ae91 |
+| search | 1: GET /api/search/threads (İ/Σ lowercasing defers to Node; CJK queries are segmented in Go since the jieba port, see "jieba in Go") | 0cf3125b |
+| channels | 1: GET /api/channels/:platform | 4d187132 |
+| ptc | 1: GET /api/ptc/stats (Node's load-time fallbacks defer) | 4f3ca280 |
+| test-workspace-route | 1: GET /api/test-workspace-route | 793a8166 |
 
-A store fix, c6ac5722: the Wasm SQLite keeps FTS5 as a separate module,
+A store fix, be609a0b: the Wasm SQLite keeps FTS5 as a separate module,
 and Go never registered it. So every `messages_fts` statement failed with
 "no such module: fts5", and DELETE /api/messages/:id (already in Go)
 silently left the deleted message in the search index. FTS5 is now
@@ -2172,7 +2172,7 @@ Why the bridge groups were not ported:
 
 Routes in Node: 477 → 468 of 733.
 
-Tests (mac1, at fa7c12e7 plus this section):
+Tests (mac1, at 793a8166 plus this section):
 - `contract.sh node`: ok (54s).
 - `contract.sh go`: ok (58s). The new groups are served by Go: none of
   their requests reach Node's request log.
@@ -2271,9 +2271,9 @@ as before, and Go's routes defer.
 
 | piece | commit |
 |---|---|
-| croner 10.0.1 port (`internal/cron/croner`), checked against golden next-run tables from the real croner | e0dcfd92 |
-| `internal/cron` (8 routes, store, scheduler, run state machine, WS client), `internal/heartbeat` (3 routes, timer), Node bridge ops, Node gating, unit tests | 74ffb7d1 |
-| scheduled-fire contract tests, ROUTES.md | 78b5d6bf |
+| croner 10.0.1 port (`internal/cron/croner`), checked against golden next-run tables from the real croner | 123bd4a7 |
+| `internal/cron` (8 routes, store, scheduler, run state machine, WS client), `internal/heartbeat` (3 routes, timer), Node bridge ops, Node gating, unit tests | 17919e74 |
+| scheduled-fire contract tests, ROUTES.md | 0e372486 |
 
 ### What Go owns
 - **jobs.json and runs.json:** the same path rule and the same
@@ -2434,11 +2434,11 @@ whole. Two routes of rearview (ack, freeze) stay in Node.
 
 | Group | Commit | Go routes | Bridge |
 |---|---|---|---|
-| tool-cookies | 0c59465e | GET/POST/DELETE /api/tool-cookies | `POST /__alma_go/tool-cookies` drops Node's jar after each write |
-| email account writes | c6c08475 | POST /api/email/accounts, PUT/DELETE /api/email/accounts/:id | `POST /__alma_go/email-sync` runs `emailChannelManager.syncRunners()` before the response |
-| mobile | 50598beb | GET/POST /api/mobile/push-devices, DELETE /api/mobile/push-devices/:token | `POST /__alma_go/mobile-push` answers readiness and pushCapable |
-| rearview | 65de2c15 | GET /api/rearview/status, /entries, /stats, /entry/:id | `POST /__alma_go/rearview` writes Node's queued lines out and answers count and lastMilestone |
-| data export | 6dbfd727 | GET /api/data/export | none |
+| tool-cookies | ac86bd06 | GET/POST/DELETE /api/tool-cookies | `POST /__alma_go/tool-cookies` drops Node's jar after each write |
+| email account writes | 42f4cbf6 | POST /api/email/accounts, PUT/DELETE /api/email/accounts/:id | `POST /__alma_go/email-sync` runs `emailChannelManager.syncRunners()` before the response |
+| mobile | 91ba121c | GET/POST /api/mobile/push-devices, DELETE /api/mobile/push-devices/:token | `POST /__alma_go/mobile-push` answers readiness and pushCapable |
+| rearview | 0119d6b9 | GET /api/rearview/status, /entries, /stats, /entry/:id | `POST /__alma_go/rearview` writes Node's queued lines out and answers count and lastMilestone |
+| data export | c0da8594 | GET /api/data/export | none |
 
 - **tool-cookies.** Go owns `tool-cookies.json`. It writes the same
   `JSON.stringify(cookies)` bytes as Node, atomically (a temp file, then
@@ -2585,10 +2585,10 @@ go-proxy contract run covers that mode.
 
 | piece | commit |
 |---|---|
-| design | a0afdf59 |
-| `internal/terminal`: PTYs on creack/pty (Unix) and ConPTY (Windows), manager, the 6 routes, `/ws/terminal`; nodebridge ops; server wiring; unit tests | c1ad583f |
-| Node side: `electron/goTerminalBridge.ts` (spec, mirror, forward, phone shim), server.ts gating, `kill-thread`; contract tests; `SHELL=/bin/sh` in contract.sh | 64593bea |
-| a ConPTY keeps its exit code after the first Wait | 3be5fc81 |
+| design | d15b7a36 |
+| `internal/terminal`: PTYs on creack/pty (Unix) and ConPTY (Windows), manager, the 6 routes, `/ws/terminal`; nodebridge ops; server wiring; unit tests | 85e4cd3a |
+| Node side: `electron/goTerminalBridge.ts` (spec, mirror, forward, phone shim), server.ts gating, `kill-thread`; contract tests; `SHELL=/bin/sh` in contract.sh | 9ee59a79 |
+| a ConPTY keeps its exit code after the first Wait | 51fff397 |
 
 ### What Go owns
 
@@ -2687,7 +2687,7 @@ same measurement at B14's base gives 447.
     is ok, also with `-count=3`. It includes ConPTY spawn and missing
     shell, output with exit code, resize seen by `mode con`, and kill
     taking a `start /b` child. TestConPTYExitCodeAndInputResize failed
-    8 runs in 8 before 3be5fc81 (a second Wait read a closed handle),
+    8 runs in 8 before 51fff397 (a second Wait read a closed handle),
     and passes 10 runs in 10 after.
   - Linux (`wsl-run`, ubuntu-wsl): ok.
 - **tsc and vitest.** `tsc -p tsconfig.node.json`: OK. vitest
@@ -2697,8 +2697,8 @@ same measurement at B14's base gives 447.
 
 ## B14b: the /ws/terminal kill switch and golden
 
-Ported from Node ffcd6b671. There was no terminal drift to origin/main
-9fa92d7c7 (terminalManager.ts, goTerminalBridge.ts, shellDetector.ts,
+Ported from Node 132f6cf01. There was no terminal drift to origin/main
+5bfd47603 (terminalManager.ts, goTerminalBridge.ts, shellDetector.ts,
 terminalEnv.ts and server.ts's terminal parts are unchanged).
 
 ### Kill switch
@@ -2878,12 +2878,12 @@ run covers that mode with the same golden.
 
 | piece | commit |
 |---|---|
-| design | ab971703 |
-| `internal/email` (imap.go, smtp.go, compose.go, parse.go, mailer.go, routes_mail.go); nodebridge parse/notify/sync; server wiring, `ALMA_GO_EMAIL_URL`; go-imap v2 beta.8, go-smtp 0.25.1, go-sasl | 33756ff0 |
-| Node side: `ALMA_GO_EMAIL_URL` gate, `useGoServer`, `POST /__alma_go/email` (parse, notify), `parseMailForGo`; vitests | c2ed28cb |
-| contract test: mail flow against an in-process IMAP/SMTP mock, one golden for node, go and go-proxy | 0a870875 |
-| Go unit tests (runners, routes, compose, parse subset) | 92b559c1 |
-| a refused connection on Windows (WSAECONNREFUSED) is worded as Node's | 565746c0 |
+| design | a6c059b0 |
+| `internal/email` (imap.go, smtp.go, compose.go, parse.go, mailer.go, routes_mail.go); nodebridge parse/notify/sync; server wiring, `ALMA_GO_EMAIL_URL`; go-imap v2 beta.8, go-smtp 0.25.1, go-sasl | 423e8659 |
+| Node side: `ALMA_GO_EMAIL_URL` gate, `useGoServer`, `POST /__alma_go/email` (parse, notify), `parseMailForGo`; vitests | f75ad569 |
+| contract test: mail flow against an in-process IMAP/SMTP mock, one golden for node, go and go-proxy | 2bc1c44a |
+| Go unit tests (runners, routes, compose, parse subset) | c7b2d289 |
+| a refused connection on Windows (WSAECONNREFUSED) is worded as Node's | 9b16d202 |
 
 ### What Go owns
 
@@ -2988,7 +2988,7 @@ Node serves 437 (B14: 440).
     nodebridge are clean.
 - **The email package on other platforms.**
   - Windows (`win-run`, windows-pc): `go test ./internal/email/...` is
-    ok, also with `-count=3`. Before 565746c0 it failed: a refused port
+    ok, also with `-count=3`. Before 9b16d202 it failed: a refused port
     reported WSAECONNREFUSED, which `errors.Is` does not equate with
     ECONNREFUSED, so the test route deferred.
   - Linux (`wsl-run`, ubuntu-wsl): ok with `-count=3`.
@@ -3144,13 +3144,13 @@ that mode with the same golden.
 
 | piece | commit |
 |---|---|
-| design | a4726aec |
-| `internal/claudesub`, `internal/copilot`, `internal/authbase` (test base, JS value helpers); `providers.NetRequest` takes a method, a body and response headers | 1fa6935c |
-| server wiring: two groups, `/__alma_go/claude-subscription-node` and `/__alma_go/copilot-node`, `authChildEnv` | 11c7d097 |
-| Node side: `useGoServer` gates in both services, `electron/auth-endpoint.ts` (`ALMA_TEST_AUTH_BASE`), bridge wiring in server.ts | 974343e8 |
-| contract test TestAuthB16Flow against an in-process mock of the five hosts; `contract.sh` gives it the auth port | 61b3cb76 |
-| Go unit tests (claudesub, copilot, authbase, authChildEnv) | c42ec08b |
-| vitests for the Node gates; `authEndpoint` trims a trailing slash, as Go does | fd3bf3c7 |
+| design | 1ff2989f |
+| `internal/claudesub`, `internal/copilot`, `internal/authbase` (test base, JS value helpers); `providers.NetRequest` takes a method, a body and response headers | 4a4f5469 |
+| server wiring: two groups, `/__alma_go/claude-subscription-node` and `/__alma_go/copilot-node`, `authChildEnv` | 1c8d5043 |
+| Node side: `useGoServer` gates in both services, `electron/auth-endpoint.ts` (`ALMA_TEST_AUTH_BASE`), bridge wiring in server.ts | e9b643a7 |
+| contract test TestAuthB16Flow against an in-process mock of the five hosts; `contract.sh` gives it the auth port | 648786ce |
+| Go unit tests (claudesub, copilot, authbase, authChildEnv) | 3916aab2 |
+| vitests for the Node gates; `authEndpoint` trims a trailing slash, as Go does | 505a13d2 |
 
 ### What Go owns
 
@@ -3362,11 +3362,11 @@ go-proxy contract run covers that mode with the same golden.
 
 | piece | commit |
 |---|---|
-| design | 6ca7aaf6 |
-| `internal/relaye2e`: crypto, inner frames, session (both roles) | d2149b3a |
-| `internal/mobilerelay`: `Client`, `Responder`, `Runtime`, Go unit tests | 2c11be75 |
-| server wiring (`relayChildEnv`, `/__alma_go/mobile-relay-node`, `dialNodeWS`, the reconnect route); Node gate (`electron/go-mobile-relay.ts`, `/__alma_go/mobile-relay-rt`, the handoff WS mirror for the bridge); vitest | 9e0613e8 |
-| contract TestCtMobileRelayLink + golden `mobile-relay-link.golden.txt` | 0322bc15, 6f457070 |
+| design | 4adc56f9 |
+| `internal/relaye2e`: crypto, inner frames, session (both roles) | 0d7b58af |
+| `internal/mobilerelay`: `Client`, `Responder`, `Runtime`, Go unit tests | 5c452339 |
+| server wiring (`relayChildEnv`, `/__alma_go/mobile-relay-node`, `dialNodeWS`, the reconnect route); Node gate (`electron/go-mobile-relay.ts`, `/__alma_go/mobile-relay-rt`, the handoff WS mirror for the bridge); vitest | e47f0a15 |
+| contract TestCtMobileRelayLink + golden `mobile-relay-link.golden.txt` | 565410db, d73c0060 |
 
 ### What Go owns
 
@@ -3626,12 +3626,12 @@ run covers that mode with the same golden.
 
 | piece | commit |
 |---|---|
-| design | d10a80b7 |
-| `internal/teamhost`: listener, member sockets, native reads, proxy, tunnel; unit tests | fc4a6290 |
-| Node gate (`electron/go-team.ts`, `createHost` in TeamCore, the listener app in backend mode, `/__alma_go/team-host-rt`); vitest | 19915e79 |
-| mobilerelay: a failed local WS dial is `wclose 1006` (found by the new contract) | 418b2266 |
-| contract TestCtTeamHostRelay + golden `team-host-relay.golden.txt` | ff451fe6 |
-| ROUTES.md; teamhost test on Windows | c65f075c, c76e162b |
+| design | b6e2485c |
+| `internal/teamhost`: listener, member sockets, native reads, proxy, tunnel; unit tests | d13423ff |
+| Node gate (`electron/go-team.ts`, `createHost` in TeamCore, the listener app in backend mode, `/__alma_go/team-host-rt`); vitest | d37a70d8 |
+| mobilerelay: a failed local WS dial is `wclose 1006` (found by the new contract) | 83f5a8c2 |
+| contract TestCtTeamHostRelay + golden `team-host-relay.golden.txt` | 402ece0d |
+| ROUTES.md; teamhost test on Windows | 4c12dd04, e9bdab08 |
 
 ### What Go owns
 
@@ -3693,7 +3693,7 @@ run covers that mode with the same golden.
 - **Contract suites on mac1** (full runs):
   - `contract.sh node`: one failure, TestCtMCPServersCRUD ("client drops
     the deleted server"); it fails the same way alone and at the B18 base
-    5346b82a, so it is pre-existing and not team code.
+    6a226768, so it is pre-existing and not team code.
   - `contract.sh go`: ok (86s).
   - `contract.sh go-proxy`: ok (89s).
   - `ALMA_GO_TURNS=1 contract.sh go`: ok, 107 "streams in Go",
@@ -3889,13 +3889,13 @@ covers that mode with the same golden.
 
 | piece | commit |
 |---|---|
-| design | 805fea85 |
-| `providers.NetForward` / `BareFetch` (caller-cancelable networkFetch, bare fetch) | 2cf86fec |
-| `internal/telegram`: the wire, the poll, test-telegram, detect-telegram-users; unit tests | 34e733b6 |
-| server wiring: `telegramChildEnv`, bridge paths, shutdown | 1f6bc437 |
-| Node gate (`electron/channels/telegram-wire.ts`, TelegramBot's Go poll, `/__alma_go/telegram-rt`); vitest | a61d4c01 |
-| contract TestCtTelegramB19 + golden `telegram-b19.golden.txt`; TestSettingsTestTelegram on the mock | 9f53541f |
-| ROUTES.md | 8a4a2bc8 |
+| design | 2359ecca |
+| `providers.NetForward` / `BareFetch` (caller-cancelable networkFetch, bare fetch) | 05619bbd |
+| `internal/telegram`: the wire, the poll, test-telegram, detect-telegram-users; unit tests | ebea851a |
+| server wiring: `telegramChildEnv`, bridge paths, shutdown | e3f41f45 |
+| Node gate (`electron/channels/telegram-wire.ts`, TelegramBot's Go poll, `/__alma_go/telegram-rt`); vitest | c433d4e4 |
+| contract TestCtTelegramB19 + golden `telegram-b19.golden.txt`; TestSettingsTestTelegram on the mock | 4b1894ea |
+| ROUTES.md | e47130ee |
 
 ### What Go owns
 
@@ -4140,14 +4140,14 @@ and the go-proxy contract run covers that mode with the same golden.
 
 | piece | commit |
 |---|---|
-| design | 9b51fc04b |
-| `internal/discord`: the gateway shard, the REST runtime, the wire; unit tests | 17de0dc37 |
-| server wiring: `discordChildEnv`, bridge paths, `nodebridge.DiscordRT`, shutdown | b44233fbb |
-| Node gate (`electron/channels/discord-wire.ts`: `GoShardingStrategy`, `goMakeRequest`, `/__alma_go/discord-rt`); vitest | eebfb40b4 |
-| fixes found by the contract run: REST through `authbase.URL`, numeric `ws.version` | 398d5f0b8 |
-| contract TestCtDiscordB20 + golden `discord-b20.golden.txt` | db71221aa |
-| ROUTES.md | 89edfa984 |
-| Windows' WSA error codes | 9981c93bb |
+| design | 291065e6a |
+| `internal/discord`: the gateway shard, the REST runtime, the wire; unit tests | faf13c895 |
+| server wiring: `discordChildEnv`, bridge paths, `nodebridge.DiscordRT`, shutdown | 89bd86e79 |
+| Node gate (`electron/channels/discord-wire.ts`: `GoShardingStrategy`, `goMakeRequest`, `/__alma_go/discord-rt`); vitest | 460ffb695 |
+| fixes found by the contract run: REST through `authbase.URL`, numeric `ws.version` | 6d702f17a |
+| contract TestCtDiscordB20 + golden `discord-b20.golden.txt` | a4343a02f |
+| ROUTES.md | cffce4577 |
+| Windows' WSA error codes | 5d523489c |
 
 ### What Go owns
 
@@ -4238,7 +4238,7 @@ before.
 
 ### Tests (final HEAD)
 
-- **Contract suites on mac1** (full runs at 9981c93bb): `contract.sh node`
+- **Contract suites on mac1** (full runs at 5d523489c): `contract.sh node`
   ok (106s), `go` ok (96s), `go-proxy` ok (127s); `ALMA_GO_TURNS=1
   contract.sh go` ok, 107 "streams in Go", "Go routes: 306".
 - **The new contract test.** TestCtDiscordB20: REST under the B16 auth
@@ -4255,7 +4255,7 @@ before.
   discord, nodebridge, server and providers pass `-race -count=2`.
 - **Other platforms.** Windows (`win-run`) and Linux (`wsl-run`, `-race`):
   discord, nodebridge, server and providers ok. The first Windows run
-  found the WSA error-code gap, fixed in 9981c93bb.
+  found the WSA error-code gap, fixed in 5d523489c.
 - **tsc and vitest.** `tsc -p tsconfig.node.json`: exit 0. `vitest run
   electron`: 311 files passed, 2 skipped, 1 failed (the known
   rtkInvocationShell); discord-wire's 10 tests pass.
@@ -4408,14 +4408,14 @@ goldens. Memories stay in Node, all 9 routes (see the design).
 
 | piece | commit |
 |---|---|
-| design | aeaa65d5c |
-| `internal/crystal`: 16 routes, lifecycle, store, the extractor; unit tests | f1a5c7f56 |
-| crystal wiring: nodebridge `turns` / `small-text` / `embed-local`, `ALMA_GO_CRYSTAL_URL`, `/__alma_go/crystal-node` | 0662926d5 |
-| Node gate `electron/crystal/goBridge.ts` (`go-bridge(crystal)`); vitest | 88674be34 |
-| contract TestCtCrystalPassivePipeline + golden `crystal-b21.golden.txt` | adc6a15fc |
-| `internal/refs/scratch.go`: the scratch tray and its clock; `ALMA_GO_REFS_URL`; unit tests | c861ebfe9 |
-| Node gate `electron/references/scratchClock.ts`; vitest | 72e8a7180 |
-| contract TestCtScratchB21 + golden `scratch-b21.golden.txt` | b8b8e43da |
+| design | 0fc893f49 |
+| `internal/crystal`: 16 routes, lifecycle, store, the extractor; unit tests | c00076107 |
+| crystal wiring: nodebridge `turns` / `small-text` / `embed-local`, `ALMA_GO_CRYSTAL_URL`, `/__alma_go/crystal-node` | fa1cdbebb |
+| Node gate `electron/crystal/goBridge.ts` (`go-bridge(crystal)`); vitest | 17e7eea4b |
+| contract TestCtCrystalPassivePipeline + golden `crystal-b21.golden.txt` | 347db3639 |
+| `internal/refs/scratch.go`: the scratch tray and its clock; `ALMA_GO_REFS_URL`; unit tests | df12a8d02 |
+| Node gate `electron/references/scratchClock.ts`; vitest | 0c8693cff |
+| contract TestCtScratchB21 + golden `scratch-b21.golden.txt` | 1085b4a15 |
 | ROUTES.md, this section | (this commit) |
 
 ### What Go owns
@@ -4485,7 +4485,7 @@ goldens. Memories stay in Node, all 9 routes (see the design).
 
 ### Tests (final HEAD)
 
-- **Contract suites on mac1** (full runs at b8b8e43da): `contract.sh node`
+- **Contract suites on mac1** (full runs at 1085b4a15): `contract.sh node`
   ok (109s; TestEmailB15MailFlow, a listed flake, failed once and passes
   alone), `go` ok (102s), `go-proxy` ok (115s); `ALMA_GO_TURNS=1
   contract.sh go` ok, 109 "streams in Go", "Go routes: 323".
@@ -4634,11 +4634,11 @@ that mode with the same golden.
 
 | piece | commit |
 |---|---|
-| design | ccbb42963 |
-| Node bridge `/__alma_go/threads-rt` (activate effects, rollback-files behind the generation check, index-messages, brief-enabled); `Client.ThreadsRT` | a2ab08dd8 |
-| `internal/threadshttp/b22.go`: the GET reader, branch, activate, rollback; unit tests | 5f8d8cd9d |
-| `PUT /api/thread-briefs/config`; wiring | b32581ff8 |
-| contract TestCtThreadsB22 + golden `threads-b22.golden.txt`; the P0 contract tests | 44d44286d |
+| design | 96042bd74 |
+| Node bridge `/__alma_go/threads-rt` (activate effects, rollback-files behind the generation check, index-messages, brief-enabled); `Client.ThreadsRT` | 05952cd57 |
+| `internal/threadshttp/b22.go`: the GET reader, branch, activate, rollback; unit tests | f857f6b94 |
+| `PUT /api/thread-briefs/config`; wiring | 515dea42d |
+| contract TestCtThreadsB22 + golden `threads-b22.golden.txt`; the P0 contract tests | b966d7601 |
 | ROUTES.md, this section | (this commit) |
 
 ### P0 safeguards and what proves them
@@ -4701,7 +4701,7 @@ that mode with the same golden.
 
 ### Tests (final HEAD)
 
-- **Contract suites on mac1**, full runs at 44d44286d (the code is final;
+- **Contract suites on mac1**, full runs at b966d7601 (the code is final;
   only this file and ROUTES.md changed after it):
   - `contract.sh node`: ok (105 s).
   - `go`: ok (91 s), "Go routes: 328".
@@ -4936,11 +4936,11 @@ current behavior is locked in a golden shared by every mode.
 
 | piece | commit |
 |---|---|
-| design | f824e1742 |
-| contract TestCtGenB23Control + golden `gen-b23.golden.txt` (stop/steer) | c60dd61c3 |
-| Node bridge `go-bridge(completions)`: `/__alma_go/completions/prepare` and `/persist-image`; `convertChatCompletionMessages` shared by both chatCompletions branches; vitest | 60a17c648 |
-| `internal/completions`, `Client.CompletionsPrepare/PersistImage`, `turns.Runner.CompletionModel`, wiring; unit tests | 0bd76b287 |
-| contract TestCtCompletionsB23 + golden `completions-b23.golden.txt` | fccc325e3 |
+| design | 2d43aa72b |
+| contract TestCtGenB23Control + golden `gen-b23.golden.txt` (stop/steer) | 631f75380 |
+| Node bridge `go-bridge(completions)`: `/__alma_go/completions/prepare` and `/persist-image`; `convertChatCompletionMessages` shared by both chatCompletions branches; vitest | ca80cc552 |
+| `internal/completions`, `Client.CompletionsPrepare/PersistImage`, `turns.Runner.CompletionModel`, wiring; unit tests | 97527c18a |
+| contract TestCtCompletionsB23 + golden `completions-b23.golden.txt` | d0ee38f87 |
 | ROUTES.md, this section | (this commit) |
 
 ### Answers to the design questions (as of B23)
@@ -4997,7 +4997,7 @@ current behavior is locked in a golden shared by every mode.
 
 ### Tests (final HEAD)
 
-- **Contract suites on mac1**, full runs at fccc325e3 (only this file and
+- **Contract suites on mac1**, full runs at d0ee38f87 (only this file and
   ROUTES.md changed after it):
   - `contract.sh node`: ok after one listed flake (TestEmailB15MailFlow
     failed once and passed alone).
@@ -5186,10 +5186,10 @@ retry/edit (5) are not in this wave. They move to B25 (below).
 
 | piece | commit |
 |---|---|
-| design | 81b081cc6 |
-| Node: `GenerationRegistry` (activeGenerations reports set/delete/clear; `gen` frames + `sync` on bridge connect, TURNS only); `stopGeneration` split into `closeGenerationContext` + `settleStoppedRows` (same order, no behavior change); `openToolContext` extracted; bridge routes `/__alma_go/turn/tool-context/open` and `/close` (+ `settle`), `/turn/steering {add}`; `dispose()` on bridge close; vitest | ccb3abf97 |
-| Go: `internal/genreg`; `threads/genctl.go` (per-client ordered queue, Go-served stop/steer, `gen` frames, `turn_run` → owner go, bridge-down reset); runner `HoldStop` gate + `OnEnd`; `nodebridge` tool-context/steering-add; B22 rollback asks `Busy` first; unit tests | dcfbfc99b |
-| contract `TestCtGenB24*` (5 scenarios), B23 comment | 98cb61912 |
+| design | d696c129d |
+| Node: `GenerationRegistry` (activeGenerations reports set/delete/clear; `gen` frames + `sync` on bridge connect, TURNS only); `stopGeneration` split into `closeGenerationContext` + `settleStoppedRows` (same order, no behavior change); `openToolContext` extracted; bridge routes `/__alma_go/turn/tool-context/open` and `/close` (+ `settle`), `/turn/steering {add}`; `dispose()` on bridge close; vitest | 531ea7a1b |
+| Go: `internal/genreg`; `threads/genctl.go` (per-client ordered queue, Go-served stop/steer, `gen` frames, `turn_run` → owner go, bridge-down reset); runner `HoldStop` gate + `OnEnd`; `nodebridge` tool-context/steering-add; B22 rollback asks `Busy` first; unit tests | 18c1d8273 |
+| contract `TestCtGenB24*` (5 scenarios), B23 comment | 7ae81dc43 |
 | ROUTES.md, this section | (this commit) |
 
 ### P0 safeguards and what proves them
@@ -5422,12 +5422,12 @@ steering) stay in Node; they are the B26 plan below.
 
 | piece | commit |
 |---|---|
-| design | e8e781840 |
-| Go: `internal/msgtree` (addMessage's new-row path, byte-for-byte or `ErrDefer`; `TxHook` for tests); `threads/rowinsert.go` (`row_insert` → `row_inserted` on the bridge socket); unit tests | 99da1f4a0 |
-| Node: `addMessageForTurn` (TURNS + bridge socket + new row → Go; `defer`, closed socket or a 10 s timeout fall back to `addMessage`, idempotent by the primary key; `indexInsertedMessage` after Go's commit); `goRowWrites` on Go-bridged turns; the async bridge `row`; vitest | 57fc2f117 |
-| ledger test: a thread switch racing a retry (test only, `threadStateLedger.ts` unchanged) | 2968c32f7 |
-| Node fix: `getThreadWithMessages` reads one snapshot | 681f2e274 |
-| contract `TestCtGenB25SendRetryEdit`, `TestCtGenB25RetryRacesSwitch`, `gen-b25.golden.txt` | 77d6dd250 |
+| design | 3d2678b0d |
+| Go: `internal/msgtree` (addMessage's new-row path, byte-for-byte or `ErrDefer`; `TxHook` for tests); `threads/rowinsert.go` (`row_insert` → `row_inserted` on the bridge socket); unit tests | 88b862df8 |
+| Node: `addMessageForTurn` (TURNS + bridge socket + new row → Go; `defer`, closed socket or a 10 s timeout fall back to `addMessage`, idempotent by the primary key; `indexInsertedMessage` after Go's commit); `goRowWrites` on Go-bridged turns; the async bridge `row`; vitest | 8da39fda0 |
+| ledger test: a thread switch racing a retry (test only, `threadStateLedger.ts` unchanged) | bc585bafc |
+| Node fix: `getThreadWithMessages` reads one snapshot | 2c86e3b6e |
+| contract `TestCtGenB25SendRetryEdit`, `TestCtGenB25RetryRacesSwitch`, `gen-b25.golden.txt` | 0a76b6204 |
 | ROUTES.md, this section | (this commit) |
 
 ### P0 safeguards and what proves them
@@ -5662,15 +5662,15 @@ line (asserted by the B26 contract tests in every mode).
 
 | piece | commit |
 |---|---|
-| design | c297deec5 |
-| Go: genreg claims (`Claim`/`Release`, `Busy` = running or claimed, `Reset` drops claims); `threads.Service` claims a forwarded send on the read goroutine before the frame leaves Go, decides turn / fold / supersede, releases on `claim_end`; unit tests (-race) | 0a6894823 |
-| Node: `claim_end{claimId, outcome}` from `handleThreadSyncClientMessage`'s `finally`; `goClaimAgrees` checks Go's decision against the outcome and logs a disagreement | 08330b957 |
-| `tool-context/open` is a real open: the Go runner opens a turn's tool contexts as it starts (`TurnToolContextOpen`), Node opens them at the first tool otherwise, never for an aborted/replaced turn; Go + vitest tests | 52d4916d9 |
-| `GET /api/threads/:id` while a Go turn generates served in Go (audit skipped as Node does while generating); switch-version defers while `Busy`; unit tests | af437965d |
-| contract-only hooks: `ALMA_CT_ROW_HOLD_MS` + marker `ct-hold-user-row` (Go holds `row_inserted` after its commit, TURNS only), `ALMA_CT_SHADOW_READS` (Go compares its GET with Node's) | c473e3a54 |
-| contract `TestCtGenB26Send`, `TestCtGenB26EditWindow`, `TestCtGenB26GetWhileGenerating`; `gen-b26*.golden.txt` | f215868f0 |
-| shadow compare: "differs" only when Go's read is unchanged around Node's, else retried / "inconclusive"; at most 4 compares at once | 7044c2967, 03b1874d3 |
-| contract fix: B6 google turns no longer reach Google's API (memory embeddings) | a2d93abc4 |
+| design | 206c3c92f |
+| Go: genreg claims (`Claim`/`Release`, `Busy` = running or claimed, `Reset` drops claims); `threads.Service` claims a forwarded send on the read goroutine before the frame leaves Go, decides turn / fold / supersede, releases on `claim_end`; unit tests (-race) | 76d9a2611 |
+| Node: `claim_end{claimId, outcome}` from `handleThreadSyncClientMessage`'s `finally`; `goClaimAgrees` checks Go's decision against the outcome and logs a disagreement | 982e40187 |
+| `tool-context/open` is a real open: the Go runner opens a turn's tool contexts as it starts (`TurnToolContextOpen`), Node opens them at the first tool otherwise, never for an aborted/replaced turn; Go + vitest tests | 6c270e3e0 |
+| `GET /api/threads/:id` while a Go turn generates served in Go (audit skipped as Node does while generating); switch-version defers while `Busy`; unit tests | e1e679d9a |
+| contract-only hooks: `ALMA_CT_ROW_HOLD_MS` + marker `ct-hold-user-row` (Go holds `row_inserted` after its commit, TURNS only), `ALMA_CT_SHADOW_READS` (Go compares its GET with Node's) | be721df9b |
+| contract `TestCtGenB26Send`, `TestCtGenB26EditWindow`, `TestCtGenB26GetWhileGenerating`; `gen-b26*.golden.txt` | 95c86cd8e |
+| shadow compare: "differs" only when Go's read is unchanged around Node's, else retried / "inconclusive"; at most 4 compares at once | 5d1c82d0f, b3322c259 |
+| contract fix: B6 google turns no longer reach Google's API (memory embeddings) | ba6df80f2 |
 | ROUTES.md, this section | (this commit) |
 
 ### P0 safeguards and what proves them
@@ -5729,7 +5729,7 @@ line (asserted by the B26 contract tests in every mode).
   golden records only that the tail starts with the edit's row. This is
   Node's existing behavior on a busy thread, not new; making
   switch-version/rollback refuse while busy is a behavior change for B27+.
-- **A test reached an external service (found, fixed: a2d93abc4).** With
+- **A test reached an external service (found, fixed: ba6df80f2).** With
   no embedding model set, Node's memory embeds with the first enabled google
   provider and ignores its `baseURL` (`getEmbeddingProvider`), so each B6
   google turn's memory lookup called `generativelanguage.googleapis.com`
@@ -5967,13 +5967,13 @@ Go`, `served from Go's registry`) appear; the full runs logged 0 of each.
 
 | piece | commit |
 |---|---|
-| design | 42d42fd57 |
-| msgtree `parentFromPath`: parent = the activePath's last id, depth = its length, read inside the `BEGIN IMMEDIATE` insert; a non-string end defers; unit tests (end, empty path, defer, concurrent inserts serialized) | 3228bc44c |
-| genctl `serveSupersede`: HoldStop, `tool-context/close {reason:'supersede'}`, `Runner.Abort`, gate release after a fence, the send forwarded with `superseded:{turnId, inflight}`; any failure forwards the frame unchanged; unit tests | 8d0dba646 |
-| Node: Go turns' steering rows and the personal main thread's `appendToMainPath` go through `appendAtPathEndViaGo` (row_insert `parentFromPath`, per-thread `goPathChain`, Node's `addMessage` if Go defers); `supersedeClose` holds the superseded turn's release until the new turn's `activeGenerations` set, the claim's end or `STOP_HOLD_MS`; prepareTurn's `goSuperseded`; vitest | fe772cd2b |
-| genreg insertion order (`Ordered()`, Map semantics; NodeSync takes Node's order); `generating_snapshot` built from Go's registry, compared byte for byte with Node's frame, Node's sent on any difference; unit tests | 3e5ba2fc8 |
-| contract `TestCtGenB27`, `gen-b27.golden.txt` (recorded in node mode) | 81c13e5d4 |
-| contract fix: Node's plugin update checker no longer reaches GitHub (`ALMA_TEST_PLUGIN_REGISTRY_URL` → closed loopback port) | 212325ba8 |
+| design | 02b83457f |
+| msgtree `parentFromPath`: parent = the activePath's last id, depth = its length, read inside the `BEGIN IMMEDIATE` insert; a non-string end defers; unit tests (end, empty path, defer, concurrent inserts serialized) | c4147aad5 |
+| genctl `serveSupersede`: HoldStop, `tool-context/close {reason:'supersede'}`, `Runner.Abort`, gate release after a fence, the send forwarded with `superseded:{turnId, inflight}`; any failure forwards the frame unchanged; unit tests | 6e00b51ab |
+| Node: Go turns' steering rows and the personal main thread's `appendToMainPath` go through `appendAtPathEndViaGo` (row_insert `parentFromPath`, per-thread `goPathChain`, Node's `addMessage` if Go defers); `supersedeClose` holds the superseded turn's release until the new turn's `activeGenerations` set, the claim's end or `STOP_HOLD_MS`; prepareTurn's `goSuperseded`; vitest | fb39e8a08 |
+| genreg insertion order (`Ordered()`, Map semantics; NodeSync takes Node's order); `generating_snapshot` built from Go's registry, compared byte for byte with Node's frame, Node's sent on any difference; unit tests | 17303e2d4 |
+| contract `TestCtGenB27`, `gen-b27.golden.txt` (recorded in node mode) | 5149621b7 |
+| contract fix: Node's plugin update checker no longer reaches GitHub (`ALMA_TEST_PLUGIN_REGISTRY_URL` → closed loopback port) | b37cc0b02 |
 | ROUTES.md, this section | (this commit) |
 
 ### P0 safeguards and what proves them
@@ -6036,7 +6036,7 @@ Go`, `served from Go's registry`) appear; the full runs logged 0 of each.
   after the new turn's second `thread_generating true` by timing, in every
   mode (seen in node mode too). The rows (with `stopped=`) are still in the
   golden.
-- **A test reached an external service (found, fixed: 212325ba8).** 20 s
+- **A test reached an external service (found, fixed: b37cc0b02).** 20 s
   after boot Node's plugin update checker fetched the marketplace registry
   from raw.githubusercontent.com — in every mode, since the contract
   foundation. `MARKETPLACE_REGISTRY_URL` now honors
@@ -6079,7 +6079,7 @@ Go`, `served from Go's registry`) appear; the full runs logged 0 of each.
 ### Tests (final HEAD)
 
 All on mac1 (`mac-run`) unless noted. The four full contract runs were on
-212325ba8; the only later code commit (7365f89d5) changes one Go unit test.
+b37cc0b02; the only later code commit (b35745f3d) changes one Go unit test.
 Providers, auth, embeddings and the plugin registry point at mockllm or a
 closed loopback port; the server logs of all four full runs contain no
 external host (only the printed, never-fetched `https://auth.invalid`, 3×).
@@ -6105,7 +6105,7 @@ external host (only the printed, never-fetched `https://auth.invalid`, 3×).
   threadshttp, turns, nodebridge, server, msgtree ok. The first
   `go test ./internal/...` panicked in threads: the new snapshot test reset
   the log writer to nil and a leftover harness goroutine logged (fixed in
-  7365f89d5, threads then ok ×3 and -race ×2). Windows (`win-run`) and
+  b35745f3d, threads then ok ×3 and -race ×2). Windows (`win-run`) and
   Linux (`wsl-run -race`): genreg, threads, threadshttp, turns, msgtree,
   nodebridge ok.
 - Node: `tsc -p tsconfig.node.json --noEmit` ok; vitest go-turn-bridge +
@@ -6228,19 +6228,19 @@ the owner, or a Go claim). In node, go and go-proxy the full suites log 0
 
 | step | commit |
 |---|---|
-| design | 59069daae |
-| 0. genreg keeps the steering queue, Node's generation ids and the acked seq; `{op:genreg}` state frames to Node (GoRegistryMirror) | fe0bb84b1 |
-| 1. steering queue mirrored: Node's writers become `steer` frames, the runner reads Go's queue after a fence (no peek), take and turn end compare (`[SteerMirror]`) | 288e2fc6a |
-| 2a. `closeGenerationContext` (`genMirrorRead`, per-thread catch-up) | f5325b6cc |
-| 2b. `stopGeneration` | 2639ccb15 |
-| 2c. cron stop owner check | c59496359 |
-| 2d. `isGenerationActuallyLive` | bff22904a |
-| 2e. `threadTakenOverByAnotherGeneration` + `genMirrorDefer` (a Go turn's end waits for Go's ack of its delete) | 93f117c9b |
-| 2f. `settleTurnEnd` safety net | a1bece098 |
-| 3. busy refusals: `threadBusy` | 49b73155f |
-| 1 (gate). late steer in a held finish | 53ba2e5d5 |
-| 4. gen-b28 golden: edit during a live turn | bad93676c |
-| ROUTES.md | ca541f3c6 |
+| design | e25f4ea0c |
+| 0. genreg keeps the steering queue, Node's generation ids and the acked seq; `{op:genreg}` state frames to Node (GoRegistryMirror) | ac7a74fce |
+| 1. steering queue mirrored: Node's writers become `steer` frames, the runner reads Go's queue after a fence (no peek), take and turn end compare (`[SteerMirror]`) | b05fa529d |
+| 2a. `closeGenerationContext` (`genMirrorRead`, per-thread catch-up) | fa73884de |
+| 2b. `stopGeneration` | 00fedbb75 |
+| 2c. cron stop owner check | 3e8ff0b32 |
+| 2d. `isGenerationActuallyLive` | 9d83f8282 |
+| 2e. `threadTakenOverByAnotherGeneration` + `genMirrorDefer` (a Go turn's end waits for Go's ack of its delete) | d619cc5ff |
+| 2f. `settleTurnEnd` safety net | 809f8699c |
+| 3. busy refusals: `threadBusy` | 772c30192 |
+| 1 (gate). late steer in a held finish | 572cf7d82 |
+| 4. gen-b28 golden: edit during a live turn | 95eaa4516 |
+| ROUTES.md | c17f0c884 |
 
 ### P0 safeguards and what proves them
 
@@ -6309,7 +6309,7 @@ the owner, or a Go claim). In node, go and go-proxy the full suites log 0
 
 ### Tests (final HEAD)
 
-All on mac1 (`mac-run`) on ca541f3c6 (this PLAN.md commit only adds text).
+All on mac1 (`mac-run`) on c17f0c884 (this PLAN.md commit only adds text).
 
 - Contract, full suite, four modes: node, go, go-proxy, `ALMA_GO_TURNS=1`
   go — all ok, no flake this time. Goldens gen-b23, gen-b25, gen-b26
@@ -6413,13 +6413,13 @@ and their logs have 0 `[GenMirror]`, `[SteerMirror]`, `[gen-b29]` and
 
 | step | commit |
 |---|---|
-| design | 6c3174ad6 |
-| 1. reads wait only for gen frames (`GoFrameLedger`: `genSeq`, `allSeq`); claim ids projected from Go's `claimIds` minus unacked `claim_end`; takeover reads are generation-only for a turn Node streams | f62eda61f |
-| 2. Go decides once caught up (agrees and DISAGREES both take Go's value; only lagging keeps Node's); `agrees` lines behind `ALMA_GEN_MIRROR_DEBUG=1` (contract.sh sets it) | f62eda61f |
-| 3 (part). `turn_run` carries the set's gid; `genreg.GoOwnGen` owns only that generation | f62eda61f, c73b96bb0 |
-| 4. Go serves notify, batch-delete and PUT goal with `Busy`/`BusyIDs` (group `gen-b29`); Node's threads-rt ops `notify`, `batch-delete` and `goal-set` write in one synchronous step with a re-check (`[GoBusy]`) | c73b96bb0 |
-| contract TestCtGenB29* + golden gen-b29 (node mode); TestCtGenB28Busy now expects Go's decision | 59e416922 |
-| ROUTES.md | 1c2daf4ab |
+| design | 544bc546c |
+| 1. reads wait only for gen frames (`GoFrameLedger`: `genSeq`, `allSeq`); claim ids projected from Go's `claimIds` minus unacked `claim_end`; takeover reads are generation-only for a turn Node streams | 9a53fab0a |
+| 2. Go decides once caught up (agrees and DISAGREES both take Go's value; only lagging keeps Node's); `agrees` lines behind `ALMA_GEN_MIRROR_DEBUG=1` (contract.sh sets it) | 9a53fab0a |
+| 3 (part). `turn_run` carries the set's gid; `genreg.GoOwnGen` owns only that generation | 9a53fab0a, 697dabfd9 |
+| 4. Go serves notify, batch-delete and PUT goal with `Busy`/`BusyIDs` (group `gen-b29`); Node's threads-rt ops `notify`, `batch-delete` and `goal-set` write in one synchronous step with a re-check (`[GoBusy]`) | 697dabfd9 |
+| contract TestCtGenB29* + golden gen-b29 (node mode); TestCtGenB28Busy now expects Go's decision | 245f2bd73 |
+| ROUTES.md | b4706aaae |
 
 ### P0 safeguards and what proves them
 
@@ -6502,7 +6502,7 @@ and their logs have 0 `[GenMirror]`, `[SteerMirror]`, `[gen-b29]` and
 
 ### Tests (final HEAD)
 
-All on mac1 (`mac-run`) on 1c2daf4ab. This PLAN.md commit only adds text.
+All on mac1 (`mac-run`) on b4706aaae. This PLAN.md commit only adds text.
 
 - Contract, full suite, four modes: node, go, go-proxy and `ALMA_GO_TURNS=1`
   go, all ok. Goldens gen-b23, gen-b25, gen-b26 (+ get, window), gen-b27,
@@ -6671,11 +6671,11 @@ byte-identical, and their logs have 0 `[GenMirror]`, `[SteerMirror]`,
 
 | step | commit |
 |---|---|
-| design | 8f646e622 |
-| 1. steer bodies ride Node's steer frames into genreg (1 MiB cap per queue; a set without bodies, or with a count that differs from the ids, drops Go's copy); the runner's take reads ids and bodies from one snapshot; Node folds Go's bodies against its own queue (`[SteerMirror] take … N bodies from Go, M from Node`) | 39cac555c |
-| 3a. Go writes the idle notice row: `genreg.BeginWrite` gate, one msgtree transaction (`KeepDepth`, `RequireIdle` re-checks `is_generating`, the path append), Node's bytes; threads-rt `notice-added` indexes and broadcasts with Node's code; a claimed send waits for the open write; contract TestCtGenB30* + golden gen-b30 (node mode); TestCtGenB29Busy expects Go's write | 90c35d560 |
-| 4. Node's mirror compare is sampled (1 in 32 per site, the first included; `ALMA_GEN_MIRROR_DEBUG=1` compares every read); lagging is checked on every read; counters every 1000 reads and at `stop()` | 969af4972 |
-| ROUTES.md | b6abe4d0a, c4303e476 |
+| design | c8ac4f15c |
+| 1. steer bodies ride Node's steer frames into genreg (1 MiB cap per queue; a set without bodies, or with a count that differs from the ids, drops Go's copy); the runner's take reads ids and bodies from one snapshot; Node folds Go's bodies against its own queue (`[SteerMirror] take … N bodies from Go, M from Node`) | 66a7a1664 |
+| 3a. Go writes the idle notice row: `genreg.BeginWrite` gate, one msgtree transaction (`KeepDepth`, `RequireIdle` re-checks `is_generating`, the path append), Node's bytes; threads-rt `notice-added` indexes and broadcasts with Node's code; a claimed send waits for the open write; contract TestCtGenB30* + golden gen-b30 (node mode); TestCtGenB29Busy expects Go's write | 06896472c |
+| 4. Node's mirror compare is sampled (1 in 32 per site, the first included; `ALMA_GEN_MIRROR_DEBUG=1` compares every read); lagging is checked on every read; counters every 1000 reads and at `stop()` | 543f429da |
+| ROUTES.md | 159137c58, cbd6e8ebc |
 
 ### P0 safeguards and what proves them
 
@@ -6772,7 +6772,7 @@ byte-identical, and their logs have 0 `[GenMirror]`, `[SteerMirror]`,
 
 ### Tests
 
-All on mac1 (`mac-run`) on c4303e476; this commit only adds text, and the
+All on mac1 (`mac-run`) on cbd6e8ebc; this commit only adds text, and the
 four modes were run again on it.
 
 - Contract, full suite, four modes: node, go, go-proxy and
@@ -6965,16 +6965,16 @@ Node now serves 389 of them (B30: 395).
 
 | route | Go does | stays in Node | commit |
 |---|---|---|---|
-| POST /api/generative-ui/document | everything: two fixed templates, generated from the frozen `assemble-document.ts` (`gen-genui-template.sh`, `--check` passes) | non-object bodies (deferred) | d9924b043 |
-| GET /api/gallery/cache (USE mount) | a plain read of a lower-case png/jpg/jpeg/gif/webp file: GET, HEAD and query strings, with serve-static's headers (weak ETag `W/"size-mtimeMs"`, Last-Modified, `public, max-age=86400`) | conditional and Range headers; dotfiles, directories (the 301 to `e.png/`), missing files, `%`, `\`, `:`, upper-case or other extensions; Node's `[Gallery]` log lines | 583e601b4 (+ team.SendStatic) |
-| GET /api/image/models | the Gemini listing (plain fetch), isImageModelForPicker, pickAutoImageModel, `{models,best,hasGoogle}` in Node's key order | capability lookups (existing `/__alma_go/model-capabilities`); plugin providers (`/__alma_go/image/plugin-models`, a function shared with getImageModels) | 8f516fd18 |
-| POST /api/image/generate | validation, parseModelString, the plugin-only 400, the 404/500 mapping | the plugin lookup and generation (`/__alma_go/image/generate`, on WithoutCancel, as Node ignores a hang-up) | 8f516fd18 |
-| POST /api/presentations/model | the validation ladder, the workspace lookup, remote → `{presentation:null}`, the path checks | the state store and the element model builder (`/__alma_go/presentations/model`) | c039abeb4 |
-| POST /api/presentations/preview | the ladder, remote → 422, the path, `.pptx` and existence checks, error → status mapping; a hang-up cancels the bridge call | the renderer (`/__alma_go/presentations/preview`, which aborts on bridge close) | c039abeb4 |
+| POST /api/generative-ui/document | everything: two fixed templates, generated from the frozen `assemble-document.ts` (`gen-genui-template.sh`, `--check` passes) | non-object bodies (deferred) | fceb52cd9 |
+| GET /api/gallery/cache (USE mount) | a plain read of a lower-case png/jpg/jpeg/gif/webp file: GET, HEAD and query strings, with serve-static's headers (weak ETag `W/"size-mtimeMs"`, Last-Modified, `public, max-age=86400`) | conditional and Range headers; dotfiles, directories (the 301 to `e.png/`), missing files, `%`, `\`, `:`, upper-case or other extensions; Node's `[Gallery]` log lines | 52f45f5ef (+ team.SendStatic) |
+| GET /api/image/models | the Gemini listing (plain fetch), isImageModelForPicker, pickAutoImageModel, `{models,best,hasGoogle}` in Node's key order | capability lookups (existing `/__alma_go/model-capabilities`); plugin providers (`/__alma_go/image/plugin-models`, a function shared with getImageModels) | 05c685060 |
+| POST /api/image/generate | validation, parseModelString, the plugin-only 400, the 404/500 mapping | the plugin lookup and generation (`/__alma_go/image/generate`, on WithoutCancel, as Node ignores a hang-up) | 05c685060 |
+| POST /api/presentations/model | the validation ladder, the workspace lookup, remote → `{presentation:null}`, the path checks | the state store and the element model builder (`/__alma_go/presentations/model`) | b50532215 |
+| POST /api/presentations/preview | the ladder, remote → 422, the path, `.pptx` and existence checks, error → status mapping; a hang-up cancels the bridge call | the renderer (`/__alma_go/presentations/preview`, which aborts on bridge close) | b50532215 |
 
-Bridge and wiring: 85fcbb28b (`electron/go-media-bridge.ts`, a single
+Bridge and wiring: 10b5b9c05 (`electron/go-media-bridge.ts`, a single
 registration in setupGoBridgeRoutes, getImageModels' plugin step factored
-out; the B31 send/turn code is not touched). Tests: 231fa6678, 5eaf7780a.
+out; the B31 send/turn code is not touched). Tests: b06dac19b, ab4c4e680.
 
 **The proxies stay in Node** (`/proxy/:id/responses`, `/proxy/:id/v1/responses`,
 `/anthropic-proxy/:id/v1/messages`), as design §6 says. Neither known bug is
@@ -6992,12 +6992,12 @@ Deviations:
 - A br/zstd-encoded Gemini listing defers after Go has already fetched it,
   so Node fetches again. A real Gemini endpoint does not answer that way to
   `accept-encoding: gzip, deflate`.
-- 1b3b71736 fixes a test-only data race in `internal/updatehost`, which
+- e94424482 fixes a test-only data race in `internal/updatehost`, which
   dates from before B32. The fake host's fields were written without its
   lock while a timed-out request was still in ServeHTTP, so
   `go test -race ./internal/...` failed.
 
-Tests (final HEAD 1b3b71736):
+Tests (final HEAD e94424482):
 - TestCtMediaB32 + golden `media-b32.golden.txt` (349 lines, recorded in
   node mode) covers:
   - genui: validation, plus the light and dark documents (sha256 and
@@ -7226,14 +7226,14 @@ and their logs have 0 `[GenSet]`, `[GenMirror]`, `[SteerMirror]`,
 
 | step | commit |
 |---|---|
-| design | df4905b50 |
-| 1. prepareTurn's set stays Node's synchronous placeholder; `PendingGenSets` marks its frame unacked; GoTurnBridge.begin awaits `host.genSetAcked` (in parallel with request prep, bounded by GEN_MIRROR_WAIT_MS) before the stream; a mirror read in the window logs `set pending ack` and Node answers (not `lagging`); turn_run logs the acked gid; Go holds a `ctHold` set frame for the contract test | 0d9abad8f |
-| 2. the retry shell's new set is acked during its backoff (`[GenSet] retry …`); `stop()` waits ≤ 1 s for Go to apply the clear (`[GenSet] shutdown: …`) | 9e1f98942 |
-| 3. Go runs POST /api/threads/batch-delete for threads it can prove idle: BeginWrite, one foreign_keys=ON transaction in Node's table order, then threads-rt `deleted` (Node's in-memory half: a late controller aborted with WARN, workspace trash, ACP, terminals, `thread_deleted`); a row with `is_generating=1` goes to threads-rt `delete-one` (B29's goDecidedBusy + deleteThreadCore); golden gen-b31 | 384bc4920 |
-| 4. Go writes the goal metadata (create/pause/edit) on an idle thread: `msgtree.UpdateMetadata` (requireIdle in the transaction, updateThread's merge and `updated_at`), the gate held until threads-rt `goal-written` (Node broadcasts `goal_updated` and, for a created goal, runs `startGoalTurn`, setGoalCore's extracted opening turn); golden gen-b31-goal | a6fd653c0 |
-| 5. the steering take uses Go's bodies where the ids match; the JSON compare runs on a sampled take only (`foldSteerBodies(…, compareBodies)`), the ids always | a6fd653c0 |
-| 6. contract runs sample the mirror as production does: contract.sh exports `ALMA_GEN_MIRROR_TRACE=1` (logs each compared read's `agrees` and each unsampled read's `unchecked`), `CT_GEN_MIRROR_DEBUG=1` restores the full compare; b28Read and the safety-net check accept `agrees` or `unchecked`; TestCtGenB28Busy expects Go's skip | 8cd411fb0 |
-| ROUTES.md | 16d939ffd |
+| design | aba585e99 |
+| 1. prepareTurn's set stays Node's synchronous placeholder; `PendingGenSets` marks its frame unacked; GoTurnBridge.begin awaits `host.genSetAcked` (in parallel with request prep, bounded by GEN_MIRROR_WAIT_MS) before the stream; a mirror read in the window logs `set pending ack` and Node answers (not `lagging`); turn_run logs the acked gid; Go holds a `ctHold` set frame for the contract test | 5b047b990 |
+| 2. the retry shell's new set is acked during its backoff (`[GenSet] retry …`); `stop()` waits ≤ 1 s for Go to apply the clear (`[GenSet] shutdown: …`) | aae3eeb36 |
+| 3. Go runs POST /api/threads/batch-delete for threads it can prove idle: BeginWrite, one foreign_keys=ON transaction in Node's table order, then threads-rt `deleted` (Node's in-memory half: a late controller aborted with WARN, workspace trash, ACP, terminals, `thread_deleted`); a row with `is_generating=1` goes to threads-rt `delete-one` (B29's goDecidedBusy + deleteThreadCore); golden gen-b31 | 536065f1e |
+| 4. Go writes the goal metadata (create/pause/edit) on an idle thread: `msgtree.UpdateMetadata` (requireIdle in the transaction, updateThread's merge and `updated_at`), the gate held until threads-rt `goal-written` (Node broadcasts `goal_updated` and, for a created goal, runs `startGoalTurn`, setGoalCore's extracted opening turn); golden gen-b31-goal | e61d9d28b |
+| 5. the steering take uses Go's bodies where the ids match; the JSON compare runs on a sampled take only (`foldSteerBodies(…, compareBodies)`), the ids always | e61d9d28b |
+| 6. contract runs sample the mirror as production does: contract.sh exports `ALMA_GEN_MIRROR_TRACE=1` (logs each compared read's `agrees` and each unsampled read's `unchecked`), `CT_GEN_MIRROR_DEBUG=1` restores the full compare; b28Read and the safety-net check accept `agrees` or `unchecked`; TestCtGenB28Busy expects Go's skip | fc9008b54 |
+| ROUTES.md | 2a3a89555 |
 
 ### P0 safeguards and what proves them
 
@@ -7301,7 +7301,7 @@ and their logs have 0 `[GenSet]`, `[GenMirror]`, `[SteerMirror]`,
 
 ### Deviations
 
-- **Steps 4 and 5 share one commit** (a6fd653c0).
+- **Steps 4 and 5 share one commit** (e61d9d28b).
 - **"Pure mirror" is not literal**, as the design said: AbortControllers
   live in Node. Every activeGenerations write is a numbered frame, and the
   writes a Go turn depends on (its set, the retry set, the shutdown clear)
@@ -7323,7 +7323,7 @@ and their logs have 0 `[GenSet]`, `[GenMirror]`, `[SteerMirror]`,
   hold (over the 1 MiB cap, steers newer than Go's snapshot). The take
   reads Go's bodies everywhere else.
 - **TestCtGenB28Busy missed step 3's log change** and failed in the first
-  full TURNS run (`[GoBusy] batch delete … busy in Go`); fixed in 8cd411fb0.
+  full TURNS run (`[GoBusy] batch delete … busy in Go`); fixed in fc9008b54.
 
 ### What is left in generation control (B33 plan)
 
@@ -7349,7 +7349,7 @@ Generation *decisions* are Go's. What still runs in Node:
 
 ### Tests
 
-All on mac1 (`mac-run`) on 16d939ffd, the final code HEAD; this commit
+All on mac1 (`mac-run`) on 2a3a89555, the final code HEAD; this commit
 only adds text.
 
 - Contract, full suite, four modes: node, go, go-proxy and
@@ -7382,9 +7382,9 @@ only adds text.
   - 20 `Go wrote row`, 20 `[GoNotice]`;
   - 22 `[gen-b29]`, 27 `[gen-b31]`, 5 `[GoBusy]` lines;
   - 0 vanish-guard lines.
-- Before step 6, a full TURNS run with the full debug compare (a6fd653c0
+- Before step 6, a full TURNS run with the full debug compare (e61d9d28b
   + the step-6 code) had 0 DISAGREES, 0 lagging and 0 WARN; its only
-  failure was the B28Busy expectation fixed in 8cd411fb0.
+  failure was the B28Busy expectation fixed in fc9008b54.
 - Go:
   - `go vet ./...` and `go vet -tags contract ./contract/` are clean;
   - `go test ./internal/... ./ai/...` is ok;
@@ -7561,17 +7561,17 @@ because Node still owns the sockets of the PTC tool's executions.
 
 | route | Go does | stays in Node | commit |
 |---|---|---|---|
-| GET/PUT /api/hooks, POST /api/hooks/reload | validation, the hooks.json write (`jsonx.MarshalIndent`, the format of `JSON.stringify(c, null, 2)`), configPath | the parsed config and the registered handlers (`/__alma_go/hooks` get / apply / reload): hooksManager is their single owner, and pluginHooks runs them in Node | ad0afcd87 |
-| POST /api/herdr/rpc | the method check (400), phoneMayCall (403), 502 for herdr_unavailable | svc.call, kick and nudge (`/__alma_go/herdr/rpc`): Node holds the hub connection | 46ed9dac7 |
-| GET preview/detect, preview/html-files | detectProjectType and findHtmlFiles for local workspaces | remote workspaces, Windows, paths that are not clean, names that are not UTF-8; preview start/stop/status (previewServerManager owns the processes, ports and `/ws/preview`) | da5fcca75 |
-| github/pr (GET, POST), pr/merge, pr/close, pr/refresh, ci-logs | gh and git with githubService's arguments, caps and messages; the row updates; the ci-logs file and the .gitignore backfill | Windows, a gh the lookup rejects, read-path output that would make parsePRJson throw | b43332484 |
-| GET /api/bun/status, POST execute, GET/DELETE executions/:id, WS /ws/bun/<id> | the executions Go starts: spawn, timeout (SIGTERM, SIGKILL 5 s later), cancel, results, socket frames | resolveBunPath (`/__alma_go/bun/path`, which reads Electron's paths); the PTC tool's executions (bunSandbox.executeAndWait) and every id Go did not start | 534cf2023 |
+| GET/PUT /api/hooks, POST /api/hooks/reload | validation, the hooks.json write (`jsonx.MarshalIndent`, the format of `JSON.stringify(c, null, 2)`), configPath | the parsed config and the registered handlers (`/__alma_go/hooks` get / apply / reload): hooksManager is their single owner, and pluginHooks runs them in Node | 70281a1e9 |
+| POST /api/herdr/rpc | the method check (400), phoneMayCall (403), 502 for herdr_unavailable | svc.call, kick and nudge (`/__alma_go/herdr/rpc`): Node holds the hub connection | ae664d20c |
+| GET preview/detect, preview/html-files | detectProjectType and findHtmlFiles for local workspaces | remote workspaces, Windows, paths that are not clean, names that are not UTF-8; preview start/stop/status (previewServerManager owns the processes, ports and `/ws/preview`) | 64ab054e3 |
+| github/pr (GET, POST), pr/merge, pr/close, pr/refresh, ci-logs | gh and git with githubService's arguments, caps and messages; the row updates; the ci-logs file and the .gitignore backfill | Windows, a gh the lookup rejects, read-path output that would make parsePRJson throw | 05aeae7b9 |
+| GET /api/bun/status, POST execute, GET/DELETE executions/:id, WS /ws/bun/<id> | the executions Go starts: spawn, timeout (SIGTERM, SIGKILL 5 s later), cancel, results, socket frames | resolveBunPath (`/__alma_go/bun/path`, which reads Electron's paths); the PTC tool's executions (bunSandbox.executeAndWait) and every id Go did not start | 2a7cf2db6 |
 
-Bridges: 11afa7f1a (`electron/go-b33-bridge.ts`, registered with one call;
+Bridges: 05855cfa6 (`electron/go-b33-bridge.ts`, registered with one call;
 hooksManager's saveConfig is split into write and apply; herdr gets a
 `call` helper; bunPath honors `ALMA_TEST_BUN_PATH`). The B31 send/turn code
-is not touched. Tests: c4ebf5fed, 3bf477d42, f931cfc8b. ROUTES.md:
-01766a6cb.
+is not touched. Tests: dda863cd5, 6d1bcba8d, 271d3d704. ROUTES.md:
+54aa8d36b.
 
 **Still in Node, with the reasons.**
 - The workspaces routes that call an LLM through Node's provider stack:
@@ -7611,7 +7611,7 @@ Deviations:
   - TestCtHooksB33 now starts from a known hooks.json. In the full run, an
     earlier hooks test leaves the file behind.
 
-Tests (final code HEAD f931cfc8b):
+Tests (final code HEAD 271d3d704):
 - The contract tests and their node-mode goldens are byte-identical in
   node, go, go-proxy and TURNS. Each one covers success, validation, and
   child or upstream errors:
@@ -7779,21 +7779,21 @@ Twelve routes moved to Go. The server log says "Go routes: 350" (base 338,
 
 | route | Go does | stays in Node | commit |
 | --- | --- | --- | --- |
-| GET /api/activity-recorder/status | `{running:false,config:null}` without a recorder; otherwise the bridged getStatus() plus `totalBytes` and `sessionCount` from SQL | — | 9e9113aea |
-| GET /api/activity-recorder/sessions | listSessions (since/until/analysisStatus, limit 1..1000) | a repeated or bracketed key, non-UTF-8, a NaN limit (Node answers 500 datatype mismatch) | 9e9113aea |
-| GET /api/activity-recorder/sessions/:id | exact id, then an unambiguous ≥6-char prefix; events, snapshots, OCR (500 each) | a BLOB whose length is not a multiple of 4, odd column types | 9e9113aea |
-| GET /api/activity-recorder/search/keyword | searchOcrText's LIKE (`%` escaped), empty q | a NaN limit | 9e9113aea |
-| GET /api/activity-recorder/search/semantic | an empty trimmed q after ensureActivityServices | a non-empty q (the embedder) | 9e9113aea |
-| GET /api/activity-recorder/summary/daily/:dateKey, summary/weekly/:weekKey | the cached row or `null`; 503 without a store | — | 9e9113aea |
-| GET /api/activity-recorder/digest | renderRichDigest as text/markdown | NaN numbers, malformed session rows, dates outside 0..9999 | 9e9113aea |
-| GET /api/activity-recorder/snapshot-file | 400/503/403/404 and a plain file with `public, max-age=0` (team.SendFileCC) | Windows, relative paths, conditional requests, dotfiles, directories, darwin case-fold disagreements | 9e9113aea, a38884fc5 |
-| GET /api/alma/vitals | fatigue and the base emotion, read-only | an auto-wake that would write fatigue.json, non-numeric fields, `\u` escapes, dates outside the ISO subset, Windows | d8b1b38bb |
-| GET /api/browser-relay/config | the 403 for one non-extension Origin | the token answer, several Origin headers | 0ec940071 |
-| GET /api/support/exports/:kind | errors, rearview (ledger via `/__alma_go/rearview`), 400 for unknown kinds | version, tasks | 91f54e327 |
+| GET /api/activity-recorder/status | `{running:false,config:null}` without a recorder; otherwise the bridged getStatus() plus `totalBytes` and `sessionCount` from SQL | — | c2c14be35 |
+| GET /api/activity-recorder/sessions | listSessions (since/until/analysisStatus, limit 1..1000) | a repeated or bracketed key, non-UTF-8, a NaN limit (Node answers 500 datatype mismatch) | c2c14be35 |
+| GET /api/activity-recorder/sessions/:id | exact id, then an unambiguous ≥6-char prefix; events, snapshots, OCR (500 each) | a BLOB whose length is not a multiple of 4, odd column types | c2c14be35 |
+| GET /api/activity-recorder/search/keyword | searchOcrText's LIKE (`%` escaped), empty q | a NaN limit | c2c14be35 |
+| GET /api/activity-recorder/search/semantic | an empty trimmed q after ensureActivityServices | a non-empty q (the embedder) | c2c14be35 |
+| GET /api/activity-recorder/summary/daily/:dateKey, summary/weekly/:weekKey | the cached row or `null`; 503 without a store | — | c2c14be35 |
+| GET /api/activity-recorder/digest | renderRichDigest as text/markdown | NaN numbers, malformed session rows, dates outside 0..9999 | c2c14be35 |
+| GET /api/activity-recorder/snapshot-file | 400/503/403/404 and a plain file with `public, max-age=0` (team.SendFileCC) | Windows, relative paths, conditional requests, dotfiles, directories, darwin case-fold disagreements | c2c14be35, cab14673c |
+| GET /api/alma/vitals | fatigue and the base emotion, read-only | an auto-wake that would write fatigue.json, non-numeric fields, `\u` escapes, dates outside the ISO subset, Windows | f36239dad |
+| GET /api/browser-relay/config | the 403 for one non-extension Origin | the token answer, several Origin headers | 6e61b87e3 |
+| GET /api/support/exports/:kind | errors, rearview (ledger via `/__alma_go/rearview`), 400 for unknown kinds | version, tasks | fdd842828 |
 
 The bridge is `POST /__alma_go/activity/state` in `electron/go-misc-bridge.ts`
-(34e478c86), wired in c42611de3. Tests and ROUTES.md are in a1c0d3783 and
-7325a097f.
+(dabe48818), wired in 9d4dd241b. Tests and ROUTES.md are in 3833be8f4 and
+d49d18062.
 
 ### Deviations
 
@@ -7801,15 +7801,15 @@ The bridge is `POST /__alma_go/activity/state` in `electron/go-misc-bridge.ts`
   getStatus() without totalBytes and sessionCount. The design listed the
   recorder fields one by one. Passing getStatus() whole keeps Node's key
   order with no copy to maintain.
-- The wiring commit (c42611de3) comes before the bridge-client commit
-  (34e478c86), so c42611de3 does not build on its own. Every commit from
-  34e478c86 on builds.
+- The wiring commit (9d4dd241b) comes before the bridge-client commit
+  (dabe48818), so 9d4dd241b does not build on its own. Every commit from
+  dabe48818 on builds.
 - Windows has no cgo on windows-pc, so `win-run` ran without `-race`. Linux
   (`wsl-run`) ran with `-race`.
 - The digest golden assumes a local time past about 01:00, because a
   session 50 minutes old must count as today.
 
-### Tests (final HEAD 7325a097f; this section is docs only)
+### Tests (final HEAD d49d18062; this section is docs only)
 
 - Contract:
   - node ok;
@@ -7845,16 +7845,16 @@ The bridge is `POST /__alma_go/activity/state` in `electron/go-misc-bridge.ts`
 
 Five routes moved to Go. The other groups in the brief were already Go's
 before this wave: custom-themes (5 routes, an earlier wave), cloud-sync (4,
-d6cf812d6), `GET /api/data/export` (B13) and `GET /api/channels/:platform`
-(73f7eaf34). The go-mode server log says "Go routes: 371".
+10e3deaa5), `GET /api/data/export` (B13) and `GET /api/channels/:platform`
+(4d187132a). The go-mode server log says "Go routes: 371".
 
 | route | Go does | stays in Node | commit |
 | --- | --- | --- | --- |
-| GET /api/agents | the `which` and `--version` probes, the subagent task list from go-bridge(b35), filtering, sorting and mapping | Windows (`where`), probe output that is not UTF-8 or overflows execFile's maxBuffer, a NaN comparator, a record a mapping would throw on | a0a97f810 |
-| GET /api/agents/tasks/:taskId | the record from the bridge, its subagent messages from the database, else the JSONL log on disk, else the in-memory messages; 404 | a lone surrogate, a non-ISO date, a substring cut that splits a surrogate pair (e.g. a 1000-unit prompt ending in an emoji) | a0a97f810 |
-| POST /api/agents/tasks/:taskId/resume | the 404 and 409 answers | everything else: a resume runs a subagent (an LLM call) | a0a97f810 |
-| POST /api/data/import | every section in Node's order, with Drizzle's inserts (given value, else the schema default, else NULL) in ONE foreign-keyed transaction; per-record failures count as skipped | a body or record Go does not read the same way (lone surrogate, non-object record, coercible field types), a null record (Node's 500 halfway through), a prompt with an inline reference, non-empty memories (the embedding provider), settings that are not an object or carry `__proto__` | 580ca0c01 |
-| POST /api/channels/telegram/clear-inactive | with ALMA_GO_TURNS=1: Node's candidate SQL, Go's Busy, the dry run, and each delete through B31's deleteOne (Node's deleteThreadCore while generating), then channel_mappings | without TURNS; a repeated key or `;` in the query, a body that is not a JSON object; a thread row Drizzle cannot map (Node's 500 before any delete); a non-text thread_id; a database error before the first write | e5033ad4f |
+| GET /api/agents | the `which` and `--version` probes, the subagent task list from go-bridge(b35), filtering, sorting and mapping | Windows (`where`), probe output that is not UTF-8 or overflows execFile's maxBuffer, a NaN comparator, a record a mapping would throw on | 6a46874c5 |
+| GET /api/agents/tasks/:taskId | the record from the bridge, its subagent messages from the database, else the JSONL log on disk, else the in-memory messages; 404 | a lone surrogate, a non-ISO date, a substring cut that splits a surrogate pair (e.g. a 1000-unit prompt ending in an emoji) | 6a46874c5 |
+| POST /api/agents/tasks/:taskId/resume | the 404 and 409 answers | everything else: a resume runs a subagent (an LLM call) | 6a46874c5 |
+| POST /api/data/import | every section in Node's order, with Drizzle's inserts (given value, else the schema default, else NULL) in ONE foreign-keyed transaction; per-record failures count as skipped | a body or record Go does not read the same way (lone surrogate, non-object record, coercible field types), a null record (Node's 500 halfway through), a prompt with an inline reference, non-empty memories (the embedding provider), settings that are not an object or carry `__proto__` | 82ac327ee |
+| POST /api/channels/telegram/clear-inactive | with ALMA_GO_TURNS=1: Node's candidate SQL, Go's Busy, the dry run, and each delete through B31's deleteOne (Node's deleteThreadCore while generating), then channel_mappings | without TURNS; a repeated key or `;` in the query, a body that is not a JSON object; a thread row Drizzle cannot map (Node's 500 before any delete); a non-text thread_id; a database error before the first write | 7d1d58f1d |
 
 The bridge is `POST /__alma_go/agents/tasks` in `electron/go-b35-bridge.ts`
 (op `list`: every record without its messages; op `get`: one record with
@@ -7867,9 +7867,9 @@ taskManager loads them once at module init.
 B33/B34 leftovers:
 
 - Go's bun sandbox sweeps expired sessions every 30 minutes, as Node's
-  cleanupOldSessions does (620ed6642, `TestSweepFreesExpired`). Before,
+  cleanupOldSessions does (f11c871b7, `TestSweepFreesExpired`). Before,
   expiry was lazy.
-- The B34 digest golden holds at any local time (41f4b12aa). Seeds never
+- The B34 digest golden holds at any local time (79d9fa1b6). Seeds never
   start before local midnight, the open session's age is checked against
   the seed, and a run in the 7 minutes after midnight waits them out.
 
@@ -7888,9 +7888,9 @@ B33/B34 leftovers:
   500 after the records before it were written (the catch reads the null's
   id). Go defers that input to Node.
 
-### Tests (final HEAD bfb2beded; this section is docs only)
+### Tests (final HEAD cf3b83503; this section is docs only)
 
-- Contract, full suites on 25b3ccce4:
+- Contract, full suites on 3b94479bc:
   - node ok;
   - go ok;
   - go-proxy ok;
@@ -7901,7 +7901,7 @@ B33/B34 leftovers:
   - The go-mode server log lists all five B35 routes among "Go routes:
     371". Node saw only the deferred cases: the emoji-cut task detail,
     resume past its 404/409, and clear-inactive without TURNS.
-- The memory fix (bfb2beded): `TestCtDataImportB35` is byte-identical to
+- The memory fix (cf3b83503): `TestCtDataImportB35` is byte-identical to
   its golden in node, go, go-proxy and TURNS. The embedding now fails with
   `fetch failed` on loopback.
 - External hosts: 0 after the fix. Before it, each of the four full logs
@@ -7931,8 +7931,8 @@ Three routes moved to Go (group `llm-proxy`, `internal/llmproxy`):
 | POST /proxy/:providerId/v1/responses, /proxy/:providerId/responses | the Chat Completions request (the OpenAI SDK's retries, per-attempt timeout, error messages and SSE reading), the conversion to Responses API events (`data:` lines) or, without `stream`, the final response object | the provider lookup, the zod schema, the payload and response-object builders (prepare); plugin providers, Google, `useResponsesAPI` (passthrough) |
 | POST /anthropic-proxy/:providerId/v1/messages | the same over Chat Completions, then the fallback to the provider's /responses (networkFetch) for a "not a chat model" error, and a model cached as `responses` straight to /responses; streaming (`event:`/`data:`) and not | the same, plus the model API-type cache: Go reports what it learned through `/__alma_go/proxy/api-type` |
 
-Commits: e0b046770 (Node fixes and the golden), a63166a4f (the prepare
-bridge), 503a42331 (Go).
+Commits: 1ecd16824 (Node fixes and the golden), 8b35cd33f (the prepare
+bridge), 343ec233f (Go).
 
 ### How a request runs
 
@@ -8001,13 +8001,13 @@ bodies, `ErrTerminated` for a body cut mid-read.
 
 ### Tests
 
-All on mac1 unless noted, after merging server-go (f8562b9a1) at 110f2b480.
+All on mac1 unless noted, after merging server-go (1ea04fcf8) at 398b6c9e0.
 
 - Contract, full suites: node, go, go-proxy and TURNS all ok (about 200s
   each). TURNS: 203 "streams in Go", 0 DISAGREE. The go-mode log says
   "Go routes: 374" (B35's 371 plus these three).
 - `TestCtProxyB36` (golden `proxy-b36`, recorded in node mode in
-  e0b046770) is byte-identical in go, go-proxy and TURNS, and
+  1ecd16824) is byte-identical in go, go-proxy and TURNS, and
   `TestCtProxyB36Disconnect` passes in all four. That covers the
   not-chat-model fallback and the cached `responses` route in Go.
 - Node-side logs: in go and TURNS, Node logged "Go serves the request" 49
@@ -8044,11 +8044,11 @@ the socket through Go. The go-mode server log says "Go routes: 387".
 
 | route | Go does | stays in Node | commit |
 | --- | --- | --- | --- |
-| WS /ws/browser-relay | the token check (4001 `Invalid token`, 4403 `device_revoked` for a revoked paired phone), one extension at a time (a new one closes the old), `status`/`ping`/responses, every pending request rejected on disconnect, the state pushed to Node | nothing | 56549be81 |
-| GET /api/chrome-relay/status, GET token, POST token/regenerate, POST launch-chrome, GET extension-path | the answers, the token in settings, the stable folder copied from the bundled extension (Node names its path) with config.json, the Chromium/Chrome for Testing launch | a body Go does not read the same way (a form, invalid JSON); Node then answers through Go's op `route` | ade9f92a4, 8ba331cba |
-| GET /api/browser-relay/config | the Origin check and, with chrome-relay on, the port and token | with chrome-relay off: the port and token (Node's manager) | 56549be81 |
-| POST tabs, tabs/create, navigate, screenshot, eval, scroll, back, forward, upload, detach, detach-all | Node's handlers line by line: the extension's answer shapes, `res.json(undefined)`, the 5 s new-tab metadata wait, the screenshot file in tmpdir with Buffer.from's base64/array rules, CDP evaluate with awaitPromise/callFunctionOn, upload's DOM steps, the JS error texts | a form or non-object body, a truthy non-string upload selector (Node's own TypeError) | ade9f92a4, 6f8c838e2 |
-| POST click, type, read, read-dom | nothing | everything; their requests go through Go's socket | 8ba331cba |
+| WS /ws/browser-relay | the token check (4001 `Invalid token`, 4403 `device_revoked` for a revoked paired phone), one extension at a time (a new one closes the old), `status`/`ping`/responses, every pending request rejected on disconnect, the state pushed to Node | nothing | 8478ac7f6 |
+| GET /api/chrome-relay/status, GET token, POST token/regenerate, POST launch-chrome, GET extension-path | the answers, the token in settings, the stable folder copied from the bundled extension (Node names its path) with config.json, the Chromium/Chrome for Testing launch | a body Go does not read the same way (a form, invalid JSON); Node then answers through Go's op `route` | ed3601c95, 0868665b5 |
+| GET /api/browser-relay/config | the Origin check and, with chrome-relay on, the port and token | with chrome-relay off: the port and token (Node's manager) | 8478ac7f6 |
+| POST tabs, tabs/create, navigate, screenshot, eval, scroll, back, forward, upload, detach, detach-all | Node's handlers line by line: the extension's answer shapes, `res.json(undefined)`, the 5 s new-tab metadata wait, the screenshot file in tmpdir with Buffer.from's base64/array rules, CDP evaluate with awaitPromise/callFunctionOn, upload's DOM steps, the JS error texts | a form or non-object body, a truthy non-string upload selector (Node's own TypeError) | ed3601c95, 46a529c3e |
+| POST click, type, read, read-dom | nothing | everything; their requests go through Go's socket | 0868665b5 |
 
 The bridge runs both ways. Go → Node: `POST /__alma_go/chrome-relay` in
 `electron/go-b37-bridge.ts` (op `state`: the connection mirror with a
@@ -8090,7 +8090,7 @@ Node quirks kept, not fixed:
   request pending forever in Node. Go keeps the HTTP request open until
   the client goes away, as Node does.
 
-### Tests (final HEAD 23e8e89d8; this section is docs only)
+### Tests (final HEAD 4aec042e7; this section is docs only)
 
 - Contract, full suite in all four modes:
   - node ok;
@@ -8140,17 +8140,17 @@ Alma's LLM generation.
 
 | route | Go does | stays in Node (op) | commit |
 | --- | --- | --- | --- |
-| PUT /api/team/me | name (`trim().slice(0,64)` in UTF-16 units, blank ignored), email (`trim().slice(0,254)`), the answer | `me`: settings.team.host or the host's profile (TeamClient.updateProfile), membersChanged | 823c7de31 |
-| POST /api/team/channels/:id/submit | the body | `submit`: everything (core.submit, which may start a Team Alma turn; or the member relay with gallery images inlined) | 823c7de31 |
-| POST /api/team/drafts, DELETE /api/team/drafts | `threadId required`, `{draft}` | `draft`: the channel check (assertChannel, or the member's relayed channel list), proposeDraft; `draft-clear` | 823c7de31 |
-| PUT /api/team/policy | mode/topics/rate checks in the route's order, topics filtered to strings | `policy`: the 409 for a non-organizer first, then Go's 400, then setPolicy | 823c7de31 |
-| POST /api/team/join, POST /api/team/leave | teamInvite.ts's parseInviteLink (JS `\s`, full-width punctuation), `Invite link not recognized` / `hostUrl and code required`, code trimmed | `join`: the 409 while hosting, then Go's 400, then TeamClient.join (it reaches the host); `leave` | 823c7de31 |
-| POST /api/team/host/enable, disable, PUT relay | the patch (port in (0,65536) floored, name, email, relay bool), `enabled must be a boolean`, `{...hostSettings, ...hostStatus, lanAddresses, relay}` | `enable` (409 for a member), `disable`, `relay`: writeHostSettings, which starts and stops the listener and the relay | 823c7de31 |
-| POST /api/team/host/invites | name trimmed and cut, hostUrls, buildInviteLink, viaRelay, reason, relayError | `invite`: the 409 when not hosting, createInvite, the port, relayStatus, lanAddresses | 823c7de31 |
-| POST /api/team/host/relay/sign-in | the answer | `sign-in`: beginRelaySignIn (OAuth state in Node's memory; its callback is a Node route) | 823c7de31 |
-| POST members/:id/revoke, POST channels, POST channels/share, PUT channels/:id/archived, DELETE channels/:id | `name required`, `threadId required` (trimmed id), `archived required`, the answers | `revoke` (404), `channel`, `share`, `archive` (409 when not hosting, then Go's 400), `unshare` | 823c7de31 |
-| team-host POST /api/team/join | `code required`, the body (256kb, express.json's rules) | listener op `join`: redeemInvite | 481c589d7 |
-| team-host POST /api/team/me | the body (before auth, as Express parses it first), name trimmed and cut, 401 | listener op `me`: authenticate, touch, updateMemberProfile, audit, membersChanged | 481c589d7 |
+| PUT /api/team/me | name (`trim().slice(0,64)` in UTF-16 units, blank ignored), email (`trim().slice(0,254)`), the answer | `me`: settings.team.host or the host's profile (TeamClient.updateProfile), membersChanged | 5621a7b57 |
+| POST /api/team/channels/:id/submit | the body | `submit`: everything (core.submit, which may start a Team Alma turn; or the member relay with gallery images inlined) | 5621a7b57 |
+| POST /api/team/drafts, DELETE /api/team/drafts | `threadId required`, `{draft}` | `draft`: the channel check (assertChannel, or the member's relayed channel list), proposeDraft; `draft-clear` | 5621a7b57 |
+| PUT /api/team/policy | mode/topics/rate checks in the route's order, topics filtered to strings | `policy`: the 409 for a non-organizer first, then Go's 400, then setPolicy | 5621a7b57 |
+| POST /api/team/join, POST /api/team/leave | teamInvite.ts's parseInviteLink (JS `\s`, full-width punctuation), `Invite link not recognized` / `hostUrl and code required`, code trimmed | `join`: the 409 while hosting, then Go's 400, then TeamClient.join (it reaches the host); `leave` | 5621a7b57 |
+| POST /api/team/host/enable, disable, PUT relay | the patch (port in (0,65536) floored, name, email, relay bool), `enabled must be a boolean`, `{...hostSettings, ...hostStatus, lanAddresses, relay}` | `enable` (409 for a member), `disable`, `relay`: writeHostSettings, which starts and stops the listener and the relay | 5621a7b57 |
+| POST /api/team/host/invites | name trimmed and cut, hostUrls, buildInviteLink, viaRelay, reason, relayError | `invite`: the 409 when not hosting, createInvite, the port, relayStatus, lanAddresses | 5621a7b57 |
+| POST /api/team/host/relay/sign-in | the answer | `sign-in`: beginRelaySignIn (OAuth state in Node's memory; its callback is a Node route) | 5621a7b57 |
+| POST members/:id/revoke, POST channels, POST channels/share, PUT channels/:id/archived, DELETE channels/:id | `name required`, `threadId required` (trimmed id), `archived required`, the answers | `revoke` (404), `channel`, `share`, `archive` (409 when not hosting, then Go's 400), `unshare` | 5621a7b57 |
+| team-host POST /api/team/join | `code required`, the body (256kb, express.json's rules) | listener op `join`: redeemInvite | b0736c608 |
+| team-host POST /api/team/me | the body (before auth, as Express parses it first), name trimmed and cut, 401 | listener op `me`: authenticate, touch, updateMemberProfile, audit, membersChanged | b0736c608 |
 
 The bridge: `POST /__alma_go/team-write` (electron/server.ts, inside the
 go-bridge(team) block) runs `writeTeamForGo` (electron/team/api.ts).
@@ -8195,7 +8195,7 @@ Node quirks kept, not fixed:
 - Express's case-insensitive and trailing-slash routing still goes to Node
   for the listener's two POSTs, since Go matches the exact path.
 
-### Tests (final HEAD 3916e4758; this section is docs only)
+### Tests (final HEAD d3352fb9c; this section is docs only)
 
 - Contract, full suite in all four modes:
   - node: everything passed except TestCtMCPServersCRUD (a known
@@ -8247,7 +8247,7 @@ APIs, Node-only in-memory state) stays proxied until that dependency itself
 moves; a narrow `/__alma_go/*` bridge for one dependency (B35 agents, B38
 team writes) is fine, a generic "run the Express handler" bridge is not.
 
-Kept from B40: 7ed5fc301 (cherry-pick of 0b93514ee) — the memory embedding
+Kept from B40: c9f3d64ec (cherry-pick of 0b93514ee) — the memory embedding
 fallback keeps a Google provider's baseURL (server.ts, tools/recall.ts), and
 RearviewLedger.flush keeps ackedMilestone in meta.json.
 
@@ -10094,9 +10094,9 @@ Kill-switch groups: `feishu`, `weixin`.
 
 ## Sync with main (2026-11-12) — 228 commits merged, their server changes in Go
 
-874f24100 merges origin/main; server.ts takes main's changes into the
+aceb7aff6 merges origin/main; server.ts takes main's changes into the
 branch's refactored turn and ws code. What main changed on the server side
-and the Go port now has (ba60e35ce):
+and the Go port now has (7c994746c):
 
 - herdr: a task with no agent opens the user's coding agent
   (default-agent.ts, defaultAgentOf: chat.coderAgentProviderId → an ACP
@@ -10116,7 +10116,7 @@ and the Go port now has (ba60e35ce):
   ensure-model skips the sherpa download when an MLX engine is active and
   sherpa is not installed.
 
-- mobilerelay: relay protocol 3 (308fca90d, alma-relay >= 1.4.0) —
+- mobilerelay: relay protocol 3 (82861d4f4, alma-relay >= 1.4.0) —
   per-stream credit. register offers proto 3; `registered` gives the
   protocol (capped at 3) and `window` (at least 64 KiB; none below 3); the
   relay's {t:'ack', id, n} gives credit back. A response body, a bridged
@@ -10544,7 +10544,7 @@ handed back to /turn/tool.
   (toWire's asJson): an undefined field is left out, as JSON.stringify
   leaves it out in node mode, where it used to arrive as null (seen as
   run_script's `"error":null` under ALMA_NODE_RUN_SCRIPT=1).
-- Windows (ported from Node at b5b099e8f): nativeTools no longer returns
+- Windows (ported from Node at ca852619d): nativeTools no longer returns
   null on win32. Go runs Read, Write, Edit (str_replace and hashline),
   Grep, Glob, AttemptCompletion, widgetReadme, widgetRenderer, pieChart,
   barChart, AskUserQuestion and the three PresentationList* tools there
@@ -10593,7 +10593,7 @@ handed back to /turn/tool.
   and Go's output, error text and files after each write must be Node's.
   The POSIX contract suites (node and go modes) cover the server.ts gate.
 - Bash, BashOutput and KillShell on Windows (ported from Node at
-  e6b9ea96a: shellManager.ts, shellDetector.ts, runningCli.ts,
+  763ca303e: shellManager.ts, shellDetector.ts, runningCli.ts,
   bash-analyzer.ts): native_bash_windows.go. Node still picks the shell
   (getShellInfo: Git Bash from git.exe on PATH or the usual install paths,
   else pwsh/powershell.exe; general.windowsShell) and goNativeBashConfig
@@ -10776,7 +10776,7 @@ handed back to /turn/tool.
   Go (turns/maxout.go; computeTurnMaxOutputTokens in
   electron/turn-max-output-tokens.ts, the "Set maxOutputTokens from model
   capabilities" block moved out of prepareTurnRequest verbatim, ported from
-  Node at 0c099d285). With ALMA_GO_TURN_MAX_OUTPUT_TOKENS_URL set (unless
+  Node at 1e06a7a01). With ALMA_GO_TURN_MAX_OUTPUT_TOKENS_URL set (unless
   ALMA_NODE_TURN_MAX_OUTPUT_TOKENS=1) Node POSTs the model id, whether a
   database provider exists, its type, the effective SDK type, whether the
   user set a maxOutputTokens override and the merged capability value to
@@ -10793,7 +10793,7 @@ handed back to /turn/tool.
 - turn/prepare, fourteenth piece: whether a turn runs Gemini's
   AttemptCompletion loop is decided in Go (turns/attemptcompletion.go;
   usesAttemptCompletion from completionRecovery.ts via
-  electron/turn-attempt-completion.ts, ported from Node at 0c099d285). With
+  electron/turn-attempt-completion.ts, ported from Node at 1e06a7a01). With
   ALMA_GO_TURN_ATTEMPT_COMPLETION_URL set (unless
   ALMA_NODE_TURN_ATTEMPT_COMPLETION=1) Node POSTs the model id, provider
   type and image-output flag to /__alma_go/turn/attempt-completion: a
@@ -10809,7 +10809,7 @@ handed back to /turn/tool.
 - turn/prepare, fifteenth piece: a Go-driven turn's prompt-cache markers
   are placed in Go (turns/promptcache.go: applyCaching and
   buildSystemWithCacheControl from server.ts, ported from Node at
-  0c099d285; the provider-option table and merge already lived in
+  1e06a7a01; the provider-option table and merge already lived in
   stepmsgs.go for refreshCacheMarkers). Go puts ALMA_GO_TURN_PROMPT_CACHE=1
   in Node's env (unless ALMA_NODE_TURN_PROMPT_CACHE=1); a goDriven prepare
   then leaves modelMessages unmarked and systemWithCache empty and sends
@@ -10826,7 +10826,7 @@ handed back to /turn/tool.
   (testdata/turn-prompt-cache.golden.txt: anthropic, custom openai-chat,
   custom anthropic and openrouter, second turn, every cache-key path).
 - turn/prepare, sixteenth piece: the activity-recorder context
-  (go-bridge(turnactivity), from Node 0c099d285). POST
+  (go-bridge(turnactivity), from Node 1e06a7a01). POST
   /__alma_go/turn/activity (activity/turn.go, electron/turn-activity.ts)
   takes the last user message's content and answers the typed input (the
   last text part cut at the first `\n\n## ` / `\n\n---` line, trimmed),
@@ -10844,7 +10844,7 @@ handed back to /turn/tool.
   the recorder off; the digest + hint section of the user message and the
   capability section of the system prompt).
 - turn/prepare, seventeenth piece: the history conversion
-  (go-bridge(turnhistory), from Node f2f89ef66). POST /__alma_go/turn/history
+  (go-bridge(turnhistory), from Node 51c59b24c). POST /__alma_go/turn/history
   (turns/history.go, electron/turn-history.ts) takes the turn's UI messages
   (after memory / compaction / plugin hooks), the selected tools whose
   toModelOutput is read.ts's (tagged NATIVE_TOOL 'Read'), the turn's
@@ -10871,7 +10871,7 @@ handed back to /turn/tool.
   above on Anthropic, Anthropic with vision, and a no-vision chat
   provider; the provider request's history).
 - turn/prepare, eighteenth piece: Gemini image models' thought signatures
-  (go-bridge(turnthoughtsig), from Node f2f89ef66). No bridge call: Go puts
+  (go-bridge(turnthoughtsig), from Node 51c59b24c). No bridge call: Go puts
   ALMA_GO_TURN_THOUGHT_SIGNATURES=1 in Node's env
   (turns.ThoughtSignaturesChildEnv), and a goDriven prepare for a google
   model with image output leaves injectThoughtSignaturesForGemini out and
@@ -10890,7 +10890,7 @@ handed back to /turn/tool.
   a google image-output model and a text-only control; every content
   part's keys and signature).
 - turn/prepare, nineteenth piece: a QuickChat turn's Hummingbird context
-  (go-bridge(turnhummingbird), from Node 79338e90c). POST
+  (go-bridge(turnhummingbird), from Node 722876f3e). POST
   /__alma_go/turn/hummingbird (turns/hummingbird.go,
   electron/turn-hummingbird.ts) answers the <hummingbird_context_guidance>
   section prepareTurnRequest appends to a QuickChat turn's system prompt
@@ -10909,7 +10909,7 @@ handed back to /turn/tool.
   cut, a dump alone, a URL alone, nothing to render, a context the JS
   throws on, a turn not from QuickChat; the snippet and the guidance).
 - turn/prepare, twentieth piece: a Go-driven turn's AI model instance
-  (go-bridge(turnaimodel), from Node 3a140d584). No bridge call: Go puts
+  (go-bridge(turnaimodel), from Node b6c7c9a21). No bridge call: Go puts
   ALMA_GO_TURN_AI_MODEL=1 in Node's env (turns.AIModelChildEnv), and a
   goDriven prepare for a database provider of a type Go streams
   (GO_TURN_PROVIDER_TYPES) skips getAIModel and sends aiModelInGo. The
@@ -10933,7 +10933,7 @@ handed back to /turn/tool.
   compacts mid-turn, anthropic does not; the [turnaimodel] line in go mode
   only).
 - turn/prepare, twenty-first piece: a Go-driven turn's built-in tool
-  definitions (go-bridge(turntools), from Node 8b430655d). Go embeds a
+  definitions (go-bridge(turntools), from Node ced75e8d8). Go embeds a
   catalog of what toolSchemas sends for every builtInTools entry after
   normalizeToolSchemas, plus the hashline Edit (key EditHashline):
   internal/turntools/builtin_tools.json, recorded by
@@ -10958,7 +10958,7 @@ handed back to /turn/tool.
   each declaration's canonical JSON digest, in order).
 - turn/prepare, twenty-second piece: a turn's tool keys and starting
   active set (go-bridge(turntools) op "keys", internal/turnkeys, from Node
-  fa6f0344c). After skills, Node POSTs /__alma_go/turn/tools with what
+  1457b2234). After skills, Node POSTs /__alma_go/turn/tools with what
   only the turn knows (the analysis picks, the turn's tool-ToolSearch
   parts, the skills' required tools, the catalog's keys, the MCP state seq
   it read the analysis tools from); Go reads the thread's earlier
@@ -11289,7 +11289,7 @@ handed back to /turn/tool.
   Its agentic turn streams one word per chunk (~20k chunks a step).
 - prepareTurnRequest's turn-start compaction decision is made in Go
   (turns/compact_decide.go; Node side electron/turn-compact-decide.ts,
-  ported from Node at bfdc6693a): the last measured usage on the current
+  ported from Node at 07455e58b): the last measured usage on the current
   context (the latest indicator and its liveTurnMessageId; compacted rows
   skipped), the after-summary check, the usage anchor in the request and
   the wire/estimate ratio it measures, the anti-thrash phases, the
@@ -11305,7 +11305,7 @@ handed back to /turn/tool.
   manual route and turn end read it). Fallback to Node: a lone surrogate,
   a non-number usage/threshold/window/keep, a non-object message or row
   metadata, an unknown thrash phase, no window. Note: nothing sets the
-  'verify' phase any more (Node's own code at bfdc6693a), so the anti-thrash
+  'verify' phase any more (Node's own code at 07455e58b), so the anti-thrash
   path only runs from the fixture. Kill switch: ALMA_NODE_COMPACT_DECIDE=1
   (or ALMA_NODE_COMPACT=1). Unit: TestCompactDecideMatchesNode replays
   testdata/compact_decide_fixture.json (Node's decisions on 27 scenarios,
@@ -11318,7 +11318,7 @@ handed back to /turn/tool.
   the kill switch).
 - A compaction's writes commit in ONE SQLite transaction in Go
   (threadshttp/compactpersist.go; Node side electron/compact-persist.ts and
-  server.ts persistCompactionWrites, ported from Node at bfdc6693a, no
+  server.ts persistCompactionWrites, ported from Node at 07455e58b, no
   drift to origin/main): persistCompactionResult's updateMessageMetadata
   merges ({...metadata, ...patch}, usage cloned) of the rows
   planCompactionMarks marks (isCompacted / compactedPartsBefore) and the
@@ -11375,7 +11375,7 @@ handed back to /turn/tool.
   runs in Go at turn start (C5) and in the manual route (C6); Node keeps
   only the model call (turns/compaction_turnstart.go planCompactInput,
   nodebridge/compactsummary.go; Node side server.ts goSummarySpec and
-  /__alma_go/compact/summarize, ported from Node at bfdc6693a). Node lends
+  /__alma_go/compact/summarize, ported from Node at 07455e58b). Node lends
   Go the model object it already built (the plugin model, or the DB/ACP
   model wrapped in withUsageTracking) under an id for the length of the
   compaction and sends summary {providerId, modelId, node: id} instead of
@@ -11746,8 +11746,8 @@ handed back to /turn/tool.
   finalizeTurn's only channel input, generation_completed's channelMapped
   flag, is still computed by Node with the frame.
 - Turn finish, part 6 (turn-end fan-out): the gate stays in Node, the
-  recipes are Go's (ported from Node at 06eaf7099: recipes.ts as of
-  6eb8dcbb7, core.ts's sanitizeReferenceLabel as of ce657f18a). The gate, applyThreadSyncSideEffects' non-reset
+  recipes are Go's (ported from Node at 0096a57ee: recipes.ts as of
+  ce272c9fc, core.ts's sanitizeReferenceLabel as of b3af3f277). The gate, applyThreadSyncSideEffects' non-reset
   isGenerating:false check with turnEndFannedOut, stays in Node:
   broadcastThreadSync is the one ordered choke point every thread frame goes
   through, a Go turn's included (threads.Service.Broadcast), so the fan-out
@@ -11772,7 +11772,7 @@ handed back to /turn/tool.
     cannot spread as JS would, a recipeId "__proto__"; the routes defer to
     Node in the same cases. CORRECTION_HINTS folds ASCII only (/i without
     u), as JS does. ALMA_NODE_RECIPES=1 keeps all of it in Node.
-  - goal is Go's (threadshttp/goal.go; ported from Node at 0c099d285):
+  - goal is Go's (threadshttp/goal.go; ported from Node at 1e06a7a01):
     the gate's goalTurnEnd (electron/go-goal.ts) posts {op:'turn-end',
     threadId} to /__alma_go/goal-node (ALMA_GO_GOAL_URL, group
     threads-goal) and Go runs evaluateGoalAfterTurn: one evaluation per
@@ -11785,7 +11785,7 @@ handed back to /turn/tool.
     applyDecision (JS spread key order) written with updateThread's
     metadata merge in one write transaction, then goal_updated through
     Node's broadcastThreadSync. A "continue" starts the next turn from Go
-    (go-bridge(goal-continue), ported from Node at beb4a097b):
+    (go-bridge(goal-continue), ported from Node at 6cbf759ce):
     continueGoal's threadBusy 'goal continue' is Go's registry
     (genreg.ClaimIdle: a turn claim taken only while the thread is neither
     running nor claimed, in one step, so no send folds into it), and Go
@@ -11864,8 +11864,8 @@ handed back to /turn/tool.
   call; they move with their owners):
   - GET /api/feishu/status and GET /api/weixin/status: the live bridges'
     getStatus (the bots run in Node; B95). Rechecked 2026-11-19 (Node
-    beb4a097b) after the Feishu and WeChat brains moved to Go (e517a67a0,
-    9e02222bd): getStatus is the transport's, not the brain's — FeishuBot's
+    6cbf759ce) after the Feishu and WeChat brains moved to Go (9f6fd87ba,
+    ce5feeb08): getStatus is the transport's, not the brain's — FeishuBot's
     lark-cli event consumer (running, startedAt, lastEventTime,
     wsConnected, consecutiveHealthFailures, logFile) and WeixinBot's ilink
     long poll and credentials (running, loggedIn, ...), both of which stay
@@ -11884,7 +11884,7 @@ handed back to /turn/tool.
     pending-reaction closure a running Telegram turn installed
     (tools/setReaction.ts); Go answering only the 400 would split one
     request between two servers for no gain, so it stays whole.
-    Rechecked after the Telegram brain moved to Go (a53fba44f): Go's brain
+    Rechecked after the Telegram brain moved to Go (88b27c7df): Go's brain
     asks Node to install the closure (bridge call `callbacks`, with
     chatId/userMessageId) and to clear it, and the setReaction tool, which
     runs in Node's tool layer, reads that same closure. A Go copy of the
@@ -11904,9 +11904,9 @@ handed back to /turn/tool.
 
 ## Image generation in Go (handleImageGenerationRequest's provider call and gallery file)
 
-Ported from Node 509c0f1ff (origin/main). The image code in
+Ported from Node 9982bf2b3 (origin/main). The image code in
 electron/server.ts, openrouter-images.ts and async-image-generation.ts has
-not changed since 9fa92d7c7.
+not changed since 5bfd47603.
 
 ### What runs in Go
 
@@ -12014,7 +12014,7 @@ stream_test.go covers TestStreamerNodeLogsRequests.
 
 ## Remote-workspace file tools in Go (Read, Write, Edit, Grep, Glob over ssh)
 
-Ported from Node 64f62bc09 (electron/remote/daemonManager.ts,
+Ported from Node 9e2e30224 (electron/remote/daemonManager.ts,
 alma-remote-daemon.mjs, workspaceFs.ts, tools/{read,write,edit,grep,glob}.ts
 and the hashline Edit).
 
@@ -12137,7 +12137,7 @@ on WSL (mac1 and mac2 were over their load limits).
 
 ## Remote-workspace Bash, BashOutput and KillShell in Go
 
-Ported from Node 4d840c893 (electron/tools/shellManager.ts buildShellSpawn,
+Ported from Node 92d07eeee (electron/tools/shellManager.ts buildShellSpawn,
 electron/remote/remoteHostService.ts buildRemoteShellArgs, tools/bash.ts,
 bashOutput.ts, killShell.ts, rtkBridge.ts).
 
@@ -12214,7 +12214,7 @@ lookup, scratch cwd) and every hand-back case.
 
 ## Team host listener: the team tables in Go
 
-Ported from Node 3b69bd57e (origin/main; electron/team/host.ts,
+Ported from Node 02e9b4041 (origin/main; electron/team/host.ts,
 service.ts, policy.ts and go-team.ts unchanged since). B18 left the
 member listener's answers to bridge calls (`/__alma_go/team-host-rt`, op
 `view`/`auth`) and B38 sent its two writes (POST join, POST me) through
@@ -12318,8 +12318,8 @@ electron/go-team.test.ts covers `GoTeamLink.membersChanged`.
 
 ## Team host listener: channels, messages and search in Go
 
-Ported from Node b9c9096e7 (origin/main 0.4.833; electron/team/ last
-changed in 22ba313a6). The member listener's GET /api/team/channels,
+Ported from Node 9f3f22025 (origin/main 0.4.833; electron/team/ last
+changed in b5579b051). The member listener's GET /api/team/channels,
 GET /api/team/channels/:id/messages and GET /api/team/search are now
 answered by Go (internal/teamhost/views.go) from the shared SQLite file.
 Before, they were the bridge's `view` op.
@@ -12404,7 +12404,7 @@ go-b38-team and threadStateLedger: 50 passed.
 
 ## Team host listener: submit in Go
 
-Ported from Node b9c9096e7, like the views. POST
+Ported from Node 9f3f22025, like the views. POST
 /api/team/channels/:id/submit on the member listener
 (internal/teamhost/submit.go) used to go to Node's listener app whole.
 Go now reads the body and authenticates the member, touching
@@ -12497,7 +12497,7 @@ same as the baseline. vitest go-b38-team, go-team and threadStateLedger:
 
 ## Team host listener: submit writes in Go
 
-Ported from Node c280474ec (0.4.870). The "next step" above: once Go has
+Ported from Node f791e2cfa (0.4.870). The "next step" above: once Go has
 answered every refusal (internal/teamhost/submitwrite.go), it decides
 whether Team Alma answers (decideTeamAlma: askTeamAlma, the `@alma`
 mention, a topic, the organizer, silent mode, the hourly rate counts over
@@ -12593,7 +12593,7 @@ header with indexOf and scans the payload in a loop; same accept set
 
 ## herdr-remote in Go (/api/herdr-remote/ and its socket)
 
-Ported from Node f43126268 (origin/main); electron/herdr-remote is the
+Ported from Node 273c74dbd (origin/main); electron/herdr-remote is the
 same there as at 280869747, where the port began.
 
 ### What there is to port
@@ -12722,11 +12722,11 @@ electron/herdr-remote's vitest are green.
 ## Channel-bot brains in Go (Telegram, Discord, Feishu, WeChat)
 
 Status: **Telegram implemented** (`internal/telegrambridge`, ported from
-Node bfdc6693a, origin/main on 2026-11-19; the mirrored files last changed
-in 22ba313a6). **Discord implemented** (`internal/discordbridge`, ported
-from Node fa2007ab1, which is the first-chunk reply fix). **Feishu / Lark
+Node 07455e58b, origin/main on 2026-11-19; the mirrored files last changed
+in b5579b051). **Discord implemented** (`internal/discordbridge`, ported
+from Node ddac7fc96, which is the first-chunk reply fix). **Feishu / Lark
 implemented** (`internal/feishubridge`, ported from Node origin/main
-3eb872a36; feishu-bridge.ts last changed in fa2007ab1). WeChat still runs
+64f889dca; feishu-bridge.ts last changed in ddac7fc96). WeChat still runs
 its brain in Node.
 The wires and routes from B19, B20 and B95 remain Go's.
 
@@ -12983,7 +12983,7 @@ Test notes:
 
 Results:
 
-- The golden was recorded in node mode with Node fa2007ab1 (the reply
+- The golden was recorded in node mode with Node ddac7fc96 (the reply
   includes the first chunk), stable across two runs, "long full true".
 - go passed three times out of three, with `[DiscordBrain]` in the
   server log. go-proxy passed, and so did kill-switch
@@ -13107,7 +13107,7 @@ lines) passed. Sabotage: with Go no longer stripping the early-sent text
 from the final reply, go mode fails at "tool" (`Let me check that
 first.\nChecked: …` instead of `Checked: …`). Restored.
 
-## What still needs Node (inventory, 2026-11-19, Node a8f68961e)
+## What still needs Node (inventory, 2026-11-19, Node 92404e9fe)
 
 Every place where a Go-driven turn or route still calls into Node, with
 its class: **1** portable now (pure logic Go can mirror, or a pattern
@@ -13115,7 +13115,7 @@ already proven elsewhere); **2** portable with a narrow callback (Go owns
 the flow, Node answers one call); **3** stays in Node, with the reason.
 Order inside a class is by how many turns it keeps out of Go.
 
-### Re-measured 2026-11-20 (origin/main 432f5b061)
+### Re-measured 2026-11-20 (origin/main 733f59f72)
 
 Measured from one full go-mode contract run's server log (WSL, 585 Go
 turns; built-in providers only, no plugin installed for most tests).
@@ -13124,7 +13124,7 @@ groups whose state still lives in Node:
 
 - **Turns: done.** 585 streamed in Go, 4 in Node, each a forced edge case
   (2× `b5:custom-headers-shape`, `provider-unavailable`, `prepare-error`).
-  Subagents: 50 in Go, 0 in Node. Hermes is Go's (673860b45).
+  Subagents: 50 in Go, 0 in Node. Hermes is Go's (b9185ed68).
 - **Go-side fallbacks per run:** `[GoMemoryRetrieval] fallback` 97 (fixed,
   see below), `[recipes] evaluated in Node` 28, `[GoTaskResolve] taskresolve:
   node` 4, `[GoTurnRefs]` 2, threads-http "generation running" 3, genctl
@@ -13190,10 +13190,10 @@ Ranked (value ÷ size), for "Node only when a plugin needs it":
 | goModelAdmission: aihubmix | same | 2 → done | the AIHubMix catalog lookup is Node's, and only server.ts adds the 128K anthropic-beta header. Ported below ("aihubmix admission"): Node sends the catalog answer and which builder it is. |
 | goModelAdmission: copilot | same | 2 → done | Copilot tokens: Go builds the turn model only while it owns them (B101); ai-model.ts builds it differently (createOpenAI, Responses by Copilot's catalog). Ported below ("copilot admission"): inherited and summary models only. |
 | goModelAdmission: plugin, ACP providers | subagents in Node; compaction already lends Node's model (C9) | 3 | plugin runtime (getSDKConfig/fetch live in the plugin host); ACP agents are processes. |
-| PUT /api/threads/:id/goal, the opening turn | setGoalCore → startGoalTurn → Node's generateChatResponse, so the first goal turn streams in Node | 1 | Ported below ("PUT goal's opening turn from Go"), on the continuation's path (8924b14ec). |
+| PUT /api/threads/:id/goal, the opening turn | setGoalCore → startGoalTurn → Node's generateChatResponse, so the first goal turn streams in Node | 1 | Ported below ("PUT goal's opening turn from Go"), on the continuation's path (ef9b76944). |
 | Semantic search in /turn/prepare (the activity recorder's relevance path for a non-greeting) | `getRelevantActivityContext(activityStore, activityEmbedder, …)` | 3 | corrected 2026-11-19: ActivityEmbedder is local only (`localEmbeddingService`, transformers.js multilingual-e5-small), so there is no API-embedder case; memory retrieval's embedder is already Go's (retrieveMemoriesInGo). |
 | MCP tool schemas | prepare sends each MCP tool's definition | 1, not worth it alone | re-checked 2026-11-19: jsonSchemaToZod → zod → JSON Schema is pure and Go could mirror it against a recorded golden, but Node still builds every MCP tool object (getMCPToolSet: the catalog, wrapToolsWithHooks, execute), so a Go-built declaration saves only the bridge bytes. Node cannot tell whether Go's build matches its own without serializing and hashing its definition, which is the work being saved. No turn moves; do it together with moving the MCP tool set out of Node's catalog. |
-| Models without function calling (`b3:no-function-calling`) | Node adopted the turn (hermesToolMiddleware) | 1 → done (673860b45, "Hermes (no-function-calling) result" below) | still the only stream blocker left for database providers (goTurnStreamBlocker). @ai-sdk-tool/parser 5.1.4's dist is ~15k lines (the hermes protocol's system prompt, rjson, schema coercion, a streaming XML tool-call parser); the system prompt and tool-call text would have to match byte for byte, and unlike a callback a stream cannot fall back mid-turn once Go has sent deltas. Only a user-unchecked function-calling capability reaches it, so the turn share stays low: keep it in Node until the parser has a contract golden of its own (recorded prompt + chunked XML replies). |
+| Models without function calling (`b3:no-function-calling`) | Node adopted the turn (hermesToolMiddleware) | 1 → done (b9185ed68, "Hermes (no-function-calling) result" below) | still the only stream blocker left for database providers (goTurnStreamBlocker). @ai-sdk-tool/parser 5.1.4's dist is ~15k lines (the hermes protocol's system prompt, rjson, schema coercion, a streaming XML tool-call parser); the system prompt and tool-call text would have to match byte for byte, and unlike a callback a stream cannot fall back mid-turn once Go has sent deltas. Only a user-unchecked function-calling capability reaches it, so the turn share stays low: keep it in Node until the parser has a contract golden of its own (recorded prompt + chunked XML replies). |
 | recordError | /turn/trace rebuilds the JS error for agentTracingService | 2 → done | Ported below ("turn error trace"): Go writes the op's error_name / error_message from the raw stream error and its TurnError; Node keeps the rejection ledger. |
 | Transport cut mid-stream (TurnError for a body cut off) | Go's `unexpected EOF` / ECONNRESET reached Node as a plain error: not retried, generation_error with a stack | 2 → done | Ported below ("turn cut error"): Go maps it to undici's `TypeError: terminated` and captures it the way readUIMessageStream's onError does. |
 | Pre-stream 4xx / RetryError detail (op row) | TurnError has no requestBodyValues; deserializeError leaves lastError a plain object | 2 → done | Ported below ("turn error detail"): Go sends the request body, and Node rebuilds lastError as an Error. |
@@ -13209,7 +13209,7 @@ Ranked (value ÷ size), for "Node only when a plugin needs it":
 
 ### memory-status in Go (go-bridge(memory-status))
 
-Ported from Node d76ec6442 (origin/main on 2026-11-20); memory-service.ts
+Ported from Node 1bd703994 (origin/main on 2026-11-20); memory-service.ts
 and server.ts's /__alma_go/memory-status unchanged since.
 
 - **What moved.** memoryService.isReady() for the memory reads, the turns'
@@ -13244,8 +13244,8 @@ and server.ts's /__alma_go/memory-status unchanged since.
 
 ### Stream row touch in Go (go-bridge(turn-touch)), lifecycle slice 1
 
-Ported from Node d76ec6442; go-turn-bridge.ts and server.ts's turn paths
-unchanged on origin/main since (the one server.ts change, e3323ded2, is
+Ported from Node 1bd703994; go-turn-bridge.ts and server.ts's turn paths
+unchanged on origin/main since (the one server.ts change, a3f0cbd1d, is
 the team host's submit-added op).
 
 - **What moved.** Before each streaming row Go asked Node
@@ -13286,11 +13286,11 @@ the team host's submit-added op).
   go-turn-bridge + threadStateLedger 121 passed.
 - **Re-measured** below: turn/row 2233 → 1772 per run.
 
-### Re-measured after the touch slice (2026-11-20, 54355de96)
+### Re-measured after the touch slice (2026-11-20, 5cbe28703)
 
 One full go-mode contract run (WSL, 587 Go turns, all green), every
 `/__alma_go/*` request counted at Go's client (a temporary RoundTripper,
-not committed): 10514 in all. Against the 432f5b061 inventory:
+not committed): 10514 in all. Against the 733f59f72 inventory:
 
 - **turn/row 1772** (was 2233): reindex 599, first 574, touch 560 (was
   ~1020: now the first streaming row of each turn only), stopped 39.
@@ -13309,7 +13309,7 @@ not committed): 10514 in all. Against the 432f5b061 inventory:
 
 ### Lifecycle slicing: the generation registry and tool-context hooks move to Go (design, 2026-11-20)
 
-Ported from Node d76ec6442 (drift checked before each push). The calls
+Ported from Node 1bd703994 (drift checked before each push). The calls
 left per Go turn and what holds each in Node:
 
 | Call | Per run | What Node does there | Holds it in Node |
@@ -13376,8 +13376,8 @@ Postmortem 011/012 rules each slice keeps:
 
 ### Lazy tool-context/open (go-bridge(tool-context-lazy)), lifecycle slice A
 
-Ported from Node d76ec6442 (go-turn-bridge.ts, server.ts unchanged on
-origin/main 54355de96 for these paths).
+Ported from Node 1bd703994 (go-turn-bridge.ts, server.ts unchanged on
+origin/main 5cbe28703 for these paths).
 
 - **What moved.** Go's runner called `/turn/tool-context/open` once per
   turn as it started (B26). Node now says `lazyContexts: true` in the
@@ -13404,8 +13404,8 @@ origin/main 54355de96 for these paths).
 
 ### Go's registry answers every entry (go-bridge(gen-registry)), lifecycle slice B
 
-Ported from Node 10b527027 (server.ts, generation-registry.ts and
-go-turn-bridge.ts unchanged on origin/main f8a18626e).
+Ported from Node 98e929407 (server.ts, generation-registry.ts and
+go-turn-bridge.ts unchanged on origin/main 409ddc607).
 
 - **What moved.** B28–B31 let Go's genreg answer `genMirrorRead` only for
   a thread Go is in (a bridged controller, a Go-owned entry, a claim);
@@ -13462,8 +13462,8 @@ go-turn-bridge.ts unchanged on origin/main f8a18626e).
 
 ### The finalize window is Go's (go-bridge(finalize-window)), lifecycle slice C
 
-Ported from Node 77d2d767f (server.ts and go-turn-bridge.ts; origin/main
-moved to b7ffa9e17 meanwhile with no change to either window site).
+Ported from Node c435bc55a (server.ts and go-turn-bridge.ts; origin/main
+moved to e501fb848 meanwhile with no change to either window site).
 
 - **What moved.** Node opened the finalize window (`/turn/finalize`) and
   deferred every stop of the thread until `/turn/finish` returned. Now
@@ -13506,7 +13506,7 @@ moved to b7ffa9e17 meanwhile with no change to either window site).
   vet green (turns, threads, server, nodebridge, contract); `-race`
   threads, nodebridge, server green, turns green but for the two
   stream_long timing bounds on WSL under -race (green without -race;
-  they fail the same on the base a3f9bc3d4 under -race on WSL, twice:
+  they fail the same on the base b6d057425 under -race on WSL, twice:
   TestRunLongOneWordStreamFinishes 25.8/27.1 s, TestSubagentLong…
   31.6/30.7 s — the host, not slice C);
   vitest go-turn-bridge + generation-registry + threadStateLedger 148
@@ -13521,7 +13521,7 @@ moved to b7ffa9e17 meanwhile with no change to either window site).
 
 ### PUT goal's opening turn from Go (go-bridge(goal-start))
 
-- **What moved.** B31's goalSetGo wrote a new goal and let threads-rt `goal-written` broadcast it and run startGoalTurn, so the opening turn was Node's generateChatResponse and streamed in Node. Now, for a new goal whose model (`body.model || thread.model`) is a prefixed string, `goal-written` carries `goStarts: true` and Node only broadcasts. Go then releases its write gate and sends startGoalTurn's turn itself: user message `Work toward this goal until it holds:\n\n<condition>`, source 'goal', no metadata, flag `goalStart`. It goes through `threads.Service.StartTurn`, the continuation's path (8924b14ec): a `genreg.ClaimIdle` claim taken only while the thread is idle, then a generate_response to Node's handler, so the turn streams in Go. Node's handler drops a `goalStart` turn when a generation it registered first holds the thread, as it does for `goalContinue`.
+- **What moved.** B31's goalSetGo wrote a new goal and let threads-rt `goal-written` broadcast it and run startGoalTurn, so the opening turn was Node's generateChatResponse and streamed in Node. Now, for a new goal whose model (`body.model || thread.model`) is a prefixed string, `goal-written` carries `goStarts: true` and Node only broadcasts. Go then releases its write gate and sends startGoalTurn's turn itself: user message `Work toward this goal until it holds:\n\n<condition>`, source 'goal', no metadata, flag `goalStart`. It goes through `threads.Service.StartTurn`, the continuation's path (ef9b76944): a `genreg.ClaimIdle` claim taken only while the thread is idle, then a generate_response to Node's handler, so the turn streams in Go. Node's handler drops a `goalStart` turn when a generation it registered first holds the thread, as it does for `goalContinue`.
 - **Outcomes.** busy in Go → `started:false`, as startGoalTurn's busy check. A send that never reached Node → threads-rt `goal-start` (startGoalTurn with goBusy=false). An unprefixed or non-string model, Go turns off (no StartTurn), or the goal group off (ALMA_NODE_GOAL=1) → Node's goal-written starts it as before.
 - **Kill switch.** `ALMA_NODE_GOAL_START=1` (Go's env).
 - **Contract.** TestCtTurnGoal's golden already pins the opening turn (PUT body, goal_updated before the user message, the message text, no metadata); unchanged. Its log check now expects `[Goal] thread <a>: opening turn started from Go` once, and 3 of a's turns streaming in Go (was 2), in go mode; 0 and 2 under the kill switch; none in go-proxy and node. Unit: goalstart_test.go (frame, busy, unsent, models).
@@ -13595,8 +13595,8 @@ moved to b7ffa9e17 meanwhile with no change to either window site).
 
 ### Telegram handleUpdate in Go (go-bridge(tg handleUpdate))
 
-Ported from Node cb5f3beeb (origin/main on 2026-11-19); telegram-bot.ts,
-message-bridge.ts and telegram-wire.ts last changed in fa2007ab1.
+Ported from Node 168501476 (origin/main on 2026-11-19); telegram-bot.ts,
+message-bridge.ts and telegram-wire.ts last changed in ddac7fc96.
 
 **Seam.** Go's getUpdates poll (internal/telegram) learns the bot's brain:
 Node's `startGoPoll` sends `brain` (MessageBridge.startGoBrain's id, passed
@@ -14047,7 +14047,7 @@ over the 11M-character over-limit image; fixed with a linear scan,
 inlineBase64Payload, see "Team host listener: submit writes in Go"),
 VisionPastedImageDeepSeekChat (go-only path).
 
-## personal-host thread reads in Go (2026-11-20, Node 9e4aa609e)
+## personal-host thread reads in Go (2026-11-20, Node eea1edf64)
 
 Cost of the four Node-held groups, from one full go-mode run on WSL
 (a temporary per-op tally on `/__alma_go/*`) and reading their handlers:
@@ -14083,7 +14083,7 @@ no broadcast, no runtime state.
   TestCtPersonalPastMain fail ("past title: … ct thread-…!").
 
 
-## Node-held callbacks after 0.4.872: per-op counts (2026-11-20, Node 05b93ff02)
+## Node-held callbacks after 0.4.872: per-op counts (2026-11-20, Node e72a9faf6)
 
 One full go-mode run on mac1, with a temporary tally on every
 `/__alma_go/{threads-rt,crystal,personal-host}` call (registered before
@@ -14101,11 +14101,11 @@ all routes):
 | threads-rt notice-added / loop-written / goal-written | 27 / 20 / 16 | Hold: `/ws/threads` broadcasts |
 | everything else | ≤ 15 each | |
 
-personal-host threadExists/threadMetadata are 0 now (c12aba623). Nothing
+personal-host threadExists/threadMetadata are 0 now (98eca5dae). Nothing
 high-volume is left in personal-host outside the hub. threads-rt's
 top ops are hub broadcasts, so they wait for the hub.
 
-## crystal turns and brief-material in Go (2026-11-20, Node 05b93ff02)
+## crystal turns and brief-material in Go (2026-11-20, Node e72a9faf6)
 
 - `internal/server/crystalreads.go`: `crystalReads` wraps the bridge for
   the extractor (`crystal.Bridge`) and the brief pipeline (`Material`).
@@ -14133,7 +14133,7 @@ top ops are hub broadcasts, so they wait for the hub.
   TestCtCrystalPassivePipeline ("the clerk was asked 3 times for this
   thread, want 2").
 
-## crystal small-text in Go (2026-11-20, Node 05b93ff02)
+## crystal small-text in Go (2026-11-20, Node e72a9faf6)
 
 - `crystalReads.CrystalSmallText` is crystalSmallText: getEffectiveToolModel
   (`toolmodel.Resolve`) → parseModelString → getAIModelByProviderId
@@ -14152,7 +14152,7 @@ top ops are hub broadcasts, so they wait for the hub.
   `TestCrystalSmallTextFallbacks` passes under `-race` and vet.
 - That leaves crystal with embed-local only, which stays in Node.
 
-## threads-rt brief-enabled in Go (2026-11-20, Node 05b93ff02)
+## threads-rt brief-enabled in Go (2026-11-20, Node e72a9faf6)
 
 - PUT /api/thread-briefs/config with `enabled: true` stamps
   `thread_brief_meta.enabledAt` with Go's `ensureEnabledAt` (the same row
@@ -14173,7 +14173,7 @@ top ops are hub broadcasts, so they wait for the hub.
   in-memory turn state (the lifecycle work). These wait for the hub and
   lifecycle ports.
 
-## What is left off the hub, and GET /api/hooks in Go (2026-11-20, Node bc71e9754)
+## What is left off the hub, and GET /api/hooks in Go (2026-11-20, Node 961d29e51)
 
 Tally from the full go-mode WSL run (850 s, all green), the bridge calls
 left once the hub, broadcasts and the turn lifecycle are set aside:
@@ -14205,7 +14205,7 @@ null/missing hooks, every defer case); contract TestCtHooks*|TestCtB10 in
 node ×2, go ×3, go-proxy and go with the kill switch. Sabotage: dropping
 configPath from Go's answer fails TestCtHooksConfig.
 
-## POST /api/presentations/model in Go, and message-index helpers (2026-11-20, Node c002491c2)
+## POST /api/presentations/model in Go, and message-index helpers (2026-11-20, Node 92c5ce784)
 
 presentations/model: Go reads `.alma/presentations/*/presentation.json`
 and builds the element model itself (internal/presentations/schema.go,
@@ -14259,7 +14259,7 @@ on the lifecycle. They are standalone and not wired in yet:
 
 Gallery sync and time clues stay where they are.
 
-## jieba in Go (2026-11-20, Node c2dbd79a9)
+## jieba in Go (2026-11-20, Node 332ef4493)
 
 internal/jieba is a pure-Go port (no cgo, no wasm) of the one jieba call
 Alma makes: `cut(text, true)` from jieba-wasm 2.4.0 in
@@ -14339,7 +14339,7 @@ Tests (differential corpus in internal/jieba/testdata):
   - a plain `>` HMM tie rule: 3 lines differ;
   - Viterbi replaced by single characters: 1,028 lines differ.
 
-## A Go turn's search reindex in Go (go-bridge(row-reindex), 2026-11-20, Node a3f9bc3d4)
+## A Go turn's search reindex in Go (go-bridge(row-reindex), 2026-11-20, Node b6d057425)
 
 - **What moved.** A Go turn asked Node, once at settle (runner.go) and once
   after Go's finalize write (finalize.go), to run
@@ -14380,7 +14380,7 @@ Tests (differential corpus in internal/jieba/testdata):
 
 
 
-## Lifecycle slice D: the finish (plan, 2026-11-20, Node a5db8aa43)
+## Lifecycle slice D: the finish (plan, 2026-11-20, Node e2e0ebff7)
 
 Today a Go turn's finish is one call: `/__alma_go/turn/finish` runs
 Node's `finishTurn` — finalizeTurn (outcome) or finalizeTurnError
@@ -14470,7 +14470,7 @@ path replacement stays one transaction.
   turns' `TestCapturedTurnError` green. vitest go-turn-bridge,
   generation-registry, threadStateLedger green (149); tsc 147.
 
-### D1: the retry shell in Go (2026-11-20, Node 446a00385)
+### D1: the retry shell in Go (2026-11-20, Node 6b4cb9ce0)
 
 - **Shape.** Go's finish sends `retryByGo` (unless `ALMA_NODE_TURN_RETRY=1`
   or `ALMA_NODE_TURN_FINISH=1`) and the turn's counts (`retryState`:
@@ -14513,7 +14513,7 @@ path replacement stays one transaction.
   go-turn-bridge (5 new D1 cases), generation-registry, threadStateLedger
   green (154); tsc 147.
 
-### D2: the end state in Go (2026-11-20, Node e5c1b3dcc)
+### D2: the end state in Go (2026-11-20, Node 7451f2f2e)
 
 - **Shape.** Go's finish with an outcome sends `endStateByGo` (unless
   `ALMA_NODE_TURN_END_STATE=1` or `ALMA_NODE_TURN_FINISH=1`, and only when
@@ -14549,7 +14549,7 @@ path replacement stays one transaction.
   green; vitest go-turn-bridge (4 new D2 cases), generation-registry,
   threadStateLedger green (158); tsc 147.
 
-### D3: the completion in Go (2026-11-20, Node 48875c6b4)
+### D3: the completion in Go (2026-11-20, Node ffc291e4f)
 
 - **Shape.** With `endStateByGo`, Go's finish also sends `completedByGo`
   (unless `ALMA_NODE_TURN_COMPLETED=1` or `ALMA_NODE_TURN_FINISH=1`; the
@@ -14602,7 +14602,7 @@ path replacement stays one transaction.
   generation-registry and threadStateLedger green; tsc 147; vet green;
   turns -race only the two known stream_long failures (WSL).
 
-### D4: the terminal error end in Go (2026-11-20, Node 48875c6b4)
+### D4: the terminal error end in Go (2026-11-20, Node ffc291e4f)
 
 - **Shape.** A Go turn's finish with an error (no outcome) sends
   `errorEndByGo` (unless `ALMA_NODE_TURN_ERROR_END=1`,
@@ -14640,7 +14640,7 @@ path replacement stays one transaction.
   TestCtLifecycleFinishError red, waiting for `generation_error`. vitest
   (3 new D4 cases), tsc 147, vet green.
 
-### D5: settleTurnEnd in Go (2026-11-20, Node b2fb9a0d3)
+### D5: settleTurnEnd in Go (2026-11-20, Node c3765b95e)
 
 - **Shape.** After `writeEndState` (D2–D4), a Go turn whose end state Go
   wrote settles the turn's end itself (`turns/settle.go`), unless
@@ -14694,7 +14694,7 @@ path replacement stays one transaction.
   modes. Sabotage (Go never sends the follow-up): LateSteer and B28
   LateSteer go red in go mode.
 
-### E1: a Go-run subagent's progress events pushed (2026-11-20, Node b2fb9a0d3)
+### E1: a Go-run subagent's progress events pushed (2026-11-20, Node c3765b95e)
 
 - **Before.** Every progress event of a Task subagent run Go drives
   (added, delta, step, stream_error, the tool log lines) was one
@@ -14777,7 +14777,7 @@ any mirror insert must be synchronous in the handler anyway.
   one push with a reply frame for the Node-only effects (hooks,
   notifications, memory). Kill switch `ALMA_NODE_GEN_FINISH_PUSH=1`.
 
-### F1: Go mints a Go turn's generation (2026-11-20, Node 3092d1925)
+### F1: Go mints a Go turn's generation (2026-11-20, Node 4f736a324)
 
 - **Shape.** `genreg.Reserve(thread, claim)` / `Create(thread, gid)`
   (`internal/genreg/create.go`). `threads.Service.claim` and
@@ -14815,7 +14815,7 @@ any mirror insert must be synchronous in the handler anyway.
   `-race` genreg/threads/turns/nodebridge green; vitest 172; tsc 148
   (= origin/main's 148, per-file identical).
 
-### F2: Go aborts a Go generation by frame (2026-11-20, Node 9e40c82ef)
+### F2: Go aborts a Go generation by frame (2026-11-20, Node 3a12c6673)
 
 - **Shape.** A stop or supersede Go serves (`threads/genctl.go`) runs its
   Node phases through `closeTurn` (`threads/genabort.go`): the context
@@ -14848,7 +14848,7 @@ any mirror insert must be synchronous in the handler anyway.
   ("timed out … aborted by Go's frame"). `-race`
   genreg/threads/turns/nodebridge green; vitest 173; tsc 148 (= origin/main).
 
-### F3: Go deletes a Go generation at its end (2026-11-20, Node 7b094ba56)
+### F3: Go deletes a Go generation at its end (2026-11-20, Node 2715ba0d7)
 
 - **Shape.** When Go writes a Go turn's end state (D2, or D4's error end)
   and Node's begin said `genDelete`, the runner deletes the registry entry
@@ -14882,7 +14882,7 @@ any mirror insert must be synchronous in the handler anyway.
   and FinishError red, "waiting for generation deleted by Go". vet, `-race`
   on genreg/threads/nodebridge/server/turns, vitest 174, tsc 148.
 
-### F4: a Go turn's finish and end state are pushes on the bridge socket (2026-11-21, Node 7b094ba56)
+### F4: a Go turn's finish and end state are pushes on the bridge socket (2026-11-21, Node 2715ba0d7)
 
 - **Shape.** When Node's begin says `finishPush`, the runner sends the
   turn's finish and its end state as frames on the `/ws/threads` bridge
@@ -14913,7 +14913,7 @@ any mirror insert must be synchronous in the handler anyway.
   genreg/threads/nodebridge/server/turns (turns once red under load in the
   first run, which did not show the test name; then green 4 times in a row), vitest 175, tsc 148.
 
-### F5: a Go turn's row ops are pushes on the bridge socket (2026-11-21, Node 61506bd5c)
+### F5: a Go turn's row ops are pushes on the bridge socket (2026-11-21, Node 70787d1c8)
 
 - **Shape.** When Node's begin says `rowPush`, the runner's row ops
   (first, stream, stopped, read, reindex, touch — `t.row()` and the
@@ -14934,7 +14934,7 @@ any mirror insert must be synchronous in the handler anyway.
   under the kill switch. vitest `lifecycle endgame F5`.
 - **Validated:** go mode on mac1: 72 pass, 0 DISAGREES; 259 first and 35 stopped rows pushed, 0 `/turn/row` requests for them (545 with the kill switch). go2/go3 on WSL 72/72, go-proxy 71/71, 0 DISAGREES; sabotage (`!t.p.RowPush`) fails FinishNormal on "row first pushed by Go". vet, -race turns/threads/nodebridge (turns once red on TestTaskEventPush, whose call:* fence check raced the stream's events; narrowed, then -count=400 green), vitest 176, tsc 148.
 
-### F6: refs effects are pushes on the bridge socket (2026-11-21, Node 61506bd5c)
+### F6: refs effects are pushes on the bridge socket (2026-11-21, Node 70787d1c8)
 
 - **Shape.** `nodebridge.Client.RefsEffect` (and `ThreadSync`, its
   broadcast-only form; plan, cron, crystal, workspaces, remote hosts,
@@ -14953,7 +14953,7 @@ any mirror insert must be synchronous in the handler anyway.
   test `TestRefsEffectPush` (push, fallback, push error, kill switch).
 - **Validated:** with F7, below.
 
-### F7: threads-rt calls are pushes on the bridge socket (2026-11-21, Node 61506bd5c)
+### F7: threads-rt calls are pushes on the bridge socket (2026-11-21, Node 70787d1c8)
 
 - **Shape.** `nodebridge.Client.ThreadsRT` / `ThreadsRTLong` send the op
   as `turn_call` call `threads-rt` (`threads.Service.PushThreadsRT`) and
@@ -14968,7 +14968,7 @@ any mirror insert must be synchronous in the handler anyway.
   test `TestThreadsRTPush`.
 - **Validated:** first wide run red: the frames went through encoding/json, which writes a `*jsonx.Object` body or broadcast data as {} (threads-rt "unknown op", empty plan_update) — frames are now built with jsonx (`refsEffectFrame`, `pushBody`; unit test `TestPushFramesEncodeJSONXObjects`). Then on mac2, wide set + TestPlan: go ×3 75/75, 0 DISAGREES, refs effects pushed 235, threads-rt pushed ~175, HTTP refs-effect and threads-rt 0; bridge calls 1005 → 638. go-proxy 74/74 (nothing pushed); both kill switches 75/75 (235 refs-effect + 175 threads-rt over HTTP, 1047 calls); ALMA_NODE_GEN_OWNER=1 75/75 (2037 calls). Each kill switch alone (mac1) 75/75, 0 DISAGREES (REFS_PUSH=1: 0 refs pushed, 173 threads-rt pushed, 859 calls; RT_PUSH=1: 235 refs pushed, 0 threads-rt pushed, 797 calls). Sabotage (each push condition inverted, go mode): TestPlanLifecycle fails on "refs effect pushed by Go: plan_update", TestCtGenB30Notice on "threads-rt notice-added pushed by Go". vet, -race turns/threads/nodebridge (turns once red on TestTaskEventPush, whose call:* fence check raced the stream's events; narrowed, then -count=400 green), vitest 176, tsc 148.
 
-### F8: retry steps are pushes on the bridge socket (2026-11-21, Node 9cf4dcbf7)
+### F8: retry steps are pushes on the bridge socket (2026-11-21, Node 8ea20d1cd)
 
 - **Shape.** When Node's begin says `retryPush` (the host has a retry
   host), `Runner.runRetry`'s steps (giveup / reset / attempt) go to Node
@@ -14991,7 +14991,7 @@ any mirror insert must be synchronous in the handler anyway.
 
   Remaining calls in go mode after F8 (wide set + TestPlan): personal-host 66, turn/trace 62, turn/task-run 59, cron 51, turn/task 37, plugin-providers 33, turn/steering 27, turn/validate 20, crystal 17, providers-written 14, settings-written 11, turn/bash 9, skills-effect 4, ≤ 2 each for turn/compact, plugins, memory-status, skills-env, rearview/milestone, mcp-state.
 
-### Turn begin: what needs the plugin runtime (2026-11-21, Node 9cf4dcbf7)
+### Turn begin: what needs the plugin runtime (2026-11-21, Node 8ea20d1cd)
 
 A Go turn's begin is Node's `GoTurnBridge.begin` → `prepareTurn` +
 `prepareTurnRequest`. Phase by phase, with what each needs:
@@ -15028,7 +15028,7 @@ the request build behind one "no plugin touches this turn" check that Go
 asks Node once (hooks + tools + providers), so a plugin-free turn begins
 with no Node work.
 
-### S1: the session-workspace slug is Go's (2026-11-21, Node 9cf4dcbf7)
+### S1: the session-workspace slug is Go's (2026-11-21, Node 8ea20d1cd)
 
 - **Shape.** prepareTurn's first-turn workspace provisioning asks Go
   (`POST /__alma_go/turn/slug {text}`, `electron/go-slug.ts`, handed
@@ -15063,7 +15063,7 @@ with no Node work.
   OK; vitest 180 (go-slug, go-turn-bridge, generation-registry,
   threadStateLedger); tsc 148.
 
-### S2: the workspace snapshot is Go's (2026-11-21, Node 9cf4dcbf7)
+### S2: the workspace snapshot is Go's (2026-11-21, Node 8ea20d1cd)
 
 - **Shape.** prepareTurn's pre-generation snapshot asks Go
   (`POST /__alma_go/turn/snapshot {workspacePath, message}`,
@@ -15094,7 +15094,7 @@ with no Node work.
   and -race (snapshots, threadshttp) OK; vitest 181 (go-snapshot,
   go-turn-bridge, generation-registry, threadStateLedger); tsc 148.
 
-### S3: the auto worktree is Go's (2026-11-21, Node 9cf4dcbf7)
+### S3: the auto worktree is Go's (2026-11-21, Node 8ea20d1cd)
 
 - **Shape.** Node's prepareTurn still decides that a turn gets an auto
   worktree (thread `useWorktree` ?? project `autoWorktree` || Settings →
@@ -15141,7 +15141,7 @@ with no Node work.
   vitest 184 (go-worktree, go-snapshot, go-turn-bridge,
   generation-registry, threadStateLedger); tsc 148.
 
-### S4a: a Go turn's user row is saved by Go (2026-11-21, Node d381ff265)
+### S4a: a Go turn's user row is saved by Go (2026-11-21, Node 1634fbc5b)
 
 - **Shape.** prepareTurn's step 1 for a Go-bridged turn (`goRowWrites`,
   `ALMA_GO_TURNS=1` and Go's `ALMA_GO_USER_SAVE=1`) sends a `user_save`
@@ -15192,7 +15192,7 @@ with no Node work.
   vitest 177 (go-turn-bridge, generation-registry, threadStateLedger);
   tsc 148.
 
-### S4b: a Go-saved user row's time clues are read by Go (2026-11-21, Node c13023bc3)
+### S4b: a Go-saved user row's time clues are read by Go (2026-11-21, Node e8fa8e950)
 
 - **Shape.** Node's order after the user row is saved stays: message_added,
   then `void indexMessageTimeClues(id).then(count → time_clues_changed)`,
@@ -15273,7 +15273,7 @@ with no Node work.
   DISAGREES 0 in every mode. vitest (go-turn-bridge, generation-registry,
   threadStateLedger) passes; tsc 148.
 
-### S4c: title scheduling stays Node's (2026-11-21, Node c13023bc3)
+### S4c: title scheduling stays Node's (2026-11-21, Node e8fa8e950)
 
 Not ported, on purpose. prepareTurn's `scheduleThreadTitleGeneration(...,
 {applyFallback:false})` enqueues on Node's per-thread title chain, which
@@ -15287,7 +15287,7 @@ is already Go's (`/turn/title`, one bridge call per pass); only the
 enqueue is Node's, and it costs no LLM call or database write in Node.
 It moves when the completion pass and the slug move with it.
 
-### S4d and the no-plugin gate: where the begin stops (2026-11-21, Node c13023bc3)
+### S4d and the no-plugin gate: where the begin stops (2026-11-21, Node e8fa8e950)
 
 - **S4d (history read, compaction view, thread_updated) is not moved
   alone.** prepareTurn's `getThreadWithMessages` + `buildEffectiveMessages`
@@ -15364,7 +15364,7 @@ line per `/__alma_go/` request; Node inherits Go's env).
   The per-turn ones (turn/row ≈ 2, turn/finish ≈ 1, turn/end-state < 1
   per Go turn) are the endgame's F3/F4 targets.
 
-## Request build: prepareTurnRequest to Go (plan + R1, 2026-11-21, Node 2c4a9b07d)
+## Request build: prepareTurnRequest to Go (plan + R1, 2026-11-21, Node 7e26e41c3)
 
 ### Map: prepareTurnRequest (server.ts 24575–26080) by part
 
@@ -15410,7 +15410,7 @@ catalog without plugins (5) → R7 analyses (4) and pre-send compaction
 (7) → one Go prepare, then the `plugins_touch_turn` gate (plugin model,
 willSend subscriber, plugin tools) that skips Node's begin.
 
-### R1: a Go turn's turn contexts are placed by Go (2026-11-21, Node 2c4a9b07d)
+### R1: a Go turn's turn contexts are placed by Go (2026-11-21, Node 7e26e41c3)
 
 - **Shape.** Go sets `ALMA_GO_TURN_CONTEXTS=1` in Node's env
   (`turns.TurnContextsChildEnv`). A goDriven prepare whose markers are
@@ -15469,7 +15469,7 @@ as `<n>` when it is a positive integer (a zero or missing value still fails
 the golden), as it already did for `wireTokenRatio`. Green in node and go
 mode on mac1 and on WSL.
 
-### R2: a Go turn's maxOutputTokens is worked out by Go (2026-11-21, Node ee608ee82)
+### R2: a Go turn's maxOutputTokens is worked out by Go (2026-11-21, Node 3e3e1dcd7)
 
 - **Shape.** Go sets `ALMA_GO_TURN_MAX_OUTPUT_IN_RUNNER=1` in Node's env
   (`turns.MaxOutputTokensInRunnerChildEnv`). A goDriven prepare whose
@@ -15512,7 +15512,7 @@ mode on mac1 and on WSL.
   server; vitest 177/177; tsc 148. Sabotage (`p.MaxOutputTokens = nil` in
   the apply) fails `TestCtTurnMaxOutput`.
 
-### R3: a Go turn's provider options and effort are worked out by Go (2026-11-21, Node ee608ee82)
+### R3: a Go turn's provider options and effort are worked out by Go (2026-11-21, Node 3e3e1dcd7)
 
 - **Shape.** Go sets `ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER=1` in Node's
   env (`turns.ProviderOptionsInRunnerChildEnv`). A goDriven prepare whose
@@ -15560,7 +15560,7 @@ mode on mac1 and on WSL.
   fails `TestCtTurnProviderOptions` on the golden (mac1); reverted. R3
   moves work, not traced bridge calls: go mode stays ≈ 490.
 
-### R4: a Go turn's history is converted by Go's runner (2026-11-21, Node b3269d0e5)
+### R4: a Go turn's history is converted by Go's runner (2026-11-21, Node 52427e18f)
 
 - **Shape.** Go sets `ALMA_GO_TURN_HISTORY_IN_RUNNER=1` in Node's env
   (`turns.HistoryInRunnerChildEnv`). prepare's conversion step (convert,
@@ -15618,7 +15618,7 @@ mode on mac1 and on WSL.
   the composed Go prepare: `turn.messages` feeds the analyses, the
   willSend hook and pre-send compaction, all still in Node's prepare.
 
-### R5: a Go turn's system prompt tail is appended by Go's runner (2026-11-21, Node 25e71b1fe)
+### R5: a Go turn's system prompt tail is appended by Go's runner (2026-11-21, Node fab25af35)
 
 - **Plan.** The system prompt has a head (the base prompt, skills, memory,
   workspace sections) and a tail (the activity recorder's capability hint,
@@ -15675,7 +15675,7 @@ mode on mac1 and on WSL.
   turns/nodebridge/server, vitest (go-turn-bridge, generation-registry,
   threadStateLedger, 177) and tsc (148) green.
 
-### R6: a Go turn's Gemini AttemptCompletion is decided by Go's runner (2026-11-21, Node 25e71b1fe)
+### R6: a Go turn's Gemini AttemptCompletion is decided by Go's runner (2026-11-21, Node fab25af35)
 
 - **What moves, what doesn't.** Step 5 of the request build is the tool
   catalog. Its names (`goTurnCatalog`), `effectiveToolKeys` and
@@ -15732,7 +15732,7 @@ mode on mac1 and on WSL.
   turns/nodebridge/server, vitest (go-turn-bridge, generation-registry,
   threadStateLedger, 177) and tsc (148) green.
 
-### R7: status and plan (2026-11-21, against Node at 9caaf0faf; no R7 code yet)
+### R7: status and plan (2026-11-21, against Node at b198f153d; no R7 code yet)
 
 - **What R7 is made of.** Steps 4 and 7 of the map, and step 6's body. Every
   computation in them is Go's already, reached by Node→Go calls: memory
@@ -15799,7 +15799,7 @@ mode on mac1 and on WSL.
     (`/__alma_go/` requests Go serves), which is where the prepare's
     calls are.
 
-### R7a: a Go turn's pre-send compaction runs in Go's runner (2026-11-21, Node 9caaf0faf)
+### R7a: a Go turn's pre-send compaction runs in Go's runner (2026-11-21, Node b198f153d)
 
 - **Gate** (Node's prepare, `presendInGo`): Go sets
   `ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER=1` in Node's env
@@ -15864,7 +15864,7 @@ mode on mac1 and on WSL.
 - **Next.** The presend state could ride on the turn's first existing
   trace instead of its own (−1 call per turn). Then R7b.
 
-## herdr pins in Go (2026-11-21, Node a6ccd2bae)
+## herdr pins in Go (2026-11-21, Node 84fb51bd0)
 
 - `GET` and `PUT /api/herdr/pins` run in Go (`internal/herdr/pins.go`): the
   chats pinned to the top of the agents list, in pin order, one list per
@@ -15892,7 +15892,7 @@ mode on mac1 and on WSL.
   `electron/herdr/pins.test.ts`, `electron/go-pins-bridge.test.ts`;
   contract `TestCtHerdrPins` (the routes and the socket message).
 
-### R7a follow-up: the pre-send state rides on the turn's first frame (2026-11-21, Node c508b4800)
+### R7a follow-up: the pre-send state rides on the turn's first frame (2026-11-21, Node b32a3ae23)
 
 - **Shape.** The runner no longer posts its own `/turn/trace` with
   `presend`. It keeps the state on the turn (`setPresendState`) and the
@@ -15927,7 +15927,7 @@ mode on mac1 and on WSL.
   (go-turn-bridge, generation-registry, threadStateLedger, 177) and tsc
   (148) green.
 
-### R7b: where it stands (2026-11-21, Node 751e3b2cc; R7b1–R7b2 done)
+### R7b: where it stands (2026-11-21, Node d86a14d3f; R7b1–R7b2 done)
 
 - **Baseline for R7b and the `plugins_touch_turn` gate** (WSL, the wide
   set + Compact* + R7a, go mode, after the R7a follow-up): Go→Node 528
@@ -15961,7 +15961,7 @@ mode on mac1 and on WSL.
   → R7b3 prompt body → R7b4 one Go prepare → R7b5 the gate. Goldens to
   record first (node mode, twice): the analyses' progress broadcasts and
   the request body with auto tool/skill selection on.
-- **R7b1 done (2026-11-21, Node ae89f2f36): the three analyses in Go, one
+- **R7b1 done (2026-11-21, Node efad90fb8): the three analyses in Go, one
   frame per turn.** A Go-driven turn's prepare sends one `turn_analyses`
   on the bridge socket (`threads/analyses.go`) with a section for each
   analysis Go's HTTP route would have run (tool/skill analysis when the
@@ -15988,7 +15988,7 @@ mode on mac1 and on WSL.
   kill switch 6250, go-proxy 4337, OWNER 7574. vet, -race on
   turns/nodebridge/threads/server/toolanalysis/memories, vitest (177) and
   tsc (148) green. Next: R7b2 (tool keys + catalog: `turn/tools` ×2).
-- **R7b2 done (2026-11-21, Node 751e3b2cc): the tool catalog and keys in
+- **R7b2 done (2026-11-21, Node d86a14d3f): the tool catalog and keys in
   one frame.** A Go-driven, non-ACP turn with tools asks Go for its catalog
   and keys in one `turn_tools` frame on the bridge socket
   (`turnkeys/frame.go`, `threads/turntools.go`), sent once the turn's
@@ -16041,7 +16041,7 @@ mode on mac1 and on WSL.
 
   Next: R7b3 (the prompt body: `turn/skills`, `turn/refs`, `turn/prompt`,
   `turn/project`, `turn/guide`).
-- **R7b3 done (2026-11-21, Node ee155a24f): the prompt body in one frame.**
+- **R7b3 done (2026-11-21, Node 8abdfcc30): the prompt body in one frame.**
   A Go-driven turn asks Go for its prompt body in one `turn_prompt` frame
   on the bridge socket (`threads/turnprompt.go`,
   `server/turnprompt_frame.go`), sent once the analyses are in: the
@@ -16102,7 +16102,7 @@ mode on mac1 and on WSL.
   `crystal-node`, `thread-briefs-node` and `personal-node` are effects,
   outside prepare. R7b5 (the `plugins_touch_turn` gate) follows R7b4.
 
-## G9: the small broadcast sockets in Go (2026-11-21, Node 293beefdc)
+## G9: the small broadcast sockets in Go (2026-11-21, Node e81a55a6e)
 
 - **What Go serves** (`internal/smallws`, group `small-ws`): `/ws/memory`,
   `/ws/skills` and `/ws/mcp-resources` are wshub channels with an upstream
@@ -16139,7 +16139,7 @@ mode on mac1 and on WSL.
 - **Kill switch**: `ALMA_NODE_GEN_SMALL_WS=1` (or `ALMA_NODE_GEN_OWNER=1`,
   or the group off in `ALMA_GO_ROUTES`) leaves the four endpoints to Node
   through the proxy, and the producers call Node as before.
-- **`/ws/workspace/:id` moved in G9b** (2026-11-22, Node 65c38ceb3). Go
+- **`/ws/workspace/:id` moved in G9b** (2026-11-22, Node 7392111dd). Go
   serves it (`workspaces.WorkspaceSocket`, group `workspaces`): on connect
   the tree (`buildTree`, Node's `buildFileTree`), then per watcher event a
   `file_change` frame and, 1s after the last, the tree again;
@@ -16192,12 +16192,12 @@ mode on mac1 and on WSL.
   on Go's frames while inject's (Node's, through the upstream) still
   matches.
 
-## G2: the built-in tool tail (2026-11-22, Node 483295dd7)
+## G2: the built-in tool tail (2026-11-22, Node a301509af)
 
 - **What was left on `/turn/tool`.** The tools the slice listed are mostly
   not there any more: NotebookEdit, operateMemory/Recall, readThread/
   searchThread, readSettings/updateSettings, createThread/deleteThread and
-  enterPlanMode/exitPlanMode have not been registered since 61739860c
+  enterPlanMode/exitPlanMode have not been registered since 9b6cb8338
   (Skills First: bundled skills that call `alma …` through Bash), so a
   turn never calls them and they make no bridge calls. Porting them would
   add tools, which the architecture forbids. BashOutput and KillShell were
@@ -16260,7 +16260,7 @@ mode on mac1 and on WSL.
   OWNER: no DISAGREES; the only red is TestCtGenB30Notice, which go-proxy
   fails the same way.
 
-- **R7b4 (2026-11-21, Node cd88cf019): the prepare's last Node→Go HTTP
+- **R7b4 (2026-11-21, Node eade4f2ce): the prepare's last Node→Go HTTP
   calls go as frames.** `turn/snapshot`, `title/schedule` and
   `rearview-node` are now `go_call` frames on the bridge socket
   (`threads/gocall.go`, `electron/go-call-frame.ts`):
@@ -16290,7 +16290,7 @@ mode on mac1 and on WSL.
     the kill switch passes.
 
 - **R7b5 (the `plugins_touch_turn` gate): not started, where it stands
-  (2026-11-21, Node cd88cf019).** After R7b4, a Go turn's prepare makes no
+  (2026-11-21, Node eade4f2ce).** After R7b4, a Go turn's prepare makes no
   Node→Go HTTP call. What is left of Node in a plugin-free Go turn is the
   begin itself (`GoTurnBridge.begin` → `prepareTurn` →
   `prepareTurnRequest` → `adoptTurn`), and it cannot be skipped by a gate
@@ -16317,7 +16317,7 @@ mode on mac1 and on WSL.
   numbers above; the begin's own work (classify, prepare, adopt) is not a
   bridge call but a Node round trip of the turn's whole state.
 
-## G1: the plugin set in Go (2026-11-22, Node aefa51d74)
+## G1: the plugin set in Go (2026-11-22, Node bad259b9b)
 
 - **What Go reads itself** (`internal/plugins/pluginset.go`, `ReadSet`):
   the plugin dirs on disk (the global dir, as `loadPlugins` scans it at
@@ -16361,14 +16361,14 @@ mode on mac1 and on WSL.
 - **Sabotage check**: ignoring the DB's disabled flag in `ReadSet`
   (compiles) fails go mode with "provider plugin disabled: Go asked Node
   1 time(s) for /__alma_go/plugin-providers"; reverted.
-- **Numbers** (wide set, 88 tests, WSL, on 5c7eb5a8b): go ×3,
+- **Numbers** (wide set, 88 tests, WSL, on 051b65158): go ×3,
   go-proxy, kill, owner all green, DISAGREES 0. `plugin-providers` /
   `plugin-models` calls: go 4/2 (all six in TestCtTurnPluginSet's two
   "provider plugin enabled" steps; 0 anywhere else), kill 72/2, owner
   44/2. With a provider plugin enabled Go still asks Node for the list
   (models and auth are dynamic), which needs Node up for plugins only.
 
-## G3: the task runtime (2026-11-22, Node 5c7eb5a8b)
+## G3: the task runtime (2026-11-22, Node 051b65158)
 
 - **G3a done: go-task-bridge's `begin` in Go.** A Go turn's Task call no
   longer asks Node for `/__alma_go/turn/task op=begin`. Node's nativeTools
@@ -16572,7 +16572,7 @@ mode on mac1 and on WSL.
   `turn/ptc` 8 → 0, `turn/task` 1, `turn/task-run` 4 (bash:gate 1,
   compact 1, tool:Read 1, tool:Grep 1: no rg on WSL). Kill switch: task
   83, task-run 142, ptc 12.
-- **G3c step 4b done (2026-11-22, Node 9d9de9137).**
+- **G3c step 4b done (2026-11-22, Node e8e5a431d).**
   - **Inner calls in Go** (`turns/ptc_invoke.go`, `ptchost.Context.Native`):
     a Go-held session's `/api/tools/invoke` for Read, Glob or Grep, when the
     turn runs that tool natively and locally, is invokePtcTool in Go: `args
@@ -16623,7 +16623,7 @@ mode on mac1 and on WSL.
     model (SubagentRequest) are Node's.
   - `turn/task-run call`: the subagent's Node tools.
 
-## G8: /ws/settings and /ws/providers without a Node upstream (2026-11-22, Node c3497984b)
+## G8: /ws/settings and /ws/providers without a Node upstream (2026-11-22, Node 12ad70085)
 
 - **Before**: both were wshub channels whose upstream was Node's endpoint of
   the same name. Go already broadcast what it wrote (PUT /api/settings,
@@ -16682,13 +16682,13 @@ mode on mac1 and on WSL.
   `provider_updated {}` only after its plugin-set-node post to Go returns,
   so the route's `provider_deleted` may pass it (it does in go-proxy,
   where Node runs the route; the order was never fixed with Go there).
-- **Results** (mac2, on 9bd25085b+): the wide set + the settings,
+- **Results** (mac2, on 2515fb35a+): the wide set + the settings,
   providers and plugins tests, 124 tests, in go ×3, go-proxy, kill switch
   and owner: all green, DISAGREES 0, no "not handed to Go" warning. go vet
   (with the contract tag) and -race on nodebridge, server, providers,
   settings and wshub green; tsc 146 errors (≤148); threadStateLedger
   42/42.
-  After rebasing onto G1 (b9874ab9e): the settings, providers, plugins,
+  After rebasing onto G1 (8b27e12a1): the settings, providers, plugins,
   G9/G9b WS and TestCtTurnPluginSet tests (24) green in all six modes but
   one owner run, where TestCtTurnPluginSet's plugin-model turn came back
   "Generation failed after 6 retries: Provider … not found" instead of the
@@ -16696,7 +16696,7 @@ mode on mac1 and on WSL.
   after TestCtSettingsWsG8, after TestCtPlugins; base and G8 alike) and
   two more of the full set were green: a G1 flake, not chased here.
 
-## G5: finalizeTurn's side effects for a Go turn (2026-11-22, Node 8946705f5)
+## G5: finalizeTurn's side effects for a Go turn (2026-11-22, Node 46edaece5)
 
 What finalizeTurn (server.ts ~27053) still did in Node at the end of a Go
 turn, after F4 (the finish push), D2/D3 (end state, completion) and B54
@@ -16708,7 +16708,7 @@ row-reindex, S4a's user save, the threads-rt `index-messages` op only for a
 row Go could not index). Split as asked: G5a (title, index), G5b
 (notifications, push), G5c (memory, suggestions, skills).
 
-### G5a: the completion-pass title is scheduled by Go (2026-11-22, Node 8946705f5)
+### G5a: the completion-pass title is scheduled by Go (2026-11-22, Node 46edaece5)
 
 - **Before**: finalizeTurn called `scheduleThreadTitleGeneration(threadId,
   freshMessages)`; with Go titles on (S4c) that was Node's per-thread chain
@@ -16770,7 +16770,7 @@ row Go could not index). Split as asked: G5a (title, index), G5b
   extraction are Go's now, and skill extraction's gate (below); a turn
   that passes the gate has its analysis run by Node.
 
-### G5c: after-turn pipelines run by Go (2026-11-22, Node dded85423)
+### G5c: after-turn pipelines run by Go (2026-11-22, Node 2bf79898e)
 
 Protocol (go-bridge(turn-finish)): a Go turn's outcome lists what Go
 offers (`afterTurnByGo`); finalizeTurn's `afterTurnInGo(step)` marks a
@@ -16815,7 +16815,7 @@ messages, odd metadata/usage shapes.
   `ALMA_NODE_GEN_PLUGIN_SET=1`): no listener can exist, so Node skips
   resolveModelCapabilities + `pluginHooks.trigger` and Go has nothing to
   run. With any plugin enabled the hook stays in Node's finalizeTurn.
-- **G5c-3 memory** (`memories/extract.go`, from Node 1c57d9148;
+- **G5c-3 memory** (`memories/extract.go`, from Node 1aefff02c;
   `afterturn` calls `memories.AfterTurn`): summarizeAndStoreMemories and
   cleanupTemporaryMemories byte for byte — incognito, `memory.enabled` /
   `autoSummarize`, the already-extracted check, the embedding provider,
@@ -16852,7 +16852,7 @@ messages, odd metadata/usage shapes.
   TestCtTurnUserSave now skips a `message_updated` carrying
   `memoryExtracted`: the earlier turn's memory stamp, which in Go lands
   after the thread goes idle (as turnFinalizeMemory / c8Racy mask it).
-- **G5c-4 skill extraction** (`afterturn/skill.go`, from Node's analyzeAndExtractSkill at fdda0e3cf):
+- **G5c-4 skill extraction** (`afterturn/skill.go`, from Node's analyzeAndExtractSkill at 59f4fd257):
   step `skill`, offered last, so a Go turn logs `memory, suggestions,
   endResources, skill run in Go`. Go runs analyzeAndExtractSkill's gate as
   Node does: getSkillExtractionSettings (`enabled ?? true`, `minToolCalls
@@ -16894,7 +16894,7 @@ messages, odd metadata/usage shapes.
   tool calls run by `echo`): a 3-call thread skipped at the default min,
   then with `minToolCalls: 2` a pass (analyzed at 3), a backoff skip
   (`only 2 new ... since last analysis at 3 (need 3)`) and a second pass
-  (analyzed at 6). tsc: 153 errors, the same as base 9e7ccc575.
+  (analyzed at 6). tsc: 153 errors, the same as base a8af79a0b.
   Sabotage (backoff back to `min`) fails the go run (`backoff: 1 skill
   hand-off(s) to Node, want 0`). Wide set (WSL): go x3, go-proxy,
   ALMA_NODE_GEN_FINALIZE=1, OWNER all fail=0, no DISAGREES; go mode
@@ -16921,14 +16921,14 @@ hash the bundled skills' paths on the recording machine, so it was red on
 every other machine (node included). The ids are masked now; re-recorded in
 node mode twice (identical), node and go green on WSL and mac1/mac2.
 
-## G4: trace, steering and compact (2026-11-22, Node df1b0657b)
+## G4: trace, steering and compact (2026-11-22, Node cd5af1668)
 
 Goal: with `ALMA_GO_BRIDGE_TRACE=1`, go mode makes 0 `turn/trace`,
 `turn/steering` and `turn/compact` calls. Split into G4a trace (done),
 G4b steering and G4c compact (not started), each with its own kill switch;
 `ALMA_NODE_GEN_OWNER=1` and `ALMA_NODE_GEN_REGISTRY=1` imply all three.
 
-### G4a: a Go turn's trace work is Go's own (2026-11-22, Node df1b0657b)
+### G4a: a Go turn's trace work is Go's own (2026-11-22, Node cd5af1668)
 
 - **What was left on `/turn/trace`** after the op rows moved to Go was
   Node-memory bookkeeping: a step's thinking signatures
@@ -16971,7 +16971,7 @@ G4b steering and G4c compact (not started), each with its own kill switch;
   byte-identical. In go mode it asserts 0 `turn/trace` calls.
 - **Sabotage check**: not recording into `goThinkingLedger` (compiles)
   fails go mode at "turn quick" (the stale thinking is replayed); reverted.
-- **Numbers** (wide set, 89 tests, mac1, on df1b0657b): go ×3,
+- **Numbers** (wide set, 89 tests, mac1, on cd5af1668): go ×3,
   go-proxy (88: TestCtGenB29ClaimNotify skips there), kill, owner all
   green, DISAGREES 0. `turn/trace` calls: go 0/0/0, kill 65, owner 65.
   Still left for G4b/G4c in go mode: `turn/steering` 27–28 and
@@ -16980,7 +16980,7 @@ G4b steering and G4c compact (not started), each with its own kill switch;
   contextLimits plus threadStateLedger is 181/181; tsc reports 146
   errors (the cap is 148).
 
-### G4b: steering is Go's (2026-11-22, Node 5c77a7a4e)
+### G4b: steering is Go's (2026-11-22, Node 6a6cff337)
 
 Go owns the steering state; Node receives what its own code still reads.
 Kill switch `ALMA_NODE_GEN_STEERING=1` (also `_OWNER`, `_REGISTRY`).
@@ -17099,7 +17099,7 @@ Kill switch `ALMA_NODE_GEN_STEERING=1` (also `_OWNER`, `_REGISTRY`).
   count stays at 0.
 
 
-## G6: turn entry (2026-11-22, Node 210a42b07)
+## G6: turn entry (2026-11-22, Node 2f42c7579)
 
 Goal: Go's `/ws/threads` serves `generate_response`, `steer_generation`
 and `stop_generation` itself when no plugin takes part, with no trip
@@ -17221,7 +17221,7 @@ Why the split of idle stops varies (go 2–3 in Node): B23's second stop
 sometimes lands while the first stop's finish tail is open
 (finalizingThreads), which is held, so Node serves it.
 
-Node commit 3fad333f1 (Bash shell selection) needs no Go port. The Bash
+Node commit 0fb70f0d2 (Bash shell selection) needs no Go port. The Bash
 tool runs in Node; Go's sandbox only passes SHELL through.
 
 ## G10: the cron scheduler's ops in Go (2026-11-22, Node 771895330)
@@ -17281,11 +17281,11 @@ as before. Split in three pushes: G10a (the read/answer ops), G10b
   observe, 10 date, 5 reply-to, 4 thread, 4 response, 3 main-prepare, 1
   post), go-proxy 0. go vet, `-race` on cronops/cron/threadshttp/personal
   green; vitest (liveIntervalPhases, references, threadStateLedger)
-  green; tsc 153 errors on base 9e7ccc575 (already over 148 there), 146
-  after the rebase onto a3de5a584, the same as that base. Rechecked after
+  green; tsc 153 errors on base a8af79a0b (already over 148 there), 146
+  after the rebase onto 4b1741253, the same as that base. Rechecked after
   the rebase: build/vet, focused tests in node, go and the kill switch.
 
-### G10b: main-prepare, post and Telegram delivery (Node f6ff8b761..46879964a)
+### G10b: main-prepare, post and Telegram delivery (Node e4bdc1997..6d2c8d6b0)
 
 - **main-prepare** (cronops/mainprep.go): prepareMainSession, meaning the
   routine text, the instructions, and the conversation written to
@@ -17376,7 +17376,7 @@ Plan:
 3. Keep group patrol a narrow Node op until G13. Kill switch:
    ALMA_NODE_GEN_CRON.
 
-## G7: turn preparation in Go (2026-11-22, Node 038092e59)
+## G7: turn preparation in Go (2026-11-22, Node 97c54d21a)
 
 Goal: Go runs `prepareTurn` / `prepareTurnRequest` for a main turn, so
 that with no plugin (G6b's `plugins:false`) Go can claim
@@ -17535,7 +17535,7 @@ Steps:
         orders the icon names by code units (presentation). Sabotage
         (`in.Hashline` → `!in.Hashline`): TestCtTurnPromptBody fails with
         4 `mismatch native tools … go "hashline\":{}…"`.
-        Wide set (mac2, Node 6d73b45d1 = origin/main's mirrored code):
+        Wide set (mac2, Node 2d4400562 = origin/main's mirrored code):
         go×3 98/98 (369 native tools + 369 native tags agree, 5 not
         built: plugins), go-proxy 97+1 skip, kill 98, OWNER 98;
         DISAGREES 0, VanishGuard 0, mismatch 0 in every mode. Bridge:
@@ -17571,7 +17571,7 @@ Steps:
         effective type); "maxOutputTokens are Node's" when Node sent none.
         Sabotage (insert depth `len(path)+1`): TestCtTurnPromptBody fails
         with `mismatch insert options … at 76`.
-        Wide set (mac1, Node 6b01d7b7d = origin/main's mirrored code):
+        Wide set (mac1, Node 6963aca32 = origin/main's mirrored code):
         go×3 98/98 (~372 agree each for used memories / skill ids / tool
         keys / selections / auto compact / context window / insert
         options / max output request; not built: 2–3, no provider row or
@@ -17583,7 +17583,7 @@ Steps:
         Node-mode recording twice is identical run to run; it differs
         from the committed goldens where node mode differs by design
         (no Go subagent tools, the activity tail) and in the loop
-        default: Node's is 10m since dd2b0f08d, Go's still 1m
+        default: Node's is 10m since 5cebb685a, Go's still 1m
         (threads_b45, TestThreads2Loop fails in node mode) — not ported.
       - **4.2g, turnContexts and the AttemptCompletion request (done,
         adopted).** `turnprep/contexts.go`: the turn contexts Go places
@@ -17621,7 +17621,7 @@ Steps:
         SDK tool objects), wireRatio, thrash and the summary block. Not
         built without a composed head. TestCtTurnPresendCompaction asserts
         each thread's agreement in go mode. The r7b-prompt golden was
-        re-recorded in node mode for 1ce1da16f (<other_skills>); go and
+        re-recorded in node mode for ae5965001 (<other_skills>); go and
         go-proxy match it. Sabotage (overhead one token high):
         TestCtTurnPresendCompaction fails with `mismatch presend … at 50467`. vitest (bridge + ledger) 156/156, tsc 146.
         Wide set (mac2): go ×3, kill and OWNER 98/98, go-proxy 97 + 1
@@ -17647,7 +17647,7 @@ Steps:
         stream … traceByGo go false, node true`. vitest (bridge + ledger)
         161/161, tsc 146, vet and -race (turnprep, server, nodebridge,
         turns, threads) clean.
-        Wide set (mac1, Node c71eeae1d; no mirrored drift to 392c7495e):
+        Wide set (mac1, Node 4711456fe; no mirrored drift to 5209ad46c):
         go ×3, kill and OWNER 98/98, go-proxy 97 + 1 skip; DISAGREES 0,
         VanishGuard 0, mismatch 0; begin stream 373–374 agree per go run.
         Bridge, kill vs go: calls 319 / 319, go_call 0 / 1282–1283,
@@ -17900,7 +17900,7 @@ then read it its own way. go_call routes unchanged in go mode
 go_call 0 (the same switch turns off R7b4's frames).
 
 
-G7 step 2 wide set on WSL (Node cbad4dc43), all green, DISAGREES 0, no
+G7 step 2 wide set on WSL (Node 9da811a5c), all green, DISAGREES 0, no
 `[GoPrepare] mismatch`:
 
 | mode | pass | tool overhead agrees / mismatch / not priced | head agrees | calls / go_call | turn_run |
@@ -17913,7 +17913,7 @@ G7 step 2 wide set on WSL (Node cbad4dc43), all green, DISAGREES 0, no
 The 3 not priced are the MCP echo tool's turns (TestCtB7*); Node's entries
 are used there.
 
-G7c wide set on WSL (Node f006eb012), all green, DISAGREES 0, no
+G7c wide set on WSL (Node 31f3096af), all green, DISAGREES 0, no
 `[GoPrepare] mismatch`:
 
 | mode | pass | messages agree / not built | tail agree | tools agree / not built | provider agree / not built | calls / go_call | turn_run |
@@ -17929,7 +17929,7 @@ provider row, 2 with no thread row. begin 0 in every mode (in-process
 claims 561–563); go_call in go mode: rearview-node 764–766,
 title/schedule 254–255, turn/snapshot 253.
 
-G7 step 4.1 wide set on WSL (Node 6d73b45d1, no drift to origin/main),
+G7 step 4.1 wide set on WSL (Node 2d4400562, no drift to origin/main),
 all green, DISAGREES 0, no `[GoPrepare] mismatch`, VanishGuard 0:
 
 | mode | pass | tools agree (adopted) / not built | provider agree (adopted) / not built | calls / go_call | turn_run | begin |
@@ -17946,8 +17946,8 @@ in go mode; reverted. A plain go-mode turn still takes Node's prepare: the
 forwarded generate_response, Node's in-process `begin` (0 HTTP calls) and
 its turn_prompt / turn_tools frames remain until steps 4.2 and 4.3.
 
-G7 steps 4 and 5 (group 1) wide set on mac1 (Node 81072ad95 = origin/main,
-whose only server.ts change since 51525693e is the hashline settings fix,
+G7 steps 4 and 5 (group 1) wide set on mac1 (Node 410e4a955 = origin/main,
+whose only server.ts change since 241ff3bc6 is the hashline settings fix,
 outside the mirrored turn code), all green, DISAGREES 0, no `[GoPrepare]
 mismatch`, VanishGuard 0, no golden changed:
 
@@ -17968,8 +17968,8 @@ FinishStateFrom sending the provider as the model fails TestFinishStateBytes
 and TestCtTurnPromptBody (4 `mismatch finish state modelId`, no agree line).
 
 G7 step 5 groups 2 and 3, 4.3 step 1 (decision only) — wide set on mac2
-(Node c7c0acb0a = origin/main; server.ts' turn/finish code and
-turn-tool-set.ts unchanged since 937b6aaf6), all green, DISAGREES 0, no
+(Node 15e308f54 = origin/main; server.ts' turn/finish code and
+turn-tool-set.ts unchanged since a944b2d6f), all green, DISAGREES 0, no
 `[GoPrepare] mismatch` of any kind (head, finish, finalize, step),
 VanishGuard 0, no golden changed:
 
@@ -17990,7 +17990,7 @@ tool's type for its name fails TestFinishStateBytes and
 TestCtTurnPromptBody (4 `mismatch finish state selectedTools`, no agree
 line).
 
-G7 4.3 step 2 (the user row; Node 2de37b9f1 = origin/main, 0.4.1020) —
+G7 4.3 step 2 (the user row; Node 3aee7e0f0 = origin/main, 0.4.1020) —
 wide set on mac2, one machine, all green, DISAGREES 0, VanishGuard 0, no
 `[GoPrepare] mismatch`, no golden changed, node goldens twice identical:
 
@@ -18030,7 +18030,7 @@ writes it through S4a, at Node's request), and the registry half of step
 2 is not built; turning it on buys nothing yet and adds a path the
 contract set does not cover (phones over the relay, a reply target).
 
-### G7 4.3 step 3: what turn_run still borrows (2026-11-23, Node d5adb7c57)
+### G7 4.3 step 3: what turn_run still borrows (2026-11-23, Node 0f54d0e30)
 
 The order of the port. Each group is shadowed byte for byte, adopted on
 agreement and gets its own `ALMA_NODE_GEN_*` switch. OWNER and REGISTRY
@@ -18125,7 +18125,7 @@ assessed, and 5 to 8 come in later parts.
    turns keep Node's prepare, which owns the plugin host and the ACP
    sessions.
 
-Part 1 results (Node d5adb7c57 = origin/main, 0.4.1022; wide set on
+Part 1 results (Node 0f54d0e30 = origin/main, 0.4.1022; wide set on
 mac2, mockllm). The goldens are byte-identical in every Go mode.
 
 | mode | pass | fail | DISAGREES | vanish | mismatch |
@@ -18175,7 +18175,7 @@ What is not done yet, and why:
 - **Restarts.** Fixed in part 2: see group 2 (seeded from Node on the
   first compare, forgotten when Node's bridge drops).
 
-Part 2 results (Node 137e60a45 = origin/main after the flake fix; wide
+Part 2 results (Node 2eee28de3 = origin/main after the flake fix; wide
 set on mac2, mockllm). The goldens are byte-identical in every Go mode;
 node goldens twice are identical and unchanged (MobileRelayLink fails on
 mac2: tailnet, environmental).
@@ -18203,9 +18203,9 @@ mac2: tailnet, environmental).
 - vet (with `-tags contract`) and `-race` on threads, turnprep and
   server are clean; vitest 158 pass; tsc 146 (baseline).
 
-Part 3 results (Node 966cd04f3, which contains 4bbf69bae, for the wide
+Part 3 results (Node 06b3db7ba, which contains 82b23385a, for the wide
 set on mac2; the retry/finish-state fixes and the full suite on mac1 are
-rebased on 2fe455cbe, whose drift is outside the mirrored code; mockllm;
+rebased on 3c393b4b1, whose drift is outside the mirrored code; mockllm;
 the goldens are byte-identical in go, go-proxy and claim).
 
 | mode | pass | fail | DISAGREES | vanish | mismatch |
@@ -18234,7 +18234,7 @@ the goldens are byte-identical in go, go-proxy and claim).
 - **Sabotage, reverted.** workspacePath = "sabotaged" plus a suffixed
   savedUserMessageId: 304 lifecycle mismatches on the 55-test subset
   (clean: 0).
-- **x-session-id (Node 7220dc019).** Go's slug request (threadshttp) and
+- **x-session-id (Node 10df7d798).** Go's slug request (threadshttp) and
   its section/summary requests (toolgen's TransformParams, with the
   thread from Usage or the session) carry the header as Node's do.
   TestCtTurnSlug's golden was re-recorded with it (THREAD), and
@@ -18244,7 +18244,7 @@ the goldens are byte-identical in go, go-proxy and claim).
   extraction, memory extract, the toolanalysis route, the memory search
   rewrite, turn worktree naming and goal. None has a golden that
   records headers yet.
-- **g3c_task_setup golden.** Stale on main since f3d44f64f (the
+- **g3c_task_setup golden.** Stale on main since 71900085e (the
   thread-management skill's description; system 14973 → 15125 chars);
   re-recorded from node, identical across the two node runs.
 - **G18c full-suite reds (fixed).** Node's activity store, once any test
@@ -18286,7 +18286,7 @@ the goldens are byte-identical in go, go-proxy and claim).
   threadshttp, toolgen and turns are clean; vitest 162 pass
   (threadStateLedger, go-turn-bridge, go-slug); tsc 146 (baseline).
 
-### G7 part 4: claim on by default, skills and toolSearch blocks (2026-11-24, Node 8289611bb)
+### G7 part 4: claim on by default, skills and toolSearch blocks (2026-11-24, Node ae969ebc0)
 
 - **Claim on by default.** `threads.EntryClaimEnabled` is on unless
   `ALMA_GO_TURN_ENTRY_CLAIM=0`; the G6 kill switches
@@ -18297,7 +18297,7 @@ the goldens are byte-identical in go, go-proxy and claim).
   and claim ×2 (WIDE). Every run: 0 DISAGREES, 0 took_none, 0
   VanishGuard, 0 claimed frames dropped, 0 GoPrepare mismatches; about
   207 sends per subset run and 519 in the full suite entered Go's claim.
-  The only reds were TestCtThreadsB49 (golden stale since 2025a1fe7's
+  The only reds were TestCtThreadsB49 (golden stale since 0b54ee761's
   outputReserve, G19b's to re-record) and the known
   TestWsThreadsTurnFansOutInTheSameOrder.
 - **skills block (goNativeSkillsConfig) built in Go.**
@@ -18373,7 +18373,7 @@ the goldens are byte-identical in go, go-proxy and claim).
   threads and server are clean; tsc 147, none in timeClues.ts (146
   before main moved; the one TS change here is the `.immediate()`).
 
-### G7 part 5: thread reads without Node (2026-11-24, Node 8289611bb)
+### G7 part 5: thread reads without Node (2026-11-24, Node ae969ebc0)
 
 - **Step 4 (timeClues vitest with native bindings).** On mac1, with
   pnpm install and `npm rebuild better-sqlite3` (Node ABI, SQLite
@@ -18489,7 +18489,7 @@ the goldens are byte-identical in go, go-proxy and claim).
     the snapshot, a Go broadcast and a reset stop with no Node, and the
     first wake is then `ws /ws/threads generate_response`.
 - Still to do in part 6, before a plain chat turn can stay Node-free.
-  Lazy tally after increment 2 (pushed da8166184; with
+  Lazy tally after increment 2 (pushed 34bb7e00d; with
   ALMA_GO_TURN_BEGIN=1): 1 wake, now `ws /ws/threads generate_response`
   (it was `ws /ws/threads` at socket open). SkillsEnv, MemoryState and
   MCPState still `need` the bridge. The turn's Node calls are rearview,
@@ -18501,7 +18501,7 @@ the goldens are byte-identical in go, go-proxy and claim).
   - (b) Go assembling the whole TurnPrepareResponse from its own turnprep
     pieces, without Node's turn_prompt or turn_tools frames.
     Inventory, from server.ts prepareTurnRequestInSession (1892 lines,
-    Node 1a70857f0):
+    Node f85ac5f67):
     - Go already answers each section once it has the body: prompt,
       skills, guide, channel, project and refs (turnprompt.go), the
       catalog and keys (turntools.go), analyses, presend spec,
@@ -18526,7 +18526,7 @@ the goldens are byte-identical in go, go-proxy and claim).
     - Tool objects are still looked up in Node by name, and tools still
       execute there. A Node-free turn therefore covers a turn with no tool
       call; for a tool call, Node must wake. That falls under (d).
-  - (b) group 1 done (Node 37a703197; code `turnprep/body.go`,
+  - (b) group 1 done (Node dc4544797; code `turnprep/body.go`,
     `server/turnbody.go`; kill `ALMA_NODE_GEN_BODY_PROMPT=1`, OWNER and
     REGISTRY imply it). For a send Go entered (`threads.Service.OnEntry`
     records model and effort; read once by the send's first prepare,
@@ -18557,7 +18557,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       turns/presend.go. The plugin message hook marks
       goPrepareEdited='plugin message hook', and a plugin turn never
       enters Go.
-    - Runs (rebased on e991f657b): go x3, kill, OWNER and claim all
+    - Runs (rebased on 8b2e3b003): go x3, kill, OWNER and claim all
       100/100, and go-proxy 99 plus 1 skip. Each had 0 DISAGREES,
       0 VanishGuard and 0 mismatch. go1 to go3 and claim each had 800 to
       816 body agreements, about 200 sends times 4 sections; channel is
@@ -18572,7 +18572,7 @@ the goldens are byte-identical in go, go-proxy and claim).
     - Next: group 2 (the skills body from Go's skills service), then
       group 3 (the turn_tools frame: plugin tools and MCP). (c) has not
       started.
-  - (b) group 2 done (Node bf7058974; code `turnprep/skillsbody.go`,
+  - (b) group 2 done (Node 7f9d4490c; code `turnprep/skillsbody.go`,
     `turnprep/presentation.go`, `server/turnbody.go` turnSkillsBody,
     `server/skillsenv.go`, `skills/env.go`; kills
     `ALMA_NODE_GEN_BODY_SKILLS=1` and `ALMA_NODE_GEN_SKILLS_ENV=1`,
@@ -18658,7 +18658,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       4 ephemeralContext differs (Node had 2781 chars, Go had 0) and
       passed, so the differs count is the gate. Reverted.
     - Next: (c).
-  - (c) part 1 done (2026-11-25, Node f00e9cb75; code
+  - (c) part 1 done (2026-11-25, Node 97bbef8e1; code
     `turns/finishanswer.go`, `server/finishfacts.go`,
     `server/offergate.go`, `herdr/available.go`; kills
     `ALMA_NODE_GEN_FINISH_ANSWER=1` and `ALMA_NODE_GEN_OFFER_GATE=1`,
@@ -18678,12 +18678,12 @@ the goldens are byte-identical in go, go-proxy and claim).
       `differs from Go`) and uses Go's alone while Node is idle.
       contract.sh drops a host `herdr-core` from the sandbox PATH (mac1's
       made ~406 differs per mode).
-    - Step gauge (upstream 8094a639f): an empty step, one the retry
+    - Step gauge (upstream 7fe7b011c): an empty step, one the retry
       shell throws away, no longer sends context_usage_update; the
       lifecycle recorder takes the API total before the frames, since the
       step gauge comes before generation_completed.
     - Goldens re-recorded from Node (identical twice) for upstream drift:
-      include_usage (7af13794e, 7 files) and the google-drive skill.
+      include_usage (d2faa9bf0, 7 files) and the google-drive skill.
     - Runs (wide set): go x3, kill, OWNER and claim 100/100 (go1 99 plus
       the TestCtCronG13Discord flake, green 3/3 alone), go-proxy 99 plus
       1 skip. Each had 0 DISAGREES, 0 VanishGuard, 0 head and body
@@ -18696,8 +18696,8 @@ the goldens are byte-identical in go, go-proxy and claim).
       green, 1 wake (generate_response). vet (also -tags contract) and
       -race on turns, turnprep, nodebridge, herdr and server: clean.
       vitest ledger: 42 passed.
-    - After the rebase onto f00e9cb75: TestCtHerdrRPCB33 flipped with
-      the timing of upstream's herdr socket relay (c7d0cb0e5), whose
+    - After the rebase onto 97bbef8e1: TestCtHerdrRPCB33 flipped with
+      the timing of upstream's herdr socket relay (b53319ae1), whose
       errors read as Go's dial; herdrsock now answers Node's text
       (`connect ENOENT <path>`, `<method> timed out`). go mode 100/100
       and the race set (plus herdrsock) green after it.
@@ -18709,7 +18709,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       TestCtG21FeishuLazy with ALMA_CT_G21_NO_TURN_WAKE=1 passes with 0
       wakes.
   - (c) part 2: the retry shell and settle in Go (2026-11-25, Node
-    72491353c; origin/main 26a950139 when pushed, no drift in the mirrored
+    157660087; origin/main 635826119 when pushed, no drift in the mirrored
     files). Kill switch ALMA_NODE_GEN_RETRY_SHELL=1 (implied by
     ALMA_NODE_GEN_OWNER / ALMA_NODE_GEN_REGISTRY).
     - Go: turns/retryshell.go (classifyRetry = Node's retry branch:
@@ -18737,7 +18737,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       snapshot with ENOENT, the test's gate waited out 30 s and the tool
       model's 30 s abort sent the reading to the grammar. Node and Go now
       start over when snapshots/ is gone (13 ENOENT per mode before, 0 after).
-    - Follow-up test (b59975234): TestGiveUpMessageMatchesNode pins the
+    - Follow-up test (fb7693c29): TestGiveUpMessageMatchesNode pins the
       give-up text and details for errors without a provider message (own,
       chained, wrapped, empty -> "Generation failed", a secret-looking
       message), against testdata/giveup_message_fixture.json from its
@@ -18799,8 +18799,8 @@ the goldens are byte-identical in go, go-proxy and claim).
     - Gates as before: wide set in all modes (DISAGREES 0, VanishGuard 0,
       mismatches 0, Node goldens twice identical), lazy with and without
       ALMA_CT_G21_NO_TURN_WAKE=1, and a sabotage per step.
-    - (d) step 1, part 1: the compose shadow (2026-11-25, Node 31a9860ac;
-      no prepare, turn-tool-* or go-turn-bridge change since e64d3a811).
+    - (d) step 1, part 1: the compose shadow (2026-11-25, Node 2d62809e2;
+      no prepare, turn-tool-* or go-turn-bridge change since 945ca9499).
       Kill switch ALMA_NODE_GEN_COMPOSE=1 (implied by ALMA_NODE_GEN_OWNER /
       ALMA_NODE_GEN_REGISTRY, and off with ALMA_NODE_GEN_PREPARE).
       - turnprep/compose.go: Compose(q) fills a TurnPrepareResponse from
@@ -18845,7 +18845,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       376-377 turn summaries per Go mode, 0 mismatches (none in go-proxy,
       owner). Node goldens twice, identical and unchanged, each with one
       red that is not this step's: TestCtMobileRelayLink wants "hosts,port"
-      for e2e lan but mac2 has a Tailscale address, and since ac75a547f
+      for e2e lan but mac2 has a Tailscale address, and since 6be840e32
       Node adds "tailnet" (Go's mobilerelay LAN reply has no tailnet yet:
       a parity gap of its own; the golden passes on a machine with no
       100.64/10 address). Gold 1 also had a connection reset on
@@ -18896,7 +18896,7 @@ the goldens are byte-identical in go, go-proxy and claim).
         with the grammar, orphan seen rows dropped, the receipt written);
         a message Go cannot read still defers to Node, with nothing
         written. TestRepairChipClues.
-    - (d) step 1, part 4 (2026-11-26, Node 9f75693d9): the remaining
+    - (d) step 1, part 4 (2026-11-26, Node cd7fa535e): the remaining
       compose keys, each behind Node's own gate read from its child env
       (composeFlag: ALMA_GO_BRIDGE_SECRET and the flag "1"):
       - turnStartedAtMs: Go's clock when the entry left none; the
@@ -18938,7 +18938,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       Kill switch: ALMA_NODE_GEN_COMPOSE=1 as before (shadow only).
       Tests: TestG7dComposeClocks, …FinalizeWindow, …Overhead,
       …ThinkingLedger, …History, …Presend, …Late.
-      Numbers (mac1, Node 9f75693d9; no drift to 03e7fbb95 or 5cb98da1d):
+      Numbers (mac1, Node cd7fa535e; no drift to b6d15e822 or b76b88ec9):
       vet (+contract) ok; -race turnprep/nodebridge/turns ok; turns and
       server ok; vitest go-prepare + go-turn-bridge + threadStateLedger
       172/172; tsc 153 (baseline). Wide set, 7 modes: go1/go2/go3/kill/
@@ -18995,7 +18995,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       threads.Broadcast put the *jsonx.Object row in a struct encoding/json
       writes, and it has no MarshalJSON. broadcastFrame now writes the data
       with jsonx first (TestBroadcastFrameObjectData).
-      Numbers (mac1, Node 6d4bd2c57): vet (+contract, windows) ok;
+      Numbers (mac1, Node 9d682cbc7): vet (+contract, windows) ok;
       -race turns/nodebridge/threads ok; threadshttp/server/msgtree ok;
       vitest go-turn-bridge + threadStateLedger 159/159; tsc 330 (4 in
       go-turn-bridge.test.ts, none from this change). Wide set, 8 modes:
@@ -19005,14 +19005,14 @@ the goldens are byte-identical in go, go-proxy and claim).
       28 per Go mode (0 in kill/owner). Node goldens twice identical; vs
       the tree 4 differ, none from this change: g3c_task_setup,
       turn-hermes and turn-tools-builtin still carry the Bash
-      description from before 7338760e4 (main never re-recorded them),
+      description from before 9dbbeb6bc (main never re-recorded them),
       afterturn-memory-g5 a host locale ("<local> pm"). The Node run's
       reds (G22 update status, the route table, G22 term spec) are
       main's, not the turn's. Lazy: Feishu/Discord/G19 pass, 1 wake;
       with ALMA_CT_G21_NO_TURN_WAKE=1 Feishu/Discord still red (1 wake,
       generate_response: steps 3-5). Sabotage: no message_added 30
       reds, not on the path 37, stop keeps streaming 4.
-    - (d) step 2, part 3 (2026-11-30, Node base b74d71bb1; local Bridge:
+    - (d) step 2, part 3 (2026-11-30, Node base cc5edae31; local Bridge:
       the non-tool calls). turns/localbridge.go answers the Bridge for a
       turn Node holds no side of (TurnPrepareResponse.NodeLess, set by the
       idle entry only: no turn has it yet, so this is the answer set the
@@ -19066,7 +19066,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       Drift: none in the mirrored handlers (go-turn-bridge.ts abort /
       trace / steering, contextLimits.ts recordRejection / persist,
       server.ts recordContextRejection / finalizeTraceAborted) between
-      59e5bb0d1 and b74d71bb1 (that range touches electron/tools/
+      750f14676 and cc5edae31 (that range touches electron/tools/
       taskOutput.ts only).
       Tests: turnprep TestApplyRejectionGuards, TestRecordRejectionFile,
       TestRecordRejectionNoFile; turns TestLocalBridgeKillSwitch,
@@ -19087,14 +19087,14 @@ the goldens are byte-identical in go, go-proxy and claim).
       insert mismatches; ~275 turns stream in Go, ~358 rows written in
       Go. The rejection shadow's one mismatch per Go mode
       (TestCtTurnTraceG4a: "context rejection 50000: Go 50000, Node 0")
-      was Node's, not Go's: since the Electron shell's purge (0d21bf515)
+      was Node's, not Go's: since the Electron shell's purge (9a5d4aadc)
       nothing called initContextLimits, so alma-server kept rejections
       in memory and never wrote context-limits.json (fixed on main:
       electron/headless/server-entry.ts loads it again).
-    - (d) step 4, part 1 (2026-11-30, Node base 22d7941fc: no change to
+    - (d) step 4, part 1 (2026-11-30, Node base cc124dc7b: no change to
       the mirrored server.ts finalizeTurn / finishTurn /
       fireBackgroundReplyNotification, contextLimits.ts recordAcceptance
-      or heartbeatReply.ts since b264908ad). The finish of a Node-less
+      or heartbeatReply.ts since aee37fe4e). The finish of a Node-less
       turn in Go: turns/localfinish.go answers TurnFinish and
       TurnEndState from Go's own state, in Node's finalizeTurn order.
       Kill switch ALMA_NODE_GEN_LOCAL_FINISH=1 (then a Node-less turn's
@@ -19130,7 +19130,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       samples, error end, aborted, follow-up, gen delete),
       turnprep TestRecordAcceptance, rearview waypoint tests.
       Numbers: see part 3's gate.
-    - (d) step 4, part 2a (2026-11-30, Node base 92ac873d8: server.ts
+    - (d) step 4, part 2a (2026-11-30, Node base b77999999: server.ts
       formatGenerationError, finalizeTurn's captured branch,
       finalizeTurnError, persistGenerationFailureNoticeForAutomatedTurn;
       generation-error.ts condenseErrorResponseBody; go-turn-bridge.ts
@@ -19168,7 +19168,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       cut), TestJS16Value, TestIsAutomatedFailureNoticeSource,
       TestLocalErrorEndFailureNotice, TestWriteFailureNotice,
       TestLocalFinishCapturedNotice. Numbers: see part 3's gate.
-    - (d) step 4, part 2b (2026-11-30, Node base 2310c2590: server.ts
+    - (d) step 4, part 2b (2026-11-30, Node base 6e446a997: server.ts
       persistLiveCompactionAtTurnEnd / persistLiveCompactionRows and
       finalizeTurn's call; database-sqlite.ts updateMessageMetadata).
       liveCompaction's persist: threadshttp.PersistLiveCompaction, in one
@@ -19197,7 +19197,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       Tests: TestPersistLiveCompaction (marks, path filter, this turn's
       indicator, step vs tool anchor, truncated, no anchor, surrogate),
       TestLocalFinishLiveCompaction.
-    - (d) step 4, part 2c (2026-11-30, Node base 2310c2590: server.ts
+    - (d) step 4, part 2c (2026-11-30, Node base 6e446a997: server.ts
       streamTurn's 4 h afterActive and its abort exit, settleTurnEndNow;
       go-turn-bridge.ts abort / onTurnAborted). The "watchdog's
       stopGeneration" gap was a mislabel: Node's cap sets the reason and
@@ -19212,7 +19212,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       difference: Node's net writes only when the thread is still marked
       generating; Go's end state writes regardless (a redundant
       thread_generating false at most). Test: TestLocalFinishAborted.
-    - (d) step 4, part 2d (2026-11-30, Node base 2310c2590: server.ts
+    - (d) step 4, part 2d (2026-11-30, Node base 6e446a997: server.ts
       extractAndPersistImages, enrichMessageForBroadcast /
       slimMessageForRenderer; rendererMessagePayload.ts
       slimMessageImagesForRenderer / getFlatToolImageOutput). A row with
@@ -19231,7 +19231,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       schema_version is not 2 (ensureGalleryCacheReady rebuilds first),
       mediaTypes that contain "image" without the image/ prefix. Test:
       TestTurnRowForBroadcastImages.
-    - (d) step 4, part 2e (2026-11-30, Node base 2310c2590: server.ts
+    - (d) step 4, part 2e (2026-11-30, Node base 6e446a997: server.ts
       finalizeIngredients, toolPartSettlement.ts getSideChannelToolResult).
       A Node-less turn whose row still had an unfinished tool part
       declined finalize (the side-channel results were Node's answer). Its
@@ -19245,7 +19245,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       "Acceptance without token details" is not reachable from a Go turn:
       ai.Usage marshals inputTokenDetails and outputTokenDetails always
       (value fields), so readUsageNums' why stays only as a guard.
-    - (d) step 3 (2026-12-01, Node base b2d0154c5: server.ts
+    - (d) step 3 (2026-12-01, Node base d2e7db2e8: server.ts
       applyThreadSyncSideEffects and turnEndFannedOut; go-goal.ts
       goalTurnEnd, recipes.ts recipeTurnEnd, crystal/goBridge.ts
       crystalTurnEnd, threadBrief/goBridge.ts briefTurnEnd). A turn whose
@@ -19261,7 +19261,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       Briefs.Schedule). A part that is Node's, or a goal that falls back,
       logs "[threads] thread <id>: turn-end <part> not run". Node's other
       thread-event consumers need no Go side while it is idle (checked
-      2026-12-02, Node base e176a548f): a personal state.json, a team
+      2026-12-02, Node base d2feded4a): a personal state.json, a team
       membership or an enabled plugin each start Node at boot (lazy.go
       bootNeed), so an idle Node means no personal runs or main thread
       (personalAgent.onThreadEvent finds nothing), no team channel
@@ -19269,7 +19269,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       A thread with a running goal still asks Node goal-busy (threadBusy),
       which wakes it; a thread without one stays Node-less.
       Test: TestLocalHubTurnEndFanout.
-    - (d) run-status (2026-12-02, Node base e176a548f: server.ts
+    - (d) run-status (2026-12-02, Node base d2feded4a: server.ts
       threadRunStatusOf and its GET /api/threads/:threadId/run-status,
       threadFanout.ts TurnOutcomeLog / lastReplyOnPath / threadRunStatus,
       taskManager.ts listTaskRecords, goal.ts getGoal / isGoalRunning).
@@ -19290,7 +19290,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       stored reply's turnEndReason, as after a restart.
       Tests: TestTurnOutcomeLog, TestLocalHubTurnOutcomes,
       TestRunStatusIdle.
-    - (e) subagents/live (2026-12-02, Node base a3474643f: server.ts
+    - (e) subagents/live (2026-12-02, Node base bf8ae06aa: server.ts
       getLiveSubagentSnapshots). The clients ask for it when they load a
       thread's subagent runs (desktop msgSubFetchLive, iOS
       SubagentViews, Android AlmaApi); while Node was idle that woke it. Node's
@@ -19301,7 +19301,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       Node-less turns of step 5 whose subagents would be Go's to list.
       Test: TestSubagentsLiveIdle.
     - (f) Step 5 slice 1, a Node-less turn's tools (2026-12-02, Node base
-      a3474643f + 0.4.1424's bump: go-turn-bridge.ts shellTool/validate/
+      bf8ae06aa + 0.4.1424's bump: go-turn-bridge.ts shellTool/validate/
       toolResult, server.ts prepareTurnToolShell). localBridge's TurnTool,
       TurnValidate (past nativeValidate) and TurnToolResult (a direct MCP
       result's clean) were ErrNodeLess; now each wakes Node
@@ -19323,7 +19323,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       TestLocalBridgeToolShell, TestComposeToolShell, go-turn-bridge.test.ts
       "validates a call and cleans a direct MCP result on the shell".
     - (g) Step 5 slice 2, the idle entry's analyses (2026-12-02, Node base
-      1dff97301 = 0.4.1424, shipped with slice 1 in 0.4.1425: server.ts
+      552f5fb4d = 0.4.1424, shipped with slice 1 in 0.4.1425: server.ts
       prepareTurnRequestInSession's goSections, analysis-input.ts,
       services/attachmentFiles.ts). turnprep/analysisinput.go ports
       buildAnalysisInputText (UTF-16 lengths and cuts; ok=false where Node
@@ -19579,7 +19579,7 @@ the goldens are byte-identical in go, go-proxy and claim).
     Not covered: /ws/debug-sse (G23 takes its clients while idle) dials
     its own upstream outside wshub, so a wake can drop the first debug
     lines; no thread state rides it.
-    Numbers (mac2, Node base 1393e50ef): the wide set green in all 7 modes
+    Numbers (mac2, Node base 100e977f3): the wide set green in all 7 modes
     (go1/go2/go3/kill/owner/claim 100/100, go-proxy 99+1 skip), DISAGREES
     0, vanish 0, compose/body/tools/skills mismatches 0, Node goldens
     identical twice; G21's lazy reds (16, TestCtGenB31Goal and the two
@@ -19587,7 +19587,7 @@ the goldens are byte-identical in go, go-proxy and claim).
     sabotage (no awaitHandovers) turns TestCtRefsSnippets and
     TestThreadBriefsConfig red.
   - Pushed threads-rt and the handovers (2026-11-26, from G21's
-    TestWsMemoryInjectedMessage flake, d015397c0). nodebridge.rtPush
+    TestWsMemoryInjectedMessage flake, dbe8efc95). nodebridge.rtPush
     waited for the handovers only with Node idle (Addr starts Node, then
     awaitHandovers). A threads-rt call made while Node was waking went
     straight onto the threads bridge once it was up, before /ws/memory's
@@ -19613,7 +19613,7 @@ the goldens are byte-identical in go, go-proxy and claim).
     the sabotage went red only 3 of 8 runs, so the test needs
     ALMA_CT_UPSTREAM_HOLD=memory:1500 (contract runs only: wshub holds
     /ws/memory's first upstream dial that long) and skips without it.
-    Numbers (mac2, on 9d89aab99, one run): fix 8/8 green (447-623
+    Numbers (mac2, on e6cfad880, one run): fix 8/8 green (447-623
     inject calls each, none pushed before the upstream);
     TestThreadsRTPushHandover 8/8. Sabotage (rtPush without the
     Handover wait): 8/8 red on the handover assertion (233-316 pushes
@@ -19623,7 +19623,7 @@ the goldens are byte-identical in go, go-proxy and claim).
     TurnCutError, TurnFinalizeGo green 2/2 for ours and main.
     Not ours, red on main too: internal/server TestNodeDeletedEnvMirrors
     (g22_terminal_test.go:151, "server.ts deletes"; fixed on main by
-    dbb1e8597 since); the G21 lazy tests
+    b8f770173 since); the G21 lazy tests
     under ALMA_CT_G21_NO_TURN_WAKE=1 (waits for G7 step 2). Unconfirmed:
     the Linux VM (windows-pc down this round).
   - TestCtTaskEventPush's intermittent red (2026-11-25): Go's runner runs a
@@ -19635,7 +19635,7 @@ the goldens are byte-identical in go, go-proxy and claim).
     for the row (turn.awaitFirstRow: the row, the loop's end, a stop, or
     10 s); with the delay it passes 3/3, without the wait it fails 2/2.
     TestAwaitFirstRow.
-  - For steps 2/4 (from G21, 048dbbb9c): Node's turn reads the thread
+  - For steps 2/4 (from G21, 35a957a62): Node's turn reads the thread
     with getThreadWithMessages right after the user row (server.ts "Step
     2: Read messages from database for generation"), and that read writes
     the one-time activePath migration (_activePathRebuilt: true,
@@ -19692,9 +19692,9 @@ the goldens are byte-identical in go, go-proxy and claim).
     one: see the bash note in part 5.
   - The lazy contract (0 wakes for a mockllm turn) waits on (a) to (c).
 
-## G13: channel transports in Go (2026-11-22, Node 3bbf9ce08)
+## G13: channel transports in Go (2026-11-22, Node e89cb38f4)
 
-Ported from Node 3bbf9ce08 (origin/main c3f6271df when pushed; no channel,
+Ported from Node e89cb38f4 (origin/main 0297c761b when pushed; no channel,
 B91 bridge or cronSendToDiscord change in between).
 
 ### Transport map (what Node still holds)
@@ -19842,18 +19842,18 @@ message-bridge.ts):
   fixed with `sentOrder`.
 - Bridge (focused Telegram set): go = `turn-input` 15, `deliver-media` 0,
   `log-sent` 0; kill/owner = 20, 20, 22.
-- Wide set (136 tests, on origin/main f4898f366): DISAGREES 0 and no
+- Wide set (136 tests, on origin/main 2b5c440f6): DISAGREES 0 and no
   failures in go ×3, go-proxy (135), kill and owner. `deliver-media` go 0 /
   kill 20 / owner 20; `log-sent` 0 / 22 / 22; all channels' `turn-input`
   go 23 (Telegram 15: groups, links, cross-group; Feishu 5, Discord 3) /
   kill 28 / owner 34.
 - Also: TestWeixinChildEnv (internal/server) expects G13b's
-  `ALMA_GO_WEIXIN_BOT=1` (fcd249ece; red on main since a9dad8fd9).
+  `ALMA_GO_WEIXIN_BOT=1` (cb0f879cd; red on main since cf7782dc0).
 
 ### G13d: Telegram offset/seen set, private-chat sends (done)
 
-Ported from Node 460cdabfe (telegram-bot.ts, telegram-wire.ts,
-message-bridge.ts unchanged through 5863c875c).
+Ported from Node f6db657ea (telegram-bot.ts, telegram-wire.ts,
+message-bridge.ts unchanged through 0d351ed47).
 
 - **Offset and seen set** (`internal/telegram/poll.go`): Go's long poll
   keeps `offset` (update_id + 1 of every update, as ingestGoUpdates) and a
@@ -19893,18 +19893,18 @@ message-bridge.ts unchanged through 5863c875c).
   `+2`) failed the go run on the golden's offsets line, reverted.
 - Bridge (focused set): `bridge:bot` go 34 / kill 92 / owner 92 /
   send-switch 92; `updates` go 45 / kill 55 / offset-switch 55.
-- Wide set (140 tests, mac1, on origin/main 5863c875c): DISAGREES 0 in
+- Wide set (140 tests, mac1, on origin/main 0d351ed47): DISAGREES 0 in
   go ×3, go-proxy, kill and owner. `bridge:bot` go 52 / kill 110 / owner
   110; `updates` 45 / 55 / 55; `turn-input` 23 / 30 / 36; `deliver-media`
   and `log-sent` 0 / 22–24. Two reds, not Telegram's: go3
   TestCtTaskEventPush (subagent event order; passed on rerun on mac1, and
   in go, go2) and go-proxy TestCtTurnSlug (Node's slug call carries
-  `x-session-id` since 7220dc019; the golden has it empty).
+  `x-session-id` since 10df7d798; the golden has it empty).
 
 ### G13e: a Telegram DM turn asks Node nothing (done)
 
-Ported from Node 4bbf69bae (message-bridge.ts, fatigue-service.ts; no
-drift through origin/main 0af91bf43). `internal/telegrambridge/brainops.go`,
+Ported from Node 82b23385a (message-bridge.ts, fatigue-service.ts; no
+drift through origin/main 5c201bd84). `internal/telegrambridge/brainops.go`,
 `pendingroute.go`. A private-chat turn in go mode now makes 0 bridge calls
 to Node (the contract test counts `[GoBridge] … op=bridge:` per turn).
 
@@ -19955,7 +19955,7 @@ to Node (the contract test counts `[GoBridge] … op=bridge:` per turn).
   run caught the commitment prompt's stripped trailing spaces (fixed, unit
   test added). Sabotage (react's `<= 4` → `< 1`) failed the go run (3 of 4
   requests), reverted.
-- Wide set (142 tests, mac1, base 4bbf69bae): DISAGREES 0 in go ×3,
+- Wide set (142 tests, mac1, base 82b23385a): DISAGREES 0 in go ×3,
   go-proxy, kill and owner. telegram-rt in go: `bot` 34, `turn-input` 15
   (group turns), the picker 8, and no fatigue / react / commitment /
   workspace / create-thread / update-thread / callbacks; kill: fatigue,
@@ -19965,7 +19965,7 @@ to Node (the contract test counts `[GoBridge] … op=bridge:` per turn).
   Telegram's: go2 TestCtTaskEventPush (the known flake; go, go3 pass),
   go-proxy TestCtTurnSlug (known); owner skips TestCtAfterTurnSkillSuggest.
 
-### G13f: Telegram groups and the /model picker in Go (done 2026-11-24, Node 4bbf69bae)
+### G13f: Telegram groups and the /model picker in Go (done 2026-11-24, Node 82b23385a)
 
 A group turn now makes 0 bridge calls to Node, as a DM turn did after G13e;
 the /model picker asks Node nothing while no plugin is enabled.
@@ -20009,8 +20009,8 @@ the /model picker asks Node nothing while no plugin is enabled.
   `ALMA_NODE_TG_PICKER=1`. Sabotage (a group send without its topic): red at
   golden line 2, reverted. Unit: build, vet (also `-tags contract`), `-race`
   on telegram, telegrambridge and server; vitest 62/62; tsc 147, the one
-  over 146 being upstream's chrome-live.test.ts:336 (49eae8ac9). Wide
-  (g13fw, on origin/main d8acb9a04): go ×3 143/143, go-proxy 141/141, kill
+  over 146 being upstream's chrome-live.test.ts:336 (169390db7). Wide
+  (g13fw, on origin/main f77f9d710): go ×3 143/143, go-proxy 141/141, kill
   143/143, OWNER 141/142, 0 DISAGREES. OWNER's one red,
   TestCtTurnUserSave (an extra thread_updated before the first
   message_added), passed 3 of 3 reruns there.
@@ -20040,7 +20040,7 @@ the /model picker asks Node nothing while no plugin is enabled.
 3. **Feishu**: lark-cli stays a child; its supervisor can move to Go
    (spawn, NDJSON events) once the others are done.
 
-## G12: memory, crystal and skills in Go (2026-11-22, Node 1c128527b)
+## G12: memory, crystal and skills in Go (2026-11-22, Node 87676b43d)
 
 ### G12a: skill extraction runs in Go (done)
 
@@ -20081,9 +20081,9 @@ broadcast), the extractedSkill write with message_updated, and
 
 ### G12b: memory sleep and crystal behind ALMA_NODE_GEN_MEMORY (done)
 
-Node base ea3858d37 (the mirrored files, electron/go-b76-bridge.ts,
+Node base e45294779 (the mirrored files, electron/go-b76-bridge.ts,
 electron/crystal/goBridge.ts and memory-sleep-service.ts, last changed in
-22ba313a6). The work was already in Go, so G12b puts it behind one kill
+b5579b051). The work was already in Go, so G12b puts it behind one kill
 switch, `memories.InGo()`. `ALMA_NODE_GEN_MEMORY=1` (OWNER / REGISTRY
 imply it) sends these back to Node:
 
@@ -20120,7 +20120,7 @@ internal/memories and internal/server: clean.
 
 Wide set (Gen|Turn|…|Memor|Crystal|Brief, `scripts/.g12bwide.sh`): go ×3,
 go-proxy, kill, OWNER. DISAGREES 0 in each. TestCtAfterTurnMemoryG5 was red
-in every mode on the old base (masked ids, fixed by 60d2989fb; green after
+in every mode on the old base (masked ids, fixed by 6bffd223a; green after
 the rebase, go and kill); TestCtTurnTraceGo went red once in go-proxy and passed on the
 rerun. Crystal ops still asked of Node in go mode: 14 per wide run (turns 7,
 brief-material 6, small-text 1). Each one is an existing defer: the thread
@@ -20128,7 +20128,7 @@ read defers wherever Node's getThreadWithMessages would write (repair,
 migration, a generating Node thread), and small-text defers where Go cannot
 build the tool model. In kill mode (after the time-clues fix): crystal 550, memory-sleep-node 17.
 
-## G18: health and the proxy fallback (2026-11-22, Node 4d98ce207)
+## G18: health and the proxy fallback (2026-11-22, Node 3c33cf5a3)
 
 - **Readiness (done).** `/api/health` reports ready once the Node child has
   come up *or* Go has the database open (`health.Ready`), so a Node restart
@@ -20145,7 +20145,7 @@ build the tool model. In kill mode (after the time-clues fix): crystal 550, memo
   then a long tail: pip/*, plugin-sign-in, plugin-themes, iab/*, refs/*,
   update/*, providers/*, /ws/team, /ws/plugins, /ws/herdr*. The rest of
   plugins/pip/iab is plugin-host work (Node on demand, by design).
-- **Schema in Go (G18b, done; Node 6eea835fe).** `internal/schema` mirrors
+- **Schema in Go (G18b, done; Node a22756afc).** `internal/schema` mirrors
   `createTables()` + `ensureGalleryCacheReady()` statement for statement
   (tables.go, generated from the TS and hand-finished; migrations.go for the
   called migrations). `Server.Run` migrates `chat_threads.db` on its own
@@ -20226,7 +20226,7 @@ build the tool model. In kill mode (after the time-clues fix): crystal 550, memo
     candidates, the resume turns, and the service starts (heartbeat,
     telegram, discord, feishu, weixin, relay, team, cron, archiver, activity
     recorder, plugin update checker, usage migration).
-- **G18d (2026-11-23, Node 66afe07e5): Go serves without waiting for Node.**
+- **G18d (2026-11-23, Node 38e3bb204): Go serves without waiting for Node.**
   - When Go migrated and opened the database and ran every startup data
     step itself (`startup.Run` left nothing), `Server.early` is set
     (`internal/server/ready.go`, log `startup steps done in Go: serving
@@ -20266,7 +20266,7 @@ build the tool model. In kill mode (after the time-clues fix): crystal 550, memo
     update/*, providers POST, secrets POST); WS fallbacks /ws/team,
     /ws/plugins, /ws/herdr*, /ws/iab*, /ws/simulator, /ws/screen, /ws/bun.
 
-## G19: lazy Node (2026-11-23, Node e2612a2f1; origin/main 82033b31d has no drift in what it mirrors)
+## G19: lazy Node (2026-11-23, Node 66596c13d; origin/main 51e1576fe has no drift in what it mirrors)
 
 Flag `ALMA_GO_LAZY_NODE=1` (off by default) starts the Node child only on
 demand (`nodechild.Config.Lazy`, `Child.Demand` / `WaitDemanded`; Run waits
@@ -20332,7 +20332,7 @@ Code: `internal/server/lazy.go`.
 - **Deferred while idle, and run when Node starts** (Node-only boot jobs; no
   user-visible effect in a session without Node): the legacy image timer,
   deviceName, the hashline setting, the plugin update checker, and the Node
-  self-health heartbeat. (The gateway limits refresh of fb70d0a1c runs in
+  self-health heartbeat. (The gateway limits refresh of 423f78a0c runs in
   Go since G19b.)
 - **Tally** (traced lazy run of the whole contract suite, one server, 681
   pass; the first wake was `bridge ActivityState <- activity.state` 1 s
@@ -20362,8 +20362,8 @@ Code: `internal/server/lazy.go`.
      /api/chat/completions` 11), `/api/tools/invoke` 12.
   6. **shadowGetThread** (655) only runs on the contract's shadow compare
      (`ALMA_CT_SHADOW_READS=1`).
-- **G19b** (2026-11-24, origin/main 903fca3a0; gateway limits from Node
-  fb70d0a1c). The non-turn wakes:
+- **G19b** (2026-11-24, origin/main 66081f07a; gateway limits from Node
+  423f78a0c). The non-turn wakes:
   - **Gateway limits in Go** (`internal/providers/gatewaylimits.go`, the port
     of gateway-limits-refresh.ts): 20 s after the database is ready and then
     every 3 h, each enabled OpenAI / custom (non-Anthropic) provider with a
@@ -20395,7 +20395,7 @@ Code: `internal/server/lazy.go`.
     skills dir (`SkillsEnv`: process.resourcesPath / __dirname candidates,
     plus cleanupLegacyBundledSkills), so the first skills read wakes Node
     anyway; the unindex / refresh reindex can move only after that does.
-  - `TestCtThreadsB49`'s golden re-recorded (stale since 2025a1fe7, the
+  - `TestCtThreadsB49`'s golden re-recorded (stale since 0b54ee761, the
     gauge's outputReserve); node recorded twice, the same.
   - Check: `TestCtG19LazyNoNode` also calls the activity status, the relay
     status, the three PiP routes and the herdr mutes / pins writes, and
@@ -20406,7 +20406,7 @@ Code: `internal/server/lazy.go`.
     OWNER 685, lazy 686; 0 fail, 0 DISAGREES, 0 VanishGuard. vet (with
     `-tags contract`) and `-race` clean on the touched packages;
     threadStateLedger 42 pass; tsc 147, the baseline since upstream
-    49eae8ac9 (electron/chrome-live.test.ts:336); none in the lines touched.
+    169390db7 (electron/chrome-live.test.ts:336); none in the lines touched.
   - **Tally** (traced lazy run, whole suite, one server): 5418 needs, and
     the first wake is still `bridge ActivityState` 2 s after boot, because
     the first test (TestActivityRecorderNarrativeB87a) asks for the
@@ -20697,7 +20697,7 @@ removes its steps from the list.
     Personal|Terminal in node and go. The test's first GET
     /api/workspaces makes the default workspace a booted Node would have
     made (a project hit of the empty search).
-  - Results (mac1, Node 2fbde3f1f = origin/main): unit and race ok, tsc 0;
+  - Results (mac1, Node 6da5e8f38 = origin/main): unit and race ok, tsc 0;
     the G22-7 set in node and go 79/0, 0 wakes; lazy IdleReads pass, the
     only wake its own; with the six kill switches the reads wake Node
     (`proxy GET /api/refs/search`). Sabotages caught: team relay state,
@@ -20763,13 +20763,13 @@ removes its steps from the list.
     tick not sent, the socket not held (`wake ws /ws/threads`).
 - **TestCtMobileRelayLink on a host with a Tailscale address** (mac2):
   Go's LAN reply is Node's `op:"lan"` answer (lanDirect.candidates()),
-  which has carried `tailnet` since ac75a547f; there was no Go producer to
+  which has carried `tailnet` since 6be840e32; there was no Go producer to
   port. The test compares the reply's tailnet with this host's 100.64/10
   addresses and leaves the key out of the golden, which is unchanged.
   On mac2 node and go pass; a want of none fails ("tailnet
   [100.83.203.55] … this host's []").
 
-## G21: channel bots without Node (2026-11-24, Node 2dc4f631e)
+## G21: channel bots without Node (2026-11-24, Node 05a1e7805)
 
 G20 left the brains needing Node only for the bots themselves (Discord's
 gateway, lark-cli's event subscription under FeishuBot) and a few rare
@@ -20796,7 +20796,7 @@ bot no longer keeps a lazy Node (G19) up.
   - The child gets `ALMA_GO_FEISHU_BOT=1` and skips initializeFeishuBot;
     Node keeps a headless FeishuBridge (goFeishuBrain.setFallback, ids
     go-feishu / go-lark) for the ErrNode fallbacks.
-  - Stopping a bot ends lark-cli's event bus as Node 2dc4f631e does: the
+  - Stopping a bot ends lark-cli's event bus as Node 05a1e7805 does: the
     consumer's exit is awaited (at most 3.5 s), then `lark-cli event stop`
     (7 s; refused by lark-cli while another consumer reads); on server
     shutdown the bridges stop side by side within 4 s
@@ -20879,7 +20879,7 @@ bot no longer keeps a lazy Node (G19) up.
     likewise). B91 caught the owned state writing an undefined
     memberCount as null; nodeGuild now leaves empty fields out.
     Sabotage: "[From: " → "[FROM: " in the owned intake fails G20.
-- **G21c: what was still Node's** (audit, Node ee85a2d37). Already Go's
+- **G21c: what was still Node's** (audit, Node c47ebfff3). Already Go's
   before G21c: ⚡ setReaction (G20), Feishu's photo / file / voice sends,
   its tool-result files and its owner selfie (G21a), Discord voice
   transcription (G21b). Still Node's with Go's own Discord bot: the /model
@@ -20962,7 +20962,7 @@ bot no longer keeps a lazy Node (G19) up.
       guild case. Either guard alone holds.
 
 
-## G20: Discord and Feishu turns without Node's brain ops (2026-11-24, Node e517a67a0; origin/main 9b03d3340)
+## G20: Discord and Feishu turns without Node's brain ops (2026-11-24, Node 9f6fd87ba; origin/main 4ecf36dbd)
 
 The Go brains (internal/discordbridge, internal/feishubridge) called their
 bot in Node for every step of a turn (`/__alma_go/discord-rt` /
@@ -21015,7 +21015,7 @@ shared code is in `internal/chanops`.
     workspace asked of the wrong platform) fails the golden. Wide set go ×3,
     go-proxy, ALMA_NODE_CHANNEL_DISCORD+FEISHU, OWNER: 0 failures, 0
     DISAGREES, 0 VanishGuard.
-- **Done (G20b(a), Feishu/Lark, 229d27c13, Node 1a70857f0):** a Feishu or
+- **Done (G20b(a), Feishu/Lark, 01c40829d, Node f85ac5f67):** a Feishu or
   Lark turn makes 0 bridge calls in go mode (was 4).
   - Group ledger (`feishubridge/ledger.go`): Go owns groupHistory,
     lastBotReplyTime and `~/.config/alma/groups/<brand>-state.json` (2 h /
@@ -21041,7 +21041,7 @@ shared code is in `internal/chanops`.
     bot:3+turn-input:1 / bot:3 / turn-input:1. Sabotage (`[alma]` for
     `[Alma]` in the history) fails the golden. Unit: g20b_test.go; vitest
     feishu-bot.send.test.ts.
-- **Done (G20c, Discord, Node c865f937a):** a Discord DM, guild or link
+- **Done (G20c, Discord, Node 0e0b4508d):** a Discord DM, guild or link
   turn and a /new make 0 bridge calls in go mode (were 3 and 1).
   - Group ledger (`discordbridge/ledger.go`): Go owns groupHistory,
     lastBotReplyTime and `~/.config/alma/groups/discord-state.json`, like
@@ -21114,7 +21114,7 @@ shared code is in `internal/chanops`.
     lark-cli's subscription) in Go; the brains already need nothing else
     from Node on an ordinary turn.
 
-## G11: personal-host ops in Go (2026-11-22, Node 4d98ce207)
+## G11: personal-host ops in Go (2026-11-22, Node 3c33cf5a3)
 
 Kill switch: `ALMA_NODE_GEN_PERSONAL_HOST=1` (or `_OWNER` / `_REGISTRY`)
 sends every op below back to Node's personalHostOp
@@ -21158,7 +21158,7 @@ sends every op below back to Node's personalHostOp
   - **Herdr, phone push, voice and notifications:** follow their own
     slices.
 
-## Drift 2026-11-30 (Node 2e5ac9910, 0.4.1296)
+## Drift 2026-11-30 (Node d844fd63d, 0.4.1296)
 
 An audit of what Node gained since the Go ports it mirrors:
 - `PUT /api/providers/:id/models`: a model whose capability overrides were
@@ -21179,7 +21179,7 @@ An audit of what Node gained since the Go ports it mirrors:
   the run (bridge op `restarting {pane, on}`), so noteAgentExits does not
   take the restart's exit for an agent that quit and put it to sleep.
 
-## G7 (d): a stop while the idle driver prepares (Node d20d3bc90, 0.4.1491)
+## G7 (d): a stop while the idle driver prepares (Node 944b97501, 0.4.1491)
 
 Node's prepareTurn registers its generation before the long awaits, so a
 stop during the prepare closes it (isGenerating false, thread_generating,
@@ -21200,10 +21200,10 @@ and the turn streamed anyway. `threads/idleprep.go` makes it Go's:
 Kill switch: `ALMA_NODE_PREP_STOP=1`.
 
 Also: Node's pre-send compaction rewrite disowns `turnContexts` too
-(00b38ed9b's truncation notice id is among the compacted history's ids);
+(8b02d29d2's truncation notice id is among the compacted history's ids);
 the C5/C7/C9 goldens re-recorded against that Node.
 
-## G24: Go's turns on by default (Node 843b0de34, 0.4.1777)
+## G24: Go's turns on by default (Node 220992be9, 0.4.1777)
 
 Lazy Node has been the default since G23, but a plain send still woke it:
 the turn clock (G7 part 6) and the idle driver (G7 (c)/(d)) were opt-in.
@@ -21221,8 +21221,8 @@ turns, genreg, threadshttp, updatehost and turntools green; the 30
 lazy-fresh contract tests green, each alone on a fresh server with the
 default flags.
 
-Drift ported with it (Node at 843b0de34):
-- update routes with no native host (Node 0d21bf515): status is the
+Drift ported with it (Node at 220992be9):
+- update routes with no native host (Node 9a5d4aadc): status is the
   headless app info `{name, version, platform, arch, status:'idle',
   autoDownload:false}`, check `unavailable` / "Native updater host not
   connected", download `success:false` with that message, install
@@ -21232,25 +21232,25 @@ Drift ported with it (Node at 843b0de34):
 - the builtin tools catalog (Agent: a running background agent cannot be
   resumed, `alma subagent send`) and its token counts regenerated.
 - goldens re-recorded against Node twice, identical: c4-apply (a
-  compaction without an AI summary says so, 00b38ed9b), feishu-brain /
-  feishu-g20 (replies go as a post of one md element, d7f895afd; the
+  compaction without an AI summary says so, 8b02d29d2), feishu-brain /
+  feishu-g20 (replies go as a post of one md element, c67d90d4a; the
   goldens now show the post's md text), g3c_task_setup and r7b (the
   alma-guide and lead skills), image-gen (no sent-at line in the image
-  prompt, 7115f945b), r7a, settings_ws_g8 (key routes), turn-overhead-g4c,
+  prompt, 8619e607e), r7a, settings_ws_g8 (key routes), turn-overhead-g4c,
   turn-tools-builtin, turn-contexts (THREAD ID in the turn's context,
-  e54e3d3a3; the test now normalises the thread id).
+  bb9d19a15; the test now normalises the thread id).
 - TestCtG21WorkspacesLazy expected the first list of a fresh database to
-  miss the default row; da7971352 made Go create it before the first list,
+  miss the default row; 41babbea0 made Go create it before the first list,
   as Node's startup has. The test now expects it in both lists.
 - threadshttp b97 test schema: providers.key_routes (the 12-05 key routes).
-- a branch's prompt cache key (e54e3d3a3): Node's prepare sends its root
+- a branch's prompt cache key (bb9d19a15): Node's prepare sends its root
   source thread's id (getBranchRoot) as `promptCacheKey`; Go's provider
   options request (`server.turnProviderOptsInputs`) left it out, so a turn
   Go ran on a branch keyed the cache by the branch's own id (and
   [GoCompose] flagged providerOptionsInGo). `server.branchRoot` mirrors
   getBranchRoot (32 steps, loop or missing parent stops it).
 
-## G25: the retry shell of a Node-less turn (Node 37077dc7e, 0.4.1783)
+## G25: the retry shell of a Node-less turn (Node f5cea381a, 0.4.1783)
 
 Before this an error ended a Node-less turn (G7 (d)) at once, logged as
 "[local-finish] gap: … without the retry shell": a 429, a 503 or an empty
@@ -21293,7 +21293,7 @@ never started, as do TestCtG7dIdleTurn, TestCtG19LazyNoNode and, in go
 mode, TestCtLifecycleRetry*, TestCtLifecycleStopDuringRetry,
 TestB5RetryEmptyStreamRollback and TestCtTurnFinalizeGo.
 
-## G26: retry, edit and regenerate of an idle thread without Node (Node 86e662141)
+## G26: retry, edit and regenerate of an idle thread without Node (Node 200b93b1a)
 
 The idle driver (G7 (d) step 7) took only a plain send; a retry, an edit
 or a regenerate started Node. Now, on an idle thread (ClaimIdle: no
@@ -21335,7 +21335,7 @@ TestCtG7dIdleTurn, TestCtG19LazyNoNode and TestB5RetryEmptyStreamRollback;
 in go mode TestCtEntryClaimSends, TestCtGenB25SendRetryEdit,
 TestCtGenB25RetryRacesSwitch, TestCtGenB27 and TestCtLifecycleRetry* pass.
 
-## G27: a cron run's send of an idle thread without Node (Node 9276eeb1c, 0.4.1788)
+## G27: a cron run's send of an idle thread without Node (Node 72c17b13f, 0.4.1788)
 
 CronService sends its run over its own /ws/threads socket, which Go's hub
 serves while Node is idle (G7 part 6), but the send carries a source
@@ -21369,7 +21369,7 @@ which a retry's attempt keeps); a stop naming it is served as the turn's
 stop, Node attached (genctl `cronstop`) or not (localhub). Any other stop
 naming a run goes on as before. Not served in Go: one during the prepare.
 
-Drift fixed with it: Node's isUserParticipation (acfc48132) counts the
+Drift fixed with it: Node's isUserParticipation (565d9e6a5) counts the
 `recovery` source and startup recovery's text as automated; Go's refs
 (time clues) and teamhost (team posts) lacked both (recovery.AutomatedSource,
 recovery.EnvelopeText).
@@ -21379,7 +21379,7 @@ channel section, channelReasoningEffort; heartbeat; background-resume),
 goal and steering-followup sends (Go-internal, through StartTurn and
 SendClaimed), and the rest of idleNodeFields.
 
-## G27 slice 2: a goal's turns of an idle thread without Node (Node 8ae72888e, 0.4.1789)
+## G27 slice 2: a goal's turns of an idle thread without Node (Node 2120bcd16, 0.4.1789)
 
 A goal's opening turn (PUT /goal with a model) and each continuation are
 sends Go starts itself (threadshttp/goal.go: StartTurn → SendClaimed), and
@@ -21415,7 +21415,7 @@ Left in Node: steering-followup (a send with no user message, goSettle),
 the channel sources, heartbeat, background-resume, and the rest of
 idleNodeFields.
 
-## G27 slice 3: the late-steer follow-up of an idle thread without Node (Node 8ae72888e, 0.4.1791)
+## G27 slice 3: the late-steer follow-up of an idle thread without Node (Node 2120bcd16, 0.4.1791)
 
 settleTurnEnd's follow-up turn (a steer left at a turn's end:
 generateChatResponse(threadId, model, null, {source: 'steering-followup'}),
@@ -21434,7 +21434,7 @@ with the base turn's tools; Node never starts).
 Left in Node: the channel sources, heartbeat, background-resume, and the
 rest of idleNodeFields (noTools / ephemeral / QuickChat / hummingbird).
 
-## G27 slice 4: Quick Chat sends of an idle thread without Node (Node 524cf5276, 0.4.1793)
+## G27 slice 4: Quick Chat sends of an idle thread without Node (Node 65da901a6, 0.4.1793)
 
 A Quick Chat send (`fromQuickChat`, the client's pre-warmed
 `hummingbirdContext`) went to Node: entry named it "QuickChat" and the idle
@@ -21489,7 +21489,7 @@ Left in Node: Quick Chat with no pre-warm on macOS (the probe), noTools and
 the ephemeral sends, the channel sources (the legacy-context strip, the
 channel section, channelReasoningEffort), heartbeat, background-resume.
 
-## G27 slice 5: `alma thread send` to an idle thread without Node (Node 524cf5276)
+## G27 slice 5: `alma thread send` to an idle thread without Node (Node 65da901a6)
 
 POST /api/threads/:threadId/send (threadSendCore) woke Node. While Node is
 idle Go answers it now (server/threadsend.go, kill switch
@@ -21536,7 +21536,7 @@ answered by the follow-up turn; Node never starts). Unit: parseThreadSend,
 threadSendContext, pickAutoModel and its reads, leadThread, run-status's
 sending, entry (thread-send metadata and ephemeral context).
 
-Alongside slice 5: `loadIdleTasks` leaves a `resumed` task to Node too, because Node's startup cleanup settles it as well (de2cfbc6d). That makes idle run-status count no background tasks. Still Node's job, and a later slice: the startup cleanup itself (tasks.json zombies, `syncTaskResultToCrew`, de2cfbc6d's `settleCutOffCrewRuns`). Until Node first starts, a tasks.json still holding a running, created or resumed record makes idle run-status and agents reads wake Node.
+Alongside slice 5: `loadIdleTasks` leaves a `resumed` task to Node too, because Node's startup cleanup settles it as well (530f4837a). That makes idle run-status count no background tasks. Still Node's job, and a later slice: the startup cleanup itself (tasks.json zombies, `syncTaskResultToCrew`, 530f4837a's `settleCutOffCrewRuns`). Until Node first starts, a tasks.json still holding a running, created or resumed record makes idle run-status and agents reads wake Node.
 
 ## G28b: a background shell's completion and resume without Node (0.4.1802, 0.4.1804)
 
@@ -21575,13 +21575,13 @@ rate limit, Node up, texts, drain, requeue), entry (background-resume).
 Still Node's: BashOutput's filter and pr, a background agent's (Task)
 completion, the tasks.json startup cleanup (next).
 
-## G29: taskManager's startup cleanup without Node (Node de2cfbc6d)
+## G29: taskManager's startup cleanup without Node (Node 530f4837a)
 
 A launch that leaves Node idle still had Node's startup cleanup pending:
 a Node starting now marks every running, created or resumed record of
 tasks.json completed with `{success:false, result:'', error:'Process
 terminated on app restart', completedAt}` and persists the file, then
-(settleCutOffCrewRuns, de2cfbc6d) fails every queued or running crew run
+(settleCutOffCrewRuns, 530f4837a) fails every queued or running crew run
 that is not live, with its handoff and mission. Until Node first started,
 such a file made Go's idle agents and run-status reads hand off to Node,
 and the Crew panel counted the cut-off runs as active.
@@ -21597,9 +21597,9 @@ surrogates, a null entry, a non-string id, a parse error) is left to Node.
 Kill switch `ALMA_NODE_TASK_CLEANUP=1`.
 
 Drift ported with it: `/api/herdr/setup` while idle carries `installable`
-(108588d27, the kinds agent-setup.ts can install here); the B35 golden
-re-recorded against Node (the resumed task is settled too since de2cfbc6d).
-- Use Herdr off, or Coding Agent set to Built-in (b4dc5e6bf): the herdr
+(e68b257b4, the kinds agent-setup.ts can install here); the B35 golden
+re-recorded against Node (the resumed task is settled too since 530f4837a).
+- Use Herdr off, or Coding Agent set to Built-in (be1ff6b0b): the herdr
   and board skills' offer gate (`server.herdrOfferGate`) is off with Use
   Herdr off (herdrWanted), and the herdr skill's also with
   `chat.coderAgentProviderId === '__builtin__'`; the personal agent's
@@ -21612,7 +21612,7 @@ contract `TestCtG29TaskCleanup` (fresh lazy: settled in Go, the reads stay
 in Go, the Node woken after answers byte for byte as Go did, one cleanup
 log line; the kill switch wakes Node).
 
-## G30: BashOutput's filter and the Bash tool's PR detection without Node (Node 23454cad0)
+## G30: BashOutput's filter and the Bash tool's PR detection without Node (Node 1d6fa481f)
 
 A Node-less turn's BashOutput with a `filter`, and a Bash call whose
 output names a GitHub pull request, woke Node for one host op each.
@@ -23540,7 +23540,7 @@ Next: the server builds a Runtime behind a gate (Node's herdr service off) and h
   `runtimeFailed` (herdrError). `Service.SweepSleep` runs after the settings
   change (nil until the runtime owns the sweep).
 - task.go caught up with task.ts: `coreFirst` (Herdr Core's workspaces first, as
-  Node's sendTask has since 2b0c724a3), `homeWorkspace`, and `startAgent` with
+  Node's sendTask has since c84ee7b68), `homeWorkspace`, and `startAgent` with
   args (resume flags; `--no-daemon` added only when missing; the typed fallback
   quotes each argument as Node does, `commandLine`).
 - Tests: TestArchiveRoutes (end to end: archive, list, settings, reopen into the
@@ -23735,7 +23735,7 @@ socket on Go, Node's herdr off).
 
 ## G132: the background-job index (herdrtranscript)
 
-Node's 12-06 fix (1a6b8417d) in Go: line-scan.ts as `lineScans`
+Node's 12-06 fix (ccc11ae71) in Go: line-scan.ts as `lineScans`
 (internal/herdrtranscript/linescan.go: a file read forward as it grows, up
 to READ_AT_ONCE on the caller's turn and the rest a CHUNK at a time in a
 goroutine, nothing given until read whole once, a shorter file read anew,
@@ -23940,7 +23940,7 @@ server/g141_herdrfollow.go:
 The agent is looked up when the hooks are called: it is made after the
 runtime.
 
-Drift fixed (Node 3f77bbfc0, Nov 19): `alma herdr follow --nudge-after
+Drift fixed (Node 92c2d6c26, Nov 19): `alma herdr follow --nudge-after
 --max-nudges --project` were dropped by Go's /api/herdr/follow and by both
 bridges' watch op. herdr/followopts.go ports followOptions (at least 5
 minutes, a whole count, the project by id, else by name case aside among
@@ -25683,7 +25683,7 @@ A non-string html and a source Go cannot find stay Node's. Kill switch
 
 A file answer with a validator (If-None-Match, If-Modified-Since) was
 Node's: the gallery cache, activity screenshots and team files (herdr's
-file routes went to Go in 33a198d36). Each revalidation by a client cache
+file routes went to Go in 6b1fea059). Each revalidation by a client cache
 woke Node, or was proxied once it was up. `httpx.FileFresh` is send
 1.2.0's conditional GET over fresh 2.0.0 (If-None-Match takes precedence;
 `*`; parseTokenList; no-cache), and `httpx.NotModified` is its 304
@@ -27320,7 +27320,7 @@ each step as before.
 
 ## G335: a session folder Go cannot make falls back to a temporary one
 
-Node 4d2c390f2 (provisionSessionWorkspaceOrTemporary): a new chat whose
+Node f3a3c3520 (provisionSessionWorkspaceOrTemporary): a new chat whose
 session folder cannot be made (Windows Controlled Folder Access refusing
 Documents\Alma, a full or read-only disk) takes a temporary folder under
 userData. Go's idleProvision returned a why on the failure, so such a send
@@ -27347,7 +27347,7 @@ the row goes, `workspace_deleted` broadcast. Go passes
 
 ## G337 — replayed tool calls always carry an object input
 
-Drift from b17c133f2 (modelMessageSanitizer.ts toolCallInputObject): Go's
+Drift from 08342bb15 (modelMessageSanitizer.ts toolCallInputObject): Go's
 `sanitizeModelMessages` gave only a missing input `{}`. A tool call whose
 arguments were never a JSON object (text, a truncated object, an array)
 went out as a JSON string, and strict OpenAI-compatible upstreams reject
@@ -27357,7 +27357,7 @@ holding an object is that object; anything else that is not an object is
 
 ## G338 — per-model API keys (key routes) in Go-built models
 
-Drift from e7a27687c (provider-key-routes.ts, alma-releases#894): a
+Drift from 97f1bfae4 (provider-key-routes.ts, alma-releases#894): a
 provider may hold key routes, each a key for listed models or `*` patterns.
 Node swaps the route's key in (providerForModel) in getRawAIModel and the
 turn's getAIModel, but the models Go builds itself (idle and Go-composed
@@ -27374,7 +27374,7 @@ stay with Node. A bug fix, no kill switch.
 
 ## G339 — a tool loaded on a direct call leaves no red card
 
-Drift from 6fefea1b6 (activeToolSet.ts hideLoadedToolErrors, Discord:
+Drift from f2d209145 (activeToolSet.ts hideLoadedToolErrors, Discord:
 tangcuyu). A by-name call to a catalog tool the turn left out is settled by
 the SDK as an "unavailable tool" error before the next step loads the tool
 (deferredToolsCalled) and the model calls it again, so the chat showed a
@@ -27385,7 +27385,7 @@ part; a made-up name's card stays.
 
 ## G340 — injected secrets reach ACP agents in Go
 
-737b96bb7 (Discord: tangcuyu): Settings → Secrets marked "Inject into
+7c8406b15 (Discord: tangcuyu): Settings → Secrets marked "Inject into
 agent shells" now go into an ACP agent's launch env (Claude Code, Codex and
 Antigravity run commands in shells of their own), under Alma's own launch
 vars. Go's ACP host (acpsession.GetOrCreate) started agents without them.
@@ -28283,7 +28283,7 @@ the daemon back, takes the next heartbeat), TestG403NativeGiveUpKillSwitch.
 
 ## G404 — a tool model that keeps running over the memory rewrite budget rests
 
-Since the 1.5s budget (51e19a3fc), a tool model that takes 3-5s to rewrite a
+Since the 1.5s budget (b05635f47), a tool model that takes 3-5s to rewrite a
 memory query (the user's deepseek-flash: all 82 of a day's retrievals ended
 in "Query rewriting took over 1.5s") made every turn wait the whole 1.5s for
 a rewrite it then threw away. After 3 overruns in a row for one tool model,
@@ -28646,10 +28646,10 @@ Node's wlroots pieces (screen-linux.ts via linuxscreen.Tools):
   window and writes its title as a window_title event (xdotool sees only
   XWayland windows there); X11 keeps xdotool and the native app's shot.
 
-Still Node-only on every platform (drift, next): 16efcabd5's power and
+Still Node-only on every platform (drift, next): 919f3282e's power and
 attention pacing (battery / Low Power / thermal / 5 min no input).
 
-## G434 — recorder power and attention pacing (Node 16efcabd5)
+## G434 — recorder power and attention pacing (Node 919f3282e)
 
 The Go recorder ported Node's pacing (activityRecorderPolicy.ts): pmset on
 macOS (battery, Low Power Mode, CPU_Speed_Limit < 100) and
@@ -28797,7 +28797,7 @@ their 500 in Go. Other start failures still go to Node.
 ## G449 — Bash writes into a project's additional folders without asking
 
 Node's Bash gate passes additionalPathsForWorkspacePath(cwd) to the
-analysis since 3adfd5f4c (a project spanning more folders): a write whose
+analysis since 4cdd7e7a9 (a project spanning more folders): a write whose
 absolute target is in one of them needs no approval. Go's gate (and its
 skip check before Node's) asked. bashExtraRoots reads the project's
 additional_paths (a worktree without its own has its project's) and

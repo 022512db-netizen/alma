@@ -26,7 +26,7 @@
 | 时间 | 事件 | Commit |
 |------|------|--------|
 | 2026-07-20 22:58 | 引入结构化错误暴露与模型保留机制 | `48671875` |
-| 2026-07-20 23:36 | 补全流式传输错误细节提取与展示 | `80c030cc` |
+| 2026-07-20 23:36 | 补全流式传输错误细节提取与展示 | `aed924d0` |
 
 ## 根因分析
 
@@ -84,7 +84,7 @@ function parseProviderError(value: unknown): { message?: string; type?: string; 
 **修复**：在 `toPublicGenerationError` 中增加对 SSE 错误直接带有 `error`/`type`/`code` 属性的处理路径，并在 `parseProviderError` 中递归解析 `metadata.raw`（最大深度2），确保嵌套的提供商错误消息被提升为主要错误消息。同时新增单元测试验证该行为。
 
 ```typescript
-// 修复代码 - electron/generation-error.ts (提交 80c030cc 后)
+// 修复代码 - electron/generation-error.ts (提交 aed924d0 后)
 function parseProviderError(value: unknown, depth = 0): { message?: string; type?: string; code?: string } {
     const root = asRecord(value);
     const error = asRecord(root?.error) ?? root;
@@ -171,7 +171,7 @@ const handleModelChange = useCallback((modelId: string) => {
 **修复**：在格式化逻辑中加入 `Provider`、`Model`（去除前缀后的简短名称）字段的展示，并在没有 HTTP 状态、错误类型和代码时追加一条说明，提示上游流没有提供诊断信息。消息格式变为“具体错误消息\nProvider xxx · Model yyy · HTTP xxx · type · code”。
 
 ```typescript
-// 修复代码片段 - src/lib/generationError.ts (提交 80c030cc)
+// 修复代码片段 - src/lib/generationError.ts (提交 aed924d0)
 const provider = data.providerId?.trim();
 const model = data.model?.includes(':') ? data.model.slice(data.model.indexOf(':') + 1) : data.model?.trim();
 const metadata = [
@@ -192,7 +192,7 @@ if (data.details && details.statusCode === undefined && !details.type && !detail
 | Commit | 描述 |
 |--------|------|
 | `48671875` | fix(chat): preserve selected model and expose provider errors |
-| `80c030cc` | fix(chat): expose streaming provider error details |
+| `aed924d0` | fix(chat): expose streaming provider error details |
 
 ## 用户影响
 

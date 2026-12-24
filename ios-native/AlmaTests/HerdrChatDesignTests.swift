@@ -75,7 +75,7 @@ final class HerdrChatDesignTests: XCTestCase {
         let omp = AgentCommand.builtIn("omp").map(\.name)
         XCTAssertEqual(Array(omp.prefix(5)), ["model", "switch", "new", "clear", "compact"])
         XCTAssertEqual(omp.last, "quit")
-        XCTAssertTrue(omp.contains("tree")) // answered on the pane's screen since dda40b995
+        XCTAssertTrue(omp.contains("tree")) // answered on the pane's screen since 199396701
         XCTAssertEqual(AgentCommand.builtIn("omp").first { $0.name == "plan" }?.hint, "[prompt]")
     }
 

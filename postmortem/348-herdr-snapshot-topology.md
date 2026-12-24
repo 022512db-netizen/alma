@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-09 05:31:01 | 修复 iOS / Android 移动端拓扑增量处理，新增 HerdrSnapshotDelta | `9333a6aa` |
-| 2026-11-09 05:38:04 | 修复 Windows 下 pi agent 识别，新增包名匹配与 node_modules 路径提取 | `2ec7d67d` |
+| 2026-11-09 05:31:01 | 修复 iOS / Android 移动端拓扑增量处理，新增 HerdrSnapshotDelta | `aa64ec7a` |
+| 2026-11-09 05:38:04 | 修复 Windows 下 pi agent 识别，新增包名匹配与 node_modules 路径提取 | `4e98446c` |
 
 ## 根因分析
 
@@ -225,8 +225,8 @@ object HerdrSnapshotDelta {
 
 | Commit | 描述 |
 |--------|------|
-| `2ec7d67d` | fix(herdr): a pi running in a Windows herdr pane is a pi chat with its talk, not a bare shell — pi was known only by its process title, which a Windows command line doesn't carry (Discord: dahu_tutu) |
-| `9333a6aa` | fix(ios,android): the phone takes herdr topology as what changed, not the whole snapshot each time (#488) |
+| `4e98446c` | fix(herdr): a pi running in a Windows herdr pane is a pi chat with its talk, not a bare shell — pi was known only by its process title, which a Windows command line doesn't carry (Discord: dahu_tutu) |
+| `aa64ec7a` | fix(ios,android): the phone takes herdr topology as what changed, not the whole snapshot each time (#488) |
 
 ## 用户影响
 

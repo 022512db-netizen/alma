@@ -31,9 +31,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-11 01:26:48 | 修复图像重度轮次的安全压缩：引入 mid-turn 拆分与 wire-safe token 估算 | `e4374568` |
-| 2026-09-11 01:26:50 | 修复 DeepSeek 视觉模型图片投递：视觉模型改用 Responses 端点 | `d24f8cf1` |
-| 2026-09-11 01:37:58 | 强制 mid-turn 图像上下文预算：移除超限内联图片并添加摘要失败降级 | `685d71fc` |
+| 2026-09-11 01:26:48 | 修复图像重度轮次的安全压缩：引入 mid-turn 拆分与 wire-safe token 估算 | `a400fd0b` |
+| 2026-09-11 01:26:50 | 修复 DeepSeek 视觉模型图片投递：视觉模型改用 Responses 端点 | `c81e7340` |
+| 2026-09-11 01:37:58 | 强制 mid-turn 图像上下文预算：移除超限内联图片并添加摘要失败降级 | `0037d13b` |
 
 ## 根因分析
 
@@ -300,9 +300,9 @@ function fitToolResultImagesToBudget(
 
 | Commit | 描述 |
 |--------|------|
-| `e4374568` | 修复图像重度 Agent 轮次的安全压缩：新增 mid-turn split、wire-safe token 估算、结构化输出保留 |
-| `d24f8cf1` | 修复 DeepSeek 视觉模型图片投递：视觉模型使用 Responses 端点，保留 `input_image`，并强制 stateless 策略 |
-| `685d71fc` | 强制 mid-turn 图像上下文预算：移除超限内联图片，摘要模型失败时执行确定性安全降级 |
+| `a400fd0b` | 修复图像重度 Agent 轮次的安全压缩：新增 mid-turn split、wire-safe token 估算、结构化输出保留 |
+| `c81e7340` | 修复 DeepSeek 视觉模型图片投递：视觉模型使用 Responses 端点，保留 `input_image`，并强制 stateless 策略 |
+| `0037d13b` | 强制 mid-turn 图像上下文预算：移除超限内联图片，摘要模型失败时执行确定性安全降级 |
 
 ## 用户影响
 

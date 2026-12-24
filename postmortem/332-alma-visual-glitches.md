@@ -8,7 +8,7 @@
 | **严重级别** | P3 - 一般 (视觉/UI 缺陷, 不涉及数据安全) |
 | **影响范围** | iOS 原生端使用 Alma 聊天列表及 Mascot 形象页面的用户；浅色主题下聊天列表卡片视觉异常，以及 Alma 加载期间收到 mood 时形象消失 |
 | **发生时间** | 2026-11-05 01:34:57 ~ 01:55:29 (+0800) |
-| **持续时间** | 约 21 分钟（两个修复提交之间的窗口；实际问题可能自 `71ecbe8c` 后已存在） |
+| **持续时间** | 约 21 分钟（两个修复提交之间的窗口；实际问题可能自 `9ac89c84` 后已存在） |
 | **修复 Commits** | 2 个 |
 
 ## 事故描述
@@ -17,7 +17,7 @@
 
 1. **聊天列表中的 Alma 卡片呈现“脏污”外观**。在 iOS 浅色主题下，Alma 聊天列表卡片使用近乎白色的毛玻璃材质，边缘在白色列表背景上几乎不可见；唯一能区分卡片边界的是紧密、浓重的灰色阴影。该阴影被列表 cell 裁切后形成灰色光晕，使卡片看起来像一块被抹脏的区域。
 
-2. **Alma 加载期间收到 mood 时，形象完全消失**。此前某次修改（`71ecbe8c`）使 App 在页面加载完成时会重复当前 mood。当 mood 在 Mascot 脚本尚未完成初始化时到达，页面顶部过早调用 `setMood`，触碰了尚未初始化的 `talk`/`LINES` 词法绑定，抛出 JavaScript `ReferenceError`，导致脚本整体停止执行，最终只绘制出一个空圆盘。
+2. **Alma 加载期间收到 mood 时，形象完全消失**。此前某次修改（`9ac89c84`）使 App 在页面加载完成时会重复当前 mood。当 mood 在 Mascot 脚本尚未完成初始化时到达，页面顶部过早调用 `setMood`，触碰了尚未初始化的 `talk`/`LINES` 词法绑定，抛出 JavaScript `ReferenceError`，导致脚本整体停止执行，最终只绘制出一个空圆盘。
 
 这两个问题均为视觉/UI 层缺陷，不影响消息发送、线程进入等核心功能，但会影响用户对 Alma 形象状态的感知和整体视觉质感。
 
@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-05 01:34:57 | 修复 Alma 加载期间收到 mood 时脚本抛错、形象消失的问题 | `d7b37ca4` |
-| 2026-11-05 01:55:29 | 修复 Alma 聊天列表卡片毛玻璃+阴影导致的脏污外观 | `b5a4754f` |
+| 2026-11-05 01:34:57 | 修复 Alma 加载期间收到 mood 时脚本抛错、形象消失的问题 | `cf6ea5e1` |
+| 2026-11-05 01:55:29 | 修复 Alma 聊天列表卡片毛玻璃+阴影导致的脏污外观 | `c88022a2` |
 
 ## 根因分析
 
@@ -74,7 +74,7 @@ static let entryShadow = dynA(0x1F2D46, 0.07, 0x000000, 0.25)
 
 **问题**：
 
-自 `71ecbe8c` 后，App 会在页面加载完成时重放当前 mood。但 Mascot 脚本在顶部仍处于模块脚本初始化阶段时就执行：
+自 `9ac89c84` 后，App 会在页面加载完成时重放当前 mood。但 Mascot 脚本在顶部仍处于模块脚本初始化阶段时就执行：
 
 ```javascript
 // 问题代码：位于依赖声明之前
@@ -121,14 +121,14 @@ if (window.__mood) setMood(window.__mood);
 | 问题 | 根因 |
 |------|------|
 | 初始聊天列表卡片实现 | 复用页面级毛玻璃+阴影组合，未考虑列表 cell 的裁切上下文 |
-| 关联 `71ecbe8c` 后的 mood 重放逻辑 | 在 Mascot 脚本依赖声明前过早消费 `window.__mood`，触发 TDZ |
+| 关联 `9ac89c84` 后的 mood 重放逻辑 | 在 Mascot 脚本依赖声明前过早消费 `window.__mood`，触发 TDZ |
 
 ## 修复事故的 Commits
 
 | Commit | 描述 |
 |--------|------|
-| `d7b37ca4` | fix(ios): Alma's face no longer vanishes when a mood arrives while she loads |
-| `b5a4754f` | fix(ios): Alma's card on the chat list is clean instead of smudged |
+| `cf6ea5e1` | fix(ios): Alma's face no longer vanishes when a mood arrives while she loads |
+| `c88022a2` | fix(ios): Alma's card on the chat list is clean instead of smudged |
 
 ## 用户影响
 

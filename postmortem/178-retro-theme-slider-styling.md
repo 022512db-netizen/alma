@@ -29,9 +29,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-30 20:06 | 修复通用 widget 滑块：移除原生外观，重绘 XP/Longhorn 轨道并居中缩略图 | `72e0967b` |
-| 2026-07-30 20:27 | 精确还原 WinXP 滑块：2px 蚀刻凹槽轨道 + 绿色盾牌缩略图 SVG，排除焦点虚线 | `2cf271b8` |
-| 2026-07-30 20:53 | 精确还原 Win98 滑块：2px 黑线轨道 + 银色尖头缩略图 SVG，统一 Radix 与 widget 样式 | `c0b04207` |
+| 2026-07-30 20:06 | 修复通用 widget 滑块：移除原生外观，重绘 XP/Longhorn 轨道并居中缩略图 | `899bafd3` |
+| 2026-07-30 20:27 | 精确还原 WinXP 滑块：2px 蚀刻凹槽轨道 + 绿色盾牌缩略图 SVG，排除焦点虚线 | `1114cc82` |
+| 2026-07-30 20:53 | 精确还原 Win98 滑块：2px 黑线轨道 + 银色尖头缩略图 SVG，统一 Radix 与 widget 样式 | `eb4f397d` |
 
 ## 根因分析
 
@@ -181,9 +181,9 @@ input[type="range"]:focus { outline: none; }
 
 | Commit | 描述 |
 |--------|------|
-| `72e0967b` | fix(themes): widget range inputs — appearance:none, real XP track, centered thumb |
-| `2cf271b8` | fix(winxp): the real XP slider — green shield thumb on the 2px etched groove |
-| `c0b04207` | fix(win98): the real 98 slider — pointed silver thumb on the 2px black line |
+| `899bafd3` | fix(themes): widget range inputs — appearance:none, real XP track, centered thumb |
+| `1114cc82` | fix(winxp): the real XP slider — green shield thumb on the 2px etched groove |
+| `eb4f397d` | fix(win98): the real 98 slider — pointed silver thumb on the 2px black line |
 
 ## 用户影响
 

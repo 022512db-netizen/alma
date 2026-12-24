@@ -7,10 +7,10 @@
 | **事故 ID** | PM-011 |
 | **严重级别** | P0 - 严重（计费失败 + 全 provider 静默浪费 token） |
 | **影响范围** | 所有 provider（静默浪费 token）；claude-subscription HTTP 直连（硬报错，无法生成） |
-| **引入时间** | 2026-01-08（commit `c2cd24525`） |
+| **引入时间** | 2026-01-08（commit `fc517adbb`） |
 | **暴露时间** | 2026-06-20（恢复 HTTP 订阅 + 破解 cch 之后） |
 | **潜伏时长** | ~5 个月 |
-| **根因修复** | `40780be1` |
+| **根因修复** | `0ca55023` |
 | **防御加固** | 本次（INVARIANT GUARD + 本文档） |
 
 ## 事故描述
@@ -22,7 +22,7 @@
 
 ## 根因
 
-`c2cd24525`（"fix: enable ToolSearch to dynamically activate discovered tools in same turn"）为了让 ToolSearch 能在**同一轮**激活发现的工具，做了两件事：
+`fc517adbb`（"fix: enable ToolSearch to dynamically activate discovered tools in same turn"）为了让 ToolSearch 能在**同一轮**激活发现的工具，做了两件事：
 
 1. 把 `selectedTools` 从 `resolveToolSelection(effectiveToolKeys)`（**只有被选中的几个**）改成 `resolveAllAvailableTools()`（**全量 145**）—— 这样任何被发现的工具都已在目录里，可被 `activeTools` 激活。意图正确。
 2. 用 `activeTools` 限制初始暴露的工具集 —— **但这段写在 `if (effectiveToolKeys.length > 0)` 里**。
@@ -48,14 +48,14 @@ const filteredTools = activeTools != null
 | 01-08 ~ 04-04 | HTTP cloaking | bug 已埋,但 Anthropic **当时没有工具数检查** → 145 静默被接收,只浪费 token |
 | 04-04 | —— | Anthropic 上线 client-identity 检查 → cloaking 整体失效(切 CLI 的导火索) |
 | 04-04 ~ 06-02 | (挣扎) | HTTP 订阅全废 |
-| 06-02 `e66b110e` | 切 `claude -p` CLI | CLI 用自己的 frozen tools.json,**完全绕过这条 activeTools 代码** |
+| 06-02 `ac73e52c` | 切 `claude -p` CLI | CLI 用自己的 frozen tools.json,**完全绕过这条 activeTools 代码** |
 | 06-20 | HTTP + 破解 cch | cch 过了客户端校验,但工具数检查把潜伏的 145 泄漏**第一次照成硬报错** |
 
 非订阅 provider 没有工具数检查,所以即使一直在白发 145 个工具,也从不报错 —— 无人发现。
 
 ## 修复
 
-1. **根因(`40780be1`)**:去掉 `if (effectiveToolKeys.length > 0)` 这道门,**永远**构建一个小的 `initialActiveTools`(ToolSearch + 生成式 UI + run_script/Task ≈ 8 个),哪怕 auto 选空。wire 永远是个位数,ToolSearch 照常动态发现其余工具。
+1. **根因(`0ca55023`)**:去掉 `if (effectiveToolKeys.length > 0)` 这道门,**永远**构建一个小的 `initialActiveTools`(ToolSearch + 生成式 UI + run_script/Task ≈ 8 个),哪怕 auto 选空。wire 永远是个位数,ToolSearch 照常动态发现其余工具。
 2. **防御加固(本次)**:在 streamText 调用前加 **INVARIANT GUARD** —— 若 `activeTools` 缺位且目录 > 40,`captureWarning()`(console.error + Sentry,**绝不静默**)并兜底回退到最小工具集。这样任何**未来的**代码路径再次丢掉过滤器,都会被立刻照亮 + 自动止损,而不是再潜伏 5 个月。
 
 ## 经验教训

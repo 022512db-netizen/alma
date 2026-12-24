@@ -27,9 +27,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-22 18:23 | perf(timeline): 卡片打开时正确定位并移除 blur 合成开销 | `41f72ed8` |
-| 2026-08-22 18:49 | fix(timeline): `+` 按钮回到卡片内部；移除 CDN twemoji 加载抖动 | `913c0cfb` |
-| 2026-08-22 18:57 | fix(timeline): 卡片跟随指针，驻留逻辑仅保护横向抓取动作 | `430bc40d` |
+| 2026-08-22 18:23 | perf(timeline): 卡片打开时正确定位并移除 blur 合成开销 | `b1a57d03` |
+| 2026-08-22 18:49 | fix(timeline): `+` 按钮回到卡片内部；移除 CDN twemoji 加载抖动 | `dbeb5947` |
+| 2026-08-22 18:57 | fix(timeline): 卡片跟随指针，驻留逻辑仅保护横向抓取动作 | `975cec11` |
 
 ## 根因分析
 
@@ -187,15 +187,15 @@ const activeY = Math.min(rawActiveY, trackHeight - clampHeight / 2);
 | 问题 | 根因 |
 |------|------|
 | 初始时间线悬停卡片实现 | 交互逻辑未区分扫描手势与抓取手势；首帧定位状态未与指针同步；使用高成本模糊和远程图片 |
-| `41f72ed8`（短暂回归源） | 移除 `backdrop-blur-md` 时未识别其作为绝对定位包含块的作用，导致 `+` 按钮短暂越界，随后由 `913c0cfb` 修复 |
+| `b1a57d03`（短暂回归源） | 移除 `backdrop-blur-md` 时未识别其作为绝对定位包含块的作用，导致 `+` 按钮短暂越界，随后由 `dbeb5947` 修复 |
 
 ## 修复事故的 Commits
 
 | Commit | 描述 |
 |--------|------|
-| `41f72ed8` | perf(timeline): 卡片打开时正确定位并移除 blur 合成开销 |
-| `913c0cfb` | fix(timeline): `+` 按钮回到卡片内部；移除 CDN twemoji 加载抖动 |
-| `430bc40d` | fix(timeline): 卡片跟随指针，驻留逻辑仅保护横向抓取动作 |
+| `b1a57d03` | perf(timeline): 卡片打开时正确定位并移除 blur 合成开销 |
+| `dbeb5947` | fix(timeline): `+` 按钮回到卡片内部；移除 CDN twemoji 加载抖动 |
+| `975cec11` | fix(timeline): 卡片跟随指针，驻留逻辑仅保护横向抓取动作 |
 
 ## 用户影响
 

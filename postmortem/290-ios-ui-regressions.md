@@ -25,8 +25,8 @@ iOS 1.65 版本的一次视觉改版引入了两类用户体验回归。
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-29 01:09:39 | 修复 Agents 首页：恢复工作区栏与 Needs-you 横向卡片，简化 agent 图标 | `b7d972b2` |
-| 2026-10-29 01:13:14 | 修复项目列表：标题可读性、行高与分组间距；版本号升至 1.66 | `72aac74d` |
+| 2026-10-29 01:09:39 | 修复 Agents 首页：恢复工作区栏与 Needs-you 横向卡片，简化 agent 图标 | `c03f6e04` |
+| 2026-10-29 01:13:14 | 修复项目列表：标题可读性、行高与分组间距；版本号升至 1.66 | `4280150e` |
 
 ## 根因分析
 
@@ -448,8 +448,8 @@ struct AgentIcon: View {
 
 | Commit | 描述 |
 |--------|------|
-| `b7d972b2` | fix(ios): agents home goes back to the workspace bar and Needs-you cards, with plain icons |
-| `72aac74d` | fix(ios): Projects list titles are readable and the gaps between projects are even; iOS 1.66 |
+| `c03f6e04` | fix(ios): agents home goes back to the workspace bar and Needs-you cards, with plain icons |
+| `4280150e` | fix(ios): Projects list titles are readable and the gaps between projects are even; iOS 1.66 |
 
 ## 用户影响
 

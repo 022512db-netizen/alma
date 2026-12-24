@@ -1,6 +1,6 @@
 package turns
 
-// G339: drift from 6fefea1b6 (activeToolSet.ts hideLoadedToolErrors). A
+// G339: drift from f2d209145 (activeToolSet.ts hideLoadedToolErrors). A
 // direct call to a catalog tool the turn left out is settled by the SDK as
 // an error card ("Model tried to call unavailable tool 'Edit'. Available
 // tools: …") before the next step loads the tool and the model calls it

@@ -8,15 +8,15 @@
 | **严重级别** | P1（核心交互 Regenerate 完全不可用） |
 | **影响范围** | 所有 regenerate 操作（assistant / user message 两条入口） |
 | **发生时间** | 2026-07-18 |
-| **修复 Commits** | `06cc12be`、`46031b1f`、`14112c74`、reason 字段协议加固 |
+| **修复 Commits** | `2fac17f0`、`77a8151e`、`b5deebfe`、reason 字段协议加固 |
 
 ## 事故描述
 
 点击 Regenerate 后出现三段式闪烁：下方消息消失 → 立即闪回 → 数秒后才真正消失并开始重新生成。实际是**三个独立 bug 叠加**：
 
-1. **VanishGuard 误复活**（修于 `06cc12be`）：retry 从"旧版本移除"到"新版本首次广播"之间有数秒窗口，slot 连续性豁免在窗口内不可能成立，守卫把用户正要重新生成的消息复活。
-2. **ref 回调渲染环**（修于 `46031b1f`）：scrollerRef 回调里无条件 setState，而 Virtuoso 会用同一元素反复调用该回调 → setState→render→回调→setState 死环，列表被饿死（0 行/空行闪烁）。
-3. **歧义广播清掉 retry 状态**（修于 `14112c74` + 协议加固）：`stopGeneration` 对空闲线程也无条件广播 `thread_generating:false`（解卡陈旧 STOP 按钮的既有设计），与"turn 真正结束"共用同一事件。retry 入口防御性调用 stop → 假"完成"帧在点击后 ~50ms 到达 → Chat 的完成处理器清掉 retryingMessageId → 刚隐藏的消息闪回。
+1. **VanishGuard 误复活**（修于 `2fac17f0`）：retry 从"旧版本移除"到"新版本首次广播"之间有数秒窗口，slot 连续性豁免在窗口内不可能成立，守卫把用户正要重新生成的消息复活。
+2. **ref 回调渲染环**（修于 `77a8151e`）：scrollerRef 回调里无条件 setState，而 Virtuoso 会用同一元素反复调用该回调 → setState→render→回调→setState 死环，列表被饿死（0 行/空行闪烁）。
+3. **歧义广播清掉 retry 状态**（修于 `b5deebfe` + 协议加固）：`stopGeneration` 对空闲线程也无条件广播 `thread_generating:false`（解卡陈旧 STOP 按钮的既有设计），与"turn 真正结束"共用同一事件。retry 入口防御性调用 stop → 假"完成"帧在点击后 ~50ms 到达 → Chat 的完成处理器清掉 retryingMessageId → 刚隐藏的消息闪回。
 
 ## 根因分析（第 3 条的结构性教训）
 
@@ -26,7 +26,7 @@
 
 ## 修复方案
 
-1. **调用侧**（`14112c74`）：retry 只在 `isLoading` 时才调用 stopGeneration——空闲时 stop 本无意义。
+1. **调用侧**（`b5deebfe`）：retry 只在 `isLoading` 时才调用 stopGeneration——空闲时 stop 本无意义。
 2. **协议层根治**：解卡分支广播携带 `reason: 'reset'`；客户端 `thread_generating` 处理器以 `isTurnTransition = reason !== 'reset'` 门控所有完成型副作用（retry 清理、技能 pin 释放、图片占位、阶段指示器），标志位同步保持无条件（解卡语义不受影响）。
 
 ## 预防措施（不变量）

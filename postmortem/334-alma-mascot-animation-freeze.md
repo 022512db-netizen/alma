@@ -28,9 +28,9 @@ Alma 是 iOS 客户端中内嵌在 `WKWebView` 里的 WebGL 动画吉祥物。�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-05 02:08 | 修复核心冻结问题：重构帧循环、加入 watchdog、WebGL context lost 恢复及 WebView 进程终止恢复 | `c5c923b2` |
-| 2026-11-05 02:55 | 补齐冻结修复仍遗漏的边界场景：无 WebGL context、隐藏/恢复竞态、`sessionStorage` 不可用问题 | `088aa76b` |
-| 2026-11-05 03:00 | 修复动画卡顿：将运动动画提升到屏幕刷新率，面部纹理改为按需重绘 | `7623f5da` |
+| 2026-11-05 02:08 | 修复核心冻结问题：重构帧循环、加入 watchdog、WebGL context lost 恢复及 WebView 进程终止恢复 | `34e1cdc1` |
+| 2026-11-05 02:55 | 补齐冻结修复仍遗漏的边界场景：无 WebGL context、隐藏/恢复竞态、`sessionStorage` 不可用问题 | `12c2c97d` |
+| 2026-11-05 03:00 | 修复动画卡顿：将运动动画提升到屏幕刷新率，面部纹理改为按需重绘 | `83b0f79c` |
 
 ## 根因分析
 
@@ -277,9 +277,9 @@ if (rafDead && !tmId) tmId = setTimeout(tick, 16);
 
 | Commit | 描述 |
 |--------|------|
-| `c5c923b2` | fix(ios): Alma's face never freezes mid-animation — 重构帧循环、加入 watchdog、WebGL context 丢失恢复、WebContent 进程终止恢复 |
-| `088aa76b` | fix(ios): Alma's face recovers in the cases the freeze fix still missed — 处理无 WebGL context、resume 竞态、`sessionStorage` 不可用 |
-| `7623f5da` | fix(ios): Alma moves smoothly at the display's rate again — 分离廉价 GPU motion 与昂贵 face texture 重绘，提升运动动画帧率 |
+| `34e1cdc1` | fix(ios): Alma's face never freezes mid-animation — 重构帧循环、加入 watchdog、WebGL context 丢失恢复、WebContent 进程终止恢复 |
+| `12c2c97d` | fix(ios): Alma's face recovers in the cases the freeze fix still missed — 处理无 WebGL context、resume 竞态、`sessionStorage` 不可用 |
+| `83b0f79c` | fix(ios): Alma moves smoothly at the display's rate again — 分离廉价 GPU motion 与昂贵 face texture 重绘，提升运动动画帧率 |
 
 ## 用户影响
 

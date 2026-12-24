@@ -35,8 +35,8 @@ bug。
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-30 10:01 | 桌面端/Web 端修复：新增 `joinReasoningParts`，按 token 片段与段落启发式拼接 reasoning | `7944ddf2` |
-| 2026-09-30 23:33 | iOS 原生端修复：移植相同拼接规则到 `ReasoningRow.joined` | `4f5a79de` |
+| 2026-09-30 10:01 | 桌面端/Web 端修复：新增 `joinReasoningParts`，按 token 片段与段落启发式拼接 reasoning | `da813e2a` |
+| 2026-09-30 23:33 | iOS 原生端修复：移植相同拼接规则到 `ReasoningRow.joined` | `1d773468` |
 
 ## 根因分析
 
@@ -188,8 +188,8 @@ it('keeps whole summary paragraphs apart', () => {
 
 | Commit | 描述 |
 |--------|------|
-| `7944ddf2` | 桌面端/Web 端：新增 `joinReasoningParts`，识别短单行 token 片段和完整段落，修复 reasoning 每词换行问题 |
-| `4f5a79de` | iOS 原生端：在 `ReasoningRow` 中移植相同拼接规则，替换 `joined(separator: "\n\n")` |
+| `da813e2a` | 桌面端/Web 端：新增 `joinReasoningParts`，识别短单行 token 片段和完整段落，修复 reasoning 每词换行问题 |
+| `1d773468` | iOS 原生端：在 `ReasoningRow` 中移植相同拼接规则，替换 `joined(separator: "\n\n")` |
 
 ## 用户影响
 

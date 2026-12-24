@@ -10,7 +10,7 @@ import (
 )
 
 // hdsParentUnderRef is hdsParentUnder as it was before it skipped the
-// tabs that cannot be under another (9df533d4d), without dropping loops:
+// tabs that cannot be under another (a61d4f89e), without dropping loops:
 // which tab of a loop it drops hangs on map order.
 func hdsParentUnderRef(snap herdr.Snapshot) map[string]string {
 	var under map[string]string

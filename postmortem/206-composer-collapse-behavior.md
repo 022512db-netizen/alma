@@ -27,10 +27,10 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-27 16:15 | fix(preview): 同心圆角修正，且点击模型选择器不再折叠 composer | `a40f9272` |
-| 2026-08-27 17:20 | fix(preview): 停止追问焦点去了哪里，改为询问是否有菜单打开 | `095004f8` |
-| 2026-08-27 17:30 | fix(preview): 展开后的第一次点击被自己的守卫吞掉 | `8f2ed0e8` |
-| 2026-08-27 17:34 | fix(preview): 点击 composer 外部空白处恢复折叠行为 | `6d4a6760` |
+| 2026-08-27 16:15 | fix(preview): 同心圆角修正，且点击模型选择器不再折叠 composer | `23da014d` |
+| 2026-08-27 17:20 | fix(preview): 停止追问焦点去了哪里，改为询问是否有菜单打开 | `a6f7ae45` |
+| 2026-08-27 17:30 | fix(preview): 展开后的第一次点击被自己的守卫吞掉 | `fa01e423` |
+| 2026-08-27 17:34 | fix(preview): 点击 composer 外部空白处恢复折叠行为 | `ca33304d` |
 
 ## 根因分析
 
@@ -217,10 +217,10 @@ export function dockManualMaxWidth({ windowWidth, sidebarCollapsed, mainSidebarW
 
 | Commit | 描述 |
 |--------|------|
-| `a40f9272` | 初步修复：同心圆角（临时采用 32px 字面量）；点击模型选择器时通过保护 `focus on body` 与 `:hover` 防止折叠 |
-| `095004f8` | 将折叠规则抽取为纯函数 `shouldCollapseComposer` 并附带 7 个单元测试；将圆角修正为基于 rem 的 `calc(1.875rem+2px)` |
-| `8f2ed0e8` | 防闪烁守卫增加 150ms 自动过期；`shouldCollapseComposer` 新增 `pointerGuardActive` 信号；同批次修复手动拖拽面板宽度钳制公式 |
-| `6d4a6760` | 移除 `activeIsNowhere` 信号，消除"点击外部空白处无法折叠"的回归 |
+| `23da014d` | 初步修复：同心圆角（临时采用 32px 字面量）；点击模型选择器时通过保护 `focus on body` 与 `:hover` 防止折叠 |
+| `a6f7ae45` | 将折叠规则抽取为纯函数 `shouldCollapseComposer` 并附带 7 个单元测试；将圆角修正为基于 rem 的 `calc(1.875rem+2px)` |
+| `fa01e423` | 防闪烁守卫增加 150ms 自动过期；`shouldCollapseComposer` 新增 `pointerGuardActive` 信号；同批次修复手动拖拽面板宽度钳制公式 |
+| `ca33304d` | 移除 `activeIsNowhere` 信号，消除"点击外部空白处无法折叠"的回归 |
 
 ## 用户影响
 

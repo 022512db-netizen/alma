@@ -15,20 +15,20 @@
 
 本次事故的核心是 Alma iOS 原生应用中的个人页（PersonalHomeView）与侧边栏入口在多设备形态下的布局和导航适配缺陷。在 iPad 和 iPhone Duo 这类双栏布局中，Alma 个人对话原先完全无法从列表进入：列表仍然作为主页面保留，但没有任何入口可以打开个人对话、Routines 或规则页面。用户无法在双栏模式下向 Alma 发送任务，也无法查看或运行 Routines。
 
-首次提交（`4b82ed28`）引入了 `PersonalRoute.home` 路由，并在列表顶部增加了一个固定的 Alma 行作为入口。但这一行最初使用了与普通聊天行相似的样式，随后在后续提交中经历了从“App 图标 + 副标题”到“GroupHeader 样式”，再到“Alma 头像 + 文本”的多次反复调整。与此同时，个人页顶部的导航栏、Mascot 吉祥物、Chat/Routines 切换器以及搜索按钮的布局也进行了多次重构：Mascot 从切换器下方移到上方，名称标签被移除，双栏场景下侧边栏一度拆出 Routines 独立行，随后又回归单行。
+首次提交（`83590474`）引入了 `PersonalRoute.home` 路由，并在列表顶部增加了一个固定的 Alma 行作为入口。但这一行最初使用了与普通聊天行相似的样式，随后在后续提交中经历了从“App 图标 + 副标题”到“GroupHeader 样式”，再到“Alma 头像 + 文本”的多次反复调整。与此同时，个人页顶部的导航栏、Mascot 吉祥物、Chat/Routines 切换器以及搜索按钮的布局也进行了多次重构：Mascot 从切换器下方移到上方，名称标签被移除，双栏场景下侧边栏一度拆出 Routines 独立行，随后又回归单行。
 
-最后一个提交（`73226dc1`）专门解决了 Duo 竖栏模式下导航栏缺失的问题：在竖屏 Duo 上，系统将导航栏竖立在右边缘，个人页原先的浮动按钮布局无法兼顾该场景，因此最终将 Chat、Routines 和 About you 移入导航栏工具栏。整个修复过程暴露了多设备形态布局设计的职责划分不清、视觉规范不统一以及缺乏跨形态测试的问题。
+最后一个提交（`6c8510e8`）专门解决了 Duo 竖栏模式下导航栏缺失的问题：在竖屏 Duo 上，系统将导航栏竖立在右边缘，个人页原先的浮动按钮布局无法兼顾该场景，因此最终将 Chat、Routines 和 About you 移入导航栏工具栏。整个修复过程暴露了多设备形态布局设计的职责划分不清、视觉规范不统一以及缺乏跨形态测试的问题。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-04 02:51 | 修复 iPad 或 Duo 无法从固定的 Alma 行进入个人对话的问题 | `4b82ed28` |
-| 2026-11-04 03:09 | 调整个人页浮动布局与侧边栏行样式，补充列按钮 | `f90d33e8` |
-| 2026-11-04 03:33 | 调整头部层级：Alma 置顶，Chat/Routines 切换器移到其下方 | `e2d04cba` |
-| 2026-11-04 03:37 | 移除 Mascot 名称标签，仅保留面部状态 | `807a3f72` |
-| 2026-11-04 03:57 | 双栏列表中将 Alma 头像与 Routines 拆为侧边栏前两行，添加头像资源 | `17c1f588` |
-| 2026-11-04 04:10 | 适配 Duo 竖栏导航栏，恢复单行 Alma 头像入口，导航按钮移入工具栏 | `73226dc1` |
+| 2026-11-04 02:51 | 修复 iPad 或 Duo 无法从固定的 Alma 行进入个人对话的问题 | `83590474` |
+| 2026-11-04 03:09 | 调整个人页浮动布局与侧边栏行样式，补充列按钮 | `4906f683` |
+| 2026-11-04 03:33 | 调整头部层级：Alma 置顶，Chat/Routines 切换器移到其下方 | `500cbe80` |
+| 2026-11-04 03:37 | 移除 Mascot 名称标签，仅保留面部状态 | `27cbb8b6` |
+| 2026-11-04 03:57 | 双栏列表中将 Alma 头像与 Routines 拆为侧边栏前两行，添加头像资源 | `30d3f890` |
+| 2026-11-04 04:10 | 适配 Duo 竖栏导航栏，恢复单行 Alma 头像入口，导航按钮移入工具栏 | `6c8510e8` |
 
 ## 根因分析
 
@@ -244,7 +244,7 @@ let row = rowLink(PersonalRoute.home) {
 
 **文件**: `ios-native/Alma/Personal/PersonalHomeView.swift`、`ios-native/Alma/Chat/ChatView.swift`
 
-**问题**：iPhone Duo 侧放时，系统会将导航栏竖在右边缘，而不是顶部。个人页此前一直使用 `.toolbar(.hidden, for: .navigationBar)`，导致在 Duo 竖栏模式下既没有 Chat/Routines 切换，也没有 About you 按钮。原先 `17c1f588` 提交曾尝试在侧边栏中放入 Routines 行，但该方案在 Duo 竖栏下并不可用：竖栏时列表可能被折叠，用户仍无法访问 Routines。同时，`ChatView` 对个人对话也一直显示标题和模型切换按钮，与 Alma 个人页希望用 Mascot 代替标题的设计不符。
+**问题**：iPhone Duo 侧放时，系统会将导航栏竖在右边缘，而不是顶部。个人页此前一直使用 `.toolbar(.hidden, for: .navigationBar)`，导致在 Duo 竖栏模式下既没有 Chat/Routines 切换，也没有 About you 按钮。原先 `30d3f890` 提交曾尝试在侧边栏中放入 Routines 行，但该方案在 Duo 竖栏下并不可用：竖栏时列表可能被折叠，用户仍无法访问 Routines。同时，`ChatView` 对个人对话也一直显示标题和模型切换按钮，与 Alma 个人页希望用 Mascot 代替标题的设计不符。
 
 ```swift
 // 问题代码：个人页隐藏导航栏
@@ -303,12 +303,12 @@ ToolbarItem(placement: .principal) {
 
 | Commit | 描述 |
 |--------|------|
-| `4b82ed28` | 修复 iPad 或 Duo 无法从固定 Alma 行进入个人对话的问题，新增 `PersonalRoute.home` 与列表入口 |
-| `f90d33e8` | 个人页在双栏下浮动显示 Alma 和列按钮；侧边栏行改为 GroupHeader 样式 |
-| `e2d04cba` | 调整个人页头部层级：Alma 置顶，Chat/Routines 切换器移到其下方 |
-| `807a3f72` | 移除 Mascot 名称标签，仅保留面部状态并通过 accessibility label 提供描述 |
-| `17c1f588` | 双栏侧边栏中将 Alma 头像与 Routines 拆为前两行，引入 `PersonalSidebarRow` 和头像资源 |
-| `73226dc1` | 适配 Duo 竖栏导航栏，恢复单行 Alma 头像入口，Chat/Routines/About you 移入工具栏；`ChatView` 对个人对话隐藏标题 |
+| `83590474` | 修复 iPad 或 Duo 无法从固定 Alma 行进入个人对话的问题，新增 `PersonalRoute.home` 与列表入口 |
+| `4906f683` | 个人页在双栏下浮动显示 Alma 和列按钮；侧边栏行改为 GroupHeader 样式 |
+| `500cbe80` | 调整个人页头部层级：Alma 置顶，Chat/Routines 切换器移到其下方 |
+| `27cbb8b6` | 移除 Mascot 名称标签，仅保留面部状态并通过 accessibility label 提供描述 |
+| `30d3f890` | 双栏侧边栏中将 Alma 头像与 Routines 拆为前两行，引入 `PersonalSidebarRow` 和头像资源 |
+| `6c8510e8` | 适配 Duo 竖栏导航栏，恢复单行 Alma 头像入口，Chat/Routines/About you 移入工具栏；`ChatView` 对个人对话隐藏标题 |
 
 ## 用户影响
 

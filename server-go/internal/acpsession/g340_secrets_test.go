@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// G340: acp-secrets-env.test.ts and the lifecycle cases of 737b96bb7.
+// G340: acp-secrets-env.test.ts and the lifecycle cases of 7c8406b15.
 func TestG340SecretsStamp(t *testing.T) {
 	if AcpSecretsStamp(nil) != "" || AcpSecretsStamp(map[string]string{}) != "" {
 		t.Fatal("no secrets: not empty")

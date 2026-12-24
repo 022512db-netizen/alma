@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-20 02:27 | fix(references): the time-clues date range is picked on the dialog's own calendar, not Chromium's date input | `309a0f8d` |
-| 2026-09-20 02:48 | fix(references): the time-clues calendar opens as a popover off the tab, not inline above the list | `49c43350` |
+| 2026-09-20 02:27 | fix(references): the time-clues date range is picked on the dialog's own calendar, not Chromium's date input | `e36be502` |
+| 2026-09-20 02:48 | fix(references): the time-clues calendar opens as a popover off the tab, not inline above the list | `98554f11` |
 
 ## 根因分析
 
@@ -278,8 +278,8 @@ const cells = Array.from({ length: 42 }, (_, index) => shiftCalendarDate(gridSta
 
 | Commit | 描述 |
 |--------|------|
-| `309a0f8d` | fix(references): the time-clues date range is picked on the dialog's own calendar, not Chromium's date input |
-| `49c43350` | fix(references): the time-clues calendar opens as a popover off the tab, not inline above the list |
+| `e36be502` | fix(references): the time-clues date range is picked on the dialog's own calendar, not Chromium's date input |
+| `98554f11` | fix(references): the time-clues calendar opens as a popover off the tab, not inline above the list |
 
 ## 用户影响
 

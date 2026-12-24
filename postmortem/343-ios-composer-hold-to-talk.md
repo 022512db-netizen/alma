@@ -21,8 +21,8 @@ iOS 原生端的“长按输入框说话”功能在键盘弹出或输入框已�
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-06 21:52:47 | 首次修复：为已聚焦输入框增加窗口级长按手势，恢复键盘弹出/已有文字场景下的长按说话 | `a4c71c46` |
-| 2026-11-06 22:22:54 | 二次修复：统一按住说话卡片与输入框为一整块玻璃面板，优化状态提示与呼吸圆点 | `e43979bf` |
+| 2026-11-06 21:52:47 | 首次修复：为已聚焦输入框增加窗口级长按手势，恢复键盘弹出/已有文字场景下的长按说话 | `e86627ba` |
+| 2026-11-06 22:22:54 | 二次修复：统一按住说话卡片与输入框为一整块玻璃面板，优化状态提示与呼吸圆点 | `a95f23b1` |
 
 ## 根因分析
 
@@ -252,8 +252,8 @@ private struct ListeningDot: View {
 
 | Commit | 描述 |
 |--------|------|
-| `a4c71c46` | fix(ios): long-press the composer to talk with the keyboard up or text typed |
-| `e43979bf` | fix(ios): hold-to-talk card and field read as one pane of glass (#472) |
+| `e86627ba` | fix(ios): long-press the composer to talk with the keyboard up or text typed |
+| `a95f23b1` | fix(ios): hold-to-talk card and field read as one pane of glass (#472) |
 
 ## 用户影响
 

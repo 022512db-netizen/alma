@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-15 01:03:22 | 提交 `142e8bde`，重构时间线索呈现与可靠源定位 | `142e8bde` |
-| 2026-09-15 01:45:53 | 提交 `38029fe4`，统一对话框对齐并紧凑布局 | `38029fe4` |
+| 2026-09-15 01:03:22 | 提交 `8476c184`，重构时间线索呈现与可靠源定位 | `8476c184` |
+| 2026-09-15 01:45:53 | 提交 `f7d65c3f`，统一对话框对齐并紧凑布局 | `f7d65c3f` |
 
 ## 根因分析
 
@@ -201,8 +201,8 @@ function TimeClueRow(...) {
 
 | Commit | 描述 |
 |--------|------|
-| `142e8bde` | fix: refine time clues timeline and reliable source positioning |
-| `38029fe4` | fix(time-clues): unify dialog alignment and compact layout |
+| `8476c184` | fix: refine time clues timeline and reliable source positioning |
+| `f7d65c3f` | fix(time-clues): unify dialog alignment and compact layout |
 
 ## 用户影响
 

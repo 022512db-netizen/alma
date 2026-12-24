@@ -1,7 +1,7 @@
 package acpsession
 
 // G340: Settings → Secrets marked "Inject into agent shells" reach an ACP
-// agent too (737b96bb7, acp-session-manager.ts). Claude Code, Codex and
+// agent too (7c8406b15, acp-session-manager.ts). Claude Code, Codex and
 // Antigravity run commands in shells of their own, which inherit the
 // agent's env, so the secrets go into the agent's launch env (Alma's own
 // launch vars win over a same-named one). The stamp changes when a secret

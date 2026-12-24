@@ -25,7 +25,7 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-07 01:18 | 修复 ACP 技能路径注入；`herdr new` 识别信任屏并报告 `agent_blocked`；`herdr chats` 列出无 agent 的 pane | `52d514d7` |
+| 2026-11-07 01:18 | 修复 ACP 技能路径注入；`herdr new` 识别信任屏并报告 `agent_blocked`；`herdr chats` 列出无 agent 的 pane | `f16d88e9` |
 | 2026-11-07 01:25 | 修复 ACP 进程树清理、空闲会话回收、Stop 传递到 session/cancel；CLI 报告真实连接错误码 | `15864006` |
 
 ## 根因分析
@@ -240,7 +240,7 @@
 | Commit | 描述 |
 |--------|------|
 | `15864006` | fix(acp): kill the whole agent tree, reap idle agents, carry Stop to session/cancel; CLI reports real connect errors |
-| `52d514d7` | fix(acp,herdr): ACP agents get skill paths; herdr new reports a trust screen; chats lists agentless panes |
+| `f16d88e9` | fix(acp,herdr): ACP agents get skill paths; herdr new reports a trust screen; chats lists agentless panes |
 
 ## 用户影响
 

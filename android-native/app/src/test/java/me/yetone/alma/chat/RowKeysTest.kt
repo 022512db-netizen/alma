@@ -12,7 +12,7 @@ import java.time.Instant
  * bubble's place; a row keyed by it is composed again from scratch and loses
  * what it held (remembered state, an appear animation, its place in the
  * list). On the desktop that replayed the sent bubble's float-in, regressing
- * again and again; in herdr's chat here it faded the sent row out (bd528836d).
+ * again and again; in herdr's chat here it faded the sent row out (ebec0e8a7).
  */
 class RowKeysTest {
     private fun msg(id: String, role: MessageRole = MessageRole.User, meta: String = "{}") = ChatMessage(

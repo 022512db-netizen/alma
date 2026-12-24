@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-15 18:01 | 修复代理对非流式请求返回 SSE 导致的后台任务失败；补充真实工具模型测试错误上报 | `28eb2c16` |
-| 2026-09-15 18:15 | 修复 OpenCode Go `muse-spark/grok/gpt` 系列模型路由至 Responses API | `8e3a7bcc` |
+| 2026-09-15 18:01 | 修复代理对非流式请求返回 SSE 导致的后台任务失败；补充真实工具模型测试错误上报 | `ca5c3eeb` |
+| 2026-09-15 18:15 | 修复 OpenCode Go `muse-spark/grok/gpt` 系列模型路由至 Responses API | `b076b028` |
 
 ## 根因分析
 
@@ -177,8 +177,8 @@ error:
 
 | Commit | 描述 |
 |--------|------|
-| `28eb2c16` | fix(ai): survive proxies that answer non-streaming requests with SSE; report the real tool-model test error |
-| `8e3a7bcc` | fix(opencode-go): route muse-spark/grok/gpt families through the Responses API |
+| `ca5c3eeb` | fix(ai): survive proxies that answer non-streaming requests with SSE; report the real tool-model test error |
+| `b076b028` | fix(opencode-go): route muse-spark/grok/gpt families through the Responses API |
 
 ## 用户影响
 

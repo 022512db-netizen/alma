@@ -75,7 +75,7 @@ class ScreenFullBandTest {
         File(dir, "band-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
 
         // Flat, the page is all picture: no band of buttons, the bar waits
-        // behind its handle (a0449ffbf). Held half open, the bar keeps its band.
+        // behind its handle (9dd570ec1). Held half open, the bar keeps its band.
         val bars = rule.onAllNodes(androidx.compose.ui.test.hasTestTag("screen.topBar")).fetchSemanticsNodes()
         val picture = rule.onNodeWithTag("screen.pictureArea").fetchSemanticsNode().boundsInRoot
         check(picture.height > 0f) { "$name: no room for the picture $picture" }
@@ -120,7 +120,7 @@ class ScreenFullBandTest {
         val picture = rule.onNodeWithTag("screen.pictureArea").fetchSemanticsNode().boundsInRoot
         val status = rule.onNodeWithTag("screen.status", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val node = { label: String -> rule.onNode(androidx.compose.ui.test.hasContentDescription(label)).fetchSemanticsNode().boundsInRoot }
-        // (the mouse mode is the deck's, 9625dca2b)
+        // (the mouse mode is the deck's, ea7663ac9)
         val close = node("Close"); val keys = node("Hide keys")
         val dp = { px: Float -> with(rule.density) { px.toDp().value } }
         android.util.Log.i("Alma", "screen lid bar test $name: bar $bar (${dp(bar.height)}dp) picture $picture close $close status $status keys $keys")

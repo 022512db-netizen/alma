@@ -256,7 +256,7 @@ func (s *Service) call(ctx context.Context, h *host, op, source string) (int, an
 }
 
 // noHost is the routes' fallback with no native host. Node's (server.ts,
-// since 0d21bf515) is fixed when no self-updater runs: status the AppInfo
+// since 9a5d4aadc) is fixed when no self-updater runs: status the AppInfo
 // below, check 'unavailable', download and install refused. While Node is
 // idle Go answers all four (G22/G23); a launcher-started server's
 // self-updater (Idle's ok=false) is Node's.

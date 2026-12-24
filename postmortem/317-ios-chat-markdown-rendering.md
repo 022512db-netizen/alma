@@ -34,8 +34,8 @@ ls -la
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-04 00:57 | 修复长聊天滚动卡顿（alma-releases#148）：`MessageRow` 实现 `Equatable`、Markdown 解析缓存、代码高亮后台化、`@State` 同值写入保护、JSONValue 改为 native UTF-8 字符串和键 | `705ae9a1` |
-| 2026-11-04 01:07 | 修复无标签代码块崩溃：无标签代码块跳过 highlight.js 自动检测，渲染为纯文本，避免 JavaScriptCore 崩溃 | `fea59cc7` |
+| 2026-11-04 00:57 | 修复长聊天滚动卡顿（alma-releases#148）：`MessageRow` 实现 `Equatable`、Markdown 解析缓存、代码高亮后台化、`@State` 同值写入保护、JSONValue 改为 native UTF-8 字符串和键 | `cf634a73` |
+| 2026-11-04 01:07 | 修复无标签代码块崩溃：无标签代码块跳过 highlight.js 自动检测，渲染为纯文本，避免 JavaScriptCore 崩溃 | `6af0e034` |
 
 ## 根因分析
 
@@ -86,7 +86,7 @@ var ns = hl.highlight(code, as: lang) ?? NSAttributedString(string: code)
 
 > JSONSerialization hands back bridged NSStrings, and they compare through the slow path (normalization, characterAtIndex). Every update of `messages` and every ForEach diff ran a deep compare of every message.
 
-`705ae9a1` 将 `JSONValue` 改为存储 native UTF-8 字符串和键，避免在聊天列表 diff 中反复触发桥接字符串慢速比较。
+`cf634a73` 将 `JSONValue` 改为存储 native UTF-8 字符串和键，避免在聊天列表 diff 中反复触发桥接字符串慢速比较。
 
 #### 问题 3：ChatView 每次渲染重复计算消息切片，MessageRow 非 Equatable
 
@@ -285,8 +285,8 @@ if pinToBubble { pinToBubble = false }
 
 | Commit | 描述 |
 |--------|------|
-| `705ae9a1` | fix(ios): long chats scroll smoothly instead of stalling：`MessageRow` 实现 `Equatable`；`ChatView` 只计算一次 `tailStart` 并保护 `@State` 写入；`MessageText.parse` 增加 `NSCache`；`MarkdownCache` 缓存 blocks/content；代码高亮移至后台串行队列；`JSONValue` 存储 native UTF-8 字符串和键；新增 DEBUG 滚动压力测试 |
-| `fea59cc7` | fix(ios): an unlabeled code block renders plain instead of crashing JavaScriptCore：无标签代码块跳过 highlight.js 自动检测，渲染为纯文本并写入缓存 |
+| `cf634a73` | fix(ios): long chats scroll smoothly instead of stalling：`MessageRow` 实现 `Equatable`；`ChatView` 只计算一次 `tailStart` 并保护 `@State` 写入；`MessageText.parse` 增加 `NSCache`；`MarkdownCache` 缓存 blocks/content；代码高亮移至后台串行队列；`JSONValue` 存储 native UTF-8 字符串和键；新增 DEBUG 滚动压力测试 |
+| `6af0e034` | fix(ios): an unlabeled code block renders plain instead of crashing JavaScriptCore：无标签代码块跳过 highlight.js 自动检测，渲染为纯文本并写入缓存 |
 
 ## 用户影响
 

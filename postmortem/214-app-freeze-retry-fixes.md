@@ -25,9 +25,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-07 06:19 | fix(server): 续写时保留已持久化的 parts | `6b5c74ac` |
-| 2026-09-07 11:46 | fix: 防止空白重试与 UI 加载挂起 | `6d34575e` |
-| 2026-09-07 12:27 | fix: 约束应用级冻结故障域 | `4edb53dd` |
+| 2026-09-07 06:19 | fix(server): 续写时保留已持久化的 parts | `d8a96bd3` |
+| 2026-09-07 11:46 | fix: 防止空白重试与 UI 加载挂起 | `5f9efd4b` |
+| 2026-09-07 12:27 | fix: 约束应用级冻结故障域 | `7a2a6ce3` |
 
 ## 根因分析
 
@@ -373,9 +373,9 @@ continue;
 
 | Commit | 描述 |
 |--------|------|
-| `4edb53dd` | fix: bound app-wide freeze failure domains（渲染看门狗、HeapWatcher 降频、SQLite 增量 vacuum、图像缓存、渲染进程消息瘦身） |
-| `6d34575e` | fix: prevent blank retries and UI loading hangs（用户可见输出判定、失败回滚、预览日志有界化、依赖安装超时） |
-| `6b5c74ac` | fix(server): keep persisted parts across same-bubble continuations（续写保留已持久化 parts） |
+| `7a2a6ce3` | fix: bound app-wide freeze failure domains（渲染看门狗、HeapWatcher 降频、SQLite 增量 vacuum、图像缓存、渲染进程消息瘦身） |
+| `5f9efd4b` | fix: prevent blank retries and UI loading hangs（用户可见输出判定、失败回滚、预览日志有界化、依赖安装超时） |
+| `d8a96bd3` | fix(server): keep persisted parts across same-bubble continuations（续写保留已持久化 parts） |
 
 ## 用户影响
 

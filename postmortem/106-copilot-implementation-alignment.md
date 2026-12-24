@@ -28,9 +28,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-10 16:21 | 以自定义 Copilot SDK 替换 `@ai-sdk/openai`，移除对流修补逻辑的依赖 | `cbefe83d` |
-| 2026-04-10 16:29 | 对齐 providerOptions 与认证头处理，补充 GPT-5 / GPT-5.x 参数 | `52206a54` |
-| 2026-04-10 16:35 | 关闭剩余兼容性缺口：移除 Copilot GPT 的 `maxOutputTokens`、为 Claude 添加 `anthropic-beta`、补充模型加载回退 | `9ac56e69` |
+| 2026-04-10 16:21 | 以自定义 Copilot SDK 替换 `@ai-sdk/openai`，移除对流修补逻辑的依赖 | `ea29e4bf` |
+| 2026-04-10 16:29 | 对齐 providerOptions 与认证头处理，补充 GPT-5 / GPT-5.x 参数 | `aa38fca5` |
+| 2026-04-10 16:35 | 关闭剩余兼容性缺口：移除 Copilot GPT 的 `maxOutputTokens`、为 Claude 添加 `anthropic-beta`、补充模型加载回退 | `1fbd5ffd` |
 
 ## 根因分析
 
@@ -82,7 +82,7 @@ import {
 ```
 
 **修复**：  
-通过 `cbefe83d`，系统引入 `electron/copilot-sdk/` 下的专用 SDK 以原生处理 Copilot 的 Chat Completions 与 Responses API 差异，不再依赖对标准 OpenAI stream 的后处理修补。这一修复的核心价值不在于单个代码片段，而在于**架构切换**：
+通过 `ea29e4bf`，系统引入 `electron/copilot-sdk/` 下的专用 SDK 以原生处理 Copilot 的 Chat Completions 与 Responses API 差异，不再依赖对标准 OpenAI stream 的后处理修补。这一修复的核心价值不在于单个代码片段，而在于**架构切换**：
 
 - 用专用 Copilot SDK 替代 `@ai-sdk/openai`
 - GPT-5+ 模型优先走 Responses API
@@ -345,9 +345,9 @@ if (!copilot.responses || !copilot.chat) {
 
 | Commit | 描述 |
 |--------|------|
-| `52206a54` | fix(copilot): align provider options with opencode's implementation |
-| `9ac56e69` | fix(copilot): close remaining gaps with opencode's implementation |
-| `cbefe83d` | refactor: replace @ai-sdk/openai with custom Copilot SDK ported from opencode |
+| `aa38fca5` | fix(copilot): align provider options with opencode's implementation |
+| `1fbd5ffd` | fix(copilot): close remaining gaps with opencode's implementation |
+| `ea29e4bf` | refactor: replace @ai-sdk/openai with custom Copilot SDK ported from opencode |
 
 ## 用户影响
 

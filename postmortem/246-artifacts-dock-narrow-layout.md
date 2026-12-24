@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-16 11:27:11 | 修复标签页：从横向滚动改为折叠进“…”菜单 | `60ec1e29` |
-| 2026-09-16 11:28:24 | 修复浏览器地址栏：窄坞下换到独立一行 | `c3592f97` |
+| 2026-09-16 11:27:11 | 修复标签页：从横向滚动改为折叠进“…”菜单 | `4fe9fc82` |
+| 2026-09-16 11:28:24 | 修复浏览器地址栏：窄坞下换到独立一行 | `8bdb2718` |
 
 ## 根因分析
 
@@ -210,8 +210,8 @@ const { visibleTabs, foldedTabs } = useMemo(() => {
 
 | Commit | 描述 |
 |--------|------|
-| `60ec1e29` | fix(artifacts): dock tabs fold into a "…" menu instead of scrolling — 标签折叠为“…”菜单 |
-| `c3592f97` | fix(artifacts): browser address bar drops to its own line in a narrow dock — 地址栏在窄坞中换到独立一行 |
+| `4fe9fc82` | fix(artifacts): dock tabs fold into a "…" menu instead of scrolling — 标签折叠为“…”菜单 |
+| `8bdb2718` | fix(artifacts): browser address bar drops to its own line in a narrow dock — 地址栏在窄坞中换到独立一行 |
 
 ## 用户影响
 

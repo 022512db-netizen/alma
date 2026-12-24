@@ -31,10 +31,10 @@
 | 时间 | 事件 | Commit |
 |------|------|--------|
 | 2026-05-10 23:41 | 修复完成消息错误使用流式渲染模式 | `46653072` |
-| 2026-05-11 01:39 | 修复渐显动画回放、平滑尾部与滚动跟随问题 | `22c862ed` |
-| 2026-05-11 01:46 | 修复流式完成后重挂载仍触发段落重放 | `9378957c` |
-| 2026-05-11 03:39 | 重构助手消息渐显实现，改进 hover toolbar 行为 | `4e20e87b` |
-| 2026-05-11 04:45 | 稳定代码块/Markdown 边界渐显，避免不完整 token 动画 | `fe2434dd` |
+| 2026-05-11 01:39 | 修复渐显动画回放、平滑尾部与滚动跟随问题 | `d9b70a63` |
+| 2026-05-11 01:46 | 修复流式完成后重挂载仍触发段落重放 | `653f6d74` |
+| 2026-05-11 03:39 | 重构助手消息渐显实现，改进 hover toolbar 行为 | `a930b36c` |
+| 2026-05-11 04:45 | 稳定代码块/Markdown 边界渐显，避免不完整 token 动画 | `22f7db4b` |
 
 ## 根因分析
 
@@ -588,10 +588,10 @@ function renderStreamingCodeLine(rawLine: string, keyPrefix: string | number) {
 | Commit | 描述 |
 |--------|------|
 | `46653072` | fix completed message streamdown rendering |
-| `22c862ed` | fix streaming fade replay and smoothness |
-| `9378957c` | fix streaming completion remount fade |
-| `4e20e87b` | fix(chat): smooth assistant streaming fade |
-| `fe2434dd` | fix(chat): stabilize streaming fade-in |
+| `d9b70a63` | fix streaming fade replay and smoothness |
+| `653f6d74` | fix streaming completion remount fade |
+| `a930b36c` | fix(chat): smooth assistant streaming fade |
+| `22f7db4b` | fix(chat): stabilize streaming fade-in |
 
 ## 用户影响
 

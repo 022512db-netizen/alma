@@ -58,7 +58,7 @@ var idleSeq atomic.Uint64
 var idleNodeFields = []string{"noTools", "ephemeralModel", "readOnly"}
 
 // idleQuickChat is prepareTurn's QuickChat injection for the send's frame
-// (Node 524cf5276, generateChatResponse): with the
+// (Node 65da901a6, generateChatResponse): with the
 // general.quickChatInjectScreenContext setting not false, the pre-warmed
 // Hummingbird context the client captured, rendered (snippet "" when
 // nothing renders). Without one Node probes the focused window, macOS

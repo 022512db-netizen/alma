@@ -25,10 +25,10 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-28 20:38 | fix(diff-viewer): expanding a file no longer hard-locks the window，修复展开文件时前端高亮 Effect 无限循环导致窗口硬锁 | `8b9c1d33` |
-| 2026-08-28 22:16 | fix(changes-panel): keep every Write in the log; render re-Writes as diffs，修复写入/编辑操作日志被错误去重、状态门遗漏以及重写无 diff 展示 | `8aa4a0df` |
+| 2026-08-28 20:38 | fix(diff-viewer): expanding a file no longer hard-locks the window，修复展开文件时前端高亮 Effect 无限循环导致窗口硬锁 | `64acf025` |
+| 2026-08-28 22:16 | fix(changes-panel): keep every Write in the log; render re-Writes as diffs，修复写入/编辑操作日志被错误去重、状态门遗漏以及重写无 diff 展示 | `18b33e57` |
 
-> 注：两个 commit 时间顺序为 `8b9c1d33` 在前，`8aa4a0df` 在后。
+> 注：两个 commit 时间顺序为 `64acf025` 在前，`18b33e57` 在后。
 
 ## 根因分析
 
@@ -311,8 +311,8 @@ useEffect(() => {
 
 | Commit | 描述 |
 |--------|------|
-| `8b9c1d33` | fix(diff-viewer): expanding a file no longer hard-locks the window — 修复展开文件触发的无限 Effect 循环，窗口不再硬锁 |
-| `8aa4a0df` | fix(changes-panel): keep every Write in the log; render re-Writes as diffs — 后端保留所有 Write/Edit 操作日志，支持 `previousContent`，前端将重写渲染为 diff |
+| `64acf025` | fix(diff-viewer): expanding a file no longer hard-locks the window — 修复展开文件触发的无限 Effect 循环，窗口不再硬锁 |
+| `18b33e57` | fix(changes-panel): keep every Write in the log; render re-Writes as diffs — 后端保留所有 Write/Edit 操作日志，支持 `previousContent`，前端将重写渲染为 diff |
 
 ## 用户影响
 

@@ -23,9 +23,9 @@ Copilot Provider 在生成链路中存在一组相互叠加的问题，导致用
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-10 16:20 | 修复生成失败时展示真实错误，避免 generic message 掩盖根因 | `6aa0583e` |
-| 2026-04-10 16:21 | 用自定义 Copilot SDK 替换 `@ai-sdk/openai`，重建 Copilot Chat/Responses 兼容层 | `cbefe83d` |
-| 2026-04-10 16:35 | 补齐与 opencode 的剩余差异：参数裁剪、Claude header、模型 fallback | `9ac56e69` |
+| 2026-04-10 16:20 | 修复生成失败时展示真实错误，避免 generic message 掩盖根因 | `bb6b5324` |
+| 2026-04-10 16:21 | 用自定义 Copilot SDK 替换 `@ai-sdk/openai`，重建 Copilot Chat/Responses 兼容层 | `ea29e4bf` |
+| 2026-04-10 16:35 | 补齐与 opencode 的剩余差异：参数裁剪、Claude header、模型 fallback | `1fbd5ffd` |
 
 ## 根因分析
 
@@ -390,7 +390,7 @@ return baseFetch(input, { ...init, headers });
 - 不同 provider 的逻辑耦合在同一 transform 中；
 - patch 越多，测试矩阵越复杂。
 
-commit `6aa0583e` 与 `cbefe83d` 都明确提到：需要“clean up network.ts stream fix transform for Copilot”以及“bypass stream fix transform since SDK handles streams”。
+commit `bb6b5324` 与 `ea29e4bf` 都明确提到：需要“clean up network.ts stream fix transform for Copilot”以及“bypass stream fix transform since SDK handles streams”。
 
 ```typescript
 // 问题代码
@@ -442,9 +442,9 @@ createOpenAIStreamFixTransform(...)
 
 | Commit | 描述 |
 |--------|------|
-| `6aa0583e` | fix: show real error details instead of generic messages on generation failure |
-| `cbefe83d` | refactor: replace @ai-sdk/openai with custom Copilot SDK ported from opencode |
-| `9ac56e69` | fix(copilot): close remaining gaps with opencode's implementation |
+| `bb6b5324` | fix: show real error details instead of generic messages on generation failure |
+| `ea29e4bf` | refactor: replace @ai-sdk/openai with custom Copilot SDK ported from opencode |
+| `1fbd5ffd` | fix(copilot): close remaining gaps with opencode's implementation |
 
 ## 用户影响
 

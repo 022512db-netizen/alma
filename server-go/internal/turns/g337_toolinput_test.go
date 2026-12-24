@@ -9,7 +9,7 @@ import (
 )
 
 // G337: a replayed tool call whose input is not an object gets one
-// (modelMessageSanitizer.ts toolCallInputObject, b17c133f2): a string
+// (modelMessageSanitizer.ts toolCallInputObject, 08342bb15): a string
 // holding an object is that object, anything else {}; an object stays.
 func TestG337ToolCallInputObject(t *testing.T) {
 	obj := jsjson.Obj("path", "a.txt")

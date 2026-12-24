@@ -1,6 +1,6 @@
 package turns
 
-// The tracker as it was before inputID (69f20967b, verbatim but renamed):
+// The tracker as it was before inputID (9ffe2888a, verbatim but renamed):
 // TestTrackerMatchesOld holds the new one to its deltas.
 
 import (

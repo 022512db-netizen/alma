@@ -56,7 +56,7 @@ func TestCtTurnContexts(t *testing.T) {
 
 	norm := func(s string) string {
 		s = strings.ReplaceAll(s, tag, "<tag>")
-		s = strings.ReplaceAll(s, tid, "<thread>") // THREAD ID in the turn's context (e54e3d3a3)
+		s = strings.ReplaceAll(s, tid, "<thread>") // THREAD ID in the turn's context (bb9d19a15)
 		s = strings.ReplaceAll(s, home, "<home>")
 		s = strings.ReplaceAll(s, today, "<today>")
 		s = tcNow.ReplaceAllString(s, "Authoritative Local DateTime: <now>)")

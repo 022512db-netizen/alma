@@ -24,7 +24,7 @@ turn 刻度条、Ship / 回复 chips、输入框都正常，只有消息行一�
 
 之前的几次修复都只盖住了其中一种形态：
 
-- `cdb48ad88` 的 `onRestPastEnd`（`PastEndWatch`）只处理“偏移停在内容末尾之后”的空白页，
+- `038eb074c` 的 `onRestPastEnd`（`PastEndWatch`）只处理“偏移停在内容末尾之后”的空白页，
   偏移在合法范围内、只是没有行被实现的情况它看不出来。
 - 主聊天（`ChatView`）早有按“可见行”判断空白并自救的逻辑（`rescueBlankRows`，见 PM-272），
   代理聊天没有对应的守卫。

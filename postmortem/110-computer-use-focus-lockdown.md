@@ -21,13 +21,13 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-20 14:12 | 修复后台点击“发出了但无效”，通过临时激活目标 app 保证点击注册 | `a8788bbb` |
-| 2026-04-21 15:18 | 修复被遮挡目标点击场景的 lens 错位显示，并重新引入隐式激活保证后台点击可达 | `3b353f83` |
-| 2026-04-21 15:41 | 主要修复：改用 CPS key-focus，使目标窗口变为 key 但不抢系统前台 | `994273fc` |
-| 2026-04-21 16:06 | 修复真实鼠标被劫持：移除 `event.post(tap: .cghidEventTap)` fallback | `3736845c` |
-| 2026-04-21 16:35 | 修复目标应用在点击处理过程中自激活抢占前台；AX 优先 + 前台保护 watcher | `260de026` |
-| 2026-04-21 17:51 | 修复冷启动与点击阶段的焦点闪烁：改为“只允许原前台”锁定模式 | `4fc33575` |
-| 2026-04-21 19:17 | 扩大锁定时间窗并加入 Electron 补偿 watcher，解决延迟数秒的自激活 | `68f70632` |
+| 2026-04-20 14:12 | 修复后台点击“发出了但无效”，通过临时激活目标 app 保证点击注册 | `b0239320` |
+| 2026-04-21 15:18 | 修复被遮挡目标点击场景的 lens 错位显示，并重新引入隐式激活保证后台点击可达 | `48fed5d7` |
+| 2026-04-21 15:41 | 主要修复：改用 CPS key-focus，使目标窗口变为 key 但不抢系统前台 | `82f69304` |
+| 2026-04-21 16:06 | 修复真实鼠标被劫持：移除 `event.post(tap: .cghidEventTap)` fallback | `aa5210ee` |
+| 2026-04-21 16:35 | 修复目标应用在点击处理过程中自激活抢占前台；AX 优先 + 前台保护 watcher | `12a5d351` |
+| 2026-04-21 17:51 | 修复冷启动与点击阶段的焦点闪烁：改为“只允许原前台”锁定模式 | `09a8a220` |
+| 2026-04-21 19:17 | 扩大锁定时间窗并加入 Electron 补偿 watcher，解决延迟数秒的自激活 | `b7cf58b0` |
 
 ## 根因分析
 
@@ -521,13 +521,13 @@ static func isWindowVisibleAtPoint(windowId: CGWindowID, point: CGPoint) -> Bool
 
 | Commit | 描述 |
 |--------|------|
-| `a8788bbb` | fix(computer-use): briefly activate target app so background clicks actually register |
-| `3b353f83` | fix(computer-use): clicks on occluded targets land + lens stays hidden |
-| `994273fc` | fix(computer-use): CPS key-focus activation — clicks land, Chrome stays frontmost |
-| `3736845c` | fix(computer-use): eliminate cursor-stealing fallback path |
-| `260de026` | fix(computer-use): prevent target self-activation stealing frontmost |
-| `4fc33575` | fix(computer-use): zero-flicker lockdown during launch and click |
-| `68f70632` | fix(computer-use): extend frontmost lockdown + reactive watcher for Electron |
+| `b0239320` | fix(computer-use): briefly activate target app so background clicks actually register |
+| `48fed5d7` | fix(computer-use): clicks on occluded targets land + lens stays hidden |
+| `82f69304` | fix(computer-use): CPS key-focus activation — clicks land, Chrome stays frontmost |
+| `aa5210ee` | fix(computer-use): eliminate cursor-stealing fallback path |
+| `12a5d351` | fix(computer-use): prevent target self-activation stealing frontmost |
+| `09a8a220` | fix(computer-use): zero-flicker lockdown during launch and click |
+| `b7cf58b0` | fix(computer-use): extend frontmost lockdown + reactive watcher for Electron |
 
 ## 用户影响
 

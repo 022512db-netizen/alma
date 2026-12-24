@@ -25,9 +25,9 @@ Telegram 设置页面中的 Detect 按钮无法正常工作，用户无法自动
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 02-18 21:25:38 | **主要修复**：改用本地数据源，避免 API 冲突 | `1f791a2b` |
-| 02-18 21:48:08 | 版本更新：清理和回退部分修改 | `1ce45afb` |
-| 02-18 21:51:50 | **API 修复**：使用 settingsApiService 正确处理 baseURL | `665b6014` |
+| 02-18 21:25:38 | **主要修复**：改用本地数据源，避免 API 冲突 | `0cc04c9c` |
+| 02-18 21:48:08 | 版本更新：清理和回退部分修改 | `9fb1aeab` |
+| 02-18 21:51:50 | **API 修复**：使用 settingsApiService 正确处理 baseURL | `9be5d315` |
 
 ## 根因分析
 
@@ -155,9 +155,9 @@ async detectTelegramUsers(botToken: string): Promise<{ ok: boolean; users?: Arra
 
 | Commit | 描述 |
 |--------|------|
-| `1f791a2b` | **主要修复**：改用本地数据源读取用户信息，避免 API 冲突，添加用户指导 |
-| `1ce45afb` | 版本更新和中间状态清理 |
-| `665b6014` | **API 修复**：使用 settingsApiService 确保正确的 baseURL 处理 |
+| `0cc04c9c` | **主要修复**：改用本地数据源读取用户信息，避免 API 冲突，添加用户指导 |
+| `9fb1aeab` | 版本更新和中间状态清理 |
+| `9be5d315` | **API 修复**：使用 settingsApiService 确保正确的 baseURL 处理 |
 
 ## 用户影响
 

@@ -1,7 +1,7 @@
 package server
 
 // G27 slice 5: POST /api/threads/:threadId/send (`alma thread send`,
-// Node's threadSendCore, electron/server.ts at 524cf5276) while Node is
+// Node's threadSendCore, electron/server.ts at 65da901a6) while Node is
 // idle. A send to an idle thread starts a thread-send turn through
 // StartTurn, which the idle driver runs Node-less (idledrive.go); a send
 // to a thread whose Node-less turn runs is steered into it (SteerSend).

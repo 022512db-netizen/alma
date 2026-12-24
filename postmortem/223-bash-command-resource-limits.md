@@ -19,14 +19,14 @@ Agent 在执行 Bash 命令时存在两个严重缺陷：
 
 2. **显式超时被忽略，自动后台化违背工具契约**。当 Agent 显式传入 `timeout` 且该值大于 60s（如 `sleep 90`、`sleep 120`）时，命令仍会在 60 秒时被自动提升为后台 shell，返回 “still running”，Agent 被迫轮询而非阻塞等待，导致等待操作失效、浪费宝贵的 wall-clock 预算。同时，90 秒无输出 stall guard 原本用于捕捉交互式输入卡死，但 stdin 在 shell 启动瞬间即关闭，这类卡死已通过 EOF 快速失败；现在“90 秒无输出”实际描述的是安静计算（求解器、sleep、静默构建），guard 误杀这些合法任务并报告“可能等待交互式输入”，既不准确也无法操作。
 
-两个问题分别由 `e80a5ec8` 和 `d4a4befc` 修复。
+两个问题分别由 `a33cf9f8` 和 `befd1129` 修复。
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-11 08:13 | 修复：尊重调用方的显式超时，抑制自动后台化并允许关闭 stall guard | `d4a4befc` |
-| 2026-09-11 08:45 | 修复：限制模型可读取的命令输出量（30k 字符/流，保留头尾） | `e80a5ec8` |
+| 2026-09-11 08:13 | 修复：尊重调用方的显式超时，抑制自动后台化并允许关闭 stall guard | `befd1129` |
+| 2026-09-11 08:45 | 修复：限制模型可读取的命令输出量（30k 字符/流，保留头尾） | `a33cf9f8` |
 
 ## 根因分析
 
@@ -181,8 +181,8 @@ const stallCheck = setInterval(() => {
 
 | Commit | 描述 |
 |--------|------|
-| `d4a4befc` | fix(bash): honour the timeout the caller asked for — 显式超时不再被自动后台化，stall guard 可被禁用 |
-| `e80a5ec8` | fix(bash): bound how much command output reaches the model — 模型输出预算 30k 字符，保留头尾并明确标记不完整 |
+| `befd1129` | fix(bash): honour the timeout the caller asked for — 显式超时不再被自动后台化，stall guard 可被禁用 |
+| `a33cf9f8` | fix(bash): bound how much command output reaches the model — 模型输出预算 30k 字符，保留头尾并明确标记不完整 |
 
 ## 用户影响
 

@@ -27,8 +27,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-09 15:11 | 修复技能提取仅按当前轮次工具调用触发的问题，改为线程累计统计与线程级去重 | `96ed51af` |
-| 2026-04-09 15:50 | 修复 reasoning 在缺失 `output_item.added` 时导致流式解析崩溃的问题 | `d2d080e1` |
+| 2026-04-09 15:11 | 修复技能提取仅按当前轮次工具调用触发的问题，改为线程累计统计与线程级去重 | `107f4f55` |
+| 2026-04-09 15:50 | 修复 reasoning 在缺失 `output_item.added` 时导致流式解析崩溃的问题 | `a4c62ebc` |
 
 ## 根因分析
 
@@ -444,8 +444,8 @@ if (data && data.type === 'response.function_call_arguments.done' && data.item_i
 
 | Commit | 描述 |
 |--------|------|
-| `96ed51af` | fix: use cumulative thread tool calls for skill extraction trigger |
-| `d2d080e1` | fix: inject missing output_item.added for reasoning on output_item.done |
+| `107f4f55` | fix: use cumulative thread tool calls for skill extraction trigger |
+| `a4c62ebc` | fix: inject missing output_item.added for reasoning on output_item.done |
 
 ## 用户影响
 

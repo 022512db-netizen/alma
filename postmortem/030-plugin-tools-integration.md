@@ -24,8 +24,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 01-11 23:43 | 修复 JSON Schema 参数处理错误 | `53ef978` |
-| 01-11 23:50 | 修复 API 工具名称格式问题 | `47fc6ea` |
+| 01-11 23:43 | 修复 JSON Schema 参数处理错误 | `fec8457` |
+| 01-11 23:50 | 修复 API 工具名称格式问题 | `b070ba3` |
 
 ## 根因分析
 
@@ -162,8 +162,8 @@ export function isPluginToolId(toolId: string): boolean {
 
 | Commit | 描述 |
 |--------|------|
-| `53ef978` | 修复 JSON Schema 参数处理，添加类型检测和转换逻辑 |
-| `47fc6ea` | 修复 API 工具名称格式，实现内部 ID 到 API 名称的转换 |
+| `fec8457` | 修复 JSON Schema 参数处理，添加类型检测和转换逻辑 |
+| `b070ba3` | 修复 API 工具名称格式，实现内部 ID 到 API 名称的转换 |
 
 ## 用户影响
 

@@ -29,8 +29,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-19 23:41:30 +0800 | 引入完整 QuickChat Hummingbird 捕获链路：预热捕获、IPC 推送、renderer 缓存、server 透传与 fallback | `3fcb6325` |
-| 2026-04-20 00:11:13 +0800 | 修复 chip 实际未被填充的问题：修正 show() 焦点竞争、首次 ready-to-show 未预热、renderer 挂载时误重捕获、过度宽泛的 own-app 过滤 | `d3e9d5e6` |
+| 2026-04-19 23:41:30 +0800 | 引入完整 QuickChat Hummingbird 捕获链路：预热捕获、IPC 推送、renderer 缓存、server 透传与 fallback | `b43201be` |
+| 2026-04-20 00:11:13 +0800 | 修复 chip 实际未被填充的问题：修正 show() 焦点竞争、首次 ready-to-show 未预热、renderer 挂载时误重捕获、过度宽泛的 own-app 过滤 | `fc7818e4` |
 
 ## 根因分析
 
@@ -362,8 +362,8 @@ renderer 在挂载时只能读取已有缓存，不应重触发采样；显式�
 
 | Commit | 描述 |
 |--------|------|
-| `3fcb6325` | feat(quickchat): full LittleBird Hummingbird-style capture pipeline |
-| `d3e9d5e6` | fix(quickchat): actually populate the Hummingbird chip |
+| `b43201be` | feat(quickchat): full LittleBird Hummingbird-style capture pipeline |
+| `fc7818e4` | fix(quickchat): actually populate the Hummingbird chip |
 
 ## 用户影响
 

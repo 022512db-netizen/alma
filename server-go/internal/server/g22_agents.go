@@ -127,7 +127,7 @@ func parseTaskFile(data []byte, loose bool) (ids []string, recs []*jsonx.Object,
 }
 
 // taskZombie is the startup cleanup's test: a record a restart cut off
-// (resumed too, de2cfbc6d).
+// (resumed too, 530f4837a).
 func taskZombie(t *jsonx.Object) bool {
 	st, _ := t.Val("status").(string)
 	return st == "running" || st == "created" || st == "resumed"

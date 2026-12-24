@@ -21,8 +21,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-29 | fix(deploy-website): prune VitePress source from assets dir before deploy | `9f396cef` |
-| 2026-05-30 | fix(deploy-website): isolate docs on dedicated `alma-docs` worker via route | `beaf008e` |
+| 2026-05-29 | fix(deploy-website): prune VitePress source from assets dir before deploy | `d1b64da0` |
+| 2026-05-30 | fix(deploy-website): isolate docs on dedicated `alma-docs` worker via route | `32f16740` |
 
 ## 根因分析
 
@@ -247,8 +247,8 @@
 
 | Commit | 描述 |
 |--------|------|
-| `9f396cef` | fix(deploy-website): prune VitePress source from assets dir before deploy |
-| `beaf008e` | fix(deploy-website): isolate docs on dedicated `alma-docs` worker via route |
+| `d1b64da0` | fix(deploy-website): prune VitePress source from assets dir before deploy |
+| `32f16740` | fix(deploy-website): isolate docs on dedicated `alma-docs` worker via route |
 
 ## 用户影响
 

@@ -23,8 +23,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-10 07:07 | 首次尝试修复：将轨道圆角从 `rounded-md` 改为 `rounded-lg`，但被全局样式覆盖无效 | `9fb04e0b` |
-| 2026-07-10 07:18 | 最终修复：使用任意值 `calc(var(--radius-sm)+0.25rem)` 绕过全局覆盖，实现同心嵌套 | `94e4774e` |
+| 2026-07-10 07:07 | 首次尝试修复：将轨道圆角从 `rounded-md` 改为 `rounded-lg`，但被全局样式覆盖无效 | `29cd4cd2` |
+| 2026-07-10 07:18 | 最终修复：使用任意值 `calc(var(--radius-sm)+0.25rem)` 绕过全局覆盖，实现同心嵌套 | `02ca2d7b` |
 
 ## 根因分析
 
@@ -45,7 +45,7 @@ className={cn(
 **修复**：将 `rounded-md` 替换为 `rounded-lg`，使外圆角达到 10px，数学上满足 `outer = inner + padding`。同时添加注释说明设计意图。
 
 ```typescript
-// 修复代码 (Commit 9fb04e0b)
+// 修复代码 (Commit 29cd4cd2)
 className={cn(
     // rounded-lg so the outer track nests concentrically with the inner rounded-sm
     // active pill: outer radius (10px) − p-1 padding (4px) = inner radius (6px).
@@ -73,7 +73,7 @@ className={cn(
 **修复**：放弃使用 Tailwind 预定义的圆角类，改为使用任意值语法 `rounded-[calc(var(--radius-sm)+0.25rem)]`，直接基于 CSS 变量 `--radius-sm` 计算外圆角。这样既能保证 `outer = inner + padding` 的精确性，又能彻底绕过 `.settings-shell` 的全局覆盖，且会随字体大小缩放，适应不同环境。
 
 ```typescript
-// 修复代码 (Commit 94e4774e)
+// 修复代码 (Commit 02ca2d7b)
 className={cn(
     // Track radius must equal the inner rounded-sm pill radius (--radius-sm) plus the
     // p-1 gap (0.25rem) so the corners nest concentrically. An ARBITRARY value is
@@ -88,8 +88,8 @@ className={cn(
 
 | Commit | 描述 |
 |--------|------|
-| `9fb04e0b` | 将轨道圆角从 `rounded-md` 改为 `rounded-lg`，意图实现同心嵌套，但被全局样式覆盖而无效 |
-| `94e4774e` | 使用任意值 `calc(var(--radius-sm)+0.25rem)` 替换 `rounded-lg`，绕过全局强制规则，真正实现同心圆角 |
+| `29cd4cd2` | 将轨道圆角从 `rounded-md` 改为 `rounded-lg`，意图实现同心嵌套，但被全局样式覆盖而无效 |
+| `02ca2d7b` | 使用任意值 `calc(var(--radius-sm)+0.25rem)` 替换 `rounded-lg`，绕过全局强制规则，真正实现同心圆角 |
 
 ## 用户影响
 

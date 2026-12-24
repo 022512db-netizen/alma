@@ -35,8 +35,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-30 05:44 | 优化捕获链路：替换 BigInt 哈希、引入自适应视觉轮询 | `6895db04` |
-| 2026-05-30 16:12 | 将 JPEG 编码移出主线程，并让后台 ML 在用户活跃期让行 | `82c49e4f` |
+| 2026-05-30 05:44 | 优化捕获链路：替换 BigInt 哈希、引入自适应视觉轮询 | `474b5f79` |
+| 2026-05-30 16:12 | 将 JPEG 编码移出主线程，并让后台 ML 在用户活跃期让行 | `e57ae06d` |
 
 ## 根因分析
 
@@ -543,8 +543,8 @@ this.timer = setTimeout(async () => {
 
 | Commit | 描述 |
 |--------|------|
-| `6895db04` | perf(activity-recorder): cut main-process jank from capture pipeline |
-| `82c49e4f` | perf(activity-recorder): off-thread JPEG encode (B) + idle-gate background ML (C) |
+| `474b5f79` | perf(activity-recorder): cut main-process jank from capture pipeline |
+| `e57ae06d` | perf(activity-recorder): off-thread JPEG encode (B) + idle-gate background ML (C) |
 
 ## 用户影响
 

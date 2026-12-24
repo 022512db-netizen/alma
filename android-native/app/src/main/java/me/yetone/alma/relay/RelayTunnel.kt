@@ -706,7 +706,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             // Both roads are down, so a direct failure remembered from
             // before (often the Mac restarting) proves nothing any more.
             // Kept, it left the direct road out of the next connects while
-            // the Mac sat on the same Wi-Fi (iOS 7206949aa).
+            // the Mac sat on the same Wi-Fi (iOS 9eb085184).
             lanFailures.clear()
             fail(failure.reason, LinkDropCause.DialFailed)
             RelayError.Closed(failure.reason)

@@ -25,10 +25,10 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-21 16:13 | 修复事件分发入口：`pid` 在编译期强制必填，彻底删除可能落到全局 HID 路径的分支 | `afad6037` |
-| 2026-04-21 17:14 | 修复动作调用兼容性：支持仅传 `bundle` 自动解析运行中应用的 `pid` | `537b3384` |
-| 2026-04-21 17:21 | 修复冷启动链路：目标应用未运行时，基于 `bundle` 后台自动启动并返回 `pid` | `ef424357` |
-| 2026-04-22 21:36 | 提升元素稳定性：为 AX 元素引入 descriptor-based refetch，自动重绑失效引用 | `4a7f9b70` |
+| 2026-04-21 16:13 | 修复事件分发入口：`pid` 在编译期强制必填，彻底删除可能落到全局 HID 路径的分支 | `c7dea5b0` |
+| 2026-04-21 17:14 | 修复动作调用兼容性：支持仅传 `bundle` 自动解析运行中应用的 `pid` | `baa67c9a` |
+| 2026-04-21 17:21 | 修复冷启动链路：目标应用未运行时，基于 `bundle` 后台自动启动并返回 `pid` | `0d63e05d` |
+| 2026-04-22 21:36 | 提升元素稳定性：为 AX 元素引入 descriptor-based refetch，自动重绑失效引用 | `181cc260` |
 
 ## 根因分析
 
@@ -529,10 +529,10 @@ if let t = translateScreenshotCoord(pid: pid, x: tx, y: ty) {
 
 | Commit | 描述 |
 |--------|------|
-| `afad6037` | fix(computer-use): pid is compile-time mandatory everywhere |
-| `537b3384` | fix(computer-use): auto-resolve bundle → pid so action calls can omit pid |
-| `ef424357` | fix(computer-use): auto-launch target app when bundle given but not running |
-| `4a7f9b70` | feat(computer-use): descriptor-based element refetch |
+| `c7dea5b0` | fix(computer-use): pid is compile-time mandatory everywhere |
+| `baa67c9a` | fix(computer-use): auto-resolve bundle → pid so action calls can omit pid |
+| `0d63e05d` | fix(computer-use): auto-launch target app when bundle given but not running |
+| `181cc260` | feat(computer-use): descriptor-based element refetch |
 
 ## 用户影响
 

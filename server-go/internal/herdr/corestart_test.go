@@ -45,7 +45,7 @@ func TestStartCoreMirrorsNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		// Use Herdr off (db9ed3366): no start; Go's lazyBootWork skips
+		// Use Herdr off (b67d451b2): no start; Go's lazyBootWork skips
 		// watchHerdr then too.
 		"if (this.setup && process.env.ALMA_HERDR_AUTOSTART !== '0' && this.herdrWanted()) {",
 		"if (!(await this.setup.start())) return false;",

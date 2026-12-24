@@ -151,7 +151,7 @@ Reference tooling: `scripts/reference.mjs` style Playwright scripts run with
 ## Density
 - Density audit done (dn pass). All dialogs fade the backdrop blur in with dnFrostFade and fade the panel rather than the root (2026-11-02), except palette (see Main window chrome).
 
-## Bridges (server-patches — all on origin/main since e53a5c9b, 2026-11-08)
+## Bridges (server-patches — all on origin/main since 57fd8091, 2026-11-08)
 - IAB (f3, br_iab_*.go; TestE2EBrIabNative, TestE2EBrIabHost): auto-PiP (maybeAutoShowPip: inactive window, chat.browserAutoPip, 10-min dismiss lapse, manual open clears, panel visible retires the mirror); page JS dialogs through the engine (mygo SetScriptDialogHandler: watch/get/accept/dismiss/stop/auto as Electron's dialog session); viewport (WebView2: Electron's Emulation commands; WebKit: laid-out override + page zoom + UA); cdp (WebView2: passthrough; WebKit: Runtime.evaluate, Page.navigate/reload/captureScreenshot/getLayoutMetrics/printToPDF/handleJavaScriptDialog, Emulation device-metrics/UA, cookies, *.enable/*.disable — anything else 500s); upload (WebView2: DOM.setFileInputFiles; WebKit: DataTransfer of File objects + input/change); mhtml (WebView2: Page.captureSnapshot; WebKit: own multipart/related writer, page + one level of subresources); fullPage (WebView2: clip capture; WebKit: scroll-and-stitch, fixed/sticky hidden after the first viewport); screenshots wait for paint and retry a blank capture. Left: computer-use input synthetic; WebKit viewport has no touch emulation or deviceScaleFactor; fullPage stitching vertical only; WebKit CDP is a subset; dialog stop also dismisses a pending dialog; real-WebKit run of the new ops only by fake in e2e.
 - Phone live browser (k3, server-patches/iab-live-host.patch + k3_iablive.go; TestE2EK3IabLive): while the native host is on /ws/iab-host the server relays each phone's /ws/iab/<threadId> to it (iab-live-host.ts; no host when the phone connects = Electron's iab-live.ts as before). The native end speaks iab-live.ts message for message: status/tabs on attach, page with pendingUrl, tabs strip {id,url,title,loading,pinned,agent}, viewport (CSS innerWidth/innerHeight), JPEG frames q55 within 1024x768 at 66ms pacing and only when the capture changed, input tap/double_tap/scroll/text/key through the CUA synthesizer, back/forward/reload, navigate (resolveTypedAddress, claims the active tab; no strip = the agent's navigate), tab view/close/new(+url), error{message}, page input dropped while nothing is attached. Left: (1) no WebRTC/HD video — the server answers rtc_start with rtc{state:'unavailable'} so the phone stays on JPEG stills (port origin's iab-rtc bridge with pion on the native side to fix); (2) frames are whole-page PNG captures (CapturePage) re-encoded as JPEG, not a compositor screencast: CPU cost per frame on a big Retina page unmeasured, a still page backs off to ~330ms; (3) a watched tab not on screen is mounted offscreen at 1024x768 (parked-page geometry) — Electron's sidebar <webview> keeps the panel's own size, so the phone's viewport differs from the Mac's while the dock is closed; (4) only verified with scripted pages (brIabFake) in the Tester — the real-WebKit capture of the offscreen mount and real phone (iOS BrowserLiveModel over the relay) never run; (5) a thread with no workspace shows nothing bound, same as origin; (6) Electron's per-tab viewer bindings (acquireViewer) are not needed natively — any tab's view is captured directly.
 - Cookies: native sessions ignore proxy; import stops at the first failed set like Electron (fx_cookies.go).
@@ -198,7 +198,7 @@ Reference tooling: `scripts/reference.mjs` style Playwright scripts run with
 
 ## Test harness
 - (2026-11-04, full12 on alma-srv-k4, 197 tests) Under a full run, ChatviewDebug (SSE), F2PlStatusBarClears and MsgPending can time out; each passes alone. SzEmoji waits 30s because o3's cold /api/refs/kinds takes ~7s.
-- (2026-11-04, full13 on alma-srv-o4 = origin 349a4c5c, 200 tests, after merging m1/m2/m3/n2) 198 passed in the full run; F2PlStatusBarClears timed out (passes alone). HdtScreenSel asserted a cell grid that origin's TerminalText (whitespace-pre spans, no grid) never had; m2 moved the screen to natural advances, so the test now checks the ASCII mono pitch and forward-running wide rows instead of aligned bars.
+- (2026-11-04, full13 on alma-srv-o4 = origin 8c06c73c, 200 tests, after merging m1/m2/m3/n2) 198 passed in the full run; F2PlStatusBarClears timed out (passes alone). HdtScreenSel asserted a cell grid that origin's TerminalText (whitespace-pre spans, no grid) never had; m2 moved the screen to natural advances, so the test now checks the ASCII mono pitch and forward-running wide rows instead of aligned bars.
 - The software-raster tester spends ~700ms a frame on the prompt app editor's Tools hover card (nested backdrop blur in plugins/glass over the frosted dialog). GPU windows are unaffected. The SzPa hover-close waits were raised to 30s.
 
 ## herdr sidebar / data layer (H1, 2026-11-03)
@@ -247,7 +247,7 @@ Reference tooling: `scripts/reference.mjs` style Playwright scripts run with
 ## Functional completeness pass f3 (2026-11-03) — still missing (g1 closed the runner date/textarea, system-locale dates, Agents refetch and relay proxy items)
 - IAB: see the IAB line under Bridges (touch/DSF on WebKit, horizontal fullPage, CDP subset, synthetic computer-use input).
 - Hummingbird: probe daemon, Allow spring, real-session capture check.
-- server-patches/notify-events.patch (model overview, channelMapped, inbox_mail_batch) is not in origin 28fdcccb or origin/main (only the internal almaNotificationOverview exists), so the patch stays required; the o3 server has it, and the native client handles all three events (qw_nt_triggers.go, qw_nt_batch.go; TestE2EQwNtOverview/Events pass on o3, k1 2026-11-04). It still has to land in electron/ upstream (a copy sits uncommitted in the real repo's working tree, someone else's WIP).
+- server-patches/notify-events.patch (model overview, channelMapped, inbox_mail_batch) is not in origin d2215ed8 or origin/main (only the internal almaNotificationOverview exists), so the patch stays required; the o3 server has it, and the native client handles all three events (qw_nt_triggers.go, qw_nt_batch.go; TestE2EQwNtOverview/Events pass on o3, k1 2026-11-04). It still has to land in electron/ upstream (a copy sits uncommitted in the real repo's working tree, someone else's WIP).
 
 ## Main window feature audit (a1, 2026-11-03) — left over
 Full checklist: wt/a1-out/audit.md.
@@ -260,14 +260,14 @@ Full checklist: wt/a1-out/audit.md.
 - References/Team/Quick Chat/Prompt apps/Notifications (c2): Windows/Linux show one notification card (macOS stacks 5). (e2, 2026-11-04) closed: a list-toggle disable keeps the shortcut registered for the run, as main.ts's map does (e2_pa.go); Team "Ask Alma" already follows origin (settings ? !hasOwnModel : false, i.e. chat.defaultModel — TestE2TeamAskGate); the prompt-app error state keeps the runner's h-12 drag strip (origin's error page has none of its own, but its window is frameless — kept so it can be moved); QC steer (TestE2EE2QcSteer) and Team Esc/centre (TestE2EE2TeamEscCentre) have e2e — the centre jump never moved (ui.Smooth spring stalled and the pin re-snapped during the glide; fixed in c2_team.go/e2_team.go). (k1, 2026-11-04) closed: deleting a prompt app keeps its shortcut registered for the run, as origin's promptAppShortcuts map does; pressing it opens the runner's error state (k1_pa.go; TestE2EK1PaDeleteKeepsShortcut). One difference kept on purpose: if another app takes the same accelerator, the dead registration gives way (origin's register would fail until restart).
 - Artifacts dock (c1 closed resume, widen/shrink, focus clear, layout reset, streamed Write files, presentation auto-open, external paths + badge, Cmd+A, image zoom, pptx pill/layers/design mode, new-file highlight): pptx pick is sent straight to the thread (origin stages it in the composer); no thumbnail refresh spinner / 0.9 slide opacity; message-card hover doesn't highlight the element; layout-reset subscription per process; design-mode Escape beats stop-generation; rendered-pptx design mode untested (f2 server can't render pptx); no 5s PR poll; terminal colours don't follow the theme; thread mentions show no recent messages; surface "files" doesn't open the file, "browser" replaces the tab; dock session (alma:artifact-dock-sessions) and browser tabs (alma:c4-browser-sessions) are two records — fold c4Snapshot/c4RestoreTabs into the c1 record.
 
-## origin catch-up 3a99d644..2e9ecf31 (d1, 2026-11-04)
+## origin catch-up 04ea4637..5767432d (d1, 2026-11-04)
 - Ported: herdr agent-notifications setting + 2-min dedupe; New Workspace "Choose…" folder picker; long images as slices; ambient motion (looping indicators pause unfocused, shared 25/10fps clock, continuous 2s shimmer, 4-pulse blocked ping). Rest n.a. (server/mobile only).
 - Left: no Electron ref for the notifications card or the Choose… dialog; mygo ui/api_gen.go WindowFocused wrapper hand-written (regenerate).
 - (m1, 2026-11-04; wt/m1-out/NOTES.md) closed: the shimmer is the .shimmer-text gradient band (2s linear, 45% base, shader per pixel; m1_shimmer.go); activity-avatar breathe (1.6s, 0→4px .35→.12; m1_breathe.go); thread-title thinking pulse + typewriter/caret (m1_title.go); paused loops resume from the held frame (m1_loop.go); the ping is keyed by the dot's id (m1_ping.go).
 
-## herdr visual pass (d2, 2026-11-04; refs re-shot from 2e9ecf31, d2-out/)
+## herdr visual pass (d2, 2026-11-04; refs re-shot from 5767432d, d2-out/)
 - Fixed: wheel-up from the bottom of a herdr chat (pane re-pinned every frame; now pins on content growth/follow like origin's ResizeObserver); continuous shimmer; 4-pulse blocked ping; send button/suggestion chip full opacity when disabled; disabled items double-dimmed to 25% (mygo Disabled already halves — also fixed in sidebar select-delete ×2, browser tab menu pin/close, date-reference index, PR Fix); long notice left-aligned.
-- Left: (AnnotateDialog now ported, e1) the lightbox keeps its own annotate mode; no lightbox ref. m2 (2026-11-04) closed: wheel per notch = Chromium (mac 40/line already; Windows 100/3 per line, mygo windows/surface.go; Linux GDK step in linux/surface.go); pin no longer trails growth (m2_hdc_pin.go); gwThumb does not cache a failure from before connect (gw_state.go); overlay scrollbar stays hidden after a programmatic scroll (TestM2ProgrammaticScrollHidesBar); refs re-shot against 28fdcccb: screen-light 0.86→0.52%, screen-focused 5.41→1.19%, remote 2.23→0.89%, dock 2.06→0.91% (dark 2.28→1.47%), picker 2.63→1.10%, hdc subagents 1.79→0.97%, hdc working 1.45→0.75%, hds 1-alma dark 1.76→0.56% / light 1.36→0.43%. Left: hds toggle 80ms shots 1.05–1.4% (native styled "Switch sidebar" tooltip vs Electron's uncapturable OS title tooltip); ~1 DIP Chromium text-baseline rounding in header rows; mygo.patch not regenerated for the surface.go/terminal view.go changes.
+- Left: (AnnotateDialog now ported, e1) the lightbox keeps its own annotate mode; no lightbox ref. m2 (2026-11-04) closed: wheel per notch = Chromium (mac 40/line already; Windows 100/3 per line, mygo windows/surface.go; Linux GDK step in linux/surface.go); pin no longer trails growth (m2_hdc_pin.go); gwThumb does not cache a failure from before connect (gw_state.go); overlay scrollbar stays hidden after a programmatic scroll (TestM2ProgrammaticScrollHidesBar); refs re-shot against d2215ed8: screen-light 0.86→0.52%, screen-focused 5.41→1.19%, remote 2.23→0.89%, dock 2.06→0.91% (dark 2.28→1.47%), picker 2.63→1.10%, hdc subagents 1.79→0.97%, hdc working 1.45→0.75%, hds 1-alma dark 1.76→0.56% / light 1.36→0.43%. Left: hds toggle 80ms shots 1.05–1.4% (native styled "Switch sidebar" tooltip vs Electron's uncapturable OS title tooltip); ~1 DIP Chromium text-baseline rounding in header rows; mygo.patch not regenerated for the surface.go/terminal view.go changes.
 
 ## Secondary windows visual pass (d3, 2026-11-04; d3-out/)
 - Fixed: permission overlay in 13px-rem units (light 10–15% → 1–3%); permissions step footer full width; prompt-app runner error = first line only, Copy/Open/Clear only with a result. Quick Chat, time clues, scratch, Team, notifications, runner form: at ref already (0.15–2.5%).
@@ -313,7 +313,7 @@ Full checklist: wt/a1-out/audit.md.
   - impossible: system (szTitleTip) and capture-dialog tooltips are native `title` attributes (WindowCaptureDialog.tsx:897) drawn by the OS — no CSS exit to match or record;
   - n.a.: a menu that fits neither side can't occur in origin (main window minWidth 600, menus 156–208).
 
-## Personal agent (d6, origin 102921f2 @ 28fdcccb; wt/d6-out/NOTES.md)
+## Personal agent (d6, origin 9fce8432 @ d2215ed8; wt/d6-out/NOTES.md)
 - Ported:
   - Settings > Personal agent: main conversation, pending approvals, rules per category, daily budget + today's spend, toggles, background runs; live via `personal_state_changed`;
   - Approve/Decline on approval cards in chat (via `message_updated`, no new ledger path);
@@ -321,7 +321,7 @@ Full checklist: wt/a1-out/audit.md.
   - Text positions within ~1px of the Electron refs.
 - Left:
   - (fixed) Enter now blurs the budget field and the save rides the blur, as Electron (FocusBind → 0);
-  - (fixed) Settings refs re-shot at 28fdcccb (wt/r4-out/ref-main); g6NavScroll updated (Secrets→About: 620).
+  - (fixed) Settings refs re-shot at d2215ed8 (wt/r4-out/ref-main); g6NavScroll updated (Secrets→About: 620).
 
 ## e1 — Artifacts residuals
 
@@ -331,14 +331,14 @@ Full checklist: wt/a1-out/audit.md.
   - `c4CapSessions` / `c4MaxSessions` declared but unused (c1 cap applies).
   - Thread mention times use native formatting, not Intl.
 
-## origin catch-up 28fdcccb..349a4c5c (n2, 2026-11-04; wt/n2-out/SYNC.md, NOTES.md)
-- Server: mac1 ~/alma-srv-o4 (349a4c5c + the 8 server-patches, all applied clean, none refreshed).
-- 9305fe02 herdr since/tick — server; native ignores `tick`; adopted `since=` resume for the latest page (herdr/n2_chatsince.go).
-- a89d0852 compaction retry, 0114d76c routine output, 1fa96fff tool router/paste, ce5fb44b busy main → own run, a0b22a23 routines side thread — server-only (existing events/fields only).
-- d77948ad screen-linux grim/DPMS — sidecar code (screen-live), free.
-- af9b839d /api/alma/vitals — server + iOS mascot; no desktop renderer use.
-- 232f6b79 personal voice — `metadata.personalNudge` user rows hidden in msgRow; "text you first"/typing bubble are iOS-only.
-- 9ecaf6a8 Telegram + Mac notifications — Settings > Personal agent: Telegram switch, Mac notifications switch (darwin), Full Disk Access notice (Open System Settings opens the pane from Go; Check again), error line, per-app mute list; en/ja/zh keys.
+## origin catch-up d2215ed8..8c06c73c (n2, 2026-11-04; wt/n2-out/SYNC.md, NOTES.md)
+- Server: mac1 ~/alma-srv-o4 (8c06c73c + the 8 server-patches, all applied clean, none refreshed).
+- 2690dd9e herdr since/tick — server; native ignores `tick`; adopted `since=` resume for the latest page (herdr/n2_chatsince.go).
+- e84ebb6b compaction retry, 2ac2a8c9 routine output, 70476f85 tool router/paste, f81f113f busy main → own run, c6e4545c routines side thread — server-only (existing events/fields only).
+- 2d2d3307 screen-linux grim/DPMS — sidecar code (screen-live), free.
+- a1f9dec9 /api/alma/vitals — server + iOS mascot; no desktop renderer use.
+- df2de733 personal voice — `metadata.personalNudge` user rows hidden in msgRow; "text you first"/typing bubble are iOS-only.
+- 1df19bfc Telegram + Mac notifications — Settings > Personal agent: Telegram switch, Mac notifications switch (darwin), Full Disk Access notice (Open System Settings opens the pane from Go; Check again), error line, per-app mute list; en/ja/zh keys.
 - Left:
   - The server's `/api/personal/notifications/open-access` (Electron `shell`) is not called; native opens the same URL itself.
   - Apps list `lastAt` is not shown (origin doesn't either); no live re-check timer beyond the overview's own refresh.
@@ -492,38 +492,38 @@ Open:
 - Dark s-personal corner: #121212 is headless Chromium's canvas showing through
   the 26px window radius, not something the app draws. Not faked.
 
-## origin catch-up 349a4c5c..fcf432e4 (n3b, 2026-11-04; herdr screen + pane focus; wt/n3b-out)
-- Server: mac1 ~/alma-srv-o5 (fcf432e4). Refs: n3b-out/n3b-ref.mjs → n3b-out/ref; native shots n3b-out/e2e; diffs n3b-out/diff.
-- 91bdfe0d screen streams / Page Up-Down — ported. Rows were already shaped once and cached (hdt_screen.go row cache), so "no per-row redraw" holds. Page Up/Down is `herdr.PageKeyScrollsView` + `n3bPageView`: a screenful less two lines; at the top it loads history; at the end it drops history and pins; Shift always pages; with no scrollback (full-screen app) a plain key goes to the app.
-- 76026d58 terminal font / cursor / faster echo / pasted images — ported:
+## origin catch-up 8c06c73c..4ef53a09 (n3b, 2026-11-04; herdr screen + pane focus; wt/n3b-out)
+- Server: mac1 ~/alma-srv-o5 (4ef53a09). Refs: n3b-out/n3b-ref.mjs → n3b-out/ref; native shots n3b-out/e2e; diffs n3b-out/diff.
+- b89dcc75 screen streams / Page Up-Down — ported. Rows were already shaped once and cached (hdt_screen.go row cache), so "no per-row redraw" holds. Page Up/Down is `herdr.PageKeyScrollsView` + `n3bPageView`: a screenful less two lines; at the top it loads history; at the end it drops history and pins; Shift always pages; with no scrollback (full-screen app) a plain key goes to the app.
+- ba9a4be6 terminal font / cursor / faster echo / pasted images — ported:
   - Face: Settings → Terminal family + size (8..24, default 13), installed Nerd Fonts from `/api/system-fonts`, the same stack as terminalFace.ts (herdr/n3b_cursor.go, app/n3b_screen.go).
   - Cursor from pane.read / screen push (`cursor {row,col,visible}`), drawn only on the live screen. Block when the screen has the keys (cell fg as bg, cell bg as text), 1px inset outline when not. Blink is 1.06s step-end (settings `terminal.cursorBlink`), restarting when the cursor's row is redrawn.
   - Faster echo: `ScreenFeed.Wake` cuts the polling fallback's nap to 40ms after a send.
   - Dropped and pasted files go up via `/api/herdr/upload` (named → octet-stream; pasted image unnamed with image/png). Files over 30 MB are refused with an error pill; paths are quoted when they contain a space and sent as a bracketed paste. The "Uploading …" / error pill is top-left; a click clears the error.
-- 97bfe1fd sidebar pick focuses the composer / terminal — ported. There is a 5s ask per pane (`n3bRequestPaneFocus`), raised only by the sidebar's open-pane (hdsOpenPane) and by New Workspace's created pane. The PaneView sibling switch now navigates without an ask (it is a Link in origin; hdc_pane.go). The ask is not taken while another text field has focus.
-- e8b03eec (chat follows the agent's new session), 213332eb (Codex shared app-server thread) — server-only, free with the sidecar.
-- b5321e87 / 62ccac04 / 31fd2672 personal herdr tasks — server + `alma` CLI (`/api/herdr/task|follow|answer|workspaces`); the chat card is n3a's.
+- bc0dc31e sidebar pick focuses the composer / terminal — ported. There is a 5s ask per pane (`n3bRequestPaneFocus`), raised only by the sidebar's open-pane (hdsOpenPane) and by New Workspace's created pane. The PaneView sibling switch now navigates without an ask (it is a Link in origin; hdc_pane.go). The ask is not taken while another text field has focus.
+- 7f71ed5f (chat follows the agent's new session), 42af6c6c (Codex shared app-server thread) — server-only, free with the sidecar.
+- fc968245 / f490fd82 / dfacb535 personal herdr tasks — server + `alma` CLI (`/api/herdr/task|follow|answer|workspaces`); the chat card is n3a's.
 - Verified on o5: TestE2EN3bCursor / CursorBlink / PageKeys / Upload / PaneFocus, plus every TestE2EHd* / Hdc* / Hdt* / Hds* / Hdv* / Hdm* suite. Electron refs for outline, block, uploading and too-big, in light and dark: cursor rect, colours and pill match visually; whole-crop pdiff is 1.4–1.55% (text AA only).
 - Left:
   - Page Up/Down is not pixel-compared against Electron. The ref logs scrollTop: PageUp at the top loads history and lands at the end (516/516); a second PageUp goes to 0. Native is checked against pageView's arithmetic in TestE2EN3bPageKeys.
   - Blink phase is restarted per drawn cursor row, as React remounts a span. A frame that redraws the row without moving the cursor still restarts it natively, while React keeps the span when its key is unchanged. This is visible only as an occasional longer "on" phase.
 
-## origin catch-up 349a4c5c..fcf432e4 (n3a, 2026-11-04; wt/n3a-out)
-- Server: mac1 ~/alma-srv-o5. Chat side only; herdr pane commits (91bdfe0d, 76026d58, 97bfe1fd, e8b03eec, 213332eb) are n3b's.
-- 37dc54e5 emoji reactions (n3a_reactions.go, api/n3a_reactions.go):
+## origin catch-up 8c06c73c..4ef53a09 (n3a, 2026-11-04; wt/n3a-out)
+- Server: mac1 ~/alma-srv-o5. Chat side only; herdr pane commits (b89dcc75, ba9a4be6, bc0dc31e, 7f71ed5f, 42af6c6c) are n3b's.
+- 63535848 emoji reactions (n3a_reactions.go, api/n3a_reactions.go):
   - React (Smile) button in the hover toolbar of user and assistant rows, with a "React" tooltip.
   - Six-emoji pill picker above it: the active emoji reads "Remove {{emoji}}", the others "React with {{emoji}}". The toolbar stays while the picker is open. The picker closes on pick, outside press or Escape.
   - Chips under the bubble: end-aligned for user rows, start-aligned for assistant rows. Clicking a chip removes that reaction.
   - Changes go through POST /api/messages/:id/reactions {emoji, op}. The per-card optimistic overlay never writes thread state; each op retires once the server's row (message_updated) reflects it, and requests are serialised per message.
-- b6debdce + 78ab4e93 replies (n3a_reply.go):
+- b553e5ee + c7d5d40f replies (n3a_reply.go):
   - Right-click menu with Reply and Copy (the platform menu is suppressed). Copy shows a toast. The menu closes on an outside press or Escape.
   - Composer strip "Replying to Alma/You" with the excerpt and a "Cancel reply" button. Escape in the focused composer cancels it, through the window Escape switch in view.go.
   - replyTo is sent as `metadata.replyTo` on send, queue, flush, steer and edit.
   - The quote sits above the bubble on user and assistant rows. It is a jump button only while its original is listed: it scrolls to the original and plays the reply-target flash. Otherwise it reads "The original message is no longer in this conversation".
-- b5321e87 herdr chat cards (n3a_herdrcards.go):
+- fc968245 herdr chat cards (n3a_herdrcards.go):
   - Cards are parsed from Bash tool outputs ("Herdr chat started|continued: <pane> [agent] in "<ws>"") and deduped by pane, in an auto-fit grid (16rem tracks).
   - Each card has the agent mark, a live title and status dot when herdr is online, "<agent> is on it" when offline, and is disabled once its pane is gone. A click opens the pane route.
-- Server-only, nothing for the renderer: 1dad4e1a, 31fd2672, 62ccac04 (herdr CLI routes), cd19d209, 040d0736 (sidecar), a8300a35, f78aebd2, 0af5e5cf, 92c3d8f8, d0ec98a7, 6bc33e4e. 5622ce11 was already in.
+- Server-only, nothing for the renderer: 1b9601ae, dfacb535, f490fd82 (herdr CLI routes), 01263603, 0e814fb6 (sidecar), 1fb1e4f4, 95d029b5, ace7b033, f2f3dc20, 14eff41e, 2e2dca82. 75ca88c4 was already in.
 - Left:
   - Live-herdr card states (status dot, live title, gone/disabled) are ported but not e2e-shot: the harness has no herdr.
   - On hover, the card title shows the mygo tooltip; Electron uses a native `title=` tooltip that Playwright doesn't capture.
@@ -535,9 +535,9 @@ Open:
   - Electron refs are in n3a-out/ref (n3a-ref.mjs). Picker, menu, strip, quote, chips and cards line up. The herdr grid's top gap was fixed to 19.5 total. The remaining diffs are fixtures: the toast, the sidebar thread count, the regenerate state.
   - vet darwin/windows/linux × {default,e2e} clean; gofmt clean.
 
-## Full-feature audit vs origin 6a4e6363 (2026-11-05)
+## Full-feature audit vs origin 6d3b9ae4 (2026-11-05)
 Audit reports: `~/.cache/alma-native/audit/{chat,settings,artifacts,herdr,shell}.md`. Ported by workers w1–w8; what stays non-1:1 is listed per worker.
-- n4 (integrator): 60640035/a45d0e58 no-output sentinel (n4_nooutput.go), 48e057c5 herdr chat session change (herdr/chat.go, n4_session_test.go), resize strips' `layout.dividerHint` title tooltip (sidebar, artifacts dock, explorer).
+- n4 (integrator): 60640035/b0a23165 no-output sentinel (n4_nooutput.go), 8f46b5e3 herdr chat session change (herdr/chat.go, n4_session_test.go), resize strips' `layout.dividerHint` title tooltip (sidebar, artifacts dock, explorer).
 - w2 (git/browser/prompt apps/share/base46 code colours), left:
   - Disabled wand/stash buttons' opacity not compared against a DOM dump.
   - chatview_team, e1_mentions, pj_consult, settings_about_support and mz_user keep their own markdown copy and pick up a new base46 theme only on a light/dark toggle.
@@ -611,13 +611,13 @@ Still open, 1:1:
   - ~~Handoff import: macOS keychain read may prompt; KWallet unsupported.~~ closed by z6 KWallet (keychain prompt stays)
   - ~~Terminal words: Chromium's Han dictionary segmentation not ported; emoji doesn't attach to the previous word.~~ closed by z6
   - ~~Trusted (isTrusted) agent input via CDP on Windows only; macOS/Linux WebKit still synthetic JS (plan: mygo native page-input API).~~ closed by z3: mygo Page.SendInput
-- x4 (packaging: server patches rebased to 6a4e6363 and applied by almapack, deb/rpm + their self-update, CalTool/SimTool/HapticTool, NSLocalNetwork, signing/Authenticode, ALMA_APP_PATH), left:
+- x4 (packaging: server patches rebased to 6d3b9ae4 and applied by almapack, deb/rpm + their self-update, CalTool/SimTool/HapticTool, NSLocalNetwork, signing/Authenticode, ALMA_APP_PATH), left:
   - The 8 server patches still live outside origin: upstreaming them into electron/ (or rebasing the branch) is the user's call.
   - deb `--self-test` not run end to end on Linux (the throwaway mini repo has no Linux node_modules); the deb layout matches the AppImage, which self-tests in k2's e2e.
   - Signing checked with dry runs only; no real certificates used.
 
-## origin catch-up 6a4e6363..251c55fe (y1, 2026-11-05; 62 commits)
-- Server side (herdr transcript/codex session/turn title, personal duplicate marking, weixin, LAN direct, relay log, compaction archive, Linux screen, preview, network hints, settle-step-parts) comes through the sidecar; the 8 server patches still apply cleanly on 251c55fe.
+## origin catch-up 6d3b9ae4..55173a93 (y1, 2026-11-05; 62 commits)
+- Server side (herdr transcript/codex session/turn title, personal duplicate marking, weixin, LAN direct, relay log, compaction archive, Linux screen, preview, network hints, settle-step-parts) comes through the sidecar; the 8 server patches still apply cleanly on 55173a93.
 - Renderer side, all ported (y1_origin.go, y1_firewall.go):
   - toolOutputMarkers: `[alma compacted …]` / `[TRUNCATED for storage …]` show as "…" in tool cards, Task results and citations.
   - duplicateReply: an assistant row with metadata personalDuplicateOf renders nothing.
@@ -626,11 +626,11 @@ Still open, 1:1:
   - messageReactions: `by: "assistant"` kept.
   - MobileRelaySettings WindowsFirewallHint: one-click "Allow in Windows Firewall" (POST lan-firewall/allow), spinner, still-blocked/error line; ufw/firewalld keep the command hint.
   - Locales synced (+3 keys).
-- Windows firewall button verified on windows-pc (TestE2EY1WindowsFirewall, ALMA_E2E_WINFW=1, 251c55fe server on the bundled node.exe): hint → spinner → rule `Alma LAN direct` (inbound TCP port, LocalSubnet, the node.exe, Any profile) → hint gone; mac1 reached the LAN-direct port with the rule and not without it. Rule removed afterwards.
+- Windows firewall button verified on windows-pc (TestE2EY1WindowsFirewall, ALMA_E2E_WINFW=1, 55173a93 server on the bundled node.exe): hint → spinner → rule `Alma LAN direct` (inbound TCP port, LocalSubnet, the node.exe, Any profile) → hint gone; mac1 reached the LAN-direct port with the rule and not without it. Rule removed afterwards.
 - Left: the UAC prompt itself (and the decline → silent path) was not seen: the ssh session is already elevated, so RunAs showed none. No mygo markdown unit test for HardBreaks (mygo markdown has no test files).
 
-## z round — origin e64e3cb3 catch-up, switch-over, residual sweep (2026-11-06; wt/z*-out)
-- z0 (origin e64e3cb3 renderer: notice details, thinking-binding errors, compacting/memory/skills/tools LoadingOrbs, rich compaction tooltip, mygo CursorHelp, retryingMessageId, Details a11y), left:
+## z round — origin a77a4b75 catch-up, switch-over, residual sweep (2026-11-06; wt/z*-out)
+- z0 (origin a77a4b75 renderer: notice details, thinking-binding errors, compacting/memory/skills/tools LoadingOrbs, rich compaction tooltip, mygo CursorHelp, retryingMessageId, Details a11y), left:
   - Details' expanded state is exposed through mygo a11y (RoleDisclosure.Expanded) but the Tester can't read the a11y tree; checked by code review + Electron aria-expanded dump only.
 - z1 (Electron users switched to native through electron-updater, latest*.yml), verified end to end with a fixture Electron app (origin auto-updater.ts, same appId) from a local feed: macOS Squirrel/ShipIt (install-on-quit), Windows NSIS per-user quitAndInstall, Linux AppImage (quitAndInstall + on-quit), deb (dpkg + DebUpdater), rpm (dnf + RpmUpdater, fedora:44). /opt/Alma/alma compat link keeps Electron's relaunch working. Left:
   - Once native is on `latest`, an Electron build must never be published there again.
@@ -657,7 +657,7 @@ Still open, 1:1:
 - z5 (task floor, image wait, diff selection, activity wheel, per-window layout reset, non-PNG paste, project drag fade, mygo ListState.Hold; Escape no longer stops generation — origin never binds it), left:
   - Real pptx rendering in design mode untested (o7 has no LibreOffice / resourcesPath).
 
-## fa1 — main chat window feature audit vs origin e64e3cb3 (2026-11-06; wt/fa1-out/AUDIT.md, REPORT.md)
+## fa1 — main chat window feature audit vs origin a77a4b75 (2026-11-06; wt/fa1-out/AUDIT.md, REPORT.md)
 - Fixed: edit resend payload carries the composer's tools/MCP/reasoning/fastMode/skills (fa1_edit.go); end-of-thread regenerate clears last turn's stages at once; data: file cards get origin's Download button instead of a click-anywhere card (fa1_media.go); composer submit error state (bg-destructive/10 + X, fa1_submit.go); isStandaloneToolPart exact "Task" (fa1_standalone.go); ProjectSidebar DiffStatsBadge (+N/-N per row, SWR 60s/120s; fa1_diffstats.go, api/fa1_diffstats.go); GTD sidebar label delete dialog uses sidebar.gtd.deleteLabel* wording (fa1_gtdlabel.go); dragged chip copy = the pressed chip's look (fa1_dnd.go); folder-drop cue fades out as well as in (200ms).
 - Left:
   - The chip drag copy can't be shot against Electron (Chromium's drag image is composited by the OS, outside the page).
@@ -676,7 +676,7 @@ Still open, 1:1:
   - The UAC-declined branch of the per-machine takeover is unseen, because the ssh session is elevated.
   - The o7 prebuilt server lacks the fa6 patches. The capture and power e2e skip on it and were run on a server built with them (mac1 ~/fa6-srv).
 
-## fa2–fa5, fa7, z6b, fb1 — rest of the e64e3cb3 audit (2026-11-06)
+## fa2–fa5, fa7, z6b, fb1 — rest of the a77a4b75 audit (2026-11-06)
 - fa2 (settings): Chromium-like number stepping, provider number fields, Claude code paste box disabled while submitting, plugin Connect disables only its own provider, base46 colours in support markdown. Left:
   - MCP env/header rows are shown sorted; Electron keeps insertion order. api.MCConfig holds them in Go maps, so the order is lost on save either way (no functional effect).
   - One extra GET after creating an MCP server (not visible).
@@ -688,9 +688,9 @@ Still open, 1:1:
   - The panel's spring settle tail differs below what the eye sees.
 - fa5 (secondary windows): QuickChat error card, error-state send button, model placeholder, Cmd/Ctrl+Shift+Space closes the panel; Team relayout on language change and focus; personal agent guide card; Crystal no toast on prefill failure; Gallery keeps the shimmer on load failure; update dialog shows errors; Share debounce + spinner; PromptApp runner fixes. Left:
   - Analytics: done in gb1 (PostHog, see PARITY.md).
-- fa7 (visual, refs re-shot from e64e3cb3): retro top padding, home composer band, send button; retro diffs ~3–5% → ~1–2.8%.
+- fa7 (visual, refs re-shot from a77a4b75): retro top padding, home composer band, send button; retro diffs ~3–5% → ~1–2.8%.
 - z6b: NFKC/CJK word selection verified on mac/win/linux; win98 dither no longer over the selected row's text; project tree count, chips, dashed lines, group header sizes; sidebar strip drop; settings tab basis; Test button bevel. w3 average diff 2.65% → 2.00%.
 - fb1: markdown inline code / hr / bullets per surface; Live Coding inline `{…}` folds and snippet-field marks; image viewer annotate copy and ⌘↵ submit as origin.
 - Round result: vet clean (darwin/windows/linux × e2e tags, mygo ui), all unit tests pass, full e2e 294/294 PASS.
 - ge1: install on quit (origin autoInstallOnAppQuit): a downloaded, verified update installs silently when Alma quits normally, without relaunching; Windows/Linux only from a normal quit (crash or session end drops it, as electron-updater), macOS on any exit (Squirrel/ShipIt). relaunchAlma with an update staged goes through the helper. Unit tests on all helpers (mac1/wsl/win), e2e: k2 NSIS (win) and AppImage (wsl) scripts check the no-quit exit too.
-- gf1 (origin 8e35cb6e / 0.4.483 catch-up): 8e77e464 ported — a thread_updated broadcast no longer inserts cron runs (metadata.isCron or legacy '⏰ Cron:' title) into the sidebar, same filter as GET /api/threads (`hiddenFromThreadList`). bac4e471 (Grok x_search) and e779970c (bundled skill state across AppImage mounts; native stages `bundled-skills` too) are server-side and ship with the packaged origin server. 1e23da20 (Linux canvas → green frames) does not apply: native encodes captures with its own H.264 path, no 2D canvas.
+- gf1 (origin acf07b26 / 0.4.483 catch-up): 15b895a1 ported — a thread_updated broadcast no longer inserts cron runs (metadata.isCron or legacy '⏰ Cron:' title) into the sidebar, same filter as GET /api/threads (`hiddenFromThreadList`). 11aebe4a (Grok x_search) and 121ab38a (bundled skill state across AppImage mounts; native stages `bundled-skills` too) are server-side and ship with the packaged origin server. 1a378225 (Linux canvas → green frames) does not apply: native encodes captures with its own H.264 path, no 2D canvas.

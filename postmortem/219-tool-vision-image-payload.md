@@ -25,9 +25,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-10 11:32:51 | fix(tools): never inline images for a model that cannot see them | `de37baa4` |
-| 2026-09-10 14:34:57 | fix(capabilities): stop re-awaiting a fetch that just failed, and keep vision on when models.dev is unreachable | `ed8ffdf1` |
-| 2026-09-10 14:53:55 | fix(tools): emit the current AI SDK file part, and stop walking binary payloads | `ee9524c9` |
+| 2026-09-10 11:32:51 | fix(tools): never inline images for a model that cannot see them | `9604ba55` |
+| 2026-09-10 14:34:57 | fix(capabilities): stop re-awaiting a fetch that just failed, and keep vision on when models.dev is unreachable | `48a7ddea` |
+| 2026-09-10 14:53:55 | fix(tools): emit the current AI SDK file part, and stop walking binary payloads | `abe82e88` |
 
 ## 根因分析
 
@@ -298,9 +298,9 @@ const BINARY_CONTENT_BLOCK_TYPES = new Set([
 
 | Commit | 描述 |
 |--------|------|
-| `de37baa4` | fix(tools): never inline images for a model that cannot see them |
-| `ed8ffdf1` | fix(capabilities): stop re-awaiting a fetch that just failed, and keep vision on when models.dev is unreachable |
-| `ee9524c9` | fix(tools): emit the current AI SDK file part, and stop walking binary payloads |
+| `9604ba55` | fix(tools): never inline images for a model that cannot see them |
+| `48a7ddea` | fix(capabilities): stop re-awaiting a fetch that just failed, and keep vision on when models.dev is unreachable |
+| `abe82e88` | fix(tools): emit the current AI SDK file part, and stop walking binary payloads |
 
 ## 用户影响
 

@@ -1,7 +1,7 @@
 package server
 
 // G27 slice 5: resolveAutomatedTurnModel (electron/server.ts, Node
-// 524cf5276) and pickAutomatedTurnModel (electron/automated-turn-model.ts)
+// 65da901a6) and pickAutomatedTurnModel (electron/automated-turn-model.ts)
 // for a turn nobody picked a model for, read while Node is idle: the
 // thread's model, chat.defaultModel, the recent threads' models, the first
 // enabled model; "usable" is enabled (a database provider's enabled model)

@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-03 01:31 | fix(android): tool-sheet keys wrap at their words, not mid-word without a hyphen | `bd5ed12a` |
-| 2026-11-03 01:43 | fix(android): tool keys hyphenate like iOS (run_in_back-/ground); lightbox glass matches iOS's fill | `c90ac713` |
+| 2026-11-03 01:31 | fix(android): tool-sheet keys wrap at their words, not mid-word without a hyphen | `72362598` |
+| 2026-11-03 01:43 | fix(android): tool keys hyphenate like iOS (run_in_back-/ground); lightbox glass matches iOS's fill | `6bca5899` |
 
 ## 根因分析
 
@@ -153,8 +153,8 @@ tints = listOf(HazeTint(Color.White.copy(alpha = 0.075f))),
 
 | Commit | 描述 |
 |--------|------|
-| `bd5ed12a` | fix(android): tool-sheet keys wrap at their words, not mid-word without a hyphen |
-| `c90ac713` | fix(android): tool keys hyphenate like iOS (run_in_back-/ground); lightbox glass matches iOS's fill |
+| `72362598` | fix(android): tool-sheet keys wrap at their words, not mid-word without a hyphen |
+| `6bca5899` | fix(android): tool keys hyphenate like iOS (run_in_back-/ground); lightbox glass matches iOS's fill |
 
 ## 用户影响
 
@@ -203,5 +203,5 @@ tints = listOf(HazeTint(Color.White.copy(alpha = 0.075f))),
 
 - `android-native/app/src/main/java/me/yetone/alma/chat/MessageRow.kt` - 工具详情弹窗、`ToolArgKey`、`hyphenateKey` 断行与连字符逻辑
 - `android-native/app/src/main/java/me/yetone/alma/design/Motion.kt` - `backdropGlass` HazeStyle 雾玻璃背景 tint
-- Commit `bd5ed12a` - 第一次修复：零宽空格断行与 `Hyphens.Auto`
-- Commit `c90ac713` - 最终修复：自定义连字符断行与光箱玻璃填充色对齐
+- Commit `72362598` - 第一次修复：零宽空格断行与 `Hyphens.Auto`
+- Commit `6bca5899` - 最终修复：自定义连字符断行与光箱玻璃填充色对齐

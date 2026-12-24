@@ -27,9 +27,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-06 11:38:38 +0800 | 首次修复：在线程切换时强制刷新目标线程缓存，避免空白消息列表 | `5a74b1ff` |
-| 2026-05-06 11:48:38 +0800 | 回滚上述修复 | `b1b039d3` |
-| 2026-05-06 11:50:04 +0800 | 重新应用修复，确认线程切换刷新逻辑为正确方向 | `8639ac7b` |
+| 2026-05-06 11:38:38 +0800 | 首次修复：在线程切换时强制刷新目标线程缓存，避免空白消息列表 | `2e85dc8c` |
+| 2026-05-06 11:48:38 +0800 | 回滚上述修复 | `0e1a3427` |
+| 2026-05-06 11:50:04 +0800 | 重新应用修复，确认线程切换刷新逻辑为正确方向 | `33186e75` |
 
 ## 根因分析
 
@@ -271,9 +271,9 @@ if (!isNewChatHandshake) {
 
 | Commit | 描述 |
 |--------|------|
-| `5a74b1ff` | fix(chat): refresh thread cache on switch to avoid empty messages |
-| `b1b039d3` | Revert "fix(chat): refresh thread cache on switch to avoid empty messages" |
-| `8639ac7b` | Reapply "fix(chat): refresh thread cache on switch to avoid empty messages" |
+| `2e85dc8c` | fix(chat): refresh thread cache on switch to avoid empty messages |
+| `0e1a3427` | Revert "fix(chat): refresh thread cache on switch to avoid empty messages" |
+| `33186e75` | Reapply "fix(chat): refresh thread cache on switch to avoid empty messages" |
 
 ## 用户影响
 

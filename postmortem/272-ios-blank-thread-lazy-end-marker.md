@@ -8,7 +8,7 @@
 | **严重级别** | P0 - 紧急（手机上打开部分 thread 是一页空白，没有任何消息卡片） |
 | **影响范围** | iOS 原生端 1.28（build 202609251132），iOS 27 实机；模拟器（iOS 26.5）从不复现 |
 | **发生时间** | 2026-09-25 12:49（用户手机装上 1.28）~ 13:xx（1.29 上传 TestFlight）(+0800) |
-| **引入 Commit** | `77dd9729`（1.28，「the newest reply is no longer drawn over the one before it」） |
+| **引入 Commit** | `45d302dd`（1.28，「the newest reply is no longer drawn over the one before it」） |
 | **修复 Commit** | 本次（1.29） |
 
 ## 事故描述
@@ -20,21 +20,21 @@ ground truth 先于猜测：
 1. 手机在桌面端 `mobile_push_devices` 表里的自报版本是 `1.28 (202609251132)`，`updated_at` 是 1.28 上线后几分钟——这次的反馈**确实**来自 1.28，不是 PM-270 那种「修复没送达」。
 2. 用户桌面端 relay 稳定连接，`connectedAt` 30 秒内不抖，隐藏测试实例 `hasToken=false`——排除 PM-269 的配对抢占。
 3. 用完整 19 位 thread id 直接 GET 用户后端，消息都在——排除数据问题。（一开始把 id 截成 10 位去探，全部 404，差点误判成后端问题。**id 永远不要截断。**）
-4. `git log -- ios-native/Alma/Chat/ChatView.swift`：1.27→1.28 之间只有 `77dd9729` 一个改动，且只改这个文件。
+4. `git log -- ios-native/Alma/Chat/ChatView.swift`：1.27→1.28 之间只有 `45d302dd` 一个改动，且只改这个文件。
 
 ## 根因分析
 
-`14961b46`（1.22，「a thread no longer opens blank on iOS 27」）留下的两条保证是：
+`cd903fa0`（1.22，「a thread no longer opens blank on iOS 27」）留下的两条保证是：
 
 - 最新一轮对话是 lazy stack **之后**的一个普通 VStack，「不管可见与否都会布局」；
 - 末尾锚点 `"bottom"` 在 lazy stack **之外**，「即使 lazy stack 一行都没实现，pin 也能落到它」。
 
-`77dd9729` 为了治 Been 的「新回复盖在上一条上」（iOS 27 键盘弹起时 lazy stack 上报的高度滞后于实际绘制位置），把最新一轮对话**和末尾锚点一起**搬进了同一个 LazyVStack。commit message 自己也承认「拆分它们的防线撤掉了，只剩 container-relative 的 floor 和 hold」。
+`45d302dd` 为了治 Been 的「新回复盖在上一条上」（iOS 27 键盘弹起时 lazy stack 上报的高度滞后于实际绘制位置），把最新一轮对话**和末尾锚点一起**搬进了同一个 LazyVStack。commit message 自己也承认「拆分它们的防线撤掉了，只剩 container-relative 的 floor 和 hold」。
 
-于是在 iOS 27 上，当 lazy stack 恰好整个落在可视区外（`.defaultScrollAnchor(.bottom)` 与容器相对高度的 floor 在首帧的竞争，正是 14961b46 记录的那种打开即空白的场景），它一行都不实现、也永远不会重新测量；而 `rescueBlankRows` 的唯一手段 `scrollTo("bottom")` 现在指向的是**同一个 lazy stack 里一个未实现的子视图**——nudge 无处可落，空白页永远不会自愈。
+于是在 iOS 27 上，当 lazy stack 恰好整个落在可视区外（`.defaultScrollAnchor(.bottom)` 与容器相对高度的 floor 在首帧的竞争，正是 cd903fa0 记录的那种打开即空白的场景），它一行都不实现、也永远不会重新测量；而 `rescueBlankRows` 的唯一手段 `scrollTo("bottom")` 现在指向的是**同一个 lazy stack 里一个未实现的子视图**——nudge 无处可落，空白页永远不会自愈。
 
 ```swift
-// 1.28（77dd9729）—— 锚点成了 lazy 子视图
+// 1.28（45d302dd）—— 锚点成了 lazy 子视图
 LazyVStack {
     ForEach(head) { … }
     ZStack { hold; VStack { ForEach(tail) { … } } }
@@ -65,7 +65,7 @@ VStack(alignment: .leading, spacing: 0) {
 
 ## 经验教训
 
-1. **末尾锚点和 lazy stack 必须分家。** 任何一次「合并进一个 stack」的重构都要先回读 14961b46 的两条保证，撤掉一条就要给出替代防线。
+1. **末尾锚点和 lazy stack 必须分家。** 任何一次「合并进一个 stack」的重构都要先回读 cd903fa0 的两条保证，撤掉一条就要给出替代防线。
 2. **自愈手段不能依赖被救的那个东西。** `scrollTo` 的目标若在 lazy 容器里，容器空白时它也一起空白。重建（换 id）是唯一不依赖 lazy 布局的兜底。
 3. 手机侧反馈先查 `mobile_push_devices` 的自报版本，再决定是「回归」还是「没送达」（PM-270）。
 4. 探测 thread 时用完整 id（18/19 位），截断会把「数据在」误判成「数据丢」。

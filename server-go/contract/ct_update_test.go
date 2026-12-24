@@ -56,7 +56,7 @@ func ctDropUpdateHost(t *testing.T, c *ctClient, h *ctUpdateHost) {
 }
 
 // appInfoFallbackShape is server.ts's answer with no native host and no
-// self-updater (0d21bf515).
+// self-updater (9a5d4aadc).
 var appInfoFallbackShape = obj{"name": "Alma", "version": "string", "platform": "string", "arch": "string", "status": "idle", "autoDownload": "bool"}
 
 func TestUpdateNativeHostValidation(t *testing.T) {

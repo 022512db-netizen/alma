@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-16 00:59:49 | 将注入上下文统计信息移出消息正文，放入 more-menu 的 Context 悬浮层 | `1dc5219e` |
-| 2026-09-16 01:38:55 | 修复 Context 悬浮层视口内定位与高度限制；移除纯思考段重复标题 | `b936dc3d` |
+| 2026-09-16 00:59:49 | 将注入上下文统计信息移出消息正文，放入 more-menu 的 Context 悬浮层 | `83f364d4` |
+| 2026-09-16 01:38:55 | 修复 Context 悬浮层视口内定位与高度限制；移除纯思考段重复标题 | `b337d16d` |
 
 ## 根因分析
 
@@ -163,8 +163,8 @@ if (phase.kind === 'thinking' && !allThinking) {
 
 | Commit | 描述 |
 |--------|------|
-| `1dc5219e` | fix(chat): injected-context tally leaves the message body for the more-menu — 将注入上下文统计信息移出消息正文，改为 more-menu 中的 Context 悬浮层 |
-| `b936dc3d` | fix(chat): context flyout stays inside the viewport; pure-thinking rail drops its duplicate caption — 修复 Context 悬浮层视口内定位与高度限制；移除纯思考段重复标题 |
+| `83f364d4` | fix(chat): injected-context tally leaves the message body for the more-menu — 将注入上下文统计信息移出消息正文，改为 more-menu 中的 Context 悬浮层 |
+| `b337d16d` | fix(chat): context flyout stays inside the viewport; pure-thinking rail drops its duplicate caption — 修复 Context 悬浮层视口内定位与高度限制；移除纯思考段重复标题 |
 
 ## 用户影响
 

@@ -34,7 +34,7 @@ final class HerdrAllComputersUITests: XCTestCase {
         shot("2-device-menu")
         all.tap()
         // herdr's list over the chats is titled with the computer, as the
-        // chat list is (151e51598); with All Computers it lists each one's
+        // chat list is (c47f91ccb); with All Computers it lists each one's
         // agents, Studio's among them.
         let studio = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Studio")).firstMatch
         XCTAssertTrue(studio.waitForExistence(timeout: 10), "herdr's list doesn't show the other computer's agents")

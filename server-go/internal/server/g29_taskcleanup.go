@@ -5,7 +5,7 @@ package server
 // taskManager.ts loads (before its database opens), mark every running,
 // created or resumed record of tasks.json completed with the "Process
 // terminated on app restart" failure and persist the file; once its
-// database opened, settleCutOffCrewRuns (agentCrewService.ts, de2cfbc6d) fails every queued or running crew run
+// database opened, settleCutOffCrewRuns (agentCrewService.ts, 530f4837a) fails every queued or running crew run
 // that is not live. Until Node first started, such a file made idle
 // run-status and agents reads wake it, and the Crew panel kept counting the
 // cut-off runs active.

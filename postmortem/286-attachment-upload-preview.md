@@ -29,8 +29,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-08 03:10 | fix(ios): upload photos over HTTP before sending, so they reach the Mac (Discord: Margma) | `9e855d4e` |
-| 2026-10-08 09:04 | fix(composer): attach path-backed files of any size, and open a dropped PDF chip in the preview (Discord DM: Been) | `c0965112` |
+| 2026-10-08 03:10 | fix(ios): upload photos over HTTP before sending, so they reach the Mac (Discord: Margma) | `351ddc33` |
+| 2026-10-08 09:04 | fix(composer): attach path-backed files of any size, and open a dropped PDF chip in the preview (Discord DM: Been) | `6ccba345` |
 
 ## 根因分析
 
@@ -286,8 +286,8 @@ try? await Task.sleep(for: Self.headTimeout(bodyBytes: encoded.count))
 
 | Commit | 描述 |
 |--------|------|
-| `9e855d4e` | fix(ios): upload photos over HTTP before sending, so they reach the Mac — 先上传照片再发送 URL，避免内联大帧；Relay 超时按负载大小动态调整；iOS 版本升级至 1.61 |
-| `c0965112` | fix(composer): attach path-backed files of any size, and open a dropped PDF chip in the preview — 带路径非图片附件跳过大小限制；拖入 PDF Chip 支持点击/键盘预览 |
+| `351ddc33` | fix(ios): upload photos over HTTP before sending, so they reach the Mac — 先上传照片再发送 URL，避免内联大帧；Relay 超时按负载大小动态调整；iOS 版本升级至 1.61 |
+| `6ccba345` | fix(composer): attach path-backed files of any size, and open a dropped PDF chip in the preview — 带路径非图片附件跳过大小限制；拖入 PDF Chip 支持点击/键盘预览 |
 
 ## 用户影响
 

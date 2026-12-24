@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-06 17:10 | fix(ios): 慢上行大文件上传不再无限循环 `"reconnecting"`（Discord: Margma） | `8264b474` |
-| 2026-10-06 18:01 | fix(ios): 链路断开期间发送的消息在 App 被杀后可恢复；版本 1.59（Discord DM: Been） | `9f028725` |
+| 2026-10-06 17:10 | fix(ios): 慢上行大文件上传不再无限循环 `"reconnecting"`（Discord: Margma） | `fc0abfec` |
+| 2026-10-06 18:01 | fix(ios): 链路断开期间发送的消息在 App 被杀后可恢复；版本 1.59（Discord DM: Been） | `f4262f8f` |
 
 ## 根因分析
 
@@ -286,8 +286,8 @@ private func restoreOutbox(snapshot: [ChatMessage]) {
 
 | Commit | 描述 |
 |--------|------|
-| `8264b474` | 慢上行大文件上传不再无限循环 `"reconnecting"`；心跳区分“忙碌”与“死亡”；自动重发上限为 2 次 |
-| `9f028725` | 新增持久化 `SendOutbox`；断网期间发送的文本消息在 App 被杀后可恢复；版本 1.59 |
+| `fc0abfec` | 慢上行大文件上传不再无限循环 `"reconnecting"`；心跳区分“忙碌”与“死亡”；自动重发上限为 2 次 |
+| `f4262f8f` | 新增持久化 `SendOutbox`；断网期间发送的文本消息在 App 被杀后可恢复；版本 1.59 |
 
 ## 用户影响
 

@@ -31,8 +31,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-18 02:15 | 修复 mid-turn、turn-end 与手动压缩一致性问题，使摘要放置和线协议对齐 | `ae24b7c9` |
-| 2026-09-18 03:18 | 修复压缩触发基于实测用量，并新增子代理循环压缩 | `5a8509b2` |
+| 2026-09-18 02:15 | 修复 mid-turn、turn-end 与手动压缩一致性问题，使摘要放置和线协议对齐 | `7402016c` |
+| 2026-09-18 03:18 | 修复压缩触发基于实测用量，并新增子代理循环压缩 | `69a81802` |
 
 ## 根因分析
 
@@ -237,8 +237,8 @@ case 'result': {
 
 | Commit | 描述 |
 |--------|------|
-| `ae24b7c9` | fix(compaction): make mid-turn, turn-end and manual compaction agree with the wire |
-| `5a8509b2` | fix(compaction): anchor every trigger on measured usage, and compact subagent loops |
+| `7402016c` | fix(compaction): make mid-turn, turn-end and manual compaction agree with the wire |
+| `69a81802` | fix(compaction): anchor every trigger on measured usage, and compact subagent loops |
 
 ## 用户影响
 

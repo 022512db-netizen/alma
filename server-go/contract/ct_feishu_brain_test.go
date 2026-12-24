@@ -255,7 +255,7 @@ func TestCtFeishuBrain(t *testing.T) {
 }
 
 // larkText is a Feishu/Lark send's words: a text message's text, or the
-// md elements of a post (d7f895afd: replies go as a post of one md element).
+// md elements of a post (c67d90d4a: replies go as a post of one md element).
 func larkText(content string) string {
 	var ct struct {
 		Text string `json:"text"`

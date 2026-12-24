@@ -1,7 +1,7 @@
 package memories
 
 // G404: a tool model that keeps running over the rewrite budget is given a
-// rest. Since the 1.5s budget (51e19a3fc), a tool model that takes 3-5s to
+// rest. Since the 1.5s budget (b05635f47), a tool model that takes 3-5s to
 // rewrite (native.log: every one of a day's 82 retrievals ended in "Query
 // rewriting took over 1.5s") made each turn wait the full 1.5s for a rewrite
 // it then threw away, and paid for the call too. After rewriteRestAfter

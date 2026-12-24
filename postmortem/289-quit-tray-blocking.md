@@ -17,7 +17,7 @@
 
 第一个问题发生在 macOS 上。当应用正在显示或排队通知时，用于展示通知的 fallback toast panel 是 `closable: false` 的 `BrowserWindow`。在 macOS 上，任何一个窗口拒绝关闭都会导致整个 `app.quit()` 被静默取消，进而阻止系统重启或关机。用户执行 Cmd+Q 或系统重启/关机时，Alma 仍然留在后台，必须手动强退后才能继续系统操作。
 
-第二个问题发生在 Linux 平铺合成器（Hyprland、sway、i3、niri 等，包括 Omarchy 等发行版）上。此前有一个提交 `fa6d0666` 在这些环境中隐藏了窗口控制按钮，因此应用内用于“隐藏到托盘”的 × 按钮不再可用。用户只能通过合成器的原生关闭快捷键关闭窗口。这个原生关闭路径没有被当作“隐藏到托盘”处理，而是触发了 `window-all-closed`，导致应用直接退出，无法再驻留后台。
+第二个问题发生在 Linux 平铺合成器（Hyprland、sway、i3、niri 等，包括 Omarchy 等发行版）上。此前有一个提交 `995081f8` 在这些环境中隐藏了窗口控制按钮，因此应用内用于“隐藏到托盘”的 × 按钮不再可用。用户只能通过合成器的原生关闭快捷键关闭窗口。这个原生关闭路径没有被当作“隐藏到托盘”处理，而是触发了 `window-all-closed`，导致应用直接退出，无法再驻留后台。
 
 两个问题都是由窗口关闭事件与退出意图之间缺少正确映射引起，反映出应用在退出流程和平台窗口关闭语义上的防御性不足。
 
@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-10-10 03:46:33 | fix(main): don't let a leftover window cancel quit and block macOS restart (Discord: Alex) | `c5e95393` |
-| 2026-10-10 03:46:33 | fix(linux): closing the window on a tiling compositor hides to tray again (Discord: Kano) | `c7c46164` |
+| 2026-10-10 03:46:33 | fix(main): don't let a leftover window cancel quit and block macOS restart (Discord: Alex) | `62a060f3` |
+| 2026-10-10 03:46:33 | fix(linux): closing the window on a tiling compositor hides to tray again (Discord: Kano) | `f3de947e` |
 
 ## 根因分析
 
@@ -187,8 +187,8 @@ win.on('close', event => {
 
 | Commit | 描述 |
 |--------|------|
-| `c5e95393` | fix(main): don't let a leftover window cancel quit and block macOS restart (Discord: Alex) |
-| `c7c46164` | fix(linux): closing the window on a tiling compositor hides to tray again (Discord: Kano) |
+| `62a060f3` | fix(main): don't let a leftover window cancel quit and block macOS restart (Discord: Alex) |
+| `f3de947e` | fix(linux): closing the window on a tiling compositor hides to tray again (Discord: Kano) |
 
 ## 用户影响
 
@@ -215,7 +215,7 @@ Linux 平铺合成器的原生关闭快捷键与应用内 × 按钮触发的关�
 
 ### 3. 修改窗口控制可见性会影响用户关闭路径，需要做跨平台回归
 
-提交 `fa6d0666` 隐藏了平铺合成器下的窗口控制按钮，但未同步修改关闭行为，导致 Linux 用户无法再隐藏到托盘。这说明改变窗口 UI 可见性时，必须评估其对用户关闭应用方式的影响，并在相关平台做回归测试。
+提交 `995081f8` 隐藏了平铺合成器下的窗口控制按钮，但未同步修改关闭行为，导致 Linux 用户无法再隐藏到托盘。这说明改变窗口 UI 可见性时，必须评估其对用户关闭应用方式的影响，并在相关平台做回归测试。
 
 **行动项**: 将窗口控制按钮可见性变更纳入跨平台回归测试清单，特别是 Linux 平铺合成器环境。
 

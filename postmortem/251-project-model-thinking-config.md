@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-17 15:30:12 | 修复 DeepSeek 思考级别未传递到 API、作曲者缺少 Low/High/Max 选项 | `d11b4cc7` |
-| 2026-09-17 15:30:41 | 修复项目卡片默认模型与思考级别未应用到新线程 | `29333ee2` |
+| 2026-09-17 15:30:12 | 修复 DeepSeek 思考级别未传递到 API、作曲者缺少 Low/High/Max 选项 | `d1ae367f` |
+| 2026-09-17 15:30:41 | 修复项目卡片默认模型与思考级别未应用到新线程 | `ee0235eb` |
 
 ## 根因分析
 
@@ -312,8 +312,8 @@ const clamped = clampToNearestAtOrAbove(effort, modelReasoningLevels, { automati
 
 | Commit | 描述 |
 |--------|------|
-| `29333ee2` | fix(project): apply the project card's default model and thinking effort to new threads |
-| `d11b4cc7` | fix(deepseek): wire the thinking level to the API and offer Low/High/Max in the composer |
+| `ee0235eb` | fix(project): apply the project card's default model and thinking effort to new threads |
+| `d1ae367f` | fix(deepseek): wire the thinking level to the API and offer Low/High/Max in the composer |
 
 ## 用户影响
 

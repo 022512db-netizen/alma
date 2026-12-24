@@ -26,9 +26,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-04-24 01:19 | 修复服务端存储截断逻辑，保留内建图像工具结构 | `228fdc29` |
-| 2026-04-24 02:25 | 为 Read/Screenshot 的 `toModelOutput` 增加兼容旧字符串化输出的防御逻辑 | `aaaf278a` |
-| 2026-04-24 03:34 | 修复 computer-use MCP 图像渲染、存储豁免与可选数字参数 `too_small` 误报问题 | `7abadc70` |
+| 2026-04-24 01:19 | 修复服务端存储截断逻辑，保留内建图像工具结构 | `64919c8b` |
+| 2026-04-24 02:25 | 为 Read/Screenshot 的 `toModelOutput` 增加兼容旧字符串化输出的防御逻辑 | `8f4b8a86` |
+| 2026-04-24 03:34 | 修复 computer-use MCP 图像渲染、存储豁免与可选数字参数 `too_small` 误报问题 | `bb723e41` |
 
 ## 根因分析
 
@@ -472,9 +472,9 @@ LLM 生成参数时常用 `0`、`null`、空字符串作为“无值”哨兵。
 
 | Commit | 描述 |
 |--------|------|
-| `228fdc29` | fix(server): preserve image tool output structure in DB truncation |
-| `aaaf278a` | fix(tools): defensive toModelOutput for Read/Screenshot against stringified outputs |
-| `7abadc70` | fix(computer-use-mcp): render returned images + stop spurious too_small + preserve structure |
+| `64919c8b` | fix(server): preserve image tool output structure in DB truncation |
+| `8f4b8a86` | fix(tools): defensive toModelOutput for Read/Screenshot against stringified outputs |
+| `bb723e41` | fix(computer-use-mcp): render returned images + stop spurious too_small + preserve structure |
 
 ## 用户影响
 
@@ -515,7 +515,7 @@ LLM 与人类/程序调用方不同，常使用 `0`、`null`、空字符串作�
 
 ### 4. 修复写路径时，必须同步考虑历史脏数据的读路径兼容
 
-`228fdc29` 修复了新写入数据，但历史数据库记录仍然可能是坏的。若没有 `aaaf278a` 的兼容修复，旧线程依然会在重放时失败。  
+`64919c8b` 修复了新写入数据，但历史数据库记录仍然可能是坏的。若没有 `8f4b8a86` 的兼容修复，旧线程依然会在重放时失败。  
 任何涉及存储格式的 bug，都必须同时设计：
 
 - 新数据不再写坏

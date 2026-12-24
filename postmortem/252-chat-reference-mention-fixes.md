@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-17 12:21 | fix(chat): file-reference pills that did nothing on click — reload on miss, folded match, say "not found" | `c363cc5d` |
-| 2026-09-17 17:36 | fix(mentions): keep a closed tab closed, and mirror the draft text rather than the token table | `d4de6b69` |
+| 2026-09-17 12:21 | fix(chat): file-reference pills that did nothing on click — reload on miss, folded match, say "not found" | `bac9b9e8` |
+| 2026-09-17 17:36 | fix(mentions): keep a closed tab closed, and mirror the draft text rather than the token table | `40a24689` |
 
 ## 根因分析
 

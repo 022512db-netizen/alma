@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-03-08 00:25:50 | 修复响应API中的工具模式规范化 | `bf7a389` |
-| 2026-03-08 00:26:29 | 修复服务器端的zodSchema工具模式验证 | `486ba9e` |
+| 2026-03-08 00:25:50 | 修复响应API中的工具模式规范化 | `10486ae` |
+| 2026-03-08 00:26:29 | 修复服务器端的zodSchema工具模式验证 | `6e4f431` |
 
 ## 根因分析
 
@@ -152,8 +152,8 @@ parameters: normalizeJsonSchema(funcTool.parameters || {}) as FunctionParameters
 
 | Commit | 描述 |
 |--------|------|
-| `bf7a389` | 在响应API中添加JSON Schema规范化处理 |
-| `486ba9e` | 在服务器端添加zodSchema工具模式验证修复 |
+| `10486ae` | 在响应API中添加JSON Schema规范化处理 |
+| `6e4f431` | 在服务器端添加zodSchema工具模式验证修复 |
 
 ## 用户影响
 

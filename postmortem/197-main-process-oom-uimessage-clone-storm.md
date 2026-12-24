@@ -9,7 +9,7 @@
 | **影响范围** | 所有长的工具密集型 turn（Skill 生产任务、sprint、子代理链）；16GB 机器最先命中 |
 | **报告版本** | 0.0.967–0.0.971（潜伏期更长） |
 | **报告来源** | 多位用户"内存泄漏/卡死/闪退"反馈；最终定案证据=用户提供的 memory.log + Crashpad dump（`electron.v8-oom.is_heap_oom`，`MarkCompactCollector: young object promotion failed`）+ Sentry `high-memory-alloc-profile` 采样点名 |
-| **修复 Commit** | `844975b9`（随 v0.0.972 发布） |
+| **修复 Commit** | `d6e4cc34`（随 v0.0.972 发布） |
 
 ## 事故描述
 

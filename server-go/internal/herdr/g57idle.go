@@ -24,7 +24,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// idleSetupState is setupState() of the offline service (108588d27):
+// idleSetupState is setupState() of the offline service (e68b257b4):
 // Herdr Core's setup phase with no agent being installed yet, and the
 // kinds Alma can install here (agent-setup.ts installableKinds; idleOffline rules out
 // Windows, whose list is claude and codex).

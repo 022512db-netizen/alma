@@ -30,28 +30,28 @@ ACP (Agent Communication Protocol) 集成是一个新功能，允许 Alma 与外
 
 | 日期 | 时间 | 问题 | Commit |
 |------|------|------|--------|
-| 12-19 | 01:14 | 模型发现超时、ID 规范化、错误提示改进 | `cb9bb57` |
-| 12-19 | 01:17 | Codex 包名错误 (@openai -> @zed-industries) | `c45e145` |
-| 12-19 | 01:19 | Codex 命令名错误 (codex -> codex-acp) | `1f0449d` |
-| 12-19 | 01:27 | 数据库迁移遗漏 | `a0d41e9` |
-| 12-19 | 11:39 | Codex 返回 modelId 而非 id | `9c3b865` |
-| 12-19 | 11:45 | ACP Provider 不应使用自动工具选择 | `9205e75` |
-| 12-19 | 12:07 | "default" 模型 ID 不应传递给 languageModel() | `218e869` |
-| 12-19 | 14:01 | SWR 缓存导致命令不刷新 | `685a4b0` |
-| 12-19 | 14:24 | cwd 变化时未重建会话 | `24d373d` |
-| 12-19 | 15:07 | 命令发现机制改进 | `fe29e8d` |
-| 12-19 | 16:50 | AI SDK agentic loop 与 ACP 冲突 | `c4706f5` |
-| 12-19 | 17:30 | 自定义流处理器修复文本/工具顺序 | `309e9e1` |
-| 12-19 | 17:38 | 使用 'input-streaming' 替代 'pending' 状态 | `f5eb33a` |
-| 12-20 | 17:36 | Claude Code ACP 不应使用 authMethodId | `b4c2f23` |
-| 12-20 | 17:47 | 移除 ANTHROPIC_API_KEY 避免认证冲突 | `0bc0d71` |
-| 12-20 | 19:03 | Responses API 使用用户选择的模型 | `f13acbc` |
-| 12-20 | 19:09 | Responses API schema 验证增强 | `2f74730` |
-| 12-20 | 19:37 | AiHubMix 支持修复 | `172a2f0` |
+| 12-19 | 01:14 | 模型发现超时、ID 规范化、错误提示改进 | `dfae94c` |
+| 12-19 | 01:17 | Codex 包名错误 (@openai -> @zed-industries) | `6f71d10` |
+| 12-19 | 01:19 | Codex 命令名错误 (codex -> codex-acp) | `0670c54` |
+| 12-19 | 01:27 | 数据库迁移遗漏 | `74e0966` |
+| 12-19 | 11:39 | Codex 返回 modelId 而非 id | `049310e` |
+| 12-19 | 11:45 | ACP Provider 不应使用自动工具选择 | `63ebd8e` |
+| 12-19 | 12:07 | "default" 模型 ID 不应传递给 languageModel() | `c080fec` |
+| 12-19 | 14:01 | SWR 缓存导致命令不刷新 | `554bf89` |
+| 12-19 | 14:24 | cwd 变化时未重建会话 | `a6c2362` |
+| 12-19 | 15:07 | 命令发现机制改进 | `081d975` |
+| 12-19 | 16:50 | AI SDK agentic loop 与 ACP 冲突 | `e23eb25` |
+| 12-19 | 17:30 | 自定义流处理器修复文本/工具顺序 | `aa15d24` |
+| 12-19 | 17:38 | 使用 'input-streaming' 替代 'pending' 状态 | `206c671` |
+| 12-20 | 17:36 | Claude Code ACP 不应使用 authMethodId | `7878e31` |
+| 12-20 | 17:47 | 移除 ANTHROPIC_API_KEY 避免认证冲突 | `fcf511c` |
+| 12-20 | 19:03 | Responses API 使用用户选择的模型 | `ea25dfa` |
+| 12-20 | 19:09 | Responses API schema 验证增强 | `898c7d7` |
+| 12-20 | 19:37 | AiHubMix 支持修复 | `8f49961` |
 
 ## 根因分析
 
-### 问题 1: 命令和包名配置错误 (`c45e145`, `1f0449d`)
+### 问题 1: 命令和包名配置错误 (`6f71d10`, `0670c54`)
 
 **问题**：Codex ACP 的 npm 包和命令名在初始实现时配置错误。
 
@@ -73,7 +73,7 @@ acpCommand: 'codex-acp',
 acpArgs: [] as string[],
 ```
 
-### 问题 2: 数据库迁移遗漏 (`a0d41e9`)
+### 问题 2: 数据库迁移遗漏 (`74e0966`)
 
 **问题**：新增 `acp_auth_method_id` 列时没有添加迁移脚本，导致现有数据库缺少该列。
 
@@ -86,7 +86,7 @@ try {
 } catch {}
 ```
 
-### 问题 3: 模型 ID 格式不一致 (`cb9bb57`, `9c3b865`, `218e869`)
+### 问题 3: 模型 ID 格式不一致 (`dfae94c`, `049310e`, `c080fec`)
 
 **问题**：不同 ACP Agent 返回的模型格式不一致：
 - Claude Code 返回 `"Default (recommended)"`（显示名称）
@@ -115,7 +115,7 @@ if (normalizedModelId === 'default') {
 }
 ```
 
-### 问题 4: 工具管理冲突 (`9205e75`)
+### 问题 4: 工具管理冲突 (`63ebd8e`)
 
 **问题**：AI SDK 的自动工具选择、Artifact 工具注入、Skills 工具注入与 ACP Agent 的内部 MCP 工具管理冲突。
 
@@ -137,7 +137,7 @@ if (provider.type !== 'acp') {
 const selectedTools = provider.type === 'acp' ? acpSession?.provider.tools : this.resolveToolSelection(...);
 ```
 
-### 问题 5: 认证配置冲突 (`b4c2f23`, `0bc0d71`)
+### 问题 5: 认证配置冲突 (`7878e31`, `fcf511c`)
 
 **问题**：
 1. 同时设置 `ANTHROPIC_AUTH_TOKEN` 和 `ANTHROPIC_API_KEY`（即使为空）会导致 Claude Code 认证冲突
@@ -165,7 +165,7 @@ apiProviderEnv = {
 const authMethodId = provider.acpCommand === 'claude-code-acp' ? undefined : provider.acpAuthMethodId;
 ```
 
-### 问题 6: 流处理器文本/工具顺序错误 (`309e9e1`, `f5eb33a`)
+### 问题 6: 流处理器文本/工具顺序错误 (`aa15d24`, `206c671`)
 
 **问题**：AI SDK 的 `readUIMessageStream` 有 bug，会将所有文本合并到一个 part 中，忽略工具调用边界。这导致工具调用后的文本被错误地合并到工具调用前，使工具看起来出现在消息末尾。
 
@@ -209,7 +209,7 @@ async function* processACPFullStream(
 }
 ```
 
-### 问题 7: Agent 循环冲突 (`c4706f5`)
+### 问题 7: Agent 循环冲突 (`e23eb25`)
 
 **问题**：AI SDK 在收到工具调用事件后会自动继续（agentic loop），但 ACP Agent 内部已经处理了工具调用。这导致使用 ACP Provider + Artifacts 时出现重复的 Agent 循环。
 
@@ -227,7 +227,7 @@ const result = streamText({
 });
 ```
 
-### 问题 8: 会话管理问题 (`24d373d`, `fe29e8d`, `685a4b0`)
+### 问题 8: 会话管理问题 (`a6c2362`, `081d975`, `554bf89`)
 
 **问题**：
 1. 工作目录变化时复用旧会话，导致命令和上下文不正确
@@ -260,7 +260,7 @@ void (async () => {
 }
 ```
 
-### 问题 9: Responses API 代理问题 (`f13acbc`, `2f74730`)
+### 问题 9: Responses API 代理问题 (`ea25dfa`, `898c7d7`)
 
 **问题**：
 1. Codex 使用 Responses API 时，自动选择第一个启用的模型，而非用户选择的模型
@@ -292,7 +292,7 @@ export const createResponseParamsSchema = z.object({
 });
 ```
 
-### 问题 10: AiHubMix 支持问题 (`172a2f0`)
+### 问题 10: AiHubMix 支持问题 (`8f49961`)
 
 **问题**：
 1. AiHubMix 的 ANTHROPIC_BASE_URL 设置为 `https://aihubmix.com/anthropic`，但正确应该是 `https://aihubmix.com`

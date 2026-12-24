@@ -18,7 +18,7 @@
 PM-331 的教训是：放在列表或聊天 cell 里的 `TimelineView(.animation)`，每一帧都会重算这个 cell 的整张 hosting 图。在 120 Hz 的机器上，这就是每秒 120 次。最近加进来的几处代码又踩进了同一个坑：
 
 1. **Bot 实时头像（BotAvatarLive，12-20 上线）睡着以后还在一直动**。bot 被关掉时是 `.sleep` 心情，姿势里有一个随时间上下浮动的 `cy`，而 `moving(at:)` 把睡眠也算作"在动"。结果每一个显示被关掉的 bot 的地方都开着一个永远不停的 60 fps 时间线，包括 Alma 列表行、bot 侧栏卡片和群聊。`.thinking` 也一直按 60 fps 跑，而它的点每 1.5 秒才脉动一次。Android 的 `BotAvatarLive.kt` 也有同样的循环。
-2. **12-19 的 00e7baac0（"touch follows the finger at 120 Hz"）把几处封顶一起去掉了**：
+2. **12-19 的 e962a8bc5（"touch follows the finger at 120 Hz"）把几处封顶一起去掉了**：
    - Shimmer（"思考中"文字的流光）从 `minimumInterval: 1/30` 改成了不封顶的 `TimelineView(.animation)`；
    - ThinkingOrb 从 1/30 改成了 `minimumInterval: nil`。在 ProMotion 机器上，这两个都会跑到 120 Hz。
    - 手指在水面上时，TouchRipple 的 surface 从每秒发布 30 次改成了每帧都发布（120 Hz）。每次发布都要新建一张 CGImage，并写一次 `@Observable` 的 `state`。屏幕上每一行文字的 `TouchRippleLeaf` 都在 body 里读了这个 `state`，所以每次发布都会让每一行在它所在的 cell 里重新求值一遍。手指放在屏幕上时，这部分开销变成了原来的 4 倍，正好对应"不跟手"。水效默认是关的，打开了的用户受影响最重。
@@ -35,11 +35,11 @@ PM-331 的教训是：放在列表或聊天 cell 里的 `TimelineView(.animation
 
 ## 证据
 
-- 在 mac1 模拟器（60 Hz）上用 ScrollStress 跑 A/B，比较 12-19 的 b7c6569b7 和当前 main（关水效、不按手指）。稳态没有可测的退化，main 线程每帧约 5–6.5 ms。说明退化不在滚动本身的热路径上，模拟器的 60 Hz 也测不出 120 Hz 下的开销。
-- 开水效、按住手指的 A/B 中，新旧两版的 `wetLines` 都是 0/frame。也就是说，模拟的手指根本没有让水面发布，这一组数据不能用来说明 TouchRipple 的情况。TouchRipple 的问题是对照 00e7baac0 的 diff 读代码找到的。
+- 在 mac1 模拟器（60 Hz）上用 ScrollStress 跑 A/B，比较 12-19 的 31ee56a58 和当前 main（关水效、不按手指）。稳态没有可测的退化，main 线程每帧约 5–6.5 ms。说明退化不在滚动本身的热路径上，模拟器的 60 Hz 也测不出 120 Hz 下的开销。
+- 开水效、按住手指的 A/B 中，新旧两版的 `wetLines` 都是 0/frame。也就是说，模拟的手指根本没有让水面发布，这一组数据不能用来说明 TouchRipple 的情况。TouchRipple 的问题是对照 e962a8bc5 的 diff 读代码找到的。
 - 空闲 CPU：herdr 列表约 96 ms/s，聊天页约 38 ms/s，新旧一样。空闲时主线程里 Alma 自己的代码主要是 AgentWorkingIndicator（上限 25 fps，12-08 起就是这样，不属于这次的退化）。
 - 代码审计找到了上面 4 处：
-  - 00e7baac0 去掉的三处封顶，它们在 120 Hz 机器上让开销翻了一倍到四倍；
+  - e962a8bc5 去掉的三处封顶，它们在 120 Hz 机器上让开销翻了一倍到四倍；
   - 12-20 上线的、永远不停的 bot 头像循环；
   - 回复流式输出期间密集发生的无效写入；
   - 每行都要跑的正则。

@@ -24,8 +24,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-28 17:20 | 修复设置窗口打开时丢失 `data-base46-theme` 属性导致的闪屏 | `f8fd8e6a` |
-| 2026-07-28 17:46 | 修复 ThemeProvider 在设置加载前错误覆盖引导主题 | `27b4b277` |
+| 2026-07-28 17:20 | 修复设置窗口打开时丢失 `data-base46-theme` 属性导致的闪屏 | `4cc0095b` |
+| 2026-07-28 17:46 | 修复 ThemeProvider 在设置加载前错误覆盖引导主题 | `d1212e6f` |
 
 ## 根因分析
 
@@ -142,8 +142,8 @@ useEffect(() => {
 
 | Commit | 描述 |
 |--------|------|
-| `f8fd8e6a` | 在 HTML FOUC 引导脚本及外观缓存中加入 `data-base46-theme` 属性的回放与保存 |
-| `27b4b277` | 在 ThemeProvider 副作用中增加 `settingsLoaded` 守卫，阻止设置加载前覆盖引导主题 |
+| `4cc0095b` | 在 HTML FOUC 引导脚本及外观缓存中加入 `data-base46-theme` 属性的回放与保存 |
+| `d1212e6f` | 在 ThemeProvider 副作用中增加 `settingsLoaded` 守卫，阻止设置加载前覆盖引导主题 |
 
 ## 用户影响
 

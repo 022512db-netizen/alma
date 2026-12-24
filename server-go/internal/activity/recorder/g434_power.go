@@ -1,6 +1,6 @@
 package recorder
 
-// Power and attention pacing (activityRecorderPolicy.ts, 16efcabd5): the
+// Power and attention pacing (activityRecorderPolicy.ts, 919f3282e): the
 // recorder grabbed the screen every 12s and OCR'd every third kept frame
 // whatever the computer was doing: on battery, in Low Power Mode,
 // throttled, or with nobody at it for an hour (Discord: Xmegz, ~27% CPU on

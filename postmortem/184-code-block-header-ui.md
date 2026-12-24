@@ -24,8 +24,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-08-05 21:10 | 首次修复：收紧头部内边距并实现左右对称 | `af148613` |
-| 2026-08-05 21:13 | 第二次修复：将复制按钮改为正方形，彻底解决右边缘贴边问题 | `de8b6a9e` |
+| 2026-08-05 21:10 | 首次修复：收紧头部内边距并实现左右对称 | `89b668c3` |
+| 2026-08-05 21:13 | 第二次修复：将复制按钮改为正方形，彻底解决右边缘贴边问题 | `de4f3d8d` |
 
 ## 根因分析
 
@@ -45,7 +45,7 @@ className="flex items-center justify-between bg-muted pl-3 pr-2 py-1 text-muted-
 **修复**：移除语言标签的 `ml-1`，将左侧内边距改为 `pl-2.5`，右侧改为 `pr-0.5`，并结合按钮自身的 `px-2`，使左右两侧图标到边缘的距离均为 10px。这确保了对称性，同时收紧了整体高度。
 
 ```typescript
-// 修复代码 (af148613)
+// 修复代码 (89b668c3)
 className="flex items-center justify-between bg-muted pl-2.5 pr-0.5 py-1 text-muted-foreground text-xs"
 // ...
 <span className="flex items-center gap-1.5 font-mono lowercase">
@@ -65,7 +65,7 @@ className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-
 **修复**：将按钮尺寸改为固定的 24×24px 正方形 (`size-6`)，内部图标居中 (`justify-center`)，并移除 `px-2 py-1`。这样悬停区域始终保持正方形，无论位置如何，都不会因其形状而紧贴边缘。相应地，头部右侧内边距从 `pr-0.5` 调整为 `pr-1`，以保证正方形按钮的视觉右间距与左侧 `pl-2` 一致。
 
 ```typescript
-// 修复代码 (de8b6a9e)
+// 修复代码 (de4f3d8d)
 className="flex size-6 items-center justify-center rounded transition-colors hover:bg-muted-foreground/10 hover:text-foreground"
 ```
 
@@ -89,8 +89,8 @@ className="flex items-center justify-between bg-muted pl-2 pr-1 py-1 text-muted-
 
 | Commit | 描述 |
 |--------|------|
-| `af148613` | 收紧头部内边距并实现左右对称（10px） |
-| `de8b6a9e` | 将复制按钮改为正方形，彻底解决右边缘贴边问题 |
+| `89b668c3` | 收紧头部内边距并实现左右对称（10px） |
+| `de4f3d8d` | 将复制按钮改为正方形，彻底解决右边缘贴边问题 |
 
 ## 用户影响
 

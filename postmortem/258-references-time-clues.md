@@ -26,8 +26,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-19 15:57 | fix(references): a date chip is one time clue, and the Time clues dialog reads as one voice | `40c823b3` |
-| 2026-09-19 16:24 | feat(references): the tool model reads time expressions, the grammar is only the offline fallback | `0fc6068f` |
+| 2026-09-19 15:57 | fix(references): a date chip is one time clue, and the Time clues dialog reads as one voice | `cb205d37` |
+| 2026-09-19 16:24 | feat(references): the tool model reads time expressions, the grammar is only the offline fallback | `64ff798d` |
 
 ## 根因分析
 
@@ -208,10 +208,10 @@ function repairChipClues(db: DatabaseService): void {
 
 | Commit | 描述 |
 |--------|------|
-| `40c823b3` | fix(references): a date chip is one time clue, and the Time clues dialog reads as one voice |
-| `0fc6068f` | feat(references): the tool model reads time expressions, the grammar is only the offline fallback |
+| `cb205d37` | fix(references): a date chip is one time clue, and the Time clues dialog reads as one voice |
+| `64ff798d` | feat(references): the tool model reads time expressions, the grammar is only the offline fallback |
 
-（按实际时间戳排序：`40c823b3` 先于 `0fc6068f`，两者在同一天内完成。）
+（按实际时间戳排序：`cb205d37` 先于 `64ff798d`，两者在同一天内完成。）
 
 ## 用户影响
 

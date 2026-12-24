@@ -119,7 +119,7 @@ func (s *Server) turnProviderOptsInputs(ctx context.Context, db *sql.DB, threadI
 	out := jsonx.NewObject()
 	out.Set("threadId", threadID)
 	if root != threadID {
-		out.Set("promptCacheKey", root) // a branch reuses its root source's prompt cache (e54e3d3a3)
+		out.Set("promptCacheKey", root) // a branch reuses its root source's prompt cache (bb9d19a15)
 	}
 	out.Set("providerId", providerID)
 	out.Set("modelId", modelID)

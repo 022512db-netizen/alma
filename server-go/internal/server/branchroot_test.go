@@ -10,7 +10,7 @@ import (
 
 // TestBranchRoot: getBranchRoot's walk — a branch of a branch reaches the
 // root, a missing parent or a loop stops it, a thread with no parent is its
-// own root (e54e3d3a3: a branch's prompt cache key is its root source's).
+// own root (bb9d19a15: a branch's prompt cache key is its root source's).
 func TestBranchRoot(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), store.DBFile))
 	if err != nil {

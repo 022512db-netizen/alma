@@ -32,8 +32,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-06-11 01:50 | 修复提示输入工具栏溢出裁剪，避免首尾按钮焦点环被切断 | `93b2a577` |
-| 2026-06-11 02:01 | 修复项目侧边栏滚动容器裁剪，避免列表行焦点环在边缘被切断 | `f1f3a7f1` |
+| 2026-06-11 01:50 | 修复提示输入工具栏溢出裁剪，避免首尾按钮焦点环被切断 | `875dc4b1` |
+| 2026-06-11 02:01 | 修复项目侧边栏滚动容器裁剪，避免列表行焦点环在边缘被切断 | `b7612e9f` |
 
 ## 根因分析
 
@@ -155,8 +155,8 @@ className={cn(
 
 | Commit | 描述 |
 |--------|------|
-| `93b2a577` | fix(prompt-input): stop toolbar overflow-hidden from clipping focus rings |
-| `f1f3a7f1` | fix(sidebar): stop scroll-container overflow from clipping row focus rings |
+| `875dc4b1` | fix(prompt-input): stop toolbar overflow-hidden from clipping focus rings |
+| `b7612e9f` | fix(sidebar): stop scroll-container overflow from clipping row focus rings |
 
 ## 用户影响
 

@@ -59,7 +59,7 @@ final class QuickPhrasesUITests: XCTestCase {
         let attach = app.buttons.matching(NSPredicate(format: "label IN {'Attach', '附件'}")).firstMatch
         XCTAssertTrue(attach.exists)
         let field = app.descendants(matching: .any).matching(identifier: "composerField").firstMatch
-        // Left of the field, or since the tools row (a356a1cab) under it.
+        // Left of the field, or since the tools row (df0125bbc) under it.
         XCTAssertTrue(attach.frame.midX < field.frame.minX || attach.frame.midY > field.frame.maxY,
                       "+ sits clear of the field: \(attach.frame) vs \(field.frame)")
         sleep(1)

@@ -19,8 +19,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-04 11:52 | 第一次修复：将顶部模糊收窄为约状态栏高度的细条，去除页面色叠加 | `600d8299` |
-| 2026-11-04 12:07 | 第二次修复：移除自定义毛玻璃模糊条，改用系统渐进滚动边缘模糊 | `270040e3` |
+| 2026-11-04 11:52 | 第一次修复：将顶部模糊收窄为约状态栏高度的细条，去除页面色叠加 | `1b4dbc8d` |
+| 2026-11-04 12:07 | 第二次修复：移除自定义毛玻璃模糊条，改用系统渐进滚动边缘模糊 | `cc4c3eda` |
 
 ## 根因分析
 
@@ -172,8 +172,8 @@ func chatScrollEdges(floatingTop: Bool = false) -> some View {
 
 | Commit | 描述 |
 |--------|------|
-| `600d8299` | fix(ios): the personal page's top blur is a thin strip, like Muse's |
-| `270040e3` | fix(ios): the personal page's top is the system's progressive blur, no grey band |
+| `1b4dbc8d` | fix(ios): the personal page's top blur is a thin strip, like Muse's |
+| `cc4c3eda` | fix(ios): the personal page's top is the system's progressive blur, no grey band |
 
 ## 用户影响
 

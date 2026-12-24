@@ -27,8 +27,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-05-21 02:44:42 +0800 | 修复 macOS 窗口显示时机，恢复 Liquid Glass 圆角生效条件 | `5ea3aabf` |
-| 2026-05-21 02:52:03 +0800 | 移除 HTML 内联不透明背景与 `color-scheme`，恢复透明根画布 | `4a14de1f` |
+| 2026-05-21 02:44:42 +0800 | 修复 macOS 窗口显示时机，恢复 Liquid Glass 圆角生效条件 | `3b5a4a12` |
+| 2026-05-21 02:52:03 +0800 | 移除 HTML 内联不透明背景与 `color-scheme`，恢复透明根画布 | `5a0b83d8` |
 
 ## 根因分析
 
@@ -243,8 +243,8 @@ if (!isMacPromptApp) {
 
 | Commit | 描述 |
 |--------|------|
-| `5ea3aabf` | fix(macos): restore Liquid Glass corner radius |
-| `4a14de1f` | fix(macos): restore Liquid Glass — remove HTML inline opaque bg |
+| `3b5a4a12` | fix(macos): restore Liquid Glass corner radius |
+| `5a0b83d8` | fix(macos): restore Liquid Glass — remove HTML inline opaque bg |
 
 ## 用户影响
 

@@ -24,8 +24,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-09-25 10:38:27 | 修复键盘无条件收起导致的对话跳转 | `0b72e81b` |
-| 2026-09-25 11:26:13 | 修复最新回复与上一条消息重叠 | `77dd9729` |
+| 2026-09-25 10:38:27 | 修复键盘无条件收起导致的对话跳转 | `4f376f58` |
+| 2026-09-25 11:26:13 | 修复最新回复与上一条消息重叠 | `45d302dd` |
 
 ## 根因分析
 
@@ -126,8 +126,8 @@ KeyboardPresence.shared.start()
 
 | Commit | 描述 |
 |--------|------|
-| `0b72e81b` | fix(ios): a tap only dismisses the keyboard when one is showing |
-| `77dd9729` | fix(ios): the newest reply is no longer drawn over the one before it |
+| `4f376f58` | fix(ios): a tap only dismisses the keyboard when one is showing |
+| `45d302dd` | fix(ios): the newest reply is no longer drawn over the one before it |
 
 ## 引起事故的 Commits
 

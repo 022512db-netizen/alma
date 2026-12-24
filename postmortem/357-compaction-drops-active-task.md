@@ -35,7 +35,7 @@
 - `electron/active-work.vectors.test.ts` + Go `TestActiveWorkVectors`：两端逐字一致。
 - 现有 `context-compactor` / `compaction-view` 用例、Go `turns` / `threadshttp` / `todos` 用例，以及 contract 的 C3–C9、R7a、B49 golden（node 重录，go 对齐）。
 
-## 端到端验证中发现的第二个问题（0.4.1281 → f803636bd）
+## 端到端验证中发现的第二个问题（0.4.1281 → 9b6253734）
 
 在沙盒里用真实模型跑 E2E（6 步任务，每轮插两段无关内容后压缩，压缩后发「继续」，共三轮）：三轮压缩后助手都接着做了下一步（第 3、4、5 步），四个硬事实逐字保留。但 Hard facts 每轮都在变长（447 → 707 → 1250 字符）：模型改写过的一行（比如一行「消息时间：…」）只要不能整行原样找到，代码就把旧写法补回去，还给它包上反引号，下一轮就成了"必须逐字保留"的事实，于是新旧写法越积越多。
 

@@ -25,9 +25,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 03-08 01:57 | 修复 MissionExecutor 使用数据库默认模型 | `c9febf47` |
-| 03-08 02:00 | 修复 MissionExecutor 无前缀模型ID解析 | `ac96089d` |
-| 03-08 16:03 | **主要修复**：WebSocket 和 generateChatResponse 模型解析 | `d1865fec` |
+| 03-08 01:57 | 修复 MissionExecutor 使用数据库默认模型 | `76c05d1c` |
+| 03-08 02:00 | 修复 MissionExecutor 无前缀模型ID解析 | `d4a902df` |
+| 03-08 16:03 | **主要修复**：WebSocket 和 generateChatResponse 模型解析 | `b56a6934` |
 
 ## 根因分析
 
@@ -209,9 +209,9 @@ if (!parsedModel) {
 
 | Commit | 描述 |
 |--------|------|
-| `c9febf47` | 添加从数据库设置读取默认模型的机制 |
-| `ac96089d` | 实现无前缀模型ID的提供商查询解析 |
-| `d1865fec` | **主要修复**：统一解决 WebSocket 和 generateChatResponse 的模型解析问题 |
+| `76c05d1c` | 添加从数据库设置读取默认模型的机制 |
+| `d4a902df` | 实现无前缀模型ID的提供商查询解析 |
+| `b56a6934` | **主要修复**：统一解决 WebSocket 和 generateChatResponse 的模型解析问题 |
 
 ## 用户影响
 

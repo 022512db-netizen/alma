@@ -25,8 +25,8 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-07-11 16:08 | 修复 ThreadResourcesButton 忽略 Artifact 面板导致按钮与面板头部重叠 | `9d80aff7` |
-| 2026-07-11 18:43 | 修复多个由面板挤压导致的顶部元素堆叠（面板宽度、按钮躲避、浮动栏定位） | `9979857e` |
+| 2026-07-11 16:08 | 修复 ThreadResourcesButton 忽略 Artifact 面板导致按钮与面板头部重叠 | `69d8966c` |
+| 2026-07-11 18:43 | 修复多个由面板挤压导致的顶部元素堆叠（面板宽度、按钮躲避、浮动栏定位） | `de5d5c30` |
 
 ## 根因分析
 
@@ -41,7 +41,7 @@
 **问题**：按钮的`right`属性完全依赖于工作区侧边栏的状态与宽度，当 Artifact 面板打开时它仍然按“无侧边栏”的逻辑定位到窗口右上角，从而与面板头部的按钮（复制、下载等）重叠。
 
 ```typescript
-// 问题代码 (9d80aff7 修改前)
+// 问题代码 (69d8966c 修改前)
 if (total === 0) return null;
 
 // 只检查 sidebarOpen (工作区侧栏)
@@ -53,7 +53,7 @@ const rightPx = !sidebarOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? 62 : ws.wid
 **修复**：引入 `ArtifactPanelContext` 以感知面板的打开状态，并同时考虑两种面板中较宽的那一个。同时通过添加共享的 `data-right-dock` 属性，统一测量实际处于右侧的停靠面板的位置。
 
 ```typescript
-// 修复代码 (9d80aff7 新增)
+// 修复代码 (69d8966c 新增)
 const panel = useContext(ArtifactPanelContext);
 const panelOpen = !!panel?.isOpen && (panel?.artifacts.length ?? 0) > 0;
 const dockOpen = sidebarOpen || panelOpen;
@@ -76,14 +76,14 @@ const rightPx = !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? 62 : dockWidth
 **问题**：面板只设置了固定或用户拖拽的宽度，没有上限。当窗口较窄或用户拖宽面板时，它可以无限压缩左侧的聊天区域，导致聊条内的标题栏面包屑、浮动图标栏和“输出与来源”按钮失去生存空间，最终发生重叠。
 
 ```typescript
-// 问题代码 (9979857e 修改前)
+// 问题代码 (de5d5c30 修改前)
 style={{ width: isFullscreen ? '100%' : width }}
 ```
 
 **修复**：使用 `maxWidth` 约束，保证聊天区域永远不会小于 ~280px（标题栏等控件的最小生存空间）。计算时还考虑了主侧边栏的宽度，公式为 `max(320px, 100vw - (主侧边栏宽度) - 280px)`。用户在需要全屏预览时仍可使用全屏按钮规避此限制。
 
 ```typescript
-// 修复代码 (9979857e)
+// 修复代码 (de5d5c30)
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
 // ...
@@ -100,14 +100,14 @@ style={{
 **问题**：位于 Artifact 侧边栏中的浮动图标栏依靠 `artifactPanelOccupiedWidth`（来自 context 的面板期望宽度）来设置 `right` 样式。当面板因 `maxWidth` 限制而渲染得更窄时，这个 context 值未变，导致图标栏被定位到实际面板左侧很远的位置，可能悬浮在主侧边栏上方。
 
 ```typescript
-// 问题代码 (9979857e 修改前)
+// 问题代码 (de5d5c30 修改前)
 right: artifactPanelOccupiedWidth + 12,
 ```
 
 **修复**：通过 `useLayoutEffect` 实时测量面板的实际渲染宽度（查询 `[data-right-dock]` 元素的 `getBoundingClientRect`），并将这个测量值用于 `right` 计算。测量在面板动画结束后（350ms 延迟）及窗口大小、面板改变时重新触发，确保永远跟随面板的真实视觉边缘。
 
 ```typescript
-// 修复代码 (9979857e 新增)
+// 修复代码 (de5d5c30 新增)
 const [panelRenderedWidth, setPanelRenderedWidth] = useState(0);
 useLayoutEffect(() => {
     const measure = () => {
@@ -134,7 +134,7 @@ right: panelRenderedWidth + 12,
 **问题**：当按钮无法放在面板左侧空隙时，它会“躲进”面板头部区域的右侧。旧的躲避位置用一个固定值 `62px` 计算，该值仅适合工作区侧边栏头部仅有关闭按钮（`×`）的情况。Artifact 面板头部有复制、下载等约 5 个按钮，`62px` 会直接将按钮放在这些按钮上，造成二次重叠。
 
 ```typescript
-// 问题代码 (9979857e 修改前)
+// 问题代码 (de5d5c30 修改前)
 const dodgeIntoHeader = dockOpen && dockLeftEdge - chromeRightEdge < BUTTON_SLOT;
 const rightPx = !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? 62 : dockWidth + 8;
 ```
@@ -142,7 +142,7 @@ const rightPx = !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? 62 : dockWidth
 **修复**：不再使用固定值，而是实时测量停靠面板头部区域最左侧按钮的坐标（`dockHeaderLeft`），将躲避位置精确设置为该按钮左侧的空白区域。同时，新的躲避逻辑还考虑了标题栏面包屑的位置（通过新增的 `data-thread-breadcrumb` 标记），避免面包屑与按钮碰撞时仅靠测量边缘无法处理的情况。
 
 ```typescript
-// 修复代码 (9979857e)
+// 修复代码 (de5d5c30)
 const [strip, setStrip] = useState<{ dockLeft: number | null; dockHeaderLeft: number | null; crumbLeft: number | null; crumbRight: number | null }>({ ... });
 useLayoutEffect(() => {
     // 测量 dockHeaderLeft: 面板头部行（top < 48px）内所有按钮的最左坐标
@@ -157,8 +157,8 @@ const rightPx = !dockOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? dodgeRight : n
 
 | Commit | 描述 |
 |--------|------|
-| `9d80aff7` | 让“输出与来源”按钮同时感知 Artifact 面板和工作区侧边栏，并使用共享 `data-right-dock` 测量实际面板位置 |
-| `9979857e` | 修复面板挤压、按钮躲避逻辑、浮动图标栏定位三大问题，彻底消除顶部元素堆叠 |
+| `69d8966c` | 让“输出与来源”按钮同时感知 Artifact 面板和工作区侧边栏，并使用共享 `data-right-dock` 测量实际面板位置 |
+| `de5d5c30` | 修复面板挤压、按钮躲避逻辑、浮动图标栏定位三大问题，彻底消除顶部元素堆叠 |
 
 ## 用户影响
 

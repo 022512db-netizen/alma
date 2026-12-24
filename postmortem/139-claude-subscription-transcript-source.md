@@ -27,9 +27,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-06-03 03:15 | 修复 `claude-subscription` 与 `ai` v6 的接口不兼容问题，迁移到 `LanguageModelV3` | `4aa16138` |
-| 2026-06-03 11:51 | 修复响应文本来源，改为优先使用 Claude transcript JSONL 的干净文本，并调整 prompt 注入方式 | `619a0f3d` |
-| 2026-06-03 14:56 | 修正文档/注释，清理实现说明中的陈旧描述，避免后续维护误判 | `82749b5f` |
+| 2026-06-03 03:15 | 修复 `claude-subscription` 与 `ai` v6 的接口不兼容问题，迁移到 `LanguageModelV3` | `a4fed3e1` |
+| 2026-06-03 11:51 | 修复响应文本来源，改为优先使用 Claude transcript JSONL 的干净文本，并调整 prompt 注入方式 | `1002008d` |
+| 2026-06-03 14:56 | 修正文档/注释，清理实现说明中的陈旧描述，避免后续维护误判 | `e12541b7` |
 
 ## 根因分析
 
@@ -567,7 +567,7 @@ warnings.push({
 
 **问题**：  
 在第二次修复后，代码注释仍残留“文本来自 transcript”之类描述，但后续状态又发生变化，导致注释与真实实现不一致。  
-虽然这次提交 `82749b5f` 是文档修正，不直接改变运行逻辑，但它揭示出一个重要维护问题：**复杂提供方实现对注释高度依赖，若注释陈旧，会误导后续排障和回归判断**。
+虽然这次提交 `e12541b7` 是文档修正，不直接改变运行逻辑，但它揭示出一个重要维护问题：**复杂提供方实现对注释高度依赖，若注释陈旧，会误导后续排障和回归判断**。
 
 修复前的注释：
 
@@ -604,9 +604,9 @@ warnings.push({
 
 | Commit | 描述 |
 |--------|------|
-| `4aa16138` | fix(providers): make claude-subscription model LanguageModelV3 (ai v6) |
-| `619a0f3d` | fix(providers): use clean transcript text for claude-subscription, not TUI scraping |
-| `82749b5f` | docs(providers): fix stale comments in claude-cli-model (scrape, not transcript) |
+| `a4fed3e1` | fix(providers): make claude-subscription model LanguageModelV3 (ai v6) |
+| `1002008d` | fix(providers): use clean transcript text for claude-subscription, not TUI scraping |
+| `e12541b7` | docs(providers): fix stale comments in claude-cli-model (scrape, not transcript) |
 
 ## 用户影响
 

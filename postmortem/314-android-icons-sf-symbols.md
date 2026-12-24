@@ -31,10 +31,10 @@
 | 时间 | 事件 | Commit |
 |------|------|--------|
 | 2026-11-03 04:27 | fix(android): agent pane title chevron matches iOS size | `67617576` |
-| 2026-11-03 04:36 | fix(android): vertical chevrons render at SF Symbols' width | `bbaa0088` |
-| 2026-11-03 07:20 | fix(android): the suggestion bar's sparkles are SF's three solid stars | `00ac7165` |
-| 2026-11-03 08:03 | fix(android): the send button's bold arrow and bright rim match iOS 26 | `aed7765c` |
-| 2026-11-03 08:09 | fix(android): SF-proportioned checkmark; connection log rows keep iOS's plain-list height | `f70b95c2` |
+| 2026-11-03 04:36 | fix(android): vertical chevrons render at SF Symbols' width | `cc0385c3` |
+| 2026-11-03 07:20 | fix(android): the suggestion bar's sparkles are SF's three solid stars | `0233d71e` |
+| 2026-11-03 08:03 | fix(android): the send button's bold arrow and bright rim match iOS 26 | `7f498a70` |
+| 2026-11-03 08:09 | fix(android): SF-proportioned checkmark; connection log rows keep iOS's plain-list height | `f0043d86` |
 
 ## 根因分析
 
@@ -160,7 +160,7 @@ if (pane.canRestart) Sym("chevron.down", 17.dp, Theme.Text.tertiary, Modifier.wi
 Modifier.requiredSize(size * if (isCircleGlyph(name)) SYM_CANVAS_CIRCLE else SYM_CANVAS)
 ```
 
-**修复**：`bbaa0088` 将临时硬编码撤回，并在 `Sym.kt` 中为垂直 chevron 引入独立画布倍率 `SYM_CANVAS_VCHEVRON = 2.15f`，系统性解决该字形绘制宽度问题。
+**修复**：`cc0385c3` 将临时硬编码撤回，并在 `Sym.kt` 中为垂直 chevron 引入独立画布倍率 `SYM_CANVAS_VCHEVRON = 2.15f`，系统性解决该字形绘制宽度问题。
 
 ```kotlin
 // 修复代码

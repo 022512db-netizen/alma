@@ -7,14 +7,14 @@
 # Alma replied to after the release, a Discord message), never a guess. A
 # new commit names its reporter itself ("(X: name)", "(Discord: name)");
 # this file is for the ones that didn't.
-a2e87aa69 RaymondLey2 on X
-9e40669e7 okkerma on X
-46d729e16 wangwu25685333 on X
-e3ac262d0 YangWan54461453 on X
-da9d1fa37 ijkx99 on X
-9e8738ea9 Miaouqb5l on X
-f3d44f64f AngkinLv on X
-b22fc0dd3 AngkinLv on X
-5a883d611 PZzJMtKm1y73207 on X
-e343a25af PZzJMtKm1y73207 on X
-cd6ed8038 tokensflow on X
+59ff822eb RaymondLey2 on X
+35f1a0926 okkerma on X
+ef4291c8d wangwu25685333 on X
+2456eb339 YangWan54461453 on X
+145096e04 ijkx99 on X
+8271ffc05 Miaouqb5l on X
+71900085e AngkinLv on X
+658d9a72f AngkinLv on X
+f36929f64 PZzJMtKm1y73207 on X
+589c5be5a PZzJMtKm1y73207 on X
+83ad573b6 tokensflow on X

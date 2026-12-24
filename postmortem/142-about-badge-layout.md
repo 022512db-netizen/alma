@@ -27,9 +27,9 @@
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-06-13 | fix(about): Fable 5 徽章改为与 logo 并排展示，logo 为主、徽章可读 | `0c11a9fc` |
-| 2026-06-13 | fix(about): 拉开 logo 与徽章的大小差，明确主次 | `47bf643d` |
-| 2026-06-14 | fix(about): 裁掉徽章 PNG 上下透明留白，收紧间距 | `7561c2af` |
+| 2026-06-13 | fix(about): Fable 5 徽章改为与 logo 并排展示，logo 为主、徽章可读 | `456c018e` |
+| 2026-06-13 | fix(about): 拉开 logo 与徽章的大小差，明确主次 | `acb177be` |
+| 2026-06-14 | fix(about): 裁掉徽章 PNG 上下透明留白，收紧间距 | `c7209869` |
 
 ## 根因分析
 
@@ -204,9 +204,9 @@ export function AboutSettings({ settings }: AboutSettingsProps) {
 
 | Commit | 描述 |
 |--------|------|
-| `0c11a9fc` | fix(about): Fable 5 徽章改为与 logo 并排展示，logo 为主、徽章可读 |
-| `47bf643d` | fix(about): 拉开 logo 与徽章的大小差，明确主次 |
-| `7561c2af` | fix(about): 裁掉徽章 PNG 上下透明留白，收紧间距 |
+| `456c018e` | fix(about): Fable 5 徽章改为与 logo 并排展示，logo 为主、徽章可读 |
+| `acb177be` | fix(about): 拉开 logo 与徽章的大小差，明确主次 |
+| `c7209869` | fix(about): 裁掉徽章 PNG 上下透明留白，收紧间距 |
 
 ## 用户影响
 

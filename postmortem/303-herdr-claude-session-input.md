@@ -27,8 +27,8 @@ Herdr.app 在定位 Claude Code 会话时，过度依赖“前台进程名直接
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-| 2026-11-02 00:02:06 | 修复 Herdr.app pane 输入后立即按 Enter 的延迟；已完成的 agent 一旦被查看后显示为 idle；blocked agent 的 prompt 错误码映射为 `agent_blocked` | `2980a059` |
-| 2026-11-02 00:09:18 | 修复 Claude 会话发现：识别包装进程和 `npx` 等启动器、发现多个配置目录下的 Claude 会话、按进程祖先关系匹配终端 | `bb86f1b0` |
+| 2026-11-02 00:02:06 | 修复 Herdr.app pane 输入后立即按 Enter 的延迟；已完成的 agent 一旦被查看后显示为 idle；blocked agent 的 prompt 错误码映射为 `agent_blocked` | `56c7ced3` |
+| 2026-11-02 00:09:18 | 修复 Claude 会话发现：识别包装进程和 `npx` 等启动器、发现多个配置目录下的 Claude 会话、按进程祖先关系匹配终端 | `fceb3144` |
 
 ## 根因分析
 
@@ -346,8 +346,8 @@ case 'agent.prompt': {
 
 | Commit | 描述 |
 |--------|------|
-| `2980a059` | 修复 Herdr.app pane 在输入后立即按 Enter 的延迟；已完成的 agent 被查看后显示为 idle；blocked agent 的 prompt 错误码映射为 `agent_blocked` |
-| `bb86f1b0` | 修复 Herdr.app Claude 会话发现：识别包装进程与 `npx` 等启动器、支持多配置目录、按进程祖先关系匹配终端 |
+| `56c7ced3` | 修复 Herdr.app pane 在输入后立即按 Enter 的延迟；已完成的 agent 被查看后显示为 idle；blocked agent 的 prompt 错误码映射为 `agent_blocked` |
+| `fceb3144` | 修复 Herdr.app Claude 会话发现：识别包装进程与 `npx` 等启动器、支持多配置目录、按进程祖先关系匹配终端 |
 
 ## 用户影响
 

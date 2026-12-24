@@ -20,7 +20,7 @@ Legend: `[x]` done and verified on mac1 · `[~]` partial · `[ ]` not started.
 - [x] i18n EN/ZH/JA/RU from shared/locales/*.json (i18n/, language switch live from Settings → General)
 - [x] Packaging: `cmd/almapack` + `scripts/package.sh` — .app/.zip (mac), zip (win), deb/tar.gz/zip (linux) with bundled alma-server + node + native modules + whisper.node; codesign/notarize hooks (env-driven); native updater `internal/nupdate` on a separate `native-*.yml` channel; `--self-test` passes on all three OSes (see PACKAGING.md) — real Developer ID signing untested
 
-## Server patches (on main since e53a5c9b, 2026-11-08)
+## Server patches (on main since 57fd8091, 2026-11-08)
 `server-patches/*.patch` add the server side the native app needs where Electron used main-process IPC. All eleven are in origin/main's `electron/` now (almapack skips each as "already in the repo"); the files stay for building from an older tree. The native side still capability-checks and falls back on a server without them.
 - `iab-native-host.patch` — `alma iab` CLI → native web views host bridge
 - `plugins-channel.patch` — plugin UI requests / execute-command channel
