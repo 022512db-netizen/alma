@@ -59,9 +59,9 @@ const LANGUAGE_NAMES: Record<string, string> = {
 const SAFE_COMMAND_PATTERNS = [
     /^ls(\s|$)/,
     /^pwd(\s|$)/,
-    /^cat\s/,
-    /^head\s/,
-    /^tail\s/,
+    /^cat(\s|$)/,
+    /^head(\s|$)/,
+    /^tail(\s|$)/,
     /^wc(\s|$)/,
     /^du(\s|$)/,
     /^df(\s|$)/,
@@ -75,7 +75,9 @@ const SAFE_COMMAND_PATTERNS = [
     /^groups(\s|$)/,
     /^hostname(\s|$)/,
     /^uname(\s|$)/,
-    /^env(\s|$)/,
+    /^env$/, // with arguments it runs a command
+    /^cd(\s|$)/,
+    /^(exit|true|false|sleep|test)(\s|$)/,
     /^printenv(\s|$)/,
     /^which\s/,
     /^whereis\s/,
@@ -110,6 +112,16 @@ const SAFE_COMMAND_PATTERNS = [
     /^ps(\s|$)/,
     /^pgrep\s/,
     /^jobs(\s|$)/,
+    // Alma's own commands that only look (Discord: humorce). The ones that can
+    // print keys, mail or the screen's history stay with the tool model.
+    /^alma\s+(--version|help|status|models)$/,
+    /^alma\s+browser\s+(status|tabs|help|snapshot|read|text|wait|console)(\s|$)/,
+    /^alma\s+(agent|bot|cron|memory|project|room|skill)\s+list(\s|$)/,
+    /^alma\s+(bot|plan|project)\s+show(\s|$)/,
+    /^alma\s+(plan|room)\s+status(\s|$)/,
+    /^alma\s+(memory|messages)\s+search(\s|$)/,
+    /^alma\s+project\s+current(\s|$)/,
+    /^alma\s+thread\s+info(\s|$)/,
 ];
 
 // Commands that definitely need permission
@@ -117,8 +129,6 @@ const DANGEROUS_COMMAND_PATTERNS = [
     /^rm\s/,
     /^sudo\s/,
     /^su(\s|$)/,
-    /\s*>\s*/, // output redirection
-    /\s*>>\s*/, // append redirection
     /^chmod\s/,
     /^chown\s/,
     /^kill\s/,
@@ -131,6 +141,9 @@ const DANGEROUS_COMMAND_PATTERNS = [
     /^git\s+merge(\s|$)/,
     /^git\s+rebase(\s|$)/,
     /^git\s+reset(\s|$)/,
+    /^git\s+branch\s+(.*\s)?(-[a-zA-Z]*[dDmMcCf][a-zA-Z]*|--delete|--move|--copy|--force)(\s|$)/,
+    /^git\s+(log|diff|show)\s+(.*\s)?--output/,
+    /^sort\s+(.*\s)?(-[a-zA-Z]*o|--output)/,
     /^npm\s+install(\s|$)/,
     /^npm\s+i(\s|$)/,
     /^pnpm\s+install(\s|$)/,
@@ -185,11 +198,76 @@ function mightModifyFilesLocal(command: string): boolean {
     return FILE_MODIFYING_PATTERNS.some(pattern => pattern.test(trimmed));
 }
 
-// Patterns that represent file write operations that could be allowed in workspace
-const WRITE_OPERATION_PATTERNS = [
-    /\s*>\s*/, // output redirection
-    /\s*>>\s*/, // append redirection
-];
+// Stands in for a ">" inside quotes, which is text and redirects nothing.
+const QUOTED_GT = '\u0001';
+
+/**
+ * The simple commands a command line runs, in order: split at ; & | and new
+ * lines outside quotes, here-document bodies left out. null when that can't be
+ * told here (a substitution, a comment, an escaped quote, an open quote), which
+ * leaves the command to the tool model. The rules below look at the start of a
+ * command, so "ls && rm -rf x" once passed as an ls.
+ */
+export function splitShellCommand(command: string): string[] | null {
+    const parts: string[] = [];
+    const bodies: { word: string; tabs: boolean; literal: boolean }[] = [];
+    let cur = '';
+    let quote = '';
+    const push = () => {
+        if (cur.trim()) parts.push(cur.trim());
+        cur = '';
+    };
+    for (let i = 0; i < command.length; i++) {
+        const c = command[i];
+        const next = command[i + 1] ?? '';
+        const prev = command[i - 1] ?? '';
+        if (c === '\\' && (next === '"' || next === "'")) return null;
+        if (quote !== "'" && (c === '`' || (c === '$' && next === '('))) return null;
+        if (quote) {
+            if (c === quote) quote = '';
+            cur += c === '>' ? QUOTED_GT : c;
+            continue;
+        }
+        if ((c === '<' || c === '>') && next === '(') return null;
+        if (c === '#' && (i === 0 || /[\s;|&()<>]/.test(prev))) return null;
+        if (c === '"' || c === "'") {
+            quote = c;
+            cur += c;
+        } else if (c === '<' && next === '<') {
+            if (command[i + 2] === '<') {
+                cur += '<<<';
+                i += 2;
+                continue;
+            }
+            const m = /^<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)"|([\w.-]+))(?=[\s;|&)<>]|$)/.exec(command.slice(i));
+            if (!m) return null;
+            bodies.push({ word: m[2] || m[3] || m[4], tabs: m[1] === '-', literal: !m[4] });
+            i += m[0].length - 1;
+            cur += ' ';
+        } else if (c === '\n') {
+            push();
+            for (const b of bodies.splice(0)) {
+                for (;;) {
+                    if (i >= command.length) return null; // no end: the shell would take it all
+                    const end = command.indexOf('\n', i + 1);
+                    const line = command.slice(i + 1, end < 0 ? command.length : end);
+                    i = end < 0 ? command.length : end;
+                    if ((b.tabs ? line.replace(/^\t+/, '') : line) === b.word) break;
+                    if (!b.literal && /`|\$\(/.test(line)) return null;
+                }
+            }
+        } else if (c === ';' || c === '|') {
+            push();
+        } else if (c === '&' && next !== '>' && prev !== '>' && prev !== '<') {
+            push();
+        } else {
+            cur += c;
+        }
+    }
+    if (quote || bodies.length) return null;
+    push();
+    return parts;
+}
 
 /**
  * Extract write target paths from a command
@@ -257,67 +335,50 @@ function areAllWriteTargetsInWorkspace(command: string, workspaceRoot: string, e
     );
 }
 
-/**
- * Check if a dangerous pattern is a write operation that could be allowed in workspace
- */
-function isWriteOperationPattern(pattern: RegExp): boolean {
-    return WRITE_OPERATION_PATTERNS.some(wp => wp.source === pattern.source);
+// A redirection's target put together from quoted pieces, or a quoted one with
+// a space and "..": extractWriteTargets reads only its first word.
+const UNCLEAR_TARGET = /> *(?:[^\s"'|&;<>]+["']|"[^"]*"[^\s|&;<>)]|'[^']*'[^\s|&;<>)]|"[^"]*\s[^"]*\.\.|'[^']*\s[^']*\.\.)/;
+
+/** A command without the brackets and VAR=value it may start with. */
+function bareCommand(part: string): string {
+    return part.replace(/^[\s({!]+/, '').replace(/^(?:\w+=\S*\s+)+/, '');
 }
 
+/**
+ * The local rules' answer; null when only the tool model can tell. A command
+ * line is safe when every command in it is, and asks when one of them is
+ * dangerous or a redirection writes outside the workspace.
+ */
 export function quickLocalAnalysis(command: string, workspaceRoot?: string, extraRoots: string[] = []): BashAnalysisResult | null {
     const trimmedCommand = command.trim();
     // The rules read the command without its harmless redirections; the
     // description keeps the command as written.
     const ruled = withoutHarmlessRedirects(trimmedCommand).trim();
+    const parts = splitShellCommand(ruled);
+    const run = parts ? parts.join('\n') : ruled;
+    const writes = run.includes('>');
 
-    // Check for safe commands first
-    for (const pattern of SAFE_COMMAND_PATTERNS) {
-        if (pattern.test(ruled)) {
-            // But make sure it doesn't have dangerous patterns
-            let hasDangerousPattern = false;
-            for (const dangerousPattern of DANGEROUS_COMMAND_PATTERNS) {
-                if (dangerousPattern.test(ruled)) {
-                    // If workspace is provided and this is a write operation,
-                    // check if the target is within workspace
-                    if (workspaceRoot && isWriteOperationPattern(dangerousPattern) && areAllWriteTargetsInWorkspace(ruled, workspaceRoot, extraRoots)) {
-                        // Write target is in workspace, allow it
-                        continue;
-                    }
-                    hasDangerousPattern = true;
-                    break;
-                }
-            }
-            if (!hasDangerousPattern) {
-                return {
-                    needsPermission: false,
-                    description: `Execute: ${trimmedCommand}`,
-                    riskLevel: 'safe',
-                    mightModifyFiles: false,
-                };
-            }
-        }
+    if (
+        (parts ?? [ruled]).some(part => DANGEROUS_COMMAND_PATTERNS.some(p => p.test(bareCommand(part)))) ||
+        (writes && !(workspaceRoot && areAllWriteTargetsInWorkspace(run, workspaceRoot, extraRoots)))
+    ) {
+        return {
+            needsPermission: true,
+            description: `Execute: ${trimmedCommand}`,
+            riskLevel: 'medium',
+            mightModifyFiles: mightModifyFilesLocal(trimmedCommand),
+        };
     }
 
-    // Check for definitely dangerous commands
-    for (const pattern of DANGEROUS_COMMAND_PATTERNS) {
-        if (pattern.test(ruled)) {
-            // If workspace is provided and this is a write operation,
-            // check if the target is within workspace
-            if (workspaceRoot && isWriteOperationPattern(pattern) && areAllWriteTargetsInWorkspace(ruled, workspaceRoot, extraRoots)) {
-                return {
-                    needsPermission: false,
-                    description: `Execute: ${trimmedCommand}`,
-                    riskLevel: 'low', // Workspace write is low risk
-                    mightModifyFiles: true,
-                };
-            }
-            return {
-                needsPermission: true,
-                description: `Execute: ${trimmedCommand}`,
-                riskLevel: 'medium',
-                mightModifyFiles: mightModifyFilesLocal(trimmedCommand),
-            };
-        }
+    // After a cd, a relative target is no longer the workspace's.
+    const unclear = writes && (UNCLEAR_TARGET.test(run) || !!parts?.some(part => /^cd(\s|$)/.test(part)));
+    if (parts?.length && !unclear && parts.every(part => SAFE_COMMAND_PATTERNS.some(p => p.test(part)))) {
+        return {
+            needsPermission: false,
+            description: `Execute: ${trimmedCommand}`,
+            riskLevel: 'safe',
+            mightModifyFiles: false,
+        };
     }
 
     // Can't determine locally, need AI analysis

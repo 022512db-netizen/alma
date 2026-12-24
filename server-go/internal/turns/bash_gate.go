@@ -85,14 +85,11 @@ func bashDefaultAnalysis(command string) bashAnalysis {
 // bashLocalAnalysis is quickLocalAnalysis; ok false when the AI decides.
 func bashLocalAnalysis(command, root string, extra []string) (bashAnalysis, bool) {
 	trimmed := jsTrim(command)
-	if bashSkipsGate(command, root, extra) {
+	switch bashLocalRule(command, root, extra) {
+	case bashRuleRun:
 		return bashAnalysis{description: "Execute: " + trimmed, riskLevel: "safe"}, true
-	}
-	ruled := jsTrim(bashWithoutHarmlessRedirects(trimmed))
-	for _, d := range bashDangerRes {
-		if d.re.MatchString(ruled) {
-			return bashAnalysis{needsPermission: true, description: "Execute: " + trimmed, riskLevel: "medium", mightModifyFiles: bashMightModifyFiles(trimmed)}, true
-		}
+	case bashRuleAsk:
+		return bashAnalysis{needsPermission: true, description: "Execute: " + trimmed, riskLevel: "medium", mightModifyFiles: bashMightModifyFiles(trimmed)}, true
 	}
 	return bashAnalysis{}, false
 }

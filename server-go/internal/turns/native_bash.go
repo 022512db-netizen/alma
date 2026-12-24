@@ -141,35 +141,36 @@ func jsRes(srcs ...string) []*regexp.Regexp {
 // command, or one it cannot decide and the AI analysis would) asks Node.
 
 var bashSafeRes = jsRes(
-	`^ls(\s|$)`, `^pwd(\s|$)`, `^cat\s`, `^head\s`, `^tail\s`, `^wc(\s|$)`, `^du(\s|$)`, `^df(\s|$)`, `^file\s`, `^stat\s`,
+	`^ls(\s|$)`, `^pwd(\s|$)`, `^cat(\s|$)`, `^head(\s|$)`, `^tail(\s|$)`, `^wc(\s|$)`, `^du(\s|$)`, `^df(\s|$)`, `^file\s`, `^stat\s`,
 	`^date(\s|$)`, `^cal(\s|$)`, `^uptime(\s|$)`, `^whoami(\s|$)`, `^id(\s|$)`, `^groups(\s|$)`, `^hostname(\s|$)`, `^uname(\s|$)`,
-	`^env(\s|$)`, `^printenv(\s|$)`, `^which\s`, `^whereis\s`, `^type\s`, `^echo\s`, `^printf\s`, `^grep\s`, `^egrep\s`, `^fgrep\s`,
+	`^env$`, `^cd(\s|$)`, `^(exit|true|false|sleep|test)(\s|$)`, `^printenv(\s|$)`, `^which\s`, `^whereis\s`, `^type\s`, `^echo\s`, `^printf\s`, `^grep\s`, `^egrep\s`, `^fgrep\s`,
 	`^sort(\s|$)`, `^uniq(\s|$)`, `^cut\s`, `^tr\s`, `^diff\s`, `^comm\s`,
 	`^git\s+status(\s|$)`, `^git\s+log(\s|$)`, `^git\s+diff(\s|$)`, `^git\s+branch(\s|$)`, `^git\s+show(\s|$)`, `^git\s+remote\s+-v(\s|$)`,
 	`^npm\s+list(\s|$)`, `^npm\s+ls(\s|$)`, `^pnpm\s+list(\s|$)`, `^pnpm\s+ls(\s|$)`,
 	`^node\s+--version(\s|$)`, `^node\s+-v(\s|$)`, `^python\s+--version(\s|$)`, `^python3?\s+-V(\s|$)`,
 	`^cargo\s+--version(\s|$)`, `^rustc\s+--version(\s|$)`, `^ps(\s|$)`, `^pgrep\s`, `^jobs(\s|$)`,
+	// Alma's own commands that only look (Discord: humorce).
+	`^alma\s+(--version|help|status|models)$`,
+	`^alma\s+browser\s+(status|tabs|help|snapshot|read|text|wait|console)(\s|$)`,
+	`^alma\s+(agent|bot|cron|memory|project|room|skill)\s+list(\s|$)`,
+	`^alma\s+(bot|plan|project)\s+show(\s|$)`,
+	`^alma\s+(plan|room)\s+status(\s|$)`,
+	`^alma\s+(memory|messages)\s+search(\s|$)`,
+	`^alma\s+project\s+current(\s|$)`,
+	`^alma\s+thread\s+info(\s|$)`,
 )
 
-type bashDanger struct {
-	re    *regexp.Regexp
-	write bool // WRITE_OPERATION_PATTERNS: allowed when every target is in the workspace
-}
-
-var bashDangerRes = func() []bashDanger {
-	srcs := []string{
-		`^rm\s`, `^sudo\s`, `^su(\s|$)`, `\s*>\s*`, `\s*>>\s*`, `^chmod\s`, `^chown\s`, `^kill\s`, `^killall\s`, `^pkill\s`,
-		`^git\s+push(\s|$)`, `^git\s+commit(\s|$)`, `^git\s+add(\s|$)`, `^git\s+checkout(\s|$)`, `^git\s+merge(\s|$)`,
-		`^git\s+rebase(\s|$)`, `^git\s+reset(\s|$)`,
-		`^npm\s+install(\s|$)`, `^npm\s+i(\s|$)`, `^pnpm\s+install(\s|$)`, `^pnpm\s+i(\s|$)`, `^pnpm\s+add\s`,
-		`^yarn\s+install(\s|$)`, `^yarn\s+add\s`, `^pip\s+install\s`, `^brew\s+install\s`, `^apt\s+install\s`, `^apt-get\s+install\s`,
-	}
-	out := make([]bashDanger, len(srcs))
-	for i, s := range srcs {
-		out[i] = bashDanger{re: jsRe(s), write: s == `\s*>\s*` || s == `\s*>>\s*`}
-	}
-	return out
-}()
+// bashDangerRes is DANGEROUS_COMMAND_PATTERNS.
+var bashDangerRes = jsRes(
+	`^rm\s`, `^sudo\s`, `^su(\s|$)`, `^chmod\s`, `^chown\s`, `^kill\s`, `^killall\s`, `^pkill\s`,
+	`^git\s+push(\s|$)`, `^git\s+commit(\s|$)`, `^git\s+add(\s|$)`, `^git\s+checkout(\s|$)`, `^git\s+merge(\s|$)`,
+	`^git\s+rebase(\s|$)`, `^git\s+reset(\s|$)`,
+	`^git\s+branch\s+(.*\s)?(-[a-zA-Z]*[dDmMcCf][a-zA-Z]*|--delete|--move|--copy|--force)(\s|$)`,
+	`^git\s+(log|diff|show)\s+(.*\s)?--output`,
+	`^sort\s+(.*\s)?(-[a-zA-Z]*o|--output)`,
+	`^npm\s+install(\s|$)`, `^npm\s+i(\s|$)`, `^pnpm\s+install(\s|$)`, `^pnpm\s+i(\s|$)`, `^pnpm\s+add\s`,
+	`^yarn\s+install(\s|$)`, `^yarn\s+add\s`, `^pip\s+install\s`, `^brew\s+install\s`, `^apt\s+install\s`, `^apt-get\s+install\s`,
+)
 
 var (
 	bashRedirectRe = jsRe(`(?:>>?)\s*["']?([^"'\s|&;><]+)["']?`)
@@ -230,31 +231,7 @@ func bashWritesInWorkspace(command, root string, extra []string) bool {
 // bashSkipsGate: quickLocalAnalysis returns needsPermission: false; extra
 // is the project's additional folders.
 func bashSkipsGate(command, root string, extra []string) bool {
-	t := jsTrim(bashWithoutHarmlessRedirects(jsTrim(command)))
-	for _, s := range bashSafeRes {
-		if !s.MatchString(t) {
-			continue
-		}
-		dangerous := false
-		for _, d := range bashDangerRes {
-			if d.re.MatchString(t) {
-				if root != "" && d.write && bashWritesInWorkspace(t, root, extra) {
-					continue
-				}
-				dangerous = true
-				break
-			}
-		}
-		if !dangerous {
-			return true
-		}
-	}
-	for _, d := range bashDangerRes {
-		if d.re.MatchString(t) {
-			return root != "" && d.write && bashWritesInWorkspace(t, root, extra)
-		}
-	}
-	return false
+	return bashLocalRule(command, root, extra) == bashRuleRun
 }
 
 // ---------------------------------------------------------------------------

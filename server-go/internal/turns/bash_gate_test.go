@@ -2,6 +2,7 @@ package turns
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -268,5 +269,24 @@ func TestBashHarmlessRedirects(t *testing.T) {
 	}
 	if got := bashWithoutHarmlessRedirects("a 2>/dev/null; b >&2"); got != "a  ; b  " {
 		t.Errorf("got %q", got)
+	}
+}
+
+// What runs without a card, what asks, and what the tool model decides; Node
+// reads the same file (bashAnalyzerChained.test.ts).
+func TestBashGateCases(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "bash_gate_cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Cmd, Want string }
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		got := [...]string{bashRuleModel: "model", bashRuleRun: "run", bashRuleAsk: "ask"}[bashLocalRule(c.Cmd, "/work/proj", nil)]
+		if got != c.Want {
+			t.Errorf("%q: %s, want %s", c.Cmd, got, c.Want)
+		}
 	}
 }
