@@ -147,8 +147,10 @@ export interface ChatSubagentDidCompleteInput {
 
 export interface ChatSystemTransformInput {
     threadId: string;
+    /** The prompt as the handlers before this one left it. */
     systemPrompt: string;
     model: string;
+    providerId?: string;
 }
 
 export interface ChatSystemTransformOutput {
@@ -156,7 +158,10 @@ export interface ChatSystemTransformOutput {
 }
 
 export interface ChatParamsTransformInput {
+    threadId?: string;
     model: string;
+    providerId?: string;
+    /** maxTokens is the model's own limit; a chat sends no temperature, topP or topK unless a handler sets one. */
     params: {
         temperature?: number;
         maxTokens?: number;

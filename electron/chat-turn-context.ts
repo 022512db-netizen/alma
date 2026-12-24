@@ -331,6 +331,8 @@ export interface PreparedTurnRequest {
      * undefined until then.
      */
     maxOutputTokensInGo?: TurnMaxOutputTokensRequest;
+    /** What a plugin's chat.params.transform set; such a turn streams in Node. */
+    samplingParams?: { temperature?: number; topP?: number; topK?: number };
     /**
      * go-bridge(turnprovideropts), request build R3: prepare left the provider
      * options, the effort and the stateless strip of modelMessages to Go's

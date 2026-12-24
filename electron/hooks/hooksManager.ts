@@ -465,6 +465,9 @@ class HooksManager {
             if (hookName === 'chat.system.transform' && result.updatedInput.systemPrompt) {
                 output.systemPrompt = result.updatedInput.systemPrompt;
             }
+            if (hookName === 'chat.params.transform' && result.updatedInput.params) {
+                output.params = result.updatedInput.params;
+            }
         }
     }
 }

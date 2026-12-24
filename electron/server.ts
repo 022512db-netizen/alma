@@ -839,6 +839,7 @@ import { RelevantHandoff, relevantForGo } from './services/relevantHandoff';
 import { probeFocusedWindow, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
+import { transformSystemPrompt, transformTurnParams, wantsTurnParams } from './plugins/turnTransforms';
 import { setIsolatedThreadLookup } from './plugins/isolation';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { executeStatusBarCommand, setStatusBarCommandExecutor, statusBarManager } from './plugins/statusBarManager';
@@ -19721,6 +19722,9 @@ Write it in the same language as the user's message (or the agent's reply if the
             classifyPrepared: async (turn, prepared) => {
                 // B102: only a prepare that left the agent to Go streams there.
                 if (prepared.isAcpProvider) return prepared.acp ? null : 'acp-provider';
+                // chat.params.transform's temperature, topP or topK: Go's runner
+                // sends none, the AI SDK here does (postmortem 485).
+                if (prepared.samplingParams) return 'plugin-params';
                 // B103: a plugin provider's prepare hands Go its SDK config.
                 if (providerRegistry.isPluginProvider(prepared.providerId)) {
                     if (!prepared.plugin) return 'plugin-provider';
@@ -29693,6 +29697,18 @@ ${memoryList}`;
             }
         }
 
+        // chat.system.transform (postmortem 485): the prompt is whole here, and
+        // everything that measures or keeps it (recovery, the token budget,
+        // compaction) comes after.
+        {
+            const transformed = await transformSystemPrompt({ threadId, model: modelId, providerId }, systemPrompt);
+            if (transformed !== systemPrompt) {
+                console.log(`[Plugins] chat.system.transform changed the system prompt: ${systemPrompt.length} -> ${transformed.length} chars`);
+                systemPrompt = transformed;
+                goPrepareEdited = 'plugin system hook'; // G7c
+            }
+        }
+
         // Snapshot for the token-limit recovery path (different scope).
         turn.systemPromptForRecovery = systemPrompt;
 
@@ -30880,12 +30896,29 @@ ${memoryList}`;
             overrideSet: enabledModel?.capabilityOverrides?.maxOutputTokens !== undefined,
             capsMaxOutputTokens: mergedModelCapabilities?.maxOutputTokens,
         };
+        // chat.params.transform hears the limit too, so it is worked out here
+        // when a plugin asks (postmortem 485). An ACP agent takes neither.
+        const paramsHooked = provider?.type !== 'acp' && wantsTurnParams();
         const maxOutputTokensInGo =
+            !paramsHooked &&
             attempt.goDriven === true &&
             GO_TURN_MAX_OUTPUT_IN_RUNNER &&
             turnMaxOutputTokensWireExact(maxOutputTokensRequest) &&
             !/[\uD800-\uDFFF]/.test(maxOutputTokensRequest.modelId);
-        const maxOutputTokens = maxOutputTokensInGo ? undefined : await turnMaxOutputTokens(maxOutputTokensRequest);
+        let maxOutputTokens = maxOutputTokensInGo ? undefined : await turnMaxOutputTokens(maxOutputTokensRequest);
+        let samplingParams: { temperature?: number; topP?: number; topK?: number } | undefined;
+        if (paramsHooked) {
+            const { maxTokens, ...sampling } = await transformTurnParams(
+                { threadId, model: modelId, providerId },
+                maxOutputTokens ? { maxTokens: maxOutputTokens } : {}
+            );
+            if (maxTokens !== maxOutputTokens || Object.keys(sampling).length > 0) {
+                console.log('[Plugins] chat.params.transform:', JSON.stringify({ maxTokens, ...sampling }));
+                if (maxTokens) maxOutputTokens = maxTokens;
+                if (Object.keys(sampling).length > 0) samplingParams = sampling;
+                goPrepareEdited = 'plugin params hook'; // G7c
+            }
+        }
 
         // Stream the response with abort controller
         const generationRequestedAt = performance.now();
@@ -30992,6 +31025,7 @@ ${memoryList}`;
             generationRequestedAt,
             isAcpProvider,
             maxOutputTokens,
+            ...(samplingParams ? { samplingParams } : {}),
             // go-bridge(turns) B6: what getAIModel was told for openrouter.
             disableParallelToolCalls: !!disableParallelToolCalls,
             ...(acp ? { acp } : {}),
@@ -32859,6 +32893,8 @@ ${memoryList}`;
                 ...(initialActiveTools ? { activeTools: initialActiveTools } : {}),
                 // Set maxOutputTokens to ensure full output for Claude models
                 ...(maxOutputTokens ? { maxOutputTokens } : {}),
+                // What a plugin's chat.params.transform asked for
+                ...prepared.samplingParams,
                 onChunk: ({ chunk }: { chunk: unknown }) => {
                     peakSpeedTracker.observeChunk(chunk);
                     acpTrace?.observe(chunk);

@@ -110,6 +110,9 @@ Optional fields:
 - **Chat (read/create):** `context.chat.listThreads()`, `getThread(id)`, `getActiveThread()`, `createThread({ title?, model? })`, `getMessages(threadId)`
 - **Lifecycle Hooks** (`context.events.on(hookName, (input, output) => ...)`):
   - Chat: `'chat.message.willSend'`, `'chat.message.didReceive'`, `'chat.subagent.didComplete'`, `'chat.system.transform'`, `'chat.params.transform'`
+    - `chat.system.transform`, before each reply: `input` is `{ threadId, systemPrompt, model, providerId }`; set `output.systemPrompt`. Append rather than replace, and keep the added text the same from one message to the next: a prompt that changes every time loses the provider's prompt cache.
+    - `chat.params.transform`, before each reply: `input.params` holds `maxTokens` (the model's own limit); set `output.params` to any of `{ temperature, topP, topK, maxTokens }`. What you leave out keeps its value. Not called for ACP agents.
+    - With several handlers, each one's `input` holds what the one before it left. A handler that throws changes nothing.
   - Tools: `'tool.willExecute'`, `'tool.didExecute'`, `'tool.onError'`
   - Permissions & UI: `'permission.request'`, `'artifact.willRender'`, `'theme.willChange'`
   - App & Threads: `'app.ready'`, `'app.willQuit'`, `'thread.created'`, `'thread.deleted'`, `'thread.activated'`
