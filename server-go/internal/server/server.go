@@ -2876,6 +2876,7 @@ var shutdownBudget = 3 * time.Second
 // each other in order), then closes the database: once all are done, or
 // once budget is spent, naming what is still stopping.
 func (s *Server) stopServices(budget time.Duration) {
+	cutOff := s.runningThreads() // before anything below ends them (g51_keep.go)
 	var (
 		mu      sync.Mutex
 		pending = map[string]time.Time{}
@@ -3009,12 +3010,7 @@ func (s *Server) stopServices(budget time.Duration) {
 		sort.Strings(names)
 		log.Printf("[alma-server] shutdown: still stopping %s after %v; closing the database", strings.Join(names, ", "), budget)
 	}
-	s.dbMu.Lock()
-	if s.db != nil {
-		s.db.Close()
-		s.db = nil
-	}
-	s.dbMu.Unlock()
+	s.closeDatabase(cutOff)
 }
 
 var internalPrefix = regexp.MustCompile(`(?i)^/+__alma_go(/|$)`)
