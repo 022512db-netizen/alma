@@ -307,6 +307,15 @@ func modelPartSignature(p ai.ModelPart) string {
 	return ""
 }
 
+// bindsThinking is thinkingBinding.ts's: whether the provider ties a thinking
+// block to the prefix it was made under, as Claude does. Kimi's coding plan
+// speaks the same protocol without that rule; dropping the thinking there
+// turned thinking off after a compaction, which K3.2 Flash refuses ("does not
+// support disabled thinking mode").
+func bindsThinking(providerType string) bool {
+	return providerType != "kimi-coding-plan"
+}
+
 // thinkingDisabledProviderOptions is THINKING_DISABLED_PROVIDER_OPTIONS.
 func thinkingDisabledProviderOptions() provider.ProviderOptions {
 	return provider.ProviderOptions{"anthropic": jsjson.Obj("thinking", jsjson.Obj("type", "disabled"))}

@@ -1592,7 +1592,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	// G4a: what Go's own turns recorded is in Go's ledger, not Node's.
 	traceInGo := TraceInGoEnabled()
 	turnHash := t.systemHash()
+	thinkingBound := bindsThinking(p.EffectiveProviderType)
 	isStaleThinking := func(sig string) bool {
+		if !thinkingBound {
+			return false
+		}
 		return staleThinking[sig] || (traceInGo && goThinkingLedger.isStale(sig, turnHash))
 	}
 	// B6: streamTurn's Gemini AttemptCompletion handling (gemini.go).

@@ -37,6 +37,41 @@ func jsonString(s string) string {
 // header, the key and base URL from the DB; the handed-off history loses its
 // stale thinking (and, for the open tool loop, thinking itself).
 func TestRunAnthropicTurn(t *testing.T) {
+	fin, h, body := runStaleThinkingTurn(t, "anthropic")
+	if !fin.ThinkingDisabled {
+		t.Fatal("the open tool loop lost its thinking: thinking must be off and reported")
+	}
+	if h.Get("x-api-key") != "sk-ant" || h.Get("anthropic-beta") != anthropicBetaHeader || h.Get("anthropic-version") != "2023-06-01" {
+		t.Fatalf("headers = %v", h)
+	}
+	if !strings.HasPrefix(body, "/v1/messages ") {
+		t.Fatalf("path: %s", body)
+	}
+	if strings.Contains(body, "old-sig") || !strings.Contains(body, `"thinking":{"type":"disabled"}`) || strings.Contains(body, "budget_tokens") {
+		t.Fatalf("stale thinking replayed or thinking left on: %s", body)
+	}
+	if !strings.Contains(body, `"tool_use"`) || !strings.Contains(body, "be brief") {
+		t.Fatalf("body = %s", body)
+	}
+}
+
+// Kimi's coding plan doesn't tie thinking to its prefix, and K3.2 Flash
+// refuses a request with thinking off: both stay (Discord: cheer).
+func TestRunKimiTurnKeepsThinking(t *testing.T) {
+	fin, _, body := runStaleThinkingTurn(t, "kimi-coding-plan")
+	if fin.ThinkingDisabled {
+		t.Fatal("thinking turned off for Kimi")
+	}
+	if !strings.Contains(body, "old-sig") || strings.Contains(body, `"disabled"`) || !strings.Contains(body, "budget_tokens") {
+		t.Fatalf("thinking dropped or off: %s", body)
+	}
+}
+
+// runStaleThinkingTurn runs a turn of a providerType provider whose history
+// ends on an open tool loop with stale thinking, and answers how it finished
+// and the one request it sent.
+func runStaleThinkingTurn(t *testing.T, providerType string) (nodebridge.TurnFinishRequest, http.Header, string) {
+	t.Helper()
 	var mu sync.Mutex
 	var bodies []string
 	var headers []http.Header
@@ -72,8 +107,8 @@ func TestRunAnthropicTurn(t *testing.T) {
 	p := map[string]any{
 		"kind": "go", "turnId": "turn1", "threadId": "t1", "messageStorageId": "t1--ui1", "uiMessageId": "ui1",
 		"providerId": "p1", "modelId": "claude-x", "systemPrompt": "be brief",
-		"provider":              map[string]any{"id": "p1", "type": "anthropic", "enabled": true},
-		"effectiveProviderType": "anthropic",
+		"provider":              map[string]any{"id": "p1", "type": providerType, "enabled": true},
+		"effectiveProviderType": providerType,
 		"providerOptions":       map[string]any{"anthropic": map[string]any{"thinking": map[string]any{"type": "enabled", "budgetTokens": 1024}}},
 		"modelMessages": []any{
 			map[string]any{"role": "user", "content": "hi"},
@@ -99,27 +134,10 @@ func TestRunAnthropicTurn(t *testing.T) {
 	if fin.Error != nil || fin.Outcome == nil {
 		t.Fatalf("finish = %+v", fin)
 	}
-	if !fin.ThinkingDisabled {
-		t.Fatal("the open tool loop lost its thinking: thinking must be off and reported")
-	}
 	mu.Lock()
 	defer mu.Unlock()
 	if len(bodies) != 1 {
 		t.Fatalf("requests = %d", len(bodies))
-	}
-	h := headers[0]
-	if h.Get("x-api-key") != "sk-ant" || h.Get("anthropic-beta") != anthropicBetaHeader || h.Get("anthropic-version") != "2023-06-01" {
-		t.Fatalf("headers = %v", h)
-	}
-	body := bodies[0]
-	if !strings.HasPrefix(body, "/v1/messages ") {
-		t.Fatalf("path: %s", body)
-	}
-	if strings.Contains(body, "old-sig") || !strings.Contains(body, `"thinking":{"type":"disabled"}`) || strings.Contains(body, "budget_tokens") {
-		t.Fatalf("stale thinking replayed or thinking left on: %s", body)
-	}
-	if !strings.Contains(body, `"tool_use"`) || !strings.Contains(body, "be brief") {
-		t.Fatalf("body = %s", body)
 	}
 	var last string
 	for _, row := range b.rows {
@@ -130,6 +148,7 @@ func TestRunAnthropicTurn(t *testing.T) {
 	if !strings.Contains(last, "Hi from claude") {
 		t.Fatalf("last row = %s", last)
 	}
+	return fin, headers[0], bodies[0]
 }
 
 func TestDropUnboundThinking(t *testing.T) {

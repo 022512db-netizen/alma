@@ -710,6 +710,7 @@ import type {
 import {
     THINKING_BINDING_REJECTED,
     THINKING_DISABLED_PROVIDER_OPTIONS,
+    bindsThinking,
     dropUnboundThinking,
     hashSystemPrompt,
     isThinkingBindingRejection,
@@ -32953,8 +32954,9 @@ ${memoryList}`;
                     // Replayed thinking whose prefix changed would 400 the whole request.
                     // G4a: blocks a Go turn produced are bound in Go's ledger.
                     if (stepArgs.stepNumber === 0) await pullGoThinkingLedger(signaturesInModelMessages(stepResult.messages ?? stepArgs.messages));
-                    const bound = dropUnboundThinking(stepResult.messages ?? stepArgs.messages, signature =>
-                        thinkingBindingLedger.isStale(signature, turnSystemHash)
+                    const bound = dropUnboundThinking(
+                        stepResult.messages ?? stepArgs.messages,
+                        signature => bindsThinking(effectiveProviderType) && thinkingBindingLedger.isStale(signature, turnSystemHash)
                     );
                     if (bound.dropped) {
                         stepResult.messages = bound.messages;

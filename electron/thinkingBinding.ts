@@ -54,6 +54,16 @@ export interface ThinkingLedgerEntries {
     recorded: Record<string, string>;
 }
 
+/**
+ * Whether the provider ties a thinking block to the prefix it was made under,
+ * as Claude does. Kimi's coding plan speaks the same protocol without that
+ * rule; dropping the thinking there turned thinking off after a compaction,
+ * which K3.2 Flash refuses ("does not support disabled thinking mode").
+ */
+export function bindsThinking(providerType: string | undefined): boolean {
+    return providerType !== 'kimi-coding-plan';
+}
+
 export function hashSystemPrompt(system: string): string {
     return createHash('sha256').update(system).digest('hex').slice(0, 16);
 }

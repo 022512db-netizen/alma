@@ -13,6 +13,7 @@ import {
     THINKING_DISABLED_PROVIDER_OPTIONS,
     ThinkingBindingLedger,
     anthropicMessageStarts,
+    bindsThinking,
     dropUnboundThinking,
     hashSystemPrompt,
     isThinkingBindingRejection,
@@ -60,6 +61,14 @@ function ledgerWithAll(system = SYSTEM): ThinkingBindingLedger {
 }
 
 describe('thinking block binding', () => {
+    // Kimi keeps its thinking: K3.2 Flash refuses a request with thinking off (Discord: cheer).
+    it('is a rule of Claude, not of the Kimi coding plan', () => {
+        expect(bindsThinking('anthropic')).toBe(true);
+        expect(bindsThinking('claude-subscription')).toBe(true);
+        expect(bindsThinking('custom')).toBe(true);
+        expect(bindsThinking('kimi-coding-plan')).toBe(false);
+    });
+
     it('recognises the provider refusal', () => {
         expect(isThinkingBindingRejection(PROVIDER_ERROR)).toBe(true);
         expect(isThinkingBindingRejection('messages.5.content.0: Expected thinking or redacted_thinking')).toBe(false);
