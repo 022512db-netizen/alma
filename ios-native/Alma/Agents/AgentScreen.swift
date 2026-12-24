@@ -1858,8 +1858,13 @@ struct AgentScreenMenu: View {
                 Text("Pane is \(paneSize.cols) × \(paneSize.rows)")
             }
         } label: {
-            Image(systemName: widthMode.symbol)
-                .contentTransition(.symbolEffect(.replace))
+            // Titled, for a rail's overflow menu (AgentPaneView.railBar).
+            Label {
+                Text("Screen width")
+            } icon: {
+                Image(systemName: widthMode.symbol)
+                    .contentTransition(.symbolEffect(.replace))
+            }
         }
         .accessibilityLabel("Screen width")
         .accessibilityIdentifier("agentScreenMenu")

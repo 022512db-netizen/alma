@@ -204,20 +204,7 @@ struct AgentPaneView: View {
                 }
                 let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
                 if rail {
-                    // iPhone Duo stands the bar up along the window's right
-                    // edge, with room to spare: the tools all show, gathered
-                    // at its head under the back button, and the view switch
-                    // stands apart below them. At the foot they sat far
-                    // from the back button and read as a second bar.
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        tools(agents, pane, current, roomy: true)
-                    }
-                    if toggles {
-                        if #available(iOS 26.0, *) {
-                            ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                        }
-                        ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
-                    }
+                    railBar(agents, pane, current, toggles: toggles)
                 } else if !headerInPage {
                     // With the header in the page (paneHeader) the bar is
                     // hidden, but items left in it were still built: a second
@@ -372,13 +359,69 @@ extension AgentPaneView {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if headerWidth != $0 { headerWidth = $0 } }
     }
 
+    /// iPhone Duo stands the bar up along the window's right edge: the tools
+    /// gathered at its head under the back button, and the view switch apart
+    /// below them. At the foot they sat far from the back button and read as
+    /// a second bar.
+    ///
+    /// The rail is only as tall as the island, the clock, the tab bar and the
+    /// keyboard leave it. Short of room, the system folds buttons into its
+    /// own "…" from the end up, and the view switch went first: with the
+    /// keyboard up or Live Activities in the island there was no way to the
+    /// terminal, not even in that menu, which leaves out a button without a
+    /// title (postmortem 446). So the switch goes last, Find first, and More
+    /// is that same menu rather than a second "…" inside it.
+    @ToolbarContentBuilder
+    private func railBar(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, toggles: Bool) -> some ToolbarContent {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) {
+            if current == .chat {
+                ToolbarItem(placement: .topBarTrailing) { findButton }
+                    .visibilityPriority(.low)
+            }
+            ToolbarItem(placement: .topBarTrailing) { appsButton(pane) }
+            ToolbarOverflowMenu {
+                MenuRows(items: moreItems(agents, pane, current, folded: false, toggles: false))
+            }
+            if toggles {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
+                    .visibilityPriority(.high)
+            }
+        } else {
+            plainRailBar(agents, pane, current, toggles: toggles)
+        }
+        #else
+        plainRailBar(agents, pane, current, toggles: toggles)
+        #endif
+    }
+
+    @ToolbarContentBuilder
+    private func plainRailBar(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode, toggles: Bool) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            tools(agents, pane, current, roomy: true)
+        }
+        if toggles {
+            if #available(iOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
+            ToolbarItem(placement: .topBarTrailing) { viewSwitch(current) }
+        }
+    }
+
     private func viewSwitch(_ current: Mode) -> some View {
         Button {
             Haptics.selection()
             withAnimation(Motion.snappy) { mode = current == .chat ? .screen : .chat }
         } label: {
-            Image(systemName: current == .chat ? "terminal" : "bubble.left.and.text.bubble.right")
-                .contentTransition(.symbolEffect(.replace))
+            // Titled, for the system's overflow menu: it leaves out a button
+            // that has only a glyph.
+            Label {
+                Text(current == .chat ? "Show Screen" : "Show Chat")
+            } icon: {
+                Image(systemName: current == .chat ? "terminal" : "bubble.left.and.text.bubble.right")
+                    .contentTransition(.symbolEffect(.replace))
+            }
         }
         .accessibilityLabel(current == .chat ? "Show screen" : "Show chat")
         .tint(Theme.Text.primary)
