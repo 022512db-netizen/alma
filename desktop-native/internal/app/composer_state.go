@@ -42,6 +42,7 @@ type cmpState struct {
 	editText   string
 	dragID     string
 	flushEntry map[string]bool
+	sendAll    map[string]bool // send-now stopped the turn: the whole queue goes next
 	lastKey    string
 	flushing   map[string]bool
 
@@ -1370,6 +1371,7 @@ func (a *App) cmpQueueRemove(key, id string) {
 	}
 	if len(a.cmp.queue[key]) == 0 {
 		delete(a.cmp.queue, key)
+		delete(a.cmp.sendAll, key)
 	}
 }
 
@@ -1407,26 +1409,46 @@ func (a *App) cmpQueueMove(key, dragID, overID string, after bool) {
 	a.cmp.queue[key] = q
 }
 
-// cmpFlush is sendQueuedMessages: every queued row as one turn.
+// cmpFlush sends the first queued row as a turn of its own; the rest wait
+// for that one's end, as on the phones. They all went as one message, and
+// the model answered three questions in one breath (Discord: 毛丁).
+// A send-now that had to stop the turn first still means all of them.
 func (a *App) cmpFlush(key string) {
-	q := a.cmp.queue[key]
-	if len(q) == 0 || a.pickModelFor(key) == "" || a.socket == nil {
+	if a.cmp.sendAll[key] {
+		a.cmpFlushAll(key)
 		return
 	}
-	delete(a.cmp.queue, key)
-	if a.cmp.editID != "" {
-		a.cmp.editID = ""
+	a.cmpFlushN(key, 1)
+}
+
+// cmpFlushAll is the queue header's send-now: every row, as one turn.
+func (a *App) cmpFlushAll(key string) { a.cmpFlushN(key, len(a.cmp.queue[key])) }
+
+func (a *App) cmpFlushN(key string, n int) {
+	n = min(n, len(a.cmp.queue[key]))
+	if n == 0 || a.pickModelFor(key) == "" || a.socket == nil {
+		return
 	}
+	rows := append([]*cmpQueued(nil), a.cmp.queue[key][:n]...)
+	delete(a.cmp.sendAll, key)
 	var texts []string
 	var atts []*cmpAtt
-	for _, m := range q {
+	for _, m := range rows {
+		a.cmpQueueRemove(key, m.id)
+		if a.cmp.editID == m.id {
+			a.cmp.editID = ""
+		}
 		if strings.TrimSpace(m.content) != "" {
 			texts = append(texts, m.content)
 		}
 		atts = append(atts, m.atts...)
 	}
-	a.n3aReplyFromQueue(key, q) // n3a_state.go
-	a.cmpSend(key, "generate_response", strings.Join(texts, "\n\n"), atts, nil)
+	a.n3aReplyFromQueue(key, rows) // n3a_state.go
+	a.cmpSend(key, "generate_response", strings.Join(texts, "\n\n"), atts, func(err error) {
+		// Not sent: back at the head of the line, where it is still seen.
+		a.cmp.queue[key] = append(rows, a.cmp.queue[key]...)
+		a.showToast("Couldn't send: " + err.Error())
+	})
 }
 
 // cmpSteer is steerQueuedMessage: one row into the running generation,
@@ -1467,13 +1489,17 @@ func (a *App) cmpSteer(key, id string) {
 // the generation ends.
 func (a *App) cmpSendNow(key string) {
 	if a.generating[key] {
+		if a.cmp.sendAll == nil {
+			a.cmp.sendAll = map[string]bool{}
+		}
+		a.cmp.sendAll[key] = true
 		a.stop(key)
 		return // the generating→false transition flushes
 	}
 	if a.cmpCompacting(key) {
 		return // compaction completion flushes the queue
 	}
-	a.cmpFlush(key)
+	a.cmpFlushAll(key)
 }
 
 // cmpTurnFinished runs on a real generating→false transition (never a

@@ -57,6 +57,7 @@ func TestComposerQueuesWhileCompacting(t *testing.T) {
 	a := New()
 	a.client = api.NewClient("http://127.0.0.1:1")
 	a.socket = &api.Socket{}
+	a.post = func(func()) {} // the failed write puts the row back: not here
 	a.cmpInit()
 	a.current = "t1"
 	a.defaultModel = "p:m"
