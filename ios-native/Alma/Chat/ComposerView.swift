@@ -298,7 +298,8 @@ struct ComposerView: View {
     /// Quiet monochrome prompt optimize button, shown right beside the mic once
     /// there is text (or while optimizing so a second tap cancels cleanly).
     private var optimizeShown: Bool {
-        hold == nil && !tapDictating && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || promptOptimizer.isOptimizing)
+        hold == nil && !tapDictating && (promptOptimizer.isOptimizing
+            || app.settings.shows(.promptOptimize) && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     private var optimizeUndoShown: Bool {

@@ -102,6 +102,9 @@ func bdStatusMark(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, id 
 // the server of the computer the sidebar shows has answered with boards
 // (a remembered computer's own Alma, through the tunnel).
 func (a *App) bdEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	if !a.featOn(featBoards) { // features_shown.go
+		return
+	}
 	host := herdr.LocalHostID
 	if sel.Host != nil {
 		host = sel.Host.ID

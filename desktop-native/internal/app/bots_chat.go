@@ -490,16 +490,26 @@ func (a *App) sbBotsListed() []api.BotProfile {
 	return out
 }
 
+// sbBotsShown reports whether the sidebar has Bots and Rooms: with a
+// server, unless they are hidden in Settings (features_shown.go). The bots
+// are read either way, since their chats stay out of the list by them.
+func (a *App) sbBotsShown() bool {
+	if a.client == nil {
+		return false
+	}
+	if !a.bots.loaded && !a.bots.loading {
+		a.botsRefresh()
+	}
+	return a.featOn(featBots)
+}
+
 // sbBotsGroups is Bots and Rooms as two groups that fold on their own, as
 // a project does, each remembering it (settings.ui.botsSidebarSections):
 // eight bots fold away and the rooms stay in view (Discord: 一个喷嚏是思念).
 // Rooms shows once there is one.
 func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
-	if a.client == nil {
+	if !a.sbBotsShown() {
 		return
-	}
-	if !a.bots.loaded && !a.bots.loading {
-		a.botsRefresh()
 	}
 	T := i18n.T
 	ui.Column(c.Key("sb-bots")).Shrink(0).Padding(0, 0, 4, 0).Gap(2).Children(func() {

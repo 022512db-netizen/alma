@@ -1628,6 +1628,20 @@
             "noPrompts": "プロンプトがありません",
             "addFirst": "最初のプロンプトを追加して始めましょう"
         },
+        "features": {
+            "title": "表示する機能",
+            "all": "すべて",
+            "hidden": "{{count}} 件を非表示",
+            "sidebar": "サイドバー",
+            "more": "その他メニュー",
+            "chat": "チャット",
+            "panel": "サイドパネル",
+            "bots": "ボットとルーム",
+            "goals": "目標とループ",
+            "openInEditor": "エディターで開く",
+            "simulator": "シミュレーター",
+            "git": "変更とコミット"
+        },
         "general": {
             "title": "一般",
             "keepAwake": "エージェントの作業中はコンピュータをスリープさせない",

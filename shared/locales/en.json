@@ -1528,6 +1528,20 @@
             "noPrompts": "No prompts yet",
             "addFirst": "Add your first prompt to get started"
         },
+        "features": {
+            "title": "Features to show",
+            "all": "All",
+            "hidden": "{{count}} hidden",
+            "sidebar": "Sidebar",
+            "more": "More menu",
+            "chat": "Chat",
+            "panel": "Side panel",
+            "bots": "Bots & rooms",
+            "goals": "Goals & loops",
+            "openInEditor": "Open in editor",
+            "simulator": "Simulator",
+            "git": "Changes & Commit"
+        },
         "general": {
             "title": "General",
             "keepAwake": "Keep the computer awake while agents work",

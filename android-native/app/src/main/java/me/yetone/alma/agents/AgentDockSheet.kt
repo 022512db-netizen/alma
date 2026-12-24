@@ -58,6 +58,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import me.yetone.alma.app.LocalApp
 import me.yetone.alma.artifacts.DiffCount
 import me.yetone.alma.artifacts.DiffView
 import me.yetone.alma.artifacts.FileGlyph
@@ -98,6 +99,8 @@ import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.settings.Feature
+import me.yetone.alma.settings.shows
 import me.yetone.alma.design.iosBottomInset
 import me.yetone.alma.design.bold
 import me.yetone.alma.design.medium
@@ -118,6 +121,15 @@ enum class AgentDockTab(val raw: String, val label: String) {
     Git("git", "Git"),
     Terminal("terminal", "Terminal"),
     Outputs("outputs", "Outputs");
+
+    /** Its check in Settings → Features to Show; null: always there. */
+    val feature: Feature?
+        get() = when (this) {
+            Files -> null
+            Changes, Git -> Feature.Git
+            Terminal -> Feature.Terminal
+            Outputs -> Feature.Outputs
+        }
 
     companion object {
         fun of(raw: String?): AgentDockTab? = entries.firstOrNull { it.raw == raw }
@@ -247,7 +259,9 @@ private fun AgentDockRoot(
             Modifier.fillMaxWidth().background(Theme.Surface.background)
                 .padding(horizontal = Theme.Spacing.gutter).padding(top = 11.5.dp, bottom = 8.dp),
         ) {
-            SegmentedPicker(AgentDockTab.entries, tab, { it.label }, onTab)
+            // Without the hidden ones, the one open kept.
+            val settings = LocalApp.current?.settings
+            SegmentedPicker(AgentDockTab.entries.filter { t -> t == tab || settings == null || t.feature?.let(settings::shows) != false }, tab, { it.label }, onTab)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {

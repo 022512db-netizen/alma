@@ -36,6 +36,7 @@ var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"tool model thinking", "settings-general-tool-thinking", ""},
 	{"auto-approve", "settings-general-permissions", ""},
 	{"herdr only", "settings-general-herdr", ""},
+	{"features to show", hiddenFeaturesAnchor, ""},
 	{"notify when", "settings-general-herdr-notifications", ""},
 	{"permission mode button", "settings-general-herdr-show-perm-button", ""},
 	{"default agent", hdsDefaultAgentAnchor, ""},

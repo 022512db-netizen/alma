@@ -147,6 +147,9 @@ type artState struct {
 	// pluginTabs are the open plugin panels' tabs, after the dock's own
 	// (plp_panel.go plpDockFrame).
 	pluginTabs []artTab
+	// featHidden: general.hiddenFeatures, whose tabs are left out
+	// (features_shown.go), read with each frame of the dock.
+	featHidden any
 	// sideChatHidden: hide Side chat tab in Herdr, Quick Chat, or inside a side chat.
 	sideChatHidden bool
 	side           ux34DockState // ux34_side_chat.go
@@ -447,6 +450,9 @@ func (a *App) artSetOpen(open bool) {
 func (a *App) artToggle() {
 	s := a.artS()
 	if !s.open {
+		if s.featTabHidden(s.tab) { // features_shown.go: the button opens a tab that shows
+			s.tab = artTabFiles
+		}
 		a.artUnfoldOnFiles(s, s.tab)
 	}
 	a.artSetOpen(!s.open)

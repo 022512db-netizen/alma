@@ -1463,7 +1463,7 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 // until the pointer comes (Discord: Lifesign). Dropping a folder on the
 // sidebar adds one too (w8_dnd.go).
 func (a *App) sbProjHasTop() bool {
-	if a.persCardShown() || a.client != nil || w3On() {
+	if a.persCardShown() || a.sbBotsShown() || w3On() {
 		return true
 	}
 	if len(a.sbStatusRows()) > 0 || len(a.sb.proj.statusLast) > 0 {

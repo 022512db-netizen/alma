@@ -34,6 +34,7 @@ var gd1ClientAnchors = map[string]map[string]bool{
 		"settings-general-confirm-quit": true, "settings-general-language": true,
 		"settings-general-startup":  true,
 		"settings-general-app-icon": true, "settings-general-logs": true,
+		hiddenFeaturesAnchor: true,
 	},
 	"network": {"settings-network-proxy": true, "settings-network-remote-routes": true},
 }
@@ -199,6 +200,7 @@ func (a *App) settingsGeneralClient(c *ui.Context, p *theme.Palette) {
 				})
 		})
 		sGroup(c.Key("behavior"), p, T("settings.generalGroups.behavior", "Behavior"), func() {
+			a.featuresRow(c, p) // features_shown.go
 			a.generalConfirmRows(c, p, true)
 		})
 		sGroup(c.Key("system"), p, T("settings.generalGroups.system", "System"), func() {

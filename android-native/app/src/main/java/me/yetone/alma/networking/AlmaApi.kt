@@ -68,6 +68,9 @@ data class AppSettings(
      *  Alma can't be off while herdr is off too. */
     val almaEnabled: Boolean = true,
     val herdrEnabled: Boolean = true,
+    /** Settings → General → Features to show: the ids unchecked there
+     *  (general.hiddenFeatures; settings/Features.kt). */
+    val hiddenFeatures: List<String> = emptyList(),
 ) {
     companion object {
         fun from(json: JsonValue?) = AppSettings(
@@ -92,6 +95,7 @@ data class AppSettings(
             herdrEnabled = json?.get("general")?.get("herdrEnabled")?.bool ?: true,
             almaEnabled = (json?.get("general")?.get("almaEnabled")?.bool ?: true) ||
                 json?.get("general")?.get("herdrEnabled")?.bool == false,
+            hiddenFeatures = json?.get("general")?.get("hiddenFeatures")?.array?.mapNotNull { it.string } ?: emptyList(),
         )
     }
 }
@@ -235,6 +239,9 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     /** Writes one settings.ui boolean (muteLeadChildNotifications, notifyLeadChildNeedsYou). */
     suspend fun setUISwitch(key: String, on: Boolean): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of(key to on)))).json)
+
+    suspend fun setHiddenFeatures(ids: List<String>): AppSettings =
+        AppSettings.from(check(backend.put("/api/settings", JsonValue.of("general" to JsonValue.of("hiddenFeatures" to ids)))).json)
 
     suspend fun setShowLeadChildrenInUnread(on: Boolean): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("showLeadChildrenInUnread" to on)))).json)

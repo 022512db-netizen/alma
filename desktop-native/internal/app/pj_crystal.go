@@ -84,6 +84,9 @@ func (a *App) pjCrystalOnEvent(ev api.Event) {
 // pjCrystalDock is the trigger (replaces the sidebar footer's Gem stub)
 // and its popover.
 func (a *App) pjCrystalDock(c *ui.Context, p *theme.Palette) {
+	if !a.featOn(featCrystal) { // features_shown.go
+		return
+	}
 	st := &a.pj().dock
 	T := i18n.T
 	b := ghostIcon{w: 19.5, radius: radiusMd, icon: 13, fg: p.MutedForeground}.build(c, p, pjiGem, T("crystal.dockTitle", "Crystallization"))

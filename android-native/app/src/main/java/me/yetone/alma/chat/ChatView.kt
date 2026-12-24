@@ -64,6 +64,8 @@ import me.yetone.alma.support.DevFlags
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.ConnectionStatus
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.settings.Feature
+import me.yetone.alma.settings.shows
 import me.yetone.alma.artifacts.ScreenFullView
 import me.yetone.alma.artifacts.WorkspaceSheet
 import me.yetone.alma.artifacts.WorkspaceRoute
@@ -309,7 +311,7 @@ fun ChatView(
                     MenuItem("No project", "tray", checked = current == null) { pick(null) },
             ))
         }
-        add(MenuItem("Schedule a Send…", "clock", enabled = app.status.isOnline && model.thread != null) { scheduleShown = true })
+        if (app.settings.shows(Feature.ScheduledSend)) add(MenuItem("Schedule a Send…", "clock", enabled = app.status.isOnline && model.thread != null) { scheduleShown = true })
         add(MenuItem.Divider)
         // The chat directs threads instead of doing the work.
         add(MenuItem(LeadL.leadMode, "arrow.triangle.branch", checked = model.leading, enabled = app.status.isOnline && lead != null && leadBackend != null) {

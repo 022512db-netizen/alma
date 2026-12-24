@@ -217,7 +217,7 @@ func (a *App) pmContent(c *ui.Context, p *theme.Palette, open, retro bool) {
 	a.pmModeSwitch(c, p)
 	sep()
 	// hasLocalWindows: the desktop app always has them.
-	if m.appsLoaded {
+	if m.appsLoaded && a.featOn(featPromptApps) {
 		apps := pmEnabledApps(m.apps)
 		if len(apps) > 0 {
 			ui.Column(c).Gap(pmPad).Children(func() {
@@ -244,15 +244,18 @@ func (a *App) pmContent(c *ui.Context, p *theme.Palette, open, retro bool) {
 	for _, it := range []struct {
 		icon       *ui.SVG
 		key, label string
-		hook       string
+		hook, feat string
 	}{
-		{luImage, "gallery.title", "Gallery", "open-gallery"},
-		{luMusic, "liveCoding.title", "Live Coding", "open-live-coding"},
-		{luCamera, "capture.title", "Capture Window", "open-window-capture"},
-		{luUsers, "", "Team", "open-team"},
-		{pmCalendarClock, "timeClues.title", "Time clues", "open-time-clues"},
-		{luPaperclip, "references.scratch.title", "References", "open-references"},
+		{luImage, "gallery.title", "Gallery", "open-gallery", featGallery},
+		{luMusic, "liveCoding.title", "Live Coding", "open-live-coding", featLiveCoding},
+		{luCamera, "capture.title", "Capture Window", "open-window-capture", featCapture},
+		{luUsers, "team.title", "Team", "open-team", featTeam},
+		{pmCalendarClock, "timeClues.title", "Time clues", "open-time-clues", featTimeClues},
+		{luPaperclip, "references.scratch.title", "References", "open-references", featReferences},
 	} {
+		if !a.featOn(it.feat) { // features_shown.go
+			continue
+		}
 		label := it.label
 		if it.key != "" {
 			label = i18n.T(it.key, it.label)
@@ -430,6 +433,10 @@ var pmModes = []struct {
 	{"gtd", "settings.ui.sidebarGtd", "GTD", "settings.ui.sidebarGtdDesc", "Status, labels & favorites", luLayoutGrid},
 }
 
+// pmFeats are the menu's features in its order, as features_shown.go
+// names them.
+var pmFeats = []string{featGallery, featLiveCoding, featCapture, featTeam, featTimeClues, featReferences}
+
 // pmWidth is the bubble's width: its max-content, between minWidth 200
 // and maxWidth 260. Measured again only when a label can have changed.
 func (a *App) pmWidth(c *ui.Context, retro bool) float32 {
@@ -443,8 +450,13 @@ func (a *App) pmWidth(c *ui.Context, retro bool) float32 {
 	if retro {
 		key.WriteString("\x00r")
 	}
-	if m.appsLoaded {
+	if m.appsLoaded && a.featOn(featPromptApps) {
 		key.WriteString("\x00l")
+	}
+	for _, f := range pmFeats {
+		if a.featOn(f) { // features_shown.go
+			key.WriteString("\x00" + f)
+		}
 	}
 	for _, ap := range apps {
 		key.WriteString("\x00" + ap.Name)
@@ -459,16 +471,20 @@ func (a *App) pmWidth(c *ui.Context, retro bool) float32 {
 	}
 	item := func(label string) float32 { return 2*pmItemPadX + pmIcon + pmItemGap + text(label, textSm) }
 	inner := float32(0)
-	labels := []string{
-		i18n.T("gallery.title", "Gallery"), i18n.T("liveCoding.title", "Live Coding"),
-		i18n.T("capture.title", "Capture Window"), "Team", i18n.T("timeClues.title", "Time clues"),
-		i18n.T("references.scratch.title", "References"), i18n.T("settings.title", "Settings"),
-		i18n.T("sidebar.showExternalChats", "Show External Chats"),
-	}
+	labels := []string{i18n.T("settings.title", "Settings"), i18n.T("sidebar.showExternalChats", "Show External Chats")}
 	if m.external {
 		labels[len(labels)-1] = i18n.T("sidebar.hideExternalChats", "Hide External Chats")
 	}
-	if m.appsLoaded {
+	for i, l := range []string{
+		i18n.T("gallery.title", "Gallery"), i18n.T("liveCoding.title", "Live Coding"),
+		i18n.T("capture.title", "Capture Window"), i18n.T("team.title", "Team"), i18n.T("timeClues.title", "Time clues"),
+		i18n.T("references.scratch.title", "References"),
+	} {
+		if a.featOn(pmFeats[i]) {
+			labels = append(labels, l)
+		}
+	}
+	if m.appsLoaded && a.featOn(featPromptApps) {
 		labels = append(labels, i18n.T("promptApps.manage", "Manage Prompt Apps"))
 		for _, ap := range apps {
 			labels = append(labels, ap.Name)

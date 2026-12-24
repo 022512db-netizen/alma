@@ -450,7 +450,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			a.sbGtdSelectHeader(c, p)
 		})
 		lead := 0
-		if !a.selectMode && (a.persCardShown() || a.client != nil) {
+		if !a.selectMode && (a.persCardShown() || a.sbBotsShown()) {
 			lead = 1
 		}
 		s.gtdLead = lead

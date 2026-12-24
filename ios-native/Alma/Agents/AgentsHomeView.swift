@@ -2042,7 +2042,7 @@ struct AgentsHomeView: View {
     /// The kanban boards are offered while the computer shown has them: as
     /// it last said, so a fetch that failed hides nothing.
     private var boardsShown: Bool {
-        workspaceID == nil && app.boards.available == true && app.boards.computer == boardsComputer
+        workspaceID == nil && app.settings.shows(.boards) && app.boards.available == true && app.boards.computer == boardsComputer
     }
 
     /// The kanban boards; a Mac whose Alma has none shows no entry.
@@ -2097,7 +2097,7 @@ struct AgentsHomeView: View {
     }
 
     /// The legion is offered while this computer has squads.
-    private var legionShown: Bool { workspaceID == nil && (legionSquads ?? 0) > 0 }
+    private var legionShown: Bool { workspaceID == nil && app.settings.shows(.legion) && (legionSquads ?? 0) > 0 }
 
     private var legionItem: AttachMenuItem? {
         guard legionShown else { return nil }
@@ -2395,7 +2395,9 @@ struct AgentsHomeView: View {
             Haptics.selection()
             desktop = ScreenLiveModel(app: app, computer: agents?.primary?.scope)
         })
-        rows.append(AttachMenuItem(title: String(localized: "Simulators"), image: "iphone") { simulatorsShown = true })
+        if app.settings.shows(.simulator) {
+            rows.append(AttachMenuItem(title: String(localized: "Simulators"), image: "iphone") { simulatorsShown = true })
+        }
         // Every game in one place: the working bar's hint offers them
         // only while an agent works.
         rows.append(AttachMenuItem(title: String(localized: "Games"), image: "gamecontroller", children: AgentGame.allCases.map { g in

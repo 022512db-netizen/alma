@@ -583,7 +583,7 @@ struct ThreadsView: View {
         let needsIds = keepsReplies ? Set<String>() : Set(needsYou.map(\.id))
         // Rooms and bots' 1:1 chats are in the cards on top (Discord: yetone,
         // "为什么有两个 all").
-        let inCards = q.isEmpty && botsShown ? BotsSidebar.cardThreadIds(bots: app.bots.bots, rooms: app.bots.rooms) : []
+        let inCards = q.isEmpty && botsListed ? BotsSidebar.cardThreadIds(bots: app.bots.bots, rooms: app.bots.rooms) : []
         let base = all.filter { t in
             !removed.contains(t.id) && !inCards.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || ((unseen[t.id] == nil || app.shouldSuppressLeadChildUnread(t) || app.isThreadWorking(t)) && !needsIds.contains(t.id)))
                 && (keepsArchived || !t.isArchived)))
@@ -2441,7 +2441,11 @@ struct ThreadsView: View {
 
     // MARK: Bots & Rooms
 
-    private var botsShown: Bool {
+    /// The groups on top; hidden (Settings/Features.swift), the bots' chats
+    /// still stay out of the list under them, as on the desktop.
+    private var botsShown: Bool { botsListed && app.settings.shows(.bots) }
+
+    private var botsListed: Bool {
         !searching && BotsSidebar.shows(supported: app.bots.supported, loaded: app.bots.loaded, bots: app.bots.bots)
     }
 

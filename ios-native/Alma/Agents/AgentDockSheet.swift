@@ -29,6 +29,7 @@ struct AgentDockSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var path: [AgentDockPath] = []
     @State private var lightbox = Lightbox()
+    @AppEnvironment private var app
 
     enum Tab: String, CaseIterable {
         case files, changes, git, terminal, outputs
@@ -41,6 +42,20 @@ struct AgentDockSheet: View {
             case .outputs: String(localized: "Outputs")
             }
         }
+
+        var feature: Feature? {
+            switch self {
+            case .files: nil
+            case .changes, .git: .git
+            case .terminal: .terminal
+            case .outputs: .outputs
+            }
+        }
+    }
+
+    /// Without the hidden ones (Settings/Features.swift), the one open kept.
+    private var tabs: [Tab] {
+        Tab.allCases.filter { $0 == tab || ($0.feature.map(app.settings.shows) ?? true) }
     }
 
     var body: some View {
@@ -56,7 +71,7 @@ struct AgentDockSheet: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 Picker("Section", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ForEach(tabs, id: \.self) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, Theme.Spacing.gutter)

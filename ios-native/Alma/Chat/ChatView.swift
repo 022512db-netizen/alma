@@ -195,8 +195,10 @@ struct ChatView: View {
                 .pickerStyle(.menu)
                 .disabled(!app.status.isOnline)
             }
-            Button { scheduleShown = true } label: { Label("Schedule a Send…", systemImage: "clock") }
-                .disabled(!app.status.isOnline || model.thread == nil)
+            if app.settings.shows(.scheduledSend) {
+                Button { scheduleShown = true } label: { Label("Schedule a Send…", systemImage: "clock") }
+                    .disabled(!app.status.isOnline || model.thread == nil)
+            }
             Divider()
             Toggle(isOn: leadMode) {
                 Label(String(localized: "lead.mode", defaultValue: "Lead mode"), systemImage: "point.3.connected.trianglepath.dotted")
@@ -233,9 +235,11 @@ struct ChatView: View {
                                         subtitle: projectChoices.first { $0.id == current }?.displayName,
                                         disabled: !online, children: choices))
         }
-        items.append(AttachMenuItem(title: String(localized: "Schedule a Send…"), image: "clock", disabled: !online || model.thread == nil) {
-            scheduleShown = true
-        })
+        if app.settings.shows(.scheduledSend) {
+            items.append(AttachMenuItem(title: String(localized: "Schedule a Send…"), image: "clock", disabled: !online || model.thread == nil) {
+                scheduleShown = true
+            })
+        }
         items.append(AttachMenuItem(title: String(localized: "lead.mode", defaultValue: "Lead mode"), image: "point.3.connected.trianglepath.dotted",
                                     disabled: !online, startsGroup: true, checked: isLead) { leadMode.wrappedValue = !isLead })
         items.append(AttachMenuItem(title: String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), image: "arrowshape.turn.up.right",

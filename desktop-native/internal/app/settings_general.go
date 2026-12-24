@@ -93,6 +93,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 					T("settings.generalShort.highRiskOnly", "Commands the tool model rates low or medium risk run without asking"), false)
 			}
 			a.hdsModeRow(c, p) // hds_off.go: Alma and Herdr, Alma only, Herdr only
+			a.featuresRow(c, p) // features_shown.go: which optional features show (X: @Ecc1esia_)
 			if s.on("general.herdrEnabled") {
 				a.hdsAgentsSetting(c, p) // hds_agents_setting.go: installed, or Install (X: @heyiwei5)
 				a.hdsDefaultAgentRow(c, p) // hds_default_agent.go: default agent for new Herdr chats (X: @DesperateGuts)

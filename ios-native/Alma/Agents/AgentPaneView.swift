@@ -424,7 +424,7 @@ extension AgentPaneView {
             if current == .chat {
                 items.append(AttachMenuItem(title: String(localized: "Find in Chat"), image: "magnifyingglass") { findInChat() })
             }
-            group(computerTitle, AgentApp.allCases.filter { !$0.needsFolder || pane.cwd != nil }.map { picked in
+            group(computerTitle, shownApps(pane).map { picked in
                 AttachMenuItem(title: picked.label, image: picked.icon) { open(picked) }
             })
         }
@@ -482,7 +482,7 @@ extension AgentPaneView {
         .tint(Theme.Text.primary)
         .accessibilityIdentifier("agentApps")
         .popover(isPresented: $appsShown, arrowEdge: rail ? .trailing : .top) {
-            AgentAppsMenu(computer: computerTitle, apps: AgentApp.allCases.filter { !$0.needsFolder || pane.cwd != nil }) { picked in
+            AgentAppsMenu(computer: computerTitle, apps: shownApps(pane)) { picked in
                 pendingApp = picked
                 appsShown = false
             } close: {
@@ -503,6 +503,14 @@ extension AgentPaneView {
     private var computerTitle: String {
         let id = computer ?? app.pairing?.id
         return app.pairings.first { $0.id == id }?.title ?? String(localized: "Computer")
+    }
+
+    /// The dock's tabs read the pane's folder; Settings → Features to Show
+    /// leaves some out.
+    private func shownApps(_ pane: HerdrPane) -> [AgentApp] {
+        AgentApp.allCases.filter { a in
+            (!a.needsFolder || pane.cwd != nil) && (a.feature.map(app.settings.shows) ?? true)
+        }
     }
 
     private func open(_ picked: AgentApp) {
@@ -1717,7 +1725,8 @@ private struct AgentChatView: View {
                                   rewindable: rewindable, rewound: rewound,
                                   editing: $editing, resendFailure: resendFailure,
                                   command: goalCommand,
-                                  offersGoalLoop: GoalCommand.supports(pane.agent) && agents.ongoingSupported,
+                                  offersGoalLoop: app.settings.shows(.goals) && GoalCommand.supports(pane.agent) && agents.ongoingSupported,
+                                  offersScheduledSend: app.settings.shows(.scheduledSend),
                                   calls: actions.composer,
                                   bound: .init(quotes: quotes, file: fileQuote?.token, editing: editing?.id))
                     .equatable()
@@ -4420,6 +4429,8 @@ private struct AgentComposer: View, Equatable {
     var command: ComposerCommand? = nil
     /// The agent has goals and loops to edit.
     var offersGoalLoop = false
+    /// More has "Schedule a Send…" (Settings → Features to Show).
+    var offersScheduledSend = true
     /// chipLane: where the chips over the field are on screen, nil while
     /// there are none. blocked: the message was refused, the agent waits on
     /// a question.
@@ -4438,7 +4449,7 @@ private struct AgentComposer: View, Equatable {
         guard a.agents === b.agents, a.chat === b.chat, a.pane == b.pane, a.bound == b.bound else { return false }
         guard a.offline == b.offline, a.placeholder == b.placeholder, a.replies == b.replies, a.ships == b.ships else { return false }
         guard a.focusRequest == b.focusRequest, a.restoredPrompt == b.restoredPrompt, a.command == b.command else { return false }
-        return a.rewindable == b.rewindable && a.rewound == b.rewound && a.resendFailure == b.resendFailure && a.offersGoalLoop == b.offersGoalLoop
+        return a.rewindable == b.rewindable && a.rewound == b.rewound && a.resendFailure == b.resendFailure && a.offersGoalLoop == b.offersGoalLoop && a.offersScheduledSend == b.offersScheduledSend
     }
 
     /// Carries an image annotated in the viewer to this field.
@@ -5342,7 +5353,7 @@ private struct AgentComposer: View, Equatable {
         if offersGoalLoop {
             rows.append(AttachMenuItem(title: String(localized: "Goal or loop…"), image: GoalGlyph.goal, action: calls.goalLoop))
         }
-        if agents.scheduledSendSupported {
+        if offersScheduledSend, agents.scheduledSendSupported {
             // The field's words, sent by the computer at a set time.
             let blank = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             rows.append(AttachMenuItem(title: String(localized: "Schedule a Send…"), image: "clock",
@@ -6058,6 +6069,17 @@ enum AgentApp: CaseIterable {
         case .desktop: "display"
         case .simulators: "iphone"
         case .outputs: "tray.full"
+        }
+    }
+
+    /// Its check in Settings → Features to Show; nil: always there.
+    var feature: Feature? {
+        switch self {
+        case .files, .desktop: nil
+        case .changes, .git: .git
+        case .terminal: .terminal
+        case .outputs: .outputs
+        case .simulators: .simulator
         }
     }
 

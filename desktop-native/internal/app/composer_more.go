@@ -76,14 +76,15 @@ func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, home, too
 	// A goal and a scheduled send stay open while a reply streams: the
 	// server holds both until the turn ends (goal.ts startGoalTurn,
 	// scheduledSend.ts), which is when they are wanted (Discord: xiaoyumuxi).
-	if cmpMoreItem(c, p, luTarget, i18n.T("goalLoop.keepWorking", "Keep this thread working"), "", false, false).Clicked() {
+	if a.featOn(featGoals) && cmpMoreItem(c, p, luTarget, i18n.T("goalLoop.keepWorking", "Keep this thread working"), "", false, false).Clicked() {
 		a.cmpMoreClose()
 		a.cmp.goalP.open, a.cmp.goalP.owner = true, key
 		a.cmp.goalP.gen++
 	}
 	if !home && key != "" {
 		// ss_scheduled_send.go: "继续" at 15:00, when a usage limit resets
-		if cmpMoreItem(c, p, sbIClock, i18n.T("chat.scheduledSend.menu", "Schedule a send…"), "", api.ThreadScheduledSend(a.threadByID(key)) != nil, false).Clicked() {
+		set := api.ThreadScheduledSend(a.threadByID(key)) != nil
+		if (set || a.featOn(featSchedule)) && cmpMoreItem(c, p, sbIClock, i18n.T("chat.scheduledSend.menu", "Schedule a send…"), "", set, false).Clicked() {
 			a.cmpMoreClose()
 			a.ssOpen(key)
 		}

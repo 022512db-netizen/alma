@@ -116,6 +116,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.settings.Feature
+import me.yetone.alma.settings.shows
 import me.yetone.alma.artifacts.Dictation
 import me.yetone.alma.artifacts.DictationPill
 import me.yetone.alma.artifacts.DictateButton
@@ -427,20 +429,22 @@ fun AgentPaneView(paneID: String) {
                         }
                         if (cwd != null) {
                             add(MenuItem("Files", "folder") { dockTo(AgentDockTab.Files) })
-                            add(MenuItem("Changes", "plus.forwardslash.minus") { dockTo(AgentDockTab.Changes) })
-                            add(MenuItem("Git", "arrow.triangle.branch") { dockTo(AgentDockTab.Git) })
-                            add(MenuItem("Terminal", "terminal") { dockTo(AgentDockTab.Terminal) })
+                            if (app.settings.shows(Feature.Git)) {
+                                add(MenuItem("Changes", "plus.forwardslash.minus") { dockTo(AgentDockTab.Changes) })
+                                add(MenuItem("Git", "arrow.triangle.branch") { dockTo(AgentDockTab.Git) })
+                            }
+                            if (app.settings.shows(Feature.Terminal)) add(MenuItem("Terminal", "terminal") { dockTo(AgentDockTab.Terminal) })
                         }
                         add(MenuItem("Desktop", "display.menu") {
                             Haptics.selection()
                             desktopLink = null
                             desktop = ScreenLiveModel(app, computer)
                         })
-                        add(MenuItem("Simulators", "iphone") {
+                        if (app.settings.shows(Feature.Simulator)) add(MenuItem("Simulators", "iphone") {
                             Haptics.selection()
                             simulators.pickerShown = true
                         })
-                        if (cwd != null) add(MenuItem("Outputs", "tray") { dockTo(AgentDockTab.Outputs) })
+                        if (cwd != null && app.settings.shows(Feature.Outputs)) add(MenuItem("Outputs", "tray") { dockTo(AgentDockTab.Outputs) })
                     }
                     // On a phone Find and the apps wait in More, so the title
                     // keeps its room (Discord: 许浩然): four buttons cut a
@@ -1501,7 +1505,7 @@ private fun AgentChatView(
                     onRewind = if (canRewind) ({ openRewind(null) }) else null,
                     endArrow = endArrow,
                     greeted = greeted,
-                    onGoalLoop = if (GoalLoopCommands.agent(pane.agent) != null) onGoalLoopEdit else null,
+                    onGoalLoop = if (app.settings.shows(Feature.Goals) && GoalLoopCommands.agent(pane.agent) != null) onGoalLoopEdit else null,
                     onBlocked = { refused = true },
                     editing = editing,
                     onCancelEdit = { editing = null },
@@ -4110,12 +4114,13 @@ private fun AgentComposer(
             }
             // What the chat itself does: goals, a send for later, what the
             // agent may do without asking, compacting.
+            val app = LocalApp.current
             ComposerMoreButton(
                 {
                     buildList {
                         onGoalLoop?.let { add(MenuItem("Goal or loop…", "target") { it() }) }
                         // The field's words, sent by the chat itself later.
-                        add(MenuItem("Schedule a Send…", "clock", enabled = !offline && editing == null && text.isNotBlank()) {
+                        if (app?.settings?.shows(Feature.ScheduledSend) != false) add(MenuItem("Schedule a Send…", "clock", enabled = !offline && editing == null && text.isNotBlank()) {
                             scheduleWords = text.trim()
                             scheduleShown = true
                         })

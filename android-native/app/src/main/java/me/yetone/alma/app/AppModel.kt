@@ -1597,6 +1597,28 @@ class AppModel {
         saveUISwitch("notifyLeadChildNeedsYou", on)
     }
 
+    /** One feature on or off (settings/Features.kt). Two switched in a row
+     *  are two whole lists: an older one's answer is dropped, or it would
+     *  switch the second back. */
+    fun setFeature(f: me.yetone.alma.settings.Feature, shown: Boolean) {
+        val ids = me.yetone.alma.settings.Feature.setting(f, shown, settings.hiddenFeatures)
+        settings = settings.copy(hiddenFeatures = ids)
+        settingsFresh = true
+        val edit = ++featureEdits
+        val api = api ?: return
+        val before = featureSave
+        featureSave = scope.launch {
+            before?.join()
+            fun current() = edit == featureEdits && this@AppModel.api === api
+            if (!current()) return@launch
+            val updated = runCatching { api.setHiddenFeatures(ids) }.getOrNull()
+            if (!current()) return@launch
+            if (updated != null) adoptSettings(updated) else refreshSettings()
+        }
+    }
+    private var featureEdits = 0
+    private var featureSave: kotlinx.coroutines.Job? = null
+
     private fun saveUISwitch(key: String, on: Boolean) {
         settingsFresh = true
         val api = api ?: return

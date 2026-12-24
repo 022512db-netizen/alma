@@ -320,7 +320,7 @@ func ux35Dir(path string) string {
 // ux35Crumb is the play icon beside the title's workspace.
 func (a *App) ux35Crumb(c *ui.Context, p *theme.Palette, path string) {
 	a.ux35Tick()
-	if path == "" {
+	if path == "" || !a.featOn(featRunAction) {
 		return
 	}
 	tip := i18n.T("chat.projectActions.run", "Run an action")

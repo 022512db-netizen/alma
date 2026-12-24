@@ -266,6 +266,9 @@ func edIsLocal(path string) bool {
 // editor is here to open it in (the name itself reveals the folder);
 // right-click lists the others.
 func (a *App) ux17EditorCrumb(c *ui.Context, p *theme.Palette, path string) {
+	if !a.featOn(featOpenEditor) { // features_shown.go
+		return
+	}
 	id, name := a.edFavorite()
 	if id == edFiles || path == "" || !edIsLocal(path) {
 		return

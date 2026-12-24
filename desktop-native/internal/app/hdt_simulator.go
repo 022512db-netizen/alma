@@ -755,6 +755,9 @@ func hdtPickRow(c *ui.Context, p *theme.Palette, label string, trail func()) ui.
 // pane's computer to dock, or bring this Mac's Simulator.app forward.
 func (a *App) hdtSimulatorButton(c *ui.Context, p *theme.Palette, pane *hdtPane) ui.Element {
 	s := a.hdt()
+	if !a.featOn(featSimulator) && (s.dock == nil || s.dock.Host != pane.HostID) { // features_shown.go
+		return ui.Element{}
+	}
 	if !pane.Remote {
 		if runtime.GOOS != "darwin" {
 			return ui.Element{}

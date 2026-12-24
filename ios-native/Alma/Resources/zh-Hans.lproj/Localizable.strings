@@ -2358,3 +2358,11 @@
 "Fold a Lead's Chats Under It" = "子会话默认收在主会话下";
 "Show its threads" = "展开子会话";
 "Hide its threads" = "收起子会话";
+
+/* Settings → Features to Show (Settings/Features.swift) */
+"Features to Show" = "显示哪些功能";
+"%lld hidden" = "已隐藏 %lld 个";
+"Lists" = "列表";
+"Tools" = "工具";
+"Goals & Loops" = "目标和循环";
+"Changes & Git" = "改动和 Git";

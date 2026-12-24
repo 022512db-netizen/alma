@@ -178,6 +178,9 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 	}
 
 	loading := e.loading
+	if !loading && e.undo == nil && !a.featOn(featOptimize) { // features_shown.go
+		return
+	}
 	canUndo := !loading && e.undo != nil && !busy
 	hasDraft := strings.TrimSpace(*text) != ""
 	disabled := !loading && (busy || !hasDraft || a.client == nil)
@@ -341,6 +344,9 @@ func (a *App) hdcPromptOptAction(c *ui.Context, p *theme.Palette, paneKey string
 	}
 
 	loading := e.loading
+	if !loading && e.undo == nil && !a.featOn(featOptimize) { // features_shown.go
+		return
+	}
 	canUndo := !loading && e.undo != nil && !d.sending
 	hasDraft := strings.TrimSpace(d.text) != ""
 	disabled := !loading && (d.sending || !hasDraft || a.client == nil)

@@ -1526,6 +1526,20 @@
             "noPrompts": "暂无提示",
             "addFirst": "添加您的第一个提示以开始使用"
         },
+        "features": {
+            "title": "显示哪些功能",
+            "all": "全部",
+            "hidden": "已隐藏 {{count}} 个",
+            "sidebar": "侧边栏",
+            "more": "更多菜单",
+            "chat": "对话",
+            "panel": "侧面板",
+            "bots": "机器人和房间",
+            "goals": "目标和循环",
+            "openInEditor": "在编辑器中打开",
+            "simulator": "模拟器",
+            "git": "变更和提交"
+        },
         "general": {
             "title": "通用",
             "keepAwake": "智能体工作时保持电脑唤醒",

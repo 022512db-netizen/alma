@@ -685,6 +685,9 @@ func (a *App) hdcOngoingButton(c *ui.Context, p *theme.Palette, sel *hdcSel, ps 
 		return
 	}
 	st := &ps.og
+	if !a.featOn(featGoals) && !(st.edit && st.editFrom == "composer") { // features_shown.go
+		return
+	}
 	label := i18n.T("herdr.ongoing.setGoal", "Set a goal…")
 	if agent == "claude" {
 		label = i18n.T("herdr.ongoing.setGoalOrLoop", "Goal or loop…")

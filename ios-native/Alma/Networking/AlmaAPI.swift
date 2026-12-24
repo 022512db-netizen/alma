@@ -52,6 +52,9 @@ struct AppSettings: Sendable, Equatable {
     /// Alma can't be off while herdr is off too.
     var almaEnabled: Bool
     var herdrEnabled: Bool
+    /// Settings → General → Features to show: the ids unchecked there
+    /// (general.hiddenFeatures; Settings/Features.swift).
+    var hiddenFeatures: [String]
 
     init(_ json: JSONValue?) {
         defaultModel = json?["chat"]?["defaultModel"]?.string
@@ -77,6 +80,7 @@ struct AppSettings: Sendable, Equatable {
         companion = json?["chat"]?["companionEnabled"]?.bool ?? true
         herdrEnabled = json?["general"]?["herdrEnabled"]?.bool ?? true
         almaEnabled = (json?["general"]?["almaEnabled"]?.bool ?? true) || !herdrEnabled
+        hiddenFeatures = json?["general"]?["hiddenFeatures"]?.array?.compactMap(\.string) ?? []
     }
 }
 

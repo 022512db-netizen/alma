@@ -107,13 +107,13 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 			}
 		})
 		return
-	case len(vis) == 0 && (pers || (!collapsed && (a.client != nil || a.hdsMergeShows()))):
+	case len(vis) == 0 && (pers || (!collapsed && (a.sbBotsShown() || a.hdsMergeShows()))):
 		ui.Scroll(c.Key("sb-simple-empty")).Grow(1).ScrollbarStart().Children(func() {
 			ui.Column(c).Padding(6.5).Children(func() {
 				if pers {
 					a.sbPersonalCard(c, p)
 				}
-				if !collapsed && a.client != nil {
+				if !collapsed {
 					a.sbBotsGroups(c, p)
 				}
 				if !collapsed {
@@ -176,7 +176,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	}
 	mo := &a.sb.mo
 	mo.shown = rows
-	hasTop := !collapsed && (pers || a.client != nil || (!a.selectMode && a.hdsMergeShows()) || len(work)+inbox.extra > 0)
+	hasTop := !collapsed && (pers || a.sbBotsShown() || (!a.selectMode && a.hdsMergeShows()) || len(work)+inbox.extra > 0)
 	lead := 0
 	if hasTop {
 		lead = 1

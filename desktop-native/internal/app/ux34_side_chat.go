@@ -161,6 +161,7 @@ func (a *App) ux34DockFrame() {
 	s := a.artS()
 	hidden := s.hd || a.qwQuickChat() || ux34Of(a.artThread()) != nil
 	s.sideChatHidden = hidden
+	s.featHidden = a.featHidden() // features_shown.go
 	if hidden && s.tab == artTabSideChat {
 		s.tab = artTabFiles
 	}

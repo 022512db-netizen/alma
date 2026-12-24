@@ -176,6 +176,9 @@ func (a *App) hdcSsButton(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdc
 		return
 	}
 	cur := hdcSsCurrent(ps, time.Now())
+	if cur == nil && !a.featOn(featSchedule) { // features_shown.go
+		return
+	}
 	can := d.edit == "" && (cur != nil || d.canSend() && hdcDraftMessage(d) != "")
 	b := ghostIcon{w: 22.75, radius: 11.375, icon: 13, fg: p.Foreground, disabled: !can}.
 		build(c.Key("sched-send"), p, sbIClock, i18n.T("chat.scheduledSend.menu", "Schedule a send…"))

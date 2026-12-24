@@ -288,6 +288,13 @@ struct SettingsView: View {
                     // Providers; it used to be a count under About (X: @iamforu_).
                     Section {
                         NavigationLink {
+                            FeaturesSettings()
+                        } label: {
+                            let hidden = Feature.hiddenCount(app.settings.hiddenFeatures)
+                            LabeledContent("Features to Show", value: hidden == 0 ? String(localized: "All") : String(localized: "\(hidden) hidden"))
+                        }
+                        .accessibilityIdentifier("settings.features")
+                        NavigationLink {
                             ProvidersSettings()
                         } label: {
                             LabeledContent("Providers", value: String(localized: "\(app.models.count) models"))

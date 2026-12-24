@@ -75,6 +75,7 @@ private object SettingsPage {
     const val PHRASES = "quick.phrases"
     const val SKILLS = "skills"
     const val BOTS = "personal.bots"
+    const val FEATURES = "features"
 }
 
 
@@ -102,6 +103,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
             "termfont" -> path.push(SettingsPage.FONT)
             "scheme" -> path.push(SettingsPage.SCHEME)
             "connlog" -> path.push(SettingsPage.LOG)
+            "features" -> path.push(SettingsPage.FEATURES)
         }
         if (DevFlags.env("ALMA_DEV_CONFIRM") == "forget") forgetting = app.pairing ?: app.pairings.firstOrNull()
     }
@@ -136,6 +138,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         SettingsPage.VOICE -> VoiceInputSettings()
                         SettingsPage.PHRASES -> QuickPhrasesEditor()
                         SettingsPage.SKILLS -> SkillsSettings(app)
+                        SettingsPage.FEATURES -> FeaturesSettings(app)
                         ProvidersStore.PAGE -> ProvidersSettings(app, providers)
                         ProvidersStore.ADD -> AddProviderPage(app, providers)
                         SettingsPage.BOTS -> me.yetone.alma.personal.BotsDirectoryPage(app) { tid ->
@@ -395,6 +398,7 @@ private fun SettingsRoot(
             IosSection {
                 Labeled("Quick Phrases", "", disclosure = true) { push(SettingsPage.PHRASES) }
                 Labeled("Skills", "", disclosure = true) { push(SettingsPage.SKILLS) }
+                if (app.api != null) Labeled("Features to Show", Feature.summary(app.settings.hiddenFeatures), Sys.secondaryLabel, disclosure = true) { push(SettingsPage.FEATURES) }
                 Labeled("Providers", "", separator = false, disclosure = true) { push(ProvidersStore.PAGE) }
             }
 

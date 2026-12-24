@@ -577,6 +577,9 @@ func lgTemplates() []selOpt {
 // (Discord: jym: the entry was gone there, then it opened this
 // computer's, empty).
 func (a *App) lgEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	if !a.featOn(featLegion) { // features_shown.go
+		return
+	}
 	if sel.Host != nil {
 		a.lgUseHost(sel.Host.ID)
 	} else {

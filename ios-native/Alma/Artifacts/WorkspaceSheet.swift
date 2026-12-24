@@ -23,6 +23,7 @@ struct WorkspaceSheet: View {
     @State private var lightbox = Lightbox()
     /// Where the screen's close goes back to.
     @State private var tabBeforeScreen: Tab = .files
+    @AppEnvironment private var app
 
     enum Tab: String, CaseIterable {
         case files, changes, browser, terminal, screen
@@ -35,6 +36,20 @@ struct WorkspaceSheet: View {
             case .screen: String(localized: "Screen")
             }
         }
+
+        var feature: Feature? {
+            switch self {
+            case .files, .screen: nil
+            case .changes: .git
+            case .browser: .browser
+            case .terminal: .terminal
+            }
+        }
+    }
+
+    /// Without the hidden ones (Settings/Features.swift), the one open kept.
+    private var tabs: [Tab] {
+        Tab.allCases.filter { $0 == tab || ($0.feature.map(app.settings.shows) ?? true) }
     }
 
     var body: some View {
@@ -51,7 +66,7 @@ struct WorkspaceSheet: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 Picker("Section", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { t in
+                    ForEach(tabs, id: \.self) { t in
                         Text(t == .changes && !ws.groups.isEmpty ? "\(t.label) · \(ws.groups.count)" : t.label).tag(t)
                     }
                 }

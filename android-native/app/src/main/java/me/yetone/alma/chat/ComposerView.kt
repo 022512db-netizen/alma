@@ -135,6 +135,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.settings.Feature
+import me.yetone.alma.settings.shows
 import me.yetone.alma.artifacts.ComputerSheet
 import me.yetone.alma.artifacts.FileKind
 import me.yetone.alma.design.AlertButton
@@ -414,7 +416,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     val micInField = hold == null && !tapDictating && !handsFree && model.editing == null &&
         !textEmpty
     val showOptimize = hold == null && !tapDictating && !handsFree &&
-        (!textBlank || promptOptimizer.isOptimizing)
+        (promptOptimizer.isOptimizing || !textBlank && app?.settings?.shows(Feature.PromptOptimize) != false)
     val showOptimizeUndo = hold == null && !tapDictating && !handsFree && promptOptimizer.canUndo
     val trailingAccessoryDp = (if (showOptimize) 30.dp else 0.dp) +
         (if (showOptimizeUndo) 30.dp else 0.dp)

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import me.yetone.alma.app.LocalApp
 import me.yetone.alma.chat.ImageAnnotation
 import me.yetone.alma.chat.ImageLightboxView
 import me.yetone.alma.chat.Lightbox
@@ -83,6 +84,8 @@ import me.yetone.alma.design.dyn
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressableRow
 import me.yetone.alma.design.semibold
+import me.yetone.alma.settings.Feature
+import me.yetone.alma.settings.shows
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.threads.relative
 
@@ -99,6 +102,15 @@ object WorkspaceSheet {
                 Screen -> "Screen"
             }
         val title: String get() = label
+
+        /** Its check in Settings → Features to Show; null: always there. */
+        val feature: Feature?
+            get() = when (this) {
+                Files, Screen -> null
+                Changes -> Feature.Git
+                Browser -> Feature.Browser
+                Terminal -> Feature.Terminal
+            }
     }
 }
 
@@ -220,8 +232,10 @@ private fun WorkspaceRoot(
             Modifier.fillMaxWidth().background(Theme.Surface.background)
                 .padding(horizontal = Theme.Spacing.gutter).padding(top = 11.5.dp, bottom = 8.dp),
         ) {
+            // Without the hidden ones, the one open kept.
+            val settings = LocalApp.current?.settings
             SegmentedPicker(
-                WorkspaceSheet.Tab.entries, tab,
+                WorkspaceSheet.Tab.entries.filter { t -> t == tab || settings == null || t.feature?.let(settings::shows) != false }, tab,
                 { t -> if (t == WorkspaceSheet.Tab.Changes && ws.hasChanges) "${t.label} · ${ws.groups.size}" else t.label },
                 onTab,
             )

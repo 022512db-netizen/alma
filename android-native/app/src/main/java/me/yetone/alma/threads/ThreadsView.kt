@@ -80,7 +80,9 @@ import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ChatView
 import me.yetone.alma.chat.ComposerReferences
 import me.yetone.alma.design.*
+import me.yetone.alma.settings.Feature
 import me.yetone.alma.settings.SettingsView
+import me.yetone.alma.settings.shows
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 
@@ -222,7 +224,7 @@ fun ThreadsView(app: AppModel) {
     }
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
-            "settings", "addmac", "appicon", "voiceinput", "termfont", "scheme", "connlog" -> app.settingsOpen = true
+            "settings", "features", "addmac", "appicon", "voiceinput", "termfont", "scheme", "connlog" -> app.settingsOpen = true
             "projectorder" -> reordering = true
             "newproject" -> creatingProject = true
             // ALMA_DEV_PROJECT_FOLDERS=<project id>: its More Folders sheet, for a headless run.
@@ -493,7 +495,10 @@ fun ThreadsView(app: AppModel) {
             if (BotsSidebar.shows(b.supported, b.loaded, b.bots)) BotsSidebar.cardThreadIds(b.bots, b.rooms) else null
         }
     }
-    val botsShown = !searching && hubIds != null
+    val botsListed = !searching && hubIds != null
+    // Hidden (settings/Features.kt), the bots' chats still stay out of the
+    // list under them, as on the desktop.
+    val botsShown = botsListed && app.settings.shows(Feature.Bots)
     // A picked workspace's projects still on this computer (none left keeps
     // the list to nothing, as the desktop does), else the menu's.
     val scopeNow = if (searching) emptySet() else currentSpace?.let { sp ->
@@ -522,7 +527,7 @@ fun ThreadsView(app: AppModel) {
             threadSort = app.projectThreadSort,
             projectsSort = ChatSortPrefs.projects(app),
             gtdSort = ChatSortPrefs.gtd,
-            hubIds = if (botsShown) hubIds.orEmpty() else emptySet(),
+            hubIds = if (botsListed) hubIds.orEmpty() else emptySet(),
         ),
         pace,
     )

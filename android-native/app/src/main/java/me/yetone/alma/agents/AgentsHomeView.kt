@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.settings.Feature
+import me.yetone.alma.settings.shows
 import me.yetone.alma.design.*
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.ambientFrames
@@ -345,7 +347,7 @@ fun AgentsHomeView(
     }
     // Offered while the computer shown has them, as it last said: a fetch
     // that failed hides nothing.
-    val boardsShown = workspaceID == null && app.boards.supported == true && app.boards.computer == boardsComputer
+    val boardsShown = workspaceID == null && app.settings.shows(Feature.Boards) && app.boards.supported == true && app.boards.computer == boardsComputer
     // How many squads this computer has, for the Legion row (Discord: jym).
     var legionSquads by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(isActive, workspaceID, app.connectionGeneration, app.legionTick, boardsComputer) {
@@ -354,7 +356,7 @@ fun AgentsHomeView(
         if (b == null) { legionSquads = null; return@LaunchedEffect }
         runCatching { me.yetone.alma.networking.LegionApi(b).squads() }.getOrNull()?.let { legionSquads = it.size }
     }
-    val legionShown = workspaceID == null && (legionSquads ?: 0) > 0
+    val legionShown = workspaceID == null && app.settings.shows(Feature.Legion) && (legionSquads ?: 0) > 0
 
     /** The chosen workspace while it still exists. */
     fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspace(workspaceID ?: selected)
@@ -840,7 +842,7 @@ fun AgentsHomeView(
             Haptics.selection()
             desktop = ScreenLiveModel(app, agents?.primary?.scope)
         })
-        add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
+        if (app.settings.shows(Feature.Simulator)) add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
         // Every game in one place: the working bar's hint offers them
         // only while an agent works.
         add(

@@ -1407,6 +1407,26 @@ final class AppModel {
         saveUISwitch("notifyLeadChildNeedsYou", on)
     }
 
+    /// One feature on or off (Settings/Features.swift). Two switched in a
+    /// row are two whole lists: an older one's answer is dropped, or it
+    /// would switch the second back.
+    func setFeature(_ f: Feature, shown: Bool) {
+        settings.hiddenFeatures = Feature.setting(f, shown: shown, in: settings.hiddenFeatures)
+        settingsFresh = true
+        featureEdits += 1
+        guard let api else { return }
+        let edit = featureEdits, ids = settings.hiddenFeatures, before = featureSave
+        featureSave = Task {
+            await before?.value
+            guard edit == featureEdits, self.api === api else { return }
+            let updated = try? await api.setHiddenFeatures(ids)
+            guard edit == featureEdits, self.api === api else { return }
+            if let updated { adoptSettings(updated) } else { await refreshSettings() }
+        }
+    }
+    @ObservationIgnored private var featureEdits = 0
+    @ObservationIgnored private var featureSave: Task<Void, Never>?
+
     private func saveUISwitch(_ key: String, _ on: Bool) {
         settingsFresh = true
         guard let api else { return }

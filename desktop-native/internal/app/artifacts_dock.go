@@ -60,6 +60,8 @@ func (s *artState) tabs() []artTab {
 			continue
 		case t.id == artTabSideChat && (s.hd || s.sideChatHidden) && s.tab != artTabSideChat:
 			continue
+		case s.featTabHidden(t.id): // features_shown.go
+			continue
 		}
 		out = append(out, t)
 	}
