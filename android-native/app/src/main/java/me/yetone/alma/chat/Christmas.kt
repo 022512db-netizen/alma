@@ -3,7 +3,7 @@
 // model to begin its answer to a greeting with a marker. Where the marker
 // is, a stocking hangs; and while it is Christmas it snows over that chat.
 // A herdr agent isn't Alma's to ask for a marker: there, someone saying Merry
-// Christmas does it (hdc_xmas.go).
+// Christmas does it (hdc_xmas.go). The music is ChristmasMusic's.
 
 package me.yetone.alma.chat
 
@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +47,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 import me.yetone.alma.R
@@ -53,6 +55,7 @@ import me.yetone.alma.agents.HerdrChatItem
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.LocalLayerActive
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.plainEffects
@@ -202,7 +205,7 @@ internal fun ChristmasGreetingStocking() {
     if (state.isAtLeast(Lifecycle.State.STARTED) && Christmas.isOn()) ChristmasStocking()
 }
 
-/** The stocking, and the switch for the snow. */
+/** The stocking, and the switches for the snow and the music. */
 @Composable
 internal fun ChristmasStocking() {
     Row(
@@ -212,43 +215,72 @@ internal fun ChristmasStocking() {
     ) {
         Image(painterResource(R.drawable.christmas_stocking), null, Modifier.size(width = (48f * 37 / 56).dp, height = 48.dp))
         Text("Merry Christmas", color = Theme.Text.primary, style = IosFont.footnote.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium))
-        // Nothing falls without animations or once Christmas is over, so
-        // there is nothing to switch.
-        if (!plainEffects && Christmas.isOn()) {
-            val on = Christmas.snow
-            val label = L10n.tr("Snow")
-            val ink = Theme.Text.secondary.let { if (on) it else it.copy(alpha = it.alpha * 0.45f) }
-            Box(
-                Modifier
-                    .offset(x = (-16).dp)
-                    .size(48.dp)
-                    .semantics {
-                        contentDescription = label
-                        toggleableState = if (on) ToggleableState.On else ToggleableState.Off
+        // Once Christmas is over there is nothing to switch.
+        if (Christmas.isOn()) {
+            Row(Modifier.offset(x = (-12).dp)) {
+                // Nothing falls without animations.
+                if (!plainEffects) {
+                    ChristmasToggle("Snow", Christmas.snow, { Christmas.set(!Christmas.snow) }) { line ->
+                        // The desktop's snow icon: four lines through a 24dp square.
+                        line(12f, 2f, 12f, 22f)
+                        line(2f, 12f, 22f, 12f)
+                        line(6f, 6f, 18f, 18f)
+                        line(18f, 6f, 6f, 18f)
                     }
-                    .pressable(scale = 0.97f) {
-                        Haptics.selection()
-                        Christmas.set(!on)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                // The desktop's snow icon: four lines through a 24dp square.
-                Canvas(Modifier.size(15.dp)) {
-                    val u = size.width / 24
-                    fun line(x0: Float, y0: Float, x1: Float, y1: Float) =
-                        drawLine(ink, Offset(x0 * u, y0 * u), Offset(x1 * u, y1 * u), 1.4.dp.toPx(), StrokeCap.Round)
-                    line(12f, 2f, 12f, 22f)
-                    line(2f, 12f, 22f, 12f)
-                    line(6f, 6f, 18f, 18f)
-                    line(18f, 6f, 6f, 18f)
+                }
+                val music = ChristmasMusic.shared
+                val plays = music.isOn
+                ChristmasToggle("Christmas music", plays, music::toggle) { line ->
+                    // Its sound icon: a speaker, and a wave or a cross.
+                    line(11f, 5f, 6f, 9f)
+                    line(6f, 9f, 2f, 9f)
+                    line(2f, 9f, 2f, 15f)
+                    line(2f, 15f, 6f, 15f)
+                    line(6f, 15f, 11f, 19f)
+                    line(11f, 19f, 11f, 5f)
+                    if (plays) {
+                        for (i in 0 until 8) {
+                            val (a, b) = listOf(i, i + 1).map { Math.toRadians(-45.0 + 90.0 * it / 8) }
+                            line(12 + 5 * cos(a).toFloat(), 12 + 5 * sin(a).toFloat(), 12 + 5 * cos(b).toFloat(), 12 + 5 * sin(b).toFloat())
+                        }
+                    } else {
+                        line(22f, 9f, 16f, 15f)
+                        line(16f, 9f, 22f, 15f)
+                    }
                 }
             }
         }
     }
 }
 
-/** The snow over a chat with a stocking in it, while it is Christmas. It
- *  takes no touches. */
+/** One of the stocking's switches: [icon] draws lines in a 24dp square. */
+@Composable
+private fun ChristmasToggle(name: String, on: Boolean, toggle: () -> Unit, icon: ((Float, Float, Float, Float) -> Unit) -> Unit) {
+    val label = L10n.tr(name)
+    val ink = Theme.Text.secondary
+    Box(
+        Modifier
+            .size(width = 40.dp, height = 48.dp)
+            .semantics {
+                contentDescription = label
+                toggleableState = if (on) ToggleableState.On else ToggleableState.Off
+            }
+            .pressable(scale = 0.97f) {
+                Haptics.selection()
+                toggle()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        // Off, the whole icon is faint, not each line over the next.
+        Canvas(Modifier.size(15.dp).graphicsLayer { alpha = if (on) 1f else 0.45f }) {
+            val u = size.width / 24
+            icon { x0, y0, x1, y1 -> drawLine(ink, Offset(x0 * u, y0 * u), Offset(x1 * u, y1 * u), 1.4.dp.toPx(), StrokeCap.Round) }
+        }
+    }
+}
+
+/** The snow over a chat with a stocking in it, while it is Christmas, and
+ *  the music. It takes no touches. */
 @Composable
 internal fun ChristmasSnow(model: ThreadModel) {
     ChristmasSnow { model.hasStocking }
@@ -266,6 +298,9 @@ internal fun christmasFalls(found: () -> Boolean): Boolean {
 
 @Composable
 internal fun ChristmasSnow(found: () -> Boolean) {
+    // Read as in christmasFalls. A page behind another is composed, too.
+    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    if (LocalLayerActive.current && state != Lifecycle.State.DESTROYED && Christmas.isNear() && found()) ChristmasPlays()
     AnimatedVisibility(christmasFalls(found), enter = fadeIn(tween(250, easing = Motion.enter)), exit = fadeOut(tween(160, easing = Motion.enter))) {
         Snowfall(LocalDark.current)
     }

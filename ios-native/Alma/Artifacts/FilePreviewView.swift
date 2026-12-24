@@ -470,8 +470,14 @@ private struct MediaPlayerView: View {
     var body: some View {
         VideoPlayer(player: player)
             .background(Color.black)
-            .onAppear { player = AVPlayer(url: url) }
-            .onDisappear { player?.pause() }
+            .onAppear {
+                player = AVPlayer(url: url)
+                ChristmasMusic.shared.hush(true)
+            }
+            .onDisappear {
+                player?.pause()
+                ChristmasMusic.shared.hush(false)
+            }
     }
 }
 

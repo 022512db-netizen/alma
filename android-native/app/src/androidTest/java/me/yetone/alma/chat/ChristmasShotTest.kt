@@ -33,6 +33,7 @@ import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -46,6 +47,19 @@ import org.junit.runner.RunWith
 class ChristmasShotTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val dir: File get() = instrumentation.targetContext.getExternalFilesDir("christmas")!!
+
+    /** The music is as on, but nothing is fetched or heard. */
+    @Before fun silence() = instrumentation.runOnMainSync {
+        ChristmasMusic.shared.world = object : ChristmasMusic.World {
+            override var muted = false
+            override fun occupied(asked: Boolean) = false
+            override fun busy() = false
+            override suspend fun file(asked: Boolean): File? = null
+            override val playing = false
+            override fun play(file: File) = Unit
+            override fun pause(waiting: Boolean) = Unit
+        }
+    }
 
     private fun message(id: String, role: String, text: String) = ThreadEvent.local(
         "message_added",

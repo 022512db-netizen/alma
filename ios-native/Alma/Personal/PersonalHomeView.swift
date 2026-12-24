@@ -145,6 +145,7 @@ struct PersonalHomeView: View {
                 let model = PersonalThread.model(app, threadId)
                 ChatView(model: model)
                     .environment(\.personalChat, true)
+                    .environment(\.chatOnShow, tab == .chat)
                     .id(threadId)
                     .opacity(tab == .chat ? 1 : 0)
                     .allowsHitTesting(tab == .chat)

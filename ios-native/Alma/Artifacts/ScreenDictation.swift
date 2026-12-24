@@ -31,7 +31,9 @@ final class Dictation {
         case failed(String)
     }
 
-    private(set) var state: State = .idle
+    private(set) var state: State = .idle {
+        didSet { if state != oldValue { ChristmasMusic.shared.refresh() } }
+    }
     /// The words so far, revised as recognition catches up.
     private(set) var transcript = ""
     /// Loudness of the last stretch of audio, 0…1, for the meter.

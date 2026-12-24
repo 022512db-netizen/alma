@@ -7,6 +7,16 @@ import XCTest
 /// and snow on the phone, never words.
 @MainActor
 final class ChristmasTests: XCTestCase {
+    private var music: ChristmasMusic.World!
+
+    /// The chats here play nothing aloud and fetch nothing.
+    override func setUp() async throws {
+        music = ChristmasMusic.shared.world
+        ChristmasMusic.shared.world = ChristmasMusicTests.Phone().world
+    }
+
+    override func tearDown() async throws { ChristmasMusic.shared.world = music }
+
     func testTheMarkerIsNeverWords() {
         for m in ["<span christmas>", "<span christmas></span>", "<SPAN Christmas/>", "<--Christmas-->", "<!-- christmas -->"] {
             XCTAssertEqual(Christmas.words("\(m)\n\n你好呀！"), "你好呀！", m)

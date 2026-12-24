@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -102,7 +103,8 @@ class Dictation {
     val isActive: Boolean get() = state == State.Starting || state == State.Listening || state == State.Finishing
 
     companion object {
-        private val live = mutableSetOf<Dictation>()
+        /** Snapshot state: the Christmas music makes way for it. */
+        private val live = mutableStateListOf<Dictation>()
         /** Some dictation has the microphone open: nothing reads aloud now. */
         val anyActive: Boolean get() = live.any { it.isActive }
         /** How long the engine may take to start listening before it's a failure. */
@@ -173,7 +175,7 @@ class Dictation {
         // Talking over a voice message, or over Alma reading, helps no one.
         me.yetone.alma.chat.VoicePlayback.stop()
         me.yetone.alma.chat.VoiceOut.stop()
-        live.add(this)
+        if (this !in live) live.add(this)
         state = State.Starting
         val engine = DictationEngine.current
         if (!authorized()) {

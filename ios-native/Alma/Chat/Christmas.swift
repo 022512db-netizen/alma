@@ -3,6 +3,7 @@
 // greeting with a marker. Where the marker is, a stocking hangs; and while
 // it is Christmas it snows over that chat. A herdr agent isn't Alma's to ask
 // for a marker: there, someone saying Merry Christmas does it (hdc_xmas.go).
+// The music is ChristmasMusic's.
 
 import SwiftUI
 import UIKit
@@ -82,6 +83,12 @@ enum Christmas {
         }
     }
 
+    /// Whether one of Alma's chats has the marker, or a herdr one a greeting.
+    @MainActor
+    static func found(_ model: ThreadModel?, _ greeted: Bool) -> Bool {
+        greeted || model.map { $0.christmas.finds($0.messages, thread: $0.threadId) } == true
+    }
+
     // MARK: Herdr chats
 
     /// A Christmas greeting, in the languages Alma speaks and a few more: the
@@ -144,7 +151,7 @@ enum Christmas {
     }
 }
 
-/// The stocking, and the switch for the snow.
+/// The stocking, and the switches for the snow and the music.
 struct ChristmasStocking: View {
     @AppStorage(Christmas.snowKey) private var snow = true
     @PlainEffects private var plain
@@ -159,27 +166,37 @@ struct ChristmasStocking: View {
             Text(verbatim: "Merry Christmas")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.Text.primary)
-            // Nothing falls with Reduce Motion or once Christmas is over, so
-            // there is nothing to switch.
-            if !plain, Christmas.isOn() {
-                Button {
-                    Haptics.selection()
-                    snow.toggle()
-                } label: {
-                    Snowflake()
-                        .stroke(Theme.Text.secondary, style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-                        .frame(width: 15, height: 15)
-                        .opacity(snow ? 1 : 0.45)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+            // Once Christmas is over there is nothing to switch.
+            if Christmas.isOn() {
+                HStack(spacing: 0) {
+                    // Nothing falls with Reduce Motion.
+                    if !plain {
+                        toggle("Snow", on: snow, Snowflake()) { snow.toggle() }
+                    }
+                    let music = ChristmasMusic.shared
+                    toggle("Christmas music", on: music.isOn, ChristmasSpeaker(muted: !music.isOn)) { music.toggle() }
                 }
-                .buttonStyle(PressableStyle(scale: 0.97))
-                .padding(.leading, -14)
-                .accessibilityLabel("Snow")
-                .accessibilityAddTraits(snow ? .isSelected : [])
+                .padding(.leading, -12)
             }
         }
         .frame(height: 48)
+    }
+
+    private func toggle(_ label: LocalizedStringKey, on: Bool, _ icon: some Shape, act: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            act()
+        } label: {
+            icon
+                .stroke(Theme.Text.secondary, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                .frame(width: 15, height: 15)
+                .opacity(on ? 1 : 0.45)
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.97))
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -195,14 +212,23 @@ private struct Snowflake: Shape {
     }
 }
 
-/// The snow over a chat with a stocking in it, while it is Christmas. It
-/// takes no touches.
+/// The snow over a chat with a stocking in it, while it is Christmas, and
+/// the music. It takes no touches.
 struct ChristmasSnow: View {
     var model: ThreadModel?
     var greeted = false
+    @Environment(\.chatOnShow) private var onShow
+    /// Read, not asked, as in ChristmasWhile.
+    @Environment(\.scenePhase) private var phase
+
+    private var hears: Bool {
+        _ = phase
+        return onShow && Christmas.isNear() && Christmas.found(model, greeted)
+    }
 
     var body: some View {
         ChristmasWhile(model: model, greeted: greeted) { Snowfall() }
+            .background { ChristmasEar(hears: hears).frame(width: 1, height: 1) }
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -226,7 +252,7 @@ struct ChristmasWhile<Content: View>: View {
         _ = phase
         guard snow, !plain, Christmas.isNear() else { return false }
         // The messages first: read, they bring this back when a reply lands.
-        return (greeted || model.map { $0.christmas.finds($0.messages, thread: $0.threadId) } == true) && Christmas.isOn()
+        return Christmas.found(model, greeted) && Christmas.isOn()
     }
 
     var body: some View {
