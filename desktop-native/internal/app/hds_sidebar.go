@@ -37,9 +37,14 @@ var (
 // hdsItem is ITEM: a row or card arriving (fade and scale on ENTER) or
 // leaving (on LEAVE) among others, which close ranks on the spring.
 func hdsItem() ui.ElementTransition {
-	return ui.ElementTransition{Animation: &hdsSpring, Position: true,
-		Enter: &ui.Motion{Scale: .97, Animation: &hdsEnterAnim}, Exit: &ui.Motion{Scale: .97, Animation: &hdsLeaveAnim}}
+	return ui.ElementTransition{Animation: &hdsSpring, Position: true, Enter: &hdsItemEnter, Exit: &hdsItemExit}
 }
+
+// Every row's, every build: never changed.
+var (
+	hdsItemEnter = ui.Motion{Scale: .97, Animation: &hdsEnterAnim}
+	hdsItemExit  = ui.Motion{Scale: .97, Animation: &hdsLeaveAnim}
+)
 
 // hdsGroupMotion is a workspace group's ITEM, but for its place while the
 // Needs you section above springs open or shut: motion.div's height moves
@@ -1165,57 +1170,38 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	nowMs := now.UnixMilli()
 	// Snoozed chats (auto-snoozed on rate limits or manually snoozed) move into
 	// their own collapsible "Snoozed" shelf, out of Needs you / Working / Settled.
-	snoozed, list := hdsSplitSnoozed(list, nowMs)
-	urgent := hdsUrgent(list)
-	needs := hdsTabsOf(list, urgent) // whole units: a tab's further agents under its lead
+	split := s.lists.split.of(list, nowMs) // hds_listmemo.go
+	snoozed, list := split.snoozed, split.rest
+	urgent, needs := split.urgent, split.needs
 	// Pinned chats (hds_pinned.go) sit in their own section, out of the lists below.
-	var pinned []herdr.Conversation
+	// One waiting on you is under Needs you as well.
+	var pins []string
 	if sel.Host != nil {
-		pinned, list = hdsSplitPinned(a.hdsPinnedTabs(sel.Host.ID), list)
-		if s.unreadOnly {
-			var keep []herdr.Conversation
-			for _, cv := range pinned {
-				if cv.Unread || cv.RowID() == activeTab {
-					keep = append(keep, cv)
-				}
-			}
-			pinned = keep
-		}
-		// One waiting on you is under Needs you as well.
+		pins = a.hdsPinnedTabs(sel.Host.ID)
 	}
+	parts := s.lists.pins.of(list, pins)
+	pinned, list := parts.pinned, parts.rest
 	shown := list
 	if s.unreadOnly {
-		shown = nil
-		for _, cv := range list {
-			if cv.Unread || cv.RowID() == activeTab {
-				shown = append(shown, cv)
-			}
-		}
-		var keepSnoozed []herdr.Conversation
-		for _, cv := range snoozed {
-			if cv.Unread || cv.RowID() == activeTab {
-				keepSnoozed = append(keepSnoozed, cv)
-			}
-		}
-		snoozed = keepSnoozed
+		pinned, snoozed = hdsUnreadOf(pinned, activeTab), hdsUnreadOf(snoozed, activeTab)
+		shown = s.lists.shown.of(list, activeTab)
 	}
 
 	if len(snap.Workspaces) > 1 {
 		hdsWorkspaceBarHead(c, p)
 		a.hdsWorkspaces(c, p, sel, pid)
 	}
-	s.trayBlocked, s.trayDone = len(hdsUnits(needs)), hdsDoneUnread(list)
+	s.trayBlocked, s.trayDone = split.needUnits, parts.done
 	s.trayDoneID, s.trayDoneTime = "", 0
 	if hdsKnowsTimes(snap) {
-		for _, cv := range hdsQueue(list) {
-			if cv.Pane.AgentStatus == herdr.StatusDone {
-				s.trayDoneID, s.trayDoneTime = cv.RowID(), cv.Time
-				break
-			}
-		}
+		s.trayDoneID, s.trayDoneTime = parts.doneID, parts.doneTime
 	}
 	a.hds.folding = false
-	a.hds.accW = hdsAccWidthGroups(c, nowMs, pinned, list)
+	if s.unreadOnly {
+		s.accW = hdsAccWidthGroups(c, nowMs, pinned, list)
+	} else {
+		s.accW = parts.acc.of(hdsDayKeyOf(now), func() float32 { return hdsAccWidthGroups(c, nowMs, pinned, list) })
+	}
 	if q := a.hdsSearching(); q != "" {
 		all := a.hdsConversations(sel, &act, pid)
 		var pins []herdr.Conversation

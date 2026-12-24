@@ -130,7 +130,8 @@ func TestHdsUnitsMatchesReference(t *testing.T) {
 		// The sections hand back their units: hdsUnits of their rows.
 		a := &App{}
 		urgent := hdsUrgent(rows)
-		wk, st, wku, stu := a.hdsSectionUnits("", rows, urgent, "", nil)
+		wku, stu := a.hdsSectionUnits("", rows, urgent, "", nil)
+		wk, st := a.hdsSectionsForHost("", rows, urgent, "", nil)
 		if !reflect.DeepEqual(wku, hdsUnitsRef(wk)) || !reflect.DeepEqual(stu, hdsUnitsRef(st)) {
 			t.Fatalf("feed %d: section units differ", i)
 		}

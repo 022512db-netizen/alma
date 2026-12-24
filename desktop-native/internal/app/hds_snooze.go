@@ -95,7 +95,8 @@ func hdsUnitSnooze(u hdsUnit, nowMs int64) (*herdr.Pane, *herdr.PaneScheduledRes
 }
 
 // hdsSplitSnoozed separates snoozed Herdr conversation units from the rest,
-// ordering snoozed units soonest-wake-first.
+// ordering snoozed units soonest-wake-first. With none snoozed and every
+// row beside its unit's already, the rest is list itself, not a copy.
 func hdsSplitSnoozed(list []herdr.Conversation, nowMs int64) (snoozed, rest []herdr.Conversation) {
 	type item struct {
 		rows   []herdr.Conversation
@@ -105,13 +106,18 @@ func hdsSplitSnoozed(list []herdr.Conversation, nowMs int64) (snoozed, rest []he
 	buf := hdsUnitsTemp(list)
 	defer hdsUnitsDone(buf)
 	units := *buf
+	for i := range units {
+		if _, sr := hdsUnitSnooze(units[i], nowMs); sr != nil {
+			snz = append(snz, item{rows: units[i].rows(), sendAt: sr.SendAt})
+		}
+	}
+	if len(snz) == 0 && len(list) > 0 && hdsInUnitOrder(units, list) {
+		return nil, slices.Clip(list)
+	}
 	rest = make([]herdr.Conversation, 0, len(list))
 	for i := range units {
-		u := &units[i]
-		if _, sr := hdsUnitSnooze(*u, nowMs); sr != nil {
-			snz = append(snz, item{rows: u.rows(), sendAt: sr.SendAt})
-		} else {
-			rest = u.appendRows(rest)
+		if _, sr := hdsUnitSnooze(units[i], nowMs); sr == nil {
+			rest = units[i].appendRows(rest)
 		}
 	}
 	if len(rest) == 0 {

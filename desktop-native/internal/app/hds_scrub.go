@@ -39,6 +39,9 @@ type hdsScrub struct {
 	on      bool
 	allPage bool
 	times   map[string]int64
+	// fed is what grid, allPage and times were last worked out from, and
+	// whether that made a grid worth showing.
+	fed hdsScrubFed
 	// While the handle is held: the pointer in window DIPs and the cell
 	// under it (row -1 for none).
 	active        bool
@@ -54,6 +57,15 @@ type hdsScrub struct {
 	handle ui.Rect
 }
 
+type hdsScrubFed struct {
+	ok      bool
+	units   []hdsUnit
+	project string
+	all     bool
+	day     hdsDayKey
+	on      bool
+}
+
 // hdsLand is a row to bring into view once the list has laid it out after
 // an unfold or a project change.
 type hdsLand struct {
@@ -66,16 +78,26 @@ type hdsLand struct {
 // hdsScrubFeed builds the grid over the settled chats when there are enough
 // of them and the computer says when they moved (hdsAttention).
 func (a *App) hdsScrubFeed(snap herdr.Snapshot, project *herdr.Workspace, settled []herdr.Conversation, now int64) {
-	a.hdsScrubFeedUnits(snap, project, hdsUnits(settled), now)
+	a.hdsScrubFeedUnits(snap, project, hdsUnits(settled), hdsDayKeyOf(time.UnixMilli(now)), now)
 }
 
-// hdsScrubFeedUnits is hdsScrubFeed of the settled chats' units.
-func (a *App) hdsScrubFeedUnits(snap herdr.Snapshot, project *herdr.Workspace, units []hdsUnit, now int64) {
+// hdsScrubFeedUnits is hdsScrubFeed of the settled chats' units, whose times
+// and places are snap's: the same units again are the same grid.
+func (a *App) hdsScrubFeedUnits(snap herdr.Snapshot, project *herdr.Workspace, units []hdsUnit, day hdsDayKey, now int64) {
 	sc := &a.hds.scrub
 	// One item a unit (hds_nest.go): the row it lands on is the lead's.
 	if len(units) < hdsScrubMin || !hdsKnowsTimes(snap) {
 		return
 	}
+	pid := ""
+	if project != nil {
+		pid = project.ID
+	}
+	if f := &sc.fed; f.ok && f.day == day && f.project == pid && f.all == (project == nil) && sameList(f.units, units) {
+		sc.on = sc.on || f.on
+		return
+	}
+	sc.fed = hdsScrubFed{ok: true, units: units, project: pid, all: project == nil, day: day}
 	items := make([]hdsScrubItem, len(units))
 	if sc.times == nil {
 		sc.times = map[string]int64{}
@@ -99,6 +121,7 @@ func (a *App) hdsScrubFeedUnits(snap herdr.Snapshot, project *herdr.Workspace, u
 		return
 	}
 	sc.grid, sc.on, sc.allPage = g, true, project == nil
+	sc.fed.on = true
 }
 
 // hdsTrayPill stands in at the top for Needs you once it scrolled away:

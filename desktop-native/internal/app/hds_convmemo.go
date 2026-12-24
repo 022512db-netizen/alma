@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"slices"
 	"unsafe"
 
@@ -26,6 +27,12 @@ type hdsConvEnt struct {
 	base        int64
 	pid         string
 	list        []herdr.Conversation
+	// parents is hdsParentUnder of the snapshot, and marked the list with
+	// Under filled in from under (hdsConversations).
+	parents     map[string]string
+	parentsRead bool
+	under       map[string]string
+	marked      []herdr.Conversation
 }
 
 // sameMap reports whether a and b are the same map, not equal ones.
@@ -33,29 +40,53 @@ func sameMap(a, b map[string]int64) bool {
 	return *(*unsafe.Pointer)(unsafe.Pointer(&a)) == *(*unsafe.Pointer)(unsafe.Pointer(&b))
 }
 
-// get is herdr.Conversations(sel.State.Snapshot, act, pid), a copy the
-// caller may change.
-func (m *hdsConvMemo) get(sel hdsSel, act *herdr.ActivityState, pid string) []herdr.Conversation {
-	if sel.Store == nil || act == nil {
-		return herdr.Conversations(sel.State.Snapshot, act, pid)
-	}
-	return slices.Clone(m.view(sel, act, pid))
+// view is herdr.Conversations(sel.State.Snapshot, act, pid), the list
+// itself: to read and never change. The same inputs give the same slice, so
+// what is worked out of it can be kept as well (hds_listmemo.go).
+func (m *hdsConvMemo) view(sel hdsSel, act *herdr.ActivityState, pid string) []herdr.Conversation {
+	return m.at(sel, act, pid).list
 }
 
-// view is get's list itself, to read and never change.
-func (m *hdsConvMemo) view(sel hdsSel, act *herdr.ActivityState, pid string) []herdr.Conversation {
+// at is the list's entry, good until the next call.
+func (m *hdsConvMemo) at(sel hdsSel, act *herdr.ActivityState, pid string) *hdsConvEnt {
 	if sel.Store == nil || act == nil {
-		return herdr.Conversations(sel.State.Snapshot, act, pid)
+		return &hdsConvEnt{list: slices.Clip(herdr.Conversations(sel.State.Snapshot, act, pid))}
 	}
 	for i := range m.ent {
 		e := &m.ent[i]
 		if e.store == sel.Store && e.seq == sel.State.Seq && e.pid == pid && e.base == act.Baseline &&
 			sameMap(e.times, act.Times) && sameMap(e.seen, act.Seen) {
-			return e.list
+			return e
 		}
 	}
-	list := herdr.Conversations(sel.State.Snapshot, act, pid)
-	m.ent[m.next] = hdsConvEnt{sel.Store, sel.State.Seq, act.Times, act.Seen, act.Baseline, pid, list}
+	e := &m.ent[m.next]
 	m.next = (m.next + 1) % len(m.ent)
-	return list
+	*e = hdsConvEnt{store: sel.Store, seq: sel.State.Seq, times: act.Times, seen: act.Seen, base: act.Baseline, pid: pid,
+		list: slices.Clip(herdr.Conversations(sel.State.Snapshot, act, pid))}
+	return e
+}
+
+// parentUnder is hdsParentUnder(snap), the snapshot the entry was read from.
+func (e *hdsConvEnt) parentUnder(snap herdr.Snapshot) map[string]string {
+	if !e.parentsRead {
+		e.parents, e.parentsRead = hdsParentUnder(snap), true
+	}
+	return e.parents
+}
+
+// underOf is the list with each row marked Under under's tab for its own;
+// like view's, to read and never change. under is kept, not to be changed
+// either.
+func (e *hdsConvEnt) underOf(under map[string]string) []herdr.Conversation {
+	if len(under) == 0 {
+		return e.list
+	}
+	if e.marked == nil || !maps.Equal(e.under, under) {
+		list := slices.Clip(slices.Clone(e.list))
+		for i := range list {
+			list[i].Under = under[list[i].Tab.ID]
+		}
+		e.under, e.marked = under, list
+	}
+	return e.marked
 }

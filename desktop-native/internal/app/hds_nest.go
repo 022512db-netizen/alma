@@ -127,6 +127,31 @@ func hdsUnitsRows(units []hdsUnit) []herdr.Conversation {
 	return out
 }
 
+// hdsInUnitOrder reports whether rows are the units flat, as hdsUnitsRows
+// would give them back.
+func hdsInUnitOrder(units []hdsUnit, rows []herdr.Conversation) bool {
+	k := 0
+	is := func(cv *herdr.Conversation) bool {
+		if k == len(rows) {
+			return false
+		}
+		at := &rows[k]
+		k++
+		return cv.Key == at.Key && cv.Pane.ID == at.Pane.ID && cv.Tab.ID == at.Tab.ID
+	}
+	for i := range units {
+		if !is(&units[i].Lead) {
+			return false
+		}
+		for j := range units[i].Kids {
+			if !is(&units[i].Kids[j]) {
+				return false
+			}
+		}
+	}
+	return k == len(rows)
+}
+
 // time is when the unit's newest agent last moved.
 func (u hdsUnit) time() int64 {
 	t := u.Lead.Time

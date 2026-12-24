@@ -318,10 +318,11 @@ func hdsParentUnder(snap herdr.Snapshot) map[string]string {
 
 // hdsConversations is herdr.Conversations with each swarm worker's, lead
 // member's, and child terminal's rows marked Under its parent/coordinator tab.
+// It is the list as kept (hds_convmemo.go): to read and never change.
 func (a *App) hdsConversations(sel hdsSel, act *herdr.ActivityState, pid string) []herdr.Conversation {
 	a.hdsPollSwarms(sel)
 	a.hdsPollLeads(sel)
-	list := a.hds.convs.get(sel, act, pid)
+	ent := a.hds.convs.at(sel, act, pid)
 	var teams []hdsSwarmTeam
 	if sel.Host != nil {
 		if h := a.hds.swarms[sel.Host.ID]; h != nil {
@@ -336,7 +337,7 @@ func (a *App) hdsConversations(sel hdsSel, act *herdr.ActivityState, pid string)
 	if len(teams) > 0 {
 		under = hdsSwarmUnder(sel.State.Snapshot, teams)
 	}
-	if parentUnder := hdsParentUnder(sel.State.Snapshot); len(parentUnder) > 0 {
+	if parentUnder := ent.parentUnder(sel.State.Snapshot); len(parentUnder) > 0 {
 		if under == nil {
 			under = parentUnder
 		} else {
@@ -347,11 +348,5 @@ func (a *App) hdsConversations(sel hdsSel, act *herdr.ActivityState, pid string)
 			}
 		}
 	}
-	if len(under) == 0 {
-		return list
-	}
-	for i := range list {
-		list[i].Under = under[list[i].Tab.ID]
-	}
-	return list
+	return ent.underOf(under)
 }

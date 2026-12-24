@@ -80,13 +80,19 @@ func (a *App) hdsSectionsGrouped(shown, urgent []herdr.Conversation, activeTab s
 }
 
 func (a *App) hdsSectionsForHost(hostID string, shown, urgent []herdr.Conversation, activeTab string, groups map[string]herdr.ThreadGroup) (working, settled []herdr.Conversation) {
-	working, settled, _, _ = a.hdsSectionUnits(hostID, shown, urgent, activeTab, groups)
+	wk, st := a.hdsSectionUnits(hostID, shown, urgent, activeTab, groups)
+	if len(wk) > 0 {
+		working = hdsUnitsRows(wk)
+	}
+	if len(st) > 0 {
+		settled = hdsUnitsRows(st)
+	}
 	return working, settled
 }
 
-// hdsSectionUnits is hdsSectionsForHost with each section's units as well
-// (what hdsUnits of its rows gives back: whole units of shown, in order).
-func (a *App) hdsSectionUnits(hostID string, shown, urgent []herdr.Conversation, activeTab string, groups map[string]herdr.ThreadGroup) (working, settled []herdr.Conversation, workingUnits, settledUnits []hdsUnit) {
+// hdsSectionUnits is hdsSectionsForHost by the unit (what hdsUnits of each
+// section's rows gives back: whole units of shown, in order).
+func (a *App) hdsSectionUnits(hostID string, shown, urgent []herdr.Conversation, activeTab string, groups map[string]herdr.ThreadGroup) (working, settled []hdsUnit) {
 	s := &a.hds
 	if activeTab != s.pinTab {
 		s.pinTab, s.pinSec = activeTab, ""
@@ -163,18 +169,15 @@ func (a *App) hdsSectionUnits(hostID string, shown, urgent []herdr.Conversation,
 			sec = s.pinSec
 		}
 		if sec == hdsSecWorking {
-			working = u.appendRows(working)
-			workingUnits = append(workingUnits, *u)
+			working = append(working, *u)
 		} else {
 			if settled == nil {
-				settled = make([]herdr.Conversation, 0, len(shown))
-				settledUnits = make([]hdsUnit, 0, len(units)-k)
+				settled = make([]hdsUnit, 0, len(units)-k)
 			}
-			settled = u.appendRows(settled)
-			settledUnits = append(settledUnits, *u)
+			settled = append(settled, *u)
 		}
 	}
-	return working, settled, workingUnits, settledUnits
+	return working, settled
 }
 
 func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown, urgent, snoozed []herdr.Conversation, activeTab string, now int64) {
@@ -185,11 +188,16 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 	}
 	groups := a.hdsTabGroups(hostID)
 	// Each section's units once (hds_nest.go): what a section counts,
-	// sorts and draws (hdsUnits of a section's rows gives back its units).
-	working, settled, workingUnits, settledUnits := a.hdsSectionUnits(hostID, shown, urgent, activeTab, groups)
+	// sorts and draws (hdsUnits of a section's rows gives back its units),
+	// kept while the list is the same (hds_listmemo.go).
+	secs := a.hdsSectionUnitsKept(hostID, shown, urgent, activeTab, groups)
+	working, settled := secs.working, secs.settled
+	day := hdsDayKeyOf(time.UnixMilli(now))
 	if len(working) > 0 {
-		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(workingUnits), false, &s.workingFolded, "alma.herdr.workingFolded", func() {
-			a.hdsWorkingUnits(c, p, sel, working, workingUnits, project == nil, activeTab, now)
+		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(working), false, &s.workingFolded, "alma.herdr.workingFolded", func() {
+			// A section's own width: Working's are spinners, not times.
+			s.accW = secs.acc.of(day, func() float32 { return hdsAccWidthUnits(c, working, now) })
+			a.hdsWorkingUnits(c, p, sel, working, project == nil, activeTab, now)
 		})
 	}
 	if len(snoozed) > 0 {
@@ -202,19 +210,21 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 	if !hdsKnowsTimes(snap) {
 		// An older computer doesn't say when chats moved: one Settled
 		// section, by workspace, as before.
-		a.hdsFoldSection(c, p, "st", i18n.T("herdr.sidebar.settled", "Settled"), len(settledUnits), false, &s.settledFolded, "alma.herdr.settledFolded", func() {
-			a.hdsSpaces(c, p, sel, project, settled, activeTab, true, now)
+		a.hdsFoldSection(c, p, "st", i18n.T("herdr.sidebar.settled", "Settled"), len(settled), false, &s.settledFolded, "alma.herdr.settledFolded", func() {
+			a.hdsSpaces(c, p, sel, project, hdsUnitsRows(settled), activeTab, true, now)
 		})
 		return
 	}
-	a.hdsScrubFeedUnits(snap, project, settledUnits, now) // hds_scrub.go
+	a.hdsScrubFeedUnits(snap, project, settled, day, now) // hds_scrub.go
+	times := s.lists.times.of(settled, groups, day, now)
 	// By when each chat last moved, newest first (grouped chats stay together in newest member's bucket).
-	for sec, units := range hdsByTimeGroupedUnits(settledUnits, groups, time.UnixMilli(now)) {
+	for sec, units := range times.secs {
 		if len(units) == 0 {
 			continue
 		}
 		key, folded, pref := a.hdsTimeFold(sec)
 		a.hdsFoldSection(c, p, key, hdsTimeSectionTitle(sec), len(units), false, folded, pref, func() {
+			s.accW = times.accW(c, sec, now)
 			a.hdsTimeUnits(c, p, sel, key, units, project == nil, activeTab, now)
 		})
 	}
@@ -237,12 +247,14 @@ func (a *App) hdsTimeFold(sec int) (string, *bool, string) {
 // hdsTimeRows are a time section's chats, across spaces. Where each is is
 // kept for the scrubber to land on.
 func (a *App) hdsTimeRows(c *ui.Context, p *theme.Palette, sel hdsSel, key string, rows []herdr.Conversation, showProject bool, activeTab string, now int64) {
-	a.hdsTimeUnits(c, p, sel, key, hdsUnits(rows), showProject, activeTab, now)
+	units := hdsUnits(rows)
+	a.hds.accW = hdsAccWidthUnits(c, units, now)
+	a.hdsTimeUnits(c, p, sel, key, units, showProject, activeTab, now)
 }
 
-// hdsTimeUnits is hdsTimeRows of the section's units.
+// hdsTimeUnits is hdsTimeRows of the section's units, the trailing column's
+// width (hds.accW) set.
 func (a *App) hdsTimeUnits(c *ui.Context, p *theme.Palette, sel hdsSel, key string, units []hdsUnit, showProject bool, activeTab string, now int64) {
-	a.hds.accW = hdsAccWidthUnits(c, units, now)
 	ui.Column(c.Key(key+"-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 		a.hdsRenderBlocks(c, p, sel, key, units, showProject, activeTab, now, false, true)
 	})
@@ -322,12 +334,13 @@ func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, co
 // hdsWorkingRows are the agents at work, across spaces, newest first and
 // dimmed: nothing to do there yet. Hover or opening one lifts it.
 func (a *App) hdsWorkingRows(c *ui.Context, p *theme.Palette, sel hdsSel, rows []herdr.Conversation, showProject bool, activeTab string, now int64) {
-	a.hdsWorkingUnits(c, p, sel, rows, hdsUnits(rows), showProject, activeTab, now)
+	a.hds.accW = hdsAccWidth(c, rows, now) // a section's own: Working's are spinners, not times
+	a.hdsWorkingUnits(c, p, sel, hdsUnits(rows), showProject, activeTab, now)
 }
 
-// hdsWorkingUnits is hdsWorkingRows with rows' units made already.
-func (a *App) hdsWorkingUnits(c *ui.Context, p *theme.Palette, sel hdsSel, rows []herdr.Conversation, units []hdsUnit, showProject bool, activeTab string, now int64) {
-	a.hds.accW = hdsAccWidth(c, rows, now) // a section's own: Working's are spinners, not times
+// hdsWorkingUnits is hdsWorkingRows of the section's units, the trailing
+// column's width (hds.accW) set.
+func (a *App) hdsWorkingUnits(c *ui.Context, p *theme.Palette, sel hdsSel, units []hdsUnit, showProject bool, activeTab string, now int64) {
 	ui.Column(c.Key("wk-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 		a.hdsRenderBlocks(c, p, sel, "wk", units, showProject, activeTab, now, true, false)
 	})
