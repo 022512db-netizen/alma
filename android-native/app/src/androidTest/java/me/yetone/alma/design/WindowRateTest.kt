@@ -62,15 +62,15 @@ class WindowRateTest {
 
     @Test fun sheet() = asks("sheet") { IosSheet({}) { Box(Modifier.size(100.dp)) } }
     @Test fun twoDetentSheet() = asks("two-detent sheet") { IosSheet({}, twoDetents = true) { Box(Modifier.size(100.dp)) } }
-    @Test fun menu() = asks("menu") { IosMenu(true, {}, items) }
-    /** A window only where the page's own won't do: here, with a hardware keyboard (PageLayer.kt). */
-    @Test fun contextMenu() {
+    // A window only where the page's own won't do: here, with a hardware keyboard (PageLayer.kt).
+    @Test fun menu() = withKeyboard { asks("menu") { IosMenu(true, {}, items) } }
+    @Test fun contextMenu() = withKeyboard { asks("context menu") { IosContextMenu(true, {}, items, rememberContextMenuAnchor()) { Box(Modifier.size(80.dp)) } } }
+    private fun withKeyboard(body: () -> Unit) {
         val c = rule.activity.resources.configuration
         val was = c.keyboard
         c.keyboard = android.content.res.Configuration.KEYBOARD_QWERTY
-        try { contextMenuWindow() } finally { c.keyboard = was }
+        try { body() } finally { c.keyboard = was }
     }
-    private fun contextMenuWindow() = asks("context menu") { IosContextMenu(true, {}, items, rememberContextMenuAnchor()) { Box(Modifier.size(80.dp)) } }
     @Test fun alert() = asks("alert") { IosAlert("Title", null, listOf(AlertButton("OK") {}), {}) }
     @Test fun confirmation() = asks("confirmation") { IosConfirmationDialog("Title", null, listOf(AlertButton("OK") {}), {}) }
     @Test fun cover() = asks("cover") { FullScreenCover(true, {}) { Box(Modifier.size(100.dp)) } }

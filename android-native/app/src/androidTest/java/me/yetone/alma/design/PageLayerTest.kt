@@ -40,7 +40,7 @@ import org.junit.runner.RunWith
 
 /**
  * A context menu over a page is drawn in the page's window: no window to
- * open, there with its panel in its first frame (postmortem 441). Where only
+ * open, there with its panel in its first frame (postmortem 442). Where only
  * a window will do, in a sheet, it is a window as before.
  */
 @RunWith(AndroidJUnit4::class)

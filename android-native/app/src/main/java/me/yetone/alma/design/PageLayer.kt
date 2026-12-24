@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.view.MotionEvent
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
@@ -33,13 +34,18 @@ import androidx.core.view.WindowInsetsCompat
  * untouchable and unread.
  *
  * It takes Back like a Dialog, hides the page from screen readers while it
- * is up, and goes with the same short fade.
+ * is up, and goes with the same short fade. A touch on nothing of its own
+ * closes it and ends there; not [modal], it goes on to the page under it.
  */
 @Composable
-internal fun PageLayer(host: ViewGroup, shown: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun PageLayer(
+    host: ViewGroup, shown: Boolean, onDismiss: () -> Unit,
+    modal: Boolean = true, leaveMs: Long = 150, content: @Composable () -> Unit,
+) {
     val parent = rememberCompositionContext()
     val body by rememberUpdatedState(content)
-    val layer = remember(host) { PageLayerView(host, parent) { body() } }
+    val dismiss by rememberUpdatedState(onDismiss)
+    val layer = remember(host) { PageLayerView(host, parent, modal, leaveMs, { dismiss() }) { body() } }
     DisposableEffect(layer) {
         layer.arrive()
         onDispose { layer.leave() }
@@ -72,8 +78,11 @@ internal object PageLayers {
     }
 }
 
-internal class PageLayerView(private val host: ViewGroup, parent: CompositionContext, private val body: @Composable () -> Unit) :
-    AbstractComposeView(host.context) {
+internal class PageLayerView(
+    private val host: ViewGroup, parent: CompositionContext,
+    private val modal: Boolean, private val leaveMs: Long,
+    private val beside: () -> Unit, private val body: @Composable () -> Unit,
+) : AbstractComposeView(host.context) {
     /** On screen: it takes the touches and is read aloud. */
     var shown = false
         private set
@@ -95,7 +104,7 @@ internal class PageLayerView(private val host: ViewGroup, parent: CompositionCon
         if (shown) return
         shown = true
         alpha = 1f
-        for (i in 0 until host.childCount) {
+        if (modal) for (i in 0 until host.childCount) {
             val v = host.getChildAt(i)
             if (v === this) break
             quieted += v to v.importantForAccessibility
@@ -112,7 +121,7 @@ internal class PageLayerView(private val host: ViewGroup, parent: CompositionCon
         quieted.clear()
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         // As a Dialog's window goes (anim/window_exit.xml).
-        animate().alpha(0f).setDuration(150).setInterpolator(DecelerateInterpolator()).withEndAction {
+        animate().alpha(0f).setDuration(leaveMs).setInterpolator(DecelerateInterpolator()).withEndAction {
             host.removeView(this)
             holdPage(false)
         }
@@ -121,16 +130,24 @@ internal class PageLayerView(private val host: ViewGroup, parent: CompositionCon
     /**
      * The page is one picture while something fades over it. In a window of
      * its own the dimming left the page's surface alone; in the page's, every
-     * step of it drew the whole page again, bars' blur and all.
+     * step of it drew the whole page again, bars' blur and all. A page with
+     * a video in it is a new picture every frame: left as it is.
      */
     private fun holdPage(held: Boolean) {
         val all = (0 until host.childCount).map(host::getChildAt)
         // Opened again before this one was gone: that one's now.
         if (!held && all.any { it is PageLayerView && it.shown }) return
-        for (v in all) if (v !is PageLayerView) v.setLayerType(if (held) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE, null)
+        for (v in all) if (v !is PageLayerView) v.setLayerType(if (held && !plays(v)) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE, null)
     }
 
+    private fun plays(v: View): Boolean = v is TextureView || v is ViewGroup && (0 until v.childCount).any { plays(v.getChildAt(it)) }
+
     // Before it shows, and on its way out, the page under it has the touches.
-    override fun dispatchTouchEvent(e: MotionEvent) = shown && super.dispatchTouchEvent(e)
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (!shown) return false
+        if (super.dispatchTouchEvent(e)) return true
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) beside()
+        return modal
+    }
     override fun dispatchGenericMotionEvent(e: MotionEvent) = shown && super.dispatchGenericMotionEvent(e)
 }

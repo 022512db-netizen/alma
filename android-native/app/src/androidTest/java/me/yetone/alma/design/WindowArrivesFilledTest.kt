@@ -54,7 +54,13 @@ class WindowArrivesFilledTest {
         assertEquals("$name: the window was sized once, $heights", 1, heights.distinct().size)
     }
 
-    @Test fun menu() = arrives("menu", "Two") { IosMenu(true, {}, listOf(MenuItem("One") {}, MenuItem("Two") {})) }
+    /** A window only where the page's own won't do: here, with a hardware keyboard (PageLayer.kt). */
+    @Test fun menu() {
+        val c = rule.activity.resources.configuration
+        val was = c.keyboard
+        c.keyboard = android.content.res.Configuration.KEYBOARD_QWERTY
+        try { arrives("menu", "Two") { IosMenu(true, {}, listOf(MenuItem("One") {}, MenuItem("Two") {})) } } finally { c.keyboard = was }
+    }
     @Test fun alert() = arrives("alert", "Fine") { IosAlert("Title", "Message", listOf(AlertButton("Fine") {}), {}) }
     @Test fun confirmation() = arrives("confirmation", "Fine") { IosConfirmationDialog("Title", "Message", listOf(AlertButton("Fine") {}), {}) }
 }

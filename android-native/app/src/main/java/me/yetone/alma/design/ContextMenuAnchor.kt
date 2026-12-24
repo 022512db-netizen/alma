@@ -43,7 +43,7 @@ class ContextMenuAnchor {
         }
 
     /** A finger rests on the source and is on its way to a long press: the
-     *  menu may be made ready, out of sight (postmortem 441). */
+     *  menu may be made ready, out of sight (postmortem 442). */
     var nearing by mutableStateOf(false)
         internal set
 

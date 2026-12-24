@@ -5,6 +5,8 @@
 
 package me.yetone.alma.design
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.unit.round
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
@@ -851,13 +853,26 @@ fun IosMenu(
     val placed = with(density) { androidx.compose.ui.unit.IntOffset((offset.x + dx).roundToPx(), (offset.y + if (upward) bleed else -bleed).roundToPx()) }
     val bleedPx = with(density) { bleed.roundToPx() }
     val gapPx = with(density) { 8.dp.roundToPx() }
+    val position = remember(alignment, placed, bleedPx, gapPx, upward) { MenuPosition(alignment, placed, bleedPx, gapPx, upward) }
+    val panel: @Composable () -> Unit = {
+        AnimatedVisibility(
+            rememberArriving(),
+            enter = fadeIn(tween(120, easing = Motion.enter)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.9f,
+                transformOrigin = if (alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd) TransformOrigin(1f, if (upward) 1f else 0f) else TransformOrigin(0f, if (upward) 1f else 0f)),
+            exit = fadeOut(tween(100, easing = Motion.enter)),
+        ) {
+            CompositionLocalProvider(LocalMenuTint provides tint) { MenuPanel(ordered, width, onDismiss) }
+        }
+    }
+    val view = androidx.compose.ui.platform.LocalView.current
+    val host = remember(view) { PageLayers.host(view) }
+    if (host != null) return MenuLayer(view, host, position, onDismiss, focusable, panel)
     Popup(
-        popupPositionProvider = remember(alignment, placed, bleedPx, gapPx, upward) { MenuPosition(alignment, placed, bleedPx, gapPx, upward) },
+        popupPositionProvider = position,
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = focusable, clippingEnabled = false),
     ) {
         FullRateWindow()
-        val arriving = rememberArriving()
         // The shadow margin is part of the popup's window, so a tap there
         // reached nothing: just beside the menu, nothing answered (Discord:
         // tangcuyu). There it is a tap outside, and closes the menu.
@@ -868,15 +883,45 @@ fun IosMenu(
                     if (inMenuMargin(p.x, p.y, size.width, size.height, bleedPx)) dismiss()
                 }
             }.padding(bleed),
-        ) {
-        AnimatedVisibility(
-            arriving,
-            enter = fadeIn(tween(120, easing = Motion.enter)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.9f,
-                transformOrigin = if (alignment == Alignment.TopEnd || alignment == Alignment.BottomEnd) TransformOrigin(1f, if (upward) 1f else 0f) else TransformOrigin(0f, if (upward) 1f else 0f)),
-            exit = fadeOut(tween(100, easing = Motion.enter)),
-        ) {
-            CompositionLocalProvider(LocalMenuTint provides tint) { MenuPanel(ordered, width, onDismiss) }
-        }
+        ) { panel() }
+    }
+}
+
+/**
+ * The menu over the page in the page's own window (PageLayer), where a Popup
+ * would put it: the window alone was two thirds of what opening a menu took
+ * (postmortem 444).
+ */
+@Composable
+private fun MenuLayer(view: android.view.View, host: android.view.ViewGroup, position: MenuPosition, onDismiss: () -> Unit, modal: Boolean, panel: @Composable () -> Unit) {
+    // Its source, as a Popup's: the layout it is called in.
+    var source by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
+    Layout({}, Modifier.onGloballyPositioned { c ->
+        val p = c.parentLayoutCoordinates ?: return@onGloballyPositioned
+        source = androidx.compose.ui.unit.IntRect(p.positionInWindow().round(), p.size)
+    }) { _, _ -> layout(0, 0) {} }
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    PageLayer(host, true, onDismiss, modal, leaveMs = 100) {
+        Layout(panel) { measurables, c ->
+            // The room a Popup's window would have had.
+            val margin = 2 * position.bleed
+            val p = measurables.firstOrNull()?.measure(
+                androidx.compose.ui.unit.Constraints(
+                    maxWidth = (screen.screenWidthDp.dp.roundToPx() - margin).coerceAtLeast(0),
+                    maxHeight = (screen.screenHeightDp.dp.roundToPx() - margin).coerceAtLeast(0),
+                ),
+            )
+            val room = android.graphics.Rect().also(view::getWindowVisibleDisplayFrame)
+            layout(c.maxWidth, c.maxHeight) {
+                val from = source ?: return@layout
+                val here = coordinates?.positionInWindow()?.round() ?: return@layout
+                if (p == null) return@layout
+                val at = position.calculatePosition(
+                    from, androidx.compose.ui.unit.IntSize(room.width(), room.height()), layoutDirection,
+                    androidx.compose.ui.unit.IntSize(p.width + margin, p.height + margin),
+                )
+                p.place(at.x + position.bleed - here.x, at.y + position.bleed - here.y)
+            }
         }
     }
 }
@@ -1117,7 +1162,7 @@ fun IosContextMenu(
             }
         }
     }
-    if (host != null) return PageLayer(host, expanded, onDismiss, menu)
+    if (host != null) return PageLayer(host, expanded, onDismiss, content = menu)
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
