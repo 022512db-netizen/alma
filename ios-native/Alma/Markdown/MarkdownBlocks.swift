@@ -24,6 +24,8 @@ struct MarkdownBlock: Identifiable, Equatable {
     let text: String
     let kind: Kind
     var isCode: Bool { kind == .code }
+    /// Of a table built a few rows at a time (RowSlices), how many are there.
+    var rows: Int?
 }
 
 enum MarkdownSplitter {
@@ -687,7 +689,9 @@ private struct MarkdownBlockRow: View, Equatable {
                     ProseBlockView(live: prose)
                 } else {
                     SwiftUI.Group {
-                        if !live, tail == 0, let prose = PlainProse.read(block.text, typeSize: typeSize) {
+                        if !live, tail == 0, let table = PlainTable.block(block.text, typeSize: typeSize) {
+                            MarkdownTableBlockView(content: table.content, block: table, rows: block.rows).transition(.identity)
+                        } else if !live, tail == 0, let prose = PlainProse.read(block.text, typeSize: typeSize) {
                             if linked {
                                 PlainProseView(prose: prose).transition(.identity)
                             } else {

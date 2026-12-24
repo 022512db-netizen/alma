@@ -311,10 +311,11 @@ final class RowRoom: UIScrollView {
 /// block of it fits in what one frame leaves over.
 @MainActor @Observable
 final class RowSlices {
-    /// How many of the first blocks of each reply in the row are there. None
+    /// How many of the first slices of each reply in the row are there. None
     /// at first: what is around them takes as long to build as a block does.
     @ObservationIgnored private var there = 0
-    /// The longest reply in the row, in blocks, once it is laid out.
+    /// The longest reply in the row, in slices, once it is laid out: a block
+    /// is one, a table one for every few of its rows (PlainTable.Slices).
     @ObservationIgnored private var most = 0
     /// Something comes under the replies (BuiltLast).
     @ObservationIgnored private var hasEnd = false
@@ -322,18 +323,26 @@ final class RowSlices {
     /// whole is not drawn again to hear so.
     private var grown = 0
 
-    /// How many slices the replies are: one that is a single block is there
+    /// How many slices the replies are: one that is a single one is there
     /// from the first.
     private var blocks: Int { most < 2 ? 0 : most }
     var isWhole: Bool { there >= blocks + (hasEnd ? 1 : 0) }
 
     /// What is there of a reply's blocks.
     func head(_ all: [MarkdownBlock]) -> [MarkdownBlock] {
-        most = max(most, all.count)
+        guard there < .max else { return all }
+        let parts = all.map(PlainTable.Slices.init), total = parts.reduce(0) { $0 + $1.count }
+        most = max(most, total)
         // One block is no more than a slice.
-        guard all.count > max(there, 1) else { return all }
+        guard total > max(there, 1) else { return all }
         _ = grown
-        return Array(all.prefix(there))
+        var left = there, head: [MarkdownBlock] = []
+        for (block, parts) in zip(all, parts) where left > 0 {
+            head.append(block)
+            if left < parts.count { head[head.count - 1].rows = parts.rows(left) }
+            left -= parts.count
+        }
+        return head
     }
 
     /// Whether what comes under the replies is there: a slice of its own,

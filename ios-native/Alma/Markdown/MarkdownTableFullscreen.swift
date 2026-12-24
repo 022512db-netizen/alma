@@ -537,7 +537,11 @@ private final class TableFullscreenHostingController<Content: View>: UIHostingCo
 /// top-right corner during horizontal scrolling.
 struct MarkdownTableBlockView: View {
     let content: MarkdownContent
-    let label: BlockConfiguration.Label
+    /// MarkdownUI's own; none for a table read before (PlainTable.block).
+    var label: BlockConfiguration.Label?
+    var block: PlainTable.Block?
+    /// See PlainTableView.
+    var rows: Int?
 
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrComputer) private var herdrComputer
@@ -547,7 +551,7 @@ struct MarkdownTableBlockView: View {
     private static let barHeight: CGFloat = 32
 
     var body: some View {
-        let read = PlainTable.read(content.renderMarkdown(), typeSize: typeSize)
+        let read = block?.read ?? PlainTable.read(content.renderMarkdown(), typeSize: typeSize)
         ScrollsIfWide(least: read.least) {
             // A block with a link in it is not selectable to begin with
             // (SelectableUnlessLinked).
@@ -560,18 +564,18 @@ struct MarkdownTableBlockView: View {
         .padding(.top, Self.barHeight)
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        Text("Table")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        expandButton
-                    }
-                    HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        expandButton
+                SwiftUI.Group {
+                    // Three columns are wide enough at any text size.
+                    if read.table.map({ $0.alignments.count > 2 }) ?? false {
+                        titled
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            titled
+                            HStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                expandButton
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 10)
@@ -590,11 +594,22 @@ struct MarkdownTableBlockView: View {
 
     @ViewBuilder private func cells(_ read: PlainTable.Read) -> some View {
         if let table = read.table {
-            PlainTableView(table: table)
-        } else {
+            PlainTableView(table: table, rows: rows)
+        } else if let label {
             label
                 .markdownTableBorderStyle(.init(.insideHorizontalBorders, color: Theme.Surface.separator))
                 .markdownTableBackgroundStyle(.clear)
+        }
+    }
+
+    private var titled: some View {
+        HStack(spacing: 6) {
+            Text("Table")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            expandButton
         }
     }
 

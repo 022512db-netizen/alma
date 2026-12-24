@@ -31,7 +31,11 @@ final class PlainTableTests: XCTestCase {
             .fixedSize()
             .environment(\.dynamicTypeSize, size)
             .environment(\.colorScheme, dark ? .dark : .light)
-        let host = UIHostingController(rootView: table)
+        return shot(table, dark: dark)
+    }
+
+    private func shot(_ view: some View, dark: Bool) -> UIImage {
+        let host = UIHostingController(rootView: view)
         host.safeAreaRegions = []
         host.overrideUserInterfaceStyle = dark ? .dark : .light
         host.view.backgroundColor = dark ? .black : .white
@@ -86,6 +90,69 @@ final class PlainTableTests: XCTestCase {
     func testTextTablesLookAsMarkdownUIDrawsThem() { same(.large) }
     func testAndInTheDark() { same(.large, dark: true) }
     func testAndAtOtherTextSizes() { for size in [DynamicTypeSize.xSmall, .medium, .xLarge, .accessibility1] { same(size) } }
+
+    /// A block that is a table and nothing else goes past MarkdownUI
+    /// altogether; its box is the one MarkdownUI's table gets.
+    func testATableAloneIsDrawnWithoutMarkdownUI() throws {
+        let table = Self.tables[0].1
+        let block = try XCTUnwrap(PlainTable.block(table, typeSize: .large))
+        XCTAssertEqual(block.read.table?.rows.count, 4)
+        XCTAssertTrue(try XCTUnwrap(PlainTable.block(table, typeSize: .large)) === block, "read once")
+        for (name, more) in [("under", table + "\n\nAnd words."), ("over", "Words.\n\n" + table), ("words", "| not a table"), ("picture", "| a |\n| --- |\n| ![a](https://alma.now/a.png) |")] {
+            XCTAssertNil(PlainTable.block(more, typeSize: .large), name)
+        }
+        for (name, markdown) in Self.tables {
+            func box(_ view: some View) -> UIImage {
+                shot(view.frame(width: 361).environment(\.dynamicTypeSize, .large).environment(\.colorScheme, .light), dark: false)
+            }
+            let block = try XCTUnwrap(PlainTable.block(markdown, typeSize: .large), name)
+            let library = box(Markdown(MarkdownCache.content(markdown, store: false)).markdownTheme(.alma(.large)))
+            let plain = box(MarkdownTableBlockView(content: block.content, block: block))
+            XCTAssertEqual(library.size, plain.size, name)
+            XCTAssertEqual(difference(library, plain), 0, "\(name): pixels that differ")
+        }
+    }
+
+    /// Built a few rows at a time (RowSlices): each step more of the same
+    /// table, the last all of it.
+    func testATableGrowsAFewRowsAtATime() throws {
+        let row = "| build | mac2 | 41.2 s | ok |"
+        let markdown = (["| Step | Host | Time | Result |", "| --- | --- | --- | --- |"] + Array(repeating: row, count: 11)).joined(separator: "\n")
+        let block = MarkdownBlock(id: 0, text: markdown, kind: .prose), parts = PlainTable.Slices(block)
+        XCTAssertEqual((1...parts.count).map(parts.rows), [2, 5, 8, 11, 14])
+        let heights = try (1...parts.count).map { n in
+            let read = try XCTUnwrap(PlainTable.block(markdown, typeSize: .large))
+            return shot(PlainTableView(table: try XCTUnwrap(read.read.table), rows: parts.rows(n)).fixedSize(), dark: false).size.height
+        }
+        XCTAssertEqual(heights, heights.sorted())
+        XCTAssertEqual(Set(heights).count, parts.count)
+        XCTAssertEqual(heights.last, shot(PlainTableView(table: try XCTUnwrap(PlainTable.block(markdown, typeSize: .large)?.read.table)).fixedSize(), dark: false).size.height)
+
+        for text in ["Words | with a bar", "| a |\n| --- |\n| [b](https://alma.now) |"] {
+            XCTAssertEqual(PlainTable.Slices(MarkdownBlock(id: 0, text: text, kind: .prose)).count, 1, text)
+        }
+        XCTAssertEqual(PlainTable.Slices(MarkdownBlock(id: 0, text: markdown, kind: .code)).count, 1)
+
+        let words = MarkdownBlock(id: 1, text: "After it.", kind: .prose)
+        let slices = RowSlices()
+        XCTAssertTrue(slices.head([block, words]).isEmpty)
+        for n in 1...parts.count {
+            XCTAssertFalse(slices.isWhole)
+            slices.grow()
+            let head = slices.head([block, words])
+            XCTAssertEqual(head.map(\.id), [0])
+            XCTAssertEqual(head[0].rows, n < parts.count ? parts.rows(n) : nil)
+        }
+        slices.grow()
+        XCTAssertEqual(slices.head([block, words]), [block, words])
+        XCTAssertTrue(slices.isWhole)
+        // The page got there first.
+        let early = RowSlices()
+        _ = early.head([block, words])
+        early.grow()
+        early.finish()
+        XCTAssertEqual(early.head([block, words]), [block, words])
+    }
 
     func testTablesWithMoreThanTextAreLeftToMarkdownUI() {
         for cell in ["![a](https://alma.now/a.png)", "$x^2$", "https://alma.now", "[docs](https://alma.now/docs)", "see [`Row.swift`](https://alma.now/r)", "see [**all** of it](mailto:hi@alma.now)"] {
