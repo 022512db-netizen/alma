@@ -2109,6 +2109,8 @@
             "llmTimeoutDesc": "等待 AI 服务开始回答的最长时间。经网关中转的推理模型可能需要数分钟，上方的通用请求超时不适用于此处。0 = 无限等待。默认 300。",
             "streamIdleTimeout": "流空闲超时（秒）",
             "streamIdleTimeoutDesc": "生成过程中连续这么久没有收到数据就中止。0 = 自动（文本 60 秒、推理 240 秒、生图 180 秒、定时任务 300 秒）。慢模型上频繁出现“Stream timed out”时可调大。",
+            "toolModelTimeout": "工具模型超时（秒）",
+            "toolModelTimeoutDesc": "一次后台调用最多等多久，比如步骤小结、命令检查。0 = 自动（10–45 秒）。工具模型较慢时可调大。",
             "requestLog": "记录网络请求日志",
             "requestLogDesc": "每次 HTTP 尝试写一行（域名与路径、生效超时、响应头耗时、结果）到应用数据目录的 network-requests.log。用于排查超时问题；不记录请求体或密钥。",
             "retryAttemptsDesc": "请求失败时自动重试的次数（0-10）",

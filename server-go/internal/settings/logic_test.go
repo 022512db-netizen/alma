@@ -40,6 +40,8 @@ func TestNetworkTimeouts(t *testing.T) {
 		{`{"llmTimeout":-5,"streamIdleTimeout":"x"}`, `{"llmTimeout":0,"streamIdleTimeout":0}`},
 		{`{"llmTimeout":"x","streamIdleTimeout":5}`, `{"llmTimeout":300000,"streamIdleTimeout":10000}`},
 		{`{"llmTimeout":1e12}`, `{"llmTimeout":3600000}`},
+		{`{"toolModelTimeout":5}`, `{"toolModelTimeout":10000}`},
+		{`{"toolModelTimeout":"x"}`, `{"toolModelTimeout":0}`},
 		{`{"other":1}`, `{"other":1}`},
 	} {
 		o := obj(t, c.in)

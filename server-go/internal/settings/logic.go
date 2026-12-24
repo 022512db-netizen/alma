@@ -88,6 +88,7 @@ func normalizeStoredNetworkTimeouts(network *jsonx.Object) {
 	}
 	llm("llmTimeout", 300000)
 	llm("streamIdleTimeout", 0)
+	llm("toolModelTimeout", 0)
 }
 
 // isImageOnlyModelName ports electron/image-model-name.ts (the lookarounds

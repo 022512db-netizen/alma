@@ -148,7 +148,7 @@ var fa2ActivityStep = map[string]float64{
 // (shown in seconds) step by 10, the others by 1.
 func fa2NetStep(path string) float64 {
 	switch path {
-	case "network.llmTimeout", "network.streamIdleTimeout":
+	case "network.llmTimeout", "network.streamIdleTimeout", "network.toolModelTimeout":
 		return 10
 	}
 	return 1

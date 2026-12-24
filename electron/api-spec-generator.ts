@@ -388,6 +388,7 @@ interface AppSettings {
     retryAttempts: number;
     llmTimeout?: number;         // ms; first-byte timeout for LLM generation requests, 0 = none (default 300000)
     streamIdleTimeout?: number;  // ms; LLM stream idle timeout, 0 = automatic tiers (default 0)
+    toolModelTimeout?: number;   // ms; one background tool-model call (summaries, command checks), 0 = automatic (default 0)
     requestLog?: boolean;        // log every HTTP attempt to <userData>/network-requests.log
     userAgent?: string;
   };

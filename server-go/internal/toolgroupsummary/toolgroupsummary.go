@@ -35,6 +35,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
 // Group is the route group's kill-switch name.
@@ -557,7 +558,7 @@ func (s *Service) runJob(job GroupInput) {
 
 	// The summary is a call of the chat whose steps it names (Discord: xinmm:
 	// Magpie listed it under no session at each turn's end).
-	ctx, cancel := context.WithTimeout(llmsession.With(context.Background(), job.ThreadID), generateTimeout)
+	ctx, cancel := context.WithTimeout(llmsession.With(context.Background(), job.ThreadID), toolmodel.CallTimeout(db, generateTimeout))
 	defer cancel()
 	prompt := BuildPrompt(job)
 	raw, model, err := s.Generate(ctx, SystemPrompt, prompt)

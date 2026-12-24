@@ -4,6 +4,7 @@ import { databaseService } from '../database-sqlite';
 import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
+import { toolModelTimeoutMs } from '../network';
 
 export interface BashAnalysisResult {
     needsPermission: boolean;
@@ -507,7 +508,7 @@ export async function analyzeBashCommand(command: string, workspaceRoot?: string
 
         // Create abort controller for timeout
         const abortController = new AbortController();
-        const timeoutId = setTimeout(() => abortController.abort(), AI_ANALYSIS_TIMEOUT_MS);
+        const timeoutId = setTimeout(() => abortController.abort(), toolModelTimeoutMs(AI_ANALYSIS_TIMEOUT_MS));
 
         try {
             const result = await generateText({

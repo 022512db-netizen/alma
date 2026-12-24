@@ -18,6 +18,13 @@ describe('normalizeStoredNetworkTimeouts', () => {
         expect(normalizeStoredNetworkTimeouts({ llmTimeout: 9_999_999 }).llmTimeout).toBe(3_600_000);
     });
 
+    it('keeps toolModelTimeout 0 (automatic) and clamps the rest', () => {
+        expect(normalizeStoredNetworkTimeouts({ toolModelTimeout: 0 }).toolModelTimeout).toBe(0);
+        expect(normalizeStoredNetworkTimeouts({ toolModelTimeout: 'x' }).toolModelTimeout).toBe(0);
+        expect(normalizeStoredNetworkTimeouts({ toolModelTimeout: 1_000 }).toolModelTimeout).toBe(10_000);
+        expect(normalizeStoredNetworkTimeouts({ toolModelTimeout: 90_000 }).toolModelTimeout).toBe(90_000);
+    });
+
     it('leaves absent fields absent', () => {
         expect(normalizeStoredNetworkTimeouts({ retryAttempts: 2 })).toEqual({ retryAttempts: 2 });
     });

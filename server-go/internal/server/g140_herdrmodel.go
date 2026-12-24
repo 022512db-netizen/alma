@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
 // herdrTurnTitleSystem is summarizeTurn's system prompt.
@@ -97,7 +98,7 @@ func (s *Server) herdrAskCtx(ctx context.Context, gen *toolgen.Service, system s
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, toolmodel.CallTimeout(s.DB(), timeout))
 	defer cancel()
 	text, _, err = s.Bridge.CrystalSmallText(ctx, system, prompt)
 	return text, err

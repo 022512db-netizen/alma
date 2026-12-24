@@ -28,6 +28,7 @@ func init() {
 		"network.retryAttempts":       float64(3),
 		"network.llmTimeout":          float64(300000),
 		"network.streamIdleTimeout":   float64(0),
+		"network.toolModelTimeout":    float64(0),
 		"network.requestLog":          false,
 		"network.preferIpv4":          false,
 		"network.browserProxy.custom": false,
@@ -145,6 +146,13 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 					sFieldLabel(c, p, T("settings.network.streamIdleTimeout", "Stream Idle Timeout"))
 					s.netSNumber(c, p, "network.streamIdleTimeout", T("settings.network.streamIdleTimeout", "Stream Idle Timeout"), "", 0, 3600, 1000)
 					sDesc(c, p, T("settings.network.streamIdleTimeoutDesc", ""), 0).Margin(sgTextY, 0, 0, 0)
+				})
+				// server-go toolmodel.CallTimeout; a slow tool model was cut
+				// off by the fixed limits (Discord: saber_er).
+				ui.Column(c).Children(func() {
+					sFieldLabel(c, p, T("settings.network.toolModelTimeout", "Tool model timeout (seconds)"))
+					s.netSNumber(c, p, "network.toolModelTimeout", T("settings.network.toolModelTimeout", "Tool model timeout (seconds)"), "", 0, 3600, 1000)
+					sDesc(c, p, T("settings.network.toolModelTimeoutDesc", ""), 0).Margin(sgTextY, 0, 0, 0)
 				})
 				s.netSCheckRow(c, p, "network.requestLog", T("settings.network.requestLog", "Request Log"),
 					T("settings.network.requestLogDesc", ""), ui.Start)

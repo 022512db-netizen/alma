@@ -443,6 +443,7 @@ import {
     resolveSystemProxyFor,
     useGoSystemProxy,
     TOOL_BROWSER_USER_AGENT,
+    toolModelTimeoutMs,
 } from './network';
 import { settleFinishedStepParts } from './settle-step-parts';
 import {
@@ -10125,7 +10126,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 if (!parsed) return null;
                 const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
                 if (!aiModel) return null;
-                const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(30000) });
+                const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(toolModelTimeoutMs(30000)) });
                 return result.text?.trim() || null;
             } catch (err) {
                 console.warn('[References] generateSmallText failed:', err instanceof Error ? err.message : err);
@@ -10260,7 +10261,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     if (!parsed) return null;
                     const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
                     if (!aiModel) return null;
-                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(30000) });
+                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(toolModelTimeoutMs(30000)) });
                     return result.text?.trim() || null;
                 } catch (err) {
                     console.warn('[ThreadBrief] small-model call failed:', err instanceof Error ? err.message : err);
@@ -44645,7 +44646,7 @@ ${result.logs}
                     if (!parsed) return null;
                     const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
                     if (!aiModel) return null;
-                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(30000) });
+                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(toolModelTimeoutMs(30000)) });
                     return result.text?.trim() || null;
                 } catch (err) {
                     console.warn('[Personal] triage model failed:', err instanceof Error ? err.message : err);

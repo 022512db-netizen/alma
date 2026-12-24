@@ -79,6 +79,11 @@ export interface NetworkSettings {
      * (60s text / 240s reasoning / 180s image generation / 300s cron).
      */
     streamIdleTimeout: number;
+    /**
+     * Limit of one background call to the tool model (summaries, command
+     * checks, ...), in ms. 0 = each call's own limit (10-45s).
+     */
+    toolModelTimeout: number;
     /** Append one line per HTTP attempt to <userData>/network-requests.log. */
     requestLog: boolean;
     userAgent?: string;
@@ -123,6 +128,7 @@ export function normalizeStoredNetworkTimeouts<T extends Record<string, unknown>
     if ('timeout' in target) target.timeout = normalizeRequestTimeout(target.timeout);
     if ('llmTimeout' in target) target.llmTimeout = normalizeLlmTimer(target.llmTimeout, defaultNetworkSettings.llmTimeout);
     if ('streamIdleTimeout' in target) target.streamIdleTimeout = normalizeLlmTimer(target.streamIdleTimeout, defaultNetworkSettings.streamIdleTimeout);
+    if ('toolModelTimeout' in target) target.toolModelTimeout = normalizeLlmTimer(target.toolModelTimeout, defaultNetworkSettings.toolModelTimeout);
     return network;
 }
 
@@ -137,6 +143,7 @@ const defaultNetworkSettings: NetworkSettings = {
     retryAttempts: 3,
     llmTimeout: DEFAULT_LLM_TIMEOUT_MS,
     streamIdleTimeout: 0,
+    toolModelTimeout: 0,
     requestLog: false,
     userAgent: undefined,
     preferIpv4: false,
@@ -229,6 +236,7 @@ function normalizeNetworkSettings(raw: unknown): NetworkSettings {
         retryAttempts: clamp(typeof source.retryAttempts === 'number' ? source.retryAttempts : Number(source.retryAttempts), 0, 10) || 0,
         llmTimeout: normalizeLlmTimer(source.llmTimeout, defaultNetworkSettings.llmTimeout),
         streamIdleTimeout: normalizeLlmTimer(source.streamIdleTimeout, defaultNetworkSettings.streamIdleTimeout),
+        toolModelTimeout: normalizeLlmTimer(source.toolModelTimeout, defaultNetworkSettings.toolModelTimeout),
         requestLog: (source as Record<string, unknown>).requestLog === true,
         userAgent: typeof source.userAgent === 'string' && source.userAgent.trim().length > 0 ? source.userAgent.trim() : undefined,
         preferIpv4: typeof source.preferIpv4 === 'boolean' ? source.preferIpv4 : defaultNetworkSettings.preferIpv4,
@@ -261,6 +269,11 @@ export function getNetworkSettings(): NetworkSettings {
         lastLoadedAt = now;
     }
     return cachedSettings;
+}
+
+/** How long one background tool-model call may take: the user's limit, else the call's own (server-go toolmodel.CallTimeout). */
+export function toolModelTimeoutMs(own: number): number {
+    return getNetworkSettings().toolModelTimeout || own;
 }
 
 function disposeCachedDispatcher(): void {

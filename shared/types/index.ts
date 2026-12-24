@@ -178,6 +178,8 @@ export interface AppSettings {
         llmTimeout?: number;
         // Stream idle timeout for LLM generation (ms); 0 = automatic tiers
         streamIdleTimeout?: number;
+        // Limit of one background tool-model call (ms); 0 = each call's own
+        toolModelTimeout?: number;
         // Log one line per HTTP attempt to <userData>/network-requests.log
         requestLog?: boolean;
         userAgent?: string;

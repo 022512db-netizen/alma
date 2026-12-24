@@ -30,7 +30,8 @@ import (
 // errBashGateNode: Node's gate decides this command.
 var errBashGateNode = errors.New("bash gate: Node's")
 
-// bashAnalysisTimeout is AI_ANALYSIS_TIMEOUT_MS.
+// bashAnalysisTimeout is AI_ANALYSIS_TIMEOUT_MS, unless the user set a
+// limit for the tool model (toolmodel.CallTimeout).
 const bashAnalysisTimeout = 10 * time.Second
 
 // bashGateInGo reports whether this turn's gate may run in Go.
@@ -275,8 +276,8 @@ func (t *turn) bashAnalyze(ctx context.Context, command, root string) (bashAnaly
 	if err != nil {
 		return bashAnalysis{}, gateNodeBecause("language name")
 	}
-	// Only the 10s timeout aborts the call, not the turn's stop.
-	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bashAnalysisTimeout)
+	// Only the timeout aborts the call, not the turn's stop.
+	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), toolmodel.CallTimeout(db, bashAnalysisTimeout))
 	defer cancel()
 	text, ok, err := t.r.ToolText(tctx, providerID, modelID, bashAnalysisPrompt(languageName), "Analyze this bash command: "+command)
 	if errors.Is(err, ErrToolTextNode) {

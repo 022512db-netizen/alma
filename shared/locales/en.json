@@ -2111,6 +2111,8 @@
             "llmTimeoutDesc": "How long to wait for the AI provider to start answering before giving up. Reasoning models behind a gateway can take minutes; the general request timeout above does not apply here. 0 = wait indefinitely. Default 300.",
             "streamIdleTimeout": "Stream idle timeout (seconds)",
             "streamIdleTimeoutDesc": "Abort a generation when no data arrives for this long. 0 = automatic (60s text, 240s reasoning, 180s image, 300s scheduled tasks). Raise it if you see \"Stream timed out\" on a slow model.",
+            "toolModelTimeout": "Tool model timeout (seconds)",
+            "toolModelTimeoutDesc": "Limit for one background call: step summaries, command checks and the like. 0 = automatic (10–45s). Raise it if your tool model is slow.",
             "requestLog": "Log network requests",
             "requestLogDesc": "Write one line per HTTP attempt (URL host and path, timeout in force, time to headers, outcome) to network-requests.log in the app data folder. For diagnosing timeouts; no request bodies or keys are logged.",
             "retryAttemptsDesc": "Number of automatic retries when requests fail (0-10)",

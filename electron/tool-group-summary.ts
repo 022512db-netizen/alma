@@ -14,6 +14,7 @@ import { getAIModelByProviderId } from './ai-model';
 import { databaseService } from './database-sqlite';
 import type { ToolGroupSummaryText } from './database-schema';
 import { parseModelString } from './model-utils';
+import { toolModelTimeoutMs } from './network';
 import { getEffectiveToolModel } from './tool-model';
 
 export const TOOL_GROUP_SUMMARY_SYSTEM_PROMPT = `You summarize a sequence of agent thinking and tool calls into one concise, natural, human-readable line describing what this block of work accomplished.
@@ -391,7 +392,7 @@ async function defaultGenerate(system: string, prompt: string): Promise<{ text: 
         model: aiModel,
         system,
         prompt,
-        abortSignal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
+        abortSignal: AbortSignal.timeout(toolModelTimeoutMs(GENERATE_TIMEOUT_MS)),
     });
     return { text: result.text ?? '', model: toolModelResult.model };
 }
