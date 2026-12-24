@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -20,6 +21,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Instant
+import me.yetone.alma.chat.*
+import me.yetone.alma.support.JsonValue
 
 /** A finger's wake through a chat (TouchRipple), on the real frame clock: a
  *  drag across the list (sideways, so it does not scroll and frames
@@ -28,25 +32,50 @@ import java.io.File
  *  as before once it has run out. */
 @RunWith(AndroidJUnit4::class)
 class TouchRippleShotTest {
-    @Test fun wake() {
+    private val lines = List(30) { i ->
+        if (i % 3 == 2) "Rebuilt the vendored framework for every slice; the archive passes again and the upload is waiting for review."
+        else "Line $i — the linker skips the iOS 15 slice once the deployment target is 17."
+    }
+
+    @Test fun wake() = wake("wake") { items(lines.size) { Text(lines[it], fontSize = 16.sp, color = Theme.Text.primary) } }
+
+    /** A bot DM's bubbles take the same wake (X: @zzzjjyxx). */
+    @Test fun wakeThroughABotsBubbles() {
+        val bot = JsonValue.of("botId" to "designer", "slug" to "designer", "name" to "Designer")
+        val at = Instant.parse("2026-12-24T04:00:00Z")
+        val rows = BotIMChat.rows(lines.take(12).mapIndexed { i, words ->
+            val mine = i % 4 == 3
+            ChatMessage(
+                "m$i", "t1", if (mine) MessageRole.User else MessageRole.Assistant,
+                listOf(Part(index = 0, kind = PartKind.Text, text = words)),
+                MessageMetadata(if (mine) JsonValue.of() else JsonValue.of("botAuthor" to bot)), at.plusSeconds(20L * i),
+            )
+        }).filterNotNull()
+        wake("bot-wake") { items(rows.size) { BotIMRowView(rows[it], group = false) } }
+    }
+
+    private fun wake(name: String, rows: LazyListScope.() -> Unit) {
         val inst = InstrumentationRegistry.getInstrumentation()
-        val lines = List(30) { i ->
-            if (i % 3 == 2) "Rebuilt the vendored framework for every slice; the archive passes again and the upload is waiting for review."
-            else "Line $i — the linker skips the iOS 15 slice once the deployment target is 17."
-        }
+        // Off unless someone turns it on in Settings → Appearance.
+        val was = ChatWater.on
+        inst.runOnMainSync { ChatWater.set(true) }
+        try { drag(name, rows) } finally { inst.runOnMainSync { ChatWater.set(was) } }
+    }
+
+    private fun drag(name: String, rows: LazyListScope.() -> Unit) {
+        val inst = InstrumentationRegistry.getInstrumentation()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             var w = 0; var h = 0
             scenario.onActivity { activity ->
                 activity.setContent {
-                    CompositionLocalProvider(LocalDark provides false) {
+                    CompositionLocalProvider(LocalDark provides false, LocalChatCanvas provides true) {
                         Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
                             LazyColumn(
                                 Modifier.fillMaxSize().touchRipple(),
                                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 120.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                items(lines.size) { Text(lines[it], fontSize = 16.sp, color = Theme.Text.primary) }
-                            }
+                                content = rows,
+                            )
                         }
                     }
                 }
@@ -70,9 +99,9 @@ class TouchRippleShotTest {
             send(MotionEvent.ACTION_UP, w * 0.84f)
 
             val dir = inst.targetContext.getExternalFilesDir("touch-ripple-shots")!!
-            dir.listFiles()?.forEach { it.delete() }
-            fun save(name: String, b: Bitmap) = File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            save("wake-still", still)
+            dir.listFiles()?.forEach { if (it.name.startsWith("$name-")) it.delete() }
+            fun save(shot: String, b: Bitmap) = File(dir, "$name-$shot.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            save("still", still)
             val start = SystemClock.uptimeMillis()
             val shots = mutableListOf<Bitmap>()
             for (ms in listOf(60L, 250L, 500L)) {
@@ -80,7 +109,7 @@ class TouchRippleShotTest {
                 if (wait > 0) SystemClock.sleep(wait)
                 val b = ui.takeScreenshot()
                 shots += b
-                save("wake-%04d".format(ms), b)
+                save("%04d".format(ms), b)
             }
             // The list only: the status bar's clock may tick meanwhile.
             fun same(a: Bitmap, b: Bitmap): Boolean {
@@ -96,7 +125,7 @@ class TouchRippleShotTest {
                 SystemClock.sleep(250)
                 val b = ui.takeScreenshot()
                 settled = same(b, still)
-                if (settled) save("wake-settled-%04d".format(SystemClock.uptimeMillis() - start), b)
+                if (settled) save("settled-%04d".format(SystemClock.uptimeMillis() - start), b)
             }
             assertTrue("the rows did not settle back after the wake", settled)
         }
