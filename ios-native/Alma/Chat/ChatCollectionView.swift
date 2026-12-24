@@ -25,6 +25,8 @@ enum ChatListItem: Hashable, Sendable {
     case thinking
     case error
     case stoppedSteers
+    /// How to add the browser extension the last turn needed.
+    case browserGuide
 }
 
 /// Environment values from ChatView's SwiftUI hierarchy forwarded into each
@@ -41,6 +43,8 @@ struct ChatCellEnvironment {
     /// A bot room or a bot's own chat: its rows are plain messenger bubbles
     /// (BotIMStream), not the agent chat's work log. Nil for every other chat.
     let botIM: BotIMKind?
+    /// The computer's whole screen, over the chat.
+    let openScreen: () -> Void
 
     /// Whether a row built in the other one has to be told of this one.
     @MainActor
@@ -216,6 +220,8 @@ struct ChatFooterPayload: Equatable {
     let stoppedSteerCount: Int
     let personalChat: Bool
     let botIM: BotIMKind?
+    /// The message a browser guide stands under.
+    let browserGuide: String?
 }
 
 /// Ephemeral per-row visual highlights (quote jump flash, impact frame, cite mark, send wave).
@@ -341,6 +347,8 @@ struct ChatCollectionView: UIViewControllerRepresentable {
     let lastError: String?
     let unsent: Bool
     let stoppedSteerCount: Int
+    /// The browser guides put away (BrowserGuide.Closed).
+    let closedGuides: [String]
     let highlights: ChatListHighlights
     let statusExtraBottomInset: CGFloat
     let railHeld: Bool
@@ -391,7 +399,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var messageIdToSendKey: [String: String] = [:]
     private var isGenerating = false
     private var highlights = ChatListHighlights(flashedRow: nil, impactRow: nil, impactToken: 0, markedRow: nil, citeMark: nil, sendRipple: SendRipple())
-    private var footer = ChatFooterPayload(loadingEarlier: false, personalPatTailCount: 0, retryStatus: nil, compacting: false, lastError: nil, unsent: false, stoppedSteerCount: 0, personalChat: false, botIM: nil)
+    private var footer = ChatFooterPayload(loadingEarlier: false, personalPatTailCount: 0, retryStatus: nil, compacting: false, lastError: nil, unsent: false, stoppedSteerCount: 0, personalChat: false, botIM: nil, browserGuide: nil)
 
     // Cached per-conversation walks
     private var walkSignature: (threadId: String, count: Int, firstId: String?, lastId: String?, generating: Bool, personalChat: Bool, patDates: [Date])?
@@ -401,6 +409,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private var recoveryRepeats: Set<String> = []
     private var compactions = CompactionInline.Placement()
     private var steerStates: [String: SteeringDeliveryState] = [:]
+    private var guideWant: BrowserGuide.Want?
     /// Finished replies too long for one row, by sendKey: the words they
     /// end with, which the list goes on with in rows of their own.
     private var longTails: [String: String] = [:]
@@ -765,6 +774,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             recoveryRepeats = RecoveryMessage.repeats(messages)
             compactions = CompactionInline.place(messages)
             steerStates = SteeringDeliveryState.states(in: messages, generating: generating)
+            guideWant = BrowserGuide.want(messages)
             lastNonStreamingMutationTick = nonStreamingMutationTick
             refreshLongTails(generating: generating, personalChat: personalChat)
         } else if !messages.isEmpty {
@@ -783,6 +793,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                     }
                 } else if nonStreamingMutationTick != lastNonStreamingMutationTick {
                     lastNonStreamingMutationTick = nonStreamingMutationTick
+                    guideWant = BrowserGuide.want(messages)
                     for i in rows.indices where rows[i].message != messages[i] {
                         rows[i] = KeyedMessage(id: rows[i].id, message: messages[i])
                     }
@@ -840,7 +851,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         retryStatus: RetryStatus?,
         compacting: Bool,
         lastError: String?,
-        stoppedSteerCount: Int
+        stoppedSteerCount: Int,
+        browserGuide: Bool
     ) -> [ChatListItem] {
         var out: [ChatListItem] = []
         out.reserveCapacity(rows.count + 5)
@@ -867,6 +879,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         }
         if stoppedSteerCount > 0 && !generating {
             out.append(.stoppedSteers)
+        }
+        if browserGuide {
+            out.append(.browserGuide)
         }
         return out
     }
@@ -944,6 +959,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             recentStreamingIds: view.env.model.recentStreamingIds
         )
 
+        let guide = guideWant.flatMap { view.closedGuides.contains($0.messageId) ? nil : $0 }
+        if let guide { view.env.model.follow(guide) }
+
         self.footer = ChatFooterPayload(
             loadingEarlier: view.loadingEarlier,
             personalPatTailCount: pats.tail.count,
@@ -953,7 +971,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             unsent: view.unsent,
             stoppedSteerCount: view.stoppedSteerCount,
             personalChat: view.env.personalChat,
-            botIM: view.env.botIM
+            botIM: view.env.botIM,
+            browserGuide: guide?.messageId
         )
 
         let nextItems = buildItems(
@@ -963,7 +982,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             retryStatus: view.retryStatus,
             compacting: view.compacting && view.env.botIM == nil,
             lastError: view.lastError,
-            stoppedSteerCount: view.stoppedSteerCount
+            stoppedSteerCount: view.stoppedSteerCount,
+            browserGuide: guide != nil
         )
 
         guard isViewLoaded else {
@@ -1271,6 +1291,11 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                         send: { Task { await env.model.regenerateFromEnd() } },
                         dismiss: { env.model.dismissStoppedSteerNotice() }
                     )
+                case .browserGuide:
+                    if let guide = env.model.browserGuide, guide.messageId == footer.browserGuide {
+                        BrowserGuideCard(guide: guide, model: env.model, openScreen: env.openScreen)
+                            .id(guide.messageId)
+                    }
                 case .message, .more:
                     EmptyView()
                 }

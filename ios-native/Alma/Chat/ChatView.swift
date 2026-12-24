@@ -615,7 +615,8 @@ struct ChatView: View {
             herdrComputer: herdrComputer,
             citeJumper: citeJumper,
             holdSettledActivity: holdSettledActivity,
-            botIM: botIM
+            botIM: botIM,
+            openScreen: { showScreenFull = true }
         )
         let highlights = ChatListHighlights(
             flashedRow: flashedRow,
@@ -641,6 +642,7 @@ struct ChatView: View {
                 lastError: model.lastError,
                 unsent: model.unsentId != nil,
                 stoppedSteerCount: model.stoppedUnprocessedSteerCount,
+                closedGuides: BrowserGuide.Closed.shared.ids,
                 highlights: highlights,
                 statusExtraBottomInset: model.isGenerating && !personalChat ? 44 : 0,
                 railHeld: railHeld,

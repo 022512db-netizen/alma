@@ -1470,6 +1470,18 @@ final class ThreadModel {
         return nil
     }
 
+    /// The guide under the turn that needed the user's browser, kept here so
+    /// it doesn't start over when its row does.
+    @ObservationIgnored private(set) var browserGuide: BrowserGuideModel?
+
+    func follow(_ want: BrowserGuide.Want) {
+        if let g = browserGuide, g.messageId == want.messageId {
+            if g.need != want.need { g.need = want.need }
+        } else {
+            browserGuide = BrowserGuideModel(want) { [weak self] in self?.api }
+        }
+    }
+
     private func setReactions(_ list: [MessageReaction], on messageId: String) {
         guard let i = messages.firstIndex(where: { $0.id == messageId }) else { return }
         messages[i].metadata.merge(.object(["reactions": .array(list.map(\.json))]))

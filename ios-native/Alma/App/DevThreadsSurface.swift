@@ -101,6 +101,10 @@ struct DevThreadsSurface: View {
             if DevChatFilesFixture.enabled {
                 app.useBackendForTesting(FakeChatFilesBackend())
             }
+            // ALMA_DEV_THREADS_BROWSER_GUIDE: the last turn needed the browser.
+            if DevBrowserGuideFixture.enabled {
+                app.useBackendForTesting(FakeBrowserGuideBackend())
+            }
             // ALMA_DEV_LEAD / ALMA_DEV_LEGION: lead links and a legion operation from a stand-in server.
             if DevLeadFixture.enabled || DevLegionFixture.enabled, ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TRASH"] == nil {
                 app.useBackendForTesting(FakeLeadBackend())
@@ -233,7 +237,8 @@ struct DevThreadsSurface: View {
             ]
         }
         let files = DevChatFilesFixture.enabled ? [DevChatFilesFixture.reply(threadId: threadId, at: iso(1))] : []
-        return (rows + files).compactMap(ChatMessage.init)
+        let guide = DevBrowserGuideFixture.enabled ? DevBrowserGuideFixture.turn(threadId: threadId, at: iso(1)) : []
+        return (rows + files + guide).compactMap(ChatMessage.init)
     }
 
     /// Recently Deleted's fixture: (thread, days since it was deleted).
