@@ -178,8 +178,11 @@ final class AgentRowBox {
     var touchRipples: TouchRipples?
     /// A message just sent moves in; every other row is simply there.
     @ObservationIgnored let enters: Bool
+    /// Built ahead, a block at a time.
+    @ObservationIgnored let slices: RowSlices?
 
-    init(payload: AgentRowPayload, env: AgentRowEnvironment, touchRipples: TouchRipples?, enters: Bool) {
+    init(payload: AgentRowPayload, env: AgentRowEnvironment, touchRipples: TouchRipples?, enters: Bool, slices: RowSlices? = nil) {
+        self.slices = slices
         self.payload = payload
         self.env = env
         self.touchRipples = touchRipples
@@ -206,6 +209,7 @@ private struct AgentRowHost: View {
             .environment(\.citeMark, payload.citeMark)
             .environment(\.agentFindMark, payload.findMark)
             .environment(\.rowFolds, folds)
+            .environment(\.rowSlices, box.slices)
             .modifier(AgentRowEnvironmentReader(env: env))
             .hoverEffectDisabled()
             .modifier(CellTopAnchored())
@@ -511,7 +515,7 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
         }
 
         ahead.attach(to: view, list: cv)
-        ahead.step = { [weak self] in self?.buildAhead() ?? false }
+        ahead.step = { [weak self] moving in self?.buildAhead(moving: moving) ?? false }
         for gone in [UIApplication.didReceiveMemoryWarningNotification, UIApplication.didEnterBackgroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(letGoOfRowsAhead), name: gone, object: nil)
         }
@@ -742,18 +746,19 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
 
     @objc private func shownAgain() { ahead.wake(after: RowsAhead.settled) }
 
-    /// Builds a row of the next screen; whether there was one to build.
-    private func buildAhead() -> Bool {
+    /// Builds a row of the next screen, or a slice of one; whether there was
+    /// anything to build.
+    private func buildAhead(moving: Bool) -> Bool {
         guard isViewLoaded, view.window != nil, hasAppeared, hasPositioned, env != nil,
               UIApplication.shared.applicationState == .active,
               // cameToRest and the last scrolled frame wake it again.
-              !collectionView.isTracking, !isMoving, glideLink == nil, landing == nil,
+              moving || !collectionView.isTracking && !isMoving, glideLink == nil, landing == nil,
               // A page that follows an agent at work goes nowhere else.
               !(follow && content.working),
               collectionView.numberOfItems(inSection: 0) == ids.count else { return false }
         return ahead.buildNext(in: collectionView, items: ids.count, atBottom: atBottom) { self.ids[$0] } row: { i in
             let id = self.ids[i]
-            return self.ahead.rows[id].flatMap { self.isCurrent($0) ? $0 : nil } ?? self.makeRow(id)
+            return self.ahead.rows[id].flatMap { self.isCurrent($0) ? $0 : nil } ?? self.makeRow(id, slices: RowSlices())
         }
     }
 
@@ -767,13 +772,13 @@ final class AgentChatListController: UIViewController, UICollectionViewDelegate,
 
     /// Nil for a row that is not built ahead: the page's own few, one that
     /// moves in once it is seen, and what the agent is writing.
-    private func makeRow(_ id: String, from last: BuiltRow? = nil) -> BuiltRow? {
+    private func makeRow(_ id: String, from last: BuiltRow? = nil, slices: RowSlices? = nil) -> BuiltRow? {
         guard let env, let payload = payloads[id], !entering.contains(id),
               case .group(let group, held: false, liveThought: false, _, _) = payload.kind,
               !(content.working && group.id == content.live.last?.id),
               !group.items.contains(where: { env.arrivals.isNew($0.id) }) else { return nil }
-        let box = AgentRowBox(payload: payload, env: env, touchRipples: stillWater ? nil : touchRipples, enters: false)
-        return BuiltRow(item: id, box: box, content: BuiltRow.view(of: configuration(of: box), from: last))
+        let box = AgentRowBox(payload: payload, env: env, touchRipples: stillWater ? nil : touchRipples, enters: false, slices: slices)
+        return BuiltRow(item: id, box: box, content: BuiltRow.view(of: configuration(of: box), from: last), slices: slices)
     }
 
     private func updateVisibleCells() {

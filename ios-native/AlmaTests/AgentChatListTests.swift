@@ -672,4 +672,129 @@ final class AgentChatListTests: XCTestCase {
         XCTAssertTrue(row.content.isDescendant(of: cell))
         XCTAssertFalse(RowsAhead.takeBack(cell))
     }
+
+    // MARK: Rows built a slice at a time (RowSlices)
+
+    private static let longReply = (1...10).map { n in
+        n % 5 == 0 ? "```swift\nlet step = \(n)\nprint(step)\n```"
+            : "Paragraph \(n), with enough words in it to run over the end of the line and on to a second one of the page."
+    }.joined(separator: "\n\n")
+
+    /// Every fourth row a reply of ten blocks, the others a line.
+    private static func longContent() -> AgentListContent {
+        var c = AgentListContent()
+        c.paneID = "p"
+        c.live = (0..<80).map { i in
+            let text = i % 4 == 0 ? longReply : "Row \(i)"
+            return AgentChatGroup(items: [HerdrChatItem(.object(["id": .string("m\(i)"), "kind": "assistant", "text": .string(text)]))!])
+        }
+        return c
+    }
+
+    /// How high a long reply is in a cell that built it by itself.
+    private func longHeight() throws -> CGFloat {
+        let (stage, list, window) = try host(Self.longContent())
+        XCTAssertTrue(stage.handle.scroll(to: "m40", fraction: 0, animated: false))
+        settle(0.05)
+        let index = try XCTUnwrap(list.ids.firstIndex(of: "m40"))
+        let height = try XCTUnwrap(list.collectionView.cellForItem(at: IndexPath(item: index, section: 0))).bounds.height
+        window.isHidden = true
+        return height
+    }
+
+    /// A page that moves has the long reply it comes to built a block at a
+    /// time, and shows it all, as high as a cell would have made it.
+    func testALongReplyIsBuiltABlockAtATimeWhileThePageMoves() throws {
+        let height = try longHeight()
+        XCTAssertGreaterThan(height, 400)
+        let (_, list, _) = try host(Self.longContent())
+        var cut: Set<String> = []
+        var met: Set<String> = []
+        // Off the end first: a page that close to it is taken back there.
+        scroll(list, by: -300)
+        XCTAssertFalse(list.follow)
+        let from = list.collectionView.contentOffset.y
+        for _ in 0..<700 {
+            scroll(list, by: -4)
+            settle(0.004)
+            cut.formUnion(waiting(list).filter { !$0.isWhole }.compactMap { $0.item as? String })
+            XCTAssertLessThan(waiting(list).filter { !$0.isWhole }.count, 2, "one at a time")
+            for cell in list.collectionView.visibleCells {
+                guard let row = RowsAhead.row(in: cell), let id = row.item as? String, cut.contains(id) else { continue }
+                XCTAssertTrue(row.isWhole, "\(id) is shown cut short")
+                XCTAssertEqual(cell.bounds.height, height, accuracy: 1, id)
+                met.insert(id)
+            }
+        }
+        XCTAssertLessThan(list.collectionView.contentOffset.y, from - 1500)
+        XCTAssertGreaterThan(cut.count, 1)
+        XCTAssertGreaterThan(met.count, 1)
+        expectNoBareCells(list, "after a long scroll")
+    }
+
+    /// The page gets to a reply before all of it is there: the rest of it
+    /// is built at once.
+    func testAReplyReachedEarlyIsShownWhole() throws {
+        let height = try longHeight()
+        let (_, list, _) = try host(Self.longContent())
+        var found = 0
+        for _ in 0..<60 where found < 3 {
+            for _ in 0..<40 where !waiting(list).contains(where: { !$0.isWhole }) {
+                scroll(list, by: -10)
+                settle(0.004)
+            }
+            guard let row = waiting(list).first(where: { !$0.isWhole }), let id = row.item as? String else { continue }
+            let index = try XCTUnwrap(list.ids.firstIndex(of: id))
+            while list.collectionView.cellForItem(at: IndexPath(item: index, section: 0)) == nil,
+                  list.collectionView.contentOffset.y > 0 { scroll(list, by: -200) }
+            let cell = try XCTUnwrap(list.collectionView.cellForItem(at: IndexPath(item: index, section: 0)))
+            XCTAssertTrue(RowsAhead.row(in: cell) === row, "\(id) was built again")
+            XCTAssertTrue(row.isWhole)
+            XCTAssertEqual(cell.bounds.height, height, accuracy: 1, id)
+            expectNoBareCells(list, "\(id) met early")
+            found += 1
+        }
+        XCTAssertEqual(found, 3)
+    }
+
+    /// Nobody waits with half a reply: a page at rest has them whole.
+    func testAPageAtRestHasItsRowsWhole() throws {
+        let height = try longHeight()
+        let (_, list, _) = try host(Self.longContent())
+        for _ in 0..<30 { scroll(list, by: -8); settle(0.004) }
+        settle(3)
+        XCTAssertFalse(waiting(list).isEmpty)
+        XCTAssertTrue(waiting(list).allSatisfy(\.isWhole))
+        // And as high as they will be: how far ahead the page has rows goes
+        // by it.
+        let long = waiting(list).filter { ($0.item as? String).flatMap { Int($0.dropFirst()) }.map { $0 % 4 == 0 } ?? false }
+        XCTAssertFalse(long.isEmpty)
+        for row in long { XCTAssertEqual(row.height, height, accuracy: 1, "\(row.item)") }
+    }
+
+    func testSlicesGrowABlockAtATime() {
+        let blocks = MarkdownCache.blocks(Self.longReply, streaming: false)
+        XCTAssertEqual(blocks.count, 10)
+        let slices = RowSlices()
+        XCTAssertTrue(slices.head(blocks).isEmpty)
+        for n in 1...10 {
+            XCTAssertFalse(slices.isWhole)
+            slices.grow()
+            XCTAssertEqual(slices.head(blocks).map(\.id), blocks.prefix(n).map(\.id))
+        }
+        XCTAssertTrue(slices.isWhole)
+    }
+
+    func testAReplyReachedEarlyHasAllItsSlices() {
+        let blocks = MarkdownCache.blocks(Self.longReply, streaming: false)
+        let slices = RowSlices()
+        XCTAssertTrue(slices.head(blocks).isEmpty)
+        slices.finish()
+        XCTAssertEqual(slices.head(blocks).count, 10)
+        XCTAssertTrue(slices.isWhole)
+        // One of a single block is whole from the start.
+        let short = RowSlices()
+        XCTAssertEqual(short.head(Array(blocks.prefix(1))).count, 1)
+        XCTAssertTrue(short.isWhole)
+    }
 }

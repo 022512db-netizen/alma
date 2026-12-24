@@ -509,7 +509,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         view.addSubview(cv)
         collectionView = cv
         ahead.attach(to: view, list: cv)
-        ahead.step = { [weak self] in self?.buildAhead() ?? false }
+        ahead.step = { [weak self] moving in moving ? false : self?.buildAhead() ?? false }
         for gone in [UIApplication.didReceiveMemoryWarningNotification, UIApplication.didEnterBackgroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(letGoOfRowsAhead), name: gone, object: nil)
         }

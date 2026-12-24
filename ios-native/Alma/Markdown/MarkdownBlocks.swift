@@ -586,6 +586,7 @@ struct MarkdownText: View, Equatable {
     /// fading in (RevealMarkdown); none is plain.
     var tail: Double = 0
     @Environment(\.longReplyRows) private var continued
+    @Environment(\.rowSlices) private var slices
 
     // The text size comes in by the environment, which redraws it anyway.
     nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.streaming == b.streaming && a.tail == b.tail }
@@ -615,10 +616,12 @@ struct MarkdownText: View, Equatable {
     }
 
     private var blocksView: some View {
-        let blocks = MarkdownCache.blocks(text, streaming: streaming)
+        let all = MarkdownCache.blocks(text, streaming: streaming)
+        // Built ahead of the page, a block at a time (RowsAhead).
+        let blocks = slices?.head(all) ?? all
         return VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks) { block in
-                let live = streaming && block.id == blocks.count - 1
+                let live = streaming && block.id == all.count - 1
                 MarkdownBlockRow(block: block, live: live, tail: live ? tail : 0).equatable()
             }
         }
