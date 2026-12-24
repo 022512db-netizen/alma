@@ -13,6 +13,9 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--off); flex: none; }
   .dot.on { background: var(--ok); }
   p { margin: 8px 0 0; color: var(--mute); font-size: 12px; }
+  p:empty { display: none; }
+  a { display: inline-block; margin-top: 8px; color: var(--fg); font-size: 12px; text-underline-offset: 2px; }
+  [hidden] { display: none; }
   details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
   summary { cursor: default; color: var(--mute); font-size: 12px; }
   label { display: block; margin-top: 8px; font-size: 12px; color: var(--mute); }
@@ -25,6 +28,8 @@
   <h1><img src="icons/icon32.png" alt="">Alma Browser</h1>
   <div class="state"><span class="dot" id="dot"></span><span id="state">…</span></div>
   <p id="hint"></p>
+  <a id="get" href="https://alma.now/" target="_blank" hidden></a>
+  <button id="take" hidden></button>
   <details>
     <summary id="more"></summary>
     <label for="port" id="portLabel"></label>

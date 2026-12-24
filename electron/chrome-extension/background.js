@@ -9,6 +9,7 @@
 
 import { attach, attachedTabs, capture, detach, dropKept, forget, keep, onAttached, release, send, state } from "./cdp.js";
 import { closeOwn, listed, open, ours, run, said, tabFor } from "./agent.js";
+import { STORE } from "./build.js";
 
 const VERSION = chrome.runtime.getManifest().version;
 const PORT = 23001;
@@ -19,42 +20,63 @@ let ws = null;
 let retry = 1000;
 let connecting = false;
 let lastHeard = 0;
+let take = false; // the user chose this browser, whichever Alma works in now
 
 const saved = (keys) => chrome.storage.local.get(keys).catch(() => ({}));
+
+// copy names this copy of the extension: Alma works in one browser at a
+// time, and tells a socket that comes back from one of another browser (or
+// of another copy beside this one).
+let instance = "";
+async function copy() {
+  if (!instance) instance = (await saved(["instance"])).instance || "";
+  if (!instance) {
+    instance = crypto.randomUUID();
+    await chrome.storage.local.set({ instance }).catch(() => {});
+  }
+  return instance;
+}
 
 // the port and token Alma wrote beside this file when it put the extension
 // on disk, read anew each time: Alma may have written them again since
 async function written() {
+  if (STORE) return {};
   try { return await (await fetch(chrome.runtime.getURL("config.json"), { cache: "no-store" })).json(); } catch { return {}; }
 }
 
 // where is Alma's server: the port set in the popup, else the ones it may
-// be on. The first that answers says its token too.
+// be on. The first that answers says its token too, and whether it works
+// with another copy already (busy; browser is that one's, when not this).
 async function where() {
   const { relayPort, authToken, pinned } = await saved(["relayPort", "authToken", "pinned"]);
   const file = await written();
   const ports = pinned && relayPort ? [relayPort] : [file.port, relayPort, PORT];
   for (const port of new Set(ports.map(Number).filter((p) => p > 0))) {
     try {
-      const r = await fetch(`http://127.0.0.1:${port}/api/browser-relay/config`, { signal: AbortSignal.timeout(3000) });
+      const r = await fetch(`http://127.0.0.1:${port}/api/browser-relay/config?instance=${await copy()}`, { signal: AbortSignal.timeout(3000) });
       if (!r.ok) continue;
       const c = await r.json();
       if (!c || !c.token) continue;
       const at = { port: pinned ? port : c.port || port, token: c.token };
       if (at.port !== relayPort || at.token !== authToken) await chrome.storage.local.set({ relayPort: at.port, authToken: at.token }).catch(() => {});
-      return at;
+      return { ...at, busy: c.busy === true, browser: c.browser || "" };
     } catch {}
   }
-  return { port: relayPort || file.port || PORT, token: authToken || file.token || "" };
+  return { port: (pinned && relayPort) || file.port || relayPort || PORT, token: file.token || authToken || "" };
 }
 
 async function connect() {
   if (connecting || (ws && ws.readyState <= 1)) return;
   connecting = true;
-  const { port, token } = await where();
+  const { port, token, busy, browser } = await where();
+  if (busy && !take) {
+    connecting = false;
+    setStatus({ connected: false, port, busy, browser });
+    return later();
+  }
   let s;
   try {
-    s = new WebSocket(`ws://127.0.0.1:${port}/ws/browser-relay?token=${encodeURIComponent(token)}`);
+    s = new WebSocket(`ws://127.0.0.1:${port}/ws/browser-relay?token=${encodeURIComponent(token)}&instance=${await copy()}${take ? "&take=1" : ""}`);
   } catch {
     connecting = false;
     setStatus({ connected: false, port });
@@ -66,6 +88,7 @@ async function connect() {
   s.onopen = () => {
     clearTimeout(slow);
     connecting = false;
+    take = false;
     retry = 1000;
     lastHeard = Date.now();
     say({ type: "hello", version: VERSION, agent: navigator.userAgent });
@@ -135,10 +158,23 @@ chrome.runtime.onStartup.addListener(() => connect());
 chrome.runtime.onInstalled.addListener(() => connect());
 chrome.runtime.onMessage.addListener((m, _s, reply) => {
   if (m && m.type === "reconnect") {
+    take = m.take === true;
     again();
     reply({ ok: true });
   }
 });
+
+// The store's copy is updated by the browser, which waits for the worker to
+// stop, and a connected one never does: it goes as soon as no tab is held.
+if (STORE) {
+  let next = 0;
+  const go = () => {
+    clearTimeout(next);
+    if (attachedTabs().length) next = setTimeout(go, 30000);
+    else chrome.runtime.reload();
+  };
+  chrome.runtime.onUpdateAvailable.addListener(go);
+}
 
 // ---- commands --------------------------------------------------------------
 
@@ -168,8 +204,9 @@ async function command(method, p) {
       // an unpacked extension is read from its folder again; the answer goes
       // out first. A plain Chromium may have it from --load-extension, with
       // developer mode off: a reload there turns it off, so it is left for
-      // the browser's next start, which reads the folder anyway.
-      if (plainChromium()) return { version: VERSION, later: true };
+      // the browser's next start, which reads the folder anyway. The
+      // store's has no folder: the browser updates it.
+      if (STORE || plainChromium()) return { version: VERSION, later: true };
       setTimeout(() => chrome.runtime.reload(), 200);
       return { version: VERSION };
 

@@ -4,6 +4,7 @@
 // server: an agent's calls stay in a tab group of its own, and the tab the
 // user is looking at keeps the front, its page and its freedom from the
 // debugger throughout. And one from before 2.0 brings itself up to this one.
+// The Chrome Web Store's copy (build-chrome-store.mjs) does the same work.
 //
 //   NODE_PATH=…/node_modules node scripts/e2e-browser-extension.mjs [shot.jpg]
 //
@@ -31,11 +32,12 @@ const WebSocketServer = (() => {
 })();
 
 const step = m => console.log(`- ${m}`);
-const check = (ok, what, got) => {
+const checked = (ok, what, got) => {
     if (ok) return step(what);
     console.error(`FAIL ${what}${got === undefined ? '' : `\n     got: ${typeof got === 'string' ? got : JSON.stringify(got)}`}`);
     process.exit(1);
 };
+const check = checked;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---- pages --------------------------------------------------------------
@@ -59,6 +61,11 @@ const at = p => `http://127.0.0.1:${site.address().port}${p}`;
 
 const temp = name => realpathSync(mkdtempSync(path.join(tmpdir(), name)));
 const NEW = path.resolve('electron/chrome-extension');
+const STORE = (() => {
+    const out = temp('alma-store-');
+    execFileSync(process.execPath, [path.resolve('scripts/build-chrome-store.mjs'), out], { stdio: 'ignore' });
+    return path.join(out, 'extension');
+})();
 const tabIn = text => Number(/\bt(\d+)/.exec(text)[1]);
 
 // rig is a browser of its own with the extension of folder `from` in it, the
@@ -70,10 +77,12 @@ async function rig(from, name) {
     let n = 0;
     const waiting = new Map();
     it.gets = [];
+    it.drop = () => sock.close();
     const server = http.createServer((req, res) => {
         it.gets.push(req.url);
         res.setHeader('content-type', 'application/json');
-        res.end(req.url === '/api/browser-relay/config' ? JSON.stringify({ port: server.address().port, token: 'secret' }) : '{}');
+        const config = req.url.startsWith('/api/browser-relay/config?instance=');
+        res.end(config ? JSON.stringify({ port: server.address().port, token: 'secret', ...it.says }) : '{}');
     });
     new WebSocketServer({ server }).on('connection', (s, req) => {
         it.asked = req.url;
@@ -115,13 +124,19 @@ async function rig(from, name) {
     cpSync(from, it.ext, { recursive: true });
     if (from === NEW) writeFileSync(path.join(it.ext, 'config.json'), it.config);
     else {
+        // Neither the store's nor one from before 2.0 has a config.json: the
+        // default port is all they have to go by.
         const bg = path.join(it.ext, 'background.js');
-        writeFileSync(bg, readFileSync(bg, 'utf8').replace('port: 23001', `port: ${server.address().port}`));
+        const was = readFileSync(bg, 'utf8');
+        const now = was.replace(/(port: |PORT = )23001/, `$1${server.address().port}`);
+        if (now === was) throw new Error('no default port in background.js');
+        writeFileSync(bg, now);
     }
     it.ctx = await chromium.launchPersistentContext(temp('alma-chrome-'), {
         channel: 'chromium',
         headless: !process.env.HEADED,
         viewport: null,
+        locale: 'en-US', // the popup speaks the browser's language
         args: [`--disable-extensions-except=${it.ext}`, `--load-extension=${it.ext}`],
     });
     // Playwright closes a page's dialogs by itself unless someone listens.
@@ -170,12 +185,14 @@ const said = async it => {
 
 // ---- agents ----------------------------------------------------------------
 
-async function agents() {
-    const it = await rig(NEW, 'agents');
+async function agents(from, name) {
+    const it = await rig(from, name);
+    const check = (ok, what, got) => checked(ok, `${name}: ${what}`, got);
     const { call, request, tabs, undisturbed } = it;
     await said(it);
     check(it.hello && it.hello.version, `connects by the port Alma wrote beside it, and says its version (${it.hello?.version})`, it.hello);
-    check(it.asked.endsWith('?token=secret'), 'with the token', it.asked);
+    const me = /\?token=secret&instance=([0-9a-f-]{36})$/.exec(it.asked)?.[1];
+    check(me && it.gets.includes(`/api/browser-relay/config?instance=${me}`), 'with the token, and which copy it is', { asked: it.asked, gets: it.gets });
     await undisturbed('before anything');
     const user = it.user;
 
@@ -219,7 +236,7 @@ async function agents() {
     r = await call('chat-a', 'screenshot');
     const image = r.content.find(c => c.type === 'image');
     check(image && image.data.length > 2000, 'a picture of a tab behind the user’s', r.text);
-    if (process.argv[2]) writeFileSync(process.argv[2], Buffer.from(image.data, 'base64'));
+    if (process.argv[2] && from === NEW) writeFileSync(process.argv[2], Buffer.from(image.data, 'base64'));
     await undisturbed('after all of it');
 
     // The older calls (selectors, HTTP routes), with a session and without.
@@ -234,10 +251,29 @@ async function agents() {
     await undisturbed('after the older calls');
 
     // Loaded by a flag, as Alma starts a Chromium itself: a reload would turn
-    // it off there, so it isn't done.
+    // it off there, so it isn't done. (The store's never does it when told.)
     t = await request('ext.reload', {});
     await sleep(1000);
     check(t.later === true && it.sockets === 1 && (await tabs()).length > 1, 'told to reload where that would turn it off, it stays', t);
+
+    // Alma works in another browser now: this one waits, its popup says where
+    // Alma is, and the button there brings it back.
+    it.says = { busy: true, browser: 'Microsoft Edge' };
+    it.drop();
+    const popup = await it.ctx.newPage();
+    await popup.setViewportSize({ width: 280, height: 200 });
+    await popup.goto(`${it.origin}/popup.html`);
+    await popup.waitForFunction(() => /Microsoft Edge/.test(document.getElementById('state').textContent), null, { timeout: 15000 }).catch(() => {});
+    const shown = await popup.evaluate(() => [...document.querySelectorAll('#state, #hint, #get, #take')].filter(e => e.offsetHeight).map(e => e.textContent));
+    check(JSON.stringify(shown) === '["Alma is using Microsoft Edge","Use this browser"]', 'the popup says which browser Alma is using', shown);
+    if (process.env.POPUP_SHOT) await popup.screenshot({ path: `${process.env.POPUP_SHOT}-${name}-busy.png` });
+    await sleep(3000);
+    check(it.sockets === 1, 'and it doesn’t come in by itself', it.sockets);
+    await popup.click('#take');
+    for (let i = 0; it.sockets < 2 && i < 100; i++) await sleep(100);
+    check(it.asked.endsWith(`&instance=${me}&take=1`), 'until the user picks it, as the same copy', it.asked);
+    await popup.waitForFunction(() => /Connected/.test(document.getElementById('state').textContent), null, { timeout: 5000 }).catch(() => {});
+    check(/Connected/.test(await popup.textContent('#state')), 'connected again', await popup.textContent('#state'));
     await it.ctx.close();
 }
 
@@ -328,6 +364,6 @@ async function upgrade() {
     await it.ctx.close();
 }
 
-await Promise.all([agents(), person(), upgrade()]);
+await Promise.all([agents(NEW, 'folder'), agents(STORE, 'store'), person(), upgrade()]);
 console.log('ok');
 process.exit(0);

@@ -9,6 +9,7 @@
 // action waits a person's moment after the last one.
 
 import { send, sleep } from "./cdp.js";
+import { keyOf } from "./layout.js";
 
 const rand = (a, b) => a + Math.random() * (b - a);
 // a normal draw (Box–Muller), for what clusters around a value
@@ -31,6 +32,9 @@ export async function pace(t) {
 export function done(t) {
   t.lastInput = Date.now();
 }
+
+// rest is the moment (a to b ms) between two parts of one action
+export const rest = (a, b) => sleep(rand(a, b));
 
 // aim is where on a box [x0, y0, x1, y1] to put the mouse: near the middle,
 // rarely the exact middle, never at the edges
@@ -115,8 +119,10 @@ export async function drag(t, p, q) {
 }
 
 // wheel scrolls by (dx, dy) at (x, y) a wheel notch at a time, the mouse
-// moved there first
+// moved there first, a little off the spot, where a hand rests
 export async function wheel(t, x, y, dx, dy) {
+  x += rand(-30, 30);
+  y += rand(-30, 30);
   if (!t.mouse || Math.hypot(t.mouse.x - x, t.mouse.y - y) > 40) await move(t, x, y);
   const total = Math.abs(dx) + Math.abs(dy);
   const notch = 100;
@@ -133,22 +139,6 @@ export async function wheel(t, x, y, dx, dy) {
 }
 
 // ---- keys ----------------------------------------------------------------
-
-// a US layout: the key a character is on, and whether Shift is held
-const SHIFTED = { "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0", "_": "-", "+": "=", "{": "[", "}": "]", "|": "\\", ":": ";", "\"": "'", "<": ",", ">": ".", "?": "/", "~": "`" };
-const PUNCT = { "-": ["Minus", 189], "=": ["Equal", 187], "[": ["BracketLeft", 219], "]": ["BracketRight", 221], "\\": ["Backslash", 220], ";": ["Semicolon", 186], "'": ["Quote", 222], ",": ["Comma", 188], ".": ["Period", 190], "/": ["Slash", 191], "`": ["Backquote", 192], " ": ["Space", 32] };
-
-// keyOf is the key a character is typed with on a US keyboard, or null
-// when it isn't on one
-export function keyOf(ch) {
-  let base = ch, shift = false;
-  if (/^[A-Z]$/.test(ch)) { base = ch.toLowerCase(); shift = true; }
-  else if (SHIFTED[ch]) { base = SHIFTED[ch]; shift = true; }
-  if (/^[a-z]$/.test(base)) return { key: ch, code: "Key" + base.toUpperCase(), keyCode: base.toUpperCase().charCodeAt(0), shift };
-  if (/^[0-9]$/.test(base)) return { key: ch, code: "Digit" + base, keyCode: base.charCodeAt(0), shift };
-  if (PUNCT[base]) return { key: ch, code: PUNCT[base][0], keyCode: PUNCT[base][1], shift };
-  return null;
-}
 
 // text typed through an input method: Chinese, Japanese, Korean
 const IME = /[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯　-〿＀-￯]/;

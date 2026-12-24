@@ -27,7 +27,7 @@ import (
 )
 
 // callTimeout is how long an agent's call may take: a wait can be a minute,
-// and a long text is typed at a person's pace.
+// and a long text is typed key by key.
 const callTimeout = 150 * time.Second
 
 // Codes of a call that never reached the browser. The CLI and the chat's
@@ -209,12 +209,41 @@ func (h *Hub) waitBack(ctx context.Context) bool {
 
 // ---- which extension is there --------------------------------------------
 
+// holdFor is how long the copy Alma worked with last has to come back before
+// another takes its place. One that waits asks every 15 seconds.
+var holdFor = 20 * time.Second
+
+// taken is whether Alma works with another copy of the extension than this
+// one, and in which browser. Alma works in one browser at a time: with two
+// (or the store's copy beside one added by hand) each new socket would take
+// it from the other, over and over. A copy from before 2.1 names no instance
+// and is told by its id alone.
+func (h *Hub) taken(instance, origin string) (browser string, taken bool) {
+	last := h.lastSeen()
+	live := h.Connected() // lets go of one that went silent
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c := h.cur; live && c != nil {
+		if instance != "" && c.instance != "" {
+			return browserName(c.agent), instance != c.instance
+		}
+		return browserName(c.agent), origin != "" && c.origin != "" && origin != c.origin
+	}
+	if instance == "" || last == nil || last.Instance == "" || instance == last.Instance {
+		return "", false
+	}
+	return last.Browser, h.now().Sub(h.goneAt) < holdFor
+}
+
 // seen is the extension last connected, kept across runs: with none, the
 // user has yet to install it; with one, its browser is only closed.
 type seen struct {
 	Version string `json:"version,omitempty"`
 	Browser string `json:"browser,omitempty"`
-	At      int64  `json:"at"`
+	// Instance is which copy it was: after a start of either side, the one
+	// Alma worked with last gets it back (taken).
+	Instance string `json:"instance,omitempty"`
+	At       int64  `json:"at"`
 }
 
 func (h *Hub) seenFile() string {
@@ -241,8 +270,8 @@ func (h *Hub) lastSeen() *seen {
 	return h.seen
 }
 
-func (h *Hub) saw(version, agent string) {
-	s := &seen{Version: version, Browser: browserName(agent), At: h.now().UnixMilli()}
+func (h *Hub) saw(version, agent, instance string) {
+	s := &seen{Version: version, Browser: browserName(agent), Instance: instance, At: h.now().UnixMilli()}
 	h.seenMu.Lock()
 	defer h.seenMu.Unlock()
 	h.seen, h.seenRead = s, true
@@ -296,9 +325,9 @@ func (h *Hub) settled(c *client) {
 // from another folder isn't asked for ever.
 func (h *Hub) greet(c *client) {
 	h.mu.Lock()
-	version, agent, origin := c.version, c.agent, c.origin
+	version, agent, origin, instance := c.version, c.agent, c.origin, c.instance
 	h.mu.Unlock()
-	h.saw(version, agent)
+	h.saw(version, agent, instance)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	h.refreshExtension(ctx)

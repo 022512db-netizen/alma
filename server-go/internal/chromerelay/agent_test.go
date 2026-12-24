@@ -29,6 +29,7 @@ func (e *ext) hello(version, agent string) {
 // read them after its test is over).
 func init() {
 	helloWait, awayWait, awayPoll = 60*time.Millisecond, 400*time.Millisecond, 5*time.Millisecond
+	holdFor = 300 * time.Millisecond
 }
 
 func (f *fixture) post(t *testing.T, path, body string, header ...string) (int, *jsonx.Object) {

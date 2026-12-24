@@ -168,11 +168,21 @@ func (h *Hub) extensionPath(w http.ResponseWriter, r *http.Request, body []byte,
 }
 
 // Config is GET /api/browser-relay/config for a request the Origin check
-// let through: the public port and the token.
+// let through: the public port and the token, and to a copy of the extension
+// other than the one Alma works with, that it is busy (and in which browser,
+// when that isn't the one asking).
 func (h *Hub) Config(w http.ResponseWriter, r *http.Request) {
 	o := jsonx.NewObject()
 	o.Set("port", float64(h.cfg.PublicPort))
 	o.Set("token", h.Token(r.Context()))
+	if instance, ok := queryParam(r.RequestURI, "instance"); ok {
+		if browser, taken := h.taken(instance, r.Header.Get("Origin")); taken {
+			o.Set("busy", true)
+			if browser != "" && browser != browserName(r.UserAgent()) {
+				o.Set("browser", browser)
+			}
+		}
+	}
 	httpx.JSON(w, r, http.StatusOK, o)
 }
 

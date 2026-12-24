@@ -27,6 +27,16 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	instance, _ := queryParam(r.RequestURI, "instance")
+	origin := r.Header.Get("Origin")
+	if _, taken := h.taken(instance, origin); taken {
+		// The user's choice, in the extension's popup, is the only thing that
+		// takes Alma from a copy that has it.
+		if v, _ := queryParam(r.RequestURI, "take"); v != "1" {
+			http.Error(w, "Alma is working with another copy of the extension", http.StatusConflict)
+			return
+		}
+	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
 		CompressionMode:    websocket.CompressionDisabled,
@@ -36,7 +46,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(100 << 20)
 	c := newClient(conn, h.onClientDead)
-	c.origin = r.Header.Get("Origin")
+	c.origin, c.instance = origin, instance
 	if h.cfg.Revoked != nil && h.cfg.Revoked(r) {
 		c.closeAfterQueued(4403, "device_revoked")
 		c.wait()
@@ -139,6 +149,7 @@ type client struct {
 	// Liveness timestamps owned by Hub.mu.
 	lastActivity time.Time
 	origin       string    // chrome-extension://<id>
+	instance     string    // which copy of it, in which browser ("": from before 2.1)
 	since        time.Time // when it connected
 	version      string    // what its hello said ("": none yet, or from before 2.0)
 	agent        string    // its browser's user agent

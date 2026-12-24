@@ -66,6 +66,7 @@ function fakeChrome(tabs: Tab[], brands: string[]) {
         message: event(),
     };
     const reload = vi.fn();
+    const status: unknown[] = [];
     const get = async (id: number) => {
         const t = tabs.find(x => x.id === id);
         if (!t) throw new Error(`No tab with id: ${id}.`);
@@ -73,14 +74,17 @@ function fakeChrome(tabs: Tab[], brands: string[]) {
     };
     const chrome = {
         runtime: {
-            getManifest: () => ({ version: '2.0.0' }),
+            getManifest: () => ({ version: '2.1.0' }),
             getURL: (p: string) => `chrome-extension://x/${p}`,
             onStartup: event(),
             onInstalled: event(),
             onMessage: on.message,
             reload,
         },
-        storage: { local: { get: async () => ({}), set: async () => {} }, session: { get: async () => ({}), set: async () => {} } },
+        storage: {
+            local: { get: async () => ({ instance: ME }), set: async () => {} },
+            session: { get: async () => ({}), set: async (o: { status?: unknown }) => void (o.status && status.push(o.status)) },
+        },
         action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
         alarms: { create: () => {}, onAlarm: on.alarm },
         windows: { getLastFocused: async () => ({ id: 1, focused: true }), update: async () => {} },
@@ -116,18 +120,22 @@ function fakeChrome(tabs: Tab[], brands: string[]) {
     };
     vi.stubGlobal('chrome', chrome);
     vi.stubGlobal('navigator', { userAgent: 'Chrome/140', userAgentData: { brands: ['Not?A_Brand', 'Chromium', ...brands].map(brand => ({ brand })) } });
-    return { on, reload, tabs };
+    return { on, reload, tabs, status };
 }
+
+// This copy of the extension, as it named itself the first time.
+const ME = 'copy-1';
 
 const mine = (id: number): Tab => ({ id, url: 'https://example.com/', title: 'Example', windowId: 1, groupId: -1, active: true });
 
 // load runs the extension anew; config is how Alma's server answers it.
-async function load(tabs: Tab[] = [], { config, brands = ['Google Chrome'] }: { config?: Promise<unknown>; brands?: string[] } = {}) {
+async function load(tabs: Tab[] = [], { config, brands = ['Google Chrome'], says = {} }: { config?: Promise<unknown>; brands?: string[]; says?: object } = {}) {
     const h = fakeChrome(tabs, brands);
     vi.stubGlobal('fetch', async (url: string) => {
         if (url.startsWith('chrome-extension:')) return { ok: true, json: async () => ({ port: 23456, token: 'old' }) };
         await config;
-        return { ok: true, json: async () => ({ port: 23456, token: 'tok-test' }) };
+        expect(url).toBe(`http://127.0.0.1:23456/api/browser-relay/config?instance=${ME}`);
+        return { ok: true, json: async () => ({ port: 23456, token: 'tok-test', ...says }) };
     });
     await import(/* @vite-ignore */ BACKGROUND);
     return h;
@@ -173,12 +181,39 @@ describe('chrome-extension/background.js', () => {
         expect(sockets).toHaveLength(0);
         answer();
         await soon();
-        expect(sockets.map(s => s.url)).toEqual(['ws://127.0.0.1:23456/ws/browser-relay?token=tok-test']);
+        expect(sockets.map(s => s.url)).toEqual([`ws://127.0.0.1:23456/ws/browser-relay?token=tok-test&instance=${ME}`]);
+    });
+
+    it('waits while Alma works in another browser, until the user picks this one', async () => {
+        const says = { busy: true, browser: 'Microsoft Edge' };
+        const { on, status } = await load([], { says });
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(sockets).toHaveLength(0);
+        expect(status.at(-1)).toMatchObject({ connected: false, busy: true, browser: 'Microsoft Edge' });
+        on.message.fire({ type: 'reconnect', take: true }, {}, () => {});
+        await soon();
+        expect(sockets.map(s => s.url)).toEqual([`ws://127.0.0.1:23456/ws/browser-relay?token=tok-test&instance=${ME}&take=1`]);
+        sockets[0].open();
+        expect(status.at(-1)).toMatchObject({ connected: true });
+        // Taken back over there: it waits again, and takes nothing by itself.
+        sockets[0].gone();
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(sockets).toHaveLength(1);
+    });
+
+    it('comes in by itself once the other is gone', async () => {
+        const says: { busy?: boolean } = { busy: true };
+        await load([], { says });
+        await vi.advanceTimersByTimeAsync(20_000);
+        delete says.busy;
+        await vi.advanceTimersByTimeAsync(16_000);
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0].url).not.toContain('take');
     });
 
     it('says its version first', async () => {
         const { ws } = await connected();
-        expect(ws.sent[0]).toEqual({ type: 'hello', version: '2.0.0', agent: 'Chrome/140' });
+        expect(ws.sent[0]).toEqual({ type: 'hello', version: '2.1.0', agent: 'Chrome/140' });
     });
 
     it('a closed tab is not in the status it sends', async () => {
@@ -247,7 +282,7 @@ describe('chrome-extension/background.js', () => {
         ['Google Chrome for Testing', false],
     ])('told to reload in %s: %s', async (brand, does) => {
         const { ws, reload } = await connected([], { brands: [brand] });
-        expect(await ask(ws, 'ext.reload')).toMatchObject({ result: { version: '2.0.0' } });
+        expect(await ask(ws, 'ext.reload')).toMatchObject({ result: { version: '2.1.0' } });
         expect(reload).toHaveBeenCalledTimes(does ? 1 : 0);
     });
 });

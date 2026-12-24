@@ -1,7 +1,8 @@
 // Keys as Input.dispatchKeyEvent wants them. A press is a name ("Enter",
 // "a", "ArrowDown") or a chord ("Control+a", "Meta+Shift+K").
 
-import { send, sleep } from "./cdp.js";
+import { send } from "./cdp.js";
+import { rest } from "./human.js";
 
 const KEYS = {
   Enter: { code: "Enter", keyCode: 13, text: "\r" },
@@ -79,14 +80,12 @@ export async function press(t, combo) {
   if (/Left$/.test(k.code)) k.location = 1;
   const commands = [];
   if (mac && (modifiers & 4) && MAC_COMMANDS[k.key.toLowerCase()]) commands.push(MAC_COMMANDS[k.key.toLowerCase()]);
-  // held as a hand holds them: the modifiers a moment first, the key
-  // down for as long as a press lasts
-  const hold = (a, b) => sleep(a + Math.random() * (b - a));
+  // the modifiers go down a moment before the key and come up after it
   let held = 0;
   for (const m of mods) {
     held |= MODS[m];
     await send(t.tabId, "Input.dispatchKeyEvent", { type: "rawKeyDown", modifiers: held, key: m, code: KEYS[m].code, location: 1, windowsVirtualKeyCode: KEYS[m].keyCode });
-    await hold(30, 80);
+    await rest(30, 80);
   }
   // a chord with Control, Alt or Meta types no text
   const typed = k.text && !(modifiers & 7);
@@ -96,10 +95,10 @@ export async function press(t, combo) {
     ...(typed ? { text: k.text, unmodifiedText: k.text } : {}),
     ...(commands.length ? { commands } : {}),
   });
-  await hold(50, 120);
+  await rest(50, 120);
   await send(t.tabId, "Input.dispatchKeyEvent", { type: "keyUp", modifiers, key: k.key, code: k.code, location: k.location || 0, windowsVirtualKeyCode: k.keyCode });
   for (const m of mods.reverse()) {
-    await hold(20, 60);
+    await rest(20, 60);
     held &= ~MODS[m];
     await send(t.tabId, "Input.dispatchKeyEvent", { type: "keyUp", modifiers: held, key: m, code: KEYS[m].code, location: 1, windowsVirtualKeyCode: KEYS[m].keyCode });
   }

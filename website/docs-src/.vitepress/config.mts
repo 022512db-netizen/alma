@@ -167,6 +167,7 @@ export default defineConfig({
               text: 'Community',
               items: [
                 { text: 'Contributors', link: '/contributors' },
+                { text: 'Extension Privacy', link: '/privacy' },
               ]
             }
           ],
@@ -303,6 +304,7 @@ export default defineConfig({
               text: '社区',
               items: [
                 { text: '贡献者', link: '/zh/contributors' },
+                { text: '扩展隐私政策', link: '/zh/privacy' },
               ]
             }
           ],

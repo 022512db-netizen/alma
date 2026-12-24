@@ -66,11 +66,17 @@ alma browser screenshot
 
 A `ref` belongs to the snapshot it came from. After the page changes, take a new snapshot. `alma browser help` lists every command.
 
+## Your data
+
+The extension talks only to Alma on the same computer. What it reads and where that goes is in its [privacy policy](/privacy).
+
 ## If something is off
 
 **The chat says to open your browser.** The extension is installed and the browser is closed. Open it and the chat goes on.
 
 **The extension says "Not connected to Alma".** Check that Alma is running on this computer. It connects by itself within a few seconds.
+
+**The extension says "Alma is using another browser".** Alma works in one browser at a time. Press **Use this browser** to move it here.
 
 **"Reload the extension once."** The browser still runs an old version. Press the reload button on Alma's card on the extensions page. Later versions update by themselves.
 

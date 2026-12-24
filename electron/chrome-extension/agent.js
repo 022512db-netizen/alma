@@ -4,7 +4,8 @@
 // forward. The tools an agent calls (`alma browser …`) run from here.
 //
 // This, cdp.js, human.js, keys.js and snapshot.js follow Magpie Browser's
-// extension: a fix made in one is worth a look in the other.
+// extension: a fix made in one is worth a look in the other. The Chrome Web
+// Store's build has input.js in human.js's place (scripts/build-chrome-store.mjs).
 
 import { attach, attachedTabs, capture, fault, forget, hold, read, release, releaseAll, send, settle, sized, sleep, state, viewport, waitLoad, watch, watchConsole } from "./cdp.js";
 import { find, take } from "./snapshot.js";
@@ -380,8 +381,7 @@ async function point(t, el) {
   const q = quads[0];
   const xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]];
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  // somewhere near the middle, as a person aims, then other spots when
-  // something covers it
+  // near the middle first, then other spots when something covers it
   const a = human.aim(x0, y0, x1, y1);
   const tries = [[(a.x - x0) / (x1 - x0 || 1), (a.y - y0) / (y1 - y0 || 1)], [0.5, 0.5], [0.3, 0.5], [0.7, 0.5], [0.5, 0.3], [0.5, 0.7], [0.2, 0.2], [0.8, 0.8]];
   let cover = "";
@@ -611,8 +611,8 @@ const TOOLS = {
     const t = await ready(session, args);
     const el = await find(t, args.ref);
     return act(t, `Typed into ${el.ref}${args.submit ? " and pressed Enter" : ""}.`, async () => {
-      // into the field as a person goes: a click on it, its old text
-      // selected and taken out with Backspace, then the keys
+      // a click on the field, its old text selected and taken out with
+      // Backspace, then the keys
       const p = await point(t, el).catch(() => null);
       if (p) await mouse(t, p.x, p.y);
       const kind = await call(t, el, `function(clear) {
@@ -637,9 +637,9 @@ const TOOLS = {
       }`, [args.clear !== false]);
       if (!kind) throw fault("UNACTIONABLE", `${el.ref} (${el.role} "${el.name}") doesn't take text: click the field itself`);
       if (args.clear !== false && !kind.endsWith("empty")) {
-        await sleep(120 + Math.random() * 200);
+        await human.rest(120, 320);
         await keyPress(t, "Backspace");
-        await sleep(150 + Math.random() * 250);
+        await human.rest(150, 400);
       }
       const progress = {};
       const job = (async () => {
@@ -656,20 +656,18 @@ const TOOLS = {
       async function typeIn() {
         if (args.text) await human.type(t, args.text, { progress, newline: kind.startsWith("line ") || kind === "line" ? "" : "Shift+Enter", press: (k) => keyPress(t, k) });
         if (args.submit) {
-          // a look over what was typed before sending it
-          await sleep(250 + Math.random() * 450);
+          await human.rest(250, 700);
           await keyPress(t, "Enter");
         }
       }
-      // a long text is typed at a person's pace, longer than a call may
-      // wait: the call answers and the typing goes on, and the tab's next
-      // call waits for it
+      // a long text takes longer to type than a call may wait: the call
+      // answers and the typing goes on, and the tab's next call waits for it
       const finished = await Promise.race([job.then(() => true), sleep(TYPE_WAIT_MS).then(() => false)]);
       if (finished) return "";
       t.typing = job.then(() => { t.typingFailed = null; }, (e) => { t.typingFailed = String(e && e.message || e).slice(0, 200); })
         .finally(() => { t.typing = null; human.done(t); if (!running) release(t.tabId); });
       t.typingEnds = Date.now() + human.typingTime([...args.text].slice(progress.done).join(""));
-      return `Typing into ${el.ref}: ${progress.done} of ${progress.of} characters so far. The rest goes in at a person's pace, about ${Math.ceil((t.typingEnds - Date.now()) / 1000)}s more${args.submit ? ", then Enter" : ""}; the next call in this tab waits for it.`;
+      return `Typing into ${el.ref}: ${progress.done} of ${progress.of} characters so far. The rest takes about ${Math.ceil((t.typingEnds - Date.now()) / 1000)}s more${args.submit ? ", then Enter" : ""}; the next call in this tab waits for it.`;
     }, el);
   },
 
@@ -733,8 +731,7 @@ const TOOLS = {
     const dx = dir === "left" ? -amount : dir === "right" ? amount : 0;
     const dy = dir === "up" ? -amount : dir === "down" ? amount : 0;
     return act(t, `Scrolled ${dir} ${amount}px.`, async () => {
-      // a little off the middle, where a hand rests
-      await human.wheel(t, x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60, dx, dy);
+      await human.wheel(t, x, y, dx, dy);
       await sleep(250);
       const [sx, sy, h, ih] = await read(t, "[scrollX, scrollY, document.documentElement.scrollHeight, innerHeight]");
       return `Scrolled ${dir} ${amount}px; the page is at ${Math.round(sy)} of ${Math.max(0, h - ih)}px down${sx ? `, ${Math.round(sx)}px across` : ""}.`;
@@ -871,7 +868,7 @@ const TOOLS = {
     if (await watchConsole(t)) {
       await sleep(300);
       if (!t.logs.some((l) => l.level !== "network")) {
-        return { content: [text("Alma reads this tab's console from now on (it is off until asked for, since a site can tell it is read). What the page logs next shows here: do what logs it, then run console again." + (t.logs.length ? "\n\n" + t.logs.map((l) => `[${new Date(l.at).toISOString().slice(11, 19)}] ${l.level}: ${l.text}`).join("\n") : ""))] };
+        return { content: [text("Alma reads this tab's console from now on (it is off until asked for). What the page logs next shows here: do what logs it, then run console again." + (t.logs.length ? "\n\n" + t.logs.map((l) => `[${new Date(l.at).toISOString().slice(11, 19)}] ${l.level}: ${l.text}`).join("\n") : ""))] };
       }
     }
     const levels = args.level === "errors" ? ["error", "assert"] : args.level === "network" ? ["network"] : null;
