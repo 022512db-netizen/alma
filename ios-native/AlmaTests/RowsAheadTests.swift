@@ -267,6 +267,84 @@ final class RowsAheadTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(ready.min()), bottom)
     }
 
+    private static let longReply = (1...10).map { n in
+        n % 5 == 0 ? "```swift\nlet step = \(n)\nprint(step)\n```"
+            : "Paragraph \(n), with enough words in it to run over the end of the line and on to a second one of the page."
+    }.joined(separator: "\n\n")
+
+    /// Every fourth message a reply of ten blocks, the others a line.
+    private static let longReplies = Dictionary(uniqueKeysWithValues: (0..<80).map { ($0, $0 % 4 == 1 ? longReply : "Row \($0)") })
+
+    /// Whether a cell shows one of the long replies, by what its box holds.
+    private func isLong(_ row: BuiltRow) -> Bool {
+        (row.box as? CellPayloadBox)?.payload.message.parts.contains { $0.text == Self.longReply } ?? false
+    }
+
+    private func id(_ row: BuiltRow) -> String {
+        (row.box as? CellPayloadBox)?.payload.message.id ?? "-"
+    }
+
+    /// A page that moves has the long reply it comes to built a block at a
+    /// time (RowSlices), and shows all of it, as high as a cell makes it.
+    func testALongReplyIsBuiltABlockAtATimeWhileThePageMoves() async throws {
+        let (_, vc, cv) = try await open(count: 80, changed: Self.longReplies, wait: 1.2)
+        // Off the end first: a page that close to it is taken back there.
+        scroll(cv, by: -300)
+        let from = cv.contentOffset.y
+        // By the reply's id; the row itself, for what the cell shows is that
+        // very row and not one built again.
+        var cut: [String: BuiltRow] = [:]
+        var met: [String: CGFloat] = [:]
+        var again: Set<String> = []
+        for _ in 0..<2000 where met.count < 3 {
+            scroll(cv, by: -4)
+            try await Task.sleep(for: .milliseconds(4))
+            let partial = waiting(vc).filter { !$0.isWhole }
+            XCTAssertLessThan(partial.count, 2, "one at a time")
+            for row in partial { cut[id(row)] = row }
+            for cell in cv.visibleCells {
+                guard let row = row(cell), let ahead = cut[id(row)] else { continue }
+                XCTAssertTrue(isLong(row))
+                XCTAssertTrue(row.isWhole, "shown cut short")
+                if row !== ahead { again.insert(id(row)) }
+                met[id(row)] = cell.bounds.height
+            }
+        }
+        let seen = "cut \(cut.keys.sorted()) met \(met.keys.sorted()) again \(again.sorted()) moved \(from - cv.contentOffset.y)"
+        XCTAssertGreaterThan(met.count, 2, seen)
+        XCTAssertTrue(again.isEmpty, seen)
+        // The same reply in a cell that built it by itself.
+        vc.ahead.letGoAll()
+        cv.setContentOffset(CGPoint(x: 0, y: cv.contentSize.height / 2), animated: false)
+        cv.layoutIfNeeded()
+        let own = try XCTUnwrap(cv.visibleCells.first { row($0).map { isLong($0) && $0.slices == nil } ?? false })
+        XCTAssertGreaterThan(own.bounds.height, 400)
+        for height in met.values { XCTAssertEqual(height, own.bounds.height, accuracy: 1) }
+    }
+
+    /// The page gets to a reply before all of it is there: the rest of it
+    /// is built at once.
+    func testAReplyReachedEarlyIsShownWhole() async throws {
+        let (_, vc, cv) = try await open(count: 80, changed: Self.longReplies, wait: 1.2)
+        scroll(cv, by: -300)
+        var found = 0
+        for _ in 0..<60 where found < 3 {
+            for _ in 0..<40 where !waiting(vc).contains(where: { !$0.isWhole }) {
+                scroll(cv, by: -10)
+                try await Task.sleep(for: .milliseconds(4))
+            }
+            guard let early = waiting(vc).first(where: { !$0.isWhole }) else { continue }
+            func cell() -> UICollectionViewCell? { cv.visibleCells.first { row($0) === early } }
+            for _ in 0..<20 where cell() == nil && !early.spent { scroll(cv, by: -200) }
+            let shown = try XCTUnwrap(cell(), "built again")
+            XCTAssertTrue(early.isWhole)
+            XCTAssertGreaterThan(shown.bounds.height, 400)
+            XCTAssertEqual(shown.bounds.height, early.height, accuracy: 1)
+            found += 1
+        }
+        XCTAssertEqual(found, 3)
+    }
+
     /// A row goes with the cell it was in: a scroll through the whole chat
     /// holds on to a few screens of it at most.
     func testALongScrollLeavesNoRowsBehind() async throws {

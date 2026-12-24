@@ -89,8 +89,11 @@ final class CellPayloadBox {
     var payload: ChatRowPayload
     var touchRipples: TouchRipples?
     var env: ChatCellEnvironment
+    /// Built ahead, a block at a time.
+    @ObservationIgnored let slices: RowSlices?
 
-    init(payload: ChatRowPayload, touchRipples: TouchRipples?, env: ChatCellEnvironment) {
+    init(payload: ChatRowPayload, touchRipples: TouchRipples?, env: ChatCellEnvironment, slices: RowSlices? = nil) {
+        self.slices = slices
         self.payload = payload
         self.touchRipples = touchRipples
         self.env = env
@@ -150,6 +153,7 @@ private struct ChatMessageCellHost: View {
         .environment(\.citeJumper, env.citeJumper)
         .environment(\.holdSettledActivity, env.holdSettledActivity)
         .environment(\.longReplyRows, payload.longTail)
+        .environment(\.rowSlices, box.slices)
         .environment(env.app)
         .environment(env.model)
         .environment(env.model.workspace)
@@ -509,7 +513,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         view.addSubview(cv)
         collectionView = cv
         ahead.attach(to: view, list: cv)
-        ahead.step = { [weak self] moving in moving ? false : self?.buildAhead() ?? false }
+        ahead.step = { [weak self] moving in self?.buildAhead(moving: moving) ?? false }
         for gone in [UIApplication.didReceiveMemoryWarningNotification, UIApplication.didEnterBackgroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(letGoOfRowsAhead), name: gone, object: nil)
         }
@@ -1065,17 +1069,18 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         ahead.wake(after: RowsAhead.settled)
     }
 
-    /// Builds a row of the next screen; whether there was one to build.
-    private func buildAhead() -> Bool {
+    /// Builds a row of the next screen, or a slice of one; whether there was
+    /// anything to build.
+    private func buildAhead(moving: Bool) -> Bool {
         guard isViewLoaded, view.window != nil, hasInitiallyPositioned, env != nil,
               UIApplication.shared.applicationState == .active,
               // finishUserScroll and the last scrolled frame wake it again.
-              !collectionView.isTracking, !collectionView.isDragging, !collectionView.isDecelerating, glideLink == nil,
+              moving || !collectionView.isTracking && !collectionView.isDragging && !collectionView.isDecelerating, glideLink == nil,
               // A page that follows the reply being written goes nowhere else.
               !(follow && isGenerating) else { return false }
         return ahead.buildNext(in: collectionView, items: appliedItems.count, atBottom: atBottom) { self.appliedItems[$0] } row: { i in
             let item = self.appliedItems[i]
-            return self.ahead.rows[item].flatMap { self.isCurrent($0) ? $0 : nil } ?? self.makeRow(item)
+            return self.ahead.rows[item].flatMap { self.isCurrent($0) ? $0 : nil } ?? self.makeRow(item, slices: RowSlices())
         }
     }
 
@@ -1094,16 +1099,16 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
 
     /// Nil for a row that is not built ahead: the page's own few, and a
     /// reply being written.
-    private func makeRow(_ item: ChatListItem, from last: BuiltRow? = nil) -> BuiltRow? {
+    private func makeRow(_ item: ChatListItem, from last: BuiltRow? = nil, slices: RowSlices? = nil) -> BuiltRow? {
         guard let env else { return nil }
         switch item {
         case .message(let sendKey):
             guard let payload = payload(for: sendKey), !payload.generating else { return nil }
-            let box = CellPayloadBox(payload: payload, touchRipples: stillWater ? nil : touchRipples, env: env)
-            return BuiltRow(item: item, box: box, content: BuiltRow.view(of: content(of: box), from: last))
+            let box = CellPayloadBox(payload: payload, touchRipples: stillWater ? nil : touchRipples, env: env, slices: slices)
+            return BuiltRow(item: item, box: box, content: BuiltRow.view(of: content(of: box), from: last), slices: slices)
         case .more:
             guard let row = moreRow(item) else { return nil }
-            return BuiltRow(item: item, box: MoreCell(row), content: BuiltRow.view(of: content(of: row, item: item, env: env), from: last))
+            return BuiltRow(item: item, box: MoreCell(row), content: BuiltRow.view(of: content(of: row, item: item, env: env, slices: slices), from: last), slices: slices)
         default:
             return nil
         }
@@ -1176,11 +1181,12 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         cell.contentConfiguration = content(of: row, item: item, env: env)
     }
 
-    private func content(of row: LongReplyRow, item: ChatListItem, env: ChatCellEnvironment) -> some UIContentConfiguration {
+    private func content(of row: LongReplyRow, item: ChatListItem, env: ChatCellEnvironment, slices: RowSlices? = nil) -> some UIContentConfiguration {
         UIHostingConfiguration {
             row
                 .equatable()
                 .environment(\.pageRest, ahead.rest)
+                .environment(\.rowSlices, slices)
                 .environment(\.personalChat, env.personalChat)
                 .environment(\.openOnComputer, env.openOnComputer)
                 .environment(\.herdrComputer, env.herdrComputer)
